@@ -7,7 +7,8 @@ import pytest
 from builder.search import gear
 
 
-@pytest.mark.parametrize("switch, enabled", [("POE2_SEARCH_CATALYST", gear.catalyst_enabled)])
+@pytest.mark.parametrize("switch, enabled", [("POE2_SEARCH_CATALYST", gear.catalyst_enabled),
+                                             ("POE2_SEARCH_EXTRA_SOCKETS", gear.extra_sockets_enabled)])
 def test_a_gated_winner_is_on_by_default_and_zero_turns_it_off(monkeypatch, switch, enabled):
     monkeypatch.delenv(switch, raising=False)
     assert enabled()
@@ -19,8 +20,7 @@ def test_a_gated_winner_is_on_by_default_and_zero_turns_it_off(monkeypatch, swit
                                              ("POE2_SEARCH_FLUX", gear.flux_enabled),
                                              ("POE2_SEARCH_AUGMENT_EFFECT", gear.augment_effect_enabled),
                                              ("POE2_SEARCH_PERFECT_FLUX", gear.perfect_flux_enabled),
-                                             ("POE2_SEARCH_ASTRID", gear.astrid_enabled),
-                                             ("POE2_SEARCH_EXTRA_SOCKETS", gear.extra_sockets_enabled)])
+                                             ("POE2_SEARCH_ASTRID", gear.astrid_enabled)])
 def test_the_routes_that_did_not_win_stay_off(monkeypatch, switch, enabled):
     monkeypatch.delenv(switch, raising=False)
     assert not enabled()

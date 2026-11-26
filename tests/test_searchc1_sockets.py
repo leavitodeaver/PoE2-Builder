@@ -122,6 +122,7 @@ def test_a_socket_no_rune_scores_for_is_filled_and_the_score_holds(engine, monke
                        unique=False, price=0.0, confidence="found", level=1)
     gear.put("Boots", boots)
     monkeypatch.setenv("POE2_SEARCH_FILL_SOCKETS", "1")
+    monkeypatch.setenv("POE2_SEARCH_EXTRA_SOCKETS", "0")  # (SEARCHC7: the extra-socket route is ON by default; this is the base's sockets)
     before = build.item_deltas([{"slot": "Boots", "raw": boots.raw}])[0][0]
     filled = gear.socketed("Boots", boots, clock.now() + 600)
     print("PROBE fill", filled.runes, filled.filler_runes, before)

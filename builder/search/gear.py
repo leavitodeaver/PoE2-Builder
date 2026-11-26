@@ -261,9 +261,12 @@ def fill_sockets_enabled() -> bool:
     return os.environ.get(SWITCH_FILL_SOCKETS, "1") != "0"
 
 
-# (SEARCHC1; THE USER 23 Nov: "it's usually within a budget to go for gear with more sockets") "1": a rare or normal item
+# (SEARCHC1; THE USER 23 Nov: "it's usually within a budget to go for gear with more sockets") A rare or normal item
 # also tries one more socket than an Artificer's Orb gives (a natural drop) and two more (that copy corrupted), each priced
-# by its route (Gear.extra_socket_trial). OFF by default until gated
+# by its route (Gear.extra_socket_trial). DEFAULT ON since SEARCHC7 (the manager, 26 Nov 03:50, by the gate-noise rule):
+# --work gate 2b75e, 505 s, seeds 1-3 on 73ed55fd (POE2T7709-7711 vs the shared OFF arm POE2T7697 / 7699 / 7701): ON
+# 1,367,511 / 1,135,059 / 1,336,070 (median 1,336,070, spread x1.20) vs OFF 1,024,745 / 1,019,241 / 955,848 (median
+# 1,019,241, spread x1.07): x1.31, the worst ON above the best OFF, 0 illegal rares. "0" turns it off
 SWITCH_EXTRA_SOCKETS = "POE2_SEARCH_EXTRA_SOCKETS"
 # The natural extra socket's price (RESEARCH51 R51-5, 16 paired trade searches, LOW-MEDIUM; the manager 05:40): mostly a
 # FLAT premium (+0.1 div common mods, +0.3-1 div good boots / gloves / triple-res bodies, +1-2.5 div better mod sets; the
@@ -401,7 +404,7 @@ FILL_EMPTY_SOCKET_SECONDS = 20.0
 
 
 def extra_sockets_enabled() -> bool:
-    return os.environ.get(SWITCH_EXTRA_SOCKETS, "0") == "1"
+    return os.environ.get(SWITCH_EXTRA_SOCKETS, "1") != "0"
 
 
 def only_fillers(option: ItemOption | None) -> bool:
