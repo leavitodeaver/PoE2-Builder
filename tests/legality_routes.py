@@ -99,7 +99,7 @@ def check_route(engine, monkeypatch, check, switch, method):
     """Every item text a route scores while it runs (each candidate it considers, not only the one it keeps) is read back
     and checked, and so is every item it returns."""
     for name in ROUTES:
-        monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv(name, "0")  # (each route alone: CATALYST / EXTRA_SOCKETS are ON by default)
     monkeypatch.setenv(switch, "1")
     seen: dict[str, None] = {}
     kept: list[dict] = []

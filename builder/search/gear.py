@@ -293,12 +293,16 @@ def aldur_enabled() -> bool:
     return os.environ.get(SWITCH_ALDUR, "0") == "1"
 
 
-# (SEARCHC2) "1": a rare Ring / Amulet also tries catalyst quality (Gear.catalyst_trial). OFF by default until gated
+# (SEARCHC2) A rare Ring / Amulet also tries catalyst quality (Gear.catalyst_trial). DEFAULT ON since SEARCHC7 (the
+# manager, 26 Nov 03:50, by the gate-noise rule): --work gate 2b75e, 505 s, seeds 1-3 on 73ed55fd (POE2T7703-7705 vs the
+# shared OFF arm POE2T7697 / 7699 / 7701): ON 1,830,589 / 1,371,536 / 1,339,520 (median 1,371,536, spread x1.37) vs OFF
+# 1,024,745 / 1,019,241 / 955,848 (median 1,019,241, spread x1.07): x1.35, the worst ON above the best OFF, 0 illegal
+# rares. "0" turns it off
 SWITCH_CATALYST = "POE2_SEARCH_CATALYST"
 
 
 def catalyst_enabled() -> bool:
-    return os.environ.get(SWITCH_CATALYST, "0") == "1"
+    return os.environ.get(SWITCH_CATALYST, "1") != "0"
 
 
 # (SEARCHC3; R55-12) The Breach Ring quality route: game mod EssenceBreach, local_maximum_quality_+ 20, a Level 1 prefix
