@@ -1768,3 +1768,162 @@ def no_life_uses_model(build, texts: list[str], gain: Charges | None = None) -> 
                               "the headline keeps the literal reading (the manager's 11:30 ruling)",
                      "confidence": "MEDIUM-LOW", "play": "Equip any Life Flask to be sure of it: 0% if not"})
     return mods, rows
+
+
+# Flasks whose use adds damage (MECHC71; THE USER, 27 Nov ~10:45: "melting maelstrom should probably count as an active
+# button press since it directly contributes to damage ... if there are any [other flasks], they should count toward the
+# number of buttons as well"; memory poe2-build-priorities: flasks drunk only for recovery stay free). For SEARCH's
+# button count (gems.DAMAGE_FLASK_INPUTS / damage_flask_buttons). The exhaustive search (checked: game 26650308 Stats
+# ids holding flask / charm with a damage, speed, penetration, crit, Rage, charge, projectile or "hit" word, every use in
+# Mods (all domains: items, uniques, jewels, essences, corruptions) and PassiveSkills; PoB v0.23.1 Data/Uniques/*.lua
+# every unique (flask.lua whole, the rest's flask lines), ModItem / ModJewel / ModRunes / ModCorrupted, TreeData/0_5
+# tree.json every node; second source poe2db Life_Flasks / Mana_Flasks, 27 Nov: the same six unique flasks, none marked
+# deprecated; patch notes --history "Melting Maelstrom" (0.4.0 100%, 0.5.0 "unable to hit enemies" fixed),
+# "during any Flask Effect"):
+# - A flask's OWN line that deals damage: Melting Maelstrom alone ("Every 3 seconds during Effect, deal 100% of Mana
+#   spent ... as Chaos Damage", UniqueFlaskDealChaosDamageNova1; the six current unique flasks are Blood of the Warrior,
+#   Olroth's Resolve, Opportunity, Lavianga's Spirits, Uhtred's Chalice, Melting Maelstrom; flask affixes, Domain 2,
+#   are recovery, charges and duration only). The other "flask deals / gains" stats (Lion's Roar's
+#   ..._final_during_flask_effect, local_flask_gain_power / frenzy_charges_on_use, additional projectiles, consecrated
+#   ground crit, damage over time / penetration during effect: FlaskGainPowerChargeUniqueFlask2 and their kind) sit on
+#   no current item (checked: no PoB unique carries them; poe2db's six) and no essence row (Essences / EssenceMods hold
+#   none of the ...DuringFlaskEffectEssence1 mods): PoE1 leftovers.
+# - A flask's own line that adds Rage: Blood of the Warrior ("Gain (3-5) Rage when Hit by an Enemy during effect", "No
+#   Inherent loss of Rage during effect"); Rage "grants 1% more Attack damage per 1 Rage" (KeywordPopups Rage), so it
+#   adds damage to attacks.
+# - The build's own lines that a drink turns on (PoB's UsingFlask / UsingLifeFlask / UsingManaFlask flags; current
+#   sources): "during any Flask Effect" (Stimulants, Imbibed Power x2, Crystal Elixir; ring affixes "(20-55)% increased
+#   Spell Damage" / "(8-19)% increased Cast Speed during any Flask Effect", SpellDamage / CastSpeedDuringManaFlaskEffect1-6
+#   on rings and genesis_tree_caster); Mana flask only: Wellspring "during Effect of any Mana Flask", Arcane Mixtures
+#   "if you've used a Mana Flask Recently"; Life flask only: Blood of Rage "Gain 8 Rage when you use a Life Flask".
+#   Not damage: Movement Speed, Chaos Resistance, Physical Damage Reduction during the effect; Zerphi's Genesis' Cost
+#   Efficiency (more casts only where Mana runs short: not counted as a damage line, said). Last Stand's "while you have
+#   no Life Flask uses left" rewards NOT drinking (no_life_uses_model). Charms: "automatically trigger ... when a
+#   specific condition is met" (KeywordPopups Charm): never a press, so their damage lines (Lucky Rabbit Foot, the
+#   charm-damage jewel affixes, Beira's Anguish's Ignited Ground, The Black Cat, the charge / Rage / Onslaught charms)
+#   add no button. The Lethal Draw (a quiver) consumes Life flask charges on Bow Attacks: no press.
+# - Flasks used without a press in 0.5: Lavianga's Spirits ("cannot be Used but applies its Effect constantly"),
+#   Opportunity ("Cannot be Used manually", used on a Perfect Timing release), and Reverie's non-unique Life Flasks
+#   (constant): none is a button whatever it adds (trigger_only / info "constant" / reverie_constant).
+# Whether a matched line moves THIS build's DPS: the slot's measured loss where weigh_uptimes switched it off
+# (inner.uptime_rows, "flaskSlot:<slot>:<name>": DPS with it on x (1 - ratio)); Melting Maelstrom's pulses
+# (objective.added_parts) where the slot is up the whole fight; only lines that reach the main skill's kind (an Attack
+# line on an Attack, a Spell line on a Spell: reaches_main); a match with no measurement counts (labelled: the
+# button cap is a hard rule, so a possible damage flask is counted rather than hidden). A measured loss of 0 (a spell
+# build's Rage) frees the slot.
+DAMAGE_OWN = [
+    (re.compile(r"^Every \d+(?:\.\d+)? seconds during Effect, deal \d+(?:\.\d+)?% of Mana spent", re.I),
+     "deals Chaos damage to enemies near you (its own line)"),
+    (re.compile(r"^Gain \(?[\d.]+(?:-[\d.]+)?\)? Rage when Hit by an Enemy during effect$", re.I),
+     "Rage when hit during its effect (1% more Attack damage per Rage)"),
+    (re.compile(r"^No Inherent loss of Rage during effect$", re.I), "no Rage loss during its effect"),
+]
+DAMAGE_WORDS = re.compile(r"Damage|Attack Speed|Cast Speed|Attack and Cast Speed|Penetrat|Critical|Rage|Projectile", re.I)
+NOT_DAMAGE_WORDS = re.compile(r"Movement Speed|Resistance|Damage Reduction|Damage taken|Cost Efficiency|Recoup", re.I)
+DAMAGE_BUILD = {  # pool the line needs (None: either flask) -> what turns it on
+    None: re.compile(r"during any Flask Effect|while using a Flask", re.I),
+    "Mana": re.compile(r"during (?:the )?Effect of any Mana Flask|during any Mana Flask Effect|"
+                       r"if you've used a Mana Flask Recently", re.I),
+    "Life": re.compile(r"during (?:the )?Effect of any Life Flask|during any Life Flask Effect|"
+                       r"if you've used a Life Flask Recently|when you use a Life Flask", re.I),
+}
+DAMAGE_FLASKS_FIELD = "damageFlasks"  # (the result facts' name SEARCH44 reads: constraints.player_buttons)
+
+
+ATTACK_ONLY = re.compile(r"\bAttack(?! and Cast)|\bRage\b", re.I)  # (Rage: "1% more Attack damage per 1 Rage")
+SPELL_ONLY = re.compile(r"\bSpell\b|(?<!Attack and )\bCast Speed", re.I)
+
+
+def reaches_main(text: str, main_types: set | None) -> bool:
+    """Whether a line can add to the main skill's damage by its kind: an Attack-only line (or Rage) needs an Attack, a
+    Spell / Cast Speed line a Spell (the main skill's types, context.skill_types_of; None: not known, kept). MECHC71's
+    2b75e probe: Crystal Elixir's "Elemental Damage with Attack Skills" on an Ice Nova build. Labelled: the main skill
+    only, as the headline (a side skill of the other kind isn't read)."""
+    if not main_types:
+        return True
+    if ATTACK_ONLY.search(text) and "Attack" not in main_types:
+        return False
+    return not (SPELL_ONLY.search(text) and "Spell" not in main_types)
+
+
+def damage_flask_reasons(raw: str, pool: str | None, texts: list[str], main_types: set | None = None) -> list[str]:
+    """Why drinking this flask adds damage: its own lines (DAMAGE_OWN) and the build's lines its effect or use turns on
+    (DAMAGE_BUILD for its pool, damage words only), each where it reaches the main skill's kind (reaches_main).
+    Empty: a recovery-only flask."""
+    reasons = []
+    for line in (raw or "").splitlines():
+        for pattern, why in DAMAGE_OWN:
+            if pattern.search(line.strip()) and reaches_main(why if "Rage" in why else "", main_types):
+                reasons.append(why)
+    for text in texts:
+        if not DAMAGE_WORDS.search(text) or NOT_DAMAGE_WORDS.search(text) or not reaches_main(text, main_types):
+            continue
+        if any(pattern.search(text) for key, pattern in DAMAGE_BUILD.items() if key is None or key == pool):
+            reasons.append(f"turns on '{text}'")
+    return list(dict.fromkeys(reasons))
+
+
+def pressed(info: dict, raw: str, gain: "Charges | None", pool: str | None) -> bool:
+    """A flask the player drinks by hand: not a charm, not "Cannot be Used manually", not constant (Lavianga's Spirits,
+    Reverie's non-unique Life Flasks)."""
+    if trigger_only(info, raw) or info.get("constant"):
+        return False
+    return not (gain is not None and reverie_constant(info, gain, pool))
+
+
+def damage_flasks(slots: dict[str, tuple[str, str, dict]], texts: list[str], gain: "Charges | None" = None,
+                  measured: dict[str, float] | None = None, added: dict[str, float] | None = None,
+                  main_types: set | None = None) -> list[dict]:
+    """The equipped, pressed flasks whose use adds damage (the block above): `slots` slot -> (name, raw text, flaskData
+    info) for Flask 1 / Flask 2; `texts` the build's line texts; `measured` slot -> DPS lost with that slot off (weigh_uptimes'
+    rows); `added` objective.added_parts. Each: {"slot", "name", "dps" (None: not measured), "why" [reasons]}."""
+    measured, added = measured or {}, added or {}
+    out = []
+    for slot in sorted(slots):
+        pool = slot_pool(slot)
+        if pool is None:
+            continue
+        name, raw, info = slots[slot]
+        if not pressed(info or {}, raw, gain, pool):
+            continue
+        why = damage_flask_reasons(raw, pool, texts, main_types)
+        if not why:
+            continue
+        dps = measured.get(slot)
+        if dps is None and any(DAMAGE_OWN[0][0].search(line.strip()) for line in (raw or "").splitlines()):
+            dps = added.get("Melting Maelstrom")  # (its pulses, a slot up the whole fight: objective.set_added's name)
+        if dps is not None and dps <= 0:
+            continue  # (measured: this build's DPS doesn't move with it, e.g. Rage on a spell build)
+        out.append({"slot": slot, "name": name, "dps": dps, "why": why})
+    return out
+
+
+def damage_flasks_of(search) -> list[dict]:
+    """damage_flasks for a search state (inner.Search): its equipped flasks, its line texts, the DPS each part-time flask
+    slot's off case lost (uptime_rows) and the added parts (Melting Maelstrom's pulses)."""
+    build, gear = search.build, getattr(search, "gear", None)
+    capped = getattr(build, "capped_flasks", None) or {}  # (SEARCH44: a slot the button cap keeps off)
+    slots = {}
+    for slot in FLASK_SLOTS:
+        option = build.equipped.get(slot)
+        if option is None or slot in capped:
+            continue
+        info = (gear.flask_info([option.raw])[0] if gear is not None else {}) or {}
+        if gear is not None and not gear.counts(slot, info, option.raw):
+            continue  # (switched off: up under FLASK_ON of the fight)
+        slots[slot] = (option.name, option.raw, info)
+    if not slots:
+        return []
+    on = build.objective.dps(build.stats) if getattr(build, "stats", None) else 0.0
+    measured = {}
+    for row in getattr(search, "uptime_rows", []) or []:
+        var = row.get("var", "")
+        if var.startswith("flaskSlot:"):
+            slot = var.split(":")[1]
+            measured[slot] = max(on * (1.0 - float(row.get("ratio", 1.0))), 0.0)
+    from builder.search.context import skill_types_of
+
+    main = getattr(getattr(search, "conditions", None), "main_skill", None)
+    types = set(skill_types_of(getattr(build, "ctx", None), main)) or None
+    return damage_flasks(slots, _texts(build), getattr(gear, "charges", None), measured,
+                         getattr(build.objective, "added_parts", {}) or {}, types)
