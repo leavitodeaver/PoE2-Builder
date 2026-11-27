@@ -91,3 +91,24 @@ def test_the_support_screen_s_what_if_sees_a_support_move_the_ward_held_trigger_
     assert stats["Speed"] > committed * 1.1  # (SEARCH44's settle: 0.202 -> 0.244 a second)
     assert stats["Speed"] <= args["planned"] + 1e-9
     assert build.call("recalc", fields=["Speed"])["stats"]["Speed"] == pytest.approx(committed, rel=1e-9)  # (recalculated)
+
+
+def test_the_aftershocks_notable_widens_a_delayed_aftershock_so_the_boss_is_more_often_still_inside():
+    """NINJA1's line (the Aftershocks notable, PoB leaves it unparsed): Rampage's 0.3 s late Aftershocks on a radius
+    x sqrt(1.3), so more of them find the boss; a triggered slam isn't one you use yourself."""
+    from builder.search import bosses
+
+    slam_types = {"Attack", "Melee", "Slam", "Area"}
+    hymn = ["Slam Skills you use yourself cause an additional Aftershock",
+            "Slam Skills you use yourself have 30% increased Aftershock Area of Effect"]
+    stats = {"Speed": 1.0, "AreaOfEffectRadius": 15}
+    wide = bosses.still_there(stats, 1.5 * 1.3 ** 0.5, models.AFTERSHOCK_DELAY["Rampage"])[0]
+    narrow = bosses.still_there(stats, 1.5, models.AFTERSHOCK_DELAY["Rampage"])[0]
+    assert narrow < wide < 1
+    rampage = models.Skill("Rampage", 1, attack=True, melee=True)
+    mods, notes = models.aftershock_model(hymn, stats, rampage, slam_types, [], {"Two Hand Mace"},
+                                          translate=lambda t: None)
+    assert next(m for m in mods if m["name"] == "DPS")["value"] == pytest.approx(100 * wide, abs=1e-3)
+    assert "30% increased Aftershock Area of Effect" in notes[0]["basis"]
+    assert models.aftershock_area_increase(hymn, False) == (0.0, [])  # (triggered / a totem: not "you use yourself")
+    assert models.aftershock_area_increase(["40% increased Aftershock Area of Effect"], False)[0] == 40.0

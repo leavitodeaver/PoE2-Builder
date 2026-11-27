@@ -25380,6 +25380,31 @@ AFTERSHOCK_LINES = (  # (pattern, "self" = Slams you use yourself / "any", the c
 # hits (the summed chance, Tremors', Seismic Cry's) x bosses.still_there(the slam's PoB radius, the delay) (the boss's
 # video relocations, lengths exponential: LOW); rows: a standing boss (x1, PoB's reading), every move its mean length.
 AFTERSHOCK_DELAY = {"Supercharged Slam": 0.25, "Rampage": 0.3, "Furious Slam": 0.5}
+# (MECHB73; NINJA1's coverage gap, the manager 27 Nov 13:31: one of THE USER's 21 builds) The Aftershocks notable's
+# "Slam Skills you use yourself have 30% increased Aftershock Area of Effect" (PoB ModCache 9419: left unparsed, nothing
+# applied; the old 0.1 tree's plain "40% increased Aftershock Area of Effect" read too) widens the delayed Aftershock's
+# area, so the boss is more often still inside it: its radius x sqrt(1 + the % / 100) (area grows with the radius
+# squared, MEDIUM). Only where the radius matters here (the delay's still_there); a Slam used by yourself only for the
+# notable's wording. Checked: no Mods row carries an aftershock-area stat (Stats ids holding "aftershock" with area /
+# radius, against Mods' Stat1-6), and PoB's tree text holds only these two forms (TreeData grep); Seismic Cry's
+# seismic_cry_slam_skill_aftershock_area_+% is GEM's (UNVERIFIED whether PoB folds it into the slam's radius).
+AFTERSHOCK_AREA_LINES = (
+    (re.compile(r"^Slam Skills you use yourself have (\d+(?:\.\d+)?)% increased Aftershock Area of Effect$", re.I), True),
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Aftershock Area of Effect$", re.I), False),
+)
+
+
+def aftershock_area_increase(texts: list[str], yourself: bool) -> tuple[float, list[str]]:
+    """(MECHB73, the note above) the summed % increased Aftershock Area of Effect for the main slam, and its lines."""
+    total, why = 0.0, []
+    for text in texts:
+        t = text.strip()
+        for pattern, own in AFTERSHOCK_AREA_LINES:
+            if (m := pattern.match(t)) and (yourself or not own):
+                total += float(m.group(1))
+                why.append(t)
+                break
+    return total, why
 LEDGER_SLAM_MORE = re.compile(r"^Slam Skills (deal|have) (\d+(?:\.\d+)?)% more (Damage|DPS)(?: (while .*))?$", re.I)
 ONE_SLOT_AILMENTS = ("Ignite", "Bleed", "Poison")
 
@@ -25476,6 +25501,11 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
     radius = number(stats.get("AreaOfEffectRadius")) / 10
     still, fixed = 1.0, 1.0
     if delay > 0 and radius > 0 and (a + extra) > 0:  # (MECHB71: a delayed Aftershock finds the boss still there)
+        wider, wider_why = aftershock_area_increase(texts, yourself)  # (MECHB73: the Aftershocks notable, NINJA1)
+        if wider > 0:
+            radius *= math.sqrt(max(0.0, 1 + wider / 100))
+            why.append(f"{wider:g}% increased Aftershock Area of Effect ({'; '.join(wider_why)}; PoB applies none of it): "
+                       f"the Aftershock's radius x{math.sqrt(max(0.0, 1 + wider / 100)):.3f}, {radius:.2f} m (MECHB73)")
         still, still_how = bosses.still_there(stats, radius, delay)
         fixed = bosses.still_there(stats, radius, delay, moves="fixed")[0]
         why.append(f"its Aftershocks land {delay:g} s after the impact (aftershock_delay_ms, game data, HIGH), on the "
