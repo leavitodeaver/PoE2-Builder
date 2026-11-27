@@ -1,0 +1,22 @@
+# GEM52 (27 Nov 2026): gem stats PoB never reads, from GEM52's merged unread list (scratch/gem52/merged.txt) and NINJA1's
+# real-build gap list (research/ninja-coverage-gaps.md).
+
+- id: model-gem52-twister-extra
+  title: "Twister's quality: 0-20% chance for an additional twister (PoB's ProjectileCount leaves it out)"
+  kind: model
+  model: twister_extra
+  stats: ["twister_%_chance_for_additional_twister"]
+  skill: [Twister]
+  confidence: MEDIUM-LOW
+  notes: >-
+    GEM52 (an UNDERCOUNT; 2 of the user's 21 saved builds and example build 1 carry it). The game (26650308,
+    specific_skill_stat_descriptions/twister.csd): "{0}% chance for an additional twister"; TwisterPlayer's quality
+    stat, 1% a quality point (GrantedEffectQualityStats, 1000 permille). Carried by TwisterPlayer only (checked: the
+    stat id over GrantedEffectQualityStats, GrantedEffectStatSets, GrantedEffectStatSetsPerLevel, Mods, PassiveSkills;
+    PoB act_dex.lua qualityStats, no stat map; patch notes: no entry). Counted through MECH-C's twister-count reading
+    (recovery.twister_hits): the expected hits a cast p x hits(n + 1) + (1 - p) x hits(n), a MORE on Twister over
+    hits(n). Open arena: 1 a cast either way.
+  sources: ["data/game-26650308/tables/GrantedEffectQualityStats.json (TwisterPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (TwisterPlayer qualityStats)"]
+  test_in_game: "Whether the extra twister joins the cast's shared hit timing (MECH-C's reading) or hits on its own."
+  status: proposed

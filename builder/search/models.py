@@ -31802,3 +31802,42 @@ def esh_lucky_model(main: Skill | None, out: dict, forbidden: set[str] = frozens
                   f"min + 2/3 for every Lucky roll (an UNDERCOUNT): {'; '.join(parts)}; the average hit "
                   f"{hit:,.0f} -> {hit * factor:,.0f}. The Lucky chance read back from PoB's own stored average"),
         "play": ""}]
+
+
+# Twister's quality: "{0}% chance for an additional twister" (GEM52; NINJA1's real-build list, 2 of the user's saved
+# builds, and example build 1; an UNDERCOUNT). The stat twister_%_chance_for_additional_twister is TwisterPlayer's
+# quality stat only, 1% a quality point (checked, game 26650308: the stat id over GrantedEffectQualityStats (TwisterPlayer,
+# 1000 permille), GrantedEffectStatSets, GrantedEffectStatSetsPerLevel, Mods, PassiveSkills: no other row; PoB
+# act_dex.lua TwisterPlayer qualityStats, mapped to nothing; patch notes: no entry on it). PoB's ProjectileCount leaves it
+# out, so MECH-C's hits a cast (recovery.twister_hits: the twister count raises the chance the group's bounces cross the
+# boss) read one twister fewer a chance-roll. Counted: the expected hits a cast over the roll, p x hits(n + 1) + (1 - p) x
+# hits(n) (the hits concave in n, so not hits(n + p)), as a MORE on Twister over MECH-C's own hits(n) (which already
+# goes in as its MORE). In an open arena (MECH-C's row 1 a cast) the extra twister adds nothing: the row stays 1.
+TWISTER_EXTRA_STAT = "twister_%_chance_for_additional_twister"
+TWISTER_EXTRA_ENTRY = "model-gem52-twister-extra"
+
+
+def twister_extra_model(main: Skill | None, chance: float, seen: dict, hits: Callable[[dict], float],
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Twister's quality chance of an additional twister (see above): `chance` the stat (%), `seen`
+    PoB's TWISTER_FIELDS, `hits` MECH-C's hits a cast for a stats dict (recovery.twister_hits' headline)."""
+    if main is None or TWISTER_EXTRA_ENTRY in forbidden or chance <= 0:
+        return [], []
+    p = min(chance, 100.0) / 100
+    count = max(number(seen.get("ProjectileCount")), 1.0)
+    base = hits(seen)
+    more = hits({**seen, "ProjectileCount": count + 1})
+    if base <= 0:
+        return [], []
+    expected = p * more + (1 - p) * base
+    factor = expected / base
+    label = "Twister's quality: an additional twister*"
+    basis = (f"{chance:g}% chance for an additional twister (Twister's quality, which PoB's ProjectileCount leaves out): "
+             f"hits on the boss a cast {base:.3f} with {count:g} twister(s), {more:.3f} with {count + 1:g}, so "
+             f"{expected:.3f} expected (MECH-C's twister-count reading, MEDIUM-LOW); in an open arena 1 a cast either way")
+    if factor <= 1 + 1e-9:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM-LOW", "entry": TWISTER_EXTRA_ENTRY,
+                     "basis": basis + ": no extra hits", "play": ""}]
+    return [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=TWISTER_EXTRA_ENTRY)], [{
+        "label": label, "value": f"x{factor:.4f}", "confidence": "MEDIUM-LOW", "entry": TWISTER_EXTRA_ENTRY,
+        "basis": basis, "play": ""}]

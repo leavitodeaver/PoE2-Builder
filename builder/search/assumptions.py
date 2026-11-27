@@ -4699,6 +4699,14 @@ class Assumptions:
                 number(seen.get("ProjectileCount")),
                 self.whirlwind_feeders(main), forbidden, head)  # (MECHB61, R57-14: the cast's hits on the boss)
             hand_mods, hand_notes = hand_mods + tw_mods, hand_notes + tw_notes
+            # (GEM52, models.twister_extra_model: its quality's chance of an additional twister, over MECH-C's hits)
+            tw_level = next((r.get("levelStats") or {} for r in build.call(
+                "activeSkills", levelStats=[recovery_mod.TWISTER])["skills"]
+                if r.get("name") == recovery_mod.TWISTER and r.get("levelStats")), {})
+            x_mods, x_notes = models.twister_extra_model(
+                main, number(tw_level.get(models.TWISTER_EXTRA_STAT)), seen,
+                lambda s: recovery_mod.twister_hits(s, radius, {"_boss": boss})[0], forbidden)
+            hand_mods, hand_notes = hand_mods + x_mods, hand_notes + x_notes
         if any(recovery_mod.SPRINT_LINE.search(t) for t in texts):  # (MECHC34, R26-22: the headline sprints 0; a row)
             sprint = recovery_mod.sprint_row(texts, {**build.call("stats", fields=["MovementSpeedMod"]),
                                                      "_buff_expiry": stats.get("_buff_expiry")}, boss)
