@@ -8880,6 +8880,17 @@ class Assumptions:
         build.ward_sustain.update({"WardRecoveryPerSecond": income, "_share": share})
         if skipped and notes:
             notes[0]["basis"] += f". Not counted against it: {', '.join(sorted(set(skipped)))} (not used for damage here)"
+        # (MECHB73; SEARCH44's option (ii)) each triggered Ward user's share is worked out again before every
+        # calculation from its own Ward-cost factors (models.ward_share_input, bridge setDerived "wardShare"), so the
+        # support screen's what-ifs see a support's cost multiplier move it
+        held = [u for u in uses if u.kind == "triggered" and u.rate > 0 and u.cost > 0]
+        for own in held:
+            others = sum(u.rate * u.cost for u in uses if u is not own and u.rate > 0 and u.cost > 0)
+            mods = mods + [models.ward_share_input(own, others, income, share)]
+        if held and notes:
+            notes[0]["basis"] += (f". {', '.join(u.name for u in held)}: worked out again in every what-if from its own "
+                                  "Ward cost a use (a support's cost multiplier moves it; the other uses' spend and the "
+                                  "Ward income held at the build's: MECHB73)")
         if share >= 1.0:
             return mods, notes
         out = []

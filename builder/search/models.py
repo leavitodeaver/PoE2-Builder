@@ -27534,6 +27534,29 @@ def ward_plan(uses: list[WardUse], regen: float, pool: float, parts: list[str] |
         "confidence": "MEDIUM"}]
 
 
+# (MECHB73; SEARCH44's option (ii), the manager 27 Nov 13:43, an UNDERCOUNT in the search) The support screen's what-ifs
+# froze ward_plan's share: a support's cost multiplier moves a triggered skill's Ward cost a use (2b75b's Transmutation
+# Explosion: Ignite III, Eternal Flame I and Chaos Attunement out, its rate 0.202 -> 0.244 a second on a settle), but the
+# held triggerRate was a fixed SkillData mod, so a what-if read the build's rate and buried the gain (-0.66 on the screen,
+# +0.07 settled, for Ignite III: SEARCH44's POE2T9313). So each TRIGGERED Ward user's share is a Derived input the bridge
+# works out again before every calculation (engine/bridge.lua setDerived, fn "wardShare"): the skill's own Ward-cost
+# factors (PoB's cost step: SupportManaMultiplier, INC / MORE WardCost and Cost, cost efficiency) against the committed
+# build's give its cost a use in that calculation; the other Ward users' spend and the build's Ward income are held at the
+# build's (a what-if of one group rarely moves them; its own Ward recovery lines aren't re-read); the bridge sets that
+# skill's triggerRate to planned x share. Not covered: the "main" / "full" / "pressed" kinds (a Raw DPS MORE or press
+# scales, held as committed).
+WARD_SHARE_INPUT = "WardShare"
+
+
+def ward_share_input(use: WardUse, others: float, income: float, share: float) -> dict:
+    """(MECHB73, the note above) the Derived input for a triggered Ward user's held rate: `use` its planned use (its
+    committed Ward cost a use), `others` the other Ward users' spend a second, `income` the build's Runic Ward a second,
+    `share` the build's own (the committed triggerRate is planned x share when held, else planned)."""
+    return derived(WARD_SHARE_INPUT + "".join(c for c in use.name if c.isalnum()), "wardShare", share * UNIT,
+                   skill=use.name, planned=use.rate, cost=use.cost, others=others, income=income,
+                   committed=_round(use.rate * share) if share < 1.0 else use.rate)
+
+
 # Frostflame Nova's Volatile Ice (MECHB13; MECHB11's notes, AUDIT23 A23-1, a likely OVERCOUNT) ------------------------
 # Game files: the gem's description "the ice latches onto Ignited enemies, refreshing the duration of their active Ignite
 # and rapidly Freezing them but preventing them from being Ignited further until the Ignite expires"; its Volatile Ice set

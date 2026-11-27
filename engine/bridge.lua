@@ -1489,6 +1489,69 @@ local function setDerived(env)
 			value = derivedValues[input.name] or input.value or 0
 		end
 		modDB.multipliers["Ledger" .. input.name] = value
+		local a = input.args
+		if input.fn == "wardShare" and a and a.skill and a.planned and a.committed and a.cost then
+			-- (MECHB73; SEARCH44's option (ii), the manager 27 Nov 13:43; models.ward_share_input, Assumptions.ward_paid)
+			-- Runic Ward pays for a TRIGGERED skill's Ward cost: its share of the planned rate is worked out again here, before
+			-- each calculation, from the skill's own Ward-cost factors (PoB's CalcOffence cost step: the supports'
+			-- SupportManaMultiplier MORE, INC WardCost / Cost, MORE WardCost and MORE Cost, over WardCostEfficiency /
+			-- CostEfficiency; PoB's whole-number rounding left out) against the committed build's (input.wardBase, taken on the
+			-- first calculation after setAssumptions: the commit itself): its cost a use = a.cost x factor / base; share =
+			-- min(1, a.income / (a.others + a.planned x that)). a.others (the other Ward users' spend) and a.income (the build's
+			-- Ward recovery) are held at the build's. Every copy of a.skill gets planned x share (the committed
+			-- rate itself when the factor is the committed one), and Ledger<name> carries the share x DERIVED_UNIT. CalcOffence
+			-- 738-743 reads the SkillData list again at offence time, so the committed triggerRate mod's own value table (a LIST
+			-- mod hands it back as is; found on the skill's mod list or a parent of it, by its SkillName tag) carries the rate too.
+			local skill = tostring(a.skill):lower()
+			local share, exact
+			for _, activeSkill in ipairs(env.player and env.player.activeSkillList or { }) do
+				local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+				local data, list, cfg = activeSkill.skillData, activeSkill.skillModList, activeSkill.skillCfg
+				if effect and effect.name and effect.name:lower() == skill and data and data.triggerRate and list then
+					if not share then
+						local efficiency = calcLib.mod(list, cfg, "WardCostEfficiency", "CostEfficiency")
+						local factor = math.floor(list:More(cfg, "SupportManaMultiplier") * 10000) / 10000
+							* (1 + list:Sum("INC", cfg, "WardCost", "Cost") / 100) * list:More(cfg, "WardCost")
+							* list:More(cfg, "Cost") / (efficiency > 0 and efficiency or 1)
+						input.wardBase = input.wardBase or factor
+						local cost = input.wardBase > 0 and a.cost * factor / input.wardBase or a.cost
+						local need = (a.others or 0) + a.planned * cost
+						share = need > 0 and math.min(1, math.max(a.income or 0, 0) / need) or 1
+						exact = math.abs(factor - input.wardBase) < 1e-9
+						modDB.multipliers["Ledger" .. input.name] = math.floor(DERIVED_UNIT * share + 0.5)
+					end
+					data.triggerRate = exact and a.committed or a.planned * share
+				end
+			end
+			-- CalcOffence 738-743 reads the SkillData list again at offence time (the committed triggerRate mod would win over
+			-- skillData): so that mod's own value table (a LIST mod hands it back as is) carries this calculation's rate. The
+			-- committed build's factor gives back exactly the committed rate (no rounding drift between calculations).
+			if share then
+				local rate = exact and a.committed or a.planned * share
+				local done = { }
+				local function update(mods)  -- (one list of mods: an array, or a ModDB's by-name list)
+					for _, mod in ipairs(mods or { }) do
+						local v, tag = mod.value, mod[1]
+						if mod.name == "SkillData" and type(v) == "table" and v.key == "triggerRate" and not done[v] and tag
+								and tag.type == "SkillName" and tostring(tag.skillName or ""):lower() == skill
+								and (v.bridgeWard or math.abs((v.value or 0) - a.committed) <= 1e-6 * math.max(1, a.committed)) then
+							v.value, v.bridgeWard, done[v] = rate, true, true
+						end
+					end
+				end
+				for _, activeSkill in ipairs(env.player and env.player.activeSkillList or { }) do
+					local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+					if effect and effect.name and effect.name:lower() == skill then
+						local node, depth = activeSkill.skillModList, 0
+						while node and depth < 8 do
+							update(node.mods and node.mods.SkillData or node)
+							node, depth = node.parent, depth + 1
+						end
+					end
+				end
+				update(modDB.mods and modDB.mods.SkillData)
+			end
+		end
 	end
 end
 
