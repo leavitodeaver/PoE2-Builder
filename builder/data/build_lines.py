@@ -32,7 +32,7 @@ from builder.pob.codes import decode
 HEADER = re.compile(r"^(?:Rarity|Unique ID|Item Level|LevelReq|Implicits|Prefix|Suffix|Quality|Sockets|Radius|"
                     r"Limited to|Selected Variant|Has Alt Variant|League|Catalyst|Talisman Tier|Item Class|Armour|"
                     r"Evasion|Energy Shield|Ward|Spirit|Rune|Variant|Source|Upgrade|Requires|Crafted|Cluster Jewel Skill|"
-                    r"Cluster Jewel Node Count|Charm Slots|Quality \([^)]*\)|Requirements):"  # "Key: value" header lines only
+                    r"Cluster Jewel Node Count|Charm Slots|CatalystQuality|Catalyst Quality|Runic Ward|Quality \([^)]*\)|Requirements):"  # "Key: value" header lines only
                     r"|^Requires Level\b|^(?:Corrupted|Twice Corrupted|Mirrored|Fractured Item|Synthesised Item|"
                     r"Unidentified|Sanctified|Split|Unmodifiable)$")
 PREFIX = re.compile(r"^(?:\{[^}]*\})+")
