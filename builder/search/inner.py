@@ -212,14 +212,22 @@ FINISH_REST = 0.001  # (0.1%: the manager's)
 def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
     """Run `one_pass` (the finished-state scoring steps) until a pass moves build.score by under FINISH_REST and the DPS
     by under FINISH_REST of itself, at most FINISH_PASSES passes counting the `done` ones already run (whose reading is
-    the start). search.finish_passes gets the count; returns the DPS after each pass run here."""
+    the start). search.finish_passes gets the count; returns the DPS after each pass run here.
+
+    (SEARCH46, THE MANAGER'S INTERIM RULING 28 Nov 03:45) A finish that does not come to rest within the cap takes the
+    LOWER of its last two readings (by DPS, then score), labelled "the finish did not settle: two states, the lower
+    shown" with both: the build state before the capped last pass is kept (Build.snapshot) and put back when the last
+    pass read higher, so no overcount comes from where the pass count happens to land (2b75e: 149,041 / 146,310)."""
     build = search.build
     def reading() -> tuple[float, float]:
         return getattr(build, "score", 0.0), build.objective.dps(build.stats)
 
     last = reading() if done else None
-    passes, readings = done, []
+    passes, readings, prev = done, [], None
+    before_last = None  # (the state of the reading `last`, kept before the capped last pass only)
     while passes < FINISH_PASSES:
+        if passes + 1 == FINISH_PASSES and last is not None and hasattr(build, "snapshot"):
+            before_last = build.snapshot()
         one_pass()
         passes += 1
         now = reading()
@@ -227,13 +235,24 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
         if last is not None and abs(now[0] - last[0]) < FINISH_REST and abs(now[1] - last[1]) <= FINISH_REST * abs(last[1]):
             rested = True
             break
-        last = now
+        prev, last = last, now
     else:
         rested = False
     # (2b75e, POE2T9381 / 9390: 143,558 -> 174,402 -> 149,041 -> 146,310, never at rest: the final choices move the
     # boss to 3.3 m and grant Freeze, the next conditions round takes Freeze away and the play choices move it to 2 m;
     # the result says so rather than call the last pass a settled reading)
+    note = None
+    if not rested and prev is not None:
+        if (prev[1], prev[0]) < (last[1], last[0]) and before_last is not None:
+            build.restore(before_last)
+            shown, other = prev, last
+        else:
+            shown, other = last, prev
+        lower = "the lower" if shown[1] <= other[1] else "the LAST (the lower could not be put back)"
+        note = (f"the finish did not settle: two states, {lower} shown (DPS {shown[1]:,.0f} shown; the other state "
+                f"read {other[1]:,.0f}; passes {passes}, cap {FINISH_PASSES})")
     search.finish_passes, search.finish_at_rest, search.finish_readings = passes, rested, readings
+    search.finish_note = note
     return readings
 FEEDER_LABEL = "Feeder (search)"
 FILL_FINALIZE_RATIO = 1.5  # (SEARCH34) the open-socket fill's time, at most this x finalize's own (LOW, a time budget)
@@ -3257,6 +3276,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     finish_to_rest(search, finished_pass, done=1)
     trace.append([f"finish passes {search.finish_passes}" + ("" if search.finish_at_rest else " (NOT at rest: DPS "
                   + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")"), round(build.score, 4)])
+    if search.finish_note:  # (SEARCH46, the manager's interim ruling 28 Nov 03:45: the lower of the last two states)
+        trace.append([search.finish_note, round(build.score, 4)])
 
     # (SEARCHD3) the regrows, presses and fillers after the polish run gear rounds too: anything required they took out goes
     # back here, so the headline below is scored with every required item worn
@@ -3323,11 +3344,14 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += search.jewels.radius_notes()  # the larger Time-Lost radius (custom model)
     assumptions += list(search.play_notes.values())  # standing still not counted, the Low Life weighting
     assumptions += skill_slot_notes(build.call("stats", fields=[SKILL_SLOTS, SKILL_SLOTS_POB]))  # (SEARCH39, R56-14)
+    if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
+        assumptions.append(search.finish_note)
     why_items, why_items_error = why_items_safe(search.gear)
     result = {
         **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
-        "finish_at_rest": getattr(search, "finish_at_rest", True), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
+        "finish_at_rest": getattr(search, "finish_at_rest", True),
+        "finish_note": getattr(search, "finish_note", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
         "added_dps": build.objective.added_report(),  # (each source of damage computed outside PoB, SEARCH14)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
