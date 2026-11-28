@@ -16,13 +16,15 @@
     186-279; crit 6 / 9 / 11%) on PoB's one set; the model weights each element by its share of the Discharges (a MORE
     on that element's damage for the skill) and sets the weighted crit. Rate: the supported skill's uses a second, each
     boosted with the chance the boss stands on your own ground (MECH-A's chilled / ignited / shocked_ground_up; the
-    skill aimed at the boss, LOW; several grounds independent, MEDIUM-LOW), at most one per its 1 s Cooldown shared by
-    the elements (UNVERIFIED, the lower reading; a Cooldown per element a row). No own ground: 0 with a note.
+    skill aimed at the boss, LOW; several grounds independent, MEDIUM-LOW), at most one per its 1 s Cooldown, ONE shared by
+    the three elements (RESEARCH70 R70-1, MEDIUM-HIGH: one skill, Cooldown 1000 ms, 1 stored use in the game files;
+    poe2db lists it once; GEM52 dropped the per-element row, which had no support). Which element fires when two
+    grounds boost one use: UNVERIFIED. No own ground: 0 with a note.
   sources: ["data/game-26650308/tables/GemEffects.json (CatalysingElementsSupport)",
             "data/game-26650308/tables/ActiveSkills.json (triggered_catalysing_discharge)",
             "data/game-26650308/tables/GrantedEffectStatSetsPerLevel.json (sets 1285-1287)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (TriggeredCatalysingDischargePlayer)"]
-  test_in_game: "Whether the three elements share one Cooldown, and whether one boosted use Triggers once per ground it meets."
+  test_in_game: "Which element's Discharge fires when two of your grounds boost one use at once."
   status: proposed
 
 - id: model-gem51-esh-prowess-lucky
@@ -39,7 +41,12 @@
     average for the Hit and Crit passes; the gain goes on the main skill as a DPS MORE (hit DPS only: the ailment
     chances already read the two rolls, MECH110 / MECH111). The stat is carried by SupportEshsProwess only (checked:
     stat id over Mods, GrantedEffectStatSets, GrantedEffectStatSetsPerLevel, PassiveSkills, 26650308; patch 0.5.0 "New
-    Lineage Support: Esh's Prowess", no later entry).
+    Lineage Support: Esh's Prowess", no later entry). Example builds (GEM52, AUDIT42 A42-8's correction): b01 and b07
+    carry it OUTSIDE the main skill's group (b01 with Herald of Thunder, b07 with Archmage; b07 has a Lucky Lightning
+    source, its Heart of the Well jewel), and the model reads only the main skill's group, so neither moves
+    (POE2T9819); 2b75c / 2b75d / 2b75e likewise (POE2T9823, POE2T9827). Not counted: a supported side skill's own
+    Lightning hits under Lucky (e.g. Herald of Thunder's bolts in Full DPS): a small UNDERCOUNT where one has a Lucky
+    source (UNVERIFIED size).
   sources: ["data/game-26650308/tables/KeywordPopups.json (BooleanDamageRoll)",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 4259-4266"]
   test_in_game: "Not needed: the keyword text gives the rule."

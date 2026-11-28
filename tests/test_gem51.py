@@ -31,7 +31,7 @@ def test_one_ground_rate_through_the_cooldown_and_its_element_only():
     assert "Chilled Ground 50%" in notes[0]["basis"]
 
 
-def test_two_grounds_mix_and_the_per_element_row():
+def test_two_grounds_mix_on_one_shared_cooldown():
     grounds = {"Fire": (0.3, "a"), "Lightning": (0.3, "b")}
     mods, notes = models.catalysing_discharge_model(1.5, "x", grounds, 1.0)
     chance = 1 - 0.7 * 0.7
@@ -40,8 +40,10 @@ def test_two_grounds_mix_and_the_per_element_row():
     assert more == {"FireDamage": pytest.approx(-50.0), "LightningDamage": pytest.approx(-50.0),
                     "ColdDamage": -100.0}
     assert next(m["value"] for m in mods if m.get("key") == "CritChance") == pytest.approx(7.5)
+    # (GEM53: RESEARCH70 R70-1, one Cooldown shared by the three elements; the old per-element row is gone)
     row = 2 * models.cooldown_trigger_rate(1.5, 0.3, 1.0)
-    assert f"{row:.3f} a second" in notes[0]["basis"]
+    assert f"{row:.3f} a second" not in notes[0]["basis"]
+    assert "ONE shared by the three elements" in notes[0]["basis"]
 
 
 def test_cooldown_caps_at_one_a_second_and_forbidden_is_zero():

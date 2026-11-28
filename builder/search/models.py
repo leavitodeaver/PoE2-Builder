@@ -32182,9 +32182,11 @@ def charge_surge_model(gains: dict[str, float], charges: float, charges_how: str
 # your own ground of e (build.chilled_ground_up / ignited_ground_up / shocked_ground_up, as MECHB52's Tornado reads them;
 # LOW: the skill meeting the ground on its way, or the ground at your feet for Whirling Slash's whirlwind, not modelled).
 # Several grounds at once: independent (the chance a use meets any is 1 - prod(1 - s_e), MEDIUM-LOW), each element's share
-# of the Discharges s_e / sum(s). The Cooldown shared by the three elements (one skill, one Cooldown in PoB's data:
-# the lower reading, the headline; UNVERIFIED): Discharges a second = cooldown_trigger_rate(uses, chance, cooldown); row:
-# a Cooldown per element. No own ground: 0 (with the note), never a flat rate.
+# of the Discharges s_e / sum(s). ONE Cooldown shared by the three elements (RESEARCH70 R70-1, MEDIUM-HIGH: one skill,
+# Cooldown 1000 ms and 1 stored use in the game files, poe2db lists it once): one boosted use Triggers at most one
+# Discharge a second however many grounds it meets: Discharges a second = cooldown_trigger_rate(uses, chance, cooldown).
+# (GEM52: the old "a Cooldown per element" row dropped: R70-1 gives it no support.) Which element fires when two grounds
+# boost one use at once: UNVERIFIED (the mix s_e / sum(s) stays). No own ground: 0 (with the note), never a flat rate.
 CATALYSING_ELEMENTS = "Catalysing Elements"
 CATALYSING_DISCHARGE = "Catalysing Discharge"
 CATALYSING_ENTRY = "model-gem51-catalysing-discharge"
@@ -32211,7 +32213,6 @@ def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tu
     chance = 1.0 - math.prod(1.0 - s for s in shares.values())
     uses = max(0.0, number(uses))
     rate = cooldown_trigger_rate(uses, chance, cooldown) if total > 0 else 0.0
-    each_row = sum(cooldown_trigger_rate(uses, s, cooldown) for s in shares.values() if s > 0)
     parts = [f"{CATALYSING_ELEMENTS_DATA[e][2]} {s:.0%}" + (f" ({(grounds.get(e) or (0, ''))[1]})" if s > 0 else "")
              for e, s in shares.items()]
     mods = trigger_rate(CATALYSING_DISCHARGE, rate)
@@ -32231,10 +32232,11 @@ def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tu
             "value": f"{rate:.3f} a second", "confidence": "LOW", "entry": CATALYSING_ENTRY,
             "basis": (f"{uses:.2f} supported uses a second ({uses_how}), each boosted when it meets your own Elemental "
                       f"Ground at the boss (the boss on it: {'; '.join(parts)}; on any {chance:.0%}, the grounds taken "
-                      f"as independent, MEDIUM-LOW), at most one Discharge per {cooldown:.2f} s Cooldown shared by the "
-                      f"three elements (UNVERIFIED: the lower reading): {rate:.3f} a second; element mix {mix} (each "
-                      "element's own base damage from the game files, scaled by the build). PoB gave it no damage (0 "
-                      f"before: an UNDERCOUNT). Row: a Cooldown per element, {each_row:.3f} a second"
+                      f"as independent, MEDIUM-LOW), at most one Discharge per {cooldown:.2f} s Cooldown, ONE shared by the "
+                      f"three elements (RESEARCH70 R70-1, MEDIUM-HIGH: one skill, one Cooldown, one stored use in the "
+                      f"game files): {rate:.3f} a second; element mix {mix} (each element's own base damage from the "
+                      "game files, scaled by the build; which element fires when two grounds boost one use: "
+                      "UNVERIFIED). PoB gave it no damage (0 before: an UNDERCOUNT)"
                       + ("" if total > 0 else "; no own Elemental Ground at the boss: 0 (never a flat rate)")),
             "play": ("Cast the supported skill into your own Ignited, Shocked or Chilled Ground at the boss: each boost "
                      f"Triggers a Discharge of that element (without the ground 0; with this build's: {rate:.2f} a "
