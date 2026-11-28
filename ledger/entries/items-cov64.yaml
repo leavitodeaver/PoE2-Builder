@@ -157,3 +157,22 @@
     boss. Drafted by COV63 (scratch/cov63/items-cov63-moon.yaml), checked against the landed code by COV64. PoB parses only the 8% (ModCache keeps the rest as text) and so applies none (COV62's POE2T6970). A link only.
   sources: ["builder/search/models.py (FROZEN_COUNT_DURATION, frozen_count_duration_mods)"]
   status: proposed
+
+# Cadigan's Epiphany (NINJA1's list on the fresh audit: 15 sample builds), read by the search and by PoB's item socket.
+- id: model-read-cov64-cadigan-jewel-socket
+  title: "Cadigan's Epiphany, \"Destroys all Augment Sockets on the item to create a Jewel Socket\" (jewels.cadigan_trial; PoB's item jewel socket)"
+  kind: pob_gap
+  model: jewel_sockets
+  match: '^Destroys all Augment Sockets on the item to create a Jewel Socket$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The gloves rune Cadigan's Epiphany (ModRunes.lua 7286-7297: limit 1, socket-bound, unique gloves allowed). PoB has
+    no parser line for the text (ModCache none), but an item whose sockets read "Sockets: J" carries a jewel socket PoB
+    fills (Item.lua 817-826; ItemsTab's "Gloves Jewel Socket 1" slot), and the search reads the line through JEWEL2's
+    jewels.cadigan_trial (on by default, jewels.py ~1011): the equipped gloves rewritten with "Sockets: J" in place of
+    their augment sockets and runes, the socket filled with a rare jewel, kept only when the score less its price rises.
+    Probe POE2T1520 (scratch/cov64/cadigan_probe.py, read-only): emptying "Gloves Jewel Socket 1" on sample builds wearing it moves TotalDPS x0.943 (build 7, a rare Sapphire) and x0.903 (build 22, CritChance 73.99 -> 71.05): PoB counts the socket's jewel. A link only.
+  sources: ["builder/search/jewels.py (CADIGAN, cadigan_gloves, cadigan_trial)", "vendor PoB Classes/Item.lua 817-826",
+            "vendor PoB Data/ModRunes.lua 7286-7297"]
+  status: proposed

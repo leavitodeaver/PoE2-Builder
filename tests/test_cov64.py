@@ -88,3 +88,13 @@ def test_cov64_blessing_of_the_moon_is_marked_and_read():
     assert models.frozen_count_duration_mods([line], (0.0, "x"))[0] == []
     mods, _ = models.frozen_count_duration_mods([line], (0.2, "x"))
     assert mods and mods[0]["name"] == "Duration" and abs(mods[0]["value"] - 8.0) < 1e-6
+
+
+def test_cov64_cadigans_epiphany_is_marked_and_read():
+    from builder.search import jewels
+    line = "Destroys all Augment Sockets on the item to create a Jewel Socket"
+    assert model_entry(line).id == "model-read-cov64-cadigan-jewel-socket"
+    assert coverage.ignored_line_status(line, True)[0] == "model"
+    # the reader: on by default (no switch), the gloves' jewel socket in PoB's "Sockets: J" form
+    assert jewels.CADIGAN == "Cadigan's Epiphany" and jewels.CADIGAN_SLOT == "Gloves Jewel Socket 1"
+    assert callable(jewels.Jewels.cadigan_trial)
