@@ -1124,6 +1124,10 @@ class Jewels:
             field = "FullDPS" if (stats.get("FullDPS") or 0) > 0 else "CombinedDPS"
             rows = self.build.call("timelessRange", field=field)
             each = "; ".join(f"{r['best']['name']} / {r['worst']['name']}" for r in rows["nodes"])
+            # (TIMELESS2, A42-3) the jewel's "becomes <X>" override lines and how they are counted
+            overrides = [o["label"] for o in self.build.call("setTimeless").get("overrides") or []
+                         if isinstance(o, dict) and o.get("label")]
+            each += "".join(f". {label}" for label in overrides)
             notes.append({
                 "label": f"{jewel['name']} (Jewel {jewel['socket']}): {len(expected)} conquered notable(s) at their "
                          f"expected outcome ({field})",

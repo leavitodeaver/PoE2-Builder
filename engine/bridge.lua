@@ -4148,8 +4148,13 @@ do
 				skipped[#skipped + 1] = "override: " .. line
 			end
 		end
-		for key, entry in pairs(state.mixed or { }) do
-			overrides[#overrides + 1] = { key = key, label = entry.node.sd[2] }
+		local seenMixed = { }
+		for _, node in pairs(build.spec.nodes) do
+			local mixedNode = node.timelessOverrides and #node.timelessOverrides > 0 and node.timelessExpected
+			if mixedNode and not seenMixed[mixedNode] then
+				seenMixed[mixedNode] = true
+				overrides[#overrides + 1] = { key = mixedNode.modKey, label = mixedNode.sd[2] }
+			end
 		end
 		table.sort(skipped)
 		table.sort(overrides, function(a, b) return a.key < b.key end)
