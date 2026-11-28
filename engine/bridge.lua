@@ -5799,6 +5799,9 @@ function bridge.useRates(args)
 	local calcs = require("Modules.CalcBase")
 	local saved = build.mainSocketGroup
 	local rates = { }
+	-- (MECHB75) rows whose calculated stat set has no duration while another set of the skill has one: { entry, index,
+	-- active, set index, label }, read again on that set after the loop (below)
+	local durationFrom = { }
 	-- (GEM5: Elemental Discharge, models.discharge_element_hits) args.config: config inputs set for this call only, as
 	-- setConfig sets them ({ var = value }, false for off), put back before it returns, e.g. the three Consumed boxes
 	-- PoB's triggered Elemental Discharge deals its damage under (ConfigOptions conditionIgniteConsumed etc.)
@@ -5864,6 +5867,36 @@ function bridge.useRates(args)
 		end
 		if skill and pcall(calcs.perform, env, true) then
 			local output = env.player.output
+			-- (MECHB75, probe POE2T9158 on b16: "BASE Duration 6 from Skill:SupportIceBitePlayerTwo") PoB maps a support's
+			-- BUFF duration onto the supported skill's Duration (Ice Bite I / II's support_ice_bite_base_buff_duration,
+			-- Innervate's: mod("Duration", "BASE", ..., GlobalEffect Buff), sup_int / sup_dex), so a skill with no
+			-- duration of its own read as one kept up once per 6 s (Bow Shot, Tornado Shot's Impact). Where every BASE
+			-- duration it has is such a support buff's, the row's duration is nil and the buff's is buffDuration. With a
+			-- base of its own too (Tornado Shot's Tornado set: 12.18 s read 17.03 s with Ice Bite II's 6 s, POE2T9159),
+			-- the duration is its own base's part (the modifiers scale both bases alike) and buffDuration the buff's
+			local buffDuration, buffFrom, ownDuration = nil, nil, nil
+			if output.Duration and skill.skillModList then
+				local own, buff = skill.skillData and tonumber(skill.skillData.duration) or 0, 0
+				for _, row in ipairs(skill.skillModList:Tabulate("BASE", skill.skillCfg, "Duration", "PrimaryDuration")) do
+					local m, isBuff = row.mod, false
+					for _, tag in ipairs(m) do
+						if tag.type == "GlobalEffect" and tag.effectType == "Buff" then
+							isBuff = true
+						end
+					end
+					local id = type(m.source) == "string" and m.source:match("^Skill:(.+)$")
+					local granted = id and data.skills[id]
+					if isBuff and granted and granted.support then
+						buff, buffFrom = buff + (tonumber(row.value) or 0), granted.name
+					else
+						own = own + (tonumber(row.value) or 0)
+					end
+				end
+				if buff > 0 then
+					buffDuration = output.Duration * buff / (buff + math.max(own, 0))
+					ownDuration = own > 0 and output.Duration * own / (buff + own) or false
+				end
+			end
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
 				-- (MECHB10) a DetonatesAfterTime skill's fuse, PoB's DetonationTime (base x inc x more)
@@ -5882,7 +5915,10 @@ function bridge.useRates(args)
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
-				duration = output.Duration and jsonNumber(output.Duration) or nil,
+				duration = (ownDuration == nil and output.Duration and jsonNumber(output.Duration))
+					or (ownDuration and jsonNumber(ownDuration)) or nil,
+				buffDuration = buffDuration and jsonNumber(buffDuration) or nil,  -- (MECHB75, above)
+				buffDurationFrom = buffDuration and buffFrom or nil,
 				-- (MECHC51, R44-5) the skill's Skill Effect Duration multiplier (CalcOffence's DurationMod), for a
 				-- duration the skill's own data doesn't carry (Charged Staff's 6 s a Power Charge)
 				durationMod = type(output.DurationMod) == "number" and jsonNumber(output.DurationMod) or nil,
@@ -5936,6 +5972,23 @@ function bridge.useRates(args)
 			-- (MECHB7, for COVE8: a side skill's own Heavy Stun buildup, hit / crit chance and per-type averages under
 			-- PoB's own output names, models.HEAVY_STUN_GROUP_FIELDS: Practical Magic on a stunning side skill)
 			local entry = rates[#rates]
+			-- (MECHB75; SEARCH45's POE2T9362 / 9367, b16 +8% duration x0.98) a skill's duration can live in another stat
+			-- set than the calculated one: Tornado Shot's Tornado (its 2nd set, base_skill_effect_duration) beside its
+			-- Impact (none), so with Impact calculated the row read no duration and nothing kept the tornadoes up. Where
+			-- the calculated set has none and the caller named no set, the first other set with PoB's duration flag gives
+			-- the duration (durationSet: its label), read after the loop
+			if not entry.duration and not statSetIndex then
+				local effect = skill.activeEffect
+				local sets = effect and effect.grantedEffect and effect.grantedEffect.statSets or { }
+				local cur = effect and effect.statSet
+				local curLabel = cur and ((cur.statSet and cur.statSet.label) or cur.label)
+				for k, set in ipairs(sets) do
+					if set.label ~= curLabel and set.baseFlags and set.baseFlags.duration then
+						durationFrom[#durationFrom + 1] = { entry, index, active, k, set.label }
+						break
+					end
+				end
+			end
 			-- (MECHB67) with args.ailmentThreshold: the chance a hit inflicts Shock / Ignite / Chill (on hit x (1 - crit) +
 			-- on crit x crit, as shockChancePerHit) and each one's duration, against that threshold
 			if args and args.ailmentThreshold then
@@ -6165,6 +6218,16 @@ function bridge.useRates(args)
 					end
 				end
 			end
+		end
+	end
+	build.mainSocketGroup = saved
+	-- (MECHB75, above) each such row's duration from its duration set (the same config inputs still set)
+	for _, want in ipairs(durationFrom) do
+		local entry, index, active, k, label = want[1], want[2], want[3], want[4], want[5]
+		local other = bridge.useRates({ indices = { index }, actives = { active or 0 }, statSets = { k } }).rates[1]
+		if other and other.duration then
+			entry.duration, entry.durationSet = other.duration, label
+			entry.durationMod = other.durationMod or entry.durationMod
 		end
 	end
 	build.mainSocketGroup = saved
