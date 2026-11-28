@@ -21,7 +21,7 @@ def test_the_low_life_factor_is_measured_again_after_each_finished_state_press_r
     sys.path.insert(0, str(ROOT / "benchmarks"))
     import gate4
 
-    for fn in (inner.fresh_score, inner.finalize_task, gate4._score_finished):
+    for fn in (inner.fresh_score, inner.finalize_task, gate4._finish_pass):  # (SEARCH45: the finish's pass)
         src = inspect.getsource(fn)
         assert _order(src, 'press_round(float("inf"))', "weigh_life()"), fn.__name__
         # (and before the uptimes are weighed on it)

@@ -167,7 +167,7 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     _score_finished(search)
     out = {"dps": build.objective.dps(build.stats), "short": [d[0] for d in build.objective.deficits(build.stats)],
            "conditions": sorted(search.conditions.active), "floor_stats": fair_floor_stats(build),
-           "credited_points": credited}
+           "credited_points": credited, "finish_passes": getattr(search, "finish_passes", 1)}
     if legal:
         out["legal"] = legal_reference(search)
     return out
@@ -211,10 +211,17 @@ def reference_skeleton(engine: PobEngine, payload: dict, xml: str):
 
 
 def _score_finished(search) -> None:
-    """The search's scoring steps on a finished build, as finalize_task runs them (fair_reference)."""
-    from builder.search.inner import DISTANCE_SETTLES
+    """The search's scoring steps on a finished build, as finalize_task runs them (fair_reference), run again until a
+    pass moves the score and the DPS by under 0.1% (SEARCH45, the manager's 28 Nov ruling: 2b75e's reference read x1.215
+    on a second pass; inner.finish_to_rest, at most inner.FINISH_PASSES passes; search.finish_passes says how many)."""
+    from builder.search.inner import DISTANCE_SETTLES, finish_to_rest
 
     search.distance_settles = DISTANCE_SETTLES  # (as finalize_task: the distance settled to rest)
+    finish_to_rest(search, lambda: _finish_pass(search))
+
+
+def _finish_pass(search) -> None:
+    """One pass of the finished-state scoring steps (_score_finished)."""
     for _ in range(4):
         if not search.settle():
             break

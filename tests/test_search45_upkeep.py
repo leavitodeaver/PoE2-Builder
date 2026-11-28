@@ -53,3 +53,33 @@ def test_switching_a_skill_off_switches_off_every_copy(monkeypatch):
     search.upkeep_round()
     assert enabled == {5: False, 18: False}  # (before: group 5 off, group 18 left on, its buff counted uncharged)
     assert set(search.upkeep_dropped) == {SIGIL}
+
+
+# --- the finish runs until it rests (the manager's ruling 28 Nov 02:03) ------------------------------------------------
+
+def _finish(readings):
+    build = SimpleNamespace(score=0.0, stats={}, objective=SimpleNamespace(dps=lambda stats: build.dps))
+    build.dps = 100.0
+    search = SimpleNamespace(build=build)
+    seq = list(readings)
+
+    def one_pass():
+        build.dps = seq.pop(0)
+        build.score = math.log(build.dps)
+    return search, one_pass
+
+
+def test_the_finish_stops_once_a_pass_moves_it_under_a_tenth_of_a_percent():
+    search, one_pass = _finish([143.6, 174.4, 174.45, 999.0])
+    assert inner.finish_to_rest(search, one_pass) == [143.6, 174.4, 174.45]
+    assert search.finish_passes == 3
+
+
+def test_the_finish_stops_at_its_cap_and_counts_a_pass_already_run():
+    search, one_pass = _finish([110.0, 120.0, 130.0, 140.0, 150.0])
+    search.build.dps, search.build.score = 100.0, math.log(100.0)
+    assert inner.finish_to_rest(search, one_pass, done=1) == [110.0, 120.0, 130.0]
+    assert search.finish_passes == inner.FINISH_PASSES == 4
+    search, one_pass = _finish([100.05])
+    search.build.score = math.log(100.0)
+    assert inner.finish_to_rest(search, one_pass, done=1) == [100.05] and search.finish_passes == 2

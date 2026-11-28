@@ -200,6 +200,35 @@ GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # with it. FEEDER_SECONDS: LOW, a time budget. POE2_SEARCH_FEEDER=0 turns it off
 FEEDER_ROUND = os.environ.get("POE2_SEARCH_FEEDER", "1") != "0"
 FEEDER_SECONDS = 60.0
+# (SEARCH45, the manager's ruling 28 Nov 02:03: "THE FINISH MUST SETTLE") one pass of the finished-state scoring steps
+# didn't leave every build at rest: 2b75e's reference read x1.215 on a second pass (174,402 vs 143,558, POE2T9369), b14
+# x1.000. The finish runs its pass again until one moves the score (ln) and the DPS by under FINISH_REST, at most
+# FINISH_PASSES passes in all; the result says how many it took (finish_to_rest). An under-finished delivered build is
+# an UNDERCOUNT the user sees.
+FINISH_PASSES = 4
+FINISH_REST = 0.001  # (0.1%: the manager's)
+
+
+def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
+    """Run `one_pass` (the finished-state scoring steps) until a pass moves build.score by under FINISH_REST and the DPS
+    by under FINISH_REST of itself, at most FINISH_PASSES passes counting the `done` ones already run (whose reading is
+    the start). search.finish_passes gets the count; returns the DPS after each pass run here."""
+    build = search.build
+    def reading() -> tuple[float, float]:
+        return getattr(build, "score", 0.0), build.objective.dps(build.stats)
+
+    last = reading() if done else None
+    passes, readings = done, []
+    while passes < FINISH_PASSES:
+        one_pass()
+        passes += 1
+        now = reading()
+        readings.append(now[1])
+        if last is not None and abs(now[0] - last[0]) < FINISH_REST and abs(now[1] - last[1]) <= FINISH_REST * abs(last[1]):
+            break
+        last = now
+    search.finish_passes = passes
+    return readings
 FEEDER_LABEL = "Feeder (search)"
 FILL_FINALIZE_RATIO = 1.5  # (SEARCH34) the open-socket fill's time, at most this x finalize's own (LOW, a time budget)
 # (SEARCH35; SEARCH34's ranked list, item 5: the search stalls in the Uhtred's Augury set on 2b75b seeds 1 / 4, and the
@@ -3200,6 +3229,24 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         search.weigh_uptimes()
         trace.append(["infused", round(build.score, 4)])
 
+    def finished_pass() -> None:  # (SEARCH45: the finished-state scoring steps again, as gate4._score_finished's pass)
+        for _ in range(DISTANCE_SETTLES):
+            if not search.settle():
+                break
+        search.conditions_round()
+        search.choose_play()
+        search.resolve()
+        search.press_round(float("inf"))
+        search.include_granted()
+        search.weigh_life()
+        search.weigh_uptimes()
+        search.final_choices()
+        if search.gems.refresh_infused():
+            search.weigh_uptimes()
+
+    finish_to_rest(search, finished_pass, done=1)
+    trace.append([f"finish passes {search.finish_passes}", round(build.score, 4)])
+
     # (SEARCHD3) the regrows, presses and fillers after the polish run gear rounds too: anything required they took out goes
     # back here, so the headline below is scored with every required item worn
     if search.ensure_required_items(after_search=True):
@@ -3268,7 +3315,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     why_items, why_items_error = why_items_safe(search.gear)
     result = {
         **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
-        "play_guide": play, "finalize_trace": trace, "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
+        "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
         "added_dps": build.objective.added_report(),  # (each source of damage computed outside PoB, SEARCH14)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
