@@ -51,7 +51,7 @@ from builder.search.objective import (
     with_boss_recovery,
     with_life_es,
 )
-from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeleton, slot_bases, swap_skills
+from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, swap_skills
 from builder.search.sources import Sources
 from builder.search.state import EPSILON, Build, OutOfTime, model_valued_supports
 from builder.search.tree import Tree
@@ -715,6 +715,30 @@ class Search:
         if "Ring 3" in self.build.locked_slots and (passive := extra_ring_passive(self.ctx, self.skeleton.ascendancy)):
             self.tree.required_names.add(passive)
 
+    def move_seed_weapons(self, notes: list[str]) -> None:
+        """(SEARCHD4) A code's weapon its own hand can't hold in this skeleton but the other hand of its weapon set can
+        (Sylvan's Effigy, a Sceptre, in Weapon 1 of a Wand + Sceptre skeleton) moves there, when the code's item in that
+        hand doesn't fit there either: the item kept, not taken out. seed_skeletons offers such a skeleton beside the
+        re-plan that keeps the code's off hand; the score chooses."""
+        build = self.build
+        holds = {slot: spec.types for slot, spec in self.gear.slots.items() if slot.startswith("Weapon")}
+        raws = build.call("equipped")["slots"]
+        items = {item["slot"]: item for item in build.call("facts", fields=[])["items"]}
+        for first, second in (("Weapon 1", "Weapon 2"), ("Weapon 1 Swap", "Weapon 2 Swap")):
+            for here, there in ((first, second), (second, first)):
+                item, other = items.get(here), items.get(there)
+                if item is None or raws.get(here) is None or item["type"] in holds.get(here, ()) \
+                        or item["type"] not in holds.get(there, ()) \
+                        or (other is not None and other["type"] in holds.get(there, ())):
+                    continue
+                build.call("equip", slot=here, raw=None, fields=[])
+                build.call("equip", slot=there, raw=raws[here], fields=[])
+                notes.append(f"moved {item['name']} from {here} to {there} (a {item['type']}, which this skeleton holds "
+                             "there)")
+                items[there], items[here] = item, None
+                raws[there], raws[here] = raws[here], None
+                break
+
     def setup_seed(self, quests: bool = True) -> None:
         """Start from the request's PoB code (PLAN.md §5.1, gate 4) and take out what the request
         doesn't allow: banned gems, uniques, item classes and passives; skill groups over the button
@@ -767,6 +791,7 @@ class Search:
                     build.set_group(index=group["index"], set1=True, set2=True)
 
         # Items: what the skeleton holds and the request allows, priced where a price exists
+        self.move_seed_weapons(notes)  # (SEARCHD4: a code's Sceptre into the off hand beside a required Wand)
         raws = build.call("equipped")["slots"]
         facts = build.call("facts", fields=[])
         kept: dict[str, ItemOption] = {}
@@ -3121,27 +3146,36 @@ MAX_EXTRA_POINTS = 2  # (R54-7: the Martyr of the First Edict's and Olroth's Boo
 def seed_task(engine: Any, report: Any, payload: dict) -> dict:
     """The skeleton of the request's PoB code, or why it can't be one."""
     ctx = context_for(payload)
-    skeleton, notes = code_skeleton(engine, ctx, codes.decode(ctx.request.seed_code))
-    return {"skeleton": skeleton.as_dict() if skeleton else None, "notes": notes}
+    found, notes = code_skeletons(engine, ctx, codes.decode(ctx.request.seed_code))
+    return {"skeleton": found[0].as_dict() if found else None, "others": [s.as_dict() for s in found[1:]],
+            "notes": notes}
 
 
 def code_skeleton(engine: Any, ctx: Context, xml: str) -> tuple[Skeleton | None, list[str]]:
     """(SEARCH45: seed_task's import path, shared with gate4.fair_reference, SPEED8 / COV63) a build's PoB XML loaded on
     `engine`: its skeleton (seed_skeleton) with the passive points it spends beyond the standard budget granted
-    (import_points, up to MAX_EXTRA_POINTS), and the notes; (None, why) when the request rules it out."""
+    (import_points, up to MAX_EXTRA_POINTS), and the notes; (None, why) when the request rules it out. The first of
+    code_skeletons' seeded starts."""
+    found, notes = code_skeletons(engine, ctx, xml)
+    return (found[0] if found else None), notes
+
+
+def code_skeletons(engine: Any, ctx: Context, xml: str) -> tuple[list[Skeleton], list[str]]:
+    """code_skeleton's import path with every seeded start (SEARCHD4: seed_skeletons, the re-plan's other start after
+    the first), each with the import_points; ([], why) when the request rules the build out."""
     extra = ctx.request.extra_passive_points
     engine.call("setExtraPoints", points=extra, weaponSetPoints=ctx.request.extra_weapon_set_points)
     engine.call("loadXml", xml=xml)
     facts = engine.call("facts", fields=[])
-    skeleton, notes = seed_skeleton(ctx, facts)
-    if skeleton is not None:  # (the manager 23 Nov 20:12: trimming a real character's tree makes it another build)
+    found, notes = seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)
+    if found:  # (the manager 23 Nov 20:12: trimming a real character's tree makes it another build)
         budget = engine.call("pointBudget")
         over = budget["used"] - budget["passives"]
         if over > 0 and extra + over <= MAX_EXTRA_POINTS:
-            skeleton = replace(skeleton, import_points=over)
+            found = [replace(s, import_points=over) for s in found]
             notes.append(f"uses {extra + over} passive point(s) beyond the standard budget (the Martyr of the First "
                          "Edict / Olroth's Boon, if this character has them)")
-    return skeleton, notes
+    return found, notes
 
 
 def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0) -> list[dict]:

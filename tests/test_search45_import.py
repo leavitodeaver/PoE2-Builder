@@ -85,7 +85,7 @@ def test_seed_task_and_the_reference_share_the_import_path(monkeypatch):
 
     ctx = types.SimpleNamespace(request=types.SimpleNamespace(extra_passive_points=0, extra_weapon_set_points=0))
     sk = types.SimpleNamespace(import_points=0)
-    monkeypatch.setattr(inner_mod(), "seed_skeleton", lambda c, facts: (sk, []))
+    monkeypatch.setattr(inner_mod(), "seed_skeletons", lambda c, facts: ([sk], []))  # (SEARCHD6: code_skeletons, every seeded start)
     monkeypatch.setattr(inner_mod(), "replace", lambda s, import_points: types.SimpleNamespace(import_points=import_points))
     skeleton, notes = inner_mod().code_skeleton(Engine(), ctx, "<xml/>")
     assert skeleton.import_points == 1 and "1 passive point" in notes[0]

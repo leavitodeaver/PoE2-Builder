@@ -492,9 +492,13 @@ class Run:
             self.notes.append("The search didn't start from your PoB code: " + "; ".join(found["notes"]) + ".")
             return skeletons
         seed = Skeleton(**found["skeleton"])
+        others = [Skeleton(**s) for s in found.get("others") or []]  # (SEARCHD4: the re-plan's other seeded start)
         self.notes += [f"Your PoB code: {note}." for note in found["notes"]]
-        self.emit("status", message=f"Starting one line of searches from your PoB code ({seed.label})")
-        return [seed] + [s for s in skeletons if s.label != seed.label]
+        lines = "one line" if not others else f"{1 + len(others)} lines"
+        self.emit("status", message=f"Starting {lines} of searches from your PoB code "
+                                    f"({', '.join(s.label for s in [seed] + others)})")
+        labels = {s.label for s in [seed] + others}
+        return [seed] + others + [s for s in skeletons if s.label not in labels]
 
     def plan(self, count: int) -> tuple[float, float]:
         """(probe seconds, finalize seconds) for `count` skeletons in the time left."""

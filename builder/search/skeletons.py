@@ -430,6 +430,14 @@ def seed_skeleton(ctx: Context, facts: dict) -> tuple[Skeleton | None, list[str]
         moved, _ = with_swap(ctx, replace(moved, swap=False, swap_weapon=None, swap_sub=None, swap_offhand=None))
         notes.append(f"your PoB code's weapons ({_hands(skeleton.weapon, skeleton.weapon_sub, skeleton.offhand)}) can't "
                      f"hold the required {what}; the search starts from {_hands(weapon, sub, offhand)} instead")
+        # (SEARCHD4) the code's main-hand item kept in the off hand where a setup holding the required items allows it
+        # (THE USER's Sylvan's Effigy, a Sceptre, beside the required Wand): a second seeded start, the score choosing
+        for a_weapon, a_sub, a_offhand in holds[1:]:
+            if a_offhand == skeleton.weapon and a_offhand != offhand:
+                alt = replace(skeleton, weapon=a_weapon, weapon_sub=a_sub, offhand=a_offhand, requires_passive=None)
+                alt, _ = with_swap(ctx, replace(alt, swap=False, swap_weapon=None, swap_sub=None, swap_offhand=None))
+                ctx.__dict__["_seed_alternatives"] = [alt]
+                break
         return moved, notes
     if found is not None:
         notes.append(f"your PoB code's weapons ({_hands(skeleton.weapon, skeleton.weapon_sub, skeleton.offhand)}) can't "
@@ -437,6 +445,21 @@ def seed_skeleton(ctx: Context, facts: dict) -> tuple[Skeleton | None, list[str]
                      f"({_hands(found.swap_weapon, found.swap_sub, found.swap_offhand)})")
         return found, notes
     return skeleton, notes + [why]
+
+
+def seed_skeletons(ctx: Context, facts: dict) -> tuple[list[Skeleton], list[str]]:
+    """(SEARCHD4) seed_skeleton's skeleton, then the other seeded start its re-plan found worth scoring: the code's
+    main-hand item moved into the off hand beside the required items (Wand + Sceptre keeping a code's Sceptre), where the
+    game allows that off hand. Each starts from the code (Search.move_seed_weapons moves the item); the run's probes
+    choose between them by score."""
+    ctx.__dict__["_seed_alternatives"] = []
+    skeleton, notes = seed_skeleton(ctx, facts)
+    alts = [a for a in ctx.__dict__.pop("_seed_alternatives", []) if skeleton is not None and a.label != skeleton.label]
+    if skeleton is None:
+        return [], notes
+    notes += [f"the search also starts from {_hands(a.weapon, a.weapon_sub, a.offhand)}, your code's {a.offhand} kept in "
+              "the off hand; the better of the two by score goes on" for a in alts]
+    return [skeleton] + alts, notes
 
 
 def _seed_skeleton(ctx: Context, facts: dict) -> tuple[Skeleton | None, list[str]]:
