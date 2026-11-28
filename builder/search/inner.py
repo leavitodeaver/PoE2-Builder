@@ -1027,7 +1027,19 @@ class Search:
                          if label == n or label.startswith(f"{n} ") or label.startswith(f"{n}:")), None)
             if name is not None and name not in main_names and name not in out:
                 out[name] = dict(row)
+        # (SEARCH45, AUDIT42 A42-31: an OVERCOUNT) a skill held in more than one group (b15's Sigil of Power: its gem in
+        # one group, Apocalypse Post's granted copy in another) is one skill the player casts: every enabled side group
+        # holding it is switched off and on together (upkeep_groups), its casts charged once
+        for name, row in out.items():
+            row["groups"] = sorted({row["index"], *(
+                g["index"] for g in result["groups"] if g["index"] != main and g.get("enabled") is not False
+                and name in [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")])})
         return out
+
+    def upkeep_groups(self, row: dict, enabled: bool) -> None:
+        """(SEARCH45, A42-31) switch every group holding a kept-up skill (upkeep_candidates' "groups") off or on."""
+        for index in row.get("groups") or [row["index"]]:
+            self.build.set_group(index=index, enabled=enabled)
 
     def upkeep_sync(self) -> bool:
         """Charge the kept-up side skills upkeep_round found used (objective.upkeep_busy / upkeep_rates), dropping any no
@@ -1061,9 +1073,9 @@ class Search:
         if found:
             base, _ = self._rest_rescore("upkeep base")
             for name, row in sorted(found.items()):
-                build.set_group(index=row["index"], enabled=False)
+                self.upkeep_groups(row, False)
                 score, dps = self._rest_rescore(f"{name} off (used?)")
-                build.set_group(index=row["index"], enabled=True)
+                self.upkeep_groups(row, True)
                 if score < base - EPSILON:
                     uses, how, seconds = upkeep_use(row)
                     if uses > 0 and seconds > 0:
@@ -1075,9 +1087,9 @@ class Search:
                 for name, info in list(self.upkeep_rows.items()):
                     self.upkeep_rows.pop(name)
                     self.upkeep_sync()
-                    build.set_group(index=info["row"]["index"], enabled=False)
+                    self.upkeep_groups(info["row"], False)
                     info["without"] = self._rest_rescore(f"{name} off (guide)")[1]
-                    build.set_group(index=info["row"]["index"], enabled=True)
+                    self.upkeep_groups(info["row"], True)
                     self.upkeep_rows[name] = info
             self.upkeep_sync()
         self._rescore()
@@ -1113,10 +1125,10 @@ class Search:
                 charged, charged_dps = self._rest_rescore(f"{name} charged")
                 self.upkeep_rows.pop(name)
                 self.upkeep_sync()
-                build.set_group(index=info["row"]["index"], enabled=False)
+                self.upkeep_groups(info["row"], False)
                 off, off_dps = self._rest_rescore(f"{name} off")
                 if charged > off + EPSILON:
-                    build.set_group(index=info["row"]["index"], enabled=True)
+                    self.upkeep_groups(info["row"], True)
                     self.upkeep_rows[name] = info
                     self.upkeep_sync()
                     continue
