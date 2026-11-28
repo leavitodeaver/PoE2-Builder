@@ -171,11 +171,12 @@ def test_the_result_names_how_each_conquered_notable_is_scored(engine):
 
 def test_undying_hates_override_lines_take_conquered_notables(engine):
     # (TIMELESS2, AUDIT42 A42-3) 2b75e's jewel: "One Conquered Notable Passive Skill becomes Grand Tribute" and "... Twice
-    # Bled". Which notables they take is UNVERIFIED: each conquered notable in the radius counts each at 1/N (LOW)
+    # Bled". They land inside the radius (THE USER, in game); which notables is random: each conquered notable in the
+    # radius counts each at 1/N (LOW)
     load(engine, "2b75e")
     info = engine.call("setTimeless")
     labels = [o["label"] for o in info["overrides"]]
-    assert len(labels) == 1 and "become Grand Tribute / Twice Bled" in labels[0] and "UNVERIFIED" in labels[0]
+    assert len(labels) == 1 and "become Grand Tribute / Twice Bled" in labels[0] and "inside the radius" in labels[0] and "random" in labels[0]
     count = int(labels[0].split("of the ")[1].split()[0])
     conquered = [n for n in info["nodes"] if n["mode"] == "expected"]
     assert count == len(conquered) >= 8  # every conquered notable in the radius, allocated or not

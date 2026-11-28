@@ -3935,7 +3935,10 @@ do
 	end
 
 	-- (TIMELESS2, A42-3) The expected notable of a jewel with k override lines and N conquered notables in its radius.
-	-- WHICH notable an override takes is not on the item (UNVERIFIED: the seed or the game's server decides), so each
+	-- The listed notable always lands on a conquered notable INSIDE the radius (THE USER, in game, 28 Nov ~13:00: "the
+	-- LISTED notable on the jewel itself is guaranteed to be inside the circle, I know that for a fact. the other notables
+	-- are randomized"; research/undying-hate-override-target-r71.md R71-5). WHICH one is random and not on the item (the
+	-- item stores only the target, Mods 14388 / 14389), so each
 	-- conquered notable in the radius, allocated or not, is taken to be equally likely to be the one: 1/N for each
 	-- override, distinct notables for distinct lines, and (1 - k/N) for the usual draw (LOW). Before this, every
 	-- conquered notable was scored at the draw (an OVERCOUNT where the override adds less: Grand Tribute, Twice Bled).
@@ -3990,7 +3993,7 @@ do
 				or line
 		end
 		table.insert(sd, 2, string.format("Historic: %d of the %d conquered notables in this jewel's radius become %s "
-			.. "(which ones UNVERIFIED: each counted at %.1f%% here, the draw at %.1f%%; TIMELESS2, LOW)", k, count,
+			.. "(always inside the radius, THE USER in game; which ones is random: each counted at %.1f%% here, the draw at %.1f%%; TIMELESS2, LOW)", k, count,
 			table.concat(shown, " / "), each * 100, (1 - k * each) * 100))
 		local node = { dn = draw.dn, sd = sd, mods = { }, modKey = draw.modKey .. "_" .. key, modList = modList,
 			reminderText = { }, skipped = skipped }
