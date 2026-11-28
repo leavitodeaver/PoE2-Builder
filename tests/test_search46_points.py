@@ -35,3 +35,34 @@ def test_more_over_than_the_extras_allow_is_not_credited_and_none_over_is_nothin
     assert gate4.credit_extra_points(search, BuildRequest(extra_passive_points=0)) == 0
     search, _ = _search(119, 117)
     assert gate4.credit_extra_points(search, BuildRequest(extra_passive_points=0)) == 2
+
+
+# --- (SEARCH46, NINJA1-5 Q3) a paste whose saved main group deals nothing is scored on its damage group ---------------
+
+def test_the_damage_group_is_the_one_our_scoring_reads_most_dps_from(monkeypatch):
+    state = {"main": 1}
+    groups = [{"index": 1, "enabled": True, "gems": [{"name": "Virtuous Barrier", "support": False}]},
+              {"index": 2, "enabled": True, "gems": [{"name": "Lightning Spear", "support": False},
+                                                      {"name": "Fork", "support": True}]},
+              {"index": 3, "enabled": True, "gems": [{"name": "Herald of Ice", "support": False}]},
+              {"index": 4, "enabled": False, "gems": [{"name": "Spark", "support": False}]},
+              {"index": 5, "enabled": True, "gems": [{"name": "Fork", "support": True}]}]
+    dps = {2: 250_000.0, 3: 0.0}
+
+    def call(name, **kw):
+        if name == "groups":
+            return {"groups": groups, "mainSocketGroup": state["main"]}
+        if name == "setGroup":
+            state["main"] = kw["index"]
+        if name == "facts":
+            return {"main": state["main"]}
+        return {}
+    engine = SimpleNamespace(call=call)
+    monkeypatch.setattr(gate4, "reference_request", lambda name, facts, keystones: facts["main"])
+    monkeypatch.setattr(gate4, "own_config_dps", lambda engine, request: dps[request])
+    best, rows = gate4.damage_main_group(engine, "paste", [])
+    assert best == 2 and state["main"] == 2
+    assert [(r["skill"], r["dps"]) for r in rows] == [("Lightning Spear", 250_000.0), ("Herald of Ice", 0.0)]
+    dps[2] = 0.0
+    state["main"] = 1
+    assert gate4.damage_main_group(engine, "paste", [])[0] is None and state["main"] == 1  # (none deals damage: as saved)

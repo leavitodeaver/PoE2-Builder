@@ -112,7 +112,37 @@ def reference_request(name: str, facts: dict, keystones: list[str], stats: dict 
     )
 
 
-def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bool = False) -> dict:
+def own_config_dps(engine: PobEngine, request: BuildRequest) -> float:
+    """A reference's DPS with its own PoB config, measured as the optimizer measures its builds (assumptions included)."""
+    ctx = Context(make_payload(request))
+    reference = Build(engine, ctx, Objective(ctx, full=True))
+    reference.refresh()
+    Assumptions(reference).apply()
+    return reference.objective.dps(reference.stats)
+
+
+def damage_main_group(engine: PobEngine, name: str, keystones: list[str]) -> tuple[int | None, list[dict]]:
+    """(SEARCH46; the manager 28 Nov 07:48, NINJA1-5 Q3: 147 of 217 level-90+ pastes saved 0 DPS, their saved main group a
+    buff / aura / meta / minion skill or an unset group, e.g. a Gemling's 'Virtuous Barrier' read 18K) For a reference
+    whose saved main group deals nothing by our scoring: each other enabled group with an active skill tried as the main
+    one (own_config_dps), the best kept as the main group in `engine`; (its index or None, every group's reading)."""
+    saved = engine.call("groups")
+    rows = []
+    for group in saved["groups"]:
+        skill = next((g["name"] for g in group.get("gems") or [] if g.get("enabled", True) and not g.get("support")), None)
+        if group["index"] == saved["mainSocketGroup"] or group.get("enabled") is False or skill is None:
+            continue
+        engine.call("setGroup", index=group["index"], main=True)
+        facts = engine.call("facts", fields=FACT_FIELDS + ["FullDPS", "SkillDPS"])
+        rows.append({"index": group["index"], "skill": skill,
+                     "dps": own_config_dps(engine, reference_request(name, facts, keystones))})
+    best = max((r for r in rows if r["dps"] > 0), key=lambda r: r["dps"], default=None)
+    engine.call("setGroup", index=best["index"] if best else saved["mainSocketGroup"], main=True)
+    return (best["index"] if best else None), rows
+
+
+def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bool = False,
+                   main_group: int | None = None) -> dict:
     """The reference scored as the search scores its own builds (the verdict's reference): the same build (tree, items, gems, groups and
     their Full DPS flags kept), its PoB config reset as for every build the search makes (bridge resetConfig: the
     boss's preset; the author's quest choices are kept, resetConfig keeps every quest input), then the search's own
@@ -128,6 +158,8 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     build = search.build
     build.objective.groups_enforced = False  # (a reference is scored as it stands: SEARCH38)
     build.call("loadXml", xml=xml)
+    if main_group is not None:  # (SEARCH46, Q3: the damage group found for a paste whose saved main deals nothing)
+        build.call("setGroup", index=main_group, main=True)
     build.call("resetConfig", **boss_config(request))
     build.boss_stats = boss_stats(request)
     build.refresh()
@@ -331,23 +363,28 @@ def main() -> None:
         keystones = sorted(p["name"] for p in facts["passives"] if p["type"] == "Keystone" and p["name"] in tree_keystones)
         request = reference_request(path.stem, facts, keystones)
         # The reference is measured exactly as the optimizer measures its own builds, assumptions included
-        ctx = Context(make_payload(request))
-        reference = Build(engine, ctx, Objective(ctx, full=True))
-        reference.refresh()
-        Assumptions(reference).apply()
-        reference_dps = reference.objective.dps(reference.stats)
-        if reference_dps <= 0:
-            print(f"{path.stem}: skipped, PoB gives its main skill ({main_skill(facts)}) no damage")
-            continue
+        reference_dps = own_config_dps(engine, request)
+        main_group, saved_main = None, main_skill(facts)
+        if reference_dps <= 0:  # (SEARCH46, Q3: a paste's saved main group may be a buff / aura / meta skill)
+            main_group, tried = damage_main_group(engine, path.stem, keystones)
+            if main_group is None:
+                print(f"{path.stem}: skipped, PoB gives its main skill ({saved_main}) no damage, nor any other group")
+                continue
+            facts = engine.call("facts", fields=FACT_FIELDS + ["FullDPS", "SkillDPS"])
+            request = reference_request(path.stem, facts, keystones)
+            reference_dps = own_config_dps(engine, request)
+            print(f"{path.stem}: its saved main skill ({saved_main}) deals no damage by our scoring: scored on "
+                  f"{main_skill(facts)} (group {main_group}, the most DPS of its groups: "
+                  + ", ".join(f"{r['skill']} {r['dps']:,.0f}" for r in tried) + ")", flush=True)
         # (its own engine: the search's settle installs assumptions and play choices in the engine it scores in, which
         # must not reach the next reference's own-config score)
         fair_engine = fair_engine or PobEngine()
-        fair = fair_reference(fair_engine, xml, request)
+        fair = fair_reference(fair_engine, xml, request, main_group=main_group)
         # (the manager's 06:25 ruling, 18 Nov: the floors from the same scoring the search uses; scored again under them,
         # so the reference meets its own floors and its DPS is read with those floors' weights)
         pob_floors = request.floors.model_dump(mode="json", exclude_none=True)
         request = reference_request(path.stem, facts, keystones, fair["floor_stats"])
-        fair = fair_reference(fair_engine, xml, request, legal=True)
+        fair = fair_reference(fair_engine, xml, request, legal=True, main_group=main_group)
         fair["pob_floors"] = pob_floors
         if fair["dps"] <= 0 and not args.author_toggles:
             print(f"{path.stem}: skipped, its main skill scores no damage the search's way")
@@ -398,7 +435,8 @@ def main() -> None:
                          "reference_fair_short": fair["short"], "reference_fair_conditions": fair["conditions"],
                          "floors_from": "fair", "reference_pob_floors": fair["pob_floors"],
                          "reference_default_floors": default_floors_note(fair["short"]),
-                         "reference_credited_points": fair.get("credited_points", 0)})
+                         "reference_credited_points": fair.get("credited_points", 0),
+                         "reference_main": {"skill": request.main_skill, "saved": saved_main, "group": main_group}})
         if legal := fair.get("legal"):  # (SEARCH35: the reference within the search's own limits, beside the raw one)
             rows[-1].update({"reference_dps_legal": legal["dps"], "ratio_legal": dps / legal["dps"] if legal["dps"] else None,
                              "reference_legal_broken": legal["broken"], "reference_legal_changes": legal["changes"],
