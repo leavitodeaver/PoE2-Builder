@@ -20290,6 +20290,25 @@ def guided_hand_model(inputs: Inputs, lines: list[dict], stats: dict, main: Skil
 # Volcanic Steps and Volcanic Eruption's damage (an undercount), the boosted Slam's 25% area.
 ANCESTRAL_CRY = "Ancestral Cry"
 ANCESTRAL_CRY_PER_CHARGE = 50.0  # ancestral_cry_duration_+%_final_per_removable_endurance_charge
+# (MECHB75; GEM52's note, an UNREAD stat: PoB has no SkillStatMap entry for it, checked: grep over PoB's
+# Data/SkillStatMap.lua and Data/Skills/*.lua, only AncestralCryPlayer's constantStats line) While embodying Kaom,
+# "Converts 100% of Physical Damage to Fire damage with Boosted Attacks" (AncestralCryPlayer's Warcry set,
+# ancestral_cry_non_skill_physical_to_fire_convert_% 100; game files 26650308 ancestral_cry/statset_0.csd). Every Melee
+# Strike and Slam is Boosted while embodying, so the main attack converts at the embodied share: PoB's non-skill
+# "PhysicalDamageConvertToFire" (the stat's "non_skill") BASE 100 x that share, a linear mix of the converted and the
+# unconverted world (MEDIUM-LOW: a hit's ailment chances aren't linear in its Fire part; the Glory more Fire Ignites
+# feed back into the uptime isn't counted).
+KAOM_CONVERT_TO_FIRE = 100.0
+
+
+def kaom_conversion(main: Skill, embodied: float) -> tuple[list[dict], str]:
+    """(MECHB75) The Kaom embodiment's Physical to Fire conversion on the main attack at the embodied share (above)."""
+    if embodied <= 0:
+        return [], ""
+    value = KAOM_CONVERT_TO_FIRE * min(embodied, 1.0)
+    return ([raw_mod("PhysicalDamageConvertToFire", "BASE", value, main.name)],
+            f"; while embodying Kaom its Boosted Attacks convert {KAOM_CONVERT_TO_FIRE:g}% of Physical to Fire "
+            f"(PoB reads none of it): {value:.1f}% converted on the mean (the embodied share; MEDIUM-LOW, a linear mix)")
 
 
 def kaom_uptime(uses: float, duration: float, cast_time: float, how: str,
@@ -20386,11 +20405,13 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
         share = embodied + (1 - embodied) * other
         more = (number(stats.get("AncestralEmpowermentDamageMultiplier")) or number(stats.get("FistOfWarDamageMultiplier"))
                 or ANCESTRAL_SLAM_MORE / 100)
-        if abs(share - pob) < 1e-9:
+        if abs(share - pob) < 1e-9 and embodied <= 0:  # (MECHB75: the embodiment still converts)
             return [], unique_note
         factor = (1 + more * share) / (1 + more * pob)
         boost = sum(int(m.group(1)) for t in texts if (m := BOOSTED_LINE.match(t.strip())))
         mods = [raw_mod("Damage", "MORE", 100 * (factor - 1), main.name)]
+        convert, convert_how = kaom_conversion(main, embodied)  # (MECHB75)
+        mods += convert
         if boost:
             mods.append(line("1% increased Attack Damage", boost * (share - pob), skill=main.name))
         sources = (["the Shapeshifted unique's every second Slam"] if unique else []) + (
@@ -20432,7 +20453,8 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
                         "; Fist of War's charge taken as spent on an already boosted slam (the lower reading, UNVERIFIED; "
                         f"the upper reading is {upper:.0%}, PoB's {pob:.0%} without the wait for the next Slam after "
                         "the cooldown: RESEARCH26 R26-58 (b))" if cooldown > 0 else "")
-                     + "; the 25% increased area and the Empowered-only lines on the extra share aren't counted",
+                     + "; the 25% increased area and the Empowered-only lines on the extra share aren't counted"
+                     + convert_how,
             "play": play,
             "confidence": "MEDIUM" if alone and not unique else "LOW" if cooldown > 0 else "MEDIUM" if embodied > 0 else "theory",
             "entry": "ancestral-boost"}]
@@ -20453,6 +20475,8 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
         extra = max(0.0, share - pob_up)
         mods = ([line("1% increased Attack Damage", boost * share, skill=main.name)] if boost else []) + (
             [line("1% increased Attack Damage", empowered * extra, skill=main.name)] if empowered and extra > 0 else [])
+        convert, convert_how = kaom_conversion(main, embodied)  # (MECHB75: only the embodiment converts)
+        mods += convert
         return mods, [{"label": label, "value": f"{share:.0%} of {main.name}'s uses boosted",
                        "basis": (f"{how}; a boosted Strike targets 2 additional enemies (nothing on one boss)"
                                  + (f"; the build's {boost}% increased damage for Ancestrally Boosted Attacks at that share"
@@ -20460,7 +20484,7 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
                                  + (f"; boosted Attacks count as Empowered (KeywordPopups AncestralBoost): the build's "
                                     f"{empowered}% increased Empowered Attack damage on {extra:.0%} of uses (the share "
                                     f"above PoB's own {pob_up:.0%} Empowered uptime)" if empowered else "")
-                                 + "; other Empowered-reading lines aren't counted"),
+                                 + "; other Empowered-reading lines aren't counted" + convert_how),
                        "confidence": "MEDIUM" if not every_second else "MEDIUM-LOW", "entry": "ancestral-boost"}]
     if kaom and main.spell and "Fire" in main_types:
         if cast_by_totem(skills, main):

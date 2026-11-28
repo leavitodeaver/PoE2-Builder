@@ -36,6 +36,24 @@ def test_use_rates_reads_tornado_shots_duration_from_its_tornado_set_when_impact
     assert impact.get("duration") is None and row["speed"] == pytest.approx(impact["speed"])
 
 
+def test_the_kaom_conversion_line_turns_the_main_attacks_physical_to_fire_in_pob(engine):
+    """kaom_conversion's PoB modifier (PhysicalDamageConvertToFire BASE, the skill's) moves the main attack's
+    Physical hit toward Fire in PoB (PoB reads none of Ancestral Cry's own stat)."""
+    search = _bow_search(engine)
+    build = search.build
+    main = next(g for g in build.groups() if g["main"])
+    row = lambda: build.call("useRates", indices=[main["index"]])["rates"][0]  # noqa: E731
+    before = row()
+    skill = models.Skill(before["name"].split(":")[0], group=main["index"], attack=True)
+    mods, how = models.kaom_conversion(skill, 0.5)
+    build.call("setAssumptions", mods=list(search.assumptions.mods) + mods, fields=[])
+    after = row()
+    phys = before.get("PhysicalHitAverage") or 0
+    # (Lightning Arrow converts 80% of its Physical itself; the non-skill conversion takes from what's left)
+    assert phys > 0 and after.get("PhysicalHitAverage", 0) < phys * 0.9, (before, after)
+    assert (after.get("FireHitAverage") or 0) > (before.get("FireHitAverage") or 0) and "50.0% converted" in how
+
+
 def test_use_rates_leaves_a_supports_buff_duration_out_of_the_skills_own(engine):
     """PoB maps Ice Bite II's 6 s buff duration onto the supported skill's Duration (sup_int.lua, GlobalEffect Buff,
     while you've Frozen an enemy recently): Bow Shot, no duration of its own, read as kept up once per 6 s (POE2T9158).

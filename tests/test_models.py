@@ -4677,6 +4677,26 @@ def test_ancestral_cry_boosts_every_slam_while_embodying_kaom_at_its_glory_uptim
     assert models.ancestral_boost_model([], stats, [slam], slam, {"Slam", "Attack"}, (0.0, ""), (0.0, "")) == ([], [])
 
 
+def test_the_kaom_embodiment_converts_the_boosted_attacks_physical_to_fire_at_its_share():
+    """MECHB75 (GEM52; ancestral_cry_non_skill_physical_to_fire_convert_% 100, which PoB doesn't read): while embodying
+    Kaom a Boosted Attack converts 100% of its Physical to Fire: PoB's non-skill conversion at the embodied share, on a
+    Slam and on a Strike; no embodiment, no conversion; with PoB's own boost already at 100% the conversion still counts."""
+    slam = Skill("Volcanic Fissure", group=1, attack=True, melee=True)
+    convert = models.raw_mod("PhysicalDamageConvertToFire", "BASE", 40.0, "Volcanic Fissure")
+    mods, notes = models.ancestral_boost_model([], {"Speed": 1.12}, [slam], slam, {"Slam", "Attack", "Melee"},
+                                               (0.0, ""), (0.4, "glory"))
+    assert convert in mods and "convert 100% of Physical to Fire" in notes[0]["basis"]
+    strike = Skill("Mace Strike", group=1, attack=True, melee=True)
+    mods, _ = models.ancestral_boost_model([], {"Speed": 1.12}, [strike], strike, {"Strike", "Attack", "Melee"},
+                                           (0.0, ""), (0.25, "glory"))
+    assert mods == [models.raw_mod("PhysicalDamageConvertToFire", "BASE", 25.0, "Mace Strike")]
+    mods, _ = models.ancestral_boost_model(["Every second Slam Skill you use yourself is Ancestrally Boosted"],
+                                           {"Speed": 1.0, "FistOfWarCooldown": 0.5}, [slam], slam,
+                                           {"Slam", "Attack", "Melee", "Shapeshift"}, (0.0, ""), (0.4, "glory"))
+    assert convert in mods
+    assert models.kaom_conversion(slam, 0.0) == ([], "")
+
+
 def test_ancestral_spirits_count_one_spirit_per_totem_kept_up_at_the_mean_of_the_four_types():
     """MECHB29 (NOTES2 H3-2; probe POE2T1165: PoB 0 outside Full DPS, one Turtle inside): one Ancestral Spirit per totem
     alive, the main totem skill's Totem Limit, each at the mean of PoB's four types; PoB's own entry taken out."""
