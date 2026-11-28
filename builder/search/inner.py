@@ -346,6 +346,10 @@ class Search:
             swap = (SlotSpec(sk.swap_weapon, sk.swap_sub) if sk.swap_weapon else None,
                     SlotSpec(held[0], None, held[1:]) if held else None)
         self.gear = Gear(self.build, weapon, offhand, self.rng, swap)
+        # (SEARCH45, SEARCHB12's anoint confirm, the manager's ruling: accuracy first) the gear round's confirms re-weigh
+        # the part-time effects as a fresh fair scoring does (put + settle + reweigh: Marked for Sickness read x1.004
+        # over without it); gear.py reads it where it has no reach into the search (Gear.reweigh, SEARCHB12's aaee8d2e)
+        self.gear.reweigh = self.weigh_uptimes
         if extra_ring_passive(self.ctx, sk.ascendancy):
             self.gear.add_ring_slot()
         self.swap_locked = set(swap_skills(self.ctx, sk)) if sk.swap else set()  # skills only set 2 can use
