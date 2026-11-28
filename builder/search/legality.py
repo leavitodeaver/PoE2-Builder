@@ -244,7 +244,9 @@ class Checker:
         runes = set(item.get("runes") or ()) | set(item.get("bound_runes") or ())
         route = " ".join(item.get("craft_route") or ())
         findings: list[Finding] = []
-        if "Sockets (corrupted)" in route:  # (the route's own order: its bound runes in before the Vaal Orb, the rest after)
+        # (the route's own order: its bound runes in before the Vaal Orb, the rest after; SEARCHC8: the corruption-enchant
+        # route, gear.CORRUPT_ENCHANT_ROUTE, the same)
+        if "Sockets (corrupted)" in route or "Corruption enchant:" in route:
             bound = list(item.get("bound_runes") or ())
             after = [n for n in list(item.get("runes") or ())[len(bound):] if n not in bound]
             for name in sorted(set(after) & NOT_IN_SEALED):
@@ -409,7 +411,7 @@ def reading_key(item: dict) -> tuple:
     return (bool(item.get("unique")), bool(item.get("rare")), item.get("base"), item.get("type"),
             str(item.get("name") or "").startswith("Magic"), tuple(NUMBER.sub("#", line.strip()) for line in lines),
             tuple(aldur_shape(line, e) for line in lines for e in targets), runes, tuple(item.get("bound_runes") or ()),
-            "Sockets (corrupted)" in route, "Flux" in route, bool(item.get("corrupted")), bool(item.get("sanctified")))
+            "Sockets (corrupted)" in route or "Corruption enchant:" in route, "Flux" in route, bool(item.get("corrupted")), bool(item.get("sanctified")))
 
 
 TAG = re.compile(r"^(?:\{[^}]*\})+")

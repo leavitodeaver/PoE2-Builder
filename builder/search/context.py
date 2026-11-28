@@ -917,7 +917,16 @@ def make_payload(request: BuildRequest, prices=None) -> dict:
         "unique_versions": version_prices(league),
         "cultivation_prices": cultivated.payload_prices(prices),  # CULT: Vaal Cultivation Orb crafts (cultivated.py)
         "copy_prices": copy_prices(prices),  # (SEARCH25) Runeforged / Runemastered copies
+        # (SEARCHC8) corruption-enchant premiums from the trade job (builder/report/enchant_prices.py); {} until it ran
+        "corrupt_enchant_prices": corrupt_enchant_prices(league),
     }
+
+
+def corrupt_enchant_prices(league: str | None) -> dict:
+    """(SEARCHC8) {"<trade category>|<mod id>": row} from the last corruption-enchant price job, {} when none ran."""
+    from builder.report import enchant_prices
+
+    return enchant_prices.load(league) if league else {}
 
 
 def copy_key(unique: str, base: str, row: str | None = None) -> str:

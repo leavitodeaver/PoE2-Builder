@@ -363,12 +363,42 @@ AUGMENT_EFFECT_ALLOY_ROLL = 0.5
 
 
 # (SEARCHC4; R51-10 #5) "1": a rare whose base grants a skill also tries Perfect Flux ("Upgrades the Skills on an item to
-# Level 20", game id CurrencyUpgradeInherentTo20, drop level 75). OFF by default until gated. Uniques with a granted skill
-# are priced by their listed level (granted_rolls.py) and are not offered this route yet (an undercount, said here).
+# Level 20", game id CurrencyUpgradeInherentTo20, drop level 75). OFF by default until gated. (SEARCHC8) A UNIQUE with a
+# granted skill below level 20 is offered it too (the gear round's full rounds, Gear.perfect_flux_trial): THE USER, 27 Nov
+# ~01:55, "perfect flux works on any non-corrupted/non-sanctified item, I know for a fact" (memory
+# poe2-crafting-market-rules); never on a Corrupted or Sanctified item, rare or unique.
 SWITCH_PERFECT_FLUX = "POE2_SEARCH_PERFECT_FLUX"
 PERFECT_FLUX = "Perfect Flux"
 PERFECT_FLUX_LEVEL = 20
 GRANTED_SKILL_LINE = re.compile(r"^((?:\{[^}]*\})*)Grants Skill: Level (\d+) (.+)$", re.M)  # (a ledger tag may lead it)
+SEALED_LINE = re.compile(r"^(?:Corrupted|Sanctified)\s*$", re.M)
+
+
+# (SEARCHC8; the manager 27 Nov 07:54, RESEARCH69 R69-7) "1": a finished rare (its crafts, quality, runes and anoint
+# done) also tries a Vaal Orb's corruption enchant, each one its base can get (rares.corruption_enchants), judged by the
+# full score (Gear.corrupt_enchant_trial). OFF by default until gated. Priced as copies corrupted until one gives that
+# enchant: (the copy + a Vaal Orb) / (CORRUPT_ENCHANT_SHARE / the base's eligible enchants), the upper bound (a miss's
+# resale not counted; a listed enchanted copy may cost less, but no trade source reads rares with enchants: R69-7 (d)).
+SWITCH_CORRUPT_ENCHANT = "POE2_SEARCH_CORRUPT_ENCHANT"
+CORRUPT_ENCHANT_ROUTE = "Corruption enchant"
+# A Vaal Orb's chance to give an enchant on a rare (LOW-MEDIUM, R69-7 (a): no file gives the outcome weights; maxroll's
+# four equally likely outcomes, nothing / 1-3 affixes rerolled / an enchant / a special outcome): 1 in 4 where a special
+# outcome exists (an extra socket: bases with a socketLimit; wand / staff quality), 1 in 3 elsewhere (rings, amulets,
+# belts, quivers)
+CORRUPT_ENCHANT_SHARE = 0.25
+CORRUPT_ENCHANT_SHARE_PLAIN = 1 / 3
+CORRUPT_ENCHANT_SPECIAL_TYPES = frozenset({"Wand", "Staff"})
+CORRUPT_ENCHANT_ROLL = 0.5  # its roll can't be chosen: the middle of its range (MEDIUM)
+
+
+def corrupt_enchant_enabled() -> bool:
+    return os.environ.get(SWITCH_CORRUPT_ENCHANT, "0") == "1"
+
+
+def corrupt_enchant_share(base: dict) -> float:
+    """A Vaal Orb's chance to give an enchant on a rare of this base (CORRUPT_ENCHANT_SHARE's note)."""
+    special = bool(base.get("socketLimit")) or base.get("type") in CORRUPT_ENCHANT_SPECIAL_TYPES
+    return CORRUPT_ENCHANT_SHARE if special else CORRUPT_ENCHANT_SHARE_PLAIN
 
 
 # (SEARCHC4; R51-10 #4, R52-5) "1": a rare also tries Astrid's Creativity ("Can have 1 additional Crafted Modifier") with
@@ -920,12 +950,15 @@ class Gear:
     def perfect_flux_trial(self, slot: str, option: ItemOption, deadline: float) -> ItemOption | None:
         """(SEARCHC4, POE2_SEARCH_PERFECT_FLUX=1) The rare `option` with its base's granted skill at level 20, kept when
         the score after the Flux's price beats it. Deterministic. PoB scores a granted skill at the highest level the
-        character meets (test_item_grants), so a character who can't use level 20 gains nothing and the Flux isn't bought."""
-        if not option.rare or clock.now() > deadline:
+        character meets (test_item_grants), so a character who can't use level 20 gains nothing and the Flux isn't bought.
+        (SEARCHC8) A unique too: every skill it grants below level 20 (THE USER, 27 Nov: any item not Corrupted or
+        Sanctified). Never a Corrupted or Sanctified item."""
+        if (not option.rare and not option.unique) or clock.now() > deadline or SEALED_LINE.search(option.raw):
             return None
-        implicit = self.ctx.bases_by_name[option.base].get("implicit") or ""
-        if not any(INHERENT_SKILL.match(re.sub(r"^(?:\{[^}]*\})*", "", line.strip())) for line in implicit.splitlines()):
-            return None
+        if option.rare and not option.unique:
+            implicit = (self.ctx.bases_by_name.get(option.base) or {}).get("implicit") or ""
+            if not any(INHERENT_SKILL.match(re.sub(r"^(?:\{[^}]*\})*", "", line.strip())) for line in implicit.splitlines()):
+                return None
         if not any(int(m.group(2)) < PERFECT_FLUX_LEVEL for m in GRANTED_SKILL_LINE.finditer(option.raw)):
             return None
         flux = 0.0 if self.ctx.ssf else self.ctx.payload.get("perfect_flux_price")
@@ -944,7 +977,9 @@ class Gear:
                 build.alloy_raws.pop(key, None)
             return None
         note = (f"{PERFECT_FLUX} ({flux:.3g} div): sets the item's granted skill to level {PERFECT_FLUX_LEVEL} "
-                f"(deterministic, R51-10). The character must meet that level's requirements")
+                f"(deterministic, R51-10). The character must meet that level's requirements"
+                + (". On a unique: any item that isn't Corrupted or Sanctified takes it (THE USER, 27 Nov); use it "
+                   "BEFORE any corruption" if option.unique else ""))
         return dataclasses.replace(option, raw=raw, price=None if option.price is None else option.price + flux,
                                    craft_route=(*option.craft_route, note))
 
@@ -2297,6 +2332,105 @@ class Gear:
                 best, best_value = trial, value
         return best
 
+    def corrupt_enchant_trial(self, slot: str, target: ItemOption | None, deadline: float) -> ItemOption | None:
+        """(SEARCHC8, POE2_SEARCH_CORRUPT_ENCHANT=1) The slot's finished rare with a Vaal Orb's corruption enchant, when
+        one beats it after the route's price (the gear round's full rounds, last: craft first, corrupt last, R69-7 (c)).
+        Every enchant its base can get (rares.corruption_enchants) is scored on the item in one what-if batch, at the
+        middle of its range (CORRUPT_ENCHANT_ROLL); the best after its price is then built for real: the item with its
+        bound runes, the enchant and "Corrupted", its other sockets filled again (socketed: no rune the game bars from a
+        Corrupted item goes in after), kept when it beats the item as it is. Price: (the copy + a Vaal Orb) / its chance a
+        try, corrupt_enchant_share / the base's eligible enchants (each equally likely: HIGH), plus the runes; a miss
+        costs the copy (no resale counted: the upper bound); or, where the trade job priced the enchant (payload
+        "corrupt_enchant_prices", builder/report/enchant_prices.py), buying a copy with it: the item + its premium; the
+        cheaper of the two. Rares only (a unique's corruption is cultivated.py's), not a
+        flask or charm, not in SSF or for an unpriced item, never on an item already Corrupted or Sanctified (one Vaal
+        Orb an item: an extra-socket corrupted copy keeps its socket; which of the two pays more for one item is not
+        compared, an open UNDERCOUNT said in SEARCHC8's report). The Architect's Orb's second enchant (50 / 50 or the item
+        is destroyed) and the Orbs of Sacrifice's upgrades (they remove an affix) are not offered (R69-7: rows only).
+        A trial that found nothing isn't repeated for the same item until the score has moved RETRY_MOVE."""
+        from builder.search.gems import RETRY_MOVE
+        from builder.search.rares import corruption_enchants, with_enchant
+
+        if (target is None or not target.rare or target.unique or self.ctx.ssf or target.price is None
+                or is_flask_slot(slot) or slot in CHARM_SLOTS or clock.now() > deadline or SEALED_LINE.search(target.raw)):
+            return target
+        base = self.ctx.bases_by_name.get(target.base)
+        vaal = (self.ctx.payload.get("cultivation_prices") or {}).get("vaal")
+        if base is None or vaal is None:
+            return target
+        build = self.build
+        failed = self.__dict__.setdefault("_enchant_failed", {})
+        key = (slot, target.raw)
+        if key in failed and abs(build.score - failed[key]) <= RETRY_MOVE:
+            return target
+        pool = corruption_enchants(self.ctx, base)
+        if not pool:
+            failed[key] = build.score
+            return target
+        outcome = corrupt_enchant_share(base)
+        share = outcome / len(pool)
+        rune_cost = sum(self.runes.price(n) or 0.0 for n in target.runes[len(target.bound):])
+        item_price = target.price - rune_cost  # (the item alone, its bound runes in it)
+        tries = (item_price + vaal) / share
+        # (SEARCHC8; THE USER 28 Nov: trade prices) the trade job's reading (builder/report/enchant_prices.py: enchanted
+        # vs plain Corrupted rares of the class, cheapest listings) is shown beside the tries cost as a ROW, NOT used as
+        # the price: its first run (28 Nov 01:50) put every premium at 0-1 div because the cheapest listings are junk
+        # rares, so "the item + that premium" would price a good rare with the enchant at about the item alone, an
+        # OVERCOUNT of how cheap it is. The tries cost stays the price until a package-matched premium exists
+        from builder.report.shopping import trade_category
+
+        market = self.ctx.payload.get("corrupt_enchant_prices") or {}
+        category = trade_category(base)
+        rows = [market.get(f"{category}|{mod['id']}") or {} for mod in pool]
+        buys = [None if row.get("premium") is None else item_price + row["premium"] for row in rows]
+        prices = [tries for _ in buys]
+        if min(prices) + rune_cost > self.left_for(slot) + 1e-9:
+            failed[key] = build.score
+            return target
+        enchants = [[roll(line, CORRUPT_ENCHANT_ROLL) for line in mod_lines(mod)] for mod in pool]
+        raws = [with_enchant(target.raw, lines) for lines in enchants]
+        if target.alloy:  # (SEARCHC4) the item's DPS factor follows its new text
+            if getattr(build, "alloy_raws", None) is None:
+                build.alloy_raws = {}
+            for raw in raws:
+                build.alloy_raws[alloys.alloy_key(raw)] = target.alloy_scale
+        scored = self.deltas(slot, [target.raw] + raws)
+        current = self.adjusted(scored[0][0], target)
+        value, at = max((s - self.lam * (prices[i] + rune_cost), i) for i, (s, _) in enumerate(scored[1:]))
+        if value <= current + EPSILON:
+            failed[key] = build.score
+            return target
+        lines, price, buy, row = enchants[at], prices[at], buys[at], rows[at]
+        sealed = [n for n in target.bound if n in NOT_IN_SEALED]
+        odds = (f"About {outcome:.0%} of Vaal Orbs on a rare give an enchant (LOW-MEDIUM, R69-7 / R70-9) and each of "
+                f"this base's {len(pool)} is equally likely (HIGH), so {share:.1%} a try; a miss costs the copy (it can "
+                f"wreck the affixes): (copy + Vaal Orb) / {share:.3g} = {tries:.3g} div, the upper bound")
+        if buy is None:
+            market_note = "no trade price for this enchant (the enchant price job hasn't priced it)"
+        else:
+            enchanted, plain = row.get("enchanted") or {}, row.get("plain") or {}
+            market_note = (f"a row only, not the price: the enchant's trade premium at the cheap end is {row['premium']:.3g} "
+                           f"div (median of the 5 cheapest Corrupted rares of the class with it, {enchanted.get('listed')} "
+                           f"listed, {enchanted.get('price'):.3g} div, vs without it, {plain.get('listed')} listed, "
+                           f"{plain.get('price'):.3g} div: junk affixes, LOW); a copy with this item's affixes and the "
+                           f"enchant may ask far more")
+        how = "made by Vaal Orb tries"
+        note = (f"{CORRUPT_ENCHANT_ROUTE}: {' / '.join(lines)} (rolled at the middle of its range, MEDIUM), priced as "
+                f"{how}. Made: a Vaal Orb, the LAST step (every craft, the quality, the anoint and the runes first). "
+                f"{odds}. Bought: {market_note}"
+                + (f". Socket {', '.join(sealed)} BEFORE the Vaal Orb: it can't go into a Corrupted item (0.5.4)"
+                   if sealed else ""))
+        raw = with_enchant(with_runes(target.raw, list(target.bound)), lines)
+        if target.alloy:
+            build.alloy_raws[alloys.alloy_key(raw)] = target.alloy_scale
+        bare = dataclasses.replace(target, raw=raw, runes=target.bound, filler_runes=(), price=price,
+                                   craft_route=(*target.craft_route, note))
+        trial = self.socketed(slot, bare, deadline, trial=True)
+        if self.adjusted(self.deltas(slot, [trial.raw])[0][0], trial) <= current + EPSILON:
+            failed[key] = build.score
+            return target
+        return trial
+
     def _fill_pick(self, fit: list[tuple[dict, str]], before: dict, lines: dict[str, list[str]]) -> tuple[str, str] | None:
         """(name, why) of the filler to use among `fit` (what-if stats, name), by FILL classes (fill_sockets)."""
         ancient = [n for _, n in fit if n in self.FILL_ANCIENT_OK]  # (only in their own class, next to last)
@@ -2601,10 +2735,20 @@ class Gear:
                     shard = self.shard_trial(slot, target, deadline)
                     if shard is not target:
                         choice = shard
+                    target = choice or current
+                    if perfect_flux_enabled() and target is not None and target.unique:  # (SEARCHC8: before corruption)
+                        fluxed = self.perfect_flux_trial(slot, target, deadline)
+                        if fluxed is not None:
+                            choice = fluxed
                     target = choice or current  # CULT: a Vaal Cultivation Orb craft of this unique (cultivated.trial)
                     grown = cultivated.trial(self, slot, target, deadline)
                     if grown is not target:
                         choice = grown
+                    target = choice or current
+                    if corrupt_enchant_enabled():  # (SEARCHC8: a rare's corruption enchant, the last step)
+                        enchanted = self.corrupt_enchant_trial(slot, target, deadline)
+                        if enchanted is not target:
+                            choice = enchanted
             if choice is None:
                 continue
             before, previous = build.score, current

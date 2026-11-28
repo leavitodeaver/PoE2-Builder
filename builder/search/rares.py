@@ -458,6 +458,51 @@ def with_runes(raw: str, runes: list[str]) -> str:
     return corrected_item("\n".join(lines[:at] + socket_lines(runes) + lines[at:]))  # the runes' ledger corrections
 
 
+# (SEARCHC8; the manager 27 Nov 07:54, RESEARCH69 R69-7) A Vaal Orb's corruption enchant on a rare. The pool: the
+# "Corrupted" rows of PoB's Corruption pool (Data/ModCorrupted.lua: 119 rows, the game's Mods GenerationType 5, all spawn
+# weight 1 on their item-class tags, so within a base every eligible one is equally likely: HIGH, R69-7). A row's weight
+# for a base is the first of its weightKey tags the base carries (as AffixPools.pool). The other item mods' tags block
+# none of them (checked: every Corrupted row's weightKey; its only zero keys besides "default" are focus / belt / bow
+# base tags). The 8 "SpecialCorrupted" rows (Area of Effect, Cooldown Recovery, Curse Magnitudes, Damage as Extra Chaos,
+# Meta Skill Energy, Presence Area, Skill Effect Duration, Warcry Speed) have NO spawn weights in PoB's data (checked:
+# their weightKey / weightVal are empty), so the weight rule gives them no base; which source makes them is UNVERIFIED
+# (a possible UNDERCOUNT, routed to RESEARCH in SEARCHC8's report), and they are not offered until it is known. The enchant goes among the implicits as an {enchant} line (as anoints do; a corruption enchant
+# sits beside an anoint on real items, R69-7 (c), MEDIUM), and the item says Corrupted.
+CORRUPT_ENCHANT_TAG = "{enchant}"
+
+
+def corruption_enchants(ctx, base: dict) -> list[dict]:
+    """The Corruption-pool rows a Vaal Orb can give this base as an enchant (weight above 0 by its tags)."""
+    tags = pool_tags(base)
+    out = []
+    for mod in ctx.data.mods.get("Corruption", []):
+        if mod.get("type") != "Corrupted":
+            continue
+        weight = next((v for k, v in zip(mod.get("weightKey") or [], mod.get("weightVal") or []) if k in tags), 0)
+        if weight > 0:
+            out.append(mod)
+    return out
+
+
+def with_enchant(raw: str, lines: list[str]) -> str:
+    """The item's text with `lines` added as a corruption enchant (tagged, counted among its implicits) and Corrupted."""
+    rows = raw.rstrip().splitlines()
+    tagged = [CORRUPT_ENCHANT_TAG + line for line in lines]
+    at = next((i for i, l in enumerate(rows) if l.startswith("Implicits:")), None)
+    if at is not None:
+        count = int(rows[at].split(":", 1)[1])
+        rows = rows[:at] + [f"Implicits: {count + len(tagged)}"] + rows[at + 1:at + 1 + count] + tagged \
+            + rows[at + 1 + count:]
+    else:
+        at = next((i + 1 for i, l in enumerate(rows) if l.startswith("Item Level:")), min(3, len(rows)))
+        while at < len(rows) and rows[at].startswith(("Sockets:", "Rune:", "Quality:")):
+            at += 1
+        rows = rows[:at] + [f"Implicits: {len(tagged)}"] + tagged + rows[at:]
+    if not any(l.strip() == "Corrupted" for l in rows):
+        rows.append("Corrupted")
+    return "\n".join(rows)
+
+
 def rare_price(slot: str, affixes: list[Affix]) -> float:
     """Estimated price in divines (never 0), from this process's rare price model."""
     return rare_prices.active().price(slot, affixes)
