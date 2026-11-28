@@ -66,7 +66,14 @@ def test_giants_blood_pair_only_when_a_request_names_it():
     assert pair and all(s.requires_passive == "Giant's Blood" for s in pair) and not problems
     banned = context(main_skill="Earthshatter", ascendancies=["Titan"], weapon_type="Two Hand Mace", offhand="weapon",
                      forbid={"passives": ["Giant's Blood"]})
-    assert not enumerate_skeletons(banned, ["Earthshatter"])[0]
+    # (A42-7, SEARCHD4) the passive banned: the pair only through a unique carrying its effect (The Bringer of Rain's
+    # line, Treefingers' keystone), one skeleton per unique, never through the banned passive
+    through = enumerate_skeletons(banned, ["Earthshatter"])[0]
+    assert through and all(s.requires_passive is None for s in through)
+    assert {s.requires_unique for s in through} == {"The Bringer of Rain", "Treefingers"}
+    both = context(main_skill="Earthshatter", ascendancies=["Titan"], weapon_type="Two Hand Mace", offhand="weapon",
+                   forbid={"passives": ["Giant's Blood"], "uniques": ["The Bringer of Rain", "Treefingers"]})
+    assert not enumerate_skeletons(both, ["Earthshatter"])[0]
     open_search = context(main_skill="Earthshatter", ascendancies=["Titan"])
     assert not any(s.requires_passive == "Giant's Blood" for s in enumerate_skeletons(open_search, ["Earthshatter"])[0])
 
