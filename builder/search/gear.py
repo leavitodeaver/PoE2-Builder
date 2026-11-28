@@ -193,6 +193,29 @@ def polish_on() -> bool:
     return os.environ.get(SWITCH_POLISH, "0").strip() == "1"
 
 
+# (SEARCHB11; the manager 27 Nov 08:30, a CORRECTNESS fix, default ON; THE USER: our mechanics judge every keep / drop)
+# The anoint screen's node what-ifs and Gear.anointed's item what-ifs skip model steps a committed build's score applies:
+# on 2b75e's delivered build (TRAIN 154+) both read Marked for Sickness x1.100, The Noble Wolf x1.067 and Decrepifying
+# Curse x1.061 where the full score gives x1.000 (the build's Freezing Mark is never applied; POE2T8491 / 8498), so a
+# worthless notable could be picked over a real gain (Lasting Trauma x1.110 won there only by x1.110 > x1.100). So each
+# anoint step CONFIRMS its best ANOINT_CONFIRM_TRIES candidates (by what-if) with the score a commit gets (Gear.confirmed:
+# put, settle, the caller's reweigh; everything put back after) and takes the best confirmed gain, or none. "0" turns it off.
+# Which commit score (SEARCHB12, POE2T8501 on 2b75e, 464,558.1): inside the polish (finalize) the confirm reweighs after each
+# put (Gear.reweigh = Search.weigh_uptimes), which equals a fresh fair scoring exactly for all four tried (Lasting Trauma
+# x1.110, Wasting x1.088, Marked for Sickness / The Noble Wolf x1.000). In gear_round there is no reweigh (gear.py gets none
+# from the search): a commit there scores put + settle, whose between-rounds uptime estimate (Search.follow_uptimes) reads
+# the two gated notables x1.004 (+0.0036), not x1.100: the confirm then scores an anoint exactly as the round's own commit
+# of it would, and the delivered build is scored fully at finalize. A residual possible OVERCOUNT in-search only (a gated
+# notable can still be taken when no real gain beats the base); exact everywhere once the search hands gear its reweigh.
+SWITCH_ANOINT_CONFIRM = "POE2_SEARCH_ANOINT_CONFIRM"
+ANOINT_CONFIRM_TRIES = 3  # (LOW, a search-effort setting) full scores per anoint step, plus one for the step's base
+
+
+def anoint_confirm_on() -> bool:
+    """POE2_SEARCH_ANOINT_CONFIRM (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_ANOINT_CONFIRM, "1").strip() != "0"
+
+
 def polish_seconds(finalize_seconds: float) -> float:
     """The polish's own time for a finalize of `finalize_seconds` (finalize's hook: clock.now() + this)."""
     return min(POLISH_SECONDS, POLISH_FINALIZE_RATIO * max(0.0, finalize_seconds))
@@ -486,6 +509,8 @@ class Gear:
         self._flask_info: dict[str, dict] = {}  # item text -> PoB's flask/charm numbers
         self.resolve = None  # re-resolves conditions after a commit (set by the search)
         self._anoint_screen: list[str] | None = None  # this full round's anointable notables, best first
+        self.reweigh: Callable[[], None] | None = None  # (the polish's part-time reweigh while it runs: Gear.confirmed)
+        self.confirm_rows: list[dict] = []  # (SEARCHB11) one row per confirmed anoint step: for probes and tests
 
     fill_granted = None  # fills an item's granted meta group with a spell (gems.granted_meta_round); set by the search
     refill_main = None  # refills the main group's supports (gems.refill_main_supports); set by the search
@@ -2358,22 +2383,65 @@ class Gear:
         left = self.left_for(slot) - (bare or 0.0)
         chosen: list[str] = []
         current = build.item_deltas([{"slot": slot, "raw": raw}])[0][0]
+        confirm = anoint_confirm_on()
+
+        def version(names: list[str]) -> ItemOption:
+            return dataclasses.replace(option, raw=anoints.with_anoints(raw, names), anoints=tuple(names), price=(
+                bare if bare is None else bare + sum(self.anoint_cost(n) for n in names)))
+
         for _ in range(cap):
             spend = sum(self.anoint_cost(n) for n in chosen)
             options = [n for n in pool if n not in chosen and spend + self.anoint_cost(n) <= left + 1e-9]
             if not options or clock.now() > deadline:
                 break
             scored = build.item_deltas([{"slot": slot, "raw": anoints.with_anoints(raw, chosen + [n])} for n in options])
-            best_value, best = max(((s - self.lam * self.anoint_cost(n), n) for (s, _), n in zip(scored, options)),
-                                   key=lambda x: x[0])
+            ranked = sorted(((s - self.lam * self.anoint_cost(n), n) for (s, _), n in zip(scored, options)),
+                            key=lambda x: -x[0])
+            best_value, best = ranked[0]
             if best_value <= current + EPSILON:
                 break
+            if confirm:
+                # (SEARCHB11) the what-if's top few that beat the step's base, each re-scored as a commit
+                tries = [n for value, n in ranked if value > current + EPSILON][:ANOINT_CONFIRM_TRIES]
+                found = self.confirmed(slot, [version(chosen)] + [version(chosen + [n]) for n in tries])
+                base_full, fulls = found[0], found[1:]
+                row = {"slot": slot, "chosen": list(chosen), "base": round(base_full, 4),
+                       "tried": {n: round(f, 4) for n, f in zip(tries, fulls)},
+                       "what_if": {n: round(v, 4) for v, n in ranked[:len(tries)]}, "picked": None}
+                self.confirm_rows.append(row)
+                gains = [(f, n) for f, n in zip(fulls, tries) if f > base_full + EPSILON]
+                if not gains:
+                    break
+                best = max(gains, key=lambda x: x[0])[1]
+                row["picked"] = best
+                best_value = dict((n, v) for v, n in ranked)[best]
             chosen.append(best)
             current = best_value + self.lam * self.anoint_cost(best)
         if tuple(chosen) == option.anoints:
             return option
         price = bare if bare is None else bare + sum(self.anoint_cost(n) for n in chosen)
         return dataclasses.replace(option, raw=anoints.with_anoints(raw, chosen), anoints=tuple(chosen), price=price)
+
+    def confirmed(self, slot: str, versions: list[ItemOption]) -> list[float]:
+        """(SEARCHB11) Each version of a slot's item scored as a commit scores it (put, settle, and the polish's reweigh
+        while it runs: the score our models give the committed build, not a what-if), adjusted for its price; the build
+        is put back exactly as it was after (every slot a put changed: put can evict fillers elsewhere, evict_fillers)."""
+        build = self.build
+        before = dict(build.equipped)
+        out = []
+        for version in versions:
+            self.put(slot, version)
+            self.settle()
+            if self.reweigh is not None:
+                self.reweigh()
+            out.append(self.adjusted(build.score, version))
+        for other in set(build.equipped) | set(before):
+            if build.equipped.get(other) is not before.get(other):
+                build.equip(other, before.get(other))
+        self.settle()
+        if self.reweigh is not None:
+            self.reweigh()
+        return out
 
     def shard_trial(self, slot: str, option: ItemOption | None, deadline: float) -> ItemOption | None:
         """A helmet with a Raven-Touched Shard (anoints.SHARD) in a socket, scored with the best anoint it allows.
@@ -2735,6 +2803,13 @@ class Gear:
         build = self.build
         rows: list[dict] = []
         self._anoint_screen = None  # (the anointable notables screened on the finished build, not a round's old one)
+        self.reweigh = reweigh  # (SEARCHB11: Gear.confirmed scores each anoint as the polish's own keep check does)
+        try:
+            return Gear._polish(self, deadline, reweigh, build, rows)
+        finally:
+            self.reweigh = None
+
+    def _polish(self, deadline: float, reweigh: Callable[[], None] | None, build, rows: list[dict]) -> list[dict]:
         order = [s for s in POLISH_FIRST if s in self.slots] + [s for s in self.slots if s not in POLISH_FIRST]
         for slot in order:
             if clock.now() > deadline:
