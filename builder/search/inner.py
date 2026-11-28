@@ -146,6 +146,11 @@ def press_trial_rates(row: dict, start: float = 0.0) -> tuple[float, ...]:
 UPKEEP_PRESS = os.environ.get("POE2_SEARCH_UPKEEP", "1") != "0"
 UPKEEP_TYPES_CHARGED = frozenset({"AppliesCurse", "Mark", "Warcry"})
 UPKEEP_MOST = 0.9  # the most of the fight upkeep may take (as models.WARCRY_PRESS_MOST)
+# (SEARCH46; GEM53 / the manager 28 Nov: the drop check compared single settles that don't repeat) every on / off reading
+# of the upkeep round and its drop check is settled to rest (Search._rest_rescore), the finish's rule: under UPKEEP_REST
+# (0.1%), at most UPKEEP_REST_PASSES settles, else the lower of the last two
+UPKEEP_REST = 0.001
+UPKEEP_REST_PASSES = 4 if os.environ.get("POE2_SEARCH_UPKEEP_REST", "1") != "0" else 1  # (=0: one settle, as before)
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -1042,10 +1047,10 @@ class Search:
         found = self.upkeep_candidates()
         build = self.build
         if found:
-            base = self._rescore()
+            base, _ = self._rest_rescore("upkeep base")
             for name, row in sorted(found.items()):
                 build.set_group(index=row["index"], enabled=False)
-                score, dps = self._rescore(), build.objective.dps(build.stats)
+                score, dps = self._rest_rescore(f"{name} off (used?)")
                 build.set_group(index=row["index"], enabled=True)
                 if score < base - EPSILON:
                     uses, how, seconds = upkeep_use(row)
@@ -1059,8 +1064,7 @@ class Search:
                     self.upkeep_rows.pop(name)
                     self.upkeep_sync()
                     build.set_group(index=info["row"]["index"], enabled=False)
-                    self._rescore()
-                    info["without"] = build.objective.dps(build.stats)
+                    info["without"] = self._rest_rescore(f"{name} off (guide)")[1]
                     build.set_group(index=info["row"]["index"], enabled=True)
                     self.upkeep_rows[name] = info
             self.upkeep_sync()
@@ -1094,13 +1098,11 @@ class Search:
                 if name in required:
                     continue
                 info = self.upkeep_rows[name]
-                charged = self._rescore()
-                charged_dps = build.objective.dps(build.stats)
+                charged, charged_dps = self._rest_rescore(f"{name} charged")
                 self.upkeep_rows.pop(name)
                 self.upkeep_sync()
                 build.set_group(index=info["row"]["index"], enabled=False)
-                off = self._rescore()
-                off_dps = build.objective.dps(build.stats)
+                off, off_dps = self._rest_rescore(f"{name} off")
                 if charged > off + EPSILON:
                     build.set_group(index=info["row"]["index"], enabled=True)
                     self.upkeep_rows[name] = info
@@ -1292,6 +1294,27 @@ class Search:
         self.settle()
         self.build.score = self.build.objective.score(self.build.stats)
         return self.build.score
+
+    def _rest_rescore(self, label: str = "") -> tuple[float, float]:
+        """(SEARCH46; GEM53's finding on b15, the manager 28 Nov: one settle of an unchanged build isn't repeatable, x0.852
+        on b15's Sigil of Power, so an on / off comparison of two single settles compares drift) (score, DPS) settled to
+        rest: _rescore again until a settle moves the score (ln) by under UPKEEP_REST and the DPS by under UPKEEP_REST of
+        itself, at most UPKEEP_REST_PASSES settles; not at rest, the LOWER of the last two readings (DPS, then score), as
+        the finish (finish_to_rest). Each reading is logged in upkeep_rest_log with its label."""
+        build, readings, rested = self.build, [], False
+        for _ in range(UPKEEP_REST_PASSES):
+            readings.append((self._rescore(), build.objective.dps(build.stats)))
+            if len(readings) > 1:
+                (s0, d0), (s1, d1) = readings[-2], readings[-1]
+                if abs(s1 - s0) < UPKEEP_REST and abs(d1 - d0) <= UPKEEP_REST * abs(d0):
+                    rested = True
+                    break
+        reading = readings[-1] if rested else min(readings[-2:], key=lambda r: (r[1], r[0]))
+        log = getattr(self, "upkeep_rest_log", None)
+        if log is None:
+            log = self.upkeep_rest_log = []
+        log.append({"label": label, "dps": [round(d, 1) for _, d in readings], "at_rest": rested})
+        return reading
 
     def fit_buttons(self) -> bool:
         """THE USER (14 Nov, "Count it if used"): an item-granted skill the build presses counts toward the button cap; one
