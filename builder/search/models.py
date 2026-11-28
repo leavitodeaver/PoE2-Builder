@@ -20308,7 +20308,7 @@ KAOM_CONVERT_TO_FIRE = 100.0
 # 1.8 m (game files; PoB's AreaOfEffectRadius with the build's area modifiers), each ball on its own timer (R70-3a,
 # MEDIUM): a ball aimed through the boss's centre is in reach for 2 x (radius + the boss's hit radius) / speed seconds
 # (speed: 4 m/s x PoB's ProjectileSpeedMod), so the balls in reach at once are the casts a second x that time, and the
-# hit rate is that many x 5 a second (set as the group's hitTimeOverride, after PoB's own: each hit's size unchanged).
+# hit rate is that many x 5 a second (set as the skill's hitTimeOverride over PoB's own: each hit's size unchanged).
 # Its lifetime is hidden (UNVERIFIED): not capped (an OVERCOUNT where it dies before crossing). The Fire-Infused set (an
 # explosion) and the Ignited Ground set aren't changed. Rows: a ball passing off-centre (the mean chord, x pi / 4).
 BALL_LIGHTNING = "Ball Lightning"
@@ -20341,8 +20341,9 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float,
                       f"hits a second for PoB's 5. Lifetime UNVERIFIED, not capped (an overcount where a ball dies before "
                       f"crossing). Row, an off-centre pass (the mean chord): x{off:.3f}"),
             "play": "Cast Ball Lightning straight through the boss so each ball crosses its whole reach"}
-    return [{"kind": "SkillData", "skill": main.name, "group": main.group, "key": "hitTimeOverride",
-             "value": _round(hit_time)}], [note]
+    # (skill-tagged, not group-scoped: a group SkillData doesn't reach PoB's hitTimeOverride on the main skill, MECHB75's
+    # check; a second Ball Lightning group would share it: labelled)
+    return [{"kind": "SkillData", "skill": main.name, "key": "hitTimeOverride", "value": _round(hit_time)}], [note]
 
 
 def kaom_conversion(main: Skill, embodied: float) -> tuple[list[dict], str]:

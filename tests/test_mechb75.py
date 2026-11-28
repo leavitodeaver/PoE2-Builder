@@ -60,7 +60,14 @@ def test_use_rates_reads_tornado_shots_duration_from_its_tornado_set_when_impact
 def test_the_kaom_conversion_line_turns_the_main_attacks_physical_to_fire_in_pob(engine):
     """kaom_conversion's PoB modifier (PhysicalDamageConvertToFire BASE, the skill's) moves the main attack's
     Physical hit toward Fire in PoB (PoB reads none of Ancestral Cry's own stat)."""
-    search = _bow_search(engine)
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    # (a Physical Slam: the Lightning Arrow skeleton's hit reads no Physical part, POE2T9164's pre-check)
+    payload = make_payload(BuildRequest(main_skill="Boneshatter", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
     build = search.build
     main = next(g for g in build.groups() if g["main"])
     row = lambda: build.call("useRates", indices=[main["index"]])["rates"][0]  # noqa: E731
@@ -69,10 +76,9 @@ def test_the_kaom_conversion_line_turns_the_main_attacks_physical_to_fire_in_pob
     mods, how = models.kaom_conversion(skill, 0.5)
     build.call("setAssumptions", mods=list(search.assumptions.mods) + mods, fields=[])
     after = row()
-    phys = before.get("PhysicalHitAverage") or 0
-    # (Lightning Arrow converts 80% of its Physical itself; the non-skill conversion takes from what's left)
-    assert phys > 0 and after.get("PhysicalHitAverage", 0) < phys * 0.9, (before, after)
-    assert (after.get("FireHitAverage") or 0) > (before.get("FireHitAverage") or 0) and "50.0% converted" in how
+    phys = before.get("MainHand.PhysicalHitAverage") or 0  # (an attack: its main hand's averages)
+    assert phys > 0 and after.get("MainHand.PhysicalHitAverage", 0) == pytest.approx(phys * 0.5, rel=0.05), (before, after)
+    assert (after.get("MainHand.FireHitAverage") or 0) > (before.get("MainHand.FireHitAverage") or 0) and "50.0% converted" in how
 
 
 def test_the_natural_order_puts_each_spirits_damage_lines_on_the_unique_beast_at_one_ninth():
@@ -138,7 +144,7 @@ def test_ball_lightning_hits_the_boss_for_its_balls_time_in_reach():
     stats = {"Speed": 1.5, "AreaOfEffectRadius": 18, "ProjectileSpeedMod": 1.0}
     mods, notes = models.ball_lightning_model(ball, stats, 1.0, "the boss's 1 m")
     balls = 1.5 * 2 * (1.8 + 1.0) / 4.0
-    assert mods == [{"kind": "SkillData", "skill": "Ball Lightning", "group": 2, "key": "hitTimeOverride",
+    assert mods == [{"kind": "SkillData", "skill": "Ball Lightning", "key": "hitTimeOverride",
                      "value": pytest.approx(0.2 / balls, abs=1e-4)}]
     assert notes[0]["value"] == f"x{balls:.3f}" and "UNVERIFIED" in notes[0]["basis"]
     faster = models.ball_lightning_model(ball, {**stats, "ProjectileSpeedMod": 2.0}, 1.0, "r")[0][0]["value"]
@@ -149,7 +155,8 @@ def test_ball_lightning_hits_the_boss_for_its_balls_time_in_reach():
 
 
 def test_pob_takes_ball_lightnings_group_hit_time(engine):
-    """The model's group SkillData hitTimeOverride reaches PoB's Ball Lightning: half the hit time, twice the DPS."""
+    """The model's SkillData hitTimeOverride reaches PoB's Ball Lightning: one ball on the boss keeps PoB's DPS; half the
+    hit time, twice the DPS."""
     from builder.search.inner import Search
     from builder.search.skeletons import enumerate_skeletons
 
@@ -161,7 +168,12 @@ def test_pob_takes_ball_lightnings_group_hit_time(engine):
     group = next(g for g in build.groups() if g["main"])
     build.call("setAssumptions", mods=[], fields=[])
     before = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
-    build.call("setAssumptions", mods=[{"kind": "SkillData", "skill": models.BALL_LIGHTNING, "group": group["index"],
-                                        "key": "hitTimeOverride", "value": 0.1}], fields=[])
+    build.call("setAssumptions", mods=models.ball_lightning_model(
+        models.Skill(models.BALL_LIGHTNING, group=group["index"], spell=True),
+        {"Speed": 2.0, "AreaOfEffectRadius": 18, "ProjectileSpeedMod": 1.8}, 0.0, "r")[0], fields=[])  # (2 casts x 3.6 m / 7.2 m/s: 1 ball, 0.2 s)
+    same = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    assert same == pytest.approx(before, rel=0.02)
+    build.call("setAssumptions", mods=[{"kind": "SkillData", "skill": models.BALL_LIGHTNING, "key": "hitTimeOverride",
+                                        "value": 0.1}], fields=[])
     after = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
     assert before > 0 and after == pytest.approx(2 * before, rel=0.02), (before, after)
