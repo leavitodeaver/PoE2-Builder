@@ -24200,10 +24200,54 @@ GUIDED_SHRINE_RATES = {
 }
 
 
+# (MECHB74; RESEARCH70 R70-5, research/guided-meteoric-shrine-r70.md; COV63 / NINJA1: 2 of THE USER's builds) The
+# Meteoric Shrine's damage, from the game files: each meteor (GSShrineFirePlayer, stat set 3941) is a Fire area hit of
+# 0.8-1.2 x the effectiveness at the character's level (BaseEffectiveness 20, IncrementalEffectiveness 0.10,
+# DamageIncrementalEffectiveness 0.04, x SkillDamageBaseEffectiveness 3.885209: PoB CalcTools 189-192, which reproduces the
+# files exactly, R70-5; ~25,236 a meteor at level 90), NOT scaled by the player's modifiers (MEDIUM-LOW, poe2wiki for the
+# Mind), taken by the boss at its Fire resistance after the build's exposure and other resistance changes on it (PoB's
+# enemy resist, bridge.enemyResists); one meteor on the boss per trigger (R26's working figure, LOW: the count and spread
+# aren't in the files), one trigger per 2.5 s (its Cooldown, HIGH; enemies in range all fight: UNVERIFIED). As a fixed
+# added source (added_input). Not counted: its Ignite (+1000% more Ignite chance; a flat hit's Ignite beside the build's
+# own: an undercount), the boss's damage-taken modifiers (an undercount). Rows: 0 meteors on the boss (it moved off the
+# 3 s circle) and 2 (an overlap).
+METEOR_EFFECTIVENESS = (20.0, 0.10, 0.04)  # (BaseEffectiveness, IncrementalEffectiveness, DamageIncrementalEffectiveness)
+SKILL_DAMAGE_BASE_EFFECTIVENESS = 3.885209  # (PoB Data/Misc.lua; the game's constant)
+METEOR_COOLDOWN = 2.5
+
+
+def meteor_hit(level: float) -> float:
+    """(MECHB74) a Guided Meteoric Shrine meteor's average Fire hit at actor `level` (see above): 1.0 x the effectiveness
+    (the mean of 0.8 and 1.2)."""
+    base, inc, dmg = METEOR_EFFECTIVENESS
+    level = max(level, 1.0)
+    return SKILL_DAMAGE_BASE_EFFECTIVENESS * base * (1 + inc * (level - 1)) * (1 + dmg) ** (level - 1)
+
+
+def guided_meteor_model(texts: list[str], level: float, fire_resist: float | None) -> tuple[list[dict], list[dict]]:
+    """(MECHB74) The Guided Meteoric Shrine's meteors on the boss as a fixed added source (see above)."""
+    if not any((m := GUIDED_SHRINE.search(t.strip())) and m.group(1).title() == "Meteoric" for t in texts):
+        return [], []
+    resist = number(fire_resist) if fire_resist is not None else 0.0
+    hit = meteor_hit(level)
+    dps = hit * (1 - resist / 100) / METEOR_COOLDOWN
+    note = {"label": "Guided Meteoric Shrine's meteors on the boss*", "value": round(dps, 1), "confidence": "LOW",
+            "basis": (f"one meteor on the boss per {METEOR_COOLDOWN:g} s (its Cooldown, HIGH; one a trigger, LOW), "
+                      f"{hit:,.0f} Fire a meteor at character level {level:g} (the game files' effectiveness; not scaled "
+                      f"by your modifiers, MEDIUM-LOW: RESEARCH70 R70-5) at the boss's {resist:g}% Fire resistance"
+                      + ("" if fire_resist is not None else " (not read: 0 taken)")
+                      + f": {dps:,.1f} DPS. Not counted: its Ignite, the boss's damage-taken modifiers (undercounts). "
+                      f"Rows: 0 if the boss leaves the 3 s circle; {2 * dps:,.1f} with two meteors on it. PoB has no "
+                      "skill for it (0 before)"),
+            "play": "Stay near the boss: the meteors rain around you while enemies are in range"}
+    return [added_input("GuidedMeteor", dps)], [note]
+
+
 def guided_shrine_notes(texts: list[str]) -> list[dict]:
-    """A labelled 0 for each Guided Shrine the build's items grant (see above)."""
+    """A labelled 0 for each Guided Shrine the build's items grant (see above); the Meteoric one is guided_meteor_model's
+    (MECHB74)."""
     out = []
-    for kind in sorted({m.group(1).title() for t in texts if (m := GUIDED_SHRINE.search(t.strip()))}):
+    for kind in sorted({m.group(1).title() for t in texts if (m := GUIDED_SHRINE.search(t.strip()))} - {"Meteoric"}):
         out.append({"label": f"Guided {kind} Shrine's damage (not counted)*", "value": 0,
                     "basis": (f"Guiding Palm's Guided {kind} Shrine triggers a shrine skill PoB doesn't have; "
                               f"{GUIDED_SHRINE_RATES[kind]}: its damage isn't counted, a small UNDERCOUNT (RESEARCH26 "

@@ -5982,9 +5982,11 @@ def test_a_main_heat_spender_gets_its_bonus_on_the_share_of_uses_a_pressed_rapid
 
 
 def test_guiding_palms_shrines_are_a_labelled_zero():
-    """MECHB36 (RESEARCH26 R26-39 (b)): PoB has no shrine skill, so each Guided Shrine is a labelled 0 note."""
-    notes = models.guided_shrine_notes(["Grants effect of Guided Meteoric Shrine", "+20 to Intelligence"])
-    assert len(notes) == 1 and notes[0]["value"] == 0 and "2.5 s" in notes[0]["basis"]
+    """MECHB36 (RESEARCH26 R26-39 (b)): PoB has no shrine skill, so each Guided Shrine is a labelled 0 note (the Meteoric
+    one is modelled since MECHB74: guided_meteor_model)."""
+    notes = models.guided_shrine_notes(["Grants effect of Guided Tempest Shrine", "+20 to Intelligence"])
+    assert len(notes) == 1 and notes[0]["value"] == 0 and "2 bolts a second" in notes[0]["basis"]
+    assert models.guided_shrine_notes(["Grants effect of Guided Meteoric Shrine"]) == []
     assert "ASSUMED" in models.guided_shrine_notes(["Grants effect of Guided Freezing Shrine"])[0]["basis"]
     assert models.guided_shrine_notes(["Grants effect of Meteoric Shrine"]) == []
 

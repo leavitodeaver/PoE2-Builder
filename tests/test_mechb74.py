@@ -144,3 +144,16 @@ def test_bond_of_the_wolf_gives_companions_onslaught_from_their_share_of_the_add
                                            0.5, "test", 0.0, wolf, 100.0, None, (0.2, 0.5, "test"))
     assert both[1]["scale"] == pytest.approx(20 * 0.5 * (1 - up), rel=1e-4)  # (the Marked line unions with the kills' Onslaught)
     assert models.companion_runes_model([bond], 0.0, "x", 0.0, [("Wolf", 0.0)], 100.0, None, (0.2, 0.5, "t"))[0] == []
+
+
+def test_the_guided_meteoric_shrine_drops_one_flat_meteor_on_the_boss_every_2_5_s():
+    """R70-5: a meteor's Fire hit by the character level from the game files' effectiveness (~25,236 at 90, 41,129 at
+    100), not scaled by the player's modifiers, at the boss's Fire resistance, one per 2.5 s, as a fixed added source."""
+    assert models.meteor_hit(90) == pytest.approx(25_236, rel=2e-4) and models.meteor_hit(100) == pytest.approx(
+        41_129, rel=2e-4)
+    assert models.meteor_hit(1) * 0.8 == pytest.approx(62, abs=0.5) and models.meteor_hit(1) * 1.2 == pytest.approx(93, abs=0.5)
+    mods, notes = models.guided_meteor_model(["Grants effect of Guided Meteoric Shrine"], 90, 30.0)
+    dps = models.meteor_hit(90) * 0.7 / 2.5
+    assert mods == [models.added_input("GuidedMeteor", dps)] and models.added_total(mods) == pytest.approx(dps, rel=1e-4)
+    assert "R70-5" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
+    assert models.guided_meteor_model(["Grants effect of Guided Tempest Shrine"], 90, 30.0) == ([], [])

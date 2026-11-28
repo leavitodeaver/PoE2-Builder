@@ -5845,6 +5845,12 @@ class Assumptions:
             spend_mods, spend_notes = models.heat_consumed_model(main, stats, heat, heat_how)
             hand_mods, hand_notes = hand_mods + spend_mods, hand_notes + spend_notes
         hand_notes = hand_notes + models.guided_shrine_notes(texts)  # (MECHB36: Guiding Palm's shrines, a labelled 0)
+        if any(models.GUIDED_SHRINE.search(t.strip()) for t in texts):  # (MECHB74, R70-5: the Meteoric one's meteors)
+            resists = build.call("enemyResists")
+            meteor_mods, meteor_notes = models.guided_meteor_model(
+                texts, number(build.call("summary").get("level")) or number(getattr(build.ctx, "level", 0)),
+                resists.get("Fire") if resists.get("found") else None)
+            hand_mods, hand_notes = hand_mods + meteor_mods, hand_notes + meteor_notes
         slam_hits = 1.0  # (GEM40: the slam's hits a use from aftershock_model, for detonated_set_model's other part)
         if main is not None:  # (returning projectiles' second boss hit: MECH-B, models.return_model)
             gem = build.ctx.gems.get(name) or {}
