@@ -1,0 +1,23 @@
+# GEM53 (28 Nov 2026): gem stats NINJA1's real-build gap list (research/ninja-coverage-gaps.md) shows as unread that a
+# model already reads.
+
+- id: model-gem53-flame-wall-lightning-infusion
+  title: "Flame Wall consumes a Lightning Infusion to add Lightning to the projectiles fired through it (conditions._flame_wall_infused)"
+  kind: model
+  model: flame_wall_projectiles
+  stats: ["active_skill_consumes_a_lightning_infusion"]
+  skill: [Flame Wall]
+  confidence: MEDIUM-LOW
+  notes: >-
+    GEM53 (NINJA1's list row 76 marks it "PoB never reads this stat"; no number moves: a coverage entry only). The game
+    (FlameWallPlayer's description): "Consumes a Lightning Infusion if possible to also add Lightning damage to the
+    Projectiles". MECHB55's model reads it: the "Lightning Infused?" box (PoB flameWallInfused, gating the
+    flame_wall_*_added_lightning_damage_to_add_to_projectile buff, which models-mechb55.yaml claims) carries the share
+    of Flame Wall's casts that find a Lightning Infusion, the build's supply shared among its consumers
+    (Conditions._skill_infused, as Arc's; 0 with no Infusion source). The other consumers of this stat keep their own
+    entries (gems-active-batch4.yaml, gems-gem32.yaml, gems-gem34.yaml, gems-gem16.yaml).
+  sources: ["builder/search/conditions.py (FLAME_WALL, _flame_wall_infused, Conditions._skill_infused)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (FlameWallPlayer statSets[2])",
+            "ledger/entries/models-mechb55.yaml (model-mechb55-flame-wall-projectiles)"]
+  test_in_game: "Whether a wall that consumed an Infusion adds its Lightning to every projectile through it for its whole duration."
+  status: proposed
