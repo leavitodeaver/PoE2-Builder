@@ -2803,11 +2803,14 @@ class Gear:
         build = self.build
         rows: list[dict] = []
         self._anoint_screen = None  # (the anointable notables screened on the finished build, not a round's old one)
-        self.reweigh = reweigh  # (SEARCHB11: Gear.confirmed scores each anoint as the polish's own keep check does)
+        # (SEARCHB11: Gear.confirmed scores each anoint as the polish's own keep check does; SEARCHB12: the search's own
+        # reweigh, which inner.py sets for the gear round (SEARCH45's 4099287d), is put back after, never cleared)
+        before = getattr(self, "reweigh", None)
+        self.reweigh = reweigh if reweigh is not None else before
         try:
             return Gear._polish(self, deadline, reweigh, build, rows)
         finally:
-            self.reweigh = None
+            self.reweigh = before
 
     def _polish(self, deadline: float, reweigh: Callable[[], None] | None, build, rows: list[dict]) -> list[dict]:
         order = [s for s in POLISH_FIRST if s in self.slots] + [s for s in self.slots if s not in POLISH_FIRST]

@@ -113,3 +113,16 @@ def test_the_polish_confirms_with_its_reweigh_and_clears_it_after(monkeypatch):
         pass
     assert seen == [marker]
     assert g.reweigh is None
+
+
+def test_the_polish_puts_back_the_searchs_own_reweigh(monkeypatch):
+    """(SEARCHB12) With the search's reweigh on the gear (inner.py: gear.reweigh = weigh_uptimes, SEARCH45) the polish
+    uses its own while it runs and puts the search's back after, so the gear round keeps confirming exactly."""
+    seen = []
+    search_reweigh, polish_reweigh = (lambda: None), (lambda: None)
+    g = SimpleNamespace(reweigh=search_reweigh, build=SimpleNamespace(), slots=[])
+    monkeypatch.setattr(gear.Gear, "_polish", lambda self, deadline, reweigh, build, rows: seen.append(self.reweigh) or [])
+    gear.Gear.polish(g, 0.0, reweigh=polish_reweigh)
+    assert seen == [polish_reweigh] and g.reweigh is search_reweigh
+    gear.Gear.polish(g, 0.0)  # (no reweigh given: the search's stays in use)
+    assert seen[-1] is search_reweigh and g.reweigh is search_reweigh
