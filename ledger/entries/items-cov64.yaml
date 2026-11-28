@@ -66,3 +66,78 @@
   sources: ["vendor PoB Modules/ModParser.lua 3397-3406", "vendor PoB Modules/CalcSetup.lua 2594-2601",
             "vendor PoB Data/ModCache.lua 6748, 7470, 8174, 9177"]
   status: proposed
+
+# GEM52's list (the manager 27 Nov 19:50, scratch/gem52/merged.txt): gem stats a model already reads with no ledger
+# entry. Each checked in the code on a0d11272; each model constant against the stat's game value (GrantedEffectStatSets
+# ConstantStats, game 26650308): SparkPlayer / TriggeredEmpoweredSparkPlayer(Two) spark_min_time_between_target_clearing_ms
+# 660; TrinityPlayer trinity_loss_per_hit 3, trinity_resonance_decay_delay_ms 8000, trinity_resonance_loss_per_second 10;
+# ArchonOfChayulaPlayer archon_of_chayula_withered_on_hit_for_4_seconds_%_chance 25 (read live from PoB's levelStats);
+# IncineratePlayer active_skill_consumes_a_fire_infusion (implicit). Left OPEN: Skyfall's comet_fall_time_ms 470 (no fall
+# model reads Skyfall: models.DELAYED_LANDING holds Comet and Siege Cascade only) and Trinity's
+# trinity_resonance_loss_per_second (the model takes a type gaining under once per 8 s to decay to 0; the 10 a second is
+# not used).
+
+- id: model-read-cov64-spark-rehit-gate
+  title: "Spark's 0.66 s re-hit gate (spark_min_time_between_target_clearing_ms) held by models.SPARK_REHIT"
+  kind: model
+  model: skill_models
+  stats: ["spark_min_time_between_target_clearing_ms"]
+  skill: [Spark, "Empowered Sparks"]
+  confidence: MEDIUM
+  notes: >-
+    models.SPARK_REHIT 0.66 (models.py ~27868, = the stat's 660 ms on SparkPlayer and both TriggeredEmpoweredSparkPlayer
+    sets) in group_exception_model (the main-skill Spark's hits a use on one boss: rows floor / ceil(life / 0.66);
+    MECHB49) and in the Empowered Sparks trigger model (models.py ~13584: one trigger's sparks share the 0.66 s limit on
+    one target; GEM28, R38-13). Held as a constant (the stat has no modifier source). PoB never reads the stat. A link
+    only.
+  sources: ["builder/search/models.py (SPARK_REHIT, group_exception_model, the Empowered Sparks model ~13584)"]
+  status: proposed
+
+- id: model-read-cov64-trinity-affinity-loss
+  title: "Trinity's Affinity loss a hit and its 8 s decay wait (conditions.TRINITY_LOSS, AFFINITY_DECAY_WAIT)"
+  kind: model
+  model: conditions
+  stats: ["trinity_loss_per_hit", "trinity_resonance_decay_delay_ms"]
+  skill: [Trinity]
+  confidence: MEDIUM
+  notes: >-
+    conditions.TRINITY_LOSS 3 (= trinity_loss_per_hit 3) in affinity_steady (each type a random walk on 0..100: +grant
+    at its share of hits, -3 otherwise) and AFFINITY_DECAY_WAIT 8.0 (= trinity_resonance_decay_delay_ms 8000; KeywordPopups
+    Affinity "if you haven't gained Affinity of that type in the past 8 seconds"): a type gaining under once per 8 s is
+    taken to decay to 0 (conditions.py ~4286-4350, MECHC29). trinity_resonance_loss_per_second (10) is NOT held here (the
+    model's decay goes to 0, not at 10 a second). PoB maps the stats to nothing. A link only.
+  sources: ["builder/search/conditions.py (TRINITY_LOSS, AFFINITY_DECAY_WAIT, affinity_steady)"]
+  status: proposed
+
+- id: model-read-cov64-chayula-wither
+  title: "Archon of Chayula's Withered on Hit (archon_of_chayula_withered_on_hit_for_4_seconds_%_chance) read by conditions.CHAYULA_WITHER_STAT"
+  kind: model
+  model: conditions
+  stats: ["archon_of_chayula_withered_on_hit_for_4_seconds_%_chance"]
+  skill: ["Archon of Chayula"]
+  confidence: MEDIUM
+  notes: >-
+    conditions.CHAYULA_WITHER_STAT (MECH101; conditions.py ~197-210, _chayula_wither ~11450): the chance is read live
+    from PoB's levelStats for the build's Archon of Chayula, and Withered on the boss is up for the Archon's share of the
+    fight (models.chayula_cycle, Glory-gated) at that chance a hit, Chayula's Will's hits counted while the Archon is up
+    (R48-11); 0 when the build has no Archon of Chayula. PoB never reads the stat. A link only.
+  sources: ["builder/search/conditions.py (CHAYULA_WITHER_STAT, _chayula_wither)"]
+  status: proposed
+
+- id: model-read-cov64-incinerate-fire-infusion
+  title: "Incinerate consumes a Fire Infusion to make Ignited Ground (conditions.INFUSED_MAKERS)"
+  kind: model
+  model: grounds
+  stats: ["active_skill_consumes_a_fire_infusion"]
+  skill: [Incinerate]
+  confidence: LOW
+  notes: >-
+    conditions.INFUSED_MAKERS ("Incinerate", "Ball Lightning") with IGNITED_GROUND_MAKERS (Incinerate 8 s; MECH-A,
+    conditions.py ~8728-8770, the Ignited Ground reader ~11850): Incinerate makes Ignited Ground at the boss only on the
+    casts that consume a Fire Infusion, the build's Fire (and any-element) Infusions shared over its Fire consumers by
+    uses ("Consumes a Fire Infusion if possible to also create Ignited Ground"); LOW as the reader says. Read by the
+    skill's name, not the stat. PoB never reads the stat. (Ball Lightning's, Comet's, Firestorm's and Fireball's records
+    of the same stat are other entries'.) A link only.
+  sources: ["builder/search/conditions.py (INFUSED_MAKERS, IGNITED_GROUND_MAKERS)"]
+  status: proposed
+

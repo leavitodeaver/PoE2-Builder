@@ -45,3 +45,36 @@ def test_cov64_gem_studded_header_is_no_effect():
 def test_cov64_the_unread_stay_open():
     for line in ("+20% to Maximum Quality", "+25% to Maximum Quality", "being Shapeshifted for at least 8 seconds"):
         assert coverage.ignored_line_status(line, True)[0] != "model", line
+
+
+GEM52_READ = {  # (the manager 27 Nov 19:50, GEM52's list: stats a model already reads)
+    "model-read-cov64-spark-rehit-gate": [("spark_min_time_between_target_clearing_ms", "Spark"),
+                                          ("spark_min_time_between_target_clearing_ms", "Empowered Sparks")],
+    "model-read-cov64-trinity-affinity-loss": [("trinity_loss_per_hit", "Trinity"),
+                                               ("trinity_resonance_decay_delay_ms", "Trinity")],
+    "model-read-cov64-chayula-wither": [("archon_of_chayula_withered_on_hit_for_4_seconds_%_chance",
+                                         "Archon of Chayula")],
+    "model-read-cov64-incinerate-fire-infusion": [("active_skill_consumes_a_fire_infusion", "Incinerate")],
+}
+
+
+def test_cov64_gem52_readers_are_marked():
+    covered = coverage.stat_entries()
+    for entry, pairs in GEM52_READ.items():
+        for stat, skill in pairs:
+            assert coverage.stat_covered(covered, stat, skill) == ("model", entry), (stat, skill)
+    # (the stats left open: Skyfall's fall time, no fall model reads it; Trinity's 10 a second, not used)
+    assert coverage.stat_covered(covered, "comet_fall_time_ms", "Skyfall") is None
+    assert coverage.stat_covered(covered, "trinity_resonance_loss_per_second", "Trinity") is None
+
+
+def test_cov64_gem52_readers_hold_the_game_values():
+    from builder.search import conditions
+    # (GrantedEffectStatSets ConstantStats, game 26650308: Spark 660 ms; Trinity 3 a hit, 8000 ms)
+    assert models.SPARK_REHIT == 0.66
+    assert conditions.TRINITY_LOSS == 3 and conditions.AFFINITY_DECAY_WAIT == 8.0
+    assert conditions.CHAYULA_WITHER_STAT == "archon_of_chayula_withered_on_hit_for_4_seconds_%_chance"
+    assert "Incinerate" in conditions.INFUSED_MAKERS and "Incinerate" in conditions.IGNITED_GROUND_MAKERS
+    # the loss a hit moves the Affinity walk: a bigger loss holds less Affinity
+    assert conditions.affinity_steady(0.5, 6, 3) > conditions.affinity_steady(0.5, 6, 6)
+
