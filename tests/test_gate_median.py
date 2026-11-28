@@ -133,9 +133,11 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
                         lambda ctx, names: [[types.SimpleNamespace(as_dict=lambda: {})]])
     monkeypatch.setattr(gate4, "make_payload", lambda request: {})
     monkeypatch.setattr(gate4, "Context", lambda payload: None)
+    monkeypatch.setattr(gate4, "credit_extra_points", lambda search, request: 0)  # (SEARCH46: its own tests)
     request = types.SimpleNamespace(main_skill="Explosive Spear", boss=None)
     fair = gate4.fair_reference(None, "<xml/>", request)
     floor_stats = fair.pop("floor_stats")  # (SEARCH27: the floors' stats, read as the deficits read them)
+    assert fair.pop("credited_points") == 0
     assert fair == {"dps": 621.0, "short": ["Spirit"], "conditions": ["EnemyFrozen"]}
     assert set(floor_stats) == set(gate4.FLOOR_STATS)
     assert calls == ["loadXml", "resetConfig", "refresh", "adopt", "settle", "settle", "settle", "conditions", "play",

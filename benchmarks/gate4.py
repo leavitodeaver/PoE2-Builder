@@ -131,13 +131,37 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     build.call("resetConfig", **boss_config(request))
     build.boss_stats = boss_stats(request)
     build.refresh()
+    credited = credit_extra_points(search, request)  # (SEARCH46, NINJA1-5 Q5: before the "short" check and the trim)
     adopt_code_items(search)  # (SEARCH41, COV59's flask gap: the flasks and charms as the search scores its own builds)
     _score_finished(search)
     out = {"dps": build.objective.dps(build.stats), "short": [d[0] for d in build.objective.deficits(build.stats)],
-           "conditions": sorted(search.conditions.active), "floor_stats": fair_floor_stats(build)}
+           "conditions": sorted(search.conditions.active), "floor_stats": fair_floor_stats(build),
+           "credited_points": credited}
     if legal:
         out["legal"] = legal_reference(search)
     return out
+
+
+def credit_extra_points(search, request: BuildRequest) -> int:
+    """(SEARCH46; the manager 28 Nov 07:48, NINJA1-5 Q5: ~70 of 238 real builds read "over the passive budget" and the
+    legal trim cut nodes the game allows) A reference spending points beyond the request's budget is credited them, up
+    to inner.MAX_EXTRA_POINTS in all with the request's own extra points (the Martyr of the First Edict / Olroth's Boon),
+    as inner.seed_task's import_points credits an import. Returns the points credited (0: none, or more over than the
+    extras allow: then it reads over, as before)."""
+    from dataclasses import replace
+
+    from builder.search.inner import MAX_EXTRA_POINTS
+
+    build = search.build
+    budget = build.call("pointBudget")
+    over = int(budget["used"] - budget["passives"])
+    extra = request.extra_passive_points
+    if over <= 0 or extra + over > MAX_EXTRA_POINTS:
+        return 0
+    search.skeleton = replace(search.skeleton, import_points=over)
+    build.call("setExtraPoints", points=extra + over, weaponSetPoints=request.extra_weapon_set_points)
+    build.refresh()
+    return over
 
 
 def _score_finished(search) -> None:
@@ -330,7 +354,9 @@ def main() -> None:
             continue
         print(f"{path.stem}: reference {reference_dps:,.0f} with its own PoB config, {fair['dps']:,.0f} scored as the "
               f"search scores its builds (x{fair['dps'] / reference_dps:.2f}); "
-              + ("all floors met" if not fair["short"] else "reads short: " + ", ".join(fair["short"])), flush=True)
+              + ("all floors met" if not fair["short"] else "reads short: " + ", ".join(fair["short"]))
+              + (f"; {fair['credited_points']} passive point(s) beyond its budget credited (the Martyr of the First "
+                 "Edict / Olroth's Boon)" if fair.get("credited_points") else ""), flush=True)
         if legal := fair.get("legal"):
             print(f"{path.stem}: the fair reference breaks the game's limits ({', '.join(legal['broken'])}): made legal "
                   f"({'; '.join(legal['changes']) or 'nothing the search could change'}) it reads {legal['dps']:,.0f} "
@@ -371,7 +397,8 @@ def main() -> None:
         rows[-1].update({"reference_dps_fair": fair["dps"], "ratio_fair": dps / fair["dps"] if fair["dps"] else None,
                          "reference_fair_short": fair["short"], "reference_fair_conditions": fair["conditions"],
                          "floors_from": "fair", "reference_pob_floors": fair["pob_floors"],
-                         "reference_default_floors": default_floors_note(fair["short"])})
+                         "reference_default_floors": default_floors_note(fair["short"]),
+                         "reference_credited_points": fair.get("credited_points", 0)})
         if legal := fair.get("legal"):  # (SEARCH35: the reference within the search's own limits, beside the raw one)
             rows[-1].update({"reference_dps_legal": legal["dps"], "ratio_legal": dps / legal["dps"] if legal["dps"] else None,
                              "reference_legal_broken": legal["broken"], "reference_legal_changes": legal["changes"],
