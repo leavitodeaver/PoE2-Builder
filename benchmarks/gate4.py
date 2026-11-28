@@ -167,7 +167,8 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     _score_finished(search)
     out = {"dps": build.objective.dps(build.stats), "short": [d[0] for d in build.objective.deficits(build.stats)],
            "conditions": sorted(search.conditions.active), "floor_stats": fair_floor_stats(build),
-           "credited_points": credited, "finish_passes": getattr(search, "finish_passes", 1)}
+           "credited_points": credited, "finish_passes": getattr(search, "finish_passes", 1), "finish_at_rest": getattr(search, "finish_at_rest", True),
+           "finish_readings": getattr(search, "finish_readings", [])}
     if legal:
         out["legal"] = legal_reference(search)
     return out

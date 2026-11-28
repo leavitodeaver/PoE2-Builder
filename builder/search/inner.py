@@ -225,9 +225,15 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
         now = reading()
         readings.append(now[1])
         if last is not None and abs(now[0] - last[0]) < FINISH_REST and abs(now[1] - last[1]) <= FINISH_REST * abs(last[1]):
+            rested = True
             break
         last = now
-    search.finish_passes = passes
+    else:
+        rested = False
+    # (2b75e, POE2T9381 / 9390: 143,558 -> 174,402 -> 149,041 -> 146,310, never at rest: the final choices move the
+    # boss to 3.3 m and grant Freeze, the next conditions round takes Freeze away and the play choices move it to 2 m;
+    # the result says so rather than call the last pass a settled reading)
+    search.finish_passes, search.finish_at_rest, search.finish_readings = passes, rested, readings
     return readings
 FEEDER_LABEL = "Feeder (search)"
 FILL_FINALIZE_RATIO = 1.5  # (SEARCH34) the open-socket fill's time, at most this x finalize's own (LOW, a time budget)
@@ -3249,7 +3255,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             search.weigh_uptimes()
 
     finish_to_rest(search, finished_pass, done=1)
-    trace.append([f"finish passes {search.finish_passes}", round(build.score, 4)])
+    trace.append([f"finish passes {search.finish_passes}" + ("" if search.finish_at_rest else " (NOT at rest: DPS "
+                  + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")"), round(build.score, 4)])
 
     # (SEARCHD3) the regrows, presses and fillers after the polish run gear rounds too: anything required they took out goes
     # back here, so the headline below is scored with every required item worn
@@ -3319,7 +3326,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     why_items, why_items_error = why_items_safe(search.gear)
     result = {
         **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
-        "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
+        "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
+        "finish_at_rest": getattr(search, "finish_at_rest", True), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
         "added_dps": build.objective.added_report(),  # (each source of damage computed outside PoB, SEARCH14)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,

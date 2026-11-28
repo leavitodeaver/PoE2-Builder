@@ -72,14 +72,14 @@ def _finish(readings):
 def test_the_finish_stops_once_a_pass_moves_it_under_a_tenth_of_a_percent():
     search, one_pass = _finish([143.6, 174.4, 174.45, 999.0])
     assert inner.finish_to_rest(search, one_pass) == [143.6, 174.4, 174.45]
-    assert search.finish_passes == 3
+    assert search.finish_passes == 3 and search.finish_at_rest
 
 
 def test_the_finish_stops_at_its_cap_and_counts_a_pass_already_run():
     search, one_pass = _finish([110.0, 120.0, 130.0, 140.0, 150.0])
     search.build.dps, search.build.score = 100.0, math.log(100.0)
     assert inner.finish_to_rest(search, one_pass, done=1) == [110.0, 120.0, 130.0]
-    assert search.finish_passes == inner.FINISH_PASSES == 4
+    assert search.finish_passes == inner.FINISH_PASSES == 4 and not search.finish_at_rest
     search, one_pass = _finish([100.05])
     search.build.score = math.log(100.0)
     assert inner.finish_to_rest(search, one_pass, done=1) == [100.05] and search.finish_passes == 2
