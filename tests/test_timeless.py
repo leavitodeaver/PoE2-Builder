@@ -62,6 +62,38 @@ def test_the_data_file_matches_the_exported_game_tables():
     assert built["historic_overrides"] == saved["historic_overrides"]
 
 
+def test_the_historic_override_notables_carry_the_games_lines():
+    # (TIMELESS2, A42-3) PoB has no data for them: their stats and English lines come from the game's files
+    rows = {o["name"]: o for o in timeless.data()["historic_overrides"]}
+    assert len(rows) == 25
+    assert rows["Grand Tribute"]["stats"] == {"remnant_pickup_range_+%_if_you_have_at_least_100_tribute": 80}
+    assert rows["Grand Tribute"]["lines"] == ["Remnants can be collected from 80% further away if you have at least 100 "
+                                              "Tribute"]
+    assert rows["Twice Bled"]["lines"] == ["20% of Physical Damage prevented Recouped as Life if you have at least 100 "
+                                           "Tribute"]
+    assert rows["Kingslayer"]["lines"] == ["50% increased Damage with Hits against Rare and Unique Enemies if you have at "
+                                           "least 100 Tribute"]
+    assert rows["Uncompromising Efficacy"]["lines"] == ["+1 to Maximum Power Charges if you have at least 100 Tribute"]
+    assert rows["Toll of Agony"]["lines"][0] == "5% of Thorns Damage Leeched as Life if you have at least 100 Tribute"
+    assert rows["Stratified Wards"]["lines"][1] == "Charms gain 1 charges per Second if you have at least 200 Tribute"
+    assert all("{" not in line and "[" not in line for o in rows.values() for line in o["lines"])
+
+
+def test_a_flag_only_rage_candidate_is_averaged_as_an_outcome():
+    # (TIMELESS2, A42-4) p x (Rage held with the gain) + (1 - p) x (held without it), not a gain on p of the hits
+    from builder.search import conditions
+
+    stats = {"MaximumRage": 30, "_main_types": {"Melee", "Attack"}, "_main_skill": "X", "Speed": 2.0, "HitChance": 100}
+    line = "Timeless outcome 2.353%: Vorana's Fury [1 Rage on Melee Hit]"
+    full = conditions.rage_held(["Gain 1 Rage on Melee Hit"], dict(stats))[0]
+    assert full == 30
+    held, how = conditions.rage_held([line], dict(stats))
+    assert held == pytest.approx(0.02353 * 30) and "A42-4" in how
+    # two allocated conquered notables: either may be Vorana's Fury (one copy of the gain counted)
+    assert conditions.rage_held([line, line], dict(stats))[0] == pytest.approx((1 - (1 - 0.02353) ** 2) * 30)
+    assert conditions.rage_held([], dict(stats))[0] == 0
+
+
 def test_no_outcome_is_known_without_the_game_showing_it():
     assert timeless.observed() == {} and timeless.known(6, 1589, 3188) is None
 
@@ -97,11 +129,13 @@ def test_conquered_notables_take_the_expected_outcome_not_their_original_stats(e
     assert allocated[0]["name"] == "Expected conquered notable"
     lines = next(n["lines"] for n in engine.call("conqueredNodes")["nodes"] if n["id"] == 20677)
     assert "seed effects unproven" in lines[0] and lines[1].startswith("Possible: Scorched Earth 4.7%")
-    # Vorana's Fury's "Gain 1 Rage on Melee Hit" is a flag in PoB (unscalable): kept as a chance line for the Rage reader
-    assert "2.353% chance to Gain 1 Rage on Melee Hit" in lines
-    from builder.search.conditions import RAGE_SOURCE
+    # Vorana's Fury's "Gain 1 Rage on Melee Hit" is a flag in PoB (unscalable): kept as an OUTCOME line the Rage reader
+    # averages (TIMELESS2, A42-4); no word "gain", so no other Rage reader counts it as a sure gain
+    assert "Timeless outcome 2.353%: Vorana's Fury [1 Rage on Melee Hit]" in lines
+    from builder.search.conditions import RAGE_SOURCE, TIMELESS_OUTCOME
 
-    assert float(RAGE_SOURCE.search(lines[-1]).group(1)) == pytest.approx(100 * 500 / 21250, abs=1e-3)
+    assert not RAGE_SOURCE.search(lines[-1])
+    assert float(TIMELESS_OUTCOME.match(lines[-1]).group(1)) == pytest.approx(100 * 500 / 21250, abs=1e-3)
     on = engine.call("stats", fields=FIELDS)
     off = engine.call("setTimeless", on=False)
     original = engine.call("stats", fields=FIELDS)
@@ -133,6 +167,24 @@ def test_the_result_names_how_each_conquered_notable_is_scored(engine):
     scored = jewel["timeless"]
     assert scored["on"] and "seed effects unproven" in scored["label"]
     assert len(scored["notables"]) == 8 and {n["mode"] for n in scored["notables"]} == {"expected"}
+
+
+def test_undying_hates_override_lines_take_conquered_notables(engine):
+    # (TIMELESS2, AUDIT42 A42-3) 2b75e's jewel: "One Conquered Notable Passive Skill becomes Grand Tribute" and "... Twice
+    # Bled". Which notables they take is UNVERIFIED: each conquered notable in the radius counts each at 1/N (LOW)
+    load(engine, "2b75e")
+    info = engine.call("setTimeless")
+    labels = [o["label"] for o in info["overrides"]]
+    assert len(labels) == 1 and "become Grand Tribute / Twice Bled" in labels[0] and "UNVERIFIED" in labels[0]
+    count = int(labels[0].split("of the ")[1].split()[0])
+    conquered = [n for n in info["nodes"] if n["mode"] == "expected"]
+    assert count == len(conquered) >= 8  # every conquered notable in the radius, allocated or not
+    lines = next(n["lines"] for n in engine.call("conqueredNodes")["nodes"] if n["id"] == conquered[0]["id"])
+    assert lines[1] == labels[0]
+    # neither override adds damage, so the expected damage falls below the plain draw's (probe POE2T9205: 52,278)
+    rows = engine.call("timelessRange", field="CombinedDPS")
+    assert rows["expected"] < 52278 * 1.0001
+    assert rows["allWorst"] <= rows["expected"] <= rows["allBest"]
 
 
 def test_a_timeless_candidate_has_one_conqueror_and_a_concrete_seed():

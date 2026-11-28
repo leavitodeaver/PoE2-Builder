@@ -3796,6 +3796,12 @@ do
 		for _, seen in ipairs(decoded and decoded.observed or { }) do
 			out.known[seen.version .. ":" .. seen.seed .. ":" .. seen.node] = seen.id
 		end
+		-- (TIMELESS2, A42-3) The Historic override notables ("One Conquered Notable Passive Skill becomes <X>"): the game's
+		-- lines by name (lower case), for PoB's own parser; PoB has no data for them
+		out.overrides = { }
+		for _, row in ipairs(decoded and decoded.historic_overrides or { }) do
+			out.overrides[row.name:lower()] = row
+		end
 		state.data = out
 		return out
 	end
@@ -3848,13 +3854,18 @@ do
 					end
 				end
 				-- A mod that can't be scaled (a flag: Vorana's Fury's Condition:CanGainRage, PoB's whole reading of
-				-- "Gain 1 Rage on Melee Hit") keeps its Rage gain as a chance line our Rage reader counts
-				-- (conditions._rage_gain's RAGE_SOURCE: "N% chance to gain M Rage on ...", MECH-C's)
+				-- "Gain 1 Rage on Melee Hit") keeps its Rage gain as an OUTCOME line: "Timeless outcome 2.353%: Vorana's
+				-- Fury [1 Rage on Melee Hit]". (TIMELESS2, AUDIT42 A42-4) Before, it was "2.353% chance to Gain 1 Rage
+				-- on Melee Hit", which the Rage reader counts as a gain on 2.353% of hits: over a fight's many hits that
+				-- still fills Rage, an OVERCOUNT of the average. conditions.rage_held now averages the Rage HELD with the
+				-- gain and without it, by the chance. The line has no word "gain", so no other Rage reader counts it.
 				if flagged then
 					for _, line in ipairs(legion.sd or { }) do
-						if line:match("^Gain %d+ Rage") then
-							chanceLines[#chanceLines + 1] = string.format("%.4g%% chance to %s", entry.chance * 100, line)
-							skipped[#skipped] = skipped[#skipped] .. " (its Rage gain given as a chance line)"
+						local rest = line:match("^Gain (%d+ Rage.*)$")
+						if rest then
+							chanceLines[#chanceLines + 1] = string.format("Timeless outcome %.4g%%: %s [%s]",
+								entry.chance * 100, legion.dn, rest)
+							skipped[#skipped] = skipped[#skipped] .. " (its Rage gain given as an outcome line)"
 						end
 					end
 				end
@@ -3875,6 +3886,118 @@ do
 		return node
 	end
 
+	-- (TIMELESS2, A42-3) An override notable as a node: the game's lines (timeless.json, from stat_descriptions.csd) read
+	-- by PoB's own ProcessStats; a line PoB can't read fully is listed in node.skipped, never guessed
+	local function overrideNode(spec, name)
+		state.overrideNodes = state.overrideNodes or { }
+		local cached = state.overrideNodes[name]
+		if cached and cached.tree == spec.tree then
+			return cached.node
+		end
+		local data = load()
+		local row = data and data.overrides[name:lower()]
+		if not row then
+			return nil
+		end
+		local node = { dn = row.name, sd = { }, reminderText = { }, skipped = { } }
+		for _, line in ipairs(row.lines or { }) do
+			node.sd[#node.sd + 1] = line
+		end
+		spec.tree:ProcessStats(node)
+		for i, line in ipairs(node.sd) do
+			local parsed = node.mods[i]
+			if not parsed or not parsed.list or parsed.extra then
+				node.skipped[#node.skipped + 1] = row.name .. ": " .. line .. " (PoB can't read it: not counted)"
+			end
+		end
+		state.overrideNodes[name] = { tree = spec.tree, node = node }
+		return node
+	end
+
+	-- The override lines of the jewel that conquered a node (PoB gives every node in a jewel's radius that item's
+	-- jewelData.conqueredBy table, PassiveSpec l.1543), in the item's order
+	local function overridesOf(spec, by)
+		for _, itemId in pairs(spec.jewels or { }) do
+			local item = build.itemsTab and build.itemsTab.items[itemId]
+			if item and item.jewelData and item.jewelData.conqueredBy == by then
+				local names = { }
+				for _, modLine in ipairs(item.explicitModLines or { }) do
+					local name = type(modLine.line) == "string"
+						and modLine.line:match("^One Conquered Notable Passive Skill becomes (.-)%s*$")
+					if name then
+						names[#names + 1] = name
+					end
+				end
+				return names
+			end
+		end
+		return { }
+	end
+
+	-- (TIMELESS2, A42-3) The expected notable of a jewel with k override lines and N conquered notables in its radius.
+	-- WHICH notable an override takes is not on the item (UNVERIFIED: the seed or the game's server decides), so each
+	-- conquered notable in the radius, allocated or not, is taken to be equally likely to be the one: 1/N for each
+	-- override, distinct notables for distinct lines, and (1 - k/N) for the usual draw (LOW). Before this, every
+	-- conquered notable was scored at the draw (an OVERCOUNT where the override adds less: Grand Tribute, Twice Bled).
+	local function mixed(spec, kind, names, count)
+		local draw = expected(spec, kind)
+		if not draw or #names == 0 or count == 0 then
+			return draw
+		end
+		local key = kind .. "|" .. count .. "|" .. table.concat(names, "|")
+		state.mixed = state.mixed or { }
+		local cached = state.mixed[key]
+		if cached and cached.tree == spec.tree then
+			return cached.node
+		end
+		local k = math.min(#names, count)
+		local each = 1 / count
+		local modList = new("ModList")
+		for _, mod in ipairs(draw.modList) do
+			local copy = scaled(mod, 1 - k * each)
+			if copy then
+				modList:AddMod(copy)
+			end
+		end
+		local skipped, shown = { }, { }
+		for _, line in ipairs(draw.skipped or { }) do
+			skipped[#skipped + 1] = line
+		end
+		for i = 1, k do
+			local node = overrideNode(spec, names[i])
+			if node then
+				shown[#shown + 1] = node.dn
+				for _, mod in ipairs(node.modList) do
+					local copy = scaled(mod, each)
+					if copy then
+						modList:AddMod(copy)
+					else
+						skipped[#skipped + 1] = node.dn .. ": " .. tostring(mod.name) .. " (a flag: not averaged)"
+					end
+				end
+				for _, line in ipairs(node.skipped) do
+					skipped[#skipped + 1] = line
+				end
+			else
+				skipped[#skipped + 1] = names[i] .. " (no override row in timeless.json)"
+			end
+		end
+		local sd = { }
+		for _, line in ipairs(draw.sd) do
+			-- an outcome line's chance is the draw's share now
+			local chance, rest = line:match("^Timeless outcome ([%d%.]+)%%: (.*)$")
+			sd[#sd + 1] = chance and string.format("Timeless outcome %.4g%%: %s", tonumber(chance) * (1 - k * each), rest)
+				or line
+		end
+		table.insert(sd, 2, string.format("Historic: %d of the %d conquered notables in this jewel's radius become %s "
+			.. "(which ones UNVERIFIED: each counted at %.1f%% here, the draw at %.1f%%; TIMELESS2, LOW)", k, count,
+			table.concat(shown, " / "), each * 100, (1 - k * each) * 100))
+		local node = { dn = draw.dn, sd = sd, mods = { }, modKey = draw.modKey .. "_" .. key, modList = modList,
+			reminderText = { }, skipped = skipped }
+		state.mixed[key] = { tree = spec.tree, node = node }
+		return node
+	end
+
 	-- After PassiveSpec:BuildAllDependsAndPaths (which puts every node back to the raw tree, then applies PoB's
 	-- conquest): each conquered notable takes the known outcome or the expected one
 	local function apply(spec)
@@ -3885,18 +4008,34 @@ do
 		if not data then
 			return
 		end
+		-- Each conquering jewel's conquered notables (all in its radius, allocated or not) and its override lines
+		local counts, names = { }, { }
+		for _, node in pairs(spec.nodes) do
+			local by = node.conqueredBy
+			if by and node.type == "Notable" and by.conqueror then
+				counts[by] = (counts[by] or 0) + 1
+				names[by] = names[by] or overridesOf(spec, by)
+			end
+		end
 		for id, node in pairs(spec.nodes) do
 			local by = node.conqueredBy
 			node.timeless = nil
+			node.timelessExpected = nil
+			node.timelessOverrides = nil
 			if by and node.type == "Notable" and by.conqueror then
 				local version = by.conqueror.type == "kalguur" and 6 or by.conqueror.type == "abyss" and 7 or nil
 				local seen = version and data.known[version .. ":" .. tostring(by.id) .. ":" .. id]
-				local replacement = seen and legionNode(spec, seen) or (version and expected(spec, by.conqueror.type))
+				local replacement = seen and legionNode(spec, seen)
+					or (version and mixed(spec, by.conqueror.type, names[by], counts[by]))
 				if replacement then
 					local icon, overlay = node.icon, node.overlay
 					spec:ReplaceNode(node, replacement)
 					node.icon, node.overlay = icon, overlay
 					node.timeless = seen and "known" or "expected"
+					if not seen then
+						node.timelessExpected = replacement
+						node.timelessOverrides = names[by]
+					end
 				end
 			end
 		end
@@ -3935,26 +4074,35 @@ do
 		for id, node in pairs(spec.nodes) do
 			if node.alloc and node.timeless == "expected" and node.conqueredBy then
 				local kind = node.conqueredBy.conqueror.type
-				local saved = expected(spec, kind)
+				local saved = node.timelessExpected or expected(spec, kind)
 				local row = { id = id }
+				-- The draw's candidates, then (TIMELESS2, A42-3) the jewel's override notables: a node may be one of them
+				local candidates = { }
 				for _, entry in ipairs(data and data.odds[kind] or { }) do
-					local legion = legionNode(spec, entry.id)
+					candidates[#candidates + 1] = { id = entry.id, node = legionNode(spec, entry.id) }
+				end
+				for _, name in ipairs(node.timelessOverrides or { }) do
+					candidates[#candidates + 1] = { id = name, node = overrideNode(spec, name), override = true }
+				end
+				for _, entry in ipairs(candidates) do
+					local legion = entry.node
 					if legion then
 						spec:ReplaceNode(node, legion)
 						local v = value()
 						if not row.best or v > row.best.value then
-							row.best = { name = legion.dn, id = entry.id, value = v }
+							row.best = { name = legion.dn, id = entry.id, value = v, node = legion, override = entry.override }
 						end
 						if not row.worst or v < row.worst.value then
-							row.worst = { name = legion.dn, id = entry.id, value = v }
+							row.worst = { name = legion.dn, id = entry.id, value = v, node = legion, override = entry.override }
 						end
 					end
 				end
 				spec:ReplaceNode(node, saved)
 				if row.best then
+					best[node] = row.best.node
+					worst[node] = row.worst.node
+					row.best.node, row.worst.node = nil, nil
 					rows[#rows + 1] = row
-					best[node] = legionNode(spec, row.best.id)
-					worst[node] = legionNode(spec, row.worst.id)
 				end
 			end
 		end
@@ -3965,7 +4113,7 @@ do
 			end
 			local v = value()
 			for node in pairs(choice) do
-				spec:ReplaceNode(node, expected(spec, node.conqueredBy.conqueror.type))
+				spec:ReplaceNode(node, node.timelessExpected or expected(spec, node.conqueredBy.conqueror.type))
 			end
 			return v
 		end
@@ -3993,7 +4141,19 @@ do
 				skipped[#skipped + 1] = kind .. ": " .. line
 			end
 		end
-		return { on = state.on, loaded = load() and true or false, nodes = nodes, skipped = skipped }
+		-- (TIMELESS2) the override notables' lines PoB can't read, and the jewels' override readings
+		local overrides = { }
+		for name, entry in pairs(state.overrideNodes or { }) do
+			for _, line in ipairs(entry.node.skipped or { }) do
+				skipped[#skipped + 1] = "override: " .. line
+			end
+		end
+		for key, entry in pairs(state.mixed or { }) do
+			overrides[#overrides + 1] = { key = key, label = entry.node.sd[2] }
+		end
+		table.sort(skipped)
+		table.sort(overrides, function(a, b) return a.key < b.key end)
+		return { on = state.on, loaded = load() and true or false, nodes = nodes, skipped = skipped, overrides = overrides }
 	end
 end
 

@@ -3691,7 +3691,43 @@ def rage_bypass(stats: dict, warcries: list, held: float, gain: float, basis: st
                          "MEDIUM-LOW; row, no bypass: the Rage above)")
 
 
+# (TIMELESS2, AUDIT42 A42-4) A Timeless jewel's conquered notable of unknown seed is scored at the average over the
+# notables it can become (the bridge's expected node, LOW). A candidate whose Rage gain PoB reads only as a flag (Vorana's
+# Fury: "Gain 1 Rage on Melee Hit", 500 / 21,250 = 2.353%) comes as "Timeless outcome 2.353%: Vorana's Fury [1 Rage on
+# Melee Hit]". The average of the OUTCOME is p x (Rage held with that gain) + (1 - p) x (held without it), not a gain on
+# 2.353% of hits (which over a fight's many hits still fills Rage: an overcount). n allocated conquered notables each
+# carrying the line: p = 1 - (1 - p1)^n, one copy of the gain (two copies, p1^2 = 0.06%, are counted as one: LOW).
+# Rage's effects taken as linear in Rage held (the average Rage, not the average of a non-linear effect: LOW).
+TIMELESS_OUTCOME = re.compile(r"^Timeless outcome ([\d.]+)%: (.+?) \[(.+)\]$")
+
+
 def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
+    outcomes = [m for t in lines if (m := TIMELESS_OUTCOME.match(t))]
+    if not outcomes:
+        return _rage_held(lines, stats)
+    rest = [t for t in lines if not TIMELESS_OUTCOME.match(t)]
+    by_gain: dict[str, list[float]] = {}
+    names: dict[str, str] = {}
+    for m in outcomes:
+        by_gain.setdefault(m.group(3), []).append(float(m.group(1)) / 100)
+        names[m.group(3)] = m.group(2)
+    held, how = _rage_held(rest, dict(stats))
+    parts = []
+    for gain, chances in by_gain.items():
+        p = 1 - math.prod(1 - c for c in chances)
+        # the "with" pass runs on the real stats, so the Rage notes other readers take (_rage_paid, ...) are the gain's
+        with_held, with_how = _rage_held(rest + [f"Gain {gain}"], stats)
+        parts.append((p, with_held, with_how, names[gain], len(chances)))
+    # (two different flag-only Rage candidates, none in the game's tables today, would each add their own share alone)
+    avg = held + sum(p * (with_held - held) for p, with_held, *_ in parts)
+    notes = [f"{name} ('Gain {gain}') {p:.2%} likely among {n} conquered notable(s): with it {with_held:.2f} "
+             f"({with_how or 'none'})" for (p, with_held, with_how, name, n), gain in zip(parts, by_gain)]
+    note = (f"Timeless jewel, seed effects unproven (A42-4, LOW): Rage held {avg:.2f} = without the outcome {held:.2f} "
+            f"({how or 'none'}) + each outcome's chance x its change; " + "; ".join(notes))
+    return avg, note
+
+
+def _rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)

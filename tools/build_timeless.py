@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "builder" / "data" / "timeless.json"
+DESCRIPTIONS = "files/data/statdescriptions/stat_descriptions.csd"  # under a data/game-*/ export
 LEGION = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "TimelessJewelData" / "LegionPassives.lua"
 JEWELS = {6: ("Heroic Tragedy", "kalguur", "UniqueJewelAlternateTreeInRadiusKalguur"),
           7: ("Undying Hate", "abyss", "UniqueJewelAlternateTreeInRadiusAbyssal")}
@@ -37,6 +38,44 @@ def tables_folder(arg: str | None) -> Path:
         if found:
             return found[-1]
     raise SystemExit("no exported AlternatePassiveSkills.json under data/ (python -m builder.data.gamefiles)")
+
+
+def descriptions_file(folder: Path) -> Path | None:
+    """The game's stat_descriptions.csd: beside the tables (data/game-*/files) or the newest game export's."""
+    for root in [folder.parent] + sorted((ROOT / "data").glob("game-*"), reverse=True):
+        path = root / DESCRIPTIONS
+        if path.exists():
+            return path
+    return None
+
+
+def describe(text: str, stat: str, value: float) -> str | None:
+    """The game's English line for one stat at one value (stat_descriptions.csd; a single-stat description only):
+    the first variant whose range holds the value, "{0}" / "{0:+d}" filled, "negate" / "divide_by_one_hundred" /
+    "per_minute_to_per_second" applied, "[Key|Shown]" read as Shown. None when the stat has no such description."""
+    block = re.search(r"description\s*\n\s*1 " + re.escape(stat) + r"\s*\n\s*\d+\s*\n(.*?)(?:\n\s*lang|\ndescription|\Z)",
+                      text, re.S)
+    if not block:
+        return None
+    for line in block.group(1).splitlines():
+        found = re.match(r'\s*(\S+)\s+"([^"]*)"(.*)$', line)
+        if not found:
+            continue
+        span, shown, handlers = found.groups()
+        low, _, high = span.partition("|")
+        high = high or low
+        if (low != "#" and value < float(low)) or (high != "#" and value > float(high)):
+            continue
+        number = -value if "negate" in handlers else value
+        if "divide_by_one_hundred" in handlers:
+            number /= 100
+        if "per_minute_to_per_second" in handlers:
+            number /= 60
+        number = int(number) if float(number).is_integer() else round(number, 2)
+        shown = re.sub(r"\{0?:\+d\}", f"{number:+}", shown)
+        shown = re.sub(r"\{0?\}", str(number), shown)
+        return re.sub(r"\[(?:[^|\]]*\|)?([^\]]*)\]", r"\1", shown)
+    return None
 
 
 def pob_values() -> dict[str, dict[str, tuple[float, float]]]:
@@ -125,9 +164,26 @@ def build(folder: Path) -> dict:
         {"jewel_stat": stats[r["Id"]], "stat": stats[r["Stat"]], "node_type": {1: "attribute", 2: "small"}[r["NodeType"]],
          "version": r["JewelType"]}
         for r in load("AlternateTreeExtraAdditionsFromJewelStats")]
-    out["historic_overrides"] = [
-        {"id": r["Id"], "passive": passives[r["PassiveSkill"]]["Id"], "name": passives[r["PassiveSkill"]]["Name"]}
-        for r in load("AlternateTreeExtraPassiveOverridesFromJewelStats")]
+    # (TIMELESS2, A42-3) An override notable ("One Conquered Notable Passive Skill becomes <X>") is a PassiveSkills row
+    # PoB has no data for: its stats and the game's English lines go in, so the bridge can parse them with PoB's own
+    # ModParser (a line PoB can't parse is listed, never guessed)
+    csd = descriptions_file(folder)
+    raw = csd.read_bytes() if csd else b""
+    text = raw.decode("utf-16-le") if raw[1:2] == bytes(1) else raw.decode("utf-8-sig")
+    if not csd:
+        problems.append("no stat_descriptions.csd: the Historic overrides' lines can't be written")
+    out["historic_overrides"] = []
+    for r in load("AlternateTreeExtraPassiveOverridesFromJewelStats"):
+        passive = passives[r["PassiveSkill"]]
+        row_stats = {stats[s]: passive[f"Stat{i + 1}Value"] for i, s in enumerate(passive["Stats"])}
+        lines = []
+        for stat, value in row_stats.items():
+            line = describe(text, stat, value)
+            if line is None and csd:
+                problems.append(f"{passive['Id']}: no English line for {stat}")
+            lines.append(line)
+        out["historic_overrides"].append({"id": r["Id"], "passive": passive["Id"], "name": passive["Name"],
+                                          "stats": row_stats, "lines": lines})
     if problems:
         raise SystemExit("timeless data problems (nothing written):\n  " + "\n  ".join(problems))
     return out
