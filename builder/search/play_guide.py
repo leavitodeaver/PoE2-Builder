@@ -230,14 +230,18 @@ def seething_pause(search: Any, headline: float) -> dict | None:
     if abs(held - headline) < MIN_CHANGE * headline:
         return None  # (no Seething Body Archon, or it's already up all fight)
     stats = build.call("stats", fields=["Mana", "ManaPerSecondCost"])
-    share = models.flame_pause_share(number(stats.get("Mana")), number(stats.get("ManaPerSecondCost")))
+    rules = models.flame_rules([str(e.get("text", "")) for e in build.call("sourceLines").get("lines") or []])
+    share = models.flame_pause_share(number(stats.get("Mana")), number(stats.get("ManaPerSecondCost")), rules)
+    if share <= 0:
+        return None  # (MECHC72: no decay line: a pause never brings the bar back to High)
+    idle, decay = (rules.idle, rules.decay) if rules is not None else (models.FLAME_IDLE, models.FLAME_DECAY)
     paused = held * share
     better = paused > headline
     return {"var": "seething:pause", "label": "Seething Body: pause near the top of Infernal Flame", "kind": PLAYER,
             "counted": False,
             "play": (f"cast until Infernal Flame is nearly full, then stop for about "
-                     f"{models.FLAME_IDLE + (1 - models.FLAME_HIGH) / models.FLAME_DECAY:.1f}s (2 s before it decays, "
-                     f"then 25% of its maximum per second back to High): Elemental Archon stays up (it doesn't expire on High "
+                     f"{models.flame_pause_seconds(rules):.1f}s ({idle:g} s before it decays, "
+                     f"then {decay:.0%} of its maximum per second back to High): Elemental Archon stays up (it doesn't expire on High "
                      f"Flame) and the bar doesn't reset (no Fire hit of your maximum Life and Energy Shield), but you cast {share:.0%} of the time: "
                      f"{paused:,.0f} DPS with pausing, {headline:,.0f} without (the headline: fill and reset)"
                      + ("; pausing is the stronger way to play it" if better else "; not worth it for this build")),

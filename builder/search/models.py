@@ -476,13 +476,55 @@ FLAME_IDLE = 2.0  # seconds without gaining Flame before it decays (research not
 FLAME_DECAY = 0.25  # share of maximum Flame lost per second once decaying (MEDIUM)
 
 
-def flame_pause_share(mana: float, cost: float) -> float:
-    """The share of the fight spent casting when the bar is managed (cast from High to the top, pause until High again)."""
-    if mana <= 0 or cost <= 0:
+# (MECHC72; COV63 via the manager 27 Nov 16:31: the two lines stayed OPEN in the audit because the model applied them as
+# fixed numbers) Pyromantic Pact's lines READ from the build (AscendancyWitch1Notable7, TreeData 0_5 node 13174): "Lose
+# all Infernal Flame on reaching maximum Infernal Flame" (PACT_RESET: the cycle's reset; without it Flame stays at its
+# maximum once reached, so Seething Body's Archon, lost "on reaching maximum Infernal Flame", is never held again and the
+# Fire hit at maximum comes once a fight, not once a cycle) and "25% of Infernal Flame lost per second if none was gained
+# in the past 2 seconds" (PACT_DECAY: FLAME_DECAY and FLAME_IDLE from its numbers). A build without Pyromantic Pact's
+# cost line (recovery.PACT_NO_MANA) keeps the defaults (no Pact, no Flame: nothing reads them). Carried to the models
+# as stats[FLAME_RULES] (Assumptions.models) and read by archon_sources, flame_pause_share's callers (the play guide's
+# seething_pause) and recovery.pact_self_hit.
+PACT_RESET = re.compile(r"^Lose all Infernal Flame on reaching maximum Infernal Flame$", re.I)
+PACT_DECAY = re.compile(r"^(\d+(?:\.\d+)?)% of Infernal Flame lost per second if none was gained in the past "
+                        r"(\d+(?:\.\d+)?) seconds?$", re.I)
+FLAME_RULES = "_flame_rules"
+
+
+@dataclass(frozen=True)
+class FlameRules:
+    reset: bool  # PACT_RESET present
+    idle: float  # s without gaining Flame before it decays
+    decay: float  # share of the bar lost a second once decaying (None of the line: FLAME_DECAY)
+
+
+def flame_rules(texts: list[str]) -> FlameRules | None:
+    """(MECHC72, the note above) the build's Infernal Flame rules from its lines; None without Pyromantic Pact's cost
+    line (the defaults stand)."""
+    stripped = [t.strip() for t in texts]
+    if not any(re.search(r"Gain Infernal Flame instead of spending Mana for Skill costs", t, re.I) for t in stripped):
+        return None
+    decay = [m for t in stripped if (m := PACT_DECAY.match(t))]
+    rate = sum(float(m.group(1)) for m in decay) / 100 if decay else 0.0
+    idle = min(float(m.group(2)) for m in decay) if decay else math.inf
+    return FlameRules(any(PACT_RESET.match(t) for t in stripped), idle, rate)
+
+
+def flame_pause_share(mana: float, cost: float, rules: FlameRules | None = None) -> float:
+    """The share of the fight spent casting when the bar is managed (cast from High to the top, pause until High again).
+    `rules`: the build's (flame_rules); no decay line: the bar never falls back to High, so no pause pays (0)."""
+    idle, decay = (rules.idle, rules.decay) if rules is not None else (FLAME_IDLE, FLAME_DECAY)
+    if mana <= 0 or cost <= 0 or decay <= 0 or not math.isfinite(idle):
         return 0.0
     cast = (1 - FLAME_HIGH) * 2 * mana / cost
-    pause = FLAME_IDLE + (1 - FLAME_HIGH) / FLAME_DECAY
+    pause = idle + (1 - FLAME_HIGH) / decay
     return cast / (cast + pause)
+
+
+def flame_pause_seconds(rules: FlameRules | None = None) -> float:
+    """(MECHC72) the pause that brings a full bar back to High: idle + (1 - High) / decay (flame_pause_share)."""
+    idle, decay = (rules.idle, rules.decay) if rules is not None else (FLAME_IDLE, FLAME_DECAY)
+    return idle + (1 - FLAME_HIGH) / decay if decay > 0 else math.inf
 
 
 def archon_effects(x: dict, wait: float, no_recovery: bool, flame: float = 0.0, expiry: float = 1.0) -> dict[str, float]:
@@ -752,7 +794,13 @@ def archon_sources(stats: dict, main_gems: set[str]) -> list[ArchonSource]:
     # build's own). 1 Flame per 1 Mana of cost (MEDIUM: "Gain Infernal Flame instead of spending Mana"). No cost: no
     # Flame, no Archon. Pausing near the top to hold High without the reset isn't counted (a play choice that costs casts).
     cycle = 2 * mana / cost if mana > 0 and cost > 0 else 0.0
-    sources = [ArchonSource("Seething Body", "ArchonInfernal", math.inf if cycle <= 0 else 0.0,
+    rules = stats.get(FLAME_RULES)  # (MECHC72: Pyromantic Pact's own lines, flame_rules)
+    if cycle > 0 and rules is not None and not rules.reset:
+        sources = [ArchonSource("Seething Body", "ArchonInfernal", math.inf,
+                                "the build has no \"Lose all Infernal Flame on reaching maximum\" line, so Flame stays at "
+                                "its maximum once reached and Elemental Archon, lost on reaching it, isn't held again (0)")]
+        cycle = -1.0  # (no Seething Body Archon; the sources below as before)
+    sources = sources if cycle < 0 else [ArchonSource("Seething Body", "ArchonInfernal", math.inf if cycle <= 0 else 0.0,
                             (f"Infernal Flame (2 x {mana:,.0f} Mana) fills in {cycle:.1f}s at {cost:,.0f} Mana of costs "
                              "per second, then resets (a Fire hit of your maximum Life and Energy Shield each time); "
                              "Archon from the first cast on High (65%) after the recovery until the reset"
@@ -32244,3 +32292,106 @@ def twister_extra_model(main: Skill | None, chance: float, seen: dict, hits: Cal
     return [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=TWISTER_EXTRA_ENTRY)], [{
         "label": label, "value": f"x{factor:.4f}", "confidence": "MEDIUM-LOW", "entry": TWISTER_EXTRA_ENTRY,
         "basis": basis, "play": ""}]
+
+
+# Finality (MECHC72; COV63 via the manager 27 Nov 16:31: "Duality's Finality (and the Legacy of Duality rune's version)
+# has no reader"; MECHB74 via the manager 27 Nov 21:33: MECH-B needs its share for Final Strikes; plan kw-finality.md).
+# The line: "Gain Finality for {0} seconds per Combo expended when using Skills" (stat
+# gain_finality_for_x_ms_per_combo_lost_using_skills). Its carriers (checked: game 26650308 Stats ids holding "finality"
+# (gain_finality_for_x_ms_per_combo_lost_using_skills; strike_skills_used_with_finality_perform_a_final_strike_if_they_
+# have_one, the buff's own stat, on no Mods row) and every Mods / PassiveSkills row using them: Mods
+# UniqueGainFinalityForXSecondsPerComboLostUsingSkills1 alone (the unique Duality, Warding Quarterstaff, 0.5 s); PoB
+# v0.23.1 Data/Uniques (staff.lua: Duality alone), ModRunes.lua (Legacy of Duality, quarterstaff, "Bonded: Gain Finality
+# for 0.2 seconds per Combo expended when using Skills", the same stat), ModItem / ModJewel / ModCorrupted: none; the tree
+# notable named "Finality" (PassiveSkills enemies_on_low_life11: damage against Low Life enemies) is another thing with
+# the name; second source: plans/kw-finality.md (PLANS4, poe2db Duality page 12 Nov: the same line); PoB's ModCache leaves
+# the line unparsed (7767: nil), so PoB counts none of it). The bridge's sourceLines carry an active Bonded line without
+# its prefix and an inactive one not at all (bridge.lua's runeLineApplies), so the rune's line is read only where PoB's
+# Bonded state applies it. Two lines of the one stat add (0.5 + 0.2 s: one stat summed, MEDIUM).
+# The buff (KeywordPopups Finality): "100% increased Critical Hit Chance with Final Strikes, and makes your Strike skills
+# skip to their Final Strike if they have one. Skills cannot gain Combo while you have Finality."
+# Its share of the fight (finality_share; the plan's cycle, MEDIUM-LOW): the build's Combo skills expend E0 Combo a second
+# without Finality (each Combo skill's use rate from usage.combo_rate x the Combo a use needs: the Duality Guard reader's
+# reading, Assumptions.event_guards); each Combo expended gives t s of Finality, in which no Combo is gained, so the Combo
+# skills get only (1 - F) of their rate: F = t E0 (1 - F), F = t E0 / (1 + t E0). Finality from several spends overlapping
+# is read as extending (the line's "for N seconds" per Combo; refresh vs extend UNVERIFIED: the higher reading).
+# What it moves (finality_model): a main Strike with a Final Strike (models.COMBO_SEQUENCES' skills, whose last step is the
+# is_final_strike set: Ice Strike's Third Strike, Tempest Flurry's Fourth Strike, Shred's and Primal Strikes' Final
+# Strike; other Final Strike sets read nothing here, UNVERIFIED that none exists outside these four) uses its Final
+# Strike every use for F of the fight, at that set's DPS with 100% increased Critical Hit Chance (the bridge's setRates
+# critInc what-if; without it, the set's own DPS, said), and its combo for the rest. A "more" on the main skill:
+# (1 - F) + F x final / combo, the combo's average as combo_sequence_model reads it (Primal Strikes' spirits left out of
+# both: LOW). Not applied here: the Combo skills' own rates falling to (1 - F) (their caps are usage.combo_rate's, another
+# lane's: an OVERCOUNT of those skills' uses wherever F > 0, routed; finality_share publishes F for it and for MECH-B's
+# Final Strikes).
+FINALITY = re.compile(r"^Gain Finality for (\d+(?:\.\d+)?) seconds per Combo expended when using Skills$", re.I)
+FINALITY_ENTRY = "model-mechc72-finality"
+FINALITY_CRIT = 100.0  # % increased Critical Hit Chance with Final Strikes (KeywordPopups Finality)
+
+
+def finality_seconds(lines: list[dict]) -> tuple[float, list[str]]:
+    """(seconds of Finality per Combo expended, the items giving it) summed over the build's item lines (FINALITY)."""
+    total, where = 0.0, []
+    for line in lines:
+        source = str(line.get("source", ""))
+        if source.startswith("item:") and (m := FINALITY.match(str(line.get("text", "")).strip())):
+            total += float(m.group(1))
+            where.append(f"{source[5:]} {float(m.group(1)):g} s")
+    return total, where
+
+
+def finality_share(seconds: float, spends: list[tuple[float, float, str]]) -> tuple[float, str]:
+    """(share of the fight with Finality, how) for `seconds` a Combo and the Combo skills' (uses a second without
+    Finality, Combo a use, name) `spends`: F = t E0 / (1 + t E0) (FINALITY's note)."""
+    spent = sum(u * c for u, c, _ in spends if u > 0 and c > 0)
+    if seconds <= 0 or spent <= 0:
+        return 0.0, ("" if seconds <= 0 else f"Finality ({seconds:g} s a Combo expended): no Combo skill of the build "
+                     "expends Combo at a rate read (0)")
+    x = seconds * spent
+    share = x / (1 + x)
+    parts = ", ".join(f"{n} {u:.3f} uses/s x {c:g} Combo" for u, c, n in spends if u > 0 and c > 0)
+    return share, (f"Finality {seconds:g} s per Combo expended; {spent:.2f} Combo a second without it ({parts}); no "
+                   f"Combo is gained while it lasts, so up {share:.0%} of the fight (t x E / (1 + t x E), MEDIUM-LOW; "
+                   f"overlapping spends read as extending it, UNVERIFIED)")
+
+
+def finality_model(main: str | None, scored: str | None, sets: list[dict], share: float, how: str,
+                   forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main Strike's Final Strike every use for `share` of the fight (FINALITY's note). `sets`: the
+    bridge's setRates for the main group's skill, the Final Strike set with critIncDPS where asked."""
+    steps = COMBO_SEQUENCES.get(main or "")
+    if not steps or share <= 0 or FINALITY_ENTRY in forbidden:
+        return [], []
+    final = steps[-1]
+    rows = {s.get("label"): s for s in sets}
+    speed = {k: number(v.get("Speed")) for k, v in rows.items()}
+    dps = {k: number(v.get("TotalDPS")) for k, v in rows.items()}
+    if final not in rows or scored not in rows or any(speed.get(label, 0) <= 0 for label in steps) or dps[scored] <= 0:
+        return [], [{"label": f"{main}: Finality's Final Strikes", "value": "not counted", "confidence": "theory",
+                     "entry": FINALITY_ENTRY, "basis": "a combo step's set has no speed or damage from PoB"}]
+    strikes = {label: COMBO_STRIKES.get((main, label), 1) for label in steps}
+    if COMBO_ENTRY in forbidden:  # (the combo model off: PoB's scored set is the base)
+        base, base_uses, base_strikes = dps[scored], speed[scored], 1.0
+    else:
+        seconds = sum(1 / speed[label] for label in steps)
+        base = sum(dps[label] / speed[label] * strikes[label] for label in steps) / seconds
+        base_uses = len(steps) / seconds
+        base_strikes = sum(strikes[label] for label in steps) / len(steps)  # (per step, not per distinct label)
+    crit = number(rows[final].get("critIncDPS"))
+    final_dps = (crit if crit > 0 else dps[final]) * strikes[final]
+    factor = (1 - share) + share * final_dps / base
+    uses = (1 - share) * base_uses + share * speed[final]
+    per_use = ((1 - share) * base_uses * base_strikes + share * speed[final] * strikes[final]) / uses / base_strikes
+    crit_how = (f"with {FINALITY_CRIT:g}% increased Critical Hit Chance {crit:,.0f} (PoB what-if)" if crit > 0 else
+                "its Critical Hit Chance bonus NOT read (no what-if answer: an undercount)")
+    note = {"label": f"{main}: Final Strikes under Finality*", "value": f"x{factor:.3f}", "confidence": "LOW",
+            "entry": FINALITY_ENTRY,
+            "basis": (f"{how}. While it lasts every use is the {final} ({dps[final]:,.0f} DPS, {crit_how}"
+                      + (f", x{strikes[final]} Strikes" if strikes[final] > 1 else "") + f"), the rest of the time the "
+                      f"{'combo' if COMBO_ENTRY not in forbidden else scored + ' set'} ({base:,.0f} DPS): x{factor:.3f}. "
+                      "LOW: the share's cycle; Primal Strikes' spirits left out; the Combo skills' own uses not cut by "
+                      "Finality here (an overcount of those, routed)"),
+            "play": (f"Spend Combo with your Combo skill, then keep using {main}: under Finality every use is its {final}. "
+                     f"Without Finality: x1.000; with it up {share:.0%}: x{factor:.3f}.")}
+    mod = with_per_use(with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main), uses / base_uses), per_use)
+    return [mod], [note]

@@ -4253,6 +4253,8 @@ class Assumptions:
         stats = {**stats, "_boss_power": power}
         if any(conditions_mod.BUFF_EXPIRY.search(e["text"]) for e in source_lines):  # (MECHC35, RESEARCH29)
             stats = {**stats, "_buff_expiry": conditions_mod.buff_expiry([e["text"] for e in source_lines])}
+        if (flame := models.flame_rules(texts)) is not None:  # (MECHC72: Pyromantic Pact's lines, models.FLAME_RULES)
+            stats = {**stats, models.FLAME_RULES: flame}
         mods, notes = models.archon_model(inputs, with_main_share(build, stats, main), main, main_gems)  # (MECHC45)
         if any(models.UNDEATH_ON_COMMAND.match(t.strip()) or models.UNDEATH_ON_OFFERING.match(t.strip())
                for t in texts):  # (MECHC55: Archon of Undeath, racing an Elemental Archon source for the one slot)
@@ -5923,6 +5925,16 @@ class Assumptions:
                                                                   bosses.hit_radius(stats)[0])  # (MECHB35, R28-1)
             hand_mods, hand_notes = hand_mods + combo_mods, hand_notes + combo_notes
             hit_cut(build, combo_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
+            fin_share, fin_how = (finality_share_of(build, source_lines) if models.FINALITY_ENTRY not in forbidden
+                                  else (0.0, ""))  # (MECHC72: Duality's Finality, models.FINALITY's note)
+            if fin_share > 0:
+                fin_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                                      critInc={"label": models.COMBO_SEQUENCES[main.name][-1],
+                                               "percent": models.FINALITY_CRIT})["sets"]
+                fin_mods, fin_notes = models.finality_model(main.name, main.stat_set, fin_sets, fin_share, fin_how,
+                                                            forbidden)
+                hand_mods, hand_notes = hand_mods + fin_mods, hand_notes + fin_notes
+                hit_cut(build, fin_mods, main.name)
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
             spots = {x["name"]: n for n, x in enumerate(group.get("skills") or [], start=1)}
@@ -15397,3 +15409,43 @@ def side_mana_spend(build: Build) -> tuple[float, str]:
         total += cost * each
         parts.append(f"{rate.get('name')} {cost:,.1f} Mana x {each:.3g}/s on {why}")
     return total, "; ".join(parts)
+
+
+# (MECHC72) Finality's share of the fight, for the main Strike's Final Strikes here (models.finality_model) and for
+# MECH-B's Final Strike readers (the manager 27 Nov 21:33): models.FINALITY's note. The Combo skills read are those with
+# a Combo requirement (usage.requirements kind "combo": Combo Finisher I / II, Tempest Bell, Mantra of Destruction) at
+# usage.combo_rate's rotation, as the Duality Guard reader (Assumptions.event_guards) reads them. Vruun's Inevitability's
+# Combo a use (models.vruun_combo_share) isn't summed here (an undercount of the share where it is the build's only
+# spender, LOW; said in the note).
+def combo_spends(build: Build) -> tuple[list[tuple[float, float, str]], list[str]]:
+    """([(uses a second, Combo a use, name)], how) for the build's Combo skills (the note above)."""
+    from builder.search.usage import Usage, requirements
+
+    rules, usage, spends, parts = usage_rules(build), None, [], []
+    present = {s["name"] for s in build.call("activeSkills")["skills"] if not s.get("disabled")}
+    for name in sorted(present):
+        for need in requirements(name, rules[name]) if rules.get(name) else []:
+            if need.kind != "combo":
+                continue
+            usage = usage or Usage(build, None)
+            found = usage.combo_rate(name, need.amount)
+            if found:
+                spends.append((found[0], need.amount, name))
+                parts.append(f"{name} {found[0]:.3f} uses/s expending {need.amount:g} Combo (from {found[2]})")
+            else:
+                parts.append(f"{name}: no skill of the build Strikes to build its Combo")
+    return spends, parts
+
+
+def finality_share_of(build: Build, lines: list[dict] | None = None) -> tuple[float, str]:
+    """(share of the fight with Finality, how): models.finality_share for the build's Finality lines and Combo skills;
+    (0.0, "") without a Finality line."""
+    lines = lines if lines is not None else build.call("sourceLines").get("lines") or []
+    seconds, where = models.finality_seconds(lines)
+    if seconds <= 0:
+        return 0.0, ""
+    spends, parts = combo_spends(build)
+    share, how = models.finality_share(seconds, spends)
+    vruun = "; Vruun's Inevitability's Combo not summed (LOW)" if any(
+        "Vruun" in str(g.get("name")) for grp in build.groups() for g in grp.get("gems") or []) else ""
+    return share, f"{how} ({', '.join(where)}){'; ' + '; '.join(p for p in parts if 'no skill' in p) if any('no skill' in p for p in parts) else ''}{vruun}"

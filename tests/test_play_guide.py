@@ -400,6 +400,8 @@ def test_seething_body_pause_row_holds_archon_at_the_cost_of_the_pauses():
             return {"dps": 2000.0 if models.FLAME_MANAGED else 1000.0}
 
         def call(self, method, **kwargs):
+            if method == "sourceLines":  # (MECHC72: no Pact lines, the defaults: 2 s, 25% a second)
+                return {"lines": []}
             assert method == "stats"
             return {"Mana": 1000, "ManaPerSecondCost": 100}
 

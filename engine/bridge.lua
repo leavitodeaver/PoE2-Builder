@@ -6721,6 +6721,19 @@ function bridge.setRates(args)
 				end
 			end
 		end
+		-- (MECHC72: models.finality_model) args.critInc = { label, percent }: the named set's TotalDPS once more with
+		-- percent% increased Critical Hit Chance (Finality's 100% with Final Strikes, KeywordPopups Finality; PoB parses
+		-- no Finality line)
+		local critInc = args and args.critInc
+		if critInc and entry.TotalDPS and statSet.label == critInc.label then
+			local okCrit, envCrit = pcall(calcs.initEnv, build, "CALCULATOR")
+			if okCrit and envCrit and envCrit.player.mainSkill then
+				envCrit.modDB:NewMod("CritChance", "INC", tonumber(critInc.percent) or 0, "Bridge Finality")
+				if pcall(calcs.perform, envCrit, true) and type(envCrit.player.output.TotalDPS) == "number" then
+					entry.critIncDPS = jsonNumber(envCrit.player.output.TotalDPS)
+				end
+			end
+		end
 		-- (GEM43) a set given a flag PoB's data lacks (installAttackSetFlags' readings): its DPS once more without it, the row
 		local added = statSet.bridgeAddedFlags
 		if added and entry.TotalDPS then

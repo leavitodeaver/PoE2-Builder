@@ -2437,6 +2437,12 @@ def pact_self_hit(texts: list[str], stats: dict) -> tuple[float, float, list[dic
             "label": "Pyromantic Pact: the Fire hit at maximum Infernal Flame*", "value": "none",
             "basis": "the main skill costs no Mana, so no Infernal Flame is gained and the bar never resets",
             "confidence": "MEDIUM", "play": ""}]
+    if any(PACT_NO_MANA.search(t) for t in texts) and not any(  # (the Pact's lines read only with the Pact: flame_rules)
+            re.match(r"^Lose all Infernal Flame on reaching maximum Infernal Flame$", t.strip(), re.I) for t in texts):
+        return 0.0, 0.0, [{  # (MECHC72: no reset line, Flame stays at its maximum: one hit a fight, read as none)
+            "label": "Pyromantic Pact: the Fire hit at maximum Infernal Flame*", "value": "once a fight",
+            "basis": ("no \"Lose all Infernal Flame on reaching maximum\" line: Flame reaches its maximum once and stays, "
+                      "so the hit comes once a fight (not counted as a rate)"), "confidence": "MEDIUM", "play": ""}]
     taken, hits = pool / cycle, 1 / cycle
     return taken, hits, [{
         "label": "Pyromantic Pact: the Fire hit at maximum Infernal Flame*",
