@@ -189,6 +189,23 @@ def status_of(records: list[dict]) -> str:
     return "none" if "none" in statuses else "unreachable"
 
 
+def item_records(index: Index, name: str, t: str) -> list[dict]:
+    """The audit's records of an item line's template: the item's own first, then any; then the same template with its
+    last word singular / plural toggled, then any of those ignoring case (a build's "Has (1-3) Charm Slots" against the game's "Has (1-3) Charm Slot":
+    NINJA1, the manager 27 Nov 19:55 from COV64)."""
+    for form in (t, t[:-1] if t.endswith("s") else t + "s"):
+        if recs := index.item_by_source.get((name, form)) or index.item_by_template.get(form):
+            return recs
+    if not hasattr(index, "item_by_lower"):  # a case-only difference (Voices' "Sockets" against the game's "sockets")
+        index.item_by_lower = {}
+        for key, recs in index.item_by_template.items():
+            index.item_by_lower.setdefault(key.lower(), recs)
+    for form in (t, t[:-1] if t.endswith("s") else t + "s"):
+        if recs := index.item_by_lower.get(form.lower()):
+            return recs
+    return []
+
+
 def classify(build: Build, index: Index) -> list[dict]:
     """Every line of the build with its coverage status and the records behind it."""
     out = []
@@ -198,23 +215,27 @@ def classify(build: Build, index: Index) -> list[dict]:
             line, bonded = line[len("Bonded: "):], True
         base = {"kind": "item", "where": item["slot"], "source": item["name"], "rarity": item["rarity"],
                 "bonded": bonded}
-        if m := ANOINT.match(line):  # an anointed / item-allocated notable: its own passive lines
-            node = index.by_name.get(m.group(1))
-            for stat in (node or {}).get("stats") or [line]:
-                t = index.template(stat)
-                mine = [r for r in index.passive_by_name.get(m.group(1), []) if r["template"] == t]
+        t = index.template(line)
+        recs = item_records(index, item["name"], t)
+        node = index.by_name.get(m.group(1)) if (m := ANOINT.match(line)) else None
+        if m and node and not recs:  # an anointed / item-allocated notable ("Allocates X"): its own passive lines.
+            # An "Allocates" line the audit holds as an item line (Voices' "Allocates N Sinister Jewel sockets", PoB
+            # counts it) or that names no tree node stays an item line (NINJA1, the manager 27 Nov 16:31 from COV63)
+            for stat in node.get("stats") or [line]:
+                ts = index.template(stat)
+                mine = [r for r in index.passive_by_name.get(m.group(1), []) if r["template"] == ts]
                 out.append({**base, "kind": "anoint", "source": f"{item['name']} -> {m.group(1)}", "line": stat,
-                            "template": t, "status": (status_of(mine) if mine else "pob") if node else "unlisted",
-                            "records": mine})
+                            "template": ts, "status": status_of(mine) if mine else "pob", "records": mine})
             continue
         if m := GRANTS.match(line):  # a skill the item grants: its stats as a gem's
             for r in index.gem_stats.get(m.group(1), []):
                 out.append({**base, "kind": "gem", "where": "granted", "source": m.group(1), "line": r["line"],
                             "template": r["template"], "status": r["status"], "records": [r]})
             continue
-        t = index.template(line)
-        recs = index.item_by_source.get((item["name"], t)) or index.item_by_template.get(t) or []
-        status = status_of(recs) if recs else ("pob" if item["rarity"] in ("UNIQUE", "RELIC") else "unlisted")
+        # (an "Allocates X" naming no tree node of our data and no audit record is unlisted even on a unique: it is
+        # a notable our tree lacks, never "read" by default)
+        status = status_of(recs) if recs else (
+            "pob" if item["rarity"] in ("UNIQUE", "RELIC") and not ANOINT.match(line) else "unlisted")
         out.append({**base, "line": line, "template": t, "status": status, "records": recs})
     for node_id in build.nodes:
         node = index.nodes.get(str(node_id))

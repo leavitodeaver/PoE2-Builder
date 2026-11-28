@@ -33,6 +33,9 @@ Diamond
 Item Level: 80
 Implicits: 0
 Allocates Small Thing
+Allocates 2 Sinister Jewel sockets
+Has (1-3) Charm Slots
+Allocates Not A Node
 </Item>
 <Item id="3">
 Rarity: MAGIC
@@ -67,6 +70,13 @@ REPORT = {"records": [
      "line": "off_stat", "status": "none", "reason": "", "mechanic": "damage", "group": "OffPlayer",
      "gems": ["Off Skill"]},
 ]}
+REPORT["records"] += [
+    {"category": "affix", "source": "Exclusive UniqueJewelGrantsVoicesJewelSo", "source_kind": "exclusive",
+     "template": "Allocates # Sinister Jewel sockets", "line": "Allocates 2 Sinister Jewel sockets", "status": "pob",
+     "reason": "", "mechanic": "behaviour", "group": "g"},
+    {"category": "affix", "source": "Exclusive BeltImplicitCharmSlots3", "source_kind": "exclusive",
+     "template": "Has # Charm Slot", "line": "Has (1-3) Charm Slot", "status": "pob", "reason": "",
+     "mechanic": "behaviour", "group": "g"}]
 TREE = {"nodes": [{"id": 10, "name": "Big Notable", "type": "Notable", "stats": ["Do a thing"]},
                   {"id": 20, "name": "Jewel Socket", "type": "Socket", "stats": []},
                   {"id": 30, "name": "Small Thing", "type": "Normal", "stats": ["5% increased Life"]}]}
@@ -103,3 +113,14 @@ def test_classify_statuses():
     assert ("gem", "off_stat") not in by  # a disabled group's gem
     assert by[("passive", "Do a thing")]["status"] == "none"
     assert by[("item", "Charm Effect is increased by 10%")]["status"] == "unlisted"  # a rare's line the audit lacks
+
+
+def test_socket_allocation_and_plural_lines_are_item_lines():
+    """(the manager 27 Nov 16:31 / 19:55, COV63 / COV64) "Allocates N Sinister Jewel sockets" is an item line PoB
+    counts, not an anointed notable; "Has (1-3) Charm Slots" matches the game's singular "Charm Slot"."""
+    out = classify(parse(XML, "k1"), Index(REPORT, TREE))
+    by = {(o["kind"], o["line"]): o for o in out}
+    assert by[("item", "Allocates 2 Sinister Jewel sockets")]["status"] == "pob"
+    assert not any(o["kind"] == "anoint" and "Sinister" in o["source"] for o in out)
+    assert by[("item", "Has (1-3) Charm Slots")]["status"] == "pob"
+    assert by[("item", "Allocates Not A Node")]["status"] == "unlisted"  # a unique's notable our tree lacks
