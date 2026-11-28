@@ -84,6 +84,35 @@ TREE_REBUILD_SHARE = 0.4  # of the task's time left that the regrow may take
 # button (the skill is already one, within the cap) and its time is charged against the main skill (press_model's busy
 # share in Full DPS, Objective.press_busy otherwise). Search.press_round; POE2_SEARCH_PRESS=0 turns the round off.
 PRESS_RATES = (0.0, 0.25, 0.5, 1.0, 2.0)
+# (SEARCH45, MECHB74's spec for SEARCH; MECH117's POE2T6776: b16 read x0.9979 with +8% Skill Effect Duration, because its
+# kept-up duration side skills were pressed LESS when their duration rose, though each press pays beyond keeping it up:
+# THE USER's 12 Nov rule, the search picks a side skill's press rate where nothing limits it) a side skill whose use a
+# duration sets and no cooldown is offered to the press round too. Its trials start at once per its duration (the floor:
+# kept up as before, its "without it" reading), then the PRESS_RATES above it, and the rate it holds now; a rate above the
+# floor is kept only when it beats the floor and the skill switched off, and then it is stored as an ABSOLUTE rate (a
+# later what-if that lengthens the duration keeps the presses: models.duration_press_rate counts a chosen rate above the
+# floor). At the floor the skill goes back to upkeep_round (charged once per its duration, its off check). A totem is left
+# to upkeep_round (placed once per its totem duration). POE2_SEARCH_DURATION_PRESS=0 turns it off.
+DURATION_PRESS = os.environ.get("POE2_SEARCH_DURATION_PRESS", "1") != "0"
+
+
+def duration_press_floor(row: dict) -> float:
+    """(SEARCH45) once per its duration, for a press-round candidate kept up by its duration (no cooldown); 0 for any
+    other row (its trials are PRESS_RATES)."""
+    duration = number(row.get("duration"))
+    if duration <= 0 or number(row.get("cooldown")) > 0:
+        return 0.0
+    return round(1.0 / duration, 6)
+
+
+def press_trial_rates(row: dict, start: float = 0.0) -> tuple[float, ...]:
+    """(SEARCH45, MECHB74's draft) the press round's trial rates for a candidate's useRates row: PRESS_RATES; for a
+    duration skill its floor (duration_press_floor) first, then the PRESS_RATES above it and `start` (the rate it holds
+    now) when that is above the floor."""
+    floor = duration_press_floor(row)
+    if floor <= 0:
+        return PRESS_RATES
+    return (floor, *sorted({r for r in (*PRESS_RATES, start) if r > floor}))
 # (SEARCH41; MECHB66's trace on example build 12, the manager 25 Nov 20:50: a DPS OVERCOUNT) A side skill the build keeps
 # up for what it gives other skills, with no chosen press rate, cost the main skill no time: Thunderstorm on b12 (GEM15's
 # Drenched model and MECHB65's overgrown_share read it "at PoB's rate") took 0 of Entangle's time, while a curse's casts
@@ -900,9 +929,9 @@ class Search:
                       if n.get("enabled", True) and not n.get("support")}
         out: dict[str, dict] = {}
         for row in build.call("useRates", indices=sorted(where))["rates"]:
-            if (number(row.get("cooldown")) > 0 or number(row.get("duration")) > 0 or number(row.get("speed")) <= 0
-                    or row.get("index") not in where):
-                continue
+            if (number(row.get("cooldown")) > 0 or number(row.get("speed")) <= 0 or row.get("index") not in where
+                    or (number(row.get("duration")) > 0 and (not DURATION_PRESS or totem_row(row)))):
+                continue  # (SEARCH45: a duration skill with no cooldown is offered too, from its floor: press_round)
             label = str(row.get("name") or "")
             name = next((n for n in where[row["index"]]
                          if label == n or label.startswith(f"{n} ") or label.startswith(f"{n}:")), None)
@@ -989,7 +1018,10 @@ class Search:
             return False
         present = {n["name"] for g in self.build.groups() if not g["main"] and g.get("enabled") is not False
                    for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")}
-        self.upkeep_rows = {k: v for k, v in self.upkeep_rows.items() if k in present}
+        # (SEARCH45: a skill with a chosen press rate, e.g. a duration skill pressed above its floor, is charged by
+        # press_sync / press_model, never twice)
+        choices = press_choices(self.build)
+        self.upkeep_rows = {k: v for k, v in self.upkeep_rows.items() if k in present and k not in choices}
         rates = {k: round(v["uses"], 9) for k, v in self.upkeep_rows.items()}
         busy = round(min(sum(v["uses"] * v["seconds"] for v in self.upkeep_rows.values()), UPKEEP_MOST), 9)
         changed = busy != getattr(objective, "upkeep_busy", 0.0) or rates != (getattr(objective, "upkeep_rates", None) or {})
@@ -1146,22 +1178,44 @@ class Search:
             group = next((g for g in build.groups() if g["index"] == found[name].get("index")), None)
             join = (group is not None and build.objective.full and not group["fullDPS"]
                     and pressed_group({**group, "fullDPS": True}, build.ctx.gems))
-            trials = {PRESS_RATES[0]: self._press(name, PRESS_RATES[0])}
-            if join:
-                build.set_group(index=group["index"], fullDPS=True)
-            for rate in PRESS_RATES[1:]:
-                trials[rate] = self._press(name, rate)
-            best = PRESS_RATES[0]
-            for rate in PRESS_RATES[1:]:
+            rates = press_trial_rates(found[name], start)
+            floor = duration_press_floor(found[name])
+            if floor > 0:
+                # (SEARCH45) a duration skill: every trial keeps it up (the floor too), so its hits join Full DPS in each
+                # one alike, the floor included (a fair "without it": kept up as before)
+                if join:
+                    build.set_group(index=group["index"], fullDPS=True)
+                trials = {rate: self._press(name, rate) for rate in rates}
+            else:
+                trials = {rates[0]: self._press(name, rates[0])}
+                if join:
+                    build.set_group(index=group["index"], fullDPS=True)
+                for rate in rates[1:]:
+                    trials[rate] = self._press(name, rate)
+            best = rates[0]
+            for rate in rates[1:]:
                 if trials[rate][0] > trials[best][0] + EPSILON:
                     best = rate
             if start in trials and trials[start][0] >= trials[best][0] - EPSILON:
                 best = start  # (no change for a gain under EPSILON)
-            if join and best == PRESS_RATES[0]:
+            current = rates[-1]  # (the state the last trial left)
+            if floor > 0 and best > floor:
+                # (SEARCH45) pressed above its floor: kept only if it also beats the skill switched off (the floor's own
+                # off check is upkeep_round's, upkeep_drop_losers)
+                build.set_group(index=found[name]["index"], enabled=False)
+                off = self._press(name, 0.0)
+                build.set_group(index=found[name]["index"], enabled=True)
+                current = None
+                if trials[best][0] <= off[0] + EPSILON:
+                    best = floor
+            kept = best
+            if floor > 0 and best <= floor:
+                best = 0.0  # (at its floor: back to upkeep_round, charged once per its duration, as before)
+            if join and best == 0.0:
                 build.set_group(index=group["index"], fullDPS=False)
-            if best != PRESS_RATES[-1] or (join and best == PRESS_RATES[0]):
+            if best != current or (join and best == 0.0):
                 self._press(name, best)
-            self.press_rows[name].update({"without": trials[PRESS_RATES[0]][1], "with": trials[best][1]})
+            self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         return build.score > before + EPSILON
 
@@ -1344,12 +1398,17 @@ class Search:
             if rate <= 0 or "with" not in info:
                 continue
             without, with_it = number(info.get("without")), number(info.get("with"))
+            floor = duration_press_floor(info.get("row") or {})
+            why = ("no cooldown or duration sets its use, so the search chose this rate as a way to play the build"
+                   if floor <= 0 else
+                   f"more often than once per its {1.0 / floor:.2f} s duration, which would keep it up: each press pays "
+                   f"beyond that, so the search chose this rate as a way to play the build; \"without it\" is once per "
+                   f"its duration")  # (SEARCH45)
             rows.append({
                 "var": f"press:{name}", "label": f"{name}: pressed {rate:g} times a second*", "kind": play_guide.PLAYER,
                 "counted": True,
-                "play": (f"press {name} about {rate:g} times a second beside the main skill (no cooldown or duration sets "
-                         f"its use, so the search chose this rate as a way to play the build; its presses' time is taken "
-                         f"from the main skill): {with_it:,.0f} DPS with it, {without:,.0f} without it"),
+                "play": (f"press {name} about {rate:g} times a second beside the main skill ({why}; its presses' time is "
+                         f"taken from the main skill): {with_it:,.0f} DPS with it, {without:,.0f} without it"),
                 "dps_with": with_it, "dps_without": without,
                 "change": (with_it - without) / without if without > 0 else 0.0, "confidence": "modelled"})
         return rows
