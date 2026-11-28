@@ -55,6 +55,7 @@ def test_charges_lapse_and_rebuild_while_a_named_boss_is_off_the_field(monkeypat
     lapse over the on-field fight; once a fight for a Life-gated phase, one per 60 s of fight for Zarokh's Trial."""
     from builder.search import conditions
 
+    monkeypatch.setattr(conditions, "GATE_LAPSE", False)  # (the ABSENT reading; the phase gates: test_mechc71)
     king = {"_boss": "The King in the Mists", "_fight_on": 30.0}
     held, how = conditions.charge_lapse(king, 3.0, 1.5, 15.0)
     assert held == pytest.approx(3.0 - 3.0 * 3.0 / (2 * 1.5) / 30.0)

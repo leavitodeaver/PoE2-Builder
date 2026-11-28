@@ -2816,9 +2816,63 @@ def charges_reaching(build, kind: str, name: str) -> tuple[float, str]:
 # held (at a 15 s duration: the King's 38 s maze or the Bodach's 45 s phase, once a fight; Zarokh's Trial in a long
 # fight), labelled, with the boss never leaving the field as its row. A stand-in until MECH-B's per-preset phase
 # transitions (RESEARCH69 R69-8) give the worst case its own off-field time. POE2_WORST_LAPSE=0 is MECHC69's reading.
+# The per-preset phase gates (MECHC71; MECH-B's bosses.transitions(), MECHB73 9b9a01a3, TRAIN 156; the manager 27 Nov
+# 14:21): a preset with gates reads its transitions, each once a fight (the Arbiter of Ash's ~9 s, the King's 38 s maze,
+# Olroth's revive of unknown length, the Fell Serpent's 10 s); for those presets the ABSENT entries are the SAME breaks,
+# so ONE is read, never both. A preset without gates reads ABSENT as before (Zarokh's Trial, Kulemak's breaks, the
+# Bodach's phase). The worst case now has its own gate (bosses.GATES[WORST] = the Arbiter of Ash's: its Life and bars),
+# POE2_GATE_LAPSE=0 is MECHC70's reading (ABSENT alone).
+# The worst case (THE MANAGER'S RULING, 27 Nov 21:33, from MECHB74: "the default boss takes EACH effect at its worst: the
+# charge lapse reads the longest pause among the presets' gates (as your A41-43 stand-in did), while the refill reads
+# none"): MECH-B's A42-1 makes bosses.transitions(WORST) a 0 s pause (no refill at its gate), the refill's worst; a pause
+# is the LAPSE's harm, so the lapse never reads transitions(WORST) or GATES[WORST]: its own worst field is worst_pause()
+# (the longest known pause among the named presets' gates / ABSENT entries), and charge_lapse reads the harshest named
+# preset's lapse (_worst_lapse: the fewest charges held) for the worst case, labelled, with the boss never leaving the
+# field as its row. POE2_WORST_LAPSE=0 is MECHC69's reading (no lapse for the worst case).
 CHARGE_LAPSE = os.environ.get("POE2_CHARGE_LAPSE", "1") != "0"
 WORST_LAPSE = os.environ.get("POE2_WORST_LAPSE", "1") != "0"
+GATE_LAPSE = os.environ.get("POE2_GATE_LAPSE", "1") != "0"
 LAPSE_EVERY = {"Zarokh, the Temporal": (50.0, 70.0)}  # s of fight per event (the table's "about once per 50-70 s")
+# (MECHC72; AUDIT42 A42-2, RESEARCH70 R70-6) the King in the Mists' Wildwood Maze holds level-80 cultists since 0.5.3
+# (the hotfix removed only their drops and experience; on-kill effects very likely count there): hits and kills on them
+# may keep charges up through the maze, so the lapse against it reads LOW (said) until MECH-B's maze model gives its
+# own field (pending); the full lapse stays the headline (the harm at its worst), the boss never leaving its row.
+LAPSE_LOW = {"The King in the Mists": ("LOW: the maze holds level-80 cultists since 0.5.3 (R70-6, A42-2); hitting and "
+                                       "killing them may keep charges up there (UNVERIFIED for flask charges)")}
+
+
+def lapse_events(name: str) -> tuple[tuple[tuple[float | None, str], ...], tuple[float, float] | None, str]:
+    """(events ((seconds or None, what), ...), every (s of fight per event, or None: once a fight), source) the boss
+    `name` is off the field in a fight: its phase gates (bosses.transitions) where it has any, else bosses.ABSENT
+    (GATE_LAPSE's note: one of them, never both); ((), None, "") without either."""
+    if name == bosses.WORST:
+        pause = worst_pause()
+        return ((pause[0],), None, pause[1]) if pause else ((), None, "")
+    gates = bosses.transitions(name) if GATE_LAPSE and hasattr(bosses, "transitions") else ()
+    if gates:
+        return tuple(gates), None, "bosses.transitions: its phase gates, each once a fight"
+    entry = bosses.ABSENT.get(name)
+    if entry:
+        return entry[0], LAPSE_EVERY.get(name), "bosses.absent"
+    return (), None, ""
+
+
+def lapse_presets() -> list[str]:
+    """The named presets whose off-field time the lapse reads (gates where GATE_LAPSE, ABSENT entries), never the worst
+    case itself (its own gate is the refill's reading: the ruling in GATE_LAPSE's note)."""
+    gated = set(getattr(bosses, "GATES", {})) if GATE_LAPSE and hasattr(bosses, "transitions") else set()
+    return sorted((set(bosses.ABSENT) | gated) - {bosses.WORST})
+
+
+def worst_pause() -> tuple[tuple[float, str], str] | None:
+    """(the ruling in GATE_LAPSE's note) the worst case's lapse field: the longest known pause among the named presets'
+    off-field events ((seconds, what), source), or None without any."""
+    best = None
+    for name in lapse_presets():
+        for t, what in lapse_events(name)[0]:
+            if t and (best is None or t > best[0][0]):
+                best = ((t, what), f"the longest pause among the presets' gates: {name}'s (the worst case's lapse)")
+    return best
 
 
 def events_by(fight: float, every: tuple[float, float]) -> float:
@@ -2838,36 +2892,37 @@ def charge_lapse(stats: dict, count: float, climb: float, duration: float, gains
     if not CHARGE_LAPSE or count <= 0 or climb <= 0 or duration <= 0:
         return count, ""
     name = bosses.of(stats).name
-    if name == bosses.WORST and not bosses.ABSENT.get(name) and WORST_LAPSE:
-        return _worst_lapse(stats, count, climb, duration, gains)
+    if name == bosses.WORST:
+        return _worst_lapse(stats, count, climb, duration, gains) if WORST_LAPSE else (count, "")
     return _lapse_against(name, stats, count, climb, duration, gains)
 
 
 def _worst_lapse(stats: dict, count: float, climb: float, duration: float, gains: float | None
                  ) -> tuple[float, str]:
-    """(A41-43, CHARGE_LAPSE's note) the worst case: the harshest named preset's lapse (the lowest count held)."""
+    """(A41-43; the ruling in GATE_LAPSE's note) the worst case: the harshest named preset's lapse (the lowest count
+    held), every preset with gates or an ABSENT entry read, never the worst case's own gate."""
     if number(stats.get("_fight_on")) <= 0:
         return count, ""
-    readings = [(*_lapse_against(name, stats, count, climb, duration, gains), name) for name in bosses.ABSENT]
+    readings = [(*_lapse_against(name, stats, count, climb, duration, gains), name) for name in lapse_presets()]
     after, how, name = min(readings, key=lambda r: r[0])
     if after >= count:
         return count, ""
-    return after, (f"the worst case has no off-field data of its own, so it reads the harshest preset's (AUDIT41 "
-                   f"A41-43: a harm at its worst; a stand-in until per-preset phase transitions, RESEARCH69 R69-8): "
+    return after, (f"the worst case reads the harshest preset's pause (AUDIT41 A41-43; the manager 27 Nov 21:33: "
+                   f"each effect at its worst, a pause lets charges lapse, so never the worst case's own 0 s gate): "
                    f"{how}")
 
 
 def _lapse_against(name: str, stats: dict, count: float, climb: float, duration: float, gains: float | None
                    ) -> tuple[float, str]:
-    """charge_lapse against the named preset `name` (its bosses.ABSENT entry)."""
-    entry = bosses.ABSENT.get(name)
-    if not entry:
+    """charge_lapse against the named preset `name` (its phase gates, else its bosses.ABSENT entry: lapse_events)."""
+    events, every, source = lapse_events(name)
+    if not events:
         return count, ""
     fight = number(stats.get("_fight_on"))
     refresh = gains if gains and gains > 0 else climb
-    chance = {t: (1.0 if t >= duration else math.exp(-refresh * (duration - t))) for t, _ in entry[0] if t}
+    chance = {t: (1.0 if t >= duration else math.exp(-refresh * (duration - t))) for t, _ in events if t}
     long = [t for t, c in chance.items() if c >= 1e-3]
-    short = [t for t, _ in entry[0] if not t or t not in long]
+    short = [t for t, _ in events if not t or t not in long]
     kept = (f"; {name}'s other off-field phases ("
             + ", ".join(f"{t:g} s" if t else "length unknown" for t in short)
             + f") drop nothing: of unknown length, or too short against the {duration:g} s charge duration") if short else ""
@@ -2875,16 +2930,16 @@ def _lapse_against(name: str, stats: dict, count: float, climb: float, duration:
         return count, f"no lapse against {name}{kept}"
     if fight <= 0:
         return count, f"no lapse read against {name}: no fight length yet (the build's Full DPS not read)"
-    every = LAPSE_EVERY.get(name)
     lapses = sum(chance[t] for t in long) * (events_by(fight, every) if every else 1.0)
     lost = lapses * count * count / (2 * climb) / fight
     after = max(0.0, count - lost)
     return after, (f"{name} leaves the field " + ", ".join(
         f"{t:g} s" + ("" if chance[t] >= 1 else f" ({chance[t]:.0%} chance the last gain came {duration - t:g} s+ before)")
-        for t in long) + f" (bosses.absent), against the {duration:g} s charge duration: all drop and rebuild at {climb:.2f}/s, {count * count / (2 * climb):.2f} "
+        for t in long) + f" ({source}), against the {duration:g} s charge duration: all drop and rebuild at {climb:.2f}/s, {count * count / (2 * climb):.2f} "
                    f"charge-seconds lost each time, {lapses:.2f} time(s) in its {fight:.1f} s on the field"
                    + (f" (one per {every[0]:g}-{every[1]:g} s of fight)" if every else " (once a fight)")
-                   + f": {after:.2f} held on average (MEDIUM-LOW); the boss never leaving: {count:.2f}{kept}")
+                   + f": {after:.2f} held on average ({LAPSE_LOW.get(name, 'MEDIUM-LOW')}); the boss never leaving: "
+                     f"{count:.2f}{kept}")
 
 
 def _charges_held(kind: str):

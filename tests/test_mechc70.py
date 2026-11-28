@@ -8,6 +8,7 @@ from builder.search import bosses, conditions
 def test_the_worst_case_boss_drops_charges_as_the_harshest_preset_does(monkeypatch):
     """A lapse is a harm, so the worst case (no off-field entry of its own) takes the named preset whose off-field phase
     leaves the fewest charges held, labelled, with the boss never leaving the field as its row."""
+    monkeypatch.setattr(conditions, "GATE_LAPSE", False)  # (the stand-in's case: a worst case with no gate of its own)
     assert bosses.of({}).name == bosses.WORST and not bosses.ABSENT.get(bosses.WORST)
     short = {"_fight_on": 30.0}
     held, how = conditions.charge_lapse(short, 3.0, 1.5, 15.0)
