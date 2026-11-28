@@ -14782,14 +14782,17 @@ class Assumptions:
         # a summon whose skill types (after its supports) hold MinionsAreUndamagable (by data: the gem's types, and
         # Brutus' Brain, the one support adding that type, in its group; checked: PoB's Skills/*.lua addSkillTypes,
         # one row, sup_str.lua; R69-3: the game's GrantedEffects, one) and Ravenous Swarm (untargetable swarms, patch
-        # 0.3.0; its type UNVERIFIED, so by name)
+        # 0.3.0; undamageable since 0.5.3, "Fixed a bug where Minions created by Ravenous Swarm could be damaged"; NOT typed
+        # MinionsAreUndamagable: RESEARCH70 R70-3b, HIGH, so by name) and Periphery's Azmerian Swarms ("untargetable
+        # Minions", not typed either: R70-3b, MEDIUM-HIGH; by name)
         unhittable = set()
         for s in found:
             if not s.summon:
                 continue
             group = next((g for g in build.groups() if g.get("enabled") is not False
                           and any(x["name"] == s.name and not x.get("support") for x in g.get("gems") or [])), None)
-            if (models.MINIONS_UNDAMAGEABLE in skill_types_of(build.ctx, s.name) or s.name == models.RAVENOUS_SWARM
+            if (models.MINIONS_UNDAMAGEABLE in skill_types_of(build.ctx, s.name)
+                    or s.name in (models.RAVENOUS_SWARM, models.AZMERIAN_SWARMS)
                     or any(x.get("enabled", True) and x["name"] == models.BRUTUS_BRAIN
                            for x in (group or {}).get("gems") or [])):
                 unhittable.add(s.name)
