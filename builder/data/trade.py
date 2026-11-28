@@ -52,6 +52,12 @@ IP = "*"  # blocked_until key for a block on every policy: GGG's 429 penalty cov
 BLOCK_403 = 3600.0  # a 403 without Retry-After: every caller stops this long (LOW; a 403 is a refusal, not a pace)
 LOCK_WAIT = 10.0  # seconds a process waits for the shared state's lock file
 LOCK_STALE = 30.0  # a lock file older than this was left by a process that died: taken over
+# (SEARCHC9, 28 Nov 15:20) searches and fetches count TOGETHER against the search policy's rules: GGG's own headers at
+# 15:20 put each policy at or under half its announced rule (search 15 of 30 per 300 s, fetch 14 of 50) when a fetch got
+# 429 (Retry-After 600), and all three 28 Nov 429s came at 31-33 searches + fetches within ~300 s (MEDIUM: three cases;
+# no header announces a combined budget). So a search or a fetch also waits for room under the search rules counted
+# over both policies' hits.
+COUPLED = ("trade-search-request-limit", "trade-fetch-request-limit")
 EVENTS = 20  # imposed pauses kept in limits.json
 MIN_SPACING = 1.0  # seconds between any two requests of one policy
 # A hit counts as aged out only this long after its window ends. The site times a request when it
@@ -210,7 +216,18 @@ class RateLimiter:
             if len(recent) >= allowed:
                 # The window has room again once the oldest of the last `allowed` hits ages out
                 wait = max(wait, recent[len(recent) - allowed] + window - now)
+        if policy in COUPLED:  # (SEARCHC9) both policies' hits under the search rules
+            both = self._coupled(now)
+            for count, period, _ in self.rules.get(SEARCH, []):
+                allowed = allowed_hits(count)
+                window = period + age_out_pad(period)
+                recent = [t for t in both if now - t < window]
+                if len(recent) >= allowed:
+                    wait = max(wait, recent[len(recent) - allowed] + window - now)
         return wait
+
+    def _coupled(self, now: float) -> list[float]:
+        return sorted(self._recent(SEARCH, now) + self._recent(FETCH, now))
 
     def even_delay(self, policy: str) -> float:
         """Seconds until a background job's next request is due when its requests are spread evenly
@@ -221,8 +238,17 @@ class RateLimiter:
         rules = [(count, period) for count, period, _ in self.rules.get(policy, []) if period <= 300]
         every = max(((period + age_out_pad(period)) / allowed_hits(count) for count, period in rules),
                     default=MIN_SPACING)
-        hits = self._recent(policy, self.clock())
-        return max(0.0, every - (self.clock() - hits[-1])) if hits else 0.0
+        now = self.clock()
+        hits = self._recent(policy, now)
+        due = max(0.0, every - (now - hits[-1])) if hits else 0.0
+        if policy in COUPLED:  # (SEARCHC9) the pace of the search rules over both policies' requests
+            both = self._coupled(now)
+            rules = [(count, period) for count, period, _ in self.rules.get(SEARCH, []) if period <= 300]
+            every = max(((period + age_out_pad(period)) / allowed_hits(count) for count, period in rules),
+                        default=MIN_SPACING)
+            if both:
+                due = max(due, every - (now - both[-1]))
+        return due
 
     def record(self, policy: str) -> None:
         self.history.setdefault(policy, []).append(self.clock())

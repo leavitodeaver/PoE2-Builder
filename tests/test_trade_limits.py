@@ -157,3 +157,26 @@ def test_a_dead_processs_lock_is_taken_over_and_a_held_one_waits(tmp_path, monke
     with pytest.raises(TradeError):
         limiter.record(SEARCH)
     lock.unlink()
+
+
+# GGG's headers at the 28 Nov 15:20 429 (saved by last_headers): each policy at or under half its rule, yet a fetch got 429
+FETCH_HEADERS = Headers({"X-Rate-Limit-Policy": "trade-fetch-request-limit", "X-Rate-Limit-Rules": "Ip",
+                         "X-Rate-Limit-Ip": "12:4:10,16:12:300,50:300:300,1000:21600:1800",
+                         "X-Rate-Limit-Ip-State": "1:4:0,1:12:0,14:300:0,14:21600:0"})
+
+
+def test_searches_and_fetches_share_the_search_rules_budget(tmp_path):
+    """28 Nov 15:14-15:20: a search + a fetch per target, 21 s apart, 16 + 15 in 300 s, got 429. Counted together under
+    the search rules (30 per 300 s, half used), a job's requests now go at most 15 per padded 5 minutes."""
+    clock = Clock()
+    limiter = RateLimiter(tmp_path / "limits.json", clock=clock)
+    limiter.update(SEARCH, SEARCH_HEADERS)
+    limiter.update(FETCH, Headers({**FETCH_HEADERS, "X-Rate-Limit-Ip-State": "0:4:0,0:12:0,0:300:0,0:21600:0"}))
+    times = []
+    for _ in range(17):  # (17 targets: a search, then its fetch)
+        for policy in (SEARCH, FETCH):
+            clock.now += max(limiter.delay(policy), limiter.even_delay(policy))
+            limiter.record(policy)
+            times.append(clock.now)
+    assert max(sum(1 for t in times if s <= t < s + 315) for s in times) <= 15
+    assert all(b - a >= 21 - 1e-6 for a, b in zip(times, times[1:]))  # (one request per 21 s, either kind)
