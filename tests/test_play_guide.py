@@ -221,6 +221,30 @@ def test_another_reading_of_an_unsettled_uptime_gets_its_own_row():
     item = next(i for i in checklist({"play_guide": [other]}) if i["kind"] == "how to play it *")
     assert "doesn't count it" in item["why"]
 
+
+def test_a_lower_other_reading_gets_its_row_too_and_an_equal_one_none():
+    """MECHC71 (MECH117's R69-5 via the manager 27 Nov 14:38): an unsettled reading LOWER than the counted uptime is shown
+    as well (before, only a higher one was); one equal to it adds no row."""
+    from builder.search.inner import Search
+
+    def rows_at(alt):
+        build = UptimeBuild({"conditionEnemyShocked": True})
+        build.objective, build.score = UptimeObjective(), 0.0
+        active = {"conditionEnemyShocked": {"label": "Bleed", "value": True}}
+        search = SimpleNamespace(build=build, play_notes={}, uptime_rows=[],
+                                 assumptions=SimpleNamespace(apply=lambda: False),
+                                 conditions=SimpleNamespace(active=active, uptimes={"conditionEnemyShocked": 0.5},
+                                                            alt_uptimes={"conditionEnemyShocked": (alt, "no Bleed")}))
+        search.floor_without = Search.floor_without.__get__(search)
+        Search.weigh_uptimes.__get__(search)()
+        return [r for r in play_guide.guide(search) if r["var"] == "conditionEnemyShocked"]
+
+    counted, lower = rows_at(0.2)
+    assert counted["counted"] and not lower["counted"] and lower["alt_uptime"] == 0.2
+    assert lower["dps_with"] == approx(1200 * (0.2 + 0.8 * 1000 / 1200)) and lower["change"] < 0
+    assert "no Bleed" in lower["play"] and "up 20% instead of 50%" in lower["label"]
+    assert len(rows_at(0.5)) == 1  # (the same uptime: no second row)
+
 def test_an_effect_switched_on_between_rounds_counts_at_its_share():
     """MECH31: a trial that raises an effect from 0% between conditions rounds was scored as if it were fully up (the
     factor came only from the round). follow_uptimes weighs it at once, with one recalculation of its own."""

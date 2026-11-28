@@ -157,10 +157,11 @@ def guide(search: Any) -> list[dict]:
                               f"({always:,.0f} DPS were it always up)" + (f"; {row['defence']}" if row["defence"] else "")),
                      "dps_with": headline, "dps_without": never, "change": (headline - never) / never,
                      "confidence": "theory"})
-        # Another reading of an unsettled rule (conditions.alt_uptimes; the Arcane Surge support's counter, MECHC1): the
-        # headline counts the lower uptime; this row gives the DPS at the other one.
+        # Another reading of an unsettled rule (conditions.alt_uptimes; the Arcane Surge support's counter, MECHC1): this
+        # row gives the DPS at the other uptime, not counted. Shown whichever way it differs (MECHC71; MECH117 via the
+        # manager 27 Nov 14:38: R69-5's "no Bleed" reading is LOWER than the counted uptime, and a higher-only test hid it).
         alt = getattr(search.conditions, "alt_uptimes", {}).get(row["var"])
-        if alt is not None and alt[0] > row["uptime"]:
+        if alt is not None and alt[0] != row["uptime"]:
             ratio = row["ratio"]
             other = always * (alt[0] + (1 - alt[0]) * ratio)
             rows.append({"var": row["var"], "label": f"{row['label']} up {alt[0]:.0%} instead of {row['uptime']:.0%}",
