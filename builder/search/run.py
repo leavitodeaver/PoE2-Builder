@@ -15,6 +15,7 @@ import math
 import os
 import random
 import re
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -278,6 +279,10 @@ class Run:
         for result in results:
             if isinstance(result, WorkerError):
                 self.notes.append(f"a search task failed: {str(result).strip().splitlines()[-1][:300]}")
+                # (SEARCH46; the manager 28 Nov 15:40: gate4 tasks died with "ZeroDivisionError" and no one had the
+                # traceback) the whole worker traceback goes to the run log (stderr) and the event stream
+                print("a search task failed:", str(result).strip(), sep="\n", file=sys.stderr, flush=True)
+                self.emit("task_failed", traceback=str(result).strip())
                 continue
             if result is None:
                 continue
