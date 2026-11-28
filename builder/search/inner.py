@@ -430,7 +430,8 @@ class Search:
                 build.set_group(index=group["index"], set1=False, set2=True)
         missing = self.gems.add_required_supports()
         self.problems += [f"required support {n} can't support {sk.main_skill}" for n in missing]
-        self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques)
+        self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
+                                         + ([sk.requires_unique] if sk.requires_unique else []))
         self.require_ring_passive()
         self.ensure_required_items()  # (SEARCHD3: a required Jewel into a socket; Gear.setup has no jewel slots)
         self.tree.choose_default_attribute(sk.main_skill)
@@ -451,6 +452,7 @@ class Search:
         owned = set(getattr(ctx.request, "owned_uniques", None) or [])
         worn = {o.name for o in build.equipped.values() if o is not None}
         names = list(ctx.compiled.request.require.uniques) + ([ctx.request.weapon_unique] if ctx.request.weapon_unique else [])
+        names += [self.skeleton.requires_unique] if self.skeleton.requires_unique else []  # (A42-7: the pair's unique)
         back = False
         put = []  # (what went back, for the problem line)
         for name in dict.fromkeys(names):
@@ -698,7 +700,8 @@ class Search:
                 self.gear.put(slot, None)
                 notes.append(f"took {option.name} out of {slot} (over the budget)")
         for name in dict.fromkeys(list(ctx.compiled.request.require.uniques)
-                                  + ([ctx.request.weapon_unique] if ctx.request.weapon_unique else [])):
+                                  + ([ctx.request.weapon_unique] if ctx.request.weapon_unique else [])
+                                  + ([sk.requires_unique] if sk.requires_unique else [])):
             held = next((s for s, o in build.equipped.items() if o.name == name), None)
             option = ctx.unique_option(name)
             if option is not None and name in owned:

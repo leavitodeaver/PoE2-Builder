@@ -56,7 +56,28 @@ def test_a_two_hander_and_a_shield_take_giants_blood_or_report_the_rule():
     ctx, found, problems = skeletons(**warrior)
     print([s.label for s in found], problems)
     assert [(s.weapon, s.offhand, s.requires_passive) for s in found] == [("Two Hand Mace", "Shield", "Giant's Blood")]
+    # (A42-7) Giant's Blood banned: The Bringer of Rain (Helmet: the passive's own line) and Treefingers (Gloves: "Giant's
+    # Blood", the keystone granted) each keep the pair legal; both are offered, one skeleton each
     ctx, found, problems = skeletons(**warrior, forbid={"passives": ["Giant's Blood"]})
+    print([s.label for s in found], problems)
+    assert sorted((s.weapon, s.offhand, s.requires_unique) for s in found) == [
+        ("Two Hand Mace", "Shield", "The Bringer of Rain"), ("Two Hand Mace", "Shield", "Treefingers")]
+    assert not problems
+    assert required_items.line_uniques(ctx, "Giant's Blood") == ["The Bringer of Rain", "Treefingers"]  # (not Decree of Acuity)
+    # a required helmet holds the Helmet slot: Treefingers alone is offered
+    ctx, found, problems = skeletons(**{**warrior, "require": {"uniques": ["Chober Chaber", "Wulfsbane", "Crown of Eyes"]}},
+                                     forbid={"passives": ["Giant's Blood"]})
+    assert [s.requires_unique for s in found] == ["Treefingers"] and not problems
+    # a required helmet AND required gloves: neither can be worn, and the reason names each clash
+    ctx, found, problems = skeletons(**{**warrior, "require": {"uniques": ["Chober Chaber", "Wulfsbane", "Crown of Eyes",
+                                                                           "Grip of Winter"]}},
+                                     forbid={"passives": ["Giant's Blood"]})
+    text = " ".join(problems)
+    print(text)
+    assert "The Bringer of Rain, which carries the same line, can't be worn: the required Crown of Eyes takes its Helmet" in text
+    assert "Treefingers, which carries the same line, can't be worn: the required Grip of Winter takes its Gloves" in text
+    ctx, found, problems = skeletons(**warrior, forbid={"passives": ["Giant's Blood"],
+                                                        "uniques": ["The Bringer of Rain", "Treefingers"]})
     text = " ".join(problems)
     print(text)
     assert "a Two Hand Mace is two-handed" in text and "Giant's Blood, which would allow it, is banned" in text

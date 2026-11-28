@@ -58,6 +58,9 @@ class Skeleton:
     # A passive the off hand needs (game_rules.yaml off_hand.passive_exceptions: Instruments of Power lets a Staff
     # hold a Focus); the search allocates it (inner.Search.setup)
     requires_passive: str | None = None
+    # (SEARCHD3, A42-7) a unique that gives the off-hand pair instead of the banned passive (The Bringer of Rain for Giant's
+    # Blood: the same line); the search wears it as a required unique (inner.Search.setup / setup_seed)
+    requires_unique: str | None = None
 
     @property
     def label(self) -> str:
@@ -66,6 +69,8 @@ class Skeleton:
         hands = _hands(self.weapon, self.weapon_sub, self.offhand)
         if self.requires_passive:
             hands += f" (with {self.requires_passive})"
+        if self.requires_unique:
+            hands += f" (with {self.requires_unique})"
         label = f"{self.ascendancy} · {self.main_skill}{source} · {hands}"
         if self.swap:
             label += f" · swap: {_hands(self.swap_weapon, self.swap_sub, self.swap_offhand)}"
@@ -269,10 +274,16 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
         if (rule.get("named_only") and not named and not open_pair(rule)) \
                 or (named_only and not rule.get("named_only")):
             continue
-        if passive in ctx.compiled.filters.forbidden_passives or offhand in forbidden \
-                or choice not in _OFFHAND_CHOICES.get(offhand, (Offhand.ANY, Offhand.WEAPON)):
+        if offhand in forbidden or choice not in _OFFHAND_CHOICES.get(offhand, (Offhand.ANY, Offhand.WEAPON)):
             continue
-        if passive_ascendancy(ctx, passive) not in (None, ascendancy):
+        routes = [passive]
+        if passive in ctx.compiled.filters.forbidden_passives:
+            # (SEARCHD3 / SEARCHD4, A42-7) a banned passive: each unique carrying its effect holds the pair instead, one
+            # skeleton per unique (The Bringer of Rain's Helmet and Treefingers' Gloves), the search's score choosing
+            routes = [f"unique:{u}" for u in required_items.line_uniques(ctx, passive) if required_items.can_wear(ctx, u)]
+            if not routes:
+                continue
+        elif passive_ascendancy(ctx, passive) not in (None, ascendancy):
             continue
         if mains is None:
             mains, _ = main_hands(ctx, skill, weapon_unique)
@@ -283,8 +294,16 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
                 if sub not in (None, rule["sub_type"]):
                     continue
                 sub = rule["sub_type"]
-            found.append((weapon, sub, offhand, passive))
+            found += [(weapon, sub, offhand, route) for route in routes]
     return found
+
+
+def route_fields(route: str | None) -> dict:
+    """Skeleton fields for passive_offhand_archetypes' route: a passive the tree allocates, or a unique worn
+    ("unique:<name>")."""
+    if route and route.startswith("unique:"):
+        return {"requires_unique": route.split(":", 1)[1]}
+    return {"requires_passive": route}
 
 
 def offhand_non_unique(passive: str | None, offhand: str | None) -> bool:
@@ -621,7 +640,7 @@ def enumerate_skeletons(ctx: Context, skills: list[str]) -> tuple[list[Skeleton]
                 # off hands a passive allows (Instruments of Power: a Staff with a Focus), the passive required
                 for weapon, sub, offhand, passive in passive_offhand_archetypes(ctx, skill, ascendancy):
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand,
-                                              requires_passive=passive))
+                                              **route_fields(passive)))
                     extra.add(weapon)
             problems += [p for p in found if not (extra and p == no_setup(skill))
                          and not any(p.startswith(f"a {w} takes no off-hand weapon") for w in extra)]
@@ -658,7 +677,7 @@ def enumerate_skeletons(ctx: Context, skills: list[str]) -> tuple[list[Skeleton]
                         ctx, skill, ascendancy, source if kind == "unique" and _is_weapon(ctx, source) else None,
                         named_only=True):
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand,
-                                              f"{kind}:{source}", requires_passive=passive))
+                                              f"{kind}:{source}", **route_fields(passive)))
                     named.add(weapon)
             problems += [p for p in found if not (named and p == no_setup(skill))
                          and not any(p.startswith(f"a {w} takes no off-hand weapon") for w in named)]

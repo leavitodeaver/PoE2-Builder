@@ -118,3 +118,26 @@ def test_a_required_wand_on_weapon_set_2_says_what_it_adds(engine):
     search.swap_notes()
     print(search.problems)
     assert any("Liminal Coil is worn on weapon set 2" in p for p in search.problems)
+
+
+def test_the_pairs_helmet_is_worn_when_giants_blood_is_banned(engine):
+    search = search_for(engine, main_skill="Boneshatter", class_name="Warrior", ascendancies=["Titan"],
+                        weapon_swap="never", require={"uniques": ["Chober Chaber", "Wulfsbane"]},
+                        forbid={"passives": ["Giant's Blood"]})
+    held = worn(search)
+    print(search.skeleton.label, held, search.problems)
+    assert search.skeleton.requires_unique == "The Bringer of Rain"
+    assert held.get("The Bringer of Rain") == "Helmet" and "Helmet" in search.build.locked_slots
+    assert held.get("Chober Chaber") == "Weapon 1" and held.get("Wulfsbane") == "Weapon 2"
+
+
+def test_treefingers_holds_the_pair_when_the_helmet_is_taken(engine):
+    # (A42-7) Giant's Blood banned and a required helmet: Treefingers (the keystone granted) is worn in the Gloves, locked
+    search = search_for(engine, main_skill="Boneshatter", class_name="Warrior", ascendancies=["Titan"],
+                        weapon_swap="never", require={"uniques": ["Chober Chaber", "Wulfsbane", "Crown of Eyes"]},
+                        forbid={"passives": ["Giant's Blood"]})
+    held = worn(search)
+    print(search.skeleton.label, held, search.problems)
+    assert search.skeleton.requires_unique == "Treefingers"
+    assert held.get("Treefingers") == "Gloves" and "Gloves" in search.build.locked_slots
+    assert held.get("Chober Chaber") == "Weapon 1" and held.get("Wulfsbane") == "Weapon 2"

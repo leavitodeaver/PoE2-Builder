@@ -73,6 +73,41 @@ def unheld(ctx, skeleton, items: list | None = None) -> list[tuple[str, str, str
     return left
 
 
+def line_uniques(ctx, passive: str) -> list[str]:
+    """(SEARCHD3 / SEARCHD4, A42-7) Uniques whose active lines (rares.active_lines: PoB's variant rule) give this passive's
+    effect, read from the data: a line equal to one of the passive's own lines, or, for a keystone, a line equal to its
+    name (the keystone granted whole: PoB ModCache "Giant's Blood" -> Keystone LIST). For Giant's Blood: The Bringer of
+    Rain ("You can wield Two-Handed Axes, Maces and Swords in one hand": mod UniqueUseTwoHandedWeaponOneHand1, stat
+    can_wield_2h_axe_sword_mace_in_one_hand) and Treefingers ("Giant's Blood": mod UniqueGiantsBlood1, stat
+    keystone_giants_blood, the keystone's own stat). (checked: game 26650308 Stats.json ids holding "giant"; every Mods.json
+    row using stat 18858 / 21132; PassiveSkills.json; PoB ModItemExclusive / ModCache / ModParser 2619 and every
+    Uniques/*.lua line "in one hand" or exactly "Giant's Blood": these two alone. HandWrapsUniqueGiantsBlood1 is Hollow Palm
+    Technique despite its id. Decree of Acuity carries neither line.)"""
+    from builder.search.rares import active_lines
+
+    cache = ctx.__dict__.setdefault("_line_uniques", {})
+    if passive not in cache:
+        nodes = [n for n in ctx.data.tree["nodes"] if n.get("name") == passive]
+        lines = {s.strip().lower() for n in nodes for s in n.get("stats") or []}
+        if any(str(n.get("type", "")).lower() == "keystone" for n in nodes):
+            lines.add(passive.strip().lower())
+        cache[passive] = sorted({u["name"] for u in ctx.data.uniques
+                                 if lines & {line.strip().lower() for line in active_lines(u["raw"])}}) if lines else []
+    return cache[passive]
+
+
+def can_wear(ctx, name: str) -> bool:
+    """Whether a unique may be added as a required one: allowed, known, and its slot not taken by a required unique of the
+    request (a required helmet leaves no room for The Bringer of Rain)."""
+    option = ctx.unique_option(name)
+    if option is None or name in ctx.compiled.filters.forbidden_uniques:
+        return False
+    if option.type in _hand_types(ctx) or option.type in ("Ring", "Jewel", "Flask", "Charm"):
+        return True
+    return not any((o := ctx.unique_option(n)) is not None and o.type == option.type and n != name
+                   for n in ctx.compiled.request.require.uniques)
+
+
 def names_pair(ctx, main: str, offhand: str) -> bool:
     """Whether the required hand items include both a `main` and an `offhand` (a passive pair they name)."""
     kinds = [kind for _, kind, _ in required_hand_items(ctx)]
@@ -229,6 +264,15 @@ def no_arrangement(ctx, skeletons: list, items: list) -> str:
                      and p["passive"] in ctx.compiled.filters.forbidden_passives})
     if banned:
         text += f"; {', '.join(banned)}, which would allow it, is banned by the request"
+        givers = sorted({u for p in banned for u in line_uniques(ctx, p)})
+        for unique in givers:  # (A42-7: a unique with the passive's own line, and why it can't be worn here)
+            option = ctx.unique_option(unique)
+            holder = next((n for n in ctx.compiled.request.require.uniques if n != unique and option is not None
+                           and (o := ctx.unique_option(n)) is not None and o.type == option.type), None)
+            why = ("is banned by the request" if unique in ctx.compiled.filters.forbidden_uniques
+                   else f"can't be worn: the required {holder} takes its {option.type} slot" if holder
+                   else "isn't in the data")
+            text += f"; {unique}, which carries the same line, {why}"
     if any(ring_problem(ctx, s.ascendancy) for s in skeletons):
         text += "; " + ring_problem(ctx, skeletons[0].ascendancy)
     swap = [s for s in skeletons if not s.swap and swap_set(ctx, s, unheld(ctx, s, items)) is not None]
