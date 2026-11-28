@@ -7174,6 +7174,15 @@ function bridge.activeSkills(args)
 						if f then return f.melee and true or false end
 						return nil
 					end)(),
+					-- (MECHB74, models.lord_squall_model; R70-4: Elemental Archon is lost at a non-instant Attack and
+					-- forbids Non-Elemental Damage with Spells) the minion's counted skill's types: a Spell, and Elemental
+					spellTypes = (function()
+						local m = activeSkill.minion.mainSkill
+						local t = m and m.skillTypes
+						if not t then return nil end
+						return { spell = t[SkillType.Spell] and true or false,
+							elemental = (t[SkillType.Fire] or t[SkillType.Cold] or t[SkillType.Lightning]) and true or false }
+					end)(),
 				}
 			end)
 			if ok then

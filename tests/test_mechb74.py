@@ -29,3 +29,96 @@ def test_the_kings_maze_refill_is_labelled_an_upper_side():
     king = bosses.gates("The King in the Mists")[0]
     assert king.seconds == 38.0
     assert "0.5.3" in king.confidence and "upper side" in king.confidence and "no-refill" in king.confidence
+
+
+def test_archon_on_revive_holds_per_minion_with_its_recovery():
+    """R70-4: a minion revived every P s holds the 5 s Archon on one revive in ceil((5 + 20) / P), at most its time
+    alive; the share is of its time alive."""
+    assert models.archon_on_revive_share(5, 30, 28) == pytest.approx(5 / 28)  # (every revive: 30 s >= 25 s)
+    assert models.archon_on_revive_share(5, 10, 8) == pytest.approx(5 / (3 * 8))  # (every third revive)
+    assert models.archon_on_revive_share(5, 3, 1) == pytest.approx(1 / (7 * 1))  # (dies before the 5 s are up)
+    assert models.archon_on_revive_share(5, 10, 0) == 0.0 and models.archon_on_revive_share(0, 10, 8) == 0.0
+
+
+def test_lord_of_the_squall_gives_spell_minions_archon_at_their_revives_and_attackers_nothing():
+    """R70-4: only the build's own minion deaths make them revive (none: 0, noted); an Elemental Spell minion gets 25%
+    more Damage at its Archon share, a non-Elemental Spell minion loses its damage at that share, an attacker nothing."""
+    text = ["Grant Elemental Archon to your Minions for 5 seconds when they Revive"]
+    spells = {"spell": True, "elemental": True}
+    mage = models.Skill("Skeletal Storm Mage", group=2, summon={"limit": 2, "duration": 0, "persistent": True,
+                                                                "undead": True, "spellTypes": spells})
+    cleric = models.Skill("Skeletal Cleric", group=4, summon={"limit": 1, "duration": 0, "persistent": True,
+                                                              "undead": True, "spellTypes": {"spell": True}})
+    warrior = models.Skill("Skeletal Warrior", group=3, summon={"limit": 3, "duration": 0, "persistent": True,
+                                                                "undead": True, "spellTypes": {"spell": False}})
+    main = models.Skill("Spark", group=1, spell=True)
+    stats = {"Speed": 2.0, "Life": 2000, "_minion_lives": {"Skeletal Storm Mage": 1500, "Skeletal Cleric": 1500,
+                                                         "Skeletal Warrior": 1500}}
+    assert models.lord_squall_model(["+10 to Strength"], [mage, main], main, stats) == ([], [])
+    mods, notes = models.lord_squall_model(text, [mage, warrior, main], main, stats)
+    assert mods == [] and notes[0]["value"] == "0.0% of their time alive"
+    pact = replace(main, support_stats={models.MINION_PACT_STAT: 100})  # (Minion Pact: the main skill kills them)
+    skills = [mage, cleric, warrior, pact]
+    deaths, _ = models.minion_deaths(skills, pact, {**stats, "_skills": skills})
+    revive, _ = models.revive_seconds([mage, cleric, warrior])
+    period = 6 / deaths
+    share = models.archon_on_revive_share(5, period, period - revive)
+    mods, notes = models.lord_squall_model(text, skills, pact, stats)
+    assert deaths > 0 and share > 0
+    assert mods == [models.line("Minions deal 1% more Damage", 25 * share, skill="Skeletal Storm Mage"),
+                    models.line("Minions deal 1% less Damage", 100 * share, skill="Skeletal Cleric")]
+    assert "Skeletal Warrior: its minions attack" in notes[0]["basis"]
+
+
+@pytest.fixture(scope="module")
+def engine():
+    import faulthandler
+
+    from builder.data import GameData
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
+    engine = PobEngine()
+    yield engine
+    engine.close()
+    if enabled:
+        faulthandler.enable()
+
+
+def test_the_bridge_tells_spell_minions_from_attackers_and_pob_reads_the_archon_lines(engine):
+    """R70-4: activeSkills' summon carries its minion's counted skill's types (a Spell, Elemental): the Storm Mage casts
+    Lightning Spells, the Arsonist's Explosive Demise is an Attack since 0.3.0 (R70-4); the model's lines move only
+    that minion skill's DPS in PoB."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Fireball", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Fireball"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    for name in ("Skeletal Storm Mage", "Skeletal Arsonist"):  # (the gems; activeSkills names their Minion skills)
+        build.call("setGroup", gems=[{"name": name, "support": False, "level": 20, "quality": 0, "enabled": True}])
+    summons = {s["name"]: s.get("summon") or {} for s in build.call("activeSkills")["skills"]}
+    assert summons[models.STORM_MAGE].get("spellTypes") == {"spell": True, "elemental": True}, summons
+    assert (summons[models.ARSONIST].get("spellTypes") or {}).get("spell") is False, summons
+    index = next(g["index"] for g in build.groups() if any(s["name"] == models.STORM_MAGE for s in g["skills"]))
+
+    def mage_dps():  # (the minion's own DPS, PoB's minion CombinedDPS for the group: bridge.minionTypes)
+        return float((build.call("minionTypes", index=index).get("types") or [{}])[0].get("CombinedDPS") or 0)
+    before = mage_dps()
+    build.call("setAssumptions", mods=[models.line("Minions deal 1% more Damage", 10.0, skill=models.STORM_MAGE)],
+               fields=[])
+    more = mage_dps()
+    build.call("setAssumptions", mods=[models.line("Minions deal 1% less Damage", 50.0, skill=models.STORM_MAGE)],
+               fields=[])
+    less = mage_dps()
+    assert before > 0 and more == pytest.approx(before * 1.1, rel=1e-3) and less == pytest.approx(before * 0.5, rel=1e-3)

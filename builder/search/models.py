@@ -1742,6 +1742,82 @@ def gigantic_revived_model(texts: list[str], skills: list[Skill], main: Skill | 
     return ([line("Minions deal 1% more Damage", more)] if more > 0 else []), [note]
 
 
+# Lord of the Squall (MECHB74; NINJA1's line, one of THE USER's builds; RESEARCH70 R70-4, research/lord-of-the-squall-
+# minion-archon-r70.md): "Grant Elemental Archon to your Minions for 5 seconds when they Revive" (PassiveSkills
+# DeliriumAnoint_LordOfTheSquall, stat grant_elemental_archon_to_minions_for_x_ms_when_they_revive 5000, reached by an
+# anoint or Megalomaniac's "Allocates"; PoB's ModCache 7892 leaves the line unparsed: 0 before). (checked by RESEARCH70:
+# gf.py over every table for grant_elemental_archon / elemental_archon: this passive and the Infernalist's Archon notable,
+# which has other stats.) Read (R70-4, MEDIUM, wording only, no second source):
+# - each minion gets it when IT revives (the reviving one), and Archon's 20 s recovery holds per holder ("You cannot gain
+#   any Archon Buff while you already have one, or during a recovery period after you lose one, which lasts 20 seconds",
+#   KeywordPopups Archon): a minion revived every P s (its death rate, minion_deaths, spread evenly over your Reviving
+#   minions, as Gigantic's) holds it h = min(5, its time alive) s on one revive in k = ceil((h + 20) / P), so a share
+#   h / (k x its time alive) of its time alive (PoB's minion DPS is an alive minion's);
+# - Elemental Archon (KeywordPopups ElementalArchon): "25% more Elemental Damage with Spells", and "Using a non-instant
+#   Attack causes Elemental Archon to be removed immediately", "Cannot deal Non-Elemental Damage with Spells": so only a
+#   minion whose counted skill is a Spell gains (the bridge's summon spellTypes, its minion's main skill): an Elemental
+#   one 25% more Damage at that share (its spell's damage taken as all Elemental: MEDIUM-LOW), a non-Elemental one 100%
+#   less at that share (its spell's damage taken as all non-Elemental); an attacking minion nothing;
+# - no death source: 0 (CLAUDE.md's flat-rate rule). Not counted: Archon's Freeze buildup / Flammability / Shock chance
+#   with Spells (rows only); whether the player's faster Archon recovery reaches the minions (UNVERIFIED, lean no).
+LORD_SQUALL = re.compile(r"^Grant Elemental Archon to your Minions for (\d+(?:\.\d+)?) seconds when they Revive$", re.I)
+ARCHON_RECOVERY = 20.0  # KeywordPopups Archon: the recovery period after losing one, 20 s by default
+ELEMENTAL_ARCHON_SPELL_MORE = 25.0  # KeywordPopups ElementalArchon: 25% more Elemental Damage with Spells
+
+
+def archon_on_revive_share(seconds: float, period: float, alive: float) -> float:
+    """(MECHB74, the note above) the share of a minion's time alive it holds an Archon granted for `seconds` when it
+    revives, reviving every `period` s and alive `alive` s of it, the 20 s recovery after each Archon ends."""
+    if seconds <= 0 or period <= 0 or alive <= 0:
+        return 0.0
+    held = min(seconds, alive)
+    every = max(1, math.ceil((held + ARCHON_RECOVERY) / period - 1e-9))
+    return min(1.0, held / (every * alive))
+
+
+def lord_squall_model(texts: list[str], skills: list[Skill], main: Skill | None, stats: dict
+                      ) -> tuple[list[dict], list[dict]]:
+    """Lord of the Squall's Elemental Archon on reviving Spell minions (see above)."""
+    seconds = sum(float(m.group(1)) for t in texts if (m := LORD_SQUALL.match(t.strip())))
+    if seconds <= 0:
+        return [], []
+    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    count = sum(number(s.summon.get("limit")) for s in reviving)
+    deaths, how = minion_deaths(skills, main, {**stats, "_skills": skills}) if reviving else (0.0, "no Reviving minions")
+    mods, parts = [], []
+    share = 0.0
+    if reviving and deaths > 0 and count > 0:
+        revive, _ = revive_seconds(reviving)
+        period = count / deaths
+        alive = max(period - revive, 0.0)
+        share = archon_on_revive_share(seconds, period, alive)
+        for s in reviving:
+            kinds = s.summon.get("spellTypes") or {}
+            if not kinds.get("spell"):
+                parts.append(f"{s.name}: its minions attack (the Archon goes at their first non-instant Attack): 0")
+            elif kinds.get("elemental"):
+                mods.append(line("Minions deal 1% more Damage", ELEMENTAL_ARCHON_SPELL_MORE * share, skill=s.name))
+                parts.append(f"{s.name}: Elemental Spells, +{ELEMENTAL_ARCHON_SPELL_MORE * share:.1f}% more Damage")
+            else:
+                mods.append(line("Minions deal 1% less Damage", 100 * share, skill=s.name))
+                parts.append(f"{s.name}: non-Elemental Spells it can't deal under Archon, -{100 * share:.1f}%")
+        basis = (f"each of your {count:g} Reviving minions revives every {period:.3g} s ({how}; down {revive:.3g} s, "
+                 f"alive {alive:.3g} s) and holds Elemental Archon {min(seconds, alive):.3g} s on a revive at least "
+                 f"{ARCHON_RECOVERY:g} s after its last one ended (Archon's recovery, per minion: R70-4, MEDIUM): "
+                 f"{share:.1%} of its time alive; " + "; ".join(parts))
+    else:
+        basis = f"0: the minions get it only when they Revive, and {how}"
+    note = {"label": "Lord of the Squall: Elemental Archon on your reviving Spell minions*",
+            "value": f"{share:.1%} of their time alive", "confidence": "MEDIUM-LOW",
+            "basis": (f"\"Grant Elemental Archon to your Minions for {seconds:g} seconds when they Revive\" (PoB leaves it "
+                      f"unparsed: 0 before): {basis}. Not counted: Archon's Freeze buildup, Flammability and Shock "
+                      "chance with Spells"),
+            "play": ("Keep your Spell-casting Reviving minions dying and reviving (Sacrifice, Explosive Demise) at least "
+                     f"{seconds + ARCHON_RECOVERY:g} s apart each; without it nothing" if share > 0 else
+                     "Nothing in the build kills its own Reviving minions, so they never Revive: nothing")}
+    return mods, [note]
+
+
 def different_commands_model(skills: list[Skill], texts: list[str]) -> tuple[list[dict], list[dict]]:
     """The minions' damage per different Command used in the past 15 s, at the build's own Commands (see above)."""
     pct = sum(float(m.group(1)) for t in texts if (m := DIFFERENT_COMMANDS.search(t.strip())))
