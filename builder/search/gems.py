@@ -196,6 +196,41 @@ MAIN_TRIALS = 3
 # round, and Deliberation ("move slower while using them, but granting more damage", GemEffects) failed every round of
 # gate 4's 2b75d (reverts supports 6-17 per task, POE2T358/359)
 RETRY_MOVE = math.log(1.10)
+# (SPEED9, the manager's 28 Nov ruling; THE USER's search order, 26 Nov: "weighting the next pick ... so long as it's not
+# just picking the same things over and over") NO REPEATS in a supports round's real trials, OFF until gated: once a
+# trial "A -> B" turns out worse on our score, the other moves that add B's family (support_family: the name without
+# its tier I-IV) go to the END of the trial order, in their own order; never dropped. The memory is the group's, like
+# `failed`: it holds while the group's gems are unchanged and the score is within RETRY_MOVE of where B lost. SPEED8's
+# current-code probes (rel_rerank.py, research/adaptive-search-data.md "Offline"): our best swap comes at trial 2 instead
+# of 7 on Spark (example 14; the screen's top 6 add Biting Frost I / II from three slots, all lose), the first non-loss
+# at trial 2 instead of 5 on Ice Shot (example 16) and 12 instead of 16 on 2b75b; 2b75c / d / e unchanged. Keying on the
+# slot taken out instead made Spark worse (7 -> 8). (SEARCH44's fitted b(gem) would tell a gem's loss from its slot's,
+# 2b75e's Concentrated Area: +0.302 from one slot, -0.092 from another; it lives only inside one rescore call today)
+NO_REPEAT_SWITCH = "POE2_SEARCH_NO_REPEAT"
+# the main group's real trials this task: tried, lost, gained, the trial number of the first gain, and (ON) the trials
+# the rule gave another move than the screen's next
+NO_REPEAT_TALLY = {"trials": 0, "losses": 0, "gains": 0, "first_gain": None, "deferred": 0}
+TIER = re.compile(r"\s+(?:I|II|III|IV)$")
+
+
+def no_repeat_on(env=os.environ) -> bool:
+    return env.get(NO_REPEAT_SWITCH, "0") == "1"
+
+
+def support_family(name: str) -> str:
+    """A support's family for the no-repeat rule: its name without the tier ("Biting Frost II" -> "Biting Frost")."""
+    return TIER.sub("", name.strip())
+
+
+def defer_lost(moves: list, lost) -> list:
+    """(SPEED9) The trial order with every move that adds a family in `lost` moved to the end, both parts in their own
+    order; nothing dropped. A move is (slot, gem name)."""
+    if not lost:
+        return list(moves)
+    keep = [m for m in moves if support_family(m[1]) not in lost]
+    return keep + [m for m in moves if support_family(m[1]) in lost]
+
+
 META_GEMS_TRIED = 2  # meta gems tried, those the build feeds most Energy first
 # A spell triggered less often than this can't pay through its own damage; what PoB counts of it besides (a buff it
 # grants, at full) would be the only gain: such a meta group isn't kept (Profane Ritual at 0.0001 triggers/s gave +4%)
@@ -348,6 +383,9 @@ class Gems:
         self.usage = None  # usage requirements (builder/search/usage.py), set by the search
         self.left_out: dict[str, str] = {}  # meta gem -> why the search doesn't propose it (said in the result)
         self.fill_log: dict[tuple, dict] = {}  # (SEARCH34) (group, its gems after the fill) -> what fill_open tried
+        # (SPEED9, NO_REPEAT_SWITCH) group -> (its gems, {family lost: the score it lost at}); the main group's trial tally
+        self.lost: dict[int, tuple[tuple, dict]] = {}
+        self.no_repeat = dict(NO_REPEAT_TALLY)
 
     # Helpers ---------------------------------------------------------------------------------
 
@@ -615,13 +653,31 @@ class Gems:
         snap = None
         # (a moved support's what-if still counts it in the group it leaves, so when that trial fails the next move gets one)
         trials = META_TRIALS if meta else MAIN_TRIALS
-        for move in tries[:trials]:
+        repeat = self._no_repeat_memory(index, key, before) if no_repeat_on() else None
+        # (SPEED9) the main group's trial tally, switch on or off (a reading aid: it changes no move): in the census, so
+        # the task event's `supports` says how many trials lost before the first gain, in both arms of a gate pair
+        tally = None if meta else self.__dict__.setdefault("no_repeat", dict(NO_REPEAT_TALLY))
+        if tally is not None:
+            self.census["no_repeat"] = tally
+        order = list(tries)
+        for _ in range(min(trials, len(order))):
+            if repeat is not None:  # (SPEED9) the families that lost at this state go last, before each trial
+                deferred = defer_lost(order, repeat)
+                if tally is not None:
+                    tally["deferred"] += deferred[0] != order[0]  # (a trial the rule gave another move)
+                order = deferred
+            move = order.pop(0)
+            if tally is not None:
+                tally["trials"] += 1
             snap = snap or build.snapshot()
             donor = donors.get(move[1])
             if donor is not None:
                 self.release(donor, move[1])
             self.commit(index, self.with_move(names, move), group)
             if not build.worse(before):
+                if tally is not None and build.score > before + EPSILON:
+                    tally["gains"] += 1
+                    tally["first_gain"] = tally["first_gain"] or tally["trials"]
                 # The support a move takes out was in the group during the sweep, so it was never ranked: it joins the
                 # shortlist, for the next round's weakest slot. 2b75d, 9 Nov: finalize's sweep put Deadly Resolve in
                 # Exploit Weakness's slot, and Exploit Weakness never came back for Heft's (261,304, POE2T285; with both,
@@ -631,6 +687,10 @@ class Gems:
                     self._set_shortlist(meta, granted, [*kept, out])
                 return build.score > before + EPSILON
             failed[move] = before
+            if repeat is not None:
+                repeat[support_family(move[1])] = before
+            if tally is not None:
+                tally["losses"] += 1
             if donor is not None:
                 build.restore(snap)  # (both groups back as they were)
             else:
@@ -638,6 +698,16 @@ class Gems:
         if tries:
             self._set_shortlist(meta, granted, None)
         return False
+
+    def _no_repeat_memory(self, index: int, key: tuple, score: float) -> dict:
+        """(SPEED9, NO_REPEAT_SWITCH) Group `index`'s lost families at this state, {family: the score it lost at}, kept
+        in self.lost and filled in by supports_round: empty again once the group's gems differ from `key`; a family
+        that lost more than RETRY_MOVE from `score` is forgotten (its moves come back in the screen's order)."""
+        lost = self.__dict__.setdefault("lost", {})
+        held = lost[index][1] if lost.get(index, (None,))[0] == key else {}
+        held = {f: s for f, s in held.items() if abs(score - s) <= RETRY_MOVE}
+        lost[index] = (key, held)
+        return held
 
     @staticmethod
     def with_move(names: list[str], move: tuple[int, str]) -> list[str]:
