@@ -6,10 +6,13 @@ fixed number of searches and fetches). Nothing here polls or runs on a timer.
 
 Rate limits follow GGG's headers: every response carries X-Rate-Limit-Rules, the limits per rule
 (X-Rate-Limit-Ip: "hits:period:penalty,...") and the current state (X-Rate-Limit-Ip-State). Each
-request waits until it fits under every window with one request to spare (for the trade-site tabs
-the user has open, which count against the same limits), requests are spaced at least a second
-apart, a 429's Retry-After is honored, and the request history is kept on disk so a restart
-doesn't forget it. The User-Agent names the tool; set POE2_BUILDER_CONTACT to add a contact.
+request waits until it fits under every window at about HALF of the window's hits (SHARE; SEARCHC9,
+28 Nov: two 429s came at ~32 requests in ~170 s that crossed none of the announced rules, so GGG
+counts more than we see: the user's own trade-site tabs on the IP, arrival jitter, or a stricter
+rule), requests are spaced at least a second apart, and a 429 or 403 stops EVERY policy and every
+process until its Retry-After has passed. The state (hits, blocks, rules, the last answer's
+rate-limit headers) is one file shared by every process on the PC (data/trade/limits.json; the
+lanes' data folders are junctions to one), re-read and written under a lock file at each request. The User-Agent names the tool; set POE2_BUILDER_CONTACT to add a contact.
 """
 
 from __future__ import annotations
@@ -41,6 +44,14 @@ DEFAULT_RULES = {
     DATA: [(1, 5, 0)],
 }
 MARGIN = 1  # requests per window left for the user's own trade-site tabs
+# (SEARCHC9; the manager 28 Nov, after two 429s on 28 Nov at ~32 requests in ~170 s that crossed none of the saved
+# per-policy rules) the tool uses at most this share of each rule's hits, so GGG's own count (other tabs on the IP, a
+# stricter or changed rule, arrival-time jitter) has room: about half of every announced rule
+SHARE = 0.5
+IP = "*"  # blocked_until key for a block on every policy: GGG's 429 penalty covers searches AND fetches (28 Nov 01:34)
+BLOCK_403 = 3600.0  # a 403 without Retry-After: every caller stops this long (LOW; a 403 is a refusal, not a pace)
+LOCK_WAIT = 10.0  # seconds a process waits for the shared state's lock file
+LOCK_STALE = 30.0  # a lock file older than this was left by a process that died: taken over
 EVENTS = 20  # imposed pauses kept in limits.json
 MIN_SPACING = 1.0  # seconds between any two requests of one policy
 # A hit counts as aged out only this long after its window ends. The site times a request when it
@@ -84,22 +95,94 @@ class RateLimiter:
         # Each pause the site imposed, with the headers that came with it: the penalties seen so far
         # (600 s) match none the rule headers announce, so these are kept to find out why
         self.events: list[dict] = []
-        if path and path.exists():
+        # (SEARCHC9) the last rate-limit headers of a successful answer per policy (so the rules in force can be read)
+        self.last_headers: dict[str, dict] = {}
+        self.rules_at = 0.0
+        self._lock_depth = 0
+        self._lock_fd: int | None = None
+        self.sync()
+
+    # Shared state (SEARCHC9; the manager 28 Nov): every process on this PC that uses the trade site shares one file
+    # (lanes' data folders are junctions to one data/trade/limits.json); each request re-reads it and writes its hit
+    # back under a lock file, so no process thinks it has the whole budget, and a block one process met stops them all.
+
+    def lock(self) -> None:
+        """Take the shared state's lock file (re-entrant within this limiter)."""
+        if not self.path:
+            return
+        self._lock_depth += 1
+        if self._lock_depth > 1:
+            return
+        lock = self.path.with_suffix(".lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        start = time.monotonic()
+        while True:
             try:
-                saved = json.loads(path.read_text(encoding="utf-8"))
-                self.rules.update({k: [tuple(r) for r in v] for k, v in saved.get("rules", {}).items()})
-                self.history = {k: list(v) for k, v in saved.get("history", {}).items()}
-                self.blocked_until = dict(saved.get("blocked_until", {}))
-                self.events = list(saved.get("events", []))
+                self._lock_fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return
+            except FileExistsError:
+                try:
+                    if time.time() - lock.stat().st_mtime > LOCK_STALE:
+                        lock.unlink()
+                        continue
+                except OSError:
+                    continue
+                if time.monotonic() - start > LOCK_WAIT:
+                    self._lock_depth -= 1
+                    raise TradeError("the trade limiter's lock file is held by another process") from None
+                time.sleep(0.05)
+
+    def unlock(self) -> None:
+        if not self.path or self._lock_depth == 0:
+            return
+        self._lock_depth -= 1
+        if self._lock_depth:
+            return
+        if self._lock_fd is not None:
+            os.close(self._lock_fd)
+            self._lock_fd = None
+        try:
+            self.path.with_suffix(".lock").unlink()
+        except OSError:
+            pass
+
+    def _merge(self, saved: dict) -> None:
+        if float(saved.get("rules_at", 0.0)) >= self.rules_at:
+            self.rules.update({k: [tuple(r) for r in v] for k, v in saved.get("rules", {}).items()})
+            self.rules_at = float(saved.get("rules_at", 0.0))
+        for k, v in saved.get("history", {}).items():
+            self.history[k] = sorted(set(self.history.get(k, [])) | set(v))
+        for k, v in saved.get("blocked_until", {}).items():
+            self.blocked_until[k] = max(self.blocked_until.get(k, 0.0), float(v))
+        seen = {(e.get("at"), e.get("policy")) for e in self.events}
+        self.events = sorted(self.events + [e for e in saved.get("events", [])
+                                            if (e.get("at"), e.get("policy")) not in seen],
+                             key=lambda e: e.get("at") or 0)[-EVENTS:]
+        for k, v in saved.get("last_headers", {}).items():
+            if (v.get("at") or 0) > (self.last_headers.get(k, {}).get("at") or 0):
+                self.last_headers[k] = v
+
+    def sync(self) -> None:
+        """Merge the shared file's state (other processes' hits, blocks, rules) into this limiter's."""
+        if self.path and self.path.exists():
+            try:
+                self._merge(json.loads(self.path.read_text(encoding="utf-8")))
             except (ValueError, OSError):
                 pass
 
     def _save(self) -> None:
         if self.path:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"rules": self.rules, "history": self.history,
-                                             "blocked_until": self.blocked_until, "events": self.events[-EVENTS:]}),
-                                 encoding="utf-8")
+            self.lock()
+            try:
+                self.sync()
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self.path.with_suffix(f".{os.getpid()}.tmp")
+                tmp.write_text(json.dumps({"rules": self.rules, "rules_at": self.rules_at, "history": self.history,
+                                           "blocked_until": self.blocked_until, "events": self.events[-EVENTS:],
+                                           "last_headers": self.last_headers}), encoding="utf-8")
+                os.replace(tmp, self.path)
+            finally:
+                self.unlock()
 
     def note(self, policy: str, status: int, headers, seconds: float) -> None:
         """Keep a pause the site imposed and the rate-limit headers it came with."""
@@ -116,12 +199,12 @@ class RateLimiter:
     def delay(self, policy: str) -> float:
         """Seconds until a request under this policy fits every window."""
         now = self.clock()
-        wait = max(0.0, self.blocked_until.get(policy, 0.0) - now)
+        wait = max(0.0, max(self.blocked_until.get(policy, 0.0), self.blocked_until.get(IP, 0.0)) - now)
         hits = self._recent(policy, now)
         if hits:
             wait = max(wait, MIN_SPACING - (now - hits[-1]))
         for count, period, _ in self.rules.get(policy, DEFAULT_RULES[DATA]):
-            allowed = max(count - MARGIN, 1)
+            allowed = allowed_hits(count)
             window = period + age_out_pad(period)
             recent = [t for t in hits if now - t < window]
             if len(recent) >= allowed:
@@ -136,7 +219,7 @@ class RateLimiter:
         search the site counts inside the window costs a 10-minute lockout (2026-10-24: 14 searches
         in 34 s, then two more as the first aged out)."""
         rules = [(count, period) for count, period, _ in self.rules.get(policy, []) if period <= 300]
-        every = max(((period + age_out_pad(period)) / max(count - MARGIN, 1) for count, period in rules),
+        every = max(((period + age_out_pad(period)) / allowed_hits(count) for count, period in rules),
                     default=MIN_SPACING)
         hits = self._recent(policy, self.clock())
         return max(0.0, every - (self.clock() - hits[-1])) if hits else 0.0
@@ -154,6 +237,8 @@ class RateLimiter:
         if not names:
             return
         now = self.clock()
+        self.last_headers[policy] = {"at": now, **{k: v for k, v in headers.items()
+                                                   if k.lower().startswith("x-rate-limit") or k.lower() == "retry-after"}}
         rules: list[tuple[int, int, int]] = []
         for name in names:
             limits = parse_buckets(headers.get(f"X-Rate-Limit-{name}"))
@@ -168,11 +253,21 @@ class RateLimiter:
                     self.history.setdefault(policy, []).extend([now] * (hits - ours))
         if rules:
             self.rules[policy] = rules
+            self.rules_at = now
         self._save()
 
     def penalize(self, policy: str, seconds: float) -> None:
-        self.blocked_until[policy] = max(self.blocked_until.get(policy, 0.0), self.clock() + seconds)
+        """A pause the site imposed: every policy waits it (GGG's penalty is the IP's, 28 Nov 01:34), every process
+        too (the shared file)."""
+        until = self.clock() + seconds
+        self.blocked_until[policy] = max(self.blocked_until.get(policy, 0.0), until)
+        self.blocked_until[IP] = max(self.blocked_until.get(IP, 0.0), until)
         self._save()
+
+
+def allowed_hits(count: int) -> int:
+    """Hits of a `count`-hit rule the tool uses: SHARE of it, one spare at least, never below 1."""
+    return max(min(int(count * SHARE), count - MARGIN), 1)
 
 
 def parse_buckets(value: str | None) -> list[tuple[int, int, int]]:
@@ -208,9 +303,16 @@ class TradeClient:
         # how long to wait instead of hanging behind it
         while True:
             self.lock.acquire()
-            delay = self.limiter.delay(policy)
-            if even:
-                delay = max(delay, self.limiter.even_delay(policy))
+            self.limiter.lock()
+            try:
+                self.limiter.sync()  # (SEARCHC9) other processes' hits and blocks
+                delay = self.limiter.delay(policy)
+                if even:
+                    delay = max(delay, self.limiter.even_delay(policy))
+                if delay <= 0:
+                    self.limiter.record(policy)
+            finally:
+                self.limiter.unlock()
             if delay <= 0:
                 break
             self.lock.release()
@@ -222,7 +324,6 @@ class TradeClient:
                 raise Cancelled("cancelled")
             self.sleep(min(delay, 1.0))
         try:
-            self.limiter.record(policy)
             self.requests_made += 1
             return self._send(policy, url, body)
         finally:
@@ -241,9 +342,9 @@ class TradeClient:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             self.limiter.update(policy, error.headers)
-            if error.code == 429:
-                retry = float((error.headers or {}).get("Retry-After") or 60)
-                self.limiter.note(policy, 429, error.headers, retry)
+            if error.code in (429, 403):  # (SEARCHC9) a 403 stops every caller too (the manager 28 Nov)
+                retry = float((error.headers or {}).get("Retry-After") or (60 if error.code == 429 else BLOCK_403))
+                self.limiter.note(policy, error.code, error.headers, retry)
                 self.limiter.penalize(policy, retry)
                 raise RateLimited(retry) from None
             try:

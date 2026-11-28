@@ -52,7 +52,7 @@ def test_limiter_keeps_a_request_spare_in_every_window() -> None:
     limiter = RateLimiter(clock=clock)
     limiter.update(SEARCH, Headers({**SEARCH_HEADERS, "X-Rate-Limit-Ip-State": "0:10:0,0:60:0"}))
     assert limiter.rules[SEARCH] == [(5, 10, 60), (15, 60, 300)]
-    for _ in range(4):  # 5 per 10 s, one left for the user's own trade-site tabs
+    for _ in range(2):  # (SEARCHC9) half of 5 per 10 s: the rest left for GGG's own count (the user's tabs, jitter)
         assert limiter.delay(SEARCH) <= 1.0
         clock.now += limiter.delay(SEARCH)
         limiter.record(SEARCH)
@@ -68,11 +68,11 @@ def test_background_jobs_spread_their_requests_evenly() -> None:
     limiter = RateLimiter(clock=clock)  # searches: 5/10 s, 15/60 s, 30/300 s, 600/6 h
     assert limiter.even_delay(SEARCH) == 0
     limiter.record(SEARCH)
-    # The 5-minute window sets the pace: (300 s + its pad) per 29 searches, about 11 s apart
-    assert limiter.even_delay(SEARCH) == pytest.approx(315 / 29)
+    # The 5-minute window sets the pace: (300 s + its pad) per 15 searches (SEARCHC9: half of 30), 21 s apart
+    assert limiter.even_delay(SEARCH) == pytest.approx(315 / 15)
     assert limiter.delay(SEARCH) <= 1.0  # a click doesn't wait for the job's pace
     clock.now += 4
-    assert limiter.even_delay(SEARCH) == pytest.approx(315 / 29 - 4)
+    assert limiter.even_delay(SEARCH) == pytest.approx(315 / 15 - 4)
 
 
 def test_limiter_counts_hits_it_did_not_make_and_penalties() -> None:
