@@ -173,9 +173,12 @@ class BuildRequest(Model):
     league: str | None = None  # None: the current challenge league
     hardcore: bool = False
     level: int = Field(95, ge=1, le=100)
-    # (R54-7, the manager's ruling 23 Nov: DEFAULT 0, a new character doesn't have them) passive points beyond level and
-    # quests: the Martyr of the First Edict's and Olroth's Boon's, one each
-    extra_passive_points: int = Field(0, ge=0, le=2)
+    # Main-budget passive points beyond level and quests. (THE MANAGER'S RULING 28 Nov 07:48, R54-7 / R71-4: DEFAULT 1,
+    # the Martyr of the First Edict's free point: each league (HC / SSF apart) has its own Martyr, Forbidden Rites has
+    # them on Standard, HC and SSF (MEDIUM), the point is on the main budget (MEDIUM), gated behind the Fortress / Arbiter
+    # of Ash; 61 + 9 of 238 real level-90+ pastes spend it. The default 0 left every search-made build a point short. 0:
+    # a character who hasn't opened the Fortress, or a new league before its first Martyr. Was 0 until 28 Nov.)
+    extra_passive_points: int = Field(1, ge=0, le=2)
     # (SEARCH39, the manager's ruling 24 Nov 01:59; RESEARCH56 R56-13) weapon-set passive points beyond quests: they raise
     # each weapon set's allowance. Olroth's Boon grants one ("Grants one Weapon Set Passive Skill Point", poe2db: HIGH);
     # the Martyr's point most likely doesn't (MEDIUM-LOW, UNVERIFIED). DEFAULT 0

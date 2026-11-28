@@ -50,7 +50,8 @@ def test_an_over_budget_tree_is_a_hard_deficit_and_a_seed_is_trimmed(engine):
     assert (LABEL, 19, True) in deficits
 
     # The same code as a seed: setup trims it to the level's points, and the trimmed build has no deficit for points
-    request = BuildRequest.model_validate({**row["request"], "seed_code": row["code"]})
+    # (extra points 0: the counts below are the plain budget's; the default became 1 on 28 Nov)
+    request = BuildRequest.model_validate({**row["request"], "seed_code": row["code"], "extra_passive_points": 0})
     payload = make_payload(request)
     skeleton = seed_task(engine, None, payload)["skeleton"]
     search = Search(engine, None, payload, skeleton, 0)

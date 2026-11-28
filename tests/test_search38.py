@@ -128,12 +128,12 @@ def test_the_ascendancy_unlock_trial_runs_only_behind_its_switch(engine, monkeyp
 
 
 def test_the_requests_extra_passive_points_join_the_budget(engine):
-    """(R54-7, the manager's ruling: 0 to 2, default 0) The Martyr of the First Edict's and Olroth's Boon's points."""
+    """(R54-7, the manager's ruling: 0 to 2, default 1 since 28 Nov) The Martyr of the First Edict's and Olroth's Boon's points."""
     from pydantic import ValidationError
 
     from builder.request.schema import BuildRequest
 
-    assert BuildRequest().extra_passive_points == 0
+    assert BuildRequest().extra_passive_points == 1  # (the manager's ruling 28 Nov: the Martyr's point by default)
     assert BuildRequest(extra_passive_points=2).extra_passive_points == 2
     with pytest.raises(ValidationError):
         BuildRequest(extra_passive_points=3)
@@ -179,7 +179,8 @@ def test_an_import_up_to_two_points_over_keeps_its_tree(engine, past, kept):
         add_main_node(engine)
     code = codes.encode(engine.call("exportXml")["xml"])
 
-    payload = make_payload(BuildRequest.model_validate({**row["request"], "seed_code": code}))
+    # (extra points 0: "past" counts from the plain budget; the default became 1 on 28 Nov)
+    payload = make_payload(BuildRequest.model_validate({**row["request"], "seed_code": code, "extra_passive_points": 0}))
     found = seed_task(engine, None, payload)
     skeleton = found["skeleton"]
     said = [n for n in found["notes"] if "beyond the standard budget" in n]

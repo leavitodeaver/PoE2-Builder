@@ -161,7 +161,7 @@ function readForm() {
     league: text("league"),
     hardcore: $("hardcore").checked,
     level: num("level") ?? 95,
-    extra_passive_points: num("extra_passive_points") ?? 0,
+    extra_passive_points: num("extra_passive_points") ?? 1,  // (the manager's ruling 28 Nov: the Martyr's point, default 1)
     extra_weapon_set_points: num("extra_weapon_set_points") ?? 0,
     class_name: text("class_name"),
     ascendancies: [...$("ascendancies").querySelectorAll("input:checked")].map((box) => box.value),
@@ -198,7 +198,7 @@ function writeForm(request) {
   set("league", request.league);
   $("hardcore").checked = request.hardcore;
   set("level", request.level);
-  set("extra_passive_points", request.extra_passive_points || "");
+  set("extra_passive_points", request.extra_passive_points ?? 1);
   set("extra_weapon_set_points", request.extra_weapon_set_points || "");
   set("class_name", request.class_name);
   renderAscendancies(request.ascendancies);

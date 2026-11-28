@@ -216,9 +216,13 @@ class Run:
         self.notes.append(f"Priced on: {league} (poe.ninja)" if league else "Priced on: no price data (uniques, gems and "
                           "currency unpriced)")
         self.notes += [f"Prices: {warning}." for warning in getattr(prices, "warnings", None) or []]
-        if extra := getattr(self.request, "extra_passive_points", 0):  # (SEARCH38, R54-7)
-            self.notes.append(f"Passive points: {extra} extra counted in the main budget, as you asked (the Martyr of the "
-                              "First Edict gives one, most likely a plain point: MEDIUM-LOW; a new character has none).")
+        extra = getattr(self.request, "extra_passive_points", 0)  # (SEARCH38, R54-7; the manager's ruling 28 Nov: default 1)
+        if extra:
+            self.notes.append("+1 passive point from the Martyr of the First Edict (free once your league has a Martyr; "
+                              "set 0 if it hasn't)" + (f"; {extra} extra passive points counted in all" if extra != 1 else ""))
+        else:
+            self.notes.append("Passive points: no Martyr of the First Edict point counted (set 1 once your league has a "
+                              "Martyr and you have opened the Fortress)")
         if weapon := getattr(self.request, "extra_weapon_set_points", 0):  # (SEARCH39, RESEARCH56 R56-13)
             self.notes.append(f"Weapon-set passive points: {weapon} extra counted in each weapon set's allowance, as you "
                               "asked (Olroth's Boon grants one Weapon Set Passive Skill Point: HIGH; a new character has "
