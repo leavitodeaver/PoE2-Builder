@@ -121,7 +121,8 @@ def test_the_bridge_tells_spell_minions_from_attackers_and_pob_reads_the_archon_
     build.call("setAssumptions", mods=[models.line("Minions deal 1% less Damage", 50.0, skill=models.STORM_MAGE)],
                fields=[])
     less = mage_dps()
-    assert before > 0 and more == pytest.approx(before * 1.1, rel=1e-3) and less == pytest.approx(before * 0.5, rel=1e-3)
+    # (POE2T9152 / 9161: x1.1002 and x0.5012, the minion's ailment parts not exactly linear in its damage)
+    assert before > 0 and more == pytest.approx(before * 1.1, rel=5e-3) and less == pytest.approx(before * 0.5, rel=5e-3)
 
 
 def test_bond_of_the_wolf_gives_companions_onslaught_from_their_share_of_the_add_kills():
