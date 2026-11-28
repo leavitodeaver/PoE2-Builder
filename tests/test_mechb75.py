@@ -54,6 +54,46 @@ def test_the_kaom_conversion_line_turns_the_main_attacks_physical_to_fire_in_pob
     assert (after.get("FireHitAverage") or 0) > (before.get("FireHitAverage") or 0) and "50.0% converted" in how
 
 
+def test_the_natural_order_puts_each_spirits_damage_lines_on_the_unique_beast_at_one_ninth():
+    """R70-11 (MECHB75): a random spirit every 20 s, the 9 animal spirits at equal odds (a LOW stand-in): 80% increased
+    Damage 3/9, 30% Skill Speed 3/9, 20% as extra Cold / Lightning / Fire 1/9 each, 100% increased crit 1/9, on the
+    Tamed Companion skill only; no beast, nothing."""
+    assert models.natural_order_model([]) == ([], [])
+    mods, notes = models.natural_order_model([("Tamed Companion", "Mighty Silverfist")])
+    got = {m["line"]: m["scale"] for m in mods}
+    assert got["Minions deal 1% increased Damage"] == pytest.approx(80 * 3 / 9, abs=1e-3)
+    assert got["Minions have 1% increased Skill Speed"] == pytest.approx(30 * 3 / 9, abs=1e-3)
+    assert got["Minions have 1% increased Critical Hit Chance"] == pytest.approx(100 / 9, abs=1e-3)
+    for kind in ("Cold", "Lightning", "Fire"):
+        assert got[f"Minions gain 1% of Damage as Extra {kind} Damage"] == pytest.approx(20 / 9, abs=1e-3)
+    assert all(m["skill"] == "Tamed Companion" for m in mods) and len(mods) == 6
+    assert notes[0]["confidence"] == "LOW" and "R70-11" in notes[0]["basis"] and "Silverfist" in notes[0]["label"]
+
+
+def test_pob_reads_the_natural_order_lines_on_one_minion_skill(engine):
+    """Each of natural_order_model's lines moves the tagged minion skill's DPS in PoB (the gain-as-extra lines too)."""
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Fireball", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Fireball"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setGroup", gems=[{"name": "Skeletal Storm Mage", "support": False, "level": 20, "quality": 0,
+                                  "enabled": True}])
+    index = next(g["index"] for g in build.groups() if any(s["name"] == models.STORM_MAGE for s in g["skills"]))
+
+    def dps():
+        return float((build.call("minionTypes", index=index).get("types") or [{}])[0].get("CombinedDPS") or 0)
+    build.call("setAssumptions", mods=[], fields=[])
+    before = dps()
+    mods, _ = models.natural_order_model([(models.STORM_MAGE, "test")])
+    for mod in mods:
+        build.call("setAssumptions", mods=[{**mod, "scale": 100.0}], fields=[])
+        assert dps() > before * 1.01, mod["line"]
+
+
 def test_use_rates_leaves_a_supports_buff_duration_out_of_the_skills_own(engine):
     """PoB maps Ice Bite II's 6 s buff duration onto the supported skill's Duration (sup_int.lua, GlobalEffect Buff,
     while you've Frozen an enemy recently): Bow Shot, no duration of its own, read as kept up once per 6 s (POE2T9158).

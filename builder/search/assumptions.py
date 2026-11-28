@@ -4896,6 +4896,8 @@ class Assumptions:
         defiler_mods, defiler_notes = models.dark_defiler_model(texts, found, main, stats)  # (MECHB38)
         giant_mods, giant_notes = models.gigantic_revived_model(texts, found, main, stats)  # (MECHB39)
         squall_mods, squall_notes = models.lord_squall_model(texts, found, main, stats)  # (MECHB74, R70-4)
+        natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
+        squall_mods, squall_notes = squall_mods + natural_mods, squall_notes + natural_notes
         defiler_mods, defiler_notes = (defiler_mods + giant_mods + squall_mods,
                                        defiler_notes + giant_notes + squall_notes)
         storm_groups = {**storm_groups, **valako_groups}
@@ -7057,6 +7059,22 @@ class Assumptions:
         boss = getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
         full = number(own.get("FullDPS"))
         return marked, how, others, companions, (conditions_mod.boss_pool(boss) / full if full > 0 else None)
+
+    def natural_order_beasts(self, texts: list[str]) -> list[tuple[str, str]]:
+        """(MECHB75, models.natural_order_model) [(the Tamed Companion skill's name, the beast's name)] for each enabled
+        Tamed Companion group holding a Unique beast (models.UNIQUE_BEASTS), when The Natural Order's line is the
+        build's (its text, as PoB lists the allocated notable's unparsed line)."""
+        if not any(models.NATURAL_ORDER_LINE.lower() in t.lower() for t in texts):  # (PoB may join its lines)
+            return []
+        out = []
+        for group in self.build.groups():
+            if group.get("enabled") is False:
+                continue
+            for s in group.get("skills") or []:
+                mid = s.get("minion")
+                if s.get("id") == "SummonBeastPlayer" and mid in models.UNIQUE_BEASTS:
+                    out.append((s.get("name") or "Tamed Companion", (models.monster_catalog().get(mid) or {}).get("name") or mid))
+        return out
 
     def companion_kills(self) -> tuple[float, float, str]:
         """(MECHB74, models.COMPANION_KILL_ONSLAUGHT's note) (the preset's add kills a second, the Companions' share of the

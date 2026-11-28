@@ -30327,6 +30327,60 @@ def monster_candidates(kind: str, natural_order: bool = False, catalog: dict | N
     return out
 
 
+# The Natural Order's possession (MECHB75; RESEARCH70 R70-11, research/natural-order-possession-r70.md; PoB's ModCache
+# 9714 leaves the line unparsed: 0 before, an UNDERCOUNT): "Unique Tamed Beasts are Possessed by random Azmeri Spirits,
+# changing every 20 seconds" (AscendancyHuntress2Notable7, tamed_beasts_randomly_possessed_every_x_ms 20000; HIGH: always
+# possessed, a new spirit replacing the old). The bonuses are the MONSTER-side possession list (KeywordPopups
+# SpiritPossessed: "A Possessed monster ... gains bonuses depending on the type of Spirit"; poe2db's Azmeri Spirit
+# "Haunted" table; MEDIUM, one source). The draw: the 9 animal spirits at equal odds (the set and the weights UNVERIFIED:
+# a LOW stand-in, R70-11; the sacred Rabbit / Fox / Abyss spirits may be in it too). On the time-average (the expected
+# value; a ~60 s fight sees ~3 spirits) each spirit holds 1/9 of the fight: its damage lines at 1/9 each, as minion lines
+# on the beast's skill. The products of a damage spirit and a speed spirit never meet (one at a time), so the averaged
+# lines overcount slightly (their cross term, MEDIUM-LOW). Not counted (named): Serpent's Poison on Hit with all Hit
+# damage contributing to Poison and Boar's Bleeding on Hit (undercounts), Wolf's Armour Break and Maim, Primate's Chill /
+# Freeze, the defensive spirits (Bear / Ox / Boar's reduced damage taken).
+NATURAL_ORDER_SPIRITS = {  # spirit: ({line: value}, the bonuses not counted)
+    "Wolf": ({"Minions have 1% increased Skill Speed": 30.0}, "Armour Break 10% of Hit Damage, 50% chance to Maim"),
+    "Stag": ({"Minions have 1% increased Skill Speed": 30.0, "Minions gain 1% of Damage as Extra Lightning Damage": 20.0},
+             "+30% Elemental Resistances"),
+    "Cat": ({"Minions have 1% increased Skill Speed": 30.0, "Minions have 1% increased Critical Hit Chance": 100.0},
+            "60% Evasion"),
+    "Owl": ({"Minions deal 1% increased Damage": 80.0, "Minions gain 1% of Damage as Extra Cold Damage": 20.0},
+            "60% Energy Shield"),
+    "Serpent": ({"Minions deal 1% increased Damage": 80.0}, "Poison on Hit, all Hit damage contributes to Poison"),
+    "Primate": ({"Minions deal 1% increased Damage": 80.0}, "60% Freeze Buildup, all Hit damage contributes to Chill"),
+    "Bear": ({}, "20% Life, 60% Stun Buildup and Threshold, 20% reduced Damage taken"),
+    "Boar": ({"Minions gain 1% of Damage as Extra Fire Damage": 20.0}, "Bleeding on Hit, 20% reduced Damage taken"),
+    "Ox": ({}, "60% Armour, 60% Ailment Threshold, 50% reduced Slowing Potency, 20% reduced Damage taken"),
+}
+NATURAL_ORDER_LINE = "Unique Tamed Beasts are Possessed by random Azmeri Spirits, changing every 20 seconds"
+
+
+def natural_order_model(beasts: list[tuple[str, str]]) -> tuple[list[dict], list[dict]]:
+    """(MECHB75) The Natural Order's random possession on each tamed Unique beast (above): `beasts` [(the Tamed
+    Companion skill's name, the beast's name)]. Each spirit's damage lines at 1/9 of the fight, on that skill."""
+    odds = 1 / len(NATURAL_ORDER_SPIRITS)
+    mean: dict[str, float] = {}
+    for lines, _ in NATURAL_ORDER_SPIRITS.values():
+        for text, value in lines.items():
+            mean[text] = mean.get(text, 0.0) + value * odds
+    mods, notes = [], []
+    for skill, beast in beasts:
+        mods += [line(text, value, skill=skill) for text, value in sorted(mean.items())]
+        notes.append({"label": f"The Natural Order: {beast} possessed by a random Azmeri Spirit*", "value": "1/9 each",
+                      "confidence": "LOW",
+                      "basis": ("a new spirit every 20 s (HIGH, the notable's text); the monster-side bonuses (poe2db's "
+                                "\"Haunted\" table, MEDIUM); the 9 animal spirits at equal odds (UNVERIFIED: a LOW "
+                                "stand-in, RESEARCH70 R70-11); on the mean: " + "; ".join(
+                                    f"{text.replace(' 1%', f' {v:.3g}%')}" for text, v in sorted(mean.items()))
+                                + ". The best spirit for damage: Owl (80% increased Damage, 20% as extra Cold); the worst: "
+                                "Bear / Ox (none). Not counted: " + "; ".join(
+                                    f"{k} ({v[1]})" for k, v in NATURAL_ORDER_SPIRITS.items())
+                                + "; the spirits' cross terms (one at a time) overcount slightly. PoB reads none of it"),
+                      "play": f"{beast} changes spirit every 20 s: nothing to do but keep it fighting"})
+    return mods, notes
+
+
 def monster_source_label(mid: str, catalog: dict | None = None) -> tuple[str, str]:
     """(how the monster is reached, confidence) for a chosen or imported monster (above)."""
     m = (monster_catalog() if catalog is None else catalog).get(mid)
