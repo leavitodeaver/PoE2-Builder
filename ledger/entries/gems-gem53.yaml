@@ -43,3 +43,21 @@
             "data/game-26650308/tables/GrantedEffectStatSets.json (SigilOfPowerPlayer ConstantStats)"]
   test_in_game: "Whether Mana spent by skills other than the main one (Spark, Archmage's extra cost) also counts toward a stage."
   status: proposed
+
+- id: model-gem53-projectiles-return
+  title: "Breachlord's Amalgam's and Soaring Midnight's returning projectiles read by MECH-B's return model (models.return_share / return_model)"
+  kind: model
+  model: return
+  stats: ["projectiles_return"]
+  skill: ["Breachlord's Amalgam", Soaring Midnight]
+  confidence: MEDIUM
+  notes: >-
+    GEM53 (NINJA1 / GEM52's merged unread list: 1 real build; no number moves: a coverage entry only). PoB lists the
+    flag on SupportBreachlordsAmalgam and NightfallSoaringMidnightPlayer (other.lua) with no reader. MECH-B's
+    return_share names both (Soaring Midnight: every projectile returns at the end of its flight; Breachlord's Amalgam:
+    on a Cold / Lightning skill you use yourself), and return_model counts the returned projectile's second hit on the
+    boss as more damage on the main skill for the share that pierces the boss and returns (models-mechb37.yaml's
+    Ironbound entry shares the model).
+  sources: ["builder/search/models.py (return_share, return_model)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SupportBreachlordsAmalgam, NightfallSoaringMidnightPlayer)"]
+  status: proposed
