@@ -150,10 +150,9 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     the conditions round, the play choices, press rates, exact uptimes and the Infused factor read again. Returns its DPS, the floors it reads short
     and the conditions it was granted; with `legal`, also the reading made legal (legal_reference, SEARCH35)."""
     from builder.search.inner import Search, adopt_code_items, boss_config, boss_stats
-    from builder.search.skeletons import enumerate_skeletons
 
     payload = make_payload(request)
-    skeleton = enumerate_skeletons(Context(payload), [request.main_skill])[0][0]
+    skeleton = reference_skeleton(engine, payload, xml)
     search = Search(engine, None, payload, skeleton.as_dict(), 0, full=True)
     build = search.build
     build.objective.groups_enforced = False  # (a reference is scored as it stands: SEARCH38)
@@ -194,6 +193,21 @@ def credit_extra_points(search, request: BuildRequest) -> int:
     build.call("setExtraPoints", points=extra + over, weaponSetPoints=request.extra_weapon_set_points)
     build.refresh()
     return over
+
+
+def reference_skeleton(engine: PobEngine, payload: dict, xml: str):
+    """(SEARCH45; COV63 / SPEED8) a reference's skeleton by the import path first, as a pasted build gets it
+    (inner.code_skeleton: seed_skeleton, with the passive points it spends beyond the standard budget granted; b03's
+    weapon default attack, which enumerate_skeletons refuses; 2b75e's one extra point), the search's own enumeration as
+    the fallback (the import path rules the build out)."""
+    from builder.search.context import context_for
+    from builder.search.inner import code_skeleton
+    from builder.search.skeletons import enumerate_skeletons
+
+    skeleton, _ = code_skeleton(engine, context_for(payload), xml)
+    if skeleton is None:
+        skeleton = enumerate_skeletons(Context(payload), [context_for(payload).request.main_skill])[0][0]
+    return skeleton
 
 
 def _score_finished(search) -> None:

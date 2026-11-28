@@ -533,9 +533,31 @@ class Gems:
         return (priced[0] or 0.0) if priced else 0.0
 
     @staticmethod
-    def gem_list(names: list[str]) -> list[dict]:
+    def gem_list(names: list[str], current: list[dict] | None = None) -> list[dict]:
+        """The main group's gems for set_group: the main skill at GEM_LEVEL / GEM_QUALITY, the supports by name. (SEARCH45,
+        SPEED8's no-change re-commit, x0.87-1.01 on imported builds) a gem the group already holds (`current`: the
+        group's gems as `groups` reads them) keeps its own level, quality and skill id: re-setting an IMPORTED build's
+        group put its main gem at 20 / 20 (example 14's quality-23 Spark lost quality, an undercount; 2b75d's level-19
+        gem scored as 20, an OVERCOUNT) and could pick another gem of the same name. Only a gem the search puts in
+        itself takes the defaults; the search never changes an imported gem's level or quality."""
+        held: dict[str, list[dict]] = {}
+        for gem in current or ():
+            if gem.get("name"):
+                held.setdefault(gem["name"], []).append(gem)
+
+        def one(name: str, main: bool) -> dict:
+            mine = held.get(name)
+            if not mine:
+                return {"name": name, "level": GEM_LEVEL, "quality": GEM_QUALITY} if main else {"name": name}
+            gem = mine.pop(0)
+            out = {"name": name}
+            for key in ("level", "quality", "skillId"):
+                if gem.get(key) is not None:
+                    out[key] = gem[key]
+            return out
+
         main, *supports = names
-        return [{"name": main, "level": GEM_LEVEL, "quality": GEM_QUALITY}] + [{"name": n} for n in supports]
+        return [one(main, True)] + [one(n, False) for n in supports]
 
     # Supports ----------------------------------------------------------------------------------
 
@@ -562,7 +584,7 @@ class Gems:
             else:
                 missing.append(name)
         if len(names) != len(group["gems"]):
-            self.build.set_group(index=group["index"], gems=self.gem_list(names))
+            self.build.set_group(index=group["index"], gems=self.gem_list(names, group["gems"]))
         return missing
 
     def supports_group(self, groups: list[dict], meta: bool, index: int | None = None) -> dict | None:
@@ -809,10 +831,13 @@ class Gems:
         return new
 
     def commit(self, index: int, names: list[str], group: dict | None = None, resolve: bool = True) -> None:
-        """Set a group's gems. The main group's skill goes in at GEM_LEVEL (gem_list); a meta group (`group` given, not
+        """Set a group's gems. The main group's skill goes in at GEM_LEVEL (gem_list), or at its own level / quality when
+        the group already holds it (SEARCH45: an imported build's gem); a meta group (`group` given, not
         the main one) keeps the levels its meta gem and spell were chosen at (usable_level)."""
         if group is None or group["main"]:
-            gems = self.gem_list(names)
+            # (SEARCH45) the gems the group holds keep their own level / quality (gem_list: an imported build's)
+            held = group if group is not None else next((g for g in self.build.groups() if g["index"] == index), None)
+            gems = self.gem_list(names, (held or {}).get("gems"))
         else:
             kept = {g["name"]: {"name": g["name"], "level": g["level"], "quality": g["quality"]}
                     for g in group["gems"] if not g["support"]}

@@ -2243,7 +2243,7 @@ class Search:
             removable = [i for i, n in enumerate(names) if i > 0 and n not in self.gems.required_supports]
             if removable:
                 del names[self.rng.choice(removable)]
-                self.build.set_group(index=group["index"], gems=Gems.gem_list(names))
+                self.build.set_group(index=group["index"], gems=Gems.gem_list(names, group["gems"]))
             self.gems.shortlist = None  # force a full sweep afterwards
 
     def meta_groups(self) -> list[dict]:
@@ -2873,9 +2873,17 @@ MAX_EXTRA_POINTS = 2  # (R54-7: the Martyr of the First Edict's and Olroth's Boo
 def seed_task(engine: Any, report: Any, payload: dict) -> dict:
     """The skeleton of the request's PoB code, or why it can't be one."""
     ctx = context_for(payload)
+    skeleton, notes = code_skeleton(engine, ctx, codes.decode(ctx.request.seed_code))
+    return {"skeleton": skeleton.as_dict() if skeleton else None, "notes": notes}
+
+
+def code_skeleton(engine: Any, ctx: Context, xml: str) -> tuple[Skeleton | None, list[str]]:
+    """(SEARCH45: seed_task's import path, shared with gate4.fair_reference, SPEED8 / COV63) a build's PoB XML loaded on
+    `engine`: its skeleton (seed_skeleton) with the passive points it spends beyond the standard budget granted
+    (import_points, up to MAX_EXTRA_POINTS), and the notes; (None, why) when the request rules it out."""
     extra = ctx.request.extra_passive_points
     engine.call("setExtraPoints", points=extra, weaponSetPoints=ctx.request.extra_weapon_set_points)
-    engine.call("loadXml", xml=codes.decode(ctx.request.seed_code))
+    engine.call("loadXml", xml=xml)
     facts = engine.call("facts", fields=[])
     skeleton, notes = seed_skeleton(ctx, facts)
     if skeleton is not None:  # (the manager 23 Nov 20:12: trimming a real character's tree makes it another build)
@@ -2885,7 +2893,7 @@ def seed_task(engine: Any, report: Any, payload: dict) -> dict:
             skeleton = replace(skeleton, import_points=over)
             notes.append(f"uses {extra + over} passive point(s) beyond the standard budget (the Martyr of the First "
                          "Edict / Olroth's Boon, if this character has them)")
-    return {"skeleton": skeleton.as_dict() if skeleton else None, "notes": notes}
+    return skeleton, notes
 
 
 def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0) -> list[dict]:

@@ -129,8 +129,8 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
 
     monkeypatch.setattr(inner, "Search", Search)
     monkeypatch.setattr(inner, "adopt_code_items", lambda search: calls.append("adopt"))  # (SEARCH41: the flasks synced)
-    monkeypatch.setattr(skeletons, "enumerate_skeletons",
-                        lambda ctx, names: [[types.SimpleNamespace(as_dict=lambda: {})]])
+    monkeypatch.setattr(gate4, "reference_skeleton",  # (SEARCH45: the import path first; its own test below)
+                        lambda engine, payload, xml: types.SimpleNamespace(as_dict=lambda: {}))
     monkeypatch.setattr(gate4, "make_payload", lambda request: {})
     monkeypatch.setattr(gate4, "Context", lambda payload: None)
     monkeypatch.setattr(gate4, "credit_extra_points", lambda search, request: 0)  # (SEARCH46: its own tests)
