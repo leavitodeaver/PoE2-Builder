@@ -21545,7 +21545,16 @@ def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:
 # (only its own speed caps it; MECHB39, the manager 17:55: an UNDERCOUNT before, held to once per that life). Which
 # duration skills hold one instance only (buffs, Marks, a placed wall) vs add one a press without a limit stat is read
 # from these two fields alone: a non-Projectile skill with no limit stat stays at once per its duration (the cautious
-# side, said).
+# side, said) unless the search chose more.
+# (MECHB74; MECH117's POE2T6776, the manager 27 Nov 16:37: an UNDERCOUNT) A one-instance skill whose presses pay beyond
+# keeping it up (on-use stacks such as Tailwind's, Power Siphon's culls and their Power Charges, its own hits) was held to
+# once per its duration whatever the search chose, so a longer duration meant FEWER presses: b16 x0.9979 with +8% Skill
+# Effect Duration (Charge Regulation's Power bonuses 17% -> 16% of the fight), PoB alone flat. The game never forces
+# fewer presses: a chosen rate above the once-per-duration floor now counts (THE USER's 12 Nov rule: where nothing
+# limits a side skill the search picks its rate as a play strategy, its cast time charged against the main skill, a
+# "without it" row); pressing again only replaces the instance, so only the presses' own effects gain. The floor stays
+# once per its duration (kept up at worst), and a choice the search keeps as an absolute rate holds its presses when a
+# later duration bonus lowers the floor (never fewer presses as a duration rises).
 def duration_press_rate(rate: dict, chosen: float | None) -> tuple[float, str]:
     """(presses per second, how) of a duration skill with no cooldown: once per its duration, or the chosen rate up to
     its instance limit / duration (see above)."""
@@ -21558,9 +21567,11 @@ def duration_press_rate(rate: dict, chosen: float | None) -> tuple[float, str]:
         return chosen, (f"{chosen:.3g} presses a second*, the rate the search chose (a way to play the build; its "
                         f"{duration:.2f} s duration is its projectiles' life, not a thing kept up, so pressing again adds "
                         f"projectiles; without it, once per that duration: {once:.3g} a second)")
-    if limit <= 1:
-        return once, (f"once per its {duration:.2f} s duration (the search chose {chosen:.3g} presses a second, but it "
-                      "holds one instance: pressing again only replaces it)")
+    if limit <= 1:  # (MECHB74: the presses above the floor pay through their own effects; see above)
+        return chosen, (f"{chosen:.3g} presses a second*, the rate the search chose (a way to play the build: it holds "
+                        f"one instance, so a press beyond keeping it up only replaces it, and pays through its own "
+                        f"effects: on-use stacks, its hits, charges; without it, once per its {duration:.2f} s duration: "
+                        f"{once:.3g} a second)")
     most = limit / duration
     presses = min(chosen, most)
     return presses, (f"{presses:.3g} presses a second*, the rate the search chose (a way to play the build: up to "

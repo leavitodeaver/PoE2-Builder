@@ -6338,8 +6338,8 @@ def test_minion_damage_per_different_command_counts_the_builds_own_commands():
 
 def test_a_duration_skill_takes_a_chosen_press_rate_up_to_its_instance_limit():
     """MECHB39 (SEARCH28 item 4a): a duration skill was pressed once per its duration whatever the search chose. With an
-    instance limit (the bridge's instanceLimit) the chosen rate counts up to limit / duration; with one instance,
-    pressing again only replaces it (once per duration, as before); no choice: once per duration."""
+    instance limit (the bridge's instanceLimit) the chosen rate counts up to limit / duration; with one instance, a
+    chosen rate above once per duration counts too (MECHB74); no choice: once per duration."""
     from builder.search import conditions
 
     rod = {"name": "Lightning Rod", "duration": 20.0, "speed": 2.0, "instanceLimit": 10}
@@ -6347,10 +6347,30 @@ def test_a_duration_skill_takes_a_chosen_press_rate_up_to_its_instance_limit():
     uses, how, _ = models.press_use_rate(rod, 0.25)
     assert uses == pytest.approx(0.25) and "up to 10 at once" in how and "without it" in how
     assert models.press_use_rate(rod, 2.0)[0] == pytest.approx(0.5)  # (10 / 20 s at most)
-    assert models.press_use_rate({**rod, "instanceLimit": None}, 0.25)[0] == pytest.approx(1 / 20)
+    # (MECHB74) one instance: a chosen rate above the floor counts (its presses pay beyond keeping it up)
+    assert models.press_use_rate({**rod, "instanceLimit": None}, 0.25)[0] == pytest.approx(0.25)
     assert conditions.skill_use_rate(rod, {"Lightning Rod": 0.25})[0] == pytest.approx(0.25)
     assert conditions.skill_use_rate(rod, {})[0] == pytest.approx(1 / 20)
     assert models.press_use_rate({**rod, "speed": 0.1}, 0.25)[0] == pytest.approx(0.1)  # (never faster than its speed)
+
+
+def test_a_one_instance_skill_pressed_beyond_its_duration_never_loses_presses_when_its_duration_rises():
+    """MECHB74 (MECH117's POE2T6776, b16 x0.9979 with +8% Skill Effect Duration): a one-instance duration skill whose
+    presses pay beyond keeping it up (Power Siphon's culls, Tailwind's on-use stacks) takes the search's chosen rate
+    above its once-per-duration floor; a choice kept as an absolute rate holds its presses when the duration rises; a
+    choice below the floor, or none, is the floor."""
+    from builder.search import conditions
+
+    siphon = {"name": "Power Siphon", "duration": 6.006, "speed": 1.4}
+    floor = 1 / 6.006
+    assert models.duration_press_rate(siphon, None)[0] == pytest.approx(floor)
+    longer = {**siphon, "duration": 6.006 * 1.08}
+    uses, how = models.duration_press_rate(longer, floor)  # (the OFF floor kept as the choice: no fewer presses)
+    assert uses == pytest.approx(floor) and "without it, once per its 6.49 s duration" in how
+    assert models.duration_press_rate(siphon, 0.1)[0] == pytest.approx(floor)  # (below the floor: kept up at worst)
+    assert models.press_use_rate(longer, 0.5)[0] == pytest.approx(0.5)
+    assert conditions.skill_use_rate(longer, {"Power Siphon": floor})[0] == pytest.approx(floor)
+    assert models.press_use_rate({**longer, "speed": 0.1}, 0.5)[0] == pytest.approx(0.1)  # (never faster than its speed)
 
 
 def test_gigantic_after_reviving_counts_at_the_revived_recently_share():
@@ -6687,13 +6707,15 @@ def test_unnamed_heartwood_is_a_labelled_no_change():
 def test_a_side_projectile_spell_takes_its_chosen_press_rate_past_its_projectile_life():
     """MECHB39 (the manager 17:55, an UNDERCOUNT): Spark's useRates Duration (2.01 s) is its projectiles' life, so a
     chosen press rate counts (its speed the cap); no choice: once per that duration, as before; a non-Projectile skill
-    with no limit stays at once per its duration."""
+    with no limit takes a chosen rate above its floor too since MECHB74 (duration_press_rate)."""
     spark = {"name": "Spark", "duration": 2.0, "speed": 1.2, "projectile": True}
     assert models.press_use_rate(spark)[0] == pytest.approx(0.5)
     uses, how, _ = models.press_use_rate(spark, 1.0)
     assert uses == pytest.approx(1.0) and "projectiles' life" in how
     assert models.press_use_rate(spark, 3.0)[0] == pytest.approx(1.2)  # (its own speed)
-    assert models.press_use_rate({**spark, "projectile": None}, 1.0)[0] == pytest.approx(0.5)
+    uses, how, _ = models.press_use_rate({**spark, "projectile": None}, 1.0)
+    assert uses == pytest.approx(1.0) and "projectiles' life" not in how
+    assert models.press_use_rate({**spark, "projectile": None}, 0.2)[0] == pytest.approx(0.5)  # (below the floor)
 
 
 def test_the_minions_extra_projectile_chance_is_a_labelled_no_change_on_a_boss():
