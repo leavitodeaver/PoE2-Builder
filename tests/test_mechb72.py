@@ -10,7 +10,9 @@ def test_presets_with_phase_gates_and_their_transitions():
     length; presets without an established gate have none."""
     ash = bosses.gates("Arbiter of Ash")
     assert len(ash) == 1 and ash[0].share == pytest.approx(0.45 / 1.45) and ash[0].seconds == 9.0
-    assert bosses.gates(bosses.WORST) == ash
+    worst = bosses.gates(bosses.WORST)  # (MECHB74, A42-1: the Arbiter's gate and bars, but no pause at it)
+    assert [(g.share, g.room, g.bar) for g in worst] == [(g.share, g.room, g.bar) for g in ash]
+    assert [g.seconds for g in worst] == [0.0]
     assert bosses.transitions("The King in the Mists")[0][0] == 38.0
     assert bosses.transitions("Olroth, Origin of the Fall")[0][0] is None
     for name in ("Xesht, We That Are One", "Arbiter of Divinity", "The Raven Trickster", "The Aberration",

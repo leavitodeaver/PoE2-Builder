@@ -1245,14 +1245,25 @@ GATES: dict[str, tuple[Gate, ...]] = {
     "The King in the Mists": (Gate(0.75 / 1.75, 38.0,
                                    "25% Life of the first form: the Wildwood Maze, immune, then the second form at full "
                                    "Life (maxroll's Ritual guide, RESEARCH25 #147; the maze 31-42 s, ~38 s: ABSENT)",
-                                   "the gate MEDIUM-HIGH, the maze's length MEDIUM-HIGH", 0.25 / 1.75, 1 / 1.75),),
+                                   "the gate MEDIUM-HIGH, the maze's length MEDIUM-HIGH; the refill in it LOW-MEDIUM (an "
+                                   "upper side: since 0.5.3 the King's followers in the maze \"aim to kill you as you try "
+                                   "to escape\", so the 38 s isn't idle; the Mana you spend on them and the Leech and "
+                                   "on-kill gains from them aren't read; the no-refill reading is the cost row's)",
+                                   0.25 / 1.75, 1 / 1.75),),
     "Olroth, Origin of the Fall": (Gate(1.0 / 1.7, None, "0% Life: he revives with ~70% Life (maxroll, updated after 0.5)",
                                         "MEDIUM; the revive's length UNVERIFIED (read as 0 s)", 0.0, 1 / 1.7),),
     "Atziri, the Fell Serpent": (Gate(0.96, 10.0,
                                       "~3-5% Life (~4%): \"My ascension has begun!\", the body leaves the floor under a "
                                       "shield bar, then the last ~4% (ABSENT, one fight)", "LOW (one fight)", 0.04, 1.0),),
 }
-GATES[WORST] = GATES["Arbiter of Ash"]  # (the worst case has the Arbiter of Ash's Life and its 1.45 bars: life_bars)
+# (MECHB74; AUDIT42 A42-1, an OVERCOUNT by the convention: b04 per phase 24.10M vs one burst 21.03M, x1.146) The worst
+# case has the Arbiter of Ash's Life and its 1.45 bars (life_bars: the heal to full is worse for the player, kept), and
+# his 55% gate (the burst past it still lost), but NOT his ~9 s transition: THE USER's 12 Nov ruling, each stat at its
+# value worst for the player among the presets, and a pause at a gate refills the player's pools (no free Mana or charges
+# at a transition). So its gate's transition is 0 s; the named presets keep their own.
+GATES[WORST] = tuple(g._replace(seconds=0.0, what=g.what + "; the DEFAULT worst case: no pause or refill at it (each stat "
+                                "at its worst for the player, THE USER 12 Nov; A42-1)")
+                     for g in GATES["Arbiter of Ash"])
 # How far past a gate a burst carries the bar before the boss stops taking damage (R69-8's one measured kill: the bar
 # crossed 55% at ~18.3 s and froze at ~24% at ~20 s: 31 points of a bar in ~1.7 s, at ~18% of a bar a second; the 0.2.0
 # note's "significantly past" is the limit, its size UNVERIFIED). Read as whichever comes first: 1.7 s of the build's

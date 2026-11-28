@@ -12868,7 +12868,7 @@ class Assumptions:
         fight = ((1.0 / (seconds * last), f"{boss}: {fight_how}" + (f", at x{last:.3f} of the full pace" if last < 1
                                                                       else "")) if seconds > 0 else None)
         # (MECHB72; RESEARCH69 R69-8, A41-42) a gated boss (bosses.GATES; the default worst case has the Arbiter of Ash's
-        # 55% gate) is fought PER PHASE (models.phase_pace): its gates' transitions are its off-field time (its ABSENT
+        # 55% gate with no transition: MECHB74, A42-1) is fought PER PHASE (models.phase_pace): its gates' transitions are its off-field time (its ABSENT
         # events, where it has them, are the same transitions: not counted twice). What refills a pool while the boss is
         # immune or away: its regeneration alone (R69-8 (c)).
         gated = bosses_mod.gates(boss)
@@ -12883,7 +12883,8 @@ class Assumptions:
                       list(zip(works, rests)),
                       f"{boss}'s gates: " + "; ".join(
                           f"{g.what}, {g.confidence}" + (f", transition {g.seconds:g} s" if g.seconds else
-                                                         ", the transition's length unknown: read as 0 s")
+                                                         ", the transition's length unknown: read as 0 s"
+                                                         if g.seconds is None else ", no transition (0 s)")
                           + (f"; a burst carries {o:.1%} of the pool past it before the boss stops (the lesser of "
                              f"{bosses_mod.OVERSHOOT_SECONDS:g} s of damage and {bosses_mod.OVERSHOOT_BAR:.0%} of a bar, "
                              f"R69-8's one measured kill, LOW-MEDIUM), lost" if o > 0 else "")
