@@ -7052,6 +7052,25 @@ class Assumptions:
         full = number(own.get("FullDPS"))
         return marked, how, others, companions, (conditions_mod.boss_pool(boss) / full if full > 0 else None)
 
+    def companion_kills(self) -> tuple[float, float, str]:
+        """(MECHB74, models.COMPANION_KILL_ONSLAUGHT's note) (the preset's add kills a second, the Companions' share of the
+        build's damage, how): their minion DPS (bridge.minionTypes, each Companion group's first minion type: one for
+        a Companion gem; LOW-MEDIUM for a multi-type one) over Full DPS."""
+        from builder.search import bosses
+
+        build = self.build
+        boss = getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
+        adds, how = bosses.kills_per_second(boss)
+        if adds <= 0:
+            return 0.0, 0.0, how
+        groups = sorted({s["group"] for s in build.call("activeSkills")["skills"] if s.get("companion")
+                         and not s.get("disabled") and s.get("group") is not None})
+        dps = sum(number(((build.call("minionTypes", index=g).get("types") or [{}])[0]).get("CombinedDPS"))
+                  for g in groups)
+        full = number(build.call("stats", fields=["FullDPS"]).get("FullDPS"))
+        share = min(1.0, dps / full) if full > 0 else 0.0
+        return adds, share, f"{how}; the Companions' {dps:,.0f} of {full:,.0f} Full DPS"
+
     def whirlwind_feeders(self, main) -> list[tuple[str, float, int]]:
         """(MECHB60, models.twister_consume_model) [(skill, uses a second, its maximum Whirlwind stages)] for the build's
         other groups whose selected skill makes a Whirlwind (models.WHIRL_SKILLS), at skill_use_rate (press choices)."""
@@ -8387,10 +8406,12 @@ class Assumptions:
             rally_mods, rally_notes = models.rallying_form_model(texts, *self.shifted_share(main))
             mods, notes = mods + rally_mods, notes + rally_notes
         support_rage = self.minion_rage_supports(main)  # (MECHB61, R58-4: Rage I-III on minion skills)
-        if support_rage or any(models.COMPANION_MARK_ONSLAUGHT.match(t.strip()) or models.COMPANION_RAGE_ON_HIT.match(t.strip())
-                               for t in texts):  # (MECHB60: the two companion Idol lines)
+        bond = any(models.COMPANION_KILL_ONSLAUGHT.match(t.strip()) for t in texts)  # (MECHB74: Bond of the Wolf)
+        if bond or support_rage or any(models.COMPANION_MARK_ONSLAUGHT.match(t.strip())
+                                       or models.COMPANION_RAGE_ON_HIT.match(t.strip())
+                                       for t in texts):  # (MECHB60: the two companion Idol lines)
             rune_mods, rune_notes = models.companion_runes_model(texts, *self.companion_rune_inputs(texts, main),
-                                                                 support_rage)
+                                                                 support_rage, self.companion_kills() if bond else None)
             mods, notes = mods + rune_mods, notes + rune_notes
         self.full_guard_mods = []  # (MECHC38: Guard up all fight, set by life_mana_income: the manager's ruling (ii))
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)

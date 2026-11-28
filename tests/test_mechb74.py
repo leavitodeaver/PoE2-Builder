@@ -122,3 +122,25 @@ def test_the_bridge_tells_spell_minions_from_attackers_and_pob_reads_the_archon_
                fields=[])
     less = mage_dps()
     assert before > 0 and more == pytest.approx(before * 1.1, rel=1e-3) and less == pytest.approx(before * 0.5, rel=1e-3)
+
+
+def test_bond_of_the_wolf_gives_companions_onslaught_from_their_share_of_the_add_kills():
+    """COV63's gap (8 builds): "Companions have 50% chance to gain Onslaught on Kill": up = 1 - exp(-0.5 x kills x 4 s),
+    the kills the preset's adds at the Companions' share of the damage; no adds (the default worst case): 0; a union with
+    the Onslaught already counted."""
+    import math
+
+    bond = "Companions have 50% chance to gain Onslaught on Kill"
+    wolf = [("Wolf", 1.0)]
+    mods, notes = models.companion_runes_model([bond], 0.0, "no Mark", 0.0, wolf, 100.0, None, (0.2, 0.5, "test"))
+    up = 1 - math.exp(-0.5 * 0.2 * 0.5 * 4)
+    assert mods == [models.line("Companions have 1% increased Skill Speed", 20 * up)] and notes[0]["value"] == round(up, 3)
+    assert "every add killed by a Companion: up" in notes[0]["basis"]
+    mods, notes = models.companion_runes_model([bond], 0.0, "no Mark", 0.0, wolf, 100.0, None, (0.0, 0.0, "no adds"))
+    assert mods == [] and "no adds to kill" in notes[0]["basis"]
+    half, _ = models.companion_runes_model([bond], 0.0, "no Mark", 0.5, wolf, 100.0, None, (0.2, 0.5, "test"))
+    assert half[0]["scale"] == pytest.approx(20 * up * 0.5, rel=1e-4)
+    both, _ = models.companion_runes_model([bond, "Companions gain Onslaught for 4 seconds on Hitting your Marked targets"],
+                                           0.5, "test", 0.0, wolf, 100.0, None, (0.2, 0.5, "test"))
+    assert both[1]["scale"] == pytest.approx(20 * 0.5 * (1 - up), rel=1e-4)  # (the Marked line unions with the kills' Onslaught)
+    assert models.companion_runes_model([bond], 0.0, "x", 0.0, [("Wolf", 0.0)], 100.0, None, (0.2, 0.5, "t"))[0] == []

@@ -15965,6 +15965,16 @@ COMPANION_MARK_ONSLAUGHT = re.compile(r"^Companions gain Onslaught for (\d+(?:\.
                                       r"targets$", re.I)
 COMPANION_RAGE_ON_HIT = re.compile(r"^Companions in your Presence gain (\d+(?:\.\d+)?) Rage on hit$", re.I)
 RAGE_MAXIMUM, RAGE_HELD, RAGE_LOST_PER_SECOND, RAGE_HIT_GAP = 30.0, 4.0, 5.0, 0.5  # (KeywordPopups Rage)
+# Bond of the Wolf (MECHB74; COV63's never-on line, 8 of NINJA1's builds): "Companions have 50% chance to gain Onslaught
+# on Kill" (passive 5191; PoB's ModCache 6982: a Companion MinionModifier under the minion's Condition KilledRecently,
+# which nothing sets, so 0). On a boss the Companions' kills are the preset's adds (bosses.kills_per_second, the stats'
+# AddKillsPerSecond: every add killed, as the other on-kill lines read it) at the Companions' share of the build's damage
+# (their minion DPS over Full DPS: who lands the killing blow taken as spread by damage, MEDIUM-LOW); the default worst
+# case has no adds: 0, said. Onslaught lasts 4 s (KeywordPopups Onslaught, "Unless specified"), kills taken as random:
+# up = 1 - exp(-chance x kills x 4), as "Companions have N% increased Skill Speed" at 20% x up, a union with the
+# Onslaught already counted. Row: every add killed by the Companions (the upper side).
+COMPANION_KILL_ONSLAUGHT = re.compile(r"^Companions have (\d+(?:\.\d+)?)% chance to gain Onslaught on Kill$", re.I)
+ONSLAUGHT_SECONDS = 4.0  # KeywordPopups Onslaught: "Unless specified, Onslaught lasts 4 seconds"
 
 
 def companion_rage(per_hit: float, rate: float, fight: float | None) -> tuple[float, str]:
@@ -15995,14 +16005,38 @@ RAGE_SUPPORT_STAT = "gain_x_rage_on_melee_hit"
 
 def companion_runes_model(texts: list[str], marked: float, how: str, others: float, companions: list[tuple[str, float]],
                           fight: float | None,
-                          support_rage: dict[str, tuple[float, float]] | None = None) -> tuple[list[dict], list[dict]]:
+                          support_rage: dict[str, tuple[float, float]] | None = None,
+                          kills: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for the two companion Idol lines (see above). `marked`, `how`: the boss's Marked share; `others`: the
     share of the fight Companions already have Onslaught; `companions`: (skill name, its hits a second);
-    `support_rage` (MECHB61): {minion skill: (Rage a melee hit from its Rage I-III support, its minions' hits a second)}."""
+    `support_rage` (MECHB61): {minion skill: (Rage a melee hit from its Rage I-III support, its minions' hits a second)};
+    `kills` (MECHB74, Bond of the Wolf): (the preset's add kills a second, the Companions' share of them, how)."""
     lines = [t.strip() for t in texts]
     mods: list[dict] = []
     notes: list[dict] = []
     hitting = [c for c in companions if c[1] > 0]
+    chance = sum(float(m.group(1)) for t in lines if (m := COMPANION_KILL_ONSLAUGHT.match(t))) / 100
+    if chance > 0:
+        adds, share, kills_how = kills or (0.0, 0.0, "no kill rate read")
+        def up_at(rate: float) -> float:
+            return 1 - math.exp(-min(chance, 1.0) * rate * ONSLAUGHT_SECONDS) if rate > 0 else 0.0
+        up, top = up_at(adds * share) if hitting else 0.0, up_at(adds) if hitting else 0.0
+        held = max(0.0, min(1.0, others))
+        speed = ONSLAUGHT_SKILL_SPEED * up * (1 - held)
+        if speed > 0:
+            mods.append(line("Companions have 1% increased Skill Speed", speed))
+        others = 1 - (1 - held) * (1 - up)  # (the Marked-target line below unions with it)
+        notes.append({"label": "Companions' Onslaught on Kill (Bond of the Wolf)*", "value": round(up, 3),
+                      "confidence": "MEDIUM-LOW",
+                      "basis": (f"{chance:.0%} chance a Companion kill, Onslaught {ONSLAUGHT_SECONDS:g} s (KeywordPopups); "
+                                + (f"the preset's {adds:.3f} add kills a second ({kills_how}) x the Companions' "
+                                   f"{share:.0%} of the build's damage (who kills taken as spread by damage, MEDIUM-LOW): "
+                                   f"up {up:.0%} of the fight, +{speed:.3g}% Skill Speed (Onslaught's "
+                                   f"{ONSLAUGHT_SKILL_SPEED:g}%, a union with {held:.0%} counted already; PoB applies "
+                                   f"none of it). Row, every add killed by a Companion: up {top:.0%}"
+                                   if adds > 0 and hitting else
+                                   ("no Companion hits" if not hitting else f"no adds to kill ({kills_how})") + ": 0")),
+                      "play": ("Let your Companions finish the boss's adds: they gain Onslaught" if up > 0 else "")})
     if any(COMPANION_MARK_ONSLAUGHT.match(t) for t in lines):
         share = max(0.0, min(1.0, marked)) if hitting else 0.0
         held = max(0.0, min(1.0, others))
