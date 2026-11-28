@@ -29,6 +29,7 @@ def test_the_kings_maze_refill_is_labelled_an_upper_side():
     king = bosses.gates("The King in the Mists")[0]
     assert king.seconds == 38.0
     assert "0.5.3" in king.confidence and "upper side" in king.confidence and "no-refill" in king.confidence
+    assert "few kills, mostly running" in king.confidence and "R70-13" in king.confidence  # (MECHB75)
 
 
 def test_archon_on_revive_holds_per_minion_with_its_recovery():

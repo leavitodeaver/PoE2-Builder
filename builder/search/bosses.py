@@ -1247,8 +1247,10 @@ GATES: dict[str, tuple[Gate, ...]] = {
                                    "Life (maxroll's Ritual guide, RESEARCH25 #147; the maze 31-42 s, ~38 s: ABSENT)",
                                    "the gate MEDIUM-HIGH, the maze's length MEDIUM-HIGH; the refill in it LOW-MEDIUM (an "
                                    "upper side: since 0.5.3 the King's followers in the maze \"aim to kill you as you try "
-                                   "to escape\", so the 38 s isn't idle; the Mana you spend on them and the Leech and "
-                                   "on-kill gains from them aren't read; the no-refill reading is the cost row's)",
+                                   "to escape\"; players head for the exit and fight only when forced, a strong build "
+                                   "killing the cultists in its path without stopping (RESEARCH70 R70-13): few kills, "
+                                   "mostly running, so the Mana spent and the Leech and on-kill gains in it are small and "
+                                   "not read; the no-refill reading is the cost row's)",
                                    0.25 / 1.75, 1 / 1.75),),
     "Olroth, Origin of the Fall": (Gate(1.0 / 1.7, None, "0% Life: he revives with ~70% Life (maxroll, updated after 0.5)",
                                         "MEDIUM; the revive's length UNVERIFIED (read as 0 s)", 0.0, 1 / 1.7),),
