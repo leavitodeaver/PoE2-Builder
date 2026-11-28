@@ -21,3 +21,25 @@
             "ledger/entries/models-mechb55.yaml (model-mechb55-flame-wall-projectiles)"]
   test_in_game: "Whether a wall that consumed an Infusion adds its Lightning to every projectile through it for its whole duration."
   status: proposed
+
+- id: model-gem53-sigil-of-power-mana-per-stage
+  title: "Sigil of Power's stage cost (50% of maximum Mana spent a stage) read by MECH-C's stage model (conditions.sigil_stages)"
+  kind: model
+  model: sigil_of_power_stages
+  stats: ["base_circle_of_power_mana_%_spend_per_upgrade"]
+  skill: [Sigil of Power]
+  confidence: MEDIUM
+  notes: >-
+    GEM53 (NINJA1 / GEM52's merged list: 6 real builds, "unclassified", unread; no number moves: a coverage entry
+    only). The game (SigilOfPowerPlayer's ConstantStats, 26650308): base_circle_of_power_mana_%_spend_per_upgrade 50 at
+    every level, "Gains a Stage when you Spend a total of 50% of your Maximum Mana while in Area" (poe2db
+    Sigil_of_Power). MECHC29 / MECHC64's conditions.sigil_stages reads it as SIGIL_MANA_SHARE 0.50 (a stage every
+    max(1 s, 50% of maximum Mana / the main skill's Mana spend a second), at most 4, over the Sigil's duration, x the
+    75% standing-in-it share). No other source changes it (checked: Mods Stat1-6 and PassiveSkills Stats for the stat
+    and its twin circle_of_power_mana_spend_per_upgrade: none; GrantedEffectStatSets: only SigilOfPowerPlayer (50) and
+    SacredGroundPlayer = Rite of Restoration (35, a defence Sigil, not this model); PoB ModParser: no reader; patch
+    notes grep "Sigil of Power": no hit, which is not evidence of absence), so the constant is the game's number.
+  sources: ["builder/search/conditions.py (SIGIL_MANA_SHARE, sigil_stages)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json (SigilOfPowerPlayer ConstantStats)"]
+  test_in_game: "Whether Mana spent by skills other than the main one (Spark, Archmage's extra cost) also counts toward a stage."
+  status: proposed
