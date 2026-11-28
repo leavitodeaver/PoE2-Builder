@@ -558,13 +558,21 @@ class Search:
         names += [self.skeleton.requires_unique] if self.skeleton.requires_unique else []  # (A42-7: the pair's unique)
         back = False
         put = []  # (what went back, for the problem line)
+        route = self.skeleton.requires_unique
         for name in dict.fromkeys(names):
             option = ctx.unique_option(name)
-            if name in worn or option is None or name in ctx.compiled.filters.forbidden_uniques:
+            # (SEARCHD4) the route unique counts as worn only when the worn copy's own lines carry the effect
+            wrong = next((s for s, o in build.equipped.items() if o is not None and o.name == name
+                          and not required_items.wears_route(ctx, name, o)), None) if name == route else None
+            if (name in worn and wrong is None) or option is None or name in ctx.compiled.filters.forbidden_uniques:
                 continue
             option = owned_option(option) if name in owned else option
             if option.type == "Jewel":
                 placed = self.place_required_jewel(name, option)
+            elif wrong is not None:  # (its slot is locked: the plain unique goes in that slot itself)
+                self.gear.put(wrong, option)
+                build.locked_slots.add(wrong)
+                placed = True
             else:
                 slot = self.gear.slot_for(option)
                 placed = slot is not None
@@ -834,6 +842,14 @@ class Search:
             option = ctx.unique_option(name)
             if option is not None and name in owned:
                 option = owned_option(option)  # (SEARCH36: the user owns it: price 0, as Gear.setup)
+            if held is not None and name == sk.requires_unique \
+                    and not required_items.wears_route(ctx, name, build.equipped[held]) and option is not None:
+                # (SEARCHD4) the code's copy lacks the route's line (a Runemastered Treefingers: Hollow Palm Technique):
+                # the plain unique, which carries it, goes in that slot instead
+                notes.append(f"replaced your code's {build.equipped[held].version or 'copy of'} {name} in {held}: its "
+                             f"lines don't carry {', '.join(required_items.route_passives(ctx, name))}, which this "
+                             "skeleton's weapons need")
+                self.gear.put(held, option)
             if held is None and option is not None and option.type == "Jewel":
                 continue  # (SEARCHD3: a passive-tree socket, ensure_required_items)
             slot = held or (self.gear.slot_for(option) if option else None)

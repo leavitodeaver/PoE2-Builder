@@ -83,17 +83,76 @@ def line_uniques(ctx, passive: str) -> list[str]:
     row using stat 18858 / 21132; PassiveSkills.json; PoB ModItemExclusive / ModCache / ModParser 2619 and every
     Uniques/*.lua line "in one hand" or exactly "Giant's Blood": these two alone. HandWrapsUniqueGiantsBlood1 is Hollow Palm
     Technique despite its id. Decree of Acuity carries neither line.)"""
-    from builder.search.rares import active_lines
-
     cache = ctx.__dict__.setdefault("_line_uniques", {})
+    if passive not in cache:
+        cache[passive] = sorted({u["name"] for u in ctx.data.uniques if gives_effect(ctx, passive, u["raw"])})
+    return cache[passive]
+
+
+def effect_lines(ctx, passive: str) -> set[str]:
+    """The lines that give a passive's effect on an item (line_uniques): its own stat lines and, for a keystone, its name."""
+    cache = ctx.__dict__.setdefault("_effect_lines", {})
     if passive not in cache:
         nodes = [n for n in ctx.data.tree["nodes"] if n.get("name") == passive]
         lines = {s.strip().lower() for n in nodes for s in n.get("stats") or []}
         if any(str(n.get("type", "")).lower() == "keystone" for n in nodes):
             lines.add(passive.strip().lower())
-        cache[passive] = sorted({u["name"] for u in ctx.data.uniques
-                                 if lines & {line.strip().lower() for line in active_lines(u["raw"])}}) if lines else []
+        cache[passive] = lines
     return cache[passive]
+
+
+def gives_effect(ctx, passive: str, raw: str) -> bool:
+    """Whether an item's ACTIVE lines (rares.active_lines: its selected variant and base variant) give the passive's
+    effect: a copy's own text, never its name. (SEARCHD4: Treefingers' Runemastered copy carries Hollow Palm Technique
+    instead of Giant's Blood: poe2db's Treefingers page, mod HandWrapsUniqueGiantsBlood1 = stat
+    keystone_hollow_palm_technique in game 26650308.)"""
+    from builder.search.rares import active_lines
+
+    lines = effect_lines(ctx, passive)
+    return bool(lines) and bool(lines & {line.strip().lower() for line in active_lines(raw)})
+
+
+def route_passives(ctx, name: str) -> list[str]:
+    """The off-hand rules' passives (game_rules.yaml off_hand.passive_exceptions) a unique stands in for (line_uniques)."""
+    from builder.search.skeletons import game_rules
+
+    return [p for p in dict.fromkeys(r["passive"] for r in game_rules().passive_exceptions) if name in line_uniques(ctx, p)]
+
+
+# (SEARCHD4) Copies whose GAME lines differ from PoB's text for a route's effect. PoB's Treefingers lists "Base Variant:
+# Runemastered" with no {base:} tag on "Giant's Blood", so PoB's copy keeps the keystone; the game's Runemastered Riveted
+# Mitts (FourGlovesStr2VerisiumUnique1) carry HandWrapsUniqueGiantsBlood1, whose stat is keystone_hollow_palm_technique
+# ("Hollow Palm Technique"), beside the rest of Treefingers' lines re-made (HandWrapsUniqueAddedPhysicalDamage4,
+# IncreasedAttackSpeed7, StunDamageIncrease2, Strength47), and poe2db's current Treefingers page shows the Runemastered
+# copy with Hollow Palm Technique, not Giant's Blood. The game files don't link a unique to its mods, so the match is
+# by those mod ids and poe2db (two sources), not a table join. {(unique, copy version): (passive it lacks, why)}
+COPY_LACKS = {("Treefingers", "Runemastered"): ("Giant's Blood", "its Runemastered copy carries Hollow Palm Technique "
+                                                "instead (poe2db; game mod HandWrapsUniqueGiantsBlood1)")}
+
+
+def copy_version(option) -> str | None:
+    """A worn copy's version ("Runeforged" / "Runemastered"): its ItemOption.version, else its base's prefix (a pasted
+    code's item carries only its base name)."""
+    version = (getattr(option, "version", None) or "").split(",")[0].strip()
+    if version:
+        return version
+    base = getattr(option, "base", None) or ""
+    return next((v for v in ("Runemastered", "Runeforged") if base.startswith(v + " ")), None)
+
+
+def copy_lacks(name: str, option, passive: str) -> str | None:
+    """Why this copy of a unique lacks the passive's effect though PoB's text has it (COPY_LACKS), else None."""
+    found = COPY_LACKS.get((name, copy_version(option)))
+    return found[1] if found and found[0] == passive else None
+
+
+def wears_route(ctx, name: str, option) -> bool:
+    """(SEARCHD4) A worn item is the skeleton's route unique only if it is that unique AND its own lines carry the effect
+    the route stands for (a same-named copy whose variant lacks the line doesn't hold the pair)."""
+    if option is None or option.name != name:
+        return False
+    passives = route_passives(ctx, name)
+    return not passives or any(gives_effect(ctx, p, option.raw) and not copy_lacks(name, option, p) for p in passives)
 
 
 def can_wear(ctx, name: str) -> bool:
