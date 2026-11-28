@@ -78,3 +78,13 @@ def test_cov64_gem52_readers_hold_the_game_values():
     # the loss a hit moves the Affinity walk: a bigger loss holds less Affinity
     assert conditions.affinity_steady(0.5, 6, 3) > conditions.affinity_steady(0.5, 6, 6)
 
+
+def test_cov64_blessing_of_the_moon_is_marked_and_read():
+    line = "8% increased Skill Effect Duration per Enemy you've Frozen in the last 8 seconds, up to 40%"
+    assert model_entry(line).id == "model-read-cov64-blessing-of-the-moon"
+    assert coverage.ignored_line_status(line, True)[0] == "model"
+    # the reader: nothing without the line; with it, 0 and a note without a Freeze, a Duration INC with one
+    assert models.frozen_count_duration_mods([], (0.2, "x")) == ([], [])
+    assert models.frozen_count_duration_mods([line], (0.0, "x"))[0] == []
+    mods, _ = models.frozen_count_duration_mods([line], (0.2, "x"))
+    assert mods and mods[0]["name"] == "Duration" and abs(mods[0]["value"] - 8.0) < 1e-6

@@ -141,3 +141,19 @@
   sources: ["builder/search/conditions.py (INFUSED_MAKERS, IGNITED_GROUND_MAKERS)"]
   status: proposed
 
+# TRAIN 157's reader (MECH117), marked once on main (COV43's rule).
+- id: model-read-cov64-blessing-of-the-moon
+  title: "Blessing of the Moon, Skill Effect Duration per enemy Frozen in the last 8 seconds (models.frozen_count_duration_mods)"
+  kind: pob_gap
+  model: skill_models
+  match: "^(\\d+(?:\\.\\d+)?)% increased Skill Effect Duration per Enemy you've Frozen in the last (\\d+(?:\\.\\d+)?) seconds, up to (\\d+(?:\\.\\d+)?)%$"
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    Checked in the code (MECH117, 34d4682e on main, TRAIN 157; models.py ~18703-18735, assumptions.py ~6688): models.FROZEN_COUNT_DURATION over the build's lines in
+    frozen_count_duration_mods (called from Assumptions with build.freeze_rate, the build's Freeze buildup on the boss
+    that Conditions publishes): +min(8% x min(1, 8 s x Freezes a second), 40%) increased Duration into the hand mods
+    (one enemy counted once, MEDIUM; each Freeze counted is the UNVERIFIED row); 0 with a note when nothing Freezes the
+    boss. Drafted by COV63 (scratch/cov63/items-cov63-moon.yaml), checked against the landed code by COV64. PoB parses only the 8% (ModCache keeps the rest as text) and so applies none (COV62's POE2T6970). A link only.
+  sources: ["builder/search/models.py (FROZEN_COUNT_DURATION, frozen_count_duration_mods)"]
+  status: proposed
