@@ -234,3 +234,19 @@ def test_the_trade_floor_reading_is_a_row_not_the_price(engine, monkeypatch):
     assert out.price == pytest.approx((2.0 + 0.02) / (CORRUPT_ENCHANT_SHARE / 9) + runes)  # (the tries cost)
     assert "made by Vaal Orb tries" in out.craft_route[-1]
     assert "a row only, not the price" in out.craft_route[-1] and "1828 listed" in out.craft_route[-1]
+
+
+# Serle's Grit's "Maximum Quality is 40%" (RESEARCH70 R70-10, the manager 28 Nov 01:50) -------------------------------
+
+def test_a_unique_whose_own_line_raises_the_quality_cap_is_offered_at_that_quality(ctx):
+    grit = next(u for u in ctx.data.uniques if u["name"] == "Serle's Grit")
+    lines = grit["raw"].splitlines()
+    out = ctx._with_quality("Serle's Grit", lines)
+    quality = [l for l in out if l.startswith("Quality:")]
+    assert quality == ["Quality: 40"]
+    assert out.index("Quality: 40") > out.index("{base:2}Runeforged Kalguuran Forgehammer")  # (after the base lines)
+    assert ctx._with_quality("Serle's Grit", lines + ["Corrupted"]) == lines + ["Corrupted"]  # (a Corrupted one keeps its own)
+    other = next(u for u in ctx.data.uniques if u.get("type") == "One Hand Mace" and "Maximum Quality" not in u["raw"])
+    assert ctx._with_quality(other["name"], other["raw"].splitlines()) == ctx._with_quality(
+        other["name"], other["raw"].splitlines())  # (unchanged rule for the rest)
+    assert not any(l == "Quality: 40" for l in ctx._with_quality(other["name"], other["raw"].splitlines()))

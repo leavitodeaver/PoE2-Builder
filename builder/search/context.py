@@ -625,6 +625,18 @@ class Context:
 
         kind, base = self._unique_types.get(name, ("", ""))
         bare = [re.sub(r"^(?:\{[^}]*\})*", "", l).strip() for l in lines]
+        # (SEARCHC8; RESEARCH70 R70-10, MEDIUM-HIGH, the manager 28 Nov 01:50) a "Maximum Quality is N%" line (game stat
+        # local_maximum_quality_is_%: Serle's Grit 40) replaces the 20% cap that quality currency fills to (0.3.0: "Quality
+        # currency still cannot apply more than 20% Quality"; Breach Rings listed at 40-75% show currency filling past
+        # 20 on the same stat): the uncorrupted unique is offered at Quality N, filled by Whetstones (~500 gold each, so
+        # no divine price is added; per-Whetstone amount UNVERIFIED, not needed). PoB scores weapon quality above 20 (COV64)
+        cap = max((int(m.group(1)) for b in bare if (m := MAXIMUM_QUALITY_IS.match(b))), default=0)
+        if kind in QUALITY_TYPES and cap > QUALITY and "Corrupted" not in bare:
+            kept = [l for l, b in zip(lines, bare) if not b.startswith("Quality:")]
+            at = max((i for i, b in enumerate([x for x, l in zip(bare, lines) if not x.startswith("Quality:")][:20])
+                      if base and b.endswith(base)), default=None)
+            if at is not None:
+                return kept[:at + 1] + [f"Quality: {cap}"] + kept[at + 1:]
         if kind not in QUALITY_TYPES or any(b.startswith("Quality:") or b == "Corrupted" for b in bare):
             return lines
         at = max((i for i, b in enumerate(bare[:20]) if base and b.endswith(base)), default=None)
@@ -920,6 +932,9 @@ def make_payload(request: BuildRequest, prices=None) -> dict:
         # (SEARCHC8) corruption-enchant premiums from the trade job (builder/report/enchant_prices.py); {} until it ran
         "corrupt_enchant_prices": corrupt_enchant_prices(league),
     }
+
+
+MAXIMUM_QUALITY_IS = re.compile(r"^Maximum Quality is (\d+)%$")  # (SEARCHC8, R70-10)
 
 
 def corrupt_enchant_prices(league: str | None) -> dict:

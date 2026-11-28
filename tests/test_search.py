@@ -2283,8 +2283,12 @@ def test_uncorrupted_uniques_of_quality_types_say_quality_20():
     from builder.search.rares import QUALITY_TYPES
 
     ctx = context(main_skill="Spark")
-    uniques = [u for u in ctx.data.uniques if u["type"] in QUALITY_TYPES]
+    # (SEARCHC8, R70-10) a unique whose own "Maximum Quality is N%" line raises the cap says Quality N instead (Serle's
+    # Grit: 40; test_searchc8_corrupt_enchant's quality-cap test)
+    raised = [u for u in ctx.data.uniques if u["type"] in QUALITY_TYPES and "Maximum Quality is" in u["raw"]]
+    uniques = [u for u in ctx.data.uniques if u["type"] in QUALITY_TYPES and u not in raised]
     assert uniques and all(ctx.corrected_raw(u["name"], u["raw"]).split("\n").count("Quality: 20") == 1 for u in uniques)
+    assert raised and all("Quality: 20" not in ctx.corrected_raw(u["name"], u["raw"]).split("\n") for u in raised)
     bare = next(u for u in uniques if "Quality:" not in u["raw"])
     lines = ctx.corrected_raw(bare["name"], bare["raw"]).split("\n")
     assert lines[lines.index("Quality: 20") - 1].endswith(bare["base"])

@@ -2412,7 +2412,7 @@ class Gear:
             market_note = (f"a row only, not the price: the enchant's trade premium at the cheap end is {row['premium']:.3g} "
                            f"div (median of the 5 cheapest Corrupted rares of the class with it, {enchanted.get('listed')} "
                            f"listed, {enchanted.get('price'):.3g} div, vs without it, {plain.get('listed')} listed, "
-                           f"{plain.get('price'):.3g} div: junk affixes, LOW); a copy with this item's affixes and the "
+                           f"{plain.get('price'):.3g} div: cheapest listings, not package-matched, junk affixes, LOW); a copy with this item's affixes and the "
                            f"enchant may ask far more")
         how = "made by Vaal Orb tries"
         note = (f"{CORRUPT_ENCHANT_ROUTE}: {' / '.join(lines)} (rolled at the middle of its range, MEDIUM), priced as "
