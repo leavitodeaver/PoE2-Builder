@@ -66,3 +66,110 @@ def test_lines_reach_only_the_main_skills_kind():
     assert flasks.damage_flasks(warrior, [], main_types={"Spell"}) == []  # (Rage: Attack damage only)
     assert flasks.damage_flasks(warrior, ["Gain 8 Rage when you use a Life Flask"], main_types={"Spell"}) == []
     assert len(flasks.damage_flasks(warrior, [], main_types={"Attack"})) == 1
+
+
+def test_charge_lapse_reads_the_phase_gates_once_never_with_absent_too():
+    """MECHC71 (the manager 27 Nov 14:21; MECH-B's bosses.transitions): a preset with gates reads its transitions, once a
+    fight each; its ABSENT entry holds the same breaks and is not read as well. Without gates: ABSENT as before."""
+    import pytest
+
+    from builder.search import bosses, conditions
+
+    events, every, source = conditions.lapse_events("Arbiter of Ash")
+    assert [t for t, _ in events] == [9.0] and every is None and "transitions" in source
+    # the worst case's own field: the longest pause among the named presets (never its own gate: the ruling below)
+    (pause,), w_every, w_source = conditions.lapse_events(bosses.WORST)
+    longest = max(t for n in conditions.lapse_presets() for t, _ in conditions.lapse_events(n)[0] if t)
+    assert pause[0] == longest >= 38.0 and w_every is None and "longest pause" in w_source
+    z_events, z_every, z_source = conditions.lapse_events("Zarokh, the Temporal")
+    assert z_every == (50.0, 70.0) and z_source == "bosses.absent" and z_events == bosses.ABSENT["Zarokh, the Temporal"][0]
+    # the King: one 38 s maze a fight, not two (its ABSENT entry is the same break)
+    king, how = conditions.charge_lapse({"_boss": "The King in the Mists", "_fight_on": 30.0}, 3.0, 1.5, 15.0)
+    assert king == pytest.approx(3.0 - 3.0 * 3.0 / (2 * 1.5) / 30.0) and "transitions" in how and "once a fight" in how
+    # the Arbiter's 9 s gate drops an 8 s charge every time; the worst case reads it too, no stand-in said
+    arb, how = conditions.charge_lapse({"_boss": "Arbiter of Ash", "_fight_on": 30.0}, 3.0, 1.5, 8.0)
+    assert arb == pytest.approx(3.0 - 3.0 * 3.0 / (2 * 1.5) / 30.0) and "9 s" in how
+    # against a 15 s duration the 9 s gate rarely catches every charge (e^(-1.5 x 6) < 0.1%): nothing drops
+    held, how = conditions.charge_lapse({"_boss": "Arbiter of Ash", "_fight_on": 30.0}, 3.0, 1.5, 15.0)
+    assert held == 3.0 and "no lapse against" in how
+    # the worst case reads the harshest preset (the King's 38 s maze drops a 15 s charge), not the Arbiter's gate
+    worst, how = conditions.charge_lapse({"_fight_on": 30.0}, 3.0, 1.5, 15.0)
+    assert worst == pytest.approx(king) and "harshest preset's" in how
+    # Olroth's revive has no length: nothing drops (said)
+    olroth, how = conditions.charge_lapse({"_boss": "Olroth, Origin of the Fall", "_fight_on": 30.0}, 3.0, 1.5, 8.0)
+    assert olroth == 3.0 and "unknown length" in how
+
+
+def test_the_worst_case_lapse_never_reads_its_own_gate(monkeypatch):
+    """THE MANAGER'S RULING (27 Nov 21:33, from MECHB74): the default boss takes EACH effect at its worst. MECH-B's A42-1
+    makes the worst case's gate a 0 s pause (the refill's worst); the lapse reads the longest pause among the presets'
+    gates instead, whatever bosses.GATES[WORST] holds."""
+    import pytest
+
+    from builder.search import bosses, conditions
+
+    stats = {"_fight_on": 30.0}
+    before = conditions.charge_lapse(stats, 3.0, 1.5, 15.0)
+    before_field = conditions.lapse_events(bosses.WORST)
+    zero = tuple(g._replace(seconds=0.0) for g in bosses.GATES[bosses.WORST])
+    monkeypatch.setitem(bosses.GATES, bosses.WORST, zero)
+    assert bosses.transitions(bosses.WORST) and all(t == 0.0 for t, _ in bosses.transitions(bosses.WORST))
+    assert conditions.lapse_events(bosses.WORST) == before_field
+    after = conditions.charge_lapse(stats, 3.0, 1.5, 15.0)
+    assert after == before and after[0] < 3.0
+    king, _ = conditions.charge_lapse({**stats, "_boss": "The King in the Mists"}, 3.0, 1.5, 15.0)
+    assert after[0] <= king + 1e-9
+    monkeypatch.setattr(conditions, "WORST_LAPSE", False)  # (MECHC69's reading: no lapse for the worst case)
+    assert conditions.charge_lapse(stats, 3.0, 1.5, 15.0) == (3.0, "")
+
+
+def test_without_the_gate_reading_the_worst_case_takes_the_stand_in(monkeypatch):
+    import pytest
+
+    from builder.search import conditions
+
+    monkeypatch.setattr(conditions, "GATE_LAPSE", False)
+    held, how = conditions.charge_lapse({"_fight_on": 30.0}, 3.0, 1.5, 15.0)
+    assert held == pytest.approx(3.0 - 3.0 * 3.0 / (2 * 1.5) / 30.0) and "harshest preset's" in how
+
+
+def test_maelstrom_pulses_count_every_skills_mana_spend():
+    """MECHC71 (the manager 27 Nov 15:59, item 3; POE2T5301: 2b75b's main skill costs no Mana, so its pulses read 0):
+    "Mana spent in those seconds" is every skill's, so the other groups' spend adds to the main skill's."""
+    import pytest
+
+    from builder.search import models
+
+    line = ("Every 3 seconds during Effect, deal 100% of Mana spent in those seconds as Chaos Damage to Enemies within "
+            "3 metres")
+    lines = [{"source": "item:Flask 2", "text": line}]
+    alone, _ = models.maelstrom_model(lines, {"ManaPerSecondCost": 0.0})
+    both, notes = models.maelstrom_model(lines, {"ManaPerSecondCost": 10.0}, side=(25.0, "Cry 25 Mana x 1/s"))
+    assert alone == 0.0 and both == pytest.approx(35.0)
+    assert "other skills 25.0 Mana/s" in notes[0]["basis"] and "35.0 Mana/s in all" in notes[0]["basis"]
+    (inp,) = models.maelstrom_inputs(lines, both, side=25.0)
+    assert inp["fn"] == "maelstrom" and inp["args"]["side"] == 25.0
+
+
+def test_side_mana_spend_sums_the_other_groups_costs_at_their_rates():
+    import pytest
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+
+    groups = [{"index": 1, "gems": [{"name": "Main", "support": False}]},
+              {"index": 2, "gems": [{"name": "Cry", "support": False}]},
+              {"index": 3, "gems": [{"name": "Aura", "support": False}]},
+              {"index": 4, "enabled": False, "gems": [{"name": "Off", "support": False}]}]
+    asked = []
+
+    def call(name, **kw):
+        asked.append(kw.get("indices"))
+        return {"rates": [{"index": 2, "name": "Cry", "manaCost": 30.0, "cooldown": 6.0},
+                          {"index": 3, "name": "Aura", "manaCost": 0.0}]}
+
+    build = SimpleNamespace(main_group=lambda: groups[0], groups=lambda: groups, call=call)
+    total, how = assumptions.side_mana_spend(build)
+    assert asked == [[2, 3]] and total == pytest.approx(30.0 / 6.0) and "Cry 30.0 Mana" in how
+    none = SimpleNamespace(main_group=lambda: groups[0], groups=lambda: groups[:1], call=call)
+    assert assumptions.side_mana_spend(none) == (0.0, "")

@@ -6441,8 +6441,12 @@ class Assumptions:
         hollow_mods, hollow_notes = models.hollow_model(found, stats, [e["text"] for e in source_lines], main,
                                                         conditions_mod.inhibited_skills(build.groups()))  # (MECHB51)
         hand_mods, hand_notes = hand_mods + hollow_mods, hand_notes + hollow_notes
-        pulse, pulse_notes = models.maelstrom_model(source_lines, stats) if models.MAELSTROM_ENTRY not in forbidden else (0.0, [])
-        hand_mods += models.maelstrom_inputs(source_lines, pulse) if pulse_notes else []
+        side_spend = (side_mana_spend(build) if models.MAELSTROM_ENTRY not in forbidden and any(
+            models.MAELSTROM.match(e["text"].strip()) for e in source_lines if e["source"].startswith("item:Flask"))
+            else (0.0, ""))  # (MECHC71: SIDE_MANA's note; read only with a Melting Maelstrom equipped)
+        pulse, pulse_notes = (models.maelstrom_model(source_lines, stats, side=side_spend)
+                              if models.MAELSTROM_ENTRY not in forbidden else (0.0, []))
+        hand_mods += models.maelstrom_inputs(source_lines, pulse, side=side_spend[0]) if pulse_notes else []
         hunt, hunt_mods, hunt_notes = eternal_hunt(build, main)  # (MECHB20: the Azmerian Wolf's Command, an added source)
         hand_mods, hand_notes = hand_mods + hunt_mods, hand_notes + hunt_notes
         raven, raven_mods, raven_notes = mist_raven(build, main)  # (MECHB44: the Mist Raven's Command, an added source)
@@ -15357,3 +15361,39 @@ def non_spell_presses(build, skills: list[dict], main: str | None) -> tuple[floa
             total += each
             named.append(f"{', '.join(groups.get(row.get('index'), []))} {each:.3f}/s, {why}")
     return total, "; ".join(named)
+
+
+# (MECHC71; the manager 27 Nov 15:59, item 3; POE2T5301's finding, a small UNDERCOUNT) Melting Maelstrom deals "100% of
+# Mana spent in those seconds as Chaos Damage": every skill's costs, not only the main skill's (models.maelstrom_model
+# read PoB's ManaPerSecondCost alone: 0 on 2b75b, whose main skill costs no Mana). The other enabled groups' active skills
+# add their Mana cost a use x their uses a second (conditions.skill_use_rate: their cooldown, their duration, the search's
+# chosen press rate, else 0, labelled LOW: no source, 0). A Persistent skill reserves rather than spends (PoB's ManaCost
+# 0). MEDIUM: PoB's ManaCost of each group as that group's main skill. A skill a Meta gem triggers PAYS its own Mana cost
+# (RESEARCH70 R70-12, MEDIUM-HIGH, research/meta-triggered-mana-cost-r70.md: 0.2.1 had to waive it for Thundergod's Wrath
+# alone; the game text counts Mana "to Use or Trigger a Skill"; 0.5.0's "now cost 0 Mana" covers costless GRANTED
+# triggers only), so PoB's cost counts for those too; the costless exceptions R70-12 names (Thundergod's Wrath, Temper
+# Weapon / Combust, His Winnowing Flame) read PoB's cost as it stands. Their uses a second are skill_use_rate's reading
+# of the group (cooldown / duration / the search's rate), not the Meta's Energy rate: where that reads 0 the spend is an
+# UNDERCOUNT (labelled through skill_use_rate's LOW note).
+SIDE_MANA = "the other groups' Mana costs x their use rates"
+
+
+def side_mana_spend(build: Build) -> tuple[float, str]:
+    """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note."""
+    main = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    main_index = (main or {}).get("index")
+    indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
+                      and any(n.get("enabled", True) and not n.get("support") for n in g.get("gems") or [])})
+    if not indices:
+        return 0.0, ""
+    total, parts = 0.0, []
+    for rate in build.call("useRates", indices=indices)["rates"]:
+        cost = number(rate.get("manaCost"))
+        if cost <= 0:
+            continue
+        each, why, _low = conditions_mod.skill_use_rate(rate)
+        if each <= 0:
+            continue
+        total += cost * each
+        parts.append(f"{rate.get('name')} {cost:,.1f} Mana x {each:.3g}/s on {why}")
+    return total, "; ".join(parts)

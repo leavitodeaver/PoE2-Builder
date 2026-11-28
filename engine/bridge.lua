@@ -1384,9 +1384,10 @@ function DERIVED.manaSpent(out, a)
 end
 
 -- Melting Maelstrom (models.maelstrom_model): added boss DPS, not a modifier (reported as
--- LedgerAddedDPS, which the objective adds)
+-- LedgerAddedDPS, which the objective adds). (MECHC71) a.side: the build's other skills' Mana a second, the resolve's
+-- (assumptions.side_mana_spend), added to the what-if's own main-skill spend
 function DERIVED.maelstrom(out, a)
-	return math.floor(num(out.ManaPerSecondCost) * (a.share or 1) * (1 - (a.chaosResist or 0) / 100) * 100 + 0.5)
+	return math.floor((num(out.ManaPerSecondCost) + (a.side or 0)) * (a.share or 1) * (1 - (a.chaosResist or 0) / 100) * 100 + 0.5)
 end
 
 -- Damage computed outside PoB's main skill (models.added_input, MECHB20: Thorns, Eternal Hunt), in hundredths of DPS:

@@ -14445,19 +14445,25 @@ MAELSTROM = re.compile(r"^Every 3 seconds during Effect, deal (\d+)% of Mana spe
 MAELSTROM_ENTRY = "melting-maelstrom-pulse"
 
 
-def maelstrom_model(lines: list[dict], stats: dict, enemy_chaos_resist: float = 0.0) -> tuple[float, list[dict]]:
-    """(added boss DPS, notes) for a Melting Maelstrom in an active flask slot."""
+def maelstrom_model(lines: list[dict], stats: dict, enemy_chaos_resist: float = 0.0,
+                    side: tuple[float, str] = (0.0, "")) -> tuple[float, list[dict]]:
+    """(added boss DPS, notes) for a Melting Maelstrom in an active flask slot. `side`: (Mana a second the build's other
+    skills spend, how; assumptions.side_mana_spend), added to the main skill's: the line's "Mana spent in those seconds"
+    is every skill's (MECHC71)."""
     for entry in lines:
         m = MAELSTROM.match(entry["text"].strip()) if entry["source"].startswith("item:Flask") else None
         if not m:
             continue
         share = int(m.group(1)) / 100
-        spend = number(stats.get("ManaPerSecondCost"))
+        main_spend, other = number(stats.get("ManaPerSecondCost")), max(number(side[0]), 0.0)
+        spend = main_spend + other
         dps = spend * share * (1 - enemy_chaos_resist / 100)
         return dps, [{
             "label": "Melting Maelstrom's pulses (added to the boss DPS)",
             "value": round(dps, 1),
-            "basis": f"every 3 s, {share:.0%} of the Mana spent in those 3 s as Chaos damage: the main skill spends {spend:,.1f} Mana/s; "
+            "basis": f"every 3 s, {share:.0%} of the Mana spent in those 3 s as Chaos damage: the main skill spends {main_spend:,.1f} Mana/s"
+                     + (f", the build's other skills {other:,.1f} Mana/s ({side[1]}; MEDIUM)" if other > 0 else "")
+                     + f" ({spend:,.1f} Mana/s in all); "
                      f"boss chaos resistance {enemy_chaos_resist:g}% (PoB's boss preset). Assumed: not scaled by your damage "
                      "modifiers and no crits (no source says), the boss within 3 metres, the flask's effect up while the search has "
                      "the flask on. When the effect ends it deals 25% of your current Mana to you as Chaos damage (not counted in "
@@ -14467,12 +14473,15 @@ def maelstrom_model(lines: list[dict], stats: dict, enemy_chaos_resist: float = 
     return 0.0, []
 
 
-def maelstrom_inputs(lines: list[dict], dps: float, enemy_chaos_resist: float = 0.0) -> list[dict]:
+def maelstrom_inputs(lines: list[dict], dps: float, enemy_chaos_resist: float = 0.0, side: float = 0.0) -> list[dict]:
     """The pulses as the bridge works them out again for each what-if (its LedgerAddedDPS, in hundredths)."""
     for entry in lines:
         m = MAELSTROM.match(entry["text"].strip()) if entry["source"].startswith("item:Flask") else None
         if m:
-            return [derived("Maelstrom", "maelstrom", dps * 100, share=int(m.group(1)) / 100, chaosResist=enemy_chaos_resist)]
+            extra = {"side": float(side)} if side > 0 else {}  # (MECHC71: the other skills' Mana a second, fixed per
+            # resolve; left out at 0, the bridge's a.side or 0)
+            return [derived("Maelstrom", "maelstrom", dps * 100, share=int(m.group(1)) / 100, chaosResist=enemy_chaos_resist,
+                            **extra)]
     return []
 
 
