@@ -20301,6 +20301,50 @@ ANCESTRAL_CRY_PER_CHARGE = 50.0  # ancestral_cry_duration_+%_final_per_removable
 KAOM_CONVERT_TO_FIRE = 100.0
 
 
+# Ball Lightning's time on the boss (MECHB75; MECHB73's scoping; RESEARCH70 R70-3a, research/ball-lightning-swarm-coc-
+# demise-r70.md): PoB scores the main "Ball Lightning" set at hitTimeOverride = ball_lightning_base_hit_frequency_ms 200
+# (act_int.lua BallLightningPlayer: 5 hits a second whatever the cast rate, as if one ball always sat on the boss). In the
+# game each cast's ball travels at 4 m/s (poe2db, MEDIUM-HIGH) and discharges a bolt every 0.2 s at enemies within its
+# 1.8 m (game files; PoB's AreaOfEffectRadius with the build's area modifiers), each ball on its own timer (R70-3a,
+# MEDIUM): a ball aimed through the boss's centre is in reach for 2 x (radius + the boss's hit radius) / speed seconds
+# (speed: 4 m/s x PoB's ProjectileSpeedMod), so the balls in reach at once are the casts a second x that time, and the
+# hit rate is that many x 5 a second (set as the group's hitTimeOverride, after PoB's own: each hit's size unchanged).
+# Its lifetime is hidden (UNVERIFIED): not capped (an OVERCOUNT where it dies before crossing). The Fire-Infused set (an
+# explosion) and the Ignited Ground set aren't changed. Rows: a ball passing off-centre (the mean chord, x pi / 4).
+BALL_LIGHTNING = "Ball Lightning"
+BALL_LIGHTNING_SPEED = 4.0  # m/s (poe2db; R70-3a)
+BALL_LIGHTNING_HIT = 0.2  # s, ball_lightning_base_hit_frequency_ms 200
+BALL_LIGHTNING_RADIUS = 1.8  # m, active_skill_base_area_of_effect_radius 18 (used when PoB's radius isn't read)
+
+
+def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float,
+                         boss_how: str) -> tuple[list[dict], list[dict]]:
+    """(MECHB75) Ball Lightning's hits on the boss from its balls' time in reach (above): the main skill's group's
+    hitTimeOverride, and a note."""
+    if main is None or main.name != BALL_LIGHTNING or main.group is None or (main.stat_set or BALL_LIGHTNING) != BALL_LIGHTNING:
+        return [], []
+    casts = number(stats.get("Speed"))
+    if casts <= 0:
+        return [], []
+    radius = number(stats.get("AreaOfEffectRadius")) / 10 or BALL_LIGHTNING_RADIUS
+    speed = BALL_LIGHTNING_SPEED * (number(stats.get("ProjectileSpeedMod")) or 1.0)
+    reach = 2 * (radius + max(boss_radius, 0.0)) / speed
+    balls = casts * reach
+    if balls <= 0:
+        return [], []
+    hit_time = BALL_LIGHTNING_HIT / balls
+    off = balls * math.pi / 4
+    note = {"label": "Ball Lightning: its balls' time on the boss*", "value": f"x{balls:.3f}", "confidence": "MEDIUM-LOW",
+            "basis": (f"{casts:.2f} casts a second x {reach:.2f} s in reach (2 x ({radius:.2f} m bolt range + {boss_how}) / "
+                      f"{speed:.2f} m/s, the ball aimed through the boss's centre; R70-3a: 4 m/s, a bolt every 0.2 s, each "
+                      f"ball its own timer) = {balls:.2f} balls on the boss at once, against PoB's one: {5 * balls:.2f} "
+                      f"hits a second for PoB's 5. Lifetime UNVERIFIED, not capped (an overcount where a ball dies before "
+                      f"crossing). Row, an off-centre pass (the mean chord): x{off:.3f}"),
+            "play": "Cast Ball Lightning straight through the boss so each ball crosses its whole reach"}
+    return [{"kind": "SkillData", "skill": main.name, "group": main.group, "key": "hitTimeOverride",
+             "value": _round(hit_time)}], [note]
+
+
 def kaom_conversion(main: Skill, embodied: float) -> tuple[list[dict], str]:
     """(MECHB75) The Kaom embodiment's Physical to Fire conversion on the main attack at the embodied share (above)."""
     if embodied <= 0:

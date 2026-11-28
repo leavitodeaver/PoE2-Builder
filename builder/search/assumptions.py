@@ -4898,6 +4898,13 @@ class Assumptions:
         squall_mods, squall_notes = models.lord_squall_model(texts, found, main, stats)  # (MECHB74, R70-4)
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
         squall_mods, squall_notes = squall_mods + natural_mods, squall_notes + natural_notes
+        if main is not None and main.name == models.BALL_LIGHTNING:  # (MECHB75, R70-3a: the balls' time on the boss)
+            from builder.search import bosses
+            boss = getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
+            ball_mods, ball_notes = models.ball_lightning_model(
+                main, {**stats, **build.call("stats", fields=["Speed", "AreaOfEffectRadius", "ProjectileSpeedMod"])},
+                *bosses.hit_radius({"_boss": boss}))
+            squall_mods, squall_notes = squall_mods + ball_mods, squall_notes + ball_notes
         defiler_mods, defiler_notes = (defiler_mods + giant_mods + squall_mods,
                                        defiler_notes + giant_notes + squall_notes)
         storm_groups = {**storm_groups, **valako_groups}

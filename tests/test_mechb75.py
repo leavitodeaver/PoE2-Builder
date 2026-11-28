@@ -108,3 +108,39 @@ def test_use_rates_leaves_a_supports_buff_duration_out_of_the_skills_own(engine)
     build.call("setConfig", vars={"conditionFrozenEnemyRecently": False}, fields=[])
     row = next(r for r in build.call("useRates", indices=[index])["rates"])
     assert row.get("duration") is None and row.get("buffDuration") is None, row
+
+
+def test_ball_lightning_hits_the_boss_for_its_balls_time_in_reach():
+    """R70-3a (MECHB75): balls on the boss at once = casts/s x 2 (bolt range + boss radius) / (4 m/s x projectile
+    speed); the group's hit time 0.2 s / that; only the main "Ball Lightning" set; no casts, nothing."""
+    ball = models.Skill(models.BALL_LIGHTNING, group=2, spell=True)
+    stats = {"Speed": 1.5, "AreaOfEffectRadius": 18, "ProjectileSpeedMod": 1.0}
+    mods, notes = models.ball_lightning_model(ball, stats, 1.0, "the boss's 1 m")
+    balls = 1.5 * 2 * (1.8 + 1.0) / 4.0
+    assert mods == [{"kind": "SkillData", "skill": "Ball Lightning", "group": 2, "key": "hitTimeOverride",
+                     "value": pytest.approx(0.2 / balls, abs=1e-4)}]
+    assert notes[0]["value"] == f"x{balls:.3f}" and "UNVERIFIED" in notes[0]["basis"]
+    faster = models.ball_lightning_model(ball, {**stats, "ProjectileSpeedMod": 2.0}, 1.0, "r")[0][0]["value"]
+    assert faster == pytest.approx(0.4 / balls, abs=1e-4)  # (half the time in reach)
+    infused = models.Skill(models.BALL_LIGHTNING, group=2, spell=True, stat_set="Fire-Infused")
+    assert models.ball_lightning_model(infused, stats, 1.0, "r") == ([], [])
+    assert models.ball_lightning_model(ball, {**stats, "Speed": 0}, 1.0, "r") == ([], [])
+
+
+def test_pob_takes_ball_lightnings_group_hit_time(engine):
+    """The model's group SkillData hitTimeOverride reaches PoB's Ball Lightning: half the hit time, twice the DPS."""
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill=models.BALL_LIGHTNING, level=90))
+    skeleton = enumerate_skeletons(Context(payload), [models.BALL_LIGHTNING])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    group = next(g for g in build.groups() if g["main"])
+    build.call("setAssumptions", mods=[], fields=[])
+    before = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    build.call("setAssumptions", mods=[{"kind": "SkillData", "skill": models.BALL_LIGHTNING, "group": group["index"],
+                                        "key": "hitTimeOverride", "value": 0.1}], fields=[])
+    after = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    assert before > 0 and after == pytest.approx(2 * before, rel=0.02), (before, after)
