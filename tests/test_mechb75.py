@@ -7,6 +7,27 @@ from builder.search import models
 from builder.search.context import Context, make_payload
 
 
+@pytest.fixture(scope="module")
+def engine():
+    import faulthandler
+
+    from builder.data import GameData
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
+    engine = PobEngine()
+    yield engine
+    engine.close()
+    if enabled:
+        faulthandler.enable()
+
+
 def _bow_search(engine):
     from builder.search.inner import Search
     from builder.search.skeletons import enumerate_skeletons
