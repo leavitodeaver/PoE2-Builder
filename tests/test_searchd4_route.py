@@ -1,6 +1,6 @@
 """SEARCHD4 (the manager, 28 Nov): the Giant's Blood route reads the WORN copy, not the unique's name. Treefingers'
 Runemastered copy carries Hollow Palm Technique instead of Giant's Blood (poe2db; game mod HandWrapsUniqueGiantsBlood1,
-stat keystone_hollow_palm_technique), though PoB's text gives every copy the keystone; so a Runemastered Treefingers never
+stat keystone_hollow_palm_technique), though our data layer's copies (Base Variant lines PoB's own file lacks) give every copy the keystone; so a Runemastered Treefingers never
 holds the Two-Hander + Shield pair, whether a pasted code holds it or a round ever tries the unique's copies (today none
 does: the route unique's slot is locked, Gear.slot_for and the gear rounds skip locked slots, and Context.unique_option
 builds the plain unique)."""

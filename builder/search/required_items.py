@@ -119,8 +119,9 @@ def route_passives(ctx, name: str) -> list[str]:
     return [p for p in dict.fromkeys(r["passive"] for r in game_rules().passive_exceptions) if name in line_uniques(ctx, p)]
 
 
-# (SEARCHD4) Copies whose GAME lines differ from PoB's text for a route's effect. PoB's Treefingers lists "Base Variant:
-# Runemastered" with no {base:} tag on "Giant's Blood", so PoB's copy keeps the keystone; the game's Runemastered Riveted
+# (SEARCHD4) Copies whose GAME lines differ from our copy's text for a route's effect. Our data layer's Treefingers lists
+# "Base Variant: Runemastered" (PoB's own file never names Runemastered) and puts the unique's ordinary lines, "Giant's
+# Blood" included, on that base, so our copy keeps the keystone; the game's Runemastered Riveted
 # Mitts (FourGlovesStr2VerisiumUnique1) carry HandWrapsUniqueGiantsBlood1, whose stat is keystone_hollow_palm_technique
 # ("Hollow Palm Technique"), beside the rest of Treefingers' lines re-made (HandWrapsUniqueAddedPhysicalDamage4,
 # IncreasedAttackSpeed7, StunDamageIncrease2, Strength47), and poe2db's current Treefingers page shows the Runemastered
@@ -141,7 +142,7 @@ def copy_version(option) -> str | None:
 
 
 def copy_lacks(name: str, option, passive: str) -> str | None:
-    """Why this copy of a unique lacks the passive's effect though PoB's text has it (COPY_LACKS), else None."""
+    """Why this copy of a unique lacks the passive's effect though our copy's text has it (COPY_LACKS), else None."""
     found = COPY_LACKS.get((name, copy_version(option)))
     return found[1] if found and found[0] == passive else None
 
