@@ -4662,6 +4662,25 @@ installRadiusModel = function()
 			if type(env) == "table" and build and buildArg == build then
 				env.bridgeCharacterRunes = characterRuneCount(override)
 				helmetConditions(env)  -- (MECH90: Tolerant Equipment)
+				-- (MECHC72; COV64 via the manager 27 Nov 19:55) Gem Studded (Gemling Legionnaire, node 30996): "For each
+				-- colour of Socketed Support Gem that is most numerous, gain: Red ... Blue ... Green ...". On a tie PoB's
+				-- elseif chain (CalcSetup 2155-2162) sets one colour only (Red before Green before Blue); the line's "for
+				-- each colour" gives every tied colour. Every colour whose count (PoB's Red / Green / BlueSupportGems
+				-- multipliers, the same counts) equals the highest, above 0, gets its MostNumerous condition; no support
+				-- socketed: PoB's own choice kept. Inline here: no new main-chunk local (the 200-local limit).
+				local counted = env.modDB and env.modDB.multipliers
+				if counted then
+					local tally = { Red = counted.RedSupportGems or 0, Green = counted.GreenSupportGems or 0,
+						Blue = counted.BlueSupportGems or 0 }
+					local top = math.max(tally.Red, tally.Green, tally.Blue)
+					if top > 0 then
+						for colour, n in pairs(tally) do
+							if n == top then
+								env.modDB.conditions["MostNumerous" .. colour .. "SocketedSupports"] = true
+							end
+						end
+					end
+				end
 				-- (COV44's own setter of the same two Helmet conditions was here; removed when MECH90's helmetConditions
 				-- landed in train 91: one setter)
 			end
