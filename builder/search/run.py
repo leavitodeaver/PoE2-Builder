@@ -35,6 +35,7 @@ from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT
 from builder.search import required_items  # (SEARCHD3)
 from builder.search.skeletons import Skeleton, candidate_skills, enumerate_skeletons, weapon_archetypes
 from builder.search import unfinished
+from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
 FINALIZE_SHARE = 0.12
 def sustain_only_note(failing: list[str]) -> str | None:
@@ -498,7 +499,7 @@ class Run:
     def plan(self, count: int) -> tuple[float, float]:
         """(probe seconds, finalize seconds) for `count` skeletons in the time left."""
         finalize = min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0))
-        steps = int(FINAL_REGROW) + int(joint_regrow_on())  # (SEARCH36: the joint move's time, as the final regrow's)
+        steps = int(FINAL_REGROW) + int(joint_regrow_on()) + int(final_round_on())  # (SEARCH36: the joint move's time, as the final regrow's; JEWEL7: the finishing jewel round's)
         regrow = min(FINAL_REGROW_MAX, FINAL_REGROW_SHARE * self.seconds)
         self.regrow_seconds = steps * regrow if regrow >= FINAL_REGROW_MIN else 0.0  # (a short run: no regrow)
         finalize += self.regrow_seconds  # (finalize's polish, then the final tree regrow: finalize_task's `regrow`)

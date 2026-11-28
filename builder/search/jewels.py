@@ -195,6 +195,12 @@ ONLY_JEWEL = re.compile(r"^You can only Socket (Ruby|Emerald|Sapphire) Jewels in
 ITEM_SOCKET_TRIALS = 4  # (JEWEL1) jewel-socketed uniques tried for real per full round (a search budget)
 
 
+def final_round_on() -> bool:
+    """(JEWEL7) POE2_SEARCH_FINAL_JEWEL_ROUND=1: the finishing full jewel round (Jewels.final_round), OFF until a 3-seed gate
+    pair decides. Read at call time: run.py's plan (the parent) and finalize_task (a worker) must agree."""
+    return os.environ.get("POE2_SEARCH_FINAL_JEWEL_ROUND", "0") == "1"
+
+
 def item_jewel_sockets(raw: str) -> tuple[int, tuple[str, ...]]:
     """(JEWEL1) An item's jewel sockets ("J" in its "Sockets:" line, PoB Item.lua 824) and the jewel bases they take."""
     lines = active_lines(raw)
@@ -1763,6 +1769,61 @@ class Jewels:
         build.restore(snap)
         tree.round += 1
         return False
+
+    def final_round(self, regrow: float, trace: list | None = None) -> float:
+        """(JEWEL7; the manager's 28 Nov ruling) The finishing FULL jewel round, behind POE2_SEARCH_FINAL_JEWEL_ROUND (OFF until
+        gated): one jewel_round(full=True) on the finished build, so the full-round-only trials (a new socket, Cadigan's
+        Epiphany, item sockets, Zarokh's Gift, Voices) and the re-crafts get a turn the search's time budget rarely reaches at
+        its end (8686's final tasks finished 1 of 2 planned passes; finalize ran none). Measured on finished gate builds
+        (JEWEL7's probes): x1.19 on 2b75d's own head, x1.51 on 2b75b.
+        Its time is NOT extra: run.py's plan counts it as one more of finalize's regrow steps (final_round_on), so its share
+        of `regrow` (finalize_task's own regrow time, taken from the search) is spent here and the rest goes back to the
+        regrow steps. A hard stop holds it to that share: cut mid-trial, the build goes back to its last whole state (the
+        start, or the last socket the round kept), and it is never kept below where it started. Returns the regrow time
+        left for the regrow steps."""
+        if not final_round_on() or regrow <= 0.0:
+            return regrow
+        from builder.pob.pool import Cancelled
+        from builder.search.run import FINAL_REGROW, joint_regrow_on
+        from builder.search.state import OutOfTime
+
+        share = regrow / (1 + int(FINAL_REGROW) + int(joint_regrow_on()))
+        build = self.build
+        started, evals, before = clock.now(), build.evals, build.score
+        deadline = started + share
+        start = build.snapshot()
+        last = [start]
+        hook = getattr(self, "checkpoint", None)
+
+        def keep() -> None:  # (each socket the round keeps is a whole state to go back to)
+            last[0] = build.snapshot()
+            if hook is not None:
+                hook()
+
+        self.checkpoint = keep
+        armed, build.stop_at = build.stop_at, deadline
+        stopped = False
+        try:
+            self.jewel_round(deadline, full=True)
+        except OutOfTime:
+            stopped = True
+            build.restore(last[0])
+        except Cancelled:
+            build.restore(last[0])
+            raise
+        finally:
+            build.stop_at = armed
+            self.checkpoint = hook
+        if build.score < before - EPSILON:  # (never below where it started)
+            build.restore(start)
+        self.final_round_record = {"seconds": round(clock.now() - started, 1), "share": round(share, 1),
+                                   "evals": build.evals - evals, "before": round(before, 4), "after": round(build.score, 4),
+                                   "stopped": stopped}
+        if trace is not None:
+            trace.append([f"final jewel round ({self.final_round_record['seconds']:.0f} of {share:.0f} s, "
+                          f"{self.final_round_record['evals']} evaluations{', cut by its stop' if stopped else ''})",
+                          round(build.score, 4)])
+        return regrow - share
 
     def try_new_socket(self, deadline: float) -> bool:
         """Take the nearest free socket (making room if needed) and keep it only if it pays."""

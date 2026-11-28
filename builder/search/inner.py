@@ -3048,6 +3048,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # never given up: the uptimes weighed first (the floors' part-time deltas belong to the tree they were measured on:
     # SEARCHB1's regrow probe read every regrow short on Physical max hit without it), and after each variant. Its own
     # time (run.py FINAL_REGROW_SHARE, `regrow`), not finalize's polish
+    regrow = search.jewels.final_round(regrow, trace)  # (JEWEL7, POE2_SEARCH_FINAL_JEWEL_ROUND: its share of `regrow`, OFF)
     regrow_rows: list[dict] = []
     from builder.search.run import FINAL_REGROW, joint_regrow_on
 
