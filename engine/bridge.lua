@@ -5593,6 +5593,18 @@ function bridge.setGroup(args)
 			if name and not kept[name] then
 				kept[name] = { skillPart = old.skillPart, skillPartCalcs = old.skillPartCalcs,
 					statSet = old.statSet, statSetCalcs = old.statSetCalcs }
+				-- (SEARCH45, SPEED8's no-change re-commit: x0.89 on example 14 with the same names, levels and quality)
+				-- every other per-gem setting PoB loads from a build (SkillsTab.lua's gem load): the second global
+				-- effect (loaded false when absent; a fresh instance has it true), the gem count, stages, mines,
+				-- minion choices, corruption; and whether the gem was switched off (when the caller doesn't say)
+				for _, key in ipairs({ "enableGlobal1", "enableGlobal2", "count", "skillStageCount", "skillStageCountCalcs",
+						"skillMineCount", "skillMineCountCalcs", "skillMinion", "skillMinionCalcs", "skillMinionItemSet",
+						"skillMinionItemSetCalcs", "skillMinionSkill", "skillMinionSkillCalcs",
+						"skillMinionSkillStatSetIndexLookup", "skillMinionSkillStatSetIndexLookupCalcs", "corrupted",
+						"corruptLevel" }) do
+					kept[name][key] = old[key]
+				end
+				kept[name].wasEnabled = old.enabled
 			end
 		end
 		group.gemList = { }
@@ -5601,8 +5613,14 @@ function bridge.setGroup(args)
 			-- Unleash: gemByName's socketable-first rule gives the support)
 			local instance = gemInstance(spec.skillId and gemBySkillId(spec.skillId) or gemByName(spec.name), spec.level, spec.quality)
 			instance.enabled = spec.enabled ~= false
-			for key, value in pairs(kept[spec.name] or { }) do
-				instance[key] = value
+			local was = kept[spec.name]
+			if spec.enabled == nil and was and was.wasEnabled == false then
+				instance.enabled = false
+			end
+			for key, value in pairs(was or { }) do
+				if key ~= "wasEnabled" then
+					instance[key] = value
+				end
 			end
 			group.gemList[#group.gemList + 1] = instance
 		end
