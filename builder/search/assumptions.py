@@ -4456,6 +4456,15 @@ class Assumptions:
         main_types = set(skill_types_of(build.ctx, name)) if main is not None else set()  # (SEARCH40: skill_types)
         hand_mods, hand_notes = models.guided_hand_model(inputs, source_lines, stats, main, slam="Slam" in main_types)
         texts = [e["text"] for e in source_lines]
+        if models.MOUNTAIN_ENTRY not in forbidden and any(models.MOUNTAIN_GAIN.match(t.strip()) for t in texts):
+            # (MECHC73; COV64's routed item) Way of the Mountain's Teachings: models.mountain_model's note
+            from builder.search import boss_hits as mountain_hits
+
+            landed, power = mountain_hits.landing_hits(stats), models.power_of(stats, texts)
+            mountain_mods, mountain_notes = models.mountain_model(
+                texts, stats, main, (power, "the boss's Power with the build's Power lines (models.power_of)"),
+                (landed, f"{landed:.2f}/s, the scored boss's cadence (boss_hits.landing_hits)"))
+            hand_mods, hand_notes = hand_mods + mountain_mods, hand_notes + mountain_notes
         # (MECHC46) Nebuloch: the main Attack Critically Hits when it spends an Endurance Charge (conditions.NEBULOCH_CRIT)
         nebuloch = getattr(build, "nebuloch_found", None)
         if main is not None and "Attack" in main_types and nebuloch \

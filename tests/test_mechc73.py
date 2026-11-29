@@ -74,3 +74,31 @@ def test_maelstrom_reaches_the_bosss_edge_with_a_centre_row():
     assert far == 0.0 and "3.4 m" in notes[0]["play"]
     assert models.maelstrom_inputs(lines(MAELSTROM), far, metres=3.5, boss_radius=0.4) == []
     assert models.maelstrom_model(lines(MAELSTROM), stats, metres=3.3)[0] == 0.0  # (no radius: the centre's 3 m)
+
+
+MOUNTAIN_LINES = ["100% Surpassing chance per enemy Power to gain Mountain's Teachings on Immobilising an enemy, up to a "
+                  "maximum of 30",
+                  "Lose a Mountain's Teaching when you are Hit, or when you use or Sustain an Attack that benefits from "
+                  "Mountain's Teachings"]
+
+
+def test_mountains_teachings_held_share_reads_gains_losses_and_the_20_second_rule():
+    import math
+    assert models.mountain_held_share(0.0, 20, 4.0) == 0.0
+    assert abs(models.mountain_held_share(0.1, 20, 0.0) - (1 - math.exp(-2.0))) < 1e-3  # (no losses: the 20 s rule)
+    assert abs(models.mountain_held_share(0.02, 20, 0.5) - (1 - math.exp(-0.4))) < 2e-3  # (the 20 s rule binds first)
+    assert 0.40 < models.mountain_held_share(0.1, 20, 4.0) < 0.48  # (each gain's 20 last ~5 s of losses)
+    assert models.mountain_held_share(2.0, 20, 4.0) > 0.99
+    sine = MOUNTAIN_LINES + ["30% Surpassing chance per enemy Power to gain Mountain's Teachings on Immobilising an enemy "
+                             "if you have the Way of the Mountain Ascendancy Passive Skill"]
+    assert models.mountain_chance(sine) == (130.0, 30) and models.mountain_chance(sine[2:]) == (0.0, 30)
+
+
+def test_way_of_the_mountain_gives_attack_damage_on_its_held_share():
+    main = models.Skill(name="Tempest Flurry", group=1, attack=True)
+    mods, notes = models.mountain_model(MOUNTAIN_LINES, {"Speed": 3.0, "FreezeBuildup": 0.0}, main, (20.0, "unique"),
+                                        (1.0, "test"))
+    assert mods == [] and notes[0]["value"] == "0"  # (no Immobilises: none held)
+    spell = models.Skill(name="Spark", group=1, attack=False)
+    assert models.mountain_model(MOUNTAIN_LINES, {"Speed": 3.0}, spell, (20.0, ""), (1.0, ""))[0] == []
+    assert models.mountain_model(MOUNTAIN_LINES[1:], {"Speed": 3.0}, main, (20.0, ""), (1.0, "")) == ([], [])

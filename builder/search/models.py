@@ -32510,3 +32510,137 @@ def finality_model(main: str | None, scored: str | None, sets: list[dict], share
                      f"Without Finality: x1.000; with it up {share:.0%}: x{factor:.3f}.")}
     mod = with_per_use(with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main), uses / base_uses), per_use)
     return [mod], [note]
+
+
+# Way of the Mountain's Mountain's Teachings (MECHC73; COV64's 28 Nov 05:15 routed item, via the manager 28 Nov 18:53: an
+# UNDERCOUNT of up to x1.15 on Martial Artist attack builds; PoB's ModCache 1773 / 8535 leave both lines as text, so it
+# applies none). The game's words (26650308): the notable Way of the Mountain (Martial Artist) "100% Surpassing chance per
+# enemy Power to gain Mountain's Teachings on Immobilising an enemy, up to a maximum of 30" and "Lose a Mountain's
+# Teaching when you are Hit, or when you use or Sustain an Attack that benefits from Mountain's Teachings"; KeywordPopups
+# MountainsTeachings: "While you have any amount of Mountain's Teachings: Attacks you use yourself and Attacks granted by
+# this Ascendancy Class deal 15% more damage ... All Mountain's Teachings are lost if you go 20 seconds without gaining
+# any"; KeywordPopups Power: "Unique monsters always have 20 Power"; SurpassChance: one event per whole 100%, then the
+# rest as a chance; Immobilised: "Frozen, Pinned, Heavy Stunned, or Electrocuted". The other carrier: Sine Aequo's
+# "(25-35)% Surpassing chance per enemy Power to gain Mountain's Teachings on Immobilising an enemy if you have the Way of
+# the Mountain Ascendancy Passive Skill" (HandWrapsUniqueImmobiliseIncreasedDamageTaken1) (checked: game Stats ids
+# holding mountain / teaching: none for the Teachings (the lines are Mods / passive text); PoB v0.23.1 ModCache, every
+# "Mountain's Teaching" line: 1773 / 1774 / 3598 / 8535; Data/Uniques and ModItemExclusive: Sine Aequo alone; tree.json:
+# node 51546 alone; second source COV64's sample: 5 Martial Artist builds hold it).
+# The model: the Teachings are a stock, 0..30. A gain event is the main skill's Immobilise of the boss
+# (immobilise_rate: Freeze, Electrocute, Pin, Heavy Stun; other skills' not counted, a lower reading), each giving the
+# boss's Power x the summed Surpassing chance / 100 Teachings (boss_power with the build's Power lines; whole ones sure,
+# the rest a chance). A loss is each Attack the main skill uses while any are held (its Speed; other Attack skills' uses
+# not counted: labelled) and each boss Hit that lands (boss_hits.landing_hits, the scored boss's cadence). Poisson gains
+# and losses, read as a renewal process (mountain_held_share): each gap between gains holds the stock until its losses
+# run out or 20 s pass, and what's left carries into the next gain; the share of the fight with any held is the share of
+# attacks made with them (MEDIUM-LOW: Poisson timing, the main skill's own Immobilises and Attacks). The 15% more is
+# counted on that share as an equivalent more on the main skill's Attack damage (fixed per resolve, as Guided Hand's
+# share). Its defence parts (40% less damage from small hits, 50% more Stun Threshold) aren't counted (no DPS).
+MOUNTAIN_GAIN = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per enemy Power to gain Mountain's Teachings on "
+                           r"Immobilising an enemy(?:, up to a maximum of (\d+)| if you have the Way of the Mountain "
+                           r"Ascendancy Passive Skill)$", re.I)
+MOUNTAIN_LOSS = re.compile(r"^Lose a Mountain's Teaching when you are Hit, or when you use or Sustain an Attack that "
+                           r"benefits from Mountain's Teachings$", re.I)
+MOUNTAIN_MORE, MOUNTAIN_LAPSE, MOUNTAIN_CAP = 15.0, 20.0, 30
+MOUNTAIN_ENTRY = "way-of-the-mountain"
+
+
+def mountain_chance(texts: list[str]) -> tuple[float, int]:
+    """(the summed Surpassing chance % per enemy Power, the cap) from the build's lines; (0, cap) without the notable."""
+    notable = [m for t in texts if (m := MOUNTAIN_GAIN.match(t.strip())) and m.group(2)]
+    if not notable:
+        return 0.0, MOUNTAIN_CAP
+    chance = sum(float(m.group(1)) for t in texts if (m := MOUNTAIN_GAIN.match(t.strip())))
+    return chance, int(notable[0].group(2))
+
+
+def mountain_held_share(gains: float, per_gain: float, losses: float, cap: int = MOUNTAIN_CAP,
+                        lapse: float = MOUNTAIN_LAPSE, steps: int = 400) -> float:
+    """The share of the fight (so of attacks, made evenly) with any Teaching held. Gains come at `gains`/s (Poisson), each
+    adding `per_gain` (whole ones sure, the rest a chance) up to `cap`; one is lost at `losses`/s while any are held; all
+    are lost `lapse` s after the last gain. A renewal reading: a gap A ~ Exp(gains) starts with S held; it holds them
+    for min(A, lapse, the time to S losses); what's left at its end (0 past `lapse`) carries into the next gain (an
+    embedded chain over S, solved by iteration). Share = gains x E[time held in a gap]."""
+    if gains <= 0 or per_gain <= 0:
+        return 0.0
+    whole, extra = int(per_gain), per_gain - int(per_gain)
+    h = lapse / steps
+    ts = [k * h for k in range(steps + 1)]
+    wt = [h / 3 * (1 if k in (0, steps) else 4 if k % 2 else 2) for k in range(steps + 1)]  # Simpson
+
+    def pois(mean: float, k: int) -> float:
+        return math.exp(-mean) * mean ** k / math.factorial(k) if mean > 0 else float(k == 0)
+
+    # carry[s][r]: P(gap ends before `lapse` with r of s left) (r = 0 includes running out); past `lapse`: 0 left
+    carry = {}
+    held = {}
+    for s0 in range(1, cap + 1):
+        row = [0.0] * (s0 + 1)
+        for t, w in zip(ts, wt):
+            dens = gains * math.exp(-gains * t) * w
+            p_left = [pois(losses * t, k) for k in range(s0)]
+            for k, p in enumerate(p_left):
+                row[s0 - k] += dens * p
+            row[0] += dens * max(0.0, 1.0 - sum(p_left))
+        row[0] += math.exp(-gains * lapse)
+        carry[s0] = row
+        held[s0] = sum(w * math.exp(-gains * t) * sum(pois(losses * t, k) for k in range(s0)) for t, w in zip(ts, wt))
+
+    def after_gain(r: int) -> dict[int, float]:
+        out = {}
+        for step, p in ((whole, 1.0 - extra), (whole + 1, extra)):
+            if p > 0:
+                s1 = min(r + step, cap)
+                if s1 > 0:
+                    out[s1] = out.get(s1, 0.0) + p
+        return out
+
+    dist = after_gain(0)
+    for _ in range(500):
+        nxt: dict[int, float] = {}
+        for s0, p in dist.items():
+            for r, q in enumerate(carry[s0]):
+                for s1, g in after_gain(r).items():
+                    nxt[s1] = nxt.get(s1, 0.0) + p * q * g
+        total = sum(nxt.values()) or 1.0
+        nxt = {k: v / total for k, v in nxt.items()}
+        if max(abs(nxt.get(k, 0.0) - dist.get(k, 0.0)) for k in set(nxt) | set(dist)) < 1e-10:
+            dist = nxt
+            break
+        dist = nxt
+    return max(0.0, min(1.0, gains * sum(p * held[s0] for s0, p in dist.items())))
+
+
+def mountain_model(texts: list[str], stats: dict, main: "Skill | None", power: tuple[float, str],
+                   hits: tuple[float, str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Way of the Mountain (the note above). `power`: (the boss's Power, how; boss_power); `hits`:
+    (the boss's landed hits a second, how; boss_hits.landing_hits)."""
+    chance, cap = mountain_chance(texts)
+    if chance <= 0 or not any(MOUNTAIN_LOSS.match(t.strip()) for t in texts):
+        return [], []
+    label = "Way of the Mountain: 15% more Attack damage while you hold any Mountain's Teachings"
+    if main is None or not main.attack or main.triggered:
+        why = "not an Attack" if main is None or not main.attack else "triggered (not an Attack you use yourself)"
+        return [], [{"label": label, "value": "0", "basis": f"the main skill is {why}: no Teachings' damage",
+                     "confidence": "theory", "entry": MOUNTAIN_ENTRY}]
+    events, how = immobilise_rate(stats, {"freeze", "electrocute", "pin", "stun"})
+    per_gain = min(power[0] * chance / 100.0, float(cap))
+    attacks = number(stats.get("Speed"))
+    losses = attacks + max(hits[0], 0.0)
+    share = mountain_held_share(events, per_gain, losses, cap)
+    basis = (f"gains: the boss Immobilised {events:.3f}/s by the main skill ({how or 'no Immobilises'}), each "
+             f"{per_gain:.2f} Teachings (its Power {power[0]:g} x {chance:g}% Surpassing chance; {power[1]}), at most {cap}; "
+             f"losses: {attacks:.2f} attacks/s (the main skill's; other Attack skills' not counted) and {hits[0]:.2f} "
+             f"landed boss hits/s ({hits[1]}); all lost after {MOUNTAIN_LAPSE:g} s without a gain "
+             f"(e^(-{MOUNTAIN_LAPSE:g} x {events:.3f}) of the time, where the stock would last that long). Held on {share:.1%} of attacks (a Poisson stock model, "
+             "MEDIUM-LOW); its 40% less damage from small hits and 50% more Stun Threshold aren't counted")
+    if share <= 0:
+        return [], [{"label": label, "value": "0", "basis": basis + ": no Immobilises of the boss, so none held",
+                     "play": "Freeze, Pin, Electrocute or Heavy Stun the boss to gain Teachings (20 a time on a unique).",
+                     "confidence": "theory", "entry": MOUNTAIN_ENTRY}]
+    more = MOUNTAIN_MORE * share
+    return [line("1% more Attack Damage", more, skill=main.name)], [{
+        "label": label, "value": f"{more:.2f}% more (held on {share:.1%} of attacks)", "basis": basis,
+        "play": "Immobilise the boss often (Freeze, Pin, Electrocute, Heavy Stun): each one gives 20 Teachings on a unique "
+                "boss; every attack and every hit you take spends one. Without Immobilises: no bonus.",
+        "confidence": "theory", "entry": MOUNTAIN_ENTRY}]
