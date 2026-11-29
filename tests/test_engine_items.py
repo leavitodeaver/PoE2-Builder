@@ -333,7 +333,12 @@ def test_finalize_sweeps_supports_on_full_dps_despite_the_search_shortlist(engin
     state = search.state()
     state["shortlist"] = ["Fork"]  # a shortlist from the search: without the sweep only its moves are tried
     monkeypatch.setattr(Search, "run", lambda self, *args, **kwargs: None)  # only finalize's own support step runs
-    out = finalize_task(engine, None, payload, skeleton, state, inner.FINALIZE_SWEEP_MIN + 10)
+    seconds = inner.FINALIZE_SWEEP_MIN + 10
+    # (SEARCH47) the sweep runs only with FINALIZE_SWEEP_MIN left after the Full DPS / press / uptime steps; on a loaded
+    # PC those took over 10 s and the sweep never ran (KeyError 'sweeps', MECHC73's POE2T5333): this test checks the
+    # sweep despite the shortlist, not the clock, so the time gate is opened
+    monkeypatch.setattr(inner, "FINALIZE_SWEEP_MIN", 0.0)
+    out = finalize_task(engine, None, payload, skeleton, state, seconds)
     # (counted over finalize's rounds: a sweep that finds a move is followed by shortlist rounds, which the census's
     # last-round fields describe)
     assert out["support_census"]["sweeps"] >= 1 and out["support_census"]["swept_cases"] > 50
