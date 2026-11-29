@@ -2833,15 +2833,25 @@ CHARGE_LAPSE = os.environ.get("POE2_CHARGE_LAPSE", "1") != "0"
 WORST_LAPSE = os.environ.get("POE2_WORST_LAPSE", "1") != "0"
 GATE_LAPSE = os.environ.get("POE2_GATE_LAPSE", "1") != "0"
 LAPSE_EVERY = {"Zarokh, the Temporal": (50.0, 70.0)}  # s of fight per event (the table's "about once per 50-70 s")
-# (MECHC72; AUDIT42 A42-2, RESEARCH70 R70-6 / R70-13) the King in the Mists' Wildwood Maze holds level-80 cultists since
-# 0.5.3 (the hotfix removed only their drops and experience; on-kill effects very likely count there, R70-6). MECH-B's
-# maze reading (bosses.GATES["The King in the Mists"], MECHB74's 706c8a20, from R70-13, MEDIUM): escape is the goal,
-# players head for the exit and fight only when forced, a strong build killing the cultists in its path without
-# stopping: few kills, mostly running, so on-kill gains in the maze are small and not read. So the full lapse stays the
-# headline (charges kept up only by those few kills), labelled LOW-MEDIUM; the boss never leaving is its row.
-LAPSE_LOW = {"The King in the Mists": ("LOW-MEDIUM: the maze holds level-80 cultists since 0.5.3 (R70-6), but players "
-                                       "run for the exit and kill only those in their path (R70-13, MECH-B's maze "
-                                       "reading): few kills, so on-kill charges mostly lapse there too")}
+# (MECHC72 / MECHC73; AUDIT42 A42-2, RESEARCH70 R70-6 / R70-13) the confidence of a preset's charge lapse is MECH-B's
+# reading of what refills during its gate's transition (bosses.GATES[name]'s confidence: "the refill in it <LEVEL> (...)",
+# MECHB74, on main since TRAIN 159): the King in the Mists' Wildwood Maze holds level-80 cultists since 0.5.3 (R70-6), but
+# players head for the exit and kill only those in their path (R70-13): few kills, so on-kill charges mostly lapse there
+# too. The full lapse stays the headline; the boss never leaving is its row. A preset whose gate says nothing about a
+# refill (or with no gate): MEDIUM-LOW, as before.
+REFILL_LABEL = re.compile(r"the refill in it ([A-Z]+(?:-[A-Z]+)?)\s*(\((?:[^()]|\([^()]*\))*\))?")
+
+
+def lapse_confidence(name: str) -> str:
+    """The charge lapse's confidence against the preset `name`: its gate's refill label (bosses.GATES, MECH-B), with
+    the reason, else MEDIUM-LOW."""
+    from builder.search import bosses
+
+    for gate in bosses.GATES.get(name, ()) if name != bosses.WORST else ():
+        if m := REFILL_LABEL.search(gate.confidence):
+            why = (m.group(2) or "").strip("() ")
+            return f"{m.group(1)}: the refill during the gate's transition ({name})" + (f": {why}" if why else "") + " (bosses.GATES, MECH-B)"
+    return "MEDIUM-LOW"
 
 
 def lapse_events(name: str) -> tuple[tuple[tuple[float | None, str], ...], tuple[float, float] | None, str]:
@@ -2941,7 +2951,7 @@ def _lapse_against(name: str, stats: dict, count: float, climb: float, duration:
         for t in long) + f" ({source}), against the {duration:g} s charge duration: all drop and rebuild at {climb:.2f}/s, {count * count / (2 * climb):.2f} "
                    f"charge-seconds lost each time, {lapses:.2f} time(s) in its {fight:.1f} s on the field"
                    + (f" (one per {every[0]:g}-{every[1]:g} s of fight)" if every else " (once a fight)")
-                   + f": {after:.2f} held on average ({LAPSE_LOW.get(name, 'MEDIUM-LOW')}); the boss never leaving: "
+                   + f": {after:.2f} held on average ({lapse_confidence(name)}); the boss never leaving: "
                      f"{count:.2f}{kept}")
 
 

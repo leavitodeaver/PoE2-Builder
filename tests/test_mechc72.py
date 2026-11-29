@@ -97,9 +97,10 @@ def test_the_kings_maze_lapse_reads_low():
     from builder.search import conditions
 
     king, how = conditions.charge_lapse({"_boss": "The King in the Mists", "_fight_on": 30.0}, 3.0, 1.5, 15.0)
-    assert king == pytest.approx(3.0 - 3.0 * 3.0 / (2 * 1.5) / 30.0) and "R70-6" in how and "R70-13" in how and "LOW-MEDIUM" in how
+    assert king == pytest.approx(3.0 - 3.0 * 3.0 / (2 * 1.5) / 30.0) and "R70-13" in how and "LOW-MEDIUM" in how
+    assert "bosses.GATES, MECH-B" in how  # (MECHC73: MECH-B's maze reading, read from its gate's label)
     arb, how = conditions.charge_lapse({"_boss": "Arbiter of Ash", "_fight_on": 30.0}, 3.0, 1.5, 8.0)
-    assert "MEDIUM-LOW" in how and "R70-6" not in how
+    assert "MEDIUM-LOW" in how and "R70-13" not in how
 
 
 def test_a_combos_hits_a_use_count_every_step():
