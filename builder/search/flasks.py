@@ -1828,6 +1828,37 @@ DAMAGE_BUILD = {  # pool the line needs (None: either flask) -> what turns it on
                        r"if you've used a Life Flask Recently|when you use a Life Flask", re.I),
 }
 DAMAGE_FLASKS_FIELD = "damageFlasks"  # (the result facts' name SEARCH44 reads: constraints.player_buttons)
+# Support gems whose OWN stat set turns a damage line on during a flask's effect (MECHC73; AUDIT43's A43-1: the search
+# above read item mods and passives but no gem stat set, and missed Uhtred's Rite, a 0.5.0 lineage support). Their lines
+# are gem stats, not build lines, so sourceLines never carries them: support_flask_texts gives each its game text for
+# damage_flask_reasons. (checked: game 26650308 Stats ids holding flask / charm (644), every use in GrantedEffectStatSets
+# (Implicit / Constant stats) and GrantedEffectStatSetsPerLevel (Additional / Float stats), skills and supports, player
+# and monster, and GrantedEffectQualityStats (scratch/mechc73/flask_gem_stats.py): the one stat set with a damage stat gated
+# on a flask's effect is SupportUhtredsRitePlayer, support_uhtreds_chalice_damage_+%_final_during_life_flask 20 (constant;
+# gem_stat_descriptions: "Supported Skills deal {0}% more damage during effect of any Life [Flask]"; PoB applies it:
+# Data/Skills/other.lua, Damage MORE on Condition UsingLifeFlask). The rest are charge gain, recovery, throws, or a flask's
+# charges consumed on skill use (Ambrosia, Concoct: drained by the skill, not a drink: no press); its Mana-flask stat is
+# Mana Cost Efficiency (NOT_DAMAGE_WORDS). Alchemist's Boon's attack / cast speed during a Life / Mana flask are ALTERNATE
+# quality stats (GrantedEffectQualityStats.AltStats), not read here (alternate quality in 0.5: MECHC73's item 5,
+# UNVERIFIED). Second source: patch notes 0.5.0 "New Lineage Support: Uhtred's Rite" (--history "Uhtred": no later change
+# to it); PoB v0.23.1 other.lua carries the same stat set.)
+SUPPORT_FLASK_DAMAGE = {  # support gem -> its line (the game's text, its constant value)
+    "Uhtred's Rite": "Supported Skills deal 20% more damage during effect of any Life Flask",
+}
+
+
+def support_flask_texts(groups: list[dict], main_index: int | None) -> list[str]:
+    """The SUPPORT_FLASK_DAMAGE lines of the supports socketed, enabled, in an enabled group whose damage the headline
+    counts (the main skill's group, or a Full DPS group). Labelled: a Full DPS side skill's share isn't weighed here (the
+    slot's measured loss, where weigh_uptimes measured it, decides as for any line)."""
+    texts = []
+    for group in groups or []:
+        if group.get("enabled") is False or not (group.get("index") == main_index or group.get("fullDPS")):
+            continue
+        for gem in group.get("gems") or []:
+            if gem.get("support") and gem.get("enabled", True) and gem.get("name") in SUPPORT_FLASK_DAMAGE:
+                texts.append(f"{gem['name']}: {SUPPORT_FLASK_DAMAGE[gem['name']]}")
+    return list(dict.fromkeys(texts))
 
 
 ATTACK_ONLY = re.compile(r"\bAttack(?! and Cast)|\bRage\b", re.I)  # (Rage: "1% more Attack damage per 1 Rage")
@@ -1925,5 +1956,7 @@ def damage_flasks_of(search) -> list[dict]:
 
     main = getattr(getattr(search, "conditions", None), "main_skill", None)
     types = set(skill_types_of(getattr(build, "ctx", None), main)) or None
-    return damage_flasks(slots, _texts(build), getattr(gear, "charges", None), measured,
+    group = build.main_group()  # (MECHC73, A43-1: the supports' own flask lines, support_flask_texts)
+    texts = _texts(build) + support_flask_texts(build.groups(), group.get("index") if group else None)
+    return damage_flasks(slots, texts, getattr(gear, "charges", None), measured,
                          getattr(build.objective, "added_parts", {}) or {}, types)
