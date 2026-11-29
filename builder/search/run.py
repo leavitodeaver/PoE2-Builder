@@ -1131,6 +1131,10 @@ def focus_report(focus: dict, report: dict, seed_final: dict | None, final: dict
         out["before"] = _group_view(before.get("groups"), index, focus.get("skill"))
         out["after"] = _group_view(final.get("groups"), index, focus.get("skill"))
     old, new = tree_nodes(before.get("code")), tree_nodes(final.get("code"))
+    if kind == "jewels":  # (JEWEL9, on loan) one more jewel round: its own view (jewels.focus_view)
+        from builder.search.jewels import focus_view
+        groups = _gem_lists(before.get("groups")) != _gem_lists(final.get("groups"))
+        return focus_view(out, before, final, old, new, ctx, groups)
     if kind == "tree":
         names = {n["id"]: n.get("name") for n in (getattr(getattr(ctx, "data", None), "tree", None) or {}).get("nodes", [])}
         out["before"], out["after"] = {"passives": len(old)}, {"passives": len(new)}

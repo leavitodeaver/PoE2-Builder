@@ -21,9 +21,11 @@ from typing import Any
 
 from builder import clock
 from builder.search import unfinished
+from builder.search.jewels import jewel_slot, round_change
 from builder.search.state import EPSILON, OutOfTime
 
 SLOT, GROUP, TREE = "slot", "group", "tree"
+JEWELS = "jewels"  # (JEWEL9, on loan from SEARCH-D) one more full jewel round (jewels.FOCUS_JEWELS)
 STOP_GRACE_MIN = 2.0  # (as inner.STOP_GRACE_MIN: the hard stop's grace past the deadline)
 STOP_GRACE_SHARE = 0.01
 MAX_PASSES = 50  # (a guard only: a pass that gains nothing ends the loop first)
@@ -51,12 +53,14 @@ def held_changes(before: dict, after: dict, focus: dict, group_index: int | None
     for name in sorted(set(before["items"]) | set(after["items"])):
         if kind == SLOT and name == slot:
             continue
+        if kind == JEWELS and (jewel_slot(name) or round_change(before["items"].get(name), after["items"].get(name))):
+            continue  # (JEWEL9: every jewel, and the items the jewel round's own trials change)
         if before["items"].get(name) != after["items"].get(name):
             changed.append(f"item in {name}")
     others = lambda groups: [v for i, v in sorted(groups.items()) if not (kind == GROUP and i == group_index)]
     if others(before["groups"]) != others(after["groups"]):  # (by order: a granted group in between may move indices)
         changed.append("skill groups")
-    if kind != TREE and before["tree"] != after["tree"]:
+    if kind not in (TREE, JEWELS) and before["tree"] != after["tree"]:
         changed.append("passive tree")
     return changed
 
@@ -74,6 +78,8 @@ def part_label(focus: dict) -> str:
         return focus.get("slot") or "an item slot"
     if focus["kind"] == GROUP:
         return f"{focus.get('skill') or 'a skill'}'s group"
+    if focus["kind"] == JEWELS:
+        return "the jewels (one more full jewel round)"
     return "the passive tree"
 
 
@@ -96,6 +102,8 @@ def focus_steps(search: Any, focus: dict, index: int | None) -> list[tuple[str, 
             return [("supports", search.gems.refill_main_supports, (None, 12)),
                     ("open sockets", search.gems.fill_open, (None, ("main",)))]
         return [("supports", search.gems.fill_granted_supports, (index, None, 12))]
+    if kind == JEWELS:  # (JEWEL9) the full round: every socket refilled, a new socket, the full-round-only trials
+        return [("jewels", search.jewels.jewel_round, (None, True))]
     return [("ascendancy", search.tree.ascendancy_round, (None,)), ("tree", search.tree.grow, (None,)),
             ("attributes", lambda: search.tree.attributes_round(), ()),
             ("prune and regrow", search.tree.swap_round, (None,))]

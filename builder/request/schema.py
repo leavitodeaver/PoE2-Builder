@@ -138,6 +138,9 @@ class FocusKind(StrEnum):
     SLOT = "slot"  # one item slot (gear, flask, charm or a jewel socket: "Jewel <node id>")
     GROUP = "group"  # one skill group's supports (its active gem kept)
     TREE = "tree"  # the passive tree and the ascendancy (items, jewels and gems kept)
+    # (JEWEL9) one more full jewel round: every jewel, the jewel sockets in the tree (and the points to reach them), the
+    # items its own trials change (jewel-socket uniques, Cadigan's Epiphany, Zarokh's Gift); gems and other items kept
+    JEWELS = "jewels"
 
 
 class Focus(Model):

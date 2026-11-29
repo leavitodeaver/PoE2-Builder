@@ -655,7 +655,7 @@ function unfinishedSection(result) {
 
 // Default minutes for one part (time budgets, not game numbers): loading and settling a build takes 60-90 s on a busy
 // PC (the app check, POE2T8202 / 8207), so each kind gets its rounds' time on top of that; the tree draws on every worker
-const PART_MINUTES = { item: 3, flask: 2, jewel: 3, group: 3, tree: 6 };
+const PART_MINUTES = { item: 3, flask: 2, jewel: 3, jewels: 6, group: 3, tree: 6 };
 
 function slotKind(slot) {
   if (/^(Flask|Charm) /.test(slot)) return "flask";
@@ -675,6 +675,9 @@ function focusParts(result) {
   const groups = (result.groups || []).filter((g) => g.enabled && !g.fromItem && g.gems?.length).map((g) => ({
     label: `${g.gems[0].name}${g.main ? " (main skill)" : ""}: ${g.gems.length - 1} support${g.gems.length === 2 ? "" : "s"}`,
     kind: "group", focus: { kind: "group", skill: g.gems[0].name, group: g.index } }));
+  // (JEWEL9) one more full jewel round over every jewel, the tree's jewel sockets and the items its trials change
+  kinds.jewel.unshift({ label: "One more jewel round (every jewel, new jewel sockets, Cadigan's Epiphany, Zarokh's Gift)",
+    kind: "jewels", focus: { kind: "jewels" } });
   return [["Gear", kinds.item], ["Flasks and charms", kinds.flask], ["Jewels", kinds.jewel],
     ["A skill's supports", groups],
     ["The tree", [{ label: "The passive tree (and ascendancy)", kind: "tree", focus: { kind: "tree" } }]]];
@@ -724,10 +727,11 @@ function focusSection(result) {
   const f = result.focus;
   const gearText = (g) => (g ? `${g.name} (${g.base})${g.affixes?.length ? ": " + g.affixes.join(" · ") : ""}` : "empty");
   const side = (v) => f.kind === "slot" ? gearText(v) : f.kind === "group" ? (v ? v.join(" + ") : "–")
-    : v ? `${v.passives} passives` : "–";
+    : f.kind === "jewels" && v ? `${v.jewels} jewels, ${v.passives} passives` : v ? `${v.passives} passives` : "–";
   const rows = [["The part", side(f.before), side(f.after)],
     ["Whole build DPS", formatNumber(f.dps_before), formatNumber(f.dps_after)]];
-  if (f.kind === "tree") rows.push(["Passives changed", `removed: ${(f.removed || []).join(", ") || "none"}`,
+  if (f.kind === "jewels") rows.push(["Items changed", (f.changed || []).join("; ") || "none", ""]);
+  if (f.kind === "tree" || f.kind === "jewels") rows.push(["Passives changed", `removed: ${(f.removed || []).join(", ") || "none"}`,
     `added: ${(f.added || []).join(", ") || "none"}`]);
   const notes = [];
   if (f.problem) notes.push(f.problem);

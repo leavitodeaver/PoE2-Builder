@@ -201,6 +201,51 @@ def final_round_on() -> bool:
     return os.environ.get("POE2_SEARCH_FINAL_JEWEL_ROUND", "0") == "1"
 
 
+# (JEWEL9; the manager's 29 Nov 07:10 ruling) "One more jewel round" as a part the user chooses to optimize (SEARCHD1's
+# Optimize-one-part path; schema.FocusKind.JEWELS): the finishing round lifted a finished build x1.534 (POE2T8719, 2b75b on
+# its own head) but lost x0.530 as a default (it takes its seconds from the improve phase: the 2b75b 3-seed gates), so it is
+# offered only after a search, on the user's own minutes. What it may change: every jewel, the tree (a new socket and the
+# path to it, a jewel that changes the tree), and the items the full round's own trials change (round_change); everything
+# else is held (focus.held_changes) and the build never ends below its seed (focus.run_focus).
+FOCUS_JEWELS = "jewels"
+
+
+def jewel_slot(slot: str) -> bool:
+    """A tree jewel socket ("Jewel <node>") or an item's ("<slot> Jewel Socket <n>")."""
+    return slot.startswith("Jewel ") or " Jewel Socket " in slot
+
+
+def round_change(before: str | None, after: str | None) -> bool:
+    """(JEWEL9) An item change outside the jewel slots that the full jewel round's own trials make: an item that now has
+    jewel sockets (item_socket_trial's socketed uniques, cadigan_trial's gloves: "Sockets: J") or Zarokh's Gift anointed
+    where it wasn't (zarokh_trial, a Raven-Touched Shard's helmet included). Any other change is a held part changing."""
+    if after is None:
+        return False
+    if item_jewel_sockets(after)[0] > 0 and after != before:
+        return True
+    return ZAROKH in after and ZAROKH not in (before or "")
+
+
+def focus_view(out: dict, before: dict, final: dict, old: set, new: set, ctx, groups_changed: bool) -> dict:
+    """(JEWEL9) A jewels focus run's before / after (run.focus_report's part for this kind): the jewels in place and the
+    passives, every item that changed (its slot, before -> after: the jewel round's own moves, the held ones checked step by
+    step in focus.held_changes), the passives added / removed; a skill group that changed is a held part changing."""
+    gear_a, gear_b = before.get("gear") or {}, final.get("gear") or {}
+    count = lambda gear: sum(1 for slot, g in gear.items() if jewel_slot(slot) and g)
+    out["before"] = {"jewels": count(gear_a), "passives": len(old)} if before else None
+    out["after"] = {"jewels": count(gear_b), "passives": len(new)}
+    names = {n["id"]: n.get("name") for n in (getattr(getattr(ctx, "data", None), "tree", None) or {}).get("nodes", [])}
+    out["added"] = sorted(names.get(i) or str(i) for i in new - old)
+    out["removed"] = sorted(names.get(i) or str(i) for i in old - new)
+    view = lambda g: (g.get("name"), g.get("base"), tuple(g.get("affixes") or []), tuple(g.get("runes") or [])) if g else None
+    name = lambda g: (g.get("name") or g.get("base")) if g else "empty"
+    out["changed"] = [f"{slot}: {name(gear_a.get(slot))} -> {name(gear_b.get(slot))}"
+                      for slot in sorted(set(gear_a) | set(gear_b)) if view(gear_a.get(slot)) != view(gear_b.get(slot))]
+    if before and groups_changed:
+        out["held_changed"].append("skill groups")
+    return out
+
+
 def item_jewel_sockets(raw: str) -> tuple[int, tuple[str, ...]]:
     """(JEWEL1) An item's jewel sockets ("J" in its "Sockets:" line, PoB Item.lua 824) and the jewel bases they take."""
     lines = active_lines(raw)
