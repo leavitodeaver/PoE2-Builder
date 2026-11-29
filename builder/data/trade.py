@@ -107,9 +107,13 @@ class TradeStopped(RateLimited):
     """(SEARCHC9) No request is sent: GGG slowed us down (a 429 / 403, or its block still on), or THE USER's batch /
     hourly cap is used up. A RateLimited, so callers that handle one handle this; it never waits."""
 
-    def __init__(self, message: str, wait: float = 0.0) -> None:
+    # (SEARCHC10) why: "ggg" (a 429 / 403 or GGG's block: never retried), "batch_full" (this batch's BATCH_MAX used),
+    # "batch_wait" (another batch started inside the hour), "hour" (the hour's HOUR_MAX used). Only "ggg" is a stop
+    # for good; the others say when the next request may go (wait / TradeClient.next_batch_at).
+    def __init__(self, message: str, wait: float = 0.0, kind: str = "ggg") -> None:
         TradeError.__init__(self, message)
         self.wait = wait
+        self.kind = kind
 
 
 class Cancelled(TradeError):
@@ -418,11 +422,11 @@ class TradeClient:
             return
         if even and self.batch_used is not None and self.batch_used >= BATCH_MAX:
             raise TradeStopped(f"trade price batch full: {BATCH_MAX} requests (THE USER's small-batch rule); the rest "
-                               f"waits for the next batch, an hour after this one started")
+                               f"waits for the next batch, an hour after this one started", kind="batch_full")
         if self.limiter.hour_used(now) >= HOUR_MAX:
             wait = self.limiter.hour_free_at(now) - now
             raise TradeStopped(f"trade lookups paused: this hour's {HOUR_MAX} requests are used (THE USER's small-batch "
-                               f"rule); try again in {wait / 60:.0f} min", wait)
+                               f"rule); try again in {wait / 60:.0f} min", wait, kind="hour")
         if not even:
             return
         if self.batch_used is None:
@@ -430,10 +434,26 @@ class TradeClient:
             if last is not None and now - last < BATCH_EVERY:
                 wait = last + BATCH_EVERY - now
                 raise TradeStopped(f"trade price batch refused: one batch an hour (THE USER's small-batch rule); the "
-                                   f"next may start in {wait / 60:.0f} min", wait)
+                                   f"next may start in {wait / 60:.0f} min", wait, kind="batch_wait")
             self.limiter.batches.append(now)
             self.limiter._save()
             self.batch_used = 0
+
+    def next_batch_at(self) -> float:
+        """(SEARCHC10) When a new batch may start: an hour after the newest batch began (any process's), and once the
+        rolling hour has room under HOUR_MAX."""
+        self.limiter.lock()
+        try:
+            self.limiter.sync()
+            now = self.limiter.clock()
+            last = max(self.limiter.batches, default=None)
+            return max(now, last + BATCH_EVERY if last is not None else now, self.limiter.hour_free_at(now))
+        finally:
+            self.limiter.unlock()
+
+    def new_batch(self) -> None:
+        """(SEARCHC10) This client's next background request starts a new batch (it is refused until next_batch_at)."""
+        self.batch_used = None
 
     def _send(self, policy: str, url: str, body: dict | None) -> dict:
         headers = {"User-Agent": user_agent(), "Accept": "application/json"}

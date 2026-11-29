@@ -6,6 +6,12 @@ fits the rare price model (builder/data/rare_prices.py) and stores it with the f
 samples it used. Packages come from the rares the latest optimizer result asked for (what the
 optimizer actually buys) and a generic set per slot (life, resistances, damage, speed).
 
+THE USER's small-batch rule (28 Nov; builder/data/trade.py): at most BATCH_MAX searches + fetches a batch, one batch
+an hour. A job bigger than one batch (MAX_SEARCHES packages are up to two requests each) is split across hours: when
+its batch is full it waits, cancellable and saying so on the page, until the next batch may start, and goes on from
+the package it was on (the searches already made answer from the cache). A 429 / 403 ends the job for good: the model
+isn't changed, and the priced answers stay cached for SAMPLE_MAX_AGE, so a later start reuses them.
+
 A package's price is the median of the five cheapest instant-buyout listings that have every one
 of its affixes at or above its tier's floor: what buying that package costs today. Searches with
 no listings are kept in the report but not fitted.
@@ -14,6 +20,7 @@ no listings are kept in the report but not fitted.
 from __future__ import annotations
 
 import json
+import math
 import statistics
 import threading
 import time
@@ -21,7 +28,7 @@ from pathlib import Path
 
 from builder.data import DATA_ROOT, GameData, rare_prices
 from builder.data.rules import rules
-from builder.data.trade import Cancelled, RateLimited, TradeClient, TradeError
+from builder.data.trade import BATCH_MAX, Cancelled, RateLimited, TradeClient, TradeError, TradeStopped
 from builder.report.shopping import ladder, listing_divines, ranked_affixes, shopping_list, trade_category, trade_filters
 
 MAX_SEARCHES = 24
@@ -142,6 +149,7 @@ class Calibration:
         self.status: dict = {"state": "idle"}
         self.cancel = False
         self.lock = threading.Lock()
+        self.sleep = time.sleep  # (SEARCHC10) the waits between batches; tests replace it
 
     def start(self, league: str, limit: int = MAX_SEARCHES) -> dict:
         with self.lock:
@@ -163,9 +171,13 @@ class Calibration:
             stats = self.client.stats()
             packages = choose(result_packages(self.data, stats) + generic_packages(self.data, stats), limit)
             status["total"] = len(packages)
+            # (SEARCHC10) up to a search + a fetch a package: the batches THE USER's rule splits it into
+            status.update(batch=1, batches=max(1, math.ceil(2 * len(packages) / BATCH_MAX)))
             samples = []
+            status["samples"] = samples
             for p in packages:
-                status["message"] = f"Searching: {p['slot']} with {len(p['affixes'])} affixes"
+                status["message"] = (f"Searching: {p['slot']} with {len(p['affixes'])} affixes "
+                                     f"(batch {status['batch']} of about {status['batches']})")
                 samples.append(self.price(league, p, rates))
                 status["done"] += 1
             model = rare_prices.fit(samples, league)
@@ -175,8 +187,47 @@ class Calibration:
                                   f"of {len(samples)} searched", samples=samples)
         except Cancelled:
             status.update(state="cancelled", finished=time.time(), message="Cancelled; the model wasn't changed")
+        except TradeStopped as stop:  # (SEARCHC10) GGG slowed us down: a full stop, never retried
+            status.update(state="stopped", finished=time.time(),
+                          message=f"Stopped after {status['done']} of {status['total']} packages: {stop}. The model "
+                                  f"wasn't changed; the answers so far stay cached {SAMPLE_MAX_AGE // 3600} h, so "
+                                  f"starting again later reuses them")
         except Exception as error:  # reported on the page; the old model stays
             status.update(state="error", finished=time.time(), message=f"Stopped: {error}")
+
+    def _hold(self, until: float, why: str) -> None:
+        """(SEARCHC10) Wait (cancellable) until `until` on the limiter's clock, saying why and when on the page."""
+        clock = self.client.limiter.clock
+        self.status["next_batch_at"] = until
+        while clock() < until:
+            if self.cancel:
+                raise Cancelled("cancelled")
+            left = until - clock()
+            self.status["message"] = (f"{why}; {self.status['done']} of {self.status['total']} packages priced; "
+                                      f"going on at {time.strftime('%H:%M', time.localtime(until))} "
+                                      f"(in {left / 60:.0f} min)")
+            self.sleep(min(left, 30.0))
+        self.status.pop("next_batch_at", None)
+
+    def _call(self, fn, *args, **kwargs):
+        """(SEARCHC10) A search or fetch under THE USER's caps: a full batch waits for the next one (an hour after it
+        began), a spent hour or another process's batch waits its stated time; GGG's stop (kind "ggg") goes up."""
+        while True:
+            try:
+                return fn(*args, **kwargs)
+            except TradeStopped as stop:
+                if stop.kind == "ggg":
+                    raise
+                if stop.kind == "batch_full":
+                    until = self.client.next_batch_at()
+                    self.client.new_batch()
+                    self.status["batch"] = self.status.get("batch", 1) + 1
+                    self.status["batches"] = max(self.status.get("batches", 1), self.status["batch"])
+                    why = f"Batch {self.status['batch'] - 1} done ({BATCH_MAX} requests, THE USER's one batch an hour)"
+                else:
+                    until = self.client.limiter.clock() + max(stop.wait, 1.0)
+                    why = f"Waiting: {stop}"
+                self._hold(until, why)
 
     def price(self, league: str, p: dict, rates: dict[str, float]) -> dict:
         label, query = ladder(p, status=STATUS)[1]  # each affix at its tier's floor
@@ -186,12 +237,12 @@ class Calibration:
                   "affixes": [a["text"] for a in p["affixes"] if a.get("searchable")], "price": None}
         for attempt in range(3):
             try:
-                answer = self.client.search(league, query, max_age=SAMPLE_MAX_AGE, **wait)
+                answer = self._call(self.client.search, league, query, max_age=SAMPLE_MAX_AGE, **wait)
                 break
+            except (Cancelled, TradeStopped):
+                raise
             except RateLimited as error:  # the site asked for a pause: wait it out, then retry this package
                 self.status["message"] = f"The trade site asked for a {error.wait:.0f}s pause; waiting"
-            except Cancelled:
-                raise
             except TradeError as error:
                 return {**sample, "error": str(error)}
         else:
@@ -199,7 +250,8 @@ class Calibration:
         sample.update(listed=answer["total"], url=answer["url"])
         if not answer["total"]:
             return sample
-        listings = self.client.fetch(answer["result"][:LISTINGS], answer["id"], max_age=SAMPLE_MAX_AGE, **wait)
+        listings = self._call(self.client.fetch, answer["result"][:LISTINGS], answer["id"], max_age=SAMPLE_MAX_AGE,
+                              **wait)
         prices = sorted(x for x in (listing_price(l, rates) for l in listings) if x)
         if prices:
             sample.update(price=statistics.median(prices[:CHEAPEST]), cheapest=prices[:CHEAPEST])
