@@ -6356,11 +6356,15 @@ class Assumptions:
                 eq_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
                 eq_radius = number(next((x for x in eq_sets if x.get("label") == models.EARTHQUAKE_SET), {}).get(
                     "AreaOfEffectRadius")) / 10 or models.EARTHQUAKE_THERE_RADIUS
+                # (GEM53: the Aftershocks notable widens the erupting Aftershock, MECHB73's reader)
+                eq_radius, eq_wider = models.earthquake_aftershock_radius(
+                    eq_radius, texts, not (main.triggered or models.cast_by_totem(found, main)))
                 eq_fuse = eq_short if eq_short and eq_short < eq_seconds else eq_seconds
                 if eq_fuse > 0:
                     there, there_how = bosses.still_there(stats, eq_radius, eq_fuse)
                     there_fixed, _ = bosses.still_there(stats, eq_radius, eq_fuse, moves="fixed")
-                    eq_there = (there, there_fixed, f"its {eq_radius:.1f} m area: {there_how}")
+                    eq_there = (there, there_fixed, f"its {eq_radius:.1f} m area"
+                                + (f" ({eq_wider})" if eq_wider else "") + f": {there_how}")
             eq_mods, eq_notes = models.earthquake_limit_model(main, main.stat_set, number(stats.get("Speed")), eq_limit,
                                                               eq_seconds, eq_short, forbidden, there=eq_there)
             hand_mods, hand_notes = hand_mods + eq_mods, hand_notes + eq_notes

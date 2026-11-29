@@ -12488,6 +12488,22 @@ EARTHQUAKE, EARTHQUAKE_SET = "Earthquake", "Aftershock"
 EARTHQUAKE_ENTRY = "model-gem38-earthquake-patch-limit"
 
 
+def earthquake_aftershock_radius(radius: float, texts: list[str], yourself: bool) -> tuple[float, str]:
+    """(GEM53; MECHB73's reader, the manager 29 Nov 01:50) (the erupting Aftershock's radius in metres, how): Earthquake's
+    Jagged Ground "erupts in a powerful [Aftershock]" (ActiveSkills earthquake, 26650308), so the build's "increased
+    Aftershock Area of Effect" (aftershock_area_increase: the Aftershocks notable's "Slam Skills you use yourself have
+    30% increased Aftershock Area of Effect", which PoB leaves unparsed, and the plain form) widens the area the boss
+    must still be in when it erupts: radius x sqrt(1 + the % / 100) (area grows with the radius squared, MEDIUM, as
+    MECHB73's delayed Aftershocks). `yourself`: the slam used by you (not triggered, not a totem's), for the notable's
+    wording. ("" with no such line.)"""
+    wider, why = aftershock_area_increase(texts, yourself)
+    if wider <= 0 or radius <= 0:
+        return radius, ""
+    scale = math.sqrt(max(0.0, 1 + wider / 100))
+    return radius * scale, (f"{wider:g}% increased Aftershock Area of Effect ({'; '.join(why)}; PoB applies none of it): "
+                            f"the eruption's radius x{scale:.3f} = {radius * scale:.2f} m (GEM53, MECHB73's reader)")
+
+
 def earthquake_limit_model(main: Skill | None, scored: str | None, speed: float, limit: float, seconds: float,
                            short_seconds: float | None = None,
                            forbidden: set[str] = frozenset(),
