@@ -1185,6 +1185,34 @@ local function pickStats(output, fields)
 			local skill = env and env.player and env.player.mainSkill
 			value = skill and skill.skillModList and skill.skillModList:Flag(skill.skillCfg, field:sub(6)) or false
 		end
+		if type(value) == "number" and value > 0 and field:match("^%a+BuildupAvg$") then
+			-- (MECH120, MECHC74's find via the manager 29 Nov 15:35) PoB writes <ailment>BuildupAvg into globalOutput INSIDE
+			-- each hand's pass (CalcOffence 5568-5588), so with two weapons the OFF hand's pass, run last, overwrites the
+			-- main hand's: THE USER's Boyfist read its Blight Crack's alone (probe POE2T6827: 0.107 with Blight Crack, 0.013
+			-- with a plain mace, 0.030 the main hand alone). Each hand keeps its source damage per type (<ailment><type>Max,
+			-- 5087: the hit average x the type's buildup more), so the main hand's buildup is the off hand's x their ratio
+			-- (the same skill scale; the crit mix taken as the hands' hits: MEDIUM). Alternating hands: their mean a hit;
+			-- a skill hitting with both weapons each use (doubleHitsWhenDualWielding): their SUM, a use (the readers count
+			-- Speed, uses a second)
+			local ailment = field:match("^(%a+)BuildupAvg$")
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			local flags = skill and (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags) or { }
+			if flags.bothWeaponAttack and type(output.MainHand) == "table" and type(output.OffHand) == "table" then
+				local function source(hand)
+					local sum = 0
+					for _, damageType in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+						sum = sum + (tonumber(hand[ailment .. damageType .. "Max"]) or 0)
+					end
+					return sum
+				end
+				local main, off = source(output.MainHand), source(output.OffHand)
+				if off > 0 then
+					local both = skill.skillData and skill.skillData.doubleHitsWhenDualWielding
+					value = value * (main + off) / (both and off or 2 * off)
+				end
+			end
+		end
 		if value == nil and field == "DualWieldDoubleHits" then
 			-- (MECH120) whether the main skill hits with BOTH weapons each use (PoB's bothWeaponAttack with the skill's
 			-- doubleHitsWhenDualWielding, CalcOffence 1287: its second hit is only a "DPS" MORE 100, while its Speed stays

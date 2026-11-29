@@ -12763,6 +12763,14 @@ class Conditions:
         """What the build can sustain now: var -> (value, evidence)."""
         lines = self.build.call("sourceLines")["lines"]
         stats = self.build.call("stats", fields=EVIDENCE_FIELDS)
+        if self.main_skill in models.STUN_SETS:
+            # (MECH120, an OVERCOUNT; MECHC74's find via the manager 29 Nov 15:35) a STUN_SETS main skill's own hits never
+            # START a Heavy Stun: its use carries active_skill_hit_damage_stun_multiplier_+%_final -100 (BoneshatterPlayer,
+            # WingBlastPlayer: GrantedEffectStatSets 26650308; PoB's Initial Strike reads 0) and its Shockwave comes only
+            # after a Heavy Stun, landing while the boss is stunned (GEM18's stun_set_model note). Scored on its Shockwave
+            # set, PoB's HeavyStunBuildupAvg was the wave's (Boyfist's Boneshatter: 0.128% a use, probe POE2T6828), which
+            # the Heavy Stun readers here counted at every use: 0 (the other skills' buildup still counts, _buildup_others)
+            stats["HeavyStunBuildupAvg"] = 0.0
         stats["_main_share"] = self._main_share(hits=False)  # (MECHC45; the hit cut applied just below, MECH98's)
         # (MECH98; MECHB51's find via the manager 09:38: Hailstorm Rounds' x0.28 bolts and Flame Breath's 4 s channel in its
         # 10 s cooldown are DPS MORE cuts PoB folds into DpsMultiplier, which PoB's own ailment counts read (CalcOffence

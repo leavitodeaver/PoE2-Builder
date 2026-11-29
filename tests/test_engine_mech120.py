@@ -50,5 +50,35 @@ def test_boneshatter_with_two_maces_hits_with_both(engine):
     assert one["DualWieldDoubleHits"] is False
 
 
+def test_both_hands_heavy_stun_buildup_counts_both_hits(engine):
+    """PoB's off-hand pass overwrites HeavyStunBuildupAvg; the bridge rebuilds both hands' buildup a use. Two identical
+    maces (Rolling Slam, group A; Boneshatter builds none by design): each hand's hit carries the 30% less, so a use builds about 2 x 0.7 = 1.4 x the one-mace hit's (not 0.7 x)."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", raw=MACE, fields=[])
+    engine.call("addSkillGroup", text="Rolling Slam 20/0 1", main=True)
+    one = engine.call("stats", fields=["HeavyStunBuildupAvg"])["HeavyStunBuildupAvg"]
+    engine.call("equip", slot="Weapon 2", raw=MACE, fields=[])
+    two = engine.call("stats", fields=["HeavyStunBuildupAvg"])["HeavyStunBuildupAvg"]
+    assert one > 0
+    assert two == pytest.approx(1.4 * one, rel=0.05)
+
+
+def test_a_stun_set_main_skill_starts_no_heavy_stun_itself(engine):
+    """Boneshatter's own hits never start a Heavy Stun (its -100% stun multiplier; its Shockwave only after one): the
+    evidence's stats carry 0 for the main skill's buildup whichever set PoB scores."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Boneshatter"))
+    skeleton = enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    search.conditions.evidence()
+    assert search.conditions._share_stats["HeavyStunBuildupAvg"] == 0.0
+
+
 def test_earthshatter_is_not_doubled(engine):
     assert _read(engine, "Earthshatter", True)["DualWieldDoubleHits"] is False
