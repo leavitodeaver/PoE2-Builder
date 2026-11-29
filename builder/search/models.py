@@ -24283,6 +24283,15 @@ GUIDED_SHRINE_RATES = {
 METEOR_EFFECTIVENESS = (20.0, 0.10, 0.04)  # (BaseEffectiveness, IncrementalEffectiveness, DamageIncrementalEffectiveness)
 SKILL_DAMAGE_BASE_EFFECTIVENESS = 3.885209  # (PoB Data/Misc.lua; the game's constant)
 METEOR_COOLDOWN = 2.5
+# (MECHB76, AUDIT42 A42-40; MECHD9's reader rule, as the other delayed hits: Earthquake's Aftershock, Moonbeam, Accelerated
+# Growth) a meteor lands where its red circle was drawn ~3 s before (R40-1's forum 3671421: "for like 3 seconds before
+# they even do anything", LOW), so it hits the boss only if the boss is still inside the circle then:
+# bosses.still_there(METEOR_RADIUS, METEOR_DELAY), the boss's body counting. The circle's size isn't in the files
+# (GSShrineFirePlayer's stat set 3941 has no radius stat: checked, its implicit / constant stats are is_area_damage,
+# action_attack_or_cast_time_uses_animation_length and the Ignite chance), so 1.5 m, MECHD9's survey estimate the other
+# readers take without PoB's radius (LOW). Row: the boss's fixed-length moves (moves="fixed").
+METEOR_DELAY = 3.0
+METEOR_RADIUS = 1.5
 
 
 def meteor_hit(level: float) -> float:
@@ -24293,20 +24302,28 @@ def meteor_hit(level: float) -> float:
     return SKILL_DAMAGE_BASE_EFFECTIVENESS * base * (1 + inc * (level - 1)) * (1 + dmg) ** (level - 1)
 
 
-def guided_meteor_model(texts: list[str], level: float, fire_resist: float | None) -> tuple[list[dict], list[dict]]:
-    """(MECHB74) The Guided Meteoric Shrine's meteors on the boss as a fixed added source (see above)."""
+def guided_meteor_model(texts: list[str], level: float, fire_resist: float | None,
+                        there: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
+    """(MECHB74) The Guided Meteoric Shrine's meteors on the boss as a fixed added source (see above). `there`: (the
+    chance the boss is still inside the circle when the meteor lands, the fixed-move row's, how), bosses.still_there at
+    METEOR_RADIUS / METEOR_DELAY (MECHB76, A42-40); None: 1 (every meteor lands on it)."""
     if not any((m := GUIDED_SHRINE.search(t.strip())) and m.group(1).title() == "Meteoric" for t in texts):
         return [], []
     resist = number(fire_resist) if fire_resist is not None else 0.0
     hit = meteor_hit(level)
-    dps = hit * (1 - resist / 100) / METEOR_COOLDOWN
+    p, p_fixed, p_how = there if there is not None else (1.0, 1.0, "")
+    landed = hit * (1 - resist / 100) / METEOR_COOLDOWN
+    dps = landed * p
+    lands = (f"; x{p:.3f} still inside its ~{METEOR_RADIUS:g} m circle {METEOR_DELAY:g} s after it is drawn ({p_how}; "
+             f"the circle's size LOW, not in the files; row: {landed * p_fixed:,.1f} with fixed-length moves; "
+             f"{landed:,.1f} if it never leaves)") if there is not None else ""
     note = {"label": "Guided Meteoric Shrine's meteors on the boss*", "value": round(dps, 1), "confidence": "LOW",
             "basis": (f"one meteor on the boss per {METEOR_COOLDOWN:g} s (its Cooldown, HIGH; one a trigger, LOW), "
                       f"{hit:,.0f} Fire a meteor at character level {level:g} (the game files' effectiveness; not scaled "
                       f"by your modifiers, MEDIUM-LOW: RESEARCH70 R70-5) at the boss's {resist:g}% Fire resistance"
-                      + ("" if fire_resist is not None else " (not read: 0 taken)")
+                      + ("" if fire_resist is not None else " (not read: 0 taken)") + lands
                       + f": {dps:,.1f} DPS. Not counted: its Ignite, the boss's damage-taken modifiers (undercounts). "
-                      f"Rows: 0 if the boss leaves the 3 s circle; {2 * dps:,.1f} with two meteors on it. PoB has no "
+                      f"Rows: 0 if the boss leaves every circle; {2 * dps:,.1f} with two meteors on it. PoB has no "
                       "skill for it (0 before)"),
             "play": "Stay near the boss: the meteors rain around you while enemies are in range"}
     return [added_input("GuidedMeteor", dps)], [note]
