@@ -1365,9 +1365,13 @@ local function nodeSet(ids, withPaths, attribute)
 	return set
 end
 
+-- (SEARCHD5) The points a tree spends: weapon-set passives come in pairs that cost one normal point between them
+-- (PoB's Build.lua 1029, "normalPassives = PointsUsed - m_min(weaponSet1Used, weaponSet2Used)"; pointsOver nets them the
+-- same way), so the smaller set's count comes off. Before, pointBudget counted every weapon-set node: example build 15
+-- (19 nodes on each set) read 19 over and setup_seed trimmed 20 passives off a legal character (POE2T6129)
 local function countAllocated()
-	local used, ascUsed = build.spec:CountAllocNodes()
-	return used, ascUsed
+	local used, ascUsed, _, _, set1, set2 = build.spec:CountAllocNodes()
+	return used - math.min(set1 or 0, set2 or 0), ascUsed
 end
 
 local function mainSkillName()
@@ -8494,11 +8498,30 @@ end
 
 -- Passive points available at the build's level, as PoB counts them (level - 1 plus every
 -- campaign quest point; weapon-set points are separate)
+-- (SEARCHD5) The skills each pool can't pay, by name, from the committed build's MAIN output (PoB's own lists:
+-- Calcs.lua 533-556); stats reports only their count. inner.fit_seed_limits switches a pasted skill the character
+-- can't pay for off.
+function bridge.costWarnings()
+	local output = build.calcsTab.mainOutput or { }
+	local lists = setmetatable({ }, { __jsontype = "object" })
+	for key, value in pairs(output) do
+		if type(key) == "string" and type(value) == "table" and key:match("WarningList$") then
+			lists[key] = value
+		end
+	end
+	return { lists = lists }
+end
+
 function bridge.pointBudget()
 	local questPoints = build.acts[build.maxActs].questPoints
 	local used, ascUsed = countAllocated()
+	-- (SEARCHD5) plus the points the build's own lines grant ("Grants 1 Passive Skill Point": the tree's Passive Point
+	-- nodes; PoB's output.ExtraPoints, which pointsOver already credits): example build 19 holds one and read 2 over here
+	-- against pointsOver's 1, so setup_seed trimmed 3 passives (POE2T6131)
+	local output = build.calcsTab and build.calcsTab.mainOutput
+	local granted = output and output.ExtraPoints or 0
 	return {
-		passives = math.max(build.characterLevel - 1, 0) + questPoints + extraPassivePoints, ascendancy = 8,
+		passives = math.max(build.characterLevel - 1, 0) + questPoints + extraPassivePoints + granted, ascendancy = 8,
 		used = used, ascendancyUsed = ascUsed, questPoints = questPoints,
 	}
 end

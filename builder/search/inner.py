@@ -46,7 +46,8 @@ from builder.search import gems as gems_module
 from builder.search.models import GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices, press_use_rate
 from builder.search.models import press_action
 from builder.search.objective import (
-    CLEAR_FIELDS, DARKNESS_FIELDS, RECOVERY_INPUTS, SKILL_SLOTS, SKILL_SLOTS_POB, SUSTAIN_FIELDS, Objective, main_dps,
+    CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, RECOVERY_INPUTS, SKILL_SLOTS, SKILL_SLOTS_POB, SUSTAIN_FIELDS, Objective,
+    main_dps,
     number, shortfall,
     with_boss_recovery,
     with_life_es,
@@ -898,6 +899,122 @@ class Search:
         if quests:
             self.conditions.choose_quests()
         self.gear.sync_flasks()
+        self.fit_seed_limits()  # (SEARCHD5)
+
+    def fit_seed_limits(self) -> None:
+        """(SEARCHD5; the manager 29 Nov: real imports read as breaking game limits, so every seeded start lost to a
+        weaker legal build: POE2T6122 / 6123) A pasted character as the game can run it. An export records every socketed
+        gem, but not which Persistent skills are switched on, and the game uses only what fits:
+        - a skill gem whose attribute requirement the character doesn't meet can't be used (KeywordPopups "Attributes":
+          "meet requirements to use Equipment and Gems"; 0.3.0: an unmet SUPPORT disables just that support): its group
+          is switched off. Kept only if it lowers the requirement PoB reads (else the shortfall is another source's).
+        - Persistent skills that don't fit in the Spirit aren't on (RESEARCH53 R53, HIGH: PoB's Spirit sources and
+          reservations match the game; the exports carry no toggle state; KeywordPopups "Persistent": "often need to
+          Reserve Spirit in order to be activated"; 0.3.0c / 0.2.0g: a Spirit skill that doesn't fit is disabled): which to
+          keep is the player's choice, so the search's score picks, one group off at a time while Spirit is short.
+        Never the main skill's group, a required skill's or a set-2-only skill's. Each change is said in the seed notes."""
+        build, notes = self.build, self.seed_notes
+        main = build.main_group()
+        kept = set(self.ctx.request.require.skills) | set(self.swap_locked)
+
+        def open_groups() -> list[dict]:
+            return [g for g in build.groups() if g["enabled"] and not (main and g["index"] == main["index"])
+                    and not any(gem["name"] in kept for gem in g["gems"])]
+
+        # Gems the character can't use
+        fields = ["Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt"]
+        stats = build.call("stats", fields=fields)
+        short = [a for a in ("Str", "Dex", "Int") if number(stats.get(a)) < number(stats.get("Req" + a))]
+        if short:
+            groups = [g for g in open_groups() if not g["fromItem"]]
+            names = sorted({gem["name"] for g in groups for gem in g["gems"]
+                            if not gem["support"] and gem["name"] in self.ctx.gems})
+            needs = build.call("gemRequirements", names=names, maxLevel=40)["gems"] if names else {}
+            unusable: list[tuple[dict, str, str]] = []
+            for g in groups:
+                for gem in g["gems"]:
+                    rows = needs.get(gem["name"]) or []
+                    row = next((r for r in rows if r["level"] == gem["level"]), rows[-1] if rows else None)
+                    if gem["support"] or not gem["enabled"] or row is None:
+                        continue
+                    if lacking := [f"{row[a.lower()]} {a}" for a in short if row[a.lower()] > number(stats.get(a))]:
+                        unusable.append((g, gem["name"], ", ".join(lacking)))
+                        break
+            if unusable:
+                for g, _, _ in unusable:
+                    build.set_group(index=g["index"], enabled=False)
+                after = build.call("stats", fields=fields)
+                if all(number(after.get("Req" + a)) < number(stats.get("Req" + a)) or
+                       number(after.get(a)) >= number(after.get("Req" + a)) for a in short):
+                    self.resolve()
+                    notes.append("switched off " + "; ".join(f"{name} (it needs {need}; the build has "
+                                                             f"{', '.join(str(round(number(stats.get(a)))) + ' ' + a for a in short)})"
+                                                             for _, name, need in unusable)
+                                 + ": the game doesn't let a character use a gem whose attribute requirement it doesn't "
+                                 "meet, so it does nothing in the character the code came from")
+                else:
+                    for g, _, _ in unusable:
+                        build.set_group(index=g["index"], enabled=True)
+
+        # Skills the character can't pay for: insufficient Mana prevents a skill's use (patch 0.3.0b: Defy II
+        # "disallowing Insufficient Mana from preventing the use of supported Attacks"; no gem in this game data carries
+        # skill_usable_with_insufficient_mana, checked: GrantedEffectStatSets / PerLevel, Mods, PassiveSkills; PoB
+        # doesn't model it either). PoB lists them by name only (Calcs.lua 533-556), so each group is checked by
+        # switching it off: kept off only if that name's count drops. A pool the build doesn't pay costs from is left
+        # alone (Pyromantic Pact: "Gain Infernal Flame instead of spending Mana for Skill costs", cost_pools_replaced)
+        replaced = set(getattr(build, "cost_pools_replaced", None) or {})
+
+        def cant_pay() -> dict[str, int]:
+            lists = build.call("costWarnings")["lists"]
+            counts: dict[str, int] = {}
+            for field, pool in COST_WARNINGS.items():
+                if pool.split()[-1] not in replaced:
+                    for name in lists.get(field) or []:
+                        counts[name] = counts.get(name, 0) + 1
+            return counts
+
+        unpaid, stopped = cant_pay(), []
+        main_names = {s["name"] for s in main["skills"]} if main else set()
+        for g in open_groups() if unpaid else []:
+            names = [s["name"] for s in g["skills"] if unpaid.get(s["name"]) and s["name"] not in main_names]
+            if not names:
+                continue
+            build.set_group(index=g["index"], enabled=False)
+            now = cant_pay()
+            if any(now.get(n, 0) < unpaid[n] for n in names):
+                unpaid = now
+                stopped.append(names[0])
+            else:
+                build.set_group(index=g["index"], enabled=True)
+        if stopped:
+            self.resolve()
+            notes.append(f"switched off {', '.join(stopped)}: the build can't pay its cost (the game doesn't let a "
+                         "character use a skill it hasn't the Mana / Life for), so it does nothing in the character the "
+                         "code came from")
+
+        # Persistent skills over the Spirit
+        off: list[str] = []
+        while number(build.stats.get("SpiritUnreserved")) < 0:
+            cases, groups = [], []
+            for g in open_groups():
+                reserving = {s["name"] for s in g["skills"] if number(s.get("spiritReserved")) > 0}
+                slot = next((i for i, gem in enumerate(g["gems"], start=1) if gem["name"] in reserving), None)
+                if slot is not None:
+                    cases.append({"group": g["index"], "slot": slot, "remove": True})
+                    groups.append(g)
+            if not cases:
+                break
+            scored = build.gem_deltas(cases, skip_ehp=False)
+            best = max(zip(scored, groups), key=lambda pair: pair[0][0])[1]
+            build.set_group(index=best["index"], enabled=False)
+            self.resolve()
+            off.append(best["gems"][0]["name"] if best["gems"] else best["label"])
+        if off:
+            spirit = build.stats
+            notes.append(f"switched off {', '.join(off)}: the code's Persistent skills reserve more Spirit than the build "
+                         f"has, and the game runs only those that fit (chosen by this search's score; "
+                         f"{number(spirit.get('SpiritUnreserved')):,.0f} of {number(spirit.get('Spirit')):,.0f} Spirit "
+                         "left unreserved)")
 
     def gem_types(self, name: str) -> set[str]:
         return set((self.ctx.gems.get(name) or {}).get("skillTypes") or [])
