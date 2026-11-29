@@ -66,3 +66,13 @@ def test_over_the_cap_the_search_may_switch_a_listed_damage_flask_off():
     assert search.fit_buttons() is True
     assert getattr(build, gear_mod.CAPPED_FLASKS) == {"Flask 1": WARRIOR_RAW}
     assert search.gems.buttons() == ["Spark"]
+
+
+def test_a_published_row_measured_at_no_dps_is_free_in_the_result_count():
+    # (MECHC73's damage_flasks_of rows carry "dps", which constraints.damage_flask_button didn't read: settled)
+    from builder.request.constraints import damage_flask_button
+
+    assert damage_flask_button({**WARRIOR_ROW, "dps": 0.0}) is None
+    assert damage_flask_button({**WARRIOR_ROW, "dps": 900.0}) == "Flask: Blood of the Warrior"
+    assert damage_flask_button(WARRIOR_ROW) == "Flask: Blood of the Warrior"  # (unmeasured: counted)
+    assert damage_flask_button({**WARRIOR_ROW, "damage": 0}) is None and damage_flask_button("Flask: X") == "Flask: X"
