@@ -268,6 +268,14 @@ ANCESTRAL_BOND = "Ancestral Bond"  # the keystone (module docstring: totems' cha
 MARTIAL_MASTER = "Martial Master"
 MARTIAL_ADEPT = "Martial Adept"
 # Seconds without a Combo gain before a Combo skill loses its Combo (module docstring: the decay check; game files 26476662)
+# (MECHB76; MECHC72 / MECHC73's note via the manager 28 Nov 15:41; an OVERCOUNT) Finality: "Skills cannot gain Combo
+# while you have Finality" (KeywordPopups Finality, game 26650308), so a Combo skill's own uses fall to (1 - F) of the
+# rotation's, F the share of the fight with Finality (assumptions.finality_share_of: F = t E0 / (1 + t E0), E0 the Combo
+# expended a second WITHOUT Finality, which is why it reads combo_rate's raw rates: the fixed point solved in closed
+# form). Usage.combo_rate applies it to its uses and share; assumptions.combo_spends (finality_share_of's reader) asks
+# combo_rate(..., finality=False) for the raw rates, so the share is the same wherever it is read (MECH-C's Final Strike
+# model too) and nothing recurses. Carriers: Duality's "Gain Finality for 0.5 seconds per Combo expended when using
+# Skills" and the Legacy of Duality rune's Bonded 0.2 s (models.finality_seconds reads them).
 COMBO_DECAY = {"Tempest Bell": 8.0, "Mantra of Destruction": 8.0, "Combo Finisher I": 4.0, "Combo Finisher II": 4.0}
 # Build-up and pool requirements of four item / tree skills (module docstring: COVC10)
 MANA_POOL = "mana_required_to_activate_skill"  # The Stars Answer: 10000
@@ -541,10 +549,11 @@ class Usage:
             return None
         return speed * need.rate, need.rate
 
-    def combo_rate(self, name: str, amount: float) -> tuple[float, float, str] | None:
+    def combo_rate(self, name: str, amount: float, finality: bool = True) -> tuple[float, float, str] | None:
         """(uses per second, share of PoB's at-will damage, builder) of the Combo skill in `name`'s group, built by the
         fastest builder (combo_rotation), or None without a builder or a group holding `name`. For the hook that will
-        scale its Full DPS (module docstring)."""
+        scale its Full DPS (module docstring). `finality`: the uses x (1 - Finality's share) (MECHB76, the note at
+        COMBO_DECAY); False: the raw rotation (assumptions.combo_spends)."""
         builders = [b for b in self.combo_builders(name) if b[0] is not None]
         mine = self.combo_groups(name)
         if not builders or not mine or mine[0].get("index") is None:
@@ -564,7 +573,17 @@ class Usage:
         if builder is None:  # (every builder's Strikes too far apart to keep its Combo: the decay check)
             return None
         uses, share = combo_rotation(amount, number(builder["speed"]), own, gain(builder))
-        return uses, share, builder["name"]
+        cut = 1.0 - self.finality_share()[0] if finality else 1.0  # (MECHB76: no Combo gained while Finality lasts)
+        return uses * cut, share * cut, builder["name"]
+
+    def finality_share(self) -> tuple[float, str]:
+        """(MECHB76) (the share of the fight with Finality, how): assumptions.finality_share_of, once per Usage (it reads
+        the raw rotations: combo_rate(..., finality=False))."""
+        if not hasattr(self, "_finality"):
+            from builder.search.assumptions import finality_share_of  # (assumptions imports usage)
+
+            self._finality = finality_share_of(self.build)
+        return self._finality
 
     def combo_decays(self, name: str, amount: float) -> bool:
         """Do all of `name`'s builders with a use rate lose its Combo between Strikes (the decay check, module docstring)?"""

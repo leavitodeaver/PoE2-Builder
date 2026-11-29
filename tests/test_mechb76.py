@@ -147,3 +147,39 @@ def test_guided_meteors_wait_two_and_a_half_seconds():
     stats = {"_boss": bosses.DEFAULT}
     rows = [bosses.still_there(stats, models.METEOR_RADIUS, t)[0] for t in (2.0, 2.5, 3.0)]
     assert rows[0] > rows[1] > rows[2]
+
+
+def test_finality_cuts_the_combo_skills_own_uses_without_recursing(monkeypatch):
+    """MECHB76 (MECHC72's note): "Skills cannot gain Combo while you have Finality", so combo_rate's uses and share fall
+    to (1 - F), F from assumptions.finality_share_of, read once per Usage; finality=False gives the raw rates, which
+    combo_spends reads (finality_share_of's F = t E0 / (1 + t E0) needs E0 without Finality: the same F everywhere)."""
+    from builder.search import assumptions as assumptions_mod
+    from builder.search import usage as usage_mod
+
+    seen = []
+
+    def fake_share(build, lines=None):
+        seen.append(build)
+        return 0.25, "Finality up 25%"
+
+    class Build:
+        def call(self, method, **kwargs):
+            assert method == "useRates"
+            return {"rates": [{"index": 0, "speed": 1.0, "name": "Spender"}, {"index": 1, "speed": 3.0, "name": "B"}]}
+
+    monkeypatch.setattr(assumptions_mod, "finality_share_of", fake_share)
+    monkeypatch.setattr(usage_mod.Usage, "combo_builders", lambda self, name: [(1, "B")])
+    monkeypatch.setattr(usage_mod.Usage, "combo_groups", lambda self, name: [{"index": 0}])
+    monkeypatch.setattr(usage_mod.Usage, "has_passive", lambda self, name: False)
+    monkeypatch.setattr(usage_mod.Usage, "combo_chance", lambda self: 0.0)
+    monkeypatch.setattr(usage_mod.Usage, "group_combo_chance", lambda self, index: 0.0)
+    monkeypatch.setattr(usage_mod.Usage, "combo_slower", lambda self: 1.0)
+    monkeypatch.setattr(usage_mod, "combo_decayed", lambda *a: False)
+    raw_uses, raw_share = usage_mod.combo_rotation(3, 3.0, 1.0, 1.0)
+    u = usage_mod.Usage(Build(), None)
+    uses, share, builder = u.combo_rate("Spender", 3)
+    assert builder == "B" and uses == pytest.approx(raw_uses * 0.75) and share == pytest.approx(raw_share * 0.75)
+    assert u.combo_rate("Spender", 3)[0] == pytest.approx(raw_uses * 0.75) and len(seen) == 1  # (read once)
+    assert usage_mod.Usage(Build(), None).combo_rate("Spender", 3, finality=False)[0] == pytest.approx(raw_uses)
+    monkeypatch.setattr(assumptions_mod, "finality_share_of", lambda build, lines=None: (0.0, ""))
+    assert usage_mod.Usage(Build(), None).combo_rate("Spender", 3)[0] == pytest.approx(raw_uses)  # (no Finality line)

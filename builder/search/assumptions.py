@@ -15433,7 +15433,7 @@ def combo_spends(build: Build) -> tuple[list[tuple[float, float, str]], list[str
             if need.kind != "combo":
                 continue
             usage = usage or Usage(build, None)
-            found = usage.combo_rate(name, need.amount)
+            found = usage.combo_rate(name, need.amount, finality=False)  # (MECHB76: E0, the rate without Finality)
             if found:
                 spends.append((found[0], need.amount, name))
                 parts.append(f"{name} {found[0]:.3f} uses/s expending {need.amount:g} Combo (from {found[2]})")
