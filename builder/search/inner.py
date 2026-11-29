@@ -1215,6 +1215,17 @@ class Search:
                 self.upkeep_sync()
                 self.upkeep_groups(info["row"], False)
                 off, off_dps = self._rest_rescore(f"{name} off")
+                # (SEARCH46; GEM53's POE2T9841 / my POE2T0508 on b19, an UNDERCOUNT: a kept-up skill that DEALS damage,
+                # Bone Cage / Entangle, read 0 out of Full DPS, was switched off at equal readings, and
+                # include_in_full_dps skips disabled groups) its group tried in Full DPS too, where press_model counts
+                # its hits at its real use and charges its time: kept there when that beats both other readings
+                full = self._upkeep_full_dps(info) if getattr(build.objective, "full", False) else None
+                if full is not None and full[0] > max(charged, off) + EPSILON:
+                    self.upkeep_full = getattr(self, "upkeep_full", None) or {}
+                    self.upkeep_full[name] = {"how": "in Full DPS at its real use (press_model)", "with": full[1],
+                                              "without": off_dps, "charged_only": charged_dps}
+                    changed = True
+                    break  # (the others are tested again with it in Full DPS)
                 if charged > off + EPSILON:
                     self.upkeep_groups(info["row"], True)
                     self.upkeep_rows[name] = info
@@ -1267,6 +1278,24 @@ class Search:
             self.upkeep_sync()
         self._rescore()
         return lowered
+
+    def _upkeep_full_dps(self, info: dict) -> tuple[float, float] | None:
+        """(upkeep_drop_losers) A kept-up skill's group switched on and into Full DPS (press_model rates its use and charges
+        its time; it leaves the upkeep charge): (score, DPS) at rest, the group left there; or None (put back off) when
+        PoB's Full DPS doesn't rise with it (it deals nothing there)."""
+        build, index = self.build, info["row"]["index"]
+        before = number(build.stats.get("FullDPS"))
+        build.set_group(index=index, enabled=True, fullDPS=True)
+        self.assumptions.rate_presses()
+        self.press_sync()
+        reading = self._rest_rescore(f"{info['row'].get('name')} in Full DPS")
+        if number(build.stats.get("FullDPS")) > before * (1 + 1e-9):
+            return reading
+        build.set_group(index=index, enabled=False, fullDPS=False)
+        self.assumptions.rate_presses()
+        self.press_sync()
+        self._rescore()
+        return None
 
     def upkeep_guide_rows(self) -> list[dict]:
         """The play guide's "without it / with it" row for each kept-up side skill charged (CLAUDE.md's flat-rate rule)."""
