@@ -3904,12 +3904,28 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
     for name, row in rows:
         if name == skill:
             uses = max(uses, conditions_mod.skill_use_rate(row, choices)[0])
+    # (MECH118) His Winnowing Flame's 3 more pillars on an Aggravated Ignite (models' GRISLY_PYRE_AGGRAVATED_EXTRA note):
+    # the Ignite's Aggravated share from Saitha's Spear on the main skill's hits (models.saitha_aggravation)
+    extra = models.GRISLY_PYRE_AGGRAVATED_EXTRA if skill == models.GRISLY_PYRE_SOURCE else 0
+    aggravated, aggravated_how = 0.0, ""
+    if own and extra:
+        texts = [line["text"] for line in build.call("sourceLines").get("lines") or []]
+        saitha_stats = build.call("stats", fields=["Speed", "HitChance", "CritChance", "BleedChancePerHit",
+                                                   "IgniteChancePerHit", "IgniteDuration", "IgniteDPS"])
+        found = models.saitha_aggravation(texts, saitha_stats, main.name if main is not None else None,
+                                          bool(main is not None and main.attack), getattr(build, "enemy_shares", None))
+        if found is not None:
+            aggravated, aggravated_how = found["share"], found["note"]["basis"]
+    elif extra:
+        aggravated_how = ("another group's Ignite: its Aggravated share isn't read (PoB's useRates row has no Bleed "
+                          "chance): 0, an UNDERCOUNT where Saitha's Spear Aggravates it")
     if own:
         applications = models.hits_per_second(stats) * min(models.number(stats.get("IgniteChancePerHit")), 100) / 100
         ignited = models.number((getattr(build, "ailment_uptimes", None) or {}).get("Ignited"))
         dps, how = models.grisly_pyre_model(uses, ignited, models.number(stats.get("IgniteDPS")),
                                             models.number(stats.get("IgniteDuration")), applications, share=share,
-                                            source=skill, pillar=pillar)
+                                            source=skill, pillar=pillar, aggravated=aggravated, extra=extra,
+                                            aggravated_how=aggravated_how)
     else:
         # (MECH74) the strongest other group's Ignite, scored as PoB scores it as the main skill, at its own use rate
         best = (0.0, None)
@@ -3929,7 +3945,8 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
             duration = models.number(row.get("IgniteDuration"))
             ignited, share_how = models.grisly_pyre_other_ignite(uses, hits, chance, duration, source=skill)
             dps, how = models.grisly_pyre_model(uses, ignited, models.number(row.get("IgniteDPS")), duration,
-                                                hits * chance, share=share, source=skill, pillar=pillar)
+                                                hits * chance, share=share, source=skill, pillar=pillar,
+                                                extra=extra, aggravated_how=aggravated_how)
             how = (f"{name}'s Ignite ({why}; PoB's {models.number(row.get('IgniteDPS')):,.0f} Ignite DPS for it as the "
                    f"main skill): {share_how}; {how}; the time split between the two skills not taken off*")
     return dps, [{"label": f"{pillar} ({skill})*", "value": f"{dps:,.0f}", "basis": how,
@@ -4019,7 +4036,7 @@ def thorns(build: Build, main: models.Skill | None, stats: dict, texts: list[str
                                          + (f" x {share:.3g}, the press model's share" if share != 1.0 else "")}
                 barbs.append((skill["name"], row or {}, on_main, side))
     return models.thorns_model(rates[0], texts, {**stats, **build.call("stats", fields=models.THORNS_FIELDS)}, main,
-                               barbs)
+                               barbs, getattr(build, "full_break_up", None))
 
 
 def runic_tempering(build: Build, main: models.Skill | None, stats: dict, texts: list[str]

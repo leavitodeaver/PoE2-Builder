@@ -16,19 +16,15 @@ def test_boss_frozen_part_of_the_window():
     mods, notes = models.frozen_count_duration_mods([MOON], (0.1, "test"))
     assert mods[0]["name"] == "Duration" and mods[0]["type"] == "INC"
     assert mods[0]["value"] == pytest.approx(6.4)
-    assert "(the same here)" in notes[0]["basis"] and "without" in notes[0]["play"]
+    assert "without" in notes[0]["play"]
 
 
-def test_one_enemy_counts_once_with_the_each_freeze_row():
-    # Frozen every 2 s: the boss counts once (8%); the each-Freeze reading 4 Freezes = 32%, a row only
-    mods, notes = models.frozen_count_duration_mods([MOON], (0.5, "test"))
-    assert mods[0]["value"] == pytest.approx(8.0)
-    assert "+32.0%" in notes[0]["basis"] and "UNVERIFIED" in notes[0]["basis"]
-
-
-def test_each_freeze_row_capped():
-    _, notes = models.frozen_count_duration_mods([MOON], (2.0, "test"))
-    assert "+40.0%" in notes[0]["basis"]
+def test_one_enemy_counts_once_however_often_it_is_frozen():
+    # R70-2 (3): Frozen every 2 s or every 0.5 s, the boss counts once (8%), never per Freeze
+    for rate in (0.5, 2.0):
+        mods, notes = models.frozen_count_duration_mods([MOON], (rate, "test"))
+        assert mods[0]["value"] == pytest.approx(8.0)
+        assert "R70-2" in notes[0]["basis"] and "UNVERIFIED" not in notes[0]["basis"]
 
 
 def test_no_freeze_source_is_zero_named_and_unread_is_not_zeroed_silently():
@@ -80,10 +76,11 @@ def test_storm_lance_ground_radius_takes_the_builds_area():
     assert conditions.shocked_ground_radius("Lightning Warp", {"AreaOfEffectMod": 1.44}) == pytest.approx(3.0)
 
 
-def test_two_copies_are_labelled_low_for_the_unread_weaker_copy():
-    """AUDIT42 A42-9: the weaker copy's strength isn't computed, so the copies' notes are LOW and say so."""
+def test_two_copies_name_the_strongest_copy_rule():
+    """R70-2 (2): the strongest copy applies; PoB's kept copy (by priority) is a lower bound, named in the play note."""
     uses = [models.CurseUse("Despair", 0.5, "hand"), models.CurseUse("Despair", 0.5, "meta")]
     _, notes = models.curse_model(uses, [models.Skill("Despair")], None)
-    assert all(n["confidence"] == "LOW" and "weaker copy" in n["play"] for n in notes[:2])
+    assert all(n["confidence"] == "MEDIUM" and "strongest copy" in n["play"] and "R70-2" in n["basis"]
+               for n in notes[:2])
     _, one = models.curse_model([models.CurseUse("Despair", 0.5, "hand")], [models.Skill("Despair")], None)
     assert one[0]["confidence"] == "theory" and "play" not in one[0]

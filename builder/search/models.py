@@ -3749,13 +3749,15 @@ def curse_share(uses: list[CurseUse]) -> tuple[float, str]:
 # 75% of the fight. Now one scale per name: the share the boss carries at least one copy, 1 - prod(1 - each on_boss)
 # (copies timed on their own: MEDIUM; a copy up all fight makes it 100%). Which copy's strength the game keeps when
 # both are on (pobr: the strongest; PoB: by priority) is UNVERIFIED: PoB's kept copy's effect is used (a RESEARCH
-# question; the copies of one gem name differ only by their own support / slot modifiers). (MECH117, AUDIT42 A42-9)
-# The LOWER reading, the weaker copy's strength, isn't computed (PoB scores only its kept copy), so the note is LOW and
-# names it: a possible OVERCOUNT where PoB keeps the stronger copy and the game the weaker one.
+# question; the copies of one gem name differ only by their own support / slot modifiers). (MECH117) Which copy's
+# strength applies: the STRONGEST (RESEARCH70 R70-2 (2), MEDIUM-HIGH: the game's Debuff definition), replacing A42-9's
+# "take the lower or label". PoB keeps a copy by PRIORITY, not strength (determineCursePriority: the gem's socket, the
+# slot, an aura / item source), so its kept copy is the strongest or a weaker one: our reading is a LOWER BOUND, an
+# UNDERCOUNT where the copies' curse effect differs (the strongest copy's own effect isn't read: bridge.cursesInflicted
+# gives one copy per name). MEDIUM, named in the play note.
 CURSE_COPIES_NOTE = ("; {} copies of this curse: the boss carries at least one {:.0%} of the fight (each timed on its own, "
-                     "MEDIUM; PoB keeps one copy by its priority table and its effect is used: which copy's strength the "
-                     "game keeps is UNVERIFIED, and the weaker copy's (the lower reading) isn't computed: LOW, a possible "
-                     "overcount where they differ)")
+                     "MEDIUM); the strongest copy applies (R70-2, MEDIUM-HIGH) and PoB scores the copy it keeps by "
+                     "priority, so this is a lower bound where their curse effect differs (an undercount)")
 
 
 def curse_copies_up(uses: list[CurseUse]) -> dict[str, tuple[float, int]]:
@@ -3794,10 +3796,10 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
             basis += f"; casting it ({took:.2f} s every {every:.3g} s) takes {lost:.0%} of {main.name}'s time"
         note = {"label": f"{use.name}: share of the fight on the boss", "value": round(use.on_boss, 2),
                 "basis": basis + " (PoB counts every curse always up)", "confidence": "theory"}
-        if copies > 1:  # (MECH117, A42-9: the copies' strength unread, LOW and named in the play note)
-            note = {**note, "confidence": "LOW",
-                    "play": (f"{use.name} is applied by {copies} skills: the counted strength is PoB's kept copy's; if "
-                             "their curse effect differs, the weaker copy may be the one on the boss (LOW)")}
+        if copies > 1:  # (MECH117, R70-2: the strongest copy applies; PoB's kept copy a lower bound)
+            note = {**note, "confidence": "MEDIUM",
+                    "play": (f"{use.name} is applied by {copies} skills: the strongest copy is the one on the boss "
+                             "(R70-2); the counted strength is PoB's kept copy's, so at most an undercount if they differ")}
         if use.flat:  # (MECH116, A41-31: the flat 100% only where no rate exists, LOW and named in the play note)
             note = {**note, "confidence": "LOW",
                     "play": (f"{use.name} is counted on the boss the whole fight: no model gives the rate its meta gem "
@@ -16686,18 +16688,39 @@ def dazed_stats(build) -> dict:
 # Fire hit: MEDIUM) x its remaining time. The remaining time follows the build's own reapplication: an Ignite applied
 # every T s (the main skill's hits x its Ignite chance) is on average min(T, D) / 2 old when the use lands (D: PoB's
 # IgniteDuration), so D - min(T, D) / 2 remains (MEDIUM: evenly spaced uses). The pillar isn't scaled again by your
-# damage modifiers (UNVERIFIED either way: the lower reading); Aggravated Ignite's 3 extra pillars aren't counted (0,
-# an UNDERCOUNT: plans' kw-aggravated-ignite, Saitha's Spear is a weapon too, so it needs a weapon swap, UNVERIFIED).
+# damage modifiers (UNVERIFIED either way: the lower reading). Aggravated Ignite's extra pillars (MECH118; GEM52, an
+# UNDERCOUNT before: counted 0): HisWinnowingFlamePlayer's unique_pillar_of_flame_X_additional_pillars_on_consuming_
+# aggravated_ignite 3 (game 26650308; at most 20 a use, never reached by one boss's Ignite): a use that Consumes an
+# Aggravated Ignite makes 1 + 3 pillars, each of 30% of its remaining damage (MEDIUM: "deal 30% of the highest expected
+# remaining Damage", read per pillar), so pillars per use = 1 + 3 a, a the share of the Ignite's life it is Aggravated
+# (models.saitha_aggravation, MECH90's model). The one source of Aggravated Ignite is Saitha's Spear (checked: every
+# table's Stat fields in game 26650308 for local / main_hand / off_hand_aggravating_bleeds_also_causes_you_to_aggravate_
+# ignites: only Mods UniqueAggravateIgnites1 (ModType AggravateIgnites); Stats ids holding "aggravat" and "ignite": those
+# three and the two pillar stats; KeywordPopups AggravateIgnite; second source plans/kw-aggravated-ignite.md's poe2db
+# Aggravated_Ignite page (12 Nov); patch notes: no hit, which proves nothing). Read only where the IGNITING skill is the
+# main one (the spear's hits; His Winnowing Flame, a staff's skill, then pressed beside it from the other weapon set,
+# UNVERIFIED that the swap costs nothing more): where another group Ignites, PoB's useRates row has no Bleed chance, so
+# a = 0 there (an UNDERCOUNT, named in the note). The Flame Pillar support's own stat is 0 (sup_str.lua): none for it.
+# RESEARCH71 R71-6 (HIGH): each pyre deals its OWN 30% (the pyre skill's stat); the scythe CONSUMES the Ignite once
+# (MEDIUM-HIGH: removed, the boss then immune to Ignite 1 s) and the pyres read that snapshot. That debit is already
+# here: conditions' CONSUME_STATS hold unique_pillar_of_flame_consume_ignite_to_create_X_pillars, so the boss's Ignited
+# share (the main skill's consumed_share, or another group's side_consumed) ends each Ignite at the use and adds the 1 s
+# immunity (models.CONSUME_IMMUNE) before the next; the Ignite's own damage counts only at that share, and `ignited`
+# below is that share. All pyres hit the one boss (MEDIUM, R71-6).
 GRISLY_PYRE_SHARE = 0.30
+GRISLY_PYRE_AGGRAVATED_EXTRA = 3  # (unique_pillar_of_flame_X_additional_pillars_on_consuming_aggravated_ignite)
 GRISLY_PYRE_SKILL, GRISLY_PYRE_SOURCE = "Grisly Pyre", "His Winnowing Flame"
 
 
 def grisly_pyre_model(uses: float, ignited: float, ignite_dps: float, duration: float,
                       applications: float, *, share: float = GRISLY_PYRE_SHARE, source: str = GRISLY_PYRE_SOURCE,
-                      pillar: str = GRISLY_PYRE_SKILL) -> tuple[float, str]:
+                      pillar: str = GRISLY_PYRE_SKILL, aggravated: float = 0.0, extra: int = 0,
+                      aggravated_how: str = "") -> tuple[float, str]:
     """(added DPS, how) of His Winnowing Flame's Grisly Pyres on the boss (see the note above): uses of the skill per
     second, the share of the fight the boss is Ignited, PoB's IgniteDPS and IgniteDuration, Ignites applied per second.
-    (GEM46) `share` / `source` / `pillar`: the Flame Pillar support's 25% pillars from a skill it supports (FLAME_PILLAR)."""
+    (GEM46) `share` / `source` / `pillar`: the Flame Pillar support's 25% pillars from a skill it supports (FLAME_PILLAR).
+    (MECH118) `aggravated`: the share of the consumed Ignite's life it is Aggravated; `extra`: the skill's additional
+    pillars on an Aggravated Ignite (pillars per use 1 + extra x aggravated)."""
     if uses <= 0:
         return 0.0, f"{source} isn't used (no use rate): no {pillar}s"
     if ignite_dps <= 0 or duration <= 0 or applications <= 0 or ignited <= 0:
@@ -16706,10 +16729,17 @@ def grisly_pyre_model(uses: float, ignited: float, ignite_dps: float, duration: 
     every = 1 / applications
     remaining = duration - min(every, duration) / 2
     pyre = share * ignite_dps * remaining
-    dps = uses * min(1.0, ignited) * pyre
-    return dps, (f"{uses:.2f} uses/s x {min(1.0, ignited):.0%} finding the boss Ignited x 1 {pillar} of {share:.0%} of "
+    a = min(max(aggravated, 0.0), 1.0) if extra > 0 else 0.0
+    count = 1 + extra * a
+    dps = uses * min(1.0, ignited) * pyre * count
+    more = (f"; x{count:.2f} pillars a use: {extra} more on an Aggravated Ignite, Aggravated {a:.0%} of its life "
+            f"({aggravated_how})" if a > 0 else
+            f"; Aggravated Ignite's {extra} more pillars: {aggravated_how or 'no Aggravated Ignite in the build'}"
+            if extra > 0 else "; no more pillars on an Aggravated Ignite for this skill")
+    return dps, (f"{uses:.2f} uses/s x {min(1.0, ignited):.0%} finding the boss Ignited x {count:.3g} {pillar}"
+                 f"{'' if count == 1 else 's'} of {share:.0%} of "
                  f"the Ignite's remaining damage ({ignite_dps:,.0f}/s x {remaining:.2f} s left of {duration:.2f} s, an "
-                 f"Ignite every {every:.2f} s: {pyre:,.0f} each); Aggravated Ignite's more pillars not counted")
+                 f"Ignite every {every:.2f} s: {pyre:,.0f} each){more}")
 
 
 # The Flame Pillar support (GEM46; GEM44's unread list, an UNDERCOUNT: PoB holds no damage for its pillar, and nothing
@@ -17856,19 +17886,33 @@ def _aggravated_share(rate: float, duration: float) -> float:
 def saitha_ignite_mods(texts: list[str], stats: dict, main: str | None, attack: bool,
                        enemy_shares: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Saitha's Spear's "also Aggravates all Ignites" (the note above)."""
-    if not any(SAITHA_LINE.match(t.strip()) for t in texts):
+    found = saitha_aggravation(texts, stats, main, attack, enemy_shares)
+    if found is None:
         return [], []
+    if found["share"] <= 0:
+        return [], [found["note"]]
+    return [line(COMPOUND_LINE, scale=found["share"] * 100.0, skill=main)], [found["note"]]
+
+
+def saitha_aggravation(texts: list[str], stats: dict, main: str | None, attack: bool,
+                       enemy_shares: dict | None = None) -> dict | None:
+    """(MECH118: shared by saitha_ignite_mods and the Grisly Pyres' extra pillars on an Aggravated Ignite) None without
+    Saitha's line; else {"share": the share of the main skill's Ignite's life it is Aggravated, "note": the note}."""
+    if not any(SAITHA_LINE.match(t.strip()) for t in texts):
+        return None
     label = "Saitha's Spear: Aggravated Ignites*"
     ignite = number(stats.get("IgniteDPS"))
     every = [t for t in texts if ALL_BLEEDS_AGGRAVATED.match(t.strip())]
     if every:
-        return [], [{"label": label, "value": "+0", "confidence": "HIGH",
-                     "basis": (f"'{every[0]}': every Bleed you inflict is already Aggravated, and the spear's line fires "
-                               "only when its hit Aggravates a Bleed that wasn't (KeywordPopups LocalOnAggravateBleeding): "
-                               "never (RESEARCH33 R33-8)")}]
+        return {"share": 0.0, "note": {
+            "label": label, "value": "+0", "confidence": "HIGH",
+            "basis": (f"'{every[0]}': every Bleed you inflict is already Aggravated, and the spear's line fires "
+                      "only when its hit Aggravates a Bleed that wasn't (KeywordPopups LocalOnAggravateBleeding): "
+                      "never (RESEARCH33 R33-8)")}}
     if not attack or ignite <= 0 or main is None:
-        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
-                     "basis": "the main skill isn't an Attack that Ignites (only the spear's hits Aggravate): +0"}]
+        return {"share": 0.0, "note": {
+            "label": label, "value": "+0", "confidence": "MEDIUM",
+            "basis": "the main skill isn't an Attack that Ignites (only the spear's hits Aggravate): +0"}}
     h = hits_per_second(stats)
     c = min(max(number(stats.get("BleedChancePerHit")), 0.0), 100.0) / 100
     crit = min(max(number(stats.get("CritChance")), 0.0), 100.0) / 100
@@ -17877,8 +17921,9 @@ def saitha_ignite_mods(texts: list[str], stats: dict, main: str | None, attack: 
     p = min(p, 1.0)
     duration = number(stats.get("IgniteDuration"))
     if h <= 0 or c <= 0 or p <= 0 or duration <= 0:
-        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
-                     "basis": f"no Bleed ({c:.0%}) or no Aggravate chance ({p:.0%}) on the main skill's hits: +0"}]
+        return {"share": 0.0, "note": {
+            "label": label, "value": "+0", "confidence": "MEDIUM",
+            "basis": f"no Bleed ({c:.0%}) or no Aggravate chance ({p:.0%}) on the main skill's hits: +0"}}
     open_share, already, unknown = 1.0, [], []
     for t in texts:
         if m := SOME_BLEEDS_AGGRAVATED.match(t.strip()):
@@ -17889,14 +17934,15 @@ def saitha_ignite_mods(texts: list[str], stats: dict, main: str | None, attack: 
             already.append(f"'{t.strip()}': the boss {name or m.group(1)} {up:.0%} of the fight"
                            + ("" if name else " (not modelled: 0, UNVERIFIED)"))
     if open_share <= 0:
-        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
-                     "basis": "; ".join(already) + ": every Bleed is Aggravated when inflicted, so the line never fires"}]
+        return {"share": 0.0, "note": {
+            "label": label, "value": "+0", "confidence": "MEDIUM",
+            "basis": "; ".join(already) + ": every Bleed is Aggravated when inflicted, so the line never fires"}}
     c *= open_share
     rate = h / (1 / c + 1 / p)
     share = _aggravated_share(rate, duration)
     fresh = h * min(max(number(stats.get("IgniteChancePerHit")), 0.0), 100.0) / 100
     row = _aggravated_share(rate, min(duration, 1 / fresh) if fresh > 0 else duration)
-    return [line(COMPOUND_LINE, scale=share * 100.0, skill=main)], [{
+    return {"share": share, "note": {
         "label": label, "value": f"x{1 + share:.2f} Ignite damage", "confidence": "MEDIUM-LOW",
         "basis": (f"{h:.2f} hits/s x {c:.0%} to Bleed, {p:.0%} to Aggravate: {rate:.2f} Aggravations a second (h / (1/c + "
                   f"1/p), RESEARCH33 R33-8); each Aggravates the Ignite for 100% extra damage until it expires "
@@ -17912,7 +17958,7 @@ def saitha_ignite_mods(texts: list[str], stats: dict, main: str | None, attack: 
         "play": (f"Hit with Saitha's Spear to Bleed then Aggravate: without Bleed or Aggravate chance x1.00; with them "
                  f"x{1 + share:.2f} Ignite damage"
                  + (" (x1.00 if the boss is always under the unmodelled 'is Aggravated' condition)"
-                    if unknown else ""))}]
+                    if unknown else ""))}}
 
 
 # The Disciple of Varashta's djinn Commands (MECH83; FIX_QUEUE 75 / COV3, PATCH_CHECK H4-2, MECH49's open item: an
@@ -18975,9 +19021,9 @@ def primed_refill(refill: float, rate: float, primed: float = PRIMED_FREEZE_UNIQ
 # Blessing_of_the_Moon, 27 Nov: the notable, isUsed, and its anoint (Fear / Guilt / Despair), no item). Against the
 # boss alone: the count is the boss, while you Froze it in the past 8 s. The boss Freezes regularly (immobilise_period:
 # its duration, then the refill at x6 for the rest of 14 s), once every P = 1 / r s, so it was Frozen in the past 8 s for
-# min(1, 8 r) of the fight. Headline: one enemy counts once (the line's "per Enemy"; MEDIUM). Row: each Freeze counts
-# (min(5, 8 r) Freezes in the window; UNVERIFIED which the game does; the two agree whenever P >= 8 s, a boss's usual
-# case). Freeze rate: the build's buildup on the boss (Conditions publishes build.freeze_rate; the other groups' and
+# min(1, 8 r) of the fight. One enemy counts once, however often it is Frozen (RESEARCH70 R70-2 (3), MEDIUM: the game
+# writes "for each time you've ..." where it counts events, "per Enemy you've ..." here), so on a boss alone at most one
+# (8%). Freeze rate: the build's buildup on the boss (Conditions publishes build.freeze_rate; the other groups' and
 # Thorns' buildup and Arctic Howl's Primed Freeze included, as the Frozen box). Adds aren't modelled (an UNDERCOUNT in a
 # fight with adds: up to 40% there). No Freeze source: 0, named.
 FROZEN_COUNT_DURATION = re.compile(r"^(\d+(?:\.\d+)?)% increased skill effect duration per enemy you've frozen in the "
@@ -19000,15 +19046,13 @@ def frozen_count_duration_mods(texts: list[str], freezes: tuple[float, str] | No
         return [], [{"label": label, "value": "0%", "confidence": "MEDIUM",
                      "basis": "nothing in the build Freezes the boss: no enemy Frozen, no duration",
                      "play": "Blessing of the Moon gives nothing here: the build has no Freeze on the boss"}]
-    once = each = 0.0
+    once = 0.0
     for per, window, cap in lines:
         once += min(per * min(1.0, window * rate), cap)
-        each += min(per * window * rate, cap)
     window = lines[0][1]
     basis = (f"the boss Frozen {rate:.3f}/s (once every {1 / rate:.1f} s; {how}): Frozen in the past {window:g} s "
-             f"{min(1.0, window * rate):.0%} of the fight; one enemy counted once (MEDIUM): +{once:.1f}% Skill Effect "
-             f"Duration. Other reading (UNVERIFIED: each Freeze counts): +{each:.1f}%"
-             + (" (the same here)" if abs(each - once) < 0.05 else "") + ". Adds not modelled (up to the cap with them)")
+             f"{min(1.0, window * rate):.0%} of the fight; one enemy counts once however often it is Frozen (R70-2, "
+             f"MEDIUM): +{once:.1f}% Skill Effect Duration. Adds not modelled (up to the cap with them)")
     return [raw_mod("Duration", "INC", round(once, 3))], [{
         "label": label, "value": f"{once:+.1f}%", "confidence": "MEDIUM", "basis": basis,
         "play": (f"Keep Freezing the boss: Blessing of the Moon's duration is +{once:.1f}% with it, +0% without")}]
@@ -20905,7 +20949,55 @@ THORNS_ANY_HIT = "thorns can retaliate against all hits"
 THORNS_NOT_COUNTED = {
     "deal your thorns damage to enemies you stun with melee attacks": "legacy Prized Pain's Thorns on melee Stun",
 }
-THORNS_FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "Tribute"]
+THORNS_FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "Tribute", "Life", "Mana", "Armour"]
+# Emergent Instinct's Lucky Thorns (MECH118; COV64's routed item, an UNDERCOUNT: no reader, and PoB has no ModCache entry;
+# the Emergent Instinct Soul Core in body armour, RESEARCH71 R71-7: COV64's "Dusk Skin" is no game name): "Thorns Damage
+# is Lucky against targets with Fully Broken Armour" (stat thorns_damage_is_lucky_against_enemies_with_fully_broken_armour;
+# checked: every table's Stat fields in game 26650308: its one carrier is SoulCoreStats row 369; Stats ids holding
+# "thorns" and "luck": this one alone; second source R71-7). Lucky damage rolls twice and takes the higher: for a roll
+# even between min and max the mean rises from (min + max) / 2 to min + 2 (max - min) / 3, x(1 + (max - min) / (3 (min +
+# max))); per damage type or on the summed range, the mean is the same (R71-7: the game most likely rolls per type,
+# MEDIUM). Only the "N to M ... Thorns damage" share of the Thorns base gains (R71-7): flat-valued Thorns ("Gain ... Thorns
+# damage equal to P% of your maximum Mana / maximum Life / Item Armour on Equipped Body Armour") roll nothing, so the
+# gain is x R / (R + F), R the ranges' mean, F those flat bases (PoB's Mana / Life; the body's item Armour read as the
+# build's whole Armour, an upper bound: the lower gain); increases scale every base alike (MEDIUM). Counted for the
+# share of the fight the boss's Armour is Fully Broken (MECH87's build.full_break_up). Only the Thorns hits themselves
+# (Barbs hits are their own skill's: not scaled, the lower reading).
+LUCKY_THORNS = re.compile(r"^thorns damage is lucky against (?:targets|enemies) with fully broken armour$", re.I)
+THORNS_RANGE = re.compile(r"(\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) (?:\w+ )?thorns damage", re.I)
+THORNS_FLAT = re.compile(r"thorns damage equal to (\d+(?:\.\d+)?)%(?: - (\d+(?:\.\d+)?)%)? of (?:your )?(maximum mana|"
+                         r"maximum life|item armour on equipped body armour)", re.I)
+THORNS_FLAT_STAT = {"maximum mana": "Mana", "maximum life": "Life", "item armour on equipped body armour": "Armour"}
+
+
+def thorns_lucky_factor(texts: list[str], full_broken: tuple | None, stats: dict | None = None) -> tuple[float, str]:
+    """(factor on the Thorns hits, how) for LUCKY_THORNS (the note above); (1.0, "") without the line."""
+    if not any(LUCKY_THORNS.match(t.strip()) for t in texts):
+        return 1.0, ""
+    share, how = full_broken or (0.0, "")
+    share = min(max(number(share), 0.0), 1.0)
+    lo = hi = flat = 0.0
+    for t in texts:
+        for m in THORNS_RANGE.finditer(t):
+            lo, hi = lo + float(m.group(1)), hi + float(m.group(2))
+        for m in THORNS_FLAT.finditer(t):
+            pct = (float(m.group(1)) + float(m.group(2) or m.group(1))) / 2
+            flat += pct / 100 * number((stats or {}).get(THORNS_FLAT_STAT[m.group(3).lower()]))
+    if hi <= 0:
+        return 1.0, ("Emergent Instinct's Lucky Thorns against Fully Broken Armour: no 'N to M Thorns damage' line gives "
+                     "a roll's spread (flat-valued Thorns gain nothing): +0")
+    ranged = (lo + hi) / 2
+    part = ranged / (ranged + flat)
+    gain = (hi - lo) / (3 * (lo + hi)) * part
+    whose = (f"a {lo:g}-{hi:g} roll Lucky x{1 + gain / part:.3f}" + (
+        f", on its {part:.0%} of the Thorns base ({flat:,.0f} flat from 'equal to' lines, which gain nothing)"
+        if flat > 0 else ""))
+    if share <= 0:
+        return 1.0, (f"Emergent Instinct's Lucky Thorns against Fully Broken Armour: {whose} while Fully Broken, but the "
+                     f"boss's Armour is never Fully Broken ({how or 'no Full Break in the build'}): +0")
+    return 1 + share * gain, (f"Emergent Instinct's Lucky Thorns against Fully Broken Armour: {whose} (rolled twice, the "
+                              f"higher), the boss Fully Broken {share:.0%} of the fight ({how}): x{1 + share * gain:.3f} "
+                              "(MEDIUM)")
 # Toll of Agony (MECHB23; PassiveSkills AbyssJewelHistoricOverrideNotable_T_T_12, stat
 # thorns_proc_chance_%_against_non_melee_hits_if_you_have_at_least_200_tribute 25): "25% chance for Thorns to Retaliate
 # against Non-Melee Hits if you have at least 200 Tribute" (checked: the Stats ids holding "thorn" with "proc",
@@ -21021,7 +21113,8 @@ def thorns_hit(rate: dict | None) -> float:
 
 
 def thorns_model(rate: dict | None, texts: list[str], stats: dict, main: Skill | None,
-                 barbs: list[tuple[str, dict, bool]] | None = None) -> tuple[float, list[dict]]:
+                 barbs: list[tuple[str, dict, bool]] | None = None,
+                 full_broken: tuple | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the build's Thorns hits on the boss (see above). `rate`: the bridge's useRates entry for
     PoB's Thorns group (None: the build has no Thorns damage); `stats`: the main skill's (Speed, HitChance, CritChance)
     with the boss (_boss) and THORNS_FIELDS; `barbs`: (Barbs skill name, its useRates entry, whether it supports the
@@ -21102,7 +21195,10 @@ def thorns_model(rate: dict | None, texts: list[str], stats: dict, main: Skill |
     missing = sorted({what for t in lower for key, what in THORNS_NOT_COUNTED.items() if key in t})
     if barbs_parts:
         parts.append("Barbs / Quill Burst: " + "; ".join(barbs_parts))
-    dps = procs * hit + barbs_dps
+    lucky, lucky_how = thorns_lucky_factor(texts, full_broken, stats)  # (MECH118: Emergent Instinct)
+    if lucky_how:
+        parts.append(lucky_how)
+    dps = procs * hit * lucky + barbs_dps
     return dps, [{
         "label": "Thorns damage on the boss*", "value": round(dps, 1),
         "basis": f"PoB's Thorns hit {hit:.4g} (its own Thorns group, which no PoB DPS counts) x {procs:.3g} Thorns hits "
