@@ -20309,7 +20309,13 @@ KAOM_CONVERT_TO_FIRE = 100.0
 # MEDIUM): a ball aimed through the boss's centre is in reach for 2 x (radius + the boss's hit radius) / speed seconds
 # (speed: 4 m/s x PoB's ProjectileSpeedMod), so the balls in reach at once are the casts a second x that time, and the
 # hit rate is that many x 5 a second (set as the skill's hitTimeOverride over PoB's own: each hit's size unchanged).
-# Its lifetime is hidden (UNVERIFIED): not capped (an OVERCOUNT where it dies before crossing). The Fire-Infused set (an
+# Its lifetime is hidden (UNVERIFIED): not capped (an OVERCOUNT where it dies before crossing; MECHB76 checked: game
+# 26650308 BallLightningPlayer's stat sets 70 / 71 / 72 and their per-level rows (no duration, range or distance stat:
+# only set 72's Ignited Ground base_skill_effect_duration 4000), the Projectiles table's columns (speed and collision
+# only; the projectile's .ot / .ao not in the extract), every exported table's stat columns for ball_lightning_* (no
+# mod, passive or support grants one, so nothing changes its 0.2 s either), PoB's act_int / SkillStatMap / ModCache;
+# second source poe2db Ball_Lightning, 28 Nov: 4 m/s, no lifetime; poe2wiki behind a bot check, unread).
+# The Fire-Infused set (an
 # explosion) and the Ignited Ground set aren't changed. Rows: a ball passing off-centre (the mean chord, x pi / 4).
 BALL_LIGHTNING = "Ball Lightning"
 BALL_LIGHTNING_SPEED = 4.0  # m/s (poe2db; R70-3a)
@@ -20338,7 +20344,8 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float,
             "basis": (f"{casts:.2f} casts a second x {reach:.2f} s in reach (2 x ({radius:.2f} m bolt range + {boss_how}) / "
                       f"{speed:.2f} m/s, the ball aimed through the boss's centre; R70-3a: 4 m/s, a bolt every 0.2 s, each "
                       f"ball its own timer) = {balls:.2f} balls on the boss at once, against PoB's one: {5 * balls:.2f} "
-                      f"hits a second for PoB's 5. Lifetime UNVERIFIED, not capped (an overcount where a ball dies before "
+                      f"hits a second for PoB's 5. Lifetime UNVERIFIED (in neither the game files' tables nor "
+                      f"poe2db), not capped (an overcount where a ball dies before "
                       f"crossing). Row, an off-centre pass (the mean chord): x{off:.3f}"),
             "play": "Cast Ball Lightning straight through the boss so each ball crosses its whole reach"}
     # (skill-tagged, not group-scoped: a group SkillData doesn't reach PoB's hitTimeOverride on the main skill, MECHB75's
