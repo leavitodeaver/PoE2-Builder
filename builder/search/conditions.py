@@ -4665,6 +4665,40 @@ ARCANE_SURGE_SUPPORT_STATS = ("support_arcane_surge_gain_buff_on_%_of_maximum_ma
 # independent sources (UNVERIFIED: one shared counter would fill faster, the upper side; MEDIUM-LOW).
 
 
+# Surging Beast (MECHC73; COV64's 28 Nov 05:15 routed item via the manager 28 Nov 18:53: an UNDERCOUNT, 0 before). The tree
+# notable (node 29881) reads, over two lines: "Gain Arcane Surge when you Shapeshift to Human form after" / "being
+# Shapeshifted for at least 8 seconds" (PoB's ModCache 7737 parses the first only in part: never applied). A shift back to
+# Human form is the build's press of a skill not usable in its animal form (human_shifts, stats["_human_shifts"]). With an
+# animal-form main skill the build is in that form between shifts back; taking the presses as Poisson at r a second, the
+# share of shifts back made after at least N s in form is e^(-N r), so Arcane Surge comes at r e^(-N r) a second
+# (MEDIUM-LOW; the Human-form press's own time isn't taken off the form time). With a Human-form main skill and a
+# Shapeshift skill pressed beside it, each stay in form is one use of that skill and the main skill's next use shifts back:
+# under N s for any N past the use's own time, so none (said). No shift back read: 0, as before.
+SHIFT_BACK = re.compile(r"\bshapeshift to human form\b", re.I)
+SHIFT_AT_LEAST = re.compile(r"\bshapeshifted for at least (\d+(?:\.\d+)?) seconds?\b", re.I)
+
+
+def _shift_back_surge(when: str, lines: list[str], stats: dict, chance: float, duration: float) -> tuple[float, str]:
+    """(uptime, how) of Arcane Surge gained on shifting back to Human form (Surging Beast; the note above)."""
+    found = SHIFT_AT_LEAST.search(when) or next((m for t in lines if (m := SHIFT_AT_LEAST.search(t))), None)
+    least = float(found.group(1)) if found else 0.0
+    rate, how = stats.get("_human_shifts") or (0.0, "no shift back to Human form read")
+    rate = max(number(rate), 0.0)
+    types = set(stats.get("_main_types") or ())
+    animal = "Shapeshift" in types and any(f in types for f in ANIMAL_FORMS)
+    if rate <= 0:
+        return 0.0, f"Arcane Surge on shifting back to Human form: {how}: 0"
+    if least > 0 and not animal:
+        return 0.0, (f"Arcane Surge on shifting back to Human form after {least:g} s shapeshifted: the main skill is used "
+                     f"in Human form, so each stay in an animal form is one use of the pressed Shapeshift skill ({how}), "
+                     f"under {least:g} s: 0")
+    events = rate * math.exp(-least * rate) * min(chance, 1.0)
+    up = 1 - math.exp(-events * duration)
+    return up, (f"{how}; " + (f"{math.exp(-least * rate):.0%} of them after {least:g} s+ in form (presses taken as "
+                              f"evenly random, MEDIUM-LOW), " if least > 0 else "")
+                + f"{events:.3f} Arcane Surges a second, {duration:g} s each: {up:.0%} up")
+
+
 def _arcane_surge_source(text: str, lines: list[str], stats: dict) -> tuple[float, str] | None:
     """(uptime, how) of one line, or None if it isn't a source of Arcane Surge for you."""
     m = ARCANE_SURGE_SOURCE.search(text)
@@ -4706,6 +4740,8 @@ def _arcane_surge_source(text: str, lines: list[str], stats: dict) -> tuple[floa
         rate, how = kill_events(when, stats)
         up = 1 - math.exp(-rate * duration * min(chance, 1.0))
         return up, f"{chance:.0%} x {how}, {duration:g} s: {up:.0%} up (kills taken as evenly random, LOW)"
+    if SHIFT_BACK.search(when):  # (MECHC73; COV64's routed item: Surging Beast)
+        return _shift_back_surge(when, lines, stats, chance, duration)
     if re.search(r"minion|shapeshift|\bmines?\b|\btraps?\b", when):
         return 0.0, f"'{when.strip()[:30]}': its rate isn't modelled (0, labelled)"
     hits = models.hits_per_second(stats) * _main_share(stats) * models.per_use_factor(stats)  # (MECHC45; MECHC52)
@@ -12679,7 +12715,8 @@ class Conditions:
                     notes[name] = per
             stats["_creeping_per_crystal"] = notes
         if any(INVIGORATING_HATE.search(t) or SHIFTED_ANIMAL_RECENTLY.search(t) or SHIFTED_HUMAN_RECENTLY.search(t)
-               for t in texts):  # (MECHC21: shifts back to Human form, from the build's presses; MECHC34: MB-8)
+               or SHIFT_BACK.search(t) for t in texts):  # (MECHC21: shifts back to Human form, from the build's presses;
+            # MECHC34: MB-8; MECHC73: Surging Beast / Boon of the Beast's "when you Shapeshift to Human form")
             stats["_human_shifts"] = self._human_shifts(number(stats.get("Speed")) * _main_share(stats))  # (MECHC45)
         if any(BUFF_EXPIRY.search(t) for t in texts):  # (MECHC35: "Buffs on you expire N% slower", buff_expiry)
             stats["_buff_expiry"] = buff_expiry(texts)

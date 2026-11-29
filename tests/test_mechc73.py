@@ -102,3 +102,18 @@ def test_way_of_the_mountain_gives_attack_damage_on_its_held_share():
     spell = models.Skill(name="Spark", group=1, attack=False)
     assert models.mountain_model(MOUNTAIN_LINES, {"Speed": 3.0}, spell, (20.0, ""), (1.0, ""))[0] == []
     assert models.mountain_model(MOUNTAIN_LINES[1:], {"Speed": 3.0}, main, (20.0, ""), (1.0, "")) == ([], [])
+
+
+def test_surging_beast_gives_arcane_surge_on_long_stays_in_animal_form():
+    """COV64's routed item (an UNDERCOUNT: 0 before): Arcane Surge on shifting back to Human form after 8 s shifted."""
+    import math
+    from builder.search import conditions
+
+    lines = ["Gain Arcane Surge when you Shapeshift to Human form after", "being Shapeshifted for at least 8 seconds"]
+    animal = {"_human_shifts": (0.1, "test"), "_main_types": {"Shapeshift", "Wolf", "Attack"}}
+    up, how = conditions._arcane_surge_source(lines[0], lines, animal)
+    events = 0.1 * math.exp(-0.8)
+    assert abs(up - (1 - math.exp(-events * conditions.ARCANE_SURGE_DURATION))) < 1e-9 and "after 8 s+" in how
+    human = {"_human_shifts": (0.5, "test"), "_main_types": {"Spell"}}
+    assert conditions._arcane_surge_source(lines[0], lines, human)[0] == 0.0  # (each stay is one use: under 8 s)
+    assert conditions._arcane_surge_source(lines[0], lines, {"_main_types": {"Attack"}})[0] == 0.0  # (no shift back)
