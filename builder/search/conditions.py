@@ -7466,12 +7466,62 @@ def stag_shock_scale(texts: list[str], chance: float = 1.0, stags: float = 0.0) 
                    f"1: up to x{1 + pct / 100 * n:.1f})")
 
 
+# (MECH119; MECH117's low list item 4, an UNDERCOUNT: probe POE2T6806, b02's side Storm Lance thrown once per its 6 s,
+# 0.17 throws/s x 23% Shock a throw: the boss Shocked 29% of the fight) A SIDE Storm Lance's lodged spear "periodically
+# zaps nearby enemies with Lightning bolts" (ActiveSkills storm_lance, 26650308): its "Lodged Spear" stat set (PoB's
+# statSets[3], act_dex.lua StormLancePlayer; game StormLancePlayer overcharged_spear_base_frequency_ms 800, "a bolt
+# every 0.8 s", RESEARCH66 R66-5, HIGH on the base) fires a bolt at the boss every 0.8 s for the spear's life, each a Hit
+# that can Shock (PoB's ShockChancePerHit on that set, 22% on b02). shock_others read only the group's scored set (the
+# thrown spear's one hit), so the bolts' Shocks counted nowhere. Now: bolts a second = the spears standing (min(the
+# limit, uses x life): PoB's instanceLimit and Duration on that set) / 0.8 s x its HitChance x the share of a spear's
+# life the boss stays within its reach (bosses.stay_share over 3.0 m x sqrt(AreaOfEffectMod), the main skill's area
+# read for the side group as MECH117's Shocked Ground radius does: MEDIUM; the headline relocation reading), each at the
+# set's Shock chance, duration and magnitude, a source independent of the throw's own Shock. Not counted (labelled):
+# frequency modifiers (none found on the stat: the base 0.8 s; UNVERIFIED whether attack speed changes it), the bolts'
+# own damage (another lane's side-damage question) and the Frenzy-Charged throw's set (a bolt every 0.2 s for 1.5 s:
+# 7.5 bolts a throw at base, the same as the plain spear's 6 s / 0.8 s, so the count per throw holds while the limit
+# isn't reached). The main skill's own Storm Lance is GEM48's detonated_set_model's (its Lodged Spear set's zaps).
+LODGED_ZAP_SKILL = "Storm Lance"
+LODGED_SPEAR_SET = 3  # PoB's "Lodged Spear" stat set (act_dex.lua StormLancePlayer statSets[3])
+LODGED_SPEAR_BOLT_SECONDS = 0.8  # s between a lodged spear's bolts (overcharged_spear_base_frequency_ms 800)
+LODGED_SPEAR_SECONDS, LODGED_SPEAR_LIMIT = 6.0, 3  # its base life and spears allowed (constantStats; fallbacks only)
+LODGED_ZAP_LABEL = " (lodged spear bolts)"
+
+
+def lodged_zap_source(row: dict, zap_row: dict, stay: float, stay_how: str, uses: float, top: float = 100.0
+                      ) -> tuple[str, float, float, float, float, str] | None:
+    """(name, bolts on the boss a second, Shock chance a bolt, Shock duration s, Shock magnitude %, how) for a side Storm
+    Lance's lodged spears (see the note above), or None. `row` the group's scored-set useRates row, `zap_row` its Lodged
+    Spear set's, `stay` the share of a spear's life the boss stays in its reach, `uses` the throws a second."""
+    chance = min(number(zap_row.get("ShockChancePerHit")), 100.0) / 100.0
+    if chance <= 0 or uses <= 0:
+        return None
+    life = number(zap_row.get("duration")) or number(row.get("duration")) or LODGED_SPEAR_SECONDS
+    limit = number(zap_row.get("instanceLimit")) or number(row.get("instanceLimit")) or LODGED_SPEAR_LIMIT
+    standing = min(float(limit), uses * life)
+    hit = min(number(zap_row.get("HitChance")) or 100.0, 100.0) / 100.0
+    share = min(1.0, max(0.0, number(stay)))
+    bolts = standing / LODGED_SPEAR_BOLT_SECONDS * hit * share
+    if bolts <= 0:
+        return None
+    duration = number(zap_row.get("ShockDuration")) or AILMENT_DURATION["Shock"]
+    effect = zap_row.get("ShockEffectMod")
+    mag = max(0.0, min(top, SHOCK_BASE_MAGNITUDE * (number(effect) if effect is not None else 1.0)))
+    name = f"{row.get('name') or LODGED_ZAP_SKILL}{LODGED_ZAP_LABEL}"
+    how = (f"{name}: {standing:.2f} spears standing (min({limit:g}, {uses:.2f} throws/s x {life:.1f} s)) / "
+           f"{LODGED_SPEAR_BOLT_SECONDS:g} s x {hit:.0%} hit x {share:.0%} in reach ({stay_how}) = {bolts:.2f} bolts/s, "
+           f"{chance:.2%} a bolt, {duration:.1f} s each, {mag:.0f}% Shock (MECH119, MEDIUM)")
+    return name, bolts, chance, duration, mag, how
+
+
 def shock_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
-                 choices: dict[str, float] | None = None, top: float = 100.0, texts: list[str] | None = None
+                 choices: dict[str, float] | None = None, top: float = 100.0, texts: list[str] | None = None,
+                 lodged: dict | None = None
                  ) -> tuple[list[tuple[str, float, float, float]], dict[str, float], str]:
     """([(name, hits per second, chance per hit, Shock duration in s)], {name: its Shock's magnitude %}, how) for the
     build's other groups that Shock the boss (see the note above). `rows` as ignite_others; `top` the Shock maximum;
-    `texts` the build's lines (stag_shock_scale)."""
+    `texts` the build's lines (stag_shock_scale); `lodged` (MECH119) {group index: (its Lodged Spear set's row, stay
+    share, how)} for a side Storm Lance's bolts (lodged_zap_source)."""
     names ={g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
              for g in groups if g.get("enabled") is not False}
     out, mags, parts = [], {}, []
@@ -7512,6 +7562,12 @@ def shock_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
                      f"{'Stag' if stag_how else 'hit'}, {duration:.1f} s each, {mag:.0f}% Shock"
                      + ("" if effect is not None else ", its magnitude not read: the base 20%")
                      + (f"; {stag_how}" if stag_how else "") + ")")
+        if lodged and index in lodged:  # (MECH119: its lodged spears' bolts, a Shock source of their own)
+            got = lodged_zap_source(row, *lodged[index], uses, top)
+            if got:
+                out.append(got[:4])
+                mags[got[0]] = got[4]
+                parts.append(got[5])
     how = ("; ".join(parts) + " (MECH102: each as PoB scores it as the main skill, the sources taken as independent; "
            "one hit per use)") if parts else ""
     return out, mags, how
@@ -12215,6 +12271,26 @@ class Conditions:
                                     f"{threshold:,.0f} threshold: a {magnitude:.1f}% Chill")
         return out
 
+    def _lodged_zaps(self, group_rows: dict, main_index, stats: dict) -> dict:
+        """(MECH119, lodged_zap_source's note) {group index: (its Lodged Spear set's useRates row, the share of a spear's
+        life the boss stays in its reach, how)} for each side Storm Lance group."""
+        where = sorted(i for i, r in group_rows.items()
+                       if i != main_index and str(r.get("name") or "").startswith(LODGED_ZAP_SKILL))
+        if not where:
+            return {}
+        rows = {r.get("index"): r for r in self.build.call(
+            "useRates", indices=where, statSets=[LODGED_SPEAR_SET] * len(where))["rates"]}
+        reach = models.STORM_LANCE_REACH * math.sqrt(max(number(stats.get("AreaOfEffectMod")), 0.0) or 1.0)
+        out = {}
+        for index in where:
+            row = rows.get(index) or {}
+            if not str(row.get("name") or "").startswith(LODGED_ZAP_SKILL):  # (its group rates another skill)
+                continue
+            life = number(row.get("duration")) or number(group_rows[index].get("duration")) or LODGED_SPEAR_SECONDS
+            stay, how = bosses.stay_share(stats, reach, life)
+            out[index] = (row, stay, f"its {reach:.1f} m reach over its {life:.1f} s: {how}")
+        return out
+
     def _oil_ground(self, texts: list[str], stats: dict, pieces: list) -> list[tuple[str, float, float]]:
         """The build's lit Oil Ground under the boss (MECH82, oil_ground): each Oil skill's uses a second (the main skill's
         Speed, else its group's rate, else the search's chosen rate) and its Oil Ground set's Fire hit (the bridge's
@@ -13332,7 +13408,9 @@ class Conditions:
             top = number((stats.get("_sg_magnitude") or {}).get("max")) or 100.0
             shocks, shock_mags, shocks_how = shock_others(group_rows, groups_now, hitters,
                                                           groups_all.get("mainSocketGroup"),
-                                                          models.press_choices(self.build), top, texts)
+                                                          models.press_choices(self.build), top, texts,
+                                                          self._lodged_zaps(group_rows, groups_all.get(
+                                                              "mainSocketGroup"), stats))
             if shocks:
                 stats.setdefault("_ailment_others", {})["Shock"] = shocks
                 stats["_shock_mags"] = shock_mags
