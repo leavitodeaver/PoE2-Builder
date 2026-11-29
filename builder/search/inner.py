@@ -1226,6 +1226,8 @@ class Search:
                                               "without": off_dps, "charged_only": charged_dps}
                     changed = True
                     break  # (the others are tested again with it in Full DPS)
+                if full is not None:  # (SEARCH48: it lost; e5263f9a left its group on and in Full DPS here)
+                    self._upkeep_full_off(info["row"]["index"])
                 if charged > off + EPSILON:
                     self.upkeep_groups(info["row"], True)
                     self.upkeep_rows[name] = info
@@ -1283,19 +1285,41 @@ class Search:
         """(upkeep_drop_losers) A kept-up skill's group switched on and into Full DPS (press_model rates its use and charges
         its time; it leaves the upkeep charge): (score, DPS) at rest, the group left there; or None (put back off) when
         PoB's Full DPS doesn't rise with it (it deals nothing there)."""
+        # (SEARCH48; the manager 29 Nov 14:40: e5263f9a broke TRAIN 160's test_searchd1_engine, POE2T9472: its extra tries
+        # made a step run long enough for the pool's watchdog to replace the workers) Bounded: (1) each skill is tried
+        # once per group contents (upkeep_full_tried; the drop check repeats its pass after every change, and each
+        # upkeep round repeats the check); (2) PoB's Full DPS is read straight from the one recalculation that puts the
+        # group in, and a group that adds nothing there goes back at once, without re-rating presses or settling to
+        # rest (most kept-up skills are buffs that deal nothing).
         build, index = self.build, info["row"]["index"]
+        group = next((g for g in build.groups() if g.get("index") == index), None) or {}
+        key = (info["row"].get("name"), index, tuple(sorted(n.get("name", "") for n in group.get("gems") or []
+                                                            if n.get("enabled", True))))
+        tried = self.__dict__.setdefault("upkeep_full_tried", {})
+        if key in tried:
+            return None
         before = number(build.stats.get("FullDPS"))
         build.set_group(index=index, enabled=True, fullDPS=True)
+        if number(build.stats.get("FullDPS")) <= before * (1 + 1e-9):
+            tried[key] = "deals nothing in Full DPS"
+            build.set_group(index=index, enabled=False, fullDPS=False)
+            self._rescore()
+            return None
+        tried[key] = "tried in Full DPS"
         self.assumptions.rate_presses()
         self.press_sync()
         reading = self._rest_rescore(f"{info['row'].get('name')} in Full DPS")
         if number(build.stats.get("FullDPS")) > before * (1 + 1e-9):
             return reading
-        build.set_group(index=index, enabled=False, fullDPS=False)
+        self._upkeep_full_off(index)
+        return None
+
+    def _upkeep_full_off(self, index: int) -> None:
+        """(SEARCH48) A group _upkeep_full_dps put on and into Full DPS, back off and out of it, presses re-rated."""
+        self.build.set_group(index=index, enabled=False, fullDPS=False)
         self.assumptions.rate_presses()
         self.press_sync()
         self._rescore()
-        return None
 
     def upkeep_guide_rows(self) -> list[dict]:
         """The play guide's "without it / with it" row for each kept-up side skill charged (CLAUDE.md's flat-rate rule)."""
