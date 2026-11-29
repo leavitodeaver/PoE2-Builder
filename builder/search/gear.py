@@ -2331,21 +2331,44 @@ class Gear:
         for route, sockets, price, note in routes:
             if clock.now() > deadline or price > self.left_for(slot) + 1e-9:
                 continue
-            raw = with_runes(filled.raw, list(filled.bound))
+            pre = tuple(filled.bound)
+            raw = with_runes(filled.raw, list(pre))
             if route == "corrupted":
-                raw = raw.rstrip() + "\nCorrupted"
+                pre, moved_cost, order = self.before_vaal(filled)  # (SEARCHC9: a quality-cap rune first)
+                price, note = price + moved_cost, note + order
+                if price > self.left_for(slot) + 1e-9:
+                    continue
+                raw = with_runes(filled.raw, list(pre)).rstrip() + "\nCorrupted"
                 if filled.alloy:  # (SEARCHC4) the "Corrupted" line changes the text its DPS factor is registered under
                     if getattr(build, "alloy_raws", None) is None:
                         build.alloy_raws = {}
                     build.alloy_raws[alloys.alloy_key(raw)] = filled.alloy_scale
                     note += f". Use the {filled.alloy} BEFORE the Vaal Orb: a Corrupted item can't be changed"
-            bare = dataclasses.replace(filled, raw=raw, runes=filled.bound, filler_runes=(), price=price, sockets=sockets,
+            bare = dataclasses.replace(filled, raw=raw, runes=pre, bound=pre, filler_runes=(), price=price, sockets=sockets,
                                        craft_route=(*filled.craft_route, f"Sockets ({route}): {note}"))
             trial = self.socketed(slot, bare, deadline, trial=True)
             value = self.adjusted(build.item_deltas([{"slot": slot, "raw": trial.raw}])[0][0], trial)
             if value > best_value + EPSILON:
                 best, best_value = trial, value
         return best
+
+    def before_vaal(self, option: ItemOption) -> tuple[tuple[str, ...], float, str]:
+        """(SEARCHC9; the manager 28 Nov 07:37) The runes a corrupting route socket BEFORE its Vaal Orb: the item's bound
+        runes, plus any of its other runes whose line raises the quality cap (rares.rune_quality_caps: Legacy of Serle's
+        Grit), so the copy is filled to that quality with Whetstones while it can still change and keeps it Corrupted
+        (a rune socketed before corruption stays: memory mod-coexistence-rules). They stay bound on the Corrupted copy (its
+        runes are fixed from then on). Returns (those runes, the moved runes' price, the route's note on the order)."""
+        from builder.search.rares import rune_quality_caps
+
+        caps = rune_quality_caps()
+        moved = tuple(n for n in option.runes[len(option.bound):] if n in caps and n not in option.bound)
+        if not moved:
+            return tuple(option.bound), 0.0, ""
+        cost = sum(self.runes.price(n) or 0.0 for n in moved)
+        cap = max(caps[n] for n in moved)
+        return ((*option.bound, *moved), cost,
+                f". Socket {', '.join(moved)} and fill the Quality to {cap}% with Whetstones BEFORE the Vaal Orb "
+                f"(a Corrupted item's quality can't be changed)")
 
     def corrupt_enchant_trial(self, slot: str, target: ItemOption | None, deadline: float) -> ItemOption | None:
         """(SEARCHC8, POE2_SEARCH_CORRUPT_ENCHANT=1) The slot's finished rare with a Vaal Orb's corruption enchant, when
@@ -2442,10 +2465,12 @@ class Gear:
                 f"{odds}. Bought: {market_note}"
                 + (f". Socket {', '.join(sealed)} BEFORE the Vaal Orb: it can't go into a Corrupted item (0.5.4)"
                    if sealed else ""))
-        raw = with_enchant(with_runes(target.raw, list(target.bound)), lines)
+        pre, moved_cost, order = self.before_vaal(target)  # (SEARCHC9: a quality-cap rune and its Whetstones first)
+        price, note = price + moved_cost, note + order
+        raw = with_enchant(with_runes(target.raw, list(pre)), lines)
         if target.alloy:
             build.alloy_raws[alloys.alloy_key(raw)] = target.alloy_scale
-        bare = dataclasses.replace(target, raw=raw, runes=target.bound, filler_runes=(), price=price,
+        bare = dataclasses.replace(target, raw=raw, runes=pre, bound=pre, filler_runes=(), price=price,
                                    craft_route=(*target.craft_route, note))
         trial = self.socketed(slot, bare, deadline, trial=True)
         if self.adjusted(self.deltas(slot, [trial.raw])[0][0], trial) <= current + EPSILON:

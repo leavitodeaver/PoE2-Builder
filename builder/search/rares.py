@@ -404,6 +404,59 @@ QUALITY_TYPES = frozenset({
     "One Hand Sword", "Two Hand Sword", "Talisman", "TrapTool", "Wand"})
 
 
+# (SEARCHC9; SEARCHC8's open UNDERCOUNT beside RESEARCH70 R70-10) A socketed rune whose line reads "Maximum Quality is N%"
+# (game stat local_maximum_quality_is_%; in the rune data: Legacy of Serle's Grit, "One Hand Maces: Maximum Quality is
+# 40%", which may go into unique items too) is read as raising the item's quality cap, as Serle's Grit's own line is
+# (Context._with_quality): the item is written at "Quality: N" (Whetstones fill it, ~500 gold each, no divine price
+# added, as R70-10). MEDIUM, not more (AUDIT43 A43-9): the listings above 20% that R70-10 cites carry the ADDITIVE stat
+# (local_maximum_quality_+, "+N% to Maximum Quality"), not this override, and 0.3.0 says "Quality currency still cannot
+# apply more than 20% Quality to an item": if the override doesn't let Whetstones past 20, this is an OVERCOUNT
+# (x1.03-1.17, R70-10's range), until a listing with the override above 20% is seen. Only while the item is neither
+# Corrupted nor Sanctified: quality currency can't touch a sealed item, so the rune and the Whetstones go in BEFORE any
+# Vaal Orb (Gear.before_vaal; a sealed copy keeps the quality its text has). A RARE at exactly a rune cap's quality
+# whose cap rune is gone goes back to QUALITY: the code takes that quality as the rune's (another source of rare quality
+# above 20 on such a base is not ruled out: UNVERIFIED; it is only reset when it equals a rune cap); a unique keeps its
+# own (Serle's Grit's 40).
+QUALITY_LINE = re.compile(r"^Quality: (\d+)\s*$", re.M)
+MAX_QUALITY_RUNE = re.compile(r"^Maximum Quality is (\d+)%$")
+
+
+@cache
+def rune_quality_caps() -> dict[str, int]:
+    """{rune name: the quality cap its line gives} from the rune data ({} without a dump)."""
+    from builder.data import GameData
+
+    try:
+        runes = GameData().runes
+    except FileNotFoundError:
+        return {}
+    caps = {}
+    for rune in runes:
+        for lines in (rune.get("slots") or {}).values():
+            for k, text in lines.items():
+                if k.isdigit() and isinstance(text, str) and (m := MAX_QUALITY_RUNE.match(text.strip())):
+                    caps[rune["name"]] = max(caps.get(rune["name"], 0), int(m.group(1)))
+    return caps
+
+
+def rune_quality(raw: str, runes) -> str:
+    """`raw` at the quality cap its socketed `runes` give (the note above), or back at QUALITY for a rare without one."""
+    match = QUALITY_LINE.search(raw)
+    if match is None or re.search(r"^(?:Corrupted|Sanctified)\s*$", raw, re.M):
+        return raw
+    caps = rune_quality_caps()
+    cap = max((caps[n] for n in runes if n in caps), default=0)
+    now = int(match.group(1))
+    rare = raw.lower().startswith("rarity: rare")
+    if cap > now:
+        want = cap
+    elif not cap and rare and now > QUALITY and now in caps.values():
+        want = QUALITY
+    else:
+        return raw
+    return raw[:match.start()] + f"Quality: {want}" + raw[match.end():]
+
+
 def quality_lines(base: dict) -> list[str]:
     """["Quality: 20"] for a base PoB gives quality and the player can raise with currency (QUALITY_TYPES), else []."""
     return [f"Quality: {QUALITY}"] if base.get("type") in QUALITY_TYPES else []
@@ -422,7 +475,7 @@ def rare_text(slot: str, base: dict, item_level: int, affixes: list[Affix], rune
     lines += [f"Implicits: {len(implicits)}", *implicits]
     for affix in affixes:
         lines += affix.lines
-    return corrected_item("\n".join(lines))
+    return rune_quality(corrected_item("\n".join(lines)), runes)  # (SEARCHC9: a rune's quality cap)
 
 
 def magic_text(slot: str, base: dict, item_level: int, affixes: list[Affix]) -> str:
@@ -455,7 +508,8 @@ def with_runes(raw: str, runes: list[str]) -> str:
     if at is None:  # header: [Rarity,] [name,] base
         at = 2 if not lines[0].startswith("Rarity:") or lines[0] == "Rarity: Normal" else 3
         at = min(at, len(lines))
-    return corrected_item("\n".join(lines[:at] + socket_lines(runes) + lines[at:]))  # the runes' ledger corrections
+    # the runes' ledger corrections; (SEARCHC9) a rune's quality cap
+    return rune_quality(corrected_item("\n".join(lines[:at] + socket_lines(runes) + lines[at:])), runes)
 
 
 # (SEARCHC8; the manager 27 Nov 07:54, RESEARCH69 R69-7) A Vaal Orb's corruption enchant on a rare. The pool: the
