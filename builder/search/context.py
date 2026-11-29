@@ -625,11 +625,16 @@ class Context:
 
         kind, base = self._unique_types.get(name, ("", ""))
         bare = [re.sub(r"^(?:\{[^}]*\})*", "", l).strip() for l in lines]
-        # (SEARCHC8; RESEARCH70 R70-10, MEDIUM-HIGH, the manager 28 Nov 01:50) a "Maximum Quality is N%" line (game stat
-        # local_maximum_quality_is_%: Serle's Grit 40) replaces the 20% cap that quality currency fills to (0.3.0: "Quality
-        # currency still cannot apply more than 20% Quality"; Breach Rings listed at 40-75% show currency filling past
-        # 20 on the same stat): the uncorrupted unique is offered at Quality N, filled by Whetstones (~500 gold each, so
-        # no divine price is added; per-Whetstone amount UNVERIFIED, not needed). PoB scores weapon quality above 20 (COV64)
+        # (SEARCHC8; RESEARCH70 R70-10, the manager 28 Nov 01:50; MEDIUM, AUDIT43 A43-9) a "Maximum Quality is N%" line
+        # (game stat local_maximum_quality_is_%, an OVERRIDE: Serle's Grit 40) is read as replacing the 20% cap that
+        # quality currency fills to: the uncorrupted unique is offered at Quality N, filled by Whetstones (~500 gold each,
+        # so no divine price is added; per-Whetstone amount UNVERIFIED, not needed). The evidence is an analogy: the Breach
+        # Rings listed at 40-75% carry the ADDITIVE stat (local_maximum_quality_+, "+20% / +25% to Maximum Quality"; Essence
+        # of the Breach the same), not this override, which sits on no current base (checked by AUDIT43 A43-9: BaseItemTypes' ring implicits, PoB
+        # Bases/ring.lua; the override was the Breach Ring's before 0.2.0); and 0.3.0 reads the other way
+        # ("Quality currency still cannot apply more than 20% Quality to an item"). So MEDIUM, an OVERCOUNT of x1.03-1.17
+        # (R70-10) if the override doesn't let Whetstones past 20, until a listing with it above 20% is seen. PoB scores
+        # weapon quality above 20 (COV64)
         cap = max((int(m.group(1)) for b in bare if (m := MAXIMUM_QUALITY_IS.match(b))), default=0)
         if kind in QUALITY_TYPES and cap > QUALITY and "Corrupted" not in bare:
             kept = [l for l, b in zip(lines, bare) if not b.startswith("Quality:")]
