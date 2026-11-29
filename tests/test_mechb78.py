@@ -24,3 +24,28 @@ def test_energy_lost_and_pact_kills_floor_at_one():
     per_kill, _ = models.pact_uses_per_kill([Skill(name="Skeletal Warrior")], 10.0,
                                             {"Life": 1000.0, "_minion_lives": {"Skeletal Warrior": 1e-9}})
     assert per_kill == 1.0  # (was 0: no Kills counted)
+
+
+def test_a_net_loss_is_spent_not_dropped():
+    """(MECHC74 via the manager 29 Nov 07:40) the cost cap's income keeps its sign, as objective.sustain does."""
+    assert models.cost_pace(-50.0, 500.0) == 0.0  # (a loss and a cost: never finished; was 0 too, via income 0)
+    assert models.cost_pace(-50.0, 500.0, 600.0, 1.0) == 1.0  # (the starting pool pays spend + loss: 550 <= 600)
+    assert models.cost_pace(-50.0, 500.0, 520.0, 1.0) == 0.0  # (was 1.0: the loss was dropped, 500 <= 520)
+    assert models.cost_pace(250.0, 500.0, 300.0, 1.0) == 1.0
+    assert models.cost_pace(250.0, 500.0, 200.0, 1.0) == pytest.approx(250.0 / 300.0)  # (unchanged for income >= 0)
+    # (a loss netted inside the pool's income lowers the pace through the sum the cap passes)
+    lost, _ = models.mana_cap_row({"Life": (300.0 - 100.0, "regen 300, drain -100", 500.0)}, "Spark", [], True)
+    kept, _ = models.mana_cap_row({"Life": (300.0, "regen 300", 500.0)}, "Spark", [], True)
+    assert lost == pytest.approx(0.4) and kept == pytest.approx(0.6)
+    # (per phase: the pool left after a phase spends the loss too)
+    phases = [(0.5, 0.0), (0.5, None)]
+    neg, _ = models.phase_pace(-50.0, 500.0, 2000.0, 0.5, phases, 0.0)
+    zero, _ = models.phase_pace(0.0, 500.0, 2000.0, 0.5, phases, 0.0)
+    assert neg <= zero
+
+
+def test_mana_cap_sums_signed_fields():
+    import inspect
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions.Assumptions.mana_cap)
+    assert "number(stats.get(f)) > 0}" not in src and src.count("number(stats.get(f)) != 0}") == 2

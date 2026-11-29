@@ -13070,7 +13070,11 @@ class Assumptions:
         for pool, (cost_field, fields) in objective.SUSTAIN_POOLS.items():
             if pool in replaced:
                 continue
-            got = {f: number(stats.get(f)) for f in fields if number(stats.get(f)) > 0}
+            # (MECHB78; MECHC74 via the manager 29 Nov 07:40: an OVERCOUNT direction) every field with its sign, as
+            # objective.sustain sums them: the `> 0` filter dropped the losses (net degeneration in LifeRegenRecovery,
+            # recovery.NEGATIVE_FIELDS' drains / sacrifices / Mana lost on kill, recovery.LEECH_RESISTED's boss Leech
+            # resistance), so a capped build read more income than it has.
+            got = {f: number(stats.get(f)) for f in fields if number(stats.get(f)) != 0}
             extra = number(back.get(pool))
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
                                                                         else "")
@@ -13089,7 +13093,7 @@ class Assumptions:
         es_fed = any(number((f.get("row") or {}).get(models.COST_FEED_FIELDS["EnergyShield"])) > 0
                      for group in (feeders or {}).values() for f in group)
         if es_cost > 0 or es_fed:
-            got = {f: number(stats.get(f)) for f in es_fields if number(stats.get(f)) > 0}
+            got = {f: number(stats.get(f)) for f in es_fields if number(stats.get(f)) != 0}  # (MECHB78: signed)
             pools["EnergyShield"] = (sum(got.values()), ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) or "none",
                                      es_cost)
             hits["EnergyShield"] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS["EnergyShield"])

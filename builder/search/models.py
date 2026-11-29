@@ -4240,11 +4240,16 @@ def cost_pace(income: float, spend: float, start: float = 0.0, ratio: float = 0.
     if spend <= 0:
         return 1.0
     k = max(start, 0.0) * max(ratio, 0.0)
-    income = max(income, 0.0)
+    # (MECHB78; MECHC74 via the manager 29 Nov 07:40: an OVERCOUNT direction) `income` keeps its sign: a net loss (Life
+    # degeneration past regeneration, a flask's drain, a sacrifice, Mana lost on kill, the boss's Leech resistance) is
+    # spent, as objective.sustain reads it. A pool whose fixed income is a loss pays the fight at the full pace or never:
+    # slowing down only gives the loss longer to run (s (spend - H - k) <= F has no s in (0, 1) for F <= 0).
     if spend - k <= income:
         return 1.0
-    hit = min(max(hit, 0.0), income)
-    return (income - hit) / (spend - hit - k)  # (spend - hit - k > income - hit >= 0 here)
+    hit = min(max(hit, 0.0), max(income, 0.0))
+    if income - hit <= 0:
+        return 0.0
+    return (income - hit) / (spend - hit - k)  # (spend - hit - k > income - hit > 0 here)
 
 
 # (MECHB72; RESEARCH69 R69-8, AUDIT41 A41-42: b04's real-fight x5.43 read the whole pool as one burst) The real fight
@@ -4278,7 +4283,7 @@ def phase_pace(income: float, spend: float, start: float, ratio: float,
             return 0.0, words
         t = w / (ratio * s)
         work, slow = work + w, slow + w / s
-        left = min(max(start, 0.0), max(0.0, pool - (s * (spend - hit) - (max(income, 0.0) - hit)) * t))
+        left = min(max(start, 0.0), max(0.0, pool - (s * (spend - hit) - (income - hit)) * t))  # (MECHB78: signed)
         words.append(f"phase {i + 1}: {w:.0%} of the pool from {pool:,.0f}, x{s:.3f}, {t:,.2f} s, {left:,.0f} left")
         if rest:
             pool = min(max(start, 0.0), left + max(regen, 0.0) * rest)
