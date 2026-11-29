@@ -592,6 +592,13 @@ def use_ceiling(rate: dict) -> float:
     return max(speed, cast_rate)
 
 
+def one_use_rate(rate: dict) -> float:
+    """(MECHC74) One use's rate a second of a useRates row BEFORE any cooldown cap: the bridge's castRate (PoB's CastRate,
+    a Warcry's 1 / WarcryCastTime; MECHB47), else PoB's Speed (which is capped by a cooldown: bridge.lua's `time` note).
+    MECHC74's probe POE2T5348: Ferocious Roar's use ceiling read 0.125/s (its cooldown), an 8.02 s 'use'."""
+    return number(rate.get("castRate")) or number(rate.get("speed"))
+
+
 def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main_types: set[str], speed: float,
                 use_rates: Callable[[list[int]], list[dict]], texts: list[str],
                 choices: dict[str, float] | None = None) -> dict[str, tuple[float, str]]:
@@ -3587,6 +3594,27 @@ def human_shifts(main_types: set[str], others: dict[str, tuple[set[str], float]]
         return 0.0, "the build presses no Shapeshift skill beside its human-form main skill: no shift, 0"
     return rate, ("each use of " + ", ".join(f"{n} ({u:.2f}/s)" for n, u in into.items()) +
                   f" shifts you into its form, and the main skill's next use back to Human form: {rate:.2f}/s")
+
+
+def human_stays(main_types: set[str], others: dict[str, tuple[set[str], float, float]], speed: float
+                ) -> tuple[float, list[tuple[float, float]] | None, str]:
+    """(MECHC74: Boon of the Beast, models.BOON_LINE's note) (shifts back to Human form a second, the stays in an animal
+    form before them, how). `others`: {name: (types, uses a second, one use's rate a second)}. With a Human-form main
+    skill each stay is ONE use of the pressed Shapeshift skill (the main skill's next use shifts you back): its use time,
+    1 / that rate, as [(shifts a second, seconds)] (a skill with no ceiling read: 0 s, said). With an animal-form main
+    skill the stays are the gaps between the shifts back (human_shifts' presses, taken as evenly random: None, the
+    model reads them as exponential, MEDIUM-LOW)."""
+    rate, how = human_shifts(main_types, {n: (t, u) for n, (t, u, _) in others.items()}, speed)
+    if rate <= 0:
+        return 0.0, None, how
+    if "Shapeshift" in main_types and any(f in main_types for f in ANIMAL_FORMS):
+        return rate, None, how + f"; each stay in form the gap between shifts back (mean {1 / rate:.2f} s, evenly random)"
+    into = [(n, u, c) for n, (t, u, c) in others.items() if u > 0 and "Shapeshift" in t
+            and any(f in t for f in ANIMAL_FORMS)]
+    total = sum(u for _, u, _ in into) or 1.0
+    stays = [(rate * u / total, 1 / c if c > 0 else 0.0) for _, u, c in into]
+    return rate, stays, how + "; each stay in form is one use: " + ", ".join(
+        f"{n} {1 / c:.2f} s" if c > 0 else f"{n} (no use time read: 0 s)" for n, _, c in into)
 
 
 def rage_on_shift(held: float, net: float, shifts: float, bonus: float = 0.0, shifted: float = 0.0
@@ -11387,6 +11415,23 @@ class Conditions:
         others = {n: (set(gems[n].get("skillTypes") or []), uses.get(n, self._chosen_use(n))) for n in names}
         return human_shifts(self.main_types, others, speed, any_form)
 
+    def _human_stays(self, speed: float) -> tuple[float, list | None, str]:
+        """(MECHC74) human_stays for the build: _human_shifts' pressed skills, each with one use's rate from its group's
+        useRates row (one_use_rate: its own use time is 1 / that); a skill in no enabled group has none (0)."""
+        from builder.request.constraints import presses
+
+        groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
+        gems = self.build.ctx.gems
+        names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)
+                 and n["name"] != self.main_skill and (gem := gems.get(n["name"])) and not gem.get("support")
+                 and presses(gem)}
+        rows: dict = {}
+        uses = self._group_uses(groups, names, rows)
+        where = {n["name"]: g["index"] for g in groups for n in g.get("gems") or [] if n["name"] in names}
+        others = {n: (set(gems[n].get("skillTypes") or []), uses.get(n, self._chosen_use(n)),
+                      one_use_rate(rows[where[n]]) if where.get(n) in rows else 0.0) for n in names}
+        return human_stays(self.main_types, others, speed)
+
     def _minion_inputs(self) -> tuple[list, object, dict]:
         """(the build's enabled skills, the main one, the stats models.minion_deaths reads) for the minion models."""
         found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s["disabled"]]
@@ -12718,6 +12763,9 @@ class Conditions:
                or SHIFT_BACK.search(t) for t in texts):  # (MECHC21: shifts back to Human form, from the build's presses;
             # MECHC34: MB-8; MECHC73: Surging Beast / Boon of the Beast's "when you Shapeshift to Human form")
             stats["_human_shifts"] = self._human_shifts(number(stats.get("Speed")) * _main_share(stats))  # (MECHC45)
+        if getattr(self, "build", None) is not None:  # (MECHC74) Boon of the Beast's stays, for models.beast_boon_model
+            self.build.beast_stays = (self._human_stays(number(stats.get("Speed")) * _main_share(stats))
+                                      if any(models.BOON_LINE.match(t.strip()) for t in texts) else None)
         if any(BUFF_EXPIRY.search(t) for t in texts):  # (MECHC35: "Buffs on you expire N% slower", buff_expiry)
             stats["_buff_expiry"] = buff_expiry(texts)
         if any("with your shield raised" in t.lower() and "lava" in t.lower() for t in texts):

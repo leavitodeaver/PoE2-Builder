@@ -4465,6 +4465,10 @@ class Assumptions:
                 texts, stats, main, (power, "the boss's Power with the build's Power lines (models.power_of)"),
                 (landed, f"{landed:.2f}/s, the scored boss's cadence (boss_hits.landing_hits)"))
             hand_mods, hand_notes = hand_mods + mountain_mods, hand_notes + mountain_notes
+        if models.BOON_ENTRY not in forbidden and any(models.BOON_LINE.match(t.strip()) for t in texts):
+            # (MECHC74; COV64's routed item) Boon of the Beast: the stays the conditions read (build.beast_stays)
+            boon_mods, boon_notes = models.beast_boon_model(texts, main, getattr(build, "beast_stays", None))
+            hand_mods, hand_notes = hand_mods + boon_mods, hand_notes + boon_notes
         # (MECHC46) Nebuloch: the main Attack Critically Hits when it spends an Endurance Charge (conditions.NEBULOCH_CRIT)
         nebuloch = getattr(build, "nebuloch_found", None)
         if main is not None and "Attack" in main_types and nebuloch \

@@ -117,3 +117,37 @@ def test_surging_beast_gives_arcane_surge_on_long_stays_in_animal_form():
     human = {"_human_shifts": (0.5, "test"), "_main_types": {"Spell"}}
     assert conditions._arcane_surge_source(lines[0], lines, human)[0] == 0.0  # (each stay is one use: under 8 s)
     assert conditions._arcane_surge_source(lines[0], lines, {"_main_types": {"Attack"}})[0] == 0.0  # (no shift back)
+
+
+def test_boon_of_the_beast_gives_spell_damage_from_each_stay_in_form():
+    """(MECHC74; COV64's routed item, an UNDERCOUNT: 0 before) Boon of the Beast from the build's stays in form."""
+    import math
+    from builder.search import conditions
+
+    text = ("When you Shapeshift to Human form, gain 10% increased Spell Damage per second you were Shapeshifted, up to "
+            "a maximum of 80%, for 8 seconds")
+    spell = models.Skill(name="Spark", group=1, spell=True)
+    # a Human-form main: one 1.25 s use of a Wolf skill a stay, 0.25 presses a second
+    rate, stays, how = conditions.human_stays({"Spell"}, {"Howl": ({"Shapeshift", "Wolf"}, 0.25, 0.8)}, 2.0)
+    assert rate == 0.25 and stays == [(0.25, 1.25)] and "1.25 s" in how
+    mods, notes = models.beast_boon_model([text], spell, (rate, stays, how))
+    up = 1 - math.exp(-0.25 * 8)
+    assert abs(mods[0]["scale"] - round(10 * up, 6)) < 1e-4  # whole seconds: 1 s, 10%
+    assert f"{12.5 * up:.2f}%" in notes[0]["value"]  # part seconds: 12.5%
+    # an animal-form main: exponential gaps at r, whole seconds: 10 x sum e^(-r k), k = 1..8
+    assert abs(models.beast_boon_value(10, 80, 0.5, None) - 10 * sum(math.exp(-0.5 * k) for k in range(1, 9))) < 1e-9
+    assert models.beast_boon_value(10, 80, 0.5, None, whole=False) > models.beast_boon_value(10, 80, 0.5, None)
+    # no shift back, not a Spell, no line: no mod
+    assert models.beast_boon_model([text], spell, (0.0, None, "none"))[0] == []
+    assert models.beast_boon_model([text], models.Skill(name="Maul", group=1, attack=True), (rate, stays, how))[0] == []
+    assert models.beast_boon_model(["other"], spell, (rate, stays, how)) == ([], [])
+
+
+def test_a_stay_in_form_is_one_use_before_the_cooldown_cap():
+    """(MECHC74, probe POE2T5348) Ferocious Roar's stay read its cooldown-capped ceiling (8.02 s): one use's rate is the
+    bridge's castRate, PoB's Speed only without it."""
+    from builder.search import conditions
+
+    assert conditions.one_use_rate({"castRate": 1.6, "speed": 0.1247, "cooldown": 8.0, "warcry": True}) == 1.6
+    assert conditions.one_use_rate({"speed": 1.25}) == 1.25
+    assert conditions.one_use_rate({}) == 0.0

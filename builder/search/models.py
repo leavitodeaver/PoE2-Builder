@@ -32644,3 +32644,64 @@ def mountain_model(texts: list[str], stats: dict, main: "Skill | None", power: t
         "play": "Immobilise the boss often (Freeze, Pin, Electrocute, Heavy Stun): each one gives 20 Teachings on a unique "
                 "boss; every attack and every hit you take spends one. Without Immobilises: no bonus.",
         "confidence": "theory", "entry": MOUNTAIN_ENTRY}]
+
+
+# Boon of the Beast (MECHC74; COV64's 28 Nov 05:15 routed item via the manager: an UNDERCOUNT, PoB's ModCache 9790 leaves
+# the line as text). Tree notable 52618 (PassiveSkills shapeshifting19, stat
+# gain_spell_damage_+%_for_each_second_shapeshifted_capped_when_reverting_for_duration, 10): "When you Shapeshift to Human
+# form, gain 10% increased Spell Damage per second you were Shapeshifted, up to a maximum of 80%, for 8 seconds"
+# (carriers checked: game Stats ids holding shapeshift + spell / human: this one and an unrelated one; Mods Stat1-5 and the
+# skill stat tables by its index 24051: none; PoB v0.23.1 ModCache: this line alone, also reached through Megalomaniac's
+# "Allocates Boon of the Beast"). The shifts back and the stays before them come from the build's presses
+# (conditions.human_stays, build.beast_stays): a Human-form main skill's stay is one use of its pressed Shapeshift skill
+# (1 / that group's use ceiling); an animal-form main skill's stays are the gaps between shifts back, taken as exponential.
+# The buff is up 1 - e^(-8 r) of the fight (shifts at random, each refreshing it with its own stay's value, MEDIUM-LOW);
+# the value it holds is averaged over the shifts. "per second you were Shapeshifted": WHOLE seconds counted (the lower
+# reading, the headline) or part seconds too (the upper, a row): UNVERIFIED which (a research question). Staying longer
+# in form on purpose isn't chosen (it costs main-skill time: a row in the play guide). Buff duration modifiers not read.
+BOON_LINE = re.compile(r"^When you Shapeshift to Human form, gain (\d+)% increased Spell Damage per second you were "
+                       r"Shapeshifted, up to a maximum of (\d+)%, for (\d+(?:\.\d+)?) seconds$", re.I)
+BOON_ENTRY = "boon-of-the-beast"
+
+
+def beast_boon_value(per: float, cap: float, rate: float, stays: list | None, whole: bool = True) -> float:
+    """The mean increased Spell Damage (%) a shift back gives (BOON_LINE's note): `stays` [(shifts a second, seconds)],
+    or None for exponential gaps at `rate`; `whole`: whole seconds only."""
+    if per <= 0 or rate <= 0:
+        return 0.0
+    top = cap / per
+    if stays is None:
+        if whole:
+            return per * sum(math.exp(-rate * k) for k in range(1, int(top) + 1))
+        return per * (1 - math.exp(-rate * top)) / rate
+    total = sum(r for r, _ in stays)
+    if total <= 0:
+        return 0.0
+    return sum(r * per * min(math.floor(s) if whole else s, top) for r, s in stays) / total
+
+
+def beast_boon_model(texts: list[str], main: "Skill | None", stays: tuple | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Boon of the Beast (the note above). `stays`: build.beast_stays, (shifts a second, stays, how)
+    from conditions.human_stays, or None when not read."""
+    found = next((m for t in texts if (m := BOON_LINE.match(t.strip()))), None)
+    if found is None:
+        return [], []
+    per, cap, duration = float(found.group(1)), float(found.group(2)), float(found.group(3))
+    label = f"Boon of the Beast: {per:g}% increased Spell Damage per second Shapeshifted (up to {cap:g}%) for {duration:g} s"
+    play = (f"Stay longer in an animal form before shifting back: each full second gives {per:g}% (at most {cap:g}% at "
+            f"{cap / per:g} s), but costs that time away from the main skill.")
+    if main is None or not main.spell:
+        return [], [{"label": label, "value": "0", "basis": "the main skill isn't a Spell", "confidence": "theory",
+                     "entry": BOON_ENTRY}]
+    rate, spans, how = stays or (0.0, None, "the build's shifts weren't read")
+    if rate <= 0:
+        return [], [{"label": label, "value": "0", "basis": f"no shift back to Human form: {how}", "play": play,
+                     "confidence": "theory", "entry": BOON_ENTRY}]
+    up = 1 - math.exp(-rate * duration)
+    low, high = (beast_boon_value(per, cap, rate, spans, whole) * up for whole in (True, False))
+    basis = (f"{how}; up {up:.0%} of the fight ({rate:.2f} shifts back a second at random, {duration:g} s each, "
+             f"MEDIUM-LOW); {low / up if up else 0:.1f}% a shift counting whole seconds in form (the headline), "
+             f"{high / up if up else 0:.1f}% counting part seconds too (UNVERIFIED which the game does)")
+    note = {"label": label, "value": f"{low:.2f}% increased Spell Damage on average ({high:.2f}% counting part seconds)",
+            "basis": basis, "play": play, "confidence": "theory", "entry": BOON_ENTRY}
+    return ([line("1% increased Spell Damage", low, skill=main.name)] if low > 0 else []), [note]
