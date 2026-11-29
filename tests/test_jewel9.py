@@ -80,6 +80,11 @@ def test_the_result_says_what_changed():
     assert out["changed"] == ["Gloves: Doom Grip -> Doom Grip", "Jewel 2: empty -> Gale Eye"]
     assert out["added"] == ["3"] and out["removed"] == [] and out["held_changed"] == []
     assert focus_view({"held_changed": []}, before, final, set(), set(), None, True)["held_changed"] == ["skill groups"]
+    # (a jewel read back from the code as "Optimizer Jewel" and put back as "Rare Jewel", same base and lines: not a change)
+    same = {"base": "Emerald", "affixes": ["+10 to Strength"]}
+    out = focus_view({"held_changed": []}, {"gear": {"Jewel 1": {"name": "Optimizer Jewel", **same}}},
+                     {"gear": {"Jewel 1": {"name": "Rare Jewel", **same}}}, set(), set(), None, False)
+    assert out["changed"] == []
 
 
 def test_the_page_offers_it():

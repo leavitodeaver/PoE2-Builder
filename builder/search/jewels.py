@@ -246,7 +246,9 @@ def focus_view(out: dict, before: dict, final: dict, old: set, new: set, ctx, gr
     names = {n["id"]: n.get("name") for n in (getattr(getattr(ctx, "data", None), "tree", None) or {}).get("nodes", [])}
     out["added"] = sorted(names.get(i) or str(i) for i in new - old)
     out["removed"] = sorted(names.get(i) or str(i) for i in old - new)
-    view = lambda g: (g.get("name"), g.get("base"), tuple(g.get("affixes") or []), tuple(g.get("runes") or [])) if g else None
+    # (not the name: a rare the search wrote reads "Optimizer <slot>" back from the code, rares.rare_text, while the round's own
+    # items are labelled "Rare Jewel", so the same jewel re-equipped would read as changed: POE2T8760)
+    view = lambda g: (g.get("base"), tuple(g.get("affixes") or []), tuple(g.get("runes") or [])) if g else None
     name = lambda g: (g.get("name") or g.get("base")) if g else "empty"
     out["changed"] = [f"{slot}: {name(gear_a.get(slot))} -> {name(gear_b.get(slot))}"
                       for slot in sorted(set(gear_a) | set(gear_b)) if view(gear_a.get(slot)) != view(gear_b.get(slot))]
