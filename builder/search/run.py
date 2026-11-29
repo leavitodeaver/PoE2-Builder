@@ -499,7 +499,7 @@ class Run:
     def plan(self, count: int) -> tuple[float, float]:
         """(probe seconds, finalize seconds) for `count` skeletons in the time left."""
         finalize = min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0))
-        steps = int(FINAL_REGROW) + int(joint_regrow_on()) + int(final_round_on())  # (SEARCH36: the joint move's time, as the final regrow's; JEWEL7: the finishing jewel round's)
+        steps = int(FINAL_REGROW) + int(joint_regrow_on()) + int(final_round_on(getattr(self, "request", None)))  # (SEARCH36: the joint move's time, as the final regrow's; JEWEL7 / JEWEL9: the finishing jewel round's)
         regrow = min(FINAL_REGROW_MAX, FINAL_REGROW_SHARE * self.seconds)
         self.regrow_seconds = steps * regrow if regrow >= FINAL_REGROW_MIN else 0.0  # (a short run: no regrow)
         finalize += self.regrow_seconds  # (finalize's polish, then the final tree regrow: finalize_task's `regrow`)

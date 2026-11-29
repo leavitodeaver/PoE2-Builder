@@ -195,10 +195,19 @@ ONLY_JEWEL = re.compile(r"^You can only Socket (Ruby|Emerald|Sapphire) Jewels in
 ITEM_SOCKET_TRIALS = 4  # (JEWEL1) jewel-socketed uniques tried for real per full round (a search budget)
 
 
-def final_round_on() -> bool:
-    """(JEWEL7) POE2_SEARCH_FINAL_JEWEL_ROUND=1: the finishing full jewel round (Jewels.final_round), OFF until a 3-seed gate
-    pair decides. Read at call time: run.py's plan (the parent) and finalize_task (a worker) must agree."""
-    return os.environ.get("POE2_SEARCH_FINAL_JEWEL_ROUND", "0") == "1"
+def final_round_on(request=None) -> bool:
+    """(JEWEL7) POE2_SEARCH_FINAL_JEWEL_ROUND=1: the finishing full jewel round (Jewels.final_round) on every run; OFF (its
+    2b75b 3-seed gates: ON/OFF median x0.530, the manager's 29 Nov 07:10 ruling). (JEWEL9; the manager's 13:10 order)
+    POE2_SEARCH_CONTINUE_JEWEL_ROUND=1: the same round on a "Continue the whole build" run only (the request's origin is a
+    Continue: a run that starts from a finished build, where one more full round lifted 2b75b x1.534, POE2T8719), OFF until
+    measured. Read at call time from the request: run.py's plan (the parent) and finalize_task (a worker) must agree."""
+    if os.environ.get("POE2_SEARCH_FINAL_JEWEL_ROUND", "0") == "1":
+        return True
+    if os.environ.get("POE2_SEARCH_CONTINUE_JEWEL_ROUND", "0") != "1" or request is None:
+        return False
+    origin = getattr(request, "origin", None)
+    kind = origin.get("kind") if isinstance(origin, dict) else getattr(origin, "kind", None)
+    return kind == "continue" and getattr(request, "focus", None) is None
 
 
 # (JEWEL9; the manager's 29 Nov 07:10 ruling) "One more jewel round" as a part the user chooses to optimize (SEARCHD1's
@@ -1826,7 +1835,7 @@ class Jewels:
         regrow steps. A hard stop holds it to that share: cut mid-trial, the build goes back to its last whole state (the
         start, or the last socket the round kept), and it is never kept below where it started. Returns the regrow time
         left for the regrow steps."""
-        if not final_round_on() or regrow <= 0.0:
+        if not final_round_on(getattr(getattr(self, "ctx", None), "request", None)) or regrow <= 0.0:
             return regrow
         from builder.pob.pool import Cancelled
         from builder.search.run import FINAL_REGROW, joint_regrow_on

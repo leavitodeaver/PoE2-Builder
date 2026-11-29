@@ -128,3 +128,22 @@ def test_a_jewels_focus_holds_the_rest_and_never_ends_below_the_seed(engine):
     held = [s for s in sorted(set(a) | set(b)) if a.get(s) != b.get(s) and not jewel_slot(s)
             and not round_change(a.get(s), b.get(s))]
     assert held == [], held
+
+
+def test_the_continue_round_switch(monkeypatch):
+    """(JEWEL9; the manager's 13:10 order) POE2_SEARCH_CONTINUE_JEWEL_ROUND=1 turns the finishing full jewel round on for a
+    "Continue the whole build" run only (OFF by default); POE2_SEARCH_FINAL_JEWEL_ROUND=1 still turns it on for every run."""
+    from builder.search.jewels import final_round_on
+
+    monkeypatch.delenv("POE2_SEARCH_FINAL_JEWEL_ROUND", raising=False)
+    monkeypatch.delenv("POE2_SEARCH_CONTINUE_JEWEL_ROUND", raising=False)
+    cont = request(origin={"kind": "continue"})
+    assert final_round_on(cont) is False  # (default OFF)
+    monkeypatch.setenv("POE2_SEARCH_CONTINUE_JEWEL_ROUND", "1")
+    assert final_round_on(cont) is True
+    assert final_round_on(request()) is False  # (a fresh run from a code: no origin)
+    assert final_round_on(request(origin={"kind": "focus"}, focus={"kind": "slot", "slot": "Gloves"})) is False
+    assert final_round_on(None) is False
+    monkeypatch.setenv("POE2_SEARCH_CONTINUE_JEWEL_ROUND", "0")
+    monkeypatch.setenv("POE2_SEARCH_FINAL_JEWEL_ROUND", "1")
+    assert final_round_on(request()) is True and final_round_on() is True
