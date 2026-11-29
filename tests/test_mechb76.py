@@ -140,3 +140,10 @@ def test_ball_lightning_lives_two_seconds_so_a_far_boss_gets_part_of_the_chord()
     faster = models.ball_lightning_model(ball, {**stats, "ProjectileSpeedMod": 1.5}, 0.3, "r", 7.0)  # (12 m flight)
     assert faster[0][0]["value"] == pytest.approx(0.2 / (1.5 * 2 * reach / 6.0), abs=1e-4)
 
+
+def test_guided_meteors_wait_two_and_a_half_seconds():
+    """R72-2 (MECHB76): the meteor lands 2.5 s after its 1.5 m circle shows (rows 2.0 / 3.0 s)."""
+    assert models.METEOR_DELAY == 2.5 and models.METEOR_DELAY_ROWS == (2.0, 3.0) and models.METEOR_RADIUS == 1.5
+    stats = {"_boss": bosses.DEFAULT}
+    rows = [bosses.still_there(stats, models.METEOR_RADIUS, t)[0] for t in (2.0, 2.5, 3.0)]
+    assert rows[0] > rows[1] > rows[2]

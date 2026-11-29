@@ -24318,13 +24318,15 @@ METEOR_EFFECTIVENESS = (20.0, 0.10, 0.04)  # (BaseEffectiveness, IncrementalEffe
 SKILL_DAMAGE_BASE_EFFECTIVENESS = 3.885209  # (PoB Data/Misc.lua; the game's constant)
 METEOR_COOLDOWN = 2.5
 # (MECHB76, AUDIT42 A42-40; MECHD9's reader rule, as the other delayed hits: Earthquake's Aftershock, Moonbeam, Accelerated
-# Growth) a meteor lands where its red circle was drawn ~3 s before (R40-1's forum 3671421: "for like 3 seconds before
-# they even do anything", LOW), so it hits the boss only if the boss is still inside the circle then:
-# bosses.still_there(METEOR_RADIUS, METEOR_DELAY), the boss's body counting. The circle's size isn't in the files
-# (GSShrineFirePlayer's stat set 3941 has no radius stat: checked, its implicit / constant stats are is_area_damage,
-# action_attack_or_cast_time_uses_animation_length and the Ignite chance), so 1.5 m, MECHD9's survey estimate the other
-# readers take without PoB's radius (LOW). Row: the boss's fixed-length moves (moves="fixed").
-METEOR_DELAY = 3.0
+# Growth) a meteor lands where its red circle was drawn ~2.5 s before, so it hits the boss only if the boss is still
+# inside the circle then: bosses.still_there(METEOR_RADIUS, METEOR_DELAY), the boss's body counting. RESEARCH72 R72-2
+# (research/guided-meteoric-circle-delay-r72.md; two videos of the map shrine, the same meteor skill): the circle ~1.5 m,
+# the meteor landing ~2-3 s after the circle shows (both LOW-MEDIUM; R40-1's forum "like 3 seconds"). The circle's size
+# isn't in GSShrineFirePlayer's stat set 3941 (checked: its implicit / constant stats are is_area_damage,
+# action_attack_or_cast_time_uses_animation_length and the Ignite chance). Rows: the delay at 2.0 / 3.0 s; the boss's
+# fixed-length moves (moves="fixed").
+METEOR_DELAY = 2.5
+METEOR_DELAY_ROWS = (2.0, 3.0)
 METEOR_RADIUS = 1.5
 
 
@@ -24349,7 +24351,7 @@ def guided_meteor_model(texts: list[str], level: float, fire_resist: float | Non
     landed = hit * (1 - resist / 100) / METEOR_COOLDOWN
     dps = landed * p
     lands = (f"; x{p:.3f} still inside its ~{METEOR_RADIUS:g} m circle {METEOR_DELAY:g} s after it is drawn ({p_how}; "
-             f"the circle's size LOW, not in the files; row: {landed * p_fixed:,.1f} with fixed-length moves; "
+             f"the circle and delay LOW-MEDIUM, RESEARCH72 R72-2; row: {landed * p_fixed:,.1f} with fixed-length moves; "
              f"{landed:,.1f} if it never leaves)") if there is not None else ""
     note = {"label": "Guided Meteoric Shrine's meteors on the boss*", "value": round(dps, 1), "confidence": "LOW",
             "basis": (f"one meteor on the boss per {METEOR_COOLDOWN:g} s (its Cooldown, HIGH; one a trigger, LOW), "

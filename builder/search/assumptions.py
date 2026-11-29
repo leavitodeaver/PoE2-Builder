@@ -5862,6 +5862,8 @@ class Assumptions:
             # (MECHB76, A42-40: the meteor lands ~3 s after its circle is drawn; the boss still inside it or not)
             there, there_how = bosses.still_there(stats, models.METEOR_RADIUS, models.METEOR_DELAY)
             there_fixed, _ = bosses.still_there(stats, models.METEOR_RADIUS, models.METEOR_DELAY, moves="fixed")
+            there_how = there_how + "; delay rows " + ", ".join(  # (MECHB76, R72-2: 2.0 / 3.0 s)
+                f"{t:g} s x{bosses.still_there(stats, models.METEOR_RADIUS, t)[0]:.3f}" for t in models.METEOR_DELAY_ROWS)
             meteor_mods, meteor_notes = models.guided_meteor_model(
                 texts, number(build.call("summary").get("level")) or number(getattr(build.ctx, "level", 0)),
                 resists.get("Fire") if resists.get("found") else None, (there, there_fixed, there_how))
