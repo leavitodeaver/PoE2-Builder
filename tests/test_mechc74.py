@@ -41,3 +41,24 @@ def test_its_uses_are_solved_with_the_stuns_they_make():
     assert models.glory_main_fixed_point(lambda u: 0.2 + 0.5 * u, 2.0) == pytest.approx(0.4, rel=1e-2)
     assert models.glory_main_fixed_point(lambda u: 0.5 * u, 2.0) == pytest.approx(0.0, abs=1e-6)
     assert models.glory_main_fixed_point(lambda u: 5.0, 2.0) == 2.0
+
+
+def test_event_recovery_says_which_part_the_main_skills_own_hits_make():
+    """(MECHB78's ask) recovery.Income.main_hit: Ignites / Shocks all the main skill's, Heavy Stuns its landed share,
+    Warcries a Warcry main skill's own share; untagged sources none."""
+    from builder.search import recovery
+
+    texts = ["Recover 2% of maximum Life when you Ignite an Enemy", "Recover 3% of maximum Life when you Heavy Stun a "
+             "Rare or Unique Enemy", "Recover 1% of maximum Mana when you Shock an Enemy"]
+    stats = {"Life": 1000, "Mana": 500, "IgniteChancePerHit": 50, "ShockChancePerHit": 20}
+    income = recovery.Income()
+    recovery.event_income(income, stats, texts, heavy_stuns=0.1, heavy_how="t", hits=2.0, heavy_main=0.25)
+    life = income.rates["LifeOnEventRecovery"]
+    assert life > 0 and income.rates["ManaOnEventRecovery"] > 0
+    stun = 0.03 * 1000 * 0.1 if recovery._sum(recovery.HEAVY_STUN_UNIQUE, texts) else 0.0
+    ignite = life - stun
+    assert income.main_hit["LifeOnEventRecovery"] == pytest.approx(ignite + 0.25 * stun)
+    assert income.main_hit["ManaOnEventRecovery"] == pytest.approx(income.rates["ManaOnEventRecovery"])
+    other = recovery.Income()
+    other.add("LifeOnKillRecovery", 5.0, "a kill line")
+    assert other.main_hit == {}

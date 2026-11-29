@@ -427,11 +427,18 @@ class Income:
     # (MECHC16, AUDIT28 A28-4) Mana a second that is Regeneration ("Regenerate N% of maximum Mana over 2 seconds when you
     # Consume a corpse"): Indigon's "Mana Recovery other than Regeneration cannot Recover Mana" leaves it (restrict)
     mana_regen: float = 0.0
+    # (MECHC74; MECHB78's ask via the manager 29 Nov 07:00: a small OVERCOUNT of unknown size, recovery from events counted
+    # as fixed income though the capped main skill's OWN hits make them, so it should fall with the capped pace) {field:
+    # the part of its amount a second the main skill's own hits make} (MAIN_HIT_TAGS' note); build.recovery_main_hits
+    main_hit: dict[str, float] = field(default_factory=dict)
 
-    def add(self, name: str, amount: float, how: str) -> None:
+    def add(self, name: str, amount: float, how: str, main: float = 0.0) -> None:
+        """`main`: the share of `amount` the main skill's own hits make (0: none, or not tagged; MAIN_HIT_TAGS)."""
         if amount > 0:
             self.rates[name] += amount
             self.parts.append(f"{how}: {amount:,.1f}/s")
+            if main > 0:
+                self.main_hit[name] = self.main_hit.get(name, 0.0) + amount * min(1.0, main)
 
     def pool(self, pool: str) -> float:
         return sum(self.rates[f] for f in FIELDS[pool] if f != LEECH_RESISTED.get(pool) and f not in NEGATIVE_FIELDS)
@@ -529,30 +536,45 @@ def mana_flask_income(income: Income, stats: dict, texts: list[str], uses: float
                f"{pct:g}% of maximum Life a Mana flask use x {uses:.3f} uses/s ({how}; MEDIUM; without it: 0)")
 
 
+# (MECHC74) MAIN_HIT_TAGS: which recovery the main skill's own hits make (Income.main_hit, published as
+# build.recovery_main_hits for MECH-B's cost-cap scaling, MECHB78). Tagged (labelled, MEDIUM-LOW where a share is read):
+# - event_income: an Ignite / Shock line's events (the main skill's hits x its chance): all of it; a Heavy Stun line's
+#   stuns: the share the main skill's hits land (1 - models.stun_landed_by_others: the rest are other skills' Crushing
+#   Blows and fill); a Warcry line's: the main skill's own Warcry uses' share of the build's (a Warcry main skill).
+# NOT tagged yet (counted as fixed, as before): spent_income's charges, Glory and Combo (their consumers aren't split by
+# skill there), Remnants, kills / Culls, on-hit and block lines, flasks and charms.
+MAIN_HIT_TAGS = ("Ignite / Shock lines: all; Heavy Stun lines: the main skill's landed share; Warcry lines: a Warcry "
+                 "main skill's own share")
+
+
 def event_income(income: Income, stats: dict, texts: list[str], *, warcries: float = 0.0, warcry_how: str = "",
-                 heavy_stuns: float = 0.0, heavy_how: str = "", hits: float = 0.0) -> None:
+                 heavy_stuns: float = 0.0, heavy_how: str = "", hits: float = 0.0, warcry_main: float = 0.0,
+                 heavy_main: float = 0.0) -> None:
+    """`warcry_main` / `heavy_main`: the share of the Warcries / Heavy Stuns the main skill makes itself (MAIN_HIT_TAGS);
+    the Ignites and Shocks are its hits'."""
     life, mana = _num(stats.get("Life")), _num(stats.get("Mana"))
     both, only = _sum(WARCRY_BOTH, texts), _sum(WARCRY_LIFE, texts)
     if warcries > 0:
         income.add("LifeOnEventRecovery", (both + only) / 100 * life * warcries,
-                   f"{both + only:g}% of maximum Life a Warcry x {warcries:.3f} Warcries/s ({warcry_how})")
+                   f"{both + only:g}% of maximum Life a Warcry x {warcries:.3f} Warcries/s ({warcry_how})", warcry_main)
         income.add("ManaOnEventRecovery", both / 100 * mana * warcries,
-                   f"{both:g}% of maximum Mana a Warcry x {warcries:.3f} Warcries/s")
+                   f"{both:g}% of maximum Mana a Warcry x {warcries:.3f} Warcries/s", warcry_main)
     stun = _sum(HEAVY_STUN_UNIQUE, texts)
     if heavy_stuns > 0:
         income.add("LifeOnEventRecovery", stun / 100 * life * heavy_stuns,
-                   f"{stun:g}% of maximum Life a Heavy Stun of the boss x {heavy_stuns:.3f}/s ({heavy_how})")
+                   f"{stun:g}% of maximum Life a Heavy Stun of the boss x {heavy_stuns:.3f}/s ({heavy_how})", heavy_main)
     ignites = hits * min(_num(stats.get("IgniteChancePerHit")), 100) / 100
     if ignites > 0:
         pct, flat = _sum(IGNITE_PCT, texts), _sum(IGNITE_FLAT, texts)
         income.add("LifeOnEventRecovery", (pct / 100 * life + flat) * ignites,
                    f"{pct:g}% of maximum Life + {flat:g} Life an Ignite x {ignites:.2f} Ignites/s (the main skill's "
-                   "hits x its Ignite chance)")
+                   "hits x its Ignite chance)", 1.0)
     shocks = hits * min(_num(stats.get("ShockChancePerHit")), 100) / 100
     if shocks > 0:
         pct = _sum(SHOCK_PCT, texts)
         income.add("ManaOnEventRecovery", pct / 100 * mana * shocks,
-                   f"{pct:g}% of maximum Mana a Shock x {shocks:.2f} Shocks/s (the main skill's hits x its Shock chance)")
+                   f"{pct:g}% of maximum Mana a Shock x {shocks:.2f} Shocks/s (the main skill's hits x its Shock chance)",
+                   1.0)
 
 
 # Recovery on Culling (MECHC62; COV57's offence ranking row 44, example build 20's Killing Palm). Game wording

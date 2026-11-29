@@ -9451,6 +9451,7 @@ class Assumptions:
         build = self.build
         income = recovery.Income()
         build.recovery_sources = dict(income.rates)
+        build.recovery_main_hits = {}  # (MECHC74: recovery.MAIN_HIT_TAGS)
         texts = [line["text"] for line in build.call("sourceLines")["lines"]]
         present = {s["name"]: s for s in skills if not s.get("disabled")}
         selfless = selfless_of(build)  # (MECHC50: SELFLESS_REMNANTS' note)
@@ -9598,7 +9599,7 @@ class Assumptions:
             held = sum(number(x.get("value")) for x in self.full_guard_mods if x.get("name") == "GuardAbsorbLimit")
             if whole and guard > held:  # (one Guard buff at a time: the largest up all fight counts)
                 self.full_guard_mods = whole
-        warcries, warcry_how = 0.0, ""
+        warcries, warcry_how, warcry_main = 0.0, "", 0.0
         if has(recovery.WARCRY_BOTH) or has(recovery.WARCRY_LIFE):
             main_types = set(skill_types_of(build.ctx, main)) if main else set()  # (SEARCH40: skill_types)
             events = conditions_mod.event_rates(
@@ -9606,9 +9607,12 @@ class Assumptions:
                 number(stats.get("Speed")) * main_share,  # (MECHC45: the main skill at its share of the fight)
                 lambda idx: build.call("useRates", indices=idx)["rates"], texts, models.press_choices(build))
             warcries, warcry_how = events.get("Warcry", (0.0, ""))
+            if "Warcry" in main_types and warcries > 0:  # (MECHC74: MAIN_HIT_TAGS, the main skill's own Warcries)
+                warcry_main = min(1.0, number(stats.get("Speed")) * main_share / warcries)
         heavy, heavy_how = models.heavy_stun_rate(stats) if has(recovery.HEAVY_STUN_UNIQUE) else (0.0, "")
+        heavy_main = 1.0 - models.stun_landed_by_others(stats) if heavy > 0 else 0.0  # (MECHC74: MAIN_HIT_TAGS)
         recovery.event_income(income, stats, texts, warcries=warcries, warcry_how=warcry_how, heavy_stuns=heavy,
-                              heavy_how=heavy_how, hits=hits)
+                              heavy_how=heavy_how, hits=hits, warcry_main=warcry_main, heavy_main=heavy_main)
         guard_rows += self.cull_income(income, stats, present)  # (MECHC62: recovery.CULL_STATS' note)
         if any(has(p) for p in recovery.SPENT_LINES):
             recovery.spent_income(income, stats, texts, **self.spent_rates(skills, main, stats, lowered))
@@ -9698,6 +9702,7 @@ class Assumptions:
         if recovery.overflow_kinds(texts):  # (MECHC49: the Overflow carriers' rows, plans/kw-overflow.md)
             guard_rows += self.overflow_rows(texts, income)
         build.recovery_sources = {**income.rates, flasks.ES_STARTS_FIELD: starts}
+        build.recovery_main_hits = dict(income.main_hit)  # (MECHC74: recovery.MAIN_HIT_TAGS, for MECH-B's cost cap)
         return recovery.note(income) + leech + guard_rows
 
     def overflow_rows(self, texts: list[str], income) -> list[dict]:
