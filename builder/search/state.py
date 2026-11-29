@@ -95,6 +95,14 @@ JUDGE_FIT_MARGIN = 0.05  # LOW (ln): a predicted loss smaller than this is still
 JUDGE_UNSEEN_NET = 0.5  # LOW (ln): a gem with no real trial yet (b unknown) is tried down to -(margin + this)
 
 
+def uptime_whatif_enabled() -> bool:
+    """(MECH118, on loan from SEARCH: the manager 27 Nov 19:41) POE2_UPTIME_WHATIF ("1" on; OFF by default, the manager's
+    ruling 28 Nov 12:42: it changes which candidates get a trial, so it is gated, 3 seeds an arm, before any default-on):
+    a support what-if (gem_deltas) scores its part-time effects at the shares its own stats give (Build.uptime_whatif:
+    Conditions.whatif_factor), not the shares the last conditions round froze."""
+    return os.environ.get("POE2_UPTIME_WHATIF", "0") == "1"
+
+
 def judge_enabled() -> bool:
     """The switch, read at call time (a gate arm sets it per run)."""
     return os.environ.get(JUDGE_SWITCH, "0") == "1"
@@ -279,6 +287,12 @@ class Build:
         self.judge_keeps = {"judged": 0, "reverted": 0, "seconds": 0.0}  # (JUDGE) the tree's keep / revert
         self.judge_fit = {"n": 0, "fit": 0}  # (JUDGE, SEARCH44) this build's slot-offset fit tally (JUDGE_FIT_*)
         self._gem_trial = False
+        # (MECH118, on loan from SEARCH) the part-time effects' shares in a support what-if (uptime_whatif_enabled):
+        # `uptime_whatif(stats)` the uptime factor's change, `uptime_whatif_fields()` the PoB fields it reads; set by
+        # the search (Search.__init__: Conditions.whatif_factor / whatif_fields)
+        self.uptime_whatif: Callable[[dict], float] | None = None
+        self.uptime_whatif_fields: Callable[[], list[str]] | None = None
+        self._uptime_reweigh = False
         self.stopped = False  # the hard stop has fired (tick): no rescore trials in the wrap-up after it
         self._model_texts: tuple[int, list[str]] = (-1, [])
         # The hard stop (Search.run sets it a little past the task's deadline): every step used to
@@ -418,6 +432,16 @@ class Build:
                     if (key not in stats and key not in CLEAR_FIELDS) or key.startswith(EHP_FIELDS_PREFIXES):
                         stats[key] = value
             self.objective.prepare(stats)
+            if getattr(self, "_uptime_reweigh", False):  # (MECH118: the shares this what-if's own stats give)
+                factor = self.uptime_whatif(stats)
+                if factor != 1.0:
+                    kept = self.objective.uptime_factor
+                    self.objective.uptime_factor = kept * factor
+                    try:
+                        scored.append((self.objective.score(stats), stats))
+                    finally:
+                        self.objective.uptime_factor = kept
+                    continue
             scored.append((self.objective.score(stats), stats))
         self.tick()
         return scored
@@ -431,6 +455,8 @@ class Build:
             fields = self.objective.fields
             if method == "gemDeltas" and judge_enabled() and not self._gem_trial:  # (JUDGE: our models' inputs too)
                 fields = sorted(set(fields) | set(judge_fields()))
+            if getattr(self, "_uptime_reweigh", False):  # (MECH118: the uptime functions' inputs)
+                fields = sorted(set(fields) | set(self.uptime_whatif_fields()))
             result = self.call(method, cases=cases[start:start + DELTA_CHUNK], fields=fields,
                                fullDPS=self.objective.full, **kwargs)
             scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK])
@@ -440,7 +466,13 @@ class Build:
         return self._deltas("nodeDeltas", cases)
 
     def gem_deltas(self, cases: list[dict], skip_ehp: bool = True) -> list[tuple[float, dict]]:
-        scored = self._deltas("gemDeltas", cases, fill_from_base=skip_ehp, skipEHP=skip_ehp)
+        self._uptime_reweigh = bool(getattr(self, "uptime_whatif", None) is not None
+                                    and getattr(self, "uptime_whatif_fields", None) is not None
+                                    and not getattr(self, "_gem_trial", False) and uptime_whatif_enabled())
+        try:
+            scored = self._deltas("gemDeltas", cases, fill_from_base=skip_ehp, skipEHP=skip_ehp)
+        finally:
+            self._uptime_reweigh = False
         if cases and self.model_gem is not None and self.gem_settle is not None and not self._gem_trial:
             if judge_enabled():
                 scored = self._rescore_model_gems(cases, scored, judge=True)

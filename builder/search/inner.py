@@ -329,6 +329,9 @@ class Search:
         # (Build.gem_deltas, POE2_SEARCH_GEM_RESCORE, off by default)
         self.build.model_gem = model_valued_supports(self.ctx, self.conditions)
         self.build.gem_settle = self.settle
+        # (MECH118, on loan from SEARCH) a support what-if's part-time shares from its own stats (state.uptime_whatif_enabled)
+        self.build.uptime_whatif = lambda stats: self.conditions.whatif_factor(stats, self.uptime_cache)
+        self.build.uptime_whatif_fields = self.conditions.whatif_fields
         self.build.judge_settle = self.resolve  # (JUDGE: the tree's keep / revert on the settled score)
         self.gems.resolve = self.resolve
         self.gems.settle = self.settle

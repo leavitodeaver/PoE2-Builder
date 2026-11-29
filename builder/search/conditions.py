@@ -13497,6 +13497,11 @@ class Conditions:
                                if stat in EXPOSURE_SUPPORT_STATS and value})]
         found: dict[str, tuple[object, str]] = {}
         uptimes: dict[str, float] = {}  # var -> share of the fight, for the effects the build keeps up at a rate
+        # (MECH118) the inputs the uptime functions read, kept for whatif_factor (a read-only view: not plain data, so
+        # Gems.plain_state's choice memo doesn't copy it)
+        from types import MappingProxyType
+
+        self._share_stats = MappingProxyType(stats)
         stats["_found_so_far"] = (found, uptimes)  # (MECH90: _blinded_maimed_bleeding reads the boxes found before it)
         self.off_values: dict[str, object] = {}  # var -> its box with the effect off, if not False (Withered's base stacks)
         self.alt_uptimes: dict[str, tuple[float, str]] = {}  # var -> (uptime, when) under another reading of the rule
@@ -13671,11 +13676,73 @@ class Conditions:
         share, basis = models.roar_break(skill, number(raw.get("enemyArmour")), models.full_break_duration(texts), power)
         return (True, f"gem:{models.FEROCIOUS_ROAR}: {basis} ({shared(share)})", share) if share >= MIN_UPTIME else None
 
+    def whatif_fields(self) -> list[str]:
+        """(MECH118) The PoB fields a what-if needs for whatif_factor: those of each part-time effect read by an uptime
+        function (Condition.fields)."""
+        out: set[str] = set()
+        for var in getattr(self, "uptimes", {}) or {}:
+            condition = next((c for c in CONDITIONS if c.var == var), None)
+            if condition is not None and condition.uptime_fn is not None:
+                out |= set(condition.fields)
+        return sorted(out)
+
+    def whatif_factor(self, stats: dict, cache: dict) -> float:
+        """(MECH118; SEARCH44's held item, the manager 27 Nov 19:41: the Python way) The uptime factor's change in a what-if:
+        each part-time effect's share u read again by its own uptime function from the what-if's PoB fields (the rest of
+        its inputs as the last conditions round had them), weighed as Search.weigh_uptimes does with the round's ratio r
+        (DPS with it off / on, Search.uptime_cache): the product of (u' + (1 - u') r) / (u + (1 - u) r). A what-if keeps the
+        boxes as they are, so before this a support that raised or cut the Shock chance was screened at the old Shocked
+        share (b05, POE2T6782 / 6789: the screen ranked Overcharge above Shock; the trial the other way). Effects that are
+        off stay off here (would_enable gives those a real trial). 1.0 where nothing moves."""
+        base = getattr(self, "_share_stats", None)
+        if base is None:
+            return 1.0
+        factor = 1.0
+        for var, up in (getattr(self, "uptimes", {}) or {}).items():
+            condition = next((c for c in CONDITIONS if c.var == var), None)
+            ratio = (cache.get(var) or (None,))[0]
+            if condition is None or condition.uptime_fn is None or ratio is None:
+                continue
+            given = {f: stats[f] for f in condition.fields if f in stats}
+            if not given or all(given[f] == base.get(f) for f in given):
+                continue
+            try:
+                new = min(max(float(condition.uptime_fn({**base, **given})), 0.0), 1.0)
+            except Exception:  # noqa: BLE001 (an input the what-if gives in another shape: leave it)
+                continue
+            old = up + (1.0 - up) * ratio
+            if old > 0:
+                factor *= (new + (1.0 - new) * ratio) / old
+        return factor
+
+    def _hold_key(self) -> str:
+        """(MECH118) The main skill, and each of its group's skills' part and stat set, as one string (resolve's
+        hold-down record); "" where the build gives no main group."""
+        try:
+            group = self.build.main_group() or {}
+        except Exception:  # noqa: BLE001 (a stand-in build in a pure test)
+            return ""
+        return repr((group.get("index"), group.get("mainActiveSkill"),
+                     *((k.get("name"), k.get("part"), k.get("statSet")) for k in group.get("skills") or [])))
+
     def resolve(self) -> bool:
         """Match the config to the evidence. Returns True if anything changed."""
         found = self.evidence()
+        # (MECH118; SEARCH45's POE2T9390 / my POE2T6783, 2b75e's finish cycling: the 5-7% hold-down below kept a box on for
+        # a stat set that never reached 7% itself. Gems.choose_active_skill settles each of the main group's options in
+        # turn on one Conditions: Ice Nova's Frozen box went on at >= 7% for one option and stayed on, at 5.5%, for the
+        # option chosen, which started from off reads 2.4% and off; the next conditions round then dropped it, and the
+        # finish never rested.) So the hold-down holds a box only for the main skill / part / stat set it went on with
+        # (or last qualified at 7% with): for another, the box must qualify afresh at SWITCH_ON. A box with no record
+        # (restored, or on before this rule) is held as before.
+        key = Conditions._hold_key(self)  # (a stand-in Conditions in tests has no methods)
+        held = self.__dict__.setdefault("hold_keys", {})
         for var, up in self.found_uptimes.items():  # (SWITCH_ON: off ones switch on only from 7% of the fight)
-            if var not in self.active and up < SWITCH_ON and var in found and found[var][0] is not False:
+            if up >= SWITCH_ON and var in self.active:
+                held[var] = key
+            stale = var in self.active and held.get(var, key) != key
+            if ((var not in self.active or stale) and up < SWITCH_ON and var in found
+                    and found[var][0] is not False):
                 del found[var]
         changes: dict[str, object] = {}
         for condition in CONDITIONS:
@@ -13702,6 +13769,13 @@ class Conditions:
                 self.active[condition.var] = {"label": condition.label, "value": want[0], "evidence": want[1]}
                 if condition.var in getattr(self, "off_values", {}):
                     self.active[condition.var]["off"] = self.off_values[condition.var]
+        # (MECH118) the hold-down's record: a box on at SWITCH_ON or more is held for this main skill / part / stat set
+        for var in list(held):
+            if var not in self.active:
+                del held[var]
+        for var, up in self.found_uptimes.items():
+            if var in self.active and up >= SWITCH_ON:
+                held[var] = key
         # Effects on for part of the fight, weighed into the headline by Search.weigh_uptimes
         self.uptimes = {var: up for var, up in self.found_uptimes.items() if var in self.active and up < FULL_UPTIME}
         # The Frozen box's share for the boss's action speed (the bridge's Freeze: a stop for that share, not PoB's steady
