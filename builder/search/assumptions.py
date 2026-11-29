@@ -10854,11 +10854,11 @@ class Assumptions:
         """A Glory skill as the main skill (models.GLORY_SKILLS): PoB calculates it at will; it's used as often as the
         build makes its Glory. The Glory comes from another skill's hits (the first other enabled skill in the main
         group, else in a Full DPS group), calculated as the main skill for a moment, through models.glory_uses; with no
-        other skill, from its own hits (assumed to count for it), at will if a use builds its own cost, else never. Its
+        other skill, from the build's other sources only (its own hits never feed it: models.GLORY_OWN_SELF). Its
         uses per second become its trigger rate (capped at one per cast time). None for any other main skill."""
         if main not in models.GLORY_SKILLS:
             return None
-        found = self.glory_rate(skills, main)
+        found = self.glory_rate(skills, main, as_main=True)
         if found is None:
             return None
         rate, basis = found
@@ -10869,16 +10869,21 @@ class Assumptions:
             "confidence": "theory: game files' Glory costs and gains; event rates as glory_uses labels them",
         }
 
-    def glory_rate(self, skills: list[dict], main: str) -> tuple[float, str] | None:
+    def glory_rate(self, skills: list[dict], main: str, as_main: bool = False) -> tuple[float, str] | None:
         """A Glory skill's uses per second and how (glory_main's rule, for any Glory skill in the build); None if it
-        isn't an enabled skill. The skill whose hits build it is never one of Apocalypse's own disasters."""
+        isn't an enabled skill. The skill whose hits build it is never one of Apocalypse's own disasters. `as_main`
+        (MECHC74; MECH120's Boyfist via the manager 29 Nov 13:20): the Glory skill is the build's main skill, so no
+        single builder is picked: every other source of the build at its own rate (the no-builder branch below), as
+        glory_caps reads it. Before, the first other skill of the main group or of a Full DPS group was taken as the one
+        builder at its full speed (Boyfist: Mana Remnants, then Molten Shower, 0 Heavy Stuns, its pressed Boneshatter
+        never read): Hammer of the Gods' trigger rate went to 0."""
         info = next((s for s in skills if s["name"] == main and not s["disabled"]), None)
         if info is None:
             return None
         listing = self.build.call("groups")
         main_index = listing["mainSocketGroup"]
         builder = None
-        for group in sorted(listing["groups"], key=lambda g: g["index"] != main_index):
+        for group in sorted(listing["groups"], key=lambda g: g["index"] != main_index) if not as_main else ():
             if not group.get("enabled", True) or not (group["index"] == main_index or group.get("fullDPS")):
                 continue
             names = [s["name"] for s in group.get("skills") or []]
@@ -10900,14 +10905,26 @@ class Assumptions:
             uses, how = models.glory_uses([main], {**stats, **self.glory_presence(texts)}, source, [skill], texts)
             rate, basis = min(uses, cap), f"Glory from {name}'s hits: {how}"
         else:
+            # (MECHC74; MECH120's Boyfist via the manager 29 Nov 13:20: models.GLORY_OWN_SELF's note) its own hits never
+            # feed it (before: "assumed to count for it", at will or never), so its uses are what the build's other
+            # sources pay: the other groups' buildup on the boss's bar, a side skill's Crushing Blows, the other skills'
+            # rows (glory_stats' feed), Glory lines; independent of its own Speed, so no settle-by-settle collapse
             stats = self.build.call("stats", fields=models.MODEL_FIELDS)
-            # (at one use per second, so the rate this model set before doesn't decide it)
+            stats.update(models.dazed_stats(self.build))  # (heavy_stun_rate's other sources)
             texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (Glory lines, MECHC13)
-            # (no cooldown here: this asks what one use builds against its cost; `cap` holds the cooldown)
-            per_use, how = models.glory_uses([main], {**stats, "Speed": 1.0, **self.glory_presence(texts)}, skill, None, texts)
-            rate = cap if per_use >= 1.0 else 0.0
-            basis = (f"no other skill builds its Glory; its own hits (assumed to count for it), per use at one use/s: "
-                     f"{how}: " + ("a use builds its own cost: at will" if rate else "less than a use's cost: never"))
+            base = {**self.glory_stats(stats, skill), **self.glory_presence(texts)}
+            if as_main:  # (its stuns depend on its own uses: models.glory_main_fixed_point)
+                start = cap if math.isfinite(cap) else max(number(stats.get("Speed")), models.GLORY_FIXED_START)
+                rate = models.glory_main_fixed_point(
+                    lambda u: models.glory_uses([main], {**base, "Speed": u}, skill, [skill], texts)[0], cap, start)
+                _, how = models.glory_uses([main], {**base, "Speed": rate}, skill, [skill], texts)
+                how += f"; solved with its own uses (from {start:.2f}/s down to the uses its Glory keeps paying: {rate:.3f}/s)"
+            else:
+                uses, how = models.glory_uses([main], base, skill, [skill], texts)
+                rate = min(uses, cap)
+            basis = (("the main skill: every other source of the build at its own rate (pressed skills at the search's "
+                      f"chosen rate, 0 without one); {how}") if as_main else
+                     f"no other skill in its group or a Full DPS group builds its Glory; {how}")
         return rate, basis
 
     def temper_weapon(self, skills: list[dict]) -> tuple[list[dict], list[dict]]:

@@ -21316,6 +21316,24 @@ OTHER_ATTACK_HITS = "_other_attack_hits"  # (the legacy single-figure form: an A
 GLORY_ROWS = "_glory_rows"
 GLORY_OWN_HITS = {"Apocalypse": ("Hailstorm", "Meteor", "Crash Lightning"),  # (APOCALYPSE_SUBS)
                   "Archon of Chayula": ("Chayula's Will",)}  # (CHAYULAS_WILL)
+# (MECHC74; MECH120 via the manager 29 Nov 13:20) The same rule for a Glory skill that IS the main skill: glory_events
+# read the main skill's own hits, so a Hammer of the Gods main paid its uses with its own Heavy Stuns; the press cap then
+# cut its Speed, its Heavy Stuns with it, and every settle cut it again (Boyfist: 0.87 -> 0 -> 4e-31 -> ... -> 0, MECH120's
+# POE2T6817). KeywordPopups Glory: "You cannot gain Glory for a Skill while any instance of that Skill is active unless
+# that Skill is a Banner"; Hammer of the Gods' hammer lands at the end of its 2.5 s instance (GLORY_INSTANCE: "its own
+# Heavy Stun isn't counted toward the next one", the lower reading this file already took, UNVERIFIED either way). So
+# glory_plan reads such a skill's events with its own hits taken out (stats' Speed 0), the other skills' rows kept
+# (_glory_with_rows). Heavy Stuns come from the boss's ONE bar, which the main skill's own hits fill too: they are read at
+# the full bar (every source) x the share the other sources LAND (stun_landed_by_others: a side skill's Crushing Blows
+# once the boss is Primed at 70% (Boneshatter, Seismic Cry, Staggering Palm, Wing Blast: _primed_stun), else the other
+# sources' share of the fill; MEDIUM-LOW). The stuns the main skill's own hit lands don't count. Freezes: the other
+# sources' buildup alone (Speed 0; the main skill's share of that bar not counted: a lower reading). Side skills feed it
+# at their own use rates (pressed ones at the search's chosen rate; no rate: 0). Its stuns then depend on its own uses
+# and its uses on its stuns: Assumptions.glory_rate solves that (glory_main_fixed_point) instead of one settle a step.
+GLORY_OWN_SELF = ("the main skill is this Glory skill: its own hits never feed it (KeywordPopups Glory: no Glory for a "
+                  "Skill while any instance of it is active), so only the other sources' events count: the Heavy Stuns "
+                  "they land on the boss's shared bar (a side skill's Crushing Blows once Primed, else their share of "
+                  "the fill; MEDIUM-LOW), Freezes from their own buildup")
 GLORY_STATED = {"chill": "Starborn Onslaught's description says 'Freezing or Chilling', its stat per_freeze only"}
 GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
     "War Banner": (200, {"attack hit": 20}), "Defiance Banner": (200, {"attack hit": 20}),
@@ -21668,7 +21686,15 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             cost, gains = GLORY_SKILLS[name]
             if power != BOSS_POWER:
                 gains = {e: g if (name, e) in GLORY_FLAT_EVENTS else g * power / BOSS_POWER for e, g in gains.items()}
-            own, side_uses, side_how = _glory_with_rows(events, gains, stats, name, skills)
+            # (MECHC74; MECH120's Boyfist via the manager 29 Nov 13:20: Hammer of the Gods as the main skill paid its uses
+            # with its OWN Heavy Stuns, so each settle's press cap cut its Speed again, to 0) A Glory skill that is the
+            # main skill gains nothing from its own hits (GLORY_OWN_SELF's note): its events are read with its own hits
+            # taken out (Speed 0), the other sources' buildup on the boss's bar and the other skills' rows kept
+            self_main = main is not None and main.name == name
+            mine_events = glory_events({**stats, "Speed": 0.0}, main) if self_main else events
+            if self_main and "heavy stun" in gains:  # (the shared bar: the stuns the other sources land, GLORY_OWN_SELF)
+                mine_events = {**mine_events, "heavy stun": events.get("heavy stun", 0.0) * stun_landed_by_others(stats)}
+            own, side_uses, side_how = _glory_with_rows(mine_events, gains, stats, name, skills)
             rate = sum(own[e] for e in gains)
             glory = sum(own[e] * g for e, g in gains.items())
             how = " + ".join(f"{own[e]:.2f} {e}s/s x {g:g}" for e, g in gains.items()) or "no source counted"
@@ -21677,7 +21703,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             if rate > 0:  # one gain per 0.5 s per monster
                 # (MECHC56: merged_gains, the main skill's rhythm plus the other skills' events at random)
                 speed = number(stats.get("Speed"))
-                main_rate = sum(events.get(e, 0.0) for e in gains)
+                main_rate = 0.0 if self_main else sum(events.get(e, 0.0) for e in gains)
                 kept = merged_gains(main_rate, speed, rate - main_rate) / rate
                 glory *= kept
                 gain_events = rate * kept
@@ -21687,11 +21713,13 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                 if stated:  # (MECHC56: the reading without that event, beside the headline)
                     alt = {e: g for e, g in gains.items() if e not in stated}
                     alt_rate = sum(own[e] for e in alt)
-                    alt_main = sum(events.get(e, 0.0) for e in alt)
+                    alt_main = 0.0 if self_main else sum(events.get(e, 0.0) for e in alt)
                     alt_glory = (sum(own[e] * g for e, g in alt.items()) * merged_gains(alt_main, speed, alt_rate - alt_main)
                                  / alt_rate if alt_rate > 0 else 0.0)
                     how += (f"; {'; '.join(GLORY_STATED[e] for e in stated)}: counted (the skill's own text); without "
                             f"them {alt_glory:.2f} Glory/s instead of {glory:.2f} (MEDIUM-LOW)")
+            if self_main:
+                how += f" ({GLORY_OWN_SELF})"
             if name in GLORY_FROM_WARD:  # (MECHC54: GLORY_FROM_WARD's note)
                 spent, spent_how = stats.get("_ward_spent") or (0.0, "no Ward-cost skill paid")
                 glory += GLORY_FROM_WARD[name] * number(spent)
@@ -32801,3 +32829,47 @@ def beast_boon_model(texts: list[str], main: "Skill | None", stays: tuple | None
     note = {"label": label, "value": f"{low:.2f}% increased Spell Damage on average ({high:.2f}% counting part seconds)",
             "basis": basis, "play": play, "confidence": "theory", "entry": BOON_ENTRY}
     return ([line("1% increased Spell Damage", low, skill=main.name)] if low > 0 else []), [note]
+
+
+def stun_landed_by_others(stats: dict) -> float:
+    """(MECHC74; GLORY_OWN_SELF's note) The share of the boss's Heavy Stuns landed by a source other than the main skill's
+    own hits: p, the chance a side Crushing Blow use (stats["_primed_stun"]: uses a second) comes while the bar is past
+    Primed (70%) and before the main skill fills it (the last 30% of the fill, at the plain threshold scaled to the boss's:
+    a lower p where the +500% window after each stun stretches it), taken as random uses (1 - e^(-r t)); the rest by the
+    other sources' share of the fill (the other groups' buildup, Thorns, Blood Loss against the main skill's own:
+    heavy_stun_rate's terms). 0 when only the main skill fills the bar; 1 when it fills none."""
+    main = at_main_share(stats)
+    if main.get("Flag:CannotStun"):
+        return 0.0
+    own = number(main.get("HeavyStunBuildupAvg")) / 100 * stun_uncold(main) * hits_per_second(main)
+    other = (thorns_fill(stats, "HeavyStun") + others_fill(stats, "HeavyStun")
+             + max(0.0, number(stats.get("_blood_loss_fill"))))
+    total = own + other
+    if total <= 0:
+        return 0.0
+    fill_share = other / total
+    primed = stats.get("_primed_stun") or None
+    side = number(primed[0]) if primed else 0.0
+    if side <= 0 or stats.get("_crushing", (False,))[0]:
+        return fill_share
+    window = (1 - PRIMED_UNIQUE) / (total * bosses.threshold_scale(stats))
+    p = 1 - math.exp(-side * window)
+    return p + (1 - p) * fill_share
+
+
+GLORY_FIXED_START = 10.0  # (uses a second to start from when the skill has neither a cast time nor a cooldown cap)
+
+
+def glory_main_fixed_point(uses_at, cap: float, start: float | None = None, steps: int = 60) -> float:
+    """(MECHC74; GLORY_OWN_SELF's note) The uses a second a Glory main skill keeps when its Glory depends on its own uses
+    (`uses_at(u)`: the uses its Glory pays for when it is used u times a second): from `start` (else `cap`) downward,
+    u -> min(cap, uses_at(u)), to the largest fixed point at or below the start (uses_at rising in u), within 0.1%."""
+    u = min(cap, start if start is not None else cap)
+    if not math.isfinite(u):
+        u = GLORY_FIXED_START
+    for _ in range(steps):
+        nxt = min(cap, max(0.0, uses_at(u)))
+        if abs(nxt - u) <= 1e-3 * max(u, 1e-9) or nxt < 1e-9:
+            return nxt
+        u = nxt
+    return u

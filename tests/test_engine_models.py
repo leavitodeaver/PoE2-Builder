@@ -1381,8 +1381,8 @@ def test_kalguuran_supports_are_limited_by_character_level():
 
 
 def test_a_glory_skill_as_the_main_skill_is_used_as_often_as_the_build_makes_its_glory(engine):
-    """PoB calculates a Glory skill at will; Assumptions.glory_main rates its uses from the Glory another skill's hits
-    build (models.glory_uses), or from its own hits when there's no other skill (at will or never), as its trigger rate."""
+    """PoB calculates a Glory skill at will; Assumptions.glory_main rates its uses from the Glory the build's OTHER sources
+    build (models.glory_uses; MECHC74: its own hits never feed it, models.GLORY_OWN_SELF), as its trigger rate."""
     payload = make_payload(BuildRequest(main_skill="Hammer of the Gods"))
     skeleton = enumerate_skeletons(Context(payload), ["Hammer of the Gods"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
@@ -1392,7 +1392,7 @@ def test_a_glory_skill_as_the_main_skill_is_used_as_often_as_the_build_makes_its
     mods, notes = search.assumptions.wanted()
     note = next(n for n in notes if n["label"] == "Hammer of the Gods uses per second (Glory)")
     print(note["value"], "|", note["basis"])
-    assert "no other skill" in note["basis"]
+    assert "every other source" in note["basis"] and note["value"] >= 0.0
     assert any(m.get("skill") == "Hammer of the Gods" and m.get("key") == "triggerRate" for m in mods)
     assert not any("cooldown allows" in n.get("basis", "") for n in notes)
     main = build.main_group()
@@ -1400,7 +1400,7 @@ def test_a_glory_skill_as_the_main_skill_is_used_as_often_as_the_build_makes_its
     mods, notes = search.assumptions.wanted()
     note = next(n for n in notes if n["label"] == "Hammer of the Gods uses per second (Glory)")
     print(note["value"], "|", note["basis"])
-    assert "Fireball" in note["basis"] and note["value"] >= 0.0
+    assert "every other source" in note["basis"] and note["value"] >= 0.0
     assert build.main_group()["index"] == main["index"] and search.assumptions.main_skill() == "Hammer of the Gods"
     build.remove_group(other["index"])
 
