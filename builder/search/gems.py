@@ -271,6 +271,12 @@ REBUILD_DRAW = 6  # each task draws its REBUILD_SEEDS seeds from the sweep's bes
 # with the top 3 for every task, 2b75b's five lines all ended on one Scouring Flame set (676K, POE2T649) and none found
 # the Chaos Mastery line an earlier run reached (1.39M, POE2T638)
 DISCOVERY_TRIALS = 3  # supports tried for real per round because they could turn a condition on
+# (SEARCH47; the manager's ruling 29 Nov 03:30, from SEARCH46's settle audit: one-settle readings decided against the
+# at-rest reading only in the support step, 2b75e 9 of 204 pairs (all Gems.discover's trial commits, some large),
+# 2b75b 1 of 108, none in gear / tree / jewels / curses / marks / meta gems) the support step's real trials (discover's
+# trial score, the tries' keep / revert) read the build at rest (Search._rest_rescore: the finish's rule). OFF by default
+# until gates show it (POE2_SEARCH_SUPPORT_REST=1); its cost (reads, seconds) is in the support census ("rest").
+SUPPORT_REST = os.environ.get("POE2_SEARCH_SUPPORT_REST", "0") == "1"
 
 
 # The item-granted skills a probe found the build's score uses beyond the main skill, Full DPS and chosen press rates
@@ -354,6 +360,8 @@ class Gems:
         self.census: dict = {}  # the main group's last supports round (supports_round)
         # (SEARCH47) the search's damage-flask rows for the button count (flasks.damage_flasks_of; Search sets it)
         self.damage_flask_rows: Callable[[], list[dict]] | None = None
+        self.rest_score: Callable[[str], float] | None = None  # (SUPPORT_REST: Search's rest reading, set by Search)
+        self.rest_cost = {"reads": 0, "seconds": 0.0}
         self.failed: dict[int, tuple[tuple, dict]] = {}  # group -> (its gems, {failed move: the score it failed at})
         self.checkpoint = None  # marks a kept support move as where the hard stop goes back to (set by the search)
         self.sweeps = 0  # the main group's full sweeps so far, with how many cases the largest scored (census)
@@ -607,6 +615,8 @@ class Gems:
             self.census = {"sweeps": self.sweeps, "swept_cases": self.swept_cases, "offered": len(offered), "usable": len(candidates), "cases": len(cases),
                            "slots": len(slots), "full": bool(full_sweep or shortlist is None),
                            "blocked": blocked[:6], "blockers": sorted({b for c in blocked[:20] for b in self.blockers(c, stats)})}
+            if SUPPORT_REST:
+                self.census["rest"] = dict(self.rest_cost)
         if not cases:
             return False
         scored = build.gem_deltas(cases)
@@ -660,6 +670,7 @@ class Gems:
         if tally is not None:
             self.census["no_repeat"] = tally
         order = list(tries)
+        base = None  # (SUPPORT_REST: the build before the trials, at rest, the keep / revert's baseline)
         for _ in range(min(trials, len(order))):
             if repeat is not None:  # (SPEED9) the families that lost at this state go last, before each trial
                 deferred = defer_lost(order, repeat)
@@ -669,13 +680,17 @@ class Gems:
             move = order.pop(0)
             if tally is not None:
                 tally["trials"] += 1
+            if base is None:
+                base = self.trial_score("support base") if self.resting() and not meta else before
             snap = snap or build.snapshot()
             donor = donors.get(move[1])
             if donor is not None:
                 self.release(donor, move[1])
             self.commit(index, self.with_move(names, move), group)
-            if not build.worse(before):
-                if tally is not None and build.score > before + EPSILON:
+            if self.resting() and not meta:
+                self.trial_score("support keep")
+            if not build.worse(base):
+                if tally is not None and build.score > base + EPSILON:
                     tally["gains"] += 1
                     tally["first_gain"] = tally["first_gain"] or tally["trials"]
                 # The support a move takes out was in the group during the sweep, so it was never ranked: it joins the
@@ -685,7 +700,7 @@ class Gems:
                 out, kept = (names[move[0] - 1] if move[0] <= len(names) else None), self._shortlist(meta, granted)
                 if out and kept is not None and out not in kept:
                     self._set_shortlist(meta, granted, [*kept, out])
-                return build.score > before + EPSILON
+                return build.score > base + EPSILON
             failed[move] = before
             if repeat is not None:
                 repeat[support_family(move[1])] = before
@@ -708,6 +723,22 @@ class Gems:
         held = {f: s for f, s in held.items() if abs(score - s) <= RETRY_MOVE}
         lost[index] = (key, held)
         return held
+
+    def resting(self) -> bool:
+        """(SUPPORT_REST) Whether the support step reads its trials at rest (the switch on and a search to read it)."""
+        return SUPPORT_REST and callable(getattr(self, "rest_score", None))
+
+    def trial_score(self, label: str) -> float:
+        """A support trial's score: the build's score after its commit (one settle), or with SUPPORT_REST the build read
+        at rest (Search._rest_rescore), which then becomes build.score; the reads and seconds are counted (rest_cost)."""
+        if not self.resting():
+            return self.build.score
+        start = clock.now()
+        score = self.rest_score(label)
+        self.build.score = score
+        self.rest_cost["reads"] += 1
+        self.rest_cost["seconds"] = round(self.rest_cost["seconds"] + clock.now() - start, 3)
+        return score
 
     @staticmethod
     def with_move(names: list[str], move: tuple[int, str]) -> list[str]:
@@ -766,7 +797,8 @@ class Gems:
             self.scouting = True
             try:
                 self.commit(index, self.with_move(names, move), group)
-                found.append((self.build.score, move))
+                main = group is None or group.get("main")  # (a meta group's discover stays one settle: 0 flips there)
+                found.append((self.trial_score("support discover") if main else self.build.score, move))
                 self.take_back(index, names, group, before, snap)
             finally:
                 self.scouting = False
