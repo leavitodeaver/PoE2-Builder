@@ -4241,6 +4241,13 @@ def phase_pace(income: float, spend: float, start: float, ratio: float,
         if w <= 0:
             continue
         s = cost_pace(income, spend, pool, ratio / w)
+        if s <= 0:
+            # (SEARCH47, on loan from MECH-B: the ZeroDivisionError that ended gate tasks and finalize, SEARCHB13's
+            # POE2T8525 traceback) no income and the pool left can't pay this phase: it is never finished, so the fight's
+            # pace is 0, cost_pace's own reading of such a pool over the whole fight (was `w / (ratio * 0)`)
+            words.append(f"phase {i + 1}: {w:.0%} of the pool from {pool:,.0f}: no income refills it and it can't pay "
+                         f"the phase: never finished, x0.000")
+            return 0.0, words
         t = w / (ratio * s)
         work, slow = work + w, slow + w / s
         left = min(max(start, 0.0), max(0.0, pool - (s * spend - max(income, 0.0)) * t))
@@ -4303,6 +4310,11 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                        f"is immune, Leech and on-hit stopped: RESEARCH69 R69-8, MEDIUM-LOW); rows: no burst past the "
                        f"gates x{clean:.3f}; no refill in the transitions x{still:.3f}; the whole pool as one burst "
                        f"(no gates, before R69-8) x{whole:.3f}; steady state only (the pool kept full, no starting pool): "
+                       f"x{steady:.3f}")
+    elif start > 0 and ratio > 0 and worst <= 0:
+        # (SEARCH47, on loan from MECH-B) the starting pool runs dry with no income to go on: was `1 / (ratio * 0)`
+        start_words = (f"; its starting {start:,.0f} {pool} spent over the fight ({fight_how}) runs dry and no income "
+                       f"refills it: the fight is never finished at any pace (x0.000); row, steady state only: "
                        f"x{steady:.3f}")
     elif start > 0 and ratio > 0:
         seconds = 1 / (ratio * worst)
