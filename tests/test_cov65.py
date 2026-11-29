@@ -79,3 +79,61 @@ def test_cov65_aldur_transform_lines_are_no_effect_in_imports():
     assert coverage.ignored_line_status(
         "Transforms all Fire and Cold Resistance modifiers on an item to equivalent Lightning Resistance modifiers",
         True)[1] != "no-effect-cov65-aldur-transform-in-imports"
+
+
+# (TRAIN 159's readers, the manager 29 Nov 01:50) each line / stat marked, and its reader still in the landed code
+T159_LINES = {
+    "model-read-cov65-guided-meteoric-shrine": ["Grants effect of Guided Meteoric Shrine"],
+    "model-read-cov65-bond-of-the-wolf-onslaught": ["Companions have 50% chance to gain Onslaught on Kill"],
+    "model-read-cov65-lord-of-the-squall": ["Grant Elemental Archon to your Minions for 5 seconds when they Revive"],
+    "model-read-cov65-aftershock-area": ["Slam Skills you use yourself have 30% increased Aftershock Area of Effect"],
+    "model-read-cov65-the-natural-order": [
+        "Unique Tamed Beasts are Possessed by random Azmeri Spirits, changing every 20 seconds"],
+    "model-mechc72-finality": ["Gain Finality for 0.5 seconds per Combo expended when using Skills",
+                               "Gain Finality for 0.2 seconds per Combo expended when using Skills"],
+    "model-read-cov65-pyromantic-pact-flame-rules": [
+        "Lose all Infernal Flame on reaching maximum Infernal Flame",
+        "25% of Infernal Flame lost per second if none was gained in the past 2 seconds"],
+    "model-read-cov65-maximum-quality-is": ["Maximum Quality is 40%"],
+}
+
+
+def test_cov65_train159_lines_are_marked_and_their_readers_match():
+    from builder.ledger import coverage, model_entry
+    from builder.search import assumptions, context, models, rares
+    for entry, lines in T159_LINES.items():
+        for line in lines:
+            assert model_entry(line).id == entry, line
+            assert coverage.ignored_line_status(line, True)[0] == "model", line
+    # the readers, as landed (ac2ff770)
+    assert models.GUIDED_SHRINE.search("Grants effect of Guided Meteoric Shrine").group(1) == "Meteoric"
+    assert models.guided_meteor_model(["Grants effect of Guided Meteoric Shrine"], 90, 0)[0]
+    assert models.guided_meteor_model(["Grants effect of Guided Tempest Shrine"], 90, 0) == ([], [])
+    assert models.COMPANION_KILL_ONSLAUGHT.match(T159_LINES["model-read-cov65-bond-of-the-wolf-onslaught"][0])
+    assert models.LORD_SQUALL.match(T159_LINES["model-read-cov65-lord-of-the-squall"][0])
+    assert models.aftershock_area_increase(T159_LINES["model-read-cov65-aftershock-area"], True)[0] > 0
+    assert models.NATURAL_ORDER_LINE == T159_LINES["model-read-cov65-the-natural-order"][0]
+    assert models.FINALITY.match(T159_LINES["model-mechc72-finality"][0]) and models.FINALITY_ENTRY == "model-mechc72-finality"
+    assert callable(assumptions.finality_share_of)
+    pact = T159_LINES["model-read-cov65-pyromantic-pact-flame-rules"]
+    assert models.PACT_RESET.match(pact[0]) and models.PACT_DECAY.match(pact[1])
+    assert context.MAXIMUM_QUALITY_IS.match("Maximum Quality is 40%") and rares.MAX_QUALITY_RUNE.match("Maximum Quality is 40%")
+    # left open: the other two Guided Shrines (a labelled 0)
+    for line in ("Grants effect of Guided Freezing Shrine", "Grants effect of Guided Tempest Shrine"):
+        assert model_entry(line) is None, line
+
+
+def test_cov65_train159_stats_are_marked():
+    from builder.ledger import coverage
+    from builder.search import models
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "ancestral_cry_non_skill_physical_to_fire_convert_%", "Ancestral Cry") == (
+        "model", "model-read-cov65-kaom-physical-to-fire")
+    assert models.KAOM_CONVERT_TO_FIRE == 100.0
+    for stat, skill in (("support_ice_bite_base_buff_duration", "Ice Bite I"),
+                        ("support_ice_bite_base_buff_duration", "Ice Bite II"),
+                        ("support_innervate_buff_base_duration_ms", "Innervate")):
+        assert coverage.stat_covered(covered, stat, skill) == ("model", "model-read-cov65-support-buff-seconds"), stat
+    # Flame Wall's projectile damage is MECHB55's (counted), not this file's
+    assert coverage.stat_covered(covered, "flame_wall_minimum_added_fire_damage", "Flame Wall") == (
+        "model", "model-mechb55-flame-wall-projectiles")

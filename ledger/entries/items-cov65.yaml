@@ -14,9 +14,12 @@
     "_mtx" stat is described at all), no KeywordPopups entry, and PoB maps it to nothing (SkillStatMap.lua; act_int.lua
     lists it as a constant only); builder/ and engine/ read no "_mtx" stat. The game's 39 "_mtx" stats are art,
     colour, trail and effect variants (microtransaction looks). Flame Wall's damage to a projectile that passes the wall
-    is its own pair, firewall_minimum_added_fire_damage / firewall_maximum_added_fire_damage ("Projectiles which pass
-    through the wall deal (2-27) to (3-41) Added Fire Damage"), which this entry does not touch (still open: PoB and
-    builder/ read neither). Second source: poe2db Flame_Wall (28 Nov 2026) lists "firewall attached projectile effect
+    is its flame_wall_* pair in its projectile stat set (flame_wall_minimum / maximum_added_fire_damage and the Infused
+    wall's Lightning), counted by model-mechb55-flame-wall-projectiles (MECHB55's 30b83def: conditions.py sets PoB's
+    'Projectile Travelled through?' / 'Lightning Infused?' from the build's own casts); this entry does not touch them.
+    (COV65's turn-1 note that the projectile damage was unread was WRONG: it searched the firewall_* ids only; the
+    firewall_minimum / maximum_added_fire_damage ids are in the stat list with no player source, MECHB76, UNVERIFIED.)
+    Second source: poe2db Flame_Wall (28 Nov 2026) lists "firewall attached projectile effect
     mtx [1]" in the hidden stats with no text, and the added Fire lines separately; nothing marked deprecated. Only this
     one stat is matched: a blanket "_mtx" rule would also take virtual_mtx_balefire_wings_speed_buff_active, not checked.
   sources: ["GrantedEffectStatSets / Stats (build 26650308)", "statdescriptions (no text)", "PoB Data/SkillStatMap.lua",
@@ -48,4 +51,162 @@
   sources: ["NINJA1 cache/codes (284 poe.ninja codes, 28 Nov)", "builder/search/rares.py (ALDUR_*)",
             "C:/PROJECTS/PoE2 Builder/scratch/manager/research/INDEX.md (R51-10)"]
   test_in_game: "None needed: a socketed Aldur rune's item shows its converted mods in game and in the export."
+  status: proposed
+
+# ---- TRAIN 159's readers (ac2ff770; the manager 29 Nov 01:50), each re-checked in the landed code. Links only. ----
+
+# MECH-B (MECHB74 / MECHB75 / MECHB76; COV64's draft, scratch/cov64/train158_draft.yaml)
+- id: model-read-cov65-guided-meteoric-shrine
+  title: '"Grants effect of Guided Meteoric Shrine" (Guiding Palm of the Heart, UniqueFireShrine1) read by models.guided_meteor_model'
+  kind: pob_gap
+  model: skill_models
+  match: '^Grants effect of Guided Meteoric Shrine$'
+  replace: []
+  confidence: LOW
+  notes: >-
+    MECHB74 (c705d2b4; RESEARCH70 R70-5) and MECHB76 (9f317135 / 347e1d67; AUDIT42 A42-40, RESEARCH72 R72-2):
+    models.guided_meteor_model (GUIDED_SHRINE's "Meteoric" group only): one meteor per METEOR_COOLDOWN 2.5 s (its Cooldown,
+    HIGH; one a trigger, LOW), meteor_hit's Fire area hit at the character's level (the game files' effectiveness, not
+    scaled by the build), at the boss's Fire resistance, x bosses.still_there(METEOR_RADIUS 1.5 m, METEOR_DELAY 2.5 s),
+    an added source (added_input "GuidedMeteor"). PoB has no skill for it. Left OPEN: Guided Freezing / Tempest Shrine
+    (guided_shrine_notes gives them a labelled 0, GUIDED_SHRINE_RATES).
+  sources: ["builder/search/models.py (GUIDED_SHRINE, METEOR_COOLDOWN, METEOR_DELAY, meteor_hit, guided_meteor_model)"]
+  status: proposed
+
+- id: model-read-cov65-bond-of-the-wolf-onslaught
+  title: 'Bond of the Wolf, "Companions have 50% chance to gain Onslaught on Kill" (models.COMPANION_KILL_ONSLAUGHT)'
+  kind: pob_gap
+  model: minions
+  match: '^Companions have (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to gain Onslaught on Kill$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    MECHB74 (ab406341): models.COMPANION_KILL_ONSLAUGHT (assumptions ~8469), ONSLAUGHT_SECONDS 4 (KeywordPopups
+    Onslaught): the companion's Onslaught uptime from its kills of the boss preset's adds (1 - exp(-chance x kill rate x
+    4 s)), 0 with a note on a lone boss. PoB keys the line on a minion Condition:KilledRecently that nothing sets
+    (COV63's never-on row).
+  sources: ["builder/search/models.py (COMPANION_KILL_ONSLAUGHT, ONSLAUGHT_SECONDS)", "builder/search/assumptions.py"]
+  status: proposed
+
+- id: model-read-cov65-lord-of-the-squall
+  title: 'Lord of the Squall, "Grant Elemental Archon to your Minions for 5 seconds when they Revive" (models.lord_squall_model)'
+  kind: pob_gap
+  model: archon
+  match: '^Grant Elemental Archon to your Minions for (\d+(?:\.\d+)?) seconds when they Revive$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    MECHB74 (fdf54d65; RESEARCH70 R70-4): models.LORD_SQUALL in lord_squall_model: each minion's share of the fight under
+    Elemental Archon (archon_on_revive_share: the seconds a revive over its revive period), the Archon's more Elemental
+    Damage with Spells on the minions' spells. PoB leaves the line unparsed.
+  sources: ["builder/search/models.py (LORD_SQUALL, archon_on_revive_share, lord_squall_model)"]
+  status: proposed
+
+- id: model-read-cov65-aftershock-area
+  title: '"Slam Skills you use yourself have N% increased Aftershock Area of Effect" (Aftershocks) and "N% increased Aftershock Area of Effect" (models.AFTERSHOCK_AREA_LINES)'
+  kind: pob_gap
+  model: skill_models
+  match: '^(Slam Skills you use yourself have )?(\(\d+-\d+\)|\d+(?:\.\d+)?)% increased Aftershock Area of Effect$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    MECHB73 / MECHB76 (5e8ff01e): models.AFTERSHOCK_AREA_LINES in aftershock_area_increase: the delayed Aftershock's area
+    widened, so the boss is more often still inside it when it lands; the "you use yourself" form only for the player's
+    own Slams. PoB leaves the lines unparsed.
+  sources: ["builder/search/models.py (AFTERSHOCK_AREA_LINES, aftershock_area_increase)"]
+  status: proposed
+
+- id: model-read-cov65-the-natural-order
+  title: 'The Natural Order, "Unique Tamed Beasts are Possessed by random Azmeri Spirits, changing every 20 seconds" (models.natural_order_model)'
+  kind: pob_gap
+  model: minions
+  match: '^Unique Tamed Beasts are Possessed by random Azmeri Spirits, changing every (\d+) seconds$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHB76 (0bacaa31; RESEARCH70 R70-11): models.NATURAL_ORDER_LINE / natural_order_model (NATURAL_ORDER_SPIRITS: each
+    spirit's bonuses at its share of the 20 s rotation; assumptions ~7103, and monster_candidates' natural_order for the
+    tamed beast). PoB leaves the line unparsed (0 before).
+  sources: ["builder/search/models.py (NATURAL_ORDER, NATURAL_ORDER_SPIRITS, natural_order_model)"]
+  status: proposed
+
+- id: model-read-cov65-kaom-physical-to-fire
+  title: "Ancestral Cry's Kaom embodiment, ancestral_cry_non_skill_physical_to_fire_convert_% (models.kaom_conversion)"
+  kind: model
+  model: skill_models
+  stats: ["ancestral_cry_non_skill_physical_to_fire_convert_%"]
+  skill: ["Ancestral Cry"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHB75 (4ba7b214; GEM52's unread stat): models.KAOM_CONVERT_TO_FIRE 100 (= the stat's 100 on AncestralCryPlayer's
+    Warcry set, game 26650308) in kaom_conversion: PoB's non-skill PhysicalDamageConvertToFire BASE 100 x the embodied
+    share (kaom_uptime) on the main Boosted attack. PoB has no SkillStatMap entry for the stat.
+  sources: ["builder/search/models.py (KAOM_CONVERT_TO_FIRE, kaom_conversion, kaom_uptime)"]
+  status: proposed
+
+- id: model-read-cov65-support-buff-seconds
+  title: "Ice Bite I / II's and Innervate's buff seconds kept on the buff alone (bridge installSupportBuffDurations; useRates buffDuration)"
+  kind: model
+  model: usage
+  stats: ["support_ice_bite_base_buff_duration", "support_innervate_buff_base_duration_ms"]
+  skill: ["Ice Bite I", "Ice Bite II", "Innervate"]
+  confidence: MEDIUM
+  notes: >-
+    MECHB76 (67f0e262; AUDIT42 A42-39, a PoB OVERCOUNT): PoB maps both stats as a GlobalEffect Buff Duration BASE with no
+    effect name, so every skill got +5 / +6 s base Duration while the condition held; the game gives the seconds to the
+    buff only (gem_stat_descriptions: "... for {1} seconds on Freezing an enemy with Supported Skills"; Innervate "... on
+    killing a Shocked enemy"). engine/bridge.lua installSupportBuffDurations turns each such mod into SupportBuffDuration
+    on the supported skill only; useRates' buffDuration reads it (x the skill's DurationMod, R43-9 MEDIUM). The audit had
+    them as PoB's own; they are corrected now.
+  sources: ["engine/bridge.lua (installSupportBuffDurations)", "tests/test_mechb76.py"]
+  status: proposed
+
+# MECH-C (MECHC72 / MECHC73)
+- id: model-mechc72-finality
+  title: 'Duality / Legacy of Duality, "Gain Finality for N seconds per Combo expended when using Skills" (models.FINALITY, assumptions.finality_share_of)'
+  kind: pob_gap
+  model: skill_models
+  match: '^Gain Finality for (\d+(?:\.\d+)?) seconds per Combo expended when using Skills$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHC72 (TRAIN 159): models.FINALITY in assumptions.finality_share_of (the share of Final Strikes landed under
+    Finality: N s a Combo expended, from the main Combo skill's uses), then models.finality_model re-rates the Final
+    Strike set at FINALITY_CRIT 100% increased Critical Hit Chance (KeywordPopups Finality). The id is the one the code
+    checks (models.FINALITY_ENTRY): a request that forbids this entry turns the reader off. PoB leaves the line unparsed.
+  sources: ["builder/search/models.py (FINALITY, FINALITY_ENTRY, FINALITY_CRIT, finality_model)",
+            "builder/search/assumptions.py (finality_share_of)"]
+  status: proposed
+
+- id: model-read-cov65-pyromantic-pact-flame-rules
+  title: 'Pyromantic Pact, "Lose all Infernal Flame on reaching maximum Infernal Flame" and "N% of Infernal Flame lost per second if none was gained in the past N seconds" (models.PACT_RESET / PACT_DECAY)'
+  kind: pob_gap
+  model: charges
+  match: '^(?:Lose all Infernal Flame on reaching maximum Infernal Flame|(\d+(?:\.\d+)?)% of Infernal Flame lost per second if none was gained in the past (\d+(?:\.\d+)?) seconds)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    MECHC72 (TRAIN 159; the 25 Nov 07:24 ruling kept both lines open until a model read them): models.PACT_RESET and
+    PACT_DECAY in the FlameRules read (models ~483-510): the reset sets the Flame cycle (without it Flame stays at its
+    level), the decay's numbers give FLAME_DECAY and FLAME_IDLE. PoB leaves both unparsed.
+  sources: ["builder/search/models.py (PACT_RESET, PACT_DECAY, FlameRules)"]
+  status: proposed
+
+# SEARCH-C (SEARCHC8 / SEARCHC9)
+- id: model-read-cov65-maximum-quality-is
+  title: '"Maximum Quality is N%" (Serle''s Grit; the rune Legacy of Serle''s Grit) read by context._with_quality / rares.rune_quality'
+  kind: pob_gap
+  model: quality
+  match: '^Maximum Quality is (\d+)%$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    SEARCHC8 (context._with_quality, MAXIMUM_QUALITY_IS): an uncorrupted unique with the line is offered at "Quality: N"
+    (Serle's Grit 40) instead of 20; SEARCHC9 (rares.rune_quality_caps / rune_quality): an item with a socketed rune whose
+    line it is (Legacy of Serle's Grit) is written at that quality, only while neither Corrupted nor Sanctified. MEDIUM
+    (AUDIT43 A43-9): an OVERCOUNT of x1.03-1.17 if the override doesn't let Whetstones past 20 (0.3.0: "Quality currency
+    still cannot apply more than 20% Quality"). PoB scores a weapon's Quality above 20 (COV64's POE2T1516). The same text
+    also closes two records no build carries: RingImplicitMaximumQualityOverride1 (on no current base, AUDIT43 A43-9) and
+    UniqueMaximumQualityOverride1's "Maximum Quality is 200%" (no PoB unique carries it: checked, grep over PoB Data/Uniques).
+  sources: ["builder/search/context.py (_with_quality, MAXIMUM_QUALITY_IS)", "builder/search/rares.py (MAX_QUALITY_RUNE, rune_quality)"]
   status: proposed

@@ -54,10 +54,7 @@ def test_cov63_read_passive_lines_are_marked():
 
 
 def test_cov63_the_unread_stay_open():
-    for line in ("Slam Skills you use yourself have 30% increased Aftershock Area of Effect",
-                 "Unique Tamed Beasts are Possessed by random Azmeri Spirits, changing every 20 seconds",
-                 "Grants effect of Guided Meteoric Shrine", "Vivid Stags leap towards enemies",
-                 "Gain Finality for 0.5 seconds per Combo expended when using Skills",
-                 "Lose all Infernal Flame on reaching maximum Infernal Flame",
-                 "25% of Infernal Flame lost per second if none was gained in the past 2 seconds"):
-        assert coverage.ignored_line_status(line, line.startswith(("Slam", "Unique Tamed", "Vivid", "Lose all", "25%")))[0] == "none", line
+    # (COV65: Aftershocks' area, The Natural Order, Guided Meteoric Shrine, Duality's Finality and Pyromantic Pact's two
+    # Flame lines are model-read since TRAIN 159: tests/test_cov65.py)
+    for line in ("Vivid Stags leap towards enemies",):
+        assert coverage.ignored_line_status(line, True)[0] == "none", line
