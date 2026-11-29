@@ -1185,6 +1185,17 @@ local function pickStats(output, fields)
 			local skill = env and env.player and env.player.mainSkill
 			value = skill and skill.skillModList and skill.skillModList:Flag(skill.skillCfg, field:sub(6)) or false
 		end
+		if value == nil and field == "DualWieldDoubleHits" then
+			-- (MECH120) whether the main skill hits with BOTH weapons each use (PoB's bothWeaponAttack with the skill's
+			-- doubleHitsWhenDualWielding, CalcOffence 1287: its second hit is only a "DPS" MORE 100, while its Speed stays
+			-- uses a second, 3208): conditions.dual_wield_hits_per_use reads it (a what-if reads the committed build's skill)
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			-- (current PoB keeps the flags on the stat set, as activeSkills' 7458; activeSkill.skillFlags is v0.23's)
+			local flags = skill and (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags) or { }
+			value = (flags.bothWeaponAttack and skill.skillData and skill.skillData.doubleHitsWhenDualWielding) and true
+				or false
+		end
 		if value == nil and field:match("^ModSum:") then
 			-- (COV49) "ModSum:<TYPE>:<Name>": the COMMITTED build's player modDB total of that mod with no skill config
 			-- (unflagged mods only; a what-if's stats still read the committed build here), for checks such as the radius damage transforms moving increases between types

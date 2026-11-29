@@ -5299,6 +5299,34 @@ EVIDENCE_FIELDS.extend(f for f in ("MovementSpeedMod",) if f not in EVIDENCE_FIE
 EVIDENCE_FIELDS.extend(f for f in ("PhysicalHitAverage",) if f not in EVIDENCE_FIELDS)  # (MECH116: no_physical_bleed)
 EVIDENCE_FIELDS.extend(f for f in ("AreaOfEffectMod",) if f not in EVIDENCE_FIELDS)  # (MECH117: shocked_ground_radius)
 EVIDENCE_FIELDS.extend(f for f in ("PoisonDPS",) if f not in EVIDENCE_FIELDS)  # (MECH89: Corrosion's Poison Armour Break)
+EVIDENCE_FIELDS.extend(f for f in ("DualWieldDoubleHits",) if f not in EVIDENCE_FIELDS)  # (MECH120: dual_wield_hits_per_use)
+
+
+# Both weapons hit each use (MECH120, an UNDERCOUNT; the manager 28 Nov 23:10, RESEARCH71 R71-10 group A, MEDIUM-HIGH:
+# "While Dual Wielding, both weapons hit with 30% less damage"). The game stat active_skill_damage_+%_final_while_dual_
+# wielding sits on Boneshatter, Earthquake, Forge Hammer, Hammer of the Gods, Leap Slam, Perfect Strike, Rolling Slam,
+# Stampede, Sunder and the bear's Landslide, and skill_double_hits_when_dual_wielding on the two-mace default attack
+# (checked: every GrantedEffectStatSets row of 26650308 by stat id; PoB maps both to doubleHitsWhenDualWielding,
+# SkillStatMap 284 / 1055). PoB counts the second hit as a "DPS" MORE 100 alone (CalcOffence 1287; checked: its other uses
+# of the flag, 3208 / 4832, are breakdown text) and its Speed stays USES a second (2 / (1/a + 1/b), 3208), so every hit
+# reader here (Speed x HitChance) saw ONE hit a use where the game lands two (probe POE2T6816, THE USER's Boyfist,
+# Boneshatter: PoB's TotalDPS = 2.000 x AverageDamage x Speed dual wielding, 1.000 one-handed; the 30% less applied:
+# the main hand's hit x0.72 dual wielding a plain mace). The two land together, so they go on MECH99's hits-a-use path
+# (stats["_hits_per_use"] x 2): ailment_uptime takes the use's chance as 1 - (1 - c)^2, the readers that count each
+# landing hit (raise_hits: Flammability, Armour Break, Shock / Chill stacks) count two, and every capped reader stays at
+# one (the lower reading, as MECH99's other raises). PoB's chance a hit is the two hands' mean (ailmentChancePerHit), and
+# (1 - mean)^2 >= (1 - a)(1 - b): a little low, never high. Group B (Earthshatter, Volcanic Fissure, Molten Blast: "both
+# weapons hit with X% less attack speed") is NOT here: PoB doesn't double them, the reading waits on THE USER's in-game
+# check (the manager 29 Nov 05:05).
+DUAL_WIELD_HITS = 2.0
+
+
+def dual_wield_hits_per_use(stats: dict, per_use: float | None) -> float | None:
+    """The main skill's hits a use with its both-weapons hit (see above): `per_use` (an earlier model's; None: 1) x 2 where
+    PoB's main skill hits with both weapons (stats["DualWieldDoubleHits"] True), else `per_use` as it is."""
+    if stats.get("DualWieldDoubleHits") is not True:
+        return per_use
+    return (1.0 if per_use is None else number(per_use)) * DUAL_WIELD_HITS
 
 
 def chill_effect(stats: dict) -> tuple[float, float, str]:
@@ -5346,6 +5374,7 @@ def chill_share(stats: dict) -> float:
     a 1% Chill): a hit Chills only when chill_effect's magnitude is >= CHILL_FLOOR, a critical hit on its own
     (CritChance; MECH54, an OVERCOUNT before). Each Chill lasts PoB's ChillDuration, else 8 s. Without the boss's
     threshold in the stats, PoB's check alone (as before)."""
+    together = models.hits_raise(stats)  # (MECH120: hits that land together raise the use's chance, as shock_share)
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     if number(stats.get("ChillChanceOnHit")) <= 0:
         return 0.0
@@ -5358,6 +5387,8 @@ def chill_share(stats: dict) -> float:
         chill = min(number(stats.get("ChillChanceOnHit")) / 100.0, 1.0)
     if chill <= 0 or hits <= 0:
         return 0.0
+    if together > 1.0:
+        chill = 1.0 - (1.0 - min(chill, 1.0)) ** together
     # (MECH110, MECH109's gap: 1 - (1 - c)^(hD) read a 100% Chill as always on below one hit a duration, an OVERCOUNT
     # for slow hits; the evenly spaced hits' share instead, periodic_absent, as the boss's other ailments, MECHB54)
     share = 1.0 - periodic_absent(chill, hits * (number(stats.get("ChillDuration")) or CHILL_SECONDS))
@@ -9985,18 +10016,23 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
 def shock_share(stats: dict) -> float:
     """The boss Shocked: by hits (ailment_uptime) or by standing in your Shocked Ground (or a Whirlwind carrying its
     debuff: _ground_shocked), taken as independent."""
+    # (MECH120, an UNDERCOUNT: at_main_share clears "_hits_per_use", so MECH99's hits that land together never raised the
+    # Shock chance a use here (ailment_uptime read it as 1); kept first, each branch takes the use's chance 1 - (1 - c)^k
+    # and ailment_uptime gets the raise alone (>= 1: the per-use cut is in Speed already, never twice))
+    together = models.hits_raise(stats)
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     ground = _ground_shocked(stats)[0]
+    use_chance = lambda c: 1.0 - (1.0 - c) ** together if together > 1.0 and c > 0 else c  # noqa: E731
     # (MECH102: the other groups' Shocks, shock_others; ailment_uptime below reads them itself)
     others = [o for o in (stats.get("_ailment_others") or {}).get("Shock") or () if o[1] > 0 and o[2] > 0 and o[3] > 0]
     if "Shock" in (stats.get("_consumes") or {}):  # (consumed: the ground reapplies it after the 1 s immunity too)
-        chance = min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0)
+        chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0))
         return consumed_share(number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0, chance, ground,
                               extra=sum(h * c for _, h, c, _ in others),  # (MECH102: they reapply it too)
                               kept=consume_reapply(stats, "Shock"))  # (MECH85: Endless Circuit)
     if (stats.get("_side_consumes") or {}).get("Shock"):  # (consumed beside: on the combined share, the ground reapplying)
         hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
-        chance = min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0)
+        chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0))
         duration = number(stats.get("ShockDuration")) or AILMENT_DURATION["Shock"]
         by_hits = 1.0 - periodic_absent(chance, hits * duration) if hits > 0 and chance > 0 else 0.0  # (MECH99)
         absent = 1.0 - by_hits
@@ -10005,7 +10041,8 @@ def shock_share(stats: dict) -> float:
         extra = sum(h * c for _, h, c, _ in others)
         # (the wait to reapply over every source's applications, as ailment_uptime's side_consumed call)
         return side_consumed(1.0 - absent * (1.0 - ground), stats, "Shock", hits * chance + extra, 1.0, ground)
-    return 1.0 - (1.0 - ailment_uptime(stats, "Shock")) * (1.0 - ground)
+    raised = {**stats, "_hits_per_use": together} if together > 1.0 else stats
+    return 1.0 - (1.0 - ailment_uptime(raised, "Shock")) * (1.0 - ground)
 
 
 # Two Shocks / two Chills at once (MECH83; RESEARCH28 R28-11 CD-12 / CD-13, the manager 16:11: an UNDERCOUNT of up to
@@ -12737,7 +12774,8 @@ class Conditions:
         if (cut := getattr(self.build, "main_hit_cut", None)) is not None:
             stats["_main_share"] = number(stats["_main_share"]) * max(0.0, min(1.0, number(cut)))
         # (MECH99, models.AT_MAIN_SHARE's split note: the hits a use, read only by the hit readers; None: no change)
-        stats["_hits_per_use"] = getattr(self.build, "main_hits_per_use", None)
+        # (MECH120: a main skill hitting with both weapons lands two hits a use: dual_wield_hits_per_use)
+        stats["_hits_per_use"] = dual_wield_hits_per_use(stats, getattr(self.build, "main_hits_per_use", None))
         stats["_uses_raise"] = getattr(self.build, "main_uses_raise", None)  # (MECH100: models.USES_RAISE)
         # (MECHC51: leyline_cycle's note) the Ward pool, the Leylines drain and the Ward recovery, with Leylines only
         if any(line["source"] == f"gem:{LEYLINES}" for line in lines):
