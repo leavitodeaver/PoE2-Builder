@@ -3368,6 +3368,33 @@ local function installDerived()
 	installGrantedLevel()
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	installConcoctionsNotUnarmed()
+	-- (COV65, an UNDERCOUNT; NINJA1's Megalomaniac list) An item's "Allocates X" (an anoint, Megalomaniac) never granted a
+	-- notable whose tree name has a stray space: PassiveSpec:ResolveGrantedPassiveNodes trims the line's name
+	-- (normalisePassiveName) but looks it up in tree.notableMap, keyed on the untrimmed name (PassiveTree.lua 260). In
+	-- PoB's 0_5 tree only Inherited Strength (node 46683, "Inherited Strength ") is such a notable (checked: every 0_5
+	-- node name against its trim; the other seven are small passives no item allocates). Probe POE2T1581: "Allocates
+	-- Paragon" granted Paragon, "Allocates Inherited Strength" (with or without the space) granted nothing. On a complete
+	-- miss the name is matched again against each notableMap key trimmed. Kept inside this function (200-locals rule).
+	do
+		local class = common and common.classes and common.classes["PassiveSpec"]
+		local resolve = class and class.ResolveGrantedPassiveNodes
+		if resolve and not class.ledgerTrimmedNames then
+			class.ledgerTrimmedNames = true
+			class.ResolveGrantedPassiveNodes = function(self, passive)
+				local out = resolve(self, passive)
+				if #out == 0 and type(passive) == "string" then
+					local want = passive:lower():gsub("^%s+", ""):gsub("%s+$", "")
+					for key, node in pairs(self.tree.notableMap or { }) do
+						if key ~= want and key:gsub("^%s+", ""):gsub("%s+$", "") == want then
+							out[#out + 1] = self.nodes[node.id] or node
+							break
+						end
+					end
+				end
+				return out
+			end
+		end
+	end
 	local calcs = require("Modules.CalcBase")
 	if calcs.perform == wrappedPerform or not calcs.perform then
 		return

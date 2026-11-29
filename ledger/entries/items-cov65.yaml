@@ -1,0 +1,51 @@
+# COV65 (COV-A): lines and gem stats checked for the manager's held notes (28 Nov).
+
+# GEM53 via the manager 28 Nov 11:27: firewall_attached_projectile_effect_mtx looks cosmetic; check by meaning first.
+- id: no-effect-cov65-firewall-projectile-mtx
+  title: "Flame Wall's firewall_attached_projectile_effect_mtx (the look of a projectile that passed the wall): no number"
+  kind: gem_stat
+  match: '^firewall_attached_projectile_effect_mtx$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    A constant 1 on Flame Wall alone (checked: every game 26650308 table with a stat column, scratch/cov65/fwmtx.py:
+    GrantedEffectStatSets FlameWallPlayer's ConstantStats only; no Mods / PassiveSkills / other skill row). It has no
+    text in any stat description file (checked: grep of data/game-26650308/files/data/statdescriptions, recursive: no
+    "_mtx" stat is described at all), no KeywordPopups entry, and PoB maps it to nothing (SkillStatMap.lua; act_int.lua
+    lists it as a constant only); builder/ and engine/ read no "_mtx" stat. The game's 39 "_mtx" stats are art,
+    colour, trail and effect variants (microtransaction looks). Flame Wall's damage to a projectile that passes the wall
+    is its own pair, firewall_minimum_added_fire_damage / firewall_maximum_added_fire_damage ("Projectiles which pass
+    through the wall deal (2-27) to (3-41) Added Fire Damage"), which this entry does not touch (still open: PoB and
+    builder/ read neither). Second source: poe2db Flame_Wall (28 Nov 2026) lists "firewall attached projectile effect
+    mtx [1]" in the hidden stats with no text, and the added Fire lines separately; nothing marked deprecated. Only this
+    one stat is matched: a blanket "_mtx" rule would also take virtual_mtx_balefire_wings_speed_buff_active, not checked.
+  sources: ["GrantedEffectStatSets / Stats (build 26650308)", "statdescriptions (no text)", "PoB Data/SkillStatMap.lua",
+            "poe2db Flame_Wall (28 Nov 2026)"]
+  test_in_game: "None needed for numbers: projectile damage through a Flame Wall is the same with any Flame Wall look."
+  status: proposed
+
+# The fresh list's Beast Chant / Sol Core line (2 builds, both current league): an Aldur rune's element transform.
+- id: no-effect-cov65-aldur-transform-in-imports
+  title: "The Aldur runes' 'Transforms all <A> and <B> modifiers on the item into equivalent <C> modifiers': the game's item text is already converted"
+  kind: pob_gap
+  match: '^(?:Transforms all (?:Fire, Cold and Lightning|Cold and Lightning|Fire and Lightning|Fire and Cold) modifiers on the item into equivalent (?:Fire|Cold|Lightning|Chaos) modifiers|When socketed, transforms all Fire and Lightning modifiers to equivalent Cold modifiers)$'
+  replace: []
+  confidence: reported
+  notes: >-
+    Passion / Breath / Ire / Betrayal of Aldur (rare weapons; rares.py ALDUR_RUNES); Breath's own text is "When socketed,
+    transforms all Fire and Lightning modifiers to equivalent Cold modifiers" (the game's stat_descriptions.csd words it so;
+    no Breath item was among the cached codes, so its import reading is by analogy with the other three). PoB has no parse for the line
+    (RESEARCH51 R51-10). In an IMPORT nothing is lost: the item text the game exports already holds the converted lines,
+    which PoB reads as written. Checked on every Aldur-rune item in NINJA1's 284 cached poe.ninja codes
+    (scratch/cov65/aldur_scan.py): 7 items (Passion, Ire, Betrayal), and not one line still names a source element
+    (resistances aside; the only hits were "Grenade Skills Fire an additional Projectile", the verb): e.g. a Passion
+    Bleak Crossbow with "Adds 89 to 124 Fire Damage", a Betrayal Quarterstaff with three "Adds ... Chaos damage" lines.
+    In the SEARCH the transform is applied by rewriting the weapon's lines before PoB scores it (rares.aldur_line /
+    AldurConverter, gear.py 1030), behind POE2_SEARCH_ALDUR, OFF by default (SEARCH-C's switch): so the search offers
+    no Aldur rune today; that is a search-strength item, not a line PoB misreads. A hand-made PoB item that keeps
+    unconverted lines next to the rune would be scored unconverted (not a game state). The Resistance runes'
+    "Transforms all <A> and <B> Resistance modifiers on an item ..." are a different text, not matched.
+  sources: ["NINJA1 cache/codes (284 poe.ninja codes, 28 Nov)", "builder/search/rares.py (ALDUR_*)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/INDEX.md (R51-10)"]
+  test_in_game: "None needed: a socketed Aldur rune's item shows its converted mods in game and in the export."
+  status: proposed
