@@ -59,3 +59,18 @@ def test_alchemists_boon_alternate_quality_counts_with_advanced_thaumaturgy():
     assert [r["slot"] for r in flasks.damage_flasks(slots, texts, main_types={"Spell"})] == ["Flask 2"]
     assert [r["slot"] for r in flasks.damage_flasks(slots, texts, main_types={"Attack"})] == ["Flask 1"]
     assert flasks.ALT_QUALITY_LINE.match("Gem Quality grants Socketed Skills an additional effect")
+
+
+def test_maelstrom_reaches_the_bosss_edge_with_a_centre_row():
+    """R72-5 (MEDIUM-LOW): the pulses' 3 m reach the boss's edge: 3 m + its hit radius from its centre."""
+    stats = {"ManaPerSecondCost": 100.0}
+    edge = (0.4, "the King's 0.4 m hit radius")
+    at, notes = models.maelstrom_model(lines(MAELSTROM), stats, metres=3.3, boss_radius=edge)
+    assert at == 100.0 and "R72-5" in notes[0]["basis"] and "the lower bound): 0" in notes[0]["basis"]
+    assert models.maelstrom_inputs(lines(MAELSTROM), at, metres=3.3, boss_radius=0.4)
+    near, notes = models.maelstrom_model(lines(MAELSTROM), stats, metres=2.0, boss_radius=edge)
+    assert near == 100.0 and "the lower bound): the same" in notes[0]["basis"]
+    far, notes = models.maelstrom_model(lines(MAELSTROM), stats, metres=3.5, boss_radius=edge)
+    assert far == 0.0 and "3.4 m" in notes[0]["play"]
+    assert models.maelstrom_inputs(lines(MAELSTROM), far, metres=3.5, boss_radius=0.4) == []
+    assert models.maelstrom_model(lines(MAELSTROM), stats, metres=3.3)[0] == 0.0  # (no radius: the centre's 3 m)

@@ -6464,10 +6464,15 @@ class Assumptions:
         units = models.number(build.call("getConfig")["input"].get("enemyDistance")) if any(
             models.MAELSTROM.match(e["text"].strip()) for e in source_lines) else 0.0
         metres = units / 10 if units > 0 else None
-        pulse, pulse_notes = (models.maelstrom_model(source_lines, stats, side=side_spend, metres=metres)
+        # (MECHC73, R72-5) the reach is to the boss's edge: 3 m + its hit radius (MEDIUM-LOW; the centre's 3 m a row)
+        from builder.search import bosses as maelstrom_bosses
+
+        edge = (maelstrom_bosses.hit_radius({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
+                                             or maelstrom_bosses.DEFAULT}) if units > 0 else (0.0, ""))
+        pulse, pulse_notes = (models.maelstrom_model(source_lines, stats, side=side_spend, metres=metres, boss_radius=edge)
                               if models.MAELSTROM_ENTRY not in forbidden else (0.0, []))
-        hand_mods += (models.maelstrom_inputs(source_lines, pulse, side=side_spend[0], metres=metres)
-                      if pulse_notes else [])
+        hand_mods += (models.maelstrom_inputs(source_lines, pulse, side=side_spend[0], metres=metres,
+                                              boss_radius=edge[0]) if pulse_notes else [])
         hunt, hunt_mods, hunt_notes = eternal_hunt(build, main)  # (MECHB20: the Azmerian Wolf's Command, an added source)
         hand_mods, hand_notes = hand_mods + hunt_mods, hand_notes + hunt_notes
         raven, raven_mods, raven_notes = mist_raven(build, main)  # (MECHB44: the Mist Raven's Command, an added source)

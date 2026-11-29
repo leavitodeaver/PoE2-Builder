@@ -14571,31 +14571,43 @@ MAELSTROM_ENTRY = "melting-maelstrom-pulse"
 MAELSTROM_REACH = 3.0  # metres: "to Enemies within 3 metres" (the line's own words)
 
 
-def maelstrom_reaches(metres: float | None) -> bool:
-    """Whether the pulses reach the boss at the fight distance (MECHC73; AUDIT43's A43-10): PoB's enemyDistance in metres,
-    the conditions' choice (conditions.sync), read as the Presence readers read it (the distance to the boss, no hitbox
-    added: labelled). None (no distance set): within, as before (said in the note)."""
-    return metres is None or metres <= MAELSTROM_REACH + 1e-6
+def maelstrom_reaches(metres: float | None, boss_radius: float = 0.0) -> bool:
+    """Whether the pulses reach the boss at the fight distance (MECHC73; AUDIT43's A43-10): PoB's enemyDistance in metres
+    (the conditions' choice, conditions.sync; read to the boss's centre, as the Presence readers read it). RESEARCH72
+    R72-5 (MEDIUM-LOW): areas reach a target's EDGE (KeywordPopups AoESkill adds a hit target's size to an area's radius;
+    the engine compares distance with radius + object size, the convention of bosses.stay_share / HIT_RADIUS), so the
+    boss counts while its centre is within 3 m + its hit radius (`boss_radius`, bosses.hit_radius; 0: the centre-measured
+    reading, the lower bound, a row). None (no distance set): within, as before (said in the note)."""
+    return metres is None or metres <= MAELSTROM_REACH + max(boss_radius, 0.0) + 1e-6
 
 
 def maelstrom_model(lines: list[dict], stats: dict, enemy_chaos_resist: float = 0.0,
-                    side: tuple[float, str] = (0.0, ""), metres: float | None = None) -> tuple[float, list[dict]]:
+                    side: tuple[float, str] = (0.0, ""), metres: float | None = None,
+                    boss_radius: tuple[float, str] = (0.0, "")) -> tuple[float, list[dict]]:
     """(added boss DPS, notes) for a Melting Maelstrom in an active flask slot. `side`: (Mana a second the build's other
     skills spend, how; assumptions.side_mana_spend), added to the main skill's: the line's "Mana spent in those seconds"
     is every skill's (MECHC71). `metres`: the fight distance (enemyDistance / 10; None: not set): beyond the line's
-    3 metres the pulses hit nothing, 0 with a row (MECHC73, A43-10)."""
+    3 metres the pulses hit nothing, 0 with a row (MECHC73, A43-10). `boss_radius`: (the boss's hit radius in metres, how;
+    bosses.hit_radius): the 3 m reach the boss's edge (R72-5, MEDIUM-LOW), the centre-measured 3 m a row."""
+    radius, radius_how = max(number(boss_radius[0]), 0.0), boss_radius[1]
+    reach = MAELSTROM_REACH + radius
+    edge = (f" (to the boss's edge: 3 m + {radius_how or f'its {radius:g} m hit radius'}, {reach:g} m from its centre; "
+            "RESEARCH72 R72-5, MEDIUM-LOW)") if radius > 0 else ""
+    centre_row = (f" Measured to the boss's centre instead (3 m, the lower bound): "
+                  + ("0, the boss beyond it." if metres is not None and metres > MAELSTROM_REACH + 1e-6 else "the same.")
+                  ) if radius > 0 else ""
     for entry in lines:
         m = MAELSTROM.match(entry["text"].strip()) if entry["source"].startswith("item:Flask") else None
         if not m:
             continue
-        if not maelstrom_reaches(metres):
+        if not maelstrom_reaches(metres, radius):
             return 0.0, [{
                 "label": "Melting Maelstrom's pulses (added to the boss DPS)",
                 "value": 0.0,
-                "basis": f"the pulses deal damage to enemies within {MAELSTROM_REACH:g} metres; this build fights the boss at "
+                "basis": f"the pulses deal damage to enemies within {MAELSTROM_REACH:g} metres{edge}; this build fights the boss at "
                          f"{metres:g} m (the build's fight distance), so they hit nothing: 0. The search tries close range for "
                          "this line (conditions.distance_candidates) and keeps the distance that scores best.",
-                "play": f"At {metres:g} m the pulses miss the boss; standing within {MAELSTROM_REACH:g} m would add them.",
+                "play": f"At {metres:g} m the pulses miss the boss; standing within {reach:g} m of its centre would add them.",
                 "confidence": "theory", "entry": MAELSTROM_ENTRY}]
         share = int(m.group(1)) / 100
         main_spend, other = number(stats.get("ManaPerSecondCost")), max(number(side[0]), 0.0)
@@ -14611,18 +14623,18 @@ def maelstrom_model(lines: list[dict], stats: dict, enemy_chaos_resist: float = 
                      "modifiers and no crits (no source says), the flask's effect up while the search has "
                      "the flask on. When the effect ends it deals 25% of your current Mana to you as Chaos damage (not counted in "
                      "the checked defences). "
-                     + (f"The boss at {metres:g} m, within the pulses' 3 metres." if metres is not None else
-                        "No fight distance set: the boss assumed within 3 metres."),
+                     + (f"The boss at {metres:g} m, within the pulses' 3 metres{edge}." + centre_row
+                        if metres is not None else "No fight distance set: the boss assumed within 3 metres."),
             "play": "Stay within 3 metres of the boss; at range the pulses hit nothing.",
             "confidence": "theory", "entry": MAELSTROM_ENTRY}]
     return 0.0, []
 
 
 def maelstrom_inputs(lines: list[dict], dps: float, enemy_chaos_resist: float = 0.0, side: float = 0.0,
-                     metres: float | None = None) -> list[dict]:
+                     metres: float | None = None, boss_radius: float = 0.0) -> list[dict]:
     """The pulses as the bridge works them out again for each what-if (its LedgerAddedDPS, in hundredths). None beyond
     the pulses' reach (maelstrom_reaches: a what-if keeps the resolve's distance, so it adds none either)."""
-    if not maelstrom_reaches(metres):
+    if not maelstrom_reaches(metres, boss_radius):
         return []
     for entry in lines:
         m = MAELSTROM.match(entry["text"].strip()) if entry["source"].startswith("item:Flask") else None
