@@ -1298,7 +1298,7 @@ def pact_uses_per_kill(reviving: list[Skill], pact: float, stats: dict) -> tuple
         return 0.0, ("no minion's Life or your maximum Life was read, so no Kills are counted (0, a note: not a flat "
                      "guess)")
     name, life = min(found.items(), key=lambda kv: kv[1])
-    per_kill = float(math.ceil(life / removed - 1e-9))
+    per_kill = float(max(1, math.ceil(life / removed - 1e-9)))  # (MECHB78: at least one use a Kill; ceil read 0 near 0)
     return per_kill, (f"it removes {removed:,.0f} Life a use; your weakest Reviving minion ({name}) has {life:,.0f}, so "
                       f"one dies every {per_kill:g} use{'s' if per_kill != 1 else ''} (MEDIUM: the same minion until it "
                       "dies, no regeneration between uses; which minion the gem picks is UNVERIFIED)")
@@ -4161,7 +4161,7 @@ def energy_lost(fed: float, crits: float) -> float:
     unchanged without crits (a meta whose hits aren't counted one by one)."""
     if fed <= 0 or crits <= 0:
         return fed
-    return crits / math.ceil(crits / fed - 1e-9)
+    return crits / max(1, math.ceil(crits / fed - 1e-9))  # (MECHB78: cooldown_trigger_rate's twin; at least one hit a round)
 
 
 def energy_overflow_row(fed: float, crits: float, rate: float) -> str:
@@ -24684,7 +24684,11 @@ def cooldown_trigger_rate(uses: float, chance: float, cooldown: float) -> float:
     chance = min(chance, 1.0)
     if cooldown <= 0:
         return uses * chance
-    return uses / (math.ceil(cooldown * uses - 1e-9) + 1 / chance - 1)
+    # (MECHB78; MECH120's crash, the manager 29 Nov 13:20, TOP PRIORITY: ZeroDivisionError on Boyfist's Brutus' Lead
+    # Sprinkler trigger in follow_uptimes' _without, where a Glory press cap collapsed the Speed to ~4e-31) The uses past
+    # the Cooldown are at least 1 (the next use): the `- 1e-9` (for exact multiples) took ceil to 0 when cooldown x uses
+    # <= 1e-9, and at a 100% chance the divisor was 0. max(1, ...) is the formula's own limit there, uses x chance.
+    return uses / (max(1, math.ceil(cooldown * uses - 1e-9)) + 1 / chance - 1)
 
 
 # Skills an item triggers (MECHB36; the catalog's "Skills triggered by items and passives", the coverage ranking's #106
