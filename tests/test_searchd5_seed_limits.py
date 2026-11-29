@@ -63,7 +63,8 @@ def test_weapon_set_pairs_cost_one_point_and_a_legal_tree_is_not_trimmed(engine)
     assert budget["used"] - budget["passives"] == 1  # (142 nodes, 19 pairs: 123 against 122; one extra point)
     found, search, _, deficits = seeded(engine, "example15_comet_three_meta_groups.txt", 99, "Witch", "Infernalist")
     assert not any("over a level" in n for n in search.seed_notes)
-    assert any("1 passive point(s) beyond" in n for n in found["notes"])
+    # (the one point over is the request's own extra passive point: default 1 since TRAIN 159, SEARCH47)
+    assert not any("passive point(s) beyond" in n for n in found["notes"])
     assert "Int requirement" not in deficits and "Passive points over the level's budget" not in deficits
     # Pyromantic Pact pays no Mana: its The Stars Answer isn't switched off for its cost
     assert not any("can't pay its cost" in n for n in search.seed_notes)
