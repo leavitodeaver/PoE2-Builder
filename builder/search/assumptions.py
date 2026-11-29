@@ -12901,7 +12901,7 @@ class Assumptions:
         # Infernal Flame at its maximum costs Life and Energy Shield (a self-hit, recovery.pact_self_hit), not casts.
         lines = [e["text"] for e in self.build.call("sourceLines")["lines"]]
         replaced = {"Mana"} if any(recovery_mod.PACT_NO_MANA.search(t) for t in lines) else set()
-        pools = {}
+        pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
         for pool, (cost_field, fields) in objective.SUSTAIN_POOLS.items():
             if pool in replaced:
                 continue
@@ -12910,6 +12910,7 @@ class Assumptions:
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
                                                                         else "")
             pools[pool] = (sum(got.values()) + extra, how or "none", number(stats.get(cost_field)))
+            hits[pool] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])  # (MECHB77)
         # (MECHB66, COV59's cost-cap audit: an OVERCOUNT direction) Energy Shield costs (Derange's "Supported Skills cost
         # Energy Shield equal to your Intelligence", gain_energy_shield_cost_equal_to_intelligence, which PoB maps to
         # ESCostNoMult: its ESPerSecondCost) were never capped. Its income: Energy Shield regeneration, leech, on-hit and
@@ -12926,6 +12927,7 @@ class Assumptions:
             got = {f: number(stats.get(f)) for f in es_fields if number(stats.get(f)) > 0}
             pools["EnergyShield"] = (sum(got.values()), ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) or "none",
                                      es_cost)
+            hits["EnergyShield"] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS["EnergyShield"])
         fed = [f for group in (feeders or {}).values() for f in group if number(f.get("used")) > 0]
         # (MECHB69; MECHC66 via the manager 02:30: the starting pools spread over the fight, models.cost_pace) The fight:
         # the boss's pool over the build's Full DPS at the full pace (the last committed stats hold the last cap: / it)
@@ -12979,7 +12981,7 @@ class Assumptions:
         regens = {"Mana": number(stats.get("ManaRegenRecovery")), "Life": number(stats.get("LifeRegenRecovery")),
                   "EnergyShield": number(stats.get("EnergyShieldRegenRecovery"))}
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
-                                         regens)
+                                         regens, hits)
         if row is not None and fight is None and any(v > 0 for v in starts.values()):
             row["basis"] += f"; the starting pools not spread ({fight_how}: the steady state)"
         self.cost_scale = scale if main.triggered else 1.0
