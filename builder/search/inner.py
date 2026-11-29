@@ -1471,14 +1471,17 @@ class Search:
         if missing:
             on_stats = dict(self.build.stats)
             on = objective.dps(on_stats)
-            if on <= 0:
+            if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise)
                 return
             for var in missing:
                 cache[var] = _without(self, var, effects[var][1], on_stats, on)[:2]
         factor = 1.0
+        ratios = []
         for var in sorted(live):
             if not effects[var][1].get("in_stats"):  # (a share already in PoB's stats: LEDGER_VAR)
                 factor *= live[var] + (1.0 - live[var]) * cache[var][0]
+                ratios.append(cache[var][0])
+        factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state measured)
         floor_deltas = self.floor_without(live, on_stats=None)
         if factor != objective.uptime_factor or floor_deltas != objective.floor_deltas:
             objective.uptime_factor, objective.floor_deltas = factor, floor_deltas
@@ -1731,13 +1734,16 @@ class Search:
             on_stats = dict(self.build.stats)
             on = objective.dps(on_stats)
             factor = 1.0
+            ratios = []
             for var, (up, info) in sorted(effects.items()):
-                if on <= 0:
+                if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise: no weighing)
                     continue
                 ratio, deltas, off_stats = _without(self, var, info, on_stats, on)
                 self.uptime_cache[var] = (ratio, deltas)
                 share = 1.0 if info.get("in_stats") else up + (1.0 - up) * ratio  # (LEDGER_VAR: in PoB's stats)
                 factor *= share
+                if not info.get("in_stats"):
+                    ratios.append(ratio)
                 floors = _uptime_floor_rows(self, var, up, on_stats, off_stats, deltas)
                 defence = "; ".join(f"{label} {a:,.4g} with it, {b:,.4g} without, {w:,.4g} "
                                     f"time-weighted (the floors are checked with "
@@ -1751,7 +1757,7 @@ class Search:
                              f"of each other" + (f". Defences: {defence}" if defence else ""),
                     "confidence": "theory"}
             factor *= _weigh_shared_flags(self, effects, on_stats, on)
-            objective.uptime_factor = factor
+            objective.uptime_factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state)
             objective.floor_deltas = self.floor_without({var: up for var, (up, _) in effects.items()}, on_stats)
         self.build.score = objective.score(self.build.stats)
 
@@ -2503,6 +2509,20 @@ def support_distance_lines(groups: list[dict]) -> list[str]:
 
 
 FLASK_VAR = "flaskSlot:"  # a part-time flask or charm effect: "flaskSlot:<slot>:<item name>" (Search.part_time)
+# (SEARCH48; MECH120's POE2T6817, an OVERCOUNT that can blow up a headline; the manager 29 Nov 13:20, TOP PRIORITY) With
+# the main skill's DPS near 0 (Boyfist's Hammer of the Gods after a Glory press cap: FullDPS 9e-62), each effect's ratio
+# r = D(off) / D(on) is ~1e70 and the product of (u + (1 - u) r) over two effects read 1.7e152 (headline 1.6e91), a state
+# a search would KEEP. So: (1) below UPTIME_MIN_DPS the weighing is skipped (factor 1: the ratios are numerical noise
+# there, and the near-zero headline stands, never raised); (2) the factor is capped at max(1, the largest ratio): the
+# time-weighted headline never beats the best state measured (every effect on, or one off). When every effect's r <= 1
+# (buffs) and _weigh_shared_flags' correction is <= 1 (it usually is: it puts back a lower all-off case, but that isn't
+# guaranteed), the product is <= 1 and the cap can't bind; it binds where ratios above 1 multiply past the best one.
+UPTIME_MIN_DPS = 1e-3  # (DPS: far below any build's real damage, far above PoB's float leftovers such as 9e-62)
+
+
+def capped_uptime_factor(factor: float, ratios: list[float]) -> float:
+    """weigh_uptimes' product capped at max(1, the largest ratio) (the block above)."""
+    return min(factor, max([1.0, *ratios]))
 
 
 def _weigh_shared_flags(search: Any, effects: dict[str, tuple[float, dict]], on_stats: dict, on: float) -> float:
@@ -2511,7 +2531,7 @@ def _weigh_shared_flags(search: Any, effects: dict[str, tuple[float, dict]], on_
     Flask Effect", "while you have an active Charm") counted whole. One more recalculation per such group, with the
     whole group off, puts the all-off case back (flasks.shared_flag_factor, which labels the slots as independent):
     the multiplier on weigh_uptimes' product, each slot's play note naming it."""
-    if on <= 0:
+    if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise)
         return 1.0
     slots = {var[len(FLASK_VAR):].split(":", 1)[0]: var for var in effects if var.startswith(FLASK_VAR)}
     factor = 1.0
