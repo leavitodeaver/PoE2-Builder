@@ -465,8 +465,11 @@ def with_runes(raw: str, runes: list[str]) -> str:
 # none of them (checked: every Corrupted row's weightKey; its only zero keys besides "default" are focus / belt / bow
 # base tags). The 8 "SpecialCorrupted" rows (Area of Effect, Cooldown Recovery, Curse Magnitudes, Damage as Extra Chaos,
 # Meta Skill Energy, Presence Area, Skill Effect Duration, Warcry Speed) have NO spawn weights in PoB's data (checked:
-# their weightKey / weightVal are empty), so the weight rule gives them no base; which source makes them is UNVERIFIED
-# (a possible UNDERCOUNT, routed to RESEARCH in SEARCHC8's report), and they are not offered until it is known. The enchant goes among the implicits as an {enchant} line (as anoints do; a corruption enchant
+# their weightKey / weightVal are empty), so the weight rule gives them no base. (SEARCHC9) RESEARCH70 R70-7 (MEDIUM-HIGH):
+# they are the pool of a unique that "Can be modified while Corrupted" (game stat
+# local_item_allow_modification_while_corrupted; Glimpse of Chaos carries it, checked by RESEARCH70: `gf.py uses` and PoB's
+# uniques; poe2db's "Glimpse of Chaos Modifiers /8"), not a rare outcome: special_corruption_enchants and
+# Gear.glimpse_enchant_trial. The enchant goes among the implicits as an {enchant} line (as anoints do; a corruption enchant
 # sits beside an anoint on real items, R69-7 (c), MEDIUM), and the item says Corrupted.
 CORRUPT_ENCHANT_TAG = "{enchant}"
 
@@ -482,6 +485,12 @@ def corruption_enchants(ctx, base: dict) -> list[dict]:
         if weight > 0:
             out.append(mod)
     return out
+
+
+def special_corruption_enchants(ctx) -> list[dict]:
+    """(SEARCHC9; R70-7) The "SpecialCorrupted" rows: the corruption enchants of a unique that can be modified while
+    Corrupted (Glimpse of Chaos's eight, poe2db "Glimpse of Chaos Modifiers /8"), which no base rolls by weight."""
+    return [mod for mod in ctx.data.mods.get("Corruption", []) if mod.get("type") == "SpecialCorrupted"]
 
 
 def with_enchant(raw: str, lines: list[str]) -> str:

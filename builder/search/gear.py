@@ -391,6 +391,21 @@ CORRUPT_ENCHANT_SPECIAL_TYPES = frozenset({"Wand", "Staff"})
 CORRUPT_ENCHANT_ROLL = 0.5  # its roll can't be chosen: the middle of its range (MEDIUM)
 
 
+# (SEARCHC9; RESEARCH70 R70-7, the manager's ruling in SEARCHC9's brief, 28 Nov) "1": a unique that "Can be modified
+# while Corrupted" (Glimpse of Chaos) also tries ONE of its special corruption enchants (rares.special_corruption_enchants:
+# Area of Effect, Cooldown Recovery, Curse Magnitudes, Gain 5-8% of Damage as Extra Chaos, Meta Skill Energy, Presence
+# Area, Skill Effect Duration, Warcry Speed), judged by the full score (Gear.glimpse_enchant_trial). BOUGHT, never a craft
+# plan (RESEARCH71 R71-3, the manager 28 Nov): priced by the enchant price job's Glimpse rows, UNPRICED (labelled) where
+# it has none; the craft alternative shows as rows only. OFF by default until gated.
+SWITCH_GLIMPSE_ENCHANT = "POE2_SEARCH_GLIMPSE_ENCHANT"
+GLIMPSE_ENCHANT_ROUTE = "Special corruption enchant"
+MODIFIABLE_WHILE_CORRUPTED = re.compile(r"^(?:\{[^}]*\})*Can be modified while Corrupted\s*$", re.M)
+
+
+def glimpse_enchant_enabled() -> bool:
+    return os.environ.get(SWITCH_GLIMPSE_ENCHANT, "0") == "1"
+
+
 def corrupt_enchant_enabled() -> bool:
     return os.environ.get(SWITCH_CORRUPT_ENCHANT, "0") == "1"
 
@@ -2431,6 +2446,75 @@ class Gear:
             return target
         return trial
 
+    def glimpse_enchant_trial(self, slot: str, target: ItemOption | None, deadline: float) -> ItemOption | None:
+        """(SEARCHC9, POE2_SEARCH_GLIMPSE_ENCHANT=1) A unique that "Can be modified while Corrupted" (Glimpse of Chaos,
+        R70-7) BOUGHT with ONE of its special corruption enchants (rares.special_corruption_enchants), when one beats
+        the item as it is by the full score after its price. RESEARCH71 R71-3 (the manager 28 Nov): the Glimpse with
+        none is the base case; one with 1-2 is a trade-priced LOW upgrade, never a craft plan, never 8. Each enchant is
+        scored in one what-if batch at the middle of its range (CORRUPT_ENCHANT_ROLL); its price is the item + the
+        enchant price job's premium for a Glimpse with it (payload "corrupt_enchant_prices", rows "glimpse|<mod>"), or
+        the item alone, labelled UNPRICED, where the job hasn't priced it. The note shows the craft alternative's two
+        rows, with the enchant and if a Vaal Orb turns the helmet into another (scored as a plain base: the Glimpse
+        lost), and our LOW odds assumption with where it came from. One line only (the manager: 1-2 a LOW upgrade; a
+        second isn't offered: an open UNDERCOUNT); an item already holding one is left as it is. A trial that found
+        nothing isn't repeated until the score has moved RETRY_MOVE."""
+        from builder.search.gems import RETRY_MOVE
+        from builder.search.rares import special_corruption_enchants, with_enchant, CORRUPT_ENCHANT_TAG
+
+        if (target is None or not target.unique or clock.now() > deadline
+                or not MODIFIABLE_WHILE_CORRUPTED.search(target.raw)):
+            return target
+        pool = special_corruption_enchants(self.ctx)
+        if not pool:
+            return target
+        enchants = [[roll(line, CORRUPT_ENCHANT_ROLL) for line in mod_lines(mod)] for mod in pool]
+        held = {line.split(CORRUPT_ENCHANT_TAG, 1)[1].strip() for line in target.raw.splitlines() if CORRUPT_ENCHANT_TAG in line}
+        stems = [re.sub(r"[\d.]+", "#", line) for lines in enchants for line in lines]
+        if any(re.sub(r"[\d.]+", "#", h) in stems for h in held):
+            return target
+        build = self.build
+        failed = self.__dict__.setdefault("_glimpse_failed", {})
+        key = (slot, target.raw)
+        if key in failed and abs(build.score - failed[key]) <= RETRY_MOVE:
+            return target
+        raws = [with_enchant(target.raw, lines) for lines in enchants]
+        lost = f"Rarity: Normal\n{target.base}"  # (the transform row: the Glimpse's lines gone, a plain base in their place)
+        scored = self.deltas(slot, [target.raw, lost] + raws)
+        current = self.adjusted(scored[0][0], target)
+        market = self.ctx.payload.get("corrupt_enchant_prices") or {}
+        rows = [market.get(f"glimpse|{mod['id']}") or {} for mod in pool]
+        premiums = [row.get("premium") for row in rows]
+        value, at = max((self.adjusted(s, target) - self.lam * (premiums[i] or 0.0), i)
+                        for i, (s, _) in enumerate(scored[2:]))
+        if value <= current + EPSILON:
+            failed[key] = build.score
+            return target
+        row, premium = rows[at], premiums[at]
+        price = target.price
+        if premium is None:
+            bought = ("no trade price for it yet (the enchant price job hasn't priced a Glimpse of Chaos with it): "
+                      "UNPRICED, the item's own price only, LOW")
+        else:
+            price = None if target.price is None else target.price + premium
+            e, p = row.get("enchanted") or {}, row.get("plain") or {}
+            bought = (f"priced at the item + {premium:.3g} div: the trade premium of a Glimpse of Chaos with it (median "
+                      f"of the 5 cheapest, {e.get('listed')} listed, {e.get('price'):.3g} div) over one with none of the "
+                      f"{len(pool)} ({p.get('listed')} listed, {p.get('price'):.3g} div), LOW")
+        base = self.ctx.bases_by_name.get(target.base) or {}
+        outcome = corrupt_enchant_share(base)
+        share = outcome / len(pool)
+        gain, loss = scored[2 + at][0] - scored[0][0], scored[1][0] - scored[0][0]
+        note = (f"{GLIMPSE_ENCHANT_ROUTE}: {' / '.join(enchants[at])} (rolled at the middle of its range, MEDIUM). "
+                f"BOUGHT, not crafted (RESEARCH71 R71-3): a Glimpse of Chaos that already has it, {bought}. "
+                f"Crafting it yourself with another Vaal Orb is NOT a plan: a Vaal Orb on it gives one of its {len(pool)} "
+                f"special enchants OR turns it into a random unique / rare helmet keeping at most 2 of them (R71-3, "
+                f"MEDIUM); no source gives the odds. The ~{share:.1%} a try shown here is our ASSUMPTION, LOW: "
+                f"R70-9's ~{outcome:.0%} of Vaal outcomes being an enchant (maxroll's equal outcomes on rares) x 1 in "
+                f"{len(pool)} enchants. Rows for one more Vaal Orb: with the enchant, score {gain:+.4g} vs the Glimpse "
+                f"as it is; if it turns into another helmet, the Glimpse is lost: score {loss:+.4g} (scored as a plain "
+                f"{target.base}: its lines gone; the new helmet's lines unknown, LOW)")
+        return dataclasses.replace(target, raw=raws[at], price=price, craft_route=(*target.craft_route, note))
+
     def _fill_pick(self, fit: list[tuple[dict, str]], before: dict, lines: dict[str, list[str]]) -> tuple[str, str] | None:
         """(name, why) of the filler to use among `fit` (what-if stats, name), by FILL classes (fill_sockets)."""
         ancient = [n for _, n in fit if n in self.FILL_ANCIENT_OK]  # (only in their own class, next to last)
@@ -2744,6 +2828,11 @@ class Gear:
                     grown = cultivated.trial(self, slot, target, deadline)
                     if grown is not target:
                         choice = grown
+                    target = choice or current
+                    if glimpse_enchant_enabled():  # (SEARCHC9: a modifiable-while-Corrupted unique's special enchant)
+                        glimpsed = self.glimpse_enchant_trial(slot, target, deadline)
+                        if glimpsed is not target:
+                            choice = glimpsed
                     target = choice or current
                     if corrupt_enchant_enabled():  # (SEARCHC8: a rare's corruption enchant, the last step)
                         enchanted = self.corrupt_enchant_trial(slot, target, deadline)
