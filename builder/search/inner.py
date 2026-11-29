@@ -51,7 +51,7 @@ from builder.search.objective import (
     with_boss_recovery,
     with_life_es,
 )
-from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, swap_skills
+from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills
 from builder.search.sources import Sources
 from builder.search.state import EPSILON, Build, OutOfTime, model_valued_supports
 from builder.search.tree import Tree
@@ -786,7 +786,13 @@ class Search:
             for position, active in enumerate(group["skills"], start=1):
                 if main is None and active["name"] == sk.main_skill:
                     main = group["index"]
-                    build.set_group(index=main, main=True, fullDPS=True, mainActiveSkill=position)
+                    build.set_group(index=main, main=True, fullDPS=True, mainActiveSkill=position, enabled=True)
+        if main is None and sk.main_skill in ctx.gems:
+            # (SEARCHD4: a free main-skill start on a skill the code lacks) its gem goes in as the main group; the
+            # search's support rounds fill it
+            main = build.set_group(gems=[{"name": sk.main_skill, "level": GEM_LEVEL, "quality": GEM_QUALITY}], main=True,
+                                   fullDPS=True)["index"]
+            notes.append(f"added {sk.main_skill} as the main skill (your code doesn't have it)")
         cap = ctx.request.max_buttons
         buttons = [g for g in build.groups() if g["enabled"] and not g["fromItem"] and g["gems"]
                    and not g["main"] and g["gems"][0]["name"] in ctx.gems and is_button(ctx.gems[g["gems"][0]["name"]])]
@@ -3159,6 +3165,25 @@ def boss_stats(request: Any) -> dict:
 MAX_EXTRA_POINTS = 2  # (R54-7: the Martyr of the First Edict's and Olroth's Boon's, one each)
 
 
+def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, float]:
+    """(SEARCHD4) PoB's DPS of each of the paste's other active skills as the main one (its group made main), only to
+    order free_main_skills' candidates: the probes score them for real."""
+    readings: dict[str, float] = {}
+    fields = [p + f for p in ("", "Minion.") for f in ("CombinedDPS", "ShowAverage", "CullMultiplier",
+                                                      "ReservationDpsMultiplier", "TotalDPS", "AverageDamage",
+                                                      "TotalDotDPS")]
+    for group in engine.call("groups")["groups"]:
+        if group.get("enabled") is False:
+            continue
+        for position, active in enumerate(group.get("skills") or [], start=1):
+            name = active.get("name")
+            if not name or name == saved or name in readings:
+                continue
+            engine.call("setGroup", index=group["index"], main=True, mainActiveSkill=position)
+            readings[name] = main_dps(engine.call("stats", fields=fields))
+    return readings
+
+
 def seed_task(engine: Any, report: Any, payload: dict) -> dict:
     """The skeleton of the request's PoB code, or why it can't be one."""
     ctx = context_for(payload)
@@ -3184,6 +3209,11 @@ def code_skeletons(engine: Any, ctx: Context, xml: str) -> tuple[list[Skeleton],
     engine.call("loadXml", xml=xml)
     facts = engine.call("facts", fields=[])
     found, notes = seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)
+    if found and not ctx.request.main_skill and not ctx.request.focus:  # (SEARCHD4: a free choice; never in a focus run)
+        readings = paste_readings(engine, facts, found[0].main_skill)
+        free, said = free_main_skills(ctx, facts, found[0], readings, list(payload.get("screen_shortlist") or []))
+        found, notes = found + free, notes + said
+        engine.call("loadXml", xml=codes.decode(ctx.request.seed_code))  # (the readings moved the main group)
     if found:  # (the manager 23 Nov 20:12: trimming a real character's tree makes it another build)
         budget = engine.call("pointBudget")
         over = budget["used"] - budget["passives"]

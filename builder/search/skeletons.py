@@ -406,12 +406,12 @@ def code_hands(ctx: Context, skill: str | None, hands: tuple[str | None, str | N
     return False, None
 
 
-def seed_skeleton(ctx: Context, facts: dict) -> tuple[Skeleton | None, list[str]]:
+def seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple[Skeleton | None, list[str]]:
     """The PoB code's skeleton (_seed_skeleton), re-planned when its weapons can't hold the request's required items
     (SEARCHD3: THE USER's Liminal Coil, a Wand, beside a code's Sceptre + Focus): the main skill's legal setup closest to
     the code's (its off hand kept, else its main hand) whose set 1 holds them, else weapon set 2 where the request allows a
     swap. Neither: the code's own, with the game rule (the search's other skeletons are judged the same way)."""
-    skeleton, notes = _seed_skeleton(ctx, facts)
+    skeleton, notes = _seed_skeleton(ctx, facts, skill)
     if skeleton is None:
         return skeleton, notes
     found, why = required_items.fit(ctx, skeleton)
@@ -447,13 +447,13 @@ def seed_skeleton(ctx: Context, facts: dict) -> tuple[Skeleton | None, list[str]
     return skeleton, notes + [why]
 
 
-def seed_skeletons(ctx: Context, facts: dict) -> tuple[list[Skeleton], list[str]]:
+def seed_skeletons(ctx: Context, facts: dict, skill: str | None = None) -> tuple[list[Skeleton], list[str]]:
     """(SEARCHD4) seed_skeleton's skeleton, then the other seeded start its re-plan found worth scoring: the code's
     main-hand item moved into the off hand beside the required items (Wand + Sceptre keeping a code's Sceptre), where the
     game allows that off hand. Each starts from the code (Search.move_seed_weapons moves the item); the run's probes
     choose between them by score."""
     ctx.__dict__["_seed_alternatives"] = []
-    skeleton, notes = seed_skeleton(ctx, facts)
+    skeleton, notes = seed_skeleton(ctx, facts, skill)
     alts = [a for a in ctx.__dict__.pop("_seed_alternatives", []) if skeleton is not None and a.label != skeleton.label]
     if skeleton is None:
         return [], notes
@@ -462,17 +462,20 @@ def seed_skeletons(ctx: Context, facts: dict) -> tuple[list[Skeleton], list[str]
     return [skeleton] + alts, notes
 
 
-def _seed_skeleton(ctx: Context, facts: dict) -> tuple[Skeleton | None, list[str]]:
+def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple[Skeleton | None, list[str]]:
     """The skeleton of the request's PoB code (its facts): its ascendancy, main skill (the request's,
     if it names one the code has) and weapons, as far as the request allows them. None, with the
-    reason, when the request rules the code's ascendancy or main skill out."""
+    reason, when the request rules the code's ascendancy or main skill out. (SEARCHD4) `skill`: another main skill
+    started from the same code (free_main_skills: a request that names none), which Search.setup_seed adds as the main
+    group when the code lacks its gem."""
     ascendancy = facts.get("ascendClassName")
     if ascendancy not in ctx.compiled.filters.ascendancies:
         return None, [f"your PoB code's ascendancy ({ascendancy or 'none'}) isn't one the request allows"]
-    skill = ctx.request.main_skill or facts_main_skill(facts)
+    chosen = skill
+    skill = skill or ctx.request.main_skill or facts_main_skill(facts)
     present = {gem["name"] for group in facts["skillGroups"] if group["enabled"] for gem in group["gems"]
                if not gem["support"]}
-    if skill is None or skill not in present:
+    if skill is None or (skill not in present and not (chosen and skill in ctx.gems)):
         return None, [f"your PoB code has no {skill or 'main skill'} to keep as the main skill"]
     items = {item["slot"]: item for item in facts["items"]}
     policy = WeaponSwap(ctx.request.weapon_swap)
@@ -516,6 +519,57 @@ def _seed_skeleton(ctx: Context, facts: dict) -> tuple[Skeleton | None, list[str
         return replace(skeleton, swap=True, swap_weapon=weapon, swap_sub=sub, swap_offhand=offhand), notes
     skeleton, found = with_swap(ctx, skeleton)
     return skeleton, notes + found
+
+
+# (SEARCHD4; THE USER 28 Nov ~16:45: "it should find whatever skill(s) does the most damage based on the rest of the
+# defined prerequisites if it's given free reign") An import whose request names no main skill also starts from its
+# other damaging groups and from the skill screen's shortlist, each seeded with the import's items, tree and gems. How
+# many: a search budget (each start is a probe), not a game number: the paste's groups first by PoB's reading as main,
+# then the shortlist's best.
+FREE_MAIN_FROM_PASTE = 3
+FREE_MAIN_FROM_SCREEN = 2
+
+
+def paste_main_candidates(facts: dict, saved: str | None) -> list[str]:
+    """The paste's enabled groups' active skills other than the saved main, in group order (each one a main-skill
+    candidate for free_main_skills; supports and empty groups skipped)."""
+    names = []
+    for group in facts.get("skillGroups") or []:
+        if not group.get("enabled"):
+            continue
+        for gem in group.get("gems") or []:
+            if not gem.get("support") and gem.get("name") and gem["name"] != saved and gem["name"] not in names:
+                names.append(gem["name"])
+    return names
+
+
+def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[str, float],
+                     shortlist: list[str]) -> tuple[list[Skeleton], list[str]]:
+    """(SEARCHD4) The other seeded starts of an import whose request names no main skill: the paste's damaging groups
+    (paste_main_candidates, the FREE_MAIN_FROM_PASTE best by `readings`, PoB's DPS with that group as main; a group PoB
+    reads 0 still goes in while there's room: our models may count what PoB doesn't), then the screen's shortlist
+    (FREE_MAIN_FROM_SCREEN not already in), each a seed_skeletons start on the same code. A NAMED main skill never gets
+    here (the caller checks). Skills the request bans or that can't be a main skill drop out with their reasons."""
+    if ctx.request.main_skill:
+        return [], []
+    paste = sorted(paste_main_candidates(facts, saved.main_skill), key=lambda n: -readings.get(n, 0.0))
+    picked = paste[:FREE_MAIN_FROM_PASTE]
+    picked += [n for n in shortlist if n != saved.main_skill and n not in picked][:FREE_MAIN_FROM_SCREEN]
+    starts, notes = [], []
+    labels = {saved.label}
+    for name in picked:
+        if name in ctx.compiled.filters.forbidden_gems or name in UNCAPPED_MAIN:
+            continue
+        found, _ = seed_skeletons(ctx, facts, name)
+        for skeleton in found[:1]:
+            if skeleton.label not in labels:
+                labels.add(skeleton.label)
+                starts.append(skeleton)
+    if starts:
+        notes.append("no main skill was named, so the search also starts from your code with "
+                     + ", ".join(s.main_skill for s in starts) + f" as the main skill (your code was saved on "
+                     f"{saved.main_skill}); the best by score goes on")
+    return starts, notes
 
 
 def usable_ascendancies(ctx: Context) -> list[str]:

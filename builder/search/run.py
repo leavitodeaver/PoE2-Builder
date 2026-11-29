@@ -458,6 +458,7 @@ class Run:
                     name = entry["skeleton"]["main_skill"]
                     ranked[name] = max(ranked.get(name, 0.0), entry.get("value", entry["dps"]))
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
+        self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)
         self.emit("status", message="Shortlisted main skills: " + (", ".join(shortlist) or "none"))
         if not shortlist:
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
@@ -704,6 +705,8 @@ class Run:
             seed_final["floor_kept"] = True
             return seed_final
         focus = getattr(self.request, "focus", None) is not None
+        if not isinstance(final, WorkerError) and (note := main_change_note(self.request, seed_final, final)):
+            self.notes.append(note)  # (SEARCHD4: a free main-skill choice says when the main changed)
         if not isinstance(final, WorkerError) and (not focus or number(final["dps"]) < number(seed_final["dps"])):
             # (SEARCHD2; the manager, 24 Nov 20:06, after POE2T8212 delivered a 15,086-DPS build over a 501,578-DPS seed
             # that missed more requirements: the result says plainly why another build than the one given comes back. A
@@ -1069,6 +1072,23 @@ def short_text(deficits: list[dict]) -> str:
         else:
             parts.append(f"{d['label']} ({number(d.get('amount')):.0%} short)")
     return "; ".join(parts) if parts else "none"
+
+
+def main_change_note(request: Any, seed: dict, final: dict) -> str | None:
+    """(SEARCHD4; THE USER 28 Nov: an import with no named main skill gets a free choice) When the delivered build's main
+    skill isn't the one the pasted code was saved on: both, with both numbers (the code as given, scored here, and the
+    result). None when the request named the main skill, or it didn't change."""
+    if getattr(request, "main_skill", None):
+        return None
+    saved = (seed.get("skeleton") or {}).get("main_skill")
+    chosen = (final.get("skeleton") or {}).get("main_skill")
+    if not saved or not chosen or saved == chosen:
+        return None
+    before, after = number(seed["dps"]), number(final["dps"])
+    change = f", {(after / before - 1) * 100:+,.0f}%" if before > 0 else ""
+    return (f"Main skill: {chosen} instead of the saved {saved} ({after:,.0f} DPS against {before:,.0f} for your code "
+            f"on {saved}, scored here{change}). No main skill was named, so the search chose the one that does the "
+            "most damage within the request; name a main skill to keep it.")
 
 
 def replaced_seed_note(seed: dict, final: dict) -> str:
