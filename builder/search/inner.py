@@ -1335,9 +1335,13 @@ class Search:
         if getattr(self.build, "equipped", None) is None:
             return []
         # (SEARCH48; THE USER 29 Nov ~05:05, "Free if needed anyway": gems.flask_recovery_need) a row drunk anyway for
-        # its recovery is marked free ("counts" False, "free": why)
+        # its recovery is marked free ("counts" False, "free": why); only under a button cap, where it can matter (no
+        # what-if and nothing changed without one: the gate requests set none, benchmarks/gate4.py reference_request)
+        rows = flasks.damage_flasks_of(self)
+        if getattr(getattr(getattr(self.build, "ctx", None), "request", None), "max_buttons", None) is None:
+            return rows
         out = []
-        for row in flasks.damage_flasks_of(self):
+        for row in rows:
             if row.get("counts") is not False and row.get("slot") and gems_module.drunk_for_build_lines(row):
                 need = self.flask_recovery_need(row["slot"])
                 if need:

@@ -40,7 +40,7 @@ def test_a_free_row_is_no_button_and_only_build_lines_can_be_free():
     assert not drunk_for_build_lines({**LINE_ROW, "why": [*LINE_ROW["why"], "Rage"]}) and not drunk_for_build_lines({})
 
 
-def search_stub(rows: list[dict], on: dict, off_pob: dict, floor=None):
+def search_stub(rows: list[dict], on: dict, off_pob: dict, floor=None, cap=4):
     calls = []
 
     def call(method, **kwargs):
@@ -49,7 +49,7 @@ def search_stub(rows: list[dict], on: dict, off_pob: dict, floor=None):
 
     option = SimpleNamespace(raw="Ultimate Mana Flask\n...", name="Ultimate Mana Flask")
     build = SimpleNamespace(equipped={"Flask 1": option, "Flask 2": option}, stats=on, call=call,
-                            ctx=SimpleNamespace(request=SimpleNamespace(floors=SimpleNamespace(recovery=floor))))
+                            ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=cap, floors=SimpleNamespace(recovery=floor))))
     stub = SimpleNamespace(build=build)
     stub.flask_recovery_need = lambda slot: Search.flask_recovery_need(stub, slot)
     return stub, calls
@@ -73,3 +73,9 @@ def test_a_flask_the_costs_dont_need_stays_a_button(monkeypatch):
     monkeypatch.setattr(flasks, "damage_flasks_of", lambda search: [dict(LINE_ROW)])
     stub, _ = search_stub([LINE_ROW], mana(100, 120, 50), {"ManaRegenRecovery": 120})
     assert "counts" not in Search.damage_flask_rows(stub)[0]
+
+
+def test_no_button_cap_reads_nothing_and_marks_nothing(monkeypatch):
+    monkeypatch.setattr(flasks, "damage_flasks_of", lambda search: [dict(LINE_ROW)])
+    stub, calls = search_stub([LINE_ROW], mana(100, 30, 50), {"ManaRegenRecovery": 30}, cap=None)
+    assert Search.damage_flask_rows(stub) == [LINE_ROW] and calls == []
