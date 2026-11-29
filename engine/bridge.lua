@@ -8509,7 +8509,14 @@ function bridge.costWarnings()
 			lists[key] = value
 		end
 	end
-	return { lists = lists }
+	-- (SEARCHD5) and the gem groups PoB counts against the skill slots (SkillsTab:UpdateGlobalGemCountAssignments: enabled
+	-- groups whose first enabled gem isn't item- or tree-granted; its "too many gem groups" warning)
+	-- (PoB refreshes that count only when its Skills tab redraws a group: counted afresh here from the groups as they are)
+	if build.skillsTab and build.skillsTab.UpdateGlobalGemCountAssignments then
+		build.skillsTab:UpdateGlobalGemCountAssignments()
+	end
+	local count = GlobalGemAssignments and GlobalGemAssignments.GemGroupCount or 0
+	return { lists = lists, groups = count, slots = output.LedgerSkillSlots or 9 }
 end
 
 function bridge.pointBudget()

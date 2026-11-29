@@ -1016,6 +1016,33 @@ class Search:
                          f"{number(spirit.get('SpiritUnreserved')):,.0f} of {number(spirit.get('Spirit')):,.0f} Spirit "
                          "left unreserved)")
 
+        # Skill groups over the skill slots: the game has 9 skill slots plus the build's own (RESEARCH56 R56-15:
+        # MEDIUM-HIGH for the 9; PoB CalcSetup "SkillSlots" 9, its "too many gem groups" warning); an export lists
+        # every group the character has had socketed, so which fit is the player's choice: the one whose removal scores
+        # best is switched off, one at a time, as PoB counts them (POE2T6137 / 6139: b19 and b07 delivered with 10)
+        spare: list[str] = []
+        while (count := build.call("costWarnings"))["groups"] > count["slots"]:
+            cases, groups = [], []
+            for g in open_groups():
+                slot = next((i for i, gem in enumerate(g["gems"], start=1) if gem["enabled"] and not gem["support"]),
+                            None)
+                if not g["fromItem"] and slot is not None:
+                    cases.append({"group": g["index"], "slot": slot, "remove": True})
+                    groups.append(g)
+            if not cases:
+                break
+            scored = build.gem_deltas(cases, skip_ehp=False)
+            best = max(zip(scored, groups), key=lambda pair: pair[0][0])[1]
+            build.set_group(index=best["index"], enabled=False)
+            if build.call("costWarnings")["groups"] >= count["groups"]:  # (PoB's count didn't move: not one of its groups)
+                build.set_group(index=best["index"], enabled=True)
+                break
+            self.resolve()
+            spare.append(best["gems"][0]["name"] if best["gems"] else best["label"])
+        if spare:
+            notes.append(f"switched off {', '.join(spare)}: the code has more skill groups on than the build has skill "
+                         f"slots ({count['slots']}), so the ones that add least by this search's score are off")
+
     def gem_types(self, name: str) -> set[str]:
         return set((self.ctx.gems.get(name) or {}).get("skillTypes") or [])
 

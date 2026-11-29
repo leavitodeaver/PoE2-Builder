@@ -6,6 +6,7 @@ POE2T6129 / 6130). A pasted character as the game runs it:
   62-Dex Oracle) is switched off, not read as the whole build breaking the Dex limit;
 - Persistent skills over the Spirit aren't all on in the game (the exports carry no toggle state; RESEARCH53): the search
   switches off the ones that don't fit, by score, never the main skill's group;
+- no more skill groups on than the build's skill slots (the ones that add least, by score, are switched off);
 - a skill the build can't pay for is switched off (example 7's The Stars Answer, 10,000 Mana), but not where the pool pays
   no cost (example 15's Pyromantic Pact)."""
 
@@ -51,7 +52,10 @@ def seeded(engine, fixture: str, level: int, class_name: str, ascendancy: str):
     search.setup_seed(quests=False)
     stats = search.build.call("stats", fields=["Spirit", "SpiritUnreserved", "Dex", "ReqDex", "Int", "ReqInt"])
     deficits = [d[0] for d in search.build.objective.deficits(search.build.stats)]
-    print(fixture, found["notes"], search.seed_notes, stats, deficits)
+    slots = search.build.call("costWarnings")
+    print(fixture, found["notes"], search.seed_notes, stats, deficits, slots["groups"], slots["slots"])
+    # no more skill groups on than the build has skill slots, as PoB counts them (POE2T6137 / 6139 delivered 10 of 9)
+    assert slots["groups"] <= slots["slots"]
     return found, search, stats, deficits
 
 
