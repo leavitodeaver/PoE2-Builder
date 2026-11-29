@@ -151,6 +151,34 @@ UPKEEP_MOST = 0.9  # the most of the fight upkeep may take (as models.WARCRY_PRE
 # (0.1%), at most UPKEEP_REST_PASSES settles, else the lower of the last two
 UPKEEP_REST = 0.001
 UPKEEP_REST_PASSES = 4 if os.environ.get("POE2_SEARCH_UPKEEP_REST", "1") != "0" else 1  # (=0: one settle, as before)
+# (SEARCH46; SEARCH44's idea 8, the brief's "rate walk") A kept-up skill whose WHOLE value to the score is read from its
+# use rate (models that read objective.upkeep_rates: overgrown_share's Thunderstorm, gem_stat_model's side "_upkeep",
+# the vine Fissures) can be cast less often than its effect needs, for less uptime and less of the fight: the search
+# walks UPKEEP_WALK's fractions of the needed rate by our full score (CLAUDE.md's rate rule: the build decides), ties
+# to the needed rate. The walk is refused for a skill whose score at a near-zero rate still beats its group switched
+# off: some effect of it is counted at full uptime whatever the rate (PoB's own buff, a model that doesn't read the
+# rate), so a lower rate would be an OVERCOUNT. POE2_SEARCH_UPKEEP_WALK=1 turns it on (OFF until gated).
+# (SEARCH46; the manager 28 Nov 07:29, RESEARCH71 R71-2, research/weapon-swap-time-r71.md) How weapon set 2 plays in 0.5:
+# a swap takes no time (base_weapon_swap_duration_ms 0; 0.3.0 "Swapping weapons is now instant"), using a set-2 skill
+# swaps to set 2 by itself, and NOTHING swaps back: the character stays on set 2 until a skill that needs set 1 is used.
+# So (b) a main skill allowed on both sets keeps running from set 2 after a set-2 side skill, with set 2's weapon and
+# passives: the main skill is pinned to the set it is scored on (Search.weapon_set_rules: set 1, or set 2 where that
+# scores better), and the play guide says to pin it (a pinned main skill swaps back by itself, free); (c) a persistent
+# skill (aura, buff, persistent minion) on set 2 alone is OFF while the character holds set 1 (Spirit is per set): it goes
+# on both sets, or off where both sets don't pay (its Spirit on set 1 too). A weapon-granted skill needs its weapon's set
+# and stays. (Triggered skills from the other set: Living Lightning works, 0.4.0c; the others UNVERIFIED: not changed.)
+# POE2_SEARCH_SET_RULES=0 turns it off.
+SET_RULES = os.environ.get("POE2_SEARCH_SET_RULES", "1") != "0"
+
+
+def set_two_only(group: dict | None) -> bool:
+    """A skill group used with weapon set 2 alone (the bridge's set1 False)."""
+    return bool(group) and group.get("set1", True) is False and group.get("set2", True) is not False
+
+
+UPKEEP_WALK = os.environ.get("POE2_SEARCH_UPKEEP_WALK", "0") == "1"
+UPKEEP_WALK_FRACTIONS = (0.25, 0.5, 0.75)  # (of the needed rate: a search grid, as PRESS_RATES)
+UPKEEP_WALK_PROBE = 1e-6  # (the near-zero fraction that shows whether the effect is read from the rate)
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -1140,6 +1168,8 @@ class Search:
                         self.upkeep_rows[name] = {"row": row, "uses": uses, "seconds": seconds, "how": how, "without": dps}
             self.upkeep_sync()
             self.upkeep_drop_losers()
+            if UPKEEP_WALK:
+                self.upkeep_walk()
             # (the guide's "without it": the skill off with the OTHER kept-up skills' casts still charged)
             if len(self.upkeep_rows) > 1:
                 for name, info in list(self.upkeep_rows.items()):
@@ -1197,6 +1227,46 @@ class Search:
                 break  # (the others are tested again against the build without it)
         self._rescore()
         return dropped
+
+    def upkeep_walk(self) -> list[str]:
+        """(UPKEEP_WALK) Each kept-up skill whose value is all read from its rate: UPKEEP_WALK_FRACTIONS of its needed rate
+        scored for real, the best kept (ties to the needed rate); its row's "walk" gives each fraction's score and DPS.
+        Returns the skills cast below their needed rate."""
+        build = self.build
+        lowered: list[str] = []
+        for name in sorted(self.upkeep_rows):
+            info = self.upkeep_rows[name]
+            need = info.get("need", info["uses"])
+            info["need"], info["need_how"] = need, info.get("need_how", info["how"])
+
+            def at(fraction: float) -> tuple[float, float]:
+                info["uses"] = need * fraction
+                self.upkeep_sync()
+                return self._rescore(), build.objective.dps(build.stats)
+
+            full = at(1.0)
+            near_zero = at(UPKEEP_WALK_PROBE)
+            self.upkeep_groups(info["row"], False)
+            off = self._rescore()
+            self.upkeep_groups(info["row"], True)
+            if near_zero[0] > off + EPSILON:
+                info["uses"], info["walk"] = need, {"refused": "an effect is counted whatever the rate (an overcount)"}
+                self.upkeep_sync()
+                continue
+            trials = {1.0: full, **{f: at(f) for f in UPKEEP_WALK_FRACTIONS}}
+            best = 1.0
+            for fraction in sorted(UPKEEP_WALK_FRACTIONS):
+                if trials[fraction][0] > trials[best][0] + EPSILON:
+                    best = fraction
+            info["walk"] = {f"{f:g}": {"score": round(v[0], 6), "dps": round(v[1], 1)} for f, v in sorted(trials.items())}
+            info["uses"] = need * best
+            if best < 1.0:
+                info["how"] = (f"at {best:.0%} of the rate that keeps it up ({info['need_how']}; the search's choice: "
+                               f"less uptime for more of the fight on the main skill)")
+                lowered.append(name)
+            self.upkeep_sync()
+        self._rescore()
+        return lowered
 
     def upkeep_guide_rows(self) -> list[dict]:
         """The play guide's "without it / with it" row for each kept-up side skill charged (CLAUDE.md's flat-rate rule)."""
@@ -2245,6 +2315,60 @@ class Search:
         self.tree.round += 1
         return False
 
+    def weapon_set_rules(self) -> list[str]:
+        """(SET_RULES) Make weapon set 2 play as the game plays it: a set-2-only persistent skill onto both sets (or off,
+        where both sets don't beat it off: it does nothing while set 1 is held), then, with a side skill still on set 2
+        alone, the main skill pinned to set 1 or set 2, the better by our full score, its play note saying so. Returns
+        what it changed."""
+        if not SET_RULES:
+            return []
+        build, changed = self.build, []
+        for group in build.groups():
+            if (not group["enabled"] or group["main"] or group["fromItem"] or not group["gems"]
+                    or not set_two_only(group)):
+                continue
+            first = group["gems"][0]["name"]
+            if "Persistent" not in self.gem_types(first):
+                continue
+            build.set_group(index=group["index"], set1=True, set2=True)
+            both, short_both = self._rescore(), len(build.objective.deficits(build.stats))
+            build.set_group(index=group["index"], enabled=False)
+            off, short_off = self._rescore(), len(build.objective.deficits(build.stats))
+            if short_both <= short_off and both > off + EPSILON:
+                build.set_group(index=group["index"], enabled=True)
+                changed.append(f"{first}: put on both weapon sets (a persistent skill on set 2 alone is off while you "
+                               "hold set 1)")
+            else:
+                build.set_group(index=group["index"], set1=False, set2=True)  # (as it was, but switched off)
+                changed.append(f"{first}: switched off (on set 2 alone it does nothing while you hold set 1, and on both "
+                               "sets it doesn't pay)")
+        groups = build.groups()
+        main = next((g for g in groups if g["main"]), None)
+        side_two = [g["gems"][0]["name"] for g in groups if g["enabled"] and not g["main"] and g["gems"]
+                    and set_two_only(g)]
+        self.play_notes.pop("weapon_sets", None)
+        if main is not None and side_two:
+            was = (main["set1"], main["set2"])
+            trials = {}
+            for pin in ((True, False), (False, True)):
+                build.set_group(index=main["index"], set1=pin[0], set2=pin[1])
+                trials[pin] = self._rescore()
+            pin = max(trials, key=lambda k: (trials[k] + (EPSILON if k == (True, False) else 0.0)))  # (ties: set 1)
+            build.set_group(index=main["index"], set1=pin[0], set2=pin[1])
+            self._rescore()
+            name = main["gems"][0]["name"] if main["gems"] else "the main skill"
+            which = "Weapon Set I" if pin[0] else "Weapon Set II"
+            self.play_notes["weapon_sets"] = {
+                "label": f"Pin {name} to {which}", "value": ", ".join(side_two) + " on weapon set 2",
+                "basis": (f"using {', '.join(side_two)} swaps to weapon set 2 by itself and nothing swaps back (RESEARCH71 "
+                          f"R71-2): pinned to {which}, {name} runs from that set's weapon and passives, as scored"
+                          + (" and swaps back by itself (swaps are instant)" if pin[0] else "")),
+                "confidence": "theory"}
+            if (pin[0], pin[1]) != tuple(was):
+                changed.append(f"{name}: pinned to {which}")
+        self.set_rule_changes = changed
+        return changed
+
     def weapon_set_round(self) -> None:
         """Which skill groups weapon set 2 uses. Each other active group is tried on set 2 alone (PoB
         then calculates it with set 2's weapons and carries its buffs to the main skill) and stays
@@ -2270,6 +2394,7 @@ class Search:
             build.set_group(index=group["index"], set1=not alone, set2=True)
         if must and trials and not self.on_set_two():
             build.set_group(index=max(trials)[1], set1=False, set2=True)
+        self.weapon_set_rules()  # (SEARCH46: R71-2's rules for what set 2 holds)
 
     def swappable(self, group: dict) -> bool:
         if group["main"] or group["fromItem"] or not group["enabled"] or not group["gems"]:
@@ -3232,6 +3357,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["open sockets", round(build.score, 4)])
     except Cancelled:
         pass
+    if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
+        trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
     search.choose_play()
     trace.append(["play", round(build.score, 4)])
     search.resolve()
