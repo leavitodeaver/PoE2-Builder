@@ -20309,24 +20309,42 @@ KAOM_CONVERT_TO_FIRE = 100.0
 # MEDIUM): a ball aimed through the boss's centre is in reach for 2 x (radius + the boss's hit radius) / speed seconds
 # (speed: 4 m/s x PoB's ProjectileSpeedMod), so the balls in reach at once are the casts a second x that time, and the
 # hit rate is that many x 5 a second (set as the skill's hitTimeOverride over PoB's own: each hit's size unchanged).
-# Its lifetime is hidden (UNVERIFIED): not capped (an OVERCOUNT where it dies before crossing; MECHB76 checked: game
-# 26650308 BallLightningPlayer's stat sets 70 / 71 / 72 and their per-level rows (no duration, range or distance stat:
-# only set 72's Ignited Ground base_skill_effect_duration 4000), the Projectiles table's columns (speed and collision
-# only; the projectile's .ot / .ao not in the extract), every exported table's stat columns for ball_lightning_* (no
-# mod, passive or support grants one, so nothing changes its 0.2 s either), PoB's act_int / SkillStatMap / ModCache;
-# second source poe2db Ball_Lightning, 28 Nov: 4 m/s, no lifetime; poe2wiki behind a bot check, unread).
+# Its lifetime isn't in the files (MECHB76 checked: game 26650308 BallLightningPlayer's stat sets 70 / 71 / 72 and
+# their per-level rows, the Projectiles table, every exported table's stat columns for ball_lightning_* (nothing changes
+# its 0.2 s either), PoB; poe2db: 4 m/s, no lifetime): since R72-3 capped at BALL_LIGHTNING_LIFE (below, LOW).
 # The Fire-Infused set (an
 # explosion) and the Ignited Ground set aren't changed. Rows: a ball passing off-centre (the mean chord, x pi / 4).
 BALL_LIGHTNING = "Ball Lightning"
 BALL_LIGHTNING_SPEED = 4.0  # m/s (poe2db; R70-3a)
 BALL_LIGHTNING_HIT = 0.2  # s, ball_lightning_base_hit_frequency_ms 200
 BALL_LIGHTNING_RADIUS = 1.8  # m, active_skill_base_area_of_effect_radius 18 (used when PoB's radius isn't read)
+# (MECHB76; RESEARCH72 R72-3, research/ball-lightning-lifetime-r72.md) A ball's life is finite ("explode ... after it
+# dissipates"; 0.3.0 "at the end of its travel": HIGH) and a TIME, not a distance: ~2 s, from one 0.4 video of slowed
+# balls dissipating ~1.75-2 s after the cast (LOW: the client files hold no number, the engine's default projectile life).
+# A ball flies from you at the boss `distance` away and reaches it while within 2 x (bolt range + the boss's hit radius)
+# of the boss's centre, so its time in reach is cut where its life ends: from max(0, d - reach) to min(speed x life,
+# d + reach). With the build's default 5 m (conditions.RANGED_DISTANCE) and a 1.8 m bolt the 2 s life (8 m) clears the
+# far edge (7.1 m on a 0.3 m boss): no cut; it bites beyond ~5.9 m. Rows: 1.5 s, 3.0 s, uncapped.
+BALL_LIGHTNING_LIFE = 2.0
+BALL_LIGHTNING_LIFE_ROWS = (1.5, 3.0)
 
 
-def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float,
-                         boss_how: str) -> tuple[list[dict], list[dict]]:
+def ball_reach_seconds(reach: float, speed: float, distance: float | None, life: float | None) -> float:
+    """(MECHB76) Seconds a ball fired at a boss `distance` m away spends within `reach` m (bolt range + boss radius) of
+    its centre: the chord 2 x reach / speed, cut at the ball's `life` (None: uncapped; distance None: the whole chord)."""
+    if speed <= 0 or reach <= 0:
+        return 0.0
+    if distance is None or life is None:
+        return 2 * reach / speed
+    start, end = max(0.0, distance - reach), min(speed * life, distance + reach)
+    return max(0.0, end - start) / speed
+
+
+def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float, boss_how: str,
+                         distance: float | None = None) -> tuple[list[dict], list[dict]]:
     """(MECHB75) Ball Lightning's hits on the boss from its balls' time in reach (above): the main skill's group's
-    hitTimeOverride, and a note."""
+    hitTimeOverride, and a note. `distance`: the boss's distance in metres, for the life cap (MECHB76, R72-3); None:
+    uncapped."""
     if main is None or main.name != BALL_LIGHTNING or main.group is None or (main.stat_set or BALL_LIGHTNING) != BALL_LIGHTNING:
         return [], []
     casts = number(stats.get("Speed"))
@@ -20334,19 +20352,28 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float,
         return [], []
     radius = number(stats.get("AreaOfEffectRadius")) / 10 or BALL_LIGHTNING_RADIUS
     speed = BALL_LIGHTNING_SPEED * (number(stats.get("ProjectileSpeedMod")) or 1.0)
-    reach = 2 * (radius + max(boss_radius, 0.0)) / speed
+    span = radius + max(boss_radius, 0.0)
+    full = ball_reach_seconds(span, speed, None, None)
+    reach = ball_reach_seconds(span, speed, distance, BALL_LIGHTNING_LIFE)
     balls = casts * reach
     if balls <= 0:
         return [], []
     hit_time = BALL_LIGHTNING_HIT / balls
     off = balls * math.pi / 4
+    if distance is None or BALL_LIGHTNING_LIFE is None:
+        life = ("Its life not capped (the boss's distance or the life not read: an overcount where a ball dies "
+                "before crossing).")
+    else:
+        rows = ", ".join(f"{t:g} s x{casts * ball_reach_seconds(span, speed, distance, t):.3f}"
+                         for t in BALL_LIGHTNING_LIFE_ROWS)
+        life = (f"Each ball lives {BALL_LIGHTNING_LIFE:g} s ({speed * BALL_LIGHTNING_LIFE:.1f} m; LOW: one video, "
+                f"RESEARCH72 R72-3) against the boss {distance:g} m away: {reach:.2f} of {full:.2f} s in reach. Rows "
+                f"(balls on the boss): {rows}, uncapped x{casts * full:.3f}.")
     note = {"label": "Ball Lightning: its balls' time on the boss*", "value": f"x{balls:.3f}", "confidence": "MEDIUM-LOW",
             "basis": (f"{casts:.2f} casts a second x {reach:.2f} s in reach (2 x ({radius:.2f} m bolt range + {boss_how}) / "
                       f"{speed:.2f} m/s, the ball aimed through the boss's centre; R70-3a: 4 m/s, a bolt every 0.2 s, each "
                       f"ball its own timer) = {balls:.2f} balls on the boss at once, against PoB's one: {5 * balls:.2f} "
-                      f"hits a second for PoB's 5. Lifetime UNVERIFIED (in neither the game files' tables nor "
-                      f"poe2db), not capped (an overcount where a ball dies before "
-                      f"crossing). Row, an off-centre pass (the mean chord): x{off:.3f}"),
+                      f"hits a second for PoB's 5. " + life + f" Row, an off-centre pass (the mean chord): x{off:.3f}"),
             "play": "Cast Ball Lightning straight through the boss so each ball crosses its whole reach"}
     # (skill-tagged, not group-scoped: a group SkillData doesn't reach PoB's hitTimeOverride on the main skill, MECHB75's
     # check; a second Ball Lightning group would share it: labelled)

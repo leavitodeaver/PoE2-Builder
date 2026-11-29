@@ -4901,9 +4901,12 @@ class Assumptions:
         if main is not None and main.name == models.BALL_LIGHTNING:  # (MECHB75, R70-3a: the balls' time on the boss)
             from builder.search import bosses
             boss = getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
+            # (MECHB76, R72-3: the ball's life cut at the boss's distance: PoB's enemyDistance, else the build's natural)
+            ball_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                           or natural_distance(set(skill_types_of(build.ctx, main.name)), main.name))
             ball_mods, ball_notes = models.ball_lightning_model(
                 main, {**stats, **build.call("stats", fields=["Speed", "AreaOfEffectRadius", "ProjectileSpeedMod"])},
-                *bosses.hit_radius({"_boss": boss}))
+                *bosses.hit_radius({"_boss": boss}), ball_metres)
             squall_mods, squall_notes = squall_mods + ball_mods, squall_notes + ball_notes
         defiler_mods, defiler_notes = (defiler_mods + giant_mods + squall_mods,
                                        defiler_notes + giant_notes + squall_notes)

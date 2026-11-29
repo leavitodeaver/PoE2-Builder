@@ -146,7 +146,7 @@ def test_ball_lightning_hits_the_boss_for_its_balls_time_in_reach():
     balls = 1.5 * 2 * (1.8 + 1.0) / 4.0
     assert mods == [{"kind": "SkillData", "skill": "Ball Lightning", "key": "hitTimeOverride",
                      "value": pytest.approx(0.2 / balls, abs=1e-4)}]
-    assert notes[0]["value"] == f"x{balls:.3f}" and "UNVERIFIED" in notes[0]["basis"]
+    assert notes[0]["value"] == f"x{balls:.3f}" and "not capped" in notes[0]["basis"]  # (no distance: MECHB76)
     faster = models.ball_lightning_model(ball, {**stats, "ProjectileSpeedMod": 2.0}, 1.0, "r")[0][0]["value"]
     assert faster == pytest.approx(0.4 / balls, abs=1e-4)  # (half the time in reach)
     infused = models.Skill(models.BALL_LIGHTNING, group=2, spell=True, stat_set="Fire-Infused")

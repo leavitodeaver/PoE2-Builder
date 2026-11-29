@@ -116,3 +116,27 @@ def test_guided_meteors_land_with_the_chance_the_boss_is_still_inside():
     assert models.added_total(mods) == pytest.approx(full * p, rel=1e-4)
     assert f"x{p:.3f}" in notes[0]["basis"] and "fixed-length" in notes[0]["basis"]
     assert models.added_total(models.guided_meteor_model(texts, 90, 30.0, (0.0, 0.0, "gone"))[0]) == 0
+
+
+def test_ball_lightning_lives_two_seconds_so_a_far_boss_gets_part_of_the_chord():
+    """R72-3 (MECHB76): a ball lives 2.0 s (LOW); fired at a boss d m away it is in reach from max(0, d - reach) to
+    min(speed x life, d + reach). At the default 5 m the 8 m flight clears the far edge (no cut); at 8 m it is cut; rows
+    1.5 / 3.0 s and uncapped in the note."""
+    reach, speed = 1.8 + 0.3, 4.0
+    assert models.ball_reach_seconds(reach, speed, None, None) == pytest.approx(2 * reach / speed)
+    assert models.ball_reach_seconds(reach, speed, 5.0, 2.0) == pytest.approx(2 * reach / speed)
+    assert models.ball_reach_seconds(reach, speed, 7.0, 2.0) == pytest.approx((8.0 - 4.9) / 4.0)
+    assert models.ball_reach_seconds(reach, speed, 12.0, 2.0) == 0.0
+    assert models.ball_reach_seconds(reach, speed, 1.0, 2.0) == pytest.approx((1.0 + reach) / speed)  # (starts inside)
+    ball = models.Skill(models.BALL_LIGHTNING, group=2, spell=True)
+    stats = {"Speed": 1.5, "AreaOfEffectRadius": 18, "ProjectileSpeedMod": 1.0}
+    near = models.ball_lightning_model(ball, stats, 0.3, "the boss's 0.3 m", 5.0)
+    free = models.ball_lightning_model(ball, stats, 0.3, "the boss's 0.3 m")
+    far = models.ball_lightning_model(ball, stats, 0.3, "the boss's 0.3 m", 7.0)
+    assert near[0][0]["value"] == free[0][0]["value"]
+    assert far[0][0]["value"] == pytest.approx(0.2 / (1.5 * 3.1 / 4.0), abs=1e-4)  # (fewer balls on it: a longer hit time)
+    basis = far[1][0]["basis"]
+    assert "R72-3" in basis and "1.5 s x" in basis and "3 s x" in basis and "uncapped x" in basis
+    faster = models.ball_lightning_model(ball, {**stats, "ProjectileSpeedMod": 1.5}, 0.3, "r", 7.0)  # (12 m flight)
+    assert faster[0][0]["value"] == pytest.approx(0.2 / (1.5 * 2 * reach / 6.0), abs=1e-4)
+
