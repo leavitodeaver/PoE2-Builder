@@ -6456,9 +6456,14 @@ class Assumptions:
         side_spend = (side_mana_spend(build) if models.MAELSTROM_ENTRY not in forbidden and any(
             models.MAELSTROM.match(e["text"].strip()) for e in source_lines if e["source"].startswith("item:Flask"))
             else (0.0, ""))  # (MECHC71: SIDE_MANA's note; read only with a Melting Maelstrom equipped)
-        pulse, pulse_notes = (models.maelstrom_model(source_lines, stats, side=side_spend)
+        # (MECHC73, A43-10) the fight distance: beyond the pulses' 3 metres they hit nothing
+        units = models.number(build.call("getConfig")["input"].get("enemyDistance")) if any(
+            models.MAELSTROM.match(e["text"].strip()) for e in source_lines) else 0.0
+        metres = units / 10 if units > 0 else None
+        pulse, pulse_notes = (models.maelstrom_model(source_lines, stats, side=side_spend, metres=metres)
                               if models.MAELSTROM_ENTRY not in forbidden else (0.0, []))
-        hand_mods += models.maelstrom_inputs(source_lines, pulse, side=side_spend[0]) if pulse_notes else []
+        hand_mods += (models.maelstrom_inputs(source_lines, pulse, side=side_spend[0], metres=metres)
+                      if pulse_notes else [])
         hunt, hunt_mods, hunt_notes = eternal_hunt(build, main)  # (MECHB20: the Azmerian Wolf's Command, an added source)
         hand_mods, hand_notes = hand_mods + hunt_mods, hand_notes + hunt_notes
         raven, raven_mods, raven_notes = mist_raven(build, main)  # (MECHB44: the Mist Raven's Command, an added source)

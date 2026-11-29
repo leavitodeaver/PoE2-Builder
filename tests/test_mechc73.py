@@ -28,3 +28,20 @@ def test_uhtreds_rite_elsewhere_counts_only_in_a_full_dps_group():
     assert flasks.support_flask_texts(side, 1) == []
     side[1]["fullDPS"] = True
     assert len(flasks.support_flask_texts(side, 1)) == 1
+
+
+def lines(text):
+    return [{"text": text, "source": "item:Flask 2"}]
+
+
+def test_maelstrom_pulses_reach_three_metres():
+    stats = {"ManaPerSecondCost": 100.0}
+    near, notes = models.maelstrom_model(lines(MAELSTROM), stats, metres=2.0)
+    assert near == 100.0 and "within the pulses' 3 metres" in notes[0]["basis"]
+    assert models.maelstrom_model(lines(MAELSTROM), stats, metres=3.0)[0] == 100.0
+    far, notes = models.maelstrom_model(lines(MAELSTROM), stats, metres=5.0)
+    assert far == 0.0 and notes and "hit nothing" in notes[0]["basis"]
+    assert models.maelstrom_inputs(lines(MAELSTROM), far, metres=5.0) == []
+    assert models.maelstrom_inputs(lines(MAELSTROM), near, metres=2.0)
+    unset, notes = models.maelstrom_model(lines(MAELSTROM), stats)  # (no distance: within, said)
+    assert unset == 100.0 and "No fight distance set" in notes[0]["basis"]
