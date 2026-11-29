@@ -45,3 +45,17 @@ def test_maelstrom_pulses_reach_three_metres():
     assert models.maelstrom_inputs(lines(MAELSTROM), near, metres=2.0)
     unset, notes = models.maelstrom_model(lines(MAELSTROM), stats)  # (no distance: within, said)
     assert unset == 100.0 and "No fight distance set" in notes[0]["basis"]
+
+
+def test_alchemists_boon_alternate_quality_counts_with_advanced_thaumaturgy():
+    groups = [group(1, [("Spark", False)]), group(2, [("Alchemist's Boon", False)])]
+    groups[1]["gems"][0]["quality"] = 20
+    assert flasks.support_flask_texts(groups, 1) == []  # (no Advanced Thaumaturgy: no alternate quality)
+    texts = flasks.support_flask_texts(groups, 1, alt_quality=True)
+    assert texts == ["Alchemist's Boon (Advanced Thaumaturgy): 20% increased Attack Speed during effect of any Life Flask",
+                     "Alchemist's Boon (Advanced Thaumaturgy): 20% increased Cast Speed during effect of any Mana Flask"]
+    slots = {"Flask 1": ("Ultimate Life Flask", "Ultimate Life Flask", LIFE),
+             "Flask 2": ("Ultimate Mana Flask", "Ultimate Mana Flask", LIFE)}
+    assert [r["slot"] for r in flasks.damage_flasks(slots, texts, main_types={"Spell"})] == ["Flask 2"]
+    assert [r["slot"] for r in flasks.damage_flasks(slots, texts, main_types={"Attack"})] == ["Flask 1"]
+    assert flasks.ALT_QUALITY_LINE.match("Gem Quality grants Socketed Skills an additional effect")

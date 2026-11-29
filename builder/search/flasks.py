@@ -1838,26 +1838,47 @@ DAMAGE_FLASKS_FIELD = "damageFlasks"  # (the result facts' name SEARCH44 reads: 
 # gem_stat_descriptions: "Supported Skills deal {0}% more damage during effect of any Life [Flask]"; PoB applies it:
 # Data/Skills/other.lua, Damage MORE on Condition UsingLifeFlask). The rest are charge gain, recovery, throws, or a flask's
 # charges consumed on skill use (Ambrosia, Concoct: drained by the skill, not a drink: no press); its Mana-flask stat is
-# Mana Cost Efficiency (NOT_DAMAGE_WORDS). Alchemist's Boon's attack / cast speed during a Life / Mana flask are ALTERNATE
-# quality stats (GrantedEffectQualityStats.AltStats), not read here (alternate quality in 0.5: MECHC73's item 5,
-# UNVERIFIED). Second source: patch notes 0.5.0 "New Lineage Support: Uhtred's Rite" (--history "Uhtred": no later change
-# to it); PoB v0.23.1 other.lua carries the same stat set.)
+# Mana Cost Efficiency (NOT_DAMAGE_WORDS). Second source: patch notes 0.5.0 "New Lineage Support: Uhtred's Rite"
+# (--history "Uhtred": no later change to it); PoB v0.23.1 other.lua carries the same stat set.)
+# ALTERNATE gem quality is live in 0.5 through the Gemling Legionnaire notable Advanced Thaumaturgy ("Gem Quality grants
+# Socketed Skills an additional effect", ascendancy_gemling_enable_thaumaturgy_quality_stats; PoB: GemlingQuality ->
+# env.useAltGemQualityStats) (checked: game 26650308 Stats ids holding thaumaturgy / alternate_quality / quality_stats and
+# their PassiveSkills / Mods users: the notable AscendancyMercenary3Notable4 alone carries that stat (the other ids are
+# Heist, item drops and the Thaumaturgy rotation unique); patch notes 0.5.0 "now grants Gem Quality grants Socketed Skills
+# an additional effect. All gems in the game now have an additional quality stat", fixes to it to 0.5.5). Among the
+# AltStats (all 429 GrantedEffectQualityStats rows carry one) the flask-gated ones are Alchemist's Boon's (its Persistent
+# Aura): alchemists_boon_attack_speed_granted_+%_during_life_flask / ..._cast_speed_granted_+%_during_mana_flask, 1 a
+# quality point each (AltStatValuesPermille 1000; PoB act_dex.lua: Speed INC on UsingLifeFlask / UsingManaFlask).
 SUPPORT_FLASK_DAMAGE = {  # support gem -> its line (the game's text, its constant value)
     "Uhtred's Rite": "Supported Skills deal 20% more damage during effect of any Life Flask",
 }
+ALT_QUALITY_LINE = re.compile(r"^Gem Quality grants Socketed Skills an additional effect$", re.I)
+ALT_QUALITY_FLASK = {  # active gem -> its alternate-quality lines, "{q}" its quality (1 a point)
+    "Alchemist's Boon": ("{q}% increased Attack Speed during effect of any Life Flask",
+                         "{q}% increased Cast Speed during effect of any Mana Flask"),
+}
 
 
-def support_flask_texts(groups: list[dict], main_index: int | None) -> list[str]:
+def support_flask_texts(groups: list[dict], main_index: int | None, alt_quality: bool = False) -> list[str]:
     """The SUPPORT_FLASK_DAMAGE lines of the supports socketed, enabled, in an enabled group whose damage the headline
     counts (the main skill's group, or a Full DPS group). Labelled: a Full DPS side skill's share isn't weighed here (the
-    slot's measured loss, where weigh_uptimes measured it, decides as for any line)."""
+    slot's measured loss, where weigh_uptimes measured it, decides as for any line). With `alt_quality` (Advanced
+    Thaumaturgy allocated: ALT_QUALITY_LINE among the build's lines) also ALT_QUALITY_FLASK's lines of an enabled gem with
+    quality in any enabled group (a Persistent Aura on the player: its group's damage doesn't matter)."""
     texts = []
     for group in groups or []:
-        if group.get("enabled") is False or not (group.get("index") == main_index or group.get("fullDPS")):
+        if group.get("enabled") is False:
             continue
+        counted = group.get("index") == main_index or group.get("fullDPS")
         for gem in group.get("gems") or []:
-            if gem.get("support") and gem.get("enabled", True) and gem.get("name") in SUPPORT_FLASK_DAMAGE:
-                texts.append(f"{gem['name']}: {SUPPORT_FLASK_DAMAGE[gem['name']]}")
+            name = gem.get("name")
+            if not gem.get("enabled", True):
+                continue
+            if counted and gem.get("support") and name in SUPPORT_FLASK_DAMAGE:
+                texts.append(f"{name}: {SUPPORT_FLASK_DAMAGE[name]}")
+            quality = int(float(gem.get("quality") or 0))
+            if alt_quality and not gem.get("support") and name in ALT_QUALITY_FLASK and quality > 0:
+                texts += [f"{name} (Advanced Thaumaturgy): {line.format(q=quality)}" for line in ALT_QUALITY_FLASK[name]]
     return list(dict.fromkeys(texts))
 
 
@@ -1957,6 +1978,8 @@ def damage_flasks_of(search) -> list[dict]:
     main = getattr(getattr(search, "conditions", None), "main_skill", None)
     types = set(skill_types_of(getattr(build, "ctx", None), main)) or None
     group = build.main_group()  # (MECHC73, A43-1: the supports' own flask lines, support_flask_texts)
-    texts = _texts(build) + support_flask_texts(build.groups(), group.get("index") if group else None)
+    lines = _texts(build)
+    texts = lines + support_flask_texts(build.groups(), group.get("index") if group else None,
+                                        any(ALT_QUALITY_LINE.match(text.strip()) for text in lines))
     return damage_flasks(slots, texts, getattr(gear, "charges", None), measured,
                          getattr(build.objective, "added_parts", {}) or {}, types)
