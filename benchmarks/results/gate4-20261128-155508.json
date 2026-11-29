@@ -1,0 +1,173 @@
+{
+ "seconds": 610.0,
+ "cpu_clock": true,
+ "work_clock": true,
+ "seed_base": 1,
+ "hash_seed": "1",
+ "commit": "275fed1d",
+ "boss": "Pinnacle (worst case): {'enemyFireResist': 45, 'enemyColdResist': 45, 'enemyLightningResist': 45, 'enemyChaosResist': 25, 'enemySpeed': 510, 'cullingStrikeUniqueThreshold': 4.6086, 'enemyPhysicalDamage': 1074, 'enemyFireDamage': 1282, 'enemyColdDamage': 0, 'enemyLightningDamage': 0, 'enemyChaosDamage': 0, 'enemyArmour': 9675, 'enemyEvasion': 1317, 'enemyLightningPen': 0, 'enemyColdPen': 0, 'enemyFirePen': 0}",
+ "verdict": "fair",
+ "priced_on": "Forbidden Rites",
+ "price_warnings": [],
+ "rows": [
+  {
+   "name": "2b75d",
+   "skeleton": null,
+   "dps": 0.0,
+   "reference_dps": 152739.09244892452,
+   "ratio": 0.0,
+   "verdict": "fair",
+   "passed": false,
+   "reference_dps_toggled": 208169.0641814214,
+   "ratio_toggled": 0.0,
+   "feasible": false,
+   "failing": [],
+   "request": {
+    "schema_version": 1,
+    "name": "gate 4: 2b75d",
+    "notes": "",
+    "league": null,
+    "hardcore": false,
+    "level": 94,
+    "extra_passive_points": 0,
+    "extra_weapon_set_points": 0,
+    "class_name": "Druid",
+    "ascendancies": [
+     "Oracle"
+    ],
+    "main_skill": "Resonating Shield",
+    "max_buttons": null,
+    "require": {
+     "skills": [],
+     "supports": [],
+     "passives": [
+      "Chaos Inoculation"
+     ],
+     "uniques": [],
+     "item_classes": [],
+     "augments": [],
+     "mechanics": []
+    },
+    "forbid": {
+     "skills": [],
+     "supports": [],
+     "passives": [],
+     "uniques": [],
+     "item_classes": [],
+     "augments": [],
+     "mechanics": []
+    },
+    "weapon_type": "One Hand Mace",
+    "weapon_unique": null,
+    "owned_uniques": [],
+    "owned_items": [],
+    "offhand": "shield",
+    "weapon_swap": "may",
+    "defence": "any",
+    "floors": {
+     "life": null,
+     "energy_shield": 3168,
+     "life_es": null,
+     "mana": null,
+     "ward": null,
+     "max_hit": {
+      "physical": 3580
+     },
+     "resists": {
+      "fire": 75,
+      "cold": 75,
+      "lightning": 75,
+      "chaos": 16
+     },
+     "block": null,
+     "evade": null,
+     "spare_spirit": null,
+     "recovery": null,
+     "movement_speed": 25,
+     "survive_boss_hits": true
+    },
+    "budget": {
+     "divines": null,
+     "gear_tier": "endgame",
+     "ssf": false
+    },
+    "objective": "boss",
+    "boss": null,
+    "dps_gate": null,
+    "preview_1_0": false,
+    "allow_exploits": true,
+    "forbid_ledger_entries": [],
+    "seed_code": null,
+    "effort_minutes": 10,
+    "focus": null,
+    "origin": null
+   },
+   "code": null,
+   "play_guide": null,
+   "evaluations": 0,
+   "wall_seconds": 43.5,
+   "workers": 3,
+   "checks": null,
+   "reapply_drift": null,
+   "open_sockets": null,
+   "final_regrow": null,
+   "illegal_rares": 0,
+   "rare_findings": [],
+   "reference_dps_fair": 152739.09244892452,
+   "ratio_fair": 0.0,
+   "reference_fair_short": [
+    "Passive points over the level's budget",
+    "Spirit"
+   ],
+   "reference_fair_conditions": [
+    "conditionAtCloseRange",
+    "conditionBeenHitRecently",
+    "conditionCritRecently",
+    "conditionEnemyCursed",
+    "conditionEnemyIgnited",
+    "conditionEnemyShocked",
+    "conditionHaveEnergyShield",
+    "conditionHitMeleeRecently",
+    "conditionIgnitedEnemyRecently",
+    "conditionShockEffect",
+    "conditionShockedEnemyRecently",
+    "conditionSkillCritRecently",
+    "conditionUsedSkillRecently",
+    "enemyDistance",
+    "multiplierRage",
+    "scavengedPlatingStacks"
+   ],
+   "floors_from": "fair",
+   "reference_pob_floors": {
+    "energy_shield": 3168,
+    "max_hit": {
+     "physical": 3962
+    },
+    "resists": {
+     "fire": 75,
+     "cold": 75,
+     "lightning": 75,
+     "chaos": 16
+    },
+    "movement_speed": 25,
+    "survive_boss_hits": true
+   },
+   "reference_default_floors": {
+    "met": true,
+    "missed": [],
+    "note": "the reference meets the default floors: the ratio compares like with like"
+   },
+   "reference_dps_legal": 146102.71577156172,
+   "ratio_legal": 0.0,
+   "reference_legal_broken": [
+    "Passive points over the level's budget",
+    "Spirit"
+   ],
+   "reference_legal_changes": [
+    "3 passive(s) over the level's points removed (the weakest branches)",
+    "Cast on Critical switched off (Spirit)"
+   ],
+   "reference_legal_short": []
+  }
+ ]
+}
