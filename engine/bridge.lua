@@ -2731,6 +2731,43 @@ end
 -- Eruption at 44.2). The flag is added only where PoB lacks it and recorded on the set (bridgeAddedFlags); setRates gives
 -- the set's DPS without it too (TotalDPSWithoutAdded), for models.set_flag_model's "not melee" row. (No new main-chunk
 -- locals: bridge.lua's main function is at Lua's 200-local limit.)
+-- A support's BUFF seconds kept off every skill's duration (MECH-B, MECHB76; AUDIT42 A42-39, a PoB OVERCOUNT). PoB maps
+-- Ice Bite I / II's support_ice_bite_base_buff_duration (sup_int.lua) and Innervate's buff duration (sup_dex.lua) as
+-- mod("Duration", "BASE", ..., GlobalEffect Buff) with no effectName: CalcActiveSkill (1053-1100) moves a GlobalEffect
+-- mod into a buff named after the ACTIVE skill and CalcPerform merges it into the player's modDB, so while the condition
+-- holds (Frozen recently, killed a Shocked enemy) EVERY skill's base duration gets the buff's +5 / +6 s (CalcOffence 454 /
+-- 2008: b16's Tornado Shot, which no Ice Bite supports, 12.18 -> 17.03 s, POE2T9159). The game gives those seconds to the
+-- buff only (gem_stat_descriptions, game 26650308: "Gain {0}% of Damage as Cold Damage for {1} seconds on Freezing an
+-- enemy with Supported Skills"; Innervate's the same "for {1} seconds on killing a Shocked enemy"). Each such mod (a support's statMap mod Duration / PrimaryDuration
+-- BASE carrying a GlobalEffect Buff tag: found by that meaning, not by id; checked: these three are all PoB 0.23 has,
+-- grep over Data/Skills and SkillStatMap) becomes SupportBuffDuration BASE without the GlobalEffect tag: it stays on the
+-- supported skill's own mod list, where useRates reads it (buffDuration), and no PoB calculation reads that name. The
+-- mod tables are changed in place (the bridge's skill copies share them). Field, not a main-chunk local (the 200 limit).
+function bridge.installSupportBuffDurations()
+	if not (data and data.skills) then
+		return
+	end
+	for _, skill in pairs(data.skills) do
+		if skill.support then
+			for _, set in pairs(skill.statSets or { }) do
+				for _, entry in pairs(set.statMap or { }) do
+					for _, m in ipairs(type(entry) == "table" and entry or { }) do
+						if type(m) == "table" and m.type == "BASE" and (m.name == "Duration" or m.name == "PrimaryDuration") then
+							for k = #m, 1, -1 do
+								local tag = m[k]
+								if type(tag) == "table" and tag.type == "GlobalEffect" and tag.effectType == "Buff" then
+									table.remove(m, k)
+									m.name = "SupportBuffDuration"
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
 local ATTACK_SET_FLAGS = { TriggeredFistOfKalguurPlayer = { attack = true, area = true, melee = true } }
 local function installAttackSetFlags()
 	if not (data and data.skills) then
@@ -3320,6 +3357,7 @@ local function installDerived()
 	installCannotChill()
 	installArcticArmourBurst()
 	installAreaDamageFlag()
+	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
 	installAttackSetFlags()
 	installBossSlow()
@@ -5867,34 +5905,23 @@ function bridge.useRates(args)
 		end
 		if skill and pcall(calcs.perform, env, true) then
 			local output = env.player.output
-			-- (MECHB75, probe POE2T9158 on b16: "BASE Duration 6 from Skill:SupportIceBitePlayerTwo") PoB maps a support's
-			-- BUFF duration onto the supported skill's Duration (Ice Bite I / II's support_ice_bite_base_buff_duration,
-			-- Innervate's: mod("Duration", "BASE", ..., GlobalEffect Buff), sup_int / sup_dex), so a skill with no
-			-- duration of its own read as one kept up once per 6 s (Bow Shot, Tornado Shot's Impact). Where every BASE
-			-- duration it has is such a support buff's, the row's duration is nil and the buff's is buffDuration. With a
-			-- base of its own too (Tornado Shot's Tornado set: 12.18 s read 17.03 s with Ice Bite II's 6 s, POE2T9159),
-			-- the duration is its own base's part (the modifiers scale both bases alike) and buffDuration the buff's
-			local buffDuration, buffFrom, ownDuration = nil, nil, nil
-			if output.Duration and skill.skillModList then
-				local own, buff = skill.skillData and tonumber(skill.skillData.duration) or 0, 0
-				for _, row in ipairs(skill.skillModList:Tabulate("BASE", skill.skillCfg, "Duration", "PrimaryDuration")) do
-					local m, isBuff = row.mod, false
-					for _, tag in ipairs(m) do
-						if tag.type == "GlobalEffect" and tag.effectType == "Buff" then
-							isBuff = true
-						end
-					end
-					local id = type(m.source) == "string" and m.source:match("^Skill:(.+)$")
+			-- (MECHB75, probe POE2T9158 on b16: "BASE Duration 6 from Skill:SupportIceBitePlayerTwo"; MECHB76, A42-39) a
+			-- support's BUFF seconds (Ice Bite I / II's, Innervate's) are SupportBuffDuration on the supported skill's own
+			-- mod list since bridge.installSupportBuffDurations (PoB had put them on every skill's Duration: Bow Shot, with
+			-- no duration of its own, read as kept up once per 6 s). The row's duration is the skill's own (PoB's
+			-- Duration); the buff's is buffDuration: its base x the skill's DurationMod (the support adds the Duration
+			-- type and PoB scaled it so, R43-9, MEDIUM), from buffDurationFrom
+			local buffDuration, buffFrom = nil, nil
+			if skill.skillModList then
+				local buff = 0
+				for _, row in ipairs(skill.skillModList:Tabulate("BASE", skill.skillCfg, "SupportBuffDuration")) do
+					local id = type(row.mod.source) == "string" and row.mod.source:match("^Skill:(.+)$")
 					local granted = id and data.skills[id]
-					if isBuff and granted and granted.support then
-						buff, buffFrom = buff + (tonumber(row.value) or 0), granted.name
-					else
-						own = own + (tonumber(row.value) or 0)
-					end
+					buff = buff + (tonumber(row.value) or 0)
+					buffFrom = granted and granted.name or buffFrom
 				end
 				if buff > 0 then
-					buffDuration = output.Duration * buff / (buff + math.max(own, 0))
-					ownDuration = own > 0 and output.Duration * own / (buff + own) or false
+					buffDuration = buff * math.max(tonumber(output.DurationMod) or 1, 0)
 				end
 			end
 			rates[#rates + 1] = {
@@ -5915,9 +5942,8 @@ function bridge.useRates(args)
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
-				duration = (ownDuration == nil and output.Duration and jsonNumber(output.Duration))
-					or (ownDuration and jsonNumber(ownDuration)) or nil,
-				buffDuration = buffDuration and jsonNumber(buffDuration) or nil,  -- (MECHB75, above)
+				duration = output.Duration and jsonNumber(output.Duration) or nil,
+				buffDuration = buffDuration and jsonNumber(buffDuration) or nil,  -- (MECHB75 / MECHB76, above)
 				buffDurationFrom = buffDuration and buffFrom or nil,
 				-- (MECHC51, R44-5) the skill's Skill Effect Duration multiplier (CalcOffence's DurationMod), for a
 				-- duration the skill's own data doesn't carry (Charged Staff's 6 s a Power Charge)
