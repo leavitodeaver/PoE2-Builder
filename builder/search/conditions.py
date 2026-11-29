@@ -2833,12 +2833,15 @@ CHARGE_LAPSE = os.environ.get("POE2_CHARGE_LAPSE", "1") != "0"
 WORST_LAPSE = os.environ.get("POE2_WORST_LAPSE", "1") != "0"
 GATE_LAPSE = os.environ.get("POE2_GATE_LAPSE", "1") != "0"
 LAPSE_EVERY = {"Zarokh, the Temporal": (50.0, 70.0)}  # s of fight per event (the table's "about once per 50-70 s")
-# (MECHC72; AUDIT42 A42-2, RESEARCH70 R70-6) the King in the Mists' Wildwood Maze holds level-80 cultists since 0.5.3
-# (the hotfix removed only their drops and experience; on-kill effects very likely count there): hits and kills on them
-# may keep charges up through the maze, so the lapse against it reads LOW (said) until MECH-B's maze model gives its
-# own field (pending); the full lapse stays the headline (the harm at its worst), the boss never leaving its row.
-LAPSE_LOW = {"The King in the Mists": ("LOW: the maze holds level-80 cultists since 0.5.3 (R70-6, A42-2); hitting and "
-                                       "killing them may keep charges up there (UNVERIFIED for flask charges)")}
+# (MECHC72; AUDIT42 A42-2, RESEARCH70 R70-6 / R70-13) the King in the Mists' Wildwood Maze holds level-80 cultists since
+# 0.5.3 (the hotfix removed only their drops and experience; on-kill effects very likely count there, R70-6). MECH-B's
+# maze reading (bosses.GATES["The King in the Mists"], MECHB74's 706c8a20, from R70-13, MEDIUM): escape is the goal,
+# players head for the exit and fight only when forced, a strong build killing the cultists in its path without
+# stopping: few kills, mostly running, so on-kill gains in the maze are small and not read. So the full lapse stays the
+# headline (charges kept up only by those few kills), labelled LOW-MEDIUM; the boss never leaving is its row.
+LAPSE_LOW = {"The King in the Mists": ("LOW-MEDIUM: the maze holds level-80 cultists since 0.5.3 (R70-6), but players "
+                                       "run for the exit and kill only those in their path (R70-13, MECH-B's maze "
+                                       "reading): few kills, so on-kill charges mostly lapse there too")}
 
 
 def lapse_events(name: str) -> tuple[tuple[tuple[float | None, str], ...], tuple[float, float] | None, str]:

@@ -97,6 +97,20 @@ def test_the_kings_maze_lapse_reads_low():
     from builder.search import conditions
 
     king, how = conditions.charge_lapse({"_boss": "The King in the Mists", "_fight_on": 30.0}, 3.0, 1.5, 15.0)
-    assert king == pytest.approx(3.0 - 3.0 * 3.0 / (2 * 1.5) / 30.0) and "R70-6" in how and "LOW" in how
+    assert king == pytest.approx(3.0 - 3.0 * 3.0 / (2 * 1.5) / 30.0) and "R70-6" in how and "R70-13" in how and "LOW-MEDIUM" in how
     arb, how = conditions.charge_lapse({"_boss": "Arbiter of Ash", "_fight_on": 30.0}, 3.0, 1.5, 8.0)
     assert "MEDIUM-LOW" in how and "R70-6" not in how
+
+
+def test_a_combos_hits_a_use_count_every_step():
+    """MECHC72 (the manager 28 Nov, an UNDERCOUNT): the combo's Strikes a use average over its steps, not its distinct
+    labels (Ice Strike 2/3 -> 1, Tempest Flurry 1.25 -> 1.5, Shred 0.667 -> 7/6, Primal Strikes 2/3 -> 1)."""
+    for name, want in (("Ice Strike", 1.0), ("Tempest Flurry", 1.5), ("Shred", 7 / 6), ("Primal Strikes", 1.0)):
+        assert models.hits_a_use(name, models.COMBO_SEQUENCES[name]) == pytest.approx(want), name
+    sets = [{"label": "Normal Strikes", "TotalDPS": 100.0, "Speed": 2.0}, {"label": "Third Strike", "TotalDPS": 40.0, "Speed": 1.0},
+            {"label": "Fourth Strike", "TotalDPS": 200.0, "Speed": 1.0}]
+    (mod,), _ = models.combo_sequence_model("Tempest Flurry", "Fourth Strike", sets)
+    assert mod[models.HIT_CUT_PER_USE] == pytest.approx(1.5)
+    sets = [{"label": "Normal Strikes", "TotalDPS": 100.0, "Speed": 2.0}, {"label": "Third Strike", "TotalDPS": 150.0, "Speed": 1.0}]
+    (mod,), _ = models.combo_sequence_model("Ice Strike", "Normal Strikes", sets)
+    assert mod[models.HIT_CUT_PER_USE] == pytest.approx(1.0)

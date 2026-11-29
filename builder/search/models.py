@@ -7769,6 +7769,22 @@ COMBO_ENTRY = "model-gem11-combo-strike-sequence"
 COMBO_STRIKES: dict[tuple[str, str], int] = {("Tempest Flurry", "Third Strike"): 3, ("Shred", "Final Strike"): 2}
 
 
+def hits_a_use(main: str | None, steps: tuple[str, ...]) -> float:
+    """(MECHC72; the manager 28 Nov, from MECHC72's POE2T5321 find, an UNDERCOUNT) a combo's Strikes a use over its whole
+    sequence: each STEP's Strikes (COMBO_STRIKES, else 1), summed over the steps and divided by their number, so a step
+    used twice counts twice. Before: the sum over the DISTINCT step labels over the steps (Ice Strike 2 / 3, Tempest Flurry
+    5 / 4, Shred 4 / 6, Primal Strikes 2 / 3), which cut the hit readers' hits a use on every combo main skill. Now Ice
+    Strike (1 + 1 + 1) / 3 = 1, Tempest Flurry (1 + 1 + 3 + 1) / 4 = 1.5, Shred (1 + 1 + 1 + 1 + 1 + 2) / 6 = 7 / 6, Primal
+    Strikes (1 + 1 + 1) / 3 = 1 (checked: ActiveSkills descriptions, game 26650308: Tempest Flurry "the third use
+    [Strike|Strikes] three times", Shred "the final [Attack] [Strike|Strikes] twice", Ice Strike and Primal Strikes one
+    Strike a use; their GrantedEffectStatSets (IceStrike* / TempestFlurry* / WolfShred* / PrimalStrikes*Player) hold no
+    strike-count or repeat stat, only the animation-combo indexes, speeds and is_final_strike; KeywordPopups Strike /
+    FinalStrike name no count)."""
+    if not steps:
+        return 1.0
+    return sum(COMBO_STRIKES.get((main or "", label), 1) for label in steps) / len(steps)
+
+
 def combo_sequence_model(main: str | None, scored: str | None, sets: list[dict],
                          forbidden: set[str] = frozenset(), shocked: float | None = None,
                          shock_how: str = "", radius: float = DEFAULT_BOSS_RADIUS) -> tuple[list[dict], list[dict]]:
@@ -7806,7 +7822,7 @@ def combo_sequence_model(main: str | None, scored: str | None, sets: list[dict],
     # (the combo's Strikes a second over PoB's uses of its scored set)
     uses = len(steps) / seconds / rows[scored][1] if rows[scored][1] > 0 else 1.0  # (uses a second: time)
     return [with_per_use(with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main), uses),
-                         sum(strikes.values()) / len(steps))], [note]  # (Strikes a use)
+                         hits_a_use(main, steps))], [note]  # (Strikes a use: hits_a_use, MECHC72)
 
 
 def primal_spirits(rows: dict, shocked: float | None, how: str = "",
@@ -32376,7 +32392,7 @@ def finality_model(main: str | None, scored: str | None, sets: list[dict], share
         seconds = sum(1 / speed[label] for label in steps)
         base = sum(dps[label] / speed[label] * strikes[label] for label in steps) / seconds
         base_uses = len(steps) / seconds
-        base_strikes = sum(strikes[label] for label in steps) / len(steps)  # (per step, not per distinct label)
+        base_strikes = hits_a_use(main, steps)  # (per step, not per distinct label)
     crit = number(rows[final].get("critIncDPS"))
     final_dps = (crit if crit > 0 else dps[final]) * strikes[final]
     factor = (1 - share) + share * final_dps / base
