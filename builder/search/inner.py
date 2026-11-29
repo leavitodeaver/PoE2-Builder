@@ -280,6 +280,12 @@ RESULT_FIELDS = sorted(set(FACT_FIELDS) | set(SUSTAIN_FIELDS) | set(MODEL_FIELDS
                        | set(RECOVERY_INPUTS) | {
     "TotalDPS", "TotalDotDPS", "Spirit", "TotalEHP", "Speed", "CritChance", "HitChance",
 })
+# (SEARCH48, Search.flask_recovery_need) PoB's fields the sustain and boss-recovery readings use, read with a flask slot
+# off; and the search's own recovery from each pool's flask, taken off with it (gear.recovery_stats' pseudo-stats, and
+# Assumptions' "Life Recovery from Flasks also applies to Energy Shield", which comes from the Life flask)
+FLASK_NEED_FIELDS = tuple(sorted(set(SUSTAIN_FIELDS) | set(RECOVERY_INPUTS)))
+FLASK_OWN_RECOVERY = {"Life": (flasks.RECOVERY_FIELDS["Life"], "EnergyShieldFlaskRecovery"),
+                      "Mana": (flasks.RECOVERY_FIELDS["Mana"],)}
 
 
 class Search:
@@ -1328,7 +1334,41 @@ class Search:
         drink adds damage, for the button count (gems.damage_flask_buttons). Empty with no equipment yet."""
         if getattr(self.build, "equipped", None) is None:
             return []
-        return flasks.damage_flasks_of(self)
+        # (SEARCH48; THE USER 29 Nov ~05:05, "Free if needed anyway": gems.flask_recovery_need) a row drunk anyway for
+        # its recovery is marked free ("counts" False, "free": why)
+        out = []
+        for row in flasks.damage_flasks_of(self):
+            if row.get("counts") is not False and row.get("slot") and gems_module.drunk_for_build_lines(row):
+                need = self.flask_recovery_need(row["slot"])
+                if need:
+                    row = {**row, "counts": False, "free": need}
+            out.append(row)
+        return out
+
+    def flask_recovery_need(self, slot: str) -> str | None:
+        """(SEARCH48) Why the build needs this flask slot's recovery anyway (gems.flask_recovery_need), from one what-if
+        with the slot off (its PoB recovery gone) and the search's own recovery of that flask taken off too
+        (FLASK_OWN_RECOVERY); cached on the stats it reads. None: not needed, or nothing to read."""
+        build = self.build
+        option = (getattr(build, "equipped", None) or {}).get(slot)
+        stats = getattr(build, "stats", None)
+        pool = flasks.slot_pool(slot)
+        if option is None or not stats or pool is None:
+            return None
+        request = getattr(getattr(build, "ctx", None), "request", None)
+        floor = getattr(getattr(request, "floors", None), "recovery", None)
+        own = FLASK_OWN_RECOVERY.get(pool, ())
+        key = (slot, option.raw, floor, tuple(number(stats.get(f)) for f in (*FLASK_NEED_FIELDS, *own)))
+        cache = self.__dict__.setdefault("_flask_need", {})
+        if key in cache:
+            return cache[key]
+        if len(cache) > 256:
+            cache.clear()
+        result = build.call("itemDeltas", cases=[{"slot": slot, "raw": option.raw, "active": False}],
+                            fields=list(FLASK_NEED_FIELDS))["results"][0] or {}
+        off = {**stats, **{k: v for k, v in result.items() if v is not None}, **{f: 0.0 for f in own}}
+        cache[key] = need = gems_module.flask_recovery_need(stats, off, floor)
+        return need
 
     def fit_buttons(self) -> bool:
         """THE USER (14 Nov, "Count it if used"): an item-granted skill the build presses counts toward the button cap; one
@@ -1386,7 +1426,9 @@ class Search:
             # the Maelstrom slots
             # (read through the hook the button count uses, so what may be dropped is what was counted)
             rows_of = getattr(self.gems, "damage_flask_rows", None)
-            listed = [row["slot"] for row in rows_of() if row.get("slot")] if damage_flasks and callable(rows_of) else []
+            # (SEARCH48: a flask drunk anyway for its recovery is free: switching it off frees no button)
+            listed = ([row["slot"] for row in rows_of() if row.get("slot") and row.get("counts") is not False]
+                      if damage_flasks and callable(rows_of) else [])
             for slot in dict.fromkeys([*self.gear.damage_flask_slots(), *listed]) if damage_flasks else ():
                 out.append((f"{slot} off (button cap)", lambda s=slot: self.gear.cap_flask(s, True),
                             lambda s=slot: self.gear.cap_flask(s, False)))
@@ -3174,6 +3216,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
     # (SEARCH44, THE USER 27 Nov) and the flasks it drinks for their damage (Melting Maelstrom's pulses): buttons too
     facts["damageFlasks"] = gems_module.damage_flask_names(search.gems, search.assumptions)  # (SEARCH47: MECHC71's list too)
+    # (SEARCH48; THE USER 29 Nov, "Free if needed anyway") a damage flask drunk anyway for its recovery: free, said why
+    for row in search.damage_flask_rows():
+        if row.get("free"):
+            search.play_notes[f"flaskFree:{row['slot']}"] = {
+                "label": f"{row['name']}: drunk for its recovery anyway, so not a button",
+                "value": "free", "basis": f"{row['free']}; its damage comes along: {', '.join(row.get('why') or ())} "
+                                          "(MEDIUM: read at the fight's steady rates)", "confidence": "modelled"}
     # Life / Mana recovery from kills, Remnants, charms and events (MECHC12), flask recovery, for the sustain and
     # recovery checks, and the request's boss (boss_hits.boss_name)
     facts["stats"].update(build.added_stats())

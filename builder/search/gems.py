@@ -317,10 +317,59 @@ def damage_flask_buttons(mods: list[dict] | None, rows: list[dict] | None = None
         dps = row.get("dps")
         if not row.get("name") or row["name"] in modelled or (isinstance(dps, (int, float)) and dps <= 0):
             continue
+        if row.get("counts") is False:
+            continue  # (SEARCH48: drunk anyway for its recovery, flask_recovery_need: free)
         name = DAMAGE_FLASK_PREFIX + str(row["name"])
         if name not in names:
             names.append(name)
     return names
+
+
+# (SEARCH48; THE USER, 29 Nov ~05:05, card "Free if needed anyway": "a flask drunk anyway for recovery is free even if it
+# turns on a damage line; it counts only when drunk for the damage") A damage flask whose damage is a build line its
+# drink switches on ("during any Flask Effect": damage_flasks_of's "turns on '...'" reasons) is free when the build's own
+# recovery rows need its recovery: with the flask's slot off (its recovery gone, PoB's and ours), either
+#  - a pool's skill costs are no longer fully paid by the build's other recovery (objective.SUSTAIN_POOLS' share below
+#    RECOVERY_NEED_SHARE) and the flask raised that share: the pool runs down, so the player drinks it to pay costs; or
+#  - the request sets a recovery floor (floors.recovery, "Recovery vs boss damage %") and the build's recovery against
+#    the boss falls below it without the flask, and the flask raised it.
+# MEDIUM: "needed" is read at the fight's steady rates (the drink rate the charges allow), not hit by hit; with no
+# recovery floor in the request a Life flask the costs don't need is NOT counted as needed (the user's 7 Nov default:
+# recovery is optional, off by default), so it stays a button. A flask's OWN damage line (Melting Maelstrom's pulses,
+# Blood of the Warrior's Rage) keeps counting: the card names the "during any Flask Effect" kind (a question for THE USER).
+RECOVERY_NEED_SHARE = 1.0  # (all of a pool's per-second cost: below it, the pool runs down without the flask)
+
+
+def drunk_for_build_lines(row: dict) -> bool:
+    """A damage-flask row whose every reason is a build line its drink turns on (no own damage line of the flask)."""
+    why = [str(w) for w in row.get("why") or ()]
+    return bool(why) and all(w.startswith("turns on '") for w in why)
+
+
+def flask_recovery_need(on: dict, off: dict, recovery_floor: float | None = None) -> str | None:
+    """Why the build needs a flask's recovery anyway (the block above), from its stats with the flask (`on`) and with
+    its slot off (`off`); None: not needed (its drink is for the damage line)."""
+    from builder.search.objective import SUSTAIN_POOLS, boss_recovery, hit_recovery_rates, number
+
+    def share(stats: dict, pool: str) -> float | None:
+        cost_field, fields = SUSTAIN_POOLS[pool]
+        cost = number(stats.get(cost_field))
+        if cost <= 0:
+            return None
+        return (sum(number(stats.get(f)) for f in fields) + hit_recovery_rates(stats)[pool]) / cost
+
+    for pool in SUSTAIN_POOLS:
+        with_it, without = share(on, pool), share(off, pool)
+        if with_it is not None and without is not None and without < RECOVERY_NEED_SHARE and without < with_it - 1e-9:
+            return (f"its recovery pays the {pool} costs: covered {min(with_it, 9.99):.0%} with it, {without:.0%} "
+                    "without it")
+    if recovery_floor is not None:
+        with_it = min(boss_recovery(on, rows=False)["share"] * 100, 1000.0)
+        without = min(boss_recovery(off, rows=False)["share"] * 100, 1000.0)
+        if without < recovery_floor and without < with_it - 1e-9:
+            return (f"the recovery floor needs it: recovery vs the boss {with_it:.0f}% with it, {without:.0f}% without "
+                    f"(floor {recovery_floor:g}%)")
+    return None
 
 
 def damage_flask_names(gems, assumptions=None) -> list[str]:
