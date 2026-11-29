@@ -257,15 +257,38 @@ DAMAGE_FLASK_INPUTS = {"maelstrom": "Melting Maelstrom"}  # (a derived input's f
 DAMAGE_FLASK_PREFIX = "Flask: "
 
 
-def damage_flask_buttons(mods: list[dict] | None) -> list[str]:
-    """The damage flasks the build's assumptions count (DAMAGE_FLASK_INPUTS' derived inputs above 0), as buttons."""
-    names = []
+def damage_flask_buttons(mods: list[dict] | None, rows: list[dict] | None = None) -> list[str]:
+    """The damage flasks the build counts, as buttons: the assumptions' DAMAGE_FLASK_INPUTS derived inputs above 0, and
+    (SEARCH47) MECH-C's flasks.damage_flasks_of rows (`rows`: equipped, pressed, switched-on flasks whose drink adds
+    damage: their own line, Blood of the Warrior's Rage, or a build line it turns on, "during any Flask Effect"). A
+    row's flask that a derived input models is decided by that input alone (Melting Maelstrom with no Mana spent deals
+    nothing: 2b75b, where damage_flasks_of lists it with no measured number); a row measured at no DPS is free; an
+    unmeasured one counts (MECHC71's rule, the manager 27 Nov)."""
+    names, modelled = [], set()
     for mod in mods or ():
-        if mod.get("kind") == "Derived" and mod.get("fn") in DAMAGE_FLASK_INPUTS and (mod.get("value") or 0) > 0:
-            name = DAMAGE_FLASK_PREFIX + DAMAGE_FLASK_INPUTS[mod["fn"]]
-            if name not in names:
-                names.append(name)
+        if mod.get("kind") == "Derived" and mod.get("fn") in DAMAGE_FLASK_INPUTS:
+            modelled.add(DAMAGE_FLASK_INPUTS[mod["fn"]])
+            if (mod.get("value") or 0) > 0:
+                name = DAMAGE_FLASK_PREFIX + DAMAGE_FLASK_INPUTS[mod["fn"]]
+                if name not in names:
+                    names.append(name)
+    for row in rows or ():
+        dps = row.get("dps")
+        if not row.get("name") or row["name"] in modelled or (isinstance(dps, (int, float)) and dps <= 0):
+            continue
+        name = DAMAGE_FLASK_PREFIX + str(row["name"])
+        if name not in names:
+            names.append(name)
     return names
+
+
+def damage_flask_names(gems, assumptions=None) -> list[str]:
+    """The damage flasks' buttons (damage_flask_buttons) from the assumptions (`assumptions`, else the Gems' own) and
+    (SEARCH47) the rows its search hands over (Gems.damage_flask_rows: flasks.damage_flasks_of on the search; None for
+    a Gems without a search, or a stand-in)."""
+    rows_of = getattr(gems, "damage_flask_rows", None)
+    assumptions = assumptions if assumptions is not None else getattr(gems, "assumptions", None)
+    return damage_flask_buttons(getattr(assumptions, "mods", None), rows_of() if callable(rows_of) else None)
 
 
 def pressed_item_skills(build) -> set[str]:
@@ -294,6 +317,8 @@ class Gems:
         self.item_spirit_offs: list[int] = []  # (SEARCH36, item_spirit_off) the item groups it switched off
         self.shortlist: list[str] | None = None  # best supports at the last full sweep
         self.census: dict = {}  # the main group's last supports round (supports_round)
+        # (SEARCH47) the search's damage-flask rows for the button count (flasks.damage_flasks_of; Search sets it)
+        self.damage_flask_rows: Callable[[], list[dict]] | None = None
         self.failed: dict[int, tuple[tuple, dict]] = {}  # group -> (its gems, {failed move: the score it failed at})
         self.checkpoint = None  # marks a kept support move as where the hard stop goes back to (set by the search)
         self.sweeps = 0  # the main group's full sweeps so far, with how many cases the largest scored (census)
@@ -2583,8 +2608,10 @@ class Gems:
                 if presses(gem) and not (by_meta and "Meta" not in gem["skillTypes"]) and gem["name"] not in names:
                     names.append(gem["name"])
         # (SEARCH44, THE USER 27 Nov: a flask the build drinks for its damage is a button: damage_flask_buttons)
-        assumptions = getattr(self, "assumptions", None)
-        return names + damage_flask_buttons(getattr(assumptions, "mods", None))
+        return names + damage_flask_names(self)
+
+    def damage_flask_names(self) -> list[str]:
+        return damage_flask_names(self)
 
     def trial_meta(self, gems: list[dict]) -> float | None:
         """Score a meta group for real: commit, resolve, read, undo. None when PoB doesn't let the meta trigger the spell

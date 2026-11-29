@@ -333,6 +333,8 @@ class Search:
         self.gems.resolve = self.resolve
         self.gems.settle = self.settle
         self.gems.assumptions = self.assumptions
+        # (SEARCH47) every flask drunk for its damage is a button (MECHC71's list), not Melting Maelstrom alone
+        self.gems.damage_flask_rows = self.damage_flask_rows
         self.tree.resolve = self.resolve
         self.tree.relevant_skill = self.assumptions.relevant
         self.tree.enforce = self.gear.enforce_restrictions
@@ -1316,6 +1318,14 @@ class Search:
         log.append({"label": label, "dps": [round(d, 1) for _, d in readings], "at_rest": rested})
         return reading
 
+    def damage_flask_rows(self) -> list[dict]:
+        """(SEARCH47; THE USER 27 Nov ~10:45: "if there are any [other flasks], they should count toward the number of
+        buttons as well") MECH-C's flasks.damage_flasks_of on this search: the equipped, pressed, switched-on flasks whose
+        drink adds damage, for the button count (gems.damage_flask_buttons). Empty with no equipment yet."""
+        if getattr(self.build, "equipped", None) is None:
+            return []
+        return flasks.damage_flasks_of(self)
+
     def fit_buttons(self) -> bool:
         """THE USER (14 Nov, "Count it if used"): an item-granted skill the build presses counts toward the button cap; one
         it never uses doesn't (AUDIT31 A31-4, AUDIT32 A32-1). The main skill, a damage skill in Full DPS and a chosen press
@@ -1333,7 +1343,7 @@ class Search:
         cap = getattr(getattr(build.ctx, "request", None), "max_buttons", None)
         objective = build.objective
         # (SEARCH44, THE USER 27 Nov: a flask drunk for its damage is a button: gems.damage_flask_buttons)
-        damage_flasks = gems_module.damage_flask_buttons(getattr(getattr(self, "assumptions", None), "mods", None))
+        damage_flasks = gems_module.damage_flask_names(self.gems, getattr(self, "assumptions", None))  # (SEARCH47: MECHC71's list too, not Maelstrom alone)
         if not any(g.get("fromItem") for g in build.groups()) and not (cap is not None and damage_flasks):
             return False  # (no item-granted group and no damage flask over a cap: nothing to probe or drop)
         before = build.score
@@ -1368,7 +1378,12 @@ class Search:
             out = []
             # (SEARCH44, THE USER 27 Nov: a damage flask is a button) a capped build may drop the flask's damage use: its
             # slot switched off and kept off (gear.CAPPED_FLASKS, Gear.counts), tried for real like every other way
-            for slot in self.gear.damage_flask_slots() if damage_flasks else ():
+            # (SEARCH47) every slot MECHC71's list names (its "during any Flask Effect" lines, Blood of the Warrior), beside
+            # the Maelstrom slots
+            # (read through the hook the button count uses, so what may be dropped is what was counted)
+            rows_of = getattr(self.gems, "damage_flask_rows", None)
+            listed = [row["slot"] for row in rows_of() if row.get("slot")] if damage_flasks and callable(rows_of) else []
+            for slot in dict.fromkeys([*self.gear.damage_flask_slots(), *listed]) if damage_flasks else ():
                 out.append((f"{slot} off (button cap)", lambda s=slot: self.gear.cap_flask(s, True),
                             lambda s=slot: self.gear.cap_flask(s, False)))
             if getattr(objective, "raised_taps", True) is not False and "Raise Shield" in {
@@ -3133,7 +3148,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
     # (SEARCH44, THE USER 27 Nov) and the flasks it drinks for their damage (Melting Maelstrom's pulses): buttons too
-    facts["damageFlasks"] = gems_module.damage_flask_buttons(getattr(search.assumptions, "mods", None))
+    facts["damageFlasks"] = gems_module.damage_flask_names(search.gems, search.assumptions)  # (SEARCH47: MECHC71's list too)
     # Life / Mana recovery from kills, Remnants, charms and events (MECHC12), flask recovery, for the sustain and
     # recovery checks, and the request's boss (boss_hits.boss_name)
     facts["stats"].update(build.added_stats())
