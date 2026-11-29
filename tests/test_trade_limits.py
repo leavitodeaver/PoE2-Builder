@@ -180,3 +180,89 @@ def test_searches_and_fetches_share_the_search_rules_budget(tmp_path):
             times.append(clock.now)
     assert max(sum(1 for t in times if s <= t < s + 315) for s in times) <= 15
     assert all(b - a >= 21 - 1e-6 for a, b in zip(times, times[1:]))  # (one request per 21 s, either kind)
+
+
+# THE USER's small-batch rule (28 Nov ~15:57, R71-8; AUDIT43 A43-8) ---------------------------------------------------
+
+class AlwaysSite:
+    """Answers every search; a 429 at the n-th request when `fail_at` is set."""
+
+    def __init__(self, fail_at: int | None = None) -> None:
+        self.requests = []
+        self.fail_at = fail_at
+
+    def __call__(self, request, timeout=None):
+        self.requests.append(request)
+        if self.fail_at is not None and len(self.requests) == self.fail_at:
+            raise urllib.error.HTTPError("u", 429, "Too Many", Headers({"Retry-After": "600"}), None)
+        return Response({"id": f"q{len(self.requests)}", "total": 1, "result": []})
+
+
+def run_batch(c, n):
+    """n distinct background (even) searches; the TradeStopped that ended it, or None."""
+    for i in range(n):
+        try:
+            c.search("L", {"query": {"type": f"T{i}-{id(c)}"}}, even=True)
+        except trade.TradeStopped as stop:
+            return stop
+    return None
+
+
+def test_a_batch_stops_at_25_requests(tmp_path):
+    clock = Clock()
+    site = AlwaysSite()
+    c = client(tmp_path, clock, site)
+    stop = run_batch(c, 30)
+    assert len(site.requests) == trade.BATCH_MAX == 25
+    assert stop is not None and "batch full" in str(stop)
+
+
+def test_one_batch_an_hour_across_processes(tmp_path):
+    clock = Clock()
+    first = client(tmp_path, clock, AlwaysSite())
+    assert run_batch(first, 3) is None
+    other_site = AlwaysSite()
+    other = TradeClient(tmp_path / "b", RateLimiter(tmp_path / "limits.json", clock=clock), opener=other_site,
+                        sleep=lambda s: setattr(clock, "now", clock.now + s))
+    stop = run_batch(other, 1)  # (another process or lane, inside the hour)
+    assert stop is not None and "one batch an hour" in str(stop) and other_site.requests == []
+    clock.now += trade.BATCH_EVERY
+    later = TradeClient(tmp_path / "c", RateLimiter(tmp_path / "limits.json", clock=clock), opener=other_site,
+                        sleep=lambda s: setattr(clock, "now", clock.now + s))
+    assert run_batch(later, 1) is None and len(other_site.requests) == 1
+
+
+def test_clicks_count_toward_the_hours_25(tmp_path):
+    clock = Clock()
+    site = AlwaysSite()
+    c = client(tmp_path, clock, site)
+    for i in range(trade.HOUR_MAX):
+        c.search("L", {"query": {"type": f"click{i}"}})
+    with pytest.raises(trade.TradeStopped) as stopped:
+        c.search("L", {"query": {"type": "one more"}})
+    assert "this hour's 25 requests are used" in str(stopped.value) and len(site.requests) == 25
+    assert run_batch(c, 1) is not None  # (a batch can't start on a spent hour either)
+
+
+def test_a_429_is_a_full_stop_for_the_session_and_never_waited_out(tmp_path):
+    clock = Clock()
+    slept = []
+    site = AlwaysSite(fail_at=3)
+    c = TradeClient(tmp_path, RateLimiter(tmp_path / "limits.json", clock=clock), opener=site,
+                    sleep=lambda s: (slept.append(s), setattr(clock, "now", clock.now + s)))
+    stop = run_batch(c, 10)
+    assert stop is not None and trade.STOP_MESSAGE in str(stop) and len(site.requests) == 3
+    clock.now += 700  # (past Retry-After: this session still sends nothing)
+    with pytest.raises(trade.TradeStopped) as again:
+        c.search("L", {"query": {"type": "after"}})
+    assert str(again.value) == trade.STOP_MESSAGE and len(site.requests) == 3
+    assert all(s <= 60 for s in slept)  # (pacing waits only; the 600 s block was never slept through)
+    # A new process inside the block is refused at once, not made to wait; after it, no batch for the hour
+    clock.now -= 700
+    fresh = TradeClient(tmp_path / "b", RateLimiter(tmp_path / "limits.json", clock=clock), opener=site,
+                        sleep=lambda s: (slept.append(s), setattr(clock, "now", clock.now + s)))
+    with pytest.raises(trade.TradeStopped) as blocked:
+        fresh.search("L", {"query": {"type": "blocked"}})
+    assert "GGG's block has" in str(blocked.value) and len(site.requests) == 3
+    clock.now += 700
+    assert "one batch an hour" in str(run_batch(fresh, 1))

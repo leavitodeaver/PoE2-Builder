@@ -12,7 +12,11 @@ counts more than we see: the user's own trade-site tabs on the IP, arrival jitte
 rule), requests are spaced at least a second apart, and a 429 or 403 stops EVERY policy and every
 process until its Retry-After has passed. The state (hits, blocks, rules, the last answer's
 rate-limit headers) is one file shared by every process on the PC (data/trade/limits.json; the
-lanes' data folders are junctions to one), re-read and written under a lock file at each request. The User-Agent names the tool; set POE2_BUILDER_CONTACT to add a contact.
+lanes' data folders are junctions to one), re-read and written under a lock file at each request.
+THE USER's small-batch rule (28 Nov, R71-8) caps it: a background job's batch is at most BATCH_MAX
+searches + fetches, at most one batch starts per rolling hour, every lookup counts toward HOUR_MAX
+an hour, and after any 429 / 403 the session stops (TradeStopped: "prices stopped: GGG slowed us
+down; try again later"); a block GGG imposed is never waited out. The User-Agent names the tool; set POE2_BUILDER_CONTACT to add a contact.
 """
 
 from __future__ import annotations
@@ -58,6 +62,18 @@ LOCK_STALE = 30.0  # a lock file older than this was left by a process that died
 # no header announces a combined budget). So a search or a fetch also waits for room under the search rules counted
 # over both policies' hits.
 COUPLED = ("trade-search-request-limit", "trade-fetch-request-limit")
+# (SEARCHC9) THE USER's rule, 28 Nov ~15:57 (card "Small batches only", RESEARCH71 R71-8; LANE_RULES 'TRADE LOOKUPS:
+# SMALL BATCHES ONLY'): every bulk job on 28 Nov was blocked at its 31st-34th search + fetch, even 21 s apart (a hidden
+# limit of about 30 per 10+ minutes; GGG counts 4xx answers toward an invalid-request threshold; trade2 is unsupported),
+# so: a background job's requests (even=True) form a BATCH of at most BATCH_MAX searches + fetches; at most one batch
+# STARTS per rolling hour (BATCH_EVERY); every search or fetch, a click's too, counts toward at most HOUR_MAX per rolling
+# hour; all of it in the shared, locked limits.json, so another process or lane can't start a second batch inside the
+# hour. After ANY 429 / 403 the client stops for the rest of its session (TradeStopped, STOP_MESSAGE), no batch starts
+# for BATCH_EVERY, and no caller ever waits out a penalty to retry into it.
+BATCH_MAX = 25
+BATCH_EVERY = 3600.0
+HOUR_MAX = 25
+STOP_MESSAGE = "prices stopped: GGG slowed us down; try again later"
 EVENTS = 20  # imposed pauses kept in limits.json
 MIN_SPACING = 1.0  # seconds between any two requests of one policy
 # A hit counts as aged out only this long after its window ends. The site times a request when it
@@ -87,6 +103,15 @@ class RateLimited(TradeError):
         self.wait = wait
 
 
+class TradeStopped(RateLimited):
+    """(SEARCHC9) No request is sent: GGG slowed us down (a 429 / 403, or its block still on), or THE USER's batch /
+    hourly cap is used up. A RateLimited, so callers that handle one handle this; it never waits."""
+
+    def __init__(self, message: str, wait: float = 0.0) -> None:
+        TradeError.__init__(self, message)
+        self.wait = wait
+
+
 class Cancelled(TradeError):
     pass
 
@@ -104,6 +129,7 @@ class RateLimiter:
         # (SEARCHC9) the last rate-limit headers of a successful answer per policy (so the rules in force can be read)
         self.last_headers: dict[str, dict] = {}
         self.rules_at = 0.0
+        self.batches: list[float] = []  # (SEARCHC9) when each batch started (and each 429 / 403: no batch after it)
         self._lock_depth = 0
         self._lock_fd: int | None = None
         self.sync()
@@ -158,6 +184,7 @@ class RateLimiter:
             self.rules_at = float(saved.get("rules_at", 0.0))
         for k, v in saved.get("history", {}).items():
             self.history[k] = sorted(set(self.history.get(k, [])) | set(v))
+        self.batches = sorted(set(self.batches) | set(saved.get("batches", [])))[-50:]
         for k, v in saved.get("blocked_until", {}).items():
             self.blocked_until[k] = max(self.blocked_until.get(k, 0.0), float(v))
         seen = {(e.get("at"), e.get("policy")) for e in self.events}
@@ -185,7 +212,7 @@ class RateLimiter:
                 tmp = self.path.with_suffix(f".{os.getpid()}.tmp")
                 tmp.write_text(json.dumps({"rules": self.rules, "rules_at": self.rules_at, "history": self.history,
                                            "blocked_until": self.blocked_until, "events": self.events[-EVENTS:],
-                                           "last_headers": self.last_headers}), encoding="utf-8")
+                                           "last_headers": self.last_headers, "batches": self.batches}), encoding="utf-8")
                 os.replace(tmp, self.path)
             finally:
                 self.unlock()
@@ -198,6 +225,8 @@ class RateLimiter:
 
     def _recent(self, policy: str, now: float) -> list[float]:
         longest = max((period + age_out_pad(period) for _, period, _ in self.rules.get(policy, [])), default=60)
+        if policy in COUPLED:
+            longest = max(longest, BATCH_EVERY)  # (SEARCHC9: the hourly cap reads an hour back)
         hits = sorted(t for t in self.history.get(policy, []) if now - t < longest)
         self.history[policy] = hits
         return hits
@@ -225,6 +254,18 @@ class RateLimiter:
                 if len(recent) >= allowed:
                     wait = max(wait, recent[len(recent) - allowed] + window - now)
         return wait
+
+    def hour_used(self, now: float) -> int:
+        """(SEARCHC9) Searches + fetches in the rolling hour, every process's (HOUR_MAX)."""
+        return sum(1 for policy in COUPLED for t in self.history.get(policy, []) if now - t < BATCH_EVERY)
+
+    def hour_free_at(self, now: float) -> float:
+        hits = sorted(t for policy in COUPLED for t in self.history.get(policy, []) if now - t < BATCH_EVERY)
+        return hits[len(hits) - HOUR_MAX] + BATCH_EVERY if len(hits) >= HOUR_MAX else now
+
+    def penalty(self, policy: str, now: float) -> float:
+        """Seconds of a block GGG imposed (a 429 / 403, or an active -State) still to run, 0 if none."""
+        return max(0.0, max(self.blocked_until.get(policy, 0.0), self.blocked_until.get(IP, 0.0)) - now)
 
     def _coupled(self, now: float) -> list[float]:
         return sorted(self._recent(SEARCH, now) + self._recent(FETCH, now))
@@ -320,6 +361,8 @@ class TradeClient:
         self.sleep = sleep
         self.lock = threading.Lock()  # one request in flight at a time, whoever asks
         self.requests_made = 0
+        self.stopped: str | None = None  # (SEARCHC9) set by a 429 / 403: this session sends nothing more
+        self.batch_used: int | None = None  # (SEARCHC9) requests of this client's batch, None before its first
 
     def _request(self, policy: str, url: str, body: dict | None = None, max_wait: float | None = None,
                  on_wait: Callable[[float], None] | None = None, cancel: Callable[[], bool] | None = None,
@@ -332,11 +375,17 @@ class TradeClient:
             self.limiter.lock()
             try:
                 self.limiter.sync()  # (SEARCHC9) other processes' hits and blocks
+                self._allowed(policy, even)  # (SEARCHC9) THE USER's caps; raises TradeStopped, never waits
                 delay = self.limiter.delay(policy)
                 if even:
                     delay = max(delay, self.limiter.even_delay(policy))
                 if delay <= 0:
                     self.limiter.record(policy)
+                    if even and policy in COUPLED:
+                        self.batch_used = (self.batch_used or 0) + 1
+            except BaseException:
+                self.lock.release()
+                raise
             finally:
                 self.limiter.unlock()
             if delay <= 0:
@@ -355,6 +404,37 @@ class TradeClient:
         finally:
             self.lock.release()
 
+    def _allowed(self, policy: str, even: bool) -> None:
+        """(SEARCHC9; THE USER 28 Nov) Raise TradeStopped unless this request may go: no stop this session, no block GGG
+        imposed still running (never waited out), the hour's HOUR_MAX searches + fetches not used, and for a batch
+        request (even=True) its batch under BATCH_MAX, the batch itself the only one started in BATCH_EVERY."""
+        now = self.limiter.clock()
+        left = self.limiter.penalty(policy, now)
+        if self.stopped:
+            raise TradeStopped(self.stopped, left)
+        if left > 0:
+            raise TradeStopped(f"{STOP_MESSAGE} (GGG's block has {left:.0f} s to run)", left)
+        if policy not in COUPLED:
+            return
+        if even and self.batch_used is not None and self.batch_used >= BATCH_MAX:
+            raise TradeStopped(f"trade price batch full: {BATCH_MAX} requests (THE USER's small-batch rule); the rest "
+                               f"waits for the next batch, an hour after this one started")
+        if self.limiter.hour_used(now) >= HOUR_MAX:
+            wait = self.limiter.hour_free_at(now) - now
+            raise TradeStopped(f"trade lookups paused: this hour's {HOUR_MAX} requests are used (THE USER's small-batch "
+                               f"rule); try again in {wait / 60:.0f} min", wait)
+        if not even:
+            return
+        if self.batch_used is None:
+            last = max(self.limiter.batches, default=None)
+            if last is not None and now - last < BATCH_EVERY:
+                wait = last + BATCH_EVERY - now
+                raise TradeStopped(f"trade price batch refused: one batch an hour (THE USER's small-batch rule); the "
+                                   f"next may start in {wait / 60:.0f} min", wait)
+            self.limiter.batches.append(now)
+            self.limiter._save()
+            self.batch_used = 0
+
     def _send(self, policy: str, url: str, body: dict | None) -> dict:
         headers = {"User-Agent": user_agent(), "Accept": "application/json"}
         data = None
@@ -372,7 +452,11 @@ class TradeClient:
                 retry = float((error.headers or {}).get("Retry-After") or (60 if error.code == 429 else BLOCK_403))
                 self.limiter.note(policy, error.code, error.headers, retry)
                 self.limiter.penalize(policy, retry)
-                raise RateLimited(retry) from None
+                # (SEARCHC9) a full stop: nothing more this session, and no batch anywhere for BATCH_EVERY
+                self.stopped = STOP_MESSAGE
+                self.limiter.batches.append(self.limiter.clock())
+                self.limiter._save()
+                raise TradeStopped(f"{STOP_MESSAGE} (GGG answered {error.code}, Retry-After {retry:.0f} s)", retry) from None
             try:
                 message = json.loads(error.read().decode("utf-8")).get("error", {}).get("message")
             except (ValueError, AttributeError):
