@@ -79,3 +79,23 @@ def test_no_button_cap_reads_nothing_and_marks_nothing(monkeypatch):
     monkeypatch.setattr(flasks, "damage_flasks_of", lambda search: [dict(LINE_ROW)])
     stub, calls = search_stub([LINE_ROW], mana(100, 30, 50), {"ManaRegenRecovery": 30}, cap=None)
     assert Search.damage_flask_rows(stub) == [LINE_ROW] and calls == []
+
+
+def test_maelstrom_and_blood_of_the_warrior_always_count_even_when_needed_for_recovery(monkeypatch):
+    # (THE USER, 29 Nov ~08:45: they ALWAYS count as a button whenever picked; their recovery is an ancillary effect)
+    maelstrom = {"slot": "Flask 2", "name": "Melting Maelstrom", "dps": 9000.0,
+                 "why": ["deals Chaos damage to enemies near you (its own line)"]}
+    warrior = {"slot": "Flask 1", "name": "Blood of the Warrior", "dps": 4000.0,
+               "why": ["Rage when hit during its effect (1% more Attack damage per Rage)"]}
+    # (even listed with a build line alone, by name)
+    lined = [{**row, "why": LINE_ROW["why"]} for row in (maelstrom, warrior)]
+    for row in (maelstrom, warrior, *lined):
+        assert not drunk_for_build_lines(row)
+    rows = [maelstrom, *lined[1:]]
+    monkeypatch.setattr(flasks, "damage_flasks_of", lambda search: [dict(r) for r in rows])
+    # (costs that their recovery pays: a plain flask would be free here)
+    stub, calls = search_stub(rows, {**mana(100, 30, 50), "LifePerSecondCost": 100, "LifeRegenRecovery": 30,
+                                     flasks.RECOVERY_FIELDS["Life"]: 50}, {"ManaRegenRecovery": 30, "LifeRegenRecovery": 30})
+    out = Search.damage_flask_rows(stub)
+    assert all("counts" not in row for row in out) and calls == []
+    assert damage_flask_buttons(None, out) == ["Flask: Melting Maelstrom", "Flask: Blood of the Warrior"]

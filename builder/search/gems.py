@@ -336,13 +336,22 @@ def damage_flask_buttons(mods: list[dict] | None, rows: list[dict] | None = None
 # MEDIUM: "needed" is read at the fight's steady rates (the drink rate the charges allow), not hit by hit; with no
 # recovery floor in the request a Life flask the costs don't need is NOT counted as needed (the user's 7 Nov default:
 # recovery is optional, off by default), so it stays a button. A flask's OWN damage line (Melting Maelstrom's pulses,
-# Blood of the Warrior's Rage) keeps counting: the card names the "during any Flask Effect" kind (a question for THE USER).
+# Blood of the Warrior's Rage) always counts (THE USER 29 Nov ~08:45: ALWAYS_BUTTON_FLASKS below). With no recovery
+# floor, a Life flask the costs don't need keeps counting (THE USER, the same answer).
 RECOVERY_NEED_SHARE = 1.0  # (all of a pool's per-second cost: below it, the pool runs down without the flask)
+# (THE USER, 29 Nov ~08:45, answering SEARCH48's Q1: Melting Maelstrom and Blood of the Warrior ALWAYS count as a button
+# whenever picked, "you don't pick that flask for it's life recovery, that an ancillary effect") Never exempt, by name as
+# well as by their own lines (flasks.DAMAGE_OWN: the Mana-spent pulses, the Rage lines), whatever reasons a row lists.
+ALWAYS_BUTTON_FLASKS = ("Melting Maelstrom", "Blood of the Warrior")
 
 
 def drunk_for_build_lines(row: dict) -> bool:
-    """A damage-flask row whose every reason is a build line its drink turns on (no own damage line of the flask)."""
+    """A damage-flask row whose every reason is a build line its drink turns on (no own damage line of the flask), and
+    not one of ALWAYS_BUTTON_FLASKS: only such a row may be free as drunk anyway for its recovery."""
     why = [str(w) for w in row.get("why") or ()]
+    name = str(row.get("name") or "")
+    if any(always in name for always in ALWAYS_BUTTON_FLASKS):
+        return False
     return bool(why) and all(w.startswith("turns on '") for w in why)
 
 
