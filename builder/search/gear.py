@@ -2429,6 +2429,13 @@ class Gear:
                            f"listed, {enchanted.get('price'):.3g} div, vs without it, {plain.get('listed')} listed, "
                            f"{plain.get('price'):.3g} div: cheapest listings, not package-matched, junk affixes, LOW); a copy with this item's affixes and the "
                            f"enchant may ask far more")
+        matched = market.get(f"package|{category}|{pool[at]['id']}") or {}
+        if matched.get("premium") is not None:  # (SEARCHC9: the package-matched reading, also a row only)
+            e, p = matched.get("enchanted") or {}, matched.get("plain") or {}
+            market_note += (f"; package-matched (a row only, not the price): {matched['premium']:.3g} div on rares with "
+                            f"{' + '.join(matched.get('package') or [])} (tier {matched.get('tier')} floors), "
+                            f"{e.get('listed')} listed with it at {e.get('price'):.3g} div vs {p.get('listed')} without "
+                            f"at {p.get('price'):.3g} div (MEDIUM-LOW: one package, cheapest 5)")
         how = "made by Vaal Orb tries"
         note = (f"{CORRUPT_ENCHANT_ROUTE}: {' / '.join(lines)} (rolled at the middle of its range, MEDIUM), priced as "
                 f"{how}. Made: a Vaal Orb, the LAST step (every craft, the quality, the anoint and the runes first). "

@@ -123,6 +123,139 @@ def calibrate(client, league: str, rates: dict[str, float], targets=TARGETS, wai
     return rows
 
 
+# (SEARCHC9; the manager 28 Nov 01:50: "the package-matched premium is the next step, as a small fixed job") The same
+# enchant priced on rares that carry the slot's usual affix package, with and without it, so the premium is read on
+# comparable items rather than junk at the cheap end. The package per trade category: calibrate.GENERIC's first package
+# for that slot (gloves, ring, amulet), and for wands / staves (GENERIC has none) spell damage + cast speed; each affix
+# at the floor of its PACKAGE_TIER-th best tier, any roll within it (a mid-good package: MEDIUM-LOW, a search setting).
+# Both arms are Corrupted rares of the class; one plain search per class (shared). At most 2 x len(TARGETS) requests
+# again, paced and cached by TradeClient. Stored as rows "package|<category>|<mod id>" beside the cheap-end rows.
+PACKAGE_TIER = 3
+SPELL_PACKAGE = ["WeaponSpellDamage", "IncreasedCastSpeed"]
+PACKAGE_SLOTS = {"armour.gloves": "Gloves", "accessory.ring": "Ring 1", "accessory.amulet": "Amulet"}
+PACKAGE_KEY = "package"
+
+
+def package_groups(category: str) -> list[str] | None:
+    """The affix groups of the category's usual package (the note above), or None."""
+    from builder.report.calibrate import GENERIC
+
+    if category in ("weapon.wand", "weapon.staff"):
+        return SPELL_PACKAGE
+    slot = PACKAGE_SLOTS.get(category)
+    return next((groups[0] for s, _, groups in GENERIC if s == slot), None)
+
+
+def package_filters(data, category: str, stats: dict) -> tuple[list[dict], list[str]] | None:
+    """(trade stat filters at each affix's tier floor, the affix texts) for the category's package on the highest-level
+    normal base of that trade category that rolls every group; None when none does or a stat has no trade filter."""
+    from builder.data.rules import rules
+    from builder.report.calibrate import mod_text
+    from builder.report.shopping import ranked_affixes, trade_category, trade_filters
+
+    groups = package_groups(category)
+    if not groups:
+        return None
+    bases = sorted((b for b in data.bases if trade_category(b) == category and rules().normal_base_ok(b)),
+                   key=lambda b: -((b.get("req") or {}).get("level") or 0))
+    for base in bases:
+        by_group: dict[str, list[tuple[dict, int]]] = {}
+        for mod, tier in ranked_affixes(data, base["name"], "Item"):
+            by_group.setdefault(mod["group"], []).append((mod, tier))
+        if not all(by_group.get(g) for g in groups):
+            continue
+        filters, texts = [], []
+        for group in groups:
+            mods = sorted(by_group[group], key=lambda m: m[1])
+            mod, _ = mods[min(PACKAGE_TIER, len(mods)) - 1]
+            found = trade_filters(mod, 0.0, stats)
+            if not found:
+                return None
+            filters += [{"id": f["id"], "value": {"max": -f["floor"]} if f.get("invert") else {"min": f["floor"]}}
+                        for f in found if f.get("floor") is not None]
+            texts.append(" / ".join(mod_text(mod)))
+        return filters, texts
+    return None
+
+
+def package_query(category: str, package: list[dict], stat: str | None, negate: str | None = None) -> dict:
+    """query(), with the package's affix filters added to its stat groups."""
+    body = query(category, stat, negate)
+    body["query"]["stats"] = [{"type": "and", "filters": list(package)}] + \
+        [g for g in body["query"]["stats"] if g.get("filters")]
+    return body
+
+
+def calibrate_packages(client, league: str, rates: dict[str, float], data, stats: dict, targets=TARGETS,
+                       wait: dict | None = None) -> dict:
+    """{"package|<category>|<mod>": row} for every target: the package-matched enchanted / plain samples and the
+    premium (divines, at least 0) or None, with the package's affixes."""
+    wait = wait or {}
+    plain: dict[str, dict] = {}
+    rows = {}
+    for category, mod_id, stat in targets:
+        k = f"{PACKAGE_KEY}|{key(category, mod_id)}"
+        found = package_filters(data, category, stats)
+        if found is None:
+            rows[k] = {"category": category, "mod": mod_id, "error": "no package for this class"}
+            continue
+        filters, texts = found
+        try:
+            enchanted = sample(client, league, package_query(category, filters, stat), rates, wait)
+            if category not in plain:
+                plain[category] = sample(client, league, package_query(category, filters, None, negate=stat), rates, wait)
+        except TradeError as error:
+            rows[k] = {"category": category, "mod": mod_id, "package": texts, "error": str(error)}
+            continue
+        base = plain[category]
+        premium = None
+        if enchanted.get("price") is not None and base.get("price") is not None:
+            premium = max(0.0, enchanted["price"] - base["price"])
+        rows[k] = {"category": category, "mod": mod_id, "package": texts, "tier": PACKAGE_TIER, "enchanted": enchanted,
+                   "plain": base, "premium": premium}
+    return rows
+
+
+# (SEARCHC9; RESEARCH71 R71-3, the manager 28 Nov) Glimpse of Chaos with one of its 8 special corruption enchants is a
+# trade-priced upgrade (never a craft plan): one search for instant-buyout copies of the unique with each enchant, and
+# one for copies with none of the 8 (a "not" group of all 8), the premium the difference. Rows "glimpse|<mod id>".
+# The trade site's stat kind for these lines is taken as "enchant" like the rare corruption enchants (UNVERIFIED: a
+# wrong kind returns 0 listings, which the row shows).
+GLIMPSE = "Glimpse of Chaos"
+GLIMPSE_BASE = "Tribal Mask"
+GLIMPSE_KEY = "glimpse"
+
+
+def glimpse_query(stat: str | None, none_of: list[str] = ()) -> dict:
+    stats = [{"type": "and", "filters": [{"id": f"enchant.stat_{stat}", "value": {"min": 1}}]}] if stat else \
+        [{"type": "not", "filters": [{"id": f"enchant.stat_{h}"} for h in none_of]}]
+    return {"query": {"status": {"option": "securable"}, "name": GLIMPSE, "type": GLIMPSE_BASE, "stats": stats},
+            "sort": {"price": "asc"}}
+
+
+def calibrate_glimpse(client, league: str, rates: dict[str, float], mods: list[dict], wait: dict | None = None) -> dict:
+    """{"glimpse|<mod id>": row} for each special corruption enchant (rares.special_corruption_enchants' rows)."""
+    wait = wait or {}
+    hashes = [(m["id"], trade_hash(m)) for m in mods]
+    hashes = [(i, h) for i, h in hashes if h]
+    rows = {}
+    try:
+        plain = sample(client, league, glimpse_query(None, [h for _, h in hashes]), rates, wait)
+    except TradeError as error:
+        return {f"{GLIMPSE_KEY}|{i}": {"mod": i, "error": str(error)} for i, _ in hashes}
+    for mod_id, stat in hashes:
+        try:
+            enchanted = sample(client, league, glimpse_query(stat), rates, wait)
+        except TradeError as error:
+            rows[f"{GLIMPSE_KEY}|{mod_id}"] = {"mod": mod_id, "error": str(error)}
+            break
+        premium = None
+        if enchanted.get("price") is not None and plain.get("price") is not None:
+            premium = max(0.0, enchanted["price"] - plain["price"])
+        rows[f"{GLIMPSE_KEY}|{mod_id}"] = {"mod": mod_id, "enchanted": enchanted, "plain": plain, "premium": premium}
+    return rows
+
+
 def path(league: str | None) -> Path:
     return DATA_ROOT / "prices" / (league or "") / FILE
 
@@ -152,14 +285,24 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--league", default=None, help="the price league (default: the tool's setting)")
+    parser.add_argument("--no-packages", action="store_true", help="only the cheap-end searches (SEARCHC8's first job)")
     args = parser.parse_args()
     table = PriceFeed().table(args.league, refresh=False)
-    rows = calibrate(TradeClient(), table.league, table.currency, wait={"even": True})
+    client = TradeClient()
+    rows = calibrate(client, table.league, table.currency, wait={"even": True})
+    if not args.no_packages:
+        from builder.data import GameData
+
+        data = GameData()
+        rows.update(calibrate_packages(client, table.league, table.currency, data, client.stats(),
+                                       wait={"even": True}))
+        special = [m for m in data.mods.get("Corruption", []) if m.get("type") == "SpecialCorrupted"]
+        rows.update(calibrate_glimpse(client, table.league, table.currency, special, wait={"even": True}))
     print(save(table.league, rows))
     for k, row in rows.items():
         e, p = row.get("enchanted") or {}, row.get("plain") or {}
         print(f"{k}: premium {row.get('premium')} div (enchanted {e.get('price')} of {e.get('listed')} listed; "
-              f"plain {p.get('price')} of {p.get('listed')}) {row.get('error') or ''}")
+              f"plain {p.get('price')} of {p.get('listed')}) {row.get('package') or ''} {row.get('error') or ''}")
 
 
 if __name__ == "__main__":
