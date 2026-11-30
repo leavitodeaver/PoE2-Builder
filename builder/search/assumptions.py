@@ -1823,14 +1823,23 @@ def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] |
     return any(presses(g) for g in active)
 
 
+# (MECHB81) rate_presses reads a rated skill as triggered by activeSkills' own flag (Attacks included); a switch only for
+# a probe's before arm and tests (True in every search)
+PRESS_TRIGGERED_BY_DATA = True
+
+
 def untriggered_presses(call, rates: list[dict], actives: list[int], indices: list[int], by_index: dict,
-                        main: int | None) -> tuple[list[dict], list[int], dict[int, int], set[int]]:
+                        main: int | None, fired: set | frozenset = frozenset()
+                        ) -> tuple[list[dict], list[int], dict[int, int], set[int]]:
     """(MECHB72; AUDIT41 A41-39, Assumptions.rate_presses) (rates, actives, {group: the active skill now rated},
-    {groups dropped}): a pressed side group whose rated skill comes back TRIGGERED (useRates' flag) is rated by its next
-    active skill useRates finds not triggered, tried in the group's order, one useRates call a round; with none, the
-    group is dropped (nothing in it is pressed; PoB's rate kept for its triggered damage)."""
+    {groups dropped}): a pressed side group whose rated skill comes back TRIGGERED (useRates' flag, or (MECHB81) its
+    (group, skill) in `fired`: activeSkills' own triggered flag, Attacks included) is rated by its next active skill
+    found not triggered, tried in the group's order, one useRates call a round; with none, the group is dropped
+    (nothing in it is pressed; PoB's rate kept for its triggered damage)."""
+    def triggered(r: dict) -> bool:
+        return bool(r.get("triggered")) or (r.get("index"), r.get("name")) in fired
     still = {r["index"]: [actives[indices.index(r["index"])]] for r in rates
-             if r.get("triggered") and r["index"] != main and r["index"] in indices}
+             if triggered(r) and r["index"] != main and r["index"] in indices}
     swapped, dropped = {}, set()
     while still:
         trying = {}
@@ -1848,7 +1857,7 @@ def untriggered_presses(call, rates: list[dict], actives: list[int], indices: li
         rates = call("useRates", indices=indices, actives=actives)["rates"]
         for r in rates:
             if r["index"] in trying:
-                if r.get("triggered"):
+                if triggered(r):
                     still[r["index"]].append(trying[r["index"]])
                 else:
                     swapped[r["index"]] = trying[r["index"]]
@@ -7399,9 +7408,27 @@ class Assumptions:
                 return own
             return next((i for i, k in enumerate(skills, start=1) if not k.get("noDamageSets")), own)
         actives = [rated(i) for i in indices]
-        rates = build.call("useRates", indices=indices,
-                           **({"actives": actives} if any(a != (by_index.get(i) or {}).get("mainActiveSkill", 1)
-                                                         for a, i in zip(actives, indices)) else {}))["rates"]
+        # (MECHB80: useRates flags only a Spell as triggered; Falling Blade is a triggered Attack whose rate
+        # Assumptions.falling_blade sets, so the press is Rain of Blades', never the blades'.) (MECHB81, MECHB80's wider
+        # finding, the manager 30 Nov: every TRIGGERED ATTACK the same: Armour Explosion, Hollow Resonance, Volcanic
+        # Eruption, Molten Shower, Crater, Combust, Ice Fragments and the rest of PoB's 38 effects typed Triggered +
+        # Attack (scratch/mechb81/triggered_attacks.py) cost the player no press; a group whose rated skill is one was
+        # charged 1 / its PoB rate a "press" (an OVERCOUNT of press time: the main skill's share too low). By data, not
+        # by name: activeSkills' own triggered flag (SkillType.Triggered) on the row's (group, skill), marked on every
+        # useRates read of this flow. The button cap never counted them (constraints.presses: NOT_A_BUTTON holds
+        # Triggered / InbuiltTrigger, by type).
+        fired = {(s_.get("group"), s_.get("name")) for s_ in build.call("activeSkills")["skills"]
+                 if s_.get("triggered") and not s_.get("disabled")} if PRESS_TRIGGERED_BY_DATA else set()
+        self.press_fired = fired  # (for probes and tests: the (group, skill) pairs read as triggered by data)
+
+        def mark(rows: list[dict]) -> list[dict]:
+            for r in rows:
+                if r.get("name") == models.FALLING_BLADE or (r.get("index"), r.get("name")) in fired:
+                    r["triggered"] = True
+            return rows
+        rates = mark(build.call("useRates", indices=indices,
+                                **({"actives": actives} if any(a != (by_index.get(i) or {}).get("mainActiveSkill", 1)
+                                                              for a, i in zip(actives, indices)) else {}))["rates"])
         # (MECHB71; the manager 27 Nov 01:36, a REGRESSION from f157e9c1 on 2b75b x0.532, an UNDERCOUNT) a TRIGGERED
         # skill is never the one a press is charged for: it costs the player no cast. GEM46's fallback took the
         # pressed Despair group's first damaging skill, Doom Blast, which Impending Doom triggers when the curse
@@ -7414,20 +7441,17 @@ class Assumptions:
         if back:
             actives = [((by_index.get(i) or {}).get("mainActiveSkill") or 1) if i in back else a
                        for a, i in zip(actives, indices)]
-            rates = build.call("useRates", indices=indices,
-                               **({"actives": actives} if any(a != (by_index.get(i) or {}).get("mainActiveSkill", 1)
-                                                             for a, i in zip(actives, indices)) else {}))["rates"]
+            rates = mark(build.call("useRates", indices=indices,
+                                    **({"actives": actives} if any(a != (by_index.get(i) or {}).get("mainActiveSkill", 1)
+                                                                  for a, i in zip(actives, indices)) else {}))["rates"])
         # (MECHB72; AUDIT41 A41-39, an UNDERCOUNT) the same where the group's OWN selected skill is triggered (the
         # search's skill choice can select the damaging skill, Doom Blast in a Despair + Impending Doom group): the
         # press is charged for the skill the player uses, so such a group is rated by its next active skill that
         # useRates finds NOT triggered (its triggered flag, by data; tried in the group's order, one useRates call a
         # round): the trigger's source (a curse: the curse exclusion below then takes it out) or another skill; with
         # none, nothing in it is pressed and it isn't charged (PoB's rate kept for its triggered damage).
-        for r in rates:  # (MECHB80: useRates flags only a Spell as triggered; Falling Blade is a triggered Attack whose
-            # rate Assumptions.falling_blade sets, so the press is Rain of Blades', never the blades')
-            if r.get("name") == models.FALLING_BLADE:
-                r["triggered"] = True
-        rates, actives, swapped, dropped = untriggered_presses(build.call, rates, actives, indices, by_index, main)
+        rates, actives, swapped, dropped = untriggered_presses(build.call, rates, actives, indices, by_index, main, fired)
+        rates = mark(rates)  # (a swapped group's new row: marked as the rest)
         pressed -= dropped
         self.triggered_selected = {"swapped": swapped, "dropped": sorted(dropped)}  # (MECHB72: the probe's / tests')
         for r in rates:  # (MECHB47: a Warcry's PoB Speed counts the action speed twice, so press_use_rate's ceiling for
