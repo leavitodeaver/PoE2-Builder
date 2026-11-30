@@ -1869,13 +1869,22 @@ def untriggered_presses(call, rates: list[dict], actives: list[int], indices: li
     return rates, actives, swapped, dropped
 
 
+def granted_pact(build: Build) -> bool:
+    """(MECHB82) whether an item or passive grants Dark Pact / Abyssal Pact ("Grants Skill: ... Dark Pact": the Dark
+    Staff's implicit). PoB has no skill for either, so no found skill shows it; its models read the minions' Life."""
+    return any((m := GRANTED_SKILL.search(e["text"])) and m.group(1) in models.PACTS
+               for e in build.call("sourceLines")["lines"])
+
+
 def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = None) -> dict[str, float]:
     """{Reviving minion skill: its minion's maximum Life} when a skill in the build has Minion Pact (models.pact_uses_per_kill;
     PoB calculates a minion's Life only as the main skill, so the bridge's useRates sets each minion group as main).
     `rows`: Assumptions.minion_rows' cached rows by skill name (MECHB68), read instead of a new useRates."""
     if not any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found) and not any(
-            s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found):  # (MECHB41: Eternal March's revives read
-        # the Life too; MECHB68: Explosive Demise's 8% of the detonated minion's Life)
+            s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found) and not granted_pact(build):
+        # (MECHB41: Eternal March's revives read the Life too; MECHB68: Explosive Demise's 8% of the detonated
+        # minion's Life; MECHB82: a granted Dark / Abyssal Pact's casts, models.pact_press_model / pact_model: before,
+        # with a Pact alone the minions' Life was never read, so the Pact was never pressed, an UNDERCOUNT)
         return {}
     wanted = {s.name for s in found if s.summon and s.summon.get("persistent") and not models.number(s.summon.get("duration"))}
     if rows is not None:
@@ -1898,7 +1907,8 @@ def minion_regens(build: Build, found: list[models.Skill], rows: dict | None, li
     """(MECHB82) {Reviving minion skill: its minion's Life regenerated a second} (models.minion_regen: PoB's, with the
     ally lines PoB misses or misreads) for Minion Pact's uses per Kill; {} without Minion Pact or a minion's Life.
     `rows`: Assumptions.minion_rows' cached rows by skill name; `lives`: minion_lives'."""
-    if not lives or not any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found):
+    if not lives or not (any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found)
+                         or granted_pact(build)):  # (turn 2: a granted Pact's casts read it too)
         return {}
     if rows is None:
         rows = {}
@@ -15134,7 +15144,8 @@ class Assumptions:
         reviving = {s.name for s in found if s.summon and s.summon.get("persistent")
                     and not number(s.summon.get("duration"))}
         lives = (any(number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found)
-                 or any(s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found))
+                 or any(s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found)
+                 or granted_pact(build))  # (MECHB82: a granted Dark / Abyssal Pact reads them too)
         names = {s.name for s in found if s.summon and any(m in s.name for m in models.COMMANDS)}
         names |= reviving if lives else set()
         if not names:
