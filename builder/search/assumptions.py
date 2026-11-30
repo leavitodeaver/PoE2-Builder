@@ -4611,6 +4611,9 @@ class Assumptions:
                 "confidence": "LOW", "play": ""}]
         infusion_mods, infusion_notes = self.infusion_collected_mods(texts)  # (MECHC47: INFUSION_COLLECTED_DAMAGE)
         hand_mods, hand_notes = hand_mods + infusion_mods, hand_notes + infusion_notes
+        if any(models.ZERPHI_COST.match(t.strip()) for t in texts):  # (MECHC76: models.ZERPHI_COST's note)
+            z_mods, z_notes = models.corrupted_cost_efficiency(texts, set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + z_mods, hand_notes + z_notes
         if any(models.ENDURANCE_IF_RECENT.match(t.strip()) or models.ENDURANCE_PER_RECENT.match(t.strip()) for t in texts):
             # (MECHC75: Endurance Charges consumed Recently, models.ENDURANCE_RECENT_ENTRY's note)
             flow = (getattr(build, "charge_flow", None) or {}).get("Endurance") or (0.0, "")

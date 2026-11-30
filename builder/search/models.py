@@ -33367,3 +33367,38 @@ def ward_spend_added(texts: list[str], pool: float, income: float, others: float
                             "regeneration feeds it" if paid < 1 else
                             f"Each Attack spends {each:,.0f} Runic Ward for as much added Physical damage (the Ward "
                             "keeps up)")}]
+
+
+# (MECHC76; the coverage audit's open damage row 17.3, Zerphi's Genesis' current variant; an UNDERCOUNT for a build whose
+# skill gems are corrupted) "Skills from Corrupted Gems have (15-25)% increased Cost Efficiency during any Flask Effect":
+# PoB parses nothing of it (ModCache 9378-9380: nil). PoB does know a corrupted gem: CalcActiveSkill.lua 794-796 sets the
+# skill condition GemCorrupted for a corrupted gem's own skill (not one from an item or the tree), and its own "skills
+# from corrupted gems have N% of mana costs converted to life costs" uses that condition (ModParser 6128). So the line
+# goes to PoB as "N% increased Cost Efficiency during any Flask Effect" (CostEfficiency INC, Condition UsingFlask: the
+# flask flags are uptime-weighed as every "during any Flask Effect" line, flasks.SHARED_FLAGS) tagged GemCorrupted, and
+# PoB's own cost path (ManaCost / LifeCost and the cost cap that reads them) takes it. Where it moves damage: a build
+# whose costs bind its pace. The search builds its gem groups uncorrupted (engine/bridge.lua never sets a gem's
+# corruption: checked, no "corrupt" in its gem code), so the line counts only on gems a loaded build marks corrupted
+# (123 of NINJA1's 284 codes carry one); the search choosing to corrupt a gem isn't modelled (for SEARCH / GEM).
+ZERPHI_COST = re.compile(r"^Skills from Corrupted Gems have (\d+(?:\.\d+)?)% increased Cost Efficiency during any Flask "
+                         r"Effect$", re.I)
+ZERPHI_COST_ENTRY = "model-mechc76-corrupted-gem-cost-efficiency"
+
+
+def corrupted_cost_efficiency(texts: list[str], forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MECHC76, ZERPHI_COST's note) (mods, notes) for Zerphi's Genesis' corrupted-gem Cost Efficiency line."""
+    pct = sum(float(mm.group(1)) for x in texts if (mm := ZERPHI_COST.match(x.strip())))
+    if pct <= 0:
+        return [], []
+    label = "Zerphi's Genesis: Cost Efficiency for skills from Corrupted Gems during any Flask Effect*"
+    if ZERPHI_COST_ENTRY in forbidden:
+        return [], [{"label": label, "value": "not counted", "entry": ZERPHI_COST_ENTRY, "confidence": "MEDIUM",
+                     "basis": f"the request switches off ledger entry {ZERPHI_COST_ENTRY}: as in PoB, none"}]
+    mods = [line("1% increased Cost Efficiency during any Flask Effect", pct, when=[{"pob": "GemCorrupted"}])]
+    return mods, [{"label": label, "value": f"{pct:g}% increased Cost Efficiency", "entry": ZERPHI_COST_ENTRY,
+                   "confidence": "MEDIUM",
+                   "basis": (f"{pct:g}% increased Cost Efficiency for each skill whose gem is corrupted (PoB's GemCorrupted), "
+                             "while a flask is active (weighed by the flasks' uptime, as every 'during any Flask Effect' "
+                             "line); PoB parses none of it. The search builds its gems uncorrupted, so it counts only on "
+                             "gems the build already marks corrupted"),
+                   "play": "Corrupt your main skill's gem and keep a flask active for its cheaper costs"}]

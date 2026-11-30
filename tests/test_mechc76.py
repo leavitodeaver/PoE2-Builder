@@ -113,3 +113,16 @@ def test_the_ward_rune_adds_the_ward_its_paying_attacks_spend():
     assert models.ward_spend_added([], 1000, 80, 0, 2.0, "t", True) == ([], [])
     off, why = models.ward_spend_added([RUNE], 1000, 80, 0, 2.0, "t", True, {models.WARD_SPEND_ENTRY})
     assert off == [] and why[0]["value"] == "not counted"
+
+
+ZERPHI = "Skills from Corrupted Gems have 20% increased Cost Efficiency during any Flask Effect"
+
+
+def test_zerphis_cost_efficiency_reaches_pob_on_corrupted_gems_during_flasks():
+    mods, notes = models.corrupted_cost_efficiency([ZERPHI])
+    assert mods == [models.line("1% increased Cost Efficiency during any Flask Effect", 20.0,
+                                when=[{"pob": "GemCorrupted"}])]
+    assert notes[0]["entry"] == models.ZERPHI_COST_ENTRY
+    assert models.corrupted_cost_efficiency([]) == ([], [])
+    off, why = models.corrupted_cost_efficiency([ZERPHI], {models.ZERPHI_COST_ENTRY})
+    assert off == [] and why[0]["value"] == "not counted"
