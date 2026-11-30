@@ -11574,6 +11574,26 @@ class Conditions:
                       one_use_rate(rows[where[n]]) if where.get(n) in rows else 0.0) for n in names}
         return human_stays(self.main_types, others, speed)
 
+    def _unbound_visits(self, speed: float) -> tuple[float, float, list[str], str] | None:
+        """(MECHC77: models.UNBOUND_LINE's note) (shifts back to Human a second, of them from damaging Spells, those
+        Spells, how) for an animal-form main skill, from human_shifts' presses; None for any other main skill."""
+        from builder.request.constraints import presses
+
+        types = self.main_types
+        if "Shapeshift" not in types or not any(f in types for f in ANIMAL_FORMS):
+            return None
+        groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
+        gems = self.build.ctx.gems
+        names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)
+                 and n["name"] != self.main_skill and (gem := gems.get(n["name"])) and not gem.get("support")
+                 and presses(gem)}
+        uses = self._group_uses(groups, names)
+        others = {n: (set(gems[n].get("skillTypes") or []), uses.get(n, self._chosen_use(n))) for n in names}
+        back, how = human_shifts(types, others, speed)
+        spells = {n: u for n, (t, u) in others.items() if u > 0 and {"Spell", "Damage"} <= t
+                  and "Shapeshift" not in t and "UsableWhileShapeshifted" not in t}
+        return back, min(sum(spells.values()), back), sorted(spells), how
+
     def _minion_inputs(self) -> tuple[list, object, dict]:
         """(the build's enabled skills, the main one, the stats models.minion_deaths reads) for the minion models."""
         found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s["disabled"]]
@@ -12937,6 +12957,9 @@ class Conditions:
         if getattr(self, "build", None) is not None:  # (MECHC74) Boon of the Beast's stays, for models.beast_boon_model
             self.build.beast_stays = (self._human_stays(number(stats.get("Speed")) * _main_share(stats))
                                       if any(models.BOON_LINE.match(t.strip()) for t in texts) else None)
+        if getattr(self, "build", None) is not None:  # (MECHC77) Unbound Potential's visits, models.unbound_potential_model
+            self.build.unbound_visits = (self._unbound_visits(number(stats.get("Speed")) * _main_share(stats))
+                                         if any(models.UNBOUND_LINE.match(t.strip()) for t in texts) else None)
         if any(BUFF_EXPIRY.search(t) for t in texts):  # (MECHC35: "Buffs on you expire N% slower", buff_expiry)
             stats["_buff_expiry"] = buff_expiry(texts)
         if any("with your shield raised" in t.lower() and "lava" in t.lower() for t in texts):

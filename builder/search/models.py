@@ -33473,3 +33473,104 @@ def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: 
                              f"+{regen * held:,.1f} Life a second, {more * held:.1f}% more; outside: none"),
                    "play": "Stand in Rite of Restoration and spend Mana there: each stage adds Life Regeneration and "
                            "Armour / Evasion / Energy Shield"}]
+
+
+
+# (MECHC77; plans/kw-unbound-potential.md, MECH-C; an UNDERCOUNT: 0 before, MECHB48's runic_binding_model said so)
+# Unbound Potential. The Unleashed / Revered Vestments (Mods UniqueRunicBindingOnSpellHit1, stat
+# gain_runic_binding_stack_on_damaging_spell_hit_once_per_second, game 26650308): "Gain 1 Runic Binding on Hit with
+# Spells, no more than once every 0.5 seconds / Lose all Runic Bindings when you Shapeshift to gain that much Unbound
+# Potential". KeywordPopups UnboundPotential: "Each Unbound Potential grants 20% increased Damage, 10% increased Armour,
+# and 10% increased Energy Shield. You can have up to 10 Unbound Potential, and will lose one every 5 seconds. Lose all
+# Unbound Potential when you Shapeshift into a Human." (BuffDefinitions runic_fury, "Unbound Potential", BuffLimit 10,
+# MergeMode 12: RESEARCH35's export scratch/research35/gx4.) RunicBinding: "Runic Bindings cannot be gained while
+# Shapeshifted". (checked: the Stats ids holding "unbound" or "runic_binding" (7): only this stat gains Bindings or
+# Unbound Potential, the others are Unbound Ailments' and the Invoker's Unbound; its one Mods carrier
+# UniqueRunicBindingOnSpellHit1; no PassiveSkills carrier; grep_notes --history "Unbound Potential": no hit, which is not
+# evidence of absence.) PoB reads none of it (its ModCache leaves the line's text over). So it pays for an ANIMAL-FORM
+# main skill (types Shapeshift + Bear / Wolf / Wyvern) whose build also presses a damaging Spell (types Spell + Damage):
+# each press of the Spell shifts you back to Human (conditions.human_shifts: a skill not usable while Shapeshifted), its
+# hit gains ONE Binding (one cast's hits land together, inside the 0.5 s limit), and the main skill's next use shifts you
+# back into form, turning it into one Unbound Potential, held until it decays (5 s) or the next shift back to Human,
+# whichever is first. The rate comes from the build's own presses (the search's chosen use rates, as Boon of the
+# Beast's stays: the search feeds it by pressing the Spell more), never a flat number: shifts back a second L (all
+# presses that take you out of form), of them Ls from damaging Spells; stays in form taken as evenly random
+# (exponential, mean 1 / L: conditions.human_stays' reading, MEDIUM-LOW): Unbound Potential stands for
+# E[min(stay, 5 s)] / E[stay] = 1 - e^(-5 L) of the time in form, times Ls / L (the stays that began after a Spell).
+# Main skill: "1% increased Damage" x 20 x that average; Armour / Energy Shield "1% increased" x 10 x it, at the main
+# skill's share of the fight (the time in form, MEDIUM-LOW; out of form: none). UNVERIFIED: whether the 5 s loss runs
+# from each gain (taken) or on a fixed tick (half as long on average for one stack: the row). A deliberate loop of
+# several Spell casts per visit to Human (up to 10 Bindings, then Unbound Potential decaying one per 5 s) isn't a
+# rotation the search scores: a play row says what one would give, not counted (an undercount for a player who plays
+# it). The increased Damage goes on the main skill alone (line(skill=...): its uses are the ones in form). A Human-form main Spell with a pressed Shapeshift skill: Unbound Potential boosts
+# only the Shapeshift skill's own use (side damage), and each shift empties the Bindings, which lowers
+# runic_binding_model's penalty on the main Spell: neither read (MECH-B's model; said in the note).
+UNBOUND_LINE = re.compile(r"^lose all runic bindings when you shapeshift to gain that much unbound potential$", re.I)
+UNBOUND_DAMAGE, UNBOUND_DEFENCE, UNBOUND_MAX, UNBOUND_DECAY = 20.0, 10.0, 10, 5.0
+UNBOUND_ENTRY = "model-mechc77-unbound-potential"
+
+
+def unbound_average(back: float, spell: float, decay: float = UNBOUND_DECAY) -> float:
+    """Average Unbound Potential while in form (UNBOUND_LINE's note): `back` shifts back to Human a second, `spell` of
+    them from a damaging Spell (each one Binding, so one Unbound Potential at the next shift into form)."""
+    if back <= 0 or spell <= 0:
+        return 0.0
+    return min(1.0, spell / back) * (1 - math.exp(-decay * back))
+
+
+def unbound_loop(bindings: int, stay: float, decay: float = UNBOUND_DECAY) -> float:
+    """Average Unbound Potential over a stay of `stay` s in form starting from `bindings` (one lost every `decay` s)."""
+    if stay <= 0 or bindings <= 0:
+        return 0.0
+    total, t, n = 0.0, 0.0, min(bindings, UNBOUND_MAX)
+    while n > 0 and t < stay:
+        step = min(decay, stay - t)
+        total, t, n = total + n * step, t + step, n - 1
+    return total / stay
+
+
+def unbound_potential_model(texts: list[str], main: "Skill | None", visits: tuple | None, share: float,
+                            forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Unbound Potential (UNBOUND_LINE's note). `visits`: build.unbound_visits, (shifts back to Human a
+    second, of them from damaging Spells, those Spells' names, how), or None when the main skill isn't an animal
+    form's; `share` the main skill's share of the fight (the time in form)."""
+    if not any(UNBOUND_LINE.match(t.strip()) for t in texts):
+        return [], []
+    label = "Unbound Potential from Runic Bindings (The Unleashed)*"
+    if UNBOUND_ENTRY in forbidden:
+        return [], [{"label": label, "value": "not counted", "entry": UNBOUND_ENTRY, "confidence": "LOW",
+                     "basis": f"the request switches off ledger entry {UNBOUND_ENTRY}: as in PoB, none"}]
+    loop = unbound_loop(UNBOUND_MAX, UNBOUND_MAX * UNBOUND_DECAY)
+    play = (f"Unbound Potential needs Spell hits as a Human, then a Shapeshift: a loop of 10 Spell casts (at least 0.5 s "
+            f"apart) then {UNBOUND_MAX * UNBOUND_DECAY:g} s in form would average {loop:.1f} Unbound Potential "
+            f"({UNBOUND_DAMAGE * loop:.0f}% increased Damage) in form, not counted (the search scores one press at a "
+            "time)")
+    if main is None or visits is None:
+        return [], [{"label": label, "value": "0", "entry": UNBOUND_ENTRY, "confidence": "MEDIUM",
+                     "basis": ("the main skill isn't an animal form's (Bear / Wolf / Wyvern): its uses don't spend the "
+                               "Bindings as Unbound Potential, 0 (a Human-form main Spell's Shapeshift side skill and the "
+                               "lower Binding penalty after each shift aren't read: MECH-B's runic_binding_model)"),
+                     "play": play}]
+    back, spell, names, how = visits
+    average = unbound_average(back, spell)
+    if average <= 0:
+        return [], [{"label": label, "value": "0", "entry": UNBOUND_ENTRY, "confidence": "MEDIUM",
+                     "basis": f"no Binding is gained before a shift into form: {how}; 0 (no flat rate)",
+                     "play": play}]
+    tick = unbound_average(back, spell, UNBOUND_DECAY / 2)
+    share = max(0.0, min(1.0, share))
+    mods = [line("1% increased Damage", UNBOUND_DAMAGE * average, skill=main.name)]
+    mods += [line(f"1% increased {name}", UNBOUND_DEFENCE * average * share) for name in ("Armour", "Energy Shield")]
+    return mods, [{
+        "label": label,
+        "value": (f"{average:.2f} on average in form: {UNBOUND_DAMAGE * average:.1f}% increased Damage, "
+                  f"{UNBOUND_DEFENCE * average * share:.1f}% increased Armour / Energy Shield over the fight"),
+        "entry": UNBOUND_ENTRY, "confidence": "MEDIUM-LOW",
+        "basis": (f"PoB reads none of it. {how}: {back:.3f} shifts back to Human a second, {spell:.3f} of them from a "
+                  f"damaging Spell ({', '.join(names)}), each gaining one Binding that the main skill's next use turns "
+                  f"into one Unbound Potential; it stands until it decays ({UNBOUND_DECAY:g} s from the gain, "
+                  f"UNVERIFIED) or the next shift back, stays taken as evenly random (mean {1 / back:.2f} s, "
+                  f"MEDIUM-LOW): {average:.2f}. Row, a fixed {UNBOUND_DECAY:g} s tick: {tick:.2f} "
+                  f"({UNBOUND_DAMAGE * tick:.1f}%). Armour / Energy Shield at the main skill's {share:.0%} of the fight "
+                  "(in form); the increased Damage on the main skill alone (its uses are the ones in form)"),
+        "play": play + f". Without the Spell presses: 0; this build: {UNBOUND_DAMAGE * average:.1f}% increased Damage"}]
