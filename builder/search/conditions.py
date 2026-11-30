@@ -3266,12 +3266,18 @@ RAGE_FILL_ON_USE = re.compile(r"^Grants up to your maximum Rage on use$", re.I) 
 # ids holding rage with maximum and hit / instead / fill, game 26650308: this stat and gain_x%_of_maximum_rage_on_melee_hit
 # (a separate gain, already a RAGE_SOURCE line); this stat's users in PassiveSkills / Mods: those two; PoB ModCache leaves
 # it unparsed). Read on the gains the build's own hits make (the "on hit" and "on critical hit" wordings; not gains when
-# you're Hit, on Ignite, on kill or regenerated): each such gain is instead the maximum with that chance, counted as the
-# whole maximum (the upper reading, as Ngamahu's Chosen's RAGE_FILL_ON_USE: a gain with Rage left fills less; the count
-# held can't pass the maximum; MEDIUM-LOW). Chances from several lines add (UNVERIFIED), capped at 100%.
+# you're Hit, on Ignite, on kill or regenerated). (MECHC79, RESEARCH73's R73-3, research/sudden-infuriation-boon-r73.md;
+# an OVERCOUNT before: MECHC75 counted each fill as the whole maximum) "you instead gain UP TO your maximum Rage" is a
+# TOP-UP: the gain is the maximum less the Rage held then (MEDIUM-HIGH), so a fill adds max(0, maximum - held - the gain's
+# own amount) over a plain gain; Ngamahu's Chosen's RAGE_FILL_ON_USE ("Grants up to your maximum Rage on use", the same
+# words) tops up the same way. The Rage held before a gain is taken as the average held (RAGE_FILL_HELD_KEY; _rage_held
+# solves held = held(gains(held)) by bisection; MEDIUM). Chances from several lines ADD (HIGH: the node's 4 and the Vaal
+# mod's 12-16 are one stat id, gain_max_rage_on_rage_gain_from_hit_%_chance, and the game sums one stat), capped at 100%.
 RAGE_FILL_ON_HIT = re.compile(r"^(\d+(?:\.\d+)?)% chance that if you would gain Rage on Hit, you instead gain up to your "
                               r"maximum Rage$", re.I)
 RAGE_FILL_ON_HIT_KEY = "_rage_fill_on_hit"
+RAGE_FILL_HELD_KEY = "_rage_fill_held"  # (MECHC79: the Rage held before a top-up, RAGE_FILL_ON_HIT's note)
+RAGE_FILL_USED_KEY = "_rage_fill_used"  # (MECHC79: set when a top-up reader ran)
 RAGE_SOURCE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?\bgain (\d+|an?)? ?Rage\b(.*)$", re.I)
 RAGE_REGEN = re.compile(r"\bregenerate (\d+(?:\.\d+)?)(%)?(?: of your maximum)? Rage per second(.*)$|"
                         r"\b1 Rage Regenerated for every", re.I)
@@ -3521,8 +3527,12 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
         if used is None:
             return 0.0, 0.0, "fills Rage on use, but the item's uses weren't read: 0"
         most = number(stats.get("MaximumRage"))
-        return used[0] * most, used[0], (f"fills Rage to its maximum ({most:g}) on each use: {used[0]:.3f} uses/s "
-                                         f"({used[1]}), {most:g} Rage a use (the upper reading, MEDIUM)")
+        stats[RAGE_FILL_USED_KEY] = True  # (MECHC79: a top-up, RAGE_FILL_ON_HIT's note)
+        held = min(most, number(stats.get(RAGE_FILL_HELD_KEY)))
+        top = max(0.0, most - held)
+        return used[0] * top, used[0], (f"fills Rage up to its maximum ({most:g}) on each use: {used[0]:.3f} uses/s "
+                                        f"({used[1]}), {top:.1f} Rage a use (the maximum less the {held:.1f} held on "
+                                        f"average, a top-up, R73-3, MEDIUM; the whole maximum a use: {used[0] * most:.2f}/s)")
     m = RAGE_SOURCE.search(text)
     if not m or RAGE_NOT_SOURCE.search(text):
         return None
@@ -3595,11 +3605,14 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
         events = min(events, 1 / float(cap.group(1)))
     fill = min(1.0, number(stats.get(RAGE_FILL_ON_HIT_KEY)))
     most = number(stats.get("MaximumRage"))
-    if fill > 0 and own_hit and most > amount:  # (MECHC75: RAGE_FILL_ON_HIT's note)
-        each = (1 - fill) * amount + fill * most
+    if fill > 0 and own_hit and most > amount:  # (MECHC75; MECHC79's top-up: RAGE_FILL_ON_HIT's note)
+        stats[RAGE_FILL_USED_KEY] = True
+        held = min(most, number(stats.get(RAGE_FILL_HELD_KEY)))
+        each = amount + fill * max(0.0, most - held - amount)
         return events * each, events, (f"{chance:.0%} x {amount:g} Rage, {how}, {events:.2f} gains/s; {fill:.0%} of them "
-                                       f"fill to the maximum {most:g} instead (Sudden Infuriation; the upper reading: "
-                                       f"{each:.2f} a gain, MEDIUM-LOW; without it {events * amount:.2f} Rage/s)")
+                                       f"top up to the maximum {most:g} instead (Sudden Infuriation; up to the maximum "
+                                       f"from the {held:.1f} held on average: {each:.2f} a gain, R73-3, MEDIUM; without it "
+                                       f"{events * amount:.2f} Rage/s)")
     return events * amount, events, f"{chance:.0%} x {amount:g} Rage, {how}, {events:.2f} gains/s"
 
 
@@ -3822,7 +3835,36 @@ def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     return avg, note
 
 
-def _rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
+def _rage_held(lines: list[str], stats: dict) -> tuple:
+    """(MECHC79: RAGE_FILL_ON_HIT's note) _rage_held_once at the Rage held a top-up starts from: with no top-up reader
+    (Sudden Infuriation, Ngamahu's Chosen) one pass; else held = held(gains(held)) solved by bisection (the held count
+    falls as the top-ups shrink), the last pass on the real stats at the bracket's upper end (the lower reading)."""
+    stats[RAGE_FILL_HELD_KEY] = 0.0
+    stats[RAGE_FILL_USED_KEY] = False
+    probe = dict(stats)
+    _rage_held_once(lines, probe)
+    most = number(stats.get("MaximumRage"))
+    if not probe.get(RAGE_FILL_USED_KEY) or most <= 0:
+        return _rage_held_once(lines, stats)
+    low, high = 0.0, most
+    for _ in range(14):
+        mid = (low + high) / 2
+        if _rage_held_once(lines, {**stats, RAGE_FILL_HELD_KEY: mid})[0] > mid:
+            low = mid
+        else:
+            high = mid
+    # (the held count is a step in the box model: at the edge the lower side (Rage held >= the guess fails) is the
+    # headline, the upper side a row in the note)
+    upper = _rage_held_once(lines, {**stats, RAGE_FILL_HELD_KEY: low})[0]
+    stats[RAGE_FILL_HELD_KEY] = high
+    found = _rage_held_once(lines, stats)
+    if upper != found[0]:
+        found = (found[0], found[1] + f" (Sudden Infuriation / Ngamahu's Chosen top-ups solved at {high:.1f} Rage held "
+                 f"before a fill: the box model steps there; row, just below it: {upper:.0f} held)", *found[2:])
+    return found
+
+
+def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
