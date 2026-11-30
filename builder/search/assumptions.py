@@ -4619,6 +4619,17 @@ class Assumptions:
         if any(s.get("name") == models.RITE and not s.get("disabled") for s in skills):  # (MECHC76: models.RITE)
             rite_mods, rite_notes = self.rite_of_restoration()
             hand_mods, hand_notes = hand_mods + rite_mods, hand_notes + rite_notes
+        if any(recovery_mod.WARDEN_DEFLECTION.match(t.strip()) for t in texts):  # (MECHC77: Forgotten Warden)
+            from builder.search import objective as warden_objective
+
+            warden_fields = sorted(set(warden_objective.RECOVERY_INPUTS) | set(conditions_mod.FULL_LIFE_FIELDS))
+            warden_added = getattr(build, "added_stats", None)
+            warden_read = {**build.call("stats", fields=warden_fields),
+                           **(warden_added() if callable(warden_added) else {})}
+            warden_full, warden_how = recovery_mod.full_es_share(warden_read)
+            w_mods, w_notes = recovery_mod.warden_deflection(texts, number(warden_read.get("EnergyShield")), warden_full,
+                                                             warden_how, set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + w_mods, hand_notes + w_notes
         if any(models.ZERPHI_COST.match(t.strip()) for t in texts):  # (MECHC76: models.ZERPHI_COST's note)
             z_mods, z_notes = models.corrupted_cost_efficiency(texts, set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + z_mods, hand_notes + z_notes

@@ -108,3 +108,19 @@ def test_the_charm_triggers_see_it_through_deflect_stops():
     assert flasks.deflect_stops([ATZIRI]) == ("LightStun",)
     assert flasks.deflect_stops(["Deflected Hits cannot inflict Bleeding on you", ATZIRI]) == ("Bleed", "LightStun")
     assert flasks.deflect_stops(["Cannot be Light Stunned"]) == ()
+
+
+WARDEN = "+100 to Deflection Rating per 50 missing Energy Shield"
+
+
+def test_forgotten_wardens_deflection_from_the_average_missing_energy_shield():
+    """(recovery.WARDEN_DEFLECTION's note) below Full Energy Shield, half of it missing on average; on full, none."""
+    from builder.search import recovery
+
+    mods, notes = recovery.warden_deflection([WARDEN], 2000, 0.4, "how")
+    assert mods == [{"kind": "Raw", "name": "DeflectionRating", "type": "BASE", "value": pytest.approx(100 / 50 * 0.6 * 1000)}]
+    assert notes[0]["entry"] == recovery.WARDEN_ENTRY and "+2,400" in notes[0]["basis"]  # (the all-missing row)
+    assert recovery.warden_deflection([WARDEN], 2000, 1.0, "full all fight")[0] == []
+    assert recovery.warden_deflection([WARDEN], 0, 0.0, "no Energy Shield")[0] == []
+    assert recovery.warden_deflection(["+100 to Deflection Rating"], 2000, 0.0, "") == ([], [])
+    assert recovery.warden_deflection([WARDEN], 2000, 0.0, "", {recovery.WARDEN_ENTRY})[1][0]["value"] == "not counted"

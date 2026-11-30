@@ -3465,3 +3465,49 @@ def life_spent_regen(texts: list[str], life_cost: float) -> tuple[list[dict], li
         "confidence": "MEDIUM (the main skill's costs only)",
         "play": ("Keep using your Life-costing skill: without it 0 regeneration" if regen > 0 else "")}]
 
+
+
+# (MECHC77; the coverage audit's open unique row 15.0, 6 of NINJA1's codes; an UNDERCOUNT of Deflection) Forgotten
+# Warden: "+(70-100) to Deflection Rating per 50 missing Energy Shield" (stat
+# +_deflection_rating_per_50_missing_maximum_energy_shield, Mods UniqueDeflectionRatingPerMissingEnergyShield1; checked:
+# the Stats ids holding both "deflection" and "energy_shield" in game 26650308: that one; its carriers in Mods: that one
+# unique; no PassiveSkills row). PoB parses it only in part (ModCache 259 / 1227: DeflectionRating BASE with "per 50
+# missing Energy Shield" left over), so it applies nothing (PLANS3: a line with leftover text is never applied). The
+# missing Energy Shield: none while on Full Energy Shield (full_es_share, MEDIUM); below full, half of the maximum on
+# average (the Energy Shield left spread from 0 to full: Decree of Flight's reading, MEDIUM-LOW). "Missing" read as the
+# maximum less the current (the stat id's "missing_maximum_energy_shield", UNVERIFIED). Rows: missing all of it below
+# full (the upper reading); on full all fight (none). Defence only (Deflection lowers hits' damage).
+WARDEN_DEFLECTION = re.compile(r"^\+(\d+(?:\.\d+)?) to Deflection Rating per (\d+(?:\.\d+)?) missing Energy Shield$",
+                               re.I)
+WARDEN_ENTRY = "model-mechc77-deflection-per-missing-es"
+
+
+def warden_deflection(texts: list[str], es: float, full: float, full_how: str,
+                      forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Forgotten Warden's line (WARDEN_DEFLECTION's note): `es` maximum Energy Shield, `full` the share
+    of the fight on Full Energy Shield (full_es_share) and its how."""
+    from builder.search import models
+
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts if (m := WARDEN_DEFLECTION.match(t.strip()))]
+    if not found:
+        return [], []
+    label = "Deflection Rating per missing Energy Shield (Forgotten Warden)*"
+    if WARDEN_ENTRY in forbidden:
+        return [], [{"label": label, "value": "not counted", "entry": WARDEN_ENTRY, "confidence": "LOW",
+                     "basis": f"the request switches off ledger entry {WARDEN_ENTRY}: as in PoB, none"}]
+    per = sum(n / every for n, every in found if every > 0)
+    below = min(max(1.0 - full, 0.0), 1.0)
+    missing = below * max(es, 0.0) / 2
+    rating = per * missing
+    if rating <= 0:
+        return [], [{"label": label, "value": "0", "entry": WARDEN_ENTRY, "confidence": "MEDIUM",
+                     "basis": (f"no Energy Shield missing on average ({es:,.0f} maximum; on Full Energy Shield "
+                               f"{1 - below:.0%} of the fight: {full_how}); PoB applies none of the line")}]
+    return [models.raw_mod("DeflectionRating", "BASE", rating)], [{
+        "label": label, "value": f"+{rating:,.0f} Deflection Rating on average", "entry": WARDEN_ENTRY,
+        "confidence": "MEDIUM-LOW",
+        "basis": (f"{per * 50:g} per 50 Energy Shield missing; below Full Energy Shield {below:.0%} of the fight "
+                  f"({full_how}), half your {es:,.0f} missing on average then (MEDIUM-LOW, Decree of Flight's reading): "
+                  f"{missing:,.0f} missing on average. Rows: all of it missing below full: +{per * below * es:,.0f}; on "
+                  "full all fight: none. PoB parses the line only in part and applies none of it"),
+        "play": "Its Deflection grows as your Energy Shield is spent: it counts only below Full Energy Shield"}]

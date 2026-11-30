@@ -40,6 +40,8 @@ def test_the_stand_in_lines_parse_whole(engine):
 
 
 def test_pob_reads_neither_game_line(engine):
-    """(and MECHC77's Atziri's Step line: recovery.DEFLECTED_NO_LIGHT_STUN, ModCache 6860's leftover text)"""
-    for r in parse(engine, [GAIN, LOSE, "Cannot be Light Stunned by Deflected Hits"]):
+    """(and MECHC77's Atziri's Step line: recovery.DEFLECTED_NO_LIGHT_STUN, ModCache 6860's leftover text; Forgotten
+    Warden's: recovery.WARDEN_DEFLECTION, ModCache 259 parsed in part, never applied)"""
+    for r in parse(engine, [GAIN, LOSE, "Cannot be Light Stunned by Deflected Hits",
+                            "+100 to Deflection Rating per 50 missing Energy Shield"]):
         assert not r["supported"], r
