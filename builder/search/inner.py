@@ -185,6 +185,9 @@ UPKEEP_WALK_PROBE = 1e-6  # (the near-zero fraction that shows whether the effec
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
+# (SEARCH49) final_choices vetoes a new stat set / distance only for a worse HARD shortfall; soft floors are the choice
+# key's (=1: also any worse soft floor, SEARCH39's old guard)
+FINAL_SOFT_VETO = os.environ.get("POE2_SEARCH_FINAL_SOFT_VETO", "0") == "1"
 
 
 def totem_row(row: dict) -> bool:
@@ -2017,14 +2020,19 @@ class Search:
         deltas and the conditions were not yet the finished build's. Example build 16 (POE2T7491): chosen mid-flow, Ice
         Shot's Arrow set at 4 m (61.4M); in the finished state its Shards set at 2 m reads 131.2M and is short less on
         Physical max hit (0.095 vs 0.198), but nothing chose again. Kept only if the choice key (Objective.choice_key)
-        rises and the shortfall (game limits x10 + request floors) is no worse; else everything is put back. Returns
-        True if kept."""
+        rises and the HARD shortfall (game limits) is no worse; else everything is put back. Returns True if kept.
+        (SEARCH49; MECHC75's Titan with a ban, POE2T0565 / 0566) Soft floors are judged by the choice key alone, which
+        already charges them at their base weights (Objective.choice_key: a floor newly missed costs e^3 = 20x DPS, a
+        sliver of one its sliver): the old guard (game limits x10 + request floors, SEARCH39) vetoed any soft sliver, and
+        put back the Aftershock set at 217,806 for the Impact set at 51,262 because Physical max hit was short 0.1240
+        instead of 0.1226. POE2_SEARCH_FINAL_SOFT_VETO=1 restores the old guard."""
         import copy
 
         build, objective = self.build, self.build.objective
 
         def shortfall_of(stats: dict) -> float:
-            return round(sum(a * (10.0 if h else 1.0) for _, a, h in objective.deficits(stats) if h is not None), 6)
+            return round(sum(a * (10.0 if h else 1.0) for _, a, h in objective.deficits(stats)
+                             if h is True or (FINAL_SOFT_VETO and h is not None)), 6)
 
         before_key, before_short = objective.choice_key(build.stats), shortfall_of(build.stats)
         snap = build.snapshot()
@@ -3471,6 +3479,7 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str) -> float:
     references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept."""
     fresh = Search(engine, None, payload, skeleton, 0, full=True)
     fresh.distance_settles = DISTANCE_SETTLES
+    fresh.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option settled to rest too)
     build = fresh.build
     build.call("loadXml", xml=xml)
     build.call("resetConfig", **boss_config(fresh.ctx.request))
@@ -3565,6 +3574,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     deadline = clock.now() + seconds
     search = Search(engine, report, payload, skeleton, 1, full=True)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
+    search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
     search.load(state)
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
     search.tree_rebuilt = True  # (M2: no tree rebuild in finalize's short polish)

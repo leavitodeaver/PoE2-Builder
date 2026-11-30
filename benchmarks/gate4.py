@@ -233,6 +233,7 @@ def _score_finished(search) -> None:
     from builder.search.inner import DISTANCE_SETTLES, finish_to_rest
 
     search.distance_settles = DISTANCE_SETTLES  # (as finalize_task: the distance settled to rest)
+    search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option too, as finalize_task)
     finish_to_rest(search, lambda: _finish_pass(search))
 
 

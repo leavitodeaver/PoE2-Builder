@@ -445,6 +445,7 @@ class Gems:
         # flipped with each Poison II trial, and the choices took 8.8 s of the supports step's 19.5 s (MECH31, POE2T406)
         self.scouting = False
         self.settle = None  # the same without choosing the calculated skill again (choose_active_skill)
+        self.choice_settles = 1  # (SEARCH49) settles per stat-set / part option: inner.DISTANCE_SETTLES where final
         self._requirements: dict[str, list[dict]] = {}  # gem -> requirements per level (gemRequirements)
         self.usage = None  # usage requirements (builder/search/usage.py), set by the search
         self.left_out: dict[str, str] = {}  # meta gem -> why the search doesn't propose it (said in the result)
@@ -1566,7 +1567,14 @@ class Gems:
             else:
                 build.set_group(index=group["index"], mainActiveSkill=active, skillPart=part, statSet=stat_set)
             if settle_fn is not None:
-                settle_fn()
+                # (SEARCH49; MECHC75's Titan, POE2T0565 / 0566) each option settled to rest, up to self.choice_settles
+                # rounds (inner.DISTANCE_SETTLES where the choice is final, 1 mid-search, as the distance's
+                # SEARCH41 rule): one settle scores an option on the numbers the option tried before it left behind
+                # (the fight length and the models that read a round behind): the Aftershock set read 'Skill cost
+                # sustain: Life' short 1.12 on the Impact set's 243 s fight, key 1.84 against its own 8.54
+                for _ in range(max(1, getattr(self, "choice_settles", 1))):
+                    if not settle_fn():
+                        break
             if infused is None and active not in plain:
                 plain[active], plain_set[active] = main_dps(build.stats), (part, stat_set)
             # (SEARCH39: damage, then the hard shortfall, then DPS against the floors at their base weight:
@@ -1595,7 +1603,9 @@ class Gems:
                 build.set_group(index=group["index"], mainActiveSkill=skill, skillPart=part, statSet=stat_set)
         build.set_group(index=group["index"], mainActiveSkill=best[1], skillPart=best[2], statSet=best[3])
         if settle_fn is not None:
-            settle_fn()
+            for _ in range(max(1, getattr(self, "choice_settles", 1))):  # (SEARCH49: to rest where final, as above)
+                if not settle_fn():
+                    break
             if best[4] is not None and best[1] in plain_set:
                 self._infused_in_scored_state(group, best, plain_set[best[1]], settle_fn)
 

@@ -240,8 +240,12 @@ def test_the_finished_build_chooses_its_stat_set_and_distance_again():
     better = {"k": (True, -1.0, 18.7), "d": [("Physical max hit", 0.095, False)]}
     search, restored = stand_in(better)
     assert Search.final_choices(search) is True and not restored and search.conditions.distance[0] == 2.0
-    worse_floor = {"k": (True, -1.0, 18.7), "d": [("Physical max hit", 0.30, False)]}  # (more DPS, a worse shortfall)
+    # (SEARCH49) a worse SOFT floor is the choice key's to weigh (its key already charges it): kept when the key rises
+    worse_floor = {"k": (True, -1.0, 18.7), "d": [("Physical max hit", 0.30, False)]}
     search, restored = stand_in(worse_floor)
+    assert Search.final_choices(search) is True and not restored and search.conditions.distance[0] == 2.0
+    worse_limit = {"k": (True, -1.0, 18.7), "d": [("Physical max hit", 0.095, False), ("Spirit", 0.5, True)]}
+    search, restored = stand_in(worse_limit)  # (a worse game limit is put back whatever the key says)
     assert Search.final_choices(search) is False and restored and search.conditions.distance[0] == 4.0
     lower = {"k": (True, -1.0, 17.0), "d": []}
     search, restored = stand_in(lower)
