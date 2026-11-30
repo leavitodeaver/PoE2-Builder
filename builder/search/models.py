@@ -25520,6 +25520,92 @@ def hollow_main_rate(sides: list[tuple[str, float, float]], cooldown: float | No
                            "second")}
 
 
+# Concussive Runes' Runic Shockwave (MECHB79; MECHB78's ranked list: support_trigger_pummel_on_heavy_stun "PoB never
+# reads this stat", Concussive Runes in 5 of NINJA1's 305 saved builds; an UNDERCOUNT: 0 before). The support (game
+# 26650308, SupportConcussiveRunesPlayer; one of the Kalguuran supports): "Supports Attacks, causing a Runic Shockwave to
+# erupt under enemies they Heavy Stun. The Shockwave costs Runic Ward, and will not Trigger if you do not have enough
+# Runic Ward." PoB names the shockwave (ConcussiveRunesPlayer) as the gem's granted skill but has no such skill, so it
+# was never made: engine/bridge.lua now defines it from the game's rows as "Runic Shockwave" (an Attack: 2 m radius,
+# 130% to 531% of attack damage over levels 1-20 at the supported skill's level, 7 to 37 Ward a use, its own hits
+# building no Stun). How often it erupts: one per Heavy Stun of the boss that the supported group's hits land, which
+# depends on the build (CLAUDE.md: no flat rate): the boss's Heavy Stuns a second (heavy_stun_rate: every source's fill
+# against the boss's threshold) x that group's share of them: the main skill's group 1 - stun_landed_by_others (MECHC74's
+# share: the stuns its own hits finish); a side group its hits' share of the bar's fill (its useRates row's Heavy Stun
+# buildup x its hits a second, against the main skill's, the other groups', Thorns' and Blood Loss' fill: MEDIUM-LOW, as
+# MECH-C's Heavy Stun tag); no Heavy Stun or no use: 0, said. Assumptions.ward_paid then holds it to the Runic Ward the
+# build recovers (a Ward-cost triggered skill, MECHB13): no Runic Ward, no shockwave. The boss stands where it was
+# stunned, so the shockwave erupting under it hits it (HIGH by the text). Its group's Full DPS carries it only where
+# the group is in Full DPS (the main skill's group, Hollow Resonance's bell group by MECHB78's model, a pressed group);
+# a group the search leaves out keeps it out (said: an undercount there, never an added group).
+RUNIC_SHOCKWAVE = "Runic Shockwave"
+CONCUSSIVE_RUNES = "Concussive Runes"
+WAVE_ADDED = "RunicShockwave"  # (added_input's name stem for the main group's shockwave: Added<stem><group>)
+
+
+def is_wave_added(mod: dict) -> bool:
+    """(MECHB79) whether `mod` is the main group's Runic Shockwave added source (concussive_runes_model)."""
+    return mod.get("kind") == "Derived" and str(mod.get("name", "")).startswith(f"Added{WAVE_ADDED}")
+
+
+def scaled_added(mod: dict, share: float) -> dict:
+    """(MECHB79) an added_input source x `share` (its build value and its fixed what-if value)."""
+    args = dict(mod.get("args") or {})
+    if "fixed" in args:
+        args["fixed"] = number(args["fixed"]) * share
+    if "factor" in args:
+        args["factor"] = number(args["factor"]) * share
+    return {**mod, "value": int(round(number(mod.get("value")) * share)), "args": args}
+
+
+def stun_fill_share(stats: dict, fill: float) -> float:
+    """(MECHB79) a side group's share of the boss's Heavy Stun fill: `fill` (its bars a second at PoB's threshold,
+    already inside stats["_buildup_others"]) over every source's (the main skill's own, the other groups', Thorns',
+    Blood Loss'), heavy_stun_rate's terms."""
+    if fill <= 0:
+        return 0.0
+    main = at_main_share(stats)
+    own = 0.0 if main.get("Flag:CannotStun") else (number(main.get("HeavyStunBuildupAvg")) / 100 * stun_uncold(main)
+                                                    * hits_per_second(main))
+    # (the side group's own fill is inside the other groups' sum; at least it, where that sum is a round behind)
+    total = (own + max(others_fill(stats, "HeavyStun"), fill) + thorns_fill(stats, "HeavyStun")
+             + max(0.0, number(stats.get("_blood_loss_fill"))))
+    return min(1.0, fill / total) if total > 0 else 0.0
+
+
+def concussive_runes_model(stuns: float, stun_how: str, groups: list[tuple]) -> tuple[list[dict], list[dict]]:
+    """(MECHB79, the note above) Runic Shockwaves a second for each socket group holding Concussive Runes: `stuns` the
+    boss's Heavy Stuns a second (heavy_stun_rate, `stun_how`), `groups` [(group index, the supported skill, the share of
+    those Heavy Stuns its hits land, how[, hit])]: `hit`, the shockwave's hit where PoB's Full DPS won't count it (the
+    main skill's group outside Full DPS), goes in as an added source at rate x hit (WAVE_ADDED; Assumptions.ward_paid
+    scales it by the Runic Ward share as it does the rate). (lines: a group-scoped trigger rate each, notes)."""
+    mods, notes = [], []
+    for index, skill, share, how, *rest in groups:
+        rate = max(0.0, stuns) * min(max(share, 0.0), 1.0)
+        hit = number(rest[0]) if rest else 0.0
+        mods += in_group(trigger_rate(RUNIC_SHOCKWAVE, rate), index, {RUNIC_SHOCKWAVE})
+        if rate > 0 and hit > 0:
+            mods.append(added_input(f"{WAVE_ADDED}{index}", rate * hit))
+        label = f"Concussive Runes ({skill}): Runic Shockwaves a second*"
+        if rate <= 0:
+            why = how if share <= 0 else f"the boss is never Heavy Stunned ({stun_how})"
+            notes.append({"label": label, "value": 0, "confidence": "HIGH",
+                          "basis": f"{why}: no Heavy Stun its hits land, no shockwave (0, CLAUDE.md: no source)",
+                          "play": f"Nothing in the build lets {skill} Heavy Stun the boss: Concussive Runes adds nothing"})
+            continue
+        notes.append({"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
+                      "basis": (f"one shockwave a Heavy Stun {skill}'s hits land: the boss's {stuns:.3f} Heavy Stuns a "
+                                f"second ({stun_how}) x {share:.0%} ({how}); \"causing a Runic Shockwave to erupt under "
+                                "enemies they Heavy Stun\" (SupportConcussiveRunesPlayer). PoB never made the shockwave "
+                                "(0 before; the bridge adds it from the game's rows). Held to the Runic Ward the build "
+                                "recovers (the Runic Ward note): it won't erupt without enough Ward"
+                                + (f"; {hit:,.1f} a shockwave, {rate * hit:,.1f} DPS added beside the main skill (PoB's "
+                                   "Full DPS doesn't read the main skill's group here)" if hit > 0 else "")),
+                      "play": (f"Heavy Stun the boss with {skill}: each Heavy Stun erupts a Runic Shockwave under it. "
+                               f"Without Concussive Runes +0; with it {rate:.2f} shockwaves a second (Runic Ward "
+                               "allowing)")})
+    return mods, notes
+
+
 # Lioneye's Glare's Repeats out of Presence (MECHB37; the coverage ranking's #155-156, an UNDERCOUNT: 0 before). The
 # bow (PoB Uniques/bow.lua, current variant): "Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your
 # Presence" (pre-0.4.0 +1). PoB leaves it unparsed (ModCache 9309-9311 {nil, leftover}; CalcTriggers' one "Lioneye" is a

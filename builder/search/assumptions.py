@@ -4989,7 +4989,9 @@ class Assumptions:
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)
         bell_mods, bell_notes, bell_groups = self.hollow_resonance(texts, stats, found, main)  # (MECHB78)
-        storm_mods, storm_notes = storm_mods + bell_mods, storm_notes + bell_notes
+        wave_mods, wave_notes = self.concussive_runes(  # (MECHB79: Concussive Runes' shockwave)
+            stats, found, main, models.rates_by_name(storm_mods + bell_mods))
+        storm_mods, storm_notes = storm_mods + bell_mods + wave_mods, storm_notes + bell_notes + wave_notes
         storm_groups = {**storm_groups, **{g: None for g in bell_groups}}
         cannon_mods, cannon_notes = self.cannons_ready(texts, found)  # (MECHB37: Cannons, Ready!'s totems act on your shots)
         # (MECHB38: Valako's Charge at the rate the boss's Lightning hits fill it; its side group in Full DPS)
@@ -9043,7 +9045,8 @@ class Assumptions:
         triggered = {}
         for mod in mods:
             if mod.get("kind") == "SkillData" and mod.get("key") == "triggerRate":
-                triggered[mod["skill"]] = number(mod.get("value"))
+                # (MECHB79: by group too, as in_group scopes it: Concussive Runes in two groups, two rates)
+                triggered[(mod["skill"], mod.get("group"))] = number(mod.get("value"))
         scales = getattr(build.objective, "press_scales", None) or {}
         uses, skipped, press_rows = [], [], {}
         for s, group, position in pairs:
@@ -9053,8 +9056,9 @@ class Assumptions:
                 continue
             speed = number(rate.get("speed"))
             name = s["name"]
-            if name in triggered:
-                uses.append(models.WardUse(name, "triggered", triggered[name], cost, group["index"]))
+            key = (name, group["index"]) if (name, group["index"]) in triggered else (name, None)
+            if key in triggered:
+                uses.append(models.WardUse(name, "triggered", triggered[key], cost, group["index"]))
             elif group["index"] == main_index and name == main:
                 held = 1.0  # (the press hook's DPS "more" on the main skill, main_cap: its rate after Combo / walking)
                 for mod in mods:
@@ -9094,6 +9098,9 @@ class Assumptions:
         for mod in mods:
             if mod.get("kind") == "SkillData" and mod.get("key") == "triggerRate"                     and any(u.kind == "triggered" and u.name == mod.get("skill") for u in uses):
                 mod = {**mod, "value": models._round(number(mod.get("value")) * share)}
+            elif models.is_wave_added(mod) and any(u.kind == "triggered" and u.name == models.RUNIC_SHOCKWAVE
+                                                   for u in uses):  # (MECHB79: the main group's shockwave, added)
+                mod = models.scaled_added(mod, share)
             out.append(mod)
         for u in uses:
             if u.kind in ("main", "full"):
@@ -15210,6 +15217,57 @@ class Assumptions:
             sides.append((name, number(row.get("speed")) * number(scales.get(name, 1.0)), crit))
         rate, note = models.hollow_main_rate(sides, cooldown)
         return models.trigger_rate(models.HOLLOW_RESONANCE, rate), [note], set()
+
+    def concussive_runes(self, stats: dict, found: list[models.Skill], main: models.Skill | None,
+                         rated: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+        """(MECHB79) Concussive Runes' Runic Shockwave at the Heavy Stuns its group's hits land (models.
+        concussive_runes_model); every group holding the shockwave gets a rate (0 where nothing it supports stuns), so
+        PoB's own cast-time rate never counts. `rated`: {skill: triggers a second} the models before it set this pass
+        (Hollow Resonance's bell). The main skill's group: PoB's Full DPS counts its shockwave only when the objective
+        reads Full DPS with that group in it; else its damage goes in as an added source (rate x its hit)."""
+        waves = sorted({s.group for s in found if s.name == models.RUNIC_SHOCKWAVE and s.group is not None})
+        if not waves:
+            return [], []
+        build = self.build
+        by_index = {g["index"]: g for g in build.groups()}
+        stuns, stun_how = models.heavy_stun_rate(stats)
+        scales = getattr(build.objective, "press_scales", None) or {}  # (press_model's, a round behind)
+        rows = []
+        for index in waves:
+            attacks = [s for s in found if s.group == index and s.name != models.RUNIC_SHOCKWAVE and s.attack]
+            if main is not None and main.group == index and main.attack:
+                share = 1.0 - models.stun_landed_by_others(stats)
+                hit = 0.0
+                if not (getattr(build.objective, "full", False) and by_index.get(index, {}).get("fullDPS")):
+                    spot = self.skill_spot(index, models.RUNIC_SHOCKWAVE)
+                    sets = build.call("setRates", index=spot[0], active=spot[1]).get("sets") or [] if spot else []
+                    hit = max((number(x.get("AverageDamage")) for x in sets), default=0.0)
+                rows.append((index, main.name, share, "the main skill's own share of the boss's Heavy Stuns", hit))
+                continue
+            if not attacks:
+                rows.append((index, models.CONCUSSIVE_RUNES, 0.0, "no Attack in its group to support"))
+                continue
+            skill = attacks[0]
+            spot = self.skill_spot(index, skill.name)
+            row = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
+            each = number(row.get("HeavyStunBuildupAvg")) / 100 * models.stun_uncold(row)
+            if skill.name in (rated or {}):
+                uses, used = number(rated[skill.name]), "its trigger rate (this pass's model)"
+            elif row.get("triggered"):
+                uses, used = number(row.get("speed")), "its trigger rate"
+            elif by_index.get(index, {}).get("fullDPS") and skill.name in scales:
+                uses, used = number(row.get("speed")) * number(scales[skill.name]), "its presses"
+            else:
+                uses, used = 0.0, "not used for damage here"
+            hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+            if each <= 0 or hits <= 0:
+                why = f"{skill.name} builds no Heavy Stun" if each <= 0 else f"{skill.name} isn't used ({used})"
+                rows.append((index, skill.name, 0.0, why))
+                continue
+            share = models.stun_fill_share(stats, hits * each)
+            rows.append((index, skill.name, share, f"its share of the bar's fill: {hits:.2f} hits a second at {used} x "
+                                                   f"{each:.1%} of the bar a hit; MEDIUM-LOW"))
+        return models.concussive_runes_model(stuns, stun_how, rows)
 
     def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict) -> tuple[float, str]:
         """models.corpses_consumed with each corpse skill's uses a second (the main skill's Speed, else PoB's useRates)."""
