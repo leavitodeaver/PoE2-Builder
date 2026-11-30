@@ -3319,7 +3319,7 @@ def blood_loss_share(stats: dict) -> tuple[float, str]:
     s = at_main_share(stats)
     hit = 0.0
     if not s.get("Flag:CannotStun"):
-        per_hit = number(s.get("HeavyStunBuildupAvg")) / 100
+        per_hit = own_stun_per_hit(s)  # (MECH121: OWN_STUN_ZERO)
         crit = min(number(s.get("CritChance")), 100) / 100
         weight = {t: (number(s.get(f"{t}HitAverage")) * (1 - crit) + number(s.get(f"{t}CritAverage")) * crit)
                   * (HEAVY_STUN_PHYSICAL if t == "Physical" else 1.0) for t in DAMAGE_TYPES}
@@ -11492,6 +11492,7 @@ def stun_set_model(main: Skill | None, scored: str | None, sets: list[dict], sta
         flat = {f"{t}{k}Average": 0.0 for t in DAMAGE_TYPES for k in ("Hit", "Crit")}
         rate, stun_how = heavy_stun_rate({**stats, **flat, "_main_share": None,  # (MECH93: a per-unit rate)
                                           "_buildup_others": {},  # (MECH95: `primed` already holds the other skills)
+                                          OWN_STUN_ZERO: False,  # (MECH121: `primed` is the other skills', counted)
                                          "PhysicalHitAverage": 1.0, "Speed": 1.0, "HitChance": 100,
                                           "CritChance": 0, "HeavyStunBuildupAvg": primed / PRIMED_STUN_UNIQUE})
         stun_how = f"{how}; {stun_how}"
@@ -16698,9 +16699,37 @@ def dazed_share(build) -> float:
     return min(1.0, max(0.0, number((getattr(build, "dazed_up", None) or (0.0, ""))[0])))
 
 
+# (MECH121; MECHC76's note via the manager 30 Nov ~01:10, an OVERCOUNT where a reader saw it) MECH120's rule, carried to
+# every Heavy Stun reader that takes the main skill's stats from PoB afresh: a STUN_SETS main skill (Boneshatter, Wing
+# Blast: their use carries -100% stun buildup and their Shockwave lands only after a Heavy Stun, OWN_STUN_CUT's note)
+# starts no Heavy Stun with its own hits. Conditions.evidence sets its HeavyStunBuildupAvg 0, MECHC76's own_stun_cut
+# wraps MECH-C's readers, but the stats Assumptions.models builds (PoB's MODEL_FIELDS + dazed_stats) kept the Shockwave
+# set's buildup, and through them the Wing Blast Power Charge source, Staggering Palm, Concussive Runes, Guided Hand,
+# the Warcry Empowers, Aggravate cycles, Moment of Vulnerability and the Cull window read it at every use. dazed_stats
+# (merged into those stats) now carries OWN_STUN_ZERO; heavy_stun_rate and blood_loss_share then read the main skill's
+# own hits as building none (own_stun_per_hit), as Conditions.evidence does. bloodhound_fill keeps the raw value: it
+# reads only the bar per damage, not a hit's buildup.
+OWN_STUN_ZERO = "_own_stun_zero"
+
+
+def main_stun_set(build) -> bool:
+    """(MECH121) Whether the build's main skill is a STUN_SETS skill (OWN_STUN_ZERO's note)."""
+    main_group = getattr(build, "main_group", None)
+    group = main_group() if callable(main_group) else None
+    if not group or not group.get("skills"):
+        return False
+    return group["skills"][min(group.get("mainActiveSkill") or 1, len(group["skills"])) - 1].get("name") in STUN_SETS
+
+
+def own_stun_per_hit(stats: dict) -> float:
+    """(MECH121) The main skill's own Heavy Stun buildup a hit (a share of the bar): 0 under OWN_STUN_ZERO."""
+    return 0.0 if stats.get(OWN_STUN_ZERO) else number(stats.get("HeavyStunBuildupAvg")) / 100
+
+
 def dazed_stats(build) -> dict:
-    """The two Daze fields heavy_stun_rate reads: the published share and whether PoB's Dazed box is on now."""
-    return {"_dazed_share": dazed_share(build),
+    """The two Daze fields heavy_stun_rate reads: the published share and whether PoB's Dazed box is on now (and, MECH121,
+    OWN_STUN_ZERO for a STUN_SETS main skill)."""
+    return {OWN_STUN_ZERO: main_stun_set(build), "_dazed_share": dazed_share(build),
             "_dazed_box": bool((build.call("getConfig").get("input") or {}).get("conditionEnemyDazed")),
             "_daze_magnitude": number(getattr(build, "daze_magnitude", 0.0)),  # (MECH95: Conditions.evidence)
             "_thorns_fill": dict(getattr(build, "thorns_fill", None) or {}),  # (MECH84: thorns_fill)
@@ -18789,7 +18818,7 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
     if stats.get("Flag:CannotStun"):  # (MECH84: PoB's CannotHeavyStun beside it zeroes the buildup too)
         return 0.0, "Your Hits cannot Stun enemies: no Heavy Stuns"
     brink = bool(stats.get(f"Flag:{MECH_BRINK}"))  # (MECH97: Brink can't finish a Heavy Stun itself)
-    per_hit = number(stats.get("HeavyStunBuildupAvg")) / 100
+    per_hit = own_stun_per_hit(stats)  # (MECH121: 0 for a STUN_SETS main skill, OWN_STUN_ZERO)
     hits = hits_per_second(stats)
     thorns = thorns_fill(stats, "HeavyStun")  # (MECH84: Thorns hits' own buildup, PATCH_CHECK L4-2)
     blood = max(0.0, number(stats.get("_blood_loss_fill")))  # (MECH94: Bloodhound's Mark's Blood Loss buildup)

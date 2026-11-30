@@ -8119,7 +8119,8 @@ class Assumptions:
                 melee = bool(next((s for s in skills if s["name"] == self.main_skill()), {}).get("melee"))
                 boss_stats = bosses.kill_stats(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
                                                        "boss", None) or bosses.DEFAULT)
-                stuns, how = models.stun_rate({**self.build.call("stats", fields=models.MODEL_FIELDS), **boss_stats},
+                stuns, how = models.stun_rate({**self.build.call("stats", fields=models.MODEL_FIELDS), **boss_stats,
+                                               models.OWN_STUN_ZERO: models.main_stun_set(self.build)},  # (MECH121)
                                               melee)
                 rate, condition = kalguur_rate(stuns), f"50% per Stun, at most one per 3 s, {how}"
                 # (MECHB16) and its on-kill chance (ward_remnants_chance_to_spawn_orb_on_killing_enemy_%, 25 at
@@ -9239,7 +9240,7 @@ class Assumptions:
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         pools = {**build.call("stats", fields=list(dict.fromkeys(
             ["WardRegenRecovery", "Ward", "WardOnBlock", "EffectiveBlockChance", "enemySkillTime", *models.MODEL_FIELDS]))),
-                 **bosses.kill_stats(boss)}  # (the request's boss: its Life for Light Stuns, its cadence, its adds)
+                 **bosses.kill_stats(boss), models.OWN_STUN_ZERO: models.main_stun_set(build)}  # (MECH121: OWN_STUN_ZERO)  # (the request's boss: its Life for Light Stuns, its cadence, its adds)
         texts = [line["text"] for line in build.call("sourceLines")["lines"]]
         kalguur = next((dict(s.get("levelStats") or {}) for s in skills if s["name"] == KALGUUR and not s["disabled"]),
                        None)
