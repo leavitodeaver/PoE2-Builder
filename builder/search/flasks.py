@@ -1298,6 +1298,11 @@ def recovery_per_second(info: dict, gain: Charges, pool: str, raw: str = "", own
     uses = drink_charges(info, gain, pool) / used
     if FULL_DRINK and info.get("kind") == "Flask" and (dips := pool_dips(gain, pool)) is not None:
         uses = min(uses, max(dips[0], 0.0))  # (MECHC68, R67-3: FULL_DRINK's note: never drunk at full, one a dip)
+    if trigger_only(info, raw) and (event := trigger_rate(raw, gain)) is not None:
+        # (MECHC81; R74-8's check of Azmeri Brew's 877.7 Mana a second, an OVERCOUNT: a flask that "Cannot be Used
+        # manually" (Opportunity: "Used when you release a skill with Perfect Timing") recovers only at its trigger's
+        # rate, as uses_per_second already has it (MECHC48 / MECHC25); this reader ran it at its charge rate)
+        uses = min(uses, event[0])
     length = info.get("duration") or 0
     instant = instant_share(gain, pool, raw)
     capped = min(uses, 1 / length) if length > 0 else uses
