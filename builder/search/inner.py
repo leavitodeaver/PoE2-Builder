@@ -3331,7 +3331,8 @@ def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, flo
 def seed_task(engine: Any, report: Any, payload: dict) -> dict:
     """The skeleton of the request's PoB code, or why it can't be one."""
     ctx = context_for(payload)
-    found, notes = code_skeletons(engine, ctx, codes.decode(ctx.request.seed_code))
+    found, notes = code_skeletons(engine, ctx, codes.decode(ctx.request.seed_code),
+                                  free_main=list(payload.get("screen_shortlist") or []))
     return {"skeleton": found[0].as_dict() if found else None, "others": [s.as_dict() for s in found[1:]],
             "notes": notes}
 
@@ -3345,19 +3346,21 @@ def code_skeleton(engine: Any, ctx: Context, xml: str) -> tuple[Skeleton | None,
     return (found[0] if found else None), notes
 
 
-def code_skeletons(engine: Any, ctx: Context, xml: str) -> tuple[list[Skeleton], list[str]]:
+def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None = None) -> tuple[list[Skeleton], list[str]]:
     """code_skeleton's import path with every seeded start (SEARCHD4: seed_skeletons, the re-plan's other start after
-    the first), each with the import_points; ([], why) when the request rules the build out."""
+    the first), each with the import_points; ([], why) when the request rules the build out. `free_main` (seed_task's:
+    the screen shortlist) adds the free choice of main skill when the request names none (SEARCHD4; THE USER 28 Nov);
+    None (gate4's reference path) leaves it out."""
     extra = ctx.request.extra_passive_points
     engine.call("setExtraPoints", points=extra, weaponSetPoints=ctx.request.extra_weapon_set_points)
     engine.call("loadXml", xml=xml)
     facts = engine.call("facts", fields=[])
     found, notes = seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)
-    if found and not ctx.request.main_skill and not ctx.request.focus:  # (SEARCHD4: a free choice; never in a focus run)
-        readings = paste_readings(engine, facts, found[0].main_skill)
-        free, said = free_main_skills(ctx, facts, found[0], readings, list(payload.get("screen_shortlist") or []))
+    if found and free_main is not None and not ctx.request.main_skill and not ctx.request.focus:  # (SEARCHD4: a free
+        readings = paste_readings(engine, facts, found[0].main_skill)  # choice; never in a focus run)
+        free, said = free_main_skills(ctx, facts, found[0], readings, free_main)
         found, notes = found + free, notes + said
-        engine.call("loadXml", xml=codes.decode(ctx.request.seed_code))  # (the readings moved the main group)
+        engine.call("loadXml", xml=xml)  # (the readings moved the main group)
     if found:  # (the manager 23 Nov 20:12: trimming a real character's tree makes it another build)
         budget = engine.call("pointBudget")
         over = budget["used"] - budget["passives"]
