@@ -22037,6 +22037,17 @@ GLORY_OFF = "_glory_off"
 # folds the support into that skill and gives the support no uses of its own. Before: two pools, each paying uses
 # (Boyfist ~0.129 uses/s of Hammer against ~0.092 with one pool).
 GLORY_SUPPORTED = "_glory_supported"
+# (MECHC80; RESEARCH74's R74-4, research/zerphi-side-skill-life-r74.md, HIGH on the wording, MEDIUM-HIGH overall; an
+# UNDERCOUNT before: only the main skill's Life cost was read) "Supported Skills gain Glory equal to 5% of Life spent on
+# OTHER Skills" (gem_stat_descriptions, stat active_skill_generates_%_of_life_spent_as_glory) names no main / side limit:
+# the build's side groups' Life costs feed it too (a curse or warcry under Blood Magic, any Life-cost skill), at their
+# own use rates. Assumptions._glory_side_life puts {supported skill: (Life a second, how, uses a second)} under this key: every enabled
+# group other than the main skill's and the supported skill's, Life a use x uses a second (conditions.skill_use_rate, as
+# side_mana_spend; a group it reads at 0 uses adds nothing, labelled LOW there). No Glory while an instance of the
+# supported skill is active ("You cannot gain Glory for a Skill while any instance of that Skill is active"): glory_plan's
+# use cycle (its GLORY_INSTANCE wait, then the fill) already spends that window gaining nothing. Triggered skills pay their
+# Life cost where PoB gives them one (UNVERIFIED for a cost-free trigger, R74-4). Life lost outside costs isn't "spent".
+GLORY_SIDE_LIFE = "_glory_side_life"
 
 
 def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[Skill] | None = None,
@@ -22141,13 +22152,19 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                     continue
                 own_life = main is not None and main.name == name
                 life = 0.0 if own_life else number(stats.get("LifePerSecondCost"))
-                glory += sup_share * life
+                side_life, side_how, side_uses = (stats.get(GLORY_SIDE_LIFE) or {}).get(name, (0.0, "", 0.0))  # (MECHC80)
+                glory += sup_share * (life + number(side_life))
                 if life > 0:
                     gain_events += number(stats.get("Speed"))  # (a gain at each of the main skill's Life-paid uses)
+                if number(side_life) > 0:
+                    gain_events += number(side_uses)  # (a gain at each of the side skills' Life-paid uses)
+                said = ([f"{life:.0f} Life spent/s by the main skill"] if not own_life else []) + (
+                    [f"{number(side_life):.1f} Life spent/s by the side skills ({side_how})"] if number(side_life) > 0 else [])
                 extra.append(f"{sup}: +{sup_cost} Glory a use and {sup_share:.0%} of "
-                             + (f"{life:.0f} Life spent/s by the main skill" if not own_life else
-                                "Life spent on OTHER skills (its own cost left out; the side skills' Life costs not read: 0)")
-                             + " into the same pool (R73-11, MEDIUM-HIGH)")
+                             + (" + ".join(said) if said else "Life spent on OTHER skills (none: its own cost left out, "
+                                                              "no other skill costs Life)")
+                             + (" (its own cost left out)" if own_life and said else "")
+                             + " into the same pool (R73-11, R74-4: side skills count; MEDIUM-HIGH)")
         elif name in GLORY_FROM_LIFE:
             cost, share = GLORY_FROM_LIFE[name]
             glory = share * number(stats.get("LifePerSecondCost"))

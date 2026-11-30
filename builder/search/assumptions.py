@@ -12053,6 +12053,9 @@ class Assumptions:
         supported = self._glory_supported()  # (MECHC79: models.GLORY_SUPPORTED's note)
         if supported:
             feed = {**feed, models.GLORY_SUPPORTED: supported}
+            side = self._glory_side_life(supported)  # (MECHC80: models.GLORY_SIDE_LIFE's note)
+            if side:
+                feed = {**feed, models.GLORY_SIDE_LIFE: side}
         self._glory_feed_cache = (key, feed)
         return feed
 
@@ -12077,6 +12080,50 @@ class Assumptions:
                 if not gem.get("support") and gem["name"] not in models.GLORY_FROM_LIFE:
                     found[gem["name"]] = tuple(dict.fromkeys((*found.get(gem["name"], ()), *supports)))
         return found
+
+    def _glory_side_life(self, supported: dict) -> dict:
+        """(MECHC80; models.GLORY_SIDE_LIFE's note) {supported skill: (Life a second the build's OTHER enabled groups
+        spend on their costs, how, their Life-paid uses a second)}: each group that is neither the main skill's nor the supported skill's, its Life a
+        use (PoB's LifePerSecondCost / Speed, the group's own skill) x its uses a second (conditions.skill_use_rate with the search's chosen press
+        rates); {} for a stand-in build or no such group."""
+        build = self.build
+        try:
+            main = build.main_group() if callable(getattr(build, "main_group", None)) else None
+            listed = [g for g in build.groups() if g.get("enabled") is not False]
+        except (AttributeError, KeyError, TypeError):
+            return {}
+        main_index = (main or {}).get("index")
+        names = {g["index"]: {n["name"] for n in g.get("gems") or [] if n.get("enabled", True)} for g in listed}
+        active = [i for i, g in ((g["index"], g) for g in listed) if i != main_index and any(
+            n.get("enabled", True) and not n.get("support") for n in g.get("gems") or [])]
+        if not active:
+            return {}
+        try:
+            rates = {r.get("index"): r for r in build.call("useRates", indices=sorted(active))["rates"]}
+        except (AttributeError, KeyError, TypeError):
+            return {}
+        try:
+            choices = models.press_choices(build)
+        except (AttributeError, KeyError, TypeError):
+            choices = None
+        out = {}
+        for skill in supported:
+            total, uses, parts = 0.0, 0.0, []
+            for index in active:
+                rate = rates.get(index)
+                if rate is None or skill in names.get(index, ()):
+                    continue
+                life, speed = number(rate.get("lifePerSecond")), number(rate.get("speed"))
+                if life <= 0 or speed <= 0:
+                    continue
+                each, why, _low = conditions_mod.skill_use_rate(rate, choices)
+                if each <= 0:
+                    continue
+                total, uses = total + life / speed * each, uses + each
+                parts.append(f"{rate.get('name')} {life / speed:,.1f} Life x {each:.3g}/s on {why}")
+            if total > 0:
+                out[skill] = (total, "; ".join(parts), uses)
+        return out
 
     def glory_presence(self, texts: list[str]) -> dict:
         """(MECHC50) conditions.boss_in_presence for models.glory_plan's "in your Presence" Glory line ({} without one)."""
