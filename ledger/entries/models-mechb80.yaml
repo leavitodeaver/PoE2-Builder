@@ -28,3 +28,24 @@
             "data/game-26650308 (GrantedEffectStatSets 7539-7541; statdescriptions stampede/statset_0-2.csd)"]
   test_in_game: "Charge Stampede into a pinnacle boss from ~4 m: how many footstep impacts and patch explosions hit it, and how far apart the footsteps fall."
   status: proposed
+
+- id: model-mechb80-falling-blade
+  title: "Rain of Blades' Falling Blades at the buff's uptime x the build's Projectile Attack hits (models.falling_blade_model)"
+  kind: model
+  model: falling_blade
+  stats: ["triggered_rain_of_blades_%"]
+  skill: [Falling Blade, Rain of Blades]
+  confidence: MEDIUM
+  notes: >-
+    MECHB80 (Rain of Blades in 4 of NINJA1's 305 saved builds). Rain of Blades: "For the duration of the Buff, these
+    blades fall on enemies Hit by your Projectile Attacks" (5 s buff, Cooldown 10 s); Falling Blade (RainOfBladesTriggered
+    Player): a triggered Attack, Cooldown 0.3 s, a Runic Ward cost a blade. PoB counted Falling Blade at its own attack
+    rate all fight, and the press model charged it as a press (useRates flags only Spells as triggered). Now: blades a
+    second = min(1, the buff's Duration / Rain of Blades' Cooldown) x min(the build's Projectile Attack hits a second, 1 /
+    the blade's Cooldown), a group-scoped trigger rate held to Runic Ward; the group's press is Rain of Blades'. Probes
+    POE2T0628 / 0630: d181ad3cea 155,098.11 -> 176,036.69 (1.428 blades/s), efdec56fa4 unchanged (0.248 blades/s).
+  sources: ["builder/search/models.py (FALLING_BLADE, falling_blade_model)",
+            "builder/search/assumptions.py (Assumptions.falling_blade, projectile_attack_hits)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (RainOfBladesPlayer, RainOfBladesTriggeredPlayer)"]
+  test_in_game: "With Rain of Blades up, does each Projectile Attack hit on a boss drop a blade (up to one per 0.3 s), and does a volley's several projectiles drop several?"
+  status: proposed

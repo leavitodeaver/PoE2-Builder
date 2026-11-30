@@ -35,3 +35,21 @@ def test_one_use_is_the_slam_plus_what_reaches_the_boss():
     # Rolling Slam unchanged
     pair = [{"label": "First Slam", "TotalDPS": 1.0}, {"label": "Second Slam", "TotalDPS": 2.0}]
     assert models.multi_set_model("Rolling Slam", "Second Slam", pair)[1][0]["value"] == "x1.500"
+
+
+def test_falling_blades_at_the_buffs_uptime_and_the_projectile_hits():
+    mods, notes = models.falling_blade_model([
+        (4, 0.5, "its 5 s buff every 10 s Cooldown", 2.0, "Spear Throw 2.00/s", 0.3),   # hits under the cap
+        (6, 0.5, "its 5 s buff every 10 s Cooldown", 9.0, "Barrage 9.00/s", 0.3),      # the 0.3 s Cooldown caps it
+        (7, 0.5, "its 5 s buff every 10 s Cooldown", 0.0, "no Projectile Attack of the build hits the boss", 0.3),
+        (8, 0.0, "Rain of Blades isn't used", 3.0, "Spear Throw 3.00/s", 0.0),
+    ])
+    rates = {m["group"]: m["value"] for m in mods if m.get("key") == "triggerRate"}
+    assert rates[4] == pytest.approx(1.0)
+    assert rates[6] == pytest.approx(0.5 / 0.3, rel=1e-3)
+    assert rates[7] == 0 and rates[8] == 0  # (a rate on every group: PoB's own attack-rate count never stays)
+    assert all(m["skill"] == models.FALLING_BLADE for m in mods)
+    assert sum(1 for m in mods if m.get("key") == "triggered") == 4
+    assert notes[0]["value"] == pytest.approx(1.0) and "Spear Throw" in notes[0]["basis"]
+    assert notes[2]["value"] == 0 and "no Projectile Attack" in notes[2]["basis"]
+    assert notes[3]["value"] == 0 and "isn't used" in notes[3]["basis"]

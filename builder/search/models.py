@@ -25741,6 +25741,56 @@ def concussive_runes_model(stuns: float, stun_how: str, groups: list[tuple]) -> 
     return mods, notes
 
 
+# Rain of Blades' Falling Blades at the rate the build's Projectile Attacks feed them (MECHB80; MECHB78's ranked list:
+# triggered_rain_of_blades_% "PoB never reads this stat", Rain of Blades in 4 of NINJA1's 305 saved builds; scratch/
+# mechb80/open_check.md row 40). The game (PoB other.lua RainOfBladesPlayer / RainOfBladesTriggeredPlayer, the game's
+# rows): Rain of Blades "Pour your Runic Ward into conjuring blades. For the duration of the Buff, these blades fall on
+# enemies Hit by your Projectile Attacks" (a Buff, base_skill_effect_duration 5000, Cooldown 10 s, base_deal_no_damage);
+# Falling Blade: Attack / Area / Instant / Triggered / InbuiltTrigger, Cooldown 0.3 s, 5 stored uses, a Runic Ward cost a
+# blade. PoB gives Falling Blade no trigger: its Full DPS counts it at its own attack rate all fight (d181ad3cea: 1.49 a
+# second, probe POE2T0624), whatever the build's projectiles do and whether the buff is up. Now: blades a second =
+# the buff's uptime (Rain of Blades used on its Cooldown: min(1, its Duration / its Cooldown), both PoB's with the build's
+# modifiers) x min(the build's Projectile Attack hits a second on the boss, 1 / the blade's Cooldown). Projectile hits: the
+# main skill's uses (PoB's Speed) and each pressed or triggered Full DPS side group's (as Assumptions.side_crits), x hit
+# chance, one hit a use (a volley's several projectiles counted once: the lower reading; the 0.3 s Cooldown caps a fast
+# build anyway). No Projectile Attack, or Rain of Blades not used: 0, with the reason (CLAUDE.md: no source, 0). The rate
+# goes on Falling Blade's own group (in_group), so Assumptions.ward_paid holds it to the Runic Ward the build recovers.
+# Not counted: a blade's fall delay (a moving boss can leave the spot: a small overcount, said); stored uses (a burst
+# above the cap at the buff's start: a small undercount).
+FALLING_BLADE, RAIN_OF_BLADES = "Falling Blade", "Rain of Blades"
+FALLING_BLADE_COOLDOWN = 0.3  # s, RainOfBladesTriggeredPlayer's Cooldown (PoB's own row first)
+
+
+def falling_blade_model(groups: list[tuple]) -> tuple[list[dict], list[dict]]:
+    """(MECHB80, above) [(group index, buff uptime 0-1, how, Projectile Attack hits a second, how, blade cooldown s)] ->
+    a group-scoped trigger rate on Falling Blade in each group, and a note each."""
+    mods, notes = [], []
+    for index, uptime, up_how, hits, hit_how, cooldown in groups:
+        cap = 1.0 / (cooldown if cooldown and cooldown > 0 else FALLING_BLADE_COOLDOWN)
+        up = min(max(number(uptime), 0.0), 1.0)
+        rate = up * min(max(number(hits), 0.0), cap)
+        mods += in_group(trigger_rate(FALLING_BLADE, rate), index, {FALLING_BLADE})
+        label = "Rain of Blades: Falling Blades a second*"
+        if rate <= 0:
+            why = up_how if up <= 0 else hit_how
+            notes.append({"label": label, "value": 0, "confidence": "HIGH",
+                          "basis": f"{why}: no blade falls (0, CLAUDE.md: no source). PoB counted Falling Blade at its "
+                                   "own attack rate all fight",
+                          "play": "Rain of Blades' blades fall only on enemies your Projectile Attacks hit while its "
+                                  "buff is up: without either it adds nothing"})
+            continue
+        notes.append({"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
+                      "basis": (f"the buff up {up:.0%} of the fight ({up_how}) x min({hits:.2f} Projectile Attack hits "
+                                f"a second on the boss ({hit_how}), the blade's {1 / cap:g} s Cooldown cap {cap:.2f}/s); "
+                                "\"these blades fall on enemies Hit by your Projectile Attacks\" (Rain of Blades). PoB "
+                                "counted Falling Blade at its own attack rate all fight. Held to the Runic Ward the build "
+                                "recovers (the Runic Ward note): each blade costs Ward. Not counted: the fall delay on a "
+                                "moving boss, the 5 stored uses' burst"),
+                      "play": (f"Keep Rain of Blades up (press it on its Cooldown) and hit the boss with Projectile "
+                               f"Attacks: without it +0; with it {rate:.2f} blades a second (Runic Ward allowing)")})
+    return mods, notes
+
+
 # Lioneye's Glare's Repeats out of Presence (MECHB37; the coverage ranking's #155-156, an UNDERCOUNT: 0 before). The
 # bow (PoB Uniques/bow.lua, current variant): "Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your
 # Presence" (pre-0.4.0 +1). PoB leaves it unparsed (ModCache 9309-9311 {nil, leftover}; CalcTriggers' one "Lioneye" is a

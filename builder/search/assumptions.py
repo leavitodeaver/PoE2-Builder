@@ -5054,6 +5054,8 @@ class Assumptions:
         bell_mods, bell_notes, bell_groups = self.hollow_resonance(texts, stats, found, main)  # (MECHB78)
         wave_mods, wave_notes = self.concussive_runes(  # (MECHB79: Concussive Runes' shockwave)
             stats, found, main, models.rates_by_name(storm_mods + bell_mods))
+        blade_mods, blade_notes = self.falling_blade(stats, found, main)  # (MECHB80: Rain of Blades' Falling Blades)
+        wave_mods, wave_notes = wave_mods + blade_mods, wave_notes + blade_notes
         storm_mods, storm_notes = storm_mods + bell_mods + wave_mods, storm_notes + bell_notes + wave_notes
         storm_groups = {**storm_groups, **{g: None for g in bell_groups}}
         cannon_mods, cannon_notes = self.cannons_ready(texts, found)  # (MECHB37: Cannons, Ready!'s totems act on your shots)
@@ -7407,6 +7409,10 @@ class Assumptions:
         # useRates finds NOT triggered (its triggered flag, by data; tried in the group's order, one useRates call a
         # round): the trigger's source (a curse: the curse exclusion below then takes it out) or another skill; with
         # none, nothing in it is pressed and it isn't charged (PoB's rate kept for its triggered damage).
+        for r in rates:  # (MECHB80: useRates flags only a Spell as triggered; Falling Blade is a triggered Attack whose
+            # rate Assumptions.falling_blade sets, so the press is Rain of Blades', never the blades')
+            if r.get("name") == models.FALLING_BLADE:
+                r["triggered"] = True
         rates, actives, swapped, dropped = untriggered_presses(build.call, rates, actives, indices, by_index, main)
         pressed -= dropped
         self.triggered_selected = {"swapped": swapped, "dropped": sorted(dropped)}  # (MECHB72: the probe's / tests')
@@ -15434,6 +15440,80 @@ class Assumptions:
             rows.append((index, skill.name, share, f"its share of the bar's fill: {hits:.2f} hits a second at {used} x "
                                                    f"{each:.1%} of the bar a hit; MEDIUM-LOW"))
         return models.concussive_runes_model(stuns, stun_how, rows)
+
+    def projectile_attack_hits(self, stats: dict, main: models.Skill | None,
+                               skip: frozenset[str] = frozenset()) -> tuple[float, str]:
+        """(MECHB80) Projectile Attack hits a second on the boss: the main skill's uses (PoB's Speed x hit chance) when it
+        is a Projectile Attack, and each pressed (x press_model's scale, a round behind) or triggered Full DPS side group's
+        (as side_crits), one hit a use. `skip`: skills not to count (Falling Blade itself)."""
+        build = self.build
+        ctx = build.ctx
+        total, parts = 0.0, []
+        if main is not None and main.attack and main.name not in skip and (
+                getattr(main, "projectile_attack", False) or "Projectile" in set(skill_types_of(ctx, main.name))):
+            hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+            if hits > 0:
+                total += hits
+                parts.append(f"{main.name} (main) {hits:.2f}/s")
+        groups = build.call("groups")
+        own = groups["mainSocketGroup"]
+        scales = getattr(build.objective, "press_scales", None) or {}
+        by_index = {g["index"]: g for g in build.groups()}  # (every skill of a group: Ice Fragments sits second)
+        # (the bridge's own flag, activeSkills projectileAttack (MECHB54), by group and name: a granted skill such as
+        # Fragments of the Past's Ice Fragments has no gem for skill_types_of to find)
+        listed = build.call("activeSkills").get("skills") or []
+        flagged = {(x.get("group"), x.get("name")): bool(x.get("projectileAttack")) for x in listed}
+        fired = {(x.get("group"), x.get("name")) for x in listed if x.get("triggered")}  # (useRates flags only Spells)
+        for g in groups["groups"]:
+            if g["index"] == own or not g.get("enabled", True):
+                continue
+            for position, skill in enumerate((by_index.get(g["index"]) or {}).get("skills") or [], start=1):
+                name = str(skill.get("name"))
+                types = set(skill_types_of(ctx, name))
+                projectile = flagged.get((g["index"], name), "Projectile" in types and "Attack" in types)
+                if name in skip or not projectile:
+                    continue
+                row = next(iter(build.call("useRates", indices=[g["index"]], actives=[position])["rates"]), {})
+                if row.get("triggered") or (g["index"], name) in fired:
+                    if not g.get("fullDPS"):
+                        continue
+                    uses = number(row.get("speed"))
+                elif position == (g.get("mainActiveSkill") or 1) and pressed_group(g, ctx.gems,
+                                                                                    getattr(ctx, "all_gems", None)):
+                    uses = number(row.get("speed")) * number(scales.get(name, 1.0))
+                else:
+                    continue
+                hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+                if hits > 0:
+                    total += hits
+                    parts.append(f"{name} {hits:.2f}/s")
+        return total, (", ".join(parts) if parts else "no Projectile Attack of the build hits the boss")
+
+    def falling_blade(self, stats: dict, found: list[models.Skill], main: models.Skill | None
+                      ) -> tuple[list[dict], list[dict]]:
+        """(MECHB80) Rain of Blades' Falling Blades at the buff's uptime x the build's Projectile Attack hits, capped by
+        the blade's Cooldown (models.falling_blade_model); a rate on every group holding Falling Blade."""
+        blades = sorted({s.group for s in found if s.name == models.FALLING_BLADE and s.group is not None})
+        if not blades:
+            return [], []
+        build = self.build
+        hits, hit_how = self.projectile_attack_hits(stats, main, frozenset({models.FALLING_BLADE}))
+        rows = []
+        for index in blades:
+            rain = self.skill_spot(index, models.RAIN_OF_BLADES)
+            blade = self.skill_spot(index, models.FALLING_BLADE)
+            rain_row = next(iter(build.call("useRates", indices=[rain[0]], actives=[rain[1]])["rates"]), {}) if rain else {}
+            blade_row = next(iter(build.call("useRates", indices=[blade[0]], actives=[blade[1]])["rates"]), {}) if blade else {}
+            duration, cooldown = number(rain_row.get("duration")), number(rain_row.get("cooldown"))
+            group = next((g for g in build.groups() if g["index"] == index), {})
+            if not rain or not group.get("enabled", True):
+                rows.append((index, 0.0, "Rain of Blades isn't used", hits, hit_how, number(blade_row.get("cooldown"))))
+                continue
+            up = min(1.0, duration / cooldown) if duration > 0 and cooldown > 0 else (1.0 if duration > 0 else 0.0)
+            up_how = (f"its {duration:g} s buff every {cooldown:g} s Cooldown" if cooldown > 0 else
+                      f"its {duration:g} s buff, no Cooldown" if duration > 0 else "no buff duration read")
+            rows.append((index, up, up_how, hits, hit_how, number(blade_row.get("cooldown"))))
+        return models.falling_blade_model(rows)
 
     def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict) -> tuple[float, str]:
         """models.corpses_consumed with each corpse skill's uses a second (the main skill's Speed, else PoB's useRates)."""
