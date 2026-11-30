@@ -6577,6 +6577,11 @@ function bridge.useRates(args)
 			-- main skill's minion (env.minion)
 			if env.minion and type(env.minion.output.Life) == "number" then
 				entry.minionLife = jsonNumber(env.minion.output.Life)
+				-- (MECHB82) and its Life regenerated a second (CalcDefence's LifeRegenRecovery on the minion actor), for
+				-- Minion Pact's uses per Kill (models.minion_regen / pact_uses_per_kill)
+				if type(env.minion.output.LifeRegenRecovery) == "number" then
+					entry.minionLifeRegen = jsonNumber(env.minion.output.LifeRegenRecovery)
+				end
 			end
 			-- (MECHB67 / MECHB68, the manager's item 4; probe POE2T9065) the group's minion's Cooldown Recovery for its
 			-- Command skills: every MinionModifier PoB gave it (initMinionModDB, built for the main skill's minion only):

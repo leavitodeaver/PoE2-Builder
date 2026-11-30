@@ -1893,6 +1893,26 @@ def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = No
     return {name: life for name, life in lives.items() if life > 0}
 
 
+def minion_regens(build: Build, found: list[models.Skill], rows: dict | None, lives: dict[str, float]
+                  ) -> dict[str, float]:
+    """(MECHB82) {Reviving minion skill: its minion's Life regenerated a second} (models.minion_regen: PoB's, with the
+    ally lines PoB misses or misreads) for Minion Pact's uses per Kill; {} without Minion Pact or a minion's Life.
+    `rows`: Assumptions.minion_rows' cached rows by skill name; `lives`: minion_lives'."""
+    if not lives or not any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found):
+        return {}
+    if rows is None:
+        rows = {}
+        for group in build.groups():
+            for n, skill in enumerate(group["skills"], 1):
+                if skill["name"] in lives and skill["name"] not in rows:
+                    rows[skill["name"]] = next(iter(build.call("useRates", indices=[group["index"]],
+                                                               actives=[n])["rates"]), None) or {}
+    texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+    own = models.number(build.call("stats", fields=["Life"]).get("Life"))
+    return {name: models.minion_regen(models.number((rows.get(name) or {}).get("minionLifeRegen")), life, own, texts)[0]
+            for name, life in lives.items()}
+
+
 def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,
                  texts: list[str], out: dict | None = None) -> tuple[float, str]:
     """(your totems dying a second, how): models.totem_deaths (MECHB39; the shared rate for Soul Mantle and the other
@@ -4290,6 +4310,8 @@ class Assumptions:
         stats = {**stats, **bosses.kill_stats(boss)}
         build.minion_lives = minion_lives(build, found, rows)  # (MECHB12, A25-2: Minion Pact's Kills read the minions'
         # Life; MECHB68: from the cached rows)
+        build.minion_regens = minion_regens(build, found, rows, build.minion_lives)  # (MECHB82: regeneration between
+        # Minion Pact's uses)
         # (MECHB12, A25-41: each curse's own duration, PoB's with the build's modifiers, for curse_uses)
         build.curse_durations = {s["name"]: s["curseDuration"] for s in skills if s.get("curseDuration")}
         # (MECH86: each curse's activation delay, PoB's with the build's modifiers, for curse_uses / hexblast_model)
@@ -4313,7 +4335,8 @@ class Assumptions:
         forced = models.forced_revives(found, line_texts, mana_flask_uses(build) if any(
             models.MANA_FLASK_REVIVE.match(t.strip()) for t in line_texts) else 0.0,
             self.eternal_march(found, stats, main))  # (MECHB41: Eternal March's Runic Ward revives)
-        stats = {**stats, "_minion_lives": build.minion_lives, "_curse_durations": build.curse_durations,
+        stats = {**stats, "_minion_lives": build.minion_lives, "_minion_regens": build.minion_regens,
+                 "_curse_durations": build.curse_durations,
                  "_curse_delays": build.curse_delays, "_curse_radii": build.curse_radii,
                  "_curse_level_caps": build.curse_level_caps, "_boss_level": build.curse_boss_level,
                  models.MINION_DEATHLESS_STAT: build.minion_deathless,
@@ -8193,6 +8216,7 @@ class Assumptions:
                 rate, condition = models.minion_deaths(found, main, {
                     **self.build.call("stats", fields=models.MODEL_FIELDS),
                     "_minion_lives": getattr(self.build, "minion_lives", {}),
+                    "_minion_regens": getattr(self.build, "minion_regens", {}),
                     models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None)})
                 if rate <= 0:
                     used.append(f"{name} 0/s ({condition})")
@@ -10905,6 +10929,7 @@ class Assumptions:
                 corpses = models.sacrifice_corpses(found, main_skill, {
                     **build.call("stats", fields=models.MODEL_FIELDS), **stats,
                     "_minion_lives": getattr(build, "minion_lives", {}),
+                    "_minion_regens": getattr(build, "minion_regens", {}),
                     models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None)})
                 stats = {**stats, models.SACRIFICE_CORPSES_STAT: corpses}
             if models.SACRIFICE in present:
@@ -10934,6 +10959,7 @@ class Assumptions:
             revive_main = next((s for s in found if group and s.group == group["index"] and s.name == main), None)
             rate, how = models.minion_deaths(found, revive_main, {
                 **build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
+                "_minion_regens": getattr(build, "minion_regens", {}),
                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None)})
             out["revived"] = (rate, f"each of your Reviving minions Killed is Revived once its revival ends: {how}"
                               if rate > 0 else how)

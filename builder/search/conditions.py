@@ -11791,6 +11791,7 @@ class Conditions:
         main = next((s for s in found if group and s.group == group["index"] and s.name == self.main_skill), None)
         return found, main, {**self.build.call("stats", fields=models.MODEL_FIELDS),  # (MECHB12: A25-2)
                              "_minion_lives": getattr(self.build, "minion_lives", {}),
+                             "_minion_regens": getattr(self.build, "minion_regens", {}),  # (MECHB82)
                              models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None)}
 
     def _minion_deaths(self) -> tuple[float, str]:

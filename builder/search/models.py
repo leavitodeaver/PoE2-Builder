@@ -1293,6 +1293,11 @@ def minion_deathless(raws: list[str], life_flask_up: float | None) -> tuple[floa
 # picks is UNVERIFIED), uses landing on the same minion until it dies, and no regeneration or recovery in between (an
 # overcount where minions regenerate fast, small at Minion Pact's use rates; Energy Shield doesn't shield Life removal:
 # UNVERIFIED, not added). No Life read for any minion: 0 Kills, with a note (CLAUDE.md: no flat guess).
+# (MECHB82) Regeneration between uses: a minion regenerating g Life a second gets g / u back between two uses u a second
+# apart, so each use after the first nets removed - g / u and the minion dies at use ceil((L - removed) / net) + 1 (L
+# with no regeneration: ceil(L / removed), as before); never, if it regenerates the removal back (net <= 0: no Kills
+# from it, a note). g = stats "_minion_regens" {skill: Life a second} (Assumptions.models: minion_regen over the
+# bridge's useRates minionLifeRegen). The most-killable minion is taken (the fewest uses a Kill).
 def pact_uses_per_kill(reviving: list[Skill], pact: float, stats: dict) -> tuple[float, str]:
     lives = stats.get("_minion_lives") or {}
     found = {s.name: number(lives.get(s.name)) for s in reviving if number(lives.get(s.name)) > 0}
@@ -1300,11 +1305,66 @@ def pact_uses_per_kill(reviving: list[Skill], pact: float, stats: dict) -> tuple
     if not found or removed <= 0:
         return 0.0, ("no minion's Life or your maximum Life was read, so no Kills are counted (0, a note: not a flat "
                      "guess)")
-    name, life = min(found.items(), key=lambda kv: kv[1])
-    per_kill = float(max(1, math.ceil(life / removed - 1e-9)))  # (MECHB78: at least one use a Kill; ceil read 0 near 0)
-    return per_kill, (f"it removes {removed:,.0f} Life a use; your weakest Reviving minion ({name}) has {life:,.0f}, so "
-                      f"one dies every {per_kill:g} use{'s' if per_kill != 1 else ''} (MEDIUM: the same minion until it "
-                      "dies, no regeneration between uses; which minion the gem picks is UNVERIFIED)")
+    regens = stats.get("_minion_regens") or {}
+    uses = number(stats.get("Speed"))
+    options = []
+    for name, life in found.items():
+        back = max(0.0, number(regens.get(name))) / uses if uses > 0 else 0.0  # (Life regained between two uses)
+        net = removed - back
+        if life <= removed:  # (MECHB78: at least one use a Kill; the first use meets a full-Life minion)
+            per = 1.0
+        elif net <= 0:
+            per = math.inf
+        else:
+            per = float(math.ceil((life - removed) / net - 1e-9) + 1)
+        plain = float(max(1, math.ceil(life / removed - 1e-9)))
+        options.append((per, name, life, back, plain))
+    per_kill, name, life, back, plain = min(options, key=lambda o: (o[0], o[2]))
+    if per_kill == math.inf:
+        return 0.0, (f"it removes {removed:,.0f} Life a use, but your minions regenerate it back between uses "
+                     f"({name}: {back:,.0f} a use apart, {life:,.0f} Life), so none is Killed by it (0; MEDIUM)")
+    regen = (f"; it regenerates {back:,.0f} Life between uses ({number(regens.get(name)):,.1f} a second, minion_regen), "
+             f"without that every {plain:g}" if back > 0 and per_kill != plain else
+             f"; regeneration between uses {back:,.0f} Life" if back > 0 else "; no regeneration read")
+    return per_kill, (f"it removes {removed:,.0f} Life a use; your most killable Reviving minion ({name}) has "
+                      f"{life:,.0f}, so one dies every {per_kill:g} use{'s' if per_kill != 1 else ''}{regen} (MEDIUM: "
+                      "the same minion until it dies; which minion the gem picks is UNVERIFIED)")
+
+
+# (MECHB82) A minion's Life regeneration a second: PoB's (the bridge's useRates minionLifeRegen, the minion actor's
+# LifeRegenRecovery) corrected for two ally lines PoB gets wrong (game 26650308, Stats + Mods + PassiveSkills +
+# SoulCoreStats; PoB's ModCache):
+#  - "Allies in your Presence Regenerate (2-3)% of their Maximum Life per second"
+#    (allies_in_presence_life_regeneration_rate_per_minute_equal_to_their_maximum_life_%, the Mod
+#    UniqueNearbyAlliesPercentLifeRegeneration1, Sacred Flame): PoB's ModCache 5624-5626 parse it to nothing (leftover
+#    text), so PoB never applies it: added here, p% of the minion's maximum Life.
+#  - "Allies in your Presence Regenerate N% of your Maximum Life per second"
+#    (..._equal_to_your_maximum_life_%: the passives life_regeneration4_ and oracle_life_corruption4, two Soul Core
+#    rows): PoB (ModCache 5621 / 5623) applies it as the ally's own LifeRegenPercent, N% of the MINION's Life; the stat
+#    says YOUR maximum Life, so N% x (your Life - the minion's) is added (negative for a minion with more Life).
+# (checked: every Stats id holding life_regen with allies / presence / minion / aura, and every table row using the
+# seven ally ones (Mods, ModType, PassiveSkills, SoulCoreStats): the 'their' form is on that one Mod only, the 'your'
+# form on the two passives and two Soul Core rows; PoB's sceptre.lua carries the line on Sacred Flame; poe2db not
+# re-read: UNVERIFIED there.) The minions taken to be in your Presence (Minion Pact's "nearby" minion; MEDIUM).
+ALLY_REGEN_THEIR = re.compile(r"(?i)^\s*Allies in your Presence Regenerate ([\d.]+)% of their Maximum Life per second")
+ALLY_REGEN_YOUR = re.compile(r"(?i)^\s*Allies in your Presence Regenerate ([\d.]+)% of your Maximum Life per second")
+
+
+def minion_regen(pob_regen: float, life: float, own_life: float, texts: list[str]) -> tuple[float, str]:
+    """(MECHB82, above) (the minion's Life regenerated a second, how): PoB's `pob_regen` for a minion of `life`, your
+    `own_life`, with the build's line `texts`."""
+    their = sum(float(m.group(1)) for t in texts for m in [ALLY_REGEN_THEIR.match(t or "")] if m)
+    your = sum(float(m.group(1)) for t in texts for m in [ALLY_REGEN_YOUR.match(t or "")] if m)
+    regen, parts = max(0.0, number(pob_regen)), [f"PoB's {max(0.0, number(pob_regen)):,.1f}"]
+    if their > 0 and life > 0:
+        regen += their / 100 * life
+        parts.append(f"+{their:g}% of its {life:,.0f} Life (\"of their Maximum Life\": PoB never applies the line)")
+    if your > 0 and life > 0 and own_life > 0:
+        fix = your / 100 * (own_life - life)
+        regen = max(0.0, regen + fix)
+        parts.append(f"{fix:+,.1f} (\"{your:g}% of your Maximum Life\": your {own_life:,.0f}, where PoB took the "
+                     f"minion's {life:,.0f})")
+    return regen, ", ".join(parts)
 
 
 def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
