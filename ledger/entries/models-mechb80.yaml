@@ -1,0 +1,30 @@
+# MECHB80 (30 Nov 2026): Stampede's three stat sets in one use (models.stampede_model, MULTI_SET_SKILLS) and the cascade
+# Aftershock placement stat the coverage report lists on it as "PoB never reads this stat".
+
+- id: model-mechb80-stampede-sets
+  title: "Stampede: one use performs its Slam, its footstep impacts and its patch explosions (models.stampede_model)"
+  kind: model
+  model: multi_set
+  stats: ["cascade_aftershock_spacing_area_%_override", "cascade_aftershock_angle_offset_override"]
+  skill: [Stampede]
+  confidence: LOW
+  notes: >-
+    MECHB80 (MECHB78's ranked list: Stampede in 6 of NINJA1's 305 saved builds). StampedePlayer's three damaging sets
+    (game 26650308 GrantedEffectStatSets 7539-7541; PoB act_str.lua "Footsteps" / "Slam" / "Explosion"): a footstep's
+    impact (1.2 m), the Slam (3.2 m) and each Jagged Ground patch's explosion (statset_2.csd: "Explodes Jagged Ground
+    within {secondary} metre radius of Slam and each patch of Jagged Ground exploded"; table label "Jagged Ground
+    explosion radius" = the secondary radius). PoB scores one set a group (the search keeps the Slam, probe POE2T0620).
+    The model counts the Slam + the footstep impacts and patch explosions within reach of the boss: footsteps 1 m apart,
+    the last 1 m from the boss's edge (both LOW: no file, no measurement; three videos searched, MECHB80's report), rows
+    0.7 / 1.5 m and 0.5 / 2.0 m, the primary-radius explosion and a charge with no run-up. cascade_aftershock_spacing_
+    area_%_override 105 / cascade_aftershock_angle_offset_override 30 sit on the Slam set and only place CASCADE
+    Aftershocks (Tectonic Slams' and Mountain Splitter's: the only cascade sources, gem-gem41-cascade-aftershock-offset's
+    check of every "cascade_aftershock" stat in every game table) around it: inside Mountain Splitter's LOW one-of-three,
+    no number moves (Tectonic Slams' Aftershock is an uncounted part). A Stampede socketed in Hollow Form is its
+    group's calculated skill, so its images' uses get the same count (UNVERIFIED that an image's footsteps act as
+    yours). Probe POE2T0621: 871b4b3d86 175,710.22 -> 279,200.82 (x1.589); 323b5e0cbc 2,448,279.27 -> 3,956,260.32.
+  sources: ["builder/search/models.py (STAMPEDE, stampede_counts, stampede_model, MULTI_SET_SKILLS)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (StampedePlayer)",
+            "data/game-26650308 (GrantedEffectStatSets 7539-7541; statdescriptions stampede/statset_0-2.csd)"]
+  test_in_game: "Charge Stampede into a pinnacle boss from ~4 m: how many footstep impacts and patch explosions hit it, and how far apart the footsteps fall."
+  status: proposed
