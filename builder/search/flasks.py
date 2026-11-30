@@ -321,9 +321,12 @@ DEFLECT_STOPS = re.compile(r"Deflected Hits cannot (?:directly )?inflict (Bleedi
 
 
 def deflect_stops(texts: list[str]) -> tuple:
-    """("Bleed", "Maim") as far as the build's lines say a Deflected Hit can't inflict them on you."""
+    """("Bleed", "Maim", "LightStun") as far as the build's lines say a Deflected Hit can't inflict them on you."""
     found = {m.group(1).lower() for t in texts for m in DEFLECT_STOPS.finditer(t)}
-    return tuple(name for name, word in (("Bleed", "bleeding"), ("Maim", "maim")) if word in found)
+    from builder.search.recovery import DEFLECTED_NO_LIGHT_STUN  # (MECHC77: Atziri's Step, recovery.deflect_stun_split)
+
+    stun = ("LightStun",) if any(DEFLECTED_NO_LIGHT_STUN.match(t.strip()) for t in texts) else ()
+    return tuple(name for name, word in (("Bleed", "bleeding"), ("Maim", "maim")) if word in found) + stun
 
 
 def boss_hits_gain(hit: dict) -> tuple:

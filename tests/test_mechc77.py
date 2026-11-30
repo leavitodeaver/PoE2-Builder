@@ -71,3 +71,40 @@ def test_visits_come_from_the_presses_that_shift_back(monkeypatch):
     assert back == pytest.approx(0.3) and spell == pytest.approx(0.2) and names == ["Spark"]
     human = _conditions({"Spell", "Damage"}, gems, {"Spark": 0.2})
     assert conditions.Conditions._unbound_visits(human, 1.5) is None  # a Human-form main skill: not read here
+
+
+ATZIRI = "Cannot be Light Stunned by Deflected Hits"
+
+
+def test_deflected_hits_cant_light_stun_you_with_atziris_step():
+    """(recovery.DEFLECTED_NO_LIGHT_STUN's note) only the hits not Deflected can Light Stun you, at their full size."""
+    from builder.search import recovery
+
+    assert recovery.deflect_stun_split({"DeflectChance": 40}, 0.84) == (1.0, 0.84, "")
+    keep, size, how = recovery.deflect_stun_split({"DeflectChance": 40, "_texts": [ATZIRI]}, 0.84)
+    assert keep == pytest.approx(0.6) and size == 1.0 and "Atziri's Step" in how
+    assert recovery.deflect_stun_split({"DeflectChance": 40, "_deflect_stops": ("LightStun",)}, 0.84)[:2] == (
+        pytest.approx(0.6), 1.0)
+    assert recovery.deflect_stun_split({"DeflectChance": 100, "_texts": [ATZIRI]}, 1.0)[0] == 0.0
+
+
+def test_the_time_lost_to_light_stuns_falls_with_the_line():
+    from builder.search import bosses, recovery
+
+    named = {"enemySkillTime": 1.0, "EvadeChance": 0, "EffectiveBlockChance": 0, "PhysicalTakenHit": 1500,
+             "ColdTakenHit": 1500, "FireTakenHit": 1500, "LightningTakenHit": 1500, "ChaosTakenHit": 1500,
+             "StunThreshold": 1000, "StunAvoidChance": 0, "StunDuration": 0.5, "DeflectChance": 50,
+             "DeflectEffect": 40, "_boss": bosses.REAL[0]}
+    without = recovery._light_stuns(named)[0]
+    rate, how = recovery._light_stuns({**named, "_texts": [ATZIRI]})
+    assert 0 < rate < without and "Atziri's Step" in how
+    assert recovery._light_stuns({**named, "DeflectChance": 100, "_texts": [ATZIRI]})[0] == 0.0
+    assert recovery.light_stun_lost({**named, "_texts": [ATZIRI]})[0] < recovery.light_stun_lost(named)[0]
+
+
+def test_the_charm_triggers_see_it_through_deflect_stops():
+    from builder.search import flasks
+
+    assert flasks.deflect_stops([ATZIRI]) == ("LightStun",)
+    assert flasks.deflect_stops(["Deflected Hits cannot inflict Bleeding on you", ATZIRI]) == ("Bleed", "LightStun")
+    assert flasks.deflect_stops(["Cannot be Light Stunned"]) == ()

@@ -309,8 +309,10 @@ def boss_stuns(hit: dict) -> tuple[float, str]:
     def one(read: dict) -> tuple[float, str]:
         _, _, deflect = objective.boss_taken(read)
         landed = boss_hits.land_share(read) / objective.benefit_every(read)
+        keep, deflect, kept = deflect_stun_split(read, deflect)  # (MECHC77: Atziri's Step)
         sizes = {t: max(_num(read.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
-        return stuns_taken(read, sizes, boss_hits.type_shares(boss_hits.boss_name(read)), landed)
+        rate, how = stuns_taken(read, sizes, boss_hits.type_shares(boss_hits.boss_name(read)), landed * keep)
+        return rate, how + kept
 
     # (MECHC19, AUDIT29 A29-1: a gain) the worst-case pinnacle reads the lowest real boss's Stuns (boss_hits.gain_floor)
     return boss_hits.gain_floor(hit, one)
@@ -348,6 +350,28 @@ LIGHT_STUN_FIELDS = ("StunThreshold", "StunAvoidChance", "StunDuration", "enemyS
                      "EffectiveBlockChance", "DeflectChance", "DeflectEffect",
                      "PhysicalTakenHit", "FireTakenHit", "ColdTakenHit", "LightningTakenHit", "ChaosTakenHit")
 LIGHT_STUN_BASE, LIGHT_STUN_MOST = 0.5, 0.9
+# (MECHC77; the coverage audit's open unique row 14.2, 8 of NINJA1's codes: an OVERCOUNT of the time lost to Light Stuns
+# for them) Atziri's Step: "Cannot be Light Stunned by Deflected Hits" (stat cannot_be_light_stunned_by_deflected_hits,
+# Mods UniqueCannotBeLightStunnedByDeflectedHits1; checked: the Stats ids holding both "deflect" and "stun" in game
+# 26650308 (that one), its carriers in Mods (that one unique), PassiveSkills and the skill stat sets (none); PoB's
+# ModCache 6860 leaves the line's text over: it applies nothing). Deflected hits can't Light Stun you, so with the line
+# only the hits NOT Deflected can (1 - PoB's DeflectChance of the landed hits), each at its full size (the Deflection
+# factor objective.boss_taken blends into every hit's size belongs to the Deflected ones). Without the line the reading
+# is unchanged (every hit at the blended size, MEDIUM).
+DEFLECTED_NO_LIGHT_STUN = re.compile(r"^cannot be light stunned by deflected hits$", re.I)
+
+
+def deflect_stun_split(read: dict, deflect: float) -> tuple[float, float, str]:
+    """(the share of landed hits that can Light Stun you, the size factor on each, how) (DEFLECTED_NO_LIGHT_STUN's note):
+    `deflect` objective.boss_taken's blended Deflection factor; `read["_texts"]` the build's lines, or
+    `read["_deflect_stops"]` holding "LightStun" (flasks.deflect_stops, the charm triggers' hits)."""
+    texts = read.get("_texts") or ()
+    if "LightStun" not in (read.get("_deflect_stops") or ()) and not any(
+            DEFLECTED_NO_LIGHT_STUN.match(str(t).strip()) for t in texts):
+        return 1.0, deflect, ""
+    chance = min(max(_num(read.get("DeflectChance")), 0.0), 100.0) / 100
+    return 1.0 - chance, 1.0, (f"; Deflected hits can't Light Stun you (Atziri's Step): only the {1 - chance:.0%} not "
+                               "Deflected, at full size")
 
 
 def _light_stuns(read: dict, cadence: str = "use") -> tuple[float, str]:
@@ -360,9 +384,10 @@ def _light_stuns(read: dict, cadence: str = "use") -> tuple[float, str]:
     landed = sum(hits.values())
     if landed <= 0:
         return 0.0, "no boss hit lands"
+    keep, deflect, kept = deflect_stun_split(read, deflect)  # (MECHC77: Atziri's Step)
     sizes = {t: max(_num(read.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
-    rate, how = stuns_taken(read, sizes, {t: h / landed for t, h in hits.items()}, landed)
-    return rate, f"{boss_hits.boss_name(read) or 'the boss'}: {how}"
+    rate, how = stuns_taken(read, sizes, {t: h / landed for t, h in hits.items()}, landed * keep)
+    return rate, f"{boss_hits.boss_name(read) or 'the boss'}: {how}{kept}"
 
 
 def landed_hits(read: dict, cadence: str = "use") -> tuple[float, str]:

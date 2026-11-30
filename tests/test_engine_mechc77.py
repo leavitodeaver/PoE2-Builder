@@ -1,5 +1,5 @@
 """MECHC77 (real PoB): the lines models.unbound_potential_model hands PoB parse whole, and PoB parses nothing of The
-Unleashed's two Runic Binding lines. Boots one PoB engine for the module."""
+Unleashed's two Runic Binding lines or of Atziri's Step's Deflected Light Stun line. Boots one PoB engine for the module."""
 from __future__ import annotations
 
 import faulthandler
@@ -40,5 +40,6 @@ def test_the_stand_in_lines_parse_whole(engine):
 
 
 def test_pob_reads_neither_game_line(engine):
-    for r in parse(engine, [GAIN, LOSE]):
+    """(and MECHC77's Atziri's Step line: recovery.DEFLECTED_NO_LIGHT_STUN, ModCache 6860's leftover text)"""
+    for r in parse(engine, [GAIN, LOSE, "Cannot be Light Stunned by Deflected Hits"]):
         assert not r["supported"], r

@@ -5260,7 +5260,7 @@ class Assumptions:
         # (MECHC50; R40-4, the manager's call in MECHC50's brief, item 3d: LAND it) time lost to Light Stuns on you
         # (recovery.light_stun_lost), the same switch
         stunned, stun_rows = recovery_mod.light_stun_lost(
-            {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen})
+            {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen, "_texts": texts})
         if stunned > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * stunned, tag="LightStunned")]
         hand_notes = hand_notes + stun_rows
