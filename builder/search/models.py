@@ -32873,3 +32873,95 @@ def glory_main_fixed_point(uses_at, cap: float, start: float | None = None, step
             return nxt
         u = nxt
     return u
+
+
+# Endurance Charges consumed Recently (MECHC75; the coverage audit's open rows 'Flare' 20.0 and its smalls 2.0, and an
+# OVERCOUNT / UNDERCOUNT found beside them). "Recently" is the past 4 s (KeywordPopups Recently). The game's lines
+# (game 26650308; checked: every Stats id holding endurance_charge with consumed / spent / expended, their users in
+# PassiveSkills, Mods, GrantedEffectStatSets and SoulCoreStats; PoB ModCache by text):
+# - "N% increased Armour / Thorns damage / Magnitude of Ignite if you've consumed an Endurance Charge Recently"
+#   (armour_+%_if_consumed_endurance_charge_recently: passives endurance_charges10-12, power_endurance_charges4-5, a rune,
+#   a Soul Core's bonded line; thorns_damage_+%_if_consumed_endurance_charge_recently: PassageUniqueAmanamuThornsFrom
+#   ConsumingEndurance; ignite_effect_+%_if_consumed_endurance_charge_recently: AbyssModRingAmanamuPrefixIgniteMagnitude
+#   IfConsumedEnduranceCharge). PoB parses each as Multiplier:RemovableEnduranceCharge limit 1 (ModCache 1524 / 1860 /
+#   2809 / 3337 / 5276), i.e. on while you HOLD a spendable charge (CalcPerform 965 / 1002; ModStore floors the
+#   multiplier): an OVERCOUNT where the build holds charges it never consumes, an UNDERCOUNT where its consumers keep the
+#   count under 1. Corrected here to the share of the fight a charge was consumed in the past 4 s: consumptions taken as
+#   random, 1 - e^(-4 x events/s) (MEDIUM: even consumptions on a period under 4 s would read 1), minus what PoB applies.
+# - "N% increased Fire Damage per Endurance Charge consumed Recently" (gain_fire_damage_+%_per_endurance_charge_consumed_
+#   recently: endurance_charges13-15, 3%) and Flare's "Gain N% of Damage as Extra Fire Damage per Endurance Charge
+#   consumed Recently" (non_skill_base_all_damage_%_to_gain_as_fire_per_endurance_charge_consumed_recently:
+#   endurance_charges16_, 2%): PoB parses both only in part (ModCache 3558 / 7586, leftover "consumed Recently"), so it
+#   applies none (Item.lua / PassiveTree.lua `not modLine.extra`). Read at the mean count consumed in the past 4 s,
+#   4 x charges consumed a second (exact as a time average of a sliding window; the bonus is linear in the count, the
+#   cross term of the two lines' shared count left out: a small undercount). No cap is written on either line.
+# Consumptions: the charge model's (build.charge_flow["Endurance"]: charges consumed a second, kept ones included, as
+# they "still count as consuming"); a skill consuming all its charges at once (build.consume_all) is one event a press
+# for the share. No consumer or no charges: 0, said (CLAUDE.md: no flat rate).
+ENDURANCE_RECENT_ENTRY = "model-mechc75-endurance-consumed-recently"
+ENDURANCE_IF_RECENT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) (Armour|Thorns damage|Magnitude of Ignite) if "
+                                 r"you've consumed an Endurance Charge Recently$", re.I)
+ENDURANCE_PER_RECENT = re.compile(r"^(?:(\d+(?:\.\d+)?)% (increased|reduced) Fire Damage|Gain (\d+(?:\.\d+)?)% of Damage "
+                                  r"as Extra Fire Damage) per Endurance Charge consumed Recently$", re.I)
+
+
+def endurance_recent_model(texts: Iterable[str], consumed: float, how: str, removable: float,
+                           consume_all: dict | None = None, wanted: float = 0.0,
+                           forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the build's Endurance-Charge-consumed-Recently lines (ENDURANCE_RECENT_ENTRY's note).
+    `consumed`: Endurance Charges consumed a second (and `how`); `removable`: PoB's RemovableEnduranceCharges (what its
+    own parse of the "if" lines reads); `consume_all`: {skill: (charges a second, presses a second, how)} of skills that
+    consume every charge at once (charges asked, before the share that finds one); `wanted`: the charges all consumers ask
+    a second (build.charge_wanted's sum), so consumed / wanted is the share of their uses that find a charge."""
+    if ENDURANCE_RECENT_ENTRY in forbidden:
+        return [], []
+    found_if = [(t.strip(), m) for t in texts if (m := ENDURANCE_IF_RECENT.match(t.strip()))]
+    found_per = [(t.strip(), m) for t in texts if (m := ENDURANCE_PER_RECENT.match(t.strip()))]
+    if not found_if and not found_per:
+        return [], []
+    consumed = max(0.0, number(consumed))
+    events, event_how = consumed, f"{consumed:.3f} consumed/s"
+    if consume_all and consumed > 0:
+        asked = sum(number(v[0]) for v in consume_all.values())
+        presses = sum(number(v[1]) for v in consume_all.values())
+        if asked > 0:
+            found = min(1.0, consumed / max(number(wanted), asked, consumed))
+            events = max(0.0, consumed - asked * found) + presses * found
+            event_how += f", {events:.3f} consuming uses/s ({', '.join(consume_all)} consume all at once)"
+    share = 1.0 - math.exp(-events * RECENTLY) if events > 0 else 0.0
+    count = consumed * RECENTLY
+    pob_on = 1.0 if math.floor(number(removable) + 1e-4) >= 1 else 0.0
+    source = how or "no skill of the build consumes Endurance Charges (or none are made)"
+    mods, notes = [], []
+    for text, m in found_if:
+        value = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+        delta = share - pob_on
+        if abs(delta) > 1e-6:
+            mods.append(line(f"1% increased {m.group(3)}", value * delta))
+        notes.append({
+            "label": f"{text[:70]}*", "entry": ENDURANCE_RECENT_ENTRY,
+            "value": f"{share:.0%} of the fight (PoB: {pob_on:.0%})",
+            "basis": (f"a charge consumed in the past {RECENTLY:g} s {share:.0%} of the fight ({event_how}; {source}; "
+                      f"taken as random); PoB turns it on while you hold a spendable charge ({number(removable):.2f} "
+                      f"held: {'on' if pob_on else 'off'}), corrected by {value * delta:+.1f}%"),
+            "confidence": "MEDIUM (consumptions taken as random; the charge model's rate)",
+            "play": ("Keep consuming Endurance Charges at least every 4 s" if share > 0 else
+                     "Nothing in the build consumes Endurance Charges: this line is off")})
+    for text, m in found_per:
+        if m.group(3) is not None:
+            value, name, kind, what = float(m.group(3)), "Gain 1% of Damage as Extra Fire Damage", "gain", "of Damage as Extra Fire"
+        else:
+            value = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+            name, kind, what = "1% increased Fire Damage", "inc", "increased Fire Damage"
+        if count > 0:
+            mods.append(line(name, value * count))
+        notes.append({
+            "label": f"{text[:70]}*", "entry": ENDURANCE_RECENT_ENTRY,
+            "value": f"{value * count:+.1f}% {what}",
+            "basis": (f"{count:.2f} Endurance Charges consumed in the past {RECENTLY:g} s on average ({consumed:.3f}/s; "
+                      f"{source}) x {value:g}%; PoB applies none of the line (parsed only in part)"),
+            "confidence": "MEDIUM (the charge model's consumption rate; the mean count, no cap written)",
+            "play": ("Consume Endurance Charges often: each counts for 4 s. Without consuming: +0%; "
+                     f"as built: {value * count:+.1f}%" if count > 0 else
+                     "Nothing in the build consumes Endurance Charges: +0%")})
+    return mods, notes

@@ -1,0 +1,69 @@
+"""MECHC75: Endurance Charges consumed Recently (models.ENDURANCE_RECENT_ENTRY's note)."""
+import math
+
+from builder.search import models
+
+ARMOUR = "20% increased Armour if you've consumed an Endurance Charge Recently"
+IGNITE = "25% increased Magnitude of Ignite if you've consumed an Endurance Charge Recently"
+THORNS = "100% increased Thorns damage if you've consumed an Endurance Charge Recently"
+FIRE = "3% increased Fire Damage per Endurance Charge consumed Recently"
+FLARE = "Gain 2% of Damage as Extra Fire Damage per Endurance Charge consumed Recently"
+
+
+def scales(mods):
+    return {m["line"]: m["scale"] for m in mods}
+
+
+def test_no_line_no_mod():
+    assert models.endurance_recent_model(["10% increased Armour"], 1.0, "x", 3.0) == ([], [])
+
+
+def test_held_but_never_consumed_takes_pob_s_bonus_off():
+    """PoB turns the "if consumed" lines on while a charge is held: with no consumer that's an overcount."""
+    mods, notes = models.endurance_recent_model([IGNITE, THORNS, ARMOUR], 0.0, "", 3.0)
+    got = scales(mods)
+    assert got["1% increased Magnitude of Ignite"] == -25
+    assert got["1% increased Thorns damage"] == -100
+    assert got["1% increased Armour"] == -20
+    assert all(n["entry"] == models.ENDURANCE_RECENT_ENTRY for n in notes)
+
+
+def test_consumed_but_none_held_adds_the_share():
+    """Consumers keep the count under 1 (PoB off): the share of the fight a charge was consumed in the past 4 s."""
+    mods, _ = models.endurance_recent_model([IGNITE], 0.5, "Boneshatter", 0.1)
+    share = 1 - math.exp(-0.5 * 4)
+    assert abs(scales(mods)["1% increased Magnitude of Ignite"] - round(25 * share, 5 - 2)) < 0.01
+
+
+def test_held_and_consumed_takes_off_only_the_gap():
+    mods, _ = models.endurance_recent_model([IGNITE], 0.25, "x", 2.0)
+    share = 1 - math.exp(-1.0)
+    assert abs(scales(mods)["1% increased Magnitude of Ignite"] - 25 * (share - 1)) < 0.01
+
+
+def test_per_charge_lines_at_the_mean_count():
+    mods, notes = models.endurance_recent_model([FIRE, FLARE], 0.5, "x", 0.0)
+    got = scales(mods)
+    assert got["1% increased Fire Damage"] == 6.0  # 3% x 2 charges in 4 s
+    assert got["Gain 1% of Damage as Extra Fire Damage"] == 4.0  # 2% x 2
+    assert len(notes) == 2
+
+
+def test_per_charge_lines_without_a_consumer_are_zero():
+    mods, notes = models.endurance_recent_model([FLARE], 0.0, "", 3.0)
+    assert mods == [] and "+0" in notes[0]["value"]
+
+
+def test_consume_all_counts_one_event_a_press():
+    """Three charges at once are one consumption for the "if" share, three for the per-charge count."""
+    mods, _ = models.endurance_recent_model([IGNITE, FIRE], 0.6, "x", 0.0,
+                                            consume_all={"Skill": (0.6, 0.2, "")}, wanted=0.6)
+    got = scales(mods)
+    assert abs(got["1% increased Magnitude of Ignite"] - 25 * (1 - math.exp(-0.8))) < 0.01
+    assert abs(got["1% increased Fire Damage"] - 3 * 2.4) < 1e-6
+
+
+def test_the_ban_turns_it_off():
+    assert models.endurance_recent_model([FLARE, IGNITE], 1.0, "x", 0.0,
+                                         forbidden={models.ENDURANCE_RECENT_ENTRY}) == ([], [])
+

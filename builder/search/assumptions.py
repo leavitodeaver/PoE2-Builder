@@ -4557,6 +4557,18 @@ class Assumptions:
                 "confidence": "LOW", "play": ""}]
         infusion_mods, infusion_notes = self.infusion_collected_mods(texts)  # (MECHC47: INFUSION_COLLECTED_DAMAGE)
         hand_mods, hand_notes = hand_mods + infusion_mods, hand_notes + infusion_notes
+        if any(models.ENDURANCE_IF_RECENT.match(t.strip()) or models.ENDURANCE_PER_RECENT.match(t.strip()) for t in texts):
+            # (MECHC75: Endurance Charges consumed Recently, models.ENDURANCE_RECENT_ENTRY's note)
+            flow = (getattr(build, "charge_flow", None) or {}).get("Endurance") or (0.0, "")
+            removable = models.number(build.call("stats", fields=["RemovableEnduranceCharges"]).get(
+                "RemovableEnduranceCharges"))
+            wanted = sum(models.number(u) for u in ((getattr(build, "charge_wanted", None) or {}).get("Endurance")
+                                                     or {}).values())
+            recent_mods, recent_notes = models.endurance_recent_model(
+                texts, models.number(flow[0]), flow[1], removable,
+                consume_all=(getattr(build, "consume_all", None) or {}).get("Endurance"), wanted=wanted,
+                forbidden=set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + recent_mods, hand_notes + recent_notes
         if any(conditions_mod.FEAR_ON_CULL.match(t.strip()) for t in texts):
             # (MECHC48) Fear Incarnate / Overwhelming from the adds' Culls (conditions.FEAR_ON_CULL's note)
             from builder.search import bosses
