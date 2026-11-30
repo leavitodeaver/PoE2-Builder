@@ -891,7 +891,9 @@ def note(income: Income) -> list[dict]:
     missing = (f" Not counted (no rate reads them yet, so an undercount): {', '.join(income.unread)}."
                if income.unread else "")
     starts = any("Energy Shield Recharge starts" in p for p in income.parts)
-    if life <= 0 and mana <= 0 and shield <= 0 and not starts and not income.unread:
+    # (MECHC80) a flask's "when used" removal, charged or not (flasks.NEVER_USED_WHY's row), is shown even with no income
+    flasked = any(p.startswith(("lost to flasks", "not lost to flasks")) for p in income.parts)
+    if life <= 0 and mana <= 0 and shield <= 0 and not starts and not flasked and not income.unread:
         return []
     sources = "; ".join(income.parts) or "none of these sources gives anything in this fight"
     return [{

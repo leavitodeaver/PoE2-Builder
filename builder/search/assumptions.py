@@ -10000,6 +10000,8 @@ class Assumptions:
             for o in ((getattr(build, "equipped", None) or {}).get(slot) for slot in flasks.FLASK_SLOTS)) else ({}, "")
         drain += cross.get("Life", 0.0)
         drain_how = "; ".join(h for h in (drain_how, cross_how) if h)
+        if cross_how and not cross and not drain:  # (MECHC80) only never-used flasks' removals: 0, its row in the text
+            income.parts.append(f"not lost to flasks: {cross_how}")
         if drain > 0:  # (MECHC26: Uhtred's Chalice's "Lose 5% Life per second while you have no Runic Ward")
             income.rates["LifeFlaskDrain"] = -drain
             income.parts.append(f"lost to flasks: {drain_how}")

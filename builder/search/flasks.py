@@ -1681,6 +1681,28 @@ def flask_life_drain(build, gain: Charges, life: float, ward: float) -> tuple[fl
 CROSS_COST = re.compile(r"^Removes (\d+(?:\.\d+)?)% of (Life|Mana) Recovered from (Life|Mana) when used$", re.I)
 
 
+# A flask that applies its effect CONSTANTLY is never USED (MECHC80; RESEARCH74's R74-6, constant-flask-when-used-r74.md,
+# MEDIUM-HIGH): Lavianga's Spirits "This Flask cannot be Used but applies its Effect constantly" (local_flask_always_drinking)
+# and Reverie's "Cannot use Life Flasks" + "Non-Unique Life Flasks apply their Effects constantly" (stat_descriptions;
+# second source: GGG forum thread 3937331, players' reports). So its "when used" / "on use" lines never fire: the cost-like
+# "Removes N% of <pool> Recovered from <other> when used" costs nothing (MECHB81's find: ea626b4bac's Sapping Life flask
+# under Reverie was charged 15% of its constant 1,488 Life/s, -223 Mana/s), and every on-use GAIN gives nothing. The gains
+# already read 0 there: every on-use reader takes the item's uses from uses_per_second, which is 0 for info "constant" and
+# for Life flasks under "Cannot use Life Flasks" (checked: every uses_per_second / _item_uses / ON_USE / "when used" /
+# "on use" reader in builder/search and builder/report: conditions._item_uses / _ignited_uses, assumptions' charm, Life /
+# Mana flask, Consecrated Ground and ES-start readers, recovery.py's charm "when used" (charms are never constant)); the
+# cross cost alone read recovery_per_second's constant figure. NOT changed (a separate, UNVERIFIED question, R74-6): lines
+# keyed to a flask's EFFECT ("during any Life Flask Effect", "during Effect", Azmeri Brew's "Life Flasks also recover Mana").
+NEVER_USED_WHY = ("a flask that applies constantly is never used: 'cannot be Used' / 'Cannot use Life Flasks' (game text; "
+                  "forum 3937331; R74-6)")
+
+
+def never_used(info: dict, gain: Charges, pool: str | None) -> bool:
+    """A flask that applies constantly (Lavianga's Spirits; a non-unique Life Flask under Reverie), or a Life Flask under
+    "Cannot use Life Flasks": never used, so its "when used" lines never fire (NEVER_USED's note)."""
+    return bool(info.get("constant")) or reverie_constant(info, gain, pool) or (pool == "Life" and gain.life_flask_unusable)
+
+
 def flask_cross_cost(build, gain: Charges) -> tuple[dict[str, float], str]:
     """({pool: its loss a second}, how) from equipped flasks' "Removes N% of <pool> Recovered from <other> when used"
     (the note above); ({}, "") with none."""
@@ -1697,6 +1719,11 @@ def flask_cross_cost(build, gain: Charges) -> tuple[dict[str, float], str]:
             continue
         info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
         recovered = recovery_per_second(info, gain, pool, option.raw, own=True)
+        if never_used(info, gain, pool):  # (MECHC80: NEVER_USED's note; MECHB81's ea626b4bac, RESEARCH74 R74-6)
+            would = sum(pct for pct, _ in found) / 100 * recovered
+            parts.append(f"{option.name}: its \"when used\" removal costs nothing: {NEVER_USED_WHY} (if it fired on the "
+                         f"constant {recovered:,.1f} {pool}/s: {would:,.1f}/s from {found[0][1]}; MEDIUM-HIGH)")
+            continue
         for pct, other in found:
             lost = pct / 100 * recovered
             out[other] = out.get(other, 0.0) + lost
