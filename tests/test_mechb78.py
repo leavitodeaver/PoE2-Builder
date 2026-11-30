@@ -66,3 +66,18 @@ def test_event_recovery_the_main_makes_joins_the_hit_part():
     assert fixed == pytest.approx(300.0 / 450.0) and both == pytest.approx(150.0 / 300.0)
     assert "the events its hits make" in row["basis"]
 
+
+def test_a_degeneration_drains_the_pool_while_the_boss_is_away():
+    """(MECHB78's open item) a net degeneration no longer refills 0 in the boss's transitions: it drains."""
+    phases = [(0.5, 10.0), (0.5, None)]
+    zero, _ = models.phase_pace(300.0, 500.0, 8000.0, 0.02, phases, 0.0)
+    drained, _ = models.phase_pace(300.0, 500.0, 8000.0, 0.02, phases, -100.0)
+    filled, _ = models.phase_pace(300.0, 500.0, 8000.0, 0.02, phases, 100.0)
+    assert drained < zero < filled
+    # (breaks, no phases: the pool spread over the fight loses the degeneration over each break)
+    pools = {"Life": (300.0, "", 500.0)}
+    still, _ = models.mana_cap_row(pools, "Spark", [], True, {"Life": 1000.0}, (0.2, "fight"), (5.0,), None,
+                                   {"Life": 0.0})
+    lost, row = models.mana_cap_row(pools, "Spark", [], True, {"Life": 1000.0}, (0.2, "fight"), (5.0,), None,
+                                    {"Life": -100.0})
+    assert lost < still and "lost to a net degeneration" in row["basis"]

@@ -4300,7 +4300,7 @@ def phase_pace(income: float, spend: float, start: float, ratio: float,
         left = min(max(start, 0.0), max(0.0, pool - (s * (spend - hit) - (income - hit)) * t))  # (MECHB78: signed)
         words.append(f"phase {i + 1}: {w:.0%} of the pool from {pool:,.0f}, x{s:.3f}, {t:,.2f} s, {left:,.0f} left")
         if rest:
-            pool = min(max(start, 0.0), left + max(regen, 0.0) * rest)
+            pool = min(max(start, 0.0), max(0.0, left + regen * rest))  # (MECHB78: a degeneration drains it too)
             words[-1] += f"; {rest:g} s immune: +{pool - left:,.0f} regenerated"
         else:
             pool = left
@@ -4334,8 +4334,10 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                 spend += each * share
                 parts.append(f"{f['name']} {each * share:,.1f}/s ({each:,.1f}/s used {share:.0%} of the time)")
         start = number((starts or {}).get(pool))
-        back = max(income if regens is None else number(regens.get(pool)), 0.0)
-        refill = sum(min(back * t, start) for t in breaks) if ratio > 0 else 0.0
+        # (MECHB78, an OVERCOUNT direction: a net degeneration refilled nothing while the boss was immune or away, instead
+        # of draining the pool) `back` keeps its sign; each break moves the pool by at most its maximum either way.
+        back = income if regens is None else number(regens.get(pool))
+        refill = sum(max(-start, min(back * t, start)) for t in breaks) if ratio > 0 else 0.0
         hit = min(max(number((hits or {}).get(pool)), 0.0), max(income, 0.0))
         if phases and ratio > 0:
             pace, _ = phase_pace(income, spend, start, ratio, phases[0], back, hit)
@@ -4378,6 +4380,8 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                        + (f", and {refill:,.0f} more refilled while the boss is off the field ({', '.join(f'{t:g} s' for t in breaks)}: "
                           f"bosses.absent, at most the pool's maximum each"
                           + (", by regeneration alone: R69-8" if regens is not None else "") + ")" if refill > 0 else "")
+                       + (f", and {-refill:,.0f} lost to a net degeneration ({back:,.1f} a second) while the boss is off the "
+                          f"field (MECHB78)" if refill < 0 else "")
                        + f"; row, steady state only (the pool kept full, no starting pool): x{steady:.3f}")
     elif start > 0:
         start_words += f"; its starting {start:,.0f} {pool} not spread (no fight length: the build's DPS 0)"
