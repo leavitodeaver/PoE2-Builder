@@ -5322,6 +5322,9 @@ EVIDENCE_FIELDS.extend(f for f in ("PhysicalHitAverage",) if f not in EVIDENCE_F
 EVIDENCE_FIELDS.extend(f for f in ("AreaOfEffectMod",) if f not in EVIDENCE_FIELDS)  # (MECH117: shocked_ground_radius)
 EVIDENCE_FIELDS.extend(f for f in ("PoisonDPS",) if f not in EVIDENCE_FIELDS)  # (MECH89: Corrosion's Poison Armour Break)
 EVIDENCE_FIELDS.extend(f for f in ("DualWieldDoubleHits",) if f not in EVIDENCE_FIELDS)  # (MECH120: dual_wield_hits_per_use)
+# (MECH122, an UNDERCOUNT: Charged Mark's ground at a Bloodhound's Mark's Activations, charged_mark -> models.
+# mark_activations -> bloodhound_fill, read no Blood Loss for ANY main skill: these fields weren't fetched here)
+EVIDENCE_FIELDS.extend(f for f in ("BleedDPS", "HeavyStunPerDamage", "HeavyStunHitMult") if f not in EVIDENCE_FIELDS)
 
 
 # Both weapons hit each use (MECH120, an UNDERCOUNT; the manager 28 Nov 23:10, RESEARCH71 R71-10 group A, MEDIUM-HIGH:

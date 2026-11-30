@@ -3293,6 +3293,15 @@ def bloodhound_fill(stats: dict) -> tuple[float, str]:
     bleed = number(stats.get("BleedDPS")) * share
     if bleed <= 0:
         return 0.0, "no Bleeding from the main skill, so no Blood Loss buildup"
+    per_damage = number(stats.get("HeavyStunPerDamage")) / 100
+    if per_damage > 0:
+        # (MECH122, an UNDERCOUNT before where the main skill's own hits build no stun: Boneshatter's Initial Strike /
+        # Wing Blast at -100%, MECH120's evidence 0 for their Shockwave) the boss's bar a point of damage from PoB's own
+        # threshold and boss-side terms (the bridge's HeavyStunPerDamage), not read back from the main skill's hits
+        fill = bleed * BLOODHOUND_BUILDUP / 100 * per_damage
+        return fill, (f"Blood Loss: {bleed:,.0f} Bleed DPS x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
+                      f"{fill:.2%} of the bar a second at PoB's threshold (no Hit modifier: Blood Loss isn't a Hit, "
+                      "R36-18)")
     per_hit = number(stats.get("HeavyStunBuildupAvg")) / 100
     crit = min(number(stats.get("CritChance")), 100) / 100
     weight = sum((number(stats.get(f"{t}HitAverage")) * (1 - crit) + number(stats.get(f"{t}CritAverage")) * crit)
@@ -8252,6 +8261,7 @@ EMBER_CAP, EMBER_MORE = 10, 5.0  # level 20's cap; the base more per previous Em
 MODEL_FIELDS.extend(f for f in ("Duration",) if f not in MODEL_FIELDS)  # (ember_fusillade_model)
 MODEL_FIELDS.extend(f for f in ("BleedDPS",) if f not in MODEL_FIELDS)  # (MECH94: bloodhound_fill)
 MODEL_FIELDS.extend(f for f in ("HeavyStunHitMult",) if f not in MODEL_FIELDS)  # (MECH95: bloodhound_fill, the bridge)
+MODEL_FIELDS.extend(f for f in ("HeavyStunPerDamage",) if f not in MODEL_FIELDS)  # (MECH122: bloodhound_fill, the bridge)
 MODEL_FIELDS.extend(f for f in ("Devotion",) if f not in MODEL_FIELDS)  # (MECH95: freeze_magnitude_cancel_mods)
 # (GEM13) His Scattering Calamity (act_int.lua ScatteringCalamityPlayer, the staff's "Grants Skill: Level (1-20) His
 # Scattering Calamity", Uniques/staff.lua variant 4): "Conjure a crackling Wellsprite that hovers above you. After a short

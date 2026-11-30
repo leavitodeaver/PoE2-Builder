@@ -1178,6 +1178,24 @@ local function pickStats(output, fields)
 		if value == nil and field == "HeavyStunHitMult" then
 			value = heavyStunHitMult()  -- (MECH95: Blood Loss isn't a Hit; models.bloodhound_fill)
 		end
+		if value == nil and field == "HeavyStunPerDamage" then
+			-- (MECH122; models.bloodhound_fill) the boss's Heavy Stun bar a point of damage brings, % of the bar, from the
+			-- boss's side only, as CalcOffence 5569-5574 build it: HeavyStunDamageScale / the boss's Heavy Stun poise
+			-- threshold (the level's table x PoiseThreshold / HeavyStunThreshold / EnemyStunThreshold) x the enemy's own
+			-- HeavyStunBuildup / ImmobilisationBuildup / StunBuildup (Daze, "reduced Stun Threshold" there). No Hit
+			-- modifier: Blood Loss isn't a Hit. Read before from the main skill's hits, so a main skill whose own hits build
+			-- no stun (Boneshatter's Initial Strike, -100%) gave the Mark's Blood Loss no buildup at all
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local base = env and env.enemyDB and env.enemyLevel and data.monsterPoiseThresholdTable[env.enemyLevel]
+			if base then
+				local poise = math.floor(base * calcLib.mod(env.enemyDB, nil, "PoiseThreshold", "HeavyStunThreshold",
+					"EnemyStunThreshold"))
+				if poise > 0 then
+					value = data.gameConstants.HeavyStunDamageScale / poise
+						* calcLib.mod(env.enemyDB, nil, "HeavyStunBuildup", "ImmobilisationBuildup", "StunBuildup") * 100
+				end
+			end
+		end
 		if value == nil and field:match("^Flag:") then
 			-- (MECH84) "Flag:<Name>": whether the main skill's mod list holds that PoB flag (models.light_stun_rate reads
 			-- Flag:CannotStun, which conditions.cannot_stun_mods sets for "Your Hits cannot Stun enemies")
