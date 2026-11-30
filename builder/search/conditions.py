@@ -3603,6 +3603,8 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
     events = min(events * chance, 1 / RAGE_HIT_EVERY)  # (one Hit every 0.5 s can gain Rage)
     if cap := re.search(r"no more than once every (\d+(?:\.\d+)?) seconds?", when):
         events = min(events, 1 / float(cap.group(1)))
+    if own_hit:  # (MECHC80: RAGE_RAMP's note, the own-hit gains a fill can roll on)
+        stats["_rage_own_events"] = number(stats.get("_rage_own_events")) + events
     fill = min(1.0, number(stats.get(RAGE_FILL_ON_HIT_KEY)))
     most = number(stats.get("MaximumRage"))
     if fill > 0 and own_hit and most > amount:  # (MECHC75; MECHC79's top-up: RAGE_FILL_ON_HIT's note)
@@ -3845,7 +3847,7 @@ def _rage_held(lines: list[str], stats: dict) -> tuple:
     _rage_held_once(lines, probe)
     most = number(stats.get("MaximumRage"))
     if not probe.get(RAGE_FILL_USED_KEY) or most <= 0:
-        return _rage_held_once(lines, stats)
+        return _rage_ramp(_rage_held_once(lines, stats), stats)
     low, high = 0.0, most
     for _ in range(14):
         mid = (low + high) / 2
@@ -3861,13 +3863,81 @@ def _rage_held(lines: list[str], stats: dict) -> tuple:
     if upper != found[0]:
         found = (found[0], found[1] + f" (Sudden Infuriation / Ngamahu's Chosen top-ups solved at {high:.1f} Rage held "
                  f"before a fill: the box model steps there; row, just below it: {upper:.0f} held)", *found[2:])
-    return found
+    return _rage_ramp(found, stats)
+
+
+# The climb to the maximum (MECHC80; RESEARCH74's R74-5, rage-held-at-fill-r74.md, MEDIUM; the manager's 30 Nov brief:
+# "a fill only adds Rage while Rage is still climbing (fight start; breaks in hitting > 4 s, from the boss preset); while
+# the build keeps hitting, Rage sits at the maximum and a fill adds nothing"). Where the Rage box holds the maximum with
+# no spender (gains pause the loss, regeneration, or no inherent loss), the top-up reading already gives Sudden
+# Infuriation 0 (the Rage held before a fill is the maximum): right while hitting, and why 3f216889 moves no steady
+# build. What the box leaves out is the CLIMB: Rage starts the fight at 0 (UNVERIFIED: Rage decays 5 a second 4 s after
+# the last gain, so the walk into the arena and the boss's intro empty it; charges carry over from the map, Rage can't
+# for long; RESEARCH question routed) and climbs at the box's net gain c, and again after each off-field break longer
+# than the pause (lapse_events: the preset's phase gates / ABSENT entries; the worst case the harshest pause, as
+# charge_lapse), from what is left after (t - pause) x the loss (nothing lost while regenerating or with no inherent
+# loss). Each climb of A Rage costs the Rage-seconds below the maximum, int_0^u (A - c t) e^(-lam t) dt (u its length,
+# the fight's start cut at the on-field fight), lam = the fill chance x the own-hit gains a second (a fill ends the climb
+# at once: Sudden Infuriation's whole value; Rage-gaining hits taken as random, MEDIUM), spread over the on-field fight
+# (stats["_fight_on"]). OFF by default (POE2_RAGE_RAMP=1 turns it on): it lowers every steady Rage build's held count
+# in short fights, an OVERCOUNT fix that waits for the manager's ruling and RESEARCH's answer on the starting Rage.
+RAGE_RAMP = os.environ.get("POE2_RAGE_RAMP", "0") == "1"
+
+
+def ramp_deficit(gap: float, climb: float, fill: float, length: float | None = None) -> float:
+    """Rage-seconds below the maximum on one climb of `gap` Rage at `climb` Rage/s, ended early by a fill at `fill` a
+    second (exponential), cut at `length` s (None: the whole climb)."""
+    if gap <= 0 or climb <= 0:
+        return 0.0
+    u = gap / climb if length is None else min(gap / climb, max(length, 0.0))
+    if fill * u <= 1e-4:  # (the closed form cancels badly near 0; the triangle is within ~1e-4 there)
+        return gap * u - climb * u * u / 2
+    e = math.exp(-fill * u)
+    return gap * (1 - e) / fill - climb * (1 - e * (1 + fill * u)) / (fill * fill)
+
+
+def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
+    """RAGE_RAMP's note: the held count less the climbs' Rage-seconds below the maximum over the on-field fight, the
+    without-fill figure in the basis; `found` unchanged when off or not a steady build."""
+    steady = stats.get("_rage_steady")
+    most = number(stats.get("MaximumRage"))
+    if not (RAGE_RAMP if on is None else on) or not steady or most <= 0 or found[0] < most:
+        return found
+    climb, decay, pause, keeps = steady
+    fight = number(stats.get("_fight_on"))
+    if climb <= 0 or fight <= 0:
+        return found
+    chance = min(1.0, number(stats.get(RAGE_FILL_ON_HIT_KEY)))
+    own = number(stats.get("_rage_own_events"))
+    lam = chance * own
+    climbs = [(most, fight, 1.0, "the fight's start, from 0 (UNVERIFIED)")]
+    try:
+        events, every, source = lapse_events(bosses.of(stats).name)
+    except (AttributeError, KeyError, TypeError):
+        events, every, source = (), None, ""
+    for t, _what in events:
+        if t and t > pause:
+            gap = 0.0 if keeps else min(most, (t - pause) * decay)
+            count = events_by(fight, every) if every else 1.0
+            if gap > 0 and count > 0:
+                climbs.append((gap, None, count, f"{count:.2f} x after a {t:g} s break ({source})"))
+    lost = sum(n * ramp_deficit(gap, climb, lam, length) for gap, length, n, _ in climbs)
+    plain = sum(n * ramp_deficit(gap, climb, 0.0, length) for gap, length, n, _ in climbs)
+    held = max(0.0, most - lost / fight)
+    how = (f"; the climbs to it ({', '.join(w for *_, w in climbs)}) at {climb:.2f} Rage/s: {held:.1f} held over the "
+           f"{fight:.1f} s on the field (RAGE_RAMP, MEDIUM; the maximum all fight is the row)")
+    if lam > 0:
+        how += (f"; Sudden Infuriation's fills ({chance:.0%} of {own:.2f} own-hit gains a second) end each climb early: "
+                f"without them {max(0.0, most - plain / fight):.1f} held")
+    return (held, found[1] + how, *found[2:])
 
 
 def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
+    stats["_rage_own_events"] = 0.0  # (MECHC80: RAGE_RAMP's note)
+    stats["_rage_steady"] = None  # (MECHC80: (net Rage/s, decay, pause, never decays?) when held at the maximum, no spend)
     main_types = stats.get("_main_types") or set()
     spend = stats.get("_rage_spend") or {}
     own_hits = not (stats.get("_main_channel_rage") or False)
@@ -4008,12 +4078,15 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     elif any(RAGE_NO_LOSS.search(t) for t in lines):
         held = most  # (MECHC4: Blood of the Warrior; its line reaches here only while the flask's slot counts, sourceLines)
         basis += ", no inherent loss of Rage (a line of the build): the maximum"
+        stats["_rage_steady"] = (net, decay, pause, True) if not spent else None
     elif regenerating:  # (MECHC57: patch 0.4.0, RAGE_REGEN_FIELD's note)
         held = most
         basis += ", regenerating, so it never decays (patch 0.4.0): the maximum"
+        stats["_rage_steady"] = (net, decay, pause, True) if not spent else None
     elif events * pause >= 1:
         held = most
         basis += f", its loss paused (gains {events:.2f}/s, one per {pause:.2g} s needed): the maximum"
+        stats["_rage_steady"] = (net, decay, pause, False) if not spent else None
     else:
         # (MECHC5, RESEARCH17 #89: a landing hit restarts the pause too. The boss's hits come at random, so after a gain's
         # own pause the loss runs only while no hit landed in the last `pause` s: e^(-hits x pause) of the time. Before,
