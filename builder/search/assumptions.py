@@ -9967,6 +9967,7 @@ class Assumptions:
             recovery.sacrifice_income(income, texts, casts, number(stats.get("EnergyShield")),
                                       f"{casts:.2f} casts/s of {main}" if spell else "the main skill isn't a Spell (0)")
         starts = self.es_flask_income(income, texts, lowered)
+        self.cross_flask_income(income, lowered)  # (MECHC79: flasks.CROSS_FLASK's note, Azmeri Brew)
         recovery.restrict(income, texts)
         income.unread = recovery.unread(texts) + [name for name, pattern in flasks.ES_STARTS_UNREAD.items()
                                                   if any(pattern.search(t) for t in lowered)]
@@ -10693,6 +10694,34 @@ class Assumptions:
         return best, (f"PoB's DPS with each: the fight's own moves {scored['moves']:,.0f} ({st_moves:.2f} stacks), a "
                       f"collection walk every {remnant_walk.ROUTE_EVERY:g} s {scored['route']:,.0f} ({st_route:.2f} "
                       f"stacks, {walk:.0%} of the fight walking)")
+
+    def cross_flask_income(self, income, lowered: list[str]) -> None:
+        """(MECHC79; flasks.CROSS_FLASK's note) Azmeri Brew: the Life flask's recovery also to Mana, the Mana flask's also
+        to Life, each at its own use rate (flasks.recovery_per_second, own=True), into ManaOnEventRecovery /
+        LifeOnEventRecovery (recovery.restrict then applies Vaal Pact / Indigon)."""
+        from builder.search import flasks
+
+        wanted = [(src, dst) for src, dst in (("Life", "Mana"), ("Mana", "Life"))
+                  if any(flasks.CROSS_FLASK[src].search(t) for t in lowered)]
+        if not wanted:
+            return
+        build = self.build
+        equipped = getattr(build, "equipped", {}) or {}
+        gain = flasks.Charges.of(build)
+        for src, dst in wanted:
+            slot = next(k for k, v in flasks.FLASK_SLOTS.items() if v == src)
+            option = equipped.get(slot)
+            how = f"{src} Flasks also recover {dst} (Azmeri Brew; the same amount, MEDIUM-LOW)"
+            if option is None:
+                income.parts.append(f"{how}: 0, no {src} flask equipped")
+                continue
+            info = build.call("flaskData", raws=[option.raw])["results"][0]
+            rate = flasks.recovery_per_second(info or {}, gain, src, option.raw, own=True) if info else 0.0
+            if rate > 0:
+                income.add(f"{dst}OnEventRecovery", rate, f"{how} ({option.name}, as often as its charges and the "
+                           f"{src} dips allow)")
+            else:
+                income.parts.append(f"{how}: 0, {option.name}'s charges allow no use against the boss")
 
     def es_flask_income(self, income, texts: list[str], lowered: list[str]) -> float:
         """(MECHC23; AUDIT33 A33-1, an UNDERCOUNT for Energy Shield builds) Energy Shield from the Life flask under "Life

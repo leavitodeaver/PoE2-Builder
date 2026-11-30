@@ -1454,6 +1454,15 @@ def es_recovery_per_second(info: dict | None, gain: Charges, raw: str = "") -> f
 # The play: hold the use until a boss hit has reset the recharge, then use it (a Mana Flask is pressed; Nascent Hope is
 # used when you become Frozen, which comes with a hit), so each start falls in its own gap between landed hits, up to
 # one a gap: recharge_start_wait (MEDIUM-LOW: a player who uses the flask the moment it fills gets less).
+# (MECHC79; the coverage audit's open passive rows 12.5 x 2, Azmeri Brew, AscendancyHuntress1Notable7, 3 of NINJA1's
+# codes; an UNDERCOUNT of Mana / Life income: PoB parses neither line, ModCache 8467 / 8468 / 8550 leave the text over)
+# "Life Flasks also recover Mana / Mana Flasks also recover Life" (stat life_mana_flasks_restore_mana_life, its one
+# carrier in PassiveSkills; checked: Stats ids holding flask with recover / restore and life with mana, game 26650308).
+# The amount isn't stated: the flask's own recovery taken as recovered to the other pool too (the same amount, its
+# recovery-rate increases as the flask's own; MEDIUM-LOW, UNVERIFIED: a research question), at the flask's own use rate
+# (recovery_per_second, own=True: its charges, one use per dip of its own pool). Assumptions.cross_flask_income.
+CROSS_FLASK = {"Life": re.compile(r"life flasks also recover mana", re.I),
+               "Mana": re.compile(r"mana flasks also recover life", re.I)}
 ES_FROM_LIFE_FLASK = re.compile(r"life recovery from flasks (?:also )?applies to energy shield", re.I)
 ES_START_MANA_FLASK = re.compile(r"energy shield recharge starts when you use a mana flask", re.I)
 ES_START_ON_USE = re.compile(r"energy shield recharge starts on use", re.I)
