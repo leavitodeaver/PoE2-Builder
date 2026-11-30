@@ -932,6 +932,10 @@ class Build:
         snap = {"xml": self.call("exportXml")["xml"], "equipped": dict(self.equipped), "score": self.score,
                 "stats": dict(self.stats), "extra_stats": dict(self.extra_stats),
                 "recovery_sources": dict(self.recovery_sources), "character_runes": dict(self.character_runes),
+                # (SEARCH50; MECHB78's note, the manager 29 Nov ~19:08) the main skill's own share of each recovery
+                # source (MECHC74: Assumptions.life_mana_income sets it beside recovery_sources): kept with them, so a
+                # restored state reads its own, not the last trial's (models.main_hit_income's clamp only bounded it)
+                "recovery_main_hits": dict(getattr(self, "recovery_main_hits", None) or {}),
                 "config": dict(self.call("getConfig")["input"])}
         if self.snapshot_state is not None:
             snap["search"] = self.snapshot_state[0]()
@@ -952,6 +956,7 @@ class Build:
         self.equipped = dict(snap["equipped"])
         self.extra_stats = dict(snap.get("extra_stats") or {})
         self.recovery_sources = dict(snap.get("recovery_sources") or {})
+        self.recovery_main_hits = dict(snap.get("recovery_main_hits") or {})  # (SEARCH50: with recovery_sources)
         self.character_runes = dict(snap.get("character_runes") or {})  # (the XML carries the slots' runes)
         if self.snapshot_state is not None and "search" in snap:
             self.snapshot_state[1](snap["search"])

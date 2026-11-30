@@ -1084,6 +1084,7 @@ class Search:
             "extra_groups": [[k, v] for k, v in sorted(self.assumptions.extra_groups.items())],
             "required_names": sorted(self.tree.required_names), "sources": sorted(self.tree.sources),
             "extra_stats": dict(self.build.extra_stats), "recovery_sources": dict(self.build.recovery_sources),
+            "recovery_main_hits": dict(getattr(self.build, "recovery_main_hits", None) or {}),  # (SEARCH50, as state.py)
             "character_runes": [[k, list(v)] for k, v in sorted(self.build.character_runes.items())],
             "curse_lapse": sorted(getattr(self.build.objective, "curse_lapse", None) or ()),  # (choose_curse_lapse)
             "remnant_skip": bool(getattr(self.build.objective, "remnant_skip", False)),  # (choose_remnant_walk)
@@ -1151,6 +1152,7 @@ class Search:
         self.build.objective.extra = bool(self.assumptions.extra_groups)
         self.build.extra_stats = dict(state.get("extra_stats") or {})
         self.build.recovery_sources = dict(state.get("recovery_sources") or {})
+        self.build.recovery_main_hits = dict(state.get("recovery_main_hits") or {})  # (SEARCH50: with recovery_sources)
         self.build.character_runes = {k: (v[0], v[1]) for k, v in state.get("character_runes") or []}  # (XML: the slots)
         if state.get("curse_lapse"):  # (models.CURSE_LAPSE = "curse_lapse": choose_curse_lapse's choice)
             self.build.objective.curse_lapse = set(state["curse_lapse"])
