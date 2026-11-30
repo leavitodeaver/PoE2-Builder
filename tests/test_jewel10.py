@@ -76,3 +76,42 @@ def test_on_each_round_is_one_line_with_its_parts(monkeypatch, tmp_path):
     assert full["parts"]["cadigan_trial"][3:] == [1, 0]
     assert set(lines[1]["parts"]) == {"fill tree socket", "fill item socket"}
     assert off_calls[0] == ("fill", 101, True)  # (the log changes no call: the first socket still rebuilds on a full round)
+
+
+class FakeSearch:
+    def __init__(self) -> None:
+        self.steps: list = []
+        self.jewels = type("J", (), {"jewel_round": lambda self, deadline, full=True: True})()
+
+    def step(self, phase, fn, *args):
+        self.steps.append((phase, fn, args))
+        return fn(*args)
+
+
+def test_the_last_task_round_is_off_by_default_and_only_in_a_lines_last_task(monkeypatch):
+    from builder import clock
+
+    search = FakeSearch()
+    monkeypatch.setattr(module, "LAST_TASK_ROUND", False)
+    module.last_task_round(search, True, 400.0, clock.now() + 400.0)
+    assert search.steps == []  # (off: the task runs as before)
+    monkeypatch.setattr(module, "LAST_TASK_ROUND", True)
+    module.last_task_round(search, False, 400.0, clock.now() + 400.0)
+    assert search.steps == []  # (not the line's last task)
+    now = clock.now()
+    module.last_task_round(search, True, 400.0, now + 400.0)
+    (phase, _, (deadline, full)), = search.steps
+    assert phase == "jewels (last task)" and full is True
+    assert deadline <= clock.now() + module.LAST_TASK_SHARE * 400.0 and deadline < now + 400.0  # (held to its share)
+    search.steps.clear()
+    module.last_task_round(search, True, 400.0, now + 10.0)
+    assert search.steps[0][2][0] == now + 10.0  # (never past the task's own deadline)
+
+
+def test_optimize_task_calls_the_hook_before_its_passes():
+    import inspect
+
+    from builder.search import inner
+
+    source = inspect.getsource(inner.optimize_task)
+    assert source.index("jewels_module.last_task_round(search, last, seconds, deadline)") < source.index("search.run(deadline")

@@ -34,6 +34,7 @@ from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, 
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search.gems import META_LABEL, Gems
 from builder.search.jewels import Jewels
+from builder.search import jewels as jewels_module  # (JEWEL10: the last task's jewel round)
 from builder.search.rares import socket_count, unique_text, with_runes  # (SEARCHD3: required augments)
 from builder.search.context import SUPPORT_SLOTS  # (SEARCHD3: required mechanics)
 
@@ -3265,6 +3266,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             search.gems.curse_task = True
             search.step("curses", search.gems.curse_round, deadline)
         regrow = LINE_REGROW and last  # (SEARCH35: the line's last focus task; run.py's `last`)
+        jewels_module.last_task_round(search, last, seconds, deadline)  # (JEWEL10: POE2_SEARCH_JEWEL_LAST_TASK, OFF)
         search.run(deadline - (LINE_REGROW_SHARE * seconds if regrow else 0.0), best=start or floor)
         if regrow:
             search.step("line regrow", search.line_regrow, deadline)

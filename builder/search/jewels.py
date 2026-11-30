@@ -215,6 +215,27 @@ def final_round_on(request=None) -> bool:
     return kind == "continue" and getattr(request, "focus", None) is None
 
 
+# (JEWEL10; the brief's item 1) A full jewel round at the START of each line's last search task, behind
+# POE2_SEARCH_JEWEL_LAST_TASK (OFF until gated). Measured with the round log (POE2_JEWEL_ROUND_LOG, ab8d19cd), 2b75b gate POE2T8770
+# (545 s, 3 workers): each line ran exactly ONE full jewel round, in its first focus task, on a ~2-3K DPS build (70-81 s; every trial
+# kept: item sockets +4.6 ln, a new socket +4.4, unlocks, Zarokh's Gift); its last task reached only a light round (fills, ~35 s,
+# with ~40 s of the task left) and finalize none, so the full-round-only trials never saw the build the line ends with (on finished
+# builds one more full round lifts x1.26-x1.56: POE2T8760 / 8761 / 8772). Here the last task opens with a full round on the build
+# round 1 left (several times stronger), in the task's own time (LAST_TASK_SHARE of it at most: a search budget, MEDIUM), so
+# finalize and the other phases keep their time (the finishing round's x0.530 came from taking finalize time from all three workers).
+LAST_TASK_ROUND = os.environ.get("POE2_SEARCH_JEWEL_LAST_TASK", "0") == "1"
+LAST_TASK_SHARE = 0.35  # (the first task's full round took 70-81 s of a ~350-530 s task: POE2T8770)
+
+
+def last_task_round(search, last: bool, seconds: float, deadline: float) -> None:
+    """(JEWEL10) inner.optimize_task's hook, before the task's passes: with POE2_SEARCH_JEWEL_LAST_TASK on and this the line's
+    last task, one full jewel round (Jewels.jewel_round(full=True)) through the search's own step (its timing row "jewels (last
+    task)"), held to LAST_TASK_SHARE of the task. Off, or not the last task: nothing."""
+    if not LAST_TASK_ROUND or not last:
+        return
+    search.step("jewels (last task)", search.jewels.jewel_round, min(deadline, clock.now() + LAST_TASK_SHARE * seconds), True)
+
+
 # (JEWEL9; the manager's 29 Nov 07:10 ruling) "One more jewel round" as a part the user chooses to optimize (SEARCHD1's
 # Optimize-one-part path; schema.FocusKind.JEWELS): the finishing round lifted a finished build x1.534 (POE2T8719, 2b75b on
 # its own head) but lost x0.530 as a default (it takes its seconds from the improve phase: the 2b75b 3-seed gates), so it is
