@@ -92,3 +92,15 @@ def test_each_hand_uses_its_own_crit_and_stored_hit():
     after, before = assumptions.main_physical_hit(stats)
     assert after == pytest.approx((100.0 + 80.0) / 2)  # (the off hand's crit average missing: its hit, the lower reading)
     assert before == pytest.approx((125.0 + 175.0) / 2)
+
+
+def test_light_stuns_read_an_attacks_hands():
+    from builder.search import bosses, models
+
+    life = bosses.of({}).life
+    attack = {"Speed": 2.0, "HitChance": 100, "CritChance": 0, "MainHand.PhysicalHitAverage": life * 0.2}
+    rate, how = models.light_stun_rate(attack)
+    assert rate == pytest.approx(2.0 * min(0.2 * 1.5, 1.0)) and "Light Stun chance" in how
+    # (before: the empty top level read a 0 hit, "under the 15% floor")
+    assert models.light_stun_rate({**attack, "MainHand.PhysicalHitAverage": 0})[0] == 0
+    assert all(f in models.MODEL_FIELDS for f in ("MainHand.PhysicalHitAverage", "OffHand.ColdCritAverage"))

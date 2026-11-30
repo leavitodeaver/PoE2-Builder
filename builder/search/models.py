@@ -28602,8 +28602,10 @@ def light_stun_rate(stats: dict, melee: bool = False) -> tuple[float, str]:
     if life <= 0 or hits <= 0:
         return 0.0, "no hits"
     crit = min(number(stats.get("CritChance")), 100) / 100
-    hit = sum((number(stats.get(f"{t}HitAverage")) * (1 - crit) + number(stats.get(f"{t}CritAverage")) * crit)
-              * (1.5 if t == "Physical" else 1.0) for t in DAMAGE_TYPES) * (1.5 if melee else 1.0)
+    # (MECH123, an UNDERCOUNT before on every attack main: PoB leaves an attack's top-level <Type>Hit / CritAverage
+    # empty, so its hit read 0, "under the 15% floor"; typed_averages reads its hands, TYPED_FIELDS in MODEL_FIELDS)
+    hit = sum((h * (1 - crit) + c * crit) * (1.5 if t == "Physical" else 1.0)
+              for t, (h, c) in typed_averages(stats).items()) * (1.5 if melee else 1.0)
     chance = min(hit / life, 1.0)
     if chance < LIGHT_STUN_FLOOR:
         return 0.0, (f"a hit of {hit:,.0f} is {chance:.1%} of the boss's {life:,} Life, under the 15% floor: no Light "
@@ -28613,6 +28615,7 @@ def light_stun_rate(stats: dict, melee: bool = False) -> tuple[float, str]:
 
 
 MODEL_FIELDS.extend(f for f in ("Flag:CannotStun", f"Flag:{MECH_BRINK}") if f not in MODEL_FIELDS)  # (MECH84: conditions.cannot_stun_mods)
+MODEL_FIELDS.extend(f for f in TYPED_FIELDS if f not in MODEL_FIELDS)  # (MECH123: light_stun_rate's hands)
 
 
 def stun_rate(stats: dict, melee: bool = False) -> tuple[float, str]:
