@@ -30528,6 +30528,21 @@ def minion_alive_count(skill: Skill, pack: float = 0.0) -> tuple[float, str, str
 RAISE_ZOMBIE = "Raise Zombie"
 ZOMBIES_PER_CHARGE = 3  # (the Empowered one + two more: its text)
 ZOMBIE_EMPOWERED_STAT = "power_charged_zombie_hit_damage_+%_final"
+# (MECHB82, open_check row 21) Raise Zombie's quality stat, "{0}% increased effect of Empowerment on Raised Zombies"
+# (raise_zombie_empowerment_effect_+%, 1.25% a quality point: PoB act_int.lua 16620; game 26650308
+# raise_zombie.csd: "[Empowered|Empowerment]", the Empowered zombie's effects), scales the Empowered one's more hit
+# damage (an increased effect of a 'more' scales its value: 253% x 1.25 = 316% at quality 20). PoB reads neither stat.
+# (checked: every Stats id holding zombie + empower / power_charged (6) and every table row using them, 26650308:
+# the effect stat sits only in the gem's quality (no Mod, passive, Soul Core or stat set carries it; PoB's qualityStats);
+# poe2db not re-read: UNVERIFIED there.) The bridge's levelStats hold it (calcLib.buildSkillInstanceStats: level and
+# quality).
+ZOMBIE_EMPOWER_EFFECT_STAT = "raise_zombie_empowerment_effect_+%"
+
+
+def zombie_empowered_more(level_stats: dict) -> float:
+    """(MECHB82, above) the Empowered zombie's % more hit damage with the gem's increased effect of Empowerment."""
+    more = number((level_stats or {}).get(ZOMBIE_EMPOWERED_STAT))
+    return more * max(0.0, 1 + number((level_stats or {}).get(ZOMBIE_EMPOWER_EFFECT_STAT)) / 100)
 
 
 def zombie_alive_count(presses: float, charges: float, corpses: float, limit: float, duration: float,

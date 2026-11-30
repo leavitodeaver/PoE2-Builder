@@ -36,3 +36,15 @@ def test_minion_pact_kills_count_the_regeneration_between_uses():
     one, _ = models.pact_uses_per_kill(reviving, 100.0, {**base, "_minion_lives": {"Skeletal Brute": 900.0},
                                                          "_minion_regens": {"Skeletal Brute": 5000.0}})
     assert one == 1.0
+
+
+def test_raise_zombie_quality_scales_the_empowered_zombies_more_damage():
+    """open_check row 21: "{0}% increased effect of Empowerment on Raised Zombies" (1.25% a quality point)."""
+    assert models.zombie_empowered_more({models.ZOMBIE_EMPOWERED_STAT: 253}) == pytest.approx(253.0)
+    assert models.zombie_empowered_more({models.ZOMBIE_EMPOWERED_STAT: 253,
+                                         models.ZOMBIE_EMPOWER_EFFECT_STAT: 25}) == pytest.approx(316.25)
+    assert models.zombie_empowered_more({}) == 0.0
+    # through the count: one raise a second paid by a Power Charge, 20 s, limit 10: 3 made, the Empowered one x(1 + more)
+    plain = models.zombie_alive_count(1.0, 1.0, 0.0, 10.0, 20.0, 253.0)[0]
+    quality = models.zombie_alive_count(1.0, 1.0, 0.0, 10.0, 20.0, 316.25)[0]
+    assert plain == pytest.approx(10 * (3 + 2.53) / 3) and quality == pytest.approx(10 * (3 + 3.1625) / 3)

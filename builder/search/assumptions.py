@@ -14001,12 +14001,16 @@ class Assumptions:
                       if x["name"] == skill.name and x.get("group") == skill.group), {})
         count, how, confidence = models.zombie_alive_count(presses, charges, supply / sharers,
                                                            number(summon.get("limit")), number(summon.get("duration")),
-                                                           number(level.get(models.ZOMBIE_EMPOWERED_STAT)))
+                                                           models.zombie_empowered_more(level))  # (MECHB82: quality)
+        effect = number(level.get(models.ZOMBIE_EMPOWER_EFFECT_STAT))
+        if effect and number(level.get(models.ZOMBIE_EMPOWERED_STAT)) and charges > 0:
+            how += (f" (the Empowered one's {number(level.get(models.ZOMBIE_EMPOWERED_STAT)):g}% more with the gem's "
+                    f"{effect:g}% increased effect of Empowerment: {models.zombie_empowered_more(level):g}%)")
         # (MECHC56: Archon of Undeath's doubled Temporary minion limit while it's up, models.UNDEATH_LIMIT_STAT's note;
         # its value from the last apply, a round behind)
         mixed, mix_how = models.undeath_limit_mix(
             lambda lim: models.zombie_alive_count(presses, charges, supply / sharers, lim, number(summon.get("duration")),
-                                                  number(level.get(models.ZOMBIE_EMPOWERED_STAT)))[0],
+                                                  models.zombie_empowered_more(level))[0],
             number(summon.get("limit")) or 10.0, getattr(self, "undeath_limit", None))
         if mix_how:
             count, how = mixed, f"{how}; {mix_how}"
