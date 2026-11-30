@@ -34,6 +34,7 @@ Jewels that change the tree (PLAN.md "Radius jewels") are classified by PoB's pa
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import re
 import time
@@ -192,6 +193,10 @@ ADORNED_RANGE = re.compile(r"\((\d+)-(\d+)\)% increased Effect of Jewel Socket P
 ITEM_JEWEL_PARENTS = ("Weapon 1", "Weapon 2", "Helmet", "Gloves", "Body Armour", "Boots", "Belt", "Ring 1", "Ring 2",
                       "Ring 3")
 ONLY_JEWEL = re.compile(r"^You can only Socket (Ruby|Emerald|Sapphire) Jewels in this item", re.I)
+# (JEWEL10) A diagnostic, OFF: POE2_JEWEL_ROUND_LOG=<file> appends one JSON line per jewel round (every process: the workers
+# inherit the variable): its phase, full or not, seconds, evaluations, score before / after, and each part's [seconds, evaluations,
+# gain, calls, calls kept]. No search decision reads it.
+ROUND_LOG = os.environ.get("POE2_JEWEL_ROUND_LOG", "")
 ITEM_SOCKET_TRIALS = 4  # (JEWEL1) jewel-socketed uniques tried for real per full round (a search budget)
 
 
@@ -1065,43 +1070,84 @@ class Jewels:
         return any(j["socket"] == socket and j["unconnected"] for j in self.build.call("radiusJewels")["jewels"])
 
     def jewel_round(self, deadline: float, full: bool = True) -> bool:
+        if not ROUND_LOG:
+            return self._jewel_round(deadline, full)
+        build, parts = self.build, {}
+        self._round_parts = parts
+        started, evals, before = clock.now(), build.evals, build.score
+        try:
+            improved = self._jewel_round(deadline, full)
+        finally:
+            self._round_parts = None
+            record = {"pid": os.getpid(), "wall": round(time.time(), 2), "phase": getattr(build, "phase", None),
+                      "full": bool(full), "round": self.full_rounds, "seconds": round(clock.now() - started, 2),
+                      "left": round(deadline - started, 2) if deadline is not None else None,
+                      "evals": build.evals - evals, "before": round(before, 4), "after": round(build.score, 4),
+                      "build_evals": build.evals, "parts": parts}
+            try:
+                with open(ROUND_LOG, "a", encoding="utf-8") as out:
+                    out.write(json.dumps(record) + "\n")
+            except OSError:
+                pass
+        return improved
+
+    def _part(self, name: str, fn, *args) -> bool:
+        """(JEWEL10, ROUND_LOG) One part of a jewel round, timed: [seconds, evaluations, score gain, calls, calls kept]."""
+        parts = getattr(self, "_round_parts", None)
+        if parts is None:
+            return fn(*args)
+        build = self.build
+        started, evals, before = clock.now(), build.evals, build.score
+        kept = False
+        try:
+            kept = bool(fn(*args))
+            return kept
+        finally:
+            entry = parts.setdefault(name, [0.0, 0, 0.0, 0, 0])
+            entry[0] = round(entry[0] + clock.now() - started, 2)
+            entry[1] += build.evals - evals
+            entry[2] = round(entry[2] + build.score - before, 4)
+            entry[3] += 1
+            entry[4] += int(kept)
+
+    def _jewel_round(self, deadline: float, full: bool = True) -> bool:
         improved = False
         self.full_rounds += 1 if full else 0
         sockets = self.sync()
         for index, socket in enumerate(sockets):
             if clock.now() > deadline:
                 break
-            if self.fill(socket, deadline, rebuild=full and index == 0):
+            if self._part("fill tree socket", self.fill, socket, deadline, full and index == 0):
                 improved = True
                 if (checkpoint := getattr(self, "checkpoint", None)) is not None:
                     checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this socket's jewel)
         for slot, bases in self.item_sockets():
             if clock.now() > deadline:
                 break
-            if self.fill_item_socket(slot, bases, deadline):
+            if self._part("fill item socket", self.fill_item_socket, slot, bases, deadline):
                 improved = True
                 if (checkpoint := getattr(self, "checkpoint", None)) is not None:
                     checkpoint()  # (SEARCHD1 hook, F1: as above, an item's jewel socket)
         if full and clock.now() < deadline:
-            improved = self.item_socket_trial(deadline) or improved
+            improved = self._part("item_socket_trial", self.item_socket_trial, deadline) or improved
         if full and clock.now() < deadline:
-            improved = self.cadigan_trial(deadline) or improved
+            improved = self._part("cadigan_trial", self.cadigan_trial, deadline) or improved
         if full and clock.now() < deadline and EXPOSURE_JEWEL:
-            improved = self.exposure_trial(deadline) or improved
+            improved = self._part("exposure_trial", self.exposure_trial, deadline) or improved
         if full and clock.now() < deadline and ADORNED_JEWEL:
-            improved = self.adorned_trial(deadline) or improved
+            improved = self._part("adorned_trial", self.adorned_trial, deadline) or improved
         if full and clock.now() < deadline:
-            improved = self.try_new_socket(deadline) or improved
+            improved = self._part("try_new_socket", self.try_new_socket, deadline) or improved
         if full and clock.now() < deadline:
-            improved = self.unlock_round(deadline) or improved
+            improved = self._part("unlock_round", self.unlock_round, deadline) or improved
         if full and clock.now() < deadline:
-            improved = self.radius_trial(deadline) or improved
+            improved = self._part("radius_trial", self.radius_trial, deadline) or improved
         if full and clock.now() < deadline:
-            improved = self.zarokh_trial(deadline) or improved
+            improved = self._part("zarokh_trial", self.zarokh_trial, deadline) or improved
         if full and clock.now() < deadline:
-            improved = self.granting_trial(deadline) or improved
+            improved = self._part("granting_trial", self.granting_trial, deadline) or improved
         if full and clock.now() < deadline and TIMELESS_JEWEL:
-            improved = self.timeless_trial(deadline) or improved
+            improved = self._part("timeless_trial", self.timeless_trial, deadline) or improved
         return improved
 
     # Timeless jewels (TIMELESS1) ---------------------------------------------------------------------------------
