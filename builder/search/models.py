@@ -33652,8 +33652,10 @@ def mountain_model(texts: list[str], stats: dict, main: "Skill | None", power: t
 # (conditions.human_stays, build.beast_stays): a Human-form main skill's stay is one use of its pressed Shapeshift skill
 # (1 / that group's use ceiling); an animal-form main skill's stays are the gaps between shifts back, taken as exponential.
 # The buff is up 1 - e^(-8 r) of the fight (shifts at random, each refreshing it with its own stay's value, MEDIUM-LOW);
-# the value it holds is averaged over the shifts. "per second you were Shapeshifted": WHOLE seconds counted (the lower
-# reading, the headline) or part seconds too (the upper, a row): UNVERIFIED which (a research question). Staying longer
+# the value it holds is averaged over the shifts. "per second you were Shapeshifted": WHOLE seconds counted (the
+# headline; MECHC79, RESEARCH74's R74-3, MEDIUM: the engine keeps the time in form in whole-second counter stats,
+# number_of_seconds_shapeshifted / number_of_seconds_in_current_shapeshift_form, game 26650308) or part seconds too (a
+# row: an implementation reading a millisecond timer; no source says so). Staying longer
 # in form on purpose isn't chosen (it costs main-skill time: a row in the play guide). Buff duration modifiers not read.
 BOON_LINE = re.compile(r"^When you Shapeshift to Human form, gain (\d+)% increased Spell Damage per second you were "
                        r"Shapeshifted, up to a maximum of (\d+)%, for (\d+(?:\.\d+)?) seconds$", re.I)
@@ -33697,7 +33699,8 @@ def beast_boon_model(texts: list[str], main: "Skill | None", stays: tuple | None
     low, high = (beast_boon_value(per, cap, rate, spans, whole) * up for whole in (True, False))
     basis = (f"{how}; up {up:.0%} of the fight ({rate:.2f} shifts back a second at random, {duration:g} s each, "
              f"MEDIUM-LOW); {low / up if up else 0:.1f}% a shift counting whole seconds in form (the headline), "
-             f"{high / up if up else 0:.1f}% counting part seconds too (UNVERIFIED which the game does)")
+             f"{high / up if up else 0:.1f}% counting part seconds too (a row: whole seconds is R74-3's MEDIUM reading, "
+             "the game's counters of seconds in form are whole numbers)")
     note = {"label": label, "value": f"{low:.2f}% increased Spell Damage on average ({high:.2f}% counting part seconds)",
             "basis": basis, "play": play, "confidence": "theory", "entry": BOON_ENTRY}
     return ([line("1% increased Spell Damage", low, skill=main.name)] if low > 0 else []), [note]
@@ -33970,8 +33973,11 @@ def combo_main_share(spender: str, builder: str, main: str | None, share: float)
 # (build.ward_sustain: their paid uses x Ward a use), so a share min(1, left / (attacks x spend)) of the main Attack's
 # uses pays, each adding the spend (the average over its uses applied as "Adds N to N Physical Damage to Attacks",
 # PoB's own added-damage path, so its Attack damage scaling applies). Readings (MEDIUM-LOW): the Ward-cost skills pay
-# first (a use the rune takes first would cut them instead; their paid share is left as ward_plan found it); several
-# such lines add their spends (UNVERIFIED); the main Attack's uses only (another Attack group's would share the Ward,
+# first (a use the rune takes first would cut them instead; their paid share is left as ward_plan found it; R73-6:
+# LOW-MEDIUM, the cost must be payable for the use at all); several such lines are ONE stat the game sums, ONE combined
+# spend (two runes: 10% for 10% added; MECHC79, RESEARCH73's R73-6, HIGH), which fails whole below its amount ("if
+# possible", MEDIUM): over a fight the Ward it takes is still capped by what regenerates (left / (uses x spend) of the
+# uses pay), so the average added is the same as separate spends; the main Attack's uses only (another Attack group's would share the Ward,
 # not read: a little high on the main skill's share); the readers of Low Ward / full Ward don't see the rune's drain.
 WARD_SPEND_ADDED = re.compile(r"^Attacks spend (\d+(?:\.\d+)?)% of your maximum Runic Ward if possible to gain that much "
                               r"added Physical damage$", re.I)
@@ -34007,7 +34013,9 @@ def ward_spend_added(texts: list[str], pool: float, income: float, others: float
                              f"Ward is there: {uses:.2f} Attack uses/s ({uses_how}) ask {uses * each:,.1f} Ward/s; the "
                              f"Ward left after the Ward-cost skills ({income:,.1f}/s made, {others:,.1f}/s paid for them) "
                              f"pays {paid:.0%} of them; without the rune: +0 (PoB reads nothing of the line). The "
-                             "Ward-cost skills taken to pay first; several such lines add (UNVERIFIED); the main Attack's "
+                             "Ward-cost skills taken to pay first (R73-6, LOW-MEDIUM); several such lines are one summed "
+                             "spend, all or nothing (R73-6, HIGH / MEDIUM; the same average while regeneration caps it); "
+                             "the main Attack's "
                              "uses only; the Low Ward readers don't see this drain"),
                    "play": (f"Each Attack spends {each:,.0f} Runic Ward for as much added Physical damage: more Ward "
                             "regeneration feeds it" if paid < 1 else
@@ -34066,13 +34074,19 @@ def corrupted_cost_efficiency(texts: list[str], forbidden: set | frozenset = fro
 # conditions.LEYLINE_UPTIME 75%, LOW). The buff: Life Regeneration (per minute / 60) x the average stages, and the
 # Armour / Evasion / Energy Shield "final" bonus as one MORE of (per stage x the average stages) (the per-stage stats
 # taken as adding within the one final multiplier: UNVERIFIED; the other reading compounds, a little higher). Other
-# skills' Mana spending isn't counted (an undercount, as Sigil of Power's); whether it shares Sigil of Power's
-# one-Sigil limit (both carry base_number_of_sigil_of_power_allowed 1) is UNVERIFIED: a build with both counts each.
+# skills' Mana spending isn't counted (an undercount, as Sigil of Power's). (MECHC79, RESEARCH73's R73-8, LOW-MEDIUM,
+# UNVERIFIED) It shares Sigil of Power's one-Sigil limit: both carry base_number_of_sigil_of_power_allowed 1 (its only
+# two users, every GrantedEffectStatSets row, RESEARCH73) and the circle_of_power_* stage machinery, so placing one ends
+# the other. A build with both: each placed in turn, each standing half the time (SIGIL_SHARED, the headline: keeping
+# both pays less than the better one alone); the row, both up together (the limit counted per skill). Before: each
+# counted whole. The stages add within the one final bonus (R73-8 (2), MEDIUM-HIGH: one "per Stage" stat scaled by the
+# count).
 RITE = "Rite of Restoration"
 RITE_REGEN, RITE_DEFENCE = ("sacred_ground_life_regeneration_for_allies_per_minute_per_stage",
                             "sacred_ground_armour_evasion_energy_shield_+%_final_per_stage")
 RITE_STAGES, RITE_MANA_SHARE, RITE_GAP = 4, 0.35, 1.0
 RITE_ENTRY = "model-mechc76-rite-of-restoration"
+SIGIL_SHARED = 0.5  # (MECHC79, R73-8: RITE's note; each Sigil's share of the time when a build has both)
 
 
 def rite_stages(duration: float, mana: float, spend: float, stand: float) -> tuple[float, float, float]:
@@ -34086,7 +34100,7 @@ def rite_stages(duration: float, mana: float, spend: float, stand: float) -> tup
 
 
 def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: float, stand: float,
-                        forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+                        forbidden: set | frozenset = frozenset(), sigil: bool = False) -> tuple[list[dict], list[dict]]:
     """(MECHC76, RITE's note) (mods, notes) for a build with Rite of Restoration: `level_stats` its own level stats,
     `duration` its duration (s), `mana` maximum Mana, `spend` the main skill's Mana a second (its capped share), `stand`
     the share of the fight standing in it."""
@@ -34096,6 +34110,9 @@ def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: 
                      "basis": f"the request switches off ledger entry {RITE_ENTRY}: as in PoB, none"}]
     regen = number(level_stats.get(RITE_REGEN)) / 60
     more = number(level_stats.get(RITE_DEFENCE))
+    both = rite_stages(duration, mana, spend, stand)[0]
+    if sigil:  # (MECHC79, R73-8: SIGIL_SHARED; Sigil of Power on the build too)
+        stand *= SIGIL_SHARED
     stages, held, step = rite_stages(duration, mana, spend, stand)
     if stages <= 0:
         return [], [{"label": label, "value": "0 stages", "entry": RITE_ENTRY, "confidence": "LOW",
@@ -34115,8 +34132,11 @@ def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: 
                              f"{RITE_GAP:g} s), at most {RITE_STAGES}, over its {duration:.1f} s: {held:.2f} while in it, x "
                              f"{stand:.0%} of the fight standing in it (the user's Leylines ruling, LOW); per stage "
                              f"{regen * 60:,.0f} Life a minute and {more:g}% more Armour / Evasion / Energy Shield (the "
-                             "stages taken as adding in one final bonus: UNVERIFIED); PoB reads neither. Inside it: "
-                             f"+{regen * held:,.1f} Life a second, {more * held:.1f}% more; outside: none"),
+                             "stages add in one final bonus: R73-8, MEDIUM-HIGH); PoB reads neither. Inside it: "
+                             f"+{regen * held:,.1f} Life a second, {more * held:.1f}% more; outside: none"
+                             + (f". Sigil of Power is on the build too: one Sigil at a time (R73-8, LOW-MEDIUM, "
+                                f"UNVERIFIED), each placed in turn, this one {SIGIL_SHARED:.0%} of that time; row, both up "
+                                f"together: {both:.2f} stages" if sigil else "")),
                    "play": "Stand in Rite of Restoration and spend Mana there: each stage adds Life Regeneration and "
                            "Armour / Evasion / Energy Shield"}]
 
@@ -34144,8 +34164,11 @@ def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: 
 # (exponential, mean 1 / L: conditions.human_stays' reading, MEDIUM-LOW): Unbound Potential stands for
 # E[min(stay, 5 s)] / E[stay] = 1 - e^(-5 L) of the time in form, times Ls / L (the stays that began after a Spell).
 # Main skill: "1% increased Damage" x 20 x that average; Armour / Energy Shield "1% increased" x 10 x it, at the main
-# skill's share of the fight (the time in form, MEDIUM-LOW; out of form: none). UNVERIFIED: whether the 5 s loss runs
-# from each gain (taken) or on a fixed tick (half as long on average for one stack: the row). A deliberate loop of
+# skill's share of the fight (the time in form, MEDIUM-LOW; out of form: none). (MECHC79, RESEARCH73's R73-9,
+# research/unbound-potential-decay-r73.md; an OVERCOUNT before, ~x0.91 on the loop) The 5 s loss is a FIXED TICK, one
+# stack every 5 s, not a duration each gain restarts (KeywordPopups: "will lose one every 5 seconds"; Rage's popup states
+# its pause on gaining, this one states none: MEDIUM; no pause on gaining, LOW-MEDIUM): a stack's first loss comes after
+# 0-5 s, 2.5 s on average (the headline); the row, the loss counted from each gain (5 s). A deliberate loop of
 # several Spell casts per visit to Human (up to 10 Bindings, then Unbound Potential decaying one per 5 s) isn't a
 # rotation the search scores: a play row says what one would give, not counted (an undercount for a player who plays
 # it). The increased Damage goes on the main skill alone (line(skill=...): its uses are the ones in form). A Human-form main Spell with a pressed Shapeshift skill: Unbound Potential boosts
@@ -34164,13 +34187,15 @@ def unbound_average(back: float, spell: float, decay: float = UNBOUND_DECAY) -> 
     return min(1.0, spell / back) * (1 - math.exp(-decay * back))
 
 
-def unbound_loop(bindings: int, stay: float, decay: float = UNBOUND_DECAY) -> float:
-    """Average Unbound Potential over a stay of `stay` s in form starting from `bindings` (one lost every `decay` s)."""
+def unbound_loop(bindings: int, stay: float, decay: float = UNBOUND_DECAY, first: float | None = None) -> float:
+    """Average Unbound Potential over a stay of `stay` s in form starting from `bindings` (one lost every `decay` s, the
+    first after `first` s: the fixed tick's mean phase, decay / 2, when not given: MECHC79's R73-9)."""
     if stay <= 0 or bindings <= 0:
         return 0.0
+    first = decay / 2 if first is None else first
     total, t, n = 0.0, 0.0, min(bindings, UNBOUND_MAX)
     while n > 0 and t < stay:
-        step = min(decay, stay - t)
+        step = min(first if t == 0 else decay, stay - t)
         total, t, n = total + n * step, t + step, n - 1
     return total / stay
 
@@ -34203,7 +34228,8 @@ def unbound_potential_model(texts: list[str], main: "Skill | None", visits: tupl
         return [], [{"label": label, "value": "0", "entry": UNBOUND_ENTRY, "confidence": "MEDIUM",
                      "basis": f"no Binding is gained before a shift into form: {how}; 0 (no flat rate)",
                      "play": play}]
-    tick = unbound_average(back, spell, UNBOUND_DECAY / 2)
+    # (MECHC79, R73-9: the fixed tick is the headline; the loss counted from each gain is the row)
+    average, tick = unbound_average(back, spell, UNBOUND_DECAY / 2), average
     share = max(0.0, min(1.0, share))
     mods = [line("1% increased Damage", UNBOUND_DAMAGE * average, skill=main.name)]
     mods += [line(f"1% increased {name}", UNBOUND_DEFENCE * average * share) for name in ("Armour", "Energy Shield")]
@@ -34214,9 +34240,10 @@ def unbound_potential_model(texts: list[str], main: "Skill | None", visits: tupl
         "entry": UNBOUND_ENTRY, "confidence": "MEDIUM-LOW",
         "basis": (f"PoB reads none of it. {how}: {back:.3f} shifts back to Human a second, {spell:.3f} of them from a "
                   f"damaging Spell ({', '.join(names)}), each gaining one Binding that the main skill's next use turns "
-                  f"into one Unbound Potential; it stands until it decays ({UNBOUND_DECAY:g} s from the gain, "
-                  f"UNVERIFIED) or the next shift back, stays taken as evenly random (mean {1 / back:.2f} s, "
-                  f"MEDIUM-LOW): {average:.2f}. Row, a fixed {UNBOUND_DECAY:g} s tick: {tick:.2f} "
+                  f"into one Unbound Potential; it stands until the fixed {UNBOUND_DECAY:g} s tick takes it ('will lose one "
+                  f"every 5 seconds': {UNBOUND_DECAY / 2:g} s after the gain on average, R73-9, MEDIUM) or the next shift "
+                  f"back, stays taken as evenly random (mean {1 / back:.2f} s, MEDIUM-LOW): {average:.2f}. Row, the loss "
+                  f"{UNBOUND_DECAY:g} s from each gain: {tick:.2f} "
                   f"({UNBOUND_DAMAGE * tick:.1f}%). Armour / Energy Shield at the main skill's {share:.0%} of the fight "
                   "(in form); the increased Damage on the main skill alone (its uses are the ones in form)"),
         "play": play + f". Without the Spell presses: 0; this build: {UNBOUND_DAMAGE * average:.1f}% increased Damage"}]

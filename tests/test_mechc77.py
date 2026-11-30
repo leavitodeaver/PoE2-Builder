@@ -22,21 +22,24 @@ def test_the_average_is_the_share_of_each_stay_under_five_seconds():
 
 
 def test_a_loop_decays_one_every_five_seconds():
-    assert models.unbound_loop(10, 50.0) == pytest.approx(5.5)  # 10 + 9 + ... + 1 over ten 5 s steps
+    # (MECHC79, R73-9: a fixed tick, the first loss 2.5 s in on average; first=5 is the old from-the-gain reading)
+    assert models.unbound_loop(10, 50.0) == pytest.approx((10 * 2.5 + 45 * 5) / 50)  # 5.0
+    assert models.unbound_loop(10, 50.0, first=5.0) == pytest.approx(5.5)  # 10 + 9 + ... + 1 over ten 5 s steps
     assert models.unbound_loop(1, 2.0) == pytest.approx(1.0)
-    assert models.unbound_loop(2, 20.0) == pytest.approx((2 * 5 + 1 * 5) / 20)
-    assert models.unbound_loop(15, 50.0) == pytest.approx(5.5)  # at most 10
+    assert models.unbound_loop(2, 20.0, first=5.0) == pytest.approx((2 * 5 + 1 * 5) / 20)
+    assert models.unbound_loop(15, 50.0, first=5.0) == pytest.approx(5.5)  # at most 10
 
 
 def test_the_model_adds_damage_on_the_main_skill_and_defence_at_its_share():
     mods, notes = models.unbound_potential_model([LINE], MAIN, (0.25, 0.25, ["Spark"], "presses"), 0.8)
-    average = 1 - math.exp(-1.25)
+    average = 1 - math.exp(-0.625)  # (MECHC79, R73-9: the fixed tick, 2.5 s on average; the row 1 - e^-1.25)
     assert (mods[0]["line"], mods[0]["skill"]) == ("1% increased Damage", "Rampage")  # (the main skill alone)
     assert mods[0]["scale"] == pytest.approx(20 * average, abs=0.01)
     assert [m["line"] for m in mods[1:]] == ["1% increased Armour", "1% increased Energy Shield"]
     assert all(m["scale"] == pytest.approx(10 * average * 0.8, abs=0.01) for m in mods[1:])
     assert notes[0]["entry"] == models.UNBOUND_ENTRY and "Spark" in notes[0]["basis"]
-    assert "UNVERIFIED" in notes[0]["basis"] and "Without the Spell presses: 0" in notes[0]["play"]
+    assert "R73-9" in notes[0]["basis"] and "Without the Spell presses: 0" in notes[0]["play"]
+    assert f"{1 - math.exp(-1.25):.2f}" in notes[0]["basis"]  # (the row: the loss counted from each gain)
 
 
 def test_no_line_no_animal_main_no_spell_and_forbidden():
@@ -118,9 +121,20 @@ def test_forgotten_wardens_deflection_from_the_average_missing_energy_shield():
     from builder.search import recovery
 
     mods, notes = recovery.warden_deflection([WARDEN], 2000, 0.4, "how")
-    assert mods == [{"kind": "Raw", "name": "DeflectionRating", "type": "BASE", "value": pytest.approx(100 / 50 * 0.6 * 1000)}]
+    # (MECHC79, R73-10: whole chunks of 50: the average of floor(X / 50) over 0-2000 is 19.5, not 20)
+    assert mods == [{"kind": "Raw", "name": "DeflectionRating", "type": "BASE", "value": pytest.approx(100 * 19.5 * 0.6)}]
     assert notes[0]["entry"] == recovery.WARDEN_ENTRY and "+2,400" in notes[0]["basis"]  # (the all-missing row)
     assert recovery.warden_deflection([WARDEN], 2000, 1.0, "full all fight")[0] == []
     assert recovery.warden_deflection([WARDEN], 0, 0.0, "no Energy Shield")[0] == []
     assert recovery.warden_deflection(["+100 to Deflection Rating"], 2000, 0.0, "") == ([], [])
     assert recovery.warden_deflection([WARDEN], 2000, 0.0, "", {recovery.WARDEN_ENTRY})[1][0]["value"] == "not counted"
+
+
+def test_warden_counts_whole_chunks_of_50():
+    """(MECHC79, R73-10) floor(missing / 50): an Energy Shield pool under 50 gives none; 120 gives (0 x 50 + 1 x 50 +
+    2 x 20) / 120 chunks on average."""
+    from builder.search import recovery
+
+    assert recovery.warden_chunks(40, 50) == 0.0
+    assert recovery.warden_chunks(120, 50) == pytest.approx((50 + 2 * 20) / 120)
+    assert recovery.warden_deflection([WARDEN], 40, 0.0, "how")[0] == []

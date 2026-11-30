@@ -9317,9 +9317,12 @@ class Assumptions:
         duration = number(level.get("base_skill_effect_duration")) / 1000 or 10.0
         pool = build.call("stats", fields=["Mana", "ManaPerSecondCost"])
         cap = min(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 1.0)
+        sigil = any(g.get("name") == conditions_mod.SIGIL and g.get("enabled", True)  # (MECHC79, R73-8)
+                    for grp in build.call("groups")["groups"] if grp.get("enabled") is not False
+                    for g in grp.get("gems") or [])
         return models.rite_of_restoration(level, duration, number(pool.get("Mana")),
                                           number(pool.get("ManaPerSecondCost")) * cap, conditions_mod.LEYLINE_UPTIME,
-                                          set(build.ctx.request.forbid_ledger_entries))
+                                          set(build.ctx.request.forbid_ledger_entries), sigil=sigil)
 
     def ward_spend_added(self, skills: list[dict], mods: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
         """(MECHC76, models.WARD_SPEND_ADDED's note) The Warding Rune of Annihilation's added Physical damage, from the

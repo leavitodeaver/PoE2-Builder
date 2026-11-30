@@ -3478,11 +3478,22 @@ def life_spent_regen(texts: list[str], life_cost: float) -> tuple[list[dict], li
 # missing Energy Shield" left over), so it applies nothing (PLANS3: a line with leftover text is never applied). The
 # missing Energy Shield: none while on Full Energy Shield (full_es_share, MEDIUM); below full, half of the maximum on
 # average (the Energy Shield left spread from 0 to full: Decree of Flight's reading, MEDIUM-LOW). "Missing" read as the
-# maximum less the current (the stat id's "missing_maximum_energy_shield", UNVERIFIED). Rows: missing all of it below
-# full (the upper reading); on full all fight (none). Defence only (Deflection lowers hits' damage).
+# maximum less the current (MECHC79, RESEARCH73's R73-10, MEDIUM-HIGH: the game's helper stats
+# track_missing_energy_shield_in_chunks_of_50 / amount_of_missing_50_energy_shield_chunks count the deficit in WHOLE
+# chunks: floor(missing / 50), averaged over the missing spread evenly from 0 to the maximum: warden_chunks). Rows:
+# missing all of it below full (the upper reading); on full all fight (none). Defence only (Deflection lowers hits'
+# damage).
 WARDEN_DEFLECTION = re.compile(r"^\+(\d+(?:\.\d+)?) to Deflection Rating per (\d+(?:\.\d+)?) missing Energy Shield$",
                                re.I)
 WARDEN_ENTRY = "model-mechc77-deflection-per-missing-es"
+
+
+def warden_chunks(es: float, every: float) -> float:
+    """(MECHC79, R73-10) The average of floor(X / every) for X spread evenly from 0 to `es`: whole chunks only."""
+    if es <= 0 or every <= 0:
+        return 0.0
+    k, rest = divmod(es, every)
+    return (every * k * (k - 1) / 2 + k * rest) / es
 
 
 def warden_deflection(texts: list[str], es: float, full: float, full_how: str,
@@ -3501,7 +3512,9 @@ def warden_deflection(texts: list[str], es: float, full: float, full_how: str,
     per = sum(n / every for n, every in found if every > 0)
     below = min(max(1.0 - full, 0.0), 1.0)
     missing = below * max(es, 0.0) / 2
-    rating = per * missing
+    # (MECHC79, R73-10: whole chunks of 50, warden_chunks; was per x the average missing)
+    rating = below * sum(n * warden_chunks(max(es, 0.0), every) for n, every in found if every > 0)
+    upper = below * sum(n * (max(es, 0.0) // every) for n, every in found if every > 0)
     if rating <= 0:
         return [], [{"label": label, "value": "0", "entry": WARDEN_ENTRY, "confidence": "MEDIUM",
                      "basis": (f"no Energy Shield missing on average ({es:,.0f} maximum; on Full Energy Shield "
@@ -3511,6 +3524,7 @@ def warden_deflection(texts: list[str], es: float, full: float, full_how: str,
         "confidence": "MEDIUM-LOW",
         "basis": (f"{per * 50:g} per 50 Energy Shield missing; below Full Energy Shield {below:.0%} of the fight "
                   f"({full_how}), half your {es:,.0f} missing on average then (MEDIUM-LOW, Decree of Flight's reading): "
-                  f"{missing:,.0f} missing on average. Rows: all of it missing below full: +{per * below * es:,.0f}; on "
+                  f"{missing:,.0f} missing on average, counted in whole chunks of 50 (R73-10, MEDIUM-HIGH). Rows: all of "
+                  f"it missing below full: +{upper:,.0f}; on "
                   "full all fight: none. PoB parses the line only in part and applies none of it"),
         "play": "Its Deflection grows as your Energy Shield is spent: it counts only below Full Energy Shield"}]
