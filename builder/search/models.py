@@ -22251,6 +22251,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
     scales: dict[str, float] = {}
     notes: list[dict] = []
     busy, users = 0.0, []
+    ratios: dict[str, float] = {}  # (SEARCH49) each pressed skill's ratio, for the hold to the fight below
     main_rate = next((r for r in rates if r["index"] == main_index), None)
     orb_rates: dict[int, tuple[float, float]] = {}  # (MECHB28) {group: (presses/s, bolts/s)}, orb_cycle
     for index, (presses, bolts, orb_note) in side_orbs(rates, main_index, pressed, paced, caps, choices, near,
@@ -22275,6 +22276,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         ratio = (orb_rates[rate["index"]][1] if rate["index"] in orb_rates else real) / speed
         scales[rate["name"]] = scales.get(rate["name"], 1.0) * ratio
         users.append(rate["name"])
+        ratios[rate["name"]] = ratio
         # Its ailments: PoB counts min(stacks, the most that count), stacks = chance x duration x its speed (its
         # StackPotential = stacks / most); at the real rate there are that x ratio
         ailing = []
@@ -22293,6 +22295,28 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                         f"up (PoB's chance x duration x rate, capped at the most that count): {'; '.join(ailing)}"
                         if ailing else ""),
             "confidence": confidence})
+    if busy > 1.0:
+        # (SEARCH49; MECHB78's read of NINJA1 65c05d3477, the manager 29 Nov ~20:35: side presses summing to 300% of the
+        # fight beside a bell main) the presses can't take more than the whole fight: past it each pressed skill is held
+        # to its share of the fight (x 1 / busy), its ailments' stacks with it, and the main skill gets none. Before, the
+        # main skill's share floored at 0 while every press kept its full rate, so time past the fight cost nothing and
+        # the press choice could stack presses beyond it
+        fit = 1.0 / busy
+        for name in users:
+            scales[name] = scales.get(name, 1.0) * fit
+        for rate in rates:
+            if rate["name"] not in users:
+                continue
+            for entry, ailment in PRESS_AILMENTS.items():
+                key = press_key(entry, rate["name"])
+                potential = number((rate.get("stackPotential") or {}).get(ailment))
+                if key in scales and potential > 0:
+                    scales[key] = min(potential * ratios[rate["name"]] * fit, 1.0) / min(potential, 1.0)
+        notes.append({
+            "label": "Side presses held to the fight*", "value": f"x{fit:.3f}",
+            "basis": f"the chosen presses would take {busy:.0%} of the fight (their uses x time per use, walking "
+                     f"included): each is held to its share, x{fit:.3f}, and the main skill gets no time",
+            "confidence": "MEDIUM"})
     main = main_rate["name"] if main_rate else None
     # (MECHB78: a main Hollow Resonance is triggered by the presses' crits: no press time is charged to it)
     if users and main is not None and busy > 0 and main != HOLLOW_RESONANCE:
