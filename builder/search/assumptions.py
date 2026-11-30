@@ -4337,7 +4337,7 @@ class Assumptions:
             build.archon_losses = (rate, losses_how)
             notes = notes + [{"label": "Archon Buffs lost (for 'if you've lost an Archon Buff' lines)*",
                               "value": f"{rate:.3g}/s", "basis": losses_how, "entry": models.ARCHON_LOST_ENTRY,
-                              "confidence": "MEDIUM (each kind's own cycle; Ice / Flame / Lightning Archon not modelled)",
+                              "confidence": "MEDIUM (each kind's own cycle; Ice / Flame / Lightning Archon have no player source since 0.4.0)",
                               "play": ("Keep entering Archon Buffs: each loss keeps Infusions for 6 s. Without an Archon "
                                        f"source: 0; as built: {share:.0%} of the fight" if rate > 0 else
                                        "Nothing in the build enters an Archon Buff: the line is off")}]

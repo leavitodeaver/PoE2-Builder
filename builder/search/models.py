@@ -32983,14 +32983,20 @@ def endurance_recent_model(texts: Iterable[str], consumed: float, how: str, remo
 # overlap: the cap then reads a little high, said). Kinds and their models (checked: KeywordPopups' Archon entries, game
 # 26650308: Archon, Elemental, Ice, Flame, Lightning, Nature's, Undeath; the code's Archon models): Elemental Archon
 # (archon_model's current source), Archon of Undeath (archon_of_undeath_model), Nature's Archon (natures_archon_uptime,
-# for a Plant main skill), Archon of Chayula (chayula_cycle). Ice / Flame / Lightning Archon have no model here: 0, said
-# (an UNDERCOUNT where a build enters them). A kind with no source in the build: 0.
+# for a Plant main skill), Archon of Chayula (chayula_cycle). Ice / Flame / Lightning Archon: no player source in the game
+# today, so 0 (checked: their stats have_archon_fire / _cold / _lightning, gain_archon_cold_when_energy_shield_recharge_
+# starts, gain_lightning_archon_after_spending_100%_of_your_maximum_mana, gain_archon_fire_when_you_ignite_enemy_chance_%,
+# gain_archon_fire_when_you_kill_an_ignited_enemy_chance_%, the *_from_archon_buff / *_to_convert_to_* stats: used by no
+# row of any of the 59 extracted tables of game 26650308 (Mods, PassiveSkills, GrantedEffectStatSets, SoulCoreStats,
+# ...); PoB has them only in its old 0_3 tree and stat descriptions; patch 0.4.0: "All instances of gaining Flame, Ice
+# and Lightning Archon have been changed to gain Elemental Archon", and Arbiter's Ignition's 20% Flame Archon became
+# 100% Elemental Archon; no later patch note names them). A kind with no source in the build: 0.
 ARCHON_LOST = re.compile(r"^(?:Skills have )?(\d+(?:\.\d+)?)% chance to not remove (?:an Infusion|Elemental Infusions) but "
                          r"still count as consuming them if you've lost an Archon Buff in the past (\d+(?:\.\d+)?) "
                          r"seconds$", re.I)
 ARCHON_LOST_ENTRY = "model-mechc75-archon-lost"
 ARCHON_LOSS_KEY = "_archon_losses"  # (a note's hidden field: (losses a second, kind); the caller strips it)
-ARCHON_UNMODELLED = ("Ice Archon", "Flame Archon", "Lightning Archon")
+ARCHON_UNMODELLED = ("Ice Archon", "Flame Archon", "Lightning Archon")  # (no player source since 0.4.0: the note)
 
 
 def archon_loss_share(losses: dict[str, tuple[float, str]], window: float, recovery: float = ARCHON_RECOVERY
@@ -33001,7 +33007,7 @@ def archon_loss_share(losses: dict[str, tuple[float, str]], window: float, recov
     parts = [f"{k} {number(r):.3g}/s ({h})" for k, (r, h) in losses.items() if number(r) > 0]
     if rate <= 0:
         return 0.0, ("the build loses no Archon Buff (no Archon source modelled: "
-                     + ", ".join(sorted(losses) or ["none"]) + "; Ice / Flame / Lightning Archon not modelled: 0)")
+                     + ", ".join(sorted(losses) or ["none"]) + "; Ice / Flame / Lightning Archon: no player source since 0.4.0)")
     share = min(1.0, window * rate)
     overlap = "" if recovery >= window else f" (recovery {recovery:.3g} s under the {window:g} s window: may overlap, a little high)"
     return share, (f"Archon Buffs lost {rate:.3g}/s ({'; '.join(parts)}): within {window:g} s of a loss {share:.0%} of the "
