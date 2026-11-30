@@ -4015,7 +4015,10 @@ def crackling_palm(build: Build) -> tuple[float, list[dict]]:
 def thorns(build: Build, main: models.Skill | None, stats: dict, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the build's Thorns hits on the boss (models.thorns_model, MECHB22): PoB's own Thorns
     group's hit (useRates), which no PoB DPS counts."""
-    group = next((g for g in build.groups() if g["fromItem"] and g["label"] == models.THORNS_GROUP and g["gems"]), None)
+    # (MECHB78: .get: a group saved without a label comes back with none (bridge describeGroup, label = group.label),
+    # and NINJA1's 438a23fe01 crashed here with KeyError 'label')
+    group = next((g for g in build.groups() if g.get("fromItem") and g.get("label") == models.THORNS_GROUP
+                  and g.get("gems")), None)
     if group is None:
         return 0.0, []
     rates = build.call("useRates", indices=[group["index"]]).get("rates") or []
@@ -4066,7 +4069,10 @@ def runic_tempering(build: Build, main: models.Skill | None, stats: dict, texts:
     if not any(s["name"] == models.RUNIC_TEMPERING and not s.get("disabled")
                for g in build.groups() if g.get("enabled") is not False for s in g["skills"]):
         return 0.0, [], []
-    group = next((g for g in build.groups() if g["fromItem"] and g["label"] == models.THORNS_GROUP and g["gems"]), None)
+    # (MECHB78: .get: a group saved without a label comes back with none (bridge describeGroup, label = group.label),
+    # and NINJA1's 438a23fe01 crashed here with KeyError 'label')
+    group = next((g for g in build.groups() if g.get("fromItem") and g.get("label") == models.THORNS_GROUP
+                  and g.get("gems")), None)
     rate = (build.call("useRates", indices=[group["index"]]).get("rates") or [None])[0] if group else None
     player = 0.0 if main is not None and main.name == models.RUNIC_TEMPERING else per_second(
         build.call("stats", fields=HUNT_FIELDS))

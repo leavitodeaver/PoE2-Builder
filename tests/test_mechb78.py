@@ -81,3 +81,16 @@ def test_a_degeneration_drains_the_pool_while_the_boss_is_away():
     lost, row = models.mana_cap_row(pools, "Spark", [], True, {"Life": 1000.0}, (0.2, "fight"), (5.0,), None,
                                     {"Life": -100.0})
     assert lost < still and "lost to a net degeneration" in row["basis"]
+
+
+def test_thorns_reads_groups_saved_without_a_label():
+    """(MECHB78) bridge describeGroup omits `label` for a group saved without one; NINJA1's 438a23fe01 crashed in
+    assumptions.thorns / runic_tempering with KeyError 'label'."""
+    from builder.search import assumptions
+
+    class Stub:
+        def groups(self):
+            return [{"index": 1, "fromItem": True, "enabled": True, "gems": [{"name": "X"}], "skills": []}]
+
+    assert assumptions.thorns(Stub(), None, {}, []) == (0.0, [])
+    assert assumptions.runic_tempering(Stub(), None, {}, []) == (0.0, [], [])
