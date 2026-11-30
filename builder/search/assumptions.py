@@ -4988,6 +4988,9 @@ class Assumptions:
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)
+        bell_mods, bell_notes, bell_groups = self.hollow_resonance(texts, stats, found, main)  # (MECHB78)
+        storm_mods, storm_notes = storm_mods + bell_mods, storm_notes + bell_notes
+        storm_groups = {**storm_groups, **{g: None for g in bell_groups}}
         cannon_mods, cannon_notes = self.cannons_ready(texts, found)  # (MECHB37: Cannons, Ready!'s totems act on your shots)
         # (MECHB38: Valako's Charge at the rate the boss's Lightning hits fill it; its side group in Full DPS)
         valako_mods, valako_notes, valako_groups = self.valakos_charge(stats, found, main)
@@ -15166,6 +15169,17 @@ class Assumptions:
                      "set": (row or {}).get("index")}
         mods, notes, groups = models.tempest_caller_model(texts, stats, found, main, storm)
         return mods, notes, {g: storm.get("set") for g in groups}
+
+    def hollow_resonance(self, texts: list[str], stats: dict, found: list[models.Skill], main: models.Skill | None
+                         ) -> tuple[list[dict], list[dict], set[int]]:
+        """(MECHB78) Hollow Resonance (models.hollow_resonance_model) with the bell group's own Cooldown from PoB."""
+        if not any(models.HOLLOW_GRANT.search(t.strip()) for t in texts):
+            return [], [], set()
+        bell = next((s for s in found if s.name == models.HOLLOW_RESONANCE and s.group is not None
+                     and (main is None or s.group != main.group)), None)
+        spot = self.skill_spot(bell.group, models.HOLLOW_RESONANCE) if bell is not None else None
+        rate = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
+        return models.hollow_resonance_model(texts, stats, found, main, rate.get("cooldown"))
 
     def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict) -> tuple[float, str]:
         """models.corpses_consumed with each corpse skill's uses a second (the main skill's Speed, else PoB's useRates)."""

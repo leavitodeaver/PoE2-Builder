@@ -94,3 +94,22 @@ def test_thorns_reads_groups_saved_without_a_label():
 
     assert assumptions.thorns(Stub(), None, {}, []) == (0.0, [])
     assert assumptions.runic_tempering(Stub(), None, {}, []) == (0.0, [], [])
+def test_hollow_resonance_rings_at_the_main_skills_crit_rate():
+    """(MECHB78) Martial Artist's Hollow Resonance: "Critical Hits with other Skills will cause the bell to ring out",
+    at most one ring per its Cooldown; PoB never triggers it."""
+    texts = ["Grants Skill: Hollow Resonance"]
+    main, bell = Skill(name="Rend", group=1, attack=True), Skill(name="Hollow Resonance", group=4, attack=True)
+    stats = {"Speed": 4.0, "HitChance": 100.0, "CritChance": 25.0}
+    mods, notes, groups = models.hollow_resonance_model(texts, stats, [main, bell], main, 0.5)
+    assert groups == {4}
+    rate = next(m["value"] for m in mods if m["key"] == "triggerRate")
+    assert rate == pytest.approx(models.cooldown_trigger_rate(4.0, 0.25, 0.5))  # (0.8 a second, not min(1.0, 2.0))
+    assert rate == pytest.approx(0.8)
+    faster, _, _ = models.hollow_resonance_model(texts, stats, [main, bell], main, 0.25)  # (Cooldown Recovery)
+    assert next(m["value"] for m in faster if m["key"] == "triggerRate") > rate
+    base, _, _ = models.hollow_resonance_model(texts, stats, [main, bell], main, None)  # (no PoB Cooldown: 0.5 s)
+    assert next(m["value"] for m in base if m["key"] == "triggerRate") == pytest.approx(rate)
+    none, notes, groups = models.hollow_resonance_model(texts, {**stats, "CritChance": 0.0}, [main, bell], main, 0.5)
+    assert groups == set() and next(m["value"] for m in none if m["key"] == "triggerRate") == 0.0
+    assert models.hollow_resonance_model([], stats, [main, bell], main, 0.5) == ([], [], set())  # (no node)
+    assert models.hollow_resonance_model(texts, stats, [bell], bell, 0.5)[2] == set()  # (the bell is the main)

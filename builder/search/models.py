@@ -25433,6 +25433,57 @@ def tempest_caller_model(texts: list[str], stats: dict, skills: list[Skill], mai
     return [raw_mod("DPS", "MORE", 100 * (factor - 1), STORM_SKILL)], [note], {granted.group}
 
 
+# Hollow Resonance at the build's crit rate (MECHB78; the coverage ranking's chance_to_trigger_carried_spectral_bell_
+# shockwave_on_crit_%, "PoB never reads this stat"; in 16 of NINJA1's 305 saved builds, all Martial Artists; an
+# UNDERCOUNT: 0 before). The Martial Artist notable Hollow Resonance Technique (tree 0_5 node 17356) grants it
+# (HollowResonancePlayer: fromTree, Attack / Area / Cooldown / Triggered / InbuiltTrigger, castTime 1, Cooldown 0.5 s,
+# 3 stored uses, ShowAverage; chance_to_trigger_carried_spectral_bell_shockwave_on_crit_% 100). The game's description:
+# "Attaches an ethereal bell to your back. Critical Hits with other Skills will cause the bell to ring out, damaging
+# nearby enemies." PoB makes the skill (players socket the gem with supports, e.g. Cooldown Recovery II) but never
+# triggers it (checked: no 'spectral_bell' or 'carried' in PoB's Modules), and the search left its group out of Full DPS
+# (0 before; NINJA1's 6cc2634b78 / 2815da01c1, probe POE2T0602: the group enabled, includeInFullDPS false). So: rings a
+# second = cooldown_trigger_rate(the main skill's uses, its hit chance x crit chance, the bell group's own Cooldown from
+# PoB, after its Cooldown Recovery), the item triggers' way (after each ring the next use past the Cooldown, then the
+# uses until one crits); its group into Full DPS at that rate, PoB's hit for the ring (the boss stands within its 2 m
+# radius: the bell is on your back and you hit the boss, MEDIUM). The 3 stored uses only buffer bursts. Side skills'
+# crits not counted (an undercount, said); a main skill that never crits: 0.
+HOLLOW_RESONANCE = "Hollow Resonance"
+HOLLOW_GRANT = re.compile(r"^Grants Skill: Hollow Resonance$", re.I)
+HOLLOW_COOLDOWN = 0.5  # s (GrantedEffectsPerLevel HollowResonancePlayer; PoB's own Cooldown is read when it has one)
+
+
+def hollow_resonance_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None,
+                           cooldown: float | None) -> tuple[list[dict], list[dict], set[int]]:
+    """Hollow Resonance's rings at the main skill's crit rate (the note above): (lines, notes, groups for Full DPS).
+    `cooldown`: the bell group's Cooldown from PoB (None: the base 0.5 s)."""
+    if not any(HOLLOW_GRANT.search(t.strip()) for t in texts):
+        return [], [], set()
+    bell = next((s for s in skills if s.name == HOLLOW_RESONANCE and s.group is not None
+                 and (main is None or s.group != main.group)), None)
+    if bell is None:
+        return [], [], set()
+    label = "Hollow Resonance rings a second*"
+    uses = number(stats.get("Speed")) if main is not None else 0.0
+    crits = crits_per_second(stats) if main is not None else 0.0
+    wait = number(cooldown) if number(cooldown) > 0 else HOLLOW_COOLDOWN
+    if uses <= 0 or crits <= 0:
+        return (trigger_rate(HOLLOW_RESONANCE, 0.0),
+                [{"label": label, "value": 0, "confidence": "HIGH",
+                  "basis": "the main skill doesn't crit, so the bell never rings (side skills' crits not read: an "
+                           "undercount)", "play": "Nothing in the build rings Hollow Resonance"}], set())
+    rate = cooldown_trigger_rate(uses, crits / uses, wait)
+    return (trigger_rate(HOLLOW_RESONANCE, rate),
+            [{"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
+              "basis": (f"{main.name}'s {crits:.2f} crits a second ({uses:.2f} uses x hit chance x crit chance) and the "
+                        f"bell's {wait:.2f} s Cooldown (PoB's, after its Cooldown Recovery; the next use past it, then the "
+                        "uses until one crits; its 3 stored uses only buffer bursts): \"Critical Hits with other Skills "
+                        "will cause the bell to ring out\"; PoB makes the skill but never triggers it, and the search "
+                        "left its group out of Full DPS (0 before). The boss taken to stand within the ring's 2 m "
+                        "(the bell is on your back: MEDIUM); side skills' crits not counted (an undercount)"),
+              "play": (f"The bell rings on its own when {main.name} crits: without Hollow Resonance +0; with it "
+                       f"{rate:.2f} rings a second")}], {bell.group})
+
+
 # Lioneye's Glare's Repeats out of Presence (MECHB37; the coverage ranking's #155-156, an UNDERCOUNT: 0 before). The
 # bow (PoB Uniques/bow.lua, current variant): "Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your
 # Presence" (pre-0.4.0 +1). PoB leaves it unparsed (ModCache 9309-9311 {nil, leftover}; CalcTriggers' one "Lioneye" is a
