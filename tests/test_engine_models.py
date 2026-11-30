@@ -2054,7 +2054,7 @@ def test_the_kings_adds_supply_detonate_dead_its_corpses(engine, monkeypatch):
     monkeypatch.setattr(bosses, "DEFAULT", "The King in the Mists")
     search.assumptions.apply()
     rate = bosses.kills_per_second("The King in the Mists")[0]
-    assert build.kills[0] == pytest.approx(rate) and rate == pytest.approx(0.43 / 25)
+    assert build.kills[0] == pytest.approx(rate) and rate == pytest.approx(2 * 0.43 / 25)  # (MECHB81, R74-1: 2 a wave)
     king = next(n for n in search.assumptions.active if n["label"].startswith("Corpses per second"))
     assert king["value"] == pytest.approx(rate, rel=1e-3) and "UNVERIFIED" in king["basis"]
     print("King corpses", king, build.call("stats", fields=["TotalDPS", "FullDPS"]))

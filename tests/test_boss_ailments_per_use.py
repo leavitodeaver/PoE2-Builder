@@ -96,8 +96,8 @@ def test_the_ailment_stat_tables_follow_the_game_files():
 def test_the_add_waves_give_each_presets_timing():
     assert bosses.add_waves("Arbiter of Ash") == []
     king = bosses.add_waves("The King in the Mists")
-    assert [(every, wave, share) for every, wave, share, _, _ in king] == [(25.0, 1, 0.43)]
-    assert bosses.kills_per_second("The King in the Mists")[0] == pytest.approx(0.43 / 25)
+    assert [(every, wave, share) for every, wave, share, _, _ in king] == [(25.0, 2, 0.43)]  # (MECHB81, R74-1: two)
+    assert bosses.kills_per_second("The King in the Mists")[0] == pytest.approx(2 * 0.43 / 25)
     assert bosses.add_waves("Atziri, the Red Queen")[0][:2] == (45.0, 1)
     assert bosses.add_waves(bosses.WORST) == []
 
@@ -193,7 +193,7 @@ def test_atziris_video_es_reading_and_the_verisium_web_row():
 def test_the_kings_second_form_totems_are_a_row_not_the_headline():
     king = "The King in the Mists"
     (what, rate), = bosses.kill_rows(king)
-    assert "second form" in what and rate == pytest.approx(0.57 / 25)
+    assert "second form" in what and rate == pytest.approx(2 * 0.57 / 25)  # (MECHB81, R74-1: two a summon)
     assert [k.share for k in bosses.PRESETS[king].kills] == [0.43]  # (the headline unchanged)
 
 

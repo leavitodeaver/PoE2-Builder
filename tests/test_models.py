@@ -3314,7 +3314,7 @@ def test_boss_model_fields_mechd1():
     assert p["The Aberration"].category == "Demon" and p["Vessel of Kulemak"].poise == 81  # (MECHD2)
     assert p["The King in the Mists"].life == 6271939  # 1.75 x 3,583,965
     king, _ = bosses.kills_per_second("The King in the Mists")
-    assert king == pytest.approx(0.43 / 25)
+    assert king == pytest.approx(2 * 0.43 / 25)  # (MECHB81, R74-1: two totems a summon)
     assert bosses.kills_per_second("Atziri, the Red Queen")[0] == pytest.approx(1 / 45)
     assert bosses.kills_per_second()[0] == 0.0  # the Arbiter of Ash: no adds found
     assert bosses.kill_stats("Atziri, the Red Queen")[models.CULLS_STAT] == pytest.approx(1 / 45)

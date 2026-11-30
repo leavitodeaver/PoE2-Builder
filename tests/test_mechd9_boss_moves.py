@@ -42,7 +42,7 @@ def test_adds_near_reads_zero_without_placement_data_and_the_lower_point_with_it
     monkeypatch.setitem(bosses.PRESETS, "The King in the Mists", placed)
     rate, share, _ = bosses.adds_near("The King in the Mists", 1.8)
     assert share == 0.2  # the 1.0 m point: no interpolation upward
-    assert abs(rate - 0.2 * placed.kills[0].share / placed.kills[0].every) < 1e-12
+    assert abs(rate - 0.2 * placed.kills[0].wave * placed.kills[0].share / placed.kills[0].every) < 1e-12
 
 
 def test_no_preset_refills_flasks_mid_fight():

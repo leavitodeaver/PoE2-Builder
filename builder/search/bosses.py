@@ -119,13 +119,25 @@ PRESETS: dict[str, Boss] = {b.name: b for b in (
          "65) starts at full Life, both 375%: 1.75 bars (RESEARCH25 #147; the maze between them is downtime, not "
          "counted); EnergyShieldFromLife 10 (its meaning UNVERIFIED, A22-5); the pinnacle King's Chaos resistance is 0% (the campaign King's 60% isn't this)",
          poise=468, es_from_life=10,
-         kills=(Kills(25.0, 0.43, "the King's Affliction Totems / Mystic Fetishes, first form only (the second form's "
-                                  "effigies can't be killed, RESEARCH25 #147)",
-                      "MEDIUM: summon cooldown, RESEARCH14 #66",
+         kills=(Kills(25.0, 0.43, "the King's Affliction Totems, two a summon, first form only (the second form's "
+                                  "effigies can't be killed, RESEARCH25 #147; the Mystic Fetishes are fixed arena pillars, "
+                                  "not this summon: R74-1)",
+                      "MEDIUM: summon cooldown, RESEARCH14 #66; MEDIUM-LOW: two a summon, R74-1",
                       # (R36-6: which of the two the 25 s summon makes isn't settled: the Affliction Totem, LifeMultiplier
                       # 4%, the lower reading, headlines; the Mystic Fetish, 50%, a row. PoB's normal-monster stand-in
-                      # reads x25 / x2 too much for them)
-                      1318.0, (("Mystic Fetish (VoodooKingBoss2RitualPillar, LifeMultiplier 50%)", 16478.0),)),),
+                      # reads x25 / x2 too much for them. MECHB81, R74-1: the summon makes Affliction Totems
+                      # (VoodooKingDeathEffigy); the Fetish (VoodooKingBoss2RitualPillar, NoAi, base RitualPillarTrio) is
+                      # a placed arena object, so the row's Life row stays only as R36-6's alternative)
+                      1318.0, (("Mystic Fetish (VoodooKingBoss2RitualPillar, LifeMultiplier 50%)", 16478.0),),
+                      # (MECHB81, a SMALL LOAN of MECH-D's rows, the manager 30 Nov ~09:44, RESEARCH74 R74-1) TWO totems a
+                      # summon: the King's effigy_01 animation spawns death_effigy (2.68 s) and death_effigy2 (2.97 s),
+                      # and a 0.1 guide video shows two fresh totems after "Marked for death!" (MEDIUM-LOW; was 1, the
+                      # lower bound: an UNDERCOUNT of the King's add kills x2). The totems are immobile (InanimateObject,
+                      # the VoodooPole AI) and die where they spawn: 2.5 / 4.4 / 5.4 / ~10 m from the King in one fight
+                      # (LOW, +-30%)
+                      wave=2, near=((1.5, 0.0), (2.0, 0.0), (3.0, 0.25), (5.0, 0.5)),
+                      near_how="R74-1: the totems stand where they spawn; one 0.1 guide fight, 4 readings 2.5 / 4.4 / "
+                               "5.4 / ~10 m from the King, LOW"),),
          inflicts=("Withered", "Ignite", "Slow")),
     Boss("Zarokh, the Temporal", 15, 15, 15, 0, 7167930, "Construct",
          "Sekhemas; can't be Frozen or Electrocuted (its own monster mod, AUDIT9 A9-7); EnergyShieldFromLife 7 (its meaning UNVERIFIED, A22-5); its "
@@ -152,7 +164,10 @@ PRESETS: dict[str, Boss] = {b.name: b for b in (
          kills=(Kills(45.0, 1.0, "Atziri's Royal Acolytes, killed before they reach you and explode (1 per wave: the "
                                  "wave size is UNVERIFIED, so its lower bound: R42-22's three video tries counted none, one weak guide "
                                  "says they 'swarm'; normal monsters, not Rare: no summon skill of hers sets a rarity, "
-                                 "R42-21, MEDIUM-LOW, UNVERIFIED)", "LOW: RESEARCH16 #81, RESEARCH42 R42-21 / R42-22",
+                                 "R42-21, MEDIUM-LOW, UNVERIFIED; the rate itself, one wave every 45 s from the fight's "
+                                 "start, is UNVERIFIED and likely HIGH: six fight clips show no acolyte and phase one "
+                                 "often ends in 10-30 s, R74-1)",
+                      "LOW: RESEARCH16 #81, RESEARCH42 R42-21 / R42-22; the rate UNVERIFIED, likely high (R74-1)",
                       32956.0),),  # (R36-6: VaalZealotSacrifice, LifeMultiplier 100%: PoB's normal-monster Life exact)
          inflicts=("Ignite", "Shock", "Corrupted Blood")),
     Boss("Atziri, the Fell Serpent", 15, 15, 15, 0, 9461668, "Demon", "Vaal phase 2; EnergyShieldFromLife 33 (its meaning UNVERIFIED, A22-5)", poise=1235,
@@ -874,8 +889,10 @@ KILL_ROWS = {"The Aberration": ((30.0, 1, 1.0, "one Verisium Web killed every 30
              # 26476662; HIGH for the listing): if that form casts it, its 57% of the fight adds the same waves (the
              # ceiling 1.0 of the headline's 0.43; whether it casts it MEDIUM-LOW, RESEARCH #147 saw killable adds in
              # the first form only).
-             "The King in the Mists": ((25.0, 1, 0.57, "the second form's Affliction Totems too (its row lists the 25 s "
-                                                       "summon; whether it casts it UNVERIFIED)", "MEDIUM-LOW"),)}
+             # (MECHB81, R74-1: the same summon makes two totems, as the first form's row)
+             "The King in the Mists": ((25.0, 2, 0.57, "the second form's Affliction Totems too, two a summon (its row "
+                                                       "lists the 25 s summon; whether it casts it UNVERIFIED)",
+                                        "MEDIUM-LOW"),)}
 
 
 def kill_rows(name: str = DEFAULT) -> list[tuple[str, float]]:
