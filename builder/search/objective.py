@@ -130,6 +130,10 @@ POINTS_OVER = "PassivePointsOver"
 SKILL_SLOTS = "LedgerSkillSlots"
 SKILL_SLOTS_POB = "LedgerSkillSlotsPoB"  # (SEARCH39, R56-14) PoB's own count: Kalandra's Touch copying an Unset Ring's slot
 GEM_GROUPS = "LedgerGemGroups"
+# (SEARCH48; SEARCHD5's b07: a seeded line delivered 10 groups of 9, PoB "too many gem groups") PoB's own count (bridge:
+# enabled groups with an enabled active gem no item or tree provides): a SEEDED line is held to the slots by it, now that
+# seeds start within their slots (SEARCHD5's b3cc77d5); GEM_GROUPS also counts disabled groups, which a seed may carry
+GEM_GROUPS_POB = "LedgerGemGroupsPoB"
 # Damage that only happens when enemies die (Fiery Death's explosions, Plague Burst, ...): PoB's
 # Full DPS counts it as if it were sustained, but a single boss never triggers it
 # (ledger/proposed/pob-full-dps-on-death-damage.yaml). Matched on gem descriptions.
@@ -718,7 +722,7 @@ class Objective:
         # The request's goal unless overridden: balanced runs some searches on boss DPS (run.py)
         self.goal = Goal(goal or ctx.request.objective)
         # Clear fields in every mode, so a boss result can still show its clear estimate
-        fields = set(BASE_FIELDS) | set(DARKNESS_FIELDS) | set(COST_WARNINGS) | set(MAIN_COST_FIELDS) | set(SUSTAIN_FIELDS) | set(CLEAR_FIELDS) | {POINTS_OVER, SKILL_SLOTS, GEM_GROUPS, ADDED_FIELD}
+        fields = set(BASE_FIELDS) | set(DARKNESS_FIELDS) | set(COST_WARNINGS) | set(MAIN_COST_FIELDS) | set(SUSTAIN_FIELDS) | set(CLEAR_FIELDS) | {POINTS_OVER, SKILL_SLOTS, GEM_GROUPS, GEM_GROUPS_POB, ADDED_FIELD}
         if any(p.stat == "BossRecoveryPercent" for p in self.penalties):
             fields |= set(RECOVERY_INPUTS)
         fields |= {"Missing" + p.stat for p in self.penalties if p.stat in RESIST_FIELDS}  # (maximum_resist)
@@ -890,8 +894,9 @@ class Objective:
         if over > 0:
             found.append(("Passive points over the level's budget", over, True))
         slots = number(stats.get(SKILL_SLOTS))
-        if self.groups_enforced and slots > 0 and number(stats.get(GEM_GROUPS)) > slots:
-            found.append(("Skill groups over the build's skill slots", number(stats.get(GEM_GROUPS)) - slots, True))
+        groups = number(stats.get(GEM_GROUPS)) if self.groups_enforced else number(stats.get(GEM_GROUPS_POB))
+        if slots > 0 and groups > slots:  # (SEARCH48: a seeded line by PoB's own count, GEM_GROUPS_POB)
+            found.append(("Skill groups over the build's skill slots", groups - slots, True))
         share, pool = sustain(stats)
         if share < SUSTAIN_FLOOR:
             found.append((f"Skill cost sustain: {pool}", (SUSTAIN_FLOOR - share) / SUSTAIN_FLOOR, False))

@@ -2322,6 +2322,26 @@ local function setPointsOver(env)
 			end
 		end
 		output.LedgerGemGroups = groups
+		-- (SEARCH48; SEARCHD5's b07: a seeded line went to 10 groups of 9) PoB's own count, as
+		-- SkillsTabClass:UpdateGlobalGemCountAssignments has it (SkillsTab.lua 1805-1850): an ENABLED group with an enabled
+		-- non-support gem not provided by an item or the tree. PoB refreshes its GemGroupCount only when the Skills tab
+		-- redraws, so it is counted here (a group counts once any enabled active gem in it is not so provided, as PoB's
+		-- loop keeps looking until one is). objective.py holds seeded lines to the slots by it (a seed may carry
+		-- disabled groups, which LedgerGemGroups counts)
+		local pobGroups = 0
+		for _, group in ipairs(build.skillsTab.socketGroupList) do
+			if group.enabled then
+				for _, gem in ipairs(group.gemList or { }) do
+					local effect = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
+					if gem.enabled and not (effect and effect.support)
+						and not (gem.fromItem or gem.fromTree or (effect and (effect.fromItem or effect.fromTree))) then
+						pobGroups = pobGroups + 1
+						break
+					end
+				end
+			end
+		end
+		output.LedgerGemGroupsPoB = pobGroups
 	end
 end
 
