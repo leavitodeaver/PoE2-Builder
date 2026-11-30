@@ -40,7 +40,7 @@ from builder.search.rares import (
     catalyst_matches, catalysed_text, catalyst_quality, implicit_tags, aldur_implicit_row, mod_lines, roll,
     INHERENT_SKILL,
 )
-from builder.search.objective import NO_DAMAGE_OFFSET, POINTS_OVER
+from builder.search.objective import NO_DAMAGE_OFFSET, POINTS_OVER, deficit_shortfall
 from builder.search.state import EPSILON, Build
 from builder.search.conditions import FULL_UPTIME, SWITCH_ON
 
@@ -522,9 +522,9 @@ def is_unique_text(raw: str) -> bool:
 
 
 def shortfall_of(build: Build) -> float:
-    """objective.shortfall over the build's deficits (a game limit counts ten times a floor)."""
-    return sum(amount * (10.0 if hard else 1.0) for _, amount, hard in build.objective.deficits(build.stats)
-               if hard is not None)  # (soft floors are no shortfall: objective.soft_cost's note)
+    """objective.shortfall over the build's deficits (a game limit counts ten times a floor; soft floors are no
+    shortfall: objective.soft_cost's note; SEARCHB14: graded mode's tolerance)."""
+    return deficit_shortfall(build.objective.deficits(build.stats))
 
 
 class Gear:

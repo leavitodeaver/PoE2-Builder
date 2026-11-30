@@ -98,3 +98,20 @@ def test_a_percent_floor_counts_its_gap_in_points(graded, monkeypatch):
     assert found["Movement speed (% increased)"] == pytest.approx(2 / 25)  # (off: as today)
     life = bare([Penalty("Life", "Life", 5000.0)])
     assert dict((l, a) for l, a, _ in life._deficits({"Life": 4000.0}))["Life"] == pytest.approx(0.2)
+
+
+def test_a_gap_within_the_tolerance_is_no_shortfall_when_graded(graded, monkeypatch):
+    from builder.search.objective import GRADE_TOLERANCE, deficit_shortfall, shortfall
+
+    small = [{"label": "Fire resistance", "amount": 0.02, "hard": False}]
+    large = [{"label": "Life", "amount": 0.2, "hard": False}]
+    limit = [{"label": "Spirit", "amount": 0.01, "hard": True}]
+    soft = [{"label": "Survives the boss's Fire hit", "amount": 0.5, "hard": None}]
+    assert GRADE_TOLERANCE == pytest.approx(0.025)
+    assert shortfall(small) == 0.0  # (keep_feasible never undoes a trade for "a couple of points")
+    assert shortfall(large) == pytest.approx(0.2 - GRADE_TOLERANCE)
+    assert shortfall(limit) == pytest.approx(0.1) and shortfall(soft) == 0.0
+    assert deficit_shortfall([("Life", 0.2, False), ("Spirit", 0.01, True)]) == pytest.approx(0.175 + 0.1)
+    monkeypatch.delenv(GRADED_SWITCH)
+    assert shortfall(small) == pytest.approx(0.02)  # (off: as today)
+    assert deficit_shortfall([("Life", 0.2, False), ("Spirit", 0.01, True), ("s", 0.5, None)]) == pytest.approx(0.3)

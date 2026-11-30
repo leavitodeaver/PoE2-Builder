@@ -59,6 +59,8 @@ GRADE_SCALE = GRADE_LARGE[1] / GRADE_LARGE[0] ** GRADE_POWER  # (412)
 # MEDIUM: percent floors (resistances, movement speed, block, evade, recovery %) count their gap in points of at least the
 # resistance cap's size: the user's "2 points" is points, whatever the floor
 GRADE_PERCENT_SCALE = 75.0
+# LOW: a request floor short by at most this share (GRADE_SMALL's gap: "a couple of points") is no shortfall in graded mode
+GRADE_TOLERANCE = GRADE_SMALL[0]
 PERCENT_FLOOR_STATS = {"FireResist", "ColdResist", "LightningResist", "ChaosResist", "MovementSpeedIncrease",
                        "EffectiveBlockChance", "EvadeChance", "BossRecoveryPercent"}
 
@@ -1020,8 +1022,19 @@ def maximum_resist(stats: dict, stat: str) -> float | None:
 
 def shortfall(deficits: list[dict]) -> float:
     """How far a result is from feasible, for ranking results whose scores used different weights:
-    game limits count ten times a request floor; soft floors (hard None: soft_cost's note) not at all."""
-    return sum(d["amount"] * (10.0 if d["hard"] else 1.0) for d in deficits if d["hard"] is not None)
+    game limits count ten times a request floor; soft floors (hard None: soft_cost's note) not at all.
+    (SEARCHB14) With POE2_SEARCH_GRADED_FLOORS=1 a request floor counts only past GRADE_TOLERANCE of its size ("a couple
+    of points": THE USER, "isn't a big deal"): the search's keep-the-feasible-build steps (keep_feasible, the lines'
+    ranking, the final regrow's keep test) then never undo a trade the graded score made for a gap that small. The
+    result's own checks still name the gap (a request floor not met stays a failed check)."""
+    tolerance = GRADE_TOLERANCE if graded() else 0.0
+    return sum(d["amount"] * 10.0 if d["hard"] else max(0.0, d["amount"] - tolerance)
+               for d in deficits if d["hard"] is not None)
+
+
+def deficit_shortfall(deficits: list[tuple[str, float, bool | None]]) -> float:
+    """shortfall over Objective.deficits' (label, amount, hard) tuples."""
+    return shortfall([{"amount": amount, "hard": hard} for _, amount, hard in deficits])
 
 
 # (SEARCHB6; the manager's ruling 23 Nov on THE USER's survive default: "should still STRIVE to make the build tanky
