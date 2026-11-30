@@ -127,3 +127,34 @@ def test_an_armour_break_line_breaks_on_an_attack():
     assert "evidence" not in how
     for field in ("MainHand.PhysicalHitAverage", "OffHand.PhysicalCritAverage"):
         assert field in conditions.EVIDENCE_FIELDS
+
+
+def test_typed_averages_read_an_attacks_hands():
+    attack = {"MainHand.FireHitAverage": 1000.0, "MainHand.FireCritAverage": 3000.0, "OffHand.FireHitAverage": 600.0}
+    fire = models.typed_averages(attack)["Fire"]
+    assert fire == (pytest.approx(800.0), pytest.approx((3000.0 + 600.0) / 2))
+    spell = {"FireHitAverage": 500.0, "MainHand.FireHitAverage": 9e9}
+    assert models.typed_averages(spell)["Fire"] == (500.0, 0.0)
+    assert conditions._typed_averages(attack) == models.typed_averages(attack)
+
+
+def test_spectral_fire_reads_an_attacks_fire_hit():
+    # Fairgraves' Curse is for Attack Hits: the ramp row read "no Fire hit read" on every attack before (top level empty)
+    stats = {"IgniteDPS": 1000.0, "IgniteDuration": 4.0, "IgniteEffMult": 0.5, "CombinedDPS": 10_000.0,
+             "MainHand.FireHitAverage": 20_000.0}
+    line = next(t for t in ("Attack Hits inflict Spectral Fire for 8 seconds",) if models.SPECTRAL_FIRE.match(t))
+    _, notes = models.spectral_fire_mods([line], stats, True)
+    assert "no Fire hit read" not in notes[0]["basis"]
+    assert "x1.11 on the Ignite" in notes[0]["basis"]  # (k = 1000 x 4 / 20000 = 0.2, x0.5 = 0.1: 1 / 0.9)
+
+def test_aggravates_crit_bleed_reads_an_attacks_hands():
+    # an attack's Physical hit and crit live on its hands; before, k (crit Bleed over a hit's) read 1 there
+    texts = ["9% chance to Aggravate Bleeding on targets you Hit with Attacks"]
+    base = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0, "BleedChancePerHit": 60.0, "BleedDuration": 5.0}
+    top = models.aggravate_model(texts, {**base, "PhysicalHitAverage": 1000.0, "PhysicalCritAverage": 3000.0}, {"Attack"})
+    hands = models.aggravate_model(texts, {**base, "MainHand.PhysicalHitAverage": 1000.0,
+                                           "MainHand.PhysicalCritAverage": 3000.0}, {"Attack"})
+    flat = models.aggravate_model(texts, {**base, "MainHand.PhysicalHitAverage": 1000.0,
+                                          "MainHand.PhysicalCritAverage": 1000.0}, {"Attack"})
+    assert top[0] and hands[0] == top[0]
+    assert flat[0] != hands[0]  # (k = 1: the crit Bleed's extra gone, as every attack read it before)

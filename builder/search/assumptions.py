@@ -5556,8 +5556,8 @@ class Assumptions:
             if any(models.PERFORATION.match(t.strip()) for t in texts):
                 agg_jagged = self.jagged_ground_share(name, agg_types, build.main_group())
             agg_mods, agg_notes = models.aggravate_model(
-                texts, {**stats, **build.call("stats", fields=["BleedDuration", "BleedChancePerHit",
-                                                               "PhysicalHitAverage", "PhysicalCritAverage"])}, agg_types,
+                texts, {**stats, **build.call("stats", fields=["BleedDuration", "BleedChancePerHit", *(
+                    f for f in models.TYPED_FIELDS if "Physical" in f)])}, agg_types,  # (MECH122: + the hands')
                 moving, empowered, entries, agg_cycles, agg_jagged)  # (MECH80: Bleeds a second, R26-14)
             hand_mods, hand_notes = hand_mods + agg_mods, hand_notes + agg_notes
         passive_mods, passive_notes = passive_models.build_models(build, inputs, texts, found, main, supports)  # (COV-B)

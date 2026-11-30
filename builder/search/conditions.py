@@ -6383,28 +6383,9 @@ BREAK_DAMAGE = {"physical": ("Physical",), "fire": ("Fire",), "chaos": ("Chaos",
                 "damage from hits": models.DAMAGE_TYPES}
 
 
-HANDS = ("MainHand", "OffHand")
-
-
 def _typed_averages(stats: dict) -> dict[str, tuple[float, float]]:
-    """(MECH122, an UNDERCOUNT before for every weapon attack) {type: (hit, crit average)} of the main skill's (or a useRates
-    row's) hit. PoB leaves a weapon attack's top-level <Type>HitAverage / CritAverage empty (CalcOffence 2543-2600: its
-    passes write output.MainHand / OffHand; probe POE2T6865: Ice Strike's are on MainHand only), so "Break Armour equal
-    to X% of Physical Damage dealt" read 0 damage on every attack. There: the mean of the hands that hit (the hits
-    alternate; a hand's crit average where given, else its hit average: the lower reading, useRates rows carry no hand
-    crit). A spell's top level stands."""
-    if any(number(stats.get(f"{t}{k}Average")) > 0 for t in models.DAMAGE_TYPES for k in ("Hit", "Crit")):
-        return {t: (number(stats.get(f"{t}HitAverage")), number(stats.get(f"{t}CritAverage"))) for t in models.DAMAGE_TYPES}
-    hands = [h for h in HANDS if any(number(stats.get(f"{h}.{t}HitAverage")) > 0 for t in models.DAMAGE_TYPES)]
-    if not hands:
-        return {t: (0.0, 0.0) for t in models.DAMAGE_TYPES}
-    out = {}
-    for t in models.DAMAGE_TYPES:
-        hit = sum(number(stats.get(f"{h}.{t}HitAverage")) for h in hands) / len(hands)
-        crit = sum(number(stats.get(f"{h}.{t}CritAverage")) or number(stats.get(f"{h}.{t}HitAverage"))
-                   for h in hands) / len(hands)
-        out[t] = (hit, crit)
-    return out
+    """(MECH122) models.typed_averages: an attack's per-type hit from its hands (Armour Break's damage-dealt lines)."""
+    return models.typed_averages(stats)
 
 
 def _hit_average(stats: dict, types: tuple[str, ...], crit_only: bool = False) -> float:

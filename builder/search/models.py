@@ -17887,7 +17887,26 @@ def freeze_magnitude_cancel_mods(texts: list[str], devotion: float = 0.0) -> tup
 # converges, else it grows each window). An Attack main skill only (the line's "Attack Hits"); the last window's Ignite
 # lands as overkill at the boss's death (not counted: small over a long fight).
 SPECTRAL_FIRE = re.compile(r"^attack hits inflict spectral fire for (\d+(?:\.\d+)?) seconds$", re.I)
-SPECTRAL_FIRE_STATS = ["IgniteDPS", "IgniteDuration", "FireHitAverage", "IgniteEffMult", "CombinedDPS"]
+# (MECH122) a hit's per-type averages at the top level and per hand, for typed_averages
+TYPED_FIELDS = [f"{h}{t}{k}Average" for h in ("", "MainHand.", "OffHand.") for t in DAMAGE_TYPES for k in ("Hit", "Crit")]
+SPECTRAL_FIRE_STATS = ["IgniteDPS", "IgniteDuration", "FireHitAverage", "IgniteEffMult", "CombinedDPS",
+                       *(f for f in TYPED_FIELDS if f.startswith(("MainHand.Fire", "OffHand.Fire")))]  # (MECH122)
+
+
+def typed_averages(stats: dict) -> dict[str, tuple[float, float]]:
+    """(MECH122, an UNDERCOUNT before for every weapon attack) {type: (hit, crit average)} of the main skill's (or a
+    useRates row's) hit. PoB leaves a weapon attack's top-level <Type>HitAverage / CritAverage empty (CalcOffence
+    2543-2600: its passes write output.MainHand / OffHand; probe POE2T6865: Ice Strike's are on MainHand only). There:
+    the mean of the hands that hit (the hits alternate; a hand's crit average where given, else its hit average: the
+    lower reading, useRates rows carry no hand crit). A spell's top level stands."""
+    if any(number(stats.get(f"{t}{k}Average")) > 0 for t in DAMAGE_TYPES for k in ("Hit", "Crit")):
+        return {t: (number(stats.get(f"{t}HitAverage")), number(stats.get(f"{t}CritAverage"))) for t in DAMAGE_TYPES}
+    hands = [h for h in ("MainHand", "OffHand") if any(number(stats.get(f"{h}.{t}HitAverage")) > 0 for t in DAMAGE_TYPES)]
+    if not hands:
+        return {t: (0.0, 0.0) for t in DAMAGE_TYPES}
+    return {t: (sum(number(stats.get(f"{h}.{t}HitAverage")) for h in hands) / len(hands),
+                sum(number(stats.get(f"{h}.{t}CritAverage")) or number(stats.get(f"{h}.{t}HitAverage"))
+                    for h in hands) / len(hands)) for t in DAMAGE_TYPES}
 
 
 def spectral_fire_mods(texts: list[str], stats: dict, attack: bool) -> tuple[list[dict], list[dict]]:
@@ -17903,7 +17922,7 @@ def spectral_fire_mods(texts: list[str], stats: dict, attack: bool) -> tuple[lis
                                "the build deals no Ignite damage for it to absorb") + ": PoB's numbers stand"}]
     eff = min(max(number(stats.get("IgniteEffMult")) or 1.0, 0.0), 1.0)
     total = number(stats.get("CombinedDPS"))
-    per_hit = max(number(stats.get("FireHitAverage")), 0.0)
+    per_hit = max(typed_averages(stats)["Fire"][0], 0.0)  # (MECH122: an Attack's from its hands; it read 0 there)
     k = ignite * max(number(stats.get("IgniteDuration")), 0.0) / per_hit if per_hit > 0 else 0.0
     ramp = k * eff
     ramp_text = (f"x{1 / (1 - ramp):.2f} on the Ignite" if 0 < ramp < 1 else
@@ -19803,8 +19822,8 @@ def aggravate_model(texts: list[str], stats: dict, main_types: set[str], moving:
     share = 1 - (1 - share) * (1 - rolled)
     # A critical Bleed against a hit's, and PoB's own strongest Bleed (its crit weight 1 - (1 - crit)^max(stacks, 1),
     # CalcOffence 5352): the extra is sized against the base PoB already counts
-    plain = number(stats.get("PhysicalHitAverage"))
-    k = max(number(stats.get("PhysicalCritAverage")) / plain, 1.0) if plain > 0 else 1.0
+    plain, crit_hit = typed_averages(stats)["Physical"]  # (MECH122: an Attack's from its hands; k read 1 there)
+    k = max(crit_hit / plain, 1.0) if plain > 0 else 1.0
     pob_top = 1 + (k - 1) * (1 - (1 - crit) ** max(bleeds * duration, 1.0))
 
     def stationary(u: float) -> float:
