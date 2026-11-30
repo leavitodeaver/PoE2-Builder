@@ -2035,6 +2035,16 @@ def pob_disabled(build: Build) -> set[tuple]:
     return {(s.get("group"), s["name"]) for s in build.call("activeSkills")["skills"] if s.get("disabled")}
 
 
+def support_granted(build: Build) -> set[tuple]:
+    """(MECHB81, RESEARCH73 R73-5) The (group index, skill name) pairs of skills granted by a support (activeSkills'
+    `grantedBySupport`: SkillType.SkillGrantedBySupport, e.g. Concussive Runes' Runic Shockwave). Six supports exclude
+    them (game 26650308 ExcludedActiveSkillTypes: SupportFieryDeathPlayer, SupportManaFlarePlayer,
+    SupportBoneShrapnelPlayer, SupportCaltropsPlayer, SupportQuillburstPlayer, SupportStaticShocksPlayer; PoB's
+    calcLib.canGrantedEffectSupportActiveSkill refuses them too), so our models of those supports never take one as
+    the supported skill: Fiery Death's, Mana Flare's, the Caltrops support's and Static Shocks' source picks."""
+    return {(s.get("group"), s["name"]) for s in build.call("activeSkills")["skills"] if s.get("grantedBySupport")}
+
+
 # (MECHB47, RESEARCH36 R36-13) Volcanic Steps: "[Trigger] Volcanic Steps every 1.2 metre travelled"
 # (ancestral_cry_triggers_shockwave_every_X_units_travelled 12); a step-out of a boss hit of about 3 m (R36-13's 2-4 m,
 # LOW: no source measures it; a game-decided distance, named for the manager): a row in side_trigger_cuts' note only.
@@ -2622,7 +2632,7 @@ def fiery_death(build: Build) -> tuple[float, list[dict]]:
         names = [s["name"] for s in group["skills"]]
         if models.FIERY_DEATH not in names:
             continue
-        off = pob_disabled(build) if off is None else off
+        off = (pob_disabled(build) | support_granted(build)) if off is None else off  # (MECHB81: R73-5)
         source = next((n for n in names if n != models.FIERY_DEATH and (group["index"], n) not in off), None)
         if source is not None:
             picks.append((group["index"], names.index(source) + 1, names.index(models.FIERY_DEATH) + 1, source))
@@ -3292,7 +3302,9 @@ def caltrops_support(build: Build, stats: dict, cut=None) -> tuple[float, list[d
             cut({models.CALTROPS: own})
         if group["index"] != main_index and not (in_full and full):
             continue
-        src = next((i for i, x in enumerate(skills, 1) if x["name"] != models.CALTROPS and not x.get("disabled")), 0)
+        granted = support_granted(build)  # (MECHB81: R73-5, the Caltrops support excludes support-granted skills)
+        src = next((i for i, x in enumerate(skills, 1) if x["name"] != models.CALTROPS and not x.get("disabled")
+                    and (group["index"], x["name"]) not in granted), 0)
         if not src:
             continue
         source = skills[src - 1]["name"]
@@ -3538,8 +3550,9 @@ def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[
         if not n:
             continue
         sources = []
+        granted = support_granted(build)  # (MECHB81: R73-5, Static Shocks excludes support-granted skills)
         for i, x in enumerate(skills, 1):
-            if i == n or x.get("disabled"):
+            if i == n or x.get("disabled") or (group["index"], x["name"]) in granted:
                 continue
             hits, row = _skill_hits(build, group, i, press)
             chance = min(models.number(row.get("ShockChancePerHit")), 100.0) / 100
@@ -11354,13 +11367,17 @@ class Assumptions:
         listing = self.build.call("groups")
         main_index = listing["mainSocketGroup"]
         counted = []  # (group, the spell's position, the group's main skill)
+        granted = support_granted(self.build)  # (MECHB81: R73-5, Mana Flare excludes support-granted skills)
         for group in sorted(listing["groups"], key=lambda g: g["index"] != main_index):
             names = [s["name"] for s in group.get("skills") or []]
             if models.MANA_FLARE not in names or not group.get("enabled", True):
                 continue
             flare, current = names.index(models.MANA_FLARE) + 1, group.get("mainActiveSkill") or 1
+            if 0 < current <= len(names) and (group["index"], names[current - 1]) in granted:
+                current = flare  # (a support-granted skill: Mana Flare excludes it, so the next skill instead)
             spell = current if current != flare else next((i for i, n in enumerate(names, 1)
-                                                           if n != models.MANA_FLARE), None)
+                                                           if n != models.MANA_FLARE
+                                                           and (group["index"], n) not in granted), None)
             is_main = group["index"] == main_index
             if spell is None or not (group.get("fullDPS") or (is_main and current == flare)):
                 continue
