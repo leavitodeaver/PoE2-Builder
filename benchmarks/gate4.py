@@ -121,6 +121,18 @@ def own_config_dps(engine: PobEngine, request: BuildRequest) -> float:
     return reference.objective.dps(reference.stats)
 
 
+# (SEARCH49) PoB skill types that mark a skill the player doesn't press: it triggers itself (InbuiltTrigger: e.g. Hollow
+# Resonance, ActiveSkills types 36 / 49 in game 26650308, PoB other.lua) or a trigger uses it (Triggered)
+NOT_PRESSED_TYPES = frozenset({"Triggered", "InbuiltTrigger"})
+
+
+def pressed_group(facts: dict, index: int) -> bool:
+    """Whether the group's first enabled active gem is one the player presses (no NOT_PRESSED_TYPES type)."""
+    group = next((g for g in facts.get("skillGroups") or [] if g.get("index") == index), None)
+    gem = next((g for g in (group or {}).get("gems") or [] if g.get("enabled", True) and not g.get("support")), None)
+    return gem is None or not (NOT_PRESSED_TYPES & set(gem.get("skillTypes") or []))
+
+
 def damage_main_group(engine: PobEngine, name: str, keystones: list[str]) -> tuple[int | None, list[dict]]:
     """(SEARCH46; the manager 28 Nov 07:48, NINJA1-5 Q3: 147 of 217 level-90+ pastes saved 0 DPS, their saved main group a
     buff / aura / meta / minion skill or an unset group, e.g. a Gemling's 'Virtuous Barrier' read 18K) For a reference
@@ -134,9 +146,12 @@ def damage_main_group(engine: PobEngine, name: str, keystones: list[str]) -> tup
             continue
         engine.call("setGroup", index=group["index"], main=True)
         facts = engine.call("facts", fields=FACT_FIELDS + ["FullDPS", "SkillDPS"])
-        rows.append({"index": group["index"], "skill": skill,
+        rows.append({"index": group["index"], "skill": skill, "pressed": pressed_group(facts, group["index"]),
                      "dps": own_config_dps(engine, reference_request(name, facts, keystones))})
-    best = max((r for r in rows if r["dps"] > 0), key=lambda r: r["dps"], default=None)
+    # (SEARCH49; MECHB78's read of NINJA1 65c05d3477, the manager 29 Nov ~20:35) a skill the player doesn't press (one that
+    # triggers itself, e.g. Hollow Resonance's bell rung by other skills' Critical Hits) is not the main skill while a
+    # pressed group deals damage: PoB rates such a skill at its Cooldown as if pressed (65c05d3477: Speed 2.13)
+    best = max((r for r in rows if r["dps"] > 0), key=lambda r: (r["pressed"], r["dps"]), default=None)
     engine.call("setGroup", index=best["index"] if best else saved["mainSocketGroup"], main=True)
     return (best["index"] if best else None), rows
 
