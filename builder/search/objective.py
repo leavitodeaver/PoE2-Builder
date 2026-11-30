@@ -972,9 +972,12 @@ class Objective:
     def escalate(self, stats: dict) -> bool:
         """Raise the weight of every requirement still short. False once all are at the cap."""
         raised = False
-        for label, _, hard in self.deficits(stats):
-            if hard is not True and graded():
-                continue  # (SEARCHB14: a graded floor's price is its curve; escalating it would buy a sliver at any DPS)
+        # (SEARCHB14) In graded mode a floor's multiplier still rises (and is still capped), so the search's escalation
+        # step still fires for it (inner._ascend: the gear and supports kicked, the tree reset the 2nd time: a fresh look
+        # aimed at the requirements), but _weight / choice_key / rank_key never apply it to a floor: its price stays
+        # grade_cost. (Variant 1 skipped floors here: on 2b75e s1, POE2T0211, the search then met the floors ~8 minutes
+        # later than OFF and at 125,119 against OFF's 308,684.)
+        for label, _, _ in self.deficits(stats):
             current = self.multipliers.get(label, 1.0)
             if current < MAX_MULTIPLIER:
                 self.multipliers[label] = min(current * ESCALATION, MAX_MULTIPLIER)

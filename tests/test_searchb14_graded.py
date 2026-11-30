@@ -73,10 +73,15 @@ def test_game_limits_still_rank_first_and_escalate(graded):
     o = bare()
     o.deficits = lambda stats: [("Spirit", 0.1, True), ("Life", 0.1, False), ("Survives the boss's Fire hit", 0.3, None)]
     assert o.escalate({}) is True
-    assert o.multipliers == {"Spirit": obj.ESCALATION}  # (graded floors are never escalated: their curve is their price)
-    o.deficits = lambda stats: [("Life", 0.1, False)]
-    assert o.escalate({}) is False  # (nothing to raise: the search's loop doesn't restart for a graded floor)
+    # every short requirement's multiplier rises (so the search's escalation step still restarts its moves for a floor)
+    assert o.multipliers == {"Spirit": obj.ESCALATION, "Life": obj.ESCALATION,
+                             "Survives the boss's Fire hit": obj.ESCALATION}
     assert o._weight([("Spirit", 0.1, True)]) == pytest.approx(obj.HARD_WEIGHT * obj.ESCALATION * 0.1 + obj.HARD_OFFSET)
+    # ... but a floor's price stays its curve
+    assert o._weight([("Life", 0.1, False)]) == pytest.approx(grade_cost(0.1))
+    for _ in range(5):
+        o.escalate({})
+    assert max(o.multipliers.values()) == obj.MAX_MULTIPLIER and o.escalate({}) is False  # (capped as before)
 
 
 def test_graded_floors_carry_no_flat_offset(graded):
