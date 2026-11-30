@@ -6065,6 +6065,8 @@ local assumedMods = { }
 --   stat = "Armour", base = b          value = scale * the build's Armour (a PoB output stat) + b,
 --                                      so what-ifs that change that stat see the change
 --   skill = name                       only for that skill
+--   tag = t                            its source becomes "Assumption:<t>", which a bridge read can leave out
+--                                      (MECH123: models.CURSE_UPTIME_TAG, for bridge.curseEffect)
 local function lineMods(mod)
 	local list, extra = modLib.parseMod(mod.line)
 	if not list or extra then
@@ -6112,7 +6114,7 @@ local function lineMods(mod)
 			end
 			copy[#copy + 1] = { type = "Condition", varList = vars }
 		end
-		modLib.setSource(copy, "Assumption")
+		modLib.setSource(copy, "Assumption" .. (mod.tag and (":" .. mod.tag) or ""))
 		mods[#mods + 1] = copy
 	end
 	return mods
@@ -9451,6 +9453,45 @@ function bridge.cursesInflicted()
 		end
 	end
 	return { curses = out }
+end
+
+-- (MECH123; RESEARCH73 R73-7) A curse skill's effect on the boss, for a curse PoB gives no Curse buff (Repulsion: other.lua
+-- maps none of its stats, so it sits in no curse slot and cursesInflicted can't see it): the skill's own INC CurseEffect
+-- (+ AuraEffect for an aura curse) and MORE CurseEffect x Magnitude, and the boss's INC / MORE CurseEffectOnSelf (PoB's
+-- "Boss" preset: MORE -50, MonsterUnique13, ConfigOptions 2001), as CalcPerform 2422-2430 combines them for a curse.
+-- args.skill: the curse gem's name. found = false without the skill (the boss's terms still given). The curse's MORE
+-- leaves out our own uptime scale (source "Assumption:CurseUptime", models.curse_model's "1% more Effect of your Curses"
+-- x (share on the boss - 1), as PoB counts every curse always up): the count the curse applies WHILE it is on the boss
+-- (its uptime is in the wave rate).
+function bridge.curseEffect(args)
+	local env = build.calcsTab.mainEnv
+	local enemyDB = env.enemyDB
+	local out = {
+		found = false, inc = 0, more = 1,
+		bossInc = jsonNumber(enemyDB:Sum("INC", nil, "CurseEffectOnSelf")),
+		bossMore = jsonNumber(enemyDB:More(nil, "CurseEffectOnSelf")),
+	}
+	for _, skill in ipairs(env.player.activeSkillList) do
+		local effect = skill.activeEffect and skill.activeEffect.grantedEffect
+		if effect and effect.name == args.skill and skill.skillModList then
+			local mods, cfg = skill.skillModList, skill.skillCfg
+			local inc = mods:Sum("INC", cfg, "CurseEffect")
+			if skill.skillTypes[SkillType.Aura] then
+				inc = inc + mods:Sum("INC", cfg, "AuraEffect")
+			end
+			out.found = true
+			out.inc = jsonNumber(inc)
+			local more = 1
+			for _, row in ipairs(mods:Tabulate("MORE", cfg, "CurseEffect")) do
+				if not (row.mod and row.mod.source == "Assumption:CurseUptime") then
+					more = more * (1 + (row.value or 0) / 100)
+				end
+			end
+			out.more = jsonNumber(more * calcLib.mod(mods, cfg, "Magnitude"))
+			return out
+		end
+	end
+	return out
 end
 
 -- (MECH88; SEARCH27's ReplayMismatch flake, the manager 11:35) PoB's Item:BuildRaw writes an item's base-variant lines by

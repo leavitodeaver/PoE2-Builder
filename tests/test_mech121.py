@@ -45,8 +45,10 @@ def test_merge_fills_sums_each_bar_and_joins_the_reasons():
 
 
 class StandIn:
-    def __init__(self, rows, pin=False):
+    # (MECH123, R73-7) curseEffect: PoB's "Boss" preset halves curse effect on the Unique boss (MORE -50): 10 Fragility
+    def __init__(self, rows, pin=False, effect=None):
         self.rows, self.calls, self.pin = rows, [], pin
+        self.effect = effect or {"found": True, "inc": 0, "more": 1, "bossInc": 0, "bossMore": 0.5}
 
     def groups(self):
         return [{"index": 1, "enabled": True, "skills": [{"name": "Spark"}]},
@@ -58,6 +60,9 @@ class StandIn:
             return {"skills": [{"name": "Spark", "group": 1, "supportStats": {}},
                                {"name": conditions.REPULSION_WAVE, "group": 4,
                                 "supportStats": {conditions.PIN_INSTEAD_OF_STUN: 1} if self.pin else {}}]}
+        if name == "curseEffect":
+            assert kw == {"skill": models.REPULSION}
+            return self.effect
         assert name == "useRates"
         self.calls.append(kw)
         return {"rates": self.rows}
@@ -78,13 +83,15 @@ def test_the_wave_joins_the_other_skills_buildup_at_its_detonations(monkeypatch)
     c = conds([WAVE_ROW])
     out = c._repulsion_wave_fill(stats(), {"HeavyStun": 0.01, "how": "Frost Bomb ..."})
     waves = 0.5 * 2.0  # (the curse's share x the main skill's hits a second)
-    assert out["HeavyStun"] == pytest.approx(0.01 + waves * 0.9 * 0.02 * 3)
+    # (MECH123: 10 Fragility on the Unique boss, x2; the 20-flat row x3 in the note)
+    assert out["HeavyStun"] == pytest.approx(0.01 + waves * 0.9 * 0.02 * 2)
+    assert "x2:" in out["how"] and "row: 20 flat Fragility" in out["how"]
     assert out["Pin"] == pytest.approx(waves * 0.9 * 0.01)
     assert out["how"].startswith("Frost Bomb ...; Repulsion Wave")
     assert c.build.calls == [{"indices": [4], "actives": [2]}]  # (the wave's own row, not the curse's)
-    # (Pin II on the wave's group: the x3 on its Pin, as the game moves Stun buildup modifiers there)
+    # (Pin II on the wave's group: the x2 on its Pin, as the game moves Stun buildup modifiers there)
     pinned = conds([dict(WAVE_ROW, HeavyStunBuildupAvg=0)], pin=True)._repulsion_wave_fill(stats(), {})
-    assert pinned["Pin"] == pytest.approx(waves * 0.9 * 0.01 * 3) and "HeavyStun" not in pinned
+    assert pinned["Pin"] == pytest.approx(waves * 0.9 * 0.01 * 2) and "HeavyStun" not in pinned
 
 
 def test_no_curse_on_the_boss_or_a_wave_poB_already_rated_adds_nothing(monkeypatch):

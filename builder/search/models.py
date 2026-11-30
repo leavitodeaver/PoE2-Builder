@@ -84,12 +84,15 @@ def _round(value: float) -> float:
 
 def line(text: str, scale: float = 1.0, *, when: list | None = None, per: str | None = None,
          stat: str | None = None, base: float = 0.0, skill: str | None = None,
-         sets: list[str] | None = None) -> dict:
+         sets: list[str] | None = None, tag: str | None = None) -> dict:
     """A modifier line for the bridge: PoB parses `text` (written with a magnitude of 1) and scales
     it by `scale`; with `per` (a model input) or `stat` (a PoB output stat such as Armour), the
     value is scale × that number + base. `sets` (GEM46): only on those stat sets (PoB's labels) of the skill
-    (engine/bridge.lua's BridgeStatSet<label> condition), also when setRates scores its other sets."""
+    (engine/bridge.lua's BridgeStatSet<label> condition), also when setRates scores its other sets. `tag` (MECH123): its
+    source becomes "Assumption:<tag>", which a bridge read can leave out (CURSE_UPTIME_TAG), as raw_mod's."""
     mod: dict = {"kind": "Line", "line": text, "scale": _round(scale)}
+    if tag:
+        mod["tag"] = tag
     if when:
         mod["when"] = when
     if per:
@@ -3773,6 +3776,11 @@ CURSE_COPIES_NOTE = ("; {} copies of this curse: the boss carries at least one {
                      "priority, so this is a lower bound where their curse effect differs (an undercount)")
 
 
+# (MECH123) the source tag of the curse-uptime scale above ("Assumption:CurseUptime"): bridge.curseEffect leaves it out,
+# so Repulsion's Fragility count is the curse's strength while it is on the boss (its uptime is in the wave rate).
+CURSE_UPTIME_TAG = "CurseUptime"
+
+
 def curse_copies_up(uses: list[CurseUse]) -> dict[str, tuple[float, int]]:
     """{curse name: (share of the fight the boss carries at least one copy, copies)} (CURSE_COPIES_NOTE's note)."""
     off: dict[str, list[float]] = {}
@@ -3797,7 +3805,7 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
             basis += CURSE_COPIES_NOTE.format(copies, up)
         if up < 1.0 and use.name in by_name and use.name not in scaled:  # (MECH114: on the boss, the walk-out in)
             scaled.add(use.name)
-            mods.append(line("1% more Effect of your Curses", 100 * (up - 1), skill=use.name))
+            mods.append(line("1% more Effect of your Curses", 100 * (up - 1), skill=use.name, tag=CURSE_UPTIME_TAG))
         cast = by_name.get(use.name)
         if use.by_hand and main is not None and cast is not None and cast is not main:
             took = cast.cast_time or 0.7

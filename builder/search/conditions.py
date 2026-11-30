@@ -7778,9 +7778,18 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
 # CalcOffence 975-985) the x3 goes to the wave's Pin buildup instead (NINJA1's 6a7a3e26b8 plays Pin II there). Fragility sources (checked: the Stats ids holding
 # "fragil" (number_of_fragility, curse_repulsion_total_fragility_to_apply and the two above; the Fragile Regrowth ones
 # are another mechanic) and their users in GrantedEffectStatSets / PerLevel, Mods and PassiveSkills: Repulsion only;
-# grep_notes "Fragility": no hit (no hit is not proof); poe2db not checked: UNVERIFIED there). Curse effect modifiers on
-# the Fragility count aren't read (whether they scale it: UNVERIFIED; 20 taken).
-REPULSION_FRAGILITY = 20  # (curse_repulsion_applies_X_fragility, every level)
+# grep_notes "Fragility": no hit (no hit is not proof); poe2db not checked: UNVERIFIED there).
+# (MECH123; RESEARCH73 R73-7, MEDIUM-LOW; an OVERCOUNT before: x3 on every boss) The 20 is the curse's Fragility
+# MAGNITUDE, scaled by curse effect: the curse "applies 20 Fragility", KeywordPopups BuffMagnitude ("The Magnitudes of a
+# Buff or Debuff are the values of the stats it applies to the target ... multiplicative with modifiers to the Effect"),
+# and the computed curse_repulsion_total_fragility_to_apply beside the base 20 (no table row uses it) says the count is
+# worked out before it lands. KeywordPopups Curse (26650308): "50% less Curse effect on Unique monsters" (30% Rare, 15%
+# Magic), PoB's "Boss" preset's CurseEffectOnSelf MORE -50 (MonsterUnique13). So the boss carries 20 x (1 + (the
+# curse's INC CurseEffect + the boss's INC CurseEffectOnSelf) / 100) x the curse's MORE CurseEffect x Magnitude x the
+# boss's MORE CurseEffectOnSelf Fragility (bridge.curseEffect; PoB's own curse formula, CalcPerform 2422-2430): 10 with
+# no curse-effect modifiers on a pinnacle boss, x2 Heavy Stun. Whole-Fragility rounding: UNVERIFIED (not rounded). The
+# other reading (the count is not a magnitude: 20 flat, x3) is the note's row.
+REPULSION_FRAGILITY = 20  # (curse_repulsion_applies_X_fragility, every level: the base, before curse effect)
 REPULSION_STUN_PER_FRAGILITY = 10.0  # % more Stun buildup per Fragility (the shockwave set's stat)
 PIN_INSTEAD_OF_STUN = "support_pin_buildup_pin_instead_of_stun"  # (Pin I-III)
 
@@ -7804,14 +7813,37 @@ def repulsion_wave_shock(row: dict, waves: float, how: str, top: float = 100.0
             f"{mag:.0f}% Shock" + ("" if effect is not None else ", its magnitude not read: the base 20%") + "; MECH122)")
 
 
-def repulsion_wave_fill(row: dict, waves: float, how: str, pin_instead: bool = False) -> dict:
+def repulsion_fragility(effect: dict | None) -> tuple[float, str]:
+    """(MECH123; REPULSION_FRAGILITY's note) (the Fragility Repulsion leaves on the boss, how) from bridge.curseEffect's
+    answer: REPULSION_FRAGILITY x the curse's effect on the boss (PoB's curse formula); the base 20 with no answer."""
+    if not effect:
+        return float(REPULSION_FRAGILITY), f"{REPULSION_FRAGILITY} Fragility (its curse effect not read)"
+    inc = number(effect.get("inc")) + number(effect.get("bossInc"))
+    boss_more = effect.get("bossMore")
+    boss_more = 1.0 if boss_more is None else number(boss_more)
+    own_more = effect.get("more")
+    own_more = 1.0 if own_more is None else number(own_more)
+    mult = max(0.0, (1 + inc / 100) * own_more * boss_more)
+    parts = [f"{inc:+g}% curse effect"] if inc else []
+    if abs(own_more - 1) > 1e-9:
+        parts.append(f"x{own_more:.3g} the curse's more / Magnitude")
+    if abs(boss_more - 1) > 1e-9:
+        parts.append(f"x{boss_more:.3g} the boss's (Unique: 50% less Curse effect)")
+    return REPULSION_FRAGILITY * mult, (f"{REPULSION_FRAGILITY * mult:.3g} Fragility ({REPULSION_FRAGILITY}"
+                                        + (" " + ", ".join(parts) if parts else "") + ")")
+
+
+def repulsion_wave_fill(row: dict, waves: float, how: str, pin_instead: bool = False,
+                        fragility: tuple[float, str] | None = None) -> dict:
     """{ailment: bars a second at PoB's threshold, "how"} from Repulsion Wave's useRates `row` at `waves` a second
-    (REPULSION_FRAGILITY's note); `pin_instead`: Pin I-III on the wave (its Stun buildup modifiers go to Pin); {} when
-    it builds none."""
+    (REPULSION_FRAGILITY's note); `pin_instead`: Pin I-III on the wave (its Stun buildup modifiers go to Pin);
+    `fragility`: repulsion_fragility's (count, how) for the boss (the base 20 when not given); {} when it builds none."""
     hits = max(number(waves), 0.0) * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
     if hits <= 0:
         return {}
-    more = 1 + REPULSION_STUN_PER_FRAGILITY * REPULSION_FRAGILITY / 100
+    count, count_how = fragility or (float(REPULSION_FRAGILITY), f"{REPULSION_FRAGILITY} Fragility")
+    more = 1 + REPULSION_STUN_PER_FRAGILITY * count / 100
+    flat = 1 + REPULSION_STUN_PER_FRAGILITY * REPULSION_FRAGILITY / 100
     each = {a: number(row.get(f"{a}BuildupAvg")) / 100 for a in BUILDUP_SHARED}
     stun = number(row.get("HeavyStunBuildupAvg")) / 100 * models.stun_uncold(row)
     kind, plain = ("Pin", each["Pin"]) if pin_instead else ("HeavyStun", stun)
@@ -7822,9 +7854,11 @@ def repulsion_wave_fill(row: dict, waves: float, how: str, pin_instead: bool = F
         return {}
     out["how"] = (f"{REPULSION_WAVE} {hits:.2f} hits/s ({how}) x " + ", ".join(
         f"{a} {v:.2%}" for a, v in each.items() if v > 0) + " of the bar a hit"
-        + (f" ({kind} x{more:g}: {REPULSION_STUN_PER_FRAGILITY:g}% more Stun buildup per Fragility on the Cursed boss, "
-           f"{REPULSION_FRAGILITY} Fragility, MEDIUM" + (", moved to Pin by Pin I-III on it" if pin_instead else "")
-           + f"; without it {plain:.2%} a hit)" if plain > 0 else ""))
+        + (f" ({kind} x{more:.3g}: {REPULSION_STUN_PER_FRAGILITY:g}% more Stun buildup per Fragility on the Cursed boss, "
+           f"{count_how}, MEDIUM-LOW (R73-7)" + (", moved to Pin by Pin I-III on it" if pin_instead else "")
+           + f"; without it {plain:.2%} a hit"
+           + (f"; row: {REPULSION_FRAGILITY} flat Fragility (the count not a magnitude) x{flat:g}, {plain * flat:.2%} a hit"
+              if abs(flat - more) > 1e-9 else "") + ")" if plain > 0 else ""))
     return out
 
 
@@ -11612,7 +11646,8 @@ class Conditions:
         skills = self.build.call("activeSkills", supportStats=[PIN_INSTEAD_OF_STUN])["skills"]
         pin = any(number((s.get("supportStats") or {}).get(PIN_INSTEAD_OF_STUN)) for s in skills
                   if s.get("name") == REPULSION_WAVE and s.get("group") == group["index"] and not s.get("disabled"))
-        fill = repulsion_wave_fill(rows[0] if rows else {}, waves[0], waves[1], pin)
+        effect = self.build.call("curseEffect", skill=models.REPULSION)
+        fill = repulsion_wave_fill(rows[0] if rows else {}, waves[0], waves[1], pin, repulsion_fragility(effect))
         return merge_fills(others, fill) if fill else others
 
     def _repulsion_wave_row(self, stats: dict) -> tuple[dict, list[dict], tuple[float, str]] | None:
