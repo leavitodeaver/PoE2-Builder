@@ -2987,7 +2987,8 @@ def repeat_echo_model(texts: list[str], main_types: set[str], forbidden: set[str
 
 
 MARK_BUFFS = {"Voltaic Mark": "Electrocute", "Freezing Mark": "Freeze"}
-MARKS = ("Sniper's Mark", *MARK_BUFFS, "Bloodhound's Mark")
+SNIPERS_MARK = "Sniper's Mark"
+MARKS = (SNIPERS_MARK, *MARK_BUFFS, "Bloodhound's Mark")
 # Meta skills that apply a socketed Mark on a timer of their own (not the Mark's cooldown).
 MARK_TRIGGER_EVERY = {"Called Shots": 5.0}  # "applies a socketed Mark to an enemy every five seconds"
 # Skills that apply a Mark socketed in them and have a weapon requirement PoB enforces by disabling them (MECH35: Pounce
@@ -3156,15 +3157,21 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                         "Keep your Pounce wolves alive into the boss: kill a few Marked enemies on the way in. Adding "
                         "Cross Slash would refill them on the boss (Pounce, then both gouges on the Marked boss: 2 "
                         "wolves per Activation).")
-        elif mark.name == "Sniper's Mark":
-            crits = crits_per_second(stats)
+        elif mark.name == SNIPERS_MARK:
+            # (MECHB79; the manager 30 Nov 00:20, an OVERCOUNT where the main skill crits little: the main bell's 0.32
+            # crits/s capped the share at 1.0 though its side skills crit 1.96/s) "the next Critical Hit the target
+            # takes" is any skill's: the other skills' crits on the boss (stats["_side_crits"], Assumptions.side_crits)
+            # consume it too
+            side, side_how = stats.get("_side_crits") or (0.0, "")
+            crits = crits_per_second(stats) + max(number(side), 0.0)
             if use.on_demand:
                 period = max(period, min(uses / crits, dur) if crits else 0.0)  # (recast once consumed)
             share = min(1.0, uses / (period * crits)) if crits and period else 1.0
             held, consumed_by = min(uses / crits, dur) if crits else dur, f"the next crit consumes it{eternal}"
             label, basis = "Sniper's Mark: share of crits it adds damage to", (
-                f"one Mark every {period:.1f} s ({how}) against {crits:.2f} crits/s; the next crit consumes it{eternal} "
-                "(PoB counts its extra crit damage on every crit)")
+                f"one Mark every {period:.1f} s ({how}) against {crits:.2f} crits/s"
+                + (f" (the main skill's {crits_per_second(stats):.2f} + {side_how})" if number(side) > 0 else "")
+                + f"; the next crit consumes it{eternal} (PoB counts its extra crit damage on every crit)")
         elif mark.name in MARK_BUFFS:
             ailment = MARK_BUFFS[mark.name]
             inflicts = number(stats.get(f"{ailment}BuildupAvg")) > 0  # (PoB: a hit's average buildup, % of the threshold)
@@ -29165,19 +29172,33 @@ def shield_wave_model(cry_row: dict, echo_less: float, shield_hits: float, hits_
 #   modelled in a boss fight (an UNDERCOUNT where the player walks or rolls through Kaom's uptime, a row; how far a
 #   dodge roll counts as travelling: UNVERIFIED).
 SIDE_TRIGGERS = {"Combust": "Infernal Cry", "Volcanic Eruption": "Ancestral Cry", "Volcanic Steps": "Ancestral Cry"}
+# (MECHB79; the manager 30 Nov 00:20) a Combust hits the boss only when the add dies within its reach: Combust's own
+# radius (InfernalCryCorpseExplosionPlayer active_skill_base_area_of_effect_radius 16 = 1.6 m; the build's area
+# modifiers not read: the lower reading) + the boss's hit radius (bosses.hit_radius: hits count edge to edge), as the
+# share of the preset's add kills dying that close (bosses.adds_near, MECH-D's per-preset placement from video, R61-15).
+# No placement data for a preset: 0, said (CLAUDE.md: no source, 0), not every death as before (an OVERCOUNT, LOW).
+COMBUST_RADIUS = 1.6  # m (InfernalCryCorpseExplosionPlayer's constant stat, 16 units)
 INFERNAL_CRY = "Infernal Cry"
 
 
 def side_trigger_keep(child: str, cries: float, duration: float, adds: float, kaom: float,
-                      melee_strike: bool) -> tuple[float, str]:
+                      melee_strike: bool, near: tuple[float, str] | None = None) -> tuple[float, str]:
     """(the share of PoB's flat rate kept, why) for a Warcry's granted triggered skill (see above). `cries` the Warcry's
-    uses a second, `duration` its debuff's, `adds` adds killed a second, `kaom` Kaom's uptime."""
+    uses a second, `duration` its debuff's, `adds` adds killed a second, `kaom` Kaom's uptime. `near`: (the add kills a
+    second that die within Combust's reach of the boss, how: bosses.adds_near) (MECHB79); None: every death counted."""
     if child == "Combust":
         fresh = min(1.0, max(cries, 0.0) * max(duration, 0.0))
+        if adds <= 0:
+            return 0.0, "no enemy dies in the cry's area before the boss (a lone boss): 0"
+        if near is not None:  # (MECHB79; the manager 30 Nov 00:20: only adds dying within Combust's area of the boss)
+            close, how = max(number(near[0]), 0.0), near[1]
+            rate = close * fresh
+            return min(1.0, rate), (f"one a death of an enemy the cry reached, hitting the boss only when the add dies "
+                                    f"within Combust's reach of it: {close:.3f} of the {adds:.3f} adds killed/s ({how}) "
+                                    f"x {fresh:.0%} of the time the cry's {duration:g} s debuff is up = {rate:.3f}/s")
         rate = max(adds, 0.0) * fresh
         return min(1.0, rate), (f"one a death in the cry's area: {adds:.3f} adds killed/s x {fresh:.0%} of the time "
-                                f"the cry's {duration:g} s debuff is up = {rate:.3f}/s" if adds > 0 else
-                                "no enemy dies in the cry's area before the boss (a lone boss): 0")
+                                f"the cry's {duration:g} s debuff is up = {rate:.3f}/s")
     if child == "Volcanic Eruption":
         if not melee_strike:
             return 0.0, "only Melee Strikes Trigger it, and the main skill isn't one: 0"

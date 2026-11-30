@@ -4970,8 +4970,11 @@ class Assumptions:
         metres = None
         if any(s.name == models.PREDATORS_MARK for s in found):  # (it counts you within 6 m of the boss)
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
+        mark_stats = stats
+        if any(s.name == models.SNIPERS_MARK for s in found):  # (MECHB79: any skill's crit on the boss consumes it)
+            mark_stats = {**stats, "_side_crits": self.side_crits()}
         mark_mods, mark_notes = models.mark_model(
-            found, stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
+            found, mark_stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
             rates=build.trigger_rates)
         hand_mods, hand_notes = hand_mods + mark_mods, hand_notes + mark_notes
         if any(g.get("name") in SIPHONING for grp in build.groups() for g in grp.get("gems") or []):
@@ -14401,8 +14404,18 @@ class Assumptions:
                 dps = number(rows[0].get("TotalDPS")) if rows else 0.0
                 if dps <= 0:
                     continue
+                near = None
+                if child["name"] == "Combust":  # (MECHB79: only adds dying within its reach of the boss)
+                    from builder.search import bosses as bosses_mod
+
+                    boss = bosses_mod.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
+                                          or bosses_mod.DEFAULT})
+                    reach = models.COMBUST_RADIUS + bosses_mod.hit_radius({"_boss": boss.name})[0]
+                    close, _, near_how = bosses_mod.adds_near(boss.name, reach)
+                    near = (close, f"within {reach:.1f} m of {boss.name}'s centre (Combust's {models.COMBUST_RADIUS:g} m "
+                                   f"+ its hit radius): {near_how}")
                 keep, why = models.side_trigger_keep(child["name"], cries, number(row.get("duration")),
-                                                     number(kills[0]), kaom, melee_strike)
+                                                     number(kills[0]), kaom, melee_strike, near)
                 if child["name"] == "Volcanic Steps":  # (MECHB47, RESEARCH36 R36-13: a row only, LOW, never the headline)
                     from builder.search import bosses
 
@@ -15295,6 +15308,41 @@ class Assumptions:
             sides.append((name, number(row.get("speed")) * number(scales.get(name, 1.0)), crit))
         rate, note = models.hollow_main_rate(sides, cooldown)
         return models.trigger_rate(models.HOLLOW_RESONANCE, rate), [note], set()
+
+    def side_crits(self) -> tuple[float, str]:
+        """(MECHB79; the manager 30 Nov 00:20, an OVERCOUNT) Critical Hits a second the boss takes from the build's
+        other skills: each pressed side group at its uses (PoB's Speed x press_model's scale, a round behind) and each
+        triggered side group in Full DPS at its trigger rate (PoB's useRates speed), x its hit chance x its crit chance
+        (the highest-crit damaging set, setRates; as hollow_main). Minions' crits not counted (an undercount of the
+        consumption, said). For models.mark_model's Sniper's Mark: "the next Critical Hit the target takes"."""
+        build = self.build
+        groups = build.call("groups")
+        own = groups["mainSocketGroup"]
+        scales = getattr(build.objective, "press_scales", None) or {}
+        total, parts = 0.0, []
+        for g in groups["groups"]:
+            if g["index"] == own or not g.get("enabled", True):
+                continue
+            row = next(iter(build.call("useRates", indices=[g["index"]])["rates"]), {})
+            name = str(row.get("name"))
+            if row.get("triggered"):
+                if not g.get("fullDPS"):
+                    continue
+                uses = number(row.get("speed"))
+            elif pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None)):
+                uses = number(row.get("speed")) * number(scales.get(name, 1.0))
+            else:
+                continue
+            if uses <= 0:
+                continue
+            sets = build.call("setRates", index=g["index"], active=g.get("mainActiveSkill") or 1).get("sets") or []
+            crit = max((number(x.get("CritChance")) for x in sets if number(x.get("Speed")) > 0), default=0.0)
+            hit = min(number(row.get("HitChance")) or 100.0, 100.0)
+            crits = uses * hit / 100 * min(crit, 100.0) / 100
+            if crits > 0:
+                total += crits
+                parts.append(f"{name} {crits:.2f}/s")
+        return total, ("the other skills' " + ", ".join(parts)) if parts else "no other skill crits the boss"
 
     def concussive_runes(self, stats: dict, found: list[models.Skill], main: models.Skill | None,
                          rated: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:

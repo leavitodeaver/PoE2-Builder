@@ -52,3 +52,31 @@ def test_the_main_groups_shockwave_goes_in_as_an_added_source():
     # no rate, no added source
     assert not [m for m in models.concussive_runes_model(0.0, "", [(1, "X", 1.0, "main", 2000.0)])[0]
                 if models.is_wave_added(m)]
+
+
+def test_snipers_mark_is_consumed_by_the_other_skills_crits_too():
+    """(the manager 30 Nov 00:20, an OVERCOUNT) "the next Critical Hit the target takes": any skill's crit consumes it."""
+    mark = models.Skill(models.SNIPERS_MARK, group=2, cast_time=0.5, cooldown=6.0)
+    bell = models.Skill("Hollow Resonance", group=1, attack=True)
+    stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 32}  # 0.32 crits/s of its own
+    _, alone = models.mark_model([bell, mark], stats, bell)
+    assert alone[0]["value"] == pytest.approx(0.52, abs=0.01)  # (1 / (6 x 0.32))
+    _, both = models.mark_model([bell, mark], {**stats, "_side_crits": (1.96, "the other skills' 1.96/s")}, bell)
+    assert both[0]["value"] == pytest.approx(round(1 / (6 * 2.28), 2))
+    assert "the main skill's 0.32 + the other skills' 1.96/s" in both[0]["basis"]
+    # a main that never crits no longer leaves the share at 1.0 when the side skills crit
+    _, none = models.mark_model([bell, mark], {**stats, "CritChance": 0, "_side_crits": (2.0, "x")}, bell)
+    assert none[0]["value"] == pytest.approx(round(1 / 12, 2))
+
+
+def test_combust_hits_the_boss_only_when_the_add_dies_within_its_reach():
+    """(the manager 30 Nov 00:20) Combust erupts where the add dies: only deaths within its reach of the boss count."""
+    keep, why = models.side_trigger_keep("Combust", 0.125, 8.0, 0.5, 0.0, False)  # (no placement given: every death)
+    assert keep == pytest.approx(0.5)
+    keep, why = models.side_trigger_keep("Combust", 0.125, 8.0, 0.5, 0.0, False, (0.1, "20% within 2.0 m"))
+    assert keep == pytest.approx(0.1) and "within Combust's reach" in why
+    keep, why = models.side_trigger_keep("Combust", 0.125, 8.0, 0.5, 0.0, False, (0.0, "not counted (no data)"))
+    assert keep == 0.0 and "no data" in why
+    from builder.search import bosses
+    close, share, how = bosses.adds_near(bosses.DEFAULT, models.COMBUST_RADIUS + bosses.hit_radius()[0])
+    assert close >= 0.0 and 0.0 <= share <= 1.0 and how
