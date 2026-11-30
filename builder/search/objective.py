@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 
 from builder.request.schema import DefenceStyle, Objective as Goal
@@ -36,6 +37,45 @@ HARD_OFFSET = 8.0
 # several moves that each lose DPS before the floor is met, which a fixed weight never pays for.
 ESCALATION = 4.0
 MAX_MULTIPLIER = 64.0
+# (SEARCHB14; THE USER 30 Nov ~08:45, LANE_RULES 'DEFENCE / REQUEST FLOORS': "2 points away from meeting a resistance
+# number or EHP value or mana value or whatever isn't a big deal, don't sacrifice large amounts of DPS to get those extra 2
+# points. but coming up 1000 HP short of what was asked isn't acceptable either, so any trade-offs need to be weighted
+# accordingly") GRADED FLOOR PRICING, behind POE2_SEARCH_GRADED_FLOORS=1 (OFF by default until gated on 3 seeds). Today a
+# floor short at all costs FLOOR_OFFSET (e^3 = 20x DPS) and each unit of its gap FLOOR_WEIGHT x its escalation (up to 64x),
+# so closing the last 2 points of a resistance is worth 20x DPS, and narrowing a floor that stays missed by 1.4 points of
+# its size outweighs 8% DPS (MECHC77's Rite of Restoration on ea626b4bac). Graded: every floor deficit (a request floor, a
+# soft floor, the other non-limit deficits) costs grade_cost(its gap) = GRADE_SCALE x gap ^ GRADE_POWER: no flat offset,
+# no escalation; game limits (hard) are priced as before. The gap is the share of the floor (a percent floor's points:
+# of max(floor, GRADE_PERCENT_SCALE), so 2 points of a 25% movement speed floor are "2 points", not 8%). The curve goes
+# through two anchors read from THE USER's two examples; past a gap of 1 (the whole floor) it goes on straight.
+GRADED_SWITCH = "POE2_SEARCH_GRADED_FLOORS"
+# LOW: "a couple of points" of a 75-80 floor is ~2.5% of it; "isn't a big deal" read as closing it is worth at most 5% DPS
+GRADE_SMALL = (0.025, math.log(1.05))
+# LOW: "1000 HP short" read against a ~5,000 Life floor (THE USER named no floor) = 20%; "isn't acceptable" read as
+# HARD_OFFSET's level, e^8 (~3,000x DPS), the price of breaking a game limit
+GRADE_LARGE = (0.20, 8.0)
+GRADE_POWER = math.log(GRADE_LARGE[1] / GRADE_SMALL[1]) / math.log(GRADE_LARGE[0] / GRADE_SMALL[0])  # (2.45)
+GRADE_SCALE = GRADE_LARGE[1] / GRADE_LARGE[0] ** GRADE_POWER  # (412)
+# MEDIUM: percent floors (resistances, movement speed, block, evade, recovery %) count their gap in points of at least the
+# resistance cap's size: the user's "2 points" is points, whatever the floor
+GRADE_PERCENT_SCALE = 75.0
+PERCENT_FLOOR_STATS = {"FireResist", "ColdResist", "LightningResist", "ChaosResist", "MovementSpeedIncrease",
+                       "EffectiveBlockChance", "EvadeChance", "BossRecoveryPercent"}
+
+
+def graded() -> bool:
+    """POE2_SEARCH_GRADED_FLOORS=1: floors priced by grade_cost (read at each call: workers inherit the setting)."""
+    return os.environ.get(GRADED_SWITCH, "0") == "1"
+
+
+def grade_cost(amount: float) -> float:
+    """A floor's cost by the size of its gap (`amount`: the gap as a share of the floor), in log-DPS units: e.g. 0.01 ->
+    0.005 (0.5% DPS), 0.025 -> 0.049 (5%), 0.05 -> 0.27 (31%), 0.10 -> 1.46 (4.3x), 0.20 -> 8 (3,000x)."""
+    if amount <= 0.0:
+        return 0.0
+    if amount <= 1.0:
+        return GRADE_SCALE * amount ** GRADE_POWER
+    return GRADE_SCALE * (1.0 + GRADE_POWER * (amount - 1.0))
 # A build that deals NO damage scores below every build that deals any (SEARCHB3's 0.0 trap, the manager's ruling 22 Nov
 # 05:35: "a build with 0 DPS must never outscore one with damage, in every step that compares scores"). Without it a
 # 0-DPS build meeting every floor scored log1p(0) - 0 = 0.0, above a damaging build short on resistances (273 DPS,
@@ -855,6 +895,10 @@ class Objective:
         return [d for d in self.deficits(stats) if d[2] is None]
 
     def _weight(self, deficits: list[tuple[str, float, bool | None]]) -> float:
+        if graded():  # (SEARCHB14: floors by grade_cost, no offset, no escalation; game limits as before)
+            total = sum(HARD_WEIGHT * self.multipliers.get(label, 1.0) * amount if hard else grade_cost(amount)
+                        for label, amount, hard in deficits)
+            return total + (HARD_OFFSET if any(hard for _, _, hard in deficits) else 0.0)
         total = sum((HARD_WEIGHT if hard else FLOOR_WEIGHT) * self.multipliers.get(label, 1.0) * amount
                     for label, amount, hard in deficits)
         if any(hard for _, _, hard in deficits):
@@ -868,7 +912,10 @@ class Objective:
     def _deficits(self, stats: dict) -> list[tuple[str, float, bool]]:
         found: list[tuple[str, float, bool]] = []
         for penalty in self.penalties:
-            amount = max(0.0, penalty.floor - number(stats.get(penalty.stat))) / max(penalty.floor, 1.0)
+            size = penalty.floor
+            if penalty.stat in PERCENT_FLOOR_STATS and graded():  # (SEARCHB14: a percent floor's gap in points)
+                size = max(size, GRADE_PERCENT_SCALE)
+            amount = max(0.0, penalty.floor - number(stats.get(penalty.stat))) / max(size, 1.0)
             if amount > 0:
                 found.append((penalty.label, amount, None if getattr(penalty, "soft", False) else False))
             # A resistance floor above the maximum can't be met by any amount of resistance, so it counts as fully short
@@ -923,7 +970,9 @@ class Objective:
     def escalate(self, stats: dict) -> bool:
         """Raise the weight of every requirement still short. False once all are at the cap."""
         raised = False
-        for label, _, _ in self.deficits(stats):
+        for label, _, hard in self.deficits(stats):
+            if hard is not True and graded():
+                continue  # (SEARCHB14: a graded floor's price is its curve; escalating it would buy a sliver at any DPS)
             current = self.multipliers.get(label, 1.0)
             if current < MAX_MULTIPLIER:
                 self.multipliers[label] = min(current * ESCALATION, MAX_MULTIPLIER)
@@ -944,6 +993,8 @@ class Objective:
         rest = [amount for _, amount, h in found if h is not True]
         floors = (FLOOR_WEIGHT * sum(rest) + (FLOOR_OFFSET if any(h is False for _, _, h in found) else 0.0)
                   + (FLOOR_OFFSET if any(h is None for _, _, h in found) else 0.0))
+        if graded():  # (SEARCHB14: grade_cost)
+            floors = sum(grade_cost(amount) for amount in rest)
         value = self.value(stats)
         if not value > 0.0:
             return False, -hard, -NO_DAMAGE_OFFSET - floors
@@ -985,11 +1036,20 @@ def shortfall(deficits: list[dict]) -> float:
 def soft_cost(deficits: list[dict]) -> float:
     """A result's soft floors' cost at their base weight (no escalation: results' weights differ), in log-value units."""
     soft = [d["amount"] for d in deficits if d.get("hard", False) is None]
+    if graded():  # (SEARCHB14: grade_cost)
+        return sum(grade_cost(amount) for amount in soft)
     return FLOOR_OFFSET + FLOOR_WEIGHT * sum(soft) if soft else 0.0
 
 
 def rank_key(result: dict) -> tuple[float, float]:
-    """Feasibility first (smallest shortfall), then the request's goal (boss DPS, clear or both)."""
+    """Feasibility first (smallest shortfall), then the request's goal (boss DPS, clear or both).
+    (SEARCHB14) With POE2_SEARCH_GRADED_FLOORS=1 only game limits rank first; every floor (request and soft) is priced by
+    grade_cost against the goal: a result a couple of points short of a floor can outrank one that meets it with far less
+    DPS, and one far short (grade_cost(0.2) = e^8) never outranks one that meets it."""
     # (log1p is monotonic: with no soft floor short, results rank exactly as by -value before)
     value = number(result.get("value", result["dps"]))
+    if graded():
+        limits = sum(d["amount"] * 10.0 for d in result["deficits"] if d["hard"])
+        floors = sum(grade_cost(d["amount"]) for d in result["deficits"] if not d["hard"])
+        return round(limits, 6), floors - math.log1p(max(value, 0.0))
     return round(shortfall(result["deficits"]), 6), soft_cost(result["deficits"]) - math.log1p(max(value, 0.0))
