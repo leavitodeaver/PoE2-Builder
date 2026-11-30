@@ -4231,6 +4231,20 @@ COST_HIT_FIELDS = {
     "EnergyShield": ("EnergyShieldLeechRate", "EnergyShieldOnHitRate", "EnergyShieldLeechResisted",
                      "EnergyShieldLeechExcess"),
 }
+COST_HIT_FIELDS_ALL = {f for fields in COST_HIT_FIELDS.values() for f in fields}  # (MECHB78: never counted twice)
+
+
+# (MECHB78; the manager 29 Nov 18:30, on MECH-C's MECHC74 tags) Event recovery the capped main skill's own hits make
+# (build.recovery_main_hits {field: the part a second its hits make}, recovery.MAIN_HIT_TAGS: Ignite / Shock lines all,
+# Heavy Stun lines the main's landed share, Warcry lines a Warcry main's own share) falls with its pace too, as Leech
+# does (COST_HIT_FIELDS): it joins `hit`. Each part at most its field's income in `got` (the stats the cap reads;
+# build.recovery_main_hits isn't in the search's state snapshot, so a restored state may hold an older one: the clamp
+# keeps it within the income it scales). MEDIUM. Not tagged by MECH-C yet, so still fixed: charges, Glory, Combo,
+# Remnants, kills / Culls, on-hit and block lines, flasks and charms.
+def main_hit_income(got: dict[str, float], made: dict[str, float]) -> float:
+    """(MECHB78, the note above) the part of a pool's income fields `got` the main skill's own hits make."""
+    return sum(min(max(number(made.get(f)), 0.0), v) for f, v in got.items()
+               if f not in COST_HIT_FIELDS_ALL and v > 0 and f in made)
 
 
 def cost_pace(income: float, spend: float, start: float = 0.0, ratio: float = 0.0, hit: float = 0.0) -> float:
@@ -4337,7 +4351,7 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
     steady = cost_pace(income, spend, hit=hit)
     start_words = ""
     if hit > 0 and income < spend:
-        start_words = (f"; {hit:,.1f} a second of that income comes from its own hits (Leech, on hit), which fall "
+        start_words = (f"; {hit:,.1f} a second of that income comes from its own hits (Leech, on hit, the events its hits make: MECHC74's tags), which fall "
                        f"with its pace (MECHB77, MEDIUM; row, all income fixed as before: steady state "
                        f"x{min(1.0, max(income, 0.0) / spend):.3f})")
     if start > 0 and ratio > 0 and phases:

@@ -13067,6 +13067,7 @@ class Assumptions:
         lines = [e["text"] for e in self.build.call("sourceLines")["lines"]]
         replaced = {"Mana"} if any(recovery_mod.PACT_NO_MANA.search(t) for t in lines) else set()
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
+        main_made = getattr(self.build, "recovery_main_hits", None) or {}  # (MECHB78: models.main_hit_income)
         for pool, (cost_field, fields) in objective.SUSTAIN_POOLS.items():
             if pool in replaced:
                 continue
@@ -13080,6 +13081,7 @@ class Assumptions:
                                                                         else "")
             pools[pool] = (sum(got.values()) + extra, how or "none", number(stats.get(cost_field)))
             hits[pool] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])  # (MECHB77)
+            hits[pool] += models.main_hit_income(got, main_made)  # (MECHB78: event recovery the main's hits make)
         # (MECHB66, COV59's cost-cap audit: an OVERCOUNT direction) Energy Shield costs (Derange's "Supported Skills cost
         # Energy Shield equal to your Intelligence", gain_energy_shield_cost_equal_to_intelligence, which PoB maps to
         # ESCostNoMult: its ESPerSecondCost) were never capped. Its income: Energy Shield regeneration, leech, on-hit and
@@ -13097,6 +13099,7 @@ class Assumptions:
             pools["EnergyShield"] = (sum(got.values()), ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) or "none",
                                      es_cost)
             hits["EnergyShield"] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS["EnergyShield"])
+            hits["EnergyShield"] += models.main_hit_income(got, main_made)  # (MECHB78)
         fed = [f for group in (feeders or {}).values() for f in group if number(f.get("used")) > 0]
         # (MECHB69; MECHC66 via the manager 02:30: the starting pools spread over the fight, models.cost_pace) The fight:
         # the boss's pool over the build's Full DPS at the full pace (the last committed stats hold the last cap: / it)

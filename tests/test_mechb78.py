@@ -49,3 +49,20 @@ def test_mana_cap_sums_signed_fields():
     from builder.search import assumptions
     src = inspect.getsource(assumptions.Assumptions.mana_cap)
     assert "number(stats.get(f)) > 0}" not in src and src.count("number(stats.get(f)) != 0}") == 2
+
+
+def test_event_recovery_the_main_makes_joins_the_hit_part():
+    """(the manager 29 Nov 18:30, on MECHC74's build.recovery_main_hits) event recovery the capped main's own hits make
+    falls with its pace, as Leech does."""
+    got = {"LifeRegenRecovery": 100.0, "LifeOnEventRecovery": 200.0, "LifeLeechRate": 50.0}
+    made = {"LifeOnEventRecovery": 150.0, "LifeLeechRate": 50.0, "ManaOnEventRecovery": 10.0}
+    assert models.main_hit_income(got, made) == pytest.approx(150.0)  # (Leech is COST_HIT_FIELDS': not twice)
+    assert models.main_hit_income(got, {"LifeOnEventRecovery": 900.0}) == pytest.approx(200.0)  # (at most the income)
+    assert models.main_hit_income(got, {}) == 0.0
+    assert models.main_hit_income({"LifeOnEventRecovery": -5.0}, {"LifeOnEventRecovery": 5.0}) == 0.0
+    # (income 350 = regen 100 + events 200 + Leech 50, spend 500: the hit part 200 -> 100 / 300)
+    fixed, _ = models.mana_cap_row({"Life": (350.0, "", 500.0)}, "Spark", [], True, hits={"Life": 50.0})
+    both, row = models.mana_cap_row({"Life": (350.0, "", 500.0)}, "Spark", [], True, hits={"Life": 200.0})
+    assert fixed == pytest.approx(300.0 / 450.0) and both == pytest.approx(150.0 / 300.0)
+    assert "the events its hits make" in row["basis"]
+
