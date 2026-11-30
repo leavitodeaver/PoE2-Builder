@@ -46,3 +46,21 @@ def test_the_stand_in_lines_parse_whole(engine):
 def test_pob_reads_neither_game_line(engine):
     for r in parse(engine, [RUNE, ZERPHI]):
         assert not r["supported"], r
+
+
+def test_rite_of_restorations_regeneration_line_parses_whole(engine):
+    mods, _ = models.rite_of_restoration({models.RITE_REGEN: 1300, models.RITE_DEFENCE: 14}, 10.0, 1000, 175, 0.75)
+    for r in parse(engine, [mods[0]["line"]]):
+        assert r["supported"] and r["parsed"][0]["tags"] == [], r
+
+
+def test_pob_reads_neither_rite_stat_itself(engine):
+    """PoB's SacredGroundPlayer has the two per-stage stats in its stat set but nothing maps them: a placed Rite of
+    Restoration adds no Life Regeneration in PoB (the base build's LifeRegen is left as it was)."""
+    import re
+    from pathlib import Path
+
+    from builder import POB_DIR
+
+    text = (Path(POB_DIR) / "src" / "Data" / "SkillStatMap.lua").read_text(encoding="utf-8")
+    assert not re.search(r"sacred_ground", text)

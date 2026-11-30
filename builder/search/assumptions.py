@@ -4611,6 +4611,9 @@ class Assumptions:
                 "confidence": "LOW", "play": ""}]
         infusion_mods, infusion_notes = self.infusion_collected_mods(texts)  # (MECHC47: INFUSION_COLLECTED_DAMAGE)
         hand_mods, hand_notes = hand_mods + infusion_mods, hand_notes + infusion_notes
+        if any(s.get("name") == models.RITE and not s.get("disabled") for s in skills):  # (MECHC76: models.RITE)
+            rite_mods, rite_notes = self.rite_of_restoration()
+            hand_mods, hand_notes = hand_mods + rite_mods, hand_notes + rite_notes
         if any(models.ZERPHI_COST.match(t.strip()) for t in texts):  # (MECHC76: models.ZERPHI_COST's note)
             z_mods, z_notes = models.corrupted_cost_efficiency(texts, set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + z_mods, hand_notes + z_notes
@@ -9113,6 +9116,23 @@ class Assumptions:
                     scales[key] *= share
         notes += self.ward_freed_time(uses, share, press_rows, main, main_index, scales)
         return out, notes
+
+    def rite_of_restoration(self) -> tuple[list[dict], list[dict]]:
+        """(MECHC76, models.RITE's note) Rite of Restoration's buff at its average stages: its own level stats and
+        duration, the build's maximum Mana and the main skill's Mana spend at the Mana cap's share (build.mana_cap_scale,
+        a round behind, as Sigil of Power's)."""
+        build = self.build
+        found = [s for s in build.call("activeSkills", levelStats=[models.RITE])["skills"]
+                 if s.get("name") == models.RITE and not s.get("disabled")]
+        if not found:
+            return [], []
+        level = found[0].get("levelStats") or {}
+        duration = number(level.get("base_skill_effect_duration")) / 1000 or 10.0
+        pool = build.call("stats", fields=["Mana", "ManaPerSecondCost"])
+        cap = min(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 1.0)
+        return models.rite_of_restoration(level, duration, number(pool.get("Mana")),
+                                          number(pool.get("ManaPerSecondCost")) * cap, conditions_mod.LEYLINE_UPTIME,
+                                          set(build.ctx.request.forbid_ledger_entries))
 
     def ward_spend_added(self, skills: list[dict], mods: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
         """(MECHC76, models.WARD_SPEND_ADDED's note) The Warding Rune of Annihilation's added Physical damage, from the

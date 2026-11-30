@@ -33402,3 +33402,74 @@ def corrupted_cost_efficiency(texts: list[str], forbidden: set | frozenset = fro
                              "line); PoB parses none of it. The search builds its gems uncorrupted, so it counts only on "
                              "gems the build already marks corrupted"),
                    "play": "Corrupt your main skill's gem and keep a flask active for its cheaper costs"}]
+
+
+# (MECHC76; MECHB79's routed item via the manager 30 Nov 00:20, a defence UNDERCOUNT: 10 of NINJA1's codes carry the
+# skill) Rite of Restoration (ActiveSkills sigil_of_life, SacredGroundPlayer; granted by an item): "Place a Sigil on the
+# ground, providing a powerful Buff to you and Allies standing in it which grants Life Regeneration and amplifies
+# Armour, Evasion and Energy Shield. The Buff becomes more powerful the more mana you spend while standing in the
+# Sigil." Its stats (GrantedEffectStatSets SacredGroundPlayer and its per-level rows, game 26650308):
+# circle_of_power_max_stages 4, base_circle_of_power_mana_%_spend_per_upgrade 35 (a stage per 35% of maximum Mana
+# spent in it), circle_of_power_minimum_time_between_stage_increases_ms 1000, base_skill_effect_duration 10-13.9 s,
+# and per stage sacred_ground_life_regeneration_for_allies_per_minute_per_stage (65 x the gem level) and
+# sacred_ground_armour_evasion_energy_shield_+%_final_per_stage (10-20). PoB has the skill (Data/Skills/other.lua
+# SacredGroundPlayer) but reads neither per-stage stat (checked: no "sacred_ground" in its Modules or SkillStatMap).
+# Stages as Sigil of Power's (conditions.sigil_stages, MECHC29 / 64): the main skill's Mana spend at its capped share,
+# stage k at k x max(1 s, Mana a stage / spend) after placing, averaged over the Sigil's duration (recast as it ends: its
+# 10 s cooldown is no longer than its duration), x the share of the fight standing in it (the user's Leylines ruling,
+# conditions.LEYLINE_UPTIME 75%, LOW). The buff: Life Regeneration (per minute / 60) x the average stages, and the
+# Armour / Evasion / Energy Shield "final" bonus as one MORE of (per stage x the average stages) (the per-stage stats
+# taken as adding within the one final multiplier: UNVERIFIED; the other reading compounds, a little higher). Other
+# skills' Mana spending isn't counted (an undercount, as Sigil of Power's); whether it shares Sigil of Power's
+# one-Sigil limit (both carry base_number_of_sigil_of_power_allowed 1) is UNVERIFIED: a build with both counts each.
+RITE = "Rite of Restoration"
+RITE_REGEN, RITE_DEFENCE = ("sacred_ground_life_regeneration_for_allies_per_minute_per_stage",
+                            "sacred_ground_armour_evasion_energy_shield_+%_final_per_stage")
+RITE_STAGES, RITE_MANA_SHARE, RITE_GAP = 4, 0.35, 1.0
+RITE_ENTRY = "model-mechc76-rite-of-restoration"
+
+
+def rite_stages(duration: float, mana: float, spend: float, stand: float) -> tuple[float, float, float]:
+    """(average stages over the fight, average while standing in it, seconds between stages) (RITE's note)."""
+    per = RITE_MANA_SHARE * mana
+    if duration <= 0 or spend <= 0 or per <= 0:
+        return 0.0, 0.0, 0.0
+    step = max(RITE_GAP, per / spend)
+    held = sum(max(0.0, duration - k * step) for k in range(1, RITE_STAGES + 1)) / duration
+    return held * stand, held, step
+
+
+def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: float, stand: float,
+                        forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MECHC76, RITE's note) (mods, notes) for a build with Rite of Restoration: `level_stats` its own level stats,
+    `duration` its duration (s), `mana` maximum Mana, `spend` the main skill's Mana a second (its capped share), `stand`
+    the share of the fight standing in it."""
+    label = "Rite of Restoration: Life Regeneration and Armour / Evasion / Energy Shield per stage*"
+    if RITE_ENTRY in forbidden:
+        return [], [{"label": label, "value": "not counted", "entry": RITE_ENTRY, "confidence": "LOW",
+                     "basis": f"the request switches off ledger entry {RITE_ENTRY}: as in PoB, none"}]
+    regen = number(level_stats.get(RITE_REGEN)) / 60
+    more = number(level_stats.get(RITE_DEFENCE))
+    stages, held, step = rite_stages(duration, mana, spend, stand)
+    if stages <= 0:
+        return [], [{"label": label, "value": "0 stages", "entry": RITE_ENTRY, "confidence": "LOW",
+                     "basis": "the main skill spends no Mana while in it, so the Sigil gains no stage (PoB: none either)",
+                     "play": "Rite of Restoration needs Mana spent inside it to gain stages"}]
+    mods = []
+    if regen > 0:
+        mods.append(line("Regenerate 1 Life per second", regen * stages))
+    if more > 0:
+        mods += [raw_mod(name, "MORE", more * stages) for name in ("Armour", "Evasion", "EnergyShield")]
+    return mods, [{"label": label,
+                   "value": (f"{stages:.2f} stages on average: +{regen * stages:,.1f} Life a second, {more * stages:.1f}% "
+                             "more Armour / Evasion / Energy Shield"),
+                   "entry": RITE_ENTRY, "confidence": "LOW",
+                   "basis": (f"a stage per {RITE_MANA_SHARE:.0%} of {mana:,.0f} maximum Mana spent in it at {spend:.1f} "
+                             f"Mana/s (the main skill's, at its capped share), every {step:.2f} s (at least "
+                             f"{RITE_GAP:g} s), at most {RITE_STAGES}, over its {duration:.1f} s: {held:.2f} while in it, x "
+                             f"{stand:.0%} of the fight standing in it (the user's Leylines ruling, LOW); per stage "
+                             f"{regen * 60:,.0f} Life a minute and {more:g}% more Armour / Evasion / Energy Shield (the "
+                             "stages taken as adding in one final bonus: UNVERIFIED); PoB reads neither. Inside it: "
+                             f"+{regen * held:,.1f} Life a second, {more * held:.1f}% more; outside: none"),
+                   "play": "Stand in Rite of Restoration and spend Mana there: each stage adds Life Regeneration and "
+                           "Armour / Evasion / Energy Shield"}]

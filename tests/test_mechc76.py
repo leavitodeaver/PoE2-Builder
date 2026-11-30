@@ -126,3 +126,20 @@ def test_zerphis_cost_efficiency_reaches_pob_on_corrupted_gems_during_flasks():
     assert models.corrupted_cost_efficiency([]) == ([], [])
     off, why = models.corrupted_cost_efficiency([ZERPHI], {models.ZERPHI_COST_ENTRY})
     assert off == [] and why[0]["value"] == "not counted"
+
+
+def test_rite_of_restoration_gains_stages_from_the_mana_spent_in_it():
+    """models.RITE: 1000 Mana, a stage per 350 spent; 175 Mana/s -> a stage every 2 s; 10 s Sigil: stages held 8, 6, 4,
+    2 s of 10 = 2.0 on average inside, x 0.75 standing in it = 1.5. Level 20: 1300 Life a minute and 14% a stage."""
+    level = {models.RITE_REGEN: 1300, models.RITE_DEFENCE: 14}
+    assert models.rite_stages(10.0, 1000, 175, 0.75) == pytest.approx((1.5, 2.0, 2.0))
+    fast = models.rite_stages(10.0, 1000, 10_000, 1.0)  # (the 1 s floor between stages: 9 + 8 + 7 + 6 = 30 / 10)
+    assert fast == pytest.approx((3.0, 3.0, 1.0))
+    mods, notes = models.rite_of_restoration(level, 10.0, 1000, 175, 0.75)
+    assert mods[0] == models.line("Regenerate 1 Life per second", 1300 / 60 * 1.5)
+    assert {m["name"]: m["value"] for m in mods[1:]} == {"Armour": 21.0, "Evasion": 21.0, "EnergyShield": 21.0}
+    assert all(m["type"] == "MORE" for m in mods[1:]) and notes[0]["entry"] == models.RITE_ENTRY
+    none, why = models.rite_of_restoration(level, 10.0, 1000, 0.0, 0.75)
+    assert none == [] and why[0]["value"] == "0 stages"
+    off, _ = models.rite_of_restoration(level, 10.0, 1000, 175, 0.75, {models.RITE_ENTRY})
+    assert off == []
