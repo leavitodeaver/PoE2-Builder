@@ -67,3 +67,38 @@ def test_the_ban_turns_it_off():
     assert models.endurance_recent_model([FLARE, IGNITE], 1.0, "x", 0.0,
                                          forbidden={models.ENDURANCE_RECENT_ENTRY}) == ([], [])
 
+
+# Sudden Infuriation (conditions.RAGE_FILL_ON_HIT's note) ------------------------------------------------------------
+from builder.search import conditions  # noqa: E402
+
+INFURIATION = "4% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage"
+
+
+def rage_stats(**extra):
+    return {"Speed": 1.0, "HitChance": 100, "MaximumRage": 30, "CritChance": 50, **extra}
+
+
+def test_the_fill_line_is_recognised():
+    assert conditions.RAGE_FILL_ON_HIT.match(INFURIATION).group(1) == "4"
+    assert conditions.RAGE_FILL_ON_HIT.match(
+        "16% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage")
+
+
+def test_a_hit_gain_fills_to_the_maximum_on_the_chance():
+    plain = conditions._rage_gain("Gain 1 Rage on Melee Hit", rage_stats(), True)
+    filled = conditions._rage_gain("Gain 1 Rage on Melee Hit", rage_stats(**{conditions.RAGE_FILL_ON_HIT_KEY: 0.04}), True)
+    assert plain[1] == filled[1]  # the same gains a second
+    assert abs(filled[0] / filled[1] - (0.96 * 1 + 0.04 * 30)) < 1e-9
+    assert "Sudden Infuriation" in filled[2]
+
+
+def test_gains_when_you_are_hit_or_on_kill_are_not_filled():
+    stats = rage_stats(**{conditions.RAGE_FILL_ON_HIT_KEY: 0.5})
+    when_hit = conditions._rage_gain("Gain 5 Rage when Hit by an Enemy", stats, True)
+    assert when_hit is None or "Sudden Infuriation" not in when_hit[2]
+
+
+def test_rage_held_sums_the_chance_from_the_lines():
+    stats = rage_stats()
+    conditions._rage_held([INFURIATION, INFURIATION], stats)
+    assert abs(stats[conditions.RAGE_FILL_ON_HIT_KEY] - 0.08) < 1e-9

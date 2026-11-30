@@ -3225,6 +3225,18 @@ RAGE_MAX_CHARGE_HOW = "one random Charge every"
 RAGE_LOST_ON_CRIT_STAT = "lose_%_of_maximum_rage_on_dealing_critical_strike"
 RAGE_RESET_AT_MAX = re.compile(r"\blose all rage on reaching maximum rage\b", re.I)
 RAGE_FILL_ON_USE = re.compile(r"^Grants up to your maximum Rage on use$", re.I)  # (MECHC38: Ngamahu's Chosen)
+# (MECHC75; the coverage audit's open row 12.0, an UNDERCOUNT: no code read it) Sudden Infuriation (PassiveSkills rage19,
+# gain_max_rage_on_rage_gain_from_hit_%_chance 4) and the Vaal Cultivated outcome UniqueMutatedVaalMaxRageFromRageOnHit
+# Chance (12-16%): "N% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage" (checked: Stats
+# ids holding rage with maximum and hit / instead / fill, game 26650308: this stat and gain_x%_of_maximum_rage_on_melee_hit
+# (a separate gain, already a RAGE_SOURCE line); this stat's users in PassiveSkills / Mods: those two; PoB ModCache leaves
+# it unparsed). Read on the gains the build's own hits make (the "on hit" and "on critical hit" wordings; not gains when
+# you're Hit, on Ignite, on kill or regenerated): each such gain is instead the maximum with that chance, counted as the
+# whole maximum (the upper reading, as Ngamahu's Chosen's RAGE_FILL_ON_USE: a gain with Rage left fills less; the count
+# held can't pass the maximum; MEDIUM-LOW). Chances from several lines add (UNVERIFIED), capped at 100%.
+RAGE_FILL_ON_HIT = re.compile(r"^(\d+(?:\.\d+)?)% chance that if you would gain Rage on Hit, you instead gain up to your "
+                              r"maximum Rage$", re.I)
+RAGE_FILL_ON_HIT_KEY = "_rage_fill_on_hit"
 RAGE_SOURCE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?\bgain (\d+|an?)? ?Rage\b(.*)$", re.I)
 RAGE_REGEN = re.compile(r"\bregenerate (\d+(?:\.\d+)?)(%)?(?: of your maximum)? Rage per second(.*)$|"
                         r"\b1 Rage Regenerated for every", re.I)
@@ -3502,6 +3514,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
     if (weapon := re.search(r"\b(axe|mace|sword|spear|flail|quarterstaff|dagger|claw|crossbow|bow)\b[^.;]*\bhit", when)) \
             and not any(weapon.group(1) in t.lower().split() for t in stats.get("_weapon_types") or ()):
         return 0.0, 0.0, f"on {weapon.group(1).capitalize()} hits, and no {weapon.group(1).capitalize()} is equipped"
+    own_hit = False  # (MECHC75: set where the gain comes on the build's own hits, RAGE_FILL_ON_HIT's note)
     if "critically hit" in when or "critical|critically hit" in when:
         events, how = land * 0.05, "when the boss crits you (5% of its hits that land)"
     elif "hit] by" in when or "hit by" in when:
@@ -3516,6 +3529,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
             events = hits * min(number(stats.get("IgniteChancePerHit")), 100) / 100
             how = f"{events:.2f} Ignites/s{totem}"
         elif "critical" in when:
+            own_hit = True  # (MECHC75: a gain on your own hit, RAGE_FILL_ON_HIT's note)
             events = hits * number(stats.get("CritChance")) / 100
             how = f"{events:.2f} crits/s{totem}"
             if text not in (stats.get("_gem_line_texts") or ()):  # (MECHC46: the other groups' crits, GENERIC_HIT's note)
@@ -3524,6 +3538,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
                     events += side[1] + side[3]
                     how += f" + the other groups' {side[1] + side[3]:.2f} crits/s ({side[4]})"
         elif "hit" in when:
+            own_hit = True  # (MECHC75: a gain on your own hit, RAGE_FILL_ON_HIT's note)
             events, how = hits, f"{hits:.2f} hits/s{totem}"
             if text not in (stats.get("_gem_line_texts") or ()):  # (MECHC46: the other groups' hits, GENERIC_HIT's note)
                 side = _side_sum(stats, melee=bool(re.search(r"\bmelee\b", when)))
@@ -3543,6 +3558,13 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
     events = min(events * chance, 1 / RAGE_HIT_EVERY)  # (one Hit every 0.5 s can gain Rage)
     if cap := re.search(r"no more than once every (\d+(?:\.\d+)?) seconds?", when):
         events = min(events, 1 / float(cap.group(1)))
+    fill = min(1.0, number(stats.get(RAGE_FILL_ON_HIT_KEY)))
+    most = number(stats.get("MaximumRage"))
+    if fill > 0 and own_hit and most > amount:  # (MECHC75: RAGE_FILL_ON_HIT's note)
+        each = (1 - fill) * amount + fill * most
+        return events * each, events, (f"{chance:.0%} x {amount:g} Rage, {how}, {events:.2f} gains/s; {fill:.0%} of them "
+                                       f"fill to the maximum {most:g} instead (Sudden Infuriation; the upper reading: "
+                                       f"{each:.2f} a gain, MEDIUM-LOW; without it {events * amount:.2f} Rage/s)")
     return events * amount, events, f"{chance:.0%} x {amount:g} Rage, {how}, {events:.2f} gains/s"
 
 
@@ -3775,6 +3797,7 @@ def _rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     gain, events, how, refund = 0.0, 0.0, [], 0.0
     blocked_gain, blocked_events = 0.0, 0.0  # (MECHC59: "when Hit" gains during a no-gain channel, RAGE_WHEN_HIT)
     regen_total = rage_regen_total(lines, stats)  # (MECHC57: RAGE_REGEN_FIELD's note)
+    stats[RAGE_FILL_ON_HIT_KEY] = sum(float(m.group(1)) for t in lines if (m := RAGE_FILL_ON_HIT.match(t.strip()))) / 100
     regenerating, regen_gain, regen_events = regen_total > 0, regen_total, 1.0 if regen_total > 0 else 0.0
     if regenerating:
         gain, events = regen_total, 1.0
