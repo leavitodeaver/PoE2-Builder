@@ -3214,6 +3214,20 @@ def adopt_code_items(search: "Search") -> list[str]:
     return sorted(kept)
 
 
+def replaced_cost_warnings(facts: dict, replaced: dict | None) -> dict:
+    """(SEARCH49; b15's POE2T0574: delivered at 49,008,569 but infeasible on PoB's own "You do not have enough Mana to
+    use: The Stars Answer, Comet, ..." with Pyromantic Pact) PoB's cost warning for a pool the build doesn't pay Skill
+    costs from (MECHC51's build.cost_pools_replaced, as Objective._deficits skips it: objective.COST_REPLACED) is not a
+    game limit: it moves from facts' warnings to `replaced_warnings`, with why. Other warnings stay."""
+    if not replaced:
+        return facts
+    kept, moved = [], []
+    for warning in facts.get("warnings") or []:
+        pool = next((p for p in replaced if str(warning).startswith(f"You do not have enough {p} to use")), None)
+        (moved if pool else kept).append(f"{warning} ({replaced[pool]})" if pool else warning)
+    return {**facts, "warnings": kept, "replaced_warnings": moved} if moved else facts
+
+
 def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
     preset's config, then the steps finalize_task runs on a finished build (gate4.fair_reference's, which scores the
@@ -3474,6 +3488,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     open_sockets = search.gems.open_sockets()  # (SEARCH34: each open support socket and why, a warning)
     play += search.gems.open_socket_rows(open_sockets)
     facts = build.call("facts", fields=RESULT_FIELDS)
+    facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
     code = codes.encode(xml)
     groups = build.groups()
