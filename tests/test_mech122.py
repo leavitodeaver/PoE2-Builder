@@ -54,3 +54,29 @@ def test_evidence_fetches_the_blood_loss_fields():
     for field in ("BleedDPS", "HeavyStunPerDamage", "HeavyStunHitMult"):
         assert field in conditions.EVIDENCE_FIELDS
     assert "HeavyStunPerDamage" in models.MODEL_FIELDS
+
+
+def test_the_wave_shocks_at_its_detonations():
+    # 6a7a3e26b8's wave (probe POE2T6844): 0.56% Shock a hit at 0.32 waves a second
+    row = {"name": "Repulsion Wave", "HitChance": 100, "ShockChancePerHit": 0.5585, "ShockDuration": 4.0,
+           "ShockEffectMod": 1.0}
+    got = conditions.repulsion_wave_shock(row, 0.317, "the curse's share x the hits on the boss")
+    assert got is not None
+    name, hits, chance, duration, mag, how = got
+    assert name == conditions.REPULSION_WAVE
+    assert hits == pytest.approx(0.317) and chance == pytest.approx(0.005585)
+    assert duration == 4.0 and mag == pytest.approx(conditions.SHOCK_BASE_MAGNITUDE)
+    assert "0.32 hits/s" in how
+
+
+def test_no_shock_chance_or_no_waves_no_source():
+    row = {"HitChance": 100, "ShockChancePerHit": 0.0}
+    assert conditions.repulsion_wave_shock(row, 0.3, "") is None
+    assert conditions.repulsion_wave_shock({**row, "ShockChancePerHit": 1.0}, 0.0, "") is None
+
+
+def test_the_wave_shock_caps_at_the_shock_maximum():
+    row = {"HitChance": 50, "ShockChancePerHit": 10.0, "ShockEffectMod": 10.0}
+    _, hits, _, duration, mag, _ = conditions.repulsion_wave_shock(row, 0.4, "", top=50.0)
+    assert hits == pytest.approx(0.2) and mag == 50.0
+    assert duration == conditions.AILMENT_DURATION["Shock"]

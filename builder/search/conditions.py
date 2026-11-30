@@ -7775,6 +7775,25 @@ REPULSION_STUN_PER_FRAGILITY = 10.0  # % more Stun buildup per Fragility (the sh
 PIN_INSTEAD_OF_STUN = "support_pin_buildup_pin_instead_of_stun"  # (Pin I-III)
 
 
+def repulsion_wave_shock(row: dict, waves: float, how: str, top: float = 100.0
+                         ) -> tuple[str, float, float, float, float, str] | None:
+    """(MECH122; MECH121's leftover, an UNDERCOUNT) (name, hits on the boss a second, Shock chance a hit, Shock duration s,
+    Shock magnitude %, how) for Repulsion Wave's own Shocks, shock_others' shape: its own useRates row (PoB rates the wave
+    nowhere, so shock_others skipped it: no uses) at the curse's detonations a second (repulsion_waves), each a Hit at
+    PoB's ShockChancePerHit for the wave (its Lightning part: 0.56% on 6a7a3e26b8, probe POE2T6844), duration and
+    magnitude. None when it can't Shock."""
+    chance = min(number(row.get("ShockChancePerHit")), 100.0) / 100.0
+    hits = waves * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+    if chance <= 0 or hits <= 0:
+        return None
+    duration = number(row.get("ShockDuration")) or AILMENT_DURATION["Shock"]
+    effect = row.get("ShockEffectMod")
+    mag = max(0.0, min(top, SHOCK_BASE_MAGNITUDE * (number(effect) if effect is not None else 1.0)))
+    return (REPULSION_WAVE, hits, chance, duration, mag,
+            f"{REPULSION_WAVE}'s Shocks ({hits:.2f} hits/s: {how}; {chance:.2%} a hit, {duration:.1f} s each, "
+            f"{mag:.0f}% Shock" + ("" if effect is not None else ", its magnitude not read: the base 20%") + "; MECH122)")
+
+
 def repulsion_wave_fill(row: dict, waves: float, how: str, pin_instead: bool = False) -> dict:
     """{ailment: bars a second at PoB's threshold, "how"} from Repulsion Wave's useRates `row` at `waves` a second
     (REPULSION_FRAGILITY's note); `pin_instead`: Pin I-III on the wave (its Stun buildup modifiers go to Pin); {} when
@@ -11576,17 +11595,38 @@ class Conditions:
         how = str(others.get("how") or "")
         if f"{REPULSION_WAVE} " in how and f"{REPULSION_WAVE} not counted" not in how:
             return others  # (PoB rated the wave itself: buildup_others has it)
-        group = next((g for g in self.build.groups() if g.get("enabled", True)
-                      and any(s["name"] == REPULSION_WAVE for s in g.get("skills") or [])), None)
-        if group is None or not (waves := self._repulsion_waves(stats)):
+        got = self._repulsion_wave_row(stats)
+        if got is None:
             return others
-        pos = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == REPULSION_WAVE)
-        rows = self.build.call("useRates", indices=[group["index"]], actives=[pos])["rates"]
+        group, rows, waves = got
         skills = self.build.call("activeSkills", supportStats=[PIN_INSTEAD_OF_STUN])["skills"]
         pin = any(number((s.get("supportStats") or {}).get(PIN_INSTEAD_OF_STUN)) for s in skills
                   if s.get("name") == REPULSION_WAVE and s.get("group") == group["index"] and not s.get("disabled"))
         fill = repulsion_wave_fill(rows[0] if rows else {}, waves[0], waves[1], pin)
         return merge_fills(others, fill) if fill else others
+
+    def _repulsion_wave_row(self, stats: dict) -> tuple[dict, list[dict], tuple[float, str]] | None:
+        """(MECH122, shared by _repulsion_wave_fill and _repulsion_wave_shock) (Repulsion Wave's group, its own useRates
+        rows, its waves a second and how), or None without the wave or Repulsion on the boss."""
+        group = next((g for g in self.build.groups() if g.get("enabled", True)
+                      and any(s["name"] == REPULSION_WAVE for s in g.get("skills") or [])), None)
+        if group is None or not (waves := self._repulsion_waves(stats)):
+            return None
+        pos = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == REPULSION_WAVE)
+        return group, self.build.call("useRates", indices=[group["index"]], actives=[pos])["rates"], waves
+
+    def _repulsion_wave_shock(self, stats: dict, counted: list) -> tuple | None:
+        """(MECH122) repulsion_wave_shock for the build's Repulsion Wave, or None (no wave, no Repulsion on the boss, no
+        Shock chance, or a row PoB rated already counted it: `counted`, shock_others' sources)."""
+        if any(c[0] == REPULSION_WAVE for c in counted):
+            return None
+        got = self._repulsion_wave_row(stats)
+        if got is None or not got[1]:
+            return None
+        if stats.get("_sg_magnitude") is None:
+            stats["_sg_magnitude"] = self.build.call("shockMagnitude")
+        top = number((stats.get("_sg_magnitude") or {}).get("max")) or 100.0
+        return repulsion_wave_shock(got[1][0], got[2][0], got[2][1], top)
 
     def _palm_projectiles(self, stats: dict) -> tuple[float, str] | None:
         """(MECH113; PALM_BLIND's note) (Staggering Palm's Projectiles a second on the boss, how), or None with no Palm
@@ -13625,6 +13665,7 @@ class Conditions:
             said["Ignite"] = "; ".join(filter(None, [others_how, said.get("Ignite")]))
         # (MECH102) the other groups' Shocks on the boss, from the same rows (shock_others' note): ailment_uptime /
         # shock_share add them to the main skill's, and their magnitudes join the Effect of Shock box (_shock_effect)
+        shocks, shock_mags, shocks_how = [], {}, ""
         if hitters and any(number(r.get("ShockChancePerHit")) > 0 for r in group_rows.values()):
             if stats.get("_sg_magnitude") is None:
                 stats["_sg_magnitude"] = self.build.call("shockMagnitude")
@@ -13634,6 +13675,12 @@ class Conditions:
                                                           models.press_choices(self.build), top, texts,
                                                           self._lodged_zaps(group_rows, groups_all.get(
                                                               "mainSocketGroup"), stats))
+        # (MECH122) Repulsion Wave's own Shocks at the curse's detonations (repulsion_wave_shock; PoB rates it nowhere)
+        if self.main_skill != REPULSION_WAVE and (wave := self._repulsion_wave_shock(stats, shocks)):
+            shocks = [*shocks, wave[:4]]
+            shock_mags = {**shock_mags, wave[0]: wave[4]}
+            shocks_how = "; ".join(filter(None, [shocks_how, wave[5]]))
+        if shocks or shocks_how:
             if shocks:
                 stats.setdefault("_ailment_others", {})["Shock"] = shocks
                 stats["_shock_mags"] = shock_mags
