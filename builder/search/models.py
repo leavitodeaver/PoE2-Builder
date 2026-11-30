@@ -22294,7 +22294,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                         if ailing else ""),
             "confidence": confidence})
     main = main_rate["name"] if main_rate else None
-    if users and main is not None and busy > 0:
+    # (MECHB78: a main Hollow Resonance is triggered by the presses' crits: no press time is charged to it)
+    if users and main is not None and busy > 0 and main != HOLLOW_RESONANCE:
         share = max(0.0, 1.0 - busy)
         scales[main] = scales.get(main, 1.0) * share
         for entry, ailment in PRESS_AILMENTS.items():  # (its ailments' stacks shrink with it, as above)
@@ -25482,6 +25483,41 @@ def hollow_resonance_model(texts: list[str], stats: dict, skills: list[Skill], m
                         "(the bell is on your back: MEDIUM); side skills' crits not counted (an undercount)"),
               "play": (f"The bell rings on its own when {main.name} crits: without Hollow Resonance +0; with it "
                        f"{rate:.2f} rings a second")}], {bell.group})
+
+
+# The bell as the MAIN skill (MECHB78; the manager 29 Nov 20:35; probes POE2T0609: gate4's damage_main_group swapped
+# 65c05d3477's saved Shattering Palm for the bell, and 438a23fe01 saved it as main). PoB then uses it at its Cooldown
+# cap as though pressed (Speed 2.13 there), whatever the build's crits: an OVERCOUNT where nothing else is pressed; and
+# press_model charged the side presses' time to it (65c05d3477: x0, an UNDERCOUNT). In the game it is triggered:
+# "Critical Hits with other Skills will cause the bell to ring out". So with the bell as main: no press time charged to
+# it (press_model), and its rings a second come from the OTHER skills the build presses: each pressed side group's uses
+# a second (PoB's Speed x press_model's scale: its real presses) x its crit chance (PoB's, the group's set), summed,
+# then cooldown_trigger_rate over those uses at their mean crit chance with the bell's own Cooldown. Side skills' hit
+# chance not read (setRates has none: an overcount, bounded by the Cooldown; MEDIUM). Nothing else pressed, or nothing
+# that crits: 0, with a note (CLAUDE.md: no source = 0, no flat rate).
+def hollow_main_rate(sides: list[tuple[str, float, float]], cooldown: float | None) -> tuple[float, dict]:
+    """(MECHB78, the note above) the main bell's rings a second from `sides` [(skill, uses a second, crit chance %)]
+    and its Cooldown (None: 0.5 s): (rate, note)."""
+    wait = number(cooldown) if number(cooldown) > 0 else HOLLOW_COOLDOWN
+    used = [(n, max(u, 0.0), min(max(c, 0.0), 100.0)) for n, u, c in sides if u > 0]
+    uses = sum(u for _, u, _ in used)
+    crits = sum(u * c / 100 for _, u, c in used)
+    label = "Hollow Resonance (the main skill) rings a second*"
+    if uses <= 0 or crits <= 0:
+        why = "nothing else is pressed" if uses <= 0 else "no other pressed skill crits"
+        return 0.0, {"label": label, "value": 0, "confidence": "HIGH",
+                     "basis": (f"{why}, so the bell never rings: it rings on Critical Hits with OTHER skills, and PoB's "
+                               "own rate (its Cooldown cap, as though pressed) isn't used (0, a note: no flat rate)"),
+                     "play": "Press skills that crit: the bell rings on their Critical Hits"}
+    rate = cooldown_trigger_rate(uses, crits / uses, wait)
+    parts = ", ".join(f"{n} {u:.2f}/s at {c:.1f}%" for n, u, c in used)
+    return rate, {"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
+                  "basis": (f"the other skills' crits, {crits:.2f} a second ({parts}: their pressed uses x their crit "
+                            f"chance; hit chance not read, an overcount bounded by the Cooldown), with the bell's "
+                            f"{wait:.2f} s Cooldown: \"Critical Hits with other Skills will cause the bell to ring out\"; "
+                            "not PoB's Cooldown-cap rate (as though pressed), and no press time charged to it"),
+                  "play": (f"The bell rings on your other skills' crits: without them 0; with them {rate:.2f} rings a "
+                           "second")}
 
 
 # Lioneye's Glare's Repeats out of Presence (MECHB37; the coverage ranking's #155-156, an UNDERCOUNT: 0 before). The

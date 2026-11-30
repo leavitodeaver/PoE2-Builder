@@ -113,3 +113,28 @@ def test_hollow_resonance_rings_at_the_main_skills_crit_rate():
     assert groups == set() and next(m["value"] for m in none if m["key"] == "triggerRate") == 0.0
     assert models.hollow_resonance_model([], stats, [main, bell], main, 0.5) == ([], [], set())  # (no node)
     assert models.hollow_resonance_model(texts, stats, [bell], bell, 0.5)[2] == set()  # (the bell is the main)
+
+
+def test_a_main_bell_rings_on_the_other_skills_crits():
+    """(MECHB78, the manager 29 Nov 20:35) with Hollow Resonance as the main skill, its rings come from the other
+    pressed skills' crits, capped by its Cooldown; nothing else pressed (or no crits): 0, not PoB's Cooldown cap."""
+    rate, note = models.hollow_main_rate([], 0.47)
+    assert rate == 0.0 and "nothing else is pressed" in note["basis"]
+    rate, note = models.hollow_main_rate([("Whirling Assault", 2.0, 0.0)], 0.47)
+    assert rate == 0.0 and "no other pressed skill crits" in note["basis"]
+    rate, _ = models.hollow_main_rate([("A", 2.0, 50.0), ("B", 2.0, 0.0)], 0.5)  # (4 uses at a mean 25%)
+    assert rate == pytest.approx(models.cooldown_trigger_rate(4.0, 0.25, 0.5))
+    fast, _ = models.hollow_main_rate([("A", 10.0, 100.0)], 0.5)
+    assert fast == pytest.approx(2.0)  # (the Cooldown caps it: 1 / 0.5 s)
+    assert models.hollow_main_rate([("A", 2.0, 50.0)], None)[0] == pytest.approx(
+        models.cooldown_trigger_rate(2.0, 0.5, models.HOLLOW_COOLDOWN))
+
+
+def test_press_model_charges_a_main_bell_no_time():
+    rates = [{"index": 1, "name": "Hollow Resonance", "speed": 2.13},
+             {"index": 2, "name": "Whirling Assault", "speed": 1.5, "castRate": 1.5, "time": 0.667, "cooldown": 2.0}]
+    scales, notes = models.press_model(rates, 1, {2})
+    assert "Hollow Resonance" not in scales and not any("time left beside" in n["label"] for n in notes)
+    rates[0]["name"] = "Rend"
+    scales, notes = models.press_model(rates, 1, {2})
+    assert any("time left beside" in n["label"] for n in notes)  # (a pressed main still is)

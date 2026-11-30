@@ -8491,6 +8491,9 @@ class Assumptions:
         if (not (flare is not None and main == models.MANA_FLARE) and glory is None
                 and info is not None and main not in REMNANT_CONSUMERS and info.get("triggered") and info.get("cooldown")
                 and not info.get("corpses")  # (models.corpse_model rates those)
+                # (MECHB78: a main Hollow Resonance is rated from the other skills' crits, Assumptions.hollow_main:
+                # not at its Cooldown cap, which overrode that rate, even its 0 with nothing else pressed, POE2T0611)
+                and not (main == models.HOLLOW_RESONANCE and getattr(self, "hollow_main_rated", False))
                 and (main in self.cooldown_fallback
                      or not self.build.call("stats", fields=["Speed"]).get("Speed"))):
             self.cooldown_fallback.add(main)
@@ -15173,13 +15176,40 @@ class Assumptions:
     def hollow_resonance(self, texts: list[str], stats: dict, found: list[models.Skill], main: models.Skill | None
                          ) -> tuple[list[dict], list[dict], set[int]]:
         """(MECHB78) Hollow Resonance (models.hollow_resonance_model) with the bell group's own Cooldown from PoB."""
+        self.hollow_main_rated = False  # (MECHB78: set by hollow_main; the cooldown fallback then leaves the bell alone)
         if not any(models.HOLLOW_GRANT.search(t.strip()) for t in texts):
             return [], [], set()
+        if main is not None and main.name == models.HOLLOW_RESONANCE:
+            self.hollow_main_rated = True
+            return self.hollow_main(main)
         bell = next((s for s in found if s.name == models.HOLLOW_RESONANCE and s.group is not None
                      and (main is None or s.group != main.group)), None)
         spot = self.skill_spot(bell.group, models.HOLLOW_RESONANCE) if bell is not None else None
         rate = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
         return models.hollow_resonance_model(texts, stats, found, main, rate.get("cooldown"))
+
+    def hollow_main(self, main: models.Skill) -> tuple[list[dict], list[dict], set[int]]:
+        """(MECHB78) the main bell's rate from the other pressed skills' crits (models.hollow_main_rate)."""
+        build = self.build
+        groups = build.call("groups")
+        own = groups["mainSocketGroup"]
+        spot = self.skill_spot(own, models.HOLLOW_RESONANCE)
+        cooldown = (next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
+                    .get("cooldown") if spot else None)
+        scales = getattr(build.objective, "press_scales", None) or {}  # (press_model's, a round behind)
+        sides = []
+        for g in groups["groups"]:
+            if g["index"] == own or not pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None)):
+                continue
+            row = next(iter(build.call("useRates", indices=[g["index"]])["rates"]), {})
+            if row.get("triggered") or number(row.get("speed")) <= 0:
+                continue
+            sets = build.call("setRates", index=g["index"], active=g.get("mainActiveSkill") or 1).get("sets") or []
+            crit = max((number(x.get("CritChance")) for x in sets if number(x.get("Speed")) > 0), default=0.0)
+            name = str(row.get("name"))
+            sides.append((name, number(row.get("speed")) * number(scales.get(name, 1.0)), crit))
+        rate, note = models.hollow_main_rate(sides, cooldown)
+        return models.trigger_rate(models.HOLLOW_RESONANCE, rate), [note], set()
 
     def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict) -> tuple[float, str]:
         """models.corpses_consumed with each corpse skill's uses a second (the main skill's Speed, else PoB's useRates)."""
