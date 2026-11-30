@@ -29918,33 +29918,68 @@ def bodach_model(texts: list[str], power: float, level: int, area_level: int, ar
 # above 0 is pressed at that most, else 0 ("without it / with it" rows). Its hit unscaled (pact_model's note: an
 # undercount). Not fed back: the deaths it causes to on-minion-death lines (an UNDERCOUNT, named), your own Life
 # variant (pact_model's row).
-def pact_press_model(name: str, level: int, minions: list[tuple[str, float, float, float, float]], main_dps: float
+def pact_casts_per_kill(share: float, life: float, regen: float, rate: float) -> float:
+    """(MECHB82) casts of a Pact taking `share` of a minion's maximum `life` that Kill it, with `regen` Life a second
+    regained between casts `rate` a second apart (pact_uses_per_kill's rule): ceil(1 / share) with none; inf if the
+    regeneration pays each cast back."""
+    removed = share * life
+    if removed >= life:
+        return 1.0
+    net = removed - (max(0.0, regen) / rate if rate > 0 else 0.0)
+    if net <= 0:
+        return math.inf
+    return float(math.ceil((life - removed) / net - 1e-9) + 1)
+
+
+def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: float
                      ) -> tuple[float, list[dict], list[dict]]:
     """(MECHB70, above) (added DPS, mods, notes) for a granted Pact: `minions` [(skill, maximum Life, count, revive s,
-    the skill's Full DPS)] of the build's Reviving minions; `main_dps` the main skill's."""
+    the skill's Full DPS[, Life regenerated a second])] of the build's Reviving minions; `main_dps` the main skill's.
+    (MECHB82) The regeneration between casts raises the casts a Kill (pact_casts_per_kill) at the cast rate, which the
+    supply of minions sets in turn: the rate is the one where min(1 / cast time, count x casts a Kill / revive) meets
+    itself (bisection: casts a Kill fall as the rate rises, so one crossing)."""
     level = max(1, min(20, int(level or 20)))
     lo, hi = PACT_DAMAGE[name][level]
     share = PACT_DARK_SHARE if name == "Dark Pact" else level / 100
-    k = max(1, math.ceil(1 / share - 1e-9))
+    plain_k = max(1, math.ceil(1 / share - 1e-9))
     lost_main = main_dps * PACT_CAST
+    cap = 1 / PACT_CAST
     best = None
-    for skill, life, count, revive, dps in minions:
+    for skill, life, count, revive, dps, *more in minions:
         if life <= 0 or count <= 0:
             continue
+        regen = number(more[0]) if more else 0.0
+
+        def supply_at(rate: float) -> float:
+            k_at = pact_casts_per_kill(share, life, regen, rate)
+            return math.inf if k_at == math.inf or revive <= 0 else count * k_at / revive
+        if supply_at(cap) >= cap:
+            rate = cap
+        else:
+            lo_r, hi_r = 0.0, cap
+            for _ in range(60):
+                mid = (lo_r + hi_r) / 2
+                lo_r, hi_r = (mid, hi_r) if supply_at(mid) > mid else (lo_r, mid)
+            rate = lo_r
+        k = pact_casts_per_kill(share, life, regen, rate)
+        supply = supply_at(rate)
         hit = ((lo + hi) / 2 + share * life) * (1 + PACT_CRIT)
-        dead = dps / count * revive / k  # (its damage lost while dead, a cast)
+        dead = dps / count * revive / k if k != math.inf else 0.0  # (its damage lost while dead, a cast)
         gain = hit - lost_main - dead
-        supply = count * k / revive if revive > 0 else 1 / PACT_CAST
         if best is None or gain > best[0]:
-            best = (gain, skill, life, count, revive, hit, dead, min(1 / PACT_CAST, supply), supply)
+            best = (gain, skill, life, count, revive, hit, dead, min(cap, supply), supply, k, regen)
     label = f"{name}: presses on the boss (added to the boss DPS)*"
     if best is None:
         return 0.0, [], []
-    gain, skill, life, count, revive, hit, dead, rate, supply = best
+    gain, skill, life, count, revive, hit, dead, rate, supply, k, regen = best
+    kills = (f"so it dies every {k:g} casts" if k != math.inf else "never killed by it (its regeneration pays each "
+             "cast back)") + (f" ({regen:,.1f} Life a second regenerated between casts; without that every "
+                               f"{plain_k} casts)" if regen > 0 and k != plain_k else "")
+    supply_text = f"{supply:.2f}" if supply != math.inf else "no limit"
     added = rate * gain if gain > 0 else 0.0
     basis = (f"no cooldown or cost (game files): the build's minions set the rate. Your {skill} ({count:g}, {life:,.0f} "
-             f"Life each): {share:.0%} of its Life a cast, so it dies every {k} casts and revives in {revive:.3g} s "
-             f"(revive_seconds): at most {supply:.2f} casts a second ({1 / PACT_CAST:.2f} by the {PACT_CAST:g} s cast). A "
+             f"Life each): {share:.0%} of its Life a cast, {kills}, and revives in {revive:.3g} s "
+             f"(revive_seconds): at most {supply_text} casts a second ({1 / PACT_CAST:.2f} by the {PACT_CAST:g} s cast). A "
              f"cast: level {level}'s {lo}-{hi} {PACTS[name]} + {share:.0%} of {life:,.0f}, {hit:,.0f} UNSCALED (no PoB "
              f"skill: an undercount), less {lost_main:,.0f} of the main skill's damage in its {PACT_CAST:g} s and "
              f"{dead:,.0f} of the minion's own while dead (PoB's Full DPS entry): {gain:+,.0f} a cast; "

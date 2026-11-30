@@ -11100,9 +11100,11 @@ class Assumptions:
                 entries = self.build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
                 reviving = [models.Skill.of(x) for x in skills if (x.get("summon") or {}).get("persistent")
                             and not number((x.get("summon") or {}).get("duration")) and not x.get("disabled")]
+                regens = getattr(self.build, "minion_regens", None) or {}  # (MECHB82: regeneration between casts)
                 minions = [(r.name, number(lives.get(r.name)), number(r.summon.get("limit")),
                             models.revive_seconds([r])[0],
-                            sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == r.name))
+                            sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == r.name),
+                            number(regens.get(r.name)))
                            for r in reviving if number(lives.get(r.name)) > 0]
                 added, pact_mods, pact_notes = models.pact_press_model(
                     m.group(1), int(level.group(1)) if level else 20, minions, main)
