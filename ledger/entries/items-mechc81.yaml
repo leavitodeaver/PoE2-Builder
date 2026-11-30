@@ -1,0 +1,32 @@
+# MECHC81 (MECH-C lane, 30 Nov 2026; RESEARCH74's R74-9, the manager's 12:47 note): The Flesh Poppet's "Copy a random
+# Modifier from each enemy in your Presence when you Shapeshift to an Animal form / Modifiers gained this way are lost
+# after 30 seconds or when you next Shapeshift" (Exclusive UniqueGainAModifierFromEachEnemyInPresenceOnShapeshift1, stat
+# gain_a_modifier_from_enemies_in_presence_when_shapeshifting_ms). PoB parses none of it (ModCache 7005-7007: the whole
+# text left over). Read here: 0 against every boss preset, because no preset boss or add carries a modifier a player can
+# copy. The item's other lines (Physical Damage, Attack Speed, Attributes, reduced Presence area) count as usual.
+
+- id: items-mechc81-flesh-poppet-copy-modifier
+  title: "The Flesh Poppet: copy a random Modifier from each enemy in your Presence on Shapeshift (read: 0 against every boss preset, none carries a copyable modifier)"
+  kind: pob_gap
+  match: '^(Copy a random Modifier from each enemy in your Presence when( you Shapeshift to an Animal form)?( Modifiers gained this way are lost after 30 seconds or when you next Shapeshift)?|you Shapeshift to an Animal form|Modifiers gained this way are lost after 30 seconds or when you next Shapeshift)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    What a player copies are monster AFFIXES: the game keeps a player-side twin of each copyable monster modifier (97
+    PlayerMonster* mods, 93 with a Monster* twin, all monster-domain prefixes / suffixes, the Rare / Magic pool Headhunter
+    also copies; 0.4.0d's fix "Headhunter ... sharing visual effects from The Flesh Poppet" points to the same buff,
+    MEDIUM-LOW as an inference). No preset boss carries one (checked by RESEARCH74: all three modifier columns (Mods, Mods2,
+    Special_Mods) of all 13 preset bosses' MonsterVarieties rows against the 93 twins; an older monster-table export:
+    their mods are PinnacleAtlasBoss, MonsterNoDrops, the T3 / pinnacle drop and tier mods, MonsterMapBossExtraForms,
+    the stance mods, MonsterIgnoreActorScaleFromStats, ExpeditionUnaffectedByRemnants, "Nothing" and Zarokh's
+    MonsterCannotBeFrozenElectrocuted, all GenerationType 3, none with a player twin; second source: poe2db The_Flesh_Poppet
+    and mobalytics give the text only, nothing on bosses either way; patch notes --history "Flesh Poppet": 0.4.0b, 0.4.0d).
+    The presets' killable adds (the King's Affliction Totem / Mystic Fetish, Atziri's Royal Acolyte) are Normal with no
+    affixes (R26-55). Even if the copy drew from ALL of a monster's mods, none of the bosses' internal mods adds damage
+    (drops, tier, stance speed, Zarokh's immunities: UNVERIFIED for a player, defensive only), so the DPS answer is 0 under
+    either reading. In maps (Rare packs) it would matter; that is outside the boss presets.
+  sources: ["scratch/manager/research/flesh-poppet-boss-mods-r74.md (R74-9)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Uniques/talisman.lua:15-24",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:7005-7007"]
+  test_in_game: "Optional: shapeshift beside a pinnacle boss with The Flesh Poppet: no copied modifier buff should appear."
+  status: proposed
