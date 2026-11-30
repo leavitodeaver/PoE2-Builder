@@ -13,7 +13,7 @@ from typing import Any
 from builder import clock
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
-from builder.search.objective import CLEAR_FIELDS, COST_WARNINGS, EHP_FIELDS_PREFIXES, POINTS_OVER, Objective
+from builder.search.objective import CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, POINTS_OVER, Objective
 
 EPSILON = 1e-6  # smallest score gain worth committing
 PROGRESS_INTERVAL = 1.0
@@ -917,6 +917,9 @@ class Build:
         # (SEARCH29: the equipped Alloy rares' mean-outcome DPS factor, alloys.py; none: no field)
         if (scale := alloy_product(getattr(self, "equipped", None))) != 1.0:
             own[ALLOY_FIELD] = scale
+        # (SEARCH48: a pool that pays no Skill cost, MECHC51's build.cost_pools_replaced: objective.COST_REPLACED)
+        for pool in getattr(self, "cost_pools_replaced", None) or {}:
+            own[COST_REPLACED + pool] = 1
         return {**self.recovery_sources, **self.extra_stats, **self.boss_stats, **own}
 
     def alloy_product(self, skip: str | None = None) -> float:

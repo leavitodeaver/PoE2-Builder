@@ -543,14 +543,31 @@ CLEAR_PARTS = ["AreaOfEffectRadius", "ProjectileCount", "ChainMax", "PierceCount
 CLEAR_FIELDS = [*CLEAR_PARTS, *(f"Minion.{f}" for f in CLEAR_PARTS), "EffectiveMovementSpeedMod"]
 
 
+# (SEARCH48; SEARCHD5's b15 hand-back, the manager 29 Nov ~18:30: what still blocks b15's free-main result) A pool that
+# pays no Skill cost: Pyromantic Pact's "Gain Infernal Flame instead of spending Mana for Skill costs" (MECHC51 sets
+# build.cost_pools_replaced = {pool: why} from the line, recovery.PACT_NO_MANA; Build.added_stats publishes it as
+# COST_REPLACED + pool = 1). Before, nothing read it: every b15 start carried a hard "Skill costs: not enough Mana" and
+# a Mana sustain share for costs Mana never pays. The cost check skips that pool's warnings (COST_REPLACED_FIELDS: its
+# flat and its %-of-unreserved costs, both Skill costs) and sustain skips its share. Infernal Flame's own price (the
+# self-hit at its maximum, recovery.pact_self_hit) is counted where MECHC51 put it, not here.
+COST_REPLACED = "CostPoolReplaced"
+COST_REPLACED_FIELDS = {"Mana": ("ManaCostWarningList", "ManaPercentCostPercentCostWarningList"),
+                        "Life": ("LifeCostWarningList", "LifePercentCostPercentCostWarningList")}
+
+
+def cost_replaced(stats: dict, pool: str) -> bool:
+    """Whether `pool` pays no Skill cost in this build (COST_REPLACED's note)."""
+    return number(stats.get(COST_REPLACED + pool)) > 0
+
+
 def sustain(stats: dict) -> tuple[float, str | None]:
     """The lowest share of a pool's per-second skill cost that recovery covers (1.0 = all), and
-    the pool."""
+    the pool. A pool that pays no Skill cost (cost_replaced) is left out."""
     worst, pool_name = 1.0, None
     back = hit_recovery_rates(stats)
     for pool, (cost_field, recovery_fields) in SUSTAIN_POOLS.items():
         cost = number(stats.get(cost_field))
-        if cost > 0:
+        if cost > 0 and not cost_replaced(stats, pool):
             share = (sum(number(stats.get(f)) for f in recovery_fields) + back[pool]) / cost
             if share < worst:
                 worst, pool_name = share, pool
@@ -862,7 +879,10 @@ class Objective:
             have = number(stats.get(attribute))
             if have < need:
                 found.append((f"{attribute} requirement", (need - have) / max(need, 1.0), True))
+        skipped = {f for pool, fields in COST_REPLACED_FIELDS.items() if cost_replaced(stats, pool) for f in fields}
         for field, pool in COST_WARNINGS.items():
+            if field in skipped:
+                continue  # (SEARCH48: that pool pays no Skill cost, Pyromantic Pact: COST_REPLACED)
             count = cost_short(stats, field)
             if count > 0:
                 found.append((f"Skill costs: not enough {pool}", count, True))
