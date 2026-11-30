@@ -5,16 +5,15 @@
   a seeded line to, what inner.fit_seed_limits fits a pasted build to, and now what bridge.facts makes the "too many gem
   groups" warning from. PoB's own line reads GlobalGemAssignments, refreshed only when its Skills tab redraws: b07's
   result freshly loaded read 10 there while PoB's count after the calculation read 9 (POE2T6151 / 6154).
-- Search.remove_leftover_groups takes out groups with gems but no skill gem (supports left by an item's skill when the
-  item went): they do nothing in the game.
+- (The result's group 14, four supports and no skill gem, is PoB's cached state of the removed Eagle Pillar group:
+  removed="true", written on export so the supports return with the item; not a live group, never counted.)
 
 Fixture: example07_delivered_leftover_supports.txt is SEARCHD5's POE2T6147 b07 result code, delivered "infeasible" on
-PoB's "too many gem groups" (10 of 9). Its export's group 14 holds four supports and no skill gem (PoB's loader drops it).
+PoB's "too many gem groups" (10 of 9).
 """
 from __future__ import annotations
 
 import faulthandler
-import types
 from pathlib import Path
 
 import pytest
@@ -24,37 +23,6 @@ from builder.pob import codes
 
 CODES = Path(__file__).parent / "fixtures" / "codes"
 FIELDS = ["LedgerGemGroupsPoB", "LedgerSkillSlots"]
-
-
-def test_leftover_support_groups_are_taken_out_and_said():
-    from builder.search.inner import Search
-
-    groups = [
-        {"index": 1, "fromItem": False, "gems": [{"name": "Comet", "support": False}, {"name": "Execute III", "support": True}]},
-        {"index": 2, "fromItem": True, "gems": [{"name": "Cast on Critical", "support": False}]},
-        {"index": 3, "fromItem": False, "gems": [{"name": "Rapid Casting II", "support": True},
-                                                 {"name": "Magnified Area II", "support": True}]},
-        {"index": 4, "fromItem": False, "gems": []},  # (an empty group: PoB doesn't count it, left alone)
-        {"index": 5, "fromItem": False, "gems": [{"name": "Arc", "support": False}]},
-        {"index": 6, "fromItem": False, "gems": [{"name": "Clarity I", "support": True}]},
-    ]
-    removed = []
-
-    class Build:
-        def groups(self):
-            return [g for g in groups if g["index"] not in removed]
-
-        def remove_group(self, index):
-            removed.append(index)
-
-    resolved = []
-    search = types.SimpleNamespace(build=Build(), resolve=lambda: resolved.append(True))
-    said = Search.remove_leftover_groups(search)
-    assert removed == [6, 3]  # (last first: each removal shifts the later indices)
-    assert said == "Rapid Casting II, Magnified Area II; Clarity I" and resolved == [True]
-    removed.clear()
-    groups[:] = groups[:2]
-    assert Search.remove_leftover_groups(search) == "" and removed == []
 
 
 @pytest.fixture(scope="module")
