@@ -8008,9 +8008,9 @@ class Assumptions:
         """(MECHC78; models.GLORY_FROM_LIFE's MECHC78 note) {skill: (uses a second, how)} for each non-main skill whose group holds
         a Glory SUPPORT (Zerphi's Infamy, SupportZerphisLegacyPlayer: IsSupport in GrantedEffects; "Supported Skills
         gain a Glory requirement"): the uses that support's Glory pays are the supported skill's uses (glory_uses_capped
-        already charges their press time at that skill's speed), added to the skill's own Glory uses when it is a Glory
-        skill too (Hammer of the Gods: two pools, each paying its own uses; UNVERIFIED: the two requirements may instead
-        add on one pool, 20 + 50, fewer uses). Before, the support's uses went to no skill: a pressed supported skill's
+        already charges their press time at that skill's speed). (MECHC79, R73-11) A supported Glory skill (Hammer of the
+        Gods) is left out here: its one pool (its own requirement + the support's, both generators) is already in its
+        own glory_plan (models.GLORY_SUPPORTED's note); before, the two pools' uses were added (an OVERCOUNT). Before, the support's uses went to no skill: a pressed supported skill's
         damage was held to its own Glory only (MECH121's Boyfist: Hammer of the Gods one use per 505 s against the
         support's one per 7.9 s, whose press time was charged)."""
         found: dict = {}
@@ -8028,6 +8028,8 @@ class Assumptions:
             paid = sum(plan.get(n, (0.0, 0.0))[0] for n in supports)
             for gem in gems:
                 if gem.get("support") or gem["name"] in models.GLORY_FROM_LIFE:
+                    continue
+                if gem["name"] in models.GLORY_SKILLS:  # (MECHC79, R73-11: one pool, already in its own plan)
                     continue
                 own, own_how = found.get(gem["name"]) or out.get(gem["name"]) or (0.0, "")
                 found[gem["name"]] = (own + paid, (f"{own_how}; " if own_how else "") + f"+ {paid:.3f} uses/s from "
@@ -11999,8 +12001,33 @@ class Assumptions:
         except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
             # (MECHC78: the switch survives a feed that fails; POE2T0707 found it lost on Boyfist's settle path)
             feed = {models.GLORY_OFF: off} if off else {}
+        supported = self._glory_supported()  # (MECHC79: models.GLORY_SUPPORTED's note)
+        if supported:
+            feed = {**feed, models.GLORY_SUPPORTED: supported}
         self._glory_feed_cache = (key, feed)
         return feed
+
+    def _glory_supported(self) -> dict:
+        """(MECHC79; models.GLORY_SUPPORTED's note) {skill: (its Glory supports, ...)} from the build's enabled groups:
+        each enabled Glory support (models.GLORY_FROM_LIFE) goes to the group's enabled active skills; {} for a stand-in
+        build with no groups."""
+        groups = getattr(self.build, "groups", None)
+        if not callable(groups):
+            return {}
+        try:
+            listed = groups()
+        except (AttributeError, KeyError, TypeError):
+            return {}
+        found: dict = {}
+        for group in listed or []:
+            if group.get("enabled") is False:
+                continue
+            gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
+            supports = tuple(g["name"] for g in gems if g.get("support") and g["name"] in models.GLORY_FROM_LIFE)
+            for gem in gems if supports else []:
+                if not gem.get("support") and gem["name"] not in models.GLORY_FROM_LIFE:
+                    found[gem["name"]] = tuple(dict.fromkeys((*found.get(gem["name"], ()), *supports)))
+        return found
 
     def glory_presence(self, texts: list[str]) -> dict:
         """(MECHC50) conditions.boss_in_presence for models.glory_plan's "in your Presence" Glory line ({} without one)."""
@@ -12040,8 +12067,13 @@ class Assumptions:
             charged |= set(getattr(objective, "press_choices", None) or {})
             if main_skill is not None and getattr(main_skill, "name", None):
                 charged.add(main_skill.name)
-            found = {g["index"]: n["name"] for g in listed
-                     for n in g.get("gems") or [] if n.get("enabled", True) and n.get("name") in glory_names}
+            found = {}
+            for g in listed:  # (MECHC79: a group's Glory SKILL over its Glory support, whose uses are that skill's since
+                # R73-11's one pool, models.GLORY_SUPPORTED: keyed on the support, the skill's press time went uncharged)
+                here = [n for n in g.get("gems") or [] if n.get("enabled", True) and n.get("name") in glory_names]
+                pick = [n for n in here if not n.get("support")] or here
+                if pick:
+                    found[g["index"]] = pick[-1]["name"]
             if found:
                 for rate in self.build.call("useRates", indices=sorted(found))["rates"]:
                     name, speed = found.get(rate.get("index")), number(rate.get("speed"))

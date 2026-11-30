@@ -22027,6 +22027,17 @@ def _glory_with_rows(events: dict, gains: dict, stats: dict, name: str = "",
 # like upkeep_drop_losers); the main skill is never switched off (glory_main reads it apart).
 GLORY_OFF = "_glory_off"
 
+# (MECHC79; RESEARCH73's R73-11, research/zerphis-infamy-glory-r73.md, MEDIUM-HIGH; an OVERCOUNT before, MECHC78's
+# 90557efd) A Glory SUPPORT (GLORY_FROM_LIFE: Zerphi's Infamy) on a skill that needs Glory of its own (Hammer of the
+# Gods) adds to that skill's requirement: the same stat, active_skill_requires_X_glory (20 + 50 = 70), and Glory is kept
+# per SKILL (KeywordPopups Glory: "Different Skills gain and lose Glory separately"), so one pool fed by both generators
+# pays each use. Its Life share counts Life spent on OTHER skills (gem_stat_descriptions: "equal to {0}% of Life spent on
+# other Skills"): the main skill's Life cost when the supported skill isn't the main. Assumptions.glory_stats puts
+# {supported skill: (its Glory supports, ...)} in the stats under this key (from the build's groups); glory_plan then
+# folds the support into that skill and gives the support no uses of its own. Before: two pools, each paying uses
+# (Boyfist ~0.129 uses/s of Hammer against ~0.092 with one pool).
+GLORY_SUPPORTED = "_glory_supported"
+
 
 def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[Skill] | None = None,
                texts: list[str] | None = None) -> tuple[dict[str, tuple[float, float]], str]:
@@ -22052,9 +22063,15 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
     marked, marked_how = glory_mark_rate(skills or [], stats) if lines["mark"] else (0.0, "")
     glory_kinds = len({s.name for s in skills or [] if s.name in GLORY_SKILLS or s.name in GLORY_FROM_LIFE}) or 1
     off = set(stats.get(GLORY_OFF) or ())  # (MECHC78: GLORY_OFF's note)
+    supported = stats.get(GLORY_SUPPORTED) or {}  # (MECHC79: GLORY_SUPPORTED's note)
+    pooled_in = {sup: skill for skill, sups in supported.items() if skill in GLORY_SKILLS
+                 for sup in sups if sup in GLORY_FROM_LIFE}
     for name in dict.fromkeys(names):
         if name in off and (main is None or main.name != name):
             parts.append(f"{name}: not pressed (switched off), never")
+            continue
+        if name in pooled_in:  # (MECHC79, R73-11: its Glory and its requirement are the supported skill's, one pool)
+            parts.append(f"{name}: its Glory and its requirement go to {pooled_in[name]}'s one pool (R73-11)")
             continue
         banner = name.endswith("Banner")
         extra = []
@@ -22116,6 +22133,21 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             if inc and glory > 0:
                 glory *= max(0.0, 1 + inc / 100)
                 extra.append(f"{inc:+g}% Glory generation")
+            for sup in (s for s in supported.get(name, ()) if s in GLORY_FROM_LIFE):  # (MECHC79: GLORY_SUPPORTED's note)
+                sup_cost, sup_share = GLORY_FROM_LIFE[sup]
+                cost += sup_cost
+                if sup in off:
+                    extra.append(f"{sup}: +{sup_cost} Glory a use (the support stays socketed), its Life Glory switched off")
+                    continue
+                own_life = main is not None and main.name == name
+                life = 0.0 if own_life else number(stats.get("LifePerSecondCost"))
+                glory += sup_share * life
+                if life > 0:
+                    gain_events += number(stats.get("Speed"))  # (a gain at each of the main skill's Life-paid uses)
+                extra.append(f"{sup}: +{sup_cost} Glory a use and {sup_share:.0%} of "
+                             + (f"{life:.0f} Life spent/s by the main skill" if not own_life else
+                                "Life spent on OTHER skills (its own cost left out; the side skills' Life costs not read: 0)")
+                             + " into the same pool (R73-11, MEDIUM-HIGH)")
         elif name in GLORY_FROM_LIFE:
             cost, share = GLORY_FROM_LIFE[name]
             glory = share * number(stats.get("LifePerSecondCost"))

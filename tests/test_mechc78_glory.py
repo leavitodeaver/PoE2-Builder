@@ -88,7 +88,7 @@ def test_the_switch_survives_a_glory_feed_that_fails(monkeypatch):
 
 def test_a_glory_supports_uses_go_to_the_skill_it_supports(monkeypatch):
     """Zerphi's Infamy (a support) pays uses of the skill in its group: Boyfist's Hammer of the Gods gets its own
-    Glory's uses plus the support's (before, the support's went to no skill while their press time was charged); a
+    Glory's uses plus the support's (MECHC79: no longer; one pool in its own glory_plan) (before, the support's went to no skill while their press time was charged); a
     non-Glory skill it supports gets the support's alone; the main group is left to usage.py."""
     zerphi = "Zerphi's Infamy"
 
@@ -103,6 +103,6 @@ def test_a_glory_supports_uses_go_to_the_skill_it_supports(monkeypatch):
     monkeypatch.setattr(Assumptions, "glory_stats", lambda self, st, main: st)
     monkeypatch.setattr(models, "glory_plan", lambda names, *more: ({n: (0.125, 42.5) for n in names}, "life"))
     found = a._glory_support_caps({HAMMER: (0.002, "stuns")}, [], {}, None, [])
-    assert found[HAMMER][0] == pytest.approx(0.127) and "Zerphi's Infamy" in found[HAMMER][1]
+    assert HAMMER not in found  # (MECHC79, R73-11: a Glory skill's one pool is in its own plan; tests/test_mechc79_glory_pool.py)
     assert found["Leap Slam"][0] == pytest.approx(0.125)
     assert "Boneshatter" not in found
