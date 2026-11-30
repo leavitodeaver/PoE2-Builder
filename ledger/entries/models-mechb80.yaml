@@ -7,26 +7,31 @@
   model: multi_set
   stats: ["cascade_aftershock_spacing_area_%_override", "cascade_aftershock_angle_offset_override"]
   skill: [Stampede]
-  confidence: LOW
+  confidence: MEDIUM-LOW
   notes: >-
     MECHB80 (MECHB78's ranked list: Stampede in 6 of NINJA1's 305 saved builds). StampedePlayer's three damaging sets
     (game 26650308 GrantedEffectStatSets 7539-7541; PoB act_str.lua "Footsteps" / "Slam" / "Explosion"): a footstep's
     impact (1.2 m), the Slam (3.2 m) and each Jagged Ground patch's explosion (statset_2.csd: "Explodes Jagged Ground
     within {secondary} metre radius of Slam and each patch of Jagged Ground exploded"; table label "Jagged Ground
     explosion radius" = the secondary radius). PoB scores one set a group (the search keeps the Slam, probe POE2T0620).
-    The model counts the Slam + the footstep impacts and patch explosions within reach of the boss: footsteps 1 m apart,
-    the last 1 m from the boss's edge (both LOW: no file, no measurement; three videos searched, MECHB80's report), rows
-    0.7 / 1.5 m and 0.5 / 2.0 m, the primary-radius explosion and a charge with no run-up. cascade_aftershock_spacing_
+    The model counts the Slam + the footstep impacts and patch explosions within reach of the boss. MECHB81 (RESEARCH73
+    R73-1 / R73-2, replacing MECHB80's 1 m LOW flats): footsteps ~2.33 m apart (the stride timeline stampede.atl, 2
+    steps per 0.666 s, at charge speed 70 = 7.0 m/s; MEDIUM-LOW, rows 2.0 / 3.0 m), the last one's gap from the boss's
+    edge uniform over a step (the charge stops on collision), so r / s expected within r; the explosion damages
+    "enemies standing on" a patch (the gem's words): the patch radius (1.2 m base) is the headline, the 3.2 m chain
+    (set-off) reach a row; rows also for the closing leap starting 2.5 m short (LOW) and no run-up. cascade_aftershock_spacing_
     area_%_override 105 / cascade_aftershock_angle_offset_override 30 sit on the Slam set and only place CASCADE
     Aftershocks (Tectonic Slams' and Mountain Splitter's: the only cascade sources, gem-gem41-cascade-aftershock-offset's
     check of every "cascade_aftershock" stat in every game table) around it: inside Mountain Splitter's LOW one-of-three,
     no number moves (Tectonic Slams' Aftershock is an uncounted part). A Stampede socketed in Hollow Form is its
-    group's calculated skill, so its images' uses get the same count (UNVERIFIED that an image's footsteps act as
-    yours). Probe POE2T0621: 871b4b3d86 175,710.22 -> 279,200.82 (x1.589); 323b5e0cbc 2,448,279.27 -> 3,956,260.32.
+    group's calculated skill, so its images' uses get the same count (R73-2, MEDIUM-LOW: no Hollow Form set carries
+    cannot_create_jagged_ground, which only Shockwave Totem's sets do). Probe POE2T0621 (MECHB80's 1 m flats):
+    871b4b3d86 175,710.22 -> 279,200.82 (x1.589); 323b5e0cbc 2,448,279.27 -> 3,956,260.32; MECHB81's geometry: see its
+    commit.
   sources: ["builder/search/models.py (STAMPEDE, stampede_counts, stampede_model, MULTI_SET_SKILLS)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (StampedePlayer)",
             "data/game-26650308 (GrantedEffectStatSets 7539-7541; statdescriptions stampede/statset_0-2.csd)"]
-  test_in_game: "Charge Stampede into a pinnacle boss from ~4 m: how many footstep impacts and patch explosions hit it, and how far apart the footsteps fall."
+  test_in_game: "R73-1's test: charge across open ground and count the patches (spacing, with and without movement speed); charge a large enemy from ~8 m and see whether the leap starts short; slam with a patch 2-3 m from an enemy not standing on it."
   status: proposed
 
 - id: model-mechb80-falling-blade

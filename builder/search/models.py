@@ -28715,8 +28715,9 @@ MULTI_SET_WHY = {
                   "MEDIUM (R60-1: forum 3656373, an explosion after each projectile 'whether it be a hit, or a miss'; "
                   "PoB's own per-set numbers)"),
     "Stampede": ("the charge's footstep impacts and patch explosions counted only where they reach the boss",
-                 "LOW (the footstep spacing and where the last one falls: no file, no measurement; the sets' radii "
-                 "and damage PoB's)")}
+                 "MEDIUM-LOW (RESEARCH73 R73-1 / R73-2: footsteps ~2.33 m apart from the game's own stride timeline "
+                 "and charge speed, the last one's gap from the boss uniform over a step, the explosion's damage on "
+                 "the patch itself; the sets' radii and damage PoB's)")}
 # (R60-1) what moves a set's later hit off the boss the first one struck: {skill: test on a set's PoB row}
 MULTI_SET_MOVED = {"Bonestorm": bonestorm_flight_moves}
 
@@ -28734,53 +28735,77 @@ MULTI_SET_MOVED = {"Bonestorm": bonestorm_flight_moves}
 # along the charge into the boss, the last one where the leap starts. The patches explode as a chain (each within 3.2 m
 # of the Slam or of an exploded patch), so a whole trail explodes at its own Slam; the patches that hit the boss are
 # those within the explosion radius + the boss's hit radius of its centre, and the footstep impacts that hit it those
-# within the footstep radius + the hit radius. With the last footstep STAMPEDE_GAP beyond the boss's edge and the
-# footsteps STAMPEDE_STEP apart, n(R) = floor((R - gap) / step) + 1 (0 when R < gap): the boss's size cancels out.
-# Neither the footstep spacing nor the gap is in any file or measured (video: three clips searched, LANE_RULES 'Video
-# clips', MECHB80's report: the patches can't be told apart), so both are LOW flats named to the manager, with rows.
-# The charge must run at least the explosion radius into the boss (a player who takes Stampede charges in from range:
-# the play guide row); exploded patches are spent (no patch explodes twice, LOW-MEDIUM). cascade_aftershock_spacing_
-# area_%_override (105) only places Mountain Splitter / Tectonic Slams' cascade Aftershocks around the Slam (GEM41's
-# check: cascade Aftershocks come from those two only), inside Mountain Splitter's LOW one-of-three: no number here.
-# The explosion's radius is taken as the secondary one (PoB's AreaOfEffectRadiusSecondary, 3.2 m base: the game's own
-# label for it, MEDIUM); the row, the set's primary radius (1.2 m base, PoB's AreaOfEffectRadius for the set). Probe
-# POE2T0620 (scratch/mechb80/probe_stampede.py): the search keeps the Slam set (871b4b3d86: Slam 138,298 a hit, Footsteps
-# 45,559, Explosion 12,394; radii 1.3 / 3.6 / 1.3 m, secondary 3.6 m). A Stampede socketed in Hollow Form is PoB's
-# calculated skill of its group (323b5e0cbc), so its Hollow Form images' uses get the same more: each image taken to
-# charge, leave its patches and Slam as you do ("Images use the socketed Attack"; UNVERIFIED that an image's footsteps
-# and patches act as yours, inside the LOW counts).
+# within the footstep radius + the hit radius: counted from the boss's edge, so the boss's size cancels out. Probe
+# POE2T0620 (scratch/mechb80/probe_stampede.py): the search keeps the Slam set (871b4b3d86: Slam 138,298 a hit,
+# Footsteps 45,559, Explosion 12,394; radii 1.3 / 3.6 / 1.3 m, secondary 3.6 m).
+# (MECHB81, RESEARCH73 R73-1 / R73-2, superseding MECHB80's 1 m LOW flats) The spacing: Stampede's stride timeline
+# (metadata/characters/timelines/shield_charge/stampede.atl: 2 footstep + stomp events per 0.666 s loop) at its charge
+# speed (shield_charge_base_movement_speed 70 = 7.0 m/s, the unit checked against the player's base_speed 37 = 3.7 m/s
+# by R66-1's video) puts the footsteps ~2.33 m apart (MEDIUM-LOW; rows 2.0 / 3.0 m: 3.0 if the stride doesn't speed up
+# with movement speed); movement speed scales the run and the use speed alike ("Run speed is affected by movement speed
+# modifiers"; "the use speed of this Skill is affected by movement speed"), so it cancels. The gap: the charge stops
+# where you collide with the boss (GGG forum 3785990), and where the last step falls before that depends on the
+# stride's phase, so the gap is uniform from 0 to one step: the expected number of footsteps within r of the boss's
+# edge is then exactly r / s, a fraction, for any r (STAMPEDE_SHORT row, LOW: the closing leap's own forward move
+# (~264 units, ~2.5 m) starting it short of the boss: max(0, r - 2.5) / s). The explosion: "causes all nearby patches
+# of Jagged Ground to explode, damaging enemies STANDING ON THEM" (the gem's own words; the Explosion set keeps the
+# footstep set's 1.2 m radius, ignoring only the duration and display stats), so its damage area is the patch (PoB's
+# AreaOfEffectRadius for the set, 1.2 m base: the headline); 3.2 m is the chain (set-off) reach ("Explodes Jagged Ground
+# within 3.2 metre radius of Slam and each patch of Jagged Ground exploded"), kept as a row (MECHB80's reading), since
+# its table label calls it "explosion radius". The patches ~2.33 m apart all chain within 3.2 m, so the whole trail goes
+# off at its Slam; exploded patches are spent (LOW-MEDIUM).
+# Hollow Form (R73-2): nothing stops an image making Jagged Ground (checked, MECHB81, 26650308: every Stats id holding
+# "jagged" (16); cannot_create_jagged_ground (20421) sits only in ShockwaveTotemPlayer / ShockwaveTotemQuakePlayer's
+# ImplicitStats across GrantedEffectStatSets and in no Mod; MetaHollowFormPlayer / SupportHollowFormPlayer carry none
+# of the 16 (their stats: is_mantra_illusion_skill, cannot_consume_power_frenzy_endurance_charges, the illusion's -15%
+# damage / -30% attack speed, ...); second source RESEARCH73 R73-2 on poe2db), so a Stampede socketed in Hollow Form is PoB's calculated skill of its group and each
+# image's use gets the same r / s count (MEDIUM-LOW): an image spawns within 6 m of the target and runs at most that far,
+# usually a step or more; the row "a charge started next to the boss" (no run-up: the Slam alone) is the image that
+# spawns adjacent.
 STAMPEDE = "Stampede"
-STAMPEDE_STEP = 1.0  # m between footsteps, LOW (unmeasured; rows 0.7 / 1.5)
-STAMPEDE_STEP_ROWS = (0.7, 1.5)
-STAMPEDE_GAP = 1.0  # m from the boss's edge to the last footstep (the leap's start), LOW (rows 0.5 / 2.0)
-STAMPEDE_GAP_ROWS = (0.5, 2.0)
-STAMPEDE_BASE = {"Footsteps": 1.2, "Explosion": 3.2}  # m: the game's base radii, when PoB's set gives none
+STAMPEDE_STEP = 2.33  # m between footsteps (R73-1: 7.0 m/s x 0.333 s a step), MEDIUM-LOW (rows 2.0 / 3.0)
+STAMPEDE_STEP_ROWS = (2.0, 3.0)
+STAMPEDE_SHORT = 2.5  # m: the LOW row where the closing leap starts short of the boss (its end move ~264 units)
+STAMPEDE_BASE = {"Footsteps": 1.2, "Explosion": 1.2, "Reach": 3.2}  # m: the game's base radii, when PoB's set gives none
 
 
-def stampede_hits(radius: float, step: float = STAMPEDE_STEP, gap: float = STAMPEDE_GAP) -> int:
-    """How many footsteps of a charge into the boss lie within `radius` (m) beyond its edge (see above)."""
-    if radius < gap or step <= 0:
-        return 0
-    return int(math.floor((radius - gap) / step + 1e-9)) + 1
+def stampede_hits(radius: float, step: float = STAMPEDE_STEP, short: float = 0.0) -> float:
+    """The expected number of a charge's footsteps within `radius` (m) of the boss's edge: the last footstep's gap
+    from the edge uniform over one step (R73-1), so radius / step; `short` the closing leap's start short of the
+    boss (the LOW row)."""
+    if step <= 0:
+        return 0.0
+    return max(0.0, radius - short) / step
 
 
-def stampede_counts(sets: list[dict], step: float = STAMPEDE_STEP) -> tuple[dict[str, float], str]:
-    """{set label: hits on the boss a use} for Stampede's sets, from their PoB radii (with the build's area lines)."""
+def stampede_radii(sets: list[dict]) -> tuple[float, float, float]:
+    """(footstep impact, patch explosion, chain reach) radii in m from PoB's sets (with the build's area lines)."""
     by = {s.get("label"): s for s in sets}
     foot = number((by.get("Footsteps") or {}).get("AreaOfEffectRadius")) / 10 or STAMPEDE_BASE["Footsteps"]
     blast_set = by.get("Explosion") or {}
-    blast = (number(blast_set.get("AreaOfEffectRadiusSecondary")) or number(blast_set.get("AreaOfEffectRadius"))) / 10 \
-        or STAMPEDE_BASE["Explosion"]
-    counts = {"Slam": 1.0, "Footsteps": float(stampede_hits(foot, step)), "Explosion": float(stampede_hits(blast, step))}
-    how = (f"footsteps {step:g} m apart (LOW), the last {STAMPEDE_GAP:g} m from the boss's edge (LOW): "
-           f"{counts['Footsteps']:g} footstep impact(s) within their {foot:.2f} m and {counts['Explosion']:g} patch "
-           f"explosion(s) within their {blast:.2f} m reach the boss")
+    blast = number(blast_set.get("AreaOfEffectRadius")) / 10 or foot or STAMPEDE_BASE["Explosion"]
+    reach = number(blast_set.get("AreaOfEffectRadiusSecondary")) / 10 or STAMPEDE_BASE["Reach"]
+    return foot, blast, reach
+
+
+def stampede_counts(sets: list[dict], step: float = STAMPEDE_STEP, short: float = 0.0,
+                    wide: bool = False) -> tuple[dict[str, float], str]:
+    """{set label: expected hits on the boss a use} for Stampede's sets (see above); `wide`: the explosion's damage
+    over the chain reach (the row) instead of the patch."""
+    foot, blast, reach = stampede_radii(sets)
+    area = reach if wide else blast
+    counts = {"Slam": 1.0, "Footsteps": stampede_hits(foot, step, short), "Explosion": stampede_hits(area, step, short)}
+    how = (f"footsteps {step:g} m apart (MEDIUM-LOW, R73-1), the last one's gap from the boss's edge uniform over a "
+           f"step: {counts['Footsteps']:.2f} footstep impact(s) within their {foot:.2f} m and {counts['Explosion']:.2f} "
+           f"patch explosion(s) within the {'chain reach' if wide else 'patch'} {area:.2f} m reach the boss a use "
+           f"(the {reach:.2f} m chain reach sets off the whole trail)")
     return counts, how
 
 
 def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float]) -> tuple[list[dict], list[dict]]:
     """(MECHB80) multi_set_model's Stampede: a DPS "more" of the Slam + the footstep impacts and patch explosions that
-    reach the boss (stampede_counts) over the one set PoB scored; rows for the spacing, the gap and the explosion radius."""
+    reach the boss (stampede_counts) over the one set PoB scored; rows for the spacing, the explosion's area, a leap
+    starting short and no run-up."""
     if dps.get(scored or "", 0) <= 0:
         return [], []
 
@@ -28791,26 +28816,19 @@ def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float]) 
     if abs(more - 1) < 1e-9:
         return [], []
     rows = [f"footsteps {step:g} m apart x{factor(stampede_counts(sets, step)[0]):.3f}" for step in STAMPEDE_STEP_ROWS]
-    by = {x.get("label"): x for x in sets}
-    for gap in STAMPEDE_GAP_ROWS:
-        foot = number((by.get("Footsteps") or {}).get("AreaOfEffectRadius")) / 10 or STAMPEDE_BASE["Footsteps"]
-        blast = (number((by.get("Explosion") or {}).get("AreaOfEffectRadiusSecondary"))
-                 or number((by.get("Explosion") or {}).get("AreaOfEffectRadius"))) / 10 or STAMPEDE_BASE["Explosion"]
-        alt = dict(counts, Footsteps=float(stampede_hits(foot, gap=gap)), Explosion=float(stampede_hits(blast, gap=gap)))
-        rows.append(f"the last footstep {gap:g} m off the boss x{factor(alt):.3f}")
-    small = number((by.get("Explosion") or {}).get("AreaOfEffectRadius")) / 10 or 1.2
-    rows.append(f"the explosion at the set's primary {small:.2f} m radius "
-                f"x{factor(dict(counts, Explosion=float(stampede_hits(small)))):.3f}")
-    rows.append("a charge started next to the boss (no run-up: the Slam and at most one footstep) x"
-                f"{factor(dict(counts, Footsteps=min(1.0, counts['Footsteps']), Explosion=min(1.0, counts['Explosion']))):.3f}")
-    parts = " + ".join(f"{counts[k]:g} x {k} {dps.get(k, 0.0):,.0f}" for k in MULTI_SET_SKILLS[STAMPEDE])
+    rows.append(f"the explosion over the {stampede_radii(sets)[2]:.2f} m chain reach (MECHB80's reading) "
+                f"x{factor(stampede_counts(sets, wide=True)[0]):.3f}")
+    rows.append(f"the closing leap starting {STAMPEDE_SHORT:g} m short of the boss (LOW) "
+                f"x{factor(stampede_counts(sets, short=STAMPEDE_SHORT)[0]):.3f}")
+    rows.append(f"a charge started next to the boss (no run-up: the Slam alone) x{factor({'Slam': 1.0}):.3f}")
+    parts = " + ".join(f"{counts[k]:.2f} x {k} {dps.get(k, 0.0):,.0f}" for k in MULTI_SET_SKILLS[STAMPEDE])
     return [raw_mod("DPS", "MORE", 100 * (more - 1), STAMPEDE)], [{
         "label": f"{STAMPEDE}: one use performs its Slam, footsteps and patch explosions*", "value": f"x{more:.3f}",
         "basis": f"PoB scores the {scored} alone ({dps[scored]:,.0f} DPS); each use charges, leaving a patch of Jagged "
                  f"Ground at every footstep, then Slams and explodes the patches ({parts} DPS, each set calculated by "
                  f"PoB): {how}. Rows: {'; '.join(rows)}",
-        "play": "Charge into the boss from a few metres away (at least the patches' explosion reach) so the footsteps "
-                "and their patches land under it (without a run-up: the Slam alone, about PoB's number)",
+        "play": "Charge into the boss from several metres away (two steps or more, ~5 m) so the last footsteps and "
+                "their patches land under it (without a run-up: the Slam alone, about PoB's number)",
         "confidence": MULTI_SET_WHY[STAMPEDE][1]}]
 
 
