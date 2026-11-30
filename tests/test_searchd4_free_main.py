@@ -89,6 +89,20 @@ def test_the_result_says_when_the_main_skill_changed_with_both_numbers():
     assert main_change_note(BuildRequest(**FREE), seed, {**final, "skeleton": {"main_skill": "Detonate Dead"}}) is None
 
 
+def test_a_main_change_at_lower_dps_says_the_code_missed_a_requirement():
+    """(SEARCHD6; SEARCHD5's b15, POE2T6145: the note said "the one that does the most damage" beside -99%)"""
+    seed = {"skeleton": {"main_skill": "Cast on Elemental Ailment"}, "dps": 32_807_641.0,
+            "deficits": [{"label": "Skill costs: not enough Mana", "hard": True, "amount": 1.0}]}
+    final = {"skeleton": {"main_skill": "Ember Fusillade"}, "dps": 210_810.0, "deficits": []}
+    note = main_change_note(BuildRequest(**FREE), seed, final)
+    print(note)
+    assert "-99%" in note and "most damage" not in note
+    assert "misses the request's requirements (Skill costs: not enough Mana (a game limit))" in note
+    assert "Name a main skill to keep Cast on Elemental Ailment" in note
+    note = main_change_note(BuildRequest(**FREE), {**seed, "deficits": []}, final)
+    assert "ranks lower on the request's requirements and goal together" in note and "most damage" not in note
+
+
 @pytest.fixture(scope="module")
 def engine():
     from builder.data import GameData

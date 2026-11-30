@@ -1086,9 +1086,18 @@ def main_change_note(request: Any, seed: dict, final: dict) -> str | None:
         return None
     before, after = number(seed["dps"]), number(final["dps"])
     change = f", {(after / before - 1) * 100:+,.0f}%" if before > 0 else ""
-    return (f"Main skill: {chosen} instead of the saved {saved} ({after:,.0f} DPS against {before:,.0f} for your code "
-            f"on {saved}, scored here{change}). No main skill was named, so the search chose the one that does the "
-            "most damage within the request; name a main skill to keep it.")
+    head = (f"Main skill: {chosen} instead of the saved {saved} ({after:,.0f} DPS against {before:,.0f} for your code "
+            f"on {saved}, scored here{change}).")
+    if after >= before:
+        return (f"{head} No main skill was named, so the search chose the one that does the most damage within the "
+                "request; name a main skill to keep it.")
+    # (SEARCHD6; SEARCHD5's b15, POE2T6145: "-99%" beside "the one that does the most damage") lower DPS: the code as given
+    # missed the request's requirements, which rank first (replaced_seed_note says how)
+    missed = short_text(seed.get("deficits") or [])
+    why = (f"your code on {saved} misses the request's requirements ({missed}), and a build that misses less ranks first, "
+           "even at lower DPS" if missed != "none" else
+           f"your code on {saved} ranks lower on the request's requirements and goal together")
+    return (f"{head} No main skill was named; {why}, so {chosen} is delivered. Name a main skill to keep {saved}.")
 
 
 def replaced_seed_note(seed: dict, final: dict) -> str:
