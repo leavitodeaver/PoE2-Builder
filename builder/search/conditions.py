@@ -11980,14 +11980,40 @@ class Conditions:
                 if rate > 0:
                     shocks += rate
                     parts.append(f"{other.get('name')} {rate:.3g} Shocks/s")
-            up = models.galvanic_orb_uptime(1.0 / cast, shocks)
             crit = min(max(number(orb.get("CritChance")), 0.0), 100.0) / 100.0
-            row["hits"] = bolts * up
-            row["crits"] = row["hits"] * crit
-            row["how"] = (f"Galvanic Field's Orb {row['hits']:.2f} hits/s ({bolts:.2f} bolts/s, PoB's HitSpeed, x attached "
-                          f"{up:.0%} of the fight: a {1 / cast:.2f} s cast, then the first Shock ("
-                          + ("; ".join(parts) if parts else "nothing else Shocks the boss: no Orb")
-                          + f"), then 6 s; {crit:.0%} critical; MEDIUM)")
+            row["_galvanic"] = (bolts, cast, shocks, parts, crit)  # (MECHC80: _side_galvanic_wave adds Repulsion Wave's)
+            self._galvanic_row(row)
+
+    @staticmethod
+    def _galvanic_row(row: dict) -> None:
+        """(MECHC48 / MECHC80) a side Galvanic Field row's hits, crits and how from its row["_galvanic"] parts."""
+        bolts, cast, shocks, parts, crit = row["_galvanic"]
+        up = models.galvanic_orb_uptime(1.0 / cast, shocks)
+        row["hits"] = bolts * up
+        row["crits"] = row["hits"] * crit
+        row["how"] = (f"Galvanic Field's Orb {row['hits']:.2f} hits/s ({bolts:.2f} bolts/s, PoB's HitSpeed, x attached "
+                      f"{up:.0%} of the fight: a {1 / cast:.2f} s cast, then the first Shock ("
+                      + ("; ".join(parts) if parts else "nothing else Shocks the boss: no Orb")
+                      + f"), then 6 s; {crit:.0%} critical; MEDIUM)")
+
+    def _side_galvanic_wave(self, rows: list[dict], stats: dict) -> None:
+        """(MECHC80; MECH122's routed item, an UNDERCOUNT, tiny) Repulsion Wave's own Shocks (repulsion_wave_shock: no
+        useRates row rates the wave, so _side_galvanic's loop never saw them) join a side Galvanic Field's Shocks for its
+        Orb's attached share. Run after build.side_rows is published (repulsion_waves counts the hits on the boss from
+        it), one pass: the Orb's own bolts in those hits are the pre-wave count (MEDIUM)."""
+        galvanic = [r for r in rows if r.get("_galvanic")]
+        if not galvanic or self.main_skill == REPULSION_WAVE:
+            return
+        wave = self._repulsion_wave_shock(stats, [])
+        if wave is None:
+            return
+        rate = wave[1] * wave[2]
+        if rate <= 0:
+            return
+        for row in galvanic:
+            bolts, cast, shocks, parts, crit = row["_galvanic"]
+            row["_galvanic"] = (bolts, cast, shocks + rate, [*parts, f"{REPULSION_WAVE} {rate:.3g} Shocks/s (MECH122)"], crit)
+            self._galvanic_row(row)
 
     def _hits_per_use(self) -> tuple[float, str]:
         """(MECHC44) (hits on the boss a use, how) for a HITS_A_USE main skill: Twister's twister-count headline
@@ -13719,6 +13745,7 @@ class Conditions:
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], group_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
+        self._side_galvanic_wave(stats["_side_rows"], stats)  # (MECHC80: Repulsion Wave's Shocks, MECH122)
         # (MECH105 / MECH106: the Maim support on the main skill and on the side Attacks, MAIM_STAT's note)
         if maimed := self._support_maim(stats, main_types, texts, stats["_side_rows"]):
             stats["_debuff_extra"]["conditionEnemyMaimed"] = maimed
