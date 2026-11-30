@@ -101,10 +101,18 @@ def _cancel(spool: Path, rid: str) -> None:
         pass
 
 
+QUEUE_FALLBACK_MINUTES = 35   # (the queue's POE2_PLAIN_RUN_MAX: a plain PoE2 test may book 35 minutes since 28 Nov 12:34)
+
+
 def _booking(argv: list[str], job: str, minutes: int, what: str, gate: bool, cwd: Path) -> Result:
     if os.environ.get("POE2_PROBE_NO_BOOKING"):  # (the server's own tests: never a real booking)
         return Result(None, "", "booking refused (POE2_PROBE_NO_BOOKING)")
-    command = [sys.executable, str(cwd / "tools" / "pc_queue.py"), "run", job, "test", str(minutes), f"PoE2 {what}"]
+    # (QSOLVE1, 29 Nov: a probe's minutes are sized for the probe server, an idle engine. In the queue the run shares the PC and
+    # is stopped at twice its booked minutes plus 3 of running time, so the same small booking stopped working runs: POE2T6111 at
+    # 82 % of its tests, POE2T6121 twice. A booking is only a ceiling (the run frees its place when it ends), so the fall-back
+    # books the queue's plain-test ceiling.)
+    booked = max(int(minutes), QUEUE_FALLBACK_MINUTES)
+    command = [sys.executable, str(cwd / "tools" / "pc_queue.py"), "run", job, "test", str(booked), f"PoE2 {what}"]
     if gate:
         command.append("--gate")
     command += ["--no-gpu", "--", *argv]

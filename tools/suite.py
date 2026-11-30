@@ -14,16 +14,16 @@ exits 0 only when that line has passes and no failure or error.
   --part 1     tests/test_engine_models.py
   --part 2     test_engine_items, test_radius_jewels, test_replay
   --part 3     the rest
-  --part 12    parts 1 and 2 together (with --part 3, the whole suite in two bookings: see "the 25-minute limit")
+  --part 12    parts 1 and 2 together (with --part 3, the whole suite in two bookings: see "The booking")
   -- targets   any pytest targets instead of a part (a lane's own test files)
 
 Booking: 3 workers or more is booked --gate (8 GB, two of PoE2's four test places); 2 workers or fewer a plain place
 (4 GB). See PERF22's report for the measurements behind the default.
 
-The 25-minute limit: the queue stops a 20-minute booking at 43 minutes of running, but at 25 (its minutes plus 5) if
-a measuring window opens while it runs past that. The whole suite on 4 workers ran 18-21 min (PERF22); on a slower
-day, if a window stops it, run the two halves: `--part 12` (~12 min, test_engine_models bounds it) and `--part 3`
-(~16 min, test_legality bounds it).
+The booking (QSOLVE1, 29 Nov): --minutes defaults to 35, the queue's ceiling for a plain PoE2 test since 28 Nov 12:34. A booking
+is only a ceiling: the run frees its place when it ends, and the queue stops it at twice its minutes plus 3 of RUNNING time
+(pauses don't count). Since 28 Nov 13:52 a PoE2 run is paused, not stopped, by a measuring window (POE2_NO_WINDOW_STOP). The
+whole suite on 4 workers ran 18-21 min (PERF22); `--part 12` (~12 min) and `--part 3` (~16 min) split it in two.
 
 `compare` checks two runs gave the same result for every test: the same test ids, each passed / skipped (with its
 reason) / failed / error alike. It prints the differences and exits 1 if there are any.
@@ -157,7 +157,7 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--part", default="all", choices=sorted(PARTS))
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     parser.add_argument("--replay", action="store_true", help="replayed PoB answers (POE2_REPLAY_POB=1); default real PoB")
-    parser.add_argument("--minutes", type=int, default=20, help="the booking's minutes (20 at most; stopped at x2+3)")
+    parser.add_argument("--minutes", type=int, default=35, help="the booking's minutes (35 at most; a ceiling only: stopped at x2+3 of RUNNING time)")
     parser.add_argument("--gate", action="store_true", help="book 8 GB even below %d workers" % GATE_FROM)
     args = parser.parse_args(argv)
     workers = max(1, min(MAX_WORKERS, args.workers))
