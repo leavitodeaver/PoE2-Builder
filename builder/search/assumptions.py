@@ -9669,8 +9669,9 @@ class Assumptions:
             warcries, warcry_how = events.get("Warcry", (0.0, ""))
             if "Warcry" in main_types and warcries > 0:  # (MECHC74: MAIN_HIT_TAGS, the main skill's own Warcries)
                 warcry_main = min(1.0, number(stats.get("Speed")) * main_share / warcries)
-        heavy, heavy_how = models.heavy_stun_rate(stats) if has(recovery.HEAVY_STUN_UNIQUE) else (0.0, "")
-        heavy_main = 1.0 - models.stun_landed_by_others(stats) if heavy > 0 else 0.0  # (MECHC74: MAIN_HIT_TAGS)
+        stun_stats = models.own_stun_cut(stats, main)  # (MECHC76: MECH120's rule, OWN_STUN_CUT)
+        heavy, heavy_how = models.heavy_stun_rate(stun_stats) if has(recovery.HEAVY_STUN_UNIQUE) else (0.0, "")
+        heavy_main = 1.0 - models.stun_landed_by_others(stun_stats) if heavy > 0 else 0.0  # (MECHC74: MAIN_HIT_TAGS)
         recovery.event_income(income, stats, texts, warcries=warcries, warcry_how=warcry_how, heavy_stuns=heavy,
                               heavy_how=heavy_how, hits=hits, warcry_main=warcry_main, heavy_main=heavy_main)
         guard_rows += self.cull_income(income, stats, present)  # (MECHC62: recovery.CULL_STATS' note)
@@ -10632,12 +10633,18 @@ class Assumptions:
                 out[key] = flow.get(kind) or (0.0, f"no skill of the build consumes {kind} Charges (or none are made)")
         present = {s["name"]: s for s in skills if not s.get("disabled")}
         main_skill = models.Skill.of(present[main]) if main in present else None
+        main_shares: dict[str, float] = {}  # (MECHC76: recovery.MAIN_HIT_TAGS, for spent_income's `main`)
         if has(recovery.GLORY_SPENT):
             names = [n for n in present if n in models.GLORY_SKILLS or n in models.GLORY_FROM_LIFE]
             glory_texts = [line["text"] for line in build.call("sourceLines")["lines"]]
-            out["glory"] = (models.glory_spent(names, {**self.glory_stats(stats, main_skill), **self.glory_presence(glory_texts)},
-                                               main_skill, [models.Skill.of(s) for s in present.values()], glory_texts)
-                            if names else (0.0, "no Glory skill"))
+            if names:
+                glory_in = {**self.glory_stats(stats, main_skill), **self.glory_presence(glory_texts)}
+                found = [models.Skill.of(s) for s in present.values()]
+                out["glory"] = models.glory_spent(names, glory_in, main_skill, found, glory_texts)
+                main_shares["glory"] = models.glory_main_share(names, glory_in, main_skill, found, glory_texts,
+                                                               out["glory"][0])
+            else:
+                out["glory"] = (0.0, "no Glory skill")
         groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
         # (MECHC52: its USES pay the costs, not its hits: hits=False, as a hit-only cut (Hailstorm's bolts, Volcano's
         # eruptions) leaves the uses; a use cut (Temper Weapon's channel, Divinity's held uses) not read here: the costs a
@@ -10716,7 +10723,7 @@ class Assumptions:
             uses, parts = typed_uses({"Offering"})
             out["offerings"] = (uses, "; ".join(parts) or "no Offering skill in the build")
         if has(recovery.COMBO_SPENT):
-            rules, usage, total, parts = usage_rules(build), None, 0.0, []
+            rules, usage, total, parts, moving = usage_rules(build), None, 0.0, [], 0.0
             for name in present:
                 for need in requirements(name, rules[name]) if rules.get(name) else []:
                     if need.kind != "combo":
@@ -10730,9 +10737,20 @@ class Assumptions:
                     if found:
                         total += found[0]
                         parts.append(f"{name} {found[0]:.3f}/s ({need.amount:g} Combo from {found[2]} a use)")
+                        # (MECHC76: recovery.MAIN_HIT_TAGS, the rotation's part that moves with the main skill)
+                        cut = 1.0 - number(usage.finality_share()[0])
+                        moving += found[0] * models.combo_main_share(name, str(found[2]), main,
+                                                                     found[1] / cut if cut > 0 else 0.0)
                     else:
                         parts.append(f"{name}: no skill of the build Strikes to build its Combo")
             out["combo"] = (total, "; ".join(parts) or "no Combo skill in the build")
+            if total > 0:
+                main_shares["combo"] = moving / total
+        flow_main = getattr(build, "charge_flow_main", None) or {}  # (MECHC76: conditions.charge_flow_main, a round behind)
+        for key, kind in (("endurance", "Endurance"), ("power", "Power")):
+            if key in out and kind in flow_main:
+                main_shares[key] = number(flow_main[kind])
+        out["main"] = main_shares
         return out
 
     def frostflame(self, main: str | None, skills: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
@@ -11682,6 +11700,7 @@ class Assumptions:
         Runic Ward the build's Ward-cost skills pay a second (build.ward_sustain, ward_paid's: paid uses x Ward a use; a
         round behind), Skyfall's own left out."""
         out = with_main_share(self.build, stats, main_skill)
+        out = models.own_stun_cut(out, getattr(main_skill, "name", None))  # (MECHC76: MECH120's rule, OWN_STUN_CUT)
         out = {**out, **self._glory_feed(out, main_skill)}  # (MECHC56: every skill's Glory events, models.GLORY_ROWS)
         sustain = getattr(self.build, "ward_sustain", None) or {}
         paid = [(name, number(v[1]) * number(v[2])) for name, v in sustain.items()

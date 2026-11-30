@@ -467,7 +467,7 @@ def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: 
     collects: these plus `others` (the build's other Remnant sources a second and what they are; MECHC15, A26-3).
     `multiplier`: times each Remnant made counts when collected (additional Remnants, reappearing, double pickups;
     assumptions.remnant_multiplier; COV17), on the Life / Mana Remnants' own gain and on the pickup lines."""
-    count = 0.0
+    count = made = 0.0
     times = f" x{multiplier:.3g} ({multiplier_how})" if multiplier != 1.0 else ""
     for name, info in skills.items():
         level = {**REMNANT_DEFAULTS, **{k: _num(v) for k, v in (info.get("levelStats") or {}).items()}}
@@ -485,10 +485,16 @@ def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: 
         timed = 1.0 / (every + 1.0 / triggers) if triggers > 0 and every > 0 else 0.0
         rate = (timed + kills) * multiplier * _num(info.get("scale", 1.0))  # (MECHC60: its supports' extra Remnants)
         count += rate
+        # (MECHC76, MAIN_HIT_TAGS) the part of the timed Remnants that moves with the main skill's hits: d ln(timed) /
+        # d ln(its hits) = (1 / triggers) / (every + 1 / triggers) (the wait for the next hit moves, the cooldown doesn't)
+        moves = (timed * (1.0 / triggers) / (every + 1.0 / triggers) * multiplier * _num(info.get("scale", 1.0))
+                 if timed > 0 else 0.0)
+        made += moves
         income.add(f"{pool}RemnantRecovery", rate * gain,
                    f"{name} {rate:.3f} Remnants/s x {gain:,.0f} {pool} (one at most every {every:g} s on {trigger_how}"
                    + (f", plus {kills:.3f}/s from kills" if kills > 0 else "") + times
-                   + "; at the share collected: 'Remnants made at the boss', assumptions.TARGET_REMNANTS)")
+                   + "; at the share collected: 'Remnants made at the boss', assumptions.TARGET_REMNANTS)",
+                   moves / rate if rate > 0 else 0.0)
     other = max(0.0, others[0]) * multiplier
     for pool in ("Life", "Mana"):
         pct = _sum(REMNANT_PICKUP, texts, pool)
@@ -498,7 +504,7 @@ def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: 
                        + (f"Life / Mana Remnants {count:.3f}/s" if count else "")
                        + ("; " if count and other else "")
                        + (f"other Remnants {other:.3f}/s{times}: {others[1]}" if other else "")
-                       + "; each taken as collected)")
+                       + "; each taken as collected)", made / (count + other))
 
 
 def charm_income(income: Income, charms: list[tuple[str, str, float, str]], stats: dict, texts: list[str]) -> None:
@@ -541,10 +547,24 @@ def mana_flask_income(income: Income, stats: dict, texts: list[str], uses: float
 # - event_income: an Ignite / Shock line's events (the main skill's hits x its chance): all of it; a Heavy Stun line's
 #   stuns: the share the main skill's hits land (1 - models.stun_landed_by_others: the rest are other skills' Crushing
 #   Blows and fill); a Warcry line's: the main skill's own Warcry uses' share of the build's (a Warcry main skill).
-# NOT tagged yet (counted as fixed, as before): spent_income's charges, Glory and Combo (their consumers aren't split by
-# skill there), Remnants, kills / Culls, on-hit and block lines, flasks and charms.
+# (MECHC76, MECHB78's second ask via the manager 29 Nov ~19:08) tagged too, each from the build's own model, never a
+# guessed share (CLAUDE.md), as the share of the events that MOVES with the main skill's pace (d ln events / d ln its
+# Speed: what MECH-B's linear scaling needs, exact to first order; MEDIUM):
+# - spent_income's Endurance / Power Charges consumed: the charge model rerun with the main skill's Speed (and its own
+#   uses as a consumer) 1% higher (conditions.charge_flow_main: its on-hit / on-crit / per-use / Mana-spent gains move;
+#   timed, boss-hit, block and side-skill gains don't; a consumer-bound flow moves with the main skill's share of uses);
+# - Glory spent: models.glory_spent rerun with the main skill's Speed 1% higher (Assumptions.glory_main_share);
+# - Combo: a Combo skill's rotation (usage.combo_rotation, cycle = A / (g B) + 1 / S): the spender's part (1 / S of the
+#   cycle) when the main skill spends it, the builder's (A / (g B)) when it builds it, none when neither is the main;
+# - Remnants: Life / Mana Remnants' timed part (on the main skill's hits / crits) at (1 / rate) / (every + 1 / rate);
+#   their kill part and the other Remnant sources on the pickup lines (Infusion, Power Charge, Ward Remnants...) not;
+# - kills / Culls: NOT tagged: the adds' kill / Cull rate is the boss preset's (models.kill_rate, bosses.kill_stats), a
+#   fixed rate no pace of the main skill moves in the model.
+# NOT tagged yet (counted as fixed, as before): on-hit and block lines, flasks and charms, corpses, Offerings, Revives.
 MAIN_HIT_TAGS = ("Ignite / Shock lines: all; Heavy Stun lines: the main skill's landed share; Warcry lines: a Warcry "
-                 "main skill's own share")
+                 "main skill's own share; charges / Glory / Combo spent and Life / Mana Remnants: the part that moves "
+                 "with the main skill's pace (its model rerun or its formula); kills / Culls: none (the boss preset's "
+                 "rate)")
 
 
 def event_income(income: Income, stats: dict, texts: list[str], *, warcries: float = 0.0, warcry_how: str = "",
@@ -631,23 +651,26 @@ def spent_income(income: Income, stats: dict, texts: list[str], *, endurance: tu
                  power: tuple[float, str] = (0.0, ""), glory: tuple[float, str] = (0.0, ""),
                  combo: tuple[float, str] = (0.0, ""), corpses: tuple[float, str] = (0.0, ""),
                  offerings: tuple[float, str] = (0.0, ""), revived: tuple[float, str] = (0.0, ""),
-                 rage: tuple[float, str] = (0.0, ""), diadem: tuple[float, str] = (0.0, "")) -> None:
+                 rage: tuple[float, str] = (0.0, ""), diadem: tuple[float, str] = (0.0, ""),
+                 main: dict[str, float] | None = None) -> None:
     """Recovery on spending and consuming (MECHC13): each (events a second, how) from the build's own rates; Endurance /
     Power: charges consumed a second; Glory: Glory spent a second; Combo: uses of a Combo skill that expend 10 or more a
     second; corpses: corpses consumed a second; Offerings: Offerings created a second; revived: your minions Revived a
-    second (MECHC18, into LifeOnEventRecovery). No rate, nothing: said in `parts`."""
+    second (MECHC18, into LifeOnEventRecovery). No rate, nothing: said in `parts`. `main` (MECHC76, MAIN_HIT_TAGS):
+    {"endurance" / "power" / "glory" / "combo": the share of those events that moves with the main skill's pace}."""
     life, mana = _num(stats.get("Life")), _num(stats.get("Mana"))
-    rows = (("Life", ENDURANCE_SPENT, endurance, "an Endurance Charge consumed", None),
-            ("Mana", POWER_SPENT, power, "a Power Charge consumed", None),
-            ("Life", GLORY_SPENT, glory, "a Glory spent", None),
-            ("Life", COMBO_SPENT, combo, "a use expending 10+ Combo", "Life"),
-            ("Mana", COMBO_SPENT, combo, "a use expending 10+ Combo", "Mana"),
-            ("Life", CORPSE_LIFE, corpses, "a corpse consumed", None),
-            ("Mana", CORPSE_MANA, corpses, "a corpse consumed (over 2 s)", None),
-            ("Life", OFFERING_LIFE, offerings, "an Offering created", None),
-            ("Life", MINION_REVIVED, revived, "a Minion Revived", None),
-            ("Life", RAGE_SHIFT, rage, "Rage consumed shifting to Human form", None))
-    for pool, pattern, (rate, how), event, which in rows:
+    rows = (("Life", ENDURANCE_SPENT, endurance, "an Endurance Charge consumed", None, "endurance"),
+            ("Mana", POWER_SPENT, power, "a Power Charge consumed", None, "power"),
+            ("Life", GLORY_SPENT, glory, "a Glory spent", None, "glory"),
+            ("Life", COMBO_SPENT, combo, "a use expending 10+ Combo", "Life", "combo"),
+            ("Mana", COMBO_SPENT, combo, "a use expending 10+ Combo", "Mana", "combo"),
+            ("Life", CORPSE_LIFE, corpses, "a corpse consumed", None, ""),
+            ("Mana", CORPSE_MANA, corpses, "a corpse consumed (over 2 s)", None, ""),
+            ("Life", OFFERING_LIFE, offerings, "an Offering created", None, ""),
+            ("Life", MINION_REVIVED, revived, "a Minion Revived", None, ""),
+            ("Life", RAGE_SHIFT, rage, "Rage consumed shifting to Human form", None, ""))
+    main = main or {}
+    for pool, pattern, (rate, how), event, which, key in rows:
         pct = _sum(pattern, texts, which) if which else sum(float(m.group(1)) for t in texts for m in pattern.finditer(t))
         if pct <= 0:
             continue
@@ -655,8 +678,10 @@ def spent_income(income: Income, stats: dict, texts: list[str], *, endurance: tu
             income.parts.append(f"{pct:g}% of maximum {pool} per {event}: 0, {how or 'the build makes none'}")
             continue
         amount = pct / 100 * (life if pool == "Life" else mana) * rate
+        share = min(1.0, max(0.0, _num(main.get(key)))) if key else 0.0
         income.add(f"{pool}On{'Event' if pattern is MINION_REVIVED else 'Consume'}Recovery", amount,
-                   f"{pct:g}% of maximum {pool} per {event} x {rate:.3f}/s ({how})")
+                   f"{pct:g}% of maximum {pool} per {event} x {rate:.3f}/s ({how})"
+                   + (f"; {share:.0%} of it moves with the main skill's pace" if share > 0 else ""), share)
         if pattern is CORPSE_MANA:
             income.mana_regen += amount
     for t in texts:  # (MECHC53: DIADEM's note; `diadem`: the corpses it consumes a second, at most one every N s)

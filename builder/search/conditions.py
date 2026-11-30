@@ -3099,6 +3099,32 @@ def _charges_held(kind: str):
     return held
 
 
+CHARGE_PACE_STEP = 0.01  # (MECHC76: charge_flow_main's nudge of the main skill's pace, 1%)
+
+
+def charge_flow_main(kind: str, texts: list[str], stats: dict, main: str | None) -> float:
+    """(MECHC76, recovery.MAIN_HIT_TAGS; MECHB78's ask) The share of `kind`'s charges consumed a second (stats'
+    "_charge_flow", _charges_held's) that moves with the main skill's pace: d ln(consumed) / d ln(its Speed), from the
+    charge model rerun on a copy with the main skill's Speed and its own uses as a consumer CHARGE_PACE_STEP higher. Its
+    on-hit / on-crit / per-use / Mana-spent gains move with it; timed, boss-hit, block and other skills' gains don't; a
+    consumer-bound flow moves with the main skill's share of the uses. In [0, 1]; 0 with no flow (said by the caller)."""
+    base = (stats.get("_charge_flow") or {}).get(kind)
+    if not base or number(base[0]) <= 0:
+        return 0.0
+    step = CHARGE_PACE_STEP
+    consumers = {k: dict(v) for k, v in (stats.get("_consumers") or {}).items()}
+    if main and consumers.get(kind, {}).get(main) is not None:
+        consumers[kind][main] = number(consumers[kind][main]) * (1 + step)
+    scratch = {**stats, "_charge_flow": {}, "_charge_gains": {}, "_consume_all": {}, "_charge_wanted": {},
+               "_consumers": consumers, "Speed": number(stats.get("Speed")) * (1 + step)}
+    try:
+        _charges_held(kind)(texts, scratch)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return 0.0
+    moved = (scratch["_charge_flow"].get(kind) or (0.0,))[0]
+    return min(1.0, max(0.0, (number(moved) / number(base[0]) - 1) / step))
+
+
 CHARGE_OVERRIDES = {f"override{kind}Charges": kind for kind in ("Power", "Frenzy", "Endurance")}
 
 
@@ -13659,6 +13685,14 @@ class Conditions:
         self.found_uptimes = uptimes
         # (MECHC13) charges consumed a second by kind ({kind: (rate, how)}; _charges_held), for recovery.spent_income
         self.build.charge_flow = dict(stats.get("_charge_flow") or {})
+        # (MECHC76, recovery.MAIN_HIT_TAGS) {kind: the share of its flow that moves with the main skill's pace}, only where
+        # a recovery line reads the flow (Endurance / Power consumed)
+        texts = [line["text"] for line in lines]
+        from builder.search import recovery as _recovery
+        wanted = {"Endurance": _recovery.ENDURANCE_SPENT, "Power": _recovery.POWER_SPENT}
+        self.build.charge_flow_main = {
+            kind: charge_flow_main(kind, texts, stats, self.main_skill) for kind, pattern in wanted.items()
+            if kind in self.build.charge_flow and any(pattern.search(t.lower()) for t in texts)}
         # (MECHC58) {kind: (share >= 1 held, how, cadence row, kept row)} beside Charge Regulation (regulation_held)
         self.build.regulation_up = dict(stats.get("_regulation_up") or {})
         # (MECHC51) {kind: {skill: (charges spent a second, presses a second, how)}} for CONSUMES_ALL's skills

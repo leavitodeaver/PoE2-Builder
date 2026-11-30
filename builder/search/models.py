@@ -33035,3 +33035,54 @@ def elemental_archon_losses(x: dict, source: "ArchonSource", no_recovery: bool, 
                                                    f"use, one per {cycle:.3g} s")
     up = archon_uptime(number(x.get("ArchonDuration")), number(x.get("ArchonRecovery")), source.wait, no_recovery, expiry)
     return (up / duration if duration > 0 else 0.0), f"Elemental Archon ({source.name}): up {up:.0%} / {duration:.3g} s"
+
+
+# (MECHC76; the manager 29 Nov 18:00, from MECH120's 3ff36de8) OWN_STUN_CUT: a STUN_SETS main skill (Boneshatter, Wing
+# Blast) never STARTS a Heavy Stun with its own hits: its use carries active_skill_hit_damage_stun_multiplier_+%_final
+# -100 (GrantedEffectStatSets BoneshatterPlayer / WingBlastPlayer, game 26650308; PoB's Initial Strike reads 0) and its
+# Shockwave comes only after a Heavy Stun, landing while the boss is stunned (GEM18's stun_set_model note). Scored on its
+# Shockwave set, PoB's HeavyStunBuildupAvg is the wave's (Boyfist's Boneshatter 0.128% a use, MECH120's POE2T6828), which
+# a Heavy Stun reader counts at every use: a small OVERCOUNT. MECH120 cut it in Conditions.evidence; the Glory path
+# (Assumptions.glory_stats -> glory_events' "heavy stun") and the Heavy Stun recovery lines read their own stats, so they
+# take the same cut here. The other skills' buildup (_buildup_others) and a side skill's Crushing Blows (_primed_stun)
+# still count.
+OWN_STUN_CUT = ("a Boneshatter / Wing Blast main skill's own hits start no Heavy Stun (its use: -100% stun buildup; its "
+                "Shockwave lands only after one): its own buildup 0, the other skills' still counted")
+
+
+def own_stun_cut(stats: dict, name: str | None) -> dict:
+    """(MECHC76, OWN_STUN_CUT) `stats` with HeavyStunBuildupAvg 0 when the main skill `name` is a STUN_SETS skill."""
+    if name in STUN_SETS and number(stats.get("HeavyStunBuildupAvg")) > 0:
+        return {**stats, "HeavyStunBuildupAvg": 0.0}
+    return stats
+
+
+GLORY_PACE_STEP = 0.01  # (MECHC76: glory_main_share's nudge of the main skill's pace, 1%)
+
+
+def glory_main_share(names: list[str], stats: dict, main: "Skill | None", skills: "list[Skill] | None",
+                     texts: list[str] | None, spent: float) -> float:
+    """(MECHC76, recovery.MAIN_HIT_TAGS; MECHB78's ask) The share of the Glory spent a second (glory_spent's `spent`)
+    that moves with the main skill's pace: d ln(spent) / d ln(its Speed), glory_spent rerun with the main skill's Speed
+    GLORY_PACE_STEP higher (its own hits' events move; the other skills' rows, Ward, Rage and Presence feeds don't; a
+    Glory main skill's own uses, solved from the others' events, move as glory_plan says). In [0, 1]."""
+    if spent <= 0:
+        return 0.0
+    moved, _ = glory_spent(names, {**stats, "Speed": number(stats.get("Speed")) * (1 + GLORY_PACE_STEP)}, main, skills,
+                           texts)
+    return min(1.0, max(0.0, (moved / spent - 1) / GLORY_PACE_STEP))
+
+
+def combo_main_share(spender: str, builder: str, main: str | None, share: float) -> float:
+    """(MECHC76, recovery.MAIN_HIT_TAGS) The share of a Combo skill's rotation uses (usage.combo_rotation: a cycle of
+    A / (g B) s of the builder's Strikes and 1 / S s of one use, `share` = (1 / S) / cycle, Finality's cut taken off)
+    that moves with the main skill's pace: d ln(uses) / d ln S = `share` when the main skill is the spender, d ln(uses) /
+    d ln B = 1 - `share` when it is the builder, 0 when neither is."""
+    share = min(1.0, max(0.0, share))
+    if not main:
+        return 0.0
+    if spender == main:
+        return share
+    if builder == main or builder.startswith(main + " "):
+        return 1.0 - share
+    return 0.0
