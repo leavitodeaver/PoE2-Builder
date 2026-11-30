@@ -930,7 +930,8 @@ def test_boneshatter_shockwave_comes_only_when_other_skills_prime_the_boss():
                                         MAIN_STUN_STATS, primed, "a side skill")
     total = 53.8 + 382.1 * share
     assert 0 < share < 1
-    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * (total / 382.1 - 1), abs=0.01)
+    # (MECHC78: "Damage" in both branches, so the Shockwave's ailments shrink with it; GEM18 sent "DPS" here)
+    assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(100 * (total / 382.1 - 1), abs=0.01)
     assert notes[0]["entry"] == "model-gem18-boneshatter-shockwave-heavy-stun"
 
 

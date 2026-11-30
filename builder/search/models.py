@@ -11494,8 +11494,13 @@ def stun_set_model(main: Skill | None, scored: str | None, sets: list[dict], sta
     steer = scored == wave_label and share <= 0
     if steer:
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the plain set)
-    # (steered: "Damage", so the Shockwave's ailments shrink too, as detonated_set_model learnt in probe POE2T2199)
-    mods = ([raw_mod("Damage" if steer else "DPS", "MORE", 100 * (factor - 1), main.name, tag=entry)] if abs(factor - 1) > 1e-9
+    # ("Damage", so the Shockwave's ailments shrink too, as detonated_set_model learnt in probe POE2T2199; GEM18 sent it
+    # only when steered. MECHC78, on loan while GEM is paused, an OVERCOUNT: with ANY other stun source (share above 0)
+    # it sent "DPS", which leaves the hit damage, so the Shockwave set's Ignite stayed whole: THE USER's Boyfist,
+    # Hammer of the Gods at 0.0028 uses/s, Ignited 75% -> 93%, objective 4,842 -> 6,675 (POE2T0724 / 0725); "Damage"
+    # in both branches: 6,675 -> 4,952 (POE2T0726). A use's expected hit (plain + Shockwave x share) scales its ailments
+    # the same way.)
+    mods = ([raw_mod("Damage", "MORE", 100 * (factor - 1), main.name, tag=entry)] if abs(factor - 1) > 1e-9
             else [])
     every = f"one every {1 / rate:.1f} s" if rate > 0 else "none"
     return mods, [{
