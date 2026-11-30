@@ -30143,15 +30143,43 @@ def last_bolt_sacrifice_model(main: Skill | None, texts: list[str], stats: dict,
 # turns them into (KeywordPopups UnboundPotential: 20% increased Damage each, up to 10, one lost every 5 s, all lost on
 # turning Human) isn't counted: a main Spell is cast as a Human (an UNDERCOUNT only for a build that shapeshifts to
 # spend them, said). HIGH on the penalty's size, MEDIUM on the stacks.
+# (MECHB81; MECHC77's routed finding, the manager 30 Nov: an OVERCOUNT of the penalty) The same unique's other line,
+# "Lose all Runic Bindings when you Shapeshift to gain that much Unbound Potential", and "Runic Bindings cannot be
+# gained while Shapeshifted": with a Human-form main Spell, each press of a Shapeshift skill (an animal form's skill;
+# KeywordPopups Shapeshift: a skill not compatible with your form shifts you back, so the main Spell's next cast returns
+# you to Human form) clears them, and they build again from 0. So the stacks the Spell's hits meet are counted hit by
+# hit between shifts (binding_stacks): N = the Spell's hits a second at its share / the shifts a second (each cycle
+# holds N of its hits, the first meeting none), a gain every m hits (m = the hits between two gains under the 0.5 s
+# limit, at the Spell's own cast rate), the k-th hit of a cycle meeting min(10, ceil(k / m)) stacks; a fractional N
+# reads the cycles of floor(N) and floor(N) + 1 hits in proportion. The shifts are the build's own presses
+# (Assumptions.shift_rate: conditions.human_shifts at each pressed skill's group rate or the search's press choice;
+# none pressed: no shift, the standing reading above). Without a shift: the standing reading; the row says both.
 BINDING_LINE = re.compile(r"^gain 1 runic binding on hit with spells, no more than once every (\d+(?:\.\d+)?) seconds$",
                           re.I)
 BINDING_MAX, BINDING_SECONDS, BINDING_LESS = 10, 10.0, 10.0
 BINDING_ENTRY = "model-mechb48-runic-binding"
 
 
+def binding_stacks(hits: float, own: float, every: float, shifts: float) -> float:
+    """(MECHB81) The Runic Bindings a main Spell's hit meets on average between Shapeshifts (see above): `hits` its hits
+    a second at its share of the fight, `own` at its own cast rate (the gain spacing), `every` the line's limit (s),
+    `shifts` the shifts a second clearing them (> 0)."""
+    if hits <= 0 or shifts <= 0:
+        return 0.0
+    per = max(1, math.ceil(every * own - 1e-9)) if every > 0 else 1  # (hits between two gains)
+
+    def met(n: int) -> float:  # (the stacks the n hits of one cycle meet, summed)
+        return float(sum(min(BINDING_MAX, math.ceil(k / per)) for k in range(n)))
+    count = hits / shifts
+    low = int(math.floor(count))
+    frac = count - low
+    return ((1 - frac) * met(low) + frac * met(low + 1)) / count
+
+
 def runic_binding_model(main: Skill | None, texts: list[str], stats: dict, forbidden: set[str] = frozenset()
                         ) -> tuple[list[dict], list[dict]]:
-    """The penalty above on a main Spell: `stats` PoB's Speed and HitChance, with _main_share."""
+    """The penalty above on a main Spell: `stats` PoB's Speed and HitChance, with _main_share; `_shifts` (MECHB81) the
+    build's Shapeshifts a second and how (Assumptions.shift_rate), each clearing the Bindings."""
     if main is None or BINDING_ENTRY in forbidden:
         return [], []
     every = next((float(m.group(1)) for t in texts if (m := BINDING_LINE.match(t.strip()))), None)
@@ -30169,6 +30197,19 @@ def runic_binding_model(main: Skill | None, texts: list[str], stats: dict, forbi
     if stacks <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": BINDING_ENTRY,
                      "basis": f"{main.name} doesn't hit: no Bindings"}]
+    standing = stacks
+    shifts, shift_how = stats.get("_shifts") or (0.0, "the build's Shapeshifts weren't read")
+    shift_text = f"No Shapeshift clears them ({shift_how}). "
+    if shifts > 0:  # (MECHB81: each Shapeshift clears them; see binding_stacks)
+        cast = hits_per_second(at_main_share({**stats, "_main_share": None}))
+        stacks = min(standing, binding_stacks(hits, cast, every, shifts))
+        shift_text = (f"Each Shapeshift clears them ({shift_how}): {hits / shifts:.1f} of {main.name}'s hits between "
+                      f"two shifts, a gain every {max(1, math.ceil(every * cast - 1e-9)) if every > 0 else 1} hit(s) at "
+                      f"its {cast:.2f} hits a second, so its hits meet {stacks:.2f} on average (without shifting: "
+                      f"{standing:.1f}, {BINDING_LESS * standing:.0f}% reduced). ")
+    if stacks <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": BINDING_ENTRY,
+                     "basis": shift_text + "Every hit meets none: no penalty"}]
     less = BINDING_LESS * stacks
     return [line("1% increased Spell Damage", -less)], [{
         "label": label, "value": f"{stacks:.1f} ({less:.0f}% reduced Spell Damage)", "confidence": "MEDIUM",
@@ -30176,13 +30217,15 @@ def runic_binding_model(main: Skill | None, texts: list[str], stats: dict, forbi
         "basis": (f"PoB reads neither line. One a hit with Spells at most every {every:g} s: {main.name} hits "
                   f"{hits:.2f} times a second at its share of the fight, so {rate:.2f} a second; they share one "
                   f"{BINDING_SECONDS:g} s timer each new one refreshes (RESEARCH38 R38-8, MEDIUM-HIGH: MergeMode 4): "
-                  f"{stacks:.1f} of {BINDING_MAX} stand ({BINDING_MAX / rate if rate > 0 else 0:.0f} s to reach them, "
-                  f"not taken off), {BINDING_LESS:g}% reduced Spell Damage each (KeywordPopups RunicBinding, HIGH). Row: "
-                  f"each its own {BINDING_SECONDS:g} s, {own:.1f} ({BINDING_LESS * own:.0f}% reduced). Not read: their {2 * stacks:.0f}% reduced Skill cost "
-                  "Efficiency (more Mana spent), and the Unbound Potential a Shapeshift would turn them into (20% "
-                  "increased Damage each while Shapeshifted: not counted, your main Spell is cast as a Human)"),
-        "play": ("The Unleashed's Runic Bindings cut your Spell damage while you cast: Shapeshift to spend them as "
-                 f"Unbound Potential. Without them: no penalty; this build: {less:.0f}% reduced Spell Damage.")}]
+                  f"{standing:.1f} of {BINDING_MAX} stand ({BINDING_MAX / rate if rate > 0 else 0:.0f} s to reach them, "
+                  f"not taken off). {shift_text}{BINDING_LESS:g}% reduced Spell Damage each (KeywordPopups "
+                  f"RunicBinding, HIGH). Row: each its own {BINDING_SECONDS:g} s, {own:.1f} ({BINDING_LESS * own:.0f}% "
+                  f"reduced). Not read: their {2 * stacks:.0f}% reduced Skill cost Efficiency (more Mana spent), and the "
+                  "Unbound Potential a Shapeshift turns them into (20% increased Damage each while Shapeshifted: not "
+                  "counted here, your main Spell is cast as a Human)"),
+        "play": ("The Unleashed's Runic Bindings cut your Spell damage while you cast: Shapeshift to clear them (and "
+                 f"spend them as Unbound Potential). Without shifting: {BINDING_LESS * standing:.0f}% reduced Spell "
+                 f"Damage; this build: {less:.0f}% reduced.")}]
 
 
 # Melee Physical damage taken reflected to the attacker (MECHB49; COV48's lane rows 12.9 [unique] / 7.0 [affix]). The

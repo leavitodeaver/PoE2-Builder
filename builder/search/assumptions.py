@@ -7029,6 +7029,7 @@ class Assumptions:
             binding_stats = build.call("stats", fields=["Speed", "HitChance"])
             if getattr(build, "objective", None) is not None:
                 binding_stats["_main_share"] = main_time_share(build, main)
+            binding_stats["_shifts"] = self.shift_rate(main.name)  # (MECHB81: each Shapeshift clears them)
             binding_mods, binding_notes = models.runic_binding_model(main, binding_texts, binding_stats, forbidden)
             hand_mods, hand_notes = hand_mods + binding_mods, hand_notes + binding_notes
         eldritch_mods, eldritch_notes = models.eldritch_empowerment_model([e["text"] for e in source_lines], stats, main)
@@ -7179,12 +7180,14 @@ class Assumptions:
                                                     | arctic_groups | catalysing_groups},
                              **expression_groups, **storm_groups}
 
-    def shifted_share(self, main: str | None) -> tuple[float, str]:
-        """(MECHB58, for Rallying Form) (share of the fight you are Shapeshifted, how), from the build's presses
-        (conditions.human_shifts, as conditions' _human_shifts builds them: each other pressed skill at its group's rate,
-        skill_use_rate at the search's press choices, else 0). An animal-form main skill: Shapeshifted but for each
-        shift back, Human until the main skill's next use (1 / its Speed); a Human-form main skill: Shapeshifted from
-        each press of a form's skill until its next use. 0 without a form (models.rallying_form_model's note)."""
+    def shift_rate(self, main: str | None) -> tuple[float, str]:
+        """(MECHB81, models.binding_stacks) (shifts a second between the main skill's form and another, how):
+        shifted_share's conditions.human_shifts reading (0 with the reason when the main skill isn't used)."""
+        return self._shifts(main)[:2]
+
+    def _shifts(self, main: str | None) -> tuple[float, str, set, float]:
+        """(rate, how, the main skill's types, its Speed) from conditions.human_shifts over the build's presses (each
+        other pressed skill at its group's rate, skill_use_rate at the search's press choices, else 0)."""
         from builder.request.constraints import presses
 
         build = self.build
@@ -7192,7 +7195,7 @@ class Assumptions:
         types = set((gems.get(main or "") or {}).get("skillTypes") or [])
         speed = number(build.call("stats", fields=["Speed"]).get("Speed"))
         if speed <= 0:
-            return 0.0, "the main skill isn't used: 0"
+            return 0.0, "the main skill isn't used: 0", types, speed
         groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
         where = {n["name"]: g["index"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)
                  and n["name"] != main and (gem := gems.get(n["name"])) and not gem.get("support") and presses(gem)}
@@ -7203,6 +7206,17 @@ class Assumptions:
                       conditions_mod.skill_use_rate(rows[i], choices)[0] if i in rows else 0.0)
                   for n, i in where.items()}
         rate, how = conditions_mod.human_shifts(types, others, speed)
+        return rate, how, types, speed
+
+    def shifted_share(self, main: str | None) -> tuple[float, str]:
+        """(MECHB58, for Rallying Form) (share of the fight you are Shapeshifted, how), from the build's presses
+        (conditions.human_shifts, as conditions' _human_shifts builds them: each other pressed skill at its group's rate,
+        skill_use_rate at the search's press choices, else 0). An animal-form main skill: Shapeshifted but for each
+        shift back, Human until the main skill's next use (1 / its Speed); a Human-form main skill: Shapeshifted from
+        each press of a form's skill until its next use. 0 without a form (models.rallying_form_model's note)."""
+        rate, how, types, speed = self._shifts(main)
+        if speed <= 0:
+            return 0.0, how
         form = "Shapeshift" in types and any(f in types for f in conditions_mod.ANIMAL_FORMS)
         if form:
             share = max(0.0, 1.0 - rate / speed)

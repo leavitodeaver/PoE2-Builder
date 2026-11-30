@@ -85,7 +85,10 @@
     7509-7510). KeywordPopups RunicBinding: 10% reduced Spell Damage and 2% reduced Skill cost Efficiency each, up to
     10, 10 s each, none while Shapeshifted. On a main Spell that hits: min(10, 10 s x min(2/s, its hits a second at its
     share)) stand, as "1% increased Spell Damage" x -10 each. Not read: the cost Efficiency, and the Unbound Potential a
-    Shapeshift turns them into (an undercount only for a build that shapeshifts to spend them).
+    Shapeshift turns them into (an undercount only for a build that shapeshifts to spend them). MECHB81 (MECHC77's
+    routed OVERCOUNT of the penalty): "Lose all Runic Bindings when you Shapeshift": with the build's own presses of a
+    Shapeshift skill (Assumptions.shift_rate, conditions.human_shifts) the stacks a hit meets are counted hit by hit
+    between shifts (models.binding_stacks); no press of a form: the standing reading.
   sources: ["builder/search/models.py (BINDING_LINE, runic_binding_model)", "builder/search/assumptions.py (models(), after The Last Lament)",
             "data/game-26650308/tables/KeywordPopups.json (RunicBinding, UnboundPotential)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:7509-7510", "vendor/PathOfBuilding-PoE2/src/Data/Uniques/body.lua:699-700"]
