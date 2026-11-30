@@ -3879,9 +3879,26 @@ def _rage_held(lines: list[str], stats: dict) -> tuple:
 # loss). Each climb of A Rage costs the Rage-seconds below the maximum, int_0^u (A - c t) e^(-lam t) dt (u its length,
 # the fight's start cut at the on-field fight), lam = the fill chance x the own-hit gains a second (a fill ends the climb
 # at once: Sudden Infuriation's whole value; Rage-gaining hits taken as random, MEDIUM), spread over the on-field fight
-# (stats["_fight_on"]). OFF by default (POE2_RAGE_RAMP=1 turns it on): it lowers every steady Rage build's held count
-# in short fights, an OVERCOUNT fix that waits for the manager's ruling and RESEARCH's answer on the starting Rage.
-RAGE_RAMP = os.environ.get("POE2_RAGE_RAMP", "0") == "1"
+# (stats["_fight_on"]). ON by default since MECHC81 (POE2_RAGE_RAMP=0 turns it off): the manager's ruling (30 Nov
+# ~15:44: ON once RESEARCH says Rage starts a pinnacle fight at 0; the maximum from second 0 the labelled 'sustained'
+# row, THE USER's 27 Nov rule for short fights on starting resources) and RESEARCH75's R75-1 (rage-at-fight-start-r75.md,
+# MEDIUM): Rage decays 5 a second 4 s after the last gain (KeywordPopups Rage; patch 0.4.0), and the walk-in and the
+# boss's intro outlast that (Xesht: its life bar ~17 s after the clip opens in the arena, the first cast ~22 s; the
+# Arbiter of Ash: an ~11 s walk to the sealed door), with no other monster to hit first (checked: two clips, the presets'
+# adds come with the fight). So the start climb begins at the build's own PRE-FIGHT Rage (_rage_prefight), 0 for most:
+# - Rage regeneration (it pauses the loss, 0.4.0) runs through the walk-in: min(the maximum, its rate x RAGE_WALK_IN);
+# - at-will gains pressed as the boss becomes targetable: a Raging Cry warcry's Rage a use (at the boss's 20 Power) and
+#   "Gain N Rage when you use a Life Flask" (the loss then pauses 4 s, so it is still held at the first hit);
+# - not a start source: gains on Hit / Ignite / Crit / Kill / when Hit (they are the climb), Ngamahu's Chosen (its use is
+#   the boss's Fire hit, R73-3), "no inherent loss" alone (nothing gained before the fight), Walking Calamity's
+#   regeneration (a skill state with its own uptime, not read here: 0 at the start, UNVERIFIED that it is up), Temporal
+#   Chains' "gain maximum Rage when you lose" and "after spending 200 Mana" (UNVERIFIED how a player times them before the
+#   fight: they climb as gains instead).
+RAGE_RAMP = os.environ.get("POE2_RAGE_RAMP", "1") == "1"
+# The walk-in and intro a pre-fight regeneration runs through (R75-1: Xesht's ~17 s from the arena clip's start to its
+# life bar; the Arbiter's walk adds ~11 s more). A game-decided time no table gives: LOW, the shorter measured reading.
+RAGE_WALK_IN = 17.0
+RAGE_ON_LIFE_FLASK = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage when you use a Life Flask$", re.I)
 
 
 def ramp_deficit(gap: float, climb: float, fill: float, length: float | None = None) -> float:
@@ -3910,7 +3927,11 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
     chance = min(1.0, number(stats.get(RAGE_FILL_ON_HIT_KEY)))
     own = number(stats.get("_rage_own_events"))
     lam = chance * own
-    climbs = [(most, fight, 1.0, "the fight's start, from 0 (UNVERIFIED)")]
+    start, start_how = stats.get("_rage_prefight") or (0.0, "")
+    start = min(max(number(start), 0.0), most)
+    first = (f"the fight's start, from {start:.1f} ({start_how}; R75-1)" if start > 0
+             else "the fight's start, from 0 (no pre-fight Rage source; R75-1, MEDIUM)")
+    climbs = [(most - start, fight, 1.0, first)]
     try:
         events, every, source = lapse_events(bosses.of(stats).name)
     except (AttributeError, KeyError, TypeError):
@@ -3932,12 +3953,32 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
     return (held, found[1] + how, *found[2:])
 
 
+def _rage_prefight(lines: list[str], stats: dict, regen: float) -> tuple[float, str]:
+    """(Rage held at the boss's first targetable moment, how): RAGE_RAMP's note (R75-1's pre-fight sources)."""
+    most = number(stats.get("MaximumRage"))
+    parts, total = [], 0.0
+    if regen > 0:
+        got = min(most, regen * RAGE_WALK_IN)
+        total += got
+        parts.append(f"{regen:.2f} Rage/s regenerated through the ~{RAGE_WALK_IN:g} s walk-in and intro: {got:.1f} (LOW)")
+    for name, _uses, amount, _said in stats.get("_raging_cry") or ():
+        if amount > 0:
+            total += amount
+            parts.append(f"{name} with Raging Cry pressed as the boss appears: {amount:g}")
+    for t in lines:
+        if m := RAGE_ON_LIFE_FLASK.match(t.strip()):
+            total += float(m.group(1))
+            parts.append(f"a Life Flask used as the boss appears: {float(m.group(1)):g}")
+    return min(total, most), "; ".join(parts)
+
+
 def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
     stats["_rage_own_events"] = 0.0  # (MECHC80: RAGE_RAMP's note)
     stats["_rage_steady"] = None  # (MECHC80: (net Rage/s, decay, pause, never decays?) when held at the maximum, no spend)
+    stats["_rage_prefight"] = None  # (MECHC81: (Rage at the fight's start, how), RAGE_RAMP's note)
     main_types = stats.get("_main_types") or set()
     spend = stats.get("_rage_spend") or {}
     own_hits = not (stats.get("_main_channel_rage") or False)
@@ -3976,6 +4017,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         regen_events += r[1] if is_regen else 0.0
         gain, events = gain + r[0], events + r[1]
         how.append(f"{text[:60]} ({r[2]})")
+    stats["_rage_prefight"] = _rage_prefight(lines, stats, regen_gain)  # (MECHC81: RAGE_RAMP's note)
     calamity = stats.get("_calamity_up") or (0.0, "")  # (MECHC57: CALAMITY_REGEN's note)
     if not how and number(calamity[0]) <= 0:
         return 0.0, ""
