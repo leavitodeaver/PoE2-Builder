@@ -1754,7 +1754,12 @@ class Gems:
         if (any(g["label"] == CURSE_LABEL for g in groups)
                 or len([g for g in groups if not g["fromItem"]]) >= gem_group_limit(self.build)):
             return False
-        seeds = self.curse_damage_supports()
+        # (SEARCH49; b15's POE2T0573: Hayoxi's Fulmination, a Lineage support, in the main group AND the seeded curse
+        # group, so PoB refused the build) the seeds are put straight into the new group, so those other groups already
+        # hold up to the game's limit (used_supports: Lineage, global-benefit and Kalguuran supports) stay out; the fill
+        # below already asked candidates(), which leaves them out
+        blocked = self.used_supports(groups, except_group=-1)
+        seeds = [n for n in self.curse_damage_supports() if n not in blocked]
         if not seeds:
             self.curses_tried = True
             return False
