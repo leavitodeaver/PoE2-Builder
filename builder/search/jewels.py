@@ -233,7 +233,13 @@ def last_task_round(search, last: bool, seconds: float, deadline: float) -> None
     task)"), held to LAST_TASK_SHARE of the task. Off, or not the last task: nothing."""
     if not LAST_TASK_ROUND or not last:
         return
+    # Never below where it started: search.run's own floor ("never ends below the state it started from") is taken after this
+    # round, and a fill's settle can read a loaded build lower than its stored score (POE2T8782: one line's round 10.20 -> 8.14).
+    build = search.build
+    start = build.snapshot()
     search.step("jewels (last task)", search.jewels.jewel_round, min(deadline, clock.now() + LAST_TASK_SHARE * seconds), True)
+    if build.score < start["score"] - EPSILON:
+        build.restore(start)
 
 
 # (JEWEL9; the manager's 29 Nov 07:10 ruling) "One more jewel round" as a part the user chooses to optimize (SEARCHD1's

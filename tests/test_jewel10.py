@@ -78,10 +78,30 @@ def test_on_each_round_is_one_line_with_its_parts(monkeypatch, tmp_path):
     assert off_calls[0] == ("fill", 101, True)  # (the log changes no call: the first socket still rebuilds on a full round)
 
 
-class FakeSearch:
+class FakeBuild2:
     def __init__(self) -> None:
+        self.score, self.restored = 10.0, []
+
+    def snapshot(self) -> dict:
+        return {"score": self.score}
+
+    def restore(self, snap: dict) -> None:
+        self.restored.append(snap)
+        self.score = snap["score"]
+
+
+class FakeSearch:
+    def __init__(self, delta: float = 0.5) -> None:
         self.steps: list = []
-        self.jewels = type("J", (), {"jewel_round": lambda self, deadline, full=True: True})()
+        self.build = FakeBuild2()
+        search = self
+
+        def jewel_round(deadline, full=True):
+            search.build.score += delta
+            return delta > 0
+
+        self.jewels = type("J", (), {})()
+        self.jewels.jewel_round = jewel_round
 
     def step(self, phase, fn, *args):
         self.steps.append((phase, fn, args))
@@ -106,6 +126,16 @@ def test_the_last_task_round_is_off_by_default_and_only_in_a_lines_last_task(mon
     search.steps.clear()
     module.last_task_round(search, True, 400.0, now + 10.0)
     assert search.steps[0][2][0] == now + 10.0  # (never past the task's own deadline)
+    assert search.build.restored == []  # (a round that gained is kept)
+
+
+def test_the_last_task_round_never_ends_below_where_it_started(monkeypatch):
+    from builder import clock
+
+    monkeypatch.setattr(module, "LAST_TASK_ROUND", True)
+    search = FakeSearch(delta=-2.0)  # (POE2T8782: a fill's settle read one line 10.20 -> 8.14)
+    module.last_task_round(search, True, 400.0, clock.now() + 400.0)
+    assert search.build.score == 10.0 and search.build.restored == [{"score": 10.0}]
 
 
 def test_optimize_task_calls_the_hook_before_its_passes():
