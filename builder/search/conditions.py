@@ -7731,6 +7731,68 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
     return out
 
 
+# Repulsion Wave's buildup on the boss (MECH121; an UNDERCOUNT before: 27 of NINJA1's 305 saved builds carry Repulsion).
+# The wave is a Hit on the Cursed boss (MECH111 / RESEARCH60 R60-18, MEDIUM-HIGH), but buildup_others rates a side row at
+# PoB's trigger rate or skill_use_rate, and PoB gives the triggered wave no rate (models.repulsion_wave_model's note), so
+# its Heavy Stun, Freeze, Electrocute and Pin buildup never reached the boss's bars. Now each fills them at MECH111's
+# waves a second (Conditions._repulsion_waves: the curse's share x the hits on the boss), x the wave's hit chance, from
+# its own useRates row (<Ailment>BuildupAvg, % of PoB's threshold a hit; Heavy Stun's Cold share out, models.stun_uncold).
+# The game (26650308): ActiveSkills repulsion: "Hitting these enemies removes the Curse to Trigger an explosion ... and
+# causing more Stun buildup based on the Fragility on the target Hit"; CurseOfRepulsionShockwavePlayer's
+# curse_repulsion_shockwave_hit_damage_stun_multiplier_+%_final_per_fragility_on_special_object 10 ("{0}% more Stun
+# buildup on Hit per Fragility on the target"); CurseOfRepulsionPlayer's curse_repulsion_applies_X_fragility 20, at every
+# gem level (PoB maps neither: other.lua lists them, no SkillStatMap / Modules / ModCache entry names curse_repulsion or
+# Fragility, checked by grep of PoB's src). So the wave's Heavy Stun buildup is x(1 + 10% x
+# 20) = x3 on the boss: the boss is the Cursed target the wave detonates on (MEDIUM: ActiveSkills repulsion_shockwave says
+# "Other targets are Knocked back and take more Stun buildup based on the Fragility they have", which could be read as the
+# OTHER cursed targets only; the stat's "special object", the Repulsion text's "the target Hit" and R60-18 read it as the
+# Cursed one: the x3 is labelled, a row without it in the note). Under Pin I-III on the wave's group (their
+# support_pin_buildup_pin_instead_of_stun: "Modifiers to Stun Buildup for Supported Skills instead apply to Pin Buildup
+# / Supported Skills cannot cause Stun Buildup", gem_stat_descriptions, 26650308; PoB: CannotStun and the moved mods,
+# CalcOffence 975-985) the x3 goes to the wave's Pin buildup instead (NINJA1's 6a7a3e26b8 plays Pin II there). Fragility sources (checked: the Stats ids holding
+# "fragil" (number_of_fragility, curse_repulsion_total_fragility_to_apply and the two above; the Fragile Regrowth ones
+# are another mechanic) and their users in GrantedEffectStatSets / PerLevel, Mods and PassiveSkills: Repulsion only;
+# grep_notes "Fragility": no hit (no hit is not proof); poe2db not checked: UNVERIFIED there). Curse effect modifiers on
+# the Fragility count aren't read (whether they scale it: UNVERIFIED; 20 taken).
+REPULSION_FRAGILITY = 20  # (curse_repulsion_applies_X_fragility, every level)
+REPULSION_STUN_PER_FRAGILITY = 10.0  # % more Stun buildup per Fragility (the shockwave set's stat)
+PIN_INSTEAD_OF_STUN = "support_pin_buildup_pin_instead_of_stun"  # (Pin I-III)
+
+
+def repulsion_wave_fill(row: dict, waves: float, how: str, pin_instead: bool = False) -> dict:
+    """{ailment: bars a second at PoB's threshold, "how"} from Repulsion Wave's useRates `row` at `waves` a second
+    (REPULSION_FRAGILITY's note); `pin_instead`: Pin I-III on the wave (its Stun buildup modifiers go to Pin); {} when
+    it builds none."""
+    hits = max(number(waves), 0.0) * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+    if hits <= 0:
+        return {}
+    more = 1 + REPULSION_STUN_PER_FRAGILITY * REPULSION_FRAGILITY / 100
+    each = {a: number(row.get(f"{a}BuildupAvg")) / 100 for a in BUILDUP_SHARED}
+    stun = number(row.get("HeavyStunBuildupAvg")) / 100 * models.stun_uncold(row)
+    kind, plain = ("Pin", each["Pin"]) if pin_instead else ("HeavyStun", stun)
+    each["HeavyStun"] = stun
+    each[kind] = plain * more
+    out = {a: hits * v for a, v in each.items() if v > 0}
+    if not out:
+        return {}
+    out["how"] = (f"{REPULSION_WAVE} {hits:.2f} hits/s ({how}) x " + ", ".join(
+        f"{a} {v:.2%}" for a, v in each.items() if v > 0) + " of the bar a hit"
+        + (f" ({kind} x{more:g}: {REPULSION_STUN_PER_FRAGILITY:g}% more Stun buildup per Fragility on the Cursed boss, "
+           f"{REPULSION_FRAGILITY} Fragility, MEDIUM" + (", moved to Pin by Pin I-III on it" if pin_instead else "")
+           + f"; without it {plain:.2%} a hit)" if plain > 0 else ""))
+    return out
+
+
+def merge_fills(base: dict, add: dict) -> dict:
+    """Two {ailment: bars a second, "how"} dicts summed, their "how" joined."""
+    out = {k: v for k, v in base.items() if k != "how"}
+    for k, v in add.items():
+        if k != "how":
+            out[k] = out.get(k, 0.0) + v
+    out["how"] = "; ".join(h for h in (base.get("how"), add.get("how")) if h)
+    return out
+
+
 # The other hitting groups' Armour Break (MECH89; MECH88's Handover step 2, GEM21's routing, an UNDERCOUNT before: only
 # the main skill's hits Broke Armour in _armour_broken, so High Velocity Rounds beside Armour Piercing Rounds, or a
 # second skill with Armour Break I-III, never Fully Broke the boss). Each enabled group beside the main one whose skill
@@ -11472,18 +11534,8 @@ class Conditions:
             return None
         duration = DEBUFF_DURATION * models.duration_scale(list(texts), "blind")
         extra = {}
-        if any(f[0] == REPULSION_WAVE for f in found) and (use := next(
-                (u for u in stats.get("_curse_uses") or () if u.name == models.REPULSION), None)) and use.share > 0:
-            # (Repulsion's wave hits "an area around the Cursed target": each Hit on the boss while it carries the curse
-            # detonates it, so waves a second = the curse's share x the hits on the boss, the same hits that end its
-            # hold in models.repulsion_use: the main skill's, its minions', the other groups')
-            minions, minion_how = repulsion_minion_hits(self.build, stats)
-            own = models.hits_per_second(models.at_main_share(stats))
-            hits = own + number(minions)
-            extra[REPULSION_WAVE] = (use.share * hits, f"a wave at each Hit on the boss while Repulsion curses it: "
-                                                        f"{use.share:.0%} of the fight x {hits:.2f} hits/s (the main "
-                                                        f"skill's {own:.2f}" + (f" + {minion_how}" if number(minions) > 0
-                                                                                 else "") + ")")
+        if any(f[0] == REPULSION_WAVE for f in found) and (waves := self._repulsion_waves(stats)):
+            extra[REPULSION_WAVE] = waves
         if any(f[0] == models.STAGGERING_PROJECTILE for f in found) and (palm := self._palm_projectiles(stats)):
             extra[models.STAGGERING_PROJECTILE] = palm  # (MECH113, A39-16: PALM_BLIND's note)
         got = self._on_hit_events(found, stats, main_types, side_rows, main_index, attacks_only=False, extra=extra)
@@ -11493,6 +11545,40 @@ class Conditions:
         return up, (f"Blind on Hit from the skills' own stats: {'; '.join(got[1])}; {duration:g} s each: {up:.0%} up "
                     "(MECH109: Twister's / Flash Grenade's / Staggering Palm's Projectile's attacks_chance_to_blind_on_"
                     "hit_%, the Blind supports' global_chance_to_blind_on_hit_%; minions' own Blind not read)")
+
+    def _repulsion_waves(self, stats: dict) -> tuple[float, str] | None:
+        """(MECH111's reading, shared since MECH121 with _repulsion_wave_fill) (Repulsion Waves a second on the boss, how):
+        each Hit on the boss while Repulsion curses it detonates the curse (models.repulsion_use's hold), so waves a
+        second = the curse's share x the hits on the boss: the main skill's, its minions', the other groups'. None
+        without Repulsion on the boss."""
+        use = next((u for u in stats.get("_curse_uses") or () if u.name == models.REPULSION), None)
+        if use is None or use.share <= 0:
+            return None
+        # (Repulsion's wave hits "an area around the Cursed target")
+        minions, minion_how = repulsion_minion_hits(self.build, stats)
+        own = models.hits_per_second(models.at_main_share(stats))
+        hits = own + number(minions)
+        return use.share * hits, (f"a wave at each Hit on the boss while Repulsion curses it: {use.share:.0%} of the "
+                                  f"fight x {hits:.2f} hits/s (the main skill's {own:.2f}"
+                                  + (f" + {minion_how}" if number(minions) > 0 else "") + ")")
+
+    def _repulsion_wave_fill(self, stats: dict, others: dict) -> dict:
+        """(MECH121; REPULSION_FRAGILITY's note) `others` (buildup_others' {ailment: bars a second, "how"}) with
+        Repulsion Wave's own buildup added at its waves a second (_repulsion_waves), unless a row already counted it."""
+        how = str(others.get("how") or "")
+        if f"{REPULSION_WAVE} " in how and f"{REPULSION_WAVE} not counted" not in how:
+            return others  # (PoB rated the wave itself: buildup_others has it)
+        group = next((g for g in self.build.groups() if g.get("enabled", True)
+                      and any(s["name"] == REPULSION_WAVE for s in g.get("skills") or [])), None)
+        if group is None or not (waves := self._repulsion_waves(stats)):
+            return others
+        pos = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == REPULSION_WAVE)
+        rows = self.build.call("useRates", indices=[group["index"]], actives=[pos])["rates"]
+        skills = self.build.call("activeSkills", supportStats=[PIN_INSTEAD_OF_STUN])["skills"]
+        pin = any(number((s.get("supportStats") or {}).get(PIN_INSTEAD_OF_STUN)) for s in skills
+                  if s.get("name") == REPULSION_WAVE and s.get("group") == group["index"] and not s.get("disabled"))
+        fill = repulsion_wave_fill(rows[0] if rows else {}, waves[0], waves[1], pin)
+        return merge_fills(others, fill) if fill else others
 
     def _palm_projectiles(self, stats: dict) -> tuple[float, str] | None:
         """(MECH113; PALM_BLIND's note) (Staggering Palm's Projectiles a second on the boss, how), or None with no Palm
@@ -13499,6 +13585,8 @@ class Conditions:
         # published for readers that fetch the main skill's stats afresh (models.dazed_stats)
         stats["_buildup_others"] = buildup_others(group_rows, groups_now, hitters, groups_all.get("mainSocketGroup"),
                                                   models.press_choices(self.build))
+        # (MECH121: Repulsion Wave's buildup at its waves a second, REPULSION_FRAGILITY's note)
+        stats["_buildup_others"] = self._repulsion_wave_fill(stats, stats["_buildup_others"])
         self.build.buildup_others = dict(stats["_buildup_others"])
         # (MECH89) Mark for Death on the build's Mark, at the Marked share (MARK_BREAK_STAT)
         mark_pct = max((number((s.get("supportStats") or {}).get(MARK_BREAK_STAT)) for s in raw["skills"]
