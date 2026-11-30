@@ -1879,7 +1879,9 @@ class Jewels:
             trace.append([f"final jewel round ({self.final_round_record['seconds']:.0f} of {share:.0f} s, "
                           f"{self.final_round_record['evals']} evaluations{', cut by its stop' if stopped else ''})",
                           round(build.score, 4)])
-        return regrow - share
+        # (JEWEL9: a round that finished early hands its unused seconds back to the regrow steps, not lost: POE2T8763's
+        # round used 57 of its 150 s)
+        return regrow - min(share, max(0.0, clock.now() - started))
 
     def try_new_socket(self, deadline: float) -> bool:
         """Take the nearest free socket (making room if needed) and keep it only if it pays."""

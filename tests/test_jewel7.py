@@ -67,7 +67,8 @@ def test_the_round_spends_its_share_of_the_regrow_time_and_hands_back_the_rest(s
 
     jewels = fake_jewels(build, round_fn)
     trace: list = []
-    assert jewels.final_round(150.0, trace) == 0.0  # (the only step on: all of it)
+    left = jewels.final_round(150.0, trace)  # (the only step on: all of it is its share)
+    assert 149.0 < left <= 150.0  # (JEWEL9: it finished at once, so its unused seconds go back to the regrow steps)
     assert seen["full"] is True and 149.0 < seen["left"] <= 150.0
     assert seen["stop_at"] is not None  # (a hard stop at its own deadline while it runs)
     assert build.stop_at is None  # (finalize's own stop afterwards, as it was)
@@ -77,7 +78,7 @@ def test_the_round_spends_its_share_of_the_regrow_time_and_hands_back_the_rest(s
     # with the final regrow on too, it takes one share of two and leaves the other for the regrow
     monkeypatch.setattr(switch_on, "FINAL_REGROW", True)
     build.score = 10.0
-    assert jewels.final_round(300.0) == 150.0
+    assert 299.0 < jewels.final_round(300.0) <= 300.0  # (its own share unused, handed back too)
 
 
 def test_a_round_cut_by_its_stop_goes_back_to_its_last_kept_socket(switch_on):
@@ -176,7 +177,30 @@ def test_on_real_pob_the_round_fits_its_share_and_never_lowers_the_build(search,
     took = clock.now() - started
     record = search.jewels.final_round_record
     print("PROBE final round", record, trace)
-    assert left == 0.0
+    assert abs(left - (20.0 - min(20.0, record["seconds"]))) < 0.5  # (JEWEL9: what it didn't use goes back)
     assert build.score >= before - 1e-9
     assert took < 20.0 + 15.0  # (its stop holds it to its share; a snapshot / restore past the stop is the slack)
     assert record["evals"] > 0
+
+
+def test_a_round_that_uses_its_whole_share_hands_back_nothing_more(switch_on, monkeypatch):
+    """(JEWEL9) What the regrow steps get back is the share less the seconds the round used: all of it used, nothing back;
+    a share of two with the final regrow on, the other share back."""
+    now = [1000.0]
+    monkeypatch.setattr(module.clock, "now", lambda: now[0])
+    build = FakeBuild(10.0)
+
+    def round_fn(deadline, full=True):
+        now[0] = deadline  # (it ran to its deadline)
+        return False
+
+    jewels = fake_jewels(build, round_fn)
+    assert jewels.final_round(150.0) == 0.0
+    monkeypatch.setattr(switch_on, "FINAL_REGROW", True)
+    assert jewels.final_round(300.0) == 150.0
+
+    def half(deadline, full=True):
+        now[0] += 40.0  # (done after 40 of its 150 s)
+        return True
+
+    assert fake_jewels(FakeBuild(10.0), half).final_round(300.0) == 260.0
