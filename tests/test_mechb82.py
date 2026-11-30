@@ -48,3 +48,10 @@ def test_raise_zombie_quality_scales_the_empowered_zombies_more_damage():
     plain = models.zombie_alive_count(1.0, 1.0, 0.0, 10.0, 20.0, 253.0)[0]
     quality = models.zombie_alive_count(1.0, 1.0, 0.0, 10.0, 20.0, 316.25)[0]
     assert plain == pytest.approx(10 * (3 + 2.53) / 3) and quality == pytest.approx(10 * (3 + 3.1625) / 3)
+
+
+def test_stun_fill_share_reads_the_main_skills_own_buildup_as_heavy_stun_rate_does():
+    """(MECH121's note) a STUN_SETS main skill's buildup (OWN_STUN_ZERO) is none of the fill; a side group then fills it all."""
+    base = {"HeavyStunBuildupAvg": 50.0, "Speed": 2.0, "HitChance": 100.0}
+    assert models.stun_fill_share(base, 1.0) == pytest.approx(0.5)
+    assert models.stun_fill_share({**base, models.OWN_STUN_ZERO: True}, 1.0) == pytest.approx(1.0)

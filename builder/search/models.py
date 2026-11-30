@@ -25759,8 +25759,10 @@ def stun_fill_share(stats: dict, fill: float) -> float:
     if fill <= 0:
         return 0.0
     main = at_main_share(stats)
-    own = 0.0 if main.get("Flag:CannotStun") else (number(main.get("HeavyStunBuildupAvg")) / 100 * stun_uncold(main)
-                                                    * hits_per_second(main))
+    # (MECHB82, MECH121's note: own_stun_per_hit, 0 for a STUN_SETS main skill under OWN_STUN_ZERO, as heavy_stun_rate
+    # reads it; the raw HeavyStunBuildupAvg counted a Shockwave set's buildup the main skill's own hits never make, so a
+    # side group's share of the fill read too small: an UNDERCOUNT of e.g. its Runic Shockwaves)
+    own = 0.0 if main.get("Flag:CannotStun") else (own_stun_per_hit(main) * stun_uncold(main) * hits_per_second(main))
     # (the side group's own fill is inside the other groups' sum; at least it, where that sum is a round behind)
     total = (own + max(others_fill(stats, "HeavyStun"), fill) + thorns_fill(stats, "HeavyStun")
              + max(0.0, number(stats.get("_blood_loss_fill"))))
