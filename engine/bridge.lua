@@ -5529,7 +5529,9 @@ local function describeGroup(index, group)
 			id = effect.grantedEffect.id, minion = effect.srcInstance and effect.srcInstance.skillMinion or nil }
 	end
 	return {
-		index = index, label = group.label, enabled = group.enabled ~= false, main = index == build.mainSocketGroup,
+		-- (SEARCH49; MECHB78's POE2T0608, NINJA1 438a23fe01) a group saved without a label has none in PoB (nil): every
+		-- reader indexes 'label', so it is always a string here
+		index = index, label = group.label or "", enabled = group.enabled ~= false, main = index == build.mainSocketGroup,
 		fullDPS = group.includeInFullDPS and true or false, fromItem = group.source ~= nil,
 		mainActiveSkill = group.mainActiveSkill or 1, gems = gems, skills = skills,
 		set1 = group.set1 ~= false, set2 = group.set2 ~= false,
@@ -8813,7 +8815,7 @@ function bridge.facts(args)
 			}
 		end
 		skillGroups[#skillGroups + 1] = {
-			index = index, label = group.label, enabled = group.enabled ~= false, slot = group.slot,
+			index = index, label = group.label or "", enabled = group.enabled ~= false, slot = group.slot,  -- (SEARCH49: never nil)
 			fromItem = group.source ~= nil or group.sourceItem ~= nil, main = index == build.mainSocketGroup,
 			fullDPS = group.includeInFullDPS and true or false, gems = gems,
 			set1 = group.set1 ~= false, set2 = group.set2 ~= false,
