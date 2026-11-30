@@ -906,6 +906,32 @@ class Search:
         self.gear.sync_flasks()
         self.fit_seed_limits()  # (SEARCHD5)
 
+    def fit_gem_counts(self) -> list[str]:
+        """(SEARCHD6; the manager 30 Nov ~05:25, MECHB80's 43e23bcc35: a saved count of 10 on Fragments of the Past scored
+        its volcano ten times, POE2T0626 380,808 -> 63,691 at 1) A pasted gem count above what the skill can keep alive is
+        held to that limit, as the build raises it (bridge.gemCounts): a minion skill's minion limit and a totem's totem
+        limit as PoB reads them; a skill with the game's Limit type and its own "..._allowed" stat, that stat plus its
+        supports' base_limit_+ plus the build's "to Limit" lines, doubled by skill_has_double_limit (Overabundance III;
+        KeywordPopups "Limit": "Certain skills can only have a limited number of effects active at once ... Certain
+        support gems and items can modify skill effect limits"); any other skill 1 (one instance: a saved count there
+        stands for hits the player expects, which the search's own models rate). Returns the notes."""
+        said, gems = [], {}
+        for row in self.build.call("gemCounts")["rows"]:  # (a gem's skills: Glacial Bolt and Load Glacial Bolt; the most
+            cap, why = gem_count_cap(row)                  # permissive reading holds the gem)
+            key = (row["group"], row["gem"])
+            if key not in gems or cap > gems[key][1]:
+                gems[key] = (row, cap, why)
+        for (group, gem), (row, cap, why) in gems.items():
+            if row["count"] <= cap:
+                if "UNVERIFIED" in why:
+                    said.append(f"{row['name']}'s saved count {row['count']:g} kept ({why})")
+                continue
+            self.build.call("setGemCount", group=group, gem=gem, count=cap, fields=[])
+            said.append(f"{row['name']}'s saved count {row['count']:g} held to {cap} ({why})")
+        if any(" held to " in n for n in said):
+            self.resolve()
+        return said
+
     def fit_seed_limits(self) -> None:
         """(SEARCHD5; the manager 29 Nov: real imports read as breaking game limits, so every seeded start lost to a
         weaker legal build: POE2T6122 / 6123) A pasted character as the game can run it. An export records every socketed
@@ -919,6 +945,9 @@ class Search:
           keep is the player's choice, so the search's score picks, one group off at a time while Spirit is short.
         Never the main skill's group, a required skill's or a set-2-only skill's. Each change is said in the seed notes."""
         build, notes = self.build, self.seed_notes
+        if counts := self.fit_gem_counts():  # (SEARCHD6: before the Spirit step: a count multiplies reservations too)
+            notes.append("gem counts: " + "; ".join(counts) + " (PoB multiplies a skill's Full DPS by its gem's count, "
+                         "and the game keeps only as many of a skill alive as its limit allows)")
         main = build.main_group()
         kept = set(self.ctx.request.require.skills) | set(self.swap_locked)
 
@@ -3344,6 +3373,43 @@ def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, flo
             engine.call("setGroup", index=group["index"], main=True, mainActiveSkill=position)
             readings[name] = main_dps(engine.call("stats", fields=fields))
     return readings
+
+
+# (SEARCHD6) the one stat that doubles a skill's limit, skill_has_double_limit, sits only on Overabundance III (checked:
+# GrantedEffectStatSets implicit / constant stats, GrantedEffectStatSetsPerLevel, Mods, PassiveSkills, game 26650308;
+# no second source checked: UNVERIFIED); PoB's data has no such gem
+DOUBLE_LIMIT_SUPPORTS = {"SupportIncreaseLimitPlayerThree"}
+
+
+def gem_count_cap(row: dict) -> tuple[int, str]:
+    """(SEARCHD6) What a pasted gem count is held to (Search.fit_gem_counts), from bridge.gemCounts' row, with why:
+    - a skill with its own instance-limit stat: a totem's, PoB's totem limit (its own stat and the build's lines); any
+      other, that stat at the gem's level + PoB's AdditionalCooldownUses for it (its supports' base_limit_+, Overabundance
+      I / II, and the build's "to Limit" lines) + "Temporary Minion Skills have +N to Limit" for a minion skill, doubled
+      by Overabundance III;
+    - a minion skill with no limit stat (Skeletal Warriors, Spectres: the game data carries none): the saved count is
+      KEPT (UNVERIFIED how many the game allows; never cut on an unread limit);
+    - any other skill: 1 (one instance; a saved count there stands for hits the player expects, which our models rate)."""
+    count = int(number(row.get("count")) or 1)
+    own = list(row.get("own") or [])
+    if own:
+        base = max(int(number(o["value"])) for o in own)
+        name = max(own, key=lambda o: number(o["value"]))["id"]
+        lines = int(number(row.get("limitLines")))
+        if "totems_allowed" in name and number(row.get("totemLimit")) > 0:  # (PoB's totem limit: its own stat and the
+            totems = int(number(row["totemLimit"]))                          # build's totem lines; base_limit_+ apart)
+            return max(totems + lines, 1), (f"its totem limit, {totems} ({name} {base} and the build's totem lines)"
+                                            + (f", +{lines} from its supports and the build's 'to Limit' lines" if lines else ""))
+        minion = int(number(row.get("minionLimitLines"))) if row.get("minion") else 0
+        double = bool(set(row.get("supports") or []) & DOUBLE_LIMIT_SUPPORTS)
+        cap = (base + lines + minion) * (2 if double else 1)
+        parts = [f"{name} {base}"] + ([f"+{lines} from its supports and the build's 'to Limit' lines"
+                                       + (" (may include cooldown uses: UNVERIFIED)" if row.get("cooldown") else "")]
+                                      if lines else [])             + ([f"+{minion} to its minion limit"] if minion else []) + (["doubled (Overabundance III)"] if double else [])
+        return max(cap, 1), "its limit: " + ", ".join(parts)
+    if row.get("minion"):
+        return count, "a minion skill whose limit the game data doesn't give: kept (UNVERIFIED)"
+    return 1, "no limit lets more than one be active: one instance"
 
 
 def seed_task(engine: Any, report: Any, payload: dict) -> dict:

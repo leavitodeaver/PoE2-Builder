@@ -8597,6 +8597,94 @@ end
 -- (SEARCHD5) The skills each pool can't pay, by name, from the committed build's MAIN output (PoB's own lists:
 -- Calcs.lua 533-556); stats reports only their count. inner.fit_seed_limits switches a pasted skill the character
 -- can't pay for off.
+-- (SEARCHD6; MECHB80's 43e23bcc35, POE2T0626: a saved gem count of 10 on Fragments of the Past scored its volcano ten
+-- times) A pasted build's gem counts above 1 (PoB multiplies a skill's Full DPS row, and a MultipleReservation skill's
+-- reservation, by its gem's count: Calcs.lua calcFullDPS, CalcDefence getActiveSkillCount), each with the build's own
+-- limit sources for inner.gem_count_cap: the skill's own instance-limit stats at its gem level ("number_of_..._allowed",
+-- "..._base_maximum_number_of_<x>s": Fragments of the Past's base_number_of_ice_volcanos_allowed 1, Spell Totem's
+-- base_number_of_totems_allowed 3); PoB's AdditionalCooldownUses for the skill (its supports' base_limit_+, SkillStatMap
+-- 2930, and the build's "to Limit" lines, ModParser 3411 / 6157-6158; real cooldown-use stats map there too,
+-- base_added_cooldown_count); its totem limit (ActiveTotemLimit / ActiveBallistaLimit, the gem's own stat and the build's)
+-- and ActiveMinionLimit ("Temporary Minion Skills have +N to Limit"); whether it summons minions; its group's supports
+function bridge.gemCounts()
+	local rows = { }
+	local env = build.calcsTab.mainEnv
+	local indexOf = { }
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		indexOf[group] = index
+	end
+	local function limitStat(id)
+		return type(id) == "string" and (id:match("number_of_[%w_]+_allowed$")
+			or (id:match("base_maximum_number_of_[%w_]+s$") and not id:match("hits$") and not id:match("casts$")))
+	end
+	for _, activeSkill in ipairs(env and env.player and env.player.activeSkillList or { }) do
+		local group = activeSkill.socketGroup
+		local src = activeSkill.activeEffect and activeSkill.activeEffect.srcInstance
+		local count = group and (group.groupCount or (src and src.count)) or 1
+		if group and src and (tonumber(count) or 1) > 1 then
+			local gemIndex
+			for index, gem in ipairs(group.gemList or { }) do
+				if gem == src then
+					gemIndex = index
+				end
+			end
+			local skillModList, skillCfg = activeSkill.skillModList, activeSkill.skillCfg
+			local effect = activeSkill.activeEffect.grantedEffect
+			local level = activeSkill.activeEffect.level or src.level or 1
+			local own = { }
+			for _, statSet in ipairs(effect.statSets or { }) do
+				for _, stat in ipairs(statSet.constantStats or { }) do
+					if limitStat(stat[1]) then
+						own[#own + 1] = { id = stat[1], value = stat[2] }
+					end
+				end
+				local row = statSet.levels and (statSet.levels[level] or statSet.levels[#statSet.levels]) or { }
+				for index, id in ipairs(statSet.stats or { }) do
+					if limitStat(id) and tonumber(row[index]) then
+						own[#own + 1] = { id = id, value = tonumber(row[index]) }
+					end
+				end
+			end
+			local supports = { }
+			for _, supportEffect in ipairs(activeSkill.effectList or { }) do
+				local granted = supportEffect.grantedEffect
+				if granted and granted.support then
+					supports[#supports + 1] = granted.id
+				end
+			end
+			local sum = function(...)
+				return skillModList and skillModList:Sum("BASE", skillCfg, ...) or 0
+			end
+			rows[#rows + 1] = {
+				group = indexOf[group], gem = gemIndex, name = effect.name, skillId = effect.id, level = level,
+				count = tonumber(count) or 1, enabled = group.enabled ~= false and src.enabled ~= false,
+				limitType = activeSkill.skillTypes and activeSkill.skillTypes[SkillType.Limit] and true or false,
+				own = own, supports = supports, limitLines = sum("AdditionalCooldownUses"),
+				cooldown = activeSkill.skillData and activeSkill.skillData.cooldown or nil,
+				totemLimit = skillModList and (skillModList:Override(skillCfg, "ActiveTotemLimit", "ActiveBallistaLimit")
+					or sum("ActiveTotemLimit", "ActiveBallistaLimit")) or 0,
+				minionLimitLines = sum("ActiveMinionLimit"),
+				minion = (activeSkill.minion ~= nil or (activeSkill.skillFlags and activeSkill.skillFlags.minion)) and true or false,
+			}
+		end
+	end
+	return { rows = rows }
+end
+
+-- (SEARCHD6) Set a gem's count (or its group's groupCount, where the group carries one): inner.fit_gem_counts
+function bridge.setGemCount(args)
+	local group = socketGroup(args.group)
+	if group.groupCount ~= nil then
+		group.groupCount = args.count
+	end
+	local gem = group.gemList[args.gem]
+	if gem then
+		gem.count = args.count
+	end
+	recalc()
+	return { stats = pickStats(build.calcsTab.mainOutput, args.fields) }
+end
+
 function bridge.costWarnings()
 	local output = build.calcsTab.mainOutput or { }
 	local lists = setmetatable({ }, { __jsontype = "object" })
