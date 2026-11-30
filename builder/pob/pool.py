@@ -28,6 +28,13 @@ CANCEL = "cancel"
 # Watchdog for tasks: a worker over this much memory, or silent this long, is replaced and its
 # task reported as failed. Healthy workers sit at 0.5-1 GB and report about once a second.
 WORKER_MEMORY_LIMIT = 4 * 1024**3
+# A worker that dies while it STARTS (before it has taken its end of the pipe) never closes the pipe: with "spawn" on Windows the parent holds a
+# duplicate of the child's end until the child collects it, so a plain conn.recv() then waits for ever with no CPU (POE2T6685, 29 Nov 2026: a child
+# died of MemoryError importing its main module and the gate sat dead for 125 minutes). So every wait for a worker's answer also looks, every
+# ALIVE_POLL_S, whether its process still runs. There is deliberately NO time limit: a queue run is suspended for measures, sometimes for an hour,
+# and a clock would call a healthy paused worker dead.
+ALIVE_POLL_S = 1.0
+BOOT_RETRIES = 1  # a worker that dies while starting is started again this many times (a passing memory squeeze), then the pool fails with a clear error
 TASK_SILENCE_LIMIT = 180.0
 
 
@@ -113,6 +120,10 @@ class WorkerError(RuntimeError):
     pass
 
 
+class WorkerDied(WorkerError):
+    """The worker's process ended without answering."""
+
+
 def process_memory(pid: int) -> int:
     """Working set of a process in bytes (Windows; 0 if it can't be read)."""
     import ctypes
@@ -161,7 +172,19 @@ class EnginePool:
             conn, proc = self._spawn()
             self._conns.append(conn)
             self._procs.append(proc)
-        self.boot_seconds = [self._receive(conn) for conn in self._conns]
+        self.boot_seconds = []
+        for index in range(self.size):
+            for attempt in range(BOOT_RETRIES + 1):
+                try:
+                    self.boot_seconds.append(self._receive(self._conns[index], self._procs[index]))
+                    break
+                except WorkerDied:
+                    if attempt == BOOT_RETRIES:
+                        self.close()
+                        raise
+                    self._conns[index].close()
+                    self._conns[index], self._procs[index] = self._spawn()
+                    self.replaced += 1
         self.startup_seconds = clock.now() - started
 
     def _spawn(self) -> tuple[Connection, mp.Process]:
@@ -178,7 +201,7 @@ class EnginePool:
         self._procs[index].join(timeout=5)
         conn.close()
         new_conn, proc = self._spawn()
-        self._receive(new_conn)
+        self._receive(new_conn, proc)
         self._conns[index], self._procs[index] = new_conn, proc
         self.replaced += 1
         return new_conn
@@ -187,7 +210,7 @@ class EnginePool:
         """Run the same call on every worker (e.g. load a build) and return every result."""
         for conn in self._conns:
             conn.send((method, kwargs))
-        return [self._receive(conn) for conn in self._conns]
+        return [self._receive(conn, proc) for conn, proc in zip(self._conns, self._procs)]
 
     def scatter(self, method: str, cases: list[Any], chunk_size: int = 32, **kwargs: Any) -> list[Any]:
         """Split `cases` across workers as calls to `method(cases=chunk, **kwargs)`.
@@ -307,8 +330,16 @@ class EnginePool:
         self.close()
 
     @staticmethod
-    def _receive(conn: Connection) -> Any:
-        status, payload = conn.recv()
+    def _receive(conn: Connection, proc: mp.Process | None = None) -> Any:
+        if proc is not None:
+            while not conn.poll(ALIVE_POLL_S):
+                if not proc.is_alive() and not conn.poll(0):  # (gone, and nothing it sent is still in the pipe)
+                    raise WorkerDied(f"a pool worker's process (pid {proc.pid}) ended with exit code {proc.exitcode} before it answered "
+                                     "(it died while starting or working; its own error, if any, is in this run's output above)")
+        try:
+            status, payload = conn.recv()
+        except (EOFError, OSError) as error:
+            raise WorkerDied(f"a pool worker closed its pipe without answering ({type(error).__name__})") from error
         if status == "error":
             raise WorkerError(payload)
         return payload
