@@ -2981,6 +2981,7 @@ def charges_reaching(build, kind: str, name: str) -> tuple[float, str]:
 CHARGE_LAPSE = os.environ.get("POE2_CHARGE_LAPSE", "1") != "0"
 WORST_LAPSE = os.environ.get("POE2_WORST_LAPSE", "1") != "0"
 GATE_LAPSE = os.environ.get("POE2_GATE_LAPSE", "1") != "0"
+FIGHT_ON_ALL = os.environ.get("POE2_FIGHT_ON_ALL", "1") != "0"  # (MECHC80: stats["_fight_on"] for every preset)
 LAPSE_EVERY = {"Zarokh, the Temporal": (50.0, 70.0)}  # s of fight per event (the table's "about once per 50-70 s")
 # (MECHC72 / MECHC73; AUDIT42 A42-2, RESEARCH70 R70-6 / R70-13) the confidence of a preset's charge lapse is MECH-B's
 # reading of what refills during its gate's transition (bosses.GATES[name]'s confidence: "the refill in it <LEVEL> (...)",
@@ -13933,7 +13934,11 @@ class Conditions:
                         profusion[line["text"]] = more
         if profusion:
             stats["_profusion"] = profusion
-        if CHARGE_LAPSE and bosses.of(stats).name in bosses.ABSENT:  # (MECHC69: the on-field fight, charge_lapse)
+        # (MECHC69: the on-field fight, charge_lapse) (MECHC80: for EVERY preset, an OVERCOUNT before: MECHC69 set it only
+        # for the bosses.ABSENT presets, so MECHC70's worst-case lapse (_worst_lapse returns the count unchanged without
+        # it) and MECHC71's phase-gate lapse (the Arbiter of Ash and the worst case aren't ABSENT presets) never ran:
+        # MECHC70 / 71's "no gate reference moves" probes measured a no-op. POE2_FIGHT_ON_ALL=0 is the old gate.)
+        if CHARGE_LAPSE and (FIGHT_ON_ALL or bosses.of(stats).name in bosses.ABSENT):
             full = number((getattr(self.build, "stats", None) or {}).get("FullDPS")) or number(
                 (getattr(self.build, "stats", None) or {}).get("CombinedDPS"))
             stats["_fight_on"] = boss_pool(bosses.of(stats).name) / full if full > 0 else 0.0
