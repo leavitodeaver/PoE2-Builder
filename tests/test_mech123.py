@@ -47,6 +47,30 @@ def test_at_the_full_20_no_duplicate_row():
     assert fill["HeavyStun"] == pytest.approx(0.5 * 0.02 * 3) and "row: 20 flat" not in fill["how"]
 
 
+# (MECH123 item 2, for GEM: riven_armour / broken_stance read the boss's Physical mitigation off the main skill's hit;
+# an attack's per-type averages sit on its hands only, probe POE2T6878)
+def test_an_attacks_physical_hit_is_read_from_its_hands():
+    from builder.search import assumptions
+
+    # (POE2T6878's High Velocity Rounds: MainHand only, CritChance and the stored average at the top level)
+    hvr = {"CritChance": 12.32, "PhysicalStoredCombinedAvg": 11418.3992, "MainHand.PhysicalHitAverage": 7660.4019,
+           "MainHand.PhysicalCritAverage": 33351.6704}
+    after, before = assumptions.main_physical_hit(hvr)
+    assert after == pytest.approx(7660.4019 * 0.8768 + 33351.6704 * 0.1232) and before == pytest.approx(11418.3992)
+    assert after / before == pytest.approx(0.948, abs=0.001)  # (was "no Physical hit": x1.00)
+    # dual wielding: the hands' mean
+    two = dict(hvr, **{"OffHand.PhysicalHitAverage": 5000.0, "OffHand.PhysicalCritAverage": 20000.0})
+    assert assumptions.main_physical_hit(two)[0] == pytest.approx(
+        (7660.4019 + 5000) / 2 * 0.8768 + (33351.6704 + 20000) / 2 * 0.1232)
+    # a spell's top level stands; no Physical hit anywhere reads 0 (the readers' labelled x1.00)
+    spell = {"CritChance": 0, "PhysicalStoredCombinedAvg": 100.0, "PhysicalHitAverage": 80.0,
+             "MainHand.PhysicalHitAverage": 999.0}
+    assert assumptions.main_physical_hit(spell) == (pytest.approx(80.0), pytest.approx(100.0))
+    assert assumptions.main_physical_hit({"CritChance": 5, "FireHitAverage": 50.0})[0] == 0
+    assert all(f in assumptions.PHYSICAL_TAKEN_FIELDS for f in ("MainHand.PhysicalHitAverage",
+                                                               "OffHand.PhysicalCritAverage", "PhysicalCritAverage"))
+
+
 def test_the_curse_uptime_line_carries_its_tag():
     from builder.search import models
 
@@ -55,3 +79,16 @@ def test_the_curse_uptime_line_carries_its_tag():
     uses = [models.CurseUse(models.REPULSION, 0.25, "x")]
     mods, _ = models.curse_model(uses, [models.Skill(models.REPULSION)], None)
     assert [m.get("tag") for m in mods if "Effect of your Curses" in str(m)] == ["CurseUptime"]
+
+
+def test_each_hand_uses_its_own_crit_and_stored_hit():
+    from builder.search import assumptions
+
+    # (a skill combining dual-wield hits: PoB's top-level stored average is the hands' SUM, so each hand's own is read)
+    stats = {"CritChance": 50, "PhysicalStoredCombinedAvg": 300.0,
+             "MainHand.PhysicalHitAverage": 100.0, "MainHand.PhysicalCritAverage": 200.0, "MainHand.CritChance": 0,
+             "MainHand.PhysicalStoredCombinedAvg": 125.0,
+             "OffHand.PhysicalHitAverage": 80.0, "OffHand.CritChance": 100, "OffHand.PhysicalStoredCombinedAvg": 175.0}
+    after, before = assumptions.main_physical_hit(stats)
+    assert after == pytest.approx((100.0 + 80.0) / 2)  # (the off hand's crit average missing: its hit, the lower reading)
+    assert before == pytest.approx((125.0 + 175.0) / 2)

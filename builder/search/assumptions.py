@@ -2678,6 +2678,43 @@ def warcry_empowers(name: str, mains: list[dict], stats: dict) -> tuple[str, boo
                                "Empower when the boss gets there later)")
 
 
+# (MECH123 for GEM, paused; MECH122's sweep; an OVERCOUNT before on every attack main) riven_armour and vaulting_impact
+# read the boss's x on Physical hit damage off the main skill's crit-weighted Physical hit after mitigation over its
+# PhysicalStoredCombinedAvg (before). PoB leaves a weapon attack's top-level PhysicalHitAverage / CritAverage empty
+# (CalcOffence 2543-2600: its passes write output.MainHand / OffHand; probe POE2T6878: High Velocity Rounds, Primal
+# Strikes and Armour Piercing Rounds have them on MainHand only, with PhysicalStoredCombinedAvg and CritChance at the top
+# level), so on every attack main both read "no Physical hit: x1.00" and the boss's armour never cut the added hits.
+# Now an attack's comes from its hands: each hand that hits, its own Physical hit / crit average at its own CritChance
+# over its own PhysicalStoredCombinedAvg, the hands' means (the hits alternate: models.typed_averages' reading; PoB's
+# top-level stored average is their mean, or their SUM for a skill that combines dual-wield hits, CalcOffence 4629 /
+# combineStat "DPS", so the hands' own keep the ratio right). A spell's top level stands. Moves 51a7d236ba (Armour
+# Piercing Rounds, the boss Fully Broken: x1.30, an UNDERCOUNT before) and 1137f85d9c's note (x0.94; its Riven 0).
+PHYSICAL_TAKEN_FIELDS = ["CritChance", "PhysicalStoredCombinedAvg", "Speed", "HitChance",
+                         *(f for f in models.TYPED_FIELDS if "Physical" in f),
+                         *(f"{h}.{k}" for h in ("MainHand", "OffHand") for k in ("CritChance", "PhysicalStoredCombinedAvg"))]
+
+
+def main_physical_hit(main_stats: dict) -> tuple[float, float]:
+    """(MECH123; PHYSICAL_TAKEN_FIELDS' note) (the main skill's crit-weighted Physical hit after mitigation, its
+    pre-mitigation PhysicalStoredCombinedAvg) from a stats answer with PHYSICAL_TAKEN_FIELDS."""
+    n = models.number
+    top_crit = min(n(main_stats.get("CritChance")), 100) / 100
+    if n(main_stats.get("PhysicalHitAverage")) > 0 or n(main_stats.get("PhysicalCritAverage")) > 0:
+        return (n(main_stats.get("PhysicalHitAverage")) * (1 - top_crit) + n(main_stats.get("PhysicalCritAverage")) * top_crit,
+                n(main_stats.get("PhysicalStoredCombinedAvg")))
+    hands = [h for h in ("MainHand", "OffHand") if n(main_stats.get(f"{h}.PhysicalHitAverage")) > 0]
+    if not hands:
+        return 0.0, n(main_stats.get("PhysicalStoredCombinedAvg"))
+    after = before = 0.0
+    for h in hands:
+        crit = (min(n(main_stats.get(f"{h}.CritChance")), 100) / 100 if main_stats.get(f"{h}.CritChance") is not None
+                else top_crit)
+        hit = n(main_stats.get(f"{h}.PhysicalHitAverage"))
+        after += hit * (1 - crit) + (n(main_stats.get(f"{h}.PhysicalCritAverage")) or hit) * crit
+        before += n(main_stats.get(f"{h}.PhysicalStoredCombinedAvg")) or n(main_stats.get("PhysicalStoredCombinedAvg"))
+    return after / len(hands), before / len(hands)
+
+
 def riven_armour(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for High Velocity Rounds' Riven Armour (GEM3's models.riven_armour_model; MECH69 wires it):
     HVR's pre-mitigation Physical hit (PoB's PhysicalStoredCombinedAvg: the main skill's stats if HVR is the main skill,
@@ -2699,12 +2736,8 @@ def riven_armour(build: Build, main: models.Skill | None) -> tuple[float, list[d
                     hvr_hit = max(hvr_hit, models.number(row.get("PhysicalStoredCombinedAvg")))
     if hvr_hit <= 0 and riven_up <= 0:
         return 0.0, []
-    fields = ["PhysicalHitAverage", "PhysicalCritAverage", "CritChance", "PhysicalStoredCombinedAvg", "Speed", "HitChance"]
-    main_stats = build.call("stats", fields=fields)
-    crit = min(models.number(main_stats.get("CritChance")), 100) / 100
-    after = (models.number(main_stats.get("PhysicalHitAverage")) * (1 - crit)
-             + models.number(main_stats.get("PhysicalCritAverage")) * crit)
-    before = models.number(main_stats.get("PhysicalStoredCombinedAvg"))
+    main_stats = build.call("stats", fields=PHYSICAL_TAKEN_FIELDS)
+    after, before = main_physical_hit(main_stats)
     if after > 0 and before > 0:
         phys_taken, taken_how = after / before, f"the boss takes x{after / before:.2f} of the main skill's Physical hit"
     else:
@@ -3729,12 +3762,8 @@ def broken_stance(build: Build, main: models.Skill | None) -> tuple[float, list[
     dazed = models.number(raw[0] if isinstance(raw, (tuple, list)) else raw) if raw is not None else 0.0
     how = ((raw[1] if isinstance(raw, (tuple, list)) and len(raw) > 1 else "") if raw is not None
            else "MECH-A's Daze share (build.dazed_up) is not published yet")
-    fields = ["PhysicalHitAverage", "PhysicalCritAverage", "CritChance", "PhysicalStoredCombinedAvg", "Speed", "HitChance"]
-    main_stats = build.call("stats", fields=fields)
-    crit = min(models.number(main_stats.get("CritChance")), 100) / 100
-    after = (models.number(main_stats.get("PhysicalHitAverage")) * (1 - crit)
-             + models.number(main_stats.get("PhysicalCritAverage")) * crit)
-    before = models.number(main_stats.get("PhysicalStoredCombinedAvg"))
+    main_stats = build.call("stats", fields=PHYSICAL_TAKEN_FIELDS)
+    after, before = main_physical_hit(main_stats)
     if after > 0 and before > 0:
         phys_taken, taken = after / before, f"the boss takes x{after / before:.2f} of the main skill's Physical hit"
     else:
