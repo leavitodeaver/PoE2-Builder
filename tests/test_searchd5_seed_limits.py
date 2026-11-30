@@ -52,10 +52,11 @@ def seeded(engine, fixture: str, level: int, class_name: str, ascendancy: str):
     search.setup_seed(quests=False)
     stats = search.build.call("stats", fields=["Spirit", "SpiritUnreserved", "Dex", "ReqDex", "Int", "ReqInt"])
     deficits = [d[0] for d in search.build.objective.deficits(search.build.stats)]
-    slots = search.build.call("costWarnings")
-    print(fixture, found["notes"], search.seed_notes, stats, deficits, slots["groups"], slots["slots"])
-    # no more skill groups on than the build has skill slots, as PoB counts them (POE2T6137 / 6139 delivered 10 of 9)
-    assert slots["groups"] <= slots["slots"]
+    slots = search.build.call("stats", fields=["LedgerGemGroupsPoB", "LedgerSkillSlots"])
+    print(fixture, found["notes"], search.seed_notes, stats, deficits, slots)
+    # no more skill groups on than the build has skill slots, as PoB counts them (POE2T6137 / 6139 delivered 10 of 9;
+    # SEARCHD6: the bridge's one count, LedgerGemGroupsPoB, the objective's too)
+    assert slots["LedgerGemGroupsPoB"] <= slots["LedgerSkillSlots"]
     return found, search, stats, deficits
 
 

@@ -46,7 +46,8 @@ from builder.search import gems as gems_module
 from builder.search.models import GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices, press_use_rate
 from builder.search.models import press_action
 from builder.search.objective import (
-    CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, RECOVERY_INPUTS, SKILL_SLOTS, SKILL_SLOTS_POB, SUSTAIN_FIELDS, Objective,
+    CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, GEM_GROUPS_POB, RECOVERY_INPUTS, SKILL_SLOTS, SKILL_SLOTS_POB, SUSTAIN_FIELDS,
+    Objective,
     main_dps,
     number, shortfall,
     with_boss_recovery,
@@ -901,6 +902,23 @@ class Search:
         self.gear.sync_flasks()
         self.fit_seed_limits()  # (SEARCHD5)
 
+    def remove_leftover_groups(self) -> str:
+        """(SEARCHD6; SEARCHD5's b07, POE2T6147) Groups no item or tree makes that hold gems but no skill gem are taken
+        out: supports the search put on an item's skill (a group holding the item's granted gem and the supports), left
+        behind when that item went (b07's result: Cooldown Recovery II, Rapid Casting II, Magnified Area II and Prolonged
+        Duration II, from Eagle Pillar's Sigil of Power in Weapon 1 Swap). The game has no such group (KeywordPopups
+        SupportGem: "Support Gems can be inserted into sockets on a Skill Gem ... They only apply to the Skill Gem they
+        are socketed into"), so they do nothing; PoB doesn't count them against the skill slots either (SkillsTab
+        1805-1850 skips supports), but the delivered code would carry them. Returns their supports, or ""."""
+        build, gone = self.build, []
+        for group in reversed(build.groups()):
+            if not group["fromItem"] and group["gems"] and all(gem["support"] for gem in group["gems"]):
+                build.remove_group(group["index"])
+                gone.append(", ".join(gem["name"] for gem in group["gems"]))
+        if gone:
+            self.resolve()
+        return "; ".join(reversed(gone))
+
     def fit_seed_limits(self) -> None:
         """(SEARCHD5; the manager 29 Nov: real imports read as breaking game limits, so every seeded start lost to a
         weaker legal build: POE2T6122 / 6123) A pasted character as the game can run it. An export records every socketed
@@ -914,6 +932,9 @@ class Search:
           keep is the player's choice, so the search's score picks, one group off at a time while Spirit is short.
         Never the main skill's group, a required skill's or a set-2-only skill's. Each change is said in the seed notes."""
         build, notes = self.build, self.seed_notes
+        if left := self.remove_leftover_groups():  # (SEARCHD6: a support group with no skill gem does nothing)
+            notes.append(f"took out {left}: support gems with no skill gem in their group (supports apply only to the "
+                         "skill gem they are socketed into, so they do nothing)")
         main = build.main_group()
         kept = set(self.ctx.request.require.skills) | set(self.swap_locked)
 
@@ -1019,9 +1040,14 @@ class Search:
         # Skill groups over the skill slots: the game has 9 skill slots plus the build's own (RESEARCH56 R56-15:
         # MEDIUM-HIGH for the 9; PoB CalcSetup "SkillSlots" 9, its "too many gem groups" warning); an export lists
         # every group the character has had socketed, so which fit is the player's choice: the one whose removal scores
-        # best is switched off, one at a time, as PoB counts them (POE2T6137 / 6139: b19 and b07 delivered with 10)
+        # best is switched off, one at a time, as PoB counts them (POE2T6137 / 6139: b19 and b07 delivered with 10), by
+        # the count the objective holds a seeded line to (SEARCHD6: one count, the bridge's LedgerGemGroupsPoB)
+        def slot_count() -> dict[str, int]:
+            stats = build.call("stats", fields=[GEM_GROUPS_POB, SKILL_SLOTS])
+            return {"groups": int(number(stats.get(GEM_GROUPS_POB))), "slots": int(number(stats.get(SKILL_SLOTS)) or 9)}
+
         spare: list[str] = []
-        while (count := build.call("costWarnings"))["groups"] > count["slots"]:
+        while (count := slot_count())["groups"] > count["slots"]:
             cases, groups = [], []
             for g in open_groups():
                 slot = next((i for i, gem in enumerate(g["gems"], start=1) if gem["enabled"] and not gem["support"]),
@@ -1034,7 +1060,7 @@ class Search:
             scored = build.gem_deltas(cases, skip_ehp=False)
             best = max(zip(scored, groups), key=lambda pair: pair[0][0])[1]
             build.set_group(index=best["index"], enabled=False)
-            if build.call("costWarnings")["groups"] >= count["groups"]:  # (PoB's count didn't move: not one of its groups)
+            if slot_count()["groups"] >= count["groups"]:  # (PoB's count didn't move: not one of its groups)
                 build.set_group(index=best["index"], enabled=True)
                 break
             self.resolve()
@@ -3705,6 +3731,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if search.ensure_required_items(after_search=True):
         search.weigh_uptimes()
         trace.append(["required put back", round(build.score, 4)])
+    if left := search.remove_leftover_groups():  # (SEARCHD6: supports left by an item's skill, before the result is read)
+        trace.append([f"leftover support group(s) taken out: {left}", round(build.score, 4)])
     search.swap_notes()  # (SEARCHD3: what a required item on weapon set 2 adds, said plainly)
     search.gear.sync_flasks()
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result

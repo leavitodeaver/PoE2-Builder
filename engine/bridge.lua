@@ -2331,7 +2331,8 @@ local function setPointsOver(env)
 		-- non-support gem not provided by an item or the tree. PoB refreshes its GemGroupCount only when the Skills tab
 		-- redraws, so it is counted here (a group counts once any enabled active gem in it is not so provided, as PoB's
 		-- loop keeps looking until one is). objective.py holds seeded lines to the slots by it (a seed may carry
-		-- disabled groups, which LedgerGemGroups counts)
+		-- disabled groups, which LedgerGemGroups counts). (SEARCHD6: inner.fit_seed_limits fits a pasted build to it too,
+		-- and bridge.facts makes the "too many gem groups" warning from it: one count)
 		local pobGroups = 0
 		for _, group in ipairs(build.skillsTab.socketGroupList) do
 			if group.enabled then
@@ -8509,14 +8510,7 @@ function bridge.costWarnings()
 			lists[key] = value
 		end
 	end
-	-- (SEARCHD5) and the gem groups PoB counts against the skill slots (SkillsTab:UpdateGlobalGemCountAssignments: enabled
-	-- groups whose first enabled gem isn't item- or tree-granted; its "too many gem groups" warning)
-	-- (PoB refreshes that count only when its Skills tab redraws a group: counted afresh here from the groups as they are)
-	if build.skillsTab and build.skillsTab.UpdateGlobalGemCountAssignments then
-		build.skillsTab:UpdateGlobalGemCountAssignments()
-	end
-	local count = GlobalGemAssignments and GlobalGemAssignments.GemGroupCount or 0
-	return { lists = lists, groups = count, slots = output.LedgerSkillSlots or 9 }
+	return { lists = lists }
 end
 
 function bridge.pointBudget()
@@ -8887,9 +8881,22 @@ function bridge.facts(args)
 	for _, line in ipairs(build.controls.warnings and build.controls.warnings.lines or { }) do
 		local text = tostring(line)
 		if not (covered and (text:find("too many passive points", 1, true)
-			or (extraWeaponSetPoints > 0 and text:find("too many weapon set", 1, true)))) then
+			or (extraWeaponSetPoints > 0 and text:find("too many weapon set", 1, true))))
+			and not text:find("too many gem groups", 1, true) then
 			warnings[#warnings + 1] = tostring(line)
 		end
+	end
+	-- (SEARCHD6; SEARCHD5's b07, POE2T6147: delivered "infeasible" on this line, 10 of 9) PoB's "too many gem groups" line
+	-- reads GlobalGemAssignments, which PoB refreshes only when its Skills tab redraws: b07's result freshly loaded read
+	-- 10 there while PoB's own count after the calculation read 9 (POE2T6151 / 6154; its tree-granted Temporal Rift group
+	-- holds a support). So the line is made here from the count the search holds a seeded line to (LedgerGemGroupsPoB,
+	-- as SkillsTab:UpdateGlobalGemCountAssignments counts) and the build's skill slots (LedgerSkillSlots: Kalandra's
+	-- Touch's copied slot left out, R56-14), in PoB's words
+	local mainOutput = build.calcsTab.mainOutput or { }
+	local groupCount, slotCount = mainOutput.LedgerGemGroupsPoB, mainOutput.LedgerSkillSlots
+	if groupCount and slotCount and groupCount > slotCount then
+		warnings[#warnings + 1] = "You have too many gem groups allocated. Max allowed is " .. slotCount .. ". You have "
+			.. groupCount .. " non-item/non-granted gem groups allocated."
 	end
 	local summary = bridge.summary()
 	summary.skillGroups = skillGroups
