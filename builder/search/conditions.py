@@ -1071,14 +1071,23 @@ def glory_rows(build, main) -> list[dict]:
     return out
 
 
+def glory_off(build) -> frozenset:
+    """(MECHC78) The Glory skills the player doesn't press (objective.glory_off; models.GLORY_OFF's note), empty
+    without one."""
+    return frozenset(getattr(getattr(build, "objective", None), "glory_off", None) or ())
+
+
 def glory_feed(build, main, stats: dict) -> dict:
     """(MECHC56) What every Glory reader adds to its stats: the other skills' rows (glory_rows, under models.GLORY_ROWS),
     the other groups' Freeze / Heavy Stun buildup (build.buildup_others, which models.buildup_rate and heavy_stun_rate
     add to the main skill's) when the stats don't hold it, and the main skill's Chill fields (CHILL_FIELDS) when a Glory
     skill of the build is fed by Chills."""
+    off = glory_off(build)  # (MECHC78: models.GLORY_OFF's note)
     if getattr(build, "side_rows", None) is None and not getattr(build, "combo_feed", None):
-        return {}  # (no resolve has run: a stand-in build)
+        return {models.GLORY_OFF: off} if off else {}  # (no resolve has run: a stand-in build)
     out: dict = {models.GLORY_ROWS: glory_rows(build, main)}
+    if off:
+        out[models.GLORY_OFF] = off
     if "_buildup_others" not in stats and getattr(build, "buildup_others", None):
         out["_buildup_others"] = dict(build.buildup_others)
     chilled = {n for n, (_, gains) in models.GLORY_SKILLS.items() if "chill" in gains}

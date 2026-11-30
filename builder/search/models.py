@@ -21680,6 +21680,16 @@ def _glory_with_rows(events: dict, gains: dict, stats: dict, name: str = "",
                        + "; ".join(parts))
 
 
+# (MECHC78, the manager's Glory-press check: MECH121's Boyfist pressed Hammer of the Gods more as its Glory grew, each
+# press 1.33 s of the main skill's time, with no check that a press pays) The Glory skills the player doesn't press at
+# all: objective.glory_off, a set of skill names (empty by default: every Glory skill pressed whenever its Glory allows,
+# as before). conditions.glory_feed puts it in every Glory reader's stats under this key; glory_plan gives such a skill
+# no uses, so it adds no Glory share, no banner / Spear uptime, no pressed damage (press_caps: 0 uses) and no press
+# time (glory_uses_capped's objective.glory_busy). A switch for a measure and for SEARCH's on / off step (inner.py's,
+# like upkeep_drop_losers); the main skill is never switched off (glory_main reads it apart).
+GLORY_OFF = "_glory_off"
+
+
 def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[Skill] | None = None,
                texts: list[str] | None = None) -> tuple[dict[str, tuple[float, float]], str]:
     """({Glory skill: (uses per second, Glory a use consumes)}, how) on a boss. `skills`: the build's skills, for each
@@ -21703,7 +21713,11 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
     plan, parts = {}, []
     marked, marked_how = glory_mark_rate(skills or [], stats) if lines["mark"] else (0.0, "")
     glory_kinds = len({s.name for s in skills or [] if s.name in GLORY_SKILLS or s.name in GLORY_FROM_LIFE}) or 1
+    off = set(stats.get(GLORY_OFF) or ())  # (MECHC78: GLORY_OFF's note)
     for name in dict.fromkeys(names):
+        if name in off and (main is None or main.name != name):
+            parts.append(f"{name}: not pressed (switched off), never")
+            continue
         banner = name.endswith("Banner")
         extra = []
         gain_events = 0.0  # (MECHC57: the skill's own gains a second, for Glory's decay)

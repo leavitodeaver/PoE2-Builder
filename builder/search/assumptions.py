@@ -11807,7 +11807,8 @@ class Assumptions:
         key = (id(getattr(self.build, "side_rows", None)), len(getattr(self.build, "side_rows", None) or ()),
                repr(getattr(self.build, "combo_feed", None)), getattr(main_skill, "name", None),
                "_buildup_others" in stats,  # (and the main skill's own stats: a what-if between resolves moves them)
-               tuple(stats.get(f) for f in ("Speed", "HitChance", "CritChance", "ColdHitAverage", "EnemyAilmentThreshold")))
+               tuple(stats.get(f) for f in ("Speed", "HitChance", "CritChance", "ColdHitAverage", "EnemyAilmentThreshold")),
+               conditions_mod.glory_off(self.build))  # (MECHC78: the switched-off Glory skills)
         cached = getattr(self, "_glory_feed_cache", None)
         if cached and cached[0] == key:
             return cached[1]
