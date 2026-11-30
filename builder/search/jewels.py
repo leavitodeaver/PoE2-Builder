@@ -225,14 +225,25 @@ def final_round_on(request=None) -> bool:
 # finalize and the other phases keep their time (the finishing round's x0.530 came from taking finalize time from all three workers).
 LAST_TASK_ROUND = os.environ.get("POE2_SEARCH_JEWEL_LAST_TASK", "0") == "1"
 LAST_TASK_SHARE = 0.35  # (the first task's full round took 70-81 s of a ~350-530 s task: POE2T8770)
+# (JEWEL10; the manager's 30 Nov 11:16 order) Gated (3 seeds x 2 arms, 0a75f658) the round won on 2b75e (median x1.310) and lost on
+# every 2b75b seed (x0.572): 2b75e's lines start their last task near-finished, 2b75b's still far from their floors, where the ~75 s
+# round did repair work the gear / support steps would have done. POE2_SEARCH_JEWEL_LAST_TASK_NEAR (OFF until gated): the round only
+# when the line starts its last task within LAST_TASK_NEAR_SHORTFALL of its floors, read from the search's own shortfall
+# (Search.shortfall: objective.shortfall over objective.deficits; not redefined here). 0.25 is a chosen threshold (MEDIUM): the
+# first-task ends of the six OFF gates read 2b75e 0 / 0.024 (its strong lines) and 0.41-1.73 (its weakest), 2b75b 1.6-2.0 and 5.7.
+LAST_TASK_NEAR = os.environ.get("POE2_SEARCH_JEWEL_LAST_TASK_NEAR", "0") == "1"
+LAST_TASK_NEAR_SHORTFALL = 0.25
 
 
 def last_task_round(search, last: bool, seconds: float, deadline: float) -> None:
     """(JEWEL10) inner.optimize_task's hook, before the task's passes: with POE2_SEARCH_JEWEL_LAST_TASK on and this the line's
     last task, one full jewel round (Jewels.jewel_round(full=True)) through the search's own step (its timing row "jewels (last
-    task)"), held to LAST_TASK_SHARE of the task. Off, or not the last task: nothing."""
-    if not LAST_TASK_ROUND or not last:
+    task)"), held to LAST_TASK_SHARE of the task. With POE2_SEARCH_JEWEL_LAST_TASK_NEAR on (and LAST_TASK off), the same round
+    only when the build starts the task within LAST_TASK_NEAR_SHORTFALL of its floors. Off, or not the last task: nothing."""
+    if not last or not (LAST_TASK_ROUND or LAST_TASK_NEAR):
         return
+    if not LAST_TASK_ROUND and search.shortfall(search.build.stats) > LAST_TASK_NEAR_SHORTFALL:
+        return  # (far from its floors: the task's own steps first)
     # Never below where it started: search.run's own floor ("never ends below the state it started from") is taken after this
     # round, and a fill's settle can read a loaded build lower than its stored score (POE2T8782: one line's round 10.20 -> 8.14).
     build = search.build

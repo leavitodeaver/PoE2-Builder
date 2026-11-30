@@ -102,6 +102,11 @@ class FakeSearch:
 
         self.jewels = type("J", (), {})()
         self.jewels.jewel_round = jewel_round
+        self.short = 0.0
+        self.build.stats = {}
+
+    def shortfall(self, stats) -> float:
+        return self.short
 
     def step(self, phase, fn, *args):
         self.steps.append((phase, fn, args))
@@ -145,3 +150,28 @@ def test_optimize_task_calls_the_hook_before_its_passes():
 
     source = inspect.getsource(inner.optimize_task)
     assert source.index("jewels_module.last_task_round(search, last, seconds, deadline)") < source.index("search.run(deadline")
+
+
+def test_the_near_floors_switch_runs_the_round_only_near_the_floors(monkeypatch):
+    from builder import clock
+
+    monkeypatch.setattr(module, "LAST_TASK_ROUND", False)
+    monkeypatch.setattr(module, "LAST_TASK_NEAR", False)
+    search = FakeSearch()
+    module.last_task_round(search, True, 400.0, clock.now() + 400.0)
+    assert search.steps == []  # (both off: nothing)
+    monkeypatch.setattr(module, "LAST_TASK_NEAR", True)
+    search.short = 1.6  # (2b75b's lines after their first task: 1.6-2.0)
+    module.last_task_round(search, True, 400.0, clock.now() + 400.0)
+    assert search.steps == []
+    search.short = module.LAST_TASK_NEAR_SHORTFALL  # (at the threshold: near)
+    module.last_task_round(search, True, 400.0, clock.now() + 400.0)
+    assert [step[0] for step in search.steps] == ["jewels (last task)"]
+    search.steps.clear()
+    search.short = 0.0
+    module.last_task_round(search, False, 400.0, clock.now() + 400.0)
+    assert search.steps == []  # (not the line's last task)
+    monkeypatch.setattr(module, "LAST_TASK_ROUND", True)
+    search.short = 5.0
+    module.last_task_round(search, True, 400.0, clock.now() + 400.0)
+    assert len(search.steps) == 1  # (LAST_TASK on: every last task, as gated)
