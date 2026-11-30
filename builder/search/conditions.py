@@ -5011,6 +5011,19 @@ def curse_caps_now(build: Build) -> tuple[dict[str, float], int]:
     return saved, boss_level
 
 
+def repulsion_waves(build: Build, stats: dict, use: models.CurseUse) -> tuple[float, str]:
+    """(MECH111's reading; shared since MECH121 by the Blind reader, the wave's buildup and assumptions.repulsion_wave's
+    damage) (Repulsion Waves a second on the boss, how): Repulsion's wave hits "an area around the Cursed target" at each
+    Hit on the boss while it carries the curse (models.repulsion_use's hold), so waves a second = the curse's share x the
+    hits on the boss: the main skill's, its minions', the other groups' (repulsion_minion_hits)."""
+    minions, minion_how = repulsion_minion_hits(build, stats)
+    own = models.hits_per_second(models.at_main_share(stats))
+    hits = own + number(minions)
+    return max(use.share, 0.0) * hits, (f"a wave at each Hit on the boss while Repulsion curses it: {use.share:.0%} of "
+                                        f"the fight x {hits:.2f} hits/s (the main skill's {own:.2f}"
+                                        + (f" + {minion_how}" if number(minions) > 0 else "") + ")")
+
+
 def repulsion_minion_hits(build: Build, stats: dict) -> tuple[float, str]:
     """(MECH94, R36-2) (hits a second the build's other sources land on the boss, how), every Hit removing Repulsion:
     the main skill's minions (PoB's Minion.Speed x Minion.HitChance x their count, the bridge's activeSkills minion
@@ -11552,15 +11565,7 @@ class Conditions:
         second = the curse's share x the hits on the boss: the main skill's, its minions', the other groups'. None
         without Repulsion on the boss."""
         use = next((u for u in stats.get("_curse_uses") or () if u.name == models.REPULSION), None)
-        if use is None or use.share <= 0:
-            return None
-        # (Repulsion's wave hits "an area around the Cursed target")
-        minions, minion_how = repulsion_minion_hits(self.build, stats)
-        own = models.hits_per_second(models.at_main_share(stats))
-        hits = own + number(minions)
-        return use.share * hits, (f"a wave at each Hit on the boss while Repulsion curses it: {use.share:.0%} of the "
-                                  f"fight x {hits:.2f} hits/s (the main skill's {own:.2f}"
-                                  + (f" + {minion_how}" if number(minions) > 0 else "") + ")")
+        return repulsion_waves(self.build, stats, use) if use is not None and use.share > 0 else None
 
     def _repulsion_wave_fill(self, stats: dict, others: dict) -> dict:
         """(MECH121; REPULSION_FRAGILITY's note) `others` (buildup_others' {ailment: bars a second, "how"}) with

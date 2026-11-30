@@ -104,3 +104,49 @@ def test_the_blind_reading_keeps_mech111s_waves(monkeypatch):
     waves, how = conds([])._repulsion_waves(stats(0.25))
     assert waves == pytest.approx(0.5) and "Repulsion curses it" in how
     assert conds([])._repulsion_waves({"Speed": 2.0}) is None
+
+
+# (MECH121, the manager 30 Nov ~01:10) GEM26's wave-damage reader, assumptions.repulsion_wave: a curse not cast by hand
+# detonates at the same waves a second as the Blind / buildup readers (conditions.repulsion_waves), not once a fight.
+class WaveBuild:
+    def __init__(self, ward_cost=277.0, ward_regen=14.4):
+        self.ward_cost, self.ward_regen = ward_cost, ward_regen
+
+    def groups(self):
+        return [{"index": 5, "enabled": True, "skills": [{"name": "Blasphemy"}, {"name": models.REPULSION},
+                                                          {"name": conditions.REPULSION_WAVE}]}]
+
+    def call(self, name, **kw):
+        if name == "useRates":
+            return {"rates": [{"AverageHit": 10_000.0, "HitChance": 100}, {"wardCost": self.ward_cost}]}
+        assert name == "stats"
+        return {"WardRegenRecovery": self.ward_regen, "CombinedDPS": 500_000.0}
+
+
+def wave_dps(use, monkeypatch, build=None):
+    from builder.search import assumptions
+    monkeypatch.setattr(conditions, "repulsion_minion_hits", lambda b, s: (5.0, "the side skills 5.00 hits/s"))
+    return assumptions.repulsion_wave(build or WaveBuild(), object(), [], [use], {"Speed": 1.0, "HitChance": 100,
+                                                                                  "FullDPS": 500_000.0})
+
+
+def test_an_auras_repulsion_waves_at_each_recurse_not_once_a_fight(monkeypatch):
+    aura = models.CurseUse(models.REPULSION, 0.05, "an Aura (Blasphemy) on enemies; reapplied")
+    dps, mods, notes = wave_dps(aura, monkeypatch)
+    # (0.05 of the fight x (1 + 5) hits/s = 0.30 waves/s x 10,000 a wave; no Ward spent under the Aura, so its 0.052
+    # casts a second don't cap it)
+    assert dps == pytest.approx(0.30 * 10_000) and mods == []
+    assert "Repulsion curses it" in notes[0]["basis"] and "re-cursed by its Aura" in notes[0]["basis"]
+
+
+def test_a_meta_triggered_repulsion_keeps_the_ward_cap(monkeypatch):
+    meta = models.CurseUse(models.REPULSION, 0.05, "triggered by Cast on Crit")
+    dps, _, _ = wave_dps(meta, monkeypatch)
+    assert dps == pytest.approx(14.4 / 277.0 * 10_000)  # (Runic Ward pays 0.052 casts a second < 0.30 waves)
+
+
+def test_a_hand_cast_repulsion_keeps_gem26s_recast_choice(monkeypatch):
+    hand = models.CurseUse(models.REPULSION, 0.2, "cast by hand", by_hand=True, duration=3.0)
+    dps, _, notes = wave_dps(hand, monkeypatch)
+    assert dps > 0 and ("Recast fast" in notes[0]["basis"] or "Once a duration" in notes[0]["basis"])
+    assert "Repulsion curses it" not in notes[0]["basis"]  # (the hand path never takes the hold's rate)

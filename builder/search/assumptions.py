@@ -2961,17 +2961,26 @@ def repulsion_wave(build: Build, main: models.Skill | None, found: list[models.S
     cast = next((s.cast_time for s in found if s.name == models.REPULSION), 0.0) or 0.5
     got = build.call("stats", fields=["WardRegenRecovery", "CombinedDPS"])
     landings = None
+    ward_cost = models.number(curse_row.get("wardCost"))
     if not use.by_hand:
-        from builder.search import bosses
+        # (MECH121, the manager 30 Nov ~01:10, GEM26's reader kept otherwise; an UNDERCOUNT before: models.curse_landings
+        # read an Aura's Repulsion as landing once a fight, while models.repulsion_use (MECH93) has the Aura re-curse the
+        # boss after each detonation's 1 s block and its delay, and a meta at its rate) the waves a second from the same
+        # hold: conditions.repulsion_waves (the curse's share x the hits on the boss), as the wave's Blind and buildup
+        # read them. Under an Aura no Runic Ward is spent (MECH93: Blasphemy reapplies it, player reports, MEDIUM-LOW):
+        # no Ward cap there; a meta-triggered cast keeps it.
         from builder.search import conditions as conditions_mod
-        full = models.number(stats.get("FullDPS"))
-        fight = conditions_mod.boss_pool(bosses.of(stats).name) / full if full > 0 else None
-        landings, how = models.curse_landings(use, cast, fight)
+        landings, how = conditions_mod.repulsion_waves(build, stats, use)
+        if use.how.startswith("triggered by"):
+            how = f"{use.how.split(':')[0]}; {how}"
+        else:
+            how = f"re-cursed by its Aura after each detonation (no Runic Ward spent, MECH93); {how}"
+            ward_cost = 0.0
     else:
         how = use.how
     dps, lost, notes = models.repulsion_wave_model(
         wave, models.hits_per_second(stats), cast, use.delay, use.duration, models.number(got.get("WardRegenRecovery")),
-        models.number(curse_row.get("wardCost")), models.number(got.get("CombinedDPS")), landings, how)
+        ward_cost, models.number(got.get("CombinedDPS")), landings, how)
     mods = [models.line("1% more Attack and Cast Speed", -100 * lost, skill=main.name)] if lost > 0 else []
     return dps, mods, notes
 
