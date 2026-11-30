@@ -2255,6 +2255,9 @@ def stunned_recently_mods(texts: list[str], stats: dict, heavy_rate: float) -> t
 
     _, _, deflect = objective.boss_taken(stats)
     landed = boss_hits.land_share(stats) / (_num(stats.get("enemySkillTime")) or 0.7)
+    # (MECHC78, an OVERCOUNT of the Light Stuns for an Atziri's Step wearer: DEFLECTED_NO_LIGHT_STUN's note)
+    keep, deflect, kept = deflect_stun_split({**stats, "_texts": list(texts)}, deflect)
+    landed *= keep
     weights = boss_hits.type_shares(boss_hits.boss_name(stats))
     sizes = {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
     capped = any(NO_LIGHT_AFTER_STUN.match(t.strip()) for t in texts)
@@ -2287,7 +2290,7 @@ def stunned_recently_mods(texts: list[str], stats: dict, heavy_rate: float) -> t
             mods.append(models.line(text, scales[kind] * value))
         parts.append(f"'{value:g}{text[1:]}' {rows[kind]}")
     how = (f"Stunned Recently {share:.0%} of the fight: {light * 60:.1f} Light Stuns a minute at the boss's defence "
-           f"cadence ({light_how})" + (" (none for 4 s after each: your 'cannot be Light Stunned' line)" if capped else "")
+           f"cadence ({light_how}{kept})" + (" (none for 4 s after each: your 'cannot be Light Stunned' line)" if capped else "")
            + f" + {heavy_rate * 60:.1f} Heavy Stuns a minute from a raised-shield channel (parries, Refutation and Raise "
            f"Shield taps not added: an undercount); 1 - e^(-4 s x the rate). " + "; ".join(parts)
            + " (PoB's box was never set: the 'haven't' lines counted all fight, the others never; without this: so)")

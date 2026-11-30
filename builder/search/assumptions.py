@@ -9762,7 +9762,8 @@ class Assumptions:
             recovery.spent_income(income, stats, texts, **self.spent_rates(skills, main, stats, lowered))
         if any(has(p) for p in recovery.HIT_LINES):
             # (MECHC16, AUDIT28 A28-1: the Life the sources above give a second refills Life between the boss's hits)
-            recovery.hit_income(income, stats, texts, **self.hit_rates(main, stats, before=income.pool("Life")))
+            recovery.hit_income(income, stats, texts, **self.hit_rates(main, stats, before=income.pool("Life"),
+                                                                      texts=texts))
         if any(g.get("name") == SECOND_WIND and g.get("enabled", True) for grp in (build.groups() if hasattr(build, "groups") else [])
                for g in grp.get("gems") or []):  # (MECHC29, PATCH_CHECK G4-6) Second Wind III's Life per use
             life_s, wind_how = self.second_wind_life(number(stats.get("Life")), main,
@@ -10570,7 +10571,7 @@ class Assumptions:
                             f"hit resets the recharge, MEDIUM-LOW; field {flasks.ES_STARTS_FIELD})")
         return starts
 
-    def hit_rates(self, main: str | None, stats: dict, before: float = 0.0) -> dict:
+    def hit_rates(self, main: str | None, stats: dict, before: float = 0.0, texts: list[str] | None = None) -> dict:
         """The rates recovery.hit_income reads (MECHC14, A27-32), from the build and the request's boss: the boss's hits
         that land a second (at the "when hit" benefit pace, bosses.benefit_skill_time) and the Life each takes
         (objective.boss_taken, at the defence pace: after mitigation and the per-type weights; Life's
@@ -10608,7 +10609,10 @@ class Assumptions:
                else "the main skill isn't a Spell (other Spells' casts not counted: LOW)")
         # (MECHC15) the boss's hits that Light Stun you, each type at its full hit size (PoB's {Type}TakenHit, after
         # mitigation and Deflection's expected share) and its share of the boss's hits (boss_hits.type_shares)
-        stunned, stunned_how = recovery.boss_stuns(hit)
+        # (MECHC78, MECHC77's leftover: an OVERCOUNT of the Stuns for an Atziri's Step wearer) `texts`, the build's lines,
+        # reach recovery.deflect_stun_split: with "Cannot be Light Stunned by Deflected Hits" only the hits not Deflected
+        # stun, as light_stun_lost and the charms (flasks.deflect_stops) read them
+        stunned, stunned_how = recovery.boss_stuns({**hit, "_texts": list(texts)} if texts else hit)
         # (MECHC16, A28-1) the net Life refilled a second between the boss's hits: the build's other Life recovery less
         # its Life costs and its own damage over time on Life (TotalBuildDegen at the Life share, LOW)
         extra = getattr(build, "extra_stats", None) or {}
