@@ -469,6 +469,23 @@ INFUSION_COLLECTED_DAMAGE = re.compile(r"^(\d+(?:\.\d+)?)% increased (Fire|Cold|
                                        r"(Fire|Cold|Lightning) Infusion in the last (\d+(?:\.\d+)?) seconds$", re.I)
 KEEP_INFUSION = re.compile(r"^(?:Skills have )?(\d+(?:\.\d+)?)% chance to not remove (?:an Infusion|Elemental "
                            r"Infusions) but still count as consuming(?: them| it)?$", re.I)
+def infusion_keep(lines: list[str], losses: tuple[float, str] | None = None) -> tuple[float, str]:
+    """(MECHC75) (the chance a consumed Infusion isn't removed, how): KEEP_INFUSION's lines, plus models.ARCHON_LOST's
+    "... if you've lost an Archon Buff in the past N seconds" at the share of the fight within N s of a loss (`losses`:
+    build.archon_losses' (losses a second, how), a round behind; None or 0: none)."""
+    keep = sum(float(m.group(1)) for t in lines if (m := KEEP_INFUSION.search(t.strip()))) / 100.0
+    hows = []
+    rate, losses_how = losses or (0.0, "")
+    for t in lines:
+        if not (m := models.ARCHON_LOST.match(t.strip())):
+            continue
+        share = min(1.0, float(m.group(2)) * max(0.0, number(rate)))
+        keep += float(m.group(1)) / 100 * share
+        hows.append(f"{float(m.group(1)):g}% x {share:.0%} of the fight within {float(m.group(2)):g} s of losing an "
+                    f"Archon Buff ({losses_how or 'no Archon Buff lost: 0'})")
+    return min(1.0, keep), "; ".join(hows)
+
+
 VERISIUM_EVERY = re.compile(r"Every (?:(\d+(?:\.\d+)?) )?seconds?, gain an? Verisium Infusion", re.I)
 GRANTED_SKILL = re.compile(r"Grants Skill: (?:Level \S+ )?(.+?)\s*$")  # (context.granted_by's pattern)
 HIS_GRAVE_COMMAND = "His Grave Command"  # (MECH105: the Unborn Lich's; unbuilt_grants' own note for it)
@@ -3596,6 +3613,9 @@ def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[
     up, how = models.natures_archon_uptime(texts, uses * per * share, archon_x or {}, False,
                                            models.number(expiry[0]) or 1.0)
     effect = max(0.0, 1 + models.number((archon_x or {}).get("ArchonEffect")) / 100)
+    lasts = models.ARCHON_DURATION * max(0.0, 1 + models.number((archon_x or {}).get("ArchonDuration")) / 100) * (
+        models.number(expiry[0]) or 1.0)
+    build.natures_losses = (up / lasts if lasts > 0 else 0.0, f"Nature's Archon: up {up:.0%} / {lasts:.3g} s")  # (MECHC75)
     more = round(NATURES_ARCHON_MORE * effect * up, 2)
     mods = [models.raw_mod("Damage", "MORE", more, skill=main.name, tag="NaturesArchon")] if more > 0 else []
     basis = (f"{main.name} {uses:.2f} uses/s at its {share_main:.0%} share of the fight x {per:g} plant(s) a use "
@@ -4273,6 +4293,17 @@ class Assumptions:
         if (flame := models.flame_rules(texts)) is not None:  # (MECHC72: Pyromantic Pact's lines, models.FLAME_RULES)
             stats = {**stats, models.FLAME_RULES: flame}
         mods, notes = models.archon_model(inputs, with_main_share(build, stats, main), main, main_gems)  # (MECHC45)
+        losses = {}  # (MECHC75: models.ARCHON_LOST's note; {kind: (losses a second, how)}, published below)
+        current_el = next((s for s in models.archon_sources(with_main_share(build, stats, main), main_gems)
+                           if s.flag is None or inputs.has(s.flag)), None)
+        if current_el is not None:
+            losses["Elemental Archon"] = models.elemental_archon_losses(
+                {k: inputs.total(k) for k in models.ARCHON_INPUTS}, current_el, inputs.has("ArchonNoRecovery"),
+                (stats.get("_buff_expiry") or (1.0, ""))[0], main)
+        if getattr(self, "chayula", None) and models.number(self.chayula[0]) > 0:
+            losses[models.ARCHON_OF_CHAYULA] = (models.number(self.chayula[0]), self.chayula[3])
+        if getattr(build, "natures_losses", None):  # (a round behind: natures_archon_effects runs later)
+            losses["Nature's Archon"] = build.natures_losses
         if any(models.UNDEATH_ON_COMMAND.match(t.strip()) or models.UNDEATH_ON_OFFERING.match(t.strip())
                for t in texts):  # (MECHC55: Archon of Undeath, racing an Elemental Archon source for the one slot)
             current = next((s for s in models.archon_sources(with_main_share(build, stats, main), main_gems)
@@ -4289,12 +4320,29 @@ class Assumptions:
                                          if n.get(models.UNDEATH_COMMAND_STAT)), 1.0)
             self.undeath_limit = next((n.get(models.UNDEATH_LIMIT_STAT) for n in und_notes
                                        if n.get(models.UNDEATH_LIMIT_STAT)), None)  # (MECHC56: zombie_count)
-            und_notes = [{k: v for k, v in n.items() if k not in (models.UNDEATH_COMMAND_STAT, models.UNDEATH_LIMIT_STAT)}
+            for n in und_notes:  # (MECHC75)
+                if n.get(models.ARCHON_LOSS_KEY):
+                    losses["Archon of Undeath"] = n[models.ARCHON_LOSS_KEY]
+            und_notes = [{k: v for k, v in n.items() if k not in (models.UNDEATH_COMMAND_STAT, models.UNDEATH_LIMIT_STAT,
+                                                                  models.ARCHON_LOSS_KEY)}
                          for n in und_notes]
             mods, notes = mods + und_mods, notes + und_notes
         else:
             self.undeath_command = 1.0
             self.undeath_limit = None
+        # (MECHC75) the Archon Buffs the build loses a second, for the Infusion keep line (a round behind, as chayula)
+        if any(models.ARCHON_LOST.match(t.strip()) for t in texts):
+            rate = sum(models.number(r) for r, _ in losses.values())
+            share, losses_how = models.archon_loss_share(losses, 6.0)
+            build.archon_losses = (rate, losses_how)
+            notes = notes + [{"label": "Archon Buffs lost (for 'if you've lost an Archon Buff' lines)*",
+                              "value": f"{rate:.3g}/s", "basis": losses_how, "entry": models.ARCHON_LOST_ENTRY,
+                              "confidence": "MEDIUM (each kind's own cycle; Ice / Flame / Lightning Archon not modelled)",
+                              "play": ("Keep entering Archon Buffs: each loss keeps Infusions for 6 s. Without an Archon "
+                                       f"source: 0; as built: {share:.0%} of the fight" if rate > 0 else
+                                       "Nothing in the build enters an Archon Buff: the line is off")}]
+        else:
+            build.archon_losses = None
         # (MECH96) Gruelling Madness's Slowing Potency on the boss (PoB parses none of its lines)
         madness_mods, madness_notes = models.madness_slow_mods(texts, stats, distance, bool(main and main.attack))
         mods, notes = mods + madness_mods, notes + madness_notes
@@ -11177,7 +11225,7 @@ class Assumptions:
         supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""))
-        keep = min(1.0, sum(float(m.group(1)) for t in lines if (m := KEEP_INFUSION.search(t.strip()))) / 100.0)
+        keep = infusion_keep(lines, getattr(build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
         if casts is not None:
             uses = max(0.0, float(casts))
         else:

@@ -708,12 +708,14 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
     # Demise at none on b06, so "on cooldown" no longer fit) the play line names each Command as command_uses counts it
     ways = ([f"use your Commands as chosen ({', '.join(command_parts)})"] if on_command > 0 and command_parts else []) \
         + (["keep your Offerings up"] if on_offering > 0 else [])
+    losses = (up / duration if duration > 0 else 0.0, "Archon of Undeath: up {:.0%} / {:.3g} s".format(up, duration))
     play = (f"Archon of Undeath: {' / '.join(ways) or 'its sources'} to gain it; without it +0%, "
             f"with it {more:.1f}% more Minion Damage averaged (up {up:.0%})")
     note = {"label": label, "value": round(more, 2), "basis": basis, "play": play,
             "confidence": "MEDIUM (game text: the chances, the 25%, the Archon cycle; the gains taken as random)",
             UNDEATH_COMMAND_STAT: 1 + command_more / 100,
-            UNDEATH_LIMIT_STAT: (up, 1 + UNDEATH_LIMIT_MORE / 100 * scale)}
+            UNDEATH_LIMIT_STAT: (up, 1 + UNDEATH_LIMIT_MORE / 100 * scale),
+            ARCHON_LOSS_KEY: losses}  # (MECHC75: ARCHON_LOST's note)
     return ([line("Minions deal 1% more Damage", more)] if more > 0 else []) + command_mods, [note]
 
 
@@ -32965,3 +32967,65 @@ def endurance_recent_model(texts: Iterable[str], consumed: float, how: str, remo
                      f"as built: {value * count:+.1f}%" if count > 0 else
                      "Nothing in the build consumes Endurance Charges: +0%")})
     return mods, notes
+
+
+
+# Archon Buffs lost (MECHC75; the coverage audit's open row 12.0, an UNDERCOUNT: MECHC33 left it unread). "Skills have N%
+# chance to not remove Elemental Infusions but still count as consuming them if you've lost an Archon Buff in the past 6
+# seconds" (Mods GenesisTreeBeltChanceToNotConsumeInfusionIfLostArchonPast6Seconds and its Crafted / Desecrated twins;
+# PoB ModCache 9397 parses it to nothing). Each Archon kind the build enters is lost once per entry (it ends by its
+# duration, or for Elemental Archon at the main skill's next non-instant Attack: KeywordPopups ElementalArchon), so its
+# losses a second are its entries a second: uptime / duration where a model works out its uptime, Archon of Chayula's
+# cycles a second from its Glory (chayula_cycle). Two losses are at least a duration plus the shared recovery period
+# apart (KeywordPopups Archon: "You cannot gain any Archon Buff while you have one, or during a recovery period after you
+# lose one, which lasts 20 seconds by default"), so with the recovery at least the window, windows never overlap and the
+# share of the fight inside one is exactly window x losses a second (capped at 1; with a shorter recovery they may
+# overlap: the cap then reads a little high, said). Kinds and their models (checked: KeywordPopups' Archon entries, game
+# 26650308: Archon, Elemental, Ice, Flame, Lightning, Nature's, Undeath; the code's Archon models): Elemental Archon
+# (archon_model's current source), Archon of Undeath (archon_of_undeath_model), Nature's Archon (natures_archon_uptime,
+# for a Plant main skill), Archon of Chayula (chayula_cycle). Ice / Flame / Lightning Archon have no model here: 0, said
+# (an UNDERCOUNT where a build enters them). A kind with no source in the build: 0.
+ARCHON_LOST = re.compile(r"^(?:Skills have )?(\d+(?:\.\d+)?)% chance to not remove (?:an Infusion|Elemental Infusions) but "
+                         r"still count as consuming them if you've lost an Archon Buff in the past (\d+(?:\.\d+)?) "
+                         r"seconds$", re.I)
+ARCHON_LOST_ENTRY = "model-mechc75-archon-lost"
+ARCHON_LOSS_KEY = "_archon_losses"  # (a note's hidden field: (losses a second, kind); the caller strips it)
+ARCHON_UNMODELLED = ("Ice Archon", "Flame Archon", "Lightning Archon")
+
+
+def archon_loss_share(losses: dict[str, tuple[float, str]], window: float, recovery: float = ARCHON_RECOVERY
+                      ) -> tuple[float, str]:
+    """(MECHC75; ARCHON_LOST's note) (the share of the fight within `window` s after an Archon Buff was lost, how) from
+    {kind: (losses a second, how)}."""
+    rate = sum(max(0.0, number(r)) for r, _ in losses.values())
+    parts = [f"{k} {number(r):.3g}/s ({h})" for k, (r, h) in losses.items() if number(r) > 0]
+    if rate <= 0:
+        return 0.0, ("the build loses no Archon Buff (no Archon source modelled: "
+                     + ", ".join(sorted(losses) or ["none"]) + "; Ice / Flame / Lightning Archon not modelled: 0)")
+    share = min(1.0, window * rate)
+    overlap = "" if recovery >= window else f" (recovery {recovery:.3g} s under the {window:g} s window: may overlap, a little high)"
+    return share, (f"Archon Buffs lost {rate:.3g}/s ({'; '.join(parts)}): within {window:g} s of a loss {share:.0%} of the "
+                   f"fight{overlap}")
+
+
+def elemental_archon_losses(x: dict, source: "ArchonSource", no_recovery: bool, expiry: float,
+                            main: "Skill | None") -> tuple[float, str]:
+    """(MECHC75; ARCHON_LOST's note) (Elemental Archons lost a second, how) from its current source (archon_sources):
+    uptime / duration on a Spell main skill (Seething Body: one per Infernal Flame cycle); on an Attack main skill each
+    gain is lost at its next non-instant Attack (KeywordPopups Archon), one loss per gain cycle: 1 / (recovery + wait)."""
+    duration = ARCHON_DURATION * max(0.0, 1 + number(x.get("ArchonDuration")) / 100) * expiry
+    recovery = 0.0 if no_recovery else ARCHON_RECOVERY / max(1 + number(x.get("ArchonRecovery")) / 100, 1e-9)
+    if source.flame > 0:
+        _, on, off = flame_uptime(source.flame, number(x.get("ArchonRecovery")), no_recovery)
+        cycle = on + off
+        if cycle <= 0 or not math.isfinite(cycle):
+            return 0.0, f"Elemental Archon ({source.name}): never lost (held)"
+        return 1 / cycle, f"Elemental Archon ({source.name}): one per {cycle:.3g} s"
+    if not math.isfinite(source.wait):
+        return 0.0, f"Elemental Archon ({source.name}): never regained"
+    if main is not None and main.attack and not main.spell:
+        cycle = recovery + max(source.wait, 0.0)
+        return (1 / cycle if cycle > 0 else 0.0), (f"Elemental Archon ({source.name}): lost at the Attack main skill's next "
+                                                   f"use, one per {cycle:.3g} s")
+    up = archon_uptime(number(x.get("ArchonDuration")), number(x.get("ArchonRecovery")), source.wait, no_recovery, expiry)
+    return (up / duration if duration > 0 else 0.0), f"Elemental Archon ({source.name}): up {up:.0%} / {duration:.3g} s"

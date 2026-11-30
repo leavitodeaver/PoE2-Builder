@@ -11961,7 +11961,7 @@ class Conditions:
         """(share of Arc's casts that consume a Lightning Infusion, how): ARC_INFUSED. The Lightning (and Verisium)
         Infusions the build makes, shared among its Lightning consumers by their uses, over Arc's casts less those that
         keep the Infusion (as Assumptions.infusion_share does for "-infused" stat sets)."""
-        from builder.search.assumptions import KEEP_INFUSION
+        from builder.search.assumptions import infusion_keep
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
@@ -11975,7 +11975,7 @@ class Conditions:
         supply, made = self._infusion_supply(lines, bomb=True)
         have = supply["Lightning"] + supply["Any"]
         texts = [line["text"].strip() for line in lines]
-        keep = min(1.0, sum(float(m.group(1)) for t in texts if (m := KEEP_INFUSION.search(t))) / 100.0)
+        keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
         total = sum(uses.values())
         mine = have * arc / total if total > 0 else 0.0
         from builder.search.assumptions import infusion_cap, infusion_found, infusion_pool_seconds
@@ -12032,7 +12032,7 @@ class Conditions:
         """(MECHB55) (share of `skill`'s casts that consume an `element` Infusion, how): _arc_infused's reading for any
         skill: the build's Infusions of it (and Verisium's), shared among its consumers by their uses, over the skill's
         casts less those that keep the Infusion, capped and with their expiry (assumptions.infusion_found)."""
-        from builder.search.assumptions import KEEP_INFUSION, infusion_cap, infusion_found, infusion_pool_seconds
+        from builder.search.assumptions import infusion_cap, infusion_found, infusion_keep, infusion_pool_seconds
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
@@ -12046,7 +12046,7 @@ class Conditions:
         supply, made = self._infusion_supply(lines, bomb=True)
         have = supply[element] + supply["Any"]
         texts = [line["text"].strip() for line in lines]
-        keep = min(1.0, sum(float(m.group(1)) for t in texts if (m := KEEP_INFUSION.search(t))) / 100.0)
+        keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
         total = sum(uses.values())
         cap = infusion_cap(texts, element, supply["Any"] > 0)
         share = infusion_found(have, total, keep, cap, infusion_pool_seconds(texts, element, supply))  # (MECHC63)

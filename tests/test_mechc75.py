@@ -102,3 +102,40 @@ def test_rage_held_sums_the_chance_from_the_lines():
     stats = rage_stats()
     conditions._rage_held([INFURIATION, INFURIATION], stats)
     assert abs(stats[conditions.RAGE_FILL_ON_HIT_KEY] - 0.08) < 1e-9
+
+
+# Archon Buffs lost (models.ARCHON_LOST's note) ----------------------------------------------------------------------
+from builder.search import assumptions  # noqa: E402
+
+LOST = ("Skills have 45% chance to not remove Elemental Infusions but still count as consuming them if you've lost an "
+        "Archon Buff in the past 6 seconds")
+
+
+def test_the_lost_line_is_recognised_and_not_a_plain_keep():
+    m = models.ARCHON_LOST.match(LOST)
+    assert m and m.group(1) == "45" and m.group(2) == "6"
+    assert assumptions.infusion_keep([LOST])[0] == 0.0  # no Archon lost: off
+
+
+def test_loss_share_is_window_times_losses_capped():
+    share, how = models.archon_loss_share({"Elemental Archon": (1 / 30, "x")}, 6.0)
+    assert abs(share - 0.2) < 1e-9 and "Elemental Archon" in how
+    assert models.archon_loss_share({"A": (0.2, ""), "B": (0.1, "")}, 6.0)[0] == 1.0
+    assert models.archon_loss_share({}, 6.0)[0] == 0.0
+
+
+def test_keep_adds_the_chance_at_the_share():
+    keep, how = assumptions.infusion_keep([LOST, "Skills have 10% chance to not remove Elemental Infusions but still "
+                                                 "count as consuming them"], (1 / 30, "one per 30 s"))
+    assert abs(keep - (0.10 + 0.45 * 0.2)) < 1e-9 and "45%" in how
+
+
+def test_elemental_archon_losses_by_main_kind():
+    src = models.ArchonSource("Archon of the Storm", "ArchonMana", 5.0, "test")
+    rate, _ = models.elemental_archon_losses({}, src, False, 1.0, None)
+    assert abs(rate - 1 / 35) < 1e-9  # 10 s up, 20 s recovery, 5 s wait: one a 35 s cycle
+    never = models.ArchonSource("x", None, math.inf, "")
+    assert models.elemental_archon_losses({}, never, False, 1.0, None)[0] == 0.0
+    from types import SimpleNamespace
+    attack = SimpleNamespace(attack=True, spell=False)
+    assert abs(models.elemental_archon_losses({}, src, False, 1.0, attack)[0] - 1 / 25) < 1e-9  # lost at once: 20 + 5 s
