@@ -5875,13 +5875,26 @@ local function installBridgeConditions()
 end
 
 -- Set config options (PoB's Configuration tab), e.g. { usePowerCharges = true }. A value of
--- false or "nil" clears the option back to its default.
+-- false or "nil" switches the option off: unset, or an explicit false for a check PoB defaults ON.
+-- (SEARCH50, b15's POE2T0573 / probes POE2T0100 and POE2T0108: PoB's config Save (ConfigTab.lua 1009-1020) writes an
+-- input only when it differs from its default (GetDefaultState: configTab.defaultState, filled in this engine too: 563
+-- options, probe POE2T0109) and skips nil; Load / CreateConfigSet (1317-1331) puts each default back. A check PoB
+-- defaults ON (inDemonForm, ConfigOptions.lua 356, and the other checks with defaultState = true) set to nil here read
+-- OFF in this engine and came back ON in the exported code the user pastes: b15 with Demon Form, Full DPS 328,194 here,
+-- 429,275 after the reload. Stored as false it is written and reloads off. For a check, false and nil are both off here
+-- (BuildModList applies it only `if input[var]`), so no number in this engine moves (checked: the 14 checks with
+-- defaultState = true are read nowhere in PoB's src outside ConfigOptions.lua's own apply; our only reader,
+-- assumptions.py's Demon Form offset, uses inputs.get(); grep of builder/ and engine/ for all 14 names).)
 function bridge.setConfig(args)
 	local configTab = build.configTab
 	installBridgeConditions()
 	for var, value in pairs(args.vars or { }) do
 		if value == false or value == "nil" then
-			configTab.input[var] = nil
+			if configTab.defaultState and configTab.defaultState[var] == true then
+				configTab.input[var] = false  -- (an if, not `x and false or nil`: that is always nil)
+			else
+				configTab.input[var] = nil
+			end
 		else
 			configTab.input[var] = value
 		end
