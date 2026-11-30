@@ -4729,7 +4729,8 @@ class Assumptions:
         # DRUIDIC_PROWESS's note; the Rage spent a round behind, build.rage_spent)
         if any(conditions_mod.DRUIDIC_PROWESS_SPENT.search(t.strip()) or conditions_mod.DRUIDIC_PROWESS_STUN.search(t.strip())
                for t in texts):
-            stuns = (models.heavy_stun_rate({**build.call("stats", fields=models.MODEL_FIELDS), **models.dazed_stats(build)})
+            stuns = (models.heavy_stun_rate(models.own_stun_cut(  # (MECHC76: MECH120's rule, OWN_STUN_CUT)
+                {**build.call("stats", fields=models.MODEL_FIELDS), **models.dazed_stats(build)}, self.main_skill()))
                      if any(conditions_mod.DRUIDIC_PROWESS_STUN.search(t.strip()) for t in texts) else None)
             stacks, how = conditions_mod.druidic_prowess(texts, getattr(build, "rage_spent", None), stuns)
             speed = round(stacks * conditions_mod.DRUIDIC_PROWESS_SPEED, 1)
@@ -9330,7 +9331,7 @@ class Assumptions:
             # rate-weighted mean (MEDIUM: the 4 s Guard buffs taken as replacing each other)
             light_amt, heavy_amt = per_stun * strength / 10, (heavy + per_stun) * strength / 10
             if vanguard:
-                hrate, hhow = models.heavy_stun_rate(stats)
+                hrate, hhow = models.heavy_stun_rate(models.own_stun_cut(stats, main))  # (MECHC76: OWN_STUN_CUT)
                 main_types = set(skill_types_of(build.ctx, main)) if main else set()  # (SEARCH40: skill_types)
                 lrate, lhow = models.light_stun_rate(stats, "Melee" in main_types)
             else:
