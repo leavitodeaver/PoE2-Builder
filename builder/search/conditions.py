@@ -5326,6 +5326,9 @@ EVIDENCE_FIELDS.extend(f for f in ("DualWieldDoubleHits",) if f not in EVIDENCE_
 # mark_activations -> bloodhound_fill, read no Blood Loss for ANY main skill: these fields weren't fetched here)
 EVIDENCE_FIELDS.extend(f for f in ("BleedDPS", "HeavyStunPerDamage", "HeavyStunHitMult") if f not in EVIDENCE_FIELDS)
 EVIDENCE_FIELDS.extend(f for f in ("HeavyStunColdShare",) if f not in EVIDENCE_FIELDS)  # (MECH122: models.stun_uncold)
+# (MECH122: an attack's per-hand hit and crit by type, for _typed_averages: Armour Break's "% of Physical Damage dealt")
+EVIDENCE_FIELDS.extend(f for f in (f"{h}.{t}{k}Average" for h in ("MainHand", "OffHand") for t in models.DAMAGE_TYPES
+                                   for k in ("Hit", "Crit")) if f not in EVIDENCE_FIELDS)
 
 
 # Both weapons hit each use (MECH120, an UNDERCOUNT; the manager 28 Nov 23:10, RESEARCH71 R71-10 group A, MEDIUM-HIGH:
@@ -6380,9 +6383,34 @@ BREAK_DAMAGE = {"physical": ("Physical",), "fire": ("Fire",), "chaos": ("Chaos",
                 "damage from hits": models.DAMAGE_TYPES}
 
 
+HANDS = ("MainHand", "OffHand")
+
+
+def _typed_averages(stats: dict) -> dict[str, tuple[float, float]]:
+    """(MECH122, an UNDERCOUNT before for every weapon attack) {type: (hit, crit average)} of the main skill's (or a useRates
+    row's) hit. PoB leaves a weapon attack's top-level <Type>HitAverage / CritAverage empty (CalcOffence 2543-2600: its
+    passes write output.MainHand / OffHand; probe POE2T6865: Ice Strike's are on MainHand only), so "Break Armour equal
+    to X% of Physical Damage dealt" read 0 damage on every attack. There: the mean of the hands that hit (the hits
+    alternate; a hand's crit average where given, else its hit average: the lower reading, useRates rows carry no hand
+    crit). A spell's top level stands."""
+    if any(number(stats.get(f"{t}{k}Average")) > 0 for t in models.DAMAGE_TYPES for k in ("Hit", "Crit")):
+        return {t: (number(stats.get(f"{t}HitAverage")), number(stats.get(f"{t}CritAverage"))) for t in models.DAMAGE_TYPES}
+    hands = [h for h in HANDS if any(number(stats.get(f"{h}.{t}HitAverage")) > 0 for t in models.DAMAGE_TYPES)]
+    if not hands:
+        return {t: (0.0, 0.0) for t in models.DAMAGE_TYPES}
+    out = {}
+    for t in models.DAMAGE_TYPES:
+        hit = sum(number(stats.get(f"{h}.{t}HitAverage")) for h in hands) / len(hands)
+        crit = sum(number(stats.get(f"{h}.{t}CritAverage")) or number(stats.get(f"{h}.{t}HitAverage"))
+                   for h in hands) / len(hands)
+        out[t] = (hit, crit)
+    return out
+
+
 def _hit_average(stats: dict, types: tuple[str, ...], crit_only: bool = False) -> float:
     crit = 1.0 if crit_only else min(number(stats.get("CritChance")), 100) / 100
-    return sum(number(stats.get(f"{t}HitAverage")) * (1 - crit) + number(stats.get(f"{t}CritAverage")) * crit for t in types)
+    typed = _typed_averages(stats)  # (MECH122: an attack's from its hands)
+    return sum(typed[t][0] * (1 - crit) + typed[t][1] * crit for t in types)
 
 
 def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, str] | None:

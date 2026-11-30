@@ -99,3 +99,31 @@ def test_a_thorns_row_takes_pobs_cold_share():
     half = models.thorns_fills(row, 1.0, "")["HeavyStun"]
     whole = models.thorns_fills({**row, "HeavyStunColdShare": 0.0}, 1.0, "")["HeavyStun"]
     assert half == pytest.approx(whole / 2)
+
+
+def test_an_attacks_armour_break_reads_its_hands():
+    # an attack: no top-level per-type averages (PoB's passes write MainHand / OffHand); before, 0 damage to break with
+    attack = {"CritChance": 50.0, "MainHand.PhysicalHitAverage": 1000.0, "MainHand.PhysicalCritAverage": 2000.0,
+              "OffHand.PhysicalHitAverage": 600.0, "OffHand.PhysicalCritAverage": 1200.0,
+              "MainHand.ColdHitAverage": 400.0}
+    assert conditions._hit_average(attack, ("Physical",)) == pytest.approx(0.5 * 800.0 + 0.5 * 1600.0)
+    assert conditions._hit_average(attack, ("Physical",), crit_only=True) == pytest.approx(1600.0)
+    # a useRates row carries no hand crit: its hand hit stands for the crit (the lower reading)
+    row = {"CritChance": 100.0, "MainHand.PhysicalHitAverage": 1000.0}
+    assert conditions._hit_average(row, ("Physical",)) == pytest.approx(1000.0)
+
+
+def test_a_spells_top_level_stands():
+    spell = {"CritChance": 0.0, "PhysicalHitAverage": 300.0, "FireHitAverage": 700.0, "MainHand.PhysicalHitAverage": 9e9}
+    assert conditions._hit_average(spell, ("Physical",)) == pytest.approx(300.0)
+    assert conditions._hit_average(spell, conditions.BREAK_DAMAGE["hit"]) == pytest.approx(1000.0)
+    assert conditions._hit_average({}, ("Physical",)) == 0.0
+
+
+def test_an_armour_break_line_breaks_on_an_attack():
+    attack = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0, "MainHand.PhysicalHitAverage": 1000.0}
+    per_second, _, _, how = conditions._armour_break_source("Break Armour equal to 10% of Physical Damage dealt", attack)
+    assert per_second == pytest.approx(0.1 * 1000.0 * 2.0)
+    assert "evidence" not in how
+    for field in ("MainHand.PhysicalHitAverage", "OffHand.PhysicalCritAverage"):
+        assert field in conditions.EVIDENCE_FIELDS
