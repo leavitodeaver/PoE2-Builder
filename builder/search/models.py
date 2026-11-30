@@ -33086,3 +33086,60 @@ def combo_main_share(spender: str, builder: str, main: str | None, share: float)
     if builder == main or builder.startswith(main + " "):
         return 1.0 - share
     return 0.0
+
+
+# (MECHC76; the coverage audit's open damage row 8.0, an UNDERCOUNT: PoB parses nothing, ModCache has no entry) The
+# Warding Rune of Annihilation (weapon): "Attacks spend 5% of your maximum Runic Ward if possible to gain that much added
+# Physical damage" (SoulCoreStats 401: attack_spend_x%_maximum_ward_for_added_physical_damage 5; its Bonded line
+# base_ward_cost_efficiency_+% -10 is items.py's, read only with a Bonded source). (checked: the stat's users in every
+# extracted table of game 26650308: SoulCoreStats 401 alone; Runic Infusion's and Olroth's Hubris's
+# added_physical_damage_%_ward_cost is a different stat, GEM's; PoB: ModRunes.lua 6197, no ModCache / ModParser entry.)
+# Each Attack use spends 5% of the maximum Ward when it has that much, and adds the Ward spent as Physical damage to that
+# Attack. Runic Ward regenerates (KeywordPopups Ward: 5% a second by default, PoB's WardRegenRecovery) and pays the
+# build's Ward-cost skills too (Assumptions.ward_paid, MECH-B's models.ward_plan): the rune takes the Ward those leave
+# (build.ward_sustain: their paid uses x Ward a use), so a share min(1, left / (attacks x spend)) of the main Attack's
+# uses pays, each adding the spend (the average over its uses applied as "Adds N to N Physical Damage to Attacks",
+# PoB's own added-damage path, so its Attack damage scaling applies). Readings (MEDIUM-LOW): the Ward-cost skills pay
+# first (a use the rune takes first would cut them instead; their paid share is left as ward_plan found it); several
+# such lines add their spends (UNVERIFIED); the main Attack's uses only (another Attack group's would share the Ward,
+# not read: a little high on the main skill's share); the readers of Low Ward / full Ward don't see the rune's drain.
+WARD_SPEND_ADDED = re.compile(r"^Attacks spend (\d+(?:\.\d+)?)% of your maximum Runic Ward if possible to gain that much "
+                              r"added Physical damage$", re.I)
+WARD_SPEND_ENTRY = "model-mechc76-ward-spend-added"
+
+
+def ward_spend_added(texts: list[str], pool: float, income: float, others: float, uses: float, uses_how: str,
+                     attack: bool, forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MECHC76, WARD_SPEND_ADDED's note) (mods, notes) for the "Attacks spend N% of your maximum Runic Ward if possible
+    to gain that much added Physical damage" lines: `pool` the maximum Ward, `income` the Ward a second from every
+    source, `others` the Ward a second the Ward-cost skills pay, `uses` the main Attack's uses a second."""
+    pct = sum(float(mm.group(1)) for x in texts if (mm := WARD_SPEND_ADDED.match(x.strip())))
+    if pct <= 0:
+        return [], []
+    label = "Attacks spend Runic Ward for added Physical damage (Warding Rune of Annihilation)*"
+    if WARD_SPEND_ENTRY in forbidden:
+        return [], [{"label": label, "value": "not counted", "entry": WARD_SPEND_ENTRY, "confidence": "MEDIUM-LOW",
+                     "basis": f"the request switches off ledger entry {WARD_SPEND_ENTRY}: no added damage, as in PoB"}]
+    each = pct / 100 * max(pool, 0.0)
+    if not attack or uses <= 0 or each <= 0:
+        why = ("the main skill isn't an Attack" if not attack else "no maximum Runic Ward" if each <= 0
+               else "the main Attack isn't used")
+        return [], [{"label": label, "value": "0 added", "entry": WARD_SPEND_ENTRY, "confidence": "MEDIUM-LOW",
+                     "basis": f"{pct:g}% of your maximum Runic Ward a use: {why}",
+                     "play": ""}]
+    left = max(income - max(others, 0.0), 0.0)
+    paid = min(1.0, left / (uses * each))
+    added = each * paid
+    mods = [line("Adds 1 to 1 Physical Damage to Attacks", added)]
+    return mods, [{"label": label, "value": f"+{added:,.1f} Physical damage a hit on average ({paid:.0%} of uses pay)",
+                   "entry": WARD_SPEND_ENTRY, "confidence": "MEDIUM-LOW",
+                   "basis": (f"{pct:g}% of {pool:,.0f} maximum Runic Ward = {each:,.1f} spent and added a use, when the "
+                             f"Ward is there: {uses:.2f} Attack uses/s ({uses_how}) ask {uses * each:,.1f} Ward/s; the "
+                             f"Ward left after the Ward-cost skills ({income:,.1f}/s made, {others:,.1f}/s paid for them) "
+                             f"pays {paid:.0%} of them; without the rune: +0 (PoB reads nothing of the line). The "
+                             "Ward-cost skills taken to pay first; several such lines add (UNVERIFIED); the main Attack's "
+                             "uses only; the Low Ward readers don't see this drain"),
+                   "play": (f"Each Attack spends {each:,.0f} Runic Ward for as much added Physical damage: more Ward "
+                            "regeneration feeds it" if paid < 1 else
+                            f"Each Attack spends {each:,.0f} Runic Ward for as much added Physical damage (the Ward "
+                            "keeps up)")}]

@@ -95,3 +95,21 @@ def test_a_stun_set_main_skill_builds_no_heavy_stun_of_its_own_on_the_glory_path
     bone = models.Skill(name="Boneshatter", group=1, attack=True)
     assert models.glory_events(stun, bone)["heavy stun"] > 0
     assert models.glory_events(models.own_stun_cut(stun, bone.name), bone)["heavy stun"] == 0.0
+
+
+RUNE = "Attacks spend 5% of your maximum Runic Ward if possible to gain that much added Physical damage"
+
+
+def test_the_ward_rune_adds_the_ward_its_paying_attacks_spend():
+    """models.WARD_SPEND_ADDED: 5% of 1000 Ward = 50 a use; 2 uses/s ask 100 Ward/s; 80/s made, 30/s paid for the
+    Ward-cost skills: 50/s left pays half the uses: +25 Physical a hit on average."""
+    mods, notes = models.ward_spend_added([RUNE], 1000, 80, 30, 2.0, "t", True)
+    assert mods == [models.line("Adds 1 to 1 Physical Damage to Attacks", 25.0)]
+    assert "50%" in notes[0]["value"] and notes[0]["entry"] == models.WARD_SPEND_ENTRY
+    full, _ = models.ward_spend_added([RUNE], 1000, 500, 0, 2.0, "t", True)  # (the Ward keeps up: every use pays)
+    assert full[0]["scale"] == 50.0
+    assert models.ward_spend_added([RUNE], 1000, 80, 30, 2.0, "t", False)[0] == []  # (not an Attack)
+    assert models.ward_spend_added([RUNE], 0, 80, 0, 2.0, "t", True)[0] == []  # (no Ward)
+    assert models.ward_spend_added([], 1000, 80, 0, 2.0, "t", True) == ([], [])
+    off, why = models.ward_spend_added([RUNE], 1000, 80, 0, 2.0, "t", True, {models.WARD_SPEND_ENTRY})
+    assert off == [] and why[0]["value"] == "not counted"

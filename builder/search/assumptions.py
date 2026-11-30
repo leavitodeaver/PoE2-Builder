@@ -8539,6 +8539,8 @@ class Assumptions:
         mods += getattr(self, "ledger_derived", [])  # (COV32: shares the bridge works out again per calculation)
         mods, ward_notes = self.ward_paid(skills, mods, main)  # (MECH-B: Runic Ward pays for Ward-cost skills, MECHB13)
         notes += ward_notes
+        spend_mods, spend_notes = self.ward_spend_added(skills, mods, main)  # (MECHC76: models.WARD_SPEND_ADDED)
+        mods, notes = mods + spend_mods, notes + spend_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes
         if any(s.get("name") == models.PLAGUE_BEARER and not s.get("disabled") for s in skills):
@@ -9088,6 +9090,28 @@ class Assumptions:
                     scales[key] *= share
         notes += self.ward_freed_time(uses, share, press_rows, main, main_index, scales)
         return out, notes
+
+    def ward_spend_added(self, skills: list[dict], mods: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
+        """(MECHC76, models.WARD_SPEND_ADDED's note) The Warding Rune of Annihilation's added Physical damage, from the
+        Ward ward_paid's Ward-cost skills leave (build.ward_sustain) at the main Attack's uses (main_time_share)."""
+        build = self.build
+        texts = [line["text"] for line in build.call("sourceLines")["lines"]]
+        if not any(models.WARD_SPEND_ADDED.match(t.strip()) for t in texts):
+            return [], []
+        sustain = getattr(build, "ward_sustain", None) or {}
+        income = sustain.get("WardRecoveryPerSecond")
+        if income is None:
+            income = self._ward_income(skills, mods, main, [])[0]
+        others = sum(number(v[1]) * number(v[2]) for k, v in sustain.items()
+                     if isinstance(v, tuple) and len(v) == 3 and not str(k).startswith("_"))
+        got = build.call("stats", fields=["Ward", "Speed"])
+        attack = bool(main) and "Attack" in set(skill_types_of(build.ctx, main))
+        share = main_time_share(build, SimpleNamespace(name=main), hits=False) if main and getattr(
+            build, "objective", None) else 1.0
+        uses = number(got.get("Speed")) * share
+        return models.ward_spend_added(texts, number(got.get("Ward")), number(income), others, uses,
+                                       f"the main skill {main} at {share:.0%} of the fight", attack,
+                                       set(build.ctx.request.forbid_ledger_entries))
 
     def _ward_income_wanted(self, skills: list[dict], main: str | None) -> bool:
         """(MECHC51) whether a Ward reader beside ward_paid needs the build's Ward income: Leylines on the build, or a
