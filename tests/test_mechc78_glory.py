@@ -69,3 +69,40 @@ def test_a_switched_off_skill_takes_no_press_time(monkeypatch):
         total, _ = a.glory_uses_capped([HAMMER, "Fireball"], {}, models.Skill(name="Fireball"))
         assert total == pytest.approx(uses)
         assert a.build.objective.glory_busy == pytest.approx(busy)
+
+
+def test_the_switch_survives_a_glory_feed_that_fails(monkeypatch):
+    """POE2T0707: on Boyfist's settle path conditions.glory_feed failed and _glory_feed's fallback {} dropped the switch,
+    so the off arm still pressed Hammer of the Gods; the fallback keeps it."""
+    def broken(build, main, stats):
+        raise KeyError("index")
+
+    monkeypatch.setattr(conditions, "glory_feed", broken)
+    a = Assumptions.__new__(Assumptions)
+    a.build = SimpleNamespace(objective=SimpleNamespace(glory_off={HAMMER}), side_rows=[], combo_feed=None)
+    assert a._glory_feed({}, None) == {models.GLORY_OFF: frozenset({HAMMER})}
+    a2 = Assumptions.__new__(Assumptions)
+    a2.build = SimpleNamespace(objective=SimpleNamespace(), side_rows=[], combo_feed=None)
+    assert a2._glory_feed({}, None) == {}
+
+
+def test_a_glory_supports_uses_go_to_the_skill_it_supports(monkeypatch):
+    """Zerphi's Infamy (a support) pays uses of the skill in its group: Boyfist's Hammer of the Gods gets its own
+    Glory's uses plus the support's (before, the support's went to no skill while their press time was charged); a
+    non-Glory skill it supports gets the support's alone; the main group is left to usage.py."""
+    zerphi = "Zerphi's Infamy"
+
+    def gem(name, support=False):
+        return {"name": name, "enabled": True, "support": support}
+
+    groups = [{"index": 1, "main": False, "enabled": True, "gems": [gem(HAMMER), gem(zerphi, True)]},
+              {"index": 2, "main": False, "enabled": True, "gems": [gem("Leap Slam"), gem(zerphi, True)]},
+              {"index": 3, "main": True, "enabled": True, "gems": [gem("Boneshatter"), gem(zerphi, True)]}]
+    a = Assumptions.__new__(Assumptions)
+    a.build = SimpleNamespace(groups=lambda: groups)
+    monkeypatch.setattr(Assumptions, "glory_stats", lambda self, st, main: st)
+    monkeypatch.setattr(models, "glory_plan", lambda names, *more: ({n: (0.125, 42.5) for n in names}, "life"))
+    found = a._glory_support_caps({HAMMER: (0.002, "stuns")}, [], {}, None, [])
+    assert found[HAMMER][0] == pytest.approx(0.127) and "Zerphi's Infamy" in found[HAMMER][1]
+    assert found["Leap Slam"][0] == pytest.approx(0.125)
+    assert "Boneshatter" not in found

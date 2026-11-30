@@ -21385,6 +21385,11 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
 # no in-game measurement.
 GLORY_FLAT_EVENTS = {("Spear of Solaris", "ignite"), ("Spear of Solaris", "shock")}
 GLORY_FROM_LIFE = {"Zerphi's Infamy": (50, 0.05)}  # Glory per use, share of Life spent on skills that becomes Glory
+# (MECHC78) GLORY_FROM_LIFE's Zerphi's Infamy is a SUPPORT (SupportZerphisLegacyPlayer, IsSupport true in GrantedEffects,
+# game 26650308; Attack / Warcry skills): its "uses" are the uses of the skill it supports, which needs its Glory to be
+# used (KeywordPopups Glory: "a resource that must be spent to use certain powerful Skills"). glory_uses_capped charges
+# them at that group's speed; Assumptions._glory_support_caps gives them to that skill's press cap; usage.py's "glory
+# from life" requirement gates a supported MAIN skill.
 # (MECHC54; the coverage ranking's row 100, active_skill_generates_%_of_ward_spent_as_glory, 12; an UNDERCOUNT: Skyfall
 # read "no source counted" and was never used) Skyfall "Build Glory by spending Runic Ward" (SkyfallPlayer, PoB other.lua:
 # active_skill_generates_%_of_ward_spent_as_glory 100, requires 270 Glory at level 20; its own cost 135 Ward): Glory a

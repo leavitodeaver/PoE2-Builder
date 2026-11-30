@@ -7774,7 +7774,9 @@ class Assumptions:
                     uses, how = self.throw_rate(name)
                     cap = models.PressCap(uses, how, 0.0, "MEDIUM")
                 if not gem["support"] and not group.get("main") and (
-                        name in models.GLORY_SKILLS or name in models.GLORY_FROM_LIFE):
+                        name in models.GLORY_SKILLS or name in models.GLORY_FROM_LIFE
+                        or any(g.get("support") and g["name"] in models.GLORY_FROM_LIFE and g.get("enabled", True)
+                               for g in group["gems"])):  # (MECHC78: a Glory support's supported skill)
                     glory = glory or self.glory_caps()
                     uses, how = glory.get(name, (0.0, f"{name}: its Glory wasn't read"))
                     found = models.PressCap(uses, f"Glory: {how}", 0.0, "MEDIUM")
@@ -7853,6 +7855,7 @@ class Assumptions:
             if (s.name in models.GLORY_SKILLS or s.name in models.GLORY_FROM_LIFE) and s.name not in out:
                 plan, how = models.glory_plan([s.name], self.glory_stats(stats, main), main, skills, texts)
                 out[s.name] = (plan.get(s.name, (0.0, 0.0))[0], how)
+        out.update(self._glory_support_caps(out, skills, stats, main, texts))  # (MECHC78)
         calamity = out.get("Walking Calamity")  # (MECHC57: conditions.CALAMITY_REGEN's note)
         build.calamity_up = ((min(1.0, calamity[0] * models.GLORY_INSTANCE["Walking Calamity"]),
                               f"{calamity[0]:.3f} uses/s x its {models.GLORY_INSTANCE['Walking Calamity']:g} s, from its Glory")
@@ -7864,6 +7867,36 @@ class Assumptions:
                                                 conditions_mod.buff_expiry(texts)[0], inputs.has("ArchonNoRecovery"))
             out[models.ARCHON_OF_CHAYULA] = (self.chayula[0], f"{self.chayula[3]}; its Glory: {how}")
         return out
+
+    def _glory_support_caps(self, out: dict, skills: list, stats: dict, main, texts: list[str]) -> dict:
+        """(MECHC78; models.GLORY_FROM_LIFE's MECHC78 note) {skill: (uses a second, how)} for each non-main skill whose group holds
+        a Glory SUPPORT (Zerphi's Infamy, SupportZerphisLegacyPlayer: IsSupport in GrantedEffects; "Supported Skills
+        gain a Glory requirement"): the uses that support's Glory pays are the supported skill's uses (glory_uses_capped
+        already charges their press time at that skill's speed), added to the skill's own Glory uses when it is a Glory
+        skill too (Hammer of the Gods: two pools, each paying its own uses; UNVERIFIED: the two requirements may instead
+        add on one pool, 20 + 50, fewer uses). Before, the support's uses went to no skill: a pressed supported skill's
+        damage was held to its own Glory only (MECH121's Boyfist: Hammer of the Gods one use per 505 s against the
+        support's one per 7.9 s, whose press time was charged)."""
+        found: dict = {}
+        groups = getattr(self.build, "groups", None)
+        if not callable(groups):
+            return found
+        for group in groups():
+            if group.get("enabled") is False or group.get("main"):
+                continue
+            gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
+            supports = [g["name"] for g in gems if g.get("support") and g["name"] in models.GLORY_FROM_LIFE]
+            if not supports:
+                continue
+            plan, how = models.glory_plan(supports, self.glory_stats(stats, main), main, skills, texts)
+            paid = sum(plan.get(n, (0.0, 0.0))[0] for n in supports)
+            for gem in gems:
+                if gem.get("support") or gem["name"] in models.GLORY_FROM_LIFE:
+                    continue
+                own, own_how = found.get(gem["name"]) or out.get(gem["name"]) or (0.0, "")
+                found[gem["name"]] = (own + paid, (f"{own_how}; " if own_how else "") + f"+ {paid:.3f} uses/s from "
+                                      f"{' and '.join(supports)} (its support's Glory): {how}")
+        return found
 
     def pustule_cap(self, found: list["models.Skill"]) -> tuple[list[dict], list[dict]]:
         """Poison Spores' Pustule Explosion at one a fuse on the boss (models.pustule_cap): PoB's rate for each group's
@@ -11808,14 +11841,15 @@ class Assumptions:
                repr(getattr(self.build, "combo_feed", None)), getattr(main_skill, "name", None),
                "_buildup_others" in stats,  # (and the main skill's own stats: a what-if between resolves moves them)
                tuple(stats.get(f) for f in ("Speed", "HitChance", "CritChance", "ColdHitAverage", "EnemyAilmentThreshold")),
-               conditions_mod.glory_off(self.build))  # (MECHC78: the switched-off Glory skills)
+               off := conditions_mod.glory_off(self.build))  # (MECHC78: the switched-off Glory skills)
         cached = getattr(self, "_glory_feed_cache", None)
         if cached and cached[0] == key:
             return cached[1]
         try:
             feed = conditions_mod.glory_feed(self.build, main_skill, stats)
         except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
-            feed = {}
+            # (MECHC78: the switch survives a feed that fails; POE2T0707 found it lost on Boyfist's settle path)
+            feed = {models.GLORY_OFF: off} if off else {}
         self._glory_feed_cache = (key, feed)
         return feed
 
