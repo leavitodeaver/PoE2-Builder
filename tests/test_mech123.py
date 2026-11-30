@@ -104,3 +104,15 @@ def test_light_stuns_read_an_attacks_hands():
     # (before: the empty top level read a 0 hit, "under the 15% floor")
     assert models.light_stun_rate({**attack, "MainHand.PhysicalHitAverage": 0})[0] == 0
     assert all(f in models.MODEL_FIELDS for f in ("MainHand.PhysicalHitAverage", "OffHand.ColdCritAverage"))
+
+
+def test_an_attacks_average_hit_comes_from_its_hands():
+    from builder.search import models
+
+    # (Moment of Vulnerability's visage dies after Life / hit hits: an attack read no hit, so it lived its whole duration)
+    assert models.average_hit({"AverageHit": 500.0, "MainHand.AverageHit": 9.0}) == 500.0
+    assert models.average_hit({"MainHand.AverageHit": 10825.5661}) == pytest.approx(10825.5661)  # (POE2T6878's HVR)
+    assert models.average_hit({"MainHand.AverageHit": 100.0, "OffHand.AverageHit": 300.0}) == pytest.approx(200.0)
+    assert models.average_hit({}) == 0.0
+    lasts = models.mov_visage_life(5000.0, models.average_hit({"MainHand.AverageHit": 20000.0}), 2.0, 4.0)
+    assert lasts[0] == pytest.approx(0.5)  # (was 4.0: "the main skill's hit not read")

@@ -17901,6 +17901,16 @@ SPECTRAL_FIRE_STATS = ["IgniteDPS", "IgniteDuration", "FireHitAverage", "IgniteE
                        *(f for f in TYPED_FIELDS if f.startswith(("MainHand.Fire", "OffHand.Fire")))]  # (MECH122)
 
 
+def average_hit(stats: dict) -> float:
+    """(MECH123; an OVERCOUNT before for Moment of Vulnerability on every attack main) PoB's AverageHit of the main
+    skill (or a row): the top level, else the mean of the hands that hit (an attack's AverageHit is written per pass,
+    CalcOffence 4435, and combineStat never lifts it: probe POE2T6878 read MainHand.AverageHit only)."""
+    if number(stats.get("AverageHit")) > 0:
+        return number(stats.get("AverageHit"))
+    hands = [number(stats.get(f"{h}.AverageHit")) for h in ("MainHand", "OffHand") if number(stats.get(f"{h}.AverageHit")) > 0]
+    return sum(hands) / len(hands) if hands else 0.0
+
+
 def typed_averages(stats: dict) -> dict[str, tuple[float, float]]:
     """(MECH122, an UNDERCOUNT before for every weapon attack) {type: (hit, crit average)} of the main skill's (or a
     useRates row's) hit. PoB leaves a weapon attack's top-level <Type>HitAverage / CritAverage empty (CalcOffence
@@ -24438,7 +24448,7 @@ def moment_of_vulnerability_model(main: Skill | None, stats: dict, area: bool, l
     up_full, kind, period, duration, every = max(rows)
     reach, reach_why = mov_reach(area, radius, passes)
     hits = hits_per_second(stats)
-    lasts, lasts_bare, life_why = mov_visage_life(life, number(stats.get("AverageHit")), hits, duration)
+    lasts, lasts_bare, life_why = mov_visage_life(life, average_hit(stats), hits, duration)  # (MECH123: an attack's hands)
     up = mov_visages(period, duration, fight, immune, lasts=lasts)[0]  # (MECH103: until it dies)
     gain = share / 100 * up * reach
     cost = min(1.0, cast / every) if gain > 0 else 0.0

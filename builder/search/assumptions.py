@@ -5957,7 +5957,8 @@ class Assumptions:
                             if x["name"] == models.MOV and not x.get("disabled")), None)
             if mov_raw is not None:
                 mov_stats = {**build.call("stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS,
-                                                           "FreezeDurationMod", "AverageHit", "AreaOfEffectRadius",
+                                                           "FreezeDurationMod", "AverageHit", "MainHand.AverageHit",
+                                                           "OffHand.AverageHit", "AreaOfEffectRadius",
                                                            "PierceCount", "ChainMax"]), **models.dazed_stats(build)}
                 if getattr(getattr(build.ctx, "request", None), "boss", None):
                     mov_stats["_boss"] = build.ctx.request.boss
