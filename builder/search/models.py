@@ -34118,6 +34118,49 @@ RITE_REGEN, RITE_DEFENCE = ("sacred_ground_life_regeneration_for_allies_per_minu
                             "sacred_ground_armour_evasion_energy_shield_+%_final_per_stage")
 RITE_STAGES, RITE_MANA_SHARE, RITE_GAP = 4, 0.35, 1.0
 RITE_ENTRY = "model-mechc76-rite-of-restoration"
+
+# (MECHC79; the coverage audit's open passive row 15.0, Martial Adept (AscendancyMonk1Notable1_, Invoker), 5 of NINJA1's
+# codes; an UNDERCOUNT of Energy Shield recharge) "-0.2 seconds to current Energy Shield Recharge delay per Combo
+# expended when using Skills" (stat add_X_ms_to_energy_shield_recharge_delay_per_combo_spent -200; checked: Stats ids
+# holding energy_shield_recharge_delay with combo / spent / expended, game 26650308: this one; its carriers: that
+# notable alone). PoB parses it only in part (ModCache 1263: EnergyShield BASE -0.2 with the rest of the text left over),
+# so it applies none of it (LANE_RULES: a line with leftover text is never applied). Each Combo expended takes 0.2 s off
+# the delay then running, so while the build waits out a delay it counts down 1 + 0.2 x E seconds a second, E the Combo
+# expended a second (Assumptions.combo_spends' uses x Combo a use, at (1 - the Finality share): no Combo is gained under
+# Finality): the delay / (1 + 0.2 E). On PoB as "EnergyShieldRechargeFaster" INC 20 x E (its delay = base / (1 + the INC
+# sum), CalcDefence 1837-1838): the INC adds to the build's other faster-start lines, a little lower than the countdown's
+# product (the row); MEDIUM-LOW (Combo spent in lumps, each use at once, taken as steady).
+COMBO_ES_DELAY = re.compile(r"^([+-]?\d+(?:\.\d+)?) seconds? to current Energy Shield Recharge delay per Combo expended "
+                            r"when using Skills$", re.I)
+COMBO_ES_ENTRY = "model-mechc79-es-delay-per-combo"
+
+
+def combo_es_delay(texts: list[str], spent: float, spent_how: str, faster: float = 0.0,
+                   forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(COMBO_ES_DELAY's note) (mods, notes): `spent` the Combo expended a second, `faster` the build's own INC sum of
+    faster start of Energy Shield Recharge (for the product row)."""
+    per = -sum(float(m.group(1)) for t in texts if (m := COMBO_ES_DELAY.match(t.strip())))
+    if per <= 0:
+        return [], []
+    label = "Energy Shield Recharge delay shortened per Combo expended (Martial Adept)*"
+    if COMBO_ES_ENTRY in forbidden:
+        return [], [{"label": label, "value": "not counted", "entry": COMBO_ES_ENTRY, "confidence": "MEDIUM-LOW",
+                     "basis": f"the request switches off ledger entry {COMBO_ES_ENTRY}: as in PoB, none"}]
+    if spent <= 0:
+        return [], [{"label": label, "value": "0", "entry": COMBO_ES_ENTRY, "confidence": "MEDIUM",
+                     "basis": f"no Combo expended a second ({spent_how or 'no Combo skill'}): no shorter delay",
+                     "play": "Use your Combo skills to shorten the Energy Shield Recharge delay"}]
+    inc = 100 * per * spent
+    product = (1 + faster / 100) * (1 + per * spent) * 100 - 100 - faster
+    return [raw_mod("EnergyShieldRechargeFaster", "INC", inc)], [{
+        "label": label, "value": f"{inc:.0f}% faster start of Energy Shield Recharge", "entry": COMBO_ES_ENTRY,
+        "confidence": "MEDIUM-LOW",
+        "basis": (f"{per:g} s off the running delay per Combo expended x {spent:.2f} Combo a second ({spent_how}): the "
+                  f"delay counts down {1 + per * spent:.2f} s a second, as {inc:.0f}% faster start added to the build's "
+                  + (f"{faster:.0f}% (row, the countdown's product: {product:.0f}%)" if faster else
+                     "other faster-start lines (their product with them, a little higher, not read)")
+                  + "; PoB parses the line only in part and applies none of it"),
+        "play": "Each Combo you expend shortens the Energy Shield Recharge delay then running"}]
 SIGIL_SHARED = 0.5  # (MECHC79, R73-8: RITE's note; each Sigil's share of the time when a build has both)
 
 

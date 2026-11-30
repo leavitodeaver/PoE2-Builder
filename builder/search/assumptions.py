@@ -4714,6 +4714,9 @@ class Assumptions:
         if any(s.get("name") == models.RITE and not s.get("disabled") for s in skills):  # (MECHC76: models.RITE)
             rite_mods, rite_notes = self.rite_of_restoration()
             hand_mods, hand_notes = hand_mods + rite_mods, hand_notes + rite_notes
+        if any(models.COMBO_ES_DELAY.match(t.strip()) for t in texts):  # (MECHC79: models.COMBO_ES_DELAY, Martial Adept)
+            delay_mods, delay_notes = self.combo_es_delay(texts)
+            hand_mods, hand_notes = hand_mods + delay_mods, hand_notes + delay_notes
         if any(recovery_mod.WARDEN_DEFLECTION.match(t.strip()) for t in texts):  # (MECHC77: Forgotten Warden)
             from builder.search import objective as warden_objective
 
@@ -9305,6 +9308,21 @@ class Assumptions:
                     scales[key] *= share
         notes += self.ward_freed_time(uses, share, press_rows, main, main_index, scales)
         return out, notes
+
+    def combo_es_delay(self, texts: list[str]) -> tuple[list[dict], list[dict]]:
+        """(MECHC79, models.COMBO_ES_DELAY's note) the Combo expended a second (combo_spends' uses x Combo a use, at
+        1 - finality_share_of: no Combo gained under Finality) and the build's own faster-start INC."""
+        build = self.build
+        try:
+            spends, parts = combo_spends(build)
+        except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
+            spends, parts = [], []
+        raw = sum(u * c for u, c, _ in spends if u > 0 and c > 0)
+        final, final_how = finality_share_of(build) if raw > 0 else (0.0, "")
+        spent = raw * (1 - final)
+        how = "; ".join(p for p in parts if p) + (f"; x {1 - final:.0%} outside Finality ({final_how})" if final > 0 else "")
+        # (the build's own faster-start INC isn't read here: the product row takes it as 0, a little low)
+        return models.combo_es_delay(texts, spent, how, 0.0, set(build.ctx.request.forbid_ledger_entries))
 
     def rite_of_restoration(self) -> tuple[list[dict], list[dict]]:
         """(MECHC76, models.RITE's note) Rite of Restoration's buff at its average stages: its own level stats and
