@@ -80,3 +80,22 @@ def test_the_wave_shock_caps_at_the_shock_maximum():
     _, hits, _, duration, mag, _ = conditions.repulsion_wave_shock(row, 0.4, "", top=50.0)
     assert hits == pytest.approx(0.2) and mag == 50.0
     assert duration == conditions.AILMENT_DURATION["Shock"]
+
+
+def test_no_second_cold_cut_when_pob_counted_no_cold():
+    # a spell (top-level averages there): 40% of its hit Cold, which PoB's buildup already left out (ColdCannotHeavyStun:
+    # its HeavyStunColdShare 0); the old weighting took the 40% out again (an UNDERCOUNT)
+    spell = {"HeavyStunBuildupAvg": 1.0, "Speed": 2.0, "HitChance": 100.0, "ColdHitAverage": 400.0,
+             "LightningHitAverage": 600.0, "HeavyStunColdShare": 0.0}
+    assert models.stun_uncold(spell) == 1.0
+    assert models.stun_uncold({k: v for k, v in spell.items() if k != "HeavyStunColdShare"}) == pytest.approx(0.6)
+    full = models.heavy_stun_rate({**spell, "_main_share": None})[0]
+    cut = models.heavy_stun_rate({**spell, "HeavyStunColdShare": 0.4, "_main_share": None})[0]
+    assert 0 < cut < full
+
+
+def test_a_thorns_row_takes_pobs_cold_share():
+    row = {"HeavyStunBuildupAvg": 10.0, "PhysicalHitAverage": 100.0, "HeavyStunColdShare": 0.5}
+    half = models.thorns_fills(row, 1.0, "")["HeavyStun"]
+    whole = models.thorns_fills({**row, "HeavyStunColdShare": 0.0}, 1.0, "")["HeavyStun"]
+    assert half == pytest.approx(whole / 2)

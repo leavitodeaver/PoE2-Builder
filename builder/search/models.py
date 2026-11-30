@@ -3329,12 +3329,7 @@ def blood_loss_share(stats: dict) -> tuple[float, str]:
     hit = 0.0
     if not s.get("Flag:CannotStun"):
         per_hit = own_stun_per_hit(s)  # (MECH121: OWN_STUN_ZERO)
-        crit = min(number(s.get("CritChance")), 100) / 100
-        weight = {t: (number(s.get(f"{t}HitAverage")) * (1 - crit) + number(s.get(f"{t}CritAverage")) * crit)
-                  * (HEAVY_STUN_PHYSICAL if t == "Physical" else 1.0) for t in DAMAGE_TYPES}
-        total = sum(weight.values())
-        uncold = 1 - weight["Cold"] / total if total > 0 else 1.0
-        hit = max(0.0, per_hit * uncold * hits_per_second(s))
+        hit = max(0.0, per_hit * stun_uncold(s) * hits_per_second(s))  # (MECH122: the Cold PoB counted, 0)
     thorns = max(0.0, thorns_fill(s, "HeavyStun"))
     others = others_fill(s, "HeavyStun")  # (MECH95: the build's other hitting groups, conditions.buildup_others)
     share = blood / (blood + hit + thorns + others)
@@ -8261,7 +8256,8 @@ EMBER_CAP, EMBER_MORE = 10, 5.0  # level 20's cap; the base more per previous Em
 MODEL_FIELDS.extend(f for f in ("Duration",) if f not in MODEL_FIELDS)  # (ember_fusillade_model)
 MODEL_FIELDS.extend(f for f in ("BleedDPS",) if f not in MODEL_FIELDS)  # (MECH94: bloodhound_fill)
 MODEL_FIELDS.extend(f for f in ("HeavyStunHitMult",) if f not in MODEL_FIELDS)  # (MECH95: bloodhound_fill, the bridge)
-MODEL_FIELDS.extend(f for f in ("HeavyStunPerDamage",) if f not in MODEL_FIELDS)  # (MECH122: bloodhound_fill, the bridge)
+MODEL_FIELDS.extend(f for f in ("HeavyStunPerDamage", "HeavyStunColdShare") if f not in MODEL_FIELDS)  # (MECH122:
+# bloodhound_fill; stun_uncold, the bridge)
 MODEL_FIELDS.extend(f for f in ("Devotion",) if f not in MODEL_FIELDS)  # (MECH95: freeze_magnitude_cancel_mods)
 # (GEM13) His Scattering Calamity (act_int.lua ScatteringCalamityPlayer, the staff's "Grants Skill: Level (1-20) His
 # Scattering Calamity", Uniques/staff.lua variant 4): "Conjure a crackling Wellsprite that hovers above you. After a short
@@ -11471,7 +11467,13 @@ STUN_WAVE_MORE = {"Wing Blast": 50.0}
 
 def stun_uncold(row: dict) -> float:
     """The share of a hit's Heavy Stun buildup that isn't Cold (heavy_stun_rate's weighting: crit-weighted hit
-    averages, Physical x1.5), from a bridge stats / useRates row."""
+    averages, Physical x1.5), from a bridge stats / useRates row. (MECH122, an UNDERCOUNT before for every spell with
+    Cold in its hit) The Cold share PoB itself counted first (the bridge's HeavyStunColdShare): PoB gives every actor
+    ColdCannotHeavyStun (CalcSetup 104), so its HeavyStunBuildupAvg has no Cold and the share is 0; the weighting below
+    took Cold out a second time (probes POE2T6865 / 6866: Comet 37c4038d1c 32%, Frostbolt 47ccbe1a55 43% of the
+    buildup). It stays for a row without the field."""
+    if (share := row.get("HeavyStunColdShare")) is not None:
+        return 1 - max(0.0, min(1.0, number(share)))
     crit = min(number(row.get("CritChance")), 100) / 100
     weight = {t: (number(row.get(f"{t}HitAverage")) * (1 - crit) + number(row.get(f"{t}CritAverage")) * crit)
               * (HEAVY_STUN_PHYSICAL if t == "Physical" else 1.0) for t in DAMAGE_TYPES}
@@ -16664,8 +16666,11 @@ def ice_tipped_cycle(speed: float, empowers: float, cooldown: float, cast: float
 # cannot build up Heavy Stun"; and "it will also be harder to Heavy Stun them again for a short time afterwards". PoB
 # works out a hit's average buildup (HeavyStunBuildupAvg, % of the bar, Physical and Melee bonuses and the build's own
 # stun buildup modifiers in) against its Pinnacle preset, and three things are corrected here:
-# - Cold: PoB's buildup counts Cold damage (Data.lua buildupTypes.HeavyStun lists it), the game says it builds none; the
-#   Cold share of the weighted hit (Physical x1.5) is taken out.
+# - Cold: the game says it builds none. (MECH122) PoB agrees: buildupTypes.HeavyStun lists Cold, but every actor carries
+#   ColdCannotHeavyStun (CalcSetup 104), so HeavyStunBuildupAvg has no Cold in it; the Cold share PoB counted (the
+#   bridge's HeavyStunColdShare, 0) is what stun_uncold takes out. The old cut of the weighted hit's Cold share (Physical
+#   x1.5) took Cold out a second time wherever the top-level averages were there (spells): kept only for a row without
+#   the field.
 # - The threshold: PoB's Pinnacle preset is the level's monster threshold (DefaultMonsterStats.PoiseThreshold, which PoB's
 #   table matches: 236,905 at 82) x6 unique (MonsterUnique2, +500% final, as the files) x9.38 "Xesht" (+838%). The game
 #   files' Xesht (MonsterVarieties ItThatReturned, row 1946) has PoiseThreshold 1700, read as x17.00 (the column is 100
@@ -18840,11 +18845,7 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
     if brink and thorns <= 0 and blood <= 0 and others <= 0 and side_rate <= 0:
         return 0.0, ("Brink: the main skill's Stun buildup can't reach 100% and nothing else in the build finishes the "
                      "bar: no Heavy Stuns")
-    crit = min(number(stats.get("CritChance")), 100) / 100
-    weight = {t: (number(stats.get(f"{t}HitAverage")) * (1 - crit) + number(stats.get(f"{t}CritAverage")) * crit)
-              * (HEAVY_STUN_PHYSICAL if t == "Physical" else 1.0) for t in DAMAGE_TYPES}
-    total = sum(weight.values())
-    uncold = 1 - weight["Cold"] / total if total > 0 else 1.0
+    uncold = stun_uncold(stats)  # (MECH122: the Cold PoB counted, 0: no second Cold cut)
     scale = bosses.threshold_scale(stats)  # (938 / the boss's own threshold: MECHD1, RESEARCH18 #91)
     dazed = min(1.0, max(0.0, number(stats.get("_dazed_share"))))
     daze_more = DAZED_STUN_MORE * max(0.0, 1 + number(stats.get("_daze_magnitude")) / 100)  # (MECH95: R37-13)
@@ -19051,7 +19052,8 @@ def ailment_scale(stats: dict, ailment: str) -> float:
 AILMENT_REPEAT = {"Freeze": (6.0, 14.0), "Electrocute": (6.0, 15.0), "Pin": (6.0, 13.0)}
 IMMOBILISE_FIELDS = ("Speed", "HitChance", "CritChance", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
                      "HeavyStunBuildupAvg", *(f"{t}HitAverage" for t in DAMAGE_TYPES),
-                     *(f"{t}CritAverage" for t in DAMAGE_TYPES))
+                     *(f"{t}CritAverage" for t in DAMAGE_TYPES),
+                     "HeavyStunColdShare")  # (MECH122: stun_uncold)
 
 
 def buildup_rate(stats: dict, ailment: str) -> float:
@@ -19179,6 +19181,8 @@ def thorns_fills(row: dict | None, procs: float, how: str) -> dict:
               for t in DAMAGE_TYPES}
     total = sum(weight.values())
     uncold = 1 - weight["Cold"] / total if total > 0 else 1.0
+    if (share := row.get("HeavyStunColdShare")) is not None:  # (MECH122: the Cold PoB counted, stun_uncold)
+        uncold = 1 - max(0.0, min(1.0, number(share)))
     out = {}
     for kind in THORNS_BUILDUPS:
         each = number(row.get(f"{kind}BuildupAvg")) / 100 * (uncold if kind == "HeavyStun" else 1.0)

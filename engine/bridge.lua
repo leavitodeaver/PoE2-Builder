@@ -1196,6 +1196,36 @@ local function pickStats(output, fields)
 				end
 			end
 		end
+		if value == nil and field == "HeavyStunColdShare" then
+			-- (MECH122) the Cold share of the hit's Heavy Stun buildup AS POB COUNTED IT: its own per-type
+			-- HeavyStun<Type>Max (CalcOffence 5085-5087: each type's hit x its buildup MORE), at the top level (spells) or
+			-- summed over the hands (an attack's passes write output.MainHand / OffHand and leave the top level empty).
+			-- The game: "Cold hits ... cannot build up Heavy Stun" (KeywordPopups Cold, 26650308), and PoB agrees: every
+			-- actor gets ColdCannotHeavyStun (CalcSetup 104, initModDB), so canDoAilment drops Cold and this reads 0. The
+			-- readers took Cold's share out AGAIN from <Type>HitAverage (models.stun_uncold), an UNDERCOUNT of Heavy Stun
+			-- for every spell mixing Cold in (probes POE2T6865 / 6866: Comet 32%, Frostbolt 43% of its buildup cut
+			-- twice); an attack's empty top level spared it. nil where no type builds any (the readers' weighting then)
+			local function sources(o)
+				local total, cold = 0, 0
+				if type(o) == "table" then
+					for _, t in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+						local v = tonumber(o["HeavyStun" .. t .. "Max"]) or 0
+						total = total + v
+						if t == "Cold" then
+							cold = v
+						end
+					end
+				end
+				return total, cold
+			end
+			local total, cold = sources(output)
+			if total <= 0 then
+				local mainTotal, mainCold = sources(output.MainHand)
+				local offTotal, offCold = sources(output.OffHand)
+				total, cold = mainTotal + offTotal, mainCold + offCold
+			end
+			value = total > 0 and cold / total or nil
+		end
 		if value == nil and field:match("^Flag:") then
 			-- (MECH84) "Flag:<Name>": whether the main skill's mod list holds that PoB flag (models.light_stun_rate reads
 			-- Flag:CannotStun, which conditions.cannot_stun_mods sets for "Your Hits cannot Stun enemies")
@@ -1517,6 +1547,30 @@ function DERIVED.guidedHand(out, a)
 		end
 	end
 	local uncold = total > 0 and 1 - cold / total or 1
+	-- (MECH122) the Cold share PoB itself counted (0: its ColdCannotHeavyStun, pickStats' HeavyStunColdShare note), not
+	-- Cold taken out again: its per-type sources at the top level, else the hands' (self-contained: tests run this alone)
+	local function sources(o)
+		local all, coldOnly = 0, 0
+		if type(o) == "table" then
+			for _, t in ipairs(HEAVY_STUN_TYPES) do
+				local v = num(o["HeavyStun" .. t .. "Max"])
+				all = all + v
+				if t == "Cold" then
+					coldOnly = v
+				end
+			end
+		end
+		return all, coldOnly
+	end
+	local sourced, sourcedCold = sources(out)
+	if sourced <= 0 then
+		local mainAll, mainCold = sources(out.MainHand)
+		local offAll, offCold = sources(out.OffHand)
+		sourced, sourcedCold = mainAll + offAll, mainCold + offCold
+	end
+	if sourced > 0 then
+		uncold = 1 - sourcedCold / sourced
+	end
 	local fill = perHit * uncold * a.boss * hits
 	if fill <= 0 then
 		return 0
@@ -6636,6 +6690,11 @@ function bridge.useRates(args)
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
 				end
+			end
+			-- (MECH122) the Cold share of the group's Heavy Stun buildup as PoB counted it (pickStats' note: 0)
+			local coldShare = pickStats(output, { "HeavyStunColdShare" }).HeavyStunColdShare
+			if type(coldShare) == "number" then
+				entry.HeavyStunColdShare = jsonNumber(coldShare)
 			end
 			-- (MECHC56: the damage types an Attack's hit carries, for Glory fed by Elemental or Chaos hits, conditions.
 			-- side_hit_rows' "types": PoB keeps an Attack's <Type>HitAverage per hand and leaves the top level empty, as

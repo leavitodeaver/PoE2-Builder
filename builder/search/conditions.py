@@ -5325,6 +5325,7 @@ EVIDENCE_FIELDS.extend(f for f in ("DualWieldDoubleHits",) if f not in EVIDENCE_
 # (MECH122, an UNDERCOUNT: Charged Mark's ground at a Bloodhound's Mark's Activations, charged_mark -> models.
 # mark_activations -> bloodhound_fill, read no Blood Loss for ANY main skill: these fields weren't fetched here)
 EVIDENCE_FIELDS.extend(f for f in ("BleedDPS", "HeavyStunPerDamage", "HeavyStunHitMult") if f not in EVIDENCE_FIELDS)
+EVIDENCE_FIELDS.extend(f for f in ("HeavyStunColdShare",) if f not in EVIDENCE_FIELDS)  # (MECH122: models.stun_uncold)
 
 
 # Both weapons hit each use (MECH120, an UNDERCOUNT; the manager 28 Nov 23:10, RESEARCH71 R71-10 group A, MEDIUM-HIGH:
