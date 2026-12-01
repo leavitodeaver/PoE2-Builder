@@ -595,9 +595,30 @@ def _relocations(stats: dict | None = None, reading: str = "headline", gain: boo
                                       f"{RELOCATE_SKILLS[name][0]:.1f} a minute (walks not in that)")
     if reading == "video":
         return 0.0, 0.0, f"no video tally of {name}'s relocations"
+    # (MECHD11; AUDIT41 A41-10, the manager 26 Nov 18:44: a named boss with no tally read 0 moves on both sides, though
+    # its own skills show it moves: "no data" isn't "never moves") a labelled fallback from the tallied presets and its
+    # own skills (LOW): a GAIN reads the fewest low end among the tallied presets, at most its own moves off cooldown
+    # (MECHB71's boss_moves reading); a HARM reads at least that ceiling and at least the fewest HIGH end among the
+    # tallied presets (no pinnacle tallied moves less). Each move its own skills' length. Rows: its own moves off
+    # cooldown; 0 (the reading before).
     uses, metres, _ = RELOCATE_SKILLS[name]
-    return 0.0, 0.0, (f"not counted against {name}: no video tally of where it moves (0, CLAUDE.md); its own moves off "
-                      f"cooldown give at most {uses:.1f} a minute, up to {metres:.1f} m each (a row, an upper bound)")
+    tallied = [n for n in REAL if n in RELOCATE_VIDEO]
+    if not tallied or metres <= 0:
+        return 0.0, 0.0, (f"not counted against {name}: no video tally of where it moves (0, CLAUDE.md); its own moves "
+                          f"off cooldown give at most {uses:.1f} a minute, up to {metres:.1f} m each (a row)")
+    if gain:
+        src = min(tallied, key=lambda n: RELOCATE_VIDEO[n][0])
+        per_min = min(RELOCATE_VIDEO[src][0], uses)
+        side = f"the fewest low end among the tallied presets ({src}'s {RELOCATE_VIDEO[src][0]:g}), at most"
+    else:
+        src = min(tallied, key=lambda n: RELOCATE_VIDEO_HIGH.get(n, RELOCATE_VIDEO[n][0]))
+        high = RELOCATE_VIDEO_HIGH.get(src, RELOCATE_VIDEO[src][0])
+        per_min = max(high, uses)
+        side = f"the fewest high end among the tallied presets ({src}'s {high:g}), at least"
+    return per_min / 60, metres, (f"{per_min:.1f} a minute against {name}, {metres:.1f} m each: no video tally of its "
+                                  f"moves (A41-10: its skills show it moves), so {side} its own moves off cooldown "
+                                  f"({uses:.1f} a minute, its skills' length; LOW, a labelled fallback); rows: its own "
+                                  f"moves off cooldown {uses:.1f} a minute, none 0")
 
 
 # The build stopping the boss (MECHD10; AUDIT48 A48-1 and A48-2, the manager's MECHD10 brief, 30 Nov). Game files
@@ -697,15 +718,18 @@ def pin_stops_actions(stats: dict) -> bool:
 # base_stun_duration_+%: "Stun" links the generic keyword, which KeywordPopups Stun says covers both kinds) and "N% chance
 # to double Stun Duration" lengthen the monster's 0.5 s Light Stun (Monster.ot): 0.5 x (1 + inc) x (1 + chance). No
 # player stat names a Light-only or Heavy-only duration (checked by R77: Stats ids with stun_duration / light_stun).
-# PoB's own enemy stun duration starts from PoE1's 0.35 s (CalcOffence 5825): not used. Rows: unscaled (the lines
-# lengthen Heavy Stuns only). A weapon's local line is taken as the build's (LOW). Heavy Stuns are NOT lengthened here
-# (models.heavy_stunned_share, the boss's own 4 s): R77 leans both kinds; asked of the manager (a wider change).
+# PoB's own enemy stun duration starts from PoE1's 0.35 s (CalcOffence 5825): not used. A weapon's local line is taken
+# as the build's (LOW).
+# (MECHD11; the manager's ruling (a), 1 Dec ~13:13, R77's lean MEDIUM-LOW, the same rule as the Light Stuns) the same
+# lines lengthen the boss's HEAVY Stun too: heavy_stun_seconds = the boss's own Heavy Stun (BossBase.ot 4 s; Olroth
+# 6.07 s) x the same scale. models.heavy_stun_rate's cycle (the stun + the refill) and heavy_stunned_share /
+# stunned_or_primed_share read it. Rows: each kind at its base length (if the lines lengthen only the other kind).
 STUN_DURATION_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Stun Duration(?: on Enemies)?$", re.I)
 STUN_DOUBLE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to double Stun Duration$", re.I)
 
 
-def light_stun_seconds(stats: dict) -> tuple[float, str]:
-    """(seconds one Light Stun of the boss lasts, how): LIGHT_STUN_S x the build's Stun Duration lines (above)."""
+def stun_duration_scale(stats: dict) -> tuple[float, float, float]:
+    """(x the boss's stun lengths, increased %, chance % to double) from the build's Stun Duration lines (above)."""
     inc, double = 0.0, 0.0
     for text in stats.get("_texts") or ():
         text = str(text).strip()
@@ -713,11 +737,29 @@ def light_stun_seconds(stats: dict) -> tuple[float, str]:
             inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
         elif m := STUN_DOUBLE_LINE.match(text):
             double += float(m.group(1))
-    each = LIGHT_STUN_S * max(0.0, 1 + inc / 100) * (1 + min(double, 100.0) / 100)
+    return max(0.0, 1 + inc / 100) * (1 + min(double, 100.0) / 100), inc, double
+
+
+def light_stun_seconds(stats: dict) -> tuple[float, str]:
+    """(seconds one Light Stun of the boss lasts, how): LIGHT_STUN_S x the build's Stun Duration lines (above)."""
+    scale, inc, double = stun_duration_scale(stats)
+    each = LIGHT_STUN_S * scale
     if each == LIGHT_STUN_S:
         return each, "Monster.ot"
     return each, (f"Monster.ot's {LIGHT_STUN_S:g} s x your Stun Duration lines ({inc:+g}%, {double:g}% to double: "
                   f"RESEARCH77's lean, MEDIUM-LOW; if they lengthen Heavy Stuns only, {LIGHT_STUN_S:g} s)")
+
+
+def heavy_stun_seconds(stats: dict) -> tuple[float, str]:
+    """(seconds one Heavy Stun of the boss lasts, how): its own Heavy Stun x the build's Stun Duration lines (above)."""
+    boss = of(stats)
+    scale, inc, double = stun_duration_scale(stats)
+    each = boss.heavy_stun_s * scale
+    if scale == 1.0:
+        return each, f"{boss.name}'s own"
+    return each, (f"{boss.name}'s own {boss.heavy_stun_s:g} s x your Stun Duration lines ({inc:+g}%, {double:g}% to "
+                  f"double: RESEARCH77's lean, MEDIUM-LOW, the manager's ruling 1 Dec; if they lengthen Light Stuns "
+                  f"only, {boss.heavy_stun_s:g} s)")
 
 
 # Time Freeze (MECHD10 turn 2; RESEARCH77 R76-9 (1), LEAN MEDIUM; the manager 1 Dec 09:44). The Chronomancer's
@@ -788,6 +830,16 @@ def held_share(stats: dict | None) -> tuple[float, str]:
     if not parts:
         return 0.0, ""
     return _joined(parts)
+
+
+def held_boss(build) -> dict:
+    """(MECHD11) {"_boss": the request's boss (DEFAULT without one), HELD_INPUT: the build's hold (Build.boss_held, the
+    conditions resolver's held_share, Time Freeze and the Stun Duration lines included)}: the boss stats a reader that
+    passes no build stats hands to relocations / stay_share / still_there, so the boss it holds moves less. Without a
+    resolved hold, the name alone (the tally as it is)."""
+    name = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or DEFAULT
+    held = getattr(build, "boss_held", None)
+    return {"_boss": name, HELD_INPUT: held} if held is not None else {"_boss": name}
 
 # The default boss: ONE INVENTED WORST-CASE PINNACLE (the user's decision, 12 Nov 2026, via the manager: "invent a
 # pinnacle boss that ... takes the highest stats of each and combines them (within reason), so builds return
@@ -982,6 +1034,29 @@ KILL_ROWS = {"The Aberration": ((30.0, 1, 1.0, "one Verisium Web killed every 30
                                         "MEDIUM-LOW"),)}
 
 
+# (MECHD11; MECHB74's note via the manager 27 Nov 21:33; RESEARCH70 R70-6, research/king-maze-cultists-r70.md) kills a
+# fight brings ONCE, not at a rate: the King in the Mists' maze (0.5.3: "Followers of the King ... aim to kill you as you
+# try to escape the maze"; Hotfix 5 took only their drops and experience). Several level-80 cultists (31-47k Life, one
+# hit for a build that can kill the King) during the ~17 s of the maze inside ABSENT's off-field time; how many is
+# UNVERIFIED (R70-6: no number in poe2db, the timesaver / maxroll / poe-vault guides, or one 1 fps video, which showed a
+# handful: the count 4, LOW, rows 3 and 6); whether on-kill effects fire on them MEDIUM-LOW (R70-6 found no stat that
+# blocks on-kill effects, checked: Stats ids holding on_kill / no_on_kill / kill_effect / on_death_effect /
+# count_as_kill / grants_no; monster_grants_no_flask_charges exists, who carries it UNVERIFIED). A build that takes
+# on-kill lines plays to kill them on the way out (a play; rows: run past them, 0). Kept OUT of kills_per_second (a
+# fight-long rate): readers that need a burst (charges, Rage, on-kill buffs lasting into the second form) read
+# event_kills. {name: ((kills, (low, high), window s, what, confidence), ...)}.
+EVENT_KILLS: dict[str, tuple[tuple[int, tuple[int, int], float, str, str], ...]] = {
+    "The King in the Mists": ((4, (3, 6), 17.0, "the maze's cultists, killed on the way out (0.5.3; R70-6: a handful, "
+                                                "the count UNVERIFIED; on-kill effects MEDIUM-LOW)", "LOW"),),
+}
+
+
+def event_kills(name: str = DEFAULT) -> list[tuple[int, tuple[int, int], float, str]]:
+    """[(kills once a fight, (low, high) rows, over how many s, how)] of EVENT_KILLS for the preset (none: [])."""
+    return [(n, rows, window, f"{n} kills over ~{window:g} s: {what} ({conf}; rows {rows[0]}-{rows[1]}, and 0 when "
+             "the build runs past them)") for n, rows, window, what, conf in EVENT_KILLS.get(name, ())]
+
+
 def kill_rows(name: str = DEFAULT) -> list[tuple[str, float]]:
     """[(what, kills a second)] the headline leaves out (KILL_ROWS), for the report's "with it" rows."""
     return [(f"{what} ({conf})", wave * share / every) for every, wave, share, what, conf in KILL_ROWS.get(name, ())]
@@ -1056,14 +1131,15 @@ ABSENT: dict[str, tuple[tuple[tuple[float | None, str], ...], float | None, str]
                                      "fight (HIGH: every one of 5 tallied fights and RESEARCH65's 6 screened; it came "
                                      "twice in 2 of them): one counted"),
                               (None, "the time-bubble barrage: the boss off the field ~17-18 s twice in one 0.4 fight "
-                                     "(mv6) but ON the field through it in a 0.5 fight (mv8): not counted (UNVERIFIED "
-                                     "which holds)")),
+                                     "(mv6) but ON the field through it in two 0.5 fights (mv8; RESEARCH68 R68-6, the "
+                                     "manager 26 Nov 18:53): on the field in 0.5, not counted")),
                              None, "HIGH for the Trial; shares seen 22% (a 55 s 0.5 kill), 23-40% (a 146 s 0.3 kill), "
                                    "52% (a 90 s 0.4 kill with the bubbles)"),
     "The King in the Mists": (((38.0, "the maze between its two forms (RESEARCH25 #147: immune), from the first form's "
                                       "bar vanishing to the second form's bar: 31-42 s, central ~38 s (MECHD9 helper "
                                       "mv8, 3 fights 0.4 / 0.5; mv1's earlier 40-44 s), of it ~9-12 s the fixed "
-                                      "transformation, the rest the player's walk through the maze"),), None,
+                                      "transformation, the rest the player's walk through the maze; RESEARCH70 R70-6's "
+                                      "0.5.3 run ~29-30 s, a fast walk: the central ~38 s kept"),), None,
                               "MEDIUM-HIGH"),
     "Vessel of Kulemak": (((None, "its staged 'Gift of Kulemak' breaks between reduced stages (8-25 s each; part of it "
                                   "the player reading the pop-ups)"),), 0.45,
@@ -1331,6 +1407,26 @@ def cull_threshold(name: str = DEFAULT) -> float:
     return round(CULL_UNIQUE * life_share_of_pool(name), 4)
 
 
+# (MECHD11; AUDIT48 A48-12, PARTLY, an OVERCOUNT of the Low Life weight ~3%) The share of the boss's POOL (Life + ES) the
+# build's damage spends on Low Life: KeywordPopups LowLife "35% of its Maximum Life or less" is of LIFE, and the Energy
+# Shield goes first (MECHD7's reading, life_share_of_pool), so 0.35 x Life / pool; a build with Culling Strike never
+# spends the last `cull` of the Life (KeywordPopups CullingStrike, 5% of a Unique's Life, x the build's "increased
+# Culling Strike Threshold"; 0 for a preset that can't be Culled), so that part leaves both the Low Life part and the
+# pool: (0.35 - c) L / (pool - c L). The worst case: 0.323 with no Cull, 0.290 at 5%. For inner.weigh_life (SEARCH's).
+LOW_LIFE_OF_LIFE = 0.35
+
+
+def low_life_pool_share(name: str = DEFAULT, cull: float = 0.0) -> tuple[float, str]:
+    """(the share of the damage dealt to the boss that lands while it is on Low Life, how); `cull`: the build's Culling
+    Strike threshold as a share of the boss's Life (0.05 x (1 + its increases); 0 without Culling Strike)."""
+    life = life_share_of_pool(name)
+    culled = min(max(cull, 0.0), LOW_LIFE_OF_LIFE) if can_be_culled(name)[0] else 0.0
+    share = (LOW_LIFE_OF_LIFE - culled) * life / (1 - culled * life)
+    return share, (f"{share:.1%} of {name}'s pool dealt on Low Life: 35% of its Life (KeywordPopups LowLife), Life "
+                   f"{life:.1%} of Life + Energy Shield (the shield first; MEDIUM-LOW)"
+                   + (f", the last {culled:.1%} of Life Culled (never dealt)" if culled else ""))
+
+
 def config_vars(name: str = DEFAULT) -> dict[str, float]:
     """PoB config inputs that set the boss's resistances, its hit cadence and its Culling threshold (bridge resetConfig's
     `boss` argument): enemySpeed is defence_hit_every in ms (700, PoB's, unless the upper bound on hits is faster: the
@@ -1509,7 +1605,8 @@ GATES: dict[str, tuple[Gate, ...]] = {
                             0.55 / 1.45, 1 / 1.45),),
     "The King in the Mists": (Gate(0.75 / 1.75, 38.0,
                                    "25% Life of the first form: the Wildwood Maze, immune, then the second form at full "
-                                   "Life (maxroll's Ritual guide, RESEARCH25 #147; the maze 31-42 s, ~38 s: ABSENT)",
+                                   "Life (maxroll's Ritual guide, RESEARCH25 #147; the maze 31-42 s, ~38 s: ABSENT; "
+                                   "R70-6's 0.5.3 run ~29-30 s)",
                                    "the gate MEDIUM-HIGH, the maze's length MEDIUM-HIGH; the refill in it LOW-MEDIUM (an "
                                    "upper side: since 0.5.3 the King's followers in the maze \"aim to kill you as you try "
                                    "to escape\"; players head for the exit and fight only when forced, a strong build "

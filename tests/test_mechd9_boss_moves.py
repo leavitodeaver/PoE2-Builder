@@ -1,5 +1,7 @@
 """MECHD9: the boss presets' relocations (Ice Shards' armed bonus, Bone Cage's touch), where adds die (Herald of
 Plague's spread), mid-fight flask refills (Napuatzi, R63-5) and the boss level field."""
+import pytest
+
 from builder.search import bosses
 
 
@@ -19,8 +21,8 @@ def test_relocation_headline_is_the_video_tally_or_zero_never_the_ceiling():
         video = bosses.RELOCATE_VIDEO.get(name)
         if video:
             assert abs(rate - video[0] / 60) < 1e-9 and metres == video[1]
-        else:
-            assert rate == 0.0 and "no video tally" in how
+        else:  # (MECHD11, A41-10: an untallied boss's labelled fallback, at most its own moves off cooldown on a gain)
+            assert 0 < rate and "no video tally" in how and "labelled fallback" in how
         assert rate <= bosses.relocations({"_boss": name}, "skills")[0] + 1e-9 or video
 
 
@@ -60,7 +62,7 @@ def test_video_tallies_feed_the_headline_and_the_still_share():
     assert abs(rate - 8.0 / 60) < 1e-9 and metres == 4.0 and "fight videos" in how
     assert bosses.still_share({"_boss": "Arbiter of Ash"})[0] == 0.55
     assert bosses.still_share({"_boss": "The Bodach"})[0] is None
-    assert bosses.relocations({"_boss": "The Bodach"})[0] == 0.0  # not tallied: 0, the ceiling a row
+    assert bosses.relocations({"_boss": "The Bodach"}, "video")[0] == 0.0  # not tallied (MECHD11: the headline falls back)
     # the worst case reads the fewest TALLIED preset for a gain (AUDIT40 A40-44: an untallied 0 isn't counted)
     assert bosses.relocations({"_boss": bosses.WORST})[0] > 0.0
 
@@ -75,8 +77,8 @@ def test_stay_share_follows_the_relocations_and_the_area_size():
     assert abs(share - (1 - math.exp(-8 * k)) / (8 * k)) < 1e-12 and "LOW" in how
     assert bosses.stay_share(ash, 3.0, 8.0)[0] > share > bosses.stay_share(ash, 2.0, 16.0)[0]  # bigger keeps, longer loses
     assert abs(bosses.still_there(ash, 2.0, 3.0)[0] - math.exp(-3 * k)) < 1e-12
-    # an untallied preset is taken to stay (0 relocations: no source, 0); the worst case reads the most-moving preset
-    assert bosses.stay_share({"_boss": "The Bodach"}, 2.0, 8.0)[0] == 1.0
+    # (MECHD11, A41-10) an untallied preset reads its labelled fallback (it moves); the worst case the most-moving preset
+    assert bosses.stay_share({"_boss": "The Bodach"}, 2.0, 8.0)[0] < 1.0
     assert bosses.stay_share({"_boss": bosses.WORST}, 2.0, 8.0)[0] < share
     # the "fixed" row: every move the mean length, out only when longer than the reach
     assert bosses.stay_share(ash, 5.0, 8.0, moves="fixed")[0] == 1.0
@@ -104,9 +106,15 @@ def test_worst_case_gain_leaves_untallied_presets_out_of_its_minimum():
     rate, _, how = bosses.relocations(worst)
     assert rate > 0 and abs(rate - min(bosses.RELOCATE_VIDEO[n][0] for n in tallied) / 60) < 1e-9
     assert "untallied ones left out" in how
-    # a request that names an untallied boss still reads 0, with its skills ceiling beside it
-    rate, _, how = bosses.relocations({"_boss": "The Bodach"})
-    assert rate == 0.0 and "upper bound" in how
+    # (MECHD11, AUDIT41 A41-10, the manager 26 Nov 18:44) a request that names an untallied boss reads a labelled
+    # fallback: on a gain the fewest tallied low end, at most its own moves off cooldown; on a harm at least both
+    bodach = {"_boss": "The Bodach"}
+    ceiling = bosses.relocations(bodach, "skills")[0]
+    rate, metres, how = bosses.relocations(bodach)
+    assert rate == pytest.approx(min(min(bosses.RELOCATE_VIDEO[n][0] for n in tallied) / 60, ceiling))
+    assert metres == bosses.RELOCATE_SKILLS["The Bodach"][1] and "A41-10" in how and "none 0" in how
+    high = bosses.relocations(bodach, gain=False)[0]
+    assert high >= ceiling and high >= min(bosses.RELOCATE_VIDEO_HIGH[n] for n in tallied) / 60 - 1e-12
 
 
 def test_absent_is_data_with_no_guessed_zero():

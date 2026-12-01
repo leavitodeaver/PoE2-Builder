@@ -83,8 +83,8 @@ def test_cluster_grenade_is_cut_on_a_moving_boss_only():
     sets = [{"label": "Primary Grenade", "TotalDPS": 10.89, "ProjectileCount": 1, "AreaOfEffectRadius": 25},
             {"label": "Mini Grenades", "TotalDPS": 7.24}]
     cg = models.Skill("Cluster Grenade", 1, attack=True)
-    still, _ = models.cluster_grenade_model(cg, "Primary Grenade", sets, {"AreaOfEffectMod": 1.0, "_boss": "The Bodach"},
-                                            fuse=2.0)
+    held = {"AreaOfEffectMod": 1.0, "_boss": "The Bodach", "_held": (1.0, "held")}  # (MECHD11: the Bodach moves now)
+    still, _ = models.cluster_grenade_model(cg, "Primary Grenade", sets, held, fuse=2.0)
     moved, notes = models.cluster_grenade_model(cg, "Primary Grenade", sets,
                                                 {"AreaOfEffectMod": 1.0, "_boss": "Arbiter of Ash"}, fuse=2.0)
     assert "walks off before they burst" in notes[0]["basis"] and "standing still" in notes[0]["basis"]

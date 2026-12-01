@@ -48,7 +48,7 @@ def test_cluster_grenade_throw_of_several_primaries():
     cg = Skill("Cluster Grenade", 1, attack=True)
     # (GEM47: a preset with no movement tally, so the geometry alone is tested; the boss walking off before
     # the bursts is test_gem47's)
-    stats = {"AreaOfEffectMod": 1.0, "_boss": "The Bodach"}
+    stats = {"AreaOfEffectMod": 1.0, "_boss": "The Bodach", "_held": (1.0, "held")}  # (MECHD11)
     one, _ = models.cluster_grenade_model(cg, "Primary Grenade", sets, stats, fuse=2.0)
     two_sets = [{**sets[0], "ProjectileCount": 2}, sets[1]]
     two, notes = models.cluster_grenade_model(cg, "Primary Grenade", two_sets, stats, fuse=2.0)

@@ -556,7 +556,7 @@ def test_leap_slams_quality_is_more_damage_against_fully_broken_armour():
 def test_frost_bombs_exposure_stops_above_its_level_cap_and_follows_its_casts():
     # (GEM48: a boss with no movement tally, so GEM47's stay rule reads 1 and this checks GEM13's reading; the stay
     # rule itself: tests/test_gem48.py)
-    STILL = {"Speed": 2.0, "_boss": "The Bodach"}
+    STILL = {"Speed": 2.0, "_boss": "The Bodach", "_held": (1.0, "held")}  # (MECHD11)
     low = Skill("Frost Bomb", 2, spell=True, level_stats={models.FROST_BOMB_LEVEL_STAT: 78})
     main = Skill("Frostbolt", 1, spell=True)
     groups = {2: {"index": 2, "name": "Frost Bomb", "speed": 1 / 6, "cooldown": 6.0, "_press": None}}
@@ -1989,7 +1989,7 @@ def test_cluster_grenade_minis_reach_the_boss():
     cg = Skill("Cluster Grenade", 1, attack=True)
     # (GEM47: a preset with no movement tally, so the geometry alone is tested; the boss walking off before
     # the bursts is test_gem47's)
-    stats = {"AreaOfEffectMod": 1.0, "_boss": "The Bodach"}
+    stats = {"AreaOfEffectMod": 1.0, "_boss": "The Bodach", "_held": (1.0, "held")}  # (MECHD11)
     n = models.cluster_minis_on_boss(models.bosses.hit_radius(stats)[0], 1.0, models.CLUSTER_OFFSET)
     mods, notes = models.cluster_grenade_model(cg, "Primary Grenade", sets, stats, fuse=2.0)
     assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * (7.24 * n / 10.89), abs=0.01)

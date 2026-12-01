@@ -20046,7 +20046,7 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
     t = 1 / fill
     # (MECH80, RESEARCH26 R26-45 (a1), an OVERCOUNT before: the bar doesn't fill while the boss is Heavy Stunned, so the
     # next fill starts after the stun: each cycle = the stun + the refill at x6 for what's left of the 16.5 s after it)
-    d = bosses.of(stats).heavy_stun_s
+    d, _ = bosses.heavy_stun_seconds(stats)  # (MECHD11: x the build's Stun Duration lines, the manager's ruling (a))
     times, window = HEAVY_STUN_REPEAT
     refill = repeat_every(t, times, max(window - d, 0.0))
     crushing, crush_how = crushing_blows(stats)  # (MECH85: a Crushing Blow Heavy Stuns the boss once Primed)
@@ -20191,16 +20191,17 @@ def primed_hit_refill(refill: float, hits: float, primed: float = PRIMED_UNIQUE,
 def heavy_stunned_share(stats: dict) -> tuple[float, str]:
     """Share of the fight the boss is Heavy Stunned by the main skill's hits (MECHD1; RESEARCH19 #98): one stun every
     1 / heavy_stun_rate s, each lasting the boss's own Heavy Stun duration (BossBase.ot 4 s; Olroth 6.07 s): duration /
-    every. The bar doesn't fill while the boss is Heavy Stunned (MECH80; RESEARCH26 R26-45 (a1), SETTLED at MEDIUM:
+    every (MECHD11: d x the build's Stun Duration lines, bosses.heavy_stun_seconds; the manager's ruling (a) 1 Dec,
+    MEDIUM-LOW). The bar doesn't fill while the boss is Heavy Stunned (MECH80; RESEARCH26 R26-45 (a1), SETTLED at MEDIUM:
     poe2wiki Stunning, patch 0.2.0's player rule; the stat cannot_accumulate_heavy_stun_poise exists but where the game
     sets it isn't in the tables), so a stun never covers the whole fight: a 0.5 s fill gives 4 / (4 + 3) = 57% (it read
     100% before, an OVERCOUNT). The drain after the stun isn't known: taken as 0 (the higher reading of the fixes)."""
     rate, how = heavy_stun_rate(stats)
     if rate <= 0:
         return 0.0, how
-    d = bosses.of(stats).heavy_stun_s
+    d, d_how = bosses.heavy_stun_seconds(stats)  # (MECHD11: x the build's Stun Duration lines, ruling (a))
     share = min(1.0, d * rate)  # (d / (d + refill) < 1 since MECH80)
-    return share, f"{how}; each lasts {d:g} s ({bosses.of(stats).name}): Heavy Stunned {share:.0%} of the fight"
+    return share, f"{how}; each lasts {d:.3g} s ({d_how}): Heavy Stunned {share:.0%} of the fight"
 
 
 def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
@@ -20212,7 +20213,7 @@ def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
     if rate <= 0:
         return 0.0, how
     plain_rate, _ = heavy_stun_rate({**stats, "_crushing": (False, ""), "_primed_stun": None})
-    d = bosses.of(stats).heavy_stun_s
+    d, _ = bosses.heavy_stun_seconds(stats)  # (MECHD11: the same length heavy_stun_rate's cycle used)
     every = 1.0 / rate
     refill = max(0.0, every - d)
     plain = max(0.0, 1.0 / plain_rate - d) if plain_rate > 0 else refill
