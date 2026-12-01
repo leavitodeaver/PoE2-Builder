@@ -6110,7 +6110,12 @@ class Assumptions:
             # (MECHC52, the manager 18:15: MIXED: its "hit_cut" key, 1 + the share of casts copied, a RAISE multiplied
             # into the other cuts; the readers clamp the product at 1, so alone it keeps PoB's rate, the lower reading)
             hit_cut(build, app_mods, main.name if main else None)
-        early_mods, early_notes = models.hazard_early_model(found, stats, forbidden, self.hitters(found))  # (MECH-B)
+        # (MECHB89) a main Grim Pillars scored on its Explosion: grim_pillars_model takes the early share itself
+        own_early = {models.GRIM_PILLARS} if (main is not None and main.name == models.GRIM_PILLARS
+                                             and main.stat_set == "Explosion"
+                                             and models.GRIM_PILLARS_ENTRY not in forbidden) else set()
+        early_mods, early_notes = models.hazard_early_model(found, stats, forbidden, self.hitters(found),
+                                                            own_early)  # (MECH-B)
         hand_mods, hand_notes = hand_mods + early_mods, hand_notes + early_notes
         cascade_mods, cascade_notes = models.spell_cascade_model(  # (MECHB36; MECHB65: a Nova's side areas about you)
             main, stats, *bosses.hit_radius(stats), **self.cascade_nova(found, main, texts))

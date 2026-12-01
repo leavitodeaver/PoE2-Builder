@@ -25270,16 +25270,17 @@ def hazard_early_share(early: dict, breaker: bool = True) -> tuple[float, str]:
 
 
 def hazard_early_model(skills: list[Skill], stats: dict, forbidden: set[str] = frozenset(),
-                       hitters: set[str] | None = None) -> tuple[list[dict], list[dict]]:
+                       hitters: set[str] | None = None, own: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """`hitters`: the build's skills that hit (assumptions: gem types Attack or Damage, no minion); None = not known,
-    taken as a breaker present (the old reading)."""
+    taken as a breaker present (the old reading). (MECHB89) `own`: skills whose own model takes the early share
+    itself (a main Grim Pillars scored on its Explosion: grim_pillars_model), left out here."""
     if EARLY_HAZARD_ENTRY in forbidden:
         return [], []
     mods, notes, seen = [], [], set()
     rearm = min(1.0, max(0.0, number(stats.get("HazardRearmChance")) / 100))
     for skill in skills:
         early = skill.early_hazard
-        if not early or skill.name in seen:
+        if not early or skill.name in seen or skill.name in own:
             continue
         seen.add(skill.name)
         less = number(early.get("more")) / 100  # -0.8
@@ -36651,9 +36652,10 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
 # - Who breaks them: (1) the BOSS: its areas are aimed at you (THE USER's rule, 1 Dec), i.e. at the spears' field; each
 #   preset skill covers the share of the field its own shape covers (boss_skill_areas.json, R80-8; models.area_catch over
 #   the field), single-target and projectile rows hit you, not a spear (a projectile crossing a spear: not read, the lower
-#   reading); every covering boss hit breaks the spear (a pinnacle hit is far above 1,023 at gem 20: MEDIUM); the 80%
-#   less of a spear the boss breaks in its first 0.5 s is hazard_early_model's (MECHB2 / MECHB36, R26-43), not taken
-#   again here (the early share of the boss's breaks is said in the note); (2) the BUILD's breakers (Frozen Locus' list:
+#   reading); every covering boss hit breaks the spear (a pinnacle hit is far above 1,023 at gem 20: MEDIUM); a spear
+#   the boss breaks in its first 0.5 s explodes for 80% less (the stat above), its share from the breaks' timing (random
+#   in time; hazard_early_model leaves a main Grim Pillars scored on its Explosion to this model, in place of its
+#   blanket "no breaker: all early"); (2) the BUILD's breakers (Frozen Locus' list:
 #   Freeze consumers, ICE_BREAKERS, Vruun's Aftermath Warcries; Assumptions.locus_breaks) hit at the boss, so each use
 #   breaks one spear standing near the boss (the lower reading, as R49-4's one segment), whose explosion reaches it.
 # - Steady state: 8 spears a cast, each standing until broken or its duration, at most the Limit (the oldest replaced);
@@ -36665,7 +36667,7 @@ GRIM_PILLARS = "Grim Pillars"
 GRIM_PILLARS_ENTRY = "model-mechb89-grim-pillars-spears"
 GRIM_PILLARS_MADE = 8.0  # (grim_pillars_number_of_pillars_to_create; the quality's extra read by the caller)
 GRIM_PILLARS_FIELD, GRIM_PILLARS_ERUPT, GRIM_PILLARS_BLAST = 4.0, 1.2, 2.0  # metres (radii 40 / 12 / 20)
-GRIM_PILLARS_EARLY = 0.5  # s (hazard_damage_+%_final_for_first_500_ms_..._self: hazard_early_model applies its -80)
+GRIM_PILLARS_EARLY, GRIM_PILLARS_EARLY_LESS = 0.5, 0.8  # (hazard_damage_+%_final_for_first_500_ms_..._self -80)
 
 
 def disc_overlap(a: float, b: float, d: float) -> float:
@@ -36740,8 +36742,8 @@ def _pillar_boss_breaks(preset: str, apart: float, field: float, reach: float, a
 
 def pillar_explosions(made: float, seconds: float, limit: float, boss_hazard: float, boss_near: float,
                       breakers: float, near: float) -> tuple[float, float, float, float]:
-    """(explosions reaching the boss a second, spears standing, the boss's breaks a second, the share of those in a
-    spear's first 0.5 s) for `made` spears a second
+    """(explosions reaching the boss a second, in full explosions: the boss's in a spear's first 0.5 s count 20%; spears
+    standing, the boss's breaks a second, the share of those in a spear's first 0.5 s) for `made` spears a second
     lasting `seconds` (at most `limit`), a spear broken by the boss at `boss_hazard` a second (`boss_near` of those
     reaching the boss), the build's `breakers` uses a second each breaking one spear near the boss (the share `near` of
     the field) (see GRIM_PILLARS' note)."""
@@ -36758,7 +36760,7 @@ def pillar_explosions(made: float, seconds: float, limit: float, boss_hazard: fl
     early = ((1 - math.exp(-hazard * GRIM_PILLARS_EARLY)) / (1 - math.exp(-hazard * seconds))
              if hazard > 0 else 0.0)
     boss_breaks = standing * boss_hazard
-    return boss_breaks * boss_near + own, standing, boss_breaks, early
+    return boss_breaks * boss_near * (1 - GRIM_PILLARS_EARLY_LESS * early) + own, standing, boss_breaks, early
 
 
 def grim_pillars_model(main: Skill | None, scored: str | None, sets: list[dict], speed: float, boss: str | None,
@@ -36812,8 +36814,8 @@ def grim_pillars_model(main: Skill | None, scored: str | None, sets: list[dict],
                  f"explodes when destroyed ('These spears can be destroyed for an explosion'; one never broken "
                  f"exploding at expiry: UNVERIFIED, R26-43, not counted). The boss's areas are aimed at you (THE USER's rule): one use every "
                  f"{every:.2f} s; {how}; they break {broke:.2f} spears a second, {boss_near:.0%} of them within "
-                 f"{blast:.1f} m + the boss's {radius:g} m of it ({early:.0%} of them in a spear's first 0.5 s: "
-                 f"hazard_early_model's 80% less, not taken again here). The "
+                 f"{blast:.1f} m + the boss's {radius:g} m of it ({early:.0%} of them in a spear's first 0.5 s, "
+                 f"those 80% less; your own breaks never: R26-43, UNVERIFIED for a totem's spears). The "
                  f"build's breakers ({breakers_how}) break one spear near the boss a use. {standing:.1f} spears "
                  f"standing; {rate:.2f} explosions on the boss a second. Rows: only the build's breakers "
                  f"{own_only:.2f} a second (x{max(own_only / speed, AILMENT_FLOOR):.3f})")
