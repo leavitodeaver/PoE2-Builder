@@ -863,11 +863,13 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
 # those 2 groups, labelled); Seals gained on the walk-in: Unleash's read (unleash_burst: those gained in the arrival gap, RAMP3), Salvo's (more
 # Projectiles) and Expand's (area) not (A47-2's second half, in part); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
 # projectile travel time (not read); a channel's ticks taken as its uses; a TOTEM main reads its totems as one wave
-# (RAMP3: placed in the arrival gap, the placing past it a delay); a MINION main is skipped (each minion's Speed
-# times their count is its use rate, not read here: the steady rate kept, the upper reading); in Full DPS scoring the
+# (RAMP3: placed in the arrival gap, the placing past it a delay); a MINION main too (RAMP3: its Minion.* fields, the
+# minions on the field before the fight starting together; their walk to the boss not read, the upper reading; a
+# temporary minion taken as summoned in the walk-in, LOW where its duration is short); in Full DPS scoring the
 # main's own press_scales cut isn't taken off its Speed (fewer, larger uses: the loss read a little small).
 USES_KEY = "the real fight: the main skill's uses"
 TOTEM_WAVES = os.environ.get("POE2_FIGHT_TOTEM", "1") != "0"  # (RAMP3: a totem main in waves; 0: skipped, as RAMP2)
+MINION_WAVES = os.environ.get("POE2_FIGHT_MINION", "1") != "0"  # (RAMP3: a minion main in waves; 0: skipped, as RAMP2)
 USES_FIELDS = ("Speed", "Cooldown", "StoredUses", "CastRate", "DetonationTime", "CombinedDPS", "TotalDPS", "PoisonDPS",
                "PoisonDuration", "TotemsSummoned", "SealMax", "SealCooldown")
 UNLEASH_STAT = "support_spell_rapid_fire_repeat_use_damage_+%_final"  # (SkillStatMap: PoB's SealRepeatPenalty, Unleash)
@@ -955,9 +957,15 @@ def main_uses_scale(build) -> list[dict]:
     fields = [*USES_FIELDS, *(f"Minion.{f}" for f in USES_FIELDS)]
     st = build.call("stats", fields=fields) if hasattr(build, "call") else {}
     st = st or {}
-    if number(st.get("Minion.CombinedDPS")) > number(st.get("CombinedDPS")):
-        return []  # (a minion main: its uses are each minion's times their count, not read here: a gap, the upper reading)
-    get = lambda f: number(st.get(f))  # noqa: E731
+    # (RAMP3; RAMP2 skipped MINION mains) a minion main's numbers are its minion's (PoB's Minion.* fields; the count is in
+    # the headline: PoB's / MECH-B's minion counts): its minions are on the field before the fight (summoned while
+    # mapping or during the walk-in) and start on the boss together when it becomes targetable, so a use here is one
+    # WAVE of them at 1 / Minion.Speed, as a totem main's. Their walk to the boss isn't read (the upper reading, LOW).
+    minion = number(st.get("Minion.CombinedDPS")) > number(st.get("CombinedDPS"))
+    if minion and not MINION_WAVES:
+        return []  # (POE2_FIGHT_MINION=0: RAMP2's skip, the steady rate)
+    prefix = "Minion." if minion else ""
+    get = lambda f: number(st.get(prefix + f))  # noqa: E731
     # (RAMP3; RAMP2 skipped TOTEM mains) PoB scores one totem (Speed: one totem's) and the count is in the headline
     # (PoB's / MECH-B's totem models), so a use here is one WAVE of the totems: placed together during the boss's
     # arrival gap (a walk-in play, the manager's ruling 1: a totem needs no target to be placed) they open in step at
@@ -1012,7 +1020,7 @@ def main_uses_scale(build) -> list[dict]:
     return [{
         "label": "The real fight counted in whole uses of the main skill*", "value": f"x{factor:.3f}",
         "basis": (f"{name}'s {pool:,.0f} Life and Energy Shield at {steady:,.0f} DPS is {plain:,.2f} s at a steady "
-                  f"rate; in uses: the main skill ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
+                  f"rate; in uses: the main skill{' (its minions, together)' if minion else ''} ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
                   f"first use {times[0]:.2f} s in ({speed:.2f} uses a second"
                   + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{seals}{totem_words}, the kill on a whole use (half a use "
                   f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),

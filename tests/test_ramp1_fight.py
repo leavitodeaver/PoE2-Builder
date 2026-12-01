@@ -579,3 +579,17 @@ def test_main_uses_scale_reads_a_totem_main_as_waves(monkeypatch):
     fr.main_uses_scale(slow)
     assert quick.objective.whole_scales[fr.USES_KEY] == pytest.approx(4.8 / 5.3, rel=1e-4)  # (as a single skill)
     assert slow.objective.whole_scales[fr.USES_KEY] < quick.objective.whole_scales[fr.USES_KEY]
+
+
+def test_main_uses_scale_reads_a_minion_main_as_waves(monkeypatch):
+    # (RAMP3) a minion main is no longer skipped: its Minion.* numbers, one wave of its minions a use
+    from builder.search import conditions as C2
+    monkeypatch.setattr(C2, "boss_pool", lambda name, reading=None: 4.8 * 1000.0)
+    b = _UsesBuild(7580.0, {"Minion.Speed": 7.58, "Minion.CombinedDPS": 7580.0, "Minion.TotalDPS": 7580.0,
+                            "CombinedDPS": 10.0})
+    b.stats = {"Minion.CombinedDPS": 7580.0, "CombinedDPS": 10.0}
+    fr.main_uses_scale(b)
+    assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx(4.8 / 5.3, rel=1e-3)
+    monkeypatch.setattr(fr, "MINION_WAVES", False)
+    fr.main_uses_scale(b)
+    assert fr.USES_KEY not in b.objective.whole_scales  # (the switch: RAMP2's skip)
