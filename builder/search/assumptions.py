@@ -13685,7 +13685,10 @@ class Assumptions:
             return []
         choices = models.press_choices(build)
         out = []
+        misses = self.escape_misses()  # (MECHB84: an Escape Shot whose arrow lands out of reach hits nothing)
         for row in build.call("useRates", indices=indices)["rates"]:
+            if row.get("index") in misses and row.get("name") == models.ESCAPE_SHOT:
+                continue
             if row.get("triggered"):
                 out.append((row, number(row.get("speed")), "PoB's trigger rate"))
             else:
@@ -14441,6 +14444,31 @@ class Assumptions:
         name = str(skills[at - 1]["name"]) if at else ""
         metres = natural_distance(set(skill_types_of(build.ctx, name)) if name else set(), name)
         return metres, f"your {metres:g} m natural distance for {name or 'the main skill'} (no distance set)"
+
+    def escape_misses(self) -> set[int]:
+        """(MECHB84, the manager 1 Dec item 4; R76-4) The enabled groups whose Escape Shot arrow can't reach the boss: it
+        lands where you leapt from, `fight_metres` away, and its impact (its set's AreaOfEffectRadius, else 2.4 m) + the
+        boss's hit radius doesn't reach (models.escape_arrow_hits). Its hits then feed no side reader (side_crits,
+        hollow_main, projectile_attack_hits, _side_rows), in Full DPS or pressed outside it; fragment_child_cut cuts its
+        Full DPS entry. Empty when no Escape Shot group or when it reaches."""
+        from builder.search import bosses
+
+        build = self.build
+        here = [g for g in build.groups() if g.get("enabled", True)
+                and any(x["name"] == models.ESCAPE_SHOT for x in g.get("skills") or [])]
+        if not here:
+            return set()
+        offset = self.fight_metres()[0]
+        edge = bosses.hit_radius({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
+                                  or bosses.DEFAULT})[0]
+        out = set()
+        for g in here:
+            at = next(n for n, x in enumerate(g["skills"], 1) if x["name"] == models.ESCAPE_SHOT)
+            sets = build.call("setRates", index=g["index"], active=at).get("sets") or []
+            impact = max((number(s.get("AreaOfEffectRadius")) for s in sets), default=0.0) / 10                 or models.ESCAPE_ARROW_RADIUS
+            if not models.escape_arrow_hits(offset, impact, edge):
+                out.add(g["index"])
+        return out
 
     def fragment_child_cut(self, group: dict, parent: str, scales: dict, cuts: dict, parts: list[str]) -> None:
         """(MECHB83, item 2; models.fragment_child_keep) A pressed Escape Shot's / Fragments of the Past's "Ice
@@ -15864,11 +15892,14 @@ class Assumptions:
                     .get("cooldown") if spot else None)
         scales = getattr(build.objective, "press_scales", None) or {}  # (press_model's, a round behind)
         sides = []
+        misses = self.escape_misses()  # (MECHB84: an Escape Shot whose arrow lands out of reach hits nothing)
         for g in groups["groups"]:
             if g["index"] == own or not pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None)):
                 continue
             row = next(iter(build.call("useRates", indices=[g["index"]])["rates"]), {})
             if row.get("triggered") or number(row.get("speed")) <= 0:
+                continue
+            if g["index"] in misses and row.get("name") == models.ESCAPE_SHOT:
                 continue
             sets = build.call("setRates", index=g["index"], active=g.get("mainActiveSkill") or 1).get("sets") or []
             crit = max((number(x.get("CritChance")) for x in sets if number(x.get("Speed")) > 0), default=0.0)
@@ -15892,11 +15923,14 @@ class Assumptions:
         own = groups["mainSocketGroup"]
         scales = getattr(build.objective, "press_scales", None) or {}
         total, parts = 0.0, []
+        misses = self.escape_misses()  # (MECHB84: an Escape Shot whose arrow lands out of reach crits nothing)
         for g in groups["groups"]:
             if g["index"] == own or not g.get("enabled", True):
                 continue
             row = next(iter(build.call("useRates", indices=[g["index"]])["rates"]), {})
             name = str(row.get("name"))
+            if g["index"] in misses and name == models.ESCAPE_SHOT:
+                continue
             if row.get("triggered"):
                 if not g.get("fullDPS"):
                     continue
@@ -16018,6 +16052,7 @@ class Assumptions:
         listed = build.call("activeSkills").get("skills") or []
         flagged = {(x.get("group"), x.get("name")): bool(x.get("projectileAttack")) for x in listed}
         fired = {(x.get("group"), x.get("name")) for x in listed if x.get("triggered")}  # (useRates flags only Spells)
+        misses = self.escape_misses()  # (MECHB84: an Escape Shot whose arrow lands out of reach hits nothing)
         for g in groups["groups"]:
             if g["index"] == own or not g.get("enabled", True):
                 continue
@@ -16025,7 +16060,7 @@ class Assumptions:
                 name = str(skill.get("name"))
                 types = set(skill_types_of(ctx, name))
                 projectile = flagged.get((g["index"], name), "Projectile" in types and "Attack" in types)
-                if name in skip or not projectile:
+                if name in skip or not projectile or (name == models.ESCAPE_SHOT and g["index"] in misses):
                     continue
                 row = next(iter(build.call("useRates", indices=[g["index"]], actives=[position])["rates"]), {})
                 if row.get("triggered") or (g["index"], name) in fired:
