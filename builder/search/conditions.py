@@ -5517,7 +5517,8 @@ EVIDENCE_FIELDS.extend(f for f in (f"{h}.{t}{k}Average" for h in ("MainHand", "O
 # Both weapons hit each use (MECH120, an UNDERCOUNT; the manager 28 Nov 23:10, RESEARCH71 R71-10 group A, MEDIUM-HIGH:
 # "While Dual Wielding, both weapons hit with 30% less damage"). The game stat active_skill_damage_+%_final_while_dual_
 # wielding sits on Boneshatter, Earthquake, Forge Hammer, Hammer of the Gods, Leap Slam, Perfect Strike, Rolling Slam,
-# Stampede, Sunder and the bear's Landslide, and skill_double_hits_when_dual_wielding on the two-mace default attack
+# Stampede, Sunder, the bear's Landslide and the unique-granted Hammer of Ngamahu (HammerOfNgamahuUnique__1; MECH124,
+# AUDIT45 A45-7: the list missed it), and skill_double_hits_when_dual_wielding on the two-mace default attack
 # (checked: every GrantedEffectStatSets row of 26650308 by stat id; PoB maps both to doubleHitsWhenDualWielding,
 # SkillStatMap 284 / 1055). PoB counts the second hit as a "DPS" MORE 100 alone (CalcOffence 1287; checked: its other uses
 # of the flag, 3208 / 4832, are breakdown text) and its Speed stays USES a second (2 / (1/a + 1/b), 3208), so every hit
@@ -5527,8 +5528,9 @@ EVIDENCE_FIELDS.extend(f for f in (f"{h}.{t}{k}Average" for h in ("MainHand", "O
 # (stats["_hits_per_use"] x 2): ailment_uptime takes the use's chance as 1 - (1 - c)^2, the readers that count each
 # landing hit (raise_hits: Flammability, Armour Break, Shock / Chill stacks) count two, and every capped reader stays at
 # one (the lower reading, as MECH99's other raises). PoB's chance a hit is the two hands' mean (ailmentChancePerHit), and
-# (1 - mean)^2 >= (1 - a)(1 - b): a little low, never high. Group B (Earthshatter, Volcanic Fissure, Molten Blast: "both
-# weapons hit with X% less attack speed") is NOT here: PoB doesn't double them, the reading waits on THE USER's in-game
+# (1 - mean)^2 >= (1 - a)(1 - b): a little low, never high. Group B (Earthshatter, Volcanic Fissure, Molten Blast, Armour
+# Breaker, Ngamahu's Molten Blast (A45-7): active_skill_attack_speed_+%_final_while_dual_wielding, "both weapons hit with
+# X% less attack speed") is NOT here: PoB doesn't double them, the reading waits on THE USER's in-game
 # check (the manager 29 Nov 05:05).
 DUAL_WIELD_HITS = 2.0
 
@@ -8795,11 +8797,17 @@ def _ailment_share(ailment: str):
 # split the chance from the magnitude and say neither way). The manager's ruling (27 Nov 05:55): keep the headline (PoB
 # turns the Bleeding box on from the chance: b15's Comet, x1.0018) and add a "no Bleed" lower ROW: the boss's Bleeding
 # share from the build's other sources only (the main skill's chance taken as 0), as the box's other reading
-# (Conditions.alt_uptimes, which the play guide shows). Only where PoB's PhysicalHitAverage is read and is 0.
+# (Conditions.alt_uptimes, which the play guide shows). Only where the main skill's hit is read (an attack's from its
+# hands, MECH124) and its Physical part is 0.
 def no_physical_bleed(stats: dict) -> tuple[float, str]:
     """(the Bleeding share with the main skill's no-Physical hits taken not to Bleed, its row text), or (0, "") where it
     doesn't apply (see above)."""
-    if ("PhysicalHitAverage" not in stats or number(stats.get("PhysicalHitAverage")) > 0
+    # (MECH124; MECH123's sweep: a weapon attack's top-level PhysicalHitAverage is absent, its hands hold it, so the row
+    # never showed on an attack main) the hit by type from models.typed_averages (the top level, else the hands'): it
+    # applies when some type is read and Physical is 0
+    typed = models.typed_averages(stats)
+    read = "PhysicalHitAverage" in stats or any(hit > 0 or crit > 0 for hit, crit in typed.values())
+    if (not read or max(typed["Physical"]) > 0
             or number(stats.get("BleedChancePerHit")) <= 0):
         return 0.0, ""
     up = ailment_uptime({**stats, "BleedChancePerHit": 0.0}, "Bleed")

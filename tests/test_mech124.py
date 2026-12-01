@@ -171,3 +171,13 @@ def test_hits_a_use_fill_the_bars_linearly_and_raise_an_ailments_chance_a_use():
     assert shocks[0][1] == pytest.approx(1.0) and shocks[0][2] == pytest.approx(1 - 0.8 ** 3)
     side = conditions.side_hit_rows(rows, groups, {"Spark"}, 1)
     assert side[0]["per_use"] == 3.0 and side[0]["hits"] == pytest.approx(1.0)
+
+
+# (MECH123's part 5 (1)) no_physical_bleed's row on a weapon-attack main: its hit read from the hands
+def test_the_no_physical_bleed_row_reads_an_attacks_hands():
+    stats = {"BleedChancePerHit": 5.0, "Speed": 2.0, "HitChance": 100.0, "BleedDuration": 5.0,
+             "MainHand.ColdHitAverage": 300.0}
+    up, text = conditions.no_physical_bleed(stats)
+    assert "R69-5" in text
+    assert conditions.no_physical_bleed({**stats, "MainHand.PhysicalHitAverage": 50.0}) == (0.0, "")
+    assert conditions.no_physical_bleed({k: v for k, v in stats.items() if k != "MainHand.ColdHitAverage"}) == (0.0, "")
