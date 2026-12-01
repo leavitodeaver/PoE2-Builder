@@ -488,3 +488,61 @@ def test_bank_gap_reads_banks_arrival_gaps(monkeypatch):
     assert fr.carry_gap("Pinnacle worst case")[0] == 49.0 and "LONGEST" in fr.carry_gap("Pinnacle worst case")[1]
     assert fr.build_gap("Olroth, Origin of the Fall")[0] == math.inf  # (player-paced: this table's)
     assert fr.carry_gap("Olroth, Origin of the Fall")[0] == 5.0
+
+
+# (RAMP3, family 11: A45-40's warcries ready at the fight's start)
+def test_warcry_parts_ready_at_the_start():
+    row = {"index": 4, "name": "Cry", "cooldown": 8.0, "castRate": 1 / 0.8, "duration": 4.0, "warcryEmpowers": 4.0}
+    parts = fr.warcry_parts([row], 2.0, 2.0, set())
+    (buff_label, u_b, real_b), (emp_label, u_e, real_e) = parts
+    assert u_b == pytest.approx(0.5) and real_b == pytest.approx(1.2 / 2.0)  # (lands at 0.8 s, up the rest of 2 s)
+    assert u_e == pytest.approx(2.0 / 8.8) and real_e == pytest.approx(1.2 / 2.0)
+    w = fr.warcry_weight(parts)
+    assert w == pytest.approx(((0.6 - 0.5) + (0.6 - 2.0 / 8.8)) / ((1 - 0.5) + (1 - 2.0 / 8.8)))
+    # cast in the arrival gap (needs no target): both up from 0
+    pre = fr.warcry_parts([row], 2.0, 2.0, {4})
+    assert [p[2] for p in pre] == [pytest.approx(1.0), pytest.approx(1.0)]
+    # a fight shorter than the cast: nothing yet, below the steady share (w < 0)
+    assert fr.warcry_weight(fr.warcry_parts([row], 2.0, 0.5, set())) < 0
+    # a long fight: back to the steady share
+    assert abs(fr.warcry_weight(fr.warcry_parts([row], 2.0, 4000.0, set()))) < 0.01
+    # no cooldown or a part already at 100%: no part
+    assert fr.warcry_parts([{**row, "cooldown": 0.0}], 2.0, 2.0, set()) == []
+    assert fr.warcry_parts([{**row, "duration": 9.0, "warcryEmpowers": 0}], 2.0, 2.0, set()) == []
+
+
+class _CryBuild(_UsesBuild):
+    """A stand-in with one Warcry group (index 4) whose PoB DPS is 1000 at AVERAGE, 1500 at MAX."""
+
+    def __init__(self, dps):
+        super().__init__(dps, {})
+        self.mode, self.calls = "AVERAGE", []
+        self.ctx = type("Ctx", (), {"gems": {"Cry": {"skillTypes": ["Warcry", "Cooldown", "Duration"]}}})()
+
+    def groups(self):
+        return [{"index": 4, "enabled": True, "gems": [{"name": "Cry", "support": False, "enabled": True}]}]
+
+    def call(self, what, **kw):
+        self.calls.append((what, kw.get("vars")))
+        if what == "useRates":
+            return {"rates": [{"index": 4, "name": "Cry", "cooldown": 8.0, "castRate": 1 / 0.8, "duration": 4.0}]}
+        if what == "stats":
+            return {"Speed": 2.0}
+        if what == "getConfig":
+            return {"input": {}}
+        if what == "setConfig":
+            self.mode = kw["vars"]["warcryMode"]
+            return {"stats": {"FullDPS": 1500.0 if self.mode == "MAX" else 1000.0}}
+        return {}
+
+
+def test_warcry_fight_scale_reads_pob_average_and_max(monkeypatch):
+    from builder.search import conditions as C2
+    monkeypatch.setattr(C2, "boss_pool", lambda name, reading=None: 2.0 * 1000.0)  # (a 2 s fight at 1000 DPS)
+    b = _CryBuild(1000.0)
+    notes = fr.warcry_fight_scale(b)
+    # one part (the buff, 4 s of 8): steady 50%, real 1.2 / 2 = 60% (lands at its 0.8 s cast): w = 0.1 / 0.5 = 0.2
+    assert b.objective.whole_scales[fr.WARCRY_KEY] == pytest.approx(1.0 + 0.2 * 0.5) and notes
+    assert b.mode == "AVERAGE"  # (put back)
+    b.press_fight_hold = True  # (the steady row's recalculation: no scale)
+    assert fr.warcry_fight_scale(b) == [] and fr.WARCRY_KEY not in b.objective.whole_scales

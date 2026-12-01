@@ -619,7 +619,9 @@ def steady_rows(search, headline: float) -> list[dict]:
     uses_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
         "the real fight: the main skill's uses")
     presses = bool(getattr(getattr(search, "build", None), "press_fight_moved", False))  # (RAMP3, family 10)
-    if headline <= 0 or not (boxes or values or uses_on or presses):
+    cries_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
+        "the real fight: warcries ready at the start")  # (RAMP3, family 11: WARCRY_KEY)
+    if headline <= 0 or not (boxes or values or uses_on or presses or cries_on):
         return []
     ratios = {r["var"]: r["ratio"] for r in getattr(search, "uptime_rows", []) or []}
     scale, named = 1.0, []
@@ -656,6 +658,9 @@ def steady_rows(search, headline: float) -> list[dict]:
     if uses_on:  # (RAMP2: the sustained level counts the main skill at its steady rate too, family 6)
         held_dps /= uses_on
         named.append(f"the main skill in whole uses x{uses_on:.3f} -> its steady rate")
+    if cries_on:  # (RAMP3, family 11: the Warcries at PoB's steady average too)
+        held_dps /= cries_on
+        named.append(f"Warcries ready at the start x{cries_on:.3f} -> PoB's steady average")
     how = getattr(conditions, "fight_how", "")
     if abs(held_dps - headline) >= 0.005 * headline:
         rows.append({"var": "fight:steady", "label": "Every state held at its steady value from the first second "
@@ -677,6 +682,14 @@ def steady_rows(search, headline: float) -> list[dict]:
                               f"skill's stored uses at the start ({how or 'the real fight'})"),
                      "dps_with": headline / uses, "dps_without": headline, "change": 1.0 / uses - 1.0,
                      "confidence": "MEDIUM"})
+    if cries_on and abs(cries_on - 1.0) >= 0.005:  # (RAMP3, family 11: its 'without it' row)
+        rows.append({"var": "fight:warcries", "label": "Warcries at PoB's steady average (not saved for the boss)*",
+                     "kind": "player", "counted": True,
+                     "play": (f"the headline ({headline:,.0f}) saves your Warcries for the boss and opens with them; "
+                              f"spent just before the fight, or read at PoB's steady average: {headline / cries_on:,.0f} "
+                              "DPS"),
+                     "dps_with": headline, "dps_without": headline / cries_on, "change": cries_on - 1.0,
+                     "confidence": "MEDIUM (a play)"})
     if staged_dps is not None and abs(staged_dps - headline) >= 0.005 * headline:
         # (RAMP2, the manager's ruling 1, 30 Nov: walk-in plays count in the headline; this is its 'without it' row)
         rows.append({"var": "fight:sigil_walk_in", "label": "Sigil of Power placed and fed during the walk-in*",
@@ -1265,3 +1278,133 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
                       f"rate gives {real * seconds:.2f} (x{k:.3f} on its uses and its time; spent just before the "
                       f"fight, the steady rate, a row)")
     return 1.0, 1.0, ""
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 11 (RAMP3; AUDIT45 A45-40, the warcry side): PoB averages every Warcry's boost over its steady cycle
+# (CalcOffence 1627-1645: the buff's effect x min(1, duration / cooldown); 3449-3570: each Exert / Empower share
+# min(1, (Empowers / Speed) / (cooldown + cast time)); the Ancestral boosts; Infernal Cry's gain as Fire x its uptime),
+# and puts all of them at 100% under its 'Boosted calc mode: Max Hit' (warcryMode MAX: Condition:WarcryMaxHit). A player
+# saves the cry for the boss (the manager's ruling 1 / A45-40), so in the real fight of L s the first cry lands at its
+# cast time c (or at 0 where it needs no target and is cast during the arrival gap: precast_ok, as family 10), then one
+# each cycle: each part's real share u' = cycle_fight_share(first, cycle, on, L) against PoB's steady u. Each part is
+# linear in its share in PoB's formulas, so the real fight's DPS = AVERAGE + w x (MAX - AVERAGE), w = sum(u' - u) /
+# sum(1 - u) over the parts below 100% (exact for one part; several cries share PoB's one switch: their shares pooled,
+# LOW); w can be below 0 (a fight that ends before the first cry lands: less than the steady share). Read with two PoB
+# recalculations (setConfig warcryMode AVERAGE / MAX, put back after, as conditions' _trinity reads physMode) only for a
+# build with a Warcry and a fight short enough to move it; in Objective.whole_scales[WARCRY_KEY]; the steady reading a
+# row (also 'the cry spent just before the fight').
+# Caveats checked (what a build can bring that changes a cry's real share; checked: PoB CalcOffence 1627-1645 and
+# 3449-3570, ConfigOptions' warcryMode; the bridge's useRates warcry fields): read from the build: the cooldown with
+# recovery (row cooldown), the cry's cast time (row castRate = 1 / WarcryCastTime with warcry speed), the buff duration
+# (row duration), the Empowers (row warcryEmpowers: PoB's count from Power, its extra Empowers), the main skill's
+# Speed, whether it needs a target (precast_ok on its skill types). GAPS: stored uses (PoB's own storedUses term is
+# taken as 1, as its parse reads for a cry with storedUses set); a cry TRIGGERED by a meta gem (Ferocious Roar, Cast on
+# ...: no ready press; skipped, steady); Echoing Cry's echoes (PoB's count kept); several cries pooled (LOW).
+WARCRY_KEY = "the real fight: warcries ready at the start"
+WARCRY_ON = os.environ.get("POE2_FIGHT_WARCRY", "1") != "0"
+WARCRY_FIELDS = ("FullDPS", "CombinedDPS")
+
+
+def warcry_parts(rows: list[dict], speed: float, seconds: float, precast: set[int]) -> list[tuple[str, float, float]]:
+    """[(words, PoB's steady share u, the real fight's share u')] for each Warcry part (family 11's note)."""
+    from builder.search.objective import number
+
+    out = []
+    for r in rows:
+        cooldown = number(r.get("cooldown"))
+        if cooldown <= 0:
+            continue
+        cast = 1.0 / number(r["castRate"]) if number(r.get("castRate")) > 0 else 0.0
+        first = 0.0 if r.get("index") in precast else cast
+        name, duration, empowers = str(r.get("name")), number(r.get("duration")), number(r.get("warcryEmpowers"))
+        if duration > 0:
+            u = min(duration / cooldown, 1.0)
+            if u < 1.0:
+                out.append((f"{name}'s buff ({duration:.2f} s of each {cooldown:.2f} s)", u,
+                            cycle_fight_share(first, cooldown, duration, seconds)))
+        if empowers > 0 and speed > 0:
+            cycle, on = cooldown + cast, empowers / speed
+            u = min(on / cycle, 1.0)
+            if u < 1.0:
+                out.append((f"{name}'s {empowers:g} Empowered uses ({on:.2f} s of the main skill's each {cycle:.2f} s)",
+                            u, cycle_fight_share(first, cycle, on, seconds)))
+    return out
+
+
+def warcry_weight(parts: list[tuple[str, float, float]]) -> float:
+    """w for AVERAGE + w x (MAX - AVERAGE) (family 11's note); 0 with no part below 100%."""
+    den = sum(1.0 - u for _, u, _ in parts)
+    return sum(real - u for _, u, real in parts) / den if den > 0 else 0.0
+
+
+def warcry_fight_scale(build) -> list[dict]:
+    """(Assumptions.models, after rate_presses) Objective.whole_scales[WARCRY_KEY] (family 11); notes."""
+    from builder.search.context import skill_types_of
+    from builder.search.objective import number
+
+    objective = getattr(build, "objective", None)
+    scales = getattr(objective, "whole_scales", None)
+    if scales is None:
+        return []
+    scales.pop(WARCRY_KEY, None)
+    if not ON or not WARCRY_ON or getattr(build, "press_fight_hold", False) or not hasattr(build, "call"):
+        return []
+    ctx = getattr(build, "ctx", None)
+    try:
+        groups = [g for g in build.groups() if g.get("enabled") is not False]
+    except Exception:  # (a test double)
+        return []
+    cries = {}
+    for g in groups:
+        for n in g.get("gems") or []:
+            if n.get("enabled", True) and not n.get("support"):
+                types = set(skill_types_of(ctx, n.get("name")))
+                if "Warcry" in types and not types & {"Meta", "Triggered"}:
+                    cries[g["index"]] = (n["name"], types)
+    if not cries:
+        return []
+    seconds, how = real_fight(build)
+    if seconds <= 0:
+        return []
+    rows = [r for r in build.call("useRates", indices=sorted(cries))["rates"] if not r.get("triggered")]
+    speed = number((build.call("stats", fields=["Speed"]) or {}).get("Speed"))
+    gap, gap_how = build_gap(boss_name(build))
+
+    def cast_of(r: dict) -> float:
+        return 1.0 / number(r["castRate"]) if number(r.get("castRate")) > 0 else 0.0
+    precast = {r["index"] for r in rows if r.get("index") in cries and gap >= cast_of(r)
+               and precast_ok(cries[r["index"]][1], cries[r["index"]][0])}
+    parts = warcry_parts(rows, speed, seconds, precast)
+    w = warcry_weight(parts)
+    if abs(w) < 1e-3:
+        return []
+    before = (build.call("getConfig").get("input") or {}).get("warcryMode")
+    try:
+        avg = build.call("setConfig", vars={"warcryMode": "AVERAGE"}, fields=list(WARCRY_FIELDS))["stats"]
+        top = build.call("setConfig", vars={"warcryMode": "MAX"}, fields=list(WARCRY_FIELDS))["stats"]
+    finally:
+        build.call("setConfig", vars={"warcryMode": before if before is not None else "AVERAGE"}, fields=[])
+
+    def metric(st: dict) -> float:
+        return number(st.get("FullDPS")) if number(st.get("FullDPS")) > 0 else number(st.get("CombinedDPS"))
+    a, m = metric(avg), metric(top)
+    if a <= 0 or m <= 0:
+        return []
+    now = m if before == "MAX" else a
+    real = max(0.0, a + w * (m - a))
+    factor = real / now
+    if abs(factor - 1.0) < 1e-4:
+        return []
+    scales[WARCRY_KEY] = factor
+    words = "; ".join(f"{label}: {u:.0%} steady, {real_u:.0%} in the real fight" for label, u, real_u in parts)
+    return [{
+        "label": "Warcries saved for the boss: ready at the fight's start*", "value": f"x{factor:.3f}",
+        "basis": (f"PoB averages each cry over its steady cycle ({a:,.0f}) and puts every boost at 100% under Max Hit "
+                  f"({m:,.0f}); in the real fight ({how}) the first cry lands at its cast time (at 0 where it needs no "
+                  f"target and is cast in the arrival gap: {gap_how}), then one each cycle: {words}; pooled, "
+                  f"{w:.2f} of the way from the average to the maximum"
+                  + (" (several cries share PoB's one switch: pooled, LOW)" if len(parts) > 1 else "")),
+        "confidence": "MEDIUM" if len(parts) == 1 else "LOW",
+        "play": (f"save your Warcries for the boss and open with them (x{factor:.3f}); spent just before the fight, "
+                 "or read at PoB's steady average: x1.000")}]
