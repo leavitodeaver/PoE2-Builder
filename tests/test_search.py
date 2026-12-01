@@ -2132,12 +2132,13 @@ def test_support_gems_that_scale_with_distance_put_their_distances_in_the_trials
     assert support_distance_lines(groups("Lockdown", enabled=False)) == []
 def test_buffs_on_a_minion_dying_come_from_the_builds_own_minion_deaths():
     """MECHC7 (AUDIT18 A18-1): "Gain Arcane Surge / Onslaught when a Minion Dies" and "if one of your Minions has died
-    Recently" read models.minion_deaths' rate (stats["_minion_deaths"]), deaths taken as evenly random; none dying: 0."""
+    Recently" read models.minion_deaths' rate (stats["_minion_deaths"]), deaths the build's own uses / presses, evenly
+    spaced (RAMP1, A45-32; was evenly random); none dying: 0."""
     from builder.search.conditions import CONDITIONS, arcane_surge_uptime, onslaught_uptime
 
     stats = {"Speed": 1.0, "HitChance": 100, "Mana": 100, "_main_types": {"Spell"},
              "_minion_deaths": (0.25, "Sacrifice")}
-    up = 1 - math.exp(-0.25 * 4)
+    up = min(1.0, 0.25 * 4)  # (RAMP1: one death every 4 s from Sacrifice's uses covers the whole fight; random read 63%)
     assert arcane_surge_uptime(["Gain Arcane Surge when a Minion Dies"], stats)[2] == pytest.approx(up)
     assert onslaught_uptime(["Gain Onslaught for 4 seconds when a Minion Dies"], stats)[2] == pytest.approx(up)
     recently = next(c for c in CONDITIONS if c.var == "conditionMinionsDiedRecently")
@@ -3764,7 +3765,7 @@ def test_minion_deaths_come_in_waves_under_revival():
     assert up == pytest.approx(wave) and "waves of 10" in how
     recently = next(c for c in CONDITIONS if c.var == "conditionMinionsDiedRecently")
     on, basis, share = recently.value_fn(["40% increased Spell Damage if one of your Minions has died Recently"], stats)
-    assert share == pytest.approx(wave) and "evenly random would give 96%" in basis
+    assert share == pytest.approx(wave) and "evenly spaced would give 100%" in basis  # (RAMP1: was evenly random, 96%)
 
 
 def test_a_chance_to_not_remove_consumed_charges_keeps_them():

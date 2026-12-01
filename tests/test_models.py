@@ -3973,11 +3973,12 @@ def test_a_curse_hexblast_detonates_is_recast_once_a_cycle_not_once_a_duration()
 
 def test_triggered_a_skill_recently_lines_count_at_the_share_the_builds_triggers_give():
     """MECHB31 (PATCH_CHECK MB-2): PoB's "Triggered a Skill Recently" box is never set (0 before); Dynamism's 40% and
-    Evocational Practitioner's 25% count at 1 - e^(-4 s x the build's trigger rate), as unconditional lines."""
+    Evocational Practitioner's 25% count at the share with a trigger in the past 4 s, each skill's triggers evenly spaced
+    (RAMP1, A45-32: 1 - prod(1 - min(1, 4 x rate)); was 1 - e^(-4 s x the build's trigger rate)), as unconditional lines."""
     texts = ["40% increased Damage if you've Triggered a Skill Recently",
              "25% increased Critical Hit Chance if you've Triggered a Skill Recently", "10% increased Damage"]
     mods, notes = models.triggered_recently_model(texts, {"Ice Nova": 0.2, "Doom Blast": 0.05})
-    share = 1 - math.exp(-0.25 * 4)
+    share = 1 - (1 - 0.2 * 4) * (1 - 0.05 * 4)  # (RAMP1: Ice Nova's and Doom Blast's triggers each evenly spaced)
     by_line = {m["line"]: m["scale"] for m in mods}
     assert by_line["1% increased Damage"] == pytest.approx(40 * share, rel=1e-3)
     assert by_line["1% increased Critical Hit Chance"] == pytest.approx(25 * share, rel=1e-3)
