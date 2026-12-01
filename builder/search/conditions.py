@@ -1064,12 +1064,23 @@ def glory_rows(build, main) -> list[dict]:
         return []
     skip = getattr(main, "name", None)
     attacks = {s.name for s in found if s.attack and s.name != skip}
-    out = [{**r, "attack": r.get("name") in attacks} for r in rows
+    out = [{**_glory_use(r), "attack": r.get("name") in attacks} for r in rows
            if number(r.get("hits")) > 0 and r.get("name") != skip]
     if feed and feed[0] in attacks:  # (MECHC55: the Combo builder's Strikes replace its own row)
         base = next((r for r in out if r.get("name") == feed[0]), {})
         out = [r for r in out if r.get("name") != feed[0]] + [{**base, "name": feed[0], "hits": number(feed[1]),
                                                                 "how": feed[2], "attack": True}]
+    return out
+
+
+def _glory_use(row: dict) -> dict:
+    """(MECHC82, SIDE_PER_USE's note) a side row for Glory: a use's k hits are one event (Glory's 0.5 s lock), its
+    Ignite / Shock / Chill / Poison chances at the use's chance 1 - (1 - c)^k."""
+    k = _per_use(row)
+    if k <= 1:
+        return row
+    out = {**row, **{f: _use_chance_of(number(row.get(f)), k) for f in ("ignite", "shock", "chill", "poison")}}
+    out["how"] = f"{row.get('how', '')} ({k:.2f} hits a use: one Glory event a use, its ailment chances the use's)"
     return out
 
 
@@ -1101,14 +1112,68 @@ def glory_feed(build, main, stats: dict) -> dict:
     return out
 
 
-def _side_sum(stats: dict, melee: bool = False) -> tuple[float, float, float, float, str]:
+# Side skills' hits a use for the charge, Rage, Mark and Glory readers (MECHC82; AUDIT48 A48-17, an UNDERCOUNT: every
+# side row counted one hit a use). MECH-A's side_hit_rows carries each row's "per_use" (MECH124: conditions.
+# side_hits_a_use, its Repeats, Unleash's Seal Repeats and Spell Cascade's areas on the boss; 1 before it lands, so
+# nothing moves until then). How each reader takes k hits a use:
+# - an on-Hit / on-Crit CHARGE line on a side skill WITHOUT the multiple-charges flag gains at most one charge of a kind
+#   a use (the USER's 20 Nov test, GENERIC_HIT's note): the k hits raise the use's chance, 1 - (1 - p)^k, never its
+#   count (_side_hit_gains: its per-kind factor on the joined chance); a FLAGGED skill's every hit may grant (the USER's
+#   ruling: per hit), so its hits and crits count k a use;
+# - Rage on Hit / Crit: "Only one Hit every 0.5 seconds can cause you to gain Rage" (KeywordPopups Rage) and Glory: "each
+#   Skill can only generate Glory once every 0.5 seconds per monster" (KeywordPopups Glory): a use's hits landing
+#   together are ONE event, so a use counts once, its chance-based events (a crit, an Ignite, a Shock, a Chill, a Poison)
+#   at the use's chance 1 - (1 - c)^k (the lower reading: Repeats landing more than 0.5 s apart could each gain; the
+#   per-hit reading would count them up to k times);
+# - a Mark's activation ("The next Critical Hit the target receives"): each crit, k a use (still capped at the Mark's
+#   re-applications).
+# Caveats checked: what changes a use's hits is MECH-A's (side_hits_a_use's list: Repeat counts, Seals, Cascades, the
+# boss's size); what changes how my readers count them: the multiple-charges flag (skill_can_add_multiple_charges_per_
+# action, read per row as "flagged"); the Rage lock (one Hit every 0.5 s; the per-source cooldowns berserker_gain_rage_on_
+# attack_hit_cooldown_ms, kaoms_primacy_gain_rage_on_attack_crit_cooldown_ms, support_rage_gain_rage_on_melee_hit_
+# cooldown_ms, glove_implicit_gain_rage_on_attack_hit_cooldown_ms, gain_x_rage_on_hit_with_axes_swords_1s_cooldown,
+# gain_x_rage_on_hit_while_affected_by_blood_rage_1s_cooldown, unique_tombfist_gain_X_rage_on_attack_hit_1s_cooldown only
+# lengthen it, so a use stays one event under them; _rage_gain's "no more than once" cap reads the worded ones); the
+# Glory lock (checked: every Stats id holding "glory" with cooldown / frequen / interval / every / time, game 26650308:
+# none changes it; poe2db not checked, UNVERIFIED there). Gap (labelled): Repeats more than 0.5 s apart (lower).
+SIDE_PER_USE = "per_use"
+
+
+def _per_use(row: dict) -> float:
+    """(MECHC82, SIDE_PER_USE's note) a side row's hits a use (1 without MECH-A's field)."""
+    return max(number(row.get(SIDE_PER_USE)) or 1.0, 1.0)
+
+
+def _use_chance_of(chance: float, k: float) -> float:
+    """(MECHC82) the chance a use of k hits has at least one event at `chance` a hit."""
+    return 1.0 - (1.0 - min(max(chance, 0.0), 1.0)) ** max(k, 1.0)
+
+
+def _side_sum(stats: dict, melee: bool = False, per: str = "one") -> tuple[float, float, float, float, str]:
     """(MECHC46) (unflagged hits, unflagged crits, flagged hits, flagged crits, how) a second from stats["_side_rows"]
-    (only Melee side skills with `melee`)."""
+    (only Melee side skills with `melee`). (MECHC82, SIDE_PER_USE's note) `per`: "one" a hit a use (the rows' own
+    figures), "hit" each of a use's hits, "use" one event a use (crits at the use's chance)."""
     rows = [r for r in stats.get("_side_rows") or () if r["hits"] > 0 and (r["melee"] or not melee)]
+
+    def hits(r):
+        return r["hits"] * (_per_use(r) if per == "hit" else 1.0)
+
+    def crits(r):
+        if per == "hit":
+            return r["crits"] * _per_use(r)
+        if per == "use":
+            return r["hits"] * _use_chance_of(r["crits"] / r["hits"], _per_use(r))
+        return r["crits"]
+
+    def how(r):
+        k = _per_use(r)
+        tail = ("" if per == "one" or k <= 1 else
+                f" x{k:.2f} hits a use" if per == "hit" else f" ({k:.2f} hits a use: one event a use, at its chance)")
+        return r["how"] + tail + (" (multiple-charges flag)" if r["flagged"] else "")
+
     plain, flag = [r for r in rows if not r["flagged"]], [r for r in rows if r["flagged"]]
-    return (sum(r["hits"] for r in plain), sum(r["crits"] for r in plain), sum(r["hits"] for r in flag),
-            sum(r["crits"] for r in flag), "; ".join(r["how"] + (" (multiple-charges flag)" if r["flagged"] else "")
-                                                     for r in rows))
+    return (sum(hits(r) for r in plain), sum(crits(r) for r in plain), sum(hits(r) for r in flag),
+            sum(crits(r) for r in flag), "; ".join(how(r) for r in rows))
 
 
 def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
@@ -1231,7 +1296,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         marks = number(stats.get("_mark_uses"))
         # (MECHC57; RESEARCH53 R53-4, an UNDERCOUNT: "The next Critical Hit the target receives" names no skill, but only
         # the main skill's crits were read, so a triggered main skill, whose Speed reads 0, gave none: build 7's Comet)
-        side = _side_sum(stats)
+        side = _side_sum(stats, per="hit")  # (MECHC82: each crit of a use's hits, SIDE_PER_USE's note)
         side_crits = side[1] + side[3]
         rate = min(crits + side_crits, marks)
         return chance * rate, (f"{chance:.0%} x {rate:.3f}/s: each Mark Activated by a crit (the main skill's {crits:.2f} "
@@ -2412,9 +2477,12 @@ def _side_hit_gains(found: list[tuple[str, str, tuple[float, str]]], stats: dict
                     ) -> list[tuple[str, str, tuple[float, str]]]:
     """(MECHC46) extra (text, kind, (rate, how)) entries for the other groups' hits on generic on-Hit / on-Critical-Hit
     lines (GENERIC_HIT's note), the lines of one kind joined as one chance a side use."""
-    hits, crits, f_hits, f_crits, how = _side_sum(stats)
+    hits, crits, _, _, how = _side_sum(stats)
+    _, _, f_hits, f_crits, how_k = _side_sum(stats, per="hit")  # (MECHC82: a flagged skill's every hit, SIDE_PER_USE)
     if hits + f_hits <= 0:
         return []
+    # (MECHC82, SIDE_PER_USE's note) an unflagged row's k hits a use raise its joined chance a use: per row
+    plain = [r for r in stats.get("_side_rows") or () if r["hits"] > 0 and not r["flagged"]]
     gem = stats.get("_gem_line_texts") or ()
     bleeding = number((stats.get("_you_bleeding") or (0.0,))[0])
     per_kind: dict[str, list[tuple[str, float, float, float]]] = {}
@@ -2432,22 +2500,32 @@ def _side_hit_gains(found: list[tuple[str, str, tuple[float, str]]], stats: dict
         crit = "critical" in m.group(3).lower()
         each = chance * (min(crits / hits, 1.0) if crit and hits > 0 else 0.0 if crit else 1.0)  # (an unflagged hit's)
         flag_each = chance * (min(f_crits / f_hits, 1.0) if crit and f_hits > 0 else 0.0 if crit else 1.0)
-        per_kind.setdefault(source, []).append((text, each, flag_each, rate))
+        per_kind.setdefault(source, []).append((text, each, flag_each, rate, chance, crit))
     out = []
     for source, items in per_kind.items():
-        total = sum(e for _, e, _, _ in items)
+        total = sum(e for _, e, *_ in items)
         miss = 1.0
-        for _, e, _, _ in items:
+        for _, e, *_ in items:
             miss *= 1 - min(e, 1.0)
         scale = (1 - miss) / total if total > 0 else 0.0
-        for text, e, fe, rate in items:
-            extra = hits * e * min(1.0, scale) + f_hits * fe  # (flagged side skills: each hit may grant, not joined)
+        k_gain, k_one = 0.0, 0.0  # (MECHC82: the uses' joined chance at their k hits / at one hit, row by row)
+        for r in plain:
+            c_r = min(r["crits"] / r["hits"], 1.0)
+            miss_r = math.prod(1 - min(ch * (c_r if cr else 1.0), 1.0) for *_, ch, cr in items)
+            k_gain += r["hits"] * (1 - miss_r ** _per_use(r))
+            k_one += r["hits"] * (1 - miss_r)
+        raise_k = k_gain / k_one if k_one > 0 else 1.0
+        for text, e, fe, rate, *_ in items:
+            # (flagged side skills: each hit may grant, not joined; MECHC82: unflagged x raise_k, the k hits' chance)
+            extra = hits * e * min(1.0, scale) * raise_k + f_hits * fe
             if (cap := ONCE_EVERY.search(text)) is not None:
                 extra = min(extra, max(0.0, 1 / float(cap.group(1) or 1.0) - rate))
             if extra > 0:
-                out.append((text, source, (extra, f"the other groups' hits ({how}), one {source} Charge a use at most for "
-                                                  f"a skill without the multiple-charges flag"
-                                                  f"{' (joined)' if len(items) > 1 else ''}")))
+                out.append((text, source, (extra, f"the other groups' hits ({how_k if f_hits > 0 else how}), one {source} "
+                                                  f"Charge a use at most for a skill without the multiple-charges flag"
+                                                  f"{' (joined)' if len(items) > 1 else ''}"
+                                                  + (f", its hits a use raising a use's chance x{raise_k:.2f} (MECHC82)"
+                                                     if raise_k > 1 + 1e-9 else ""))))
     return out
 
 
@@ -3636,7 +3714,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
             events = hits * number(stats.get("CritChance")) / 100
             how = f"{events:.2f} crits/s{totem}"
             if text not in (stats.get("_gem_line_texts") or ()):  # (MECHC46: the other groups' crits, GENERIC_HIT's note)
-                side = _side_sum(stats, melee=bool(re.search(r"\bmelee\b", when)))
+                side = _side_sum(stats, melee=bool(re.search(r"\bmelee\b", when)), per="use")  # (MECHC82: the Rage lock)
                 if side[1] + side[3] > 0:
                     events += side[1] + side[3]
                     how += f" + the other groups' {side[1] + side[3]:.2f} crits/s ({side[4]})"
@@ -3644,7 +3722,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
             own_hit = True  # (MECHC75: a gain on your own hit, RAGE_FILL_ON_HIT's note)
             events, how = hits, f"{hits:.2f} hits/s{totem}"
             if text not in (stats.get("_gem_line_texts") or ()):  # (MECHC46: the other groups' hits, GENERIC_HIT's note)
-                side = _side_sum(stats, melee=bool(re.search(r"\bmelee\b", when)))
+                side = _side_sum(stats, melee=bool(re.search(r"\bmelee\b", when)), per="use")  # (MECHC82: the Rage lock)
                 if side[0] + side[2] > 0:
                     events += side[0] + side[2]
                     how += f" + the other groups' {side[0] + side[2]:.2f} hits/s ({side[4]})"
