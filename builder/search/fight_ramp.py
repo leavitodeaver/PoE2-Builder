@@ -812,12 +812,13 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
 # Wind's support_double / triple_number_of_cooldown_uses (PoB maps neither: StoredUses misses them, an UNDERCOUNT for
 # those 2 groups, labelled); Seals gained on the walk-in (Unleash / Salvo full at the start: A47-2's second half, not
 # yet); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
-# projectile travel time (not read); a channel's ticks taken as its uses; a MINION main is skipped (each minion's Speed
+# projectile travel time (not read); a channel's ticks taken as its uses; a TOTEM main (PoB's TotemsSummoned) and a
+# MINION main are skipped (each minion's Speed
 # times their count is its use rate, not read here: the steady rate kept, the upper reading); in Full DPS scoring the
 # main's own press_scales cut isn't taken off its Speed (fewer, larger uses: the loss read a little small).
 USES_KEY = "the real fight: the main skill's uses"
 USES_FIELDS = ("Speed", "Cooldown", "StoredUses", "CastRate", "DetonationTime", "CombinedDPS", "TotalDPS", "PoisonDPS",
-               "PoisonDuration")
+               "PoisonDuration", "TotemsSummoned")
 
 
 def use_times(n: int, speed: float, cooldown: float = 0.0, stored: float = 0.0, use_time: float = 0.0,
@@ -902,6 +903,8 @@ def main_uses_scale(build) -> list[dict]:
     st = st or {}
     if number(st.get("Minion.CombinedDPS")) > number(st.get("CombinedDPS")):
         return []  # (a minion main: its uses are each minion's times their count, not read here: a gap, the upper reading)
+    if number(st.get("TotemsSummoned")) > 0:
+        return []  # (a totem main: each totem's uses, their count in MECH-B's totem model: a gap, the upper reading)
     get = lambda f: number(st.get(f))  # noqa: E731
     busy = objective.busy() if hasattr(objective, "busy") else 0.0
     speed = get("Speed") * (1.0 - busy)
