@@ -1,0 +1,89 @@
+"""SEARCHD7 (AUDIT49 A49-6 / A49-7): the open main-skill screen's reach. No PoB engine."""
+from __future__ import annotations
+
+from builder.request.schema import BuildRequest
+from builder.search.context import Context, make_payload
+from builder.search.skeletons import SCREEN_HELD, candidate_skills, enumerate_skeletons, granted_candidates, skill_problems
+
+OPEN = {"schema_version": 1, "name": "open", "level": 99, "main_skill": None,
+        "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
+
+
+def context(cls: str, ascendancy: str, **more) -> Context:
+    return Context(make_payload(BuildRequest(**{**OPEN, "class_name": cls, "ascendancies": [ascendancy], **more})))
+
+
+# The socketable gems PoB marks HasUsageCondition (vendor PathOfBuilding-PoE2 Data/Skills skillTypes; checked 30 Nov on
+# a level 99 Titan's ctx.gems): Glory (Ancestral Cry, Hammer of the Gods, Skyfall, Spear of Solaris, Walking Calamity),
+# Combo (Mantra of Destruction, Tempest Bell), charges (Charged Staff, Wind Serpent's Fury). The rest of AUDIT49's 14
+# (Apocalypse, Archon of Chayula, Compose Requiem, Pinnacle of Power, Unbound Avatar) are granted, not gems.
+USAGE_GEMS = {"Ancestral Cry", "Hammer of the Gods", "Skyfall", "Spear of Solaris", "Walking Calamity",
+              "Mantra of Destruction", "Tempest Bell", "Charged Staff", "Wind Serpent's Fury"}
+
+
+def test_the_open_screen_lists_the_usage_condition_gems():
+    """A49-6: the blanket HasUsageCondition skip is gone; inner.screen_task meets each with Usage.blockers."""
+    ctx = context("Warrior", "Titan")
+    usage = {n for n, g in ctx.gems.items() if "HasUsageCondition" in g["skillTypes"] and not g["support"]
+             and "Meta" not in g["skillTypes"]}
+    assert usage == USAGE_GEMS
+    names = candidate_skills(ctx)
+    assert USAGE_GEMS - {"Walking Calamity"} <= set(names)
+    # held: its main number is PoB's always-on meteors, a labelled OVERCOUNT (SCREEN_HELD; POE2T6175); named, it's kept
+    assert "Walking Calamity" not in names and "Walking Calamity" in SCREEN_HELD
+    assert not skill_problems(ctx, "Walking Calamity")
+    assert not any(ctx.gems[n]["support"] or "Meta" in ctx.gems[n]["skillTypes"] for n in names)
+    banned = context("Warrior", "Titan", forbid={"skills": ["Hammer of the Gods"]})
+    assert "Hammer of the Gods" not in candidate_skills(banned) and "Tempest Bell" in candidate_skills(banned)
+
+
+def test_the_open_screen_lists_skills_items_and_passives_grant():
+    """A49-7: skills no gem gives but a base, a unique or a passive grants are screened from their source's setups."""
+    ctx = context("Sorceress", "Stormweaver")
+    names = granted_candidates(ctx)
+    assert {"Coiling Bolts", "Chaos Bolt", "Firebolt", "Lightning Bolt", "Elemental Storm"} <= set(names)
+    assert not set(names) & set(ctx.gems)  # (a gem is candidate_skills')
+    assert "Cast on Block" not in names and "Spellslinger" not in names  # (meta skills: they trigger others)
+    assert all(n in ctx.all_gems for n in names)  # (PoB scores only what it has gem data for)
+    # each comes with its source: the passive in the right ascendancy, the unique worn, the base held
+    storm = [s for s in enumerate_skeletons(ctx, ["Elemental Storm"])[0] if s.ascendancy == "Stormweaver"]
+    assert storm and all(s.granted_by == "passive:Tempest Caller" for s in storm)
+    coil = enumerate_skeletons(ctx, ["Coiling Bolts"])[0]
+    assert coil and all(s.granted_by == "unique:Liminal Coil" for s in coil)
+    # another ascendancy's passive grant gets no setup there (Run.skeletons keeps the request's ascendancy's only)
+    titan = context("Warrior", "Titan")
+    assert not [s for s in enumerate_skeletons(titan, ["Elemental Storm"])[0] if s.ascendancy == "Titan"]
+
+
+def test_a_banned_source_or_skill_keeps_a_granted_skill_out():
+    ctx = context("Sorceress", "Stormweaver", forbid={"skills": ["Coiling Bolts"], "uniques": ["The Last Lament"]})
+    names = granted_candidates(ctx)
+    assert "Coiling Bolts" not in names
+    assert "Requiem" not in names and "Compose Requiem" not in names
+
+
+def test_run_screens_granted_skills_from_their_sources(monkeypatch):
+    """Run.skeletons adds two setups per granted skill, each holding its source, to the shuffled screen."""
+    from builder.search import run as run_module
+
+    request = BuildRequest(**{**OPEN, "class_name": "Sorceress", "ascendancies": ["Stormweaver"]})
+    run = run_module.Run(request, seconds=60.0, workers=1)
+    seen: list[dict] = []
+
+    class Pool:
+        def run_tasks(self, tasks, should_cancel=None, on_progress=None):
+            out = []
+            for _, args in tasks:
+                seen.extend(args["skeletons"])
+                out.append([])
+            return out
+
+    run.skeletons(Pool())
+    mains = {s["main_skill"]: s for s in seen}
+    assert "Walking Calamity" not in mains and any(n.startswith("Walking Calamity isn't screened") for n in run.notes)
+    assert "Hammer of the Gods" in mains and "Coiling Bolts" in mains and "Elemental Storm" in mains
+    assert mains["Coiling Bolts"]["granted_by"] == "unique:Liminal Coil"
+    assert mains["Elemental Storm"]["granted_by"] == "passive:Tempest Caller"
+    assert all(s["ascendancy"] == "Stormweaver" for s in seen)
+    assert sum(1 for s in seen if s["main_skill"] == "Firebolt") <= 2
+

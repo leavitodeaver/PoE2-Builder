@@ -3576,6 +3576,12 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
         search = Search(engine, report, payload, skeleton, 0)
         try:
             main = search.skeleton.main_skill
+            # (SEARCHD7, AUDIT49 A49-6) the usage check reads the skill's OWN build, once set up with its weapon: before,
+            # it ran before setup, on whatever the engine still held (the chunk's previous setup, or nothing), so a Combo
+            # skill passed or failed by its neighbour (POE2T6173 / 6175: Tempest Bell passed after a Spear Stab setup,
+            # failed on a fresh engine, and passes on its own Quarterstaff, whose Strike builds it)
+            search.setup(quests=False)
+            search.gear.gear_round(clock.now() + seconds_each)
             blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
             if main in GLORY_SKILLS:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
@@ -3583,8 +3589,6 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                 results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"),
                                 "error": "can't be used at will: " + "; ".join(blocked)})
                 continue
-            search.setup(quests=False)
-            search.gear.gear_round(clock.now() + seconds_each)
             search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
             build = search.build
             results.append({"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),

@@ -33,7 +33,8 @@ from builder.search.gear import OWNED  # (SEARCHB3: the user's own items, listed
 from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT, boss_recovery, goal_value, number, rank_key,
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
-from builder.search.skeletons import Skeleton, candidate_skills, enumerate_skeletons, weapon_archetypes
+from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
+                                      weapon_archetypes)
 from builder.search import unfinished
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
@@ -436,6 +437,18 @@ class Run:
             for weapon, sub, offhand in archetypes[:2]:
                 if ascendancy:
                     screen.append(Skeleton(self.ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand))
+        # (SEARCHD7, AUDIT49 A49-7) skills an item base, a unique or a passive grants: their source's setups (two, as a
+        # gem's), so the screen sets up the source with the skill
+        granted = granted_candidates(self.ctx) if ascendancy else []
+        for skill in granted:
+            found, _ = enumerate_skeletons(self.ctx, [skill])
+            screen += [s for s in found if s.ascendancy == ascendancy][:2]
+        if granted:
+            self.emit("status", message=f"Also screening {len(granted)} skills an item base, a unique or a passive "
+                                        "grants")
+        for skill, why in SCREEN_HELD.items():  # (SEARCHD7: a known overcount as a main skill, said in the result)
+            if self.ctx.allowed_gem(skill):
+                self.notes.append(f"{skill} {why}.")
         random.Random(0).shuffle(screen)  # a time-capped screen shouldn't favour early names
         chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds

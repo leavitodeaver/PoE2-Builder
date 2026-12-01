@@ -597,6 +597,20 @@ UNCAPPED_MAIN = {
 }
 
 
+# (SEARCHD7, AUDIT49 A49-6) Skills the OPEN main-skill screen leaves out because its number as a main skill is a known
+# OVERCOUNT that no model caps yet; a request that NAMES one still gets it (THE USER: a named main skill is always kept).
+# Walking Calamity: probe POE2T6175 (Titan, the screen's steps): headline 12,010 = PoB's meteors counted always on; its own
+# row (models.py GEM12, model-gem12-meteor-rates, LOW) says "its uptime isn't known: 0.000 uses a second x its 10 s ...
+# Its own Glory source (Rage gained at maximum Rage) isn't counted yet (MECH-C), so PoB's always-on number is kept: an
+# OVERCOUNT of its uptime". Screened, it led every open Talisman search (Boneshatter 1,786 in the same screen). For
+# MECH-C: once its uptime is counted, this entry goes.
+SCREEN_HELD = {
+    "Walking Calamity": "isn't screened as an open search's main skill yet: PoB counts its meteors always on, and its "
+                        "uptime (the Glory it needs from Rage gained at maximum Rage) isn't counted yet, so its number "
+                        "would be an OVERCOUNT; name it as the main skill to get it anyway",
+}
+
+
 def weapon_default(ctx: Context, skill: str) -> bool:
     """(SEARCH36; the manager's 09:55 22 Nov, MECHB54's sweep) A weapon's default attack (PoB's PlayerDefault* gems:
     Crossbow Shot, Bow Shot, Mace Strike, Quarterstaff Strike, Spear Stab, Grenade, ...), which every base of that weapon
@@ -801,12 +815,35 @@ def candidate_skills(ctx: Context) -> list[str]:
     names = []
     for name, gem in ctx.gems.items():
         # Every socketable active skill; the screen drops those PoB gives no damage. Meta gems
-        # only trigger other skills, so they aren't main skills themselves; nor are skills PoB
-        # marks as having a usage condition (Glory, Combo, charges: builder/search/usage.py), which
-        # it would calculate as if used at will.
+        # only trigger other skills, so they aren't main skills themselves.
+        # (SEARCHD7, AUDIT49 A49-6) Skills PoB marks HasUsageCondition (Glory, Combo, charges, Requiem: usage.py) are
+        # screened too: inner.screen_task meets each with Usage.blockers, the rule a seeded or named main meets, and the
+        # objective rates a main one at the rate the build feeds it (Assumptions.glory_main, main_cap's Combo / walking /
+        # anguish share, the Wind Serpent's Fury and Charged Staff models). Before, the blanket skip kept all of them out
+        # of an open search ("PoB would calculate it as if used at will"), which no longer held.
         types = gem["skillTypes"]
-        if gem["support"] or "Meta" in types or "HasUsageCondition" in types or name in ctx.compiled.filters.forbidden_gems:
+        if gem["support"] or "Meta" in types or name in ctx.compiled.filters.forbidden_gems or name in SCREEN_HELD:
             continue
         if not skill_problems(ctx, name):
             names.append(name)
+    return sorted(names)
+
+
+def granted_candidates(ctx: Context) -> list[str]:
+    """(SEARCHD7, AUDIT49 A49-7) Main skills to screen that no socketable gem gives but an item base, a unique or a
+    passive grants (Context.granted_by: a Staff's Firebolt, a Wand's Chaos Bolt, Liminal Coil's Coiling Bolts, an
+    ascendancy's Elemental Storm, ...). Before, the open screen listed ctx.gems only, so these were mains only when the
+    request named one. The same filter as candidate_skills (no support, no meta, not banned) on the skill's own PoB data;
+    a skill PoB has no gem data for can't be scored and stays out (enumerate_skeletons says so for a named one). Each is
+    screened from its source's skeletons (enumerate_skeletons), which hold or allocate what grants it."""
+    names = []
+    for name in ctx.granted_by:
+        gem = ctx.all_gems.get(name)
+        if name in ctx.gems or gem is None or gem.get("support") or "Meta" in (gem.get("skillTypes") or []):
+            continue
+        if name in ctx.compiled.filters.forbidden_gems or name in SCREEN_HELD or skill_problems(ctx, name):
+            continue
+        if ctx.skill_source(name) is None and not base_grants(ctx, name):  # (every source banned or gone)
+            continue
+        names.append(name)
     return sorted(names)
