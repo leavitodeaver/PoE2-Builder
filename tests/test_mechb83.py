@@ -197,7 +197,8 @@ def test_on_death_rows_say_zero_on_a_lone_boss_and_name_the_adds_undercount():
     assert len(lone) == 1 and lone[0]["value"] == "0 on a lone boss" and "UNDERCOUNT" not in lone[0]["basis"]
     adds = models.on_death_rows({"Blood Boil", "Feeding Frenzy II"}, {"Blood Boil", "Feeding Frenzy II"},
                                 {"AddKillsPerSecond": 0.5})
-    assert len(adds) == 2 and all("UNDERCOUNT" in r["basis"] for r in adds)
+    # (R76-10: Feeding Frenzy II has no death burst: no row for it, even if a description matched)
+    assert len(adds) == 1 and "UNDERCOUNT" in adds[0]["basis"] and adds[0]["label"].startswith("Blood Boil")
 
 
 def test_lifelong_friend_speeds_companion_revival_only_when_all_minions_are_companions():

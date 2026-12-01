@@ -34616,15 +34616,15 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
 
 # (MECHB84; AUDIT49 A49-10, a labelled GAP) Skills whose game text acts when OTHER enemies die: objective.ON_DEATH takes their
 # Full DPS out (Objective.excluded: "a single boss never triggers it"), and death_spread_notes (Contagion, Bursting Plague)
-# and tawhoa_model have rows; these two had none. Blood Boil (a passive-tree skill: "Enemies in your Presence accumulate
-# blood boils periodically. When they die, the boils pop applying Corrupted Blood to enemies near them", PoB other.lua
-# BloodBoil). Feeding Frenzy II: matched only when its description in the build's gem data says so (objective.on_death);
-# PoB's own entry has no description and its stats are minion damage dealt / taken only (sup_int.lua
-# SupportFeedingFrenzyPlayerTwo), so whether its minions burst on death is UNVERIFIED (a RESEARCH question). On a lone
-# boss nothing else dies (0, HIGH); with a preset's adds (AddKillsPerSecond) where they die isn't in the presets, as for
-# death_spread_notes: not added (an UNDERCOUNT there, said).
-ON_DEATH_ROWS = {"Blood Boil": "its boils pop when an enemy in your Presence dies, applying Corrupted Blood near it",
-                 "Feeding Frenzy II": "its text reads an on-death effect (UNVERIFIED in the game data)"}
+# and tawhoa_model have rows; Blood Boil had none (a passive-tree skill: "Enemies in your Presence accumulate blood boils
+# periodically. When they die, the boils pop applying Corrupted Blood to enemies near them", PoB other.lua BloodBoil). On a
+# lone boss nothing else dies (0, HIGH); with a preset's adds (AddKillsPerSecond) where they die isn't in the presets, as
+# for death_spread_notes: not added (an UNDERCOUNT there, said). Feeding Frenzy II is NOT one (RESEARCH77 R76-10, HIGH: two
+# stats only, minion damage dealt / taken, no text; poe2db agrees; AUDIT49's match was false). Nothing models a death burst
+# for it (checked: grep "feeding.frenzy" over builder/, engine/bridge.lua and ledger/: only this note; gem descriptions come
+# from PoB's grantedEffect.description, bridge.lua 8901, which it lacks (sup_int.lua SupportFeedingFrenzyPlayerTwo), so
+# objective.on_death never holds it).
+ON_DEATH_ROWS = {"Blood Boil": "its boils pop when an enemy in your Presence dies, applying Corrupted Blood near it"}
 ON_DEATH_ENTRY = "model-mechb84-on-death-rows"
 
 
