@@ -35,3 +35,13 @@ def test_the_boss_walking_out_cuts_the_hits_and_extra_fissures_are_a_row_only():
 def test_no_use_no_change():
     assert _wall(0.0) == (1.0, [])
 
+
+def test_a_no_damage_skill_in_a_full_dps_group_is_used_as_the_build_uses_it():
+    # (GEM58, POE2T1274 341f0687f9) a hand-cast curse in a Full DPS group: no damage for Full DPS to count at PoB's rate
+    from builder.search.models import Skill
+    main = Skill("Volcano", 1, spell=True)
+    ew = Skill("Elemental Weakness", 2, spell=True)
+    row = {"index": 2, "name": "Elemental Weakness", "speed": 3.21, "duration": 7.62, "_press": None, "TotalDPS": 0.0,
+           models.IN_FULL_DPS: True}
+    assert models._skill_rate(ew, {}, main, {2: row})[0] == pytest.approx(1 / 7.62)  # once per its duration
+    assert models._skill_rate(ew, {}, main, {2: {**row, "TotalDPS": 50.0}})[0] == 3.21  # it deals damage: PoB's rate

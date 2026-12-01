@@ -8939,6 +8939,17 @@ VRUUN_UNCOUNTED = {"Shred": "its Ice Fragments need a Frozen enemy", "Midnight Z
 # group's useRates row is "Fragment Self", the support's granted skill, which the press model didn't press; read once per
 # Fragment Self's 7.03 s duration, Trickster's x1.5 was lost, Full DPS 27,679,107.74 -> 25,715,778.63). That row being
 # Fragment Self's and not Spark's own is a reading of the group's first active skill, as before (labelled, not fixed here).
+# (GEM58, POE2T1274 341f0687f9: an OVERCOUNT c4d37105 brought back) The Full DPS branch above holds only where Full DPS
+# counts the group's DAMAGE at PoB's rate: its row deals damage (TotalDPS > 0), or the row is another skill's (the
+# group's first active skill: c4d2a585af's "Fragment Self" row for its Spark, whose damage can't be read from it, kept
+# at PoB's rate as c4d37105 did). A no-damage skill in a Full DPS group (341f0687f9's hand-cast Elemental Weakness: 3.21
+# a second at PoB's rate, so Rising Tempest read its Fire type 100% of the time) is used as the build uses it
+# (conditions.skill_use_rate: once per its 7.62 s duration, 52%), as before c4d37105 (R77-1).
+def _full_dps_damage(skill: Skill, row: dict) -> bool:
+    """Whether Full DPS counts damage from `skill`'s group row (see above)."""
+    return number(row.get("TotalDPS")) > 0 or (row.get("name") or skill.name) != skill.name
+
+
 def _skill_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> tuple[float, str]:
     """(uses a second, how) of a skill: PoB's Speed if it's the main skill; a pressed side group's useRates rate x the
     press share, a triggered one's or a Full DPS one's PoB rate; any other side group conditions.skill_use_rate (GEM57,
@@ -8947,7 +8958,7 @@ def _skill_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> 
         return max(number(stats.get("Speed")), 0.0), f"{main.name} (main) at PoB's Speed"
     row = groups.get(skill.group) or {}
     press = row.get("_press")
-    if press is not None or skill.triggered or row.get("triggered") or row.get(IN_FULL_DPS):
+    if press is not None or skill.triggered or row.get("triggered") or (row.get(IN_FULL_DPS) and _full_dps_damage(skill, row)):
         return _pob_rate(skill, stats, main, groups)  # (GEM57: a Full DPS group's damage is counted at PoB's rate)
     from builder.search.conditions import skill_use_rate
 
