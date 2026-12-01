@@ -66,14 +66,14 @@ def test_best_play_tanks_one_in_three_late_in_the_charge():
     assert models.plasma_best_play(8.14, 0.35, 0.0, 0.0, 2 / 3)[0] == pytest.approx(1.0)
 
 
-def test_the_headline_counts_held_charges_and_an_opening_shot_with_the_plays_as_rows():
-    # (MECHB88: R79-2's whole charges per held window and A50-1's gap-gated opener replace MECHB86's "every held second
-    # charges" and its ungated opener; tests/test_mechb88.py holds the new cases)
+def test_the_headline_counts_held_charges_with_the_plays_as_rows():
+    # (MECHB88: R79-2's whole charges per held window replace MECHB86's "every held second charges"; MECHB90: the
+    # opening shot is RAMP's timeline's alone, A51-5)
     raw = ASH["forced"] + ASH["attacks"] * 2 / 3
     thin = 0.8  # (the build slows the boss's actions: its Freeze share, stuns, Slows)
     parts = {**ASH, "forced": ASH["forced"] * thin, "attacks": ASH["attacks"] * thin, "raw": raw, "thin": thin,
-             "thin_how": "test", "stopped": (0.2, "Frozen 20%"), "stops": [("Freeze", 0.2, 10.0)], "fight": 60.0,
-             "walk": 1.11, "gap": (9.0, "test gap")}
+             "thin_how": "test", "stopped": (0.2, "Frozen 20%"), "stops": [("Freeze", 0.2, 10.0)],
+             "walk": 1.11}
     mods, notes = models.plasma_charge_model(Skill("Plasma Blast", 1, attack=True), LEVEL, 1 / 8.14, raw, "test",
                                              parts=parts)
 
@@ -81,16 +81,16 @@ def test_the_headline_counts_held_charges_and_an_opening_shot_with_the_plays_as_
         return 1.35 * 8.14 / (math.expm1(m * 8.14) / m + 0.35 * 8.14)
     m = raw * thin
     # a 10 s Freeze holds one whole 8.14 s charge; 0.2 / 10 windows a second
-    want = min(1.0, 0.8 * poisson(m / 0.8) + 1.35 * 8.14 * (0.2 / 10 + 1 / 60))
+    want = min(1.0, 0.8 * poisson(m / 0.8) + 1.35 * 8.14 * 0.2 / 10)
     assert notes[0]["value"] == f"x{want:.3f}" and mods[0]["hit_cut"] == pytest.approx(want)
     basis = notes[0]["basis"]
     chosen = models.plasma_best_play(8.14, 0.35, parts["forced"], parts["attacks"], 2 / 3)[0]
     assert f"x{chosen:.3f}" in basis and "releasing early fires nothing" in basis and "Xesht" in basis
-    assert f"x{min(1.0, poisson(m) + 1.35 * 8.14 / 60):.3f}" in basis  # (no held charges row)
-    assert f"x{0.8 * poisson(m / 0.8) + 1.35 * 8.14 * 0.2 / 10:.3f}" in basis  # (no opening shot row)
+    assert f"x{min(1.0, poisson(m)):.3f}" in basis  # (no held charges row)
+    assert "no opening shot:" not in basis and "the real-fight timeline's" in basis
     assert "0% walked" in basis  # (1.11 m/s: under the 2 m escape in ~1 s)
     # the build's own rolls rule the moves (more than the boss's): the random reading at their rate, no chosen row
-    plain = {**parts, "stopped": (0.0, ""), "stops": [], "fight": 0.0}
+    plain = {**parts, "stopped": (0.0, ""), "stops": []}
     mods, notes = models.plasma_charge_model(Skill("Plasma Blast", 1, attack=True), LEVEL, 1 / 8.14, raw * 2, "test",
                                              parts=plain)
     assert "your own dodge rolls rule the moves" in notes[0]["basis"] and "tanked" not in notes[0]["basis"]

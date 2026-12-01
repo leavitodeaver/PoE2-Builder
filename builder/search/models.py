@@ -36131,10 +36131,9 @@ def plasma_best_play(charge: float, end: float, forced: float, attacks: float, d
 #   time spent waiting on it, uniform). The windows' shares are the conditions resolver's (Build.boss_stops: each kind's
 #   share, bosses._stop_parts; the Freeze share from mechFreezeShare), joined as independent. No split known: the stop
 #   share credits no shot (the lower side, said).
-# - The opening shot (A50-1): only where the boss's usable arrival gap for a walk-in play (bank.arrival_gap(boss,
-#   "build"), BANK4) holds the whole charge; the worst case's shortest gap is the King's ~2 s, so none on the default
-#   boss. "A full charge held longer than the gap" is UNVERIFIED (no stat or note says either way): a row. RAMP's
-#   timeline (RESEARCH A46-33, "the first use lands at t = 0") takes the opener when it lands.
+# - The opening shot (A50-1) is NOT counted here (MECHB90, AUDIT51 A51-5): RAMP's real-fight timeline owns it
+#   (fight_ramp.first_use_lead, 7c3f427e: the first whole charge inside the boss's usable arrival gap lands at t = 0), so
+#   this factor is the steady fight's alone. Until MECHB90 a gap-gated base / fight was added here as well.
 # - The sum of held and free shots is capped at one shot per unbroken cycle (the Cooldown couples them: a shot in a hold
 #   spends the Cooldown the free time then waits out; the cap keeps that from counting twice, LOW-MEDIUM).
 
@@ -36160,8 +36159,7 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
     (1 / the charge, or 1 / the Cooldown where one caps it), `moves` the fight's moves a second
     (assumptions.fight_moves), `moves_how` its words; `parts` (assumptions.plasma_move_parts): the boss's forced moves
     and other damaging uses a second after the build's hold on it, the share dodged, the held windows ("stops": [(what,
-    share, seconds)]), the walking speed while charging, the arrival gap ("gap": (seconds, how) or None) and the other
-    presets, for the headline and the rows; `cast_rate` PoB's CastRate (its use rate before a Cooldown's cap, bridge
+    share, seconds)]), the walking speed while charging and the other presets, for the headline and the rows; `cast_rate` PoB's CastRate (its use rate before a Cooldown's cap, bridge
     useRates castRate): where a Cooldown caps Speed (Excise), the charge is 1 / CastRate and the Cooldown 1 / Speed,
     spent at the channel's start and restarted at its end (R79-1)."""
     if (main is None or main.name not in CHANNEL_CHARGED or main.triggered or main.by_totem
@@ -36195,19 +36193,15 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
     stopped = min(max(number(stopped), 0.0), 0.95)
     stops = [(w, max(number(s), 0.0), number(d)) for w, s, d in parts.get("stops") or [] if number(s) > 0]
     scale = stopped / sum(s for _, s, _ in stops) if stops and stopped > 0 else 0.0
-    fight = number(parts.get("fight"))
-    gap = parts.get("gap")
-    gap_s = float(gap[0]) if gap is not None and isinstance(gap[0], (int, float)) else 0.0  # (math.inf: player-paced)
-    opener = fight > 0 and gap is not None and gap_s >= charge
     free_rate = rate / (1 - stopped)
 
-    def total(m: float, refund: bool = False, old: bool = False, held: bool = True, opening: bool = opener) -> float:
-        """The factor on PoB's shots: whole shots in the held windows + the free time's + the opening shot, capped at
-        one shot per unbroken cycle."""
+    def total(m: float, refund: bool = False, old: bool = False, held: bool = True) -> float:
+        """The factor on PoB's shots: whole shots in the held windows + the free time's, capped at one shot per unbroken
+        cycle."""
         if old:
             free = (1 - stopped) / cycle(m, old=True)
             shots = (stopped / base if held else 0.0) + free
-            return min(1.0, base * shots + (base / fight if opening and fight > 0 else 0.0))
+            return min(1.0, base * shots)
         free_cycle = cycle(m, refund)
         broken = math.expm1(min(m * charge, 50.0)) if m > 0 else 0.0
         waiting = min(1.0, (broken * (0.0 if refund else cool) + cool) / free_cycle) if cool > 0 else 0.0
@@ -36215,8 +36209,6 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
         if held:
             shots += sum(s * scale * plasma_window_shots(d, charge, unbroken, cool, waiting) / d
                          for _, s, d in stops if d > 0)
-        if opening and fight > 0:
-            shots += 1 / fight
         return min(base / unbroken, base * shots)
 
     if rate <= 0:
@@ -36230,14 +36222,6 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
     if stopped > 0:
         rows.append(f"no shot from the held windows (the moves spread over the whole fight): "
                     f"x{total(plain_rate, held=False):.3f}")
-    if opener:
-        rows.append(f"no opening shot: x{total(free_rate, opening=False):.3f}")
-    elif fight > 0:
-        rows.append(f"a full charge held longer than the {gap_s:.2f} s arrival gap for an opening "
-                    f"shot (UNVERIFIED: no stat or note says either way, AUDIT50 A50-1): "
-                    f"x{total(free_rate, opening=True):.3f}" if gap is not None else
-                    f"an opening shot charged in the walk-in (the arrival gap not read here: BANK's arrival_gap): "
-                    f"x{total(free_rate, opening=True):.3f}")
     if parts and not own and parts.get("attacks", 0.0) > 0:
         chosen = plasma_best_play(charge, end, parts["forced"], parts["attacks"], parts["dodge"])
         l1, l2 = parts["forced"] + parts["attacks"], parts["forced"]
@@ -36298,10 +36282,8 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
                 f"the lower side): " + (held_words or "the kinds' split not read, so no shot credited to it (the lower "
                                         "side)") + f"; the moves come at {free_rate * 60:.1f} a minute in the free time"
                 if stopped > 0 else "")
-             + (f"; one opening shot charged before the boss is targetable (the arrival gap {gap_s:.2f} s holds "
-                f"the {charge:.2f} s charge: {gap[1]}) in a {fight:.0f} s fight" if opener else
-                (f"; no opening shot: the usable arrival gap ({gap_s:.2f} s, {gap[1]}) is shorter than the "
-                 f"{charge:.2f} s charge (AUDIT50 A50-1)" if gap is not None and fight > 0 else ""))
+             + "; an opening shot charged in the walk-in is the real-fight timeline's (fight_ramp.first_use_lead), not "
+               "counted here"
              + f"; at most one shot per {unbroken:.2f} s unbroken cycle: x{factor:.3f} in all. Rows: " + "; ".join(rows)
              + ". Not read: your own Heavy Stuns' breaks, side Plasma Blast copies (a Mirage Archer's: the mirage "
                "model's)")

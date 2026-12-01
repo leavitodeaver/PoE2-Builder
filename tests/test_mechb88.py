@@ -1,5 +1,5 @@
 """MECHB88: Plasma Blast's Excise Cooldown spent at the channel's start and restarted at its end (R79-1), whole charges
-per held window (R79-2) and the opening shot gated by the arrival gap (AUDIT50 A50-1). Pure."""
+per held window (R79-2); the opening shot is RAMP's timeline's (AUDIT51 A51-5). Pure."""
 import math
 
 import pytest
@@ -65,17 +65,12 @@ def test_held_windows_count_whole_charges_and_the_sum_is_capped():
     assert mods[0]["hit_cut"] <= 1.0 + 1e-9
 
 
-def test_the_opening_shot_needs_the_arrival_gap_to_hold_the_whole_charge():
+def test_the_opening_shot_is_not_counted_here():
+    # (MECHB90, AUDIT51 A51-5) RAMP's timeline owns the walk-in shot (fight_ramp.first_use_lead): a fight length or an
+    # arrival gap handed in by an older caller changes nothing, a player-paced one included
     m = 0.1 + 0.3 * 2 / 3
     cycle = math.expm1(m * 2.85) / m + 0.35 * 2.85
-    short = models.plasma_charge_model(PB, LEVEL, 1 / 2.85, m, "test", parts=_parts(gap=(2.0, "the King's 2 s")))
-    assert short[0][0]["hit_cut"] == pytest.approx(1.35 * 2.85 / cycle)  # (2 s < 2.85 s: no opener, A50-1)
-    held = 1.35 * 2.85 / cycle + 1.35 * 2.85 / 60
-    assert "no opening shot: the usable arrival gap (2.00 s" in short[1][0]["basis"]
-    assert f"a full charge held longer than the 2.00 s arrival gap for an opening shot (UNVERIFIED" in short[1][0]["basis"]
-    assert f"x{held:.3f}" in short[1][0]["basis"]
-    long = models.plasma_charge_model(PB, LEVEL, 1 / 2.85, m, "test", parts=_parts(gap=(math.inf, "player-paced")))
-    assert long[0][0]["hit_cut"] == pytest.approx(held)
-    # no gap read (BANK's arrival_gap not on the base): no opener, a row
-    none = models.plasma_charge_model(PB, LEVEL, 1 / 2.85, m, "test", parts=_parts())
-    assert none[0][0]["hit_cut"] == pytest.approx(1.35 * 2.85 / cycle) and "arrival gap not read" in none[1][0]["basis"]
+    for gap in (None, (2.0, "the King's 2 s"), (math.inf, "player-paced")):
+        mods, notes = models.plasma_charge_model(PB, LEVEL, 1 / 2.85, m, "test", parts=_parts(gap=gap))
+        assert mods[0]["hit_cut"] == pytest.approx(1.35 * 2.85 / cycle)
+        assert "the real-fight timeline's" in notes[0]["basis"] and "x" + f"{1.35 * 2.85 / cycle:.3f}" in notes[0]["basis"]
