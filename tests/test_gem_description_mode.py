@@ -527,9 +527,10 @@ def test_meteors_fall_at_the_games_rate_with_every_15th_large_and_walking_calami
     expected = 300 / 0.3 * 14 / 15 + 900 / 0.3 / 15
     assert [m["value"] for m in mods] == [pytest.approx(100 * (expected / 1000 - 1), abs=0.01)]
     assert "UNVERIFIED" in notes[0]["basis"]
-    # (no Glory source counted for Walking Calamity: PoB's number kept, never a zero on an uncounted source)
+    # (MECHC83: every Glory source of the build read, Walking Calamity's own Rage-at-maximum one included, and none pays
+    # for a use: the buff is never up, so no meteors, not PoB's always-on)
     mods, notes = models.meteor_rate_model(meteors, sets, 0.0, "no source counted")
-    assert mods == [] and notes[0]["value"] == "PoB's kept"
+    assert [m["value"] for m in mods] == [-100] and mods[0]["hit_cut"] == 0 and notes[0]["value"] == "x0.000"
 
 
 def test_rake_steps_back_for_its_dash_only_when_that_beats_staying_close():

@@ -9273,6 +9273,7 @@ class Assumptions:
         if glory is not None:
             mods += glory[0]
             notes.append(glory[1])
+            hit_cut(self.build, [m for m in glory[0] if m.get("name") == "DPS"], main)  # (MECHC83: 0 uses, 0 hits)
         apocalypse_mods, apocalypse_notes = self.apocalypse(skills)  # (MECH-B: Apocalypse's disasters, MECHB7)
         mods, notes = mods + apocalypse_mods, notes + apocalypse_notes
         temper_mods, temper_notes = self.temper_weapon(skills)  # (GEM19: Temper Weapon's Combust, Smith of Kitava)
@@ -11893,7 +11894,17 @@ class Assumptions:
         if found is None:
             return None
         rate, basis = found
-        return models.trigger_rate(main, rate), {
+        mods = models.trigger_rate(main, rate)
+        if rate <= 0:
+            # (MECHC83; SEARCHD7's POE2T6175, an OVERCOUNT: Hammer of the Gods 277, Spear of Solaris 388 at Speed 0.)
+            # PoB's trigger rate 0 zeroes the hits, but its ailment stacks for a skill with no Speed and no cooldown skip
+            # the duration x rate step ("assume skills with no cast, attack, or cooldown time are single cast",
+            # CalcOffence 5254-5262), leaving about one Ignite / Bleed / Poison from a skill never used. A use rate of 0
+            # (no Glory source of the build pays for a use) scores 0: its DPS multiplier to 0, which PoB's ailment stacks
+            # also take (ailmentStacks x DpsMultiplier).
+            mods = mods + [models.with_hit_cut(models.raw_mod("DPS", "MORE", -100, main), 0.0)]
+            basis += "; 0 uses: no damage at all (PoB's ailment residue of a never-used skill cut)"
+        return mods, {
             "label": f"{main} uses per second (Glory)", "value": round(rate, 3),
             "basis": basis + "; the time spent on the skill that builds it isn't taken from that skill's own DPS",
             "play": f"Use {main} whenever you have the Glory for it.",
