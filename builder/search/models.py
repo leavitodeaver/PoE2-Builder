@@ -27211,7 +27211,9 @@ def side_orb_hits(rows: dict, bolt_groups: dict | None, main_index=None) -> list
 # uses 2 (MEDIUM-HIGH). PoB applies the bonus with no check. The build's skeletons: its Persistent "Skelet..." minion
 # skills' limits (other skeleton sources aren't counted: an undercount). They revive T s after the last one is used
 # (revive_seconds; KeywordPopups Reviving: the delay resets on each death), so with N skeletons an Offering kept up every
-# D s (its base spike duration, game files: Bone 8 s, Pain 6 s, Soul 6 s; duration modifiers not read, an undercount)
+# D s (its spike duration: the group's useRates duration with the build's modifiers, MECHB83 / AUDIT47 A47-19, since a
+# duration-cutting support such as Overabundance shortens it; the game files' base where none is read: Bone 8 s, Pain 6 s,
+# Soul 6 s)
 # casts k = N // 2 times per wave, then waits for the revive: up k D of every max(k D, (k - 1) D + T) s. That share of the
 # Offering's damage and Buff effect counts (as less of both, MECHB6's play: cast it only when 2 skeletons are there);
 # with fewer than 2 skeletons, none. The base Offering's own single skeleton isn't checked here (PoB's, unchanged).
@@ -27228,11 +27230,12 @@ def danse_share(every: float, skeletons: list[Skill], count: int, revive: float,
     cycle = max(casts * every, (casts - 1) * every + revive)
     return casts * every / cycle, (
         f"{count} skeletons ({', '.join(s.name for s in skeletons)}): {casts} cast{'s' if casts > 1 else ''} of 2 each, "
-        f"one every {every:g} s (its base spike duration), then they revive {revive:.3g} s after the last ({how}): up "
+        f"one every {every:.3g} s (its spike duration), then they revive {revive:.3g} s after the last ({how}): up "
         f"{casts * every:g} s of every {cycle:.3g} s")
 
 
-def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | None) -> tuple[list[dict], list[dict]]:
+def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | None,
+                        durations: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
     """Danse Macabre's Offerings count only the share of the fight the build's skeletons let them keep up (see above)."""
     offerings = [s for s in skills if s.name in OFFERING_SECONDS and s.group is not None
                  and DANSE_MACABRE in (supports or {}).get(s.group, [])]
@@ -27244,7 +27247,8 @@ def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | No
     revive, how = revive_seconds(skeletons) if skeletons else (RESUMMON_SECONDS, "no skeletons")
     mods, notes = [], []
     for offering in offerings:
-        share, why = danse_share(OFFERING_SECONDS[offering.name], skeletons, count, revive, how)
+        share, why = danse_share(number((durations or {}).get(offering.name)) or OFFERING_SECONDS[offering.name],
+                                 skeletons, count, revive, how)
         if share < 1:
             mods += [raw_mod("Damage", "MORE", -100 * (1 - share), skill=offering.name),
                      raw_mod("BuffEffect", "MORE", -100 * (1 - share), skill=offering.name)]
@@ -27309,8 +27313,8 @@ LUST_FOR_SACRIFICE = re.compile(
     r"^(\d+(?:\.\d+)?)% increased Minion Damage while you have at least two different active Offerings$", re.I)
 
 
-def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: dict[int, list[str]] | None
-                             ) -> tuple[list[dict], list[dict]]:
+def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: dict[int, list[str]] | None,
+                             durations: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
     """Lust for Sacrifice's Minion Damage at the share of the fight two different Offerings are up (see above)."""
     pct = sum(float(m.group(1)) for t in texts if (m := LUST_FOR_SACRIFICE.search(t.strip())))
     if pct <= 0:
@@ -27331,7 +27335,8 @@ def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: di
         share = 1.0
         for name, s in offerings.items():
             if DANSE_MACABRE in (supports or {}).get(s.group, []):
-                own, own_why = danse_share(OFFERING_SECONDS[name], skeletons, count, revive, how)
+                own, own_why = danse_share(number((durations or {}).get(name)) or OFFERING_SECONDS[name], skeletons,
+                                           count, revive, how)
                 share *= own
                 parts.append(f"{name} with Danse Macabre up {own:.0%} ({own_why})")
         why = (f"{', '.join(offerings)} kept up as PoB keeps each (recast as it ends), {count} Persistent Skeletons to "
@@ -29328,8 +29333,10 @@ def multi_set_model(main: str | None, scored: str | None, sets: list[dict]) -> t
 # boss directly, which PoB already scores: nothing changes. LOW: (a) every arrow of a volley reaches the Tornado (it is
 # placed on the boss and shot at close range); (b) each sucked-in arrow's ring is its own group (the Tornado counts each
 # arrow as its own Hit toward H). The lower reading of (b), one ring group per volley, would make it never worth it.
-# Not counted: Tornado Shot's own damage over time (PoB's, when its group is in Full DPS); duration modifiers (the base
-# 15 s is used, which can only cut U); the copies' 6 m reach (the boss stands in the Tornado).
+# Not counted: Tornado Shot's own damage over time (PoB's, when its group is in Full DPS); the copies' 6 m reach (the
+# boss stands in the Tornado). (MECHB83, AUDIT47 A47-18, an OVERCOUNT where the duration binds: the base 15 s was used
+# and "can only cut U" was false with a duration-cutting support, Overabundance's -50 / -40% on 5 NINJA1 builds.) The
+# Tornado's duration is its group's useRates duration (PoB's, the build's modifiers in), the base stat only without one.
 TORNADO_SHOT = "Tornado Shot"
 TORNADO_HITS_STAT = "tornado_shot_number_of_hits_allowed"
 TORNADO_DAMAGE_STAT = "tornado_shot_projectile_damage_+%_final"

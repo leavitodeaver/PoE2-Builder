@@ -6003,9 +6003,12 @@ class Assumptions:
             # reason until the presets carry add Life and a Pin share on the adds, never a flat guess)
             hand_notes = hand_notes + models.bone_shrapnel_model(
                 models.number(stats.get(bosses.KILLS_STAT)), None, None, None, 1.0)[1]
-        danse_mods, danse_notes = models.danse_macabre_model(found, supports)  # (MECH-B: Danse Macabre's second skeleton)
+        offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
+        spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
+                   if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)
+        danse_mods, danse_notes = models.danse_macabre_model(found, supports, spikes)  # (MECH-B: Danse Macabre's second skeleton)
         hand_mods, hand_notes = hand_mods + danse_mods, hand_notes + danse_notes
-        lust_mods, lust_notes = models.lust_for_sacrifice_model(texts, found, supports)  # (MECHB39: Lust for Sacrifice)
+        lust_mods, lust_notes = models.lust_for_sacrifice_model(texts, found, supports, spikes)  # (MECHB39: Lust for Sacrifice)
         hand_mods, hand_notes = hand_mods + lust_mods, hand_notes + lust_notes
         hand_notes = hand_notes + models.offering_placement_notes(found)  # (MECHB35: R26-38, labelled by placement)
         hand_notes = hand_notes + models.last_tremor_notes(texts)  # (MECHB39: Unnamed Heartwood, a labelled no-change)
@@ -8147,6 +8150,8 @@ class Assumptions:
         active = next((i for i, s in enumerate(group["skills"], start=1) if s["name"] == models.TORNADO_SHOT), 0) if group else 0
         rates = self.build.call("useRates", indices=[tornado.group], actives=[active])["rates"] if active else []
         speed = number(rates[0].get("speed")) if rates else 0.0
+        if rates and number(rates[0].get("duration")) > 0:  # (MECHB83, A47-18: the build's duration, Overabundance's cut)
+            level = {**level, models.TORNADO_DURATION_STAT: number(rates[0]["duration"]) * 1000}
         gem = self.build.ctx.gems.get(main.name) or {}
         types = set(gem.get("skillTypes") or [])
         sets: list[dict] = []  # (MECHB61: the fired set's count when PoB scores a set made on hit, models.tornado_fired_count)
