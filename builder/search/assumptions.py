@@ -1400,6 +1400,17 @@ def charm_stats(build: Build) -> dict:
     return {"_charm_charges": spent, "_charm_basis": basis}
 
 
+def saitha_supports(build: Build, main: models.Skill | None) -> dict:
+    """(MECH124, A45-20) The main skill's support stats Saitha's Spear reads (models.SAITHA_SUPPORT_STATS: Rupture, Rusted
+    Spikes), {} without a main skill."""
+    if main is None:
+        return {}
+    raw = (build.call("activeSkills", supportStats=list(models.SAITHA_SUPPORT_STATS)) or {}).get("skills") or []
+    got = next((s for s in raw if s.get("name") == main.name and s.get("group") == main.group and not s.get("disabled")),
+               None)
+    return {k: models.number(v) for k, v in ((got or {}).get("supportStats") or {}).items()}
+
+
 def curse_level_caps(skills: list[dict]) -> dict[str, float]:
     """(MECH100) {curse: its level cap} from the bridge's activeSkills levelStats (models.CURSE_LEVEL_STAT; 0 = none, gem
     level 18+). A curse used twice keeps the higher reach (0 if either instance has no cap)."""
@@ -4022,10 +4033,11 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
     aggravated, aggravated_how = 0.0, ""
     if own and extra:
         texts = [line["text"] for line in build.call("sourceLines").get("lines") or []]
-        saitha_stats = build.call("stats", fields=["Speed", "HitChance", "CritChance", "BleedChancePerHit",
-                                                   "IgniteChancePerHit", "IgniteDuration", "IgniteDPS"])
+        saitha_stats = build.call("stats", fields=models.SAITHA_STAT_FIELDS)  # (MECH124: BleedDuration, A45-20)
         found = models.saitha_aggravation(texts, saitha_stats, main.name if main is not None else None,
-                                          bool(main is not None and main.attack), getattr(build, "enemy_shares", None))
+                                          bool(main is not None and main.attack), getattr(build, "enemy_shares", None),
+                                          saitha_supports(build, main), number((getattr(build, "pin_rate", None)
+                                                                                or (0.0, ""))[0]))
         if found is not None:
             aggravated, aggravated_how = found["share"], found["note"]["basis"]
     elif extra:
@@ -7004,11 +7016,11 @@ class Assumptions:
             bond_mods, bond_notes = models.unstable_bond_model(turmoil_texts, models.minion_deaths(found, main, stats))
             hand_mods, hand_notes = hand_mods + bond_mods, hand_notes + bond_notes
         if any(models.SAITHA_LINE.match(t.strip()) for t in turmoil_texts):  # (MECH90, R33-8: PoB leaves it unparsed)
-            saitha_stats = build.call("stats", fields=["Speed", "HitChance", "CritChance", "BleedChancePerHit",
-                                                       "IgniteChancePerHit", "IgniteDuration", "IgniteDPS"])
+            saitha_stats = build.call("stats", fields=models.SAITHA_STAT_FIELDS)  # (MECH124: A45-20)
             saitha_mods, saitha_notes = models.saitha_ignite_mods(
                 turmoil_texts, saitha_stats, main.name if main is not None else None,
-                bool(main is not None and main.attack), getattr(build, "enemy_shares", None))
+                bool(main is not None and main.attack), getattr(build, "enemy_shares", None),
+                saitha_supports(build, main), models.number((getattr(build, "pin_rate", None) or (0.0, ""))[0]))
             hand_mods, hand_notes = hand_mods + saitha_mods, hand_notes + saitha_notes
         if any(models.SPECTRAL_FIRE.match(t.strip()) for t in turmoil_texts):  # (MECH92, R35-16: PoB ignores the line)
             spectral_mods, spectral_notes = models.spectral_fire_mods(

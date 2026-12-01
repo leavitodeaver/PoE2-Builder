@@ -104,3 +104,42 @@ def test_a_level_capped_repulsion_puts_no_wave_on_the_boss():
     stand_in = type("C", (), {"build": None})()
     assert conditions.Conditions._repulsion_waves(stand_in, {"_curse_uses": [capped]}) is None
     assert conditions.Conditions._repulsion_waves(stand_in, {"_curse_uses": []}) is None
+
+
+# (A45-20) Saitha's Spear fires on every Aggravation its hits cause, whatever the source (models' AGGRAVATE_OLDER note).
+SAITHA = "Aggravating any Bleeding with this Weapon also Aggravates all Ignites on the target"
+SPEAR_STATS = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0, "BleedChancePerHit": 50.0, "IgniteChancePerHit": 50.0,
+               "IgniteDuration": 4.0, "IgniteDPS": 1000.0, "BleedDuration": 5.0}
+
+
+def test_deep_wounds_aggravates_each_bleed_once_it_is_older_than_its_seconds():
+    older = "Attack Hits Aggravate any Bleeding on targets which is older than 4 seconds"
+    assert models.saitha_aggravation([SAITHA], SPEAR_STATS, "Spear Throw", True)["share"] == 0.0
+    got = models.saitha_aggravation([SAITHA, older], SPEAR_STATS, "Spear Throw", True)
+    rate = 2.0 * 0.5  # (every Bleed, h x c, reaches 4 s within its 5 s: no chance line to fire first)
+    assert got["share"] == pytest.approx(models._aggravated_share(rate, 4.0))
+    assert "older than 4 s" in got["note"]["basis"]
+    short = models.saitha_aggravation([SAITHA, older], dict(SPEAR_STATS, BleedDuration=3.0), "Spear Throw", True)
+    assert short["share"] == 0.0
+
+
+def test_rupture_aggravates_while_the_boss_is_heavy_stunned():
+    supports = {models.RUPTURE_AGGRAVATE: 1}
+    got = models.saitha_aggravation([SAITHA], SPEAR_STATS, "Spear Throw", True, {"HeavyStunned": 0.2}, supports)
+    assert got["share"] == pytest.approx(models._aggravated_share(2.0 / (1 / 0.5 + 1 / 0.2), 4.0))
+    none = models.saitha_aggravation([SAITHA], SPEAR_STATS, "Spear Throw", True, {"HeavyStunned": 0.0}, supports)
+    assert none["share"] == 0.0
+
+
+def test_rusted_spikes_aggravates_on_the_main_skills_pins():
+    supports = {models.RUSTED_SPIKES_AGGRAVATE: 50}
+    got = models.saitha_aggravation([SAITHA], SPEAR_STATS, "Spear Throw", True, None, supports, pins=0.2)
+    present = 1 - math.exp(-2.0 * 0.5 * 5.0)
+    assert got["share"] == pytest.approx(models._aggravated_share(0.2 * 0.5 * present, 4.0))
+    assert models.saitha_aggravation([SAITHA], SPEAR_STATS, "Spear Throw", True, None, supports)["share"] == 0.0
+
+
+def test_the_empowered_form_is_a_labelled_gap():
+    line = "20% chance to Aggravate Bleeding on targets you Hit with Empowered Attacks"
+    got = models.saitha_aggravation([SAITHA, line], SPEAR_STATS, "Spear Throw", True)
+    assert got["share"] == 0.0 and "GAP" in got["note"]["basis"]

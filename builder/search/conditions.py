@@ -14412,12 +14412,19 @@ class Conditions:
         # (MECH117, for models.frozen_count_duration_mods, Blessing of the Moon) the boss's Freezes a second from the
         # build's buildup (the Frozen box's own rate: models.buildup_rate)
         self.build.freeze_rate = (models.buildup_rate(stats, "Freeze"), "the build's Freeze buildup on the boss")
+        # (MECH124, A45-20: Rusted Spikes' "when Pinning them" on the main skill, models.saitha_aggravation) the boss's
+        # Pins a second that the main skill's own hits make: the Pin rate x the main skill's share of the bar's fill
+        own_pin = models.hits_per_second(stats) * number(stats.get("PinBuildupAvg")) / 100
+        all_pin = own_pin + models.thorns_fill(stats, "Pin") + models.others_fill(stats, "Pin")
+        self.build.pin_rate = ((models.buildup_rate(stats, "Pin") * own_pin / all_pin) if all_pin > 0 else 0.0,
+                               "the main skill's own Pins of the boss")
         # (MECH90, for models.saitha_ignite_mods: the share of the fight the boss is Cursed / Pinned, from the boxes' own
         # models: a box found with no share is up all fight, one not found 0)
         self.build.enemy_shares = {
             name: (min(max(number(uptimes[var]), 0.0), 1.0) if var in uptimes
                    else 1.0 if var in found and found[var][0] not in (False, 0, 0.0) else 0.0)
-            for name, var in (("Cursed", "conditionEnemyCursed"), ("Pinned", "conditionEnemyPinned"))}
+            for name, var in (("Cursed", "conditionEnemyCursed"), ("Pinned", "conditionEnemyPinned"),
+                              ("HeavyStunned", "conditionEnemyHeavyStunned"))}  # (MECH124: Rupture, A45-20)
         # (MECH91: Saitha's "Bleeding you inflict on Shocked enemies is Aggravated": the Shocked share as above)
         self.build.enemy_shares["Shocked"] = min(max(number(self.build.ailment_uptimes["Shocked"]), 0.0), 1.0)
         # (MECH75: the other groups' Ignites, for readers that fetch the main skill's stats afresh: assumptions.snap_stats)

@@ -18054,6 +18054,43 @@ SOME_BLEEDS_AGGRAVATED = re.compile(r"^bleeding you inflict on ([\w ]+?) is aggr
 # condition always on, every Bleed already Aggravated, the line never firing (x1.00) (the brief, MECH91: both readings,
 # overcounts first)
 AGGRAVATED_ON = {"cursed targets": "Cursed", "pinned enemies": "Pinned", "shocked enemies": "Shocked"}
+# (MECH124; AUDIT45 A45-20, an UNDERCOUNT of the spear's trigger, 0 NINJA1 carriers today) The spear fires whenever its
+# hit "directly causes at least one Bleeding Debuff on the target to become Aggravated" (KeywordPopups
+# LocalOnAggravateBleeding), whatever Aggravates it, but p read only the two chance lines above. Every Aggravate-Bleeding
+# source by stat (checked: the 30 Stats ids holding "aggravat" on 26650308 and their users in every table (ModType, Mods,
+# PassiveSkills, SoulCoreStats, GrantedEffectStatSets / PerLevel / QualityStats); texts from stat_descriptions.csd /
+# gem_stat_descriptions.csd and PoB's ModCache):
+# - read before: base_ / aggravate_bleeding_on_attack_hit_chance_% (Aggravation bleed13, the Heart prefix, Bleeding
+#   Concoction's own set), local_aggravate_bleeding_on_hit_chance_% (UniqueLocalChanceToAggravateBleed1),
+#   aggravate_bleeding_on_attack_crit_chance_% (Perfectly Placed Knife bleed12, UniqueAggravateBleedOnCrit1, a Soul Core);
+# - NOW READ: aggravate_bleeding_older_than_ms_on_hit "Attack Hits Aggravate any Bleeding on targets which is older than
+#   N seconds" (Deep Wounds bleed5, 4 s; the Ulaman hand-wrap suffix): every spear hit on a Bleed past N s that no chance
+#   hit has Aggravated yet, so each Bleed (h x c a second) fires it once when it reaches N s, if it lasts that long (PoB's
+#   BleedDuration), with probability (1 - p)^(h N) that the chance lines haven't fired on it first (MEDIUM-LOW: two
+#   Bleeds reaching N s on one hit counted as two firings);
+#   support_rupture_aggravate_bleeding_on_hitting_heavy_stunned_enemy (Rupture on the main skill: every hit on the Heavy
+#   Stunned boss Aggravates: p from the boss's Heavy Stunned share, independent of the lines);
+#   aggravate_bleeding_on_pin_chance_% (Rusted Spikes on the main skill: "N% chance to Aggravate Bleeding on Enemies when
+#   Pinning them": the main skill's own Pins a second (Conditions' build.pin_rate) x N%, x the chance a Bleed is on the
+#   boss then, 1 - e^(-h c D) (MEDIUM-LOW));
+# - a GAP (not read, said in the note): aggravate_bleeding_on_exerted_attack_hit_chance_% "N% chance to Aggravate
+#   Bleeding on targets you Hit with Empowered Attacks" (Internal Bleeding warcries14_): the main skill's Empowered share
+#   isn't read here (a lower reading);
+# - never the spear's hit (not counted, by the text "Aggravating any Bleeding with this Weapon"): Herald of Blood's
+#   explosion (skill_herald_of_blood_explosion_...), Presence (UniqueAggravateBleedOnPresence1: no hit), an enemy aura
+#   (DoedreCurseZoneAuraVulnerability, monster); "when inflicted" lines (the forms above, and Jagged Ground's
+#   aggravate_bleeding_when_inflicted_vs_enemies_on_jagged_ground_chance_%: not read; a Bleed Aggravated when inflicted
+#   doesn't fire the spear: an OVERCOUNT where such a build stands the boss on Jagged Ground, labelled).
+# Second source: grep_notes "Aggravat" (no hit removes one of these; no hit is not proof).
+AGGRAVATE_OLDER = re.compile(r"^attack hits aggravate any bleeding on targets which is older than (\d+(?:\.\d+)?) "
+                             r"seconds?$", re.I)
+AGGRAVATE_EMPOWERED = re.compile(r"^(\d+(?:\.\d+)?)% chance to aggravate bleeding on targets you hit with empowered "
+                                 r"attacks$", re.I)
+RUPTURE_AGGRAVATE = "support_rupture_aggravate_bleeding_on_hitting_heavy_stunned_enemy"
+RUSTED_SPIKES_AGGRAVATE = "aggravate_bleeding_on_pin_chance_%"
+SAITHA_SUPPORT_STATS = (RUPTURE_AGGRAVATE, RUSTED_SPIKES_AGGRAVATE)
+SAITHA_STAT_FIELDS = ["Speed", "HitChance", "CritChance", "BleedChancePerHit", "IgniteChancePerHit", "IgniteDuration",
+                      "IgniteDPS", "BleedDuration"]
 
 
 def _aggravated_share(rate: float, duration: float) -> float:
@@ -18062,9 +18099,10 @@ def _aggravated_share(rate: float, duration: float) -> float:
 
 
 def saitha_ignite_mods(texts: list[str], stats: dict, main: str | None, attack: bool,
-                       enemy_shares: dict | None = None) -> tuple[list[dict], list[dict]]:
+                       enemy_shares: dict | None = None, supports: dict | None = None,
+                       pins: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Saitha's Spear's "also Aggravates all Ignites" (the note above)."""
-    found = saitha_aggravation(texts, stats, main, attack, enemy_shares)
+    found = saitha_aggravation(texts, stats, main, attack, enemy_shares, supports, pins)
     if found is None:
         return [], []
     if found["share"] <= 0:
@@ -18073,9 +18111,12 @@ def saitha_ignite_mods(texts: list[str], stats: dict, main: str | None, attack: 
 
 
 def saitha_aggravation(texts: list[str], stats: dict, main: str | None, attack: bool,
-                       enemy_shares: dict | None = None) -> dict | None:
+                       enemy_shares: dict | None = None, supports: dict | None = None,
+                       pins: float = 0.0) -> dict | None:
     """(MECH118: shared by saitha_ignite_mods and the Grisly Pyres' extra pillars on an Aggravated Ignite) None without
-    Saitha's line; else {"share": the share of the main skill's Ignite's life it is Aggravated, "note": the note}."""
+    Saitha's line; else {"share": the share of the main skill's Ignite's life it is Aggravated, "note": the note}.
+    (MECH124, A45-20) `supports`: the main skill's support stats (SAITHA_SUPPORT_STATS); `pins`: its own Pins of the boss
+    a second; stats["BleedDuration"]: PoB's (AGGRAVATE_OLDER's note)."""
     if not any(SAITHA_LINE.match(t.strip()) for t in texts):
         return None
     label = "Saitha's Spear: Aggravated Ignites*"
@@ -18097,11 +18138,22 @@ def saitha_aggravation(texts: list[str], stats: dict, main: str | None, attack: 
     p = sum(float(m.group(1)) for t in texts if (m := AGGRAVATE_ON_HIT.match(t.strip()))) / 100
     p += sum(float(m.group(1) or 100) for t in texts if (m := AGGRAVATE_ON_CRIT.match(t.strip()))) / 100 * crit
     p = min(p, 1.0)
+    sources = [f"the chance lines {p:.0%} a hit"] if p > 0 else []
+    if number((supports or {}).get(RUPTURE_AGGRAVATE)) > 0:  # (MECH124, A45-20: Rupture while the boss is Heavy Stunned)
+        stunned = min(max(number((enemy_shares or {}).get("HeavyStunned")), 0.0), 1.0)
+        p = 1 - (1 - p) * (1 - stunned)
+        sources.append(f"Rupture: every hit while the boss is Heavy Stunned ({stunned:.0%} of the fight)")
+    older = [float(m.group(1)) for t in texts if (m := AGGRAVATE_OLDER.match(t.strip()))]
+    bleed_lasts = number(stats.get("BleedDuration"))
+    spikes = min(max(number((supports or {}).get(RUSTED_SPIKES_AGGRAVATE)), 0.0), 100.0) / 100
+    pins = max(number(pins), 0.0)
+    empowered = [t.strip() for t in texts if AGGRAVATE_EMPOWERED.match(t.strip())]
     duration = number(stats.get("IgniteDuration"))
-    if h <= 0 or c <= 0 or p <= 0 or duration <= 0:
+    if h <= 0 or c <= 0 or duration <= 0 or (p <= 0 and not older and not (spikes > 0 and pins > 0)):
         return {"share": 0.0, "note": {
             "label": label, "value": "+0", "confidence": "MEDIUM",
-            "basis": f"no Bleed ({c:.0%}) or no Aggravate chance ({p:.0%}) on the main skill's hits: +0"}}
+            "basis": f"no Bleed ({c:.0%}) or no Aggravate source ({p:.0%} a hit) on the main skill's hits: +0"
+                     + (f" ('{empowered[0]}': its Empowered share isn't read, a GAP)" if empowered else "")}}
     open_share, already, unknown = 1.0, [], []
     for t in texts:
         if m := SOME_BLEEDS_AGGRAVATED.match(t.strip()):
@@ -18116,14 +18168,31 @@ def saitha_aggravation(texts: list[str], stats: dict, main: str | None, attack: 
             "label": label, "value": "+0", "confidence": "MEDIUM",
             "basis": "; ".join(already) + ": every Bleed is Aggravated when inflicted, so the line never fires"}}
     c *= open_share
-    rate = h / (1 / c + 1 / p)
+    rate = h / (1 / c + 1 / p) if p > 0 else 0.0
+    if older and bleed_lasts > min(older):  # (MECH124, A45-20: AGGRAVATE_OLDER's note)
+        n = min(older)
+        old_rate = h * c * (1 - p) ** (h * n)
+        rate += old_rate
+        sources.append(f"'older than {n:g} s' lines: each Bleed (lasting {bleed_lasts:.2f} s) on reaching {n:g} s, "
+                       f"{old_rate:.2f} a second")
+    elif older:
+        sources.append(f"'older than {min(older):g} s' lines: no Bleed lasts that long ({bleed_lasts:.2f} s): 0")
+    if spikes > 0 and pins > 0:
+        present = 1 - math.exp(-h * c * bleed_lasts) if bleed_lasts > 0 else 0.0
+        pin_rate = pins * spikes * present
+        rate += pin_rate
+        sources.append(f"Rusted Spikes: {pins:.3f} Pins/s x {spikes:.0%} x {present:.0%} with a Bleed on: "
+                       f"{pin_rate:.3f} a second")
+    if empowered:
+        sources.append(f"'{empowered[0]}': its Empowered share isn't read (a GAP, lower)")
+    rate = min(rate, h)
     share = _aggravated_share(rate, duration)
     fresh = h * min(max(number(stats.get("IgniteChancePerHit")), 0.0), 100.0) / 100
     row = _aggravated_share(rate, min(duration, 1 / fresh) if fresh > 0 else duration)
     return {"share": share, "note": {
         "label": label, "value": f"x{1 + share:.2f} Ignite damage", "confidence": "MEDIUM-LOW",
         "basis": (f"{h:.2f} hits/s x {c:.0%} to Bleed, {p:.0%} to Aggravate: {rate:.2f} Aggravations a second (h / (1/c + "
-                  f"1/p), RESEARCH33 R33-8); each Aggravates the Ignite for 100% extra damage until it expires "
+                  f"1/p), RESEARCH33 R33-8; sources: {'; '.join(sources)}, MECH124); each Aggravates the Ignite for 100% extra damage until it expires "
                   f"(KeywordPopups AggravateIgnite), so the {duration:.2f} s Ignite is Aggravated {share:.0%} of its life: "
                   f"x{1 + share:.2f}. If Aggravation doesn't count toward the strongest Ignite (MEDIUM-LOW either way), "
                   f"each fresh Ignite ({fresh:.2f} a second) takes over un-Aggravated: x{1 + row:.2f}. Assumed: your main "
