@@ -2772,9 +2772,15 @@ def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: f
 #   - anything else (a buff or utility channel: Meditate, Parry, Raise Shield, Wither, ...): no payoff point in its data,
 #     so one use time from PoB's rate (LOW), rows at half and double, said.
 CHANNEL_END_OVERRIDES = ("Perfect Strike", "Gathering Storm", "Snipe")  # (PoB's HitTime = AT x channel_end%, R44-1)
+# (MECHC82; GEM55's find, an UNDERCOUNT of a side Bonestorm's channel: it read one use time, one spike) Bonestorm's
+# spikes are its stages: base_number_of_allowed_bone_storm_projectiles ("Can fire up to {0} Projectiles", 20), a spike a
+# cast time (BonestormPlayer CastTime 125 ms; models.bonestorm_model's note). PoB's side row is one spike a release at
+# the 0.3 s minimum channel, so its use time isn't a spike's: a spike is the row's castTime / speedMod (the skill's Speed
+# multiplier, cast speed included), and the hold at least base_minimum_channel_time_ms (STAGE_CAST_STATS).
 STAGE_MAX_STATS = ("incinerate_maximum_stages", "flameblast_maximum_stages", "channelled_slam_max_stages",
-                   "detonating_arrow_max_number_of_stages")
+                   "detonating_arrow_max_number_of_stages", "base_number_of_allowed_bone_storm_projectiles")
 STAGE_EVERY_STATS = {"incinerate_maximum_stages": "incinerate_gain_stage_every_x_ms"}
+STAGE_CAST_STATS = frozenset({"base_number_of_allowed_bone_storm_projectiles"})
 
 
 def side_channel_hold(name: str, row: dict, level: dict) -> tuple[float, str, str]:
@@ -2791,6 +2797,12 @@ def side_channel_hold(name: str, row: dict, level: dict) -> tuple[float, str, st
             every = number(level.get(STAGE_EVERY_STATS.get(stat, ""))) / 1000
             if every > 0:
                 return stages * every, f"held to its {stages:g} stages, {every:g} s a stage", "MEDIUM"
+            cast, mod = number(row.get("castTime")), number(row.get("speedMod")) or 1.0
+            if stat in STAGE_CAST_STATS and cast > 0:  # (MECHC82: a stage a cast time, STAGE_CAST_STATS' note)
+                least = number(level.get("base_minimum_channel_time_ms")) / 1000
+                held = max(stages * cast / mod, least)
+                return held, (f"held to its {stages:g} spikes, a spike a cast time ({cast:g} s / {mod:g} Speed = "
+                              f"{cast / mod:.3f} s), at least its {least:g} s minimum channel"), "MEDIUM"
             return stages * use, f"held to its {stages:g} stages, a stage a use time ({use:.2f} s)", "MEDIUM-LOW"
     return use, (f"no payoff point in its data: one use time from PoB's rate, {use:.2f} s (rows: {use / 2:.2f} s / "
                  f"{use * 2:.2f} s)"), "LOW"
