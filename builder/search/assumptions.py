@@ -2554,6 +2554,14 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
     return models.living_lightning_model(parts)
 
 
+def main_row(rows: list[dict], name: str | None, group) -> dict | None:
+    """(MECHB89, MECHB88's by-name lookups) the activeSkills row of the main skill `name`: its own group's copy first (a
+    gem and an item-granted copy can share a name: 67daeb5342's gem Lightning Bolt in group 2 and Choir of the Storm's,
+    the main, in group 9), else the first by name as before (None)."""
+    named = [x for x in rows if x.get("name") == name]
+    return next((x for x in named if group is not None and x.get("group") == group), named[0] if named else None)
+
+
 def hit_cut(build: Build, mods: list[dict], main: str | None) -> None:
     """(MECHB52; the manager 16:00 from MECH99's hit-cut survey, a DPS OVERCOUNT) A model whose "DPS" MORE on the main
     skill cuts (or raises) its HITS a second hands the same factor to the ailment readers through build.main_hit_cut
@@ -6166,8 +6174,8 @@ class Assumptions:
         hand_notes = hand_notes + models.skittering_stone_note(  # (MECHB52: GEM32's, add kills only; 0 on a lone boss)
             supports, number(stats.get(bosses.KILLS_STAT)), str(stats.get("_boss") or ""))
         if main is not None and main.name in models.CHANNEL_RELEASE:  # (MECHB52: R44-1, the channel plus the end)
-            cr_level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[main.name])["skills"]
-                             if x["name"] == main.name), {})
+            cr_level = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
+                        or {}).get("levelStats") or {}  # (MECHB89: the main group's copy first)
             cr_stats = build.call("stats", fields=["Speed", "HitSpeed"])
             # (MECHB86) its use rate before a Cooldown's cap (Excise's 8 s on b5c415b25e: PoB's Speed is the Cooldown's)
             cr_spot = self.skill_spot(main.group, main.name) if main.group is not None else None
@@ -6264,9 +6272,9 @@ class Assumptions:
                                                              number(stats.get("ProjectileCount")) or 1.0)
         if main is not None and main.name == models.FLAME_BREATH:  # (MECHB51: probe POE2T4763, an OVERCOUNT)
             fb_stats = build.call("stats", fields=["Speed", "Cooldown"])
-            fb_free = next((number((x.get("levelStats") or {}).get(conditions_mod.FLAME_BREATH_FREE_STAT)) / 1000
-                            for x in build.call("activeSkills", levelStats=[main.name])["skills"]
-                            if x["name"] == main.name), 0.0)
+            fb_free = number(((main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
+                                        main.group) or {}).get("levelStats") or {}).get(
+                conditions_mod.FLAME_BREATH_FREE_STAT)) / 1000  # (MECHB89: the main group's copy first)
             fb_share, fb_how = models.fissure_rage_paid(main.name, getattr(build, "rage_paid", None))
             fb_mods, fb_notes = models.flame_breath_model(main, number(fb_stats.get("Speed")),
                                                           number(fb_stats.get("Cooldown")), fb_free, fb_share, fb_how,
@@ -6303,8 +6311,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + hail_mods, hand_notes + hail_notes
             hit_cut(build, hail_mods, main.name)  # (MECHB53: its bolts landing, a hits-a-use cut: MECH99's split)
         if main is not None and main.name == models.TORNADO:  # (MECHB52: R42-10, its absorbed elemental grounds)
-            t_level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[main.name])["skills"]
-                            if x["name"] == main.name), {})
+            t_level = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
+                       or {}).get("levelStats") or {}  # (MECHB89: the main group's copy first)
             t_grounds = {"Cold": getattr(build, "chilled_ground_up", None) or (0.0, ""),
                          "Fire": getattr(build, "ignited_ground_up", None) or (0.0, ""),
                          "Lightning": getattr(build, "shocked_ground_up", None)  # (asked of MECH-A: not published yet)
@@ -9129,7 +9137,10 @@ class Assumptions:
         # Fallback for any other triggered main skill with a cooldown whose trigger PoB doesn't
         # model (it calculates 0 uses per second): assume it fires whenever the cooldown allows
         main = self.main_skill()
-        info = next((s for s in skills if s["name"] == main), None)
+        # (MECHB87 / MECHB89; 67daeb5342: the gem Lightning Bolt in group 2 and Choir of the Storm's granted one, the MAIN,
+        # in group 9 share a name: the first by name was the gem, not triggered, so the granted-main model never ran for the
+        # main) the main group's own skill of that name first, else the first by name as before
+        info = main_row(skills, main, (self.build.main_group() or {}).get("index"))
         flare = self.mana_flare(skills)
         if flare is not None:
             mods += flare[0]
@@ -15991,8 +16002,8 @@ class Assumptions:
         prev = [m for m in self.mods or [] if m.get("tag") == models.BEAR_STANCE_ENTRY and m.get("skill") == main.name]
         channel = 0.0  # (MECHB63, R59-5: a channelled bear skill pays once a channel; its minimum channel's seconds)
         if main.name in models.BEAR_ONCE_A_CHANNEL:
-            own = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
-                        if r.get("name") == main.name), {})
+            own = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
+                   or {}).get("levelStats") or {}  # (MECHB89: the main group's copy first)
             channel = sum(number(own.get(k)) for k in conditions_mod.CHANNEL_MIN_STATS) / 1000
         return rate, standers, dodges, prev, channel
 
