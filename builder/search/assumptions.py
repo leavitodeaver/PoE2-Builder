@@ -7897,9 +7897,9 @@ class Assumptions:
         full = number(own.get("FullDPS"))
         return marked, how, others, companions, (conditions_mod.boss_pool(boss) / full if full > 0 else None)
 
-    def natural_order_beasts(self, texts: list[str]) -> list[tuple[str, str]]:
-        """(MECHB75, models.natural_order_model) [(the Tamed Companion skill's name, the beast's name)] for each enabled
-        Tamed Companion group holding a Unique beast (models.UNIQUE_BEASTS), when The Natural Order's line is the
+    def natural_order_beasts(self, texts: list[str]) -> list[tuple[str, str, int | None]]:
+        """(MECHB75, models.natural_order_model) [(the Tamed Companion skill's name, the beast's name, the group's index
+        (MECHB90))] for each enabled Tamed Companion group holding a Unique beast (models.UNIQUE_BEASTS), when The Natural Order's line is the
         build's (its text, as PoB lists the allocated notable's unparsed line)."""
         if not any(models.NATURAL_ORDER_LINE.lower() in t.lower() for t in texts):  # (PoB may join its lines)
             return []
@@ -7910,7 +7910,8 @@ class Assumptions:
             for s in group.get("skills") or []:
                 mid = s.get("minion")
                 if s.get("id") == "SummonBeastPlayer" and mid in models.UNIQUE_BEASTS:
-                    out.append((s.get("name") or "Tamed Companion", (models.monster_catalog().get(mid) or {}).get("name") or mid))
+                    out.append((s.get("name") or "Tamed Companion", (models.monster_catalog().get(mid) or {}).get("name") or mid,
+                                group.get("index")))
         return out
 
     def companion_kills(self) -> tuple[float, float, str]:

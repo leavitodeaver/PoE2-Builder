@@ -33033,17 +33033,19 @@ NATURAL_ORDER_SPIRITS = {  # spirit: ({line: value}, the bonuses not counted)
 NATURAL_ORDER_LINE = "Unique Tamed Beasts are Possessed by random Azmeri Spirits, changing every 20 seconds"
 
 
-def natural_order_model(beasts: list[tuple[str, str]]) -> tuple[list[dict], list[dict]]:
+def natural_order_model(beasts: list[tuple[str, str, int | None]]) -> tuple[list[dict], list[dict]]:
     """(MECHB75) The Natural Order's random possession on each tamed Unique beast (above): `beasts` [(the Tamed
-    Companion skill's name, the beast's name)]. Each spirit's damage lines at 1/9 of the fight, on that skill."""
+    Companion skill's name, the beast's name, its socket group)]. Each spirit's damage lines at 1/9 of the fight, on that
+    skill in that group alone (MECHB90, BEAST1's find: PoB gives every Tamed Companion group one shared name, so by name
+    the Unique beast's possession reached every other beast too: an OVERCOUNT)."""
     odds = 1 / len(NATURAL_ORDER_SPIRITS)
     mean: dict[str, float] = {}
     for lines, _ in NATURAL_ORDER_SPIRITS.values():
         for text, value in lines.items():
             mean[text] = mean.get(text, 0.0) + value * odds
     mods, notes = [], []
-    for skill, beast in beasts:
-        mods += [line(text, value, skill=skill) for text, value in sorted(mean.items())]
+    for skill, beast, group in beasts:
+        mods += in_group([line(text, value, skill=skill) for text, value in sorted(mean.items())], group, {skill})
         notes.append({"label": f"The Natural Order: {beast} possessed by a random Azmeri Spirit*", "value": "1/9 each",
                       "confidence": "LOW",
                       "basis": ("a new spirit every 20 s (HIGH, the notable's text); the monster-side bonuses (poe2db's "

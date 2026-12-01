@@ -86,14 +86,17 @@ def test_the_natural_order_puts_each_spirits_damage_lines_on_the_unique_beast_at
     Damage 3/9, 30% Skill Speed 3/9, 20% as extra Cold / Lightning / Fire 1/9 each, 100% increased crit 1/9, on the
     Tamed Companion skill only; no beast, nothing."""
     assert models.natural_order_model([]) == ([], [])
-    mods, notes = models.natural_order_model([("Tamed Companion", "Mighty Silverfist")])
+    mods, notes = models.natural_order_model([("Tamed Companion", "Mighty Silverfist", 4)])
     got = {m["line"]: m["scale"] for m in mods}
     assert got["Minions deal 1% increased Damage"] == pytest.approx(80 * 3 / 9, abs=1e-3)
     assert got["Minions have 1% increased Skill Speed"] == pytest.approx(30 * 3 / 9, abs=1e-3)
     assert got["Minions have 1% increased Critical Hit Chance"] == pytest.approx(100 / 9, abs=1e-3)
     for kind in ("Cold", "Lightning", "Fire"):
         assert got[f"Minions gain 1% of Damage as Extra {kind} Damage"] == pytest.approx(20 / 9, abs=1e-3)
-    assert all(m["skill"] == "Tamed Companion" for m in mods) and len(mods) == 6
+    assert all(m["skill"] == "Tamed Companion" and m["group"] == 4 for m in mods) and len(mods) == 6  # (MECHB90: that
+    # group alone; two beasts share one PoB skill name)
+    both, _ = models.natural_order_model([("Tamed Companion", "Mighty Silverfist", 4), ("Tamed Companion", "Anundr", 6)])
+    assert {m["group"] for m in both} == {4, 6} and len(both) == 12
     assert notes[0]["confidence"] == "LOW" and "R70-11" in notes[0]["basis"] and "Silverfist" in notes[0]["label"]
 
 
@@ -115,7 +118,7 @@ def test_pob_reads_the_natural_order_lines_on_one_minion_skill(engine):
         return float((build.call("minionTypes", index=index).get("types") or [{}])[0].get("CombinedDPS") or 0)
     build.call("setAssumptions", mods=[], fields=[])
     before = dps()
-    mods, _ = models.natural_order_model([(models.STORM_MAGE, "test")])
+    mods, _ = models.natural_order_model([(models.STORM_MAGE, "test", index)])  # (MECHB90: that group alone)
     for mod in mods:
         build.call("setAssumptions", mods=[{**mod, "scale": 100.0}], fields=[])
         assert dps() > before * 1.01, mod["line"]
