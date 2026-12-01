@@ -22,8 +22,11 @@ fight, sustained row") Shared readers for states that BUILD UP during a fight, a
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import math
-from collections.abc import Callable, Iterable
+import os
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 RECENTLY = 4.0  # seconds (KeywordPopups "Recently": the past 4 seconds)
@@ -619,7 +622,8 @@ def steady_rows(search, headline: float) -> list[dict]:
     uses_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
         "the real fight: the main skill's uses")
     presses = bool(getattr(getattr(search, "build", None), "press_fight_moved", False)  # (RAMP3, family 10)
-                   or ((getattr(getattr(search, "build", None), "press_fight_ctx", None) or {}).get("moved")))  # (RAMP4)
+                   or ((getattr(getattr(search, "build", None), "press_fight_ctx", None) or {}).get("moved"))  # (RAMP4)
+                   or getattr(getattr(search, "build", None), "cooldown_fight_moved", False))  # (RAMP4, family 12)
     cries_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
         "the real fight: warcries ready at the start")  # (RAMP3, family 11: WARCRY_KEY)
     if headline <= 0 or not (boxes or values or uses_on or presses or cries_on):
@@ -1331,8 +1335,8 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
     if cooldown > 0 and action > 0 and real >= repeats / cooldown * (1 - 1e-6) and real * action < 1.0:
         fuse = float((fight.get("delay") or {}).get(rate.get("index"), 0.0))
         land = action + fuse
-        n = seconds / land if seconds < land else 1.0 + (seconds - land) * real  # (uses landed: its damage)
-        casts = seconds / action if seconds < action else 1.0 + (seconds - action) * real  # (its time)
+        n = ready_uses(land, real, seconds)  # (uses landed: its damage)
+        casts = ready_uses(action, real, seconds)  # (its time)
         k = n / (real * seconds)
         if abs(k - 1.0) < 1e-6 and abs(casts - n) < 1e-9:
             return 1.0, 1.0, ""
@@ -1392,6 +1396,135 @@ def cooldown_recent_share(fight: dict | None, name: str, every: float, window: f
     share = hits / len(at)
     return share, (f"first used {first:.2f} s into the real fight ({seconds:.2f} s), then each {every:.2f} s: within "
                    f"{window:g} s at {share:.0%} of the supported skill's {len(at)} use(s) (pressed before its first)")
+
+
+def ready_uses(first: float, rate: float, seconds: float) -> float:
+    """Uses of a skill READY at the fight's start in `seconds`: its first at `first`, then `rate` a second; on a fight
+    shorter than its first, the part of that use (family 10's and family 12's one formula: n(L))."""
+    if seconds <= 0:
+        return 0.0
+    if first > 0 and seconds < first:
+        return seconds / first
+    return 1.0 + (seconds - max(first, 0.0)) * max(rate, 0.0)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 12 (RAMP4; the manager's ruling 2, 1 Dec: an UNDERCOUNT on short fights, RAMP3's (7) 2): conditions.skill_use_rate
+# gave every non-main skill on its cooldown the steady 1 / cooldown (x its repeats), so a Warcry saved for the boss read
+# 1.19 uses in b13's 7.34 s fight where ~2.1 land (its cast time, its cry-driven damage, Corrupting Cry's stacks ...).
+# Now, in the real fight, skill_use_rate's COOLDOWN branch (only it) counts the uses a skill READY at the start makes:
+# ready_uses(first, 1 / cooldown, L) / L, its first use at its cast time (the row's castRate, else castTime) plus any
+# wait its reader needs (a use that needs a state built first waits for it: Earthshatter's spikes exist only after its
+# first slam, so a cry sets them off from then; a Detonator needs the main skill's first use). ONLY FOR READERS THAT
+# COUNT USES (counting_uses: each use adds its own amount): a reader that turns the rate into a window or a duration
+# share (min(1, 4 s x rate) 'used Recently', rate x duration uptimes, 1 - e^(-W x rate)) would OVERCOUNT with the
+# fight's mean rate (b13-like: a 6.17 s cry in a 7.34 s fight is within 4 s of a use 64% of it; min(1, 4 x 2.1 / 7.34)
+# reads 100%), so it keeps the steady rate (its old reading, close to the real cover: 65% there) until it reads the
+# timeline itself (cooldown_recent_share, as Uhtred's). Counting now: Assumptions.warcry_presses (the main skill's
+# time casting Warcries), the Earthshatter Warcry detonations (conditions.event_rates in Assumptions' DETONATED_BY
+# branch, waiting the main skill's use time), Assumptions.detonator_rate (waiting the same). Its
+# first use is NEVER taken as cast during the arrival gap here (a reader may count an effect on the boss: the lower
+# reading; family 10 / Uhtred's timeline keeps its pre-cast buffs).
+# The fight is ONE per-build context (scoring(build), set in Assumptions.apply and Conditions.evidence, where the build
+# is scored; nested calls reuse it), read only on the cooldown branch: no caller passes anything. ONE PLACE per path: a
+# PRESSED side skill's own damage and time are family 10's (models.press_model -> press_fight_factor, which never calls
+# skill_use_rate); skill_use_rate's readers count events (cries, Rage spent, Shocks, Detonations ...). The two readers
+# that could take both (checked: every function holding a skill_use_rate call and press_scales / press_fight,
+# Assumptions.detonator_rate and savage_fury_sources) take one OR the other per group. Both use ready_uses.
+# The steady row (fight_ramp.steady_rows' press_fight_hold) reads no context: the steady rates. POE2_FIGHT_COOLDOWN=0:
+# off (the steady rates in the headline too). A triggered row keeps its steady rate (not a use the player saves).
+# Caveats checked (what a build can bring that changes when a cooldown skill's uses land): the cooldown with Cooldown
+# Recovery (PoB's row cooldown), its repeats, its cast time with the build's speed (castRate: a Warcry's 1 /
+# WarcryCastTime; castTime), the speed ceiling (use_ceiling, applied after). GAPS (labelled): stored uses past the first
+# (Second Wind, '+N Cooldown Uses', Uhtred's +2: one use at the start read, the lower reading, as family 10); several
+# ready skills aren't sequenced (each at its own cast time, as family 10); every other skill_use_rate reader keeps the
+# steady rate (an UNDERCOUNT left where it counts uses: to be opted in reader by reader, each checked for a state it
+# needs first); readers that don't call skill_use_rate (Assumptions.empowered_uses: use_ceiling; GROUP_SHARES' _press) keep theirs.
+COOLDOWN_ON = os.environ.get("POE2_FIGHT_COOLDOWN", "1") != "0"
+_USE_FIGHT: contextvars.ContextVar = contextvars.ContextVar("ramp_use_fight", default=None)
+_USE_WAIT: contextvars.ContextVar = contextvars.ContextVar("ramp_use_wait", default=None)  # (None: not counting)
+
+
+def use_fight(build) -> dict | None:
+    """Family 12's per-build context {"seconds", "how", "moved", "build"}, or None (off, the steady row's hold, no
+    fight length)."""
+    if not ON or not COOLDOWN_ON or getattr(build, "press_fight_hold", False):
+        return None
+    try:
+        seconds, how = real_fight(build)
+    except Exception:  # (a test double without a request / objective: no fight read)
+        return None
+    if seconds <= 0:
+        return None
+    return {"seconds": seconds, "how": how, "moved": False, "build": id(build)}
+
+
+@contextlib.contextmanager
+def scoring(build) -> Iterator[dict | None]:
+    """Set family 12's context for one scoring pass of `build` (reused when one is already set for it); on leaving the
+    outermost, build.cooldown_fight_moved says whether a rate moved (steady_rows' recalculation)."""
+    current = _USE_FIGHT.get()
+    if current is not None and current.get("build") == id(build):
+        yield current
+        return
+    ctx = use_fight(build)
+    token = _USE_FIGHT.set(ctx)
+    try:
+        yield ctx
+    finally:
+        _USE_FIGHT.reset(token)
+        try:
+            build.cooldown_fight_moved = bool(ctx and ctx.get("moved"))
+        except AttributeError:
+            pass
+
+
+@contextlib.contextmanager
+def counting_uses(wait: float = 0.0) -> Iterator[None]:
+    """A reader that COUNTS a cooldown skill's uses (each use adds its own amount: cast time, Detonations, explosions)
+    reads them over the real fight inside this (family 12's note); `wait`: a use that needs a state built first waits
+    for it (its first use `wait` s later)."""
+    token = _USE_WAIT.set(max(float(wait or 0.0), 0.0))
+    try:
+        yield
+    finally:
+        _USE_WAIT.reset(token)
+
+
+def scored(method):
+    """Family 12: a scoring method of an object with `.build` (Assumptions.apply, Conditions.evidence) runs inside
+    scoring(self.build)."""
+    import functools
+
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with scoring(self.build):
+            return method(self, *args, **kwargs)
+    return run
+
+
+def cooldown_fight_rate(row: dict, each: float, cooldown: float) -> tuple[float, str]:
+    """(uses a second over the real fight, words) for a useRates row on its cooldown at `each` a second steady (family
+    12's note); (each, "") without a context or for a triggered row."""
+    ctx, wait = _USE_FIGHT.get(), _USE_WAIT.get()
+    if ctx is None or wait is None or row.get("triggered") or each <= 0 or cooldown <= 0:
+        return each, ""
+    from builder.search.objective import number
+
+    seconds = float(ctx["seconds"])
+    cast_rate = number(row.get("castRate"))
+    cast = 1.0 / cast_rate if cast_rate > 0 else number(row.get("castTime"))
+    wait = float(wait)
+    first = max(cast, 0.0) + wait
+    n = ready_uses(first, 1.0 / cooldown, seconds)
+    k = n / (seconds / cooldown)
+    if abs(k - 1.0) < 1e-6:
+        return each, ""
+    ctx["moved"] = True
+    return each * k, (f"; in the real fight ({seconds:.2f} s) ready at the start (saved for the boss): its first use "
+                      f"{first:.2f} s in" + (f" (after {wait:.2f} s for what it needs first)" if wait > 0 else "")
+                      + f", then one each {cooldown:.2f} s: {n:.2f} uses where the steady rate gives "
+                      f"{seconds / cooldown:.2f} (x{k:.3f}; steady, a row)")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -27,7 +27,7 @@ import re
 
 from builder.ledger import conditions
 from builder.request.constraints import PRESSED_META, PRESSED_TOTEM, presses
-from builder.search import conditions as conditions_mod, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
+from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
                                        shock_share)
@@ -6991,10 +6991,14 @@ class Assumptions:
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             if main.name in models.DETONATED_BY:  # (GEM19: Earthshatter's spikes shatter on a Warcry, not a Detonator)
                 event = models.DETONATED_BY[main.name][0]
-                det_rate, det_how = conditions_mod.event_rates(
-                    build.call("groups")["groups"], build.ctx.gems, name or "", main_types, number(stats.get("Speed")),
-                    lambda idx: build.call("useRates", indices=idx)["rates"], ["when you use a Warcry"],
-                    models.press_choices(build)).get(event, (0.0, f"no {event} in the build"))
+                # (RAMP4, family 12: the spikes exist only after the first slam, so a cry ready at the start sets them
+                # off from then: its first use waits the main skill's use time)
+                speed_main = number(stats.get("Speed"))
+                with fight_ramp.counting_uses(1.0 / speed_main if speed_main > 0 else 0.0):
+                    det_rate, det_how = conditions_mod.event_rates(
+                        build.call("groups")["groups"], build.ctx.gems, name or "", main_types, speed_main,
+                        lambda idx: build.call("useRates", indices=idx)["rates"], ["when you use a Warcry"],
+                        models.press_choices(build)).get(event, (0.0, f"no {event} in the build"))
                 det_how = det_how or f"no {event} in the build"
                 # (patch 0.3.0, no later entry: "Detonation now also triggers existing spikes": Detonators too)
                 if main.name not in models.DETONATORS_TOO:  # (MECHB48: Forge Hammer shatters on a Warcry only)
@@ -13077,6 +13081,10 @@ class Assumptions:
         swap = {s.get("name") for s in build.call("activeSkills")["skills"]
                 if s.get("wrongWeapon") and s.get("group") in indices}
         rate, parts = 0.0, []
+        main_use = 0.0  # (RAMP4, family 12: in the real fight a Detonator waits for the main skill's first use)
+        if fight_ramp.COOLDOWN_ON and fight_ramp._USE_FIGHT.get() is not None:
+            main_speed = number(build.call("stats", fields=["Speed"]).get("Speed"))
+            main_use = 1.0 / main_speed if main_speed > 0 else 0.0
         for row in build.call("useRates", indices=indices)["rates"]:
             share = press.get(row.get("name"))
             if share is not None:
@@ -13085,7 +13093,8 @@ class Assumptions:
             elif row.get("triggered"):
                 r, why = max(0.0, number(row.get("speed"))), "triggered, at its own rate"
             else:
-                r, why, _ = conditions_mod.skill_use_rate(row, choices)
+                with fight_ramp.counting_uses(main_use):  # (RAMP4, family 12: Detonations counted; it needs the main's first use)
+                    r, why, _ = conditions_mod.skill_use_rate(row, choices)
                 if r <= 0 and "Persistent" in ((gems.get(str(row.get("name"))) or {}).get("skillTypes") or ()):
                     # (Skeletal Arsonist's minion Command, Black Powder Blitz's dodge roll: PoB's speed is the summon's /
                     # buff's own cast, not a detonation rate; before, counted at it: an OVERCOUNT)
@@ -15124,7 +15133,8 @@ class Assumptions:
             if row is None:
                 continue
             row = {**row, "warcry": True}  # (conditions.use_ceiling: its castRate, not PoB's double-slowed Speed)
-            uses, why, _ = conditions_mod.skill_use_rate(row)
+            with fight_ramp.counting_uses():  # (RAMP4, family 12: its cast time is counted per use, over the real fight)
+                uses, why, _ = conditions_mod.skill_use_rate(row)
             if name == models.ANCESTRAL_CRY:  # (Glory-paid: no more casts than its Glory pays for)
                 paid, paid_how = self.glory_caps().get(name, (0.0, "its Glory wasn't read"))
                 if paid < uses:
@@ -17064,6 +17074,7 @@ class Assumptions:
                           "model to come)")})
         return changed
 
+    @fight_ramp.scored  # (RAMP4, family 12: the real fight's per-build context for conditions.skill_use_rate)
     def apply(self) -> bool:
         """Match PoB's assumed modifiers to the build. True if they changed."""
         unticked = self.untick_imported()  # (MECHB50, R40-13: before the models read PoB's numbers)

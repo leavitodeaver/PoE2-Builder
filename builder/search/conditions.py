@@ -573,6 +573,9 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     low = False
     if cooldown > 0:
         each, why = repeats / cooldown, f"its {cooldown:.2f} s cooldown"
+        # (RAMP4, family 12: in the real fight a cooldown skill is ready at the start: fight_ramp.cooldown_fight_rate)
+        each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
+        why += fight_why
     elif duration > 0:  # (MECHB39, SEARCH28 4a: a chosen rate up to its instance limit, models.duration_press_rate)
         presses, why = models.duration_press_rate(rate, models.press_choice(rate, choices))
         each = repeats * presses
@@ -14205,6 +14208,7 @@ class Conditions:
         share, presses, action, how = bosses.time_freeze_stop(row, chains)
         return (share, presses, action, how) if share > 0 else None
 
+    @fight_ramp.scored  # (RAMP4, family 12: the real fight's per-build context for skill_use_rate)
     def evidence(self) -> dict[str, tuple[object, str]]:
         """What the build can sustain now: var -> (value, evidence)."""
         lines = self.build.call("sourceLines")["lines"]
