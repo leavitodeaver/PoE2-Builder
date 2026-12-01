@@ -104,3 +104,35 @@ def test_assumptions_hand_in_the_side_spend_for_upwelling_carriers():
     src = inspect.getsource(assumptions.Assumptions.models)
     assert "models.SIDE_MANA_SPEND: (side_mana_spend(build, models.press_choices(build)) if any(" in src
     assert models.UPWELLING_STAT in models.gem_stat_support_stats()
+
+
+# (A48-13) Lightning Conduit on a side group: the same boss Shocked share, its own bolts
+def test_side_lightning_conduit_counts_its_bolts_at_the_bosses_shocked_share():
+    mods, notes = models.lightning_conduit_side_model(2, 0.5, "Shocked Ground", {models.IN_FULL_DPS: True})
+    assert mods == [models.raw_mod("DPS", "MORE", 100.0, models.LIGHTNING_CONDUIT, tag=models.CONDUIT_ENTRY)]
+    assert "in the build's Full DPS" in notes[0]["basis"]
+    assert models.lightning_conduit_side_model(2, 0.0, "none", None)[0] == []
+    assert models.lightning_conduit_side_model(2, 0.5, "x", None, {models.CONDUIT_ENTRY})[0] == []
+
+
+def _conduit_self(groups, levels):
+    build = SimpleNamespace(groups=lambda: groups,
+                            call=lambda name, **kw: {"skills": [{"name": models.LIGHTNING_CONDUIT,
+                                                                 "levelStats": {models.CONDUIT_BOLTS_STAT: b}}
+                                                                for b in levels]})
+    me = SimpleNamespace(build=build, shock_set_share=lambda index, skill, consumes: (0.25, f"over group {index}"))
+    me.side_lightning_conduit = lambda index, forbidden: assumptions.Assumptions.side_lightning_conduit(me, index,
+                                                                                                       forbidden)
+    return me
+
+
+def test_side_lightning_conduit_reads_the_side_groups_and_the_lowest_bolts():
+    conduit = {"name": models.LIGHTNING_CONDUIT}
+    groups = [{"index": 1, "gems": [{"name": "Spark"}]}, {"index": 2, "fullDPS": True, "gems": [conduit]},
+              {"index": 3, "gems": [conduit]}]
+    mods, notes = _conduit_self(groups, [2, 1]).side_lightning_conduit(1, set())
+    assert [m["value"] for m in mods] == [pytest.approx(25.0)]  # (the lower copy's 1 bolt x 25%)
+    assert "over group 1" in notes[0]["basis"] and "in the build's Full DPS" in notes[0]["basis"]
+    assert _conduit_self(groups[:1], [2]).side_lightning_conduit(1, set()) == ([], [])
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert "self.side_lightning_conduit(group[\"index\"], forbidden)" in src

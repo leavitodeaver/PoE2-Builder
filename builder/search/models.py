@@ -7392,6 +7392,21 @@ def abyssal_apparition_model(texts: list[str], main: Skill | None, main_types: s
 # +0.2 bolts a quality point (altQualityStats; +4 at 20%). The bridge's stat readers now build with PoB's own switch
 # (bridge altGemQuality, as CalcActiveSkill 81 / 574 do), so b is 2 + 4 = 6 for that Gemling at 20% quality, 2 otherwise.
 # As the main skill only; a side group's copy isn't counted (named: an undercount left).
+# (GEM56, AUDIT48 A48-13: "main skill only", an UNDERCOUNT: Lightning Conduit sits on side groups in 9 of NINJA1's 305
+# saved builds) A side copy casts into the same boss, so the same share P of its casts find it Shocked
+# (Assumptions.shock_set_share over the main group: the resolver's Shocked share joined with every other group's
+# Shocks; Lightning Conduit's own row adds none, never_shock), and its bolts are its own gem level's (its levelStats,
+# the bridge's altGemQuality as above). Given as the same "more DPS" on the skill's name, which reaches every copy, so it
+# is counted only where the main skill isn't Lightning Conduit (else the main's line already reaches the side copies:
+# said) and with the LOWEST bolts among the copies (copies at different levels: the lower reading, said); PoB's Full
+# DPS scores it only where the group is in Full DPS (full_dps_said). The side copy's extra hits aren't handed to the
+# hit readers (hit_cut is the main skill's: an undercount there, said). Caveats checked: the Shocked share's sources are
+# shock_set_share's (Shocked Ground, the main's and the other groups' Shock chance x uses, a consumer's consume); the
+# bolts' sources: the gem level's stat and Advanced Thaumaturgy's alternate quality (checked above, GEM31); nothing
+# else adds bolts (checked: game 26650308 Stats ids holding lightning_conduit, 7: its area / damage / cast speed
+# lines, the Galvanic shatter, a "more per 5% Shock effect" stat, and the bolt stat, the only one adding bolts; that
+# stat sits only in GrantedEffectStatSetsPerLevel AdditionalStats and GrantedEffectQualityStats AltStats, on no
+# Mods / PassiveSkills / SoulCoreStats row (scratch/gem56/statuse.py); poe2db Lightning_Conduit, GEM30's second source).
 LIGHTNING_CONDUIT = "Lightning Conduit"
 CONDUIT_BOLTS_STAT = "lightning_conduit_x_additional_strikes_if_consumed_a_shock"
 CONDUIT_ENTRY = "model-gem30-lightning-conduit-bolts"
@@ -7423,6 +7438,29 @@ def lightning_conduit_model(main: Skill | None, share: float, how: str,
         "play": (f"{LIGHTNING_CONDUIT} fires {bolts:g} extra bolt(s) into a Shocked boss: Shock it with another skill or "
                  f"Shocked Ground first. Without Shock: x1; with this build's ({share:.0%} of casts): x{factor:.2f}; "
                  f"always Shocked: x{1 + bolts:g}.")}]
+
+
+def lightning_conduit_side_model(bolts: float, share: float, how: str, row: dict | None,
+                                 forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(GEM56) Lightning Conduit on a side group (the main skill isn't it): DPS x (1 + bolts x P) on the skill's name;
+    `row`: the group's useRates row (models.IN_FULL_DPS)."""
+    if CONDUIT_ENTRY in forbidden:
+        return [], []
+    label = f"{LIGHTNING_CONDUIT} (side group): additional bolts on a Shocked boss*"
+    if bolts <= 0:
+        return [], [{"label": label, "value": "not counted", "confidence": "MEDIUM-HIGH", "entry": CONDUIT_ENTRY,
+                     "basis": f"its level stats carry no {CONDUIT_BOLTS_STAT} (not read from the bridge)"}]
+    share = min(1.0, max(0.0, share))
+    factor = 1.0 + bolts * share
+    mods = [raw_mod("DPS", "MORE", 100 * (factor - 1), LIGHTNING_CONDUIT, tag=CONDUIT_ENTRY)] if share > 0 else []
+    return mods, [{
+        "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-HIGH", "entry": CONDUIT_ENTRY,
+        "basis": (f"{bolts:g} additional bolt(s) a cast on the lone boss when it is Shocked, each a full hit (R42-28d); "
+                  f"{share:.0%} of casts find it Shocked ({how}): x{factor:.3f} on the side {LIGHTNING_CONDUIT}"
+                  f"{full_dps_said(row)}. Its extra hits aren't handed to the hit readers (the main skill's only: an "
+                  f"undercount there). Rows: never Shocked x1; always Shocked x{1 + bolts:g}"),
+        "play": (f"Shock the boss before your side {LIGHTNING_CONDUIT} casts: {bolts:g} extra bolt(s) each. Without "
+                 f"Shock: x1; with this build's ({share:.0%} of casts): x{factor:.2f}.")}]
 
 
 # A Concoction's throws a second (GEM31; RESEARCH42 R42-28f, the manager's call 08:25, 21 Nov). The Concoctions carry

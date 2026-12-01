@@ -6672,6 +6672,9 @@ class Assumptions:
             lc_mods, lc_notes = models.lightning_conduit_model(main, shock, shock_how, forbidden)
             hand_mods, hand_notes = hand_mods + lc_mods, hand_notes + lc_notes
             hit_cut(build, lc_mods, main.name)  # (GEM36: its extra bolts a cast, hit_cut_per_use; MECH100's list)
+        elif main is not None and group:  # (GEM56, A48-13: a side Lightning Conduit, the same boss Shocked share)
+            lc_mods, lc_notes = self.side_lightning_conduit(group["index"], forbidden)
+            hand_mods, hand_notes = hand_mods + lc_mods, hand_notes + lc_notes
         if main is not None and group and main.name in models.CONCOCTIONS:  # (GEM31: R42-28f's 1.19 a second row)
             hand_notes = hand_notes + models.concoction_speed_note(
                 main, number(build.call("stats", fields=["Speed"]).get("Speed")), forbidden)
@@ -12608,6 +12611,27 @@ class Assumptions:
         if electro <= 0:
             return share, how
         return 1.0 - (1.0 - share) * (1.0 - electro), f"{how}; its own Electrocute {electro:.0%} ({electro_how})"
+
+    def side_lightning_conduit(self, main_index: int, forbidden: set[str]) -> tuple[list[dict], list[dict]]:
+        """(GEM56) models.lightning_conduit_side_model for the enabled side groups holding Lightning Conduit (the main
+        skill isn't it): the boss Shocked share over the main group (shock_set_share), the lowest bolts among its
+        copies' levelStats."""
+        build = self.build
+        side = [g for g in build.groups() if g.get("enabled", True) and g["index"] != main_index and any(
+            n.get("name") == models.LIGHTNING_CONDUIT and n.get("enabled", True) and not n.get("support")
+            for n in g.get("gems") or [])]
+        if not side:
+            return [], []
+        try:
+            rows = build.call("activeSkills", levelStats=[models.LIGHTNING_CONDUIT])["skills"]
+        except Exception:  # (a stand-in build in a unit test)
+            rows = []
+        bolts = [number((r.get("levelStats") or {}).get(models.CONDUIT_BOLTS_STAT)) for r in rows
+                 if r.get("name") == models.LIGHTNING_CONDUIT]
+        share, how = self.shock_set_share(main_index, models.LIGHTNING_CONDUIT, False)
+        full = next((g for g in side if g.get("fullDPS")), side[0])
+        row = {models.IN_FULL_DPS: bool(full.get("fullDPS"))}
+        return models.lightning_conduit_side_model(min(bolts) if bolts else 0.0, share, how, row, forbidden)
 
     def other_shocks(self, main_index: int) -> tuple[float, str]:
         """(the build's other groups' Shocks a second on the boss, how) (GEM19's shock_set_share loop; GEM20 shares it with
