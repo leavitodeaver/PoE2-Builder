@@ -4159,6 +4159,49 @@ def ramp_deficit(gap: float, climb: float, fill: float, length: float | None = N
     return gap * (1 - e) / fill - climb * (1 - e * (1 + fill * u)) / (fill * fill)
 
 
+def ramp_deficit_boosted(gap: float, climb: float, fill: float, length: float | None, boost: float,
+                         seconds: float) -> float:
+    """ramp_deficit with `boost` more Rage a second for the climb's first `seconds` (Walking Calamity's buff used at the
+    fight's first moment: CALAMITY_START's note). The fill is memoryless, so the rest of the climb after `seconds` is a
+    fresh climb of what is left, weighted by the chance no fill came first."""
+    if boost <= 0 or seconds <= 0:
+        return ramp_deficit(gap, climb, fill, length)
+    fast = climb + boost
+    first = seconds if length is None else min(seconds, max(length, 0.0))
+    head = ramp_deficit(gap, fast, fill, first)
+    if gap <= fast * first or (length is not None and length <= seconds):
+        return head
+    rest = None if length is None else length - seconds
+    return head + math.exp(-fill * seconds) * ramp_deficit(gap - fast * seconds, climb, fill, rest)
+
+
+# (BANK3; BANK1 / BANK2's labelled gap, now read) Walking Calamity at the fight's start: its buff regenerates CALAMITY_REGEN
+# Rage a second while up (MECHC57), and models.glory_start already counts a use paid by the Glory CARRIED IN through the
+# boss's arrival gap (BANK2, ruling 1: the skill's 50-Glory cost where the build gains Glory at all, decaying 2 a second
+# past 15 s without a gain). The player spends that use at the boss's first targetable moment, so the opening climb runs
+# CALAMITY_REGEN faster for the buff's duration (models.GLORY_INSTANCE, 10 s; the build's Skill Effect Duration not read:
+# an UNDERCOUNT, small, as calamity_rage). Read only when the build's Walking Calamity has uses at all (stats
+# ["_calamity_up"], from its Glory) and the carried 50 survive the boss's gap (bank.fight_start with bank.GLORY; the
+# timed Glory lines not added here: the lower reading). The worst case takes Glory's harshest gap (the Raven's 5 + 44 s
+# empties 50), so it reads 0 there; the King's 7 s keeps it. Pressing it DURING the walk-in instead (Rage full on arrival,
+# part of the buff spent before the boss can be hit) is the player's other choice, not read (the at-start use keeps the
+# whole buff in the fight). Its own Glory source on the walk-in (Rage gained at maximum Rage: R58-5) is not read either.
+def calamity_start(stats: dict) -> tuple[float, str]:
+    """(seconds of Walking Calamity's buff at the opening climb, how): CALAMITY_START's note; (0, "") when not read."""
+    up = stats.get("_calamity_up") or (0.0, "")
+    if number(up[0]) <= 0:
+        return 0.0, ""
+    cost = float(models.GLORY_SKILLS["Walking Calamity"][0])
+    start = bank.fight_start(bank.GLORY, cost, (), full=cost, stats=stats)
+    seconds = float(models.GLORY_INSTANCE["Walking Calamity"])
+    if start.value + 1e-9 < cost:
+        return 0.0, (f"Walking Calamity at the fight's start: not read, {start.value:.0f} of its {cost:g} Glory left "
+                     f"at the boss ({start.how})")
+    return seconds, (f"Walking Calamity used at the boss's first targetable moment from the {cost:g} Glory carried in "
+                     f"({start.how}): its buff's {CALAMITY_REGEN:g} Rage/s for the first {seconds:g} s of the climb "
+                     "(LOW-MEDIUM)")
+
+
 def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
     """RAGE_RAMP's note: the held count less the climbs' Rage-seconds below the maximum over the on-field fight, the
     without-fill figure in the basis; `found` unchanged when off or not a steady build."""
@@ -4194,11 +4237,21 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
                 climbs.append((gap, None, count, f"{count:.2f} x after a {t:g} s break ({source}; "
                                                  f"{back:.1f} kept or pressed back: {bank.timed_text(found_bank['timed'])}"
                                                  + (f", {found_bank['press_how']}" if found_bank["press"] > 0 else "") + ")"))
-    lost = sum(n * ramp_deficit(gap, climb, lam, length) for gap, length, n, _ in climbs)
-    plain = sum(n * ramp_deficit(gap, climb, 0.0, length) for gap, length, n, _ in climbs)
+    boost_s, boost_how = calamity_start(stats)  # (BANK3: CALAMITY_START's note; the opening climb only)
+
+    def deficit(i: int, gap: float, fill: float, length: float | None) -> float:
+        if i == 0 and boost_s > 0:
+            return ramp_deficit_boosted(gap, climb, fill, length, CALAMITY_REGEN, boost_s)
+        return ramp_deficit(gap, climb, fill, length)
+
+    lost = sum(n * deficit(i, gap, lam, length) for i, (gap, length, n, _) in enumerate(climbs))
+    plain = sum(n * deficit(i, gap, 0.0, length) for i, (gap, length, n, _) in enumerate(climbs))
     held = max(0.0, most - lost / fight)
     how = (f"; the climbs to it ({', '.join(w for *_, w in climbs)}) at {climb:.2f} Rage/s: {held:.1f} held over the "
            f"{fight:.1f} s on the field (RAGE_RAMP, MEDIUM; the maximum all fight is the row)")
+    if boost_how:
+        without = max(0.0, most - sum(n * ramp_deficit(g, climb, lam, ln) for g, ln, n, _ in climbs) / fight)
+        how += f"; {boost_how}" + (f": without it {without:.1f} held" if boost_s > 0 else "")
     if lam > 0:
         how += (f"; Sudden Infuriation's fills ({chance:.0%} of {own:.2f} own-hit gains a second) end each climb early: "
                 f"without them {max(0.0, most - plain / fight):.1f} held")
@@ -4220,8 +4273,8 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
 # - presses at the boss's first targetable moment: one Raging Cry / Berserker warcry use (stats["_raging_cry"]: its Rage a
 #   use at the boss's Power, a unique 20) and "Gain N Rage when you use a Life Flask" (Blood of Rage; a Life flask drunk at
 #   the boss's arrival: the user's 29 Nov ruling, a flask drunk anyway for recovery is not a button).
-# Not read (GAPS, labelled): Walking Calamity's regeneration (on only while the skill is up, which needs Glory spent: not
-# at the start unless Glory is carried in); "When you lose Temporal Chains you gain maximum Rage" (how a player times it at
+# Not read (GAPS, labelled): Walking Calamity's regeneration IN the arrival gap (BANK3: its use from carried-in Glory is
+# read at the boss's first targetable moment instead, as the opening climb's boost: CALAMITY_START's note); "When you lose Temporal Chains you gain maximum Rage" (how a player times it at
 # the start UNVERIFIED, R75-1); "Gain X Rage after spending 200 Mana" spent casting at nothing on the walk-in (a press
 # strategy not offered yet); the bear's Rampage start gain (a gain of the main skill's use, the climb itself). Ngamahu's
 # Chosen fills on the boss's fire hit (R73-3): never before it.
