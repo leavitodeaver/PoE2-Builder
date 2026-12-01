@@ -9809,7 +9809,7 @@ def cooldown_skills_share(skill: Skill, stats: dict, main: Skill | None = None, 
     count = 1 + sum(others.values())
     held = 1 + sum(steady.values())
     if fight is not None and abs(count - held) > 1e-6:
-        fight["moved"] = True  # (fight_ramp.steady_rows: the play guide's steady row recalculates)
+        fight["recent_moved"] = True  # (fight_ramp.steady_rows, through build.recent_fight_moved: RAMP5)
     parts = [f"{n} {v:.0%}" for n, v in sorted(others.items())]
     why = (f"{count:.2f} different Skills with a Cooldown used in the last {UHTRED_WINDOW:g} s: {skill.name} itself"
            + (f", and {', '.join(parts)} of the " + ("real fight, on the press model's timeline" if real_how else "time")
@@ -27891,9 +27891,37 @@ def corpses_consumed(consumers: list[tuple[str, float]], supply: float, supply_h
 DIFFERENT_WINDOW = 8.0
 
 
-def different_skills_counts(skills: list[Skill], main: Skill | None, persistent: set[str]
+# (RAMP5, RAMP4's (5) 2: an OVERCOUNT on short fights) a cooldown skill counted per 8 s was held as used within 8 s from
+# the fight's first second; in the real fight it counts from its first use on family 10's timeline (fight_ramp.
+# cooldown_recent_count: the share of the fight within 8 s of one of its uses), for a skill that timeline knows (a row
+# with a cooldown in the press model's rates); the main skill and a skill it doesn't know keep 1 (said). The count is a
+# fight mean, so it reaches the bridge x UNIT (passive_models.different_skills_model's lines divide by it). The 'Cast
+# Recently' count (Multiplier:NonInstantSpellCastRecently, Rapid Casting III / the Kurgal suffix) is a PoB multiplier PoB
+# floors (ModStore.lua EvalMod's m_floor), so it keeps the steady whole count: a GAP, an OVERCOUNT on short fights where
+# a spell's first use comes late (labelled in its note).
+def different_counts_real(skills: list[Skill], names: list[str], window: float, fight: dict | None,
+                          main: Skill | None) -> tuple[float, list[str]]:
+    """(the real fight's mean count of `names` used within `window` s, words) (RAMP5; the note above)."""
+    from builder.search import fight_ramp  # noqa: PLC0415
+
+    total, words = 0.0, []
+    for name in names:
+        s = next((k for k in skills if k.name == name), None)
+        every = number(s.cooldown) / (s.cooldown_recovery or 1.0) if s is not None and s.cooldown else 0.0
+        real = (fight_ramp.cooldown_recent_count(fight, name, every, window)
+                if every > 0 and not (main is not None and name == main.name) else None)
+        if real is None:
+            total += 1.0
+            continue
+        total += real[1]
+        words.append(f"{name}: {real[2]}")
+    return total, words
+
+
+def different_skills_counts(skills: list[Skill], main: Skill | None, persistent: set[str], fight: dict | None = None
                             ) -> tuple[list[dict], list[dict]]:
-    """The different Non-Instant Spells and Attacks the build uses per 8 s, as model inputs (see above)."""
+    """The different Non-Instant Spells and Attacks the build uses per 8 s, as model inputs (see above). `fight`: family
+    10's real-fight context (fight_ramp.recent_fight), None for the steady counts."""
     def used(s: Skill, window: float = DIFFERENT_WINDOW) -> bool:
         if s.triggered or s.name in persistent or (s.cast_time or 0.0) <= 0 or cast_by_totem(skills, s):
             return False
@@ -27902,24 +27930,32 @@ def different_skills_counts(skills: list[Skill], main: Skill | None, persistent:
         cooldown = number(s.cooldown) / (s.cooldown_recovery or 1.0)
         return cooldown <= window
 
-    counts = {}
+    counts, real = {}, {}
     for kind, test in (("Spells", lambda s: s.spell), ("Attacks", lambda s: s.attack and not s.spell)):
         counts[kind] = sorted({s.name for s in skills if test(s) and used(s)})
-    mods = [derived("DifferentNonInstantSpells8s", "", len(counts["Spells"])),
-            derived("DifferentNonInstantAttacks8s", "", len(counts["Attacks"]))]
+        real[kind] = different_counts_real(skills, counts[kind], DIFFERENT_WINDOW, fight, main)
+    mods = [derived("DifferentNonInstantSpells8s", "", real["Spells"][0] * UNIT),
+            derived("DifferentNonInstantAttacks8s", "", real["Attacks"][0] * UNIT)]
     recent = sorted({s.name for s in skills if s.spell and used(s, RECENTLY)})
     if recent:
         mods.append(raw_mod("Multiplier:NonInstantSpellCastRecently", "BASE", len(recent)))
-    notes = [{"label": f"Different Non-Instant {kind} used per {DIFFERENT_WINDOW:g} s", "value": len(names),
+    notes = [{"label": f"Different Non-Instant {kind} used per {DIFFERENT_WINDOW:g} s",
+              "value": len(names) if abs(real[kind][0] - len(names)) < 1e-6 else round(real[kind][0], 2),
               "basis": (", ".join(names) if names else "none") + ": the main skill and every other non-instant one the "
                        f"build has whose cooldown lets you use it once per {DIFFERENT_WINDOW:g} s (a play strategy: use each "
                        "that often; with only the main skill: 1). Triggered, Persistent, totem and instant skills not "
-                       "counted (\"Triggering a Skill does not count as using it\": the game's Trigger definition)",
+                       "counted (\"Triggering a Skill does not count as using it\": the game's Trigger definition)"
+                       + (f". In the real fight each counts from its first use: {'; '.join(real[kind][1])}: "
+                          f"{real[kind][0]:.2f} on average (held from the first second: {len(names)}, the sustained "
+                          "row)" if abs(real[kind][0] - len(names)) >= 1e-6 else ""),
               "confidence": "MEDIUM"} for kind, names in counts.items() if names]
     if recent:
         notes.append({"label": f"Different Non-Instant Spells Cast Recently ({RECENTLY:g} s)", "value": len(recent),
                       "basis": ", ".join(recent) + f": the same play, over Recently ({RECENTLY:g} s), for Rapid Casting III "
-                               "and the Kurgal wand suffix (\"... you've Cast Recently\")", "confidence": "MEDIUM"})
+                               "and the Kurgal wand suffix (\"... you've Cast Recently\")"
+                               + ("; held from the first second even in the real fight (PoB floors this count, so no "
+                                  "fight mean can be handed: an OVERCOUNT on a short fight where a spell's first use "
+                                  "comes late, a GAP)" if fight else ""), "confidence": "MEDIUM"})
     return mods, notes
 
 
@@ -27935,9 +27971,10 @@ DIFFERENT_SPELL_SPEED = re.compile(r"^(\d+(?:\.\d+)?)% increased cast speed for 
                                    r"last eight seconds$", re.I)
 
 
-def different_spells_cast_speed(texts: list[str], skills: list[Skill], main: Skill | None, persistent: set[str]
-                                ) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for the "Cast Speed for each different Spell you've Cast in the last eight seconds" lines."""
+def different_spells_cast_speed(texts: list[str], skills: list[Skill], main: Skill | None, persistent: set[str],
+                                fight: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the "Cast Speed for each different Spell you've Cast in the last eight seconds" lines. `fight`
+    (RAMP5): family 10's real-fight context, each cooldown Spell counted from its first use (different_counts_real)."""
     pct = sum(float(m.group(1)) for m in (DIFFERENT_SPELL_SPEED.match(t.strip()) for t in texts) if m)
     if pct <= 0:
         return [], []
@@ -27950,16 +27987,22 @@ def different_spells_cast_speed(texts: list[str], skills: list[Skill], main: Ski
         return number(s.cooldown) / (s.cooldown_recovery or 1.0) <= DIFFERENT_WINDOW
 
     names = sorted({s.name for s in skills if cast(s)})
-    note = {"label": f"Cast Speed per different Spell cast in the last {DIFFERENT_WINDOW:g} s", "value": len(names),
+    mean, words = different_counts_real(skills, names, DIFFERENT_WINDOW, fight, main)
+    moved = abs(mean - len(names)) >= 1e-6
+    note = {"label": f"Cast Speed per different Spell cast in the last {DIFFERENT_WINDOW:g} s",
+            "value": round(mean, 2) if moved else len(names),
             "basis": (f"{pct:g}% increased Cast Speed for each ({', '.join(names) if names else 'none'}): "
-                      f"+{pct * len(names):g}%. The main skill and every other Spell of the build whose cooldown lets you "
+                      f"+{pct * mean:.4g}%. The main skill and every other Spell of the build whose cooldown lets you "
                       f"cast it once per {DIFFERENT_WINDOW:g} s, instant ones included (the line says any Spell); "
                       "triggered, Persistent and totem skills not counted. PoB parses the line only in part, so it "
-                      "applied nothing before"),
+                      "applied nothing before"
+                      + (f". In the real fight each counts from its first use: {'; '.join(words)}: {mean:.2f} on "
+                         f"average (held from the first second: {len(names)}, +{pct * len(names):g}%, the sustained "
+                         "row)" if moved else "")),
             "confidence": "MEDIUM",
-            "play": (f"Cast each of your Spells at least once every {DIFFERENT_WINDOW:g} s: with it +{pct * len(names):g}% "
+            "play": (f"Cast each of your Spells at least once every {DIFFERENT_WINDOW:g} s: with it +{pct * mean:.4g}% "
                      f"Cast Speed ({len(names)} Spells); with only the main skill +{pct if main is not None and main.spell else 0:g}%.")}
-    return ([line("1% increased Cast Speed", pct * len(names))] if names else []), [note]
+    return ([line("1% increased Cast Speed", pct * mean)] if names else []), [note]
 
 
 # Unstable Bond (MECHB44; routed from MECH91, the minion-death side of Volatility; an UNDERCOUNT: PoB reads no Volatility,

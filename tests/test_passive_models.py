@@ -155,8 +155,8 @@ def test_emboldening_casts_and_enhancing_attacks_read_the_counts():
     assert translate(emboldening)[1] == ["flag:EmboldeningCasts"] and model_entry(enhancing).raw["model"] == "different_skills"
     mods, notes = pm.different_skills_model(Inputs(flags={"EmboldeningCasts", "EnhancingAttacks"}), [emboldening, enhancing])
     assert [(m["line"], m["scale"], m["per"]) for m in mods] == [
-        ("1% increased Attack Damage", 12.0, "DifferentNonInstantSpells8s"),
-        ("1% increased Spell Damage", 12.0, "DifferentNonInstantAttacks8s")]
+        ("1% increased Attack Damage", 12.0 / UNIT, "DifferentNonInstantSpells8s"),  # (RAMP5: the count comes x UNIT)
+        ("1% increased Spell Damage", 12.0 / UNIT, "DifferentNonInstantAttacks8s")]
     assert [n["value"] for n in notes] == ["12% x the count"] * 2  # (MECHB4's count is on main: no "0 until" label)
     assert all("until" not in n["basis"] for n in notes)
     assert pm.different_skills_model(Inputs(), [emboldening]) == ([], [])

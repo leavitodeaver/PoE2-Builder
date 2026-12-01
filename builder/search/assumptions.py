@@ -2353,11 +2353,22 @@ def warcries_used_recently(build: Build) -> tuple[float, str, float]:
         return 0.0, "no Warcry in the build's enabled groups: 0", 0.0
     each: dict[str, tuple[float, str]] = {}
     roar = 0.0
+    fight = fight_ramp.recent_fight(build)  # (RAMP5: family 10's timeline in the real fight)
     for rate in build.call("useRates", indices=sorted(found))["rates"]:
         names = found.get(rate.get("index"))
         if not names:
             continue
         uses, why, low = conditions_mod.skill_use_rate({**rate, "repeats": 1}, models.press_choices(build))
+        # (RAMP5, an OVERCOUNT on short fights: 4 s x its rate counted its uses Recently from the first second; in the
+        # real fight, the mean count of its uses in the last 4 s from its first use on family 10's timeline, for a
+        # Warcry (or Ferocious Roar) that timeline knows; as a rate a second (the count / 4 s) so the sums below hold)
+        real = fight_ramp.cooldown_recent_count(fight, str(rate.get("name") or ""), 1.0 / uses,
+                                                conditions_mod.RECENTLY) if uses > 0 else None
+        if real is not None and abs(real[0] - conditions_mod.RECENTLY * uses) > 1e-6:
+            build.recent_fight_moved = True
+            why = (f"{why}, in the real fight {real[2]} (held steady from the first second: "
+                   f"{conditions_mod.RECENTLY * uses:.2f}, the sustained row)")
+            uses = real[0] / conditions_mod.RECENTLY
         if FEROCIOUS_ROAR in names:
             others = [n for n in names if n != FEROCIOUS_ROAR]
             key = f"{FEROCIOUS_ROAR} (group {rate.get('index')})"
@@ -4816,6 +4827,7 @@ class Assumptions:
         build.conduit_side = {}  # (MECHC85: a side Lightning Conduit's hits a use, side_lightning_conduit below)
         build.main_hits_per_use = None  # (MECH99: its hits a use, models.HIT_CUT_PER_USE; set by hit_cut below)
         build.main_uses_raise = None  # (MECH100: more uses a second, models.USES_RAISE; set by hit_cut below)
+        build.recent_fight_moved = False  # (RAMP5: set by a 'used Recently' reader whose real-fight reading moved)
         group = build.main_group()
         name = self.main_skill()
         found = [models.Skill.of(s) for s in skills if not s["disabled"]]
@@ -5118,11 +5130,13 @@ class Assumptions:
                       models.BURGEON_LEVELS: burgeon_levels(build, found),
                       models.VOLT_WALK: volt_walk(build, found, main),  # (GEM55: walking while using the main skill)
                       models.PRESS_CHOICES_KEY: models.press_choices(build),  # (GEM55: Retreat's melee presses)
-                      "_fight": getattr(build, "press_fight_ctx", None)}  # (RAMP4: cooldown_skills_share's real fight)
+                      "_fight": fight_ramp.recent_fight(build)}  # (RAMP4: cooldown_skills_share's real fight; RAMP5: none under the steady row's hold)
         stat_mods, stat_notes = models.gem_stat_model(found, set(build.ctx.request.forbid_ledger_entries), stat_stats, main,
                                                       self.mods, build.call("getConfig")["input"], side_groups,
                                                       [e["text"] for e in source_lines],  # (GEM11: Salvo's Seal lines)
                                                       enemy_level(build))  # (GEM13: Frost Bomb's level cap)
+        if (stat_stats.get("_fight") or {}).pop("recent_moved", False):  # (RAMP5: Uhtred's real-fight count moved)
+            build.recent_fight_moved = True
         stat_mods, stat_notes = self.frost_bomb_spot(found, main, stat_mods, stat_notes, forbidden)  # (GEM48)
         stat_mods = stat_mods + models.cry_stage_floor(stat_mods, forbidden)  # (GEM17: PoB's stages box reads 10)
         stat_notes = stat_notes + sacrifice_life(build, found, main, stats)[1]  # (GEM30: Life Sacrificed on use)
@@ -6714,11 +6728,14 @@ class Assumptions:
                                                                      models.number(stats.get("Speed")))  # (R33-13)
                 hand_mods, hand_notes = hand_mods + power_mods, hand_notes + power_notes
         persistent = {s.name for s in found if "Persistent" in (skill_types_of(build.ctx, s.name))}  # (SEARCH40: skill_types)
-        diff_mods, diff_notes = models.different_skills_counts(found, main, persistent)  # (MECH-B: different skills per 8 s)
+        recent = fight_ramp.recent_fight(build)  # (RAMP5: each cooldown skill counted from its first use in the real fight)
+        diff_mods, diff_notes = models.different_skills_counts(found, main, persistent, recent)  # (MECH-B: different skills per 8 s)
         hand_mods, hand_notes = hand_mods + diff_mods, hand_notes + diff_notes
         cascade_mods, cascade_notes = models.different_spells_cast_speed(  # (MECHB44: Casting Cascade / Effervescent)
-            [e["text"] for e in source_lines], found, main, persistent)
+            [e["text"] for e in source_lines], found, main, persistent, recent)
         hand_mods, hand_notes = hand_mods + cascade_mods, hand_notes + cascade_notes
+        if any("In the real fight each counts" in str(n.get("basis")) for n in diff_notes + cascade_notes):
+            build.recent_fight_moved = True  # (RAMP5: fight_ramp.steady_rows recalculates the steady row)
         ammo_mods, ammo_notes = models.ammo_grenade_counts(  # (MECHB43: Full Salvo / Demolitionist, PoB 0)
             found, main, persistent, lambda name: skill_types_of(build.ctx, name),  # (SEARCH40: skill_types)
             [e["text"] for e in source_lines])
@@ -8117,7 +8134,8 @@ class Assumptions:
         build.objective.whole_scales, build.objective.cull_scale = {}, 1.0
         build.orb_presses = {}  # (MECHB29, for MECH-C's orb_remnants: {skill: (Orbs a second, how)}, set below)
         build.press_fight_moved = False  # (RAMP3, fight_ramp family 10: set below where a press's real-fight rate moved)
-        build.press_fight_ctx = None  # (RAMP4: family 10's fight context, its first uses, for the 'used Recently' readers)
+        if not getattr(build, "press_fight_hold", False):  # (RAMP5: the steady row's pass keeps the real context for the pass after it)
+            build.press_fight_ctx = None  # (RAMP4: family 10's fight context, its first uses, for the 'used Recently' readers)
         build.orb_bolts = None  # (MECHC44: a side Orb's bolts a second for the on-hit charge lines, set below)
         build.orb_bolt_groups = {}  # (MECHB58: {group: its bolts a second}, models.side_orb_hits)
         build.press_actives = {}  # (MECHB87: {group: the active skill rated below}, rated_rows)
@@ -8220,7 +8238,8 @@ class Assumptions:
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight)
         build.press_fight_moved = bool(fight and fight.get("moved"))  # (RAMP3: fight_ramp.steady_rows' press row)
-        build.press_fight_ctx = fight  # (RAMP4, ruling 3: models.cooldown_skills_share / own_reload_share read it)
+        if not getattr(build, "press_fight_hold", False):  # (RAMP5: kept through the steady row's pass; fight_ramp.recent_fight)
+            build.press_fight_ctx = fight  # (RAMP4, ruling 3: models.cooldown_skills_share / own_reload_share read it)
         side = {g["index"] for g in groups["groups"] if g["index"] in pressed and g["index"] != main
                 and any(x["enabled"] and not x["support"] and x["name"] == models.UNTETHER for x in g["gems"])}
         if side:  # (MECHB35: a side Untether also fills from the other pressed skills, at their pressed rates: one more pass)
@@ -12993,14 +13012,25 @@ class Assumptions:
         if not found:
             return 0.0, "no Warcry in the build's enabled groups: 0"
         shares: dict[str, tuple[float, str]] = {}
+        fight = fight_ramp.recent_fight(self.build)  # (RAMP5: family 10's timeline in the real fight)
         for rate in self.build.call("useRates", indices=sorted(found))["rates"]:
             name = found.get(rate.get("index"))
             if name is None:
                 continue
             each, why, low = conditions_mod.skill_use_rate(rate)
             share = min(1.0, conditions_mod.RECENTLY * each)
+            how = f"{name} on {why}: used Recently {share:.0%} of the fight" + (" (LOW)" if low else "")
+            # (RAMP5, an OVERCOUNT on short fights: the steady share held it used Recently from the first second; in the
+            # real fight it counts from its first use on family 10's timeline, for a Warcry that timeline knows)
+            real = fight_ramp.cooldown_recent_count(fight, str(rate.get("name") or name), 1.0 / each,
+                                                    conditions_mod.RECENTLY) if each > 0 else None
+            if real is not None and abs(real[1] - share) > 1e-6:
+                self.build.recent_fight_moved = True
+                how = (f"{name} on {why}: {real[2]} (held steady from the first second: {share:.0%}, the sustained row)"
+                       + (" (LOW)" if low else ""))
+                share = real[1]
             if share >= shares.get(name, (-1.0, ""))[0]:  # (the same Warcry twice is one "different" Warcry)
-                shares[name] = (share, f"{name} on {why}: used Recently {share:.0%} of the fight" + (" (LOW)" if low else ""))
+                shares[name] = (share, how)
         return sum(s for s, _ in shares.values()), "; ".join(h for _, h in shares.values()) or "no use rate: 0"
 
     def mana_missing_tens(self) -> tuple[float, str]:
@@ -14214,11 +14244,11 @@ class Assumptions:
         # (RAMP4, the manager's ruling 3: on family 10's timeline in the real fight, from its first use: cast during the
         # arrival gap if it needs no target, else ready and used one use time in; fight_ramp.cooldown_recent_share)
 
-        real = fight_ramp.cooldown_recent_share(getattr(self.build, "press_fight_ctx", None), models.EMERGENCY_RELOAD,
+        real = fight_ramp.cooldown_recent_share(fight_ramp.recent_fight(self.build), models.EMERGENCY_RELOAD,
                                                 cooldown, models.RECENTLY)
         steady = min(1.0, models.RECENTLY / cooldown)
         if real is not None and abs(real[0] - steady) > 1e-6:
-            self.build.press_fight_ctx["moved"] = True  # (fight_ramp.steady_rows: the steady row recalculates)
+            self.build.recent_fight_moved = True  # (fight_ramp.steady_rows: the steady row recalculates; RAMP5)
             return real[0], (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, {models.RECENTLY:g} s after "
                              f"each: {real[1]} (held steady: {steady:.0%}, the sustained row)")
         return steady, (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, {models.RECENTLY:g} s after each")

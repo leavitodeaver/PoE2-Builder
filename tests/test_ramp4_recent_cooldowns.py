@@ -45,7 +45,7 @@ def test_uhtred_main_reads_the_real_fight_and_marks_the_steady_row():
     fight = {"seconds": 2.0, "first": {"Infernal Cry": (1.0, 8.0), "Frost Wall": (0.5, 16.0)}}
     real, why, _ = models.cooldown_skills_share(main, {"_skills": [main, cry, wall], "_fight": fight}, main)
     assert real == pytest.approx(1 + 0.5 + 0.75)  # (a 2 s fight: the cry up from 1.0 s, the wall from 0.5 s)
-    assert fight["moved"] is True and "real fight" in why and "2.50" in why
+    assert fight["recent_moved"] is True and "real fight" in why and "2.50" in why  # (RAMP5: read by Assumptions)
     long = {"seconds": 1800.0, "first": {"Infernal Cry": (1.0, 8.0), "Frost Wall": (0.5, 16.0)}}
     assert models.cooldown_skills_share(main, {"_skills": [main, cry, wall], "_fight": long}, main)[0] == pytest.approx(
         2.5, abs=0.002)  # (a long fight: the steady count)
@@ -79,4 +79,4 @@ def test_emergency_reload_reads_the_same_timeline():
     fight = {"seconds": 3.0, "first": {models.EMERGENCY_RELOAD: (0.0, 8.0)}}  # (cast during the arrival gap)
     a.build = _Build(fight)
     share, how = a.own_reload_share(found)
-    assert share == pytest.approx(1.0) and fight["moved"] and "sustained row" in how
+    assert share == pytest.approx(1.0) and a.build.recent_fight_moved and "sustained row" in how  # (RAMP5)

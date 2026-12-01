@@ -628,6 +628,7 @@ def steady_rows(search, headline: float) -> list[dict]:
         "the real fight: the main skill's uses")
     presses = bool(getattr(getattr(search, "build", None), "press_fight_moved", False)  # (RAMP3, family 10)
                    or ((getattr(getattr(search, "build", None), "press_fight_ctx", None) or {}).get("moved"))  # (RAMP4)
+                   or getattr(getattr(search, "build", None), "recent_fight_moved", False)  # (RAMP5: the Recently readers)
                    or getattr(getattr(search, "build", None), "cooldown_fight_moved", False))  # (RAMP4, family 12)
     cries_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
         "the real fight: warcries ready at the start")  # (RAMP3, family 11: WARCRY_KEY)
@@ -1435,6 +1436,59 @@ def cooldown_recent_share(fight: dict | None, name: str, every: float, window: f
     share = hits / len(at)
     return share, (f"first used {first:.2f} s into the real fight ({seconds:.2f} s), then each {every:.2f} s: within "
                    f"{window:g} s at {share:.0%} of the supported skill's {len(at)} use(s) (pressed before its first)")
+
+
+# (RAMP5, RAMP4's (5) 2: the other steady 'used in the last N s' readers, an OVERCOUNT on short fights) Assumptions.
+# warcries_recently (Escalation's 'different Warcries used Recently'), warcries_used_recently (Deafening Cries' 'each
+# time you've Warcried Recently') and models' 'Different Non-Instant Spells / Attacks used per 8 s' (Emboldening Casts,
+# Enhancing Attacks, Casting Cascade / Effervescent) held every cooldown skill at its steady share from the first second;
+# in the real fight a cooldown skill is first used where family 10's timeline puts it (fight["first"]). They read it
+# here, ONLY for a skill the timeline knows (a row with a cooldown in the press model's rates): a skill it doesn't know
+# keeps its steady reading (said in the words). The context is read through recent_fight(build): None while the play
+# guide's steady row holds the presses (fight_ramp.steady_rows' press_fight_hold), so that row reads the steady
+# shares (before, a reader running before rate_presses in the same pass read the previous pass's real context there:
+# Uhtred's, Emergency Reload's). A reader that moves a number sets build.recent_fight_moved (reset each pass in
+# Assumptions.models), which steady_rows reads: a flag on the context itself was lost when rate_presses replaced it.
+def recent_fight(build) -> dict | None:
+    """Family 10's fight context for the 'used Recently' readers (build.press_fight_ctx), None under the steady row's
+    hold or without one."""
+    if build is None or getattr(build, "press_fight_hold", False):
+        return None
+    fight = getattr(build, "press_fight_ctx", None)
+    return fight if isinstance(fight, dict) and float(fight.get("seconds") or 0.0) > 0 else None
+
+
+def periodic_count_mean(rate: float, window: float, seconds: float, first: float = 0.0) -> float:
+    """The mean over [0, seconds] of how many of a periodic source's uses (first at `first`, then `rate` a second, each
+    one landing) fall within the last `window` s: each use counts for min(window, seconds - its time). Steady: window x
+    rate."""
+    if seconds <= 0 or rate <= 0 or window <= 0:
+        return 0.0
+    period = 1.0 / rate
+    total, t = 0.0, max(first, 0.0)
+    while t < seconds - 1e-12:
+        total += min(window, seconds - t)
+        t += period
+    return total / seconds
+
+
+def cooldown_recent_count(fight: dict | None, name: str, every: float, window: float
+                          ) -> tuple[float, float, str] | None:
+    """(RAMP5) (the real fight's mean count of `name`'s uses within the last `window` s, the same as a cover share
+    (at most 1), words) on family 10's timeline, for a skill the timeline knows (fight["first"]); None otherwise (the
+    steady reading stands)."""
+    if not fight or every <= 0 or window <= 0:
+        return None
+    seconds = float(fight.get("seconds") or 0.0)
+    known = (fight.get("first") or {}).get(name)
+    if seconds <= 0 or not known:
+        return None
+    first = float(known[0])
+    count = periodic_count_mean(1.0 / every, window, seconds, first)
+    share = periodic_cover_mean(1.0 / every, window, seconds, first)
+    return count, share, (f"first used {first:.2f} s into the real fight ({seconds:.2f} s), then each {every:.2f} s: "
+                          f"{count:.2f} uses within {window:g} s on average, within {window:g} s of a use {share:.0%} "
+                          f"of it")
 
 
 def ready_uses(first: float, rate: float, seconds: float, whole: bool = True) -> float:

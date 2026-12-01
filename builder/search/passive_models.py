@@ -303,7 +303,8 @@ def different_skills_model(inputs: Inputs, texts: list[str]) -> tuple[list[dict]
         each = sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
         if each <= 0:
             continue
-        mods.append(line(text, each, when=[{"var": flag}], per=count))
+        # (RAMP5: the count is a real-fight mean x models.UNIT: models.different_skills_counts)
+        mods.append(line(text, each / UNIT, when=[{"var": flag}], per=count))
         notes.append({
             "label": f"{'Emboldening Casts' if flag == 'EmboldeningCasts' else 'Enhancing Attacks'}: "
                      f"{each:g}% per {what[10:]} used in 8 s",
