@@ -1,0 +1,28 @@
+# GEM58 (1 Dec 2026): gem stats a GEM58 model now reads.
+
+- id: model-gem58-voltaic-barrier-wall
+  title: "Voltaic Barrier: its wall Hits the boss every 250 ms while the boss stays in it (PoB: one hit a use, an UNDERCOUNT)"
+  kind: model
+  model: voltaic_wall
+  stats: ["voltaic_barrier_damage_interval_ms"]
+  skill: [Voltaic Barrier]
+  confidence: LOW
+  notes: >-
+    models.voltaic_wall_model + assumptions.voltaic_wall (GEM58). The game (26650308, ActiveSkills voltaic_barrier):
+    "a wall of electricity between them, damaging and Electrocuting enemies caught between them";
+    voltaic_barrier_damage_interval_ms 250 ("Wall Hits enemies every {0} seconds"), base_skill_effect_duration 6 s,
+    voltaic_barrier_active_actions_limit 1. PoB scores one hit a use (castTime 1 at attack speed). Hits a use = the time
+    a wall stands (its duration, or the time to the next use: a new wall replaces it) / 0.25 s x the share of it the
+    boss stays in it (bosses.stay_share, a thin wall), placed on the boss as Flame Wall (the same targeting data). The
+    main skill: a DPS MORE (hit_cut); a side group the score counts: its Full DPS entry's scale. Whether a boss that
+    STAYS between the pylons is hit every 250 ms or only on crossing: UNVERIFIED (RESEARCH78 asked); the crossing-only
+    row is PoB's one hit a use. Kaom's Madness's extra Fissures each a wall on the boss: a row (UNVERIFIED). The extra
+    hits' Electrocute is MECH-A's (only the damage is scaled here). The interval is fixed (checked: every Stats id with
+    voltaic_barrier, or wall with interval / damage_frequency, over every 26650308 table's stat columns: only the skill's
+    own stat sets; PoB src: no reader).
+  sources: ["builder/search/models.py (voltaic_wall_model)", "builder/search/assumptions.py (voltaic_wall)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (VoltaicBarrierPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/voltaic_barrier.lua",
+            "https://poe2db.tw/us/Voltaic_Barrier"]
+  test_in_game: "Raise Voltaic Barrier on a boss that stands still: count the wall's hits (every 0.25 s, or once?)."
+  status: proposed

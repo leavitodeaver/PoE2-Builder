@@ -3391,6 +3391,72 @@ def voltaic_beams(build: Build, main: models.Skill | None, cut=None) -> tuple[fl
     return models.voltaic_beams_model(hits, bool(row.get("projectile")), uptime, beam, main.name, how, pob)
 
 
+def voltaic_wall(build: Build, main: models.Skill | None, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Voltaic Barrier's wall hits (GEM58's models.voltaic_wall_model): every enabled group holding
+    Voltaic Barrier that the score counts (the main group; a group in Full DPS while the score reads it, or pressed):
+    their uses a second (PoB's speed x the press model's scale x the Runic Ward share paid, build.ward_sustain as last
+    set), the wall's duration (useRates) and hit interval (its level stats), the boss's stay (bosses.stay_share), the
+    supports' extra Fissures (a row). The main skill: a DPS MORE (its hits a second raised, hit_cut); a side group: its
+    Full DPS entry's scale (Objective.entry_scales, x the factor)."""
+    from builder.search import bosses
+    groups = [g for g in build.groups() if g["enabled"]
+              and any(s["name"] == models.VOLTAIC_BARRIER for s in g.get("skills") or [])]
+    if not groups:
+        return [], []
+    press = getattr(build.objective, "press_scales", None) or {}
+    full = bool(getattr(build.objective, "full", False))
+    ward = getattr(build, "ward_sustain", None) or {}
+    planned, paid, _ = ward.get(models.VOLTAIC_BARRIER, (0.0, 0.0, 0.0))
+    ward_share = min(max(models.number(paid) / models.number(planned), 0.0), 1.0) if models.number(planned) > 0 else 1.0
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group else None
+    is_main = main is not None and main.name == models.VOLTAIC_BARRIER
+    uses, hit, duration, parts, counted = 0.0, 0.0, 0.0, [], []
+    for group in groups:
+        n = next(i for i, s in enumerate(group.get("skills") or [], 1) if s["name"] == models.VOLTAIC_BARRIER)
+        own_main = is_main and group["index"] == main_index
+        pressed = models.VOLTAIC_BARRIER in press
+        if not (own_main or (group.get("fullDPS") and full) or pressed):
+            continue
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+        speed = models.number(stats.get("Speed")) if own_main else models.number(row.get("speed"))
+        # (a pressed group's press scale already carries the Ward share: ward_paid scales press_scales in place)
+        rate = speed * (models.number(press.get(models.VOLTAIC_BARRIER, 1.0)) if pressed and not own_main
+                        else ward_share)
+        if rate <= 0:
+            continue
+        uses += rate
+        own_speed = models.number(row.get("speed"))
+        hit = hit or (models.number(row.get("TotalDPS")) / own_speed if own_speed > 0 else 0.0)
+        duration = duration or models.number(row.get("duration"))
+        counted.append(group)
+        parts.append(f"{rate:.3f}" + (" (main, PoB's Speed)" if own_main else " (the press model's)" if pressed
+                                      else " (PoB's, in Full DPS)"))
+    if uses <= 0 or not counted:
+        return [], []
+    got = next((x for x in build.call("activeSkills", levelStats=[models.VOLTAIC_BARRIER],
+                                      supportStats=[models.FISSURE_EXTRA_STAT])["skills"]
+                if x["name"] == models.VOLTAIC_BARRIER and not x.get("disabled")), {})
+    interval = models.number((got.get("levelStats") or {}).get("voltaic_barrier_damage_interval_ms")) / 1000
+    interval = interval or models.VOLTAIC_WALL_INTERVAL
+    fissures = models.number((got.get("supportStats") or {}).get(models.FISSURE_EXTRA_STAT))
+    duration = duration or 6.0
+    standing = min(duration, 1.0 / uses)
+    stay, stay_how = bosses.stay_share(stats, 0.0, standing)
+    stay_fixed, _ = bosses.stay_share(stats, 0.0, standing, moves="fixed")
+    how = " + ".join(parts) + (f", x {ward_share:.0%} paid by Runic Ward" if ward_share < 1 else "")
+    factor, notes = models.voltaic_wall_model(uses, duration, interval, stay, stay_fixed, stay_how, fissures, hit, how,
+                                              main=is_main)
+    if not notes or abs(factor - 1.0) <= 1e-9:
+        return [], notes
+    if is_main:
+        return [models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (factor - 1), models.VOLTAIC_BARRIER),
+                                    factor)], notes
+    scales = build.objective.entry_scales
+    scales[models.VOLTAIC_BARRIER] = scales.get(models.VOLTAIC_BARRIER, 1.0) * factor
+    return [], notes
+
+
 def _spark_count(build: Build, group: dict, position: int) -> tuple[float, float]:
     """The triggered Spark's (projectiles a trigger, their life in s) from setRates (PoB's ProjectileCount / Duration;
     0 when PoB gives none)."""
@@ -7032,6 +7098,9 @@ class Assumptions:
         hand_mods += [models.added_input("CaltropsSupport", caltrops)] if caltrops > 0 else []
         hand_notes += caltrops_notes
         beams, beam_notes = voltaic_beams(build, main, self.cut_entries)  # (GEM27: projectiles through the wall)
+        wall_mods, wall_notes = voltaic_wall(build, main, stats)  # (GEM58: the wall Hits every 250 ms while the boss
+        hand_mods, hand_notes = hand_mods + wall_mods, hand_notes + wall_notes  # stays in it; side: its entry scale)
+        hit_cut(build, wall_mods, main.name if main is not None else None)
         hand_mods += [models.added_input("VoltaicBeams", beams)] if beams > 0 else []
         hand_notes += beam_notes
         shred, shred_notes = shred_fragments(build, main, self.cut_entries)  # (GEM26: on hits vs a Frozen boss; PoB's

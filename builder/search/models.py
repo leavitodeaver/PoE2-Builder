@@ -15066,6 +15066,60 @@ def voltaic_beams_model(hits: float, projectile: bool, uptime: float, beam: floa
 VOLTAIC_BARRIER, VOLTAIC_BEAMS_ENTRY = "Voltaic Barrier", "model-gem27-voltaic-barrier-beams"
 
 
+# Voltaic Barrier's wall hits the boss every 250 ms while it stands in it (GEM58; an UNDERCOUNT: PoB scores the
+# "Voltaic Barrier" set as one hit a use, castTime 1 at attack speed, and reads no voltaic_barrier_damage_interval_ms).
+# The game (26650308): ActiveSkills voltaic_barrier "raise a pair of electrified pylons in front of you which project a
+# wall of electricity between them, damaging and Electrocuting enemies caught between them"; VoltaicBarrierPlayer
+# voltaic_barrier_damage_interval_ms 250 (voltaic_barrier.csd: "Wall Hits enemies every {0} seconds"),
+# base_skill_effect_duration 6000, voltaic_barrier_active_actions_limit 1 (one wall at a time: a new one replaces it).
+# The interval is fixed (checked: every Stats id holding voltaic_barrier, or wall with interval / damage_frequency, over
+# every 26650308 table's stat columns: only VoltaicBarrierPlayer's and its beam's own stat sets; PoB src: no reader).
+# So hits a use = the time a wall stands, min(its duration, the time to the next use), / 0.25 s, x the share of that
+# time the boss stays in it (bosses.stay_share, radius 0: a thin wall, reach the boss's hit radius; LOW). Placement:
+# the skill's targeting (ActiveSkillTargetTypes, AlternateSkillTargetingBehaviour 12) is Flame Wall's, "a wall of Fire
+# in front of you", which conditions._enemy_burning reads as placed on the boss: the same here (MEDIUM-LOW). Whether an
+# enemy that STAYS between the pylons is hit every 250 ms or only on crossing: the stat text reads as the first;
+# RESEARCH78 is asked (UNVERIFIED until it answers): the "crossing only" row is PoB's one hit a use. Ahn's Citadel
+# (wall along a fissure, 65% longer) reshapes the same wall; Kaom's Madness's extra Fissures
+# (base_number_of_additional_fissures 3) each a wall reaching the boss is UNVERIFIED (Shield Wall's R54-5, LOW-MEDIUM:
+# probably not): a row only. Fortress I / II's circle: the same reading (UNVERIFIED). The extra hits' Electrocute
+# buildup is MECH-A's (the hit readers): this scales the damage only. LOW.
+VOLTAIC_WALL_ENTRY = "model-gem58-voltaic-barrier-wall"
+VOLTAIC_WALL_INTERVAL = 0.25  # (voltaic_barrier_damage_interval_ms 250: the fallback; the build's levelStats first)
+
+
+def voltaic_wall_model(uses: float, duration: float, interval: float, stay: float, stay_fixed: float, stay_how: str,
+                       fissures: float, hit: float, how: str, main: bool = False) -> tuple[float, list[dict]]:
+    """(hits a use over PoB's one, notes) for Voltaic Barrier's wall (see above): `uses` a second (every group's, as
+    the score counts them), `duration` a wall's (s), `interval` between its hits (s), `stay` / `stay_fixed` the share
+    of a wall's life the boss stays in it (headline / every-move-that-long row), `fissures` the supports' extra
+    Fissures (a row), `hit` PoB's one hit (its TotalDPS / speed), `main` the main skill."""
+    uses, duration, interval = max(number(uses), 0.0), max(number(duration), 0.0), number(interval)
+    if uses <= 0 or duration <= 0 or interval <= 0:
+        return 1.0, []
+    standing = min(duration, 1.0 / uses)
+    each = standing / interval
+    factor = max(each * min(max(number(stay), 0.0), 1.0), AILMENT_FLOOR)
+    fixed = max(each * min(max(number(stay_fixed), 0.0), 1.0), AILMENT_FLOOR)
+    dps, up = hit * uses * factor, min(1.0, uses * duration)
+    basis = (f"PoB scored one hit a use ({uses:.3f} uses a second: {how}). The game: the wall Hits enemies caught "
+             f"between its pylons every {interval:g} s for its {duration:.3g} s, one wall at a time: {standing:.3g} s a "
+             f"wall ({up:.0%} of the fight) = {each:.1f} hits, x {stay:.0%} the boss stays in it ({stay_how}), placed "
+             f"on the boss (Flame Wall's targeting): x{factor:.2f} a use, {dps:,.1f} DPS. Whether a boss that STAYS "
+             f"between the pylons is hit every {interval:g} s or only on crossing is UNVERIFIED (RESEARCH78 asked); "
+             f"crossing only: PoB's one hit a use, {hit * uses:,.1f} DPS. Every move the mean length: x{fixed:.2f}")
+    if fissures > 0:
+        basis += (f". With {fissures:g} extra Fissure(s) (Kaom's Madness): each a wall on the boss is UNVERIFIED "
+                  f"(probably not, as Shield Wall's R54-5): upper bound x{factor * (1 + fissures):.2f}")
+    return factor, [{
+        "label": f"Voltaic Barrier: its wall Hits the boss every {interval:g} s while it stands in it*"
+                 + (" (main skill)" if main else ""),
+        "value": f"x{factor:.2f}", "confidence": "LOW", "entry": VOLTAIC_WALL_ENTRY, "basis": basis,
+        "play": (f"Raise Voltaic Barrier on the boss so it stands between the pylons: {dps:,.1f} DPS with it there "
+                 f"(x{factor:.2f} of PoB's one hit a wall); if it walks straight out: {hit * uses:,.1f}; Electrocute "
+                 f"builds from every hit.")}]
+
+
 def event_trigger_model(name: str, events: float, cap: float, blast: float, how: str, source: str,
                         pob: float = 0.0) -> tuple[float, list[dict]]:
     """(added DPS, notes) for a support's triggered skill fired on an event of `source`'s hits (see above): `events` the

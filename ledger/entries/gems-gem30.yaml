@@ -132,6 +132,9 @@
   support: true
   skill: [Delayed Gratification]
   support_stats: ['difficulty_of_meeting_conditional_requirement_+%']
+  # (GEM58: the two usage stats are reasoned into the x0.8 below, "2 uses per condition met"; listed so the coverage
+  # audit credits them to this entry. support_stats stays the bridge's sum list: the replace keys on `match` alone)
+  stats: ['conditional_skill_additional_usages_after_meeting_requirement', 'conditional_skill_additional_usages_duration_ms']
   match: '^difficulty_of_meeting_conditional_requirement_\+%$'
   replace: ['1% less Damage']
   factor: 0.1333333333
