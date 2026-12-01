@@ -15308,6 +15308,12 @@ class Conditions:
             for name, var in (("Cursed", "conditionEnemyCursed"), ("Pinned", "conditionEnemyPinned"),
                               ("HeavyStunned", "conditionEnemyHeavyStunned"))}  # (MECH124: Rupture, A45-20)
         # (MECH91: Saitha's "Bleeding you inflict on Shocked enemies is Aggravated": the Shocked share as above)
+        # (RAMP1, A45-31: the readers of these shares see the boss's ailments over the real fight, as the boxes do: each
+        # share x its box's fight mean / steady share, fight_ramp.ramp_boxes' steady_uptimes)
+        for name, var in (("Ignited", "conditionEnemyIgnited"), ("Shocked", "conditionEnemyShocked")):
+            steady_up, fight_up = (getattr(self, "steady_uptimes", None) or {}).get(var, (0.0, 0.0))
+            if steady_up > 0:
+                self.build.ailment_uptimes[name] = number(self.build.ailment_uptimes[name]) * fight_up / steady_up
         self.build.enemy_shares["Shocked"] = min(max(number(self.build.ailment_uptimes["Shocked"]), 0.0), 1.0)
         # (MECH75: the other groups' Ignites, for readers that fetch the main skill's stats afresh: assumptions.snap_stats)
         self.build.ailment_others = dict(stats.get("_ailment_others") or {})
