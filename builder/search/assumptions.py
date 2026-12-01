@@ -1794,6 +1794,36 @@ def phased_form_kept(build: Build) -> tuple[float, str]:
                          f"damage, {cleared:.0%} of it (MEDIUM)")
 
 
+def chaos_skill_uses(build: Build, main: str | None, main_uses: float) -> tuple[float, str]:
+    """(your Chaos skill uses a second, how) for Event Horizon (recovery.CHAOS_USE_LOSS's note, MECHC83): the main skill
+    at `main_uses` (its uses at its share of the fight) when it has the Chaos skill type, and every other enabled
+    non-support Chaos skill at conditions.skill_use_rate; triggered ones excluded (not a use)."""
+    gems = build.ctx.gems
+    total, parts = 0.0, []
+    if main and "Chaos" in set(skill_types_of(build.ctx, main)):
+        total += max(main_uses, 0.0)
+        parts.append(f"{main} (the main skill) {main_uses:.2f}/s")
+    try:
+        result = build.call("groups")
+        groups, index = result["groups"], result.get("mainSocketGroup")
+    except Exception:  # (a stand-in build in a unit test)
+        groups, index = [], None
+    main_index = groups[index - 1]["index"] if isinstance(index, int) and 0 < index <= len(groups) else None
+    side = {g["index"]: n["name"] for g in groups if g.get("enabled") is not False and g["index"] != main_index
+            for n in g.get("gems") or [] if n.get("enabled", True) and not (gems.get(n["name"]) or {}).get("support")
+            and "Chaos" in skill_types_of(build.ctx, n["name"])}
+    if side:
+        choices = models.press_choices(build)
+        for row in build.call("useRates", indices=sorted(side))["rates"]:
+            name = side.get(row.get("index"))
+            if name is None or row.get("triggered"):
+                continue
+            each, why, low = conditions_mod.skill_use_rate(row, choices)
+            total += each
+            parts.append(f"{name} {each:.2f}/s ({why}{'; LOW' if low else ''})")
+    return total, ("; ".join(parts) + f" = {total:.2f} Chaos skill uses/s") if parts else "no Chaos skill used: 0"
+
+
 def resisted_leech(build: Build) -> dict[str, float]:
     """{pool: leech a second PoB counts that the boss resists} (recovery.leech_resisted at enemy_level; MECHC26, H2-1),
     for the readers that sum PoB's {pool}LeechRate themselves."""
@@ -10086,6 +10116,10 @@ class Assumptions:
             casts = number(stats.get("Speed")) if spell else 0.0
             recovery.sacrifice_income(income, texts, casts, number(stats.get("EnergyShield")),
                                       f"{casts:.2f} casts/s of {main}" if spell else "the main skill isn't a Spell (0)")
+        if has(recovery.CHAOS_USE_LOSS):  # (MECHC83) Event Horizon's loss per Chaos skill use
+            chaos_uses, chaos_how = chaos_skill_uses(build, main, number(stats.get("Speed")) * main_share)
+            recovery.chaos_use_loss_income(income, texts, number(stats.get("Life")),
+                                           number(stats.get("EnergyShield")), chaos_uses, chaos_how)
         starts = self.es_flask_income(income, texts, lowered)
         self.cross_flask_income(income, lowered)  # (MECHC79: flasks.CROSS_FLASK's note, Azmeri Brew)
         recovery.restrict(income, texts)

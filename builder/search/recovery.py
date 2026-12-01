@@ -1607,6 +1607,35 @@ def sacrifice_income(income: Income, texts: list[str], casts: float, energy_shie
                             f"-{drain:,.1f}/s (Eldritch Empowerment)")
 
 
+# Event Horizon (MECHC83; MECHC82's item 3, 9 NINJA1 carriers by their active tree: an OVERCOUNT of sustain, 0 before):
+# "Lose 3% of maximum Life and Energy Shield when you use a Chaos Skill" (PoB tree 0_5 Event Horizon; PoB's ModCache 8526
+# parses "Life BASE -3" with " and Energy Shield when you use a Chaos Skill" left over, so it applies none of it; no
+# model read it: checked builder/ for "Chaos Skill" / "Event Horizon"). A loss, not a cost or damage: Life and Energy
+# Shield lost a second = N% x the pool x your Chaos skill uses a second, into LifeSacrificed / EnergyShieldSacrificed
+# (the sustain and recovery floors net them off). The uses are the build's own (assumptions.chaos_skill_uses): the main
+# skill when it has the Chaos skill type (ActiveSkillType Chaos) at its share of the fight, and every other enabled
+# non-support Chaos skill at its own use rate (conditions.skill_use_rate: cooldown, duration or the search's chosen
+# press, else 0); triggered skills excluded (KeywordPopups Trigger: "Triggering a Skill does not count as using it").
+CHAOS_USE_LOSS = re.compile(rf"lose {NUM}% of maximum life and energy shield when you use a chaos skill", re.I)
+
+
+def chaos_use_loss_income(income: Income, texts: list[str], life: float, energy_shield: float, uses: float,
+                          how: str) -> None:
+    """Event Horizon's Life and ES lost a second into LifeSacrificed / EnergyShieldSacrificed (negative; the note
+    above). `uses`: the build's Chaos skill uses a second (`how` says which)."""
+    pct = sum(float(m.group(1)) for t in texts for m in CHAOS_USE_LOSS.finditer(t))
+    if pct <= 0:
+        return
+    life_loss = pct / 100 * max(life, 0.0) * max(uses, 0.0)
+    es_loss = pct / 100 * max(energy_shield, 0.0) * max(uses, 0.0)
+    if life_loss > 0:
+        income.rates["LifeSacrificed"] -= life_loss
+    if es_loss > 0:
+        income.rates["EnergyShieldSacrificed"] -= es_loss
+    income.parts.append(f"Life and Energy Shield lost on Chaos skill use (Event Horizon): {pct:g}% a use x {how}: "
+                        f"Life -{life_loss:,.1f}/s, Energy Shield -{es_loss:,.1f}/s")
+
+
 # Demon Form (MECHC28; PATCH_CHECK S2-4 / K1-o4): "You gain Demonflame every second you remain in demon form, causing your
 # Life to be lost at an ever-increasing rate. Maximum 10 Demonflame. Revert to human form if you reach 1 Life, use a Skill
 # that isn't a Spell, or reactivate this Skill" (PoB other.lua DemonFormPlayer; 0.2.0: "a maximum Demonflame of 10
