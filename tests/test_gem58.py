@@ -1,6 +1,6 @@
 """GEM58: Voltaic Barrier's wall Hits enemies caught between its pylons every 250 ms for its duration, one wall at a
 time (voltaic_barrier_damage_interval_ms; PoB scores one hit a use): hits a use = the time a wall stands / the interval
-x the share of it the boss stays in it; the "crossing only" row is PoB's one hit a use (RESEARCH78 asked)."""
+x the share of it the boss stays in it (RESEARCH78 R78-6: every 0.25 s while an enemy stays in it, HIGH)."""
 import pytest
 
 from builder.search import models
@@ -14,7 +14,7 @@ def test_a_wall_kept_up_hits_four_times_a_second_while_the_boss_stays_in_it():
     factor, notes = _wall(1 / 6)  # one wall every 6 s, 6 s each: always up
     assert factor == pytest.approx(24.0)  # 6 s / 0.25 s, x1 stay
     assert notes[0]["entry"] == models.VOLTAIC_WALL_ENTRY and notes[0]["confidence"] == "LOW"
-    assert "UNVERIFIED" in notes[0]["basis"] and "crossing only" in notes[0]["basis"]
+    assert "R78-6" in notes[0]["basis"] and "stays put x24.00" in notes[0]["basis"]
     # its DPS: 100 a hit x 4 hits a second, all fight
     assert 100.0 * (1 / 6) * factor == pytest.approx(400.0)
 

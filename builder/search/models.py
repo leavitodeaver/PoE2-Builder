@@ -15124,9 +15124,10 @@ VOLTAIC_BARRIER, VOLTAIC_BEAMS_ENTRY = "Voltaic Barrier", "model-gem27-voltaic-b
 # So hits a use = the time a wall stands, min(its duration, the time to the next use), / 0.25 s, x the share of that
 # time the boss stays in it (bosses.stay_share, radius 0: a thin wall, reach the boss's hit radius; LOW). Placement:
 # the skill's targeting (ActiveSkillTargetTypes, AlternateSkillTargetingBehaviour 12) is Flame Wall's, "a wall of Fire
-# in front of you", which conditions._enemy_burning reads as placed on the boss: the same here (MEDIUM-LOW). Whether an
-# enemy that STAYS between the pylons is hit every 250 ms or only on crossing: the stat text reads as the first;
-# RESEARCH78 is asked (UNVERIFIED until it answers): the "crossing only" row is PoB's one hit a use. Ahn's Citadel
+# in front of you", which conditions._enemy_burning reads as placed on the boss, and its target types (1 ground, 2
+# enemy: RESEARCH78 R78-6) let it be put on the boss: the same here (MEDIUM). An enemy that STAYS between the pylons is
+# hit every 250 ms, for the whole wall (RESEARCH78 R78-6, HIGH: the stat text, "caught between them", poe2db the same);
+# only the boss's overlap is LOW (geometry, from its moves). Rows: a boss that stays put, and PoB's one hit. Ahn's Citadel
 # (wall along a fissure, 65% longer) reshapes the same wall; Kaom's Madness's extra Fissures
 # (base_number_of_additional_fissures 3) each a wall reaching the boss is UNVERIFIED (Shield Wall's R54-5, LOW-MEDIUM:
 # probably not): a row only. Fortress I / II's circle: the same reading (UNVERIFIED). The extra hits' Electrocute
@@ -15152,9 +15153,10 @@ def voltaic_wall_model(uses: float, duration: float, interval: float, stay: floa
     basis = (f"PoB scored one hit a use ({uses:.3f} uses a second: {how}). The game: the wall Hits enemies caught "
              f"between its pylons every {interval:g} s for its {duration:.3g} s, one wall at a time: {standing:.3g} s a "
              f"wall ({up:.0%} of the fight) = {each:.1f} hits, x {stay:.0%} the boss stays in it ({stay_how}), placed "
-             f"on the boss (Flame Wall's targeting): x{factor:.2f} a use, {dps:,.1f} DPS. Whether a boss that STAYS "
-             f"between the pylons is hit every {interval:g} s or only on crossing is UNVERIFIED (RESEARCH78 asked); "
-             f"crossing only: PoB's one hit a use, {hit * uses:,.1f} DPS. Every move the mean length: x{fixed:.2f}")
+             f"on the boss (its target types, R78-6): x{factor:.2f} a use, {dps:,.1f} DPS. An enemy staying in the "
+             f"wall is hit every {interval:g} s (RESEARCH78 R78-6, HIGH); the overlap is LOW. Rows: a boss that stays "
+             f"put x{each:.2f} ({hit * uses * each:,.1f} DPS); every move the mean length x{fixed:.2f}; PoB's one hit a "
+             f"use {hit * uses:,.1f} DPS")
     if fissures > 0:
         basis += (f". With {fissures:g} extra Fissure(s) (Kaom's Madness): each a wall on the boss is UNVERIFIED "
                   f"(probably not, as Shield Wall's R54-5): upper bound x{factor * (1 + fissures):.2f}")

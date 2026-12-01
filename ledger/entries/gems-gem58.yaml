@@ -14,15 +14,16 @@
     voltaic_barrier_active_actions_limit 1. PoB scores one hit a use (castTime 1 at attack speed). Hits a use = the time
     a wall stands (its duration, or the time to the next use: a new wall replaces it) / 0.25 s x the share of it the
     boss stays in it (bosses.stay_share, a thin wall), placed on the boss as Flame Wall (the same targeting data). The
-    main skill: a DPS MORE (hit_cut); a side group the score counts: its Full DPS entry's scale. Whether a boss that
-    STAYS between the pylons is hit every 250 ms or only on crossing: UNVERIFIED (RESEARCH78 asked); the crossing-only
-    row is PoB's one hit a use. Kaom's Madness's extra Fissures each a wall on the boss: a row (UNVERIFIED). The extra
+    main skill: a DPS MORE (hit_cut); a side group the score counts: its Full DPS entry's scale. An enemy that STAYS
+    between the pylons is hit every 250 ms for the whole wall (RESEARCH78 R78-6, HIGH); the boss's overlap is LOW
+    (geometry, from its moves). Rows: a boss that stays put; PoB's one hit a use. Kaom's Madness's extra Fissures each a wall on the boss: a row (UNVERIFIED). The extra
     hits' Electrocute is MECH-A's (only the damage is scaled here). The interval is fixed (checked: every Stats id with
     voltaic_barrier, or wall with interval / damage_frequency, over every 26650308 table's stat columns: only the skill's
     own stat sets; PoB src: no reader).
   sources: ["builder/search/models.py (voltaic_wall_model)", "builder/search/assumptions.py (voltaic_wall)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (VoltaicBarrierPlayer)",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/voltaic_barrier.lua",
-            "https://poe2db.tw/us/Voltaic_Barrier"]
-  test_in_game: "Raise Voltaic Barrier on a boss that stands still: count the wall's hits (every 0.25 s, or once?)."
+            "https://poe2db.tw/us/Voltaic_Barrier",
+            "scratch/manager/research/voltaic-barrier-wall-ticks-r78.md (R78-6)"]
+  test_in_game: "Optional: raise Voltaic Barrier on a boss and time how long it stays between the pylons."
   status: proposed
