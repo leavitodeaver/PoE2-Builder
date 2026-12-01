@@ -112,3 +112,41 @@ def test_casting_cascade_counts_from_the_first_use():
     fight = {"seconds": 4.0, "first": {"Frost Wall": (1.0, 3.0)}}
     mods, notes = models.different_spells_cast_speed(texts, [main, wall], main, set(), fight)
     assert mods[0]["scale"] == pytest.approx(6 * 1.75) and "sustained row" in notes[0]["basis"]
+
+
+class _SideCraterBuild:
+    """A fake build: a side Leap Slam on a 4 s cooldown (0.5 s use) supported by Crater; the main skill elsewhere."""
+    press_fight_hold = False
+
+    def __init__(self):
+        self.objective = type("O", (), {"full": True, "entry_scales": {}})()
+
+    def groups(self):
+        return [{"index": 2, "label": "side", "enabled": True, "fullDPS": True,
+                 "skills": [{"name": "Leap Slam"}, {"name": "Crater"}], "gems": [{"name": "Leap Slam"}, {"name": "Crater"}]}]
+
+    def call(self, name, **kw):
+        if name == "activeSkills":
+            return {"skills": []}
+        if name == "getConfig":
+            return {"input": {}}
+        assert name == "useRates"
+        if kw["actives"] == [2]:
+            return {"rates": [{"name": "Crater", "speed": 1.0}]}
+        return {"rates": [{"name": "Leap Slam", "index": 2, "cooldown": 4.0, "castRate": 2.0, "speed": 2.0}]}
+
+
+def test_crater_counts_a_ready_side_leaps_whole_landings_in_the_real_fight(monkeypatch):
+    """RAMP5 (family 12's counting readers): a side leap READY at the start lands at 0.5 s and 4.5 s in a 5 s fight:
+    2 landings, x3 Fissures each, where the steady 1 / 4 s gives 1.25."""
+    monkeypatch.setattr(models, "press_choices", lambda build: {})
+    build = _SideCraterBuild()
+    assumptions.Assumptions(build).crater_fissures(Skill("Fireball", 1, spell=True), 1.0)
+    assert build.objective.entry_scales["Crater"] == pytest.approx(3 / 4)  # (no fight context: steady)
+    build = _SideCraterBuild()
+    token = fight_ramp._USE_FIGHT.set({"seconds": 5.0, "how": "", "moved": False, "build": id(build)})
+    try:
+        assumptions.Assumptions(build).crater_fissures(Skill("Fireball", 1, spell=True), 1.0)
+    finally:
+        fight_ramp._USE_FIGHT.reset(token)
+    assert build.objective.entry_scales["Crater"] == pytest.approx(2 / 5 * 3)

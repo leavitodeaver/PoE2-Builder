@@ -15751,7 +15751,11 @@ class Assumptions:
                 lands, how = main_speed, f"{leap[1]} the main skill, {main_speed:.3f} uses/s"
             else:
                 row = next(iter(build.call("useRates", indices=[group["index"]], actives=[leap[0]])["rates"]), {})
-                lands, why, _ = conditions_mod.skill_use_rate(row, choices)
+                # (RAMP5, family 12's counting readers: each landing makes its own 3 Fissures, hits at the landing point,
+                # R39-4; it needs no state first, only the leap's own use: a cooldown leap READY at the fight's start
+                # lands its whole uses over the real fight, fight_ramp.counting_uses)
+                with fight_ramp.counting_uses():
+                    lands, why, _ = conditions_mod.skill_use_rate(row, choices)
                 how = f"{leap[1]} {lands:.3f} uses/s ({why})"
             per, low = 3.0, 2.0
             scale = lands * per / pob
