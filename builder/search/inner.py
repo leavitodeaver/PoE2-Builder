@@ -919,9 +919,11 @@ class Search:
         said, gems = [], {}
         bond = any(p["name"] == ANCESTRAL_BOND for p in self.build.call("facts", fields=[]).get("passives") or [])
         undeath = getattr(self.assumptions, "undeath_limit", None)
+        reviving = self.reviving_minions()
         for row in self.build.call("gemCounts")["rows"]:  # (a gem's skills: Glacial Bolt and Load Glacial Bolt; the most
             types = set(self.ctx.skill_types(row["name"]))  # permissive reading holds the gem)
-            cap, why = gem_count_cap(row, bond, undeath, "CreatesMinion" in types and "Persistent" not in types)
+            row = {**row, "temporary": temporary_minions(row, types, reviving)}
+            cap, why = gem_count_cap(row, bond, undeath, row["temporary"])
             key = (row["group"], row["gem"])
             if key not in gems or cap > gems[key][1]:
                 gems[key] = (row, cap, why)
@@ -935,36 +937,110 @@ class Search:
         if any(" held to " in n for n in said):
             self.resolve()
         self.kept_counts = gems  # (fit_seed_limits trims the persistent ones to the Spirit after the attribute step)
+        self.counts_at = (bond, undeath)  # (refit_temporary_counts: the Archon value these caps read)
         return said
 
-    def fit_minion_counts_to_spirit(self, gems: dict) -> list[str]:
-        """(SEARCHD7; RESEARCH77 R76-8: a persistent summon has NO Limit, the player sets the count with Spirit, "Set
-        Minion Count: Allocate your spirit reserves") A kept persistent minion count (gem_count_cap's minion row with no
-        limit stat) beyond the build's Spirit is lowered one minion at a time, the largest count first (which one the
-        player trims is theirs: LOW, said in the note), while PoB's SpiritUnreserved is below 0; only then does
-        fit_seed_limits' Spirit step switch whole groups off. PoB reserves Spirit per minion (CalcDefence
-        getActiveSkillCount x the gem's count). Returns the notes."""
+    def reviving_minions(self) -> dict[tuple, bool]:
+        """{(group, skill name): whether its minions Revive} for each minion skill PoB lists (PoB's RevivingMinion flag,
+        the game's is_resummoning_minion: bridge activeSkills' summon.reviveSpeed is set only with it)."""
+        return {(s.get("group"), s.get("name")): (s.get("summon") or {}).get("reviveSpeed") is not None
+                for s in self.build.call("activeSkills")["skills"] if s.get("summon")}
+
+    def refit_temporary_counts(self) -> list[str]:
+        """(SEARCHD8; the manager's brief 1 Dec, SEARCHD7's (5)(b): POE2T6186) fit_gem_counts reads Archon of Undeath's
+        (up, factor) from the settle before the attribute, cost and Spirit steps, which can switch off what feeds it (on
+        c9b6284982, the Skeletons its Offerings target: up 86% then, 60% settled). So each Temporary minion count is held
+        again to its cap at the value read now, from its saved count: lowered where the settled value is lower, raised
+        back toward the saved count where it is higher only while the Spirit still fits. Returns the notes."""
+        gems = getattr(self, "kept_counts", None) or {}
+        bond, before = getattr(self, "counts_at", (False, None))
+        undeath = getattr(self.assumptions, "undeath_limit", None)
+        if undeath == before:
+            return []
+        on = {g["index"] for g in self.build.groups() if g.get("enabled", True)}
+        live = {(r["group"], r["gem"]): int(number(r.get("count")) or 1) for r in self.build.call("gemCounts")["rows"]}
         said: list[str] = []
-        on = {g["index"] for g in self.build.groups() if g.get("enabled", True)} if gems else set()
+        for key, (row, cap, why) in gems.items():
+            if not row.get("temporary") or key[0] not in on or key not in live:
+                continue
+            new_cap, new_why = gem_count_cap(row, bond, undeath, True)
+            target = min(int(number(row.get("count")) or 1), new_cap)
+            if target == live[key]:
+                continue
+            self.build.call("setGemCount", group=key[0], gem=key[1], count=target, fields=[])
+            if target > live[key] and number(self.build.call("stats", fields=["SpiritUnreserved"]).get(
+                    "SpiritUnreserved")) < 0:
+                self.build.call("setGemCount", group=key[0], gem=key[1], count=live[key], fields=[])
+                continue
+            said.append(f"{row['name']}'s count {live[key]} -> {target} with Archon of Undeath as the build settles "
+                        f"({new_why})")
+        if said:
+            self.resolve()
+        return said
+
+    def fit_spirit(self, gems: dict, open_groups: Callable[[], list[dict]]) -> tuple[list[str], list[str]]:
+        """(SEARCHD7 / SEARCHD8; RESEARCH77 R76-8: a persistent summon has NO Limit, the player sets the count with
+        Spirit, "Set Minion Count: Allocate your spirit reserves"; RESEARCH53 R53: Persistent skills that don't fit the
+        Spirit aren't on) A pasted build over its Spirit, made to fit as the player would: which minion to drop or which
+        Persistent skill to leave off is the player's choice, so the search's own score picks it. While PoB's
+        SpiritUnreserved is below 0, every way to free Spirit is tried: one fewer of each kept persistent minion count
+        (gem_count_cap's minion row with no limit stat; PoB reserves Spirit per minion, CalcDefence getActiveSkillCount x
+        the gem's count), and each open group that reserves Spirit switched off (never the main skill's, a required
+        skill's or a set-2-only skill's: open_groups). Each trial is scored after one settle (our models read the trial
+        build, so a minion or buff valued only by our models isn't read as free to drop), and the best-scoring one is
+        kept; on an equal score, the one keeping most Full DPS (a side group's minions count there, not in a score read
+        on the main skill alone). Before SEARCHD8: the largest count was trimmed first (LOW), and every count before any group. Returns
+        (count notes, names switched off)."""
+        build = self.build
+        on = {g["index"] for g in build.groups() if g.get("enabled", True)} if gems else set()
         kept = {key: row["count"] for key, (row, cap, why) in gems.items()
                 if row.get("minion") and not row.get("own") and row["count"] > 1 and row.get("enabled", True)
                 and key[0] in on}
         names = {key: gems[key][0]["name"] for key in kept}
-        start = dict(kept)
-        while kept and number(self.build.call("stats", fields=["SpiritUnreserved"]).get("SpiritUnreserved")) < 0:
-            key = max(kept, key=lambda k: kept[k])
-            if kept[key] <= 1:
-                break
-            kept[key] -= 1
-            self.build.call("setGemCount", group=key[0], gem=key[1], count=kept[key], fields=[])
-        for key, count in kept.items():
-            if count < start[key]:
-                said.append(f"{names[key]}'s saved count {start[key]:g} lowered to {count} (a persistent summon has no "
-                            "Limit; its count is what the build's Spirit holds: RESEARCH77 R76-8; the largest count "
-                            "trimmed first, LOW)")
-        if said:
+        start, off = dict(kept), []
+
+        def over() -> bool:
+            return number(build.call("stats", fields=["SpiritUnreserved"]).get("SpiritUnreserved")) < 0
+
+        def trial(do: Callable[[], None], undo: Callable[[], None]) -> tuple[float, float]:
+            do()
             self.resolve()
-        return said
+            score = build.refresh()
+            full = number(build.call("stats", fields=["FullDPS"]).get("FullDPS"))
+            undo()
+            return round(score, 9), full
+
+        while over():
+            tries: list[tuple[tuple[float, float], str, Any]] = []
+            for key, count in kept.items():
+                if count > 1:
+                    tries.append((trial(lambda k=key, c=count: build.call("setGemCount", group=k[0], gem=k[1],
+                                                                          count=c - 1, fields=[]),
+                                        lambda k=key, c=count: build.call("setGemCount", group=k[0], gem=k[1],
+                                                                          count=c, fields=[])), "count", key))
+            for g in open_groups():
+                if any(number(s.get("spiritReserved")) > 0 for s in g["skills"]):
+                    tries.append((trial(lambda i=g["index"]: build.set_group(index=i, enabled=False),
+                                        lambda i=g["index"]: build.set_group(index=i, enabled=True)), "group", g))
+            if not tries:
+                break
+            # (the score first; where it can't tell them apart, e.g. a request scored on the main skill's own hit while
+            # the Spirit is reserved by a Full DPS group's minions (5f8320acfa, POE2T6187: its 24 Spectres switched off
+            # at an equal score), the one that keeps most Full DPS)
+            score, kind, what = max(tries, key=lambda t: t[0])
+            if kind == "count":
+                kept[what] -= 1
+                build.call("setGemCount", group=what[0], gem=what[1], count=kept[what], fields=[])
+            else:
+                build.set_group(index=what["index"], enabled=False)
+                off.append(what["gems"][0]["name"] if what["gems"] else what["label"])
+                kept = {k: c for k, c in kept.items() if k[0] != what["index"]}
+            self.resolve()
+            build.refresh()
+        said = [f"{names[key]}'s saved count {start[key]:g} lowered to {count} (a persistent summon has no Limit; its "
+                "count is what the build's Spirit holds: RESEARCH77 R76-8; which minion or Persistent skill to drop "
+                "chosen by this search's score)" for key, count in kept.items() if count < start[key]]
+        return said, off
 
     def fit_seed_limits(self) -> None:
         """(SEARCHD5; the manager 29 Nov: real imports read as breaking game limits, so every seeded start lost to a
@@ -983,7 +1059,10 @@ class Search:
             notes.append("gem counts: " + "; ".join(counts) + " (PoB multiplies a skill's Full DPS by its gem's count, "
                          "and the game keeps only as many of a skill alive as its limit allows)")
         main = build.main_group()
-        kept = set(self.ctx.request.require.skills) | set(self.swap_locked)
+        # (SEARCHD8, POE2T6187 / 6188 / 6190: 5f8320acfa names Summon Spectre and has two Summon Spectre groups; PoB's main
+        # socket group is one, so the Spirit step switched the other, its 24 Spectres, off) the skeleton's main skill is
+        # kept by name with the required ones
+        kept = set(self.ctx.request.require.skills) | set(self.swap_locked) | {self.skeleton.main_skill}
 
         def open_groups() -> list[dict]:
             return [g for g in build.groups() if g["enabled"] and not (main and g["index"] == main["index"])
@@ -1070,27 +1149,13 @@ class Search:
                          "character use a skill it hasn't the Mana / Life for), so it does nothing in the character the "
                          "code came from")
 
-        # (SEARCHD7, R76-8) a kept persistent minion count beyond the Spirit is trimmed first (after the attribute and
-        # cost steps, so a group already off isn't trimmed); then whole Persistent groups over the Spirit
-        if trimmed := self.fit_minion_counts_to_spirit(getattr(self, "kept_counts", None) or {}):
+        # (SEARCHD7 / SEARCHD8, R76-8) Spirit over: one fewer kept persistent minion or one Persistent group off at a time,
+        # the search's score picking (after the attribute and cost steps, so a group already off isn't tried)
+        trimmed, off = self.fit_spirit(getattr(self, "kept_counts", None) or {}, open_groups)
+        if trimmed:
             notes.append("gem counts: " + "; ".join(trimmed))
-        # Persistent skills over the Spirit
-        off: list[str] = []
-        while number(build.stats.get("SpiritUnreserved")) < 0:
-            cases, groups = [], []
-            for g in open_groups():
-                reserving = {s["name"] for s in g["skills"] if number(s.get("spiritReserved")) > 0}
-                slot = next((i for i, gem in enumerate(g["gems"], start=1) if gem["name"] in reserving), None)
-                if slot is not None:
-                    cases.append({"group": g["index"], "slot": slot, "remove": True})
-                    groups.append(g)
-            if not cases:
-                break
-            scored = build.gem_deltas(cases, skip_ehp=False)
-            best = max(zip(scored, groups), key=lambda pair: pair[0][0])[1]
-            build.set_group(index=best["index"], enabled=False)
-            self.resolve()
-            off.append(best["gems"][0]["name"] if best["gems"] else best["label"])
+        if refit := self.refit_temporary_counts():
+            notes.append("gem counts: " + "; ".join(refit))
         if off:
             spirit = build.stats
             notes.append(f"switched off {', '.join(off)}: the code's Persistent skills reserve more Spirit than the build "
@@ -3566,6 +3631,21 @@ def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, flo
 # GrantedEffectStatSets implicit / constant stats, GrantedEffectStatSetsPerLevel, Mods, PassiveSkills, game 26650308;
 # no second source checked: UNVERIFIED); PoB's data has no such gem
 DOUBLE_LIMIT_SUPPORTS = {"SupportIncreaseLimitPlayerThree"}
+
+
+def temporary_minions(row: dict, types: set[str], reviving: dict[tuple, bool]) -> bool:
+    """(SEARCHD8) Whether a gem count's skill summons Temporary minions, for Archon of Undeath's limit (KeywordPopups
+    TemporaryMinion: "A Temporary Minion is a Minion that does not revive after it dies"; no skill type says it: checked,
+    ActiveSkillType's rows): a minion skill whose minions PoB doesn't flag RevivingMinion (the game's
+    is_resummoning_minion; Skeletal Warriors carry it, Raging Spirits, Raise Zombie, Manifest Rune, Wardbound Minions and
+    Skyfall don't). Before: "CreatesMinion and not Persistent", which read Raging Spirits (a Persistent buff whose spirits
+    don't revive) as not Temporary. A skill PoB lists no summon for keeps that older reading."""
+    if not row.get("minion"):
+        return False
+    known = reviving.get((row.get("group"), row.get("name")))
+    if known is not None:
+        return not known
+    return "CreatesMinion" in types and "Persistent" not in types
 
 
 def gem_count_cap(row: dict, bond: bool = False, undeath: tuple[float, float] | None = None,
