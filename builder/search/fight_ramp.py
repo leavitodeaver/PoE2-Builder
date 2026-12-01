@@ -1265,9 +1265,11 @@ def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float,
 # its activation delay (PoB's, read: Curse delay modifiers in it), its duration (PoB's, read), the trigger rate (the
 # energy model's), the main skill's hits; nothing carries a curse onto a boss (a boss debuff: R75-6's arena has no
 # target before the bar).
-def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = None, hits: float = 0.0) -> list:
+def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = None, hits: float = 0.0,
+                gap: tuple[float, str] | None = None) -> list:
     """`uses` (models.CurseUse) with each share at its mean over a real fight of `seconds` (the family 7 note) and
-    `fight` set (the real fight's length) on the casts by hand; unchanged when off or with no fight read."""
+    `fight` set (the real fight's length) on the casts by hand; unchanged when off or with no fight read. `gap`: the
+    usable arrival gap (build_gap) in which a cursed area cast by hand is laid (RAMP6, A46-34)."""
     from dataclasses import replace
 
     if not ON or seconds <= 0:
@@ -1283,10 +1285,31 @@ def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = Non
             cast = float((gems.get(use.name) or {}).get("castTime") or 0.0) or 0.7
             t0 = cast + delay
             first = math.inf if how.startswith("cast by hand once") else (d if d > 0 else math.inf)
-            on = max(0.0, min(seconds, t0 + first) - t0) + steady * max(0.0, seconds - (t0 + first))
-            mean = min(on / seconds, steady if math.isinf(first) else 1.0)
+
+            def fight_mean_from(t0: float) -> float:
+                on = max(0.0, min(seconds, t0 + first) - t0) + steady * max(0.0, seconds - (t0 + first))
+                return min(on / seconds, steady if math.isinf(first) else 1.0)
+            mean = fight_mean_from(t0)
             words = (f"; over the real fight ({seconds:.2f} s) the first cast lands {t0:.2f} s in (its {cast:.2f} s "
                      f"cast + {delay:.2f} s delay; a curse needs the boss targetable): {mean:.0%}")
+            if getattr(use, "zone", "") and gap is not None and gap[0] > 0:
+                # (RAMP6, AUDIT46 A46-34; the manager's ruling 1: walk-in plays count) a cursed AREA (Cursed Ground,
+                # Doedre's Undoing, Hayoxi's Fulmination: models.CURSE_ZONE_SUPPORTS) is cast at a location, not at a
+                # target: laid during the usable arrival gap where the boss appears, it curses it from its first
+                # targetable moment (as much of its cast + delay as the gap holds); the boss's walk-out share (stay)
+                # is kept; laid at the fight's start, a row
+                lead = min(gap[0], t0)
+                zoned = fight_mean_from(t0 - lead)
+                words = (f"; over the real fight ({seconds:.2f} s): {use.zone}'s cursed area laid during the boss's "
+                         f"arrival gap where it appears ({gap[1]}; a walk-in play, A46-34), on {t0 - lead:.2f} s in: "
+                         f"{zoned:.0%} (laid at the fight's start, on {t0:.2f} s in: {mean:.0%}, a row)")
+                if lead >= cast and (math.isinf(first) or seconds <= t0 - lead + first):
+                    # (its one cast in this fight was made in the gap: none of the fight's time charged)
+                    out.append(replace(use, share=zoned, by_hand=False, how=how + words + " (its cast made in the "
+                                                                                   "gap: no recast in this fight)"))
+                    continue
+                out.append(replace(use, share=zoned, how=how + words))  # (its recasts at the steady charge)
+                continue
             if mean <= 0:  # (the fight ends before it could land: the player doesn't cast it, no time charged)
                 out.append(replace(use, share=0.0, by_hand=False, how=how + words + " (not cast in this fight)"))
                 continue

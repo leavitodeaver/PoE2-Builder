@@ -5663,7 +5663,8 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
         seconds = fight_ramp.real_fight(build)[0]
         rates = {**(getattr(build, "trigger_rates", None) or {}),
                  **{k: v[0] for k, v in (getattr(build, "minion_death_triggers", None) or {}).items()}}
-        uses = fight_ramp.curse_fight(uses, seconds, build.ctx.gems, rates, models.hits_per_second(stats))
+        uses = fight_ramp.curse_fight(uses, seconds, build.ctx.gems, rates, models.hits_per_second(stats),
+                                      fight_ramp.build_gap(fight_ramp.boss_name(build)))  # (RAMP6: zones, A46-34)
     return uses
 
 

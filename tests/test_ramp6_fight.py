@@ -151,3 +151,26 @@ def test_a_channelled_first_use_only_whole_inside_the_usable_gap(monkeypatch):
     assert fr.first_use_lead(B(), 2.85, "x")[0] == 0.0
     monkeypatch.setattr(fr, "build_gap", lambda name: (43.0, "Atziri's 43 s"))
     assert fr.first_use_lead(B(), 2.85, "x")[0] == pytest.approx(2.85)
+
+
+def test_a_cursed_area_is_laid_in_the_usable_gap():
+    # A46-34: a zone curse cast by hand is laid where the boss appears in the gap: on from t = 0 (the gap holds its
+    # 0.5 s cast + 1 s delay); laid at the fight's start a row; a curse cast ON the boss is unchanged
+    from dataclasses import replace
+
+    from builder.search.models import CurseUse
+
+    gems = {"Vulnerability": {"castTime": 0.5}}
+    hand = CurseUse("Vulnerability", 1.0, "cast by hand every 7.4 s", True, 7.4, delay=1.0)
+    zone = replace(hand, zone="Cursed Ground")
+    got = fr.curse_fight([hand, zone], 3.0, gems, gap=(2.0, "the King's 2 s"))
+    assert got[0].share == pytest.approx(1.5 / 3.0) and got[0].by_hand  # (on the boss: after cast + delay)
+    assert got[1].share == pytest.approx(1.0) and not got[1].by_hand and "A46-34" in got[1].how
+    assert "50%, a row" in got[1].how
+    # a 1 s usable gap: 0.5 s of its delay still in the fight (its 0.5 s cast made in the gap: no time charged)
+    part = fr.curse_fight([zone], 3.0, gems, gap=(1.0, "1 s"))[0]
+    assert part.share == pytest.approx(2.5 / 3.0) and not part.by_hand
+    assert fr.curse_fight([zone], 3.0, gems, gap=(0.3, "0.3 s"))[0].by_hand  # (its cast runs into the fight)
+    # a long fight: recast at the steady charge (by hand kept)
+    long = fr.curse_fight([zone], 100.0, gems, gap=(2.0, "2 s"))[0]
+    assert long.by_hand and long.share == pytest.approx(1.0)
