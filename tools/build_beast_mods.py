@@ -45,6 +45,11 @@ VARIETIES = SCRATCH / "research80" / "gf1" / "tables"
 TYPES = SCRATCH / "research79" / "gf1" / "tables"
 BUFFS = SCRATCH / "research76" / "gf2" / "tables"
 OUT = ROOT / "builder" / "data" / "beast_mods.json"
+# (turn 2) each species' areas (WorldAreas id, name, level) from RESEARCH80's table, built from the full WorldAreas /
+# MonsterPacks export (scratch/research80/gf7; R80-4): which species live in campaign areas, where Respawn at Checkpoint
+# re-rolls a Rare (R80-2, MEDIUM-HIGH; not in maps, 0.2.0e).
+AREAS = SCRATCH / "manager" / "research" / "beast-tags-r80.json"
+MAP_LEVEL = 65  # (waystone maps open at area level 65: an area below it is a campaign area)
 
 # Monster categories (MonsterCategories, R79-3 (d)): 4 = Beast. Undead's index is read from the table by its Id.
 CATEGORY_NAMES = ("Beast", "Undead")
@@ -169,7 +174,11 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         monsters[v["Id"]] = {"name": v.get("Name") or "", "category": want[cat],
                              "tags": sorted(set(own) | set(type_tags) | ({category_tag[cat]} if cat in category_tag else set())),
                              "boss_bar": str(v.get("BossHealthBar")) == "True"}
-    return {"source": {"game": "26650308", "MonsterVarieties": str(varieties_dir), "MonsterTypes": str(types_dir),
+    areas = {x["id"]: x.get("areas") or [] for x in json.loads(AREAS.read_text(encoding="utf-8"))["species"]}         if AREAS.exists() else {}
+    for mid, m in monsters.items():
+        places = areas.get(mid, [])
+        m["campaign_areas"] = sorted({a[1] for a in places if (a[2] or 0) < MAP_LEVEL})  # ([id, name, level])
+    return {"source": {"game": "26650308", "areas": str(AREAS), "MonsterVarieties": str(varieties_dir), "MonsterTypes": str(types_dir),
                        "BuffTemplates": str(buffs_dir)},
             "mods": catalog, "not_kept": unkept, "monsters": monsters}
 

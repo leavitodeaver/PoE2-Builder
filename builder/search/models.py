@@ -33726,10 +33726,14 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
                  + (f". {c['near_how']}" if c.get("near_how") else "")
                  + (f". Species: {c['species_how']}" if c.get("species_how") else "")
                  + ". PoB reads none of a tamed beast's mods (R79-3 (e))")
+        campaign = (catalog["monsters"].get(c.get("mid") or "") or {}).get("campaign_areas") or []
+        tip = (f" Cheaper in the campaign: a Rare {c['beast']} in {', '.join(campaign[:3])} re-rolls its mods each "
+               "Respawn at Checkpoint (a new instance; campaign areas only, not maps: R80-2, MEDIUM-HIGH; campaign "
+               "Rares may roll fewer mods, R80-1)." if campaign and kept and not given else "")
         notes.append({"label": f"{c['beast']}: monster modifiers {names}*", "value": odds or "none",
                       "confidence": "LOW", "entry": BEAST_ENTRY, "basis": basis,
                       "play": (f"Hunt a Rare {c['beast']} showing {names} on its plate ({odds} Rare {c['beast']}); "
-                               f"raise the odds with {BEAST_RAISERS}." if kept and not given else
+                               f"raise the odds with {BEAST_RAISERS}.{tip}" if kept and not given else
                                f"Your {c['beast']}'s mods: {names}.")})
     return mods, notes
 

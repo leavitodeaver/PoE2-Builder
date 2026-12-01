@@ -204,3 +204,11 @@ def test_one_mod_per_family_in_the_odds_and_the_choice():
     choice = a.best_beast_mods(3, 1, SCUTTLER, "Companion: Spiked Scuttler", ("k", SCUTTLER, 90), 90)
     auras = [x for x in choice["mods"] if models.beast_family(x) == "MonsterModSpecialAura"]
     assert len(auras) == 1 and choice["pool_ids"] == pool
+
+
+def test_a_campaign_species_gets_the_checkpoint_tip():
+    """R80-2: Respawn at Checkpoint re-rolls a campaign Rare (a new instance), not a map's."""
+    assert models.beast_catalog()["monsters"][QUADRILLA]["campaign_areas"] == ["Howling Caves", "Jungle Ruins"]
+    _, notes = models.beast_mod_model([{"skill": "C", "group": 3, "beast": "Quadrilla", "mid": QUADRILLA, "pool": 65,
+                                        "mods": ["MonsterCriticalStrikeChance1"]}])
+    assert "Respawn at Checkpoint" in notes[0]["play"] and "Jungle Ruins" in notes[0]["play"]
