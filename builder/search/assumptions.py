@@ -4554,7 +4554,14 @@ class Assumptions:
                     for g in build.groups()}
         qualities = {g["index"]: models.number(x.get("quality")) for g in build.groups() for x in g["gems"]
                      if not x["support"] and x["name"] in models.QUALITY_MAX_ENERGY}  # (an Invocation's store, MECHB26)
-        full_mana, full_mana_notes = models.full_mana_energy(texts, stats)  # (MECHB31: Idle Hands' Cultivated line)
+        full_side, full_side_how = (0.0, "")
+        if any(models.FULL_MANA_ENERGY.search(t.strip()) for t in texts):  # (MECHB84: every group's Mana spend, GEM56)
+            try:
+                full_side, full_side_how = side_mana_spend(build, models.press_choices(build))
+            except (AttributeError, KeyError, TypeError):
+                full_side, full_side_how = 0.0, ""
+        full_mana, full_mana_notes = models.full_mana_energy(texts, stats, full_side, full_side_how)  # (MECHB31: Idle
+        # Hands' Cultivated line)
         if full_mana:
             inputs.items["MetaEnergy"] = inputs.items.get("MetaEnergy", 0.0) + full_mana
         feeders = self.energy_feeders(found, main)

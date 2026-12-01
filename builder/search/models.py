@@ -4065,25 +4065,30 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
 # "Meta Skills gain N% increased Energy while on Full Mana" (MECHB31; the manager 08:42 from CULT9: Idle Hands' Cultivated
 # outcome, which the search can't offer until something reads it). PoB doesn't parse it (no ModCache entry). The share of
 # the fight on full Mana: 1 - not_full_mana_share's reading (the main skill's Mana spent a second over Mana regenerated;
-# none spent: on full Mana all fight; other skills' costs, flasks and leech not counted, MEDIUM). Added to the Energy
+# none spent: on full Mana all fight; flasks and leech not counted, MEDIUM). (MECHB84; GEM56's d6f6eb62, the manager 1
+# Dec, an OVERCOUNT: the main skill's spend alone was read) The spend is the main skill's (PoB's ManaPerSecondCost) + the
+# other enabled groups' (Assumptions' side_mana_spend: each group's Mana cost x its use rate, conditions.skill_use_rate at
+# the search's press choices). Added to the Energy
 # model's MetaEnergy input at N% x that share (Energy gained is linear in its increased sum). The ledger entry
 # model-meta-energy-full-mana says the line is read here (replace: []).
 FULL_MANA_ENERGY = re.compile(r"^Meta Skills gain (\d+(?:\.\d+)?)% increased Energy while on Full Mana$", re.I)
 
 
-def full_mana_energy(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
+def full_mana_energy(texts: list[str], stats: dict, side: float = 0.0, side_how: str = "") -> tuple[float, list[dict]]:
     """(increased Energy to add to MetaEnergy, notes): the "while on Full Mana" lines at the share of the fight on full
-    Mana."""
+    Mana; `side` the other groups' Mana a second (side_mana_spend), `side_how` its parts."""
     total = sum(float(m.group(1)) for t in texts if (m := FULL_MANA_ENERGY.search(t.strip())))
     if total <= 0:
         return 0.0, []
-    spend, regen = number(stats.get("ManaPerSecondCost")), number(stats.get("ManaRegenRecovery"))
+    main, regen = number(stats.get("ManaPerSecondCost")), number(stats.get("ManaRegenRecovery"))
+    spend = main + max(number(side), 0.0)
     below = 0.0 if spend <= 0 else (1.0 if regen <= 0 else min(1.0, spend / regen))
     value = total * (1 - below)
+    others = (f" + the other skills' {side:.1f} ({side_how})" if side > 0 else "; no other skill spends Mana")
     return value, [{"label": "Meta Skills' Energy while on Full Mana", "value": round(value, 2), "confidence": "MEDIUM",
-                    "basis": f"on full Mana {1 - below:.0%} of the fight (the main skill spends {spend:.1f} Mana/s against "
-                             f"{regen:.1f} regenerated; other costs, flasks and leech not counted): {total:g}% increased "
-                             f"Energy counts as {value:.3g}% (PoB doesn't parse the line: 0 before)"}]
+                    "basis": f"on full Mana {1 - below:.0%} of the fight (the main skill spends {main:.1f} Mana/s"
+                             f"{others}, against {regen:.1f} regenerated; flasks and leech not counted): {total:g}% "
+                             f"increased Energy counts as {value:.3g}% (PoB doesn't parse the line: 0 before)"}]
 
 
 def energy_rate(meta: str, x: dict, gain: float, cost: float, crits_recently: bool, doubled: bool,

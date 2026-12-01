@@ -210,3 +210,13 @@ def test_lifelong_friend_speeds_companion_revival_only_when_all_minions_are_comp
     out2, notes2 = models.lifelong_friend([wolf], line, raw2)
     assert out2[0].summon["reviveSpeed"] == 1.0 and notes2[0]["value"] == "off"
     assert models.lifelong_friend([wolf], [], raw) == ([wolf], [])
+
+
+def test_full_mana_energy_counts_the_other_skills_mana_spend_too():
+    # (MECHB84; GEM56, an OVERCOUNT) the main 5 of 20 regenerated: 75% on full Mana; + 5 a second from side skills: 50%
+    texts = ["Meta Skills gain 25% increased Energy while on Full Mana"]
+    stats = {"ManaPerSecondCost": 5.0, "ManaRegenRecovery": 20.0}
+    assert models.full_mana_energy(texts, stats)[0] == pytest.approx(18.75)
+    value, notes = models.full_mana_energy(texts, stats, 5.0, "Frost Wall 10 Mana x 0.5/s")
+    assert value == pytest.approx(12.5) and "Frost Wall" in notes[0]["basis"]
+    assert models.full_mana_energy(texts, stats, 30.0)[0] == 0.0
