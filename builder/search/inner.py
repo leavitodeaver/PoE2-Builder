@@ -2902,10 +2902,20 @@ class Search:
         if not GRANTED_PRESS or not build.objective.full or not granted:
             return False
         kept = False
+        # (SEARCH51; the manager 30 Nov: "search time is search strength") a trial that failed is not run again on an
+        # unchanged build: the finish passes (finish_to_rest) call this on a build that often hasn't moved since, and
+        # each trial is a full press round (~40 s: 2b75c's 0-s seed finalize spent 120 s per call, POE2T0131). Unchanged:
+        # the same items, groups (flags and gems) and passives, and the score within GRANTED_RETRY_SCORE (each finish
+        # pass settles the build again, which moves the score by slivers: an exact-score key never matched, POE2T0147)
+        failed = self.__dict__.setdefault("granted_failed", {})
+        state = granted_state(self)
         for group in build.groups():
             if group["main"] or not group["fromItem"] or not group["enabled"] or group["fullDPS"]:
                 continue
             if not pressed_group({**group, "fullDPS": True}, build.ctx.gems, granted):
+                continue
+            tried = (group["index"], tuple(gem["name"] for gem in group["gems"]))
+            if tried in failed and failed[tried][0] == state and abs(failed[tried][1] - build.score) <= GRANTED_RETRY_SCORE:
                 continue
             # (put back by hand, not by a snapshot: the finished build's exported XML failed to reload in PoB in the test
             # build, Item.lua's slotModList nil, POE2T2388; so the groups' flags, the scoring state, the buttons probe's
@@ -2939,6 +2949,7 @@ class Search:
             self.assumptions.rate_presses()
             self.press_sync()
             self._rescore()
+            failed[tried] = (state, score)  # (put back: the build the trial started from)
         return kept
 
     def note_feasible(self) -> None:
@@ -3138,6 +3149,24 @@ def low_life_share(build: Any) -> tuple[float, str]:
            + (f"; the build Culls at {cull:.1%} of the pool (PoB's CullMultiplier x{mult:.3f}), never dealt"
               if cull > 0 else ""))
     return share, how
+
+
+# (SEARCH51) Search.include_granted's retry: a granted skill's trial that failed runs again only when the build's items,
+# groups or passives changed, or its score moved more than this (ln units: ~0.1% of DPS) since the failure
+GRANTED_RETRY_SCORE = 0.001
+
+
+def granted_state(search: Any) -> tuple:
+    """(SEARCH51) The build's structure for include_granted's retry: each slot's item text, every group's flags and gems
+    (name, level, quality, on), the allocated passives."""
+    build = search.build
+    items = tuple(sorted((slot, getattr(option, "raw", None)) for slot, option in build.equipped.items()
+                         if option is not None))
+    groups = tuple((g["index"], g["enabled"], g["fullDPS"],
+                    tuple((x.get("name"), x.get("level"), x.get("quality"), x.get("enabled")) for x in g["gems"]))
+                   for g in build.groups())
+    tree = tuple(sorted(n["id"] for n in build.call("allocatedNodes")["nodes"]))
+    return items, groups, tree
 
 
 # A ledger condition the fight holds for part of it (Assumptions.ledger_part_time: Adaptive Skin's elements the boss hit
