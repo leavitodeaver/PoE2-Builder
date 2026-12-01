@@ -1535,6 +1535,10 @@ def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_arg
 # (the ramp counts). "+N to maximum number of eaten souls" / "Maximum N eaten souls" change the 50. The souls go to PoB as
 # its own "1% increased Skill Speed" line x the average (Speed, Warcry Speed, Totem Placement Speed INC).
 SOUL_MAX, SOUL_WAIT, SOUL_LOSS_EVERY, SOUL_SEGMENTS = 50, 4.0, 0.5, (3, 4)
+# (BANK1; AUDIT45 A45-33) Souls are a bank: KeywordPopups SoulEater "lose a Soul every 0.5 seconds if you have not eaten
+# one in the past 4 seconds", so up to 50 eaten on the map's packs carry through a walk-in (36 left after 11 s): read
+# through bank.fight_start as a ROW (the headline from 0 until R75-6; POE2_BANK_CARRY_IN=1 swaps them). The plain Soul
+# Eater line's eating from deaths in your Presence (A45-33's other half) is not read here (0 carriers in NINJA1).
 SOUL_OPEN_WEAKNESS = re.compile(r"^Eat a Soul when you Hit an enemy with an Open Weakness$", re.I)
 SOUL_UNIQUE = re.compile(r"^Eat a Soul when you Hit a (?:Rare or )?Unique Enemy, no more than once every "
                          r"(\d+(?:\.\d+)?) seconds?$", re.I)
@@ -1601,13 +1605,24 @@ def turtle_charm_readings(texts: list[str]) -> dict | None:
             "conditional": [t for t in lines if MAX_BLOCK_CONDITIONAL.match(t)], "saffell": saffell}
 
 
+def _soul_bank():
+    from builder.search import bank as soul_bank
+
+    return soul_bank.Decay("Souls", SOUL_WAIT, 1 / SOUL_LOSS_EVERY, "KeywordPopups SoulEater: one lost every 0.5 s after "
+                                                                   "4 s without eating one")
+
+
+SOUL_BANK = _soul_bank()
+
+
 def soul_eater_average(fight: float, segments: list[tuple[float, float]] | None, inside: float, outside: float,
-                       cap: int = SOUL_MAX, dt: float = 0.05) -> float:
-    """Average eaten souls over a `fight` of that many seconds from 0: eating `inside` souls a second within `segments`
-    (None: all fight) and `outside` a second elsewhere, at most `cap`; one lost every 0.5 s after 4 s without eating."""
+                       cap: int = SOUL_MAX, dt: float = 0.05, start: int = 0) -> float:
+    """Average eaten souls over a `fight` of that many seconds from `start` (BANK1: SOUL_BANK's note; 0 before):
+    eating `inside` souls a second within `segments` (None: all fight) and `outside` a second elsewhere, at most `cap`;
+    one lost every 0.5 s after 4 s without eating."""
     if fight <= 0 or cap <= 0:
         return 0.0
-    souls, eat, lose, last, total, t = 0, 0.0, 0.0, -SOUL_WAIT, 0.0, 0.0
+    souls, eat, lose, last, total, t = min(start, cap), 0.0, 0.0, -SOUL_WAIT, 0.0, 0.0  # (carried in: the walk-in's pause long over)
     while t < fight:
         rate = inside if segments is None or any(a <= t < b for a, b in segments) else outside
         eat += rate * dt
@@ -4723,8 +4738,10 @@ class Assumptions:
             from builder.search import boss_hits as mountain_hits
 
             landed, power = mountain_hits.landing_hits(stats), models.power_of(stats, texts)
+            from builder.search import bank as mountain_bank  # (BANK1: models.mountain_first_gap's note)
+
             mountain_mods, mountain_notes = models.mountain_model(
-                texts, stats, main, (power, "the boss's Power with the build's Power lines (models.power_of)"),
+                texts, {**stats, "_fight_on": mountain_bank.fight_on(build, stats)}, main, (power, "the boss's Power with the build's Power lines (models.power_of)"),
                 (landed, f"{landed:.2f}/s, the scored boss's cadence (boss_hits.landing_hits)"))
             hand_mods, hand_notes = hand_mods + mountain_mods, hand_notes + mountain_notes
         if models.BOON_ENTRY not in forbidden and any(models.BOON_LINE.match(t.strip()) for t in texts):
@@ -10276,12 +10293,23 @@ class Assumptions:
                         for k in SOUL_SEGMENTS) / len(SOUL_SEGMENTS)
         else:
             souls = soul_eater_average(fight, None, always, always, cap)
+        # (BANK1, AUDIT45 A45-33: SOUL_BANK's note) the souls carried in from the map, decayed over the walk-in: a row
+        from builder.search import bank as soul_bank
+
+        carried = int(soul_bank.fight_start(SOUL_BANK, float(cap)).carried)
+        row_souls = (sum(soul_eater_average(fight, even_segments(fight, share, k), max(hits, always), always, cap,
+                                            start=carried) for k in SOUL_SEGMENTS) / len(SOUL_SEGMENTS)
+                     if weak and share > 0 else soul_eater_average(fight, None, always, always, cap, start=carried))
+        if soul_bank.CARRY_IN:
+            souls, row_souls = row_souls, souls
         note = {"label": "Soul Eater: souls eaten from your hits*", "value": f"{souls:.1f} souls (+{souls:.1f}% Skill Speed)",
                 "confidence": "MEDIUM",
                 "basis": ("; ".join(parts) + f"; at most {cap}, one lost every 0.5 s after 4 s without one; over a "
                           f"{fight:,.0f} s fight ({life:,} Life / {dps:,.0f} DPS) from 0: {souls:.1f} on average; 1% "
                           "increased Skill Speed each (the game's rule, not PoB's stale 5% / 45). The main skill's hits "
-                          "only")}
+                          "only" + (f"; row, {carried} carried in from the map ({soul_bank.WALK_WHY}; {soul_bank.ZONE_WHY}): "
+                                    f"{row_souls:.1f} on average" if not soul_bank.CARRY_IN else
+                                    f"; carried in from the map: {carried} at the boss; row, from 0: {row_souls:.1f}"))}
         if souls <= 0:
             return [], [note]
         return [models.line(SOUL_LINE, souls)], [note]
@@ -12167,7 +12195,9 @@ class Assumptions:
         at_max = getattr(self.build, "rage_at_max", None)  # (MECHC59: models.GLORY_FROM_RAGE, a round behind)
         if isinstance(at_max, tuple) and len(at_max) == 3:
             out = {**out, "_rage_at_max": at_max}
-        return out
+        from builder.search import bank as glory_bank  # (BANK1: models.glory_start's note: the on-field fight)
+
+        return {**out, "_fight_on": glory_bank.fight_on(self.build, out)}
 
     def _glory_feed(self, stats: dict, main_skill) -> dict:
         """(MECHC56) conditions.glory_feed (the other skills' Glory rows, the other groups' buildup, the main skill's

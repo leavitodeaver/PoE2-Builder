@@ -21,7 +21,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from builder.search import boss_hits, bosses, models
+from builder.search import bank, boss_hits, bosses, models
 from builder.search.context import gem_of
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
 from builder.search.state import EPSILON, Build
@@ -3048,25 +3048,26 @@ def events_by(fight: float, every: tuple[float, float]) -> float:
     return total
 
 
-def charge_lapse(stats: dict, count: float, climb: float, duration: float, gains: float | None = None
-                 ) -> tuple[float, str]:
+def charge_lapse(stats: dict, count: float, climb: float, duration: float, gains: float | None = None,
+                 timed: tuple = ()) -> tuple[float, str]:
     """(charges held on average over the on-field fight, how; "" when nothing changes): see CHARGE_LAPSE's note.
-    `climb` the charges a second the count rebuilds at; `gains` the gains a second that refresh it (default `climb`)."""
+    `climb` the charges a second the count rebuilds at; `gains` the gains a second that refresh it (default `climb`);
+    `timed` (BANK1: CHARGE_TIMED's note) the build's gains that need no target, running through the gap."""
     if not CHARGE_LAPSE or count <= 0 or climb <= 0 or duration <= 0:
         return count, ""
     name = bosses.of(stats).name
     if name == bosses.WORST:
-        return _worst_lapse(stats, count, climb, duration, gains) if WORST_LAPSE else (count, "")
-    return _lapse_against(name, stats, count, climb, duration, gains)
+        return _worst_lapse(stats, count, climb, duration, gains, timed) if WORST_LAPSE else (count, "")
+    return _lapse_against(name, stats, count, climb, duration, gains, timed)
 
 
-def _worst_lapse(stats: dict, count: float, climb: float, duration: float, gains: float | None
-                 ) -> tuple[float, str]:
+def _worst_lapse(stats: dict, count: float, climb: float, duration: float, gains: float | None,
+                 timed: tuple = ()) -> tuple[float, str]:
     """(A41-43; the ruling in GATE_LAPSE's note) the worst case: the harshest named preset's lapse (the lowest count
     held), every preset with gates or an ABSENT entry read, never the worst case's own gate."""
     if number(stats.get("_fight_on")) <= 0:
         return count, ""
-    readings = [(*_lapse_against(name, stats, count, climb, duration, gains), name) for name in lapse_presets()]
+    readings = [(*_lapse_against(name, stats, count, climb, duration, gains, timed), name) for name in lapse_presets()]
     after, how, name = min(readings, key=lambda r: r[0])
     if after >= count:
         return count, ""
@@ -3075,8 +3076,8 @@ def _worst_lapse(stats: dict, count: float, climb: float, duration: float, gains
                    f"{how}")
 
 
-def _lapse_against(name: str, stats: dict, count: float, climb: float, duration: float, gains: float | None
-                   ) -> tuple[float, str]:
+def _lapse_against(name: str, stats: dict, count: float, climb: float, duration: float, gains: float | None,
+                   timed: tuple = ()) -> tuple[float, str]:
     """charge_lapse against the named preset `name` (its phase gates, else its bosses.ABSENT entry: lapse_events)."""
     events, every, source = lapse_events(name)
     if not events:
@@ -3084,11 +3085,18 @@ def _lapse_against(name: str, stats: dict, count: float, climb: float, duration:
     fight = number(stats.get("_fight_on"))
     refresh = gains if gains and gains > 0 else climb
     chance = {t: (1.0 if t >= duration else math.exp(-refresh * (duration - t))) for t, _ in events if t}
+    rule = bank.Decay("charges", duration, None, "")
+    bridged = {t: 1.0 - bank.lapse_chance(rule, t, timed) for t in chance}  # (BANK1: CHARGE_TIMED's note)
+    chance = {t: c * (1.0 - bridged[t]) for t, c in chance.items()}
     long = [t for t, c in chance.items() if c >= 1e-3]
     short = [t for t, _ in events if not t or t not in long]
     kept = (f"; {name}'s other off-field phases ("
             + ", ".join(f"{t:g} s" if t else "length unknown" for t in short)
             + f") drop nothing: of unknown length, or too short against the {duration:g} s charge duration") if short else ""
+    if timed:  # (BANK1: CHARGE_TIMED's note)
+        kept += ("; the build's gains that need no target run through each gap (" + bank.timed_text(timed) + "): "
+                 + ", ".join(f"{t:g} s bridged {bridged[t]:.0%}" for t in bridged)
+                 + " (a timed line running with no enemy near: UNVERIFIED, MEDIUM; row, no gains in a gap: MECHC69's reading)")
     if not long:
         return count, f"no lapse against {name}{kept}"
     if fight <= 0:
@@ -3103,6 +3111,84 @@ def _lapse_against(name: str, stats: dict, count: float, climb: float, duration:
                    + (f" (one per {every[0]:g}-{every[1]:g} s of fight)" if every else " (once a fight)")
                    + f": {after:.2f} held on average ({lapse_confidence(name)}); the boss never leaving: "
                      f"{count:.2f}{kept}")
+
+
+# Charges' timed gains through an off-field gap and the fight's start (BANK1; the manager's 30 Nov 16:46 brief: "charge_lapse
+# / _lapse_against assume NO gains during a pause; timed sources with no target keep running"). The charge model's sources
+# that need no target, read from the build's own found sources (charge_timed): a line gaining the kind "every N seconds" /
+# "every second" / "once per second" (the Cultivated Redflare's "Gain a Power Charge every Second if you haven't lost Power
+# Charges Recently", UniqueMutatedVaalGainPowerChargesNotLostRecently: nothing is spent during a gap, so its full rate) and
+# Thaumaturgical Dynamism's random charge every 5 s (its kind at random: random arrivals at the kind's rate). Left out of the
+# gap (GAPS, labelled): "if you've been Hit Recently" lines (the boss is gone: no hits), "while stationary" lines (the
+# random charge a second while stationary, the Endurance Charges every 4 s while stationary: whether the player stands
+# still through a gap UNVERIFIED), Guatelitzi's Ablation (while a supported Offering's spikes persist), a flask's
+# "during effect" Endurance a second (no Mods row in game 26650308), Charge Regulation's timed consume during a gap (it
+# would drain them sooner). (checked: game Stats ids holding power / frenzy / endurance_charge with every / per_second /
+# _ms, and their users in every table (scratch/audit39/gf.py uses); PoB ModCache's "Charge(s) every" lines (Endurance if
+# Hit Recently, Power if not lost Recently, Spirit / Void charges of other kinds); the timed lines named above are the
+# player rows.) Whether a timed charge line keeps running while no enemy is near: UNVERIFIED (the lines name no enemy or
+# target; AUDIT44 checks it), read as running, MEDIUM.
+CHARGE_TIMED = re.compile(r"every (\d+(?:\.\d+)?)? ?seconds?\b|once per second|every second", re.I)
+CHARGE_TIMED_NOT = re.compile(r"been hit recently|while stationary|while you are stationary|offering", re.I)
+CHARGE_TIMED_CHANCE = re.compile(r"^(\d+(?:\.\d+)?)% chance to", re.I)
+
+
+def charge_timed(found: list, kind: str, stats: dict) -> tuple:
+    """(bank.Timed, ...) for `kind` from the charge model's found sources [(text, source kind, (rate, how))]
+    (CHARGE_TIMED's note): the build's gains that need no target. Every found source feeds `kind` (its own kind, or
+    one Resonance moves into it), so the source kind isn't checked."""
+    out = []
+    for text, source, r in found:
+        if not r or number(r[0]) <= 0:
+            continue
+        if source in THAUMATURGY_ATTR and THAUMATURGY.match(text.strip()):
+            out.append(bank.Timed(1.0, 1.0 / number(r[0]), f"Thaumaturgical Dynamism ({number(r[0]):.3f}/s at random)",
+                                  random=True))
+            continue
+        m = CHARGE_TIMED.search(text)
+        if not m or CHARGE_TIMED_NOT.search(text):
+            continue
+        every = float(m.group(1)) if m.group(1) else 1.0
+        chance = float(c.group(1)) / 100 if (c := CHARGE_TIMED_CHANCE.match(text.strip())) else 1.0
+        if chance <= 0 or every <= 0:
+            continue
+        out.append(bank.Timed(1.0, every / chance, f"'{text.strip()[:70]}'", random=chance < 1.0))
+    return tuple(out)
+
+
+# The fight's start for charges (BANK1, CHARGE_TIMED's note; the manager's 30 Nov brief): today's charge count is held from
+# the fight's first second, i.e. carried in from the map with no walk-in. The shared rule (bank.fight_start) reads both:
+# nothing carried in (the walk-in's timed gains only, then the climb to the held count at the climb rate: (count - s0)^2 /
+# (2 x climb) charge-seconds over the on-field fight, as the lapse's rebuild) and carried in (the held count through the
+# walk-in: kept while the walk-in is under the build's charge duration, or a timed gain bridges it). The headline stays
+# today's (MECH-C's existing number: the brief's "keep the plain case") until RESEARCH75's R75-6 says whether charges
+# survive the zone change into a pinnacle arena; POE2_CHARGE_START=1 takes the nothing-carried-in climb as the headline
+# (an OVERCOUNT fix if they don't survive; the manager's call). The rows are in the charge's basis either way.
+CHARGE_START = os.environ.get("POE2_CHARGE_START", "0") == "1"
+
+
+def charge_start_row(stats: dict, kind: str, count: float, climb: float, duration: float, most: float,
+                     timed: tuple) -> tuple[float, str] | None:
+    """(the count held, how) with CHARGE_START's rows; None without a count, a climb or a fight length."""
+    fight = number(stats.get("_fight_on"))
+    if count <= 0 or climb <= 0 or duration <= 0 or fight <= 0:
+        return None
+    rule = bank.charges(kind, duration)
+    cap = most if most > 0 else count
+    start = bank.fight_start(rule, cap, timed, full=count)
+
+    def held(s0: float) -> float:
+        s0 = min(s0, count)
+        return max(0.0, count - (count - s0) ** 2 / (2 * climb) / fight)
+
+    empty, carried = held(start.empty), held(start.carried)
+    after = empty if CHARGE_START else count
+    reading = "nothing carried in" if CHARGE_START else "held from the first second (today's reading, kept until R75-6)"
+    return after, (f"the fight's start ({rule.why}): {reading}"
+                   f" = {after:.2f} held; rows: nothing carried in (the walk-in's timed gains: {bank.timed_text(timed)}; "
+                   f"{start.empty:.1f} at the boss, then the climb at {climb:.2f}/s): {empty:.2f} held over the {fight:.1f} s "
+                   f"on the field; carried in from the map ({bank.WALK_WHY}): {start.carried:.1f} at the boss, {carried:.2f} held "
+                   f"({bank.ZONE_WHY}; POE2_CHARGE_START=1 takes the first row)")
 
 
 def _charges_held(kind: str):
@@ -3234,7 +3320,11 @@ def _charges_held(kind: str):
         # (MECHC44: R33-17's per-line-sum row is gone: disproved in game for a skill without the flag, the user's
         # Ice Nova test, 20 Nov; the manager 04:05: keep it out of the play guide)
         other = ""
-        count, lapse_how = charge_lapse(stats, count, climb, duration, rate)  # (MECHC69: a named boss's off-field phases)
+        timed = charge_timed(found, kind, stats)  # (BANK1: CHARGE_TIMED's note)
+        count, lapse_how = charge_lapse(stats, count, climb, duration, rate, timed)  # (MECHC69: a named boss's off-field phases)
+        if start_how := charge_start_row(stats, kind, count, climb, duration, most, timed):  # (BANK1: CHARGE_START)
+            lapse_how = (lapse_how + "; " if lapse_how else "") + start_how[1]
+            count = start_how[0]
         if lapse_how:
             basis += "; " + lapse_how
         return round(count, 1), ((redirected + "; ") if redirected else "") + (
@@ -4036,26 +4126,14 @@ def _rage_held(lines: list[str], stats: dict) -> tuple:
 # loss). Each climb of A Rage costs the Rage-seconds below the maximum, int_0^u (A - c t) e^(-lam t) dt (u its length,
 # the fight's start cut at the on-field fight), lam = the fill chance x the own-hit gains a second (a fill ends the climb
 # at once: Sudden Infuriation's whole value; Rage-gaining hits taken as random, MEDIUM), spread over the on-field fight
-# (stats["_fight_on"]). ON by default since MECHC81 (POE2_RAGE_RAMP=0 turns it off): the manager's ruling (30 Nov
-# ~15:44: ON once RESEARCH says Rage starts a pinnacle fight at 0; the maximum from second 0 the labelled 'sustained'
-# row, THE USER's 27 Nov rule for short fights on starting resources) and RESEARCH75's R75-1 (rage-at-fight-start-r75.md,
-# MEDIUM): Rage decays 5 a second 4 s after the last gain (KeywordPopups Rage; patch 0.4.0), and the walk-in and the
-# boss's intro outlast that (Xesht: its life bar ~17 s after the clip opens in the arena, the first cast ~22 s; the
-# Arbiter of Ash: an ~11 s walk to the sealed door), with no other monster to hit first (checked: two clips, the presets'
-# adds come with the fight). So the start climb begins at the build's own PRE-FIGHT Rage (_rage_prefight), 0 for most:
-# - Rage regeneration (it pauses the loss, 0.4.0) runs through the walk-in: min(the maximum, its rate x RAGE_WALK_IN);
-# - at-will gains pressed as the boss becomes targetable: a Raging Cry warcry's Rage a use (at the boss's 20 Power) and
-#   "Gain N Rage when you use a Life Flask" (the loss then pauses 4 s, so it is still held at the first hit);
-# - not a start source: gains on Hit / Ignite / Crit / Kill / when Hit (they are the climb), Ngamahu's Chosen (its use is
-#   the boss's Fire hit, R73-3), "no inherent loss" alone (nothing gained before the fight), Walking Calamity's
-#   regeneration (a skill state with its own uptime, not read here: 0 at the start, UNVERIFIED that it is up), Temporal
-#   Chains' "gain maximum Rage when you lose" and "after spending 200 Mana" (UNVERIFIED how a player times them before the
-#   fight: they climb as gains instead).
+# (stats["_fight_on"]). ON by default since MECHC81's 6e9832c1 (POE2_RAGE_RAMP=0 turns it off): the manager's
+# ruling (30 Nov ~15:44, confirmed 30 Nov to BANK2: ON) and RESEARCH75's R75-1 (rage-at-fight-start-r75.md, MEDIUM): Rage
+# decays 5 a second 4 s after the last gain (KeywordPopups Rage; patch 0.4.0), and the boss's arrival gap outlasts that
+# for most bosses, with no other monster to hit first. The maximum from second 0 is the labelled 'sustained' row (THE
+# USER's 27 Nov rule for short fights on starting resources). The climb's START is the shared bank rule's (rage_start,
+# RAGE_BANK's note: what the build carries in and keeps through the boss's own arrival gap, its regeneration and
+# presses; BANK1 / BANK2, replacing 6e9832c1's _rage_prefight and its flat 17 s walk-in).
 RAGE_RAMP = os.environ.get("POE2_RAGE_RAMP", "1") == "1"
-# The walk-in and intro a pre-fight regeneration runs through (R75-1: Xesht's ~17 s from the arena clip's start to its
-# life bar; the Arbiter's walk adds ~11 s more). A game-decided time no table gives: LOW, the shorter measured reading.
-RAGE_WALK_IN = 17.0
-RAGE_ON_LIFE_FLASK = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage when you use a Life Flask$", re.I)
 
 
 def ramp_deficit(gap: float, climb: float, fill: float, length: float | None = None) -> float:
@@ -4084,21 +4162,27 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
     chance = min(1.0, number(stats.get(RAGE_FILL_ON_HIT_KEY)))
     own = number(stats.get("_rage_own_events"))
     lam = chance * own
-    start, start_how = stats.get("_rage_prefight") or (0.0, "")
-    start = min(max(number(start), 0.0), most)
-    first = (f"the fight's start, from {start:.1f} ({start_how}; R75-1)" if start > 0
-             else "the fight's start, from 0 (no pre-fight Rage source; R75-1, MEDIUM)")
-    climbs = [(most - start, fight, 1.0, first)]
+    # (BANK1: RAGE_BANK's note: the start and each break through bank.fight_start / bank.through, the build's own
+    # no-target sources and presses read; was a climb from 0 and a break with no gains)
+    start = rage_start(stats, pause, decay)
+    found_bank = stats.get("_rage_bank") or {"timed": (), "keeps": False, "press": 0.0, "press_how": ""}
+    begin = start.value if start else 0.0
+    climbs = [(most - begin, fight, 1.0, start.how if start else "the fight's start, from 0")]
     try:
         events, every, source = lapse_events(bosses.of(stats).name)
     except (AttributeError, KeyError, TypeError):
         events, every, source = (), None, ""
+    rule = bank.rage_rule(pause, decay)
     for t, _what in events:
         if t and t > pause:
-            gap = 0.0 if keeps else min(most, (t - pause) * decay)
+            back = min(most, bank.through(rule, most, t, found_bank["timed"], most, keeps or found_bank["keeps"])
+                       + found_bank["press"])
+            gap = most - back
             count = events_by(fight, every) if every else 1.0
             if gap > 0 and count > 0:
-                climbs.append((gap, None, count, f"{count:.2f} x after a {t:g} s break ({source})"))
+                climbs.append((gap, None, count, f"{count:.2f} x after a {t:g} s break ({source}; "
+                                                 f"{back:.1f} kept or pressed back: {bank.timed_text(found_bank['timed'])}"
+                                                 + (f", {found_bank['press_how']}" if found_bank["press"] > 0 else "") + ")"))
     lost = sum(n * ramp_deficit(gap, climb, lam, length) for gap, length, n, _ in climbs)
     plain = sum(n * ramp_deficit(gap, climb, 0.0, length) for gap, length, n, _ in climbs)
     held = max(0.0, most - lost / fight)
@@ -4110,23 +4194,58 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
     return (held, found[1] + how, *found[2:])
 
 
-def _rage_prefight(lines: list[str], stats: dict, regen: float) -> tuple[float, str]:
-    """(Rage held at the boss's first targetable moment, how): RAGE_RAMP's note (R75-1's pre-fight sources)."""
+# Rage at the boss's first targetable moment and after each off-field break (BANK1; AUDIT45's pattern, R75-1, the manager's
+# 30 Nov 16:46 brief: "one shared rule"): bank.fight_start / bank.through with Rage's own loss rule (the build's pause and
+# loss a second, models.rage_loss) and the build's sources that need NO target, read from its lines:
+# - regeneration (PoB's RageRegen total, else each "Regenerate N Rage per second" line: Eternal Rage, Death Articulated,
+#   Furious Wellspring, the "per X Life / Mana Regeneration" lines): a timed gain that also keeps the loss off ("your rage
+#   will never decay while it is regenerating", 0.4.0), so a regenerating build walks in and returns from a break full
+#   when rate x the walk-in reaches the maximum (Eternal Rage: 5/s, 30 in 6 s);
+# - "No Inherent loss of Rage" (RAGE_NO_LOSS: Death Articulated, Furious Wellspring, Blood of the Warrior during its
+#   effect): nothing lost, but nothing gained either (0 stays 0);
+# - presses at the boss's first targetable moment: one Raging Cry / Berserker warcry use (stats["_raging_cry"]: its Rage a
+#   use at the boss's Power, a unique 20) and "Gain N Rage when you use a Life Flask" (Blood of Rage; a Life flask drunk at
+#   the boss's arrival: the user's 29 Nov ruling, a flask drunk anyway for recovery is not a button).
+# Not read (GAPS, labelled): Walking Calamity's regeneration (on only while the skill is up, which needs Glory spent: not
+# at the start unless Glory is carried in); "When you lose Temporal Chains you gain maximum Rage" (how a player times it at
+# the start UNVERIFIED, R75-1); "Gain X Rage after spending 200 Mana" spent casting at nothing on the walk-in (a press
+# strategy not offered yet); the bear's Rampage start gain (a gain of the main skill's use, the climb itself). Ngamahu's
+# Chosen fills on the boss's fire hit (R73-3): never before it.
+RAGE_FLASK_USE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage when you use a Life Flask$", re.I)
+
+
+def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict:
+    """RAGE_BANK's note: {"timed": (bank.Timed, ...), "keeps": no inherent loss, "press": Rage pressed at the boss's first
+    targetable moment, "press_how": str}."""
+    timed = []
+    if regen_total > 0:
+        timed.append(bank.Timed(regen_total, None, f"{regen_total:.2f} Rage/s regenerated (PoB's total)"))
+    else:
+        for text in lines:
+            if RAGE_REGEN.search(text) and (r := _rage_gain(text, dict(stats), True)) and r[0] > 0:
+                timed.append(bank.Timed(r[0], None, f"{text[:60]} ({r[0]:.2f} Rage/s)"))
+    press, press_how = 0.0, []
+    cries = [(name, amount) for name, _uses, amount, _said in stats.get("_raging_cry") or () if number(amount) > 0]
+    if cries:
+        name, amount = max(cries, key=lambda c: c[1])
+        press += amount
+        press_how.append(f"one {name} use with Raging Cry ({amount:g} Rage at the boss's Power)")
+    for text in lines:
+        if m := RAGE_FLASK_USE.match(text.strip()):
+            press += float(m.group(1))
+            press_how.append(f"'{text.strip()}' (a Life flask drunk as the boss arrives)")
+    return {"timed": tuple(timed), "keeps": any(RAGE_NO_LOSS.search(t) for t in lines), "press": press,
+            "press_how": ", ".join(press_how)}
+
+
+def rage_start(stats: dict, pause: float, decay: float) -> bank.Start | None:
+    """Rage at the boss's first targetable moment (RAGE_BANK's note), or None before the Rage box ran."""
+    found = stats.get("_rage_bank")
     most = number(stats.get("MaximumRage"))
-    parts, total = [], 0.0
-    if regen > 0:
-        got = min(most, regen * RAGE_WALK_IN)
-        total += got
-        parts.append(f"{regen:.2f} Rage/s regenerated through the ~{RAGE_WALK_IN:g} s walk-in and intro: {got:.1f} (LOW)")
-    for name, _uses, amount, _said in stats.get("_raging_cry") or ():
-        if amount > 0:
-            total += amount
-            parts.append(f"{name} with Raging Cry pressed as the boss appears: {amount:g}")
-    for t in lines:
-        if m := RAGE_ON_LIFE_FLASK.match(t.strip()):
-            total += float(m.group(1))
-            parts.append(f"a Life Flask used as the boss appears: {float(m.group(1)):g}")
-    return min(total, most), "; ".join(parts)
+    if not found or most <= 0:
+        return None
+    return bank.fight_start(bank.rage_rule(pause, decay), most, found["timed"], found["press"], found["press_how"],
+                            keeps=found["keeps"])
 
 
 def _rage_held_once(lines: list[str], stats: dict) -> tuple:
@@ -4135,7 +4254,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
     stats["_rage_own_events"] = 0.0  # (MECHC80: RAGE_RAMP's note)
     stats["_rage_steady"] = None  # (MECHC80: (net Rage/s, decay, pause, never decays?) when held at the maximum, no spend)
-    stats["_rage_prefight"] = None  # (MECHC81: (Rage at the fight's start, how), RAGE_RAMP's note)
+    stats["_rage_bank"] = None  # (BANK1: the build's sources that need no target, RAGE_BANK's note)
     main_types = stats.get("_main_types") or set()
     spend = stats.get("_rage_spend") or {}
     own_hits = not (stats.get("_main_channel_rage") or False)
@@ -4174,7 +4293,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         regen_events += r[1] if is_regen else 0.0
         gain, events = gain + r[0], events + r[1]
         how.append(f"{text[:60]} ({r[2]})")
-    stats["_rage_prefight"] = _rage_prefight(lines, stats, regen_gain)  # (MECHC81: RAGE_RAMP's note)
+    stats["_rage_bank"] = rage_bank_sources(lines, stats, regen_total)  # (BANK1: RAGE_BANK's note)
     calamity = stats.get("_calamity_up") or (0.0, "")  # (MECHC57: CALAMITY_REGEN's note)
     if not how and number(calamity[0]) <= 0:
         return 0.0, ""
@@ -5017,6 +5136,40 @@ def sacred_unity_onslaught(lines: list[str], stats: dict) -> tuple[float, str] |
                 f"{SOARING_LINGER:g} s Linger, standing on the trail you fire from (MEDIUM-LOW)")
 
 
+# Onslaught gained on a kill just before the arena (BANK1; AUDIT45 A45-39, the manager's A45-31 ruling: player buffs start
+# from BANK1's start value). A lone boss gives no kill, so an on-kill line reads 0 in the fight (kill_events), but the last
+# pack's kill before the arena starts the fight with it up for its duration (the line's own "for N seconds", else
+# Onslaught's 4 s, x the build's buff expiry) less the walk-in: that left over the on-field fight (stats["_fight_on"]) is
+# its share. HEADLINE nothing carried in (R75-6 open: whether a buff survives the zone change, and the walk-in, 11 s,
+# outlasts 4-10 s anyway); ROW carried in, with a 0 s walk-in row (POE2_BANK_CARRY_IN=1 takes the carried row).
+ONSLAUGHT_FOR = re.compile(r"\bfor (\d+(?:\.\d+)?) seconds?", re.I)
+
+
+def onslaught_carried(lines: list[str], stats: dict, main_types: set) -> tuple[float, str] | None:
+    """(the share of the fight Onslaught carried in from a kill before the arena covers, how), or None without an
+    on-kill Onslaught line (ONSLAUGHT_CARRIED's note)."""
+    found = [t for t in lines if re.search(r"\bkill", t, re.I) and ONSLAUGHT_SOURCE.search(t) and qualifies(t, main_types)
+             and not re.search(r"nearby enemies|minion|companion", t, re.I)]
+    if not found:
+        return None
+    expiry = stats.get("_buff_expiry")
+    scale = number(expiry[0]) if expiry and number(expiry[0]) > 0 else 1.0
+    duration = max(float(m.group(1)) if (m := ONSLAUGHT_FOR.search(t)) else ONSLAUGHT_DURATION for t in found) * scale
+    fight = number(stats.get("_fight_on"))
+
+    def share(walk: float) -> float:
+        left = max(0.0, duration - walk)
+        return min(1.0, left / fight) if fight > 0 else 0.0
+
+    carried, at_once = share(bank.WALK_IN), share(0.0)
+    head = carried if bank.CARRY_IN else 0.0
+    return head, (f"Onslaught from a kill just before the arena ('{found[0][:60]}', {duration:g} s): "
+                  + (f"carried in, {carried:.0%} of the fight" if bank.CARRY_IN else "not carried in (the headline)")
+                  + f"; rows, carried in from the map: {carried:.0%} of the {fight:.1f} s on the field after "
+                    f"{bank.WALK_WHY}, {at_once:.0%} with a 0 s walk-in ({bank.ZONE_WHY})"
+                  if fight > 0 else f"; not read: no fight length yet")
+
+
 def onslaught_uptime(lines: list[str], stats: dict) -> tuple[object, str]:
     main_types = stats.get("_main_types") or set()
     down, how = 1.0, []
@@ -5030,10 +5183,16 @@ def onslaught_uptime(lines: list[str], stats: dict) -> tuple[object, str]:
             continue
         down *= 1 - r[0]
         how.append(f"{text[:60]} ({r[1]})")
+    carry = onslaught_carried(lines, stats, main_types)  # (BANK1: ONSLAUGHT_CARRIED's note)
+    if carry is not None and bank.CARRY_IN and carry[0] > 0:
+        down *= 1 - carry[0]
+        how.append(carry[1])
     if not how:
         return 0.0, ""
     up = 1 - down
     basis = f"Onslaught up {up:.0%} of the fight ({shared(up)}): " + "; ".join(how[:3])
+    if carry is not None and not bank.CARRY_IN:
+        basis += f"; {carry[1]}"
     if (expiry := stats.get("_buff_expiry")) and expiry[1]:
         basis += f"; durations x{expiry[0]:.3f} ({expiry[1]})"
     return _box(up, basis)

@@ -22218,6 +22218,68 @@ GLORY_SUPPORTED = "_glory_supported"
 GLORY_SIDE_LIFE = "_glory_side_life"
 
 
+# Glory banked at the fight's start (BANK1; AUDIT45 A45-1, the manager's 30 Nov 16:46 brief: Glory started every fight at
+# 0, so Boyfist's Hammer of the Gods as its main read ~0 uses). Glory is banked per skill and kept until 15 s pass with no
+# gain (GLORY_DECAY_AFTER's note), so it is read through the shared rule (bank.fight_start with bank.GLORY): the bank at
+# the boss's first targetable moment, B, brings the skill's first use forward by B / (its Glory a second), i.e. B / needed
+# more uses in the fight, spread over the on-field fight (stats["_fight_on"], a round behind); a skill the steady income
+# never pays still gets B / needed uses a fight. The build's sources that need no target, running through the walk-in:
+# "Skills which require Glory generate N Glory every 2 seconds" (UniqueSkillsGainXGloryEvery2Seconds1, glory15) and
+# "Banners gain N Glory per second" (Banners). The skill's maximum Glory is taken as the Glory a use requires (as the Mark
+# reading, UNVERIFIED). HEADLINE: nothing carried in from the map (R75-6 open), so only those timed sources; ROW: carried
+# in full (a bank filled on the map's packs, or a Banner charged on the way: the usual Banner play), which would be the
+# headline if R75-6 says Glory survives the zone change (POE2_BANK_CARRY_IN=1). Not read (GAPS, labelled): Glory from Life
+# spent casting at nothing on the walk-in (Zerphi's Infamy: a press strategy not offered), Walking Calamity's Glory from
+# Rage regenerated at the maximum on the walk-in (R58-5, MEDIUM-LOW), "for each Rare or Unique monster in your Presence"
+# during the boss's intro (whether an emerging, untargetable boss counts as in your Presence: UNVERIFIED; R75-1's Xesht clip
+# shows ~12 s from its emergence to its life bar, so up to that many seconds' Glory, a small UNDERCOUNT), Mark Activations
+# (need an enemy).
+# GLORY_GAPS: each off-field gap of the boss (bank.off_gaps: the charge lapse's own reading of the preset's phase gates /
+# ABSENT entries) runs through the same rule: the bank when the boss leaves taken as half a use's Glory (its mean between
+# uses, MEDIUM-LOW), decaying 2 a second past 15 s with no gain, the timed sources above still adding; the change over
+# the fight's gaps, over needed, is uses gained or lost. The worst case takes each effect at its worst: a gap that only
+# adds (timed sources) is not read there.
+GLORY_START_MAX_NOTE = "the skill's maximum Glory taken as the Glory a use requires (UNVERIFIED)"
+
+
+def glory_start(name: str, cost: float, needed: float, lines: dict, banner: bool, stats: dict
+                ) -> tuple[float, str]:
+    """(more uses a second from the bank at the fight's start, how) for the Glory skill `name` (the note above)."""
+    from builder.search import bank
+
+    fight = number(stats.get("_fight_on"))
+    if cost <= 0 or needed <= 0:
+        return 0.0, ""
+    timed = []
+    if lines.get("flat"):
+        timed.append(bank.Timed(lines["flat"] * 2, 2.0, f"{lines['flat'] * 2:g} Glory every 2 s"))
+    if banner and lines.get("banner_flat"):
+        timed.append(bank.Timed(lines["banner_flat"], 1.0, f"{lines['banner_flat']:g} Glory a second (Banners)"))
+    start = bank.fight_start(bank.GLORY, cost, tuple(timed))
+    if fight <= 0:
+        return 0.0, (f"Glory banked at the fight's start not read: no fight length yet; row, carried in full: "
+                     f"{start.carried / needed:.2f} more uses a fight")
+    # (the off-field gaps: GLORY_GAPS' note)
+    gap, gap_how = bank.gap_change(bank.GLORY, min(cost, needed) / 2, cost, bank.off_gaps(stats, fight), tuple(timed))
+    worst = name_worst(stats)
+    if worst and gap > 0:  # (the worst case takes each effect at its worst: a gain in a gap is a help, so none)
+        gap, gap_how = 0.0, gap_how + " (the worst case: no gap read, a gap here helps)"
+    more = (start.value + gap) / needed / fight  # (a gap's decay can take uses away: below 0)
+    return more, (f"the bank at the fight's start: {start.value:.0f} Glory = {start.value / needed:.2f} more uses over "
+                  f"the {fight:.1f} s on the field ({start.how}; {GLORY_START_MAX_NOTE}); row, carried in full: "
+                  f"{start.carried / needed:.2f} more uses a fight ({start.carried / needed / fight:.4f}/s)"
+                  + (f"; the boss's off-field gaps, a half-filled bank in each (MEDIUM-LOW): {gap:+.1f} Glory "
+                     f"({gap_how})" if gap_how else ""))
+
+
+def name_worst(stats: dict) -> bool:
+    """Whether the scored boss is the worst case (bosses.WORST)."""
+    try:
+        return bosses.of(stats).name == bosses.WORST
+    except (AttributeError, KeyError, TypeError):
+        return False
+
+
 def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[Skill] | None = None,
                texts: list[str] | None = None) -> tuple[dict[str, tuple[float, float]], str]:
     """({Glory skill: (uses per second, Glory a use consumes)}, how) on a boss. `skills`: the build's skills, for each
@@ -22363,7 +22425,12 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                          f"{cost} Glory each" + (f", 1 in {glory_kinds} going to it" if glory_kinds > 1 else "")
                          + "; maximum Glory taken as the Glory a use requires, UNVERIFIED)")
         if glory <= 0:
-            parts.append(f"{name}: {how}, never")
+            more, more_how = glory_start(name, cost, cost, lines, banner, stats)  # (BANK1: glory_start's note)
+            if more > 0:
+                plan[name] = (more, cost)
+                parts.append(f"{name}: {how}; no steady Glory, only {more_how}")
+                continue
+            parts.append(f"{name}: {how}" + (f"; {more_how}" if more_how else "") + ", never")
             continue
         own_retain = max((number(sk.level_stats.get(GLORY_RETAIN_STAT)) for sk in skills or [] if sk.name == name),
                          default=0.0) / 100  # (MECHC65: GLORY_RETAIN_STAT's note)
@@ -22390,7 +22457,10 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         if cooldown > every:
             extra.append(f"held to its {cooldown:.1f} s cooldown")
             every = cooldown
-        plan[name] = (1 / every, consumed)
+        more, more_how = glory_start(name, cost, needed, lines, banner, stats)  # (BANK1: glory_start's note)
+        if more_how:
+            extra.append(more_how)
+        plan[name] = (max(0.0, 1 / every + more), consumed)
         parts.append(f"{name}: {how}" + (f" ({'; '.join(extra)})" if extra else "")
                      + f" Glory against {cost} per use = one per {every:.1f} s"
                      + (f" (no Glory while its {held:g} s instance is up)" if held else ""))
@@ -33843,6 +33913,30 @@ def mountain_held_share(gains: float, per_gain: float, losses: float, cap: int =
     return max(0.0, min(1.0, gains * sum(p * held[s0] for s0, p in dist.items())))
 
 
+# Mountain's Teachings banked at the fight's start (BANK1; AUDIT45 A45-19): the stock is lost only after 20 s with no gain,
+# so it is read through the shared rule (bank.fight_start with bank.MOUNTAIN). A start stock S0 holds the bonus through the
+# fight's first gap (before the first Immobilise) for E[min(A, 20 s, the time to S0 losses)] (mountain_first_gap: A the
+# gap, Poisson gains and losses as mountain_held_share), which the steady share (each gap starting at a gain) leaves out:
+# that time over the on-field fight (stats["_fight_on"]) is added to the share. No source gains Teachings without an
+# Immobilised enemy (checked: the two carriers' lines, MOUNTAIN_GAIN's note), so the HEADLINE (nothing carried in from the
+# map, R75-6 open) adds 0; the ROW is the stock carried in from the map's packs (up to 30, a 11-17 s walk-in under the
+# 20 s), the headline if R75-6 says it survives the zone change (POE2_BANK_CARRY_IN=1). An off-field gap past 20 s drops the
+# stock (the next gap starts from 0, as the steady model already reads for a gap past 20 s with no gain).
+def mountain_first_gap(gains: float, losses: float, start: int, lapse: float = MOUNTAIN_LAPSE, steps: int = 400) -> float:
+    """E[the time a start stock of `start` Teachings stays above 0 before the first gain] (the note above)."""
+    if start <= 0:
+        return 0.0
+    h = lapse / steps
+    total = 0.0
+    for k in range(steps + 1):
+        t = k * h
+        w = h / 3 * (1 if k in (0, steps) else 4 if k % 2 else 2)
+        mean = losses * t
+        left = sum(math.exp(-mean) * mean ** j / math.factorial(j) for j in range(start)) if mean > 0 else 1.0
+        total += w * math.exp(-gains * t) * left
+    return total
+
+
 def mountain_model(texts: list[str], stats: dict, main: "Skill | None", power: tuple[float, str],
                    hits: tuple[float, str]) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Way of the Mountain (the note above). `power`: (the boss's Power, how; boss_power); `hits`:
@@ -33860,12 +33954,23 @@ def mountain_model(texts: list[str], stats: dict, main: "Skill | None", power: t
     attacks = number(stats.get("Speed"))
     losses = attacks + max(hits[0], 0.0)
     share = mountain_held_share(events, per_gain, losses, cap)
+    start_how = ""
+    fight = number(stats.get("_fight_on"))
+    if fight > 0:  # (BANK1: mountain_first_gap's note)
+        from builder.search import bank
+
+        start = bank.fight_start(bank.MOUNTAIN, float(cap))
+        first = {v: mountain_first_gap(events, losses, int(v)) / fight for v in (start.value, start.carried)}
+        share = min(1.0, share + first[start.value])
+        start_how = (f"; at the fight's start {start.value:.0f} Teachings ({start.how}): +{first[start.value]:.1%} "
+                     f"held; row, carried in from the map ({start.carried:.0f}): +{first[start.carried]:.1%} of attacks "
+                     f"held over the {fight:.1f} s on the field")
     basis = (f"gains: the boss Immobilised {events:.3f}/s by the main skill ({how or 'no Immobilises'}), each "
              f"{per_gain:.2f} Teachings (its Power {power[0]:g} x {chance:g}% Surpassing chance; {power[1]}), at most {cap}; "
              f"losses: {attacks:.2f} attacks/s (the main skill's; other Attack skills' not counted) and {hits[0]:.2f} "
              f"landed boss hits/s ({hits[1]}); all lost after {MOUNTAIN_LAPSE:g} s without a gain "
              f"(e^(-{MOUNTAIN_LAPSE:g} x {events:.3f}) of the time, where the stock would last that long). Held on {share:.1%} of attacks (a Poisson stock model, "
-             "MEDIUM-LOW); its 40% less damage from small hits and 50% more Stun Threshold aren't counted")
+             "MEDIUM-LOW); its 40% less damage from small hits and 50% more Stun Threshold aren't counted" + start_how)
     if share <= 0:
         return [], [{"label": label, "value": "0", "basis": basis + ": no Immobilises of the boss, so none held",
                      "play": "Freeze, Pin, Electrocute or Heavy Stun the boss to gain Teachings (20 a time on a unique).",
@@ -33874,7 +33979,9 @@ def mountain_model(texts: list[str], stats: dict, main: "Skill | None", power: t
     return [line("1% more Attack Damage", more, skill=main.name)], [{
         "label": label, "value": f"{more:.2f}% more (held on {share:.1%} of attacks)", "basis": basis,
         "play": "Immobilise the boss often (Freeze, Pin, Electrocute, Heavy Stun): each one gives 20 Teachings on a unique "
-                "boss; every attack and every hit you take spends one. Without Immobilises: no bonus.",
+                "boss; every attack and every hit you take spends one. Without Immobilises: no bonus."
+                + (" Walk in with Teachings from the map's packs (kept 20 s without a gain): the 'carried in' row, if "
+                   "they survive the zone change (open question)." if start_how else ""),
         "confidence": "theory", "entry": MOUNTAIN_ENTRY}]
 
 
