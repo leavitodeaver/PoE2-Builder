@@ -4276,8 +4276,15 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
 # Not read (GAPS, labelled): Walking Calamity's regeneration IN the arrival gap (BANK3: its use from carried-in Glory is
 # read at the boss's first targetable moment instead, as the opening climb's boost: CALAMITY_START's note); "When you lose Temporal Chains you gain maximum Rage" (how a player times it at
 # the start UNVERIFIED, R75-1); "Gain X Rage after spending 200 Mana" spent casting at nothing on the walk-in (a press
-# strategy not offered yet); the bear's Rampage start gain (a gain of the main skill's use, the climb itself). Ngamahu's
-# Chosen fills on the boss's fire hit (R73-3): never before it.
+# strategy not offered yet). Ngamahu's Chosen fills on the boss's fire hit (R73-3): never before it.
+# The bear's Rampage "start gain" (BANK3): NO SOURCE in the current game, so nothing to read, at the start or after: the
+# stats bear_rampage_start_gain_X_rage (Stats 17981) and wyvern_flame_breath_start_gain_X_rage (22490) are referenced by
+# no stat set, per-level or quality row, Mod, passive, soul core or ModType in games 26476662 / 26650308 / 26744644, and
+# BearRampagePlayer's own stats hold neither (its only start stat is active_skill_on_start_gain_pushiness_+, not Rage)
+# (checked: every stat-reference field of every table holding one, by stat index; PoB act_str.lua's Rampage: pushiness
+# only; poe2db's Rampage page, read 1 Dec 2026: no Rage-on-start line, 5 Rage a second with the first 2.5 s free and
+# "Cannot gain Rage while using this Skill"). If a later patch gives either stat a row, read it as a press at the boss's
+# first targetable moment (rage_bank_sources).
 RAGE_FLASK_USE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage when you use a Life Flask$", re.I)
 
 

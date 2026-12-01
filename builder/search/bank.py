@@ -47,6 +47,14 @@ LOAD_ENV = os.environ.get("POE2_LOAD_S")  # (bosses.LOAD's note: 5 s, LOW, rows 
 # it reads, so the guide can name the banks a trial moved (None: nothing recorded).
 PRESS_AT_START = True
 RECORD: list | None = None
+# (BANK3; RESEARCH76's R76-1) Monsters on a player-paced walk BEFORE the game-paced arrival gap: enemy-driven gains (kills,
+# hits) can refill a bank there, so what is carried need only survive the gap after it, with no load between. The
+# Aberration: "the walk to the meteor ... clip 1's path had monsters" (many small life bars, monsters or the player's
+# minions: UNVERIFIED at 360p). A labelled ROW only (fight_start: "refilled on the walk's monsters"), never the headline,
+# until it is settled; the worst case is untouched (its carried gap is the longest, the Raven's). No other preset's walk
+# shows monsters before its bar (R75-7 / R76-1: two clips each; the arenas were empty) (checked: R75-7 and R76-1's
+# tables; UNVERIFIED beyond those clips).
+WALK_PACKS = {"The Aberration": "R76-1: monsters may line the walk to the meteor (clip dKeEomZhJqs; UNVERIFIED at 360p)"}
 ZONE_WHY = ("carried in from the map: R75-6, charges survive the zone change into a boss area (MEDIUM, GGG forum "
             "threads), other banks by analogy (MEDIUM: only Runefather's Boast's text says 'lost when you change area')")
 
@@ -243,6 +251,9 @@ def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] 
 
         rows += [(f"a {r:g} s arrival", at(base, Gap(g_head.load, r, g_head.who, "")))
                  for r in bosses.arrival(g_head.who)[1]]
+        if g_head.who in WALK_PACKS and full > 0:  # (WALK_PACKS' note: refilled just before the gap, no load)
+            rows.append((f"refilled on the walk's monsters ({WALK_PACKS[g_head.who]})",
+                         at(full, Gap(0.0, g_head.walk, g_head.who, ""))))
     reading = (f"carried in from the map ({full:.1f} held while mapping, from the build's own gains; {ZONE_WHY})"
                if CARRY_IN else "nothing carried in from the map (POE2_BANK_CARRY_IN=0)")
     worst = " (the worst case: the harshest of every real preset's gap for this resource)" if len(gaps) > 1 else ""
