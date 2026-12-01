@@ -139,11 +139,12 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
     fair = gate4.fair_reference(None, "<xml/>", request)
     floor_stats = fair.pop("floor_stats")
     assert fair.pop("credited_points") == 0
+    assert set(fair.pop("skill_slots")) == {"groups", "slots", "granted"}  # (SEARCH51: shown, never a hard limit)
     assert fair.pop("finish_passes") == 1 and fair.pop("finish_at_rest") is False and len(fair.pop("finish_readings")) == 1 and fair.pop("finish_note") is None  # (SEARCH27: the floors' stats, read as the deficits read them)
     assert fair == {"dps": 621.0, "short": ["Spirit"], "conditions": ["EnemyFrozen"]}
     assert set(floor_stats) == set(gate4.FLOOR_STATS)
     assert calls == ["loadXml", "resetConfig", "refresh", "adopt", "settle", "settle", "settle", "conditions", "play",
-                     "resolve", "press", "life", "uptimes", "choices", "infused"]
+                     "resolve", "press", "life", "uptimes", "choices", "infused", "stats"]
 
 
 def test_gate4_judges_against_the_fair_reference_unless_asked_for_the_authors_toggles():

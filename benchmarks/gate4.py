@@ -171,6 +171,7 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     search = Search(engine, None, payload, skeleton.as_dict(), 0, full=True)
     build = search.build
     build.objective.groups_enforced = False  # (a reference is scored as it stands: SEARCH38)
+    build.objective.slots_hard = False  # (SEARCH51: and never hard-failed on the skill-slot count; its count is in `out`)
     build.call("loadXml", xml=xml)
     if main_group is not None:  # (SEARCH46, Q3: the damage group found for a paste whose saved main deals nothing)
         build.call("setGroup", index=main_group, main=True)
@@ -183,10 +184,21 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     out = {"dps": build.objective.dps(build.stats), "short": [d[0] for d in build.objective.deficits(build.stats)],
            "conditions": sorted(search.conditions.active), "floor_stats": fair_floor_stats(build),
            "credited_points": credited, "finish_passes": getattr(search, "finish_passes", 1), "finish_at_rest": getattr(search, "finish_at_rest", True),
-           "finish_readings": getattr(search, "finish_readings", []), "finish_note": getattr(search, "finish_note", None)}
+           "finish_readings": getattr(search, "finish_readings", []), "finish_note": getattr(search, "finish_note", None),
+           "skill_slots": skill_slot_reading(build)}
     if legal:
         out["legal"] = legal_reference(search)
     return out
+
+
+def skill_slot_reading(build) -> dict:
+    """(SEARCH51) A reference's skill-slot count, shown, never a hard limit (Objective.slots_hard): the groups using one of
+    the build's slots (PoB's way, a granted skill's group on its own added slot), the slots, and the slots grants add."""
+    from builder.search.objective import GEM_GROUPS_POB, GRANTED_SLOTS, SKILL_SLOTS, number
+
+    stats = build.call("stats", fields=[GEM_GROUPS_POB, SKILL_SLOTS, GRANTED_SLOTS]) or {}
+    return {"groups": number(stats.get(GEM_GROUPS_POB)), "slots": number(stats.get(SKILL_SLOTS)),
+            "granted": number(stats.get(GRANTED_SLOTS))}
 
 
 def credit_extra_points(search, request: BuildRequest) -> int:

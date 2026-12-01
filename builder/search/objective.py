@@ -196,6 +196,8 @@ GEM_GROUPS = "LedgerGemGroups"
 # enabled groups with an enabled active gem no item or tree provides): a SEEDED line is held to the slots by it, now that
 # seeds start within their slots (SEARCHD5's b3cc77d5); GEM_GROUPS also counts disabled groups, which a seed may carry
 GEM_GROUPS_POB = "LedgerGemGroupsPoB"
+# (SEARCH51; THE USER 30 Nov) the slots item- / tree-granted skills add, each filled by its own skill: in neither count
+GRANTED_SLOTS = "LedgerGrantedSlots"
 # Damage that only happens when enemies die (Fiery Death's explosions, Plague Burst, ...): PoB's
 # Full DPS counts it as if it were sustained, but a single boss never triggers it
 # (ledger/proposed/pob-full-dps-on-death-damage.yaml). Matched on gem descriptions.
@@ -797,6 +799,11 @@ class Objective:
         # opened past a full tree to price what it unlocks; the real trial frees the points first). 0 otherwise
         self.points_slack = 0.0
         self.groups_enforced = not getattr(ctx.request, "seed_code", None)
+        # (SEARCH51; MECHC81's POE2T0791-0797, the manager 30 Nov 18:11) a REFERENCE is a real character's build, scored
+        # as it stands: the skill-slot count never hard-fails it (gate4.fair_reference sets False; its output says the
+        # count). SEARCH48's seeded-line rule read groups_enforced False as "an imported build", and fair_reference sets
+        # False for every reference: 2b75b's read 11 groups of 9, a hard shortfall, 255,587 -> 173,366
+        self.slots_hard = True
 
     @property
     def full(self) -> bool:
@@ -964,7 +971,7 @@ class Objective:
             found.append(("Passive points over the level's budget", over, True))
         slots = number(stats.get(SKILL_SLOTS))
         groups = number(stats.get(GEM_GROUPS)) if self.groups_enforced else number(stats.get(GEM_GROUPS_POB))
-        if slots > 0 and groups > slots:  # (SEARCH48: a seeded line by PoB's own count, GEM_GROUPS_POB)
+        if slots > 0 and groups > slots and getattr(self, "slots_hard", True):  # (SEARCH48: a seeded line by PoB's count)
             found.append(("Skill groups over the build's skill slots", groups - slots, True))
         share, pool = sustain(stats)
         if share < SUSTAIN_FLOOR:

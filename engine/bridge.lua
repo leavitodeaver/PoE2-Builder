@@ -2415,9 +2415,46 @@ local function setPointsOver(env)
 		end
 		output.LedgerSkillSlotsPoB = pobSlots
 		output.LedgerSkillSlots = pobSlots - copied
+		-- (SEARCH51; THE USER 30 Nov: "an item-granted skill adds a skill slot and then immediately fills that slot with
+		-- its skill"; RESEARCH76 R76-3: an active gem socketed into an item- / tree-granted META skill takes no slot of its
+		-- own, the group costs 0 of the 9) A group whose first skill gem is item- or tree-granted: the grant adds one
+		-- slot (LedgerGrantedSlots) and its skill uses it, net 0 against the slots; a granted Meta's socketed actives
+		-- are inside it. PoB's counter (SkillsTab.lua UpdateGlobalGemCountAssignments) charges such a group once a
+		-- non-granted active sits in it: 2b75b's reference read 11 groups of 9 (the wand's Spellslinger holding
+		-- Detonate Dead, Bijouborne's Cast on Charm Use holding Ball Lightning; MECHC81 POE2T0791-0797). A granted
+		-- skill that is NOT a Meta with another active gem in its group: that gem is its own skill and uses a slot.
+		local function provided(gem)
+			local effect = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
+			return (gem.fromItem or gem.fromTree or (effect and (effect.fromItem or effect.fromTree))) and true or false
+		end
+		local function isSupport(gem)
+			local effect = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
+			return effect and effect.support
+		end
+		-- the group's slot use: "granted" (its own added slot), "slot" (one of the build's), or nil (no active gem)
+		local function slotUse(group, enabledOnly)
+			local first
+			for _, gem in ipairs(group.gemList or { }) do
+				if (gem.enabled or not enabledOnly) and not isSupport(gem) then
+					if first == nil then
+						first = gem
+						if not provided(gem) then
+							return "slot"
+						end
+						local effect = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
+						if effect and effect.skillTypes and effect.skillTypes[SkillType.Meta] then
+							return "granted"
+						end
+					elseif not provided(gem) then
+						return "slot"
+					end
+				end
+			end
+			return first and "granted" or nil
+		end
 		local groups = 0
 		for _, group in ipairs(build.skillsTab.socketGroupList) do
-			if group.source == nil then
+			if group.source == nil and slotUse(group, false) ~= "granted" then
 				groups = groups + 1
 			end
 		end
@@ -2429,19 +2466,17 @@ local function setPointsOver(env)
 		-- loop keeps looking until one is). objective.py holds seeded lines to the slots by it (a seed may carry
 		-- disabled groups, which LedgerGemGroups counts). (SEARCHD6: inner.fit_seed_limits fits a pasted build to it too,
 		-- and bridge.facts makes the "too many gem groups" warning from it: one count)
-		local pobGroups = 0
+		-- (SEARCH51: a granted skill's group as above: its own added slot, so not here either)
+		local pobGroups, grantedSlots = 0, 0
 		for _, group in ipairs(build.skillsTab.socketGroupList) do
-			if group.enabled then
-				for _, gem in ipairs(group.gemList or { }) do
-					local effect = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
-					if gem.enabled and not (effect and effect.support)
-						and not (gem.fromItem or gem.fromTree or (effect and (effect.fromItem or effect.fromTree))) then
-						pobGroups = pobGroups + 1
-						break
-					end
-				end
+			local use = group.enabled and slotUse(group, true)
+			if use == "slot" then
+				pobGroups = pobGroups + 1
+			elseif use == "granted" then
+				grantedSlots = grantedSlots + 1  -- (the slot its grant adds, filled by its skill: in neither count)
 			end
 		end
+		output.LedgerGrantedSlots = grantedSlots
 		output.LedgerGemGroupsPoB = pobGroups
 	end
 end
