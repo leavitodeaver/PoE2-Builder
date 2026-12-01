@@ -2502,8 +2502,14 @@ def red_flash_rate(stats: dict | str | None = None, reading: str = "uses") -> tu
     if name == _worst() or name not in bosses.HIT_EVERY:
         rows = [(red_flash_rate({**stats, "_boss": n, "enemySkillTime": 0}, reading)[0], n) for n in bosses.REAL]
         rate, top = max(rows)
-        return rate, (f"worst case: the highest real preset's, {top} ({rate * 60:.1f} a minute): "
-                      + red_flash_rate({**stats, "_boss": top, "enemySkillTime": 0}, reading)[1])
+        # (MECHD10, AUDIT48 A48-1) the worst case's own scored enemySkillTime over its defence cadence: your Slows and
+        # stops (Freeze, and Electrocute / Heavy Stun / Light Stuns: bosses.act_stops) on the boss. Before, the rows
+        # took enemySkillTime 0, so on the default boss no Slow or stop lowered the forced moves (an UNDERCOUNT of DPS).
+        scored = number(stats.get("enemySkillTime"))
+        slowed = scored / bosses.defence_hit_every(_worst()) if scored > 0 and _worst() else 1.0
+        slow = f" (x{1 / slowed:.2f}, your Slows and stops on it)" if abs(slowed - 1) > 1e-9 else ""
+        return rate / slowed, (f"worst case: the highest real preset's, {top} ({rate * 60:.1f} a minute){slow}: "
+                               + red_flash_rate({**stats, "_boss": top, "enemySkillTime": 0}, reading)[1])
     scored = number(stats.get("enemySkillTime"))
     slowed = scored / bosses.defence_hit_every(name) if scored > 0 else 1.0
     slow = f" (x{1 / slowed:.2f}, your Slows on it)" if abs(slowed - 1) > 1e-9 else ""
@@ -2537,9 +2543,35 @@ def red_flash_time_share(stats: dict | str | None = None, reading: str = "moves"
     if reading == "tanks":
         return 0.0, (f"{how}; tanked, not avoided: no time lost, every forced-move hit lands in full (the tanky row; "
                      "R41-2 saw a Titan tank one)")
-    share = min(1.0, rate * RED_FLASH_AVOID_SECONDS)
-    return share, (f"{how}; each avoided by moving out, {RED_FLASH_AVOID_HOW}: {share:.1%} of the fight not attacking "
-                   "(the user's ruling, 21 Nov: 'Avoided, time cost counted'; if they land instead, a tanky build: 0%)")
+    seconds, roll_how = red_flash_avoid_seconds(stats if isinstance(stats, dict) else None)
+    share = min(1.0, rate * seconds)
+    return share, (f"{how}; each avoided by moving out, {RED_FLASH_AVOID_HOW}{roll_how}: {share:.1%} of the fight not "
+                   "attacking (the user's ruling, 21 Nov: 'Avoided, time cost counted'; if they land instead, a tanky "
+                   "build: 0%)")
+
+
+# (MECHD10, AUDIT48 A48-10) The avoiding roll at the build's own roll time: models.dodge_roll's seconds ("N% faster /
+# slower Dodge Roll", dodge_roll_speed_+%: time / (1 + N%), LOW, as that model reads it for every other roll), read from
+# stats["_texts"]. Caveats checked (every Stats id holding dodge_roll, their Mods / PassiveSkills / GrantedEffectStatSets
+# (PerLevel) / SoulCoreStats / QualityStats users, 26650308): dodge_roll_speed_+% has one user, UniqueDodgeRollSpeed1
+# ((20-30)% faster; 7 of NINJA1's 305 builds); distance lines change the metres, not the 0.75 s (movement speed too:
+# RESEARCH26 R26-44); dodge_roll_is_replaced_by_blink / _black_powder_blitz / _locusts have no user (latent: a GAP if
+# one appears); "Dodge Roll avoids all damage" (UniqueDodgeRollAvoidAllDamage1) rolls through rather than out, the same
+# roll; the rolling penalties (UniqueSpeedPerDodgeRoll20Seconds1's skill speed per roll, UniqueOverencumbranceOnDodge1)
+# aren't read here (they'd make each avoided use cost more: a GAP).
+def red_flash_avoid_seconds(stats: dict | None) -> tuple[float, str]:
+    """(seconds one avoided forced move costs, how it differs from the base 0.75 s or ""): RED_FLASH_AVOID_SECONDS x the
+    build's roll time over the base roll's (models.dodge_roll)."""
+    texts = (stats or {}).get("_texts") or []
+    if not texts:
+        return RED_FLASH_AVOID_SECONDS, ""
+    from builder.search import models
+    roll = models.dodge_roll(list(texts), stats or {})["seconds"]
+    if abs(roll - models.DODGE_ROLL_SECONDS) < 1e-9:
+        return RED_FLASH_AVOID_SECONDS, ""
+    seconds = RED_FLASH_AVOID_SECONDS * roll / models.DODGE_ROLL_SECONDS
+    return seconds, f"; your roll takes {roll:.3g} s (faster / slower Dodge Roll lines, models.dodge_roll), so {seconds:.3g} s a use"
+
 
 
 def landed_cross_check(stats: dict) -> tuple[float, str]:

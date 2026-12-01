@@ -9875,6 +9875,8 @@ def ground_stay(stats: dict, radius: float, seconds: float, per_second: float,
     rest = window - held
     if rest <= 0:
         return 1.0, 1.0, f"held still (Frozen) for the whole {window:g} s"
+    if held > 0:  # (MECHD10: this ground's own Freeze is counted above; the boss's general hold leaves it out)
+        stats = {**stats, bosses.HELD_SKIP: ("Freeze",)}
     head, how = bosses.stay_share(stats, radius, rest)
     fixed, _ = bosses.stay_share(stats, radius, rest, moves="fixed")
     share, row = (held + rest * head) / window, (held + rest * fixed) / window
@@ -13949,6 +13951,11 @@ class Conditions:
             found["conditionEnemyArmourBroken"] = broken[:2]
             uptimes["conditionEnemyArmourBroken"] = broken[2]
         self.found_uptimes = uptimes
+        # (MECHD10, AUDIT48 A48-1 / A48-2) the build's stops of the boss: the Electrocute / Heavy Stun / Light Stun share
+        # for the bridge's boss action speed (bosses.act_stops, written below as bosses.STOP_SHARE_INPUT), and the share
+        # it can't move (bosses.held_share), kept on the build for readers that pass a bare boss (bosses.HELD_INPUT)
+        self.stop_share = round(min(bosses.act_stops(stats)[0], 1.0), 2)
+        self.build.boss_held = bosses.held_share(stats)
         # (MECHC13) charges consumed a second by kind ({kind: (rate, how)}; _charges_held), for recovery.spent_income
         self.build.charge_flow = dict(stats.get("_charge_flow") or {})
         # (MECHC76, recovery.MAIN_HIT_TAGS) {kind: the share of its flow that moves with the main skill's pace}, only where
@@ -14186,6 +14193,12 @@ class Conditions:
         if share != getattr(self, "freeze_share", None):
             changes[FREEZE_SHARE_INPUT] = share if share is not None else False
             self.freeze_share = share
+        # (MECHD10, A48-1) the Electrocute / Heavy Stun / Light Stun stop beside it (bosses.act_stops; the bridge's
+        # installBossSlow), written when it moves by a point or more, cleared at 0
+        stop = getattr(self, "stop_share", 0.0) or None
+        if stop != getattr(self, "stop_written", None):
+            changes[bosses.STOP_SHARE_INPUT] = stop if stop is not None else False
+            self.stop_written = stop
         if changes:
             self.build.set_config(changes)
         return bool(changes)

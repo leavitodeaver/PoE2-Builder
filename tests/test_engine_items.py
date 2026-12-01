@@ -194,7 +194,14 @@ def test_a_seeds_own_configuration_is_not_evidence(engine):
         assert config.get(var) == bosses.config_vars()[var], (var, config.get(var))  # carried by bosses.config_vars)
     # (COV32: the broken-face count is campaign progress, set to 56 when the code has none: bridge BOSS_FACES_BROKEN)
     assert config["configBossFaceBroken"] == loaded.get("configBossFaceBroken", 56)
-    assert changed - set(bosses.config_vars()) - set(boss_hits.config_vars()) - {"configBossFaceBroken"} \
+    # (MECHD10) the resolver's own inputs for the bridge's boss action speed: the Freeze share (MECH55) and the
+    # Electrocute / Heavy Stun / Light Stun stop share (bosses.act_stops), each its own reading, never the seed's
+    from builder.search import conditions as conditions_mod
+    own = {conditions_mod.FREEZE_SHARE_INPUT: getattr(search.conditions, "freeze_share", None),
+           bosses.STOP_SHARE_INPUT: getattr(search.conditions, "stop_written", None)}
+    for var, value in own.items():
+        assert var not in config or config[var] in (value, False), (var, config.get(var), value)
+    assert changed - set(bosses.config_vars()) - set(boss_hits.config_vars()) - {"configBossFaceBroken"} - set(own) \
         <= set(search.conditions.active)
 
 

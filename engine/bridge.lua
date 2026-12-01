@@ -2306,7 +2306,14 @@ local function installBossSlow()
 			end
 			mult = mult * math.max(0, 1 + math.max(-data.misc.TemporalChainsEffectCap, chains * chainsMagnitude) * potency / 100)
 		end
-		local speed = (1 + positive / 100) * math.max(0.25, mult) * (1 - frozen)
+		-- (MECHD10, AUDIT48 A48-1) Electrocute, Heavy Stun and Light Stuns stop the boss too (KeywordPopups: "prevents them
+		-- performing any action", "cannot act", "preventing them from taking actions"): the share the conditions resolver
+		-- writes (config input mechStopShare, bosses.STOP_SHARE_INPUT / act_stops: those three joined, Freeze left out)
+		-- is a stop like Freeze's, joined with it as independent (x (1 - frozen) x (1 - stopped)). Not a Slow: it holds
+		-- with "Unaffected by Slows" and below the 25% floor. Without it, as before.
+		local stopped = tonumber(build and build.configTab and build.configTab.input["mechStopShare"]) or 0
+		stopped = math.min(1, math.max(0, stopped))
+		local speed = (1 + positive / 100) * math.max(0.25, mult) * (1 - frozen) * (1 - stopped)
 		speed = math.max((modDB:Max(nil, "MinimumActionSpeed") or 0) / 100, speed)
 		local maxReduction = modDB:Max(nil, "MaximumActionSpeedReduction")
 		if maxReduction then

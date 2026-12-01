@@ -531,7 +531,20 @@ def _counted_enough(name: str) -> bool:
 
 def relocations(stats: dict | None = None, reading: str = "headline", gain: bool = True) -> tuple[float, float, str]:
     """(relocations a second, metres each, how) for the scored boss: see RELOCATE_SKILLS / RELOCATE_VIDEO. On the worst
-    case a gain reads the lowest real preset and a harm the highest (`gain`)."""
+    case a gain reads the lowest real preset and a harm the highest (`gain`). (MECHD10, AUDIT48 A48-2) The tallied rate
+    x (1 - the share of the fight the build holds the boss in place, held_share); not the "skills" ceiling."""
+    rate, metres, how = _relocations(stats, reading, gain)
+    if reading == "skills" or rate <= 0:
+        return rate, metres, how
+    held, held_how = held_share(stats)
+    if held <= 0:
+        return rate, metres, how + (f"; {held_how}" if held_how else "")
+    return rate * (1 - held), metres, (f"{how}; x{1 - held:.3f}: the boss can't move {held:.0%} of the fight "
+                                       f"({held_how}; {HELD_HOW})")
+
+
+def _relocations(stats: dict | None = None, reading: str = "headline", gain: bool = True) -> tuple[float, float, str]:
+    """relocations() as tallied, before the build's hold on the boss."""
     name = of(stats).name
     if name == WORST:
         pick = min if gain else max
@@ -544,8 +557,8 @@ def relocations(stats: dict | None = None, reading: str = "headline", gain: bool
             # read the fewest among the TALLIED presets; the 0 stays only when a request names that boss
             pool = tuple(n for n in REAL if n in RELOCATE_VIDEO) or REAL
         sub = "video" if reading == "any" else reading
-        src = pick(pool, key=lambda n: relocations({"_boss": n}, sub, gain)[0])
-        rate, metres, how = relocations({"_boss": src}, sub, gain)
+        src = pick(pool, key=lambda n: _relocations({"_boss": n}, sub, gain)[0])
+        rate, metres, how = _relocations({"_boss": src}, sub, gain)
         which = ("the fewest among the presets counted on video (untallied ones left out: no data isn't no moves)"
                  if gain and pool != REAL else "the fewest" if gain else "the most among tallies from two fights of 45 s+ or MEDIUM+ (the manager "
                  "26 Nov 06:32)" if pool != REAL else "the most")
@@ -569,6 +582,110 @@ def relocations(stats: dict | None = None, reading: str = "headline", gain: bool
     uses, metres, _ = RELOCATE_SKILLS[name]
     return 0.0, 0.0, (f"not counted against {name}: no video tally of where it moves (0, CLAUDE.md); its own moves off "
                       f"cooldown give at most {uses:.1f} a minute, up to {metres:.1f} m each (a row, an upper bound)")
+
+
+# The build stopping the boss (MECHD10; AUDIT48 A48-1 and A48-2, the manager's MECHD10 brief, 30 Nov). Game files
+# 26650308, KeywordPopups (what stops a target ACTING): Freeze "unable to move or act"; Electrocute "interrupts the
+# target's actions and prevents them performing any action"; HeavyStun "prevent them from taking actions for a few
+# seconds ... they cannot act and count as Immobilised"; LightStun "interrupting their current action and preventing
+# them from taking actions for a fraction of a second" (LIGHT_STUN_S: Monster.ot stun_base_duration_override_ms 500,
+# research/boss-heavy-stun-duration.md item 1); Pinned "preventing them moving, being moved or Evading for 3 seconds.
+# They are also Light Stunned when they become Pinned"; Immobilised "cannot move, for example due to being Frozen,
+# Pinned, Heavy Stunned, or Electrocuted". So:
+# - act_stops: the share of the fight the boss can't ACT for the build's Electrocute (models.immobilised_share), Heavy
+#   Stun (models.heavy_stunned_share) and Light Stuns (models.light_stun_rate's, plus one per Pin, x 0.5 s). Freeze is
+#   left out: the bridge already stops the boss for its own share (MECH55, conditions.FREEZE_SHARE_INPUT). The
+#   conditions resolver writes it as the config input STOP_SHARE_INPUT and the bridge multiplies the boss's action
+#   speed by (1 - it) beside the Freeze stop, so the boss's uses a second (enemySkillTime) fall: fewer forced moves
+#   (boss_hits.red_flash_rate), and fewer hits for everything its hits feed (Thorns, Parry, "when Hit" gains, the
+#   defence floors' hits a second), both sides together as MECH55's Freeze term does.
+# - held_share: the share it can't MOVE (Frozen, Electrocuted, Heavy Stunned, Pinned, Light Stunned): relocations()
+#   take (1 - it).
+# The stops join as independent (1 - the product of (1 - each)): a Freeze and an Electrocute don't add (the boss stops
+# once), and no file says how they line up in time (LOW-MEDIUM; the adding reading is higher, the largest-one reading
+# lower). Each share is the build's own (the main skill at its share of the fight, Thorns and the other groups'
+# buildup where those models read them; a boss immune to an ailment reads 0 for it: Zarokh's Freeze / Electrocute).
+# Caveats checked (by meaning; KeywordPopups "cannot act / unable to act / prevent ... action / interrupt / Immobil /
+# Slow"; Stats ids holding petrif / stun / daze / dodge_roll; their Mods, PassiveSkills, GrantedEffectStatSets and
+# PerLevel users):
+# - Petrify ("unable to move or act"): no player source (checked: apply_petrification_for_X_seconds_on_hit and
+#   is_petrified have no Mods / stat-set user; LocalFlaskPetrifiedUnique__1 petrifies the wearer).
+# - Time Freeze (the Chronomancer's TimeFreezePlayer, "stops time for all affected enemies", 3 s, ~55 s cooldown): NOT
+#   READ, a GAP (4 of NINJA1's 305 builds name it; whether a pinnacle is stopped by it is UNVERIFIED).
+# - Daze stops nothing (it lowers the stun threshold: read by the stun model). Slows (Chill, Temporal Chains) are
+#   already in the bridge's action speed; movement-only Slows (Hinder, Maim, Jagged / Oil Ground, Whirlwinds) make
+#   its walks slower, not fewer: not read here (the tallies count moves, not speeds; LOW, a GAP).
+# - The build's own Knockback pushes the boss OUT of what is placed on it (pinnacles take 75% less, MonsterUnique12):
+#   not read (the base push is UNVERIFIED, R42-26): an OVERCOUNT of placed effects for Knockback builds, a GAP.
+# - The video tallies (RELOCATE_VIDEO) came from real fights where melee Titans / monks also stunned or froze the boss
+#   some of the time (video_mv1-8.md name the builds; none measured the hold): the HARM readings take each tally's
+#   HIGH end (RELOCATE_VIDEO_HIGH), its busiest window, the closest to an unheld boss, so the hold is taken in full
+#   (MEDIUM-LOW); the row "the videos' players held it as much as you" is the tally unchanged. For GAIN readers (the
+#   low end, which may hold some stun already) the hold lowers the gain: the lower DPS reading.
+STOP_SHARE_INPUT = "mechStopShare"  # (the bridge's boss action speed, installBossSlow; MECHD10)
+LIGHT_STUN_S = 0.5
+HELD_HOW = ("Frozen / Electrocuted / Heavy Stunned / Pinned / Light Stunned by you, KeywordPopups Immobilised; stops "
+            "joined as independent, LOW-MEDIUM; the tallies' high end taken as the unheld boss; if the videos' players "
+            "held it as much as you, the tally unchanged")
+HELD_SKIP = "_held_skip"  # stats key: ailments a reader already holds the boss for itself (conditions.ground_stay's Freeze)
+HELD_INPUT = "_held"  # stats key: a (share, how) the conditions resolver worked out (Build.boss_held), for bare boss stats
+_BUILD_FIELDS = ("FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg", "HeavyStunBuildupAvg",
+                 "PhysicalHitAverage", "_buildup_others")
+
+
+def _stop_parts(stats: dict, kinds: tuple[str, ...]) -> list[tuple[str, float, str]]:
+    """[(what, share, how)] of the build's stops of the boss among `kinds` (Freeze, Electrocute, Heavy Stun, Pin,
+    Light Stun); [] when the stats carry no build (a bare boss)."""
+    if not stats or "Speed" not in stats or not any(k in stats for k in _BUILD_FIELDS):
+        return []
+    from builder.search import models
+    skip = set(stats.get(HELD_SKIP) or ())
+    out = []
+    for ailment in ("Freeze", "Electrocute", "Pin"):
+        if ailment in kinds and ailment not in skip:
+            share, how = models.immobilised_share(stats, ailment)
+            if share > 0:
+                out.append((ailment, share, how))
+    if "Heavy Stun" in kinds and "Heavy Stun" not in skip:
+        share, how = models.heavy_stunned_share(stats)
+        if share > 0:
+            out.append(("Heavy Stun", share, how))
+    if "Light Stun" in kinds and "Light Stun" not in skip:
+        light, light_how = models.light_stun_rate(stats, "Melee" in (stats.get("_main_types") or set()))
+        pin_period = models.immobilise_period(stats, "Pin")
+        pins = 1 / pin_period if pin_period > 0 else 0.0
+        share = min(1.0, (light + pins) * LIGHT_STUN_S)
+        if share > 0:
+            out.append(("Light Stun", share, f"{light:.3f} Light Stuns a second from hits ({light_how})"
+                        + (f" + {pins:.3f} from Pins" if pins > 0 else "") + f", {LIGHT_STUN_S:g} s each (Monster.ot)"))
+    return out
+
+
+def _joined(parts: list[tuple[str, float, str]]) -> tuple[float, str]:
+    left = 1.0
+    for _, share, _ in parts:
+        left *= 1 - min(max(share, 0.0), 1.0)
+    return 1 - left, "; ".join(f"{what} {share:.1%} ({how})" for what, share, how in parts)
+
+
+def act_stops(stats: dict | None) -> tuple[float, str]:
+    """(the share of the fight the build keeps the boss from ACTING, Freeze excepted (the bridge's own), how): the
+    Electrocute, Heavy Stun and Light Stun shares joined as independent stops; (0, "") with none or a bare boss."""
+    share, how = _joined(_stop_parts(stats or {}, ("Electrocute", "Heavy Stun", "Light Stun")))
+    return share, how
+
+
+def held_share(stats: dict | None) -> tuple[float, str]:
+    """(the share of the fight the build keeps the boss from MOVING, how): Freeze, Electrocute, Heavy Stun, Pin and
+    Light Stuns joined as independent; a precomputed stats[HELD_INPUT] when the reader passes one; (0, why) for a bare
+    boss (no build in the stats: the tally as it is)."""
+    stats = stats or {}
+    if (given := stats.get(HELD_INPUT)) is not None:
+        return min(max(float(given[0]), 0.0), 1.0), str(given[1])
+    parts = _stop_parts(stats, ("Freeze", "Electrocute", "Heavy Stun", "Pin", "Light Stun"))
+    if not parts:
+        return 0.0, ""
+    return _joined(parts)
 
 # The default boss: ONE INVENTED WORST-CASE PINNACLE (the user's decision, 12 Nov 2026, via the manager: "invent a
 # pinnacle boss that ... takes the highest stats of each and combines them (within reason), so builds return

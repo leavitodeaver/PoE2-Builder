@@ -5296,7 +5296,7 @@ class Assumptions:
         # ActionSpeed, which "Unaffected by Slows" would drop: this isn't a Slow). Rows: "tanks it" (0 s lost, the hits
         # land in full: R41-2's Titan) and the old skill-count rate. The defence floors keep red-flash hits landing (their
         # own reading, unchanged). CAUTION (the manager 07:25): the rate is MECH-D's to re-check.
-        moves, moves_how = boss_hits.red_flash_time_share(chill_seen)
+        moves, moves_how = boss_hits.red_flash_time_share({**chill_seen, "_texts": texts})  # (MECHD10: the roll's time)
         if moves > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * moves, tag="RedFlashMoves")]
         skills_rate = boss_hits.red_flash_time_share(chill_seen, rate_reading="skills")[0]
