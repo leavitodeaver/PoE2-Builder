@@ -867,6 +867,7 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
 # times their count is its use rate, not read here: the steady rate kept, the upper reading); in Full DPS scoring the
 # main's own press_scales cut isn't taken off its Speed (fewer, larger uses: the loss read a little small).
 USES_KEY = "the real fight: the main skill's uses"
+TOTEM_WAVES = os.environ.get("POE2_FIGHT_TOTEM", "1") != "0"  # (RAMP3: a totem main in waves; 0: skipped, as RAMP2)
 USES_FIELDS = ("Speed", "Cooldown", "StoredUses", "CastRate", "DetonationTime", "CombinedDPS", "TotalDPS", "PoisonDPS",
                "PoisonDuration", "TotemsSummoned", "SealMax", "SealCooldown")
 UNLEASH_STAT = "support_spell_rapid_fire_repeat_use_damage_+%_final"  # (SkillStatMap: PoB's SealRepeatPenalty, Unleash)
@@ -964,6 +965,8 @@ def main_uses_scale(build) -> list[dict]:
     # totemPlacementTime past build_gap) delays the first wave.
     place_delay, totem_words = 0.0, ""
     totems = get("TotemsSummoned")
+    if totems > 0 and not TOTEM_WAVES:
+        return []  # (POE2_FIGHT_TOTEM=0: RAMP2's skip, the steady rate)
     if totems > 0:
         try:
             group = build.main_group() or {}
