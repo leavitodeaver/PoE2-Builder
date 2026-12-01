@@ -16950,6 +16950,8 @@ class Assumptions:
             consumers.append((skill.name, number(rate.get("speed"))))
         present = {s.name for s in found}
         how = models.add_corpses_note(stats) + (f"; {models.sacrifice_note(stats)}" if models.SACRIFICE in present else "")
+        # (RAMP1, A45-32: the corpse skills' uses a second, for conditions._corpse_consumed_recently's evenly spaced tries)
+        self.build.corpse_demand = sum(max(number(rate), 0.0) for _, rate in consumers)
         return models.corpses_consumed(consumers, models.corpse_supply(present, stats), how)
 
     def valakos_charge(self, stats: dict, found: list[models.Skill], main: models.Skill | None

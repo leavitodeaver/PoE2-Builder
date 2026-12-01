@@ -26,7 +26,10 @@ def test_gained_a_power_charge_recently_comes_from_the_builds_gains_only():
     source = "25% chance to gain a Power Charge on Critical Hit"
     got = conditions._gained_power_recently([cond, source], STATS)
     gains = 0.25 * 1.8 * 0.3
-    assert got[2] == pytest.approx(1 - math.exp(-4 * gains), rel=1e-3) and "Critical Hit" in got[1]
+    # (RAMP1, A45-32: a crit line's gains are the main skill's evenly spaced hits, each gaining with gains / hits; was
+    # random in time, 1 - e^(-4 x gains))
+    assert got[2] == pytest.approx(1 - conditions.periodic_absent(gains / 1.8, 4 * 1.8), rel=1e-3)
+    assert "Critical Hit" in got[1]
     # The condition line itself is no source (charge model reads "gained a Power Charge" in it at a guessed rate):
     assert conditions._gained_power_recently([cond], STATS)[0] == 0.0
     assert conditions._gained_power_recently(

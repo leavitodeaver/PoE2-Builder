@@ -59,7 +59,9 @@ def test_consume_all_counts_one_event_a_press():
     mods, _ = models.endurance_recent_model([IGNITE, FIRE], 0.6, "x", 0.0,
                                             consume_all={"Skill": (0.6, 0.2, "")}, wanted=0.6)
     got = scales(mods)
-    assert abs(got["1% increased Magnitude of Ignite"] - 25 * (1 - math.exp(-0.8))) < 0.01
+    # (RAMP1, A45-2: the consume-all presses, 0.2/s, are evenly spaced and each finds the charges: 4 x 0.2 = 80% of the
+    # fight; the random reading was 1 - e^(-0.8))
+    assert abs(got["1% increased Magnitude of Ignite"] - 25 * 0.8) < 0.01
     assert abs(got["1% increased Fire Damage"] - 3 * 2.4) < 1e-6
 
 

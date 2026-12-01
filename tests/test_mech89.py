@@ -262,7 +262,8 @@ def test_rare_in_presence_probe(engine):
 
 def test_exited_and_entered_presence_recently_lines_count_at_the_reentry_share():
     """MECH89 (never-on rows, UNDERCOUNTS): Decisive Retreat's crit damage vs an enemy that left your Presence Recently
-    counts at 1 - e^(-4 r), r the boss's re-entries from your rolls; 0 when the boss stays outside your Presence."""
+    counts at the share with a re-entry in the past 4 s, r the boss's re-entries from your rolls (RAMP1, A45-32: evenly
+    spaced, min(1, 4 r); was 1 - e^(-4 r)); 0 when the boss stays outside your Presence."""
     import math
 
     from builder.search import models
@@ -271,7 +272,7 @@ def test_exited_and_entered_presence_recently_lines_count_at_the_reentry_share()
              "12% increased Critical Hit Chance against Enemies that have entered your Presence Recently"]
     stats = {"PresenceRadius": 40, "MovementSpeedMod": 1.0}  # 4 m Presence; a 4.6 m roll from 1 m leaves it
     mods, notes = conditions.presence_recently_mods(lines, stats, 1.0)
-    share = 1 - math.exp(-4 / (2 * models.DODGE_EVERY))
+    share = min(1.0, 4 / (2 * models.DODGE_EVERY))  # (RAMP1: the rolls evenly spaced; any forced moves on top)
     assert [m["line"] for m in mods] == ["1% increased Critical Damage Bonus", "1% increased Critical Hit Chance"]
     assert [m["scale"] for m in mods] == [pytest.approx(50 * share, abs=1e-2), pytest.approx(12 * share, abs=1e-2)]
     assert "staying put: none" in notes[0]["play"]

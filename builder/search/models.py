@@ -16806,10 +16806,17 @@ def triggered_recently_model(texts: list[str], rates: dict[str, float]) -> tuple
     if not found:
         return [], []
     total = sum(max(0.0, number(r)) for r in rates.values())
-    share = 1 - math.exp(-total * RECENTLY)
+    # (RAMP1, A45-32) each triggered skill's triggers come at its own steady rate: a meta gem's when its Energy fills (many
+    # gains a trigger: near evenly spaced), a cooldown trigger at its cooldown: evenly spaced, each skill on its own
+    # (fight_ramp.window_share); the all-random reading 1 - e^(-4 x rate) was up to ~37% low at one trigger a window
+    from builder.search import fight_ramp
+
+    share = fight_ramp.window_share([fight_ramp.Events(max(0.0, number(r)), True) for r in rates.values()], RECENTLY)
+    random_share = 1 - math.exp(-total * RECENTLY)
     parts = ", ".join(f"{name} {number(r):.2f}/s" for name, r in sorted(rates.items()) if number(r) > 0)
     basis = (f"a skill Triggered {total:.2f} times/s ({parts or 'no triggered skill the models rate'}): one in the past "
-             f"{RECENTLY:g} s {share:.0%} of the fight (triggers taken as evenly random, MEDIUM: the lower reading); "
+             f"{RECENTLY:g} s {share:.0%} of the fight (each skill's triggers evenly spaced, MEDIUM; random in time "
+             f"{random_share:.0%}); "
              + "; ".join(f"{v:g}% increased {k} counts as {v * share:.3g}%" for k, v in found.items())
              + " (PoB's box is never set: 0 before)")
     mods = [line(f"1% increased {kind}", value * share) for kind, value in found.items() if value * share > 0]
@@ -35470,7 +35477,22 @@ def endurance_recent_model(texts: Iterable[str], consumed: float, how: str, remo
             found = min(1.0, consumed / max(number(wanted), asked, consumed))
             events = max(0.0, consumed - asked * found) + presses * found
             event_how += f", {events:.3f} consuming uses/s ({', '.join(consume_all)} consume all at once)"
-    share = 1.0 - math.exp(-events * RECENTLY) if events > 0 else 0.0
+    # (RAMP1, A45-2) the consumers are the build's own presses / uses (Warcries on their cooldown, consume-all skills,
+    # the main skill's uses): evenly spaced tries, each finding a charge with the share the supply allows (consumed /
+    # asked), fight_ramp.window_share; without the asked rate (`wanted` 0) the random reading as before
+    from builder.search import fight_ramp
+
+    random_share = 1.0 - math.exp(-events * RECENTLY) if events > 0 else 0.0
+    share = random_share
+    if consumed > 0 and number(wanted) > 0:
+        all_at_once = consume_all or {}
+        asked_all = sum(number(v[0]) for v in all_at_once.values())
+        found_share = min(1.0, consumed / max(number(wanted), asked_all, consumed))
+        tries = [fight_ramp.Events(number(v[1]), True, chance=found_share) for v in all_at_once.values()]
+        tries.append(fight_ramp.Events(max(number(wanted) - asked_all, 0.0), True, chance=found_share))
+        share = fight_ramp.window_share(tries, RECENTLY)
+        event_how += (f"; the consumers' uses evenly spaced, {found_share:.0%} of them finding a charge (MEDIUM; random "
+                      f"in time {random_share:.0%})")
     count = consumed * RECENTLY
     pob_on = 1.0 if math.floor(number(removable) + 1e-4) >= 1 else 0.0
     source = how or "no skill of the build consumes Endurance Charges (or none are made)"
@@ -35483,10 +35505,10 @@ def endurance_recent_model(texts: Iterable[str], consumed: float, how: str, remo
         notes.append({
             "label": f"{text[:70]}*", "entry": ENDURANCE_RECENT_ENTRY,
             "value": f"{share:.0%} of the fight (PoB: {pob_on:.0%})",
-            "basis": (f"a charge consumed in the past {RECENTLY:g} s {share:.0%} of the fight ({event_how}; {source}; "
-                      f"taken as random); PoB turns it on while you hold a spendable charge ({number(removable):.2f} "
+            "basis": (f"a charge consumed in the past {RECENTLY:g} s {share:.0%} of the fight ({event_how}; {source}); "
+                      f"PoB turns it on while you hold a spendable charge ({number(removable):.2f} "
                       f"held: {'on' if pob_on else 'off'}), corrected by {value * delta:+.1f}%"),
-            "confidence": "MEDIUM (consumptions taken as random; the charge model's rate)",
+            "confidence": "MEDIUM (the consumers' own timing, RAMP1; the charge model's rate)",
             "play": ("Keep consuming Endurance Charges at least every 4 s" if share > 0 else
                      "Nothing in the build consumes Endurance Charges: this line is off")})
     for text, m in found_per:

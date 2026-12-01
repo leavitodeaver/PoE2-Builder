@@ -6391,7 +6391,13 @@ def presence_recently_mods(texts: list[str], stats: dict, metres: float) -> tupl
     if not found:
         return [], []
     rate, how = models.presence_reentries(texts, stats, metres)
-    share = 1 - math.exp(-RECENTLY * rate) if rate > 0 else 0.0
+    # (RAMP1, A45-32) the entries are the build's own rolls out and back in (models.presence_reentries: one every
+    # 2 x DODGE_EVERY s, evenly spaced) plus the boss's forced moves (random in time, presence_forced_moves): each at
+    # its own timing (fight_ramp.window_share); the all-random reading was 1 - e^(-4 x rate)
+    forced = models.presence_forced_moves(stats)[0] if rate > 0 else 0.0
+    rolls = 1.0 / (2 * models.DODGE_EVERY) if rate > 0 and abs(rate - forced) > 1e-9 else 0.0
+    share = fight_ramp.window_share([fight_ramp.Events(rolls, True), fight_ramp.Events(max(rate - rolls, 0.0), False)],
+                                    RECENTLY) if rate > 0 else 0.0
     mods = []
     for what, _ in found:  # (models.line takes the line at a magnitude of 1, scaled: "50% increased X" -> "1% ..." x 50)
         if share > 0 and (n := re.match(r"^([+-]?\d+(?:\.\d+)?)(%?) (.+)$", what)):
@@ -6400,8 +6406,10 @@ def presence_recently_mods(texts: list[str], stats: dict, metres: float) -> tupl
     return mods, [{"label": "Against an enemy that left or entered your Presence Recently*", "value": f"{share:.0%}",
                    "confidence": "MEDIUM" if share > 0 else "theory",
                    "basis": (f"{said}: the boss leaves and enters your Presence {rate:.2f} times a second each ({how}), "
-                             f"so it did in the past {RECENTLY:g} s {share:.0%} of the fight (random in time, the lower "
-                             "reading); the line counted at that share"),
+                             f"so it did in the past {RECENTLY:g} s {share:.0%} of the fight (your rolls evenly spaced, "
+                             f"the boss's forced moves random in time, MEDIUM; all random in time "
+                             f"{1 - math.exp(-RECENTLY * rate) if rate > 0 else 0.0:.0%}); the line counted at that "
+                             "share"),
                    "play": ("Roll out of your Presence and back in so the boss keeps leaving and entering it: "
                             f"{share:.0%} of the fight; staying put: none")}]
 
@@ -9381,15 +9389,19 @@ def applied_recently(stats: dict, ailment: str) -> tuple[float, str]:
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if ailment == "Freeze":
+        # (RAMP1, A45-32: a Freeze comes each time the buildup bar fills: evenly spaced, min(1, rate x 4 s); was random)
         rate = models.buildup_rate(stats, "Freeze")
-        share = 1.0 - math.exp(-rate * RECENTLY) if rate > 0 else 0.0
-        return share, f"the boss Frozen {rate:.3f}/s by the main skill's buildup"
+        share = fight_ramp.window_share([fight_ramp.Events(rate, True)], RECENTLY) if rate > 0 else 0.0
+        return share, f"the boss Frozen {rate:.3f}/s by the main skill's buildup (each bar's fill: evenly spaced)"
     chance = _chill_per_hit(stats) if ailment == "Chill" else min(number(stats.get(f"{ailment}ChancePerHit")) / 100, 1.0)
-    absent = (1.0 - chance) ** (hits * RECENTLY) if chance > 0 and hits > 0 else 1.0
+    # (RAMP1, A45-32: evenly spaced hits, each applying with its chance: periodic_absent (MECH99), as the ailment boxes;
+    # the count reading (1 - c)^(hits x 4) read a hitter under one hit a window as always covered at 100% (an
+    # OVERCOUNT: one hit every 10 s read 100%, the game 40%); with several hits a window the two agree within a hair)
+    absent = periodic_absent(chance, hits * RECENTLY) if chance > 0 and hits > 0 else 1.0
     parts = [f"the main skill's {hits:.2f} hits/s x {chance:.0%}"] if chance > 0 and hits > 0 else []
     for name, h, c, _ in (stats.get("_ailment_others") or {}).get(ailment) or ():
         if h > 0 and c > 0:
-            absent *= (1.0 - min(c, 1.0)) ** (h * RECENTLY)
+            absent *= periodic_absent(min(c, 1.0), h * RECENTLY)
             parts.append(f"{name}'s {h:.2f} hits/s x {c:.0%}")
     ground = min(1.0, max(0.0, number(((stats.get("_ailment_ground") or {}).get(ailment) or (0.0,))[0])))
     if ground > 0:
@@ -11589,13 +11601,18 @@ def _minion_death_uptime(stats: dict, chance: float, duration: float) -> tuple[f
     """(uptime, how) of a buff gained for `duration` s on a minion of yours dying: over the deaths' waves
     (minion_wave_uptime) when stats["_minion_waves"] is read, else deaths taken as evenly random (LOW)."""
     events, how = _minion_death_events(stats)
-    even = 1 - math.exp(-events * duration * min(chance, 1.0))
+    # (RAMP1, A45-32: every death models.minion_deaths counts is the build's own use or press (Sacrifice's uses, Minion
+    # Pact's, Explosive Demise's Command): evenly spaced, each triggering with `chance`: fight_ramp.window_share's
+    # periodic reading; the random one was 1 - e^(-rate x d), up to ~37% low at one death a window)
+    even = fight_ramp.window_share([fight_ramp.Events(events, True, chance=min(chance, 1.0))], duration)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
     wave = minion_wave_uptime(events, count, revive, duration, chance)
     if wave is None:
-        return even, f"{chance:.0%} x {how}, {duration:g} s: {even:.0%} up (deaths taken as evenly random, LOW)"
+        return even, (f"{chance:.0%} x {how}, {duration:g} s: {even:.0%} up (the deaths are the build's own uses / "
+                      f"presses: evenly spaced, MEDIUM; random in time they'd give "
+                      f"{1 - math.exp(-events * duration * min(chance, 1.0)):.0%})")
     return wave, (f"{chance:.0%} x {how}, {duration:g} s: {wave:.0%} up (the deaths come in waves of {count:g}, then "
-                  f"{revive:.3g} s to revive: MEDIUM; evenly random they'd give {even:.0%})")
+                  f"{revive:.3g} s to revive: MEDIUM; evenly spaced alone they'd give {even:.0%})")
 
 
 def _minion_died_recently(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -11606,14 +11623,16 @@ def _minion_died_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     rate, how = _minion_death_events(stats)
     if rate <= 0:
         return 0.0, f"no minion of yours dies against the boss: {how}"
-    up = 1.0 - math.exp(-rate * RECENTLY)
+    # (RAMP1, A45-32: the deaths are the build's own uses / presses (models.minion_deaths' sources): evenly spaced)
+    up = fight_ramp.window_share([fight_ramp.Events(rate, True)], RECENTLY)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
     wave = minion_wave_uptime(rate, count, revive, RECENTLY)
     if wave is not None:  # (MECHC32: the deaths' waves, minion_wave_uptime)
         return _box(wave, f"one of your minions died in the past {RECENTLY:g} s {wave:.0%} of the fight: {how} (MEDIUM: "
-                          f"in waves of {count:g}, then {revive:.3g} s to revive; evenly random would give {up:.0%})")
-    return _box(up, f"one of your minions died in the past {RECENTLY:g} s {up:.0%} of the fight: {how} (LOW: deaths taken "
-                    f"as evenly random)")
+                          f"in waves of {count:g}, then {revive:.3g} s to revive; evenly spaced would give {up:.0%})")
+    return _box(up, f"one of your minions died in the past {RECENTLY:g} s {up:.0%} of the fight: {how} (MEDIUM: the "
+                    f"deaths are the build's own uses / presses, evenly spaced; random in time they'd give "
+                    f"{1.0 - math.exp(-rate * RECENTLY):.0%})")
 
 
 # A placed Banner (MECHC7, COVC8; usage.py's note: PoB applies the placed banner's buff only under BannerPlanted, which
@@ -11674,9 +11693,18 @@ def _infusion_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     rate, how = got
     if rate <= 0:
         return 0.0, how
-    up = 1.0 - math.exp(-rate * RECENTLY)
-    return _box(up, f"an Infusion consumed in the past {RECENTLY:g} s {up:.0%} of the fight: {how} (LOW: consumptions "
-                    f"taken as evenly random)")
+    # (RAMP1, A45-32) the consumers' casts are the build's own (evenly spaced), each finding an Infusion with the share
+    # infusion_found gives (stats["_infusion_tries"] = (casts a second, that share), Conditions._infusion_consumed):
+    # fight_ramp.window_share's chance tries; without it the random reading as before
+    random_up = 1.0 - math.exp(-rate * RECENTLY)
+    casts, found = stats.get("_infusion_tries") or (0.0, 0.0)
+    if casts > 0 and found > 0:
+        up = fight_ramp.window_share([fight_ramp.Events(casts, True, chance=min(found, 1.0))], RECENTLY)
+        return _box(up, f"an Infusion consumed in the past {RECENTLY:g} s {up:.0%} of the fight: {how} (the consumers' "
+                        f"{casts:.2f} casts/s, evenly spaced, {found:.0%} of them finding one: MEDIUM-LOW; random in "
+                        f"time {random_up:.0%})")
+    return _box(random_up, f"an Infusion consumed in the past {RECENTLY:g} s {random_up:.0%} of the fight: {how} (LOW: "
+                           f"consumptions taken as evenly random)")
 
 
 # Divinity (PoB's "Do you have Divinity?" box: 50% more Elemental Damage, 20% less taken; MECH49: before, nothing set it,
@@ -11806,10 +11834,34 @@ def _gained_power_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     gains = sum(r[0] for _, r in rates)
     if gains <= 0:
         return 0.0, "no Power Charge source a boss fight feeds (without one: off)"
-    up = 1.0 - math.exp(-RECENTLY * gains)
+    # (RAMP1, A45-32) each line at its own timing (power_gain_events): a hit / crit line is the main skill's evenly spaced
+    # hits each gaining with the line's share, a timed line ("every N seconds") and a named press periodic, kills / blocks
+    # / the boss's hits random; the random reading for all of them was 1 - e^(-4 x gains), up to ~37% low
+    events = [power_gain_events(r, stats) for _, r in rates]
+    up = fight_ramp.window_share(events, RECENTLY)
+    random_up = 1.0 - math.exp(-RECENTLY * gains)
     how = "; ".join(f"{t[:50]} ({r[1]})" for t, r in rates[:3])
+    kinds = ", ".join(sorted({e.how for e in events}))
     return _box(up, f"{gains:.2f} Power Charge gains a second ({how}): one in the last {RECENTLY:g} s {up:.0%} of the "
-                    f"fight ({shared(up)}; gains taken as random in time, a gain at the maximum counted, MEDIUM)")
+                    f"fight ({shared(up)}; {kinds}, MEDIUM; all random in time {random_up:.0%}; a gain at the maximum "
+                    f"counted, MEDIUM)")
+
+
+def power_gain_events(got: tuple[float, str], stats: dict):
+    """(RAMP1, A45-32) a Power Charge line's gains (_charge_rate's (rate, how)) as fight_ramp.Events, by its own words:
+    a hit / crit line (its how names hits/s or crits/s): the main skill's hits, evenly spaced, each gaining with
+    rate / hits; "one every N s" or a named press of the build's (a Warcry, a use): periodic; kills, blocks and the
+    boss's hits: random (the boss's timing, or kills' arrival)."""
+    rate, how = got
+    lowered = how.lower()
+    hits = models.hits_per_second(models.at_main_share(stats))
+    if ("hits/s" in lowered or "crits/s" in lowered) and hits > 0 and not re.search(r"\bkill|block|boss|landed", lowered):
+        return fight_ramp.Events(hits, True, chance=min(1.0, rate / hits), how="hits evenly spaced")
+    if re.search(r"\bkill|block|boss|landed|when hit|take", lowered):
+        return fight_ramp.Events(rate, False, how="kills / blocks / the boss's hits random in time")
+    if re.search(r"one every|warcr|uses?/s|presses|cooldown|on use", lowered):
+        return fight_ramp.Events(rate, True, how="timed / pressed, evenly spaced")
+    return fight_ramp.Events(rate, False, how="other gains random in time")
 
 
 # (MECH125; GEM56's 04:27 finding, the manager's held note; RESEARCH77 (4), frenzy-ticks-channel-walk-retreat-r77.md,
@@ -11915,10 +11967,20 @@ def _corpse_consumed_recently(lines: list[str], stats: dict) -> tuple[object, st
     rate, how = stats["_corpses_consumed"]
     if rate <= 0:
         return 0.0, f"no corpse consumed against the boss: {how}. Without a corpse source: 0"
-    up = 1.0 - math.exp(-rate * RECENTLY)
-    return _box(up, f"a corpse consumed in the past {RECENTLY:g} s {up:.0%} of the fight: {how} (consumptions taken as "
-                    f"evenly random; evenly spaced they'd give {min(1.0, rate * RECENTLY):.0%}). Without a corpse "
-                    "source: 0")
+    # (RAMP1, A45-32) the corpse skills' uses are the build's own presses / casts (evenly spaced), each finding a corpse
+    # with the share the supply allows (consumed / asked): fight_ramp.window_share's chance tries; without the asked rate
+    # (stats["_corpse_demand"], Assumptions.corpses_consumed) the random reading as before
+    demand = number(stats.get("_corpse_demand"))
+    random_up = 1.0 - math.exp(-rate * RECENTLY)
+    if demand > 0:
+        up = fight_ramp.window_share([fight_ramp.Events(demand, True, chance=min(1.0, rate / demand))], RECENTLY)
+        kind = (f"the corpse skills' {demand:.2f} uses/s, evenly spaced, {min(1.0, rate / demand):.0%} of them finding "
+                f"a corpse: MEDIUM; random in time {random_up:.0%}")
+    else:
+        up = random_up
+        kind = f"consumptions taken as evenly random; evenly spaced they'd give {min(1.0, rate * RECENTLY):.0%}"
+    return _box(up, f"a corpse consumed in the past {RECENTLY:g} s {up:.0%} of the fight: {how} ({kind}). Without a "
+                    "corpse source: 0")
 
 
 # Flame Wall's projectile buff (MECHB55; GEM34's finding via the manager 08:25 22 Nov, an UNDERCOUNT). "Any Projectiles
@@ -13490,6 +13552,7 @@ class Conditions:
         seconds = (min(infusion_pool_seconds(texts, e, supply) for e in elements) if elements
                    else infusion_pool_seconds(texts, "", supply))  # (MECHC63: the pool's timer)
         rate = cast * infusion_found(have, cast, 0.0, max(cap, 1), seconds) if cast > 0 else 0.0  # (MECHC46: the expiry)
+        self._infusion_tries = (cast, rate / cast if cast > 0 else 0.0)  # (RAMP1: _infusion_recently's chance tries)
         return rate, (f"{rate:.2f}/s: {have:.2f} {'/'.join(sorted(elements)) or 'Verisium'} Infusions/s from "
                       f"{', '.join(made) or 'nothing'}, for {', '.join(f'{n} {u:.2f}/s' for n, u in uses.items())}"
                       + (f" ({volley_how})" if volley_how else ""))
@@ -14317,6 +14380,7 @@ class Conditions:
                 if models.RAISE_SHIELD in presses else 0.0)
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: from the assumptions' corpse model)
             stats["_corpses_consumed"] = getattr(self.build, "corpses_consumed", None) or (0.0, "not read yet")
+            stats["_corpse_demand"] = getattr(self.build, "corpse_demand", 0.0)  # (RAMP1: the corpse skills' uses/s)
         if getattr(self.build, "commiserate_cut", None):  # (MECH98: Commiserate's removal, models.commiserate_model)
             stats["_commiserate_cut"] = self.build.commiserate_cut
         if any(MINION_DIES.search(t) for t in texts):  # (MECHC7: "when a Minion Dies" lines, from the build's own sources)
@@ -14409,6 +14473,7 @@ class Conditions:
                 pass
         if any(INFUSION_CONSUMED.search(t) or INFUSION_CONSUME_GAIN.search(t) for t in texts):
             stats["_infusion_consumed"] = self._infusion_consumed(lines, stats)
+            stats["_infusion_tries"] = getattr(self, "_infusion_tries", (0.0, 0.0))  # (RAMP1)
         if ARC in gem_types:  # (MECH77, MA-1: the share of Arc's casts the build's Lightning Infusions cover)
             stats["_arc_infused"] = self._arc_infused(lines, stats)
         if FLAME_WALL in gem_types:  # (MECHB55: Flame Wall's projectile buff, FLAME_WALL's note)

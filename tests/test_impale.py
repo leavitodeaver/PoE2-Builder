@@ -131,7 +131,8 @@ def test_ailments_applied_recently_from_the_hits_in_the_past_four_seconds(monkey
     aura = {"Speed": 0.0, "_ailment_ground": {"Ignite": (0.6, "Radiant Grief")}}
     assert conditions.applied_recently(aura, "Ignite")[0] == pytest.approx(0.6)
     monkeypatch.setattr(models, "buildup_rate", lambda s, a: 0.1)
-    assert conditions.applied_recently({}, "Freeze")[0] == pytest.approx(1 - math.exp(-0.4))
+    # (RAMP1, A45-32: a Freeze each time the bar fills, evenly spaced: min(1, 4 s x 0.1/s); was 1 - e^(-0.4))
+    assert conditions.applied_recently({}, "Freeze")[0] == pytest.approx(0.4)
     on, basis, up = conditions._applied_recently("conditionIgnitedEnemyRecently")([], stats)
     assert on and up == pytest.approx(share) and "past 4 s" in basis
     assert {c.var for c in conditions.CONDITIONS} >= set(conditions.APPLIED_RECENTLY)
