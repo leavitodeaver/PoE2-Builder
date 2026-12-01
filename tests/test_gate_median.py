@@ -127,6 +127,10 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
             calls.append("choices")
             return False
 
+        def fit_gem_counts(self):  # (SEARCH52: a pasted gem count held to the skill's live cap, as the paste path)
+            calls.append("gem counts")
+            return ["Comet's saved count 5 held to 1 (one instance)"]
+
     monkeypatch.setattr(inner, "Search", Search)
     monkeypatch.setattr(inner, "FINISH_PASSES", 1)  # (SEARCH45: one pass here; finish_to_rest has its own tests)
     monkeypatch.setattr(inner, "adopt_code_items", lambda search: calls.append("adopt"))  # (SEARCH41: the flasks synced)
@@ -140,10 +144,11 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
     floor_stats = fair.pop("floor_stats")
     assert fair.pop("credited_points") == 0
     assert set(fair.pop("skill_slots")) == {"groups", "slots", "granted"}  # (SEARCH51: shown, never a hard limit)
+    assert fair.pop("gem_counts") == ["Comet's saved count 5 held to 1 (one instance)"]  # (SEARCH52)
     assert fair.pop("finish_passes") == 1 and fair.pop("finish_at_rest") is False and len(fair.pop("finish_readings")) == 1 and fair.pop("finish_note") is None  # (SEARCH27: the floors' stats, read as the deficits read them)
     assert fair == {"dps": 621.0, "short": ["Spirit"], "conditions": ["EnemyFrozen"]}
     assert set(floor_stats) == set(gate4.FLOOR_STATS)
-    assert calls == ["loadXml", "resetConfig", "refresh", "adopt", "settle", "settle", "settle", "conditions", "play",
+    assert calls == ["loadXml", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "settle", "conditions", "play",
                      "resolve", "press", "life", "uptimes", "choices", "infused", "stats"]
 
 

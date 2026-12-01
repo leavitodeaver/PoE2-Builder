@@ -180,12 +180,16 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     build.refresh()
     credited = credit_extra_points(search, request)  # (SEARCH46, NINJA1-5 Q5: before the "short" check and the trim)
     adopt_code_items(search)  # (SEARCH41, COV59's flask gap: the flasks and charms as the search scores its own builds)
+    # (SEARCH52; the manager 30 Nov 21:32, SEARCHD6's hand-back: an OVERCOUNT) a pasted gem count above what the skill
+    # can keep alive is held to that limit, as the paste path does (Search.fit_gem_counts, SEARCH-D's 2d84764f): a
+    # reference skipped it, so a saved count multiplied its skill's Full DPS (43e23bcc35 380,808 vs 65,755)
+    gem_counts = search.fit_gem_counts()
     _score_finished(search)
     out = {"dps": build.objective.dps(build.stats), "short": [d[0] for d in build.objective.deficits(build.stats)],
            "conditions": sorted(search.conditions.active), "floor_stats": fair_floor_stats(build),
            "credited_points": credited, "finish_passes": getattr(search, "finish_passes", 1), "finish_at_rest": getattr(search, "finish_at_rest", True),
            "finish_readings": getattr(search, "finish_readings", []), "finish_note": getattr(search, "finish_note", None),
-           "skill_slots": skill_slot_reading(build)}
+           "skill_slots": skill_slot_reading(build), "gem_counts": gem_counts}
     if legal:
         out["legal"] = legal_reference(search)
     return out
