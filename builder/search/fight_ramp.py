@@ -1064,7 +1064,7 @@ def main_uses_scale(build) -> list[dict]:
     pool = conditions_mod.boss_pool(name)
     if steady <= 0 or pool <= 0:
         return []
-    fields = [*USES_FIELDS, *(f"Minion.{f}" for f in USES_FIELDS)]
+    fields = [*USES_FIELDS, *(f"Minion.{f}" for f in USES_FIELDS), "Minion.UseTime"]  # (RAMP6: MECHB84's field)
     st = build.call("stats", fields=fields) if hasattr(build, "call") else {}
     st = st or {}
     # (RAMP3; RAMP2 skipped MINION mains) a minion main's numbers are its minion's (PoB's Minion.* fields; the count is in
@@ -1111,11 +1111,17 @@ def main_uses_scale(build) -> list[dict]:
     cooldown, stored = get("Cooldown"), get("StoredUses")
     capped = cooldown > 0 and get("Speed") >= (1.0 / cooldown) * (1 - 1e-6)
     use_time = 1.0 / get("CastRate") if get("CastRate") > 0 else 0.0
+    if minion and use_time <= 0:
+        # (RAMP6: MECHB84's f31186bd bridge field Minion.UseTime, on main since TRAIN 164: the minion's counted skill's
+        # own use time, 1 / PoB's CastRate before the cooldown cap (an attack's per-hand CastRate); nil where PoB sets
+        # none (a triggered or time-overridden skill): then the steady rate is kept below, as before)
+        use_time = number(st.get("Minion.UseTime"))
     if capped and stored >= 1 and use_time <= 0:
         # (RAMP3, an UNDERCOUNT fix of 4003fbb6, POE2T4553 / 4555: a cooldown-bound main with stored uses and no use time
         # read (PoB's CastRate: the bridge gives none for a minion's skill: b06's Supporting Fire, Minion.Time = its
         # 3.27 s cooldown) put its READY first use one cooldown in (use_times' 1 / speed fallback): x0.72 on b06. With
-        # no use time the first uses can't be placed: the steady rate is kept (a labelled gap, the upper reading)
+        # no use time the first uses can't be placed: the steady rate is kept (a labelled gap, the upper reading; RAMP6:
+        # a minion main now reads Minion.UseTime above, so this holds only where PoB gives none)
         return []
     fuse = get("DetonationTime") + place_delay
     n = int(min(pool / per_use, 4000.0)) + 2 if per_use > 0 else 1

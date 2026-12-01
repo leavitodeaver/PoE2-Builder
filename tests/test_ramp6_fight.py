@@ -174,3 +174,22 @@ def test_a_cursed_area_is_laid_in_the_usable_gap():
     # a long fight: recast at the steady charge (by hand kept)
     long = fr.curse_fight([zone], 100.0, gems, gap=(2.0, "2 s"))[0]
     assert long.by_hand and long.share == pytest.approx(1.0)
+
+
+def test_a_ready_cooldown_minion_main_reads_minion_use_time(monkeypatch):
+    # item 3: b06's Supporting Fire shape (a 3.27 s cooldown, one stored use) with MECHB84's Minion.UseTime 0.755 s: its
+    # first wave lands 0.755 s in (less the lead), not kept steady; with no UseTime the steady rate stays
+    import test_ramp1_fight as t1
+    from builder.search import conditions as C
+
+    monkeypatch.setattr(C, "boss_pool", lambda name, reading=None: 14_500_006.0)
+    f = {"Minion.Speed": 0.30609121518212, "Minion.Cooldown": 3.267, "Minion.StoredUses": 1.0,
+         "Minion.CombinedDPS": 3_436_963.0, "Minion.TotalDPS": 3_436_963.0, "CombinedDPS": 0.0}
+    b = t1._UsesBuild(3_436_963.0, {**f, "Minion.UseTime": 0.755})
+    b.stats = {"Minion.CombinedDPS": 3_436_963.0, "CombinedDPS": 0.0}
+    notes = fr.main_uses_scale(b)
+    assert fr.USES_KEY in b.objective.whole_scales and "stored use(s) ready at the start" in notes[0]["basis"]
+    b = t1._UsesBuild(3_436_963.0, f)
+    b.stats = {"Minion.CombinedDPS": 3_436_963.0, "CombinedDPS": 0.0}
+    fr.main_uses_scale(b)
+    assert fr.USES_KEY not in b.objective.whole_scales
