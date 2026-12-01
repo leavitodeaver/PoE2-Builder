@@ -2416,6 +2416,18 @@ def bypass_share(stats: dict, kind: str, rate: float, gains: float, count: float
     return count
 
 
+def bypass_installed(mods: list[dict] | None) -> dict[str, float]:
+    """(MECHC83; MECH125's note via the manager 1 Dec 08:05: a lagging plain rate) {skill: the CooldownRecovery INC of the
+    bypass mods (BYPASS_TAG) in `mods`}: what PoB holds once `mods` are installed. Conditions._bypass_skills subtracts THIS
+    from PoB's Cooldown Recovery, not build.bypass_inc (the bypass Assumptions last computed, installed only at its
+    next apply): the two were a round apart ("0.001/s on its 800 s cooldown" for an 8 s base with +94%)."""
+    out: dict[str, float] = {}
+    for m in mods or []:
+        if m.get("tag") == BYPASS_TAG and m.get("name") == "CooldownRecovery" and m.get("type") == "INC" and m.get("skill"):
+            out[m["skill"]] = out.get(m["skill"], 0.0) + number(m.get("value"))
+    return out
+
+
 def bypass_mods(uses: dict, rage_support: bool = False) -> tuple[list[dict], list[dict], dict[str, float]]:
     """(MECHC40, K2-9) (mods, rows, {skill: Cooldown Recovery INC}) from build.bypass_uses: e more uses a second on a
     base cooldown b is +100 x e x b% Cooldown Recovery Rate (PoB's cooldown is b / (1 + increases); tick rounding not
@@ -12464,7 +12476,9 @@ class Conditions:
         self._group_uses(groups, set(found), rows)
         where = {n["name"]: g["index"] for g in groups if g.get("enabled") is not False
                  for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in found}
-        own = getattr(self.build, "bypass_inc", None) or {}
+        # (MECHC83: the INC PoB holds now, recorded at install; before, build.bypass_inc, a round ahead of it)
+        own = getattr(self.build, "bypass_installed", None)
+        own = (getattr(self.build, "bypass_inc", None) or {}) if own is None else own
         out: dict[str, list] = {}
         timing: dict[str, tuple[float, float]] = {}  # (MECH125: BYPASS_TIME_MOST's note) {name: (s a use, plain uses/s)}
         choices = models.press_choices(self.build)  # (MECH126: BYPASS_TRIAL_SHARES' note: the search's play choice)

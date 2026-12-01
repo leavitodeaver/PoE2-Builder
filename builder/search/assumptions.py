@@ -16952,6 +16952,7 @@ class Assumptions:
                 build.refresh()
             return switched or flagged
         self.mods = mods
+        build.bypass_installed = conditions_mod.bypass_installed(mods)  # (MECHC83: what PoB holds, for _bypass_skills)
         build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
         return True
 
@@ -16962,6 +16963,7 @@ class Assumptions:
             if self.extra_groups.get(index) == stat_set:
                 self.build.call("setGroup", index=index, fullDPS=True, statSet=stat_set, fields=[])
         if self.mods:
+            self.build.bypass_installed = conditions_mod.bypass_installed(self.mods)  # (MECHC83)
             self.build._committed(self.build.call("setAssumptions", mods=self.mods, fields=self.build.objective.fields))
 
     def relevant(self, gem_name: str) -> bool:

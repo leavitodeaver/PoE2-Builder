@@ -4114,6 +4114,7 @@ def test_a_cry_bypassing_its_cooldown_with_charges_reaches_pobs_cooldown(engine)
     print(before, after, inc)
     assert 1 / after == pytest.approx(1 / before + 0.1, rel=0.05)  # (PoB rounds cooldowns to server ticks)
     build.bypass_inc = inc
+    build.bypass_installed = conditions.bypass_installed(mods)  # (MECHC83: what PoB now holds, set at install)
     again = search.conditions._bypass_skills(gem_types)["Endurance"][0]
     assert again[1] == pytest.approx(cap, rel=0.02)  # (not shrunk by its own INC)
 
