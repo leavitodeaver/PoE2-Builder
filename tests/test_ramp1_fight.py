@@ -593,3 +593,14 @@ def test_main_uses_scale_reads_a_minion_main_as_waves(monkeypatch):
     monkeypatch.setattr(fr, "MINION_WAVES", False)
     fr.main_uses_scale(b)
     assert fr.USES_KEY not in b.objective.whole_scales  # (the switch: RAMP2's skip)
+
+
+def test_main_uses_scale_keeps_steady_for_a_ready_cooldown_main_with_no_use_time(monkeypatch):
+    # (RAMP3, POE2T4553: b06's Supporting Fire, a minion main on a 3.27 s cooldown with no Minion.CastRate)
+    from builder.search import conditions as C2
+    monkeypatch.setattr(C2, "boss_pool", lambda name, reading=None: 14_500_006.0)
+    b = _UsesBuild(3_436_963.0, {"Minion.Speed": 0.30609121518212, "Minion.Cooldown": 3.267, "Minion.StoredUses": 1.0,
+                                 "Minion.CombinedDPS": 3_436_963.0, "Minion.TotalDPS": 3_436_963.0, "CombinedDPS": 0.0})
+    b.stats = {"Minion.CombinedDPS": 3_436_963.0, "CombinedDPS": 0.0}
+    fr.main_uses_scale(b)
+    assert fr.USES_KEY not in b.objective.whole_scales
