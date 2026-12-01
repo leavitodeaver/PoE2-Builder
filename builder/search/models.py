@@ -4316,9 +4316,9 @@ COST_HIT_FIELDS_ALL = {f for fields in COST_HIT_FIELDS.values() for f in fields}
 # (MECHB78; the manager 29 Nov 18:30, on MECH-C's MECHC74 tags) Event recovery the capped main skill's own hits make
 # (build.recovery_main_hits {field: the part a second its hits make}, recovery.MAIN_HIT_TAGS: Ignite / Shock lines all,
 # Heavy Stun lines the main's landed share, Warcry lines a Warcry main's own share) falls with its pace too, as Leech
-# does (COST_HIT_FIELDS): it joins `hit`. Each part at most its field's income in `got` (the stats the cap reads;
-# build.recovery_main_hits isn't in the search's state snapshot, so a restored state may hold an older one: the clamp
-# keeps it within the income it scales). MEDIUM. Not tagged by MECH-C yet, so still fixed: charges, Glory, Combo,
+# does (COST_HIT_FIELDS): it joins `hit`. Each part at most its field's income in `got` (the stats the cap reads; the
+# search's state snapshots keep build.recovery_main_hits since SEARCH50's eea266e5, TRAIN 163, so a restored state holds
+# its own; the clamp stays as a guard). MEDIUM. Not tagged by MECH-C yet, so still fixed: charges, Glory, Combo,
 # Remnants, kills / Culls, on-hit and block lines, flasks and charms.
 def main_hit_income(got: dict[str, float], made: dict[str, float]) -> float:
     """(MECHB78, the note above) the part of a pool's income fields `got` the main skill's own hits make."""
@@ -4501,7 +4501,10 @@ def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, flo
         crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
         scale = max(0.0, 1.0 + number(f.get("final")) / 100.0)
         if kind == "crit":
-            crit_hit = sum(number(row.get(f"{t}CritAverage")) for t in DAMAGE_TYPES)
+            # (MECHB83, MECH123's note: a weapon attack's row leaves the top-level <Type>CritAverage empty, so its crits
+            # fed no Energy; typed_averages reads its hands, a hand's hit average where its crit isn't given)
+            typed = typed_averages(row)
+            crit_hit = sum(typed[t][1] for t in DAMAGE_TYPES)
             share = min(1.0, crit_hit / threshold) if threshold > 0 else 1.0
             return hit * crit * power * share * scale, hit * crit
         shock = min(number(row.get("ShockChancePerHit")), 100.0) / 100.0
@@ -21302,6 +21305,8 @@ def salvo_repeats(salvo: dict, real: float | None, rates: dict | None = None) ->
     readings = {"primary": (number(salvo.get("radius")), False), "secondary": (number(salvo.get("radius2")), False),
                 "primary, landing by area": (number(salvo.get("radius")), True)}
     there = {k: 0.0 for k in readings}
+    beside = 0.0  # (MECHB83, item 5: the play-guide row, every maker's fragments made at the boss: Escape Shot leapt from
+    # beside it)
     parts = []
     for maker in salvo.get("makers") or []:
         uses = maker.get("uses")
@@ -21312,6 +21317,7 @@ def salvo_repeats(salvo: dict, real: float | None, rates: dict | None = None) ->
         window = min(fuse, between)
         for k, (radius, by_area) in readings.items():
             there[k] += uses * each * fragment_area_share(radius, by_area, number(maker.get("offset"))) * window
+        beside += uses * each * fragment_area_share(readings["primary"][0]) * window
         offset = number(maker.get("offset"))
         parts.append(f"{maker.get('name')}: {each:g} a use x {uses:.3g}/s ({maker.get('how') or 'its rate'}), each "
                      f"lives {fuse:.2f} s, made " + (f"{offset:.2f} m from the boss" if offset > 0 else "at the boss"))
@@ -21319,7 +21325,13 @@ def salvo_repeats(salvo: dict, real: float | None, rates: dict | None = None) ->
     fragment_repeats = min(normal, fragments)
     repeats = normal + fragment_repeats
     rows = {k: 1 + normal + min(normal, v) for k, v in there.items()}
+    # (MECHB83; RESEARCH75 R75-5, MEDIUM: an extra Repeat's arrow lands at its fragment and hits the boss only within its
+    # primary (impact) area of it) the secondary-area row: the Repeats go to every fragment in that area, the arrows on
+    # the boss only for those within the primary area
+    wide = there["secondary"]
+    rows["secondary"] = 1 + normal + (min(normal, wide) * min(1.0, there["primary"] / wide) if wide > 0 else 0.0)
     rows["no Ice Fragments"] = 1 + normal
+    rows["made at the boss"] = 1 + normal + min(normal, beside)
     return {"seals": seals, "normal": normal, "fragments": fragments, "extra": fragment_repeats, "repeats": repeats,
             "hits": 1 + repeats, "longer": 1 + REPEAT_TIME * repeats, "period": between, "rows": rows, "parts": parts,
             "there": there}
@@ -21344,14 +21356,18 @@ def salvo_side_use(real: float, salvo: dict, rates: dict) -> tuple[float, float,
                   f"the boss, uniform over the distance: MEDIUM-LOW; {makers})"
                   + (f"; not counted: {', '.join(skipped)} (an undercount)" if skipped else "")
                   + ". Each Repeat's arrow taken to hit the boss (MEDIUM); 5% longer use each (KeywordPopups Repeat). "
-                  f"PoB scores one arrow a use. Rows (arrows a use): its {radius2:.2f} m secondary area "
-                  f"{rows['secondary']:.2f}; landing uniform over the area {rows['primary, landing by area']:.2f}; no "
+                  f"PoB scores one arrow a use. Rows (arrows on the boss a use): its {radius2:.2f} m secondary area "
+                  f"(RESEARCH75 R75-5's likelier search area, MEDIUM-LOW: Repeats at every fragment in it, the arrows "
+                  f"hitting the boss only within {radius:.2f} m of their fragment) {rows['secondary']:.2f}; landing uniform over the area {rows['primary, landing by area']:.2f}; no "
                   f"Ice Fragments {rows['no Ice Fragments']:.2f}"),
         "confidence": "MEDIUM-LOW", "entry": SALVO_FRAGMENT_ENTRY, "side_hits": got["hits"],
         "play": (f"Press {FREEZING_SALVO} after its Seals build up"
                  + (", right after your Ice Fragments land at the boss" if got["parts"] else "")
                  + f": without it (PoB) 1 arrow a use; with the Seals {rows['no Ice Fragments']:.2f}"
-                 + (f"; with the Ice Fragments too {got['hits']:.2f}" if got["parts"] else ""))}
+                 + (f"; with the Ice Fragments too {got['hits']:.2f}" if got["parts"] else "")
+                 + (f"; Escape Shot used beside the boss (its fragments made there): {rows['made at the boss']:.2f}"
+                    if any(str(m.get("name")) == ESCAPE_SHOT and number(m.get("offset")) > 0
+                           for m in salvo.get("makers") or []) else ""))}
     return got["hits"], got["longer"], note
 
 # Thorns Retaliation: the boss's melee share (MECHB19, for the Thorns model to come; MECH-D is paused, so the share is kept
@@ -30639,6 +30655,9 @@ def last_bolt_sacrifice_model(main: Skill | None, texts: list[str], stats: dict,
 BINDING_LINE = re.compile(r"^gain 1 runic binding on hit with spells, no more than once every (\d+(?:\.\d+)?) seconds$",
                           re.I)
 BINDING_MAX, BINDING_SECONDS, BINDING_LESS = 10, 10.0, 10.0
+# (MECHB83; RESEARCH76 R76-2) the stat's id says "once_per_second", its text in five languages "once every 0.5 seconds":
+# the text's limit is the headline (MEDIUM), the id's 1 s a row
+BINDING_ID_EVERY = 1.0
 BINDING_ENTRY = "model-mechb48-runic-binding"
 
 
@@ -30692,6 +30711,12 @@ def runic_binding_model(main: Skill | None, texts: list[str], stats: dict, forbi
     if stacks <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": BINDING_ENTRY,
                      "basis": shift_text + "Every hit meets none: no penalty"}]
+    # (MECHB83, R76-2) the stat id's "once per second" reading, a row
+    slow_rate = min(1.0 / BINDING_ID_EVERY, hits)
+    slow = float(BINDING_MAX) if slow_rate * BINDING_SECONDS >= 1 else slow_rate * BINDING_SECONDS
+    if shifts > 0:
+        slow = min(slow, binding_stacks(hits, hits_per_second(at_main_share({**stats, "_main_share": None})),
+                                        BINDING_ID_EVERY, shifts))
     less = BINDING_LESS * stacks
     return [line("1% increased Spell Damage", -less)], [{
         "label": label, "value": f"{stacks:.1f} ({less:.0f}% reduced Spell Damage)", "confidence": "MEDIUM",
@@ -30702,7 +30727,9 @@ def runic_binding_model(main: Skill | None, texts: list[str], stats: dict, forbi
                   f"{standing:.1f} of {BINDING_MAX} stand ({BINDING_MAX / rate if rate > 0 else 0:.0f} s to reach them, "
                   f"not taken off). {shift_text}{BINDING_LESS:g}% reduced Spell Damage each (KeywordPopups "
                   f"RunicBinding, HIGH). Row: each its own {BINDING_SECONDS:g} s, {own:.1f} ({BINDING_LESS * own:.0f}% "
-                  f"reduced). Not read: their {2 * stacks:.0f}% reduced Skill cost Efficiency (more Mana spent), and the "
+                  f"reduced). Row, the stat id's 'once per second' (RESEARCH76 R76-2; the game text's {every:g} s is "
+                  f"the headline, MEDIUM): {slow:.1f} ({BINDING_LESS * slow:.0f}% reduced). Not read: their "
+                  f"{2 * stacks:.0f}% reduced Skill cost Efficiency (more Mana spent), and the "
                   "Unbound Potential a Shapeshift turns them into (20% increased Damage each while Shapeshifted: not "
                   "counted here, your main Spell is cast as a Human)"),
         "play": ("The Unleashed's Runic Bindings cut your Spell damage while you cast: Shapeshift to clear them (and "

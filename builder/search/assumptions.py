@@ -15986,9 +15986,19 @@ class Assumptions:
         if main is not None and main.attack and main.name not in skip and (
                 getattr(main, "projectile_attack", False) or "Projectile" in set(skill_types_of(ctx, main.name))):
             hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+            # (MECHB83, AUDIT44 A44-4, an UNDERCOUNT: one hit a use was counted) a skill whose projectiles all hit one
+            # target (models.SHOTGUN_SKILLS / SEQUENCE_SKILLS, as tornado_copy_model's "direct") lands each of them:
+            # its ProjectileCount hits a use; any other, one (the Projectile keyword's one-per-group rule)
+            each = 1.0
+            if main.name in models.SHOTGUN_SKILLS | models.SEQUENCE_SKILLS:
+                count = number(stats.get("ProjectileCount")) or number(
+                    build.call("stats", fields=["ProjectileCount"]).get("ProjectileCount"))
+                each = max(1.0, count)
+            hits *= each
             if hits > 0:
                 total += hits
-                parts.append(f"{main.name} (main) {hits:.2f}/s")
+                parts.append(f"{main.name} (main) {hits:.2f}/s" + (f" ({each:g} projectiles a use, all hitting)"
+                                                                     if each > 1 else ""))
         groups = build.call("groups")
         own = groups["mainSocketGroup"]
         scales = getattr(build.objective, "press_scales", None) or {}

@@ -48,7 +48,9 @@ def test_escape_shot_fragments_add_one_repeat_each_up_to_the_normal_repeats_neve
     assert got["fragments"] == pytest.approx(there)
     assert got["extra"] == pytest.approx(there)
     assert got["hits"] == pytest.approx(1 + 4 / 0.75 + there)
-    assert got["rows"]["secondary"] > got["hits"] > got["rows"]["primary, landing by area"]
+    # (R75-5) the wider search area finds more fragments, but only those within the primary area put an arrow on the boss
+    assert got["rows"]["secondary"] == pytest.approx(got["hits"])
+    assert got["hits"] > got["rows"]["primary, landing by area"]
     assert got["rows"]["no Ice Fragments"] == pytest.approx(1 + 4 / 0.75)
     # many fragments: capped at one extra Repeat per normal Repeat
     flood = models.salvo_repeats(salvo, 0.25, {2: 50.0})
