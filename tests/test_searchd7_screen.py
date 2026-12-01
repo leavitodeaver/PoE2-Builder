@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
-from builder.search.skeletons import SCREEN_HELD, candidate_skills, enumerate_skeletons, granted_candidates, skill_problems
+from builder.search.skeletons import (SCREEN_HELD, candidate_skills, enumerate_skeletons, granted_candidates, skill_problems,
+                                      triggered_held_names)
 
 OPEN = {"schema_version": 1, "name": "open", "level": 99, "main_skill": None,
         "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
@@ -41,13 +42,18 @@ def test_the_open_screen_lists_skills_items_and_passives_grant():
     """A49-7: skills no gem gives but a base, a unique or a passive grants are screened from their source's setups."""
     ctx = context("Sorceress", "Stormweaver")
     names = granted_candidates(ctx)
-    assert {"Coiling Bolts", "Chaos Bolt", "Firebolt", "Lightning Bolt", "Elemental Storm"} <= set(names)
+    assert {"Coiling Bolts", "Chaos Bolt", "Firebolt", "Hollow Resonance"} <= set(names)
+    # triggered ones wait for a model of their trigger (their rate would be the cooldown fallback's flat guess)
+    assert not {"Lightning Bolt", "Elemental Storm", "Valako's Charge", "Molten Shower"} & set(names)
+    assert {"Lightning Bolt", "Elemental Storm"} <= set(triggered_held_names(ctx, "Stormweaver"))
+    assert "Elemental Expression" not in triggered_held_names(ctx, "Stormweaver")  # (an Invoker passive's)
+    assert not [n for n in names if "Triggered" in ctx.all_gems[n]["skillTypes"] and n != "Hollow Resonance"]
     assert not set(names) & set(ctx.gems)  # (a gem is candidate_skills')
     assert "Cast on Block" not in names and "Spellslinger" not in names  # (meta skills: they trigger others)
     assert all(n in ctx.all_gems for n in names)  # (PoB scores only what it has gem data for)
     # each comes with its source: the passive in the right ascendancy, the unique worn, the base held
     storm = [s for s in enumerate_skeletons(ctx, ["Elemental Storm"])[0] if s.ascendancy == "Stormweaver"]
-    assert storm and all(s.granted_by == "passive:Tempest Caller" for s in storm)
+    assert storm and all(s.granted_by == "passive:Tempest Caller" for s in storm)  # (named, it's still set up)
     coil = enumerate_skeletons(ctx, ["Coiling Bolts"])[0]
     assert coil and all(s.granted_by == "unique:Liminal Coil" for s in coil)
     # another ascendancy's passive grant gets no setup there (Run.skeletons keeps the request's ascendancy's only)
@@ -81,9 +87,9 @@ def test_run_screens_granted_skills_from_their_sources(monkeypatch):
     run.skeletons(Pool())
     mains = {s["main_skill"]: s for s in seen}
     assert "Walking Calamity" not in mains and any(n.startswith("Walking Calamity isn't screened") for n in run.notes)
-    assert "Hammer of the Gods" in mains and "Coiling Bolts" in mains and "Elemental Storm" in mains
+    assert "Hammer of the Gods" in mains and "Coiling Bolts" in mains and "Elemental Storm" not in mains
     assert mains["Coiling Bolts"]["granted_by"] == "unique:Liminal Coil"
-    assert mains["Elemental Storm"]["granted_by"] == "passive:Tempest Caller"
+    assert any(n.startswith("Not screened as the main skill: ") and "Elemental Storm" in n for n in run.notes)
     assert all(s["ascendancy"] == "Stormweaver" for s in seen)
     assert sum(1 for s in seen if s["main_skill"] == "Firebolt") <= 2
 

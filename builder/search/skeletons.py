@@ -845,5 +845,33 @@ def granted_candidates(ctx: Context) -> list[str]:
             continue
         if ctx.skill_source(name) is None and not base_grants(ctx, name):  # (every source banned or gone)
             continue
+        if triggered_held(ctx, name):
+            continue
         names.append(name)
     return sorted(names)
+
+
+# (SEARCHD7) Granted skills PoB types Triggered whose open-screen main rating would be a flat rate: something else
+# triggers them (a Cast-on, an ascendancy's or an item's condition), and with no model for that trigger a main triggered
+# skill falls to Assumptions' cooldown fallback, "fires whenever its cooldown allows (its trigger isn't modeled in PoB;
+# assumes the build provides the trigger often enough)" (assumptions.py, confidence "theory"): a FLAT RATE where the build
+# decides the rate (CLAUDE.md). No socketable gem is Triggered (checked: candidate_skills on a level 99 Stormweaver /
+# Titan, none), so the open screen never reached that fallback before A49-7; these stay out of the OPEN screen (a request
+# that names one still gets it) until a model rates each one's trigger. TRIGGER_RATED: the ones a model rates as the main
+# skill (Hollow Resonance: Assumptions.hollow_main, MECHB78). For MECH-B (triggered skills from items and passives).
+TRIGGER_RATED = {"Hollow Resonance"}
+
+
+def triggered_held(ctx: Context, name: str) -> bool:
+    """Is `name` a Triggered granted skill the open screen leaves out (see above)?"""
+    types = (ctx.all_gems.get(name) or {}).get("skillTypes") or []
+    return "Triggered" in types and name not in TRIGGER_RATED
+
+
+def triggered_held_names(ctx: Context, ascendancy: str | None = None) -> list[str]:
+    """The granted skills triggered_held leaves out of this request's open screen (for its note): those an item or
+    `ascendancy`'s own passives would grant."""
+    return sorted(n for n, sources in ctx.granted_by.items() if n not in ctx.gems and n in ctx.all_gems
+                  and triggered_held(ctx, n)
+                  and not (ctx.all_gems[n].get("support") or "Meta" in (ctx.all_gems[n].get("skillTypes") or []))
+                  and any(kind != "passive" or source_asc in (None, ascendancy) for kind, _, source_asc in sources))

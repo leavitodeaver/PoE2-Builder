@@ -34,7 +34,7 @@ from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
-                                      weapon_archetypes)
+                                      triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
@@ -449,6 +449,10 @@ class Run:
         for skill, why in SCREEN_HELD.items():  # (SEARCHD7: a known overcount as a main skill, said in the result)
             if self.ctx.allowed_gem(skill):
                 self.notes.append(f"{skill} {why}.")
+        if held := triggered_held_names(self.ctx, ascendancy):  # (SEARCHD7: their trigger rate would be a flat guess)
+            self.notes.append(f"Not screened as the main skill: {len(held)} triggered skills an item or passive grants "
+                              f"({', '.join(held[:6])}{', ...' if len(held) > 6 else ''}): nothing models what triggers "
+                              "them yet, so their rate would be a guess; name one as the main skill to get it anyway.")
         random.Random(0).shuffle(screen)  # a time-capped screen shouldn't favour early names
         chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds
