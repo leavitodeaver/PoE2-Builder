@@ -600,8 +600,8 @@ def bank_rows(search: Any, headline: float) -> list[dict]:
 
     rows: list[dict] = []
     build = search.build
-    if not callable(getattr(build, "call", None)) or headline <= 0:
-        return rows
+    if not callable(getattr(build, "call", None)) or not callable(getattr(search, "settle", None)) or headline <= 0:
+        return rows  # (a stand-in search with no settle, as test_play_guide's: no trial possible, no row)
     seen: list = []  # (what fight_start read with the presses on: the carry trial's record)
     if bank.CARRY_IN:
         empty, seen = _bank_trial(search, "CARRY_IN", recorded=True)
