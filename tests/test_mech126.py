@@ -34,6 +34,27 @@ def test_bypass_row_says_when_the_search_chose_no_bypass():
     assert "no charge to spare" in rows[0]["value"]
 
 
+def test_each_ground_walks_out_at_its_own_radius(monkeypatch):
+    """(MECH126; GEM57's held note) Incinerate's ground 1.4 m and Ball Lightning's 0.9 m (an OVERCOUNT at the 2 m
+    default), Frost Nexus' Chilled Ground patch 3 m (an UNDERCOUNT at 2 m); the others keep 2 m."""
+    from builder.search import models
+    seen = []
+
+    def stay(stats, radius, seconds, per_second, still=0.0):
+        seen.append(radius)
+        return 0.5, 0.5, f"r{radius}"
+    monkeypatch.setattr(c, "ground_stay", stay)
+    far = {"_distance_choice": (8.0, "")}
+    _, how = c.ignited_ground({"Incinerate": (0.05, "x"), "Ball Lightning": (0.1, "y"), "Explosive Spear": (0.1, "z")},
+                              [], far)
+    assert sorted(seen) == [0.9, 1.4, 2.0] and "0.35 s" in how and "0.9 m" in how
+    seen.clear()
+    monkeypatch.setattr(models, "buildup_rate", lambda stats, kind: 0.1)
+    monkeypatch.setattr(models, "immobilise_duration", lambda stats, kind: 1.0)
+    share, how = c.chilled_ground({}, ["On Freezing Enemies create Chilled Ground"], {c.FROST_NEXUS})
+    assert sorted(seen) == [c.CHILLED_GROUND_RADIUS, 3.0] and "3 m" in how and share > 0
+
+
 def test_hit_recently_from_your_own_hits_beside_a_totem_main():
     """(MECH126; the x1.21 MECH125 left open) PoB's melee box implies Hit Recently, and PoB sets Hit Recently itself only
     for a main skill you use that hits; beside a totem main your own hits of any type now set it (an UNDERCOUNT before:

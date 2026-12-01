@@ -9936,6 +9936,12 @@ def leap_ground_rate(leaps: float, chance: float, spears: float, how: str) -> tu
 CHILLED_GROUND_SECONDS = 6.0  # (KeywordPopups ChilledGround's default)
 FROST_NEXUS = "Frost Nexus"
 FROST_NEXUS_SECONDS = 8.0  # (chilling_ice_create_chilled_ground_on_freeze_base_duration_ms 8000)
+# (MECH126; GEM57's held note (2)) Frost Nexus' patch radius: SupportChillingIcePlayer chilling_ice_freezing_area_base_
+# radius 30 (3 m; GrantedEffectStatSets, game 26650308), its only radius stat; the stat has no description text (PoB's
+# StatDescriptions carry none), so reading it as the Chilled Ground patch's radius is MEDIUM. Before, the 2 m default
+# (CHILLED_GROUND_RADIUS): the boss walked out of the patch too soon after its Freeze (an UNDERCOUNT). Area modifiers not
+# read (UNVERIFIED, as the other grounds).
+FROST_NEXUS_RADIUS = 3.0
 CHILLED_ON_FREEZE = re.compile(r"^On Freezing Enemies create Chilled Ground$", re.I)
 CHILLED_CHANCE_ON_FREEZE = re.compile(r"^(\d+)% chance to create Chilled Ground when you Freeze an Enemy$", re.I)
 CHILLED_CHANCE_SECONDS = 3.0  # (the stat id: "_for_3_seconds")
@@ -10031,8 +10037,9 @@ def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
         creeping_parts.append("not counted: the ground's Chill magnitude (the crystal's Life against the boss's "
                               "threshold) and a ground per crystal of a wall (one per use taken: LOW)")
     sources = []
-    if FROST_NEXUS in main_gems:
-        sources.append((1.0, FROST_NEXUS_SECONDS, f"{FROST_NEXUS} on the main skill ({FROST_NEXUS_SECONDS:g} s a Freeze)"))
+    if FROST_NEXUS in main_gems:  # (MECH126: its patch's own radius, FROST_NEXUS_RADIUS)
+        sources.append((1.0, FROST_NEXUS_SECONDS, f"{FROST_NEXUS} on the main skill ({FROST_NEXUS_SECONDS:g} s a Freeze, "
+                        f"{FROST_NEXUS_RADIUS:g} m)", FROST_NEXUS_RADIUS))
     for text in texts:
         if CHILLED_ON_FREEZE.match(text.strip()):
             sources.append((1.0, CHILLED_GROUND_SECONDS, f"'{text.strip()}' ({CHILLED_GROUND_SECONDS:g} s by default)"))
@@ -10054,9 +10061,10 @@ def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
     # (MECH114) a Frozen boss can't walk out: it stays in the patch for the Freeze, then may (ground_stay's `still`)
     frozen = models.immobilise_duration(stats, "Freeze") if freezes > 0 else 0.0
     off, parts = creeping_off, []
-    for chance, seconds, how in sources:
+    for chance, seconds, how, *own in sources:
         up0 = _covered(freezes, chance, seconds)
-        stay, row, walk_how = ground_stay(stats, CHILLED_GROUND_RADIUS, seconds, freezes * chance, still=frozen)
+        stay, row, walk_how = ground_stay(stats, own[0] if own else CHILLED_GROUND_RADIUS, seconds, freezes * chance,
+                                          still=frozen)
         if stay < 1.0 and up0 > 0:
             walks.append(walk_how)
         up = up0 * stay
@@ -10108,6 +10116,22 @@ def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
 #     IgniteFireHitDamage on the triggered skill) is PoB's triggered skill's: not added here (no double count; whether
 #     the triggered skill reaches Full DPS at the casts' rate is MECH-B's trigger-rate item).
 IGNITED_GROUND_RADIUS = 2.0  # m (KeywordPopups IgnitedGround's default)
+# (MECH126; GEM57's held note (1), the manager 1 Dec 07:38) Each maker's ground at its OWN radius, not the 2 m default
+# (an OVERCOUNT of how long the boss stays in it: ground_stay): IncinerateGroundPlayer
+# active_skill_base_secondary_area_of_effect_radius 14 (1.4 m); BallLightningIgnitedGround
+# active_skill_base_tertiary_area_of_effect_radius 9 (0.9 m) (GrantedEffectStatSets, game 26650308). Kept at 2 m:
+# Explosive Spear's Infused explosion (ExplosiveSpearInfusedExplodePlayer has secondary 15 AND tertiary 20: which one is
+# its ground is UNVERIFIED, the wider taken), Spear of Solaris' ground (no base radius in SpearOfSolarisGroundPlayer; its
+# pulses 2 m, expanding +100% by the skill's end: 2 m kept, LOW) and Burning Inscription's (TriggeredBurningRunesPlayer
+# radius 20: 2 m). Area modifiers not read (as SHOCKED_GROUND_AREA_SCALED's note: UNVERIFIED whether they scale these
+# radii; an undercount if so). Infused Ball Lightning lays a NEW patch every ball_lightning_infused_burning_ground_
+# interval_ms 350 as it travels (BallLightningPlayer): taken as the patch it lays as it crosses the boss, the boss walking
+# out of that 0.9 m patch; the patches before / after it along the ball's path (where the boss may walk into another one)
+# and the ground's start moving later while the slow ball lingers in reach aren't counted (an UNDERCOUNT, LOW: the ball's
+# speed isn't in the exported tables (checked: tables/ has no projectile table; BallLightningPlayer's stat set carries
+# only ball_lightning_infused_acceleration -25), so the spacing along its path can't be read).
+IGNITED_GROUND_RADII = {"Incinerate": 1.4, "Ball Lightning": 0.9}
+IGNITED_GROUND_TRAIL = {"Ball Lightning": "; a new patch every 0.35 s along the ball's path, the one at the boss taken"}
 SPEAR_OF_SOLARIS, BURNING_INSCRIPTION = "Spear of Solaris", "Burning Inscription"
 IGNITED_GROUND_MAKERS = {"Incinerate": 8.0, "Ball Lightning": 4.0, "Explosive Spear": 8.0,  # s, the charged uses' ground
                          SPEAR_OF_SOLARIS: 4.0, BURNING_INSCRIPTION: 4.0}
@@ -10130,9 +10154,9 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
     parts, notes, off = [], [], 1.0
     still_off, fixed_off, walks = 1.0, 1.0, []  # (MECH114: the rows, the boss standing still / every move its mean)
 
-    def walk(up: float, seconds: float, per_second: float) -> float:
+    def walk(up: float, seconds: float, per_second: float, radius: float = IGNITED_GROUND_RADIUS) -> float:
         nonlocal still_off, fixed_off
-        stay, row, how = ground_stay(stats, IGNITED_GROUND_RADIUS, seconds, per_second)
+        stay, row, how = ground_stay(stats, radius, seconds, per_second)
         still_off *= 1 - up
         fixed_off *= 1 - up * row
         if stay < 1.0 and up > 0:
@@ -10140,9 +10164,10 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
         return up * stay
     for name, (rate, how) in makers.items():
         seconds = IGNITED_GROUND_MAKERS[name]
-        up = walk(_covered(rate, 1.0, seconds), seconds, rate)
-        parts.append(f"{name}'s ground on its {MAKER_USES.get(name, 'Fire-Infused casts')} ({how}; {seconds:g} s, made at "
-                     f"the boss, LOW): {up:.0%}")
+        radius = IGNITED_GROUND_RADII.get(name, IGNITED_GROUND_RADIUS)  # (MECH126: each ground's own radius)
+        up = walk(_covered(rate, 1.0, seconds), seconds, rate, radius)
+        parts.append(f"{name}'s ground on its {MAKER_USES.get(name, 'Fire-Infused casts')} ({how}; {seconds:g} s, "
+                     f"{radius:g} m, made at the boss, LOW{IGNITED_GROUND_TRAIL.get(name, '')}): {up:.0%}")
         off *= 1 - up
         if pieces is not None:
             pieces.append((f"{name}'s ground", up, seconds, None))
