@@ -5225,6 +5225,18 @@ def repulsion_minion_hits(build: Build, stats: dict) -> tuple[float, str]:
     return total, "; ".join(parts)
 
 
+def _minions_alive(raw: dict) -> float:
+    """(MECH124) Minions a summon skill keeps (at least 1): a triggered Temporary-minion skill's "minion" limit, else
+    models.minion_alive_count on its "summon" (PoB's limit with the build's lines, else the desired count; a Temporary
+    one PoB's one, labelled there)."""
+    minion = raw.get("minion") or {}
+    if minion and not minion.get("failed"):
+        return max(1.0, number(minion.get("limit")) or number(minion.get("desired")) or 1.0)
+    if raw.get("summon"):
+        return max(1.0, models.minion_alive_count(models.Skill.of(raw))[0])
+    return 1.0
+
+
 def minion_hits(build: Build, stats: dict) -> tuple[float, str]:
     """(MECH96, split out of repulsion_minion_hits for it and models.madness_stacks) (hits a second the build's minions
     land on the boss, how): the main skill's minions (PoB's Minion.Speed x Minion.HitChance x their count, the bridge's
@@ -5243,24 +5255,27 @@ def minion_hits(build: Build, stats: dict) -> tuple[float, str]:
     if speed > 0:
         chance = number(stats.get("Minion.HitChance")) / 100 if stats.get("Minion.HitChance") is not None else 1.0
         raw = next((s for s in skills if s.get("name") == name), {})
-        minion = raw.get("minion") or {}
-        count = max(1.0, number(minion.get("limit")) or number(minion.get("desired")) or 1.0)
+        count = _minions_alive(raw)  # (MECH124: a persistent minion's limit too, not only a triggered one's)
         total += speed * chance * count
         parts.append(f"{count:g} minions x {speed * chance:.2f} hits/s (PoB's Minion.Speed x hit chance)")
     others = {}
     for s in skills:
         minion = s.get("minion") or {}
         index = s.get("group")
-        if index is None or index == main_index or minion.get("failed") or not minion:
+        # (MECH124: activeSkills' "minion" is set for TRIGGERED Temporary-minion skills only; every other minion skill
+        # carries "summon" (its limit, duration, persistent): persistent side minions were left out here)
+        if index is None or index == main_index or minion.get("failed") or not (minion or s.get("summon")):
             continue
-        others[index] = max(others.get(index, 0.0), max(1.0, number(minion.get("limit")) or 1.0))
+        others[index] = max(others.get(index, 0.0), _minions_alive(s))
     if others:
         for row in build.call("useRates", indices=sorted(others))["rates"]:
             rate = number(row.get("minionSpeed"))
             if rate > 0:
                 count = others.get(row.get("index"), 1.0)
-                total += rate * count
-                parts.append(f"{row.get('name')}'s {count:g} minions x {rate:.2f} uses/s (PoB's minion Speed)")
+                # (MECH124: the minion's own hit chance, the row's "minion" table, A48-11; else 1 as before)
+                hit = min(number((row.get("minion") or {}).get("HitChance")) or 100.0, 100.0) / 100.0
+                total += rate * count * hit
+                parts.append(f"{row.get('name')}'s {count:g} minions x {rate:.2f} uses/s (PoB's minion Speed) x {hit:.0%} hit")
     return total, "; ".join(parts)
 
 

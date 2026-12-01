@@ -225,3 +225,26 @@ def test_a_non_minion_mains_group_stays_out(monkeypatch):
               GROUPS[1]]
     rows, _, _ = conditions.Conditions._side_minions(_minion_conditions("Spark", 1), groups, 1)
     assert set(rows) == {(3, "minions")}
+
+
+# conditions.minion_hits (Repulsion's removal hits, Madness): persistent minions counted by their summon limit
+class _HitsBuild:
+    def main_group(self):
+        return {"index": 1, "mainActiveSkill": 1, "skills": [{"name": "Skeletal Warrior Minion"}]}
+
+    def call(self, name, **args):
+        if name == "activeSkills":
+            return {"skills": [{"name": "Skeletal Warrior Minion", "group": 1,
+                                "summon": {"persistent": True, "limit": 3, "duration": 0}},
+                               {"name": "Skeletal Storm Mage Minion", "group": 3,
+                                "summon": {"persistent": True, "limit": 2, "duration": 0}}]}
+        if name == "useRates":
+            return {"rates": [{"index": 3, "name": "Skeletal Storm Mage Minion", "minionSpeed": 1.0,
+                               "minion": {"HitChance": 50.0}}]}
+        return {}
+
+
+def test_minion_hits_counts_persistent_minions_main_and_side():
+    total, how = conditions.minion_hits(_HitsBuild(), {"Minion.Speed": 2.0, "Minion.HitChance": 100.0})
+    assert total == pytest.approx(3 * 2.0 + 2 * 1.0 * 0.5)
+    assert "3 minions" in how and "50% hit" in how
