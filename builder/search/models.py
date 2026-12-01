@@ -34033,8 +34033,27 @@ WARD_SPEND_ADDED = re.compile(r"^Attacks spend (\d+(?:\.\d+)?)% of your maximum 
 WARD_SPEND_ENTRY = "model-mechc76-ward-spend-added"
 
 
+# (MECHC81; RESEARCH76's R76-2, recheck-r73-claims-r76.md) One Runic Ward pool: the Ward-cost skills pay first (R73-6,
+# LOW-MEDIUM), and what is left is spent "if possible" by BOTH the Warding Rune of Annihilation (each Attack spends N% of
+# the maximum Ward, ward_spend_added) and Fist of Kalguur's Runic Boost (each supported Slam spends 150% of its cost,
+# Assumptions.kalguur_boost). Before, each took the whole leftover. Now both get the same fraction,
+# min(1, left / (the two asks summed)): their uses are interleaved, a use spends when Ward is there. The rune reads the
+# Boost's ask from the round before (build.kalguur_ward_need; it runs first), the Boost reads the rune's from this round
+# (build.ward_spend_need). Caveats checked (Ward spenders by meaning: the 33 Stats ids holding ward with spend / spent /
+# cost / consume / lose / remove, game 26650308): skill costs (ward_cost*, base_ward_cost*, the added_<type>_damage_%_
+# ward_cost skills, Eternal March's) are ward_paid's Ward-cost skills, paid first; this rune
+# (attack_spend_x%_maximum_ward_for_added_physical_damage) and Runic Boost (support_slam_spend_%_supported_skill_cost_as_
+# ward_for_runic_boost; its flat form support_slam_spend_X_ward_to_become_runic_boosted has stat text only, no table
+# use) share the rest here. GAP, said:
+# Healing Runes' Ward spent per pulse (support_healing_runes_maximum_ward_spent_per_pulse_% / healing_runes_*) isn't read
+# by any of our Ward readers, so where a build carries it the leftover reads high (an OVERCOUNT there, UNVERIFIED size).
+# NINJA1: 1 rune carrier (bc8105d39f), 0 with both the rune and Fist of Kalguur.
+WARD_SHARED = "the rune and Runic Boost share the Ward left"
+
+
 def ward_spend_added(texts: list[str], pool: float, income: float, others: float, uses: float, uses_how: str,
-                     attack: bool, forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+                     attack: bool, forbidden: set | frozenset = frozenset(),
+                     shared: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
     """(MECHC76, WARD_SPEND_ADDED's note) (mods, notes) for the "Attacks spend N% of your maximum Runic Ward if possible
     to gain that much added Physical damage" lines: `pool` the maximum Ward, `income` the Ward a second from every
     source, `others` the Ward a second the Ward-cost skills pay, `uses` the main Attack's uses a second."""
@@ -34053,7 +34072,10 @@ def ward_spend_added(texts: list[str], pool: float, income: float, others: float
                      "basis": f"{pct:g}% of your maximum Runic Ward a use: {why}",
                      "play": ""}]
     left = max(income - max(others, 0.0), 0.0)
-    paid = min(1.0, left / (uses * each))
+    # (MECHC81; RESEARCH76's R76-2, an OVERCOUNT where both ran: Fist of Kalguur's Runic Boost spends the same leftover
+    # Ward "if possible" on its Slams; the two share it in proportion to what each asks, WARD_SHARED's note)
+    other = max(number(shared[0]), 0.0)
+    paid = min(1.0, left / (uses * each + other))
     added = each * paid
     mods = [line("Adds 1 to 1 Physical Damage to Attacks", added)]
     return mods, [{"label": label, "value": f"+{added:,.1f} Physical damage a hit on average ({paid:.0%} of uses pay)",
@@ -34061,7 +34083,10 @@ def ward_spend_added(texts: list[str], pool: float, income: float, others: float
                    "basis": (f"{pct:g}% of {pool:,.0f} maximum Runic Ward = {each:,.1f} spent and added a use, when the "
                              f"Ward is there: {uses:.2f} Attack uses/s ({uses_how}) ask {uses * each:,.1f} Ward/s; the "
                              f"Ward left after the Ward-cost skills ({income:,.1f}/s made, {others:,.1f}/s paid for them) "
-                             f"pays {paid:.0%} of them; without the rune: +0 (PoB reads nothing of the line). The "
+                             f"pays {paid:.0%} of them"
+                             + (f" (shared with {shared[1]}: {other:,.1f} Ward/s asked beside it, one leftover for "
+                                "both in proportion, R76-2, MEDIUM-LOW)" if other > 0 else "")
+                             + "; without the rune: +0 (PoB reads nothing of the line). The "
                              "Ward-cost skills taken to pay first (R73-6, LOW-MEDIUM); several such lines are one summed "
                              "spend, all or nothing (R73-6, HIGH / MEDIUM; the same average while regeneration caps it); "
                              "the main Attack's "

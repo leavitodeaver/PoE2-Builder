@@ -9367,9 +9367,13 @@ class Assumptions:
         share = main_time_share(build, SimpleNamespace(name=main), hits=False) if main and getattr(
             build, "objective", None) else 1.0
         uses = number(got.get("Speed")) * share
+        pct = sum(float(m.group(1)) for t in texts if (m := models.WARD_SPEND_ADDED.match(t.strip())))
+        # (MECHC81, models.WARD_SHARED's note) this round's ask for the Boost; the Boost's from the round before
+        build.ward_spend_need = (uses * pct / 100 * number(got.get("Ward")) if attack else 0.0)
         return models.ward_spend_added(texts, number(got.get("Ward")), number(income), others, uses,
                                        f"the main skill {main} at {share:.0%} of the fight", attack,
-                                       set(build.ctx.request.forbid_ledger_entries))
+                                       set(build.ctx.request.forbid_ledger_entries),
+                                       shared=getattr(build, "kalguur_ward_need", None) or (0.0, ""))
 
     def _ward_income_wanted(self, skills: list[dict], main: str | None) -> bool:
         """(MECHC51) whether a Ward reader beside ward_paid needs the build's Ward income: Leylines on the build, or a
@@ -12835,6 +12839,7 @@ class Assumptions:
         Aftershock readers; the manager 21:16, MECHB53). `main`: the main skill's name."""
         build = self.build
         build.kalguur_boosted = {}
+        build.kalguur_ward_need = (0.0, "")  # (MECHC81: models.WARD_SHARED's note)
         # (only with a Slam on the build: no bridge call on other builds, the search's hot path)
         slams = [s for s in skills if not s.get("disabled") and s.get("slam")]
         if not slams:
@@ -12879,8 +12884,14 @@ class Assumptions:
                 rated.append((row.get("name") or "a side Slam", uses, number(row.get("manaCost")), why))
         need = sum(u * c * FIST_OF_KALGUUR_WARD_PCT / 100 for _, u, c, _ in rated)
         any_use = any(u > 0 for _, u, _, _ in rated)
+        # (MECHC81, models.WARD_SHARED's note) the Annihilation rune's ask this round shares the same leftover
+        rune = max(number(getattr(build, "ward_spend_need", 0.0) or 0.0), 0.0)
+        build.kalguur_ward_need = (need, "Fist of Kalguur's Runic Boost")
         # (one share for every supported Slam: a use is boosted whenever the Ward is there, the uses interleaved)
-        boosted = min(1.0, left / need) if need > 0 else (1.0 if left > 0 and any_use else 0.0)
+        boosted = min(1.0, left / (need + rune)) if need > 0 else (1.0 if left > 0 and any_use else 0.0)
+        if rune > 0 and need > 0:
+            source += (f"; shared with the Warding Rune of Annihilation's {rune:.1f} Ward/s asked (one leftover for both, "
+                       "in proportion: R76-2, MEDIUM-LOW)")
         build.kalguur_boosted = {n: (boosted if u > 0 else 0.0) for n, u, _, _ in rated}
         on_main = next((r for r in rated if r[0] == main), None)
         mods = ([models.raw_mod("DamageGainAsPhysical", "BASE", FIST_OF_KALGUUR_GAIN * boosted, skill=main,

@@ -24,7 +24,10 @@
     The presets' killable adds (the King's Affliction Totem / Mystic Fetish, Atziri's Royal Acolyte) are Normal with no
     affixes (R26-55). Even if the copy drew from ALL of a monster's mods, none of the bosses' internal mods adds damage
     (drops, tier, stance speed, Zarokh's immunities: UNVERIFIED for a player, defensive only), so the DPS answer is 0 under
-    either reading. In maps (Rare packs) it would matter; that is outside the boss presets.
+    either reading. In maps (Rare packs) it would matter; that is outside the boss presets. Row (RESEARCH75's R75-3,
+    UNVERIFIED): map effects that give "Map Bosses" / "Unique Monsters" N additional Modifiers exist (tablets, delirium,
+    atlas); if one reached a pinnacle arena, the copy could take one of those affixes (one random affix per enemy in
+    Presence a Shapeshift, kept 30 s): not counted, since whether they reach a pinnacle fight is UNVERIFIED.
   sources: ["scratch/manager/research/flesh-poppet-boss-mods-r74.md (R74-9)",
             "vendor/PathOfBuilding-PoE2/src/Data/Uniques/talisman.lua:15-24",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:7005-7007"]
