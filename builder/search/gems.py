@@ -2041,7 +2041,11 @@ class Gems:
             return False
         # (MECHB12, A25-2: Minion Pact's Kills read the minions' Life, Assumptions.models' build.minion_lives; without
         # it minion_deaths took none, an UNDERCOUNT in this round; SEARCH9)
+        # (SEARCH51; MECHB82's 20749e8f via the manager 30 Nov 15:03: the minions' regeneration between casts, as
+        # Assumptions.models gives the kill count: without it this ranking kept the old Minion Pact count, an OVERCOUNT
+        # of kills for a minion that regenerates)
         stats = {**build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
+                 "_minion_regens": getattr(build, "minion_regens", {}),
                  models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None)}
         stats["_minion_deaths"] = models.minion_deaths(skills, main, stats)  # (Cast on Minion Death)
         # (SEARCH18; MECH67's note: this ranking read a flat 20 Power, an UNDERCOUNT for a build with Power lines) the
