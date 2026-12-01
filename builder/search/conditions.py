@@ -3277,6 +3277,20 @@ RAGE_FILL_ON_HIT = re.compile(r"^(\d+(?:\.\d+)?)% chance that if you would gain 
                               r"maximum Rage$", re.I)
 RAGE_FILL_ON_HIT_KEY = "_rage_fill_on_hit"
 RAGE_FILL_HELD_KEY = "_rage_fill_held"  # (MECHC79: the Rage held before a top-up, RAGE_FILL_ON_HIT's note)
+# (MECHC81; RESEARCH75's R75-2, sudden-infuriation-rage-sources-r75.md, MEDIUM) Which gains roll Sudden Infuriation, and
+# how often. The stat is gain_max_rage_on_rage_gain_from_hit_%_chance: any Rage gain a Hit causes. So besides "on Hit"
+# and "on Critical Hit" (MECHC75), "Gain N Rage when your Hit Ignites a target" (gain_X_rage_on_ignite_hit: passives
+# rage41 / rage42 alone) rolls too (row: it doesn't, POE2_RAGE_IGNITE_FILL=0). Not rolled (R75-2's table): when Hit by
+# an enemy / when critically hit (MEDIUM-LOW, row yes), kill, Warcry / Raging Cry, flask use, Mana spent, regeneration,
+# Rage Leech, Ngamahu's Chosen, skill-start gains. ONE roll per Rage-gaining Hit: the Rage keyword lets one Hit every
+# 0.5 s gain Rage, so the build's Hit sources share at most 2 rolls a second, and a Hit that both Ignites and gains Rage
+# on Hit rolls once: the rolls are the most gains/s among the build's own-Hit lines (they ride the same Hits: Ignites and
+# crits are a share of the hits; disjoint sources, e.g. a Spell-Hit line beside a Melee-Hit one, would add: the lower
+# reading, MEDIUM), capped at 2. Before, each line rolled on all its gains and the ramp's fill rate summed
+# them. Caveats checked (R75-2's search: gf.py uses of 19208 and 24680, every Rage gain stat by id and text; ours: the
+# _rage_gain branches): the Hit sources are read from the build's own hits / crits / Ignites (PoB's chances), side
+# groups' hits and crits as before; the Vaal outcome's 12-16% adds to the node's 4% (one stat).
+RAGE_IGNITE_FILL = os.environ.get("POE2_RAGE_IGNITE_FILL", "1") == "1"
 RAGE_FILL_USED_KEY = "_rage_fill_used"  # (MECHC79: set when a top-up reader ran)
 RAGE_SOURCE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?\bgain (\d+|an?)? ?Rage\b(.*)$", re.I)
 RAGE_REGEN = re.compile(r"\bregenerate (\d+(?:\.\d+)?)(%)?(?: of your maximum)? Rage per second(.*)$|"
@@ -3571,6 +3585,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
         if blocked is not None:
             hits = 0.0
         if "ignite" in when:
+            own_hit = RAGE_IGNITE_FILL  # (MECHC81, R75-2: a Hit that Ignites gains Rage from that Hit, RAGE_IGNITE_FILL's note)
             events = hits * min(number(stats.get("IgniteChancePerHit")), 100) / 100
             how = f"{events:.2f} Ignites/s{totem}"
         elif "critical" in when:
@@ -3603,18 +3618,26 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
     events = min(events * chance, 1 / RAGE_HIT_EVERY)  # (one Hit every 0.5 s can gain Rage)
     if cap := re.search(r"no more than once every (\d+(?:\.\d+)?) seconds?", when):
         events = min(events, 1 / float(cap.group(1)))
-    if own_hit:  # (MECHC80: RAGE_RAMP's note, the own-hit gains a fill can roll on)
-        stats["_rage_own_events"] = number(stats.get("_rage_own_events")) + events
+    rolls = 0.0
+    if own_hit:  # (MECHC80: RAGE_RAMP's note, the own-hit gains a fill can roll on; MECHC81: RAGE_IGNITE_FILL's note, shared)
+        before = number(stats.get("_rage_own_events"))
+        after = min(1 / RAGE_HIT_EVERY, max(before, events))
+        rolls = max(0.0, after - before)
+        stats["_rage_own_events"] = after
     fill = min(1.0, number(stats.get(RAGE_FILL_ON_HIT_KEY)))
     most = number(stats.get("MaximumRage"))
     if fill > 0 and own_hit and most > amount:  # (MECHC75; MECHC79's top-up: RAGE_FILL_ON_HIT's note)
         stats[RAGE_FILL_USED_KEY] = True
         held = min(most, number(stats.get(RAGE_FILL_HELD_KEY)))
-        each = amount + fill * max(0.0, most - held - amount)
-        return events * each, events, (f"{chance:.0%} x {amount:g} Rage, {how}, {events:.2f} gains/s; {fill:.0%} of them "
-                                       f"top up to the maximum {most:g} instead (Sudden Infuriation; up to the maximum "
-                                       f"from the {held:.1f} held on average: {each:.2f} a gain, R73-3, MEDIUM; without it "
-                                       f"{events * amount:.2f} Rage/s)")
+        extra = fill * max(0.0, most - held - amount)
+        total = events * amount + rolls * extra
+        shared = ("" if rolls >= events - 1e-9 else
+                  f"; rolls on {rolls:.2f} of its {events:.2f} gains/s (one roll per Rage-gaining Hit, at most "
+                  f"{1 / RAGE_HIT_EVERY:g} a second across the build's Hit sources: R75-2, MEDIUM)")
+        return total, events, (f"{chance:.0%} x {amount:g} Rage, {how}, {events:.2f} gains/s; {fill:.0%} of them "
+                               f"top up to the maximum {most:g} instead (Sudden Infuriation; up to the maximum "
+                               f"from the {held:.1f} held on average: {extra:.2f} more a roll, R73-3, MEDIUM{shared}; "
+                               f"without it {events * amount:.2f} Rage/s)")
     return events * amount, events, f"{chance:.0%} x {amount:g} Rage, {how}, {events:.2f} gains/s"
 
 
