@@ -89,8 +89,8 @@ def test_graded_floors_carry_no_flat_offset(graded):
     assert o._weight([]) == 0.0
     assert o._weight([("Fire resistance", 0.001, False)]) == pytest.approx(grade_cost(0.001))
     assert o._weight([("Fire resistance", 0.001, False), ("Survives the boss's Fire hit", 0.05, None)]) == pytest.approx(
-        grade_cost(0.001) + grade_cost(0.05))
-    assert obj.soft_cost([{"label": "s", "amount": 0.05, "hard": None}]) == pytest.approx(grade_cost(0.05))
+        grade_cost(0.001) + obj.gentle_cost(0.05))
+    assert obj.soft_cost([{"label": "s", "amount": 0.05, "hard": None}]) == pytest.approx(obj.gentle_cost(0.05))
 
 
 def test_a_percent_floor_counts_its_gap_in_points(graded, monkeypatch):
@@ -120,3 +120,25 @@ def test_a_gap_within_the_tolerance_is_no_shortfall_when_graded(graded, monkeypa
     monkeypatch.delenv(GRADED_SWITCH)
     assert shortfall(small) == pytest.approx(0.02)  # (off: as today)
     assert deficit_shortfall([("Life", 0.2, False), ("Spirit", 0.01, True), ("s", 0.5, None)]) == pytest.approx(0.3)
+
+
+def test_the_default_pinnacle_floor_is_priced_gently_dps_first(graded):
+    """THE USER (30 Nov ~15:02, "Gentler: DPS first"): the DEFAULT survive floor (soft) costs GENTLE_WEIGHT x its gap,
+    not the asked-for floors' steep curve. MECHC77's Rite of Restoration on ea626b4bac narrowed the soft Physical max hit
+    15.3% -> 12.2% for -8% DPS: kept today (6 x 0.031 = 0.186 > 0.077) and under the strict curve, dropped gently."""
+    from builder.search.objective import GENTLE_WEIGHT, gentle_cost
+
+    assert GENTLE_WEIGHT == 1.0
+    rite = gentle_cost(0.153) - gentle_cost(0.122)
+    assert rite < math.log(1 / 0.919)  # (Rite dropped: DPS first)
+    assert grade_cost(0.153) - grade_cost(0.122) > math.log(1 / 0.919)  # (an asked-for floor would keep it)
+    assert gentle_cost(0.02) > math.log(1.01)  # (a defence costing 1% DPS for 2 points is still taken)
+    soft = "Survives the boss's Physical hit"
+    o = bare()
+    assert o._weight([(soft, 0.5, None)]) == pytest.approx(0.5)
+    with_rite = {"dps": 412_324, "deficits": [{"label": soft, "amount": 0.122, "hard": None}]}
+    without = {"dps": 448_793, "deficits": [{"label": soft, "amount": 0.153, "hard": None}]}
+    assert rank_key(without) < rank_key(with_rite)
+    asked = {"dps": 448_793, "deficits": [{"label": "Physical max hit", "amount": 0.153, "hard": False}]}
+    asked_rite = {"dps": 412_324, "deficits": [{"label": "Physical max hit", "amount": 0.122, "hard": False}]}
+    assert rank_key(asked_rite) < rank_key(asked)

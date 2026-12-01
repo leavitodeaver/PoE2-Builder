@@ -78,6 +78,26 @@ def grade_cost(amount: float) -> float:
     if amount <= 1.0:
         return GRADE_SCALE * amount ** GRADE_POWER
     return GRADE_SCALE * (1.0 + GRADE_POWER * (amount - 1.0))
+# (SEARCHB14; THE USER 30 Nov ~15:02, card "Gentler: DPS first") The DEFAULT survive-pinnacle-hits floor (a SOFT floor:
+# unasked, every build gets it) is not priced like a floor typed into the request: when it can't be met, DPS comes first
+# and the build gets only as close as it cheaply can (still delivered with the per-type warning). In graded mode a soft
+# floor costs gentle_cost(gap) = GENTLE_WEIGHT x gap: straight, no offset, no escalation (its multiplier still drives the
+# search's escalation restarts, as for every floor). LOW: GENTLE_WEIGHT 1.0, i.e. each point of the floor's size is worth
+# 1% DPS: a defence costing 1% DPS for 2 points is taken, MECHC77's Rite of Restoration on ea626b4bac (15.3% -> 12.2%,
+# +0.031, for -8% DPS = 0.077) is not; closing a whole 10% gap pays at most ~10% DPS.
+GENTLE_WEIGHT = 1.0
+
+
+def gentle_cost(amount: float) -> float:
+    """The DEFAULT (soft) survive floor's cost in graded mode: GENTLE_WEIGHT x the gap's share of the floor."""
+    return GENTLE_WEIGHT * max(0.0, amount)
+
+
+def floor_cost(amount: float, hard: bool | None) -> float:
+    """A non-limit deficit's graded cost: a soft floor (hard None) gentle_cost, every other floor grade_cost."""
+    return gentle_cost(amount) if hard is None else grade_cost(amount)
+
+
 # A build that deals NO damage scores below every build that deals any (SEARCHB3's 0.0 trap, the manager's ruling 22 Nov
 # 05:35: "a build with 0 DPS must never outscore one with damage, in every step that compares scores"). Without it a
 # 0-DPS build meeting every floor scored log1p(0) - 0 = 0.0, above a damaging build short on resistances (273 DPS,
@@ -898,7 +918,7 @@ class Objective:
 
     def _weight(self, deficits: list[tuple[str, float, bool | None]]) -> float:
         if graded():  # (SEARCHB14: floors by grade_cost, no offset, no escalation; game limits as before)
-            total = sum(HARD_WEIGHT * self.multipliers.get(label, 1.0) * amount if hard else grade_cost(amount)
+            total = sum(HARD_WEIGHT * self.multipliers.get(label, 1.0) * amount if hard else floor_cost(amount, hard)
                         for label, amount, hard in deficits)
             return total + (HARD_OFFSET if any(hard for _, _, hard in deficits) else 0.0)
         total = sum((HARD_WEIGHT if hard else FLOOR_WEIGHT) * self.multipliers.get(label, 1.0) * amount
@@ -999,7 +1019,7 @@ class Objective:
         floors = (FLOOR_WEIGHT * sum(rest) + (FLOOR_OFFSET if any(h is False for _, _, h in found) else 0.0)
                   + (FLOOR_OFFSET if any(h is None for _, _, h in found) else 0.0))
         if graded():  # (SEARCHB14: grade_cost)
-            floors = sum(grade_cost(amount) for amount in rest)
+            floors = sum(floor_cost(amount, h) for _, amount, h in found if h is not True)
         value = self.value(stats)
         if not value > 0.0:
             return False, -hard, -NO_DAMAGE_OFFSET - floors
@@ -1053,7 +1073,7 @@ def soft_cost(deficits: list[dict]) -> float:
     """A result's soft floors' cost at their base weight (no escalation: results' weights differ), in log-value units."""
     soft = [d["amount"] for d in deficits if d.get("hard", False) is None]
     if graded():  # (SEARCHB14: grade_cost)
-        return sum(grade_cost(amount) for amount in soft)
+        return sum(gentle_cost(amount) for amount in soft)
     return FLOOR_OFFSET + FLOOR_WEIGHT * sum(soft) if soft else 0.0
 
 
@@ -1066,6 +1086,6 @@ def rank_key(result: dict) -> tuple[float, float]:
     value = number(result.get("value", result["dps"]))
     if graded():
         limits = sum(d["amount"] * 10.0 for d in result["deficits"] if d["hard"])
-        floors = sum(grade_cost(d["amount"]) for d in result["deficits"] if not d["hard"])
+        floors = sum(floor_cost(d["amount"], d["hard"]) for d in result["deficits"] if not d["hard"])
         return round(limits, 6), floors - math.log1p(max(value, 0.0))
     return round(shortfall(result["deficits"]), 6), soft_cost(result["deficits"]) - math.log1p(max(value, 0.0))
