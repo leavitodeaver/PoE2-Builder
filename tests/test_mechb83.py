@@ -124,3 +124,89 @@ def test_the_flock_counts_ravens_only_with_the_boss_in_presence_and_starts_from_
     assert outside == [] and "0" in notes[0]["value"]
     drained, _ = models.raven_flock_model(1050, True, "inside", 60.0, "60 s", commands=0.05)
     assert drained[0]["value"] < models.raven_mean(0, 1000 / 1050, 30, 60.0)
+
+
+def test_a_makers_fragment_child_is_held_to_its_real_uses_one_hit_a_group():
+    # Escape Shot pressed 0.25 a second, one group a use, all reaching: 0.25 hits a second against PoB's 1.2
+    keep, hits = models.fragment_child_keep(0.25, 1.0, 1.0, 1.2)
+    assert hits == pytest.approx(0.25) and keep == pytest.approx(0.25 / 1.2)
+    # a volcano every 8 s, 17 groups, against PoB's 1.2: more than PoB's rate, kept at PoB's (named, not added)
+    keep, hits = models.fragment_child_keep(1 / 8, 17.0, 1.0, 1.2)
+    assert keep == 1.0 and hits == pytest.approx(17 / 8)
+    assert models.fragment_child_keep(0.0, 1.0, 1.0, 1.2)[0] == 0.0
+
+
+def test_fragment_reach_needs_one_fragment_of_the_group_near_the_boss():
+    assert models.fragment_reach(8, 3.5, 0.0) == pytest.approx(1.0)
+    near = models.fragment_reach(8, 3.5, 5.0)
+    assert 0.9 < near <= 1.0  # thrown on toward the boss from 5 m: almost surely one lands near
+    assert models.fragment_reach(8, 1.0, 9.0) == 0.0
+    assert models.fragment_reach(1, 3.5, 5.0) < near
+
+
+def test_danse_macabre_reads_the_builds_spike_duration():
+    sk = models.Skill("Skeletal Warrior", 2, summon={"persistent": True, "limit": 4})
+    bone = models.Skill("Bone Offering", 3)
+    supports = {3: [models.DANSE_MACABRE]}
+    base, _ = models.danse_macabre_model([sk, bone], supports)
+    halved, _ = models.danse_macabre_model([sk, bone], supports, {"Bone Offering": 4.0})
+    value = lambda mods: mods[0]["value"] if mods else 0.0  # (a "less" MORE: more negative is less up)
+    assert value(halved) <= value(base)
+
+
+def test_energy_feed_reads_a_weapon_attacks_crits_from_its_hands():
+    row = {"HitChance": 100, "CritChance": 50, "MainHand.ColdHitAverage": 1000.0, "MainHand.ColdCritAverage": 3000.0}
+    feeders = [{"name": "Ice Strike", "uses": 1.0, "speed": 1.0, "why": "", "row": row, "final": 0}]
+    gain, crits, _ = models.energy_feed("crit", feeders, {"EnemyAilmentThreshold": 1000.0})
+    assert crits == pytest.approx(0.5) and gain > 0  # its hands' crit average reaches the threshold: Energy
+
+
+def test_the_play_row_reads_escape_shot_used_beside_the_boss():
+    maker = {"name": "Escape Shot", "index": 2, "uses": None, "each": 8.0, "fuse": 1.5, "offset": 5.0}
+    salvo = {**SALVO, "radius": 0.8, "radius2": 2.1, "makers": [maker]}
+    got = models.salvo_repeats(salvo, 0.5, {2: 0.25})
+    assert got["extra"] == 0.0  # from 5 m nothing lands within 0.8 m of the boss
+    assert got["rows"]["made at the boss"] > got["hits"]
+    _, _, note = models.salvo_side_use(0.5, salvo, {2: 0.25})
+    assert "beside the boss" in note["play"]
+
+
+def test_volcano_reach_is_worked_out_from_the_geometry_r76_4():
+    # R76-4's table: R 2.3 m, 2 fragments a trigger: 0.88 even over the distance, 0.68 over the area; 4 (eruption) 0.98 / 0.90
+    assert models.fragment_reach(2, 2.3, 0.0) == pytest.approx(0.875, abs=0.01)
+    assert models.fragment_reach(2, 2.3, 0.0, by_area=True) == pytest.approx(0.68, abs=0.01)
+    assert models.fragment_reach(4, 2.3, 0.0) == pytest.approx(0.985, abs=0.01)
+    one = models.volcano_reach(2, 16, 2.3)
+    assert models.fragment_reach(2, 2.3, 0.0) < one < models.fragment_reach(4, 2.3, 0.0)
+    assert models.volcano_reach(2, 16, 2.3, by_area=True) < one
+    assert models.volcano_reach(2, 16, 4.0) == pytest.approx(1.0)
+
+
+def test_escape_shots_arrow_lands_where_you_leapt_from_r76_4():
+    assert models.escape_arrow_hits(2.0, 2.4, 0.9)
+    assert not models.escape_arrow_hits(5.0, 2.4, 0.9)
+    # its fragments from 5 m: few reach the boss; from beside it, all
+    far = models.fragment_reach(8, 2.0 + 0.9 + models.FRAGMENT_AUTO_AIM, 5.0)
+    assert far < models.fragment_reach(8, 2.0 + 0.9 + models.FRAGMENT_AUTO_AIM, 0.0) == pytest.approx(1.0)
+    assert models.fragment_reach(8, 2.0 + 0.9 + models.FRAGMENT_AUTO_AIM_ROW, 5.0) > far
+
+
+def test_on_death_rows_say_zero_on_a_lone_boss_and_name_the_adds_undercount():
+    assert models.on_death_rows({"Blood Boil"}, set(), {}) == []  # its text not read as on-death: no row
+    lone = models.on_death_rows({"Blood Boil"}, {"Blood Boil"}, {})
+    assert len(lone) == 1 and lone[0]["value"] == "0 on a lone boss" and "UNDERCOUNT" not in lone[0]["basis"]
+    adds = models.on_death_rows({"Blood Boil", "Feeding Frenzy II"}, {"Blood Boil", "Feeding Frenzy II"},
+                                {"AddKillsPerSecond": 0.5})
+    assert len(adds) == 2 and all("UNDERCOUNT" in r["basis"] for r in adds)
+
+
+def test_lifelong_friend_speeds_companion_revival_only_when_all_minions_are_companions():
+    wolf = models.Skill(name="Summon Wolf", group=1, summon={"limit": 1, "reviveSpeed": 1.0, "persistent": True})
+    line = ["Minions Revive 35% faster if all your Minions are Companions"]
+    raw = [{"name": "Summon Wolf", "minions": True, "companion": True, "disabled": False}]
+    out, notes = models.lifelong_friend([wolf], line, raw)
+    assert out[0].summon["reviveSpeed"] == pytest.approx(1.35) and notes[0]["value"] == "+35% revival speed"
+    raw2 = raw + [{"name": "Raise Zombie", "minions": True, "disabled": False}]
+    out2, notes2 = models.lifelong_friend([wolf], line, raw2)
+    assert out2[0].summon["reviveSpeed"] == 1.0 and notes2[0]["value"] == "off"
+    assert models.lifelong_friend([wolf], [], raw) == ([wolf], [])

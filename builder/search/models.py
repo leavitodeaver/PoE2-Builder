@@ -27489,7 +27489,8 @@ def coursing_current_note(skills: list[Skill]) -> list[dict]:
 # calculation is switched off, CalcPerform.lua 3514-3515; CalcOffence 2848): 0 DPS, a pure undercount (RESEARCH20 #114,
 # HIGH from the code). The model:
 #   - the buff's share of the fight U = min(1, Apocalypse's uses per second (glory_uses, from the build's own elemental
-#     hits: no flat rate) x 12 s); increased skill duration isn't read (an undercount, labelled);
+#     hits: no flat rate) x 12 s); skill duration modifiers aren't read (an undercount, unless a duration-cutting
+#     support such as Overabundance is on it: then an overcount; AUDIT47 A47-20; labelled);
 #   - triggers per second while it's up = (1 + frequency %) / 0.75 s (HIGH: game files);
 #   - each disaster a third of them (RESEARCH #103: no rule anywhere says which fires; 1/3 holds for random or a cycle,
 #     MEDIUM; in-game test #109);
@@ -27550,7 +27551,7 @@ def apocalypse_model(uses: float, basis: str, frequency: float = 0.0,
                         "land is UNVERIFIED); "
                         + (crash_words + " (MEDIUM)" if crash_words else "Crash Lightning counts one hit of the set "
                            "calculated (its two sets unread: an undercount)")
-                        + "; increased duration isn't read (an undercount)"),
+                        + "; duration modifiers aren't read (an undercount; an overcount with a duration-cutting support such as Overabundance)"),
               "play": "Use Apocalypse whenever you have 100 Glory; its disasters fire by themselves while it lasts.",
               "confidence": "LOW"}]
     return mods, notes
@@ -34606,3 +34607,72 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
                      f"ravens; with it {fresh:.1f} on average over this fight (a flock filled on the map's kills and "
                      f"carried in: {full:.1f})")}
     return ([raw_mod("Multiplier:MistRavenCount", "BASE", round(mean, 3))] if mean > 0 else []), [note]
+
+
+# (MECHB84; AUDIT49 A49-10, a labelled GAP) Skills whose game text acts when OTHER enemies die: objective.ON_DEATH takes their
+# Full DPS out (Objective.excluded: "a single boss never triggers it"), and death_spread_notes (Contagion, Bursting Plague)
+# and tawhoa_model have rows; these two had none. Blood Boil (a passive-tree skill: "Enemies in your Presence accumulate
+# blood boils periodically. When they die, the boils pop applying Corrupted Blood to enemies near them", PoB other.lua
+# BloodBoil). Feeding Frenzy II: matched only when its description in the build's gem data says so (objective.on_death);
+# PoB's own entry has no description and its stats are minion damage dealt / taken only (sup_int.lua
+# SupportFeedingFrenzyPlayerTwo), so whether its minions burst on death is UNVERIFIED (a RESEARCH question). On a lone
+# boss nothing else dies (0, HIGH); with a preset's adds (AddKillsPerSecond) where they die isn't in the presets, as for
+# death_spread_notes: not added (an UNDERCOUNT there, said).
+ON_DEATH_ROWS = {"Blood Boil": "its boils pop when an enemy in your Presence dies, applying Corrupted Blood near it",
+                 "Feeding Frenzy II": "its text reads an on-death effect (UNVERIFIED in the game data)"}
+ON_DEATH_ENTRY = "model-mechb84-on-death-rows"
+
+
+def on_death_rows(names: set[str], on_death: set[str], stats: dict) -> list[dict]:
+    """(MECHB84, A49-10) Rows for the build's ON_DEATH_ROWS skills / supports (`names`, enabled) whose text the objective
+    reads as on-death (`on_death`): 0 on a lone boss; with adds, not added (an undercount, said)."""
+    kills = max(number(stats.get("AddKillsPerSecond")), 0.0)
+    rows = []
+    for name, what in ON_DEATH_ROWS.items():
+        if name not in names or name not in on_death:
+            continue
+        rows.append({
+            "label": f"{name}: acts when other enemies die*", "value": "0 on a lone boss", "confidence": "HIGH (lone boss)",
+            "entry": ON_DEATH_ENTRY,
+            "basis": (f"the game: {what}; against a lone boss no other enemy dies (the boss's death ends the fight), so "
+                      "its damage is taken out of Full DPS"
+                      + (f"; this fight's adds die at {kills:.3f} a second, but where (near the boss or not) isn't in "
+                         "the boss preset: not added (an UNDERCOUNT here)" if kills > 0 else "")),
+            "play": (f"{name} pays only where other enemies die near the boss: against a lone boss 0"
+                     + ("; kill the adds beside the boss for more (not counted)" if kills > 0 else "") + ".")})
+    return rows
+
+
+# (MECHB84; NINJA1 open_check row 43, 1 build: PoB ignores the line) Lifelong Friend (a notable, and Megalomaniac's
+# anoint): "Minions Revive 35% faster if all your Minions are Companions". Read from the build's lines; "all your Minions
+# are Companions": every enabled skill that creates minions (the bridge's activeSkills `minions`) is a Companion skill
+# (its `companion`: the game's Companion / CreatesCompanion types); a minion from a source that isn't a skill isn't seen
+# (UNVERIFIED, LOW). Then each minion skill's revival speed (PoB's MinionRevivalSpeed, the bridge's summon.reviveSpeed)
+# gains the % as INCREASED: added to PoB's value (exact when no MORE is in it; with Sacrifice's 40% slower MORE the
+# game's would be smaller: LOW). It reaches damage only where the build's Companions die (models.minion_deaths: its own
+# sacrifices; the boss killing them isn't modelled) through revive_seconds.
+LIFELONG_LINE = re.compile(r"^Minions Revive (\d+(?:\.\d+)?)% faster if all your Minions are Companions$", re.I)
+LIFELONG_ENTRY = "model-mechb84-lifelong-friend"
+
+
+def lifelong_friend(found: list[Skill], texts: list[str], raw: list[dict]) -> tuple[list[Skill], list[dict]]:
+    """(MECHB84, the note above) `found` with Lifelong Friend's faster revival on its minion skills, and its row."""
+    pct = sum(float(g.group(1)) for x in texts if (g := LIFELONG_LINE.search(x.strip())))
+    if pct <= 0:
+        return found, []
+    makers = [r for r in raw if not r.get("disabled") and r.get("minions")]
+    others = sorted({str(r.get("name")) for r in makers if not r.get("companion")})
+    label = f"Lifelong Friend: Minions Revive {pct:g}% faster if all are Companions*"
+    if not makers or others:
+        return found, [{"label": label, "value": "off", "confidence": "MEDIUM", "entry": LIFELONG_ENTRY,
+                        "basis": ("no minion skill" if not makers
+                                  else f"not all your minions are Companions ({', '.join(others)})") + ": never applies"}]
+    out = [replace(s, summon={**s.summon, "reviveSpeed": (number(s.summon.get("reviveSpeed")) or 1.0)
+                                          + pct / 100}) if s.summon else s for s in found]
+    names = ", ".join(sorted({str(r.get("name")) for r in makers}))
+    return out, [{"label": label, "value": f"+{pct:g}% revival speed", "confidence": "MEDIUM", "entry": LIFELONG_ENTRY,
+                  "basis": (f"all your minion skills are Companions ({names}): their revival speed (PoB's "
+                            f"MinionRevivalSpeed, which ignores this line) +{pct:g}% increased (added to PoB's: LOW where "
+                            "a MORE such as Sacrifice's is in it); it counts only where your Companions die (your own "
+                            "sacrifices, models.minion_deaths; the boss killing them isn't modelled); a minion from a "
+                            "source that isn't a skill isn't seen (UNVERIFIED)")}]

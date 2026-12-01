@@ -4390,6 +4390,7 @@ class Assumptions:
         source_lines = build.call("sourceLines")["lines"]  # (one call: the models below all read the build's lines)
         build.minion_deathless = minion_deathless(build)  # (MECHB39: Umbilicus Immortalis, for models.minion_deaths)
         line_texts = [e["text"] for e in source_lines]
+        found, lifelong_notes = models.lifelong_friend(found, line_texts, skills)  # (MECHB84: Lifelong Friend)
         # (MECHB50: "Enemies killed by your Hits are destroyed": the adds the build kills leave no corpse)
         stats[models.KILLS_DESTROYED_STAT] = any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
@@ -6574,6 +6575,9 @@ class Assumptions:
         spread_gems = {g["name"] for grp in build.groups() if grp["enabled"] for g in grp.get("gems") or []
                        if g.get("enabled", True)}  # (MECH112: Contagion / Bursting Plague / Shock Conduction II rows)
         hand_notes += models.death_spread_notes(found, spread_gems, stats, forbidden)
+        hand_notes += lifelong_notes  # (MECHB84)
+        hand_notes += models.on_death_rows(spread_gems | {x.name for x in found},  # (MECHB84, A49-10)
+                                           set(getattr(build.objective, "on_death", None) or ()), stats)
         if any(s.name == models.HERALD_OF_PLAGUE for s in found):  # (MECH110: its Poison spread from killed adds)
             hp_mods, hp_notes = models.herald_of_plague_model(found, stats, forbidden)
             hand_mods, hand_notes = hand_mods + hp_mods, hand_notes + hp_notes
