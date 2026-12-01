@@ -15079,6 +15079,10 @@ class Conditions:
         # it can't move (bosses.held_share), kept on the build for readers that pass a bare boss (bosses.HELD_INPUT)
         self.stop_share = round(min(bosses.act_stops(stats)[0], 1.0), 2)
         self.build.boss_held = bosses.held_share(stats)
+        # (MECHB88, R79-2) each stop's kind and share, for readers that need the held windows' lengths (assumptions.
+        # plasma_move_parts: whole Plasma Blast charges per window)
+        self.build.boss_stops = tuple((what, share) for what, share, _ in
+                                      bosses._stop_parts(stats, ("Electrocute", "Heavy Stun", "Light Stun")))
         # (MECHC13) charges consumed a second by kind ({kind: (rate, how)}; _charges_held), for recovery.spent_income
         self.build.charge_flow = dict(stats.get("_charge_flow") or {})
         # (MECHC76, recovery.MAIN_HIT_TAGS) {kind: the share of its flow that moves with the main skill's pace}, only where

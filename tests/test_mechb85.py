@@ -67,26 +67,30 @@ def test_best_play_tanks_one_in_three_late_in_the_charge():
 
 
 def test_the_headline_counts_held_charges_and_an_opening_shot_with_the_plays_as_rows():
+    # (MECHB88: R79-2's whole charges per held window and A50-1's gap-gated opener replace MECHB86's "every held second
+    # charges" and its ungated opener; tests/test_mechb88.py holds the new cases)
     raw = ASH["forced"] + ASH["attacks"] * 2 / 3
     thin = 0.8  # (the build slows the boss's actions: its Freeze share, stuns, Slows)
     parts = {**ASH, "forced": ASH["forced"] * thin, "attacks": ASH["attacks"] * thin, "raw": raw, "thin": thin,
-             "thin_how": "test", "stopped": (0.2, "Frozen 20%"), "fight": 60.0, "walk": 1.11}
+             "thin_how": "test", "stopped": (0.2, "Frozen 20%"), "stops": [("Freeze", 0.2, 10.0)], "fight": 60.0,
+             "walk": 1.11, "gap": (9.0, "test gap")}
     mods, notes = models.plasma_charge_model(Skill("Plasma Blast", 1, attack=True), LEVEL, 1 / 8.14, raw, "test",
                                              parts=parts)
 
     def poisson(m):
         return 1.35 * 8.14 / (math.expm1(m * 8.14) / m + 0.35 * 8.14)
     m = raw * thin
-    want = min(1.0, 0.2 + 0.8 * poisson(m / 0.8) + 1.35 * 8.14 / 60)  # (the manager 1 Dec 08:35: held + opening)
+    # a 10 s Freeze holds one whole 8.14 s charge; 0.2 / 10 windows a second
+    want = min(1.0, 0.8 * poisson(m / 0.8) + 1.35 * 8.14 * (0.2 / 10 + 1 / 60))
     assert notes[0]["value"] == f"x{want:.3f}" and mods[0]["hit_cut"] == pytest.approx(want)
     basis = notes[0]["basis"]
     chosen = models.plasma_best_play(8.14, 0.35, parts["forced"], parts["attacks"], 2 / 3)[0]
     assert f"x{chosen:.3f}" in basis and "releasing early fires nothing" in basis and "Xesht" in basis
     assert f"x{min(1.0, poisson(m) + 1.35 * 8.14 / 60):.3f}" in basis  # (no held charges row)
-    assert f"x{0.2 + 0.8 * poisson(m / 0.8):.3f}" in basis  # (no opening shot row)
+    assert f"x{0.8 * poisson(m / 0.8) + 1.35 * 8.14 * 0.2 / 10:.3f}" in basis  # (no opening shot row)
     assert "0% walked" in basis  # (1.11 m/s: under the 2 m escape in ~1 s)
     # the build's own rolls rule the moves (more than the boss's): the random reading at their rate, no chosen row
-    plain = {**parts, "stopped": (0.0, ""), "fight": 0.0}
+    plain = {**parts, "stopped": (0.0, ""), "stops": [], "fight": 0.0}
     mods, notes = models.plasma_charge_model(Skill("Plasma Blast", 1, attack=True), LEVEL, 1 / 8.14, raw * 2, "test",
                                              parts=plain)
     assert "your own dodge rolls rule the moves" in notes[0]["basis"] and "tanked" not in notes[0]["basis"]
@@ -110,9 +114,13 @@ def test_a_cooldown_capped_charge_is_read_from_the_cast_rate():
     moves = 1 / 3.16
     mods, notes = models.plasma_charge_model(pb, LEVEL, 1 / 8.14, moves, "test", cast_rate=1 / 2.6)
     charging = math.expm1(moves * 2.6) / moves
-    want = 8.14 / (8.14 + charging - 2.6)  # (only the broken charges are added to the Cooldown's use)
-    assert mods[0]["hit_cut"] == pytest.approx(want) and 0.8 < want < 0.9
-    assert "Cooldown starting at the shot" in notes[0]["basis"]
+    # (MECHB88, R79-1) the Cooldown is spent at the channel's start and restarts at its end, a broken channel spends it
+    # too: each broken try costs its charging time + 8.14 s, the shot 2.6 s + 8.14 s
+    want = 8.14 / (charging + math.expm1(moves * 2.6) * 8.14 + 8.14)
+    assert mods[0]["hit_cut"] == pytest.approx(want) and 0.3 < want < 0.4
+    assert "restarts when it ends" in notes[0]["basis"]
+    old = 8.14 / (8.14 + charging - 2.6)  # (MECHB86's reading: the Cooldown from the channel's start)
+    assert f"x{old:.3f}" in notes[0]["basis"] and "MECHB86's reading" in notes[0]["basis"]
     # uncapped (no CastRate above Speed): as before, the charge is 1 / Speed
     plain = models.plasma_charge_model(pb, LEVEL, 1 / 2.6, moves, "test", cast_rate=1 / 2.6)[0][0]["hit_cut"]
     assert plain == pytest.approx(1.35 * 2.6 / (charging + 0.35 * 2.6))

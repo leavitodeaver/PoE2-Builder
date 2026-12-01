@@ -1341,7 +1341,7 @@ def plasma_move_parts(build, walk: float = 0.0) -> dict:
     charging, m/s (`walk`); the preset; every real preset's (name, forced, attacks) unslowed for rows."""
     from builder.search import boss_hits, bosses
 
-    stats = build.call("stats", fields=["enemySkillTime"])
+    stats = build.call("stats", fields=["enemySkillTime", "FreezeDurationMod"])
     request = getattr(getattr(build, "ctx", None), "request", None)
     if getattr(request, "boss", None):
         stats["_boss"] = request.boss
@@ -1378,9 +1378,27 @@ def plasma_move_parts(build, walk: float = 0.0) -> dict:
                                         f"stunned / Electrocuted {stops:.0%}" if stops else "") if x)
     from builder.search import flasks as _flasks
     fight = _flasks.fight_length(build, getattr(request, "boss", None))[0]  # (the opening shot's share)
+    # (MECHB88, R79-2) the held windows' kinds and lengths, for whole charges per window: the Freeze share in windows of
+    # 4 s x the build's Freeze Duration (PoB's FreezeDurationMod); the stop share split by the conditions resolver's
+    # kinds (Build.boss_stops: Electrocute 5 s, Heavy Stun the preset's heavy_stun_s, Light Stun 0.5 s); no split read:
+    # none (the model credits no shot to it, the lower side)
+    windows = {"Freeze": models.IMMOBILISE_DURATION["Freeze"] * (number(stats.get("FreezeDurationMod")) or 1.0),
+               "Electrocute": models.IMMOBILISE_DURATION["Electrocute"], "Heavy Stun": bosses.of(stats).heavy_stun_s,
+               "Light Stun": bosses.LIGHT_STUN_S}
+    kinds = [(w, s) for w, s in getattr(build, "boss_stops", None) or () if w in windows and s > 0]
+    joined = 1 - math.prod(1 - min(s, 1.0) for _, s in kinds) if kinds else 0.0
+    stop_list = ([("Freeze", freeze, windows["Freeze"])] if freeze > 0 else []) + [
+        (w, s * stops / joined, windows[w]) for w, s in kinds if joined > 0]
+    # (MECHB88, AUDIT50 A50-1) the opening shot's room: the boss's usable arrival gap for a walk-in play (BANK4's
+    # bank.arrival_gap(boss, "build"); not on this base: None, no opener)
+    try:
+        from builder.search import bank as _bank
+        gap = _bank.arrival_gap(getattr(request, "boss", None), "build")
+    except (ImportError, AttributeError, KeyError, ValueError):
+        gap = None
     return {"forced": forced * thin, "attacks": attacks * thin, "dodge": boss_hits.ON_YOU_DODGE, "raw": raw,
-            "thin": thin, "thin_how": thin_how, "stopped": (stopped, stopped_how), "fight": fight, "walk": walk,
-            "preset": name, "presets": presets}
+            "thin": thin, "thin_how": thin_how, "stopped": (stopped, stopped_how), "stops": stop_list, "fight": fight,
+            "walk": walk, "gap": gap, "preset": name, "presets": presets}
 
 
 def remnant_reach(texts: list[str], skills: list[dict], name: str, base: float) -> tuple[float, float, str]:

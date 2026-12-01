@@ -35964,17 +35964,55 @@ def plasma_best_play(charge: float, end: float, forced: float, attacks: float, d
     return (1 + end) * charge / (charging + end * charge), theta, tanked
 
 
+# (MECHB88, the manager 1 Dec; RESEARCH79 R79-1 / R79-2, AUDIT50 A50-1) Plasma Blast's Cooldown and its held windows:
+# - A Cooldown on a CHANNELLED skill (Excise's 8 s) is SPENT when the channel STARTS and its timer starts again when the
+#   channel ENDS (R79-1, MEDIUM-HIGH: the game's channelled_skill_do_not_go_on_cooldown_on_finishing_channel exists and
+#   only Flame Breath carries it; Excise following the default is RESEARCH79's inference): one unbroken shot takes the
+#   full charge PLUS the Cooldown (its fire animation runs inside the Cooldown: the channel ends at the release, LOW).
+#   A BROKEN channel spends the Cooldown too and its timer runs from the break (R79-1, MEDIUM: no refund stat or note
+#   found): each broken charge costs its charging time plus a Cooldown. Rows: a broken channel refunded; the Cooldown
+#   running from the channel's start (the old reading).
+# - Held windows (R79-2): the boss can't act while Frozen (4 s x the build's Freeze Duration, PoB's FreezeDurationMod;
+#   no boss-side reduction), Electrocuted (5 s, IMMOBILISE_DURATION), Heavy Stunned (the preset's heavy_stun_s: 4 s,
+#   Olroth 6.07 s) or Light Stunned (0.5 s, bosses.LIGHT_STUN_S). "Every held second completes a charge" is NOT a
+#   bound: each window gives only the WHOLE charges that fit in it, from zero (a charge already under way when the hold
+#   starts isn't credited: the lower side, said), after the Cooldown's wait left at its start (the share of the free
+#   time spent waiting on it, uniform). The windows' shares are the conditions resolver's (Build.boss_stops: each kind's
+#   share, bosses._stop_parts; the Freeze share from mechFreezeShare), joined as independent. No split known: the stop
+#   share credits no shot (the lower side, said).
+# - The opening shot (A50-1): only where the boss's usable arrival gap for a walk-in play (bank.arrival_gap(boss,
+#   "build"), BANK4) holds the whole charge; the worst case's shortest gap is the King's ~2 s, so none on the default
+#   boss. "A full charge held longer than the gap" is UNVERIFIED (no stat or note says either way): a row. RAMP's
+#   timeline (RESEARCH A46-33, "the first use lands at t = 0") takes the opener when it lands.
+# - The sum of held and free shots is capped at one shot per unbroken cycle (the Cooldown couples them: a shot in a hold
+#   spends the Cooldown the free time then waits out; the cap keeps that from counting twice, LOW-MEDIUM).
+
+
+def plasma_window_shots(window: float, charge: float, cycle: float, cool: float, waiting: float) -> float:
+    """(MECHB88) The whole shots a held window of `window` s gives: each needs a full `charge` from zero, the next one
+    starts `cycle` s after the last started (charge + the Cooldown or the fire animation); `waiting` the chance the
+    Cooldown is still running when the hold starts (its wait left uniform over `cool` s)."""
+    def whole(left: float) -> float:
+        return 0.0 if left < charge else 1.0 + math.floor((left - charge) / cycle + 1e-9)
+    ready = whole(window)
+    if cool <= 0 or waiting <= 0:
+        return ready
+    steps = 400
+    waited = sum(whole(window - cool * (i + 0.5) / steps) for i in range(steps)) / steps
+    return (1 - waiting) * ready + waiting * waited
+
+
 def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, moves: float, moves_how: str,
                         forbidden: set[str] = frozenset(), parts: dict | None = None, cast_rate: float = 0.0
                         ) -> tuple[list[dict], list[dict]]:
-    """(MECHB85, MECHB86, above) A main Plasma Blast's charges lost to the fight's moves: `speed` PoB's Speed (1 / the
-    charge), `moves` the fight's moves a second (assumptions.fight_moves), `moves_how` its words; `parts`
-    (assumptions.plasma_move_parts): the boss's forced moves and other damaging uses a second after the build's hold on
-    it, the share dodged, the hold, the walking speed while charging and the other presets, for the headline's hold and
-    the rows; `cast_rate` PoB's CastRate (its use rate before a Cooldown's cap, bridge useRates castRate): where a
-    Cooldown caps Speed (Excise), the charge is 1 / CastRate and a use every max(the Cooldown-capped time, the charge plus
-    its end) (channel_release_model's reading); a broken charge costs its charging time, the Cooldown taken to start at
-    the channel that fires (UNVERIFIED; the row: at the shot)."""
+    """(MECHB85, MECHB86, MECHB88, above) A main Plasma Blast's charges lost to the fight's moves: `speed` PoB's Speed
+    (1 / the charge, or 1 / the Cooldown where one caps it), `moves` the fight's moves a second
+    (assumptions.fight_moves), `moves_how` its words; `parts` (assumptions.plasma_move_parts): the boss's forced moves
+    and other damaging uses a second after the build's hold on it, the share dodged, the held windows ("stops": [(what,
+    share, seconds)]), the walking speed while charging, the arrival gap ("gap": (seconds, how) or None) and the other
+    presets, for the headline and the rows; `cast_rate` PoB's CastRate (its use rate before a Cooldown's cap, bridge
+    useRates castRate): where a Cooldown caps Speed (Excise), the charge is 1 / CastRate and the Cooldown 1 / Speed,
+    spent at the channel's start and restarted at its end (R79-1)."""
     if (main is None or main.name not in CHANNEL_CHARGED or main.triggered or main.by_totem
             or PLASMA_CHARGE_ENTRY in forbidden or speed <= 0):
         return [], []
@@ -35982,61 +36020,104 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
     charge = 1 / cast_rate if capped else 1 / speed
     mult = number(level_stats.get(CHANNEL_END_MULT_STAT)) / 10000 or 1.0
     end = number(level_stats.get(CHANNEL_END_STAT)) / 100 * mult
-    base = max(1 / speed, (1 + end) * charge)  # (a use as channel_release_model reads it)
-
-    def cut(charging: float, more: float = 0.0) -> float:  # (charging: the time charging a shot takes, failures in)
-        return base / (base + charging - charge + more)
+    base = max(1 / speed, (1 + end) * charge)  # (a use as channel_release_model reads it: what PoB's DPS counts)
+    cool = 1 / speed if capped else 0.0
+    anim = end * charge
+    unbroken = charge + max(cool, anim)  # (R79-1: the Cooldown restarts when the channel ends)
     label = f"{main.name}: charges lost to the fight's moves*"
     parts = parts or {}
     boss_moves = parts.get("forced", 0.0) + parts.get("attacks", 0.0) * parts.get("dodge", 1.0) if parts else moves
-    own = bool(parts) and moves > number(parts.get("raw")) + 1e-9  # (the build's own rolls rule fight_moves)
+    own = bool(parts) and moves > number(parts.get("raw")) + 1e-9  # (the build's own rolls rule the fight_moves)
     rate = moves if own or not parts else boss_moves
 
-    def poisson(m: float) -> float:
-        return 1.0 if m <= 0 else cut(math.expm1(min(m * charge, 50.0)) / m)
-    # (the manager 1 Dec 08:35, R78-1) the headline adds the charges made while the boss is held (it can't act: no
-    # moves) and one pre-charged opening shot (a walk-in play): the moves come only in the free time, at the average
-    # rate over it
+    def cycle(m: float, refund: bool = False, old: bool = False) -> float:
+        """Seconds a shot takes at `m` moves a second (Poisson): the charging with its broken tries ((e^(mT) - 1) / m),
+        a Cooldown for each broken try (none if `refund`), then the Cooldown or the animation after the shot; `old`:
+        the Cooldown running from the channel's start (MECHB86's headline)."""
+        broken = math.expm1(min(m * charge, 50.0)) if m > 0 else 0.0
+        charging = broken / m if m > 0 else charge
+        if old:
+            return base + charging - charge
+        return charging + broken * (0.0 if refund else cool) + max(cool, anim)
+
     stopped, stopped_how = parts.get("stopped", (0.0, ""))
     stopped = min(max(number(stopped), 0.0), 0.95)
+    stops = [(w, max(number(s), 0.0), number(d)) for w, s, d in parts.get("stops") or [] if number(s) > 0]
+    scale = stopped / sum(s for _, s, _ in stops) if stops and stopped > 0 else 0.0
     fight = number(parts.get("fight"))
-    opening = base / fight if fight > 0 else 0.0
+    gap = parts.get("gap")
+    gap_s = float(gap[0]) if gap is not None and isinstance(gap[0], (int, float)) else 0.0  # (math.inf: player-paced)
+    opener = fight > 0 and gap is not None and gap_s >= charge
     free_rate = rate / (1 - stopped)
-    plain = poisson(rate)  # (the moves spread over the whole fight, no held charges: the lower reading)
-    factor = min(1.0, stopped + (1 - stopped) * poisson(free_rate) + opening)
+
+    def total(m: float, refund: bool = False, old: bool = False, held: bool = True, opening: bool = opener) -> float:
+        """The factor on PoB's shots: whole shots in the held windows + the free time's + the opening shot, capped at
+        one shot per unbroken cycle."""
+        if old:
+            free = (1 - stopped) / cycle(m, old=True)
+            shots = (stopped / base if held else 0.0) + free
+            return min(1.0, base * shots + (base / fight if opening and fight > 0 else 0.0))
+        free_cycle = cycle(m, refund)
+        broken = math.expm1(min(m * charge, 50.0)) if m > 0 else 0.0
+        waiting = min(1.0, (broken * (0.0 if refund else cool) + cool) / free_cycle) if cool > 0 else 0.0
+        shots = (1 - stopped) / free_cycle if held else 1 / cycle(m, refund)
+        if held:
+            shots += sum(s * scale * plasma_window_shots(d, charge, unbroken, cool, waiting) / d
+                         for _, s, d in stops if d > 0)
+        if opening and fight > 0:
+            shots += 1 / fight
+        return min(base / unbroken, base * shots)
+
     if rate <= 0:
-        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM-LOW", "entry": PLASMA_CHARGE_ENTRY,
-                     "basis": f"the fight gives no moves ({moves_how}): every {charge:.2f} s charge completes"}]
-    gap = 1 / rate
+        value = min(1.0, base / unbroken)
+        if value >= 1 - 1e-9:
+            return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM-LOW", "entry": PLASMA_CHARGE_ENTRY,
+                         "basis": f"the fight gives no moves ({moves_how}): every {charge:.2f} s charge completes"}]
+    factor = total(free_rate)
+    plain_rate = rate  # (the moves spread over the whole fight: no held windows)
     rows = []
     if stopped > 0:
-        rows.append(f"no charge made in the held time (the moves spread over the whole fight): x{min(1.0, plain + opening):.3f}")
-    if opening > 0:
-        rows.append(f"no opening shot: x{min(1.0, stopped + (1 - stopped) * poisson(free_rate)):.3f}")
+        rows.append(f"no shot from the held windows (the moves spread over the whole fight): "
+                    f"x{total(plain_rate, held=False):.3f}")
+    if opener:
+        rows.append(f"no opening shot: x{total(free_rate, opening=False):.3f}")
+    elif fight > 0:
+        rows.append(f"a full charge held longer than the {gap_s:.2f} s arrival gap for an opening "
+                    f"shot (UNVERIFIED: no stat or note says either way, AUDIT50 A50-1): "
+                    f"x{total(free_rate, opening=True):.3f}" if gap is not None else
+                    f"an opening shot charged in the walk-in (the arrival gap not read here: BANK's arrival_gap): "
+                    f"x{total(free_rate, opening=True):.3f}")
     if parts and not own and parts.get("attacks", 0.0) > 0:
         chosen = plasma_best_play(charge, end, parts["forced"], parts["attacks"], parts["dodge"])
+        l1, l2 = parts["forced"] + parts["attacks"], parts["forced"]
+        p_ok = math.exp(-min(l1 * chosen[1], 50.0)) * math.exp(-min(l2 * (charge - chosen[1]), 50.0))
+        charging = (1 + end) * charge / chosen[0] - end * charge
+        tank_cycle = charging + (1 / p_ok - 1) * cool + max(cool, anim)
         rows.append(f"the boss's ordinary hits tanked once the charge is {chosen[1]:.2f} s old and dodged before it, "
                     f"{chosen[2]:.0%} of them tanked (THE USER's 1 in 3 landing, only chosen; no source shows players "
-                    f"do it, R78's video shows them dodge): "
-                    f"x{cut((1 + end) * charge / chosen[0] - end * charge):.3f}")
+                    f"do it, R78's video shows them dodge): x{min(base / unbroken, base / tank_cycle):.3f}")
     walk = number(parts.get("walk"))
     if walk > 0:  # (R78-1 (b): the charge survives walking; a move walked when its ~2-3 m escape fits ~1 s, LOW)
         walked = min(1.0, max(0.0, (walk - WALK_ESCAPE[0]) / (WALK_ESCAPE[1] - WALK_ESCAPE[0])))
         rows.append(f"moves walked while charging (it can move while charging at -70%: {walk:.2f} m/s with the "
                     f"build's penalty reducers, plasma_walk_speed; a move walked where its "
                     f"{WALK_ESCAPE[0]:g}-{WALK_ESCAPE[1]:g} m escape fits ~1 s of warning, LOW): {walked:.0%} walked, "
-                    f"x{poisson(rate * (1 - walked)):.3f}")
-    others = sorted((poisson((f + a * parts.get("dodge", 1.0)) * number(parts.get("thin", 1.0))), n)
+                    f"x{total(free_rate * (1 - walked)):.3f}")
+    others = sorted((total((f + a * parts.get("dodge", 1.0)) * number(parts.get("thin", 1.0)) / (1 - stopped)), n)
                     for n, f, a in parts.get("presets") or [] if n != parts.get("preset"))
     if others:
         rows.append("the other presets: " + ", ".join(f"{n} x{v:.3f}" for v, n in others[:2])
                     + (f" ... {others[-1][1]} x{others[-1][0]:.3f}" if len(others) > 2 else ""))
     if capped:
-        rows.append(f"the Cooldown starting at the shot, not the channel (UNVERIFIED): x"
-                    f"{base / (1 / speed + math.expm1(min(rate * charge, 50.0)) / rate + end * charge):.3f}")
-    fits = math.floor(gap / base) if (1 + end) * charge <= gap else (1 if charge <= gap else 0)
-    rows.append(f"moves at a fixed {gap:.2f} s gap: " + (
-        "x0 (the charge never fits)" if not fits else f"x{min(1.0, fits * base / gap):.3f}"))
+        rows.append(f"a broken channel refunds its Cooldown (R79-1 leans it doesn't, MEDIUM): "
+                    f"x{total(free_rate, refund=True):.3f}")
+        rows.append(f"the Cooldown running from the channel's start, every held second charging (MECHB86's reading; "
+                    f"R79-1 / R79-2 against it): x{total(free_rate, old=True):.3f}")
+    if rate > 0:
+        every = 1 / rate
+        fits = (math.floor((every - charge) / unbroken + 1e-9) + 1) if charge <= every else 0
+        rows.append(f"moves at a fixed {every:.2f} s gap: " + (
+            "x0 (the charge never fits)" if not fits else f"x{min(base / unbroken, fits * base / every):.3f}"))
     mod = raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=PLASMA_CHARGE_ENTRY)
     mod["hit_cut"] = factor
     where = (moves_how if own or not parts else
@@ -36044,26 +36125,38 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
              f"damaging uses a minute x {parts['dodge']:.0%} dodged" + (
                  f", after your hold on the boss (x{parts['thin']:.3f}: {parts.get('thin_how')})"
                  if number(parts.get("thin", 1.0)) < 1 else ""))
-    basis = (("" if not capped else f"PoB's Speed is its Cooldown's ({1 / speed:.2f} s a use, Excise's kind); ")
+    held_words = ", ".join(f"{w} {s * scale:.1%} in {d:.2f} s windows "
+                           f"({plasma_window_shots(d, charge, unbroken, cool, 0.0):.0f} whole shot(s) each from a ready "
+                           f"Cooldown)" for w, s, d in stops)
+    basis = (("" if not capped else
+              f"PoB's Speed is its Cooldown's ({cool:.2f} s a use, Excise's kind): the Cooldown is spent when the "
+              f"channel starts and restarts when it ends (R79-1, MEDIUM-HIGH), so a shot takes the {charge:.2f} s "
+              f"charge + the {cool:.2f} s Cooldown = {unbroken:.2f} s unbroken, and a broken charge spends the Cooldown "
+              f"too (R79-1, MEDIUM: its timer from the break); ")
              + f"a shot needs a full {charge:.2f} s charge (PoB's attack time with its +2 s; it 'cannot be fired at all "
              f"unless fully charged': no stage or partial shot in its stat sets, so releasing early fires nothing, "
              f"R78-1 HIGH), and each move ends it (a dodge roll ends a channel: THE USER's ruling, R77-3): "
              f"{rate * 60:.1f} moves a minute ({where}). Telegraphs warn ~1 s ahead, shorter than a charge, so the "
              f"moves come at random for a charge (R78-1 (c), MEDIUM-LOW): a charge completes after "
-             f"{math.expm1(min(rate * charge, 50.0)) / rate:.2f} s of charging on average ((e^(mT) - 1) / m), then fires "
-             f"({end:.0%} of the charge)" + (f"; the {charge:.2f} s it takes unbroken is already in the {base:.2f} s "
-                                              "use, so only the broken charges are added" if capped else "")
-             + f": x{plain:.3f} of the uses channel_release_model leaves"
+             f"{(math.expm1(min(rate * charge, 50.0)) / rate if rate > 0 else charge):.2f} s of charging on average "
+             f"((e^(mT) - 1) / m), then "
+             + ("waits out the Cooldown" if capped else f"fires ({end:.0%} of the charge)")
              + (" (your own dodge rolls rule the moves: not timed around the charge, LOW)" if own else "")
-             + (f"; the boss is held {stopped:.0%} of the fight ({stopped_how}): it makes no move then, so every "
-                f"charge started then completes (the held windows' lengths not read: the upper side) and the moves "
-                f"come at {free_rate * 60:.1f} a minute in the free time, x{poisson(free_rate):.3f} there" if stopped > 0
-                else "")
-             + (f"; one opening shot charged before the boss acts (the walk-in, the manager's ruling) in a "
-                f"{fight:.0f} s fight: +{opening:.3f}" if opening > 0 else "")
-             + f": x{factor:.3f} in all. Rows: " + "; ".join(rows) + ". Not read: the held windows' lengths (a charge outlasting one; the upper side), your own Heavy "
-             "Stuns' breaks, side Plasma Blast copies (a Mirage Archer's: the mirage model's)")
-    play = (f"Charge {main.name} while the boss is held (Frozen, Heavy Stunned, Electrocuted) and right after you "
-            "dodge; a faster charge loses fewer shots (Attack Speed shortens only the weapon's part, not the +2 s).")
+             + (f"; the boss is held {stopped:.0%} of the fight ({stopped_how}): no move then, and each hold gives only "
+                f"the WHOLE charges that fit in it from zero (R79-2; a charge under way when it starts not credited: "
+                f"the lower side): " + (held_words or "the kinds' split not read, so no shot credited to it (the lower "
+                                        "side)") + f"; the moves come at {free_rate * 60:.1f} a minute in the free time"
+                if stopped > 0 else "")
+             + (f"; one opening shot charged before the boss is targetable (the arrival gap {gap_s:.2f} s holds "
+                f"the {charge:.2f} s charge: {gap[1]}) in a {fight:.0f} s fight" if opener else
+                (f"; no opening shot: the usable arrival gap ({gap_s:.2f} s, {gap[1]}) is shorter than the "
+                 f"{charge:.2f} s charge (AUDIT50 A50-1)" if gap is not None and fight > 0 else ""))
+             + f"; at most one shot per {unbroken:.2f} s unbroken cycle: x{factor:.3f} in all. Rows: " + "; ".join(rows)
+             + ". Not read: your own Heavy Stuns' breaks, side Plasma Blast copies (a Mirage Archer's: the mirage "
+               "model's)")
+    play = (f"Charge {main.name} as the boss is Frozen or Heavy Stunned and right after you dodge; a faster charge loses "
+            "fewer shots (Attack Speed shortens only the weapon's part, not the +2 s)"
+            + ("; with Excise the Cooldown restarts when the charge ends, so don't start a charge you expect to break"
+               if capped else "") + ".")
     return [mod], [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": PLASMA_CHARGE_ENTRY,
                     "basis": basis, "play": play}]
