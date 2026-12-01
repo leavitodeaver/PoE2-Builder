@@ -343,3 +343,23 @@ def test_curse_fight_hand_cast_triggered_aura_and_on_hit():
     never = fr.curse_fight([hand], 1.0, gems)[0]
     assert never.share == 0.0 and not never.by_hand  # (not cast: no time charged)
     assert fr.curse_fight([hand], 0.0, gems)[0] is hand  # (no fight read: unchanged)
+
+
+# ---- family 8 (RAMP2): Armour Broken / Heavy Stunned from a whole Armour / an empty bar ----
+def test_cycle_fight_share():
+    # Armour Broken: 2 s to Break, 12 s held: steady 12 / 14; a 1 s fight never Broken; a 4 s fight 2 / 4
+    assert fr.cycle_fight_share(2.0, 14.0, 12.0, 1.0) == 0.0
+    assert fr.cycle_fight_share(2.0, 14.0, 12.0, 4.0) == pytest.approx(0.5)
+    assert fr.cycle_fight_share(2.0, 14.0, 12.0, 1400.0) == pytest.approx(12 / 14, abs=2e-3)
+    # Full Break chances: 0.1 a second x 12 s held, built from the start: by 2 s, 20%
+    got = fr.cycle_fight_share(math.inf, 14.0, 12.0, 2.0, 0.1, 12.0)
+    assert got == pytest.approx(0.1, abs=1e-3)
+    # Heavy Stun: a stun of 4 s every 7 s (3 s to fill): a 3 s fight none; 7 s: 4 / 7
+    assert fr.cycle_fight_share(3.0, 7.0, 4.0, 3.0) == 0.0
+    assert fr.cycle_fight_share(3.0, 7.0, 4.0, 7.0) == pytest.approx(4 / 7)
+
+
+def test_cycle_box_share_armour():
+    st = {"_break_cycle": (2.0, 12.0, 0.0)}
+    assert fr.cycle_box_share("conditionEnemyArmourBroken", st, 12 / 14, 4.0) == pytest.approx(0.5)
+    assert fr.cycle_box_share("conditionEnemyArmourBroken", {"_break_cycle": None}, 0.5, 4.0) is None

@@ -309,6 +309,23 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
                                 "the real fight)")
+    for var in CYCLE_BOXES:  # (family 8, RAMP2)
+        if var not in uptimes or var not in found:
+            continue
+        steady = float(uptimes[var])
+        mean = cycle_box_share(var, stats, steady, seconds)
+        if mean is None or abs(steady - mean) < 1e-4:
+            continue
+        mean = min(mean, steady) if var == "conditionEnemyHeavyStunned" else mean
+        out[var] = mean
+        owner.steady_uptimes[var] = (steady, mean)
+        value, basis = found[var][:2]
+        found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (the boss's Armour whole / its stun "
+                             f"bar empty at the start; {steady:.0%} held steady, a row)")
+        alt = getattr(owner, "alt_uptimes", None)
+        if isinstance(alt, dict) and var not in alt:
+            alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
+                                "the real fight)")
     if WITHER_VAR in found and lines is not None and (wither := wither_fight_stacks(lines, stats, seconds)):  # (5)
         mean, steady = wither
         if abs(steady - mean) > 1e-4:
@@ -969,3 +986,65 @@ def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = Non
             continue
         out.append(use)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 8 (RAMP2; RAMP1's list: Armour Broken, Heavy Stun): boss states from a bar that starts EMPTY / an Armour that
+# starts whole at the fight's start (nothing carries a boss's Break or stun bar in: R75-6, no target before the bar).
+# - Armour Broken (conditionEnemyArmourBroken; conditions._armour_broken): steady held / (held + to_break) with the
+#   Full Break chance lines (full a second x held) combined; in the real fight the first Full Break comes only after
+#   to_break s (the boss's whole Armour at the build's Break rate), then held s on, to_break off, ...; the full-break
+#   chances build as min(1, full x min(t, held)). Riven Armour's and Battershout's / Runeforged's Consume cycles keep
+#   their steady readings (a gap: stats["_break_cycle"] None).
+# - Heavy Stunned (conditionEnemyHeavyStunned; models.heavy_stunned_share): one stun of d s every 1 / rate; the first
+#   only after the first fill (every - d: the steady refill, the lower reading: the very first bar at the plain
+#   threshold may fill sooner, not read), then one each period.
+# Caveats checked: the Break rate, the boss's Armour (PoB's enemyArmour), the Full Break duration lines, the Full Break
+# chances, the stun rate and the boss's stun duration are the readers' own (read from the build); a Heavy Stun primed
+# by Crushing Blow / Primed for Stun is in heavy_stun_rate's period (steady); nothing is carried in.
+CYCLE_BOXES = ("conditionEnemyArmourBroken", "conditionEnemyHeavyStunned")
+
+
+def cycle_fight_share(first: float, period: float, on: float, seconds: float, chance_rate: float = 0.0,
+                      chance_hold: float = 0.0) -> float:
+    """The mean over [0, seconds] of a state off until `first`, then on `on` s of each `period` s, combined (as
+    independent) with a chance-made state min(1, chance_rate x min(t, chance_hold))."""
+    if seconds <= 0:
+        return 0.0
+
+    def at(t: float) -> float:
+        a = 0.0 if t < first or period <= 0 else (1.0 if (t - first) % period < on else 0.0)
+        b = min(1.0, max(chance_rate, 0.0) * min(t, max(chance_hold, 0.0)))
+        return 1.0 - (1.0 - a) * (1.0 - b)
+
+    breaks = []
+    if math.isfinite(first) and period > 0:
+        k, t = 0, first
+        while t < seconds and k < 4000:
+            breaks += [t, t + on]
+            t, k = t + period, k + 1
+    if chance_hold > 0:
+        breaks.append(chance_hold)
+    return fight_mean(at, seconds, breaks=breaks, steps=8)
+
+
+def cycle_box_share(var: str, stats: dict, steady: float, seconds: float) -> float | None:
+    """The real fight's mean of an Armour Broken / Heavy Stunned box (family 8's note), or None (steady kept)."""
+    from builder.search import models
+
+    if var == "conditionEnemyArmourBroken":
+        cycle = stats.get("_break_cycle")
+        if not cycle:
+            return None
+        to_break, held, full = (float(x) for x in cycle)
+        first = to_break if to_break > 0 else 0.0
+        return min(cycle_fight_share(first if math.isfinite(first) else math.inf, held + to_break, held, seconds,
+                                     full, held), 1.0)
+    if var == "conditionEnemyHeavyStunned":
+        rate, _ = models.heavy_stun_rate(stats)
+        if rate <= 0:
+            return None
+        d = models.bosses.of(stats).heavy_stun_s
+        every = 1.0 / rate
+        return cycle_fight_share(max(every - d, 0.0), every, min(d, every), seconds)
+    return None

@@ -7226,12 +7226,15 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
     held = models.full_break_duration(lines)  # (12 s x the Armour Break Duration lines)
     up = held / (held + to_break)
     up = 1 - (1 - up) * (1 - min(1.0, full * held))
+    stats["_break_cycle"] = (to_break, held, full)  # (RAMP2, fight_ramp family 8: the cycle over the real fight)
     if (uses := number(stats.get("_riven_uses"))) > 0 and armour > 0:
+        stats["_break_cycle"] = None  # (RAMP2: Riven Armour's cycle keeps its steady reading over the real fight)
         up, stats["_riven_share"], riven = _riven_cycle(to_break, full, held, uses)
         how.insert(0, riven)
     elif ((shouts := number(stats.get("_battershout_uses"))) > 0
           or (blades := number(stats.get("_runeforged_uses"))) > 0) and armour > 0:
         blades = number(stats.get("_runeforged_uses"))
+        stats["_break_cycle"] = None  # (RAMP2: Battershout's / Runeforged's Consume cycle keeps its steady reading)
         who = " and ".join(n for n, r in ((BATTERSHOUT + "'s Warcry", shouts), (RUNEFORGED + "'s Attack hits", blades))
                            if r > 0)
         up, rate_all, stats["_battershout_breaks"], shout = _battershout_cycle(to_break, full, held, shouts + blades, who)
@@ -15135,7 +15138,7 @@ class Conditions:
             if RIVEN_SKILL not in gem_types and (blades := self.runeforged_uses(gems)):
                 armour_stats["_runeforged_uses"] = blades  # (MECH98: its Attacks Consume the Full Break; RUNEFORGED's note)
             up, basis = _armour_broken(texts, armour_stats)
-            for key in ("_break_rate_all", "_break_side_scale"):  # (MECHC59: _break_endurance's split)
+            for key in ("_break_rate_all", "_break_side_scale", "_break_cycle"):  # (MECHC59; RAMP2's family 8)
                 if key in armour_stats:
                     stats[key] = armour_stats[key]
             self.riven_share = number(armour_stats.get("_riven_share"))  # (GEM3's riven_armour_model reads it)
