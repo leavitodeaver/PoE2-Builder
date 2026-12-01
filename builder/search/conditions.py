@@ -4274,9 +4274,12 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
 #   use at the boss's Power, a unique 20) and "Gain N Rage when you use a Life Flask" (Blood of Rage; a Life flask drunk at
 #   the boss's arrival: the user's 29 Nov ruling, a flask drunk anyway for recovery is not a button).
 # Not read (GAPS, labelled): Walking Calamity's regeneration IN the arrival gap (BANK3: its use from carried-in Glory is
-# read at the boss's first targetable moment instead, as the opening climb's boost: CALAMITY_START's note); "When you lose Temporal Chains you gain maximum Rage" (how a player times it at
-# the start UNVERIFIED, R75-1); "Gain X Rage after spending 200 Mana" (BANK3: now read in the walk-in,
-# RAGE_WALK_MANA's note). Ngamahu's Chosen fills on the boss's fire hit (R73-3): never before it.
+# read at the boss's first targetable moment instead, as the opening climb's boost: CALAMITY_START's note); "Gain X Rage after spending 200 Mana" (BANK3: now read in
+# the walk-in, RAGE_WALK_MANA's note). CLOSED AT 0 (BANK3, RESEARCH77's R77-5, HIGH): "When you lose Temporal Chains you
+# gain maximum Rage" is the PoE1 belt Chains of Emancipation with NO PoE2 carrier (checked by RESEARCH77: every column
+# referencing gain_max_rage_on_losing_temporal_chains_debuff, enemies_that_hit_you_inflict_temporal_chains and
+# you_are_cursed_with_temporal_chains in games 26650308 and 26744644, ModTypes 8151 / 8152 / 6199 with no Mods row;
+# PoB-PoE2: no unique or ModCache line; patch notes: none), so there is nothing to read and nothing zeroed. Ngamahu's Chosen fills on the boss's fire hit (R73-3): never before it.
 # The bear's Rampage "start gain" (BANK3): NO SOURCE in the current game, so nothing to read, at the start or after: the
 # stats bear_rampage_start_gain_X_rage (Stats 17981) and wyvern_flame_breath_start_gain_X_rage (22490) are referenced by
 # no stat set, per-level or quality row, Mod, passive, soul core or ModType in games 26476662 / 26650308 / 26744644, and
@@ -4294,20 +4297,25 @@ RAGE_FLASK_USE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage when you use a Life Fla
 # loss), at the main skill's Mana spent a second (ManaPerSecondCost, as the fight's reading of the line) held to the
 # build's Mana Regeneration a second (what it can keep spending through a 40 s+ gap; the pool's head start not counted:
 # the lower reading, an UNDERCOUNT for short gaps). The worst case takes Rage's harshest gap as for every source
-# (fight_start). ASSUMED (UNVERIFIED, asked of RESEARCH77): the main skill can be cast with no enemy in the arena (ground-,
-# self- and direction-targeted skills). A main skill whose game types say it targets a corpse (TargetsDestructibleCorpses,
-# TargetsDestructibleRareCorpses: Detonate Dead, Decompose, Raise Zombie, ...; an empty arena has none) gets NO walk-in
-# Mana Rage: the lower reading (the manager, 1 Dec 05:41). No game type says "needs an enemy target" outright (checked:
-# the 290 ActiveSkillType ids in game 26744644 and PoB's Global.lua SkillType list; ActiveSkills' ActiveSkillTargetTypes
-# holds unnamed enum values, not read). A play the guide's press row shows.
-NEEDS_CORPSE = frozenset({"TargetsDestructibleCorpses", "TargetsDestructibleRareCorpses"})
+# (fight_start). RESEARCH77's R77-3 (MEDIUM): nearly every skill can be used at nothing (ActiveSkillTargetTypes ground /
+# self / direction) and Mana is spent on use. The ones that need a TARGET get NO walk-in Mana Rage (the lower reading;
+# the manager, 1 Dec 05:41 / 07:55), read from the main skill's game types where one exists, else its id:
+# - types: TargetsDestructibleCorpses / TargetsDestructibleRareCorpses (a corpse: Detonate Dead, Volatile Dead,
+#   Decompose, Profane Ritual, Devour, Raise Zombie, Ritual Sacrifice, ...), Link (an ally: Soul / Flame / Vampiric /
+#   Protective / Intuitive / Destructive Link), CommandsMinions (a minion: the Command skills) (game 26744644
+#   ActiveSkillType 65 / 211 / 107 / 128; PoB Global.lua SkillType 66 / 212 / 108 / 129);
+# - ids, no type of their own: mana_drain (Mana Drain, target type 2 ENEMY only; R77-3: whether it can be cast at
+#   nothing UNVERIFIED) and bind_spectre (Bind Spectre, target type 6 CORPSE only; not in PoB).
+# A play the guide's press row shows.
+NEEDS_TARGET_TYPES = frozenset({"TargetsDestructibleCorpses", "TargetsDestructibleRareCorpses", "Link", "CommandsMinions"})
+NEEDS_TARGET_SKILLS = frozenset({"Mana Drain", "Bind Spectre"})
 RAGE_WALK_MANA = re.compile(r"after spending a total of (\d+(?:\.\d+)?) mana", re.I)
 
 
 def _walk_in_mana_rage(lines: list[str], stats: dict) -> list:
     """RAGE_WALK_MANA's note: [bank.Timed, ...] for the build's Rage-on-Mana-spent lines (none without spend)."""
-    if NEEDS_CORPSE & set(stats.get("_main_types") or ()):
-        return []  # (RAGE_WALK_MANA's note: a corpse-targeting main skill can't be cast in an empty arena)
+    if NEEDS_TARGET_TYPES & set(stats.get("_main_types") or ()) or stats.get("_main_skill") in NEEDS_TARGET_SKILLS:
+        return []  # (RAGE_WALK_MANA's note: a main skill that needs a target can't be used in an empty arena)
     spend = min(number(stats.get("ManaPerSecondCost")), max(0.0, number(stats.get("ManaRegenRecovery"))))
     out = []
     for text in lines:

@@ -28,7 +28,7 @@ manager's 30 Nov rulings 1-4):
   (POE2_BANK_CARRY_IN=0 makes it the headline);
 - the WORST CASE takes, per resource, its harshest gap (ruling 4): the start value at every real preset's game-paced gap,
   the lowest kept (the longest gap for what is carried in and decays, the shortest for what is built during it);
-- rows: the load at 2 / 20 s (R76-1, LOW), the preset's own gap rows, the other end of the worst case's range.
+- rows: the load at 2 / 20 s (the 5 s headline THE USER's chosen guess, LOW; R76-1), the preset's own gap rows, the other end of the worst case's range.
 A timed source's phase against a gap's start is unknown: its first gain is taken a full period in (the lower reading).
 A source that picks its kind at random (Thaumaturgical Dynamism) is read as random arrivals at its mean rate.
 """
@@ -40,7 +40,7 @@ import os
 from dataclasses import dataclass
 
 CARRY_IN = os.environ.get("POE2_BANK_CARRY_IN", "1") != "0"  # (ruling 1: carried in is the headline; =0 the row)
-LOAD_ENV = os.environ.get("POE2_LOAD_S")  # (bosses.LOAD's note: 5 s, LOW, rows 2 / 20 s)
+LOAD_ENV = os.environ.get("POE2_LOAD_S")  # (bosses.LOAD's note: 5 s, THE USER's chosen guess, LOW; rows 2 / 20 s)
 # (BANK3, ruling 3's play-guide rows) the presses at the boss's first targetable moment (a Raging Cry, a "Gain N Rage when
 # you use a Life Flask" drink: the callers' `press`) are counted; play_guide.bank_rows switches them off for its "without
 # them" figure. RECORD: while a list, fight_start appends (resource, carried, nothing carried, press, boss) for each bank
@@ -205,7 +205,7 @@ def arrival_gaps(stats: dict | None) -> tuple[Gap, ...]:
 def gap_text(gap: Gap) -> str:
     if not gap.who:
         return gap.how
-    return (f"{gap.who}'s arrival: a {gap.load:g} s load (R76-1, LOW) + {gap.walk:g} s to its first targetable moment "
+    return (f"{gap.who}'s arrival: a {gap.load:g} s load (THE USER's chosen guess, LOW) + {gap.walk:g} s to its first targetable moment "
             f"({gap.how})")
 
 

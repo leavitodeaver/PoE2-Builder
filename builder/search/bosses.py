@@ -1016,8 +1016,9 @@ ARRIVAL: dict[str, tuple[float | None, tuple[float, ...], str, str]] = {
     "Atziri, the Fell Serpent": (None, (), "MEDIUM", "a phase change mid-fight, not an arrival (R75-7): what is banked "
                                  "comes from the fight before it"),
 }
-# The load into the area before the arrival (R76-1: player reports 1-3 s on NVMe to 20 s+; THE USER's PC decides it): LOW,
-# rows 2 s and 20 s. Whether timers run during it UNVERIFIED: a carried bank decays through it, nothing is gained in it.
+# The load into the area before the arrival (R76-1: player reports 1-3 s on NVMe to 20 s+; THE USER's PC decides it): 5 s
+# is THE USER's chosen guess ("Keep 5 s (Recommended)", 1 Dec 2026 07:36, via the manager), LOW: a choice, not a
+# measurement; rows 2 s and 20 s. Whether timers run during it UNVERIFIED: a carried bank decays through it, nothing is gained in it.
 LOAD = 5.0
 LOAD_ROWS = (2.0, 20.0)
 

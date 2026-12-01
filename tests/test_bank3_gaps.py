@@ -64,3 +64,12 @@ def test_a_corpse_targeting_main_skill_gets_no_walk_in_mana_rage():
     assert conditions._walk_in_mana_rage([line], stats) == []
     stats["_main_types"] = {"Spell", "Area"}
     assert len(conditions._walk_in_mana_rage([line], stats)) == 1
+
+
+def test_links_commands_and_mana_drain_get_no_walk_in_mana_rage():
+    line = "Gain 8 Rage after Spending a total of 200 Mana"
+    base = {"ManaPerSecondCost": 100.0, "ManaRegenRecovery": 40.0}
+    for types, main in (({"Spell", "Link"}, "Soul Link"), ({"CommandsMinions"}, "Command: Bone Storm"),
+                        ({"Spell"}, "Mana Drain"), ({"Minion"}, "Bind Spectre")):
+        assert conditions._walk_in_mana_rage([line], {**base, "_main_types": types, "_main_skill": main}) == []
+    assert len(conditions._walk_in_mana_rage([line], {**base, "_main_types": {"Spell"}, "_main_skill": "Spark"})) == 1
