@@ -396,3 +396,12 @@ def test_unleash_burst_and_kill_time():
     assert burst == pytest.approx((1.0 - m) * 1.227 / (1 + m)) and "Seals full" in words
     times = fr.use_times(10, 1.0)
     assert fr.uses_kill_time(3.0, 1.0, times, 0, 0, 0, 0, burst=1.0) < fr.uses_kill_time(3.0, 1.0, times, 0, 0, 0, 0)
+
+
+def test_main_uses_scale_on_a_fight_past_the_old_cap(monkeypatch):
+    # (POE2T4535) a 174 DPS build against 14.5M: a steady 83,000 s fight; the solve's cap must lie past it (x1, not x46)
+    from builder.search import conditions as C2
+    monkeypatch.setattr(C2, "boss_pool", lambda name, reading=None: 14_500_006.0)
+    b = _UsesBuild(174.0, {"Speed": 1.5, "CombinedDPS": 174.0, "TotalDPS": 174.0})
+    fr.main_uses_scale(b)
+    assert b.objective.whole_scales.get(fr.USES_KEY, 1.0) == pytest.approx(1.0, abs=1e-4)

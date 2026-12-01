@@ -32,7 +32,9 @@ def engine():
 CURSE = "Elemental Weakness"
 
 
-def test_a_curse_under_level_18_does_nothing_to_a_higher_level_boss(engine):
+def test_a_curse_under_level_18_does_nothing_to_a_higher_level_boss(engine, monkeypatch):
+    from builder.search import fight_ramp  # (RAMP2: the level cap alone; a hand curse's real-fight first cast aside)
+    monkeypatch.setattr(fight_ramp, "ON", False)
     payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"]))
     skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)

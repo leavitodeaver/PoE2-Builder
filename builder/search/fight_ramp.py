@@ -933,7 +933,8 @@ def main_uses_scale(build) -> list[dict]:
     if get("SealMax") > 0 and get("SealCooldown") > 0 and get("CastRate") > 0 and per_use > 0:
         burst, seals = unleash_burst(build, per_use, get("SealMax"), get("SealCooldown"), get("CastRate"))
     T = uses_kill_time(pool, per_use, times, steady * share * (1.0 - hit_share - poison_share),
-                       steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share), burst=burst)
+                       steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share), burst=burst,
+                       cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (past the steady fight: never the cap)
     plain = pool / steady
     factor = plain / T if T > 0 else 1.0
     if abs(factor - 1.0) < 1e-4:
