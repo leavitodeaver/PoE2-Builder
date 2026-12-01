@@ -1777,6 +1777,29 @@ WARCRY_ON = os.environ.get("POE2_FIGHT_WARCRY", "1") != "0"
 WARCRY_FIELDS = ("FullDPS", "CombinedDPS")
 
 
+# (RAMP6; RESEARCH78 R78-7, AUDIT46 A46-63; the manager's ruling, 1 Dec 10:42) Whether the boss's Power counts for a
+# Warcry cast during its arrival gap. KeywordPopups Warcry: "count enemy Power within their area"; Power: "Unique
+# monsters always have 20 Power"; no warcry stat names targetability (checked: R78-7's Stats / KeywordPopups sweep). Per
+# boss: ABSENT during the gap in the clips (the Raven, the Bodach, the King, Xesht): no entity, no Power (MEDIUM, from
+# clips); VISIBLE but emerging or present (the Arbiter of Ash, the Aberration, Zarokh; Atziri rising, the Arbiter of
+# Divinity after its cinematic, the player-paced Olroth / Kulemak): UNVERIFIED, the 20 Power kept with 0 as a row. The
+# WORST case (and a preset with no arrival entry: the Fell Serpent's phase) takes the harsher, absent reading.
+POWER_ABSENT = ("The Raven Trickster", "The Bodach", "The King in the Mists", "Xesht, We That Are One")
+
+
+def walk_in_power(name: str) -> tuple[bool, str]:
+    """(whether a walk-in Warcry counts the boss's Power, why) (the note above)."""
+    from builder.search import bosses
+
+    if name in POWER_ABSENT:
+        return False, f"{name} is absent during its arrival gap (R78-7, MEDIUM): a walk-in Warcry counts no boss Power"
+    if name == bosses.WORST or name not in ARRIVAL:
+        return False, ("the worst case takes the harsher reading (R78-7: the boss absent during the gap): a walk-in "
+                       "Warcry counts no boss Power")
+    return True, (f"{name} is visible during its arrival gap: a walk-in Warcry counts its 20 Power (UNVERIFIED whether an "
+                  "emerging boss counts, R78-7; never zeroed on an unverified claim)")
+
+
 def warcry_parts(rows: list[dict], speed: float, seconds: float, precast: set[int]) -> list[tuple[str, float, float]]:
     """[(words, PoB's steady share u, the real fight's share u')] for each Warcry part (family 11's note)."""
     from builder.search.objective import number
@@ -1844,11 +1867,18 @@ def warcry_fight_scale(build) -> list[dict]:
 
     def cast_of(r: dict) -> float:
         return 1.0 / number(r["castRate"]) if number(r.get("castRate")) > 0 else 0.0
-    precast = {r["index"] for r in rows if r.get("index") in cries and gap >= cast_of(r)
+    walk_in = {r["index"] for r in rows if r.get("index") in cries and gap >= cast_of(r)
                and precast_ok(cries[r["index"]][1], cries[r["index"]][0])}
+    # (RAMP6, R78-7 / A46-63, the manager's ruling per boss: a Warcry counts enemy Power within its area; a boss ABSENT
+    # during the gap gives none, so a walk-in cry there is cast at the boss instead (its cast time from 0) and the
+    # walk-in cast with the boss's 20 Power counted is a row; a VISIBLE emerging boss keeps the counted walk-in cry
+    # (UNVERIFIED either way: never zeroed), the cry cast at the boss a row)
+    power, power_how = walk_in_power(boss_name(build))
+    precast = walk_in if power else set()
     parts = warcry_parts(rows, speed, seconds, precast)
     w = warcry_weight(parts)
-    if abs(w) < 1e-3:
+    w_row = warcry_weight(warcry_parts(rows, speed, seconds, set() if power else walk_in)) if walk_in else None
+    if abs(w) < 1e-3 and (w_row is None or abs(w_row) < 1e-3):
         return []
     before = (build.call("getConfig").get("input") or {}).get("warcryMode")
     try:
@@ -1865,10 +1895,16 @@ def warcry_fight_scale(build) -> list[dict]:
     now = m if before == "MAX" else a
     real = max(0.0, a + w * (m - a))
     factor = real / now
+    row = ""
+    if w_row is not None:
+        alt = max(0.0, a + w_row * (m - a)) / now
+        row = (f"; {power_how}: " + ("the cry cast at the boss instead (its cast time from 0, no Power counted in the "
+                                     f"walk-in): x{alt:.3f}, a row" if power else
+                                     f"the walk-in cry with the boss's 20 Power counted: x{alt:.3f}, a row"))
     if abs(factor - 1.0) < 1e-4:
         return []
     scales[WARCRY_KEY] = factor
-    words = "; ".join(f"{label}: {u:.0%} steady, {real_u:.0%} in the real fight" for label, u, real_u in parts)
+    words = "; ".join(f"{label}: {u:.0%} steady, {real_u:.0%} in the real fight" for label, u, real_u in parts) + row
     return [{
         "label": "Warcries saved for the boss: ready at the fight's start*", "value": f"x{factor:.3f}",
         "basis": (f"PoB averages each cry over its steady cycle ({a:,.0f}) and puts every boost at 100% under Max Hit "

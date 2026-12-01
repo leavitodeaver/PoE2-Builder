@@ -96,3 +96,27 @@ def test_her_declaration_box_per_boss(monkeypatch):
     found = {var: (True, "Her Declaration")}
     out = fr.ramp_boxes(own, dict(st), found, {var: 0.63}, [])
     assert out[var] == pytest.approx(1.0) and own.alt_uptimes[var][0] == pytest.approx(0.63)
+
+
+def test_walk_in_warcry_power_per_boss(monkeypatch):
+    # R78-7: an absent boss gives a walk-in cry no Power (cast at the boss, the walk-in a row); a visible one keeps it
+    import test_ramp1_fight as t1
+    from builder.search import bosses
+    from builder.search import conditions as C
+
+    monkeypatch.setattr(C, "boss_pool", lambda name, reading=None: 2.0 * 1000.0)  # (a 2 s fight at 1000 DPS)
+    assert not fr.walk_in_power("The King in the Mists")[0] and not fr.walk_in_power(bosses.WORST)[0]
+    assert fr.walk_in_power("The Aberration")[0] and fr.walk_in_power("Arbiter of Ash")[0]
+
+    def cry(boss):
+        b = t1._CryBuild(1000.0)
+        b.ctx = type("Ctx", (), {"gems": {"Cry": {"skillTypes": ["Warcry", "Cooldown", "Duration", "Buff"]}},
+                                 "request": _Req(boss)})()
+        notes = fr.warcry_fight_scale(b)
+        return b.objective.whole_scales.get(fr.WARCRY_KEY, 1.0), notes[0]["basis"]
+
+    king, king_how = cry("The King in the Mists")
+    aber, aber_how = cry("The Aberration")
+    # the buff (4 s of 8): steady 50%; cast at the boss lands at 0.8 s: 60% (w 0.2); cast in the walk-in: 100% (w 1)
+    assert king == pytest.approx(1.0 + 0.2 * 0.5) and "x1.500, a row" in king_how
+    assert aber == pytest.approx(1.5) and "x1.100, a row" in aber_how
