@@ -186,3 +186,17 @@ def test_immobilise_waits_for_the_first_whole_bar():
     # a long fight tends to the steady share
     assert fr.immobilise_fight_share(FREEZER, "Pin", pin, 600.0) == pytest.approx(pin, rel=0.02)
     assert fr.first_fill({"Speed": 1.0}, "Freeze") == math.inf
+
+
+# ---- family 4: Exposure from the hits in its 4 s window ----
+def test_exposure_counts_only_the_hits_since_the_start():
+    reader = C._exposure_uptime("Fire")
+    lines = ["25% chance to inflict Exposure on Hit"]
+    stats = {"Speed": 2.0, "HitChance": 100}
+    on, how, steady = reader(lines, stats)
+    assert steady == pytest.approx(1 - 0.75 ** 8)
+    mean, s = fr.window_fight_share(reader, lines, stats, 4.0, 0.63)
+    assert s == pytest.approx(steady) and mean < 0.2
+    long, _ = fr.window_fight_share(reader, lines, stats, 4.0, 60.0)
+    assert steady * 0.95 < long < steady
+    assert fr.hits_scaled({"Speed": 2.0, "_full_break_rate": 1.0}, 0.5) == {"Speed": 1.0, "_full_break_rate": 0.5}

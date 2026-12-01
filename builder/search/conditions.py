@@ -15208,7 +15208,7 @@ class Conditions:
             found["conditionEnemyArmourBroken"] = broken[:2]
             uptimes["conditionEnemyArmourBroken"] = broken[2]
         # (RAMP1; A45-31, the manager's 30 Nov ruling: each state at its mean over the REAL fight, the steady value a row)
-        uptimes = fight_ramp.ramp_boxes(self, stats, found, uptimes)
+        uptimes = fight_ramp.ramp_boxes(self, stats, found, uptimes, [line["text"] for line in lines])
         self.found_uptimes = uptimes
         # (MECHD10, AUDIT48 A48-1 / A48-2) the build's stops of the boss: the Electrocute / Heavy Stun / Light Stun share
         # for the bridge's boss action speed (bosses.act_stops, written below as bosses.STOP_SHARE_INPUT), and the share

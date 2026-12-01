@@ -243,8 +243,8 @@ def ailment_fight_share(uptime_fn: Callable[[dict], float], stats: dict, ailment
     return min(mean, steady), steady
 
 
-def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict) -> dict:
-    """(RAMP1, families 1-3) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
+def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] | None = None) -> dict:
+    """(RAMP1, families 1-4) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
     real fight (ailment_fight_share); `owner` (the Conditions) gets steady_uptimes {var: (steady, fight mean)}, the
     fight's words (fight_how), and a play-guide row per box (alt_uptimes: the steady share, where the box has no other
     row). `found`'s evidence words say both. Off (POE2_FIGHT_RAMP=0) or no fight read: `uptimes` as they are."""
@@ -272,6 +272,22 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict) -> dict:
         value, basis = found[var][:2]
         found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (nothing on the boss at the first "
                              f"hit, built at the build's own rate; {steady:.0%} held steady, a row)")
+        alt = getattr(owner, "alt_uptimes", None)
+        if isinstance(alt, dict) and var not in alt:
+            alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
+                                "the real fight)")
+    value_readers = {c.var: c.value_fn for c in conditions_mod.CONDITIONS if c.value_fn is not None}
+    for var, window in HIT_WINDOW_BOXES.items():  # (family 4)
+        if var not in uptimes or var not in found or value_readers.get(var) is None or lines is None:
+            continue
+        mean, steady = window_fight_share(value_readers[var], lines, stats, window, seconds)
+        if steady - mean < 1e-4:
+            continue
+        out[var] = mean
+        owner.steady_uptimes[var] = (steady, mean)
+        value, basis = found[var][:2]
+        found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (only the hits since its start "
+                             f"count in the {window:g} s window; {steady:.0%} held steady, a row)")
         alt = getattr(owner, "alt_uptimes", None)
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
@@ -464,3 +480,44 @@ def immobilise_fight_share(stats: dict, ailment: str, steady: float, seconds: fl
         up += min(on, seconds - t)
         t += period
     return min(up / seconds, 1.0)  # (above the steady share where the first bar, at the plain threshold, comes sooner)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 4: debuffs a reader counts from the build's hits in a fixed window (Exposure: conditions._exposure_uptime /
+# _exposure_source, its applications in the past 4 s). At moment t of the fight only the hits since its start count,
+# which is the reader's own count with every hit-driven rate scaled by min(1, t / W) (hits_scaled: the main skill's
+# Speed, so its hits, crits, Shocks and Ignites; the other groups' rows and tuples; Full Armour Breaks). Caveats
+# checked: positional sources ("N metres in front of you") and the shield's taps are not hit-driven: not scaled (up from
+# the first moment); the Exposure supports' 8 s windows ramp over W = 4 s here (a smaller loss than theirs: the lower
+# correction); a Mark or curse that applies Exposure isn't a source this reader has; nothing carries a debuff in.
+HIT_WINDOW_BOXES = {"conditionEnemyFireExposure": 4.0, "conditionEnemyColdExposure": 4.0,
+                    "conditionEnemyLightningExposure": 4.0}
+
+
+def hits_scaled(stats: dict, k: float) -> dict:
+    """`stats` with every hit-driven rate a reader reads x k (family 4's note)."""
+    s = dict(stats)
+    s["Speed"] = float(stats.get("Speed") or 0.0) * k
+    if stats.get("_side_rows"):
+        s["_side_rows"] = [{**r, "hits": float(r.get("hits") or 0.0) * k} if isinstance(r, dict) else r
+                           for r in stats["_side_rows"]]
+    if stats.get("_ailment_others"):
+        s["_ailment_others"] = {a: [(n, h * k, c, d) for n, h, c, d in rows]
+                                for a, rows in stats["_ailment_others"].items()}
+    if "_full_break_rate" in stats:
+        s["_full_break_rate"] = float(stats.get("_full_break_rate") or 0.0) * k
+    return s
+
+
+def window_fight_share(reader: Callable, lines: list[str], stats: dict, window: float, seconds: float) -> tuple[float, float]:
+    """(the box's mean over the real fight, its steady share) for a value_fn box counting hits in `window` s."""
+    def share(got) -> float:
+        return float(got[2]) if len(got) > 2 else (1.0 if got[0] not in (False, 0, 0.0) else 0.0)
+
+    steady = share(reader(lines, stats))
+    if seconds <= 0 or steady <= 0:
+        return steady, steady
+    ramp = min(seconds, window)
+    built = fight_mean(lambda t: share(reader(lines, hits_scaled(stats, min(1.0, t / window)))), ramp,
+                       steps=MEAN_STEPS_READER)
+    return min((built * ramp + steady * max(seconds - window, 0.0)) / seconds, steady), steady
