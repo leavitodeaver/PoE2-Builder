@@ -165,3 +165,24 @@ def test_sigil_fight_stages_from_the_first_placement():
     assert fr.sigil_fight_stages(st, 10.0)[0] == pytest.approx(steady)  # (one whole Sigil: its steady mean)
     assert fr.sigil_curve(10.0, 1.0, 4, 13.5) == 3.0 and fr.sigil_curve(10.0, 1.0, 4, 0.5, start=4) == 4.0
     assert fr.sigil_fight_stages({}, 5.0) is None and fr.sigil_fight_stages(st, 0.0) is None
+
+
+# ---- family 3: immobilised from a buildup bar ----
+from builder.search import models as M  # noqa: E402
+
+FREEZER = {"Speed": 7.54, "HitChance": 100, "FreezeBuildupAvg": 0.58, "PinBuildupAvg": 40}
+
+
+def test_immobilise_waits_for_the_first_whole_bar():
+    up, _ = M.immobilised_share(FREEZER, "Freeze")
+    first = fr.first_fill(FREEZER, "Freeze")
+    assert first == pytest.approx(1 / (7.54 * 0.0058 * M.ailment_scale(FREEZER, "Freeze")), rel=1e-6)  # (the boss's threshold)
+    assert fr.immobilise_fight_share(FREEZER, "Freeze", up, 0.63) == 0.0  # (no Freeze in a 0.63 s fight)
+    # a Pin: the first bar at the plain threshold comes sooner than the steady period's x6 refill: ABOVE steady
+    pin, _ = M.immobilised_share(FREEZER, "Pin")
+    first_pin, period = fr.first_fill(FREEZER, "Pin"), M.immobilise_period(FREEZER, "Pin")
+    got = fr.immobilise_fight_share(FREEZER, "Pin", pin, 5.0)
+    assert got == pytest.approx(min(pin * period, 5.0 - first_pin) / 5.0) and got > pin
+    # a long fight tends to the steady share
+    assert fr.immobilise_fight_share(FREEZER, "Pin", pin, 600.0) == pytest.approx(pin, rel=0.02)
+    assert fr.first_fill({"Speed": 1.0}, "Freeze") == math.inf

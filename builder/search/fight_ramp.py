@@ -244,7 +244,7 @@ def ailment_fight_share(uptime_fn: Callable[[dict], float], stats: dict, ailment
 
 
 def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict) -> dict:
-    """(RAMP1, families 1-2) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
+    """(RAMP1, families 1-3) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
     real fight (ailment_fight_share); `owner` (the Conditions) gets steady_uptimes {var: (steady, fight mean)}, the
     fight's words (fight_how), and a play-guide row per box (alt_uptimes: the steady share, where the box has no other
     row). `found`'s evidence words say both. Off (POE2_FIGHT_RAMP=0) or no fight read: `uptimes` as they are."""
@@ -272,6 +272,23 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict) -> dict:
         value, basis = found[var][:2]
         found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (nothing on the boss at the first "
                              f"hit, built at the build's own rate; {steady:.0%} held steady, a row)")
+        alt = getattr(owner, "alt_uptimes", None)
+        if isinstance(alt, dict) and var not in alt:
+            alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
+                                "the real fight)")
+    for var, ailment in IMMOBILISE_BOXES.items():  # (family 3)
+        if var not in uptimes or var not in found:
+            continue
+        steady = float(uptimes[var])
+        mean = immobilise_fight_share(stats, ailment, steady, seconds)
+        if abs(steady - mean) < 1e-4:
+            continue
+        out[var] = mean
+        owner.steady_uptimes[var] = (steady, mean)
+        value, basis = found[var][:2]
+        first = first_fill(stats, ailment)
+        found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (the bar starts empty: the first "
+                             f"after {first:.2f} s at the plain threshold; {steady:.0%} held steady, a row)")
         alt = getattr(owner, "alt_uptimes", None)
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
@@ -393,3 +410,57 @@ def steady_rows(search, headline: float) -> list[dict]:
                      "dps_with": staged_dps, "dps_without": headline,
                      "change": (staged_dps - headline) / headline, "confidence": "LOW (a walk-in play)"})
     return rows
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 3: the boss immobilised from a buildup bar (Freeze, Electrocute, Pin: conditions._immobilised over
+# models.immobilised_share). The steady share is one immobilise of d s every period P (the bar refilled at x6 for the
+# rest of the 14 / 15 s window after each). In the real fight the bar starts EMPTY (nothing carries a boss's buildup in),
+# so the first comes only after a whole bar at the PLAIN threshold, first_fill = 1 / fill (the reader's own fill: the
+# main skill's hits x PoB's buildup a hit, Thorns, the other groups, the boss's own threshold), shortened by the same
+# primed shortcuts the reader reads (Arctic Howl's Primed Freeze at 70%, Constricting Command's Primed Pin, Neural
+# Overload / Voltaic Mark's Primed Electrocute), then one every P as in the steady reading, each up for its steady share
+# of P. Caveats checked: a consumer (the main skill or a side skill consuming it) keeps the reader's own share of each
+# period (on = steady x P); buildup paused while immobilised (the user, 11 Nov) is in P already; buildup decay between
+# hits isn't modelled (the reader's own); Heavy Stun has its own threshold and model (models.heavy_stunned_share): not
+# here (a gap, small on the measured builds).
+IMMOBILISE_BOXES = {"conditionEnemyFrozen": "Freeze", "conditionEnemyElectrocuted": "Electrocute",
+                    "conditionEnemyPinned": "Pin"}
+
+
+def first_fill(stats: dict, ailment: str) -> float:
+    """Seconds to the fight's first Freeze / Electrocute / Pin: the bar from empty at the plain threshold (models.
+    immobilise_period's fill and primed shortcuts, without the x6 window); inf with no buildup."""
+    from builder.search import models
+
+    s = models.at_main_share(stats)
+    fill = (models.hits_per_second(s) * models.number(s.get(f"{ailment}BuildupAvg")) / 100
+            + models.thorns_fill(s, ailment) + models.others_fill(s, ailment)) * models.ailment_scale(s, ailment)
+    if fill <= 0:
+        return math.inf
+    first = 1.0 / fill
+    if ailment == "Freeze" and (primed := s.get("_primed_freeze")):
+        first = models.primed_refill(first, models.number(primed[0]))
+    if ailment == "Pin" and models.pins_primed(s):
+        first = models.primed_hit_refill(first, models.hits_per_second(s))
+    if ailment == "Electrocute" and models.electrocute_primed(s):
+        first = models.primed_hit_refill(first, models.hits_per_second(s))
+    return first
+
+
+def immobilise_fight_share(stats: dict, ailment: str, steady: float, seconds: float) -> float:
+    """The box's mean over the real fight (family 3's note): the first after first_fill, then one every period. It can
+    read ABOVE the steady share: the first bar fills at the plain threshold, the steady ones at x6 inside the window."""
+    from builder.search import models
+
+    if seconds <= 0 or steady <= 0:
+        return steady
+    first = first_fill(stats, ailment)
+    period = models.immobilise_period(stats, ailment)
+    if not math.isfinite(first) or period <= 0:
+        return steady
+    on, up, t = min(steady * period, period), 0.0, first
+    while t < seconds:
+        up += min(on, seconds - t)
+        t += period
+    return min(up / seconds, 1.0)  # (above the steady share where the first bar, at the plain threshold, comes sooner)
