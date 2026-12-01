@@ -4676,7 +4676,8 @@ def highest_element_shares(reads: list[dict]) -> dict[str, float]:
     element mode (one read without random elements; ties go to the first of Fire, Cold, Lightning)."""
     out = {e: 0.0 for e in ELEMENTS}
     for got in reads:
-        hits = {e: number(got.get(f"{e}HitAverage")) for e in ELEMENTS}
+        typed = models.typed_averages(got)  # (MECHC81, MECH123's find: an Attack's averages are on its hands only)
+        hits = {e: typed[e][0] for e in ELEMENTS}
         if max(hits.values()) > 0:
             out[max(ELEMENTS, key=lambda e: hits[e])] += 1 / len(reads)
     return out
@@ -12312,7 +12313,13 @@ class Conditions:
     def _trinity(self, stats: dict) -> tuple[float, str]:
         """(Affinity summed, how) for Trinity (trinity_affinity): PoB's per-type hit averages under each random element
         mode, put back after."""
-        fields = [f"{e}HitAverage" for e in ELEMENTS]
+        # (MECHC81; MECH123's probe POE2T6878, an UNDERCOUNT: PoB leaves an Attack's top-level <Type>HitAverage empty,
+        # so an Attack main skill read no Elemental hit and got no Affinity) the hands' averages too, read through
+        # models.typed_averages in highest_element_shares (a spell's top level stands). Caveats checked: the shares
+        # come from the build's own hit (PoB's per-type averages under each random-element mode, conversions and
+        # added damage inside them); the hits a second from models.hits_per_second (Speed x hits a use, both hands'
+        # alternating hits for dual wield, as MECH120); side skills' hits not read (an UNDERCOUNT, said before).
+        fields = [f"{h}{e}{k}Average" for h in ("", "MainHand.", "OffHand.") for e in ELEMENTS for k in ("Hit", "Crit")]
         skills = self.build.call("activeSkills", levelStats=[TRINITY])["skills"]
         grant = int(max((number((s.get("levelStats") or {}).get(TRINITY_GRANT)) for s in skills if s["name"] == TRINITY
                          and not s.get("disabled")), default=0))
