@@ -3253,7 +3253,8 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
         pob = models.number(full.get("TotalDPS")) * _child_left(build, group)
     # (GEM48; MECHD9's reader rule) the beam lands 0.95 s later at the Hit's spot: the boss still there or not
     from builder.search import bosses
-    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}  # (GEM56: the build's hold of the boss, MECHD10)
     radius = models.number(row.get("AreaOfEffectRadius")) / 10 or models.MOONBEAM_RADIUS
     there, there_how = bosses.still_there(boss, radius, models.MOONBEAM_DELAY)
     there_fixed, _ = bosses.still_there(boss, radius, models.MOONBEAM_DELAY, moves="fixed")
@@ -3912,7 +3913,8 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
         share_parts = share_parts + [archon_how + " (Dominion's no-recovery not read: the lower reading)"]
     # (GEM48; MECHD9's reader rule) the explosion goes off where the plant is, 1.2 s later: the boss still there or not
     from builder.search import bosses
-    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}  # (GEM56: the build's hold of the boss, MECHD10)
     there, there_how = bosses.still_there(boss, models.AG_BLAST_RADIUS, models.AG_DELAY)
     there_fixed, _ = bosses.still_there(boss, models.AG_BLAST_RADIUS, models.AG_DELAY, moves="fixed")
     return models.accelerated_growth_model(parts, share, share_parts, conf,
@@ -6412,7 +6414,8 @@ class Assumptions:
             shares = {e: self.infusion_share(e, ailments, casts) for e in ("Fire", "Cold", "Lightning")}
             storm_mods, storm_notes = models.firestorm_infusion_model(  # (GEM50: R57-7, bolts landing on the boss)
                 main, main.stat_set, sets, shares, forbidden, bosses.hit_radius(stats), bosses.hit_radius(stats, "upper"),
-                stats, duration)  # (GEM50 turn 2: the boss walking out of the storm over its Duration, the reader rule)
+                {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)},  # (GEM56: the resolver's hold, MECHD10)
+                duration)  # (GEM50 turn 2: the boss walking out of the storm over its Duration, the reader rule)
             storm_notes = storm_notes + models.storm_limit_row(  # (GEM40: a raised Limit, a row)
                 main.name, self.stat_limit(main.name, models.STORM_LIMIT_STATS[main.name], 1.0,
                                            [e["text"] for e in source_lines]),
@@ -12652,7 +12655,8 @@ class Assumptions:
         Poison Cloud set's AreaOfEffectRadius, else models.CLOUD_STAY_RADIUS); None when the boss doesn't move."""
         from builder.search import bosses
         build = self.build
-        boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}
+        boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+                bosses.HELD_INPUT: getattr(build, "boss_held", None)}  # (GEM56: the build's hold of the boss, MECHD10)
         spot = self.skill_spot(main_index, skill)
         sets = (build.call("setRates", index=spot[0], active=spot[1])["sets"] if spot else []) or []
         radius = number(next((x for x in sets if x.get("label") == "Poison Cloud"), {}).get("AreaOfEffectRadius")) / 10
