@@ -94,6 +94,26 @@ def test_build_15_each_meta_group_keeps_its_own_comet_rate(engine):
     engine.call("setAssumptions", mods=[], fields=[])
 
 
+def test_build_15_full_dps_keeps_each_meta_groups_rate(engine):
+    """(MECHB85, probes POE2T0696-0698) PoB's Full DPS re-builds its env between skills (accelerate.skills), which wiped
+    a group's SkillData: the skills it scored after the first re-build lost their meta group's rate (4f4fed5f2c's Cast
+    on Block Lightning Conduit at PoB's own cooldown rate). Each group's Comet entry in Full DPS = its useRates row."""
+    _load(engine, "example15_comet_three_meta_groups")
+    for group in engine.call("groups")["groups"]:
+        engine.call("setGroup", index=group["index"], fullDPS=group["index"] in (4, 12, 15))
+    rates = (models.in_group(models.trigger_rate("Comet", 0.5), 4, {"Comet"})
+             + models.in_group(models.trigger_rate("Comet", 0.25), 12, {"Comet"})
+             + models.in_group(models.trigger_rate("Comet", 0.0), 15, {"Comet"}))
+    engine.call("setAssumptions", mods=rates, fields=[])
+    rows = engine.call("useRates", indices=[4, 12], actives=[2, 2])["rates"]
+    assert [r["speed"] for r in rows] == [pytest.approx(0.5, rel=1e-3), pytest.approx(0.25, rel=1e-3)]
+    want = sorted(r["TotalDPS"] for r in rows)
+    got = sorted(e["dps"] for e in engine.call("stats", fields=["SkillDPS"])["SkillDPS"]
+                 if e["name"] == "Comet" and e["dps"] > 0)
+    assert got == [pytest.approx(w, rel=1e-3) for w in want]
+    engine.call("setAssumptions", mods=[], fields=[])
+
+
 def test_build_7_the_hand_cast_comet_keeps_its_own_speed(engine):
     _load(engine, "example07_comet_cast_on_critical")
     names = [[g["name"] for g in group["gems"]] for group in engine.call("groups")["groups"]]

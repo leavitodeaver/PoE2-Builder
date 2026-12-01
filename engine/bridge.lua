@@ -5148,6 +5148,13 @@ installRadiusModel = function()
 				end
 				-- (COV44's own setter of the same two Helmet conditions was here; removed when MECH90's helmetConditions
 				-- landed in train 91: one setter)
+				-- (MECHB85) a group's SkillData again on every skill copy: Full DPS's accelerated re-build wiped it
+				local calcsModule = require("Modules.CalcBase")
+				if calcsModule.bridgeGroupSkillData and env.player then
+					for _, activeSkill in ipairs(env.player.activeSkillList or { }) do
+						calcsModule.bridgeGroupSkillData(activeSkill)
+					end
+				end
 			end
 			return env, ...
 		end
@@ -6157,10 +6164,38 @@ local function installGroupAssumptions()
 		return
 	end
 	calcs.ledgerGroupAssumptions = true
+	-- (MECHB85) One skill copy's group SkillData, set on its skillData (and its skillCond's BridgeGroup<index>). Also
+	-- called after every calcs.initEnv (wrappedInitEnv): PoB's Full DPS re-builds its env between skills with
+	-- accelerate.skills (Calcs.lua 419-427), and that path WIPES each skill's skillData and reads it back from SkillData
+	-- mods only (CalcSetup 2072-2081), with no buildActiveSkillModList call, so a group's SkillData, set directly here,
+	-- was lost for the skills Full DPS scored after a re-build. Found on 4f4fed5f2c (probes POE2T0696 / 0697): Cast on
+	-- Block's Lightning Conduit scored in Full DPS at PoB's own cooldown rate (0.125/s), not the Energy model's 0.016/s.
+	calcs.bridgeGroupSkillData = function(activeSkill)
+		local group = activeSkill and activeSkill.socketGroup
+		local cfg = activeSkill and activeSkill.skillCfg
+		if not (group and cfg and cfg.skillCond and activeSkill.skillData and build and build.skillsTab) then
+			return
+		end
+		local index
+		for i, candidate in ipairs(build.skillsTab.socketGroupList) do
+			if candidate == group then
+				index = i
+				break
+			end
+		end
+		if index then
+			cfg.skillCond["BridgeGroup" .. index] = true
+			local name = (cfg.skillName or ""):lower()
+			for _, mod in ipairs(assumedMods) do
+				if mod.kind == "SkillData" and mod.group == index and (not mod.skill or mod.skill:lower() == name) then
+					activeSkill.skillData[mod.key] = mod.value
+				end
+			end
+		end
+	end
 	local buildModList = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
 		local results = { buildModList(env, activeSkill, ...) }
-		local group = activeSkill and activeSkill.socketGroup
 		local cfg = activeSkill and activeSkill.skillCfg
 		-- (GEM46, MECHB67's POE2T9071) skillCond["BridgeStatSet<label>"] for the stat set this copy is calculated on
 		-- (CalcActiveSkill 168-177: statSetCalcs in CALCS mode, statSet otherwise), so a line for some of a skill's
@@ -6171,24 +6206,7 @@ local function installGroupAssumptions()
 		if cfg and cfg.skillCond and holder and holder.statSet and holder.statSet.label then
 			cfg.skillCond["BridgeStatSet" .. holder.statSet.label] = true
 		end
-		if group and cfg and cfg.skillCond and build and build.skillsTab then
-			local index
-			for i, candidate in ipairs(build.skillsTab.socketGroupList) do
-				if candidate == group then
-					index = i
-					break
-				end
-			end
-			if index then
-				cfg.skillCond["BridgeGroup" .. index] = true
-				local name = (cfg.skillName or ""):lower()
-				for _, mod in ipairs(assumedMods) do
-					if mod.kind == "SkillData" and mod.group == index and (not mod.skill or mod.skill:lower() == name) then
-						activeSkill.skillData[mod.key] = mod.value
-					end
-				end
-			end
-		end
+		calcs.bridgeGroupSkillData(activeSkill)
 		return unpack(results)
 	end
 end
