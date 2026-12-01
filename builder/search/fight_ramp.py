@@ -1336,9 +1336,12 @@ def intimidate_fight_share(steady_total: float, her_up: float, duration: float, 
 # the build's Cooldown Recovery, and press_use_rate's branches): the cooldown with recovery is PoB's (read: the row's
 # cooldown); the use time is press_action's (castRate / cast time with the build's speed); a press held to Cadence's
 # pace or a press cap isn't cooldown-bound (unchanged); a TRIGGERED skill is never a press (rate_presses drops it);
-# curses and Marks are charged by curse_model / mark_model (family 7 there), not here. GAPS: stored uses past the first
-# on a side press (the bridge's useRates row has no StoredUses: one use read, an UNDERCOUNT where a side press stores
-# more; carriers: Second Wind, '+N Cooldown Uses' lines); a pre-cast buff's own uptime in the real fight (warcry
+# curses and Marks are charged by curse_model / mark_model (family 7 there), not here. (RAMP5, R77-2: a side
+# press's stored uses are its OPENING STOCK: the useRates row's storedUses, PoB's StoredUses = the level's storedUses +
+# AdditionalCooldownUses ('+N Cooldown Uses' lines, base_added_cooldown_count, base_limit_+ ...), all ready at the start
+# one use time apart, then refilled one at a time: ready_uses' stored.) GAPS: Second Wind's double / triple Cooldown
+# Uses (PoB maps neither stat, so StoredUses misses them: an UNDERCOUNT, as family 6's main); the 'used Recently'
+# readers' timeline (record_first_use) keeps one use at the start (their cover reads the stock as one use); a pre-cast buff's own uptime in the real fight (warcry
 # Empowers, PoB's own WarcryUptimeRatio from its steady cooldown; Mana Tempest; the Archon cycle) keeps its steady
 # reader (A45-40's buff side: next); Banners' first placement is BANK's carried Glory (models.glory_start, on branch
 # bank1: its carried use spread over the fight); a skill that needs the boss but takes no damage type (Infernal Cry's
@@ -1419,15 +1422,19 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
     if cooldown > 0 and action > 0 and real >= repeats / cooldown * (1 - 1e-6) and real * action < 1.0:
         fuse = float((fight.get("delay") or {}).get(rate.get("index"), 0.0))
         land = action + fuse
-        n = ready_uses(land, real, seconds)  # (uses landed by the kill, whole: its damage)
-        part = ready_uses(land, real, seconds, whole=False)  # (the partial count: a row in the words)
-        casts = ready_uses(action, real, seconds, whole=False)  # (its time: casting runs on through an unfinished cast)
+        stored = max(number(rate.get("storedUses")), 1.0)  # (RAMP5, R77-2: the opening stock, one use apart)
+        n = ready_uses(land, real, seconds, stored=stored, use_time=action)  # (uses landed by the kill, whole: its damage)
+        part = ready_uses(land, real, seconds, whole=False, stored=stored, use_time=action)  # (the partial count: a row)
+        casts = ready_uses(action, real, seconds, whole=False, stored=stored,
+                           use_time=action)  # (its time: casting runs on through an unfinished cast)
         n = max(n, 1e-9)  # (none landed: ~0 uses, and its time still counts, casts x its use time)
         k = n / (real * seconds)
         if abs(k - 1.0) < 1e-6 and abs(casts - n) < 1e-9:
             return 1.0, 1.0, ""
         fight["moved"] = True
         return k, casts / n, (f"; ready at the fight's start (saved for the boss): its first use lands {land:.2f} s in"
+                              + (f" (all {stored:g} stored uses ready, {action:.2f} s apart, then refilled one at a "
+                                 "time: R77-2)" if stored > 1 else "")
                               + (f" (a {fuse:.2f} s fuse / detonation)" if fuse > 0 else "")
                               + f", then one each {1.0 / real:.2f} s: {n:.2f} uses land in the real fight ({seconds:.2f} "
                               f"s) where the steady rate gives {real * seconds:.2f} (x{k:.3f} on its uses; its time "
@@ -1538,20 +1545,51 @@ def cooldown_recent_count(fight: dict | None, name: str, every: float, window: f
                           f"of it")
 
 
-def ready_uses(first: float, rate: float, seconds: float, whole: bool = True) -> float:
+def ready_uses(first: float, rate: float, seconds: float, whole: bool = True, stored: float = 1.0,
+               use_time: float = 0.0) -> float:
     """Uses of a skill READY at the fight's start in `seconds`: its first at `first`, then `rate` a second. WHOLE (the
     manager's ruling, 1 Dec 07:37: a use that lands after the kill doesn't happen; family 6 counts the main skill in whole
     uses): the uses that LAND by the fight's end, 1 + floor((L - first) x rate), 0 before the first lands. `whole` False:
     the partial count (a part of the next use; the time spent casting, which runs on through an unfinished cast, and
-    the row in the words). One formula for families 10 and 12."""
+    the row in the words). One formula for families 10 and 12.
+    (RAMP5, R77-2 / the manager 1 Dec 04:04: stored uses are an OPENING STOCK) `stored` > 1: all of them ready at the
+    start, used one `use_time` apart from `first`, the spent ones refilling ONE AT A TIME (each 1 / `rate` after the
+    one before, from the first use: the steady rate stays 1 / cooldown), as stock_times."""
     if seconds <= 0:
         return 0.0
     first = max(first, 0.0)
     if seconds < first:
         return 0.0 if whole else seconds / first
+    if stored >= 2 - 1e-9:
+        times = stock_times(first, rate, seconds, int(stored + 1e-9), use_time)
+        n = float(sum(1 for t in times if t <= seconds + 1e-9))
+        if whole:
+            return n
+        later = [t for t in times if t > seconds + 1e-9]
+        prev = max([t for t in times if t <= seconds + 1e-9], default=first)
+        return n + ((seconds - prev) / (later[0] - prev) if later and later[0] > prev else 0.0)
     if not whole:
         return 1.0 + (seconds - first) * max(rate, 0.0)
     return 1.0 + math.floor((seconds - first) * max(rate, 0.0) + 1e-9)
+
+
+def stock_times(first: float, rate: float, seconds: float, stored: int, use_time: float = 0.0) -> list[float]:
+    """(RAMP5, R77-2) The moments a cooldown skill's uses land with `stored` uses ready at the fight's start: the stock
+    one `use_time` apart from `first`, then each refill (one at a time, 1 / `rate` apart from the first use) as soon as
+    it is back and the previous use is done; listed up to the first past `seconds`."""
+    c = max(use_time, 0.0)
+    period = 1.0 / rate if rate > 0 else math.inf
+    out: list[float] = []
+    k = 0
+    while True:
+        k += 1
+        if k <= stored:
+            t = first + (k - 1) * c
+        else:
+            t = max(out[-1] + c, first + (k - stored) * period)
+        out.append(t)
+        if t > seconds + 1e-9 or not math.isfinite(t) or k > 100000:
+            return out
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1581,8 +1619,9 @@ def ready_uses(first: float, rate: float, seconds: float, whole: bool = True) ->
 # off (the steady rates in the headline too). A triggered row keeps its steady rate (not a use the player saves).
 # Caveats checked (what a build can bring that changes when a cooldown skill's uses land): the cooldown with Cooldown
 # Recovery (PoB's row cooldown), its repeats, its cast time with the build's speed (castRate: a Warcry's 1 /
-# WarcryCastTime; castTime), the speed ceiling (use_ceiling, applied after). GAPS (labelled): stored uses past the first
-# (Second Wind, '+N Cooldown Uses', Uhtred's +2: one use at the start read, the lower reading, as family 10); several
+# WarcryCastTime; castTime), the speed ceiling (use_ceiling, applied after). GAPS (labelled): (RAMP5: stored uses are
+# now the opening stock, the row's storedUses, as family 10) Second Wind's double / triple Cooldown Uses (PoB maps
+# neither: StoredUses misses them, the lower reading); several
 # ready skills aren't sequenced (each at its own cast time, as family 10); every other skill_use_rate reader keeps the
 # steady rate (an UNDERCOUNT left where it counts uses: to be opted in reader by reader, each checked for a state it
 # needs first); readers that don't call skill_use_rate (Assumptions.empowered_uses: use_ceiling; GROUP_SHARES' _press) keep theirs.
@@ -1665,14 +1704,17 @@ def cooldown_fight_rate(row: dict, each: float, cooldown: float) -> tuple[float,
     cast = 1.0 / cast_rate if cast_rate > 0 else number(row.get("castTime"))
     wait = float(wait)
     first = max(cast, 0.0) + wait
-    n = ready_uses(first, 1.0 / cooldown, seconds)  # (whole uses landed by the kill)
-    part = ready_uses(first, 1.0 / cooldown, seconds, whole=False)
+    stored = max(number(row.get("storedUses")), 1.0)  # (RAMP5, R77-2: the opening stock, one cast apart)
+    n = ready_uses(first, 1.0 / cooldown, seconds, stored=stored, use_time=cast)  # (whole uses landed by the kill)
+    part = ready_uses(first, 1.0 / cooldown, seconds, whole=False, stored=stored, use_time=cast)
     k = n / (seconds / cooldown)
     if abs(k - 1.0) < 1e-6:
         return each, ""
     ctx["moved"] = True
     return each * k, (f"; in the real fight ({seconds:.2f} s) ready at the start (saved for the boss): its first use "
                       f"{first:.2f} s in" + (f" (after {wait:.2f} s for what it needs first)" if wait > 0 else "")
+                      + (f" (all {stored:g} stored uses ready, one cast apart, refilled one at a time: R77-2)"
+                         if stored > 1 else "")
                       + f", then one each {cooldown:.2f} s: {n:.2f} uses where the steady rate gives "
                       f"{seconds / cooldown:.2f} (x{k:.3f}; counting a part of the next use: {part:.2f}, a row; steady, a row)")
 

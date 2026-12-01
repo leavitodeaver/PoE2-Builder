@@ -150,3 +150,29 @@ def test_crater_counts_a_ready_side_leaps_whole_landings_in_the_real_fight(monke
     finally:
         fight_ramp._USE_FIGHT.reset(token)
     assert build.objective.entry_scales["Crater"] == pytest.approx(2 / 5 * 3)
+
+
+def test_stored_uses_are_an_opening_stock_refilled_one_at_a_time():
+    """RAMP5 (R77-2, the manager 1 Dec 04:04): 3 stored uses of a 5 s cooldown, a 0.5 s use, first at 0.5 s: they land
+    at 0.5, 1.0, 1.5, then the refills at 5.5, 10.5 (one at a time from the first use)."""
+    assert fight_ramp.stock_times(0.5, 1 / 5, 6.0, 3, 0.5)[:5] == pytest.approx([0.5, 1.0, 1.5, 5.5, 10.5])
+    assert fight_ramp.ready_uses(0.5, 1 / 5, 6.0, stored=3, use_time=0.5) == 4.0
+    assert fight_ramp.ready_uses(0.5, 1 / 5, 1.2, stored=3, use_time=0.5) == 2.0
+    assert fight_ramp.ready_uses(0.5, 1 / 5, 6.0, whole=False, stored=3, use_time=0.5) == pytest.approx(4 + 0.5 / 5)
+    assert fight_ramp.ready_uses(0.5, 1 / 5, 6.0, stored=1) == fight_ramp.ready_uses(0.5, 1 / 5, 6.0)  # (unchanged)
+    # a long fight: the steady rate, 1 / cooldown, plus the stock's head start (not N / cooldown)
+    assert fight_ramp.ready_uses(0.5, 1 / 5, 1000.5, stored=3, use_time=0.5) == pytest.approx(1000 / 5 + 3, abs=1)
+
+
+def test_family_10_and_12_read_the_rows_stored_uses():
+    fight = {"seconds": 6.0, "precast": set(), "gap": 0.0}
+    row = {"index": 2, "name": "Explosive Grenade", "cooldown": 5.0, "repeats": 1, "storedUses": 3}
+    k, time_k, words = fight_ramp.press_fight_factor(row, 0.2, 0.5, fight)
+    assert k == pytest.approx(4 / (0.2 * 6.0)) and "stored uses" in words
+    token = fight_ramp._USE_FIGHT.set({"seconds": 6.0, "how": "", "moved": False, "build": 1})
+    try:
+        with fight_ramp.counting_uses():
+            each, why = fight_ramp.cooldown_fight_rate({"cooldown": 5.0, "castRate": 2.0, "storedUses": 3}, 0.2, 5.0)
+    finally:
+        fight_ramp._USE_FIGHT.reset(token)
+    assert each * 6.0 == pytest.approx(4.0) and "stored uses" in why

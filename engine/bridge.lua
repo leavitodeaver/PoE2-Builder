@@ -6505,6 +6505,9 @@ function bridge.useRates(args)
 				-- (MECHB87, models.press_model) the skill's TotalDPS with the group as main: its Full DPS entry's dps, the
 				-- weight when two pressed groups hold a skill of one name (they share one Full DPS scale key)
 				totalDPS = type(output.TotalDPS) == "number" and jsonNumber(output.TotalDPS) or nil,
+				-- (RAMP5, R77-2: a cooldown skill's stored uses, the real fight's OPENING STOCK; PoB's StoredUses =
+				-- storedUses + AdditionalCooldownUses, CalcOffence 1838-1841)
+				storedUses = type(output.StoredUses) == "number" and jsonNumber(output.StoredUses) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
 				-- (MECHB64, models.mana_cap_row) its Mana a second used nonstop, PoB's ManaPerSecondCost (a channel's
