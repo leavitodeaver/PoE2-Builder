@@ -1434,7 +1434,27 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
         else:
             held = ("; Explosive Demise (your Skeletal Arsonists' Command) not pressed: the build's DPS is highest without "
                     "detonating its own minions (MECHB68)")
-    not_counted = ("not counted yet: the boss killing your minions, minions taking damage for you, Offerings (an "
+    # (MECHB87, MECH124's (1): MINION_CATCH's note) the boss's hits killing them, each skill's minions at its own rate
+    boss_rates = stats.get(MINION_BOSS_KILLS_STAT) or {}
+    boss_kills, boss_parts = 0.0, []
+    for name in dict.fromkeys(s.name for s in reviving):
+        rate_one, rate_how = (boss_rates.get(name) or (0.0, ""))[:2]
+        limit = sum(number(s.summon.get("limit")) for s in reviving if s.name == name and s.group is not None) or             number(next(s for s in reviving if s.name == name).summon.get("limit"))
+        if rate_one > 0 and limit > 0:
+            boss_kills += rate_one * limit
+            boss_parts.append(f"{limit:g} x {rate_how}")
+    if boss_kills > 0:
+        guard, guard_how = stats.get(MINION_DEATHLESS_STAT) or (0.0, "")
+        guarded = ""
+        if guard > 0:  # (MECHB39's line: no Kill through 0 Life while the Life flask is up)
+            guarded = f"; {guard_how}: x{1 - guard:.2f}"
+            boss_kills *= 1 - guard
+        kills += boss_kills
+        parts.append(f"the boss's hits: {boss_kills:.3f}/s ({'; '.join(boss_parts)}{guarded}; the boss aims at you, "
+                     "areas catch: THE USER's rule; the rows in the alive note)")
+    not_counted = ("not counted yet: "
+                   + ("" if boss_rates else "the boss killing your minions, ")
+                   + "minions taking damage for you, Offerings (an "
                    "undercount); Dark Pact / Abyssal Pact (13% / 20% of a minion's Life a use) have no skill in PoB, so no "
                    "use rate here" + held)
     guard, guard_how = stats.get(MINION_DEATHLESS_STAT) or (0.0, "")
@@ -29657,6 +29677,21 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
     dead = min(max(0.0, rate - forced) * revive / count, 1.0)
     alive = 1.0 - dead
     names = list(dict.fromkeys(s.name for s in reviving))
+    # (MECHB87, MECHB88) the boss's share of the deaths, and the alive share at the targeting rows
+    boss_rates = stats.get(MINION_BOSS_KILLS_STAT) or {}
+    catch_rows = ""
+    if any(number(v[0]) > 0 for v in boss_rates.values()):
+        cells = []
+        found_keys = {c for v in boss_rates.values() if len(v) > 2 for c in v[2]} | set(MINION_CATCH_ROWS)
+        keys = sorted(k for k in found_keys if not isinstance(k, str)) + sorted(k for k in found_keys
+                                                                              if isinstance(k, str))
+        for c in keys:
+            at = {n: (number((v[2] if len(v) > 2 else {}).get(c)), v[1]) for n, v in boss_rates.items()}
+            r_c, _ = minion_deaths(skills, main, {**stats, MINION_BOSS_KILLS_STAT: at})
+            what = MINION_CATCH_WORDS.get(c) or f"one target per use (1 / (N + 1) = {c:g} of every use)"
+            cells.append(f"{what}: {1 - min(max(0.0, r_c - forced) * revive / count, 1.0):.0%} alive")
+        catch_rows = ("; rows, the share of the boss's uses that reach each minion (the headline: THE USER's 'aims at "
+                      "you, areas catch', each boss skill's own area, R80-8): " + ", ".join(cells))
     mods = [line("Minions deal 1% more Damage", -100.0 * dead, skill=name) for name in names] if dead > 1e-4 else []
     own = sum(number(s.summon.get("limit")) * (number(s.summon.get("reviveBase")) or RESUMMON_SECONDS)
               for s in reviving) / count
@@ -29666,17 +29701,18 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
         k = count * rate / (count - revive * rate) if count > revive * rate else rate  # (the kills before the cap)
         alive12 = 1 - min(max(0.0, count * k / (count + t12 * k) - forced) * t12 / count, 1.0) if k > 0 else 1.0
         slow = f"; with the skills' own {own:.3g} s base: {alive12:.0%} alive"
-    note = {"label": "Your Reviving minions alive (the build kills its own)*", "value": f"{alive:.0%} of the fight",
+    note = {"label": "Your Reviving minions alive (the boss or the build kills them)*", "value": f"{alive:.0%} of the fight",
             "basis": (f"{rate:.3f} of your {count:g} Reviving minions die a second ({how}); each lies dead {revive:.3g} s "
                       f"({revive_how}), so {rate:.3f} x {revive:.3g} / {count:g} = {dead:.0%} of them are dead on "
                       f"average: their damage x{alive:.2f} ({', '.join(names)}){slow}"
                       + (f"; forced revives {forced:.2f}/s bring fallen ones back at once ({'; '.join(forced_parts)}), "
                          f"so {max(0.0, rate - forced):.3f} x {revive:.3g} / {count:g} dead" if forced > 0 else "")
+                      + catch_rows
                       + ". MEDIUM: deaths spread evenly over them; each forced revive taken to find a fallen minion. "
                       "PoB counts them alive all fight (an OVERCOUNT before)"),
-            "play": (f"Without sacrificing your minions they'd all be alive; with it {alive:.0%} are on average. Keep "
-                     "more minions than the build kills, or a revive source, to keep their damage up"),
-            "confidence": "MEDIUM"}
+            "play": (f"{alive:.0%} of your minions are alive on average. Keep more minions than the boss and the build "
+                     "kill, more minion Life and resistances, or a revive source, to keep their damage up"),
+            "confidence": "LOW" if catch_rows else "MEDIUM"}
     return mods, [note]
 
 
@@ -36387,3 +36423,211 @@ def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict]
                       + (f"; per weapon: the {hand} hand's copy" if hand else "") + storm),
             "play": play}
     return mods, [note]
+
+
+# THE BOSS KILLING YOUR MINIONS (MECHB87; MECH124's (1), the manager 1 Dec: "side and main minion rows count ALL minions
+# alive and AT the boss (deaths and range not read): an OVERCOUNT where minions die or stand off: read both from the
+# build and the boss preset"). minion_deaths said "not counted yet: the boss killing your minions" (MECHB40), so every
+# Reviving minion was alive the whole fight. A minion is Killed when a Hit brings its Life to 0 (KeywordPopups
+# MinionDeath), and a pinnacle's hits are sized in boss_hits (each damaging skill's own hit, by type, from the game files).
+# Per minion, from the build and the preset:
+# - its pool: PoB's Life + Energy Shield for the minion (the bridge's useRates minionLife / minionDefence: calcs.defence on
+#   the minion actor, the build's minion lines in), Energy Shield taken first and taking every type alike (Chaos's
+#   double damage to Energy Shield not read: lower);
+# - each boss skill's hit through the minion's mitigation: resistances (PoB's, capped), Armour against that hit's
+#   Physical part (PoB's formula, armour / (armour + 10 x hit), with its base reduction, to its cap), the damage-taken
+#   multipliers PoB's minion modifiers give, evade (attacks; PoB's EvadeChance against the enemy's accuracy) and block
+#   (attacks: BlockChance, spells: SpellBlockChance); every skill of the preset counted once (boss_hits' "mix": no use
+#   rates, LOW), red-flash nukes included (a minion doesn't walk out of them);
+# - a hit at or above the pool kills it at once; smaller hits add up, less the minion's Life regeneration (PoB's
+#   minionLifeRegen) between them;
+# - how often a hit lands where it stands: one damaging skill use every bosses.USE_EVERY s (a combo once; LOW), slowed
+#   by the build's Slows on the boss (PoB's enemySkillTime over the unslowed cadence), x the share of uses that reach it
+#   under THE USER's targeting rule (1 Dec 2026, card "Aims at you, areas catch (Recommended)"; LANE_RULES 'BOSS HITS ON
+#   MINIONS'): the boss's targeting is server-side (no data: research INDEX #18aa / #58, R60-17), so it AIMS AT THE
+#   PLAYER; a single-target hit picks one of the player and the N minions (1 / (N + 1)); an area hit aimed at the
+#   player catches the minion when its area reaches the minion's position (the minion's distance from the player within
+#   the skill's radius).
+#   - Which hits are single-target, and what each area hit covers: each preset skill's own row in
+#     builder/data/boss_skill_areas.json (RESEARCH80 R80-8, from the game's GeometryAttack table keyed by the skill id:
+#     the link HIGH, the decoded shape / size columns MEDIUM, 10 units a metre MEDIUM). melee_strike (Melee without
+#     Area, MEDIUM-LOW) and projectile rows are single-target (1 / (N + 1)); area rows catch the minions their shape
+#     covers: a circle or ring centred on you (THE USER's "aimed at you"; where an area is centred is not readable:
+#     a Nova around the boss is read at you, a GAP), a cone or rectangle from the boss along its aim at you (read as
+#     reaching you; its far end past you not counted). container rows (effect-driven sequences whose hits are the area
+#     rows they trigger, not linked), area_unread and other rows take the mean catch of the preset's area rows (LOW).
+#   - Where the minion stands: a MELEE minion around the boss at its attack range (PoB's attackRange, bridge useRates
+#     minionRange / minionMelee), spread evenly round it (LOW-MEDIUM); a RANGED minion with you (R80-9, MEDIUM-LOW:
+#     ranged Reviving skeletons move as a cluster with the player and shoot from there, MonsterVarieties' 0.8-8 m attack
+#     distance being a range, not a place), spread over MINION_CLUSTER_RADIUS around you (LOW: "a cluster a few metres
+#     across", R80-9); a row puts it at its attack range round the boss. Your distance from the boss: the conditions
+#     resolver's (PoB's enemyDistance, the play-style distance); MINION_STANDOFF 3 m (LOW) only where none is set; a
+#     minion with no attack range read stands at the boss (read as melee).
+#   Rows: never (PoB's: all alive), one target per use (1 / (N + 1) of every use), half of uses, every use, and for a
+#   ranged minion "at its attack range".
+#   On the worst-case pinnacle (no skill list of its own) every real preset is read at its own cadence and the most
+#   deaths taken, as the worst case takes each stat at its worst.
+# Not read (labelled): the minion's walk back to the boss after a revive (a GAP, more time away), boss damage over time
+# and grounds, Temporary minions (their duration count is their own models'; a GAP), Raise Zombie and MINION_OWN_COUNT
+# skills (their own models), areas centred on the boss (read at you), a container's own children (the area mean).
+# Caveats checked (LANE_RULES 'ASSUMPTION CAVEATS'): what the build brings that changes the minions' deaths, by meaning:
+# minion Life / Energy Shield / resistances / Armour / evasion / block / damage taken (every "Minions have ..." line,
+# their supports and the tree's minion nodes reach them through PoB's minion modDB: read), regeneration (read), "cannot
+# die" (Umbilicus Immortalis' MINION_DEATHLESS_STAT: read in minion_deaths), revives and their speed (revive_seconds /
+# forced_revives: read in minion_deaths), Slows on the boss (read), where the minion stands (PoB's attack range /
+# Melee flag, your distance: read). The boss's side: its preset's hits (boss_hits), cadence (bosses.USE_EVERY), each
+# skill's area (boss_skill_areas.json).
+MINION_CATCH = None  # THE USER's rule (aims at you, areas catch); a number (a row) sets the share of uses that reach it
+MINION_CATCH_ROWS = (0.0, 0.5, 1.0)  # (never: PoB's; half of uses; every use; the one-target row is 1 / (N + 1))
+MINION_CATCH_RANGE = "range"  # the row key: a ranged minion at its attack range round the boss (R80-9's other reading)
+MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0: "every use",
+                      MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)"}
+MINION_STANDOFF = 30.0  # 3 m (10 a metre, as attackRange): your distance from the boss where none is set (LOW)
+MINION_CLUSTER_RADIUS = 1.5  # m: the spread of ranged minions round you (LOW: R80-9's "a cluster a few metres across")
+MINION_BOSS_KILLS_STAT = "_minion_boss_kills"  # stats key: {minion skill: (deaths a second per minion, how)}
+_BOSS_AREAS: dict | None = None
+
+
+def boss_skill_areas(preset: str) -> dict:
+    """{skill id: its area row} for boss preset `preset` from builder/data/boss_skill_areas.json ({} for none)."""
+    global _BOSS_AREAS
+    if _BOSS_AREAS is None:
+        import json
+        from pathlib import Path
+        path = Path(__file__).resolve().parent.parent / "data" / "boss_skill_areas.json"
+        _BOSS_AREAS = json.loads(path.read_text(encoding="utf-8"))["presets"]
+    return _BOSS_AREAS.get(preset, {})
+
+
+def _strip_share(half: float, radius: float) -> float:
+    """The share of a disc of `radius` within `half` of a line through its centre."""
+    if radius <= 0 or half >= radius:
+        return 1.0
+    if half <= 0:
+        return 0.0
+    return 2 * (half * math.sqrt(radius * radius - half * half) + radius * radius * math.asin(half / radius)) / (
+        math.pi * radius * radius)
+
+
+def _round_in_circle(apart: float, rng: float, r: float) -> float:
+    """The share of points spread evenly on a circle of `rng` round the boss within `r` of you (`apart` from it)."""
+    if rng <= 0 or apart <= 0:
+        return 1.0 if max(rng, apart) <= r else 0.0
+    x = (apart * apart + rng * rng - r * r) / (2 * apart * rng)
+    return 1.0 if x <= -1 else 0.0 if x >= 1 else math.acos(x) / math.pi
+
+
+def area_catch(area: dict, ranged: bool, apart: float, rng: float, cluster: float = MINION_CLUSTER_RADIUS) -> float:
+    """The share of a skill use (`area`: a boss_skill_areas row of kind "area") that catches a minion: a ranged one
+    spread over `cluster` m round you, a melee one (or `ranged` False) spread round the boss at `rng` m; you `apart` m
+    from the boss (MINION_CATCH's note)."""
+    shape, size = area.get("shape"), number(area.get("size_m"))
+    inner = number(area.get("width_m"))
+    if shape == "circle":
+        return min(1.0, (size / cluster) ** 2) if ranged else _round_in_circle(apart, rng, size)
+    if shape == "ring":
+        if ranged:
+            return max(0.0, min(size, cluster) ** 2 - min(inner, cluster) ** 2) / cluster ** 2
+        return max(0.0, _round_in_circle(apart, rng, size) - _round_in_circle(apart, rng, inner))
+    if shape == "cone":
+        arc = min(number(area.get("arc_deg")), 360.0)
+        if ranged:
+            return 1.0 if arc >= 180 else _strip_share(apart * math.tan(math.radians(arc / 2)), cluster)
+        return 0.0 if rng > size else (1.0 if rng <= 0 else arc / 360)
+    if shape == "rectangle":
+        if ranged:
+            return _strip_share(inner / 2, cluster)
+        if rng > size:
+            return 0.0
+        return 1.0 if rng <= 0 else math.asin(min(1.0, inner / 2 / rng)) / math.pi
+    return 0.0
+
+
+def _minion_hit_taken(defence: dict, kind: str, size: float) -> float:
+    """One part of a boss hit (`kind`, `size` before mitigation) after the minion's resistances / Armour and taken
+    multipliers (MINION_CATCH's note)."""
+    taken = number(defence.get(f"{kind}Taken")) if defence.get(f"{kind}Taken") is not None else 1.0
+    if kind == "Physical":
+        armour = number(defence.get("Armour"))
+        cap = number(defence.get("PhysicalDamageReductionMax")) or 90.0
+        dr = armour / (armour + boss_hits.ARMOUR_RATIO * size) * 100 if armour > 0 and size > 0 else 0.0
+        reduce = min(cap, dr + number(defence.get("BasePhysicalDamageReductionWhenHit")))
+        return size * (1 - max(reduce, 0.0) / 100) * taken
+    return size * (1 - number(defence.get(f"{kind}Resist")) / 100) * taken
+
+
+def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | None, name: str, boss: str | None,
+                      slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
+                      split: float = 0.5) -> tuple[float, str]:
+    """(one minion's deaths a second to the boss's hits, how) for minion skill `name` (see MINION_CATCH's note).
+    `defence`: the bridge's useRates minionDefence; `life` / `regen`: its minionLife / minionLifeRegen; `place`: {"melee",
+    "range"} (useRates minionMelee / minionRange); `boss`: the preset's name; `slow`: the boss's action time over its
+    unslowed cadence (the build's Slows, >= 1); `catch`: None for THE USER's rule, MINION_CATCH_RANGE for the rule with a
+    ranged minion at its attack range, or a row's flat share of uses; `player`: your distance from the boss in metres
+    (None: not read); `split`: 1 / (N + 1), N your Reviving minions."""
+    pool = number(life) + number((defence or {}).get("EnergyShield"))
+    flat = catch if isinstance(catch, (int, float)) else None
+    if pool <= 0 or (flat is not None and flat <= 0):
+        return 0.0, (f"{name}: no Life read for its minion (0)" if pool <= 0 else
+                     f"{name}: no boss use reaches it (never: all alive)")
+    rng = number((place or {}).get("range")) / 10
+    ranged = bool(place) and not (place or {}).get("melee") and rng > 0 and catch != MINION_CATCH_RANGE
+    if player is not None and number(player) > 0:
+        apart, apart_how = number(player), f"you {number(player):g} m from the boss"
+    else:
+        apart, apart_how = MINION_STANDOFF / 10, f"you {MINION_STANDOFF / 10:g} m from the boss (MINION_STANDOFF, LOW)"
+    rng = min(rng, apart) if rng > 0 else 0.0
+    stand = (f"with you, spread {MINION_CLUSTER_RADIUS:g} m round you (a ranged minion, R80-9, MEDIUM-LOW; "
+             f"MINION_CLUSTER_RADIUS LOW)" if ranged else
+             f"round the boss at its {rng:g} m attack range (PoB's)" if rng > 0 else
+             "at the boss (no attack range read)")
+    evade = min(max(number(defence.get("EvadeChance")), 0.0), 100.0) / 100
+    block = min(max(number(defence.get("BlockChance")), 0.0), 100.0) / 100
+    spell_block = min(max(number(defence.get("SpellBlockChance")), 0.0), 100.0) / 100
+    presets = [boss] if boss_hits.skill_hits(boss) else [n for n in bosses.REAL]
+    best, best_how = -1.0, ""
+    for preset in presets:
+        rows = boss_hits.skill_hits(preset)
+        if not rows:
+            continue
+        areas = boss_skill_areas(preset)
+        covers = {r["id"]: area_catch(areas[r["id"]], ranged, apart, rng) for r in rows
+                  if (areas.get(r["id"]) or {}).get("kind") == "area"}
+        mean = sum(covers.values()) / len(covers) if covers else 0.0
+        lethal, chip, reach, kinds = 0.0, 0.0, 0.0, {}
+        for row in rows:
+            hit = sum(_minion_hit_taken(defence, kind, raw * boss_hits.part_factor(kind, origin))
+                      for kind, (raw, origin) in row["hit"].items())
+            land = (1 - evade) * (1 - block) if row.get("kind") == "Attack" else (1 - spell_block)
+            what = (areas.get(row["id"]) or {}).get("kind", "unread")
+            if flat is not None:
+                share = flat
+            elif what in ("melee_strike", "projectile"):
+                share = split
+            else:
+                share = covers.get(row["id"], mean)
+            kinds[what] = kinds.get(what, 0) + 1
+            reach += share
+            if hit >= pool:
+                lethal += land * share
+            else:
+                chip += land * share * hit
+        lethal, chip, reach = lethal / len(rows), chip / len(rows), reach / len(rows)
+        if flat is None:
+            reach_how = (f"{reach:.3f} of uses reach it (THE USER's 'aims at you, areas catch'; {apart_how}; it stands "
+                         f"{stand}; each skill's own area, boss_skill_areas.json R80-8: "
+                         + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
+                         + f"; single-target ones 1 / (N + 1) = {split:.3f}; the area rows' mean catch {mean:.3f})")
+        else:
+            reach_how = f"{flat:g} of uses (a row)"
+        every = bosses.USE_EVERY.get(preset, bosses.USE_EVERY[bosses.DEFAULT]) * max(number(slow), 1.0)
+        rate = lethal / every + max(0.0, chip / every - max(number(regen), 0.0)) / pool
+        if rate > best:
+            best = rate
+            best_how = (f"{name}: {pool:,.0f} Life + Energy Shield; of {preset}'s {len(rows)} damaging skills, a use that "
+                        f"reaches it kills it in one hit at {lethal / reach if reach else 0:.0%} (after its defences: "
+                        f"evade {evade:.0%}, block {block:.0%} / {spell_block:.0%}), the rest chip "
+                        f"{chip / reach if reach else 0:,.0f} a reaching use; one use every {every:.2f} s x {reach_how}: "
+                        f"{rate:.3f} deaths/s"
+                        + ("" if len(presets) == 1 else " (the worst case: the real preset with the most deaths)"))
+    return max(best, 0.0), best_how

@@ -2092,6 +2092,46 @@ def minion_regens(build: Build, found: list[models.Skill], rows: dict | None, li
             for name, life in lives.items()}
 
 
+def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, boss: str | None
+                           ) -> dict[str, tuple[float, str, dict]]:
+    """(MECHB87, MECHB88) {Reviving minion skill: (one of its minions' deaths a second to the boss's hits under THE
+    USER's 'aims at you, areas catch', how, {row's flat share of uses (never / 1 / (N + 1) / half / every), or
+    MINION_CATCH_RANGE (ranged minions at their attack range, MECHB89): that rate})}
+    (models.minion_boss_kills) from each skill's cached useRates row (Assumptions.minion_rows: minionLife,
+    minionLifeRegen, minionDefence, minionMelee / minionRange) and the boss's action time over its unslowed cadence
+    (PoB's enemySkillTime: the build's Slows on the boss). {} with no Reviving minion."""
+    wanted = list(dict.fromkeys(s.name for s in found if s.summon and s.summon.get("persistent")
+                                and not models.number(s.summon.get("duration"))
+                                and s.name != models.RAISE_ZOMBIE and s.name not in models.MINION_OWN_COUNT))
+    if not wanted:
+        return {}
+    from builder.search import bosses
+    name = boss or bosses.DEFAULT
+    every = models.number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
+    slow = max(1.0, every / bosses.defence_hit_every(name)) if every > 0 else 1.0
+    # (the "one target a use" row: the boss's aim split evenly over you and your N Reviving minions, 1 / (N + 1) each)
+    count = sum(models.number(s.summon.get("limit")) for s in found if s.name in wanted and s.group is not None) or         sum(models.number(s.summon.get("limit")) for s in found if s.name in wanted)
+    split = round(1.0 / (1.0 + max(count, 1.0)), 4)
+    # (MECHB88, THE USER's 'aims at you, areas catch') your distance from the boss: PoB's enemyDistance (10 a metre), the
+    # conditions resolver's play-style distance; unset: None (you at MINION_STANDOFF from the boss, LOW)
+    config = build.call("getConfig") or {}
+    config = config.get("input", config) if isinstance(config, dict) else {}
+    player = models.number(config.get("enemyDistance")) / 10 or None
+    out = {}
+    # (MECHB89, R80-9) the "at their attack range" row, shown when any of the minions is ranged (non-Melee)
+    ranged = any((rows.get(s) or {}).get("minionRange") and not (rows.get(s) or {}).get("minionMelee") for s in wanted)
+    for skill in wanted:
+        row = rows.get(skill) or {}
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        args = (row.get("minionDefence") or {}, models.number(row.get("minionLife")),
+                models.number(row.get("minionLifeRegen")), place, skill, name, slow)
+        rate, how = models.minion_boss_kills(*args, player=player, split=split)
+        keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE,) if ranged else ())
+        out[skill] = (rate, how, {c: models.minion_boss_kills(*args, catch=c, player=player, split=split)[0]
+                                  if isinstance(c, str) else models.minion_boss_kills(*args, catch=c)[0] for c in keys})
+    return out
+
+
 def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,
                  texts: list[str], out: dict | None = None) -> tuple[float, str]:
     """(your totems dying a second, how): models.totem_deaths (MECHB39; the shared rate for Soul Mantle and the other
@@ -4639,6 +4679,8 @@ class Assumptions:
         # Life; MECHB68: from the cached rows)
         build.minion_regens = minion_regens(build, found, rows, build.minion_lives)  # (MECHB82: regeneration between
         # Minion Pact's uses)
+        # (MECHB87, MECH124's (1): the boss's hits killing your Reviving minions, models.MINION_CATCH's note)
+        build.minion_boss_kills = minion_boss_kill_rates(build, found, rows, boss)
         # (MECHB12, A25-41: each curse's own duration, PoB's with the build's modifiers, for curse_uses)
         build.curse_durations = {s["name"]: s["curseDuration"] for s in skills if s.get("curseDuration")}
         # (MECH86: each curse's activation delay, PoB's with the build's modifiers, for curse_uses / hexblast_model)
@@ -4669,6 +4711,7 @@ class Assumptions:
                  "_curse_delays": build.curse_delays, "_curse_radii": build.curse_radii,
                  "_curse_level_caps": build.curse_level_caps, "_boss_level": build.curse_boss_level,
                  models.MINION_DEATHLESS_STAT: build.minion_deathless,
+                 models.MINION_BOSS_KILLS_STAT: build.minion_boss_kills,  # (MECHB87)
                  models.FORCED_REVIVES_STAT: forced}
         if any(s.name == models.SACRIFICE for s in found):  # (MECH-B, MECHB19, A27-4: Sacrifice's corpses, the build's own
             # undead Reviving minion deaths, for models.corpse_supply's readers)
@@ -8648,7 +8691,8 @@ class Assumptions:
                     **self.build.call("stats", fields=models.MODEL_FIELDS),
                     "_minion_lives": getattr(self.build, "minion_lives", {}),
                     "_minion_regens": getattr(self.build, "minion_regens", {}),
-                    models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None)})
+                    models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None),
+                    models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None)})  # (MECHB87)
                 if rate <= 0:
                     used.append(f"{name} 0/s ({condition})")
                     continue
@@ -11441,7 +11485,8 @@ class Assumptions:
                     **build.call("stats", fields=models.MODEL_FIELDS), **stats,
                     "_minion_lives": getattr(build, "minion_lives", {}),
                     "_minion_regens": getattr(build, "minion_regens", {}),
-                    models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None)})
+                    models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
+                    models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)})  # (MECHB87)
                 stats = {**stats, models.SACRIFICE_CORPSES_STAT: corpses}
             if models.SACRIFICE in present:
                 value = stats.get(models.SACRIFICE_CORPSES_STAT)
@@ -11471,7 +11516,8 @@ class Assumptions:
             rate, how = models.minion_deaths(found, revive_main, {
                 **build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
                 "_minion_regens": getattr(build, "minion_regens", {}),
-                models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None)})
+                models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
+                models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)})  # (MECHB87)
             out["revived"] = (rate, f"each of your Reviving minions Killed is Revived once its revival ends: {how}"
                               if rate > 0 else how)
         if has(recovery.RAGE_SHIFT):  # (MECHC21: Rage consumed on each shift back to Human form, conditions.rage_held)
@@ -15992,7 +16038,8 @@ class Assumptions:
                  or any(s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found)
                  or granted_pact(build))  # (MECHB82: a granted Dark / Abyssal Pact reads them too)
         names = {s.name for s in found if s.summon and any(m in s.name for m in models.COMMANDS)}
-        names |= reviving if lives else set()
+        names |= reviving  # (MECHB87: every Reviving summon's minion defences, for minion_boss_kill_rates; was only
+        # with `lives`)
         if not names:
             return {}
         groups = build.groups()

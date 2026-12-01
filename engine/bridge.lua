@@ -6669,6 +6669,33 @@ function bridge.useRates(args)
 				if type(env.minion.output.LifeRegenRecovery) == "number" then
 					entry.minionLifeRegen = jsonNumber(env.minion.output.LifeRegenRecovery)
 				end
+				-- (MECHB87, MECH124's (1): models.minion_boss_kills) the minion's defences against the boss's hits, from
+				-- calcs.defence on the minion actor (CalcPerform 3440; useRates skips the EHP estimations, so the
+				-- per-type damage-taken multipliers are summed here as CalcDefence 2276-2289 does): its Energy Shield,
+				-- Armour, resistances, base Physical reduction and cap, evade chance against the enemy's accuracy, block
+				-- chances, and each type's "damage taken when hit" multiplier
+				local mo, mdb = env.minion.output, env.minion.modDB
+				local d = setmetatable({ }, { __jsontype = "object" })
+				for _, field in ipairs({ "EnergyShield", "Armour", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+						"BasePhysicalDamageReductionWhenHit", "PhysicalDamageReductionMax", "EvadeChance", "BlockChance",
+						"SpellBlockChance" }) do
+					if type(mo[field]) == "number" then
+						d[field] = jsonNumber(mo[field])
+					end
+				end
+				if mdb then
+					for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+						local elem = kind == "Fire" or kind == "Cold" or kind == "Lightning"
+						local inc = mdb:Sum("INC", nil, "DamageTaken", kind .. "DamageTaken", "DamageTakenWhenHit",
+							kind .. "DamageTakenWhenHit") + (elem and mdb:Sum("INC", nil, "ElementalDamageTaken",
+							"ElementalDamageTakenWhenHit") or 0)
+						local more = mdb:More(nil, "DamageTaken", kind .. "DamageTaken", "DamageTakenWhenHit",
+							kind .. "DamageTakenWhenHit") * (elem and mdb:More(nil, "ElementalDamageTaken",
+							"ElementalDamageTakenWhenHit") or 1)
+						d[kind .. "Taken"] = jsonNumber(math.max((1 + inc / 100) * more, 0))
+					end
+				end
+				entry.minionDefence = d
 			end
 			-- (MECHB67 / MECHB68, the manager's item 4; probe POE2T9065) the group's minion's Cooldown Recovery for its
 			-- Command skills: every MinionModifier PoB gave it (initMinionModDB, built for the main skill's minion only):

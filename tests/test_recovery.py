@@ -549,7 +549,9 @@ def test_sacrifice_corpses_reach_the_corpse_recovery_line(engine):
     found = [models.Skill.of(s) for s in skills if not s.get("disabled")]
     main = next(s for s in found if s.name == "Detonate Dead")
     own, _ = models.sacrifice_corpses(found, main, {**build.call("stats", fields=models.MODEL_FIELDS),
-                                                    "_minion_lives": getattr(build, "minion_lives", {})})
+                                                    "_minion_lives": getattr(build, "minion_lives", {}),
+                                                    # (MECHB87: the boss's kills share the minions' revival with Sacrifice)
+                                                    models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)})
     # (the wiring this checks: Sacrifice's own figure reaches the line and its note. On this skeleton MECHB19's
     # sacrifice_corpses itself gives 0, "no undead Reviving minions" (POE2T1656): routed to MECH-B)
     assert "Sacrifice" in how and f"Sacrifice {own:.3f} corpses/s" in how, how
