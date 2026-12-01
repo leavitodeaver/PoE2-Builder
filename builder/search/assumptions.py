@@ -1330,6 +1330,59 @@ def fight_moves(build, rolling: float = 0.0) -> tuple[float, dict, float, str]:
     return moves, roll, speed, how
 
 
+def plasma_move_parts(build, walk: float = 0.0) -> dict:
+    """(MECHB86, models.plasma_charge_model) fight_moves' boss moves in their parts, by fight_moves' own rule and preset:
+    "forced" the boss's forced moves a second (boss_hits.red_flash_rate) and "attacks" its other damaging uses a second
+    (before the dodge share), both after the build's hold on it ("thin": on the worst case fight_moves reads the preset
+    unslowed, so the build's own slow of the boss's actions, PoB's enemySkillTime over the boss's base (the Freeze share,
+    Electrocute / Heavy / Light Stun stops and Slows in it: bridge.lua's boss action speed), is applied here; on a named
+    boss fight_moves already has it: 1); "raw" fight_moves' boss total before it; "dodge" boss_hits.ON_YOU_DODGE; "held"
+    the share the build holds the boss in place (Build.boss_held, bosses.held_share); "walk" the walking speed while
+    charging, m/s (`walk`); the preset; every real preset's (name, forced, attacks) unslowed for rows."""
+    from builder.search import boss_hits, bosses
+
+    stats = build.call("stats", fields=["enemySkillTime"])
+    request = getattr(getattr(build, "ctx", None), "request", None)
+    if getattr(request, "boss", None):
+        stats["_boss"] = request.boss
+
+    def of(name: str, seen: dict) -> tuple[float, float]:
+        scored = number(seen.get("enemySkillTime"))
+        slowed = scored / bosses.defence_hit_every(name) if scored > 0 else 1.0
+        every = bosses.USE_EVERY.get(name, 0.0) * slowed
+        return (boss_hits.red_flash_rate({**seen, "_boss": name})[0],
+                (1 - boss_hits.red_use_share(name)) / every if every > 0 else 0.0)
+
+    presets = [(n, *of(n, {**stats, "enemySkillTime": 0})) for n in bosses.REAL if n in bosses.USE_EVERY]
+    name = boss_hits.boss_name(stats)
+    thin, thin_how = 1.0, ""
+    if name == boss_hits._worst() or name not in bosses.USE_EVERY:  # (fight_moves' worst case: the fewest moves)
+        forced, attacks, name = min((f + a * boss_hits.ON_YOU_DODGE, f, a, n) for n, f, a in presets)[1:]
+        scored = number(stats.get("enemySkillTime"))
+        if scored > 0:
+            thin = min(1.0, bosses.defence_hit_every(boss_hits.boss_name(stats)) / scored)
+            thin_how = (f"the boss acts every {scored:.2f} s against its base {bosses.defence_hit_every(boss_hits.boss_name(stats)):.2f} s: "
+                        "your Freeze share, stuns and Slows, PoB's enemySkillTime")
+    else:
+        forced, attacks = of(name, stats)
+    raw = forced + attacks * boss_hits.ON_YOU_DODGE
+    # (the manager 1 Dec 08:35, R78-1) the share of the fight the boss can't ACT (no moves then): the Freeze share and
+    # the Electrocute / Heavy / Light Stun stops the conditions resolver writes for the bridge's boss action speed
+    # (conditions.FREEZE_SHARE_INPUT, bosses.STOP_SHARE_INPUT; a Pin stops its moving, not its attacks: not counted)
+    config = build.call("getConfig") or {}
+    config = config.get("input", config) if isinstance(config, dict) else {}
+    freeze = min(max(number(config.get("mechFreezeShare")), 0.0), 1.0)
+    stops = min(max(number(config.get(bosses.STOP_SHARE_INPUT)), 0.0), 1.0)
+    stopped = 1 - (1 - freeze) * (1 - stops)
+    stopped_how = ", ".join(x for x in (f"Frozen {freeze:.0%}" if freeze else "",
+                                        f"stunned / Electrocuted {stops:.0%}" if stops else "") if x)
+    from builder.search import flasks as _flasks
+    fight = _flasks.fight_length(build, getattr(request, "boss", None))[0]  # (the opening shot's share)
+    return {"forced": forced * thin, "attacks": attacks * thin, "dodge": boss_hits.ON_YOU_DODGE, "raw": raw,
+            "thin": thin, "thin_how": thin_how, "stopped": (stopped, stopped_how), "fight": fight, "walk": walk,
+            "preset": name, "presets": presets}
+
+
 def remnant_reach(texts: list[str], skills: list[dict], name: str, base: float) -> tuple[float, float, str]:
     """(pickup radius in m, reveal radius in m, how) for `name`'s Remnants: `base` x (1 + the build's pickup-range lines
     + the skill's supports' remnant_pickup_range_+%); the 5 m reveal range scaled the same (0.5.0: "applies modifiers to
@@ -6005,15 +6058,25 @@ class Assumptions:
             cr_level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[main.name])["skills"]
                              if x["name"] == main.name), {})
             cr_stats = build.call("stats", fields=["Speed", "HitSpeed"])
+            # (MECHB86) its use rate before a Cooldown's cap (Excise's 8 s on b5c415b25e: PoB's Speed is the Cooldown's)
+            cr_spot = self.skill_spot(main.group, main.name) if main.group is not None else None
+            cr_rate = number(next(iter(build.call("useRates", indices=[cr_spot[0]], actives=[cr_spot[1]])["rates"]),
+                                  {}).get("castRate")) if cr_spot and main.name in models.CHANNEL_CHARGED else 0.0
             cr_mods, cr_notes = models.channel_release_model(  # (no HitSpeed: PoB's DPS uses Speed, MECHB53's probe)
                 main, cr_level, number(cr_stats.get("Speed")),
-                number(cr_stats.get("HitSpeed")) or number(cr_stats.get("Speed")), forbidden)
+                number(cr_stats.get("HitSpeed")) or number(cr_stats.get("Speed")), forbidden, cr_rate)
             hand_mods, hand_notes = hand_mods + cr_mods, hand_notes + cr_notes
             hit_cut(build, cr_mods, main.name)
             if main.name in models.CHANNEL_CHARGED:  # (MECHB85: a charge the fight's moves break, GEM55's A48-3 finding)
-                pc_moves, _, _, pc_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
+                pc_moves, _, pc_run, pc_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
+                pc_walk = models.plasma_walk_speed(  # (its -70% while charging and the build's reducers, R78-1 (b))
+                    pc_run, [e["text"] for e in source_lines],
+                    next((x.get("supportStats") or {} for x in build.call(
+                        "activeSkills", supportStats=list(models.PLASMA_PENALTY_SUPPORTS))["skills"]
+                        if x.get("group") == main.group and x["name"] == main.name), {}))[0]
                 pc_mods, pc_notes = models.plasma_charge_model(main, cr_level, number(cr_stats.get("Speed")), pc_moves,
-                                                               pc_how, forbidden)
+                                                               pc_how, forbidden, plasma_move_parts(build, pc_walk),
+                                                               cr_rate)
                 hand_mods, hand_notes = hand_mods + pc_mods, hand_notes + pc_notes
                 hit_cut(build, pc_mods, main.name)
         if getattr(build, "channelling_share", None) is not None:  # (MECHB53: PoB's "while Channelling" lines)
