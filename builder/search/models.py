@@ -8540,9 +8540,12 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
 # skill's Speed, a side group's useRates rate x the press share the search gave it; a triggered skill at PoB's trigger
 # rate: "used" taken to include triggered uses, MEDIUM). A skill's Elemental type: Fire / Cold / Lightning in its game
 # skill types or its gem tags (Galvanic Shards is tagged Lightning with no Lightning skill type: either taken, MEDIUM).
-# "Of a different Elemental type": different from the supported skill's own type(s) is the headline (the lower reading:
-# its own type never counts); PoB's boxes count every type used, the supported skill's own included: a row (UNVERIFIED
-# which the game means; for RESEARCH). Counted as ElementalDamage MORE on the supported skill (its own line, so PoB's
+# "Of a different Elemental type": GEM54's headline was the lower reading (the supported skill's own type never counts).
+# (GEM56; RESEARCH76 R76-7, research/rising-tempest-types-r76.md, MEDIUM-LOW) the game counts DISTINCT Elemental types
+# used Recently, up to 3 (0.1.0e), and the supported skill, once used, is itself a skill used recently, so its own type
+# counts: the headline is now every type used (PoB's boxes' reading too); the lower reading (the other types only) a
+# row. Elemental Weakness (tagged Fire, Cold and Lightning) counts as all three (R76-7's lean, as GEM54's code; "as
+# one" not a row here: it only lowers a curse build's count). Counted as ElementalDamage MORE on the supported skill (its own line, so PoB's
 # 0-multiplier mapping adds nothing); a skill-named line reaches every copy, so a skill with Rising Tempest in one group
 # and not in another isn't counted (said). Caveats checked: what changes the count is the set of skills the build uses
 # and their rates (all read from the build: its groups, Speed / press, trigger rates); no item, passive or rune line
@@ -8622,20 +8625,20 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
             present[element] = 1 - miss
         other = sum(v for e, v in present.items() if e not in own)
         every = sum(present.values())
-        more = per * other
+        more, lower = per * every, per * other  # (GEM56, R76-7: its own type counts; the other types only, a row)
         notes.append({
             "label": label, "value": f"{more:.3g}% more Elemental Damage on {c.name}", "confidence": "LOW",
             "entry": RISING_TEMPEST_ENTRY,
             "basis": (f"{per:g}% more for each Skill used Recently (4 s) of a different Elemental type: "
                       + (f"{c.name} is {' / '.join(sorted(own))}, so " if own else f"{c.name} has no Elemental type, so ")
-                      + "the other types count, each while a skill of it was used in the last 4 s (your skills at "
-                      f"their own rates: {'; '.join(dict.fromkeys(parts)) or 'none used'}): {other:.2f} types on "
-                      f"average, {more:.3g}% more (MEDIUM: periodic uses, triggered uses counted). PoB's boxes count "
-                      f"every type used, its own included: {every:.2f} types, {per * every:.3g}% (which the game means "
-                      "is UNVERIFIED: the lower reading is the headline). GEM54"),
-            "play": (f"Use skills of the other Elemental types at least once every 4 s beside {c.name}. Without them: "
-                     f"x1.000; with the build's: {more:.3g}% more Elemental Damage on {c.name} (PoB's reading "
-                     f"{per * every:.3g}%).")})
+                      + "each Elemental type counts while a skill of it was used in the last 4 s, its own included "
+                      f"(RESEARCH76 R76-7, MEDIUM-LOW; your skills at their own rates: "
+                      f"{'; '.join(dict.fromkeys(parts)) or 'none used'}): {every:.2f} types on average, {more:.3g}% "
+                      f"more (MEDIUM: periodic uses, triggered uses counted; PoB's boxes read the same). Row: the "
+                      f"other types only (its own never counting): {other:.2f} types, {lower:.3g}%. GEM54 / GEM56"),
+            "play": (f"Use {c.name} and skills of the other Elemental types at least once every 4 s. Without the others: "
+                     f"{per * sum(v for e, v in present.items() if e in own):.3g}%; with the build's: {more:.3g}% more "
+                     f"Elemental Damage on {c.name} (the other types only: {lower:.3g}%).")})
         if more > 0:
             mods.append(raw_mod("ElementalDamage", "MORE", more, c.name, tag=RISING_TEMPEST_ENTRY))
     return mods, notes

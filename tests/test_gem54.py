@@ -112,18 +112,20 @@ def test_rising_tempest_counts_the_other_types_used_recently():
     rows = {2: {"index": 2, "name": "Volcano", "speed": 0.5, "_press": None},
             3: {"index": 3, "name": "Comet", "speed": 0.125, "_press": None}}
     mods, notes = models.rising_tempest_model([spark, volcano, comet], {"Speed": 1.0}, spark, rows)
-    assert mods == [models.raw_mod("ElementalDamage", "MORE", 12 * 1.5, "Volcano", tag=models.RISING_TEMPEST_ENTRY)]
-    # PoB's boxes would count Volcano's own Fire too (2.5 types): a row, not the headline
+    # (GEM56, RESEARCH76 R76-7) Volcano's own Fire counts too: 2.5 types the headline; the other types only (1.5) a row
+    assert mods == [models.raw_mod("ElementalDamage", "MORE", 12 * 2.5, "Volcano", tag=models.RISING_TEMPEST_ENTRY)]
     assert "2.50 types" in notes[0]["basis"] and "1.50 types" in notes[0]["basis"]
     assert {2, 3} <= set(models.gem_stat_side_groups([spark, volcano, comet], spark))
 
 
-def test_rising_tempest_with_nothing_else_used_gives_nothing():
+def test_rising_tempest_with_nothing_else_used_counts_only_its_own_type():
     volcano = Skill("Volcano", 2, attack=True, support_stats={models.RISING_TEMPEST_STAT: 12})
     main = Skill("Volcanic Fissure", 1, attack=True)
     mods, notes = models.rising_tempest_model([main, volcano], {"Speed": 1.0}, main,
                                               {2: {"index": 2, "name": "Volcano", "speed": 0.5, "_press": None}})
-    assert mods == [] and "0% more" in notes[0]["value"]
+    # (GEM56, R76-7) Fire alone (Volcano's own, and the Fire main's): one type, 12%; the other types only: 0% (a row)
+    assert mods == [models.raw_mod("ElementalDamage", "MORE", 12.0, "Volcano", tag=models.RISING_TEMPEST_ENTRY)]
+    assert "0% more" not in notes[0]["value"] and "0.00 types, 0%" in notes[0]["basis"]
 
 
 def test_bhatairs_side_fill_adds_to_the_bar_when_the_others_count_left_it_out():

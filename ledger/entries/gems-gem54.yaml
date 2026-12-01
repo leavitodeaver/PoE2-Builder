@@ -13,8 +13,9 @@
     different Elemental type" (12; KeywordPopups Recently: the past 4 seconds). PoB maps it to ElementalDamage MORE per
     Multiplier:DifferentElementalSkillUsedRecently, set only by three config boxes nobody set. The model counts each
     other Elemental type while a skill of it was used in the last 4 s (min(1, 4 x its uses a second), the build's own
-    rates), as ElementalDamage MORE on the supported skill. Headline: the supported skill's own type never counts (the
-    lower reading); PoB's boxes count every type used (a row): which the game means is UNVERIFIED (checked: game Stats
+    rates), as ElementalDamage MORE on the supported skill. (GEM56, RESEARCH76 R76-7, MEDIUM-LOW) Headline: every type
+    used counts, the supported skill's own included (distinct types, up to 3; PoB's boxes read the same); the other
+    types only (GEM54's headline) a row (checked: game Stats
     ids with different_elemental / tempestuous across Mods, PassiveSkills, GrantedEffectStatSets, SoulCoreStats,
     UtilityFlaskBuffs, GrantedEffectQualityStats: only the support's own stat and two virtual trackers on no source).
   sources: ["builder/search/models.py (rising_tempest_model)",
