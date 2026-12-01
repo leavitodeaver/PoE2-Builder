@@ -1050,6 +1050,12 @@ class Search:
                          f"{number(spirit.get('SpiritUnreserved')):,.0f} of {number(spirit.get('Spirit')):,.0f} Spirit "
                          "left unreserved)")
 
+        self.fit_skill_slots(open_groups)
+
+    def fit_skill_slots(self, open_groups: Callable[[], list[dict]]) -> list[str]:
+        """(fit_seed_limits' last step, SEARCHD7) The pasted groups the skill slots hold; the rest switched off. The
+        names switched off (said in the seed notes)."""
+        build, notes = self.build, self.seed_notes
         # Skill groups over the skill slots: the game has 9 skill slots plus the build's own (RESEARCH56 R56-15:
         # MEDIUM-HIGH for the 9; PoB CalcSetup "SkillSlots" 9, its "too many gem groups" warning); an export lists
         # every group the character has had socketed, so which fit is the player's choice: the one whose removal scores
@@ -1059,13 +1065,18 @@ class Search:
             stats = build.call("stats", fields=[GEM_GROUPS_POB, SKILL_SLOTS])
             return {"groups": int(number(stats.get(GEM_GROUPS_POB))), "slots": int(number(stats.get(SKILL_SLOTS)) or 9)}
 
+        # (SEARCHD7; THE USER 30 Nov 18:35: "an item-granted skill adds a skill slot and then immediately fills that slot
+        # with its skill", net 0) a group the count doesn't charge (an item's own group; a user group led by an item- or
+        # tree-granted meta, once SEARCH51's count is in: LedgerGemGroupsPoB) is never switched off for slots: one whose
+        # removal doesn't lower the count goes back on and is left out of the next tries, and the next-best goes instead
         spare: list[str] = []
+        free: set[int] = set()
         while (count := slot_count())["groups"] > count["slots"]:
             cases, groups = [], []
             for g in open_groups():
                 slot = next((i for i, gem in enumerate(g["gems"], start=1) if gem["enabled"] and not gem["support"]),
                             None)
-                if not g["fromItem"] and slot is not None:
+                if not g["fromItem"] and slot is not None and g["index"] not in free:
                     cases.append({"group": g["index"], "slot": slot, "remove": True})
                     groups.append(g)
             if not cases:
@@ -1073,14 +1084,16 @@ class Search:
             scored = build.gem_deltas(cases, skip_ehp=False)
             best = max(zip(scored, groups), key=lambda pair: pair[0][0])[1]
             build.set_group(index=best["index"], enabled=False)
-            if slot_count()["groups"] >= count["groups"]:  # (PoB's count didn't move: not one of its groups)
+            if slot_count()["groups"] >= count["groups"]:  # (the count didn't move: a group that costs no slot)
                 build.set_group(index=best["index"], enabled=True)
-                break
+                free.add(best["index"])
+                continue
             self.resolve()
             spare.append(best["gems"][0]["name"] if best["gems"] else best["label"])
         if spare:
             notes.append(f"switched off {', '.join(spare)}: the code has more skill groups on than the build has skill "
                          f"slots ({count['slots']}), so the ones that add least by this search's score are off")
+        return spare
 
     def gem_types(self, name: str) -> set[str]:
         return set((self.ctx.gems.get(name) or {}).get("skillTypes") or [])
