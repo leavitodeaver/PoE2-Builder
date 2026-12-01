@@ -1443,8 +1443,9 @@ def config_vars(name: str = DEFAULT) -> dict[str, float]:
     # (MECHC45, the manager's 08:05 from COV46 / COV47's placeholder audit) The boss-hit boxes left to PoB's placeholders
     # on purpose (BOSS_HIT_PLACEHOLDERS; probe POE2T4829, a skeleton against the default boss):
     # - enemyCritChance: PoB 5% (ConfigOptions 1967). Game: a monster attack's stat set has AttackCritChance 0, so it
-    #   takes the monster's own 5% / +30% (RESEARCH2 boss-crit.md: poe2db's Arbiter of Ash monster block, MEDIUM-HIGH);
-    #   spells carry their own SpellCritChance, 5-7% (some 0). Over each preset's non-nuke skills (builder/data/
+    #   takes the monster's own 5% / +30% (MonsterVarieties.AttackCrit, HIGH: RESEARCH81 R81-4, MONSTER_ATTACK_CRIT;
+    #   poe2db's Arbiter of Ash monster block agrees, RESEARCH2 boss-crit.md);
+    #   spells carry their own SpellCritChance, 3-7% (some 0: skill_crit). Over each preset's non-nuke skills (builder/data/
     #   boss_skill_hits.json, game 26650308 GrantedEffectStatSetsPerLevel) the mean is 5.0-5.57% (a spell's 0 read as the
     #   monster's 5%) or 3.16-5.46% (read as 0, UNVERIFIED which). Kept at 5%: at the highest mean (the Raven, 5.57%)
     #   TotalEHP falls 0.17% (951.9 -> 950.3); no use rates weight the skills (LOW for the mix).
@@ -1661,10 +1662,18 @@ def gate_overshoot(gate: Gate, dps_share: float) -> float:
 # 26650308 over every row of builder/data/boss_skill_hits.json (MECHC31's per-skill hits, keyed by GrantedEffects Id):
 # - SKILL_CRIT {crit %: skill ids}: the GrantedEffectStatSetsPerLevel row of the skill's stat sets (main + additional,
 #   its top GemLevel) gives SpellCritChance / AttackCritChance in hundredths of a percent (500 = 5%). Spells read their
-#   SpellCritChance (0: the spell can't crit, HIGH). Attacks read AttackCritChance; 208 attack rows carry 0 there, which
-#   for a monster attack means its own attack crit (the monster's weapon / base, MonsterVarieties: not in the tables
-#   read here): those ids are absent, and skill_crit gives None (UNVERIFIED; PoB's enemyCritChance placeholder 5%,
-#   BOSS_HIT_PLACEHOLDERS, is the stand-in a reader may use, said).
+#   SpellCritChance; the 17 ids at 0 set none of their own (whether such a spell can crit is UNVERIFIED: skill_crit).
+#   Attacks read AttackCritChance; 207 attack ids carry 0 there, "not set" (MECHD10's 208 counted the Trialmaster's
+#   TrialmasterTetherSpike, whose kind the file doesn't hold): those 208 are absent here, and skill_crit reads the
+#   monster's own MONSTER_ATTACK_CRIT.
+# - MONSTER_ATTACK_CRIT {crit %: monsters} (MECHD12; RESEARCH81 R81-4): MonsterVarieties.AttackCrit (game 26650308; a
+#   fraction, 0.05 = 5%) of every monster in boss_skill_hits.json, by its id's last part (two rows share "HandPortal",
+#   both 5%). All 34 are 5%; over the 2,794 varieties it is 5% on 2,678, 5.5-25% on 111 and 0 on 5, so it is read per
+#   monster. MONSTER_CRIT_BONUS: Monster.ot's base_critical_hit_damage_bonus 30 (PoB's monsterConstants the same).
+#   Caveats: no preset monster's own mods or Stats blocks touch crit (R81-4's check of MonsterVarieties' mod columns and
+#   the boss .ot files it exported; the bosses' own Power Charges or buffs weren't searched: UNVERIFIED). Build lines
+#   that change it ("Hits have N% reduced Critical Hit Chance against you", "<enemies> cannot deal Critical Hits", less
+#   extra crit damage taken, evasion) are the reader's: PoB applies them to its own EnemyCritChance / EnemyCritEffect.
 # - PROJECTILE_SKILLS: a stat set carrying base_is_projectile (HIGH: the game's own projectile flag; a projectile's
 #   impact set counts, as its hit is the projectile's). PROJECTILE_TYPE_ONLY: the ActiveSkillTypes list holds Projectile
 #   but no set has base_is_projectile: the generic melee rows (MAS / MAAS / MeleeAtAnimationSpeed*, typed
@@ -1672,6 +1681,19 @@ def gate_overshoot(gate: Gate, dps_share: float) -> float:
 #   projectiles (LOW-MEDIUM: whether a monster's melee row can fire anything is UNVERIFIED; none of these bosses holds a
 #   wand). Caveats: a skill's crit modifiers from the boss's own mods (MonsterUnique*: none touches crit, checked R77's
 #   list) and its level scaling of crit (none in the per-level rows: the top level's figure stands).
+MONSTER_ATTACK_CRIT: dict[float, frozenset[str]] = {
+    5: frozenset((
+        'ArbiterOfDivinityTriangulateClone', 'ArbiterofDivinityBoltClone', 'ArbiterofDivinityOrbitTotem',
+        'ArbiterofDivinity_', 'AtziriBossPhaseOne', 'AtziriBossPhaseTwo______', 'CyclopsSpiderBoss',
+        'DeliriumMinionDisgust', 'DeliriumMinionFury', 'DeliriumMinionMalice', 'DeliriumMinionRage', 'DemonClawBoss',
+        'EshCorpse', 'ExplosiveToad', 'HandPortal', 'HandPortalMega', 'HandSlamLeft', 'ItThatReturned', 'KulemakBoss',
+        'MDRitualWendigoBossFistSlamMothball', 'MDRitualWendigoCorridorMothball', 'Olroth', 'OlrothRelic',
+        'RitualWendigoBoss', 'RitualWendigoDarknessArm', 'SilentSpiresApparition', 'TangmazuBoss', 'TheTrialmaster_',
+        'TulCorpse', 'VaalZealotSacrifice', 'VerisiumWall', 'VoodooKingBoss2MAP', 'VoodooKingBoss3MAP',
+        'VoodooKingDeathEffigy',
+    )),
+}
+MONSTER_CRIT_BONUS = 30.0
 SKILL_CRIT: dict[float, frozenset[str]] = {
     0: frozenset((
         'EDSOlrothGroundSlamAftershockSmall', 'GAVoodooKingDeathEffigyPulse', 'GPSCyclopsSpiderBossRipSlamProj',
@@ -1772,13 +1794,38 @@ PROJECTILE_TYPE_ONLY: frozenset[str] = frozenset((
 ))
 
 
-def skill_crit(skill_id: str) -> tuple[float | None, str]:
-    """(the boss skill's crit chance in %, or None for an attack on the monster's own crit, how): SKILL_CRIT above."""
-    for crit, ids in SKILL_CRIT.items():
-        if skill_id in ids:
-            return crit, f"{crit:g}% (its stat set's crit chance, game 26650308)"
-    return None, ("the monster's own attack crit (its stat set gives none; not in the tables read: UNVERIFIED; PoB's "
-                  f"placeholder {BOSS_HIT_PLACEHOLDERS['enemyCritChance']}%)")
+def monster_attack_crit(monster: str | None) -> float | None:
+    """The monster's own base crit chance in % (MONSTER_ATTACK_CRIT above), None for one not in the table."""
+    return next((crit for crit, ids in MONSTER_ATTACK_CRIT.items() if monster in ids), None)
+
+
+def skill_crit(skill_id: str, monster: str | None = None, kind: str | None = None) -> tuple[float | None, str]:
+    """(the boss skill's crit chance in %, how): its stat set's own (SKILL_CRIT), else its monster's AttackCrit: HIGH for
+    an attack (R81-4), MEDIUM-LOW for a spell whose stat set gives 0 and for a skill of no read kind (no source says a
+    monster spell reads AttackCrit; the other reading, 0, is in the text). `monster` / `kind` are its boss_skill_hits
+    row's; without them, those of the rows that hold the id (None when they disagree or there are none)."""
+    own = next((crit for crit, ids in SKILL_CRIT.items() if skill_id in ids), None)
+    if own:
+        return own, f"{own:g}% (its stat set's crit chance, game 26650308)"
+    rows = _crit_rows(skill_id)
+    kinds = {kind} if kind else {r.get("kind") for r in rows}
+    monsters = {monster} if monster else {r.get("monster") for r in rows}
+    bases = {monster_attack_crit(m) for m in monsters}
+    base = bases.pop() if len(bases) == 1 else None
+    if base is None:
+        return None, ("the monster's own attack crit, but no one monster with a read AttackCrit (UNVERIFIED; PoB's "
+                      f"placeholder {BOSS_HIT_PLACEHOLDERS['enemyCritChance']}%)")
+    if kinds == {"Attack"}:
+        return base, f"{base:g}% (the monster's own AttackCrit, its stat set gives none: R81-4, HIGH)"
+    return base, (f"{base:g}% (the monster's own AttackCrit: its stat set gives none and it isn't read as an attack, "
+                  "MEDIUM-LOW; 0% if a spell without its own crit can't crit)")
+
+
+def _crit_rows(skill_id: str) -> list[dict]:
+    """Every boss_skill_hits row with the skill, over every boss the file holds."""
+    from builder.search import boss_hits
+    boss_hits.skill_hits()  # (loads the file)
+    return [r for rows in boss_hits._SKILL_HITS.values() for r in rows if r["id"] == skill_id]
 
 
 def skill_is_projectile(skill_id: str) -> tuple[bool, str]:
@@ -1791,13 +1838,14 @@ def skill_is_projectile(skill_id: str) -> tuple[bool, str]:
 
 
 def skill_defence_fields(name: str | None = None) -> list[dict]:
-    """[{id, kind, crit, crit_how, projectile, projectile_how}] for each of the preset's damaging skills (boss_hits'
+    """[{id, monster, kind, crit, crit_how, crit_bonus, projectile, projectile_how}] for each of the preset's damaging skills (boss_hits'
     skill_hits rows, MECHC31), for MECH-C's Blade Catcher / Projectile Bulwark readers."""
     from builder.search import boss_hits
     out = []
     for row in boss_hits.skill_hits(name):
-        crit, crit_how = skill_crit(row["id"])
+        crit, crit_how = skill_crit(row["id"], row.get("monster"), row.get("kind"))
         projectile, projectile_how = skill_is_projectile(row["id"])
-        out.append({"id": row["id"], "kind": row.get("kind"), "crit": crit, "crit_how": crit_how,
-                    "projectile": projectile, "projectile_how": projectile_how})
+        out.append({"id": row["id"], "monster": row.get("monster"), "kind": row.get("kind"), "crit": crit,
+                    "crit_how": crit_how, "crit_bonus": MONSTER_CRIT_BONUS, "projectile": projectile,
+                    "projectile_how": projectile_how})
     return out

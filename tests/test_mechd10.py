@@ -136,7 +136,7 @@ def test_stun_duration_lines_lengthen_the_bosss_light_stuns():
 
 def test_boss_skills_carry_their_crit_chance_and_projectile_flag():
     assert bosses.skill_crit("GSDemonClawBossFireballImpact")[0] == 5
-    assert bosses.skill_crit("EAADemonClawBossChasmShenanigans")[0] is None  # (an attack on the monster's own crit)
+    assert bosses.skill_crit("EAADemonClawBossChasmShenanigans")[0] == 5  # (the monster's own AttackCrit: R81-4)
     assert bosses.skill_is_projectile("MPSDemonClawBossFireball")[0]
     assert not bosses.skill_is_projectile("MASDemonClawBossDoubleSlash")[0]  # (typed Projectile only: a melee row)
     rows = bosses.skill_defence_fields("Arbiter of Ash")
