@@ -35866,3 +35866,56 @@ def lifelong_friend(found: list[Skill], texts: list[str], raw: list[dict]) -> tu
                             "a MORE such as Sacrifice's is in it); it counts only where your Companions die (your own "
                             "sacrifices, models.minion_deaths; the boss killing them isn't modelled); a minion from a "
                             "source that isn't a skill isn't seen (UNVERIFIED)")}]
+
+
+# Plasma Blast's charge broken by the fight's moves (MECHB85; GEM55's A48-3 finding, the manager 1 Dec 02:35: a possible
+# OVERCOUNT). "Channel to charge an unstable bolt ... cannot be fired at all unless fully charged" (ActiveSkills
+# plasma_blast, game files 26650308). PoB times a shot as its whole charge (the attack time with its +2 s) and counts
+# every one, and channel_release_model adds the fire animation (its end, e x the charge). But the fight makes you move
+# (assumptions.fight_moves: the boss's forced moves + 2 in 3 of its other damaging uses (THE USER's dodge rate), or the
+# build's own dodge rolls where more; read from the boss preset), and a move is a dodge roll, which ends a channel
+# (THE USER's ruling, kept as the headline by RESEARCH77 R77-3, LOW for the walk): the charge so far is lost. Moves taken
+# as random (Poisson at rate m, MEDIUM-LOW): a charge of T s completes after (e^(mT) - 1) / m s of charging on average,
+# then the shot fires (e x T). So a shot takes (e^(mT) - 1) / m + e T, not T + e T: x (1 + e) T / ((e^(mT) - 1) / m + e T)
+# on top of channel_release_model's (the same factor cuts its hits for the ailment readers). The roll's own time is the
+# fight-moves model's, not counted again here. Rows: every move walked while charging (R77-3's row: Plasma Blast's stat
+# set has can_perform_skill_while_moving, -70% speed; a walk clears only markers within ~1 s): x1, PoB's; moves at a
+# fixed gap (no randomness): a charge longer than the gap never completes. Not read (GAPS, said in the note): the boss
+# idle while Frozen / Heavy Stunned (fewer moves: an undercount here), your own Heavy Stuns (more breaks: an overcount),
+# side Plasma Blast copies (only a main one is cut), a totem's or a trigger's casts (not cut: they don't channel).
+PLASMA_CHARGE_ENTRY = "model-mechb85-plasma-charge-moves"
+
+
+def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, moves: float, moves_how: str,
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MECHB85, above) A main Plasma Blast's charges lost to the fight's moves: `speed` PoB's Speed (1 / the charge),
+    `moves` the fight's moves a second (assumptions.fight_moves), `moves_how` its words."""
+    if (main is None or main.name not in CHANNEL_CHARGED or main.triggered or main.by_totem
+            or PLASMA_CHARGE_ENTRY in forbidden or speed <= 0):
+        return [], []
+    charge = 1 / speed
+    mult = number(level_stats.get(CHANNEL_END_MULT_STAT)) / 10000 or 1.0
+    end = number(level_stats.get(CHANNEL_END_STAT)) / 100 * mult
+    label = f"{main.name}: charges lost to the fight's moves*"
+    if moves <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM-LOW", "entry": PLASMA_CHARGE_ENTRY,
+                     "basis": f"the fight gives no moves ({moves_how}): every {charge:.2f} s charge completes"}]
+    charging = math.expm1(min(moves * charge, 50.0)) / moves
+    factor = (1 + end) * charge / (charging + end * charge)
+    gap = 1 / moves
+    mod = raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=PLASMA_CHARGE_ENTRY)
+    mod["hit_cut"] = factor
+    return [mod], [{
+        "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": PLASMA_CHARGE_ENTRY,
+        "basis": (f"a shot needs a full {charge:.2f} s charge (PoB's attack time with its +2 s; it 'cannot be fired at all "
+                  f"unless fully charged'), and each move ends it (a dodge roll ends a channel: THE USER's ruling, "
+                  f"R77-3): {moves_how}, one every {gap:.2f} s. Taken at random, a charge completes after "
+                  f"{charging:.2f} s of charging on average ((e^(mT) - 1) / m), then fires ({end:.0%} of the charge): "
+                  f"x{factor:.3f} of PoB's shots. Rows: every move walked while charging (it can move while charging, "
+                  f"at -70% speed; a walk clears only markers within ~1 s, R77-3 LOW): x1.000; moves at a fixed "
+                  f"{gap:.2f} s gap: " + ("x0 (the charge never fits)" if charge > gap else
+                                           f"x{min(1.0, math.floor(gap / ((1 + end) * charge)) * (1 + end) * charge / gap):.3f}")
+                  + ". Not read: the boss idle while Frozen / Heavy Stunned (fewer moves), your own Heavy Stuns (more "
+                  "breaks), side Plasma Blast copies"),
+        "play": (f"Charge {main.name} right after you dodge, so the charge fits between the boss's moves; a faster "
+                 "charge (Attack Speed) loses far fewer shots.")}]

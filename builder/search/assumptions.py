@@ -6010,6 +6010,12 @@ class Assumptions:
                 number(cr_stats.get("HitSpeed")) or number(cr_stats.get("Speed")), forbidden)
             hand_mods, hand_notes = hand_mods + cr_mods, hand_notes + cr_notes
             hit_cut(build, cr_mods, main.name)
+            if main.name in models.CHANNEL_CHARGED:  # (MECHB85: a charge the fight's moves break, GEM55's A48-3 finding)
+                pc_moves, _, _, pc_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
+                pc_mods, pc_notes = models.plasma_charge_model(main, cr_level, number(cr_stats.get("Speed")), pc_moves,
+                                                               pc_how, forbidden)
+                hand_mods, hand_notes = hand_mods + pc_mods, hand_notes + pc_notes
+                hit_cut(build, pc_mods, main.name)
         if getattr(build, "channelling_share", None) is not None:  # (MECHB53: PoB's "while Channelling" lines)
             ch_share, ch_how = build.channelling_share
             ch_types = set(skill_types_of(build.ctx, main.name)) if main is not None else set()  # (SEARCH40: skill_types)
