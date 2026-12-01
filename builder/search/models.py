@@ -20103,11 +20103,18 @@ def rod_model(skills: list[Skill], stats: dict, main: Skill | None) -> tuple[lis
 #   crossbow skills' projectiles are counted by crossbow_sequence_model; Oil Barrage's by oil_barrage_volley_model.)
 # "While moving": a skill usable while moving (skill type UsableWhileMoving) fired while walking, a way to play the build,
 # said in the guide, unless the build stands still (its stationary lines, the Standing still box); other skills: none.
-# Ice Fragments is a shotgun skill by its own stat set (IceFragmentsPlayer: projectiles_can_shotgun), so it stays for
-# tornado_copy_model; Run and Gun never applies to it (run_and_gun_model needs UsableWhileMoving, which it lacks). The
+# Ice Fragments' own stat set says shotgun (IceFragmentsPlayer: projectiles_can_shotgun), but its keyword's one hit a group
+# is taken (MECHB83, below); Run and Gun never applies to it (run_and_gun_model needs UsableWhileMoving, which it lacks). The
 # one other player stat set with projectiles_can_shotgun, ComboKnifeThrowPlayer, is "[DNT-UNUSED] Combo Knife Throw"
 # (checked: GrantedEffectStatSets / ActiveSkills, build 26476662; second source UNVERIFIED), so it isn't listed.
-SHOTGUN_SKILLS = frozenset({"Galvanic Shards", "Fragmentation Rounds", "Incendiary Shot", "Permafrost Bolts", "Ice Fragments"})
+# (MECHB83; RESEARCH74 R74-7, HIGH: an OVERCOUNT guard) "Ice Fragments" is no longer listed. The game's data disagree with
+# each other: IceFragmentsPlayer (Shred's, and the "Ice Fragments" gem entry) carries projectiles_can_shotgun, but the
+# keyword says "If a Skill creates multiple Ice Fragments at the same time, only one of them can damage a single enemy"
+# (KeywordPopups IceFragment, game 26650308) and 0.4.0 "Ice Fragments ... are now only able to hit each enemy once per
+# group of Fragments created". The keyword and the newer patch note are taken (both readings written here; RESEARCH asked).
+# The name is shared by every fragment skill (Escape Shot's, Ice-Tipped Arrows', Fragments of the Past's), all one hit a
+# group on the boss.
+SHOTGUN_SKILLS = frozenset({"Galvanic Shards", "Fragmentation Rounds", "Incendiary Shot", "Permafrost Bolts"})
 SEQUENCE_SKILLS = frozenset({"Crossbow Shot", "Explosive Shot", "High Velocity Rounds", "Glacial Bolt", "Rapid Shot",
                              "Armour Piercing Rounds", "Ice Shards", "Shockburst Rounds", "Oil Barrage", "Requiem"})
 # (MECHB44, the manager 04:15-04:40; RESEARCH35 R35-15, projectile-group-rule-scope.md) KeywordPopups 74 caps only
@@ -21167,6 +21174,67 @@ VOLCANO_ERUPTION = 2.0  # "Initial eruption Triggers Ice Fragments with 2 additi
 VOLCANO_DURATION = 8.0  # s: base_skill_effect_duration 8000, where the row has none
 SALVO_FRAGMENT_ENTRY = "model-mechb83-salvo-fragments"
 SALVO_UNCOUNTED = {"Shred": "its Ice Fragments need a Frozen boss", "Frozen Spite": "its need kills of Frozen enemies"}
+# (MECHB83, item 2: R74-7 / R74-10, an OVERCOUNT where the maker is pressed slower than PoB's own rate for its fragments)
+# A maker's "Ice Fragments" child: PoB's Full DPS scores it at the child's OWN use rate (Escape Shot's at 1.2 uses a
+# second while Escape Shot is pressed 0.25 a second: probes POE2T0661 / 0662), as if it were used at will. The game: one
+# group of fragments a maker's use (Escape Shot's arrow), or one a volcano trigger (Fragments of the Past: every 0.5 s for
+# its duration, plus the eruption's), and "If a Skill creates multiple Ice Fragments at the same time, only one of them
+# can damage a single enemy" (KeywordPopups IceFragment; 0.4.0): ONE fragment hit a group on the boss. So the child's
+# entry is held to its maker's real uses x its groups a use x the share of groups that reach the boss, over PoB's rate
+# (fragment_child_keep). Reach: at least one of the group's fragments lands within its explosion (the child set's
+# AreaOfEffectRadius) + the boss's hit radius of the boss: 1 - (1 - share)^fragments, share = fragment_area_share from
+# where they're made (Escape Shot: the build's fight distance, its arrow landing where you leapt from; the volcano: under
+# the boss, R74-10's headline reach 1.0, its 0.85 a row). They detonate on their 2.5 s timer (x Short / Long Fuse); an
+# early detonation (Freezing Salvo's Repeats, Cross Slash, Vruun's Aftermath on a Warcry, and possibly any Detonator
+# skill: R75-3, UNVERIFIED) only moves that hit earlier, never adds one (R75-5). Where the real groups a second exceed
+# PoB's rate the entry is kept at PoB's (an UNDERCOUNT there, named in the note: not added).
+FRAGMENT_GROUPS = {ESCAPE_SHOT: "one group a use (its arrow's impact)",
+                   FRAGMENTS_OF_THE_PAST: "one group a volcano trigger (every 0.5 s for its duration) + the eruption's"}
+# (MECHB84; RESEARCH76 R76-4, research/ice-fragment-landing-r76.md) The reach is worked out from the geometry, never R74-10's
+# flat 1.0 / 0.85: a fragment reaches the boss when it lands within its explosion (the child set's AreaOfEffectRadius) +
+# the boss's hit radius + its auto-aim pull of the boss. The spread: headline even over the DISTANCE (more near the
+# centre; LOW-MEDIUM), row even over the AREA. ice_fragment_auto_aim_radius 2 (Escape Shot's and Fragments of the
+# Past's fragment sets; not Ice-Tipped Arrows'): headline 0.2 m (the game's usual 0.1 m unit: no real pull), row 2 m
+# (whole metres); both UNVERIFIED. Escape Shot's arrow lands where you leapt FROM (its text: "enemies around the location
+# from which you escaped"; projectile_distance_override 20, projectiles_fire_at_ground; 0.3.0's 6 m leap; a clip agrees:
+# MEDIUM-HIGH): its fragments and its own arrow's impact are made at your fight distance from the boss.
+FRAGMENT_AUTO_AIM = 0.2  # m: ice_fragment_auto_aim_radius 2 in the 0.1 m unit (headline, UNVERIFIED)
+FRAGMENT_AUTO_AIM_ROW = 2.0  # m: the same 2 read as whole metres (row, UNVERIFIED)
+ESCAPE_ARROW_RADIUS = 2.4  # m: EscapeShotPlayer's impact radius 24, where its set gives none
+
+
+def fragment_child_keep(uses: float, groups: float, reach: float, child_speed: float) -> tuple[float, float]:
+    """(the share of PoB's child entry kept, at most 1; the real fragment hits a second) for a maker used `uses` times a
+    second making `groups` fragment groups a use, `reach` of them hitting the boss once, against PoB's `child_speed`."""
+    hits = max(0.0, uses) * max(0.0, groups) * max(0.0, min(1.0, reach))
+    if child_speed <= 0:
+        return 1.0, hits
+    return min(1.0, hits / child_speed), hits
+
+
+def fragment_reach(fragments: float, radius: float, offset: float, by_area: bool = False) -> float:
+    """The share of a fragment group with at least one of its `fragments` landing within `radius` metres of the boss,
+    made `offset` metres from it (fragment_area_share, even over the distance or `by_area`; independent landings:
+    MEDIUM-LOW)."""
+    if fragments <= 0:
+        return 0.0
+    share = fragment_area_share(radius, by_area, offset)
+    return 1 - (1 - share) ** fragments
+
+
+def volcano_reach(each: float, triggers: float, radius: float, by_area: bool = False) -> float:
+    """(MECHB84, R76-4) The share of Fragments of the Past's groups that reach the boss, the volcano under it: `triggers`
+    groups of `each` fragments (one every 0.5 s) and the eruption's one group of `each` + 2, weighted by count."""
+    if triggers + 1 <= 0:
+        return 0.0
+    return (triggers * fragment_reach(each, radius, 0.0, by_area)
+            + fragment_reach(each + VOLCANO_ERUPTION, radius, 0.0, by_area)) / (triggers + 1)
+
+
+def escape_arrow_hits(offset: float, impact: float, edge: float) -> bool:
+    """(MECHB84, R76-4) Escape Shot's own arrow lands where you leapt from, `offset` metres from the boss's centre: its
+    impact (`impact` m) reaches the boss's `edge` m hit radius, or not."""
+    return offset <= max(impact, 0.0) + max(edge, 0.0)
 
 
 def salvo_seal_inputs(level: dict, texts: list[str]) -> tuple[float, float, float]:

@@ -14413,6 +14413,93 @@ class Assumptions:
         for name in cuts:
             self.build.objective.entry_scales[name] = models.entry_cut_scale(entries, name, tally[name])
 
+    def fight_metres(self) -> tuple[float, str]:
+        """(MECHB84, R76-4) (metres from the boss the build fights at, how): PoB's enemyDistance (the conditions' choice,
+        tenths of a metre), else the main skill's natural distance (conditions.natural_distance)."""
+        build = self.build
+        given = number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+        if given > 0:
+            return given, f"your {given:g} m fight distance (PoB's enemyDistance, the conditions' choice)"
+        main = build.main_group() or {}
+        skills = main.get("skills") or []
+        at = min(max(int(number(main.get("mainActiveSkill")) or 1), 1), len(skills)) if skills else 0
+        name = str(skills[at - 1]["name"]) if at else ""
+        metres = natural_distance(set(skill_types_of(build.ctx, name)) if name else set(), name)
+        return metres, f"your {metres:g} m natural distance for {name or 'the main skill'} (no distance set)"
+
+    def fragment_child_cut(self, group: dict, parent: str, scales: dict, cuts: dict, parts: list[str]) -> None:
+        """(MECHB83, item 2; models.fragment_child_keep) A pressed Escape Shot's / Fragments of the Past's "Ice
+        Fragments" child in Full DPS: its entry held to the maker's real uses (its useRates speed x its press scale;
+        PoB's speed when it has none: the main skill or a group pressed at PoB's rate) x its groups a use x the share
+        that reach the boss, one fragment hit a group; into `cuts` / `parts` (child_entry_cuts' tally)."""
+        from builder.search import bosses
+
+        build = self.build
+        position = next((n for n, x in enumerate(group["skills"], 1) if x["name"] == models.ICE_TIPPED_FRAGMENT
+                         and not x.get("disabled")), 0)
+        if not position:
+            return
+        child = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), {})
+        dps, speed = number(child.get("TotalDPS")), number(child.get("speed"))
+        if dps <= 0 or speed <= 0:
+            return
+        maker = next(iter(build.call("useRates", indices=[group["index"]], actives=[1])["rates"]), {})
+        press = number(scales[parent]) if parent in scales else 1.0
+        uses = number(maker.get("speed")) * press
+        sets = build.call("setRates", index=group["index"], active=position).get("sets") or []
+        got = next((s for s in sets if s.get("label") == models.ICE_TIPPED_FRAGMENT), sets[0] if sets else {})
+        fragments = number(got.get("ProjectileCount")) or models.SALVO_MAKER_EACH.get(parent, 1.0)
+        explosion = number(got.get("AreaOfEffectRadius")) / 10
+        edge = bosses.hit_radius({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
+                                  or bosses.DEFAULT})[0]
+        # (MECHB84, R76-4) the reach from the geometry: explosion + the boss's hit radius + the auto-aim pull (headline
+        # 0.2 m; rows: 2 m, and the spread even over the area); see models.FRAGMENT_AUTO_AIM
+        radius = explosion + edge + models.FRAGMENT_AUTO_AIM
+        wide = explosion + edge + models.FRAGMENT_AUTO_AIM_ROW
+        if parent == models.ESCAPE_SHOT:
+            groups = 1.0
+            offset, where = self.fight_metres()
+            reach = models.fragment_reach(fragments, radius, offset)
+            rows = {"even over the area": models.fragment_reach(fragments, radius, offset, True),
+                    f"a {models.FRAGMENT_AUTO_AIM_ROW:g} m pull": models.fragment_reach(fragments, wide, offset),
+                    "leapt from beside the boss": models.fragment_reach(fragments, radius, 0.0)}
+            row = f"made at {where}: its arrow lands where you leapt from (R76-4, MEDIUM-HIGH)"
+            # its own arrow lands there too: its impact must reach the boss (an OVERCOUNT where it can't)
+            sets1 = build.call("setRates", index=group["index"], active=1).get("sets") or []
+            impact = max((number(s.get("AreaOfEffectRadius")) for s in sets1), default=0.0) / 10 \
+                or models.ESCAPE_ARROW_RADIUS
+            own = number(maker.get("TotalDPS"))
+            if own > 0 and not models.escape_arrow_hits(offset, impact, edge):
+                cuts[parent] = cuts.get(parent, 0.0) + own
+                parts.append(f"{parent}'s own arrow: PoB's {own:,.1f} DPS x 0% (it lands where you leapt from, at "
+                             f"{where}: its {impact:g} m impact + the boss's {edge:g} m don't reach; R76-4, MEDIUM-HIGH. "
+                             f"Row: used as you leap away from beside the boss, PoB's whole)")
+        else:
+            duration = number(maker.get("duration")) or models.VOLCANO_DURATION
+            triggers = duration / models.VOLCANO_EVERY
+            groups = triggers + 1
+            reach = models.volcano_reach(fragments, triggers, radius)
+            rows = {"even over the area": models.volcano_reach(fragments, triggers, radius, True),
+                    f"a {models.FRAGMENT_AUTO_AIM_ROW:g} m pull": models.volcano_reach(fragments, triggers, wide)}
+            row = (f"the volcano under the boss, {fragments:g} a trigger and {fragments + models.VOLCANO_ERUPTION:g} on "
+                   "the eruption (R76-4, replacing R74-10's flat 1.0 / 0.85)")
+        keep, hits = models.fragment_child_keep(uses, groups, reach, speed)
+        row += ("; reach rows (spread even over the distance and a 0.2 m pull are the headline, UNVERIFIED): "
+                + ", ".join(f"{k} {v:.0%}" for k, v in rows.items()))
+        # (for projectile_attack_hits: this group's fragment hits a second on the boss, a round behind)
+        build.fragment_hits = {**(getattr(build, "fragment_hits", None) or {}), group["index"]: hits}
+        if keep < 1:
+            cuts[models.ICE_TIPPED_FRAGMENT] = cuts.get(models.ICE_TIPPED_FRAGMENT, 0.0) + dps * (1 - keep)
+        parts.append(f"{models.ICE_TIPPED_FRAGMENT} from {parent}: PoB's {dps:,.1f} DPS at {speed:.3g} uses/s x {keep:.0%}: "
+                     f"{parent} {uses:.3g} uses/s ({'its press scale ' + format(press, '.3g') if parent in scales else 'PoB rate'}) "
+                     f"x {groups:g} group(s) ({models.FRAGMENT_GROUPS[parent]}) x {reach:.0%} reaching the boss "
+                     f"({fragments:g} fragments, {explosion:g} m explosions + its {edge:g} m + "
+                     f"{models.FRAGMENT_AUTO_AIM:g} m pull, {row}) = {hits:.3g} "
+                     "fragment hits a second, one a group (KeywordPopups IceFragment; 0.4.0)"
+                     + ("" if keep < 1 else ": more than PoB's rate, kept at PoB's (an UNDERCOUNT, not added)")
+                     + "; on their 2.5 s timer x Short / Long Fuse (an early detonation by Freezing Salvo, Cross Slash, "
+                       "Vruun's Aftermath or possibly any Detonator, R75-3 UNVERIFIED, moves the hit earlier, adds none)")
+
     def child_entry_cuts(self) -> list[dict]:
         """(MECHB45; GEM26's routing, an OVERCOUNT) A Full DPS group's other active skills (the ones its gem grants and
         triggers: Fragments of the Past's and Escape Shot's Ice Fragments) score at PoB's own rate whatever the press
@@ -14443,6 +14530,9 @@ class Assumptions:
                 keep, why = 0.0, f"{parent} isn't used (press scale 0)"
             elif parent in ward and parent not in ("_share", "WardRecoveryPerSecond") and share < 1:
                 keep, why = share, f"{parent} is used {share:.0%} as often as planned (Runic Ward pays for that)"
+            elif parent in models.FRAGMENT_GROUPS:  # (MECHB83, item 2: its fragments at its real uses, one hit a group)
+                self.fragment_child_cut(group, parent, scales, cuts, parts)
+                continue
             else:
                 if parent in scales and number(scales[parent]) < 1:
                     partial.append(parent)
@@ -14593,8 +14683,8 @@ class Assumptions:
             return max((number(s.get("ProjectileCount")) for s in sets), default=0.0) or default
 
         # (Escape Shot's arrow lands where the player leapt from: the build's fight distance from the boss, PoB's
-        # enemyDistance in tenths of a metre; none set: at the boss)
-        apart = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 if here else 0.0
+        # enemyDistance in tenths of a metre; none set: the main skill's natural distance, MECHB84 / R76-4)
+        apart = self.fight_metres()[0] if here else 0.0
         makers = []
         for group in here:
             names = {x["name"] for x in group.get("skills") or []} | {x["name"] for x in group.get("gems") or []}
@@ -15895,6 +15985,11 @@ class Assumptions:
                     if not g.get("fullDPS"):
                         continue
                     uses = number(row.get("speed"))
+                    # (MECHB83, item 2) an Escape Shot / Fragments of the Past group's Ice Fragments at their real hits a
+                    # second (fragment_child_cut's, a round behind; one a group), not PoB's own rate for the child
+                    real = (getattr(build, "fragment_hits", None) or {}).get(g["index"])
+                    if name == models.ICE_TIPPED_FRAGMENT and real is not None:
+                        uses = min(uses, number(real))
                 elif position == (g.get("mainActiveSkill") or 1) and pressed_group(g, ctx.gems,
                                                                                     getattr(ctx, "all_gems", None)):
                     uses = number(row.get("speed")) * number(scales.get(name, 1.0))
