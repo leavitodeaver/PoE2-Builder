@@ -458,3 +458,27 @@ def test_press_model_reads_the_fight():
     assert real["Debuff"] == pytest.approx(steady["Debuff"])
     assert real["Main"] == pytest.approx(1 - 0.25 * 2.75 * 0.5)
     assert any("ready at the fight's start" in n["basis"] for n in notes)
+
+
+def test_bank_gap_reads_banks_arrival_gaps(monkeypatch):
+    # (RAMP3, item 4) BANK2's bank.arrival_gaps(stats) -> Gap(load, walk, who, how) once bank.py is in the folder
+    import sys
+    import types
+    from collections import namedtuple
+
+    Gap = namedtuple("Gap", "load walk who how")
+    fake = types.ModuleType("builder.search.bank")
+    table = {"The King in the Mists": (Gap(5.0, 2.0, "The King in the Mists", "k"),),
+             "Olroth, Origin of the Fall": (Gap(5.0, 0.0, "Olroth, Origin of the Fall", "paced"),)}
+    every = (Gap(5.0, 2.0, "K", "k"), Gap(5.0, 44.0, "R", "r"))
+    fake.arrival_gaps = lambda stats: table.get(stats["_boss"], every)
+    fake.gap_text = lambda g: f"{g.who} {g.load:g}+{g.walk:g}"
+    monkeypatch.setitem(sys.modules, "builder.search.bank", fake)
+    import builder.search as pkg
+    monkeypatch.setattr(pkg, "bank", fake, raising=False)
+    assert fr.build_gap("The King in the Mists")[0] == 2.0
+    assert fr.carry_gap("The King in the Mists")[0] == 7.0
+    assert fr.build_gap("Pinnacle worst case")[0] == 2.0 and "SHORTEST" in fr.build_gap("Pinnacle worst case")[1]
+    assert fr.carry_gap("Pinnacle worst case")[0] == 49.0 and "LONGEST" in fr.carry_gap("Pinnacle worst case")[1]
+    assert fr.build_gap("Olroth, Origin of the Fall")[0] == math.inf  # (player-paced: this table's)
+    assert fr.carry_gap("Olroth, Origin of the Fall")[0] == 5.0

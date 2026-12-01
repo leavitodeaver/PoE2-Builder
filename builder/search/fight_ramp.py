@@ -410,18 +410,45 @@ def boss_name(build) -> str:
 
 
 def _bank_gap(name: str, kind: str):
-    try:  # (BANK1's per-preset field, once it lands: it wins)
+    """(seconds, why) from BANK's per-preset gaps once bank.py is in the folder, else None (this table). (RAMP3) BANK2's
+    bank.arrival_gaps(stats) -> (Gap(load, walk, who, how), ...) (branch bank1, bca64fae: the scored preset's own, or
+    every real preset's for the worst case): "build" takes the SHORTEST walk (in-arena seconds), "carry" the LONGEST
+    load + walk. A player-paced boss (BANK: the load only, walk 0) keeps this table's unbounded build time (the player
+    engages when ready). bank.arrival_gap(name, kind), if BANK ever adds it, wins."""
+    try:  # (BANK's per-preset field, once it lands: it wins)
         from builder.search import bank  # noqa: PLC0415
     except ImportError:
         return None
     fn = getattr(bank, "arrival_gap", None)
-    if fn is None:
+    if fn is not None:
+        try:
+            got = fn(name, kind)
+        except Exception:  # (a different signature: try arrival_gaps, then this table)
+            got = None
+        if isinstance(got, tuple) and len(got) == 2:
+            return got
+    gaps_fn = getattr(bank, "arrival_gaps", None)
+    if gaps_fn is None:
         return None
     try:
-        got = fn(name, kind)
-    except Exception:  # (a different signature: fall back to this table)
+        gaps = tuple(gaps_fn({"_boss": name}))
+    except Exception:
         return None
-    return got if isinstance(got, tuple) and len(got) == 2 else None
+    gaps = tuple(g for g in gaps if hasattr(g, "walk") and hasattr(g, "load"))
+    if not gaps:
+        return None
+    text = getattr(bank, "gap_text", lambda g: getattr(g, "how", ""))
+    if kind == "build":
+        if name in ARRIVAL and not math.isfinite(ARRIVAL[name][0]):
+            return None  # (player-paced: this table's unbounded build time)
+        g = min(gaps, key=lambda g: g.walk)
+        return float(g.walk), f"BANK's arrival gap: {text(g)}" + (" (the SHORTEST of every real preset's: the worst "
+                                                                    "case for a state built in the walk-in)"
+                                                                    if len(gaps) > 1 else "")
+    g = max(gaps, key=lambda g: g.load + g.walk)
+    return float(g.load + g.walk), f"BANK's arrival gap: {text(g)}" + (" (the LONGEST of every real preset's: the "
+                                                                         "worst case for a carried state)"
+                                                                         if len(gaps) > 1 else "")
 
 
 def build_gap(name: str) -> tuple[float, str]:
