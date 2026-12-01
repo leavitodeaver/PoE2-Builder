@@ -11708,6 +11708,46 @@ def _gained_power_recently(lines: list[str], stats: dict) -> tuple[object, str]:
                     f"fight ({shared(up)}; gains taken as random in time, a gain at the maximum counted, MEDIUM)")
 
 
+# (MECH125; GEM56's 04:27 finding, the manager's held note; RESEARCH77 (4), frenzy-ticks-channel-walk-retreat-r77.md,
+# MEDIUM) PoB's "Melee hit recently" box is on YOU: "if you have Damaged an Enemy with a Melee Hit" (gem_stat_descriptions;
+# the trackers have_hit_with_melee_attack_recently / _in_past_8_seconds are player stats), and a totem or minion is a
+# separate actor whose hits aren't yours (as R61-9 for charges and Rage, TOTEM_TYPES' note). Before, the box was on for
+# any Melee MAIN skill, also one a totem uses (Ancestral Warrior Totem's socketed attack, Shockwave Totem): an OVERCOUNT
+# of Retreat and every "if you've dealt a Melee Hit recently" line on those builds; and off for every non-Melee main
+# beside a melee attack the player uses (GEM55's held note (1): Projectile / Fork lines read 0): an UNDERCOUNT.
+# Now, sources of YOUR melee hits (Caveats checked: by meaning, the KeywordPopups Melee "Melee Attacks are those that
+# directly hit with a melee Strike or a Slam", the player's Melee skill types, the trackers above; RESEARCH77 (4)'s
+# search: no stat makes a minion's or a totem's hit count as yours, Thorns isn't Melee):
+# - the main skill, if it is a Melee skill the player uses (not a totem's: _totem_main, or activeSkills' byTotem for an
+#   attack socketed in a totem, stats["_main_by_totem"]): on, as before (its share of the fight not weighed, as before);
+# - else the other groups' Melee ATTACKS the player uses (stats["_own_melee_side"]: side_hit_rows' melee rows whose
+#   group's skill isn't byTotem; at PoB's trigger rate, else skill_use_rate at the search's press choices, x hit chance):
+#   a hit in the last 4 s for min(1, 4 x their hits a second) of the fight (uses evenly spaced, MEDIUM); none: off, said.
+# Left out, labelled: a Companion's / minion's / totem's melee hits (not yours, RESEARCH77 MEDIUM, UNVERIFIED in game);
+# Thorns (not Melee). A Melee main triggered by a meta gem is still the player's (its hits are yours: on, as before).
+MELEE_RECENTLY_VAR = "conditionHitMeleeRecently"
+
+
+def _hit_melee_recently(lines: list[str], stats: dict) -> tuple[object, str]:
+    """(MECH125: MELEE_RECENTLY_VAR's note) PoB's "Melee hit recently" box from the player's own melee hits."""
+    types = set(stats.get("_main_types") or ())
+    totem = _totem_main(stats) or bool(stats.get("_main_by_totem"))
+    if "Melee" in types and not totem:
+        return True, "main skill: Melee (your own melee hits)"
+    rows = [r for r in stats.get("_own_melee_side") or () if number(r.get("hits")) > 0]
+    hits = sum(number(r["hits"]) for r in rows)
+    why = ("the main skill's melee hits are its totem's, not yours (RESEARCH77 (4), R61-9: MEDIUM)" if "Melee" in types
+           else "the main skill isn't Melee")
+    if hits <= 0:
+        return (0.0, f"{why}, and no other group is a Melee Attack you use yourself: off") if "Melee" in types else (
+            0.0, "")
+    up = min(1.0, RECENTLY * hits)
+    how = "; ".join(str(r.get("how") or r.get("name")) for r in rows[:3])
+    return _box(up, f"{why}; your own Melee Attacks in other groups land {hits:.2f} hits a second ({how}): one in the "
+                    f"last {RECENTLY:g} s {up:.0%} of the fight ({shared(up)}; uses taken as evenly spaced, MEDIUM; "
+                    "a totem's or minion's melee hits not counted, RESEARCH77)")
+
+
 def _stunned_enemy_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     if not any(STUNNED_ENEMY_RECENTLY.search(t) for t in lines):
         return 0.0, ""
@@ -12029,7 +12069,8 @@ CONDITIONS: list[Condition] = [
               fields=("PresenceRadius",)),
     Condition("conditionStationary", "Standing still (play-style choice)", value_fn=_standing_still, fields=()),
     Condition("conditionMoving", "Moving while using skills (play-style choice; MECH86)", value_fn=_moving, fields=()),
-    Condition("conditionHitMeleeRecently", "Melee hit recently (a melee main skill)", main_types=("Melee",)),
+    Condition(MELEE_RECENTLY_VAR, "Melee hit recently (your own melee hits; MECH125)", value_fn=_hit_melee_recently,
+              fields=("Speed", "TotemLife")),
     Condition("conditionAtCloseRange", "Enemy at close range (a melee main skill)", main_types=("Melee",)),
     *(Condition(var, label, value_fn=debuff_uptime(var),
                 fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
@@ -14631,6 +14672,13 @@ class Conditions:
         stats["_side_minion_rows"] = side_hit_rows(minion_rows, minion_groups, hit_names, groups_all.get("mainSocketGroup"),
                                                    models.press_choices(self.build), threshold=number(
                                                        stats.get("EnemyAilmentThreshold"))) if minion_rows else []
+        # (MECH125: MELEE_RECENTLY_VAR's note) who lands the melee hits: a totem's (activeSkills' byTotem) aren't yours
+        totem_groups = {e.get("group") for e in raw["skills"] if not e.get("disabled") and e.get("byTotem")}
+        stats["_main_by_totem"] = any(e.get("byTotem") for e in raw["skills"] if not e.get("disabled")
+                                      and e["name"] == self.main_skill
+                                      and e.get("group") in (groups_all.get("mainSocketGroup"), None))
+        stats["_own_melee_side"] = [r for r in stats["_side_rows"] if r.get("melee") and r.get("index") not in totem_groups
+                                    and "Attack" in ((every.get(r["name"]) or {}).get("skillTypes") or ())]
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], group_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
