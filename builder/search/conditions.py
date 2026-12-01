@@ -2337,6 +2337,48 @@ def bypass_time_shared(out: dict[str, list], timing: dict[str, tuple[float, floa
                     *e[3:]) for e in entries] for kind, entries in out.items()}
 
 
+# (MECH126; the manager's MECH126 brief, item 3, under THE USER's no-flat-rates rule) How much of the fight to spend
+# bypassing cooldowns is the build's and the player's call, not a fixed share: each bypass skill's uses a second is a
+# PLAY CHOICE the search makes through the press-choice mechanism (models.press_choices, MECH56), from its plain rate
+# (on its cooldown: the "without it" row) up to its use rate (1 / castRate: spending every spare charge on it). The
+# chosen rate caps what the spare charges pay for (bypass_share / rage_bypass still give at most the charges there are);
+# bypass_time_shared still holds every bypass skill together to BYPASS_TIME_MOST. That 0.9 is our model's ceiling, not a
+# number from the game (checked: models.WARCRY_PRESS_MOST and inner.UPKEEP_MOST are our own constants, with no game
+# source in their notes; whether any game stat limits the share of a fight spent on skill uses: UNVERIFIED, the real
+# bound taken is the whole fight): it stays only so no bypassed use goes uncharged by the Warcry time
+# charge, which takes at most that much off the main skill (raising both is MECH-B's warcry_press_model's call).
+# BYPASS_TRIAL_SHARES are the search's trial points between the plain and the full rate (not a rate: the search keeps the
+# best-scoring one). With no choice made (a search step that doesn't offer it yet), the reading is the earlier one:
+# every spare charge spent, up to the shared ceiling, labelled as the default.
+BYPASS_TRIAL_SHARES = (0.0, 0.25, 0.5, 0.75, 1.0)
+BYPASS_TIMING = "bypass_timing"  # (build attribute: {skill: (plain uses/s, most uses/s)}, set by Conditions._bypass_skills)
+
+
+def bypass_chosen_cap(cap: float, plain: float, chosen: float | None) -> tuple[float, str]:
+    """(MECH126: BYPASS_TRIAL_SHARES' note) (the uses/s above its cooldown the charges may pay for, how) for a bypass
+    skill whose plain rate is `plain` and whose most is `cap` above it, given the search's chosen total rate."""
+    if chosen is None:
+        return cap, ("; no rate chosen by the search: every spare charge spent on it (the default until the search's "
+                     "press round offers the choice, LOW)")
+    room = min(max(chosen - plain, 0.0), cap)
+    return room, (f"; the search chose {chosen:.3f} uses/s (a play choice: {plain:.3f}/s on its cooldown without "
+                  f"bypassing, up to {plain + cap:.3f}/s spending every spare charge)")
+
+
+def bypass_trial_rates(plain: float, most: float) -> tuple[float, ...]:
+    """(MECH126) the search's trial uses/s for a bypass skill: its plain rate first (the "without it" row), then
+    BYPASS_TRIAL_SHARES of the way up to its use rate."""
+    room = max(most - plain, 0.0)
+    return tuple(sorted({round(plain + share * room, 6) for share in BYPASS_TRIAL_SHARES}))
+
+
+def bypass_press_rates(build) -> dict[str, tuple[float, ...]]:
+    """(MECH126, for the search's press round: SEARCH wires it) {bypass skill: its trial uses/s} from the last
+    Conditions round (build.bypass_timing); {} for a build with no cooldown it can bypass."""
+    return {name: bypass_trial_rates(plain, most)
+            for name, (plain, most) in sorted((getattr(build, BYPASS_TIMING, None) or {}).items()) if most > plain}
+
+
 def bypass_kind(name: str, description: str) -> str | None:
     """The charge kind a skill's cooldown can be bypassed with, else None (BYPASS_LINE, BYPASS_POWER)."""
     if m := BYPASS_LINE.search(description or ""):
@@ -2386,6 +2428,8 @@ def bypass_mods(uses: dict, rage_support: bool = False) -> tuple[list[dict], lis
             inc_by[name] = inc
         rows.append({"label": f"{name}: its cooldown bypassed with charges*",
                      "value": (f"+{e:.3f} uses/s (+{inc:.0f}% Cooldown Recovery Rate)" if inc > 0 else
+                               "0: the search chose not to bypass it (on its cooldown: MECH126)"
+                               if "the search chose" in how and all_in > 0 else
                                "0: no charge to spare (each one is kept for its own benefits)")
                               + (f"; spending every charge on it: +{all_in:.3f} uses/s" if all_in > e else ""),
                      "basis": how + ("; Enraged Warcry: its supported warcries spend Rage instead of Endurance Charges "
@@ -12391,6 +12435,8 @@ class Conditions:
         own = getattr(self.build, "bypass_inc", None) or {}
         out: dict[str, list] = {}
         timing: dict[str, tuple[float, float]] = {}  # (MECH125: BYPASS_TIME_MOST's note) {name: (s a use, plain uses/s)}
+        choices = models.press_choices(self.build)  # (MECH126: BYPASS_TRIAL_SHARES' note: the search's play choice)
+        rates: dict[str, tuple[float, float]] = {}
         for name, kind in sorted(found.items()):
             skill = skills.get(name) or {}
             base = number(skill.get("cooldown"))
@@ -12407,10 +12453,13 @@ class Conditions:
                 continue
             recovery = number(skill.get("cooldownRecovery")) or 1.0
             plain = max(recovery - number(own.get(name)) / 100, 0.01) / base
-            out.setdefault(kind, []).append((name, max(most - plain, 0.0),
-                                             f"{plain:.3f}/s on its {1 / plain:.2f} s cooldown, at most {most:.2f}/s",
-                                             base) + ((enraged[name],) if kind == "Rage" else ()))
+            cap, chose = bypass_chosen_cap(max(most - plain, 0.0), plain, models.press_choice({"name": name}, choices))
+            out.setdefault(kind, []).append((name, cap,
+                                             f"{plain:.3f}/s on its {1 / plain:.2f} s cooldown, at most {most:.2f}/s"
+                                             + chose, base) + ((enraged[name],) if kind == "Rage" else ()))
             timing[name] = (1 / most, plain)
+            rates[name] = (plain, most)
+        setattr(self.build, BYPASS_TIMING, rates)
         return bypass_time_shared(out, timing)
 
     def runeforged_uses(self, gems: dict) -> float:

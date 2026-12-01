@@ -4,6 +4,36 @@ import pytest
 from builder.search import conditions as c
 
 
+def test_bypass_rate_is_the_searchs_play_choice():
+    """(MECH126; the manager's brief item 3, THE USER's no-flat-rates rule) how much of the fight a bypass skill takes is
+    a play choice: the search's chosen rate caps what the spare charges pay for; its plain rate is the "without it" row;
+    with no choice the earlier reading (every spare charge) stays, labelled as the default."""
+    cap, how = c.bypass_chosen_cap(5.0, 0.25, None)
+    assert cap == 5.0 and "no rate chosen" in how
+    cap, how = c.bypass_chosen_cap(5.0, 0.25, 1.25)
+    assert cap == pytest.approx(1.0) and "the search chose 1.250" in how
+    assert c.bypass_chosen_cap(5.0, 0.25, 0.25)[0] == 0.0  # (without it: on its cooldown)
+    assert c.bypass_chosen_cap(5.0, 0.25, 0.1)[0] == 0.0  # (never below its cooldown)
+    assert c.bypass_chosen_cap(5.0, 0.25, 99.0)[0] == 5.0  # (never above its use rate)
+    rates = c.bypass_trial_rates(0.25, 6.25)
+    assert rates[0] == 0.25 and rates[-1] == 6.25 and len(rates) == len(c.BYPASS_TRIAL_SHARES)
+
+    class B:
+        pass
+    b = B()
+    assert c.bypass_press_rates(b) == {}
+    setattr(b, c.BYPASS_TIMING, {"Arctic Howl": (0.25, 6.25), "Stuck": (1.0, 1.0)})
+    assert c.bypass_press_rates(b) == {"Arctic Howl": rates}
+
+
+def test_bypass_row_says_when_the_search_chose_no_bypass():
+    """(MECH126) a bypass skill the search keeps on its cooldown isn't called short of charges."""
+    _, rows, inc = c.bypass_mods({"Infernal Cry": (0.0, "x; the search chose 0.125 uses/s (a play choice)", 1.0, 8.0)})
+    assert not inc and "chose not to bypass" in rows[0]["value"]
+    _, rows, _ = c.bypass_mods({"Infernal Cry": (0.0, "x", 0.0, 8.0)})
+    assert "no charge to spare" in rows[0]["value"]
+
+
 def test_hit_recently_from_your_own_hits_beside_a_totem_main():
     """(MECH126; the x1.21 MECH125 left open) PoB's melee box implies Hit Recently, and PoB sets Hit Recently itself only
     for a main skill you use that hits; beside a totem main your own hits of any type now set it (an UNDERCOUNT before:
