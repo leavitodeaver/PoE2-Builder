@@ -980,6 +980,16 @@ class Search:
                 after = build.call("stats", fields=fields)
                 if all(number(after.get("Req" + a)) < number(stats.get("Req" + a)) or
                        number(after.get(a)) >= number(after.get("Req" + a)) for a in short):
+                    # (SEARCHD7; RESEARCH73 R73-4 via the manager 30 Nov ~09:35: requirement REDUCERS first) the rows
+                    # above are the gem's own requirement; PoB's Req applies what lowers it (CalcPerform 1897-1960:
+                    # "Skill Gems have N% more / no Attribute Requirements" GlobalGemAttributeRequirements, "Attribute
+                    # Requirements of Gems can be satisfied by your highest Attribute", Jarngreipr's "Strength can satisfy
+                    # other Attribute Requirements of Melee Weapons and Melee Skills", "Ignore Attribute Requirements").
+                    # So each group goes back on, and stays on unless PoB's own requirement then rises past the
+                    # attribute: a gem the reducers make usable is never switched off
+                    after = self.usable_again(unusable, after, short, fields)
+                if unusable and all(number(after.get("Req" + a)) < number(stats.get("Req" + a)) or
+                                    number(after.get(a)) >= number(after.get("Req" + a)) for a in short):
                     self.resolve()
                     notes.append("switched off " + "; ".join(f"{name} (it needs {need}; the build has "
                                                              f"{', '.join(str(round(number(stats.get(a)))) + ' ' + a for a in short)})"
@@ -1051,6 +1061,22 @@ class Search:
                          "left unreserved)")
 
         self.fit_skill_slots(open_groups)
+
+    def usable_again(self, unusable: list[tuple[dict, str, str]], after: dict, short: list[str],
+                     fields: list[str]) -> dict:
+        """(fit_seed_limits, SEARCHD7, R73-4) Each switched-off group back on; it stays on unless PoB's own requirement
+        (reducers and "satisfied by" lines applied) then rises past the attribute. `unusable` keeps only those that went
+        back off; returns the stats with them off."""
+        build = self.build
+        for g, name, need in list(unusable):
+            build.set_group(index=g["index"], enabled=True)
+            back = build.call("stats", fields=fields)
+            if any(number(back.get("Req" + a)) > max(number(after.get("Req" + a)), number(back.get(a))) for a in short):
+                build.set_group(index=g["index"], enabled=False)
+            else:
+                unusable.remove((g, name, need))
+                after = back
+        return after
 
     def fit_skill_slots(self, open_groups: Callable[[], list[dict]]) -> list[str]:
         """(fit_seed_limits' last step, SEARCHD7) The pasted groups the skill slots hold; the rest switched off. The

@@ -42,3 +42,34 @@ def test_a_group_that_costs_no_slot_is_never_switched_off_for_slots():
     assert next(g for g in groups if g["index"] == 11)["enabled"]
     assert build.call("stats")["LedgerGemGroupsPoB"] == 9
     assert "more skill groups on than the build has skill slots (9)" in search.seed_notes[0]
+
+
+class ReqBuild:
+    """Groups with a gem requirement as PoB reads it after reducers (`reduced`): PoB's ReqStr is the largest enabled
+    one; the build has `strength`."""
+
+    def __init__(self, reduced, strength):
+        self.reduced, self.strength = reduced, strength
+        self.on = {i: True for i in reduced}
+
+    def set_group(self, index, enabled):
+        self.on[index] = enabled
+
+    def call(self, what, fields=None):
+        return {"Str": self.strength, "ReqStr": max([r for i, r in self.reduced.items() if self.on[i]] or [0])}
+
+
+def test_a_gem_the_reducers_make_usable_goes_back_on():
+    """SEARCHD7 (RESEARCH73 R73-4: requirement reducers first): three gems the raw rows called unusable at 100 Strength;
+    PoB's reduced requirements are 150 (really unusable), 90 and 100 (usable): only the first stays off."""
+    from builder.search import inner
+
+    build = ReqBuild({1: 150, 2: 90, 3: 100}, strength=100)
+    unusable = [({"index": i}, f"Gem {i}", "x") for i in (1, 2, 3)]
+    for i in (1, 2, 3):
+        build.set_group(i, False)
+    search = type("S", (), {})()
+    search.build = build
+    after = inner.Search.usable_again(search, unusable, build.call("stats"), ["Str"], ["Str", "ReqStr"])
+    assert [u[1] for u in unusable] == ["Gem 1"]
+    assert build.on == {1: False, 2: True, 3: True} and after["ReqStr"] == 100
