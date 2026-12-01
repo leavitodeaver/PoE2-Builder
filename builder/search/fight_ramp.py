@@ -970,7 +970,7 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
 # Cooldown, StoredUses, CastRate (the use time when capped), DetonationTime (Short / Long Fuse in it), Repeats in PoB's
 # per-use damage, the press model's busy share (fewer main uses), its hit / DoT split and PoisonDuration. GAPS: Second
 # Wind's support_double / triple_number_of_cooldown_uses (PoB maps neither: StoredUses misses them, an UNDERCOUNT for
-# those 2 groups, labelled); Seals gained on the walk-in: Unleash's read (unleash_burst: those gained in the arrival gap, RAMP3), Salvo's (more
+# those 2 groups, labelled); Seals: Unleash's read (unleash_burst: carried in full, A46-52; those gained in the arrival gap a row), Salvo's (more
 # Projectiles) and Expand's (area) not (A47-2's second half, in part); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
 # projectile travel time (not read); a channel's ticks taken as its uses; a TOTEM main reads its totems as one wave
 # (RAMP3: placed in the arrival gap, the placing past it a delay); a MINION main too (RAMP3: its Minion.* fields, the
@@ -1120,19 +1120,22 @@ def main_uses_scale(build) -> list[dict]:
     fuse = get("DetonationTime") + place_delay
     n = int(min(pool / per_use, 4000.0)) + 2 if per_use > 0 else 1
     times = use_times(n, speed, cooldown if capped else 0.0, stored if capped else 0.0, use_time, fuse)
-    burst, seals = 0.0, ""
+    burst, seals, burst_row = 0.0, "", 0.0
     if get("SealMax") > 0 and get("SealCooldown") > 0 and get("CastRate") > 0 and per_use > 0:
-        burst, seals = unleash_burst(build, per_use, get("SealMax"), get("SealCooldown"), get("CastRate"))
+        burst, seals, burst_row = unleash_burst(build, per_use, get("SealMax"), get("SealCooldown"), get("CastRate"))
     lead, lead_words = ((0.0, "") if minion or totems > 0 or not times
                         else first_use_lead(build, times[0], name))
 
-    def kill(ts: list[float]) -> float:
+    def kill(ts: list[float], extra: float = burst) -> float:
         return uses_kill_time(pool, per_use, ts, steady * share * (1.0 - hit_share - poison_share),
                               steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share),
-                              burst=burst, cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (never the cap)
+                              burst=extra, cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (never the cap)
     T = kill([t - lead for t in times])
     plain = pool / steady
     factor = plain / T if T > 0 else 1.0
+    if seals and burst_row < burst:  # (A46-52's row: only the Seals gained in the arrival gap)
+        T_row = kill([t - lead for t in times], burst_row)
+        seals += f": x{plain / T_row:.3f}, a row" if T_row > 0 else ""
     if lead > 0:
         T_after = kill(times)
         lead_words += (f"; started after the boss is targetable (the first use {times[0]:.2f} s in): "
@@ -1197,13 +1200,14 @@ def first_use_lead(build, first: float, name: str) -> tuple[float, str]:
                   f"{gap_how}; A46-33), so it lands {first - lead:.2f} s in")
 
 
-def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float, cast_rate: float) -> tuple[float, str]:
+def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float,
+                  cast_rate: float) -> tuple[float, str, float]:
     """(RAMP2, family 6; AUDIT47 A47-2's Seals) (the extra damage of an Unleash main's first cast with its Seals full,
-    words). The Seals fill on the walk-in (a Seal every SealCooldown s, no target needed; SealMax x SealCooldown is a
-    few seconds, inside every preset's arrival gap, R75-7 / R76-1), so the first cast repeats SealMax times x (1 +
-    penalty), where PoB's steady reading gives each cast m = 1 / SealCooldown / (cast rate x 1.1) x (1 + penalty)
-    (CalcOffence 1139-1160): the burst is (S x (1 + penalty) - m) x one cast's own damage (per_use / (1 + m)), S the
-    Seals gained in the boss's arrival gap (RAMP3: floor(build_gap / SealCooldown), at most SealMax).
+    words, the burst of the "nothing carried in" row). The Seals are carried in full from the map (RAMP6, A46-52: no
+    loss rule but use), so the first cast repeats SealMax times x (1 + penalty), where PoB's steady reading gives each
+    cast m = 1 / SealCooldown / (cast rate x 1.1) x (1 + penalty) (CalcOffence 1139-1160): the burst is (S x (1 +
+    penalty) - m) x one cast's own damage (per_use / (1 + m)), S = SealMax; the row's S the Seals gained in the boss's
+    arrival gap (RAMP3: floor(build_gap / SealCooldown), at most SealMax).
     Unleash only (the support stat PoB maps to SealRepeatPenalty on damage): Salvo's Seals add Projectiles and Expand's
     area (gaps, labelled). After the burst the Seals refill at the steady rate (the steady reading's own)."""
     from builder.search.objective import number
@@ -1212,11 +1216,11 @@ def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float, 
         skills = build.call("activeSkills", supportStats=[UNLEASH_STAT])["skills"]
         group = build.main_group()
     except Exception:  # (a test double)
-        return 0.0, ""
+        return 0.0, "", 0.0
     main = next((s for s in skills if not s.get("disabled") and group and s.get("group") == group.get("index")
                  and number((s.get("supportStats") or {}).get(UNLEASH_STAT)) != 0), None)
     if main is None:
-        return 0.0, ""
+        return 0.0, "", 0.0
     penalty = 1.0 + number(main["supportStats"][UNLEASH_STAT]) / 100.0
     m = (1.0 / seal_cooldown) / (cast_rate * 1.1) * penalty
     # (RAMP3, an OVERCOUNT fix: RAMP2 took the Seals full "inside every preset's arrival gap", but Unleash gains one each
@@ -1224,15 +1228,22 @@ def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float, 
     # ~2 s, the worst case's shortest gap for a state BUILT in the walk-in (the manager's ruling 1). The Seals gained in
     # the arena's gap: floor(gap / SealCooldown), at most SealMax. Seals kept through the load screen from the map
     # before: UNVERIFIED (no source says a skill's Seals survive a zone change): not counted, the lower reading)
+    # (RAMP6, AUDIT46 A46-52, the manager's ruling: Seals carry in FULL. KeywordPopups Seal gives them no loss rule but
+    # use ("When you use a Sealed Skill, its Seals are broken"), and the 30 Nov carry-in ruling (R75-6 / R75-7) heads
+    # every bank with no loss rule carried in from the map (BANK2: Glory, Souls, Rage, charges): Seals likewise. RAMP3's
+    # count of those gained in the arena's gap (floor(gap / SealCooldown), at most SealMax) is the "nothing carried in"
+    # row.)
     gap, gap_how = build_gap(boss_name(build))
-    seals = min(seal_max, math.floor(gap / seal_cooldown + 1e-9)) if seal_cooldown > 0 else seal_max
-    extra = max(0.0, seals * penalty - m)
+    built = min(seal_max, math.floor(gap / seal_cooldown + 1e-9)) if seal_cooldown > 0 else seal_max
+    extra = max(0.0, seal_max * penalty - m)
+    extra_row = max(0.0, built * penalty - m)
     if extra <= 0:
-        return 0.0, ""
-    return extra * per_use / (1.0 + m), (f"; Unleash's Seals from the walk-in: {seals:g} of {seal_max:g} (one each "
-                                         f"{seal_cooldown:.2f} s in {gap:g} s: {gap_how}): its first cast repeats "
-                                         f"{seals:g} times (x{penalty:.2f} each) where the steady reading gives every "
-                                         f"cast {m:.2f}")
+        return 0.0, "", 0.0
+    return extra * per_use / (1.0 + m), (f"; Unleash's Seals carried in full from the map ({seal_max:g}; a Seal has no "
+                                         f"loss rule but use, A46-52): its first cast repeats {seal_max:g} times "
+                                         f"(x{penalty:.2f} each) where the steady reading gives every cast {m:.2f}; "
+                                         f"nothing carried in, the {built:g} of {seal_max:g} gained in the arrival gap "
+                                         f"(one each {seal_cooldown:.2f} s in {gap:g} s: {gap_how})"),         extra_row * per_use / (1.0 + m)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
