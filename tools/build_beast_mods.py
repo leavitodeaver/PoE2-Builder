@@ -1,0 +1,187 @@
+"""Build builder/data/beast_mods.json: the monster modifiers a tamed Rare Beast (Tame Beast) or bound Rare Undead (His
+Grave Command) can keep, and which Beast / Undead can roll each (BEAST1; design scratch/manager/BEAST_MODS_DESIGN.md,
+research R79-3 / R79-4). Generated from the game files, never hand-typed.
+
+Sources (game build 26650308):
+- data/game-26650308/tables: Mods.json (Domain 3 = MONSTER; GenerationType 1 = PREFIX, 2 = SUFFIX), Stats.json, Tags.json, ModType.json (each mod's
+  label: its ModType id in words, as Mods' Name is "TBD" on most prefixes).
+- MonsterVarieties.json: RESEARCH80's export of 1 Dec 2026 (scratch/research80/gf1, the fixed export: 2,794 rows; its
+  Tags and MonsterType columns are identical to research64's 26 Nov copy, checked row by row). MonsterTypes.json:
+  RESEARCH79's export (scratch/research79/gf1). BuffTemplates / BuffDefinitions: RESEARCH76's (scratch/research76/gf2).
+  These export folders are scratch (not committed), so the output is.
+
+A mod is KEEPABLE when its PlayerMonster<id> twin exists (R79-3 (b): the game's built-in way to carry a monster mod onto a
+player-owned monster, MEDIUM-HIGH; the 4 affixes with no twin are listed as not kept, UNVERIFIED). The twin's stats,
+buff and object file are what the companion carries (the values match the monster's: R79-3, all 91 pairs checked).
+
+KIND (how the tool can count it):
+- "stat": the twin's stats act on the beast itself, no buff and no object file (read by models.BEAST_STAT_LINES).
+- "ally_aura": the twin's buff template has a definition whose text names Allies (the player and the player's other
+  minions within its AuraRadius; R79-3 (c), MEDIUM).
+- "object": the effect lives in an object file (MonsterMetadata), or its stats only drive one (the stat ids listed in
+  OBJECT_STATS), or a hostile aura whose twin carries no buff: not read, scored 0 with a "not read (object file)" note.
+- "reported": players report it does nothing on a companion (GGG forum 3868463, Oct 2025, user reports, UNVERIFIED):
+  counted per its data, with a row saying so.
+
+Eligibility: a monster's spawn tags are its MonsterVarieties Tags plus its MonsterTypes Tags and its MonsterCategories Tag (MEDIUM: the union; the game
+rolls a Rare's mods against them as an item's against its base's tags), plus "rare" for a Rare (and "boss" where the
+variety carries it). A mod's first spawn tag that the monster has decides (weight 0 bars it), as for items; "default"
+matches every monster. All weights are 0 or 1 (R79-3 (a), HIGH), so every eligible mod is equally likely.
+
+Run: python tools/build_beast_mods.py [MonsterVarieties dir] [MonsterTypes dir] [BuffTemplates dir]
+"""
+from __future__ import annotations
+
+import ast
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+GAME = ROOT / "data" / "game-26650308" / "tables"
+SCRATCH = Path(r"C:\PROJECTS\PoE2 Builder\scratch")
+VARIETIES = SCRATCH / "research80" / "gf1" / "tables"
+TYPES = SCRATCH / "research79" / "gf1" / "tables"
+BUFFS = SCRATCH / "research76" / "gf2" / "tables"
+OUT = ROOT / "builder" / "data" / "beast_mods.json"
+
+# Monster categories (MonsterCategories, R79-3 (d)): 4 = Beast. Undead's index is read from the table by its Id.
+CATEGORY_NAMES = ("Beast", "Undead")
+# Stats that only drive an object-file or AI behaviour (no player-side reading): their mods are "object".
+OBJECT_STATS = frozenset({
+    "retaliation_godmode_ghost_duration_ms", "corpse_cannot_be_destroyed", "cannot_be_dominated",  # Last Gasp
+    "monster_allies_cannot_take_damage_pulse_owner",  # Immune Aura (its pulse is an object's)
+    "ignore_cannot_be_damaged_by_enemies",  # Ethereal / Abyss immune (a proximity shield)
+    "grant_actor_scale_+%_to_aura_owner_on_death", "grant_attack_speed_+%_to_aura_owner_on_death",
+    "grant_damage_reduction_%_to_aura_owner_on_death", "soul_is_consumed_on_death",  # Soul Eater / Pit Splitting
+    "damage_removed_from_pack_minions_before_life_or_es_%",  # minions take damage first (its pack)
+    "cannot_recover_life_or_energy_shield_above_%", "generate_x_charges_for_any_flask_per_minute",  # hostile auras
+    "cannot_be_damaged_by_things_outside_radius",
+})
+# Players report these do nothing on a companion (GGG forum 3868463, Oct 2025: "Powerful Minions, Reviving Minions,
+# damage taken from minions first, Lightning Mirage ... dont actually work"; 3757352, Apr 2025: "no minion modifiers I
+# have tried so far seemed to have any effect"). User reports: UNVERIFIED.
+REPORTED = {
+    "MonsterStrongerMinions1": "Powerful Minions", "MonsterRevivesMinions1": "Reviving Minions",
+    "MonsterRevivesMinions2": "Reviving Minions", "MonsterMinionsTakeLifeInstead1": "minions take damage first",
+    "MonsterLightningMirage1": "Lightning Mirage", "MonsterLightningMirage2": "Lightning Mirage",
+}
+REPORTED_SOURCE = "GGG forum 3868463 (Oct 2025) and 3757352 (Apr 2025), user reports (UNVERIFIED)"
+
+
+def _v(x):
+    if isinstance(x, str) and x[:1] in "[(":
+        return ast.literal_eval(x)
+    return x
+
+
+def _int(x):
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _load(path: Path) -> list[dict]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _stats(row: dict, stats: list[dict]) -> dict[str, float]:
+    out = {}
+    for k in range(1, 9):
+        sid = _int(row.get(f"Stat{k}"))
+        if sid is None:
+            continue
+        lo, hi = _v(row.get(f"Stat{k}Value") or "[0, 0]")
+        out[stats[sid]["Id"]] = hi if lo == hi else [lo, hi]
+    return out
+
+
+def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: Path = BUFFS) -> dict:
+    mods, stats, tags = _load(GAME / "Mods.json"), _load(GAME / "Stats.json"), _load(GAME / "Tags.json")
+    templates, definitions = _load(buffs_dir / "BuffTemplates.json"), _load(buffs_dir / "BuffDefinitions.json")
+    tag = [t["Id"] for t in tags]
+    modtypes = _load(GAME / "ModType.json")
+
+    def label(row: dict) -> str:  # (Mods' Name is "TBD" on most prefixes: the ModType id in words, "Always Shock")
+        t = _int(row.get("ModType"))
+        words = re.sub(r"^(MonsterMod|Monster)", "", re.sub(r"^MonsterMod", "", modtypes[t]["Name"])) if t is not None else row["Id"]
+        return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])", " ", words).strip()
+    by_id = {m["Id"]: m for m in mods}
+
+    def buff(row: dict) -> dict | None:
+        t = _int(row.get("BuffTemplate"))
+        if t is None:
+            return None
+        tpl = templates[t]
+        d = _int(tpl.get("BuffDefinition"))
+        definition = definitions[d] if d is not None else {}
+        return {"template": tpl["Id"], "definition": definition.get("Id"), "name": definition.get("Name") or "",
+                "text": definition.get("Description") or "", "radius": _int(tpl.get("AuraRadius")) or 0,
+                "stats": [stats[s]["Id"] for s in _v(tpl.get("Stats") or "[]")]}
+
+    catalog, unkept = {}, []
+    for m in mods:
+        if _int(m.get("Domain")) != 3 or _int(m.get("GenerationType")) not in (1, 2) or m["Id"].startswith("PlayerMonster"):
+            continue
+        twin = by_id.get("Player" + m["Id"])  # (Monster<x> -> PlayerMonster<x>)
+        spawn = [[tag[t], w] for t, w in zip(_v(m["SpawnWeight_Tags"]), _v(m["SpawnWeight_Values"]))]
+        entry = {"name": m.get("Name") or "", "label": label(m), "affix": "prefix" if _int(m["GenerationType"]) == 1 else "suffix",
+                 "spawn": spawn, "level": [_int(m.get("Level")) or 1, _int(m.get("MaxLevel")) or 100],
+                 "stats": _stats(m, stats), "object": m.get("MonsterMetadata") or ""}
+        if twin is None:
+            unkept.append({"id": m["Id"], **entry,
+                           "why": "no PlayerMonster twin: not kept or does nothing (R79-3 (b), UNVERIFIED)"})
+            continue
+        own = _stats(twin, stats)
+        aura = buff(twin)
+        obj = twin.get("MonsterMetadata") or ""
+        if m["Id"] in REPORTED:
+            kind, basis = "reported", f"players report {REPORTED[m['Id']]} does nothing on a companion ({REPORTED_SOURCE})"
+        elif aura and "allies" in (aura["text"] + " " + aura["name"]).lower():
+            kind, basis = "ally_aura", f"buff {aura['template']}: \"{aura['text'] or aura['name']}\" (radius {aura['radius']})"
+        elif obj or not own or set(own) & OBJECT_STATS or aura:
+            kind = "object"
+            basis = (f"object file {obj}" if obj else "its stats drive an object / AI behaviour" if own
+                     else "no stats on the twin: its effect lives in an object file")
+            if aura:
+                basis += f"; buff {aura['template']} \"{aura['text'] or aura['name']}\" (whom it reaches: UNVERIFIED)"
+        else:
+            kind, basis = "stat", "the twin's stats act on the beast itself"
+        catalog[m["Id"]] = {**entry, "twin": twin["Id"], "twin_stats": own, "buff": aura, "twin_object": obj,
+                            "kind": kind, "basis": basis}
+
+    category_rows = _load(types_dir / "MonsterCategories.json")
+    want = {k: c["Name"] for k, c in enumerate(category_rows) if c.get("Name") in CATEGORY_NAMES}
+    category_tag = {k: tag[_int(c["Tag"])] for k, c in enumerate(category_rows) if _int(c.get("Tag")) is not None}
+    mtypes = _load(types_dir / "MonsterTypes.json")
+    monsters = {}
+    for v in _load(varieties_dir / "MonsterVarieties.json"):
+        cat = _int(v.get("MonsterCategory"))
+        if cat not in want:
+            continue
+        own = [tag[t] for t in _v(v.get("Tags") or "[]")]
+        t = _int(v.get("MonsterType"))
+        type_tags = [tag[x] for x in _v(mtypes[t].get("Tags") or "[]")] if t is not None and t < len(mtypes) else []
+        monsters[v["Id"]] = {"name": v.get("Name") or "", "category": want[cat],
+                             "tags": sorted(set(own) | set(type_tags) | ({category_tag[cat]} if cat in category_tag else set())),
+                             "boss_bar": str(v.get("BossHealthBar")) == "True"}
+    return {"source": {"game": "26650308", "MonsterVarieties": str(varieties_dir), "MonsterTypes": str(types_dir),
+                       "BuffTemplates": str(buffs_dir)},
+            "mods": catalog, "not_kept": unkept, "monsters": monsters}
+
+
+def main(argv: list[str]) -> None:
+    dirs = [Path(a) for a in argv[1:4]]
+    data = build(*dirs)
+    OUT.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    kinds: dict[str, int] = {}
+    for m in data["mods"].values():
+        kinds[m["kind"]] = kinds.get(m["kind"], 0) + 1
+    print(f"{len(data['mods'])} keepable, {len(data['not_kept'])} not kept, kinds {kinds}, "
+          f"{len(data['monsters'])} Beast / Undead varieties -> {OUT}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

@@ -4779,6 +4779,9 @@ class Assumptions:
         self.monster_short: dict[tuple, list[str]] = {}
         self.monster_notes: list[dict] = []
         self.monster_seen = False
+        # (BEAST1) each Tamed Companion group's kept monster modifiers: {group index: {"key", "mid", "skill", "mods",
+        # "lines", "ranking", "runners", "scored", "how", "pool", "near", ...}} (choose_beast_mods)
+        self.beast_choices: dict[int, dict] = {}
         # The main skill's Infused stat set while it's the calculated one (Gems.choose_active_skill): label, factor (its
         # damage scaled to plain + share x (Infused - plain)), share, basis. `infused_skipped`: label -> why it isn't
         self.infused: dict | None = None
@@ -5715,6 +5718,8 @@ class Assumptions:
         giant_mods, giant_notes = models.gigantic_revived_model(texts, found, main, stats)  # (MECHB39)
         squall_mods, squall_notes = models.lord_squall_model(texts, found, main, stats)  # (MECHB74, R70-4)
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
+        beast_mods, beast_notes = self.beast_mod_lines()  # (BEAST1: each tamed beast's kept monster modifiers)
+        natural_mods, natural_notes = natural_mods + beast_mods, natural_notes + beast_notes
         squall_mods, squall_notes = squall_mods + natural_mods, squall_notes + natural_notes
         if main is not None and main.name == models.BALL_LIGHTNING:  # (MECHB75, R70-3a: the balls' time on the boss)
             from builder.search import bosses
@@ -16348,6 +16353,7 @@ class Assumptions:
         attack a row. True if a choice changed."""
         build = self.build
         changed, notes, natural, seen = False, [], None, False
+        beasts: list[tuple] = []  # (BEAST1) (group index, active, beast id, skill name, the species key)
         for group in build.groups():
             if group.get("enabled") is False:
                 continue
@@ -16365,6 +16371,8 @@ class Assumptions:
                                                      if g.get("support") and g.get("enabled", True))))
             mine = self.monster_choices.get(group["index"])
             if chosen and chosen not in self.monster_picked:  # (the build's own monster: kept, labelled)
+                if kind == "beastList":  # (BEAST1: its species kept, its mods chosen: none named in the request)
+                    beasts.append((group["index"], active, chosen, skill.get("name") or "", key))
                 label, confidence = models.monster_source_label(chosen)
                 notes.append({"label": f"{skill.get('name')}: the build's own monster, kept*", "value": chosen,
                               "confidence": confidence, "entry": models.MONSTER_ENTRY,
@@ -16372,6 +16380,8 @@ class Assumptions:
                 continue
             if mine is not None and mine[0] == key and chosen == mine[1]:
                 notes.append(mine[3])
+                if kind == "beastList":
+                    beasts.append((group["index"], active, chosen, skill.get("name") or "", key))
                 continue
             short = self.monster_short.get((kind, bool(natural)))
             if short is None:
@@ -16398,11 +16408,261 @@ class Assumptions:
             self.monster_picked.add(mid)
             self.monster_choices[group["index"]] = (key, mid, index, note)
             notes.append(note)
+            if kind == "beastList":  # (BEAST1: and the next two species, whose mods may lift them past it)
+                beasts.append((group["index"], active, mid, skill.get("name") or "", key,
+                               models.monster_runners_up(rates, total, free + own, kind, mid), note))
         if seen or self.monster_seen:  # (a removed or swapped gem's monster leaves PoB's lists)
             changed = bool(build.call("syncMonsters").get("changed")) or changed
+        changed = self.choose_beast_mods(beasts, notes) or changed  # (BEAST1: each tamed beast's kept mods)
         self.monster_seen = seen
         self.monster_notes = notes
         return changed
+
+    BEAST_MOD_SHORT = 6  # (BEAST1: the best single mods carried into the greedy rounds)
+
+    def choose_beast_mods(self, beasts: list[tuple], notes: list[dict] | None = None) -> bool:
+        """(BEAST1; THE USER's default of 1 Dec 2026, "build for the best possible beast and rank the mods in order of
+        importance") Each Tamed Companion group's kept monster modifiers (models.beast_mod_model): no request names
+        any yet (SEARCH-D's field to come), so the best up to 4 keepable mods its species can roll at the build's area
+        level, by the build's DPS (best_beast_mods). A species the tool chose is weighed against the next two by plain
+        DPS (models.monster_runners_up), each with its own best eligible set from the first one's scores (one
+        calculation each); one that wins with its mods replaces it (its own set then chosen in full, its note
+        replacing the old one in `notes`). The build's own species is kept. Re-chosen when the group's species or
+        supports change (the species' own key, choose_monsters). `beasts`: [(group index, active, beast id, skill
+        name, species key[, runners-up, note])]. True if a choice changed."""
+        build = self.build
+        live = {b[0] for b in beasts}
+        changed = False
+        for index in [g for g in self.beast_choices if g not in live]:
+            del self.beast_choices[index]
+            changed = True
+        if getattr(build, "objective", None) is None:
+            return changed
+        area = min(int(build.ctx.level or 0) or 100, 100)
+        for index, active, mid, skill, key, *more in beasts:
+            alts, old_note = (more + [[], None])[:2]
+            mine = self.beast_choices.get(index)
+            if mine is not None and mine["key"][0] == key and mine["mid"] in {mid, *(a[0] for a in alts or [])}:
+                continue
+            if mine is not None and mine["mid"] == mid and mine["key"][2] == area:  # (only the supports changed)
+                self.beast_choices[index] = self.reweigh_beast_mods(mine, index, active, (key, mid, area))
+                changed = True
+                continue
+            choice = self.best_beast_mods(index, active, mid, skill, (key, mid, area), area)
+            winner = (mid, None, None)
+            for alt, alt_skill, alt_note in alts or []:
+                eligible, _ = models.beast_eligible(alt, area)
+                order = list(choice["mods"]) + [x for x, v in sorted(choice["singles"].items(), key=lambda t: -t[1])
+                                                if v > 0 and x not in choice["mods"]]
+                pick = tuple([x for x in order if x in eligible][:models.BEAST_KEEP])
+                build.call("setMonster", index=index, active=active, id=alt, skill=alt_skill)
+                value = self.beast_score(index, skill, pick, choice["near"], choice["player_near"])
+                if value > choice["full"] * (1 + 1e-9):
+                    choice = self.best_beast_mods(index, active, alt, skill, (key, alt, area), area)
+                    winner = (alt, alt_skill, alt_note)
+            if winner[0] != mid:
+                alt, alt_skill, alt_note = winner
+                build.call("setMonster", index=index, active=active, id=alt, skill=alt_skill)
+                self.monster_picked.add(alt)
+                self.monster_choices[index] = (key, alt, alt_skill, alt_note)
+                if notes is not None and old_note is not None and old_note in notes:
+                    notes[notes.index(old_note)] = alt_note
+                choice["species_how"] = (f"chosen over {(models.monster_catalog().get(mid) or {}).get('name') or mid} "
+                                         "(the plain best) for what its mods add")
+            else:
+                if alts:
+                    build.call("setMonster", index=index, active=active, id=mid,
+                               skill=(self.monster_choices.get(index) or (None, None, None))[2])
+                choice["species_how"] = (f"kept over the next {len(alts)} species with their own best sets: "
+                                         + ", ".join((models.monster_catalog().get(a[0]) or {}).get("name") or a[0]
+                                                     for a in alts) if alts else "")
+            choice["key"] = (key, choice["mid"], area)
+            self.beast_choices[index] = choice
+            changed = True
+        return changed
+
+    def reweigh_beast_mods(self, mine: dict, index: int, active: int, key: tuple) -> dict:
+        """(BEAST1) A companion whose species stayed but whose group's supports changed (the search's frequent case):
+        the previous set re-scored, each runner-up tried in place of its weakest mod (or added, under 4), then each
+        kept mod taken off in turn for the ranking: at most 8 scorings, where best_beast_mods takes ~25. The full search
+        runs again when the species changes."""
+        near, player_near = mine["near"], mine["player_near"]
+        skill = mine["skill"]
+        chosen = list(mine["mods"])
+        runners = [x for x, _ in mine.get("runners") or []]
+        try:
+            full = self.beast_score(index, skill, tuple(chosen), near, player_near, restore=False)
+            scored = 1
+            if runners:
+                weakest = min(mine.get("ranking") or [(x, 0.0) for x in chosen], key=lambda t: t[1])[0] if chosen else None
+                base = [x for x in chosen if x != weakest] if len(chosen) >= models.BEAST_KEEP else chosen
+                for r in runners:
+                    trial = base + [r]
+                    value = self.beast_score(index, skill, tuple(trial), near, player_near, restore=False)
+                    scored += 1
+                    if value > full * (1 + 1e-9):
+                        chosen, full = trial, value
+                        base = chosen if len(chosen) < models.BEAST_KEEP else base
+            ranking = []
+            for x in chosen:
+                ranking.append((x, full - self.beast_score(index, skill, tuple(y for y in chosen if y != x), near,
+                                                           player_near, restore=False)))
+                scored += 1
+        finally:
+            self.build.call("setAssumptions", mods=self.mods or [], fields=[])
+        ranking.sort(key=lambda t: -t[1])
+        dropped = [x for x in mine["mods"] if x not in chosen]
+        runners_now = [(x, v) for x, v in (mine.get("runners") or []) if x not in chosen] + [
+            (x, dict(mine.get("ranking") or []).get(x, 0.0)) for x in dropped]
+        choice = {**mine, "key": key, "mods": chosen, "ranking": ranking, "runners": runners_now[:3], "full": full,
+                  "scored": scored,
+                  "how": (mine["how"].split(" | re-weighed")[0] + f" | re-weighed after the group's supports changed: "
+                          f"the set and its runners-up, {scored} scorings")}
+        choice["lines"] = models.beast_mod_model([choice])[0]
+        return choice
+
+    def beast_score(self, index: int, skill: str, ids: tuple, near: dict, player_near: bool,
+                    restore: bool = True) -> float:
+        """(BEAST1) The build's objective with these mods on group `index`'s beast (the other companions' in place);
+        `restore` False leaves them installed (the caller restores self.mods once)."""
+        build = self.build
+        objective = build.objective
+        base = [m for m in self.mods or [] if m.get("tag") != models.BEAST_TAG] + [
+            m for g, c in self.beast_choices.items() if g != index for m in c.get("lines") or []]
+        extra = []
+        for x in ids:
+            extra += models.beast_mod_lines(x, skill, index, near, player_near, roles=("offence",))[0]
+        try:
+            return number(objective.dps(build.call("setAssumptions", mods=base + extra, fields=objective.fields)["stats"]))
+        finally:
+            if restore:
+                build.call("setAssumptions", mods=self.mods or [], fields=[])
+
+    def best_beast_mods(self, index: int, active: int, mid: str, skill: str, key: tuple, area: int) -> dict:
+        """(BEAST1) The best keepable mods (up to 4) for one companion, weighed, not brute-forced (THE USER's adaptive
+        search rule): every eligible mod with a line that can move DPS (models.BEAST_STAT_LINES / BEAST_AURA_LINES
+        "offence"; object-file, reported and defence-only mods score 0 and are never tried) scored alone on the build's
+        objective (PoB's full calculation with our models, the other companions' mods in place); the best
+        BEAST_MOD_SHORT carried into greedy rounds (each round adds the mod that lifts the set most, re-scored with the
+        set: interactions counted), stopping when none adds DPS; then each chosen mod taken off in turn (the DPS it
+        adds, the guide's ranking). An ally aura another companion already carries is not tried (one buff)."""
+        build = self.build
+        objective = build.objective
+        catalog = models.beast_catalog()
+        eligible, pool = models.beast_eligible(mid, area, catalog)
+        beast = (models.monster_catalog().get(mid) or {}).get("name") or mid
+        near, player_near, near_how = self.beast_near(index, active, skill)
+        others = [c for g, c in self.beast_choices.items() if g != index]
+        taken = {x for c in others for x in c.get("mods") or []
+                 if (catalog["mods"].get(x) or {}).get("kind") == "ally_aura"}
+        base = [m for m in self.mods or [] if m.get("tag") != models.BEAST_TAG] + [
+            m for c in others for m in c.get("lines") or []]
+
+        def lines(ids: tuple) -> list[dict]:
+            out = []
+            for x in ids:
+                out += models.beast_mod_lines(x, skill, index, near, player_near, catalog, roles=("offence",))[0]
+            return out
+
+        scores: dict[tuple, float] = {}
+
+        def score(ids: tuple) -> float:
+            k = tuple(sorted(ids))
+            if k not in scores:
+                scores[k] = number(objective.dps(build.call("setAssumptions", mods=base + lines(k),
+                                                            fields=objective.fields)["stats"]))
+            return scores[k]
+
+        chosen: list[str] = []
+        try:
+            plain = score(())
+            tried = [x for x in eligible if x not in taken and lines((x,))]
+            # (one look first: every such mod at once; nothing gained means none can, e.g. a group outside the
+            # build's DPS, and the singles are skipped)
+            everything = score(tuple(tried)) - plain if tried else 0.0
+            singles = ({x: score((x,)) - plain for x in tried} if everything > plain * 1e-9
+                       else {x: 0.0 for x in tried})
+            ranked = sorted((x for x in tried if singles[x] > plain * 1e-9), key=lambda x: -singles[x])
+            short = ranked[:self.BEAST_MOD_SHORT]
+            now = plain
+            if short:
+                chosen, now = [short[0]], plain + singles[short[0]]
+            while len(chosen) < models.BEAST_KEEP:
+                rest = [x for x in short if x not in chosen]
+                if not rest:
+                    break
+                best = max(rest, key=lambda x: score(tuple(chosen) + (x,)))
+                if score(tuple(chosen) + (best,)) <= now * (1 + 1e-9):
+                    break
+                chosen.append(best)
+                now = score(tuple(chosen))
+            full = score(tuple(chosen))
+            ranking = sorted(((x, full - score(tuple(y for y in chosen if y != x))) for x in chosen),
+                             key=lambda t: -t[1])
+        finally:
+            build.call("setAssumptions", mods=self.mods or [], fields=[])
+        runners = [(x, singles[x]) for x in ranked if x not in chosen][:3]
+        free = models.BEAST_KEEP - len(chosen)
+        how = ((f"{len(tried)} of its {len(eligible)} keepable mods can move DPS and were scored alone, the best "
+                f"{len(short)} carried into greedy rounds" if everything > plain * 1e-9 else
+                f"all {len(tried)} of its keepable mods that can move DPS, together, add none to the build's objective "
+                "(its group isn't counted in it: no mod is chosen)")
+               + f"; {len(scores)} sets scored in all on the build's objective, "
+               f"{plain:,.1f} without mods, {full:,.1f} with them"
+               + (f"; {free} slot{'s' if free > 1 else ''} left to any mod (none adds DPS: the odds count only the "
+                  "chosen ones)" if free else "")
+               + (f"; not tried, already carried by another companion: "
+                  + ", ".join(models.beast_mod_label(x, catalog) for x in sorted(taken)) if taken else ""))
+        choice = {"key": key, "mid": mid, "skill": skill, "group": index, "beast": beast, "mods": chosen,
+                  "near": near, "player_near": player_near, "near_how": near_how, "given": False, "pool": pool,
+                  "ranking": ranking, "runners": runners, "scored": len(scores), "how": how, "plain": plain,
+                  "full": full, "singles": singles}
+        choice["lines"] = models.beast_mod_model([choice], catalog)[0]
+        return choice
+
+    def beast_near(self, index: int, active: int, skill: str) -> tuple[dict[tuple, bool], bool, str]:
+        """(BEAST1) Who stands within a beast's ally aura (AuraRadius 50, 5 m: every keepable ally aura's): ({minion
+        skill: near}, the player near, how). From the build: the beast's attack range (PoB's useRates minionRange, 10
+        a metre: where it stands from the boss), the player's distance (PoB's enemyDistance, else the main skill's
+        natural distance), each other minion's attack range. The beast and the player on the same side of the boss
+        (it follows its owner: MEDIUM-LOW), so the gap is the difference of their distances; another minion group near when
+        its range is within 5 m of the beast's (both at the boss, MEDIUM-LOW); a minion PoB gives no range counted
+        near (MEDIUM-LOW, named)."""
+        build = self.build
+        radius = 5.0
+        summons = [e for e in build.call("activeSkills")["skills"] if isinstance(e.get("summon"), dict)
+                   and not e.get("disabled") and e.get("group") is not None]
+        spots, names = [(index, active)], [skill]
+        for g in build.groups():
+            if not g.get("enabled", True) or g["index"] == index:
+                continue
+            for n, s in enumerate(g.get("skills") or [], 1):
+                if any(e["name"] == s.get("name") and e["group"] == g["index"] for e in summons):
+                    spots.append((g["index"], n))
+                    names.append(s.get("name") or "")
+        got = build.call("useRates", indices=[i for i, _ in spots], actives=[a for _, a in spots])["rates"]
+        by = {(r["index"], r.get("active")): r for r in got}
+        ranges = [number((by.get(spot) or {}).get("minionRange")) / 10 for spot in spots]
+        own = ranges[0]
+        main = str(build.call("summary").get("mainSkill") or "")
+        metres = (number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                  or natural_distance(set(skill_types_of(build.ctx, main)), main))
+        gap = max(0.0, metres - own)
+        player = gap <= radius
+        near = {(skill, index): True}
+        rows = []
+        for name, (where, _), rng in zip(names[1:], spots[1:], ranges[1:]):
+            near[(name, where)] = rng <= 0 or abs(rng - own) <= radius
+            rows.append(f"{name} (group {where}) {'at ' + format(rng, 'g') + ' m' if rng > 0 else 'no PoB range (counted near)'}")
+        how = (f"Its ally auras reach {radius:g} m: the beast stands {own:g} m from the boss (its attack range), you "
+               f"{metres:g} m ({'PoB distance' if number(build.call('getConfig')['input'].get('enemyDistance')) else 'your natural distance'}), "
+               f"{gap:g} m apart: you are {'within' if player else 'outside'} (rows: always within / never)"
+               + (f"; other minions: {'; '.join(rows)}" if rows else ""))
+        return near, player, how
+
+    def beast_mod_lines(self) -> tuple[list[dict], list[dict]]:
+        """(BEAST1) The lines and notes of every Tamed Companion's kept mods (choose_beast_mods)."""
+        return models.beast_mod_model([c for _, c in sorted(self.beast_choices.items())])
 
     def minion_rows(self, found: list[models.Skill]) -> dict[str, dict]:
         """(MECHB68, item 4) {summon skill name: its group's bridge useRates row} for the minion groups the models read:
