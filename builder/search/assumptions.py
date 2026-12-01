@@ -6783,8 +6783,9 @@ class Assumptions:
             buff, up, up_how = models.METEOR_BUFF.get(main.name), None, ""
             if buff is not None:  # (its uses a second from its Glory, as press_caps reads it for a side group)
                 uses, up_how = self.glory_caps().get(buff, (0.0, f"{buff}: its Glory wasn't read"))
-                up = uses * models.GLORY_INSTANCE.get(buff, 0.0)
-                up_how = f"{uses:.3f} uses a second x its {models.GLORY_INSTANCE.get(buff, 0.0):g} s; {up_how}"
+                held = models.glory_instance(buff, {"_glory_instances": self.glory_instances()})  # (MECHC83)
+                up = uses * held
+                up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
             meteor_mods, meteor_notes = models.meteor_rate_model(main, sets, up, up_how, forbidden)
             hand_mods, hand_notes = hand_mods + meteor_mods, hand_notes + meteor_notes
             hit_cut(build, meteor_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
@@ -8589,8 +8590,8 @@ class Assumptions:
                 out[s.name] = (plan.get(s.name, (0.0, 0.0))[0], how)
         out.update(self._glory_support_caps(out, skills, stats, main, texts))  # (MECHC78)
         calamity = out.get("Walking Calamity")  # (MECHC57: conditions.CALAMITY_REGEN's note)
-        build.calamity_up = ((min(1.0, calamity[0] * models.GLORY_INSTANCE["Walking Calamity"]),
-                              f"{calamity[0]:.3f} uses/s x its {models.GLORY_INSTANCE['Walking Calamity']:g} s, from its Glory")
+        held = models.glory_instance("Walking Calamity", {"_glory_instances": self.glory_instances()})  # (MECHC83)
+        build.calamity_up = ((min(1.0, calamity[0] * held), f"{calamity[0]:.3f} uses/s x its {held:.2f} s, from its Glory")
                              if calamity else None)
         if models.ARCHON_OF_CHAYULA in out:  # (MECH101, R48-10: the Archon recovery period, models.chayula_cycle)
             uses, how = out[models.ARCHON_OF_CHAYULA]
@@ -12674,9 +12675,37 @@ class Assumptions:
         at_max = getattr(self.build, "rage_at_max", None)  # (MECHC59: models.GLORY_FROM_RAGE, a round behind)
         if isinstance(at_max, tuple) and len(at_max) == 3:
             out = {**out, "_rage_at_max": at_max}
+        if instances := self.glory_instances():  # (MECHC83: models.GLORY_INSTANCE's note)
+            out = {**out, "_glory_instances": instances}
         from builder.search import bank as glory_bank  # (BANK1: models.glory_start's note: the on-field fight)
 
         return {**out, "_fight_on": glory_bank.fight_on(self.build, out)}
+
+    def glory_instances(self) -> dict[str, float]:
+        """(MECHC83, models.GLORY_INSTANCE's note) {Glory skill in GLORY_OWN_DURATION: its instance in seconds, the useRates
+        row's duration (the build's Skill Effect Duration)} where its base_skill_effect_duration is the base instance (a
+        check that the duration read IS the instance); also on build.glory_instances for conditions' Rage reader."""
+        build = self.build
+        try:
+            if not any(x.get("name") in models.GLORY_OWN_DURATION for g in build.groups() for x in g.get("skills") or []):
+                build.glory_instances = {}
+                return {}  # (no such Glory skill: no bridge calls)
+            raw = [s for s in build.call("activeSkills", levelStats=["base_skill_effect_duration"])["skills"]
+                   if not s.get("disabled") and s.get("name") in models.GLORY_OWN_DURATION]
+        except Exception:  # (a stand-in build in a unit test)
+            raw = []
+        out: dict[str, float] = {}
+        for s in raw:
+            name = s["name"]
+            base = number((s.get("levelStats") or {}).get("base_skill_effect_duration")) / 1000
+            if name in out or abs(base - models.GLORY_INSTANCE.get(name, -1.0)) > 1e-6:
+                continue
+            spot = self.skill_spot(s.get("group"), name)
+            row = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
+            if number(row.get("duration")) > 0:
+                out[name] = number(row.get("duration"))
+        build.glory_instances = out
+        return out
 
     def _glory_feed(self, stats: dict, main_skill) -> dict:
         """(MECHC56) conditions.glory_feed (the other skills' Glory rows, the other groups' buildup, the main skill's
@@ -14575,7 +14604,7 @@ class Assumptions:
         uses, how = self.glory_caps().get(skill.name, (0.0, f"{skill.name}: its Glory wasn't read"))
         spot = self.skill_spot(skill.group, skill.name)
         row = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
-        seconds = number(row.get("duration")) or models.GLORY_INSTANCE[skill.name]
+        seconds = number(row.get("duration")) or models.GLORY_INSTANCE[skill.name]  # (the same as glory_instances)
         return (number(got.get(models.WALKING_CALAMITY_STAT)), min(1.0, uses * seconds),
                 f"{uses:.3f} uses a second x its {seconds:.2f} s; {how}")
 
@@ -15262,8 +15291,9 @@ class Assumptions:
             buff, up, up_how = models.METEOR_BUFF.get(name), None, ""
             if buff is not None:  # (as the main skill's block in models(): its uses a second from its Glory)
                 uses, up_how = self.glory_caps().get(buff, (0.0, f"{buff}: its Glory wasn't read"))
-                up = uses * models.GLORY_INSTANCE.get(buff, 0.0)
-                up_how = f"{uses:.3f} uses a second x its {models.GLORY_INSTANCE.get(buff, 0.0):g} s; {up_how}"
+                held = models.glory_instance(buff, {"_glory_instances": self.glory_instances()})  # (MECHC83)
+                up = uses * held
+                up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
             got, got_notes = models.meteor_rate_model(skill, sets, up, up_how, forbidden)
             scored = next((number(x.get("TotalDPS")) for x in sets if x.get("label") == skill.stat_set), 0.0)
             for note in got_notes:  # (set_shares / set_uses are the main skill's, for strongest_ailment_model: dropped)

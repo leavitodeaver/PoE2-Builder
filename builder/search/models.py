@@ -23098,9 +23098,25 @@ def glory_gains(events: float, uses: float) -> float:
 # seconds, up to 20 times"): 4 s, the spear taken as the skill's active instance (MEDIUM; RESEARCH17, AUDIT11 A11-1, MECHC5;
 # before, 0: about 5x its uses at a high Glory rate). Hammer of the Gods' 2.5 s is the delay before the hammer lands (#87,
 # MEDIUM), so its own Heavy Stun isn't counted toward the next one (UNVERIFIED either way; the lower reading). Molten Blast
-# carries none (0). Increased skill duration isn't read (the instance lasts longer then: a small overcount left, labelled).
+# carries none (0). (MECHC83) The build's Skill Effect Duration is read where the instance IS the skill's own duration
+# (GLORY_OWN_DURATION: its base_skill_effect_duration equals the value here, checked in PoB's skill data: Walking Calamity
+# 10000, Apocalypse 12000, Skyfall 20000, Starborn Onslaught 8000, Hammer of the Gods 2500 ms): stats["_glory_instances"]
+# (Assumptions.glory_instances: the useRates row's duration) replaces the base in glory_plan's wait AND in every uptime
+# reader (the meteors, Walking Calamity's buff and Rage), so a longer buff means fewer uses and more of the fight up, both
+# sides together. Before, the wait and the meteors took 10 s while the Fire-gain buff took the build's duration (68b6d904a1:
+# 10 s vs 21.61 s). Left at the base: Archon of Chayula (its 8 s base is the tornado's; the Archon's 10 s is
+# models.chayula_cycle's, with ArchonDuration), Spear of Solaris (its 4 s is the pulses', not its 10 s duration), Ancestral
+# Cry (no base duration stat): a small overcount left there, labelled.
 GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 10.0, "Skyfall": 20.0,
                   "Starborn Onslaught": 8.0, "Hammer of the Gods": 2.5, "Archon of Chayula": 10.0, "Spear of Solaris": 4.0}
+GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods"})
+
+
+def glory_instance(name: str, stats: dict | None = None) -> float:
+    """(MECHC83, GLORY_INSTANCE's note) the Glory skill's instance in seconds: the build's own duration where read
+    (stats["_glory_instances"]), else the base."""
+    own = number(((stats or {}).get("_glory_instances") or {}).get(name))
+    return own if own > 0 and name in GLORY_OWN_DURATION else GLORY_INSTANCE.get(name, 0.0)
 # (MECHC43, COV45's routed fix: Archon of Chayula's instance is the Archon itself, 10 s: the game's Archon keyword ("By
 # default, each Archon Buff lasts 10 seconds", as ARCHON_DURATION) and poe2db's Archon of Chayula "Duration: 10"; the 8 s
 # above was its tornado's. An OVERCOUNT of its uses before: one per 10 s + refill, not 8 s + refill)
@@ -23496,7 +23512,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                 how = (f"{number(at_max):.2f} Rage/s gained while at maximum Rage ({at_max_how}), 1 Glory a point "
                        "(R58-5, MEDIUM-LOW, UNVERIFIED)" + (
                            f"; row, 1 Glory a gain event: {low:.2f} Glory/s, one use per "
-                           f"{GLORY_INSTANCE.get(name, 0.0) + cost / low:.1f} s" if 0 < low < number(at_max) else ""))
+                           f"{glory_instance(name, stats) + cost / low:.1f} s" if 0 < low < number(at_max) else ""))
             inc = lines["inc"] + (lines["banner_inc"] if banner else 0.0)
             if inc and glory > 0:
                 glory *= max(0.0, 1 + inc / 100)
@@ -23578,7 +23594,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                     parts.append(f"{name}: {how} ({'; '.join(extra)}), never")
                     continue
                 glory = kept_glory
-        held = GLORY_INSTANCE.get(name, 0.0)
+        held = glory_instance(name, stats)  # (MECHC83: the build's duration where it is the instance)
         every = held + needed / glory
         cooldown = cooldowns.get(name, 0.0)
         if cooldown > every:

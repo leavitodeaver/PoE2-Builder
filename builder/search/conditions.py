@@ -4667,7 +4667,8 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
                       f"{held:.1f} held on average (was {before:.1f})")
     if number(calamity[0]) > 0 and most > 0:  # (MECHC57: CALAMITY_REGEN's note)
         before = held
-        held = calamity_rage(held, most, net, number(calamity[0]), models.GLORY_INSTANCE["Walking Calamity"])
+        held = calamity_rage(held, most, net, number(calamity[0]),  # (MECHC83: the build's buff duration)
+                             models.glory_instance("Walking Calamity", stats))
         basis += (f"; Walking Calamity's buff regenerates {CALAMITY_REGEN:g} Rage/s while up ({number(calamity[0]):.0%} of "
                   f"the fight: {calamity[1]}): {before:.1f} -> {held:.1f} on average (LOW)")
     held = float(int(held))
@@ -14301,6 +14302,7 @@ class Conditions:
             stats["_combat_frenzy_every"] = number(frenzy.get(COMBAT_FRENZY_STAT)) / 1000
         if "Walking Calamity" in gem_types:  # (MECHC57: its buff's Rage regeneration, a round behind; CALAMITY_REGEN)
             stats["_calamity_up"] = getattr(self.build, "calamity_up", None)
+            stats["_glory_instances"] = getattr(self.build, "glory_instances", None) or {}  # (MECHC83)
         if KURGAL in gem_types:  # (MECHC27: Unholy Might on Command, unholy_might_uptime)
             stats["_kurgal"] = self._kurgal_commands()
         if any(g.get("name") == "Demon Form" for grp in self.build.groups() for g in grp.get("gems") or []):
