@@ -17010,7 +17010,12 @@ class Assumptions:
         how = models.add_corpses_note(stats) + (f"; {models.sacrifice_note(stats)}" if models.SACRIFICE in present else "")
         # (RAMP1, A45-32: the corpse skills' uses a second, for conditions._corpse_consumed_recently's evenly spaced tries)
         self.build.corpse_demand = sum(max(number(rate), 0.0) for _, rate in consumers)
-        return models.corpses_consumed(consumers, models.corpse_supply(present, stats), how)
+        supply = models.corpse_supply(present, stats)
+        own = max(models.sacrifice_rate(stats), 0.0) if models.SACRIFICE in present else 0.0
+        # (RAMP5, family 13: the corpses the build makes itself (Sacrifice) vs the boss's adds, for the real fight's
+        # 'Consumed a corpse Recently': only the build's own can be consumed during the boss's arrival gap)
+        self.build.corpse_own_share = min(1.0, own / (own + models.add_corpse_rate(stats))) if own > 0 else 0.0
+        return models.corpses_consumed(consumers, supply, how)
 
     def valakos_charge(self, stats: dict, found: list[models.Skill], main: models.Skill | None
                        ) -> tuple[list[dict], list[dict], dict[int, int | None]]:

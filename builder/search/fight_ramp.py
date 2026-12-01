@@ -306,6 +306,35 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
                                 "the real fight)")
+    readers13 = {"conditionGainedPowerChargeRecently": conditions_mod.power_recent_events,
+                 "conditionConsumedCorpseRecently": conditions_mod.corpse_recent_events,
+                 "conditionMinionsDiedRecently": conditions_mod.minion_recent_events}
+    gap13 = None
+    for var in PLAYER_RECENT_BOXES:  # (RAMP5, family 13's player side)
+        if var not in uptimes or var not in found or lines is None:
+            continue
+        got = readers13[var](lines, stats)
+        steady = float(uptimes[var])
+        if got is None or steady <= 0:
+            continue
+        if gap13 is None:
+            gap13 = build_gap(boss_name(owner.build))
+        boss, own, words = got
+        model_mean, model_steady = split_recent_mean(boss, own, RECENTLY, seconds, gap13[0])
+        if model_steady <= 0:
+            continue
+        mean = min(steady, steady * model_mean / model_steady)  # (the reader's own shape, e.g. minion waves, kept)
+        if steady - mean < 1e-4:
+            continue
+        out[var] = mean
+        owner.steady_uptimes[var] = (steady, mean)
+        value, basis = found[var][:2]
+        found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} ({words}; {gap13[1]}; {steady:.0%} "
+                             f"held steady, a row)")
+        alt = getattr(owner, "alt_uptimes", None)
+        if isinstance(alt, dict) and var not in alt:
+            alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
+                                "the real fight)")
     for var, ailment in IMMOBILISE_BOXES.items():  # (family 3)
         if var not in uptimes or var not in found:
             continue
@@ -793,6 +822,24 @@ HIT_WINDOW_BOXES = {"conditionEnemyFireExposure": 4.0, "conditionEnemyColdExposu
                     "conditionEnemyLightningExposure": 4.0,
                     "conditionFrozenEnemyRecently": RECENTLY, "conditionChilledEnemyRecently": RECENTLY,
                     "conditionIgnitedEnemyRecently": RECENTLY, "conditionShockedEnemyRecently": RECENTLY}
+
+
+PLAYER_RECENT_BOXES = ("conditionGainedPowerChargeRecently", "conditionConsumedCorpseRecently",
+                       "conditionMinionsDiedRecently")  # (RAMP5, family 13's player side: conditions.*_recent_events)
+
+
+def split_recent_mean(boss: list, own: list, window: float, seconds: float, gap: float) -> tuple[float, float]:
+    """(RAMP5) (the real fight's mean share with an event in the last `window` s, its steady share) for boss-driven
+    events counted from the fight's start and self-driven ones fed from the arrival gap's start (`gap` s before it)."""
+    steady = window_share(list(boss) + list(own), window)
+    if seconds <= 0 or steady <= 0:
+        return steady, steady
+    gap = max(gap, 0.0)
+
+    def at(t: float) -> float:
+        return 1.0 - (1.0 - window_share_at(own, window, t + gap)) * (1.0 - window_share_at(boss, window, t))
+    breaks = [window, window - gap] + [e.first for e in boss] + [e.first - gap for e in own]
+    return min(fight_mean(at, seconds, breaks), steady), steady
 
 
 def hits_scaled(stats: dict, k: float) -> dict:

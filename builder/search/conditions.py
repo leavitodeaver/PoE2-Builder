@@ -11963,6 +11963,64 @@ def _you_hit_recently(lines: list[str], stats: dict) -> tuple[object, str]:
                     "not counted, RESEARCH77). PoB sets it itself when your main skill hits and isn't a totem, trap or mine")
 
 
+# (RAMP5, family 13's player-side 'Recently' boxes: RAMP4's (5) 3) In the real fight a box's events are of two kinds:
+# BOSS-DRIVEN ones (the main skill's hits / crits on the boss, kills of its adds, blocks, the boss's hits, an add's
+# corpse) happen only from the fight's start, so only those since then count in the window (family 4's reading);
+# SELF-DRIVEN ones (a timer, a pressed Warcry / a use, Sacrifice's corpses, your minions' deaths from your own uses or
+# Commands) the build can feed during the boss's arrival gap (the play that feeds the box: the walk-in's casts, as
+# RAMP2's Sigil walk-in), from the gap's start. fight_ramp.split_recent_mean reads both; each reader below returns
+# (boss events, self events, words), or None where nothing is read. Caveats checked (what a build can bring that feeds
+# the box before the boss is there; checked: each box's reader and the sources it reads): Power Charges
+# (_charge_rate's lines, by power_gain_events' kinds: hits / crits, kills / blocks / the boss's hits: boss-driven;
+# timed / pressed / on use: self-driven; 'other gains': boss-driven, the lower reading, said); corpses (Sacrifice's own
+# corpses: self-driven; the preset's adds: boss-driven); your minions dying (models.minion_deaths' sources: Sacrifice,
+# Minion Pact, Explosive Demise: every one the build's own uses / Commands: self-driven; the boss killing them isn't a
+# source there). NOT here: 'Infusion consumed Recently' (its supply's sources, Assumptions.infusion_supply, are mixed:
+# Snap / Siphon Elements / Orb of Storms / Living Bomb Remnants come from hitting or ailing the boss, a Verisium timer and
+# a Frost Bomb cast at nothing could be fed in the gap; the reader has only their total): kept at its steady share,
+# the upper reading, a labelled GAP.
+def power_recent_events(lines: list[str], stats: dict):
+    """(boss events, self events, words) of 'gained a Power Charge Recently' (the note above), or None."""
+    if not any(GAINED_POWER_RECENTLY.search(t) for t in lines):
+        return None
+    events = [power_gain_events(r, stats) for t in lines
+              if not GAINED_CHARGE_CONDITION.search(t) and (r := _charge_rate(t, "Power", stats)) is not None]
+    own = [e for e in events if e.rate > 0 and e.how.startswith("timed")]
+    boss = [e for e in events if e.rate > 0 and not e.how.startswith("timed")]
+    if not own and not boss:
+        return None
+    return boss, own, (f"{len(boss)} boss-driven Power Charge source(s) (hits, crits, kills, blocks, the boss's hits, "
+                       f"others) count from the fight's start, {len(own)} timed / pressed one(s) fed during the arrival gap")
+
+
+def corpse_recent_events(lines: list[str], stats: dict):
+    """(boss events, self events, words) of 'Consumed a corpse Recently': the corpse skills' uses, each finding the
+    build's own corpse (Sacrifice: self-driven) or an add's (boss-driven) at their shares of the supply; or None."""
+    if "_corpses_consumed" not in stats:
+        return None
+    rate = number((stats.get("_corpses_consumed") or (0.0, ""))[0])
+    demand = number(stats.get("_corpse_demand"))
+    if rate <= 0 or demand <= 0:
+        return None
+    chance, own = min(1.0, rate / demand), min(max(number(stats.get("_corpse_own_share")), 0.0), 1.0)
+    boss = [fight_ramp.Events(demand, True, chance=chance * (1 - own))] if own < 1 else []
+    mine = [fight_ramp.Events(demand, True, chance=chance * own)] if own > 0 else []
+    return boss, mine, (f"{own:.0%} of the corpses the build's own (Sacrifice: consumed during the arrival gap too), "
+                        f"{1 - own:.0%} the boss's adds' (from the fight's start)")
+
+
+def minion_recent_events(lines: list[str], stats: dict):
+    """(boss events, self events, words) of 'a minion of yours died Recently': every death source models.minion_deaths
+    reads is the build's own (Sacrifice, Minion Pact, Explosive Demise): self-driven; or None."""
+    if "_minion_deaths" not in stats:
+        return None
+    rate = _minion_death_events(stats)[0]
+    if rate <= 0:
+        return None
+    return [], [fight_ramp.Events(rate, True)], ("your minions' deaths are the build's own uses / Commands: fed "
+                                                  "during the arrival gap")
+
+
 def _stunned_enemy_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     if not any(STUNNED_ENEMY_RECENTLY.search(t) for t in lines):
         return 0.0, ""
@@ -14411,6 +14469,7 @@ class Conditions:
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: from the assumptions' corpse model)
             stats["_corpses_consumed"] = getattr(self.build, "corpses_consumed", None) or (0.0, "not read yet")
             stats["_corpse_demand"] = getattr(self.build, "corpse_demand", 0.0)  # (RAMP1: the corpse skills' uses/s)
+            stats["_corpse_own_share"] = getattr(self.build, "corpse_own_share", 0.0)  # (RAMP5: Sacrifice's share)
         if getattr(self.build, "commiserate_cut", None):  # (MECH98: Commiserate's removal, models.commiserate_model)
             stats["_commiserate_cut"] = self.build.commiserate_cut
         if any(MINION_DIES.search(t) for t in texts):  # (MECHC7: "when a Minion Dies" lines, from the build's own sources)
