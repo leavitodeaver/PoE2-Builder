@@ -16,3 +16,17 @@
     full; MEDIUM); rows: the whole-fight average (lower), hits stacking before a refill not followed (lower). Chaos
     Inoculation: 0.
   sources: ["builder/search/recovery.py (WILDWOOD, wildwood_persistence)", "builder/search/assumptions.py (MECHC82's hook)"]
+
+- id: passives-mechc82-deterioration
+  title: "Deterioration: Damaging Ailments cannot be inflicted on you while you already have one (boss_hits.boss_ailments_on_you, MECHC82)"
+  kind: pob_gap
+  model: recovery
+  match: '^Damaging Ailments Cannot Be inflicted on you while you already have one$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    PoB parses none of it (ModCache 7139: the whole text left over). Read on the boss's Ignite on you: each Ignite blocks
+    a new one for its own length (uptime L / (L + 1 / rate) instead of 1 - e^(-rate L)). Gap (the higher damage-taken
+    reading): your own Bleed / Poison blocking the boss's Ignite and each other. The notable's other line (20% increased
+    Magnitude of Damaging Ailments you inflict) PoB applies (ModCache 2922).
+  sources: ["builder/search/boss_hits.py (DETERIORATION, boss_ailments_on_you)"]

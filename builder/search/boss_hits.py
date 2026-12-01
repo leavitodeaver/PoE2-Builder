@@ -1263,6 +1263,18 @@ def removed_length(length: float, rate: float) -> float:
     return every / 2 if length >= every else length - length * length / (2 * every)
 
 
+# Deterioration (MECHC82; MECHC79's open row, a defence OVERCOUNT of damage taken before: PoB parses neither part): tree
+# notable ailments17, stats cannot_have_more_than_1_damaging_ailment and base_damaging_ailment_effect_+% (PoB's tree text:
+# "Damaging Ailments Cannot Be inflicted on you while you already have one" / "20% increased Magnitude of Damaging Ailments
+# you inflict"; checked: the Stats ids holding damaging_ailment with more_than: this one and its non-damaging twin
+# (cannot_have_more_than_1_non_damaging_ailment), carriers in PassiveSkills: Deterioration only, game 26650308; poe2db not
+# checked, UNVERIFIED there). Read on the boss's Ignite on you (boss_ailments_on_you): a new Ignite can't land while one
+# burns, so each blocks for its own length (up()'s renewal form with the block = the Ignite's length: L / (L + 1 / rate)
+# instead of 1 - e^(-rate L)). Gap (labelled; the higher damage-taken reading): your own Bleed / Poison
+# (self_bleed, self_ailments, reflected Poison) blocking the boss's Ignite and each other, and their own no-refresh.
+DETERIORATION = re.compile(r"^Damaging Ailments Cannot Be inflicted on you while you already have one$", re.I)
+
+
 def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str] | None = None,
                          removals: dict[str, tuple[float, str]] | None = None) -> dict:
     """The boss's own Ignite and Shock on you (the comment above): {"ignite": Fire damage a second before your damage-over-
@@ -1288,10 +1300,12 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
         rate = land * fire * chance * kept
         ignite_immune = immune_after(texts, "Ignited")
         removal, removal_how = (removals or {}).get("Ignite", (0.0, ""))
-        unremoved = up(rate, length, ignite_immune)
+        deter = any(DETERIORATION.match(str(t).strip()) for t in (texts or ()))  # (MECHC82: DETERIORATION's note)
+        unremoved = up(rate, length, max(ignite_immune, length if deter else 0.0))
+        free = up(rate, length, ignite_immune) if deter else 0.0
         if removal > 0:
             length = removed_length(length, removal)
-        ignited = up(rate, length, ignite_immune)
+        ignited = up(rate, length, max(ignite_immune, length if deter else 0.0))
         hit = mean_hits(name).get("Fire", 0.0)
         out["ignite"], out["ignited"] = ignited * IGNITE_SHARE_PER_SECOND * hit, ignited
         if kept <= 0:
@@ -1307,6 +1321,8 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
                       f"Ignite ({how}) x {kept:.0%} not avoided = {rate * 60:.1f} Ignites a minute, {length:g} s each"
                       + (f", then no Ignite for {ignite_immune:g} s after each (without that: Ignited "
                          f"{up(rate, length):.0%})" if ignite_immune else "")
+                      + (f"; Deterioration: no new Ignite lands while one burns (each blocks for its own length; "
+                         f"without it: Ignited {free:.0%})" if deter else "")
                       + (f"; each removed at your next Warcry (Extinguishing Exhalation; {removal_how}): "
                          f"{length:.2f} s on average (without it: Ignited {unremoved:.0%})" if removal > 0 else "") + ": "
                       f"Ignited {ignited:.0%} of the fight; an Ignite burns {IGNITE_SHARE_PER_SECOND:.0%} of the Igniting "
