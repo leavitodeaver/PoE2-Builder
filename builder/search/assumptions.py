@@ -4682,7 +4682,9 @@ class Assumptions:
         side_groups = {r["index"]: {**r, "_press": press.get(r["name"]), "_upkeep": upkeep.get(r["name"])}
                        for r in build.call("useRates", indices=side)["rates"]} if side else None
         stat_stats = {**stats, "_archon_x": {k: inputs.total(k) for k in models.ARCHON_TIMING},  # (GEM28: overgrown_model)
-                      "_main_share": main_time_share(build, main), models.COMBO_FACTS: combo}
+                      "_main_share": main_time_share(build, main), models.COMBO_FACTS: combo,
+                      # (GEM54: Bhatair's Vengeance's share of the boss's one Freeze bar, the other groups' buildup)
+                      models.BHATAIR_OTHERS: dict(getattr(build, "buildup_others", None) or {})}
         stat_mods, stat_notes = models.gem_stat_model(found, set(build.ctx.request.forbid_ledger_entries), stat_stats, main,
                                                       self.mods, build.call("getConfig")["input"], side_groups,
                                                       [e["text"] for e in source_lines],  # (GEM11: Salvo's Seal lines)

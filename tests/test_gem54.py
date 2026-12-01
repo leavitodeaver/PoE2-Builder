@@ -63,3 +63,49 @@ def test_tricksters_shard_side_copy_is_not_counted_when_another_copy_lacks_it():
     mods, notes = models.gem_stat_model([main, side_copy], stats={"Speed": 1.0}, main=main, groups=rows)
     assert not [m for m in mods if m.get("name") == "DPS"]
     assert any("in one group and not in another" in n.get("basis", "") for n in notes)
+
+
+# (A48-13) Bhatair's Vengeance on a side skill: its share of the boss's one Freeze bar
+def test_bhatairs_vengeance_on_a_side_skill_takes_its_share_of_the_freezes():
+    main = Skill("Shred", 1, attack=True)
+    lunar = Skill("Lunar Assault", 2, attack=True, support_stats={models.BHATAIR_STAT: 15000})
+    stats = {"Speed": 2, "HitChance": 100, "FreezeBuildupAvg": 0, "Rage": 30,
+             models.BHATAIR_OTHERS: {"Freeze": 0.2}}  # the other groups fill 0.2 bars/s (all of it Lunar Assault's)
+    rows = {2: {"index": 2, "name": "Lunar Assault", "speed": 1.0, "_press": 0.5, "HitChance": 100,
+                "FreezeBuildupAvg": 40}}  # 0.5 uses/s x 40% = 0.2 bars/s
+    mods, notes = models.gem_stat_model([main, lunar], stats=stats, main=main, groups=rows)
+    freezes = models.buildup_rate({**stats, "_buildup_others": {"Freeze": 0.2}}, "Freeze")
+    up = min(1.0, 15 * freezes)
+    assert [m["value"] for m in mods if m.get("name") == "DamageGainAsCold"] == [pytest.approx(15 * up, abs=0.01)]
+    assert any("Lunar Assault (side)" in n.get("basis", "") for n in notes)
+    assert 2 in models.gem_stat_side_groups([main, lunar], main)
+
+
+def test_bhatairs_vengeance_main_carrier_keeps_only_its_share_when_others_freeze_too():
+    ice = Skill("Ice Strike", 1, attack=True, support_stats={models.BHATAIR_STAT: 15000})
+    stats = {"Speed": 2, "HitChance": 100, "FreezeBuildupAvg": 10, "Rage": 31,
+             models.BHATAIR_OTHERS: {"Freeze": 0.2}}  # main 0.2 bars/s, others 0.2: half the Freezes are its
+    mods, notes = models.gem_stat_model([ice], stats=stats, main=ice)
+    freezes = models.buildup_rate({**stats, "_buildup_others": {"Freeze": 0.2}}, "Freeze") * 0.5
+    assert [m["value"] for m in mods if m.get("name") == "DamageGainAsCold"] == [
+        pytest.approx(15 * min(1.0, 15 * freezes), abs=0.01)]
+    assert any("50% of the bar" in n.get("basis", "") for n in notes)
+
+
+def test_bhatairs_vengeance_side_skill_without_a_rate_is_said_not_counted():
+    main = Skill("Shred", 1, attack=True)
+    lunar = Skill("Lunar Assault", 2, attack=True, support_stats={models.BHATAIR_STAT: 15000})
+    mods, notes = models.gem_stat_model([main, lunar], stats={"Speed": 2, "HitChance": 100, "Rage": 30}, main=main)
+    assert not [m for m in mods if m.get("name") == "DamageGainAsCold"]
+    assert any("use rate wasn't read" in n.get("basis", "") for n in notes)
+
+
+def test_bhatairs_side_fill_adds_to_the_bar_when_the_others_count_left_it_out():
+    main = Skill("Shred", 1, attack=True)
+    lunar = Skill("Lunar Assault", 2, attack=True, support_stats={models.BHATAIR_STAT: 15000})
+    stats = {"Speed": 2, "HitChance": 100, "FreezeBuildupAvg": 10, "Rage": 30}  # main 0.2 bars/s, no others' count
+    rows = {2: {"index": 2, "name": "Lunar Assault", "speed": 1.0, "_press": 0.5, "HitChance": 100,
+                "FreezeBuildupAvg": 40}}  # 0.2 bars/s
+    mods, notes = models.gem_stat_model([main, lunar], stats=stats, main=main, groups=rows)
+    assert any("50% of the bar" in n.get("basis", "") for n in notes)
+

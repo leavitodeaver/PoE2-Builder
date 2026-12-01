@@ -5344,7 +5344,7 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     mods, notes = mods + volt_mods, notes + volt_notes
     ratha_mods, ratha_notes = ratha_model(skills, stats or {}, main, texts, forbidden)
     mods, notes = mods + ratha_mods, notes + ratha_notes
-    bhatair_mods, bhatair_notes = bhatair_model(skills, stats or {}, main, forbidden)
+    bhatair_mods, bhatair_notes = bhatair_model(skills, stats or {}, main, forbidden, groups or {})
     mods, notes = mods + bhatair_mods, notes + bhatair_notes
     trick_mods, trick_notes = trickster_model(skills, stats or {}, main, forbidden, groups or {})
     mods, notes = mods + trick_mods, notes + trick_notes
@@ -7833,39 +7833,82 @@ def ratha_model(skills: list[Skill], stats: dict, main: Skill | None, texts: lis
 # the pause while Frozen; 0 against a boss immune to Freeze), so the buff is up min(1, 15 s x Freezes a second) of the
 # fight (each Freeze refreshing it: LOW, a refresh rather than a second instance, UNVERIFIED); Rage: PoB's Rage stat
 # (as Medved's Felling reads it), counted in whole 2s ("for each 2"). Given as DamageGainAsCold BASE on the player (all
-# your damage: the text says "you", not the supported skill) x the uptime. Main skill only (a side skill's Freezes
-# aren't read: said). Not counted: allies in your Presence (minions: LOW, said).
+# your damage: the text says "you", not the supported skill) x the uptime. Not counted: allies in your Presence
+# (minions: LOW, said).
+# (GEM54, AUDIT48 A48-13: an UNDERCOUNT before, "Main skill only (a side skill's Freezes aren't read)": 10 of NINJA1's
+# 305 saved builds carry it on a side skill only, Lunar Assault, Arctic Howl, Flash Grenade, Pounce, Stampede ...) The
+# boss has ONE Freeze bar that every hit fills (MECH87), and "When you Freeze a target with Supported Skills" credits a
+# Freeze to the skill whose hit fills it. So: the boss's Freezes a second from the whole build (buildup_rate with the
+# other groups' buildup, build.buildup_others, handed in as stats[BHATAIR_OTHERS]), times the supported skills' share
+# of the bar's fill (MEDIUM: the Freezing hit taken to come from each skill in proportion to the buildup it adds).
+# Supported fill: the main skill's (PoB's FreezeBuildupAvg x its hits a second at its fight share, as immobilise_period
+# reads it) if it carries the support, plus each side carrier's (its useRates row's FreezeBuildupAvg x its uses a
+# second, _skill_rate: PoB's rate x the press share, or its trigger rate, x its hit chance). Before this the main
+# carrier took every Freeze of its own fill alone; now the others' buildup speeds the Freezes up and the main keeps its
+# share. Caveats checked: the Freeze rate (the build's: every hitting group's buildup, Thorns' (MECH84), the boss's
+# threshold and x6 repeat, Freeze duration, Arctic Howl's Primed Freeze: immobilise_period's), the duration (the
+# support's own base_X_ms; "supported_skill_grants_shatter_fang_..._for_X_ms_on_freeze" is its virtual, no other
+# source: checked game Stats ids with shatter_fang / bhatair across Mods, PassiveSkills, GrantedEffectStatSets,
+# SoulCoreStats, UtilityFlaskBuffs, GrantedEffectQualityStats: only SupportBhatairsVengeancePlayer), Rage (PoB's Rage
+# stat, the build's own sources: MECH-C's), a boss immune to Freeze (0). GAP left (labelled): allies; a side
+# carrier whose rate the bridge gives none (0, said).
 BHATAIR_STAT = "supported_skill_grants_shatter_fang_to_you_and_allies_in_presence_for_base_X_ms_on_freeze"
 BHATAIR_ENTRY = "model-gem11-bhatair-cold-on-freeze"
+BHATAIR_OTHERS = "_bhatair_buildup_others"  # (GEM54) build.buildup_others, handed in by Assumptions' gem_stat call
 
 
 def bhatair_model(skills: list[Skill], stats: dict, main: Skill | None,
-                  forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """Bhatair's Vengeance on the main skill: its Freezes' uptime of Rage / 2 % of Damage as extra Cold."""
+                  forbidden: set[str] = frozenset(), groups: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """Bhatair's Vengeance: the Freezes its supported skills make (the main skill's and, GEM54, side groups' share of
+    the boss's one bar) x Rage / 2 % of Damage as extra Cold while up."""
     if BHATAIR_ENTRY in forbidden:
         return [], []
     label = "Bhatair's Vengeance: Damage as extra Cold per 2 Rage after a Freeze*"
-    notes = [{"label": label, "value": 0, "confidence": "theory", "entry": BHATAIR_ENTRY,
-              "basis": f"{s.name} has Bhatair's Vengeance but isn't the main skill: its Freezes aren't read (an "
-                       "undercount, said)"}
-             for s in skills if number(s.support_stats.get(BHATAIR_STAT)) and
-             main is not None and (s.name, s.group) != (main.name, main.group)]
-    own = None if main is None else next((s for s in skills if (s.name, s.group) == (main.name, main.group)), None)
-    ms = number((own.support_stats if own else {}).get(BHATAIR_STAT))
-    if ms <= 0:
-        return [], notes
+    carriers = [s for s in skills if number(s.support_stats.get(BHATAIR_STAT)) > 0]
+    if not carriers or main is None:
+        return [], []  # (no main skill read: no Freeze rate to share, as before)
+    own = None if main is None else next((s for s in carriers if (s.name, s.group) == (main.name, main.group)), None)
+    ms = max(number(s.support_stats.get(BHATAIR_STAT)) for s in ([own] if own else carriers))
     seconds = ms / 1000
-    freezes = buildup_rate(stats, "Freeze")
+    notes: list[dict] = []
+    main_stats = at_main_share(stats)
+    main_fill = hits_per_second(main_stats) * number(main_stats.get("FreezeBuildupAvg")) / 100
+    others = dict(stats.get(BHATAIR_OTHERS) or stats.get("_buildup_others") or {})
+    supported, parts = (main_fill, [f"{main.name} (main) {main_fill:.3g} bars/s"]) if own else (0.0, [])
+    for s in carriers:
+        if own is not None and s is own:
+            continue
+        row = (groups or {}).get(s.group)
+        if row is None:
+            notes.append({"label": label, "value": 0, "confidence": "theory", "entry": BHATAIR_ENTRY,
+                          "basis": f"{s.name} has Bhatair's Vengeance on a side group whose use rate wasn't read: its "
+                                   "Freezes aren't counted (an undercount, said)"})
+            continue
+        uses = number(row.get("speed")) if row.get("triggered") else _skill_rate(s, stats, main, groups or {})[0]
+        fill = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100 * number(row.get("FreezeBuildupAvg")) / 100
+        supported += fill
+        parts.append(f"{s.name} (side) {fill:.3g} bars/s")
+    # (the side carriers' fill is part of the other groups' buildup; where the bridge's count left one out, its own
+    # fill stands in: the others' total is at least the side carriers')
+    side = supported - (main_fill if own else 0.0)
+    others["Freeze"] = max(others_fill({"_buildup_others": others}, "Freeze"), side)
+    total = main_fill + thorns_fill(stats, "Freeze") + others["Freeze"]
+    share = min(1.0, supported / total) if total > 0 else 0.0
+    freezes = buildup_rate({**stats, "_buildup_others": others}, "Freeze") * share
     uptime = min(1.0, seconds * freezes)
     rage = number(stats.get("Rage"))
     pct = math.floor(rage / 2 + 1e-9)
     value = pct * uptime
+    who = " and ".join(s.name for s in carriers)
     note = {"label": label, "value": f"{value:.3g}% of Damage as extra Cold", "confidence": "LOW",
             "entry": BHATAIR_ENTRY,
-            "basis": (f"{main.name} Freezes the boss {freezes:.3f} times a second (PoB's Freeze buildup against its "
-                      f"threshold, x6 after each, paused while Frozen): up {uptime:.0%} of the fight for {seconds:g} s "
+            "basis": (f"The boss Freezes {freezes / share if share > 0 else 0.0:.3f} times a second from all your hits "
+                      f"(PoB's Freeze buildup against its threshold, x6 after each, paused while Frozen); your skills "
+                      f"with Bhatair's Vengeance add {share:.0%} of the bar ({'; '.join(parts) or 'none'} of "
+                      f"{total:.3g} bars/s: the Freezing hit taken to come from each skill by its share, MEDIUM; GEM54), "
+                      f"so {freezes:.3f} Freezes a second are theirs: up {uptime:.0%} of the fight for {seconds:g} s "
                       f"each (refreshed, LOW); {rage:g} Rage (PoB's) = {pct:g}% for each 2. LOW: allies not counted"),
-            "play": (f"Freeze the boss with {main.name} at least every {seconds:g} s and hold Rage: {pct:g}% of Damage "
+            "play": (f"Freeze the boss with {who} at least every {seconds:g} s and hold Rage: {pct:g}% of Damage "
                      f"as extra Cold while up. Without a Freeze: 0; with the build's Freezes: {value:.3g}%.")}
     if value <= 0:
         return [], notes + [note]
@@ -7980,6 +8023,11 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
         if reached:
             mods.append(with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), s.name), 2.0))
     return mods, notes
+
+
+def bhatair_groups(skills: list[Skill]) -> set[int]:
+    """(GEM54) The groups bhatair_model reads a use rate and Freeze buildup from."""
+    return {s.group for s in skills if number(s.support_stats.get(BHATAIR_STAT)) > 0 and s.group is not None}
 
 
 def trickster_groups(skills: list[Skill]) -> set[int]:
@@ -9012,7 +9060,7 @@ def gem_stat_side_groups(skills: list[Skill], main: Skill | None, any_attack: bo
             found.add(skill.group)
     # (GEM12: Vruun's Aftermath's Warcries and crystal makers, Uhtred's Rite's skills: their use rates)
     found.update(g for g in vruun_aftermath_groups(skills) | uhtred_rite_groups(skills) | frost_bomb_groups(skills)
-                 | overgrow_groups(skills, main) | trickster_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
+                 | overgrow_groups(skills, main) | trickster_groups(skills) | bhatair_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
                  if main is None or g != main.group)  # (GEM13: Frost Bomb's casts, frost_bomb_exposure_model; GEM15:
     # Thunderstorm's casts and duration, overgrown_model)
     for skill in skills:  # (a side skill whose support makes you lose Life per use: gem_stat_life_loss reads its rate)
