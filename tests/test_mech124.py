@@ -76,3 +76,31 @@ def test_side_minions_chill_through_their_own_rows_only():
     share, how = conditions.side_chill_share({"_side_minion_rows": side})
     assert share > 0.9 and "Skeletal Frost Mage (minions)" in how
     assert conditions.side_chill_share({"_side_rows": []}) == (0.0, "")
+
+
+# (R75-4) Repulsion's Fragility: whole stacks rounded down; the unrounded count and the build's own curse-effect
+# modifiers only (no Unique 50%) as rows; a level-capped Repulsion gives no Fragility, wave or wave damage.
+BLASPHEMY = {"found": True, "inc": 16, "more": 0.59, "bossInc": 0, "bossMore": 0.5}
+
+
+def test_fragility_is_whole_stacks_rounded_down_with_its_rows():
+    count, how = conditions.repulsion_fragility(BLASPHEMY)
+    assert count == 6.0  # (20 x 1.16 x 0.59 x 0.5 = 6.84)
+    assert "6 Fragility" in how and "rounded down to whole stacks" in how
+    assert "row: unrounded 6.84 (x1.68)" in how
+    assert "your own curse-effect modifiers only" in how and ": 13 (x2.3)" in how  # (20 x 1.16 x 0.59 = 13.69)
+
+
+def test_a_whole_count_shows_no_rounding_row():
+    count, how = conditions.repulsion_fragility({"found": True, "inc": 0, "more": 1, "bossMore": 0.5})
+    assert count == 10.0 and "rounded" not in how and "unrounded" not in how
+    assert ": 20 (x3)" in how  # (the own-modifiers row: the Unique's 50% left out)
+
+
+def test_a_level_capped_repulsion_puts_no_wave_on_the_boss():
+    use = models.CurseUse(models.REPULSION, 1.0, "cast by hand", by_hand=True)
+    capped = models.curse_level_capped(use, {"_curse_level_caps": {models.REPULSION: 40}, "_boss_level": 84})
+    assert capped.share == 0.0 and capped.by_hand is False
+    stand_in = type("C", (), {"build": None})()
+    assert conditions.Conditions._repulsion_waves(stand_in, {"_curse_uses": [capped]}) is None
+    assert conditions.Conditions._repulsion_waves(stand_in, {"_curse_uses": []}) is None

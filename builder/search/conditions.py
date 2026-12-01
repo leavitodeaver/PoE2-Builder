@@ -8079,8 +8079,21 @@ def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[
 # Magic), PoB's "Boss" preset's CurseEffectOnSelf MORE -50 (MonsterUnique13). So the boss carries 20 x (1 + (the
 # curse's INC CurseEffect + the boss's INC CurseEffectOnSelf) / 100) x the curse's MORE CurseEffect x Magnitude x the
 # boss's MORE CurseEffectOnSelf Fragility (bridge.curseEffect; PoB's own curse formula, CalcPerform 2422-2430): 10 with
-# no curse-effect modifiers on a pinnacle boss, x2 Heavy Stun. Whole-Fragility rounding: UNVERIFIED (not rounded). The
-# other reading (the count is not a magnitude: 20 flat, x3) is the note's row.
+# no curse-effect modifiers on a pinnacle boss, x2 Heavy Stun. The other reading (the count is not a magnitude: 20 flat,
+# x3) is the note's row.
+# (MECH124; RESEARCH75 R75-4, research/repulsion-fragility-scaling-r75.md) Fragility is a STACK count (the Japanese
+# texts: "applies {0} stacks of Fragility", "per stack of Fragility"; number_of_fragility an integer stat: MEDIUM), so
+# the headline count is rounded DOWN to whole stacks (the direction UNVERIFIED, LOW: the game keeps stats as integers),
+# the unrounded count a row. The build's own curse-effect modifiers scale the 20 (MEDIUM: the computed
+# curse_repulsion_total_fragility_to_apply beside the base; no "Fragility +%" stat exists, checked: every Stats id
+# holding "fragil", RESEARCH75 and the manager); the boss's "50% less Curse effect on Unique monsters" scaling it too is
+# UNVERIFIED (lean yes, MEDIUM-LOW): the headline keeps it (b1b9659c), a row gives the count from your own modifiers
+# only (no Unique 50%, no boss-side INC), beside the 20-flat row. Only an in-game look settles it (THE USER's, not
+# asked). The curse's gem-level cap (skill_curses_cannot_apply_to_targets_above_level): a Repulsion gem whose cap is
+# under the boss's level is never on it (models.curse_level_capped: share 0, not by hand), so _repulsion_waves gives
+# None (no wave buildup, Fragility, Shock or Blind) and assumptions.repulsion_wave's landings are 0 (repulsion_waves:
+# the share x the hits) (checked: the code path; test_mech124). Not gated by the cap: a wave row PoB itself rated
+# (buildup_others' "PoB rated the wave itself"), which PoB never does (models.repulsion_wave_model's note).
 REPULSION_FRAGILITY = 20  # (curse_repulsion_applies_X_fragility, every level: the base, before curse effect)
 REPULSION_STUN_PER_FRAGILITY = 10.0  # % more Stun buildup per Fragility (the shockwave set's stat)
 PIN_INSTEAD_OF_STUN = "support_pin_buildup_pin_instead_of_stun"  # (Pin I-III)
@@ -8107,10 +8120,13 @@ def repulsion_wave_shock(row: dict, waves: float, how: str, top: float = 100.0
 
 def repulsion_fragility(effect: dict | None) -> tuple[float, str]:
     """(MECH123; REPULSION_FRAGILITY's note) (the Fragility Repulsion leaves on the boss, how) from bridge.curseEffect's
-    answer: REPULSION_FRAGILITY x the curse's effect on the boss (PoB's curse formula); the base 20 with no answer."""
+    answer: REPULSION_FRAGILITY x the curse's effect on the boss (PoB's curse formula); the base 20 with no answer.
+    (MECH124, R75-4) A whole number of stacks, rounded down (REPULSION_FRAGILITY's note); the unrounded count and the
+    count from the build's own curse-effect modifiers only (no Unique 50%, no boss-side INC) are rows in the how."""
     if not effect:
         return float(REPULSION_FRAGILITY), f"{REPULSION_FRAGILITY} Fragility (its curse effect not read)"
-    inc = number(effect.get("inc")) + number(effect.get("bossInc"))
+    own_inc, boss_inc = number(effect.get("inc")), number(effect.get("bossInc"))
+    inc = own_inc + boss_inc
     boss_more = effect.get("bossMore")
     boss_more = 1.0 if boss_more is None else number(boss_more)
     own_more = effect.get("more")
@@ -8121,8 +8137,22 @@ def repulsion_fragility(effect: dict | None) -> tuple[float, str]:
         parts.append(f"x{own_more:.3g} the curse's more / Magnitude")
     if abs(boss_more - 1) > 1e-9:
         parts.append(f"x{boss_more:.3g} the boss's (Unique: 50% less Curse effect)")
-    return REPULSION_FRAGILITY * mult, (f"{REPULSION_FRAGILITY * mult:.3g} Fragility ({REPULSION_FRAGILITY}"
-                                        + (" " + ", ".join(parts) if parts else "") + ")")
+    raw = REPULSION_FRAGILITY * mult
+    count = float(math.floor(raw + 1e-9))
+    own = REPULSION_FRAGILITY * max(0.0, (1 + own_inc / 100) * own_more)
+    own_count = float(math.floor(own + 1e-9))
+
+    def stun(n: float) -> str:
+        return f"x{1 + REPULSION_STUN_PER_FRAGILITY * n / 100:.3g}"
+    rows = []
+    if abs(raw - count) > 1e-9:
+        rows.append(f"row: unrounded {raw:.3g} ({stun(raw)})")
+    if abs(own_count - count) > 1e-9 or abs(own - raw) > 1e-9:
+        rows.append(f"row: your own curse-effect modifiers only (the Unique's 50% less and the boss's own curse-effect "
+                    f"modifiers not applied, R75-4 MEDIUM vs MEDIUM-LOW): {own_count:g} ({stun(own_count)})")
+    return count, (f"{count:g} Fragility ({REPULSION_FRAGILITY}" + (" " + ", ".join(parts) if parts else "")
+                   + (f" = {raw:.3g}, rounded down to whole stacks (RESEARCH75 R75-4: a stack count, MEDIUM; down LOW)"
+                      if abs(raw - count) > 1e-9 else "") + ")" + ("; " + "; ".join(rows) if rows else ""))
 
 
 def repulsion_wave_fill(row: dict, waves: float, how: str, pin_instead: bool = False,
