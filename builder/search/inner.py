@@ -3637,6 +3637,28 @@ def replaced_cost_warnings(facts: dict, replaced: dict | None) -> dict:
     return {**facts, "warnings": kept, "replaced_warnings": moved} if moved else facts
 
 
+def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, list[str]]:
+    """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
+    and every RESULT_FIELDS stat compared. What PoB itself warns about in the code, without the search's assumptions (a
+    skill on weapon set 2 can be flagged only on a fresh load), joins the live build's warnings for the checks, and the
+    joined list goes through replaced_cost_warnings again (SEARCH52; the manager 30 Nov 21:32: b15 stayed infeasible on
+    PoB's "not enough Mana" under Pyromantic Pact, because the reloaded code's warnings brought the line back after
+    1f2485f4's filter). Returns (facts with the joined warnings, the reloaded facts, the fields that differ)."""
+    build = search.build
+    build.call("loadXml", xml=codes.decode(code))
+    plain = build.call("facts", fields=[])["warnings"]
+    search.assumptions.reinstall()
+    reloaded = build.call("facts", fields=RESULT_FIELDS)
+    mismatched = [k for k in RESULT_FIELDS if facts["stats"].get(k) != reloaded["stats"].get(k)]
+    joined = {**facts, "warnings": list(dict.fromkeys([*facts["warnings"], *reloaded["warnings"], *plain]))}
+    joined.pop("replaced_warnings", None)
+    joined = replaced_cost_warnings(joined, getattr(build, "cost_pools_replaced", None))
+    moved = list(dict.fromkeys([*(facts.get("replaced_warnings") or []), *(joined.get("replaced_warnings") or [])]))
+    if moved:
+        joined["replaced_warnings"] = moved
+    return joined, reloaded, mismatched
+
+
 def heartbeat(report: Any, build: "Build") -> Callable[[Any], None] | None:
     """(SEARCH51) A task's `report` for a side Search (fresh_score) run inside it: each progress the side Search's build
     would send goes out as the task's own build's progress (`build.progress()`, so the run's live view keeps showing the
@@ -3933,14 +3955,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # the code, so they're put back first, exactly as the search had them)
     assumptions = list(search.assumptions.active)
     config_before = dict(build.call("getConfig")["input"])
-    build.call("loadXml", xml=codes.decode(code))
-    # What PoB itself warns about in the code, without the search's assumptions (a skill on weapon
-    # set 2 can be flagged only on a fresh load), joins the live build's warnings for the checks
-    plain = build.call("facts", fields=[])["warnings"]
-    search.assumptions.reinstall()
-    reloaded = build.call("facts", fields=RESULT_FIELDS)
-    mismatched = [k for k in RESULT_FIELDS if facts["stats"].get(k) != reloaded["stats"].get(k)]
-    facts["warnings"] = list(dict.fromkeys([*facts["warnings"], *reloaded["warnings"], *plain]))
+    facts, reloaded, mismatched = reload_code(search, code, facts)
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
     # (SEARCH44, THE USER 27 Nov) and the flasks it drinks for their damage (Melting Maelstrom's pulses): buttons too
