@@ -1161,6 +1161,23 @@ local function pickStats(output, fields)
 			-- reads the committed build's skill, as the Flag: fields do)
 			value = ailmentChancePerHit(output, env and env.player and env.player.mainSkill, env and env.enemy and env.enemy.modDB)
 		end
+		if value == nil and field == "Minion.UseTime" and type(output.Minion) == "table" then
+			-- (MECHB84, for RAMP4; RAMP3's 6c8d6111 gap, probe POE2T4555: Minion.CastRate None, Minion.Time = the cooldown)
+			-- the minion's counted skill's own use time in seconds: 1 / PoB's CastRate, its use rate BEFORE the cooldown cap
+			-- (CalcOffence 2980-2987; the cap at 3008 lowers Speed only). An attack writes CastRate per hand (that pass's
+			-- output): the main hand's, else the off hand's, their mean when both. nil when PoB set no CastRate (a
+			-- triggered or time-overridden skill: CalcOffence 2849-2869)
+			local m = output.Minion
+			local rate = type(m.CastRate) == "number" and m.CastRate or nil
+			if not rate then
+				local mh = type(m.MainHand) == "table" and type(m.MainHand.CastRate) == "number" and m.MainHand.CastRate or nil
+				local oh = type(m.OffHand) == "table" and type(m.OffHand.CastRate) == "number" and m.OffHand.CastRate or nil
+				rate = (mh and oh) and (mh + oh) / 2 or mh or oh
+			end
+			if rate and rate > 0 then
+				value = 1 / rate
+			end
+		end
 		if field == "IgniteChancePerHit" and type(value) == "number" or field == "IgniteChanceRoll" then
 			-- (MECH112) Ignite's chance as the mean over the hit's roll (ailmentChancePerHit), only where PoB wrote one
 			-- (a zero, or no Ignite pass, stays PoB's); IgniteChanceRoll its spread, { { uncapped chance %, weight } }
