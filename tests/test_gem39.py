@@ -58,10 +58,12 @@ def test_vruun_frozen_locus_reads_the_builds_limit_and_duration():
     from builder.search.models import Skill
     cry = Skill("Seismic Cry", 2, support_stats={models.VRUUN_STAT: 3})
     locus = Skill("Frozen Locus", 3)
-    plain = {2: {"name": "Seismic Cry", "speed": 0.1}, 3: {"name": "Frozen Locus", "speed": 1.0}}
+    # (GEM57: an unpressed side skill at its cooldown / once per its duration / the chosen presses, not PoB's Speed)
+    plain = {2: {"name": "Seismic Cry", "speed": 0.1, "cooldown": 10.0},
+             3: {"name": "Frozen Locus", "speed": 1.0, "duration": 10.0}}
     raised = {2: plain[2], 3: dict(plain[3], instanceLimit=2, duration=5.0)}
     _, a = models.vruun_aftermath_model([cry, locus], {}, None, plain)
-    _, b = models.vruun_aftermath_model([cry, locus], {}, None, raised)
+    _, b = models.vruun_aftermath_model([cry, locus], {models.PRESS_CHOICES_KEY: {"Frozen Locus": 0.4}}, None, raised)
     assert "1.00 there" in a[0]["basis"] and "2.00 there" in b[0]["basis"]
     assert "2 allowed (the build's Limit and duration)" in b[0]["basis"]
 

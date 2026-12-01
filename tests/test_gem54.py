@@ -11,7 +11,7 @@ BOMB = Skill("Frost Bomb", 2, spell=True, level_stats={models.FROST_BOMB_LEVEL_S
 
 
 def side(**row):
-    return {2: {"index": 2, "name": "Frost Bomb", "speed": 1 / 6, "_press": None, **row}}
+    return {2: {"index": 2, "name": "Frost Bomb", "speed": 1 / 6, "cooldown": 6.0, "_press": None, **row}}
 
 
 def test_short_fuse_two_leaves_one_small_pulse():

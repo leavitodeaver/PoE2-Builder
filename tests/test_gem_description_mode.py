@@ -405,13 +405,15 @@ def _named(mods: list[dict], suffix: str) -> list[tuple[str, float]]:
 def test_vruuns_aftermath_empowers_3_more_on_the_warcries_that_find_a_wall():
     cry = Skill("Infernal Cry", 2, support_stats={models.VRUUN_STAT: 3})
     wall = Skill("Frost Wall", 3, spell=True)
-    # (the cry once every 4 s, the wall once every 8 s: half the cries come after a fresh wall)
-    groups = {2: {"name": "Infernal Cry", "speed": 0.25}, 3: {"name": "Frost Wall", "speed": 0.125}}
+    # (the cry once every 4 s, the wall once every 8 s: half the cries come after a fresh wall; GEM57: an unpressed side
+    # skill at its cooldown / once per its duration / the chosen presses, not PoB's Speed)
+    groups = {2: {"name": "Infernal Cry", "speed": 0.25, "cooldown": 4.0},
+              3: {"name": "Frost Wall", "speed": 0.125, "duration": 8.0}}
     mods, notes = models.vruun_aftermath_model([cry, wall], {}, None, groups)
     assert _named(mods, "EmpoweredAttacks") == [("InfernalEmpoweredAttacks", pytest.approx(1.5))]
     assert notes[0]["entry"] == models.VRUUN_ENTRY and "50%" in notes[0]["basis"]
     # (a wall every 2 s: every cry finds one)
-    groups[3]["speed"] = 0.5
+    groups[3]["speed"], groups[3]["duration"] = 0.5, 2.0
     assert _named(models.vruun_aftermath_model([cry, wall], {}, None, groups)[0], "EmpoweredAttacks") == [
         ("InfernalEmpoweredAttacks", 3)]
 
@@ -426,7 +428,8 @@ def test_vruuns_aftermath_counts_nothing_without_a_crystal_or_fragment_maker_and
 def test_vruuns_aftermath_a_small_maker_builds_up_to_its_limit():
     cry = Skill("Infernal Cry", 2, support_stats={models.VRUUN_STAT: 3})
     locus = Skill("Frozen Locus", 3, spell=True)  # one crystal, one allowed: never 5 alone
-    groups = {2: {"name": "Infernal Cry", "speed": 0.25}, 3: {"name": "Frozen Locus", "speed": 1.0}}
+    groups = {2: {"name": "Infernal Cry", "speed": 0.25, "cooldown": 4.0},
+              3: {"name": "Frozen Locus", "speed": 1.0, "duration": 1.0}}
     mods, _ = models.vruun_aftermath_model([cry, locus], {}, None, groups)
     assert _named(mods, "EmpoweredAttacks") == [("InfernalEmpoweredAttacks", pytest.approx(3 * 1 / 5))]
 
@@ -435,13 +438,14 @@ def test_uhtreds_rite_gives_overflowing_chalice_at_its_uptime():
     skill = Skill("Shield Wall", 2, cooldown=4.0, cooldown_recovery=1.0,
                   support_stats={models.UHTRED_RITE_STAT: 1000})
     # (used once every 8 s, 4 s of Chalice a use: up half the fight)
-    mods, notes = models.uhtred_rite_model([skill], {}, None, {2: {"name": "Shield Wall", "speed": 0.125}})
+    mods, notes = models.uhtred_rite_model([skill], {}, None, {2: {"name": "Shield Wall", "speed": 0.25,
+                                                                   "_press": 0.5}})  # (GEM57: a press share)
     got = {(m["name"], m["type"]): m["value"] for m in mods}
     assert got == {("LifeFlaskChargesGenerated", "BASE"): pytest.approx(1.0),
                    ("ManaFlaskChargesGenerated", "BASE"): pytest.approx(1.0), ("FlaskRecovery", "INC"): pytest.approx(15.0)}
     assert notes[0]["entry"] == models.UHTRED_RITE_ENTRY and notes[0]["value"] == "50% uptime"
     # (on cooldown: always up, capped at 100%)
-    mods, _ = models.uhtred_rite_model([skill], {}, None, {2: {"name": "Shield Wall", "speed": 0.3}})
+    mods, _ = models.uhtred_rite_model([skill], {}, None, {2: {"name": "Shield Wall", "speed": 0.3, "cooldown": 4.0}})
     assert {m["name"]: m["value"] for m in mods}["LifeFlaskChargesGenerated"] == pytest.approx(2.0)
 
 
@@ -554,7 +558,7 @@ def test_frost_bombs_exposure_stops_above_its_level_cap_and_follows_its_casts():
     STILL = {"Speed": 2.0, "_boss": "The Bodach"}
     low = Skill("Frost Bomb", 2, spell=True, level_stats={models.FROST_BOMB_LEVEL_STAT: 78})
     main = Skill("Frostbolt", 1, spell=True)
-    groups = {2: {"index": 2, "name": "Frost Bomb", "speed": 1 / 6, "_press": None}}
+    groups = {2: {"index": 2, "name": "Frost Bomb", "speed": 1 / 6, "cooldown": 6.0, "_press": None}}
     mods, notes = models.frost_bomb_exposure_model([main, low], STILL, main, groups, boss_level=82)
     assert mods == [models.raw_mod("DebuffEffect", "MORE", -100, "Frost Bomb", tag=models.FROST_BOMB_ENTRY)] and notes[0]["value"] == "none"
     high = Skill("Frost Bomb", 2, spell=True, level_stats={models.FROST_BOMB_LEVEL_STAT: 100})

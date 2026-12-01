@@ -8616,17 +8616,9 @@ def tempest_use_rate(skill: Skill, skills: list[Skill], stats: dict, main: Skill
         return 0.0, "an Aura (Blasphemy): used once, when activated (R77-1, UNVERIFIED in game)"
     if "Persistent" in own:
         return 0.0, "a Persistent skill: used once, when activated (UNVERIFIED in game)"
-    if skill.triggered:
-        return _skill_rate(skill, stats, main, groups)
-    if "AppliesCurse" in own and forever:
+    if "AppliesCurse" in own and forever and not skill.triggered:
         return 0.0, "cast once: 'Curses you inflict have infinite Duration'"
-    row = groups.get(skill.group) or {}
-    if row.get("_press") is not None:
-        return _skill_rate(skill, stats, main, groups)
-    from builder.search.conditions import skill_use_rate
-
-    rate, why, _ = skill_use_rate(row, stats.get(PRESS_CHOICES_KEY) or {})
-    return rate, f"{row.get('name') or skill.name} on {why}"
+    return _skill_rate(skill, stats, main, groups)  # (main / trigger / press share / skill_use_rate)
 
 
 def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
@@ -8645,7 +8637,7 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
         if not (main is not None and s.group == main.group) and s.group not in groups:
             continue
         rate, how = tempest_use_rate(s, skills, stats, main, groups, forever)
-        old = _skill_rate(s, stats, main, groups)[0]  # (the row: every side skill at PoB's rate, the reading before)
+        old = _pob_rate(s, stats, main, groups)[0]  # (the row: every side skill at PoB's rate, the reading before)
         if old > 0:
             before.append((s, old))
         if rate > 0:
@@ -8934,8 +8926,31 @@ VRUUN_UNCOUNTED = {"Shred": "its Ice Fragments need a Frozen enemy", "Midnight Z
                    "Frozen Spite": "its Ice Fragments need kills of Frozen enemies (none on a lone boss)"}
 
 
+# (GEM57; RESEARCH77 R77-1's finding, an OVERCOUNT before for every reader below) A side group with no press share was
+# read at PoB's Speed, i.e. used nonstop. The press model (press_model) gives every PRESSED Full DPS side group its press
+# share, so a group without one is outside Full DPS (or not pressed): it is used only for its side effects, and how
+# often is the build's (MECH56, the user's "search picks the rate"): now conditions.skill_use_rate (its cooldown, else
+# once per its duration, else the search's chosen presses, else 0, labelled), the reader Retreat, Tailwind and the
+# event lines use. A triggered skill keeps PoB's trigger rate; the main skill PoB's Speed. Readers: Volt, Bhatair's
+# Vengeance (side carriers), Trickster's Shard (side), Vruun's Aftermath (the Warcry and the crystal makers), Uhtred's
+# Rite, Frost Bomb, Rising Tempest (cooldown skills read the same as before: PoB's Speed is cooldown-capped).
 def _skill_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> tuple[float, str]:
-    """(uses a second, how) of a skill: PoB's Speed if it's the main skill, else its group's useRates x the press share."""
+    """(uses a second, how) of a skill: PoB's Speed if it's the main skill; a pressed side group's useRates rate x the
+    press share, a triggered one's PoB trigger rate; any other side group conditions.skill_use_rate (GEM57, above)."""
+    if main is not None and skill.group is not None and skill.group == main.group:
+        return max(number(stats.get("Speed")), 0.0), f"{main.name} (main) at PoB's Speed"
+    row = groups.get(skill.group) or {}
+    press = row.get("_press")
+    if press is not None or skill.triggered or row.get("triggered"):
+        return _pob_rate(skill, stats, main, groups)
+    from builder.search.conditions import skill_use_rate
+
+    rate, why, _ = skill_use_rate(row, stats.get(PRESS_CHOICES_KEY) or {})
+    return rate, f"{row.get('name') or skill.name} on {why}"
+
+
+def _pob_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> tuple[float, str]:
+    """(uses a second, how) at PoB's rate x the press share (1 with none): _skill_rate's reading before GEM57 (rows)."""
     if main is not None and skill.group is not None and skill.group == main.group:
         return max(number(stats.get("Speed")), 0.0), f"{main.name} (main) at PoB's Speed"
     row = groups.get(skill.group) or {}

@@ -54,3 +54,18 @@ def test_a_triggered_skill_keeps_its_trigger_rate():
     nova = Skill("Ice Nova", 2, spell=True, triggered=True)
     rows = {2: {"index": 2, "name": "Ice Nova", "speed": 0.25, "_press": None}}
     assert _rt([main, nova], rows, main)[0] == 24.0
+
+
+def test_skill_rate_reads_an_unpressed_side_group_from_the_builds_presses():
+    # (GEM57) every reader of models._skill_rate (Volt, Bhatair's side carriers, Trickster's Shard, Vruun's makers,
+    # Uhtred's Rite, Frost Bomb, Rising Tempest): not PoB's Speed for a group the press model didn't press
+    main = Skill("Spark", 1, spell=True)
+    side = Skill("Lunar Assault", 2, attack=True)
+    row = {"index": 2, "name": "Lunar Assault", "speed": 1.5, "_press": None}
+    assert models._skill_rate(side, {}, main, {2: row})[0] == 0.0  # no cooldown, duration or chosen press: 0
+    assert models._pob_rate(side, {}, main, {2: row})[0] == 1.5  # (the reading before, kept for rows)
+    assert models._skill_rate(side, {models.PRESS_CHOICES_KEY: {"Lunar Assault": 0.5}}, main, {2: row})[0] == 0.5
+    assert models._skill_rate(side, {}, main, {2: {**row, "cooldown": 4.0}})[0] == 0.25
+    assert models._skill_rate(side, {}, main, {2: {**row, "_press": 0.2}})[0] == 1.5 * 0.2  # pressed: as before
+    assert models._skill_rate(side, {}, main, {2: {**row, "triggered": True}})[0] == 1.5  # PoB's trigger rate
+    assert models._skill_rate(main, {"Speed": 3.0}, main, {})[0] == 3.0

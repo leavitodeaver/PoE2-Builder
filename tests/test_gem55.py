@@ -133,7 +133,9 @@ def test_volt_walking_while_using_a_skill_usable_while_moving():
 def test_volt_on_a_side_skill_counts_the_free_metres_at_its_own_uses():
     main = Skill("Spark", 1, spell=True)
     magma = Skill("Rolling Magma", 2, spell=True, support_stats=VOLT)
-    mods, notes = models.volt_model([main, magma], {"Speed": 2.0}, main, groups={2: {"index": 2, "speed": 1.0}})
+    # (GEM57: a side skill outside Full DPS at the search's chosen presses, not PoB's Speed)
+    mods, notes = models.volt_model([main, magma], {"Speed": 2.0, models.PRESS_CHOICES_KEY: {"Rolling Magma": 1.0}},
+                                    main, groups={2: {"index": 2, "name": "Rolling Magma", "speed": 1.0}})
     fight = models.DODGE_ROLL_METRES / models.fight_move_gap({})[0]
     assert [m["value"] for m in volt(mods, "Rolling Magma")] == [pytest.approx(2 * fight, abs=1e-3)]
     assert not volt(mods, "Rolling Magma", "DPS") and "Full DPS" in notes[0]["basis"]
