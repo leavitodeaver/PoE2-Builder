@@ -2164,6 +2164,44 @@ def eternal_hunt(build: Build, main: models.Skill | None) -> tuple[float, list[d
     return 0.0, [], []
 
 
+def raven_flock(build: Build) -> tuple[list[dict], list[dict]]:
+    """(MECHB83, A47-3; models.raven_flock_model) Spiraling Conspiracy's ravens at their mean over the real fight, in any
+    enabled group (the multiplier is the player's: it reaches the flock wherever it is): its level's join interval, the
+    boss in your Presence (conditions.boss_in_presence), the fight's seconds (flasks.fight_length), Command: Mad Flight's
+    presses (its press scale x its useRates speed; none pressed: 0), BANK1's carry-in switch (POE2_BANK_CARRY_IN)."""
+    raw = [s for s in build.call("activeSkills", levelStats=[models.RAVEN_SKILL])["skills"]
+           if s["name"] == models.RAVEN_SKILL and not s.get("disabled")]
+    level = next((s.get("levelStats") or {} for s in raw if s.get("levelStats")), {})
+    interval = number(level.get(models.RAVEN_INTERVAL_STAT))
+    if not raw or interval <= 0:
+        return [], []
+    presence = conditions_mod.boss_in_presence(build, None)
+    seconds, seconds_how = flasks_mod.fight_length(build)
+    if seconds <= 0:  # (no Full / Combined DPS read without flasks: the boss's pool over the build's own scored DPS)
+        from builder.search import bosses
+
+        pool = conditions_mod.boss_pool(bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
+                                                   or bosses.DEFAULT}).name)
+        try:
+            scored = number(build.objective.dps(build.stats)) if build.stats else 0.0
+        except Exception:  # (a partial objective in a test double)
+            scored = 0.0
+        if scored > 0 and pool > 0:
+            seconds = min(pool / scored, flasks_mod.FIGHT_CAP)
+            seconds_how = (f"the boss's {pool:,.0f} Life and Energy Shield / the build's scored {scored:,.0f} DPS "
+                           f"(no Full DPS read without flasks): {seconds:,.1f} s")
+    commands = 0.0
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    flights = {g["index"] for g in build.groups() if g.get("enabled", True)
+               for x in g.get("skills") or [] if "Mad Flight" in str(x.get("name"))}
+    if flights:
+        for row in build.call("useRates", indices=sorted(flights))["rates"]:
+            commands += number(row.get("speed")) * number(press.get(row.get("name"), 0.0))
+    return models.raven_flock_model(interval, bool(presence.get("_boss_in_presence")),
+                                    presence.get("_boss_presence_how", ""), seconds, seconds_how, commands,
+                                    os.environ.get("POE2_BANK_CARRY_IN", "0") == "1")
+
+
 def mist_raven(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Mist Raven's Mirror Breaker (models.mist_raven_model, MECHB44): the bridge's
     minionSkillHit scores the raven with the dive chosen; costs as eternal_hunt's."""
@@ -6715,6 +6753,8 @@ class Assumptions:
         hand_mods += (models.maelstrom_inputs(source_lines, pulse, side=side_spend[0], metres=metres,
                                               boss_radius=edge[0]) if pulse_notes else [])
         hunt, hunt_mods, hunt_notes = eternal_hunt(build, main)  # (MECHB20: the Azmerian Wolf's Command, an added source)
+        flock_mods, flock_notes = raven_flock(build)  # (MECHB83, A47-3: Spiraling Conspiracy's ravens)
+        hand_mods, hand_notes = hand_mods + flock_mods, hand_notes + flock_notes
         hand_mods, hand_notes = hand_mods + hunt_mods, hand_notes + hunt_notes
         raven, raven_mods, raven_notes = mist_raven(build, main)  # (MECHB44: the Mist Raven's Command, an added source)
         hand_mods, hand_notes = hand_mods + raven_mods, hand_notes + raven_notes

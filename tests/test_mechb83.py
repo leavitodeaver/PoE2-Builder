@@ -102,3 +102,23 @@ def test_fragments_made_away_from_the_boss_reach_its_area_less():
     assert 0.0 < far < at
     assert models.fragment_area_share(1.2, offset=6.0) == 0.0  # beyond 3.5 + 1.2 m: none
     assert models.fragment_area_share(3.0, offset=4.0) > far
+
+
+def test_raven_mean_climbs_from_the_start_to_the_cap_over_the_fight():
+    assert models.raven_mean(0.0, 1.0, 30.0, 20.0) == pytest.approx(10.0)  # still climbing: the mean of 0 and 20
+    # reaches 30 at 30 s, then holds: (15 x 30 + 30 x 30) / 60
+    assert models.raven_mean(0.0, 1.0, 30.0, 60.0) == pytest.approx((15 * 30 + 30 * 30) / 60)
+    assert models.raven_mean(30.0, 1.0, 30.0, 10.0) == pytest.approx(30.0)  # carried in full
+    assert models.raven_mean(30.0, -1.0, 30.0, 60.0) == pytest.approx((15 * 30) / 60)  # Commands drain it to 0
+
+
+def test_the_flock_counts_ravens_only_with_the_boss_in_presence_and_starts_from_bank1s_rule():
+    mods, notes = models.raven_flock_model(1050, True, "inside", 20.0, "20 s")
+    assert mods[0]["name"] == "Multiplier:MistRavenCount"
+    assert mods[0]["value"] == pytest.approx(models.raven_mean(0, 1000 / 1050, 30, 20.0), abs=1e-3)
+    carried, _ = models.raven_flock_model(1050, True, "inside", 20.0, "20 s", carry_in=True)
+    assert carried[0]["value"] == pytest.approx(30.0)
+    outside, notes = models.raven_flock_model(1050, False, "outside", 20.0, "20 s")
+    assert outside == [] and "0" in notes[0]["value"]
+    drained, _ = models.raven_flock_model(1050, True, "inside", 60.0, "60 s", commands=0.05)
+    assert drained[0]["value"] < models.raven_mean(0, 1000 / 1050, 30, 60.0)

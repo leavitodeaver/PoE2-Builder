@@ -34436,3 +34436,71 @@ def unbound_potential_model(texts: list[str], main: "Skill | None", visits: tupl
                   f"({UNBOUND_DAMAGE * tick:.1f}%). Armour / Energy Shield at the main skill's {share:.0%} of the fight "
                   "(in form); the increased Damage on the main skill alone (its uses are the ones in form)"),
         "play": play + f". Without the Spell presses: 0; this build: {UNBOUND_DAMAGE * average:.1f}% increased Damage"}]
+
+
+# Spiraling Conspiracy's flock (MECHB83; AUDIT47 A47-3, an UNDERCOUNT up to x2.5: every build scored 0 ravens). PoB maps
+# the flock's "5% more damage over time / area per raven" to Multiplier:MistRavenCount (Data/Skills/minion.lua 2503-2507,
+# read on the PARENT: the player), set only by its "# of Active Mist Ravens" box (ConfigOptions 616: at most 30), which
+# bridge.resetConfig leaves at 0 and nothing set (checked: git grep "MistRaven" over builder / engine: only The Auspex's
+# separate Mist Raven). The game (ActiveSkills summon_spiraling_conspiracy, game 26650308; PoB act_int.lua
+# SummonSpiralingConspiracyPlayer): "A Raven joins the Flock every {0} second while a Rare or Unique enemy is in your
+# Presence" (tangmazu_raven_added_to_your_flock_every_x_msec_a_rare_or_unique_enemy_is_in_your_presence: 2000 ms at level
+# 1 to 1050 ms at 20) and "for every {0} total Power of enemies slain by you or your Minions" (1); Command: Mad Flight
+# consumes 10 (command_skill_consumes_x_stacks_of_tangmazu_raven_to_use). The 30 maximum is PoB's (its box's tooltip;
+# not found in the extracted tables: UNVERIFIED); no line found that removes ravens over time (UNVERIFIED).
+# Ravens over the REAL fight (the user's real-fight headline): from the start count, one more every interval while the
+# boss is in your Presence (conditions.boss_in_presence; outside it: none join), less 10 a Mad Flight press, up to the
+# cap: the mean over the fight's seconds (flasks.fight_length). Start count (BANK1's rule, bank.py: nothing carried in
+# from the map, RESEARCH75 R75-6's non-charge survival only MEDIUM-LOW; POE2_BANK_CARRY_IN=1 makes the carried-in reading
+# the headline): 0, no Rare or Unique in your Presence on the walk-in; row: carried in full (a flock filled on the map's
+# kills; no decay found). Row: the sustained fight (the cap). Not counted (named): kills of the boss's adds (1 a Power:
+# an undercount where the boss has adds), off-field phases (no ravens join while the boss is away: the fight's seconds
+# are taken as all on-field, a small overcount on the bosses that leave).
+RAVEN_INTERVAL_STAT = "tangmazu_raven_added_to_your_flock_every_x_msec_a_rare_or_unique_enemy_is_in_your_presence"
+RAVEN_SKILL = "Spiraling Conspiracy"
+RAVEN_CAP = 30.0  # PoB's box (ConfigOptions 616): UNVERIFIED in the game tables
+RAVEN_COMMAND_COST = 10.0  # command_skill_consumes_x_stacks_of_tangmazu_raven_to_use
+RAVEN_ENTRY = "model-mechb83-raven-flock"
+
+
+def raven_mean(start: float, gain: float, cap: float, seconds: float) -> float:
+    """The mean raven count over `seconds` from `start`, `gain` a second (net of Commands), held in [0, cap]."""
+    start = max(0.0, min(cap, start))
+    if seconds <= 0 or gain == 0:
+        return start
+    end = start + gain * seconds
+    if 0 <= end <= cap:
+        return (start + end) / 2
+    bound = cap if gain > 0 else 0.0
+    reach = (bound - start) / gain  # (s to the cap, or to 0)
+    return ((start + bound) / 2 * reach + bound * (seconds - reach)) / seconds
+
+
+def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds: float, seconds_how: str,
+                      commands: float = 0.0, carry_in: bool = False) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Spiraling Conspiracy's flock (the comment above): Multiplier:MistRavenCount at the mean ravens
+    over the real fight. `commands`: Mad Flight presses a second."""
+    if interval_ms <= 0:
+        return [], []
+    joins = 1000 / interval_ms if inside else 0.0
+    gain = joins - RAVEN_COMMAND_COST * max(0.0, commands)
+    full = raven_mean(RAVEN_CAP, gain, RAVEN_CAP, seconds)
+    fresh = raven_mean(0.0, gain, RAVEN_CAP, seconds)
+    sustained = RAVEN_CAP if gain > 0 else 0.0
+    mean = full if carry_in else fresh
+    label = "Spiraling Conspiracy: ravens in the flock over the fight*"
+    basis = (f"a raven joins every {interval_ms / 1000:g} s while a Rare or Unique enemy is in your Presence ({inside_how})"
+             + (f", less {RAVEN_COMMAND_COST:g} a Command: Mad Flight press ({commands:.3g} a second)" if commands > 0
+                else "")
+             + f": {gain:+.3g} a second, at most {RAVEN_CAP:g} (PoB's box; UNVERIFIED in the game tables); over the real "
+             f"fight ({seconds_how}): mean {mean:.1f} from {'a full flock carried in' if carry_in else '0'} at the start "
+             "(BANK1's rule: nothing carried in from the map, RESEARCH75 R75-6 MEDIUM-LOW; no Rare or Unique on the "
+             "walk-in). 5% more damage over time and area a raven (PoB's MistRavenCount, which nothing set: 0 before). "
+             f"Rows: carried in full {full:.1f}; from 0 {fresh:.1f}; the sustained fight {sustained:.1f}. Not counted: "
+             "kills of the boss's adds (an undercount there); off-field phases taken as on-field (a small overcount)")
+    note = {"label": label, "value": f"{mean:.1f} ravens on average (x{1 + 0.05 * mean:.2f} damage over time)",
+            "basis": basis, "confidence": "MEDIUM-LOW", "entry": RAVEN_ENTRY,
+            "play": (f"Keep the boss in your Presence: a raven joins every {interval_ms / 1000:g} s. Without it: 0 "
+                     f"ravens; with it {fresh:.1f} on average over this fight (a flock filled on the map's kills and "
+                     f"carried in: {full:.1f})")}
+    return ([raw_mod("Multiplier:MistRavenCount", "BASE", round(mean, 3))] if mean > 0 else []), [note]
