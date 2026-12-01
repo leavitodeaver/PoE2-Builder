@@ -9312,8 +9312,8 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
 # at enemies: every meteor taken to hit the boss (LOW for Walking Calamity). Model: meteors a second r = 1 / the spawn
 # interval; DPS = small hit x r x 14/15 + large hit x r / 15 (hits: each set's AverageDamage), x the buff's uptime, as
 # DPS more / less on the triggered skill against the set PoB scores (TotalDPS). Walking Calamity's uptime: its uses a
-# second from the build's Glory (models.glory_plan, as Assumptions.glory_caps) x its 10 s (GLORY_INSTANCE; Skill Effect
-# Duration not read, LOW): PoB counts the meteors always on (a main-group Glory skill isn't held to its Glory: press_caps
+# second from the build's Glory (models.glory_plan, as Assumptions.glory_caps) x its 10 s (glory_instance: the
+# build's Skill Effect Duration since MECHC83): PoB counts the meteors always on (a main-group Glory skill isn't held to its Glory: press_caps
 # covers side groups only). The Stars Answer's buff duration is in neither the game's stat sets nor poe2db (usage.py,
 # UNVERIFIED): PoB's always-on kept, said in the note.
 METEOR_SKILLS = {"Starfall": ("Small Star", "Large Star", 0.3), "Meteors": ("Small Meteor", "Large Meteor", 0.15)}
@@ -9343,9 +9343,9 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
         # Calamity's own, Rage gained while at maximum Rage, models.GLORY_FROM_RAGE since MECHC59, R58-5; the main skill's
         # events, Glory lines, side Crushing Blows, ...), so 0 means none of them pays for a use in this fight: the buff
         # is never up and its meteors don't fall (CLAUDE.md: no source means 0, with a note). Only the per-Rage amount is
-        # UNVERIFIED (R58-5), and any amount times no Rage at maximum is 0. GAP (BANK's): the one use the Glory carried
-        # into the fight may pay at its start (BANK2 / BANK3's models.glory_start, conditions.calamity_start), not on main
-        # here: not counted (the lower reading).
+        # UNVERIFIED (R58-5), and any amount times no Rage at maximum is 0. The use Glory carried into the fight pays is in
+        # the uptime too: glory_plan's own uses hold BANK's models.glory_start (AUDIT51 A51-6), which carries nothing where
+        # the build gains no Glory at all, so a 0 here already says nothing was carried in.
         return [with_hit_cut(raw_mod("DPS", "MORE", -100, main.name), 0.0)], [{
             "label": f"{main.name}: {buff} never up, so no meteors*", "value": "x0.000", "confidence": "LOW",
             "entry": METEOR_ENTRY,
@@ -9353,8 +9353,8 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
                       f"{METEOR_EVERY} large) against PoB's {scored} set ({rows[scored][0]:,.0f}, always on), but no "
                       f"Glory source of this build pays for a use: {uptime_how}. Its own source (Rage gained while at "
                       "maximum Rage, 1 Glory a point: R58-5, MEDIUM-LOW) is read and gives none here (no Rage held at "
-                      "the maximum with a surplus): 0, not PoB's always-on (an OVERCOUNT before). Not counted: the use "
-                      "Glory carried into the fight may pay at its start (BANK's model)"),
+                      "the maximum with a surplus): 0, not PoB's always-on (an OVERCOUNT before). Glory carried "
+                      "into the fight counts in the uses (models.glory_start); with no Glory source none is carried in"),
             "play": (f"{buff} needs Glory: this build makes none, so its meteors never fall. With a Rage source that "
                      "keeps Rage at its maximum (Rage gained there builds Glory) it would.")}]
     up = 1.0 if uptime is None else min(1.0, uptime)

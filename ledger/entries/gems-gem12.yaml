@@ -139,7 +139,7 @@
     at 2 (the same-target limit, not its rate); Walking Calamity's Meteors at the attack rate (1.25/s), the search keeping
     the Large Meteor set. models.meteor_rate_model: r = 1 / spawn interval, 14 of 15 small and 1 large (the 2 s limit
     never binds at 4.5 s / 2.25 s), hits = each set's AverageDamage, x Walking Calamity's uptime (its Glory-paid uses a
-    second, models.glory_plan via Assumptions.glory_caps, x 10 s: PoB counted it always on), against the kept set. When the Glory plan pays for no use (every source of the build read, its own Rage gained at maximum Rage included since MECHC59), the buff is never up and the meteors score 0 (MECHC83; before, PoB's always-on number was kept: an OVERCOUNT, SEARCHD7's POE2T6175 12,010 on a named main); the use Glory carried into the fight may pay at its start is BANK's, not counted here.
+    second, models.glory_plan via Assumptions.glory_caps, x 10 s: PoB counted it always on), against the kept set. When the Glory plan pays for no use (every source of the build read, its own Rage gained at maximum Rage included since MECHC59), the buff is never up and the meteors score 0 (MECHC83; before, PoB's always-on number was kept: an OVERCOUNT, SEARCHD7's POE2T6175 12,010 on a named main); the use Glory carried into the fight pays at its start is in the plan's uses (models.glory_start; none is carried where the build gains no Glory).
     The frequency per extra enemy ignores the first (a lone boss: +0). LOW: every meteor hits the boss (Walking
     Calamity's text names no target); Skill Effect Duration not read; The Stars Answer's buff duration UNVERIFIED (kept
     always up, as PoB; usage.py).

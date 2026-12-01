@@ -4235,8 +4235,8 @@ def ramp_deficit_boosted(gap: float, climb: float, fill: float, length: float | 
 # Rage a second while up (MECHC57), and models.glory_start already counts a use paid by the Glory CARRIED IN through the
 # boss's arrival gap (BANK2, ruling 1: the skill's 50-Glory cost where the build gains Glory at all, decaying 2 a second
 # past 15 s without a gain). The player spends that use at the boss's first targetable moment, so the opening climb runs
-# CALAMITY_REGEN faster for the buff's duration (models.GLORY_INSTANCE, 10 s; the build's Skill Effect Duration not read:
-# an UNDERCOUNT, small, as calamity_rage). Read only when the build's Walking Calamity has uses at all (stats
+# CALAMITY_REGEN faster for the buff's duration (models.glory_instance, 10 s at base, the build's Skill Effect Duration read,
+# as calamity_rage). Read only when the build's Walking Calamity has uses at all (stats
 # ["_calamity_up"], from its Glory) and the carried 50 survive the boss's gap (bank.fight_start with bank.GLORY; the
 # timed Glory lines not added here: the lower reading). The worst case takes Glory's harshest gap (the Raven's 5 + 44 s
 # empties 50), so it reads 0 there; the King's 7 s keeps it. Pressing it DURING the walk-in instead (Rage full on arrival,
@@ -4249,7 +4249,7 @@ def calamity_start(stats: dict) -> tuple[float, str]:
         return 0.0, ""
     cost = float(models.GLORY_SKILLS["Walking Calamity"][0])
     start = bank.fight_start(bank.GLORY, cost, (), full=cost, stats=stats)
-    seconds = float(models.GLORY_INSTANCE["Walking Calamity"])
+    seconds = float(models.glory_instance("Walking Calamity", stats))  # (MECHC85: the build's buff duration)
     if start.value + 1e-9 < cost:
         return 0.0, (f"Walking Calamity at the fight's start: not read, {start.value:.0f} of its {cost:g} Glory left "
                      f"at the boss ({start.how})")

@@ -16444,6 +16444,7 @@ class Assumptions:
             rate = most * share
             state["rate"] = None if share >= 1.0 else rate
             mods, _ = self.wanted()
+            build.bypass_installed = conditions_mod.bypass_installed(mods)  # (MECHC85, A50-27: what PoB holds)
             build._committed(build.call("setAssumptions", mods=mods, fields=objective.fields))
             self.mods = mods
             trials[rate] = number(objective.dps(build.stats))

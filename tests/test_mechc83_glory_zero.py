@@ -15,7 +15,7 @@ def test_walking_calamity_never_up_drops_its_meteors():
     meteors = Skill("Meteors", 1, attack=True, triggered=True, stat_set="Large Meteor")
     mods, notes = models.meteor_rate_model(meteors, SETS, 0.0, "0.000 uses a second x its 10 s; no Rage at maximum")
     assert mods[0]["name"] == "DPS" and mods[0]["value"] == -100 and mods[0]["hit_cut"] == 0
-    assert "never up" in notes[0]["label"] and "BANK" in notes[0]["basis"]
+    assert "never up" in notes[0]["label"] and "models.glory_start" in notes[0]["basis"]
     # unknown uptime (None: not a Glory buff) keeps PoB's always-on; a positive one scales
     assert models.meteor_rate_model(meteors, SETS, None)[0][0]["value"] > -100
     assert models.meteor_rate_model(meteors, SETS, 0.2, "x")[0][0]["value"] > -100

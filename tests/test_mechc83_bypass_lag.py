@@ -29,6 +29,7 @@ class _Build:
 
 def test_plain_rate_uses_what_pob_holds(monkeypatch):
     monkeypatch.setattr(conditions, "bypass_kind", lambda name, desc: "Endurance")
+    monkeypatch.setattr(conditions, "bypass_time_shared", lambda out, timing: out)  # (MECH125's budget, not under test)
     me = SimpleNamespace(build=None)
     me._group_uses = lambda groups, names, rows: rows.update({1: {"castRate": 1.0}})
     # PoB holds +94% from the build and NO bypass yet; Assumptions has computed +200% for its next install
