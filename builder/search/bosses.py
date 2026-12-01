@@ -1413,17 +1413,37 @@ def cull_threshold(name: str = DEFAULT) -> float:
 # spends the last `cull` of the Life (KeywordPopups CullingStrike, 5% of a Unique's Life, x the build's "increased
 # Culling Strike Threshold"; 0 for a preset that can't be Culled), so that part leaves both the Low Life part and the
 # pool: (0.35 - c) L / (pool - c L). The worst case: 0.323 with no Cull, 0.290 at 5%. For inner.weigh_life (SEARCH's).
+# (MECHD12; AUDIT50 A50-8, AUDIT51 A51-14: a small UNDERCOUNT) "The shield first" holds only for damage the shield takes
+# whole: KeywordPopups EnergyShield "Damage from Bleeding and Poison bypasses Energy Shield to remove Life directly" and
+# "Chaos damage removes twice as much Energy Shield" (that both hold for monsters too: MEDIUM, as conditions.
+# enemy_full_life_window reads them). `bypass` = Bleed's and Poison's share of the damage, `chaos` = the rest's Chaos
+# share. While the shield is up, 1 damage takes `bypass` off Life and (1 - bypass) (1 + chaos) off the shield; the fight
+# ends when the Life is gone (or Culled), shield or not. No shield is left only because of it (a pool the build never
+# needs to take). Caveat left out: the shield's recharge after a 4 s gap in the damage (RESEARCH39 R39-9, LOW).
 LOW_LIFE_OF_LIFE = 0.35
 
 
-def low_life_pool_share(name: str = DEFAULT, cull: float = 0.0) -> tuple[float, str]:
+def low_life_pool_share(name: str = DEFAULT, cull: float = 0.0, bypass: float = 0.0,
+                        chaos: float = 0.0) -> tuple[float, str]:
     """(the share of the damage dealt to the boss that lands while it is on Low Life, how); `cull`: the build's Culling
-    Strike threshold as a share of the boss's Life (0.05 x (1 + its increases); 0 without Culling Strike)."""
+    Strike threshold as a share of the boss's Life (0.05 x (1 + its increases); 0 without Culling Strike); `bypass`: the
+    share of the damage that is Bleeding or Poison, `chaos`: the Chaos share of the rest (the note above)."""
     life = life_share_of_pool(name)
     culled = min(max(cull, 0.0), LOW_LIFE_OF_LIFE) if can_be_culled(name)[0] else 0.0
-    share = (LOW_LIFE_OF_LIFE - culled) * life / (1 - culled * life)
-    return share, (f"{share:.1%} of {name}'s pool dealt on Low Life: 35% of its Life (KeywordPopups LowLife), Life "
-                   f"{life:.1%} of Life + Energy Shield (the shield first; MEDIUM-LOW)"
+    bypass, chaos = min(max(bypass, 0.0), 1.0), min(max(chaos, 0.0), 1.0)
+    strip = (1.0 - bypass) * (1.0 + chaos)  # Energy Shield lost per 1 damage dealt while it lasts
+    shield = (1.0 - life) / strip if strip > 0 else 0.0 if life >= 1.0 else float("inf")
+
+    def dealt(lost: float) -> float:  # the damage dealt when the boss has lost `lost` Life (the shield up: `bypass` each)
+        inside = shield * bypass
+        return lost / bypass if lost < inside else shield + (lost - inside)
+
+    total = dealt(life * (1.0 - culled))
+    share = (total - dealt(life * (1.0 - LOW_LIFE_OF_LIFE))) / total
+    return share, (f"{share:.1%} of the damage dealt to {name} lands on Low Life: 35% of its Life (KeywordPopups LowLife), "
+                   f"Life {life:.1%} of Life + Energy Shield (the shield first; MEDIUM-LOW)"
+                   + (f", Bleeding / Poison {bypass:.0%} of it bypassing the shield (MEDIUM)" if bypass and life < 1 else "")
+                   + (f", Chaos {chaos:.0%} of the rest stripping the shield twice (MEDIUM)" if chaos and life < 1 else "")
                    + (f", the last {culled:.1%} of Life Culled (never dealt)" if culled else ""))
 
 

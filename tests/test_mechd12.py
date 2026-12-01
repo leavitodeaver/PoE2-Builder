@@ -1,4 +1,6 @@
 """MECHD12: the monsters' own attack crit (RESEARCH81 R81-4)."""
+import pytest
+
 from builder.search import boss_hits, bosses
 
 
@@ -43,3 +45,20 @@ def test_the_crit_is_the_rows_own_monsters(monkeypatch):
     monkeypatch.setattr(bosses, "MONSTER_ATTACK_CRIT", {25: frozenset(("Quadrilla",)), 5: frozenset(("DemonClawBoss",))})
     assert bosses.skill_crit("X", "Quadrilla", "Attack")[0] == 25
     assert bosses.skill_crit("X", "DemonClawBoss", "Attack")[0] == 5
+
+
+def test_low_life_share_with_damage_that_bypasses_or_strips_the_shield_faster():
+    name = bosses.WORST
+    life = bosses.life_share_of_pool(name)
+    es = 1 - life
+    share = lambda **k: bosses.low_life_pool_share(name, **k)[0]
+    assert share() == pytest.approx(0.35 * life)
+    assert share(cull=0.05) == pytest.approx(0.30 * life / (1 - 0.05 * life))
+    assert share(bypass=1.0) == pytest.approx(0.35)  # (all Poison: the shield never matters)
+    assert share(chaos=1.0) == pytest.approx(0.35 * life / (life + es / 2))
+    # half Bleed: the shield takes 2 x es damage to strip, and Life lost es meanwhile: the total is Life + es
+    assert share(bypass=0.5) == pytest.approx(0.35 * life / (life + es))
+    assert share(bypass=0.99) == pytest.approx(0.35)  # (the shield outlasts the fight: it never breaks)
+    assert share() < share(chaos=0.5) < share(chaos=1.0) < 0.35
+    assert share(bypass=1.0, cull=0.05) == pytest.approx(0.30 / 0.95)
+    assert bosses.low_life_pool_share("Arbiter of Ash", 0.0, 1.0, 1.0)[0] == pytest.approx(0.35)  # (no Energy Shield)
