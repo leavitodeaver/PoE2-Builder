@@ -69,3 +69,13 @@ def test_skill_rate_reads_an_unpressed_side_group_from_the_builds_presses():
     assert models._skill_rate(side, {}, main, {2: {**row, "_press": 0.2}})[0] == 1.5 * 0.2  # pressed: as before
     assert models._skill_rate(side, {}, main, {2: {**row, "triggered": True}})[0] == 1.5  # PoB's trigger rate
     assert models._skill_rate(main, {"Speed": 3.0}, main, {})[0] == 3.0
+
+
+def test_a_full_dps_side_group_without_a_press_share_keeps_pobs_rate():
+    # (GEM57, POE2T1265 c4d2a585af) Full DPS counts its damage at PoB's rate, so its uses match
+    main = Skill("Comet", 1, spell=True)
+    spark = Skill("Spark", 2, spell=True)
+    row = {"index": 2, "name": "Fragment Self", "speed": 3.19, "duration": 7.03, "_press": None,
+           models.IN_FULL_DPS: True}
+    assert models._skill_rate(spark, {}, main, {2: row})[0] == 3.19
+    assert abs(models._skill_rate(spark, {}, main, {2: {**row, models.IN_FULL_DPS: False}})[0] - 1 / 7.03) < 1e-9
