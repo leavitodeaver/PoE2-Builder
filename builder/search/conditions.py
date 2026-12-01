@@ -2231,6 +2231,47 @@ ENRAGED_WARCRY_RAGE = {"Enraged Warcry I": 20.0, "Enraged Warcry II": 15.0}
 BYPASS_TAG = "CooldownBypass"
 
 
+# (MECH125; the manager's 1 Dec 03:40 / 04:04 notes from GEM56's POE2T1241 and RESEARCH77 R77-2: "rate = min(1 / use
+# time, the cooldown rate + the build's own charge income spent on it"; an OVERCOUNT) Each bypass skill above was held
+# only to ITS OWN use time, so two of them were each given a whole player's time: on 1aa2456756 (probe POE2T0919)
+# Enraged Warcry II + Raging Cry make Arctic Howl AND Ferocious Roar 6.06 uses/s each, 12.12 Warcries a second at
+# 0.158 s each = 192% of the fight, while the Warcry time charge (models.warcry_press_model) takes at most 90% from the
+# main skill: Warcried-Recently (+390% damage), Critical Weakness, Life a Warcry, the Freezes at Arctic Howl's Primed
+# use (MECH82's _primed_freeze) all read at the impossible rate. (The Rage paying for it is real income: Raging Cry
+# grants 16 Rage a use at the boss's 20 Power and Enraged Warcry II spends 15, so the spam feeds itself; only the
+# player's time bounds it.) Now the bypass skills SHARE one budget of the player's time: their plain uses' time and their
+# bypassed uses' time together at most BYPASS_TIME_MOST of the fight (the same 90% the Warcry time charge takes off the
+# main skill, so every bypassed use read is a use whose time is charged), each use at its own use time (1 / castRate,
+# the cap's reading). Over budget, every skill's extra uses are scaled down by one factor (the time shared in proportion
+# to each one's cap: LOW, the split between two spammed skills is the build's play). Caveats checked (by meaning: what
+# else spends the player's time or lifts the cap): the main skill's own uses (charged by the Warcry time charge, not
+# here); other pressed skills' time (press_busy / glory_busy / upkeep_busy: not taken off this budget, an overcount
+# kept where they and a bypass spam stack, said); Warcaller's Bellow (PoB: CooldownRecovery OVERRIDE 0, MECHC40's note;
+# whether such a skill still enters this list with an Enraged Warcry isn't re-checked here, UNVERIFIED: if it does, its
+# uses are held by the same budget); instant Warcries (InstantWarcry / Autoexertion: the bridge's castRate is one server
+# tick, so a use costs one tick: read from the same castRate). ROW: without the bypass (each at its plain cooldown), the existing
+# "0: no charge to spare" reading. Whether spending ~90% of the fight on the bypass beats the main skill is a value
+# choice the search doesn't make yet (routed: SEARCH / RAMP4 / MECH-C).
+BYPASS_TIME_MOST = 0.9  # (= models.WARCRY_PRESS_MOST: the most of the fight the Warcry time charge takes)
+
+
+def bypass_time_shared(out: dict[str, list], timing: dict[str, tuple[float, float]]) -> dict[str, list]:
+    """(MECH125: BYPASS_TIME_MOST's note) `out` ({kind: [(name, cap uses/s above its cooldown, how, base[, cost])]}) with
+    the caps scaled by one factor so the bypass skills' plain and extra uses together take at most BYPASS_TIME_MOST of
+    the fight; `timing` {name: (seconds a use, plain uses/s)}."""
+    plain_time = sum(seconds * plain for seconds, plain in timing.values())
+    extra_time = sum(timing[e[0]][0] * max(e[1], 0.0) for entries in out.values() for e in entries if e[0] in timing)
+    left = max(BYPASS_TIME_MOST - plain_time, 0.0)
+    if extra_time <= left or extra_time <= 0:
+        return out
+    scale = left / extra_time
+    names = ", ".join(sorted(timing))
+    return {kind: [(e[0], max(e[1], 0.0) * scale,
+                    e[2] + (f"; held with {names} to {BYPASS_TIME_MOST:.0%} of the fight together (their uses at "
+                            f"full use rate would take {plain_time + extra_time:.0%}): x{scale:.3f} (MECH125)"),
+                    *e[3:]) for e in entries] for kind, entries in out.items()}
+
+
 def bypass_kind(name: str, description: str) -> str | None:
     """The charge kind a skill's cooldown can be bypassed with, else None (BYPASS_LINE, BYPASS_POWER)."""
     if m := BYPASS_LINE.search(description or ""):
@@ -11881,6 +11922,7 @@ class Conditions:
                  for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in found}
         own = getattr(self.build, "bypass_inc", None) or {}
         out: dict[str, list] = {}
+        timing: dict[str, tuple[float, float]] = {}  # (MECH125: BYPASS_TIME_MOST's note) {name: (s a use, plain uses/s)}
         for name, kind in sorted(found.items()):
             skill = skills.get(name) or {}
             base = number(skill.get("cooldown"))
@@ -11900,7 +11942,8 @@ class Conditions:
             out.setdefault(kind, []).append((name, max(most - plain, 0.0),
                                              f"{plain:.3f}/s on its {1 / plain:.2f} s cooldown, at most {most:.2f}/s",
                                              base) + ((enraged[name],) if kind == "Rage" else ()))
-        return out
+            timing[name] = (1 / most, plain)
+        return bypass_time_shared(out, timing)
 
     def runeforged_uses(self, gems: dict) -> float:
         """Hits per second of the Attacks Runeforged Blades supports (MECH98; RUNEFORGED's note): the main skill's
