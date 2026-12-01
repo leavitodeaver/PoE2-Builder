@@ -546,3 +546,12 @@ def test_warcry_fight_scale_reads_pob_average_and_max(monkeypatch):
     assert b.mode == "AVERAGE"  # (put back)
     b.press_fight_hold = True  # (the steady row's recalculation: no scale)
     assert fr.warcry_fight_scale(b) == [] and fr.WARCRY_KEY not in b.objective.whole_scales
+
+
+def test_press_fight_factor_a_fuse_delays_the_damage_not_the_cast():
+    bomb = {"index": 2, "name": "Grenade", "speed": 0.25, "cooldown": 4.0, "repeats": 1}
+    fight = {"seconds": 1.0, "precast": set(), "gap": 2.0, "delay": {2: 1.0}}
+    uses, time, words = fr.press_fight_factor(bomb, 0.25, 0.5, fight)
+    # lands at 1.5 s: 1 / 1.5 of a use by 1 s (x2.67 on uses); casts 1.125 (time per landed use 1.125 / 0.667)
+    assert uses == pytest.approx((1.0 / 1.5) / 0.25) and time == pytest.approx(1.125 / (1.0 / 1.5))
+    assert "fuse" in words

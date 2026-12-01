@@ -1205,6 +1205,8 @@ def intimidate_fight_share(steady_total: float, her_up: float, duration: float, 
 #   (build_gap: the worst case's shortest, when that gap holds its use time): its in-fight presses start one period
 #   (1 / its rate) in, so its TIME takes x max(0, L - period) / L; its uses are kept (readers of press_scales count
 #   them as events: the pre-cast one happened, just before the fight).
+# A grenade's / detonating Orb's damage lands its fuse later (the row's detonationTime; Frost Bomb's duration, skill type
+# DetonatesAfterTime): its uses land at a + fuse while its time counts the casts started.
 # Everything else keeps its steady rate. ROWS: the play guide's steady row ('every state held at its steady value')
 # rates the presses steady too: it is also the 'cooldowns spent on trash just before the fight' reading (A45-40's row).
 # Caveats checked (what a build can bring that changes when a press is ready; checked: PoB CalcOffence's Cooldown with
@@ -1246,7 +1248,18 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
     precast = {r["index"] for r in rates if r["index"] in pressed and r["index"] != main
                and precast_ok(skill_types_of(ctx, str(r.get("name"))) if ctx is not None else (), str(r.get("name")))}
     gap, gap_how = build_gap(boss_name(build))
-    return {"seconds": seconds, "precast": precast, "gap": gap, "gap_how": gap_how, "how": how}
+    # (RAMP3, an OVERCOUNT fix before measuring: a grenade's damage lands after its fuse (PoB's DetonationTime), Frost
+    # Bomb's when its duration ends (skill type DetonatesAfterTime: "When the Orb's duration ends, it Detonates"))
+    from builder.search.objective import number
+
+    delay = {}
+    for r in rates:
+        d = number(r.get("detonationTime"))
+        if d <= 0 and ctx is not None and "DetonatesAfterTime" in skill_types_of(ctx, str(r.get("name"))):
+            d = number(r.get("duration"))
+        if d > 0:
+            delay[r["index"]] = d
+    return {"seconds": seconds, "precast": precast, "gap": gap, "gap_how": gap_how, "how": how, "delay": delay}
 
 
 def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> tuple[float, float, str]:
@@ -1268,15 +1281,19 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
                         f"({period:.2f} s) in: its time x{k:.3f} (the steady charge, as if pressed in the fight, a row)")
     cooldown, repeats = number(rate.get("cooldown")), number(rate.get("repeats")) or 1.0
     if cooldown > 0 and action > 0 and real >= repeats / cooldown * (1 - 1e-6) and real * action < 1.0:
-        n = seconds / action if seconds < action else 1.0 + (seconds - action) * real
+        fuse = float((fight.get("delay") or {}).get(rate.get("index"), 0.0))
+        land = action + fuse
+        n = seconds / land if seconds < land else 1.0 + (seconds - land) * real  # (uses landed: its damage)
+        casts = seconds / action if seconds < action else 1.0 + (seconds - action) * real  # (its time)
         k = n / (real * seconds)
-        if abs(k - 1.0) < 1e-6:
+        if abs(k - 1.0) < 1e-6 and abs(casts - n) < 1e-9:
             return 1.0, 1.0, ""
         fight["moved"] = True
-        return k, 1.0, (f"; ready at the fight's start (saved for the boss): its first use lands {action:.2f} s in, then "
-                      f"one each {1.0 / real:.2f} s: {n:.2f} uses in the real fight ({seconds:.2f} s) where the steady "
-                      f"rate gives {real * seconds:.2f} (x{k:.3f} on its uses and its time; spent just before the "
-                      f"fight, the steady rate, a row)")
+        return k, casts / n, (f"; ready at the fight's start (saved for the boss): its first use lands {land:.2f} s in"
+                              + (f" (a {fuse:.2f} s fuse / detonation)" if fuse > 0 else "")
+                              + f", then one each {1.0 / real:.2f} s: {n:.2f} uses land in the real fight ({seconds:.2f} "
+                              f"s) where the steady rate gives {real * seconds:.2f} (x{k:.3f} on its uses; its time "
+                              f"{casts:.2f} casts; spent just before the fight, the steady rate, a row)")
     return 1.0, 1.0, ""
 
 
