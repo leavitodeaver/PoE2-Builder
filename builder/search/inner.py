@@ -2239,6 +2239,9 @@ class Search:
             objective.uptime_factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state)
             objective.floor_deltas = self.floor_without({var: up for var, (up, _) in effects.items()}, on_stats)
         self.build.score = objective.score(self.build.stats)
+        # (SEARCH52; RAMP2's ask, the manager 1 Dec 00:19) the last WEIGHED headline, for fight_ramp.real_fight: at its
+        # evidence step objective.dps holds no part-time weighing yet (RAMP1's gap: 2b75e read 184,496 vs 140,630)
+        self.build.weighed_dps = objective.dps(self.build.stats)
 
     def floor_without(self, live: dict, on_stats: dict | None) -> list[dict]:
         """The stats that change with every part-time effect off at once (the floors count an effect only at full uptime,
