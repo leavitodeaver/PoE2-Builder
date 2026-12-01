@@ -6849,6 +6849,28 @@ def wind_dancer_stages(lines: list[str], stats: dict) -> tuple[float, str]:
 # the fight (the manager, 15 Nov 16:11: "yes by the same reasoning the user gave for Leylines", LOW, on the user's list),
 # which scales the stages held; the play guide's sigil_row gives the DPS inside and outside.
 SIGIL, SIGIL_STAGES, SIGIL_MANA_SHARE, SIGIL_GAP, SIGIL_SECONDS = "Sigil of Power", 4, 0.50, 1.0, 10.0
+# (MECHC81; AUDIT44 A44-23, an UNDERCOUNT: Sigil of Power in 43 of 305 saved builds, Rite of Restoration in 10) "Gains
+# a Stage when you Spend a total of N% of your Maximum Mana while in Area": ANY Mana spent, by any skill. Before, only
+# the main skill's (PoB's ManaPerSecondCost). Now the side groups' too: assumptions.sigil_side_spend = side_mana_spend
+# (each enabled non-main group's Mana cost a use x its uses a second, conditions.skill_use_rate: its cooldown, its
+# duration or the search's chosen press rate, else 0, LOW, said), the Sigils' own groups left out (their cost is paid on
+# placing, before you stand in the new area: UNVERIFIED, the lower reading). The stage gap (1 s) still bounds it.
+# Caveats checked (stat ids holding circle_of_power / sigil, every table's stat columns, game 26650308): the stage count
+# circle_of_power_max_stages, the Mana share base_circle_of_power_mana_%_spend_per_upgrade, the gap
+# circle_of_power_minimum_time_between_stage_increases_ms and base_number_of_sigil_of_power_allowed sit ONLY in
+# GrantedEffectStatSets SigilOfPowerPlayer / SacredGroundPlayer, so no item, tree or support changes them (PoB's skill
+# data agrees: act_int.lua / other.lua alone); circle_of_power_skill_cost_mana_cost_+% has no table use. So the build
+# moves the stages only by its Mana spent (its costs with their cost modifiers, in PoB's ManaCost), its Mana pool and the
+# Sigil's duration (PoB's, with the build's duration lines). Life-paid costs aren't Mana spent (PoB's ManaCost 0 there);
+# reservation isn't spending. Gaps (said): Mana spent by side skills skill_use_rate rates 0 (LOW, through it); the
+# main skill's Mana cap share (mana_cap_scale) applied to the side spend too (the lower reading).
+# The cap: the side spend counts only as far as the Mana income left after the main skill's paid spend pays it
+# (assumptions.sigil_side_spend; the search may choose more presses than the Mana pays, and the stages come only from
+# Mana really spent). Pyromantic Pact ("Gain Infernal Flame instead of spending Mana for Skill costs", recovery.
+# PACT_NO_MANA): no skill spends Mana, so no stage (an OVERCOUNT before for the main skill's spend too: UNVERIFIED
+# whether the game counts the Infernal Flame gained as "Mana spent"; the lower reading, the text says "instead of").
+SIGIL_SIDE = os.environ.get("POE2_SIGIL_SIDE", "1") == "1"
+SIGIL_PACT = re.compile(r"Gain Infernal Flame instead of spending Mana for Skill costs", re.I)
 
 
 def sigil_stages(lines: list[str], stats: dict) -> tuple[float, str]:
@@ -6860,8 +6882,11 @@ def sigil_stages(lines: list[str], stats: dict) -> tuple[float, str]:
     cap = got[3] if len(got) > 3 else 1.0  # (MECHC64: the Mana cap's scale already in `spend`)
     duration = duration or SIGIL_SECONDS
     per = SIGIL_MANA_SHARE * mana
-    if spend <= 0 or per <= 0:
-        return 0.0, f"{SIGIL}: the main skill spends no Mana, 0 stages (PoB's own placeholder is 1)"
+    if per <= 0:
+        return 0.0, f"{SIGIL}: no maximum Mana, so no stage (PoB's own placeholder is 1)"
+    if spend <= 0:
+        why = got[6] if len(got) > 6 and got[6].startswith("Pyromantic") else "no skill of the build spends Mana at a rate read"
+        return 0.0, f"{SIGIL}: {why}, 0 stages (PoB's own placeholder is 1)"
     step = max(SIGIL_GAP, per / spend)
     held = sum(max(0.0, duration - k * step) for k in range(1, SIGIL_STAGES + 1)) / duration
     stages = held * LEYLINE_UPTIME
@@ -6870,7 +6895,9 @@ def sigil_stages(lines: list[str], stats: dict) -> tuple[float, str]:
         shared = (f"; Rite of Restoration is on the build too: one Sigil at a time (R73-8, LOW-MEDIUM, UNVERIFIED), "
                   f"each placed in turn, this one {models.SIGIL_SHARED:.0%} of that time (row, both up: {stages:.2f})")
         stages *= models.SIGIL_SHARED
-    return stages, (f"{SIGIL}: {spend:.1f} Mana/s spent"
+    side = (f" (with {got[5]:.1f}/s from the other skills: {got[6]})" if len(got) > 6 and got[5] > 0
+            else " (the main skill's alone: no other skill spends Mana at a rate read)" if len(got) > 6 else "")
+    return stages, (f"{SIGIL}: {spend:.1f} Mana/s spent{side}"
                     + (f" (the {spend / cap:.1f}/s the main skill asks x{cap:.3f}, the share its Mana income pays: "
                        "the Mana cap, R60-4)" if cap < 1 else "") + f" against {per:,.0f} a stage (50% of {mana:,.0f} maximum Mana), a "
                     f"stage every {step:.2f} s (at least {SIGIL_GAP:g} s), at most {SIGIL_STAGES}, over its {duration:.1f} "
@@ -13413,8 +13440,14 @@ class Conditions:
             rite = any(g.get("name") == models.RITE and g.get("enabled", True)  # (MECHC79, R73-8: one Sigil limit)
                        for grp in self.build.call("groups")["groups"] if grp.get("enabled") is not False
                        for g in grp.get("gems") or [])
-            stats["_sigil"] = (self._skill_duration(SIGIL), number(pool.get("Mana")),
-                               number(pool.get("ManaPerSecondCost")) * min(cap, 1.0), min(cap, 1.0), rite)
+            from builder.search.assumptions import sigil_side_spend  # (MECHC81, A44-23: SIGIL_SIDE's note)
+
+            main_spend = number(pool.get("ManaPerSecondCost")) * min(cap, 1.0)
+            side, side_how = sigil_side_spend(self.build, main_spend) if SIGIL_SIDE else (0.0, "")
+            if any(SIGIL_PACT.search(t) for t in texts):  # (SIGIL_SIDE's note: no Mana spent at all)
+                main_spend, side, side_how = 0.0, 0.0, "Pyromantic Pact: skills spend no Mana"
+            stats["_sigil"] = (self._skill_duration(SIGIL), number(pool.get("Mana")), main_spend + side,
+                               min(cap, 1.0), rite, side, side_how)
         if any(FULL_LIFE_LINE.search(t) for t in texts):  # (MECHC27: the share on Full Life, recovery.full_life_share)
             stats["_full_life"] = self._full_life()
         if any(LEECHING_LINE.search(t) for t in texts):  # (MECHC31, R26-40 (c): Leech only while its pool is below full)

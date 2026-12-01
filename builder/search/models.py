@@ -34192,10 +34192,12 @@ def rite_stages(duration: float, mana: float, spend: float, stand: float) -> tup
 
 
 def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: float, stand: float,
-                        forbidden: set | frozenset = frozenset(), sigil: bool = False) -> tuple[list[dict], list[dict]]:
+                        forbidden: set | frozenset = frozenset(), sigil: bool = False,
+                        side: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
     """(MECHC76, RITE's note) (mods, notes) for a build with Rite of Restoration: `level_stats` its own level stats,
-    `duration` its duration (s), `mana` maximum Mana, `spend` the main skill's Mana a second (its capped share), `stand`
-    the share of the fight standing in it."""
+    `duration` its duration (s), `mana` maximum Mana, `spend` the build's Mana a second (its capped share; MECHC81: the
+    side groups' included, `side` = (their part, how): conditions.SIGIL_SIDE's note), `stand` the share of the fight
+    standing in it."""
     label = "Rite of Restoration: Life Regeneration and Armour / Evasion / Energy Shield per stage*"
     if RITE_ENTRY in forbidden:
         return [], [{"label": label, "value": "not counted", "entry": RITE_ENTRY, "confidence": "LOW",
@@ -34208,7 +34210,7 @@ def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: 
     stages, held, step = rite_stages(duration, mana, spend, stand)
     if stages <= 0:
         return [], [{"label": label, "value": "0 stages", "entry": RITE_ENTRY, "confidence": "LOW",
-                     "basis": "the main skill spends no Mana while in it, so the Sigil gains no stage (PoB: none either)",
+                     "basis": "no skill of the build spends Mana at a rate read, so the Sigil gains no stage (PoB: none either)",
                      "play": "Rite of Restoration needs Mana spent inside it to gain stages"}]
     mods = []
     if regen > 0:
@@ -34220,7 +34222,8 @@ def rite_of_restoration(level_stats: dict, duration: float, mana: float, spend: 
                              "more Armour / Evasion / Energy Shield"),
                    "entry": RITE_ENTRY, "confidence": "LOW",
                    "basis": (f"a stage per {RITE_MANA_SHARE:.0%} of {mana:,.0f} maximum Mana spent in it at {spend:.1f} "
-                             f"Mana/s (the main skill's, at its capped share), every {step:.2f} s (at least "
+                             f"Mana/s (at its capped share; " + (f"{side[0]:.1f}/s of it from the other skills: {side[1]}" if side[0] > 0
+                                                       else "the main skill's alone") + f"), every {step:.2f} s (at least "
                              f"{RITE_GAP:g} s), at most {RITE_STAGES}, over its {duration:.1f} s: {held:.2f} while in it, x "
                              f"{stand:.0%} of the fight standing in it (the user's Leylines ruling, LOW); per stage "
                              f"{regen * 60:,.0f} Life a minute and {more:g}% more Armour / Evasion / Energy Shield (the "

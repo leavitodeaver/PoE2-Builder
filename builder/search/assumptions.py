@@ -9340,9 +9340,14 @@ class Assumptions:
         sigil = any(g.get("name") == conditions_mod.SIGIL and g.get("enabled", True)  # (MECHC79, R73-8)
                     for grp in build.call("groups")["groups"] if grp.get("enabled") is not False
                     for g in grp.get("gems") or [])
-        return models.rite_of_restoration(level, duration, number(pool.get("Mana")),
-                                          number(pool.get("ManaPerSecondCost")) * cap, conditions_mod.LEYLINE_UPTIME,
-                                          set(build.ctx.request.forbid_ledger_entries), sigil=sigil)
+        main_spend = number(pool.get("ManaPerSecondCost")) * cap
+        side, side_how = (sigil_side_spend(build, main_spend) if conditions_mod.SIGIL_SIDE
+                          else (0.0, ""))  # (MECHC81, A44-23)
+        if any(recovery_mod.PACT_NO_MANA.search(line["text"]) for line in build.call("sourceLines")["lines"]):
+            main_spend, side, side_how = 0.0, 0.0, "Pyromantic Pact: skills spend no Mana (conditions.SIGIL_SIDE's note)"
+        return models.rite_of_restoration(level, duration, number(pool.get("Mana")), main_spend + side,
+                                          conditions_mod.LEYLINE_UPTIME, set(build.ctx.request.forbid_ledger_entries),
+                                          sigil=sigil, side=(side, side_how))
 
     def ward_spend_added(self, skills: list[dict], mods: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
         """(MECHC76, models.WARD_SPEND_ADDED's note) The Warding Rune of Annihilation's added Physical damage, from the
@@ -16272,12 +16277,15 @@ def non_spell_presses(build, skills: list[dict], main: str | None) -> tuple[floa
 SIDE_MANA = "the other groups' Mana costs x their use rates"
 
 
-def side_mana_spend(build: Build) -> tuple[float, str]:
-    """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note."""
+def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = ()) -> tuple[float, str]:
+    """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note. `choices`: the search's chosen
+    press rates (models.press_choices) for skill_use_rate; `skip`: groups holding an enabled gem of these names left out
+    (MECHC81: a Sigil's own cast)."""
     main = build.main_group() if callable(getattr(build, "main_group", None)) else None
     main_index = (main or {}).get("index")
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
-                      and any(n.get("enabled", True) and not n.get("support") for n in g.get("gems") or [])})
+                      and any(n.get("enabled", True) and not n.get("support") for n in g.get("gems") or [])
+                      and not any(n.get("enabled", True) and n.get("name") in skip for n in g.get("gems") or [])})
     if not indices:
         return 0.0, ""
     total, parts = 0.0, []
@@ -16285,12 +16293,43 @@ def side_mana_spend(build: Build) -> tuple[float, str]:
         cost = number(rate.get("manaCost"))
         if cost <= 0:
             continue
-        each, why, _low = conditions_mod.skill_use_rate(rate)
+        each, why, _low = conditions_mod.skill_use_rate(rate, choices)
         if each <= 0:
             continue
         total += cost * each
         parts.append(f"{rate.get('name')} {cost:,.1f} Mana x {each:.3g}/s on {why}")
     return total, "; ".join(parts)
+
+
+def sigil_side_spend(build: Build, main_spend: float = 0.0) -> tuple[float, str]:
+    """(MECHC81, A44-23: conditions.SIGIL_SIDE's note) (Mana a second the build's side groups spend, how) for Sigil of
+    Power's and Rite of Restoration's stages: side_mana_spend at the search's chosen press rates, the Sigils' own groups
+    left out, capped at the Mana income the main skill's paid spend (`main_spend`) leaves (objective.SUSTAIN_POOLS'
+    Mana fields + hit_recovery_rates, as the cost cap reads them; the pool's own drain over the fight not counted, the
+    lower reading); (0, "") for a stand-in build."""
+    from builder.search import objective
+
+    try:
+        choices = models.press_choices(build)
+    except (AttributeError, KeyError, TypeError):
+        choices = None
+    try:
+        side, how = side_mana_spend(build, choices, (conditions_mod.SIGIL, models.RITE))
+    except (AttributeError, KeyError, TypeError):
+        return 0.0, ""
+    if side <= 0:
+        return 0.0, how
+    stats = getattr(build, "stats", None) or {}
+    _cost, fields = objective.SUSTAIN_POOLS["Mana"]
+    income = sum(number(stats.get(f)) for f in fields) + number(objective.hit_recovery_rates(stats).get("Mana"))
+    room = max(0.0, income - max(main_spend, 0.0))
+    if side > room:
+        how += (f"; asking {side:,.1f} Mana/s, of which the build's Mana income ({income:,.1f}/s, less the main "
+                f"skill's {main_spend:,.1f}/s) pays {room:,.1f}/s: that much counted")
+        side = room
+    else:
+        how += f"; the build's Mana income ({income:,.1f}/s) pays it beside the main skill's {main_spend:,.1f}/s"
+    return side, how
 
 
 # (MECHC72) Finality's share of the fight, for the main Strike's Final Strikes here (models.finality_model) and for
