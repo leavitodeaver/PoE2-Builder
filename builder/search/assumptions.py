@@ -738,7 +738,8 @@ def orb_remnants(build, skill: dict) -> tuple[float, str]:
             from builder.search import bosses  # (as Assumptions' boss readers import it)
             rows = build.call("useRates", indices=[group])["rates"]
             boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-            rate, how = orb_stay(found[0], rows[0] if rows else {}, {"_boss": boss})
+            rate, how = orb_stay(found[0], rows[0] if rows else {},  # (MECHC82: + the hold, bosses.HELD_INPUT)
+                                 {"_boss": boss, bosses.HELD_INPUT: getattr(build, "boss_held", None)})
             if how:
                 return rate, f"one Remnant per Orb, {rate:.3f} Orbs/s ({found[1]}; {how})"
         return found[0], f"one Remnant per Orb, {found[0]:.3f} Orbs/s ({found[1]})"

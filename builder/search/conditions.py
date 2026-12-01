@@ -12490,7 +12490,7 @@ class Conditions:
             radius, _ = bosses.hit_radius({"_boss": boss})
             head, open_row, _ = recovery.twister_hits(
                 {"ProjectileCount": first.get("ProjectileCount"), "Duration": first.get("Duration")}, radius,
-                {"_boss": boss})  # (MECHC68: the boss walking out of the roam space)
+                {"_boss": boss, bosses.HELD_INPUT: getattr(self.build, "boss_held", None)})  # (MECHC68; MECHC82: the hold)
             row["hits"] *= head
             row["crits"] *= head
             row["how"] += (f"; x {head:.2f} hits a cast from its {number(first.get('ProjectileCount')) or 1:g} twister(s) "
@@ -12572,7 +12572,8 @@ class Conditions:
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         seen = self.build.call("stats", fields=list(recovery.TWISTER_FIELDS))
         radius, _ = bosses.hit_radius({"_boss": boss})
-        head, open_row, _ = recovery.twister_hits(seen, radius, {"_boss": boss})  # (MECHC68: + the stay)
+        head, open_row, _ = recovery.twister_hits(seen, radius, {"_boss": boss, bosses.HELD_INPUT: getattr(self.build, "boss_held", None)})
+        # (MECHC68: + the stay; MECHC82: the build's hold on the boss, bosses.HELD_INPUT, MECHD10's ruling)
         return head, (f"Twister's twister-count reading, MEDIUM-LOW, as its DPS counts; in an open arena {open_row:g} "
                       "a cast")
 
