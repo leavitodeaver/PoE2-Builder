@@ -233,7 +233,10 @@ def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] 
 
     def at(start: float, g: Gap, load: float | None = None) -> float:
         load = g.load if load is None else load
-        return min(cap, through(rule, start, load + g.walk, timed, cap, keeps, quiet=load) + max(0.0, press))
+        # (BANK3: a player-paced boss (paced_waits' note): the better of engaging at once and waiting its clip's time)
+        walks = (g.walk, *paced_waits(g.who)) if g.who else (g.walk,)
+        return max(min(cap, through(rule, start, load + w, timed, cap, keeps, quiet=load) + max(0.0, press))
+                   for w in walks)
 
     g_empty = min(gaps, key=lambda g: at(0.0, g))
     g_carried = min(gaps, key=lambda g: at(full, g))
@@ -249,7 +252,7 @@ def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] 
     elif walk is None and g_head.who:
         from builder.search import bosses
 
-        rows += [(f"a {r:g} s arrival", at(base, Gap(g_head.load, r, g_head.who, "")))
+        rows += [(f"a {r:g} s arrival", at(base, Gap(g_head.load, r, "", "")))
                  for r in bosses.arrival(g_head.who)[1]]
         if g_head.who in WALK_PACKS and full > 0:  # (WALK_PACKS' note: refilled just before the gap, no load)
             rows.append((f"refilled on the walk's monsters ({WALK_PACKS[g_head.who]})",
@@ -273,6 +276,20 @@ def arrival_seconds(stats: dict | None) -> tuple[float, str]:
     return g.load + g.walk, gap_text(g)
 
 
+def paced_waits(who: str) -> tuple[float, ...]:
+    """(BANK3; part 7 of BANK2's / BANK3's open items) For a PLAYER-PACED boss (bosses.ARRIVAL's None: Olroth, Kulemak;
+    not the Fell Serpent's phase) the player engages when ready, so fight_start takes the better of engaging at once
+    (the load only: a carried bank at its fullest) and waiting the seconds its clip showed (ARRIVAL's rows: Olroth's
+    <= 31 s, Kulemak's <= 38 s, R75-7, LOW) while the build's own timed gains run (a bank BUILT in the arena). A
+    player can wait longer still; the clip's time is the data there is (the lower reading). () for any other boss."""
+    from builder.search import bosses
+
+    entry = bosses.ARRIVAL.get(who)
+    if not entry or entry[0] is not None or "a phase change" in entry[3]:
+        return ()
+    return tuple(entry[1])
+
+
 GAP_KINDS = {"carry": "carry", "carried": "carry", "build": "build", "built": "build"}
 
 
@@ -287,9 +304,9 @@ def arrival_gap(name: str | None, kind: str) -> tuple[float, str]:
     - "build" (or "built"): the in-arena seconds a self-driven walk-in play has to BUILD a state before the boss is
       targetable (no load: nothing is pressed during a load screen); the worst case takes the SHORTEST real gap; a
       player-paced boss math.inf (the player engages when ready: as long as the build needs), said; a mid-fight phase 0.
-    Reads the same table as fight_start (arrival_gaps), so a caller's gap and BANK's start values agree. Note
-    fight_start's own built gains for a player-paced boss still read the load only (the lower reading for them, said:
-    a labelled gap, not an exclusion)."""
+    Reads the same table as fight_start (arrival_gaps), so a caller's gap and BANK's start values agree. For a
+    player-paced boss fight_start itself takes the better of engaging at once and waiting its clip's time (paced_waits:
+    a bounded "build" reading, where this returns math.inf)."""
     from builder.search import bosses
 
     which = GAP_KINDS.get(str(kind).lower())

@@ -30,3 +30,29 @@ def test_aberration_walk_row_refills_before_the_gap():
     label = next(k for k in row if k.startswith("refilled on the walk's monsters"))
     assert row[label] == 3.0  # (8.5 s after a refill keeps 10 s charges)
     assert start.value == 0.0  # (the headline: the 5 s load + 8.5 s = 13.5 s outlasts 10 s)
+
+
+def test_rage_on_mana_spent_runs_in_the_walk_in():
+    from builder.search import bank
+
+    line = "Gain 8 Rage after Spending a total of 200 Mana"
+    stats = {"ManaPerSecondCost": 100.0, "ManaRegenRecovery": 40.0}
+    (t,) = conditions._walk_in_mana_rage([line], stats)
+    assert t.amount == 8.0 and t.every == 5.0  # (held to the 40 Mana/s regeneration: 200 / 40)
+    assert conditions._walk_in_mana_rage([line], {"ManaPerSecondCost": 0.0, "ManaRegenRecovery": 40.0}) == []
+    found = conditions.rage_bank_sources([line], stats, 0.0)
+    assert found["timed"] and found["timed"][0].every == 5.0
+    # (a 4 s loss pause and 5 s between gains: each gain decays 1 s at 5/s before the next; from 0 over 13 s: 8, 8 -> 3+8)
+    assert bank.through(bank.RAGE, 0.0, 13.0, found["timed"], 30.0) > 0
+
+
+def test_player_paced_boss_waits_for_the_builds_own_gains():
+    from builder.search import bank
+
+    regen = (bank.Timed(5.0, None, "Eternal Rage"),)
+    assert bank.paced_waits("Olroth, Origin of the Fall") == (31.0,)
+    assert bank.paced_waits("Atziri, the Fell Serpent") == () and bank.paced_waits("The King in the Mists") == ()
+    assert bank.fight_start(bank.RAGE, 30.0, regen, full=0.0, stats={"_boss": "Vessel of Kulemak"}).value == 30.0
+    # (a carried bank still reads engaging at once: the load only)
+    assert bank.fight_start(bank.RAGE, 30.0, (), full=30.0, stats={"_boss": "Vessel of Kulemak"}).value > 0
+    assert bank.fight_start(bank.RAGE, 30.0, regen, full=0.0, stats={"_boss": bosses.WORST}).value == 10.0

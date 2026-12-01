@@ -4275,8 +4275,8 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
 #   the boss's arrival: the user's 29 Nov ruling, a flask drunk anyway for recovery is not a button).
 # Not read (GAPS, labelled): Walking Calamity's regeneration IN the arrival gap (BANK3: its use from carried-in Glory is
 # read at the boss's first targetable moment instead, as the opening climb's boost: CALAMITY_START's note); "When you lose Temporal Chains you gain maximum Rage" (how a player times it at
-# the start UNVERIFIED, R75-1); "Gain X Rage after spending 200 Mana" spent casting at nothing on the walk-in (a press
-# strategy not offered yet). Ngamahu's Chosen fills on the boss's fire hit (R73-3): never before it.
+# the start UNVERIFIED, R75-1); "Gain X Rage after spending 200 Mana" (BANK3: now read in the walk-in,
+# RAGE_WALK_MANA's note). Ngamahu's Chosen fills on the boss's fire hit (R73-3): never before it.
 # The bear's Rampage "start gain" (BANK3): NO SOURCE in the current game, so nothing to read, at the start or after: the
 # stats bear_rampage_start_gain_X_rage (Stats 17981) and wyvern_flame_breath_start_gain_X_rage (22490) are referenced by
 # no stat set, per-level or quality row, Mod, passive, soul core or ModType in games 26476662 / 26650308 / 26744644, and
@@ -4286,6 +4286,36 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
 # "Cannot gain Rage while using this Skill"). If a later patch gives either stat a row, read it as a press at the boss's
 # first targetable moment (rage_bank_sources).
 RAGE_FLASK_USE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage when you use a Life Flask$", re.I)
+
+
+# (BANK3; the manager's 30 Nov ruling 3, WALK-IN PLAYS COUNT; BANK1 / BANK2's labelled gap) "Gain N Rage after spending a
+# total of M Mana" (UniqueGainRageOnManaSpent1) needs no target: the player casts at nothing in the boss's arrival gap.
+# Read as a periodic timed gain in the gap (bank.Timed: N x its chance every M / the spend rate s, each gain pausing the
+# loss), at the main skill's Mana spent a second (ManaPerSecondCost, as the fight's reading of the line) held to the
+# build's Mana Regeneration a second (what it can keep spending through a 40 s+ gap; the pool's head start not counted:
+# the lower reading, an UNDERCOUNT for short gaps). The worst case takes Rage's harshest gap as for every source
+# (fight_start). Assumed: the main skill can be cast with no enemy (true for ground- and self-targeted skills; a skill
+# that needs a target reads this too: an OVERCOUNT for those, UNVERIFIED which). A play the guide's press row shows.
+RAGE_WALK_MANA = re.compile(r"after spending a total of (\d+(?:\.\d+)?) mana", re.I)
+
+
+def _walk_in_mana_rage(lines: list[str], stats: dict) -> list:
+    """RAGE_WALK_MANA's note: [bank.Timed, ...] for the build's Rage-on-Mana-spent lines (none without spend)."""
+    spend = min(number(stats.get("ManaPerSecondCost")), max(0.0, number(stats.get("ManaRegenRecovery"))))
+    out = []
+    for text in lines:
+        m = RAGE_SOURCE.search(text)
+        if not m or RAGE_NOT_SOURCE.search(text) or not (w := RAGE_WALK_MANA.search(m.group(3) or "")):
+            continue
+        chance = float(m.group(1)) / 100 if m.group(1) else 1.0
+        amount = float(m.group(2)) if m.group(2) and m.group(2).isdigit() else 1.0
+        if spend <= 0 or chance * amount <= 0:
+            continue
+        every = float(w.group(1)) / spend
+        out.append(bank.Timed(chance * amount, every, f"'{text.strip()[:60]}' casting at nothing in the walk-in "
+                                                       f"({spend:.1f} Mana/s, the main skill's held to the Mana "
+                                                       f"Regeneration: {chance * amount:g} Rage every {every:.1f} s)"))
+    return out
 
 
 def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict:
@@ -4298,6 +4328,7 @@ def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict
         for text in lines:
             if RAGE_REGEN.search(text) and (r := _rage_gain(text, dict(stats), True)) and r[0] > 0:
                 timed.append(bank.Timed(r[0], None, f"{text[:60]} ({r[0]:.2f} Rage/s)"))
+    timed += _walk_in_mana_rage(lines, stats)  # (BANK3: RAGE_WALK_MANA's note)
     press, press_how = 0.0, []
     cries = [(name, amount) for name, _uses, amount, _said in stats.get("_raging_cry") or () if number(amount) > 0]
     if cries:
