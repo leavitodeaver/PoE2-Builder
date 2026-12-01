@@ -86,7 +86,20 @@ def test_load_counts_as_elapsed_but_gains_nothing():
     rnd = (bank.Timed(1.0, 15.0, "Thaumaturgy, one kind", random=True),)
     mixed = bank.through(rule, 3.0, 22.0, rnd, 3.0, quiet=5.0)
     p = __import__("math").exp(-10 / 15) * (1 + 7 / 15)  # (no arrival in the first 10 s after the load, or a later gap)
-    assert mixed == pytest.approx((1 - p) * 3.0 + p * 1.0)
+    # (after a lapse: the renewal mean e^(r x 15) - 1 = e - 1, the count since the last 15 s without an arrival)
+    assert mixed == pytest.approx((1 - p) * 3.0 + p * __import__("math").expm1(1.0))
+
+
+def test_a_lapse_rebuilds_from_what_the_timer_alone_holds(monkeypatch):
+    # AUDIT44 A44-1 (2b75c: Thaumaturgical Dynamism's Power at 0.067/s, a 45 s pause, 1.59 held): the timer alone holds
+    # the steady count when the boss returns, so the lapse costs nothing; with no timer, the climb from 0
+    monkeypatch.setattr(C, "lapse_events", lambda name: (((45.0, "phase"),), None, "x"))
+    stats = {"_fight_on": 21.0}
+    plain = C._lapse_against("Bodach", stats, 1.59, 0.07, 15.0, 0.07)[0]
+    assert plain == pytest.approx(1.59 - 1.59 ** 2 / 0.14 / 21.0)
+    timer = (bank.Timed(1.0, 1 / 0.067, "Thaumaturgical Dynamism", random=True),)
+    held, how = C._lapse_against("Bodach", stats, 1.59, 0.07, 15.0, 0.07, timer)
+    assert held == pytest.approx(1.59) and "A44-1" in how
 
 
 # --- Rage ----------------------------------------------------------------------------------------------------------

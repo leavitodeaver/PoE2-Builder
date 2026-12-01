@@ -3101,13 +3101,22 @@ def _lapse_against(name: str, stats: dict, count: float, climb: float, duration:
         return count, f"no lapse against {name}{kept}"
     if fight <= 0:
         return count, f"no lapse read against {name}: no fight length yet (the build's Full DPS not read)"
-    lapses = sum(chance[t] for t in long) * (events_by(fight, every) if every else 1.0)
-    lost = lapses * count * count / (2 * climb) / fight
+    # (BANK2; AUDIT44 A44-1: after a lapse the timed gains have kept adding through the gap's last stretch, so the climb
+    # starts from what they alone hold when the boss returns (bank.through from 0 over the gap: a periodic source its count, a
+    # random source at its renewal mean), not from 0; e.g. Thaumaturgical Dynamism's ~1.5 Power Charges on 2b75c)
+    back = {t: min(count, bank.through(rule, 0.0, t, timed, count)) if timed else 0.0 for t in long}
+    n_by = events_by(fight, every) if every else 1.0
+    lapses = sum(chance[t] for t in long) * n_by
+    each = {t: (count - back[t]) ** 2 / (2 * climb) for t in long}
+    lost = sum(chance[t] * each[t] for t in long) * n_by / fight
     after = max(0.0, count - lost)
+    rebuilt = ("" if not any(back.values()) else " (the climb from what the timed gains alone hold when the boss "
+               "returns: " + ", ".join(f"{back[t]:.2f} after {t:g} s" for t in long) + "; A44-1)")
     return after, (f"{name} leaves the field " + ", ".join(
         f"{t:g} s" + ("" if chance[t] >= 1 else f" ({chance[t]:.0%} chance the last gain came {duration - t:g} s+ before)")
-        for t in long) + f" ({source}), against the {duration:g} s charge duration: all drop and rebuild at {climb:.2f}/s, {count * count / (2 * climb):.2f} "
-                   f"charge-seconds lost each time, {lapses:.2f} time(s) in its {fight:.1f} s on the field"
+        for t in long) + f" ({source}), against the {duration:g} s charge duration: all drop and rebuild at {climb:.2f}/s"
+                   + rebuilt + f", {max(each.values()):.2f} charge-seconds lost each time, {lapses:.2f} time(s) in its "
+                   f"{fight:.1f} s on the field"
                    + (f" (one per {every[0]:g}-{every[1]:g} s of fight)" if every else " (once a fight)")
                    + f": {after:.2f} held on average ({lapse_confidence(name)}); the boss never leaving: "
                      f"{count:.2f}{kept}")
@@ -7157,8 +7166,15 @@ def scavenged_plating_stacks(lines: list[str], stats: dict) -> tuple[float, str]
     duration = number(stats.get("_plating_duration")) or PLATING_SECONDS
     breaks = up / held if held > 0 else 0.0
     share = min(1.0, breaks * duration)
+    # (BANK2; AUDIT47 A47-17, a start row: stacks from the last pack's Full Breaks carry in only where the load + the
+    # boss's arrival gap is under their duration)
+    kept = [f"{g.who} {duration - g.load - g.walk:.1f} s" for g in bank.arrival_gaps({"_boss": bosses.WORST})
+            if g.load + g.walk < duration]
     return PLATING_STACKS * share, (f"{PLATING}: {PLATING_STACKS} stacks (a Unique's) for {duration:.1f} s after each Full "
-                                   f"Break, {breaks:.3f} Full Breaks/s: {share:.0%} of the fight ({how})")
+                                   f"Break, {breaks:.3f} Full Breaks/s: {share:.0%} of the fight ({how}); at the fight's "
+                                   "start (a start value for the real-fight average): stacks from the last pack carried "
+                                   "in through the load and the arrival gap: " + (", ".join(kept) or "none")
+                                   + " into the fight (R76-1)")
 
 
 # Wind Dancer (MECHC29; PATCH_CHECK L2-3, an UNDERCOUNT before: PoB's "# of Wind Dancer Stacks" (windDancerStacks,
@@ -7181,9 +7197,14 @@ def wind_dancer_stages(lines: list[str], stats: dict) -> tuple[float, str]:
         return 0.0, ""
     landed = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats)
     stages = sum(math.exp(-landed * k * every) for k in range(1, WIND_DANCER_STAGES + 1))
+    walk = min(g.walk for g in bank.arrival_gaps(stats))  # (BANK2; A47-16: unhit in the gap, the shortest one)
+    start = min(WIND_DANCER_STAGES, math.floor(walk / every + 1e-9))
     return stages, (f"{WIND_DANCER}: a stage every {every:.2f} s (at most {WIND_DANCER_STAGES}), all lost on each of the "
                     f"boss's {landed:.2f} landed hits/s (taken as random): {stages:.2f} stages on average (the burst on "
-                    f"being hit not counted)")
+                    f"being hit not counted); at the fight's start (a start value for the real-fight average): "
+                    f"{WIND_DANCER_STAGES} stages carried in unhit from the map (only a Hit ends them: the skill's text; "
+                    f"kept through the load by R75-6's analogy, MEDIUM-LOW; ruling 1); row, built in the boss's {walk:g} "
+                    f"s arrival gap only: {start}")
 
 
 # Sigil of Power (MECHC29; PATCH_CHECK's ConfigOptions list (sigilOfPowerStages :599) and PLANS kw-power item 6: PoB's
@@ -7224,6 +7245,32 @@ SIGIL_SIDE = os.environ.get("POE2_SIGIL_SIDE", "1") == "1"
 SIGIL_PACT = re.compile(r"Gain Infernal Flame instead of spending Mana for Skill costs", re.I)
 
 
+# Sigil of Power at the fight's start (BANK2; the manager's 30 Nov ruling 3, "WALK-IN PLAYS COUNT: stage a Sigil of
+# Power"; AUDIT47 A47-6 (e)). Placing the Sigil and spending Mana in it need no target: in the boss's arrival gap (after
+# the load) the player places it k x step s before the boss is targetable and casts at nothing, so the fight opens at k =
+# min(4, whole steps in the gap) stages with duration - k x step s of the Sigil left (Mana spent at the build's own rate,
+# `spend`, which its income pays: the steady reading's rate). The worst case takes the SHORTEST game-paced gap (ruling 4:
+# what is built in the gap), the King's ~2 s. A start value for RAMP2's real-fight average (the steady average is still
+# the headline here); placed as the boss appears instead, it opens at 0 (the row).
+def sigil_start(stats: dict, walk: float) -> tuple[float, float, str]:
+    """(stages at the boss's first targetable moment, seconds of the Sigil left then, how) (the note above); (0, 0, "")
+    without a Sigil, Mana or spend."""
+    got = stats.get("_sigil")
+    if not got or walk <= 0:
+        return 0.0, 0.0, ""
+    duration, mana, spend = got[:3]
+    duration = duration or SIGIL_SECONDS
+    per = SIGIL_MANA_SHARE * mana
+    if per <= 0 or spend <= 0:
+        return 0.0, 0.0, ""
+    step = max(SIGIL_GAP, per / spend)
+    k = min(SIGIL_STAGES, math.floor(walk / step + 1e-9), math.ceil(duration / step - 1e-9) - 1)
+    k = max(0, k)
+    return float(k), duration - k * step, (f"staged in the boss's arrival gap ({walk:g} s after the load): placed "
+                                           f"{k * step:.1f} s before the boss is targetable, it opens at {k} stage(s) "
+                                           f"with {duration - k * step:.1f} s of its {duration:.1f} s left")
+
+
 def sigil_stages(lines: list[str], stats: dict) -> tuple[float, str]:
     """(average Sigil of Power stages, how) for a build with it; (0, "") without it."""
     got = stats.get("_sigil")
@@ -7253,7 +7300,15 @@ def sigil_stages(lines: list[str], stats: dict) -> tuple[float, str]:
                        "the Mana cap, R60-4)" if cap < 1 else "") + f" against {per:,.0f} a stage (50% of {mana:,.0f} maximum Mana), a "
                     f"stage every {step:.2f} s (at least {SIGIL_GAP:g} s), at most {SIGIL_STAGES}, over its {duration:.1f} "
                     f"s: {held:.2f} on average while in it, x {LEYLINE_UPTIME:.0%} of the fight standing in it (the user's "
-                    f"Leylines reasoning, the manager 16:11: LOW){shared} = {stages:.2f}")
+                    f"Leylines reasoning, the manager 16:11: LOW){shared} = {stages:.2f}" + _sigil_start_row(stats))
+
+
+def _sigil_start_row(stats: dict) -> str:
+    """The start value's row in sigil_stages' basis (sigil_start's note): the boss's own gap, the worst case's shortest."""
+    walk = min(g.walk for g in bank.arrival_gaps(stats))
+    k, left, how = sigil_start(stats, walk)
+    return (f"; at the fight's start (a start value for the real-fight average): {how} (row, placed as the boss "
+            "appears: 0)") if how else ""
 
 
 def armour_broken_uptime(lines: list[str], stats: dict) -> tuple[object, str]:

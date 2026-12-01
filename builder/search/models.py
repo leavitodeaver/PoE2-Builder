@@ -2123,6 +2123,45 @@ def totem_curse_up(skills: list[Skill], stats: dict, texts: list[str], levels: d
     return out
 
 
+# Spell Totem at the fight's start (BANK2; AUDIT47 A47-4, an UNDERCOUNT on short real fights: the count came only from
+# charges made during the fight). The Power / Endurance Charges the build holds while mapping (the charge model's own
+# steady count, PoB's PowerCharges / EnduranceCharges) are carried into the boss's area (R75-6: charges survive the zone
+# change, MEDIUM) and decay over the load and the boss's arrival gap at the build's charge duration (bank.fight_start,
+# the worst case its harshest gap); what is left places floor(left / 3) totems (at most the allowed count) as the boss
+# becomes targetable (a press within the button cap: the play guide's 'place totems from banked charges' row), each up
+# for its duration: min(allowed - the steady count, those totems) x min(duration, the on-field fight) / the fight is
+# added to the average (MEDIUM-LOW; the steady count is read from second 0, RAMP2's averaging the climb). GAPS (labelled):
+# the charges spent on those totems still count as held for the charge model's own bonuses (a small overcount in the
+# totems' first seconds); the build's timed charge gains in the gap are not read here (the lower reading).
+def spell_totem_start(stats: dict, allowed: int, up: float, duration: float) -> tuple[float, str]:
+    """(totems added to the average from the banked charges at the fight's start, how) (the note above)."""
+    from builder.search import bank
+
+    fight = number(stats.get("_fight_on"))
+    if fight <= 0 or allowed <= up:
+        return 0.0, ""
+    left, parts = 0.0, []
+    for kind in ("Power", "Endurance"):
+        held, most = number(stats.get(f"{kind}Charges")), number(stats.get(f"{kind}ChargesMax"))
+        if held <= 0 or most <= 0:
+            continue
+        lasts = number(stats.get(f"{kind}ChargesDuration")) or 15.0
+        start = bank.fight_start(bank.charges(kind, lasts), most, (), full=min(held, most), stats=stats)
+        left += start.value
+        parts.append(f"{start.value:.1f} of {min(held, most):g} {kind} ({lasts:g} s duration)")
+    placed = min(float(allowed), math.floor(left / SPELL_TOTEM_CHARGES + 1e-9))
+    if placed <= 0:
+        return 0.0, ("; at the fight's start: no totem from banked charges (" + (", ".join(parts) or "none held")
+                     + " left at the boss; R75-6, bank.fight_start)")
+    add = min(float(allowed) - up, placed) * min(duration, fight) / fight
+    gap = bank.arrival_gaps(stats)
+    return add, (f"; at the fight's start: {placed:g} totem(s) placed from the charges carried in from the map ("
+                 + ", ".join(parts) + f" left at the boss, after {bank.gap_text(max(gap, key=lambda g: g.load + g.walk))}"
+                 + (" or the worst case's harshest gap" if len(gap) > 1 else "") + f"), up {min(duration, fight):.1f} s of "
+                 f"the {fight:.1f} s on the field: +{add:.2f} on average (BANK2, A47-4, MEDIUM-LOW; row, none banked: "
+                 f"{up:.2f})")
+
+
 def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict[str, int],
                 main: Skill | None, inhibited: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Spell Totem with the main spell socketed: how many totems are up, from the Power and Endurance Charges the build
@@ -2165,6 +2204,8 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
     if blocked:
         power = 0.0
     up = min(float(allowed), made * duration / SPELL_TOTEM_CHARGES)
+    start_add, start_how = (0.0, "") if bond else spell_totem_start(stats, allowed, up, duration)  # (BANK2, A47-4)
+    up = min(float(allowed), up + start_add)
     bond_note = ""
     if bond:  # (no charges needed: the build keeps its totems placed; none consumed, UNVERIFIED)
         power, made = 0.0, 0.0
@@ -2191,7 +2232,7 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
              f"{allowed} totems allowed ({base} at gem level {level}, game files"
              + (f", +{adds:g} from the build's lines" if adds else "") + ")"
              + (f" ({bond_words})" if bond_words else "")
-             + f": {up:.2f} up on average, and PoB counts one" + bond_note
+             + f": {up:.2f} up on average, and PoB counts one" + bond_note + start_how
              + ("; Inhibitor supports it: no charge is consumed, so no Power Charge damage and no longer duration "
                 "(whether the totem can then be placed at all: UNVERIFIED, its count kept)" if blocked else ""))
     notes = [{"label": f"Spell Totems up on average ({main.name})", "value": round(up, 2), "basis": basis
@@ -32619,6 +32660,23 @@ BEHEAD_SUPPORTS = {"Behead I": "one Modifier for 20 s", "Behead II": "two Modifi
                    "Einhar's Beastrite": "two Modifiers for 5 minutes"}
 
 
+def behead_carried_row(lasts: float = 20.0) -> str:
+    """(BANK2; AUDIT45 A45-42: the old row called Behead's 20 s "too short to carry into the fight", but a 20 s buff
+    outlasts the shorter arrival gaps) Behead's 20 s against each real preset's load + arrival gap (bank.arrival_gaps on
+    the worst case: every game-paced one; R75-7 / R76-1): how long the stolen Modifiers stay into the fight. Random
+    Modifiers: a row, not scored."""
+    from builder.search import bank
+
+    gaps = sorted(bank.arrival_gaps({"_boss": bosses.WORST}), key=lambda g: g.load + g.walk)
+    kept = [f"{g.who} {lasts - g.load - g.walk:.0f} s" for g in gaps if g.load + g.walk < lasts]
+    gone = [g.who for g in gaps if g.load + g.walk >= lasts]
+    return (f"a Rare killed just before the boss's area: its Modifiers last {lasts:g} s, so they carry into the fight "
+            f"for {lasts:g} s less the load ({bank.load_seconds():g} s, LOW) and the boss's arrival gap: "
+            + (", ".join(kept) if kept else "none") + " into the fight"
+            + (f"; gone before {', '.join(gone)} can be hit" if gone else "") + " (R75-7 / R76-1; random Modifiers, not "
+            "scored)")
+
+
 def behead_note(main: Skill | None, supports: list[str]) -> list[dict]:
     """A labelled 0 for Behead / Beastrite on the main skill (see above)."""
     found = [s_ for s_ in supports if s_ in BEHEAD_SUPPORTS]
@@ -32627,7 +32685,7 @@ def behead_note(main: Skill | None, supports: list[str]) -> list[dict]:
     name = found[0]
     row = ("a Rare killed just before the boss: its two Modifiers for 5 minutes may carry into the fight (UNVERIFIED; "
            "random mods, not scored)" if name == "Einhar's Beastrite" else
-           "a Rare killed before the boss: its Modifiers last 20 s, too short to carry into the fight")
+           behead_carried_row())  # (BANK2, A45-42: against the per-boss arrival gaps)
     return [{"label": f"{main.name}: {name}'s stolen Rare Modifiers (0 in the fight)*", "value": "not counted",
              "confidence": "LOW",
              "basis": (f"{name} steals {BEHEAD_SUPPORTS[name]} from a Rare it kills; no Rare adds are known in the boss "

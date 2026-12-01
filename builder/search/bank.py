@@ -105,10 +105,14 @@ def through(rule: Decay, start: float, gap: float, timed: tuple[Timed, ...] | li
         sure = [t for t in timed if not t.random]
         alone = through(rule, start, gap, sure, cap, keeps, quiet)
         bridged = through(rule, start, gap, [*sure, *(Timed(t.amount, t.every, t.what) for t in rnd)], cap, keeps, quiet)
-        r = sum(1.0 / t.every for t in rnd)
+        r = sum(t.amount / t.every for t in rnd)
         first = max(0.0, min(gap, rule.pause) - quiet)  # (the first stretch: gains only after the quiet one)
         p = min(1.0, math.exp(-r * first) * (1.0 + r * max(0.0, gap - rule.pause)))
-        last = min(cap, sum(t.amount * min(gap - quiet, rule.pause) / t.every for t in rnd))
+        # (what the arrivals hold after the last empty stretch: from a stretch's start their count; past one whole stretch
+        # the renewal mean e^(r x pause) - 1, the count since the last gap longer than the pause (BANK2; checked by a
+        # simulation for 2b75c's 0.067/s against 15 s: 1.56 held at the cap of 5, the formula 1.73 uncapped))
+        span = gap - quiet
+        last = min(cap, r * span if span < rule.pause else math.expm1(r * rule.pause))
         kept = max(bridged, min(cap, bank + sum(t.amount * (gap - quiet) / t.every for t in rnd)))
         return (1.0 - p) * max(kept, alone) + p * max(alone, last)
     flow = sum(t.amount for t in timed if t.every is None and t.amount > 0)

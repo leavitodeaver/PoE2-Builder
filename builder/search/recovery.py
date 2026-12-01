@@ -1686,6 +1686,33 @@ def demon_form_cycle(life: float, net: float, per_stack: float, cap: float | Non
         f"average")
 
 
+# Demon Form at the fight's start (BANK2; AUDIT47 A47-15, the manager's 30 Nov ruling 3: walk-in plays count). Entering
+# the form is self-driven (no target needed): a player enters it in the boss's arrival gap, after the load, at full Life,
+# and gains a Demonflame each whole second in it, losing per_stack Life a second per Demonflame (as demon_form_cycle), so
+# the fight opens at min(cap, the whole seconds of the gap) Demonflame (stopped earlier where the Life runs out: the form
+# reverts at 1 Life). The worst case takes the SHORTEST game-paced gap (ruling 4: what is built in the gap), the King's
+# ~2 s. A start value for RAMP2's real-fight average (the steady stint is still the headline here); entered at the first
+# targetable moment instead, it opens at 0 (the row).
+def demon_form_start(life: float, net: float, per_stack: float, cap: float | None, walk: float) -> tuple[float, float, str]:
+    """(Demonflame at the boss's first targetable moment, Life then, how) entering the form `walk` s before it (the
+    note above)."""
+    if life < 2 or per_stack <= 0 or walk <= 0:
+        return 0.0, life, "not entered before the boss (no gap, or the form can't be entered)"
+    held, t = life, 0.0
+    while t < walk - 1e-9:
+        stacks = math.floor(t + 1e-9)
+        stacks = min(stacks, cap) if cap is not None else stacks
+        step = min(DEMON_STEP, walk - t)
+        held = min(life, held + (net - per_stack * stacks) * step)
+        t += step
+        if held <= 1:
+            return 0.0, 1.0, f"entered {walk:g} s before the boss, it reverts at 1 Life first: 0 Demonflame at the boss"
+    stacks = math.floor(walk + 1e-9)
+    stacks = min(stacks, cap) if cap is not None else stacks
+    return float(stacks), held, (f"entered {walk:g} s before the boss is targetable (after the load): {stacks:g} "
+                                 f"Demonflame at the fight's start, {held:,.0f} Life left")
+
+
 # Temporal Rift's reset (MECHC29; the manager, 15 Nov 13:14, from GEM12: "Temporal Rift resets Life, Mana and Energy
 # Shield to their values 4 s ago (16 snapshots x 250 ms) ... a recovery effect for your recovery floors: model it with its
 # cooldown and the build's use rate (no flat rate)"). The game (ActiveSkills temporal_rift): "Cast the Spell to return to
