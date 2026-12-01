@@ -6757,6 +6757,54 @@ function bridge.useRates(args)
 					end
 				end
 			end
+			-- (MECH124, AUDIT48 A48-11: conditions.side_minion_rows) the group's minion's own hits as PoB scores them with the
+			-- group as main (env.minion, its counted skill): its buildup on the boss's bars (% of PoB's threshold a hit),
+			-- hit / crit chance, Shock / Ignite / Chill and the per-type hit / crit averages, under the player row's own
+			-- names. Each from the minion's top level, else its main hand's, else its off hand's (a minion's attack keeps
+			-- some per hand, as the player's). nil without a minion
+			local mo = env.minion and type(env.minion.output) == "table" and env.minion.output or nil
+			if mo then
+				local m = setmetatable({ }, { __jsontype = "object" })
+				local function from(field)
+					local v = mo[field]
+					for _, hand in ipairs({ "MainHand", "OffHand" }) do
+						if type(v) ~= "number" and type(mo[hand]) == "table" then
+							v = mo[hand][field]
+						end
+					end
+					return type(v) == "number" and v or nil
+				end
+				for _, field in ipairs({ "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
+						"HitChance", "CritChance", "Speed", "IgniteDPS", "IgniteDuration", "IgniteChancePerHit", "ShockEffectMod",
+						"ShockDuration", "ChillChanceOnHit", "ChillEffectMod", "ChillHitDamage", "ChillCritDamage",
+						"PoisonChanceOnHit", "PoisonChanceOnCrit", "AverageHit" }) do
+					local v = from(field)
+					if v then
+						m[field] = jsonNumber(v)
+					end
+				end
+				for _, kind in ipairs(CHILL_TYPES) do
+					for _, part in ipairs({ "Hit", "Crit" }) do
+						local v = from(kind .. part .. "Average")
+						if v then
+							m[kind .. part .. "Average"] = jsonNumber(v)
+						end
+					end
+				end
+				local mskill = env.minion.mainSkill
+				local enemyDB = env.enemy and env.enemy.modDB
+				local shock = ailmentChancePerHit(mo, mskill, enemyDB)
+				if shock then
+					m.ShockChancePerHit = jsonNumber(shock)
+				end
+				if (m.IgniteChancePerHit or 0) > 0 then
+					local ignite = ailmentChancePerHit(mo, mskill, enemyDB, "Ignite")
+					if ignite then
+						m.IgniteChancePerHit = jsonNumber(ignite)
+					end
+				end
+				entry.minion = m
+			end
 		end
 	end
 	build.mainSocketGroup = saved

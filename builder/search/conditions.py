@@ -5639,7 +5639,8 @@ def chilled_share(stats: dict) -> float:
 # skill's Chill. A main Icestorm's consumes take it off as the ground's (the 1 s immunity, MECH106).
 def side_chill_share(stats: dict) -> tuple[float, str]:
     """(share of the fight the other groups' hits keep the boss Chilled, how); (0.0, "") with none that Chills."""
-    rows = [r for r in stats.get("_side_rows") or () if number(r.get("chill")) > 0 and number(r.get("hits")) > 0]
+    rows = [r for r in [*(stats.get("_side_rows") or ()), *(stats.get("_side_minion_rows") or ())]  # (MECH124: minions)
+            if number(r.get("chill")) > 0 and number(r.get("hits")) > 0]
     if not rows:
         return 0.0, ""
     absent = math.prod(periodic_absent(number(r["chill"]), number(r["hits"]) * CHILL_SECONDS) for r in rows)
@@ -7968,6 +7969,84 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
     out["how"] = "; ".join(parts) + (" (MECH87: each group's buildup as PoB scores it as the main skill, Heavy Stun's Cold "
                                      "share out, MECH95; one hit per use)")
     return out
+
+
+# Side minions' hits on the boss (MECH124; AUDIT48 A48-11, an UNDERCOUNT: 61 of NINJA1's 305 saved builds have an enabled
+# minion group beside a non-minion main skill). daze_hitter leaves every minion-making skill out of the hitters (the
+# SUMMON doesn't hit when used), so the minions' own hits never reached ignite_others, shock_others, buildup_others or
+# side_chill_share: a Skeletal Warrior's Physical hits built no Heavy Stun on the boss, a Storm Mage's no Shock, a Frost
+# Mage's no Chill or Freeze, an Arsonist's no Ignite. A minion's Hit is a Hit: "Cold damage from Hits Contributes to
+# Freeze Buildup", "Hits cause Heavy Stun buildup" (KeywordPopups Freeze / HeavyStun, 26650308; neither says whose Hit),
+# and Shock / Ignite / Chill are inflicted by Hits with the hit's damage against the target's Ailment Threshold
+# (KeywordPopups Shock / Ignite / Chill), so the boss's bars and its ailments take them. Now each such group's minions
+# are a row of their own: the bridge's useRates row for the group (PoB scores the group's minion only with the group as
+# main, env.minion) carries the minion's own buildup a hit (% of PoB's threshold), hit / crit chance, Shock / Ignite /
+# Chill chance and duration and typed hit averages ("minion"), and the row's hits a second are the minions alive x the
+# minion's PoB Speed (its counted skill's uses a second, cooldown-capped) x its hit chance:
+# - minions alive: a Persistent minion skill (kept until killed) by models.minion_alive_count (MECH-B's: its limit with
+#   the build's +maximum lines, else the gem's desired count; a Wolf Pack's pack size not read here: its packs, a lower
+#   reading); a Temporary one (a duration) min(its limit, its uses a second x its duration), its uses from its group's
+#   rate (PoB's trigger rate, else skill_use_rate: its cooldown, else the search's chosen press rate, else 0: no presses,
+#   no minions, CLAUDE.md's no-flat-rate rule); Raise Zombie (its zombies need corpses or Power Charges,
+#   models.zombie_alive_count in Assumptions) and the skills MINION_OWN_COUNT names are a labelled GAP here (0: not
+#   counted, said in the row's how);
+# - every minion alive is taken to stand at the boss and hit it the whole fight (MEDIUM: a melee minion walks to it, a
+#   ranged one shoots it; their deaths to the boss's hits aren't taken off here: an OVERCOUNT where they die often,
+#   models.minion_deaths is MECH-B's);
+# - one hit a use of the minion's counted skill (its repeats and extra projectiles not added: the lower reading, as the
+#   other side rows, A48-17); only the counted skill (PoB scores one per minion; its other skills, Commands included,
+#   not added: lower).
+# Not fed from these rows (their own owners / not hits of yours): the on-Hit charge, Glory, Maim, Blind, Withered and
+# Crushing Blow readers of _side_rows (they read YOUR hits: a minion's Hit is not yours), Overcharge's reflected Shocks,
+# Armour Break by minions (break_others: a GAP, not modelled here) and Daze. Caveats checked (A48-11, LANE_RULES
+# 'ASSUMPTION CAVEATS'): what changes the minions' hits on the boss, by meaning: their count (minion limit lines,
+# Temporary minion limits, desired counts: read through PoB's summon.limit / desired), their speed and hit chance (PoB's
+# minion output: every minion modifier, Command speed not), their buildup and ailment chances (PoB's minion output: the
+# minion's supports and "Minions have ..." lines), their uptime (deaths: not read, labelled), the minion being at the
+# boss (range: not read, labelled), the boss's Ailment Threshold (PoB's, as the player's rows).
+SIDE_MINION_LABEL = " (minions)"
+
+
+def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[str, float] | None = None
+                     ) -> tuple[dict, list[dict], str]:
+    """({(group index, "minions"): a useRates-shaped row for that group's minions}, the matching groups for the hit
+    readers' name lookup, how) from the bridge's useRates rows of the side minion groups (`rates`, each with its
+    "minion" table) and `skills` {(group index, active): models.Skill}; see the note above."""
+    rows, groups, parts = {}, [], []
+    for rate in rates:
+        index, minion = rate.get("index"), rate.get("minion") or {}
+        skill = skills.get((index, rate.get("active")))
+        if index == main_index or skill is None or not minion:
+            continue
+        name = skill.name
+        summon = skill.summon or {}
+        speed = number(minion.get("Speed"))
+        if name == models.RAISE_ZOMBIE or name in models.MINION_OWN_COUNT:
+            parts.append(f"{name}'s minions not counted here (their count is its own model's: a GAP, 0)")
+            continue
+        duration = number(summon.get("duration"))
+        if duration > 0 and not summon.get("persistent"):
+            if rate.get("triggered"):
+                uses, why = number(rate.get("speed")), "PoB's trigger rate"
+            else:
+                uses, why, _ = skill_use_rate(rate, choices)
+            limit = max(number(summon.get("limit")), 1.0)
+            count = min(limit, uses * duration)
+            count_how = (f"min({limit:g}, {uses:.3f} uses/s at {why} x {duration:.1f} s) = {count:.2f} Temporary "
+                         "minions" if uses > 0 else "no uses (no cooldown, trigger or press chosen): 0 minions")
+        else:
+            count, count_how, _ = models.minion_alive_count(skill)
+        hits = count * speed
+        if hits <= 0:
+            parts.append(f"{name}'s minions not counted ({count_how}; PoB's minion Speed {speed:.2f}/s)")
+            continue
+        key = (index, "minions")
+        label = f"{name}{SIDE_MINION_LABEL}"
+        rows[key] = {**minion, "index": key, "name": label, "triggered": True, "speed": hits, "minion": True}
+        groups.append({"index": key, "gems": [{"name": label}]})
+        parts.append(f"{label}: {count_how} x {speed:.2f} uses/s (PoB's minion Speed) = {hits:.2f} uses/s at the boss "
+                     f"(all alive and in reach, MEDIUM)")
+    return rows, groups, "; ".join(parts)
 
 
 # Repulsion Wave's buildup on the boss (MECH121; an UNDERCOUNT before: 27 of NINJA1's 305 saved builds carry Repulsion).
@@ -11531,6 +11610,28 @@ class Conditions:
         by_index = {r.get("index"): skill_use_rate(r, choices)[0] for r in raw}
         return {n: by_index[i] for n, i in where.items() if i in by_index}
 
+    def _side_minions(self, groups: list[dict], main_index) -> tuple[dict, list[dict], str]:
+        """(MECH124, A48-11) side_minion_rows for the build's enabled minion skills outside the main group: each one's
+        group scored with it as the active skill (bridge useRates: the row's "minion" table), its Skill from
+        activeSkills (summon: limit, duration, persistent). ({}, [], "") with none."""
+        found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s.get("disabled")]
+        summons = {(s.group, s.name): s for s in found if s.summon and s.group is not None and s.group != main_index}
+        if not summons:
+            return {}, [], ""
+        spots: dict[tuple, models.Skill] = {}
+        for g in groups:
+            if g.get("enabled") is False or g["index"] == main_index:
+                continue
+            for n, skill in enumerate(g.get("skills") or [], 1):
+                got = summons.get((g["index"], skill.get("name")))
+                if got is not None and skill.get("enabled", True) and (g["index"], n) not in spots:
+                    spots[(g["index"], n)] = got
+        if not spots:
+            return {}, [], ""
+        order = list(spots)
+        rates = self.build.call("useRates", indices=[i for i, _ in order], actives=[a for _, a in order])["rates"]
+        return side_minion_rows(rates, spots, main_index, models.press_choices(self.build))
+
     def _rageforged_copies(self, rage_spend: dict, main_gems: set) -> dict[str, float]:
         """(MECHC61: RAGEFORGED_SIDE's note) {key: Rage a second} for every enabled group's Rageforged beyond the copy
         rage_spend already counts (the main group's where it holds one, else the last enabled group's, as _group_uses
@@ -13907,8 +14008,15 @@ class Conditions:
         if any(n["name"] == OVERCHARGE for g in groups_now for n in g.get("gems") or []):
             stats["_overcharge"] = overcharge_sources(groups_all, self.main_skill, stats, group_rows,
                                                       models.press_choices(self.build)) or [(OVERCHARGE, 0.0)]
+        # (MECH124, A48-11: side_minion_rows' note) the side minion groups' minions as rows of their own, for the boss's
+        # bars and ailments only (ignite_others, shock_others, buildup_others, side_chill_share); never in _side_rows
+        minion_rows, minion_groups, minion_how = self._side_minions(groups_now, groups_all.get("mainSocketGroup"))
+        hit_rows = {**group_rows, **minion_rows}
+        hit_groups = [*groups_now, *minion_groups]
+        hit_names = hitters | {g["gems"][0]["name"] for g in minion_groups}
+        stats["_side_minions_how"] = minion_how
         # (MECH75) the other groups' Ignites on the boss, from the same rows: ailment_uptime adds them to the main skill's
-        others, others_how = ignite_others(group_rows, groups_now, hitters, groups_all.get("mainSocketGroup"),
+        others, others_how = ignite_others(hit_rows, hit_groups, hit_names, groups_all.get("mainSocketGroup"),
                                            models.press_choices(self.build))
         # (MECHC46) the other groups' hits and crits for the generic on-Hit charge lines (GENERIC_HIT's note)
         flagged = {e["name"] for e in raw["skills"] if not e.get("disabled") and (
@@ -13920,6 +14028,10 @@ class Conditions:
         stats["_side_rows"] = side_hit_rows(group_rows, groups_now, hitters, groups_all.get("mainSocketGroup"),
                                             models.press_choices(self.build), melee, flagged,
                                             number(stats.get("EnemyAilmentThreshold")))  # (MECHC56: their Chills)
+        # (MECH124, A48-11) the side minions' rows in the same shape, for side_chill_share only (side_minion_rows' note)
+        stats["_side_minion_rows"] = side_hit_rows(minion_rows, minion_groups, hit_names, groups_all.get("mainSocketGroup"),
+                                                   models.press_choices(self.build), threshold=number(
+                                                       stats.get("EnemyAilmentThreshold"))) if minion_rows else []
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], group_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
@@ -13934,8 +14046,8 @@ class Conditions:
         stats["_gem_line_texts"] = {line["text"] for line in lines if str(line.get("source") or "").startswith("gem:")}
         # (MECH87) the other groups' Freeze / Electrocute / Pin buildup on the boss's one bar (models.others_fill); also
         # published for readers that fetch the main skill's stats afresh (models.dazed_stats)
-        stats["_buildup_others"] = buildup_others(group_rows, groups_now, hitters, groups_all.get("mainSocketGroup"),
-                                                  models.press_choices(self.build))
+        stats["_buildup_others"] = buildup_others(hit_rows, hit_groups, hit_names, groups_all.get("mainSocketGroup"),
+                                                  models.press_choices(self.build))  # (MECH124: the side minions too)
         # (MECH121: Repulsion Wave's buildup at its waves a second, REPULSION_FRAGILITY's note)
         stats["_buildup_others"] = self._repulsion_wave_fill(stats, stats["_buildup_others"])
         self.build.buildup_others = dict(stats["_buildup_others"])
@@ -13969,11 +14081,11 @@ class Conditions:
         # (MECH102) the other groups' Shocks on the boss, from the same rows (shock_others' note): ailment_uptime /
         # shock_share add them to the main skill's, and their magnitudes join the Effect of Shock box (_shock_effect)
         shocks, shock_mags, shocks_how = [], {}, ""
-        if hitters and any(number(r.get("ShockChancePerHit")) > 0 for r in group_rows.values()):
+        if hit_names and any(number(r.get("ShockChancePerHit")) > 0 for r in hit_rows.values()):  # (MECH124: minions)
             if stats.get("_sg_magnitude") is None:
                 stats["_sg_magnitude"] = self.build.call("shockMagnitude")
             top = number((stats.get("_sg_magnitude") or {}).get("max")) or 100.0
-            shocks, shock_mags, shocks_how = shock_others(group_rows, groups_now, hitters,
+            shocks, shock_mags, shocks_how = shock_others(hit_rows, hit_groups, hit_names,
                                                           groups_all.get("mainSocketGroup"),
                                                           models.press_choices(self.build), top, texts,
                                                           self._lodged_zaps(group_rows, groups_all.get(
