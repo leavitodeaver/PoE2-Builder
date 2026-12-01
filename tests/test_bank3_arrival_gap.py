@@ -15,16 +15,20 @@ def _real_gaps():
 def test_a_preset_reads_its_own_gap():
     s, why = bank.arrival_gap("Atziri, the Red Queen", "carry")
     assert s == pytest.approx(bank.load_seconds() + 43.0) and "Atziri" in why
-    s, _ = bank.arrival_gap("Atziri, the Red Queen", "build")
+    s, _ = bank.arrival_gap("Atziri, the Red Queen", "arrival")
     assert s == pytest.approx(43.0)  # (no load: nothing is pressed during a load screen)
+    s, _ = bank.arrival_gap("Atziri, the Red Queen", "build")
+    assert s == 0.0  # (BANK4: the usable part, R78-4: no skill use seen in her scripted intro)
 
 
 def test_the_worst_case_takes_each_kinds_harshest_gap():
     real = _real_gaps()
     s, why = bank.arrival_gap(bosses.WORST, "carry")
     assert s == pytest.approx(bank.load_seconds() + max(real.values())) and "LONGEST" in why
-    s, why = bank.arrival_gap(None, "built")
+    s, why = bank.arrival_gap(None, "arrival")
     assert s == pytest.approx(min(real.values())) and "SHORTEST" in why
+    s, why = bank.arrival_gap(None, "built")  # (BANK4: the shortest USABLE part, Atziri's 0 s)
+    assert s == 0.0 and "SHORTEST" in why and "Atziri" in why
 
 
 def test_player_paced_and_phase_presets():

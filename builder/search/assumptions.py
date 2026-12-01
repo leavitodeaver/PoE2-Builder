@@ -17235,13 +17235,14 @@ def demon_form_state(build, skills: list[dict], main: str | None) -> dict | None
             how = f"{interrupts}; {how}"
     from builder.search import bank as demon_bank  # (BANK2, A47-15: recovery.demon_form_start's note)
 
-    walk = min(g.walk for g in demon_bank.arrival_gaps(build.boss_stats if hasattr(build, "boss_stats") else {}))
+    # (BANK4: entering the form is a press, so only the gap's USABLE part counts: bank.USABLE's note, R78-4)
+    walk = min(g.usable for g in demon_bank.arrival_gaps(build.boss_stats if hasattr(build, "boss_stats") else {}))
     start = recovery_mod.demon_form_start(number(stats.get("Life")), net, per_stack, cap, walk) if share > 0 else None
     basis = (f"{per_stack:,.1f} Life lost a second per Demonflame (the gem's level), "
              f"{'no maximum' if cap is None else f'at most {cap:g}'}; {'; '.join(parts)}; "
              f"Life recovery {back + per_stack * now:,.1f}/s before the form: {net:,.1f}/s out of the form. {how}"
              + (f"; at the fight's start (a start value for the real-fight average, A47-15): {start[2]} (the boss's "
-                f"shortest arrival gap, {walk:g} s; row, entered as the boss appears: 0)" if start else ""))
+                f"shortest usable arrival gap, {walk:g} s (bank.USABLE); row, entered as the boss appears: 0)" if start else ""))
     return {"share": share, "stacks": stacks, "pob": pob, "how": how, "basis": basis,
             "start": start[0] if start else 0.0}
 

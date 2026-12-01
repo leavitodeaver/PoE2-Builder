@@ -90,11 +90,14 @@ def charges(kind: str, duration: float) -> Decay:
 @dataclass(frozen=True)
 class Timed:
     """A gain that needs no target: `amount` each `every` s (None: continuous, `amount` a second, e.g. regeneration);
-    `random`: arrivals at random at that mean spacing (Thaumaturgical Dynamism's random kind)."""
+    `random`: arrivals at random at that mean spacing (Thaumaturgical Dynamism's random kind); `play`: it needs the player
+    to USE A SKILL (casting at nothing for "Gain N Rage after Spending M Mana"), so it runs only in the USABLE part of an
+    arrival gap (USABLE's note), where a passive one (regeneration, "every N seconds" lines) runs through all of it."""
     amount: float
     every: float | None
     what: str
     random: bool = False
+    play: bool = False
 
 
 def _decayed(rule: Decay, bank: float, dt: float) -> float:
@@ -104,21 +107,29 @@ def _decayed(rule: Decay, bank: float, dt: float) -> float:
 
 
 def through(rule: Decay, start: float, gap: float, timed: tuple[Timed, ...] | list[Timed] = (),
-            cap: float = math.inf, keeps: bool = False, quiet: float = 0.0) -> float:
+            cap: float = math.inf, keeps: bool = False, quiet: float = 0.0, lock: float = 0.0) -> float:
     """The bank after `gap` s with no target, from `start` (its last gain at the gap's start), the `timed` gains running
     after the first `quiet` s (a load: nothing gained in it, BANK2) (each periodic one's first a full period after that;
-    random ones: below), at most `cap`. `keeps`: no loss at all (no inherent loss; a continuous source keeps the loss
+    random ones: below), at most `cap`; a `play` gain only after a further `lock` s (BANK4: an intro that locks skills,
+    USABLE's note). `keeps`: no loss at all (no inherent loss; a continuous source keeps the loss
     off too while it runs). An all-lost rule (charges) with a RANDOM source (Thaumaturgical Dynamism): the bank is kept
     with the chance the arrivals bridge every `pause`-long stretch (lapse_chance), else it holds what the arrivals of the
     last stretch built (their mean count, MEDIUM; BANK2: a random source read as clockwork bridged every gap it could)."""
     gap = max(0.0, gap)
     quiet = min(max(0.0, quiet), gap)
+    lock = min(max(0.0, lock), gap - quiet)
+
+    def begins(t: Timed) -> float:  # (when a source's gains start: after the load, and a play after the lock too)
+        return quiet + (lock if t.play else 0.0)
+
     bank = min(start, cap)
     rnd = [t for t in timed if t.random and t.every and t.every > 0 and t.amount > 0]
     if rule.rate is None and rnd and not keeps and gap > rule.pause + 1e-12:
         sure = [t for t in timed if not t.random]
-        alone = through(rule, start, gap, sure, cap, keeps, quiet)
-        bridged = through(rule, start, gap, [*sure, *(Timed(t.amount, t.every, t.what) for t in rnd)], cap, keeps, quiet)
+        alone = through(rule, start, gap, sure, cap, keeps, quiet, lock)
+        bridged = through(rule, start, gap, [*sure, *(Timed(t.amount, t.every, t.what, play=t.play) for t in rnd)], cap,
+                          keeps, quiet, lock)
+        quiet = max(begins(t) for t in rnd)  # (the random sources' own start: a play one's after the lock)
         r = sum(t.amount / t.every for t in rnd)
         first = max(0.0, min(gap, rule.pause) - quiet)  # (the first stretch: gains only after the quiet one)
         p = min(1.0, math.exp(-r * first) * (1.0 + r * max(0.0, gap - rule.pause)))
@@ -129,13 +140,14 @@ def through(rule: Decay, start: float, gap: float, timed: tuple[Timed, ...] | li
         last = min(cap, r * span if span < rule.pause else math.expm1(r * rule.pause))
         kept = max(bridged, min(cap, bank + sum(t.amount * (gap - quiet) / t.every for t in rnd)))
         return (1.0 - p) * max(kept, alone) + p * max(alone, last)
-    flow = sum(t.amount for t in timed if t.every is None and t.amount > 0)
-    beats = sorted((quiet + k * t.every, t.amount) for t in timed if t.every and t.every > 0 and t.amount > 0
-                   for k in range(1, int((gap - quiet) / t.every + 1e-9) + 1))
+    flows = [(begins(t), t.amount) for t in timed if t.every is None and t.amount > 0]
+    flow = sum(a * (gap - b) for b, a in flows)
+    beats = sorted((begins(t) + k * t.every, t.amount) for t in timed if t.every and t.every > 0 and t.amount > 0
+                   for k in range(1, int((gap - begins(t)) / t.every + 1e-9) + 1))
     if keeps:  # ("No inherent loss": nothing lost at all)
-        return min(cap, bank + flow * (gap - quiet) + sum(a for _, a in beats))
-    if flow > 0:  # (Rage never decays while it is regenerating: the loss runs only through the quiet stretch)
-        return min(cap, _decayed(rule, bank, quiet) + flow * (gap - quiet) + sum(a for _, a in beats))
+        return min(cap, bank + flow + sum(a for _, a in beats))
+    if flows:  # (Rage never decays while it is regenerating: the loss runs only until the first flow starts)
+        return min(cap, _decayed(rule, bank, min(b for b, _ in flows)) + flow + sum(a for _, a in beats))
     last = 0.0
     for when, amount in beats:
         bank = min(cap, _decayed(rule, bank, when - last) + amount)
@@ -162,14 +174,59 @@ def timed_text(timed: tuple[Timed, ...] | list[Timed]) -> str:
     return ", ".join(t.what for t in timed) if timed else "none"
 
 
+# (BANK4; RESEARCH78's R78-4, pinnacle-intro-skill-use-r78.md; the manager's 1 Dec 09:51 ruling) The USABLE part of a
+# boss's arrival gap: the in-arena seconds in which the player can USE SKILLS (casts at nothing, buffs, Sigils, totems,
+# minions). R78-4 saw normal control during the intro (Mana spent, casts, minions acting) at Zarokh, the Arbiter of Ash
+# (HIGH for those clips), the King, the Aberration, the Bodach and the Raven (MEDIUM / MEDIUM-LOW), Xesht leaning usable
+# (LOW: the player didn't try): the whole arrival gap is usable there. The exceptions, {name: (usable seconds, (row
+# seconds, ...), confidence, what)}:
+# - the Arbiter of Divinity: a ~14 s full-screen cinematic with no HUD (the cutscene buff, skippable), then ~5 s usable;
+# - Atziri, the Red Queen: ~43 s of a scripted scene (greyed screen, the camera moving by itself); the player cast at the
+#   first moment allowed and not before (one clip, a second one waiting): 0 s, with the whole intro as a row.
+# Olroth / Kulemak are player-paced (free control: paced_waits). What this changes: only gains that need a skill use
+# (Timed.play; arrival_gap "build"; a press in the walk-in such as Demon Form's start). A CARRIED bank still decays over
+# the whole gap (load + intro: nothing shows timers stop in a cutscene), and PASSIVE timed gains (regeneration, "every N
+# seconds" lines) still run through a lock: the game's only lock here is BuffDefinitions' cutscene_grace_period, whose
+# stats stop damage dealt / taken and minion actions, not regeneration or timers (R78-4; whether they run inside it is
+# UNVERIFIED in game). (checked, R78-4: every BuffDefinitions id matching cutscene / cinematic / intro / cannot_act /
+# skill_lock / disable_skill / cannot_use / dialogue / pacify / input, and every Stats id matching cannot_(use|perform|
+# cast|attack)_skill / cannot_act / skills_disabled / cutscene / grace_period: no stat disables all skill use; patch notes
+# 0.1.1 / 0.2.0 / 0.4.0 / 0.5.0 / 0.5.5: no line adds a skill lock to a boss intro; clips per boss as above.)
+USABLE: dict[str, tuple[float, tuple[float, ...], str, str]] = {
+    "Arbiter of Divinity": (5.0, (), "MEDIUM-LOW", "a ~14 s cinematic locks skills (no HUD; skippable), then ~5 s usable "
+                            "before the bar (R78-4, clip W10yPV-HmJQ)"),
+    "Atziri, the Red Queen": (0.0, (43.0,), "LOW-MEDIUM", "a ~43 s scripted scene: no skill use seen until the bar "
+                              "(R78-4, clip f4Ta-ek7EgY; whether input is blocked UNVERIFIED); row: usable throughout"),
+}
+
+
 @dataclass(frozen=True)
 class Gap:
     """The stretch before the boss's first targetable moment: `load` s (decay only) then `walk` s (the arrival gap: the
-    timed gains run, the presses ready at its end), against `who`."""
+    timed gains run, the presses ready at its end), against `who`; `usable` (BANK4, USABLE's note): the part of `walk`
+    in which skills can be used, its LAST seconds (a lock comes first); None: all of it."""
     load: float
     walk: float
     who: str
     how: str
+    usable: float | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, "usable", self.walk if self.usable is None else max(0.0, min(self.walk, self.usable)))
+
+    @property
+    def lock(self) -> float:
+        """The seconds of `walk` in which skills can't be used (before the usable part)."""
+        return self.walk - self.usable
+
+
+def usable_seconds(name: str, walk: float) -> tuple[float, str]:
+    """(the usable seconds of `name`'s `walk` s arrival gap, why) (USABLE's note): all of it but for USABLE's bosses."""
+    entry = USABLE.get(name)
+    if not entry:
+        return walk, ("skills usable throughout (R78-4)" if name else "")
+    seconds, _rows, conf, what = entry
+    return min(walk, seconds), f"{seconds:g} s usable: {what}; {conf}"
 
 
 def load_seconds() -> float:
@@ -193,20 +250,21 @@ def arrival_gaps(stats: dict | None) -> tuple[Gap, ...]:
         seconds, _rows, how = bosses.arrival(name)
         if seconds is None:
             return (Gap(0.0 if "a phase change" in how else load, 0.0, name, how),)
-        return (Gap(load, seconds, name, how),)
+        return (Gap(load, seconds, name, how, usable_seconds(name, seconds)[0]),)
     out = []
     for other in bosses.ARRIVAL:
         seconds, _rows, how = bosses.arrival(other)
         if seconds is not None:
-            out.append(Gap(load, seconds, other, how))
+            out.append(Gap(load, seconds, other, how, usable_seconds(other, seconds)[0]))
     return tuple(out)
 
 
 def gap_text(gap: Gap) -> str:
     if not gap.who:
         return gap.how
+    usable = f", {usable_seconds(gap.who, gap.walk)[1]}" if gap.lock > 0 else ""
     return (f"{gap.who}'s arrival: a {gap.load:g} s load (THE USER's chosen guess, LOW) + {gap.walk:g} s to its first targetable moment "
-            f"({gap.how})")
+            f"({gap.how}{usable})")
 
 
 @dataclass(frozen=True)
@@ -233,10 +291,14 @@ def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] 
 
     def at(start: float, g: Gap, load: float | None = None) -> float:
         load = g.load if load is None else load
-        # (BANK3: a player-paced boss (paced_waits' note): the better of engaging at once and waiting its clip's time)
-        walks = (g.walk, *paced_waits(g.who)) if g.who else (g.walk,)
-        return max(min(cap, through(rule, start, load + w, timed, cap, keeps, quiet=load) + max(0.0, press))
-                   for w in walks)
+        # (BANK3: a player-paced boss (paced_waits' note): the better of engaging at once and waiting its clip's time;
+        # BANK4: a play gain only in the gap's usable part, USABLE's note)
+        walks = ((g.walk, g.lock), *((w, 0.0) for w in paced_waits(g.who))) if g.who else ((g.walk, g.lock),)
+        return max(min(cap, through(rule, start, load + w, timed, cap, keeps, quiet=load, lock=lock) + max(0.0, press))
+                   for w, lock in walks)
+
+    def opened(g: Gap) -> Gap:  # (USABLE's rows: skills usable through the whole intro)
+        return Gap(g.load, g.walk, g.who, g.how)
 
     g_empty = min(gaps, key=lambda g: at(0.0, g))
     g_carried = min(gaps, key=lambda g: at(full, g))
@@ -252,11 +314,15 @@ def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] 
     elif walk is None and g_head.who:
         from builder.search import bosses
 
-        rows += [(f"a {r:g} s arrival", at(base, Gap(g_head.load, r, "", "")))
+        rows += [(f"a {r:g} s arrival", at(base, Gap(g_head.load, r, "", "", r - g_head.lock)))
                  for r in bosses.arrival(g_head.who)[1]]
         if g_head.who in WALK_PACKS and full > 0:  # (WALK_PACKS' note: refilled just before the gap, no load)
             rows.append((f"refilled on the walk's monsters ({WALK_PACKS[g_head.who]})",
                          at(full, Gap(0.0, g_head.walk, g_head.who, ""))))
+    plays = any(t.play for t in timed)
+    if plays and any(g.lock > 0 for g in gaps):  # (BANK4: USABLE's row, R78-4's locks not read)
+        rows.append(("skills usable through every intro (R78-4's locks not read)",
+                     min(at(base, opened(g)) for g in gaps)))
     reading = (f"carried in from the map ({full:.1f} held while mapping, from the build's own gains; {ZONE_WHY})"
                if CARRY_IN else "nothing carried in from the map (POE2_BANK_CARRY_IN=0)")
     worst = " (the worst case: the harshest of every real preset's gap for this resource)" if len(gaps) > 1 else ""
@@ -290,7 +356,8 @@ def paced_waits(who: str) -> tuple[float, ...]:
     return tuple(entry[1])
 
 
-GAP_KINDS = {"carry": "carry", "carried": "carry", "build": "build", "built": "build"}
+GAP_KINDS = {"carry": "carry", "carried": "carry", "build": "build", "built": "build", "arrival": "arrival",
+             "walk": "arrival"}
 
 
 def arrival_gap(name: str | None, kind: str) -> tuple[float, str]:
@@ -302,8 +369,12 @@ def arrival_gap(name: str | None, kind: str) -> tuple[float, str]:
       player-paced boss (Olroth, Kulemak) the load only (the player engages at once); a phase reached mid-fight (the Fell
       Serpent) 0 (what is banked comes from the fight before it, on the field).
     - "build" (or "built"): the in-arena seconds a self-driven walk-in play has to BUILD a state before the boss is
-      targetable (no load: nothing is pressed during a load screen); the worst case takes the SHORTEST real gap; a
+      targetable: the USABLE part of the gap (BANK4, USABLE's note: the Arbiter of Divinity ~5 s after its cinematic,
+      Atziri 0 s; no load: nothing is pressed during a load screen); the worst case takes the SHORTEST (Atziri's 0 s); a
       player-paced boss math.inf (the player engages when ready: as long as the build needs), said; a mid-fight phase 0.
+    - "arrival" (or "walk") (BANK4): the whole in-arena gap, locks included (what "build" returned before R78-4), for a
+      PASSIVE state built by time alone (regeneration, a timer); the worst case the SHORTEST (the King's 2 s); otherwise
+      as "build".
     Reads the same table as fight_start (arrival_gaps), so a caller's gap and BANK's start values agree. For a
     player-paced boss fight_start itself takes the better of engaging at once and waiting its clip's time (paced_waits:
     a bounded "build" reading, where this returns math.inf)."""
@@ -330,10 +401,16 @@ def arrival_gap(name: str | None, kind: str) -> tuple[float, str]:
         g = max(gaps, key=lambda g: g.load + g.walk)
         return g.load + g.walk, gap_text(g) + (" (the LONGEST of every real preset's game-paced gap: the worst case for "
                                                "a carried bank)" if worst else "")
-    g = min(gaps, key=lambda g: g.walk)
-    return g.walk, (f"{g.who}'s arrival: {g.walk:g} s in the arena before its first targetable moment ({g.how})"
-                    + (" (the SHORTEST of every real preset's game-paced gap: the worst case for a state built in the "
-                       "walk-in)" if worst else ""))
+    if which == "arrival":
+        g = min(gaps, key=lambda g: g.walk)
+        return g.walk, (f"{g.who}'s arrival: {g.walk:g} s in the arena before its first targetable moment, locks "
+                        f"included ({g.how})" + (" (the SHORTEST of every real preset's game-paced gap: the worst case "
+                                                 "for a state built by time alone)" if worst else ""))
+    g = min(gaps, key=lambda g: g.usable)
+    return g.usable, (f"{g.who}'s arrival: {g.usable:g} s of its {g.walk:g} s in the arena with skills usable before its "
+                      f"first targetable moment ({usable_seconds(g.who, g.walk)[1]}; {g.how})"
+                      + (" (the SHORTEST usable part of every real preset's game-paced gap: the worst case for a state "
+                         "built in the walk-in)" if worst else ""))
 
 
 def fight_on(build, stats: dict) -> float:

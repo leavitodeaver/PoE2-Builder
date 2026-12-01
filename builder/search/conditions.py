@@ -4385,7 +4385,8 @@ def _walk_in_mana_rage(lines: list[str], stats: dict) -> list:
         every = float(w.group(1)) / spend
         out.append(bank.Timed(chance * amount, every, f"'{text.strip()[:60]}' casting at nothing in the walk-in "
                                                        f"({spend:.1f} Mana/s, the main skill's held to the Mana "
-                                                       f"Regeneration: {chance * amount:g} Rage every {every:.1f} s)"))
+                                                       f"Regeneration: {chance * amount:g} Rage every {every:.1f} s)",
+                              play=True))  # (BANK4: a skill use, so only in the gap's usable part: bank.USABLE)
     return out
 
 
@@ -7360,7 +7361,9 @@ def wind_dancer_stages(lines: list[str], stats: dict) -> tuple[float, str]:
         return 0.0, ""
     landed = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats)
     stages = sum(math.exp(-landed * k * every) for k in range(1, WIND_DANCER_STAGES + 1))
-    walk = min(g.walk for g in bank.arrival_gaps(stats))  # (BANK2; A47-16: unhit in the gap, the shortest one)
+    # (BANK2; A47-16: unhit in the gap, the shortest one. BANK4: the whole gap, locks included: stages come by time alone
+    # while unhit, a passive timer bank.USABLE's note reads as running through a locked intro)
+    walk = min(g.walk for g in bank.arrival_gaps(stats))
     start = min(WIND_DANCER_STAGES, math.floor(walk / every + 1e-9))
     return stages, (f"{WIND_DANCER}: a stage every {every:.2f} s (at most {WIND_DANCER_STAGES}), all lost on each of the "
                     f"boss's {landed:.2f} landed hits/s (taken as random): {stages:.2f} stages on average (the burst on "
