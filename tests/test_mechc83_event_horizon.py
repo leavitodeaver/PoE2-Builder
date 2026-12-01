@@ -49,3 +49,11 @@ def test_chaos_uses_main_and_side_triggered_left_out():
     none, how = assumptions.chaos_skill_uses(_Build([{"index": 1, "gems": [{"name": "Bonestorm"}]}], 1, []),
                                              "Bonestorm", 2.0)
     assert none == 0 and "0" in how
+
+
+def test_a_loss_alone_still_shows_its_note():
+    income = recovery.Income()
+    recovery.chaos_use_loss_income(income, [LINE], 2000.0, 0.0, 1.0, "1 use/s")
+    notes = recovery.note(income)
+    assert notes and "Event Horizon" in notes[0]["basis"]
+    assert recovery.note(recovery.Income()) == []

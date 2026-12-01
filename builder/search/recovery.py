@@ -893,7 +893,10 @@ def note(income: Income) -> list[dict]:
     starts = any("Energy Shield Recharge starts" in p for p in income.parts)
     # (MECHC80) a flask's "when used" removal, charged or not (flasks.NEVER_USED_WHY's row), is shown even with no income
     flasked = any(p.startswith(("lost to flasks", "not lost to flasks")) for p in income.parts)
-    if life <= 0 and mana <= 0 and shield <= 0 and not starts and not flasked and not income.unread:
+    # (MECHC83) a loss the floors net off (NEGATIVE_FIELDS: Event Horizon's, Eldritch Empowerment's sacrifice, ...) is
+    # shown even with no income: before, a build with losses and no event income had no note naming them
+    lost = any(income.rates[f] < 0 for f in NEGATIVE_FIELDS)
+    if life <= 0 and mana <= 0 and shield <= 0 and not starts and not flasked and not lost and not income.unread:
         return []
     sources = "; ".join(income.parts) or "none of these sources gives anything in this fight"
     return [{
