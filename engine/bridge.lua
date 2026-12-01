@@ -6445,6 +6445,12 @@ function bridge.useRates(args)
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
+				-- (MECHB83, A44-24: Sniper's Mark used up by minions' crits, Assumptions.side_crits) its minion's counted
+				-- skill's crit chance and hit chance (PoB's minion CritChance / HitChance, %)
+				minionCritChance = env.minion and env.minion.output and type(env.minion.output.CritChance) == "number"
+					and jsonNumber(env.minion.output.CritChance) or nil,
+				minionHitChance = env.minion and env.minion.output and type(env.minion.output.HitChance) == "number"
+					and jsonNumber(env.minion.output.HitChance) or nil,
 				duration = output.Duration and jsonNumber(output.Duration) or nil,
 				buffDuration = buffDuration and jsonNumber(buffDuration) or nil,  -- (MECHB75 / MECHB76, above)
 				buffDurationFrom = buffDuration and buffFrom or nil,

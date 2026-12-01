@@ -15866,8 +15866,12 @@ class Assumptions:
         """(MECHB79; the manager 30 Nov 00:20, an OVERCOUNT) Critical Hits a second the boss takes from the build's
         other skills: each pressed side group at its uses (PoB's Speed x press_model's scale, a round behind) and each
         triggered side group in Full DPS at its trigger rate (PoB's useRates speed), x its hit chance x its crit chance
-        (the highest-crit damaging set, setRates; as hollow_main). Minions' crits not counted (an undercount of the
-        consumption, said). For models.mark_model's Sniper's Mark: "the next Critical Hit the target takes"."""
+        (the highest-crit damaging set, setRates; as hollow_main). (MECHB83, AUDIT44 A44-24, an OVERCOUNT: minions'
+        crits were not counted, though "the next Critical Hit the target receives" is any source's) and each other
+        group's minions (companions too): its useRates minionSpeed x their count (activeSkills' minion limit, else 1,
+        as conditions.minion_hits) x PoB's minion HitChance x CritChance (the bridge's minionHitChance /
+        minionCritChance; no hit chance read: 1), their hits taken to reach the boss (MEDIUM, as minion_hits). The main
+        skill's own minions are its crits (mark_model's main reading). For models.mark_model's Sniper's Mark."""
         build = self.build
         groups = build.call("groups")
         own = groups["mainSocketGroup"]
@@ -15895,6 +15899,24 @@ class Assumptions:
             if crits > 0:
                 total += crits
                 parts.append(f"{name} {crits:.2f}/s")
+        # (MECHB83, A44-24) the other groups' minions' crits
+        minions: dict[int, float] = {}
+        for s in build.call("activeSkills")["skills"]:
+            minion = s.get("minion") or {}
+            index = s.get("group")
+            if index is None or index == own or s.get("disabled") or not minion or minion.get("failed"):
+                continue
+            minions[index] = max(minions.get(index, 0.0), max(1.0, number(minion.get("limit")) or 1.0))
+        if minions:
+            for row in build.call("useRates", indices=sorted(minions))["rates"]:
+                rate, crit = number(row.get("minionSpeed")), number(row.get("minionCritChance"))
+                if rate <= 0 or crit <= 0:
+                    continue
+                hit = number(row.get("minionHitChance")) if row.get("minionHitChance") is not None else 100.0
+                count = minions.get(row.get("index"), 1.0)
+                crits = rate * count * min(hit, 100.0) / 100 * min(crit, 100.0) / 100
+                total += crits
+                parts.append(f"{row.get('name')}'s {count:g} minion(s) {crits:.2f}/s")
         return total, ("the other skills' " + ", ".join(parts)) if parts else "no other skill crits the boss"
 
     def concussive_runes(self, stats: dict, found: list[models.Skill], main: models.Skill | None,
