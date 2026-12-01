@@ -179,6 +179,12 @@ def real_fight(build) -> tuple[float, str]:
         dps = float(objective.dps(stats)) if objective is not None and stats else 0.0
     except Exception:  # (a test double's partial objective: no fight read)
         dps = 0.0
+    # (RAMP2; RAMP1's found gap) at the evidence step objective.dps holds no part-time weighing yet (2b75e: 184,496 read
+    # vs its 140,630 headline): the search's last WEIGHED headline wins where it leaves one (build.weighed_dps, set after
+    # Search.weigh_uptimes: SEARCH's line, asked in RAMP2's hand-back); a round behind, as every reader here
+    weighed = getattr(build, "weighed_dps", None)
+    if isinstance(weighed, (int, float)) and weighed > 0 and dps > 0:
+        dps = float(weighed)
     if pool <= 0 or dps <= 0:
         return 0.0, "no fight length read (no DPS or no boss pool): every state held steady"
     seconds = min(pool / dps, 1800.0)

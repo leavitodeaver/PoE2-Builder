@@ -374,3 +374,10 @@ def test_intimidate_first_entry():
     # another steady source at 50% beside it
     tot = 1 - 0.5 * 0.37
     assert fr.intimidate_fight_share(tot, 0.63, 4.0, 2.0) == pytest.approx(1.0)
+
+
+def test_real_fight_prefers_the_weighed_headline():
+    b = _UsesBuild(1000.0, {})
+    plain = fr.real_fight(b)[0]
+    b.weighed_dps = 500.0
+    assert fr.real_fight(b)[0] == pytest.approx(min(plain * 2, 1800.0))
