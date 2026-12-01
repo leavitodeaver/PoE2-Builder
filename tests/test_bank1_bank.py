@@ -137,8 +137,14 @@ def test_glory_start_reads_timed_sources_and_carries_a_row():
     assert more == pytest.approx(20.0 / 20.0 / 40.0)  # 5 every 2 s fills 20 in 8 s of the 11 s walk-in
     assert "carried in full: 1.00 more uses a fight" in how
     none, how = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0})
-    # the default boss is the worst case: its longest pause (worst_pause) decays a half bank: -0.5 uses a fight
-    assert none == pytest.approx(-10.0 / 20.0 / 40.0) and "carried in full: 1.00" in how
+    # no steady income: nothing banked when the boss leaves, so its pause takes nothing (BANK1's Boyfist probe)
+    assert none == 0.0 and "carried in full: 1.00" in how
+    # a steady user (one use a second here): the worst case's longest pause decays a half bank: -0.5 uses a fight
+    half, _ = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0}, 1.0)
+    assert half == pytest.approx(-10.0 / 20.0 / 40.0)
+    # one use in 1,000,000 s: almost nothing banked, almost nothing lost
+    tiny, _ = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0}, 1e-6)
+    assert abs(tiny) < 1e-6
 
 
 # --- Mountain's Teachings -------------------------------------------------------------------------------------------
@@ -167,13 +173,13 @@ def test_glory_off_field_gap_decays_a_half_bank_and_timed_gains_refill(monkeypat
     monkeypatch.setattr(bank, "off_gaps", lambda stats, fight: [(45.0, 1.0, "the Bodach's phase")])
     monkeypatch.setattr(M, "name_worst", lambda stats: False)
     # no timed source: a 10-Glory half bank loses 2/s past 15 s: gone, -10 Glory = -0.5 uses a fight
-    more, how = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0})
+    more, how = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0}, 1.0)
     assert more == pytest.approx(-10.0 / 20.0 / 40.0) and "45 s" in how
     # 5 every 2 s: start full (20) and the gap refills to the cap: +10
-    more, _ = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 2.5}, False, {"_fight_on": 40.0})
+    more, _ = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 2.5}, False, {"_fight_on": 40.0}, 1.0)
     assert more == pytest.approx(30.0 / 20.0 / 40.0)
     monkeypatch.setattr(M, "name_worst", lambda stats: True)
-    more, _ = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 2.5}, False, {"_fight_on": 40.0})
+    more, _ = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 2.5}, False, {"_fight_on": 40.0}, 1.0)
     assert more == pytest.approx(20.0 / 20.0 / 40.0)
 
 

@@ -22236,15 +22236,19 @@ GLORY_SIDE_LIFE = "_glory_side_life"
 # (need an enemy).
 # GLORY_GAPS: each off-field gap of the boss (bank.off_gaps: the charge lapse's own reading of the preset's phase gates /
 # ABSENT entries) runs through the same rule: the bank when the boss leaves taken as half a use's Glory (its mean between
-# uses, MEDIUM-LOW), decaying 2 a second past 15 s with no gain, the timed sources above still adding; the change over
+# uses, MEDIUM-LOW) x the uses the steady income makes in the fight, at most 1 (a skill whose income almost never fills
+# it holds almost nothing when the boss leaves: BANK1's Boyfist probe, POE2T1909, where a full half-use loss a fight read
+# on a Hammer of the Gods paid once per ~1.4 million s), decaying 2 a second past 15 s with no gain, the timed sources above still adding; the change over
 # the fight's gaps, over needed, is uses gained or lost. The worst case takes each effect at its worst: a gap that only
 # adds (timed sources) is not read there.
 GLORY_START_MAX_NOTE = "the skill's maximum Glory taken as the Glory a use requires (UNVERIFIED)"
+GLORY_GAPS = os.environ.get("POE2_GLORY_GAPS", "1") != "0"  # (POE2_GLORY_GAPS=0: no gap read, the start bank alone)
 
 
-def glory_start(name: str, cost: float, needed: float, lines: dict, banner: bool, stats: dict
-                ) -> tuple[float, str]:
-    """(more uses a second from the bank at the fight's start, how) for the Glory skill `name` (the note above)."""
+def glory_start(name: str, cost: float, needed: float, lines: dict, banner: bool, stats: dict,
+                steady: float = 0.0) -> tuple[float, str]:
+    """(more uses a second from the bank at the fight's start and the boss's off-field gaps, how) for the Glory skill
+    `name` (the note above); `steady`: its uses a second from the steady income (GLORY_GAPS' note)."""
     from builder.search import bank
 
     fight = number(stats.get("_fight_on"))
@@ -22260,7 +22264,9 @@ def glory_start(name: str, cost: float, needed: float, lines: dict, banner: bool
         return 0.0, (f"Glory banked at the fight's start not read: no fight length yet; row, carried in full: "
                      f"{start.carried / needed:.2f} more uses a fight")
     # (the off-field gaps: GLORY_GAPS' note)
-    gap, gap_how = bank.gap_change(bank.GLORY, min(cost, needed) / 2, cost, bank.off_gaps(stats, fight), tuple(timed))
+    level = min(cost, needed) / 2 * min(1.0, max(0.0, steady) * fight)  # (GLORY_GAPS' note: the bank when it leaves)
+    gap, gap_how = (bank.gap_change(bank.GLORY, level, cost, bank.off_gaps(stats, fight), tuple(timed)) if GLORY_GAPS
+                    else (0.0, ""))
     worst = name_worst(stats)
     if worst and gap > 0:  # (the worst case takes each effect at its worst: a gain in a gap is a help, so none)
         gap, gap_how = 0.0, gap_how + " (the worst case: no gap read, a gap here helps)"
@@ -22425,7 +22431,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                          f"{cost} Glory each" + (f", 1 in {glory_kinds} going to it" if glory_kinds > 1 else "")
                          + "; maximum Glory taken as the Glory a use requires, UNVERIFIED)")
         if glory <= 0:
-            more, more_how = glory_start(name, cost, cost, lines, banner, stats)  # (BANK1: glory_start's note)
+            more, more_how = glory_start(name, cost, cost, lines, banner, stats, 0.0)  # (BANK1: glory_start's note)
             if more > 0:
                 plan[name] = (more, cost)
                 parts.append(f"{name}: {how}; no steady Glory, only {more_how}")
@@ -22457,7 +22463,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         if cooldown > every:
             extra.append(f"held to its {cooldown:.1f} s cooldown")
             every = cooldown
-        more, more_how = glory_start(name, cost, needed, lines, banner, stats)  # (BANK1: glory_start's note)
+        more, more_how = glory_start(name, cost, needed, lines, banner, stats, 1 / every)  # (BANK1)
         if more_how:
             extra.append(more_how)
         plan[name] = (max(0.0, 1 / every + more), consumed)
@@ -33960,7 +33966,8 @@ def mountain_model(texts: list[str], stats: dict, main: "Skill | None", power: t
         from builder.search import bank
 
         start = bank.fight_start(bank.MOUNTAIN, float(cap))
-        first = {v: mountain_first_gap(events, losses, int(v)) / fight for v in (start.value, start.carried)}
+        first = {v: min(1.0 - share, mountain_first_gap(events, losses, int(v)) / fight)  # (at most what's left of 1)
+                 for v in (start.value, start.carried)}
         share = min(1.0, share + first[start.value])
         start_how = (f"; at the fight's start {start.value:.0f} Teachings ({start.how}): +{first[start.value]:.1%} "
                      f"held; row, carried in from the map ({start.carried:.0f}): +{first[start.carried]:.1%} of attacks "
