@@ -5420,7 +5420,13 @@ class Assumptions:
         hex_mods, hex_notes = models.hexblast_model(found, curses, stats, main)  # (GEM10: L2-2, the curse cycle)
         hand_mods, hand_notes = hand_mods + hex_mods, hand_notes + hex_notes
         doom_mods, doom_notes, doom_groups = models.doom_blast_model(found, curses, models.press_choices(build))  # (MECHB12: Impending Doom's expiries)
-        item_mods, item_notes, item_groups = models.item_trigger_model(texts, stats, found, main)  # (MECHB36: item triggers)
+        item_stats = stats
+        if main is not None and main.attack and main.group is not None and any(
+                models.ITEM_TRIGGERS[1][0].search(x.strip()) for x in texts):  # (MECHB86: Brutus' copies per weapon)
+            spot = self.skill_spot(main.group, main.name)
+            row = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
+            item_stats = {**stats, "_weapons": row.get("weapons")}
+        item_mods, item_notes, item_groups = models.item_trigger_model(texts, item_stats, found, main)  # (MECHB36: item triggers)
         if any("Gemini Surge" in t for t in texts):  # (MECHB53: Double Vision's Surging Blasts at the reloads it makes)
             dv_stats = build.call("stats", fields=["FiringRate", "BoltCount", "ChanceToNotConsumeAmmo", "Speed",
                                                    "ForkCountMax", "SplitCount", "PierceCount"])
@@ -9048,7 +9054,14 @@ class Assumptions:
             if glory is not None:
                 mods += glory[0]
                 notes.append(glory[1])
-        if (not (flare is not None and main == models.MANA_FLARE) and glory is None
+        # (MECHB86) a triggered granted main (Choir of the Storm's bolt, a Brutus' Lead Sprinkler's Molten Shower, Tempest
+        # Caller's storm, told by its granted effect's id) rated from the build's other skills, whether or not PoB gave
+        # it a Speed of its own (models.granted_main_model): never the flat Cooldown rate below
+        granted = (self.granted_main(main) if glory is None and info is not None and info.get("triggered")
+                   and not (flare is not None and main == models.MANA_FLARE) else None)
+        if granted is not None:
+            mods, notes = mods + granted[0], notes + granted[1]
+        if (not (flare is not None and main == models.MANA_FLARE) and glory is None and granted is None
                 and info is not None and main not in REMNANT_CONSUMERS and info.get("triggered") and info.get("cooldown")
                 and not info.get("corpses")  # (models.corpse_model rates those)
                 # (MECHB78: a main Hollow Resonance is rated from the other skills' crits, Assumptions.hollow_main:
@@ -16239,6 +16252,67 @@ class Assumptions:
             sides.append((name, number(row.get("speed")) * number(scales.get(name, 1.0)), crit))
         rate, note = models.hollow_main_rate(sides, cooldown)
         return models.trigger_rate(models.HOLLOW_RESONANCE, rate), [note], set()
+
+    def granted_main(self, name: str) -> tuple[list[dict], list[dict]] | None:
+        """(MECHB86, models.granted_main_model) a triggered granted main skill's rate from the build's other skills, in
+        place of the cooldown fallback's flat rate; None where the main group's active skill isn't one the model knows
+        (by its granted effect's id) or the build lacks its trigger line (the fallback stays)."""
+        build = self.build
+        groups = build.groups()
+        own = build.call("groups")["mainSocketGroup"]
+        group = next((g for g in groups if g["index"] == own), None)
+        if group is None:
+            return None
+        position = min(max(int(group.get("mainActiveSkill") or 1), 1), max(len(group.get("skills") or []), 1))
+        skill_id = ((group.get("skills") or [{}])[position - 1] or {}).get("id")
+        if skill_id not in models.GRANTED_MAINS:
+            return None
+        texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        main = next((models.Skill.of(s) for s in build.call("activeSkills")["skills"]
+                     if s.get("group") == own and s.get("skillId") == skill_id), None)
+        if main is None:
+            return None
+        own_row = next(iter(build.call("useRates", indices=[own], actives=[position])["rates"]), {})
+        # Brutus' copies by weapon: the slotted item groups ("Weapon 1" / "Weapon 2") in order, the unslotted supported
+        # copies taken in the same order (LOW)
+        hand = None
+        if skill_id == "TriggeredMoltenShowerPlayer":
+            copies = [g for g in groups if any(s.get("id") == skill_id for s in g.get("skills") or [])]
+            slotted = [g for g in copies if str(g.get("slot") or "").startswith("Weapon")]
+            loose = [g["index"] for g in copies if not g.get("slot")]
+            slot = group.get("slot") or (slotted[loose.index(own)].get("slot")
+                                         if own in loose and loose.index(own) < len(slotted) else None)
+            hand = "off" if str(slot or "").startswith("Weapon 2") else "main" if slot else None
+        scales = getattr(build.objective, "press_scales", None) or {}
+        misses = self.escape_misses()
+        feeders = []
+        for g in groups:
+            if g["index"] == own or not g.get("enabled", True):
+                continue
+            pressed = pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None))
+            for pos, skill in enumerate(g.get("skills") or [], start=1):
+                if skill.get("id") == skill_id:  # (the granted skill itself: its own crits / hits not counted)
+                    continue
+                row = next(iter(build.call("useRates", indices=[g["index"]], actives=[pos])["rates"]), {})
+                rname = str(row.get("name") or skill.get("name"))
+                if number(row.get("speed")) <= 0 or (g["index"] in misses and rname == models.ESCAPE_SHOT):
+                    continue
+                if row.get("triggered"):
+                    if not g.get("fullDPS"):
+                        continue
+                    how, uses = "triggered", number(row.get("speed"))
+                elif pressed:
+                    how, uses = "pressed", number(row.get("speed")) * number(scales.get(rname, 1.0))
+                else:
+                    how, uses = "free", number(row.get("speed"))
+                sets = build.call("setRates", index=g["index"], active=pos).get("sets") or []
+                crit = max((number(x.get("CritChance")) for x in sets if number(x.get("Speed")) > 0), default=0.0)
+                feeders.append({"name": rname, "group": g["index"], "uses": uses, "crit": crit, "how": how,
+                                "types": set(skill_types_of(build.ctx, rname)), "weapons": row.get("weapons")})
+        free = main_time_share(build, main, hits=False)
+        return models.granted_main_model(main, texts, feeders, free, own_row.get("cooldown"),
+                                         number(build.call("stats", fields=["Str"]).get("Str")),
+                                         number(own_row.get("duration")), hand)
 
     def side_crits(self) -> tuple[float, str]:
         """(MECHB79; the manager 30 Nov 00:20, an OVERCOUNT) Critical Hits a second the boss takes from the build's

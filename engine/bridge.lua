@@ -6512,6 +6512,14 @@ function bridge.useRates(args)
 				rageCost = type(output.RageCost) == "number" and jsonNumber(output.RageCost) or nil,
 				esPerSecond = type(output.ESPerSecondCost) == "number" and jsonNumber(output.ESPerSecondCost) or nil,  -- (MECHB66)
 				repeats = jsonNumber(output.Repeats or 1),
+				-- (MECHB86, models.granted_main_model: "Hits with this Weapon" per weapon; RESEARCH78 R78-3) which weapon an
+				-- Attack hits with: "both" when dual wielding and each use hits with both (PoB's doubleHitsWhenDualWielding /
+				-- combinesHitsWhenDualWielding, CalcOffence 3200-3215), "alternate" when dual wielding otherwise (PoB's default
+				-- for a bothWeaponAttack: the uses alternate hands), "main" / "off" with one weapon only; nil for a non-Attack
+				weapons = (skill.skillFlags and skill.skillFlags.attack) and ((skill.skillFlags.bothWeaponAttack
+						and ((skill.skillData.doubleHitsWhenDualWielding or skill.skillData.combinesHitsWhenDualWielding)
+							and "both" or "alternate"))
+					or (skill.skillFlags.weapon1Attack and "main") or (skill.skillFlags.weapon2Attack and "off")) or nil,
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,

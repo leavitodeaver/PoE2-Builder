@@ -310,6 +310,9 @@ class Skill:
     # (GEM42, RESEARCH59 R59-3) Totem Limit "Attack Skills have +N" lines add on top for such a totem (bridge
     # attackTotemAdded; already in totem_limit; its own "without it" row, MEDIUM)
     attack_totem_added: float = 0.0
+    # (MECHB86) its granted effect's id (bridge activeSkills skillId): which of two skills sharing a name ("Lightning
+    # Bolt": the gem's LightningBoltPlayer, Choir of the Storm's UniqueBreachLightningBoltPlayer) this one is
+    skill_id: str | None = None
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -322,7 +325,7 @@ class Skill:
                    number(raw.get("totalTimeAdded")), raw.get("statSet"), number(raw.get("totemLimit")),
                    raw.get("ailmentTotems"), number(raw.get("markDuration")), raw.get("overTimeCost"),
                    number(raw.get("totemLimitOwn")), bool(raw.get("byTotem")), bool(raw.get("projectileAttack")),
-                   number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")))
+                   number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"))
 
 
 # (MECH93, an OVERCOUNT before; the manager 07:25, MECHC45's list) AT_MAIN_SHARE: the main skill's share of the fight
@@ -26396,7 +26399,15 @@ ITEM_TRIGGERS = (
     (re.compile(r"^Hits with this Weapon have (\d+(?:\.\d+)?)% chance to Trigger Molten Shower per (\d+) Strength$", re.I),
      "Molten Shower", "weapon_hit", 0.25, "Str"),
 )
+# (MECHB86) each one's granted effect id: its copies are found by it, never by name (the gem Lightning Bolt,
+# LightningBoltPlayer, shares Choir's bolt's name: MECHB85's POE2T5931), and its rate goes to their groups only
+ITEM_TRIGGER_IDS = {"Lightning Bolt": "UniqueBreachLightningBoltPlayer", "Molten Shower": "TriggeredMoltenShowerPlayer"}
 
+
+def granted_copy(skill: "Skill", name: str, skill_id: str | None) -> bool:
+    """(MECHB86) whether `skill` is a copy of the granted skill `name` / `skill_id`: by id where the bridge gave one
+    (the name only for a stand-in Skill without an id, as in tests)."""
+    return skill.skill_id == skill_id if skill.skill_id and skill_id else skill.name == name
 
 
 def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None
@@ -26409,8 +26420,12 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
         match = next((m for t in texts if (m := pattern.search(t.strip()))), None)
         if match is None:
             continue
-        granted = next((s for s in skills if s.name == name and s.group is not None
-                        and (main is None or s.group != main.group)), None)
+        sid = ITEM_TRIGGER_IDS.get(name)
+        if main is not None and granted_copy(main, name, sid) and main.skill_id:  # (MECHB86: granted_main_model's)
+            continue
+        copies = [s for s in skills if granted_copy(s, name, sid) and s.group is not None
+                  and (main is None or s.group != main.group)]
+        granted = copies[0] if copies else None
         if granted is None:
             continue
         if event == "crit":
@@ -26420,15 +26435,24 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
         else:
             chance = min(100.0, float(match.group(1)) * math.floor(number(stats.get(per)) / float(match.group(2))))
             hits = hits_per_second(stats) if main is not None and main.attack else 0.0
-            rate = hits * chance / 100
+            # (MECHB86, R78-3) each copy (one per weapon) its weapon's share of the main attack's hits: a dual wielder's
+            # attack alternates hands unless it hits with both (bridge useRates `weapons`, stats["_weapons"]); not read:
+            # one copy takes them all, two share them (the old total)
+            weapons = stats.get("_weapons")
+            hand = 1.0 if weapons == "both" else 0.5 if weapons == "alternate" else 1.0 / max(len(copies), 1)
+            rate = hits * chance / 100 * hand
             how = (f"{chance:g}% a hit ({match.group(1)}% per {match.group(2)} Strength, {number(stats.get(per)):g} "
-                   f"Strength) x the main attack's {hits:.2f} hits a second" if hits > 0 else
+                   f"Strength) x the main attack's {hits:.2f} hits a second"
+                   + (f" x {hand:.2f} with this weapon ({weapons or 'its hands not read'}; {len(copies)} cop"
+                      f"{'y' if len(copies) == 1 else 'ies'})" if hand < 1 else "") if hits > 0 else
                    "the main skill isn't an Attack with this weapon: 0 (no flat rate)")
         uses = number(stats.get("Speed"))  # (MECHB37: the cooldown's dead time, not min(rate, 1 / Cooldown))
         capped = cooldown_trigger_rate(uses, rate / uses, cooldown) if uses > 0 and rate > 0 else 0.0
-        mods += trigger_rate(name, capped)
+        # (MECHB86) the rate on the granted copies' groups only (a gem of the same name keeps its own)
+        mods += ([m for c in copies for m in in_group(trigger_rate(name, capped), c.group, {name})] if sid
+                 else trigger_rate(name, capped))
         if capped > 0:
-            groups.add(granted.group)
+            groups.update(c.group for c in copies)
         notes.append({"label": f"{name} triggered by your item, per second*", "value": round(capped, 3),
                       "basis": (f"{how}" + (f", with its {cooldown:g} s Cooldown (after each trigger, the next use past the "
                                                 "Cooldown, then the uses until one triggers)" if rate > capped else "")
@@ -27063,7 +27087,7 @@ def tempest_caller_model(texts: list[str], stats: dict, skills: list[Skill], mai
         return [], [], set()
     granted = next((s for s in skills if s.name == STORM_SKILL and s.group is not None
                     and (main is None or s.group != main.group)), None)
-    if granted is None:
+    if granted is None or (main is not None and main.name == STORM_SKILL):  # (MECHB86: a storm main is granted_main_model's)
         return [], [], set()
     label = "Elemental Storm from Tempest Caller*"
     crits = crits_per_second(stats) if main is not None and main.spell else 0.0
@@ -27071,7 +27095,7 @@ def tempest_caller_model(texts: list[str], stats: dict, skills: list[Skill], mai
     if crits <= 0 or element is None or number(storm.get("hit")) <= 0:
         why = ("the main skill isn't a Spell that crits" if crits <= 0 else
                "the main skill's hit deals no Elemental damage" if element is None else "PoB scores the storm 0")
-        return ([raw_mod("DPS", "MORE", -100, STORM_SKILL)],
+        return (in_group([raw_mod("DPS", "MORE", -100, STORM_SKILL)], granted.group, {STORM_SKILL}),
                 [{"label": label, "value": "0", "confidence": "MEDIUM",
                   "basis": f"{why}: no storm counted (side spells' crits not read: an undercount)",
                   "play": "Nothing in the build triggers Elemental Storm"}], set())
@@ -27090,7 +27114,8 @@ def tempest_caller_model(texts: list[str], stats: dict, skills: list[Skill], mai
                       "side spells' crits not counted"),
             "play": (f"Storms come from {main.name}'s crits on their own; cast at the boss so it stands in them. Without "
                      f"Tempest Caller +0; with it +{dps:,.1f} DPS")}
-    return [raw_mod("DPS", "MORE", 100 * (factor - 1), STORM_SKILL)], [note], {granted.group}
+    mods = in_group([raw_mod("DPS", "MORE", 100 * (factor - 1), STORM_SKILL)], granted.group, {STORM_SKILL})
+    return mods, [note], {granted.group}
 
 
 # Hollow Resonance at the build's crit rate (MECHB78; the coverage ranking's chance_to_trigger_carried_spectral_bell_
@@ -36160,3 +36185,116 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
                if capped else "") + ".")
     return [mod], [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": PLASMA_CHARGE_ENTRY,
                     "basis": basis, "play": play}]
+
+
+# Triggered granted skills as the MAIN skill (MECHB86; MECHB85's item 3, SEARCHD7's 4b64cd85, the manager 1 Dec 05:48).
+# A named main that an item or passive triggers fell to Assumptions' cooldown fallback ("fires whenever its cooldown
+# allows ... assumes the build provides the trigger often enough"): a flat rate where the build decides it (CLAUDE.md).
+# Now its rate comes from the build's OTHER skills' events, each found by its group and active skill (useRates per active
+# of each group, so a meta group's triggered spells are read, not its meta gem):
+#   - pressed side groups at their uses (PoB's Speed x the press model's scale, a round behind);
+#   - triggered groups in Full DPS at their trigger rate (PoB's useRates speed, as side_crits);
+#   - and the player's FREE time (the time the pressed side skills leave; the main is triggered, so pressing costs it
+#     nothing): THE USER's rule ("let the search pick a source on purpose as a play strategy"): the build's best feeder
+#     (the most events a second at full use, among its skills that aren't triggered) pressed in it, shown as a play with
+#     its "without it / with it" rows; that feeder's own damage is NOT added (the lower side, said).
+# Each copy of a granted skill is told apart by its granted effect's id (skill_id), never by name (MECHB85's POE2T5931:
+# Choir's bolt and the gem Lightning Bolt share the name). The trigger lines (game 26650308; RESEARCH78 R78-2 / R78-3):
+#   - Choir of the Storm (UniqueBreachLightningBoltPlayer, Cooldown 0.5 s, 5 stored uses): "Trigger Lightning Bolt Skill
+#     on Critical Hit": any other skill's crits, triggered spells' crits too (R78-2, MEDIUM-HIGH); the bolt's own crits
+#     not counted (the 0.1.1 self-chain ban; carried over: UNVERIFIED, the lower side); the 5 stored uses' opening burst
+#     not counted (steady state).
+#   - Brutus' Lead Sprinkler (TriggeredMoltenShowerPlayer, Cooldown 0.25 s): "Hits with this Weapon have 5% chance to
+#     Trigger Molten Shower per 25 Strength": each copy its own (R78-3, MEDIUM-HIGH: two weapons, two showers), fed by
+#     the Attacks hitting with ITS weapon: a dual wielder's attack alternates hands (half its uses) unless it hits with
+#     both (PoB's doubleHits / combinesHits: all), one-weapon attacks by hand (bridge useRates `weapons`); a copy's
+#     weapon from its item group's slot, the supported copies taken in the slotted groups' order (LOW); no weapon read:
+#     every hit counted (the upper side, said).
+#   - Tempest Caller (ElementalStormPlayer, 3 s): "Trigger Elemental Storm on Critical Hit with Spells": the other Spells'
+#     crits (hits without Elemental damage don't trigger it: not read, UNVERIFIED); each storm lasts its Duration and PoB
+#     scores one storm always up, so x (r D) storms up at once on PoB's number (tempest_caller_model's maths).
+GRANTED_MAINS = {
+    "UniqueBreachLightningBoltPlayer": (re.compile(r"^Trigger Lightning Bolt Skill on Critical Hit$", re.I), "crit", None, 0.5),
+    "TriggeredMoltenShowerPlayer": (re.compile(r"^Hits with this Weapon have (\d+(?:\.\d+)?)% chance to Trigger Molten "
+                                               r"Shower per (\d+) Strength$", re.I), "hit", "Attack", 0.25),
+    "ElementalStormPlayer": (TEMPEST_CALLER, "crit", "Spell", STORM_COOLDOWN),
+}
+GRANTED_MAIN_ENTRY = "model-mechb86-granted-main-trigger"
+
+
+def granted_main_feed(skill_id: str, feeders: list[dict], strength: float = 0.0, hand: str | None = None,
+                      texts: list[str] | None = None) -> list[dict]:
+    """(MECHB86, above) `feeders` [{name, uses (a second, at its share; for a "free" one at full use), crit (%), types
+    (its skill types), weapons (bridge useRates `weapons`), how ("pressed" / "triggered" / "free")}] each with its
+    "events" a second for `skill_id`'s trigger (0 where it can't feed it). `hand` "main" / "off" (Brutus' copy)."""
+    pattern, event, kind, _ = GRANTED_MAINS[skill_id]
+    line = next((m for t in texts or [] if (m := pattern.search(t.strip()))), None)
+    chance = 1.0
+    if event == "hit":
+        chance = (min(1.0, float(line.group(1)) / 100 * math.floor(max(strength, 0.0) / float(line.group(2))))
+                  if line else 0.0)
+    out = []
+    for f in feeders:
+        uses, types = max(number(f.get("uses")), 0.0), set(f.get("types") or ())
+        if kind is not None and kind not in types:
+            share = 0.0
+        elif event == "crit":
+            share = min(max(number(f.get("crit")), 0.0), 100.0) / 100
+        else:
+            weapons = f.get("weapons")
+            share = chance * (1.0 if weapons in (None, "both") or hand is None else 0.5 if weapons == "alternate"
+                              else 1.0 if weapons == hand else 0.0)
+        out.append({**f, "events": uses * share})
+    return out
+
+
+def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict], free: float,
+                       cooldown: float | None, strength: float = 0.0, duration: float = 0.0,
+                       hand: str | None = None) -> tuple[list[dict], list[dict]] | None:
+    """(MECHB86, above) the main skill's trigger rate from the build's other skills (granted_main_feed's `feeders`)
+    and the best free feeder pressed in the `free` share of the fight, or None when `main` isn't a granted skill this
+    model knows (or the build lacks its trigger line: the fallback stays). `cooldown` PoB's (None: the game's)."""
+    if main is None or main.skill_id not in GRANTED_MAINS:
+        return None
+    pattern, event, kind, base_cooldown = GRANTED_MAINS[main.skill_id]
+    if not any(pattern.search(t.strip()) for t in texts):
+        return None
+    wait = number(cooldown) if number(cooldown) > 0 else base_cooldown
+    fed = granted_main_feed(main.skill_id, feeders, strength, hand, texts)
+    counted = [f for f in fed if f.get("how") != "free" and f["events"] > 0]
+    spare = sorted((f for f in fed if f.get("how") == "free" and f["events"] > 0), key=lambda f: -f["events"])
+    best = spare[0] if spare and free > 0 else None
+
+    def rate_of(parts: list[tuple[float, float]]) -> float:  # [(uses, events)] -> triggers a second, the Cooldown in
+        uses, events = sum(u for u, _ in parts), sum(e for _, e in parts)
+        return cooldown_trigger_rate(uses, events / uses, wait) if uses > 0 and events > 0 else 0.0
+    base_parts = [(number(f["uses"]), f["events"]) for f in counted]
+    without = rate_of(base_parts)
+    rate = rate_of(base_parts + ([(number(best["uses"]) * free, best["events"] * free)] if best else []))
+    what = {"crit": f"Critical Hits with your other {kind + 's' if kind else 'skills'}",
+            "hit": "hits with its weapon"}[event]
+    label = f"{main.name} (the main skill) triggers a second*"
+    mods = in_group(trigger_rate(main.name, rate), main.group, {main.name})
+    storm = ""
+    if main.skill_id == "ElementalStormPlayer":  # (PoB scores one storm always up: x the storms up at once)
+        up = rate * (duration if duration > 0 else STORM_DURATION)
+        mods.append({**raw_mod("DPS", "MORE", 100 * (up - 1), main.name, tag=GRANTED_MAIN_ENTRY), "group": main.group})
+        storm = (f"; each storm lasts {duration if duration > 0 else STORM_DURATION:.2f} s, so {up:.2f} up at once on "
+                 "PoB's one storm always up (x that); its element is PoB's stat set's, not re-read from the triggering hit")
+    parts = ", ".join(f"{f['name']} {f['events']:.2f}/s ({f['how']})" for f in counted) or "none"
+    play = (f"Press {best['name']} in the time your other skills leave ({free:.0%} of the fight): it feeds {main.name}'s "
+            f"trigger ({best['events'] * free:.2f} events a second; its own damage not added). Without it "
+            f"{without:.2f} a second; with it {rate:.2f}" if best else
+            f"{main.name} triggers on {what}: press skills that make them")
+    note = {"label": label, "value": round(rate, 3), "confidence": "MEDIUM" if rate > 0 else "HIGH",
+            "entry": GRANTED_MAIN_ENTRY,
+            "basis": (f"it is triggered by {what} (its {wait:.2f} s Cooldown: after each trigger the next event past it): "
+                      f"{parts}" + (f"; and {best['name']} pressed in the {free:.0%} of the fight your pressed skills "
+                                    f"leave (the play the search picks: the build's best feeder, "
+                                    f"{best['events']:.2f} a second at full use)" if best else
+                                    "; nothing else in the build feeds it" if not counted else "")
+                      + (" (hit chance not read: an overcount bounded by the Cooldown)" if rate > 0 else
+                         ": 0, not the Cooldown-cap rate (a flat guess where the build decides the rate)")
+                      + (f"; per weapon: the {hand} hand's copy" if hand else "") + storm),
+            "play": play}
+    return mods, [note]
