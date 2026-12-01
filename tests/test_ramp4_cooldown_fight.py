@@ -65,3 +65,17 @@ def test_family_10_and_12_share_the_formula():
     fight = {"seconds": 3.0, "precast": set(), "gap": 2.0}
     k, t, _ = fight_ramp.press_fight_factor({"index": 2, "name": "X", "cooldown": 6.0, "repeats": 1}, 1 / 6, 0.5, fight)
     assert k * (1 / 6) * 3.0 == pytest.approx(fight_ramp.ready_uses(0.5, 1 / 6, 3.0))
+
+
+def test_the_speed_ceiling_doesnt_clip_the_real_fight_back_to_steady():
+    # (b21's Infernal Cry, POE2T4564: PoB's speed is capped at its cooldown rate, and the warcry ceiling too: before
+    # this fix the real-fight uses were clipped to 1 / cooldown)
+    row = {"cooldown": 8.02, "castRate": 1 / 0.74, "speed": 1 / 8.02, "warcry": True}
+    token = fight_ramp._USE_FIGHT.set(_ctx(8.06))
+    try:
+        with fight_ramp.counting_uses():
+            each, *_ = conditions.skill_use_rate(row)
+    finally:
+        fight_ramp._USE_FIGHT.reset(token)
+    assert each * 8.06 == pytest.approx(1 + (8.06 - 0.74) / 8.02)  # (1.91 uses, not 1.01)
+    assert each <= 1 / 0.74  # (never faster than one use's own rate)

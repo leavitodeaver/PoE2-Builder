@@ -571,10 +571,13 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     cooldown, duration = number(rate.get("cooldown")), number(rate.get("duration"))
     repeats = number(rate.get("repeats")) or 1.0
     low = False
+    fight_k = 1.0
     if cooldown > 0:
         each, why = repeats / cooldown, f"its {cooldown:.2f} s cooldown"
-        # (RAMP4, family 12: in the real fight a cooldown skill is ready at the start: fight_ramp.cooldown_fight_rate)
-        each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
+        # (RAMP4, family 12: in the real fight a cooldown skill is ready at the start: fight_ramp.cooldown_fight_rate;
+        # applied after the speed ceiling below, which for a cooldown skill IS its cooldown rate)
+        fight_each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
+        fight_k = fight_each / each if each > 0 else 1.0
         why += fight_why
     elif duration > 0:  # (MECHB39, SEARCH28 4a: a chosen rate up to its instance limit, models.duration_press_rate)
         presses, why = models.duration_press_rate(rate, models.press_choice(rate, choices))
@@ -587,6 +590,10 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
                                "no rate: no source, 0)"), True
     if (speed_g := use_ceiling(rate)) > 0:
         each = min(each, speed_g)
+    if cooldown > 0 and fight_k != 1.0:  # (RAMP4, family 12: the real fight's uses, at most one use's own rate)
+        each *= fight_k
+        if (one := one_use_rate(rate)) > 0:
+            each = min(each, one)
     return each, why, low
 
 
