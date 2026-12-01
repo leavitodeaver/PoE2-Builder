@@ -153,3 +153,15 @@ def test_window_share_chance_tries_match_conditions():
     many = fr.window_share([Events(100.0, True, chance=0.002)])
     assert many == pytest.approx(1 - math.exp(-0.8), abs=1e-3)
 
+
+# ---- family 2: Sigil of Power's stages ----
+def test_sigil_fight_stages_from_the_first_placement():
+    st = {"_sigil": (10.0, 1175.0, 1274.0, 1.0)}  # (a stage every 1.00 s: 50% of 1,175 Mana at 1,274/s, the 1 s floor)
+    steady = C.sigil_stages([], st)[0]
+    assert steady == pytest.approx(2.25)
+    mean, s, staged, words = fr.sigil_fight_stages(st, 0.6)
+    assert (mean, s, staged) == (0.0, pytest.approx(2.25), pytest.approx(3.0))  # (no stage in a 0.6 s fight)
+    assert fr.sigil_fight_stages(st, 3.0)[0] == pytest.approx(0.75 * (0 + 1 + 2) / 3)
+    assert fr.sigil_fight_stages(st, 10.0)[0] == pytest.approx(steady)  # (one whole Sigil: its steady mean)
+    assert fr.sigil_curve(10.0, 1.0, 4, 13.5) == 3.0 and fr.sigil_curve(10.0, 1.0, 4, 0.5, start=4) == 4.0
+    assert fr.sigil_fight_stages({}, 5.0) is None and fr.sigil_fight_stages(st, 0.0) is None

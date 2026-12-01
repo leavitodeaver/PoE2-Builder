@@ -244,7 +244,7 @@ def ailment_fight_share(uptime_fn: Callable[[dict], float], stats: dict, ailment
 
 
 def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict) -> dict:
-    """(RAMP1, family 1) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
+    """(RAMP1, families 1-2) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
     real fight (ailment_fight_share); `owner` (the Conditions) gets steady_uptimes {var: (steady, fight mean)}, the
     fight's words (fight_how), and a play-guide row per box (alt_uptimes: the steady share, where the box has no other
     row). `found`'s evidence words say both. Off (POE2_FIGHT_RAMP=0) or no fight read: `uptimes` as they are."""
@@ -276,13 +276,70 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict) -> dict:
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
                                 "the real fight)")
+    if SIGIL_VAR in found and (sigil := sigil_fight_stages(stats, seconds)) is not None:  # (family 2)
+        mean, steady, staged, words = sigil
+        if steady - mean > 1e-4:
+            value, basis = found[SIGIL_VAR][:2]
+            found[SIGIL_VAR] = (mean, f"{basis}; {words}")
+            owner.steady_values[SIGIL_VAR] = (steady, mean, staged)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 2: Sigil of Power's stages (conditions.sigil_stages, MECHC29). The steady reading averages one Sigil's life:
+# placed, stage k at k x step (step = max(1 s, 50% of maximum Mana / Mana spent a second)), at most 4, recast as it ends
+# (its duration), x 75% of the fight standing in it (the user's Leylines reasoning). In the real fight the first Sigil is
+# placed at the fight's start with no stage (START: BANK1 gives Sigil stages no carried-in value, so 0, the manager's
+# ruling: "what the build carries in, else 0"); each later Sigil restarts from 0 as in the steady reading. So the
+# fight's mean is the same stage curve over [0, L] instead of over a whole Sigil. Caveats checked: a Sigil placed and
+# staged during the walk-in (Mana spent on spells cast at nothing, a stage at most every second, the Sigil's own
+# duration) would start the fight staged: a play the walk-in allows (BANK1's start rule (a): sources that need no
+# target), NOT counted in the headline until BANK1 / the manager give Sigil stages a start value: a row (PRESTAGED);
+# "Minimum 1 second between gaining Stages" (sigil_stages' SIGIL_GAP) and the 4-stage cap are the reader's own; Mana
+# spent by other skills isn't counted (the reader's own undercount, kept).
+SIGIL_VAR = "sigilOfPowerStages"
+
+
+def sigil_curve(duration: float, step: float, stages: int, t: float, start: int = 0) -> float:
+    """Stages held t seconds into the fight: the first Sigil from `start` stages at 0 (a stage every `step` s, at most
+    `stages`), each later one from 0 every `duration` s."""
+    if duration <= 0 or step <= 0:
+        return 0.0
+    n, into = divmod(max(t, 0.0), duration)
+    first = start if n == 0 else 0
+    return float(min(stages, first + math.floor(into / step)))
+
+
+def sigil_fight_stages(stats: dict, seconds: float) -> tuple[float, float, float, str] | None:
+    """(the fight's mean stages x the standing share, the steady value conditions.sigil_stages gives, the pre-staged
+    row's value, words), or None without a Sigil that gains stages."""
+    from builder.search import conditions as conditions_mod
+
+    got = stats.get("_sigil")
+    if not got or seconds <= 0:
+        return None
+    steady = float(conditions_mod.sigil_stages([], stats)[0])
+    duration, mana, spend = got[:3]
+    duration = duration or conditions_mod.SIGIL_SECONDS
+    per = conditions_mod.SIGIL_MANA_SHARE * float(mana or 0.0)
+    if steady <= 0 or spend <= 0 or per <= 0:
+        return None
+    step = max(conditions_mod.SIGIL_GAP, per / spend)
+    cap, share = conditions_mod.SIGIL_STAGES, conditions_mod.LEYLINE_UPTIME
+    breaks = [n * duration + k * step for n in range(int(seconds // duration) + 1) for k in range(cap + 1)]
+    mean = fight_mean(lambda t: sigil_curve(duration, step, cap, t), seconds, breaks=breaks, steps=4) * share
+    staged = fight_mean(lambda t: sigil_curve(duration, step, cap, t, cap), seconds, breaks=breaks, steps=4) * share
+    how = (f"over the real fight the first Sigil starts with no stage (a stage every {step:.2f} s, at most {cap}; "
+           f"{duration:.1f} s each): {mean:.2f} on average x {share:.0%} standing in it (steady {steady:.2f}, a row; "
+           f"placed and staged during the walk-in, {staged:.2f}: a row until the start rule gives it)")
+    return min(mean, steady), steady, staged, how
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The play guide's rows (THE USER's 27 Nov rule: the real fight is the headline, the sustained level a row).
 def steady_rows(search, headline: float) -> list[dict]:
-    """[the DPS with every ramped state held at its steady value from the first second] (play_guide rows), from the boxes' weighed ratios (search.uptime_rows: the box's DPS off / on)
+    """[the DPS with every ramped state held at its steady value from the first second; the Sigil placed and staged
+    during the walk-in] (play_guide rows), from the boxes' weighed ratios (search.uptime_rows: the box's DPS off / on)
     and one recalculation with the value boxes at their steady values (put back after). [] with nothing ramped."""
     conditions = getattr(search, "conditions", None)
     boxes = dict(getattr(conditions, "steady_uptimes", None) or {})
@@ -306,6 +363,10 @@ def steady_rows(search, headline: float) -> list[dict]:
             build.set_config({var: v[0] for var, v in values.items()})
             search.assumptions.apply()
             held_dps = build.objective.dps(build.stats)
+            if SIGIL_VAR in values:
+                build.set_config({SIGIL_VAR: values[SIGIL_VAR][2]})
+                search.assumptions.apply()
+                staged_dps = build.objective.dps(build.stats)
         finally:
             build.set_config({var: v[1] for var, v in values.items()})
             search.assumptions.apply()
@@ -322,4 +383,13 @@ def steady_rows(search, headline: float) -> list[dict]:
                               + "; ".join(named)),
                      "dps_with": held_dps, "dps_without": headline,
                      "change": (held_dps - headline) / headline, "confidence": "modelled"})
+    if staged_dps is not None and abs(staged_dps - headline) >= 0.005 * headline:
+        rows.append({"var": "fight:sigil_staged", "label": "Sigil of Power placed and staged during the walk-in*",
+                     "kind": "player", "counted": False,
+                     "play": (f"place your Sigil of Power and spend Mana in it before the boss can be hit (spells cast "
+                              f"at nothing; a stage at most every second): {staged_dps:,.0f} DPS against the "
+                              f"headline's {headline:,.0f} (stages from 0 at the fight's start). Not counted until a "
+                              "start rule for Sigil stages is ruled (BANK1 / the manager)"),
+                     "dps_with": staged_dps, "dps_without": headline,
+                     "change": (staged_dps - headline) / headline, "confidence": "LOW (a walk-in play)"})
     return rows
