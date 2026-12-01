@@ -2181,12 +2181,13 @@ class Search:
             self.build.set_config({"conditionEnemyLowLife": False})
             self.assumptions.apply()
             if above > 0 and low > 0 and abs(low - above) > 0.001 * above:
-                objective.life_factor = 1.0 / (1.0 - LOW_LIFE_SHARE + LOW_LIFE_SHARE * above / low)
+                share, how = low_life_share(self.build)
+                objective.life_factor = 1.0 / (1.0 - share + share * above / low)
                 self.play_notes["low_life"] = {
-                    "label": "Boss on Low Life (its last 35% of life), weighted into the DPS",
+                    "label": "Boss on Low Life (35% of its Life or less), weighted into the DPS",
                     "value": f"x{objective.life_factor:.3f}",
-                    "basis": f"{above:,.0f} DPS above 35% of the boss's life, {low:,.0f} below; the time to kill weighs "
-                             f"them 65% / 35% of its life", "confidence": "theory"}
+                    "basis": f"{above:,.0f} DPS above, {low:,.0f} on Low Life; the time to kill weighs them "
+                             f"{1 - share:.1%} / {share:.1%} of the damage dealt ({how})", "confidence": "theory"}
         self.build.score = objective.score(self.build.stats)
 
     def part_time(self) -> dict[str, tuple[float, dict]]:
@@ -3116,6 +3117,27 @@ def _weigh_or_groups(search: Any, effects: dict[str, tuple[float, dict]], on_sta
                     row["basis"] += (f". Weighed with {', '.join(effects[v][1]['label'] for v in names if v != var)}: "
                                      f"{note}; x{share:.3f} on their product")
     return factor
+
+
+def low_life_share(build: Any) -> tuple[float, str]:
+    """(SEARCH51; AUDIT48 A48-12, an OVERCOUNT of the Low Life weight, ~3% on its carriers) The share of the damage the
+    build deals to the boss while it is on Low Life. Low Life is 35% of the boss's maximum LIFE (KeywordPopups LowLife),
+    and its Energy Shield goes first, so of the whole pool (Life + ES = 1) the Low Life part is 0.35 x s, s the Life's
+    share (bosses.life_share_of_pool: the worst case 0.922). A build that Culls ends the fight at PoB's threshold c of
+    the pool (CullMultiplier = 1 / (1 - c), c already 5% x s and the build's increased Culling Strike Threshold:
+    bosses.cull_threshold), so that last part is never dealt: (0.35 s - c) / (1 - c), not 0.35. PoB's CullMultiplier is
+    in both DPS readings, so the ratio of the two is the raw one and this share is the time weight's."""
+    from builder.search import bosses
+
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    life = bosses.life_share_of_pool(boss)
+    mult = number((getattr(build, "stats", None) or {}).get("CullMultiplier"))  # (the objective's base fields carry it)
+    cull = min(max(1.0 - 1.0 / mult, 0.0), 0.99) if mult > 1.0 else 0.0
+    share = max(LOW_LIFE_SHARE * life - cull, 0.0) / (1.0 - cull)
+    how = (f"Low Life is 35% of {boss}'s Life, {life:.1%} of its Life + Energy Shield"
+           + (f"; the build Culls at {cull:.1%} of the pool (PoB's CullMultiplier x{mult:.3f}), never dealt"
+              if cull > 0 else ""))
+    return share, how
 
 
 # A ledger condition the fight holds for part of it (Assumptions.ledger_part_time: Adaptive Skin's elements the boss hit

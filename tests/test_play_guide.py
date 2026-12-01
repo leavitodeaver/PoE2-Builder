@@ -121,15 +121,18 @@ def fake_search(lines, notes=()):
 def test_low_life_is_weighted_by_its_share_of_the_boss_life():
     search = fake_search(["30% more Damage against Enemies on Low Life"])
     search.weigh_life()
-    # 1000 above 35%, 1500 below: 1 / (0.65 + 0.35 / 1.5)
-    assert search.build.objective.life_factor == approx(1 / (0.65 + 0.35 / 1.5))
-    assert search.build.score == approx(1000 / (0.65 + 0.35 / 1.5))
+    # 1000 above Low Life, 1500 on it; Low Life is 35% of the boss's LIFE, its share of Life + ES (SEARCH51, A48-12)
+    from builder.search import bosses
+
+    share = 0.35 * bosses.life_share_of_pool(bosses.DEFAULT)
+    assert search.build.objective.life_factor == approx(1 / (1 - share + share / 1.5))
+    assert search.build.score == approx(1000 / (1 - share + share / 1.5))
     assert not search.build.config["conditionEnemyLowLife"] and "low_life" in search.play_notes
     rows = play_guide.guide(SimpleNamespace(build=search.build, conditions=SimpleNamespace(active={}),
                                             assumptions=search.assumptions))
     low = next(r for r in rows if r["var"] == "conditionEnemyLowLife")
     assert low["counted"] and low["dps_with"] == approx(1500) and low["dps_without"] == approx(1000)
-    assert search.build.objective.life_factor == approx(1 / (0.65 + 0.35 / 1.5))  # put back after the trials
+    assert search.build.objective.life_factor == approx(1 / (1 - share + share / 1.5))  # put back after the trials
     plain = fake_search(["10% increased Spell Damage"])
     plain.weigh_life()
     assert plain.build.objective.life_factor == 1.0 and not plain.play_notes
