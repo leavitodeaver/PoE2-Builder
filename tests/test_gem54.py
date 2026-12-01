@@ -5,7 +5,7 @@ import pytest
 from builder.search import models
 from builder.search.models import Skill
 
-STILL = {"Speed": 2.0, "_boss": "The Bodach"}  # (no movement tally: GEM47's stay share reads 1)
+STILL = {"Speed": 2.0, "_boss": "The Bodach", "_held": (1.0, "held")}  # (held: GEM47's stay share reads 1; MECHD11)
 MAIN = Skill("Frostbolt", 1, spell=True)
 BOMB = Skill("Frost Bomb", 2, spell=True, level_stats={models.FROST_BOMB_LEVEL_STAT: 100})
 
