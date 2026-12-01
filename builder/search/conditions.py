@@ -8601,6 +8601,19 @@ def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[
 # Refrain's Echoes, skill / melee repeat counts: PoB's Repeats reads all of them, "+N Repeats" lines included), Seals
 # (SealCount / SealGainFrequency lines: PoB's SealMax / SealCooldown read them), Cascades (the support's count; the area
 # modifiers through PoB's AreaOfEffectRadius), the boss's size (the preset's hit radius); gaps above.
+def main_entry(build, name: str | None, rows: list[dict]) -> dict:
+    """(MECHC85, MECHB89's main_row) the main skill `name`'s activeSkills row: the main group's own copy first (a gem and an
+    item-granted copy can share a name, each with its own supports), else the first enabled one by name; {} without."""
+    named = [s for s in rows if s.get("name") == name and not s.get("disabled")]
+    if len(named) < 2:
+        return named[0] if named else {}
+    try:
+        group = (build.main_group() or {}).get("index")
+    except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
+        group = None
+    return next((s for s in named if group is not None and s.get("group") == group), named[0])
+
+
 def side_hits_a_use(row: dict, uses: float, cascades: float = 0.0, nova: bool = False, boss: tuple | None = None,
                     name: str = "") -> tuple[float, str]:
     """(hits a use, how) for a side group's useRates `row` at `uses` a second (see the note above); `cascades` its Spell
@@ -12550,7 +12563,7 @@ class Conditions:
         """(the main skill's Combo on use, how) (COMBO_REQUIRED_STATS' note)."""
         wanted = [*COMBO_REQUIRED_STATS, COMBO_MAX_STAT]
         raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=wanted)["skills"]
-        main = next((s for s in raw if s["name"] == self.main_skill and not s.get("disabled")), {})
+        main = main_entry(self.build, self.main_skill, raw)
         level, support = main.get("levelStats") or {}, main.get("supportStats") or {}
         for stat in COMBO_REQUIRED_STATS:
             need = number(level.get(stat)) or number(support.get(stat))
@@ -13098,7 +13111,7 @@ class Conditions:
         from builder.search.assumptions import Assumptions
 
         raw = self.build.call("activeSkills")["skills"]
-        main = next((s for s in raw if s["name"] == self.main_skill and not s.get("disabled")), {})
+        main = main_entry(self.build, self.main_skill, raw)
         if main.get("statSet") != "Orb" or main.get("group") is None:
             return 1.0, "Galvanic Field scored on its Buff set: one a cast as read"
         seen = self.build.call("stats", fields=["Speed", "HitSpeed"])
@@ -14481,7 +14494,7 @@ class Conditions:
             # a main skill that "cannot generate Frenzy Charges" (Ferocity's skill_cannot_generate_frenzy_charges, on the
             # skill or a support of it; MECHC3): its hits feed no Frenzy Charge line (_charge_rate)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[NO_FRENZY_STAT])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             if number((main.get("supportStats") or {}).get(NO_FRENZY_STAT)) or number(
                     (main.get("levelStats") or {}).get(NO_FRENZY_STAT)):
                 stats["_main_no_frenzy"] = NO_FRENZY_STAT
@@ -14489,7 +14502,7 @@ class Conditions:
             # (MECHC33) a main skill that can't gain Power Charges while used (Flicker Strike's NO_POWER_STAT): only the
             # time away from it feeds Power Charge lines (_charge_rate)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[NO_POWER_STAT])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             if number((main.get("supportStats") or {}).get(NO_POWER_STAT)) or number(
                     (main.get("levelStats") or {}).get(NO_POWER_STAT)):
                 stats["_main_no_power"] = NO_POWER_STAT
@@ -14499,7 +14512,7 @@ class Conditions:
             # use (_per_use_joined); asked only when two or more charge lines could be joined, or (MECHC44) for a main
             # skill with several hits a use (HITS_A_USE), whose hits each grant when flagged
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[MULTI_CHARGE_STAT])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             if number((main.get("supportStats") or {}).get(MULTI_CHARGE_STAT)) or number(
                     (main.get("levelStats") or {}).get(MULTI_CHARGE_STAT)):
                 stats["_multi_charge"] = MULTI_CHARGE_STAT
@@ -14516,14 +14529,14 @@ class Conditions:
         if any(re.search(r"\bRage\b", t) for t in texts):
             # Prototype Seventeen on the main skill (MECHC11): its Rage is lost on each crit (rage_held)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[RAGE_LOST_ON_CRIT_STAT])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             lost = number((main.get("supportStats") or {}).get(RAGE_LOST_ON_CRIT_STAT)) or number(
                 (main.get("levelStats") or {}).get(RAGE_LOST_ON_CRIT_STAT))
             if lost:
                 stats["_main_rage_lost_on_crit"] = lost
         if "Arcane Surge" in main_gems:  # (the support: its threshold and duration from the gem, arcane_surge_uptime)
             raw = self.build.call("activeSkills", supportStats=list(ARCANE_SURGE_SUPPORT_STATS))
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             got = main.get("supportStats") or {}
             if all(got.get(stat) for stat in ARCANE_SURGE_SUPPORT_STATS):
                 stats["_arcane_surge_support"] = (got[ARCANE_SURGE_SUPPORT_STATS[0]], got[ARCANE_SURGE_SUPPORT_STATS[1]] / 1000)

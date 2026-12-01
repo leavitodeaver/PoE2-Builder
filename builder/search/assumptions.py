@@ -2401,8 +2401,9 @@ def volt_walk(build: Build, found: list, main) -> tuple[bool, float, bool]:
         return False, 0.0, False
     try:
         types = set(skill_types_of(build.ctx, main.name))
-        level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[main.name])["skills"]
-                      if x.get("name") == main.name), {})
+        named = [x for x in build.call("activeSkills", levelStats=[main.name])["skills"] if x.get("name") == main.name]
+        level = (next((x for x in named if main.group is not None and x.get("group") == main.group),  # (MECHC85: the main
+                      named[0] if named else None) or {}).get("levelStats") or {}  # group's copy first, MECHB89's main_row)
         standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
     except Exception:  # (a stand-in build in a unit test)
         return False, 0.0, False
@@ -11921,11 +11922,13 @@ class Assumptions:
         glory_caps reads it. Before, the first other skill of the main group or of a Full DPS group was taken as the one
         builder at its full speed (Boyfist: Mana Remnants, then Molten Shower, 0 Heavy Stuns, its pressed Boneshatter
         never read): Hammer of the Gods' trigger rate went to 0."""
-        info = next((s for s in skills if s["name"] == main and not s["disabled"]), None)
-        if info is None:
+        named = [s for s in skills if s["name"] == main and not s["disabled"]]
+        if not named:
             return None
         listing = self.build.call("groups")
         main_index = listing["mainSocketGroup"]
+        # (MECHC85: as the main skill, the main group's copy first, MECHB89's main_row; else the first by name)
+        info = next((s for s in named if as_main and s.get("group") == main_index), named[0])
         builder = None
         for group in sorted(listing["groups"], key=lambda g: g["index"] != main_index) if not as_main else ():
             if not group.get("enabled", True) or not (group["index"] == main_index or group.get("fullDPS")):
@@ -12055,9 +12058,11 @@ class Assumptions:
 
         if main not in THROW_CHARGES:
             return None
-        info = next((s for s in skills if s["name"] == main and not s["disabled"]), None)
-        if info is None:
+        named = [s for s in skills if s["name"] == main and not s["disabled"]]
+        if not named:
             return None
+        index = (self.build.main_group() or {}).get("index") if len(named) > 1 else None
+        info = next((s for s in named if s.get("group") == index), named[0])  # (MECHC85: the main group's copy first)
         gain = Charges.of(self.build)
         slot = next(k for k, v in FLASK_SLOTS.items() if v == THROW_POOL)
         raw = self.build.equipped[slot].raw if self.build.equipped.get(slot) is not None else None
