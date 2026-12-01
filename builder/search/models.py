@@ -9766,9 +9766,32 @@ def frost_bomb_groups(skills: list[Skill]) -> set[int]:
 UHTRED_WINDOW = 8.0  # seconds: the stat's own "in the last 8 seconds"
 
 
+# (RAMP4, the manager's ruling 3, 1 Dec: an OVERCOUNT on short fights RAMP3 found) the steady share min(1, 8 s / its
+# cooldown) held each other skill as used within 8 s from the fight's first second, while family 10 (fight_ramp
+# press_fight_factor) opens the real fight with a damage cooldown READY and unused until one use time in: both can't
+# hold for the same skill. Now the real fight reads family 10's own timeline (stats["_fight"]: Assumptions puts the
+# press model's fight context there; fight_ramp.cooldown_recent_share): each other skill counts from its first use
+# (0 for a buff cast during the arrival gap; its use time for a ready one), over the fight's time for the main skill,
+# or at the supported skill's own uses for a side one (the player presses the others before its first use: the play
+# that feeds the line). Without a fight read (family 10 off, no fight length, the play guide's steady row): the steady
+# share above, the sustained reading.
 def cooldown_skills_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
+    from builder.search import fight_ramp  # noqa: PLC0415
+
     others: dict[str, float] = {}
+    steady: dict[str, float] = {}
     triggered = set()
+    fight = stats.get("_fight") if isinstance(stats.get("_fight"), dict) else None
+    at = None
+    if fight and float(fight.get("seconds") or 0.0) > 0 and not (main is not None and skill.name == main.name):
+        own = (fight.get("first") or {}).get(skill.name)  # (a side skill: its own uses in the real fight)
+        every_s = (number(skill.cooldown) / (skill.cooldown_recovery or 1.0)) if skill.cooldown else 0.0
+        first_s, every_s = (float(own[0]), float(own[1])) if own else (float(skill.cast_time or 0.0), every_s)
+        seconds = float(fight["seconds"])
+        if every_s > 0:  # (a side skill without a cooldown: its uses spread over the fight, the time mean)
+            at = ([first_s + k * every_s for k in range(int((seconds - first_s) / every_s) + 1)]
+                  if first_s < seconds else [first_s])
+    real_how = []
     for s in stats.get("_skills") or ():
         if s.name == skill.name or not s.cooldown or number(s.cooldown) <= 0:
             continue
@@ -9776,11 +9799,23 @@ def cooldown_skills_share(skill: Skill, stats: dict, main: Skill | None = None, 
             triggered.add(s.name)
             continue
         every = number(s.cooldown) / (s.cooldown_recovery or 1.0)
-        others[s.name] = max(others.get(s.name, 0.0), min(1.0, UHTRED_WINDOW / every))
+        share = min(1.0, UHTRED_WINDOW / every)
+        steady[s.name] = max(steady.get(s.name, 0.0), share)
+        real = fight_ramp.cooldown_recent_share(fight, s.name, every, UHTRED_WINDOW, at)
+        if real is not None:
+            share = real[0]
+            real_how.append(f"{s.name}: {real[1]}")
+        others[s.name] = max(others.get(s.name, 0.0), share)
     count = 1 + sum(others.values())
+    held = 1 + sum(steady.values())
+    if fight is not None and abs(count - held) > 1e-6:
+        fight["moved"] = True  # (fight_ramp.steady_rows: the play guide's steady row recalculates)
     parts = [f"{n} {v:.0%}" for n, v in sorted(others.items())]
     why = (f"{count:.2f} different Skills with a Cooldown used in the last {UHTRED_WINDOW:g} s: {skill.name} itself"
-           + (f", and {', '.join(parts)} of the time (each used on cooldown, LOW)" if parts else ", and no other")
+           + (f", and {', '.join(parts)} of the " + ("real fight, on the press model's timeline" if real_how else "time")
+              + " (each used on cooldown, LOW)" if parts else ", and no other")
+           + (f" ({'; '.join(real_how)}; held steady from the first second: {held:.2f}, the sustained row)"
+              if real_how else "")
            + (f"; triggered ones not counted (UNVERIFIED): {', '.join(sorted(triggered))}" if triggered else ""))
     play = (f"Use your other Cooldown skills on cooldown: each one used in the last {UHTRED_WINDOW:g} s adds to "
             f"{skill.name}'s damage. Without them: x1 of the bonus (the skill itself); with them: x{count:.2f}.")

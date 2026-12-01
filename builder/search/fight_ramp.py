@@ -618,7 +618,8 @@ def steady_rows(search, headline: float) -> list[dict]:
     values = dict(getattr(conditions, "steady_values", None) or {})
     uses_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
         "the real fight: the main skill's uses")
-    presses = bool(getattr(getattr(search, "build", None), "press_fight_moved", False))  # (RAMP3, family 10)
+    presses = bool(getattr(getattr(search, "build", None), "press_fight_moved", False)  # (RAMP3, family 10)
+                   or ((getattr(getattr(search, "build", None), "press_fight_ctx", None) or {}).get("moved")))  # (RAMP4)
     cries_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
         "the real fight: warcries ready at the start")  # (RAMP3, family 11: WARCRY_KEY)
     if headline <= 0 or not (boxes or values or uses_on or presses or cries_on):
@@ -1293,7 +1294,19 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
             d = number(r.get("duration"))
         if d > 0:
             delay[r["index"]] = d
-    return {"seconds": seconds, "precast": precast, "gap": gap, "gap_how": gap_how, "how": how, "delay": delay}
+    # (RAMP4, ruling 3) every row with a cooldown gets a first use on the same rule (press_fight_factor refines a pressed
+    # one with its press use time): 0 where it needs no target and the gap holds its cast (cast during the arrival gap),
+    # else its cast time (castRate; castTime), then one each cooldown: the 'used Recently' readers' timeline
+    first = {}
+    for r in rates:
+        cooldown = number(r.get("cooldown"))
+        if cooldown <= 0 or not r.get("name") or r.get("triggered"):
+            continue
+        cast = 1.0 / number(r.get("castRate")) if number(r.get("castRate")) > 0 else number(r.get("castTime"))
+        pre = ctx is not None and precast_ok(skill_types_of(ctx, str(r.get("name"))), str(r.get("name"))) and gap >= cast
+        first[str(r["name"])] = (0.0 if pre else max(cast, 0.0), cooldown)
+    return {"seconds": seconds, "precast": precast, "gap": gap, "gap_how": gap_how, "how": how, "delay": delay,
+            "first": first}
 
 
 def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> tuple[float, float, str]:
@@ -1304,6 +1317,7 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
     seconds = float(fight.get("seconds") or 0.0)
     if seconds <= 0 or real <= 0:
         return 1.0, 1.0, ""
+    record_first_use(rate, real, action, fight)  # (RAMP4: the 'used Recently' readers read the same timeline)
     if rate.get("index") in (fight.get("precast") or ()) and float(fight.get("gap") or 0.0) >= action:
         period = 1.0 / real
         k = max(0.0, seconds - period) / seconds
@@ -1329,6 +1343,55 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
                               f"s) where the steady rate gives {real * seconds:.2f} (x{k:.3f} on its uses; its time "
                               f"{casts:.2f} casts; spent just before the fight, the steady rate, a row)")
     return 1.0, 1.0, ""
+
+
+def record_first_use(rate: dict, real: float, action: float, fight: dict) -> None:
+    """(RAMP4, the manager's ruling 3) fight["first"][name] = (seconds into the real fight of its first use, seconds
+    between its uses) for a pressed row with a cooldown: 0 for a buff cast during the arrival gap (family 10's pre-cast:
+    its use is just before the fight), else its use time (ready at the start, its first use one use time in), then one
+    each 1 / `real`. The 'used Recently' readers (cooldown_recent_share) read this, so no reader counts a use family 10
+    hasn't made yet."""
+    from builder.search.objective import number
+
+    if number(rate.get("cooldown")) <= 0 or real <= 0 or not rate.get("name"):
+        return
+    pre = rate.get("index") in (fight.get("precast") or ()) and float(fight.get("gap") or 0.0) >= action
+    fight.setdefault("first", {})[str(rate["name"])] = (0.0 if pre else max(action, 0.0), 1.0 / real)
+
+
+def cooldown_recent_share(fight: dict | None, name: str, every: float, window: float,
+                          at: list[float] | None = None) -> tuple[float, str] | None:
+    """(RAMP4, the manager's ruling 3: AUDIT45 A45-40's interaction RAMP3 found) the share of the real fight in which a
+    cooldown skill `name` (used every `every` s) has been used within `window` s, on family 10's timeline (its first
+    use from fight["first"]: press_fight's rule for every row with a cooldown, refined by press_fight_factor for a
+    pressed one; a skill no row reads: first use at 0, the upper reading, said), as a mean over the fight's time, or over the moments `at` (another skill's uses, the
+    supported skill's own: covered at t when its last use at or before t is within `window`; `at[0]` is the supported
+    skill's first use, and the player opens with the other cooldown skills before it (the play that feeds the line), so
+    every other skill whose first use lands inside the fight counts there). None without a fight read (family 10 off,
+    no fight length, or the steady row's hold: the steady share)."""
+    if not fight or every <= 0 or window <= 0:
+        return None
+    seconds = float(fight.get("seconds") or 0.0)
+    if seconds <= 0:
+        return None
+    known = (fight.get("first") or {}).get(name)
+    first = float(known[0]) if known else 0.0  # (a skill no row reads: used at the start, the upper reading, said)
+    if at is None:
+        share = periodic_cover_mean(1.0 / every, window, seconds, first)
+        return share, (f"first used {first:.2f} s into the real fight ({seconds:.2f} s), then each {every:.2f} s: "
+                       f"within {window:g} s of a use {share:.0%} of it" + ("" if known else " (no use row read: taken "
+                                                                             "as used at the start, the upper reading)"))
+    if not at:
+        return 0.0, "no use of the supported skill in the real fight"
+    hits = 0.0
+    for k, t in enumerate(at):
+        if k == 0:
+            hits += 1.0 if first < seconds else 0.0  # (opened with before the supported skill's first use)
+        elif t >= first:
+            hits += 1.0 if (t - first) % every <= window + 1e-9 else 0.0  # (its last use within the window)
+    share = hits / len(at)
+    return share, (f"first used {first:.2f} s into the real fight ({seconds:.2f} s), then each {every:.2f} s: within "
+                   f"{window:g} s at {share:.0%} of the supported skill's {len(at)} use(s) (pressed before its first)")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

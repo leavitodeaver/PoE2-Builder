@@ -5117,7 +5117,8 @@ class Assumptions:
                       models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),
                       models.BURGEON_LEVELS: burgeon_levels(build, found),
                       models.VOLT_WALK: volt_walk(build, found, main),  # (GEM55: walking while using the main skill)
-                      models.PRESS_CHOICES_KEY: models.press_choices(build)}  # (GEM55: Retreat's melee presses)
+                      models.PRESS_CHOICES_KEY: models.press_choices(build),  # (GEM55: Retreat's melee presses)
+                      "_fight": getattr(build, "press_fight_ctx", None)}  # (RAMP4: cooldown_skills_share's real fight)
         stat_mods, stat_notes = models.gem_stat_model(found, set(build.ctx.request.forbid_ledger_entries), stat_stats, main,
                                                       self.mods, build.call("getConfig")["input"], side_groups,
                                                       [e["text"] for e in source_lines],  # (GEM11: Salvo's Seal lines)
@@ -8113,6 +8114,7 @@ class Assumptions:
         build.objective.whole_scales, build.objective.cull_scale = {}, 1.0
         build.orb_presses = {}  # (MECHB29, for MECH-C's orb_remnants: {skill: (Orbs a second, how)}, set below)
         build.press_fight_moved = False  # (RAMP3, fight_ramp family 10: set below where a press's real-fight rate moved)
+        build.press_fight_ctx = None  # (RAMP4: family 10's fight context, its first uses, for the 'used Recently' readers)
         build.orb_bolts = None  # (MECHC44: a side Orb's bolts a second for the on-hit charge lines, set below)
         build.orb_bolt_groups = {}  # (MECHB58: {group: its bolts a second}, models.side_orb_hits)
         build.press_actives = {}  # (MECHB87: {group: the active skill rated below}, rated_rows)
@@ -8216,6 +8218,7 @@ class Assumptions:
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight)
         build.press_fight_moved = bool(fight and fight.get("moved"))  # (RAMP3: fight_ramp.steady_rows' press row)
+        build.press_fight_ctx = fight  # (RAMP4, ruling 3: models.cooldown_skills_share / own_reload_share read it)
         side = {g["index"] for g in groups["groups"] if g["index"] in pressed and g["index"] != main
                 and any(x["enabled"] and not x["support"] and x["name"] == models.UNTETHER for x in g["gems"])}
         if side:  # (MECHB35: a side Untether also fills from the other pressed skills, at their pressed rates: one more pass)
@@ -14201,8 +14204,18 @@ class Assumptions:
         cooldown = number(row.get("cooldown"))
         if cooldown <= 0:
             return 0.0, ""
-        return min(1.0, models.RECENTLY / cooldown), (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, "
-                                                      f"{models.RECENTLY:g} s after each")
+        # (RAMP4, the manager's ruling 3: on family 10's timeline in the real fight, from its first use: cast during the
+        # arrival gap if it needs no target, else ready and used one use time in; fight_ramp.cooldown_recent_share)
+        from builder.search import fight_ramp  # noqa: PLC0415
+
+        real = fight_ramp.cooldown_recent_share(getattr(self.build, "press_fight_ctx", None), models.EMERGENCY_RELOAD,
+                                                cooldown, models.RECENTLY)
+        steady = min(1.0, models.RECENTLY / cooldown)
+        if real is not None and abs(real[0] - steady) > 1e-6:
+            self.build.press_fight_ctx["moved"] = True  # (fight_ramp.steady_rows: the steady row recalculates)
+            return real[0], (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, {models.RECENTLY:g} s after "
+                             f"each: {real[1]} (held steady: {steady:.0%}, the sustained row)")
+        return steady, (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, {models.RECENTLY:g} s after each")
 
     def own_reload_refill(self, found: list, main, stats: dict) -> tuple[float, float, float, str] | None:
         """(GEM39, R57-4 MEDIUM; models.hailstorm_rounds_model's `refill`) Emergency Reload refilling the main skill's
