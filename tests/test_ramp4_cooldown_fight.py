@@ -7,8 +7,11 @@ from builder.search import conditions, fight_ramp
 
 
 def test_ready_uses_is_family_10s_formula():
-    assert fight_ramp.ready_uses(0.5, 1 / 6.17, 7.34) == pytest.approx(1 + 6.84 / 6.17)
-    assert fight_ramp.ready_uses(2.0, 0.1, 1.0) == pytest.approx(0.5)  # (a fight shorter than its first use: a part)
+    assert fight_ramp.ready_uses(0.5, 1 / 6.17, 7.34) == 2.0  # (whole uses landed: the manager, 1 Dec 07:37)
+    assert fight_ramp.ready_uses(0.5, 1 / 6.17, 6.0) == 1.0  # (the second would land at 6.67 s, after the kill)
+    assert fight_ramp.ready_uses(0.5, 1 / 6.17, 6.0, whole=False) == pytest.approx(1 + 5.5 / 6.17)  # (the row)
+    assert fight_ramp.ready_uses(2.0, 0.1, 1.0) == 0.0  # (a fight shorter than its first use: none lands)
+    assert fight_ramp.ready_uses(2.0, 0.1, 1.0, whole=False) == pytest.approx(0.5)
     assert fight_ramp.ready_uses(0.0, 0.1, 10.0) == pytest.approx(2.0)
     assert fight_ramp.ready_uses(1.0, 0.1, 0.0) == 0.0
 
@@ -30,11 +33,11 @@ def test_cooldown_branch_only_inside_a_counting_reader():
         assert conditions.skill_use_rate(row)[0] == pytest.approx(steady)  # (not counting: a window reader's steady)
         with fight_ramp.counting_uses():
             each, why, _ = conditions.skill_use_rate(row)
-        assert each * 7.34 == pytest.approx(1 + 6.84 / 6.17)  # (~2.1 uses, not 1.19: b13's Infernal Cry)
+        assert each * 7.34 == pytest.approx(2.0)  # (2 whole uses, not 1.19: b13's Infernal Cry)
         assert "ready at the start" in why and fight_ramp._USE_FIGHT.get()["moved"]
         with fight_ramp.counting_uses(1.5):  # (it needs a state first: its first use 2.0 s in)
             later = conditions.skill_use_rate(row)[0]
-        assert later * 7.34 == pytest.approx(1 + 5.34 / 6.17)
+        assert later * 7.34 == pytest.approx(1.0)  # (the second would land at 8.17 s)
         assert conditions.skill_use_rate({**row, "triggered": True})[0] == pytest.approx(steady)  # (triggered: steady)
         assert conditions.skill_use_rate({"duration": 4.0, "speed": 1.0}, {})[0] == conditions.skill_use_rate(
             {"duration": 4.0, "speed": 1.0}, {})[0]  # (other branches untouched)
@@ -78,10 +81,10 @@ def test_the_speed_ceiling_doesnt_clip_the_real_fight_back_to_steady():
             each, *_ = conditions.skill_use_rate(row)
     finally:
         fight_ramp._USE_FIGHT.reset(token)
-    assert each * 8.06 == pytest.approx(1 + (8.06 - 0.74) / 8.02)  # (1.91 uses, not 1.01)
+    assert each * 8.06 == pytest.approx(1.0)  # (the second lands at 8.76 s, after the kill: 1)
     assert each <= 1 / 0.74  # (never faster than one use's own rate)
 
 
-def test_family_12_is_off_by_default_pending_the_ruling():
-    import importlib, os
-    assert os.environ.get("POE2_FIGHT_COOLDOWN") is not None or fight_ramp.COOLDOWN_ON is False
+def test_family_12_is_on_by_default_with_whole_uses():
+    import os
+    assert os.environ.get("POE2_FIGHT_COOLDOWN") is not None or fight_ramp.COOLDOWN_ON is True

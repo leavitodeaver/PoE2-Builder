@@ -429,10 +429,11 @@ def test_press_fight_factor_a_ready_cooldown_opens_the_fight_both_ways():
     uses, time, words = fr.press_fight_factor(bomb, 0.25, 0.5, fight)
     # first use lands at 0.5 s, then 0.25/s: 1.125 uses in a 1 s fight where the steady rate gives 0.25 (its time
     # follows its uses: no other factor)
-    assert uses == pytest.approx(4.5) and time == 1.0 and "ready at the fight's start" in words
+    # (RAMP4, whole uses since the manager's 1 Dec 07:37 ruling: 1 use lands by 1 s, its time 1.125 casts)
+    assert uses == pytest.approx(4.0) and time == pytest.approx(1.125) and "ready at the fight's start" in words
     assert fight["moved"]
-    # a fight shorter than the use time: the use partly counted (the expectation line)
-    assert fr.press_fight_factor(bomb, 0.25, 0.5, {"seconds": 0.25})[0] == pytest.approx(0.5 / (0.25 * 0.25))
+    # a fight shorter than the use time: no use lands (RAMP4, whole uses: the manager, 1 Dec 07:37)
+    assert fr.press_fight_factor(bomb, 0.25, 0.5, {"seconds": 0.25})[0] == pytest.approx(0.0, abs=1e-6)
     # a long fight converges to the steady rate
     long_k = fr.press_fight_factor(bomb, 0.25, 0.5, {"seconds": 4000.0})[0]
     assert long_k == pytest.approx(1.0, abs=2e-3)
@@ -460,7 +461,7 @@ def test_press_model_reads_the_fight():
     real, notes = models.press_model(rates, 1, {2, 3}, fight={"seconds": 2.0, "precast": {3}, "gap": 2.0,
                                                               "gap_how": "x"})
     # Bomb: 1 + (2 - 0.5) x 0.25 = 1.375 uses in 2 s (x2.75); Debuff cast before the fight: no time (2 s < 8 s)
-    assert real["Bomb"] == pytest.approx(steady["Bomb"] * 2.75)
+    assert real["Bomb"] == pytest.approx(steady["Bomb"] * 2.0)  # (RAMP4: 1 whole use lands by 2 s, x2.0)
     assert real["Debuff"] == pytest.approx(steady["Debuff"])
     assert real["Main"] == pytest.approx(1 - 0.25 * 2.75 * 0.5)
     assert any("ready at the fight's start" in n["basis"] for n in notes)
@@ -553,7 +554,8 @@ def test_press_fight_factor_a_fuse_delays_the_damage_not_the_cast():
     fight = {"seconds": 1.0, "precast": set(), "gap": 2.0, "delay": {2: 1.0}}
     uses, time, words = fr.press_fight_factor(bomb, 0.25, 0.5, fight)
     # lands at 1.5 s: 1 / 1.5 of a use by 1 s (x2.67 on uses); casts 1.125 (time per landed use 1.125 / 0.667)
-    assert uses == pytest.approx((1.0 / 1.5) / 0.25) and time == pytest.approx(1.125 / (1.0 / 1.5))
+    # (RAMP4, whole uses: none lands by 1 s, so ~0 uses; its 1.125 casts' time still counts)
+    assert uses == pytest.approx(0.0, abs=1e-6) and uses * 0.25 * time == pytest.approx(1.125)
     assert "fuse" in words
 
 

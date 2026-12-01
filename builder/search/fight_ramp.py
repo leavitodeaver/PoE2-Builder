@@ -1371,8 +1371,10 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
     if cooldown > 0 and action > 0 and real >= repeats / cooldown * (1 - 1e-6) and real * action < 1.0:
         fuse = float((fight.get("delay") or {}).get(rate.get("index"), 0.0))
         land = action + fuse
-        n = ready_uses(land, real, seconds)  # (uses landed: its damage)
-        casts = ready_uses(action, real, seconds)  # (its time)
+        n = ready_uses(land, real, seconds)  # (uses landed by the kill, whole: its damage)
+        part = ready_uses(land, real, seconds, whole=False)  # (the partial count: a row in the words)
+        casts = ready_uses(action, real, seconds, whole=False)  # (its time: casting runs on through an unfinished cast)
+        n = max(n, 1e-9)  # (none landed: ~0 uses, and its time still counts, casts x its use time)
         k = n / (real * seconds)
         if abs(k - 1.0) < 1e-6 and abs(casts - n) < 1e-9:
             return 1.0, 1.0, ""
@@ -1381,7 +1383,8 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
                               + (f" (a {fuse:.2f} s fuse / detonation)" if fuse > 0 else "")
                               + f", then one each {1.0 / real:.2f} s: {n:.2f} uses land in the real fight ({seconds:.2f} "
                               f"s) where the steady rate gives {real * seconds:.2f} (x{k:.3f} on its uses; its time "
-                              f"{casts:.2f} casts; spent just before the fight, the steady rate, a row)")
+                              f"{casts:.2f} casts; counting a part of the next use: {part:.2f}, a row; spent just before the fight, the "
+                              f"steady rate, a row)")
     return 1.0, 1.0, ""
 
 
@@ -1434,14 +1437,20 @@ def cooldown_recent_share(fight: dict | None, name: str, every: float, window: f
                    f"{window:g} s at {share:.0%} of the supported skill's {len(at)} use(s) (pressed before its first)")
 
 
-def ready_uses(first: float, rate: float, seconds: float) -> float:
-    """Uses of a skill READY at the fight's start in `seconds`: its first at `first`, then `rate` a second; on a fight
-    shorter than its first, the part of that use (family 10's and family 12's one formula: n(L))."""
+def ready_uses(first: float, rate: float, seconds: float, whole: bool = True) -> float:
+    """Uses of a skill READY at the fight's start in `seconds`: its first at `first`, then `rate` a second. WHOLE (the
+    manager's ruling, 1 Dec 07:37: a use that lands after the kill doesn't happen; family 6 counts the main skill in whole
+    uses): the uses that LAND by the fight's end, 1 + floor((L - first) x rate), 0 before the first lands. `whole` False:
+    the partial count (a part of the next use; the time spent casting, which runs on through an unfinished cast, and
+    the row in the words). One formula for families 10 and 12."""
     if seconds <= 0:
         return 0.0
-    if first > 0 and seconds < first:
-        return seconds / first
-    return 1.0 + (seconds - max(first, 0.0)) * max(rate, 0.0)
+    first = max(first, 0.0)
+    if seconds < first:
+        return 0.0 if whole else seconds / first
+    if not whole:
+        return 1.0 + (seconds - first) * max(rate, 0.0)
+    return 1.0 + math.floor((seconds - first) * max(rate, 0.0) + 1e-9)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1476,11 +1485,10 @@ def ready_uses(first: float, rate: float, seconds: float) -> float:
 # ready skills aren't sequenced (each at its own cast time, as family 10); every other skill_use_rate reader keeps the
 # steady rate (an UNDERCOUNT left where it counts uses: to be opted in reader by reader, each checked for a state it
 # needs first); readers that don't call skill_use_rate (Assumptions.empowered_uses: use_ceiling; GROUP_SHARES' _press) keep theirs.
-# (RAMP4, 1 Dec 07:20: OFF BY DEFAULT pending the manager's ruling: ready_uses counts a PART of the next use on a fight
-# that ends between two uses (1 + (L - first) / cooldown), and on b13 (4.62 s) that read 1.6 Infernal Cries where the
-# second lands at 7.06 s, after the kill: its Earthshatter explosions x2.1, the headline +51% (POE2T4568). POE2_FIGHT_
-# COOLDOWN=1 turns it on.)
-COOLDOWN_ON = os.environ.get("POE2_FIGHT_COOLDOWN", "0") == "1"
+# (RAMP4: off 07:20-07:37 because ready_uses counted a PART of the next use (b13 +51%, POE2T4568); the manager's
+# ruling 1 Dec 07:37: WHOLE uses landed by the kill, for families 10 and 12, the partial count a row in the words;
+# ON again. POE2_FIGHT_COOLDOWN=0: off.)
+COOLDOWN_ON = os.environ.get("POE2_FIGHT_COOLDOWN", "1") != "0"  # (ON again with whole uses: the manager, 1 Dec 07:37)
 _USE_FIGHT: contextvars.ContextVar = contextvars.ContextVar("ramp_use_fight", default=None)
 _USE_WAIT: contextvars.ContextVar = contextvars.ContextVar("ramp_use_wait", default=None)  # (None: not counting)
 
@@ -1556,7 +1564,8 @@ def cooldown_fight_rate(row: dict, each: float, cooldown: float) -> tuple[float,
     cast = 1.0 / cast_rate if cast_rate > 0 else number(row.get("castTime"))
     wait = float(wait)
     first = max(cast, 0.0) + wait
-    n = ready_uses(first, 1.0 / cooldown, seconds)
+    n = ready_uses(first, 1.0 / cooldown, seconds)  # (whole uses landed by the kill)
+    part = ready_uses(first, 1.0 / cooldown, seconds, whole=False)
     k = n / (seconds / cooldown)
     if abs(k - 1.0) < 1e-6:
         return each, ""
@@ -1564,7 +1573,7 @@ def cooldown_fight_rate(row: dict, each: float, cooldown: float) -> tuple[float,
     return each * k, (f"; in the real fight ({seconds:.2f} s) ready at the start (saved for the boss): its first use "
                       f"{first:.2f} s in" + (f" (after {wait:.2f} s for what it needs first)" if wait > 0 else "")
                       + f", then one each {cooldown:.2f} s: {n:.2f} uses where the steady rate gives "
-                      f"{seconds / cooldown:.2f} (x{k:.3f}; steady, a row)")
+                      f"{seconds / cooldown:.2f} (x{k:.3f}; counting a part of the next use: {part:.2f}, a row; steady, a row)")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
