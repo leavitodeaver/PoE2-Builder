@@ -551,7 +551,9 @@ def steady_rows(search, headline: float) -> list[dict]:
     conditions = getattr(search, "conditions", None)
     boxes = dict(getattr(conditions, "steady_uptimes", None) or {})
     values = dict(getattr(conditions, "steady_values", None) or {})
-    if headline <= 0 or not (boxes or values):
+    uses_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
+        "the real fight: the main skill's uses")
+    if headline <= 0 or not (boxes or values or uses_on):
         return []
     ratios = {r["var"]: r["ratio"] for r in getattr(search, "uptime_rows", []) or []}
     scale, named = 1.0, []
@@ -590,6 +592,16 @@ def steady_rows(search, headline: float) -> list[dict]:
                               + "; ".join(named)),
                      "dps_with": held_dps, "dps_without": headline,
                      "change": (held_dps - headline) / headline, "confidence": "modelled"})
+    uses = (getattr(getattr(search.build, "objective", None), "whole_scales", None) or {}).get(USES_KEY)
+    if uses and abs(uses - 1.0) >= 0.005:  # (RAMP2, family 6: the steady rate from the first second, a row)
+        rows.append({"var": "fight:uses", "label": "The main skill's damage as a steady rate from the first second "
+                                                   "(not in whole uses)*",
+                     "kind": "fight", "counted": False,
+                     "play": (f"{headline / uses:,.0f} DPS at the steady rate; the headline ({headline:,.0f}) counts "
+                              f"the real fight in whole uses: the first use's wait, the last use's overkill, a cooldown "
+                              f"skill's stored uses at the start ({how or 'the real fight'})"),
+                     "dps_with": headline / uses, "dps_without": headline, "change": 1.0 / uses - 1.0,
+                     "confidence": "MEDIUM"})
     if staged_dps is not None and abs(staged_dps - headline) >= 0.005 * headline:
         # (RAMP2, the manager's ruling 1, 30 Nov: walk-in plays count in the headline; this is its 'without it' row)
         rows.append({"var": "fight:sigil_walk_in", "label": "Sigil of Power placed and fed during the walk-in*",
@@ -732,3 +744,161 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
     end = raw if not forever else at(seconds)
     mean = (built * horizon + end * max(seconds - horizon, 0.0)) / seconds
     return (steady * mean / raw if raw > 0 else 0.0), steady
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 6 (RAMP2; the manager's ruling 3, 30 Nov ~20:45, "DISCRETE FIRST USES are yours"; AUDIT47 A47-2): the main
+# skill's damage over the real fight from its DISCRETE uses. PoB's DPS is a rate; a real fight is a count of uses:
+# - the first use lands only after one use's time (its cast / attack / trigger interval: 1 / its Speed), plus a fuse
+#   where it has one (PoB's DetonationTime: grenades), so on a 0.6 s fight a skill at 7.6 uses a second has dealt 4.6 of
+#   the 4.8 uses a steady rate would credit;
+# - the kill lands on a WHOLE use: with the boss's pool at an unknown point inside a use's damage, the fight ends on
+#   average half a use later than the rate says ((N + 0.5) / speed, not N / speed: the expected reading over that point,
+#   MEDIUM);
+# - a COOLDOWN-BOUND main (PoB's Speed at its cooldown cap) opens with EVERY stored use ready (A47-2; the player saves
+#   them for the boss, the manager's ruling 1 and A45-40's 'ready at t = 0'), fired one use time apart, then one per
+#   cooldown as they refill (refills start at the first use);
+# - damage over time from the main skill (PoB's CombinedDPS less its hit TotalDPS): Poison stacks build over its
+#   duration from the first use (PoisonDPS x min(1, t / PoisonDuration)); Ignite, Bleed and the skill's own DoT are at
+#   their steady size from the first use (the lower correction: PoB's Ignite / Bleed is the strongest single instance);
+# - everything else in the headline (side skills, minions besides a minion main, Full DPS's other entries) deals its
+#   damage at its rate from the first moment (its own uses' granularity not counted: the upper reading).
+# The kill time T solves damage(T) = the boss's pool; the headline is pool / T, so the whole build's DPS takes x
+# (pool / X) / T (X: the steady headline), in Objective.whole_scales[USES_KEY]; the steady rate a play-guide row.
+# Caveats checked (what changes when uses land; checked: PoB CalcOffence 1686-1696 StoredUses = storedUses +
+# AdditionalCooldownUses, which SkillStatMap fills from base_added_cooldown_count, support_added_cooldown_count_if_not_
+# instant, base_limit_+ and ModParser's "+N Cooldown Uses"; game 26650308 Stats ids with cooldown_count /
+# number_of_cooldown_uses): read from the build: the main's Speed (cast / attack / trigger speed, the cooldown cap),
+# Cooldown, StoredUses, CastRate (the use time when capped), DetonationTime (Short / Long Fuse in it), Repeats in PoB's
+# per-use damage, the press model's busy share (fewer main uses), its hit / DoT split and PoisonDuration. GAPS: Second
+# Wind's support_double / triple_number_of_cooldown_uses (PoB maps neither: StoredUses misses them, an UNDERCOUNT for
+# those 2 groups, labelled); Seals gained on the walk-in (Unleash / Salvo full at the start: A47-2's second half, not
+# yet); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
+# projectile travel time (not read); a channel's ticks taken as its uses; a MINION main is skipped (each minion's Speed
+# times their count is its use rate, not read here: the steady rate kept, the upper reading); in Full DPS scoring the
+# main's own press_scales cut isn't taken off its Speed (fewer, larger uses: the loss read a little small).
+USES_KEY = "the real fight: the main skill's uses"
+USES_FIELDS = ("Speed", "Cooldown", "StoredUses", "CastRate", "DetonationTime", "CombinedDPS", "TotalDPS", "PoisonDPS",
+               "PoisonDuration")
+
+
+def use_times(n: int, speed: float, cooldown: float = 0.0, stored: float = 0.0, use_time: float = 0.0,
+              fuse: float = 0.0) -> list[float]:
+    """The moments the first `n` uses LAND: every 1 / speed from the first (at 1 / speed); a cooldown-bound skill's
+    `stored` uses one `use_time` apart, then one each `cooldown` from the first use (refills); + `fuse`."""
+    if n <= 0 or speed <= 0:
+        return []
+    if cooldown > 0 and stored >= 1:
+        c = use_time if use_time > 0 else 1.0 / speed
+        out, last = [], 0.0
+        for k in range(1, n + 1):
+            ready = c + (k - int(stored)) * cooldown if k > stored else 0.0
+            last = max(last + c, ready)
+            out.append(last + fuse)
+        return out
+    return [k / speed + fuse for k in range(1, n + 1)]
+
+
+def _landed(times: list[float], t: float) -> float:
+    """Uses landed by t on the line through (0, 0) and each (times[k], k + 1), less half a use (the expected point the
+    pool falls inside a use), at least 0."""
+    if t <= 0 or not times:
+        return 0.0
+    prev_t, prev_k = 0.0, 0.0
+    for k, when in enumerate(times, start=1):
+        if t <= when:
+            span = when - prev_t
+            line = prev_k + (t - prev_t) / span if span > 0 else float(k)
+            return max(0.0, line - 0.5)
+        prev_t, prev_k = when, float(k)
+    if len(times) >= 2:  # (past the listed uses: the last spacing goes on)
+        last = times[-1] - times[-2]
+        return max(0.0, len(times) + (t - times[-1]) / last - 0.5) if last > 0 else float(len(times))
+    return float(len(times))
+
+
+def uses_kill_time(pool: float, per_use: float, times: list[float], dot: float, poison: float, poison_for: float,
+                   other: float, cap: float = 1800.0) -> float:
+    """The real fight's length: per_use x uses landed (_landed) + the main's DoT (`dot` a second from the first use,
+    `poison` built over `poison_for` s from it) + `other` a second from the start reaches `pool`."""
+    first = times[0] if times else 0.0
+
+    def done(t: float) -> float:
+        on = max(0.0, t - first)
+        poisoned = poison * (on - on * on / (2 * poison_for) if on < poison_for else on - poison_for / 2) \
+            if poison_for > 0 else poison * on
+        return per_use * _landed(times, t) + dot * on + poisoned + other * t
+
+    lo, hi = 0.0, 1.0
+    while done(hi) < pool and hi < cap:
+        lo, hi = hi, min(hi * 2.0, cap)
+    if done(hi) < pool:
+        return cap
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if done(mid) < pool else (lo, mid)
+    return hi
+
+
+def main_uses_scale(build) -> list[dict]:
+    """(Assumptions.wanted, after rate_presses) Objective.whole_scales[USES_KEY] = the real fight's DPS over the steady
+    headline from the main skill's discrete uses (family 6's note); notes. Off (POE2_FIGHT_RAMP=0) or nothing to read:
+    no scale."""
+    from builder.search import conditions as conditions_mod
+    from builder.search.objective import main_dps, number
+
+    objective = getattr(build, "objective", None)
+    if not ON or objective is None or getattr(objective, "whole_scales", None) is None:
+        return []
+    objective.whole_scales.pop(USES_KEY, None)
+    try:
+        steady = float(objective.dps(build.stats))
+    except Exception:  # (a test double's partial objective)
+        return []
+    name = boss_name(build)
+    pool = conditions_mod.boss_pool(name)
+    if steady <= 0 or pool <= 0:
+        return []
+    fields = [*USES_FIELDS, *(f"Minion.{f}" for f in USES_FIELDS)]
+    st = build.call("stats", fields=fields)["stats"] if hasattr(build, "call") else {}
+    st = st or {}
+    if number(st.get("Minion.CombinedDPS")) > number(st.get("CombinedDPS")):
+        return []  # (a minion main: its uses are each minion's times their count, not read here: a gap, the upper reading)
+    get = lambda f: number(st.get(f))  # noqa: E731
+    busy = objective.busy() if hasattr(objective, "busy") else 0.0
+    speed = get("Speed") * (1.0 - busy)
+    combined = get("CombinedDPS")
+    scale = (objective.life_factor * objective.uptime_factor * objective.whole()) if hasattr(objective, "whole") else 1.0
+    main = main_dps(build.stats) * (1.0 - busy) * scale
+    if speed <= 0 or combined <= 0 or main <= 0:
+        return []
+    share = min(main / steady, 1.0)
+    hit_share = min(max(get("TotalDPS") / combined, 0.0), 1.0)
+    poison_share = min(max(get("PoisonDPS") / combined, 0.0), 1.0 - hit_share)
+    per_use = steady * share * hit_share / speed
+    cooldown, stored = get("Cooldown"), get("StoredUses")
+    capped = cooldown > 0 and get("Speed") >= (1.0 / cooldown) * (1 - 1e-6)
+    use_time = 1.0 / get("CastRate") if get("CastRate") > 0 else 0.0
+    fuse = get("DetonationTime")
+    n = int(min(pool / per_use, 4000.0)) + 2 if per_use > 0 else 1
+    times = use_times(n, speed, cooldown if capped else 0.0, stored if capped else 0.0, use_time, fuse)
+    T = uses_kill_time(pool, per_use, times, steady * share * (1.0 - hit_share - poison_share),
+                       steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share))
+    plain = pool / steady
+    factor = plain / T if T > 0 else 1.0
+    if abs(factor - 1.0) < 1e-4:
+        return []
+    objective.whole_scales[USES_KEY] = factor
+    store = (f"; a cooldown-bound main: {stored:g} stored use(s) ready at the start, {use_time:.2f} s apart, then one "
+             f"each {cooldown:.2f} s" if capped and stored >= 1 else "")
+    return [{
+        "label": "The real fight counted in whole uses of the main skill*", "value": f"x{factor:.3f}",
+        "basis": (f"{name}'s {pool:,.0f} Life and Energy Shield at {steady:,.0f} DPS is {plain:,.2f} s at a steady "
+                  f"rate; in uses: the main skill ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
+                  f"first use {times[0]:.2f} s in ({speed:.2f} uses a second"
+                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}, the kill on a whole use (half a use "
+                  f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),
+        "confidence": "MEDIUM",
+        "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "
+                 + ("count, and the stored uses open it" if capped and stored > 1 else "count")
+                 + f"; at the steady rate from the first second: {steady:,.0f} DPS")}]

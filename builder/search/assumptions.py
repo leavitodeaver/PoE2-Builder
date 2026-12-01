@@ -7901,6 +7901,8 @@ class Assumptions:
         if note := models.es_bypass_note(build.stats):
             notes.append(note)
         notes += self.rate_presses()
+        from builder.search import fight_ramp  # (RAMP2: the real fight in whole uses, after the presses' busy share)
+        notes += fight_ramp.main_uses_scale(build)
         vessel_groups = models.spirit_vessel_groups(skills)  # (its companion's damage is in Full DPS only)
         return mods, notes, {**{g: None for g in energy_groups | mirage_groups | vessel_groups | toad_groups | doom_groups
                                                     | annihilation_groups | tawhoa_groups | chayula_groups

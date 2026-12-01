@@ -260,3 +260,64 @@ def test_ramp_boxes_hands_fractional_wither_through_the_share():
     assert mean == pytest.approx((4.0 + 4.0 * 1) / 3, rel=0.02)  # (2t for 2 s: 4 stack-seconds, then 4 for 1 s)
     assert found[fr.WITHER_VAR][0] == math.ceil(mean) and owner.off_values[fr.WITHER_VAR] == math.floor(mean)
     assert out[fr.WITHER_VAR] == pytest.approx(mean - math.floor(mean))
+
+
+# ---- family 6 (RAMP2): the real fight in whole uses of the main skill ----
+def test_use_times_plain_and_cooldown_bound():
+    assert fr.use_times(3, 2.0) == pytest.approx([0.5, 1.0, 1.5])
+    # Explosive Grenade: 3 stored, 0.5 s a throw, 5 s cooldown, a 1 s fuse: three at once, then one each 5 s
+    assert fr.use_times(5, 0.2, 5.0, 3, 0.5, 1.0) == pytest.approx([1.5, 2.0, 2.5, 6.5, 11.5])
+
+
+def test_kill_time_in_whole_uses():
+    # 4.8 uses' damage at 7.58 uses a second, nothing else: (4.8 + 0.5) / 7.58 s, not 4.8 / 7.58 (x0.906)
+    times = fr.use_times(10, 7.58)
+    T = fr.uses_kill_time(4.8, 1.0, times, 0.0, 0.0, 0.0, 0.0)
+    assert T == pytest.approx(5.3 / 7.58, rel=1e-6)
+    # a long fight: the same half use, negligible
+    assert fr.uses_kill_time(1000.0, 1.0, fr.use_times(1100, 10.0), 0.0, 0.0, 0.0, 0.0) == pytest.approx(100.05)
+    # other damage at its rate from the first moment: the kill comes sooner
+    assert fr.uses_kill_time(4.8, 1.0, times, 0.0, 0.0, 0.0, 7.58) < T
+    # stored grenades: a kill needing 4.5 throws' damage, 3 stored: the 5th lands at 6.5 s; the steady 22.5 s
+    T2 = fr.uses_kill_time(4.5, 1.0, fr.use_times(8, 0.2, 5.0, 3, 0.5, 1.0), 0.0, 0.0, 0.0, 0.0)
+    assert T2 == pytest.approx(11.5) and 4.5 / 0.2 / T2 == pytest.approx(22.5 / 11.5)  # (the 5th throw: x1.96)
+
+
+def test_poison_builds_over_its_duration():
+    # Poison alone at 1 a second steady, 2 s duration, first use at 0.5 s: by t the damage is the ramp's area
+    times = fr.use_times(5, 2.0)
+    T = fr.uses_kill_time(1.0, 0.0, times, 0.0, 1.0, 2.0, 0.0)
+    assert T == pytest.approx(0.5 + 2.0)  # (area of the ramp min(1, on / 2) over [0, 2] = 1)
+
+
+class _UsesObj:
+    def __init__(self, dps):
+        self.whole_scales, self.life_factor, self.uptime_factor, self._dps = {}, 1.0, 1.0, dps
+
+    def dps(self, stats):
+        return self._dps * self.whole()
+
+    def whole(self):
+        return math.prod(self.whole_scales.values()) if self.whole_scales else 1.0
+
+    def busy(self):
+        return 0.0
+
+
+class _UsesBuild:
+    def __init__(self, dps, fields):
+        self.objective, self.stats, self._fields = _UsesObj(dps), {"CombinedDPS": dps}, fields
+
+    def call(self, what, **kw):
+        return {"stats": self._fields}
+
+
+def test_main_uses_scale_sets_a_whole_scale(monkeypatch):
+    from builder.search import conditions as C2
+    monkeypatch.setattr(C2, "boss_pool", lambda name, reading=None: 4.8 * 1000.0)
+    b = _UsesBuild(7580.0, {"Speed": 7.58, "CombinedDPS": 7580.0, "TotalDPS": 7580.0})
+    notes = fr.main_uses_scale(b)
+    assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx(4.8 / 5.3, rel=1e-4) and notes
+    # applied again: its own scale isn't read back in (popped first)
+    fr.main_uses_scale(b)
+    assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx(4.8 / 5.3, rel=1e-4)
