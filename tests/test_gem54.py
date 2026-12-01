@@ -10,6 +10,10 @@ MAIN = Skill("Frostbolt", 1, spell=True)
 BOMB = Skill("Frost Bomb", 2, spell=True, level_stats={models.FROST_BOMB_LEVEL_STAT: 100})
 
 
+def side(**row):
+    return {2: {"index": 2, "name": "Frost Bomb", "speed": 1 / 6, "_press": None, **row}}
+
+
 def test_short_fuse_two_leaves_one_small_pulse():
     # PoB's DetonationTime 4 x (1 - 0.8) = 0.8 s: one small pulse, 22% (the forum's count), not 36%
     assert models.frost_bomb_magnitude(1 / 6, fuse=0.8) == (22.0, 1)
@@ -100,6 +104,28 @@ def test_bhatairs_vengeance_side_skill_without_a_rate_is_said_not_counted():
     assert any("use rate wasn't read" in n.get("basis", "") for n in notes)
 
 
+# (A47-5) Rising Tempest: 12% more per other Elemental type used in the last 4 s, at the build's own rates
+def test_rising_tempest_counts_the_other_types_used_recently():
+    spark = Skill("Spark", 1, spell=True)  # Lightning, the main: 1 cast/s -> always used recently
+    volcano = Skill("Volcano", 2, attack=True, support_stats={models.RISING_TEMPEST_STAT: 12})  # Fire
+    comet = Skill("Comet", 3, spell=True)  # Cold, 1 cast / 8 s -> used recently half the time
+    rows = {2: {"index": 2, "name": "Volcano", "speed": 0.5, "_press": None},
+            3: {"index": 3, "name": "Comet", "speed": 0.125, "_press": None}}
+    mods, notes = models.rising_tempest_model([spark, volcano, comet], {"Speed": 1.0}, spark, rows)
+    assert mods == [models.raw_mod("ElementalDamage", "MORE", 12 * 1.5, "Volcano", tag=models.RISING_TEMPEST_ENTRY)]
+    # PoB's boxes would count Volcano's own Fire too (2.5 types): a row, not the headline
+    assert "2.50 types" in notes[0]["basis"] and "1.50 types" in notes[0]["basis"]
+    assert {2, 3} <= set(models.gem_stat_side_groups([spark, volcano, comet], spark))
+
+
+def test_rising_tempest_with_nothing_else_used_gives_nothing():
+    volcano = Skill("Volcano", 2, attack=True, support_stats={models.RISING_TEMPEST_STAT: 12})
+    main = Skill("Volcanic Fissure", 1, attack=True)
+    mods, notes = models.rising_tempest_model([main, volcano], {"Speed": 1.0}, main,
+                                              {2: {"index": 2, "name": "Volcano", "speed": 0.5, "_press": None}})
+    assert mods == [] and "0% more" in notes[0]["value"]
+
+
 def test_bhatairs_side_fill_adds_to_the_bar_when_the_others_count_left_it_out():
     main = Skill("Shred", 1, attack=True)
     lunar = Skill("Lunar Assault", 2, attack=True, support_stats={models.BHATAIR_STAT: 15000})
@@ -108,4 +134,3 @@ def test_bhatairs_side_fill_adds_to_the_bar_when_the_others_count_left_it_out():
                 "FreezeBuildupAvg": 40}}  # 0.2 bars/s
     mods, notes = models.gem_stat_model([main, lunar], stats=stats, main=main, groups=rows)
     assert any("50% of the bar" in n.get("basis", "") for n in notes)
-

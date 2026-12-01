@@ -5348,6 +5348,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     mods, notes = mods + bhatair_mods, notes + bhatair_notes
     trick_mods, trick_notes = trickster_model(skills, stats or {}, main, forbidden, groups or {})
     mods, notes = mods + trick_mods, notes + trick_notes
+    tempest_mods, tempest_notes = rising_tempest_model(skills, stats or {}, main, groups or {}, forbidden)  # (GEM54)
+    mods, notes = mods + tempest_mods, notes + tempest_notes
     olroth_mods, olroth_notes = olroth_model(skills, forbidden)
     mods, notes = mods + olroth_mods, notes + olroth_notes
     vruun_mods, vruun_notes = vruun_aftermath_model(skills, stats or {}, main, groups or {}, forbidden)
@@ -8025,6 +8027,120 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
     return mods, notes
 
 
+# Rising Tempest (GEM54, AUDIT47 A47-5: an UNDERCOUNT before, 0: 9 of NINJA1's 305 saved builds carry it, all on side
+# groups). sup_int.lua SupportTempestuousTempoPlayer (the game's SupportTempestuousTempoPlayer the same):
+# support_elemental_damage_+%_final_per_different_elemental_skill_used_recently 12, gem_stat_descriptions.csd "Supported
+# Skills deal {0}% more [ElementalDamage|Elemental Damage] for each Skill used [Recently] of a different Elemental type";
+# KeywordPopups Recently: "the past 4 seconds". PoB maps it to ElementalDamage MORE per
+# Multiplier:DifferentElementalSkillUsedRecently, which only its three config boxes set ("Lightning / Cold / Fire Skill
+# used Recently", ConfigOptions 581-589), and our code set none (checked: git grep for the stat id, the multiplier,
+# "Tempest" and "risingTempest" over builder/: none before this). From the build: each Elemental type counts while a
+# skill of that type was used in the last 4 s: with a skill used r times a second (periodic), min(1, 4 r) of the time;
+# several skills of one type: 1 - the product of their misses (independent, MEDIUM). Rates: _skill_rate (the main
+# skill's Speed, a side group's useRates rate x the press share the search gave it; a triggered skill at PoB's trigger
+# rate: "used" taken to include triggered uses, MEDIUM). A skill's Elemental type: Fire / Cold / Lightning in its game
+# skill types or its gem tags (Galvanic Shards is tagged Lightning with no Lightning skill type: either taken, MEDIUM).
+# "Of a different Elemental type": different from the supported skill's own type(s) is the headline (the lower reading:
+# its own type never counts); PoB's boxes count every type used, the supported skill's own included: a row (UNVERIFIED
+# which the game means; for RESEARCH). Counted as ElementalDamage MORE on the supported skill (its own line, so PoB's
+# 0-multiplier mapping adds nothing); a skill-named line reaches every copy, so a skill with Rising Tempest in one group
+# and not in another isn't counted (said). Caveats checked: what changes the count is the set of skills the build uses
+# and their rates (all read from the build: its groups, Speed / press, trigger rates); no item, passive or rune line
+# raises the per-type value or the window (checked: game Stats ids with different_elemental / tempestuous across Mods,
+# PassiveSkills, GrantedEffectStatSets, SoulCoreStats, UtilityFlaskBuffs, GrantedEffectQualityStats: only the support's
+# own stat; the game's virtual track_number_of_skills_of_different_elemental_types_used_recently /
+# number_of_skills_of_different_elemental_types_used_recently, on no source, name a count of TYPES used: no help
+# deciding whether the supported skill's own type counts). GAP left (labelled): a skill with no use rate read (0), minions' skills (not "you": not counted).
+RISING_TEMPEST_STAT = "support_elemental_damage_+%_final_per_different_elemental_skill_used_recently"
+RISING_TEMPEST_ENTRY = "model-gem54-rising-tempest"
+RECENTLY = 4.0  # s, KeywordPopups Recently
+ELEMENT_TYPES = ("Fire", "Cold", "Lightning")
+
+
+def skill_elements(name: str) -> frozenset[str]:
+    """(GEM54) The Elemental types of a skill: Fire / Cold / Lightning in its game skill types or its gem tags."""
+    if not _SKILL_TAGS:
+        from builder.data import GameData
+
+        _SKILL_TAGS.update({g["name"]: frozenset(str(t).capitalize() for t in g.get("tags") or ())
+                            for g in GameData().gems if not g.get("support")})
+    found = set(_skill_types().get(name, ())) | set(_SKILL_TAGS.get(name, ()))
+    return frozenset(e for e in ELEMENT_TYPES if e in found)
+
+
+_SKILL_TAGS: dict[str, frozenset[str]] = {}
+
+
+def rising_tempest_groups(skills: list[Skill]) -> set[int]:
+    """(GEM54) With Rising Tempest in the build: every group with an Elemental skill (their use rates) and the
+    carriers' own groups."""
+    if not any(number(s.support_stats.get(RISING_TEMPEST_STAT)) for s in skills):
+        return set()
+    return {s.group for s in skills if s.group is not None and (
+        skill_elements(s.name) or number(s.support_stats.get(RISING_TEMPEST_STAT)))}
+
+
+def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
+                         forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(GEM54) Rising Tempest: per supported skill, 12% more Elemental Damage for each other Elemental type used in the
+    last 4 s, at the build's own rates (comment above)."""
+    carriers = [c for c in skills if number(c.support_stats.get(RISING_TEMPEST_STAT)) and c.group is not None]
+    if not carriers or RISING_TEMPEST_ENTRY in forbidden:
+        return [], []
+    label = "Rising Tempest: more Elemental Damage per other Elemental type used Recently*"
+    users = []
+    for s in skills:
+        if s.group is None or not skill_elements(s.name) or s.minion or s.summon:
+            continue
+        if not (main is not None and s.group == main.group) and s.group not in groups:
+            continue
+        rate, how = _skill_rate(s, stats, main, groups)
+        if rate > 0:
+            users.append((s, rate, how))
+    mods: list[dict] = []
+    notes: list[dict] = []
+    done: set[str] = set()
+    for c in carriers:
+        if c.name in done:
+            continue
+        done.add(c.name)
+        copies = [k for k in skills if k.name == c.name and k.group is not None]
+        if any(not number(k.support_stats.get(RISING_TEMPEST_STAT)) for k in copies):
+            notes.append({"label": label, "value": 0, "confidence": "theory", "entry": RISING_TEMPEST_ENTRY,
+                          "basis": f"{c.name} has Rising Tempest in one group and not in another: a line on {c.name} "
+                                   "would credit both copies, so it isn't counted (an undercount, said)"})
+            continue
+        per = number(c.support_stats.get(RISING_TEMPEST_STAT))
+        own = skill_elements(c.name)
+        present, parts = {}, []
+        for element in ELEMENT_TYPES:
+            miss = 1.0
+            for s, rate, how in users:
+                if element in skill_elements(s.name):
+                    miss *= 1 - min(1.0, RECENTLY * rate)
+                    parts.append(f"{s.name} ({element}) {rate:.2f}/s: {min(1.0, RECENTLY * rate):.0%} of the time")
+            present[element] = 1 - miss
+        other = sum(v for e, v in present.items() if e not in own)
+        every = sum(present.values())
+        more = per * other
+        notes.append({
+            "label": label, "value": f"{more:.3g}% more Elemental Damage on {c.name}", "confidence": "LOW",
+            "entry": RISING_TEMPEST_ENTRY,
+            "basis": (f"{per:g}% more for each Skill used Recently (4 s) of a different Elemental type: "
+                      + (f"{c.name} is {' / '.join(sorted(own))}, so " if own else f"{c.name} has no Elemental type, so ")
+                      + "the other types count, each while a skill of it was used in the last 4 s (your skills at "
+                      f"their own rates: {'; '.join(dict.fromkeys(parts)) or 'none used'}): {other:.2f} types on "
+                      f"average, {more:.3g}% more (MEDIUM: periodic uses, triggered uses counted). PoB's boxes count "
+                      f"every type used, its own included: {every:.2f} types, {per * every:.3g}% (which the game means "
+                      "is UNVERIFIED: the lower reading is the headline). GEM54"),
+            "play": (f"Use skills of the other Elemental types at least once every 4 s beside {c.name}. Without them: "
+                     f"x1.000; with the build's: {more:.3g}% more Elemental Damage on {c.name} (PoB's reading "
+                     f"{per * every:.3g}%).")})
+        if more > 0:
+            mods.append(raw_mod("ElementalDamage", "MORE", more, c.name, tag=RISING_TEMPEST_ENTRY))
+    return mods, notes
+
+
 def bhatair_groups(skills: list[Skill]) -> set[int]:
     """(GEM54) The groups bhatair_model reads a use rate and Freeze buildup from."""
     return {s.group for s in skills if number(s.support_stats.get(BHATAIR_STAT)) > 0 and s.group is not None}
@@ -9060,7 +9176,8 @@ def gem_stat_side_groups(skills: list[Skill], main: Skill | None, any_attack: bo
             found.add(skill.group)
     # (GEM12: Vruun's Aftermath's Warcries and crystal makers, Uhtred's Rite's skills: their use rates)
     found.update(g for g in vruun_aftermath_groups(skills) | uhtred_rite_groups(skills) | frost_bomb_groups(skills)
-                 | overgrow_groups(skills, main) | trickster_groups(skills) | bhatair_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
+                 | overgrow_groups(skills, main) | trickster_groups(skills) | bhatair_groups(skills)
+                 | rising_tempest_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
                  if main is None or g != main.group)  # (GEM13: Frost Bomb's casts, frost_bomb_exposure_model; GEM15:
     # Thunderstorm's casts and duration, overgrown_model)
     for skill in skills:  # (a side skill whose support makes you lose Life per use: gem_stat_life_loss reads its rate)

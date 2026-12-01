@@ -1,0 +1,25 @@
+# GEM54 (30 Nov 2026): gem stats a GEM54 model now reads (AUDIT47 A47-5).
+
+- id: model-gem54-rising-tempest
+  title: "Rising Tempest: more Elemental Damage per other Elemental type used Recently, at the build's own rates (models.rising_tempest_model)"
+  kind: model
+  model: rising_tempest
+  stats: ["support_elemental_damage_+%_final_per_different_elemental_skill_used_recently"]
+  skill: [Rising Tempest]
+  confidence: LOW
+  notes: >-
+    GEM54 (AUDIT47 A47-5: 9 of NINJA1's 305 saved builds carry it, all on side groups; 0 before). The game
+    (gem_stat_descriptions.csd): "Supported Skills deal {0}% more Elemental Damage for each Skill used Recently of a
+    different Elemental type" (12; KeywordPopups Recently: the past 4 seconds). PoB maps it to ElementalDamage MORE per
+    Multiplier:DifferentElementalSkillUsedRecently, set only by three config boxes nobody set. The model counts each
+    other Elemental type while a skill of it was used in the last 4 s (min(1, 4 x its uses a second), the build's own
+    rates), as ElementalDamage MORE on the supported skill. Headline: the supported skill's own type never counts (the
+    lower reading); PoB's boxes count every type used (a row): which the game means is UNVERIFIED (checked: game Stats
+    ids with different_elemental / tempestuous across Mods, PassiveSkills, GrantedEffectStatSets, SoulCoreStats,
+    UtilityFlaskBuffs, GrantedEffectQualityStats: only the support's own stat and two virtual trackers on no source).
+  sources: ["builder/search/models.py (rising_tempest_model)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportTempestuousTempoPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua (risingTempest boxes)",
+            "https://poe2db.tw/us/Rising_Tempest"]
+  test_in_game: "Whether the supported skill's own Elemental type counts (a Fire skill with Rising Tempest after a Fire skill and a Cold skill: 12% or 24%)."
+  status: proposed
