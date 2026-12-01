@@ -8015,6 +8015,12 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
 # minion's supports and "Minions have ..." lines), their uptime (deaths: not read, labelled), the minion being at the
 # boss (range: not read, labelled), the boss's Ailment Threshold (PoB's, as the player's rows).
 SIDE_MINION_LABEL = " (minions)"
+# (MECH124, probe POE2T0904) A MINION MAIN skill's own minions the same way. PoB keeps a minion main's
+# hits under output.Minion: its top-level Speed, <Type>HitAverage, <Ailment>BuildupAvg and Shock chance are empty (the
+# probe: Skeletal Warrior / Storm Mage / Frost Mage mains read only HitChance at the top level), so the main-skill
+# readers (hits_per_second x the main skill's buildup and chances) saw no hit of theirs: the boss's bars and its Shock
+# / Chill / Ignite took nothing from a minion main (an UNDERCOUNT on every minion-main build). Its group's row is now
+# made as a side minion group's (counted once: the main readers still read 0 for it).
 
 
 def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[str, float] | None = None
@@ -11739,12 +11745,20 @@ class Conditions:
         group scored with it as the active skill (bridge useRates: the row's "minion" table), its Skill from
         activeSkills (summon: limit, duration, persistent). ({}, [], "") with none."""
         found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s.get("disabled")]
-        summons = {(s.group, s.name): s for s in found if s.summon and s.group is not None and s.group != main_index}
+        # (MECH124, probe POE2T0904: SIDE_MINION_LABEL's note) the main group's summon too when it is the main skill
+        # (the main group's ACTIVE skill by PoB's own name: the gem "Skeletal Frost Mage" is "Skeletal Frost Mage Minion"
+        # there, so self.main_skill, the gem's name, never matched: probes POE2T0908 / 0909)
+        main_group = next((g for g in groups if g["index"] == main_index), None) or {}
+        listed = main_group.get("skills") or []
+        active = listed[min(max(int(main_group.get("mainActiveSkill") or 1), 1), len(listed)) - 1]["name"] if listed else None
+        main_summon = any(s.summon and s.group == main_index and s.name == active for s in found)
+        summons = {(s.group, s.name): s for s in found if s.summon and s.group is not None
+                   and (s.group != main_index or (main_summon and s.name == active))}
         if not summons:
             return {}, [], ""
         spots: dict[tuple, models.Skill] = {}
         for g in groups:
-            if g.get("enabled") is False or g["index"] == main_index:
+            if g.get("enabled") is False or (g["index"] == main_index and not main_summon):
                 continue
             for n, skill in enumerate(g.get("skills") or [], 1):
                 got = summons.get((g["index"], skill.get("name")))
@@ -11754,7 +11768,7 @@ class Conditions:
             return {}, [], ""
         order = list(spots)
         rates = self.build.call("useRates", indices=[i for i, _ in order], actives=[a for _, a in order])["rates"]
-        return side_minion_rows(rates, spots, main_index, models.press_choices(self.build))
+        return side_minion_rows(rates, spots, None if main_summon else main_index, models.press_choices(self.build))
 
     def _rageforged_copies(self, rage_spend: dict, main_gems: set) -> dict[str, float]:
         """(MECHC61: RAGEFORGED_SIDE's note) {key: Rage a second} for every enabled group's Rageforged beyond the copy

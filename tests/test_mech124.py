@@ -181,3 +181,47 @@ def test_the_no_physical_bleed_row_reads_an_attacks_hands():
     assert "R69-5" in text
     assert conditions.no_physical_bleed({**stats, "MainHand.PhysicalHitAverage": 50.0}) == (0.0, "")
     assert conditions.no_physical_bleed({k: v for k, v in stats.items() if k != "MainHand.ColdHitAverage"}) == (0.0, "")
+
+
+# (probe POE2T0904) a MINION MAIN's own minions: PoB leaves its top-level hit fields empty, so its group's row is made
+# as a side minion group's (SIDE_MINION_LABEL's note)
+class _MinionBuild:
+    def __init__(self, main_group: int):
+        self.main_group = main_group
+
+    def call(self, name, **args):
+        if name == "activeSkills":
+            return {"skills": [{"name": "Skeletal Warrior Minion", "group": self.main_group,
+                                "summon": {"persistent": True, "limit": 2, "duration": 0}},
+                               {"name": "Skeletal Storm Mage", "group": 3,
+                                "summon": {"persistent": True, "limit": 1, "duration": 0}}]}
+        if name == "useRates":
+            return {"rates": [{"index": i, "active": a, "minion": dict(WARRIOR_MINION)}
+                              for i, a in zip(args["indices"], args["actives"])]}
+        return {}
+
+
+def _minion_conditions(main: str, main_group: int):
+    stand_in = type("C", (), {})()
+    stand_in.build, stand_in.main_skill = _MinionBuild(main_group), main
+    return stand_in
+
+
+# (PoB names a summon gem's skill "<gem> Minion"; the main skill keeps the gem's name: probes POE2T0908 / 0909)
+GROUPS = [{"index": 1, "mainActiveSkill": 1, "skills": [{"name": "Skeletal Warrior Minion"}]},
+          {"index": 3, "skills": [{"name": "Skeletal Storm Mage"}]}]
+
+
+def test_a_minion_mains_own_minions_get_a_row(monkeypatch):
+    monkeypatch.setattr(models, "press_choices", lambda build: {})
+    rows, groups, _ = conditions.Conditions._side_minions(_minion_conditions("Skeletal Warrior", 1), GROUPS, 1)
+    assert set(rows) == {(1, "minions"), (3, "minions")}
+    assert rows[(1, "minions")]["speed"] == pytest.approx(2 * 1.5)
+
+
+def test_a_non_minion_mains_group_stays_out(monkeypatch):
+    monkeypatch.setattr(models, "press_choices", lambda build: {})
+    groups = [{"index": 1, "mainActiveSkill": 1, "skills": [{"name": "Spark"}, {"name": "Skeletal Warrior Minion"}]},
+              GROUPS[1]]
+    rows, _, _ = conditions.Conditions._side_minions(_minion_conditions("Spark", 1), groups, 1)
+    assert set(rows) == {(3, "minions")}
