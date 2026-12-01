@@ -116,3 +116,19 @@ def test_an_attacks_average_hit_comes_from_its_hands():
     assert models.average_hit({}) == 0.0
     lasts = models.mov_visage_life(5000.0, models.average_hit({"MainHand.AverageHit": 20000.0}), 2.0, 4.0)
     assert lasts[0] == pytest.approx(0.5)  # (was 4.0: "the main skill's hit not read")
+
+
+def test_esh_prowess_reads_an_attacks_hand_hit():
+    from builder.search import models
+
+    # (an attack: the Lightning figures and AverageHit on MainHand only; before, the top-level AverageHit read 0 and
+    # the Lucky gain was dropped)
+    lo, hi, lucky = 10.0, 110.0, 1.0
+    avg = (lo + hi) / 2 + lucky * (hi - lo) / 6
+    hand = {"MainHand.LightningStoredHitMin": lo, "MainHand.LightningStoredHitMax": hi,
+            "MainHand.LightningStoredHitAvg": avg, "MainHand.LightningHitAverage": avg, "CritChance": 0.0,
+            "MainHand.AverageHit": avg}
+    twister = models.Skill(name="Twister", group=1, attack=True)
+    mods, _ = models.esh_lucky_model(twister, hand)
+    assert 1 + mods[0]["value"] / 100 == pytest.approx(85 / (10 + 200 / 3), rel=1e-4)
+    assert "MainHand.AverageHit" in models.ESH_FIELDS

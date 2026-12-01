@@ -32811,7 +32811,7 @@ ESH_PROWESS = "Esh's Prowess"
 ESH_ENTRY = "model-gem51-esh-prowess-lucky"
 ESH_FIELDS = [f"{p}Lightning{k}" for p in ("", "MainHand.") for k in
               ("StoredHitMin", "StoredHitMax", "StoredHitAvg", "StoredCritMin", "StoredCritMax", "StoredCritAvg",
-               "HitAverage", "CritAverage")] + ["CritChance", "AverageHit"]
+               "HitAverage", "CritAverage")] + ["CritChance", "AverageHit", "MainHand.AverageHit"]
 
 
 def esh_lucky_model(main: Skill | None, out: dict, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
@@ -32834,7 +32834,10 @@ def esh_lucky_model(main: Skill | None, out: dict, forbidden: set[str] = frozens
         add = spread * lucky / 12
         gain += weight * after * add / avg
         parts.append(f"{name}: Lucky {lucky:.0%}, {lo:,.0f}-{hi:,.0f} Lightning, +{add / avg:.1%} on its Lightning")
-    hit = number(out.get("AverageHit"))
+    # (MECH123 for GEM, paused; an UNDERCOUNT before on every weapon-attack main: PoB writes an attack's AverageHit per
+    # hand only (CalcOffence 4435; probe POE2T6878), so the top level read 0 and the gain was dropped; the hand the
+    # Lightning figures came from)
+    hit = number(out.get(f"{prefix}AverageHit")) or number(out.get("AverageHit"))
     if gain <= 0 or hit <= 0:
         return [], []
     factor = 1 + gain / hit
