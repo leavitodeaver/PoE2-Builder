@@ -383,7 +383,7 @@ def test_real_fight_prefers_the_weighed_headline():
     assert fr.real_fight(b)[0] == pytest.approx(min(plain * 2, 1800.0))
 
 
-def test_unleash_burst_and_kill_time():
+def test_unleash_burst_and_kill_time(monkeypatch):
     class B:
         def call(self, what, **kw):
             return {"skills": [{"group": 2, "supportStats": {fr.UNLEASH_STAT: -50}}]}
@@ -391,9 +391,15 @@ def test_unleash_burst_and_kill_time():
         def main_group(self):
             return {"index": 2}
     # 2 Seals, one per 2 s, cast rate 1/s: steady m = 0.5 / 1.1 x 0.5 = 0.227 extra a cast; full: 2 x 0.5 = 1.0
-    burst, words = fr.unleash_burst(B(), 1.227, 2.0, 2.0, 1.0)
     m = 0.5 / 1.1 * 0.5
-    assert burst == pytest.approx((1.0 - m) * 1.227 / (1 + m)) and "Seals full" in words
+    # (RAMP3) the worst case's shortest arrival gap (the King's 2 s) builds 1 Seal of 2: 1 x 0.5
+    burst, words = fr.unleash_burst(B(), 1.227, 2.0, 2.0, 1.0)
+    assert burst == pytest.approx((0.5 - m) * 1.227 / (1 + m)) and "1 of 2" in words
+    monkeypatch.setattr(fr, "build_gap", lambda name: (17.0, "Xesht's"))  # (a long gap: both Seals)
+    burst, words = fr.unleash_burst(B(), 1.227, 2.0, 2.0, 1.0)
+    assert burst == pytest.approx((1.0 - m) * 1.227 / (1 + m)) and "2 of 2" in words
+    monkeypatch.setattr(fr, "build_gap", lambda name: (0.5, "a phase change"))  # (no Seal in the gap: no burst)
+    assert fr.unleash_burst(B(), 1.227, 2.0, 2.0, 1.0)[0] == 0.0
     times = fr.use_times(10, 1.0)
     assert fr.uses_kill_time(3.0, 1.0, times, 0, 0, 0, 0, burst=1.0) < fr.uses_kill_time(3.0, 1.0, times, 0, 0, 0, 0)
 

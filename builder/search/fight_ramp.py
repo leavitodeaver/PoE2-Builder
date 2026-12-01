@@ -847,7 +847,7 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
 # Cooldown, StoredUses, CastRate (the use time when capped), DetonationTime (Short / Long Fuse in it), Repeats in PoB's
 # per-use damage, the press model's busy share (fewer main uses), its hit / DoT split and PoisonDuration. GAPS: Second
 # Wind's support_double / triple_number_of_cooldown_uses (PoB maps neither: StoredUses misses them, an UNDERCOUNT for
-# those 2 groups, labelled); Seals gained on the walk-in: Unleash's full Seals read (unleash_burst), Salvo's (more
+# those 2 groups, labelled); Seals gained on the walk-in: Unleash's read (unleash_burst: those gained in the arrival gap, RAMP3), Salvo's (more
 # Projectiles) and Expand's (area) not (A47-2's second half, in part); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
 # projectile travel time (not read); a channel's ticks taken as its uses; a TOTEM main (PoB's TotemsSummoned) and a
 # MINION main are skipped (each minion's Speed
@@ -994,7 +994,8 @@ def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float, 
     words). The Seals fill on the walk-in (a Seal every SealCooldown s, no target needed; SealMax x SealCooldown is a
     few seconds, inside every preset's arrival gap, R75-7 / R76-1), so the first cast repeats SealMax times x (1 +
     penalty), where PoB's steady reading gives each cast m = 1 / SealCooldown / (cast rate x 1.1) x (1 + penalty)
-    (CalcOffence 1139-1160): the burst is (SealMax x (1 + penalty) - m) x one cast's own damage (per_use / (1 + m)).
+    (CalcOffence 1139-1160): the burst is (S x (1 + penalty) - m) x one cast's own damage (per_use / (1 + m)), S the
+    Seals gained in the boss's arrival gap (RAMP3: floor(build_gap / SealCooldown), at most SealMax).
     Unleash only (the support stat PoB maps to SealRepeatPenalty on damage): Salvo's Seals add Projectiles and Expand's
     area (gaps, labelled). After the burst the Seals refill at the steady rate (the steady reading's own)."""
     from builder.search.objective import number
@@ -1010,12 +1011,20 @@ def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float, 
         return 0.0, ""
     penalty = 1.0 + number(main["supportStats"][UNLEASH_STAT]) / 100.0
     m = (1.0 / seal_cooldown) / (cast_rate * 1.1) * penalty
-    extra = max(0.0, seal_max * penalty - m)
+    # (RAMP3, an OVERCOUNT fix: RAMP2 took the Seals full "inside every preset's arrival gap", but Unleash gains one each
+    # 200% of the spell's base cast time (SealCooldown: 1.5 s at a 0.75 s cast, 3 s for its 2 Seals), past the King's
+    # ~2 s, the worst case's shortest gap for a state BUILT in the walk-in (the manager's ruling 1). The Seals gained in
+    # the arena's gap: floor(gap / SealCooldown), at most SealMax. Seals kept through the load screen from the map
+    # before: UNVERIFIED (no source says a skill's Seals survive a zone change): not counted, the lower reading)
+    gap, gap_how = build_gap(boss_name(build))
+    seals = min(seal_max, math.floor(gap / seal_cooldown + 1e-9)) if seal_cooldown > 0 else seal_max
+    extra = max(0.0, seals * penalty - m)
     if extra <= 0:
         return 0.0, ""
-    return extra * per_use / (1.0 + m), (f"; Unleash's {seal_max:g} Seals full from the walk-in: its first cast "
-                                         f"repeats {seal_max:g} times (x{penalty:.2f} each) where the steady reading "
-                                         f"gives every cast {m:.2f}")
+    return extra * per_use / (1.0 + m), (f"; Unleash's Seals from the walk-in: {seals:g} of {seal_max:g} (one each "
+                                         f"{seal_cooldown:.2f} s in {gap:g} s: {gap_how}): its first cast repeats "
+                                         f"{seals:g} times (x{penalty:.2f} each) where the steady reading gives every "
+                                         f"cast {m:.2f}")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
