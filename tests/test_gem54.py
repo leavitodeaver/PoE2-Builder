@@ -40,3 +40,26 @@ def test_the_main_bomb_reads_its_own_stats_and_missing_readings_keep_the_base():
     fuse, exposure, how = models.frost_bomb_timing(BOMB, {}, MAIN, side())
     assert (fuse, exposure) == (4.0, 8.0) and "no Detonation Time read" in how
     assert {"DetonationTime", "DurationMod"} <= set(models.MODEL_FIELDS)
+
+
+# (A48-13) Trickster's Shard on a side spell: its mimics at the side group's own casts a second
+def test_tricksters_shard_on_a_side_spell_counts_at_its_own_rate():
+    comet = Skill("Comet", 1, spell=True)
+    spark = Skill("Spark", 2, spell=True, support_stats={models.TRICKSTER_STAT: -50})
+    rows = {2: {"index": 2, "name": "Spark", "speed": 2.0, "_press": 0.5}}  # 1 cast/s pressed: the Limit is reached
+    mods, notes = models.gem_stat_model([comet, spark], stats={"Speed": 1.0}, main=comet, groups=rows)
+    assert [(m["value"], m.get("skill")) for m in mods if m.get("name") == "DPS"] == [(pytest.approx(50), "Spark")]
+    assert any("side group" in n.get("basis", "") and n["value"].startswith("x1.500") for n in notes)
+    slow = {2: {**rows[2], "_press": 0.2}}  # 0.4 casts/s: the mimics expire first
+    mods, notes = models.gem_stat_model([comet, spark], stats={"Speed": 1.0}, main=comet, groups=slow)
+    assert not [m for m in mods if m.get("name") == "DPS"]
+    assert 2 in models.gem_stat_side_groups([comet, spark], comet)
+
+
+def test_tricksters_shard_side_copy_is_not_counted_when_another_copy_lacks_it():
+    main = Skill("Coiling Bolts", 1, spell=True)
+    side_copy = Skill("Coiling Bolts", 2, spell=True, support_stats={models.TRICKSTER_STAT: -50})
+    rows = {2: {"index": 2, "name": "Coiling Bolts", "speed": 2.0, "_press": None}}
+    mods, notes = models.gem_stat_model([main, side_copy], stats={"Speed": 1.0}, main=main, groups=rows)
+    assert not [m for m in mods if m.get("name") == "DPS"]
+    assert any("in one group and not in another" in n.get("basis", "") for n in notes)

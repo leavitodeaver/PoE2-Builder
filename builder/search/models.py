@@ -5346,7 +5346,7 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     mods, notes = mods + ratha_mods, notes + ratha_notes
     bhatair_mods, bhatair_notes = bhatair_model(skills, stats or {}, main, forbidden)
     mods, notes = mods + bhatair_mods, notes + bhatair_notes
-    trick_mods, trick_notes = trickster_model(skills, stats or {}, main, forbidden)
+    trick_mods, trick_notes = trickster_model(skills, stats or {}, main, forbidden, groups or {})
     mods, notes = mods + trick_mods, notes + trick_notes
     olroth_mods, olroth_notes = olroth_model(skills, forbidden)
     mods, notes = mods + olroth_mods, notes + olroth_notes
@@ -7883,7 +7883,19 @@ def bhatair_model(skills: list[Skill], stats: dict, main: Skill | None,
 # within a mimic's 5 s (3 gaps of 1 / Speed <= 5 s: Speed >= 0.6 / s); then every cast's mimic casts the spell once at
 # 50% less: x(1 + 0.5) on the main spell's DPS. Below that rate a mimic expires before the 4th (LOW: an expiring mimic
 # taken as casting nothing, UNVERIFIED: the text names only the Limit), so x1. Duration modifiers on Fragment Self not
-# read (the base 5 s). Main skill only; a side spell with it is said, not counted.
+# read (the base 5 s).
+# (GEM54, AUDIT48 A48-13: an UNDERCOUNT before, "Main skill only; a side spell with it is said, not counted": 8 of
+# NINJA1's 305 saved builds carry it on a side spell only) A side spell's mimics are counted the same way at ITS OWN
+# casts a second: its group's useRates rate x the press share the search gave it (_skill_rate; gem_stat_side_groups asks
+# for the row), as "more DPS" on that skill, which PoB's Full DPS scores in its own group. A skill-named line reaches
+# every copy of that skill, so a side copy is counted only when every enabled copy of the skill carries Trickster's
+# Shard (else said, not counted: the other copy would be credited mimics it doesn't have). Caveats checked: the cast
+# rate (the build's own: Speed for the main, the side group's rate x press: cast speed, Spell Echo, Unleash's
+# repeats are PoB's), the Limit (support_tricksters_shard_maximum_active_mimics 4 on TriggeredFracturedSelfPlayer only:
+# no player source raises it; checked: game Stats ids with mimic / tricksters across Mods, PassiveSkills,
+# GrantedEffectStatSets, SoulCoreStats, UtilityFlaskBuffs, GrantedEffectQualityStats), the mimics' less Damage (the
+# ledger part, support_part_scale), a triggered cast (none: "Supported Spells Trigger" on a cast you make). GAP left
+# (labelled): Fragment Self's duration modifiers (the base 5 s, as for the main).
 TRICKSTER_STAT = "skill_used_by_fractured_mimic_spell_damage_+%_final"
 TRICKSTER_ENTRY = "model-gem11-trickster-fractured-mimics"
 TRICKSTER_LIMIT = 4  # support_tricksters_shard_maximum_active_mimics (Fragment Self's stat set)
@@ -7891,21 +7903,18 @@ TRICKSTER_SECONDS = 5.0  # Fragment Self's base_skill_effect_duration 5000
 
 
 def trickster_model(skills: list[Skill], stats: dict, main: Skill | None,
-                    forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                    forbidden: set[str] = frozenset(), groups: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Trickster's Shard on the main spell: each cast's Fractured Mimic casting it again at 50% less, when the Limit
-    is reached within a mimic's duration."""
+    is reached within a mimic's duration. (GEM54) And on a side spell at its own casts a second (`groups`: the
+    bridge's useRates rows, gem_stat_side_groups)."""
     if TRICKSTER_ENTRY in forbidden:
         return [], []
     label = "Trickster's Shard: Fractured Mimics cast the spell again*"
-    notes = [{"label": label, "value": 0, "confidence": "theory", "entry": TRICKSTER_ENTRY,
-              "basis": f"{s.name} has Trickster's Shard but isn't the main skill: its mimics' casts aren't counted (an "
-                       "undercount, said)"}
-             for s in skills if s.support_stats.get(TRICKSTER_STAT) is not None and
-             main is not None and (s.name, s.group) != (main.name, main.group)]
+    mods, notes = trickster_side(skills, stats, main, groups or {}, label)
     own = None if main is None else next((s for s in skills if (s.name, s.group) == (main.name, main.group)), None)
     sup = own.support_stats if own else {}
     if TRICKSTER_STAT not in sup:
-        return [], notes
+        return mods, notes
     part, part_notes = support_part_scale(own, "mimic")  # (supports-parts.yaml's entry: the mimics' 50% less)
     less = 100 * (part.get("Damage", 1.0) - 1)
     notes = notes + part_notes
@@ -7920,8 +7929,62 @@ def trickster_model(skills: list[Skill], stats: dict, main: Skill | None,
             "play": (f"Cast {main.name} at least {need:.2f} times a second so {TRICKSTER_LIMIT} Fractured Mimics stand at "
                      f"once and all cast it. Slower: x1.000; at that rate: x{1 + (1 + less / 100):.3f}.")}
     if factor <= 1:
-        return [], notes + [note]
-    return [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), 2.0)], notes + [note]  # (cast twice)
+        return mods, notes + [note]
+    return mods + [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), 2.0)], notes + [note]  # (cast twice)
+
+
+def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
+                   label: str) -> tuple[list[dict], list[dict]]:
+    """(GEM54, A48-13) Trickster's Shard on side spells: their mimics at their own casts a second (comment above)."""
+    mods: list[dict] = []
+    notes: list[dict] = []
+    if main is None:
+        return mods, notes  # (no main skill read: nothing to set the side spells beside, as before)
+    need = (TRICKSTER_LIMIT - 1) / TRICKSTER_SECONDS
+    done: set[str] = set()
+    for s in skills:
+        if s.support_stats.get(TRICKSTER_STAT) is None or s.group is None or s.name in done:
+            continue
+        if main is not None and s.name == main.name and all(
+                c.support_stats.get(TRICKSTER_STAT) is not None for c in skills if c.name == s.name):
+            continue  # (the main copy's own line covers the name: trickster_model)
+        done.add(s.name)
+        copies = [c for c in skills if c.name == s.name and c.group is not None]
+        if any(c.support_stats.get(TRICKSTER_STAT) is None for c in copies):
+            notes.append({"label": label, "value": 0, "confidence": "theory", "entry": TRICKSTER_ENTRY,
+                          "basis": (f"{s.name} has Trickster's Shard in one group and not in another: a line on "
+                                    f"{s.name} would credit both copies, so its mimics aren't counted (an undercount, "
+                                    "said)")})
+            continue
+        if s.group not in groups:
+            notes.append({"label": label, "value": 0, "confidence": "theory", "entry": TRICKSTER_ENTRY,
+                          "basis": f"{s.name} has Trickster's Shard on a side group whose use rate wasn't read: its "
+                                   "mimics aren't counted (an undercount, said)"})
+            continue
+        part, part_notes = support_part_scale(s, "mimic")
+        less = 100 * (part.get("Damage", 1.0) - 1)
+        notes = notes + part_notes
+        rate, how = _skill_rate(s, stats, main, groups)
+        reached = rate >= need and not s.triggered
+        factor = 1 + (1 + less / 100) if reached else 1.0
+        notes.append({
+            "label": label, "value": f"x{factor:.3f} ({s.name}, a side spell)", "confidence": "LOW",
+            "entry": TRICKSTER_ENTRY,
+            "basis": (f"{s.name} (side group) cast {rate:.2f} times a second ({how}): {TRICKSTER_LIMIT} mimics within "
+                      f"their {TRICKSTER_SECONDS:g} s need {need:.2f} casts a second; "
+                      + (f"reached, so each cast's mimic casts it again at {less:+g}% (on its Full DPS; GEM54)" if reached
+                         else "not reached (or a triggered cast), so the mimics expire first (LOW: taken as casting "
+                              "nothing)")),
+            "play": (f"Cast {s.name} at least {need:.2f} times a second so {TRICKSTER_LIMIT} Fractured Mimics stand at "
+                     f"once. Slower: x1.000; at that rate: x{1 + (1 + less / 100):.3f} on {s.name}.")})
+        if reached:
+            mods.append(with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), s.name), 2.0))
+    return mods, notes
+
+
+def trickster_groups(skills: list[Skill]) -> set[int]:
+    """(GEM54) The groups trickster_side reads a use rate from."""
+    return {s.group for s in skills if s.support_stats.get(TRICKSTER_STAT) is not None and s.group is not None}
 
 
 
@@ -8949,7 +9012,7 @@ def gem_stat_side_groups(skills: list[Skill], main: Skill | None, any_attack: bo
             found.add(skill.group)
     # (GEM12: Vruun's Aftermath's Warcries and crystal makers, Uhtred's Rite's skills: their use rates)
     found.update(g for g in vruun_aftermath_groups(skills) | uhtred_rite_groups(skills) | frost_bomb_groups(skills)
-                 | overgrow_groups(skills, main) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
+                 | overgrow_groups(skills, main) | trickster_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
                  if main is None or g != main.group)  # (GEM13: Frost Bomb's casts, frost_bomb_exposure_model; GEM15:
     # Thunderstorm's casts and duration, overgrown_model)
     for skill in skills:  # (a side skill whose support makes you lose Life per use: gem_stat_life_loss reads its rate)
