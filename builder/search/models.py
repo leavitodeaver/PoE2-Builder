@@ -21788,24 +21788,66 @@ BALL_LIGHTNING_RADIUS = 1.8  # m, active_skill_base_area_of_effect_radius 18 (us
 # far edge (7.1 m on a 0.3 m boss): no cut; it bites beyond ~5.9 m. Rows: 1.5 s, 3.0 s, uncapped.
 BALL_LIGHTNING_LIFE = 2.0
 BALL_LIGHTNING_LIFE_ROWS = (1.5, 3.0)
+# (MECHB87; GEM57's note, the manager 1 Dec 07:38) A ball that consumes a Fire Infusion SLOWS: "Consumes a Fire Infusion
+# if possible to slow down over time" (BallLightningPlayer's description; PoB act_int.lua 408-413), by
+# ball_lightning_infused_acceleration -25 on all three of its stat sets (PoB act_int.lua 489 / 564 / 645; game
+# 26650308 GrantedEffectStatSets, the same). The stat has no wording of its own (the ball_lightning statset csd files
+# describe only the Ignited Ground interval); the game's twin, frostbolt_projectile_acceleration, reads "Projectiles gain
+# {0}% increased Projectile Speed per second" (skill_stat_descriptions.csd 42209-42212), so -25 is taken as 25% of its
+# starting speed lost each second, linearly (an increased / reduced modifier adds: v(t) = v0 (1 - 0.25 t), stopping at
+# 4 s and staying where it stopped). MEDIUM-LOW: the wording is the twin's, not its own (UNVERIFIED for this stat); row:
+# no slowing (the reading before). The share of casts that find a Fire Infusion is Assumptions.infusion_share("Fire")
+# (MECH-C's supply over the casts). PoB reads the stat for nothing (no statMap entry: act_int.lua lists it only).
+BALL_LIGHTNING_INFUSED_SLOW = 0.25  # of the starting speed lost each second (-25, "per second" by the Frostbolt twin)
 
 
-def ball_reach_seconds(reach: float, speed: float, distance: float | None, life: float | None) -> float:
+def ball_position(t: float, speed: float, slow: float = 0.0) -> float:
+    """(MECHB87) Metres a ball has travelled after `t` s at `speed` m/s losing `slow` of it each second (stops at 1/slow)."""
+    if slow <= 0:
+        return speed * t
+    t = min(t, 1.0 / slow)
+    return speed * (t - slow * t * t / 2)
+
+
+def _ball_time_at(x: float, speed: float, slow: float) -> float:
+    """(MECHB87) The time a ball first reaches `x` m (inf if it stops short)."""
+    if x <= 0:
+        return 0.0
+    if slow <= 0:
+        return x / speed
+    if x > ball_position(1.0 / slow, speed, slow) + 1e-12:
+        return math.inf
+    # x = v (t - s t^2 / 2): s t^2 / 2 - t + x / v = 0, the earlier root
+    return (1 - math.sqrt(max(0.0, 1 - 2 * slow * x / speed))) / slow
+
+
+def ball_reach_seconds(reach: float, speed: float, distance: float | None, life: float | None, slow: float = 0.0) -> float:
     """(MECHB76) Seconds a ball fired at a boss `distance` m away spends within `reach` m (bolt range + boss radius) of
-    its centre: the chord 2 x reach / speed, cut at the ball's `life` (None: uncapped; distance None: the whole chord)."""
+    its centre: the chord 2 x reach / speed, cut at the ball's `life` (None: uncapped; distance None: the whole chord).
+    (MECHB87) `slow`: the share of its starting speed it loses each second (an Infused ball, BALL_LIGHTNING_INFUSED_SLOW);
+    a ball that stops inside the reach stays there until its life ends (uncapped: the life row's 3 s)."""
     if speed <= 0 or reach <= 0:
         return 0.0
-    if distance is None or life is None:
-        return 2 * reach / speed
-    start, end = max(0.0, distance - reach), min(speed * life, distance + reach)
-    return max(0.0, end - start) / speed
+    if slow <= 0:
+        if distance is None or life is None:
+            return 2 * reach / speed
+        start, end = max(0.0, distance - reach), min(speed * life, distance + reach)
+        return max(0.0, end - start) / speed
+    if distance is None:  # (the whole chord, from its near edge)
+        near, far = 0.0, 2 * reach
+    else:
+        near, far = max(0.0, distance - reach), distance + reach
+    lasts = life if life is not None else max(BALL_LIGHTNING_LIFE_ROWS)
+    enter, leave = _ball_time_at(near, speed, slow), _ball_time_at(far, speed, slow)
+    return max(0.0, min(leave, lasts) - min(enter, lasts))
 
 
 def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float, boss_how: str,
-                         distance: float | None = None) -> tuple[list[dict], list[dict]]:
+                         distance: float | None = None, infused: tuple[float, str] | None = None
+                         ) -> tuple[list[dict], list[dict]]:
     """(MECHB75) Ball Lightning's hits on the boss from its balls' time in reach (above): the main skill's group's
     hitTimeOverride, and a note. `distance`: the boss's distance in metres, for the life cap (MECHB76, R72-3); None:
-    uncapped."""
+    uncapped. `infused` (MECHB87): (the share of casts that find a Fire Infusion, how); those balls slow down."""
     if main is None or main.name != BALL_LIGHTNING or main.group is None or (main.stat_set or BALL_LIGHTNING) != BALL_LIGHTNING:
         return [], []
     casts = number(stats.get("Speed"))
@@ -21816,6 +21858,16 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float, bo
     span = radius + max(boss_radius, 0.0)
     full = ball_reach_seconds(span, speed, None, None)
     reach = ball_reach_seconds(span, speed, distance, BALL_LIGHTNING_LIFE)
+    plain_reach = reach
+    share, share_how = (min(max(number(infused[0]), 0.0), 1.0), infused[1]) if infused else (0.0, "")
+    slowed = ""
+    if share > 0:  # (MECHB87: BALL_LIGHTNING_INFUSED_SLOW's note)
+        slow_reach = ball_reach_seconds(span, speed, distance, BALL_LIGHTNING_LIFE, BALL_LIGHTNING_INFUSED_SLOW)
+        reach = share * slow_reach + (1 - share) * plain_reach
+        slowed = (f" {share:.0%} of the casts find a Fire Infusion ({share_how}) and those balls slow by "
+                  f"{BALL_LIGHTNING_INFUSED_SLOW:.0%} of their speed a second (ball_lightning_infused_acceleration -25, "
+                  f"read as its Frostbolt twin's 'per second' wording: MEDIUM-LOW): {slow_reach:.2f} s in reach against "
+                  f"{plain_reach:.2f} s; row, no slowing: x{casts * plain_reach:.3f}.")
     balls = casts * reach
     if balls <= 0:
         return [], []
@@ -21834,7 +21886,8 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float, bo
             "basis": (f"{casts:.2f} casts a second x {reach:.2f} s in reach (2 x ({radius:.2f} m bolt range + {boss_how}) / "
                       f"{speed:.2f} m/s, the ball aimed through the boss's centre; R70-3a: 4 m/s, a bolt every 0.2 s, each "
                       f"ball its own timer) = {balls:.2f} balls on the boss at once, against PoB's one: {5 * balls:.2f} "
-                      f"hits a second for PoB's 5. " + life + f" Row, an off-centre pass (the mean chord): x{off:.3f}"),
+                      f"hits a second for PoB's 5. " + life + slowed
+                      + f" Row, an off-centre pass (the mean chord): x{off:.3f}"),
             "play": "Cast Ball Lightning straight through the boss so each ball crosses its whole reach"}
     # (skill-tagged, not group-scoped: a group SkillData doesn't reach PoB's hitTimeOverride on the main skill, MECHB75's
     # check; a second Ball Lightning group would share it: labelled)

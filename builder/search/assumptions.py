@@ -5460,9 +5460,13 @@ class Assumptions:
             # (MECHB76, R72-3: the ball's life cut at the boss's distance: PoB's enemyDistance, else the build's natural)
             ball_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or natural_distance(set(skill_types_of(build.ctx, main.name)), main.name))
+            # (MECHB87: an Infused ball slows, BALL_LIGHTNING_INFUSED_SLOW; the share of casts finding a Fire Infusion)
+            ball_up, _ = models.ailment_up_of(build)
+            ball_infused = self.infusion_share(
+                "Fire", {f"conditionEnemy{models.DISCHARGE_UPTIMES[k]}": v for k, v in ball_up.items()})
             ball_mods, ball_notes = models.ball_lightning_model(
                 main, {**stats, **build.call("stats", fields=["Speed", "AreaOfEffectRadius", "ProjectileSpeedMod"])},
-                *bosses.hit_radius({"_boss": boss}), ball_metres)
+                *bosses.hit_radius({"_boss": boss}), ball_metres, ball_infused)
             squall_mods, squall_notes = squall_mods + ball_mods, squall_notes + ball_notes
         defiler_mods, defiler_notes = (defiler_mods + giant_mods + squall_mods,
                                        defiler_notes + giant_notes + squall_notes)
