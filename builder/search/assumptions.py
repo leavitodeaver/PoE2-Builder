@@ -4568,6 +4568,12 @@ class Assumptions:
         build.energy_fed = bool(feeders)  # (MECHB64: warcry_presses takes a fed main's Warcry time off its feeders)
         # (the Warcries' share warcry_presses set last round: the feeders' time starts there, energy_feed)
         stats["_warcry_busy"] = number(getattr(build, "warcry_feed_busy", 0.0)) if feeders else 0.0
+        if any(s.energy and s.name == "Cast on Block" for s in found):  # (MECHB85: blocks with the shield raised)
+            raised_presses = getattr(build, models.ITEM_PRESSES, None) or {}  # (the press model's, a round behind)
+            stats["_raised_share"] = (
+                1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
+                min(1.0, number(raised_presses[models.RAISE_SHIELD][0]) * recovery_mod.RAISED_TAP_SECONDS)
+                if models.RAISE_SHIELD in raised_presses else 0.0)
         energy_mods, energy_notes, energy_groups = models.energy_model(inputs, stats, found, main, supports, qualities,
                                                                        models.press_choices(build), feeders,
                                                                        getattr(self, "undeath_limit", None))

@@ -3949,10 +3949,20 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
     if kind == "block":
         every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per damaging use, MECHD4; MECHB13)
         share = boss_hits.block_share(stats)  # (MECHB6: only the boss's blockable hits, after evasion; MECHC5's shares)
+        # (MECHB85) while the shield is raised every Blockable hit is Blocked and none Evaded ("You cannot Evade while
+        # your Shield is raised", ActiveSkills shield_block): stats["_raised_share"], the share of the fight it is up (a
+        # main skill holding it raised, recovery.ACTIVE_BLOCK_CHANNELS: 1; else the press model's Raise Shield taps x
+        # RAISED_TAP_SECONDS; else 0), as recovery.raised_block_taken / conditions.magma_barrier_rate read it
+        raised = min(max(number(stats.get("_raised_share")), 0.0), 1.0)
+        open_share = share
+        if raised > 0:
+            unblockable, evade_only = boss_hits.shares(stats)
+            share = (1 - raised) * share + raised * (1 - unblockable - evade_only)
         blocks = share / every
         return blocks * per, (f"you block {blocks:.2f} of the boss's hits per second (one every {every:g} s, {share:.0%} of them "
-                              f"blocked: its red-flash hits can't be, the rest after evasion; boss_hits, LOW share) for "
-                              f"{per:g} Energy each")
+                              f"blocked: its red-flash hits can't be, the rest after evasion; boss_hits, LOW share"
+                              + (f"; your shield raised {raised:.0%} of the fight Blocks every Blockable hit then (without "
+                                 f"it {open_share:.0%})" if raised > 0 else "") + f") for {per:g} Energy each")
     if kind == "dodge":
         roll = stats.get("_dodge_roll") or dodge_roll([], stats)
         energy = roll["metres"] * per
