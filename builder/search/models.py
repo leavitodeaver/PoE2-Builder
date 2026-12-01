@@ -5687,18 +5687,42 @@ def heavy_stun_buff_side(skill: Skill, stats: dict, seconds: float, play: str) -
 # c Mana takes c / regen seconds to refill, so at S Mana/s spent against R regenerated it's below full min(1, S / R) of the
 # time (any S >= R never refills). S is the main skill's ManaPerSecondCost (PoB); other skills' costs not counted (an
 # undercount), nor Mana flasks or leech topping it up faster (an overcount).
+# (GEM56, AUDIT48 A48-13: "main skill only", an UNDERCOUNT: 6 of NINJA1's 305 saved builds carry Upwelling, every one on
+# a side group, and minion mains spend little Mana themselves) S is now every skill's spend: the main skill's
+# ManaPerSecondCost at its share of the fight (_main_share, as at_main_share reads it) + the other enabled groups' Mana
+# cost a use x their uses a second (assumptions.side_mana_spend, MECHC71's reader: their cooldown / duration / the
+# search's chosen press rate, else 0; a Persistent skill reserves, costing 0), handed in as stats[SIDE_MANA_SPEND].
+# Caveats checked (by meaning: game Stats ids with mana and degen / loss / lose / drain / burn / full_mana /
+# missing_mana, every table's stat columns (scratch/gem56/statuse.py, 26650308); PoB ModItemExclusive): what keeps you
+# below full Mana: Mana costs (main and side, read); Mana loss on use or over time (Atziri's Impatience,
+# SupportAtzirisImpatiencePlayer "lose % of life, es and mana when skill is used"; the hand wraps' mana_degeneration_per_
+# minute_% (HandWrapsUniqueLifeDegenerationPercentGracePeriod3); the LoseMana* ModTypes hold no current Mod row): a GAP,
+# labelled (not read: an UNDERCOUNT; 1 of the 6 carriers, bee9a73b67, also carries Atziri's Impatience); what fills it
+# faster (Mana flasks, leech, on-hit / on-kill Mana, Recoup: not read, an OVERCOUNT, as before); what moves the line
+# itself ("You count as on Full Mana while at 90% of maximum Mana or above", UniqueFullManaThreshold1, a glove unique:
+# not read, an OVERCOUNT for its carriers; 0 of NINJA1's 305 builds carry it). minion_damage_+%_while_missing_mana (the
+# same wording without a skill) has no Mod row in 26650308 (checked: statuse.py).
+UPWELLING_STAT = "support_minion_damage_spirit_cost_minion_damage_+%_while_missing_mana"
+SIDE_MANA_SPEND = "_side_mana_spend"  # (GEM56) (Mana a second the other groups spend, how): assumptions.side_mana_spend
 
 
 def not_full_mana_share(skill: Skill, stats: dict, main: Skill | None = None,
                         prev: float = 0.0) -> tuple[float, str, str]:
-    spend, regen = number(stats.get("ManaPerSecondCost")), number(stats.get("ManaRegenRecovery"))
-    play = "Keep spending Mana (the main skill's cost) so you're never back on full Mana while the minions fight."
+    share_main = stats.get("_main_share")
+    share_main = 1.0 if share_main is None else max(0.0, min(1.0, number(share_main)))
+    own, regen = number(stats.get("ManaPerSecondCost")) * share_main, number(stats.get("ManaRegenRecovery"))
+    side, side_how = stats.get(SIDE_MANA_SPEND) or (0.0, "")
+    spend = own + max(number(side), 0.0)
+    play = "Keep spending Mana (your skills' costs) so you're never back on full Mana while the minions fight."
     if spend <= 0:
-        return 0.0, ("the main skill spends no Mana, so you're on full Mana (0; other skills' Mana costs aren't counted: "
-                     "an undercount if they keep you below full)"), play
+        return 0.0, ("the main skill spends no Mana, nor the other groups at their use rates, so you're on full Mana "
+                     "(0)"), play
     share = 1.0 if regen <= 0 else min(1.0, spend / regen)
-    why = (f"below full Mana {share:.0%} of the fight: the main skill spends {spend:.1f} Mana/s against {regen:.1f} "
-           f"regenerated (each spend takes cost / regen to refill; other skills' costs and Mana flasks / leech not counted)")
+    parts = f"the main skill {own:.1f} Mana/s" + (f" (at its {share_main:.0%} of the fight)" if share_main < 1 else "")
+    if number(side) > 0:
+        parts += f" + the other groups {number(side):.1f} ({side_how})"
+    why = (f"below full Mana {share:.0%} of the fight: {parts} against {regen:.1f} regenerated (each spend takes cost / "
+           f"regen to refill; Mana loss lines, Mana flasks / leech and a 90% Full Mana line not read: GEM56's caveats)")
     play += f" Headline: below full Mana {share:.0%} of the fight. On full Mana the minions get nothing from it."
     return share, why, play
 

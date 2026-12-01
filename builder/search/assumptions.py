@@ -4720,6 +4720,9 @@ class Assumptions:
                       models.BHATAIR_OTHERS: dict(getattr(build, "buildup_others", None) or {}),
                       # (GEM56: the Primed-Freeze uses a second, for its Freeze rate and a supported Howl's own Freezes)
                       models.BHATAIR_PRIMED: getattr(build, "primed_freeze", None),
+                      # (GEM56, A48-13: Upwelling's "not on full Mana" reads every group's Mana spend)
+                      models.SIDE_MANA_SPEND: (side_mana_spend(build, models.press_choices(build)) if any(
+                          number(s.support_stats.get(models.UPWELLING_STAT)) > 0 for s in found) else None),
                       # (GEM55: Burgeon's channel ends at the fight's moves, read from the request's boss preset; its
                       # carriers' levelStats for their hold a press)
                       models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),

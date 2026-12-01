@@ -83,3 +83,24 @@ def test_bhatair_main_carrier_shares_primed_freezes_with_an_unsupported_howl():
     mods, notes = models.gem_stat_model([ice], stats=stats, main=ice)
     assert not [m for m in mods if m.get("name") == "DamageGainAsCold"]  # (every Freeze is the Howl's, not Ice Strike's)
     assert models.bhatair_primed_share(stats, None, 0.0) == ((0.0, 0.0), "")
+
+
+# (A48-13) Upwelling: "not on full Mana" from every group's Mana spend, not the main skill's alone
+def test_upwelling_reads_the_other_groups_mana_spend():
+    zombie = Skill("Raise Zombie", 2, support_stats={models.UPWELLING_STAT: 30})
+    main = Skill("Kelari, the Tainted Sands", 1)
+    stats = {"ManaPerSecondCost": 0.0, "ManaRegenRecovery": 20.0}
+    share, why, _ = models.not_full_mana_share(zombie, stats, main)
+    assert share == 0.0 and "spends no Mana" in why  # (as before: nothing spends)
+    side = {**stats, models.SIDE_MANA_SPEND: (10.0, "Contagion 20.0 Mana x 0.5/s on its duration")}
+    share, why, _ = models.not_full_mana_share(zombie, side, main)
+    assert share == pytest.approx(0.5) and "Contagion" in why
+    both = {**side, "ManaPerSecondCost": 20.0, "_main_share": 0.25}  # (the main used a quarter of the fight: 5 Mana/s)
+    assert models.not_full_mana_share(zombie, both, main)[0] == pytest.approx(0.75)
+    assert models.not_full_mana_share(zombie, {**both, "_main_share": None}, main)[0] == pytest.approx(1.0)
+
+
+def test_assumptions_hand_in_the_side_spend_for_upwelling_carriers():
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert "models.SIDE_MANA_SPEND: (side_mana_spend(build, models.press_choices(build)) if any(" in src
+    assert models.UPWELLING_STAT in models.gem_stat_support_stats()

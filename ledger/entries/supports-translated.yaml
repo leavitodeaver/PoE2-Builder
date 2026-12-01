@@ -423,7 +423,10 @@
     maps the stat to nothing and doesn't parse "not on full mana" (checked: SkillStatMap.lua and sup_int.lua; ModParser.lua
     has FullMana / not FullLife patterns only, 12 Nov 2026). Counted for the whole build (it's your minions' damage, not
     the buff skill's) at the share of the fight you're below full Mana, min(1, Mana spent per second / Mana regenerated
-    per second), from the main skill's PoB cost (models.not_full_mana_share); no Mana spent: 0 with a note.
+    per second), from the main skill's PoB cost (models.not_full_mana_share); no Mana spent: 0 with a note. (GEM56,
+    AUDIT48 A48-13) The spend is every skill's: the main skill's at its share of the fight + the other groups' Mana
+    cost x their uses a second (assumptions.side_mana_spend). Not read (labelled): Mana loss lines (Atziri's
+    Impatience, a Mana degeneration) an undercount; Mana flasks / leech and the 90% Full Mana glove line an overcount.
   sources: ["SupportUpwellingPlayer, SupportUpwellingPlayerTwo, GrantedEffectStatSets (build 26476662)", "gem_stat_descriptions.csd"]
   test_in_game: "With a supported Persistent Buff up, compare a minion's hit at full Mana and after spending some."
   status: proposed
