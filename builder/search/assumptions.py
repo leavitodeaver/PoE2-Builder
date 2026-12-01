@@ -5010,6 +5010,11 @@ class Assumptions:
         totem_mods, totem_notes = models.totem_model(found, {**stats, "_fight_on": totem_bank.fight_on(build, stats)},
                                                      [e["text"] for e in source_lines], levels, main,
                                                      conditions_mod.inhibited_skills(build.groups()))  # (MECHB51)
+        if main is not None and any(s.name == "Spell Totem" and s.group == main.group for s in found):
+            # (MECHB90, AUDIT50 A50-35) the main's totem count / damage on the totem's own group: a same-named copy in
+            # another group (cast by hand, a trigger) isn't cast by the totem
+            totem_mods = models.in_group(totem_mods, main.group,
+                                         models.shared_names(found, main.group, {main.name}))
         energy_mods, energy_notes = energy_mods + totem_mods, energy_notes + totem_notes
         count_mods, count_notes = models.totem_count_model(found, main, [e["text"] for e in source_lines], stats)  # (MECH-B, MECHB8: other totems' count)
         energy_mods, energy_notes = energy_mods + count_mods, energy_notes + count_notes
