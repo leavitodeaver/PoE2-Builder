@@ -8518,11 +8518,13 @@ SIDE_MINION_LABEL = " (minions)"
 # made as a side minion group's (counted once: the main readers still read 0 for it).
 
 
-def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[str, float] | None = None
-                     ) -> tuple[dict, list[dict], str]:
+def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[str, float] | None = None,
+                     alive: dict[str, float] | None = None) -> tuple[dict, list[dict], str]:
     """({(group index, "minions"): a useRates-shaped row for that group's minions}, the matching groups for the hit
     readers' name lookup, how) from the bridge's useRates rows of the side minion groups (`rates`, each with its
-    "minion" table) and `skills` {(group index, active): models.Skill}; see the note above."""
+    "minion" table) and `skills` {(group index, active): models.Skill}; see the note above. (MECHB89) `alive`: {minion
+    skill: the share of the fight its Reviving minions are alive} (models.minion_alive_model, Build.minion_alive;
+    missing: all alive)."""
     rows, groups, parts = {}, [], []
     for rate in rates:
         index, minion = rate.get("index"), rate.get("minion") or {}
@@ -8547,6 +8549,10 @@ def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[
                          "minions" if uses > 0 else "no uses (no cooldown, trigger or press chosen): 0 minions")
         else:
             count, count_how, _ = models.minion_alive_count(skill)
+            share = number((alive or {}).get(name, 1.0))
+            if 0 <= share < 1.0:  # (MECHB89: the Reviving minions the boss or the build kills are dead part of the fight)
+                count, count_how = count * share, (f"{count_how} x {share:.0%} alive (models.minion_alive_model: the boss "
+                                                   "or the build kills them)")
         hits = count * speed
         if hits <= 0:
             parts.append(f"{name}'s minions not counted ({count_how}; PoB's minion Speed {speed:.2f}/s)")
@@ -12361,7 +12367,8 @@ class Conditions:
             return {}, [], ""
         order = list(spots)
         rates = self.build.call("useRates", indices=[i for i, _ in order], actives=[a for _, a in order])["rates"]
-        return side_minion_rows(rates, spots, None if main_summon else main_index, models.press_choices(self.build))
+        return side_minion_rows(rates, spots, None if main_summon else main_index, models.press_choices(self.build),
+                                getattr(self.build, "minion_alive", None))  # (MECHB89: the alive share)
 
     def _rageforged_copies(self, rage_spend: dict, main_gems: set) -> dict[str, float]:
         """(MECHC61: RAGEFORGED_SIDE's note) {key: Rage a second} for every enabled group's Rageforged beyond the copy

@@ -6395,6 +6395,10 @@ class Assumptions:
         hand_notes = hand_notes + models.minion_projectile_notes(texts)  # (MECHB39: no extra hit on a lone boss)
         alive_mods, alive_notes = models.minion_alive_model(found, main, stats)  # (MECHB40: minions the build kills
         # itself are dead part of the fight; PoB counted them alive: an OVERCOUNT)
+        # (MECHB89, MECHB87's (5)(e)) the share alive by minion skill, for the side minions' rows (conditions'
+        # side_minion_rows: MECH124's Persistent count counted every minion alive all fight)
+        build.minion_alive = {m.get("skill"): 1.0 + models.number(m.get("scale")) / 100.0 for m in alive_mods
+                              if m.get("line") == "Minions deal 1% more Damage" and m.get("skill")}
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
         hand_mods, hand_notes = hand_mods + demise_mods + self.command_mods, hand_notes + demise_notes
