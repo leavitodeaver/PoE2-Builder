@@ -241,6 +241,14 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
     done by the uptime machinery, not a fractional count. Labelled: stacks that outlast an Ignite by their own duration
     aren't counted (a small undercount), the build-up to 10 at the fight's start is taken as instant. Withering Presence's
     duration is PoB's for its group, with the skill's duration modifiers (MECH107)."""
+    # (RAMP1, A45-31) `_fight_t` (fight_ramp.wither_fight_stacks): only what the fight has applied by t seconds holds,
+    # each source's duration capped at t (infinite Duration: t itself); absent, the steady stacks as before
+    cap = stats.get("_fight_t")
+    forever = any(WITHER_FOREVER.search(t) for t in lines)
+
+    def lasting(d: float) -> float:
+        return d if cap is None else (cap if forever else min(d, cap))
+
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     hit = number(stats.get("HitChance")) / 100 if "HitChance" in stats else 1.0
     rate = number(stats.get("Speed")) * hit  # hits per second
@@ -256,13 +264,13 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
             if WITHER_SPELLS.search(text) and not spell:
                 idle.append(f"{text} (the main skill isn't a Spell)")
                 continue
-            stacks += float(m.group(1)) / 100 * rate * float(m.group(2))
+            stacks += float(m.group(1)) / 100 * rate * lasting(float(m.group(2)))
             sources.append(text)
         elif m := WITHER_WASTING.match(text):  # (MECH67)
             if wasted <= 0:
                 idle.append(f"{text} (nothing Wastes the boss)" if not wasting else f"{text} (the main skill doesn't hit)")
                 continue
-            stacks += float(m.group(1)) / 100 * rate * wasted * WITHER_DEFAULT_DURATION
+            stacks += float(m.group(1)) / 100 * rate * wasted * lasting(WITHER_DEFAULT_DURATION)
             sources.append(f"{text} (the boss Wasted {wasted:.0%} of the fight; {WITHER_DEFAULT_DURATION:g} s each, "
                            "no duration in the game data: the shortest stated one, LOW)")
         elif m := WITHER_MINIONS.match(text):  # (MECH67)
@@ -274,7 +282,7 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
                 idle.append(f"{text} (no minion hits read)")
                 continue
             hits = max(every, minion_rate)
-            stacks += float(m.group(1)) / 100 * hits * WITHER_DEFAULT_DURATION
+            stacks += float(m.group(1)) / 100 * hits * lasting(WITHER_DEFAULT_DURATION)
             sources.append(f"{text} (the build's minions' {hits:.2f} hits/s on the boss"
                            + (f"; the main skill's one minion alone {minion_rate:.2f}" if minion_rate > 0 and every > 0
                               else "") + f"; {WITHER_DEFAULT_DURATION:g} s each, no duration in the game data: the "
@@ -284,7 +292,7 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
             if each <= 0:
                 idle.append(f"{text} ({why})")
                 continue
-            stacks += float(m.group(1)) * each * WITHER_DEFAULT_DURATION
+            stacks += float(m.group(1)) * each * lasting(WITHER_DEFAULT_DURATION)
             sources.append(f"{text} ({why}; {WITHER_DEFAULT_DURATION:g} s each, no duration in the game data: the "
                            "shortest stated one, LOW)")
         elif m := WITHER_ENTRY.match(text.strip()):  # (MECH83: at the Presence re-entry rate, below)
@@ -294,7 +302,7 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
     name, own = stats.get("_wither_main") or ("", {})
     if (duration := number(own.get(WITHER_SKILL_STATS[0])) / 1000) > 0:
         each = number(own.get(WITHER_SKILL_STATS[1])) or 1.0
-        stacks += each * rate * duration
+        stacks += each * rate * lasting(duration)
         sources.append(f"{name}: {each:g} Withered per hit for {duration:g} s")
     support = stats.get("_wither_support") or {}
     duration = number(support.get(WITHER_SUPPORT_STATS[0])) / 1000
@@ -302,7 +310,7 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
         chaos = number(stats.get("ChaosHitAverage")) or number(stats.get("MainHand.ChaosHitAverage"))
         threshold = number(stats.get("EnemyAilmentThreshold"))
         each = chance / 100 * chaos / threshold if threshold > 0 else 0.0
-        stacks += each * rate * duration
+        stacks += each * rate * lasting(duration)
         sources.append(f"Withering Touch: {chance:g}% chance per 100% of the boss's {threshold:,.0f} Ailment Threshold "
                        f"dealt as Chaos, a {chaos:,.0f} Chaos hit: {each:.2f} Withered per hit for {duration:g} s")
     for group, side, own_side, support_side in stats.get("_wither_side") or ():  # (MECH110, SIDE_WITHER's note)
@@ -313,14 +321,14 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
             continue
         if (duration := number(own_side.get(WITHER_SKILL_STATS[0])) / 1000) > 0:
             each = number(own_side.get(WITHER_SKILL_STATS[1])) or 1.0
-            stacks += each * hits * duration
+            stacks += each * hits * lasting(duration)
             sources.append(f"{side} (another group): {each:g} Withered per hit for {duration:g} s at {hits:.2f} hits/s")
         duration = number(support_side.get(WITHER_SUPPORT_STATS[0])) / 1000
         if duration > 0 and (chance := number(support_side.get(WITHER_SUPPORT_STATS[1]))):
             chaos, threshold = number((row or {}).get("chaos")), number(stats.get("EnemyAilmentThreshold"))
             each = chance / 100 * chaos / threshold if threshold > 0 else 0.0
             if each > 0:
-                stacks += each * hits * duration
+                stacks += each * hits * lasting(duration)
                 sources.append(f"Withering Touch on {side} (another group): {chance:g}% chance per 100% of the boss's "
                                f"{threshold:,.0f} Ailment Threshold dealt as Chaos, a {chaos:,.0f} Chaos hit: {each:.2f} "
                                f"Withered per hit for {duration:g} s at {hits:.2f} hits/s")
@@ -331,14 +339,14 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
         metres = _boss_distance(lines, stats)[0] / 10
         radius = number(stats.get("PresenceRadius")) / 10
         if every > 0 and radius >= metres:
-            stacks += duration / every
+            stacks += lasting(duration) / every
             sources.append(f"{WITHERING_PRESENCE}: Withered for {duration:g} s every {every:g} s on the boss in your "
                            f"Presence ({radius:.1f} m, the boss {metres:g} m away)")
         else:
             idle.append(f"{WITHERING_PRESENCE} (the boss {metres:g} m away, outside your {radius:.1f} m Presence)")
     if chayula := stats.get("_chayula_wither"):  # (MECH101: Archon of Chayula's Withered, CHAYULA_WITHER_STAT's note)
         chance, seconds, up, row, how, will = (*chayula, 0.0)[:6]
-        during = chance / 100 * (rate + will) * seconds
+        during = chance / 100 * (rate + will) * lasting(seconds)
         if up > 0 and during > 0:
             alone, with_it = min(float(WITHERED_MAX), stacks), min(float(WITHERED_MAX), stacks + during)
             sources.append(f"Archon of Chayula: {chance:g}% chance to Wither for {seconds:g} s on Hit while the Archon "
@@ -372,9 +380,11 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
         stacks += entry_up * math.exp(-stacks)
     if not sources:
         return 0.0, ""
-    if any(WITHER_FOREVER.search(t) for t in lines):
+    if forever and cap is not None:  # (RAMP1: the stacks applied so far, none expiring)
+        return min(float(WITHERED_MAX), stacks), f"{sources[0]}; infinite Duration: {stacks:.1f} applied by {cap:g} s"
+    if forever:
         return (float(WITHERED_MAX), f"{sources[0]}; and Withered you inflict has infinite Duration: {WITHERED_MAX} "
-                                     f"stacks (the build-up taken as instant){left}")
+                                     f"stacks (steady; the real fight's build-up: fight_ramp.wither_fight_stacks){left}")
     stacks = min(float(WITHERED_MAX), stacks)
     basis = f"{'; '.join(sources)} at {rate:.2f} hits/s: {stacks:.1f} stacks kept up{left}"
     up = ailment_uptime(stats, "Ignite") if any(WITHER_KEEP.search(t) for t in lines) else 0.0
@@ -383,7 +393,7 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
     if up >= SWITCH_ON:
         return (float(WITHERED_MAX), f"{sources[0]}; and Withered never expires on the Ignited boss: {WITHERED_MAX} "
                 f"stacks while it is Ignited ({up:.0%} of the fight, {shared(up)}), else {basis}", up, int(stacks) or False)
-    return float(int(stacks)), basis
+    return (float(stacks) if cap is not None else float(int(stacks))), basis  # (RAMP1: unfloored at a fight time)
 
 
 # Incision (MECH38, 11 Nov 2026; before, nothing set PoB's Incision stack count, so Thousand Cuts' "take 2% increased

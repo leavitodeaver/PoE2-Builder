@@ -244,7 +244,7 @@ def ailment_fight_share(uptime_fn: Callable[[dict], float], stats: dict, ailment
 
 
 def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] | None = None) -> dict:
-    """(RAMP1, families 1-4) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
+    """(RAMP1, families 1-5) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
     real fight (ailment_fight_share); `owner` (the Conditions) gets steady_uptimes {var: (steady, fight mean)}, the
     fight's words (fight_how), and a play-guide row per box (alt_uptimes: the steady share, where the box has no other
     row). `found`'s evidence words say both. Off (POE2_FIGHT_RAMP=0) or no fight read: `uptimes` as they are."""
@@ -309,6 +309,25 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
                                 "the real fight)")
+    if WITHER_VAR in found and lines is not None and (wither := wither_fight_stacks(lines, stats, seconds)):  # (5)
+        mean, steady = wither
+        if abs(steady - mean) > 1e-4:
+            # (PoB floors the count: the mean goes in as ceil(mean) for its fractional share of the fight, floor(mean)
+            # the rest, through the box's on / off weighing, Search.weigh_uptimes, as Blackflame's share does)
+            value, basis = found[WITHER_VAR][:2]
+            low, high = math.floor(mean), math.ceil(mean)
+            words = (f"{basis}; over the real fight ({how}): {mean:.2f} stacks on average (none on the boss at its "
+                     f"first hit; {steady:.1f} held steady, a row)")
+            if high > low:
+                found[WITHER_VAR] = (float(high), words)
+                out[WITHER_VAR] = mean - low
+                off = getattr(owner, "off_values", None)
+                if isinstance(off, dict):
+                    off[WITHER_VAR] = float(low) if low > 0 else False
+            else:
+                found[WITHER_VAR] = (float(low), words)
+                out.pop(WITHER_VAR, None)
+            owner.steady_values[WITHER_VAR] = (steady, mean, None)
     if SIGIL_VAR in found and (sigil := sigil_fight_stages(stats, seconds)) is not None:  # (family 2)
         mean, steady, staged, words = sigil
         if steady - mean > 1e-4:
@@ -521,3 +540,38 @@ def window_fight_share(reader: Callable, lines: list[str], stats: dict, window: 
     built = fight_mean(lambda t: share(reader(lines, hits_scaled(stats, min(1.0, t / window)))), ramp,
                        steps=MEAN_STEPS_READER)
     return min((built * ramp + steady * max(seconds - window, 0.0)) / seconds, steady), steady
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 5: Withered stacks on the boss (conditions._withered_stacks, the multiplierWitheredStackCount box; AUDIT45
+# A45-31: "the build-up to 10 at the fight's start is taken as instant"). Each source holds stacks for its own duration
+# (chance-on-hit lines, the skill's own Withered, Withering Touch, the other groups', Withering Presence's pulses,
+# Withering Hex and the minions' 2 s, Archon of Chayula's); the reader caps each duration at the fight time it is given
+# (stats["_fight_t"]; infinite Duration: the stacks applied so far), and the box's value is its mean over [0, L].
+# Caveats checked: nothing carries Withered in (a boss debuff); Wither Away's entry stack and Blackflame's "never
+# expires on the Ignited boss" keep the reader's steady reading (the latter returns its own share: skipped here, a gap);
+# infinite Duration (Cospri's) now builds from 0 at the hit rate instead of 10 at once.
+WITHER_VAR = "multiplierWitheredStackCount"
+WITHER_HORIZON = 30.0  # s: past every finite source's duration (2-8 s in the game data), the stacks are steady
+
+
+def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[float, float] | None:
+    """(the stacks over the real fight, the steady stacks the box holds), or None where the reader gives a share of its
+    own. The reader floors its steady stacks (PoB floors a Multiplier); the ramp is taken on its unfloored count (the
+    reader at a fight time: unfloored) and applied to that floored value: steady x mean / steady unfloored."""
+    from builder.search import conditions as conditions_mod
+
+    got = conditions_mod._withered_stacks(lines, stats)
+    if len(got) > 2 or seconds <= 0:
+        return None
+    steady = float(got[0])
+    if steady <= 0:
+        return None
+    at = lambda t: float(conditions_mod._withered_stacks(lines, {**stats, "_fight_t": max(t, TINY)})[0])  # noqa: E731
+    raw = at(1e9)
+    forever = any(conditions_mod.WITHER_FOREVER.search(t) for t in lines)
+    horizon = seconds if forever else min(seconds, WITHER_HORIZON)
+    built = fight_mean(at, horizon, steps=MEAN_STEPS_READER * 2)
+    end = raw if not forever else at(seconds)
+    mean = (built * horizon + end * max(seconds - horizon, 0.0)) / seconds
+    return (steady * mean / raw if raw > 0 else 0.0), steady

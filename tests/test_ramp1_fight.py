@@ -200,3 +200,34 @@ def test_exposure_counts_only_the_hits_since_the_start():
     long, _ = fr.window_fight_share(reader, lines, stats, 4.0, 60.0)
     assert steady * 0.95 < long < steady
     assert fr.hits_scaled({"Speed": 2.0, "_full_break_rate": 1.0}, 0.5) == {"Speed": 1.0, "_full_break_rate": 0.5}
+
+
+# ---- family 5: Withered stacks ----
+def test_withered_builds_from_none():
+    lines = ["50% chance to inflict Withered for 2 seconds on Hit"]
+    stats = {"Speed": 4.0, "HitChance": 100}
+    assert C._withered_stacks(lines, stats)[0] == pytest.approx(4.0)  # (0.5 x 4 hits/s x 2 s)
+    assert C._withered_stacks(lines, {**stats, "_fight_t": 0.7})[0] == pytest.approx(1.4)  # (unfloored at a time)
+    mean, s = fr.wither_fight_stacks(lines, stats, 1.0)
+    assert s == pytest.approx(4.0) and mean == pytest.approx(1.0, rel=0.02)  # (2t over [0, 1])
+    mean, _ = fr.wither_fight_stacks(lines, stats, 60.0)
+    assert mean == pytest.approx(4.0 * (1 - 1 / 60), rel=0.01)  # (the first 2 s at half on average)
+    # infinite Duration: from none at the hit rate, not 10 at once
+    forever = lines + ["Withered you inflict has infinite Duration"]
+    assert C._withered_stacks(forever, stats)[0] == 10.0
+    mean, s = fr.wither_fight_stacks(forever, stats, 2.0)
+    assert s == 10.0 and mean == pytest.approx(2.0, rel=0.05)  # (2 a second for 2 s: 2 on average)
+
+
+def test_ramp_boxes_hands_fractional_wither_through_the_share():
+    pool = C.boss_pool(C.bosses.of({"_boss": C.bosses.DEFAULT}).name)
+    lines = ["50% chance to inflict Withered for 2 seconds on Hit"]
+    stats = {"Speed": 4.0, "HitChance": 100}
+    owner = _Owner(pool / 3.0)  # (a 3 s fight)
+    owner.off_values = {}
+    found = {fr.WITHER_VAR: (4.0, "steady")}
+    out = fr.ramp_boxes(owner, dict(stats), found, {}, lines)
+    mean = owner.steady_values[fr.WITHER_VAR][1]
+    assert mean == pytest.approx((4.0 + 4.0 * 1) / 3, rel=0.02)  # (2t for 2 s: 4 stack-seconds, then 4 for 1 s)
+    assert found[fr.WITHER_VAR][0] == math.ceil(mean) and owner.off_values[fr.WITHER_VAR] == math.floor(mean)
+    assert out[fr.WITHER_VAR] == pytest.approx(mean - math.floor(mean))
