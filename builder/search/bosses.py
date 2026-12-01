@@ -989,6 +989,49 @@ ABSENT: dict[str, tuple[tuple[tuple[float | None, str], ...], float | None, str]
 }
 
 
+# (BANK2, on loan from MECH-D: the manager's 30 Nov ruling 2) The boss's ARRIVAL GAP: from the first frame in its area to
+# the first moment it can be hit (its life bar), the time a banked resource carried in from the map decays and the
+# build's own self-driven gains run (bank.fight_start). RESEARCH75's R75-7 (pinnacle-walk-in-times-r75.md) and RESEARCH76's
+# R76-1 (pinnacle-arrival-gaps-r76.md): {name: (seconds or None, (row seconds, ...), confidence, what)}; None: not a
+# game-paced gap (player-paced: the player engages when ready; a phase reached mid-fight). Enemy-driven gains can't
+# happen in it (no monster in the arenas before the bar: R75-6 / R75-7, two clips each), self-driven ones can.
+ARRIVAL: dict[str, tuple[float | None, tuple[float, ...], str, str]] = {
+    "The King in the Mists": (2.0, (), "MEDIUM", "~2 s from arrival to its life bar (R75-7, one clip)"),
+    "Zarokh, the Temporal": (8.5, (10.0,), "MEDIUM-LOW", "~8-9 s of dialogue in the arena (R76-1, two clips)"),
+    "The Aberration": (8.5, (18.5, 28.5), "MEDIUM", "8-9 s from the meteor's trigger (R76-1, two clips); the walk to "
+                       "the meteor before it is player-paced (rows: + 10 / 20 s)"),
+    "Arbiter of Ash": (13.0, (16.0, 24.0), "MEDIUM", "~13 s of two scripted lines from arena entry (R76-1, two clips); "
+                       "the approach from the checkpoint is player-paced (rows: + 3 / 11 s)"),
+    "The Bodach": (16.0, (4.0,), "LOW-MEDIUM", "~12 s of 'Explore the Darkness' (probably player-paced, LOW) + ~4 s from "
+                   "its voice line to the bar (R76-1, two clips; row 4 s)"),
+    "Xesht, We That Are One": (17.0, (), "MEDIUM", "its life bar ~17 s after the arena clip opens (R75-1 / R75-7)"),
+    "Arbiter of Divinity": (20.0, (), "MEDIUM-LOW", "~20 s incl. a ~14 s cutscene (R75-7, one clip, maybe trimmed)"),
+    "Atziri, the Red Queen": (43.0, (46.0,), "MEDIUM", "~43-46 s of scripted dialogue (R76-1, two clips; whether it "
+                              "can be skipped UNVERIFIED)"),
+    "The Raven Trickster": (44.0, (), "MEDIUM-LOW", "~44 s, game-paced (R76-1, one clip)"),
+    "Olroth, Origin of the Fall": (None, (31.0,), "LOW", "player-paced: the player engages when ready (R75-7: <= ~31 s "
+                                   "in its clip)"),
+    "Vessel of Kulemak": (None, (38.0,), "LOW", "player-paced: the player engages when ready (R75-7: <= ~38 s in its "
+                          "clip)"),
+    "Atziri, the Fell Serpent": (None, (), "MEDIUM", "a phase change mid-fight, not an arrival (R75-7): what is banked "
+                                 "comes from the fight before it"),
+}
+# The load into the area before the arrival (R76-1: player reports 1-3 s on NVMe to 20 s+; THE USER's PC decides it): LOW,
+# rows 2 s and 20 s. Whether timers run during it UNVERIFIED: a carried bank decays through it, nothing is gained in it.
+LOAD = 5.0
+LOAD_ROWS = (2.0, 20.0)
+
+
+def arrival(name: str) -> tuple[float | None, tuple[float, ...], str]:
+    """(the arrival gap in seconds or None (ARRIVAL's note), its row seconds, how) for preset `name`; the worst case and a
+    preset without an entry: (None, (), why)."""
+    entry = ARRIVAL.get(name)
+    if not entry:
+        return None, (), f"no arrival gap for {name} (the worst case reads every real preset's: bank.arrival_gaps)"
+    seconds, rows, conf, what = entry
+    return seconds, rows, f"{name}: {what}; {conf}"
+
+
 def absent(stats: dict | None = None) -> tuple[float, float | None, str]:
     """(known off-field seconds a fight, the share seen in a timed fight or None, how); (0, None, "no data") for a
     preset without an entry (ABSENT). Seconds of an event with no known length count 0, said."""

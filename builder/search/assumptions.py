@@ -1536,8 +1536,9 @@ def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_arg
 # its own "1% increased Skill Speed" line x the average (Speed, Warcry Speed, Totem Placement Speed INC).
 SOUL_MAX, SOUL_WAIT, SOUL_LOSS_EVERY, SOUL_SEGMENTS = 50, 4.0, 0.5, (3, 4)
 # (BANK1; AUDIT45 A45-33) Souls are a bank: KeywordPopups SoulEater "lose a Soul every 0.5 seconds if you have not eaten
-# one in the past 4 seconds", so up to 50 eaten on the map's packs carry through a walk-in (36 left after 11 s): read
-# through bank.fight_start as a ROW (the headline from 0 until R75-6; POE2_BANK_CARRY_IN=1 swaps them). The plain Soul
+# one in the past 4 seconds", so up to 50 eaten on the map's packs carry through the boss's arrival gap (BANK2: the load +
+# bosses.ARRIVAL; 44 left at the King's 7 s, none past 29 s): read through bank.fight_start, carried in the HEADLINE (the
+# manager's 30 Nov ruling 1; POE2_BANK_CARRY_IN=0 swaps it with the from-0 row). The plain Soul
 # Eater line's eating from deaths in your Presence (A45-33's other half) is not read here (0 carriers in NINJA1).
 SOUL_OPEN_WEAKNESS = re.compile(r"^Eat a Soul when you Hit an enemy with an Open Weakness$", re.I)
 SOUL_UNIQUE = re.compile(r"^Eat a Soul when you Hit a (?:Rare or )?Unique Enemy, no more than once every "
@@ -10296,7 +10297,7 @@ class Assumptions:
         # (BANK1, AUDIT45 A45-33: SOUL_BANK's note) the souls carried in from the map, decayed over the walk-in: a row
         from builder.search import bank as soul_bank
 
-        carried = int(soul_bank.fight_start(SOUL_BANK, float(cap)).carried)
+        carried = int(soul_bank.fight_start(SOUL_BANK, float(cap), stats={"_boss": boss}).carried)  # (BANK2: the boss's gap)
         row_souls = (sum(soul_eater_average(fight, even_segments(fight, share, k), max(hits, always), always, cap,
                                             start=carried) for k in SOUL_SEGMENTS) / len(SOUL_SEGMENTS)
                      if weak and share > 0 else soul_eater_average(fight, None, always, always, cap, start=carried))
@@ -10307,7 +10308,7 @@ class Assumptions:
                 "basis": ("; ".join(parts) + f"; at most {cap}, one lost every 0.5 s after 4 s without one; over a "
                           f"{fight:,.0f} s fight ({life:,} Life / {dps:,.0f} DPS) from 0: {souls:.1f} on average; 1% "
                           "increased Skill Speed each (the game's rule, not PoB's stale 5% / 45). The main skill's hits "
-                          "only" + (f"; row, {carried} carried in from the map ({soul_bank.WALK_WHY}; {soul_bank.ZONE_WHY}): "
+                          "only" + (f"; row, {carried} carried in from the map ({soul_bank.ZONE_WHY}): "
                                     f"{row_souls:.1f} on average" if not soul_bank.CARRY_IN else
                                     f"; carried in from the map: {carried} at the boss; row, from 0: {row_souls:.1f}"))}
         if souls <= 0:

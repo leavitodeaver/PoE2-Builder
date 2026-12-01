@@ -22226,9 +22226,11 @@ GLORY_SIDE_LIFE = "_glory_side_life"
 # never pays still gets B / needed uses a fight. The build's sources that need no target, running through the walk-in:
 # "Skills which require Glory generate N Glory every 2 seconds" (UniqueSkillsGainXGloryEvery2Seconds1, glory15) and
 # "Banners gain N Glory per second" (Banners). The skill's maximum Glory is taken as the Glory a use requires (as the Mark
-# reading, UNVERIFIED). HEADLINE: nothing carried in from the map (R75-6 open), so only those timed sources; ROW: carried
-# in full (a bank filled on the map's packs, or a Banner charged on the way: the usual Banner play), which would be the
-# headline if R75-6 says Glory survives the zone change (POE2_BANK_CARRY_IN=1). Not read (GAPS, labelled): Glory from Life
+# reading, UNVERIFIED). HEADLINE (BANK2, the manager's 30 Nov ruling 1): CARRIED IN from the map (R75-6: charges survive
+# the zone change, Glory by analogy, MEDIUM-LOW): the skill's whole cost where the build gains Glory at all (its packs on
+# the map fill it; the player holds the last fill for the boss, the usual Banner play), decayed 2 a second past 15 s
+# through the load and the boss's own arrival gap (bosses.ARRIVAL; the worst case its harshest, the Raven's ~49 s: 68
+# lost), the timed sources adding; ROW: nothing carried in (POE2_BANK_CARRY_IN=0). Not read (GAPS, labelled): Glory from Life
 # spent casting at nothing on the walk-in (Zerphi's Infamy: a press strategy not offered), Walking Calamity's Glory from
 # Rage regenerated at the maximum on the walk-in (R58-5, MEDIUM-LOW), "for each Rare or Unique monster in your Presence"
 # during the boss's intro (whether an emerging, untargetable boss counts as in your Presence: UNVERIFIED; R75-1's Xesht clip
@@ -22259,10 +22261,13 @@ def glory_start(name: str, cost: float, needed: float, lines: dict, banner: bool
         timed.append(bank.Timed(lines["flat"] * 2, 2.0, f"{lines['flat'] * 2:g} Glory every 2 s"))
     if banner and lines.get("banner_flat"):
         timed.append(bank.Timed(lines["banner_flat"], 1.0, f"{lines['banner_flat']:g} Glory a second (Banners)"))
-    start = bank.fight_start(bank.GLORY, cost, tuple(timed))
+    # (BANK2: the Glory held while mapping: the skill's whole cost where the build gains Glory at all (its steady income,
+    # enemy-driven on the map's packs, or a timed source), the player holding the last fill for the boss (a play: the play
+    # guide's row); else 0. Through the boss's own arrival gap, the worst case its harshest)
+    start = bank.fight_start(bank.GLORY, cost, tuple(timed), full=cost if (steady > 0 or timed) else 0.0, stats=stats)
     if fight <= 0:
-        return 0.0, (f"Glory banked at the fight's start not read: no fight length yet; row, carried in full: "
-                     f"{start.carried / needed:.2f} more uses a fight")
+        return 0.0, (f"Glory banked at the fight's start not read: no fight length yet; at the boss: "
+                     f"{start.value / needed:.2f} more uses a fight")
     # (the off-field gaps: GLORY_GAPS' note)
     level = min(cost, needed) / 2 * min(1.0, max(0.0, steady) * fight)  # (GLORY_GAPS' note: the bank when it leaves)
     gap, gap_how = (bank.gap_change(bank.GLORY, level, cost, bank.off_gaps(stats, fight), tuple(timed)) if GLORY_GAPS
@@ -22272,8 +22277,8 @@ def glory_start(name: str, cost: float, needed: float, lines: dict, banner: bool
         gap, gap_how = 0.0, gap_how + " (the worst case: no gap read, a gap here helps)"
     more = (start.value + gap) / needed / fight  # (a gap's decay can take uses away: below 0)
     return more, (f"the bank at the fight's start: {start.value:.0f} Glory = {start.value / needed:.2f} more uses over "
-                  f"the {fight:.1f} s on the field ({start.how}; {GLORY_START_MAX_NOTE}); row, carried in full: "
-                  f"{start.carried / needed:.2f} more uses a fight ({start.carried / needed / fight:.4f}/s)"
+                  f"the {fight:.1f} s on the field ({start.how}; {GLORY_START_MAX_NOTE}); row, nothing carried in: "
+                  f"{start.empty / needed:.2f} more uses a fight ({start.empty / needed / fight:.4f}/s)"
                   + (f"; the boss's off-field gaps, a half-filled bank in each (MEDIUM-LOW): {gap:+.1f} Glory "
                      f"({gap_how})" if gap_how else ""))
 
@@ -33965,13 +33970,16 @@ def mountain_model(texts: list[str], stats: dict, main: "Skill | None", power: t
     if fight > 0:  # (BANK1: mountain_first_gap's note)
         from builder.search import bank
 
-        start = bank.fight_start(bank.MOUNTAIN, float(cap))
+        # (BANK2: the stock held while mapping is the cap where the build gains Teachings at all (its Immobilises on the
+        # map's packs), else 0; through the boss's own arrival gap, the worst case its longest)
+        start = bank.fight_start(bank.MOUNTAIN, float(cap), full=float(cap) if events > 0 else 0.0, stats=stats)
         first = {v: min(1.0 - share, mountain_first_gap(events, losses, int(v)) / fight)  # (at most what's left of 1)
-                 for v in (start.value, start.carried)}
+                 for v in (start.value, start.empty, start.carried)}
         share = min(1.0, share + first[start.value])
+        other = start.empty if start.value == start.carried else start.carried
         start_how = (f"; at the fight's start {start.value:.0f} Teachings ({start.how}): +{first[start.value]:.1%} "
-                     f"held; row, carried in from the map ({start.carried:.0f}): +{first[start.carried]:.1%} of attacks "
-                     f"held over the {fight:.1f} s on the field")
+                     f"held; row, {'nothing carried in' if other == start.empty else 'carried in'} ({other:.0f}): "
+                     f"+{first[other]:.1%} of attacks held over the {fight:.1f} s on the field")
     basis = (f"gains: the boss Immobilised {events:.3f}/s by the main skill ({how or 'no Immobilises'}), each "
              f"{per_gain:.2f} Teachings (its Power {power[0]:g} x {chance:g}% Surpassing chance; {power[1]}), at most {cap}; "
              f"losses: {attacks:.2f} attacks/s (the main skill's; other Attack skills' not counted) and {hits[0]:.2f} "

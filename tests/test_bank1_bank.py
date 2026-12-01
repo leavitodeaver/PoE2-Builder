@@ -44,14 +44,49 @@ def test_lapse_chance():
     assert p == pytest.approx(min(1.0, __import__("math").exp(-3.0) * (1 + 0.2 * 23)))
 
 
-def test_fight_start_headline_is_nothing_carried_in_with_a_carried_row():
-    start = bank.fight_start(bank.MOUNTAIN, 30.0)
-    assert start.value == 0.0 and start.empty == 0.0
-    assert start.carried == 30.0  # 11 s under the 20 s
-    assert dict(start.rows)["carried in full, a 17 s walk-in"] == 30.0
-    rage = bank.fight_start(bank.rage_rule(4.0, 5.0), 30.0, press=8.0, press_how="Blood of Rage")
-    assert rage.value == 8.0 and rage.carried == 8.0  # 30 carried in is gone after 10 s; the press is added after
-    assert "R75-6" in rage.how
+KING = {"_boss": "The King in the Mists"}  # (a 5 s load + ~2 s: 7 s)
+XESHT = {"_boss": "Xesht, We That Are One"}  # (5 + 17 = 22 s)
+
+
+def test_fight_start_headline_is_carried_in_through_the_bosses_own_gap():
+    # BANK2: the manager's 30 Nov rulings 1-2: carried in is the headline, decayed over the load + the boss's arrival gap
+    assert bank.fight_start(bank.MOUNTAIN, 30.0, stats=KING).value == 30.0  # 7 s, under the 20 s
+    start = bank.fight_start(bank.MOUNTAIN, 30.0, stats=XESHT)
+    assert start.value == 0.0 and start.carried == 0.0 and start.empty == 0.0  # 22 s: all lost
+    assert dict(start.rows)["a 2 s load"] == 30.0 and "Xesht" in start.how  # (2 + 17 = 19 s: under the 20 s)
+    rage = bank.fight_start(bank.rage_rule(4.0, 5.0), 30.0, press=8.0, press_how="Blood of Rage", stats=KING)
+    assert rage.value == pytest.approx(30 - 5 * 3 + 8) and rage.empty == 8.0  # 7 s: 3 s of loss, then the press
+    assert "R75-6" in rage.how and dict(rage.rows)["nothing carried in"] == 8.0
+    # a build with no source carries nothing in
+    assert bank.fight_start(bank.MOUNTAIN, 30.0, full=0.0, stats=KING).value == 0.0
+
+
+def test_the_worst_case_takes_each_resources_harshest_gap():
+    # ruling 4: carried and decaying: the longest gap (the Raven, 49 s); built in the gap: the shortest (the King, 7 s:
+    # only 2 s of it after the load)
+    worst = {"_boss": "Pinnacle (worst case)"}
+    carried = bank.fight_start(bank.MOUNTAIN, 30.0, stats=worst)
+    assert carried.value == 0.0 and "Raven" in carried.how
+    regen = bank.fight_start(bank.rage_rule(4.0, 5.0), 30.0, (bank.Timed(1.0, None, "1/s"),), full=0.0, stats=worst)
+    assert regen.value == pytest.approx(2.0) and "King" in regen.how
+    # a player-paced boss: the load only; a phase reached mid-fight: no gap
+    assert bank.fight_start(bank.MOUNTAIN, 30.0, stats={"_boss": "Vessel of Kulemak"}).value == 30.0
+    assert bank.arrival_gaps({"_boss": "Atziri, the Fell Serpent"})[0].load == 0.0
+
+
+def test_load_counts_as_elapsed_but_gains_nothing():
+    rule = bank.charges("Power", 15.0)
+    every = (bank.Timed(1.0, 1.0, "every second"),)
+    # 5 s quiet then a gain each second: kept (each gap under 15 s)
+    assert bank.through(rule, 3.0, 22.0, every, 3.0, quiet=5.0) == 3.0
+    # 16 s quiet: lost before the first gain, then rebuilt to the cap by the gains
+    assert bank.through(rule, 3.0, 22.0, every, 3.0, quiet=16.0) == 3.0
+    assert bank.through(rule, 3.0, 17.5, every, 3.0, quiet=16.0) == 1.0
+    # a random source: kept only with the chance it bridges
+    rnd = (bank.Timed(1.0, 15.0, "Thaumaturgy, one kind", random=True),)
+    mixed = bank.through(rule, 3.0, 22.0, rnd, 3.0, quiet=5.0)
+    p = __import__("math").exp(-10 / 15) * (1 + 7 / 15)  # (no arrival in the first 10 s after the load, or a later gap)
+    assert mixed == pytest.approx((1 - p) * 3.0 + p * 1.0)
 
 
 # --- Rage ----------------------------------------------------------------------------------------------------------
@@ -83,10 +118,10 @@ def test_rage_press_at_the_bosses_arrival_shortens_the_climb(monkeypatch):
 def test_rage_break_keeps_regeneration_running(monkeypatch):
     monkeypatch.setattr(C, "lapse_events", lambda name: (((9.0, "gate"),), None, "gates"))
     slow = rage_stats(_rage_bank={"timed": (bank.Timed(1.0, None, "1/s"),), "keeps": False, "press": 0.0,
-                                  "press_how": ""})
-    # regenerating: the break keeps the maximum (never decays while regenerating); the start climbs from 11 (11 s x 1/s)
+                                  "press_how": ""}, **KING)
+    # carried in 30: the 5 s load loses 5 (no gain in it), then 2 s regenerating: 27; the break keeps the maximum
     found = C._rage_ramp((30.0, "b"), slow, on=True)
-    assert found[0] == pytest.approx(30 - 19 * 19 / 6 / 20)
+    assert found[0] == pytest.approx(30 - 3 * 1 / 2 / 20)
 
 
 def test_rage_bank_sources_read_from_lines():
@@ -120,28 +155,31 @@ def test_a_timed_gain_bridges_the_lapse(monkeypatch):
     assert kept[0] == 3.0 and "bridged 100%" in kept[1]
 
 
-def test_charge_start_row_keeps_todays_headline(monkeypatch):
+def test_charge_start_row_carried_in_through_the_bosses_gap(monkeypatch):
     monkeypatch.setattr(C, "CHARGE_START", False)
-    after, how = C.charge_start_row({"_fight_on": 30.0}, "Power", 3.0, 0.5, 15.0, 3.0, ())
+    after, how = C.charge_start_row({"_fight_on": 30.0, **XESHT}, "Power", 3.0, 0.5, 15.0, 3.0, ())
     assert after == 3.0 and "nothing carried in" in how
     monkeypatch.setattr(C, "CHARGE_START", True)
-    after, _ = C.charge_start_row({"_fight_on": 30.0}, "Power", 3.0, 0.5, 15.0, 3.0, ())
-    assert after == pytest.approx(3.0 - 9 / 1.0 / 30)
+    after, _ = C.charge_start_row({"_fight_on": 30.0, **XESHT}, "Power", 3.0, 0.5, 15.0, 3.0, ())
+    assert after == pytest.approx(3.0 - 9 / 1.0 / 30)  # 22 s past the 15 s: lost, the climb from 0
+    after, _ = C.charge_start_row({"_fight_on": 30.0, **KING}, "Power", 3.0, 0.5, 15.0, 3.0, ())
+    assert after == 3.0  # 7 s: kept
 
 
 # --- Glory ---------------------------------------------------------------------------------------------------------
 
 def test_glory_start_reads_timed_sources_and_carries_a_row():
     lines = {"flat": 2.5, "banner_flat": 0.0}
-    more, how = M.glory_start("Hammer of the Gods", 20.0, 20.0, lines, False, {"_fight_on": 40.0})
-    assert more == pytest.approx(20.0 / 20.0 / 40.0)  # 5 every 2 s fills 20 in 8 s of the 11 s walk-in
-    assert "carried in full: 1.00 more uses a fight" in how
-    none, how = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0})
-    # no steady income: nothing banked when the boss leaves, so its pause takes nothing (BANK1's Boyfist probe)
-    assert none == 0.0 and "carried in full: 1.00" in how
+    more, how = M.glory_start("Hammer of the Gods", 20.0, 20.0, lines, False, {"_fight_on": 40.0, **KING})
+    # a timed source: carried in full, kept over the King's 7 s (+20 refilled in its maze, the off-field gap)
+    assert more == pytest.approx(40.0 / 20.0 / 40.0)
+    assert "nothing carried in: 0.25 more uses a fight" in how  # 5 Glory at 7 s (the first beat 2 s after the load)
+    none, how = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0, **KING})
+    # no source at all: nothing held while mapping, nothing banked when the boss leaves (BANK1's Boyfist probe)
+    assert none == 0.0
     # a steady user (one use a second here): the worst case's longest pause decays a half bank: -0.5 uses a fight
     half, _ = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0}, 1.0)
-    assert half == pytest.approx(-10.0 / 20.0 / 40.0)
+    assert half == pytest.approx(-10.0 / 20.0 / 40.0)  # (and the 20 carried in is gone over the Raven's 49 s)
     # one use in 1,000,000 s: almost nothing banked, almost nothing lost
     tiny, _ = M.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 0.0}, False, {"_fight_on": 40.0}, 1e-6)
     assert abs(tiny) < 1e-6
@@ -158,14 +196,13 @@ def test_mountain_first_gap():
 
 # --- Onslaught from a kill before the arena (A45-39) ---------------------------------------------------------------
 
-def test_onslaught_on_kill_carried_in_is_a_row(monkeypatch):
+def test_onslaught_on_kill_carried_in_through_the_bosses_gap(monkeypatch):
     lines = ["Gain Onslaught for 10 seconds on Kill"]
-    head, how = C.onslaught_carried(lines, {"_fight_on": 5.0}, set())
-    assert head == 0.0 and "0% of the 5.0 s on the field" in how and "100% with a 0 s walk-in" in how
-    monkeypatch.setattr(bank, "WALK_IN", 8.0)
-    monkeypatch.setattr(bank, "CARRY_IN", True)
-    head, _ = C.onslaught_carried(lines, {"_fight_on": 5.0}, set())
-    assert head == pytest.approx(2.0 / 5.0)
+    head, how = C.onslaught_carried(lines, {"_fight_on": 5.0, **KING}, set())
+    assert head == pytest.approx(3.0 / 5.0) and "60% of the 5.0 s on the field" in how
+    assert C.onslaught_carried(lines, {"_fight_on": 5.0}, set())[0] == 0.0  # the worst case: the Raven's 49 s
+    monkeypatch.setattr(bank, "CARRY_IN", False)
+    assert C.onslaught_carried(lines, {"_fight_on": 5.0, **KING}, set())[0] == 0.0
     assert C.onslaught_carried(["Gain Onslaught on Critical Hit"], {"_fight_on": 5.0}, set()) is None
 
 
@@ -185,7 +222,8 @@ def test_glory_off_field_gap_decays_a_half_bank_and_timed_gains_refill(monkeypat
 
 def test_soul_eater_start_bank():
     from builder.search import assumptions as A
-    assert int(bank.fight_start(A.SOUL_BANK, 50.0).carried) == 36  # 50 - 2 x (11 - 4)
+    assert int(bank.fight_start(A.SOUL_BANK, 50.0, stats=KING).carried) == 44  # 50 - 2 x (7 - 4)
+    assert int(bank.fight_start(A.SOUL_BANK, 50.0, stats=XESHT).carried) == 14  # 50 - 2 x (22 - 4)
     assert A.soul_eater_average(10.0, None, 0.0, 0.0, 50, start=0) == 0.0
     held = A.soul_eater_average(10.0, None, 0.0, 0.0, 50, start=36)
     assert 0 < held < 36  # held 4 s, then 2 a second

@@ -14,16 +14,21 @@ fights and only takes away after a stretch without a gain:
 - Charges: "Charges last for 15 seconds by default, refreshing whenever you gain another charge of the same type"
   (KeywordPopups Charges): all of one kind go at once, the build's own duration per kind.
 
-`through` carries a bank across a gap of `gap` seconds in which nothing can be hit (the walk into a pinnacle arena, a
-boss's off-field phase), with the build's TIMED gains (sources that need no target: regeneration, "every N seconds"
-lines, Thaumaturgical Dynamism) still running; `fight_start` reads the bank at the boss's first targetable moment:
-- the HEADLINE until RESEARCH75's R75-6 answers whether a bank survives the zone change into the arena: nothing carried
-  in from the map, only what the walk-in's timed gains build, plus the build's own presses at the boss's first
-  targetable moment (Raging Cry on a unique boss's 20 Power, a Life flask's Rage);
-- a labelled ROW: carried in from the map full, decayed over the walk-in (POE2_BANK_CARRY_IN=1 makes it the headline
-  once R75-6 says a bank survives the load);
-- the walk-in: WALK_IN s (R75-1's clips: the Arbiter of Ash's approach ~11 s to the sealed door, Xesht's intro ~17 s to
-  its life bar; LOW-MEDIUM), with 0 s and WALK_IN_LONG rows.
+`through` carries a bank across a gap of `gap` seconds in which nothing can be hit (the boss's arrival, a boss's
+off-field phase), with the build's TIMED gains (sources that need no target: regeneration, "every N seconds" lines,
+Thaumaturgical Dynamism) still running; `fight_start` reads the bank at the boss's first targetable moment (BANK2, the
+manager's 30 Nov rulings 1-4):
+- the HEADLINE is CARRIED IN: the bank the build holds while mapping (from its own gains: the caller's `full`, never a
+  flat number; 0 for a build with no source), through the load into the area (decaying, nothing gained: whether timers
+  run during a load is UNVERIFIED, so the decay is counted and no gain) and then the boss's ARRIVAL GAP (bosses.ARRIVAL,
+  per boss: R75-7 / R76-1), the build's self-driven timed gains running in it, plus its presses at the boss's first
+  targetable moment. RESEARCH75's R75-6: charges survive the zone change with their timer running (MEDIUM, GGG forum
+  threads 3884387 / 3671176); every other bank by analogy (MEDIUM after AUDIT45's A45-38: of all KeywordPopups only
+  Runefather's Boast's says "lost when you ... change area"). 'Nothing carried in' is a labelled row
+  (POE2_BANK_CARRY_IN=0 makes it the headline);
+- the WORST CASE takes, per resource, its harshest gap (ruling 4): the start value at every real preset's game-paced gap,
+  the lowest kept (the longest gap for what is carried in and decays, the shortest for what is built during it);
+- rows: the load at 2 / 20 s (R76-1, LOW), the preset's own gap rows, the other end of the worst case's range.
 A timed source's phase against a gap's start is unknown: its first gain is taken a full period in (the lower reading).
 A source that picks its kind at random (Thaumaturgical Dynamism) is read as random arrivals at its mean rate.
 """
@@ -34,13 +39,10 @@ import math
 import os
 from dataclasses import dataclass
 
-WALK_IN = float(os.environ.get("POE2_WALK_IN", "11"))  # s (R75-1: the Arbiter of Ash's ~11 s approach; LOW-MEDIUM)
-WALK_IN_LONG = 17.0  # s (R75-1: Xesht's intro, ~17 s to its life bar)
-CARRY_IN = os.environ.get("POE2_BANK_CARRY_IN", "0") == "1"  # (R75-6 open: the carried-in row as the headline)
-WALK_WHY = (f"the walk-in {WALK_IN:g} s (R75-1's clips: the Arbiter of Ash's approach ~11 s, Xesht's intro ~17 s; "
-            "LOW-MEDIUM)")
-ZONE_WHY = ("whether a bank survives the zone change into a pinnacle arena is open (RESEARCH75 R75-6): the headline "
-            "carries nothing in from the map, the carried-in reading is a row")
+CARRY_IN = os.environ.get("POE2_BANK_CARRY_IN", "1") != "0"  # (ruling 1: carried in is the headline; =0 the row)
+LOAD_ENV = os.environ.get("POE2_LOAD_S")  # (bosses.LOAD's note: 5 s, LOW, rows 2 / 20 s)
+ZONE_WHY = ("carried in from the map: R75-6, charges survive the zone change into a boss area (MEDIUM, GGG forum "
+            "threads), other banks by analogy (MEDIUM: only Runefather's Boast's text says 'lost when you change area')")
 
 
 @dataclass(frozen=True)
@@ -88,17 +90,34 @@ def _decayed(rule: Decay, bank: float, dt: float) -> float:
 
 
 def through(rule: Decay, start: float, gap: float, timed: tuple[Timed, ...] | list[Timed] = (),
-            cap: float = math.inf, keeps: bool = False) -> float:
+            cap: float = math.inf, keeps: bool = False, quiet: float = 0.0) -> float:
     """The bank after `gap` s with no target, from `start` (its last gain at the gap's start), the `timed` gains running
-    (each periodic one's first a full period in; random ones at their mean spacing), at most `cap`. `keeps`: no loss at
-    all (no inherent loss, regeneration: a continuous source keeps the loss off too)."""
+    after the first `quiet` s (a load: nothing gained in it, BANK2) (each periodic one's first a full period after that;
+    random ones: below), at most `cap`. `keeps`: no loss at all (no inherent loss; a continuous source keeps the loss
+    off too while it runs). An all-lost rule (charges) with a RANDOM source (Thaumaturgical Dynamism): the bank is kept
+    with the chance the arrivals bridge every `pause`-long stretch (lapse_chance), else it holds what the arrivals of the
+    last stretch built (their mean count, MEDIUM; BANK2: a random source read as clockwork bridged every gap it could)."""
     gap = max(0.0, gap)
+    quiet = min(max(0.0, quiet), gap)
     bank = min(start, cap)
+    rnd = [t for t in timed if t.random and t.every and t.every > 0 and t.amount > 0]
+    if rule.rate is None and rnd and not keeps and gap > rule.pause + 1e-12:
+        sure = [t for t in timed if not t.random]
+        alone = through(rule, start, gap, sure, cap, keeps, quiet)
+        bridged = through(rule, start, gap, [*sure, *(Timed(t.amount, t.every, t.what) for t in rnd)], cap, keeps, quiet)
+        r = sum(1.0 / t.every for t in rnd)
+        first = max(0.0, min(gap, rule.pause) - quiet)  # (the first stretch: gains only after the quiet one)
+        p = min(1.0, math.exp(-r * first) * (1.0 + r * max(0.0, gap - rule.pause)))
+        last = min(cap, sum(t.amount * min(gap - quiet, rule.pause) / t.every for t in rnd))
+        kept = max(bridged, min(cap, bank + sum(t.amount * (gap - quiet) / t.every for t in rnd)))
+        return (1.0 - p) * max(kept, alone) + p * max(alone, last)
     flow = sum(t.amount for t in timed if t.every is None and t.amount > 0)
-    beats = sorted((k * t.every, t.amount) for t in timed if t.every and t.every > 0 and t.amount > 0
-                   for k in range(1, int(gap / t.every + 1e-9) + 1))
-    if keeps or flow > 0:  # (nothing lost: Rage never decays while regenerating; "No inherent loss")
-        return min(cap, bank + flow * gap + sum(a for _, a in beats))
+    beats = sorted((quiet + k * t.every, t.amount) for t in timed if t.every and t.every > 0 and t.amount > 0
+                   for k in range(1, int((gap - quiet) / t.every + 1e-9) + 1))
+    if keeps:  # ("No inherent loss": nothing lost at all)
+        return min(cap, bank + flow * (gap - quiet) + sum(a for _, a in beats))
+    if flow > 0:  # (Rage never decays while it is regenerating: the loss runs only through the quiet stretch)
+        return min(cap, _decayed(rule, bank, quiet) + flow * (gap - quiet) + sum(a for _, a in beats))
     last = 0.0
     for when, amount in beats:
         bank = min(cap, _decayed(rule, bank, when - last) + amount)
@@ -126,40 +145,108 @@ def timed_text(timed: tuple[Timed, ...] | list[Timed]) -> str:
 
 
 @dataclass(frozen=True)
+class Gap:
+    """The stretch before the boss's first targetable moment: `load` s (decay only) then `walk` s (the arrival gap: the
+    timed gains run, the presses ready at its end), against `who`."""
+    load: float
+    walk: float
+    who: str
+    how: str
+
+
+def load_seconds() -> float:
+    from builder.search import bosses
+
+    return float(LOAD_ENV) if LOAD_ENV else bosses.LOAD
+
+
+def arrival_gaps(stats: dict | None) -> tuple[Gap, ...]:
+    """The gaps fight_start reads (the module note): the scored preset's own, or every real preset's game-paced one for the
+    worst case (and a preset without an entry). A player-paced boss: the load only (the player engages when ready); a
+    phase reached mid-fight: none."""
+    from builder.search import bosses
+
+    load = load_seconds()
+    try:
+        name = bosses.of(stats).name
+    except (AttributeError, KeyError, TypeError):
+        name = bosses.WORST
+    if name in bosses.ARRIVAL:
+        seconds, _rows, how = bosses.arrival(name)
+        if seconds is None:
+            return (Gap(0.0 if "a phase change" in how else load, 0.0, name, how),)
+        return (Gap(load, seconds, name, how),)
+    out = []
+    for other in bosses.ARRIVAL:
+        seconds, _rows, how = bosses.arrival(other)
+        if seconds is not None:
+            out.append(Gap(load, seconds, other, how))
+    return tuple(out)
+
+
+def gap_text(gap: Gap) -> str:
+    if not gap.who:
+        return gap.how
+    return (f"{gap.who}'s arrival: a {gap.load:g} s load (R76-1, LOW) + {gap.walk:g} s to its first targetable moment "
+            f"({gap.how})")
+
+
+@dataclass(frozen=True)
 class Start:
     """The bank at the boss's first targetable moment: `value` (the headline), `empty` (nothing carried in), `carried`
-    (carried in full from the map), the walk-in rows, and `how`."""
+    (carried in from the map), the rows, `how`, and the headline's gap."""
     value: float
     empty: float
     carried: float
     rows: tuple[tuple[str, float], ...]
     how: str
+    gap: Gap | None = None
 
 
 def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] = (), press: float = 0.0,
                 press_how: str = "", keeps: bool = False, full: float | None = None,
-                walk: float | None = None) -> Start:
-    """(the module note) `cap`: the bank's maximum; `full`: what a full bank carried in is (default `cap`); `press`:
-    what the build's presses at the boss's first targetable moment add (after the walk-in)."""
-    walk = WALK_IN if walk is None else walk
-    full = cap if full is None else full
+                walk: float | None = None, stats: dict | None = None) -> Start:
+    """(the module note) `cap`: the bank's maximum; `full`: the bank the build holds while mapping (default `cap`; 0 for
+    a build with no source); `press`: what the build's presses at the boss's first targetable moment add; `walk`: one gap
+    of that many seconds with no load (tests, callers without a boss), else the boss's own (arrival_gaps(stats))."""
+    full = cap if full is None else max(0.0, full)
+    gaps = (Gap(0.0, walk, "", f"a {walk:g} s gap"),) if walk is not None else arrival_gaps(stats)
 
-    def at(start: float, w: float) -> float:
-        return min(cap, through(rule, start, w, timed, cap, keeps) + max(0.0, press))
+    def at(start: float, g: Gap, load: float | None = None) -> float:
+        load = g.load if load is None else load
+        return min(cap, through(rule, start, load + g.walk, timed, cap, keeps, quiet=load) + max(0.0, press))
 
-    empty, carried = at(0.0, walk), at(full, walk)
-    rows = (("nothing carried in, a 0 s walk-in", at(0.0, 0.0)),
-            (f"nothing carried in, a {WALK_IN_LONG:g} s walk-in", at(0.0, WALK_IN_LONG)),
-            ("carried in full, a 0 s walk-in", at(full, 0.0)),
-            (f"carried in full, a {WALK_IN_LONG:g} s walk-in", at(full, WALK_IN_LONG)))
-    value = carried if CARRY_IN else empty
-    how = (f"{rule.name} at the boss's first targetable moment: {value:.1f} ("
-           + ("carried in full and decayed over the walk-in (POE2_BANK_CARRY_IN)" if CARRY_IN else
-              "nothing carried in from the map") + f"; {WALK_WHY}; {rule.why}; timed gains during it: "
-           + timed_text(timed) + (f"; presses at the boss's first targetable moment: {press_how}" if press > 0 else "")
-           + f"); row, carried in full from the map: {carried:.1f} ({ZONE_WHY}); "
-           + "; ".join(f"{label}: {v:.1f}" for label, v in rows))
-    return Start(value, empty, carried, rows, how)
+    g_empty = min(gaps, key=lambda g: at(0.0, g))
+    g_carried = min(gaps, key=lambda g: at(full, g))
+    empty, carried = at(0.0, g_empty), at(full, g_carried)
+    head, g_head, base = (carried, g_carried, full) if CARRY_IN else (empty, g_empty, 0.0)
+    rows = [("nothing carried in", empty) if CARRY_IN else ("carried in from the map", carried)]
+    if g_head.load > 0:
+        rows += [(f"a {load:g} s load", at(base, g_head, load)) for load in (2.0, 20.0) if abs(load - g_head.load) > 1e-9]
+    if len(gaps) > 1:
+        for g in (min(gaps, key=lambda g: g.load + g.walk), max(gaps, key=lambda g: g.load + g.walk)):
+            if g is not g_head:
+                rows.append((f"{g.who}'s {g.load + g.walk:g} s", at(base, g)))
+    elif walk is None and g_head.who:
+        from builder.search import bosses
+
+        rows += [(f"a {r:g} s arrival", at(base, Gap(g_head.load, r, g_head.who, "")))
+                 for r in bosses.arrival(g_head.who)[1]]
+    reading = (f"carried in from the map ({full:.1f} held while mapping, from the build's own gains; {ZONE_WHY})"
+               if CARRY_IN else "nothing carried in from the map (POE2_BANK_CARRY_IN=0)")
+    worst = " (the worst case: the harshest of every real preset's gap for this resource)" if len(gaps) > 1 else ""
+    how = (f"{rule.name} at the boss's first targetable moment: {head:.1f}, {reading}, through {gap_text(g_head)}{worst}; "
+           f"{rule.why}; timed gains in the arrival gap: {timed_text(timed)}"
+           + (f"; presses at the boss's first targetable moment: {press_how}" if press > 0 else "")
+           + "; rows: " + "; ".join(f"{label}: {v:.1f}" for label, v in rows))
+    return Start(head, empty, carried, tuple(rows), how, g_head)
+
+
+def arrival_seconds(stats: dict | None) -> tuple[float, str]:
+    """(the load + arrival gap in seconds, how) for a model that reads a carried buff's duration against it (a buff gained
+    on the last kill before the arena): the longest of arrival_gaps (a carried buff's harshest)."""
+    g = max(arrival_gaps(stats), key=lambda g: g.load + g.walk)
+    return g.load + g.walk, gap_text(g)
 
 
 def fight_on(build, stats: dict) -> float:

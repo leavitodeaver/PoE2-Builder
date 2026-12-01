@@ -3156,15 +3156,17 @@ def charge_timed(found: list, kind: str, stats: dict) -> tuple:
     return tuple(out)
 
 
-# The fight's start for charges (BANK1, CHARGE_TIMED's note; the manager's 30 Nov brief): today's charge count is held from
-# the fight's first second, i.e. carried in from the map with no walk-in. The shared rule (bank.fight_start) reads both:
-# nothing carried in (the walk-in's timed gains only, then the climb to the held count at the climb rate: (count - s0)^2 /
-# (2 x climb) charge-seconds over the on-field fight, as the lapse's rebuild) and carried in (the held count through the
-# walk-in: kept while the walk-in is under the build's charge duration, or a timed gain bridges it). The headline stays
-# today's (MECH-C's existing number: the brief's "keep the plain case") until RESEARCH75's R75-6 says whether charges
-# survive the zone change into a pinnacle arena; POE2_CHARGE_START=1 takes the nothing-carried-in climb as the headline
-# (an OVERCOUNT fix if they don't survive; the manager's call). The rows are in the charge's basis either way.
-CHARGE_START = os.environ.get("POE2_CHARGE_START", "0") == "1"
+# The fight's start for charges (BANK1, CHARGE_TIMED's note; BANK2, the manager's 30 Nov rulings 1-4): the count held
+# while mapping (the steady count, from the build's own gains on packs) carried into the boss's area through the load and
+# the boss's own arrival gap (bank.fight_start; bosses.ARRIVAL): kept while the build's charge duration outlasts it (all
+# of a kind lost at once past it) or a timed gain bridges it, else rebuilt from the walk-in's timed gains, then the climb
+# to the held count at the climb rate: (count - s0)^2 / (2 x climb) charge-seconds over the on-field fight, as the lapse's
+# rebuild. R75-6: charges survive the zone change into a boss area with their timer running (MEDIUM: GGG forum threads
+# 3884387 / 3671176), so carried in is the HEADLINE (ruling 1; it replaces "held from the first second", which never
+# read the gap); rows: nothing carried in, and held from the first second (the sustained row). The worst case reads
+# each kind at its harshest gap (ruling 4: the longest, ~49 s at the Raven, for a carried count; past every base 15 s
+# duration). POE2_CHARGE_START=0 returns today's held-from-the-first-second reading as the headline.
+CHARGE_START = os.environ.get("POE2_CHARGE_START", "1") != "0"
 
 
 def charge_start_row(stats: dict, kind: str, count: float, climb: float, duration: float, most: float,
@@ -3175,20 +3177,20 @@ def charge_start_row(stats: dict, kind: str, count: float, climb: float, duratio
         return None
     rule = bank.charges(kind, duration)
     cap = most if most > 0 else count
-    start = bank.fight_start(rule, cap, timed, full=count)
+    start = bank.fight_start(rule, cap, timed, full=count, stats=stats)
 
     def held(s0: float) -> float:
         s0 = min(s0, count)
         return max(0.0, count - (count - s0) ** 2 / (2 * climb) / fight)
 
-    empty, carried = held(start.empty), held(start.carried)
-    after = empty if CHARGE_START else count
-    reading = "nothing carried in" if CHARGE_START else "held from the first second (today's reading, kept until R75-6)"
-    return after, (f"the fight's start ({rule.why}): {reading}"
-                   f" = {after:.2f} held; rows: nothing carried in (the walk-in's timed gains: {bank.timed_text(timed)}; "
-                   f"{start.empty:.1f} at the boss, then the climb at {climb:.2f}/s): {empty:.2f} held over the {fight:.1f} s "
-                   f"on the field; carried in from the map ({bank.WALK_WHY}): {start.carried:.1f} at the boss, {carried:.2f} held "
-                   f"({bank.ZONE_WHY}; POE2_CHARGE_START=1 takes the first row)")
+    head, empty, carried = held(start.value), held(start.empty), held(start.carried)
+    after = head if CHARGE_START else count
+    reading = (f"{start.value:.2f} at the boss's first targetable moment ({start.how}), then the climb at "
+               f"{climb:.2f}/s over the {fight:.1f} s on the field" if CHARGE_START else
+               "held from the first second (POE2_CHARGE_START=0)")
+    return after, (f"the fight's start: {reading} = {after:.2f} held; rows: nothing carried in "
+                   f"(the arrival gap's timed gains only: {start.empty:.1f} at the boss): {empty:.2f} held; carried in "
+                   f"{carried:.2f}; held from the first second (sustained): {count:.2f}")
 
 
 def _charges_held(kind: str):
@@ -4196,7 +4198,10 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
 
 # Rage at the boss's first targetable moment and after each off-field break (BANK1; AUDIT45's pattern, R75-1, the manager's
 # 30 Nov 16:46 brief: "one shared rule"): bank.fight_start / bank.through with Rage's own loss rule (the build's pause and
-# loss a second, models.rage_loss) and the build's sources that need NO target, read from its lines:
+# loss a second, models.rage_loss). BANK2 (the manager's 30 Nov rulings 1-4): the HEADLINE start is the Rage held while
+# mapping (the steady count) CARRIED IN through the load and the boss's own arrival gap (bosses.ARRIVAL: the King's ~7 s
+# keeps 15 of 30 with no source; past ~10 s nothing is left without one), the worst case its harshest gap; nothing
+# carried in a row. The build's sources that need NO target run in the arrival gap, read from its lines:
 # - regeneration (PoB's RageRegen total, else each "Regenerate N Rage per second" line: Eternal Rage, Death Articulated,
 #   Furious Wellspring, the "per X Life / Mana Regeneration" lines): a timed gain that also keeps the loss off ("your rage
 #   will never decay while it is regenerating", 0.4.0), so a regenerating build walks in and returns from a break full
@@ -4238,14 +4243,16 @@ def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict
             "press_how": ", ".join(press_how)}
 
 
-def rage_start(stats: dict, pause: float, decay: float) -> bank.Start | None:
-    """Rage at the boss's first targetable moment (RAGE_BANK's note), or None before the Rage box ran."""
+def rage_start(stats: dict, pause: float, decay: float, held: float | None = None) -> bank.Start | None:
+    """Rage at the boss's first targetable moment (RAGE_BANK's note), or None before the Rage box ran. `held`: the Rage
+    the build holds while mapping (BANK2: the Rage box's steady count, from the build's own gains on the map's packs;
+    default the maximum, as _rage_ramp runs only for a build held at it)."""
     found = stats.get("_rage_bank")
     most = number(stats.get("MaximumRage"))
     if not found or most <= 0:
         return None
     return bank.fight_start(bank.rage_rule(pause, decay), most, found["timed"], found["press"], found["press_how"],
-                            keeps=found["keeps"])
+                            keeps=found["keeps"], full=most if held is None else min(most, held), stats=stats)
 
 
 def _rage_held_once(lines: list[str], stats: dict) -> tuple:
@@ -5140,8 +5147,9 @@ def sacred_unity_onslaught(lines: list[str], stats: dict) -> tuple[float, str] |
 # from BANK1's start value). A lone boss gives no kill, so an on-kill line reads 0 in the fight (kill_events), but the last
 # pack's kill before the arena starts the fight with it up for its duration (the line's own "for N seconds", else
 # Onslaught's 4 s, x the build's buff expiry) less the walk-in: that left over the on-field fight (stats["_fight_on"]) is
-# its share. HEADLINE nothing carried in (R75-6 open: whether a buff survives the zone change, and the walk-in, 11 s,
-# outlasts 4-10 s anyway); ROW carried in, with a 0 s walk-in row (POE2_BANK_CARRY_IN=1 takes the carried row).
+# its share. HEADLINE carried in (BANK2: the manager's 30 Nov ruling 1, R75-6 MEDIUM by analogy with charges) through the
+# load and the boss's own arrival gap (bank.arrival_seconds: the worst case its longest, ruling 4), which outlasts the
+# 4-10 s lines except at the King (~7 s); 'not carried in' a row (POE2_BANK_CARRY_IN=0 takes it).
 ONSLAUGHT_FOR = re.compile(r"\bfor (\d+(?:\.\d+)?) seconds?", re.I)
 
 
@@ -5161,12 +5169,15 @@ def onslaught_carried(lines: list[str], stats: dict, main_types: set) -> tuple[f
         left = max(0.0, duration - walk)
         return min(1.0, left / fight) if fight > 0 else 0.0
 
-    carried, at_once = share(bank.WALK_IN), share(0.0)
+    gap, gap_how = bank.arrival_seconds(stats)
+    short = min(g.load + g.walk for g in bank.arrival_gaps(stats))
+    carried, near = share(gap), share(short)
     head = carried if bank.CARRY_IN else 0.0
     return head, (f"Onslaught from a kill just before the arena ('{found[0][:60]}', {duration:g} s): "
                   + (f"carried in, {carried:.0%} of the fight" if bank.CARRY_IN else "not carried in (the headline)")
                   + f"; rows, carried in from the map: {carried:.0%} of the {fight:.1f} s on the field after "
-                    f"{bank.WALK_WHY}, {at_once:.0%} with a 0 s walk-in ({bank.ZONE_WHY})"
+                    f"{gap_how}" + (f", {near:.0%} after the shortest preset gap ({short:g} s)" if short < gap else "")
+                  + f"; not carried in: 0 ({bank.ZONE_WHY})"
                   if fight > 0 else f"; not read: no fight length yet")
 
 
