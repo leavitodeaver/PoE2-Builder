@@ -58,7 +58,7 @@ from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, of
 from builder.search.sources import Sources
 from builder.search.state import EPSILON, Build, OutOfTime, model_valued_supports
 from builder.search.tree import Tree
-from builder.search.usage import Usage
+from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
@@ -916,8 +916,11 @@ class Search:
         support gems and items can modify skill effect limits"); any other skill 1 (one instance: a saved count there
         stands for hits the player expects, which the search's own models rate). Returns the notes."""
         said, gems = [], {}
+        bond = any(p["name"] == ANCESTRAL_BOND for p in self.build.call("facts", fields=[]).get("passives") or [])
+        undeath = getattr(self.assumptions, "undeath_limit", None)
         for row in self.build.call("gemCounts")["rows"]:  # (a gem's skills: Glacial Bolt and Load Glacial Bolt; the most
-            cap, why = gem_count_cap(row)                  # permissive reading holds the gem)
+            types = set(self.ctx.skill_types(row["name"]))  # permissive reading holds the gem)
+            cap, why = gem_count_cap(row, bond, undeath, "CreatesMinion" in types and "Persistent" not in types)
             key = (row["group"], row["gem"])
             if key not in gems or cap > gems[key][1]:
                 gems[key] = (row, cap, why)
@@ -929,6 +932,36 @@ class Search:
             self.build.call("setGemCount", group=group, gem=gem, count=cap, fields=[])
             said.append(f"{row['name']}'s saved count {row['count']:g} held to {cap} ({why})")
         if any(" held to " in n for n in said):
+            self.resolve()
+        self.kept_counts = gems  # (fit_seed_limits trims the persistent ones to the Spirit after the attribute step)
+        return said
+
+    def fit_minion_counts_to_spirit(self, gems: dict) -> list[str]:
+        """(SEARCHD7; RESEARCH77 R76-8: a persistent summon has NO Limit, the player sets the count with Spirit, "Set
+        Minion Count: Allocate your spirit reserves") A kept persistent minion count (gem_count_cap's minion row with no
+        limit stat) beyond the build's Spirit is lowered one minion at a time, the largest count first (which one the
+        player trims is theirs: LOW, said in the note), while PoB's SpiritUnreserved is below 0; only then does
+        fit_seed_limits' Spirit step switch whole groups off. PoB reserves Spirit per minion (CalcDefence
+        getActiveSkillCount x the gem's count). Returns the notes."""
+        said: list[str] = []
+        on = {g["index"] for g in self.build.groups() if g.get("enabled", True)} if gems else set()
+        kept = {key: row["count"] for key, (row, cap, why) in gems.items()
+                if row.get("minion") and not row.get("own") and row["count"] > 1 and row.get("enabled", True)
+                and key[0] in on}
+        names = {key: gems[key][0]["name"] for key in kept}
+        start = dict(kept)
+        while kept and number(self.build.call("stats", fields=["SpiritUnreserved"]).get("SpiritUnreserved")) < 0:
+            key = max(kept, key=lambda k: kept[k])
+            if kept[key] <= 1:
+                break
+            kept[key] -= 1
+            self.build.call("setGemCount", group=key[0], gem=key[1], count=kept[key], fields=[])
+        for key, count in kept.items():
+            if count < start[key]:
+                said.append(f"{names[key]}'s saved count {start[key]:g} lowered to {count} (a persistent summon has no "
+                            "Limit; its count is what the build's Spirit holds: RESEARCH77 R76-8; the largest count "
+                            "trimmed first, LOW)")
+        if said:
             self.resolve()
         return said
 
@@ -1036,6 +1069,10 @@ class Search:
                          "character use a skill it hasn't the Mana / Life for), so it does nothing in the character the "
                          "code came from")
 
+        # (SEARCHD7, R76-8) a kept persistent minion count beyond the Spirit is trimmed first (after the attribute and
+        # cost steps, so a group already off isn't trimmed); then whole Persistent groups over the Spirit
+        if trimmed := self.fit_minion_counts_to_spirit(getattr(self, "kept_counts", None) or {}):
+            notes.append("gem counts: " + "; ".join(trimmed))
         # Persistent skills over the Spirit
         off: list[str] = []
         while number(build.stats.get("SpiritUnreserved")) < 0:
@@ -3518,7 +3555,8 @@ def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, flo
 DOUBLE_LIMIT_SUPPORTS = {"SupportIncreaseLimitPlayerThree"}
 
 
-def gem_count_cap(row: dict) -> tuple[int, str]:
+def gem_count_cap(row: dict, bond: bool = False, undeath: tuple[float, float] | None = None,
+                  temporary: bool = False) -> tuple[int, str]:
     """(SEARCHD6) What a pasted gem count is held to (Search.fit_gem_counts), from bridge.gemCounts' row, with why:
     - a skill with its own instance-limit stat: a totem's, PoB's totem limit (its own stat and the build's lines); any
       other, that stat at the gem's level + PoB's AdditionalCooldownUses for it (its supports' base_limit_+, Overabundance
@@ -3526,7 +3564,15 @@ def gem_count_cap(row: dict) -> tuple[int, str]:
       by Overabundance III;
     - a minion skill with no limit stat (Skeletal Warriors, Spectres: the game data carries none): the saved count is
       KEPT (UNVERIFIED how many the game allows; never cut on an unread limit);
-    - any other skill: 1 (one instance; a saved count there stands for hits the player expects, which our models rate)."""
+    - any other skill: 1 (one instance; a saved count there stands for hits the player expects, which our models rate).
+    (SEARCHD7; RESEARCH77 R76-8 via the manager 1 Dec 05:48: Overabundance III isn't the only Limit doubler) `bond`: the
+    build holds Ancestral Bond, "Your Totem Limit is doubled" (passive_skill_stat_descriptions keystone_ancestral_bond;
+    PoB's ModCache 9994 leaves the line unparsed, so its totem limit isn't doubled): a totem's limit x2. `undeath`:
+    Archon of Undeath's (share of the fight it's up, the limit's factor while up), MECH-C's Assumptions.undeath_limit
+    (models.UNDEATH_LIMIT_STAT: its gains from the build's Command skills / Offerings, no flat rate), for a `temporary`
+    minion skill (KeywordPopups UndeadArchon: "Temporary Minion Skills have 100% more Limit of Minions summoned"; a
+    Temporary minion "does not revive after it dies"): its limit mixed over the fight, (1 - up) x limit + up x limit x
+    factor, rounded to the nearest whole minion (a count is whole)."""
     count = int(number(row.get("count")) or 1)
     own = list(row.get("own") or [])
     if own:
@@ -3535,14 +3581,21 @@ def gem_count_cap(row: dict) -> tuple[int, str]:
         lines = int(number(row.get("limitLines")))
         if "totems_allowed" in name and number(row.get("totemLimit")) > 0:  # (PoB's totem limit: its own stat and the
             totems = int(number(row["totemLimit"]))                          # build's totem lines; base_limit_+ apart)
-            return max(totems + lines, 1), (f"its totem limit, {totems} ({name} {base} and the build's totem lines)"
-                                            + (f", +{lines} from its supports and the build's 'to Limit' lines" if lines else ""))
+            return max((totems + lines) * (2 if bond else 1), 1), (
+                f"its totem limit, {totems} ({name} {base} and the build's totem lines)"
+                + (f", +{lines} from its supports and the build's 'to Limit' lines" if lines else "")
+                + (", doubled (Ancestral Bond: 'Your Totem Limit is doubled')" if bond else ""))
         minion = int(number(row.get("minionLimitLines"))) if row.get("minion") else 0
         double = bool(set(row.get("supports") or []) & DOUBLE_LIMIT_SUPPORTS)
         cap = (base + lines + minion) * (2 if double else 1)
         parts = [f"{name} {base}"] + ([f"+{lines} from its supports and the build's 'to Limit' lines"
                                        + (" (may include cooldown uses: UNVERIFIED)" if row.get("cooldown") else "")]
                                       if lines else [])             + ([f"+{minion} to its minion limit"] if minion else []) + (["doubled (Overabundance III)"] if double else [])
+        up, factor = undeath or (0.0, 1.0)
+        if temporary and row.get("minion") and up > 0 and factor > 1:
+            mixed = int(cap * (1 - up) + cap * factor * up + 0.5)
+            parts.append(f"Archon of Undeath's {factor:g}x up {up:.0%} of the fight: {mixed} over the fight")
+            cap = mixed
         return max(cap, 1), "its limit: " + ", ".join(parts)
     if row.get("minion"):
         return count, "a minion skill whose limit the game data doesn't give: kept (UNVERIFIED)"

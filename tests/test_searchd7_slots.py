@@ -73,3 +73,52 @@ def test_a_gem_the_reducers_make_usable_goes_back_on():
     after = inner.Search.usable_again(search, unusable, build.call("stats"), ["Str"], ["Str", "ReqStr"])
     assert [u[1] for u in unusable] == ["Gem 1"]
     assert build.on == {1: False, 2: True, 3: True} and after["ReqStr"] == 100
+
+
+def test_ancestral_bond_and_archon_of_undeath_raise_the_cap():
+    """SEARCHD7 (RESEARCH77 R76-8): Overabundance III isn't the only doubler. Ancestral Bond doubles a totem's limit (PoB
+    leaves "Your Totem Limit is doubled" unparsed); Archon of Undeath's 100% more Limit for Temporary minions counts at
+    its share of the fight (MECH-C's (up, factor)), never on a persistent summon or a non-minion."""
+    from builder.search.inner import gem_count_cap
+
+    def row(**kw):
+        return {"name": "X", "count": 10, "own": [], "supports": [], "limitLines": 0, "cooldown": None, "totemLimit": 0,
+                "minionLimitLines": 0, "minion": False, **kw}
+
+    totems = {"id": "base_number_of_totems_allowed", "value": 3}
+    assert gem_count_cap(row(own=[totems], totemLimit=3))[0] == 3
+    cap, why = gem_count_cap(row(own=[totems], totemLimit=3), bond=True)
+    assert cap == 6 and "Ancestral Bond" in why
+    spirits = {"id": "base_number_of_raging_spirits_allowed", "value": 6}
+    assert gem_count_cap(row(own=[spirits], minion=True), undeath=(0.5, 2.0), temporary=True)[0] == 9
+    assert gem_count_cap(row(own=[spirits], minion=True), undeath=(0.5, 2.0), temporary=False)[0] == 6
+    assert gem_count_cap(row(own=[spirits], minion=True), undeath=None, temporary=True)[0] == 6
+
+
+class SpiritBuild:
+    def __init__(self, spirit, per):
+        self.spirit, self.per, self.counts = spirit, per, {}
+
+    def call(self, what, **kw):
+        if what == "setGemCount":
+            self.counts[(kw["group"], kw["gem"])] = kw["count"]
+            return {}
+        return {"SpiritUnreserved": self.spirit - sum(self.per[k] * c for k, c in self.counts.items())}
+
+
+def test_a_persistent_summon_count_is_held_to_the_spirit():
+    """SEARCHD7 (R76-8): a persistent summon has no Limit; Spirit sets the count. 8 Skeletal Warriors (30 Spirit each)
+    and 3 Spectres (60 each) on 300 Spirit: trimmed one minion at a time, largest count first, until it fits."""
+    from builder.search import inner
+
+    build = SpiritBuild(300, {(1, 1): 30, (2, 1): 60})
+    build.counts = {(1, 1): 8, (2, 1): 3}
+    rows = {(1, 1): ({"name": "Skeletal Warrior", "count": 8, "own": [], "minion": True}, 8, "kept"),
+            (2, 1): ({"name": "Spectre", "count": 3, "own": [], "minion": True}, 3, "kept")}
+    build.groups = lambda: [{"index": 1, "enabled": True}, {"index": 2, "enabled": True}]
+    search = type("S", (), {})()
+    search.build, search.resolve = build, lambda: None
+    notes = inner.Search.fit_minion_counts_to_spirit(search, rows)
+    assert build.call("stats")["SpiritUnreserved"] >= 0
+    assert build.counts == {(1, 1): 4, (2, 1): 3}  # (8 -> 4 Warriors: 120 + 180 = 300)
+    assert len(notes) == 1 and "lowered to 4" in notes[0]
