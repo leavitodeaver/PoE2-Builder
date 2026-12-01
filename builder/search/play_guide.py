@@ -188,6 +188,8 @@ def guide(search: Any) -> list[dict]:
         rows.append(row)
     if row := sigil_row(search, headline):
         rows.append(row)
+    from builder.search import fight_ramp  # (RAMP1: the real fight's steady row, on loan from MECH-C)
+    rows += fight_ramp.steady_rows(search, headline)
     if row := boss_moving_row(search, headline):
         rows.append(row)
     if row := raised_row(search, headline):

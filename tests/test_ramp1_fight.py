@@ -1,0 +1,155 @@
+"""(RAMP1) builder/search/fight_ramp.py: states averaged over the real fight; "Recently" windows from the events' own
+timing. Pure functions, no PoB."""
+import math
+
+import pytest
+
+from builder.search import fight_ramp as fr
+from builder.search.fight_ramp import Events
+
+
+def test_window_share_periodic_covers_all_at_one_every_window():
+    # (A45-2 / A45-32) a source every 4 s or faster covers the whole fight; the random reading gave 63%
+    assert fr.window_share([Events(0.25, True)]) == pytest.approx(1.0)
+    assert fr.window_share([Events(0.25, False)]) == pytest.approx(1 - math.exp(-1))
+    # Infernal Cry on its cooldown, one every 4.3 s: 4 / 4.3 periodic (A45-2's own example), 0.61 random
+    assert fr.window_share([Events(1 / 4.3, True)]) == pytest.approx(4 / 4.3)
+
+
+def test_window_share_mixed_sources_are_independent():
+    got = fr.window_share([Events(0.1, True), Events(0.2, False)])
+    assert got == pytest.approx(1 - (1 - 0.4) * math.exp(-0.8))
+    assert fr.window_share([]) == 0.0
+    assert fr.window_share([Events(0.0, True)]) == 0.0
+
+
+def test_window_share_at_starts_from_nothing():
+    # a random source t seconds in: only the window since the fight's start can hold an event
+    e = [Events(0.5, False)]
+    assert fr.window_share_at(e, 4.0, 1.0) == pytest.approx(1 - math.exp(-0.5))
+    assert fr.window_share_at(e, 4.0, 10.0) == pytest.approx(fr.window_share(e))
+    # a periodic source pressed at the fight's start covers [0, 4] at once, then every period
+    p = [Events(0.2, True)]  # every 5 s: covered 4 s of each 5
+    assert fr.window_share_at(p, 4.0, 3.9) == 1.0
+    assert fr.window_share_at(p, 4.0, 4.5) == 0.0
+    assert fr.window_share_at(p, 4.0, 5.1) == 1.0
+    assert fr.window_share_at(p, 4.0, -1.0) == 0.0
+    # carried in (BANK1's start rule): covers the first window's moments before the own events do
+    assert fr.window_share_at([Events(0.5, True, first=2.0)], 4.0, 1.0, carried=1.0) == 1.0
+    assert fr.window_share_at([Events(0.5, True, first=2.0)], 4.0, 1.0) == 0.0
+
+
+def test_periodic_cover_mean_matches_the_pointwise_mean():
+    for rate, seconds, first in ((0.2, 13.0, 0.0), (0.2, 3.0, 0.0), (1.0, 0.6, 0.3), (0.1, 60.0, 1.0)):
+        exact = fr.periodic_cover_mean(rate, 4.0, seconds, first)
+        num = fr.fight_mean(lambda t: fr.window_share_at([Events(rate, True, first)], 4.0, t), seconds,
+                            breaks=[first + k / rate for k in range(int(seconds * rate) + 2)]
+                            + [first + k / rate + 4.0 for k in range(int(seconds * rate) + 2)])
+        assert num == pytest.approx(exact, abs=2e-3)
+
+
+def test_fight_mean_and_stacks():
+    # stacks at 2 a second lasting 2 s, cap 10: 4 held steady, a linear ramp over the first 2 s
+    at = lambda t: fr.stacks_at(t, 2.0, 2.0, 10.0)  # noqa: E731
+    assert at(100.0) == pytest.approx(4.0)
+    assert fr.fight_mean(at, 1.0, breaks=[2.0]) == pytest.approx(1.0, rel=1e-6)  # mean of 2t over [0, 1]
+    assert fr.fight_mean(at, 4.0, breaks=[2.0]) == pytest.approx((4.0 + 8.0) / 4.0, rel=1e-6)
+    assert fr.ramp_share(4.0, fr.fight_mean(at, 4.0, breaks=[2.0])) == pytest.approx(0.75, rel=1e-6)
+    # the cap binds before the duration ends
+    assert fr.stacks_at(100.0, 10.0, 4.0, 10.0) == 10.0
+    # carried stacks last their remaining duration
+    assert fr.stacks_at(0.5, 0.0, 4.0, 10.0, start=6.0, start_lasts=1.0) == 6.0
+    assert fr.stacks_at(1.5, 0.0, 4.0, 10.0, start=6.0, start_lasts=1.0) == 0.0
+    assert fr.ramp_share(0.0, 0.0) == 1.0
+
+
+def test_fight_seconds_solves_the_real_fight():
+    # no ramp: pool / dps
+    assert fr.fight_seconds(100.0, 10.0, lambda t: 1.0) == pytest.approx(10.0, rel=1e-6)
+    # half the DPS for the first second, full after: one second lost at half pace, 0.5 s longer
+    assert fr.fight_seconds(100.0, 10.0, lambda t: 0.5 if t < 1.0 else 1.0, breaks=[1.0]) == pytest.approx(10.5, rel=1e-4)
+    # a ramp that never finishes before the cap
+    assert fr.fight_seconds(1e9, 1.0, lambda t: 1.0, cap=60.0) == 60.0
+    assert fr.fight_seconds(0.0, 1.0, lambda t: 1.0) == 0.0
+
+
+# ---- family 1: the boss's ailments read by their duration ----
+from builder.search import conditions as C  # noqa: E402
+
+SHOCKER = {"Speed": 2.0, "HitChance": 100, "ShockChancePerHit": 25, "ShockDuration": 4}
+
+
+def test_ailment_fight_share_builds_from_nothing():
+    steady = C.shock_share(SHOCKER)
+    short, s0 = fr.ailment_fight_share(C.shock_share, SHOCKER, "Shock", 0.6)
+    long, _ = fr.ailment_fight_share(C.shock_share, SHOCKER, "Shock", 60.0)
+    assert s0 == pytest.approx(steady)
+    assert short < 0.2 < long < steady
+    # past the window the share is steady: the loss is the ramp's alone, ~ shrinking as 1 / L
+    longer, _ = fr.ailment_fight_share(C.shock_share, SHOCKER, "Shock", 120.0)
+    assert (steady - longer) == pytest.approx((steady - long) / 2, rel=0.02)
+    # no fight read: steady
+    assert fr.ailment_fight_share(C.shock_share, SHOCKER, "Shock", 0.0) == (steady, steady)
+
+
+def test_cut_window_cuts_every_source():
+    stats = {**SHOCKER, "_ailment_others": {"Shock": [("Spark", 3.0, 0.5, 8.0)]},
+             "_side_rows": [{"name": "Frost", "hits": 2.0, "chill": 0.5}]}
+    cut = fr.cut_window(stats, "Chill", 2.0)
+    assert cut["ChillDuration"] == 2.0  # (no duration given: the 8 s default, cut)
+    assert cut["_ailment_others"]["Shock"][0][3] == 2.0
+    assert cut["_side_rows"][0]["hits"] == pytest.approx(0.5)
+    assert stats["_side_rows"][0]["hits"] == 2.0  # (the caller's stats untouched)
+    assert fr.cut_window(stats, "Shock", 0.0)["ShockDuration"] == fr.TINY
+
+
+class _Objective:
+    def __init__(self, dps):
+        self.value = dps
+
+    def dps(self, stats):
+        return self.value
+
+
+class _Build:
+    def __init__(self, dps):
+        self.objective, self.stats, self.ctx = _Objective(dps), {"FullDPS": dps}, None
+
+
+class _Owner:
+    def __init__(self, dps):
+        self.build, self.alt_uptimes = _Build(dps), {}
+
+
+def test_ramp_boxes_short_and_long_fights(monkeypatch):
+    pool = C.boss_pool(C.bosses.of({"_boss": C.bosses.DEFAULT}).name)
+    steady = C.shock_share(SHOCKER)
+    found = {"conditionEnemyShocked": (True, "PoB: ShockChancePerHit 25")}
+    # a sub-second fight: the box reads its fight mean, the steady share a row
+    owner = _Owner(pool / 0.6)
+    got = fr.ramp_boxes(owner, dict(SHOCKER), found, {"conditionEnemyShocked": steady})
+    assert got["conditionEnemyShocked"] < 0.2
+    assert owner.steady_uptimes["conditionEnemyShocked"][0] == pytest.approx(steady)
+    assert owner.alt_uptimes["conditionEnemyShocked"][0] == pytest.approx(steady)
+    assert "over the real fight" in found["conditionEnemyShocked"][1]
+    # no DPS: no fight read, steady
+    owner = _Owner(0.0)
+    assert fr.ramp_boxes(owner, dict(SHOCKER), dict(found), {"conditionEnemyShocked": steady}) == {
+        "conditionEnemyShocked": steady}
+    # switched off
+    monkeypatch.setattr(fr, "ON", False)
+    owner = _Owner(pool / 0.6)
+    assert fr.ramp_boxes(owner, dict(SHOCKER), dict(found), {"conditionEnemyShocked": steady}) == {
+        "conditionEnemyShocked": steady}
+
+
+def test_window_share_chance_tries_match_conditions():
+    # chance-on-hit tries, evenly spaced: the same reading as conditions.periodic_absent (MECH99)
+    e = [Events(2.0, True, chance=0.3)]
+    assert fr.window_share(e) == pytest.approx(1 - C.periodic_absent(0.3, 8.0))
+    assert fr.periodic_absent(0.3, 2.5) == pytest.approx(C.periodic_absent(0.3, 2.5))
+    # at chance 1: min(1, rate x W); a low chance at a high try rate: near the random reading of the same event rate
+    assert fr.window_share([Events(0.2, True, chance=1.0)]) == pytest.approx(0.8)
+    many = fr.window_share([Events(100.0, True, chance=0.002)])
+    assert many == pytest.approx(1 - math.exp(-0.8), abs=1e-3)
+

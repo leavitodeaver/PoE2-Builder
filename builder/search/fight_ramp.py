@@ -1,0 +1,325 @@
+"""(RAMP1; AUDIT45 A45-31 / A45-32 / A45-2; the manager's ruling, 30 Nov ~17:00, after THE USER's 27 Nov rule "Real
+fight, sustained row") Shared readers for states that BUILD UP during a fight, and for "Recently" windows.
+
+1. The real fight. A boss fight starts with no debuff on the boss and with the player's stacks / charges / buffs at what
+   the build carries in (BANK1's start values; 0 where it carries nothing). Every state then builds at the build's own
+   rate. The headline is the DPS over the REAL fight (the boss's pool over the build's DPS), so each state counts at its
+   AVERAGE OVER THAT FIGHT, the steady (sustained) value a labelled row. On a sub-second fight (example build 4: ~0.6 s)
+   a debuff that needs 2 s to build is barely there; on a 60 s fight it is there for nearly all of it.
+   - fight_mean(value_at, seconds): a state's mean over [0, seconds] from its value at each moment;
+   - fight_seconds(pool, dps, factor_at): the real fight's length when the DPS at moment t is dps x factor_at(t) (the
+     fight shortens as the states build: solved, never a flat length).
+
+2. "Recently" (KeywordPopups: the past 4 seconds). The share of the fight with at least one event in the window, from the
+   events' OWN timing (CLAUDE.md: "A player who takes the mechanic plays to feed it"):
+   - PERIODIC (the build's own presses, cooldowns, timers, durations; a steady attacker's hits): evenly spaced, so a
+     window W covers min(1, rate x W) of the fight (a source every 4 s or faster covers all of it);
+   - RANDOM (chance-based events: the boss's hits, a chance on hit at a low rate): Poisson, 1 - e^(-rate x W).
+   Several sources: covered unless every source leaves the moment uncovered, their phases taken as independent
+   (MEDIUM). window_share gives the steady share; window_share_at the share t seconds into a fight that starts with
+   nothing in the window (nothing is carried into a boss fight for boss-side events; player-side events from before the
+   fight are BANK1's start rule, passed as `carried`).
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+
+RECENTLY = 4.0  # seconds (KeywordPopups "Recently": the past 4 seconds)
+MEAN_STEPS = 256  # midpoint steps per piece of fight_mean (the pieces split at each state's own breakpoints)
+
+
+@dataclass(frozen=True)
+class Events:
+    """One source of events: `rate` a second; `periodic` True for the build's own presses / cooldowns / timers /
+    durations / a steady attacker's hits (evenly spaced), False for boss-decided or otherwise random events (random in
+    time); `chance`: for periodic tries (hits) each of which makes the event with this chance (a "chance on hit"): the
+    evenly spaced reading conditions.periodic_absent uses for ailments (MECH99), which is min(1, rate x W) at chance 1
+    and tends to the random reading as the chance falls at a fixed event rate; `first`: seconds into the fight of a
+    periodic source's first try (its first press / hit lands then); `how`: words."""
+    rate: float
+    periodic: bool
+    first: float = 0.0
+    how: str = ""
+    chance: float = 1.0
+
+
+def periodic_absent(chance: float, n: float) -> float:
+    """conditions.periodic_absent (MECH99), here to keep this module free of conditions: the share of moments with no
+    event from `n` evenly spaced tries in the window, `chance` each."""
+    chance, n = min(max(chance, 0.0), 1.0), max(n, 0.0)
+    k = math.floor(n)
+    frac = n - k
+    miss = 1.0 - chance
+    return (1.0 - frac) * miss ** k + frac * miss ** (k + 1)
+
+
+def window_share(events: Iterable[Events], window: float = RECENTLY) -> float:
+    """The steady share of the fight with at least one event in the past `window` seconds (the module's note, 2)."""
+    uncovered = 1.0
+    for e in events:
+        if e.rate <= 0 or window <= 0:
+            continue
+        if e.periodic:
+            uncovered *= periodic_absent(e.chance, e.rate * window)
+        else:
+            uncovered *= math.exp(-e.rate * window)
+    return 1.0 - uncovered
+
+
+def window_share_at(events: Iterable[Events], window: float, t: float, carried: float = 0.0) -> float:
+    """The share covered t seconds into the fight, with no event before the fight's start except `carried` (the share
+    of the window still covered by events from before the fight, BANK1's start rule: 0 for boss-side events). A periodic
+    source with its first event at `first` covers a moment t when its last event at or before t is within `window`; its
+    phase across a fight's many readings is averaged as in window_share once t passes the first full window (exact for
+    one source; several sources taken as independent, MEDIUM)."""
+    if t < 0:
+        return 0.0
+    uncovered = 1.0 - min(max(carried, 0.0), 1.0) if t < window else 1.0
+    for e in events:
+        if e.rate <= 0 or window <= 0:
+            continue
+        if e.periodic:
+            if t < e.first:
+                continue
+            if e.chance < 1.0:  # (tries since the first, inside the window: the evenly spaced chance reading)
+                uncovered *= periodic_absent(e.chance, 1.0 + e.rate * min(t - e.first, window))
+                continue
+            period = 1.0 / e.rate
+            last = e.first + math.floor((t - e.first) / period) * period
+            uncovered *= 0.0 if t - last <= window else 1.0
+        else:
+            uncovered *= math.exp(-e.rate * min(t, window))
+    return 1.0 - uncovered
+
+
+def periodic_cover_mean(rate: float, window: float, seconds: float, first: float = 0.0) -> float:
+    """The mean over [0, seconds] of a lone periodic source's window cover (window_share_at for one source), exact."""
+    if seconds <= 0 or rate <= 0 or window <= 0:
+        return 0.0
+    period = 1.0 / rate
+    covered, t = 0.0, max(first, 0.0)
+    while t < seconds:
+        covered += min(window, period, seconds - t)
+        t += period
+    return min(covered / seconds, 1.0)
+
+
+def fight_mean(value_at: Callable[[float], float], seconds: float, breaks: Iterable[float] = (),
+               steps: int = MEAN_STEPS) -> float:
+    """The mean of value_at(t) over the fight [0, seconds] (midpoint rule, split at `breaks`: the moments a state's
+    shape changes, such as a duration's end or a cap reached). seconds <= 0: the value at 0."""
+    if seconds <= 0:
+        return value_at(0.0)
+    cuts = sorted({0.0, seconds, *(b for b in breaks if 0.0 < b < seconds)})
+    total = 0.0
+    for a, b in zip(cuts, cuts[1:]):
+        step = (b - a) / steps
+        total += sum(value_at(a + (k + 0.5) * step) for k in range(steps)) * step
+    return total / seconds
+
+
+def stacks_at(t: float, rate: float, duration: float, cap: float = math.inf, start: float = 0.0,
+              start_lasts: float = 0.0) -> float:
+    """Expected stacks t seconds into the fight for stacks gained at `rate` a second, each lasting `duration`, at most
+    `cap`: rate x min(t, duration) of the fight's own, plus `start` carried in (BANK1's start value), kept for
+    `start_lasts` seconds (their remaining duration). The steady value is min(cap, rate x duration)."""
+    own = max(rate, 0.0) * min(max(t, 0.0), max(duration, 0.0))
+    carried = max(start, 0.0) if t < start_lasts else 0.0
+    return min(cap, own + carried)
+
+
+def ramp_share(steady: float, mean: float) -> float:
+    """A state's fight mean over its steady value (1 when it has no steady value)."""
+    return min(max(mean / steady, 0.0), 1.0) if steady > 0 else 1.0
+
+
+def fight_seconds(pool: float, dps: float, factor_at: Callable[[float], float], cap: float = 1800.0,
+                  breaks: Iterable[float] = ()) -> float:
+    """The real fight's length T: dps x the integral of factor_at over [0, T] = pool (the DPS at moment t is dps x
+    factor_at(t), factor_at rising toward its steady value). Solved by doubling then bisection; `cap` seconds at most
+    (flasks.FIGHT_CAP's 30 minutes); `breaks` as fight_mean's."""
+    if pool <= 0 or dps <= 0:
+        return 0.0
+    breaks = tuple(breaks)
+    done = lambda T: dps * fight_mean(factor_at, T, breaks) * T  # noqa: E731
+    lo, hi = 0.0, min(pool / dps, cap)
+    while done(hi) < pool and hi < cap:
+        lo, hi = hi, min(hi * 2.0, cap)
+    if done(hi) < pool:
+        return cap
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if done(mid) < pool else (lo, mid)
+    return hi
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The real fight's length, and the switch.
+# (RAMP1) POE2_FIGHT_RAMP=0: every state held at its steady value from the first second, as before.
+import os  # noqa: E402
+
+ON = os.environ.get("POE2_FIGHT_RAMP", "1") != "0"
+MEAN_STEPS_READER = 24  # midpoint steps per piece where a reader is re-run at each step (readers cost more than a formula)
+
+
+def real_fight(build) -> tuple[float, str]:
+    """(seconds, how): the real fight, the boss preset's pool (conditions.boss_pool: all its bars) over the build's
+    headline DPS (objective.dps on its last stats: the uptime factor of the last round in it, so the ramp's own cost
+    lengthens the fight and the rounds settle on it). (0, why) when it can't be read: the states stay steady."""
+    from builder.search import bosses
+    from builder.search import conditions as conditions_mod
+
+    request = getattr(getattr(build, "ctx", None), "request", None)
+    name = bosses.of({"_boss": getattr(request, "boss", None) or bosses.DEFAULT}).name
+    pool = conditions_mod.boss_pool(name)
+    objective, stats = getattr(build, "objective", None), getattr(build, "stats", None)
+    try:
+        dps = float(objective.dps(stats)) if objective is not None and stats else 0.0
+    except Exception:  # (a test double's partial objective: no fight read)
+        dps = 0.0
+    if pool <= 0 or dps <= 0:
+        return 0.0, "no fight length read (no DPS or no boss pool): every state held steady"
+    seconds = min(pool / dps, 1800.0)
+    return seconds, f"{name}'s {pool:,.0f} Life and Energy Shield / {dps:,.0f} DPS: {seconds:,.2f} s"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 1: the boss's ailments read by their duration (Shock, Ignite, Poison, Bleed, Chill: conditions' uptime_fn
+# boxes). Nothing is on the boss at the fight's first moment (a boss debuff can't be carried in). At moment t only the
+# applications since the fight's start can hold it, so the box's share at t is its own reader with each source's
+# window cut to min(t, duration): the main skill's {Ailment}Duration, each other group's (conditions._ailment_others:
+# (name, hits/s, chance, duration)), the other groups' Chill rows (side_chill_share's hits x min(1, t / 8 s)). Its
+# headline value is the mean of that over the real fight. Caveats checked (what a build can bring that changes the
+# build-up): grounds and auras that inflict it while the boss stands in them (Shocked / Chilled Ground, Heart of Ice,
+# Radiant Grief: the readers' `ground` / `standing` parts) are NOT cut: taken as down from the first moment (the upper
+# reading: a ground needs its first cast; LOW); a hit that applies it at once (100% chance) reads from its first hit
+# through the main skill's own hit rate (periodic_absent's n = hits x t); consumers (Snap's consumes, side consumes)
+# keep their own share model, re-run at each t.
+AILMENT_BOXES = {"conditionEnemyShocked": "Shock", "conditionEnemyIgnited": "Ignite",
+                 "conditionEnemyPoisoned": "Poison", "conditionEnemyBleeding": "Bleed", "conditionEnemyChilled": "Chill"}
+AILMENT_FALLBACK = {"Shock": 8.0, "Ignite": 4.0, "Poison": 2.0, "Bleed": 5.0, "Chill": 8.0}  # (conditions' constants)
+CHILL_SIDE_SECONDS = 8.0  # (conditions.CHILL_SECONDS: the other groups' Chills)
+TINY = 1e-6  # (a 0 duration reads as "none given" in the readers: the fallback, not 0)
+
+
+def ailment_window(stats: dict, ailment: str) -> float:
+    """The main skill's duration of `ailment` the readers use (PoB's, else the game's default)."""
+    try:
+        value = float(stats.get(f"{ailment}Duration") or 0.0)
+    except (TypeError, ValueError):
+        value = 0.0
+    return value if value > 0 else AILMENT_FALLBACK[ailment]
+
+
+def cut_window(stats: dict, ailment: str, t: float) -> dict:
+    """`stats` as they stand t seconds into the fight for `ailment` (family 1's note)."""
+    s = dict(stats)
+    s[f"{ailment}Duration"] = max(min(t, ailment_window(stats, ailment)), TINY)
+    others = stats.get("_ailment_others")
+    if others:
+        s["_ailment_others"] = {a: [(n, h, c, max(min(t, d), TINY)) for n, h, c, d in rows]
+                                for a, rows in others.items()}
+    if ailment == "Chill" and stats.get("_side_rows"):
+        scale = min(1.0, max(t, 0.0) / CHILL_SIDE_SECONDS)
+        s["_side_rows"] = [{**r, "hits": float(r.get("hits") or 0.0) * scale} if isinstance(r, dict) else r
+                           for r in stats["_side_rows"]]
+    return s
+
+
+def ailment_fight_share(uptime_fn: Callable[[dict], float], stats: dict, ailment: str,
+                        seconds: float) -> tuple[float, float]:
+    """(the box's mean over the real fight, its steady share) for an ailment box read by `uptime_fn`."""
+    steady = float(uptime_fn(stats))
+    if seconds <= 0 or steady <= 0:
+        return steady, steady
+    window = max([ailment_window(stats, ailment),
+                  *(float(row[3]) for rows in (stats.get("_ailment_others") or {}).values() for row in rows),
+                  *((CHILL_SIDE_SECONDS,) if ailment == "Chill" and stats.get("_side_rows") else ())])
+    ramp = min(seconds, window)  # (past the window the reader reads its steady share: no call needed)
+    built = fight_mean(lambda t: float(uptime_fn(cut_window(stats, ailment, t))), ramp, steps=MEAN_STEPS_READER)
+    mean = (built * ramp + steady * max(seconds - window, 0.0)) / seconds
+    return min(mean, steady), steady
+
+
+def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict) -> dict:
+    """(RAMP1, family 1) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
+    real fight (ailment_fight_share); `owner` (the Conditions) gets steady_uptimes {var: (steady, fight mean)}, the
+    fight's words (fight_how), and a play-guide row per box (alt_uptimes: the steady share, where the box has no other
+    row). `found`'s evidence words say both. Off (POE2_FIGHT_RAMP=0) or no fight read: `uptimes` as they are."""
+    owner.steady_uptimes = {}
+    owner.steady_values = {}  # (value boxes: var -> (steady, fight mean, other row's value))
+    owner.fight_how = ""
+    if not ON:
+        return uptimes
+    seconds, how = real_fight(owner.build)
+    owner.fight_how = how
+    if seconds <= 0:
+        return uptimes
+    from builder.search import conditions as conditions_mod
+
+    readers = {c.var: c.uptime_fn for c in conditions_mod.CONDITIONS if c.uptime_fn is not None}
+    out = dict(uptimes)
+    for var, ailment in AILMENT_BOXES.items():
+        if var not in uptimes or var not in found or readers.get(var) is None:
+            continue
+        mean, steady = ailment_fight_share(readers[var], stats, ailment, seconds)
+        if steady - mean < 1e-4:
+            continue
+        out[var] = mean
+        owner.steady_uptimes[var] = (steady, mean)
+        value, basis = found[var][:2]
+        found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (nothing on the boss at the first "
+                             f"hit, built at the build's own rate; {steady:.0%} held steady, a row)")
+        alt = getattr(owner, "alt_uptimes", None)
+        if isinstance(alt, dict) and var not in alt:
+            alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
+                                "the real fight)")
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The play guide's rows (THE USER's 27 Nov rule: the real fight is the headline, the sustained level a row).
+def steady_rows(search, headline: float) -> list[dict]:
+    """[the DPS with every ramped state held at its steady value from the first second] (play_guide rows), from the boxes' weighed ratios (search.uptime_rows: the box's DPS off / on)
+    and one recalculation with the value boxes at their steady values (put back after). [] with nothing ramped."""
+    conditions = getattr(search, "conditions", None)
+    boxes = dict(getattr(conditions, "steady_uptimes", None) or {})
+    values = dict(getattr(conditions, "steady_values", None) or {})
+    if headline <= 0 or not (boxes or values):
+        return []
+    ratios = {r["var"]: r["ratio"] for r in getattr(search, "uptime_rows", []) or []}
+    scale, named = 1.0, []
+    for var, (steady, mean) in sorted(boxes.items()):
+        r = ratios.get(var)
+        if r is None:  # (up all fight once averaged: not weighed, so no ratio; it moves nothing)
+            continue
+        now, held = mean + (1 - mean) * r, steady + (1 - steady) * r
+        if now > 0:
+            scale *= held / now
+            named.append(f"{var} {mean:.0%} -> {steady:.0%}")
+    build, rows = search.build, []
+    held_dps, staged_dps = headline, None
+    if values:
+        try:
+            build.set_config({var: v[0] for var, v in values.items()})
+            search.assumptions.apply()
+            held_dps = build.objective.dps(build.stats)
+        finally:
+            build.set_config({var: v[1] for var, v in values.items()})
+            search.assumptions.apply()
+        named += [f"{var} {v[1]:.2f} -> {v[0]:.2f}" for var, v in sorted(values.items())]
+    held_dps *= scale
+    how = getattr(conditions, "fight_how", "")
+    if abs(held_dps - headline) >= 0.005 * headline:
+        rows.append({"var": "fight:steady", "label": "Every state held at its steady value from the first second "
+                                                     "(the sustained level)*",
+                     "kind": "fight", "counted": False,
+                     "play": (f"{held_dps:,.0f} DPS were the boss already Shocked / Chilled / ... and your stacks "
+                              f"built at the first second; the headline ({headline:,.0f}) is the real fight ({how}), "
+                              f"each state built from the fight's start at the build's own rate: "
+                              + "; ".join(named)),
+                     "dps_with": held_dps, "dps_without": headline,
+                     "change": (held_dps - headline) / headline, "confidence": "modelled"})
+    return rows
