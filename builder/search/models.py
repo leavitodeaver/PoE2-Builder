@@ -33430,9 +33430,10 @@ BEAST_AURA_LINES: dict[str, tuple[tuple[str, ...], tuple[str, ...], str]] = {
     "base_resist_all_elements_%": (("+1% to all Elemental Resistances",),
                                    ("Minions have +1% to all Elemental Resistances",), "defence"),
 }
-BEAST_COUNT_READING = ("a Rare's count of mods: 4 (\"up to 4 by default\", KeywordPopups MonsterModifiers; the 1-4 "
-                       "distribution UNVERIFIED: fewer mods lower the odds); no prefix / suffix cap (UNVERIFIED, "
-                       "RESEARCH80 asked); every eligible mod equally likely (R79-3, HIGH)")
+BEAST_COUNT_READING = ("a default Rare rolls 2-4 mods (R80-1: max 4 HIGH, min 2 MEDIUM-HIGH; the split UNVERIFIED, read as "
+                       "equal thirds, LOW); one mod per ModFamily, so one aura and one ground effect at most (R80-4, "
+                       "MEDIUM); no prefix / suffix cap (R80-1, MEDIUM-LOW); every eligible mod equally likely (R79-3, "
+                       "HIGH)")
 BEAST_RAISERS = ("more Rare beasts to check: tablets / atlas nodes with more Rare beast packs "
                  "(map_monster_additional_beasts_packs_rare, map_rare_beasts_more_common, Call of the Spirit); Rares "
                  "with a full 4 mods: the atlas Forest \"Rare Beast Modifiers Chance\" nodes "
@@ -33492,6 +33493,28 @@ def beast_eligible(mid: str, area_level: int, catalog: dict | None = None) -> tu
     return sorted(keep), pool
 
 
+def beast_pool_ids(mid: str, area_level: int, catalog: dict | None = None) -> list[str]:
+    """Every prefix / suffix (keepable or not) the species can roll as a Rare at `area_level` (beast_eligible's N)."""
+    catalog = catalog or beast_catalog()
+    tags = beast_tags(mid, catalog)
+    if tags is None:
+        return []
+    rows = list(catalog["mods"].items()) + [(m["id"], m) for m in catalog["not_kept"]]
+    return sorted(k for k, m in rows if m["level"][0] <= area_level <= m["level"][1]
+                  and beast_spawn_weight(m["spawn"], tags) > 0)
+
+
+def beast_distinct(ids: Iterable[str], catalog: dict | None = None) -> list[str]:
+    """`ids` in order, dropping any whose ModFamily an earlier one holds (one per family: R80-4, MEDIUM)."""
+    seen, out = set(), []
+    for x in ids:
+        f = beast_family(x, catalog)
+        if f not in seen:
+            seen.add(f)
+            out.append(x)
+    return out
+
+
 def beast_odds(pool: int, wanted: int, count: int = BEAST_KEEP, keep: int = BEAST_KEEP) -> float:
     """The chance a Rare with `count` mods drawn evenly from `pool` holds `wanted` given ones and keeps them all when
     tamed (more than `keep`: `keep` kept at random, THE USER's lean, MEDIUM-LOW). C(N-m, k-m) / C(N, k) x
@@ -33505,10 +33528,75 @@ def beast_odds(pool: int, wanted: int, count: int = BEAST_KEEP, keep: int = BEAS
     return has * kept
 
 
+# (BEAST1 turn 2; RESEARCH80 R80-1 / R80-4) A default Rare rolls 2-4 mods (max 4 HIGH, min 2 MEDIUM-HIGH); the split of
+# 2 / 3 / 4 is server-side (UNVERIFIED): read as equal thirds (LOW), each count a row. No prefix / suffix cap (MEDIUM-LOW).
+# FAMILY RULE (MEDIUM, the item rule; R80-4): at most one mod of a ModFamily per Rare, so one aura (MonsterModSpecialAura,
+# 15 mods) and one ground effect (MonsterModGroundEffect, 7) at most: the choice never stacks two, and the odds draw
+# without a drawn mod's family-mates (the plain draw a row).
+BEAST_COUNTS = {2: 1 / 3, 3: 1 / 3, 4: 1 / 3}
+
+
+def beast_family(mod_id: str, catalog: dict | None = None) -> str:
+    """A monster mod's ModFamily (each has exactly one: checked over all 95, and against RESEARCH80's table)."""
+    catalog = catalog or beast_catalog()
+    m = catalog["mods"].get(mod_id) or next((x for x in catalog["not_kept"] if x["id"] == mod_id), {})
+    return (m.get("families") or [mod_id])[0]
+
+
+def beast_family_odds(pool: list[str], wanted: list[str], count: int, keep: int = BEAST_KEEP,
+                      catalog: dict | None = None) -> float:
+    """The chance a `count`-mod Rare drawn from `pool` (its eligible mod ids) one mod at a time, each evenly among those
+    left, a drawn mod's family-mates leaving with it, holds every `wanted` mod (distinct families) and keeps them all
+    (past `keep`: `keep` at random). Exact, over (the wanted still missing, the other families left by size)."""
+    if not wanted:
+        return 1.0
+    fam = {x: beast_family(x, catalog) for x in pool}
+    want = {fam[x] for x in wanted if x in fam}
+    if len(want) < len(wanted) or len(wanted) > min(count, keep):
+        return 0.0
+    sizes: dict[str, int] = {}
+    for f in fam.values():
+        sizes[f] = sizes.get(f, 0) + 1
+    others: dict[int, int] = {}
+    for f, n in sizes.items():
+        if f not in want:
+            others[n] = others.get(n, 0) + 1
+
+    @functools.lru_cache(maxsize=None)
+    def go(missing: frozenset, rest: tuple, draws: int) -> float:
+        if not missing:
+            return 1.0
+        if draws == 0:
+            return 0.0
+        left = sum(sizes[f] for f in missing) + sum(n * c for n, c in rest)
+        if left <= 0:
+            return 0.0
+        p = 0.0
+        for f in missing:  # (the wanted mod itself; a family-mate of it ends the chance)
+            p += go(missing - {f}, rest, draws - 1) / left
+        for i, (n, c) in enumerate(rest):
+            if c:
+                nxt = rest[:i] + ((n, c - 1),) + rest[i + 1:]
+                p += n * c / left * go(missing, nxt, draws - 1)
+        return p
+    got = go(frozenset(want), tuple(sorted(others.items())), count)
+    m = len(wanted)
+    return got * (math.comb(count - m, keep - m) / math.comb(count, keep) if count > keep else 1.0)
+
+
+def beast_rare_odds(pool: list[str], wanted: list[str], catalog: dict | None = None) -> dict:
+    """{"read": the chance on a default Rare (BEAST_COUNTS' reading), 2 / 3 / 4: by count, "plain": without the family
+    rule (4 mods)}."""
+    out = {k: beast_family_odds(pool, wanted, k, catalog=catalog) for k in BEAST_COUNTS}
+    out["read"] = sum(BEAST_COUNTS[k] * out[k] for k in BEAST_COUNTS)
+    out["plain"] = beast_odds(len(pool), len(wanted))
+    return out
+
+
 def beast_one_in(p: float) -> str:
     """"about 1 in N" for a chance."""
     if p <= 0:
-        return "never (not in its pool)"
+        return "never"
     n = 1 / p
     return f"about 1 in {n:,.0f}" if n >= 10 else f"about 1 in {n:.1f}"
 
@@ -33601,10 +33689,18 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
             rows.append(f"{beast_mod_label(mod_id, catalog)} [{m.get('kind', '?')}]: " + "; ".join(how))
         mods += own
         pool = int(c.get("pool") or 0)
-        odds = beast_one_in(beast_odds(pool, len(kept))) if kept else ""
+        pool_ids = c.get("pool_ids") or []
+        rare = beast_rare_odds(pool_ids, kept, catalog) if kept and pool_ids else None
+        odds = (beast_one_in(rare["read"]) if rare else beast_one_in(beast_odds(pool, len(kept)))) if kept else ""
         unique = c.get("mid") in UNIQUE_BEASTS
         order = [x for x, _ in (c.get("ranking") or [])] or kept
-        steps = "; ".join(f"the best {n}: {beast_one_in(beast_odds(pool, n))}" for n in range(1, len(order) + 1))
+        steps = "; ".join(f"the best {n}: " + (beast_one_in(beast_rare_odds(pool_ids, order[:n], catalog)["read"])
+                                                 if pool_ids else beast_one_in(beast_odds(pool, n)))
+                          for n in range(1, len(order) + 1))
+        if rare:
+            steps += ("; rows by the Rare's count (2-4 mods, the split UNVERIFIED, read as equal thirds, LOW): "
+                      + ", ".join(f"{k} mods {beast_one_in(rare[k])}" for k in sorted(BEAST_COUNTS))
+                      + f"; without the one-per-family rule (R80-4, MEDIUM) on a 4-mod Rare {beast_one_in(rare['plain'])}")
         more = (f"on a 5- or 6-mod Rare the same ({beast_one_in(beast_odds(pool, len(kept), count=6))}: with 4 kept at "
                 "random the kept 4 are any 4 of the pool alike, so more mods past 4 don't help; Monster Modifier "
                 "Chance helps only by lifting Rares with fewer than 4)") if kept else ""

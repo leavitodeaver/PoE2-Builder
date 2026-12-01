@@ -103,6 +103,7 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
     templates, definitions = _load(buffs_dir / "BuffTemplates.json"), _load(buffs_dir / "BuffDefinitions.json")
     tag = [t["Id"] for t in tags]
     modtypes = _load(GAME / "ModType.json")
+    family_ids = [f["Id"] for f in _load(GAME / "ModFamily.json")]
 
     def label(row: dict) -> str:  # (Mods' Name is "TBD" on most prefixes: the ModType id in words, "Always Shock")
         t = _int(row.get("ModType"))
@@ -129,6 +130,7 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         spawn = [[tag[t], w] for t, w in zip(_v(m["SpawnWeight_Tags"]), _v(m["SpawnWeight_Values"]))]
         entry = {"name": m.get("Name") or "", "label": label(m), "affix": "prefix" if _int(m["GenerationType"]) == 1 else "suffix",
                  "spawn": spawn, "level": [_int(m.get("Level")) or 1, _int(m.get("MaxLevel")) or 100],
+                 "families": [family_ids[f] for f in _v(m.get("Families") or "[]")],
                  "stats": _stats(m, stats), "object": m.get("MonsterMetadata") or ""}
         if twin is None:
             unkept.append({"id": m["Id"], **entry,

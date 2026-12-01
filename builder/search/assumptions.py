@@ -16454,7 +16454,7 @@ class Assumptions:
                 eligible, _ = models.beast_eligible(alt, area)
                 order = list(choice["mods"]) + [x for x, v in sorted(choice["singles"].items(), key=lambda t: -t[1])
                                                 if v > 0 and x not in choice["mods"]]
-                pick = tuple([x for x in order if x in eligible][:models.BEAST_KEEP])
+                pick = tuple(models.beast_distinct([x for x in order if x in eligible])[:models.BEAST_KEEP])
                 build.call("setMonster", index=index, active=active, id=alt, skill=alt_skill)
                 value = self.beast_score(index, skill, pick, choice["near"], choice["player_near"])
                 if value > choice["full"] * (1 + 1e-9):
@@ -16497,7 +16497,8 @@ class Assumptions:
                 weakest = min(mine.get("ranking") or [(x, 0.0) for x in chosen], key=lambda t: t[1])[0] if chosen else None
                 base = [x for x in chosen if x != weakest] if len(chosen) >= models.BEAST_KEEP else chosen
                 for r in runners:
-                    trial = base + [r]
+                    mates = [x for x in base if models.beast_family(x) == models.beast_family(r)]
+                    trial = [x for x in base if x not in mates] + [r]  # (a family-mate is swapped out: R80-4)
                     value = self.beast_score(index, skill, tuple(trial), near, player_near, restore=False)
                     scored += 1
                     if value > full * (1 + 1e-9):
@@ -16583,12 +16584,13 @@ class Assumptions:
             singles = ({x: score((x,)) - plain for x in tried} if everything > plain * 1e-9
                        else {x: 0.0 for x in tried})
             ranked = sorted((x for x in tried if singles[x] > plain * 1e-9), key=lambda x: -singles[x])
-            short = ranked[:self.BEAST_MOD_SHORT]
+            short = models.beast_distinct(ranked, catalog)[:self.BEAST_MOD_SHORT]  # (one per family: R80-4)
             now = plain
             if short:
                 chosen, now = [short[0]], plain + singles[short[0]]
             while len(chosen) < models.BEAST_KEEP:
-                rest = [x for x in short if x not in chosen]
+                held = {models.beast_family(y, catalog) for y in chosen}
+                rest = [x for x in short if x not in chosen and models.beast_family(x, catalog) not in held]
                 if not rest:
                     break
                 best = max(rest, key=lambda x: score(tuple(chosen) + (x,)))
@@ -16601,7 +16603,8 @@ class Assumptions:
                              key=lambda t: -t[1])
         finally:
             build.call("setAssumptions", mods=self.mods or [], fields=[])
-        runners = [(x, singles[x]) for x in ranked if x not in chosen][:3]
+        runners = [(x, singles[x]) for x in ranked if x not in chosen][:3]  # (a family-mate of a chosen mod is a
+        # swap, never an addition: reweigh_beast_mods and the guide treat it so)
         free = models.BEAST_KEEP - len(chosen)
         how = ((f"{len(tried)} of its {len(eligible)} keepable mods can move DPS and were scored alone, the best "
                 f"{len(short)} carried into greedy rounds" if everything > plain * 1e-9 else
@@ -16616,7 +16619,7 @@ class Assumptions:
         choice = {"key": key, "mid": mid, "skill": skill, "group": index, "beast": beast, "mods": chosen,
                   "near": near, "player_near": player_near, "near_how": near_how, "given": False, "pool": pool,
                   "ranking": ranking, "runners": runners, "scored": len(scores), "how": how, "plain": plain,
-                  "full": full, "singles": singles}
+                  "full": full, "singles": singles, "pool_ids": models.beast_pool_ids(mid, area, catalog)}
         choice["lines"] = models.beast_mod_model([choice], catalog)[0]
         return choice
 

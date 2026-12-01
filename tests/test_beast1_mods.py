@@ -181,3 +181,26 @@ def test_a_beast_whose_mods_add_nothing_takes_none_after_one_look():
     choice = a.best_beast_mods(3, 1, QUADRILLA, "Companion: Quadrilla", ("k", QUADRILLA, 90), 90)
     assert choice["mods"] == [] and "add none" in choice["how"]
     assert build.calls == 3  # (without mods, all of them at once, the restore)
+
+
+def test_one_mod_per_family_in_the_odds_and_the_choice():
+    """R80-4 (MEDIUM): one ModFamily per Rare, so two auras never sit together; R80-1: 2-4 mods, read as equal thirds
+    (LOW), each count a row."""
+    pool = models.beast_pool_ids(SCUTTLER, 83)
+    assert len(pool) == models.beast_eligible(SCUTTLER, 83)[1]
+    two_auras = models.beast_rare_odds(pool, ["MonsterPhysicalDamageAura1", "MonsterIncreasedSpeedAura1"])
+    assert two_auras["read"] == 0.0 and two_auras["plain"] > 0
+    one = models.beast_rare_odds(pool, ["MonsterCriticalStrikeChance1"])
+    assert one[2] < one[3] < one[4] and one["read"] == pytest.approx(sum(one[k] for k in (2, 3, 4)) / 3)
+    four = ["MonsterDamageGainedAsChaos1", "MonsterCriticalStrikeChance1", "MonsterDamageGainedAsFire1",
+            "MonsterDamageGainedAsCold1"]
+    assert models.beast_family_odds(pool, four, 4) == pytest.approx(1 / math.comb(len(pool), 4))  # (singleton families)
+    assert models.beast_distinct(["MonsterPhysicalDamageAura1", "MonsterCriticalStrikeChance1",
+                                  "MonsterIncreasedSpeedAura1"]) == ["MonsterPhysicalDamageAura1",
+                                                                    "MonsterCriticalStrikeChance1"]
+    build = _Build()
+    build.WORTH = {**_Build.WORTH, "1% increased Attack and Cast Speed": 0.002}
+    a = _assumptions(build)
+    choice = a.best_beast_mods(3, 1, SCUTTLER, "Companion: Spiked Scuttler", ("k", SCUTTLER, 90), 90)
+    auras = [x for x in choice["mods"] if models.beast_family(x) == "MonsterModSpecialAura"]
+    assert len(auras) == 1 and choice["pool_ids"] == pool

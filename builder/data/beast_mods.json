@@ -4,6 +4,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/BeamcasterSpawner",
    "buff": null,
+   "families": [
+    "MonsterModLightningMirage"
+   ],
    "kind": "object",
    "label": "Lightning Mirage",
    "level": [
@@ -27,6 +30,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/AbyssalRunesSpawner",
    "buff": null,
+   "families": [
+    "MonsterModMinionBeacon"
+   ],
    "kind": "object",
    "label": "Flame Beacon",
    "level": [
@@ -50,6 +56,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/GeyserSpawner",
    "buff": null,
+   "families": [
+    "MonsterModFlamewaller"
+   ],
    "kind": "object",
    "label": "Flamewaller",
    "level": [
@@ -73,6 +82,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/ImmuneAura",
    "buff": null,
+   "families": [
+    "MonsterProximalTangibility"
+   ],
    "kind": "object",
    "label": "Proximal Tangibility",
    "level": [
@@ -100,6 +112,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/KurgalsGasp",
    "buff": null,
+   "families": [
+    "MonsterModRevivesMinions"
+   ],
    "kind": "object",
    "label": "Revives Minions",
    "level": [
@@ -123,6 +138,9 @@
    "affix": "prefix",
    "basis": "no stats on the twin: its effect lives in an object file",
    "buff": null,
+   "families": [
+    "MonsterModRevivesMinions"
+   ],
    "kind": "object",
    "label": "Revives Minions",
    "level": [
@@ -146,6 +164,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/DelayedMeteor",
    "buff": null,
+   "families": [
+    "MonsterModFireMortar"
+   ],
    "kind": "object",
    "label": "Fire Mortar",
    "level": [
@@ -169,6 +190,9 @@
    "affix": "prefix",
    "basis": "its stats drive an object / AI behaviour",
    "buff": null,
+   "families": [
+    "MonsterModSoulEater"
+   ],
    "kind": "object",
    "label": "Soul Eater",
    "level": [
@@ -202,6 +226,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/PustuleGroundSpawner",
    "buff": null,
+   "families": [
+    "MonsterModGroundEffect"
+   ],
    "kind": "object",
    "label": "Shocked Ground Trail",
    "level": [
@@ -225,6 +252,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/ShadeWalker",
    "buff": null,
+   "families": [
+    "MonsterModShroudWalker"
+   ],
    "kind": "object",
    "label": "Shroud Walker",
    "level": [
@@ -248,6 +278,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/ManaSiphoner",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Mana Siphon Aura",
    "level": [
@@ -271,6 +304,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/SoulcanoSpawner",
    "buff": null,
+   "families": [
+    "MonsterModStormHerald"
+   ],
    "kind": "object",
    "label": "Storm Herald",
    "level": [
@@ -294,6 +330,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/VolatileRocks",
    "buff": null,
+   "families": [
+    "MonsterVolatileRocks"
+   ],
    "kind": "object",
    "label": "Volatile Rocks",
    "level": [
@@ -317,6 +356,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/AbyssalCrystalWaller",
    "buff": null,
+   "families": [
+    "MonsterAbyssalCrystalMineWall"
+   ],
    "kind": "object",
    "label": "Abyssal Crystal Mine Wall",
    "level": [
@@ -340,6 +382,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "MonsterModAdditionalChain"
+   ],
    "kind": "stat",
    "label": "Additional Chain",
    "level": [
@@ -373,6 +418,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "AdditionalProjectiles"
+   ],
    "kind": "stat",
    "label": "Additional Projectiles",
    "level": [
@@ -404,6 +452,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "BleedChanceIncrease"
+   ],
    "kind": "stat",
    "label": "Always Bleed",
    "level": [
@@ -435,6 +486,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "PoisonChanceIncrease"
+   ],
    "kind": "stat",
    "label": "Always Poison",
    "level": [
@@ -470,6 +524,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "MonsterModAreaOfEffect"
+   ],
    "kind": "stat",
    "label": "Area Of Effect",
    "level": [
@@ -505,6 +562,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "ArmourPenetration"
+   ],
    "kind": "stat",
    "label": "Armour Penetration",
    "level": [
@@ -532,6 +592,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/Daemon/Archnemesis/Player/BombardierDaemon",
    "buff": null,
+   "families": [
+    "MonsterModFireMortar"
+   ],
    "kind": "object",
    "label": "Fire Mortar",
    "level": [
@@ -559,6 +622,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/GroundOnDeath/Player/BurningGroundDaemonParent_",
    "buff": null,
+   "families": [
+    "MonsterModGroundEffect"
+   ],
    "kind": "object",
    "label": "Burning Ground On Death",
    "level": [
@@ -594,6 +660,9 @@
    "affix": "suffix",
    "basis": "object file Metadata/Monsters/Daemon/Archnemesis/Player/FlameWalkerDaemon",
    "buff": null,
+   "families": [
+    "MonsterModGroundEffect"
+   ],
    "kind": "object",
    "label": "Burning Ground Trail",
    "level": [
@@ -633,6 +702,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "MonsterModCannotLeech"
+   ],
    "kind": "stat",
    "label": "Cannot Leech",
    "level": [
@@ -664,6 +736,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "ChaosResistance"
+   ],
    "kind": "stat",
    "label": "Chaos Resistance",
    "level": [
@@ -695,6 +770,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/GroundOnDeath/Player/ColdSnapGroundDaemonParent",
    "buff": null,
+   "families": [
+    "MonsterModGroundEffect"
+   ],
    "kind": "object",
    "label": "Chilled Ground On Death",
    "level": [
@@ -726,6 +804,9 @@
    "affix": "suffix",
    "basis": "object file Metadata/Monsters/Daemon/Archnemesis/Player/FrostWalkerDaemon",
    "buff": null,
+   "families": [
+    "MonsterModGroundEffect"
+   ],
    "kind": "object",
    "label": "Chilled Ground Trail",
    "level": [
@@ -761,6 +842,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "ColdResistance"
+   ],
    "kind": "stat",
    "label": "Cold Resistance",
    "level": [
@@ -794,6 +878,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/CorpseExploder",
    "buff": null,
+   "families": [
+    "MonsterModDetonateCorpses"
+   ],
    "kind": "object",
    "label": "Detonate Corpses",
    "level": [
@@ -821,6 +908,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "CriticalStrikeChanceIncrease"
+   ],
    "kind": "stat",
    "label": "Critical Strike Chance",
    "level": [
@@ -848,6 +938,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "ChaosDamage"
+   ],
    "kind": "stat",
    "label": "Damage Gained As Chaos",
    "level": [
@@ -879,6 +972,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "ColdDamage"
+   ],
    "kind": "stat",
    "label": "Damage Gained As Cold",
    "level": [
@@ -910,6 +1006,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "FireDamage"
+   ],
    "kind": "stat",
    "label": "Damage Gained As Fire",
    "level": [
@@ -941,6 +1040,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "LightningDamage"
+   ],
    "kind": "stat",
    "label": "Damage Gained As Lightning",
    "level": [
@@ -972,6 +1074,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/ElementalWaller1",
    "buff": null,
+   "families": [
+    "MonsterModElementalWaller"
+   ],
    "kind": "object",
    "label": "Elemental Waller",
    "level": [
@@ -1004,6 +1109,9 @@
     "template": "MonsterAuraEnergyShield1",
     "text": "Allies have Energy Shield"
    },
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "ally_aura",
    "label": "Energy Shield Aura",
    "level": [
@@ -1035,6 +1143,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "IncreasedPhysicalDamageReductionRating"
+   ],
    "kind": "stat",
    "label": "Extra Armour",
    "level": [
@@ -1066,6 +1177,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "IncreasedEnergyShield"
+   ],
    "kind": "stat",
    "label": "Extra Energy Shield",
    "level": [
@@ -1097,6 +1211,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "IncreasedEvasionRating"
+   ],
    "kind": "stat",
    "label": "Extra Evasion",
    "level": [
@@ -1128,6 +1245,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "FireResistance"
+   ],
    "kind": "stat",
    "label": "Fire Resistance",
    "level": [
@@ -1161,6 +1281,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/OnDeathFireExplosionParent",
    "buff": null,
+   "families": [
+    "MonsterModMinionBeacon"
+   ],
    "kind": "object",
    "label": "Flame Beacon",
    "level": [
@@ -1192,6 +1315,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/Flamewaller",
    "buff": null,
+   "families": [
+    "MonsterModFlamewaller"
+   ],
    "kind": "object",
    "label": "Flamewaller",
    "level": [
@@ -1223,6 +1349,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/FlaskRemovalAura1",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Remove Flask Charge Aura",
    "level": [
@@ -1254,6 +1383,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "FreezeDamageIncrease"
+   ],
    "kind": "stat",
    "label": "Always Chill",
    "level": [
@@ -1287,6 +1419,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/OnDeathColdExplosionParent",
    "buff": null,
+   "families": [
+    "MonsterModMinionBeacon"
+   ],
    "kind": "object",
    "label": "Frost Beacon",
    "level": [
@@ -1318,6 +1453,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/HealingNova",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Healing Aura",
    "level": [
@@ -1349,6 +1487,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/HinderAura1",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Hinder Aura",
    "level": [
@@ -1376,6 +1517,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "IgniteChanceIncrease"
+   ],
    "kind": "stat",
    "label": "Always Ignite",
    "level": [
@@ -1409,6 +1553,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/PeriodicallyImmuneMinions",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Benevolent Guardian",
    "level": [
@@ -1444,6 +1591,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/PeriodicallyImmuneMinions2",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Benevolent Guardian",
    "level": [
@@ -1479,6 +1629,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "SlowPotency"
+   ],
    "kind": "stat",
    "label": "Slow Resist",
    "level": [
@@ -1506,6 +1659,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "CannotBeStunned"
+   ],
    "kind": "stat",
    "label": "Cannot Be Stunned",
    "level": [
@@ -1533,6 +1689,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "IncreasedAccuracyPercent"
+   ],
    "kind": "stat",
    "label": "Increased Accuracy Percent",
    "level": [
@@ -1560,6 +1719,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "IncreasedSpeed"
+   ],
    "kind": "stat",
    "label": "Increased Speed",
    "level": [
@@ -1603,6 +1765,9 @@
     "template": "MonsterAuraSpeed1",
     "text": "Allies Move and Attack Faster"
    },
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "ally_aura",
    "label": "Speed Aura",
    "level": [
@@ -1640,6 +1805,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "MonsterImmuneToCurses"
+   ],
    "kind": "stat",
    "label": "Hexproof",
    "level": [
@@ -1667,6 +1835,9 @@
    "affix": "prefix",
    "basis": "its stats drive an object / AI behaviour",
    "buff": null,
+   "families": [
+    "MonsterModFinalGasp"
+   ],
    "kind": "object",
    "label": "Final Gasp",
    "level": [
@@ -1706,6 +1877,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "LifeRegenerationRatePercentage"
+   ],
    "kind": "stat",
    "label": "Life Regeneration Rate Percentage",
    "level": [
@@ -1737,6 +1911,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/OnDeathLightningExplosionParent",
    "buff": null,
+   "families": [
+    "MonsterModMinionBeacon"
+   ],
    "kind": "object",
    "label": "Lightning Beacon",
    "level": [
@@ -1775,6 +1952,9 @@
     "template": "PlayerMonsterLightningMirage",
     "text": ""
    },
+   "families": [
+    "MonsterModLightningMirage"
+   ],
    "kind": "reported",
    "label": "Lightning Mirage",
    "level": [
@@ -1809,6 +1989,9 @@
     "template": "PlayerMonsterLightningMirage",
     "text": ""
    },
+   "families": [
+    "MonsterModLightningMirage"
+   ],
    "kind": "reported",
    "label": "Lightning Mirage",
    "level": [
@@ -1836,6 +2019,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "LightningDamage"
+   ],
    "kind": "stat",
    "label": "Lightning Resistance",
    "level": [
@@ -1869,6 +2055,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/LightningStorms",
    "buff": null,
+   "families": [
+    "MonsterModStormHerald"
+   ],
    "kind": "object",
    "label": "Storm Herald",
    "level": [
@@ -1896,6 +2085,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/MagmaBarrier",
    "buff": null,
+   "families": [
+    "MonsterModMagmaBarrier"
+   ],
    "kind": "object",
    "label": "Magma Barrier",
    "level": [
@@ -1927,6 +2119,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/ManaSiphoner",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Mana Siphon Aura",
    "level": [
@@ -1962,6 +2157,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/ManaSiphoner2",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Mana Siphon Aura",
    "level": [
@@ -1997,6 +2195,9 @@
    "affix": "prefix",
    "basis": "players report minions take damage first does nothing on a companion (GGG forum 3868463 (Oct 2025) and 3757352 (Apr 2025), user reports (UNVERIFIED))",
    "buff": null,
+   "families": [
+    "MonsterMinionsTakeLifeInstead"
+   ],
    "kind": "reported",
    "label": "Minions Take Life Instead",
    "level": [
@@ -2032,6 +2233,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "MonsterModNoExtraDamageFromCrits"
+   ],
    "kind": "stat",
    "label": "Reduced Crit Multi",
    "level": [
@@ -2059,6 +2263,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/PeriodicEnrage",
    "buff": null,
+   "families": [
+    "MonsterModFrenzied"
+   ],
    "kind": "object",
    "label": "Frenzied",
    "level": [
@@ -2086,6 +2293,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/PeriodicEnrage2",
    "buff": null,
+   "families": [
+    "MonsterModFrenzied"
+   ],
    "kind": "object",
    "label": "Frenzied",
    "level": [
@@ -2122,6 +2332,9 @@
     "template": "PlayerMonsterAuraDamage1",
     "text": "Allies Deal Extra Physical Damage"
    },
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "ally_aura",
    "label": "Physical Damage Aura",
    "level": [
@@ -2153,6 +2366,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/PreventRecoveryAura",
    "buff": null,
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Prevent Recovery Aura",
    "level": [
@@ -2182,6 +2398,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "MonsterModProjectilesGainDamage"
+   ],
    "kind": "stat",
    "label": "Projectiles Gain Damage",
    "level": [
@@ -2213,6 +2432,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/ProximalTangibility",
    "buff": null,
+   "families": [
+    "MonsterProximalTangibility"
+   ],
    "kind": "object",
    "label": "Proximal Tangibility",
    "level": [
@@ -2257,6 +2479,9 @@
     "template": "PlayerMonsterAuraResists1",
     "text": "Allies Resist Elemental Damage"
    },
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "ally_aura",
    "label": "Aura Resists",
    "level": [
@@ -2288,6 +2513,9 @@
    "affix": "prefix",
    "basis": "players report Reviving Minions does nothing on a companion (GGG forum 3868463 (Oct 2025) and 3757352 (Apr 2025), user reports (UNVERIFIED))",
    "buff": null,
+   "families": [
+    "MonsterModRevivesMinions"
+   ],
    "kind": "reported",
    "label": "Revives Minions",
    "level": [
@@ -2327,6 +2555,9 @@
    "affix": "prefix",
    "basis": "players report Reviving Minions does nothing on a companion (GGG forum 3868463 (Oct 2025) and 3757352 (Apr 2025), user reports (UNVERIFIED))",
    "buff": null,
+   "families": [
+    "MonsterModRevivesMinions"
+   ],
    "kind": "reported",
    "label": "Revives Minions",
    "level": [
@@ -2366,6 +2597,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "ShockChanceIncrease"
+   ],
    "kind": "stat",
    "label": "Always Shock",
    "level": [
@@ -2399,6 +2633,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/GroundOnDeath/Player/ShockedGroundDaemonParent",
    "buff": null,
+   "families": [
+    "MonsterModGroundEffect"
+   ],
    "kind": "object",
    "label": "Shocked Ground On Death",
    "level": [
@@ -2430,6 +2667,9 @@
    "affix": "suffix",
    "basis": "object file Metadata/Monsters/Daemon/Archnemesis/Player/LightningWalkerDaemon",
    "buff": null,
+   "families": [
+    "MonsterModGroundEffect"
+   ],
    "kind": "object",
    "label": "Shocked Ground Trail",
    "level": [
@@ -2465,6 +2705,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/ShroudWalker/Player/ShroudWalker",
    "buff": null,
+   "families": [
+    "MonsterModShroudWalker"
+   ],
    "kind": "object",
    "label": "Shroud Walker",
    "level": [
@@ -2504,6 +2747,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/ShroudWalker/Player/ShroudWalker2",
    "buff": null,
+   "families": [
+    "MonsterModShroudWalker"
+   ],
    "kind": "object",
    "label": "Shroud Walker",
    "level": [
@@ -2555,6 +2801,9 @@
     "template": "PlayerMonsterArchnemesisSoulEater",
     "text": "Soul Eater"
    },
+   "families": [
+    "MonsterModSoulEater"
+   ],
    "kind": "object",
    "label": "Soul Eater",
    "level": [
@@ -2588,6 +2837,9 @@
    "affix": "prefix",
    "basis": "players report Powerful Minions does nothing on a companion (GGG forum 3868463 (Oct 2025) and 3757352 (Apr 2025), user reports (UNVERIFIED))",
    "buff": null,
+   "families": [
+    "MonsterModStrongerMinions"
+   ],
    "kind": "reported",
    "label": "Stronger Minions",
    "level": [
@@ -2619,6 +2871,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "StunDamageIncrease"
+   ],
    "kind": "stat",
    "label": "Stun Damage Increase",
    "level": [
@@ -2650,6 +2905,9 @@
    "affix": "suffix",
    "basis": "the twin's stats act on the beast itself",
    "buff": null,
+   "families": [
+    "MonsterModStunResilience"
+   ],
    "kind": "stat",
    "label": "Stun Resilience",
    "level": [
@@ -2688,6 +2946,9 @@
     "template": "MonsterTemporalAura1",
     "text": "You have severely lowered action speed and your cooldowns take longer to recover. Negative effects on you take longer to expire"
    },
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "kind": "object",
    "label": "Temporal Aura",
    "level": [
@@ -2725,6 +2986,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/VolatilePlants",
    "buff": null,
+   "families": [
+    "MonsterVolatilePlants"
+   ],
    "kind": "object",
    "label": "Volatile Plants",
    "level": [
@@ -2752,6 +3016,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/VolatilePlants2",
    "buff": null,
+   "families": [
+    "MonsterVolatilePlants"
+   ],
    "kind": "object",
    "label": "Volatile Plants",
    "level": [
@@ -2779,6 +3046,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/VolatileRocks",
    "buff": null,
+   "families": [
+    "MonsterVolatileRocks"
+   ],
    "kind": "object",
    "label": "Volatile Rocks",
    "level": [
@@ -2806,6 +3076,9 @@
    "affix": "prefix",
    "basis": "object file Metadata/Monsters/MonsterMods/Player/VolatileRocks2____",
    "buff": null,
+   "families": [
+    "MonsterVolatileRocks"
+   ],
    "kind": "object",
    "label": "Volatile Rocks",
    "level": [
@@ -18027,6 +18300,9 @@
  "not_kept": [
   {
    "affix": "prefix",
+   "families": [
+    "IncreasedLife"
+   ],
    "id": "MonsterImmuneAuraMinion2",
    "label": "Increased Life And Percent",
    "level": [
@@ -18049,6 +18325,9 @@
   },
   {
    "affix": "prefix",
+   "families": [
+    "MonsterModSpecialAura"
+   ],
    "id": "MonsterAbyssLeechAura",
    "label": "Healing Aura",
    "level": [
@@ -18068,6 +18347,9 @@
   },
   {
    "affix": "prefix",
+   "families": [
+    "MonsterModLightningMirage"
+   ],
    "id": "MonsterAbyssApparitionMirage1",
    "label": "Lightning Mirage",
    "level": [
@@ -18087,6 +18369,9 @@
   },
   {
    "affix": "prefix",
+   "families": [
+    "MonsterProximalTangibility"
+   ],
    "id": "MonsterProximalTangibilityHidden1",
    "label": "Proximal Tangibility",
    "level": [
