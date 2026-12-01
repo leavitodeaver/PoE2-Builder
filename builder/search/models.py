@@ -8698,9 +8698,30 @@ def shield_charge_distance_model(main: Skill | None, stats: dict) -> tuple[list[
 #    the last pulse's Exposure lasts, the boss keeps M throughout (the 6 s cooldown does); cast rarer, each window is 4 s
 #    of ramp (its average (20 + M) / 2) and 8 s at M. Whether a new bomb's pulses compound on the old bomb's Exposure
 #    (toward the cap over several casts) is UNVERIFIED (the forum post's "up to like 60-69% on white mobs" mixes in other
-#    supports): not counted, the lower reading. Detonation-time modifiers (Long / Short Fuse) aren't read: the base 4 s.
+#    supports): not counted, the lower reading.
 #    Counted as Frost Bomb's DebuffEffect x M / 20 on top of the uptime (PoB's 20 scales with it, its halving on a boss
 #    included).
+# 4. (GEM54, AUDIT47 A47-1: an OVERCOUNT before, every bomb read at the base 4 s fuse and 8 s Exposure) The fuse and the
+#    Exposure's duration are the build's own. The fuse is PoB's DetonationTime for the bomb's group (base x inc x more:
+#    Short Fuse I / II's support_fast_forward_detonation_time_+%_final -40 / -80 MORE, Long Fuse I / II's
+#    skill_detonation_time_+% 50 / 70, and any "detonation time" line PoB parses; the main skill's from its stats, a
+#    side skill's from the bridge's useRates row). "This time is not affected by duration modifiers" (KeywordPopups
+#    DetonationTime), so duration lines never move the pulse count. (checked: game Stats ids holding detonat / fuse
+#    across Mods, PassiveSkills, GrantedEffectStatSets, SoulCoreStats, UtilityFlaskBuffs: the player sources of a
+#    non-grenade fuse are Short Fuse I / II and Long Fuse I / II only; grenade_fuse_duration_+% (passives grenades11 /
+#    18 / 24) and PoB's "Grenade Detonation Time" lines are tagged Grenade and miss Frost Bomb.) The Exposure's 8 s is
+#    the skill's secondary duration (base_secondary_skill_effect_duration), which PoB scales by every Duration INC /
+#    MORE line (CalcOffence 2029-2035: Overabundance I / II's support_limit_skill_effect_duration_+%_final -50 / -40,
+#    Prolonged Duration, Swift Affliction, Intense Agony, tree and item "Skill Effect Duration"): read as 8 s x PoB's
+#    DurationMod (the primary modifier; the two differ only by SecondaryDuration / PrimaryDuration lines, and no player
+#    source of either reaches Frost Bomb (checked: game Stats secondary_skill_effect_duration_+%,
+#    frost_bomb_buff_duration_+% and every secondary / frost_bomb stat id across Mods, PassiveSkills,
+#    GrantedEffectStatSets, SoulCoreStats, UtilityFlaskBuffs and GrantedEffectQualityStats: none on a player source;
+#    PoB ModCache: no SecondaryDuration line; ModParser's "frost bomb has N% increased debuff duration" parses a line
+#    no 0.5 source carries). FrostBombPlayer sets no debuffSecondary, so PoB doesn't shorten it by the boss's "debuffs
+#    expire faster" (the game's own rule there: UNVERIFIED, not read). Whether the game's Overabundance shortens the
+#    Exposure (and not only the orb) is PoB's reading: MEDIUM. No fuse read (PoB gave none): the base 4 s, said in the
+#    note. Short Fuse II: 0.8 s, 1 small pulse, 22% (the forum's own "two [pulses], 22%").
 FROST_BOMB = "Frost Bomb"
 FROST_BOMB_ENTRY = "model-gem13-frost-bomb-exposure"
 FROST_BOMB_LEVEL_STAT = "frost_bomb_exposure_does_not_apply_to_enemies_of_level_higher_than_X"
@@ -8711,17 +8732,38 @@ FROST_BOMB_RADIUS = 2.4  # metres: its active_skill_base_area_of_effect_radius 2
 FROST_BOMB_BASE, FROST_BOMB_STEP, FROST_BOMB_CAP = 20.0, 2.0, 50.0  # its three Exposure stats
 
 
-def frost_bomb_magnitude(rate: float, quality: float = 0.0, inside: float = 1.0) -> tuple[float, int]:
+def frost_bomb_magnitude(rate: float, quality: float = 0.0, inside: float = 1.0, fuse: float = FROST_BOMB_DETONATION,
+                         exposure: float = FROST_BOMB_EXPOSURE) -> tuple[float, int]:
     """(average Exposure magnitude while Frost Bomb's Exposure is up, small pulses a bomb) at `rate` casts a second
     (comment above, item 3): M = min(cap + quality / 2, 20 + 2 x the pulses before its Detonation), held whole when
-    recast within 8 s, else a 4 s ramp then 8 s at M. (GEM47) `inside`: the share of the pulses the boss is inside the
-    orb's area for (frost_bomb_exposure_model)."""
-    pulses = int(FROST_BOMB_DETONATION * min(max(inside, 0.0), 1.0) / FROST_BOMB_PULSE + 1e-9)
+    recast within the Exposure's duration, else a fuse-long ramp then the Exposure's duration at M. (GEM47) `inside`:
+    the share of the pulses the boss is inside the orb's area for (frost_bomb_exposure_model). (GEM54, item 4) `fuse`,
+    `exposure`: the build's Detonation time and Exposure duration (the base 4 s / 8 s by default)."""
+    fuse, exposure = max(fuse, 0.0), max(exposure, 0.0)
+    pulses = int(fuse * min(max(inside, 0.0), 1.0) / FROST_BOMB_PULSE + 1e-9)
     top = min(FROST_BOMB_CAP + max(quality, 0.0) / 2, FROST_BOMB_BASE + FROST_BOMB_STEP * pulses)
-    if rate > 0 and 1 / rate <= FROST_BOMB_EXPOSURE:
+    if (rate > 0 and 1 / rate <= exposure) or fuse + exposure <= 0:
         return top, pulses
     ramp = (FROST_BOMB_BASE + top) / 2
-    return (FROST_BOMB_DETONATION * ramp + FROST_BOMB_EXPOSURE * top) / FROST_BOMB_WINDOW, pulses
+    return (fuse * ramp + exposure * top) / (fuse + exposure), pulses
+
+
+def frost_bomb_timing(bomb: Skill, stats: dict, main: Skill | None, groups: dict) -> tuple[float, float, str]:
+    """(GEM54, item 4 above) (fuse s, Exposure s, how) for Frost Bomb from the build: PoB's DetonationTime (the main's
+    stats, else its group's useRates row) and 8 s x PoB's DurationMod. Missing readings keep the base 4 s / 8 s."""
+    if main is not None and bomb.group is not None and bomb.group == main.group:
+        fuse_raw, mod_raw = stats.get("DetonationTime"), stats.get("DurationMod")
+    else:
+        row = groups.get(bomb.group) or {}
+        fuse_raw, mod_raw = row.get("detonationTime"), row.get("durationMod")
+    fuse = number(fuse_raw) if number(fuse_raw) > 0 else FROST_BOMB_DETONATION
+    read_mod = mod_raw is not None and number(mod_raw) >= 0
+    exposure = FROST_BOMB_EXPOSURE * (number(mod_raw) if read_mod else 1.0)
+    how = (f"its fuse {fuse:.3g} s (" + ("PoB's Detonation Time: your Short / Long Fuse and detonation-time lines"
+                                         if number(fuse_raw) > 0 else "the base 4 s: no Detonation Time read") +
+           "), its Exposure " + (f"{exposure:.3g} s (8 s x your duration modifiers x{number(mod_raw):.3g})" if read_mod
+                                 else "8 s (no duration modifier read)"))
+    return fuse, exposure, how
 
 
 def frost_bomb_exposure_model(skills: list[Skill], stats: dict, main: Skill | None, groups: dict, boss_level: int = 0,
@@ -8744,29 +8786,38 @@ def frost_bomb_exposure_model(skills: list[Skill], stats: dict, main: Skill | No
     if (main is None or bomb.group != main.group) and bomb.group not in (groups or {}):
         return [], []  # (no use rate read for it: PoB's always-on number stays, never zeroed; gem_stat_side_groups asks)
     rate, how = _skill_rate(bomb, stats, main, groups)
+    fuse, exposure, timing = frost_bomb_timing(bomb, stats, main, groups)  # (GEM54, item 4)
     # (GEM47; MECHD9's survey "Frost Bomb pulses ~2 m, 4 s window", the manager's reader rule) the orb stays where it was
     # cast: its pulses Expose the boss only while it is inside, so a cast gives FROST_BOMB_DETONATION x stay_share of
     # pulsing (the mean time the boss stays, bosses.stay_share's window reading) then the last pulse's 8 s, and that
     # share of its pulses (the magnitude's growth)
-    inside, inside_how = bosses.stay_share(stats, FROST_BOMB_RADIUS, FROST_BOMB_DETONATION)
-    window = FROST_BOMB_DETONATION * inside + FROST_BOMB_EXPOSURE
+    inside, inside_how = bosses.stay_share(stats, FROST_BOMB_RADIUS, fuse)
+    window = fuse * inside + exposure
     up = min(1.0, rate * window)
-    magnitude, pulses = frost_bomb_magnitude(rate, number(bomb.level_stats.get("quality")), inside)
+    quality = number(bomb.level_stats.get("quality"))
+    magnitude, pulses = frost_bomb_magnitude(rate, quality, inside, fuse, exposure)
     factor = up * magnitude / FROST_BOMB_BASE
-    still_up = min(1.0, rate * FROST_BOMB_WINDOW)
-    still_factor = still_up * frost_bomb_magnitude(rate, number(bomb.level_stats.get("quality")))[0] / FROST_BOMB_BASE
-    basis = (f"{how} {rate:.3g}/s, {FROST_BOMB_WINDOW:g} s of Exposure a cast (pulses to its 4 s Detonation, then 8 s): "
+    still_up = min(1.0, rate * (fuse + exposure))
+    still_factor = still_up * frost_bomb_magnitude(rate, quality, 1.0, fuse, exposure)[0] / FROST_BOMB_BASE
+    basis = (f"{how} {rate:.3g}/s, {fuse + exposure:.3g} s of Exposure a cast (pulses to its Detonation, then the last "
+             f"pulse's Exposure: {timing}; GEM54): "
              f"up {up:.0%} of the fight (PoB: always). Its Exposure grows 2% a pulse from 20%: a pulse every "
              f"{FROST_BOMB_PULSE:g} s (LOW: one player's count, 9 small pulses in 4 s; no data gives it) is {pulses} "
              f"pulses a bomb, {FROST_BOMB_BASE + FROST_BOMB_STEP * pulses:g}% at its end, {magnitude:.1f}% on average while "
-             "up (held between casts when recast within 8 s; MEDIUM); new bombs compounding on old ones toward 50% not "
+             f"up (held between casts when recast within {exposure:.3g} s; MEDIUM); new bombs compounding on old ones toward 50% not "
              f"counted (UNVERIFIED). The orb stays where it was cast, and the boss walks out of its "
              f"{FROST_BOMB_RADIUS:g} m (PoB's base radius; your area modifiers not read: the lower reading) during its "
              f"pulses: {inside_how} (GEM47, MECHD9's reader rule, LOW), so {window:.1f} s of Exposure a cast. "
              f"x{factor:.2f} of PoB's 20%; standing still x{still_factor:.2f}. Its Detonation's own hit on the boss "
              "(where Frost Bomb is a damage skill) isn't cut here (not read: an OVERCOUNT where it is)")
-    play = ("Cast Frost Bomb on cooldown near the boss: its Exposure then never drops and holds the bomb's last pulse "
-            f"({magnitude:.0f}%). Without it: no Exposure from it; with it: up {up:.0%} now at {magnitude:.0f}%.")
+    held = rate > 0 and 1 / rate <= exposure
+    play = ("Cast Frost Bomb on cooldown near the boss: " + (
+        "its Exposure then never drops and holds the bomb's last pulse" if held else
+        f"its Exposure ({exposure:.3g} s) runs out before the next cast, so each bomb ramps again from 20% (a longer "
+        "Exposure or a faster recast holds it)") +
+            f" ({magnitude:.0f}%). Without it: no Exposure from it; with it: up {up:.0%} now at {magnitude:.0f}%."
+            + (" A shorter fuse (Short Fuse) leaves fewer pulses and less Exposure." if fuse < FROST_BOMB_DETONATION
+               else ""))
     note = {"label": label, "value": f"{up:.0%} uptime at {magnitude:.0f}%", "confidence": "LOW",
             "entry": FROST_BOMB_ENTRY, "basis": basis, "play": play}
     if abs(factor - 1.0) < 1e-9:
@@ -8797,6 +8848,8 @@ def frost_bomb_exposure_model(skills: list[Skill], stats: dict, main: Skill | No
 # Frost Bomb's Remnant at the boss (MECHC33's BOSS_SPOT_INFUSIONS) isn't moved to the player's feet by the away choice:
 # an undercount at most, routed to MECH-C.
 FROST_BOMB_SPOT_LABEL = "Frost Bomb: where to cast it*"
+# (GEM54) the main Frost Bomb's fuse and duration modifier for frost_bomb_timing
+MODEL_FIELDS.extend(f for f in ("DetonationTime", "DurationMod") if f not in MODEL_FIELDS)
 
 
 def frost_bomb_away_mods() -> list[dict]:
