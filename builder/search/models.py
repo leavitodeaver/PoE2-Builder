@@ -8106,8 +8106,14 @@ def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list
 # armour_+%_if_hit_enemy_with_melee_attack_recently, which PoB reads under the same box (not this model's: said for
 # their lanes); KeywordPopups Melee, Strike): melee hitters (every group's Melee type, main and side), their rates
 # (cooldowns, durations, the search's presses, triggers), hit chance (the row's HitChance), the box (a Melee main: PoB
-# counts it in full). GAPS (labelled): a Melee Hit from a minion or totem isn't "you" (not counted); Thorns / retaliation
-# melee hits (UNVERIFIED whether they count: not read).
+# counts it in full). Not counted: a Melee Hit from a minion or a totem isn't "you"; Thorns / retaliation hits.
+# (GEM56; RESEARCH77's answer to R76-10, research/frenzy-ticks-channel-walk-retreat-r77.md: Retreat counts only the
+# player's own melee ATTACK hits, "you" and "Melee Hit": Thorns no, minion melee no) The code now holds to it: a hitter
+# must be an Attack with the Melee type that the player uses (Skill.attack, not Skill.by_totem). Before, a melee attack
+# socketed in Ancestral Warrior Totem (used by the totem: bridge byTotem) counted as the player's: an OVERCOUNT. Checked
+# (scratch/gem56/melee_types.py over PoB's player skill files): no minion-making or Thorns skill carries the player's
+# Melee type; the one Melee skill that isn't an Attack is Ancestral Warrior Totem itself (excluded by Skill.attack).
+# For MECH-A: PoB's own box (conditionHitMeleeRecently) is ticked for a Melee main skill even when a totem uses it.
 RETREAT_STATS = {"support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_8_seconds": 8.0,
                  "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds": 2.0}
 RETREAT_ENTRY = "model-gem55-retreat-melee-hit-window"
@@ -8148,7 +8154,8 @@ def retreat_model(skills: list[Skill], stats: dict, main: Skill | None, groups: 
     hitters, random_hits, parts = 0.0, 0.0, []
     quickest = None  # (the side melee skill with the shortest use time: the one pressed on purpose)
     for s in skills:
-        if not s.melee or s.group is None or _retreat(s)[0] > 0 or (s.group == main.group and s.name == main.name):
+        if (not s.melee or not s.attack or s.by_totem or s.group is None or _retreat(s)[0] > 0
+                or (s.group == main.group and s.name == main.name)):  # (GEM56, R77: the player's own melee attacks)
             continue
         row = groups.get(s.group)
         if row is None:

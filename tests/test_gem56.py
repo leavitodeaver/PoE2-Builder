@@ -136,3 +136,18 @@ def test_side_lightning_conduit_reads_the_side_groups_and_the_lowest_bolts():
     assert _conduit_self(groups[:1], [2]).side_lightning_conduit(1, set()) == ([], [])
     src = inspect.getsource(assumptions.Assumptions.models)
     assert "self.side_lightning_conduit(group[\"index\"], forbidden)" in src
+
+
+# (RESEARCH77, R76-10) Retreat counts only the player's own melee attack hits: not a totem's, not a non-Attack
+def test_retreat_skips_melee_used_by_a_totem_or_not_an_attack():
+    r8 = "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_8_seconds"
+    twister = Skill("Twister", 1, attack=True, support_stats={r8: 20})
+    rows = {2: {"index": 2, "name": "Whirling Assault", "speed": 1.0, "cooldown": 2.0, "HitChance": 100}}
+    own = Skill("Whirling Assault", 2, attack=True, melee=True)
+    by_totem = Skill("Whirling Assault", 2, attack=True, melee=True, by_totem=True)
+    not_attack = Skill("Whirling Assault", 2, melee=True)
+    counted = models.retreat_model([twister, own], {"Speed": 3.0}, twister, rows, {})[0]
+    assert [m for m in counted if m.get("name") != "DPS"]  # (the player's own melee attack: counted)
+    for other in (by_totem, not_attack):
+        mods, _ = models.retreat_model([twister, other], {"Speed": 3.0}, twister, rows, {})
+        assert not [m for m in mods if m.get("name") != "DPS" and m.get("value")], other

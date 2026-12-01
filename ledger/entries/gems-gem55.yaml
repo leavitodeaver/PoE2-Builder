@@ -15,10 +15,11 @@
     skill beside it read 0. While that box is off, the model counts the share of the fight with a Melee Hit in the
     window from the build's own side melee skills (their cooldowns, durations, the search's chosen presses, triggers;
     x hit chance; 1 - e^(-h W)), and on a main carrier weighs pressing the quickest melee skill once a window on
-    purpose (its time off the main skill), as "1% more Projectile Damage" x value x share on the carrier.
+    purpose (its time off the main skill), as "1% more Projectile Damage" x value x share on the carrier. (GEM56,
+    RESEARCH77) Only the player's own melee attack hits count: not a totem's (Skill.by_totem), not minions', not Thorns.
   sources: ["builder/search/models.py (retreat_model)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua (SupportRetreatPlayer / Two / Three)",
             "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua (conditionHitMeleeRecently)",
             "https://poe2db.tw/us/Retreat_I"]
-  test_in_game: "Whether a minion's or a Thorns melee hit counts as 'you have struck with a Melee Hit'."
+  test_in_game: "Twister with Retreat I: hit with a melee skill, then compare a Twister hit within 8 s and after."
   status: proposed
