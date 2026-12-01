@@ -2234,6 +2234,7 @@ class Search:
                              f"of each other" + (f". Defences: {defence}" if defence else ""),
                     "confidence": "theory"}
             factor *= _weigh_shared_flags(self, effects, on_stats, on)
+            factor *= _weigh_or_groups(self, effects, on_stats, on)  # (SEARCH51: A48-14 / A48-16)
             objective.uptime_factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state)
             objective.floor_deltas = self.floor_without({var: up for var, (up, _) in effects.items()}, on_stats)
         self.build.score = objective.score(self.build.stats)
@@ -3071,8 +3072,7 @@ def _weigh_shared_flags(search: Any, effects: dict[str, tuple[float, dict]], on_
         names = [slots[slot] for slot in group]
         if any(var not in search.uptime_cache for var in names):
             continue
-        deltas = _all_off(search, {var: effects[var][1] for var in names}, on_stats)
-        off = {**on_stats, **{k: number(on_stats.get(k)) + d for k, d in deltas.items()}}
+        off = _off_stats(search, {var: effects[var][1] for var in names})  # (SEARCH51: the whole off stats)
         none_ratio = max(search.build.objective.dps(off), 0.0) / on
         share, note = flasks.shared_flag_factor([effects[var][0] for var in names],
                                                 [search.uptime_cache[var][0] for var in names], none_ratio)
@@ -3081,6 +3081,40 @@ def _weigh_shared_flags(search: Any, effects: dict[str, tuple[float, dict]], on_
             row = search.play_notes.get(f"uptime:{var}")
             if row is not None and note:
                 row["basis"] += f". {flag}, shared with {len(names) - 1} other slot(s): {note}, x{share:.3f} on "                                     f"their product"
+    return factor
+
+
+def _weigh_or_groups(search: Any, effects: dict[str, tuple[float, dict]], on_stats: dict, on: float) -> float:
+    """(SEARCH51; AUDIT48 A48-14 / A48-16, an OVERCOUNT: POE2T0452 x1.0945 on dfb6d407a3) Part-time config boxes PoB reads
+    as EITHER / OR (one flag set by several boxes, or a varList tag over their flags: or_flags.linked_groups) were each
+    weighed alone, so a line on the shared condition counted whole while two of them were part-time. Per linked group:
+    the multiplier or_flags.group_factor gives (1.0 when the group's all-off reading matches its singles' product; else
+    the exact average over its boxes' on / off states, each one recalculation), named in each box's play note."""
+    from builder.search import or_flags
+
+    if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise)
+        return 1.0
+    boxes = [var for var, (_, info) in effects.items()
+             if not var.startswith((FLASK_VAR, LEDGER_VAR)) and not info.get("in_stats") and var in search.uptime_cache]
+    factor = 1.0
+    for names in or_flags.linked_groups(sorted(boxes)):
+        readings: dict[tuple[int, ...], float] = {}
+
+        def ratio_off(off: tuple[int, ...], names: list[str] = names) -> float:
+            if off not in readings:
+                stats = _off_stats(search, {names[i]: effects[names[i]][1] for i in off})
+                readings[off] = max(search.build.objective.dps(stats), 0.0) / on
+            return readings[off]
+
+        share, note = or_flags.group_factor([effects[var][0] for var in names],
+                                            [search.uptime_cache[var][0] for var in names], ratio_off)
+        factor *= share
+        if note:
+            for var in names:
+                row = search.play_notes.get(f"uptime:{var}")
+                if row is not None:
+                    row["basis"] += (f". Weighed with {', '.join(effects[v][1]['label'] for v in names if v != var)}: "
+                                     f"{note}; x{share:.3f} on their product")
     return factor
 
 
@@ -3184,13 +3218,23 @@ def _all_off(search: Any, infos: dict[str, dict], on_stats: dict) -> dict:
     The order the effects are switched in (a frozenset's, floor_without) can't change the result: each config var writes
     its own key and bridge.setConfig rebuilds the mod list once after all of them; each flask slot and ledger switch is
     its own key; and the stats are read after the last recalculation (SEARCH17, PERF12's open question)."""
+    off_stats = _off_stats(search, infos)
+    return {k: number(v) - number(on_stats.get(k)) for k, v in off_stats.items()
+            if isinstance(v, (int, float)) and number(v) != number(on_stats.get(k))}
+
+
+def _off_stats(search: Any, infos: dict[str, dict]) -> dict:
+    """(SEARCH51) The whole stats with every given part-time effect off (then back on), for a DPS reading. _all_off's
+    deltas keep only the NUMBERS that changed, so on top of the on-stats they keep the ON state's SkillDPS breakdown
+    (PoB's per-skill rows, "Best Poison DPS" ...), which objective.dps reads: dfb6d407a3 with Bleeding off read 0.829
+    that way against 0.940 from the real off stats (its Best Poison DPS falls 313,850 -> 261,632 through an "affected
+    by Ailments" line; POE2T0148). The floors read numbers only and keep _all_off."""
     _switch(search, {var: info.get("off", False) for var, info in infos.items()})
     search.assumptions.apply()
     off_stats = dict(search.build.stats)
     _switch(search, {var: info["value"] for var, info in infos.items()})
     search.assumptions.apply()
-    return {k: number(v) - number(on_stats.get(k)) for k, v in off_stats.items()
-            if isinstance(v, (int, float)) and number(v) != number(on_stats.get(k))}
+    return off_stats
 
 
 # A gate that compares code, not PC load (SEARCH19; the manager's 14 Nov 02:40 item): with the payload's "cpu_clock" set

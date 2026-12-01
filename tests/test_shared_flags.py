@@ -17,11 +17,11 @@ def _search(monkeypatch, none_dps: float):
     search.build = types.SimpleNamespace(objective=types.SimpleNamespace(dps=lambda stats: stats["FullDPS"]))
     calls = []
 
-    def all_off(_search, infos, on_stats):
+    def off_stats(_search, infos):  # (SEARCH51: the DPS readings take the whole off stats, inner._off_stats)
         calls.append(sorted(infos))
-        return {"FullDPS": none_dps - on_stats["FullDPS"]}
+        return {"FullDPS": none_dps}
 
-    monkeypatch.setattr(inner, "_all_off", all_off)
+    monkeypatch.setattr(inner, "_off_stats", off_stats)
     return search, calls
 
 

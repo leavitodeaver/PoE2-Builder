@@ -18,6 +18,9 @@ def stub_search(monkeypatch, on: float, off: float, effects=EFFECTS):
 
     monkeypatch.setattr(inner, "_part_time", lambda search: effects)
     monkeypatch.setattr(inner, "_without", without)
+    # (SEARCH51: two Crit Recently boxes are one EITHER / OR group now; the stub's effects act independently, so the
+    # group's all-off reading is the singles' product and the group adds nothing)
+    monkeypatch.setattr(inner, "_off_stats", lambda search, infos: {"D": on * (off / on) ** len(infos)})
     monkeypatch.setattr(inner, "_uptime_floor_rows", lambda *a: [])
     objective = SimpleNamespace(dps=lambda stats: stats["D"], score=lambda stats: stats["D"] * objective.uptime_factor,
                                 uptime_factor=1.0, floor_deltas=[])
