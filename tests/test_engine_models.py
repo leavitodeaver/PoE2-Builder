@@ -1688,9 +1688,15 @@ def test_apocalypses_disasters_count_through_full_dps(engine):
     assert stats["FullDPS"] > 2 * stats["CombinedDPS"]
 
 
-def test_doedres_witchtoads_count_in_full_dps_at_their_curse_areas_share(engine):
+def test_doedres_witchtoads_count_in_full_dps_at_their_curse_areas_share(engine, monkeypatch):
     """MECHB8 (engine probes POE2T1015-1016): PoB rates Dark Consequences at castTime x 0.25 (4 a second) in the curse's
-    group, outside Full DPS; the toad model puts the group in it, and a trigger rate r gives 4r explosions a second."""
+    group, outside Full DPS; the toad model puts the group in it, and a trigger rate r gives 4r explosions a second.
+    (RAMP5: the toads read at the curse's STEADY share here, fight_ramp off: RAMP2's 32e4aae2 (family 7) puts a hand-cast
+    curse at its real-fight mean, its first cast landing one cast + delay in, which lowers the toads a little; that
+    reading is fight_ramp's, tested in tests/test_ramp1_fight.py.)"""
+    from builder.search import fight_ramp
+
+    monkeypatch.setattr(fight_ramp, "ON", False)
     payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"]))
     skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
