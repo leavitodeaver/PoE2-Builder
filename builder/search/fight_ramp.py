@@ -619,6 +619,9 @@ def steady_rows(search, headline: float) -> list[dict]:
             search.assumptions.apply()
         named += [f"{var} {v[1]:.2f} -> {v[0]:.2f}" for var, v in sorted(values.items())]
     held_dps *= scale
+    if uses_on:  # (RAMP2: the sustained level counts the main skill at its steady rate too, family 6)
+        held_dps /= uses_on
+        named.append(f"the main skill in whole uses x{uses_on:.3f} -> its steady rate")
     how = getattr(conditions, "fight_how", "")
     if abs(held_dps - headline) >= 0.005 * headline:
         rows.append({"var": "fight:steady", "label": "Every state held at its steady value from the first second "
