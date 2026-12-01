@@ -3473,11 +3473,31 @@ def replaced_cost_warnings(facts: dict, replaced: dict | None) -> dict:
     return {**facts, "warnings": kept, "replaced_warnings": moved} if moved else facts
 
 
-def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str) -> float:
+def heartbeat(report: Any, build: "Build") -> Callable[[Any], None] | None:
+    """(SEARCH51) A task's `report` for a side Search (fresh_score) run inside it: each progress the side Search's build
+    would send goes out as the task's own build's progress (`build.progress()`, so the run's live view keeps showing the
+    finished build), at the same once-a-second pace. Without it the side Search sent nothing, and the pool replaces a
+    worker silent for TASK_SILENCE_LIMIT (180 s): f37472ec's settles to rest made fresh_score long enough on
+    test_searchd1_engine's seed (2b75c) for the seed's finalize to be lost (POE2T0118 / 0119 / 0121). A cancel the
+    parent sends meanwhile is left for the task's own next progress, as before: the side Search runs to its end."""
+    if report is None:
+        return None
+    from builder.pob.pool import Cancelled
+
+    def send(payload: Any) -> None:
+        try:
+            report(None if payload is None else build.progress())
+        except Cancelled:
+            pass  # (the pool's report raises on every later call: the task's own build stops at its next progress)
+    return send
+
+
+def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
     preset's config, then the steps finalize_task runs on a finished build (gate4.fair_reference's, which scores the
-    references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept."""
-    fresh = Search(engine, None, payload, skeleton, 0, full=True)
+    references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept.
+    `report`: where its progress goes (inside a pool task, heartbeat(...): the pool's silence limit)."""
+    fresh = Search(engine, report, payload, skeleton, 0, full=True)
     fresh.distance_settles = DISTANCE_SETTLES
     fresh.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option settled to rest too)
     build = fresh.build
@@ -3815,7 +3835,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # 18,722, its row "Boss at 2 m (at 5 m instead)")
     result["reload_restored_config"] = restore_config(build, config_before)
     # Last, after everything above has read the build: the same state applied again (SEARCH32, the manager's 09:35 ruling)
-    result["reapply_drift"] = reapply_drift(search, lambda: fresh_score(engine, payload, skeleton, codes.decode(code)))
+    result["reapply_drift"] = reapply_drift(search, lambda: fresh_score(engine, payload, skeleton, codes.decode(code),
+                                                                        heartbeat(report, build)))
     return result
 
 
