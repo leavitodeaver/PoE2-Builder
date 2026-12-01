@@ -66,6 +66,21 @@ RADIUS_BASES = ("Time-Lost Ruby", "Time-Lost Emerald", "Time-Lost Sapphire")  # 
 # steps already take 26-32% of a gate run's task time)
 TIMELOST_DIAMOND = "Time-Lost Diamond"
 DIAMOND_JEWEL = os.environ.get("POE2_SEARCH_TIMELOST_DIAMOND", "0") == "1"
+# (JEWEL10; AUDIT49 A49-5, the manager's 30 Nov 19:11) A plain RARE Diamond was never offered: JEWEL_BASES held only Ruby, Emerald and
+# Sapphire, while 20 of 305 NINJA1 builds wear 55 rare Diamonds and the 2b75d reference wears two. The game's Diamond
+# (Metadata/Items/Jewels/JewelDiamond) carries all three colour tags (strjewel, dexjewel, intjewel; PoB's Bases/jewel.lua the same), so
+# its pool is the three pools together (AffixPools reads the base's tags). Route (RESEARCH43 R43-6, MEDIUM on the route, LOW that a rare
+# input gives a rare out): the Reforging Bench makes a Diamond from one Ruby, Emerald and Sapphire, then it is crafted like any jewel;
+# priced as the Time-Lost Diamond is (the mods by the rare model plus three plain-rare-jewel inputs). The 0.5 effect-line craft is
+# offered on it too: its craft rows (CraftedJewel*Allowed / *Effect) spawn by the generic "jewel" tag, which the Diamond carries
+# (UNVERIFIED in game for a Diamond: a research question in the JEWEL10 report). Behind POE2_SEARCH_PLAIN_DIAMOND, OFF until gated.
+DIAMOND = "Diamond"
+PLAIN_DIAMOND = os.environ.get("POE2_SEARCH_PLAIN_DIAMOND", "0") == "1"
+
+
+def plain_bases() -> tuple[str, ...]:
+    """(JEWEL10) The plain (no radius) rare jewel bases: JEWEL_BASES, plus the Diamond when POE2_SEARCH_PLAIN_DIAMOND is on."""
+    return JEWEL_BASES + ((DIAMOND,) if PLAIN_DIAMOND else ())
 
 
 def radius_rare_bases() -> tuple[str, ...]:
@@ -305,7 +320,7 @@ def item_jewel_sockets(raw: str) -> tuple[int, tuple[str, ...]]:
     lines = active_lines(raw)
     count = sum(line.split(":", 1)[1].split().count("J") for line in lines if line.startswith("Sockets:"))
     only = next((m.group(1) for line in lines if (m := ONLY_JEWEL.match(line.strip()))), None)
-    return count, (only,) if only else JEWEL_BASES
+    return count, (only,) if only else plain_bases()
 
 
 def shape_full(chosen: list, limits: dict[str, int]) -> bool:
@@ -550,7 +565,7 @@ class Jewels:
         left = self.gear.left_for(slot)
         level = self.pools.item_level
         best: tuple[float, ItemOption] | None = None
-        bases = JEWEL_BASES + radius_rare_bases() if bases is None else bases
+        bases = plain_bases() + radius_rare_bases() if bases is None else bases
         for base_name in bases:
             base = self.ctx.bases_by_name.get(base_name)
             pool = self.pools.pool(base_name) if base else []
@@ -571,8 +586,8 @@ class Jewels:
             # Their own crafts, the Ancient emotions, are offered behind switches OFF until gated: the Very Large radius
             # (JEWEL3, POE2_SEARCH_RADIUS_CRAFT) and the radius resistance (JEWEL4, POE2_SEARCH_RADIUS_RES)
             shapes = [(JEWEL_LIMIT, [forced] if forced else [], None)]
-            diamond = base_name == TIMELOST_DIAMOND  # (JEWEL4: the plain shape only, priced by the reforge route)
-            for kind in JEWEL_LIMIT if base_name in JEWEL_BASES else ():
+            diamond = base_name in (TIMELOST_DIAMOND, DIAMOND)  # (JEWEL4 / JEWEL10: priced by the reforge route)
+            for kind in JEWEL_LIMIT if base_name in plain_bases() else ():
                 if crafted := self.pools.crafted(kind):
                     other = next(k for k in JEWEL_LIMIT if k != kind)
                     shapes.append(({kind: 3, other: 1}, [crafted[0]] + ([forced] if forced else []), (kind, crafted[1])))
@@ -625,10 +640,16 @@ class Jewels:
                         if not self.ctx.ssf:
                             value -= self.gear.lam * 3 * inputs
                             price += 3 * inputs
-                        route = (f"Reforged: one Time-Lost Ruby, Emerald and Sapphire at the Reforging Bench make a rare "
-                                 f"Time-Lost Diamond (R59-20, MEDIUM-LOW on the route: one 0.5 guide; a live rare listing "
-                                 f"exists, MEDIUM); priced as the three inputs at the rare model's plain-jewel price"
-                                 + ("" if self.ctx.ssf else f" ({3 * inputs:.3g} div)") + " plus these mods",)
+                        cost = "" if self.ctx.ssf else f" ({3 * inputs:.3g} div)"
+                        route = ((f"Reforged: one Time-Lost Ruby, Emerald and Sapphire at the Reforging Bench make a rare "
+                                  f"Time-Lost Diamond (R59-20, MEDIUM-LOW on the route: one 0.5 guide; a live rare listing "
+                                  f"exists, MEDIUM); priced as the three inputs at the rare model's plain-jewel price"
+                                  + cost + " plus these mods") if base_name == TIMELOST_DIAMOND else
+                                 (f"Reforged: one Ruby, Emerald and Sapphire at the Reforging Bench make a Diamond (R43-6, "
+                                  f"MEDIUM on the route, LOW that a rare input gives a rare out), then crafted like any jewel"
+                                  + ("; the effect-of-prefixes / suffixes craft on a Diamond is UNVERIFIED" if boost else "")
+                                  + "; priced as the three inputs at the rare model's plain-jewel price" + cost
+                                  + " plus these mods"),)
                         if best is not None and value <= best[0]:
                             continue
                     best = (value, ItemOption(
@@ -765,7 +786,7 @@ class Jewels:
         """The base's affixes best first, each scored alone in this slot. (JEWEL1, LAZY_JEWELS) Kept for the full jewel
         round: a plain jewel's ranking doesn't depend on the socket (no radius), a radius base's is kept per socket; the
         greedy re-scores every pick on the live build, so a slightly stale ranking only orders the shortlist."""
-        key = base["name"] if base["name"] in JEWEL_BASES else (base["name"], slot)
+        key = base["name"] if base["name"] in plain_bases() else (base["name"], slot)
         cached = self._ranked.get(key)
         if LAZY_JEWELS and cached is not None and cached[0] == self.full_rounds:
             return cached[1]
@@ -953,7 +974,7 @@ class Jewels:
         if self.plain_only(socket):
             # (SEARCH34) a plain rare built for this socket: no unique, no radius base
             if rebuild or self.plain_rare is None:
-                rare = self.build_rare(slot, deadline, bases=JEWEL_BASES)
+                rare = self.build_rare(slot, deadline, bases=plain_bases())
                 if rare is not None:
                     self.plain_rare = rare
             options, rare = [], self.plain_rare
@@ -1087,7 +1108,7 @@ class Jewels:
         for socket in self.sockets():
             slot = self.slot(socket)
             held = build.equipped.get(slot)
-            if held is not None and held.rare and held.base in JEWEL_BASES:
+            if held is not None and held.rare and held.base in plain_bases():
                 cases.append({"slot": slot, "raw": rare_text("Jewel", self.ctx.bases_by_name[held.base], level, [])})
             elif held is None and not self.plain_only(socket):
                 empty.append(slot)
@@ -1319,7 +1340,7 @@ class Jewels:
         before_stats = dict(build.stats)
         build.equip("Gloves", trial)
         gear.settle()
-        self.fill_item_socket(CADIGAN_SLOT, JEWEL_BASES, deadline)
+        self.fill_item_socket(CADIGAN_SLOT, plain_bases(), deadline)
         if build.score - gear.lam * build.spent() > before + EPSILON:
             self.cadigan_kept = self.cadigan_record(before_stats, build.stats)
             return True

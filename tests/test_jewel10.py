@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from builder.search import jewels as module
 
 
@@ -175,3 +177,62 @@ def test_the_near_floors_switch_runs_the_round_only_near_the_floors(monkeypatch)
     search.short = 5.0
     module.last_task_round(search, True, 400.0, clock.now() + 400.0)
     assert len(search.steps) == 1  # (LAST_TASK on: every last task, as gated)
+
+
+# (AUDIT49 A49-5) plain rare Diamonds behind POE2_SEARCH_PLAIN_DIAMOND (OFF until gated)
+
+def test_the_plain_diamond_is_off_by_default_and_joins_the_plain_bases_when_on(monkeypatch):
+    monkeypatch.setattr(module, "PLAIN_DIAMOND", False)
+    assert module.plain_bases() == module.JEWEL_BASES == ("Ruby", "Emerald", "Sapphire")
+    monkeypatch.setattr(module, "PLAIN_DIAMOND", True)
+    assert module.plain_bases() == ("Ruby", "Emerald", "Sapphire", "Diamond")
+
+
+@pytest.fixture(scope="module")
+def diamond_search():
+    import faulthandler
+
+    from builder.pob.engine import PobEngine
+    from builder.request.schema import BuildRequest, Choices
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
+    engine = PobEngine()
+    payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"], require=Choices()))
+    skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
+    found = Search(engine, None, payload, skeleton.as_dict(), 0)
+    found.setup(quests=False)
+    found.gear.lam = 0.0
+    jewels = found.jewels
+    if not jewels.sockets():
+        near = engine.call("frontier", maxDistance=12, sockets="only")["nodes"]
+        if near:
+            found.build.allocate(add=[min(near, key=lambda n: n["distance"])["id"]])
+        jewels.sync()
+    if not jewels.sockets():
+        pytest.skip("no allocated jewel socket on this skeleton")
+    yield found
+    engine.close() if hasattr(engine, "close") else None
+    if enabled:
+        faulthandler.enable()
+
+
+def test_a_diamond_rolls_from_all_three_colours_and_is_built_whole(diamond_search, monkeypatch):
+    from builder import clock
+
+    jewels = diamond_search.jewels
+    pool = {a.group for a in jewels.pools.pool("Diamond")}
+    colours = {name: {a.group for a in jewels.pools.pool(name)} for name in module.JEWEL_BASES}
+    assert pool and all(groups <= pool for groups in colours.values())  # (strjewel + dexjewel + intjewel)
+    assert pool > colours["Ruby"] and pool > colours["Sapphire"]
+    monkeypatch.setattr(module, "PLAIN_DIAMOND", True)
+    slot = jewels.slot(jewels.sockets()[0])
+    rare = jewels.build_rare(slot, clock.now() + 300, bases=("Diamond",))
+    assert rare is not None and rare.base == "Diamond"
+    print("PROBE diamond", rare.affixes, rare.price, rare.craft_route)
+    effect = sum(1 for line in rare.affixes if "increased Effect of" in line)
+    assert len(rare.affixes) - effect >= 4  # (whole: 4 standard mods, plus the effect line when the craft won)
+    assert rare.craft_route and "R43-6" in rare.craft_route[0]
