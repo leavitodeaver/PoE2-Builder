@@ -4697,7 +4697,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + mountain_mods, hand_notes + mountain_notes
         if models.BOON_ENTRY not in forbidden and any(models.BOON_LINE.match(t.strip()) for t in texts):
             # (MECHC74; COV64's routed item) Boon of the Beast: the stays the conditions read (build.beast_stays)
-            boon_mods, boon_notes = models.beast_boon_model(texts, main, getattr(build, "beast_stays", None))
+            boon_mods, boon_notes = models.beast_boon_model(texts, main, getattr(build, "beast_stays", None),
+                                                            stats.get("_buff_expiry"))  # (MECHC82)
             hand_mods, hand_notes = hand_mods + boon_mods, hand_notes + boon_notes
         if any(models.UNBOUND_LINE.match(t.strip()) for t in texts):  # (MECHC77: models.UNBOUND_LINE's note)
             unbound_share = main_time_share(build, main) if main is not None and getattr(build, "objective", None)                 is not None else 1.0

@@ -33914,14 +33914,75 @@ def beast_boon_value(per: float, cap: float, rate: float, stays: list | None, wh
     return sum(r * per * min(math.floor(s) if whole else s, top) for r, s in stays) / total
 
 
-def beast_boon_model(texts: list[str], main: "Skill | None", stays: tuple | None) -> tuple[list[dict], list[dict]]:
+# (MECHC82; AUDIT45 A45-21, PARTLY: "staying longer on purpose is a play-guide row, not chosen") Staying longer in form
+# as a PLAY, priced. A stay costs the main skill its time (a Human-form Spell main can't be used in form: KeywordPopups
+# Shapeshift, "Using a skill that is not compatible with your Shapeshifted form will automatically Shapeshift you back").
+# With the spell's increased-damage base B (100 + its increased Spell Damage total, in points) the damage goes as
+# (time on the main) x (B + the Boon's average):
+# - from no shifts (a cycle: stay s, then the buff's D seconds on the main): D (B + per s) / ((D + s) B), which beats 1
+#   only when D x per > B, and then most at the cap. B >= 100 for any build without net reduced Spell Damage, so with
+#   per 10 it never pays while D <= 10 s (8 s base: never, unless Buffs on you expire slower);
+# - from the build's own shifts (stays s0 at r a second, conditions.human_stays): rounding every stay up to n whole
+#   seconds costs c = sum r (n - s0) of the fight and adds dV = the Boon's average gain; it pays while
+#   B < (1 - c) dV / c - V0 (V0 today's average).
+# B isn't read (no bridge field gives a skill's increased Spell Damage total: a GAP, labelled), so the stay is NOT chosen:
+# the row gives the break-even (the largest increased Spell Damage total at which the best stay still pays), for the
+# player to compare with their own sheet. Caveats checked: the buff's duration (8 s) x "Buffs on you expire N% slower"
+# (conditions.buff_expiry, RESEARCH29's reading of Buffs on you, MEDIUM-HIGH; buff_duration_+% / virtual_skill_buff_
+# duration_+% are skill-buff stats, not read here: UNVERIFIED whether they reach a passive's buff); the cap (80% at 8 s)
+# and per-second value from the line; "Increases and Reductions to Spell Damage also apply to Attack Damage while
+# Shapeshifted" (additive_spell_damage_modifiers_apply_to_attack_damage_while_shapeshifted) would let an animal-form
+# Attack main take the Boon (checked: no carrier in any game table's stat columns, game 26650308, nor in PoB's
+# uniques / ModParser, only its description; poe2db not checked: UNVERIFIED there): not read. Gaps: B (above); the
+# animal-form skills' own damage during a stay (side groups, not the headline: the stay counted as lost time, lower).
+def beast_stay_play(per: float, cap: float, duration: float, rate: float, spans: list | None, up: float,
+                    now: float) -> str:
+    """(MECHC82, the note above) the play row's text for staying longer in form."""
+    top = int(cap / per) if per > 0 else 0
+    if top <= 0:
+        return ""
+    if rate <= 0 or not spans:
+        edge = duration * per - 100
+        if edge <= 0:
+            return (f"Staying in an animal form on purpose (shift, stay, shift back) never pays here: the {duration:g} s "
+                    f"buff on the main skill against the stay's lost time beats casting through only when {duration:g} x "
+                    f"{per:g} exceeds 100 + the spell's increased Spell Damage total (MECHC82's proof; not chosen).")
+        return (f"A cycle of {top} s in form then {duration:.1f} s on the main skill pays only while the spell's "
+                f"increased Spell Damage total is below {edge:.0f}% (not read: not chosen; compare your sheet).")
+    best = None
+    for n in range(1, top + 1):
+        cost = sum(r * max(0.0, n - s) for r, s in spans)
+        gain = up * per * sum(r * (n - min(math.floor(s), top)) for r, s in spans if s < n) / rate
+        if cost <= 0 or cost >= 1 or gain <= 0:
+            continue
+        edge = (1 - cost) * gain / cost - now - 100
+        if best is None or edge > best[0]:
+            best = (edge, n, cost, gain)
+    if best is None:
+        return ""
+    edge, n, cost, gain = best
+    if edge <= 0:
+        return (f"Staying longer in form doesn't pay here: the best (every stay to {n} s) costs {cost:.1%} of the main "
+                f"skill's time for +{gain:.1f}% Spell Damage on average, a gain only below 0% increased Spell Damage.")
+    return (f"Staying longer in form: every stay to {n} s costs {cost:.1%} of the main skill's time for +{gain:.1f}% "
+            f"increased Spell Damage on average; it pays only while the spell's increased Spell Damage total is below "
+            f"{edge:.0f}% (that total isn't read: not chosen; compare your sheet).")
+
+
+def beast_boon_model(texts: list[str], main: "Skill | None", stays: tuple | None,
+                     expiry: tuple | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Boon of the Beast (the note above). `stays`: build.beast_stays, (shifts a second, stays, how)
-    from conditions.human_stays, or None when not read."""
+    from conditions.human_stays, or None when not read; `expiry` the build's (factor, how) from conditions.buff_expiry
+    (MECHC82: the buff lasts x factor)."""
     found = next((m for t in texts if (m := BOON_LINE.match(t.strip()))), None)
     if found is None:
         return [], []
     per, cap, duration = float(found.group(1)), float(found.group(2)), float(found.group(3))
     label = f"Boon of the Beast: {per:g}% increased Spell Damage per second Shapeshifted (up to {cap:g}%) for {duration:g} s"
+    factor, expiry_how = expiry if expiry and number(expiry[0]) > 0 else (1.0, "")
+    duration *= factor
+    if expiry_how and factor != 1.0:
+        label += f" (x{factor:.2f}: {expiry_how})"
     play = (f"Stay longer in an animal form before shifting back: each full second gives {per:g}% (at most {cap:g}% at "
             f"{cap / per:g} s), but costs that time away from the main skill.")
     if main is None or not main.spell:
@@ -33929,7 +33990,8 @@ def beast_boon_model(texts: list[str], main: "Skill | None", stays: tuple | None
                      "entry": BOON_ENTRY}]
     rate, spans, how = stays or (0.0, None, "the build's shifts weren't read")
     if rate <= 0:
-        return [], [{"label": label, "value": "0", "basis": f"no shift back to Human form: {how}", "play": play,
+        return [], [{"label": label, "value": "0", "basis": f"no shift back to Human form: {how}",
+                     "play": beast_stay_play(per, cap, duration, 0.0, None, 0.0, 0.0) or play,
                      "confidence": "theory", "entry": BOON_ENTRY}]
     up = 1 - math.exp(-rate * duration)
     low, high = (beast_boon_value(per, cap, rate, spans, whole) * up for whole in (True, False))
@@ -33938,7 +34000,8 @@ def beast_boon_model(texts: list[str], main: "Skill | None", stays: tuple | None
              f"{high / up if up else 0:.1f}% counting part seconds too (a row: whole seconds is R74-3's MEDIUM reading, "
              "the game's counters of seconds in form are whole numbers)")
     note = {"label": label, "value": f"{low:.2f}% increased Spell Damage on average ({high:.2f}% counting part seconds)",
-            "basis": basis, "play": play, "confidence": "theory", "entry": BOON_ENTRY}
+            "basis": basis, "play": beast_stay_play(per, cap, duration, rate, spans, up, low) or play,
+            "confidence": "theory", "entry": BOON_ENTRY}
     return ([line("1% increased Spell Damage", low, skill=main.name)] if low > 0 else []), [note]
 
 
