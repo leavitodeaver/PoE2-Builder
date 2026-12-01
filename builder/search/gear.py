@@ -59,6 +59,14 @@ from builder.search.models import GRANTED_FILLED
 GRANTS_META = re.compile(r"Grants Skill: (?:Level \S+ )?(?:%s)\s*$" % "|".join(re.escape(n) for n in GRANTED_FILLED), re.M)
 
 BASES_PER_SUBTYPE = 3  # normal armour/jewellery bases kept per sub-type, highest level first
+# (SEARCHB14, AUDIT49 A49-1, a correctness fix: ON by default) every ring and belt base is kept, as amulets are; "0" turns
+# it off (the gate's control arm)
+SWITCH_ALL_JEWELLERY = "POE2_SEARCH_ALL_JEWELLERY_BASES"
+
+
+def all_jewellery_bases() -> bool:
+    """POE2_SEARCH_ALL_JEWELLERY_BASES (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_ALL_JEWELLERY, "1").strip() != "0"
 SHORTLIST = 6  # options per slot rescored between full rounds
 ANOINT_KEEP = 8  # notables per anoint the node screen passes to real item what-ifs (anointed)
 TRIAL_SHARE = 0.5  # of a fresh full round's time the source-item trials may take (SEARCH21: they took all of it)
@@ -612,7 +620,11 @@ class Gear:
                         bases.setdefault(option.sub_type, []).append(option)
                 # An amulet's implicit differs in kind, not size (Solar's Spirit, Stellar's attributes, Gold's rarity),
                 # and a level sort cut Solar (30) on a tie with Pearlescent: every amulet base is kept (about 19)
-                keep = None if spec.type == "Amulet" else BASES_PER_SUBTYPE
+                # (SEARCHB14, AUDIT49 A49-1) rings and belts too: they have no PoB subType, so the cut kept only Biostatic /
+                # Oneiric / Unset rings and Fine / Utility / Heavy belts, never Prismatic / Ruby / Pearl / Kinetic rings
+                # or Invoking / Plate belts (every rare ring in 149 gate4 exports was Oneiric or Biostatic)
+                every = ("Amulet", "Ring", "Belt") if all_jewellery_bases() else ("Amulet",)
+                keep = None if spec.type in every else BASES_PER_SUBTYPE
                 kept = variant + [o for group in bases.values() for o in group[:keep]]
                 options = kept + [o for o in options if o.unique]
             self._options[slot] = options
