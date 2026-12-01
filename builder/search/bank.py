@@ -253,6 +253,52 @@ def arrival_seconds(stats: dict | None) -> tuple[float, str]:
     return g.load + g.walk, gap_text(g)
 
 
+GAP_KINDS = {"carry": "carry", "carried": "carry", "build": "build", "built": "build"}
+
+
+def arrival_gap(name: str | None, kind: str) -> tuple[float, str]:
+    """(seconds, why): the boss's arrival gap for one resource (BANK3, for RAMP3's fight_ramp.build_gap / carry_gap; the
+    manager's 30 Nov rulings 2 and 4). `name`: a preset's name (bosses.ARRIVAL), the worst case (bosses.WORST) or None
+    (the default boss). `kind`:
+    - "carry" (or "carried"): what a bank CARRIED IN from the map must survive: the load (decay only, R76-1 LOW) + the
+      arrival gap; the worst case and a preset with no entry take the LONGEST of every real preset's game-paced gap; a
+      player-paced boss (Olroth, Kulemak) the load only (the player engages at once); a phase reached mid-fight (the Fell
+      Serpent) 0 (what is banked comes from the fight before it, on the field).
+    - "build" (or "built"): the in-arena seconds a self-driven walk-in play has to BUILD a state before the boss is
+      targetable (no load: nothing is pressed during a load screen); the worst case takes the SHORTEST real gap; a
+      player-paced boss math.inf (the player engages when ready: as long as the build needs), said; a mid-fight phase 0.
+    Reads the same table as fight_start (arrival_gaps), so a caller's gap and BANK's start values agree. Note
+    fight_start's own built gains for a player-paced boss still read the load only (the lower reading for them, said:
+    a labelled gap, not an exclusion)."""
+    from builder.search import bosses
+
+    which = GAP_KINDS.get(str(kind).lower())
+    if which is None:
+        raise ValueError(f"arrival_gap kind {kind!r}: 'carry' or 'build'")
+    name = name or bosses.DEFAULT
+    gaps = arrival_gaps({"_boss": name})
+    worst = len(gaps) > 1
+    entry = bosses.ARRIVAL.get(name)
+    if entry is not None and entry[0] is None:  # (not a game-paced gap: arrival_gaps' note)
+        g = gaps[0]
+        phase = g.load == 0.0
+        if which == "carry":
+            what = ("a phase reached mid-fight: nothing to carry through" if phase
+                    else f"player-paced: the {g.load:g} s load only (the player engages at once)")
+            return g.load, f"{name}: {what} ({g.how})"
+        if phase:
+            return 0.0, f"{name}: a phase reached mid-fight, no walk-in ({g.how})"
+        return math.inf, f"{name}: player-paced, the player engages when ready: as long as the build needs ({g.how})"
+    if which == "carry":
+        g = max(gaps, key=lambda g: g.load + g.walk)
+        return g.load + g.walk, gap_text(g) + (" (the LONGEST of every real preset's game-paced gap: the worst case for "
+                                               "a carried bank)" if worst else "")
+    g = min(gaps, key=lambda g: g.walk)
+    return g.walk, (f"{g.who}'s arrival: {g.walk:g} s in the arena before its first targetable moment ({g.how})"
+                    + (" (the SHORTEST of every real preset's game-paced gap: the worst case for a state built in the "
+                       "walk-in)" if worst else ""))
+
+
 def fight_on(build, stats: dict) -> float:
     """The on-field fight in seconds: the boss preset's pool over the build's Full DPS (a round behind), as conditions
     sets stats["_fight_on"] for the charge lapse; 0 when not known."""
