@@ -21000,8 +21000,11 @@ REPEAT_TIME = 0.05  # KeywordPopups Repeat: "5% longer to perform for each time 
 
 
 def freezing_salvo_model(main: Skill | None, stats: dict, texts: list[str],
-                         level: dict[str, float]) -> tuple[list[dict], list[dict]]:
-    """Freezing Salvo's Seals and extra projectiles as Repeats: a DPS factor on the main skill, and a note."""
+                         level: dict[str, float], makers: list[dict] | None = None,
+                         radii: tuple[float, float] = (0.0, 0.0)) -> tuple[list[dict], list[dict]]:
+    """Freezing Salvo's Seals and extra projectiles as Repeats: a DPS factor on the main skill, and a note. (MECHB83)
+    `makers` (Assumptions.salvo_makers) and `radii` (its primary / secondary area in metres) add its Repeats at Ice
+    Fragments (salvo_repeats, at will)."""
     if main is None or main.name != FREEZING_SALVO:
         return [], []
     label = "Freezing Salvo: Seals and extra projectiles as Repeats"
@@ -21022,6 +21025,16 @@ def freezing_salvo_model(main: Skill | None, stats: dict, texts: list[str],
     denominator = 1 - REPEAT_TIME * gain * t0 * per_seal
     seals = most if denominator <= 0 else min(most, gain * t0 * (1 + REPEAT_TIME * extra) / denominator)
     repeats = seals * per_seal + extra
+    fragment_how = "the extra Repeat per Ice Fragment: no Ice Fragment maker in the build (0)"
+    if makers:  # (MECHB83: at will, the fragments its makers leave in its area since its last use)
+        got = salvo_repeats({"gain": gain, "most": most, "per_seal": per_seal, "extra": extra, "t0": t0,
+                             "radius": radii[0], "radius2": radii[1], "makers": makers}, None)
+        repeats = got["repeats"]
+        fragment_how = (f"+{got['extra']:.2f} Repeats at Ice Fragments ({got['fragments']:.2f} in its {radii[0]:.2f} m "
+                        f"area a use, landing 0.1-3.5 m from the boss, uniform: MEDIUM-LOW; "
+                        f"{'; '.join(got['parts'])}; each arrow taken to hit the boss, MEDIUM); rows (arrows a use): "
+                        f"its {radii[1]:.2f} m secondary area {got['rows']['secondary']:.2f}, landing by area "
+                        f"{got['rows']['primary, landing by area']:.2f}, none {got['rows']['no Ice Fragments']:.2f}")
     factor = (1 + repeats) / (1 + REPEAT_TIME * repeats)
     return [with_hits_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), 1 + repeats,
                               1 / (1 + REPEAT_TIME * repeats))], [{
@@ -21031,10 +21044,178 @@ def freezing_salvo_model(main: Skill | None, stats: dict, texts: list[str],
         "basis": f"a Seal every {interval / max(1e-9, 1 + increased / 100):.3f} s ({interval:g} s"
                  + (f", {increased:+g}% Seal gain frequency" if increased else "") + f"), at most {most:g}; "
                  f"{speed:.2f} uses/s before the Repeats' 5% longer use each; Seals gained during a use (UNVERIFIED); "
-                 "the extra Repeat per Ice Fragment isn't counted (needs another skill's Ice Fragments)",
+                 + fragment_how,
         "play": "Fire Freezing Salvo as often as it can be used: each use breaks the Seals gained since the last one. "
                 f"Without the Seals (PoB): x1.000; with them: x{factor:.3f}",
         "confidence": "theory", "entry": "freezing-salvo-seals"}]
+
+
+# Freezing Salvo pressed beside the main skill, and its extra Repeat per Ice Fragment (MECHB83; the manager 30 Nov 15:09
+# from R74-10's correction; MECHB82's plan; two UNDERCOUNTS). freezing_salvo_model reads a MAIN Salvo only, so a Salvo in a
+# pressed side group scored PoB's one arrow a use: no Seals, no extra projectiles as Repeats. All four NINJA1 builds that
+# carry it (18e53aeff0, 1ab1dbd78d, 5eeea3110e, f25769f8f7; checked: all 305 decoded codes) hold it beside another main.
+# And neither counted the game's "For each time it Repeats normally, it will also Repeat an additional time targeting a
+# different Ice Fragment in its area of effect if able, Detonating those Ice Fragments immediately" (ActiveSkills
+# freezing_salvo; 0.3.0: "Now fires an additional arrow at each Ice Fragment near its target location").
+# - A side Salvo pressed at r uses a second (press_model's rate) breaks the Seals gained since its last use:
+#   min(maximum, gain / r), never fewer than at will (freezing_salvo_model's).
+# - The Ice Fragments in its area at a use come from the build's OWN makers (no maker: 0, said), each at its own rate:
+#   Escape Shot's fragments a use (its Ice Fragments set's ProjectileCount: 7, 11 at gem level 20) at its pressed rate;
+#   Fragments of the Past's volcano, 2 every 0.5 s for its duration + 2 more on the eruption, at its pressed rate;
+#   Ice-Tipped Arrows' 5 a group on each Empowered hit (Assumptions.ice_tipped's Empowered attacks a second x hit chance).
+#   Each lives its Detonation Time (2.5 s; Short Fuse's support_fast_forward_detonation_time_+%_final, Long Fuse's
+#   skill_detonation_time_+%, read on the maker's group; KeywordPopups DetonationTime: duration modifiers don't apply),
+#   so a use finds the fragments made in its area within min(that, the time since the last use): each is detonated
+#   once, by one use ("each Ice Fragment can only interact with a single Skill use during its lifetime"), never counted
+#   twice. A fragment Salvo detonates explodes then instead of after its timer: its own hit (one a group on the boss,
+#   R74-7) is not added or lost here, only moved earlier.
+# - The extra Repeats a use: min(its normal Repeats, the fragments in its area). Each is one more arrow, taken to hit the
+#   boss (it targets a fragment inside its area around the boss: MEDIUM, RESEARCH75 asked) and 5% longer use.
+# - Fragments in its area: they land 0.1-3.5 m from where they're made (ice_fragment_min / max_chunk_distance 1 / 35,
+#   R74-7: the 0.1 m unit UNVERIFIED) in a 66 degree cone along the shot; Salvo's area centred on the boss. An Empowered
+#   arrow's hit makes them at the boss, the volcano is taken as placed under it (MEDIUM); Escape Shot's arrow lands
+#   "around the location from which you escaped" (its description, PoB act_dex.lua EscapeShotPlayer; projectiles_fire_at_
+#   ground, uses_contact_position), so they're made where the player stood: the build's fight distance from the boss
+#   (PoB's enemyDistance), the cone thrown on toward the boss (leaping away from it: MEDIUM-LOW). Share inside radius
+#   R, uniform over the distance (MEDIUM-LOW): (R - 0.1) / 3.4 when made at the boss, else over the cone.
+#   Which radius is "its area of effect" is RESEARCH75's question: the headline takes PoB's primary AreaOfEffectRadius
+#   (1.2 m base, the fewer), a row the secondary (3.0 m base); a second row lands them uniformly over the area.
+# - Not counted (named in the note): Shred's fragments (they need a Frozen boss), Frozen Spite's (kills), the fragments
+#   other detonators (Cross Slash, Vruun's Aftermath, generic Detonators: R75-3, UNVERIFIED) take first.
+FRAGMENT_FUSE = 2.5  # s: base_skill_detonation_time 2500 on every Ice Fragments set (R74-7)
+FRAGMENT_LAND = (0.1, 3.5)  # m: ice_fragment_min_chunk_distance 1 / max 35 (R74-7; unit UNVERIFIED)
+FRAGMENT_CONE = 66.0  # degrees: ballistic_ice_chunk_cone_angle 660 (R74-7; unit UNVERIFIED)
+FRAGMENT_STEPS = (68, 22)  # the cone's grid for fragment_area_share (distance, angle)
+FRAGMENT_FUSE_FINAL = "support_fast_forward_detonation_time_+%_final"  # Short Fuse I -40, II -80 (PoB sup_str.lua)
+FRAGMENT_FUSE_INC = "skill_detonation_time_+%"  # Long Fuse I +50, II +70
+ESCAPE_SHOT = "Escape Shot"
+FRAGMENTS_OF_THE_PAST = "Fragments of the Past"
+# fragments a group where the set's ProjectileCount isn't read (base_number_of_projectiles: EscapeShotIceFragmentPlayer 7,
+# IceTippedArrowsIceFragmentPlayer 5, FragmentsOfThePastFragmentPlayer 2; PoB act_dex.lua / other.lua)
+SALVO_MAKER_EACH = {ESCAPE_SHOT: 7.0, ICE_TIPPED: 5.0, FRAGMENTS_OF_THE_PAST: 2.0}
+VOLCANO_EVERY = 0.5  # s: ice_volcano_fires_projectiles_every_x_ms 500 (R74-10)
+VOLCANO_ERUPTION = 2.0  # "Initial eruption Triggers Ice Fragments with 2 additional Projectiles"
+VOLCANO_DURATION = 8.0  # s: base_skill_effect_duration 8000, where the row has none
+SALVO_FRAGMENT_ENTRY = "model-mechb83-salvo-fragments"
+SALVO_UNCOUNTED = {"Shred": "its Ice Fragments need a Frozen boss", "Frozen Spite": "its need kills of Frozen enemies"}
+
+
+def salvo_seal_inputs(level: dict, texts: list[str]) -> tuple[float, float, float]:
+    """(Seals gained a second, the most, Repeats a Seal) for Freezing Salvo from its level stats and the build's Seal
+    lines, as freezing_salvo_model reads them; (0, 0, 0) without its interval."""
+    interval = number(level.get(SEAL_INTERVAL_STAT)) / 1000
+    if interval <= 0:
+        return 0.0, 0.0, 0.0
+    increased = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+                    for t in texts if (m := SEAL_FREQUENCY_LINE.match(t.strip())))
+    most = number(level.get(SEAL_MAX_STAT)) + sum(int(m.group(1)) for t in texts if (m := SEAL_MAX_LINE.match(t.strip())))
+    return max(0.0, 1 + increased / 100) / interval, most, number(level.get(SEAL_REPEATS_STAT)) or 1.0
+
+
+def fragment_fuse(support_stats: dict | None) -> float:
+    """An Ice Fragment's seconds before it Detonates: 2.5 s x Long Fuse's increase x Short Fuse's final (the maker's group)."""
+    stats = support_stats or {}
+    return FRAGMENT_FUSE * max(0.0, 1 + number(stats.get(FRAGMENT_FUSE_INC)) / 100) * max(
+        0.0, 1 + number(stats.get(FRAGMENT_FUSE_FINAL)) / 100)
+
+
+def fragment_area_share(radius: float, by_area: bool = False, offset: float = 0.0) -> float:
+    """The share of a fragment group landing within `radius` metres of the boss: they land 0.1-3.5 m from where they're
+    made, uniform over the distance (or, `by_area`, over the area), in a 66 degree cone (ballistic_ice_chunk_cone_angle
+    660, R74-7: unit UNVERIFIED) along its axis; the boss `offset` metres from where they're made, on that axis (0: made
+    at the boss; then the cone doesn't matter)."""
+    lo, hi = FRAGMENT_LAND
+    if offset <= 0:
+        if radius <= lo:
+            return 0.0
+        r = min(radius, hi)
+        return (r * r - lo * lo) / (hi * hi - lo * lo) if by_area else (r - lo) / (hi - lo)
+    half, inside, total = math.radians(FRAGMENT_CONE) / 2, 0.0, 0.0
+    for i in range(FRAGMENT_STEPS[0]):
+        d = lo + (hi - lo) * (i + 0.5) / FRAGMENT_STEPS[0]
+        weight = d if by_area else 1.0
+        for j in range(FRAGMENT_STEPS[1]):
+            angle = -half + 2 * half * (j + 0.5) / FRAGMENT_STEPS[1]
+            total += weight
+            if (offset - d * math.cos(angle)) ** 2 + (d * math.sin(angle)) ** 2 <= radius * radius:
+                inside += weight
+    return inside / total if total > 0 else 0.0
+
+
+def salvo_seals(gain: float, most: float, per_seal: float, extra: float, t0: float, period: float | None) -> float:
+    """Seals one Salvo use breaks: at will (period None) freezing_salvo_model's closed form; pressed every `period`
+    seconds, the Seals gained since the last use, never fewer than at will; at most `most`."""
+    denominator = 1 - REPEAT_TIME * gain * t0 * per_seal
+    at_will = most if denominator <= 0 else min(most, gain * t0 * (1 + REPEAT_TIME * extra) / denominator)
+    return at_will if period is None else min(most, max(at_will, gain * period))
+
+
+def salvo_repeats(salvo: dict, real: float | None, rates: dict | None = None) -> dict:
+    """One Freezing Salvo use (the comment above): `salvo` holds gain (Seals a second), most, per_seal, extra (extra
+    projectiles), t0 (PoB's 1 / Speed), radius / radius2 (metres: primary / secondary) and makers ([{name, each (fragments
+    a use), fuse (s), uses (a second, or None: read from `rates` by its group index), index, how}]); `real` its uses a
+    second (None: at will). {seals, normal, fragments (in its area at a use, the headline), extra (fragment Repeats),
+    repeats, hits, longer, period, rows: {reading: hits a use}, parts, there}."""
+    gain, most, per_seal = number(salvo.get("gain")), number(salvo.get("most")), number(salvo.get("per_seal")) or 1.0
+    extra, t0 = number(salvo.get("extra")), number(salvo.get("t0"))
+    period = 1 / real if real is not None and real > 0 else None
+    seals = salvo_seals(gain, most, per_seal, extra, t0, period)
+    normal = seals * per_seal + extra
+    between = period if period is not None else t0 * (1 + REPEAT_TIME * normal)
+    readings = {"primary": (number(salvo.get("radius")), False), "secondary": (number(salvo.get("radius2")), False),
+                "primary, landing by area": (number(salvo.get("radius")), True)}
+    there = {k: 0.0 for k in readings}
+    parts = []
+    for maker in salvo.get("makers") or []:
+        uses = maker.get("uses")
+        if uses is None:
+            uses = number((rates or {}).get(maker.get("index")))
+        uses = max(0.0, number(uses))
+        each, fuse = number(maker.get("each")), number(maker.get("fuse")) or FRAGMENT_FUSE
+        window = min(fuse, between)
+        for k, (radius, by_area) in readings.items():
+            there[k] += uses * each * fragment_area_share(radius, by_area, number(maker.get("offset"))) * window
+        offset = number(maker.get("offset"))
+        parts.append(f"{maker.get('name')}: {each:g} a use x {uses:.3g}/s ({maker.get('how') or 'its rate'}), each "
+                     f"lives {fuse:.2f} s, made " + (f"{offset:.2f} m from the boss" if offset > 0 else "at the boss"))
+    fragments = there["primary"]
+    fragment_repeats = min(normal, fragments)
+    repeats = normal + fragment_repeats
+    rows = {k: 1 + normal + min(normal, v) for k, v in there.items()}
+    rows["no Ice Fragments"] = 1 + normal
+    return {"seals": seals, "normal": normal, "fragments": fragments, "extra": fragment_repeats, "repeats": repeats,
+            "hits": 1 + repeats, "longer": 1 + REPEAT_TIME * repeats, "period": between, "rows": rows, "parts": parts,
+            "there": there}
+
+
+def salvo_side_use(real: float, salvo: dict, rates: dict) -> tuple[float, float, dict]:
+    """(hits a use, its use time over PoB's, note) for a Freezing Salvo pressed beside the main skill at `real` uses a
+    second (press_model: its Full DPS entry is PoB's one arrow a use)."""
+    got = salvo_repeats(salvo, real, rates)
+    radius, radius2 = number(salvo.get("radius")), number(salvo.get("radius2"))
+    rows = got["rows"]
+    makers = "; ".join(got["parts"]) or "no Ice Fragment maker in the build: 0"
+    skipped = [f"{n} ({why})" for n, why in SALVO_UNCOUNTED.items() if n in (salvo.get("present") or ())]
+    note = {
+        "label": f"{FREEZING_SALVO}: Seals, extra projectiles and Ice Fragments as Repeats, pressed*",
+        "value": f"{got['hits']:.2f} arrows a use, x{got['longer']:.2f} its use time",
+        "basis": (f"pressed {real:.3g}/s (one every {got['period']:.2f} s): {got['seals']:.2f} Seals (a Seal every "
+                  f"{1 / max(1e-9, number(salvo.get('gain'))):.3f} s, at most {number(salvo.get('most')):g}; Seals "
+                  f"gained during a use, UNVERIFIED) and {number(salvo.get('extra')):g} extra projectiles a use as "
+                  f"Repeats; + {got['extra']:.2f} Repeats at Ice Fragments in its area (at most one per normal Repeat): "
+                  f"{got['fragments']:.2f} there a use within its {radius:.2f} m area (fragments land 0.1-3.5 m from "
+                  f"the boss, uniform over the distance: MEDIUM-LOW; {makers})"
+                  + (f"; not counted: {', '.join(skipped)} (an undercount)" if skipped else "")
+                  + ". Each Repeat's arrow taken to hit the boss (MEDIUM); 5% longer use each (KeywordPopups Repeat). "
+                  f"PoB scores one arrow a use. Rows (arrows a use): its {radius2:.2f} m secondary area "
+                  f"{rows['secondary']:.2f}; landing uniform over the area {rows['primary, landing by area']:.2f}; no "
+                  f"Ice Fragments {rows['no Ice Fragments']:.2f}"),
+        "confidence": "MEDIUM-LOW", "entry": SALVO_FRAGMENT_ENTRY, "side_hits": got["hits"],
+        "play": (f"Press {FREEZING_SALVO} after its Seals build up"
+                 + (", right after your Ice Fragments land at the boss" if got["parts"] else "")
+                 + f": without it (PoB) 1 arrow a use; with the Seals {rows['no Ice Fragments']:.2f}"
+                 + (f"; with the Ice Fragments too {got['hits']:.2f}" if got["parts"] else ""))}
+    return got["hits"], got["longer"], note
 
 # Thorns Retaliation: the boss's melee share (MECHB19, for the Thorns model to come; MECH-D is paused, so the share is kept
 # here, read-only from RESEARCH #42, research/boss-life-and-hit-kinds.md). KeywordPopups Thorns: Thorns Retaliates only
@@ -22429,6 +22610,11 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                                                        boss).items():
         orb_rates[index] = (presses, bolts)
         notes.append(orb_note)
+    # (MECHB83) every group's uses a second, for a side Freezing Salvo's Ice Fragment makers (salvo_side_use): a pressed
+    # group at its press rate, the main skill at PoB's Speed
+    reals = {rate["index"]: (number(rate.get("speed")) if rate["index"] == main_index else press_group_rate(
+        rate, (paced or {}).get(rate["index"]), (caps or {}).get(rate["index"]), press_choice(rate, choices))[0])
+        for rate in rates if rate["index"] in pressed or rate["index"] == main_index}
     for rate in rates:
         if rate["index"] not in pressed or rate["index"] == main_index:
             continue
@@ -22441,10 +22627,16 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             real, how, confidence = orb_rates[rate["index"]][0], "once each Orb's life (orb_cycle)", "MEDIUM"
         if cap is not None and cap.moving > 0:
             busy += real * cap.moving  # (no skill is used while walking between its uses)
-        action = press_action(rate)
+        # (MECHB83) a side Freezing Salvo: its Seals, extra projectiles and Ice Fragments as Repeats at this press rate,
+        # each an arrow and 5% longer use (salvo_side_use; Assumptions.salvo_inputs put them on its row)
+        hits, longer = 1.0, 1.0
+        if rate.get("salvo") and real > 0:
+            hits, longer, salvo_note = salvo_side_use(real, rate["salvo"], reals)
+            notes.append(salvo_note)
+        action = press_action(rate) * longer
         busy += real * action
         # (MECHB28: a side Orb of Storms' damage is its bolts, orb_cycle: PoB's entry is one bolt per cast)
-        ratio = (orb_rates[rate["index"]][1] if rate["index"] in orb_rates else real) / speed
+        ratio = (orb_rates[rate["index"]][1] if rate["index"] in orb_rates else real * hits) / speed
         scales[rate["name"]] = scales.get(rate["name"], 1.0) * ratio
         users.append(rate["name"])
         ratios[rate["name"]] = ratio

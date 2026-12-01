@@ -2520,6 +2520,7 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
     conversion on the Empowered share, and one Ice Fragment hit per Empowered hit (PoB's own fragment hit, read with
     useRates on the gem's fragment skill)."""
     ita = empower_skill(build, models.ICE_TIPPED)
+    build.ice_tipped_hits = None  # (MECHB83: (Empowered hits a second, its group), Assumptions.salvo_makers reads it)
     main_index = (build.main_group() or {}).get("index")
     group = next((g for g in build.groups() if ((g["index"] == ita.get("group")) if ita is not None else (
         g.get("enabled") is not False and g["index"] != main_index
@@ -2573,6 +2574,7 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
                                     f"main attack ({lost:,.1f} DPS; the Cold conversion's change not weighed: MEDIUM)"),
                           "confidence": "MEDIUM", "play": "Ice-Tipped Arrows costs more than it gives here: not pressed",
                           **({"entry_cut": cut} if cut else {})}]
+    build.ice_tipped_hits = (empowered * hit, group["index"])  # (MECHB83: each Empowered hit makes a group of 5)
     mods = [models.raw_mod("DPS", "MORE", (time - 1) * 100, skill=main.name),
             models.line("1% of Physical Damage Converted to Cold Damage", convert * share, skill=main.name)]
     note = {"label": "Ice-Tipped Arrows: Empowered attacks convert to Cold and Trigger Ice Fragments*",
@@ -6668,9 +6670,10 @@ class Assumptions:
         if main is not None and main.name == models.FREEZING_SALVO:  # (MECH-B, MECHB18: its Seals and extra projectiles)
             raw = build.call("activeSkills", levelStats=[models.FREEZING_SALVO])["skills"]
             level = next((s.get("levelStats") or {} for s in raw if s["name"] == models.FREEZING_SALVO and s.get("levelStats")), {})
+            salvo_makers, salvo_radii = self.salvo_main_makers(main)  # (MECHB83: its Repeats at Ice Fragments)
             salvo_mods, salvo_notes = models.freezing_salvo_model(
                 main, {**stats, **build.call("stats", fields=["Speed", "ProjectileCount"])},
-                [e["text"] for e in source_lines], level)
+                [e["text"] for e in source_lines], level, salvo_makers, salvo_radii)
             hand_mods, hand_notes = hand_mods + salvo_mods, hand_notes + salvo_notes
             hit_cut(build, salvo_mods, main.name)  # (MECHB54: its hits a use, models.with_hits_per_use)
         mirage_mods, mirage_notes, mirage_groups = models.mirage_model(
@@ -7529,6 +7532,7 @@ class Assumptions:
         walk = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}  # (MECHB72: the boss walking off an Orb)
         if near and any(r.get("name") == models.ORB_OF_STORMS for r in rates if r["index"] in pressed and r["index"] != main):
             near = self.orb_stand(rates, main)  # (MECHB44: the user's in-game test: only while you stand in its radius)
+        self.salvo_inputs(rates, main, pressed)  # (MECHB83: a pressed side Freezing Salvo's Seals and Ice Fragments)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk)
         side = {g["index"] for g in groups["groups"] if g["index"] in pressed and g["index"] != main
@@ -14358,6 +14362,122 @@ class Assumptions:
                 number(build.objective.entry_scales.get(models.SPARK, 1.0)) * hits)
         return [{**note, "label": f"{note['label']} (side group {group.get('label') or group['index']})",
                  "side_hits": hits} for note in notes]
+
+    def salvo_makers(self, reals: dict[int, float] | None = None) -> list[dict]:
+        """(MECHB83; models.salvo_repeats) The build's Ice Fragment makers for Freezing Salvo's extra Repeats: [{name,
+        index, uses (a second; None: press_model reads `reals` by the group), each (fragments a use), fuse (s), how}].
+        Escape Shot (its Ice Fragments set's ProjectileCount) and Fragments of the Past (2 a trigger every 0.5 s for its
+        duration + the eruption's 2) in an enabled group, at `reals`' rate when given (the main skill's or a press's),
+        else none; Ice-Tipped Arrows' Empowered hits a second (Assumptions.ice_tipped's, a round behind), 5 a hit. Each
+        maker's fuse from its group's Short / Long Fuse (models.fragment_fuse). No maker: []."""
+        build = self.build
+        groups = [g for g in build.groups() if g.get("enabled", True)]
+        wanted = {models.ESCAPE_SHOT, models.FRAGMENTS_OF_THE_PAST}
+        here = [g for g in groups if any(x["name"] in wanted and not x.get("support") for x in g.get("gems") or [])
+                or any(x["name"] in wanted for x in g.get("skills") or [])]
+        ita = getattr(build, "ice_tipped_hits", None)
+        if not here and not ita:
+            return []
+        off = pob_disabled(build)
+        raw = build.call("activeSkills", supportStats=[models.FRAGMENT_FUSE_FINAL, models.FRAGMENT_FUSE_INC])["skills"]
+
+        def fuse(index: int) -> float:
+            row = next((s for s in raw if s.get("group") == index and s["name"] == models.ICE_TIPPED_FRAGMENT),
+                       next((s for s in raw if s.get("group") == index), None))
+            return models.fragment_fuse((row or {}).get("supportStats"))
+
+        def each(group: dict, default: float) -> float:
+            n = next((n for n, x in enumerate(group.get("skills") or [], 1) if x["name"] == models.ICE_TIPPED_FRAGMENT), 0)
+            if not n:
+                return default
+            sets = build.call("setRates", index=group["index"], active=n).get("sets") or []
+            return max((number(s.get("ProjectileCount")) for s in sets), default=0.0) or default
+
+        # (Escape Shot's arrow lands where the player leapt from: the build's fight distance from the boss, PoB's
+        # enemyDistance in tenths of a metre; none set: at the boss)
+        apart = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 if here else 0.0
+        makers = []
+        for group in here:
+            names = {x["name"] for x in group.get("skills") or []} | {x["name"] for x in group.get("gems") or []}
+            name = models.ESCAPE_SHOT if models.ESCAPE_SHOT in names else models.FRAGMENTS_OF_THE_PAST
+            if (group["index"], name) in off:
+                continue
+            uses = None if reals is None else number(reals.get(group["index"]))
+            fuse_s = fuse(group["index"])
+            if name == models.ESCAPE_SHOT:
+                count = each(group, models.SALVO_MAKER_EACH[name])
+                makers.append({"name": name, "index": group["index"], "uses": uses, "each": count, "fuse": fuse_s,
+                               "offset": apart, "how": "its uses a second; its arrow lands where you leapt from"})
+            else:
+                row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]), {})
+                duration = number(row.get("duration")) or models.VOLCANO_DURATION
+                count = each(group, models.SALVO_MAKER_EACH[name])
+                makers.append({"name": name, "index": group["index"], "uses": uses,
+                               "each": count * duration / models.VOLCANO_EVERY + models.VOLCANO_ERUPTION, "fuse": fuse_s,
+                               "how": f"volcanoes a second; {count:g} every {models.VOLCANO_EVERY:g} s for its "
+                                      f"{duration:.2f} s + {models.VOLCANO_ERUPTION:g} on the eruption"})
+        if ita and number(ita[0]) > 0:
+            group = next((g for g in groups if g["index"] == ita[1]), {})
+            makers.append({"name": models.ICE_TIPPED, "index": ita[1], "uses": number(ita[0]),
+                           "each": each(group, models.SALVO_MAKER_EACH[models.ICE_TIPPED]) if group else
+                           models.SALVO_MAKER_EACH[models.ICE_TIPPED], "fuse": fuse(ita[1]),
+                           "how": "Empowered hits a second (Ice-Tipped Arrows' cycle)"})
+        return makers
+
+    def salvo_inputs(self, rates: list[dict], main: int | None, pressed: set[int]) -> None:
+        """(MECHB83; models.salvo_side_use) Puts a pressed side Freezing Salvo's Seal and Ice Fragment inputs on its
+        useRates row (row["salvo"]) for press_model: its level's Seal stats and the build's Seal lines (as
+        freezing_salvo_model reads them), its group's ProjectileCount and area radii (setRates), PoB's 1 / Speed, and
+        the build's makers (salvo_makers; their rates press_model's own)."""
+        build = self.build
+        rows = [r for r in rates if r["index"] in pressed and r["index"] != main and not r.get("triggered")
+                and r.get("name") == models.FREEZING_SALVO and number(r.get("speed")) > 0]
+        for r in rates:
+            r.pop("salvo", None)
+        if not rows:
+            return
+        texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        raw = build.call("activeSkills", levelStats=[models.FREEZING_SALVO])["skills"]
+        by_group = {g["index"]: g for g in build.groups()}
+        makers = self.salvo_makers()
+        present = {x["name"] for g in by_group.values() if g.get("enabled", True) for x in g.get("gems") or []}
+        for row in rows:
+            level = next((s.get("levelStats") or {} for s in raw if s["name"] == models.FREEZING_SALVO
+                          and s.get("group") == row["index"] and s.get("levelStats")), {})
+            gain, most, per_seal = models.salvo_seal_inputs(level, texts)
+            if gain <= 0:
+                continue
+            position = next((n for n, x in enumerate((by_group.get(row["index"]) or {}).get("skills") or [], 1)
+                             if x["name"] == models.FREEZING_SALVO), 1)
+            sets = build.call("setRates", index=row["index"], active=position).get("sets") or []
+            got = next((s for s in sets if s.get("label") == models.FREEZING_SALVO), sets[0] if sets else {})
+            row["salvo"] = {"gain": gain, "most": most, "per_seal": per_seal,
+                            "extra": max(0.0, number(got.get("ProjectileCount")) - 1), "t0": 1 / number(row["speed"]),
+                            "radius": number(got.get("AreaOfEffectRadius")) / 10,
+                            "radius2": number(got.get("AreaOfEffectRadiusSecondary")) / 10,
+                            "makers": [m for m in makers if m["index"] != row["index"]], "present": present}
+
+    def salvo_main_makers(self, main: models.Skill) -> tuple[list[dict], tuple[float, float]]:
+        """(MECHB83) A MAIN Freezing Salvo's Ice Fragment makers (salvo_makers) at their uses a second (a pressed group's
+        PoB rate x its press scale, as models._skill_rate; a group not pressed: 0) and its area radii (setRates)."""
+        build = self.build
+        makers = self.salvo_makers({})
+        if not makers:
+            return [], (0.0, 0.0)
+        press = getattr(build.objective, "press_scales", None) or {}
+        indices = sorted({m["index"] for m in makers if m["name"] != models.ICE_TIPPED})
+        rows = {r["index"]: r for r in build.call("useRates", indices=indices)["rates"]} if indices else {}
+        for m in makers:
+            if m["name"] == models.ICE_TIPPED:
+                continue
+            row = rows.get(m["index"]) or {}
+            m["uses"] = number(row.get("speed")) * number(press.get(row.get("name"), 0.0))
+            m["how"] = f"{m['how']}, pressed (its press share)"
+        position = next((n for g in build.groups() if g["index"] == main.group
+                         for n, x in enumerate(g.get("skills") or [], 1) if x["name"] == models.FREEZING_SALVO), 1)
+        sets = build.call("setRates", index=main.group, active=position).get("sets") or [] if main.group else []
+        got = next((s for s in sets if s.get("label") == models.FREEZING_SALVO), sets[0] if sets else {})
+        return makers, (number(got.get("AreaOfEffectRadius")) / 10, number(got.get("AreaOfEffectRadiusSecondary")) / 10)
 
     def side_delayed_landing(self, main: models.Skill | None, stats: dict) -> list[dict]:
         """(MECHB70; models.DELAYED_LANDING) A Full DPS group other than the main skill's holding Comet / Siege Cascade:
