@@ -36631,3 +36631,197 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                         f"{rate:.3f} deaths/s"
                         + ("" if len(presets) == 1 else " (the worst case: the real preset with the most deaths)"))
     return max(best, 0.0), best_how
+
+
+# Grim Pillars' spears: how many of a cast's eruptions and explosions reach the boss (MECHB89; GEM58's question, the
+# manager 1 Dec 14:28: "how many of a cast's 8 explode on the boss, and who breaks them"; PoB scores ONE Pillars hit and
+# ONE Explosion a cast). The game (26650308): ActiveSkills grim_pillars "Spend Runic Ward to cause damaging Ice-Crystal
+# spears to erupt from the ground around you. These spears can be destroyed for an explosion of Cold damage";
+# GrimPillarsPlayer: grim_pillars_number_of_pillars_to_create 8 (quality +0.1 each), active_skill_base_area_of_effect_
+# radius 40 (the spears' 4 m field round you), secondary 12 (each spear's 1.2 m eruption), base_skill_effect_duration
+# 10000, base_number_of_grim_pillars_allowed 20, hazard_damage_+%_final_for_first_500_ms_when_not_killed_by_self -80;
+# frost_wall_maximum_life 9,536 and frost_wall_damage_taken_+%_final_from_enemies +832 at gem 20 (a 1,023 enemy hit
+# breaks one); GrimPillarsExplodePlayer: radius 20 (a 2 m explosion), is_ice_crystal_explosion. KeywordPopups
+# IceCrystals: Freeze consumers shatter them.
+# - Where the spears stand: spread evenly over the 4 m field round the caster (LOW-MEDIUM: "around you", a Nova; the
+#   layout not in the files): round you, or round a Spell Totem dropped on the boss (R26-43's guides: "drop the totems
+#   directly on what you want to kill"; a main with a Totem Limit), both radii scaled by PoB's AreaOfEffectMod (sqrt), you at the conditions resolver's distance from the
+#   boss (MINION_STANDOFF 3 m where none is set). An eruption or explosion reaches the boss when its spear stands within
+#   its radius + the boss's hit radius (bosses.hit_radius) of it.
+# - Who breaks them: (1) the BOSS: its areas are aimed at you (THE USER's rule, 1 Dec), i.e. at the spears' field; each
+#   preset skill covers the share of the field its own shape covers (boss_skill_areas.json, R80-8; models.area_catch over
+#   the field), single-target and projectile rows hit you, not a spear (a projectile crossing a spear: not read, the lower
+#   reading); every covering boss hit breaks the spear (a pinnacle hit is far above 1,023 at gem 20: MEDIUM); the 80%
+#   less of a spear the boss breaks in its first 0.5 s is hazard_early_model's (MECHB2 / MECHB36, R26-43), not taken
+#   again here (the early share of the boss's breaks is said in the note); (2) the BUILD's breakers (Frozen Locus' list:
+#   Freeze consumers, ICE_BREAKERS, Vruun's Aftermath Warcries; Assumptions.locus_breaks) hit at the boss, so each use
+#   breaks one spear standing near the boss (the lower reading, as R49-4's one segment), whose explosion reaches it.
+# - Steady state: 8 spears a cast, each standing until broken or its duration, at most the Limit (the oldest replaced);
+#   a spear's breaks taken as random in time.
+# - A spear never broken: whether it explodes at expiry is UNVERIFIED (R26-43: no source); not counted (the lower side).
+# Factor on the scored set: explosions (or eruptions) reaching the boss a second over PoB's one a cast. Rows: no boss
+# breaks (only the build's breakers), standing at the boss. MEDIUM-LOW.
+GRIM_PILLARS = "Grim Pillars"
+GRIM_PILLARS_ENTRY = "model-mechb89-grim-pillars-spears"
+GRIM_PILLARS_MADE = 8.0  # (grim_pillars_number_of_pillars_to_create; the quality's extra read by the caller)
+GRIM_PILLARS_FIELD, GRIM_PILLARS_ERUPT, GRIM_PILLARS_BLAST = 4.0, 1.2, 2.0  # metres (radii 40 / 12 / 20)
+GRIM_PILLARS_EARLY = 0.5  # s (hazard_damage_+%_final_for_first_500_ms_..._self: hazard_early_model applies its -80)
+
+
+def disc_overlap(a: float, b: float, d: float) -> float:
+    """The area shared by discs of radii `a` and `b` whose centres are `d` apart."""
+    if a <= 0 or b <= 0:
+        return 0.0
+    if d >= a + b:
+        return 0.0
+    if d <= abs(a - b):
+        return math.pi * min(a, b) ** 2
+    x = (d * d + a * a - b * b) / (2 * d * a)
+    y = (d * d + b * b - a * a) / (2 * d * b)
+    return (a * a * math.acos(max(-1.0, min(1.0, x))) + b * b * math.acos(max(-1.0, min(1.0, y)))
+            - 0.5 * math.sqrt(max(0.0, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b))))
+
+
+def _field_cover(area: dict, apart: float, field: float, at_boss: bool) -> float:
+    """The share of a spear field of radius `field` a boss area (aimed at you, `apart` m from the boss) covers: the field
+    round you, or round the boss (`at_boss`: a Spell Totem's)."""
+    if not at_boss:
+        return area_catch(area, True, apart, 0.0, field)
+    shape, size, inner = area.get("shape"), number(area.get("size_m")), number(area.get("width_m"))
+    sq = math.pi * field * field
+    if shape == "circle":
+        return disc_overlap(field, size, apart) / sq
+    if shape == "ring":
+        return max(0.0, disc_overlap(field, size, apart) - disc_overlap(field, inner, apart)) / sq
+    if shape == "cone":
+        return min(number(area.get("arc_deg")), 360.0) / 360 * min(1.0, (size / field) ** 2)
+    if shape == "rectangle":
+        return 0.5 * _strip_share(inner / 2, field) * min(1.0, size / field)
+    return 0.0
+
+
+def _pillar_boss_breaks(preset: str, apart: float, field: float, reach: float, at_boss: bool = False
+                        ) -> tuple[float, float, str]:
+    """(a spear's breaks a second per boss use a second, the share of those spears' explosions reaching the boss, how)
+    from `preset`'s skills (see GRIM_PILLARS' note): each use's share of the field its shape covers; the field round
+    you, or round the boss (`at_boss`)."""
+    rows = boss_hits.skill_hits(preset)
+    areas = boss_skill_areas(preset)
+    if not rows:
+        return 0.0, 0.0, "no skill list"
+    centre = 0.0 if at_boss else apart  # (the field's centre from the boss)
+    whole = disc_overlap(field, reach, centre) / (math.pi * field * field)
+    covers = {}
+    for r in rows:
+        area = areas.get(r["id"]) or {}
+        if area.get("kind") != "area":
+            continue
+        cover = _field_cover(area, apart, field, at_boss)
+        if area.get("shape") == "circle" and not at_boss:
+            inner = min(number(area.get("size_m")), field)
+            near = disc_overlap(inner, reach, apart) / (math.pi * inner * inner) if inner > 0 else 0.0
+        else:
+            near = whole
+        covers[r["id"]] = (cover, near)
+    mean = sum(c for c, _ in covers.values()) / len(covers) if covers else 0.0
+    cover_sum, near_sum = 0.0, 0.0
+    for r in rows:
+        kind = (areas.get(r["id"]) or {}).get("kind")
+        if kind in ("melee_strike", "projectile"):
+            continue
+        cover, near = covers.get(r["id"], (mean, whole))
+        cover_sum += cover
+        near_sum += cover * near
+    share = cover_sum / len(rows)
+    return share, (near_sum / cover_sum if cover_sum > 0 else whole), (
+        f"{preset}: {share:.3f} of the field covered a use on average (each skill's own area, R80-8; single-target and "
+        "projectile skills hit you)")
+
+
+def pillar_explosions(made: float, seconds: float, limit: float, boss_hazard: float, boss_near: float,
+                      breakers: float, near: float) -> tuple[float, float, float, float]:
+    """(explosions reaching the boss a second, spears standing, the boss's breaks a second, the share of those in a
+    spear's first 0.5 s) for `made` spears a second
+    lasting `seconds` (at most `limit`), a spear broken by the boss at `boss_hazard` a second (`boss_near` of those
+    reaching the boss), the build's `breakers` uses a second each breaking one spear near the boss (the share `near` of
+    the field) (see GRIM_PILLARS' note)."""
+    if made <= 0:
+        return 0.0, 0.0, 0.0, 0.0
+    standing = min(limit, made * seconds)
+    own = 0.0
+    for _ in range(40):
+        own = breakers * min(1.0, standing * near)
+        hazard = boss_hazard + (own / standing if standing > 0 else 0.0)
+        life = (1 - math.exp(-hazard * seconds)) / hazard if hazard > 0 else seconds
+        standing = max(min(limit, made * life), 1e-9)
+    hazard = boss_hazard + own / standing
+    early = ((1 - math.exp(-hazard * GRIM_PILLARS_EARLY)) / (1 - math.exp(-hazard * seconds))
+             if hazard > 0 else 0.0)
+    boss_breaks = standing * boss_hazard
+    return boss_breaks * boss_near + own, standing, boss_breaks, early
+
+
+def grim_pillars_model(main: Skill | None, scored: str | None, sets: list[dict], speed: float, boss: str | None,
+                       slow: float, player: float | None, radius: float, area_mod: float, breakers: float,
+                       breakers_how: str, limit: float, seconds: float, made: float = GRIM_PILLARS_MADE,
+                       forbidden: set[str] = frozenset(), at_boss: bool = False) -> tuple[list[dict], list[dict]]:
+    """A main Grim Pillars' eruptions and explosions on the boss a second over PoB's one a cast (see GRIM_PILLARS' note).
+    `speed` PoB's casts a second; `boss` the preset; `slow` the boss's action time over its unslowed cadence; `player`
+    your distance from the boss (m, None: not read); `radius` the boss's hit radius; `area_mod` PoB's AreaOfEffectMod;
+    `breakers` the build's spear-breaking uses a second; `limit` / `seconds` the spears' Limit and duration;
+    `at_boss`: the spears stand round a Spell Totem dropped on the boss."""
+    if main is None or main.name != GRIM_PILLARS or GRIM_PILLARS_ENTRY in forbidden or scored not in (
+            "Pillars", "Explosion"):
+        return [], []
+    dps = set_dps_unscaled(sets)
+    if dps.get(scored, 0.0) <= 0 or speed <= 0:
+        return [], []
+    grow = math.sqrt(max(number(area_mod), 0.0) or 1.0)
+    field, erupt, blast = GRIM_PILLARS_FIELD * grow, GRIM_PILLARS_ERUPT * grow, GRIM_PILLARS_BLAST * grow
+    if player is not None and number(player) > 0:
+        apart, apart_how = number(player), f"you {number(player):g} m from the boss"
+    else:
+        apart, apart_how = MINION_STANDOFF / 10, f"you {MINION_STANDOFF / 10:g} m from the boss (MINION_STANDOFF, LOW)"
+    sq = math.pi * field * field
+    centre = 0.0 if at_boss else apart
+    where = "round your Spell Totem on the boss" if at_boss else "round you"
+    if scored == "Pillars":
+        on = made * disc_overlap(field, erupt + radius, centre) / sq
+        factor = max(on, AILMENT_FLOOR)
+        at = made * disc_overlap(field, erupt + radius, radius) / sq
+        basis = (f"PoB scores one Pillars hit a cast. The game makes {made:g} spears spread over the {field:.1f} m field "
+                 f"{where} ({apart_how}); those within {erupt:.1f} m + the boss's {radius:g} m of it hit it: {on:.2f} a "
+                 f"cast. Row: standing at the boss {at:.2f}")
+        label = f"{GRIM_PILLARS}: the spears' eruptions that reach the boss*"
+    else:
+        presets = [boss] if boss_hits.skill_hits(boss) else [n for n in bosses.REAL if boss_hits.skill_hits(n)]
+        near = disc_overlap(field, blast + radius, centre) / sq
+        best = None
+        for preset in presets:
+            share, boss_near, how = _pillar_boss_breaks(preset, apart, field, blast + radius, at_boss)
+            every = bosses.USE_EVERY.get(preset, bosses.USE_EVERY[bosses.DEFAULT]) * max(number(slow), 1.0)
+            rate, standing, broke, early = pillar_explosions(made * speed, seconds, limit, share / every, boss_near,
+                                                             breakers, near)
+            if best is None or rate < best[0]:  # (the worst case: the preset with the fewest explosions)
+                best = (rate, standing, broke, how, every, boss_near, early)
+        rate, standing, broke, how, every, boss_near, early = best
+        own_only = pillar_explosions(made * speed, seconds, limit, 0.0, 0.0, breakers, near)[0]
+        factor = max(rate / speed, AILMENT_FLOOR)
+        basis = (f"PoB scores one Explosion a cast ({speed:.2f} a second). The game: {made:g} spears a cast over the "
+                 f"{field:.1f} m field {where} ({apart_how}), up to {limit:g} standing for {seconds:g} s; a spear "
+                 f"explodes when destroyed ('These spears can be destroyed for an explosion'; one never broken "
+                 f"exploding at expiry: UNVERIFIED, R26-43, not counted). The boss's areas are aimed at you (THE USER's rule): one use every "
+                 f"{every:.2f} s; {how}; they break {broke:.2f} spears a second, {boss_near:.0%} of them within "
+                 f"{blast:.1f} m + the boss's {radius:g} m of it ({early:.0%} of them in a spear's first 0.5 s: "
+                 f"hazard_early_model's 80% less, not taken again here). The "
+                 f"build's breakers ({breakers_how}) break one spear near the boss a use. {standing:.1f} spears "
+                 f"standing; {rate:.2f} explosions on the boss a second. Rows: only the build's breakers "
+                 f"{own_only:.2f} a second (x{max(own_only / speed, AILMENT_FLOOR):.3f})")
+        label = f"{GRIM_PILLARS}: explosions only when a spear is destroyed*"
+    mods = [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
+    return mods, [{
+        "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": GRIM_PILLARS_ENTRY,
+        "basis": basis + ". Not read: a projectile crossing a spear; the boss walking onto spears; the spears' exact "
+                         "layout (spread evenly: LOW-MEDIUM)",
+        "play": (f"Cast {GRIM_PILLARS} close to the boss so the spears stand within reach of their explosion; the "
+                 "boss's own slams at you break them, and a Freeze consumer or crystal-breaking skill breaks the rest.")}]

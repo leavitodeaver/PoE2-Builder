@@ -6983,6 +6983,10 @@ class Assumptions:
                 f"{breaks_how}; {boss_how}", forbidden, fl_limit, fl_seconds)
             hand_mods, hand_notes = hand_mods + fl_mods, hand_notes + fl_notes
             hit_cut(build, fl_mods, main.name)  # (GEM33: its explosions a second)
+        if main is not None and group and main.name == models.GRIM_PILLARS:  # (MECHB89, GEM58: spears on the boss)
+            gp_mods, gp_notes = self.grim_pillars(group, main, stats, forbidden)
+            hand_mods, hand_notes = hand_mods + gp_mods, hand_notes + gp_notes
+            hit_cut(build, gp_mods, main.name)  # (its eruptions / explosions a second)
         if main is not None and group and main.name == models.MAGNETIC_SALVO:  # (GEM20: explosions need lingering arrows)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             arrows, row_arrows, arrows_how, feeder = self.lingering_arrows(group["index"])
@@ -14275,6 +14279,40 @@ class Assumptions:
             parts.append(f"{row.get('name')} {uses:.2f} uses/s ({why})")
         return total, ("; ".join(parts) if parts else "no Freeze consumer, crystal-destroying skill or Vruun's "
                        "Aftermath Warcry in the build")
+
+    def grim_pillars(self, group: dict, main: models.Skill, stats: dict, forbidden: set[str]
+                     ) -> tuple[list[dict], list[dict]]:
+        """(MECHB89, models.grim_pillars_model) a main Grim Pillars' eruptions / explosions on the boss: its sets, PoB's
+        casts a second, the boss preset and its Slow (enemySkillTime), your distance (getConfig's enemyDistance), the
+        boss's hit radius, the area modifier, the build's breakers (locus_breaks), the spears' Limit / duration and count
+        (grim_pillars_number_of_pillars_to_create at its level, quality included where PoB gives it; else 8)."""
+        from builder.search import bosses
+        build = self.build
+        sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+        breaks, breaks_how = self.locus_breaks(group["index"], main.name)
+        name = bosses.of(stats).name
+        every = number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
+        slow = max(1.0, every / bosses.defence_hit_every(name)) if every > 0 else 1.0
+        config = build.call("getConfig") or {}
+        config = config.get("input", config) if isinstance(config, dict) else {}
+        player = number(config.get("enemyDistance")) / 10 or None
+        limit, seconds = self.limit_and_duration(group, 20.0, 10.0)
+        rows = [x for x in build.call("activeSkills", levelStats=[models.GRIM_PILLARS],
+                                      supportStats=list(conditions_mod.NOVA_TARGET_STATS))["skills"]
+                if x["name"] == models.GRIM_PILLARS and not x.get("disabled")]
+        got = next((x for x in rows if x.get("group") == group["index"]), rows[0] if rows else {})
+        made = (number((got.get("levelStats") or {}).get("grim_pillars_number_of_pillars_to_create"))
+                or models.GRIM_PILLARS_MADE)
+        # (where the Nova lands, as conditions.nova_reach reads it: a totem, trap, mine or minion uses it at the boss,
+        # or a support casts it at the target; else round you)
+        from builder.search.context import skill_types_of
+        types = set(skill_types_of(build.ctx, models.GRIM_PILLARS))
+        support = got.get("supportStats") or {}
+        at_boss = bool(got.get("byTotem")) or bool(types & conditions_mod.NOVA_ELSEWHERE_TYPES) or any(
+            number(support.get(s)) for s in conditions_mod.NOVA_TARGET_STATS)
+        return models.grim_pillars_model(main, main.stat_set, sets, number(stats.get("Speed")), name, slow, player,
+                                         bosses.hit_radius(stats)[0], number(stats.get("AreaOfEffectMod")) or 1.0,
+                                         breaks, breaks_how, limit or 20.0, seconds or 10.0, made, forbidden, at_boss)
 
     def boss_hit_rate(self) -> tuple[float, str]:
         """(the boss's damaging uses a second, how) for a skill the boss's hits break (GEM20: Frozen Locus, Shield Wall):
