@@ -3712,6 +3712,9 @@ class CurseUse:
     # `share` stays the casts' view (Doom Blast's expiries, Hexblast's detonations, triggered rates read share /
     # duration); the curse's effect on the boss reads on_boss
     stay: float = 1.0
+    # (RAMP2, fight_ramp.curse_fight) the real fight's length where a cast by hand's first cast is charged within it
+    # (curse_model: its cast time over the fight, not its steady share); 0: steady
+    fight: float = 0.0
 
     @property
     def on_boss(self) -> float:
@@ -3947,6 +3950,8 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
             if use.hexblast:
                 basis += HEXBLAST_CURSE_NOTE.format(every, took, use.delay, use.duration, 1 - use.duration / 2 / every)
             lost = min(1.0, took / every)
+            if 0 < use.fight < every:  # (RAMP2: one cast in a fight shorter than its cycle: its time out of the fight)
+                lost = min(1.0, took / use.fight)
             mods.append(line("1% more Attack and Cast Speed", -100 * lost, skill=main.name))
             basis += f"; casting it ({took:.2f} s every {every:.3g} s) takes {lost:.0%} of {main.name}'s time"
         note = {"label": f"{use.name}: share of the fight on the boss", "value": round(use.on_boss, 2),

@@ -321,3 +321,25 @@ def test_main_uses_scale_sets_a_whole_scale(monkeypatch):
     # applied again: its own scale isn't read back in (popped first)
     fr.main_uses_scale(b)
     assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx(4.8 / 5.3, rel=1e-4)
+
+
+# ---- family 7 (RAMP2): curses over the real fight ----
+def test_curse_fight_hand_cast_triggered_aura_and_on_hit():
+    from builder.search.models import CurseUse
+    gems = {"Vulnerability": {"castTime": 0.5}}
+    hand = CurseUse("Vulnerability", 1.0, "cast by hand every 7.4 s", True, 7.4, delay=1.0)
+    aura = CurseUse("Despair", 1.0, "an Aura (Blasphemy) on enemies within ...")
+    trig = CurseUse("Enfeeble", 1.0, "triggered by Cast on Critical 0.500 times/s (its Energy), 7.4 s each", duration=7.4,
+                    delay=0.5)
+    onhit = CurseUse("Despair", 1.0, "'Curse Enemies with Despair on Hit': up while the main skill hits", delay=0.5)
+    got = fr.curse_fight([hand, aura, trig, onhit], 3.0, gems, {"Enfeeble": 0.5}, hits=4.0)
+    assert got[0].share == pytest.approx((3.0 - 1.5) / 3.0) and got[0].fight == 3.0
+    assert got[1].share == 1.0  # (the aura: up from the first moment)
+    assert got[2].share == pytest.approx((3.0 - 2.5) / 3.0)  # (the first trigger after 2 s + 0.5 s)
+    assert got[3].share == pytest.approx((3.0 - 0.75) / 3.0)
+    # a long fight: near steady; the first cast's 1.5 s only
+    assert fr.curse_fight([hand], 100.0, gems)[0].share == pytest.approx(98.5 / 100.0)
+    # a fight shorter than the cast and delay: never on
+    never = fr.curse_fight([hand], 1.0, gems)[0]
+    assert never.share == 0.0 and not never.by_hand  # (not cast: no time charged)
+    assert fr.curse_fight([hand], 0.0, gems)[0] is hand  # (no fight read: unchanged)

@@ -902,3 +902,70 @@ def main_uses_scale(build) -> list[dict]:
         "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "
                  + ("count, and the stored uses open it" if capped and stored > 1 else "count")
                  + f"; at the steady rate from the first second: {steady:,.0f} DPS")}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 7 (RAMP2; RAMP1's next family "hand-cast curses' first application"; A45-40 (c): "a cast that needs the boss
+# present costs its WHOLE cast at t = 0"): the boss's curses over the real fight (models.curse_uses' CurseUse shares).
+# A curse can't be put on a boss before it is targetable (it needs a target), so a curse CAST at the boss lands only
+# after its own cast and its activation delay (PoB's, with the build's modifiers: CurseUse.delay), and the first cast's
+# time comes out of the real fight, not its steady share (models.curse_model reads CurseUse.fight). Per kind:
+# - cast by hand (each duration, let run out (Withering Hex), detonated by Hexblast, infinite Duration): on from t0 =
+#   cast + delay for its first duration, then its steady share;
+# - triggered by a meta gem at a rate (Energy, minion deaths): the first trigger after one interval (1 / rate) + the
+#   delay, each up its duration (periodic_cover_mean), then steady;
+# - "Curse Enemies with X on Hit" lines: from the main skill's first hit (1 / its hits a second) + the delay;
+# - a Blasphemy aura: on the boss from its first moment in reach (the aura is up before the fight: the upper reading,
+#   unchanged); a meta-triggered curse with no rate (flat), a Spell Totem's (its own model), Repulsion (held until the
+#   next hit): unchanged (gaps).
+# Caveats checked (what changes how soon a curse lands): the curse's cast time (the gem's castTime with the build's
+# cast speed not read: the gem's base, else curse_model's 0.7 s; a faster cast lands it sooner: the lower reading),
+# its activation delay (PoB's, read: Curse delay modifiers in it), its duration (PoB's, read), the trigger rate (the
+# energy model's), the main skill's hits; nothing carries a curse onto a boss (a boss debuff: R75-6's arena has no
+# target before the bar).
+def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = None, hits: float = 0.0) -> list:
+    """`uses` (models.CurseUse) with each share at its mean over a real fight of `seconds` (the family 7 note) and
+    `fight` set (the real fight's length) on the casts by hand; unchanged when off or with no fight read."""
+    from dataclasses import replace
+
+    if not ON or seconds <= 0:
+        return uses
+    out = []
+    for use in uses:
+        how, steady, d = str(use.how), float(use.share), float(use.duration or 0.0)
+        delay = max(float(getattr(use, "delay", 0.0) or 0.0), 0.0)
+        if steady <= 0 or "Blasphemy" in how or getattr(use, "flat", False) or use.name == "Repulsion":
+            out.append(use)
+            continue
+        if use.by_hand or how.startswith("cast by hand once"):
+            cast = float((gems.get(use.name) or {}).get("castTime") or 0.0) or 0.7
+            t0 = cast + delay
+            first = math.inf if how.startswith("cast by hand once") else (d if d > 0 else math.inf)
+            on = max(0.0, min(seconds, t0 + first) - t0) + steady * max(0.0, seconds - (t0 + first))
+            mean = min(on / seconds, steady if math.isinf(first) else 1.0)
+            words = (f"; over the real fight ({seconds:.2f} s) the first cast lands {t0:.2f} s in (its {cast:.2f} s "
+                     f"cast + {delay:.2f} s delay; a curse needs the boss targetable): {mean:.0%}")
+            if mean <= 0:  # (the fight ends before it could land: the player doesn't cast it, no time charged)
+                out.append(replace(use, share=0.0, by_hand=False, how=how + words + " (not cast in this fight)"))
+                continue
+            out.append(replace(use, share=mean, how=how + words, fight=seconds) if hasattr(use, "fight")
+                       else replace(use, share=mean, how=how + words))
+            continue
+        if how.startswith("triggered by"):
+            rate = float((rates or {}).get(use.name) or 0.0) or (steady / d if d > 0 and steady < 1.0 else 0.0)
+            if rate <= 0 or d <= 0:
+                out.append(use)
+                continue
+            first = 1.0 / rate + delay
+            mean = min(periodic_cover_mean(rate, d, seconds, first), steady)
+            out.append(replace(use, share=mean, how=how + f"; over the real fight ({seconds:.2f} s) the first trigger "
+                                                        f"after {first:.2f} s (one interval + the delay): {mean:.0%}"))
+            continue
+        if how.startswith("'") and hits > 0:  # (a "Curse Enemies with X on Hit" line)
+            t0 = 1.0 / hits + delay
+            mean = steady * max(0.0, seconds - t0) / seconds
+            out.append(replace(use, share=mean, how=how + f"; over the real fight from the main skill's first hit "
+                                                        f"+ the delay ({t0:.2f} s): {mean:.0%}"))
+            continue
+        out.append(use)
+    return out

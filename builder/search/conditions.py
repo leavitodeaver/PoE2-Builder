@@ -5647,8 +5647,14 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
     stats["_curse_lapse"] = set(getattr(getattr(build, "objective", None), models.CURSE_LAPSE, None) or ())
     if any(n.get("name") == models.REPULSION for g in build.groups() for n in g.get("gems") or []):
         stats["_repulsion_minion_hits"] = repulsion_minion_hits(build, stats)  # (MECH94, R36-2)
-    return models.curse_uses(build.groups(), build.ctx.gems, stats, metres, texts, getattr(build, "trigger_rates", None),
+    uses = models.curse_uses(build.groups(), build.ctx.gems, stats, metres, texts, getattr(build, "trigger_rates", None),
                              getattr(build, "minion_death_triggers", None))  # (MECH116, A41-31)
+    if fight_ramp.ON and uses:  # (RAMP2, family 7: each curse at its mean over the real fight)
+        seconds = fight_ramp.real_fight(build)[0]
+        rates = {**(getattr(build, "trigger_rates", None) or {}),
+                 **{k: v[0] for k, v in (getattr(build, "minion_death_triggers", None) or {}).items()}}
+        uses = fight_ramp.curse_fight(uses, seconds, build.ctx.gems, rates, models.hits_per_second(stats))
+    return uses
 
 
 def curse_caps_now(build: Build) -> tuple[dict[str, float], int]:
