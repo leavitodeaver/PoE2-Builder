@@ -174,15 +174,18 @@ def timed_text(timed: tuple[Timed, ...] | list[Timed]) -> str:
     return ", ".join(t.what for t in timed) if timed else "none"
 
 
-# (BANK4; RESEARCH78's R78-4, pinnacle-intro-skill-use-r78.md; the manager's 1 Dec 09:51 ruling) The USABLE part of a
+# (BANK4; RESEARCH78's R78-4, pinnacle-intro-skill-use-r78.md; the manager's 1 Dec 09:51 ruling, its Atziri part
+# REVERSED 10:40 (AUDIT46 A46-106: never zero on an unverified claim)) The USABLE part of a
 # boss's arrival gap: the in-arena seconds in which the player can USE SKILLS (casts at nothing, buffs, Sigils, totems,
 # minions). R78-4 saw normal control during the intro (Mana spent, casts, minions acting) at Zarokh, the Arbiter of Ash
 # (HIGH for those clips), the King, the Aberration, the Bodach and the Raven (MEDIUM / MEDIUM-LOW), Xesht leaning usable
 # (LOW: the player didn't try): the whole arrival gap is usable there. The exceptions, {name: (usable seconds, (row
 # seconds, ...), confidence, what)}:
 # - the Arbiter of Divinity: a ~14 s full-screen cinematic with no HUD (the cutscene buff, skippable), then ~5 s usable;
-# - Atziri, the Red Queen: ~43 s of a scripted scene (greyed screen, the camera moving by itself); the player cast at the
-#   first moment allowed and not before (one clip, a second one waiting): 0 s, with the whole intro as a row.
+# - Atziri, the Red Queen: ~43 s of a scripted scene (greyed screen, the camera moving by itself); the one clip read shows
+#   no cast until the bar, but nothing shows a lock (no cutscene buff seen, HUD up; whether input is blocked UNVERIFIED):
+#   the headline counts the WHOLE intro usable (the manager's 10:40 reversal), and R78-4's lean (LOW-MEDIUM: skills locked
+#   through her scene, 0 s usable) is a ROW (the entry's row seconds; fight_start's "R78-4's leaned locks" row).
 # Olroth / Kulemak are player-paced (free control: paced_waits). What this changes: only gains that need a skill use
 # (Timed.play; arrival_gap "build"; a press in the walk-in such as Demon Form's start). A CARRIED bank still decays over
 # the whole gap (load + intro: nothing shows timers stop in a cutscene), and PASSIVE timed gains (regeneration, "every N
@@ -195,8 +198,9 @@ def timed_text(timed: tuple[Timed, ...] | list[Timed]) -> str:
 USABLE: dict[str, tuple[float, tuple[float, ...], str, str]] = {
     "Arbiter of Divinity": (5.0, (), "MEDIUM-LOW", "a ~14 s cinematic locks skills (no HUD; skippable), then ~5 s usable "
                             "before the bar (R78-4, clip W10yPV-HmJQ)"),
-    "Atziri, the Red Queen": (0.0, (43.0,), "LOW-MEDIUM", "a ~43 s scripted scene: no skill use seen until the bar "
-                              "(R78-4, clip f4Ta-ek7EgY; whether input is blocked UNVERIFIED); row: usable throughout"),
+    "Atziri, the Red Queen": (math.inf, (0.0,), "the headline: no lock shown (UNVERIFIED either way)",
+                              "a ~43 s scripted scene, counted usable: no lock shown; R78-4 leans locked (no cast seen "
+                              "until the bar, clip f4Ta-ek7EgY; LOW-MEDIUM): row, 0 s usable"),
 }
 
 
@@ -226,7 +230,14 @@ def usable_seconds(name: str, walk: float) -> tuple[float, str]:
     if not entry:
         return walk, ("skills usable throughout (R78-4)" if name else "")
     seconds, _rows, conf, what = entry
-    return min(walk, seconds), f"{seconds:g} s usable: {what}; {conf}"
+    return min(walk, seconds), f"{min(walk, seconds):g} s usable: {what}; {conf}"
+
+
+def leaned_seconds(name: str, walk: float) -> float | None:
+    """The usable seconds of `name`'s gap in R78-4's LEANED reading (USABLE's row seconds: Atziri's 0 s), None where the
+    headline already reads it (no row)."""
+    entry = USABLE.get(name)
+    return min(walk, entry[1][0]) if entry and entry[1] else None
 
 
 def load_seconds() -> float:
@@ -323,6 +334,12 @@ def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] 
     if plays and any(g.lock > 0 for g in gaps):  # (BANK4: USABLE's row, R78-4's locks not read)
         rows.append(("skills usable through every intro (R78-4's locks not read)",
                      min(at(base, opened(g)) for g in gaps)))
+    if plays and any(leaned_seconds(g.who, g.walk) is not None for g in gaps):  # (the 10:40 reversal's row)
+        def leaned(g: Gap) -> Gap:
+            u = leaned_seconds(g.who, g.walk)
+            return g if u is None else Gap(g.load, g.walk, g.who, g.how, u)
+        rows.append(("R78-4's leaned locks read (skills locked through Atziri's scene, LOW-MEDIUM)",
+                     min(at(base, leaned(g)) for g in gaps)))
     reading = (f"carried in from the map ({full:.1f} held while mapping, from the build's own gains; {ZONE_WHY})"
                if CARRY_IN else "nothing carried in from the map (POE2_BANK_CARRY_IN=0)")
     worst = " (the worst case: the harshest of every real preset's gap for this resource)" if len(gaps) > 1 else ""
@@ -369,8 +386,9 @@ def arrival_gap(name: str | None, kind: str) -> tuple[float, str]:
       player-paced boss (Olroth, Kulemak) the load only (the player engages at once); a phase reached mid-fight (the Fell
       Serpent) 0 (what is banked comes from the fight before it, on the field).
     - "build" (or "built"): the in-arena seconds a self-driven walk-in play has to BUILD a state before the boss is
-      targetable: the USABLE part of the gap (BANK4, USABLE's note: the Arbiter of Divinity ~5 s after its cinematic,
-      Atziri 0 s; no load: nothing is pressed during a load screen); the worst case takes the SHORTEST (Atziri's 0 s); a
+      targetable: the USABLE part of the gap (BANK4, USABLE's note: the Arbiter of Divinity ~5 s after its cinematic;
+      Atziri her whole ~43 s, R78-4's lean of 0 s a row only: leaned_seconds; no load: nothing is pressed during a load
+      screen); the worst case takes the SHORTEST (the King's 2 s); a
       player-paced boss math.inf (the player engages when ready: as long as the build needs), said; a mid-fight phase 0.
     - "arrival" (or "walk") (BANK4): the whole in-arena gap, locks included (what "build" returned before R78-4), for a
       PASSIVE state built by time alone (regeneration, a timer); the worst case the SHORTEST (the King's 2 s); otherwise
@@ -409,6 +427,8 @@ def arrival_gap(name: str | None, kind: str) -> tuple[float, str]:
     g = min(gaps, key=lambda g: g.usable)
     return g.usable, (f"{g.who}'s arrival: {g.usable:g} s of its {g.walk:g} s in the arena with skills usable before its "
                       f"first targetable moment ({usable_seconds(g.who, g.walk)[1]}; {g.how})"
+                      + (f"; row, R78-4's leaned lock: {lean:g} s" if (lean := leaned_seconds(g.who, g.walk)) is not None
+                         else "")
                       + (" (the SHORTEST usable part of every real preset's game-paced gap: the worst case for a state "
                          "built in the walk-in)" if worst else ""))
 
