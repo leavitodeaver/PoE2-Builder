@@ -555,3 +555,27 @@ def test_press_fight_factor_a_fuse_delays_the_damage_not_the_cast():
     # lands at 1.5 s: 1 / 1.5 of a use by 1 s (x2.67 on uses); casts 1.125 (time per landed use 1.125 / 0.667)
     assert uses == pytest.approx((1.0 / 1.5) / 0.25) and time == pytest.approx(1.125 / (1.0 / 1.5))
     assert "fuse" in words
+
+
+def test_main_uses_scale_reads_a_totem_main_as_waves(monkeypatch):
+    # (RAMP3) a totem main is no longer skipped: its totems open in step; placing past the arrival gap delays them
+    from builder.search import conditions as C2
+    monkeypatch.setattr(C2, "boss_pool", lambda name, reading=None: 4.8 * 1000.0)
+
+    class TotemBuild(_UsesBuild):
+        def __init__(self, place):
+            super().__init__(7580.0, {"Speed": 7.58, "CombinedDPS": 7580.0, "TotalDPS": 7580.0, "TotemsSummoned": 3.0})
+            self.place = place
+
+        def main_group(self):
+            return {"index": 1}
+
+        def call(self, what, **kw):
+            if what == "useRates":
+                return {"rates": [{"index": 1, "totemPlacementTime": self.place}]}
+            return self._fields
+    quick, slow = TotemBuild(0.5), TotemBuild(1.0)  # (3 x 0.5 s fits the worst case's 2 s gap; 3 x 1.0 s is 1 s past)
+    fr.main_uses_scale(quick)
+    fr.main_uses_scale(slow)
+    assert quick.objective.whole_scales[fr.USES_KEY] == pytest.approx(4.8 / 5.3, rel=1e-4)  # (as a single skill)
+    assert slow.objective.whole_scales[fr.USES_KEY] < quick.objective.whole_scales[fr.USES_KEY]

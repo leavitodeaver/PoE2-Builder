@@ -862,8 +862,8 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
 # Wind's support_double / triple_number_of_cooldown_uses (PoB maps neither: StoredUses misses them, an UNDERCOUNT for
 # those 2 groups, labelled); Seals gained on the walk-in: Unleash's read (unleash_burst: those gained in the arrival gap, RAMP3), Salvo's (more
 # Projectiles) and Expand's (area) not (A47-2's second half, in part); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
-# projectile travel time (not read); a channel's ticks taken as its uses; a TOTEM main (PoB's TotemsSummoned) and a
-# MINION main are skipped (each minion's Speed
+# projectile travel time (not read); a channel's ticks taken as its uses; a TOTEM main reads its totems as one wave
+# (RAMP3: placed in the arrival gap, the placing past it a delay); a MINION main is skipped (each minion's Speed
 # times their count is its use rate, not read here: the steady rate kept, the upper reading); in Full DPS scoring the
 # main's own press_scales cut isn't taken off its Speed (fewer, larger uses: the loss read a little small).
 USES_KEY = "the real fight: the main skill's uses"
@@ -956,9 +956,26 @@ def main_uses_scale(build) -> list[dict]:
     st = st or {}
     if number(st.get("Minion.CombinedDPS")) > number(st.get("CombinedDPS")):
         return []  # (a minion main: its uses are each minion's times their count, not read here: a gap, the upper reading)
-    if number(st.get("TotemsSummoned")) > 0:
-        return []  # (a totem main: each totem's uses, their count in MECH-B's totem model: a gap, the upper reading)
     get = lambda f: number(st.get(f))  # noqa: E731
+    # (RAMP3; RAMP2 skipped TOTEM mains) PoB scores one totem (Speed: one totem's) and the count is in the headline
+    # (PoB's / MECH-B's totem models), so a use here is one WAVE of the totems: placed together during the boss's
+    # arrival gap (a walk-in play, the manager's ruling 1: a totem needs no target to be placed) they open in step at
+    # 1 / Speed, as a single skill does. What the gap can't hold of their placing (TotemsSummoned x the row's
+    # totemPlacementTime past build_gap) delays the first wave.
+    place_delay, totem_words = 0.0, ""
+    totems = get("TotemsSummoned")
+    if totems > 0:
+        try:
+            group = build.main_group() or {}
+            row = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), None) or {}
+        except Exception:  # (a test double)
+            row = {}
+        place = number(row.get("totemPlacementTime"))
+        gap, gap_how = build_gap(boss_name(build))
+        place_delay = max(0.0, totems * place - gap)
+        totem_words = (f"; a totem main: {totems:g} totem(s) placed during the boss's arrival gap ({place:.2f} s each; "
+                       f"{gap_how}), opening in step" + (f", the first wave {place_delay:.2f} s late (placing past the "
+                                                        "gap)" if place_delay > 0 else ""))
     busy = objective.busy() if hasattr(objective, "busy") else 0.0
     speed = get("Speed") * (1.0 - busy)
     combined = get("CombinedDPS")
@@ -973,7 +990,7 @@ def main_uses_scale(build) -> list[dict]:
     cooldown, stored = get("Cooldown"), get("StoredUses")
     capped = cooldown > 0 and get("Speed") >= (1.0 / cooldown) * (1 - 1e-6)
     use_time = 1.0 / get("CastRate") if get("CastRate") > 0 else 0.0
-    fuse = get("DetonationTime")
+    fuse = get("DetonationTime") + place_delay
     n = int(min(pool / per_use, 4000.0)) + 2 if per_use > 0 else 1
     times = use_times(n, speed, cooldown if capped else 0.0, stored if capped else 0.0, use_time, fuse)
     burst, seals = 0.0, ""
@@ -994,7 +1011,7 @@ def main_uses_scale(build) -> list[dict]:
         "basis": (f"{name}'s {pool:,.0f} Life and Energy Shield at {steady:,.0f} DPS is {plain:,.2f} s at a steady "
                   f"rate; in uses: the main skill ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
                   f"first use {times[0]:.2f} s in ({speed:.2f} uses a second"
-                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{seals}, the kill on a whole use (half a use "
+                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{seals}{totem_words}, the kill on a whole use (half a use "
                   f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),
         "confidence": "MEDIUM",
         "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "
