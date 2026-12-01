@@ -6,7 +6,7 @@ The user has caught claims like these false again and again, and can't check eve
 - "only two meta gems are socketable" (there are many);
 - "Into the Breach is the only Remnant source" (five more exist);
 - "each support gem once per character" (revoked long ago);
-- "Shocked Ground's damage-taken bonus only exists on monster skills" (only one stat is monster-only; players make Shocked Ground through supports and items, and it Shocks the boss).
+- "Shocked Ground's damage-taken bonus only exists on monster skills" (only one stat was thought monster-only, and even it reaches the player through a tamed beast; players make Shocked Ground through supports and items, and it Shocks the boss).
 
 A false "no" claim hides an undercount, and a false "always" claim hides an overcount. So these are rules, not suggestions.
 
@@ -25,7 +25,7 @@ A false "no" claim hides an undercount, and a false "always" claim hides an over
      - Mods (item, unique, passive, jewel, rune, soul core, idol);
      - the passive tree and ascendancies;
      - PoB's ModCache and ModParser.
-2. **A finding about one stat, one table or one source tells you about that thing only, not about the mechanic.** Example: `shocked_ground_base_magnitude_override` is monster-only, but player skills make Shocked Ground without it.
+2. **A finding about one stat, one table or one source tells you about that thing only, not about the mechanic.** Example: `shocked_ground_base_magnitude_override` sits on monster skills, but player skills make Shocked Ground without it. And it isn't monster-only either: a tamed beast's Electrocuting mod carries it on a player-owned skill (checked: RESEARCH80 R80-3, the player twin's daemon skill GSPlayerMonsterModShockedGroundNova, 1 Dec 2026).
 3. **Check a second source**: poe2db (current entries only; it keeps unmarked deprecated ones) or the patch notes. Where they disagree with the game files, write down both.
 4. **Write the claim with its evidence**: "(checked: <what you searched>; <second source>)". If you couldn't do all of the above, write "(UNVERIFIED)" and treat it as an open question.
 5. **Never zero, drop or exclude a mechanic on an unverified claim.** Model it with a labelled assumption instead, or leave it as it is and say so.
