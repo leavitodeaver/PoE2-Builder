@@ -7906,7 +7906,6 @@ class Assumptions:
         if note := models.es_bypass_note(build.stats):
             notes.append(note)
         notes += self.rate_presses()
-        from builder.search import fight_ramp  # (RAMP2: the real fight in whole uses, after the presses' busy share)
         notes += fight_ramp.main_uses_scale(build)
         notes += fight_ramp.warcry_fight_scale(build)  # (RAMP3, family 11: A45-40's warcries ready at the start)
         vessel_groups = models.spirit_vessel_groups(skills)  # (its companion's damage is in Full DPS only)
@@ -8217,7 +8216,6 @@ class Assumptions:
             near = self.orb_stand(rates, main)  # (MECHB44: the user's in-game test: only while you stand in its radius)
         self.salvo_inputs(rates, main, pressed)  # (MECHB83: a pressed side Freezing Salvo's Seals and Ice Fragments)
         # (RAMP3, A45-40: the real fight's ready cooldowns and buffs cast in the boss's arrival gap, fight_ramp family 10)
-        from builder.search import fight_ramp  # noqa: PLC0415
         fight = fight_ramp.press_fight(build, rates, main, pressed)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight)
@@ -14215,7 +14213,6 @@ class Assumptions:
             return 0.0, ""
         # (RAMP4, the manager's ruling 3: on family 10's timeline in the real fight, from its first use: cast during the
         # arrival gap if it needs no target, else ready and used one use time in; fight_ramp.cooldown_recent_share)
-        from builder.search import fight_ramp  # noqa: PLC0415
 
         real = fight_ramp.cooldown_recent_share(getattr(self.build, "press_fight_ctx", None), models.EMERGENCY_RELOAD,
                                                 cooldown, models.RECENTLY)
