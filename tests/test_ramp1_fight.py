@@ -309,7 +309,7 @@ class _UsesBuild:
         self.objective, self.stats, self._fields = _UsesObj(dps), {"CombinedDPS": dps}, fields
 
     def call(self, what, **kw):
-        return {"stats": self._fields}
+        return self._fields
 
 
 def test_main_uses_scale_sets_a_whole_scale(monkeypatch):

@@ -905,7 +905,7 @@ def main_uses_scale(build) -> list[dict]:
     if steady <= 0 or pool <= 0:
         return []
     fields = [*USES_FIELDS, *(f"Minion.{f}" for f in USES_FIELDS)]
-    st = build.call("stats", fields=fields)["stats"] if hasattr(build, "call") else {}
+    st = build.call("stats", fields=fields) if hasattr(build, "call") else {}
     st = st or {}
     if number(st.get("Minion.CombinedDPS")) > number(st.get("CombinedDPS")):
         return []  # (a minion main: its uses are each minion's times their count, not read here: a gap, the upper reading)
