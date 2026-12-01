@@ -1,0 +1,19 @@
+# MECHC83 (MECH-C lane, 1 Dec 2026; MECHC82's item 3, NINJA1 carriers): Leech speed lines PoB parses to nothing
+# (ModCache 8407 "Leech 30% faster", 8420 Vaal Pact's "Leech Life 67% less quickly", 8426 "Leech Mana 750% faster": all
+# nil). Read by recovery.leech_line_fix (via leech_cuts / leech_income / assumptions.resisted_leech) on the one-instance
+# Leech rate. PoB's parsed "Leech Life N% faster / slower" (ModParser 2417-2418) is left to PoB.
+
+- id: passives-mechc83-leech-speed
+  title: "Leech speed lines PoB parses to nothing (recovery.leech_line_fix, MECHC83)"
+  kind: pob_gap
+  model: recovery
+  match: '^Leech(?: (?:Mana|Energy Shield))? \d+(?:\.\d+)?% (?:faster|slower)$|^Leech(?: (?:Life|Mana|Energy Shield))? \d+(?:\.\d+)?% (?:less|more) quickly$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    One Leech instance at a time (recovery.ONE_LEECH): an instance recovers its amount over 1 / s seconds, so while hits
+    come faster than instances end the rate is amount x s. "Leech N% faster" / "Leech Mana N% faster" add to PoB's
+    increased leech speed (PoB's speed taken as 1 + its increased: it has no "more" leech-rate line); "less / more
+    quickly" multiply (Vaal Pact: x0.33). The same note also moves the "amount of <pool> Leeched" lines (PoB puts them on
+    its maximum leech rate only) onto each instance's amount; PoB's maximum leech rate is kept (UNVERIFIED in PoE2).
+  sources: ["builder/search/recovery.py (LEECH_CAP_BASE, leech_line_fix, leech_cuts, leech_income)", "builder/search/assumptions.py (resisted_leech, life_mana_income)"]

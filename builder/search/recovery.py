@@ -961,16 +961,68 @@ LEECH_FIELDS = tuple(f for pool in LEECH_POOLS for f in (
 # isn't read: unchanged, said. POE2_ONE_LEECH=0 is the old reading.
 ONE_LEECH = os.environ.get("POE2_ONE_LEECH", "1") != "0"
 LEECH_RATE_BASE = 0.02  # (PoB's data.misc.LeechRateBase, Modules/Data.lua 268: its instance rate's base, 2% of the pool)
+# Leech lines PoB puts on PoE1's cap or leaves unparsed (MECHC83; MECHC82's item 3, NINJA1's 7 Vaal Pact carriers: an
+# OVERCOUNT there, an UNDERCOUNT on every "increased amount of Life Leeched" line). The game: a hit's Leech amount is
+# recovered "over a period of one second" (KeywordPopups LifeLeech, 26650308), one instance at a time (ONE_LEECH), so the
+# amount and the speed both set the rate (A x s while hits come faster than instances end).
+# - "N% increased / more amount of <pool> Leeched" (base_life_leech_amount_+%, combined_life_leech_amount_+%_final, ...):
+#   PoB (ModParser 592-593: "amount of life leeched" = MaxLifeLeechRate) raises only its maximum leech rate, PoE1's
+#   cap (CalcSetup 52-58: 20% of Life / Mana, 10% of Energy Shield a second), never the amount. Every MaxLifeLeechRate mod
+#   in PoB's ModCache is such a line (checked: ModCache names MaxLife / MaxMana / MaxEnergyShieldLeechRate on no other
+#   text), so the amount multiplier is PoB's cap over its base: Max{pool}LeechRate / (pool x base%). PoB's cap itself is
+#   kept as PoB has it (whether PoE2 has a maximum Leech rate is UNVERIFIED: no Stats id holds leech with max / maximum,
+#   checked 26650308; 0.5.0's note "increasing your leech percentage will always increase the amount of the resource you
+#   are gaining" suggests none: a RESEARCH question; keeping it is the lower reading).
+# - Speed: PoB parses only "Leech Life N% faster / slower" (ModParser 2417-2418, LifeLeechRate INC). Unparsed (ModCache
+#   8407 / 8420 / 8426: nil): Vaal Pact's "Leech Life 67% less quickly" (a final multiplier), "Leech N% faster" (every
+#   pool, leech_rate_+%) and "Leech Mana N% faster"; read here, the INC ones added to PoB's own (its speed taken as 1 +
+#   its INC: PoB has no MORE leech-rate line, checked ModCache), the "less / more quickly" ones as multipliers.
+LEECH_CAP_BASE = {"Life": 20.0, "Mana": 20.0, "EnergyShield": 10.0}  # (PoB's CalcSetup 52 / 53 / 58, % of the pool a s)
+LEECH_POOL_WORDS = {"life": "Life", "mana": "Mana", "energy shield": "EnergyShield"}
+LEECH_SPEED_TEXT = re.compile(rf"^leech(?: (life|mana|energy shield))? {NUM}% (faster|slower|less quickly|more quickly)$",
+                              re.I)
 
 
-def leech_single_share(stats: dict, pool: str) -> tuple[float, str] | None:
+def leech_line_fix(stats: dict, texts, pool: str) -> tuple[float, float, str]:
+    """(amount multiplier, speed multiplier, how) on PoB's {pool} Leech from the lines PoB puts on its cap or leaves
+    unparsed (LEECH_CAP_BASE's note); (1, 1, "") where none."""
+    size, cap = _num(stats.get(pool)), _num(stats.get(f"Max{pool}LeechRate"))
+    amount, parts = 1.0, []
+    if size > 0 and cap > 0:
+        amount = cap / (size * LEECH_CAP_BASE[pool] / 100)
+        if abs(amount - 1) > 1e-6:
+            parts.append(f"amount of {pool} Leeched x{amount:.2f} (PoB puts these lines on its {LEECH_CAP_BASE[pool]:g}% "
+                         "a second cap only: here on each instance's amount)")
+    inc, final, seen = 0.0, 1.0, []
+    for text in texts or ():
+        m = LEECH_SPEED_TEXT.match(str(text).strip())
+        if not m or (m.group(1) and LEECH_POOL_WORDS[m.group(1).lower()] != pool):
+            continue
+        n, word = float(m.group(2)), m.group(3).lower()
+        if word.endswith("quickly"):
+            final *= max(1 + (n if word.startswith("more") else -n) / 100, 0.0)
+        elif m.group(1) and m.group(1).lower() == "life":
+            continue  # (PoB parses it: ModParser 2417-2418)
+        else:
+            inc += n if word == "faster" else -n
+        seen.append(str(text).strip())
+    speed = 1.0
+    if seen:
+        rate = _num(stats.get(f"{pool}LeechInstanceRate"))
+        pob = rate / (size * LEECH_RATE_BASE) if rate > 0 and size > 0 else 1.0
+        speed = max(pob + inc / 100, 0.0) * final / pob
+        parts.append(f"Leech speed x{speed:.2f} from {'; '.join(seen)} (PoB parses none of these)")
+    return amount, speed, "; ".join(parts)
+
+
+def leech_single_share(stats: dict, pool: str, faster: float = 1.0) -> tuple[float, str] | None:
     """(the share of PoB's stacked non-instant {pool} Leech one instance at a time keeps, how); None where it can't be
-    read (no instances, duration or pool). See ONE_LEECH's note."""
+    read (no instances, duration or pool). See ONE_LEECH's note. `faster`: leech_line_fix's speed multiplier on PoB's."""
     instances, rate = _num(stats.get(f"{pool}LeechInstances")), _num(stats.get(f"{pool}LeechInstanceRate"))
     duration, size = _num(stats.get(f"{pool}LeechDuration")), _num(stats.get(pool))
     if instances <= 0 or rate <= 0 or duration <= 0 or size <= 0:
         return None
-    speed = rate / (size * LEECH_RATE_BASE)
+    speed = rate / (size * LEECH_RATE_BASE) * faster
     hits = instances / duration
     share = 1.0 / max(hits, speed)
     return share, (f"{hits:.2f} hits/s leeching, each instance over {1 / speed:.2f} s (Leech speed x{speed:.2f}): "
@@ -984,7 +1036,7 @@ def leech_resistance(level: float) -> float:
     return MONSTER_LEECH_RESISTANCE[index] / 10000
 
 
-def leech_resisted(stats: dict, resist: float) -> dict[str, float]:
+def leech_resisted(stats: dict, resist: float, texts=()) -> dict[str, float]:
     """{pool: the leech a second PoB's {pool}LeechRate holds that a boss with `resist` Leech resistance takes off}.
 
     PoB (CalcOffence 4908-4935): rate = instant rate + min(instances x instance rate, Max{pool}LeechRate) x
@@ -993,13 +1045,16 @@ def leech_resisted(stats: dict, resist: float) -> dict[str, float]:
     sum (Immortal Ambition moving Life leech to Energy Shield; "Unaffected by non-instant Life Leech"), the rate itself
     scales by (1 - resist). Whether the resistance applies before or after the per-hit cap ("Hits that deal more than
     40,000 total damage are treated as though they only dealt 40,000") is UNVERIFIED: taken after, so a hit over the cap
-    loses the same share."""
-    return {pool: lost for pool, (lost, _single, _how) in leech_cuts(stats, resist).items()}
+    loses the same share. `texts`: the build's lines, for leech_line_fix (MECHC83): then the result also holds what
+    PoB misreads of the amount and speed lines, negative where PoB undercounts."""
+    return {pool: lost for pool, (lost, _single, _how) in leech_cuts(stats, resist, texts).items()}
 
 
-def leech_cuts(stats: dict, resist: float) -> dict[str, tuple[float, float, str]]:
+def leech_cuts(stats: dict, resist: float, texts=()) -> dict[str, tuple[float, float, str]]:
     """{pool: (leech a second PoB counts that the boss resists or one-instance-at-a-time takes off, the part of it the
-    one-instance rule takes (ONE_LEECH's note), how)}: leech_resisted's reading with the instance rule."""
+    one-instance rule takes (ONE_LEECH's note), how)}: leech_resisted's reading with the instance rule. With `texts`
+    (MECHC83) the amount and speed lines PoB misreads (leech_line_fix) are read first: then the first number may be
+    NEGATIVE (PoB's rate below the game's: an undercount it adds back), and `how` names the lines."""
     keep = 1.0 - min(max(resist, 0.0), 1.0)
     out = {}
     for pool in LEECH_POOLS:
@@ -1011,35 +1066,57 @@ def leech_cuts(stats: dict, resist: float) -> dict[str, tuple[float, float, str]
         cap, mod = _num(stats.get(f"Max{pool}LeechRate")), _num(stats.get(f"{pool}RecoveryRateMod")) or 1.0
         single, how = 1.0, ""
         if cap > 0 and abs(instant + min(uncapped, cap) * mod - rate) <= 1e-6 * max(rate, 1.0):
-            if ONE_LEECH and (found := leech_single_share(stats, pool)) is not None:
+            amount, faster, fix_how = leech_line_fix(stats, texts, pool) if texts else (1.0, 1.0, "")
+            if ONE_LEECH and (found := leech_single_share(stats, pool, faster)) is not None:
                 single, how = min(found[0], 1.0), found[1]
+            instant, uncapped = instant * amount, uncapped * amount * faster
             kept = instant * keep + min(uncapped * single * keep, cap) * mod
             alone = instant * keep + min(uncapped * keep, cap) * mod  # (the boss's resistance alone)
+            how = "; ".join(h for h in (fix_how, how) if h)
         else:
             kept = alone = rate * keep
             how = ("PoB's rate isn't its stacked sum here (Immortal Ambition / unaffected by non-instant Leech): "
-                   "the one-instance rule not read") if ONE_LEECH else ""
-        lost = max(rate - kept, 0.0)
-        if lost > 1e-9 or how:
+                   "the one-instance rule and the amount / speed lines not read") if ONE_LEECH else ""
+        lost = rate - kept if texts else max(rate - kept, 0.0)
+        if abs(lost) > 1e-9 or how:
             out[pool] = (lost, max(alone - kept, 0.0), how)
-    return {pool: v for pool, v in out.items() if v[0] > 1e-9}
+    return {pool: v for pool, v in out.items() if abs(v[0]) > 1e-9}
 
 
-def leech_income(income: Income, stats: dict, level: float) -> list[dict]:
+def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[dict]:
     """The boss's Leech resistance as negative recovery (LEECH_RESISTED), at the enemy `level` PoB scores against; its
-    note, or [] when PoB gives the build no leech."""
+    note, or [] when PoB gives the build no leech. `texts` (MECHC83): the amount / speed lines PoB misreads
+    (leech_line_fix), in the same field (positive where PoB undercounts), with their own note."""
     resist = leech_resistance(level)
-    parts, single_parts = [], []
-    for pool, (lost, single, how) in leech_cuts(stats, resist).items():
-        if lost > 0:
+    parts, single_parts, line_parts = [], [], []
+    plain = leech_cuts(stats, resist)
+    for pool, (lost, single, how) in leech_cuts(stats, resist, texts).items():
+        rate = _num(stats.get(f"{pool}LeechRate"))
+        amount, faster, fix_how = leech_line_fix(stats, texts, pool) if texts else (1.0, 1.0, "")
+        if fix_how and lost != plain.get(pool, (0.0,))[0]:
+            line_parts.append(f"{pool}: {rate - plain.get(pool, (0.0,))[0]:,.1f}/s with PoB's reading of the lines "
+                              f"(without) / {rate - lost:,.1f}/s (with): {fix_how}")
+        if abs(lost) > 1e-9:
             income.rates[LEECH_RESISTED[pool]] = -lost
-            rate = _num(stats.get(f"{pool}LeechRate"))
-            parts.append(f"{pool} {rate:,.1f}/s in PoB, {lost - single:,.1f}/s resisted")
+            parts.append(f"{pool} {rate:,.1f}/s in PoB, {plain.get(pool, (0.0, 0.0))[0] - plain.get(pool, (0.0, 0.0))[1]:,.1f}"
+                         "/s resisted")
             if single > 0:  # (MECHC69: ONE_LEECH's note)
                 single_parts.append(f"{pool}: {rate - (lost - single):,.1f}/s stacked (without) / "
-                                    f"{rate - lost:,.1f}/s one at a time (with): {how}")
+                                    f"{rate - lost:,.1f}/s one at a time (with): "
+                                    + "; ".join(h for h in how.split("; ") if h not in fix_how.split("; ")))
     if not parts:
         return []
+    if line_parts:
+        line_note = [{"label": "Leech amount and speed lines PoB misreads*",
+                      "value": "; ".join(p.split(": ")[0] + ": " + p.split(": ")[1] for p in line_parts),
+                      "basis": ("; ".join(line_parts) + ". KeywordPopups LifeLeech (26650308): a hit's Leech amount is "
+                                "recovered over one second, one instance at a time; PoB puts the \"amount of <pool> "
+                                "Leeched\" lines on its maximum Leech rate (PoE1's cap) and parses no \"Leech N% "
+                                "faster\", \"Leech Mana N% faster\" or Vaal Pact's \"Leech Life 67% less quickly\" "
+                                "(recovery.LEECH_CAP_BASE's note); PoB's cap kept (UNVERIFIED in PoE2)"),
+                      "confidence": "MEDIUM"}]
+    else:
+        line_note = []
     notes = [{"label": "One Leech instance at a time*",
               "value": "; ".join(p.split(": ")[0] + ": " + p.split(": ")[1] for p in single_parts),
               "basis": ("; ".join(single_parts) + ". KeywordPopups Leech (game 26650308): \"Only one instance of Leech "
@@ -1047,7 +1124,7 @@ def leech_income(income: Income, stats: dict, level: float) -> list[dict]:
                         "instance (PoE1's model); taken off the sustain and recovery floors (MEDIUM: the hits' instances "
                         "alike; the strongest-first order not read)"),
               "confidence": "MEDIUM"}] if single_parts else []
-    return notes + [{"label": "The boss's Leech resistance*",
+    return line_note + notes + [{"label": "The boss's Leech resistance*",
              "value": f"{resist:.1%} of each hit's leech (monster level {int(level)})",
              "basis": ("; ".join(parts) + ". DefaultMonsterStats.LeechResistance (game files; the same for every "
                        "rarity, 0 up to level 30, as 0.5.0's note describes); PoB applies none. The cut is on each hit's "

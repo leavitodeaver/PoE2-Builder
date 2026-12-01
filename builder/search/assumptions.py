@@ -1798,7 +1798,8 @@ def resisted_leech(build: Build) -> dict[str, float]:
     """{pool: leech a second PoB counts that the boss resists} (recovery.leech_resisted at enemy_level; MECHC26, H2-1),
     for the readers that sum PoB's {pool}LeechRate themselves."""
     return recovery_mod.leech_resisted(build.call("stats", fields=list(recovery_mod.LEECH_FIELDS)),
-                                       recovery_mod.leech_resistance(enemy_level(build)))
+                                       recovery_mod.leech_resistance(enemy_level(build)),
+                                       flasks_mod._texts(build))  # (MECHC83: the amount / speed lines PoB misreads)
 
 
 def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] | None = None) -> bool:
@@ -10111,7 +10112,7 @@ class Assumptions:
             if not drain:
                 income.parts.append(f"lost to flasks: {drain_how}")
         leech_stats = build.call("stats", fields=list(recovery.LEECH_FIELDS))
-        leech = recovery.leech_income(income, leech_stats, enemy_level(build))
+        leech = recovery.leech_income(income, leech_stats, enemy_level(build), texts)  # (MECHC83: + the lines)
         if has(recovery.LEECH_EXCESS_ES):  # (MECHC49: Soul Tether, on the Life flows with the sources counted so far)
             from builder.search import objective
 
