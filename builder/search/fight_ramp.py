@@ -290,13 +290,18 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
         if var not in uptimes or var not in found or value_readers.get(var) is None or lines is None:
             continue
         mean, steady = window_fight_share(value_readers[var], lines, stats, window, seconds)
+        words = f"only the hits since its start count in the {window:g} s window"
+        if var == FROZE_RECENTLY_VAR:  # (RAMP4, family 13: a Freeze comes after a whole bar, family 3's first_fill)
+            got = froze_recently_mean(stats, window, seconds)
+            if got is not None:
+                mean, words = min(got[0], mean), got[1]
         if steady - mean < 1e-4:
             continue
         out[var] = mean
         owner.steady_uptimes[var] = (steady, mean)
         value, basis = found[var][:2]
-        found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (only the hits since its start "
-                             f"count in the {window:g} s window; {steady:.0%} held steady, a row)")
+        found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} ({words}; {steady:.0%} held "
+                             f"steady, a row)")
         alt = getattr(owner, "alt_uptimes", None)
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
@@ -771,8 +776,22 @@ def immobilise_fight_share(stats: dict, ailment: str, steady: float, seconds: fl
 # checked: positional sources ("N metres in front of you") and the shield's taps are not hit-driven: not scaled (up from
 # the first moment); the Exposure supports' 8 s windows ramp over W = 4 s here (a smaller loss than theirs: the lower
 # correction); a Mark or curse that applies Exposure isn't a source this reader has; nothing carries a debuff in.
+# (RAMP4, family 13: RAMP1's list, the 'Recently' boxes' own fight-start ramp, an OVERCOUNT on short fights) the
+# "You Froze / Chilled / Ignited / Shocked an Enemy Recently" boxes (conditions.APPLIED_RECENTLY, applied_recently:
+# the boss's applications in the past 4 s) are the same shape: the boss can't be hit before it is there, so only the
+# applications since the fight's start count. Caveats checked (what a build can bring that applies one before the
+# first hit; checked: applied_recently's sources: the main skill's hits x its chance, the other groups'
+# _ailment_others, a Freeze's buildup bars (models.buildup_rate: its hits), an aura / ground keeping it applied
+# (_ailment_ground: Radiant Grief; grounds placed in the arrival gap)): the hit-driven ones ramp (hits_scaled); the aura
+# / ground part isn't hit-driven: not scaled (up from the first moment: the upper reading, as family 1); enemies other
+# than the boss in the arena (an add Ignited before the boss is targetable) aren't modelled (none taken: the lower
+# reading, as the reader's own boss-only note). The player-side 'Recently' boxes (Power Charges, Infusions, minion
+# deaths, corpses consumed: events the build can feed during the arrival gap) are NOT ramped here: each needs its own
+# check of what the walk-in can feed (a labelled gap, RAMP4's hand-back).
 HIT_WINDOW_BOXES = {"conditionEnemyFireExposure": 4.0, "conditionEnemyColdExposure": 4.0,
-                    "conditionEnemyLightningExposure": 4.0}
+                    "conditionEnemyLightningExposure": 4.0,
+                    "conditionFrozenEnemyRecently": RECENTLY, "conditionChilledEnemyRecently": RECENTLY,
+                    "conditionIgnitedEnemyRecently": RECENTLY, "conditionShockedEnemyRecently": RECENTLY}
 
 
 def hits_scaled(stats: dict, k: float) -> dict:
@@ -788,6 +807,23 @@ def hits_scaled(stats: dict, k: float) -> dict:
     if "_full_break_rate" in stats:
         s["_full_break_rate"] = float(stats.get("_full_break_rate") or 0.0) * k
     return s
+
+
+FROZE_RECENTLY_VAR = "conditionFrozenEnemyRecently"
+
+
+def froze_recently_mean(stats: dict, window: float, seconds: float) -> tuple[float, str] | None:
+    """(RAMP4, family 13) 'You Froze an Enemy Recently' over the real fight: the main skill's Freezes, the first after
+    a whole bar at the plain threshold (first_fill), then one every steady period (models.immobilise_period), each
+    covering `window` s; None without a Freeze from the main skill's buildup."""
+    from builder.search import models
+
+    first = first_fill(stats, "Freeze")
+    period = models.immobilise_period(stats, "Freeze")
+    if not math.isfinite(first) or period <= 0 or seconds <= 0:
+        return None
+    return (periodic_cover_mean(1.0 / period, window, seconds, first),
+            f"the first Freeze after a whole bar, {first:.2f} s in, then one every {period:.2f} s")
 
 
 def window_fight_share(reader: Callable, lines: list[str], stats: dict, window: float, seconds: float) -> tuple[float, float]:
