@@ -73,3 +73,20 @@ def test_ramp_boxes_lowers_an_adds_only_corpse_box_on_a_short_fight(monkeypatch)
     owner, found = _Owner(), {var: (True, "a corpse consumed")}
     out = fight_ramp.ramp_boxes(owner, {**stats, "_corpse_own_share": 1.0}, found, {var: steady}, [])
     assert out[var] == pytest.approx(steady)
+
+
+def test_infusions_split_between_verisium_and_the_remnants():
+    stats = {"_infusion_consumed": (0.5, "how"), "_infusion_tries": (1.0, 0.5), "_infusion_own_share": 0.4}
+    boss, own, words = conditions.infusion_recent_events([], stats)
+    assert boss[0].chance == pytest.approx(0.3) and own[0].chance == pytest.approx(0.2) and "Verisium" in words
+    only_remnants = conditions.infusion_recent_events([], {**stats, "_infusion_own_share": 0.0})
+    assert only_remnants[1] == [] and only_remnants[0][0].chance == pytest.approx(0.5)
+    assert conditions.infusion_recent_events([], {"_infusion_consumed": (0.0, "")}) is None
+
+
+def test_infusion_supply_marks_the_verisium_share():
+    from builder.search import assumptions
+    supply, _ = assumptions.infusion_supply({}, ["Every 4 seconds, gain a Verisium Infusion"], set())
+    assert supply["_self"] == pytest.approx(0.25) and supply["Any"] == pytest.approx(0.25)
+    supply, _ = assumptions.infusion_supply({}, [], set())
+    assert "_self" not in supply

@@ -1179,13 +1179,16 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
         for o in ("Fire", "Cold", "Lightning"):  # "another different" one: randomly either other element (the user, 9 Nov): evenly, its average
             if o != e:
                 supply[o] += rate * other / 2
+    own = 0.0  # (RAMP5, family 13: the Infusions the build makes with no boss there, a timer or its own uses)
     for t in texts:
         if m := VERISIUM_EVERY.search(t):
             every = float(m.group(1) or 1.0)
             supply["Any"] += gain / every
+            own += gain / every
             used.append(f"a Verisium Infusion every {every:g} s (any element)")
     if VERISIUM in present:  # (MECHC58: VERISIUM's note)
         supply["Any"] += verisium[0]
+        own += max(verisium[0], 0.0)
         supply["_verisium"] = (verisium[0], verisium[2] if len(verisium) > 2 else 0.0)  # (MECHC63: infusion_pool_seconds)
         used.append(f"{VERISIUM} {verisium[0]:.2f}/s Verisium ({verisium[1]})" if verisium[1]
                     else f"{VERISIUM} 0/s (not used: no use rate)")
@@ -1195,6 +1198,8 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
         used.append(f"+{gain - 1:.0%} chance of an additional Infusion")
     if other:
         used.append(f"{other:.0%} chance of another, different Infusion (randomly either other element, the user's word of 9 Nov: counted evenly, its average)")
+    if own > 0:
+        supply["_self"] = own  # (RAMP5: conditions.infusion_recent_events' self-driven share)
     return supply, used
 
 

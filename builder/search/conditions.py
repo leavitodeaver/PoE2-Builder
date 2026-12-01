@@ -11975,10 +11975,10 @@ def _you_hit_recently(lines: list[str], stats: dict) -> tuple[object, str]:
 # timed / pressed / on use: self-driven; 'other gains': boss-driven, the lower reading, said); corpses (Sacrifice's own
 # corpses: self-driven; the preset's adds: boss-driven); your minions dying (models.minion_deaths' sources: Sacrifice,
 # Minion Pact, Explosive Demise: every one the build's own uses / Commands: self-driven; the boss killing them isn't a
-# source there). NOT here: 'Infusion consumed Recently' (its supply's sources, Assumptions.infusion_supply, are mixed:
-# Snap / Siphon Elements / Orb of Storms / Living Bomb Remnants come from hitting or ailing the boss, a Verisium timer and
-# a Frost Bomb cast at nothing could be fed in the gap; the reader has only their total): kept at its steady share,
-# the upper reading, a labelled GAP.
+# source there); Infusions consumed (Assumptions.infusion_supply's sources: the Verisium ones, 'Every N seconds, gain a
+# Verisium Infusion' and Powered by Verisium's own Ward-paid uses: self-driven; Snap / Siphon Elements / Orb of Storms /
+# Living Bomb / Frost Bomb Remnants: boss-driven (they come from hitting, ailing or standing at the boss; a Frost Bomb
+# cast at nothing in the gap is not taken: the lower reading, said); split by their shares of the supply).
 def power_recent_events(lines: list[str], stats: dict):
     """(boss events, self events, words) of 'gained a Power Charge Recently' (the note above), or None."""
     if not any(GAINED_POWER_RECENTLY.search(t) for t in lines):
@@ -12007,6 +12007,26 @@ def corpse_recent_events(lines: list[str], stats: dict):
     mine = [fight_ramp.Events(demand, True, chance=chance * own)] if own > 0 else []
     return boss, mine, (f"{own:.0%} of the corpses the build's own (Sacrifice: consumed during the arrival gap too), "
                         f"{1 - own:.0%} the boss's adds' (from the fight's start)")
+
+
+def infusion_recent_events(lines: list[str], stats: dict):
+    """(boss events, self events, words) of 'consumed an Elemental Infusion Recently': the consumers' casts (each finding
+    an Infusion with infusion_found's share, Conditions._infusion_consumed), split between the Verisium Infusions
+    (self-driven) and the Remnants' (boss-driven) by their shares of the supply; or None."""
+    got = stats.get("_infusion_consumed")
+    if not got or number(got[0]) <= 0:
+        return None
+    own = min(max(number(stats.get("_infusion_own_share")), 0.0), 1.0)
+    casts, found = stats.get("_infusion_tries") or (0.0, 0.0)
+    if casts > 0 and found > 0:
+        boss = [fight_ramp.Events(casts, True, chance=min(found, 1.0) * (1 - own))] if own < 1 else []
+        mine = [fight_ramp.Events(casts, True, chance=min(found, 1.0) * own)] if own > 0 else []
+    else:
+        rate = number(got[0])
+        boss = [fight_ramp.Events(rate * (1 - own), False)] if own < 1 else []
+        mine = [fight_ramp.Events(rate * own, False)] if own > 0 else []
+    return boss, mine, (f"{own:.0%} of the Infusions Verisium ones (a timer or the skill's own uses: consumed during "
+                        f"the arrival gap too), {1 - own:.0%} from Remnants made at the boss (from the fight's start)")
 
 
 def minion_recent_events(lines: list[str], stats: dict):
@@ -13628,6 +13648,7 @@ class Conditions:
         supply, made = self._infusion_supply(lines)
         elements = {e for each in consumers.values() for e in each}
         have = sum(supply[e] for e in elements) + supply["Any"]
+        self._infusion_own = min(1.0, number(supply.get("_self")) / have) if have > 0 else 0.0  # (RAMP5: Verisium's share)
         cast = sum(uses.values())
         from builder.search.assumptions import infusion_cap, infusion_found, infusion_pool_seconds
 
@@ -14569,6 +14590,7 @@ class Conditions:
         if any(INFUSION_CONSUMED.search(t) or INFUSION_CONSUME_GAIN.search(t) for t in texts):
             stats["_infusion_consumed"] = self._infusion_consumed(lines, stats)
             stats["_infusion_tries"] = getattr(self, "_infusion_tries", (0.0, 0.0))  # (RAMP1)
+            stats["_infusion_own_share"] = getattr(self, "_infusion_own", 0.0)  # (RAMP5: family 13's split)
         if ARC in gem_types:  # (MECH77, MA-1: the share of Arc's casts the build's Lightning Infusions cover)
             stats["_arc_infused"] = self._arc_infused(lines, stats)
         if FLAME_WALL in gem_types:  # (MECHB55: Flame Wall's projectile buff, FLAME_WALL's note)

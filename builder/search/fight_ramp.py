@@ -308,7 +308,8 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
                                 "the real fight)")
     readers13 = {"conditionGainedPowerChargeRecently": conditions_mod.power_recent_events,
                  "conditionConsumedCorpseRecently": conditions_mod.corpse_recent_events,
-                 "conditionMinionsDiedRecently": conditions_mod.minion_recent_events}
+                 "conditionMinionsDiedRecently": conditions_mod.minion_recent_events,
+                 "conditionInfusionConsumedRecently": conditions_mod.infusion_recent_events}
     gap13 = None
     for var in PLAYER_RECENT_BOXES:  # (RAMP5, family 13's player side)
         if var not in uptimes or var not in found or lines is None:
@@ -825,7 +826,7 @@ HIT_WINDOW_BOXES = {"conditionEnemyFireExposure": 4.0, "conditionEnemyColdExposu
 
 
 PLAYER_RECENT_BOXES = ("conditionGainedPowerChargeRecently", "conditionConsumedCorpseRecently",
-                       "conditionMinionsDiedRecently")  # (RAMP5, family 13's player side: conditions.*_recent_events)
+                       "conditionMinionsDiedRecently", "conditionInfusionConsumedRecently")  # (RAMP5, family 13's player side: conditions.*_recent_events)
 
 
 def split_recent_mean(boss: list, own: list, window: float, seconds: float, gap: float) -> tuple[float, float]:
