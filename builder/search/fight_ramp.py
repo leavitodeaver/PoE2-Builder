@@ -328,43 +328,165 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
                 found[WITHER_VAR] = (float(low), words)
                 out.pop(WITHER_VAR, None)
             owner.steady_values[WITHER_VAR] = (steady, mean, None)
-    if SIGIL_VAR in found and (sigil := sigil_fight_stages(stats, seconds)) is not None:  # (family 2)
-        mean, steady, staged, words = sigil
-        if steady - mean > 1e-4:
-            value, basis = found[SIGIL_VAR][:2]
-            found[SIGIL_VAR] = (mean, f"{basis}; {words}")
-            owner.steady_values[SIGIL_VAR] = (steady, mean, staged)
+    if SIGIL_VAR in found:  # (family 2; RAMP2: staged during the boss's arrival gap, ruling 1)
+        gap, gap_how = build_gap(boss_name(owner.build))
+        if (sigil := sigil_fight_stages(stats, seconds, gap, gap_how)) is not None:
+            mean, steady, at_start, words = sigil
+            if abs(steady - mean) > 1e-4 or abs(at_start - mean) > 1e-4:
+                value, basis = found[SIGIL_VAR][:2]
+                found[SIGIL_VAR] = (mean, f"{basis}; {words}")
+                owner.steady_values[SIGIL_VAR] = (steady, mean, at_start)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The boss's arrival gap (RAMP2; the manager's ruling 1, 30 Nov ~20:45: "WALK-IN PLAYS COUNT as headline starts":
+# anything SELF-driven the build can do between arriving in the boss's arena and the boss becoming targetable, each press
+# within the button cap, with the play guide's 'without it / with it' rows). The gap is PER BOSS (RESEARCH75 R75-7,
+# RESEARCH76 R76-1: arrival -> the boss's life bar, from clips). For the WORST CASE each resource takes ITS harshest gap:
+# the SHORTEST for what is BUILT during the walk-in (least time to prepare: build_gap), the LONGEST for what is CARRIED
+# in and decays (carry_gap). BANK1 owns the gaps (its per-preset field): this table stands in until it lands, and reads
+# it first when it does (bank.arrival_gap). In-arena seconds only: the load screen (5 s, LOW) is no time to build in, but
+# a carried timer runs through it (R75-6: the safe side), so carry_gap adds it.
+ARRIVAL = {  # boss preset -> (in-arena seconds from arrival to the life bar, reading)
+    "The King in the Mists": (2.0, "R75-7: ~2 s from arena arrival to its life bar (one clip, MEDIUM)"),
+    "Zarokh, the Temporal": (8.5, "R76-1: ~8-9 s (two clips, MEDIUM-LOW)"),
+    "The Aberration": (8.5, "R76-1: ~8-9 s from the meteor's trigger to the bar (two clips, MEDIUM)"),
+    "Arbiter of Ash": (13.0, "R76-1: ~13 s from arena entry (two clips, MEDIUM)"),
+    "The Bodach": (16.0, "R76-1: ~16 s (LOW-MEDIUM; 4 s for a player who walks straight to it)"),
+    "Xesht, We That Are One": (17.0, "R75-7: >= 17 s to its life bar (MEDIUM)"),
+    "Arbiter of Divinity": (20.0, "R75-7: ~20 s (MEDIUM-LOW)"),
+    "Atziri, the Red Queen": (43.0, "R76-1: ~43 s of scripted dialogue (two clips, MEDIUM)"),
+    "The Raven Trickster": (44.0, "R76-1: ~44 s, game-paced (one clip, MEDIUM-LOW)"),
+    "Olroth, Origin of the Fall": (math.inf, "R75-7: player-paced (the player engages when ready)"),
+    "Vessel of Kulemak": (math.inf, "R75-7: player-paced (the player engages when ready)"),
+}
+LOAD = 5.0  # s (R75-7 / R76-1: the King's ~5 s load screen; THE USER's PC decides it; LOW, rows 2 s / 20 s)
+
+
+def boss_name(build) -> str:
+    from builder.search import bosses
+
+    request = getattr(getattr(build, "ctx", None), "request", None)
+    return bosses.of({"_boss": getattr(request, "boss", None) or bosses.DEFAULT}).name
+
+
+def _bank_gap(name: str, kind: str):
+    try:  # (BANK1's per-preset field, once it lands: it wins)
+        from builder.search import bank  # noqa: PLC0415
+    except ImportError:
+        return None
+    fn = getattr(bank, "arrival_gap", None)
+    if fn is None:
+        return None
+    try:
+        got = fn(name, kind)
+    except Exception:  # (a different signature: fall back to this table)
+        return None
+    return got if isinstance(got, tuple) and len(got) == 2 else None
+
+
+def build_gap(name: str) -> tuple[float, str]:
+    """(seconds, why) the build has in the boss's arena to BUILD a state before the boss is targetable (no load: nothing
+    is done during a load). A preset with no reading (Atziri's second phase, a mid-fight change) and the worst case take
+    the SHORTEST real gap (the harshest for a built state)."""
+    if (got := _bank_gap(name, "build")) is not None:
+        return got
+    if name in ARRIVAL:
+        seconds, why = ARRIVAL[name]
+        return seconds, f"{name}'s arrival gap: {why}"
+    low = min(ARRIVAL, key=lambda n: ARRIVAL[n][0])
+    return ARRIVAL[low][0], (f"the SHORTEST arrival gap of the real presets, {low}'s ({ARRIVAL[low][1]}): the worst case "
+                             "for a state built during the walk-in (the manager's ruling, 30 Nov)")
+
+
+def carry_gap(name: str) -> tuple[float, str]:
+    """(seconds, why) a state CARRIED in from before the arena must survive: the load plus the arrival gap; a
+    player-paced boss is engaged at once (the player chooses); the worst case takes the LONGEST forced gap."""
+    if (got := _bank_gap(name, "carry")) is not None:
+        return got
+    finite = {n: v for n, v in ARRIVAL.items() if math.isfinite(v[0])}
+    if name in ARRIVAL:
+        seconds, why = ARRIVAL[name]
+        seconds = seconds if math.isfinite(seconds) else 0.0
+        return LOAD + seconds, f"{name}: the load {LOAD:g} s (LOW) + its arrival gap ({why})"
+    high = max(finite, key=lambda n: finite[n][0])
+    return LOAD + finite[high][0], (f"the load {LOAD:g} s (LOW) + the LONGEST forced arrival gap of the real presets, "
+                                    f"{high}'s ({finite[high][1]}): the worst case for a carried state")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Family 2: Sigil of Power's stages (conditions.sigil_stages, MECHC29). The steady reading averages one Sigil's life:
 # placed, stage k at k x step (step = max(1 s, 50% of maximum Mana / Mana spent a second)), at most 4, recast as it ends
-# (its duration), x 75% of the fight standing in it (the user's Leylines reasoning). In the real fight the first Sigil is
-# placed at the fight's start with no stage (START: BANK1 gives Sigil stages no carried-in value, so 0, the manager's
-# ruling: "what the build carries in, else 0"); each later Sigil restarts from 0 as in the steady reading. So the
-# fight's mean is the same stage curve over [0, L] instead of over a whole Sigil. Caveats checked: a Sigil placed and
-# staged during the walk-in (Mana spent on spells cast at nothing, a stage at most every second, the Sigil's own
-# duration) would start the fight staged: a play the walk-in allows (BANK1's start rule (a): sources that need no
-# target), NOT counted in the headline until BANK1 / the manager give Sigil stages a start value: a row (PRESTAGED);
-# "Minimum 1 second between gaining Stages" (sigil_stages' SIGIL_GAP) and the 4-stage cap are the reader's own; Mana
-# spent by other skills isn't counted (the reader's own undercount, kept).
+# (its duration), x 75% of the fight standing in it (the user's Leylines reasoning).
+# (RAMP2, the manager's ruling 1) In the real fight the HEADLINE is the Sigil placed and staged during the boss's arrival
+# gap (build_gap: the worst case's shortest, the King's ~2 s): the player places it where the boss will stand (LOW: a
+# known spawn) and spends Mana in it on skills cast at nothing; the lead (placement -> the fight's start) is the player's
+# choice within the gap less the Sigil's own cast, picked for the most stages over the fight (a long lead stages it
+# fully but it expires sooner). Walk-in stages: one each max(1 s, 50% of maximum Mana / the walk-in spend), at most 4,
+# and no more than the Mana pool plus its regeneration over the lead pays (50% of maximum each). From the fight's start
+# it gains a stage every steady step; later Sigils restart from 0 as in the steady reading. ROWS: the Sigil placed at
+# the fight's start (stages from 0: RAMP1's 3aec9be2 headline) and the steady value.
+# Caveats checked (what a build can bring that changes it; checked: game 26650308 Stats ids with circle_of_power /
+# sigil_of_power, looked up in Mods, PassiveSkills, SoulCoreStats and GrantedEffectStatSets: only the Sigil of Power and
+# Sacred Ground skills use them, so nothing on an item, passive or Soul Core raises the 4 stages
+# (circle_of_power_max_stages) or changes the 50% per stage; PoB's ModCache has no circle_of_power line): the walk-in
+# spend is the build's fastest Mana spender that needs no target (the bridge's useRates rows: manaPerSecond, not
+# triggered; a triggered main skill such as Cast on Critical's spends nothing with no enemy), not the steady spend; its
+# Mana pool and regeneration (PoB's ManaRegenRecovery) bound it; the Sigil's cast time (its row's castRate, else 0.6 s
+# castTime) comes off the gap; its duration and 10 s cooldown (1 use) are PoB's (a Sigil placed in the gap is recast at
+# its end, as in the steady reading). Gaps: a Mana flask drunk in the gap and Mana spent by other skills during the
+# fight aren't counted (the reader's own undercount, kept); an attack triggered by a meta gem isn't flagged by the
+# bridge (only spells carry `triggered`): read as castable (LOW); a boss that spawns away from the Sigil is the standing
+# share's (75%).
 SIGIL_VAR = "sigilOfPowerStages"
+SIGIL_CAST = 0.6  # s (PoB act_int SigilOfPowerPlayer castTime 0.6: the fallback where no row gives the Sigil's cast)
 
 
-def sigil_curve(duration: float, step: float, stages: int, t: float, start: int = 0) -> float:
-    """Stages held t seconds into the fight: the first Sigil from `start` stages at 0 (a stage every `step` s, at most
-    `stages`), each later one from 0 every `duration` s."""
+def sigil_walk_in_rows(build, sigil: str = "Sigil of Power") -> tuple[float, float]:
+    """(the Sigil's own cast seconds, the most Mana a second the build can spend with no target): one useRates call
+    over the enabled groups (conditions' Sigil evidence)."""
+    from builder.search.objective import number
+
+    groups = [g["index"] for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    rows = build.call("useRates", indices=groups)["rates"] if groups else []
+    cast, spend = SIGIL_CAST, 0.0
+    for row in rows:
+        if row.get("name") == sigil:
+            rate = number(row.get("castRate"))
+            cast = 1.0 / rate if rate > 0 else (number(row.get("castTime")) or SIGIL_CAST)
+        elif not row.get("triggered"):
+            spend = max(spend, number(row.get("manaPerSecond")))
+    return cast, spend
+
+
+def sigil_curve(duration: float, step: float, stages: int, t: float, start: int = 0, lead: float = 0.0) -> float:
+    """Stages held t seconds into the fight: the first Sigil, placed `lead` s before the fight's start, holds `start`
+    stages at the start and gains one every `step` s from there (at most `stages`), until it ends (`duration` from its
+    placement); each later one from 0 every `duration` s."""
     if duration <= 0 or step <= 0:
         return 0.0
-    n, into = divmod(max(t, 0.0), duration)
-    first = start if n == 0 else 0
-    return float(min(stages, first + math.floor(into / step)))
+    t = max(t, 0.0)
+    first_end = duration - max(lead, 0.0)
+    if t < first_end:
+        return float(min(stages, start + math.floor(t / step)))
+    into = (t - first_end) % duration
+    return float(min(stages, math.floor(into / step)))
 
 
-def sigil_fight_stages(stats: dict, seconds: float) -> tuple[float, float, float, str] | None:
-    """(the fight's mean stages x the standing share, the steady value conditions.sigil_stages gives, the pre-staged
-    row's value, words), or None without a Sigil that gains stages."""
+def sigil_walk_stages(lead: float, walk_step: float, per: float, mana: float, regen: float, stages: int) -> int:
+    """Stages a Sigil placed `lead` s before the fight's start holds at the start (the module's family 2 note)."""
+    if lead <= 0 or walk_step <= 0 or not math.isfinite(walk_step) or per <= 0:
+        return 0
+    paid = (max(mana, 0.0) + max(regen, 0.0) * lead) / per
+    return int(max(0, min(stages, math.floor(lead / walk_step + 1e-9), math.floor(paid + 1e-9))))
+
+
+def sigil_fight_stages(stats: dict, seconds: float, gap: float = 0.0,
+                       gap_how: str = "") -> tuple[float, float, float, str] | None:
+    """(the headline: the fight's mean stages x the standing share with the Sigil staged during the arrival gap `gap`,
+    the steady value conditions.sigil_stages gives, the 'placed at the fight's start' row's value, words), or None
+    without a Sigil that gains stages."""
     from builder.search import conditions as conditions_mod
 
     got = stats.get("_sigil")
@@ -372,26 +494,59 @@ def sigil_fight_stages(stats: dict, seconds: float) -> tuple[float, float, float
         return None
     steady = float(conditions_mod.sigil_stages([], stats)[0])
     duration, mana, spend = got[:3]
+    # (part 8 since RAMP4's rebase onto MECHC81: parts 5-7 are Rite of Restoration's flag and the side skills' spend)
+    walk = got[7] if len(got) > 7 and got[7] else (SIGIL_CAST, 0.0, 0.0)
+    cast, walk_spend, regen = (float(x or 0.0) for x in walk)
     duration = duration or conditions_mod.SIGIL_SECONDS
     per = conditions_mod.SIGIL_MANA_SHARE * float(mana or 0.0)
     if steady <= 0 or spend <= 0 or per <= 0:
         return None
     step = max(conditions_mod.SIGIL_GAP, per / spend)
+    walk_step = max(conditions_mod.SIGIL_GAP, per / walk_spend) if walk_spend > 0 else math.inf
     cap, share = conditions_mod.SIGIL_STAGES, conditions_mod.LEYLINE_UPTIME
-    breaks = [n * duration + k * step for n in range(int(seconds // duration) + 1) for k in range(cap + 1)]
-    mean = fight_mean(lambda t: sigil_curve(duration, step, cap, t), seconds, breaks=breaks, steps=4) * share
-    staged = fight_mean(lambda t: sigil_curve(duration, step, cap, t, cap), seconds, breaks=breaks, steps=4) * share
-    how = (f"over the real fight the first Sigil starts with no stage (a stage every {step:.2f} s, at most {cap}; "
-           f"{duration:.1f} s each): {mean:.2f} on average x {share:.0%} standing in it (steady {steady:.2f}, a row; "
-           f"placed and staged during the walk-in, {staged:.2f}: a row until the start rule gives it)")
-    return min(mean, steady), steady, staged, how
+
+    def mean_at(lead: float, start: int) -> float:
+        first_end = duration - lead
+        breaks = [k * step for k in range(cap + 1)] + [
+            first_end + n * duration + k * step for n in range(int(seconds // duration) + 2) for k in range(cap + 1)]
+        return fight_mean(lambda t: sigil_curve(duration, step, cap, t, start, lead), seconds, breaks=breaks,
+                          steps=4) * share
+
+    at_start = mean_at(0.0, 0)
+    room = max(0.0, gap - cast) if math.isfinite(gap) else math.inf
+    leads = {0.0} | ({room} if math.isfinite(room) else set())
+    if math.isfinite(walk_step):
+        leads |= {k * walk_step for k in range(1, cap + 1) if k * walk_step <= room}
+    leads = {min(lead, duration) for lead in leads}
+    best, best_lead, best_start = at_start, 0.0, 0
+    for lead in sorted(leads):
+        start = sigil_walk_stages(lead, walk_step, per, float(mana or 0.0), regen, cap)
+        if start <= 0:
+            continue
+        value = mean_at(lead, start)
+        if value > best + 1e-12:
+            best, best_lead, best_start = value, lead, start
+    if best_start > 0:
+        how = (f"over the real fight, the Sigil placed {best_lead:.1f} s before the boss can be hit and fed during its "
+               f"arrival gap ({gap_how or f'{gap:g} s'}; the Sigil's cast {cast:.2f} s; {walk_spend:.0f} Mana/s spent "
+               f"on skills cast at nothing, a stage every {walk_step:.2f} s): {best_start} stage(s) at the start, then "
+               f"one every {step:.2f} s (at most {cap}; {duration:.1f} s each): {best:.2f} on average with {share:.0%} "
+               f"standing in it (steady {steady:.2f}, a row; placed at the fight's start, {at_start:.2f}, a row)")
+    else:
+        why = ("no skill spends Mana with no target" if walk_spend <= 0 else
+               f"the arrival gap ({gap_how or f'{gap:g} s'}) less the Sigil's {cast:.2f} s cast leaves no stage "
+               f"(a stage every {walk_step:.2f} s)")
+        how = (f"over the real fight the first Sigil starts with no stage ({why}; a stage every {step:.2f} s, at most "
+               f"{cap}; {duration:.1f} s each): {best:.2f} on average x {share:.0%} standing in it (steady "
+               f"{steady:.2f}, a row)")
+    return best, steady, at_start, how
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The play guide's rows (THE USER's 27 Nov rule: the real fight is the headline, the sustained level a row).
 def steady_rows(search, headline: float) -> list[dict]:
-    """[the DPS with every ramped state held at its steady value from the first second; the Sigil placed and staged
-    during the walk-in] (play_guide rows), from the boxes' weighed ratios (search.uptime_rows: the box's DPS off / on)
+    """[the DPS with every ramped state held at its steady value from the first second; the Sigil placed at the fight's
+    start, stages from 0 (RAMP2: the headline stages it during the boss's arrival gap)] (play_guide rows), from the boxes' weighed ratios (search.uptime_rows: the box's DPS off / on)
     and one recalculation with the value boxes at their steady values (put back after). [] with nothing ramped."""
     conditions = getattr(search, "conditions", None)
     boxes = dict(getattr(conditions, "steady_uptimes", None) or {})
@@ -436,14 +591,16 @@ def steady_rows(search, headline: float) -> list[dict]:
                      "dps_with": held_dps, "dps_without": headline,
                      "change": (held_dps - headline) / headline, "confidence": "modelled"})
     if staged_dps is not None and abs(staged_dps - headline) >= 0.005 * headline:
-        rows.append({"var": "fight:sigil_staged", "label": "Sigil of Power placed and staged during the walk-in*",
-                     "kind": "player", "counted": False,
-                     "play": (f"place your Sigil of Power and spend Mana in it before the boss can be hit (spells cast "
-                              f"at nothing; a stage at most every second): {staged_dps:,.0f} DPS against the "
-                              f"headline's {headline:,.0f} (stages from 0 at the fight's start). Not counted until a "
-                              "start rule for Sigil stages is ruled (BANK1 / the manager)"),
-                     "dps_with": staged_dps, "dps_without": headline,
-                     "change": (staged_dps - headline) / headline, "confidence": "LOW (a walk-in play)"})
+        # (RAMP2, the manager's ruling 1, 30 Nov: walk-in plays count in the headline; this is its 'without it' row)
+        rows.append({"var": "fight:sigil_walk_in", "label": "Sigil of Power placed and fed during the walk-in*",
+                     "kind": "player", "counted": True,
+                     "play": (f"the headline ({headline:,.0f}) places your Sigil of Power and spends Mana in it before "
+                              f"the boss can be hit (skills cast at nothing; a stage at most every second; "
+                              f"{values[SIGIL_VAR][1]:.2f} stages on average). Placed only once the fight starts, its "
+                              f"stages start from 0: {staged_dps:,.0f} DPS ({values[SIGIL_VAR][2]:.2f} stages)"),
+                     "dps_with": headline, "dps_without": staged_dps,
+                     "change": (headline - staged_dps) / staged_dps if staged_dps > 0 else 0.0,
+                     "confidence": "LOW (a walk-in play)"})
     return rows
 
 

@@ -159,12 +159,41 @@ def test_sigil_fight_stages_from_the_first_placement():
     st = {"_sigil": (10.0, 1175.0, 1274.0, 1.0)}  # (a stage every 1.00 s: 50% of 1,175 Mana at 1,274/s, the 1 s floor)
     steady = C.sigil_stages([], st)[0]
     assert steady == pytest.approx(2.25)
-    mean, s, staged, words = fr.sigil_fight_stages(st, 0.6)
-    assert (mean, s, staged) == (0.0, pytest.approx(2.25), pytest.approx(3.0))  # (no stage in a 0.6 s fight)
+    mean, s, at_start, words = fr.sigil_fight_stages(st, 0.6)  # (no gap, no walk-in spend: placed at the start)
+    assert (mean, s, at_start) == (0.0, pytest.approx(2.25), 0.0)  # (no stage in a 0.6 s fight)
     assert fr.sigil_fight_stages(st, 3.0)[0] == pytest.approx(0.75 * (0 + 1 + 2) / 3)
     assert fr.sigil_fight_stages(st, 10.0)[0] == pytest.approx(steady)  # (one whole Sigil: its steady mean)
     assert fr.sigil_curve(10.0, 1.0, 4, 13.5) == 3.0 and fr.sigil_curve(10.0, 1.0, 4, 0.5, start=4) == 4.0
     assert fr.sigil_fight_stages({}, 5.0) is None and fr.sigil_fight_stages(st, 0.0) is None
+
+
+def test_sigil_staged_during_the_arrival_gap():
+    # (RAMP2, the manager's ruling 1) the Sigil's cast 0.6 s, 1,274 Mana/s spent at nothing, no regeneration
+    st = {"_sigil": (10.0, 1175.0, 1274.0, 1.0, False, 0.0, "", (0.6, 1274.0, 0.0))}
+    # the King's 2 s gap: placed 1.0 s before (a stage every 1 s; 1.4 s of room): 1 stage at the start
+    mean, steady, at_start, words = fr.sigil_fight_stages(st, 0.6, 2.0, "2 s")
+    assert mean == pytest.approx(0.75) and at_start == 0.0 and "1 stage(s) at the start" in words
+    # a 20 s gap: 4 stages need 4 x 50% = 200% of the pool: the full pool pays only 2 (no regeneration)
+    assert fr.sigil_fight_stages(st, 0.6, 20.0)[0] == pytest.approx(0.75 * 2)
+    rich = {"_sigil": (10.0, 1175.0, 1274.0, 1.0, False, 0.0, "", (0.6, 1274.0, 600.0))}  # (600 Mana/s regenerated: 4 stages in 4 s)
+    assert fr.sigil_fight_stages(rich, 0.6, 20.0)[0] == pytest.approx(0.75 * 4)
+    # a long fight: the lead is chosen for the most over the fight (the staged Sigil ends sooner), never below at-start
+    long = fr.sigil_fight_stages(rich, 60.0, 20.0)
+    assert long[0] >= long[2] - 1e-9
+    # no skill spends Mana with no target (a Cast on Critical main): no walk-in stage, the headline = placed at the start
+    dry = {"_sigil": (10.0, 1175.0, 1274.0, 1.0, False, 0.0, "", (0.6, 0.0, 0.0))}
+    got = fr.sigil_fight_stages(dry, 0.6, 44.0)
+    assert got[0] == got[2] == 0.0 and "no skill spends Mana with no target" in got[3]
+    assert fr.sigil_walk_stages(1.4, 1.0, 587.5, 1175.0, 0.0, 4) == 1
+    assert fr.sigil_curve(10.0, 1.0, 4, 0.0, start=2, lead=9.5) == 2.0 and fr.sigil_curve(10.0, 1.0, 4, 0.6, 2, 9.5) == 0.0
+
+
+def test_arrival_gaps_per_boss_and_the_worst_case():
+    assert fr.build_gap("The King in the Mists")[0] == 2.0
+    assert fr.build_gap("Pinnacle (worst case)")[0] == 2.0  # (the SHORTEST for a built state)
+    assert fr.carry_gap("Pinnacle (worst case)")[0] == fr.LOAD + 44.0  # (the LONGEST forced gap for a carried one)
+    assert fr.carry_gap("Olroth, Origin of the Fall")[0] == fr.LOAD  # (player-paced: engaged at once)
+    assert math.isinf(fr.build_gap("Vessel of Kulemak")[0])
 
 
 # ---- family 3: immobilised from a buildup bar ----

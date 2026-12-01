@@ -14444,7 +14444,7 @@ class Conditions:
             stats["_wind_dancer"] = number((found[0].get("levelStats") or {}).get(WIND_DANCER_STAT)) / 1000 if found else 0.0
         if any(g.get("name") == SIGIL and g.get("enabled", True) for grp in self.build.call("groups")["groups"]
                for g in grp.get("gems") or []):  # (MECHC29: Sigil of Power's duration, the Mana and the main skill's spend)
-            pool = self.build.call("stats", fields=["Mana", "ManaPerSecondCost"])
+            pool = self.build.call("stats", fields=["Mana", "ManaPerSecondCost", "ManaRegenRecovery"])
             # (MECHC64; MECHB65's build 4 note: the spend the build can pay, models.mana_cap_row's scale on a triggered
             # main skill, Assumptions' build.mana_cap_scale, a round behind; before, PoB's uncapped spend)
             cap = number(getattr(self.build, "mana_cap_scale", 1.0) or 1.0)
@@ -14459,8 +14459,14 @@ class Conditions:
             side, side_how = sigil_side_spend(self.build, main_spend) if SIGIL_SIDE else (0.0, "")
             if any(SIGIL_PACT.search(t) for t in texts):  # (SIGIL_SIDE's note: no Mana spent at all)
                 main_spend, side, side_how = 0.0, 0.0, "Pyromantic Pact: skills spend no Mana"
+            # (RAMP2, the walk-in: fight_ramp.sigil_fight_stages) the Sigil's own cast time and the Mana a second the
+            # build can spend with no target (its fastest-spending skill the player casts, not triggered), its Mana
+            # regeneration, read for the stages fed in the boss's arrival gap (part 8: RAMP4's rebase onto MECHC81's
+            # 7-part tuple; parts 5-7 stay Rite of Restoration's flag and the side skills' spend)
+            walk = fight_ramp.sigil_walk_in_rows(self.build, SIGIL)
             stats["_sigil"] = (self._skill_duration(SIGIL), number(pool.get("Mana")), main_spend + side,
-                               min(cap, 1.0), rite, side, side_how)
+                               min(cap, 1.0), rite, side, side_how,
+                               (*walk, number(pool.get("ManaRegenRecovery"))))
         if any(FULL_LIFE_LINE.search(t) for t in texts):  # (MECHC27: the share on Full Life, recovery.full_life_share)
             stats["_full_life"] = self._full_life()
         if any(LEECHING_LINE.search(t) for t in texts):  # (MECHC31, R26-40 (c): Leech only while its pool is below full)
