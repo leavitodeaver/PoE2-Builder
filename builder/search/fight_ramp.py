@@ -449,8 +449,8 @@ def boss_name(build) -> str:
 
 def _bank_gap(name: str, kind: str):
     """(seconds, why) from BANK's per-preset gaps once bank.py is in the folder, else None (this table). (RAMP3) BANK2's
-    bank.arrival_gaps(stats) -> (Gap(load, walk, who, how), ...) (branch bank1, bca64fae: the scored preset's own, or
-    every real preset's for the worst case): "build" takes the SHORTEST walk (in-arena seconds), "carry" the LONGEST
+    bank.arrival_gaps(stats) -> (Gap(load, walk, who, how[, usable]), ...) (fields read BY NAME; BANK4 adds `usable`):
+    "build" takes the SHORTEST usable part of the walk (in-arena seconds with skills usable), "carry" the LONGEST
     load + walk. A player-paced boss (BANK: the load only, walk 0) keeps this table's unbounded build time (the player
     engages when ready). bank.arrival_gap(name, kind), if BANK ever adds it, wins."""
     try:  # (BANK's per-preset field, once it lands: it wins)
@@ -479,14 +479,22 @@ def _bank_gap(name: str, kind: str):
     if kind == "build":
         if name in ARRIVAL and not math.isfinite(ARRIVAL[name][0]):
             return None  # (player-paced: this table's unbounded build time)
-        g = min(gaps, key=lambda g: g.walk)
-        return float(g.walk), f"BANK's arrival gap: {text(g)}" + (" (the SHORTEST of every real preset's: the worst "
+        # (RAMP6: BANK4's Gap(load, walk, who, how, usable), read BY NAME: a built state takes the USABLE part of the
+        # in-arena gap (the manager's ruling, 1 Dec 10:04: a walk-in play needs a skill use); a 4-field Gap: its walk)
+        g = min(gaps, key=_usable)
+        return _usable(g), f"BANK's arrival gap: {text(g)}" + (" (the SHORTEST of every real preset's: the worst "
                                                                     "case for a state built in the walk-in)"
                                                                     if len(gaps) > 1 else "")
     g = max(gaps, key=lambda g: g.load + g.walk)
     return float(g.load + g.walk), f"BANK's arrival gap: {text(g)}" + (" (the LONGEST of every real preset's: the "
                                                                          "worst case for a carried state)"
                                                                          if len(gaps) > 1 else "")
+
+
+def _usable(g) -> float:
+    """A BANK Gap's usable seconds (BANK4's fifth field `usable`, by name), else its whole walk (BANK2's four fields)."""
+    usable = getattr(g, "usable", None)
+    return float(g.walk if usable is None else usable)
 
 
 def build_gap(name: str) -> tuple[float, str]:
