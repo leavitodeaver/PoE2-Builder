@@ -7336,32 +7336,9 @@ SIGIL_SIDE = os.environ.get("POE2_SIGIL_SIDE", "1") == "1"
 SIGIL_PACT = re.compile(r"Gain Infernal Flame instead of spending Mana for Skill costs", re.I)
 
 
-# Sigil of Power at the fight's start (BANK2; the manager's 30 Nov ruling 3, "WALK-IN PLAYS COUNT: stage a Sigil of
-# Power"; AUDIT47 A47-6 (e)). Placing the Sigil and spending Mana in it need no target: in the boss's arrival gap (after
-# the load) the player places it k x step s before the boss is targetable and casts at nothing, so the fight opens at k =
-# min(4, whole steps in the gap) stages with duration - k x step s of the Sigil left (Mana spent at the build's own rate,
-# `spend`, which its income pays: the steady reading's rate). The worst case takes the SHORTEST game-paced gap (ruling 4:
-# what is built in the gap), the King's ~2 s. A start value for RAMP2's real-fight average (the steady average is still
-# the headline here); placed as the boss appears instead, it opens at 0 (the row).
-def sigil_start(stats: dict, walk: float) -> tuple[float, float, str]:
-    """(stages at the boss's first targetable moment, seconds of the Sigil left then, how) (the note above); (0, 0, "")
-    without a Sigil, Mana or spend."""
-    got = stats.get("_sigil")
-    if not got or walk <= 0:
-        return 0.0, 0.0, ""
-    duration, mana, spend = got[:3]
-    duration = duration or SIGIL_SECONDS
-    per = SIGIL_MANA_SHARE * mana
-    if per <= 0 or spend <= 0:
-        return 0.0, 0.0, ""
-    step = max(SIGIL_GAP, per / spend)
-    k = min(SIGIL_STAGES, math.floor(walk / step + 1e-9), math.ceil(duration / step - 1e-9) - 1)
-    k = max(0, k)
-    return float(k), duration - k * step, (f"staged in the boss's arrival gap ({walk:g} s after the load): placed "
-                                           f"{k * step:.1f} s before the boss is targetable, it opens at {k} stage(s) "
-                                           f"with {duration - k * step:.1f} s of its {duration:.1f} s left")
-
-
+# (BANK3, the manager's 1 Dec ruling on the SIGIL OVERLAP) The Sigil of Power's walk-in start (staged in the boss's arrival
+# gap) is RAMP's: fight_ramp.sigil_fight_stages (the real-fight headline). BANK2's sigil_start / _sigil_start_row (a second,
+# differing start value in this basis) are removed; bank.arrival_gaps / arrival_gap stay for RAMP's reader.
 def sigil_stages(lines: list[str], stats: dict) -> tuple[float, str]:
     """(average Sigil of Power stages, how) for a build with it; (0, "") without it."""
     got = stats.get("_sigil")
@@ -7391,15 +7368,7 @@ def sigil_stages(lines: list[str], stats: dict) -> tuple[float, str]:
                        "the Mana cap, R60-4)" if cap < 1 else "") + f" against {per:,.0f} a stage (50% of {mana:,.0f} maximum Mana), a "
                     f"stage every {step:.2f} s (at least {SIGIL_GAP:g} s), at most {SIGIL_STAGES}, over its {duration:.1f} "
                     f"s: {held:.2f} on average while in it, x {LEYLINE_UPTIME:.0%} of the fight standing in it (the user's "
-                    f"Leylines reasoning, the manager 16:11: LOW){shared} = {stages:.2f}" + _sigil_start_row(stats))
-
-
-def _sigil_start_row(stats: dict) -> str:
-    """The start value's row in sigil_stages' basis (sigil_start's note): the boss's own gap, the worst case's shortest."""
-    walk = min(g.walk for g in bank.arrival_gaps(stats))
-    k, left, how = sigil_start(stats, walk)
-    return (f"; at the fight's start (a start value for the real-fight average): {how} (row, placed as the boss "
-            "appears: 0)") if how else ""
+                    f"Leylines reasoning, the manager 16:11: LOW){shared} = {stages:.2f}")
 
 
 def armour_broken_uptime(lines: list[str], stats: dict) -> tuple[object, str]:

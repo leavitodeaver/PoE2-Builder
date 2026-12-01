@@ -34,12 +34,3 @@ def test_demon_form_start():
     assert R.demon_form_start(5000, 100, 30, 10, 17.0)[0] == 10.0  # capped at 10
     assert R.demon_form_start(300, 0, 30, 10, 17.0)[0] == 0.0  # reverts at 1 Life before the boss
     assert R.demon_form_start(5000, 100, 30, 10, 0.0)[0] == 0.0
-
-
-def test_sigil_start_staged_in_the_gap():
-    from builder.search import conditions as C
-    sigil = {"_sigil": (10.0, 1000.0, 100.0)}  # (10 s, 1,000 Mana: a stage per 500 at 100/s = every 5 s)
-    assert C.sigil_start(sigil, 17.0)[:2] == (1.0, 5.0)  # one stage, 5 s left (a second would leave none)
-    assert C.sigil_start(sigil, 2.0)[0] == 0.0  # the King's 2 s: under one step
-    assert C.sigil_start({"_sigil": (10.0, 1000.0, 1000.0)}, 17.0)[:2] == (4.0, 6.0)  # at most 4, 1 s apart
-    assert C.sigil_start({}, 17.0) == (0.0, 0.0, "")
