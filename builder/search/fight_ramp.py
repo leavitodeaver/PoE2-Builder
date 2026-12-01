@@ -1123,11 +1123,21 @@ def main_uses_scale(build) -> list[dict]:
     burst, seals = 0.0, ""
     if get("SealMax") > 0 and get("SealCooldown") > 0 and get("CastRate") > 0 and per_use > 0:
         burst, seals = unleash_burst(build, per_use, get("SealMax"), get("SealCooldown"), get("CastRate"))
-    T = uses_kill_time(pool, per_use, times, steady * share * (1.0 - hit_share - poison_share),
-                       steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share), burst=burst,
-                       cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (past the steady fight: never the cap)
+    lead, lead_words = ((0.0, "") if minion or totems > 0 or not times
+                        else first_use_lead(build, times[0], name))
+
+    def kill(ts: list[float]) -> float:
+        return uses_kill_time(pool, per_use, ts, steady * share * (1.0 - hit_share - poison_share),
+                              steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share),
+                              burst=burst, cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (never the cap)
+    T = kill([t - lead for t in times])
     plain = pool / steady
     factor = plain / T if T > 0 else 1.0
+    if lead > 0:
+        T_after = kill(times)
+        lead_words += (f"; started after the boss is targetable (the first use {times[0]:.2f} s in): "
+                       f"x{plain / T_after:.3f}, a row" if T_after > 0 else "")
+        times = [t - lead for t in times]
     if abs(factor - 1.0) < 1e-4:
         return []
     objective.whole_scales[USES_KEY] = factor
@@ -1138,12 +1148,53 @@ def main_uses_scale(build) -> list[dict]:
         "basis": (f"{name}'s {pool:,.0f} Life and Energy Shield at {steady:,.0f} DPS is {plain:,.2f} s at a steady "
                   f"rate; in uses: the main skill{' (its minions, together)' if minion else ''} ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
                   f"first use {times[0]:.2f} s in ({speed:.2f} uses a second"
-                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{seals}{totem_words}, the kill on a whole use (half a use "
+                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{lead_words}{seals}{totem_words}, the kill on a whole use (half a use "
                   f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),
         "confidence": "MEDIUM",
         "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "
                  + ("count, and the stored uses open it" if capped and stored > 1 else "count")
                  + f"; at the steady rate from the first second: {steady:,.0f} DPS")}]
+
+
+# (RAMP6; AUDIT46 A46-33 / A46-64, the manager's ruling 2 of 1 Dec 10:40; AUDIT50 A50-1) The main skill's FIRST use may be
+# started in the arrival gap's last moment so it LANDS as the boss becomes targetable (t = 0): the player sees the bar
+# appear. A walk-in play, so only within the USABLE gap (build_gap). A cast or a throw and its fuse: the part of the
+# first use's wind-up the gap holds comes off every use's landing (the timeline starts that much before the fight); a
+# CHANNELLED or charged first use (skill type Channel: Plasma Blast's charge) only whole, its whole charge inside the
+# usable gap (A50-1), else none. "Started after the boss is targetable" is a row. Not for a minion or totem main (their
+# own AI starts on the boss when it is targetable: RAMP3's waves). RAMP's timeline OWNS the opener (A50-1): MECH-B's
+# plasma_charge_model's pre-charged opening shot (its `opening` = base / fight, fed by fight_move_parts' "fight") is
+# retired with this (MECHB89). GAP: the usable gap is also where the walk-in presses (family 10's pre-cast buffs), the
+# Sigil (family 2) and the warcries (family 11) go; their times are not taken out of it here (the upper reading, LOW:
+# the worst case's 2 s gap holds a ~1 s wind-up beside a ~1 s buff).
+FIRST_LEAD = os.environ.get("POE2_FIGHT_LEAD", "1") != "0"  # (POE2_FIGHT_LEAD=0: the first use started at t = 0)
+
+
+def first_use_lead(build, first: float, name: str) -> tuple[float, str]:
+    """(seconds the main's first use is started before the fight, words) (the note above)."""
+    if not FIRST_LEAD or first <= 0:
+        return 0.0, ""
+    gap, gap_how = build_gap(name)
+    if gap <= 0:
+        return 0.0, ""
+    from builder.search.context import skill_types_of
+
+    channel = False
+    try:
+        group = build.main_group() or {}
+        gem = next((g for g in group.get("gems") or [] if g.get("enabled", True) and not g.get("support")), None)
+        channel = gem is not None and "Channel" in set(skill_types_of(getattr(build, "ctx", None), gem.get("name")))
+    except Exception:  # (a test double)
+        channel = False
+    if channel:
+        if first > gap + 1e-9:
+            return 0.0, (f"; a channelled first use's whole {first:.2f} s charge doesn't fit the usable arrival gap "
+                         f"({gap_how}): started at the fight's start")
+        lead = first
+    else:
+        lead = min(first, gap)
+    return lead, (f"; its first use started {lead:.2f} s before the boss is targetable (the usable arrival gap: "
+                  f"{gap_how}; A46-33), so it lands {first - lead:.2f} s in")
 
 
 def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float, cast_rate: float) -> tuple[float, str]:

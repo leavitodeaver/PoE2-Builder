@@ -315,6 +315,7 @@ class _UsesBuild:
 def test_main_uses_scale_sets_a_whole_scale(monkeypatch):
     from builder.search import conditions as C2
     monkeypatch.setattr(C2, "boss_pool", lambda name, reading=None: 4.8 * 1000.0)
+    monkeypatch.setattr(fr, "FIRST_LEAD", False)  # (RAMP6: the first use started at t = 0, as RAMP2 wrote this)
     b = _UsesBuild(7580.0, {"Speed": 7.58, "CombinedDPS": 7580.0, "TotalDPS": 7580.0})
     notes = fr.main_uses_scale(b)
     assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx(4.8 / 5.3, rel=1e-4) and notes

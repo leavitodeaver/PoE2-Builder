@@ -120,3 +120,34 @@ def test_walk_in_warcry_power_per_boss(monkeypatch):
     # the buff (4 s of 8): steady 50%; cast at the boss lands at 0.8 s: 60% (w 0.2); cast in the walk-in: 100% (w 1)
     assert king == pytest.approx(1.0 + 0.2 * 0.5) and "x1.500, a row" in king_how
     assert aber == pytest.approx(1.5) and "x1.100, a row" in aber_how
+
+
+def test_first_use_lands_at_the_fight_start_within_the_usable_gap(monkeypatch):
+    # A46-33: a 0.132 s cast started in the gap's last moment lands at t = 0; "after targetable" a row
+    import test_ramp1_fight as t1
+    from builder.search import conditions as C
+
+    monkeypatch.setattr(C, "boss_pool", lambda name, reading=None: 4.8 * 1000.0)
+    b = t1._UsesBuild(7580.0, {"Speed": 7.58, "CombinedDPS": 7580.0, "TotalDPS": 7580.0})
+    notes = fr.main_uses_scale(b)
+    # 4.8 uses of 1000, the first at 0, one each 1 / 7.58 s, half a use late: (4.8 - 0.5) / 7.58 s
+    assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx((4.8 / 7.58) / (4.3 / 7.58), rel=1e-4)
+    assert "x0.906, a row" in notes[0]["basis"] and "A46-33" in notes[0]["basis"]
+    # a gap shorter than the wind-up: the part it holds
+    monkeypatch.setattr(fr, "build_gap", lambda name: (0.05, "a short gap"))
+    fr.main_uses_scale(b)
+    assert 4.8 / 5.3 < b.objective.whole_scales[fr.USES_KEY] < 4.8 / 4.3
+
+
+def test_a_channelled_first_use_only_whole_inside_the_usable_gap(monkeypatch):
+    # A50-1: a charged channel (Plasma Blast's 2.85 s) needs its whole charge inside the usable gap
+    class B:
+        ctx = type("Ctx", (), {"gems": {"Plasma Blast": {"skillTypes": ["Attack", "Channel"]}}})()
+
+        def main_group(self):
+            return {"index": 1, "gems": [{"name": "Plasma Blast", "support": False, "enabled": True}]}
+
+    monkeypatch.setattr(fr, "build_gap", lambda name: (2.0, "the King's 2 s"))
+    assert fr.first_use_lead(B(), 2.85, "x")[0] == 0.0
+    monkeypatch.setattr(fr, "build_gap", lambda name: (43.0, "Atziri's 43 s"))
+    assert fr.first_use_lead(B(), 2.85, "x")[0] == pytest.approx(2.85)
