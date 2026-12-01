@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import math
 import os
-import random
 import re
 import sys
 from collections.abc import Callable
@@ -33,6 +32,7 @@ from builder.search.gear import OWNED  # (SEARCHB3: the user's own items, listed
 from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT, boss_recovery, goal_value, number, rank_key,
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
+from builder.search import screen_order
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
                                       triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
@@ -453,7 +453,16 @@ class Run:
             self.notes.append(f"Not screened as the main skill: {len(held)} triggered skills an item or passive grants "
                               f"({', '.join(held[:6])}{', ...' if len(held) > 6 else ''}): nothing models what triggers "
                               "them yet, so their rate would be a guess; name one as the main skill to get it anyway.")
-        random.Random(0).shuffle(screen)  # a time-capped screen shouldn't favour early names
+        # (SEARCHD8; THE USER 26 Nov, the adaptive-search rule) a time-capped screen screens only its first share: with
+        # POE2_SCREEN_RELEVANCE on, setups are drawn by their relevance to the request (screen_order: game data, a floor
+        # share, no repeats); off, the seeded shuffle as before
+        screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, ascendancy,
+                                               code=(self.payload.get("request") or {}).get("seed_code"))
+        if relevance and any(relevance.values()):
+            lead = [n for n, v in sorted(relevance.items(), key=lambda x: -x[1])[:5] if v > 0]
+            self.notes.append("The skill screen drew its setups by their relevance to your request (its ascendancy, its "
+                              f"class's passives, required items and passives, your PoB code), most relevant first: "
+                              f"{', '.join(lead)}; every skill keeps a share of the draw.")
         chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds
         results = pool.run_tasks([("builder.search.inner:screen_task",
