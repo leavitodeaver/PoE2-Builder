@@ -5350,7 +5350,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     mods, notes = mods + bhatair_mods, notes + bhatair_notes
     trick_mods, trick_notes = trickster_model(skills, stats or {}, main, forbidden, groups or {})
     mods, notes = mods + trick_mods, notes + trick_notes
-    tempest_mods, tempest_notes = rising_tempest_model(skills, stats or {}, main, groups or {}, forbidden)  # (GEM54)
+    tempest_mods, tempest_notes = rising_tempest_model(skills, stats or {}, main, groups or {}, forbidden,  # (GEM54)
+                                                       texts or ())  # (GEM57: infinite-Duration curses)
     mods, notes = mods + tempest_mods, notes + tempest_notes
     olroth_mods, olroth_notes = olroth_model(skills, forbidden)
     mods, notes = mods + olroth_mods, notes + olroth_notes
@@ -8554,6 +8555,26 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
 # own stat; the game's virtual track_number_of_skills_of_different_elemental_types_used_recently /
 # number_of_skills_of_different_elemental_types_used_recently, on no source, name a count of TYPES used: no help
 # deciding whether the supported skill's own type counts). GAP left (labelled): a skill with no use rate read (0), minions' skills (not "you": not counted).
+# (GEM57; RESEARCH77 R77-1, research/rising-tempest-curse-elements-r77.md: "a curse turned into an aura (Blasphemy) or
+# applied by Curse-on-Hit lines is not USED each time it applies"; an OVERCOUNT before) A side skill with no press share
+# was read at PoB's Speed, i.e. used nonstop: on 341f0687f9 a hand-cast Elemental Weakness at 3.21 uses/s and the
+# Persistent Elemental Conflux at 2.25/s, so Fire / Cold / Lightning all counted 100% of the time from them alone. Now
+# (tempest_use_rate) uses come from the build's own presses: the main skill at PoB's Speed; a triggered skill at PoB's
+# trigger rate (as before, MEDIUM); a curse in a Blasphemy group and a Persistent skill (Heralds, Purities, Elemental
+# Conflux, Siphon Elements, Archmage, ...: the game's Persistent skill type) are used ONCE, when activated, and not again
+# in the fight (0 past the first 4 s; RESEARCH77's reading for the aura, UNVERIFIED in game; a Persistent skill's own
+# triggered effects, a Herald's explosion, not counted as its uses: UNVERIFIED, the lower reading); a pressed Full DPS
+# group at its press share (as before); any other side skill at conditions.skill_use_rate (its cooldown, else once per
+# its duration (a hand-cast curse: recast to keep it up, curse_uses' play), else the search's chosen presses, else 0,
+# labelled), the reader Retreat and Tailwind use; a curse while "Curses you inflict have infinite Duration" holds: cast
+# once (0). Curse-on-Hit item lines make no skill here (not counted, as before: they never were). Row: the old reading
+# (every side skill at PoB's rate).
+# Caveats checked: what changes a skill's uses is its group (Blasphemy, a Meta trigger, a totem), its own types
+# (Persistent), its cooldown / duration with the build's modifiers (PoB's useRates row), the search's chosen presses and
+# press shares, and the infinite-Duration curse line (CURSE_FOREVER): all read here. GAPS (labelled): Hexblast as the
+# main recasts a curse each detonation cycle (hexblast_cycle) and a lapse-played curse (CURSE_LAPSE) every duration +
+# 0.5 s: both read at once per duration (an undercount of at most a few % of a curse's uses); a totem's own casts count
+# as the totem's (by_totem skills read as any other side skill: whether a totem's use is "yours" is UNVERIFIED).
 RISING_TEMPEST_STAT = "support_elemental_damage_+%_final_per_different_elemental_skill_used_recently"
 RISING_TEMPEST_ENTRY = "model-gem54-rising-tempest"
 RECENTLY = 4.0  # s, KeywordPopups Recently
@@ -8583,21 +8604,50 @@ def rising_tempest_groups(skills: list[Skill]) -> set[int]:
         skill_elements(s.name) or number(s.support_stats.get(RISING_TEMPEST_STAT)))}
 
 
+def tempest_use_rate(skill: Skill, skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
+                     forever: bool = False) -> tuple[float, str]:
+    """(GEM57, R77-1) (uses a second, how) of a skill for Rising Tempest's "used Recently", from the build's own presses
+    (the comment above RISING_TEMPEST_STAT)."""
+    if main is not None and skill.group is not None and skill.group == main.group:
+        return _skill_rate(skill, stats, main, groups)
+    own = _skill_types().get(skill.name, frozenset())
+    mates = [k for k in skills if k.group == skill.group and k is not skill]
+    if "AppliesCurse" in own and any("IsBlasphemy" in _skill_types().get(k.name, ()) for k in mates):
+        return 0.0, "an Aura (Blasphemy): used once, when activated (R77-1, UNVERIFIED in game)"
+    if "Persistent" in own:
+        return 0.0, "a Persistent skill: used once, when activated (UNVERIFIED in game)"
+    if skill.triggered:
+        return _skill_rate(skill, stats, main, groups)
+    if "AppliesCurse" in own and forever:
+        return 0.0, "cast once: 'Curses you inflict have infinite Duration'"
+    row = groups.get(skill.group) or {}
+    if row.get("_press") is not None:
+        return _skill_rate(skill, stats, main, groups)
+    from builder.search.conditions import skill_use_rate
+
+    rate, why, _ = skill_use_rate(row, stats.get(PRESS_CHOICES_KEY) or {})
+    return rate, f"{row.get('name') or skill.name} on {why}"
+
+
 def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
-                         forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                         forbidden: set[str] = frozenset(), texts=()) -> tuple[list[dict], list[dict]]:
     """(GEM54) Rising Tempest: per supported skill, 12% more Elemental Damage for each other Elemental type used in the
-    last 4 s, at the build's own rates (comment above)."""
+    last 4 s, at the build's own rates (comment above). `texts`: the build's source lines (GEM57: CURSE_FOREVER)."""
     carriers = [c for c in skills if number(c.support_stats.get(RISING_TEMPEST_STAT)) and c.group is not None]
     if not carriers or RISING_TEMPEST_ENTRY in forbidden:
         return [], []
     label = "Rising Tempest: more Elemental Damage per other Elemental type used Recently*"
-    users = []
+    forever = any(CURSE_FOREVER.search(t) for t in texts or ())
+    users, before = [], []
     for s in skills:
         if s.group is None or not skill_elements(s.name) or s.minion or s.summon:
             continue
         if not (main is not None and s.group == main.group) and s.group not in groups:
             continue
-        rate, how = _skill_rate(s, stats, main, groups)
+        rate, how = tempest_use_rate(s, skills, stats, main, groups, forever)
+        old = _skill_rate(s, stats, main, groups)[0]  # (the row: every side skill at PoB's rate, the reading before)
+        if old > 0:
+            before.append((s, old))
         if rate > 0:
             users.append((s, rate, how))
     mods: list[dict] = []
@@ -8615,17 +8665,22 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
             continue
         per = number(c.support_stats.get(RISING_TEMPEST_STAT))
         own = skill_elements(c.name)
-        present, parts = {}, []
+        present, parts, old_present = {}, [], {}
         for element in ELEMENT_TYPES:
-            miss = 1.0
+            miss = old_miss = 1.0
             for s, rate, how in users:
                 if element in skill_elements(s.name):
                     miss *= 1 - min(1.0, RECENTLY * rate)
-                    parts.append(f"{s.name} ({element}) {rate:.2f}/s: {min(1.0, RECENTLY * rate):.0%} of the time")
-            present[element] = 1 - miss
+                    parts.append(f"{s.name} ({element}) {rate:.2f}/s ({how}): {min(1.0, RECENTLY * rate):.0%} of the "
+                                 "time")
+            for s, rate in before:
+                if element in skill_elements(s.name):
+                    old_miss *= 1 - min(1.0, RECENTLY * rate)
+            present[element], old_present[element] = 1 - miss, 1 - old_miss
         other = sum(v for e, v in present.items() if e not in own)
         every = sum(present.values())
         more, lower = per * every, per * other  # (GEM56, R76-7: its own type counts; the other types only, a row)
+        once = sorted({s.name for s, rate in before if not any(u is s for u, _, _ in users)})
         notes.append({
             "label": label, "value": f"{more:.3g}% more Elemental Damage on {c.name}", "confidence": "LOW",
             "entry": RISING_TEMPEST_ENTRY,
@@ -8635,7 +8690,11 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
                       f"(RESEARCH76 R76-7, MEDIUM-LOW; your skills at their own rates: "
                       f"{'; '.join(dict.fromkeys(parts)) or 'none used'}): {every:.2f} types on average, {more:.3g}% "
                       f"more (MEDIUM: periodic uses, triggered uses counted; PoB's boxes read the same). Row: the "
-                      f"other types only (its own never counting): {other:.2f} types, {lower:.3g}%. GEM54 / GEM56"),
+                      f"other types only (its own never counting): {other:.2f} types, {lower:.3g}%. "
+                      + (f"Not used in the fight (an Aura / Persistent skill used once when activated, or no press "
+                         f"chosen: R77-1): {', '.join(once)}. " if once else "")
+                      + f"Row: every side skill at PoB's rate (the reading before GEM57): "
+                        f"{per * sum(old_present.values()):.3g}%. GEM54 / GEM56 / GEM57"),
             "play": (f"Use {c.name} and skills of the other Elemental types at least once every 4 s. Without the others: "
                      f"{per * sum(v for e, v in present.items() if e in own):.3g}%; with the build's: {more:.3g}% more "
                      f"Elemental Damage on {c.name} (the other types only: {lower:.3g}%).")})

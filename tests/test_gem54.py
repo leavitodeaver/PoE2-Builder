@@ -109,8 +109,9 @@ def test_rising_tempest_counts_the_other_types_used_recently():
     spark = Skill("Spark", 1, spell=True)  # Lightning, the main: 1 cast/s -> always used recently
     volcano = Skill("Volcano", 2, attack=True, support_stats={models.RISING_TEMPEST_STAT: 12})  # Fire
     comet = Skill("Comet", 3, spell=True)  # Cold, 1 cast / 8 s -> used recently half the time
-    rows = {2: {"index": 2, "name": "Volcano", "speed": 0.5, "_press": None},
-            3: {"index": 3, "name": "Comet", "speed": 0.125, "_press": None}}
+    # (GEM57, R77-1: an unpressed side skill is used at its cooldown / once per its duration / the chosen presses)
+    rows = {2: {"index": 2, "name": "Volcano", "speed": 0.5, "duration": 2.0, "_press": None},
+            3: {"index": 3, "name": "Comet", "speed": 0.125, "cooldown": 8.0, "_press": None}}
     mods, notes = models.rising_tempest_model([spark, volcano, comet], {"Speed": 1.0}, spark, rows)
     # (GEM56, RESEARCH76 R76-7) Volcano's own Fire counts too: 2.5 types the headline; the other types only (1.5) a row
     assert mods == [models.raw_mod("ElementalDamage", "MORE", 12 * 2.5, "Volcano", tag=models.RISING_TEMPEST_ENTRY)]

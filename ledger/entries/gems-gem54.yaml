@@ -18,6 +18,11 @@
     types only (GEM54's headline) a row (checked: game Stats
     ids with different_elemental / tempestuous across Mods, PassiveSkills, GrantedEffectStatSets, SoulCoreStats,
     UtilityFlaskBuffs, GrantedEffectQualityStats: only the support's own stat and two virtual trackers on no source).
+    (GEM57, RESEARCH77 R77-1, an OVERCOUNT before) Uses from the build's own presses (models.tempest_use_rate): a
+    curse made an Aura by Blasphemy and a Persistent skill are used once, when activated (UNVERIFIED in game); an
+    unpressed side skill at its cooldown / once per its duration / the search's chosen presses, else 0; a curse under
+    "Curses you inflict have infinite Duration" once. Before, every unpressed side skill was read at PoB's Speed (used
+    nonstop): probes POE2T1258 341f0687f9 x0.994, POE2T1260 2c99267cc7 x0.971. Row: the old reading.
   sources: ["builder/search/models.py (rising_tempest_model)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportTempestuousTempoPlayer)",
             "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua (risingTempest boxes)",
