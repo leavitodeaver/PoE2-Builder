@@ -813,15 +813,16 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
 # Cooldown, StoredUses, CastRate (the use time when capped), DetonationTime (Short / Long Fuse in it), Repeats in PoB's
 # per-use damage, the press model's busy share (fewer main uses), its hit / DoT split and PoisonDuration. GAPS: Second
 # Wind's support_double / triple_number_of_cooldown_uses (PoB maps neither: StoredUses misses them, an UNDERCOUNT for
-# those 2 groups, labelled); Seals gained on the walk-in (Unleash / Salvo full at the start: A47-2's second half, not
-# yet); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
+# those 2 groups, labelled); Seals gained on the walk-in: Unleash's full Seals read (unleash_burst), Salvo's (more
+# Projectiles) and Expand's (area) not (A47-2's second half, in part); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
 # projectile travel time (not read); a channel's ticks taken as its uses; a TOTEM main (PoB's TotemsSummoned) and a
 # MINION main are skipped (each minion's Speed
 # times their count is its use rate, not read here: the steady rate kept, the upper reading); in Full DPS scoring the
 # main's own press_scales cut isn't taken off its Speed (fewer, larger uses: the loss read a little small).
 USES_KEY = "the real fight: the main skill's uses"
 USES_FIELDS = ("Speed", "Cooldown", "StoredUses", "CastRate", "DetonationTime", "CombinedDPS", "TotalDPS", "PoisonDPS",
-               "PoisonDuration", "TotemsSummoned")
+               "PoisonDuration", "TotemsSummoned", "SealMax", "SealCooldown")
+UNLEASH_STAT = "support_spell_rapid_fire_repeat_use_damage_+%_final"  # (SkillStatMap: PoB's SealRepeatPenalty, Unleash)
 
 
 def use_times(n: int, speed: float, cooldown: float = 0.0, stored: float = 0.0, use_time: float = 0.0,
@@ -860,16 +861,18 @@ def _landed(times: list[float], t: float) -> float:
 
 
 def uses_kill_time(pool: float, per_use: float, times: list[float], dot: float, poison: float, poison_for: float,
-                   other: float, cap: float = 1800.0) -> float:
+                   other: float, cap: float = 1800.0, burst: float = 0.0) -> float:
     """The real fight's length: per_use x uses landed (_landed) + the main's DoT (`dot` a second from the first use,
-    `poison` built over `poison_for` s from it) + `other` a second from the start reaches `pool`."""
+    `poison` built over `poison_for` s from it) + `other` a second from the start + `burst` at the first use (Seals
+    banked on the walk-in) reaches `pool`."""
     first = times[0] if times else 0.0
 
     def done(t: float) -> float:
         on = max(0.0, t - first)
         poisoned = poison * (on - on * on / (2 * poison_for) if on < poison_for else on - poison_for / 2) \
             if poison_for > 0 else poison * on
-        return per_use * _landed(times, t) + dot * on + poisoned + other * t
+        return (per_use * _landed(times, t) + dot * on + poisoned + other * t
+                + (burst if times and t >= first else 0.0))
 
     lo, hi = 0.0, 1.0
     while done(hi) < pool and hi < cap:
@@ -926,8 +929,11 @@ def main_uses_scale(build) -> list[dict]:
     fuse = get("DetonationTime")
     n = int(min(pool / per_use, 4000.0)) + 2 if per_use > 0 else 1
     times = use_times(n, speed, cooldown if capped else 0.0, stored if capped else 0.0, use_time, fuse)
+    burst, seals = 0.0, ""
+    if get("SealMax") > 0 and get("SealCooldown") > 0 and get("CastRate") > 0 and per_use > 0:
+        burst, seals = unleash_burst(build, per_use, get("SealMax"), get("SealCooldown"), get("CastRate"))
     T = uses_kill_time(pool, per_use, times, steady * share * (1.0 - hit_share - poison_share),
-                       steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share))
+                       steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share), burst=burst)
     plain = pool / steady
     factor = plain / T if T > 0 else 1.0
     if abs(factor - 1.0) < 1e-4:
@@ -940,12 +946,41 @@ def main_uses_scale(build) -> list[dict]:
         "basis": (f"{name}'s {pool:,.0f} Life and Energy Shield at {steady:,.0f} DPS is {plain:,.2f} s at a steady "
                   f"rate; in uses: the main skill ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
                   f"first use {times[0]:.2f} s in ({speed:.2f} uses a second"
-                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}, the kill on a whole use (half a use "
+                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{seals}, the kill on a whole use (half a use "
                   f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),
         "confidence": "MEDIUM",
         "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "
                  + ("count, and the stored uses open it" if capped and stored > 1 else "count")
                  + f"; at the steady rate from the first second: {steady:,.0f} DPS")}]
+
+
+def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float, cast_rate: float) -> tuple[float, str]:
+    """(RAMP2, family 6; AUDIT47 A47-2's Seals) (the extra damage of an Unleash main's first cast with its Seals full,
+    words). The Seals fill on the walk-in (a Seal every SealCooldown s, no target needed; SealMax x SealCooldown is a
+    few seconds, inside every preset's arrival gap, R75-7 / R76-1), so the first cast repeats SealMax times x (1 +
+    penalty), where PoB's steady reading gives each cast m = 1 / SealCooldown / (cast rate x 1.1) x (1 + penalty)
+    (CalcOffence 1139-1160): the burst is (SealMax x (1 + penalty) - m) x one cast's own damage (per_use / (1 + m)).
+    Unleash only (the support stat PoB maps to SealRepeatPenalty on damage): Salvo's Seals add Projectiles and Expand's
+    area (gaps, labelled). After the burst the Seals refill at the steady rate (the steady reading's own)."""
+    from builder.search.objective import number
+
+    try:
+        skills = build.call("activeSkills", supportStats=[UNLEASH_STAT])["skills"]
+        group = build.main_group()
+    except Exception:  # (a test double)
+        return 0.0, ""
+    main = next((s for s in skills if not s.get("disabled") and group and s.get("group") == group.get("index")
+                 and number((s.get("supportStats") or {}).get(UNLEASH_STAT)) != 0), None)
+    if main is None:
+        return 0.0, ""
+    penalty = 1.0 + number(main["supportStats"][UNLEASH_STAT]) / 100.0
+    m = (1.0 / seal_cooldown) / (cast_rate * 1.1) * penalty
+    extra = max(0.0, seal_max * penalty - m)
+    if extra <= 0:
+        return 0.0, ""
+    return extra * per_use / (1.0 + m), (f"; Unleash's {seal_max:g} Seals full from the walk-in: its first cast "
+                                         f"repeats {seal_max:g} times (x{penalty:.2f} each) where the steady reading "
+                                         f"gives every cast {m:.2f}")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

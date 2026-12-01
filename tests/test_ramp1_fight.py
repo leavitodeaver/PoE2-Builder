@@ -381,3 +381,18 @@ def test_real_fight_prefers_the_weighed_headline():
     plain = fr.real_fight(b)[0]
     b.weighed_dps = 500.0
     assert fr.real_fight(b)[0] == pytest.approx(min(plain * 2, 1800.0))
+
+
+def test_unleash_burst_and_kill_time():
+    class B:
+        def call(self, what, **kw):
+            return {"skills": [{"group": 2, "supportStats": {fr.UNLEASH_STAT: -50}}]}
+
+        def main_group(self):
+            return {"index": 2}
+    # 2 Seals, one per 2 s, cast rate 1/s: steady m = 0.5 / 1.1 x 0.5 = 0.227 extra a cast; full: 2 x 0.5 = 1.0
+    burst, words = fr.unleash_burst(B(), 1.227, 2.0, 2.0, 1.0)
+    m = 0.5 / 1.1 * 0.5
+    assert burst == pytest.approx((1.0 - m) * 1.227 / (1 + m)) and "Seals full" in words
+    times = fr.use_times(10, 1.0)
+    assert fr.uses_kill_time(3.0, 1.0, times, 0, 0, 0, 0, burst=1.0) < fr.uses_kill_time(3.0, 1.0, times, 0, 0, 0, 0)
