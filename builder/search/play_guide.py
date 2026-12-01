@@ -30,6 +30,7 @@ KINDS: dict[str, tuple[str, str]] = {
     "conditionAtCloseRange": (PLAYER, "fight the boss at close range"),
     "conditionStationary": (PLAYER, "stand still while attacking or casting"),
     "conditionHitMeleeRecently": (PLAYER, "land a melee hit at least every 4 s"),
+    "conditionHitRecently": (PLAYER, "hit the boss with one of your own skills at least every 4 s"),  # (MECH126)
     "parryActive": (PLAYER, "attack as often as you can and Parry the boss's telegraphed hits (about one "
                             "every 5 s assumed), or cast Refutation on cooldown (how much you parry is up to you)"),
     "conditionBeenHitRecently": (FIGHT, "the boss lands a hit on you at least every 4 s (your evasion and block allow it)"),

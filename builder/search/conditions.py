@@ -11748,6 +11748,36 @@ def _hit_melee_recently(lines: list[str], stats: dict) -> tuple[object, str]:
                     "a totem's or minion's melee hits not counted, RESEARCH77)")
 
 
+# (MECH126; the x1.21 MECH125 left open on 69b25958d1) PoB's "Have you Hit Recently?" box (conditionHitRecently). PoB's
+# "Melee hit recently" box ALSO sets Condition:HitRecently (vendor Modules/ConfigOptions.lua 1142-1144, implyCond
+# "HitRecently"), and PoB turns Hit Recently on by itself only when the MAIN skill hits and isn't a totem, trap or mine
+# (CalcPerform.lua 418-422). Nothing of ours set this box (checked: grep of builder/ for conditionHitRecently / HitRecently:
+# only BeenHitRecently readers). So on a totem / trap / mine / minion main, Hit Recently came only from the melee box,
+# which MECH125's 2d6c37a0 now sets from YOUR melee hits only: a player hitting the boss with a non-melee skill of their
+# own beside such a main read no Hit Recently (an UNDERCOUNT of every "if you've Hit Recently" line). Now the box is on
+# from your own hits in the other groups, of any type (side_hit_rows' rows not used by a totem: stats["_own_side_hits"]),
+# one in the last 4 s for min(1, 4 x their hits a second) of the fight (uses evenly spaced, MEDIUM, as the melee box).
+# Where PoB already sets it (a main skill you use that hits), the box changes nothing. Caveats checked (what else makes
+# "you hit"): the main skill (PoB's own rule, kept); the melee box (implies it, kept); minions' / totems' / Companions'
+# hits (not yours, RESEARCH77 (4), MEDIUM: not counted); Thorns / Retaliation hits (not in side_hit_rows: a GAP, LOW, an
+# undercount where a build hits only with them); a trap's / mine's side hits (side_hit_rows doesn't mark them; counted as
+# yours, UNVERIFIED: PoB doesn't count a trap / mine main's hits as yours).
+HIT_RECENTLY_VAR = "conditionHitRecently"
+
+
+def _you_hit_recently(lines: list[str], stats: dict) -> tuple[object, str]:
+    """(MECH126: HIT_RECENTLY_VAR's note) PoB's "Hit Recently" box from your own hits in the other groups."""
+    rows = [r for r in stats.get("_own_side_hits") or () if number(r.get("hits")) > 0]
+    hits = sum(number(r["hits"]) for r in rows)
+    if hits <= 0:
+        return 0.0, ""
+    up = min(1.0, RECENTLY * hits)
+    how = "; ".join(str(r.get("how") or r.get("name")) for r in rows[:3])
+    return _box(up, f"your own hits in other groups land {hits:.2f} a second ({how}): one in the last {RECENTLY:g} s "
+                    f"{up:.0%} of the fight ({shared(up)}; uses taken as evenly spaced, MEDIUM; a totem's or minion's hits "
+                    "not counted, RESEARCH77). PoB sets it itself when your main skill hits and isn't a totem, trap or mine")
+
+
 def _stunned_enemy_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     if not any(STUNNED_ENEMY_RECENTLY.search(t) for t in lines):
         return 0.0, ""
@@ -12071,6 +12101,8 @@ CONDITIONS: list[Condition] = [
     Condition("conditionMoving", "Moving while using skills (play-style choice; MECH86)", value_fn=_moving, fields=()),
     Condition(MELEE_RECENTLY_VAR, "Melee hit recently (your own melee hits; MECH125)", value_fn=_hit_melee_recently,
               fields=("Speed", "TotemLife")),
+    Condition(HIT_RECENTLY_VAR, "Hit recently (your own hits in other groups; MECH126)", value_fn=_you_hit_recently,
+              fields=()),
     Condition("conditionAtCloseRange", "Enemy at close range (a melee main skill)", main_types=("Melee",)),
     *(Condition(var, label, value_fn=debuff_uptime(var),
                 fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
@@ -14679,6 +14711,8 @@ class Conditions:
                                       and e.get("group") in (groups_all.get("mainSocketGroup"), None))
         stats["_own_melee_side"] = [r for r in stats["_side_rows"] if r.get("melee") and r.get("index") not in totem_groups
                                     and "Attack" in ((every.get(r["name"]) or {}).get("skillTypes") or ())]
+        # (MECH126: HIT_RECENTLY_VAR's note) your own hits of any type in the other groups (a totem's aren't yours)
+        stats["_own_side_hits"] = [r for r in stats["_side_rows"] if r.get("index") not in totem_groups]
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], group_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
