@@ -98,9 +98,14 @@
   confidence: LOW
   notes: >-
     PATCH_CHECK H1-10 (part_H1 row 11). PoB maps it to nothing (checked: SkillStatMap.lua and Modules/*.lua for
-    "shatter_fang"). models.bhatair_model: uptime = min(1, 15 s x the main skill's Freezes a second (buildup_rate));
+    "shatter_fang"). models.bhatair_model: uptime = min(1, 15 s x the supported skills' Freezes a second);
     floor(PoB's Rage / 2)% of Damage as extra Cold on the player x the uptime. LOW: each Freeze taken to refresh the
-    buff; allies not counted. Main skill only.
+    buff; allies not counted. (GEM54) The boss's one Freeze bar: the whole build's Freezes (buildup_rate with the
+    other groups' buildup) x the supported skills' share of the fill (main and side carriers, MEDIUM). (GEM56) A
+    Primed-Freeze skill (Arctic Howl, Wave of Frost, Shattering Concoction) Freezes a 70%+ bar with its own use: the
+    Freeze rate counts Primed Freeze (build.primed_freeze), and P = min(1, 0.3 x the unprimed refill x the Primed uses
+    a second) of the Freezes go to the Primed skills (the supported ones by their share of the uses), the rest by
+    the buildup share.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportBhatairsVengeancePlayer)",
             "data/game-26476662/files/data/statdescriptions/gem_stat_descriptions.csd",
             "scratch/notes2/part_H1.md row 11 (0.5.0: 2 Rage, 15 s)"]

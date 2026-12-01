@@ -8237,6 +8237,22 @@ def ratha_model(skills: list[Skill], stats: dict, main: Skill | None, texts: lis
 # SoulCoreStats, UtilityFlaskBuffs, GrantedEffectQualityStats: only SupportBhatairsVengeancePlayer), Rage (PoB's Rage
 # stat, the build's own sources: MECH-C's), a boss immune to Freeze (0). GAP left (labelled): allies; a side
 # carrier whose rate the bridge gives none (0, said).
+# (GEM56, GEM54's labelled GAP) A Primed-Freeze skill (conditions.PRIMED_FREEZE_SKILLS: Arctic Howl, Wave of Frost,
+# Shattering Concoction; MECH82's primed_refill) Freezes a boss whose bar is at 70%+ with its own use, so that Freeze is
+# its own, whatever filled the bar. The build's Freeze rate now counts Primed Freeze (build.primed_freeze, handed in as
+# stats[BHATAIR_PRIMED]: before, this model read the rate without it, an UNDERCOUNT for every Primed-Freeze build), and of
+# its Freezes a share P comes at a Primed use: P = 1 when the uses come at least once in the 70%-100% part of the refill,
+# else (1 - 0.7) x refill x uses a second (uses spread evenly, MEDIUM, as primed_refill); those go to the supported
+# Primed-Freeze skills by their share of the Primed uses; the other (1 - P) by the buildup share as before. Caveats
+# checked: what Freezes a Primed boss: PRIMED_FREEZE_SKILLS, complete (checked 26650308: has_freeze_cull is an
+# ImplicitStat of WaveOfFrostPlayer, WolfArcticHowlPlayer and ShatteringConcoctionPlayer only, across every stat column
+# of every table; has_freeze_cull_from_freezing_mark on no row (Freezing Mark's 0.4.0 rework); ActiveSkills texts with
+# Primed + Freeze add Moment of Vulnerability (a visage, no Freeze); patch notes 0.3.0 Wave of Frost / Shattering
+# Concoction; PoB has_freeze_cull on the same three); their uses (the main's Speed at its share, a side carrier's rate x
+# press, as _primed_freeze reads them; the supported ones' own uses where the build's count missed them); the threshold
+# (KeywordPopups PrimedFreeze: Unique 70%; the presets are Unique). GAP left (labelled): a supported Primed-Freeze skill
+# whose rate the bridge gives none (0, as above).
+BHATAIR_PRIMED = "_bhatair_primed_freeze"  # (GEM56) build.primed_freeze (uses/s of the Primed-Freeze skills, how)
 BHATAIR_STAT = "supported_skill_grants_shatter_fang_to_you_and_allies_in_presence_for_base_X_ms_on_freeze"
 BHATAIR_ENTRY = "model-gem11-bhatair-cold-on-freeze"
 BHATAIR_OTHERS = "_bhatair_buildup_others"  # (GEM54) build.buildup_others, handed in by Assumptions' gem_stat call
@@ -8260,6 +8276,8 @@ def bhatair_model(skills: list[Skill], stats: dict, main: Skill | None,
     main_fill = hits_per_second(main_stats) * number(main_stats.get("FreezeBuildupAvg")) / 100
     others = dict(stats.get(BHATAIR_OTHERS) or stats.get("_buildup_others") or {})
     supported, parts = (main_fill, [f"{main.name} (main) {main_fill:.3g} bars/s"]) if own else (0.0, [])
+    from builder.search.conditions import PRIMED_FREEZE_SKILLS  # (GEM56: a supported Primed-Freeze skill's own Freezes)
+    primed_mine = number(main_stats.get("Speed")) if own and main.name in PRIMED_FREEZE_SKILLS else 0.0
     for s in carriers:
         if own is not None and s is own:
             continue
@@ -8273,13 +8291,23 @@ def bhatair_model(skills: list[Skill], stats: dict, main: Skill | None,
         fill = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100 * number(row.get("FreezeBuildupAvg")) / 100
         supported += fill
         parts.append(f"{s.name} (side) {fill:.3g} bars/s")
+        if s.name in PRIMED_FREEZE_SKILLS:
+            primed_mine += uses
     # (the side carriers' fill is part of the other groups' buildup; where the bridge's count left one out, its own
     # fill stands in: the others' total is at least the side carriers')
     side = supported - (main_fill if own else 0.0)
     others["Freeze"] = max(others_fill({"_buildup_others": others}, "Freeze"), side)
     total = main_fill + thorns_fill(stats, "Freeze") + others["Freeze"]
     share = min(1.0, supported / total) if total > 0 else 0.0
-    freezes = buildup_rate({**stats, "_buildup_others": others}, "Freeze") * share
+    primed = stats.get(BHATAIR_PRIMED) or stats.get("_primed_freeze")
+    if primed_mine > number((primed or (0.0,))[0]):  # (the supported ones' own uses, where the build's count missed them)
+        primed = (primed_mine, "the supported Primed-Freeze skills' uses")
+    at_primed, primed_how = bhatair_primed_share({**stats, "_buildup_others": others}, primed, primed_mine)
+    if at_primed[0] > 0:
+        share = at_primed[1] + (1 - at_primed[0]) * share
+        parts.append(primed_how)
+    all_freezes = buildup_rate({**stats, "_buildup_others": others, "_primed_freeze": primed}, "Freeze")
+    freezes = all_freezes * share
     uptime = min(1.0, seconds * freezes)
     rage = number(stats.get("Rage"))
     pct = math.floor(rage / 2 + 1e-9)
@@ -8287,8 +8315,9 @@ def bhatair_model(skills: list[Skill], stats: dict, main: Skill | None,
     who = " and ".join(s.name for s in carriers)
     note = {"label": label, "value": f"{value:.3g}% of Damage as extra Cold", "confidence": "LOW",
             "entry": BHATAIR_ENTRY,
-            "basis": (f"The boss Freezes {freezes / share if share > 0 else 0.0:.3f} times a second from all your hits "
-                      f"(PoB's Freeze buildup against its threshold, x6 after each, paused while Frozen); your skills "
+            "basis": (f"The boss Freezes {all_freezes:.3f} times a second from all your hits "
+                      f"(PoB's Freeze buildup against its threshold, x6 after each, paused while Frozen"
+                      f"{', sooner at a Primed-Freeze skill (MECH82)' if primed else ''}); your skills "
                       f"with Bhatair's Vengeance add {share:.0%} of the bar ({'; '.join(parts) or 'none'} of "
                       f"{total:.3g} bars/s: the Freezing hit taken to come from each skill by its share, MEDIUM; GEM54), "
                       f"so {freezes:.3f} Freezes a second are theirs: up {uptime:.0%} of the fight for {seconds:g} s "
@@ -8298,6 +8327,23 @@ def bhatair_model(skills: list[Skill], stats: dict, main: Skill | None,
     if value <= 0:
         return [], notes + [note]
     return [raw_mod("DamageGainAsCold", "BASE", value)], notes + [note]
+
+
+def bhatair_primed_share(stats: dict, primed: tuple | None, mine: float) -> tuple[tuple[float, float], str]:
+    """(GEM56) ((P: the share of the boss's Freezes that come at a Primed-Freeze use, the supported skills' part of
+    them), how): see BHATAIR_PRIMED's note (an unsupported Primed-Freeze skill's Freezes are its own too: they leave the
+    supported skills only the rest); ((0, 0), "") with no Primed-Freeze use or no buildup."""
+    rate = max(number((primed or (0.0,))[0]), mine)
+    if rate <= 0:
+        return (0.0, 0.0), ""
+    period = immobilise_period({**stats, "_primed_freeze": None}, "Freeze")
+    refill = period - immobilise_duration(stats, "Freeze") if period > 0 else 0.0
+    if refill <= 0:
+        return (0.0, 0.0), ""
+    p = min(1.0, (1.0 - PRIMED_FREEZE_UNIQUE) * refill * rate)
+    return (p, p * mine / rate), (f"{p:.0%} of the Freezes at a Primed-Freeze use ({mine:.3g} of {rate:.3g} uses/s "
+                                  f"yours: {p * mine / rate:.0%} of the Freezes; MECH82's 70% Primed threshold, uses "
+                                  f"spread evenly, MEDIUM)")
 
 
 # Trickster's Shard's Fractured Mimics (GEM11; PATCH_CHECK H1-10, an UNDERCOUNT). Trickster's Shard (sup_int.lua

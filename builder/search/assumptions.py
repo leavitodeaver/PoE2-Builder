@@ -4718,6 +4718,8 @@ class Assumptions:
                       "_main_share": main_time_share(build, main), models.COMBO_FACTS: combo,
                       # (GEM54: Bhatair's Vengeance's share of the boss's one Freeze bar, the other groups' buildup)
                       models.BHATAIR_OTHERS: dict(getattr(build, "buildup_others", None) or {}),
+                      # (GEM56: the Primed-Freeze uses a second, for its Freeze rate and a supported Howl's own Freezes)
+                      models.BHATAIR_PRIMED: getattr(build, "primed_freeze", None),
                       # (GEM55: Burgeon's channel ends at the fight's moves, read from the request's boss preset; its
                       # carriers' levelStats for their hold a press)
                       models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),

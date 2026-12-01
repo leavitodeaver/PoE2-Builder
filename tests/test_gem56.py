@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder.search import assumptions, bosses, models
+from builder.search.models import Skill
 
 
 def test_a_held_boss_stays_in_each_readers_area():
@@ -54,3 +55,31 @@ def test_cloud_stay_reads_the_hold():
     held = assumptions.Assumptions.cloud_stay(_cloud_self((1.0, "never moves")), 1, models.GAS_ARROW, 6.0, 3.0, 0.0)
     assert held is None  # (a boss that never moves: the cloud's whole life, as cloud_stay's None says)
 
+
+# (GEM54's labelled GAP) Bhatair's Vengeance on a Primed-Freeze skill: the Freezes it makes on a Primed boss are its own
+def test_bhatair_credits_a_supported_arctic_howls_primed_freezes():
+    main = Skill("Shred", 1, attack=True)
+    howl = Skill("Arctic Howl", 2, spell=True, support_stats={models.BHATAIR_STAT: 15000})
+    stats = {"Speed": 2, "HitChance": 100, "FreezeBuildupAvg": 10, "Rage": 30}  # Shred fills 0.2 bars/s
+    rows = {2: {"index": 2, "name": "Arctic Howl", "speed": 1.0, "_press": 0.5, "HitChance": 100,
+                "FreezeBuildupAvg": 0}}  # the Howl adds no buildup: 0.5 uses/s
+    primed = (0.5, "Arctic Howl 0.500 uses/s")
+    mods, notes = models.gem_stat_model([main, howl], stats={**stats, models.BHATAIR_PRIMED: primed}, main=main,
+                                        groups=rows)
+    alone, _ = models.gem_stat_model([main, howl], stats=stats, main=main, groups=rows)  # (its own uses stand in)
+    assert alone == mods
+    refill = models.immobilise_period(stats, "Freeze") - models.immobilise_duration(stats, "Freeze")
+    p = min(1.0, 0.3 * refill * 0.5)
+    freezes = models.buildup_rate({**stats, "_primed_freeze": primed}, "Freeze") * p
+    assert [m["value"] for m in mods if m.get("name") == "DamageGainAsCold"] == [
+        pytest.approx(15 * min(1.0, 15 * freezes), abs=0.01)]
+    assert any("Primed-Freeze use" in n.get("basis", "") for n in notes)
+
+
+def test_bhatair_main_carrier_shares_primed_freezes_with_an_unsupported_howl():
+    ice = Skill("Ice Strike", 1, attack=True, support_stats={models.BHATAIR_STAT: 15000})
+    stats = {"Speed": 2, "HitChance": 100, "FreezeBuildupAvg": 10, "Rage": 30,
+             models.BHATAIR_PRIMED: (5.0, "Arctic Howl 5 uses/s")}  # an unsupported Howl Freezes every Primed bar
+    mods, notes = models.gem_stat_model([ice], stats=stats, main=ice)
+    assert not [m for m in mods if m.get("name") == "DamageGainAsCold"]  # (every Freeze is the Howl's, not Ice Strike's)
+    assert models.bhatair_primed_share(stats, None, 0.0) == ((0.0, 0.0), "")
