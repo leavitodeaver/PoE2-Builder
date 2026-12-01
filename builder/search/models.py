@@ -23930,6 +23930,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
     scales: dict[str, float] = {}
     notes: list[dict] = []
     busy, users = 0.0, []
+    shared: dict[str, list[tuple[float, float]]] = {}  # (MECHB87: {name: [(ratio, its group's TotalDPS)]})
     ratios: dict[str, float] = {}  # (SEARCH49) each pressed skill's ratio, for the hold to the fight below
     main_rate = next((r for r in rates if r["index"] == main_index), None)
     orb_rates: dict[int, tuple[float, float]] = {}  # (MECHB28) {group: (presses/s, bolts/s)}, orb_cycle
@@ -23964,9 +23965,18 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         busy += real * action
         # (MECHB28: a side Orb of Storms' damage is its bolts, orb_cycle: PoB's entry is one bolt per cast)
         ratio = (orb_rates[rate["index"]][1] if rate["index"] in orb_rates else real * hits) / speed
-        scales[rate["name"]] = scales.get(rate["name"], 1.0) * ratio
-        users.append(rate["name"])
-        ratios[rate["name"]] = ratio
+        # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
+        # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
+        # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
+        # that group; equal weights where it's missing), so the sum over the entries is each group's own share
+        shared.setdefault(rate["name"], []).append((ratio, max(number(rate.get("totalDPS")), 0.0)))
+        parts = shared[rate["name"]]
+        weight = sum(w for _, w in parts)
+        scales[rate["name"]] = (sum(r * w for r, w in parts) / weight if weight > 0
+                                else sum(r for r, _ in parts) / len(parts))
+        if rate["name"] not in users:
+            users.append(rate["name"])
+        ratios[rate["name"]] = scales[rate["name"]]
         # Its ailments: PoB counts min(stacks, the most that count), stacks = chance x duration x its speed (its
         # StackPotential = stacks / most); at the real rate there are that x ratio
         ailing = []

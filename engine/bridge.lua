@@ -6502,6 +6502,9 @@ function bridge.useRates(args)
 				-- (MECHB10) a DetonatesAfterTime skill's fuse, PoB's DetonationTime (base x inc x more)
 				detonationTime = output.DetonationTime and jsonNumber(output.DetonationTime) or nil,
 				speed = jsonNumber(output.Speed or 0), cooldown = output.Cooldown and jsonNumber(output.Cooldown) or nil,
+				-- (MECHB87, models.press_model) the skill's TotalDPS with the group as main: its Full DPS entry's dps, the
+				-- weight when two pressed groups hold a skill of one name (they share one Full DPS scale key)
+				totalDPS = type(output.TotalDPS) == "number" and jsonNumber(output.TotalDPS) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
 				-- (MECHB64, models.mana_cap_row) its Mana a second used nonstop, PoB's ManaPerSecondCost (a channel's

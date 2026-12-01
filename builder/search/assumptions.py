@@ -1958,6 +1958,22 @@ def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] |
 PRESS_TRIGGERED_BY_DATA = True
 
 
+def rated_rows(build: Build, indices: list[int]) -> list[dict]:
+    """(MECHB87; GEM57's note, the manager 1 Dec 09:48) The bridge's useRates rows for `indices`, each group's row for the
+    active skill Assumptions.rate_presses rated (build.press_actives: GEM46's damaging fallback, MECHB72's untriggered
+    swap), else its selected one. Readers look press_scales up by the row's NAME; without this a group whose selected
+    skill isn't the one pressed (c4d2a585af: Spark + Trickster's Shard, whose selected row is Trickster's granted
+    "Fragment Self") found no press share and was read at PoB's nonstop rate."""
+    if not indices:
+        return []
+    rated = getattr(build, "press_actives", None) or {}
+    own = {g["index"]: g.get("mainActiveSkill") or 1 for g in build.call("groups")["groups"]}
+    actives = [rated.get(i) or own.get(i) or 1 for i in indices]
+    if any(a != (own.get(i) or 1) for a, i in zip(actives, indices)):
+        return build.call("useRates", indices=indices, actives=actives)["rates"]
+    return build.call("useRates", indices=indices)["rates"]
+
+
 def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[str, float]:
     """(MECHB87, models.lifelong_friend's note) {Temporary non-Companion minion skill: its uses a second} (its group's
     useRates row: PoB's trigger rate when triggered, else skill_use_rate at the search's press choices); {} without the
@@ -4884,7 +4900,7 @@ class Assumptions:
         full_dps = {g["index"] for g in build.groups() if g.get("fullDPS")} if side else set()  # (GEM55: side notes)
         side_groups = {r["index"]: {**r, "_press": press.get(r["name"]), "_upkeep": upkeep.get(r["name"]),
                                     models.IN_FULL_DPS: r["index"] in full_dps}
-                       for r in build.call("useRates", indices=side)["rates"]} if side else None
+                       for r in rated_rows(build, side)} if side else None  # (MECHB87: the rated active's row)
         stat_stats = {**stats, "_archon_x": {k: inputs.total(k) for k in models.ARCHON_TIMING},  # (GEM28: overgrown_model)
                       "_main_share": main_time_share(build, main), models.COMBO_FACTS: combo,
                       # (GEM54: Bhatair's Vengeance's share of the boss's one Freeze bar, the other groups' buildup)
@@ -4945,7 +4961,7 @@ class Assumptions:
                                  or number(main.level_stats.get("skill_maximum_number_of_combo_stacks"))):
             builders = models.vruun_builder_groups(found, main, bool(combo.get("any_attack")))
             rows = ({r["index"]: {**r, "_press": press.get(r["name"])}
-                     for r in build.call("useRates", indices=builders)["rates"]} if builders else {})
+                     for r in rated_rows(build, builders)} if builders else {})  # (MECHB87)
             held, why, _ = models.vruun_combo_share(main, {**stats, "_groups": rows, "_skills": found,
                                                            models.COMBO_FACTS: combo}, main)
             build.combo_on_use = (held, why)
@@ -7835,6 +7851,7 @@ class Assumptions:
         build.orb_presses = {}  # (MECHB29, for MECH-C's orb_remnants: {skill: (Orbs a second, how)}, set below)
         build.orb_bolts = None  # (MECHC44: a side Orb's bolts a second for the on-hit charge lines, set below)
         build.orb_bolt_groups = {}  # (MECHB58: {group: its bolts a second}, models.side_orb_hits)
+        build.press_actives = {}  # (MECHB87: {group: the active skill rated below}, rated_rows)
         if not pressed:
             build.objective.press_scales = {}
             return self.consume_ignite(groups, []) + self.cull_window()
@@ -7896,6 +7913,7 @@ class Assumptions:
         # none, nothing in it is pressed and it isn't charged (PoB's rate kept for its triggered damage).
         rates, actives, swapped, dropped = untriggered_presses(build.call, rates, actives, indices, by_index, main, fired)
         rates = mark(rates)  # (a swapped group's new row: marked as the rest)
+        build.press_actives = dict(zip(indices, actives))  # (MECHB87: rated_rows' note)
         pressed -= dropped
         self.triggered_selected = {"swapped": swapped, "dropped": sorted(dropped)}  # (MECHB72: the probe's / tests')
         for r in rates:  # (MECHB47: a Warcry's PoB Speed counts the action speed twice, so press_use_rate's ceiling for
