@@ -272,9 +272,10 @@ def test_burgeon_averages_over_the_channels_the_dodge_rhythm_allows():
     sup = {models.BURGEON_STAT: 20, models.BURGEON_CAP_STAT: 40}
     skill = Skill("Incinerate", 1, spell=True, support_stats=sup)
     mods, notes = models.gem_stat_model([skill], stats={}, main=skill)
-    channel = models.DODGE_EVERY - models.DODGE_ROLL_SECONDS  # 1.25 s: 0% for 1 s, 20% for 0.25 s
+    # (GEM55: the channel ends at the fight's moves, the worst case's fewest-moves preset, less the 0.75 s roll)
+    channel = models.fight_move_gap({})[0] - models.DODGE_ROLL_SECONDS
     assert [m["value"] for m in mods if m.get("name") == "Damage" and m.get("skill") == "Incinerate"] == [
-        pytest.approx(models.burgeon_average(20, 40, channel))]
+        pytest.approx(models.burgeon_average(20, 40, channel), abs=1e-3)]
     assert any(n["entry"] == models.BURGEON_ENTRY and "play" in n for n in notes)
 
 
@@ -311,7 +312,8 @@ def test_volt_charges_from_the_builds_dodge_rolls_and_caps_at_its_maximum():
     sup = {models.VOLT_PER_METRE_STAT: 2, models.VOLT_MAX_STAT: 30, models.VOLT_GAIN_STAT: 10}
     arrow = Skill("Lightning Arrow", 1, attack=True, support_stats=sup)
     mods, notes = models.gem_stat_model([arrow], stats={"Speed": 2, "MovementSpeedMod": 1}, main=arrow)
-    charges = 2 * models.DODGE_ROLL_METRES / models.DODGE_EVERY / 2  # 2 a metre, a roll every 2 s, 2 uses/s
+    # 2 a metre, a roll at each of the fight's moves (GEM55: the worst case's fewest-moves preset), 2 uses/s
+    charges = 2 * models.DODGE_ROLL_METRES / models.fight_move_gap({})[0] / 2
     assert [m["value"] for m in mods if m.get("name") == "DamageGainAsLightning"] == [pytest.approx(charges, abs=0.01)]
     assert any(n["entry"] == models.VOLT_ENTRY and "play" in n for n in notes)
     slow = Skill("Lightning Arrow", 1, attack=True, support_stats=sup)

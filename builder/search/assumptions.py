@@ -2147,6 +2147,35 @@ VOLCANIC_STEP_METRES = 1.2
 VOLCANIC_DODGE_METRES = models.DODGE_ROLL_METRES
 
 
+def burgeon_levels(build: Build, found: list) -> dict:
+    """(GEM55) {name: levelStats} of the Burgeon carriers without their own (models.burgeon_model's hold a press: a
+    stage skill's maximum stages); {} when there is none."""
+    names = sorted({s.name for s in found if number(s.support_stats.get(models.BURGEON_STAT)) > 0 and not s.level_stats})
+    if not names:
+        return {}
+    try:
+        rows = build.call("activeSkills", levelStats=names)["skills"]
+    except Exception:  # (a stand-in build in a unit test)
+        return {}
+    return {r.get("name"): dict(r.get("levelStats") or {}) for r in rows if r.get("levelStats")}
+
+
+def volt_walk(build: Build, found: list, main) -> tuple[bool, float, bool]:
+    """(GEM55) For models.volt_model: (the main skill can be used while moving and isn't channelled, its
+    movement_speed_+%_final_while_performing_action, PoB's Standing still box); (False, 0, False) with no Volt carrier."""
+    if main is None or not any(number(s.support_stats.get(models.VOLT_PER_METRE_STAT)) > 0 for s in found):
+        return False, 0.0, False
+    try:
+        types = set(skill_types_of(build.ctx, main.name))
+        level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[main.name])["skills"]
+                      if x.get("name") == main.name), {})
+        standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
+    except Exception:  # (a stand-in build in a unit test)
+        return False, 0.0, False
+    return ("UsableWhileMoving" in types and "Channel" not in types,
+            number(level.get(models.MOMENTUM_MOVE_STAT)), standing)
+
+
 def dodge_share() -> tuple[float, str]:
     """(the share of the boss's telegraphed attacks dodged, its label): boss_hits.ON_YOU_DODGE, the user's rate."""
     from builder.search import boss_hits
@@ -4679,12 +4708,19 @@ class Assumptions:
         side = models.gem_stat_side_groups(found, main, bool(combo.get("any_attack")))
         press = getattr(build.objective, "press_scales", None) or {}
         upkeep = getattr(build.objective, "upkeep_rates", None) or {}  # (GEM49: SEARCH41's kept-up side skills' uses)
-        side_groups = {r["index"]: {**r, "_press": press.get(r["name"]), "_upkeep": upkeep.get(r["name"])}
+        full_dps = {g["index"] for g in build.groups() if g.get("fullDPS")} if side else set()  # (GEM55: side notes)
+        side_groups = {r["index"]: {**r, "_press": press.get(r["name"]), "_upkeep": upkeep.get(r["name"]),
+                                    models.IN_FULL_DPS: r["index"] in full_dps}
                        for r in build.call("useRates", indices=side)["rates"]} if side else None
         stat_stats = {**stats, "_archon_x": {k: inputs.total(k) for k in models.ARCHON_TIMING},  # (GEM28: overgrown_model)
                       "_main_share": main_time_share(build, main), models.COMBO_FACTS: combo,
                       # (GEM54: Bhatair's Vengeance's share of the boss's one Freeze bar, the other groups' buildup)
-                      models.BHATAIR_OTHERS: dict(getattr(build, "buildup_others", None) or {})}
+                      models.BHATAIR_OTHERS: dict(getattr(build, "buildup_others", None) or {}),
+                      # (GEM55: Burgeon's channel ends at the fight's moves, read from the request's boss preset; its
+                      # carriers' levelStats for their hold a press)
+                      models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),
+                      models.BURGEON_LEVELS: burgeon_levels(build, found),
+                      models.VOLT_WALK: volt_walk(build, found, main)}  # (GEM55: walking while using the main skill)
         stat_mods, stat_notes = models.gem_stat_model(found, set(build.ctx.request.forbid_ledger_entries), stat_stats, main,
                                                       self.mods, build.call("getConfig")["input"], side_groups,
                                                       [e["text"] for e in source_lines],  # (GEM11: Salvo's Seal lines)

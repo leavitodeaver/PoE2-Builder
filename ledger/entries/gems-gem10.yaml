@@ -246,7 +246,7 @@
   status: proposed
 
 - id: model-gem10-burgeon-channel-time
-  title: "Burgeon: more damage per second channelled, over the channels the build's dodge rhythm allows"
+  title: "Burgeon: more damage per second channelled, over the channels the fight's moves allow (GEM55)"
   kind: model
   model: burgeon
   stats: ["support_chanelling_damage_+%_final_per_second_channelling", "support_channelling_damage_cap"]
@@ -254,12 +254,14 @@
   confidence: theory
   notes: >-
     PATCH_CHECK mirror sweep MB-7 (NOTES2): PoB reads the channelled time from a config box with no default, which
-    nothing sets, so Burgeon counts 0 (an UNDERCOUNT). models.burgeon_model: a channel lasts DODGE_EVERY -
-    DODGE_ROLL_SECONDS (2 s between rolls, the user's default, less the 0.75 s roll: 1.25 s), the bonus stepping once a
-    whole second (as PoB's count; UNVERIFIED), averaged over the channel and given as "more Damage" on the main skill
-    (PoB floors its Multiplier tag). The play guide gives the uninterrupted channel. Main skill only.
+    nothing sets, so Burgeon counts 0 (an UNDERCOUNT). models.burgeon_model (GEM55, THE USER's dodge ruling of 30 Nov,
+    AUDIT48 A48-3; was a fixed 2 s between rolls): a channel lasts the time between the fight's moves (the boss
+    preset's forced moves + 2 in 3 of its other attacks dodged; the worst case's fewest-moves preset, ~3.2 s; the
+    busiest a row) less the build's roll time; the bonus stepping once a whole second (as PoB's count; UNVERIFIED; the
+    smooth ramp a row), averaged over a continuous channel, or taken at the release for a release skill held to its
+    payoff; given as "more Damage" on the skill (PoB floors its Multiplier tag). Main skill and side carriers.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (Burgeon I / II)",
             "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua (multiplierChannelling)",
-            "builder/search/models.py DODGE_EVERY (the user's 7 Nov default)", "scratch/manager/PATCH_CHECK.md MB-7"]
+            "builder/search/models.py fight_move_gap (GEM55)", "scratch/manager/PATCH_CHECK.md MB-7"]
   test_in_game: "Channel a Burgeon II skill on a dummy: its hits should be 20% higher after 1 s, 40% after 2 s."
   status: proposed

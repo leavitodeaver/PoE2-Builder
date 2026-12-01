@@ -36,14 +36,15 @@
   confidence: LOW
   notes: >-
     PATCH_CHECK H1-8. PoB maps none of Volt's stats (checked: SkillStatMap.lua and Modules/*.lua for
-    "support_static_charge": no reader): 0, an UNDERCOUNT. models.volt_model: metres a second = the build's own dodge
-    roll (dodge_roll: base 4.6 m, its distance lines, movement speed) every DODGE_EVERY s (the user's default); Charge
-    a use = min(30, 2 x metres a second / PoB's Speed), given as DamageGainAsLightning on the main skill. LOW: a roll
-    counts as travelled (UNVERIFIED). The play guide gives walking the 15 m that fills it before each use (base run
-    speed 3.8 m/s x movement speed, LOW: FIX_QUEUE A9-4). Main skill only.
+    "support_static_charge": no reader): 0, an UNDERCOUNT. models.volt_model (GEM55, THE USER's dodge ruling of 30
+    Nov, AUDIT48 A48-5; was a roll every 2 s): metres a second = the build's own roll (dodge_roll: base 4.6 m, its
+    distance lines, movement speed) at each of the fight's moves (fight_move_gap), + walking while using a main skill
+    usable while moving, + rolls the build chooses for Volt on the main skill (their time off the main skill, chosen
+    where they pay); Charge a use = min(30, 2 x metres a second / the skill's uses a second), given as
+    DamageGainAsLightning on the skill (main and side carriers). LOW: a roll counts as travelled (UNVERIFIED).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua (SupportVoltPlayer)",
             "data/game-26476662/files/data/statdescriptions/gem_stat_descriptions.csd (support_static_charge_*)",
-            "builder/search/models.py dodge_roll, DODGE_EVERY", "patch notes 0.5.0 Bug Fixes (Volt's Chaining tag)"]
+            "builder/search/models.py dodge_roll, fight_move_gap", "patch notes 0.5.0 Bug Fixes (Volt's Chaining tag)"]
   test_in_game: "Walk 15 m, then fire a Volt-supported attack at a dummy: about 30% of its damage should be added as Lightning."
   status: proposed
 

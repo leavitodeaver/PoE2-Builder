@@ -5334,13 +5334,13 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     cry_mods, cry_notes = corrupting_cry_model(skills, stats or {}, main, groups or {}, forbidden,
                                                anaemia_cap(texts or [], stats or {}))  # (MECH83: Anaemia's cap)
     mods, notes = mods + cry_mods, notes + cry_notes
-    burgeon_mods, burgeon_notes = burgeon_model(skills, main, forbidden)
+    burgeon_mods, burgeon_notes = burgeon_model(skills, main, forbidden, stats, groups, texts)  # (GEM55)
     mods, notes = mods + burgeon_mods, notes + burgeon_notes
     salvo_mods, salvo_notes = salvo_model(skills, stats or {}, main, config, texts, forbidden)
     mods, notes = mods + salvo_mods, notes + salvo_notes
     nova_mods, nova_notes = nova_projectiles_model(main, stats or {}, config, forbidden)  # (GEM29)
     mods, notes = mods + nova_mods, notes + nova_notes
-    volt_mods, volt_notes = volt_model(skills, stats or {}, main, texts, forbidden)
+    volt_mods, volt_notes = volt_model(skills, stats or {}, main, texts, forbidden, groups)  # (GEM55: groups)
     mods, notes = mods + volt_mods, notes + volt_notes
     ratha_mods, ratha_notes = ratha_model(skills, stats or {}, main, texts, forbidden)
     mods, notes = mods + ratha_mods, notes + ratha_notes
@@ -6825,16 +6825,50 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
 # Channelling Skills you use yourself, causing them to deal more damage the longer they have been Channelled":
 # support_chanelling_damage_+%_final_per_second_channelling 10 / 20, support_channelling_damage_cap 40. PoB reads the
 # time from a config box with no default ("Channeling for # seconds", ConfigOptions.lua ~1176: Multiplier:
-# ChannellingTime), which nothing sets, so Burgeon counts 0. The build decides how long a channel lasts: against a boss
-# the player dodge rolls every DODGE_EVERY seconds (the user's default, 7 Nov 2026) and a roll ends the channel, so a
-# channel lasts DODGE_EVERY - DODGE_ROLL_SECONDS (1.25 s). The bonus steps once per whole second channelled, as PoB's
-# count box (ASSUMPTION, UNVERIFIED: the game may ramp it smoothly); the hits are spread evenly through the channel, so the
-# average more Damage is (1 / L) x the integral of min(per second x floor(t), cap) over the channel. Given as one "more
-# Damage" on the main skill (PoB floors its Multiplier tag, so the average can't go in the box). The play guide gives
-# the uninterrupted channel too. Main skill only.
+# ChannellingTime), which nothing sets, so Burgeon counts 0. The bonus steps once per whole second channelled, as PoB's
+# count box (ASSUMPTION, UNVERIFIED: the game may ramp it smoothly; the smooth ramp is a row). Given as one "more Damage"
+# on the skill (PoB floors its Multiplier tag, so the average can't go in the box).
+# (GEM55, AUDIT48 A48-3, THE USER'S DODGE RULING 30 Nov 17:59, card "Split by purpose", replacing the 7 Nov "one roll
+# every 2 s"): a channel ends when the player moves out of a boss attack, so a channel lasts the time between the fight's
+# moves less the roll: the boss's forced moves (boss_hits.red_flash_rate's per-use table) + 2 in 3 of its other damaging
+# uses dodged (boss_hits.ON_YOU_DODGE, the user's 21 Nov rate), one use every bosses.USE_EVERY s of the preset, slowed by
+# the build's Slows on it (PoB's enemySkillTime against its defence cadence): the same sum as assumptions.fight_moves
+# (MECH-B's Presence / Mirror reading), so one event is read one way. The worst case (no boss named) reads the real preset
+# with the FEWEST moves, as fight_moves does (Arbiter of Ash: ~3.2 s between moves, a ~2.4 s channel), with the busiest
+# preset as a row; rows at 1/2 and 3/4 dodged (DODGE_SHARE_ROWS). The roll's own time is the build's (dodge_roll's
+# seconds: "X% faster Dodge Roll"). A skill whose damage lands at the RELEASE (BURGEON_RELEASE, from the game's own
+# descriptions: "Channel ... then release", "Release to ...", "cannot be fired unless fully charged", "the explosion
+# occurs ...") deals its hit at the time channelled a use: held to its own payoff point (the user's 21 Nov channel-hold
+# ruling; conditions.side_channel_hold, MECH-C's reading: one attack time for a release skill, its maximum stages for a
+# stage skill, else one use time, LOW) and never past the next move; a continuous channel (Incinerate, Whirling Assault,
+# Rampage, Flame Breath, ...) averages the bonus over the whole channel, its hits spread evenly. Side carriers (GEM55,
+# A48-13's Burgeon 8): each side group's own hold a press (side_channel_hold on its useRates row), never past the next
+# move; a line on the skill's name (counted only where that skill is in the score's Full DPS; a name held in two groups,
+# one without Burgeon, isn't counted: said).
+# Caveats checked (by meaning: KeywordPopups Channelling; game Stats ids with channel / channelling and interrupt / dodge /
+# move / roll / break / stop / end (none lets a channel go on through a roll; checked 26650308: only end-animation,
+# Lightning Tendrils pulse, Wither targeting and charge-when-channelling ids); PoB ModParser's ChannellingTime tags; patch
+# notes (grep_notes): 0.5.0 "clicking to move while channelling a skill that can be used while moving will no longer
+# interrupt channelling": walking out of an attack keeps such a channel (a row; the headline: a move by roll ends it, THE
+# USER's ruling)): what changes how long a channel lasts: the boss's attack rate (its preset; the build's Slows), the share dodged
+# (the user's rate, rows), forced moves (the preset's table), the roll's time (dodge_roll's faster-roll lines), the
+# skill's own payoff (release skills; at least its base_minimum_channel_time_ms: Bonestorm 0.3 s, Supercharged Slam 1 s;
+# Bonestorm's release is one cast when a cast fills every spike: PoB's hit time ceil(20 / projectiles) x the cast
+# time), the skill's own end (Rampage / Flame Breath end "after a short amount of time" unless
+# Rage is spent: at least base_minimum_channel_time_ms 3000 + 650 / a 4 s Rage-free window, longer than the moves' gap,
+# so the move ends them first: read as the gap). GAPS (labelled): a stun or a hit that interrupts the player (not read:
+# the 1 in 3 not dodged taken as not breaking the channel); the build's OWN rolls for a roll-fed line (none counted here:
+# a build that rolls more breaks its channels more, said in the play row).
 BURGEON_STAT = "support_chanelling_damage_+%_final_per_second_channelling"
 BURGEON_CAP_STAT = "support_channelling_damage_cap"
 BURGEON_ENTRY = "model-gem10-burgeon-channel-time"
+BURGEON_RELEASE = frozenset({"Flameblast", "Blood Sacrament", "Snipe", "Plasma Blast", "Supercharged Slam", "Volcano",
+                             "Bonestorm", "Detonating Arrow", "Perfect Strike", "Gathering Storm", "Kelari's Judgment",
+                             "Shield Charge"})  # (the game's descriptions, 26650308: the damage at the release)
+BURGEON_FULL_CHARGE = frozenset({"Plasma Blast"})  # ("cannot be fired at all unless fully charged": no early release)
+FIGHT_BOSS = "_fight_boss"  # (GEM55) the request's boss preset name, handed in by Assumptions' gem_stat call
+BURGEON_LEVELS = "_burgeon_levels"  # (GEM55) {skill name: levelStats} for Burgeon carriers (side_channel_hold's stages)
+BURGEON_LABEL = "Burgeon: more Damage for the time channelled"
 
 
 def burgeon_average(per_second: float, cap: float, seconds: float) -> float:
@@ -6849,30 +6883,168 @@ def burgeon_average(per_second: float, cap: float, seconds: float) -> float:
     return total / seconds
 
 
-def burgeon_model(skills: list[Skill], main: Skill | None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """The main skill's average Burgeon bonus over the channels the build's dodge rhythm allows, and its note."""
+def burgeon_at(per_second: float, cap: float, seconds: float, smooth: bool = False) -> float:
+    """(GEM55) The more Damage (%) a release deals after `seconds` channelled (stepping once a whole second, or smooth)."""
+    if seconds <= 0 or per_second <= 0:
+        return 0.0
+    return min(per_second * (seconds if smooth else math.floor(seconds + 1e-9)), cap)
+
+
+def burgeon_smooth_average(per_second: float, cap: float, seconds: float) -> float:
+    """(GEM55) The average over a channel of `seconds` with the bonus ramping smoothly (the row)."""
+    if seconds <= 0 or per_second <= 0:
+        return 0.0
+    full = cap / per_second
+    if seconds <= full:
+        return per_second * seconds / 2
+    return (cap * full / 2 + cap * (seconds - full)) / seconds
+
+
+def fight_move_gap(stats: dict, share: float | None = None, busiest: bool = False) -> tuple[float, str]:
+    """(GEM55) (seconds between the fight's moves, where): the boss's forced moves + `share` (the user's 2 in 3) of its
+    other damaging uses, as assumptions.fight_moves sums them. `stats`: enemySkillTime and FIGHT_BOSS (else the worst
+    case: the real preset with the fewest moves, or with `busiest` the most)."""
+    share = boss_hits.ON_YOU_DODGE if share is None else share
+
+    def rate(name: str, seen: dict) -> float:
+        red = boss_hits.red_flash_rate({**seen, "_boss": name})[0]
+        scored = number(seen.get("enemySkillTime"))
+        slowed = scored / bosses.defence_hit_every(name) if scored > 0 else 1.0
+        every = bosses.USE_EVERY.get(name, 0.0) * slowed
+        return red + ((1 - boss_hits.red_use_share(name)) / every * share if every > 0 else 0.0)
+
+    name = stats.get(FIGHT_BOSS) or bosses.DEFAULT
+    if busiest or name == boss_hits._worst() or name not in bosses.USE_EVERY:
+        rows = sorted((rate(n, {**stats, "enemySkillTime": 0}), n) for n in bosses.REAL if n in bosses.USE_EVERY)
+        if not rows:
+            return 0.0, "no boss preset with a use rate"
+        moves, name = rows[-1] if busiest else rows[0]
+        where = f"{'the busiest preset' if busiest else 'the worst case: the real preset with the fewest moves'}, {name}"
+    else:
+        moves, where = rate(name, stats), name
+    return (1 / moves if moves > 0 else 0.0), where
+
+
+def burgeon_model(skills: list[Skill], main: Skill | None, forbidden: set[str] = frozenset(), stats: dict | None = None,
+                  groups: dict | None = None, texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+    """Burgeon's bonus on each carrier over the channels the fight's moves allow (see above): the main skill and (GEM55)
+    side carriers. `groups`: gem_stat_side_groups' useRates rows; `texts`: the build's lines (the roll's time)."""
     if BURGEON_ENTRY in forbidden or main is None:
         return [], []
-    own = next((s for s in skills if s.name == main.name and s.group == main.group), None)
-    per = number((own.support_stats if own else {}).get(BURGEON_STAT))
-    cap = number((own.support_stats if own else {}).get(BURGEON_CAP_STAT))
-    if per <= 0 or cap <= 0:
+    from builder.search.conditions import side_channel_hold
+
+    stats, groups = stats or {}, groups or {}
+    carriers = [s for s in skills if number(s.support_stats.get(BURGEON_STAT)) > 0
+                and number(s.support_stats.get(BURGEON_CAP_STAT)) > 0 and s.group is not None]
+    if not carriers:
         return [], []
-    channel = max(0.0, DODGE_EVERY - DODGE_ROLL_SECONDS)
-    more = burgeon_average(per, cap, channel)
-    full = cap / per  # (seconds to reach the cap channelling without a break)
-    note = {"label": "Burgeon: more Damage for the time channelled", "value": f"{more:.3g}% more",
-            "basis": (f"{main.name} channelled {channel:g} s at a time (a dodge roll every {DODGE_EVERY:g} s, the user's "
-                      f"default, ends the channel; the roll takes {DODGE_ROLL_SECONDS:g} s): {per:g}% more per whole "
-                      f"second, up to {cap:g}%, averages {more:.3g}% (PoB's channelling box is empty: 0; LOW: the bonus "
-                      "taken to step once a second)"),
-            "confidence": "theory", "entry": BURGEON_ENTRY,
-            "play": (f"Burgeon grows {per:g}% a second while you keep channelling, up to {cap:g}% after {full:g} s: "
-                     f"rolling every {DODGE_EVERY:g} s it averages {more:.3g}%; channelling {full:g} s or more between "
-                     f"rolls gets close to {cap:g}%.")}
-    if more <= 0:
-        return [], [note]
-    return [raw_mod("Damage", "MORE", more, main.name)], [note]
+    roll = dodge_roll(texts or [], stats)["seconds"]
+    gap, where = fight_move_gap(stats)
+    busy_gap, busy_where = fight_move_gap(stats, busiest=True)
+    levels = stats.get(BURGEON_LEVELS) or {}
+    mods: list[dict] = []
+    notes: list[dict] = []
+    done: set[str] = set()
+    for s in sorted(carriers, key=lambda c: not (c.group == main.group and c.name == main.name)):
+        if s.name in done:
+            continue
+        done.add(s.name)
+        is_main = s.group == main.group and s.name == main.name
+        if any(c.name == s.name and c.group is not None and number(c.support_stats.get(BURGEON_STAT)) <= 0
+               for c in skills):
+            notes.append({"label": BURGEON_LABEL, "value": 0, "confidence": "theory", "entry": BURGEON_ENTRY,
+                          "basis": (f"{s.name} has Burgeon in one group and not in another: a line on {s.name} would "
+                                    "credit both copies, so it isn't counted (an undercount, said)")})
+            continue
+        if s.triggered:
+            continue  # (Burgeon supports skills you use yourself: a triggered use isn't one)
+        per, cap = number(s.support_stats.get(BURGEON_STAT)), number(s.support_stats.get(BURGEON_CAP_STAT))
+        release = s.name in BURGEON_RELEASE
+        if is_main:
+            row = {"speed": number(stats.get("Speed"))}
+        elif s.group in groups and not groups[s.group].get("triggered"):
+            row = groups[s.group]
+        else:
+            notes.append({"label": BURGEON_LABEL, "value": 0, "confidence": "theory", "entry": BURGEON_ENTRY,
+                          "basis": f"{s.name} has Burgeon on a side group whose use rate wasn't read: not counted (an "
+                                   "undercount, said)"})
+            continue
+        level = s.level_stats or levels.get(s.name) or {}
+        hold, hold_how, hold_conf = side_channel_hold(s.name, row, level)
+        least = number(level.get("base_minimum_channel_time_ms")) / 1000  # (a release can't come sooner)
+        if release and least > hold > 0:
+            hold, hold_how = least, f"{hold_how}; at least its {least:g} s minimum channel"
+        spike_row = ""
+        if s.name == BONESTORM and not is_main and number(row.get("speed")) > 0:
+            # (a side Bonestorm: bonestorm_model's stage line is the main skill's; PoB's side row is one cast a use, a
+            # cast filling as many spikes as the skill fires projectiles (its hit time ceil(spikes / projectiles) x the
+            # cast time): the projectile count isn't on the row, so the headline takes one cast (the lower reading; at
+            # least its minimum channel) and one spike a cast is a row)
+            top = max(1, int(number(level.get("base_number_of_allowed_bone_storm_projectiles")) or BONESTORM_MAX))
+            spike_row = (f"; one spike a cast ({top} casts, {top / number(row.get('speed')):.2f} s; a row): "
+                         f"{burgeon_at(per, cap, min(top / number(row.get('speed')), max(0.0, gap - roll))):.3g}%")
+        full_charge = s.name in BURGEON_FULL_CHARGE and hold > 0
+
+        def value(g: float, smooth: bool = False) -> tuple[float, float]:
+            channel = max(0.0, g - roll)
+            if release:
+                held = hold if full_charge else min(hold, channel) if hold > 0 else channel
+                return burgeon_at(per, cap, held, smooth), held
+            if not is_main and hold > 0:
+                channel = min(channel, hold)  # (a side press held its own hold, never past the next move)
+            return (burgeon_smooth_average if smooth else burgeon_average)(per, cap, channel), channel
+
+        more, held = value(gap)
+        rows = (f"; {busy_where} (a move every {busy_gap:.2f} s): {value(busy_gap)[0]:.3g}%"
+                + "".join(f"; {d:.0%} dodged (a row): {value(fight_move_gap(stats, d)[0])[0]:.3g}%"
+                          for d in DODGE_SHARE_ROWS if abs(d - boss_hits.ON_YOU_DODGE) > 1e-9)
+                + f"; the bonus ramping smoothly (a row): {value(gap, True)[0]:.3g}%" + spike_row
+                + (f"; walking out of the boss's attacks instead of rolling, if {s.name} can be used while moving (0.5.0: "
+                   "moving no longer interrupts such a channel; UNVERIFIED that a slowed walk clears a pinnacle's "
+                   f"telegraphs; a row): up to {cap:g}%" if not release else ""))
+        full = cap / per
+        what = ((f"released after {held:.2f} s channelled (held to its payoff: {hold_how}; {hold_conf}; "
+                 + ((f"it can't be fired before it is fully charged, and its charge outlasts the {max(0.0, gap - roll):.2f} s"
+                     " between moves: the player holds it through a move or loses the charge; PoB's rate is kept (lost "
+                     "charges not read: a possible OVERCOUNT of its rate, said)") if full_charge and hold > gap - roll
+                    else "never past the next move") + ")") if release else
+                (f"channelled {held:.2f} s at a time, the bonus averaged over the channel"
+                 + ("" if is_main else f" (a press held {hold:.2f} s: {hold_how}; {hold_conf})")))
+        notes.append({
+            "label": BURGEON_LABEL, "value": f"{more:.3g}% more" + ("" if is_main else f" ({s.name}, a side skill)"),
+            "basis": (f"{s.name} {what}: the fight makes you move every {gap:.2f} s ({where}: its forced moves + "
+                      f"{boss_hits.ON_YOU_DODGE:.0%} of its other attacks dodged, the user's rate; your Slows on it "
+                      f"read), a move ends the channel, the roll takes {roll:.2f} s: {per:g}% more per whole second, up "
+                      f"to {cap:g}%, gives {more:.3g}% (PoB's channelling box is empty: 0; LOW: the bonus taken to step "
+                      "once a second)" + rows
+                      + ("" if is_main else full_dps_said(row))),
+            "confidence": "LOW", "entry": BURGEON_ENTRY,
+            "play": (f"Burgeon on {s.name} grows {per:g}% a second while you keep channelling, up to {cap:g}% after "
+                     f"{full:g} s; a dodge roll or a forced move ends the channel: with a move every {gap:.2f} s it "
+                     f"gives {more:.3g}%"
+                     + ("" if release else f"; channelling {full:g} s or more between moves gets close to {cap:g}%")
+                     + ". Rolling more often (for a roll-fed line) shortens it.")})
+        if more > 0:
+            mods.append(raw_mod("Damage", "MORE", more, s.name))
+    return mods, notes
+
+
+IN_FULL_DPS = "_full_dps"  # (GEM55) a side group's useRates row: is the group in PoB's Full DPS (bridge groups' fullDPS)
+
+
+def full_dps_said(row: dict | None) -> str:
+    """(GEM55) '; ...' saying whether a side group's line reaches the score: only where the skill is in Full DPS."""
+    if (row or {}).get(IN_FULL_DPS) is False:
+        return ("; this group ISN'T in the build's Full DPS now, so the line reaches no score until the skill is "
+                "(the search adds a group to Full DPS when it pays)")
+    if (row or {}).get(IN_FULL_DPS):
+        return "; the group is in the build's Full DPS"
+    return "; it reaches the score only where the skill is in Full DPS"
+
+
+def burgeon_groups(skills: list[Skill]) -> set[int]:
+    """(GEM55) The groups burgeon_model reads a use rate from."""
+    return {s.group for s in skills if number(s.support_stats.get(BURGEON_STAT)) > 0 and s.group is not None}
 
 
 # Salvo's Seals and random directions (GEM11; PATCH_CHECK H1-6). Salvo (sup_dex.lua SupportSalvoPlayer, the game's
@@ -7715,60 +7887,137 @@ def sacrifice_life_model(rows: list[tuple[str, float, float, str]], life: float)
 # Charge consumed" (support_static_charge_%_damage_gained_as_lightning_per_10_charge 10: the text is the value / 10 per
 # Charge). Patch notes (--history "Volt"): 0.5.0 only "Fixed an issue where Volt Support incorrectly had the Chaining
 # tag". PoB maps none of the three (checked: SkillStatMap.lua and Modules/*.lua for "support_static_charge": no reader), so
-# it counts 0. The rate comes from the build's own movement (CLAUDE.md rule 2): against a boss the player dodge rolls every
-# DODGE_EVERY s (the user's default, 7 Nov 2026), dodge_roll() giving the build's own metres a roll (its distance lines and
-# movement speed), so m = metres / DODGE_EVERY a second; each use of the main skill (PoB's Speed) consumes
-# min(maximum, per metre x m / Speed) Charges, given to PoB as DamageGainAsLightning on the skill. LOW / UNVERIFIED: a
-# dodge roll counts as "travelled" (the text doesn't say walking only). Walking between uses (a play choice, not in the
-# headline: a lone boss gives no reason to walk but Volt) is the play guide's "with it" row. Main skill only; a side
-# skill with Volt is said, not counted. Volt's other stat, support_static_charge_X_chains_per_10_charge ("[Chain] {0}
-# time per ten Voltaic Charge consumed"), isn't on the Volt gem in PoB's data (sup_dex.lua) and isn't read here.
+# it counts 0. Each use consumes min(maximum, per metre x metres a second / uses a second) Charges, given to PoB as
+# DamageGainAsLightning on the skill. LOW / UNVERIFIED: a dodge roll counts as "travelled" (the text doesn't say walking
+# only). Volt's other stat, support_static_charge_X_chains_per_10_charge ("[Chain] {0} time per ten Voltaic Charge
+# consumed"), isn't on the Volt gem in PoB's data (sup_dex.lua) and isn't read here.
+# (GEM55, AUDIT48 A48-5, THE USER'S DODGE RULING 30 Nov 17:59, card "Split by purpose", replacing the 7 Nov "one roll every
+# 2 s"): the metres come from the build's play, never a flat roll rate:
+# - the fight's own moves (fight_move_gap: the boss's forced moves + 2 in 3 of its other attacks dodged, the worst case's
+#   fewest-moves preset), each the build's own roll (dodge_roll: its distance lines and movement speed): free metres;
+# - walking while using the main skill when it can be used while moving (the game's UsableWhileMoving type, not a channel;
+#   usage.BASE_RUN x PoB's MovementSpeedMod x (1 + its movement_speed_+%_final_while_performing_action), over the main
+#   skill's share of the fight): a player who sockets Volt keeps moving (CLAUDE.md's rate rule; Momentum's GEM40 reading);
+#   none with PoB's Standing still box ticked;
+# - rolls the build CHOOSES to make for Volt (the main skill only): r extra rolls a second, each taking the roll's time
+#   (dodge_roll's seconds) off the main skill (a DPS "less" with its hit cut), r picked where (1 - r t) x (1 + the extra
+#   Lightning) is highest (the extra Lightning taken as that much more damage for the choice, LOW: PoB then scores the
+#   chosen line itself); the play guide gives the "without them / with them" rows.
+# Side carriers (A48-13 / A48-5: NINJA1's 2 Volt carriers are side groups): the same free metres at the side skill's own
+# uses (_skill_rate), no chosen rolls (a roll for a side skill costs the main skill's time: the lower reading, said); a
+# line on its name, reaching the score where it is in Full DPS; a name in two groups, one without Volt, isn't counted.
+# Caveats checked (by meaning: Stats ids with static_charge / voltaic, dodge_roll with distance / speed (dodge_roll's own
+# list), movement_speed_+%_final_while_performing_action; KeywordPopups none for Voltaic Charge (checked 26650308)): the
+# boss's attack rate and forced moves (its preset; the build's Slows), the share dodged (the user's rate), the roll's
+# distance and time (dodge_roll), movement speed, the skill's own move-while-performing stat, the Standing still box.
+# GAPS (labelled): a Travel skill's own dash / leap distance (Volt on a travel skill: its own metres not read, as
+# Momentum's); Blink / teleports (UNVERIFIED whether they count as travelled: not read).
 VOLT_PER_METRE_STAT = "support_static_charge_charge_gain_per_metre"
 VOLT_MAX_STAT = "support_static_charge_maximum_charge"
 VOLT_GAIN_STAT = "support_static_charge_%_damage_gained_as_lightning_per_10_charge"
 VOLT_ENTRY = "model-gem11-volt-charge-from-movement"
-VOLT_WALK_SPEED = 3.8  # m/s, LOW: base run speed (FIX_QUEUE A9-4, the manager ~10:55), for the play guide's walking row
+VOLT_WALK_SPEED = 3.8  # m/s, LOW: base run speed (FIX_QUEUE A9-4, the manager ~10:55); (GEM55) kept for old readers
+VOLT_WALK = "_volt_walk"  # (GEM55) (main skill usable while moving, its move-while-performing %, standing): Assumptions
+VOLT_LABEL = "Volt: Voltaic Charge from movement, as extra Lightning Damage"
+
+
+def volt_groups(skills: list[Skill]) -> set[int]:
+    """(GEM55) The groups volt_model reads a use rate from."""
+    return {s.group for s in skills if number(s.support_stats.get(VOLT_PER_METRE_STAT)) > 0 and s.group is not None}
 
 
 def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list[str] | None = None,
-               forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """Volt on the main skill: the Voltaic Charge its uses consume from the build's dodge rolls, as extra Lightning."""
-    if VOLT_ENTRY in forbidden:
+               forbidden: set[str] = frozenset(), groups: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """Volt: the Voltaic Charge each carrier's uses consume from the build's moves (comment above), as extra Lightning."""
+    if VOLT_ENTRY in forbidden or main is None:
         return [], []
-    label = "Volt: Voltaic Charge from movement, as extra Lightning Damage"
-    notes = [{"label": label, "value": 0, "confidence": "theory", "entry": VOLT_ENTRY,
-              "basis": f"{s.name} has Volt but isn't the main skill: its Charge isn't counted (an undercount, said)"}
-             for s in skills if number(s.support_stats.get(VOLT_PER_METRE_STAT)) and
-             main is not None and (s.name, s.group) != (main.name, main.group)]
-    own = None if main is None else next((s for s in skills if (s.name, s.group) == (main.name, main.group)), None)
-    sup = own.support_stats if own else {}
-    per_metre, most, gain = (number(sup.get(k)) for k in (VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT))
-    if per_metre <= 0 or gain <= 0:
-        return [], notes
-    speed = number(stats.get("Speed"))
-    if speed <= 0 or main.triggered:
-        return [], notes + [{"label": label, "value": 0, "confidence": "theory", "entry": VOLT_ENTRY,
-                             "basis": "no use rate read from PoB (or a triggered use: Volt supports skills you use "
-                                      "yourself): not counted"}]
+    from builder.search.usage import BASE_RUN
+
+    groups = groups or {}
+    carriers = [s for s in skills if number(s.support_stats.get(VOLT_PER_METRE_STAT)) > 0 and s.group is not None]
+    if not carriers:
+        return [], []
     roll = dodge_roll(texts or [], stats)
-    metres = roll["metres"] / DODGE_EVERY
-    charges = min(most, per_metre * metres / speed)
-    pct = charges * gain / 10
-    walk = VOLT_WALK_SPEED * (number(stats.get("MovementSpeedMod")) or 1.0)
-    walk_metres = most / per_metre  # (metres to fill the Charge)
-    note = {"label": label, "value": f"{pct:.3g}% of Damage as extra Lightning", "confidence": "LOW",
-            "entry": VOLT_ENTRY,
-            "basis": (f"a dodge roll every {DODGE_EVERY:g} s (the user's default): {roll['basis']}; {metres:.2f} m a "
-                      f"second at {per_metre:g} Charge a metre over {speed:.2f} uses/s = {charges:.2f} Charge a use (at "
-                      f"most {most:g}), {gain / 10:g}% each. LOW: a roll taken to count as travelled (UNVERIFIED); "
-                      "walking isn't counted in the headline"),
-            "play": (f"Volt charges {per_metre:g} a metre you move, up to {most:g} ({walk_metres:g} m), all spent on the "
-                     f"next {main.name}. Dodge rolls only (headline): {pct:.3g}% of Damage as extra Lightning; moving "
-                     f"{walk_metres:g} m before each use (about {walk_metres / walk:.1f} s of walking at "
-                     f"{walk:.2f} m/s, LOW): {most * gain / 10:g}%.")}
-    if pct <= 0:
-        return [], notes + [note]
-    return [raw_mod("DamageGainAsLightning", "BASE", pct, main.name)], notes + [note]
+    gap, where = fight_move_gap(stats)
+    fight = roll["metres"] / gap if gap > 0 else 0.0
+    moving, action, standing = (stats.get(VOLT_WALK) or (False, 0.0, False))
+    share = min(max(number(stats.get("_main_share")) or 1.0, 0.0), 1.0)
+    walk = BASE_RUN * (number(stats.get("MovementSpeedMod")) or 1.0) * max(0.0, 1 + number(action) / 100)
+    walking = walk * share if moving and not standing else 0.0
+    walk_how = (f"walking while using {main.name} ({walk:.2f} m/s over its {share:.0%} of the fight)" if walking > 0
+                else "no walking (PoB's Standing still box)" if moving and standing
+                else f"no walking while using {main.name} (it can't be used while moving, or is channelled)")
+    free_how = (f"{fight:.2f} m/s from the fight's moves (one every {gap:.2f} s: {where}; forced moves + "
+                f"{boss_hits.ON_YOU_DODGE:.0%} of its attacks dodged, the user's rate; {roll['basis']}) + {walking:.2f} "
+                f"m/s {walk_how}")
+    mods: list[dict] = []
+    notes: list[dict] = []
+    done: set[str] = set()
+    for s in sorted(carriers, key=lambda c: not (c.group == main.group and c.name == main.name)):
+        if s.name in done:
+            continue
+        done.add(s.name)
+        is_main = s.group == main.group and s.name == main.name
+        if any(c.name == s.name and c.group is not None and number(c.support_stats.get(VOLT_PER_METRE_STAT)) <= 0
+               for c in skills):
+            notes.append({"label": VOLT_LABEL, "value": 0, "confidence": "theory", "entry": VOLT_ENTRY,
+                          "basis": (f"{s.name} has Volt in one group and not in another: a line on {s.name} would credit "
+                                    "both copies, so it isn't counted (an undercount, said)")})
+            continue
+        sup = s.support_stats
+        per_metre, most, gain = (number(sup.get(k)) for k in (VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT))
+        if gain <= 0:
+            continue
+        uses, uses_how = _skill_rate(s, stats, main, groups)
+        if not is_main and s.group not in groups:
+            uses = 0.0
+        if uses <= 0 or s.triggered or (not is_main and (groups.get(s.group) or {}).get("triggered")):
+            notes.append({"label": VOLT_LABEL, "value": 0, "confidence": "theory", "entry": VOLT_ENTRY,
+                          "basis": f"{s.name}: no use rate read (or a triggered use: Volt supports skills you use "
+                                   "yourself): not counted"})
+            continue
+
+        def pct_at(rate: float, metres: float) -> float:
+            return min(most, per_metre * metres / rate) * gain / 10 if rate > 0 else 0.0
+
+        t, step = roll["seconds"], 0.01
+        best = (pct_at(uses, fight + walking), 0.0)
+        if is_main and t > 0:
+            def value(r: float) -> float:
+                kept = 1 - r * t
+                return kept * (1 + pct_at(uses * kept, fight + r * roll["metres"] + walking * kept) / 100)
+            r_best = max((i * step for i in range(int(0.9 / t / step) + 1)), key=lambda r: (value(r), -r))
+            if r_best > 0:
+                kept = 1 - r_best * t
+                best = (pct_at(uses * kept, fight + r_best * roll["metres"] + walking * kept), r_best)
+        pct, extra = best
+        plain = pct_at(uses, fight + walking)
+        full = most * gain / 10
+        notes.append({
+            "label": VOLT_LABEL,
+            "value": f"{pct:.3g}% of Damage as extra Lightning" + ("" if is_main else f" ({s.name}, a side skill)")
+                     + (f", {extra:.2f} extra rolls/s" if extra > 0 else ""),
+            "confidence": "LOW", "entry": VOLT_ENTRY,
+            "basis": (f"{s.name} {uses_how}: {free_how}"
+                      + (f"; + {extra:.2f} rolls a second the build makes for Volt ({extra * roll['metres']:.2f} m/s, "
+                         f"{extra * t:.0%} of the fight off {main.name}: chosen where the extra Lightning beats the time "
+                         "lost)" if extra > 0 else "")
+                      + f"; {per_metre:g} Charge a metre, at most {most:g} a use, {gain / 10:g}% each: {pct:.3g}%. LOW: a "
+                      "roll taken to count as travelled (UNVERIFIED); a Travel skill's own distance not read"
+                      + ("" if is_main else "; no rolls chosen for a side skill (they'd cost the main skill's time)"
+                         + full_dps_said(groups.get(s.group)))),
+            "play": (f"Volt on {s.name} charges {per_metre:g} a metre you move, up to {most:g} ({most / per_metre:g} m), "
+                     f"all spent on its next use. Without extra rolls: {plain:.3g}% of Damage as extra Lightning"
+                     + (f"; rolling {extra:.2f} times a second more ({extra * t:.0%} of your time): {pct:.3g}%"
+                        if extra > 0 else "")
+                     + f"; a full {most:g} Charge each use: {full:g}%.")})
+        if pct > 0:
+            mods.append(raw_mod("DamageGainAsLightning", "BASE", pct, s.name))
+        if extra > 0:
+            kept = 1 - extra * t
+            mods.append(with_hit_cut(raw_mod("DPS", "MORE", 100 * (kept - 1), s.name), kept))
+    return mods, notes
+
 
 
 # Ratha's Assault's bolts on Dodge (GEM11; PATCH_CHECK H1-10). Ratha's Assault (sup_dex.lua SupportCombatReloadPlayer;
@@ -8013,13 +8262,15 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
         reached = rate >= need and not s.triggered
         factor = 1 + (1 + less / 100) if reached else 1.0
         notes.append({
-            "label": label, "value": f"x{factor:.3f} ({s.name}, a side spell)", "confidence": "LOW",
+            "label": label, "value": f"x{factor:.3f} ({s.name}, a side spell"
+                                     + (", not in Full DPS" if (groups.get(s.group) or {}).get(IN_FULL_DPS) is False
+                                        else "") + ")", "confidence": "LOW",
             "entry": TRICKSTER_ENTRY,
             "basis": (f"{s.name} (side group) cast {rate:.2f} times a second ({how}): {TRICKSTER_LIMIT} mimics within "
                       f"their {TRICKSTER_SECONDS:g} s need {need:.2f} casts a second; "
-                      + (f"reached, so each cast's mimic casts it again at {less:+g}% (on its Full DPS; GEM54)" if reached
+                      + (f"reached, so each cast's mimic casts it again at {less:+g}% (GEM54)" if reached
                          else "not reached (or a triggered cast), so the mimics expire first (LOW: taken as casting "
-                              "nothing)")),
+                              "nothing)") + full_dps_said(groups.get(s.group))),
             "play": (f"Cast {s.name} at least {need:.2f} times a second so {TRICKSTER_LIMIT} Fractured Mimics stand at "
                      f"once. Slower: x1.000; at that rate: x{1 + (1 + less / 100):.3f} on {s.name}.")})
         if reached:
@@ -9177,7 +9428,7 @@ def gem_stat_side_groups(skills: list[Skill], main: Skill | None, any_attack: bo
     # (GEM12: Vruun's Aftermath's Warcries and crystal makers, Uhtred's Rite's skills: their use rates)
     found.update(g for g in vruun_aftermath_groups(skills) | uhtred_rite_groups(skills) | frost_bomb_groups(skills)
                  | overgrow_groups(skills, main) | trickster_groups(skills) | bhatair_groups(skills)
-                 | rising_tempest_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
+                 | rising_tempest_groups(skills) | burgeon_groups(skills) | volt_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
                  if main is None or g != main.group)  # (GEM13: Frost Bomb's casts, frost_bomb_exposure_model; GEM15:
     # Thunderstorm's casts and duration, overgrown_model)
     for skill in skills:  # (a side skill whose support makes you lose Life per use: gem_stat_life_loss reads its rate)
