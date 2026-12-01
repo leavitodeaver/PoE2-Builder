@@ -14774,6 +14774,9 @@ class Conditions:
                                        _boss_distance(texts, stats)[0] / 10)
             if declared and declared[0] > 0:
                 intimidated.append(declared)
+            if declared:  # (RAMP2, fight_ramp family 9: the boss's first entry at the fight's start)
+                stats["_her_declaration"] = (declared[0], HER_DECLARATION_SECONDS
+                                             * models.duration_scale(list(texts), "Intimidate"))
         if any(MARK_BLIND.search(t) for t in texts):  # (MECH87, R30-8 (2): the Marked boss is "near" itself)
             stats["_marked"] = self._marked_share()
         stats["_debuff_extra"] = ({"conditionEnemyIntimidated": (

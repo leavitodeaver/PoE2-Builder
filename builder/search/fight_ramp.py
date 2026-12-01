@@ -309,6 +309,21 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
                                 "the real fight)")
+    if INTIMIDATED_VAR in uptimes and INTIMIDATED_VAR in found and stats.get("_her_declaration"):  # (family 9)
+        steady = float(uptimes[INTIMIDATED_VAR])
+        her_up, her_d = (float(x) for x in stats["_her_declaration"])
+        mean = intimidate_fight_share(steady, her_up, her_d, seconds)
+        if mean - steady > 1e-4:
+            out[INTIMIDATED_VAR] = mean
+            owner.steady_uptimes[INTIMIDATED_VAR] = (steady, mean)
+            value, basis = found[INTIMIDATED_VAR][:2]
+            found[INTIMIDATED_VAR] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (Her Declaration "
+                                             f"Intimidates the boss {her_d:g} s on its first entry into your Presence "
+                                             f"at the fight's start, MEDIUM-LOW; {steady:.0%} held steady, a row)")
+            alt = getattr(owner, "alt_uptimes", None)
+            if isinstance(alt, dict) and INTIMIDATED_VAR not in alt:
+                alt[INTIMIDATED_VAR] = (steady, "the boss's first entry at the fight's start not counted (its re-entries "
+                                                "only)")
     for var in CYCLE_BOXES:  # (family 8, RAMP2)
         if var not in uptimes or var not in found:
             continue
@@ -1048,3 +1063,24 @@ def cycle_box_share(var: str, stats: dict, steady: float, seconds: float) -> flo
         every = 1.0 / rate
         return cycle_fight_share(max(every - d, 0.0), every, min(d, every), seconds)
     return None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 9 (RAMP2; RAMP1's list: "Her Declaration's Intimidate on the boss's first entry (an UNDERCOUNT at the
+# start)"): Her Declaration Intimidates "enemies that enter your Presence" for 4 s (x its duration lines) while its
+# Persistent Buff is active (conditions.her_declaration; its steady share counts only the build's re-entries, random in
+# time). The boss comes into your Presence when the fight starts (it appears in the arena, or walks in), which is an
+# ENTRY: Intimidated for its first D s, then the steady share. The box's other Intimidate sources (Shattering Roar, ...)
+# keep their steady share, combined as independent as the box does. MEDIUM-LOW: a boss already standing in your
+# Presence before it becomes targetable (Atziri rising ~30 s before her bar, R76-1) may count its entry then, when an
+# untargetable boss's Intimidate (UNVERIFIED whether it can be) would run out before the fight; no source decides it.
+INTIMIDATED_VAR = "conditionEnemyIntimidated"
+
+
+def intimidate_fight_share(steady_total: float, her_up: float, duration: float, seconds: float) -> float:
+    """The Intimidated box's mean over the real fight with Her Declaration's first entry at the start (family 9)."""
+    if seconds <= 0 or duration <= 0:
+        return steady_total
+    other = 1.0 - (1.0 - steady_total) / (1.0 - her_up) if her_up < 1.0 else 0.0
+    her = (min(seconds, duration) + max(0.0, seconds - duration) * her_up) / seconds
+    return min(1.0, 1.0 - (1.0 - max(other, 0.0)) * (1.0 - her))

@@ -363,3 +363,14 @@ def test_cycle_box_share_armour():
     st = {"_break_cycle": (2.0, 12.0, 0.0)}
     assert fr.cycle_box_share("conditionEnemyArmourBroken", st, 12 / 14, 4.0) == pytest.approx(0.5)
     assert fr.cycle_box_share("conditionEnemyArmourBroken", {"_break_cycle": None}, 0.5, 4.0) is None
+
+
+# ---- family 9 (RAMP2): Her Declaration's first entry ----
+def test_intimidate_first_entry():
+    # Her Declaration's steady 63% (re-entries), no other source: a 0.6 s fight is all inside the first 4 s
+    assert fr.intimidate_fight_share(0.63, 0.63, 4.0, 0.6) == pytest.approx(1.0)
+    # a 40 s fight: 4 s whole, then 63%
+    assert fr.intimidate_fight_share(0.63, 0.63, 4.0, 40.0) == pytest.approx((4 + 36 * 0.63) / 40)
+    # another steady source at 50% beside it
+    tot = 1 - 0.5 * 0.37
+    assert fr.intimidate_fight_share(tot, 0.63, 4.0, 2.0) == pytest.approx(1.0)
