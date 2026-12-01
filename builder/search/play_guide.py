@@ -203,6 +203,7 @@ def guide(search: Any) -> list[dict]:
         rows.append(row)
     rows += kept_flask_rows(search, headline)
     rows += curse_zone_rows(search, headline)
+    rows += bank_rows(search, headline)
     after, base = build.objective.dps(build.stats), headline
     if abs(after - base) > 1e-6 * base:  # the switches must leave the build as it was; say so if they didn't
         rows.append({"var": "", "label": "(restore check)", "kind": BUILD, "counted": False, "play": "",
@@ -567,6 +568,69 @@ def curse_lapse_row(search: Any, headline: float) -> dict | None:
             "dps_with": lapsing, "dps_without": kept,
             "change": (lapsing - kept) / kept if kept > 0 else 0.0,
             "confidence": "theory (the recast's timing LOW)"}
+
+
+def _bank_trial(search: Any, switch: str, recorded: bool = False) -> tuple[float, list]:
+    """(the DPS with bank.<switch> off, what fight_start recorded in that trial if `recorded`): conditions and
+    assumptions re-read (search.settle: never conditions_round, which re-runs the distance choice), then put back."""
+    from builder.search import bank
+
+    build, was = search.build, getattr(bank, switch)
+    setattr(bank, switch, False)
+    bank.RECORD = [] if recorded else None
+    try:
+        search.settle()
+        dps, seen = build.objective.dps(build.stats), list(bank.RECORD or [])
+    finally:
+        bank.RECORD = None
+        setattr(bank, switch, was)
+        search.settle()
+    return dps, seen
+
+
+def bank_rows(search: Any, headline: float) -> list[dict]:
+    """Ruling 3's play-guide rows for banked resources (BANK3; the manager's 30 Nov rulings 1 and 3, bank.py's note): the
+    headline counts what the build CARRIES into the boss's area from the map (Rage, charges, Glory, Mountain's Teachings,
+    Souls: each bank's own decay through the load and the boss's arrival gap) and its presses at the boss's first
+    targetable moment (a Raging Cry, a Rage-on-flask drink). One trial each with that switched off (bank.CARRY_IN,
+    bank.PRESS_AT_START), then put back; a row only where it moves the DPS. Counted in the headline. (Walk-in plays whose
+    start value goes to the real-fight average only, a Sigil of Power staged or Demon Form entered in the gap, don't move
+    this headline: their rows are the real-fight lane's, RAMP's.)"""
+    from builder.search import bank
+
+    rows: list[dict] = []
+    build = search.build
+    if not callable(getattr(build, "call", None)) or headline <= 0:
+        return rows
+    seen: list = []  # (what fight_start read with the presses on: the carry trial's record)
+    if bank.CARRY_IN:
+        empty, seen = _bank_trial(search, "CARRY_IN", recorded=True)
+        moved = sorted({name for name, carried, nothing, _p, _w in seen if carried > nothing + 1e-9})
+        if moved and abs(headline - empty) >= MIN_CHANGE * max(empty, 1e-9):
+            names = ", ".join(moved)
+            rows.append({"var": "bank:carried", "label": f"Banked resources carried into the boss's area ({names})*",
+                         "kind": PLAYER, "counted": True,
+                         "play": (f"enter the boss's area with {names} still up from the map (kept up by your own gains "
+                                  "while mapping; each decays by its own rule through the load and the boss's arrival "
+                                  f"before it can be hit): {headline:,.0f} DPS carried in (the headline), {empty:,.0f} "
+                                  "arriving with nothing banked (RESEARCH75 R75-6: charges survive the zone change, "
+                                  "MEDIUM; the other banks by analogy, MEDIUM; the load 5 s, LOW)"),
+                         "dps_with": headline, "dps_without": empty,
+                         "change": (headline - empty) / empty if empty > 0 else 0.0,
+                         "confidence": "MEDIUM (R75-6; the load time LOW)"})
+    if bank.PRESS_AT_START:
+        unpressed, _ = _bank_trial(search, "PRESS_AT_START")
+        if abs(headline - unpressed) >= MIN_CHANGE * max(unpressed, 1e-9):
+            names = ", ".join(sorted({name for name, _c, _n, press, _w in seen if press > 0})) or "the banks"
+            rows.append({"var": "bank:press", "label": f"Press for {names} as the boss becomes targetable*",
+                         "kind": PLAYER, "counted": True,
+                         "play": (f"use the skills and flasks that grant {names} at the boss's first targetable moment "
+                                  f"(within your buttons): {headline:,.0f} DPS with the presses (the headline), "
+                                  f"{unpressed:,.0f} without them"),
+                         "dps_with": headline, "dps_without": unpressed,
+                         "change": (headline - unpressed) / unpressed if unpressed > 0 else 0.0,
+                         "confidence": "theory (the press's timing the player's)"})
+    return rows
 
 
 __all__ = ["guide", "kind", "KINDS", "OFF_OPTIONS", "PLAYER", "BUILD", "FIGHT"]

@@ -41,6 +41,12 @@ from dataclasses import dataclass
 
 CARRY_IN = os.environ.get("POE2_BANK_CARRY_IN", "1") != "0"  # (ruling 1: carried in is the headline; =0 the row)
 LOAD_ENV = os.environ.get("POE2_LOAD_S")  # (bosses.LOAD's note: 5 s, LOW, rows 2 / 20 s)
+# (BANK3, ruling 3's play-guide rows) the presses at the boss's first targetable moment (a Raging Cry, a "Gain N Rage when
+# you use a Life Flask" drink: the callers' `press`) are counted; play_guide.bank_rows switches them off for its "without
+# them" figure. RECORD: while a list, fight_start appends (resource, carried, nothing carried, press, boss) for each bank
+# it reads, so the guide can name the banks a trial moved (None: nothing recorded).
+PRESS_AT_START = True
+RECORD: list | None = None
 ZONE_WHY = ("carried in from the map: R75-6, charges survive the zone change into a boss area (MEDIUM, GGG forum "
             "threads), other banks by analogy (MEDIUM: only Runefather's Boast's text says 'lost when you change area')")
 
@@ -214,6 +220,7 @@ def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] 
     a build with no source); `press`: what the build's presses at the boss's first targetable moment add; `walk`: one gap
     of that many seconds with no load (tests, callers without a boss), else the boss's own (arrival_gaps(stats))."""
     full = cap if full is None else max(0.0, full)
+    press = press if PRESS_AT_START else 0.0
     gaps = (Gap(0.0, walk, "", f"a {walk:g} s gap"),) if walk is not None else arrival_gaps(stats)
 
     def at(start: float, g: Gap, load: float | None = None) -> float:
@@ -243,6 +250,8 @@ def fight_start(rule: Decay, cap: float, timed: tuple[Timed, ...] | list[Timed] 
            f"{rule.why}; timed gains in the arrival gap: {timed_text(timed)}"
            + (f"; presses at the boss's first targetable moment: {press_how}" if press > 0 else "")
            + "; rows: " + "; ".join(f"{label}: {v:.1f}" for label, v in rows))
+    if RECORD is not None:
+        RECORD.append((rule.name, carried, empty, max(0.0, press), g_head.who))
     return Start(head, empty, carried, tuple(rows), how, g_head)
 
 
