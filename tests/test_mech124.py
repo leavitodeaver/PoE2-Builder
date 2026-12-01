@@ -143,3 +143,31 @@ def test_the_empowered_form_is_a_labelled_gap():
     line = "20% chance to Aggravate Bleeding on targets you Hit with Empowered Attacks"
     got = models.saitha_aggravation([SAITHA, line], SPEAR_STATS, "Spear Throw", True)
     assert got["share"] == 0.0 and "GAP" in got["note"]["basis"]
+
+
+# (A48-17) side skills' hits a use (conditions.side_hits_a_use's note)
+def test_pobs_repeats_and_unleash_seals_are_hits_a_use():
+    assert conditions.side_hits_a_use({"repeats": 2}, 1.0)[0] == pytest.approx(2.0)  # (Spell Echo: one Echo)
+    assert conditions.side_hits_a_use({"repeats": 1}, 1.0) == (1.0, "")
+    # (Unleash: a Seal each 1.5 s, at most 2; cast 0.5 times a second: 1 / (1.5 x 0.5) = 1.33 Seal Repeats a use)
+    hits, how = conditions.side_hits_a_use({"SealCooldown": 1.5, "SealMax": 2}, 0.5)
+    assert hits == pytest.approx(1 + 1 / 0.75) and "Seal" in how
+    assert conditions.side_hits_a_use({"SealCooldown": 1.5, "SealMax": 2}, 0.1)[0] == pytest.approx(3.0)  # (capped)
+
+
+def test_spell_cascade_areas_reach_a_boss_at_the_target():
+    row = {"AreaOfEffectRadius": 25}  # (2.5 m: the side areas reach a boss of 2 m hit radius)
+    hits, how = conditions.side_hits_a_use(row, 1.0, cascades=1, boss=(2.0, "a 2 m boss"), name="Fireball")
+    assert hits == pytest.approx(3.0) and "Spell Cascade" in how
+    assert conditions.side_hits_a_use(row, 1.0, cascades=0, boss=(2.0, ""))[0] == 1.0
+
+
+def test_hits_a_use_fill_the_bars_linearly_and_raise_an_ailments_chance_a_use():
+    rows = {2: {"name": "Spark", "triggered": True, "speed": 1.0, "HitChance": 100.0, "FreezeBuildupAvg": 10.0,
+                "ShockChancePerHit": 20.0, "hitsPerUse": 3.0}}
+    groups = [{"index": 2, "gems": [{"name": "Spark"}]}]
+    assert conditions.buildup_others(rows, groups, {"Spark"}, 1)["Freeze"] == pytest.approx(3 * 0.10)
+    shocks = conditions.shock_others(rows, groups, {"Spark"}, 1)[0]
+    assert shocks[0][1] == pytest.approx(1.0) and shocks[0][2] == pytest.approx(1 - 0.8 ** 3)
+    side = conditions.side_hit_rows(rows, groups, {"Spark"}, 1)
+    assert side[0]["per_use"] == 3.0 and side[0]["hits"] == pytest.approx(1.0)

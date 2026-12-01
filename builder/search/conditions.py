@@ -1043,6 +1043,8 @@ def side_hit_rows(rows: dict, groups: list[dict], hitters: set[str], main_index,
                     "chill": _chill_per_hit({**row, "EnemyAilmentThreshold": threshold}) if threshold > 0 else 0.0,
                     # (MECH110: its Chaos hit, for a Withering Touch on it, _withered_stacks' side sources)
                     "chaos": max(number(row.get(f"{p}ChaosHitAverage")) for p in ("", "MainHand.", "OffHand.")),
+                    # (MECH124, A48-17: side_hits_a_use; the hits a second above stay one a use, for MECH-C's readers)
+                    "per_use": max(number(row.get("hitsPerUse")) or 1.0, 1.0),
                     "how": f"{label} {landed:.2f} hits/s ({why}, {crit:.0%} critical)"})
     return out
 
@@ -5643,7 +5645,8 @@ def side_chill_share(stats: dict) -> tuple[float, str]:
             if number(r.get("chill")) > 0 and number(r.get("hits")) > 0]
     if not rows:
         return 0.0, ""
-    absent = math.prod(periodic_absent(number(r["chill"]), number(r["hits"]) * CHILL_SECONDS) for r in rows)
+    absent = math.prod(periodic_absent(_use_chance(number(r["chill"]), number(r.get("per_use"))),  # (MECH124, A48-17)
+                                       number(r["hits"]) * CHILL_SECONDS) for r in rows)
     parts = [f"{r.get('name')}: {number(r['hits']):.2f} hits/s x {number(r['chill']):.0%} Chill a hit" for r in rows]
     return 1.0 - absent, (f"the other groups' Chills ({'; '.join(parts)}; {CHILL_SECONDS:g} s each): "
                           f"{1.0 - absent:.0%} of the fight")
@@ -7698,6 +7701,7 @@ def ignite_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
         hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
         if hits <= 0:
             continue
+        chance = _use_chance(chance, number(row.get("hitsPerUse")))  # (MECH124, A48-17: a use's hits together)
         duration = number(row.get("IgniteDuration")) or AILMENT_DURATION["Ignite"]
         name = row.get("name") or names[index][0]
         out.append((name, hits, chance, duration))
@@ -7869,6 +7873,8 @@ def shock_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
         if hits <= 0:
             parts.append(f"{name} not counted (no uses: no cooldown, duration or press chosen)")
             continue
+        if name != models.VIVID_STAMPEDE:
+            chance = _use_chance(chance, number(row.get("hitsPerUse")))  # (MECH124, A48-17: a use's hits together)
         duration = number(row.get("ShockDuration")) or AILMENT_DURATION["Shock"]
         effect = row.get("ShockEffectMod")
         leap, stag_how = 1.0, ""
@@ -7955,6 +7961,7 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
         else:
             uses, why, _ = skill_use_rate(row, choices)
         hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+        hits *= max(number(row.get("hitsPerUse")) or 1.0, 1.0)  # (MECH124, A48-17: side_hits_a_use)
         name = row.get("name") or names[index][0]
         if hits <= 0:
             parts.append(f"{name} not counted (no uses: no cooldown, duration or press chosen)")
@@ -7962,7 +7969,8 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
         for ailment, v in each.items():
             if v > 0:
                 out[ailment] = out.get(ailment, 0.0) + hits * v
-        parts.append(f"{name} {hits:.2f} hits/s at {why} x " + ", ".join(
+        parts.append(f"{name} {hits:.2f} hits/s at {why}" + (f" ({row.get('hitsPerUseHow')})" if row.get("hitsPerUseHow")
+                                                             else "") + " x " + ", ".join(
             f"{a} {v:.2%}" for a, v in each.items() if v > 0) + " of the bar a hit")
     if not any(a in out for a in (*BUILDUP_SHARED, "HeavyStun")):
         return {}
@@ -8047,6 +8055,59 @@ def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[
         parts.append(f"{label}: {count_how} x {speed:.2f} uses/s (PoB's minion Speed) = {hits:.2f} uses/s at the boss "
                      f"(all alive and in reach, MEDIUM)")
     return rows, groups, "; ".join(parts)
+
+
+# Side skills' hits a use (MECH124; AUDIT48 A48-17, an UNDERCOUNT: the main skill's hits a use above 1 reach its hit
+# readers since MECH99's step 3, but every SIDE row took one hit a use). A use of a side skill can land several hits on
+# the boss: Spell Echo's Echoes (and skill_repeat_count / base_melee_attack_repeat_count Repeats), which PoB counts in
+# output.Repeats (CalcOffence 1138: 1 + RepeatCount; SkillStatMap 290-304) and folds into the use's damage, not its rate:
+# the row's "repeats"; an Unleash-supported Spell's Seals (each broken Seal a Repeat: "The Seals are broken when cast,
+# each causing the Spell to Repeat", SupportUnleashPlayer; PoB's SealCooldown / SealMax, CalcOffence 1290-1296): one
+# Seal every SealCooldown s up to SealMax, so min(SealMax, 1 / (SealCooldown x uses)) Repeats a use; Spell Cascade's side
+# areas (support_spell_cascade_number_of_cascades_per_side, which PoB maps to nothing): models.spell_cascade_model's
+# reading for the main skill (MECHB36 / MECHB65: all 1 + 2N areas when they reach the boss at the target; a Nova's at
+# random about you), from the row's own area radius and the boss's hit radius (bosses.hit_radius; Astral Projection's
+# at-target Nova not read here: the about-you reading, lower). Hits a use = (repeats + Seal Repeats) x the Cascade's
+# areas. Readers: buildup_others takes them as more hits (a buildup is linear in hits); the duration ailments
+# (ignite_others, shock_others, side_chill_share) as the use's chance 1 - (1 - c)^k at the uses' rate, as ailment_uptime
+# reads the main skill's (MECH99: hits landing within a use raise its chance, not how often it applies: the lower reading
+# for Repeats, which land a little apart). side_hit_rows carries "per_use" for its other readers (MECH-C's charges /
+# Glory: theirs to read). Not read (a GAP, the lower reading, labelled): extra projectiles hitting the boss (Spark's,
+# Galvanic Shards', shotgunning: no per-use model for a side row), Barrage (a buff skill: its group doesn't hit; the
+# attack it Empowers is read at PoB's own DPS-multiplier only), Mystic Avalanche's final-Echo cascades. Caveats checked
+# (A48-17): the build sources that change a use's hits, by meaning: Repeat counts (RepeatCount stats: Spell Echo, Zarokh's
+# Refrain's Echoes, skill / melee repeat counts: PoB's Repeats reads all of them, "+N Repeats" lines included), Seals
+# (SealCount / SealGainFrequency lines: PoB's SealMax / SealCooldown read them), Cascades (the support's count; the area
+# modifiers through PoB's AreaOfEffectRadius), the boss's size (the preset's hit radius); gaps above.
+def side_hits_a_use(row: dict, uses: float, cascades: float = 0.0, nova: bool = False, boss: tuple | None = None,
+                    name: str = "") -> tuple[float, str]:
+    """(hits a use, how) for a side group's useRates `row` at `uses` a second (see the note above); `cascades` its Spell
+    Cascade count a side (support_spell_cascade_number_of_cascades_per_side), `nova` whether it is a Nova, `boss` the
+    boss's (hit radius m, how)."""
+    repeats = max(number(row.get("repeats")) or 1.0, 1.0)
+    parts = [f"{repeats:g} Repeats (PoB's)"] if repeats > 1 else []
+    seal_cd, seal_max = number(row.get("SealCooldown")), number(row.get("SealMax"))
+    seals = 0.0
+    if seal_cd > 0 and seal_max > 0 and uses > 0:
+        seals = min(seal_max, 1.0 / (seal_cd * uses))
+        parts.append(f"{seals:.2f} Seal Repeats (one Seal each {seal_cd:.2f} s, at most {seal_max:g}, at {uses:.2f} uses/s)")
+    areas = 1.0
+    if cascades > 0 and number(row.get("AreaOfEffectRadius")) > 0:
+        radius, radius_how = boss or (0.0, "the boss's hit radius not read")
+        skill = models.Skill(name or str(row.get("name") or ""), support_stats={models.CASCADES_PER_SIDE: cascades})
+        mods = models.spell_cascade_model(skill, {"AreaOfEffectRadius": row.get("AreaOfEffectRadius")}, radius,
+                                          radius_how, nova)[0]
+        areas = max(number(mods[0].get(models.HIT_CUT_PER_USE)), 1.0) if mods else 1.0
+        parts.append(f"x{areas:.2f} Spell Cascade areas on the boss (models.spell_cascade_model"
+                     + (", a Nova about you" if nova else "") + ")")
+    hits = (repeats + seals) * areas
+    return hits, (f"{hits:.2f} hits a use: " + ", ".join(parts)) if hits > 1 else ""
+
+
+def _use_chance(chance: float, per_use: float) -> float:
+    """(MECH124, A48-17) a use's chance to apply a duration ailment from `per_use` hits at `chance` each."""
+    k = max(number(per_use), 1.0)
+    return 1.0 - (1.0 - min(max(chance, 0.0), 1.0)) ** k
 
 
 # Repulsion Wave's buildup on the boss (MECH121; an UNDERCOUNT before: 27 of NINJA1's 305 saved builds carry Repulsion).
@@ -11640,6 +11701,31 @@ class Conditions:
         by_index = {r.get("index"): skill_use_rate(r, choices)[0] for r in raw}
         return {n: by_index[i] for n, i in where.items() if i in by_index}
 
+    def _side_hits_a_use(self, rows: dict, groups: list[dict], hitters: set[str], skills: list[dict], every: dict,
+                         main_index) -> None:
+        """(MECH124, A48-17) side_hits_a_use for each hitting group's useRates row, put on the row as "hitsPerUse" (and
+        "hitsPerUseHow") for the readers of the rows; rows of one hit a use are left as they are."""
+        from builder.search import bosses
+
+        boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        radius = bosses.hit_radius({"_boss": boss})
+        choices = models.press_choices(self.build)
+        names = {g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
+                 for g in groups if g.get("enabled") is not False}
+        for index, row in rows.items():
+            if index == main_index or not names.get(index):
+                continue
+            label = str(row.get("name") or "")
+            name = next((n for n in names[index] if label.startswith(n)), names[index][0])
+            entry = next((e for e in skills if e.get("name") == name and e.get("group") == index
+                          and not e.get("disabled")), {})
+            cascades = number((entry.get("supportStats") or {}).get(models.CASCADES_PER_SIDE))
+            uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate(row, choices)[0]
+            nova = "Nova" in ((every.get(name) or {}).get("skillTypes") or ())
+            hits, how = side_hits_a_use(row, uses, cascades, nova, radius, name)
+            if hits > 1:
+                row["hitsPerUse"], row["hitsPerUseHow"] = hits, how
+
     def _side_minions(self, groups: list[dict], main_index) -> tuple[dict, list[dict], str]:
         """(MECH124, A48-11) side_minion_rows for the build's enabled minion skills outside the main group: each one's
         group scored with it as the active skill (bridge useRates: the row's "minion" table), its Skill from
@@ -14007,7 +14093,8 @@ class Conditions:
         raw = self.build.call("activeSkills", levelStats=[self.main_skill, *sorted(beside)],
                               supportStats=[*DAZE_SKILL_STATS, *BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK,
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
-                                            MULTI_CHARGE_STAT])  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
+                                            MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
+                                            models.CASCADES_PER_SIDE])  # (MECH124, A48-17: side_hits_a_use)
         effects: dict[str, list[dict]] = {}
         for entry in raw["skills"]:
             if not entry.get("disabled"):
@@ -14038,6 +14125,8 @@ class Conditions:
         if any(n["name"] == OVERCHARGE for g in groups_now for n in g.get("gems") or []):
             stats["_overcharge"] = overcharge_sources(groups_all, self.main_skill, stats, group_rows,
                                                       models.press_choices(self.build)) or [(OVERCHARGE, 0.0)]
+        self._side_hits_a_use(group_rows, groups_now, hitters, raw["skills"], every,
+                              groups_all.get("mainSocketGroup"))  # (MECH124, A48-17: each row's hits a use)
         # (MECH124, A48-11: side_minion_rows' note) the side minion groups' minions as rows of their own, for the boss's
         # bars and ailments only (ignite_others, shock_others, buildup_others, side_chill_share); never in _side_rows
         minion_rows, minion_groups, minion_how = self._side_minions(groups_now, groups_all.get("mainSocketGroup"))

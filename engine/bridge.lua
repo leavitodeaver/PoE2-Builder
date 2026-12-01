@@ -6700,7 +6700,11 @@ function bridge.useRates(args)
 					"ChillChanceOnHit", "ChillEffectMod", "ChillHitDamage", "ChillCritDamage",
 					-- (MECHC56, RESEARCH51 R51-3: a Poison is a Chaos damage over time Debuff, which builds Archon of
 					-- Chayula's Glory: each group's chance to Poison)
-					"PoisonChanceOnHit", "PoisonChanceOnCrit" }) do
+					"PoisonChanceOnHit", "PoisonChanceOnCrit",
+					-- (MECH124, AUDIT48 A48-17: conditions.side_hits_a_use) the group's area radius (Spell Cascade's side
+					-- areas on the boss, models.spell_cascade_model) and an Unleash-supported skill's Seals (CalcOffence
+					-- 1290-1296: one Seal gained every SealCooldown s, at most SealMax; each broken Seal a Repeat)
+					"AreaOfEffectRadius", "SealCooldown", "SealMax" }) do
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
 				end
