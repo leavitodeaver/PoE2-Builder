@@ -24055,13 +24055,16 @@ def orbs_per_second(rates: list[dict], main_index: int | None, pressed: set[int]
 def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                 paced: dict[int, float] | None = None, caps: dict[int, "PressCap"] | None = None,
                 choices: dict[str, float] | None = None, near: bool = True,
-                boss: dict | None = None) -> tuple[dict[str, float], list[dict]]:
+                boss: dict | None = None, fight: dict | None = None) -> tuple[dict[str, float], list[dict]]:
     """Full DPS entry scales ({SkillDPS name: x}) and notes for the pressed non-main groups `pressed`, from the bridge's
     `useRates` (each group's skill as if it were the main one: its speed, capped by its cooldown as PoB does, its
     cooldown after recovery, repeats, duration and base cast time). `paced` ({group: most uses per second}): a group
     held to a pace (Cadence's 5 uses per 4 s, CADENCE_PACE; MECHB4, COVE6's open item). `caps` ({group: PressCap}): the
     most uses a second the build can feed it (Combo, walking between uses, flask charges for a throw; MECHB5), and the
-    seconds of walking each use costs the main skill."""
+    seconds of walking each use costs the main skill.
+    `fight` (RAMP3, AUDIT45 A45-40; fight_ramp.press_fight): the real fight's length, the groups whose first use is cast
+    during the boss's arrival gap and that gap; each press's uses / time over that fight (fight_ramp.press_fight_factor).
+    None: the steady rates (as before)."""
     scales: dict[str, float] = {}
     notes: list[dict] = []
     busy, users = 0.0, []
@@ -24088,16 +24091,22 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         real, how, confidence = press_group_rate(rate, (paced or {}).get(rate["index"]), cap, press_choice(rate, choices))
         if rate["index"] in orb_rates:  # (MECHB28: its presses from the Orb's cycle, its damage from its bolts below)
             real, how, confidence = orb_rates[rate["index"]][0], "once each Orb's life (orb_cycle)", "MEDIUM"
+        action = press_action(rate)
+        time_k = 1.0
+        if fight and rate["index"] not in orb_rates:  # (RAMP3, A45-40: ready cooldowns, buffs cast before the fight)
+            from builder.search import fight_ramp  # noqa: PLC0415
+            uses_k, time_k, words = fight_ramp.press_fight_factor(rate, real, action, fight)
+            real, how = real * uses_k, how + words
         if cap is not None and cap.moving > 0:
-            busy += real * cap.moving  # (no skill is used while walking between its uses)
+            busy += real * cap.moving * time_k  # (no skill is used while walking between its uses)
         # (MECHB83) a side Freezing Salvo: its Seals, extra projectiles and Ice Fragments as Repeats at this press rate,
         # each an arrow and 5% longer use (salvo_side_use; Assumptions.salvo_inputs put them on its row)
         hits, longer = 1.0, 1.0
         if rate.get("salvo") and real > 0:
             hits, longer, salvo_note = salvo_side_use(real, rate["salvo"], reals)
             notes.append(salvo_note)
-        action = press_action(rate) * longer
-        busy += real * action
+        action *= longer
+        busy += real * action * time_k
         # (MECHB28: a side Orb of Storms' damage is its bolts, orb_cycle: PoB's entry is one bolt per cast)
         ratio = (orb_rates[rate["index"]][1] if rate["index"] in orb_rates else real * hits) / speed
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every

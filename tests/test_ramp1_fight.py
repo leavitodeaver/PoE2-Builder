@@ -405,3 +405,56 @@ def test_main_uses_scale_on_a_fight_past_the_old_cap(monkeypatch):
     b = _UsesBuild(174.0, {"Speed": 1.5, "CombinedDPS": 174.0, "TotalDPS": 174.0})
     fr.main_uses_scale(b)
     assert b.objective.whole_scales.get(fr.USES_KEY, 1.0) == pytest.approx(1.0, abs=1e-4)
+
+
+# (RAMP3, family 10: A45-40, the press model's start of the fight)
+def test_precast_ok_buffs_without_damage_and_the_sigil():
+    assert fr.precast_ok(["Spell", "Buff", "Cooldown", "Lightning"], "Mana Tempest")
+    assert fr.precast_ok(["Buff", "Warcry", "Duration"], "Ancestral Cry")
+    assert not fr.precast_ok(["Warcry", "Damage", "Cooldown"], "Seismic Cry")
+    assert not fr.precast_ok(["Spell", "Buff", "Damage"], "Arctic Armour")
+    assert not fr.precast_ok(["Warcry", "Duration", "Cooldown"], "Infernal Cry")  # (Combust needs enemies)
+    assert fr.precast_ok(["Spell", "Area", "Duration", "Cooldown"], "Sigil of Power")
+
+
+def test_press_fight_factor_a_ready_cooldown_opens_the_fight_both_ways():
+    bomb = {"index": 2, "name": "Bomb", "speed": 0.25, "cooldown": 4.0, "repeats": 1}
+    fight = {"seconds": 1.0, "precast": set(), "gap": 2.0}
+    uses, time, words = fr.press_fight_factor(bomb, 0.25, 0.5, fight)
+    # first use lands at 0.5 s, then 0.25/s: 1.125 uses in a 1 s fight where the steady rate gives 0.25 (its time
+    # follows its uses: no other factor)
+    assert uses == pytest.approx(4.5) and time == 1.0 and "ready at the fight's start" in words
+    assert fight["moved"]
+    # a fight shorter than the use time: the use partly counted (the expectation line)
+    assert fr.press_fight_factor(bomb, 0.25, 0.5, {"seconds": 0.25})[0] == pytest.approx(0.5 / (0.25 * 0.25))
+    # a long fight converges to the steady rate
+    long_k = fr.press_fight_factor(bomb, 0.25, 0.5, {"seconds": 4000.0})[0]
+    assert long_k == pytest.approx(1.0, abs=2e-3)
+    # held below its cooldown by a pace / cap: not cooldown-bound, unchanged
+    assert fr.press_fight_factor(bomb, 0.1, 0.5, {"seconds": 1.0})[:2] == (1.0, 1.0)
+
+
+def test_press_fight_factor_a_buff_cast_in_the_arrival_gap_costs_no_fight_time_at_first():
+    buff = {"index": 3, "name": "Tempest", "speed": 1.0, "cooldown": 10.0, "repeats": 1}
+    fight = {"seconds": 4.0, "precast": {3}, "gap": 2.0, "gap_how": "the King's"}
+    assert fr.press_fight_factor(buff, 0.1, 0.6, fight)[:2] == (1.0, 0.0)  # (its uses kept, no time in a 4 s fight)
+    uses, time, _ = fr.press_fight_factor(buff, 0.1, 0.6, {**fight, "seconds": 40.0})
+    assert uses == 1.0 and time == pytest.approx(30.0 / 40.0)
+    # an arrival gap shorter than its use time: cast in the fight (the cooldown reading)
+    assert fr.press_fight_factor(buff, 0.1, 0.6, {**fight, "gap": 0.5})[0] > 1.0
+
+
+def test_press_model_reads_the_fight():
+    from builder.search import models
+
+    rates = [{"index": 1, "name": "Main", "speed": 2.0, "repeats": 1, "castTime": 1.0},
+             {"index": 2, "name": "Bomb", "speed": 0.25, "cooldown": 4.0, "repeats": 1, "castTime": 0.5},
+             {"index": 3, "name": "Debuff", "speed": 1.6, "duration": 8.0}]
+    steady, _ = models.press_model(rates, 1, {2, 3})
+    real, notes = models.press_model(rates, 1, {2, 3}, fight={"seconds": 2.0, "precast": {3}, "gap": 2.0,
+                                                              "gap_how": "x"})
+    # Bomb: 1 + (2 - 0.5) x 0.25 = 1.375 uses in 2 s (x2.75); Debuff cast before the fight: no time (2 s < 8 s)
+    assert real["Bomb"] == pytest.approx(steady["Bomb"] * 2.75)
+    assert real["Debuff"] == pytest.approx(steady["Debuff"])
+    assert real["Main"] == pytest.approx(1 - 0.25 * 2.75 * 0.5)
+    assert any("ready at the fight's start" in n["basis"] for n in notes)

@@ -591,7 +591,8 @@ def steady_rows(search, headline: float) -> list[dict]:
     values = dict(getattr(conditions, "steady_values", None) or {})
     uses_on = (getattr(getattr(getattr(search, "build", None), "objective", None), "whole_scales", None) or {}).get(
         "the real fight: the main skill's uses")
-    if headline <= 0 or not (boxes or values or uses_on):
+    presses = bool(getattr(getattr(search, "build", None), "press_fight_moved", False))  # (RAMP3, family 10)
+    if headline <= 0 or not (boxes or values or uses_on or presses):
         return []
     ratios = {r["var"]: r["ratio"] for r in getattr(search, "uptime_rows", []) or []}
     scale, named = 1.0, []
@@ -605,19 +606,25 @@ def steady_rows(search, headline: float) -> list[dict]:
             named.append(f"{var} {mean:.0%} -> {steady:.0%}")
     build, rows = search.build, []
     held_dps, staged_dps = headline, None
-    if values:
+    if values or presses:
         try:
             build.set_config({var: v[0] for var, v in values.items()})
+            build.press_fight_hold = presses  # (RAMP3, family 10: the presses at their steady rates too)
             search.assumptions.apply()
             held_dps = build.objective.dps(build.stats)
+            build.press_fight_hold = False
             if SIGIL_VAR in values:
                 build.set_config({SIGIL_VAR: values[SIGIL_VAR][2]})
                 search.assumptions.apply()
                 staged_dps = build.objective.dps(build.stats)
         finally:
+            build.press_fight_hold = False
             build.set_config({var: v[1] for var, v in values.items()})
             search.assumptions.apply()
         named += [f"{var} {v[1]:.2f} -> {v[0]:.2f}" for var, v in sorted(values.items())]
+        if presses:
+            named.append("the side presses at their steady rates (ready cooldowns and buffs cast in the arrival gap "
+                         "not counted: also the 'cooldowns spent just before the fight' reading)")
     held_dps *= scale
     if uses_on:  # (RAMP2: the sustained level counts the main skill at its steady rate too, family 6)
         held_dps /= uses_on
@@ -1132,3 +1139,93 @@ def intimidate_fight_share(steady_total: float, her_up: float, duration: float, 
     other = 1.0 - (1.0 - steady_total) / (1.0 - her_up) if her_up < 1.0 else 0.0
     her = (min(seconds, duration) + max(0.0, seconds - duration) * her_up) / seconds
     return min(1.0, 1.0 - (1.0 - max(other, 0.0)) * (1.0 - her))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Family 10 (RAMP3; AUDIT45 A45-40, the press model's start of the fight): models.press_model rates each pressed side
+# skill at its steady rate (its cooldown, its duration, the search's chosen rate) and charges the main skill its time
+# at that rate from the fight's first second. A player SAVES cooldowns for the boss and casts what needs no target
+# before it is targetable (the manager's ruling 1, 30 Nov: walk-in plays count), so in the real fight of L s:
+# - a pressed skill bound by its cooldown (PoB's Cooldown; its rate at repeats / cooldown, not held lower by a pace or
+#   a cap) that needs the boss (it deals damage, or is an attack) is READY at the fight's start: its first use lands
+#   one use time `a` in (press_action), then one each cooldown, so it gets n(L) = L / a (L < a) or 1 + (L - a) x rate
+#   uses where the steady rate gives rate x L: its uses AND its time x n(L) / (rate x L) (both ways: on a fight shorter
+#   than its cooldown it costs the main skill its whole cast and deals its whole first use);
+# - a pressed skill that needs no target (a Buff without Damage or Attack types, not a meta gem, not channelled: its
+#   game skill types; or Sigil of Power, which family 2 places during the gap) is CAST DURING THE BOSS'S ARRIVAL GAP
+#   (build_gap: the worst case's shortest, when that gap holds its use time): its in-fight presses start one period
+#   (1 / its rate) in, so its TIME takes x max(0, L - period) / L; its uses are kept (readers of press_scales count
+#   them as events: the pre-cast one happened, just before the fight).
+# Everything else keeps its steady rate. ROWS: the play guide's steady row ('every state held at its steady value')
+# rates the presses steady too: it is also the 'cooldowns spent on trash just before the fight' reading (A45-40's row).
+# Caveats checked (what a build can bring that changes when a press is ready; checked: PoB CalcOffence's Cooldown with
+# the build's Cooldown Recovery, and press_use_rate's branches): the cooldown with recovery is PoB's (read: the row's
+# cooldown); the use time is press_action's (castRate / cast time with the build's speed); a press held to Cadence's
+# pace or a press cap isn't cooldown-bound (unchanged); a TRIGGERED skill is never a press (rate_presses drops it);
+# curses and Marks are charged by curse_model / mark_model (family 7 there), not here. GAPS: stored uses past the first
+# on a side press (the bridge's useRates row has no StoredUses: one use read, an UNDERCOUNT where a side press stores
+# more; carriers: Second Wind, '+N Cooldown Uses' lines); a pre-cast buff's own uptime in the real fight (warcry
+# Empowers, PoB's own WarcryUptimeRatio from its steady cooldown; Mana Tempest; the Archon cycle) keeps its steady
+# reader (A45-40's buff side: next); Banners' first placement is BANK's carried Glory (models.glory_start, on branch
+# bank1: its carried use spread over the fight); a skill that needs the boss but takes no damage type (Infernal Cry's
+# Combust, a Mark) is read as needing the boss (the lower reading for its time).
+PRESS_ON = os.environ.get("POE2_FIGHT_PRESS", "1") != "0"  # (POE2_FIGHT_PRESS=0: the presses at their steady rates)
+PRECAST_PLACED = ("Sigil of Power",)  # (family 2: placed and fed during the boss's arrival gap, the headline)
+PRECAST_BLOCK = ("Damage", "Attack", "Meta", "Channel", "Triggered", "AppliesCurse")
+
+
+def precast_ok(types: Iterable[str], name: str = "") -> bool:
+    """Whether a pressed skill can be cast before the boss is targetable (family 10's note): a Buff without the
+    blocking types, or a placement family 2 stages in the gap."""
+    kinds = set(types or ())
+    if name in PRECAST_PLACED:
+        return True
+    return "Buff" in kinds and not kinds & set(PRECAST_BLOCK)
+
+
+def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -> dict | None:
+    """(Assumptions.rate_presses) press_model's `fight`: {"seconds", "precast": {group}, "gap", "gap_how", "how"}, or
+    None (off, or no fight read: the steady rates)."""
+    if not ON or not PRESS_ON or getattr(build, "press_fight_hold", False):
+        return None
+    seconds, how = real_fight(build)
+    if seconds <= 0:
+        return None
+    from builder.search.context import skill_types_of
+
+    ctx = getattr(build, "ctx", None)
+    precast = {r["index"] for r in rates if r["index"] in pressed and r["index"] != main
+               and precast_ok(skill_types_of(ctx, str(r.get("name"))) if ctx is not None else (), str(r.get("name")))}
+    gap, gap_how = build_gap(boss_name(build))
+    return {"seconds": seconds, "precast": precast, "gap": gap, "gap_how": gap_how, "how": how}
+
+
+def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> tuple[float, float, str]:
+    """(x on its uses, x on its time per use, words) for one pressed row at `real` uses a second (family 10's note):
+    its time in the fight is uses x use time x both."""
+    from builder.search.objective import number
+
+    seconds = float(fight.get("seconds") or 0.0)
+    if seconds <= 0 or real <= 0:
+        return 1.0, 1.0, ""
+    if rate.get("index") in (fight.get("precast") or ()) and float(fight.get("gap") or 0.0) >= action:
+        period = 1.0 / real
+        k = max(0.0, seconds - period) / seconds
+        if k >= 1.0 - 1e-9:
+            return 1.0, 1.0, ""
+        fight["moved"] = True  # (read by rate_presses: build.press_fight_moved, for the play guide's steady row)
+        return 1.0, k, (f"; in the real fight ({seconds:.2f} s) its first use is cast during the boss's arrival gap (it "
+                        f"needs no target; {fight.get('gap_how', '')}), so its presses in the fight start one period "
+                        f"({period:.2f} s) in: its time x{k:.3f} (the steady charge, as if pressed in the fight, a row)")
+    cooldown, repeats = number(rate.get("cooldown")), number(rate.get("repeats")) or 1.0
+    if cooldown > 0 and action > 0 and real >= repeats / cooldown * (1 - 1e-6) and real * action < 1.0:
+        n = seconds / action if seconds < action else 1.0 + (seconds - action) * real
+        k = n / (real * seconds)
+        if abs(k - 1.0) < 1e-6:
+            return 1.0, 1.0, ""
+        fight["moved"] = True
+        return k, 1.0, (f"; ready at the fight's start (saved for the boss): its first use lands {action:.2f} s in, then "
+                      f"one each {1.0 / real:.2f} s: {n:.2f} uses in the real fight ({seconds:.2f} s) where the steady "
+                      f"rate gives {real * seconds:.2f} (x{k:.3f} on its uses and its time; spent just before the "
+                      f"fight, the steady rate, a row)")
+    return 1.0, 1.0, ""

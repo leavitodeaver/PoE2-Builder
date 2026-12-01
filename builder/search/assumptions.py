@@ -8111,6 +8111,7 @@ class Assumptions:
         # (MECH62: the Cull models' scales, reset beside press_scales and set again by cull_window)
         build.objective.whole_scales, build.objective.cull_scale = {}, 1.0
         build.orb_presses = {}  # (MECHB29, for MECH-C's orb_remnants: {skill: (Orbs a second, how)}, set below)
+        build.press_fight_moved = False  # (RAMP3, fight_ramp family 10: set below where a press's real-fight rate moved)
         build.orb_bolts = None  # (MECHC44: a side Orb's bolts a second for the on-hit charge lines, set below)
         build.orb_bolt_groups = {}  # (MECHB58: {group: its bolts a second}, models.side_orb_hits)
         build.press_actives = {}  # (MECHB87: {group: the active skill rated below}, rated_rows)
@@ -8208,8 +8209,12 @@ class Assumptions:
         if near and any(r.get("name") == models.ORB_OF_STORMS for r in rates if r["index"] in pressed and r["index"] != main):
             near = self.orb_stand(rates, main)  # (MECHB44: the user's in-game test: only while you stand in its radius)
         self.salvo_inputs(rates, main, pressed)  # (MECHB83: a pressed side Freezing Salvo's Seals and Ice Fragments)
+        # (RAMP3, A45-40: the real fight's ready cooldowns and buffs cast in the boss's arrival gap, fight_ramp family 10)
+        from builder.search import fight_ramp  # noqa: PLC0415
+        fight = fight_ramp.press_fight(build, rates, main, pressed)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
-                                                                 models.press_choices(build), near, walk)
+                                                                 models.press_choices(build), near, walk, fight)
+        build.press_fight_moved = bool(fight and fight.get("moved"))  # (RAMP3: fight_ramp.steady_rows' press row)
         side = {g["index"] for g in groups["groups"] if g["index"] in pressed and g["index"] != main
                 and any(x["enabled"] and not x["support"] and x["name"] == models.UNTETHER for x in g["gems"])}
         if side:  # (MECHB35: a side Untether also fills from the other pressed skills, at their pressed rates: one more pass)
@@ -8219,7 +8224,7 @@ class Assumptions:
             if self.untether_side_feed[0] > 0:
                 caps = self.press_caps(groups["groups"], pressed)
                 build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
-                                                                         models.press_choices(build), near, walk)
+                                                                         models.press_choices(build), near, walk, fight)
         # (MECHB29, the manager 21:40: MECH-C's orb_remnants reads it) a pressed side Orb's Orbs a second, as press_model
         # scores it: each Orb ends at its maximum hits or its duration and is recast at once (models.orbs_per_second)
         orbs = models.orbs_per_second(rates, main, pressed, paced, caps, models.press_choices(build), near)
