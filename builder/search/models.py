@@ -35932,31 +35932,57 @@ def on_death_rows(names: set[str], on_death: set[str], stats: dict) -> list[dict
 # gains the % as INCREASED: added to PoB's value (exact when no MORE is in it; with Sacrifice's 40% slower MORE the
 # game's would be smaller: LOW). It reaches damage only where the build's Companions die (models.minion_deaths: its own
 # sacrifices; the boss killing them isn't modelled) through revive_seconds.
+# (MECHB87; MECHB84's (e1)) A Temporary non-Companion minion (afdba8aed9: Predator's Mark's triggered Summon Wolf) breaks
+# "all your Minions are Companions" only while it is out, so the line holds the share of the fight none is: each such
+# skill's minions made a second (its group's useRates row: PoB's trigger rate, else the press model's / skill_use_rate's,
+# `rates`) x its duration (PoB's, the summon's) is the mean number out; made at random (Poisson, MEDIUM-LOW: a regular
+# trigger leaves more gaps), none is out exp(-sum) of the time. The revival speed gains pct x that share (LOW: a revival
+# that spans both states counted at the mean). A Persistent non-Companion is always out: off, as before. No rate read for
+# a Temporary one (no presses, no trigger): never out (said). Since MECHB87 the boss's hits kill minions
+# (minion_boss_kills), so the faster revival reaches damage through minion_alive_model.
 LIFELONG_LINE = re.compile(r"^Minions Revive (\d+(?:\.\d+)?)% faster if all your Minions are Companions$", re.I)
 LIFELONG_ENTRY = "model-mechb84-lifelong-friend"
 
 
-def lifelong_friend(found: list[Skill], texts: list[str], raw: list[dict]) -> tuple[list[Skill], list[dict]]:
-    """(MECHB84, the note above) `found` with Lifelong Friend's faster revival on its minion skills, and its row."""
+def lifelong_friend(found: list[Skill], texts: list[str], raw: list[dict], rates: dict[str, float] | None = None
+                    ) -> tuple[list[Skill], list[dict]]:
+    """(MECHB84, the note above) `found` with Lifelong Friend's faster revival on its minion skills, and its row.
+    `rates` (MECHB87): {Temporary non-Companion minion skill: its uses a second}."""
     pct = sum(float(g.group(1)) for x in texts if (g := LIFELONG_LINE.search(x.strip())))
     if pct <= 0:
         return found, []
     makers = [r for r in raw if not r.get("disabled") and r.get("minions")]
-    others = sorted({str(r.get("name")) for r in makers if not r.get("companion")})
+    others = [r for r in makers if not r.get("companion")]
     label = f"Lifelong Friend: Minions Revive {pct:g}% faster if all are Companions*"
-    if not makers or others:
+    lasting = sorted({str(r.get("name")) for r in others if not number((r.get("summon") or {}).get("duration"))
+                      or (r.get("summon") or {}).get("persistent")})
+    if not makers or lasting or len(others) == len(makers):
         return found, [{"label": label, "value": "off", "confidence": "MEDIUM", "entry": LIFELONG_ENTRY,
                         "basis": ("no minion skill" if not makers
-                                  else f"not all your minions are Companions ({', '.join(others)})") + ": never applies"}]
+                                  else f"not all your minions are Companions ({', '.join(lasting or sorted({str(r.get('name')) for r in others}))})")
+                        + ": never applies"}]
+    out_mean, parts = 0.0, []
+    for r in others:
+        name = str(r.get("name"))
+        uses = max(number((rates or {}).get(name)), 0.0)
+        lasts = number((r.get("summon") or {}).get("duration"))
+        out_mean += uses * lasts
+        parts.append(f"{name} {uses:.3f} a second x {lasts:.2f} s" if uses > 0 else f"{name}: no uses read (never out)")
+    share = math.exp(-out_mean)
+    bonus = pct * share
     out = [replace(s, summon={**s.summon, "reviveSpeed": (number(s.summon.get("reviveSpeed")) or 1.0)
-                                          + pct / 100}) if s.summon else s for s in found]
-    names = ", ".join(sorted({str(r.get("name")) for r in makers}))
-    return out, [{"label": label, "value": f"+{pct:g}% revival speed", "confidence": "MEDIUM", "entry": LIFELONG_ENTRY,
-                  "basis": (f"all your minion skills are Companions ({names}): their revival speed (PoB's "
-                            f"MinionRevivalSpeed, which ignores this line) +{pct:g}% increased (added to PoB's: LOW where "
-                            "a MORE such as Sacrifice's is in it); it counts only where your Companions die (your own "
-                            "sacrifices, models.minion_deaths; the boss killing them isn't modelled); a minion from a "
-                            "source that isn't a skill isn't seen (UNVERIFIED)")}]
+                                          + bonus / 100}) if s.summon else s for s in found]
+    names = ", ".join(sorted({str(r.get("name")) for r in makers if r.get("companion")}))
+    held = "" if not others else (
+        f"; your non-Companion minions are Temporary ({'; '.join(parts)}: {out_mean:.2f} out on average), so it holds "
+        f"the {share:.0%} of the fight none is out (made at random, MEDIUM-LOW): +{bonus:.1f}% on the mean (LOW); "
+        f"with none of them used: +{pct:g}%")
+    return out, [{"label": label, "value": f"+{bonus:.3g}% revival speed", "confidence": "MEDIUM" if not others else "LOW",
+                  "entry": LIFELONG_ENTRY,
+                  "basis": (f"your Companions ({names}): their revival speed (PoB's MinionRevivalSpeed, which ignores this "
+                            f"line) +{pct:g}% increased (added to PoB's: LOW where a MORE such as Sacrifice's is in it){held}; "
+                            "it counts where your Companions die (the boss's hits, your own sacrifices: "
+                            "models.minion_deaths); a minion from a source that isn't a skill isn't seen (UNVERIFIED)")}]
 
 
 # Plasma Blast's charge broken by the fight's moves (MECHB85; GEM55's A48-3 finding, the manager 1 Dec 02:35: a possible

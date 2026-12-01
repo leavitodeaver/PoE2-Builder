@@ -1958,6 +1958,29 @@ def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] |
 PRESS_TRIGGERED_BY_DATA = True
 
 
+def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[str, float]:
+    """(MECHB87, models.lifelong_friend's note) {Temporary non-Companion minion skill: its uses a second} (its group's
+    useRates row: PoB's trigger rate when triggered, else skill_use_rate at the search's press choices); {} without the
+    Lifelong Friend line or such a skill."""
+    if not any(models.LIFELONG_LINE.search(t.strip()) for t in texts):
+        return {}
+    wanted = {str(r.get("name")) for r in skills if not r.get("disabled") and r.get("minions") and not r.get("companion")
+              and models.number((r.get("summon") or {}).get("duration")) > 0
+              and not (r.get("summon") or {}).get("persistent")}
+    spots: dict[str, tuple[int, int]] = {}
+    for group in build.groups():
+        for n, skill in enumerate(group.get("skills") or [], 1):
+            if skill.get("name") in wanted and skill["name"] not in spots:
+                spots[skill["name"]] = (group["index"], n)
+    if not spots:
+        return {}
+    order = list(spots.items())
+    got = build.call("useRates", indices=[i for _, (i, _) in order], actives=[a for _, (_, a) in order])["rates"]
+    by = {(r["index"], r.get("active")): r for r in got}
+    choices = models.press_choices(build)
+    return {name: conditions_mod.skill_use_rate(by.get(spot) or {}, choices)[0] for name, spot in order}
+
+
 def untriggered_presses(call, rates: list[dict], actives: list[int], indices: list[int], by_index: dict,
                         main: int | None, fired: set | frozenset = frozenset()
                         ) -> tuple[list[dict], list[int], dict[int, int], set[int]]:
@@ -4616,7 +4639,8 @@ class Assumptions:
         source_lines = build.call("sourceLines")["lines"]  # (one call: the models below all read the build's lines)
         build.minion_deathless = minion_deathless(build)  # (MECHB39: Umbilicus Immortalis, for models.minion_deaths)
         line_texts = [e["text"] for e in source_lines]
-        found, lifelong_notes = models.lifelong_friend(found, line_texts, skills)  # (MECHB84: Lifelong Friend)
+        found, lifelong_notes = models.lifelong_friend(found, line_texts, skills,  # (MECHB84: Lifelong Friend)
+                                                       lifelong_rates(build, skills, line_texts))  # (MECHB87)
         # (MECHB50: "Enemies killed by your Hits are destroyed": the adds the build kills leave no corpse)
         stats[models.KILLS_DESTROYED_STAT] = any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
