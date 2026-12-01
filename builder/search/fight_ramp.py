@@ -1476,7 +1476,11 @@ def ready_uses(first: float, rate: float, seconds: float) -> float:
 # ready skills aren't sequenced (each at its own cast time, as family 10); every other skill_use_rate reader keeps the
 # steady rate (an UNDERCOUNT left where it counts uses: to be opted in reader by reader, each checked for a state it
 # needs first); readers that don't call skill_use_rate (Assumptions.empowered_uses: use_ceiling; GROUP_SHARES' _press) keep theirs.
-COOLDOWN_ON = os.environ.get("POE2_FIGHT_COOLDOWN", "1") != "0"
+# (RAMP4, 1 Dec 07:20: OFF BY DEFAULT pending the manager's ruling: ready_uses counts a PART of the next use on a fight
+# that ends between two uses (1 + (L - first) / cooldown), and on b13 (4.62 s) that read 1.6 Infernal Cries where the
+# second lands at 7.06 s, after the kill: its Earthshatter explosions x2.1, the headline +51% (POE2T4568). POE2_FIGHT_
+# COOLDOWN=1 turns it on.)
+COOLDOWN_ON = os.environ.get("POE2_FIGHT_COOLDOWN", "0") == "1"
 _USE_FIGHT: contextvars.ContextVar = contextvars.ContextVar("ramp_use_fight", default=None)
 _USE_WAIT: contextvars.ContextVar = contextvars.ContextVar("ramp_use_wait", default=None)  # (None: not counting)
 

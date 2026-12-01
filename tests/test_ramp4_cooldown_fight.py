@@ -46,6 +46,7 @@ def test_cooldown_branch_only_inside_a_counting_reader():
 
 def test_scoring_sets_one_context_reused_when_nested(monkeypatch):
     monkeypatch.setattr(fight_ramp, "real_fight", lambda build: (5.0, "test"))
+    monkeypatch.setattr(fight_ramp, "COOLDOWN_ON", True)  # (off by default since 1 Dec 07:20)
     b = _Build()
     with fight_ramp.scoring(b) as outer:
         with fight_ramp.scoring(b) as inner:
@@ -79,3 +80,8 @@ def test_the_speed_ceiling_doesnt_clip_the_real_fight_back_to_steady():
         fight_ramp._USE_FIGHT.reset(token)
     assert each * 8.06 == pytest.approx(1 + (8.06 - 0.74) / 8.02)  # (1.91 uses, not 1.01)
     assert each <= 1 / 0.74  # (never faster than one use's own rate)
+
+
+def test_family_12_is_off_by_default_pending_the_ruling():
+    import importlib, os
+    assert os.environ.get("POE2_FIGHT_COOLDOWN") is not None or fight_ramp.COOLDOWN_ON is False
