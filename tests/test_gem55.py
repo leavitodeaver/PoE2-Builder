@@ -219,3 +219,8 @@ def test_retreat_on_a_side_skill_counts_its_share_but_presses_nothing_for_it():
 def test_the_bridge_is_asked_for_retreats_stats():
     # (a model reads Skill.support_stats only for the stats gem_stat_support_stats asks the bridge to sum)
     assert set(models.RETREAT_STATS) <= set(models.gem_stat_support_stats())
+
+
+def test_the_bridge_is_asked_for_rising_tempests_stat():
+    # (GEM54's a6af76df left it out: Rising Tempest never fired in a real build, POE2T1231 341f0687f9 x1.000, no note)
+    assert models.RISING_TEMPEST_STAT in models.gem_stat_support_stats()
