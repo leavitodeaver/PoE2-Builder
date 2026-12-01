@@ -4294,13 +4294,20 @@ RAGE_FLASK_USE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage when you use a Life Fla
 # loss), at the main skill's Mana spent a second (ManaPerSecondCost, as the fight's reading of the line) held to the
 # build's Mana Regeneration a second (what it can keep spending through a 40 s+ gap; the pool's head start not counted:
 # the lower reading, an UNDERCOUNT for short gaps). The worst case takes Rage's harshest gap as for every source
-# (fight_start). Assumed: the main skill can be cast with no enemy (true for ground- and self-targeted skills; a skill
-# that needs a target reads this too: an OVERCOUNT for those, UNVERIFIED which). A play the guide's press row shows.
+# (fight_start). ASSUMED (UNVERIFIED, asked of RESEARCH77): the main skill can be cast with no enemy in the arena (ground-,
+# self- and direction-targeted skills). A main skill whose game types say it targets a corpse (TargetsDestructibleCorpses,
+# TargetsDestructibleRareCorpses: Detonate Dead, Decompose, Raise Zombie, ...; an empty arena has none) gets NO walk-in
+# Mana Rage: the lower reading (the manager, 1 Dec 05:41). No game type says "needs an enemy target" outright (checked:
+# the 290 ActiveSkillType ids in game 26744644 and PoB's Global.lua SkillType list; ActiveSkills' ActiveSkillTargetTypes
+# holds unnamed enum values, not read). A play the guide's press row shows.
+NEEDS_CORPSE = frozenset({"TargetsDestructibleCorpses", "TargetsDestructibleRareCorpses"})
 RAGE_WALK_MANA = re.compile(r"after spending a total of (\d+(?:\.\d+)?) mana", re.I)
 
 
 def _walk_in_mana_rage(lines: list[str], stats: dict) -> list:
     """RAGE_WALK_MANA's note: [bank.Timed, ...] for the build's Rage-on-Mana-spent lines (none without spend)."""
+    if NEEDS_CORPSE & set(stats.get("_main_types") or ()):
+        return []  # (RAGE_WALK_MANA's note: a corpse-targeting main skill can't be cast in an empty arena)
     spend = min(number(stats.get("ManaPerSecondCost")), max(0.0, number(stats.get("ManaRegenRecovery"))))
     out = []
     for text in lines:

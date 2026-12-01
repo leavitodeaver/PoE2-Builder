@@ -56,3 +56,11 @@ def test_player_paced_boss_waits_for_the_builds_own_gains():
     # (a carried bank still reads engaging at once: the load only)
     assert bank.fight_start(bank.RAGE, 30.0, (), full=30.0, stats={"_boss": "Vessel of Kulemak"}).value > 0
     assert bank.fight_start(bank.RAGE, 30.0, regen, full=0.0, stats={"_boss": bosses.WORST}).value == 10.0
+
+
+def test_a_corpse_targeting_main_skill_gets_no_walk_in_mana_rage():
+    line = "Gain 8 Rage after Spending a total of 200 Mana"
+    stats = {"ManaPerSecondCost": 100.0, "ManaRegenRecovery": 40.0, "_main_types": {"Spell", "TargetsDestructibleCorpses"}}
+    assert conditions._walk_in_mana_rage([line], stats) == []
+    stats["_main_types"] = {"Spell", "Area"}
+    assert len(conditions._walk_in_mana_rage([line], stats)) == 1
