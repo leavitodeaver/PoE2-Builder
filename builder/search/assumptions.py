@@ -7930,6 +7930,7 @@ class Assumptions:
         notes += self.rate_presses()
         notes += fight_ramp.main_uses_scale(build)
         notes += fight_ramp.warcry_fight_scale(build)  # (RAMP3, family 11: A45-40's warcries ready at the start)
+        notes += fight_ramp.gap_plan_note(build)  # (RAMP7: the arrival gap's one budget, each play's share)
         vessel_groups = models.spirit_vessel_groups(skills)  # (its companion's damage is in Full DPS only)
         return mods, notes, {**{g: None for g in energy_groups | mirage_groups | vessel_groups | toad_groups | doom_groups
                                                     | annihilation_groups | tawhoa_groups | chayula_groups
@@ -8141,6 +8142,7 @@ class Assumptions:
         build.press_fight_moved = False  # (RAMP3, fight_ramp family 10: set below where a press's real-fight rate moved)
         if not getattr(build, "press_fight_hold", False):  # (RAMP5: the steady row's pass keeps the real context for the pass after it)
             build.press_fight_ctx = None  # (RAMP4: family 10's fight context, its first uses, for the 'used Recently' readers)
+            fight_ramp.gap_plays(build, "presses", ())  # (RAMP7: set again by press_fight)
         build.orb_bolts = None  # (MECHC44: a side Orb's bolts a second for the on-hit charge lines, set below)
         build.orb_bolt_groups = {}  # (MECHB58: {group: its bolts a second}, models.side_orb_hits)
         build.press_actives = {}  # (MECHB87: {group: the active skill rated below}, rated_rows)
@@ -15171,7 +15173,10 @@ class Assumptions:
                 paid, paid_how = self.glory_caps().get(name, (0.0, "its Glory wasn't read"))
                 if paid < uses:
                     uses, why = paid, f"its Glory: {paid_how}"
-            presses.append((name, uses, why, models.press_action(row)))
+            # (RAMP7, A51-3's note, an UNDERCOUNT on the bosses visible in their gap) a cry cast in the arrival gap (the
+            # shared budget gave it its cast) costs the fight none for that one use
+            uses, walked = fight_ramp.cry_walked(build, name, uses)
+            presses.append((name, uses, why + walked, models.press_action(row)))
         if fed:  # (the same charge, taken from the feeders' time: no "less speed" on the triggered main itself)
             mods, notes = models.warcry_press_model(presses, "the skills feeding its meta gem")
             if mods:

@@ -27,7 +27,7 @@ import contextvars
 import math
 import os
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 RECENTLY = 4.0  # seconds (KeywordPopups "Recently": the past 4 seconds)
 MEAN_STEPS = 256  # midpoint steps per piece of fight_mean (the pieces split at each state's own breakpoints)
@@ -416,8 +416,18 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
                 found[WITHER_VAR] = (float(low), words)
                 out.pop(WITHER_VAR, None)
             owner.steady_values[WITHER_VAR] = (steady, mean, None)
+    if SIGIL_VAR not in found:
+        gap_plays(owner.build, "sigil", ())
     if SIGIL_VAR in found:  # (family 2; RAMP2: staged during the boss's arrival gap, ruling 1)
         gap, gap_how = build_gap(boss_name(owner.build))
+        gap_plays(owner.build, "sigil", sigil_plays(stats, seconds, gap))  # (RAMP7: the shared budget)
+        if (plan := gap_plan(owner.build, gap)).binding:
+            fed = 0.0
+            for p in sorted((p for p in plan.plays if p.kind == "sigil"), key=lambda p: p.key):
+                if not plan.whole(p.key):
+                    break
+                fed += plan.given[p.key]
+            gap, gap_how = fed, f"{fed:.2f} s of {gap_how}, shared with the other walk-in plays (A51-9)"
         if (sigil := sigil_fight_stages(stats, seconds, gap, gap_how)) is not None:
             mean, steady, at_start, words = sigil
             if abs(steady - mean) > 1e-4 or abs(at_start - mean) > 1e-4:
@@ -539,6 +549,143 @@ def carry_gap(name: str) -> tuple[float, str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# ONE BUDGET for the usable arrival gap (RAMP7; AUDIT51 A51-9, the manager's Q2 of 1 Dec 17:08: an OVERCOUNT wherever the
+# plays don't all fit, the worst case's ~2 s). The main's first wind-up (family 6, A46-33) or its totems' placing
+# (RAMP3), the buffs and the Sigil's own cast (family 10), the walk-in Warcries (families 11 / 12), the curse zones
+# (family 7, A46-34), the Sigil's feeding (family 2) and a ready side fuse press (grenade, Orb: new) each took the WHOLE
+# gap; the player has it once. Each family registers what it would do (gap_plays: GapPlay, in player seconds) on the
+# build, replaced each time its reader runs, and reads what it got (gap_plan), a pass behind for the families that run
+# later (as every reader here). Nothing is taken out where the plays all fit (and against a player-paced boss).
+# - The order, by what pays most on this build: `payoff` = seconds of the fight's main-skill time saved per second of
+#   the gap (a wind-up, a placing or a press made before the fight: 1 a second, less where the fight is shorter than the
+#   press's period; a zone recast anyway in the fight saves no cast: 0; a fuse press: 1 + its own damage beside the
+#   main's over its advance; a cry: 1 + its boost's, once read; a Sigil stage: the fight's seconds x the mean stages it
+#   adds x 10%, the gem's LEAST more Spell Damage a stage, PoB act_int levels 1-40: 10-19%, the order only), rounded to
+#   0.01, ties in GAP_ORDER (a play that also adds an effect before one that only saves time). A whole play that doesn't
+#   fit is skipped. `build.gap_first` (keys) goes first where the search or the player picks the order.
+# - One action at most runs over the fight's start: the main's wind-up, a zone's cast or the totems' placing (divisible:
+#   the part the gap holds). A play's fuse / delay after its cast takes no player time: zones first, then buffs, the
+#   Sigil, the fuse presses (the longest fuse first, none exploding before the boss is targetable), then the main's.
+# - The plan is a note ("The boss's arrival gap": each play's seconds, asked and given).
+# Caveats checked (what a build can bring that changes the player's time in the gap): each play's own cast time with
+# the build's speed (castRate / press_action / PoB's use time; a curse zone's gem cast time, as family 7); a second
+# caster (minions, triggered skills, meta gems) takes none of the player's time (none registered). GAPS (labelled): the
+# main's own wind-up inside the Sigil feeds it (not counted: the lower reading); the Sigil is read as placed just before
+# its feeding (the main's wind-up after it shortens its first life by at most that: LOW); BANK's walk-in Mana Rage casts
+# (conditions._walk_in_mana_rage: one gain each M / spend s, held to the Mana Regeneration) and Demon Form's one press
+# (assumptions' demon_form) are MECH-C's readers, not in the budget; a side fuse press's stored uses past the first
+# take the fight's time; several skills of one name are one play.
+GAP_ORDER = ("fuse", "cry", "zone", "press", "sigil", "main")
+GAP_BUDGET = os.environ.get("POE2_FIGHT_GAP_BUDGET", "1") != "0"  # (=0: each play the whole gap, as before RAMP7)
+SIGIL_STAGE_LEAST = 0.10  # (the order only: the note)
+
+
+@dataclass(frozen=True)
+class GapPlay:
+    """One walk-in play: `seconds` of the player's time, `payoff` (the note), `after` its fuse / delay, `divisible` (it
+    may run over the fight's start), `kind` (GAP_ORDER); `early` False: not to land before the fight (a fuse press)."""
+    key: str
+    kind: str
+    seconds: float
+    payoff: float = 1.0
+    after: float = 0.0
+    divisible: bool = False
+    early: bool = True
+
+
+@dataclass(frozen=True)
+class GapPlan:
+    """{key: player seconds given}, {key: seconds between the end of its cast and the fight's start}, whether something
+    asked for didn't fit, the plays in the order taken."""
+    given: dict
+    after: dict
+    binding: bool
+    plays: tuple
+
+    def whole(self, key: str) -> bool:
+        p = next((p for p in self.plays if p.key == key), None)
+        return p is not None and self.given.get(key, 0.0) >= p.seconds - 1e-9
+
+
+def gap_plays(build, family: str, plays: Iterable[GapPlay]) -> None:
+    """Replace a family's walk-in plays on the build (the note). Not under the play guide's steady row (its pass keeps
+    the headline's plays for the pass after it)."""
+    if getattr(build, "press_fight_hold", False):
+        return
+    try:
+        store = getattr(build, "gap_plays", None)
+        if not isinstance(store, dict):
+            store = build.gap_plays = {}
+        store[family] = tuple(p for p in plays if p.seconds > 0)
+    except AttributeError:  # (a test double without attributes)
+        pass
+
+
+def gap_plan(build, gap: float) -> GapPlan:
+    """What each registered play gets of `gap` usable seconds (the note)."""
+    store = getattr(build, "gap_plays", None)
+    merged: dict[str, GapPlay] = {}
+    for p in (p for plays in (store.values() if isinstance(store, dict) else ()) for p in plays):
+        old = merged.get(p.key)  # (the same cast registered by two families: a cry: one cast, the better payoff)
+        merged[p.key] = p if old is None else replace(p, seconds=max(p.seconds, old.seconds),
+                                                      payoff=max(p.payoff, old.payoff))
+    chosen = tuple(getattr(build, "gap_first", None) or ())
+    plays = tuple(sorted(merged.values(), key=lambda p: (
+        chosen.index(p.key) if p.key in chosen else len(chosen), -round(p.payoff, 2),
+        GAP_ORDER.index(p.kind) if p.kind in GAP_ORDER else len(GAP_ORDER), p.key)))
+    gap = max(gap, 0.0)
+    if not GAP_BUDGET:
+        return GapPlan({p.key: min(p.seconds, gap) if p.early else 0.0 for p in plays},
+                       {p.key: min(p.after, max(0.0, gap - p.seconds)) for p in plays}, False, plays)
+    left, given, ended = gap, {}, False
+    for p in plays:
+        ends = p.kind == "main"
+        got = p.seconds if p.seconds <= left + 1e-9 else left if p.divisible and not ended else 0.0
+        if got > 0 and (ends or got < p.seconds - 1e-9):
+            ended = True  # (this play ends at the fight's start or runs over it: no other may run over it)
+        given[p.key], left = got, max(0.0, left - got)
+    lead_out = sum(given[p.key] for p in plays if p.kind == "main")
+    after, spent = {}, 0.0
+    quiet = [p for p in plays if p.early and p.kind != "main" and given[p.key] > 0]
+    for p in sorted(quiet, key=lambda p: -p.after):  # (zones first: their delay runs while the rest is cast)
+        spent += given[p.key]
+        after[p.key] = min(p.after, max(0.0, gap - spent)) if given[p.key] >= p.seconds - 1e-9 else 0.0
+    room = gap - spent
+    for p in sorted((p for p in plays if not p.early and given[p.key] > 0), key=lambda p: (-p.after, p.key)):
+        trail = min(p.after, room - given[p.key])
+        if trail < lead_out - 1e-9:  # (it would go off before the boss is targetable: thrown in the fight)
+            given[p.key] = 0.0
+            continue
+        after[p.key] = trail
+        room = trail  # (the next one's cast fits inside this one's fuse)
+    return GapPlan(given, after, any(given[p.key] < p.seconds - 1e-9 for p in plays if p.early), plays)
+
+
+def gap_plan_note(build) -> list[dict]:
+    """(Assumptions.models, after the families) the note: what the boss's arrival gap holds (two plays or more)."""
+    if not ON or not GAP_BUDGET or getattr(build, "press_fight_hold", False):
+        return []
+    gap, how = build_gap(boss_name(build))
+    plan = gap_plan(build, gap)
+    if len(plan.plays) < 2:
+        return []
+    asked, given = sum(p.seconds for p in plan.plays), sum(plan.given.values())
+    parts = "; ".join(f"{p.key}: {plan.given[p.key]:.2f} of {p.seconds:.2f} s" for p in plan.plays)
+    size = "as long as you need" if not math.isfinite(gap) else f"{gap:.2f} s"
+    short = asked - given > 1e-6
+    done = [f"{p.key.split(':', 1)[-1] if p.kind != 'sigil' else 'Sigil stage ' + p.key.split(':')[-1]} "
+            f"({plan.given[p.key]:.2f} s)" for p in plan.plays if plan.given[p.key] > 0]
+    return [{
+        "label": "The boss's arrival gap: what you do before it is targetable*", "value": f"{given:.2f} s of {size}",
+        "basis": (f"one budget of your time in the usable gap ({how}): {parts}, in the order of what pays most on this "
+                  f"build (seconds of the main skill's time saved per second of the gap, rounded; a tie: the plays that "
+                  "also add an effect first)" + (f"; {asked - given:.2f} s of it isn't done there (done in the fight)"
+                                                 if short else "; all of it fits")),
+        "confidence": "LOW" if short else "MEDIUM",
+        "play": "before the boss can be hit: " + (", ".join(done) or "nothing fits")}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # Family 2: Sigil of Power's stages (conditions.sigil_stages, MECHC29). The steady reading averages one Sigil's life:
 # placed, stage k at k x step (step = max(1 s, 50% of maximum Mana / Mana spent a second)), at most 4, recast as it ends
 # (its duration), x 75% of the fight standing in it (the user's Leylines reasoning).
@@ -605,6 +752,50 @@ def sigil_walk_stages(lead: float, walk_step: float, per: float, mana: float, re
     return int(max(0, min(stages, math.floor(lead / walk_step + 1e-9), math.floor(paid + 1e-9))))
 
 
+def sigil_mean(duration: float, step: float, cap: int, share: float, seconds: float) -> Callable[[float, int], float]:
+    """mean_at(lead, start): the fight's mean stages x the standing share (sigil_fight_stages)."""
+    def mean_at(lead: float, start: int) -> float:
+        first_end = duration - lead
+        breaks = [k * step for k in range(cap + 1)] + [
+            first_end + n * duration + k * step for n in range(int(seconds // duration) + 2) for k in range(cap + 1)]
+        return fight_mean(lambda t: sigil_curve(duration, step, cap, t, start, lead), seconds, breaks=breaks,
+                          steps=4) * share
+    return mean_at
+
+
+def sigil_plays(stats: dict, seconds: float, gap: float) -> list[GapPlay]:
+    """(RAMP7, the shared gap budget) one play a walk-in stage: "sigil:1" its cast and the first stage's feeding, then
+    one feeding step each, while the stage is paid for, fits the gap and adds to the fight's mean."""
+    from builder.search import conditions as conditions_mod
+
+    got = stats.get("_sigil")
+    if not got or seconds <= 0 or len(got) <= 7 or not got[7]:
+        return []
+    duration, mana, spend = got[:3]
+    cast, walk_spend, regen = (float(x or 0.0) for x in got[7])
+    duration = duration or conditions_mod.SIGIL_SECONDS
+    per = conditions_mod.SIGIL_MANA_SHARE * float(mana or 0.0)
+    if spend <= 0 or per <= 0 or walk_spend <= 0 or float(conditions_mod.sigil_stages([], stats)[0]) <= 0:
+        return []
+    step, walk_step = max(conditions_mod.SIGIL_GAP, per / spend), max(conditions_mod.SIGIL_GAP, per / walk_spend)
+    cap = conditions_mod.SIGIL_STAGES
+    mean_at = sigil_mean(duration, step, cap, conditions_mod.LEYLINE_UPTIME, seconds)
+    out, last, pays = [], mean_at(0.0, 0), math.inf
+    for k in range(1, cap + 1):
+        lead = k * walk_step
+        if (cast + lead > gap + 1e-9 or lead > duration
+                or sigil_walk_stages(lead, walk_step, per, float(mana or 0.0), regen, cap) < k):
+            break
+        value = mean_at(lead, k)
+        if value <= last + 1e-12:
+            break
+        cost = walk_step + (cast if k == 1 else 0.0)
+        pays = min(pays, seconds * (value - last) * SIGIL_STAGE_LEAST / cost)
+        out.append(GapPlay(f"sigil:{k}", "sigil", cost, pays))
+        last = value
+    return out
+
+
 def sigil_fight_stages(stats: dict, seconds: float, gap: float = 0.0,
                        gap_how: str = "") -> tuple[float, float, float, str] | None:
     """(the headline: the fight's mean stages x the standing share with the Sigil staged during the arrival gap `gap`,
@@ -627,14 +818,7 @@ def sigil_fight_stages(stats: dict, seconds: float, gap: float = 0.0,
     step = max(conditions_mod.SIGIL_GAP, per / spend)
     walk_step = max(conditions_mod.SIGIL_GAP, per / walk_spend) if walk_spend > 0 else math.inf
     cap, share = conditions_mod.SIGIL_STAGES, conditions_mod.LEYLINE_UPTIME
-
-    def mean_at(lead: float, start: int) -> float:
-        first_end = duration - lead
-        breaks = [k * step for k in range(cap + 1)] + [
-            first_end + n * duration + k * step for n in range(int(seconds // duration) + 2) for k in range(cap + 1)]
-        return fight_mean(lambda t: sigil_curve(duration, step, cap, t, start, lead), seconds, breaks=breaks,
-                          steps=4) * share
-
+    mean_at = sigil_mean(duration, step, cap, share, seconds)
     at_start = mean_at(0.0, 0)
     room = max(0.0, gap - cast) if math.isfinite(gap) else math.inf
     leads = {0.0} | ({room} if math.isfinite(room) else set())
@@ -1056,6 +1240,7 @@ def main_uses_scale(build) -> list[dict]:
     if not ON or objective is None or getattr(objective, "whole_scales", None) is None:
         return []
     objective.whole_scales.pop(USES_KEY, None)
+    gap_plays(build, "main", ())
     try:
         steady = float(objective.dps(build.stats))
     except Exception:  # (a test double's partial objective)
@@ -1093,7 +1278,9 @@ def main_uses_scale(build) -> list[dict]:
             row = {}
         place = number(row.get("totemPlacementTime"))
         gap, gap_how = build_gap(boss_name(build))
-        place_delay = max(0.0, totems * place - gap)
+        gap_plays(build, "main", [GapPlay("main:totems placed", "main", min(totems * place, gap), divisible=True)])
+        plan = gap_plan(build, gap)  # (RAMP7: the shared budget)
+        place_delay = max(0.0, totems * place - (plan.given.get("main:totems placed", 0.0) if plan.binding else gap))
         totem_words = (f"; a totem main: {totems:g} totem(s) placed during the boss's arrival gap ({place:.2f} s each; "
                        f"{gap_how}), opening in step" + (f", the first wave {place_delay:.2f} s late (placing past the "
                                                         "gap)" if place_delay > 0 else ""))
@@ -1130,7 +1317,8 @@ def main_uses_scale(build) -> list[dict]:
     if get("SealMax") > 0 and get("SealCooldown") > 0 and get("CastRate") > 0 and per_use > 0:
         burst, seals, burst_row = unleash_burst(build, per_use, get("SealMax"), get("SealCooldown"), get("CastRate"))
     lead, lead_words = ((0.0, "") if minion or totems > 0 or not times
-                        else first_use_lead(build, times[0], name))
+                        else first_use_lead(build, times[0], name, lambda lead: lead if not (capped and stored >= 1)
+                                            else main_gap_busy(times, use_time, fuse, lead)))
 
     def kill(ts: list[float], extra: float = burst) -> float:
         return uses_kill_time(pool, per_use, ts, steady * share * (1.0 - hit_share - poison_share),
@@ -1173,14 +1361,22 @@ def main_uses_scale(build) -> list[dict]:
 # usable gap (A50-1), else none. "Started after the boss is targetable" is a row. Not for a minion or totem main (their
 # own AI starts on the boss when it is targetable: RAMP3's waves). RAMP's timeline OWNS the opener (A50-1): MECH-B's
 # plasma_charge_model's pre-charged opening shot (its `opening` = base / fight, fed by fight_move_parts' "fight") is
-# retired with this (MECHB89). GAP: the usable gap is also where the walk-in presses (family 10's pre-cast buffs), the
-# Sigil (family 2) and the warcries (family 11) go; their times are not taken out of it here (the upper reading, LOW:
-# the worst case's 2 s gap holds a ~1 s wind-up beside a ~1 s buff).
+# retired with this (MECHB89). (RAMP7: the gap's time is shared with the other walk-in plays: gap_plan.)
 FIRST_LEAD = os.environ.get("POE2_FIGHT_LEAD", "1") != "0"  # (POE2_FIGHT_LEAD=0: the first use started at t = 0)
 
 
-def first_use_lead(build, first: float, name: str) -> tuple[float, str]:
-    """(seconds the main's first use is started before the fight, words) (the note above)."""
+def main_gap_busy(times: list[float], use_time: float, fuse: float, lead: float) -> float:
+    """The player's seconds in the gap a cooldown-bound main's first uses take when started `lead` s before the fight:
+    each use's own use time begun in it (a fuse's wait is free)."""
+    if not times or use_time <= 0:
+        return lead
+    start = lambda t: t - times[0]  # noqa: E731
+    return sum(min(use_time, lead - start(t)) for t in times if start(t) < lead - 1e-9)
+
+
+def first_use_lead(build, first: float, name: str, busy: Callable[[float], float] | None = None) -> tuple[float, str]:
+    """(seconds the main's first use is started before the fight, words) (the note above). `busy`: the player's seconds
+    in the gap that lead takes (all of it: a fuse main that isn't cooldown-bound throws on through its fuse)."""
     if not FIRST_LEAD or first <= 0:
         return 0.0, ""
     gap, gap_how = build_gap(name)
@@ -1202,6 +1398,14 @@ def first_use_lead(build, first: float, name: str) -> tuple[float, str]:
         lead = first
     else:
         lead = min(first, gap)
+    asked = busy(lead) if busy is not None else lead  # (RAMP7: the shared gap budget)
+    gap_plays(build, "main", [GapPlay("main:first use", "main", asked, divisible=not channel)])
+    plan = gap_plan(build, gap)
+    if plan.binding and (got := plan.given.get("main:first use", 0.0)) < asked - 1e-9:
+        if got <= 0:
+            return 0.0, (f"; its first use started at the fight's start: the usable arrival gap ({gap_how}) goes to the "
+                         "other walk-in plays (A51-9)")
+        lead = min(got, lead)
     return lead, (f"; its first use started {lead:.2f} s before the boss is targetable (the usable arrival gap: "
                   f"{gap_how}; A46-33), so it lands {first - lead:.2f} s in")
 
@@ -1272,12 +1476,11 @@ def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float,
 # energy model's), the main skill's hits; nothing carries a curse onto a boss (a boss debuff: R75-6's arena has no
 # target before the bar).
 def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = None, hits: float = 0.0,
-                gap: tuple[float, str] | None = None) -> list:
+                gap: tuple[float, str] | None = None, zones: dict[str, float] | None = None) -> list:
     """`uses` (models.CurseUse) with each share at its mean over a real fight of `seconds` (the family 7 note) and
     `fight` set (the real fight's length) on the casts by hand; unchanged when off or with no fight read. `gap`: the
-    usable arrival gap (build_gap) in which a cursed area cast by hand is laid (RAMP6, A46-34)."""
-    from dataclasses import replace
-
+    usable arrival gap (build_gap) in which a cursed area cast by hand is laid (RAMP6, A46-34). `zones`: the lead each
+    one gets of the shared gap budget (RAMP7, zone_leads; None: the whole gap)."""
     if not ON or seconds <= 0:
         return uses
     out = []
@@ -1298,13 +1501,14 @@ def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = Non
             mean = fight_mean_from(t0)
             words = (f"; over the real fight ({seconds:.2f} s) the first cast lands {t0:.2f} s in (its {cast:.2f} s "
                      f"cast + {delay:.2f} s delay; a curse needs the boss targetable): {mean:.0%}")
-            if getattr(use, "zone", "") and gap is not None and gap[0] > 0:
+            lead = (0.0 if not getattr(use, "zone", "") or gap is None else
+                    min(gap[0], t0) if zones is None else min(zones.get(use.name, 0.0), t0))
+            if lead > 0:
                 # (RAMP6, AUDIT46 A46-34; the manager's ruling 1: walk-in plays count) a cursed AREA (Cursed Ground,
                 # Doedre's Undoing, Hayoxi's Fulmination: models.CURSE_ZONE_SUPPORTS) is cast at a location, not at a
                 # target: laid during the usable arrival gap where the boss appears, it curses it from its first
                 # targetable moment (as much of its cast + delay as the gap holds); the boss's walk-out share (stay)
                 # is kept; laid at the fight's start, a row
-                lead = min(gap[0], t0)
                 zoned = fight_mean_from(t0 - lead)
                 words = (f"; over the real fight ({seconds:.2f} s): {use.zone}'s cursed area laid during the boss's "
                          f"arrival gap where it appears ({gap[1]}; a walk-in play, A46-34), on {t0 - lead:.2f} s in: "
@@ -1314,7 +1518,9 @@ def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = Non
                     out.append(replace(use, share=zoned, by_hand=False, how=how + words + " (its cast made in the "
                                                                                    "gap: no recast in this fight)"))
                     continue
-                out.append(replace(use, share=zoned, how=how + words))  # (its recasts at the steady charge)
+                # (its recasts at the steady charge; a cast that runs into the fight: RAMP2's whole cast of it, RAMP7)
+                out.append(replace(use, share=zoned, how=how + words,
+                                   **({"fight": seconds} if lead < cast and hasattr(use, "fight") else {})))
                 continue
             if mean <= 0:  # (the fight ends before it could land: the player doesn't cast it, no time charged)
                 out.append(replace(use, share=0.0, by_hand=False, how=how + words + " (not cast in this fight)"))
@@ -1340,6 +1546,24 @@ def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = Non
             continue
         out.append(use)
     return out
+
+
+def zone_leads(build, uses: list, seconds: float, gems: dict, gap: float) -> dict[str, float]:
+    """(RAMP7) {curse: the seconds before the fight its cursed area is begun} from the shared gap budget: one play a
+    zone (its cast; its delay runs on after), worth its cast's time where this fight needs no recast (else 0: it is
+    recast at the steady charge anyway; its earlier start still counts, after the plays that save time)."""
+    plays = {}
+    for use in uses:
+        if not (getattr(use, "zone", "") and (use.by_hand or str(use.how).startswith("cast by hand once"))
+                and float(use.share) > 0):
+            continue
+        cast = float((gems.get(use.name) or {}).get("castTime") or 0.0) or 0.7
+        delay, d = max(float(getattr(use, "delay", 0.0) or 0.0), 0.0), float(use.duration or 0.0)
+        once = str(use.how).startswith("cast by hand once") or d <= 0 or seconds <= d
+        plays[use.name] = GapPlay(f"zone:{use.name}", "zone", cast, 1.0 if once else 0.0, after=delay, divisible=True)
+    gap_plays(build, "zones", plays.values())
+    plan = gap_plan(build, gap)
+    return {name: plan.given.get(p.key, 0.0) + plan.after.get(p.key, 0.0) for name, p in plays.items()}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1486,17 +1710,23 @@ def precast_ok(types: Iterable[str], name: str = "") -> bool:
 def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -> dict | None:
     """(Assumptions.rate_presses) press_model's `fight`: {"seconds", "precast": {group}, "gap", "gap_how", "how"}, or
     None (off, or no fight read: the steady rates)."""
+    gap_plays(build, "presses", ())
     if not ON or not PRESS_ON or getattr(build, "press_fight_hold", False):
         return None
     seconds, how = real_fight(build)
     if seconds <= 0:
         return None
+    from builder.search import models as models_mod
     from builder.search.context import skill_types_of
 
     ctx = getattr(build, "ctx", None)
-    precast = {r["index"] for r in rates if r["index"] in pressed and r["index"] != main
-               and precast_ok(skill_types_of(ctx, str(r.get("name"))) if ctx is not None else (), str(r.get("name")))}
     gap, gap_how = build_gap(boss_name(build))
+    types = {r["index"]: set(skill_types_of(ctx, str(r.get("name"))) if ctx is not None else ()) for r in rates}
+    # (RAMP7, an OVERCOUNT fix after 6cd0181a: a Warcry is cast at an ABSENT boss, not in the gap (R78-7,
+    # warcry_fight_scale), so its cast takes the fight's time there; a VISIBLE one's walk-in cry keeps its free cast)
+    at_boss = not walk_in_power(boss_name(build))[0]
+    ready = [r for r in rates if r["index"] in pressed and r["index"] != main
+             and precast_ok(types[r["index"]], str(r.get("name"))) and not (at_boss and "Warcry" in types[r["index"]])]
     # (RAMP3, an OVERCOUNT fix before measuring: a grenade's damage lands after its fuse (PoB's DetonationTime), Frost
     # Bomb's when its duration ends (skill type DetonatesAfterTime: "When the Orb's duration ends, it Detonates"))
     from builder.search.objective import number
@@ -1508,6 +1738,36 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
             d = number(r.get("duration"))
         if d > 0:
             delay[r["index"]] = d
+    # (RAMP7) the shared gap budget: the buffs' casts (the Sigil's inside family 2's own plays where it is staged) and
+    # the ready fuse presses (Q2 of 1 Dec 17:08: a grenade or Orb thrown where the boss appears, so its first one goes
+    # off at t = 0, or as much sooner as the gap holds)
+    staged = bool((getattr(build, "gap_plays", None) or {}).get("sigil"))
+    main_row = next((r for r in rates if r["index"] == main), None)
+    entries = {str(e.get("name")): number(e.get("dps")) * (number(e.get("count")) or 1.0)
+               for e in (getattr(build, "stats", None) or {}).get("SkillDPS") or [] if isinstance(e, dict)}
+    main_entry = entries.get(str((main_row or {}).get("name")), 0.0)
+    plays, fused = [], []
+    for r in ready:
+        if str(r.get("name")) in PRECAST_PLACED and staged:
+            continue
+        cooldown = number(r.get("cooldown"))
+        plays.append(GapPlay(f"press:{r.get('name')}", "cry" if "Warcry" in types[r["index"]] else "press",
+                             models_mod.press_action(r), min(1.0, seconds / cooldown) if cooldown > 0 else 1.0))
+    for r in rates:
+        cooldown, action = number(r.get("cooldown")), models_mod.press_action(r)
+        if (r["index"] not in pressed or r["index"] == main or r["index"] not in delay or r.get("triggered")
+                or cooldown <= 0 or action <= 0 or r in ready or "Channel" in types[r["index"]]):
+            continue
+        worth = entries.get(str(r.get("name")), 0.0) / main_entry * (action + delay[r["index"]]) / action \
+            if main_entry > 0 else 0.0
+        plays.append(GapPlay(f"fuse:{r.get('name')}", "fuse", action, 1.0 + worth, after=delay[r["index"]], early=False))
+        fused.append((r, action))
+    gap_plays(build, "presses", plays)
+    plan = gap_plan(build, gap)
+    precast = {r["index"] for r in ready
+               if plan.whole("sigil:1" if staged and str(r.get("name")) in PRECAST_PLACED else f"press:{r.get('name')}")}
+    lead = {r["index"]: action + plan.after.get(f"fuse:{r.get('name')}", 0.0) for r, action in fused
+            if plan.whole(f"fuse:{r.get('name')}")}
     # (RAMP4, ruling 3) every row with a cooldown gets a first use on the same rule (press_fight_factor refines a pressed
     # one with its press use time): 0 where it needs no target and the gap holds its cast (cast during the arrival gap),
     # else its cast time (castRate; castTime), then one each cooldown: the 'used Recently' readers' timeline
@@ -1517,10 +1777,11 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
         if cooldown <= 0 or not r.get("name") or r.get("triggered"):
             continue
         cast = 1.0 / number(r.get("castRate")) if number(r.get("castRate")) > 0 else number(r.get("castTime"))
-        pre = ctx is not None and precast_ok(skill_types_of(ctx, str(r.get("name"))), str(r.get("name"))) and gap >= cast
+        pre = gap >= cast and (r["index"] in precast or r["index"] not in pressed
+                               and ctx is not None and precast_ok(types[r["index"]], str(r.get("name"))))
         first[str(r["name"])] = (0.0 if pre else max(cast, 0.0), cooldown)
     return {"seconds": seconds, "precast": precast, "gap": gap, "gap_how": gap_how, "how": how, "delay": delay,
-            "first": first}
+            "first": first, "lead": lead}
 
 
 def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> tuple[float, float, str]:
@@ -1546,16 +1807,25 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
         fuse = float((fight.get("delay") or {}).get(rate.get("index"), 0.0))
         land = action + fuse
         stored = max(number(rate.get("storedUses")), 1.0)  # (RAMP5, R77-2: the opening stock, one use apart)
-        n = ready_uses(land, real, seconds, stored=stored, use_time=action)  # (uses landed by the kill, whole: its damage)
-        part = ready_uses(land, real, seconds, whole=False, stored=stored, use_time=action)  # (the partial count: a row)
-        casts = ready_uses(action, real, seconds, whole=False, stored=stored,
+        # (RAMP7) a fuse press thrown in the arrival gap: its timeline starts `lead` s before the fight (the shared gap
+        # budget), its first cast outside the fight's time
+        lead = min(float((fight.get("lead") or {}).get(rate.get("index"), 0.0)), land) if fuse > 0 else 0.0
+        span = seconds + lead
+        n = ready_uses(land, real, span, stored=stored, use_time=action)  # (uses landed by the kill, whole: its damage)
+        part = ready_uses(land, real, span, whole=False, stored=stored, use_time=action)  # (the partial count: a row)
+        casts = ready_uses(action, real, span, whole=False, stored=stored,
                            use_time=action)  # (its time: casting runs on through an unfinished cast)
+        casts = max(0.0, casts - 1.0) if lead > 0 else casts
+        unled = ready_uses(land, real, seconds, stored=stored, use_time=action) if lead > 0 else n
         n = max(n, 1e-9)  # (none landed: ~0 uses, and its time still counts, casts x its use time)
         k = n / (real * seconds)
         if abs(k - 1.0) < 1e-6 and abs(casts - n) < 1e-9:
             return 1.0, 1.0, ""
         fight["moved"] = True
-        return k, casts / n, (f"; ready at the fight's start (saved for the boss): its first use lands {land:.2f} s in"
+        return k, casts / n, (f"; ready at the fight's start (saved for the boss): its first use lands {land - lead:.2f} s in"
+                              + (f" (thrown {lead:.2f} s before the boss is targetable, where it appears: "
+                                 f"{fight.get('gap_how', '')}; thrown once it is: {unled:.2f} uses, a row)"
+                                 if lead > 0 else "")
                               + (f" (all {stored:g} stored uses ready, {action:.2f} s apart, then refilled one at a "
                                  "time: R77-2)" if stored > 1 else "")
                               + (f" (a {fuse:.2f} s fuse / detonation)" if fuse > 0 else "")
@@ -1891,8 +2161,26 @@ def walk_in_power(name: str) -> tuple[bool, str]:
                   "emerging boss counts, R78-7; never zeroed on an unverified claim)")
 
 
-def warcry_parts(rows: list[dict], speed: float, seconds: float, precast: set[int]) -> list[tuple[str, float, float]]:
-    """[(words, PoB's steady share u, the real fight's share u')] for each Warcry part (family 11's note)."""
+def cry_walked(build, name: str, uses: float) -> tuple[float, str]:
+    """(RAMP7) (a Warcry's uses a second that cost the fight its cast, words): one use less over the real fight where
+    the gap's plan gives its cast the arrival gap (warcry_fight_scale's walk-in cries, a pass behind)."""
+    if not ON or not WARCRY_ON or not GAP_BUDGET or uses <= 0 or getattr(build, "press_fight_hold", False):
+        return uses, ""
+    store = getattr(build, "gap_plays", None)
+    if not isinstance(store, dict) or not any(p.key == f"press:{name}" for p in store.get("cries") or ()):
+        return uses, ""
+    if not gap_plan(build, build_gap(boss_name(build))[0]).whole(f"press:{name}"):
+        return uses, ""
+    seconds = real_fight(build)[0]
+    if seconds <= 0:
+        return uses, ""
+    return max(0.0, uses - 1.0 / seconds), "; its first cast made in the boss's arrival gap (no fight time)"
+
+
+def warcry_parts(rows: list[dict], speed: float, seconds: float, precast: set[int],
+                 no_power: bool = False) -> list[tuple[str, float, float]]:
+    """[(words, PoB's steady share u, the real fight's share u')] for each Warcry part (family 11's note); `no_power`: a
+    pre-cast cry counts no Power, so its Empowered uses start with the next cry."""
     from builder.search.objective import number
 
     out = []
@@ -1913,7 +2201,8 @@ def warcry_parts(rows: list[dict], speed: float, seconds: float, precast: set[in
             u = min(on / cycle, 1.0)
             if u < 1.0:
                 out.append((f"{name}'s {empowers:g} Empowered uses ({on:.2f} s of the main skill's each {cycle:.2f} s)",
-                            u, cycle_fight_share(first, cycle, on, seconds)))
+                            u, cycle_fight_share(cooldown if no_power and r.get("index") in precast else first, cycle,
+                                                 on, seconds)))
     return out
 
 
@@ -1933,6 +2222,7 @@ def warcry_fight_scale(build) -> list[dict]:
     if scales is None:
         return []
     scales.pop(WARCRY_KEY, None)
+    gap_plays(build, "cries", ())
     if not ON or not WARCRY_ON or getattr(build, "press_fight_hold", False) or not hasattr(build, "call"):
         return []
     ctx = getattr(build, "ctx", None)
@@ -1965,11 +2255,25 @@ def warcry_fight_scale(build) -> list[dict]:
     # walk-in cast with the boss's 20 Power counted is a row; a VISIBLE emerging boss keeps the counted walk-in cry
     # (UNVERIFIED either way: never zeroed), the cry cast at the boss a row)
     power, power_how = walk_in_power(boss_name(build))
-    precast = walk_in if power else set()
+
+    def cry_plays() -> list[GapPlay]:  # (RAMP7: the shared gap budget; the walk-in cries' casts: the cast + its boost)
+        boost = getattr(build, "gap_cry_boost", None) or {}
+        return [GapPlay(f"press:{r.get('name')}", "cry", cast_of(r), 1.0 + float(boost.get(str(r.get("name")), 0.0)))
+                for r in rows if r.get("index") in walk_in]
+    precast = set()
+    if power:
+        gap_plays(build, "cries", cry_plays())
+        plan = gap_plan(build, gap)
+        precast = {r["index"] for r in rows if r.get("index") in walk_in
+                   and (cast_of(r) <= 0 or plan.whole(f"press:{r.get('name')}"))}
     parts = warcry_parts(rows, speed, seconds, precast)
     w = warcry_weight(parts)
     w_row = warcry_weight(warcry_parts(rows, speed, seconds, set() if power else walk_in)) if walk_in else None
-    if abs(w) < 1e-3 and (w_row is None or abs(w_row) < 1e-3):
+    # (RAMP7; the manager's Q3 of 1 Dec 17:08) an absent boss: the cry cast in the walk-in for its buff alone (Empowers
+    # count Power: none until the next cry, a cooldown later), a row
+    w_buff = (warcry_weight(warcry_parts(rows, speed, seconds, walk_in, no_power=True))
+              if walk_in and not power else None)
+    if abs(w) < 1e-3 and all(x is None or abs(x) < 1e-3 for x in (w_row, w_buff)):
         return []
     before = (build.call("getConfig").get("input") or {}).get("warcryMode")
     try:
@@ -1992,6 +2296,19 @@ def warcry_fight_scale(build) -> list[dict]:
         row = (f"; {power_how}: " + ("the cry cast at the boss instead (its cast time from 0, no Power counted in the "
                                      f"walk-in): x{alt:.3f}, a row" if power else
                                      f"the walk-in cry with the boss's 20 Power counted: x{alt:.3f}, a row"))
+    if w_buff is not None:
+        row += (f"; cast in the walk-in for its buff alone (its Empowers count Power: none until the next cry): "
+                f"x{max(0.0, a + w_buff * (m - a)) / now:.3f}, a row")
+    if power and walk_in:  # (RAMP7: what the walk-in cries add, for the gap's order in the passes after)
+        gain = max(0.0, warcry_weight(warcry_parts(rows, speed, seconds, walk_in))
+                   - warcry_weight(warcry_parts(rows, speed, seconds, set()))) * (m - a) / now * seconds
+        spent = sum(cast_of(r) for r in rows if r.get("index") in walk_in)
+        try:
+            build.gap_cry_boost = {str(r.get("name")): gain / spent for r in rows
+                                   if r.get("index") in walk_in} if spent > 0 else {}
+        except AttributeError:
+            pass
+        gap_plays(build, "cries", cry_plays())
     if abs(factor - 1.0) < 1e-4:
         return []
     scales[WARCRY_KEY] = factor
