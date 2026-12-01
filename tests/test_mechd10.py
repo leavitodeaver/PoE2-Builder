@@ -95,3 +95,49 @@ def test_the_bridge_stops_the_boss_for_the_electrocute_and_heavy_stun_share_besi
                                    bosses.STOP_SHARE_INPUT: False})
     back = engine.call("setConfig", vars={}, fields=["enemySkillTime"])["stats"]
     assert back["enemySkillTime"] == pytest.approx(plain["enemySkillTime"], rel=1e-3)
+
+
+# (MECHD10 turn 2) Time Freeze, Pin that stops actions, Stun Duration on Light Stuns, boss skills' crit / projectile
+
+def test_time_freeze_pressed_on_cooldown_stops_the_boss_for_its_duration_halved_per_earlier_freeze_in_30_s():
+    row = {"name": "Time Freeze", "duration": 3.0, "cooldown": 55.5, "castTime": 0.7, "speed": 1 / 55.5}
+    share, presses, action, how = bosses.time_freeze_stop(row)
+    assert share == pytest.approx(3.0 / 55.5) and presses == pytest.approx(1 / 55.5) and action > 0
+    fast = bosses.time_freeze_stop({**row, "cooldown": 20.0})[0]  # (one earlier Freeze within 30 s: halved)
+    assert fast == pytest.approx(1.5 / 20.0)
+    chained = bosses.time_freeze_stop(row, chains=True)[0]  # (Temporal Chains: 25% slower expiry, halved on a Unique)
+    assert chained == pytest.approx(3.0 / (1 - 0.125) / 55.5)
+    assert bosses.time_freeze_stop({**row, "duration": 0})[0] == 0
+
+
+def test_a_time_freeze_the_resolver_read_joins_the_stops_and_the_hold():
+    plain = bosses.act_stops(STUNNER)[0]
+    frozen = {**STUNNER, bosses.TIME_FREEZE_INPUT: (0.1, "Time Freeze")}
+    assert bosses.act_stops(frozen)[0] == pytest.approx(1 - (1 - plain) * 0.9)
+    assert bosses.held_share(frozen)[0] == pytest.approx(1 - (1 - bosses.held_share(STUNNER)[0]) * 0.9)
+
+
+def test_pinned_enemies_cannot_perform_actions_adds_the_pin_to_the_stops():
+    pinner = {**STUNNER, "PinBuildupAvg": 25}
+    pin = models.immobilised_share(pinner, "Pin")[0]
+    assert pin > 0
+    without = bosses.act_stops(pinner)
+    with_line = bosses.act_stops({**pinner, "_texts": ["Pinned enemies cannot perform actions"]})
+    assert "Pin " in with_line[1] and "Pin " not in without[1]
+    assert with_line[0] > without[0]
+
+
+def test_stun_duration_lines_lengthen_the_bosss_light_stuns():
+    assert bosses.light_stun_seconds({})[0] == bosses.LIGHT_STUN_S
+    assert bosses.light_stun_seconds({"_texts": ["30% increased Stun Duration"]})[0] == pytest.approx(0.65)
+    both = {"_texts": ["20% increased Stun Duration on Enemies", "50% chance to double Stun Duration"]}
+    assert bosses.light_stun_seconds(both)[0] == pytest.approx(0.5 * 1.2 * 1.5)
+
+
+def test_boss_skills_carry_their_crit_chance_and_projectile_flag():
+    assert bosses.skill_crit("GSDemonClawBossFireballImpact")[0] == 5
+    assert bosses.skill_crit("EAADemonClawBossChasmShenanigans")[0] is None  # (an attack on the monster's own crit)
+    assert bosses.skill_is_projectile("MPSDemonClawBossFireball")[0]
+    assert not bosses.skill_is_projectile("MASDemonClawBossDoubleSlash")[0]  # (typed Projectile only: a melee row)
+    rows = bosses.skill_defence_fields("Arbiter of Ash")
+    assert rows and all({"crit", "projectile"} <= set(r) for r in rows)

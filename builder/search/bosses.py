@@ -31,6 +31,7 @@ the models), else the default.
 from __future__ import annotations
 
 import math
+import re
 from typing import NamedTuple
 
 
@@ -668,12 +669,95 @@ def _stop_parts(stats: dict, kinds: tuple[str, ...]) -> list[tuple[str, float, s
     if "Light Stun" in kinds and "Light Stun" not in skip:
         light, light_how = models.light_stun_rate(stats, "Melee" in (stats.get("_main_types") or set()))
         pin_period = models.immobilise_period(stats, "Pin")
-        pins = 1 / pin_period if pin_period > 0 else 0.0
-        share = min(1.0, (light + pins) * LIGHT_STUN_S)
+        # (a Pin's own Light Stun sits inside the Pin: where the Pin itself is counted (held_share; act_stops with
+        # "Pinned enemies cannot perform actions") it isn't counted again)
+        pins = 1 / pin_period if pin_period > 0 and "Pin" not in kinds else 0.0
+        each, each_how = light_stun_seconds(stats)
+        share = min(1.0, (light + pins) * each)
         if share > 0:
             out.append(("Light Stun", share, f"{light:.3f} Light Stuns a second from hits ({light_how})"
-                        + (f" + {pins:.3f} from Pins" if pins > 0 else "") + f", {LIGHT_STUN_S:g} s each (Monster.ot)"))
+                        + (f" + {pins:.3f} from Pins" if pins > 0 else "") + f", {each:.3g} s each ({each_how})"))
+    if "Time Freeze" in kinds and "Time Freeze" not in skip and (frozen := stats.get(TIME_FREEZE_INPUT)):
+        if float(frozen[0]) > 0:
+            out.append(("Time Freeze", min(1.0, float(frozen[0])), str(frozen[1])))
     return out
+
+
+# (MECHD10 turn 2; MECHC83's note, the manager 1 Dec 09:44) "Pinned enemies cannot perform actions" (the passive Right
+# Where We Want Them; PoB's ModCache 8937 leaves it unparsed (nil), so nothing read it): with the line, a Pin stops the
+# boss ACTING too (act_stops), not only moving. 8 active NINJA1 carriers.
+PIN_STOPS_LINE = "pinned enemies cannot perform actions"
+
+
+def pin_stops_actions(stats: dict) -> bool:
+    return any(PIN_STOPS_LINE in str(t).strip().lower() for t in (stats.get("_texts") or ()))
+
+
+# (MECHD10 turn 2; RESEARCH77 R76-9 (2), LEAN MEDIUM-LOW) "N% increased Stun Duration" (local_base_stun_duration_+%,
+# base_stun_duration_+%: "Stun" links the generic keyword, which KeywordPopups Stun says covers both kinds) and "N% chance
+# to double Stun Duration" lengthen the monster's 0.5 s Light Stun (Monster.ot): 0.5 x (1 + inc) x (1 + chance). No
+# player stat names a Light-only or Heavy-only duration (checked by R77: Stats ids with stun_duration / light_stun).
+# PoB's own enemy stun duration starts from PoE1's 0.35 s (CalcOffence 5825): not used. Rows: unscaled (the lines
+# lengthen Heavy Stuns only). A weapon's local line is taken as the build's (LOW). Heavy Stuns are NOT lengthened here
+# (models.heavy_stunned_share, the boss's own 4 s): R77 leans both kinds; asked of the manager (a wider change).
+STUN_DURATION_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Stun Duration(?: on Enemies)?$", re.I)
+STUN_DOUBLE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to double Stun Duration$", re.I)
+
+
+def light_stun_seconds(stats: dict) -> tuple[float, str]:
+    """(seconds one Light Stun of the boss lasts, how): LIGHT_STUN_S x the build's Stun Duration lines (above)."""
+    inc, double = 0.0, 0.0
+    for text in stats.get("_texts") or ():
+        text = str(text).strip()
+        if m := STUN_DURATION_LINE.match(text):
+            inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+        elif m := STUN_DOUBLE_LINE.match(text):
+            double += float(m.group(1))
+    each = LIGHT_STUN_S * max(0.0, 1 + inc / 100) * (1 + min(double, 100.0) / 100)
+    if each == LIGHT_STUN_S:
+        return each, "Monster.ot"
+    return each, (f"Monster.ot's {LIGHT_STUN_S:g} s x your Stun Duration lines ({inc:+g}%, {double:g}% to double: "
+                  f"RESEARCH77's lean, MEDIUM-LOW; if they lengthen Heavy Stuns only, {LIGHT_STUN_S:g} s)")
+
+
+# Time Freeze (MECHD10 turn 2; RESEARCH77 R76-9 (1), LEAN MEDIUM; the manager 1 Dec 09:44). The Chronomancer's
+# TimeFreezePlayer "stops time for all affected enemies for a duration. Duration is lower the more times the enemy has
+# had time stopped for them": base_skill_effect_duration 3000 x the build's duration modifiers (PoB's Duration on its
+# useRates row), "halved for each time they've been Time Frozen in the past 30 seconds" (time_freeze_resistance_
+# duration_ms 30000), cooldown 55.5 s at level 20 (PoB's Cooldown on the row, cooldown recovery in it). No boss immunity
+# or reduction (checked by R77: Stats with time / stop / freeze and immune / cannot / unaffected; MonsterUnique1-14; 24
+# boss .ot files; Xesht's preloads the time_stop_debuff visual). Temporal Chains "makes other effects on them expire
+# 25% slower" (base_temporal_chains_other_buff_time_passed_+%_to_apply -25), halved on Uniques (curse effect -50%):
+# x 1 / (1 - 0.125) while the build has an enabled Temporal Chains (its curse taken as on the boss: LOW; curse effect
+# lines not read). The play: pressed on cooldown, each press its cast time off the main skill (models.press_action; the
+# assumptions' TimeFreezePress Speed cut); Build.time_freeze_off (a switch for the search's play choice) leaves it
+# unpressed: no stop, no cost. Rows: the stop at half its length (in case a hidden boss rule exists; none found), and 0.
+TIME_FREEZE = "Time Freeze"
+TIME_FREEZE_INPUT = "_time_freeze"  # stats key: (share, how) the resolver read (conditions' evidence pass)
+TIME_FREEZE_REPEAT = 30.0
+CHAINS_EXPIRY = 0.25
+UNIQUE_CURSE_EFFECT = 0.5
+
+
+def time_freeze_stop(row: dict, chains: bool = False) -> tuple[float, float, float, str]:
+    """(share of the fight a Time Freeze pressed on cooldown stops the boss, presses a second, seconds each press takes
+    off the main skill, how) from its useRates `row`; (0, 0, 0, why) without a duration or cooldown."""
+    from builder.search import models
+    duration, cooldown = float(row.get("duration") or 0), float(row.get("cooldown") or 0)
+    if duration <= 0 or cooldown <= 0:
+        return 0.0, 0.0, 0.0, "Time Freeze: no duration or cooldown read"
+    earlier = int((TIME_FREEZE_REPEAT - 1e-9) // cooldown)  # (its own earlier Freezes within the 30 s)
+    each = duration * 0.5 ** earlier
+    stretch = 1 / (1 - CHAINS_EXPIRY * UNIQUE_CURSE_EFFECT) if chains else 1.0
+    each *= stretch
+    share = min(each, cooldown) / cooldown
+    action = models.press_action(row) or float(row.get("castTime") or 0) or 0.7
+    return share, 1 / cooldown, action, (
+        f"Time Freeze pressed every {cooldown:.1f} s (its cooldown), {duration:.2f} s a stop (PoB's Duration)"
+        + (f" halved {earlier}x (each earlier Freeze within 30 s)" if earlier else "")
+        + (f", x{stretch:.3f} by your Temporal Chains (25% slower expiry, halved on a Unique; LOW)" if chains else "")
+        + f": stopped {share:.1%} of the fight, each press {action:.2f} s off the main skill (RESEARCH77 R76-9, "
+          f"MEDIUM; rows: at half length {min(each / 2, cooldown) / cooldown:.1%}, unpressed 0)")
 
 
 def _joined(parts: list[tuple[str, float, str]]) -> tuple[float, str]:
@@ -686,7 +770,10 @@ def _joined(parts: list[tuple[str, float, str]]) -> tuple[float, str]:
 def act_stops(stats: dict | None) -> tuple[float, str]:
     """(the share of the fight the build keeps the boss from ACTING, Freeze excepted (the bridge's own), how): the
     Electrocute, Heavy Stun and Light Stun shares joined as independent stops; (0, "") with none or a bare boss."""
-    share, how = _joined(_stop_parts(stats or {}, ("Electrocute", "Heavy Stun", "Light Stun")))
+    kinds = ("Electrocute", "Heavy Stun", "Light Stun", "Time Freeze")
+    if pin_stops_actions(stats or {}):
+        kinds += ("Pin",)
+    share, how = _joined(_stop_parts(stats or {}, kinds))
     return share, how
 
 
@@ -697,7 +784,7 @@ def held_share(stats: dict | None) -> tuple[float, str]:
     stats = stats or {}
     if (given := stats.get(HELD_INPUT)) is not None:
         return min(max(float(given[0]), 0.0), 1.0), str(given[1])
-    parts = _stop_parts(stats, ("Freeze", "Electrocute", "Heavy Stun", "Pin", "Light Stun"))
+    parts = _stop_parts(stats, ("Freeze", "Electrocute", "Heavy Stun", "Pin", "Light Stun", "Time Freeze"))
     if not parts:
         return 0.0, ""
     return _joined(parts)
@@ -1470,3 +1557,150 @@ def gate_overshoot(gate: Gate, dps_share: float) -> float:
     if dps_share <= 0:
         return 0.0
     return max(0.0, min(dps_share * OVERSHOOT_SECONDS, OVERSHOOT_BAR * gate.bar, gate.room))
+
+
+# Each boss skill's CRIT CHANCE and whether it is a PROJECTILE (MECHD10 turn 2; MECHC82's note, the manager 1 Dec 01:22 /
+# 04:00: for MECH-C's Blade Catcher / Projectile Bulwark rows). Generated by scratch/mechd10/crit_proj.py from game
+# 26650308 over every row of builder/data/boss_skill_hits.json (MECHC31's per-skill hits, keyed by GrantedEffects Id):
+# - SKILL_CRIT {crit %: skill ids}: the GrantedEffectStatSetsPerLevel row of the skill's stat sets (main + additional,
+#   its top GemLevel) gives SpellCritChance / AttackCritChance in hundredths of a percent (500 = 5%). Spells read their
+#   SpellCritChance (0: the spell can't crit, HIGH). Attacks read AttackCritChance; 208 attack rows carry 0 there, which
+#   for a monster attack means its own attack crit (the monster's weapon / base, MonsterVarieties: not in the tables
+#   read here): those ids are absent, and skill_crit gives None (UNVERIFIED; PoB's enemyCritChance placeholder 5%,
+#   BOSS_HIT_PLACEHOLDERS, is the stand-in a reader may use, said).
+# - PROJECTILE_SKILLS: a stat set carrying base_is_projectile (HIGH: the game's own projectile flag; a projectile's
+#   impact set counts, as its hit is the projectile's). PROJECTILE_TYPE_ONLY: the ActiveSkillTypes list holds Projectile
+#   but no set has base_is_projectile: the generic melee rows (MAS / MAAS / MeleeAtAnimationSpeed*, typed
+#   ProjectilesFromUser for wand projectiles a claw or spear doesn't fire) and a few named melee combos: NOT counted as
+#   projectiles (LOW-MEDIUM: whether a monster's melee row can fire anything is UNVERIFIED; none of these bosses holds a
+#   wand). Caveats: a skill's crit modifiers from the boss's own mods (MonsterUnique*: none touches crit, checked R77's
+#   list) and its level scaling of crit (none in the per-level rows: the top level's figure stands).
+SKILL_CRIT: dict[float, frozenset[str]] = {
+    0: frozenset((
+        'EDSOlrothGroundSlamAftershockSmall', 'GAVoodooKingDeathEffigyPulse', 'GPSCyclopsSpiderBossRipSlamProj',
+        'GSAoDP2_StormBlinkBolt', 'GSTangmazuPhaseChangeBlast', 'GSTangmazuVolatileFlameBlast',
+        'GSTrialMasterBossOmegaProjectileExplode', 'GSTrialmasterColdBoltImpact', 'GSTrialmasterFireBoltImpact',
+        'GSTrialmasterLightningBoltImpact', 'MMSAoDP2_SoulReleaseProj', 'MPSAtziriBloodSpearPulse',
+        'MPSTheTrialMasterOmegaBolt', 'MPSTheTrialMasterOmegaBoltNormal', 'MPSTheTrialMasterOmegaBoltTriggered',
+        'VaalZealotSuicideExplosion', 'VoodooKingPunishment',
+    )),
+    3: frozenset((
+        'GSCyclopsSpiderBeam',
+    )),
+    5: frozenset((
+        'GPSDemonClawBossWingBombMega', 'GPSMaliceTrackingProjectile', 'GPSProcessedVerisium',
+        'GPSVoodooKingBugBomb', 'GSAtziriBloodCannon', 'GSAtziriBloodProjImpact', 'GSAtziriBloodProjImpactTerrain',
+        'GSAtziriFlameblastEmpowered', 'GSAtziriFlameblastEmpowered2', 'GSAtziriFlameblastEmpoweredTriggered',
+        'GSAtziriFleshBubbleExplosion', 'GSAzmeriSwampToadExplode', 'GSBreachBossHandClapBlast',
+        'GSBreachBossHeadFireballImpact', 'GSBreachBossMultiFlickImpact', 'GSBreachBossPistolFlickSonicWave',
+        'GSCyclopsSpiderVerisiumStormImpact', 'GSCyclopsSpiderVerisiumTorpedoImpact',
+        'GSDemonClawBossBulletHellDamageHigh', 'GSDemonClawBossFireVortex', 'GSDemonClawBossFireVortexGiga',
+        'GSDemonClawBossFireballImpact', 'GSDemonClawBossFlameSeedDonutNuke', 'GSDemonClawBossPulsingBallExplosion',
+        'GSKulemakBossProximityMine', 'GSProcessedVerisiumProjectileImpact', 'GSRageBeamDamage',
+        'GSRitualWendigoBossBasicProjImpact', 'GSRitualWendigoBossCorridorBallBurst',
+        'GSRitualWendigoBossHeadGeyserImpact', 'GSRitualWendigoBossMothBallBurst',
+        'GSRitualWendigoBossMothrowerLeft', 'GSRitualWendigoBossMothrowerRight',
+        'GSRitualWendigoBossVacuumBlobShunt', 'GSRitualWendigoBossVacuumVomit', 'GSRitualWendigoP2_BombardImpact',
+        'GSRitualWendigoP2_BombardSecondaryImpact', 'GSSilentSpiresApparitionRewindPlayerBlast',
+        'GSSilentSpiresApparitionSummonElipticalOrbitImpact', 'GSSilentSpiresApparitionTimeTrapExplode',
+        'GSTangmazuBigBoyBeam', 'GSTangmazuMirrorBeamDamagePoison', 'GSTangmazuPillarFallDamage',
+        'GSTangmazuPillarUpwardDamage', 'GSTangmazuRavenWave', 'GSVoodooKingBugBombImpact',
+        'GSVoodooKingSporeExplode', 'MPSAtziriBloodProj', 'MPSBreachBossFlickProjectile', 'MPSBreachBossMultiFlick',
+        'MPSBreachBossTulProjectile', 'MPSDemonClawBossFireball', 'MPSDemonClawBossPulsingBall',
+        'MPSDemonClawBossWingBombsMini', 'MPSSilentSpiresApparitionPortalBallLightningCentre',
+        'MPSSilentSpiresApparitionPortalBallLightningRight', 'MPSSilentSpiresApparitionTemporalChainsLightning',
+        'MPSVoodooKing2SpellProjectile', 'MPSVoodooKing3SpellProjectile', 'MSSCyclopsSpiderMortar',
+    )),
+    6: frozenset((
+        'GSAoDP1_ExtendoSpearComboVolatileExplode', 'GSAoDP1_ExtendoSpearComboZapBeams',
+        'GSAoDP2_SoulReleaseProjImpact', 'GSAoDP2_TriangulateSplitSidewaysRect', 'GSAtziriFireProjImpact',
+        'GSAtziriFireProjImpactTerrain', 'GSAtziriFlameblast', 'GSAtziriFlameblastClone',
+        'GSAtziriLightningProjImpact', 'GSAtziriLightningProjImpactTerrain', 'GSAtziriStormCallSingle',
+        'GSAtziriStormCallSingleEmpowered', 'GSCyclopsSpiderFloatingBeam', 'GSKulemakBossMegaBeam',
+        'GSKulemakBossMegaBeamSides', 'GSKulemakBossTotemLaser', 'GSTangmazuMirrorBeamDamageChoas',
+        'GSTangmazuMirrorBeamDamageFire', 'GSTangmazuMirrorBeamDamageLightning', 'GSTangmazuStormCall',
+        'MPSAoDP1_ExtendoSpearComboSpellProj', 'MPSAoDP2_SpellComboProj1', 'MPSAoDP2_SpellComboProj2',
+        'MPSAtziriFireProj', 'MPSAtziriLightningProj', 'MPSAtziriLightningSpearProj', 'MPSTangmazuFireball',
+        'MPSTangmazuFireballPhase1', 'MPSTangmazuRedirectingFireball',
+    )),
+    7: frozenset((
+        'EDSOlrothGroundSlamAftershockLarge', 'GSBreachBossEshCorpseNova', 'GSCyclopsSpiderBossComboBeamDamage',
+        'GSKulemakBossCleave', 'GSKulemakBossCleaveGreen', 'GSOlrothRelicFireballImpact',
+        'GSOlrothSwordGrabExplosion', 'GSSilentSpiresApparitionTemporalChainsLightningImpact',
+        'GSTangmazuFrostComet', 'GSTangmazuFrostShard', 'GSTangmazuFrostShard2', 'GSTangmazuFrostWallDamage',
+        'GSTangmazuMirrorBeamDamage', 'GSTangmazuMirrorBeamDamageCold', 'IonCannonCage',
+        'MPSSilentSpiresApparitionPortalBallLightningLeft', 'MPSSilentSpiresApparitionPortalBallLightningSingle',
+        'MPSTangmazuFrostShards', 'OlrothRelicGroundSearingLaser', 'OlrothRelicTriProjectile',
+    )),
+}
+PROJECTILE_SKILLS: frozenset[str] = frozenset((
+    'GATheTrialMasterBossGroundSpearImpact', 'GPAOlrothThrowBack', 'GPATrialMasterBossThrowWeapon',
+    'GPSCyclopsSpiderBossRipSlamProj', 'GPSDemonClawBossWingBombMega', 'GPSMaliceTrackingProjectile',
+    'GPSProcessedVerisium', 'GPSVoodooKingBugBomb', 'GSBreachBossHeadFireballImpact', 'GSBreachBossMultiFlickImpact',
+    'GSDemonClawBossFireballImpact', 'GSDemonClawBossPulsingBallExplosion', 'GSOlrothRelicFireballImpact',
+    'GSSilentSpiresApparitionTemporalChainsLightningImpact', 'GSTrialMasterBossOmegaProjectileExplode',
+    'GSTrialmasterColdBoltImpact', 'GSTrialmasterFireBoltImpact', 'GSTrialmasterLightningBoltImpact',
+    'GSVoodooKingBugBombImpact', 'LGAoDP1_OrbitTotemOrbiterBwd', 'LGAoDP1_OrbitTotemOrbiterFwd',
+    'MMSAoDP2_SoulReleaseProj', 'MPAAoDP1_SpearToss', 'MPAAoDP2_SpearToss',
+    'MPARitualWendigoBossChainedAttackRubble', 'MPARitualWendigoBossChainedAttackRubbleCluster',
+    'MPSAoDP1_ExtendoSpearComboSpellProj', 'MPSAoDP2_SpellComboProj1', 'MPSAoDP2_SpellComboProj2',
+    'MPSAtziriBloodProj', 'MPSAtziriBloodSpearPulse', 'MPSAtziriFireProj', 'MPSAtziriLightningProj',
+    'MPSAtziriLightningSpearProj', 'MPSBreachBossFlickProjectile', 'MPSBreachBossMultiFlick',
+    'MPSBreachBossTulProjectile', 'MPSDemonClawBossFireball', 'MPSDemonClawBossPulsingBall',
+    'MPSDemonClawBossWingBombsMini', 'MPSSilentSpiresApparitionPortalBallLightningCentre',
+    'MPSSilentSpiresApparitionPortalBallLightningLeft', 'MPSSilentSpiresApparitionPortalBallLightningRight',
+    'MPSSilentSpiresApparitionPortalBallLightningSingle', 'MPSSilentSpiresApparitionTemporalChainsLightning',
+    'MPSTangmazuFireball', 'MPSTangmazuFireballPhase1', 'MPSTangmazuFrostShards', 'MPSTangmazuRedirectingFireball',
+    'MPSTheTrialMasterOmegaBolt', 'MPSTheTrialMasterOmegaBoltNormal', 'MPSTheTrialMasterOmegaBoltTriggered',
+    'MPSVoodooKing2SpellProjectile', 'MPSVoodooKing3SpellProjectile', 'MPWAtziriBloodSpearTeleport',
+    'MPWCyclopsSpiderBossShotgunComboProjectile', 'MPWOlrothCleave1', 'MPWOlrothCleave2', 'MPWOlrothCleave3',
+    'MSSCyclopsSpiderMortar', 'OlrothRelicTriProjectile', 'SilentSpiresApparitionThrowLightning',
+    'SilentSpiresApparitionThrowLightningLeft',
+))
+PROJECTILE_TYPE_ONLY: frozenset[str] = frozenset((
+    'AtziriBeastDash', 'AtziriBeastTeleport', 'AtziriElementalSpearCombo', 'AtziriSpinningFlameWall',
+    'EAAOlrothCleave', 'EAAOlrothDash1', 'EAAOlrothDash2', 'EAAOlrothDash3', 'MAASAoDP1_BasicMelee',
+    'MAASAoDP1_BoltCloneSpin', 'MAASAoDP1_SuckerPunchEmerge', 'MAASAoDP1_SuckerPunchEmergeQuick',
+    'MAASAoDP2_BasicMelee', 'MAASAoDP2_ExtendoSpearCombo', 'MAASCyclopsSpiderBossCleave',
+    'MAASCyclopsSpiderBossShotgunCombo', 'MAASCyclopsSpiderBossStationaryShotgunCombo',
+    'MAASCyclopsSpiderBossTrampleCombo', 'MAASNoLineOfSight', 'MAASRitualWendigoBossBasicSwipes',
+    'MAASRitualWendigoBossForwardScoop', 'MAASRitualWendigoBossLeftScoop',
+    'MAASRitualWendigoBossRepositionAttackEnter', 'MAASRitualWendigoBossRightScoop',
+    'MAASRitualWendigoBossShadowArm', 'MAASRitualWendigoP2_TeleMelee', 'MAASRitualWendigoP2_TeleMelee2',
+    'MASDemonClawBossDoubleSlash', 'MASDemonClawBossFire', 'MASDemonClawBossJumpSlamCombo',
+    'MASDemonClawBossTripleSlash', 'MASKulemakMeleeTriggeredSlam', 'MASTrialmasterSpinningCombo',
+    'MPWOlrothThrowOut', 'MeleeAtAnimationSpeed', 'MeleeAtAnimationSpeed40Dist', 'MeleeAtAnimationSpeedBoss',
+    'MeleeAtAnimationSpeedFire', 'MeleeAtAnimationSpeedLightning', 'MeleeAtAnimationSpeedUnique',
+    'MeleeAtAnimationSpeedWithDirectionalKnockbackOlroth',
+))
+
+
+def skill_crit(skill_id: str) -> tuple[float | None, str]:
+    """(the boss skill's crit chance in %, or None for an attack on the monster's own crit, how): SKILL_CRIT above."""
+    for crit, ids in SKILL_CRIT.items():
+        if skill_id in ids:
+            return crit, f"{crit:g}% (its stat set's crit chance, game 26650308)"
+    return None, ("the monster's own attack crit (its stat set gives none; not in the tables read: UNVERIFIED; PoB's "
+                  f"placeholder {BOSS_HIT_PLACEHOLDERS['enemyCritChance']}%)")
+
+
+def skill_is_projectile(skill_id: str) -> tuple[bool, str]:
+    """(whether the boss skill's hits are projectiles, how): PROJECTILE_SKILLS / PROJECTILE_TYPE_ONLY above."""
+    if skill_id in PROJECTILE_SKILLS:
+        return True, "a projectile (base_is_projectile, game 26650308)"
+    if skill_id in PROJECTILE_TYPE_ONLY:
+        return False, "not counted: typed Projectile only as a generic melee row (no base_is_projectile; LOW-MEDIUM)"
+    return False, "not a projectile (no base_is_projectile, no Projectile type)"
+
+
+def skill_defence_fields(name: str | None = None) -> list[dict]:
+    """[{id, kind, crit, crit_how, projectile, projectile_how}] for each of the preset's damaging skills (boss_hits'
+    skill_hits rows, MECHC31), for MECH-C's Blade Catcher / Projectile Bulwark readers."""
+    from builder.search import boss_hits
+    out = []
+    for row in boss_hits.skill_hits(name):
+        crit, crit_how = skill_crit(row["id"])
+        projectile, projectile_how = skill_is_projectile(row["id"])
+        out.append({"id": row["id"], "kind": row.get("kind"), "crit": crit, "crit_how": crit_how,
+                    "projectile": projectile, "projectile_how": projectile_how})
+    return out

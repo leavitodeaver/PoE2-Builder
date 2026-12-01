@@ -14097,6 +14097,29 @@ class Conditions:
         return leeching_shares({**self.build.call("stats", fields=fields), **(added() if callable(added) else {})},
                                texts, gems)
 
+    def _time_freeze(self, groups: list[dict]) -> tuple[float, float, float, str] | None:
+        """(MECHD10 turn 2; bosses.time_freeze_stop) the build's Time Freeze pressed on cooldown: (share of the fight the
+        boss is stopped, presses a second, seconds each press, how), or None without an enabled Time Freeze group or with
+        the play off (Build.time_freeze_off: the search's choice)."""
+        if getattr(self.build, "time_freeze_off", False):
+            return None
+        def has(group: dict, name: str) -> bool:
+            return bool(group.get("enabled")) and any(
+                g.get("name") == name and g.get("enabled", True) and not g.get("support") for g in group.get("gems") or [])
+        index = next((g["index"] for g in groups or [] if has(g, bosses.TIME_FREEZE)), None)
+        if index is None:
+            return None
+        try:
+            rows = self.build.call("useRates", indices=[index])["rates"]
+        except (KeyError, TypeError, AttributeError):  # (a stand-in build in a unit test)
+            return None
+        row = next((r for r in rows if r.get("name") == bosses.TIME_FREEZE), None)
+        if row is None:
+            return None
+        chains = any(has(g, "Temporal Chains") for g in groups or [])
+        share, presses, action, how = bosses.time_freeze_stop(row, chains)
+        return (share, presses, action, how) if share > 0 else None
+
     def evidence(self) -> dict[str, tuple[object, str]]:
         """What the build can sustain now: var -> (value, evidence)."""
         lines = self.build.call("sourceLines")["lines"]
@@ -15120,12 +15143,19 @@ class Conditions:
         # (MECHD10, AUDIT48 A48-1 / A48-2) the build's stops of the boss: the Electrocute / Heavy Stun / Light Stun share
         # for the bridge's boss action speed (bosses.act_stops, written below as bosses.STOP_SHARE_INPUT), and the share
         # it can't move (bosses.held_share), kept on the build for readers that pass a bare boss (bosses.HELD_INPUT)
-        self.stop_share = round(min(bosses.act_stops(stats)[0], 1.0), 2)
-        self.build.boss_held = bosses.held_share(stats)
+        # (MECHD10 turn 2) with the build's lines (a Pin that stops actions, Stun Duration on Light Stuns) and its Time
+        # Freeze pressed on cooldown (bosses.time_freeze_stop; Build.time_freeze for its press cost in assumptions)
+        stop_stats = {**stats, "_texts": list(stats.get("_texts") or texts)}
+        self.build.time_freeze = self._time_freeze(groups_now)
+        if self.build.time_freeze:
+            stop_stats[bosses.TIME_FREEZE_INPUT] = (self.build.time_freeze[0], self.build.time_freeze[3])
+        self.stop_share = round(min(bosses.act_stops(stop_stats)[0], 1.0), 2)
+        self.build.boss_held = bosses.held_share(stop_stats)
         # (MECHB88, R79-2) each stop's kind and share, for readers that need the held windows' lengths (assumptions.
-        # plasma_move_parts: whole Plasma Blast charges per window)
+        # plasma_move_parts: whole Plasma Blast charges per window); TRAIN 165 merge: read from the same stop_stats as
+        # boss_held (MECHD10's Pin / Stun Duration lines), so the windows match the held share
         self.build.boss_stops = tuple((what, share) for what, share, _ in
-                                      bosses._stop_parts(stats, ("Electrocute", "Heavy Stun", "Light Stun")))
+                                      bosses._stop_parts(stop_stats, ("Electrocute", "Heavy Stun", "Light Stun")))
         # (MECHC13) charges consumed a second by kind ({kind: (rate, how)}; _charges_held), for recovery.spent_income
         self.build.charge_flow = dict(stats.get("_charge_flow") or {})
         # (MECHC76, recovery.MAIN_HIT_TAGS) {kind: the share of its flow that moves with the main skill's pace}, only where

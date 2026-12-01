@@ -5904,6 +5904,20 @@ class Assumptions:
         if moves > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * moves, tag="RedFlashMoves")]
         skills_rate = boss_hits.red_flash_time_share(chill_seen, rate_reading="skills")[0]
+        # (MECHD10 turn 2; RESEARCH77 R76-9) the build's Time Freeze pressed on cooldown stops the boss (bosses.act_stops,
+        # through the conditions resolver: Build.time_freeze); each press takes its cast time off the main skill
+        if (frozen := getattr(build, "time_freeze", None)) and frozen[0] > 0:
+            cost = min(1.0, frozen[1] * frozen[2])
+            if BOSS_TIME_CUTS:
+                hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * cost, tag="TimeFreezePress")]
+            hand_notes = hand_notes + [{
+                "label": "Time Freeze pressed on cooldown*",
+                "value": f"the boss stopped {frozen[0]:.1%} of the fight; {cost:.1%} of it spent pressing",
+                "basis": frozen[3] + "; the stop cuts its forced moves and hits (the bridge's boss action speed) and "
+                         "holds it in place for placed effects",
+                "confidence": "MEDIUM (R76-9: no boss immunity found)",
+                "play": f"press Time Freeze whenever it is ready ({frozen[0]:.1%} of the fight the boss is stopped); "
+                        "without it: no stop, no press time"}]
         hand_notes = hand_notes + [{
             "label": "Time spent moving out of the boss's red-flash attacks*",
             "value": f"{moves:.1%} of the fight not attacking (Speed x{1 - moves:.3f})",
