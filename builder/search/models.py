@@ -14605,8 +14605,9 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
 # skills). curse_model already charges one cast per curse duration (a normal hand curse's recast); each extra cast takes
 # its cast time from the main skill. The player recasts fast only if a wave is worth more than the main skill's damage
 # in a cast (picked here: the higher net, the slow row in the note), else one wave a duration. Triggered by a meta or
-# an Aura: one wave per curse_landings landing (no extra cast to charge). No hit from the main skill: 0 (its other
-# skills' hits aren't read, an UNDERCOUNT said). Each wave: PoB's AverageHit x hit chance for the wave in Repulsion's
+# an Aura: one wave per curse_landings landing (no extra cast to charge). (MECH125) The next hit is ANY of yours (R36-2:
+# the main skill's, minions', other groups': conditions.repulsion_minion_hits, as the curse's hold reads them; before,
+# the main skill's alone, an UNDERCOUNT); no hit at all: 0. Each wave: PoB's AverageHit x hit chance for the wave in Repulsion's
 # group (after the boss's mitigation). MEDIUM-LOW.
 REPULSION = "Repulsion"
 REPULSION_WAVE = "Repulsion Wave"
@@ -14616,11 +14617,13 @@ REPULSION_BLOCK = 1.0  # repulsion_curse_when_detonated_prevent_curse_for_X_ms 1
 
 def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, duration: float, ward_regen: float,
                          ward_cost: float, main_dps: float, landings: float | None = None,
-                         how: str = "") -> tuple[float, float, list[dict]]:
+                         how: str = "", hits_how: str = "") -> tuple[float, float, list[dict]]:
     """(added DPS, the main skill's extra time lost to recasts (a share), notes) for Repulsion Wave (see above): `wave`
     one wave's hit on the boss, `hits` the main skill's hits a second, `cast` / `delay` / `duration` Repulsion's cast time,
     curse delay and duration (s), `ward_regen` Runic Ward a second, `ward_cost` Ward a cast, `main_dps` the main skill's
-    damage a second; `landings`: a meta's / Aura's landings a second (not cast by hand), else None."""
+    damage a second; `landings`: a meta's / Aura's landings a second (not cast by hand), else None. (MECH125) `hits` are
+    all your hits on the boss a second (the main skill's, minions', other groups': any Hit removes the curse), `hits_how`
+    how they were read."""
     wave, hits = max(number(wave), 0.0), max(number(hits), 0.0)
     if wave <= 0:
         return 0.0, 0.0, []
@@ -14630,14 +14633,14 @@ def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, du
             if number(ward_cost) > 0 else "no Ward cost read")
     if hits <= 0:
         return 0.0, 0.0, [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": REPULSION_WAVE_ENTRY,
-                           "basis": "the main skill doesn't hit the boss, so nothing detonates the curse (other skills' "
-                                    "hits not read: an UNDERCOUNT)"}]
+                           "basis": ("nothing of yours hits the boss (the main skill, its minions, the other groups' "
+                                     "hitting skills and minions: MECH125), so nothing detonates the curse")}]
     if landings is not None:
         rate = min(max(number(landings), 0.0), pays)
         dps = rate * wave
         return dps, 0.0, [{"label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": REPULSION_WAVE_ENTRY,
                            "basis": (f"PoB gives the wave no rate (0 DPS). {how}: {rate:.3f} landings a second, each "
-                                     f"detonated by the main skill's next hit; {ward}; {wave:,.1f} a wave")}]
+                                     f"detonated by your next hit; {ward}; {wave:,.1f} a wave")}]
     cycle = max(cast + delay, REPULSION_BLOCK) + 0.5 / hits
     slow = min(1 / duration, pays) if duration > 0 else 0.0
     fast = max(min(1 / cycle, pays), slow)
@@ -14647,8 +14650,8 @@ def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, du
     pick_fast = gain_fast > gain_slow
     rate = fast if pick_fast else slow
     dps = rate * wave
-    basis = (f"PoB gives the wave no rate (0 DPS). Each landing is detonated by the main skill's next hit ({hits:.2f} a "
-             f"second): recast after each wave, a cycle of max({cast:.2f} s cast + {delay:g} s delay, the {REPULSION_BLOCK:g} s "
+    basis = (f"PoB gives the wave no rate (0 DPS). Each landing is detonated by your next hit on the boss "
+             f"({hits_how or f'{hits:.2f} a second'}): recast after each wave, a cycle of max({cast:.2f} s cast + {delay:g} s delay, the {REPULSION_BLOCK:g} s "
              f"block) + {0.5 / hits:.2f} s for the next hit = {cycle:.2f} s; {ward}: {fast:.3f} waves a second, the extra "
              f"casts taking {lost:.1%} of the main skill's time ({gain_fast:,.1f} DPS net); once a {duration:.3g} s "
              f"duration (the recast curse_model already charges): {slow:.3f} a second ({gain_slow:,.1f} DPS). "

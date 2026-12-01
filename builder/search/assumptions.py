@@ -3188,9 +3188,19 @@ def repulsion_wave(build: Build, main: models.Skill | None, found: list[models.S
             ward_cost = 0.0
     else:
         how = use.how
+    # (MECH125; MECH124's (5)(3), an UNDERCOUNT: "other skills' hits not read") every Hit on the cursed boss removes
+    # the curse (R36-2), so the hand-cast cycle waits for the next hit of ANY of your sources: the main skill's, its
+    # minions', the other groups' hitting skills and minions (conditions.repulsion_minion_hits, the same hits the
+    # curse's hold, repulsion_waves, and the Aura / meta path above already count; Repulsion's own rows left out)
+    from builder.search import conditions as conditions_mod
+    own = models.hits_per_second(stats)
+    others, others_how = conditions_mod.repulsion_minion_hits(build, stats)
+    hits = own + max(models.number(others), 0.0)
+    hits_how = (f"the main skill's {own:.2f}" + (f" + {others_how}" if models.number(others) > 0 else "")
+                + " hits a second")
     dps, lost, notes = models.repulsion_wave_model(
-        wave, models.hits_per_second(stats), cast, use.delay, use.duration, models.number(got.get("WardRegenRecovery")),
-        ward_cost, models.number(got.get("CombinedDPS")), landings, how)
+        wave, hits, cast, use.delay, use.duration, models.number(got.get("WardRegenRecovery")),
+        ward_cost, models.number(got.get("CombinedDPS")), landings, how, hits_how)
     mods = [models.line("1% more Attack and Cast Speed", -100 * lost, skill=main.name)] if lost > 0 else []
     return dps, mods, notes
 

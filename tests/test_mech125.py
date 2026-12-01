@@ -31,6 +31,35 @@ def test_melee_hit_recently_is_your_own_melee_hits_not_a_totems():
     assert on and up == 1.0 and "isn't Melee" in basis
 
 
+def test_hand_cast_repulsion_waves_take_every_hit_on_the_boss(monkeypatch):
+    """(MECH125; MECH124's (5)(3), an UNDERCOUNT) a hand-cast Repulsion's next detonating hit is any of yours: the main
+    skill's AND its minions' / the other groups' (conditions.repulsion_minion_hits); a main skill that doesn't hit still
+    detonates through them."""
+    import pytest
+    from builder.search import assumptions as a, models
+
+    class Stub:
+        def groups(self):
+            return [{"enabled": True, "index": 3, "skills": [{"name": models.REPULSION}, {"name": models.REPULSION_WAVE}]}]
+
+        def call(self, what, **_):
+            if what == "useRates":
+                return {"rates": [{"AverageHit": 100.0, "HitChance": 100}, {"wardCost": 100.0}]}
+            return {"WardRegenRecovery": 100.0, "CombinedDPS": 50.0}
+
+    from builder.search import conditions as c
+    monkeypatch.setattr(c, "repulsion_minion_hits", lambda build, stats: (2.0, "Skeletal Warrior 2.00 hits/s"))
+    use = models.CurseUse(models.REPULSION, 0.5, "cast by hand", by_hand=True, duration=7.4, delay=1.5)
+    found = [models.Skill(name=models.REPULSION, cast_time=0.5)]
+    main = models.Skill(name="Spark")
+    # the main skill hits 0 a second: before, 0 DPS; now its minions' 2 hits/s detonate (the same cycle as 2 hits/s)
+    dps, _, notes = a.repulsion_wave(Stub(), main, found, [use], {"Speed": 0.0, "HitChance": 100})
+    assert dps == pytest.approx(models.repulsion_wave_model(100.0, 2.0, 0.5, 1.5, 7.4, 100.0, 100.0, 50.0)[0])
+    assert dps > 0 and "Skeletal Warrior" in notes[0]["basis"]
+    monkeypatch.setattr(c, "repulsion_minion_hits", lambda build, stats: (0.0, ""))
+    assert a.repulsion_wave(Stub(), main, found, [use], {"Speed": 0.0, "HitChance": 100})[0] == 0.0
+
+
 def test_bypass_skills_share_one_budget_of_the_players_time():
     """(MECH125, an OVERCOUNT: probe POE2T0919, 1aa2456756) two bypass Warcries each capped at their own use rate took
     192% of the fight; together they now take at most BYPASS_TIME_MOST, every cap scaled by one factor."""
