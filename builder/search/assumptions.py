@@ -4752,6 +4752,7 @@ class Assumptions:
         or None to leave it}) for the current build."""
         build = self.build
         build.main_hit_cut = None  # (MECHB52: set below by a model that cuts the main skill's hits; Conditions reads it)
+        build.conduit_side = {}  # (MECHC85: a side Lightning Conduit's hits a use, side_lightning_conduit below)
         build.main_hits_per_use = None  # (MECH99: its hits a use, models.HIT_CUT_PER_USE; set by hit_cut below)
         build.main_uses_raise = None  # (MECH100: more uses a second, models.USES_RAISE; set by hit_cut below)
         group = build.main_group()
@@ -13083,6 +13084,13 @@ class Assumptions:
         bolts = [number((r.get("levelStats") or {}).get(models.CONDUIT_BOLTS_STAT)) for r in rows
                  if r.get("name") == models.LIGHTNING_CONDUIT]
         share, how = self.shock_set_share(main_index, models.LIGHTNING_CONDUIT, False)
+        if models.CONDUIT_ENTRY not in forbidden:  # (MECHC85, GEM57's route: each group's own bolts, for the hit readers)
+            build.conduit_side = {
+                r.get("group"): (1.0 + number((r.get("levelStats") or {}).get(models.CONDUIT_BOLTS_STAT)) * share,
+                                 f"{number((r.get('levelStats') or {}).get(models.CONDUIT_BOLTS_STAT)):g} more bolts on "
+                                 f"the {share:.0%} of casts finding the boss Shocked")
+                for r in rows if r.get("name") == models.LIGHTNING_CONDUIT and not r.get("disabled")
+                and r.get("group") != main_index}
         full = next((g for g in side if g.get("fullDPS")), side[0])
         row = {models.IN_FULL_DPS: bool(full.get("fullDPS"))}
         return models.lightning_conduit_side_model(min(bolts) if bolts else 0.0, share, how, row, forbidden)

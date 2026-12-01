@@ -7423,8 +7423,9 @@ def abyssal_apparition_model(texts: list[str], main: Skill | None, main_types: s
 # the bridge's altGemQuality as above). Given as the same "more DPS" on the skill's name, which reaches every copy, so it
 # is counted only where the main skill isn't Lightning Conduit (else the main's line already reaches the side copies:
 # said) and with the LOWEST bolts among the copies (copies at different levels: the lower reading, said); PoB's Full
-# DPS scores it only where the group is in Full DPS (full_dps_said). The side copy's extra hits aren't handed to the
-# hit readers (hit_cut is the main skill's: an undercount there, said). Caveats checked: the Shocked share's sources are
+# DPS scores it only where the group is in Full DPS (full_dps_said). The side copy's extra hits reach the
+# hit readers through its row's hits a use (MECHC85: build.conduit_side, read by Conditions._side_hits_a_use: charges,
+# Glory, Marks, ailments, the boss's bars; a round behind). Caveats checked: the Shocked share's sources are
 # shock_set_share's (Shocked Ground, the main's and the other groups' Shock chance x uses, a consumer's consume); the
 # bolts' sources: the gem level's stat and Advanced Thaumaturgy's alternate quality (checked above, GEM31); nothing
 # else adds bolts (checked: game 26650308 Stats ids holding lightning_conduit, 7: its area / damage / cast speed
@@ -7481,8 +7482,8 @@ def lightning_conduit_side_model(bolts: float, share: float, how: str, row: dict
         "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-HIGH", "entry": CONDUIT_ENTRY,
         "basis": (f"{bolts:g} additional bolt(s) a cast on the lone boss when it is Shocked, each a full hit (R42-28d); "
                   f"{share:.0%} of casts find it Shocked ({how}): x{factor:.3f} on the side {LIGHTNING_CONDUIT}"
-                  f"{full_dps_said(row)}. Its extra hits aren't handed to the hit readers (the main skill's only: an "
-                  f"undercount there). Rows: never Shocked x1; always Shocked x{1 + bolts:g}"),
+                  f"{full_dps_said(row)}. Its row's hits a use carry them to the hit readers "
+                  f"(MECHC85). Rows: never Shocked x1; always Shocked x{1 + bolts:g}"),
         "play": (f"Shock the boss before your side {LIGHTNING_CONDUIT} casts: {bolts:g} extra bolt(s) each. Without "
                  f"Shock: x1; with this build's ({share:.0%} of casts): x{factor:.2f}.")}]
 

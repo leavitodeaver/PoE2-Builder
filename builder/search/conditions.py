@@ -12349,6 +12349,12 @@ class Conditions:
             uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate(row, choices)[0]
             nova = "Nova" in ((every.get(name) or {}).get("skillTypes") or ())
             hits, how = side_hits_a_use(row, uses, cascades, nova, radius, name)
+            # (MECHC85, GEM57's route; an UNDERCOUNT: one hit a use before) a side Lightning Conduit's bolts on the boss,
+            # Assumptions.side_lightning_conduit's (a round behind): 1 + bolts x the share of its casts finding it Shocked
+            bolts = (getattr(self.build, "conduit_side", None) or {}).get(index) if name == models.LIGHTNING_CONDUIT else None
+            if bolts and number(bolts[0]) > 1:
+                hits *= number(bolts[0])
+                how = f"{hits:.2f} hits a use: " + (how.split(": ", 1)[1] + ", " if ": " in how else "") + bolts[1]
             if hits > 1:
                 row["hitsPerUse"], row["hitsPerUseHow"] = hits, how
 
