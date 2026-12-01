@@ -40,3 +40,59 @@ def test_bank_gap_reads_the_usable_field_by_name(monkeypatch):
     every4 = (_Gap5(5.0, 3.0, "K", "k"),)
     _fake_bank(monkeypatch, {}, every4)
     assert fr.build_gap("Pinnacle worst case")[0] == 3.0
+
+
+def test_her_declaration_first_entry_not_on_the_worst_case():
+    # A46-36: the worst case takes the harsher reading (re-entries only); a named preset keeps its first entry
+    from builder.search import bosses
+
+    assert not fr.first_entry_counted(bosses.WORST)
+    assert not fr.first_entry_counted("Atziri, the Fell Serpent")  # (a phase reached mid-fight: no fresh entry)
+    assert fr.first_entry_counted("The Aberration")
+
+
+class _Obj:
+    def __init__(self, dps):
+        self.value = dps
+
+    def dps(self, stats):
+        return self.value
+
+
+class _Req:
+    def __init__(self, boss):
+        self.boss = boss
+
+
+class _Ctx:
+    def __init__(self, boss):
+        self.request = _Req(boss)
+
+
+class _Bld:
+    def __init__(self, dps, boss):
+        self.objective, self.stats, self.ctx = _Obj(dps), {"FullDPS": dps}, _Ctx(boss)
+
+
+class _Own:
+    def __init__(self, dps, boss):
+        self.build, self.alt_uptimes = _Bld(dps, boss), {}
+
+
+def test_her_declaration_box_per_boss(monkeypatch):
+    from builder.search import bosses
+    from builder.search import conditions as C
+
+    monkeypatch.setattr(C, "boss_pool", lambda name, reading=None: 1000.0)
+    var, st = fr.INTIMIDATED_VAR, {"_her_declaration": (0.63, 4.0)}
+    # the worst case, a 0.6 s fight: the steady 63% heads it, the first-entry 100% a row
+    own = _Own(1000.0 / 0.6, bosses.WORST)
+    found = {var: (True, "Her Declaration")}
+    out = fr.ramp_boxes(own, dict(st), found, {var: 0.63}, [])
+    assert out[var] == pytest.approx(0.63)
+    assert own.alt_uptimes[var][0] == pytest.approx(1.0) and "NOT counted" in found[var][1]
+    # a named preset: the first entry counted, the steady share a row
+    own = _Own(1000.0 / 0.6, "The Aberration")
+    found = {var: (True, "Her Declaration")}
+    out = fr.ramp_boxes(own, dict(st), found, {var: 0.63}, [])
+    assert out[var] == pytest.approx(1.0) and own.alt_uptimes[var][0] == pytest.approx(0.63)

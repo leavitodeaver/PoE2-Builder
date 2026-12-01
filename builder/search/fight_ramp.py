@@ -358,16 +358,28 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
         her_up, her_d = (float(x) for x in stats["_her_declaration"])
         mean = intimidate_fight_share(steady, her_up, her_d, seconds)
         if mean - steady > 1e-4:
-            out[INTIMIDATED_VAR] = mean
-            owner.steady_uptimes[INTIMIDATED_VAR] = (steady, mean)
             value, basis = found[INTIMIDATED_VAR][:2]
-            found[INTIMIDATED_VAR] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (Her Declaration "
-                                             f"Intimidates the boss {her_d:g} s on its first entry into your Presence "
-                                             f"at the fight's start, MEDIUM-LOW; {steady:.0%} held steady, a row)")
             alt = getattr(owner, "alt_uptimes", None)
-            if isinstance(alt, dict) and INTIMIDATED_VAR not in alt:
-                alt[INTIMIDATED_VAR] = (steady, "the boss's first entry at the fight's start not counted (its re-entries "
-                                                "only)")
+            if first_entry_counted(boss_name(owner.build)):
+                out[INTIMIDATED_VAR] = mean
+                owner.steady_uptimes[INTIMIDATED_VAR] = (steady, mean)
+                found[INTIMIDATED_VAR] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (Her "
+                                                 f"Declaration Intimidates the boss {her_d:g} s on its first entry into "
+                                                 f"your Presence at the fight's start, MEDIUM-LOW; {steady:.0%} held "
+                                                 f"steady, a row)")
+                if isinstance(alt, dict) and INTIMIDATED_VAR not in alt:
+                    alt[INTIMIDATED_VAR] = (steady, "the boss's first entry at the fight's start not counted (its "
+                                                    "re-entries only)")
+            else:  # (RAMP6, A46-36: the worst case takes the HARSHER reading; the first entry a row)
+                found[INTIMIDATED_VAR] = (value, f"{basis}; over the real fight ({how}): the boss's first entry into "
+                                                 f"your Presence NOT counted on the worst case (A46-36: it may be spent "
+                                                 f"while the boss is untargetable, or the boss may appear where you "
+                                                 f"stand; the harsher reading), re-entries only; counted it reads up "
+                                                 f"{mean:.0%}, a row")
+                if isinstance(alt, dict) and INTIMIDATED_VAR not in alt:
+                    alt[INTIMIDATED_VAR] = (mean, f"Her Declaration Intimidates the boss {her_d:g} s on its first entry "
+                                                  "into your Presence at the fight's start (the favourable reading, "
+                                                  "UNVERIFIED)")
     for var in CYCLE_BOXES:  # (family 8, RAMP2)
         if var not in uptimes or var not in found:
             continue
@@ -1311,6 +1323,17 @@ def cycle_box_share(var: str, stats: dict, steady: float, seconds: float) -> flo
 # Presence before it becomes targetable (Atziri rising ~30 s before her bar, R76-1) may count its entry then, when an
 # untargetable boss's Intimidate (UNVERIFIED whether it can be) would run out before the fight; no source decides it.
 INTIMIDATED_VAR = "conditionEnemyIntimidated"
+
+
+def first_entry_counted(name: str) -> bool:
+    """(RAMP6; AUDIT46 A46-36, the manager's ruling: the WORST case takes the HARSHEST reading) Whether the boss's first
+    entry into your Presence at the fight's start heads the real fight: not on the worst case (bosses.WORST, and a
+    preset with no arrival entry, which falls back to it), where the entry may be spent while the boss is untargetable
+    (Atziri's rise, R76-1) or the boss appears where the player stands (no entry until it leaves and comes back); the
+    counted reading is a row there. A named preset keeps it (MEDIUM-LOW, said)."""
+    from builder.search import bosses
+
+    return name != bosses.WORST and name in ARRIVAL
 
 
 def intimidate_fight_share(steady_total: float, her_up: float, duration: float, seconds: float) -> float:
