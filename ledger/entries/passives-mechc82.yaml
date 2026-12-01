@@ -1,0 +1,18 @@
+# MECHC82 (MECH-C lane, 30 Nov 2026; MECHC79's open row): Wildwood Persistence's "10% increased Life Recovery rate per 5%
+# missing Unreserved Life" (stat life_recovery_rate_+%_per_5%_missing_life). PoB's ModCache 1634 parses it with "per 5%
+# missing Unreserved Life" left over, so it applies none of it. Read by recovery.wildwood_persistence (via assumptions).
+
+- id: passives-mechc82-wildwood-persistence
+  title: "Life Recovery rate per 5% missing Unreserved Life (recovery.wildwood_persistence, MECHC82)"
+  kind: pob_gap
+  model: recovery
+  match: '^\d+(?:\.\d+)?% increased Life Recovery rate per \d+(?:\.\d+)?% missing Unreserved Life$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    The missing Life runs from one landed boss hit's Life (life_flows over the landed hits a second, objective.boss_taken)
+    down to 0 while below Full Life, spread evenly, counted in whole steps of Unreserved Life (warden_chunks, R73-10's
+    whole-chunk reading); applied as "increased Life Recovery rate" at its below-full average (recovery does nothing at
+    full; MEDIUM); rows: the whole-fight average (lower), hits stacking before a refill not followed (lower). Chaos
+    Inoculation: 0.
+  sources: ["builder/search/recovery.py (WILDWOOD, wildwood_persistence)", "builder/search/assumptions.py (MECHC82's hook)"]

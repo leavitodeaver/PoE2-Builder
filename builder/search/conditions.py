@@ -4545,7 +4545,11 @@ FULL_LIFE_LINE = re.compile(r"\b(?:while|when) (?:you are )?(?:not )?on full lif
 # (whose stat PoB gates on it: sup_int.lua 7166-7208); Conditions.evidence puts recovery.full_es_share in stats["_full_es"]
 FULL_ES_LINE = re.compile(r"\b(?:while|when) (?:you are )?(?:not )?on full energy shield\b", re.I)
 MYSTICISM = ("Mysticism I", "Mysticism II")
-FULL_LIFE_FIELDS = ("Life", "LifePerSecondCost", "ChaosInoculation", "EnergyShield")
+# (MECHC82) The player's Full Life readers' fields. Named apart from MECH97's enemy FULL_LIFE_FIELDS (below, 8978), which
+# replaced this list at import from d36845cd on: the player readers that unite it with objective.RECOVERY_INPUTS lost
+# ChaosInoculation (the only field RECOVERY_INPUTS lacks), so a Chaos Inoculation build's Full Life share skipped
+# full_life_share's "Life is 1: on Full Life all fight" rule.
+PLAYER_FULL_LIFE_FIELDS = ("Life", "LifePerSecondCost", "ChaosInoculation", "EnergyShield")
 
 
 def full_es_uptime(lines: list[str], stats: dict) -> tuple[object, str, float] | tuple[float, str]:
@@ -13574,7 +13578,7 @@ class Conditions:
         recovery stats."""
         from builder.search import objective, recovery
 
-        fields = sorted(set(objective.RECOVERY_INPUTS) | set(FULL_LIFE_FIELDS))
+        fields = sorted(set(objective.RECOVERY_INPUTS) | set(PLAYER_FULL_LIFE_FIELDS))
         added = getattr(self.build, "added_stats", None)
         share = recovery.full_es_share if es else recovery.full_life_share
         return share({**self.build.call("stats", fields=fields),
@@ -13584,7 +13588,7 @@ class Conditions:
         """(MECHC31) leeching_shares on PoB's recovery outputs, its Leech rates and the search's added recovery stats."""
         from builder.search import objective
 
-        fields = sorted(set(objective.RECOVERY_INPUTS) | set(FULL_LIFE_FIELDS) | set(LEECH_POOLS.values())
+        fields = sorted(set(objective.RECOVERY_INPUTS) | set(PLAYER_FULL_LIFE_FIELDS) | set(LEECH_POOLS.values())
                         | {"ManaPerSecondCost"})
         added = getattr(self.build, "added_stats", None)
         return leeching_shares({**self.build.call("stats", fields=fields), **(added() if callable(added) else {})},

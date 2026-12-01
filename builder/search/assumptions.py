@@ -4785,7 +4785,7 @@ class Assumptions:
         if any(recovery_mod.WARDEN_DEFLECTION.match(t.strip()) for t in texts):  # (MECHC77: Forgotten Warden)
             from builder.search import objective as warden_objective
 
-            warden_fields = sorted(set(warden_objective.RECOVERY_INPUTS) | set(conditions_mod.FULL_LIFE_FIELDS))
+            warden_fields = sorted(set(warden_objective.RECOVERY_INPUTS) | set(conditions_mod.PLAYER_FULL_LIFE_FIELDS))
             warden_added = getattr(build, "added_stats", None)
             warden_read = {**build.call("stats", fields=warden_fields),
                            **(warden_added() if callable(warden_added) else {})}
@@ -4793,6 +4793,16 @@ class Assumptions:
             w_mods, w_notes = recovery_mod.warden_deflection(texts, number(warden_read.get("EnergyShield")), warden_full,
                                                              warden_how, set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + w_mods, hand_notes + w_notes
+        if any(recovery_mod.WILDWOOD.match(t.strip()) for t in texts):  # (MECHC82: Wildwood Persistence)
+            from builder.search import objective as wild_objective
+
+            wild_fields = sorted(set(wild_objective.RECOVERY_INPUTS) | set(conditions_mod.PLAYER_FULL_LIFE_FIELDS)
+                                 | set(recovery_mod.WILDWOOD_FIELDS))
+            wild_added = getattr(build, "added_stats", None)
+            wild_read = {**build.call("stats", fields=wild_fields), **(wild_added() if callable(wild_added) else {})}
+            wild_mods, wild_notes = recovery_mod.wildwood_persistence(texts, wild_read,
+                                                                      set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + wild_mods, hand_notes + wild_notes
         if any(models.ZERPHI_COST.match(t.strip()) for t in texts):  # (MECHC76: models.ZERPHI_COST's note)
             z_mods, z_notes = models.corrupted_cost_efficiency(texts, set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + z_mods, hand_notes + z_notes
@@ -9816,7 +9826,7 @@ class Assumptions:
             out.append(recovery.event_guard("Olroth's Resolve (its Effect ending)", amount, rate, float(m.group(1)), texts,
                                             guard_pool, how, True, expiry))
         if m := next((m for t in stripped if (m := recovery.DECREE_GUARD.match(t))), None):  # (MECHC41: Decree of Flight)
-            fields = sorted(set(objective.RECOVERY_INPUTS) | set(conditions_mod.FULL_LIFE_FIELDS))
+            fields = sorted(set(objective.RECOVERY_INPUTS) | set(conditions_mod.PLAYER_FULL_LIFE_FIELDS))
             added = getattr(build, "added_stats", None)
             read = {**build.call("stats", fields=fields), **(added() if callable(added) else {})}
             es = number(read.get("EnergyShield"))
@@ -16452,7 +16462,7 @@ def demon_form_state(build, skills: list[dict], main: str | None) -> dict | None
     now = (pob + (getattr(build, "demon_offset", 0.0) or 0.0)) if inputs.get("inDemonForm") else 0.0  # (switched off: PoB drops the key)
     from builder.search import objective
 
-    fields = sorted(set(objective.RECOVERY_INPUTS) | set(conditions_mod.FULL_LIFE_FIELDS))
+    fields = sorted(set(objective.RECOVERY_INPUTS) | set(conditions_mod.PLAYER_FULL_LIFE_FIELDS))
     added = getattr(build, "added_stats", None)
     stats = {**build.call("stats", fields=fields), **(added() if callable(added) else {})}
     back, hit_life, cost, steady, parts = recovery_mod.life_flows(stats)

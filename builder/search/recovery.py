@@ -3530,3 +3530,81 @@ def warden_deflection(texts: list[str], es: float, full: float, full_how: str,
                   f"it missing below full: +{upper:,.0f}; on "
                   "full all fight: none. PoB parses the line only in part and applies none of it"),
         "play": "Its Deflection grows as your Energy Shield is spent: it counts only below Full Energy Shield"}]
+
+
+# Wildwood Persistence (MECHC82; MECHC79's open row, a defence UNDERCOUNT: 0 before): "10% increased Life Recovery rate
+# per 5% missing Unreserved Life" (stat life_recovery_rate_+%_per_5%_missing_life; checked: the only Stats id holding
+# life_recovery_rate with missing, game 26650308; poe2db not checked, UNVERIFIED there). PoB's ModCache 1634 parses it with
+# "per 5% missing Unreserved Life" left over, so it applies none of it (PLANS3: a part-parsed line is never applied).
+# The missing Life: each landed boss hit takes h Life (life_flows: the hits reaching Life after Energy Shield's refill and
+# Mind over Matter, over the landed hits a second, objective.boss_taken), then the build's recovery refills it, so while
+# below Full Life the missing Life runs from h down to 0, spread evenly (a sawtooth: the refill's rate sets how long, not
+# the spread), counted per WHOLE 5% (as R73-10's chunks: warden_chunks) of Unreserved Life (PoB's LifeUnreserved), per
+# damage type (its own TakenHit x the share reaching Life, each type weighted by the time its dips take to refill: whole
+# steps averaged over the mean hit read 0 where every real hit passes a step). The
+# bonus counts only while below Full Life, which is the only time Life recovery does anything (at full it is wasted):
+# so the headline is the below-full average, applied as "increased Life Recovery rate" (PoB then scales regeneration,
+# leech, flasks and recoup with it; MEDIUM). Rows: the whole-fight average (x the share below full: lower); a hit landing
+# before the last one is refilled (Life missing more than h: higher) isn't followed (the lower reading). Caveats
+# checked: what moves the missing Life: the boss's landed hits (the preset's cadence and sizes after mitigation, evade,
+# block and Deflection: boss_taken), Energy Shield in front (life_flows' spill), Mind over Matter, Life reserved (the
+# Unreserved share: PoB's LifeUnreserved), Chaos Inoculation (Life 1: 0), Life costs (not added to h: lower).
+WILDWOOD = re.compile(r"^(\d+(?:\.\d+)?)% increased Life Recovery rate per (\d+(?:\.\d+)?)% missing Unreserved Life$",
+                      re.I)
+WILDWOOD_ENTRY = "model-mechc82-recovery-per-missing-life"
+WILDWOOD_FIELDS = ("LifeUnreserved",)
+
+
+def wildwood_persistence(texts: list[str], stats: dict,
+                         forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for WILDWOOD's line (the note above); `stats` as full_life_share's with LifeUnreserved."""
+    from builder.search import models, objective
+
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts if (m := WILDWOOD.match(t.strip()))]
+    if not found:
+        return [], []
+    label = "Life Recovery rate per 5% missing Unreserved Life (Wildwood Persistence)*"
+    if WILDWOOD_ENTRY in forbidden:
+        return [], [{"label": label, "value": "not counted", "entry": WILDWOOD_ENTRY, "confidence": "LOW",
+                     "basis": f"the request switches off ledger entry {WILDWOOD_ENTRY}: as in PoB, none"}]
+    if _num(stats.get("ChaosInoculation")) > 0:
+        return [], [{"label": label, "value": "0", "entry": WILDWOOD_ENTRY, "confidence": "MEDIUM",
+                     "basis": "Chaos Inoculation: Life is 1, never missing"}]
+    pool = _num(stats.get("LifeUnreserved")) or _num(stats.get("Life"))
+    hits = objective.boss_taken(stats)[1]
+    hit_life = life_flows(stats)[1]
+    full, full_how = full_life_share(stats)
+    below = min(max(1.0 - full, 0.0), 1.0)
+    if pool <= 0 or hits <= 0 or hit_life <= 0 or below <= 0:
+        return [], [{"label": label, "value": "0", "entry": WILDWOOD_ENTRY, "confidence": "MEDIUM",
+                     "basis": f"no Life missing on average ({full_how}); PoB applies none of the line"}]
+    # each damage type's own hit (its TakenHit after Deflection, boss_taken's taken / (hits x its share)), x the part of
+    # the boss's damage that reaches Life (life_flows: after Energy Shield and Mind over Matter), each type's dips weighted
+    # by the time they take to refill (their Life a second): whole steps are averaged per hit size, not over the mean hit
+    from builder.search import boss_hits
+
+    taken = objective.boss_taken(stats)[0]
+    weights = boss_hits.type_shares(boss_hits.boss_name(stats))
+    total = sum(taken.values())
+    to_life = hit_life / total if total > 0 else 0.0
+    sizes = {t: min(v / (hits * weights[t]) * to_life, pool) for t, v in taken.items() if v > 0 and weights.get(t)}
+    per_hit = hit_life / hits
+    share = 100 * min(per_hit, pool) / pool
+    bonus = sum(taken[t] * sum(n * warden_chunks(100 * size / pool, every) for n, every in found if every > 0)
+                for t, size in sizes.items()) / total if total > 0 else 0.0
+    if bonus <= 0:
+        return [], [{"label": label, "value": "0", "entry": WILDWOOD_ENTRY, "confidence": "MEDIUM",
+                     "basis": (f"each landed hit takes {per_hit:,.0f} Life, {share:.1f}% of your {pool:,.0f} "
+                               f"Unreserved Life: under one whole step; PoB applies none of the line")}]
+    return [models.line("1% increased Life Recovery rate", bonus)], [{
+        "label": label, "value": f"{bonus:.1f}% increased Life Recovery rate while below Full Life",
+        "entry": WILDWOOD_ENTRY, "confidence": "MEDIUM",
+        "basis": (f"each landed boss hit takes {per_hit:,.0f} Life on average ({hit_life:,.1f} Life/s over {hits:.3f} "
+                  f"landed hits/s; by type: " + ", ".join(f"{t} {v:,.0f}" for t, v in sizes.items())
+                  + f"), {share:.1f}% of your {pool:,.0f} Unreserved Life on average, refilled back to full: the "
+                  f"missing share runs evenly from each hit's down to 0 while below full, counted in whole steps per hit "
+                  f"type (weighted by the time each type's dips take to refill); it counts only "
+                  f"below Full Life (below {below:.0%} of the fight: {full_how}), when recovery does anything (MEDIUM). "
+                  f"Rows: the whole-fight average {bonus * below:.1f}% (lower); hits stacking before a refill not "
+                  f"followed (lower). PoB parses the line only in part and applies none of it"),
+        "play": "Its recovery grows as you lose Life: it counts while you're below Full Life"}]
