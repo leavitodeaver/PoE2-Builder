@@ -2083,6 +2083,19 @@ def minion_regens(build: Build, found: list[models.Skill], rows: dict | None, li
             for name, life in lives.items()}
 
 
+_BOSS_KILLS: dict[str, tuple[float, str]] = {}  # (MECHB90: boss_kills' answers; a worst-case call takes ~10 ms)
+
+
+def boss_kills(*args, **kwargs) -> tuple[float, str]:
+    """models.minion_boss_kills, each answer kept by its arguments."""
+    key = repr((id(models.minion_boss_kills), args, sorted(kwargs.items(), key=lambda kv: kv[0])))
+    if key not in _BOSS_KILLS:
+        if len(_BOSS_KILLS) >= 2048:
+            _BOSS_KILLS.clear()
+        _BOSS_KILLS[key] = models.minion_boss_kills(*args, **kwargs)
+    return _BOSS_KILLS[key]
+
+
 def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, boss: str | None
                            ) -> dict[str, tuple[float, str, dict]]:
     """(MECHB87, MECHB88) {Reviving minion skill: (one of its minions' deaths a second to the boss's hits under THE
@@ -2108,19 +2121,92 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     config = build.call("getConfig") or {}
     config = config.get("input", config) if isinstance(config, dict) else {}
     player = models.number(config.get("enemyDistance")) / 10 or None
+    heals, lives, regens = minion_heals(build, found, rows, wanted, name, slow, player, split)  # (MECHB90)
     out = {}
     # (MECHB89, R80-9) the "at their attack range" row, shown when any of the minions is ranged (non-Melee)
     ranged = any((rows.get(s) or {}).get("minionRange") and not (rows.get(s) or {}).get("minionMelee") for s in wanted)
     for skill in wanted:
         row = rows.get(skill) or {}
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
-        args = (row.get("minionDefence") or {}, models.number(row.get("minionLife")),
-                models.number(row.get("minionLifeRegen")), place, skill, name, slow)
-        rate, how = models.minion_boss_kills(*args, player=player, split=split)
+        heal, heal_how = heals.get(skill, (0.0, ""))
+        args = (row.get("minionDefence") or {}, lives[skill], regens[skill] + heal, place, skill, name, slow)
+        rate, how = boss_kills(*args, player=player, split=split)
+        if heal > 0:
+            how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
         keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE,) if ranged else ())
-        out[skill] = (rate, how, {c: models.minion_boss_kills(*args, catch=c, player=player, split=split)[0]
-                                  if isinstance(c, str) else models.minion_boss_kills(*args, catch=c)[0] for c in keys})
+        at = {c: boss_kills(*args, catch=c, player=player, split=split)[0]
+              if isinstance(c, str) else boss_kills(*args, catch=c)[0] for c in keys}
+        if heals:
+            at[models.MINION_NO_HEAL] = boss_kills(*args[:2], regens[skill], *args[3:], player=player,
+                                                                 split=split)[0] if heal > 0 else rate
+        out[skill] = (rate, how, at)
     return out
+
+
+def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: list[str], boss: str, slow: float,
+                 player: float | None, split: float
+                 ) -> tuple[dict[str, tuple[float, str]], dict[str, float], dict[str, float]]:
+    """(MECHB90, AUDIT51 A51-1; models.minion_heal_rates' note) ({Reviving minion skill: (Life a second the build's heals
+    give one of its minions, how)}, {skill: its minion's Life}, {skill: its regeneration, models.minion_regen}). The
+    Clerics' alive share: their own deaths without the heals (the lower side); Deathmarch's heal comes from the supported
+    minions' deaths, the two solved together by halving."""
+    from builder.search import flasks
+    lives = {s: models.number((rows.get(s) or {}).get("minionLife")) for s in wanted}
+    texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+    own = models.number(build.call("stats", fields=["Life"]).get("Life"))
+    regens = {s: models.minion_regen(models.number((rows.get(s) or {}).get("minionLifeRegen")), lives[s], own, texts)[0]
+              for s in wanted}
+
+    def deaths(skill: str, heal: float) -> float:
+        row = rows.get(skill) or {}
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        return boss_kills(row.get("minionDefence") or {}, lives[skill], regens[skill] + heal, place, skill,
+                                        boss, slow, player=player, split=split)[0]
+    reviving = [s for s in found if s.name in wanted]
+    alive = 1.0
+    clerics = next((s for s in wanted if models.CLERIC in s), None)
+    if clerics is not None:
+        revive = models.revive_seconds([s for s in reviving if s.name == clerics])[0]
+        alive = 1 / (1 + deaths(clerics, 0.0) * revive)
+    boon = any(s.name == models.ALCHEMISTS_BOON for s in found)
+    if boon:  # (its per-level share, read only when it's in the build)
+        levels = {s["name"]: s.get("levelStats") or {} for s in
+                  build.call("activeSkills", levelStats=[models.ALCHEMISTS_BOON])["skills"] if not s.get("disabled")}
+        found = [dataclasses.replace(s, level_stats=levels[s.name]) if s.name == models.ALCHEMISTS_BOON and s.name in levels else s
+                 for s in found]
+    equipped = getattr(build, "equipped", None) or {}
+    option = next((equipped.get(slot) for slot, pool in flasks.FLASK_SLOTS.items()
+                   if pool == "Life" and equipped.get(slot) is not None), None)
+    # (the Life flask's own "Grants N% of Life Recovery to Minions", once, whether or not the source lines hold flasks)
+    raw = [t.strip() for t in re.sub(r"\{[^}]*\}", "", option.raw).splitlines()] if option is not None else []
+    texts = [t for t in texts if not models.FLASK_TO_MINIONS.match(t or "")] + [
+        t for t in raw if models.FLASK_TO_MINIONS.match(t)]
+    flask = (0.0, "")
+    if option is not None and (boon or any(models.FLASK_TO_MINIONS.match(t or "")
+                                           or models.FLASK_TO_COMPANIONS.match(t or "") for t in texts)):
+        info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
+        if info:
+            gain = flasks.Charges.of(build)
+            uses, uses_how = flasks.uses_per_second(info, gain, option.raw, "Life")
+            flask = (flasks.use_amount(info, gain, "Life", option.raw) * models.number(uses),
+                     f"{models.number(uses):.3f} uses/s: {uses_how}")
+    heals = {s: h for s, h in models.minion_heal_rates(found, rows, texts, flask, alive).items() if s in wanted}
+    share = {s.name: models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}
+    if any(share.values()):
+        limits = {s: sum(models.number(x.summon.get("limit")) for x in reviving if x.name == s) for s in wanted}
+
+        def dying(extra: float) -> float:
+            return sum(limits[s] * share[s] * deaths(s, heals.get(s, (0.0, ""))[0] + extra * lives[s])
+                       for s in wanted if share.get(s))
+        low, high = 0.0, dying(0.0)  # (the share of a minion's Life healed a second: the fixed point is between)
+        for _ in range(10):
+            mid = (low + high) / 2
+            low, high = (mid, high) if dying(mid) > mid else (low, mid)
+        for s in wanted:
+            heal, how = heals.get(s, (0.0, ""))
+            heals[s] = (heal + low * lives[s], (how + "; " if how else "")
+                        + f"Deathmarch: the supported minions' deaths heal {low:.1%} of its Life a second")
+    return heals, lives, regens
 
 
 def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,

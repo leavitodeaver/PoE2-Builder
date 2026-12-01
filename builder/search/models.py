@@ -36422,8 +36422,8 @@ def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict]
 #   multipliers PoB's minion modifiers give, evade (attacks; PoB's EvadeChance against the enemy's accuracy) and block
 #   (attacks: BlockChance, spells: SpellBlockChance); every skill of the preset counted once (boss_hits' "mix": no use
 #   rates, LOW), red-flash nukes included (a minion doesn't walk out of them);
-# - a hit at or above the pool kills it at once; smaller hits add up, less the minion's Life regeneration (PoB's
-#   minionLifeRegen) between them;
+# - a hit at or above the pool kills it at once; smaller hits add up (life_walk_deaths: whole hits, healed between them, at
+#   most to full), its Life regeneration (minion_regen) and the build's heals (minion_heal_rates) between them;
 # - how often a hit lands where it stands: one damaging skill use every bosses.USE_EVERY s (a combo once; LOW), slowed
 #   by the build's Slows on the boss (PoB's enemySkillTime over the unslowed cadence), x the share of uses that reach it
 #   under THE USER's targeting rule (1 Dec 2026, card "Aims at you, areas catch (Recommended)"; LANE_RULES 'BOSS HITS ON
@@ -36462,8 +36462,10 @@ def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict]
 # skill's area (boss_skill_areas.json).
 MINION_CATCH = None  # THE USER's rule (aims at you, areas catch); a number (a row) sets the share of uses that reach it
 MINION_CATCH_ROWS = (0.0, 0.5, 1.0)  # (never: PoB's; half of uses; every use; the one-target row is 1 / (N + 1))
+MINION_NO_HEAL = "noheal"  # the row key: none of the build's heals (MECHB90: the minions' own regeneration only)
 MINION_CATCH_RANGE = "range"  # the row key: a ranged minion at its attack range round the boss (R80-9's other reading)
 MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0: "every use",
+                      MINION_NO_HEAL: "without the heals (Clerics, flasks, Deathmarch; their own regeneration only)",
                       MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)"}
 MINION_STANDOFF = 30.0  # 3 m (10 a metre, as attackRange): your distance from the boss where none is set (LOW)
 MINION_CLUSTER_RADIUS = 1.5  # m: the spread of ranged minions round you (LOW: R80-9's "a cluster a few metres across")
@@ -36539,6 +36541,145 @@ def _minion_hit_taken(defence: dict, kind: str, size: float) -> float:
     return size * (1 - number(defence.get(f"{kind}Resist")) / 100) * taken
 
 
+# What heals the minions the boss hits (MECHB90; AUDIT51 A51-1: minion_boss_kills read only their regeneration, so their
+# deaths were OVERCOUNTED where the build heals them). By meaning (game 26650308: every Stats id holding minion / ally /
+# allies / companion / skeleton with heal / recover / leech / recoup / regenerat / recharge, 59 ids, each scanned across
+# every table; PoB's ModCache; poe2db's Skeletal Cleric page; the patch notes):
+# - Skeletal Clerics ("heal other minions"): HealSkeletonClericMinion, a Buff on ONE target (active skill
+#   add_buff_to_target), 1 s cast, no Cooldown of its own, 4 s; it grants skeletal_cleric_grants_base_life_regeneration_
+#   rate_per_minute by the Cleric's level (136,534 at 79 = 2,276 Life a second; poe2db shows 12.93 at level 1 = 776 / 60).
+#   PoB never applies it (checked: the stat appears in vendor src in Data/Skills/minion.lua and its description alone).
+#   Each Cleric casts it over and over but for its Revive's 1.2 s per 5 s (while it has fallen Skeletons to raise), so it
+#   keeps (4 s / 1 s) x that share of minions healed; a Cleric doesn't heal itself; the same Buff from two Clerics doesn't
+#   add up (UNVERIFIED: the lower reading), so at most every minion is healed all the time. Its targets are taken as
+#   spread evenly over the Reviving minions (the AI's choice is UNVERIFIED; picking the hurt ones would heal more: the
+#   lower side); x the share of the fight the Clerics themselves are alive (their own deaths without any heal: the lower
+#   side). The Cleric's cast speed and the receiver's increased Life Regeneration aren't read (the lower side).
+#   MEDIUM-LOW; a row without any of these heals.
+# - "Allies in your Presence Regenerate N% of their / your Maximum Life" (minion_regen: PoB misses or misreads them).
+# - Life flasks: "Grants N% of Life Recovery to Minions" (local_flask_minion_heal_%), "Life Recovery from your Flasks also
+#   applies to your Companions" (Nurturing Guardian: the Companions only) and Alchemist's Boon (recovery_from_flasks_
+#   applies_to_allies_in_presence_%): that share of the flask's recovery at its uses a second (flasks.uses_per_second).
+# - Deathmarch (minion_on_death_heal_nearby_minions_for_%_of_life, 25% within 3 m): each supported minion's death heals
+#   the others for that share of their maximum Life, every Reviving minion taken as near (LOW-MEDIUM); it depends on the
+#   deaths it prevents, so the two are solved together.
+# GAPS, labelled (carriers in NINJA1's 305 builds): Energy Shield recharge between hits (Reformed Barrier 0), "N% of
+# Damage taken by Minions Recouped" (Regenerative Flesh, Forbidden Path: 0), leech shared to allies / Companions
+# (UniqueLifeLeechToAllies1, Thirsting Ally: 0), Sacred Ground (0), "Minions Recover N% ... when they Block" / on killing a
+# Poisoned enemy (unique mods: 0), total_base_life_regeneration..._granted_to_allies (UniqueBaseLifeRegenToAllies1: 0).
+# Not heals (checked: their own stat rows are empty; their StatSet row number equals the stat's index): Forge Hammer's
+# minions_recover_%_maximum_life_when_you_focus, the Fire Djinn meteor's local_flask_minion_heal_%.
+CLERIC = "Skeletal Cleric"
+CLERIC_HEAL = (776, 1410, 2109, 2884, 3695, 4599, 5547, 6591, 7717, 8925, 10184, 11587, 13099, 14673, 16435, 18306, 20314,
+               22439, 24779, 27243, 29927, 32745, 35801, 39046, 42572, 46315, 50317, 54638, 59219, 64126, 69402, 75060,
+               81057, 87502, 94367, 101706, 109584, 118001, 126925, 136534)  # (Life a minute at levels 1, 3, 5 ... 79)
+CLERIC_HEAL_CAST, CLERIC_HEAL_SECONDS = 1.0, 4.0
+DEATHMARCH_STAT = "minion_on_death_heal_nearby_minions_for_%_of_life_and_remove_ailments"
+FLASK_TO_MINIONS = re.compile(r"(?i)^\s*Grants ([\d.]+)% of Life Recovery to Minions")
+FLASK_TO_COMPANIONS = re.compile(r"(?i)^\s*Life Recovery from your Flasks also applies to your Companions")
+FLASK_TO_ALLIES_STAT = "recovery_from_flasks_applies_to_allies_in_presence_%"
+ALCHEMISTS_BOON = "Alchemist's Boon"
+
+
+def cleric_heal(level: float) -> float:
+    """(MECHB90) The Life a second a Cleric of `level` grants the minion it heals (CLERIC_HEAL, between its levels)."""
+    at = (min(max(number(level), 1.0), 79.0) - 1) / 2
+    low = min(int(at), len(CLERIC_HEAL) - 2)
+    return (CLERIC_HEAL[low] + (at - low) * (CLERIC_HEAL[low + 1] - CLERIC_HEAL[low])) / 60
+
+
+def cleric_heal_share(clerics: float, others: float, revives: bool, alive: float = 1.0) -> float:
+    """(MECHB90) The share of the time one of `others` minions is under a Cleric's Heal: `clerics` of them, `alive` the
+    share of the fight they're alive, `revives` whether they also Revive."""
+    if clerics <= 0 or others <= 0:
+        return 0.0
+    free = 1 - (CLERIC_REVIVE[1] / max(CLERIC_REVIVE) if revives else 0.0)
+    return min(1.0, clerics * alive * free * CLERIC_HEAL_SECONDS / CLERIC_HEAL_CAST / others)
+
+
+def minion_heal_rates(skills: list[Skill], rows: dict, texts: list[str], flask: tuple[float, str] = (0.0, ""),
+                      cleric_alive: float = 1.0) -> dict[str, tuple[float, str]]:
+    """(MECHB90, above) {Reviving minion skill: (Life a second the build's heals give one of its minions, how)}, Deathmarch
+    aside: `rows` the skills' useRates rows (minionLevel), `flask` the Life flask's recovery a second (use_amount x uses a
+    second), `cleric_alive` the share of the fight the Clerics are alive."""
+    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    total = sum(number(s.summon.get("limit")) for s in reviving)
+    clerics = [s for s in reviving if CLERIC in s.name]
+    count = sum(number(s.summon.get("limit")) for s in clerics)
+    level = max((number((rows.get(s.name) or {}).get("minionLevel")) for s in clerics), default=0.0)
+    grants = sum(float(m.group(1)) for t in texts for m in [FLASK_TO_MINIONS.match(t or "")] if m) / 100
+    allies = max((number(s.level_stats.get(FLASK_TO_ALLIES_STAT)) for s in skills), default=0.0) / 100
+    companions = any(FLASK_TO_COMPANIONS.match(t or "") for t in texts)
+    out = {}
+    for s in reviving:
+        heal, parts = 0.0, []
+        share = cleric_heal_share(count - (1 if s in clerics else 0), total - 1, cleric_revives(skills) > 0, cleric_alive)
+        if level > 0 and share > 0:
+            each = cleric_heal(level)
+            heal += share * each
+            parts.append(f"{count:g} Skeletal Clerics' Heal {each:,.0f}/s at level {level:g} x {share:.0%} of the time on "
+                         f"it (the Clerics {cleric_alive:.0%} alive)")
+        part = grants + allies + (1.0 if companions and "Companion" in s.name else 0.0)
+        if part > 0 and flask[0] > 0:
+            heal += part * flask[0]
+            parts.append(f"{part:.0%} of your Life flask's {flask[0]:,.0f}/s ({flask[1]})")
+        if heal > 0:
+            out[s.name] = (heal, "; ".join(parts))
+    return out
+
+
+LIFE_WALK_STEPS = 30  # (the Life levels life_walk_deaths solves over)
+
+
+@functools.lru_cache(maxsize=4096)
+def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float], ...], heal: float) -> float:
+    """(MECHB90) Deaths per boss use of a minion with `life` and `shield`: each use one of `hits` (chance, size; the rest of
+    the chance no hit), `heal` Life regained before each (to full Life; the shield, hit first, isn't refilled). One over
+    the expected uses until it dies from full, solved over LIFE_WALK_STEPS levels of its pool (linear between them)."""
+    pool = life + shield
+    if pool <= 0 or sum(p for p, d in hits if d > 0) <= 0:
+        return 0.0
+    n, step = LIFE_WALK_STEPS, pool / LIFE_WALK_STEPS
+    a = [[0.0] * (n + 1) for _ in range(n)]  # (h_i, the uses left at level i: h_i - sum of p x h(after) = 1)
+
+    def add(row: list[float], at: float, p: float) -> None:
+        x = at / step - 1  # (level i stands for (i + 1) x step)
+        if x <= 0:
+            row[0] -= p
+            return
+        i = min(int(x), n - 2)
+        f = min(x - i, 1.0)
+        row[i] -= p * (1 - f)
+        row[i + 1] -= p * f
+    for i in range(n):
+        row, s = a[i], (i + 1) * step
+        row[i] += 1.0
+        row[n] = 1.0
+        s = s if s >= life else min(life, s + heal)
+        rest = 1.0
+        for p, d in hits:
+            if p <= 0 or d <= 0:
+                continue
+            rest -= p
+            if d < s - 1e-9:
+                add(row, s - d, p)
+        add(row, s, max(rest, 0.0))
+    for i in range(n):  # (Gauss; h at the top level is the answer)
+        pivot = max(range(i, n), key=lambda k: abs(a[k][i]))
+        if abs(a[pivot][i]) < 1e-12:
+            return 0.0  # (never dies: the heal outruns every hit)
+        a[i], a[pivot] = a[pivot], a[i]
+        top = a[i]
+        for k in range(i + 1, n):
+            f = a[k][i] / top[i]
+            if f:
+                under = a[k]
+                for j in range(i, n + 1):
+                    under[j] -= f * top[j]
+    uses = a[n - 1][n] / a[n - 1][n - 1]
+    return 1 / uses if uses > 0 else 0.0
+
+
 def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | None, name: str, boss: str | None,
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
                       split: float = 0.5) -> tuple[float, str]:
@@ -36577,7 +36718,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         covers = {r["id"]: area_catch(areas[r["id"]], ranged, apart, rng) for r in rows
                   if (areas.get(r["id"]) or {}).get("kind") == "area"}
         mean = sum(covers.values()) / len(covers) if covers else 0.0
-        lethal, chip, reach, kinds = 0.0, 0.0, 0.0, {}
+        lethal, chip, reach, kinds, walk = 0.0, 0.0, 0.0, {}, {}
         for row in rows:
             hit = sum(_minion_hit_taken(defence, kind, raw * boss_hits.part_factor(kind, origin))
                       for kind, (raw, origin) in row["hit"].items())
@@ -36591,6 +36732,10 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                 share = covers.get(row["id"], mean)
             kinds[what] = kinds.get(what, 0) + 1
             reach += share
+            chance = land * share / len(rows)
+            if chance > 0 and hit > 0:  # (rounded to 2% of the pool: the walk's size and cache)
+                size = 1.0 if hit >= pool else min(max(round(hit / pool * 50), 1) / 50, 0.98)
+                walk[size] = walk.get(size, 0.0) + chance
             if hit >= pool:
                 lethal += land * share
             else:
@@ -36604,7 +36749,11 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         else:
             reach_how = f"{flat:g} of uses (a row)"
         every = bosses.USE_EVERY.get(preset, bosses.USE_EVERY[bosses.DEFAULT]) * max(number(slow), 1.0)
-        rate = lethal / every + max(0.0, chip / every - max(number(regen), 0.0)) / pool
+        # (MECHB90: one minion's Life walked hit by hit, healed between; before: the one-hit kills plus the mean chip less
+        # the regeneration over its pool, which counted overkill and never let a chipped minion die to a smaller hit)
+        part = round(number(life) / pool, 3)
+        rate = life_walk_deaths(part, round(1 - part, 3), tuple(sorted((round(p, 9), d) for d, p in walk.items())),
+                                round(max(number(regen), 0.0) * every / pool, 3)) / every
         if rate > best:
             best = rate
             best_how = (f"{name}: {pool:,.0f} Life + Energy Shield; of {preset}'s {len(rows)} damaging skills, a use that "
@@ -36612,6 +36761,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                         f"evade {evade:.0%}, block {block:.0%} / {spell_block:.0%}), the rest chip "
                         f"{chip / reach if reach else 0:,.0f} a reaching use; one use every {every:.2f} s x {reach_how}: "
                         f"{rate:.3f} deaths/s"
+                        + (f" with {number(regen):,.0f} Life/s regained" if number(regen) > 0 else "")
                         + ("" if len(presets) == 1 else " (the worst case: the real preset with the most deaths)"))
     return max(best, 0.0), best_how
 

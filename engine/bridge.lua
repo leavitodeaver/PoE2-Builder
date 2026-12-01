@@ -6664,6 +6664,7 @@ function bridge.useRates(args)
 			-- main skill's minion (env.minion)
 			if env.minion and type(env.minion.output.Life) == "number" then
 				entry.minionLife = jsonNumber(env.minion.output.Life)
+				entry.minionLevel = jsonNumber(env.minion.level)  -- (MECHB90: the Skeletal Clerics' Heal, models.cleric_heal)
 				-- (MECHB82) and its Life regenerated a second (CalcDefence's LifeRegenRecovery on the minion actor), for
 				-- Minion Pact's uses per Kill (models.minion_regen / pact_uses_per_kill)
 				if type(env.minion.output.LifeRegenRecovery) == "number" then
@@ -7525,6 +7526,8 @@ end
 -- (see bridge.activeSkills: support stats the models always get)
 local modelSupportStats = {
 	["number_of_totems_allowed_is_1"] = true,
+	-- (MECHB90) Deathmarch (models.DEATHMARCH_STAT)
+	["minion_on_death_heal_nearby_minions_for_%_of_life_and_remove_ailments"] = true,
 	["support_splinter_totem_X_times"] = true,
 	-- (MECHB34) Splinter Totem's actions per stage and its per-splinter less damage / skill speed (models.splinter_factor)
 	["support_splinter_totem_splinter_after_X_actions"] = true,
