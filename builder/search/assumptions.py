@@ -7136,8 +7136,14 @@ class Assumptions:
         if lament_texts and main is not None:  # (MECHB48: The Last Lament's last bolt for Life; PoB never applies it)
             from builder.search import objective as objective_mod
 
-            fields = sorted(set(objective_mod.RECOVERY_INPUTS) | set(conditions_mod.FULL_LIFE_FIELDS)
-                            | set(models.LAMENT_STATS))
+            # (MECHB84; the manager 1 Dec, MECHC82's 6ed0834d) the PLAYER's Full Life fields: MECH97's enemy-hit
+            # conditions.FULL_LIFE_FIELDS (later in conditions.py) replaced the player list under the same name, so this
+            # reader lost LifePerSecondCost (recovery.life_flows takes the Life skill costs spend out of the recovery that
+            # pays for the sacrifice: an OVERCOUNT on Life-cost builds; ChaosInoculation and Life come in LAMENT_STATS).
+            # PLAYER_FULL_LIFE_FIELDS once 6ed0834d is in; the same tuple before it.
+            player_full = getattr(conditions_mod, "PLAYER_FULL_LIFE_FIELDS",
+                                  ("Life", "LifePerSecondCost", "ChaosInoculation", "EnergyShield"))
+            fields = sorted(set(objective_mod.RECOVERY_INPUTS) | set(player_full) | set(models.LAMENT_STATS))
             added = getattr(build, "added_stats", None)
             lament_stats = {**build.call("stats", fields=fields), **(added() if callable(added) else {})}
             lament_mods, lament_notes = models.last_bolt_sacrifice_model(
