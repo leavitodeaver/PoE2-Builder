@@ -4720,7 +4720,8 @@ class Assumptions:
                       # carriers' levelStats for their hold a press)
                       models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),
                       models.BURGEON_LEVELS: burgeon_levels(build, found),
-                      models.VOLT_WALK: volt_walk(build, found, main)}  # (GEM55: walking while using the main skill)
+                      models.VOLT_WALK: volt_walk(build, found, main),  # (GEM55: walking while using the main skill)
+                      models.PRESS_CHOICES_KEY: models.press_choices(build)}  # (GEM55: Retreat's melee presses)
         stat_mods, stat_notes = models.gem_stat_model(found, set(build.ctx.request.forbid_ledger_entries), stat_stats, main,
                                                       self.mods, build.call("getConfig")["input"], side_groups,
                                                       [e["text"] for e in source_lines],  # (GEM11: Salvo's Seal lines)

@@ -5194,7 +5194,7 @@ def gem_stat_support_stats() -> list[str]:
                                          VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT, RATHA_DODGE_STAT,
                                          BHATAIR_STAT, TRICKSTER_STAT, OLROTH_STAT, VRUUN_STAT,
                                          UHTRED_RITE_STAT, NOVA_STAT, SACRIFICE_STAT,
-                                         COMBO_DECAY_STAT})  # (gem_stat_life_loss and muster_kinds_model read these;
+                                         COMBO_DECAY_STAT, *RETREAT_STATS})  # (gem_stat_life_loss and muster_kinds_model read these;
     # GEM42: vruun_combo_share reads the Combo decay)
 
 
@@ -5342,6 +5342,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     mods, notes = mods + nova_mods, notes + nova_notes
     volt_mods, volt_notes = volt_model(skills, stats or {}, main, texts, forbidden, groups)  # (GEM55: groups)
     mods, notes = mods + volt_mods, notes + volt_notes
+    retreat_mods, retreat_notes = retreat_model(skills, stats or {}, main, groups, config, forbidden)  # (GEM55)
+    mods, notes = mods + retreat_mods, notes + retreat_notes
     ratha_mods, ratha_notes = ratha_model(skills, stats or {}, main, texts, forbidden)
     mods, notes = mods + ratha_mods, notes + ratha_notes
     bhatair_mods, bhatair_notes = bhatair_model(skills, stats or {}, main, forbidden, groups or {})
@@ -8019,6 +8021,138 @@ def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list
     return mods, notes
 
 
+# Retreat I / II / III (GEM55, AUDIT47 A47-13: the audit's "Retreating Assault 0" was a name miss; 14 of NINJA1's 305 saved
+# builds carry one, 3 on the main skill: Twister x2, Glacial Lance). sup_dex.lua SupportRetreatPlayer / Two / Three:
+# "Supported Skills deal more damage with Projectiles if you have struck with a Melee Hit in the last eight seconds (III:
+# two seconds), but cannot themselves deal Melee Damage": support_retreating_assault_projectile_damage_+%_final_if_melee_
+# hit_in_past_8_seconds 20 / 25 (..._past_2_seconds 30), support_retreating_assault_melee_damage_+%_final -100. PoB maps
+# the Projectile line under Condition HitMeleeRecently, set only by its "Have you Melee Hit Recently?" box
+# (conditionHitMeleeRecently), which conditions.py ticks for a Melee main skill only: a Projectile main skill (Twister,
+# Glacial Lance) with a melee skill beside it read 0 (an UNDERCOUNT), and the box's Recently (4 s) is neither window.
+# Here, only while that box is off: the share of the fight with a Melee Hit in the last W s from the build's own melee
+# skills (Skill.melee, not a Retreat carrier: those deal no Melee Damage): each side melee group's uses (conditions.
+# skill_use_rate: its cooldown, duration or the search's chosen press rate, else 0; a triggered one at its trigger rate)
+# x its hit chance; share = 1 - e^(-h W) (hits taken as evenly random: the lower reading, as MECH106's pursuit_model, the
+# mirror support, and COV35's projectile_hit_recently_model; pressed / cooldown hits taken as regular a row). A
+# player who sockets Retreat lands a melee hit on purpose (CLAUDE.md's rate rule): on a MAIN carrier the model also weighs
+# pressing the quickest side melee skill once every W s (its use time off the main skill, a DPS less with its hit cut),
+# chosen where it pays; play rows "without it / with it". Given as "1% more Projectile Damage" x value x share on the
+# carrier (PoB's own Projectile flag).
+# Caveats checked (by meaning: game Stats ids (26650308) with melee and recently / past_N_seconds: the two Retreat stats;
+# Pursuit's mirror stats (pursuit_model's); the have_hit_with_melee_attack_(recently / in_past_8 / 2_seconds) trackers;
+# item / tree lines projectile_damage_+%_ / projectiles_fork_chance_%_if_youve_dealt_melee_hit_recently and
+# armour_+%_if_hit_enemy_with_melee_attack_recently, which PoB reads under the same box (not this model's: said for
+# their lanes); KeywordPopups Melee, Strike): melee hitters (every group's Melee type, main and side), their rates
+# (cooldowns, durations, the search's presses, triggers), hit chance (the row's HitChance), the box (a Melee main: PoB
+# counts it in full). GAPS (labelled): a Melee Hit from a minion or totem isn't "you" (not counted); Thorns / retaliation
+# melee hits (UNVERIFIED whether they count: not read).
+RETREAT_STATS = {"support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_8_seconds": 8.0,
+                 "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds": 2.0}
+RETREAT_ENTRY = "model-gem55-retreat-melee-hit-window"
+RETREAT_LABEL = "Retreat: more Projectile Damage after a Melee Hit"
+PRESS_CHOICES_KEY = "_press_choices"  # (GEM55) models.press_choices(build), handed in by Assumptions' gem_stat call
+
+
+def _retreat(skill: Skill) -> tuple[float, float]:
+    """(more %, window seconds) of the skill's Retreat support, or (0, 0)."""
+    for stat, window in RETREAT_STATS.items():
+        if number(skill.support_stats.get(stat)) > 0:
+            return number(skill.support_stats.get(stat)), window
+    return 0.0, 0.0
+
+
+def retreat_groups(skills: list[Skill]) -> set[int]:
+    """(GEM55) The groups retreat_model reads: its carriers' and every melee skill's, when a carrier exists."""
+    if not any(_retreat(s)[0] > 0 for s in skills):
+        return set()
+    return {s.group for s in skills if s.group is not None and (s.melee or _retreat(s)[0] > 0)}
+
+
+def retreat_model(skills: list[Skill], stats: dict, main: Skill | None, groups: dict | None = None,
+                  config: dict | None = None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """Retreat's Projectile line at the share of the fight with a Melee Hit in its window (comment above)."""
+    if RETREAT_ENTRY in forbidden or main is None:
+        return [], []
+    from builder.search.conditions import skill_use_rate
+
+    carriers = [s for s in skills if _retreat(s)[0] > 0 and s.group is not None]
+    if not carriers:
+        return [], []
+    groups, notes, mods = groups or {}, [], []
+    if (config or {}).get("conditionHitMeleeRecently"):
+        return [], [{"label": RETREAT_LABEL, "value": "as PoB", "confidence": "MEDIUM", "entry": RETREAT_ENTRY,
+                     "basis": "PoB's \"Melee Hit Recently\" box is on (a Melee main skill): PoB counts Retreat in full"}]
+    choices = stats.get(PRESS_CHOICES_KEY) or {}
+    hitters, random_hits, parts = 0.0, 0.0, []
+    quickest = None  # (the side melee skill with the shortest use time: the one pressed on purpose)
+    for s in skills:
+        if not s.melee or s.group is None or _retreat(s)[0] > 0 or (s.group == main.group and s.name == main.name):
+            continue
+        row = groups.get(s.group)
+        if row is None:
+            continue
+        if row.get("triggered"):
+            uses, why = number(row.get("speed")), "its trigger rate"
+        else:
+            uses, why, _low = skill_use_rate(row, choices)
+            speed = number(row.get("speed"))
+            if speed > 0 and (quickest is None or 1 / speed < quickest[1]):
+                quickest = (s.name, 1 / speed)
+        hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+        if uses * hit > 0:
+            if row.get("triggered"):
+                random_hits += uses * hit
+            else:
+                hitters += uses * hit
+            parts.append(f"{s.name} {uses * hit:.2f} hits/s ({why})")
+    done: set[str] = set()
+    for s in carriers:
+        if s.name in done:
+            continue
+        done.add(s.name)
+        if any(c.name == s.name and c.group is not None and _retreat(c)[0] <= 0 for c in skills):
+            notes.append({"label": RETREAT_LABEL, "value": 0, "confidence": "theory", "entry": RETREAT_ENTRY,
+                          "basis": (f"{s.name} has Retreat in one group and not in another: a line on {s.name} would "
+                                    "credit both copies, so it isn't counted (an undercount, said)")})
+            continue
+        more, window = _retreat(s)
+        is_main = s.group == main.group and s.name == main.name
+        share = 1 - math.exp(-(hitters + random_hits) * window)
+        regular = 1 - (1 - min(1.0, hitters * window)) * math.exp(-random_hits * window)
+        pressed = None
+        if is_main and quickest is not None:  # (pressing the quickest melee skill once every window, on purpose)
+            kept = max(0.0, 1 - quickest[1] / window)
+            if kept * (1 + more / 100) > 1 + more * share / 100 + 1e-9:
+                pressed = (quickest[0], kept)
+        got = 1.0 if pressed else share
+        side = "" if is_main else full_dps_said(groups.get(s.group))
+        notes.append({
+            "label": RETREAT_LABEL,
+            "value": f"{more * got:.3g}% more Projectile Damage" + ("" if is_main else f" ({s.name}, a side skill)")
+                     + (f", {pressed[0]} pressed every {window:g} s" if pressed else ""),
+            "confidence": "LOW", "entry": RETREAT_ENTRY,
+            "basis": (f"{s.name}'s Retreat ({more:g}% more Projectile Damage after a Melee Hit in the last {window:g} s; "
+                      "PoB's box is off: 0 there): "
+                      + (f"melee hits {hitters + random_hits:.2f}/s ({'; '.join(parts)}), up {share:.0%} of the fight "
+                         f"(hits taken as evenly random, the lower reading; pressed or cooldown uses as regular, a row: "
+                         f"{regular:.0%})" if parts else
+                         "no melee skill of the build's lands a hit at a known "
+                         "rate (no cooldown, duration, chosen press or trigger): 0")
+                      + (f"; pressing {pressed[0]} once every {window:g} s on purpose ({quickest[1]:.2f} s a press, "
+                         f"{1 - pressed[1]:.0%} of {main.name}'s time) keeps it up: chosen, it pays" if pressed else "")
+                      + "; a minion's or totem's melee hit not counted" + side),
+            "play": (f"Land a melee hit at least every {window:g} s to keep Retreat's {more:g}% on {s.name}"
+                     + (f" (press {quickest[0]} once every {window:g} s)" if quickest else " (the build has no melee "
+                        "skill to press)")
+                     + f". Without it: {more * share:.3g}%; with it: {more:g}%"
+                     + (f" at x{1 - quickest[1] / window:.3f} of {main.name}'s time" if is_main and quickest else "")
+                     + ".")})
+        if more * got > 0:
+            mods.append(line("1% more Projectile Damage", more * got, skill=s.name))
+        if pressed:
+            mods.append(with_hit_cut(raw_mod("DPS", "MORE", 100 * (pressed[1] - 1), s.name), pressed[1]))
+    return mods, notes
+
 
 # Ratha's Assault's bolts on Dodge (GEM11; PATCH_CHECK H1-10). Ratha's Assault (sup_dex.lua SupportCombatReloadPlayer;
 # gem_stat_descriptions.csd): "Supported [Crossbow] [Ammunition] Skills cannot reload" (active_skill_cannot_manually_
@@ -9428,7 +9562,7 @@ def gem_stat_side_groups(skills: list[Skill], main: Skill | None, any_attack: bo
     # (GEM12: Vruun's Aftermath's Warcries and crystal makers, Uhtred's Rite's skills: their use rates)
     found.update(g for g in vruun_aftermath_groups(skills) | uhtred_rite_groups(skills) | frost_bomb_groups(skills)
                  | overgrow_groups(skills, main) | trickster_groups(skills) | bhatair_groups(skills)
-                 | rising_tempest_groups(skills) | burgeon_groups(skills) | volt_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
+                 | rising_tempest_groups(skills) | burgeon_groups(skills) | volt_groups(skills) | retreat_groups(skills) | {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
                  if main is None or g != main.group)  # (GEM13: Frost Bomb's casts, frost_bomb_exposure_model; GEM15:
     # Thunderstorm's casts and duration, overgrown_model)
     for skill in skills:  # (a side skill whose support makes you lose Life per use: gem_stat_life_loss reads its rate)

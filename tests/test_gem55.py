@@ -167,3 +167,55 @@ def test_a_full_charge_skill_isnt_cut_at_the_next_move_and_says_so():
     assert burgeon(mods, "Plasma Blast") == [40.0]
     assert "released after 8.15 s" in notes[0]["basis"] and "possible OVERCOUNT of its rate" in notes[0]["basis"]
 
+
+# Retreat (A47-13): its Projectile line at the share of the fight with a Melee Hit in its window
+R8 = "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_8_seconds"
+R2 = "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds"
+TWISTER = Skill("Twister", 1, attack=True, support_stats={R8: 20})
+WHIRL = Skill("Whirling Assault", 2, attack=True, melee=True)
+ROWS = {2: {"index": 2, "name": "Whirling Assault", "speed": 2.0}}
+
+
+def projectile(mods, name):
+    return [m["scale"] for m in mods if m.get("line") == "1% more Projectile Damage" and m.get("skill") == name]
+
+
+def test_retreat_reads_the_searchs_melee_presses_as_random_hits_the_lower_reading():
+    import math
+    stats = {"Speed": 3.0, models.PRESS_CHOICES_KEY: {"Whirling Assault": 0.2}}  # (a press every 5 s < 8 s)
+    mods, notes = models.retreat_model([TWISTER, WHIRL], stats, TWISTER, ROWS, {})
+    share = 1 - math.exp(-0.2 * 8)  # (as MECH106's pursuit_model; regular presses would hold it 100%: a row)
+    assert projectile(mods, "Twister") == [pytest.approx(20 * share, abs=1e-3)]
+    assert not [m for m in mods if m.get("name") == "DPS"]  # (pressing more on purpose: x0.938 x 1.2 < 1 + 0.16)
+    assert "up 80%" in notes[0]["basis"] and "a row: 100%" in notes[0]["basis"]
+
+
+def test_retreat_on_a_main_presses_a_melee_skill_on_purpose_when_it_pays():
+    mods, notes = models.retreat_model([TWISTER, WHIRL], {"Speed": 3.0}, TWISTER, ROWS, {})
+    less = [m for m in mods if m.get("name") == "DPS"]
+    assert projectile(mods, "Twister") == [20.0] and less[0]["value"] == pytest.approx(-6.25) and less[0]["hit_cut"] < 1
+    assert "pressed every 8 s" in notes[0]["value"] and "Without it: 0%" in notes[0]["play"]
+    # Retreat III's 2 s window: a press every 2 s costs 25% of the main's time for 30%: x0.975, not taken
+    three = Skill("Twister", 1, attack=True, support_stats={R2: 30})
+    mods, notes = models.retreat_model([three, WHIRL], {"Speed": 3.0}, three, ROWS, {})
+    assert mods == [] and "0%" in notes[0]["value"]
+
+
+def test_retreat_leaves_a_melee_main_to_pobs_box_and_skips_without_carriers():
+    mods, notes = models.retreat_model([TWISTER, WHIRL], {"Speed": 3.0}, TWISTER, ROWS, {"conditionHitMeleeRecently": True})
+    assert mods == [] and notes[0]["value"] == "as PoB"
+    assert models.retreat_model([WHIRL], {"Speed": 3.0}, WHIRL, ROWS, {}) == ([], [])
+    assert models.retreat_groups([TWISTER, WHIRL]) == {1, 2} and models.retreat_groups([WHIRL]) == set()
+
+
+def test_retreat_on_a_side_skill_counts_its_share_but_presses_nothing_for_it():
+    main = Skill("Spark", 1, spell=True)
+    side = Skill("Twister", 3, attack=True, support_stats={R8: 20})
+    rows = {**ROWS, 3: {"index": 3, "name": "Twister", "speed": 1.0, models.IN_FULL_DPS: True}}
+    mods, notes = models.retreat_model([main, side, WHIRL], {"Speed": 2.0}, main, rows, {})
+    assert mods == [] and "a side skill" in notes[0]["value"] and "is in the build's Full DPS" in notes[0]["basis"]
+
+
+def test_the_bridge_is_asked_for_retreats_stats():
+    # (a model reads Skill.support_stats only for the stats gem_stat_support_stats asks the bridge to sum)
+    assert set(models.RETREAT_STATS) <= set(models.gem_stat_support_stats())

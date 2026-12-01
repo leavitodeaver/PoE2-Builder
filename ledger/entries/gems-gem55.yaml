@@ -1,0 +1,24 @@
+# GEM55 (1 Dec 2026): gem stats a GEM55 model now reads (AUDIT47 A47-13).
+
+- id: model-gem55-retreat-melee-hit-window
+  title: "Retreat I / II / III: more Projectile Damage after a Melee Hit in the last 8 s (III: 2 s), from the build's own melee hits (models.retreat_model)"
+  kind: model
+  model: retreat
+  stats: ["support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_8_seconds",
+          "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds"]
+  skill: [Retreat I, Retreat II, Retreat III]
+  confidence: LOW
+  notes: >-
+    GEM55 (AUDIT47 A47-13 listed "Retreating Assault 0" by name; the gems are Retreat I / II / III: 14 of NINJA1's 305
+    saved builds carry one, 3 on the main skill). PoB maps the Projectile line under Condition HitMeleeRecently, set
+    only by its config box, which conditions.py ticks for a Melee main skill only: a Projectile main skill with a melee
+    skill beside it read 0. While that box is off, the model counts the share of the fight with a Melee Hit in the
+    window from the build's own side melee skills (their cooldowns, durations, the search's chosen presses, triggers;
+    x hit chance; 1 - e^(-h W)), and on a main carrier weighs pressing the quickest melee skill once a window on
+    purpose (its time off the main skill), as "1% more Projectile Damage" x value x share on the carrier.
+  sources: ["builder/search/models.py (retreat_model)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua (SupportRetreatPlayer / Two / Three)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua (conditionHitMeleeRecently)",
+            "https://poe2db.tw/us/Retreat_I"]
+  test_in_game: "Whether a minion's or a Thorns melee hit counts as 'you have struck with a Melee Hit'."
+  status: proposed
