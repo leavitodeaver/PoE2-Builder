@@ -76,11 +76,80 @@ DIAMOND_JEWEL = os.environ.get("POE2_SEARCH_TIMELOST_DIAMOND", "0") == "1"
 # (UNVERIFIED in game for a Diamond: a research question in the JEWEL10 report). Behind POE2_SEARCH_PLAIN_DIAMOND, OFF until gated.
 DIAMOND = "Diamond"
 PLAIN_DIAMOND = os.environ.get("POE2_SEARCH_PLAIN_DIAMOND", "0") == "1"
+# (JEWEL12; the manager's 1 Dec 17:16, "union-first") The Diamond's pool covers the three colours' pools, so with it on build_rare
+# scored the same jewel text (but for its base line) up to four times. Inside ONE build_rare call that tries the Diamond, PoB's plain
+# what-if of a rare on a plain base is kept by (slot, the text without its base line, the case's other fields) and read again on the
+# other plain bases (SharedScores). Only PoB's plain answer is shared, never a decision: every shape, price, tie and shortlist runs as
+# before, and the models' real re-trials (Build._rescore_model_items, _rescore_close_calls) still run on the whole batch with each
+# jewel's own base, because the models DO read it ("while you have a Ruby and a Sapphire socketed in your tree"). PoB's what-if of a
+# plain jewel doesn't read the base's name (checked: every baseName / base.type / base.tags / base.subType use in PoB's Calc*.lua, the
+# jewel ones are Abyss subtype (multipliers, conditions), Time-Lost / Timeless and the sockets' own limits in ItemsTab; no ModCache
+# multiplier or condition names a colour; second source: scratch/jewel10/union_probe.py re-scores every shared answer). Work clock /
+# evaluations: a shared answer is no evaluation
+DIAMOND_UNION = os.environ.get("POE2_SEARCH_DIAMOND_UNION", "1") == "1"
 
 
 def plain_bases() -> tuple[str, ...]:
     """(JEWEL10) The plain (no radius) rare jewel bases: JEWEL_BASES, plus the Diamond when POE2_SEARCH_PLAIN_DIAMOND is on."""
     return JEWEL_BASES + ((DIAMOND,) if PLAIN_DIAMOND else ())
+
+
+class SharedScores:
+    """(JEWEL12, DIAMOND_UNION) While held, `build`'s plain item what-ifs of rares on a plain jewel base are shared between the plain
+    bases. A model re-trial inside (equip, models applied again, the old item and models back) can leave the models a hair away from
+    where they were, so answers are kept by the state PoB's what-if reads (state()) and read again in the same state alone."""
+
+    def __init__(self, build: Build) -> None:
+        self.build = build
+        self.kept: dict[tuple, dict[tuple, tuple[float, dict]]] = {}  # state -> key -> (score, stats)
+        self.marks: tuple | None = None
+        self.now: tuple = ()
+        self.shared = 0  # what-ifs answered without PoB
+
+    def state(self) -> tuple:
+        """What a plain what-if's answer depends on inside one build_rare call: the models' mods and stat sets as applied, PoB's own
+        result for the build as it stands, the stats added to every result and the objective's numbers. (The equipped items, gems
+        and tree don't change inside the call but for a re-trial's own item, put back.)"""
+        marks = (self.build.commits, self.build.rescored)
+        if marks != self.marks:
+            build, models = self.build, getattr(self.build.reassume, "__self__", None)
+            plain = (bool, int, float, str, dict, list, tuple, set, type(None))
+            self.now = tuple(repr(x) for x in (
+                getattr(models, "mods", None), getattr(models, "stat_sets", None), getattr(models, "extra_groups", None),
+                sorted(build.call("stats", fields=build.objective.fields).items(), key=lambda kv: kv[0]), build.added_stats(),
+                sorted((k, v) for k, v in vars(build.objective).items() if isinstance(v, plain) and k != "_fields")))
+            self.marks = marks
+        return self.now
+
+    @staticmethod
+    def key(case: dict) -> tuple | None:
+        """(slot, the text without its base line, other fields); None for anything but a rare on a plain jewel base."""
+        lines = (case.get("raw") or "").split("\n")
+        if len(lines) < 3 or lines[0] != "Rarity: Rare" or lines[2] not in JEWEL_BASES + (DIAMOND,):
+            return None
+        rest = repr(sorted((k, v) for k, v in case.items() if k not in ("slot", "raw")))
+        return case.get("slot"), "\n".join(lines[:2] + lines[3:]), rest
+
+    def deltas(self, method: str, cases: list[dict], *args, **kwargs) -> list[tuple[float, dict]]:
+        keys = [self.key(case) if method == "itemDeltas" and not args and not kwargs else None for case in cases]
+        kept = self.kept.setdefault(self.state(), {}) if any(keys) else {}
+        need = [i for i, key in enumerate(keys) if key is None or key not in kept]
+        found = dict(zip(need, self.plain(method, [cases[i] for i in need], *args, **kwargs))) if need else {}
+        if not need:
+            self.build.tick()
+        self.shared += len(cases) - len(need)
+        for i in need:
+            if keys[i] is not None:
+                kept[keys[i]] = found[i]
+        return [found[i] if i in found else (kept[key][0], dict(kept[key][1])) for i, key in enumerate(keys)]
+
+    def __enter__(self) -> "SharedScores":
+        self.plain = self.build._deltas
+        self.build._deltas = self.deltas
+        return self
+
+    def __exit__(self, *_) -> None:
+        del self.build._deltas  # (the instance's own: the class's method again)
 
 
 def radius_rare_bases() -> tuple[str, ...]:
@@ -562,10 +631,17 @@ class Jewels:
         """The best rare jewel for this socket within its budget, on one of `bases`. With `required`,
         it starts from the best affix that passes it (a condition's source, builder/search/sources.py),
         with the plain two-and-two shape."""
+        bases = plain_bases() + radius_rare_bases() if bases is None else bases
+        if DIAMOND_UNION and PLAIN_DIAMOND and DIAMOND in bases and "_deltas" not in vars(self.build):
+            with SharedScores(self.build):  # (JEWEL12: the same jewel, its scores read once for the plain bases)
+                return self._build_rare(slot, deadline, required, bases)
+        return self._build_rare(slot, deadline, required, bases)
+
+    def _build_rare(self, slot: str, deadline: float, required: Callable[[Affix], bool] | None,
+                    bases: tuple[str, ...]) -> ItemOption | None:
         left = self.gear.left_for(slot)
         level = self.pools.item_level
         best: tuple[float, ItemOption] | None = None
-        bases = plain_bases() + radius_rare_bases() if bases is None else bases
         for base_name in bases:
             base = self.ctx.bases_by_name.get(base_name)
             pool = self.pools.pool(base_name) if base else []

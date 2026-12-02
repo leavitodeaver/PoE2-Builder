@@ -236,3 +236,119 @@ def test_a_diamond_rolls_from_all_three_colours_and_is_built_whole(diamond_searc
     effect = sum(1 for line in rare.affixes if "increased Effect of" in line)
     assert len(rare.affixes) - effect >= 4  # (whole: 4 standard mods, plus the effect line when the craft won)
     assert rare.craft_route and "R43-6" in rare.craft_route[0]
+
+
+# (JEWEL12; the manager 1 Dec 17:16) union-first: the plain bases share PoB's plain what-ifs inside one build_rare call
+
+class FakeSharedBuild:
+    def __init__(self) -> None:
+        self.commits = self.rescored = self.ticks = 0
+        self.mods: list = []
+        self.asked: list = []
+        self.objective = type("O", (), {"fields": ["FullDPS"], "factor": 1.0})()
+        self.reassume = type("A", (), {"apply": lambda models: None})().apply
+        self.reassume.__self__.mods = self.mods
+
+    def call(self, method, **kwargs):
+        return {"FullDPS": 5.0}
+
+    def added_stats(self) -> dict:
+        return {}
+
+    def tick(self) -> None:
+        self.ticks += 1
+
+    def _deltas(self, method, cases, *args, **kwargs):
+        self.asked.append([c["raw"].split("\n")[2] for c in cases])
+        return [(float(len(c["raw"].split("\n")[3:])), {"n": i}) for i, c in enumerate(cases)]
+
+
+def raw(base: str, *lines: str, rarity: str = "Rare") -> str:
+    return "\n".join([f"Rarity: {rarity}", "Optimizer Jewel", base, "Item Level: 82", "Implicits: 0", *lines])
+
+
+def case(base: str, *lines: str, slot: str = "Jewel 1", **extra) -> dict:
+    return {"slot": slot, "raw": raw(base, *lines), **extra}
+
+
+def test_the_plain_bases_share_a_text_and_nothing_else_is_shared():
+    build = FakeSharedBuild()
+    with module.SharedScores(build) as memo:
+        first = build._deltas("itemDeltas", [case("Ruby", "a"), case("Sapphire", "a", "b")])
+        again = build._deltas("itemDeltas", [case("Diamond", "a"), case("Diamond", "a", "b"), case("Diamond", "c")])
+        assert [s for s, _ in again[:2]] == [s for s, _ in first] and memo.shared == 2
+        assert build.asked == [["Ruby", "Sapphire"], ["Diamond"]]
+        again[0][1]["n"] = 99  # (a copy: the next reader sees PoB's answer)
+        assert build._deltas("itemDeltas", [case("Emerald", "a")])[0][1] == {"n": 0}
+        assert build.ticks == 1  # (a batch answered whole still checks the clock)
+        asked = len(build.asked)
+        for other in (case("Diamond", "a", slot="Jewel 2"), case("Diamond", "a", extra={"x": 1}), case("Time-Lost Diamond", "a"),
+                      {"slot": "Jewel 1", "raw": raw("Diamond", "a", rarity="Magic")}):
+            build._deltas("itemDeltas", [other])
+        assert len(build.asked) == asked + 4
+        build._deltas("nodeDeltas", [case("Diamond", "a")])
+        build._deltas("itemDeltas", [case("Diamond", "a")], fill_from_base=True)
+        assert len(build.asked) == asked + 6  # (another what-if, or another way of asking: never shared)
+    assert "_deltas" not in vars(build)
+
+
+def test_a_moved_model_state_is_never_answered_from_another_and_a_state_found_again_is():
+    build = FakeSharedBuild()
+    with module.SharedScores(build) as memo:
+        build._deltas("itemDeltas", [case("Ruby", "a")])
+        build.rescored += 3  # (a re-trial that left the models where they were)
+        build._deltas("itemDeltas", [case("Diamond", "a")])
+        assert memo.shared == 1
+        build.mods.append("moved")
+        build.commits += 1
+        build._deltas("itemDeltas", [case("Diamond", "a")])
+        assert memo.shared == 1 and len(memo.kept) == 2
+        build.mods.pop()
+        build.commits += 1
+        build._deltas("itemDeltas", [case("Emerald", "a")])
+        assert memo.shared == 2
+        build.objective.factor = 0.5  # (the objective's own numbers are part of the state)
+        build.commits += 1
+        build._deltas("itemDeltas", [case("Emerald", "a")])
+        assert memo.shared == 2
+
+
+def test_sharing_acts_with_the_plain_diamond_alone(monkeypatch):
+    jewels = module.Jewels.__new__(module.Jewels)
+    jewels.build = FakeSharedBuild()
+    seen: list = []
+    jewels._build_rare = lambda slot, deadline, required, bases: seen.append("_deltas" in vars(jewels.build))
+    for diamond, union, bases in ((False, True, None), (True, True, ("Ruby",)), (True, False, None), (True, True, None)):
+        monkeypatch.setattr(module, "PLAIN_DIAMOND", diamond)
+        monkeypatch.setattr(module, "DIAMOND_UNION", union)
+        jewels.build_rare("Jewel 1", 0.0, bases=bases)
+    assert seen == [False, False, False, True]
+
+
+def test_the_shared_scores_make_the_same_jewel_with_the_same_numbers(diamond_search, monkeypatch):
+    from builder import clock
+
+    jewels, build = diamond_search.jewels, diamond_search.build
+    monkeypatch.setattr(module, "PLAIN_DIAMOND", True)
+    slot = jewels.slot(jewels.sockets()[0])
+    whole = type(build).item_deltas
+    made = {}
+    for union in (False, True):
+        monkeypatch.setattr(module, "DIAMOND_UNION", union)
+        for _ in range(4):
+            build.reassume()
+        jewels._ranked = {}
+        trace: list = []
+
+        def item_deltas(cases):
+            found = whole(build, cases)
+            trace.extend((c["raw"], s) for c, (s, _) in zip(cases, found))
+            return found
+
+        monkeypatch.setattr(build, "item_deltas", item_deltas, raising=False)
+        before = build.evals
+        option = jewels.build_rare(slot, clock.now() + 600)
+        made[union] = (option, trace, build.evals - before)
+    assert made[True][:2] == made[False][:2]  # (the jewel, its price and route, and every what-if's score)
+    print("PROBE union", made[False][2], made[True][2])
+    assert made[True][2] < 0.8 * made[False][2]
