@@ -24,9 +24,9 @@ def test_kaoms_row_is_the_fissures_reaching_the_boss_not_the_limit():
     _, plain = models.shield_wall_model(sw, "Shield Wall", WALL, 1.0, 0.5, 0.0, 100.0, "slams")
     _, kaom = models.shield_wall_model(sw, "Shield Wall", WALL, 1.0, 0.5, 0.0, 100.0, "slams", fissures=3)
     assert kaom[0]["value"] == plain[0]["value"]  # (the headline unchanged: one hit a wall at PoB's x0.8)
-    assert "UNVERIFIED" in kaom[0]["basis"] and "Upper bound if all 4" in kaom[0]["basis"] and "x4.00," in kaom[0]["basis"]
+    assert "R82-10" in kaom[0]["basis"] and "LOW note" in kaom[0]["basis"] and "would be x4.00" in kaom[0]["basis"]
     _, raised = models.shield_wall_model(sw, "Shield Wall", WALL, 1.0, 0.5, 0.0, 100.0, "slams", fissures=3, limit=3)
-    assert "x4.00," in raised[0]["basis"]  # (the same bound at any Limit)
+    assert "would be x4.00" in raised[0]["basis"]  # (the same note at any Limit; GEM60: R82-10 made it a LOW note)
 
 
 def test_walking_calamity_buff_counts_own_bear_hits_at_its_uptime():

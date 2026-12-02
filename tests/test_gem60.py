@@ -1,0 +1,66 @@
+"""GEM60: held notes from GEM59. R82-5 (RESEARCH82, HIGH): Controlled Hazard, Delayed Reaction and Rearm can't support Grim
+Pillars (they allow only ActiveSkillType Hazard, which grim_pillars lacks and no support adds), so the search never offers
+them there; R82-10's Kaom's Madness note is covered in test_gem37 / test_gem38."""
+
+from __future__ import annotations
+
+import faulthandler
+
+import pytest
+
+HAZARD_SUPPORTS = {"Controlled Hazard", "Delayed Reaction", "Rearm I", "Rearm II"}
+
+
+@pytest.fixture(scope="module")
+def engine():
+    from builder import ROOT
+    from builder.pob import codes
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
+    pob = PobEngine()
+    code = (ROOT / "benchmarks" / "reference" / "2b75c.txt").read_text(encoding="utf-8").strip()
+    pob.call("loadXml", xml=codes.decode(code))
+    yield pob
+    if enabled:
+        faulthandler.enable()
+
+
+def _candidates(engine, text: str, name: str) -> set[str]:
+    engine.call("addSkillGroup", text=text)
+    group = next(g for g in reversed(engine.call("groups")["groups"]) if any(x["name"] == name for x in g["gems"]))
+    return set(engine.call("supportCandidates", group=group["index"])["names"])
+
+
+def test_no_hazard_support_is_offered_to_grim_pillars(engine):
+    """R82-5: the search's support shortlist is PoB's supportCandidates (calcLib.canGrantedEffectSupportActiveSkill over
+    the group's skills; gems.Gems.candidates), and the bridge's earlyHazard reads only supports PoB applied. Grim Pillars
+    (GrimPillarsPlayer: no Hazard type) gets none of the three; Spearfield (a Hazard) does, so the check can fail."""
+    pillars = _candidates(engine, "Grim Pillars 20/0 1", "Grim Pillars")
+    assert pillars and not (pillars & HAZARD_SUPPORTS)
+    assert HAZARD_SUPPORTS & _candidates(engine, "Spearfield 20/0 1", "Spearfield") == HAZARD_SUPPORTS
+
+
+def test_the_fold_never_merges_two_different_items_copies():
+    """R83-4 (RESEARCH83, MEDIUM): two DIFFERENT items each granting a skill give two skills with their own supports;
+    one item's granted group plus a hand-written copy is one skill (GEM59's fold, MEDIUM-HIGH). granted_twins pairs an
+    item group only with a hand-written group, one to one, so two items' groups never fold into each other."""
+    from builder.search import assumptions
+
+    def group(index, gems, source=None, full=False):
+        return {"index": index, "fromItem": source is not None, "source": source, "fullDPS": full, "enabled": True,
+                "gems": [{"name": n, "skillId": i, "support": s, "enabled": True} for n, i, s in gems]}
+
+    bolts, support = ("Coiling Bolts", "CoilingBoltsPlayer", False), ("Chaos Mastery", "S", True)
+    ring_a, ring_b = "Item:32:Liminal Coil", "Item:40:Liminal Coil"
+    # two items' groups, no hand-written copy: two skills, nothing folded
+    assert assumptions.granted_twins([group(1, [bolts], ring_a, True), group(2, [bolts], ring_b, True)], set(), 1) == []
+    # two items and two hand-written copies: one pair each, two skills left
+    four = [group(1, [bolts], ring_a, True), group(2, [bolts], ring_b, True),
+            group(3, [bolts, support], full=True), group(4, [bolts, support], full=True)]
+    pairs = assumptions.granted_twins(four, set(), 1)
+    assert len(pairs) == 2 and {off for off, _ in pairs} == {1, 2} and {kept for _, kept in pairs} == {3, 4}
+    # one hand-written copy and two items: it folds into ONE item's group; the other item's skill stays
+    three = [group(1, [bolts], ring_a, True), group(2, [bolts], ring_b, True), group(3, [bolts, support], full=True)]
+    assert assumptions.granted_twins(three, set(), 1) == [(1, 3)]

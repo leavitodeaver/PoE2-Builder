@@ -13619,11 +13619,15 @@ def magnetic_salvo_model(main: Skill | None, scored: str | None, sets: list[dict
 # lengthens the same wall: no extra hit (R52-1, MEDIUM-HIGH). Kaom's Madness and other extra-Fissure supports
 # (base_number_of_additional_fissures; Kaom's Madness 3, 20% less damage, which PoB already applies): whether each extra
 # Fissure hits a boss is UNVERIFIED. RESEARCH54 R54-5: a use's extra Fissures most likely DON'T count against the Limit
-# (MEDIUM-LOW: forum 3938235, 4 Fissures from one use at a base Limit of 2; shield_wall.csd's Limit counts Shield Walls)
-# and probably don't each hit a boss (LOW-MEDIUM: no source shows a boss hit; 0.3.0's "only deal damage to each enemy
-# once"; Maxroll drops both supports for single target). So the headline stays one hit a wall at Kaom's x0.8, the Limit
-# counts separate uses only, and the row is an upper bound: every one of a use's (1 + extra) Fissures reaching the boss
-# and hitting it once (Kaom's Madness: x4 the headline, x3.2 of a wall without it; how many reach it is unmeasured; LOW).
+# (MEDIUM-LOW: forum 3938235, 4 Fissures from one use at a base Limit of 2; shield_wall.csd's Limit counts Shield Walls).
+# RESEARCH82 R82-10 (MEDIUM-HIGH, up from R54-5's LOW-MEDIUM): a use's walls hit each enemy ONCE, however many Fissures
+# (a player's test, GGG forum 3902083 post 2, 0.4: "no they don't overlap ... I was even doing a bit less with Kaom's
+# Madness because of the 20% less damage"; 0.3.0 "each enemy once"; Maxroll's 0.5.5 Titan FAQ drops Ahn's / Kaom's for
+# single target). So the headline is ONE hit a wall at Kaom's x0.8 damage, x0.8 skill speed and x0.7 area (all three
+# PoB applies: sup_str.lua's statMap for support_additional_fissures_damage_+%_final / _skill_speed_+%_final /
+# support_upheaval_area_of_effect_+%_final), the Limit counts separate uses only, and GEM38's x4 (x3.2 of a wall without
+# Kaom's) upper-bound row is now a one-line LOW note: a tester contradicts it. Scope: Shield Wall (with Ahn's Citadel)
+# only; Kaom's on real fissure skills (Earthquake, ...) is another question, not settled here.
 # The Limit and duration are the build's (GEM38): shield_wall carries the game's Limit skill type, and patch 0.4.0 "Fixed
 # the following skills having modifiable Limits ... Frozen Locus, Earthquake, Earthshatter, Shield Wall. These skills can
 # also now be supported by Overabundance" (checked: Stats ids holding "limit" over GrantedEffectStatSets and Mods:
@@ -13666,7 +13670,7 @@ def shield_wall_model(main: Skill | None, scored: str | None, sets: list[dict], 
                       seconds: float = SHIELD_WALL_SECONDS) -> tuple[list[dict], list[dict]]:
     """Shield Wall's explosions at the rate it's shattered (see above): `own_breaks` the build's Slam / Warcry / Shield
     Charge uses a second, `boss_breaks` the boss's damaging uses a second, `more` the gem's "when slammed" %,
-    `fissures` its supports' base_number_of_additional_fissures (Kaom's Madness: a row only), `limit` and `seconds` the
+    `fissures` its supports' base_number_of_additional_fissures (Kaom's Madness: a LOW note only), `limit` and `seconds` the
     build's walls allowed and wall duration (GEM38)."""
     if main is None or main.name != SHIELD_WALL or SHIELD_WALL_ENTRY in forbidden or scored != SHIELD_WALL:
         return [], []
@@ -13683,7 +13687,7 @@ def shield_wall_model(main: Skill | None, scored: str | None, sets: list[dict], 
     factor = max(rate * per / speed, AILMENT_FLOOR)
     row = locus_explosions(cast, own_breaks, seconds)  # (the row: no boss breaks)
     row_dps = row * (1.0 + more / 100.0) * shield_wall_hits(cast, own_breaks, limit, seconds) * dps[scored] / speed
-    fissure_per = mine * (1.0 + more / 100.0) * walls * (1.0 + fissures) + (1.0 - mine)  # (the upper-bound row, R54-5)
+    fissure_per = mine * (1.0 + more / 100.0) * walls * (1.0 + fissures) + (1.0 - mine)  # (R82-10: a LOW note only)
     hits = max(rate * (mine * walls + 1.0 - mine) / speed, AILMENT_FLOOR)  # (walls hitting a second over casts)
     mods = ([with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), hits)]
             if abs(factor - 1) > 1e-9 else [])
@@ -13701,10 +13705,9 @@ def shield_wall_model(main: Skill | None, scored: str | None, sets: list[dict], 
                   + ("; nothing breaks it: held at 1%" if rate <= 0 else "")
                   + f". The row, no boss breaks: {row:.2f} a second, {row_dps:,.0f} DPS. One hit a wall on the boss "
                   "however many segments reach it (0.3.0: 'this can only deal damage to each enemy once'; HIGH)"
-                  + (f". With {fissures:g} extra Fissure(s) (Kaom's Madness): they most likely don't count against the "
-                     "Limit and probably don't each hit a boss (R54-5, LOW-MEDIUM), so they add nothing here. Upper "
-                     f"bound if all {1 + fissures:g} of a use's Fissures reached the boss and each hit it once "
-                     f"(UNVERIFIED, LOW): x{fissure_per / per:.2f}, {rate * fissure_per * blast:,.0f} DPS"
+                  + (f". With {fissures:g} extra Fissure(s) (Kaom's Madness): still one hit a use on the boss, at "
+                     "its x0.8 (a player's test: 'they don't overlap', R82-10, MEDIUM-HIGH). LOW note, no test supports "
+                     f"it: each of the {1 + fissures:g} Fissures hitting would be x{fissure_per / per:.2f}"
                      if fissures > 0 else "")),
         "play": (f"Raise Shield Wall between you and the boss and shatter it with a Slam, a Warcry or Shield Charge for "
                  f"{more:g}% more damage, every wall at once; a boss swing through it first breaks it without the more. "

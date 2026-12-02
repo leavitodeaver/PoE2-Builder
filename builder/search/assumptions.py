@@ -2043,8 +2043,12 @@ def untriggered_presses(call, rates: list[dict], actives: list[int], indices: li
 # Coiling_Bolts "From: Twisted Wand"; the fold asks it per skill: Context.gems holds no socketable gem of that effect id).
 # Where either copy is the MAIN or in Full DPS, the two were counted as two skills (28bf2e8c50: both ticked) or the bare
 # one scored without its supports (3cb54e4d01, ac92f108e8, b1330376d3: the saved main is the bare copy). One written group
-# takes one item group; a second item granting the skill keeps its own (two sources, two granted skills: UNVERIFIED in game
-# whether they share). Pairs with the bare copy neither main nor in Full DPS are left alone (a GAP: model readers see both).
+# takes one item group; a second item granting the skill keeps its own: an item group is only ever paired with a
+# hand-written group, never with another item's group (RESEARCH83 R83-4: the fold is right, MEDIUM-HIGH: one item = one
+# skill, even shown twice (forum 3860781: changing one line's supports changed both); two DIFFERENT items = two skills with
+# their own supports, MEDIUM: 0.3.0 "Skills not granted by gems ... do not count towards this limit"; a weapon's only while
+# its weapon set is out, 0.5.5; test_gem60). Pairs with the bare copy neither main nor in Full DPS are left alone (a GAP:
+# model readers see both).
 FOLD_GRANTED_TWINS = True  # (False: a probe's or a test's before arm)
 
 
