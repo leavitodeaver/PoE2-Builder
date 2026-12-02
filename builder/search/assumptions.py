@@ -5768,8 +5768,14 @@ class Assumptions:
             side_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None
                                                else set(), main.name if main is not None else ""))  # (you fire it)
+            # (MECHB93, GEM60's ae51f722eb: a hand-cast main Ball Lightning plus a Spellslinger copy) the main's
+            # hitTimeOverride is tagged by NAME (a group SkillData doesn't reach the main's: probe POE2T10064), so a
+            # side copy already scores the MAIN's balls: its line is its own balls over those
+            main_balls = next((models.BALL_LIGHTNING_HIT / models.number(m["value"]) for m in (
+                ball_mods if main is not None and main.name == models.BALL_LIGHTNING else [])
+                if m.get("key") == "hitTimeOverride" and models.number(m.get("value")) > 0), 1.0)
             side_mods, side_notes = models.side_ball_lightning_model(
-                side_balls, side_radii, *bosses.hit_radius({"_boss": side_boss}), side_metres)
+                side_balls, side_radii, *bosses.hit_radius({"_boss": side_boss}), side_metres, main_balls)
             squall_mods, squall_notes = squall_mods + side_mods, squall_notes + side_notes
         defiler_mods, defiler_notes = (defiler_mods + giant_mods + squall_mods,
                                        defiler_notes + giant_notes + squall_notes)

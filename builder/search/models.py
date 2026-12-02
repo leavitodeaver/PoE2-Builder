@@ -22023,7 +22023,8 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float, bo
                       + f" Row, an off-centre pass (the mean chord): x{off:.3f}"),
             "play": "Cast Ball Lightning straight through the boss so each ball crosses its whole reach"}
     # (skill-tagged, not group-scoped: a group SkillData doesn't reach PoB's hitTimeOverride on the main skill, MECHB75's
-    # check; a second Ball Lightning group would share it: labelled)
+    # check, again MECHB93's probe POE2T10064; a second Ball Lightning group shares it: side_ball_lightning_model divides
+    # its own balls by these, MECHB93)
     return [{"kind": "SkillData", "skill": main.name, "key": "hitTimeOverride", "value": _round(hit_time)}], [note]
 
 
@@ -22043,9 +22044,11 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float, bo
 # Rain of Arrows, Storm Lance, Spear of Solaris, Galvanic Field) would show the same overcount when a meta gem triggers
 # them; not read here (UNVERIFIED; MECHB91's Thunderstorm carrier 022d76ddf7 has no Thunderstorm in its active set).
 def side_ball_lightning_model(rates: dict[int, float], radii: dict[int, float], boss_radius: float, boss_how: str,
-                              distance: float | None) -> tuple[list[dict], list[dict]]:
+                              distance: float | None, main_balls: float = 1.0) -> tuple[list[dict], list[dict]]:
     """(MECHB92, above) {group: triggers a second} of the meta-triggered Ball Lightning groups outside the main one,
-    {group: its AreaOfEffectRadius (PoB's, tenths of a metre)} -> (group-scoped DPS more mods, notes)."""
+    {group: its AreaOfEffectRadius (PoB's, tenths of a metre)} -> (group-scoped DPS more mods, notes). `main_balls`
+    (MECHB93): the balls ball_lightning_model gives a MAIN Ball Lightning, whose name-tagged hitTimeOverride every copy
+    of the skill takes in PoB: the side copy's line is its balls over those (1: no main Ball Lightning)."""
     mods, notes = [], []
     for group, rate in sorted(rates.items()):
         if rate <= 0:
@@ -22054,7 +22057,8 @@ def side_ball_lightning_model(rates: dict[int, float], radii: dict[int, float], 
         span = radius + max(boss_radius, 0.0)
         reach = ball_reach_seconds(span, BALL_LIGHTNING_SPEED, distance, BALL_LIGHTNING_LIFE)
         balls = rate * reach
-        mods += in_group([raw_mod("DPS", "MORE", 100 * (balls - 1), BALL_LIGHTNING)], group, {BALL_LIGHTNING})
+        shared = max(number(main_balls), 1e-9)
+        mods += in_group([raw_mod("DPS", "MORE", 100 * (balls / shared - 1), BALL_LIGHTNING)], group, {BALL_LIGHTNING})
         rows = ", ".join(f"{t:g} s life x{rate * ball_reach_seconds(span, BALL_LIGHTNING_SPEED, distance, t):.3f}"
                          for t in BALL_LIGHTNING_LIFE_ROWS)
         notes.append({"label": f"Ball Lightning (triggered, group {group}): its balls on the boss*", "value": f"x{balls:.3f}",
@@ -22062,8 +22066,12 @@ def side_ball_lightning_model(rates: dict[int, float], radii: dict[int, float], 
                       "basis": (f"{rate:.3f} triggers a second x {reach:.2f} s in reach (2 x ({radius:.2f} m bolt range + "
                                 f"{boss_how}) / {BALL_LIGHTNING_SPEED:g} m/s, each ball's life {BALL_LIGHTNING_LIFE:g} s, "
                                 f"LOW) = {balls:.3f} balls on the boss at once, against PoB's one always there (its 5 hits "
-                                f"a second whatever the trigger rate: an OVERCOUNT before). Rows: {rows}. Not read: its "
-                                "projectile speed modifiers (base 4 m/s), a Fire Infusion's slowing")})
+                                f"a second whatever the trigger rate: an OVERCOUNT before)"
+                                + (f"; PoB already gives this copy the main Ball Lightning's {shared:.3f} balls (its "
+                                   f"hit time is set by skill name), so the line is x{balls / shared:.3f}"
+                                   if abs(shared - 1) > 1e-6 else "")
+                                + f". Rows: {rows}. Not read: its projectile speed modifiers (base 4 m/s), a Fire "
+                                  "Infusion's slowing")})
     return mods, notes
 
 

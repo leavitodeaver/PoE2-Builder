@@ -28,3 +28,14 @@ def test_the_main_group_name_is_bound_once_in_the_models_pass():
     tree = ast.parse(textwrap.dedent(inspect.getsource(assumptions.Assumptions.models)))
     binds = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "group" and isinstance(n.ctx, ast.Store)]
     assert len(binds) == 1
+
+
+def test_a_side_copy_beside_a_main_ball_lightning_is_scaled_from_the_mains_balls():
+    """(MECHB93, GEM60's ae51f722eb) the main's hitTimeOverride is tagged by name, so the side copy already scores the
+    main's balls in PoB: its line is its own balls over those."""
+    reach = models.ball_reach_seconds(1.8 + 1.0, models.BALL_LIGHTNING_SPEED, 5.0, models.BALL_LIGHTNING_LIFE)
+    mods, notes = models.side_ball_lightning_model({2: 0.844}, {2: 18.0}, 1.0, "r", 5.0, 2.323)
+    assert mods[0]["value"] == pytest.approx(100 * (0.844 * reach / 2.323 - 1), abs=1e-3)
+    assert "2.323 balls" in notes[0]["basis"]
+    assert models.side_ball_lightning_model({2: 0.844}, {2: 18.0}, 1.0, "r", 5.0)[0][0]["value"] == pytest.approx(
+        100 * (0.844 * reach - 1), abs=1e-3)
