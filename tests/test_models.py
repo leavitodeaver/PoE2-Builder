@@ -5602,11 +5602,14 @@ def test_quipolatls_thesis_gives_a_glory_skill_half_its_glory_on_each_mark_activ
     assert models.glory_uses(["War Banner"], stats, spark, [spark, banner], line)[0] == 0  # no Mark: nothing
 
 
-def test_red_and_blue_flames_of_chayula_leech_on_collection_under_the_leech_cap():
+def test_red_and_blue_flames_of_chayula_leech_on_collection_under_the_leech_cap(monkeypatch):
     """MECHC26 (PATCH_CHECK H1-9, an UNDERCOUNT before: PoB only displays it): a Red Flame leeches 20% of maximum Life
     (a Blue one Mana) when collected, x Remnant effect; a third of the flames each colour unless a Choice notable sets
-    it; held under PoB's maximum leech rate less the hit leech the build keeps."""
+    it; held under PoB's maximum leech rate less the hit leech the build keeps. (MECHC84: that cap is PoE1's, R78-5;
+    recovery.R78_LEECH off here, the one-instance reading in test_mechc84_leech_r78.)"""
     from builder.search import recovery
+
+    monkeypatch.setattr(recovery, "R78_LEECH", False)
 
     stats = {"Life": 1000.0, "Mana": 500.0, "MaxLifeLeechRate": 250.0, "MaxManaLeechRate": 125.0, "LifeLeechRate": 0.0}
     gain = {"FlameLife": 20, "FlameMana": 20}

@@ -941,9 +941,11 @@ MONSTER_LEECH_RESISTANCE = (
 )
 MAX_ENEMY_LEVEL = 85  # (PoB's data.misc.MaxEnemyLevel, Modules/Data.lua: its enemy level is min(this, character level))
 LEECH_POOLS = ("Life", "Mana", "EnergyShield")
+LEECH_HIT_FIELDS = ("CritChance", "CritMultiplier", "AverageHit", "MainHand.AverageHit")  # (MECHC84: R78-5's hit sizes)
 LEECH_FIELDS = tuple(f for pool in LEECH_POOLS for f in (
     f"{pool}LeechRate", f"{pool}LeechInstantRate", f"{pool}LeechInstances", f"{pool}LeechInstanceRate",
-    f"Max{pool}LeechRate", f"{pool}RecoveryRateMod", f"{pool}LeechDuration", pool))  # (MECHC69: + duration, pool)
+    f"Max{pool}LeechRate", f"{pool}RecoveryRateMod", f"{pool}LeechDuration", pool,
+    f"Max{pool}LeechInstance")) + LEECH_HIT_FIELDS  # (MECHC69: + duration, pool; MECHC84: + PoB's per-hit cap, hits)
 # One Leech instance at a time per resource (MECHC69; POBR1's pobr finding via the manager 27 Nov 03:10, a likely
 # OVERCOUNT in PoB and in us; checked HIGH: KeywordPopups Leech (26650308) "Only one instance of Leech for each resource
 # can provide recovery at a time", LifeLeech / ManaLeech / EnergyShieldLeech "You can only recover from a single
@@ -964,6 +966,111 @@ LEECH_FIELDS = tuple(f for pool in LEECH_POOLS for f in (
 # isn't read: unchanged, said. POE2_ONE_LEECH=0 is the old reading.
 ONE_LEECH = os.environ.get("POE2_ONE_LEECH", "1") != "0"
 LEECH_RATE_BASE = 0.02  # (PoB's data.misc.LeechRateBase, Modules/Data.lua 268: its instance rate's base, 2% of the pool)
+# PoE2's Leech limits, not PoE1's (MECHC84; RESEARCH78 R78-5, research/leech-max-rate-r78.md, HIGH; the manager's held
+# note of 1 Dec 09:56). PoB keeps two PoE1 caps: each hit's Leech held to 10% of the pool (MaxLifeLeechInstance BASE 10,
+# CalcSetup 57-59; CalcOffence 4466, per crit / non-crit pass) and the stacked rate to 20% of Life / Mana, 10% of Energy
+# Shield a second (MaxLifeLeechRate, CalcSetup 52-58). PoE2 has neither (checked: every Stats id holding "leech" with
+# max / maximum / instance / cap / limit / per_leech, game 26650308: none (only life_leech_can_overcap_life and
+# life_leech_recovery_applies_separately); KeywordPopups Leech / LifeLeech / ManaLeech / EnergyShieldLeech name only the
+# one-instance rule and "Hits that deal more than 40,000 total damage are treated as though they only dealt 40,000
+# damage"; second source patch 0.5.0: the 40,000 limit "... but increasing your leech percentage will always increase the
+# amount of the resource you are gaining", which a per-hit amount cap would break; grep_notes: no line adds a cap). PoB's
+# 10%-a-hit cap binds on nearly every leeching build (MECHC84's screen POE2T0852: an instance duration of exactly 5.00 s
+# = 10% / 2% on 3b5206c76c, 7cb6f507a2, 8f609344d2, 5f610bf772, f16fdd26f3, 341f0687f9 ...: an UNDERCOUNT of Leech
+# before the boss's resistance). So:
+# - the per-hit cap is lifted in PoB (an installed BASE LEECH_LIFT % on Max<pool>LeechInstance: leech_lift_mods), so its
+#   instance duration gives each hit's real average amount A; the stacked rate's cap isn't applied;
+# - each hit's amount is cut to 40,000 damage (LEECH_HIT_CAP): the non-crit and crit hits from PoB's AverageHit,
+#   CritChance and CritMultiplier (H_n = AverageHit / (1 + c (M - 1)), H_c = M H_n; the leech a hit's damage: its share
+#   of A; the damage roll's spread inside a pass not read);
+# - THE STRONGEST INSTANCE FIRST (0.5.0: "only the one with the highest recovery rate will recover you until it
+#   expires"): with hits h a second faster than instances end (speed s: h >= s), n = h / s instances are alive, and the
+#   one recovering is a crit's whenever any of them crit: s (A_c (1 - (1 - c)^n) + A_n (1 - c)^n) (the headline; each
+#   waiting instance on its own timer, MEDIUM, as ONE_LEECH's note); slower hits: each whole, A h. Rows: the average
+#   instance (MECHC69's reading, no caps) and PoB's own (every hit's instance stacked under PoE1's two caps).
+# Until the lift is installed (a build's first round), PoB's capped amount is read, said. The instant part takes the
+# 40,000 cut too. The order (RESEARCH81 R81-2, MEDIUM-HIGH): the cap acts on the hit's DAMAGE after the boss's mitigation
+# (PoB's AverageHit against the configured boss, MEDIUM), the boss's Leech resistance on the RECOVERY (its level from
+# PoB's enemy level, 82 on the pinnacle presets: 93.16%). life_leech_recovery_applies_separately has no carrier
+# (R81-1, HIGH), so no exception to the one-instance rule but instant Leech. Where PoB's rate isn't its stacked sum
+# (Immortal Ambition, unaffected by non-instant Leech) the cap isn't lifted: that reading stays PoB's. POE2_R78_LEECH=0 is MECHC69 / 83's reading (PoB's caps kept, the average instance).
+R78_LEECH = os.environ.get("POE2_R78_LEECH", "1") != "0"
+LEECH_HIT_CAP = 40000.0  # (KeywordPopups LifeLeech, 26650308; patch 0.5.0)
+LEECH_INSTANCE_BASE = {"Life": 10.0, "Mana": 10.0, "EnergyShield": 10.0}  # (PoB's CalcSetup 57-59, % of the pool a hit)
+LEECH_LIFT = 1.0e6  # (% of the pool: PoB's per-hit cap out of reach)
+LEECH_LIFT_TAG = "R78Leech"
+
+
+def leech_lift_mods(stats: dict) -> list[dict]:
+    """PoB modifiers that lift its PoE1 per-hit Leech cap on each pool the build leeches (R78_LEECH's note)."""
+    if not R78_LEECH:
+        return []
+    return [{"kind": "Raw", "name": f"Max{pool}LeechInstance", "type": "BASE", "value": LEECH_LIFT, "tag": LEECH_LIFT_TAG}
+            for pool in LEECH_POOLS if (_num(stats.get(f"{pool}LeechRate")) > 0
+                                        or _num(stats.get(f"{pool}LeechInstances")) > 0) and _leech_summed(stats, pool)]
+
+
+def _leech_summed(stats: dict, pool: str) -> bool:
+    """Whether PoB's {pool} Leech rate is its stacked sum under its rate cap (leech_rows' check; lifting the per-hit cap
+    elsewhere would only raise a rate we can't take apart)."""
+    cap, rate = _num(stats.get(f"Max{pool}LeechRate")), _num(stats.get(f"{pool}LeechRate"))
+    mod = _num(stats.get(f"{pool}RecoveryRateMod")) or 1.0
+    summed = _num(stats.get(f"{pool}LeechInstances")) * _num(stats.get(f"{pool}LeechInstanceRate"))
+    return cap > 0 and abs(_num(stats.get(f"{pool}LeechInstantRate")) + min(summed, cap) * mod - rate) <= 1e-6 * max(rate, 1.0)
+
+
+def leech_hits(stats: dict, pool: str, faster: float = 1.0, amount: float = 1.0) -> dict | None:
+    """PoE2's one-instance {pool} Leech a second before the boss's resistance and recovery-rate modifiers (R78_LEECH's
+    note): {"strongest" (the headline), "average" (the average instance), "pob_sum" (PoB's stacked sum under its
+    10%-a-hit cap, before its rate cap),
+    "cut" (the 40,000 cut's share of the average amount), "how"}; None where PoB's instances, duration or pool aren't
+    read. `faster` / `amount`: leech_line_fix's multipliers on PoB's speed and amount."""
+    instances, rate = _num(stats.get(f"{pool}LeechInstances")), _num(stats.get(f"{pool}LeechInstanceRate"))
+    duration, size = _num(stats.get(f"{pool}LeechDuration")), _num(stats.get(pool))
+    if instances <= 0 or rate <= 0 or duration <= 0 or size <= 0:
+        return None
+    s_pob = rate / (size * LEECH_RATE_BASE)
+    speed, hits = s_pob * faster, instances / duration
+    each = duration * size * LEECH_RATE_BASE  # (PoB's average instance amount a hit, non-instant)
+    cap = _num(stats.get(f"Max{pool}LeechInstance"))
+    lifted = cap >= size * LEECH_LIFT / 200
+    crit = min(max(_num(stats.get("CritChance")) / 100, 0.0), 1.0)
+    multi = max(_num(stats.get("CritMultiplier")), 1.0) if crit > 0 else 1.0
+    hit = _num(stats.get("AverageHit")) or _num(stats.get("MainHand.AverageHit"))
+    parts = []
+    if hit > 0:
+        plain = hit / (1 + crit * (multi - 1))
+        sizes = (plain, plain * multi)
+        raw = (each * plain / hit, each * plain * multi / hit)
+    else:
+        sizes, raw = (0.0, 0.0), (each, each)
+        parts.append("hit sizes not read: the 40,000 cut and the crits' instances not applied")
+    if lifted:
+        a_n, a_c = (a * (min(1.0, LEECH_HIT_CAP / h) if h > 0 else 1.0) for a, h in zip(raw, sizes))
+    else:
+        a_n, a_c = raw
+        parts.append(f"PoB's {LEECH_INSTANCE_BASE[pool]:g}%-a-hit cap still on this round (lifted from the next): its "
+                     "capped amount read, a lower reading")
+    mean = crit * a_c + (1 - crit) * a_n
+    cut = mean / each if each > 0 else 1.0
+    if lifted and hit > 0 and cut < 1 - 1e-9:
+        parts.append(f"hits over 40,000 damage leech as 40,000 (hits {sizes[0]:,.0f}, crits {sizes[1]:,.0f}): "
+                     f"x{cut:.3f}")
+    average = mean * min(hits, speed) * amount
+    if hits <= speed:
+        strongest = average
+        parts.append(f"{hits:.2f} hits/s leeching, each instance over {1 / speed:.2f} s: each runs whole")
+    else:
+        alive = hits / speed
+        none = (1 - crit) ** alive
+        strongest = speed * (a_c * (1 - none) + a_n * none) * amount
+        parts.append(f"{hits:.2f} hits/s leeching, each instance over {1 / speed:.2f} s (Leech speed x{speed:.2f}): "
+                     f"{alive:.1f} alive at a time, the strongest recovering"
+                     + (f" (a crit's {1 - none:.0%} of the time)" if crit > 0 and hit > 0 else ""))
+    base_cap = size * LEECH_INSTANCE_BASE[pool] / 100
+    pob_each = crit * min(raw[1], base_cap) + (1 - crit) * min(raw[0], base_cap)
+    return {"strongest": strongest, "average": average, "pob_sum": pob_each * hits * s_pob, "cut": cut,
+            "how": "; ".join(parts)}
 # Leech lines PoB puts on PoE1's cap or leaves unparsed (MECHC83; MECHC82's item 3, NINJA1's 7 Vaal Pact carriers: an
 # OVERCOUNT there, an UNDERCOUNT on every "increased amount of Life Leeched" line). The game: a hit's Leech amount is
 # recovered "over a period of one second" (KeywordPopups LifeLeech, 26650308), one instance at a time (ONE_LEECH), so the
@@ -973,9 +1080,7 @@ LEECH_RATE_BASE = 0.02  # (PoB's data.misc.LeechRateBase, Modules/Data.lua 268: 
 #   cap (CalcSetup 52-58: 20% of Life / Mana, 10% of Energy Shield a second), never the amount. Every MaxLifeLeechRate mod
 #   in PoB's ModCache is such a line (checked: ModCache names MaxLife / MaxMana / MaxEnergyShieldLeechRate on no other
 #   text), so the amount multiplier is PoB's cap over its base: Max{pool}LeechRate / (pool x base%). PoB's cap itself is
-#   kept as PoB has it (whether PoE2 has a maximum Leech rate is UNVERIFIED: no Stats id holds leech with max / maximum,
-#   checked 26650308; 0.5.0's note "increasing your leech percentage will always increase the amount of the resource you
-#   are gaining" suggests none: a RESEARCH question; keeping it is the lower reading).
+#   not applied with R78_LEECH (MECHC84: RESEARCH78 R78-5 settled it, PoE2 has no maximum Leech rate); without it, kept.
 # - Speed: PoB parses only "Leech Life N% faster / slower" (ModParser 2417-2418, LifeLeechRate INC). Unparsed (ModCache
 #   8407 / 8420 / 8426: nil): Vaal Pact's "Leech Life 67% less quickly" (a final multiplier), "Leech N% faster" (every
 #   pool, leech_rate_+%) and "Leech Mana N% faster"; read here, the INC ones added to PoB's own (its speed taken as 1 +
@@ -1057,7 +1162,14 @@ def leech_cuts(stats: dict, resist: float, texts=()) -> dict[str, tuple[float, f
     """{pool: (leech a second PoB counts that the boss resists or one-instance-at-a-time takes off, the part of it the
     one-instance rule takes (ONE_LEECH's note), how)}: leech_resisted's reading with the instance rule. With `texts`
     (MECHC83) the amount and speed lines PoB misreads (leech_line_fix) are read first: then the first number may be
-    NEGATIVE (PoB's rate below the game's: an undercount it adds back), and `how` names the lines."""
+    NEGATIVE (PoB's rate below the game's: an undercount it adds back), and `how` names the lines. With R78_LEECH
+    (MECHC84) it may be negative without `texts` too (PoB's PoE1 caps lifted)."""
+    return {pool: (lost, single, how) for pool, (lost, single, how, _rows) in leech_rows(stats, resist, texts).items()}
+
+
+def leech_rows(stats: dict, resist: float, texts=()) -> dict[str, tuple[float, float, str, dict | None]]:
+    """leech_cuts' tuples with a fourth part: R78_LEECH's readings a second after the boss's resistance ({"strongest"
+    (the headline), "average", "pob"}), or None where they aren't read."""
     keep = 1.0 - min(max(resist, 0.0), 1.0)
     out = {}
     for pool in LEECH_POOLS:
@@ -1067,22 +1179,32 @@ def leech_cuts(stats: dict, resist: float, texts=()) -> dict[str, tuple[float, f
         instant = _num(stats.get(f"{pool}LeechInstantRate"))
         uncapped = _num(stats.get(f"{pool}LeechInstances")) * _num(stats.get(f"{pool}LeechInstanceRate"))
         cap, mod = _num(stats.get(f"Max{pool}LeechRate")), _num(stats.get(f"{pool}RecoveryRateMod")) or 1.0
-        single, how = 1.0, ""
+        single, how, rows, signed = 1.0, "", None, bool(texts)
         if cap > 0 and abs(instant + min(uncapped, cap) * mod - rate) <= 1e-6 * max(rate, 1.0):
             amount, faster, fix_how = leech_line_fix(stats, texts, pool) if texts else (1.0, 1.0, "")
-            if ONE_LEECH and (found := leech_single_share(stats, pool, faster)) is not None:
-                single, how = min(found[0], 1.0), found[1]
-            instant, uncapped = instant * amount, uncapped * amount * faster
-            kept = instant * keep + min(uncapped * single * keep, cap) * mod
-            alone = instant * keep + min(uncapped * keep, cap) * mod  # (the boss's resistance alone)
-            how = "; ".join(h for h in (fix_how, how) if h)
+            found = leech_hits(stats, pool, faster, amount) if R78_LEECH and ONE_LEECH else None
+            if found is not None:  # (MECHC84: R78_LEECH's note)
+                now = instant * amount * found["cut"] * keep
+                kept = now + found["strongest"] * keep * mod
+                rows = {"strongest": kept, "average": now + found["average"] * keep * mod,
+                        "pob": instant * keep + min(found["pob_sum"] * keep, cap) * mod}
+                alone = rows["pob"]
+                how = "; ".join(h for h in (fix_how, found["how"]) if h)
+                signed = True
+            else:
+                if ONE_LEECH and (share := leech_single_share(stats, pool, faster)) is not None:
+                    single, how = min(share[0], 1.0), share[1]
+                instant, uncapped = instant * amount, uncapped * amount * faster
+                kept = instant * keep + min(uncapped * single * keep, cap) * mod
+                alone = instant * keep + min(uncapped * keep, cap) * mod  # (the boss's resistance alone)
+                how = "; ".join(h for h in (fix_how, how) if h)
         else:
             kept = alone = rate * keep
             how = ("PoB's rate isn't its stacked sum here (Immortal Ambition / unaffected by non-instant Leech): "
                    "the one-instance rule and the amount / speed lines not read") if ONE_LEECH else ""
-        lost = rate - kept if texts else max(rate - kept, 0.0)
+        lost = rate - kept if signed else max(rate - kept, 0.0)
         if abs(lost) > 1e-9 or how:
-            out[pool] = (lost, max(alone - kept, 0.0), how)
+            out[pool] = (lost, max(alone - kept, 0.0), how, rows)
     return {pool: v for pool, v in out.items() if abs(v[0]) > 1e-9}
 
 
@@ -1093,7 +1215,8 @@ def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[di
     resist = leech_resistance(level)
     parts, single_parts, line_parts = [], [], []
     plain = leech_cuts(stats, resist)
-    for pool, (lost, single, how) in leech_cuts(stats, resist, texts).items():
+    r78 = False
+    for pool, (lost, single, how, rows) in leech_rows(stats, resist, texts).items():
         rate = _num(stats.get(f"{pool}LeechRate"))
         amount, faster, fix_how = leech_line_fix(stats, texts, pool) if texts else (1.0, 1.0, "")
         if fix_how and lost != plain.get(pool, (0.0,))[0]:
@@ -1101,6 +1224,14 @@ def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[di
                               f"(without) / {rate - lost:,.1f}/s (with): {fix_how}")
         if abs(lost) > 1e-9:
             income.rates[LEECH_RESISTED[pool]] = -lost
+            if rows is not None:  # (MECHC84: R78_LEECH's note)
+                r78 = True
+                parts.append(f"{pool} {rate:,.1f}/s in PoB, {rows['pob']:,.1f}/s on PoB's own reading after it")
+                single_parts.append(f"{pool}: {rows['strongest']:,.1f}/s the strongest instance first (with) / "
+                                    f"{rows['average']:,.1f}/s the average instance / {rows['pob']:,.1f}/s PoB's reading, "
+                                    "every hit's instance stacked under PoE1's 10%-a-hit and rate caps (without): "
+                                    + "; ".join(h for h in how.split("; ") if h not in fix_how.split("; ")))
+                continue
             parts.append(f"{pool} {rate:,.1f}/s in PoB, {plain.get(pool, (0.0, 0.0))[0] - plain.get(pool, (0.0, 0.0))[1]:,.1f}"
                          "/s resisted")
             if single > 0:  # (MECHC69: ONE_LEECH's note)
@@ -1116,7 +1247,8 @@ def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[di
                                 "recovered over one second, one instance at a time; PoB puts the \"amount of <pool> "
                                 "Leeched\" lines on its maximum Leech rate (PoE1's cap) and parses no \"Leech N% "
                                 "faster\", \"Leech Mana N% faster\" or Vaal Pact's \"Leech Life 67% less quickly\" "
-                                "(recovery.LEECH_CAP_BASE's note); PoB's cap kept (UNVERIFIED in PoE2)"),
+                                "(recovery.LEECH_CAP_BASE's note)" + ("; PoE2 has no maximum Leech rate (R78-5): PoB's "
+                                "cap not applied" if r78 else "; PoB's cap kept (UNVERIFIED in PoE2)")),
                       "confidence": "MEDIUM"}]
     else:
         line_note = []
@@ -1125,13 +1257,22 @@ def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[di
               "basis": ("; ".join(single_parts) + ". KeywordPopups Leech (game 26650308): \"Only one instance of Leech "
                         "for each resource can provide recovery at a time\"; patch 0.5.0. PoB stacks every hit's "
                         "instance (PoE1's model); taken off the sustain and recovery floors (MEDIUM: the hits' instances "
-                        "alike; the strongest-first order not read)"),
+                        "alike; the strongest-first order not read)") if not r78 else (
+                  "; ".join(single_parts) + ". KeywordPopups Leech (game 26650308): \"Only one instance of Leech for "
+                  "each resource can provide recovery at a time\"; patch 0.5.0: \"only the one with the highest recovery "
+                  "rate will recover you until it expires\"; KeywordPopups LifeLeech: hits over 40,000 damage leech as "
+                  "40,000. PoE2 has no maximum Leech rate and no per-hit cap (RESEARCH78 R78-5, HIGH; "
+                  "recovery.R78_LEECH's note): PoB's PoE1 caps lifted. Into the sustain and recovery floors (MEDIUM: "
+                  "waiting instances run out on their own timers; crit and non-crit hits from PoB's averages, the "
+                  "damage roll's spread not read)"),
               "confidence": "MEDIUM"}] if single_parts else []
     return line_note + notes + [{"label": "The boss's Leech resistance*",
              "value": f"{resist:.1%} of each hit's leech (monster level {int(level)})",
              "basis": ("; ".join(parts) + ". DefaultMonsterStats.LeechResistance (game files; the same for every "
                        "rarity, 0 up to level 30, as 0.5.0's note describes); PoB applies none. The cut is on each hit's "
-                       "leech, so PoB's maximum leech rate still holds; taken off the sustain and recovery floors"),
+                       + ("leech, after the 40,000-damage cut on its damage (R81-2, MEDIUM-HIGH); PoE2 has no maximum leech "
+                          "rate (R78-5); in the sustain and recovery floors" if r78 else
+                          "leech, so PoB's maximum leech rate still holds; taken off the sustain and recovery floors")),
              "confidence": "MEDIUM (the table: game files alone; poe2db shows no Leech column)"}]
 
 
@@ -1175,6 +1316,11 @@ def flame_income(income: Income, stats: dict, flames: float, gain: dict, texts: 
             continue
         want = flames * shares[hue] * pct / 100 * _num(stats.get(pool))
         kept = _num(stats.get(f"{pool}LeechRate")) + income.rates.get(LEECH_RESISTED[pool], 0.0)
+        if R78_LEECH:  # (MECHC84: no maximum Leech rate in PoE2; a flame's Leech is an instance like a hit's)
+            flame_r78(income, stats, pool, flames * shares[hue], pct, kept, name,
+                      f"{hue.title()} Flames of Chayula ({flames:.2f} flames/s, {how}; {colour}), Leech {pct:g}% of "
+                      f"maximum {pool} each")
+            continue
         cap = _num(stats.get(f"Max{pool}LeechRate"))
         room = max(cap - kept, 0.0) if cap > 0 else want
         amount = min(want, room)
@@ -1182,6 +1328,32 @@ def flame_income(income: Income, stats: dict, flames: float, gain: dict, texts: 
             income.add(name, amount, f"{hue.title()} Flames of Chayula ({flames:.2f} flames/s, {how}; {colour}), Leech "
                                      f"{pct:g}% of maximum {pool} each" + (f", held to the {cap:,.0f}/s leech cap less "
                                                                             f"{kept:,.1f}/s hit leech" if amount < want else ""))
+
+
+def flame_r78(income: Income, stats: dict, pool: str, per: float, pct: float, kept: float, name: str, how: str) -> None:
+    """A Flame of Chayula's Leech under PoE2's one-instance rule (R78_LEECH's note; MECHC84): each flame an instance of
+    pct% of the pool over 1 / s s (s the pool's Leech speed in PoB), one at a time; while one runs (a share
+    t = min(1, per / s) of the fight) it, the stronger, displaces the hits' instance (kept a second). Before (PoB's cap
+    reading) the flames filled the room under PoE1's maximum rate. A hit instance stronger than a flame's: the flames
+    wait out and recover nothing (said). A Flame's Leech is an instance (RESEARCH81 R81-3, MEDIUM: "Leech recovers an
+    amount of Life, ... usually as a result of Hitting", "Only one instance of Leech for each resource can provide recovery at a time"), with no 40,000 cap and no boss
+    resistance (MEDIUM-HIGH: both are written for Hits). Row: the Flame on top of the hits' Leech."""
+    size = _num(stats.get(pool))
+    rate = _num(stats.get(f"{pool}LeechInstanceRate"))
+    speed = rate / (size * LEECH_RATE_BASE) if rate > 0 and size > 0 else 1.0
+    each = pct / 100 * size
+    if per <= 0 or each <= 0:
+        return
+    if kept >= each * speed:
+        income.parts.append(f"{how}: 0, the hits' Leech instance ({kept:,.1f}/s) outruns a flame's ({each * speed:,.1f}/s)")
+        return
+    share = min(1.0, per / speed)
+    amount = min(per, speed) * each - kept * share
+    if amount > 0:
+        income.add(name, amount, f"{how}, one instance at a time over {1 / speed:.2f} s: {min(per, speed) * each:,.1f}/s"
+                                 f" (row, on top of the hits' Leech: that much more than it; R81-3)"
+                                 + (f" less the hits' {kept:,.1f}/s Leech for the {share:.0%} of the fight a flame's "
+                                    "instance runs" if kept > 0 else "") + " (no maximum Leech rate in PoE2, R78-5)")
 
 
 # Excess Life Leech applied to Energy Shield (MECHC49; COV48 row 11.5, an UNDERCOUNT before: PoB parses it to nothing,

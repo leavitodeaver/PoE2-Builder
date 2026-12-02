@@ -9398,8 +9398,9 @@ class Assumptions:
                                                                  support_rage, self.companion_kills() if bond else None)
             mods, notes = mods + rune_mods, notes + rune_notes
         self.full_guard_mods = []  # (MECHC38: Guard up all fight, set by life_mana_income: the manager's ruling (ii))
+        self.leech_lift_mods = []  # (MECHC84: PoB's PoE1 per-hit Leech cap lifted, set by life_mana_income; R78-5)
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
-        mods += self.full_guard_mods
+        mods += self.full_guard_mods + self.leech_lift_mods
         if self.full_guard_mods and any(m.get("tag") == "JadeHeritage" for m in mods):
             # (MECHC38; RESEARCH31 R31-4, research/jade-guard-glowswarm-amount.md: ANY Guard stops Jade building, MEDIUM)
             # Guard up all fight: Jade Heritage's stacks never build, so its 10% isn't counted (an OVERCOUNT otherwise)
@@ -10633,6 +10634,7 @@ class Assumptions:
             if not drain:
                 income.parts.append(f"lost to flasks: {drain_how}")
         leech_stats = build.call("stats", fields=list(recovery.LEECH_FIELDS))
+        self.leech_lift_mods = recovery.leech_lift_mods(leech_stats)  # (MECHC84: recovery.R78_LEECH's note)
         leech = recovery.leech_income(income, leech_stats, enemy_level(build), texts)  # (MECHC83: + the lines)
         if has(recovery.LEECH_EXCESS_ES):  # (MECHC49: Soul Tether, on the Life flows with the sources counted so far)
             from builder.search import objective
