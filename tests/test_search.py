@@ -3418,6 +3418,7 @@ def test_an_empty_slot_gets_the_cheapest_useful_filler_and_nothing_gets_worse():
     build = Build()
     gear = Gear.__new__(Gear)
     gear.build = build
+    gear.lam = 0.0
     gear.slots = {"Helmet": None, "Boots": None, "Flask 1": None}
     gear.ctx = types.SimpleNamespace(budget=3.0)
     opts = [types.SimpleNamespace(name=n, raw=n, price=p) for n, (p, _, _) in options.items()]
@@ -3439,10 +3440,10 @@ def test_an_empty_slot_gets_the_cheapest_useful_filler_and_nothing_gets_worse():
 
     gear.put, gear.settle = put, lambda: None
     filled = gear.fill_empty()
-    assert filled == [{"slot": "Boots", "name": "Cheap ES", "price": 0.5}]  # not Flask 1, not the filled Helmet
+    assert [(f["slot"], f["name"], f["price"]) for f in filled] == [("Boots", "Cheap ES", 0.5)]  # not Flask 1, nor the Helmet
     assert build.score == 5.0 and build.spent() <= 3.0 and not build.objective.deficits(build.stats)
     rows = gear.filler_rows()
-    assert rows[0]["var"] == "filler:Boots" and "no item raised the score here" in rows[0]["play"]
+    assert rows[0]["var"] == "filler:Boots" and "no plain base or unique raised the score here" in rows[0]["play"]
     assert rows[0]["dps_with"] == rows[0]["dps_without"] == 1000.0 and rows[0]["change"] == 0.0  # (every row's fields)
 
 

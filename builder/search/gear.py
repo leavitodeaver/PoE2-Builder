@@ -151,7 +151,7 @@ def owned_option(option: ItemOption) -> ItemOption:
 def is_normal(option: ItemOption) -> bool:
     """A Normal-rarity item (a plain base, with or without augments in its sockets)."""
     first = option.raw.split("\n", 1)[0].strip()
-    return not option.unique and not option.rare and (first == "Rarity: Normal" or not first.startswith("Rarity:"))
+    return not option.unique and not option.rare and (first.lower() == "rarity: normal" or not first.startswith("Rarity:"))
 
 
 RESIST_SWAP_ATTEMPTS = 4  # slot pairs one resist_swap_round tries (two rare builds each; LOW, a search-effort setting)
@@ -454,6 +454,20 @@ def augment_effect_source(base: dict) -> tuple[str, str] | None:
 
 # Seconds Gear.fill_empty gives each filler item's socket fill (LOW: a search-effort setting; a fill is 1-3 what-if calls)
 FILL_EMPTY_SOCKET_SECONDS = 20.0
+
+
+# (SEARCHB16; the manager 1 Dec 17:08: a white item in a delivered build is an empty slot in disguise) "0" turns Gear.late_fill
+# off: before the filler pass, each gear slot the search left empty or white gets a full gear round's work on that slot alone
+# (a rare built, every unique and base scored, sockets, anoints), kept only if the exactly weighed score rises. It runs only
+# with the time finalize hands it (fill_empty's `seconds`: at most LATE_FILL_SECONDS and LATE_FILL_RATIO x finalize's own)
+SWITCH_LATE_FILL = "POE2_SEARCH_LATE_FILL"
+LATE_FILL_SECONDS = 60.0  # (LOW, a search-effort setting, as POLISH_SECONDS)
+LATE_FILL_RATIO = 1.0  # (LOW, a search-effort setting, as POLISH_FINALIZE_RATIO)
+
+
+def late_fill_on() -> bool:
+    """POE2_SEARCH_LATE_FILL (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_LATE_FILL, "1").strip() != "0"
 
 
 def extra_sockets_enabled() -> bool:
@@ -3140,12 +3154,64 @@ class Gear:
         self.polish_rows = rows
         return rows
 
-    def fill_empty(self, reweigh: Callable[[], None] | None = None) -> list[dict]:
-        """The filler pass: returns {slot, name, price} for each slot filled (play_guide's filler rows, filler_rows).
-        `reweigh` refreshes the part-time weighing after a put (Search.weigh_uptimes), so the check reads the exact score."""
+    def late_slots(self) -> list[str]:
+        """The gear slots a finished build leaves empty or white: no flask or charm, none locked, none the build's own
+        lines restrict (a Normal-only slot's white item is the rule's: SLOT_RESTRICTIONS)."""
+        return [s for s in self.slots if s not in self.build.locked_slots and not is_flask_slot(s) and s not in CHARM_SLOTS
+                and self.restriction(s) is None
+                and ((o := self.build.equipped.get(s)) is None or is_normal(o))]
+
+    def late_fill(self, deadline: float, reweigh: Callable[[], None] | None = None) -> list[dict]:
+        """(SEARCHB16) Each slot of late_slots gets a full gear round's work on it alone (gear_round's `only` form), then is
+        kept only if the exact score rises, the build is no further from the request and the budget holds; else the build
+        goes back as it was. Why: gate lines end with slots no gear round reached (2b75b POE2T0242: Ring 2 and Belt empty,
+        resume Helmet) or last tried on a much weaker build (POE2T8469 / 8494 / 8495 / 8514: Boots), and the filler pass put
+        the cheapest plain base there without building one rare. Returns a row per slot tried (self.late_rows); a slot the
+        time didn't reach is noted as not finished."""
+        build, rows = self.build, []
+        self.late_rows = rows
+        slots = self.late_slots()
+        for i, slot in enumerate(slots):
+            now = clock.now()
+            if now >= deadline:
+                for left in slots[i:]:
+                    unfinished.note(self, "gear", left, detail=(
+                        "time ran out before real items were built and scored for this slot on the finished build"))
+                break
+            was = build.equipped.get(slot)
+            snap, before, short, spent = build.snapshot(), build.score, shortfall_of(build), build.spent()
+            if was is not None:
+                # A white item comes off first: gear_round scores its candidates bare against what the slot holds, and
+                # socketing only its pick, so a white base holding a chosen rune beat every bare rare (8514's Grand
+                # Cuisses with Uromoti's Soul Core: tried in 2.2 s, nothing taken; POE2T0292). Against an empty slot the
+                # pick gets its sockets and anoints, then the exact score below decides against the white as it was
+                self.put(slot, None)
+                self.settle()
+            self.gear_round(now + (deadline - now) / (len(slots) - i), full=True, only=[slot])
+            found = build.equipped.get(slot)
+            if found is not None and reweigh is not None:
+                reweigh()
+            kept = (found is not None and build.score > before + EPSILON and shortfall_of(build) <= short + 1e-9
+                    and build.spent() <= max(self.ctx.budget, spent) + 1e-9)
+            rows.append({"slot": slot, "was": was.name if was else None, "tried": found.name if found else None,
+                         "before": round(before, 4), "after": round(build.score, 4), "kept": kept,
+                         "seconds": round(clock.now() - now, 2)})
+            if not kept and (found is not None or was is not None):
+                build.restore(snap)
+        return rows
+
+    def fill_empty(self, reweigh: Callable[[], None] | None = None, seconds: float | None = None) -> list[dict]:
+        """The filler pass: returns {slot, name, price, ...} for each slot filled (play_guide's filler rows, filler_rows).
+        `reweigh` refreshes the part-time weighing after a put (Search.weigh_uptimes), so the check reads the exact score.
+        `seconds`: finalize's own time; with it, late_fill's real tries run first (SEARCHB16), and only the slots no real
+        item raised the score in are filled here."""
         from builder.search.objective import number
 
         build, objective = self.build, self.build.objective
+        self.late_rows = []
+        if seconds and late_fill_on():
+            self.late_fill(clock.now() + min(LATE_FILL_SECONDS, LATE_FILL_RATIO * seconds), reweigh)
+        tried = {row["slot"] for row in self.late_rows}
         filled = []
         for slot in self.slots:
             if build.equipped.get(slot) is not None or slot in build.locked_slots or is_flask_slot(slot):
@@ -3154,13 +3220,19 @@ class Gear:
             if not options:
                 continue
             base_stats, before, spent = dict(build.stats), build.score, build.spent()
+            base_dps = objective.dps(base_stats)
             weight = objective._weight(objective.deficits(base_stats))
             useful = []
             for option, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options])):
                 gains = [number(stats.get(f)) - number(base_stats.get(f)) for f in self.FILLER_GAINS]
-                if score >= before - EPSILON and any(g > 1e-9 for g in gains)                         and objective._weight(objective.deficits(stats)) <= weight + 1e-12:
-                    useful.append(((option.price or 0.0), -sum(g > 1e-9 for g in gains), option.name, option))
-            for *_, option in sorted(useful, key=lambda u: u[:3]):
+                # (SEARCHB16: an item that raises the score is no filler: the best of them first, then the cheapest useful.
+                # The delivered 2b75b builds' "fillers" raised the score x1.012-1.018 with only the cheapest tried)
+                raised = self.adjusted(score, option) - before
+                raised = raised if raised > EPSILON else 0.0
+                if (score >= before - EPSILON and (raised or any(g > 1e-9 for g in gains))
+                        and objective._weight(objective.deficits(stats)) <= weight + 1e-12):
+                    useful.append((-raised, option.price or 0.0, -sum(g > 1e-9 for g in gains), option.name, option))
+            for *_, option in sorted(useful, key=lambda u: u[:4]):
                 self.put(slot, option)
                 self.settle()
                 if reweigh is not None:
@@ -3183,9 +3255,11 @@ class Gear:
                             self.settle()
                             if reweigh is not None:
                                 reweigh()
-                    filled.append({"slot": slot, "name": option.name, "price": option.price or 0.0})
+                    filled.append({"slot": slot, "name": option.name, "price": option.price or 0.0, "tried": slot in tried,
+                                   "raised": build.score > before + EPSILON, "dps_without": base_dps,
+                                   "dps_with": objective.dps(build.stats)})
                     break
-                self.put(slot, None)  # (worse once committed: the next cheapest)
+                self.put(slot, None)  # (worse once committed: the next one)
                 self.settle()
                 if reweigh is not None:
                     reweigh()
@@ -3193,16 +3267,38 @@ class Gear:
         return filled
 
     def filler_rows(self) -> list[dict]:
-        """The play guide's row for each filler (fill_empty): no item raised the score in its slot."""
+        """The play guide's row for each filler (fill_empty) and each white item the real tries left in (late_fill): what
+        was tried there, never "no item raised the score" for a slot no real item was built for."""
         from builder.search import play_guide
 
-        dps = max(self.build.objective.dps(self.build.stats), 0.0)  # (a filler moves no DPS: the same both ways)
-        return [{"var": f"filler:{f['slot']}", "label": f"{f['slot']}: {f['name']} is a filler", "kind": play_guide.BUILD,
-                 "counted": False,
-                 "play": (f"no item raised the score here; {f['name']} is the cheapest item ({f['price']:g} divine) that "
-                          f"adds defence or movement speed, put in only because the score, every floor and the budget "
-                          f"stay as they are: swap it for anything you like"),
-                 "dps_with": dps, "dps_without": dps, "change": 0.0, "confidence": "theory"} for f in getattr(self, "fillers", [])]
+        dps = max(self.build.objective.dps(self.build.stats), 0.0)  # (a kept white moves no DPS: the same both ways)
+        rows = []
+        for f in getattr(self, "fillers", []):
+            without, with_ = max(f["dps_without"], 0.0), max(f["dps_with"], 0.0)
+            change = with_ / without - 1.0 if without > 0.0 else 0.0
+            cheapest = (f"{f['name']} is the cheapest item ({f['price']:g} divine) that adds defence or movement speed, put "
+                        f"in only because the score, every floor and the budget stay as they are: swap it for anything you like")
+            if f["raised"]:
+                play = f"{f['name']} ({f['price']:g} divine) raised the score in a slot the search had left empty"
+            elif f["tried"]:
+                play = f"no item raised the score here (a rare was built, every base and unique scored); {cheapest}"
+            else:
+                play = f"no plain base or unique raised the score here; {cheapest}"
+            if not f["tried"]:
+                play += ". No rare was tried here on the finished build: this slot may have room for a better item"
+            rows.append({"var": f"filler:{f['slot']}", "label": f"{f['slot']}: {f['name']} is a filler", "kind": play_guide.BUILD,
+                         "counted": False, "play": play, "dps_with": with_, "dps_without": without, "change": change,
+                         "confidence": "theory"})
+        for row in getattr(self, "late_rows", []):
+            option = self.build.equipped.get(row["slot"])
+            if row["kept"] or row["was"] is None or option is None or option.name != row["was"] or not is_normal(option):
+                continue
+            rows.append({"var": f"white:{row['slot']}", "label": f"{row['slot']}: {option.name} is a plain white item",
+                         "kind": play_guide.BUILD, "counted": False,
+                         "play": (f"a rare was built and every unique and base scored for this slot on the finished build; "
+                                  f"none raised the score over the plain {option.name}"),
+                         "dps_with": dps, "dps_without": dps, "change": 0.0, "confidence": "theory"})
+        return rows
 
     WHY_DPS = 0.005  # (LOW, a wording threshold only) a DPS change under 0.5% is reported as "no DPS change"
 
