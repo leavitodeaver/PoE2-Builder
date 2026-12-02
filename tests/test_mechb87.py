@@ -12,10 +12,11 @@ SNIPER = {"melee": False, "range": 80}
 ASH = "Arbiter of Ash"
 
 
-def _rule_reach(preset, ranged, apart, rng, split, pack=models.MINION_PACK):
+def _rule_reach(preset, ranged, apart, rng, split, pack=None):
     """The mean share of `preset`'s uses that reach a minion (THE USER's rule, each skill's own area, R80-8)."""
     areas = models.boss_skill_areas(preset)
     rows = boss_hits.skill_hits(preset)
+    pack = pack or (models.MINION_PACK[0], models.minion_pack_offset("x", apart)[0])  # (MECHB91: a caster's place)
     covers = {r["id"]: models.area_catch(areas[r["id"]], ranged, apart, rng, *pack) for r in rows
               if areas[r["id"]]["kind"] == "area"}
     mean = sum(covers.values()) / len(covers)
@@ -74,11 +75,15 @@ def test_area_hits_aimed_at_you_catch_ranged_minions_with_you_more_than_melee_on
     # a ranged player at 6 m: melee minions round the boss (1 m range) are 5 m from you
     far = models.minion_boss_kills(SOFT, 1.0, 0.0, MELEE, "x", ASH, player=6.0, split=0.25)
     assert far[0] == pytest.approx(_rule_reach(ASH, False, 6.0, 1.0, 0.25) / bosses.USE_EVERY[ASH])
-    # a Sniper (8 m range) stands with you (R80-9): more of the areas aimed at you catch it
+    # a ranged caster (8 m range) closes in to 1.5 m from the boss on your side (R83-1, MECHB91)
     near = models.minion_boss_kills(SOFT, 1.0, 0.0, SNIPER, "x", ASH, player=6.0, split=0.25)
     assert near[0] == pytest.approx(_rule_reach(ASH, True, 6.0, 6.0, 0.25) / bosses.USE_EVERY[ASH])
-    assert near[0] > far[0] and "with you" in near[1] and "3 m disc centred 2 m from you toward the boss" in near[1]
-    # (MECHB90, R82-1) the rows: the pack 1.5 m / 3 m round you
+    assert "3 m disc centred 4.50 m from you toward the boss" in near[1] and "R83-1" in near[1]
+    # an Arsonist stays near you (0.275 of the way), a Sniper halfway
+    arson = models.minion_boss_kills(SOFT, 1.0, 0.0, SNIPER, "Skeletal Arsonist Minion", ASH, player=6.0, split=0.25)
+    assert "centred 1.65 m from you" in arson[1] and arson[0] != near[0]
+    assert models.minion_pack_offset("Skeletal Sniper Minion", 6.0)[0] == pytest.approx(3.0)
+    # the rows (MECHB91): R82-1's disc 2 m from you, all on you
     for key, pack in models.MINION_PACK_ROWS.items():
         row = models.minion_boss_kills(SOFT, 1.0, 0.0, SNIPER, "x", ASH, catch=key, player=6.0, split=0.25)
         assert row[0] == pytest.approx(_rule_reach(ASH, True, 6.0, 6.0, 0.25, pack) / bosses.USE_EVERY[ASH])

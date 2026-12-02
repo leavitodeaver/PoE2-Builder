@@ -36468,8 +36468,8 @@ MINION_NO_HEAL = "noheal"  # the row key: none of the build's heals (MECHB90: th
 MINION_CATCH_RANGE = "range"  # the row key: a ranged minion at its attack range round the boss (R80-9's other reading)
 MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0: "every use",
                       MINION_NO_HEAL: "without the heals (Clerics, flasks, Deathmarch; their own regeneration only)",
-                      "pack1.5": "ranged minions 1.5 m round you (MECHB89's)",
-                      "pack3": "ranged minions 3 m round you",
+                      "pack_r82": "ranged minions in R82-1's 3 m disc 2 m from you toward the boss",
+                      "pack3": "ranged minions all on you (a 3 m disc round you)",
                       MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)"}
 MINION_STANDOFF = 30.0  # 3 m (10 a metre, as attackRange): your distance from the boss where none is set (LOW)
 MINION_CLUSTER_RADIUS = 1.5  # m: the spread of ranged minions round you (LOW: R80-9's "a cluster a few metres across")
@@ -36478,8 +36478,30 @@ MINION_CLUSTER_RADIUS = 1.5  # m: the spread of ranged minions round you (LOW: R
 # centre, that centre 1.6-3.1 m off the player TOWARD the boss) the ranged pack: an even disc of MINION_PACK[0] m
 # centred MINION_PACK[1] m from you toward the boss (never past it), in place of MINION_CLUSTER_RADIUS round you. Rows:
 # 1.5 m round you (MECHB89's), 3 m round you, at their attack range round the boss (MINION_CATCH_RANGE).
-MINION_PACK = (3.0, 2.0)  # (radius m, centre's offset toward the boss m)
-MINION_PACK_ROWS = {"pack1.5": (1.5, 0.0), "pack3": (3.0, 0.0)}  # row key: (radius, offset)
+MINION_PACK = (3.0, 2.0)  # (radius m, centre's offset toward the boss m): R82-1's disc, now the row "pack_r82"
+# (MECHB91; RESEARCH83 R83-1, research/ranged-minion-positions-pinnacle-r83.md, THE USER "do the research", the manager's
+# ruling 2 Dec 01:15, MEDIUM-LOW: 5 frames of 2 pinnacle fights + 4 clips) ranged minions don't hold at their attack
+# range and don't stay round a player standing off the boss: they close in, BY TYPE. The headline: a MINION_PACK[0] m
+# disc whose centre sits along you -> the boss by type: casters (Storm / Frost Mages, caster spectres, every ranged
+# minion not named below) MINION_CASTER_FROM_BOSS m from the boss on your side (R83-1: ~1-2 m, t ~0.8-1.1); Skeletal
+# Arsonists at t = MINION_STANCE_T["Arsonist"] of the way (~0.2-0.35: their own .ot sets strafe_distance_+% -40, the one
+# ranged skeleton with a strafe change); Snipers at t = 0.5 (between, LOW). You on the boss: everything overlaps (your
+# own standoff decides the distance). Rows: R82-1's 3 m disc 2 m from you ("pack_r82"), all on you ("pack3"), the attack
+# range ring round the boss (MINION_CATCH_RANGE: an upper bound, never seen).
+MINION_CASTER_FROM_BOSS = 1.5  # m (R83-1's ~1-2 m)
+MINION_STANCE_T = {"Arsonist": 0.275, "Sniper": 0.5}  # (by the minion skill's name: the share of the way to the boss)
+MINION_PACK_ROWS = {"pack_r82": (3.0, 2.0), "pack3": (3.0, 0.0)}  # row key: (radius, offset)
+
+
+def minion_pack_offset(name: str, apart: float) -> tuple[float, str]:
+    """(MECHB91, R83-1) (metres from you toward the boss of a ranged minion's pack centre, how) by its type (MINION_
+    STANCE_T, else a caster), you `apart` m from the boss."""
+    apart = max(number(apart), 0.0)
+    for word, t in MINION_STANCE_T.items():
+        if word.lower() in str(name).lower():
+            return t * apart, f"{t:g} of the way to the boss ({word}s, R83-1)"
+    return max(apart - MINION_CASTER_FROM_BOSS, 0.0), (f"{MINION_CASTER_FROM_BOSS:g} m from the boss on your side (a "
+                                                         "caster, R83-1)")
 MINION_BOSS_KILLS_STAT = "_minion_boss_kills"  # stats key: {minion skill: (deaths a second per minion, how)}
 _BOSS_AREAS: dict | None = None
 
@@ -36710,14 +36732,19 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                      f"{name}: no boss use reaches it (never: all alive)")
     rng = number((place or {}).get("range")) / 10
     ranged = bool(place) and not (place or {}).get("melee") and rng > 0 and catch != MINION_CATCH_RANGE
-    pack, pack_off = MINION_PACK_ROWS.get(catch, MINION_PACK) if isinstance(catch, str) else MINION_PACK
     if player is not None and number(player) > 0:
         apart, apart_how = number(player), f"you {number(player):g} m from the boss"
     else:
         apart, apart_how = MINION_STANDOFF / 10, f"you {MINION_STANDOFF / 10:g} m from the boss (MINION_STANDOFF, LOW)"
+    if isinstance(catch, str) and catch in MINION_PACK_ROWS:
+        pack, pack_off = MINION_PACK_ROWS[catch]
+        pack_how = f"{min(pack_off, apart):g} m from you toward the boss (a row)"
+    else:  # (MECHB91, R83-1: by its type)
+        pack = MINION_PACK[0]
+        pack_off, pack_how = minion_pack_offset(name, apart)
     rng = min(rng, apart) if rng > 0 else 0.0
-    stand = (f"with you, an even {pack:g} m disc centred {min(pack_off, apart):g} m from you toward the boss (a ranged "
-             f"minion: R80-9 / R82-1's pinnacle clip, MEDIUM-LOW)" if ranged else
+    stand = (f"an even {pack:g} m disc centred {min(pack_off, apart):.2f} m from you toward the boss ({pack_how}; a "
+             f"ranged minion closes in by type, RESEARCH83 R83-1, MEDIUM-LOW)" if ranged else
              f"round the boss at its {rng:g} m attack range (PoB's)" if rng > 0 else
              "at the boss (no attack range read)")
     evade = min(max(number(defence.get("EvadeChance")), 0.0), 100.0) / 100
