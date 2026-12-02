@@ -64,9 +64,9 @@ def test_low_life_share_with_damage_that_bypasses_or_strips_the_shield_faster():
     assert bosses.low_life_pool_share("Arbiter of Ash", 0.0, 1.0, 1.0)[0] == pytest.approx(0.35)  # (no Energy Shield)
 
 
-def test_the_kings_maze_rows_are_none_one_pack_and_two():
+def test_the_kings_maze_is_two_packs_with_rows_one_and_three():
     rows = bosses.event_kills("The King in the Mists")
-    assert rows[0][0] == 4 and rows[0][1] == (0, 8) and "R82-6" in rows[0][3]
+    assert rows[0][0] == 10 and rows[0][1] == (4, 15) and rows[0][2] == 34 and "R83-7" in rows[0][3]
 
 
 def test_each_boss_area_has_its_origin_from_the_game():
@@ -87,3 +87,11 @@ def test_each_boss_area_has_its_origin_from_the_game():
     assert bosses.area_centre("The Raven Trickster", lands, 6.0)[0] == 6.0
     assert bosses.area_centre("Arbiter of Ash", "NoSuchSkill", 6.0) is None
     assert bosses.area_centre(bosses.WORST, "GADemonClawBossSwordSlam", 6.0) is None
+
+
+def test_boss_crit_has_the_waystone_row():
+    head, row = bosses.crit_rows(5.0)
+    assert head[1:] == (5.0, 30.0) and row[1] == pytest.approx(20.0) and row[2] == 60.0 and "UNVERIFIED" in row[0]
+    assert bosses.crit_rows(None)[1][1] is None
+    fields = bosses.skill_defence_fields("Arbiter of Ash")
+    assert all(f["crit_rows"][0][1] == f["crit"] for f in fields)

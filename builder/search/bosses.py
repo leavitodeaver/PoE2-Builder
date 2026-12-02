@@ -1048,18 +1048,21 @@ KILL_ROWS = {"The Aberration": ((30.0, 1, 1.0, "one Verisium Web killed every 30
 # (MECHD12; RESEARCH82 R82-6, research/king-maze-packs-r82.md, the manager 1 Dec 17:33) The maze's packs ARE in the
 # tables: MonsterPacks ties four packs to WorldArea 416 (Crux of Nothingness), 3-9 cultists each (pack sizes HIGH), the
 # Cultist Witch (1.8M Life, not a quick kill) in three of them, so ~4.5 quick kills a pack; how many packs stand in the
-# maze isn't in the tables (LOW). Kept 4 (one pack), rows 0 (run past them) and 8 (two packs).
+# maze isn't in the tables (LOW). (RESEARCH83 R83-7, research/boss-bones-storms-king-maze-r83.md; the manager 2 Dec
+# 05:13) A 0.5.5 clip shows ~34 s of maze fighting through at least 2, likely 3 packs (the bar named a Daggerdancer, a
+# Witch, a Warrior and a Brute in turn); a 0.4 maze (~10 s) had none, as 0.5.3 added them: 10 (two packs, LOW-MEDIUM),
+# rows 4 (one pack) and 15 (three); a build that runs past them kills fewer.
 EVENT_KILLS: dict[str, tuple[tuple[int, tuple[int, int], float, str, str], ...]] = {
-    "The King in the Mists": ((4, (0, 8), 17.0, "the maze's cultists, killed on the way out (0.5.3; R82-6: ~4.5 quick "
-                                                "kills a pack, how many packs UNVERIFIED; on-kill effects MEDIUM-LOW)",
-                               "LOW"),),
+    "The King in the Mists": ((10, (4, 15), 34.0, "the maze's cultists, killed on the way out (0.5.3; R82-6: ~4.5 "
+                                                  "quick kills a pack; R83-7: 2-3 packs in a 0.5.5 clip; on-kill "
+                                                  "effects MEDIUM-LOW)", "LOW-MEDIUM"),),
 }
 
 
 def event_kills(name: str = DEFAULT) -> list[tuple[int, tuple[int, int], float, str]]:
     """[(kills once a fight, (low, high) rows, over how many s, how)] of EVENT_KILLS for the preset (none: [])."""
-    return [(n, rows, window, f"{n} kills over ~{window:g} s: {what} ({conf}; rows {rows[0]} (the build runs past "
-             f"them) and {rows[1]})") for n, rows, window, what, conf in EVENT_KILLS.get(name, ())]
+    return [(n, rows, window, f"{n} kills over ~{window:g} s: {what} ({conf}; rows {rows[0]} and {rows[1]}; fewer "
+             "when the build runs past them)") for n, rows, window, what, conf in EVENT_KILLS.get(name, ())]
 
 
 def kill_rows(name: str = DEFAULT) -> list[tuple[str, float]]:
@@ -1719,6 +1722,22 @@ MONSTER_ATTACK_CRIT: dict[float, frozenset[str]] = {
     )),
 }
 MONSTER_CRIT_BONUS = 30.0
+# (MECHD12; RESEARCH83 R83-6, research/boss-crit-raise-map-mods-r83.md; the manager 2 Dec 05:13) The headline stays the
+# monster's own crit: no pinnacle boss raises its own (MEDIUM-HIGH: every preset variety's AttackCrit 0.05, no crit /
+# power_charge / lucky stat in its skills' stat sets; buffs applied through BuffDefinitions and server phase scripts not
+# traced). Waystone mods do raise monster crit (MapMonsterCritIncrease1-4: +80-300% increased, +11-30 bonus; Simulacrum
+# to +330% / +60), but pinnacle arenas open with fragments, not a waystone, so they likely don't reach them (MEDIUM-LOW,
+# UNVERIFIED). Row: the top waystone tier, +300% increased and +30 bonus (5% -> 20%, +30% -> +60%), "a harder version".
+BOSS_CRIT_ROW = (300.0, 30.0)  # (% increased crit chance, + crit damage bonus)
+
+
+def crit_rows(crit: float | None, bonus: float = MONSTER_CRIT_BONUS) -> list[tuple[str, float | None, float]]:
+    """[(label, crit chance %, crit damage bonus %)]: the headline and the waystone row (BOSS_CRIT_ROW above)."""
+    inc, more_bonus = BOSS_CRIT_ROW
+    row = None if crit is None else min(crit * (1 + inc / 100), 100.0)
+    return [("headline: the monster's own", crit, bonus),
+            (f"row: +{inc:g}% increased, +{more_bonus:g} bonus (the top waystone crit mod; reaching a pinnacle arena "
+             "UNVERIFIED, leaning no)", row, bonus + more_bonus)]
 SKILL_CRIT: dict[float, frozenset[str]] = {
     0: frozenset((
         'EDSOlrothGroundSlamAftershockSmall', 'GAVoodooKingDeathEffigyPulse', 'GPSCyclopsSpiderBossRipSlamProj',
@@ -1871,7 +1890,8 @@ def skill_defence_fields(name: str | None = None) -> list[dict]:
         crit, crit_how = skill_crit(row["id"], row.get("monster"), row.get("kind"))
         projectile, projectile_how = skill_is_projectile(row["id"])
         out.append({"id": row["id"], "monster": row.get("monster"), "kind": row.get("kind"), "crit": crit,
-                    "crit_how": crit_how, "crit_bonus": MONSTER_CRIT_BONUS, "projectile": projectile,
+                    "crit_how": crit_how, "crit_bonus": MONSTER_CRIT_BONUS, "crit_rows": crit_rows(crit),
+                    "projectile": projectile,
                     "projectile_how": projectile_how})
     return out
 

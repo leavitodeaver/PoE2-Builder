@@ -65,6 +65,6 @@ def test_low_life_pool_share_takes_the_shield_first_and_leaves_the_culled_part_o
 
 def test_the_kings_maze_cultists_are_a_once_a_fight_kill_source_kept_out_of_the_rate():
     rows = bosses.event_kills("The King in the Mists")
-    assert len(rows) == 1 and rows[0][0] == 4 and rows[0][1] == (0, 8) and "maze" in rows[0][3]
+    assert len(rows) == 1 and rows[0][0] == 10 and rows[0][1] == (4, 15) and "maze" in rows[0][3]
     assert bosses.event_kills("Arbiter of Ash") == [] and bosses.event_kills(W) == []
     assert "maze" not in bosses.kills_per_second("The King in the Mists")[1]
