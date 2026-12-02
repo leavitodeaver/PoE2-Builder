@@ -22138,6 +22138,64 @@ def side_ball_lightning_model(rates: dict[int, float], radii: dict[int, float], 
     return mods, notes
 
 
+# Skills PoB scores on their own HIT TIMER (MECHB94; AUDIT53 A53-4, measured, an OVERCOUNT: 2b75e seed 2's 707,595 rests
+# on a side Icestorm under Hourglass, ~x0.78). PoB maps these skills' interval stats to hitTimeOverride /
+# maxHitRatePerEnemy (checked: every hitTimeOverride / maxHitRatePerEnemy in PoB's Data/Skills/*.lua: Rain of Arrows
+# rain_of_arrows_delay_per_arrow, Spear of Solaris solaris_spear_pulse_delay_ms, Storm Lance
+# overcharged_spear_base_frequency_ms, Ball Lightning ball_lightning_base_hit_frequency_ms, Firestorm / Icestorm
+# fire_storm_fireball_delay_ms (+ Icestorm's rain_hit_delay_ms), Galvanic Field base_galvanic_field_beam_delay_ms, Solar
+# Orb solar_orb_base_pulse_frequency_ms, Thunderstorm lightning_storm_hit_frequency_ms, Volcano
+# volcano_fires_projectiles_every_x_ms, Elemental Storm tornado_base_damage_interval_ms, Starfall's fixed 0.3 / 2 s;
+# second source: AUDIT53's same list of 12, and MECH127's LINGERING_HITS on master), and CalcOffence 3093-3095 sets
+# HitSpeed = 1 / HitTime whatever the casts, its DPS AverageDamage x HitSpeed (4576): ONE storm / orb / field on the boss
+# ALL FIGHT, while the cast lasts its Duration and is cast `uses` times a second (a cooldown, Hourglass' 10 s, the press
+# rate). The game: each cast's thing hits for its Duration only, so the share of the fight one is up is
+# min(1, uses x Duration) (overlapping ones share the per-target hit limit: RESEARCH42 R42-3 leans shared, so overlap
+# adds nothing; LOW-MEDIUM on that; Icestorm's UNVERIFIED per-storm row stays icestorm_overlap_note's). Read where:
+# press_model (a pressed side group: its press rate) and lingering_main_model (the main: PoB's Speed, cooldown-capped).
+# Not here (their own models read the uses already): Ball Lightning (ball_lightning_model / side_ball_lightning_model),
+# Elemental Storm (its own cooldown and storms: tempest / storm_rates), Starfall (triggered stars), and for the MAIN only
+# Galvanic Field (galvanic_field_model's Orb uptime) and Volcano (volcano_channel_model). A row whose PoB HitTime is the
+# use time (time x speed = 1: PoB scored it by its casts, e.g. a set without the timer) is left as it is.
+HIT_TIMER_SKILLS = frozenset({"Rain of Arrows", "Spear of Solaris", "Storm Lance", "Ball Lightning", "Firestorm",
+                              "Icestorm", "Galvanic Field", "Solar Orb", "Thunderstorm", "Volcano", "Elemental Storm",
+                              "Starfall"})
+LINGER_OWN_MODELS = frozenset({"Ball Lightning", "Elemental Storm", "Starfall"})
+LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
+
+
+def hit_timer_up(name: str, time: float, speed: float, duration: float, uses: float, main: bool = False
+                 ) -> float | None:
+    """(MECHB94, above) the share of the fight one of `name`'s storms / orbs / fields is up, min(1, uses x Duration), when
+    PoB scored it on its hit timer (`time` its HitTime, unlike 1 / `speed`); None where this reading doesn't apply."""
+    if name not in HIT_TIMER_SKILLS or name in LINGER_OWN_MODELS or (main and name in LINGER_MAIN_OWN):
+        return None
+    time, speed, duration, uses = (number(x) for x in (time, speed, duration, uses))
+    if time <= 0 or speed <= 0 or duration <= 0 or abs(time * speed - 1.0) <= 0.02:
+        return None
+    return min(1.0, max(uses, 0.0) * duration)
+
+
+def lingering_main_model(main: Skill | None, stats: dict, shared: set[str] = frozenset()
+                         ) -> tuple[list[dict], list[dict]]:
+    """(MECHB94, above) a MAIN hit-timer skill's storm up min(1, PoB's Speed x its Duration) of the fight: a DPS more line
+    (its own group where the name sits in another group too, `shared`) and a note; nothing when it is always up."""
+    if main is None:
+        return [], []
+    speed, duration = number(stats.get("Speed")), number(stats.get("Duration"))
+    up = hit_timer_up(main.name, stats.get("HitTime"), speed, duration, speed, main=True)
+    if up is None or up >= 1.0 - 1e-6:
+        return [], []
+    mods = in_group([raw_mod("DPS", "MORE", 100 * (up - 1), main.name)], main.group, shared)
+    return mods, [{
+        "label": f"{main.name}: its storm up only part of the fight*", "value": f"x{up:.3f}", "confidence": "MEDIUM",
+        "basis": (f"PoB scores it on its hit timer (one every {number(stats.get('HitTime')):.2f} s) as if one were on the "
+                  f"boss all fight; it is cast {speed:.3f} times a second (PoB's Speed, its cooldown in it) and each lasts "
+                  f"{duration:.2f} s, so one is up {up:.0%} of the fight (overlap shares the per-target limit, R42-3; "
+                  "AUDIT53 A53-4: an OVERCOUNT before)"),
+        "play": f"Recast {main.name} as soon as it is ready."}]
+
+
 def kaom_conversion(main: Skill, embodied: float) -> tuple[list[dict], str]:
     """(MECHB75) The Kaom embodiment's Physical to Fire conversion on the main attack at the embodied share (above)."""
     if embodied <= 0:
@@ -24234,6 +24292,16 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         busy += real * action * time_k
         # (MECHB28: a side Orb of Storms' damage is its bolts, orb_cycle: PoB's entry is one bolt per cast)
         ratio = (orb_rates[rate["index"]][1] if rate["index"] in orb_rates else real * hits) / speed
+        # (MECHB94, AUDIT53 A53-4: hit_timer_up's note) a skill PoB scores on its hit timer keeps one storm on the boss
+        # ALL FIGHT whatever its Speed, so presses / Speed read x1 under a cooldown (Hourglass' 10 s Icestorm): its
+        # storm is up min(1, presses x Duration) of the fight instead
+        linger = None if rate["index"] in orb_rates else hit_timer_up(
+            rate["name"], rate.get("time"), speed, rate.get("duration"), real)
+        if linger is not None:
+            ratio = linger
+            how += (f"; PoB scores it on its {number(rate.get('time')):.2f} s hit timer, one always on the boss: each "
+                    f"lasts {number(rate.get('duration')):.2f} s, so one is up {linger:.0%} of the fight "
+                    "(min(1, uses x Duration); overlap shares the per-target limit, R42-3)")
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for

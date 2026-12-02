@@ -6634,6 +6634,11 @@ class Assumptions:
                                                                        main.name, models.ICESTORM_LIMIT_STAT,
                                                                        models.ICESTORM_STORMS,
                                                                        [e["text"] for e in source_lines]))
+        if main is not None and main.name in models.HIT_TIMER_SKILLS:  # (MECHB94, A53-4: hit_timer_up's note)
+            linger_stats = build.call("stats", fields=["Speed", "HitTime", "Duration"])
+            linger_mods, linger_notes = models.lingering_main_model(main, linger_stats,
+                                                                    models.shared_names(found, main.group, {main.name}))
+            hand_mods, hand_notes = hand_mods + linger_mods, hand_notes + linger_notes
         if main is not None and main.group is not None and any(  # (MECHB52: Primal Bounty's Owl Feathers, R42-15)
                 models.PRIMAL_FEATHER.match(e["text"].strip()) for e in source_lines):
             pb_stats = build.call("stats", fields=["Speed", "ProjectileCount"])
