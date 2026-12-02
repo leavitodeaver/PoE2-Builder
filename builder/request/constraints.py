@@ -23,6 +23,7 @@ FACT_FIELDS = [
     "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
     "EffectiveBlockChance", "EvadeChance", "SpiritUnreserved", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
     "MovementSpeedMod",  # (the movement speed floor, THE USER 23 Nov: objective.with_movement)
+    "CritExtraDamageReduction",  # (MECHC85: boss_hits.crit_more, the survive check's critting row)
 ]
 RESIST_STAT = {d: f"{d.value.capitalize()}Resist" for d in DamageType}
 MAX_HIT_STAT = {d: f"{d.value.capitalize()}MaximumHitTaken" for d in DamageType}

@@ -551,13 +551,35 @@ def biggest_reading(stats: dict) -> dict | None:
     return read
 
 
+# The biggest hits critting (MECHC85; MECHD12's dd72b05c via the manager 1 Dec 23:46, R81-4): PoB's MaximumHitTaken is the
+# pool's own (CalcDefence: no enemy crit in it) and the survival check compares it with a hit that doesn't crit, while
+# the boss's attacks crit 5% of the time for +30% (bosses.BOSS_HIT_PLACEHOLDERS: PoB's enemyCritChance 5 /
+# enemyCritDamage 30, the monster's own; spells carry their own 5-7%). A row beside the headline: each type's biggest hit
+# x (1 + 30% x (1 - the build's CritExtraDamageReduction)), PoB's reduction (ReduceCritExtraDamage: "no extra damage from
+# Critical Hits while ...", the normal Body Armour line, ...; its conditions PoB's). Not read (labelled): "Cannot be
+# Critically Hit while Parrying" (Consistent Intake: unparsed, MECHC83's unread list from the coverage report),
+# Blade Catcher's "Defend with N% of Armour against Critical Hits" (PoB's Armour reading is its own). Reported only:
+# it changes no floor.
+BOSS_CRIT_BONUS = 30.0  # (%: bosses.BOSS_HIT_PLACEHOLDERS["enemyCritDamage"], the monster's base_critical_hit_damage_bonus)
+
+
+def crit_more(stats: dict) -> float:
+    """A critting boss hit over a plain one for this build (BOSS_CRIT_BONUS's note)."""
+    cut = min(max(number(stats.get("CritExtraDamageReduction")), 0.0), 100.0)
+    return 1.0 + BOSS_CRIT_BONUS / 100.0 * (1.0 - cut / 100.0)
+
+
 def survival(stats: dict) -> dict:
     """Can the build take one hit of each type the boss deals? Per reading, the types it can't (MaximumHitTaken, with
-    Darkness once objective.prepare has run, against hit_sizes)."""
+    Darkness once objective.prepare has run, against hit_sizes). (MECHC85) "crit": the types it can't take when the
+    headline's biggest hit crits (BOSS_CRIT_BONUS's note; a row, not a reading of "fails")."""
     name = boss_name(stats)
     fails = {r: [t for t, hit in hit_sizes(name, r).items()
                  if hit > 0 and number(stats.get(f"{t}MaximumHitTaken")) < hit] for r in READINGS}
-    return {"boss": name, "fails": fails, "headline_only": not fails["headline"] and bool(fails["harsh"])}
+    more = crit_more(stats)
+    crit = [t for t, hit in hit_sizes(name).items() if hit > 0 and number(stats.get(f"{t}MaximumHitTaken")) < hit * more]
+    return {"boss": name, "fails": fails, "headline_only": not fails["headline"] and bool(fails["harsh"]), "crit": crit,
+            "crit_more": more}
 
 
 def survival_text(stats: dict) -> tuple[str, str, bool | None, str]:
@@ -575,6 +597,11 @@ def survival_text(stats: dict) -> tuple[str, str, bool | None, str]:
     else:
         verdict = "one hit kills: " + ", ".join(s["fails"]["headline"]) + (
             " (even at the low bound)" if s["fails"]["low"] else " (survives the converted-only low bound)")
+    new = [t for t in s["crit"] if t not in s["fails"]["headline"]]
+    verdict += ("; row, the biggest hit critting (5% of the boss's attacks, +30%" + (
+        f", x{s['crit_more']:.2f} after your crit reduction" if s["crit_more"] < 1 + BOSS_CRIT_BONUS / 100 - 1e-9 else "")
+        + "): " + (("also kills: " + ", ".join(f"{t} {head[t] * s['crit_more']:,.0f}" for t in new)) if new
+                   else "survived" if not s["crit"] else "no more types") + ")")
     note = (f"{s['boss']}: each type's biggest ordinary hit, {sources_text(s['boss'])}; level {LEVEL}; spells by "
             f"their own effectiveness, attacks {BASE_DAMAGE:g} x the boss's multiplier x the skill's own; x unique "
             f"{UNIQUE_LESS:g} x the level's more (Elemental x{LEVEL_MORE['elemental']:g}, Chaos x{LEVEL_MORE['chaos']:g}); "
