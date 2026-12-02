@@ -56,7 +56,9 @@ def fake_gear(monkeypatch, equipped, finds, budget=float("inf")):
     """`finds`: slot -> (item, score after, shortfall after) a narrow gear round puts in."""
     gear = Gear.__new__(Gear)
     gear.build, gear.ctx, gear.lam = FakeBuild(equipped), types.SimpleNamespace(budget=budget), 0.0
-    gear.slots = {s: None for s in ("Helmet", "Gloves", "Ring 1", "Ring 2", "Belt", "Boots", "Flask 1", "Charm 1")}
+    gear.slots = {s: None for s in ("Helmet", "Gloves", "Ring 1", "Ring 2", "Belt", "Boots", "Flask 1", "Flask 2",
+                                    "Charm 1", "Charm 2")}
+    gear.charges = types.SimpleNamespace(charm_limit=1)
     gear.restriction = lambda slot: "normal" if slot == "Gloves" else None
     monkeypatch.setattr(gear_module, "shortfall_of", lambda build: build.short)
     gear.asked = []
@@ -122,7 +124,8 @@ def test_an_empty_slot_that_beats_the_white_stays_empty(monkeypatch):
 
     def reweigh():
         weighed.append(1)
-        gear.build.score = 5.2  # (off, the exact score is higher than with the white on: 8469's Boots)
+        if "Boots" not in gear.build.equipped:
+            gear.build.score = 5.2  # (off, the exact score is higher than with the white on: 8469's Boots)
 
     gear.late_fill(clock.now() + 60.0, reweigh)
     assert gear.build.equipped == {} and weighed and gear.late_rows[0]["kept"] and gear.late_rows[0]["tried"] is None
@@ -133,7 +136,8 @@ def test_a_change_the_exact_weighing_refuses_goes_back(monkeypatch):
     gear = fake_gear(monkeypatch, {}, {"Ring 1": (ring, 5.5, 0.0)})
 
     def reweigh():
-        gear.build.score = 4.8
+        if "Ring 1" in gear.build.equipped:
+            gear.build.score = 4.8
 
     gear.late_fill(clock.now() + 60.0, reweigh)
     assert gear.build.equipped == {} and gear.build.score == 5.0 and not gear.late_rows[0]["kept"]
@@ -195,15 +199,64 @@ def test_an_empty_ring_gets_a_real_item_not_the_cheapest_base(engine, monkeypatc
 
 
 def test_the_slot_most_likely_to_pay_goes_first(monkeypatch):
-    """(the manager 1 Dec 19:46) 0242: Ring 2's round overran its share and the Belt got none. The order goes by a one-batch
-    screen of each slot's plain bases and uniques: the biggest expected gain first, an empty slot ahead of a white on a tie."""
+    """(the manager 1 Dec 19:46) 0242: Ring 2's round overran its share and the Belt got none. The order goes by
+    late_screen's expected gain, the biggest first, an empty slot ahead of a white on a tie, and every flask / charm slot
+    after every gear slot."""
     gear = fake_gear(monkeypatch, {"Ring 2": item("Vitalic Ring")}, {})
     del gear.late_order  # (the real one)
-    gains = {"Ring 1": 0.0, "Ring 2": 0.1, "Belt": 0.4, "Boots": 0.1}
-    gear.candidates = lambda slot: [item(f"{slot} pick")]
-    gear.allowed = lambda slot, option: True
-    gear.deltas = lambda slot, raws: [(gear.build.score + gains[slot], {}) for _ in raws]
-    assert gear.late_order(["Ring 1", "Ring 2", "Belt", "Boots"]) == ["Belt", "Boots", "Ring 2", "Ring 1"]
+    gains = {"Ring 1": 0.0, "Ring 2": 0.1, "Belt": 0.4, "Boots": 0.1, "Flask 2": 0.9}
+    gear.late_screen = lambda slot: gear.build.score + gains[slot]
+    assert gear.late_order(["Ring 1", "Ring 2", "Flask 2", "Belt", "Boots"]) == ["Belt", "Boots", "Ring 2", "Ring 1", "Flask 2"]
     assert gear.late_order(["Ring 2"]) == ["Ring 2"]
-    gear.candidates = lambda slot: []  # (nothing to screen: no gain, empty slots first, then the slots' order)
+    gains.update({"Ring 2": 0.0, "Belt": 0.0, "Boots": 0.0})  # (a tie: empty slots first, then the slots' order)
     assert gear.late_order(["Ring 2", "Belt", "Boots"]) == ["Belt", "Boots", "Ring 2"]
+
+
+def test_the_screen_sees_what_a_rare_can_bring(monkeypatch):
+    """POE2T10106: a plain-base screen put 0242's empty Belt (any belt adds its implicit) ahead of the white Ring 2, whose
+    gain lies in its affixes (+1 to Level of all Spell Skills). late_screen also scores each affix alone on the best base."""
+    from builder.search.rares import Affix
+
+    gear = fake_gear(monkeypatch, {"Ring 2": item("Vitalic Ring")}, {})
+    gear.ctx.bases_by_name = {"Pearl Ring": {"name": "Pearl Ring", "type": "Ring"}}
+    gear.candidates = lambda slot: [item("Pearl Ring")]
+    gear.allowed = lambda slot, option: True
+    spell = Affix("SpellLevels", "SpellLevels", "Prefix", 1, ("+1 to Level of all Spell Skills",))
+    gear.pools = types.SimpleNamespace(item_level=82, pool=lambda name: [spell])
+    gear.magic_pools = {}
+    monkeypatch.setattr(gear_module, "rare_text", lambda slot, base, level, affixes: "rare " + affixes[0].id)
+    gear.deltas = lambda slot, raws: [(gear.build.score + (0.7 if r.startswith("rare") else 0.01), {}) for r in raws]
+    assert gear.late_screen("Ring 2") == pytest.approx(gear.build.score + 0.7)
+
+
+def test_empty_flask_and_charm_slots_join_only_with_the_gates_rescore(monkeypatch):
+    """(the manager 1 Dec 20:55) empty flask slots and the charm slots the belt allows join late_fill, and only when the
+    keep test is the gate's finished scoring (`rescore`): the one-weigh reading after a commit read 2b75d's plain Mana
+    flask x1.0399 where the gate reads x1.0000 (POE2T10103)."""
+    gear = fake_gear(monkeypatch, {"Flask 1": item("Life Flask")}, {})
+    assert "Flask 2" not in gear.late_slots() and gear.late_slots(flasks=True)[-2:] == ["Flask 2", "Charm 1"]
+    gear.late_fill(clock.now() + 60.0, lambda: None)
+    assert "Flask 2" not in {r["slot"] for r in gear.late_rows}
+    gear.late_fill(clock.now() + 60.0, lambda: None, rescore=lambda: None)
+    assert {"Flask 2", "Charm 1"} <= {r["slot"] for r in gear.late_rows} and "Charm 2" not in {r["slot"] for r in gear.late_rows}
+
+
+def test_the_keep_test_uses_the_gates_rescore_not_the_one_weigh_reading(monkeypatch):
+    """The narrow round's commit reads a gain (5.5), the one-weigh reweigh agrees (5.5), the gate's rescore says no gain:
+    the item goes back. A rescore that agrees keeps it."""
+    flask = item("Mana Flask")
+    gear = fake_gear(monkeypatch, {}, {"Flask 2": (flask, 5.5, 0.0)})
+    gear.slots = {"Flask 2": None}
+    calls = []
+
+    def rescore():
+        calls.append(1)
+        if "Flask 2" in gear.build.equipped:
+            gear.build.score = 5.0
+
+    gear.late_fill(clock.now() + 60.0, lambda: None, rescore=rescore)
+    assert gear.build.equipped == {} and not gear.late_rows[0]["kept"] and len(calls) == 2  # (before, after)
+    gear = fake_gear(monkeypatch, {}, {"Flask 2": (flask, 5.5, 0.0)})
+    gear.slots = {"Flask 2": None}
+    gear.late_fill(clock.now() + 60.0, lambda: None, rescore=lambda: None)
+    assert gear.build.equipped == {"Flask 2": flask} and gear.late_rows[0]["kept"]
