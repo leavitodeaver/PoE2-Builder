@@ -1,5 +1,5 @@
 {
- "_about": "Uniques the game drops that PoB's unique list lacks (COV34; H5-3 part 2). GameData.uniques adds each one whose name PoB doesn't list, in PoB's raw item text, so the search, required uniques, prices and the coverage audit see it. Each entry names its sources.",
+ "_about": "Uniques the game drops that PoB's unique list lacks (COV34; H5-3 part 2). GameData.uniques adds each one whose name PoB doesn't list, in PoB's raw item text, so the search, required uniques, prices and the coverage audit see it. Each entry names its sources. (GEM59, the manager 1 Dec 21:33) An entry with \"replaces\": true REPLACES PoB's unique of that name, whose vendored text is out of date (a changed base, a granted skill or a line it lacks, a line kept on an old variant only). \"stale\": text in PoB's own copy that marks it out of date; tests/test_gem59_uniques.py fails once PoB's export no longer holds it, or (no \"stale\") once PoB's copy carries every line of ours: PoB caught up, drop the entry.",
  "uniques": [
   {
    "base": "Tethering Bands",
@@ -12,6 +12,100 @@
     "poe2db https://poe2db.tw/us/The_Masters_Reach (fetched 15 Nov 2026): implicit 'Grants Skill: Level 15 Untether'; explicit (200-300)% increased Armour and Energy Shield, +(75-125) to maximum Life, +(15-25) to Intelligence, the three Open Weakness lines; dropped by Vessel of Kulemak (0.5.4)",
     "poe.ninja lists it (Tethering Bands; COV33: 0.022 div, 1,459 listed): obtainable in the league",
     "not in the game's unique collection layout (UniqueStashLayout has no row for Words 807), so live.json's unique rule doesn't list it"
+   ]
+  },
+  {
+   "name": "Nightfall",
+   "base": "Glacial Fortress",
+   "type": "Shield",
+   "key": "Nightfall, Glacial Fortress",
+   "replaces": true,
+   "stale": [
+    "Fortress Tower Shield"
+   ],
+   "raw": "Rarity: UNIQUE\nNightfall\nGlacial Fortress\nLeague: Runes of Aldur\nLevelReq: 70\nImplicits: 2\nGrants Skill: Raise Shield\nGrants Skill: Level (1-20) Soaring Midnight\n+150 Strength Requirement\n{range:0.5}(10-20)% increased Block chance\n{range:0.5}(350-450)% increased Armour\n{range:0.5}+(30-40)% to Cold Resistance\n{range:0.5}(10-20)% of Fire damage taken as Cold damage\n{range:0.5}(10-20)% of Lightning damage taken as Cold damage\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 419 (Words 168 'Nightfall'); BaseItemTypes 3025 Metadata/Items/Armours/Shields/FourShieldStrUnique1 'Glacial Fortress' (drop level 70; PoB Data/Bases/shield.lua 635, hidden); Mods 3884 UniqueSoaringMidnightSkill1 (the grant, GenerationType 3). PoB's own text still has the old Fortress Tower Shield and no grant (MECH126's find, the manager 1 Dec 13:01)",
+    "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Nightfall, Glacial Fortress: 'Grants Skill: Raise Shield', 'Grants Skill: Level 16 Soaring Midnight', the six lines above",
+    "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): 6 worn copies, all Glacial Fortress, granting Soaring Midnight at level 18-20 (item level ~81): written as PoB's usual '(1-20)' template, granted_rolls' endgame 18 assumed until priced"
+   ]
+  },
+  {
+   "name": "Nebuloch",
+   "base": "Execratus Hammer",
+   "type": "One Hand Mace",
+   "key": "Nebuloch, Execratus Hammer",
+   "replaces": true,
+   "stale": [
+    "Brigand Mace"
+   ],
+   "raw": "Nebuloch\nExecratus Hammer\nLeague: Dawn of the Hunt\nAdds (39-48) to (69-79) Physical Damage\n+(20-30)% to Critical Damage Bonus\nAdds (25-36) to (44-55) Chaos damage\nAttacks consume an Endurance Charge to Critically Hit\nTake 100 Chaos damage per second per Endurance Charge\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 330 (Words 1010 'Nebuloch'); BaseItemTypes 2051 Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace12 'Execratus Hammer' (40-60 Physical; PoB Data/Bases/mace.lua 107), where PoB's text has the Brigand Mace (28-38)",
+    "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Nebuloch, Execratus Hammer, the same five lines",
+    "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): 3 worn copies, all Execratus Hammer"
+   ]
+  },
+  {
+   "name": "Hateforge",
+   "base": "Moulded Mitts",
+   "type": "Gloves",
+   "key": "Hateforge, Moulded Mitts",
+   "replaces": true,
+   "stale": [],
+   "raw": "Rarity: UNIQUE\nHateforge\nMoulded Mitts\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.4.0\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Moulded Mitts\n{base:3}Runemastered Moulded Mitts\n{base:1}Moulded Mitts\nLevelReq: 33\nImplicits: 0\n{variant:1}{range:0.5}(50-80)% increased Armour\n{variant:2}{range:0.5}(300-400)% increased Armour\n{variant:2}{range:0.5}Gain (3-6) Rage on Hit\nGain a random Charge on reaching Maximum Rage, no more than once every (3-6) seconds\nLose all Rage on reaching Maximum Rage\n{variant:2}{range:0.5}(-10-10) to Maximum Rage\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 239 (Words 1348 'Hateforge'); Mods 4188 UniqueMaximumRage1 maximum_rage [-10, 10] beside 4189 / 4190 (its other two lines); PoB's text lacks it",
+    "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Hateforge: '(-10-10) to Maximum Rage' with its other four lines",
+    "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): a worn copy '+8 to Maximum Rage'; patch 0.1.1 'Fixed a bug with the Hateforge Unique where negative values of the \"to Maximum Rage\" Modifier caused the Modifier to not show'"
+   ]
+  },
+  {
+   "name": "Prism Guardian",
+   "base": "Intricate Crest Shield",
+   "type": "Shield",
+   "key": "Prism Guardian, Intricate Crest Shield",
+   "replaces": true,
+   "stale": [
+    "Sectarian Crest Shield"
+   ],
+   "raw": "Rarity: UNIQUE\nPrism Guardian\nIntricate Crest Shield\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.2.1\nVariant: Pre 0.4.0\nVariant: Current\nSelected Variant: 3\n{base:1}Intricate Crest Shield\n{base:2}Runeforged Intricate Crest Shield\nLevelReq: 65\nImplicits: 1\n{base:1,2}Grants Skill: Raise Shield\n{range:0.5}(150-200)% increased Armour and Energy Shield\n{variant:3}+50 to Spirit\n{range:0.5}+(20-30) to Dexterity\n{range:0.5}+(10-20)% to all Elemental Resistances\n{variant:3}1% increased Spirit Reservation Efficiency of Buff Skills per 100 Maximum Life\n{variant:1}+1 to Maximum Spirit per 50 Maximum Life\n{variant:2}+1 to Maximum Spirit per 25 Maximum Life\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 315 (Words 114 'Prism Guardian'); BaseItemTypes 3031 Metadata/Items/Armours/Shields/FourShieldStrInt2Endgame 'Intricate Crest Shield' (drop level 65), where PoB's text has the Sectarian Crest Shield (33)",
+    "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Prism Guardian, Intricate Crest Shield, the same lines",
+    "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): 2 worn copies, both Intricate Crest Shield"
+   ]
+  },
+  {
+   "name": "Voll's Protector",
+   "base": "Plated Vestments",
+   "type": "Body Armour",
+   "key": "Voll's Protector, Plated Vestments",
+   "replaces": true,
+   "stale": [
+    "{variant:2}{range:0.5}(150-200)% increased Armour and Energy Shield"
+   ],
+   "raw": "Rarity: UNIQUE\nVoll's Protector\nPlated Vestments\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.4.0\nVariant: Current\nSelected Variant: 3\n{base:3}Runemastered Ironclad Vestments\n{base:2}Runeforged Plated Vestments\n{base:1}{variant:1}Ironclad Vestments\n{base:1}{variant:2,3}Plated Vestments\nLevelReq: 59\nImplicits: 0\n{variant:1}{range:0.5}(100-150)% increased Armour and Energy Shield\n{variant:2,3}{range:0.5}(150-200)% increased Armour and Energy Shield\n25% reduced maximum Mana\n{variant:2,3}{range:0.5}+(13-17)% to Chaos Resistance\n25% chance to gain a Power Charge on Critical Hit\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 35 (Words 42 \"Voll's Protector\"); PoB's text gives the (150-200)% Armour and Energy Shield line to variant 2 only, so its Current variant (3) has none",
+    "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Voll's Protector, Plated Vestments: '(150-200)% increased Armour and Energy Shield'",
+    "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): a worn copy '178% increased Armour and Energy Shield'"
+   ]
+  },
+  {
+   "name": "Bones of Ullr",
+   "base": "Lattice Sandals",
+   "type": "Boots",
+   "key": "Bones of Ullr, Lattice Sandals",
+   "replaces": true,
+   "stale": [
+    "{variant:2}{range:0.5}+(20-40) to maximum Mana"
+   ],
+   "raw": "Rarity: UNIQUE\nBones of Ullr\nLattice Sandals\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runeforged Lattice Sandals\n{base:1}Lattice Sandals\n{base:3}Runemastered Lattice Sandals\nLevelReq: 16\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n{variant:3}{range:0.5}(5-15)% increased Movement Speed\n{range:0.5}(40-60)% increased Energy Shield\n{variant:1}+25 to maximum Life\n{variant:2,3}{range:0.5}+(20-40) to maximum Life\n{variant:1}+25 to maximum Mana\n{variant:2,3}{range:0.5}+(20-40) to maximum Mana\n{variant:1,2}20% reduced Reservation Efficiency of Skills which create Undead Minions\n{variant:3}{range:0.5}(20-30)% increased Reservation Efficiency of Skills which create Undead Minions\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 110 (Words 126 'Bones of Ullr'); PoB's text gives the +(20-40) Mana line to variant 2 only, so its Current variant (3) has none",
+    "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Bones of Ullr: '+(20-40) to maximum Mana'",
+    "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): worn copies +23 / +21 / +30 to maximum Mana"
    ]
   }
  ]

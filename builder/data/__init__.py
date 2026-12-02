@@ -173,9 +173,13 @@ class GameData:
     @cached_property
     def uniques(self) -> list[dict]:
         """PoB's uniques, then the ones the game drops that PoB's list lacks (tool_uniques.json: The Master's Reach),
-        each only while PoB has no unique of that name."""
+        each only while PoB has no unique of that name; and (GEM59) an entry marked "replaces" in place of PoB's copy of
+        that name, whose text is out of date (Nightfall's Glacial Fortress and Soaring Midnight, Nebuloch's base, ...)."""
         uniques = list(self._part("uniques")["uniques"])
         names = {u["name"] for u in uniques}
+        newer = {extra["name"]: extra for extra in tool_uniques() if extra.get("replaces")}
+        uniques = [{key: newer[u["name"]][key] for key in ("base", "key", "name", "raw", "type")}
+                   if u["name"] in newer else u for u in uniques]
         for extra in tool_uniques():
             if extra["name"] not in names:
                 uniques.append({key: extra[key] for key in ("base", "key", "name", "raw", "type")})

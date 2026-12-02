@@ -1,0 +1,70 @@
+"""GEM59 (the manager 1 Dec 21:33): uniques whose current version PoB's vendored text lacks are replaced by
+builder/data/tool_uniques.json's "replaces" entries (Nightfall's Glacial Fortress and Soaring Midnight first). The
+catch-up test fails once PoB's own export carries the current version: then drop the entry."""
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+
+from builder.data import DATA_ROOT, GameData, tool_uniques
+
+REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Protector", "Bones of Ullr"}
+
+
+def pob_export() -> dict[str, str]:
+    """PoB's own unique texts by name (the dump GameData reads, before tool_uniques)."""
+    found = sorted(DATA_ROOT.glob("pob-*/uniques.json"))
+    if not found:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    return {u["name"]: u["raw"] for u in json.loads(found[-1].read_text(encoding="utf-8"))["uniques"]}
+
+
+def lines(raw: str) -> set[str]:
+    return {re.sub(r"\{[^}]*\}", "", line).strip() for line in raw.splitlines() if line.strip()}
+
+
+def test_the_replacing_entries_win_over_pobs_copies():
+    try:
+        data = GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    newer = {e["name"]: e for e in tool_uniques() if e.get("replaces")}
+    assert set(newer) == REPLACED
+    by_name = {}
+    for u in data.uniques:
+        by_name.setdefault(u["name"], []).append(u)
+    for name, entry in newer.items():
+        assert [u["raw"] for u in by_name[name]] == [entry["raw"]], name  # (one copy: ours)
+        assert len(entry["sources"]) >= 2 and entry["sources"][0].startswith("game files")
+    assert by_name["Nightfall"][0]["base"] == "Glacial Fortress"
+    assert "Grants Skill: Level (1-20) Soaring Midnight" in by_name["Nightfall"][0]["raw"]
+    assert by_name["Nebuloch"][0]["base"] == "Execratus Hammer"
+
+
+def test_pob_has_not_caught_up_yet():
+    """Fails once PoB's export holds the current version (its stale text gone, or every line of ours in it): PoB caught
+    up, so remove that entry from tool_uniques.json."""
+    pob = pob_export()
+    for entry in (e for e in tool_uniques() if e.get("replaces")):
+        theirs = pob.get(entry["name"])
+        assert theirs is not None, f"{entry['name']}: PoB dropped it; check the entry"
+        if entry["stale"]:
+            assert any(s in theirs for s in entry["stale"]), f"{entry['name']}: PoB caught up (stale text gone)"
+        else:
+            missing = {line for line in lines(entry["raw"]) if line not in lines(theirs)}
+            assert missing, f"{entry['name']}: PoB caught up (it now carries every line of ours)"
+
+
+def test_soaring_midnight_is_offered_as_nightfalls_skill():
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.skeletons import skill_problems
+
+    try:
+        ctx = Context(make_payload(BuildRequest(main_skill="Soaring Midnight")))
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    assert ("unique", "Nightfall", None) in ctx.granted_by.get("Soaring Midnight", [])
+    assert not [p for p in skill_problems(ctx, "Soaring Midnight") if "no passive or unique grants it" in p]
