@@ -95,3 +95,15 @@ def test_the_bypass_cut_keeps_that_share_of_the_extra_uses():
     kept = conditions.bypass_time_shared(out, timing, 0.25)["Rage"][0]
     assert abs(kept[1] - 2.736 * 0.25) < 1e-9 and kept[3:] == (11.37, 15.0) and "25%" in kept[2]
     assert conditions.bypass_time_shared(out, timing) == conditions.bypass_time_shared(out, timing, 1.0)
+
+
+def test_a_line_set_for_pobs_product_is_read_at_its_true_share():
+    # annihilation_model's line is lost / (1 - the curse's share) so PoB's product comes out additive; its time is lost
+    mods = [{**models.line("1% more Attack and Cast Speed", -100 * 0.1 / (1 - 0.2), skill="Main"),
+             models.PLAYER_TIME_KEY: "Hayoxi's extra curse casts", models.PLAYER_TIME_SHARE: 0.1}]
+    assert models.time_cuts(mods, "Main") == [("Hayoxi's extra curse casts", 0.1)]
+
+
+def test_each_time_model_labels_its_line():
+    mods, notes = models.warcry_press_model([("Infernal Cry", 0.2, "its cooldown", 0.5)], "Boneshatter")
+    assert models.time_cuts(mods, "Boneshatter") == [("Warcries", 0.1)]

@@ -3607,7 +3607,8 @@ def repulsion_wave(build: Build, main: models.Skill | None, found: list[models.S
     dps, lost, notes = models.repulsion_wave_model(
         wave, hits, cast, use.delay, use.duration, models.number(got.get("WardRegenRecovery")),
         ward_cost, models.number(got.get("CombinedDPS")), landings, how, hits_how)
-    mods = [models.line("1% more Attack and Cast Speed", -100 * lost, skill=main.name)] if lost > 0 else []
+    mods = [{**models.line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
+             models.PLAYER_TIME_KEY: "Repulsion recasts"}] if lost > 0 else []
     return dps, mods, notes
 
 
@@ -5725,7 +5726,8 @@ class Assumptions:
                                                          models.number(row.get("castTime")) or cry.cast_time, how, charges)
             embodiment = (up, kaom_how)
             if kaom_busy > 0:  # (its casts take the main skill's time; warcry_presses then leaves Ancestral Cry out)
-                hand_mods = hand_mods + [models.line("1% more Attack and Cast Speed", -100 * kaom_busy, skill=main.name)]
+                hand_mods = hand_mods + [{**models.line("1% more Attack and Cast Speed", -100 * kaom_busy, skill=main.name),
+                                            models.PLAYER_TIME_KEY: "Kaom's Ancestral Cry"}]
         cry_mods, cry_notes = self.warcry_presses(found, main, kaom_busy > 0)  # (MECHB63: the other Warcries' casts)
         hand_mods, hand_notes = hand_mods + cry_mods, hand_notes + cry_notes
         if embodiment[0] > 0 or any(models.KAOMS_BLESSING.match(t.strip()) or models.SHAPESHIFT_EVERY_SECOND_SLAM.search(t)
@@ -6299,7 +6301,8 @@ class Assumptions:
                 # (MECHC34, MECHC30's leftover (c): the taps' blocked hits can Heavy Stun you)
                 tap_stun, tap_how = recovery_mod.raised_tap_stun_of(build, plan.taps)
                 if main is not None and main.name != models.RAISE_SHIELD and tap_stun > 0:
-                    hand_mods = hand_mods + [models.line("1% more Attack and Cast Speed", -100 * tap_stun, skill=main.name)]
+                    hand_mods = hand_mods + [{**models.line("1% more Attack and Cast Speed", -100 * tap_stun, skill=main.name),
+                                                models.PLAYER_TIME_KEY: "Heavy Stuns from Raise Shield taps"}]
                 if tap_how:
                     hand_notes = hand_notes + [{"label": "Heavy Stun on you from Raise Shield taps*",
                                                 "value": f"{tap_stun:.1%} of the fight", "basis": tap_how,
@@ -6314,7 +6317,8 @@ class Assumptions:
             stun, stun_how = recovery_mod.reprieve_stun_of(build, paid)
             busy = min(paid * windup + stun, 0.95)
             if main is not None and main.name != RUNIC_REPRIEVE and busy > 0:
-                hand_mods = hand_mods + [models.line("1% more Attack and Cast Speed", -100 * busy, skill=main.name)]
+                hand_mods = hand_mods + [{**models.line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
+                                            models.PLAYER_TIME_KEY: "Runic Reprieve's channels and stuns"}]
             hand_notes = hand_notes + [{
                 "label": "Runic Reprieve's channels and Heavy Stuns off the main skill*",
                 "value": f"{busy:.1%} of the fight",
@@ -11201,7 +11205,8 @@ class Assumptions:
                 models.raw_mod("MaxBlockIfNotBlockedRecently", "FLAG", 1, tag=RAISED_TAG),
                 models.raw_mod("CannotEvade", "FLAG", 1, tag=RAISED_TAG)]
         if share > 0:
-            mods.append(models.line("1% more Attack and Cast Speed", -100 * share, skill=main))
+            mods.append({**models.line("1% more Attack and Cast Speed", -100 * share, skill=main),
+                           models.PLAYER_TIME_KEY: "Heavy Stuns while channelling"})
         return mods, [note]
 
     def turtle_charm(self, texts: list[str], mods: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -12195,7 +12200,8 @@ class Assumptions:
         if busy <= 0 or main is None:
             return [], []
         busy = min(busy, 0.9)
-        return [models.line("1% more Attack and Cast Speed", -100 * busy, skill=main)], [{
+        return [{**models.line("1% more Attack and Cast Speed", -100 * busy, skill=main),
+                   models.PLAYER_TIME_KEY: "Remnant presses"}], [{
             "label": "Time pressing Remnant skills", "value": round(busy, 3),
             "basis": f"{', '.join(parts)} (base cast times; pressed on cooldown for their Remnants): {busy:.1%} of the "
                      f"fight not spent on {main}",

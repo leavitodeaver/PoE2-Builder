@@ -2447,7 +2447,8 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
                                "can't consume charges (game files), which PoB doesn't read", "confidence": "theory"})
         if meta == "Mirage Archer" and up > 0 and not rolling and main is not None:
             busy = DODGE_ROLL_SECONDS / MIRAGE_COOLDOWN
-            mods.append(line("1% more Attack and Cast Speed", -100 * busy, skill=main.name))
+            mods.append({**line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
+                           PLAYER_TIME_KEY: "Mirage Archer's roll"})
             notes.append({"label": f"Time spent dodge rolling for Mirage Archer ({main.name})",
                           "value": f"{busy:.1%} less Attack and Cast Speed",
                           "basis": f"one roll per Mirage, every {MIRAGE_COOLDOWN:g} s, takes {DODGE_ROLL_SECONDS:g} s (the "
@@ -3170,7 +3171,8 @@ def roar_model(skills: list[Skill], stats: dict, main: Skill | None) -> tuple[li
                                    "Rage a roar" if (echoes := number(skill.support_stats.get("base_warcry_echo_X_times")))
                                    > 0 else "")})
     lost = min(1.0, (skill.cast_time or 1.1) / period)
-    mods.append(line("1% more Attack and Cast Speed", -100 * lost, skill=main.name))
+    mods.append({**line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
+                   PLAYER_TIME_KEY: "Ferocious Roar"})
     notes.append({"label": f"{FEROCIOUS_ROAR}: time it takes from {main.name}", "value": round(lost, 3),
                   "confidence": "theory",
                   "basis": f"pressed on its cooldown: {skill.cast_time or 1.1:.2f} s every {period:.1f} s; changing to "
@@ -3469,7 +3471,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         if use.pressed is not None and main is not None and use.pressed is not main and period:
             took = use.pressed.cast_time or 0.5
             lost = min(1.0, took / period)
-            mods.append(line("1% more Attack and Cast Speed", -100 * lost, skill=main.name))
+            mods.append({**line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
+                           PLAYER_TIME_KEY: "Marks"})
             basis += f"; using {use.pressed.name} ({took:.2f} s every {period:.1f} s) takes {lost:.0%} of {main.name}'s time"
         value = round(game, 1) if mark.name == PREDATORS_MARK else round(share, 2)
         notes.append({"label": label, "value": value, "basis": basis, "confidence": "theory",
@@ -4055,7 +4058,8 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
             lost = min(1.0, took / every)
             if 0 < use.fight < every:  # (RAMP2: one cast in a fight shorter than its cycle: its time out of the fight)
                 lost = min(1.0, took / use.fight)
-            mods.append(line("1% more Attack and Cast Speed", -100 * lost, skill=main.name))
+            mods.append({**line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
+                         PLAYER_TIME_KEY: "Curses cast by hand"})
             basis += f"; casting it ({took:.2f} s every {every:.3g} s) takes {lost:.0%} of {main.name}'s time"
         note = {"label": f"{use.name}: share of the fight on the boss", "value": round(use.on_boss, 2),
                 "basis": basis + " (PoB counts every curse always up)", "confidence": "theory"}
@@ -4933,6 +4937,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             roll_seconds = (stats.get("_dodge_roll") or {}).get("seconds", DODGE_ROLL_SECONDS)
             busy = min(roll_seconds / DODGE_EVERY, 0.95)
             mods.append({**line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
+                           PLAYER_TIME_KEY: "Dodge rolls for the dodge-roll meta",
                          **({"group": main.group} if shared_names(skills, main.group, {main.name}) else {})})
             notes.append({
                 "label": f"Time spent dodge rolling ({main.name})", "value": f"{busy:.1%} less Attack and Cast Speed",
@@ -14780,7 +14785,8 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
             "basis": (f"rolling every {every:g} s for {dps:,.1f} DPS of Caltrops would cost {main or 'the main skill'} "
                       f"{busy:.0%} of its time ({busy * number(main_dps):,.1f} DPS): not counted"),
             "play": f"Rolling for Caltrops costs more than it gives here: {dps:,.1f} DPS of Caltrops vs {busy * number(main_dps):,.1f} lost."}]
-    mods = [line("1% more Attack and Cast Speed", -100 * busy, skill=main)] if busy > 0 and main else []
+    mods = [{**line("1% more Attack and Cast Speed", -100 * busy, skill=main),
+               PLAYER_TIME_KEY: "Trail of Caltrops' rolls"}] if busy > 0 and main else []
     roll_note = [{"label": f"Time spent dodge rolling ({main})", "value": f"{busy:.1%} less Attack and Cast Speed",
                   "basis": (f"the build rolls every {every:g} s for Trail of Caltrops (the user's default), each roll "
                             f"{roll_seconds:.3g} s away from {main}"), "confidence": "theory"}] if mods else []
@@ -14923,7 +14929,8 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
                           "basis": basis + f"; rolling costs {main or 'the main skill'} {busy:.0%} of its time "
                                            f"({lost:,.1f} DPS): not counted",
                           "play": f"Rolling for Void Illusion costs more than it gives here: {dps:,.1f} DPS vs {lost:,.1f} lost."}]
-    mods = [line("1% more Attack and Cast Speed", -100 * busy, skill=main)] if busy > 0 and main else []
+    mods = [{**line("1% more Attack and Cast Speed", -100 * busy, skill=main),
+               PLAYER_TIME_KEY: "Void Illusion's rolls"}] if busy > 0 and main else []
     roll_note = [{"label": f"Time spent dodge rolling ({main})", "value": f"{busy:.1%} less Attack and Cast Speed",
                   "basis": (f"the build rolls every {every:g} s for Void Illusion's copies, each roll {roll_seconds:.3g} "
                             f"s away from {main}"), "confidence": "theory"}] if mods else []
@@ -21563,7 +21570,8 @@ def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: 
     notes += line_notes
     if plan.lost <= 0:
         return line_mods, notes
-    return [line("1% more Attack and Cast Speed", -100 * plan.lost, skill=main.name)] + line_mods, notes
+    return [{**line("1% more Attack and Cast Speed", -100 * plan.lost, skill=main.name),
+               PLAYER_TIME_KEY: "Parry"}] + line_mods, notes
 
 
 # Lines that read the parry plan (MECH87; MECH85's tranche, the catalog's parry-blind entry; PoB ignores both, ModCache
@@ -24442,6 +24450,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
 PLAYER_TIME = os.environ.get("POE2_PLAYER_TIME", "1") != "0"
 PLAYER_TIME_KEY = "playerTime"  # (a mod's key: a consumer's name on a time charge whose line doesn't show it (a "DPS"
 # MORE), or False on a "less Attack and Cast Speed" line that is a rate HOLD, not the player's time)
+PLAYER_TIME_SHARE = "playerTimeShare"  # (the share of the fight a line's time charge really is, where its scale is set
+# for PoB's product rather than the time: annihilation_model's lost / (1 - the curse's own share))
 TIME_LINE = "1% more Attack and Cast Speed"
 # (TIME1 Stage 2) the value choice between buff casts and damage: the share of a bypass skill's extra uses (MECH125's
 # spare-charge spam, conditions.bypass_time_shared) the player gives up, a press choice the search walks
@@ -24483,8 +24493,8 @@ def time_cuts(mods: list[dict], main: str | None) -> list[tuple[str, float]]:
             continue
         if (m.get("kind") == "Line" and m.get("line") == TIME_LINE and not m.get("per") and not m.get("stat")
                 and not m.get("when") and number(m.get("scale")) < 0):
-            out.append((str(m.get(PLAYER_TIME_KEY) or m.get("tag") or "a time line"),
-                        min(-number(m["scale"]) / 100, 1.0)))
+            share = number(m[PLAYER_TIME_SHARE]) if PLAYER_TIME_SHARE in m else -number(m["scale"]) / 100
+            out.append((str(m.get(PLAYER_TIME_KEY) or m.get("tag") or "a time line"), min(max(share, 0.0), 1.0)))
         elif (m.get("kind") == "Raw" and m.get(PLAYER_TIME_KEY) and m.get("name") == "DPS" and m.get("type") == "MORE"
               and number(m.get("value")) < 0):
             out.append((str(m[PLAYER_TIME_KEY]), min(-number(m["value"]) / 100, 1.0)))
@@ -25154,7 +25164,8 @@ def varashta_blessing_model(main_gems: set[str], main: Skill | None, skills: lis
         return [], [note], {}
     mods = [line("1% more Damage", more, skill=main.name)]
     if lost > 0:
-        mods.append(line("1% more Attack and Cast Speed", -100 * lost, skill=main.name))
+        mods.append({**line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
+                       PLAYER_TIME_KEY: "Varashta's Commands"})
     presses = {n: (r, f"{n} every {1 / r:.3g} s for Varashta's Blessing") for n, r in extra.items()}
     return mods, [note], presses
 
@@ -25351,7 +25362,8 @@ def raised_model(skills: list[Skill], texts: list[str], metres: float, main: Ski
         notes.append({"label": "Parried from Raise Shield (Bastion of Light)", "value": f"{box:.0%} of the main skill's hits",
                       "basis": how, "confidence": "LOW" if box > 0 else "theory"})
     if plan.lost > 0:
-        mods.append(line("1% more Attack and Cast Speed", -100 * plan.lost, skill=main.name))
+        mods.append({**line("1% more Attack and Cast Speed", -100 * plan.lost, skill=main.name),
+                       PLAYER_TIME_KEY: "Raise Shield taps"})
     return mods, notes
 
 
@@ -29613,7 +29625,8 @@ def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill 
                 first = min(1.0, took / curse.duration)  # (curse_model's line for the cast each duration)
                 lost = min(1.0 - first, took * extra)
                 if first < 1.0 and lost > 0:
-                    mods.append(line("1% more Attack and Cast Speed", -100 * lost / (1.0 - first), skill=main.name))
+                    mods.append({**line("1% more Attack and Cast Speed", -100 * lost / (1.0 - first), skill=main.name),
+                                   PLAYER_TIME_KEY: "Hayoxi's extra curse casts", PLAYER_TIME_SHARE: lost})
                     how += (f"; the {extra:.3f} extra casts/s take {lost:.1%} of {main.name}'s time ({took:.2f} s "
                             "each)")
         mods += trigger_rate(ANNIHILATION, rate * ANNIHILATION_HITS)
@@ -32974,7 +32987,7 @@ def warcry_press_model(presses: list[tuple[str, float, str, float]], main: str |
     if busy <= 0 or not main:
         return [], []
     parts = "; ".join(f"{name} {uses:.3f}/s ({why}) x {seconds:.2f} s" for name, uses, why, seconds in took)
-    return [line("1% more Attack and Cast Speed", -100 * busy, skill=main)], [{
+    return [{**line("1% more Attack and Cast Speed", -100 * busy, skill=main), PLAYER_TIME_KEY: "Warcries"}], [{
         "label": f"Time casting Warcries ({main})*", "value": f"x{1 - busy:.3f}",
         "basis": (f"{parts}: {busy:.1%} of the fight not spent on {main} (each Warcry at the use rate its models count, "
                   "its cast time with the build's warcry speed). Without the Warcries: x1"),
