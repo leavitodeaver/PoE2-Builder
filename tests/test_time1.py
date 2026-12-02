@@ -299,7 +299,7 @@ def test_a_main_whose_data_needs_casts_pays_for_a_charged_command():
     # pays for the Command's 25% beside 12.6% of lines and 17.1% of busy, not its whole rate
     rows = [{"index": 1, "name": "Raging Spirits", "speed": 1.0, "castRate": 1.0, "totalDPS": 2e6}]
     asks = models.TimeAsks([("Marks", 0.126)], 0.171, [], [("the Sniper's Gas Arrow Command", 0.25)],
-                           {"the Sniper's Gas Arrow Command": 1000.0}, free="")
+                           {"the Sniper's Gas Arrow Command": 1e9}, free="")  # (it out-pays the main: kept)
     scales, notes = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
     left = 1.0 - 0.126 - 0.171 - 0.25
     assert abs(_ledger(notes)["main"] - left) < 1e-9
@@ -357,3 +357,35 @@ def test_press_add_records_at_the_asked_rate_and_keeps_the_last_where_granted_no
     assumptions.press_add(build, {"index": 1}, "Side", press, "M", lambda f: 1.0)
     assumptions.press_add(build, side, "Other", press, "M", lambda f: 1.0)
     assert build.press_adds_next == {}
+
+
+def test_a_charged_command_that_pays_less_than_a_casting_main_gives_way_even_within_the_fight():
+    # (TIME3, POE2T10472) Raging Spirits pays 2e6 / 0.874 a second; the Sniper's Command adds 25,000 for 25% of the
+    # fight (100,000 a second): it gives way though the fight isn't over-asked; the main takes the 87.4% the lines leave
+    rows = [{"index": 1, "name": "Raging Spirits", "speed": 1.0, "castRate": 1.0, "totalDPS": 2e6}]
+    asks = models.TimeAsks([("Marks", 0.126)], 0.0, [], [("the Sniper's Gas Arrow Command", 0.25)],
+                           {"the Sniper's Gas Arrow Command": 25000.0}, free="")
+    scales, notes = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
+    assert scales[models.TIME_FIT + "the Sniper's Gas Arrow Command"] == 0.0
+    assert abs(_ledger(notes)["main"] - 0.874) < 1e-9
+    # a Command paying more a second than the main keeps its time; a persistent-minion main (free) never competes
+    rich = models.TimeAsks([("Marks", 0.126)], 0.0, [], [("the Sniper's Gas Arrow Command", 0.25)],
+                           {"the Sniper's Gas Arrow Command": 1e6}, free="")
+    scales, _ = models.player_time_ledger(rows, rows[0], [], {}, [], rich)
+    assert scales[models.TIME_FIT + "the Sniper's Gas Arrow Command"] == 1.0
+    free = models.TimeAsks([("Marks", 0.126)], 0.0, [], [("the Sniper's Gas Arrow Command", 0.25)],
+                           {"the Sniper's Gas Arrow Command": 25000.0}, free="its minions are persistent")
+    scales, _ = models.player_time_ledger(rows, rows[0], [], {}, [], free)
+    assert scales[models.TIME_FIT + "the Sniper's Gas Arrow Command"] == 1.0
+
+
+def test_a_charged_press_with_an_unpriced_effect_keeps_its_time_within_the_fight():
+    # (TIME3) the djinn Commands also put Critical Weakness on the boss, which their gross doesn't price: they don't give
+    # way on pay alone within the fight
+    mods = models.deducted_time("the djinn Commands", 0.25, False, 25000.0, "Critical Weakness on the boss (MECH107)")
+    assert models.time_effects(mods) == frozenset({"the djinn Commands"})
+    rows = [{"index": 1, "name": "Raging Spirits", "speed": 1.0, "castRate": 1.0, "totalDPS": 2e6}]
+    asks = models.TimeAsks([], 0.0, [], models.time_charged(mods), models.time_gross(mods),
+                           effects=models.time_effects(mods), free="")
+    scales, _ = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
+    assert scales[models.TIME_FIT + "the djinn Commands"] == 1.0

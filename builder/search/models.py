@@ -19758,7 +19758,8 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
         if press:
             presses[command.name] = press
     return total, ([added_input("DjinnCommands", total)] + deducted_time("the djinn Commands", taken, player_dps > 0,
-                                                                                 total + player_dps * taken)
+                                                                                 total + player_dps * taken,
+                                                                                 "Critical Weakness on the boss (MECH107)")
                    if total > 0 else []), notes, presses  # (TIME2: the ledger)
 
 
@@ -24517,14 +24518,26 @@ PRESS_FIT = "_time_press_fit:"  # (press_scales' key + a pressed skill's name: t
 # granted it, its damage-weighted mean over the groups of that name; absent: 1)
 
 
-def deducted_time(what: str, share: float, taken: bool = True, gross: float | None = None) -> list[dict]:
+def deducted_time(what: str, share: float, taken: bool = True, gross: float | None = None, effect: str = "") -> list[dict]:
     """(TIME2) The zero-effect marker a press model hands the ledger: `what` takes `share` of the fight at its asked
     rate; `taken`: the model took main DPS x share off its own added DPS; `gross`: its added DPS at that rate before
-    that (what it pays for the time; None: paid first, never cut) ([] with no share)."""
+    that (what it pays for the time; None: paid first, never cut) ([] with no share). (TIME3) `effect`: what else its
+    presses do for the score that `gross` doesn't price (the djinn Commands' Critical Weakness): such a press gives way
+    to a casting main only past the fight, never on its pay alone within it."""
     if not share > 0:
         return []
     return [{**raw_mod("DPS", "MORE", 0.0), PLAYER_TIME_KEY: what, PLAYER_TIME_SHARE: min(float(share), 1.0),
-             TIME_DEDUCTED: True, TIME_TAKEN: bool(taken), **({TIME_GROSS: float(gross)} if gross is not None else {})}]
+             TIME_DEDUCTED: True, TIME_TAKEN: bool(taken), **({TIME_GROSS: float(gross)} if gross is not None else {}),
+             **({TIME_EFFECT: effect} if effect else {})}]
+
+
+TIME_EFFECT = "timeEffect"  # (TIME3: deducted_time's `effect`)
+
+
+def time_effects(mods: list[dict]) -> frozenset:
+    """(TIME3) The presses whose markers say they do more for the score than their added DPS (deducted_time's effect)."""
+    return frozenset(str(m[PLAYER_TIME_KEY]) for m in mods or []
+                     if m.get(TIME_DEDUCTED) and m.get(PLAYER_TIME_KEY) and m.get(TIME_EFFECT))
 
 
 def time_gross(mods: list[dict]) -> dict[str, float]:
@@ -24589,6 +24602,7 @@ class TimeAsks:
     charged: list[tuple[str, float]] = field(default_factory=list)  # (TIME2: the presses no model took off anything)
     gross: dict[str, float] = field(default_factory=dict)  # (TIME2: each press's added DPS at its asked rate)
     adds: dict[int, float] = field(default_factory=dict)  # (TIME3: {group: the models' adds its asked presses make})
+    effects: frozenset = frozenset()  # (TIME3: presses with an effect their gross doesn't price: time_effects)
     free: str | None = None  # (TIME2: why the main's damage needs no casts of the player's, "" when its data says it
     # needs them: Assumptions.main_free; (TIME3) None: not judged from data, the press models' minion reading stands)
 
@@ -24676,7 +24690,6 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     cmds = [{"what": what, "time": share, "taken": taken, "fit": 1.0,
              "pay": (asks.gross[what] / share if what in asks.gross and share > 0 else math.inf)}
             for taken, part in ((True, asks.deducted), (False, asks.charged)) for what, share in part]
-    asked = sum(g["time"] for g in damage) + sum(c["time"] for c in cmds)
     main = main_rate["name"] if main_rate else None
     triggered_main = main == HOLLOW_RESONANCE  # (MECHB78: triggered by the presses' crits: no time of its own)
     # (TIME2; the manager, 2 Dec 03:59 and 08:07; MECHB92's review (1)) a main whose damage comes without the player's
@@ -24693,10 +24706,24 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         g["pay"] = ((g["ratio"] * g.get("full", g["weight"]) + g["add"]) / g["time"] if g["time"] > 0
                     else math.inf)
         g["fit"] = 1.0
+    # (TIME3, POE2T10472: c9b6284982's Sniper's Gas Arrow Command, charged 24.9% beside Raging Spirits, which pays ~2.6M a
+    # second of time) a press a model charges without taking anything off the main (its model read a minion main:
+    # player_dps 0, TIME_TAKEN False) decided to press on the belief that the main loses nothing; where the main's data
+    # says it needs the casts (not free_main), each second of that press is a second the main doesn't deal its pay: a
+    # press that pays less a second than the main gives way to it whether or not the fight is over-asked (the deducted
+    # presses' models already net the main's loss out of their own DPS, so they keep the over-ask rule; so does a press
+    # whose marker names an effect its gross doesn't price: the djinn Commands' Critical Weakness, MECH107)
+    gave = ({id(c) for c in cmds if not c["taken"] and c["pay"] < main_pay and c["what"] not in asks.effects}
+            if main is not None and not free_main and not triggered_main else set())
+    for c in cmds:
+        if id(c) in gave:
+            c["fit"] = 0.0
+    live = [c for c in cmds if id(c) not in gave]
+    asked = sum(g["time"] for g in damage) + sum(c["time"] for c in live)
     if asked > room + 1e-12:
         left, main_share = room, 0.0
         main_done = triggered_main or main is None or free_main
-        for g in sorted(damage + cmds, key=lambda g: -g["pay"]):
+        for g in sorted(damage + live, key=lambda g: -g["pay"]):
             if not main_done and main_pay > g["pay"]:
                 main_share, left, main_done = left, 0.0, True
             take = min(g["time"], left)

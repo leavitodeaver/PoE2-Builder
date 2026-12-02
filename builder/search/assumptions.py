@@ -8531,6 +8531,7 @@ class Assumptions:
                                models.time_charged(self.mods),  # (TIME2: a minion main's presses, answer (1))
                                models.time_gross(self.mods),  # (TIME2: what each pays a second)
                                self.press_adds(),  # (TIME3: the models' adds a pressed group's uses make)
+                               models.time_effects(self.mods),  # (TIME3: presses with an unpriced effect)
                                self.main_free(main_index, main_name))  # (TIME2: a main that needs no casts)
 
     def press_adds(self) -> dict[int, float]:
