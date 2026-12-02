@@ -17449,17 +17449,24 @@ def companion_runes_model(texts: list[str], marked: float, how: str, others: flo
                                 f"carried through every gap in the Mark: +{ONSLAUGHT_SKILL_SPEED * (1 - held):.3g}%"),
                       "play": "Keep your Mark on the boss so your Companions keep Onslaught" if share > 0 else ""})
     gains = [float(m.group(1)) for t in lines if (m := COMPANION_RAGE_ON_HIT.match(t))]
-    support = {k: v for k, v in (support_rage or {}).items() if v[0] > 0}
+    # (MECHB93, BEAST4's finding) keyed by (skill, socket group): PoB names every Tamed Companion gem from one shared
+    # monster (BEAST4's POE2T10319: five beasts all "Companion: Starlit Harvester"), so a NAME key kept one beast's hit
+    # rate for all and its Rage line (skill-tagged) reached every one; each now holds its own Rage from its own hits, its
+    # line for its own group only. A caller's plain name (no group) reads as before.
+    def _key(k):
+        return k if isinstance(k, tuple) else (k, None)
+    support = {_key(k): v for k, v in (support_rage or {}).items() if v[0] > 0}
     if gains or support:
         per_hit, parts = sum(gains), []
-        rates = {name: rate for name, rate in companions} if gains else {}
-        for name in dict.fromkeys([*rates, *support]):
-            own = (per_hit if name in rates else 0.0) + (support[name][0] if name in support else 0.0)
-            rage, why = companion_rage(own, rates.get(name, support.get(name, (0.0, 0.0))[1]), fight)
-            parts.append(f"{name}: {own:g} Rage a hit" + (f" ({support[name][0]:g} from its Rage support)"
-                                                           if name in support else "") + f", {why}")
+        rates = {(c[0], c[2] if len(c) > 2 else None): c[1] for c in companions} if gains else {}
+        for key in dict.fromkeys([*rates, *support]):
+            name, group = key
+            own = (per_hit if key in rates else 0.0) + (support[key][0] if key in support else 0.0)
+            rage, why = companion_rage(own, rates.get(key, support.get(key, (0.0, 0.0))[1]), fight)
+            parts.append(f"{name}" + (f" (group {group})" if group is not None else "") + f": {own:g} Rage a hit"
+                         + (f" ({support[key][0]:g} from its Rage support)" if key in support else "") + f", {why}")
             if rage > 0:
-                mods.append(line("Minions deal 1% more Attack Damage", rage, skill=name))
+                mods += in_group([line("Minions deal 1% more Attack Damage", rage, skill=name)], group, {name})
         label = "Companions' Rage on hit*" if gains else "Minions' Rage from their Rage support*"
         notes.append({"label": label, "value": f"{per_hit:g} a hit" if gains else "a Rage support",
                       "confidence": "MEDIUM",

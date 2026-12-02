@@ -8004,7 +8004,7 @@ class Assumptions:
             return share, f"{how}; in the form until {main}'s next use ({1 / speed:.2f} s)"
         return 0.0, how
 
-    def minion_rage_supports(self, main) -> dict[str, tuple[float, float]]:
+    def minion_rage_supports(self, main) -> dict[tuple[str, int], tuple[float, float]]:
         """(MECHB61, R58-4; models.RAGE_SUPPORT_STAT's note) {minion skill: (Rage a melee hit from the Rage I-III
         supporting it, its minions' hits a second)}: the main group's Minion.Speed x hit chance, another group's
         useRates minionSpeed."""
@@ -8019,11 +8019,14 @@ class Assumptions:
         rates = {r.get("index"): number(r.get("minionSpeed")) for r in build.call("useRates", indices=side)["rates"]} if side else {}
         own = build.call("stats", fields=["Minion.Speed", "Minion.HitChance"])
         chance = number(own.get("Minion.HitChance")) / 100 if own.get("Minion.HitChance") is not None else 1.0
-        return {s["name"]: (number(s["supportStats"][models.RAGE_SUPPORT_STAT]),
-                            number(own.get("Minion.Speed")) * chance if s["group"] == index else rates.get(s["group"], 0.0))
+        # (MECHB93: keyed by (skill, group): same-named minion skills in two groups (PoB's Tamed Companions) apart)
+        return {(s["name"], s["group"]): (number(s["supportStats"][models.RAGE_SUPPORT_STAT]),
+                                          number(own.get("Minion.Speed")) * chance if s["group"] == index
+                                          else rates.get(s["group"], 0.0))
                 for s in raw}
 
-    def companion_rune_inputs(self, texts: list[str], main) -> tuple[float, str, float, list[tuple[str, float]], float | None]:
+    def companion_rune_inputs(self, texts: list[str], main) -> tuple[float, str, float, list[tuple[str, float, int]],
+                                                                    float | None]:
         """(MECHB60, models.companion_runes_model) (the boss's Marked share, how, the share Companions already have
         Onslaught, [(Companion skill, its hits a second)], the fight's length from the boss's pool over Full DPS)."""
         from builder.search import bosses
@@ -8059,8 +8062,8 @@ class Assumptions:
         rates = {r.get("index"): number(r.get("minionSpeed")) for r in build.call("useRates", indices=side)["rates"]} if side else {}
         own = build.call("stats", fields=["Minion.Speed", "Minion.HitChance", "FullDPS"])
         chance = number(own.get("Minion.HitChance")) / 100 if own.get("Minion.HitChance") is not None else 1.0
-        companions = [(s["name"], number(own.get("Minion.Speed")) * chance if s["group"] == index else rates.get(s["group"], 0.0))
-                      for s in kept]
+        companions = [(s["name"], number(own.get("Minion.Speed")) * chance if s["group"] == index else rates.get(s["group"], 0.0),
+                       s["group"]) for s in kept]  # (MECHB93: + the group: PoB's Tamed Companions share one name)
         boss = getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
         full = number(own.get("FullDPS"))
         return marked, how, others, companions, (conditions_mod.boss_pool(boss) / full if full > 0 else None)

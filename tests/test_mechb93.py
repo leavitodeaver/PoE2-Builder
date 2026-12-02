@@ -18,3 +18,23 @@ def test_a_hand_written_copy_of_a_granted_skill_is_rated_as_pressed():
     assert not pressed_group(_group("Coiling Bolts", item=True), gems)
     # a socketable gem keeps its own entry over a granted one of the same name
     assert pressed_group(_group("Frost Bomb"), gems, {"Frost Bomb": {"skillTypes": ["Meta"], "support": False}})
+
+
+def test_same_named_companions_each_hold_their_own_rage_in_their_own_group():
+    """(MECHB93, BEAST4's finding) PoB names every Tamed Companion gem from one shared monster (CalcDefence 205-216
+    writes the monster's name into the SHARED grantedEffect.name); the Idol line's Rage is held per Companion from its
+    own hits and given to its own group only."""
+    from builder.search import models as M
+    rage = "Companions in your Presence gain 1 Rage on hit"
+    beasts = [("Companion: Starlit Harvester", 2.0, 4), ("Companion: Starlit Harvester", 0.0, 5),
+              ("Companion: Starlit Harvester", 1.0, 6)]
+    mods, notes = M.companion_runes_model([rage], 0.0, "", 0.0, beasts, 60.0)
+    by_group = {m.get("group"): m for m in mods}
+    assert set(by_group) == {4, 6}  # (the beast that doesn't hit holds none)
+    assert by_group[4]["scale"] != by_group[6]["scale"]  # (each from its own hits)
+    assert all(m["skill"] == "Companion: Starlit Harvester" for m in mods)
+    # a Rage support keyed by (skill, group) the same way; a plain name (old callers) still reads, unscoped
+    mods, _ = M.companion_runes_model([], 0.0, "", 0.0, [], None, {("Companion: Starlit Harvester", 5): (3.0, 1.5)})
+    assert [m.get("group") for m in mods] == [5]
+    mods, _ = M.companion_runes_model([], 0.0, "", 0.0, [], None, {"Skeletal Warrior": (3.0, 1.5)})
+    assert len(mods) == 1 and "group" not in mods[0]
