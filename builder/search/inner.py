@@ -30,7 +30,7 @@ from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
     moving_candidates,
 )
-from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for
+from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search.gems import META_LABEL, Gems
 from builder.search.jewels import Jewels
@@ -281,6 +281,17 @@ PRESS_REST_PASSES = max(2, int(os.environ.get("POE2_SEARCH_PRESS_REST_PASSES", "
 # (SEARCH57; TIME5's POE2T11046) a part-time effect never lifts the weighed DPS above its always-on reading
 # (bounded_ratio / capped_uptime_factor): ON; 0 = the SEARCH48 cap at the largest ratio
 UPTIME_BOUND = os.environ.get("POE2_SEARCH_UPTIME_BOUND", "1") != "0"
+# (SEARCH56; TIME4's 2b75d seed-2 diagnosis, the manager 2 Dec 12:51) The side presses step: a damaging skill the build
+# doesn't have, added as a Full DPS group of its own and pressed at the rate the press round picks (the main skill loses
+# the presses' time). No other step adds one (meta / feeder spells, Marks, ranged attacks under a Mirage and Ferocious
+# Roar have their own rounds), so the reference's pressed Leap Slam (127,751 DPS, 32.4% of the fight) was out of reach.
+# OFF until a 3-seed gate (POE2_SEARCH_SIDE_PRESS=1)
+SIDE_PRESS = os.environ.get("POE2_SEARCH_SIDE_PRESS", "0") == "1"
+SIDE_PRESS_TRIALS = 3  # candidates tried for real (ranked by PoB's what-if Full DPS: it counts the skill always on)
+SIDE_PRESS_LABEL = "auto: side press"
+# Kinds with a round of their own or not pressed as a plain button (Channel: held, its own hold model; the ranking's
+# always-on Full DPS would mislead for it)
+SIDE_PRESS_SKIP = frozenset({"Meta", "Persistent", "Triggered", "Channel", "Totem", "Mark", "Minion", "Aura", "Buff"})
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -1948,7 +1959,7 @@ class Search:
             self.press_rows.setdefault(name, {}).setdefault("held_to_fight", now)  # (the rate it was chosen at)
         return steps
 
-    def press_round(self, deadline: float) -> bool:
+    def press_round(self, deadline: float, only: set[str] | None = None) -> bool:
         """Choose how often the player presses each side skill with no cooldown or duration (PRESS_RATES), one skill at a
         time: each rate scored for real (settle: the models, conditions and Full DPS read the choice; the main skill
         loses the presses' time), the best kept, ties to the lower rate. The DPS with and without it go to the play guide
@@ -1976,6 +1987,8 @@ class Search:
             for name in sorted(found):
                 if clock.now() > deadline:
                     break
+                if only is not None and name not in only:  # (SEARCH56: the side presses step rates its trial only)
+                    continue
                 start = press_choices(build).get(name, 0.0)
                 self._press_one(name, found[name], start)
                 changed = changed or press_choices(build).get(name, 0.0) != start
@@ -2113,6 +2126,81 @@ class Search:
             else:
                 self._press(name, best)
         self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
+
+    def side_press_candidates(self) -> list[str]:
+        """(SEARCH56) Damaging skills the build doesn't have, ranked by what PoB says each adds to Full DPS as a group of
+        its own (always on: a ranking only), those that add anything; [] when no group or button is left."""
+        build, gems = self.build, self.gems
+        groups = build.groups()
+        if len([g for g in groups if not g["fromItem"]]) >= gem_group_limit(build):
+            return []
+        cap = self.ctx.request.max_buttons
+        if cap is not None and len(gems.buttons()) >= cap:
+            return []
+        present = {g["name"] for grp in groups for g in grp["gems"]}
+        left, usage = gems.budget_left(), gems.usage_stats()
+        names = [n for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
+                 and {"Attack", "Spell"} & set(gem["skillTypes"]) and not SIDE_PRESS_SKIP & set(gem["skillTypes"])
+                 and gems._offered(n, left, usage)]
+        if not names:
+            return []
+        cases = [{"newGroup": [n], "level": GEM_LEVEL, "quality": GEM_QUALITY, "fullDPS": True} for n in names]
+        full = []
+        for start in range(0, len(cases), 50):
+            full += build.call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS"], fullDPS=True,
+                               skipEHP=True)["results"]
+        base = number(build.stats.get("FullDPS"))
+        return [n for _, n in sorted(((number(r.get("FullDPS")), n) for r, n in zip(full, names)
+                                      if number(r.get("FullDPS")) > base), reverse=True)]
+
+    def side_press_round(self, deadline: float) -> bool:
+        """(SEARCH56, SIDE_PRESS) Add the best damaging side skill as a Full DPS group of its own, pressed at the rate the
+        press round picks for it: SIDE_PRESS_TRIALS candidates (side_press_candidates) each tried for real from one
+        snapshot (added, settled, its rate chosen, read), the best kept only if the score rises and its button fits the
+        request's cap. True if the score rose."""
+        if not SIDE_PRESS or clock.now() > deadline or self.build.main_group() is None:
+            return False
+        build, gems = self.build, self.gems
+        ranked = self.side_press_candidates()
+        if not ranked:
+            return False
+        cap = self.ctx.request.max_buttons
+        before = build.score
+        snap = build.snapshot()
+        best: tuple[float, str] | None = None
+        rows = []
+        for name in ranked[:SIDE_PRESS_TRIALS]:
+            if clock.now() > deadline:
+                break
+            level = gems.usable_level(name)
+            if level is None:
+                continue
+            build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}], label=SIDE_PRESS_LABEL,
+                            fullDPS=True)
+            self.settle()
+            build.score = build.objective.score(build.stats)
+            fits = cap is None or len(gems.buttons()) <= cap
+            if fits:
+                self.press_round(deadline, only={name})
+            score = build.score if fits else None
+            rows.append({"name": name, "score": score, "dps": build.objective.dps(build.stats),
+                         "rate": press_choices(build).get(name, 0.0)})
+            if score is not None and score > before + EPSILON and (best is None or score > best[0]):
+                best = (score, name)
+            build.restore(snap)
+        self.side_press_rows = rows
+        if best is None:
+            return False
+        name = best[1]
+        build.set_group(gems=[{"name": name, "level": gems.usable_level(name), "quality": GEM_QUALITY}],
+                        label=SIDE_PRESS_LABEL, fullDPS=True)
+        self.settle()
+        build.score = build.objective.score(build.stats)
+        self.press_round(deadline, only={name})
+        if build.score <= before + EPSILON:  # (the re-applied state must hold the trial's gain)
+            build.restore(snap)
+            return False
+        return True
 
     def feeder_round(self, deadline: float) -> bool:
         """(SEARCH40; FEEDER_ROUND's comment) A Twister build's Whirlwind feeders: each legal one added as a side group,
@@ -2990,6 +3078,7 @@ class Search:
             ("marks", self.gems.mark_round, (deadline,)),
             ("mirages", self.gems.mirage_round, (deadline,)),
             ("roar", self.gems.roar_round, (deadline,)),
+            ("side presses", self.side_press_round, (deadline,)),  # (SEARCH56: OFF unless SIDE_PRESS)
             ("prune and regrow", self.tree.swap_round, (deadline,)),
         ]
         if FILL_IN_SEARCH:  # (SEARCH35: after the supports step; off, the steps are as before)
@@ -3036,7 +3125,7 @@ class Search:
             self.current_step = phase
             if phase in ("meta gems", "meta spells") and "meta" in self.kicked:
                 pass  # a meta kick took the group out: the meta round re-chooses it now, not at the next sweep
-            elif phase in ("ascendancy", "condition sources", "meta gems", "meta spells", "totems", "marks", "mirages", "roar") and not sweep:
+            elif phase in ("ascendancy", "condition sources", "meta gems", "meta spells", "totems", "marks", "mirages", "roar", "side presses") and not sweep:
                 continue
             if IDLE_SKIP and self.idle_skip(phase):
                 continue
