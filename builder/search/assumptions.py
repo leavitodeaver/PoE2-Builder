@@ -1927,15 +1927,17 @@ def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] |
     item- or tree-granted group in Full DPS is judged by its skill like any other, so press_model rates it instead of
     PoB counting it used nonstop (an OVERCOUNT on a loaded build's ticked granted group); PoB's own Thorns group never
     counts (the Thorns model rates it). The search puts a granted group in Full DPS only on the finished build
-    (Search.include_granted, finalize_task)."""
+    (Search.include_granted, finalize_task). (MECHB93, GEM60's cause of AUDIT52 A52-2) `granted` is read for EVERY group:
+    an exported code holds a granted skill as a hand-written group too (Coiling Bolts' group 2 on 28bf2e8c50), which
+    Context.gems leaves out, so it was never rated as pressed and kept PoB's nonstop rate (an OVERCOUNT)."""
     if (group["enabled"] and group["fullDPS"]
             and any(g["enabled"] and not g["support"] and g["name"] == models.UNTETHER for g in group["gems"])):
         return True
     if not group["enabled"] or not group["fullDPS"] or group.get("label") == models.THORNS_GROUP:
         return False
-    if group["fromItem"]:
-        if not granted:
-            return False
+    if group["fromItem"] and not granted:
+        return False
+    if granted:  # (MECHB93, GEM60's A52-2 cause: a HAND-WRITTEN group of a granted skill too, not only the item's group)
         gems = {**granted, **gems}
     active = [{**gems[g["name"]], "name": g["name"]} for g in group["gems"]
               if g["enabled"] and not g["support"] and g["name"] in gems]
