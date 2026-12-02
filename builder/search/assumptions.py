@@ -17631,6 +17631,7 @@ class Assumptions:
         extra = bool(self.extra_groups)
         switched = build.objective.extra != extra
         build.objective.extra = extra
+        build.triggered_now = models.rates_by_group(mods)  # (MECH127: conditions.SIDE_ACTIVES' rows)
         if mods == self.mods:
             if switched or flagged:
                 build.refresh()

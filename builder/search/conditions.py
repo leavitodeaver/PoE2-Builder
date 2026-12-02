@@ -8672,6 +8672,69 @@ def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[
     return rows, groups, "; ".join(parts)
 
 
+# A side group's OTHER hitting skills (MECH127; MECH124's (4), MECHB87's and AUDIT50's routing, an UNDERCOUNT): the bridge's
+# useRates scores one active skill a group, its SELECTED one, and every side reader (the boss's Freeze / Electrocute / Pin
+# / Heavy Stun bars, its Shocks, Ignites and Chills, the on-Hit charges, Armour Break, Daze) took that row for the group. A
+# META group's selected skill is usually its meta gem (Cast on Critical, Cast on Elemental Ailment, ...: no hit, speed 0), so
+# the spells it triggers (Comet, Arc) built nothing; a group whose pressed skill isn't its selected one (Spark beside
+# Trickster's Shard's "Fragment Self") read the wrong one. Now each such group's other actives that hit on use are rows of
+# their own (useRates with that active; keyed (group, its place), as side_minion_rows' rows):
+# - a TRIGGERED one (activeSkills' triggered flag) where a model hands PoB its trigger rate (build.triggered_now: every
+#   SkillData triggerRate of the last assumptions round, by (skill, group): metas' Energy, item and support triggers), at
+#   PoB's Speed with that rate in it; no model rate: a labelled GAP, 0 (PoB's own rate for an unrated trigger is the
+#   triggered skill's cooldown, not the trigger's: MECHB 9ea1a760's overcount);
+# - a pressed one: the active the press model rated (build.press_actives, MECHB87's, where that commit is in), else one
+#   the search chose a press rate for that no other group's selected skill answers to, at skill_use_rate;
+# - in the MAIN group only the triggered ones (the main skill's own hits are the main readers').
+# Caveats checked (LANE_RULES 'ASSUMPTION CAVEATS'): what sets these hits, by meaning: the trigger rate (the energy model's
+# own sources: the gain events, Energy lines, the meta's supports and quality, the round's Energy shared by its spells; the
+# item / passive trigger models' own), the press choices, the hits a use (side_hits_a_use: Repeats, Seals, Cascades), the
+# hit chance (PoB's), the skill's reach on the boss (not read, as the other side rows). Gaps: a triggered skill no model
+# rates (said); Dark Consequences' 4 hits a unit rate (one hit a use here, lower); the rates are the last round's.
+SIDE_ACTIVES = True
+
+
+def side_active_spots(groups: list[dict], skills: list[dict], triggered: dict, main_index, main_skill: str,
+                      choices: dict | None = None, pressed: dict | None = None) -> tuple[dict, list[str]]:
+    """({(group index, active place): (name, triggered)}, gaps) for SIDE_ACTIVES' note: `skills` the bridge's activeSkills
+    entries, `triggered` {(skill, group or None): the model's trigger rate}, `pressed` {group: the active the press model
+    rated}."""
+    entries = {(e.get("group"), e["name"]): e for e in skills if not e.get("disabled")}
+    chosen = choices or {}
+    live = [g for g in groups if g.get("enabled") is not False]
+
+    def own(g: dict) -> tuple[int, str]:
+        listed = g.get("skills") or []
+        place = min(max(int(g.get("mainActiveSkill") or 1), 1), max(len(listed), 1))
+        return place, (listed[place - 1].get("name") or "") if listed else ""
+    selected = {own(g)[1] for g in live}
+    out, gaps = {}, []
+    for g in live:
+        place, own_name = own(g)
+        seen = {own_name}
+        for n, s in enumerate(g.get("skills") or [], 1):
+            name = s.get("name")
+            entry = entries.get((g["index"], name))
+            if n == place or s.get("enabled") is False or not entry or not entry.get("hitsOnUse") or (
+                    name in seen and not entry.get("triggered")):  # (two Comets in one meta gem both trigger)
+                continue
+            if g["index"] == main_index and name == main_skill:
+                continue
+            if entry.get("triggered"):
+                rate = triggered.get((name, g["index"]), triggered.get((name, None)))
+                if rate is None:
+                    gaps.append(f"{name} (group {g['index']}) not counted: triggered, and no model rates its trigger")
+                    continue
+                if rate <= 0:
+                    continue
+            elif g["index"] == main_index or not ((pressed or {}).get(g["index"]) == n or (
+                    number(chosen.get(name)) > 0 and name not in selected)):
+                continue
+            seen.add(name)
+            out[(g["index"], n)] = (name, bool(entry.get("triggered")))
+    return out, gaps
+
+
 # A side Voltaic Barrier's wall hits (MECH127; GEM58's labelled GAP in a4e30fa1, an UNDERCOUNT): GEM58's model hits the boss
 # every 0.25 s while it stands between the pylons (models.voltaic_wall_model: up to 24 a 6 s wall x the boss's stay) but
 # scaled the damage alone; its row fed the boss's bars at one hit a wall, though it "electrocutes as though dealing 300%
@@ -8712,7 +8775,7 @@ def wall_rows(rows: dict, hits: dict, choices: dict[str, float] | None = None, m
 # its time a use is its Duration, at most Limit / uses where it has a Limit (Thunderstorm and Firestorm 1, Icestorm 3; the
 # "+N to Limit" sources not read: the lower reading). Its hits are spread over its life, so the row becomes uses x hits hits a
 # second (each a hit of its own, as a side Orb of Storms' bolts, MECHB58), and Repeats / Cascades aren't multiplied in
-# (one storm at a time: lower). Rates of use are unchanged (skill_use_rate; a triggered row's own Speed). Caveats
+# (one storm at a time: lower). Rates of use are unchanged (skill_use_rate; a trigger's rate, SIDE_ACTIVES). Caveats
 # checked, by meaning: duration, area, the interval (game data), the Limit, the boss's moves and Slows (stay_share), the
 # boss's distance (Ball Lightning), what sets the uses (unchanged). A side Elemental Storm from Tempest Caller (PoB's Speed 0:
 # its rate lived on its DPS line) takes its storms a second from MECH-B's Build.storm_rates (MECHB91, models.STORM_RATES_ATTR:
@@ -13076,7 +13139,7 @@ class Conditions:
                 continue
             label = str(row.get("name") or "")
             name = next((n for n in names[index] if label.startswith(n)), names[index][0])
-            entry = next((e for e in skills if e.get("name") == name and e.get("group") == index
+            entry = next((e for e in skills if e.get("name") == name and e.get("group") == row.get("group", index)
                           and not e.get("disabled")), {})
             cascades = number((entry.get("supportStats") or {}).get(models.CASCADES_PER_SIDE))
             uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate(row, choices)[0]
@@ -13090,6 +13153,31 @@ class Conditions:
                 how = f"{hits:.2f} hits a use: " + (how.split(": ", 1)[1] + ", " if ": " in how else "") + bolts[1]
             if hits > 1:
                 row["hitsPerUse"], row["hitsPerUseHow"] = hits, how
+
+    def _side_actives(self, groups: list[dict], skills: list[dict], main_index) -> tuple[dict, list[dict], str]:
+        """(MECH127, SIDE_ACTIVES' note) ({(group, place): its useRates row}, the matching groups for the hit readers' name
+        lookup, how) for the groups' other hitting skills. ({}, [], "") with none."""
+        if not SIDE_ACTIVES:
+            return {}, [], ""
+        spots, gaps = side_active_spots(groups, skills, getattr(self.build, "triggered_now", None) or {}, main_index,
+                                        self.main_skill, models.press_choices(self.build),
+                                        getattr(self.build, "press_actives", None))
+        if not spots:
+            return {}, [], "; ".join(gaps)
+        order = list(spots)
+        got = self.build.call("useRates", indices=[i for i, _ in order], actives=[n for _, n in order])["rates"]
+        rows, extra, parts = {}, [], []
+        for key, row in zip(order, got):
+            name, triggered = spots[key]
+            if row.get("index") != key[0] or not str(row.get("name") or "").startswith(name):
+                parts.append(f"{name} (group {key[0]}) not counted: PoB scored {row.get('name')} for it")
+                continue
+            rows[key] = {**row, "index": key, "group": key[0], "side": name,
+                         "triggered": triggered or row.get("triggered")}
+            extra.append({"index": key, "gems": [{"name": name}]})
+            if triggered:
+                parts.append(f"{name} {number(row.get('speed')):.2f}/s triggered (group {key[0]})")
+        return rows, extra, "; ".join([*parts, *gaps])
 
     def _lingering_rows(self, rows: dict, stats: dict, main_index) -> None:
         """(MECH127, LINGERING_HITS' note) each side row of a skill that stays and hits on its own timer: its rate becomes its
@@ -15625,11 +15713,28 @@ class Conditions:
                                                       models.press_choices(self.build)) or [(OVERCHARGE, 0.0)]
         self._side_hits_a_use(group_rows, groups_now, hitters, raw["skills"], every,
                               groups_all.get("mainSocketGroup"))  # (MECH124, A48-17: each row's hits a use)
+        # (MECH127, SIDE_ACTIVES' note) the groups' other hitting skills (a meta gem's triggered spells, a pressed skill
+        # that isn't the selected one) as rows of their own: YOUR hits, so for every reader of the side rows
+        more_rows, more_groups, stats["_side_actives_how"] = self._side_actives(groups_now, raw["skills"],
+                                                                                groups_all.get("mainSocketGroup"))
+        if more_rows:
+            names = {g["gems"][0]["name"] for g in more_groups}
+            for name in names:
+                if not any(str(r.get("name") or "").startswith(name) for r in group_rows.values()):
+                    uses[name] = 0.0  # (_group_uses gave it its group's selected skill's rate)
+            for row in more_rows.values():
+                uses[row["side"]] = uses.get(row["side"], 0.0) + (
+                    number(row.get("speed")) if row.get("triggered")
+                    else skill_use_rate(row, models.press_choices(self.build))[0])
+            self._lingering_rows(more_rows, stats, None)
+            self._side_hits_a_use(more_rows, more_groups, names, raw["skills"], every, None)
+            hitters = hitters | names
+        own_rows, own_groups = {**group_rows, **more_rows}, [*groups_now, *more_groups]
         # (MECH124, A48-11: side_minion_rows' note) the side minion groups' minions as rows of their own, for the boss's
         # bars and ailments only (ignite_others, shock_others, buildup_others, side_chill_share); never in _side_rows
         minion_rows, minion_groups, minion_how = self._side_minions(groups_now, groups_all.get("mainSocketGroup"))
-        hit_rows = {**group_rows, **minion_rows}
-        hit_groups = [*groups_now, *minion_groups]
+        hit_rows = {**own_rows, **minion_rows}
+        hit_groups = [*own_groups, *minion_groups]
         hit_names = hitters | {g["gems"][0]["name"] for g in minion_groups}
         stats["_side_minions_how"] = minion_how
         # (MECH75) the other groups' Ignites on the boss, from the same rows: ailment_uptime adds them to the main skill's
@@ -15642,9 +15747,12 @@ class Conditions:
         melee = {n for n in hitters if "Melee" in ((every.get(n) or {}).get("skillTypes") or ())}
         self.build.side_rows = None  # (MECH95: published below for Repulsion's hold, repulsion_minion_hits)
         stats["_gem_attr_reqs"] = gem_attribute_reqs(groups_now, self.build.ctx.gems)  # (MECHC50: THAUMATURGY)
-        stats["_side_rows"] = side_hit_rows(group_rows, groups_now, hitters, groups_all.get("mainSocketGroup"),
+        stats["_side_rows"] = side_hit_rows(own_rows, own_groups, hitters, groups_all.get("mainSocketGroup"),
                                             models.press_choices(self.build), melee, flagged,
                                             number(stats.get("EnemyAilmentThreshold")))  # (MECHC56: their Chills)
+        for r in stats["_side_rows"]:  # (MECH127: its socket group, which its readers match by)
+            if isinstance(r.get("index"), tuple):
+                r["index"], r["active"] = r["index"]
         # (MECH124, A48-11) the side minions' rows in the same shape, for side_chill_share only (side_minion_rows' note)
         stats["_side_minion_rows"] = side_hit_rows(minion_rows, minion_groups, hit_names, groups_all.get("mainSocketGroup"),
                                                    models.press_choices(self.build), threshold=number(
@@ -15659,7 +15767,7 @@ class Conditions:
         # (MECH126: HIT_RECENTLY_VAR's note) your own hits of any type in the other groups (a totem's aren't yours)
         stats["_own_side_hits"] = [r for r in stats["_side_rows"] if r.get("index") not in totem_groups]
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
-        self._side_galvanic(stats["_side_rows"], group_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
+        self._side_galvanic(stats["_side_rows"], own_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
         self._side_galvanic_wave(stats["_side_rows"], stats)  # (MECHC80: Repulsion Wave's Shocks, MECH122)
         # (MECH105 / MECH106: the Maim support on the main skill and on the side Attacks, MAIM_STAT's note)
@@ -15667,7 +15775,7 @@ class Conditions:
             stats["_debuff_extra"]["conditionEnemyMaimed"] = maimed
         if blinded := self._skill_blind(stats, main_types, texts, stats["_side_rows"]):  # (MECH109: BLIND_HIT_STATS)
             stats["_debuff_extra"]["conditionEnemyBlinded"] = blinded
-        side = side_hits(group_rows, groups_now, hitters, groups_all.get("mainSocketGroup"), models.press_choices(self.build))
+        side = side_hits(own_rows, own_groups, hitters, groups_all.get("mainSocketGroup"), models.press_choices(self.build))
         stats["_side_hits"] = side if side[0] > 0 else None
         stats["_gem_line_texts"] = {line["text"] for line in lines if str(line.get("source") or "").startswith("gem:")}
         # (MECH87) the other groups' Freeze / Electrocute / Pin buildup on the boss's one bar (models.others_fill); also
@@ -15695,7 +15803,7 @@ class Conditions:
             frozen_up, frozen_how = models.immobilised_share(stats, "Freeze")
             stats["_brittle_break"] = (brittle, frozen_up, frozen_how or "the main skill doesn't Freeze the boss")
         # (MECH89) the other groups' Armour Break, for _armour_broken (break_others): the same rows and hitters
-        stats["_break_others"] = break_others(raw["skills"], group_rows, groups_now, hitters,
+        stats["_break_others"] = break_others(raw["skills"], own_rows, own_groups, hitters,
                                               groups_all.get("mainSocketGroup"),
                                               [line["text"] for line in lines if not line["source"].startswith("gem:")],
                                               every, models.press_choices(self.build),

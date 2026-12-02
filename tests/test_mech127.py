@@ -1,8 +1,64 @@
-"""MECH127: a ground's radius takes its skill's area (A50-22), Voltaic wall rows, timed hits, main-group-only cuts
-(m1's side-active tests stay with m1, held on its own branch)."""
+"""MECH127: a side group's other hitting skills (a meta gem's triggered spells, a pressed skill that isn't the selected
+one) are side rows of their own (conditions.SIDE_ACTIVES)."""
 from types import SimpleNamespace
 
 from builder.search import conditions, models
+
+META = {"index": 3, "mainActiveSkill": 1, "skills": [{"name": "Cast on Critical"}, {"name": "Comet"}, {"name": "Arc"},
+                                                     {"name": "Ice Nova"}]}
+MAIN = {"index": 1, "mainActiveSkill": 1, "skills": [{"name": "Spark"}, {"name": "Living Bolt"}, {"name": "Fireball"}]}
+SHARD = {"index": 5, "mainActiveSkill": 1, "skills": [{"name": "Fragment Self"}, {"name": "Spark"}]}
+OFF = {"index": 6, "enabled": False, "mainActiveSkill": 1, "skills": [{"name": "Cast on Freeze"}, {"name": "Comet"}]}
+
+
+def entry(name, group, triggered=False, hits=True):
+    return {"name": name, "group": group, "triggered": triggered, "hitsOnUse": hits}
+
+
+ENTRIES = [entry("Cast on Critical", 3, hits=False), entry("Comet", 3, True), entry("Arc", 3, True),
+           entry("Ice Nova", 3, True), entry("Spark", 1), entry("Living Bolt", 1, True), entry("Fireball", 1),
+           entry("Fragment Self", 5, hits=False), entry("Spark", 5), entry("Comet", 6, True)]
+
+
+def test_triggered_spells_at_the_models_rate_and_pressed_ones_the_press_model_rated():
+    rates = {("Comet", 3): 0.8, ("Arc", None): 0.5, ("Living Bolt", 1): 2.0, ("Comet", 6): 4.0}
+    spots, gaps = conditions.side_active_spots([MAIN, META, SHARD, OFF], ENTRIES, rates, 1, "Spark", {"Fireball": 1.0},
+                                               {5: 2})
+    # (Ice Nova: no model rates its trigger; Fireball: another press in the main group is the main readers'; OFF: off)
+    assert spots == {(3, 2): ("Comet", True), (3, 3): ("Arc", True), (1, 2): ("Living Bolt", True), (5, 2): ("Spark", False)}
+    assert gaps == ["Ice Nova (group 3) not counted: triggered, and no model rates its trigger"]
+    # (a press choice alone doesn't count a name another group's SELECTED skill answers to: it would press twice)
+    assert (5, 2) not in conditions.side_active_spots([MAIN, SHARD], ENTRIES, {}, 1, "Spark", {"Spark": 1.0})[0]
+    # (a measured 0 is no row and no gap)
+    assert conditions.side_active_spots([META], ENTRIES[:3], {("Comet", 3): 0.0, ("Arc", 3): 0.0}, 1, "Spark") == ({}, [])
+
+
+def test_two_copies_of_a_triggered_spell_in_one_meta_gem_both_count():
+    both = {**META, "skills": [{"name": "Cast on Critical"}, {"name": "Comet"}, {"name": "Comet"}]}
+    assert list(conditions.side_active_spots([both], ENTRIES, {("Comet", 3): 0.4}, 1, "Spark")[0]) == [(3, 2), (3, 3)]
+
+
+def test_rates_by_group_keeps_each_groups_rate():
+    mods = models.trigger_rate("Comet", 1.0) + models.in_group(models.trigger_rate("Arc", 2.0), 3, {"Arc"}) \
+        + models.in_group(models.trigger_rate("Arc", 0.25), 4, {"Arc"})
+    assert models.rates_by_group(mods) == {("Comet", None): 1.0, ("Arc", 3): 2.0, ("Arc", 4): 0.25}
+
+
+def test_the_rows_carry_their_own_group_and_buildup():
+    asked = {}
+
+    def call(method, **kw):
+        asked[method] = kw
+        return {"rates": [{"index": 3, "name": "Comet", "speed": 0.8, "HitChance": 100, "FreezeBuildupAvg": 25},
+                          {"index": 3, "name": "Comet", "speed": 9.0}]}
+    build = SimpleNamespace(call=call, triggered_now={("Comet", 3): 0.8, ("Arc", 3): 0.5}, press_choices={})
+    stand = SimpleNamespace(build=build, main_skill="Spark")
+    rows, groups, how = conditions.Conditions._side_actives(stand, [META], ENTRIES[:3], 1)
+    assert asked["useRates"] == {"indices": [3, 3], "actives": [2, 3]}
+    assert list(rows) == [(3, 2)] and rows[(3, 2)]["triggered"] is True and rows[(3, 2)]["group"] == 3
+    assert "Arc (group 3) not counted: PoB scored Comet for it" in how  # (never another skill's numbers)
+    out = conditions.buildup_others(rows, groups, {"Comet"}, 1)
+    assert abs(out["Freeze"] - 0.8 * 0.25) < 1e-9
 
 
 def test_a_grounds_radius_takes_its_skills_area():

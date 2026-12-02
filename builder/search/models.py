@@ -189,6 +189,13 @@ def rates_by_name(mods: list[dict]) -> dict[str, float]:
     return out
 
 
+def rates_by_group(mods: list[dict]) -> dict[tuple[str, int | None], float]:
+    """(MECH127) {(skill, its socket group or None: every copy): triggers a second} from the trigger-rate mods, the last
+    rate for each (PoB keeps the last SkillData of a key); rates_by_name sums these over a skill's groups."""
+    return {(m["skill"], m.get("group")): number(m.get("value")) for m in mods
+            if m.get("kind") == "SkillData" and m.get("key") == "triggerRate" and m.get("skill")}
+
+
 def shared_names(skills: list["Skill"], group: int | None, names: set[str]) -> set[str]:
     """The skills in `names` that also sit in another socket group than `group` (in_group's need)."""
     return {s.name for s in skills if s.name in names and s.group is not None and s.group != group}
