@@ -308,3 +308,52 @@ def test_a_main_whose_data_needs_casts_pays_for_a_charged_command():
     loose = models.TimeAsks([], 0.0, [], [("the Sniper's Gas Arrow Command", 0.25)])
     scales, _ = models.player_time_ledger(rows, rows[0], [], {}, [], loose)
     assert scales.get("Raging Spirits", 1.0) == 1.0
+
+
+def test_a_side_press_whose_damage_is_a_models_add_pays_for_it():
+    # (TIME3, the GAP named in 80caa62b) a side press dealing 1,000 itself but making 40,000 of a support's added DPS
+    # at its asked rate (Assumptions.press_add) out-pays a main of 10,000 for the 20% the line leaves; without the add
+    # it gives way
+    rows = [{"index": 1, "name": "Main", "speed": 1.0, "castRate": 1.0, "totalDPS": 10000.0},
+            {"index": 2, "name": "Side", "speed": 0.5, "castRate": 1.0, "totalDPS": 1000.0}]
+    without = models.TimeAsks([("a", 0.8)], 0.0)
+    scales, notes = models.press_model(rows, 1, {2}, choices={"Side": 0.5}, asks=without)
+    assert scales["Side"] == 0.0 and abs(_ledger(notes)["main"] - 0.2) < 1e-9
+    assert scales[models.PRESS_FIT + "Side"] == 0.0
+    adds = models.TimeAsks([("a", 0.8)], 0.0, adds={2: 40000.0})
+    scales, notes = models.press_model(rows, 1, {2}, choices={"Side": 0.5}, asks=adds)
+    assert abs(scales["Side"] - 0.2 / 0.5) < 1e-9 and _ledger(notes)["main"] == 0.0
+    assert abs(scales[models.PRESS_FIT + "Side"] - 0.4) < 1e-9
+    assert "40,000 DPS the models add for its presses" in next(n for n in notes if n.get("shares"))["basis"]
+    # (an add alone makes a press a damage consumer, not an effect paid first)
+    rows[1]["totalDPS"] = 0.0
+    scales, notes = models.press_model(rows, 1, {2}, choices={"Side": 0.5}, asks=adds)
+    assert abs(scales["Side"] - 0.2 / 0.5) < 1e-9
+
+
+class _Build:
+    def __init__(self, main=1):
+        self.main = main
+
+    def call(self, what, **_):
+        assert what == "groups"
+        return {"mainSocketGroup": self.main}
+
+
+def test_press_add_records_at_the_asked_rate_and_keeps_the_last_where_granted_none():
+    from builder.search import assumptions
+    build = _Build()
+    side = {"index": 2}
+    # granted half its asked uses (scale 0.3 = ask 0.6 x fit 0.5): the add read at f = 2, its asked rate
+    press = {"Side": 0.3, models.PRESS_FIT + "Side": 0.5}
+    assumptions.press_add(build, side, "Side", press, "M", lambda f: 100.0 * f)
+    assert build.press_adds_next == {(2, "M"): 200.0}
+    build.press_adds, build.press_adds_next = build.press_adds_next, {}
+    # granted nothing: the model read no uses; the last value stands (a round behind)
+    assumptions.press_add(build, side, "Side", {"Side": 0.0, models.PRESS_FIT + "Side": 0.0}, "M", lambda f: 0.0)
+    assert build.press_adds_next == {(2, "M"): 200.0}
+    # the main group and an unpressed skill aren't recorded
+    build.press_adds_next = {}
+    assumptions.press_add(build, {"index": 1}, "Side", press, "M", lambda f: 1.0)
+    assumptions.press_add(build, side, "Other", press, "M", lambda f: 1.0)
+    assert build.press_adds_next == {}

@@ -24508,6 +24508,13 @@ TIME_GROSS = "timeGross"  # (a press's added DPS at its asked rate before any ti
 TIME_FIT = "_time_fit:"  # (press_scales' key + the press's name: the share of its asked uses the ledger grants it)
 MAIN_SHARE = "_main_share"  # (press_scales' key, no SkillDPS name: the share of PoB's main-skill DPS the main really
 # deals after every time charge, main_share / P; read a round behind by inevitable_agony_model's caller)
+# (TIME3; the GAP named in 80caa62b, MECHB92's review (2): "ORDER BY THE FULL DAMAGE (hits + Ignite / Poison / Bleed +
+# the models' own adds)") A model that adds damage made by a pressed side group's own uses (a support's triggered skill
+# PoB's Full DPS doesn't hold, read at that group's press scale: Assumptions.press_add's callers) makes that group pay
+# more a second than its useRates row says. press_add records each such add at the group's ASKED rate (the ledger's
+# fit taken back out: PRESS_FIT, a round behind); TimeAsks.adds sums them by group; the ledger's pay counts them.
+PRESS_FIT = "_time_press_fit:"  # (press_scales' key + a pressed skill's name: the share of its asked uses the ledger
+# granted it, its damage-weighted mean over the groups of that name; absent: 1)
 
 
 def deducted_time(what: str, share: float, taken: bool = True, gross: float | None = None) -> list[dict]:
@@ -24581,6 +24588,7 @@ class TimeAsks:
     deducted: list[tuple[str, float]] = field(default_factory=list)
     charged: list[tuple[str, float]] = field(default_factory=list)  # (TIME2: the presses no model took off anything)
     gross: dict[str, float] = field(default_factory=dict)  # (TIME2: each press's added DPS at its asked rate)
+    adds: dict[int, float] = field(default_factory=dict)  # (TIME3: {group: the models' adds its asked presses make})
     free: str | None = None  # (TIME2: why the main's damage needs no casts of the player's, "" when its data says it
     # needs them: Assumptions.main_free; (TIME3) None: not judged from data, the press models' minion reading stands)
 
@@ -24601,8 +24609,8 @@ class TimeAsks:
 def full_dps(rate: dict | None) -> float:
     """(TIME2; MECHB92's review, the manager 2 Dec 08:07: "ORDER BY THE FULL DAMAGE (hits + Ignite / Poison / Bleed +
     the models' own adds)") A useRates row's damage for the ledger's pay: PoB's CombinedDPS (hits + damage over time +
-    ailments) where the bridge gives it, else its TotalDPS (hits only). The models' own added sources aren't per group
-    here (a GAP: a press whose damage is mostly a model's add still reads low)."""
+    ailments) where the bridge gives it, else its TotalDPS (hits only). (TIME3) The models' own adds made by a pressed
+    group's uses come in apart, by group (TimeAsks.adds, Assumptions.press_add: PRESS_FIT's note)."""
     if not rate:
         return 0.0
     full = rate.get("combinedDPS")
@@ -24654,12 +24662,14 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     # a pressed group with no damage of its own in Full DPS (no useRates totalDPS: Tornado beside 2b75e's Ice Nova) is
     # pressed for an effect counted elsewhere at its rate: paid first, as the main skill's buff casts are (by damage it
     # would pay 0 and give way, its effect kept: an overcount); past what's left, held to it together
-    effects = [g for g in spent if g.get("full", g["weight"]) <= 0]
+    for g in spent:  # (TIME3: the models' own adds that this group's asked presses make: Assumptions.press_add)
+        g["add"] = max(number(asks.adds.get(g["rate"].get("index"), 0.0)), 0.0)
+    effects = [g for g in spent if g.get("full", g["weight"]) <= 0 and g["add"] <= 0]
     spent_effect = sum(g["time"] for g in effects)
     for g in effects:
         g["pay"], g["fit"] = 0.0, (min(1.0, room / spent_effect) if spent_effect > room else 1.0)
     room = max(0.0, room - spent_effect)
-    damage = [g for g in spent if g.get("full", g["weight"]) > 0]
+    damage = [g for g in spent if g.get("full", g["weight"]) > 0 or g["add"] > 0]
     # (TIME2) the presses a model charges itself (Commands, Agony, Pacts: deducted_time) compete for the time as damage
     # consumers by what they pay a second (their gross added DPS / their share): past the fight they give way, their
     # added DPS held to the granted share (fit_added, a round behind). A marker with no gross: paid first, never cut.
@@ -24680,7 +24690,8 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                  else bool(asks.charged) and not asks.deducted)
     main_pay = full_dps(main_rate) / product if main_rate and product > 1e-9 else 0.0
     for g in damage:
-        g["pay"] = g["ratio"] * g.get("full", g["weight"]) / g["time"] if g["time"] > 0 else math.inf
+        g["pay"] = ((g["ratio"] * g.get("full", g["weight"]) + g["add"]) / g["time"] if g["time"] > 0
+                    else math.inf)
         g["fit"] = 1.0
     if asked > room + 1e-12:
         left, main_share = room, 0.0
@@ -24708,6 +24719,9 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         weight = sum(g["weight"] for g in parts)
         scales[name] = (sum(g["ratio"] * g["fit"] * g["weight"] for g in parts) / weight if weight > 0
                         else sum(g["ratio"] * g["fit"] for g in parts) / len(parts))
+        ask = (sum(g["ratio"] * g["weight"] for g in parts) / weight if weight > 0
+               else sum(g["ratio"] for g in parts) / len(parts))
+        scales[PRESS_FIT + name] = scales[name] / ask if ask > 1e-12 else 1.0  # (TIME3: for press_add, a round behind)
         for g in parts:
             for entry, ailment in PRESS_AILMENTS.items():
                 share = _stack_share(g["rate"], ailment, g["ratio"] * g["fit"])
@@ -24762,7 +24776,9 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                      if free_main and not triggered_main else f", {who} the rest, {main_share:.1%}")
                   + (f". The presses asked {asked:.1%} where {room:.1%} was left: shared by what each deals per second "
                      f"of your time ({who} {main_pay:,.0f}; "
-                     + ", ".join([f"{g['rate']['name']} {g['pay']:,.0f}" for g in damage]
+                     + ", ".join([f"{g['rate']['name']} {g['pay']:,.0f}"
+                                  + (f" (with {g['add']:,.0f} DPS the models add for its presses)" if g["add"] > 0 else "")
+                                  for g in damage]
                                  + [f"{c['what']} {c['pay']:,.0f}" for c in cmds if c["pay"] < math.inf])
                      + "), the best first"
                      if asked > room + 1e-12 else "")

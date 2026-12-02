@@ -3352,6 +3352,31 @@ def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[
     return models.number(row.get("speed")) * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy), row
 
 
+def press_add(build: Build, group: dict, source: str, press: dict, what: str, at, main_index: int | None = None) -> None:
+    """(TIME3, models.PRESS_FIT's note) Record, for the player-time ledger's pay, the added DPS a model makes from a
+    pressed side group's own uses (`source`, the press_scales name the model read): `at(f)` is the model's added DPS with
+    that skill's uses x f; it's read at f = 1 / the ledger's last fit for it (its ASKED rate; a Ward or other share the
+    scale carries stays in). Where the ledger granted it nothing (scale 0, so the model read no uses), the last value
+    recorded for this group and model stands (a round behind; none yet: 0, so its adds can't buy time: an undercount of
+    its pay, said). The main group and a group not pressed (no press scale) are not recorded: the main's pay is its own
+    DPS (the ledger's main_pay), and an unpressed group asks no time. `what`: the model, for the key."""
+    if not models.PLAYER_TIME or source not in press:
+        return
+    if main_index is None:
+        main_index = build.call("groups")["mainSocketGroup"]
+    if group.get("index") == main_index:
+        return
+    key = (group.get("index"), what)
+    scale = models.number(press.get(source))
+    fit = models.number(press.get(models.PRESS_FIT + source, 1.0))
+    if scale > 1e-12 and fit > 1e-12:
+        value = max(models.number(at(1.0 / fit)), 0.0)
+    else:
+        value = models.number((getattr(build, "press_adds", None) or {}).get(key, 0.0))
+    adds = build.__dict__.setdefault("press_adds_next", {})
+    adds[key] = adds.get(key, 0.0) + value
+
+
 def boss_pool_note(name: str) -> dict:
     """(MECHC52; the manager 12:12 21 Nov: MECH98's boss_pool readings in the play guide, LOW, after DPS) The Life and
     Energy Shield the fight takes off the boss (conditions.boss_pool: every Life bar), its other readings as rows
@@ -3465,12 +3490,17 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
         spot = next((i for i, s in enumerate(each["skills"], start=1) if s["name"] != models.DISCHARGE_SKILL), None)
         if spot is None:
             continue
-        spell_hits, _ = _skill_hits(build, each, spot, press)
+        spell_hits, spell_row = _skill_hits(build, each, spot, press)
         row = next(iter(build.call("useRates", indices=[each["index"]], actives=[position], config=boxes)["rates"]),
                    None) or {}
         dps, these = models.elemental_discharge_model(
             models.discharge_element_hits(row), spell_hits, up, cooldown=models.number(row.get("cooldown") or 1.0),
             spell=each["skills"][spot - 1]["name"], how=up_how)
+        press_add(build, each, str(spell_row.get("name") or each["skills"][spot - 1]["name"]), press,
+                  "ElementalDischarge", lambda f, row=row, hits=spell_hits, spell=each["skills"][spot - 1]["name"]:
+                  models.elemental_discharge_model(models.discharge_element_hits(row), hits * f, up,
+                                                   cooldown=models.number(row.get("cooldown") or 1.0), spell=spell,
+                                                   how=up_how)[0])
         total, notes = total + dps, notes + these
     return total, notes
 
@@ -3563,6 +3593,9 @@ def shred_fragments(build: Build, main: models.Skill | None, cut=None) -> tuple[
         fragment = models.number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
         pob = own if in_full else 0.0
         dps, these = models.shred_fragments_model(hits, up.get("Freeze", 0.0), fragment, pob, up_how, in_full)
+        press_add(build, group, models.SHRED, press, "ShredFragments",
+                  lambda f, h=hits, fr=fragment, p=pob, i=in_full: models.shred_fragments_model(
+                      h * f, up.get("Freeze", 0.0), fr, p, up_how, i)[0], main_index)
         if in_full and cut is not None:
             cut({models.ICE_TIPPED_FRAGMENT: own * left})
             for note in these:
@@ -3936,6 +3969,9 @@ def stomping_ground(build: Build, cut=None) -> tuple[float, list[dict]]:
         speed = models.number(row.get("speed"))
         hit = models.number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
         dps, these = models.stomping_ground_model(uses, hit, source, models.number(row.get("TotalDPS")) if in_full else 0.0)
+        press_add(build, group, source, press, "StompingGround",
+                  lambda f, u=uses, h=hit, s=source, p=models.number(row.get("TotalDPS")) if in_full else 0.0:
+                  models.stomping_ground_model(u * f, h, s, p)[0], main_index)
         for note in these:
             note.pop("entry_cut", None)  # (cut above, by this group's share)
         total, notes = total + dps, notes + these
@@ -4000,6 +4036,10 @@ def caltrops_support(build: Build, stats: dict, cut=None) -> tuple[float, list[d
         dps, these = models.caltrops_support_model(hits, end, end_how, each, radius, radius_how, hit, uses, source,
                                                    models.number(row.get("TotalDPS")) if in_full else 0.0, radii,
                                                    0.0 if chain > 0 else None)
+        press_add(build, group, source, press, "CaltropsSupport",
+                  lambda f, a=(hits, end, end_how, each, radius, radius_how, hit, uses, source,
+                               models.number(row.get("TotalDPS")) if in_full else 0.0, radii, 0.0 if chain > 0 else None):
+                  models.caltrops_support_model(a[0] * f, *a[1:7], a[7] * f, *a[8:])[0], main_index)
         for note in these:
             note.pop("entry_cut", None)  # (cut above, by this group's share)
         total, notes = total + dps, notes + these
@@ -4147,6 +4187,13 @@ def event_triggers(build: Build, texts: list[str], cut=None) -> tuple[float, lis
                        f"break sources counted as {source}'s), at most {source}'s {hits:.2f} hits a second")
             dps, these = models.event_trigger_model(name, events, cap, blast, how, source,
                                                     models.number(row.get("TotalDPS")) if in_full else 0.0)
+            # (Volcanic Eruption's events are the source's hits x the Ignite share; an Armour Explosion's cap is its hits)
+            press_add(build, group, source, press, "EventTriggers" + re.sub(r"\W", "", name),
+                      lambda f, a=(name, events, cap, blast, how, source,
+                                   models.number(row.get("TotalDPS")) if in_full else 0.0):
+                      models.event_trigger_model(a[0], a[1] * f if a[0] == models.VOLCANIC_ERUPTION else a[1],
+                                                 a[2] if a[0] == models.VOLCANIC_ERUPTION else a[2] * f, *a[3:])[0],
+                      main_index)
             total, notes = total + dps, notes + these
     if cut is not None and any(own > 0 for own in mine.values()):  # (MECHB45's tally: each group's own entry off the
         cut({name: own for name, own in mine.items() if own > 0})  # name's total; Ancestral Cry's eruptions keep theirs)
@@ -4179,6 +4226,8 @@ def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list
         parts.append({"source": own.get("name") or skills[src - 1]["name"], "hits": hits,
                       "ignited": up.get("Ignite", 0.0), "how": up_how, "cooldown": models.number(row.get("cooldown")),
                       "blast": blast, "pob": pob})
+        press_add(build, group, parts[-1]["source"], press, "FanTheFlames",
+                  lambda f, part=parts[-1]: models.fan_the_flames_model([{**part, "hits": part["hits"] * f}])[0])
     return models.fan_the_flames_model(parts)
 
 
@@ -4943,6 +4992,7 @@ class Assumptions:
         """The custom models' lines, notes and extra damage groups ({index: stat set to calculate,
         or None to leave it}) for the current build."""
         build = self.build
+        build.press_adds_next = {}  # (TIME3: press_add's records for this pass; published before rate_presses)
         build.main_hit_cut = None  # (MECHB52: set below by a model that cuts the main skill's hits; Conditions reads it)
         build.conduit_side = {}  # (MECHC85: a side Lightning Conduit's hits a use, side_lightning_conduit below)
         build.main_hits_per_use = None  # (MECH99: its hits a use, models.HIT_CUT_PER_USE; set by hit_cut below)
@@ -8094,6 +8144,8 @@ class Assumptions:
             notes.append(note)
         if note := models.es_bypass_note(build.stats):
             notes.append(note)
+        # (TIME3: press_add's records of this pass, for the ledger's pay from here on)
+        build.press_adds = build.__dict__.pop("press_adds_next", None) or {}
         notes += self.rate_presses()
         notes += fight_ramp.main_uses_scale(build)
         notes += fight_ramp.warcry_fight_scale(build)  # (RAMP3, family 11: A45-40's warcries ready at the start)
@@ -8478,7 +8530,16 @@ class Assumptions:
                                models.time_deducted(self.mods),  # (TIME2: the deductions' shares, ruling 3)
                                models.time_charged(self.mods),  # (TIME2: a minion main's presses, answer (1))
                                models.time_gross(self.mods),  # (TIME2: what each pays a second)
+                               self.press_adds(),  # (TIME3: the models' adds a pressed group's uses make)
                                self.main_free(main_index, main_name))  # (TIME2: a main that needs no casts)
+
+    def press_adds(self) -> dict[int, float]:
+        """(TIME3) {group: the models' added DPS its asked presses make}, from the last finished models() pass
+        (press_add's records, a round behind)."""
+        out: dict[int, float] = {}
+        for (index, _), value in (getattr(self.build, "press_adds", None) or {}).items():
+            out[index] = out.get(index, 0.0) + max(models.number(value), 0.0)
+        return out
 
     def main_time_only(self, main: int | None, rates: list[dict] | None) -> tuple[dict[str, float], list[dict]]:
         """(TIME1) press_scales and the ledger's row with no pressed side group: the main skill's own time lines added,
