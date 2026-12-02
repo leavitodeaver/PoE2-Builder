@@ -107,3 +107,15 @@ def test_a_line_set_for_pobs_product_is_read_at_its_true_share():
 def test_each_time_model_labels_its_line():
     mods, notes = models.warcry_press_model([("Infernal Cry", 0.2, "its cooldown", 0.5)], "Boneshatter")
     assert models.time_cuts(mods, "Boneshatter") == [("Warcries", 0.1)]
+
+
+def test_a_press_with_no_damage_of_its_own_is_paid_first():
+    # 2b75e's Tornado: pressed for an effect (no totalDPS): by damage it would pay 0 and give way while its effect is kept
+    rows = [{"index": 1, "name": "Ice Nova", "speed": 2.0, "castRate": 2.0, "totalDPS": 70000.0},
+            {"index": 8, "name": "Tornado", "speed": 1.0, "castRate": 1.0 / 0.4, "cooldown": 2.0}]
+    asks = models.TimeAsks([("Remnant presses", 0.1289)], 0.0)
+    scales, notes = models.press_model(rows, 1, {8}, asks=asks)
+    shares = _ledger(notes)
+    assert abs(shares["presses"]["Tornado (group 8)"] - 0.2) < 1e-9 and abs(shares["main"] - (1 - 0.1289 - 0.2)) < 1e-9
+    assert abs(scales[models.MAIN_TIME] - shares["main"] / (1 - 0.1289)) < 1e-9
+    assert _total(shares) <= 1.0 + 1e-9

@@ -24450,6 +24450,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
 PLAYER_TIME = os.environ.get("POE2_PLAYER_TIME", "1") != "0"
 PLAYER_TIME_KEY = "playerTime"  # (a mod's key: a consumer's name on a time charge whose line doesn't show it (a "DPS"
 # MORE), or False on a "less Attack and Cast Speed" line that is a rate HOLD, not the player's time)
+MAIN_TIME = "_main_time"  # (press_scales' key, no SkillDPS name: the ledger's main-skill factor for main-skill scoring)
 PLAYER_TIME_SHARE = "playerTimeShare"  # (the share of the fight a line's time charge really is, where its scale is set
 # for PoB's product rather than the time: annihilation_model's lost / (1 - the curse's own share))
 TIME_LINE = "1% more Attack and Cast Speed"
@@ -24513,17 +24514,26 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     time the main skill's lines and the objective leave. `spent` [{rate, ratio, time, weight}], each pressed group."""
     lines, product, objective = asks.lines, asks.product, max(asks.objective, 0.0)
     room = max(0.0, 1.0 - lines - objective)
-    asked = sum(g["time"] for g in spent)
+    # a pressed group with no damage of its own in Full DPS (no useRates totalDPS: Tornado beside 2b75e's Ice Nova) is
+    # pressed for an effect counted elsewhere at its rate: paid first, as the main skill's buff casts are (by damage it
+    # would pay 0 and give way, its effect kept: an overcount); past what's left, held to it together
+    effects = [g for g in spent if g["weight"] <= 0]
+    spent_effect = sum(g["time"] for g in effects)
+    for g in effects:
+        g["pay"], g["fit"] = 0.0, (min(1.0, room / spent_effect) if spent_effect > room else 1.0)
+    room = max(0.0, room - spent_effect)
+    damage = [g for g in spent if g["weight"] > 0]
+    asked = sum(g["time"] for g in damage)
     main = main_rate["name"] if main_rate else None
     triggered_main = main == HOLLOW_RESONANCE  # (MECHB78: triggered by the presses' crits: no time of its own)
     main_pay = max(number(main_rate.get("totalDPS")), 0.0) / product if main_rate and product > 1e-9 else 0.0
-    for g in spent:
+    for g in damage:
         g["pay"] = g["ratio"] * g["weight"] / g["time"] if g["time"] > 0 else math.inf
         g["fit"] = 1.0
     if asked > room + 1e-12:
         left, main_share = room, 0.0
         main_done = triggered_main or main is None
-        for g in sorted(spent, key=lambda g: -g["pay"]):
+        for g in sorted(damage, key=lambda g: -g["pay"]):
             if not main_done and main_pay > g["pay"]:
                 main_share, left, main_done = left, 0.0, True
             take = min(g["time"], left)
@@ -24553,6 +24563,8 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     if main is not None and not triggered_main:
         own = (main_share / product + objective) if product > 1e-9 else objective
         scales[main] = scales.get(main, 1.0) * own
+        # (main-skill scoring, Objective.dps outside Full DPS: the main skill's share over what PoB's lines already took)
+        scales[MAIN_TIME] = main_share / product if product > 1e-9 else 0.0
         for entry, ailment in PRESS_AILMENTS.items():
             share = _stack_share(main_rate, ailment, own)
             if share is not None:
@@ -24567,10 +24579,12 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                   + ("; ".join(f"{what} {share:.1%}" for what, share in asks.cuts) or "none")
                   + f"; PoB multiplies them to x{product:.3f}, the ledger adds them), the search's other presses, Glory "
                   f"and kept-up skills {objective:.1%}, the pressed side skills " + (", ".join(rows) or "none")
+                  + (f" (pressed for an effect, no damage of its own: paid first: "
+                     + ", ".join(g["rate"]["name"] for g in effects) + ")" if effects else "")
                   + f", {who} the rest, {main_share:.1%}"
                   + (f". The presses asked {asked:.1%} where {room:.1%} was left: shared by what each deals per second "
                      f"of your time ({who} {main_pay:,.0f}; "
-                     + ", ".join(f"{g['rate']['name']} {g['pay']:,.0f}" for g in spent) + "), the best first"
+                     + ", ".join(f"{g['rate']['name']} {g['pay']:,.0f}" for g in damage) + "), the best first"
                      if asked > room + 1e-12 else "")
                   + (f". {who}'s lines and the other presses alone ask {lines + objective:.1%}: past the fight by "
                      f"{over:.1%}; their effects are still counted at their full rate (an OVERCOUNT kept: TIME1 Stage "

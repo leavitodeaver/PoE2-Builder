@@ -24,7 +24,7 @@ from builder.request.schema import DefenceStyle, Objective as Goal
 from builder.search import boss_hits, flasks, recovery
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
-from builder.search.models import DAMAGE_TYPES, press_key, with_darkness
+from builder.search.models import DAMAGE_TYPES, MAIN_TIME, press_key, with_darkness
 
 FLOOR_WEIGHT = 6.0
 HARD_WEIGHT = 15.0
@@ -869,7 +869,11 @@ class Objective:
                 full = max(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), 0.0)
                 return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
         main = main_dps(stats) * self.main_cull(stats)
-        return (main * (1.0 - self.busy()) + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
+        # (TIME1) the player-time ledger's share for the main skill (models.MAIN_TIME: its time lines added, the pressed
+        # side skills and the busy already in it), else the busy alone as before
+        time = (self.press_scales or {}).get(MAIN_TIME)
+        share = number(time) if time is not None else 1.0 - self.busy()
+        return (main * share + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
 
     def main_cull(self, stats: dict) -> float:
         """The main skill's DPS x this counts its Culling gain at cull_scale: (1 + (m - 1) x scale) / m, m its own
