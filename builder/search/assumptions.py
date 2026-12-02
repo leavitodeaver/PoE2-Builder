@@ -2029,6 +2029,66 @@ def untriggered_presses(call, rates: list[dict], actives: list[int], indices: li
     return rates, actives, swapped, dropped
 
 
+# (GEM59; AUDIT51 A51-20, an OVERCOUNT on 28bf2e8c50) One item-granted skill written twice in a saved build. Most exported
+# codes hold a granted skill as a hand-written group with its supports (no source), and PoB adds the item's own bare group
+# of the same skill beside it: 693 such pairs in NINJA1's 305 codes (scratch/gem59; the same gem id, both enabled). In game
+# it is one skill with supports: the gem isn't cuttable (Coiling Bolts: SkillGems CraftingTypes [], game 26650308; poe2db
+# Coiling_Bolts "From: Twisted Wand"; the fold asks it per skill: Context.gems holds no socketable gem of that effect id).
+# Where either copy is the MAIN or in Full DPS, the two were counted as two skills (28bf2e8c50: both ticked) or the bare
+# one scored without its supports (3cb54e4d01, ac92f108e8, b1330376d3: the saved main is the bare copy). One written group
+# takes one item group; a second item granting the skill keeps its own (two sources, two granted skills: UNVERIFIED in game
+# whether they share). Pairs with the bare copy neither main nor in Full DPS are left alone (a GAP: model readers see both).
+FOLD_GRANTED_TWINS = True  # (False: a probe's or a test's before arm)
+
+
+def granted_twins(groups: list[dict], socketable: set[str], main: int | None) -> list[tuple[int, int]]:
+    """[(the copy switched off, the copy kept)] for each item group and hand-written group of one granted skill (note
+    above) where either is the main group or in Full DPS. `socketable`: effect ids a player can socket. The copy kept:
+    the item's own group where it holds as many supports as the written one (PoB gives a granted skill the supports of
+    groups socketed in the item's slot: 28bf2e8c50's group 1 reads the same five as group 2, POE2T1280; and it holds the
+    level the item grants), else the written group (its supports aren't on the item's copy)."""
+    def single(group: dict) -> tuple[str | None, int]:
+        actives = [g for g in group["gems"] if g.get("enabled", True) and not g.get("support")]
+        return (actives[0].get("skillId") if len(actives) == 1 else None,
+                sum(1 for g in group["gems"] if g.get("enabled", True) and g.get("support")))
+    on = [g for g in groups if g.get("enabled") is not False]
+    written: dict[str, list[tuple[dict, int]]] = {}
+    for g in on:
+        skill, supports = single(g)
+        if not g.get("fromItem") and skill and skill not in socketable:
+            written.setdefault(skill, []).append((g, supports))
+    counted = lambda g: g["index"] == main or bool(g.get("fullDPS"))  # noqa: E731
+    pairs = []
+    for g in sorted((g for g in on if g.get("fromItem")), key=lambda g: (not counted(g), g["index"])):
+        skill, supports = single(g)
+        twin = next((w for w in written.get(skill or "", ()) if counted(g) or counted(w[0])), None)
+        if twin is None:
+            continue
+        written[skill].remove(twin)
+        pairs.append((twin[0]["index"], g["index"]) if supports >= twin[1] else (g["index"], twin[0]["index"]))
+    return pairs
+
+
+def fold_granted_twins(build: Build) -> list[str]:
+    """Switch off one copy of each granted skill a saved build holds twice (granted_twins): the copy kept takes the other's
+    Full DPS tick and its place as the main group. Returns what it did, for the notes."""
+    if not FOLD_GRANTED_TWINS:
+        return []
+    result = build.call("groups")
+    groups, main = result["groups"], result["mainSocketGroup"]
+    gems = getattr(build.ctx, "gems", None) or {}
+    socketable = {g.get("grantedEffectId") for g in gems.values()}
+    by_index = {g["index"]: g for g in groups}
+    notes = []
+    for off, kept in granted_twins(groups, socketable, main):
+        full = by_index[off].get("fullDPS") or by_index[kept].get("fullDPS")
+        build.set_group(index=kept, fullDPS=bool(full), **({"main": True} if off == main else {}))
+        build.set_group(index=off, enabled=False, fullDPS=False)
+        name = next(g["name"] for g in by_index[kept]["gems"] if not g.get("support"))
+        notes.append(f"{name}: group {off} switched off, the same granted skill as group {kept} (one skill in game)")
+    return notes
+
+
 def granted_pact(build: Build) -> bool:
     """(MECHB82) whether an item or passive grants Dark Pact / Abyssal Pact ("Grants Skill: ... Dark Pact": the Dark
     Staff's implicit). PoB has no skill for either, so no found skill shows it; its models read the minions' Life."""

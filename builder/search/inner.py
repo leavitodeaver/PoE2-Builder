@@ -25,7 +25,7 @@ from builder.ledger.parse_audit import GATED_FIELDS
 from builder.pob import codes
 from builder.request.constraints import FACT_FIELDS, meta_socketed
 from builder.request.schema import WeaponSwap
-from builder.search.assumptions import Assumptions, pressed_group
+from builder.search.assumptions import Assumptions, fold_granted_twins, pressed_group
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
     moving_candidates,
@@ -799,6 +799,7 @@ class Search:
             main = build.set_group(gems=[{"name": sk.main_skill, "level": GEM_LEVEL, "quality": GEM_QUALITY}], main=True,
                                    fullDPS=True)["index"]
             notes.append(f"added {sk.main_skill} as the main skill (your code doesn't have it)")
+        notes += fold_granted_twins(build)  # (GEM59, A51-20)
         cap = ctx.request.max_buttons
         buttons = [g for g in build.groups() if g["enabled"] and not g["fromItem"] and g["gems"]
                    and not g["main"] and g["gems"][0]["name"] in ctx.gems and is_button(ctx.gems[g["gems"][0]["name"]])]
@@ -3704,6 +3705,7 @@ def adopt_code_items(search: "Search") -> list[str]:
     if os.environ.get("POE2_FAIR_FLASKS", "1") == "0":
         return []
     build, ctx = search.build, search.ctx
+    fold_granted_twins(build)  # (GEM59, A51-20: an item-granted skill a code holds twice is one skill)
     raws = build.call("equipped")["slots"]
     kept: dict[str, ItemOption] = {}
     for item in build.call("facts", fields=[])["items"]:
