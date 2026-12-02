@@ -16439,6 +16439,7 @@ class Assumptions:
             changed = True
         if getattr(build, "objective", None) is None:
             build.beast_grounds = models.beast_grounds([c for _, c in sorted(self.beast_choices.items())])
+            build.beast_breaks = models.beast_breaks([c for _, c in sorted(self.beast_choices.items())])  # (BEAST3)
             return changed
         area = min(int(build.ctx.level or 0) or 100, 100)
         for index, active, mid, skill, key, *more in beasts:
@@ -16483,6 +16484,7 @@ class Assumptions:
             changed = True
         # (BEAST2) the Shocked Grounds they lay, read by the conditions' Shocked share (conditions.beast_ground_share)
         build.beast_grounds = models.beast_grounds([c for _, c in sorted(self.beast_choices.items())])
+        build.beast_breaks = models.beast_breaks([c for _, c in sorted(self.beast_choices.items())])  # (BEAST3)
         return changed
 
     def beast_boss_stats(self) -> dict:
@@ -16508,6 +16510,35 @@ class Assumptions:
         if dps <= 0:
             return [], how
         return [{**models.added_input(f"Beast{index}", dps), "tag": models.BEAST_TAG}], how
+
+    def beast_break_taken(self, index: int, ids: Iterable[str]) -> list[dict]:
+        """(BEAST3) The choice's proxy for a trial set's Armour Break (models.BEAST_BREAK_STAT): the share of the fight the
+        boss is Fully Broken with this beast's Breaks added to the build's others (build.armour_break_state, the
+        conditions' last reading: the boss's Armour, Armour broken a second, seconds a Full Break holds), less the share
+        without them, as the boss's Armour lowered by that share (an enemy Armour MORE; MEDIUM-LOW: PoB's own box gives
+        the build's number, share-weighted, after the choice). Nothing when PoB already scores the boss Fully Broken
+        (its box on) or the boss has no Armour."""
+        catalog = models.beast_catalog()
+        pct = sum(number((catalog["mods"].get(x) or {}).get("twin_stats", {}).get(models.BEAST_BREAK_STAT)) for x in ids)
+        if pct <= 0:
+            return []
+        state = getattr(self.build, "armour_break_state", None)
+        if not state:
+            return []
+        armour, rate, held, box_on = state
+        mine = models.beast_break_rate(pct, (getattr(self, "beast_rows_used", None) or {}).get(index))[0]
+        committed = sum(models.beast_break_rate(b["pct"], (getattr(self, "beast_rows_used", None) or {}).get(b["group"]))[0]
+                        for b in getattr(self.build, "beast_breaks", None) or [] if b.get("group") == index)
+        if armour <= 0 or box_on or mine <= 0:
+            return []
+
+        def up(r: float) -> float:
+            return held / (held + armour / r) if r > 0 else 0.0
+        base = max(0.0, rate - committed)
+        gain = up(base + mine) - up(base)
+        if gain <= 1e-9:
+            return []
+        return [models.raw_mod("Armour", "MORE", -100.0 * gain, tag=models.BEAST_TAG, enemy=True)]
 
     def beast_ground_taken(self, index: int, mid: str, ids: Iterable[str], variant: str = "") -> list[dict]:
         """(BEAST2) What a trial set's Shocked Ground (group `index`'s beast, the other companions' as chosen) changes for
@@ -16628,7 +16659,7 @@ class Assumptions:
         for x in ids:
             extra += models.beast_mod_lines(x, skill, index, near, player_near, roles=("offence",), reach=reach,
                                             size=size)[0]
-        extra += self.beast_ground_taken(index, mid, ids, variant)
+        extra += self.beast_ground_taken(index, mid, ids, variant) + self.beast_break_taken(index, ids)
         try:
             return number(objective.dps(build.call("setAssumptions", mods=base + extra, fields=objective.fields)["stats"]))
         finally:
@@ -16662,7 +16693,7 @@ class Assumptions:
             for x in ids:
                 out += models.beast_mod_lines(x, skill, index, near, player_near, catalog, roles=("offence",),
                                               reach=reach, size=size)[0]
-            return out + self.beast_ground_taken(index, mid, ids)
+            return out + self.beast_ground_taken(index, mid, ids) + self.beast_break_taken(index, ids)
 
         scores: dict[tuple, float] = {}
 
@@ -16679,7 +16710,8 @@ class Assumptions:
             tried = [x for x in eligible if x not in taken and (
                 models.beast_mod_lines(x, skill, index, near, player_near, catalog, roles=("offence",), reach=reach,
                                        size=size)[0]
-                or (catalog["mods"][x]["kind"] in ("ground", "burst") and self.beast_ground_taken(index, mid, (x,))))]
+                or (catalog["mods"][x]["kind"] in ("ground", "burst") and self.beast_ground_taken(index, mid, (x,)))
+                or self.beast_break_taken(index, (x,)))]
             # (one look first: every such mod at once; nothing gained means none can, e.g. a group outside the
             # build's DPS, and the singles are skipped)
             everything = score(tuple(tried)) - plain if tried else 0.0
@@ -16737,7 +16769,7 @@ class Assumptions:
                + (f"; not tried, already carried by another companion: "
                   + ", ".join(models.beast_mod_label(x, catalog) for x in sorted(taken)) if taken else ""))
         choice = {"key": key, "mid": mid, "skill": skill, "group": index, "beast": beast, "mods": chosen,
-                  "near": near, "player_near": player_near, "near_how": near_how, "reach": reach, "size": size,
+                  "near": near, "player_near": player_near, "near_how": near_how, "reach": reach, "size": size, "active": active,
                   "given": False, "pool": pool,
                   "ranking": ranking, "runners": runners, "scored": len(scores), "how": how, "plain": plain,
                   "full": full, "singles": singles, "pool_ids": models.beast_pool_ids(mid, area, catalog), "rows": rows}
@@ -16771,6 +16803,9 @@ class Assumptions:
         row = by.get(spots[0]) or {}  # (BEAST2: where it fights, for its ground and debuff aura on the boss)
         if not hasattr(self, "beast_reaches"):
             self.beast_reaches = {}
+        if not hasattr(self, "beast_rows_used"):
+            self.beast_rows_used = {}
+        self.beast_rows_used[index] = row  # (BEAST3: its Physical hit and uses, for its Armour Break in the choice)
         self.beast_reaches[index] = ((own, row.get("minionMelee")) if own > 0 or row.get("minionMelee") is not None
                                      else None)
         main = str(build.call("summary").get("mainSkill") or "")

@@ -13208,6 +13208,18 @@ class Conditions:
         count = sum(number(s.summon.get("limit")) for s in reviving)
         return (count, models.revive_seconds(reviving)[0]) if count > 0 else (0.0, 0.0)
 
+    def beast_break_others(self) -> list[tuple]:
+        """(BEAST3; models.beast_breaks) [(name, Armour broken a second, how)] for the tamed beasts' Armour Break, beside
+        break_others' groups: each beast's group's useRates row (its minion's Physical hit, uses, hit chance)."""
+        out = []
+        for b in getattr(self.build, "beast_breaks", None) or []:
+            if b.get("group") is None:
+                continue
+            got = self.build.call("useRates", indices=[b["group"]], actives=[b.get("active") or 1])["rates"]
+            rate, how = models.beast_break_rate(b["pct"], got[0] if got else None)
+            out.append((f"{b['beast']}'s {b['label']}", rate, f"{b['beast']}'s {b['label']} (tamed beast): {how}"))
+        return out
+
     def minion_ignite(self, names: set[str]) -> tuple[float, str]:
         """(MECH76) (share of the fight the boss is Ignited by your minions' Infernal Legion, how), from MECH-B's
         models.infernal_legion_ignited(skills, main, stats) -> (share, how) (MECHB30's H1-7: the boss Ignited while a
@@ -15222,6 +15234,8 @@ class Conditions:
                                               [line["text"] for line in lines if not line["source"].startswith("gem:")],
                                               every, models.press_choices(self.build),
                                               stats.get("_mark_break"), stats.get("_brittle_break")) if hitters else []
+        if beast_breaks := self.beast_break_others():  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
+            stats["_break_others"] = list(stats["_break_others"]) + beast_breaks
         if others:
             stats["_ailment_others"] = {"Ignite": others}
             said = stats.setdefault("_ailment_others_how", {})  # (Radiant Grief's aura may be said already)
@@ -15372,6 +15386,10 @@ class Conditions:
             if RIVEN_SKILL not in gem_types and (blades := self.runeforged_uses(gems)):
                 armour_stats["_runeforged_uses"] = blades  # (MECH98: its Attacks Consume the Full Break; RUNEFORGED's note)
             up, basis = _armour_broken(texts, armour_stats)
+            # (BEAST3: for the beast choice's Armour Break proxy, Assumptions.beast_break_taken: the boss's Armour, Armour
+            # broken a second, the seconds a Full Break holds, whether PoB's box ends up on)
+            self.build.armour_break_state = (number(raw.get("enemyArmour")), number(armour_stats.get("_break_rate_all")),
+                                             models.full_break_duration(texts), up >= SWITCH_ON)
             for key in ("_break_rate_all", "_break_side_scale", "_break_cycle"):  # (MECHC59; RAMP2's family 8)
                 if key in armour_stats:
                     stats[key] = armour_stats[key]

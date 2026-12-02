@@ -36,7 +36,8 @@ def test_every_stat_a_kept_mod_carries_is_mapped_or_a_named_gap():
     for mod_id, m in cat["mods"].items():
         for stat in m["twin_stats"]:
             if m["kind"] == "stat":
-                assert stat in models.BEAST_STAT_LINES or stat in models.BEAST_STAT_RAWS or stat in models.BEAST_GAPS, (mod_id, stat)
+                assert (stat in models.BEAST_STAT_LINES or stat in models.BEAST_STAT_RAWS or stat in models.BEAST_GAPS
+                        or stat in (models.BEAST_FAR_SHOT_STAT, models.BEAST_BREAK_STAT)), (mod_id, stat)  # (BEAST3)
             elif m["kind"] == "ally_aura":
                 assert stat in models.BEAST_AURA_LINES, (mod_id, stat)
 
@@ -82,7 +83,7 @@ def test_a_stat_mod_is_a_line_for_its_own_group_and_an_object_file_mod_is_zero_w
     lines, how = models.beast_mod_lines("MonsterStrongerMinions1", "Companion: Quadrilla", 7)
     assert lines == [] and "players report" in how[0] and "UNVERIFIED" in how[0]
     lines, how = models.beast_mod_lines("MonsterArmourPenetration1", "Companion: Quadrilla", 7)
-    assert lines == [] and "GAP" in how[0]
+    assert lines == [] and "joins the build's other Breaks" in how[0]  # (BEAST3: conditions.beast_break_others)
     lines, _ = models.beast_mod_lines("MonsterResistanceAura1", "Companion: Quadrilla", 7, roles=("offence",))
     assert lines == []  # (a defence aura: applied in the build, never scored)
 
@@ -420,3 +421,35 @@ def test_a_trivial_mod_stays_in_the_headline_but_not_in_the_hunt():
     assert note["value"] == models.beast_one_in(one["read"])
     assert "Periodic Lightning Explosions adds under 0.1%" in note["play"] and "take it if it shows up" in note["play"]
     assert "Periodic Lightning Explosions" in note["label"]  # (still kept and counted)
+
+
+def test_far_shot_is_more_projectile_damage_at_the_beasts_own_range():
+    """BEAST3 (item 3): Far Shot's up-to-60% read at the beast's attack range over PoB's 7 m ramp; 0 at its feet."""
+    assert models.beast_catalog()["mods"]["MonsterProjectilesGainDamage1"]["kind"] == "stat"
+    lines, how = models.beast_mod_lines("MonsterProjectilesGainDamage1", "C", 3, reach=(3.5, False))
+    assert lines == [{"kind": "Line", "line": models.BEAST_FAR_SHOT_LINE, "scale": 30.0, "tag": models.BEAST_TAG,
+                      "group": 3}]
+    assert "MEDIUM-LOW" in how[0] and "rows: 60% at the far end, 0" in how[0]
+    assert models.beast_mod_lines("MonsterProjectilesGainDamage1", "C", 3, reach=(9.0, False))[0][0]["scale"] == 60.0
+    assert models.beast_mod_lines("MonsterProjectilesGainDamage1", "C", 3)[0] == []  # (no range: read at its feet)
+
+
+def test_a_beasts_armour_break_joins_the_builds_breaks_and_the_choice_sees_it():
+    """BEAST3 (item 3): 1000% of its Physical hit as Armour Break; the choice's proxy lowers the boss's Armour by the
+    Fully Broken share it adds, nothing when PoB's box is already on."""
+    breaks = models.beast_breaks([{"group": 3, "active": 1, "beast": "Q", "mods": ["MonsterArmourPenetration1"]}])
+    assert breaks == [{"group": 3, "active": 1, "beast": "Q", "label": breaks[0]["label"], "pct": 1000.0}]
+    rate, how = models.beast_break_rate(1000.0, {"minionPhysicalHit": 50.0, "minionSpeed": 2.0, "minionHitChance": 90})
+    assert rate == pytest.approx(900.0) and "Armour broken a second" in how
+    assert models.beast_break_rate(1000.0, {})[0] == 0.0
+    build = _Build()
+    a = _assumptions(build)
+    a.beast_rows_used = {3: {"minionPhysicalHit": 50.0, "minionSpeed": 2.0, "minionHitChance": 100}}
+    build.armour_break_state = (20000.0, 500.0, 12.0, False)
+    got = a.beast_break_taken(3, ("MonsterArmourPenetration1",))
+    up = lambda r: 12.0 / (12.0 + 20000.0 / r)  # noqa: E731
+    assert got[0]["name"] == "Armour" and got[0]["enemy"] and got[0]["value"] == pytest.approx(
+        -100 * (up(1500.0) - up(500.0)), abs=0.01)
+    build.armour_break_state = (20000.0, 500.0, 12.0, True)  # (PoB already scores it Fully Broken)
+    assert a.beast_break_taken(3, ("MonsterArmourPenetration1",)) == []
+    assert a.beast_break_taken(3, ("MonsterCriticalStrikeChance1",)) == []

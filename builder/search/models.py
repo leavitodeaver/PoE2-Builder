@@ -33412,12 +33412,6 @@ BEAST_STAT_RAWS: dict[str, tuple[list[tuple[str, str, float]], str]] = {
 }
 # Stats PoB has no line for (probe POE2T0050: the minion forms of these didn't parse), each a GAP: (what it misses, side).
 BEAST_GAPS: dict[str, tuple[str, str]] = {
-    "armour_break_physical_damage_%_dealt_as_armour_break": (
-        "Armour Break of 1000% of its Physical damage on the boss: no line parses, and the broken armour's gain for the "
-        "build's other Physical hits is the boss model's (an UNDERCOUNT against an armoured boss)", "offence"),
-    "projectile_damage_+%_max_as_distance_travelled_increases": (
-        "Far Shot, up to 60% more Projectile damage with distance: no minion line parses (an UNDERCOUNT for a ranged "
-        "beast)", "offence"),
     "chill_minimum_slow_%": ("Chill at least 10%: no minion form", "defence"),
     "monster_additional_strength_ratio_%_for_armour": ("more Armour (a monster's Strength ratio): no line", "defence"),
     "monster_additional_dexterity_ratio_%_for_evasion": ("more Evasion (a monster's Dexterity ratio): no line",
@@ -33429,6 +33423,59 @@ BEAST_GAPS: dict[str, tuple[str, str]] = {
     "mana_leeched_from_-permyriad": ("enemies leech less from it: nothing for a minion", "defence"),
     "energy_shield_leeched_from_-permyriad": ("enemies leech less from it: nothing for a minion", "defence"),
 }
+# (BEAST3, item 3) Far Shot (MonsterProjectilesGainDamage1: projectile_damage_+%_max_as_distance_travelled_increases 60,
+# "Projectiles deal up to 60% more damage as distance travelled increases"): a "more Projectile Damage" line on the beast's
+# group at the share of the maximum its own attack range reaches. The ramp's length isn't in the stat: PoB's own Far Shot
+# ramp reaches its maximum at 7 m (CalcOffence: DistanceRamp ... {70, 0.6}), read here as 0 at the beast's feet rising
+# linearly to the maximum at 7 m (MEDIUM-LOW; PoB's player ramp starts at -20% near, the monster stat names no penalty).
+# A beast fighting at 4 m gets 4/7 of 60 = 34%; a melee beast has no projectile damage for it to raise. Rows: at the
+# maximum (60%), none. The line parses whole (probe POE2T10315; test_beast1_engine).
+BEAST_FAR_SHOT_STAT = "projectile_damage_+%_max_as_distance_travelled_increases"
+# (BEAST3, item 3) Armour Break (MonsterArmourPenetration1, "Shattering": 1000% of its Physical damage dealt as Armour
+# Break). No minion line parses (probe POE2T0050), so it joins the build's other Armour Breaks in the conditions
+# (conditions.beast_break_others: its Physical hit (PoB's minion PhysicalHitAverage, not a critical one: the lower
+# reading) x its uses a second x its hit chance x 10, beside break_others' groups), and so the Fully Broken box.
+BEAST_BREAK_STAT = "armour_break_physical_damage_%_dealt_as_armour_break"
+
+
+def beast_breaks(companions: list[dict], catalog: dict | None = None) -> list[dict]:
+    """(BEAST3) The companions' Armour Breaks: [{"group", "active", "beast", "label", "pct"}] (build.beast_breaks)."""
+    catalog = catalog or beast_catalog()
+    out = []
+    for c in companions:
+        for mod_id in list(c.get("mods") or [])[:BEAST_KEEP]:
+            m = catalog["mods"].get(mod_id) or {}
+            pct = m.get("twin_stats", {}).get(BEAST_BREAK_STAT)
+            if pct:
+                out.append({"group": c.get("group"), "active": c.get("active"), "beast": c.get("beast") or "",
+                            "label": beast_mod_label(mod_id, catalog), "pct": number(pct[1] if isinstance(pct, list)
+                                                                                      else pct)})
+    return out
+
+
+def beast_break_rate(pct: float, row: dict | None) -> tuple[float, str]:
+    """(Armour broken a second, how) for a beast breaking `pct`% of its Physical hit, from its group's useRates row."""
+    row = row or {}
+    hit, uses = number(row.get("minionPhysicalHit")), number(row.get("minionSpeed"))
+    chance = (number(row.get("minionHitChance")) or 100.0) / 100.0
+    rate = pct / 100 * hit * uses * chance
+    return rate, (f"{pct:g}% of its Physical hit ({hit:,.0f}, PoB's minion average, not a critical one) x {uses:.2f} uses "
+                  f"a second x {chance:.0%} hit chance = {rate:,.0f} Armour broken a second" if hit > 0 and uses > 0 else
+                  "its counted skill deals no Physical hit in PoB: 0")
+BEAST_FAR_SHOT_LINE = "Minions deal 1% more Projectile Damage"
+BEAST_FAR_SHOT_METRES = 7.0
+
+
+def beast_far_shot(value: float, reach: "tuple[float, bool | None] | None") -> tuple[float, str]:
+    """(the more Projectile Damage %, how) for a beast with Far Shot's `value` fighting at its attack range."""
+    metres = number(reach[0]) if reach else 0.0
+    share = min(1.0, max(0.0, metres / BEAST_FAR_SHOT_METRES))
+    return value * share, (f"up to {value:g}% more Projectile Damage with distance: {value * share:.1f}% at its "
+                           f"{metres:g} m attack range ({metres:g} / {BEAST_FAR_SHOT_METRES:g} m of PoB's Far Shot ramp, "
+                           "MEDIUM-LOW" + ("; no PoB range, read at its feet: 0" if not reach else "")
+                           + f"; rows: {value:g}% at the far end, 0)")
+
+
 # Ally auras: stat -> ([player lines], [minion lines]) at a magnitude of 1 (parse checked, probe POE2T0050).
 BEAST_AURA_LINES: dict[str, tuple[tuple[str, ...], tuple[str, ...], str]] = {
     "physical_damage_+%": (("1% increased Physical Damage",), ("Minions deal 1% increased Physical Damage",), "offence"),
@@ -33757,7 +33804,16 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
     if kind == "stat":
         for stat, value in m["twin_stats"].items():
             value = value[1] if isinstance(value, list) else value
-            if stat in BEAST_STAT_LINES:
+            if stat == BEAST_FAR_SHOT_STAT:  # (BEAST3: read from where the beast fights)
+                more, said = beast_far_shot(value, reach)
+                if "offence" in roles and more > 0:
+                    mods.append(on(BEAST_FAR_SHOT_LINE, more, group))
+                how.append(f"{stat} {value:g}: {said}")
+            elif stat == BEAST_BREAK_STAT:  # (BEAST3: conditions.beast_break_others)
+                how.append(f"{stat} {value:g}: its Armour Break joins the build's other Breaks (the Fully Broken box; "
+                           "the choice reads it by a proxy, the boss's Armour lowered by the Fully Broken share it adds, "
+                           "MEDIUM-LOW)")
+            elif stat in BEAST_STAT_LINES:
                 text, per, role = BEAST_STAT_LINES[stat]
                 if role in roles:
                     mods.append(on(text, value * per, group))

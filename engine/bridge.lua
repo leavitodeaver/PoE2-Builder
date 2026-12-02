@@ -6539,6 +6539,10 @@ function bridge.useRates(args)
 					and jsonNumber(env.minion.output.CritChance) or nil,
 				minionHitChance = env.minion and env.minion.output and type(env.minion.output.HitChance) == "number"
 					and jsonNumber(env.minion.output.HitChance) or nil,
+				-- (BEAST3: a tamed beast's Armour Break, conditions.beast_breaks) its minion's counted skill's average
+				-- Physical hit, not a critical one (PoB's minion PhysicalHitAverage, before the boss's mitigation)
+				minionPhysicalHit = env.minion and env.minion.output and type(env.minion.output.PhysicalHitAverage) == "number"
+					and jsonNumber(env.minion.output.PhysicalHitAverage) or nil,
 				duration = output.Duration and jsonNumber(output.Duration) or nil,
 				buffDuration = buffDuration and jsonNumber(buffDuration) or nil,  -- (MECHB75 / MECHB76, above)
 				buffDurationFrom = buffDuration and buffFrom or nil,

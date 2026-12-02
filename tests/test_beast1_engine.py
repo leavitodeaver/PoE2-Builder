@@ -23,7 +23,7 @@ def engine():
 def test_every_beast_mod_line_parses_whole(engine):
     texts = sorted({t for t, _, _ in models.BEAST_STAT_LINES.values()}
                    | {t for p, m, _ in models.BEAST_AURA_LINES.values() for t in (*p, *m)}
-                   | set(models.BEAST_TEXT_LINES.values()))  # (BEAST2)
+                   | set(models.BEAST_TEXT_LINES.values()) | {models.BEAST_FAR_SHOT_LINE})  # (BEAST2; BEAST3)
     results = engine.call("parseLines", lines=texts)["results"]
     assert [r["line"] for r in results if not r["supported"]] == []
     minion = [r for r in results if r["line"].startswith("Minions")]
