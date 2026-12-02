@@ -38053,9 +38053,16 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
 #   a spear's breaks taken as random in time.
 # - A spear never broken ends WITHOUT exploding (RESEARCH82 R82-4, MEDIUM-HIGH; poe2db's text only "can be destroyed for
 #   an explosion"): 0 at expiry.
-# - (MECHB91, AUDIT52 A52-5) the eruption: whether several eruptions of ONE cast can each hit the boss is UNVERIFIED (no
-#   "hits once" stat on GrimPillarsPlayer, game 26650308; poe2db's text silent): the lower reading, at most one eruption
-#   hit a cast (the chance any of the spears reaches it), with every eruption that reaches it counted as the row.
+# - (MECHB95, RESEARCH84 R84-4, replacing MECHB91's A52-5 lower reading) the eruption: several eruptions of ONE cast each
+#   hit the boss (rule MEDIUM: each spear's 1.2 m eruption is its own area hit; the game writes once-per-target limits
+#   as explicit per-skill stats (walking_calamity_..._same_target_prevention_duration_ms and the like) and Grim Pillars'
+#   sets carry none: checked by R84-4 over both sets' stats, stat ids holding same_target / hit_each / only_hit /
+#   once+hit and stat_descriptions' "same target / more than once / only once"; second source: poe2db's text and the
+#   patch notes are silent, clips 5flEPC0svlk / AR6vmDXKRH8 show several spears erupting against a boss's body). The
+#   count is geometry: `made` spears uniform over the field (LOW-MEDIUM), a spear never inside the boss's body (the
+#   spear is a blocking Frost Wall segment: re-placed), hitting when it stands within 1.2 m + the boss's hit radius of
+#   its centre (pillar_eruption_share; R84-4's gp_mc.py table in closed form: ~2-3 a cast within ~2 m of a 1-1.5 m
+#   body, ~1-1.5 at 3-4 m). Rows: one hit a cast (the old lower reading), all `made` (the upper bound).
 # Factor on the scored set: explosions (or eruptions) reaching the boss a second over PoB's one a cast. Rows: no boss
 # breaks (only the build's breakers), standing at the boss. MEDIUM-LOW.
 GRIM_PILLARS = "Grim Pillars"
@@ -38077,6 +38084,19 @@ def disc_overlap(a: float, b: float, d: float) -> float:
     y = (d * d + b * b - a * a) / (2 * d * b)
     return (a * a * math.acos(max(-1.0, min(1.0, x))) + b * b * math.acos(max(-1.0, min(1.0, y)))
             - 0.5 * math.sqrt(max(0.0, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b))))
+
+
+def pillar_eruption_share(field: float, erupt: float, radius: float, centre: float) -> float:
+    """(MECHB95, R84-4) the chance one spear, uniform over a `field` m disc whose centre is `centre` m from the boss and
+    never inside its `radius` m body, stands within its `erupt` m eruption + `radius` of the boss's centre (gp_mc.py's
+    Monte Carlo in closed form)."""
+    if field <= 0:
+        return 0.0
+    body = disc_overlap(field, radius, centre)
+    room = math.pi * field * field - body
+    if room <= 1e-12:
+        return 1.0
+    return max(0.0, min(1.0, (disc_overlap(field, erupt + radius, centre) - body) / room))
 
 
 def _field_cover(area: dict, apart: float, field: float, at_boss: bool, centre: float | None = None) -> float:
@@ -38215,18 +38235,21 @@ def grim_pillars_model(main: Skill | None, scored: str | None, sets: list[dict],
     centre = 0.0 if at_boss else apart
     where = "round your Spell Totem on the boss" if at_boss else "round you"
     if scored == "Pillars":
-        each = min(1.0, disc_overlap(field, erupt + radius, centre) / sq)
+        # (MECHB95, RESEARCH84 R84-4) every eruption whose spear stands within its reach hits: the expected count of
+        # `made` spears uniform over the field, none inside the boss's body (re-placed there), within erupt + radius
+        each = pillar_eruption_share(field, erupt, radius, centre)
         every_one = made * each
-        on = 1 - (1 - each) ** made  # (MECHB91, A52-5: at most one eruption hit a cast, the lower reading)
-        factor = max(on, AILMENT_FLOOR)
-        at_each = min(1.0, disc_overlap(field, erupt + radius, radius) / sq)
-        at = 1 - (1 - at_each) ** made
+        on = 1 - (1 - each) ** made  # (MECHB91's reading, now a row: at most one eruption hit a cast)
+        factor = max(every_one, AILMENT_FLOOR)
+        at_each = pillar_eruption_share(field, erupt, radius, 0.0)
         basis = (f"PoB scores one Pillars hit a cast. The game makes {made:g} spears spread over the {field:.1f} m field "
-                 f"{where} ({apart_how}); {every_one:.2f} of them a cast stand within {erupt:.1f} m + the boss's "
-                 f"{radius:g} m of it. Whether several eruptions of one cast each hit it is UNVERIFIED (no 'hits once' "
-                 f"stat in the game files; poe2db silent; A52-5): the lower reading, one hit a cast when any reaches it "
-                 f"({on:.2f}). Rows: every eruption that reaches it counted {every_one:.2f}; standing at the boss "
-                 f"{at:.2f} (every one {made * at_each:.2f})")
+                 f"{where} ({apart_how}), none inside the boss's {radius:g} m body; each spear's {erupt:.1f} m eruption "
+                 f"is its own area hit, and nothing limits a target to one a cast (RESEARCH84 R84-4: no once-per-target "
+                 f"stat on the skill, checked; MEDIUM), so the {every_one:.2f} of them a cast that stand within "
+                 f"{erupt:.1f} m + the boss's {radius:g} m of it each hit it (the spears' placement uniform: LOW-MEDIUM; "
+                 f"R84-4's table, gp_mc.py, in closed form). Rows: one hit a cast when any reaches it (the reading before "
+                 f"R84-4) {on:.2f}; standing at the boss {made * at_each:.2f}; all {made:g} spears ({made:g}: the upper "
+                 f"bound, out of reach in the game)")
         label = f"{GRIM_PILLARS}: the spears' eruptions that reach the boss*"
     else:
         presets = [boss] if boss_hits.skill_hits(boss) else [n for n in bosses.REAL if boss_hits.skill_hits(n)]

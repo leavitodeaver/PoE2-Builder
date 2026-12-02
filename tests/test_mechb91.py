@@ -71,9 +71,10 @@ def _value(notes):
     return float(notes[0]["value"][1:])
 
 
-def test_one_eruption_hit_a_cast_is_the_headline_and_every_one_a_row():
+def test_every_eruption_that_reaches_is_the_headline_and_one_a_cast_a_row():
+    # (MECHB95, R84-4: several eruptions of one cast hit the boss; MECHB91's one-a-cast reading is now a row)
     _, notes = models.grim_pillars_model(GP, "Pillars", SETS, 1.0, ASH, 1.0, 1.0, 0.5, 1.0, 0.0, "none", 20.0, 10.0)
-    assert 0 < _value(notes) <= 1.0 and "every eruption that reaches it counted" in notes[0]["basis"]
+    assert 0 < _value(notes) <= 8.0 and "one hit a cast when any reaches it" in notes[0]["basis"]
 
 
 def test_the_boss_walking_breaks_spears_and_explodes_them_on_it():
