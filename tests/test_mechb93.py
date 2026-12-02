@@ -154,3 +154,15 @@ def test_a_granted_pacts_full_dps_is_split_over_same_named_copies_by_their_own_h
     assert copy_full_dps(entries, copies[:1], rows, {3}) == {(name, 3): pytest.approx(400.0)}  # (one copy: as before)
     by_count = copy_full_dps(entries, copies, {}, None)
     assert all(v == pytest.approx(400.0 / 3) for v in by_count.values())
+
+
+def test_the_boss_share_of_minion_deaths_is_what_its_hits_add():
+    """(MECHB94, the manager's TRAIN 165 merge question) models.minion_death_boss_share: the boss's kills' share of the
+    death rate (for RAMP's 'a minion died Recently' readers: not in the arrival gap, random in time)."""
+    from builder.search import models as M
+    name = "Skeletal Warrior"
+    copies = [M.Skill(name, group=2, summon={"limit": 3, "duration": 0, "persistent": True})]
+    assert M.minion_death_boss_share(copies, None, {}) == 0.0  # (nothing kills them)
+    boss = {M.MINION_BOSS_KILLS_STAT: {(name, 2): (0.2, "the boss")}}
+    assert M.minion_death_boss_share(copies, None, boss) == pytest.approx(1.0)  # (only the boss kills them)
+    assert M.minion_death_boss_share(copies, None, {M.MINION_BOSS_KILLS_STAT: {(name, 2): (0.0, "")}}) == 0.0

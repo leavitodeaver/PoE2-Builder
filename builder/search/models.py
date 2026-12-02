@@ -1431,6 +1431,22 @@ def minion_regen(pob_regen: float, life: float, own_life: float, texts: list[str
     return regen, ", ".join(parts)
 
 
+def minion_death_boss_share(skills: list[Skill], main: Skill | None, stats: dict) -> float:
+    """(MECHB94, the manager's 2 Dec 14:18 question from the TRAIN 165 merge) The share of minion_deaths' rate that the
+    BOSS's hits cause (MINION_BOSS_KILLS_STAT, MECHB87 = 83187bee), the rest the build's own (Sacrifice, Minion Pact,
+    Explosive Demise, ...): 1 - (the rate without the boss's kills) / (the rate with them), both through minion_deaths'
+    revival cap, so the split follows its cap (MEDIUM: the cap is shared, the split is by the rates' ratio). 0 when the
+    boss kills none. For the 'a minion died Recently' readers: the boss's kills can't come before its first hits (the
+    arrival gap) and come at random in time, not evenly spaced as the build's own uses."""
+    if not any(number((v or (0.0,))[0]) > 0 for v in (stats.get(MINION_BOSS_KILLS_STAT) or {}).values()):
+        return 0.0
+    total = number(minion_deaths(skills, main, stats)[0])
+    if total <= 0:
+        return 0.0
+    own = number(minion_deaths(skills, main, {**stats, MINION_BOSS_KILLS_STAT: {}})[0])
+    return min(max(1.0 - own / total, 0.0), 1.0)
+
+
 def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
     """(uses per second, how) the main skill feeds minion_deaths' sources. For a corpse-using main skill, PoB's Speed is
     corpse_model's own triggerRate (the corpse supply), so reading it back would shrink Sacrifice's supply to 0 at every
