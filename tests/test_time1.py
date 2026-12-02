@@ -281,6 +281,7 @@ def test_a_main_that_needs_no_casts_keeps_its_whole_rate():
     assert abs(scales["Main"] - 0.3 - 1.0) < 1e-9 and scales[models.MAIN_TIME] == 1.0
     note = next(n for n in notes if n.get("shares"))
     assert note["value"] == "Main its whole rate" and "places totems" in note["basis"]
+    assert note["play"].startswith("Your time: Main keeps its whole rate")  # (TIME3: not "Main 0%")
 
 
 def test_the_ledger_orders_by_the_full_damage():

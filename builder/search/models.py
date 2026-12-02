@@ -24807,7 +24807,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                   + (", the presses whose time their own added DPS already pays (" + "; ".join(
                       f"{what} {granted[what]:.1%}" for what, _ in asks.deducted) + ")"
                      if asks.deducted else "")
-                  + (", your own presses beside a main skill your minions carry (" + "; ".join(
+                  + (", the presses your minion skills' models charge to you (" + "; ".join(
                       f"{what} {granted[what]:.1%}" for what, _ in asks.charged) + ")"
                      if asks.charged else "")
                   + ("; held below what they ask: " + ", ".join(
@@ -24830,7 +24830,9 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                      "2, the search choosing fewer)" if over > 1e-9 else "")
                   + ". Red-flash moves, Light Stuns and walks are a global Speed cut already in PoB's speeds: not in "
                     "this budget (a side press held to its cooldown or a chosen rate isn't slowed by them: a gap kept)"),
-        "play": (f"Your time: {who} {main_share:.0%}"
+        "play": (f"Your time: {who} "
+                 + ("keeps its whole rate (it needs no casts of yours)" if free_main and not triggered_main
+                    else f"{main_share:.0%}")
                  + "".join(f", {g['rate']['name']} {g['time'] * g['fit']:.0%}" for g in spent)
                  + f", {who}'s own extra casts {lines:.0%}" + (f", other presses {objective:.0%}" if objective > 0 else "")
                  + "".join(f", {what} {granted[what]:.0%}" for what, _ in asks.deducted + asks.charged)),
