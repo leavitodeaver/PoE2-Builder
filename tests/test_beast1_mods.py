@@ -454,7 +454,8 @@ def test_a_beasts_armour_break_joins_the_builds_breaks_and_the_choice_sees_it():
     """BEAST3 (item 3): 1000% of its Physical hit as Armour Break; the choice's proxy lowers the boss's Armour by the
     Fully Broken share it adds, nothing when PoB's box is already on."""
     breaks = models.beast_breaks([{"group": 3, "active": 1, "beast": "Q", "mods": ["MonsterArmourPenetration1"]}])
-    assert breaks == [{"group": 3, "active": 1, "beast": "Q", "mid": None, "label": breaks[0]["label"], "pct": 1000.0}]
+    assert breaks == [{"group": 3, "active": 1, "beast": "Q", "mid": None, "reach": None, "speed": 0.0,
+                       "label": breaks[0]["label"], "pct": 1000.0}]
     rate, how = models.beast_break_rate(1000.0, {"minionPhysicalHit": 50.0, "minionSpeed": 2.0, "minionHitChance": 90})
     assert rate == pytest.approx(900.0) and "Armour broken a second" in how
     assert models.beast_break_rate(1000.0, {})[0] == 0.0
@@ -732,3 +733,21 @@ def test_a_swap_counts_only_what_the_companion_adds_over_the_group_taken_out():
             os.environ.pop("POE2_SEARCH_COMPANIONS", None)
         else:
             os.environ["POE2_SEARCH_COMPANIONS"] = old
+
+
+def test_a_beasts_hits_and_breaks_count_only_the_time_it_is_at_the_boss():
+    """BEAST5 (AUDIT53 A53-10 (1) / A53-20): the share is 1 / (1 + relocations past its range a second x seconds to catch
+    up), from the scored boss's relocations and the beast's own range and speed; no speed in the data: all fight, said."""
+    from builder.search import bosses
+
+    stats = {"_boss": bosses.DEFAULT}
+    rate, metres, _ = bosses.relocations(stats, gain=False)
+    slow, _ = models.beast_on_boss(stats, (2.0, True), 2.0)
+    fast, how = models.beast_on_boss(stats, (2.0, True), 6.0)
+    far, _ = models.beast_on_boss(stats, (20.0, False), 2.0)
+    if rate > 0 and metres > 0:
+        k = rate * math.exp(-2.0 / metres)
+        assert slow == pytest.approx(1 / (1 + k * metres / 2.0))
+        assert slow < fast < 1.0 and slow < far and "catch up" in how
+    assert models.beast_on_boss(stats, (2.0, True), 0.0)[0] == 1.0
+    assert models.beast_speed(None) == 0.0

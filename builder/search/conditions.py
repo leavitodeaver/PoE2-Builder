@@ -13958,16 +13958,19 @@ class Conditions:
         return (models.live_beast_entries(entries, self.build.groups(), getattr(self.build, "companion_dropped", None))
                 if entries else [])
 
-    def beast_break_others(self) -> list[tuple]:
+    def beast_break_others(self, stats: dict | None = None) -> list[tuple]:
         """(BEAST3; models.beast_breaks) [(name, Armour broken a second, how)] for the tamed beasts' Armour Break, beside
-        break_others' groups: each beast's group's useRates row (its minion's Physical hit, uses, hit chance)."""
+        break_others' groups: each beast's group's useRates row (its minion's Physical hit, uses, hit chance), x the share
+        of the fight it is at the boss (BEAST5, AUDIT53 A53-10 (1): models.beast_on_boss; was all fight)."""
         out = []
         for b in self.live_beast_entries("beast_breaks"):
             if b.get("group") is None:
                 continue
             got = self.build.call("useRates", indices=[b["group"]], actives=[b.get("active") or 1])["rates"]
             rate, how = models.beast_break_rate(b["pct"], got[0] if got else None)
-            out.append((f"{b['beast']}'s {b['label']}", rate, f"{b['beast']}'s {b['label']} (tamed beast): {how}"))
+            share, where = models.beast_on_boss(stats or {}, b.get("reach"), number(b.get("speed")))
+            out.append((f"{b['beast']}'s {b['label']}", rate * share,
+                        f"{b['beast']}'s {b['label']} (tamed beast): {how}; x{share:.2f}, {where}"))
         return out
 
     def minion_ignite(self, names: set[str]) -> tuple[float, str]:
@@ -16038,7 +16041,7 @@ class Conditions:
                                               [line["text"] for line in lines if not line["source"].startswith("gem:")],
                                               every, models.press_choices(self.build),
                                               stats.get("_mark_break"), stats.get("_brittle_break")) if hitters else []
-        if beast_breaks := self.beast_break_others():  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
+        if beast_breaks := self.beast_break_others(stats):  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
             stats["_break_others"] = list(stats["_break_others"]) + beast_breaks
         if others:
             stats["_ailment_others"] = {"Ignite": others}

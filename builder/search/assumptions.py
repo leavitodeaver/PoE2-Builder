@@ -427,6 +427,7 @@ NEEDS_MINIONS = {"Grim Feast"}  # its Remnants come from your minions' deaths
 REAPPEAR = re.compile(r"Remnants you create reappear once", re.I)  # Storm's Recollection: each is collected twice
 COOLDOWN_SOURCES = {"Snap", "Frost Bomb"}  # their rate scales with their own cooldown recovery
 PRESSED_SOURCES = COOLDOWN_SOURCES | {"Living Bomb"}  # pressed for their Remnants: the press time (remnant_presses)
+BEAST_CHASE_TAG = "BeastChase"  # (BEAST5: a tamed beast's hits x its share of the fight at the boss, beast_mod_lines)
 INFUSED_NOTE = ("the Infused cast needs an Elemental Infusion of its element, collected from a Remnant, and none of the "
                 "build's skills makes that element's Infusions on a lone boss, so only the plain cast counts")
 # Elemental Infusions per second on a single boss, by element (game files, build 26476662: the skills whose description
@@ -16812,6 +16813,14 @@ class Assumptions:
             return [], how
         return [{**models.added_input(f"Beast{index}", dps), "tag": models.BEAST_TAG}], how
 
+    def beast_on_boss(self, index: int, choice: dict | None = None) -> tuple[float, str]:
+        """(BEAST5) models.beast_on_boss for group `index`'s beast: its reach (beast_near's) and speed (its species' x the
+        build's movement speed on it, beast_moves), the scored boss's relocations."""
+        choice = choice or self.beast_choices.get(index) or {}
+        mid = choice.get("mid") or ((getattr(self, "monster_choices", None) or {}).get(index) or (None, None))[1]
+        speed = models.beast_speed(mid, getattr(self, "beast_moves", {}).get(index))
+        return models.beast_on_boss(self.beast_boss_stats(), getattr(self, "beast_reaches", {}).get(index), speed)
+
     def beast_break_taken(self, index: int, ids: Iterable[str]) -> list[dict]:
         """(BEAST3) The choice's proxy for a trial set's Armour Break (models.BEAST_BREAK_STAT): the share of the fight the
         boss is Fully Broken with this beast's Breaks added to the build's others (build.armour_break_state, the
@@ -16827,9 +16836,11 @@ class Assumptions:
         if not state:
             return []
         armour, rate, held, box_on = state
-        mine = models.beast_break_rate(pct, (getattr(self, "beast_rows_used", None) or {}).get(index))[0]
+        # (BEAST5, AUDIT53 A53-10 (1)) x the share of the fight the beast is at the boss, as the conditions read it
+        on_boss = self.beast_on_boss(index)[0]
+        mine = models.beast_break_rate(pct, (getattr(self, "beast_rows_used", None) or {}).get(index))[0] * on_boss
         committed = sum(models.beast_break_rate(b["pct"], (getattr(self, "beast_rows_used", None) or {}).get(b["group"]))[0]
-                        for b in getattr(self.build, "beast_breaks", None) or [] if b.get("group") == index)
+                        for b in getattr(self.build, "beast_breaks", None) or [] if b.get("group") == index) * on_boss
         if armour <= 0 or box_on or mine <= 0:
             return []
 
@@ -17146,6 +17157,15 @@ class Assumptions:
             mods += lines
             if how:
                 note["basis"] += ". Its own damage on the boss, added outside PoB (LOW): " + "; ".join(how)
+            # (BEAST5, AUDIT53 A53-20 / A53-10) PoB scores the beast's hits as if it were always on the boss: x the share
+            # of the fight it is there (beast_on_boss), on its own group only (models.in_group, PoB names every Tamed
+            # Companion alike). Not BEAST_TAG: the mod choice keeps it in its base, so a trial set reads it too
+            share, where = self.beast_on_boss(c.get("group"), c)
+            if share < 1.0 - 1e-9 and c.get("group") is not None and c.get("skill"):
+                mods += models.in_group([{**models.line("Minions deal 1% more Damage", 100.0 * (share - 1.0),
+                                                        skill=c["skill"]), "tag": BEAST_CHASE_TAG}],
+                                        c["group"], {c["skill"]})
+            note["basis"] += f". Its own hits counted {where}"
         return mods, notes
 
     def minion_rows(self, found: list[models.Skill]) -> dict:

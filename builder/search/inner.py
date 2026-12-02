@@ -1350,7 +1350,10 @@ class Search:
     # with it so a restore after a rejected trial doesn't leave the REJECTED state's: weighed_dps (the last weighed
     # headline, fight_ramp.real_fight's; 1aa2456756 ended on 47,504.16 vs its headline 47,828.31), minion_alive and
     # minion_boss_kills (MECH-B's, read by conditions one pass behind). A field absent here is simply not carried
-    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills")
+    # (BEAST5, on loan; AUDIT53 A53-22 (2) / A53-3: the tamed beasts' grounds / breaks and the Companion limit's dropped
+    # groups are written by the assumptions AFTER the conditions settle, so a restore that left them would have the next
+    # settle read the trial's beasts)
+    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback")
 
     def _scoring_state(self) -> dict:

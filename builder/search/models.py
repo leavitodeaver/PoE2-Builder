@@ -33781,7 +33781,9 @@ def beast_breaks(companions: list[dict], catalog: dict | None = None) -> list[di
             pct = m.get("twin_stats", {}).get(BEAST_BREAK_STAT)
             if pct:
                 out.append({"group": c.get("group"), "active": c.get("active"), "beast": c.get("beast") or "",
-                            "mid": c.get("mid"), "label": beast_mod_label(mod_id, catalog),
+                            "mid": c.get("mid"), "reach": c.get("reach"),  # (BEAST5: its time at the boss)
+                            "speed": beast_speed(c.get("mid"), c.get("move"), catalog),
+                            "label": beast_mod_label(mod_id, catalog),
                             "pct": number(pct[1] if isinstance(pct, list) else pct)})
     return out
 
@@ -34112,6 +34114,36 @@ def beast_at_boss(reach: "tuple[float, bool | None] | None", radius: float, size
         return True
     metres = number(reach[0])
     return metres <= radius + max(size, 0.0)
+
+
+def beast_speed(mid: str | None, move: float | None = None, catalog: dict | None = None) -> float:
+    """(BEAST5) A tamed beast's movement speed, m/s: its species' (the monster catalogue's) x the build's movement speed on
+    it as PoB gives it (BEAST4's minionMoveSpeed: Companion / Minion Movement Speed lines, Bond of the Cat, a Haste Aura)."""
+    catalog = catalog or beast_catalog()
+    return number((catalog["monsters"].get(mid or "") or {}).get("speed")) * (number(move) or 1.0)
+
+
+def beast_on_boss(stats: dict, reach: "tuple[float, bool | None] | None", speed: float) -> tuple[float, str]:
+    """(BEAST5; AUDIT53 A53-10 (1) / A53-20: a beast's hits and Armour Break were read at PoB's rate as if always on the
+    boss) The share of the fight a tamed beast is at the boss, attacking: each time the boss relocates past its attack
+    range (bosses.relocations: the preset's tallied relocations a second and metres each, less the build's hold on the
+    boss; the share of them past `reach` as the trail grounds read it, exp(-range / metres)) it spends metres / speed
+    catching up, so share = 1 / (1 + k x lag). From the build's own numbers (its speed with the build's movement lines,
+    its range); no relocation data: 1.0; no speed for the species: 1.0, labelled. NOT read (GAPs): time dead (a
+    Companion revives in 12 s; how often the boss kills it isn't modelled: an OVERCOUNT where it dies), Commands and
+    kiting that move it on purpose, its attack wind-up after arriving (LOW)."""
+    rate, metres, how = bosses.relocations(stats, gain=False)  # (a harm here: the worst case reads the most moves)
+    near = number(reach[0]) if reach else 0.0
+    k = rate * math.exp(-near / metres) if metres > 0 else 0.0
+    if k <= 0:
+        return 1.0, f"the boss never moves past its {near:g} m range in this reading ({how}): at the boss all fight"
+    if speed <= 0:
+        return 1.0, "no movement speed for its species in the data: taken at the boss all fight (UNVERIFIED, an OVERCOUNT)"
+    lag = metres / speed
+    share = 1.0 / (1.0 + k * lag)
+    return share, (f"at the boss {share:.0%} of the fight: the boss moves past its {near:g} m range {k * 60:.1f} times a "
+                   f"minute ({how}), {lag:.1f} s each to catch up at {speed:.2f} m/s (its species' speed x the build's "
+                   "movement speed on it; LOW-MEDIUM); time dead, Commands and kiting not read (GAPs)")
 
 
 BEAST_REACH_ROWS = ("rows: the ground reaching the boss only when the boss's centre is inside the circle (range <= the "
