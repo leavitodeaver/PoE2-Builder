@@ -61,6 +61,7 @@ def _search(groups, stats):
         setattr(search, name, lambda: calls.append(name))
     search.settle = lambda: False
     search.press_round = lambda deadline: None
+    search.include_in_full_dps = lambda: False  # (SEARCH52 / 865c8f62: gate4._score_finished opens as finalize_task)
     search.final_choices = lambda: False  # (SEARCH39: the finished build's re-choice, gate4._score_finished)
     return search, calls
 
