@@ -2621,7 +2621,8 @@ def eternal_hunt(build: Build, main: models.Skill | None) -> tuple[float, list[d
             full = bool(getattr(getattr(build, "objective", None), "full", False))
             counted = wolf_main or (full and group.get("fullDPS"))
             player = 0.0 if wolf_main else per_second(build.call("stats", fields=HUNT_FIELDS))
-            return models.eternal_hunt_model(hunt, player, number(hunt.get("baseDPS")) if counted else 0.0)
+            return models.fit_added(*models.eternal_hunt_model(hunt, player, number(hunt.get("baseDPS")) if counted
+                                                               else 0.0), time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -2680,8 +2681,11 @@ def mist_raven(build: Build, main: models.Skill | None) -> tuple[float, list[dic
             player = 0.0 if raven_main else per_second(build.call("stats", fields=HUNT_FIELDS))
             drive = build.call("minionSkillHit", index=group["index"], active=n, skill=models.MIST_RAVEN_DRIVE_BY)
             drive = drive if isinstance(drive, dict) else {}
-            return models.mist_raven_model(dive, player, number(dive.get("baseDPS")) if counted else 0.0,
-                                           number(drive.get("Speed")))
+            dps, mods, notes = models.mist_raven_model(dive, player, number(dive.get("baseDPS")) if counted else 0.0,
+                                                       number(drive.get("Speed")))
+            # (TIME2: the Command's note is the last; the drive-by's own note before it isn't held to the fit)
+            dps, mods, last = models.fit_added(dps, mods, notes[-1:], time_scales(build))
+            return dps, mods, notes[:-1] + last
     return 0.0, [], []
 
 
@@ -2714,8 +2718,9 @@ def sniper_gas_arrow(build: Build, main: models.Skill | None, explode) -> tuple[
             counted = sniper_main or (full and group.get("fullDPS"))
             player = 0.0 if minion_main else per_second(build.call("stats", fields=HUNT_FIELDS))
             own = 0.0 if minion_main else number(build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
-            return models.sniper_gas_arrow_model(impact, cloud, blast, share, how, no_trigger, inc, player,
-                                                 number(impact.get("baseDPS")) if counted else 0.0, own)
+            return models.fit_added(*models.sniper_gas_arrow_model(
+                impact, cloud, blast, share, how, no_trigger, inc, player, number(impact.get("baseDPS")) if counted
+                else 0.0, own), time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -2872,11 +2877,19 @@ def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     radius = bosses.hit_radius({"_boss": boss})  # (MECH84: Brutality's blades on the boss, RESEARCH29 R29-3)
     dps, mods, notes, presses = models.djinn_commands_model(rows, player, chilled, radius)
+    fit = models.time_fit(mods, time_scales(build))  # (TIME2: held to the ledger's share, its presses with it)
+    dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))
+    presses = {n: (r * fit, how) for n, (r, how) in presses.items()} if fit < 1 else presses
     build.djinn_critical_weakness = models.djinn_critical_weakness(presses, radius[0])  # (MECH107: CW_ON_HIT)
     held = getattr(build, models.ITEM_PRESSES, None)
     if isinstance(held, dict):  # (each Command a press: the button cap counts it, models.ITEM_PRESSES)
         held.update(presses)
     return dps, mods, notes
+
+
+def time_scales(build: Build) -> dict | None:
+    """(TIME2) The player-time ledger's last press_scales (a round behind), for models.fit_added; None with it off."""
+    return (getattr(getattr(build, "objective", None), "press_scales", None) or {}) if models.PLAYER_TIME else None
 
 
 def inevitable_agony(build: Build, main: models.Skill | None) -> tuple[float, float, list[dict], list[dict]]:
@@ -2897,8 +2910,12 @@ def inevitable_agony(build: Build, main: models.Skill | None) -> tuple[float, fl
             # (TIME2: the main's hits at the share the player-time ledger left it, a round behind; models.MAIN_SHARE)
             scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
             factor = number(scales[models.MAIN_SHARE]) if models.PLAYER_TIME and models.MAIN_SHARE in scales else None
-            return models.inevitable_agony_model(hit, player, number(row.get("duration")) or models.AGONY_SECONDS,
-                                                 number(row.get("castTime")) or models.AGONY_CAST, factor)
+            dps, rate, mods, notes = models.inevitable_agony_model(
+                hit, player, number(row.get("duration")) or models.AGONY_SECONDS,
+                number(row.get("castTime")) or models.AGONY_CAST, factor)
+            fit = models.time_fit(mods, time_scales(build))  # (TIME2: held to the ledger's share, its presses too)
+            dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))
+            return dps, rate * fit, mods, notes
     return 0.0, 0.0, [], []
 
 
@@ -8435,7 +8452,8 @@ class Assumptions:
         busy = objective.busy() if callable(getattr(objective, "busy", None)) else 0.0
         return models.TimeAsks(models.time_cuts(self.mods, main_name), models.number(busy),
                                models.time_deducted(self.mods),  # (TIME2: the deductions' shares, ruling 3)
-                               models.time_charged(self.mods))  # (TIME2: a minion main's presses, answer (1))
+                               models.time_charged(self.mods),  # (TIME2: a minion main's presses, answer (1))
+                               models.time_gross(self.mods))  # (TIME2: what each pays a second)
 
     def main_time_only(self, main: int | None, rates: list[dict] | None) -> tuple[dict[str, float], list[dict]]:
         """(TIME1) press_scales and the ledger's row with no pressed side group: the main skill's own time lines added,
@@ -12147,8 +12165,9 @@ class Assumptions:
                             models.revive_seconds([r])[0], copy_dps.get((r.name, r.group), 0.0),
                             number(models.copy_get(regens, r.name, r.group)))
                            for r in reviving if number(models.copy_get(lives, r.name, r.group)) > 0]
-                added, pact_mods, pact_notes = models.pact_press_model(
-                    m.group(1), int(level.group(1)) if level else 20, minions, main)
+                added, pact_mods, pact_notes = models.fit_added(*models.pact_press_model(
+                    m.group(1), int(level.group(1)) if level else 20, minions, main),
+                    time_scales(self.build))  # (TIME2)
                 self.grant_mods = list(getattr(self, "grant_mods", []) or []) + pact_mods
                 if pact_notes:
                     notes += pact_notes

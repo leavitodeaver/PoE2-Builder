@@ -236,3 +236,31 @@ def test_the_ledger_publishes_the_main_share_net_of_its_lines():
     asks = models.TimeAsks([("a", 0.2)], 0.0, [("Inevitable Agony's presses", 0.1)])
     scales, _ = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
     assert abs(scales[models.MAIN_SHARE] * 0.8 - 0.7) < 1e-9  # (x PoB's 0.8: the main's 70% of the fight)
+
+
+def test_presses_past_the_fight_give_way_by_what_they_pay():
+    # (017227ba8f's shape) a minion main and two Commands asking 60% + 60%: the one paying more a second keeps its 60%,
+    # the other the 40% left; their added DPS follows (fit_added, a round behind)
+    rows = [{"index": 1, "name": "Main", "speed": 1.0, "castRate": 1.0, "totalDPS": 0.0}]
+    asks = models.TimeAsks([], 0.0, [], [("the djinn Commands", 0.6), ("the Sniper's Gas Arrow Command", 0.6)],
+                           {"the djinn Commands": 120000.0, "the Sniper's Gas Arrow Command": 6000.0})
+    scales, notes = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
+    assert scales[models.TIME_FIT + "the djinn Commands"] == 1.0
+    assert abs(scales[models.TIME_FIT + "the Sniper's Gas Arrow Command"] - 0.4 / 0.6) < 1e-9
+    shares = _ledger(notes)
+    assert abs(sum(shares["charged"].values()) + shares["main"] - 1.0) < 1e-9
+    mods = [models.added_input("SniperGasArrow", 6000.0)] + models.deducted_time(
+        "the Sniper's Gas Arrow Command", 0.6, False, 6000.0)
+    dps, held, out = models.fit_added(6000.0, mods, [{"label": "x", "value": 6000.0, "uses": 0.48, "basis": "b"}], scales)
+    assert abs(dps - 4000.0) < 1e-6 and abs(models.added_total(held) - 4000.0) < 0.01
+    assert abs(out[0]["uses"] - 0.32) < 1e-9 and "held to 67%" in out[0]["basis"]
+    assert held[-1][models.PLAYER_TIME_SHARE] == 0.6  # (the marker keeps asking its full share)
+
+
+def test_a_command_that_pays_less_than_the_main_skill_gives_way_to_it():
+    rows = [{"index": 1, "name": "Main", "speed": 1.0, "castRate": 1.0, "totalDPS": 10000.0}]
+    asks = models.TimeAsks([("a", 0.5)], 0.3, [("Eternal Hunt's Command", 0.4)], [], {"Eternal Hunt's Command": 400.0})
+    scales, notes = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
+    # room 20% after the line and the busy; the main pays 10,000 / 0.5 a second, the Command 1,000: the main takes it
+    assert scales[models.TIME_FIT + "Eternal Hunt's Command"] == 0.0 and abs(_ledger(notes)["main"] - 0.2) < 1e-9
+    assert abs(scales["Main"] - (0.2 / 0.5 + 0.3)) < 1e-9  # (no add-back: the Command keeps none of its time)
