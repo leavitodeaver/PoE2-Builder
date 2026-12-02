@@ -174,10 +174,13 @@ def test_the_command_models_hand_their_share_only_when_they_take_it():
     _, mods, _ = models.eternal_hunt_model({"AverageDamage": 100000.0, "Cooldown": 15.0}, 1000.0, 0.0)
     assert models.time_deducted(mods) == [("Eternal Hunt's Command", models.COMMAND_CAST / 15.0)]
     _, mods, _ = models.eternal_hunt_model({"AverageDamage": 100000.0, "Cooldown": 15.0}, 0.0, 0.0)
-    assert models.time_deducted(mods) == []  # (a minion main skill: no player time taken off it)
+    # (a minion main skill: nothing taken off it, but the Command is still the player's press: charged, answer (1))
+    assert models.time_deducted(mods) == []
+    assert models.time_charged(mods) == [("Eternal Hunt's Command", models.COMMAND_CAST / 15.0)]
     dps, _, mods, _ = models.inevitable_agony_model(10000.0, 1000.0)
-    assert dps > 0 and len(models.time_deducted(mods)) == 1
-    assert models.time_deducted(models.inevitable_agony_model(10000.0, 0.0)[2]) == []
+    assert dps > 0 and len(models.time_deducted(mods)) == 1 and models.time_charged(mods) == []
+    minion = models.inevitable_agony_model(10000.0, 0.0)[2]
+    assert models.time_deducted(minion) == [] and len(models.time_charged(minion)) == 1
 
 
 def test_the_play_guide_shows_the_ledger_and_the_bypass_choice():
@@ -199,3 +202,37 @@ def test_the_play_guide_shows_the_ledger_and_the_bypass_choice():
     assert bypass["dps_with"] == 353.3 and bypass["dps_without"] == 25621.9
     assert play_guide.time_rows(SimpleNamespace(assumptions=SimpleNamespace(active=[]), build=SimpleNamespace()),
                                 1.0) == []
+
+
+def test_a_minion_mains_commands_take_the_players_time_from_the_presses():
+    # (the manager's answer (1)) a 30% charged Command beside a press asking 80% of the fight and a main its minions
+    # carry: the press gets the 70% left; nothing is added back to the main (no model took anything off it)
+    rows = [{"index": 1, "name": "Main", "speed": 1.0, "castRate": 1.0, "totalDPS": 0.0},
+            {"index": 2, "name": "Side", "speed": 0.8, "castRate": 1.0, "totalDPS": 500.0}]
+    asks = models.TimeAsks([], 0.0, [], [("Eternal Hunt's Command", 0.3)])
+    scales, notes = models.press_model(rows, 1, {2}, choices={"Side": 0.8}, asks=asks)
+    shares = _ledger(notes)
+    assert abs(scales["Side"] - 0.7 / 0.8) < 1e-9 and shares["charged"] == {"Eternal Hunt's Command": 0.3}
+    assert abs(_total(shares) + 0.3 - 1.0) < 1e-9
+    assert scales[models.MAIN_SHARE] == 0.0 and scales[models.MAIN_TIME] == 0.0  # (no add-back)
+    assert "Eternal Hunt's Command 30%" in next(n for n in notes if n.get("shares"))["play"]
+
+
+def test_agony_reads_the_main_skills_hits_at_the_ledgers_share():
+    # (the manager's answer (2)) with the ledger leaving the main 50% of its PoB DPS, Agony's 25% is of those hits
+    old, _, _, _ = models.inevitable_agony_model(10000.0, 1000.0, 10.0, 0.5)
+    new, _, _, notes = models.inevitable_agony_model(10000.0, 1000.0, 10.0, 0.5, main_factor=0.5)
+    period = max(10.0, models.AGONY_COOLDOWN, 0.5)
+    assert abs(old - (0.25 * 10000.0 * (1 - 0.5 / period) - 1000.0 * 0.5 / period)) < 1e-6
+    assert abs(new - (0.25 * 10000.0 * 0.5 - 1000.0 * 0.5 / period)) < 1e-6
+    assert "50.0% of its time the main skill keeps" in notes[0]["basis"]
+    # a minion main: the minion's hits don't wait on the player's time (factor 1, as before)
+    m, _, _, _ = models.inevitable_agony_model(10000.0, 0.0, 10.0, 0.5, main_factor=0.5)
+    assert abs(m - 0.25 * 10000.0) < 1e-6
+
+
+def test_the_ledger_publishes_the_main_share_net_of_its_lines():
+    rows = _side_rows()[:1]
+    asks = models.TimeAsks([("a", 0.2)], 0.0, [("Inevitable Agony's presses", 0.1)])
+    scales, _ = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
+    assert abs(scales[models.MAIN_SHARE] * 0.8 - 0.7) < 1e-9  # (x PoB's 0.8: the main's 70% of the fight)

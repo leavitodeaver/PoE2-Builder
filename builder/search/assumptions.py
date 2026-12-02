@@ -2894,8 +2894,11 @@ def inevitable_agony(build: Build, main: models.Skill | None) -> tuple[float, fl
             stats = build.call("stats", fields=HUNT_FIELDS + ["Minion.TotalDPS"])
             hit = number(stats.get("Minion.TotalDPS" if minion else "TotalDPS"))
             player = 0.0 if minion else per_second(stats)
+            # (TIME2: the main's hits at the share the player-time ledger left it, a round behind; models.MAIN_SHARE)
+            scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+            factor = number(scales[models.MAIN_SHARE]) if models.PLAYER_TIME and models.MAIN_SHARE in scales else None
             return models.inevitable_agony_model(hit, player, number(row.get("duration")) or models.AGONY_SECONDS,
-                                                 number(row.get("castTime")) or models.AGONY_CAST)
+                                                 number(row.get("castTime")) or models.AGONY_CAST, factor)
     return 0.0, 0.0, [], []
 
 
@@ -8431,7 +8434,8 @@ class Assumptions:
         objective = getattr(self.build, "objective", None)
         busy = objective.busy() if callable(getattr(objective, "busy", None)) else 0.0
         return models.TimeAsks(models.time_cuts(self.mods, main_name), models.number(busy),
-                               models.time_deducted(self.mods))  # (TIME2: the deductions' shares, ruling 3)
+                               models.time_deducted(self.mods),  # (TIME2: the deductions' shares, ruling 3)
+                               models.time_charged(self.mods))  # (TIME2: a minion main's presses, answer (1))
 
     def main_time_only(self, main: int | None, rates: list[dict] | None) -> tuple[dict[str, float], list[dict]]:
         """(TIME1) press_scales and the ledger's row with no pressed side group: the main skill's own time lines added,

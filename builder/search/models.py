@@ -16244,8 +16244,8 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float) -> tuple[
             "play": (f"Command Eternal Hunt each time its cooldown is up (every {every:.3g} s): with it +{dps:,.1f} DPS "
                      f"({ETERNAL_HUNT_HITTING} wolves hitting the boss), +{max(one, 0.0):,.1f} DPS with 1 wolf, "
                      f"+{max(seven, 0.0):,.1f} DPS with all {ETERNAL_HUNT_WOLVES}; without it +0.")}
-    return dps, ([added_input("EternalHunt", dps)] + deducted_time("Eternal Hunt's Command", COMMAND_CAST / every
-                                                                   if player_dps > 0 else 0.0)  # (TIME2: the ledger)
+    return dps, ([added_input("EternalHunt", dps)] + deducted_time("Eternal Hunt's Command", COMMAND_CAST / every,
+                                                                   player_dps > 0)  # (TIME2: the ledger)
                  if dps > 0 else []), [note]
 
 
@@ -16329,8 +16329,8 @@ def _mirror_breaker(dive: dict, player_dps: float, raven_dps: float, drive_speed
     note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "MEDIUM",  # (R35-6)
             "play": (f"Command the Mist Raven's Mirror Breaker each time its cooldown is up (every {every:.3g} s): with it "
                      f"+{dps:,.1f} DPS; without it +0.")}
-    return dps, ([added_input("MirrorBreaker", dps)] + deducted_time("Mirror Breaker's Command", COMMAND_CAST / every
-                                                                     if player_dps > 0 else 0.0)  # (TIME2: the ledger)
+    return dps, ([added_input("MirrorBreaker", dps)] + deducted_time("Mirror Breaker's Command", COMMAND_CAST / every,
+                                                                     player_dps > 0)  # (TIME2: the ledger)
                  if dps > 0 else []), [note]
 
 
@@ -16505,7 +16505,7 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
             "play": (f"Command the Skeletal Sniper's Gas Arrow on the boss each time it's ready (every {every:.3g} s): "
                      f"with it +{dps:,.1f} DPS; without it +0.")}
     return dps, ([added_input("SniperGasArrow", dps)] + deducted_time(
-        "the Sniper's Gas Arrow Command", SNIPER_COMMAND_CAST / every if player_dps > 0 else 0.0)  # (TIME2: the ledger)
+        "the Sniper's Gas Arrow Command", SNIPER_COMMAND_CAST / every, player_dps > 0)  # (TIME2: the ledger)
                  if dps > 0 else []), [note]
 
 
@@ -16611,18 +16611,28 @@ AGONY_CAST = 0.7  # s
 
 
 def inevitable_agony_model(hit_dps: float, player_dps: float, duration: float = AGONY_SECONDS,
-                           cast: float = AGONY_CAST) -> tuple[float, float, list[dict], list[dict]]:
+                           cast: float = AGONY_CAST, main_factor: float | None = None
+                           ) -> tuple[float, float, list[dict], list[dict]]:
     """(added DPS, presses a second, mods, notes) for Inevitable Agony. `hit_dps`: the main skill's hit DPS on the boss
-    (PoB's TotalDPS, or the minion's); `player_dps`: the main skill's DPS a press costs time from (0 for a minion main)."""
+    (PoB's TotalDPS, or the minion's); `player_dps`: the main skill's DPS a press costs time from (0 for a minion main);
+    `main_factor` (TIME2, the manager's answer (2), 2 Dec 03:59): the share of PoB's main-skill DPS the main really deals
+    after every time charge, this press's included (the ledger's MAIN_SHARE, a round behind); None: 1 - this press's
+    own share, as before (the ledger off, or no ledger row yet)."""
     label = "Inevitable Agony (25% of your hits on the boss as Life loss)"
     if hit_dps <= 0:
         return 0.0, 0.0, [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                                "basis": "the main skill deals no hit damage for the debuff to track (0)"}]
     period = max(duration or AGONY_SECONDS, AGONY_COOLDOWN, cast)
-    share = cast / period if player_dps > 0 else 0.0
-    dps = AGONY_SHARE * hit_dps * (1 - share) - player_dps * share
+    time = cast / period  # (the player's time a press takes, whatever the main is: TIME2)
+    share = time if player_dps > 0 else 0.0
+    # (TIME2: the main's hits at the time the ledger leaves it, not at 1 - this press's own share alone: before, a main
+    # that pressed side skills or cast Warcries beside Agony was read at nearly all its hits, an OVERCOUNT)
+    factor = min(max(main_factor, 0.0), 1.0) if main_factor is not None and player_dps > 0 else 1 - share
+    dps = AGONY_SHARE * hit_dps * factor - player_dps * share
     basis = (f"one press every {period:.3g} s (when the debuff expires: its {duration or AGONY_SECONDS:g} s duration with "
              f"your modifiers) keeps it on the boss; {AGONY_SHARE:.0%} of the main skill's {hit_dps:,.0f} hit DPS"
+             + (f" at the {factor:.1%} of its time the main skill keeps (the player-time ledger)"
+                if main_factor is not None and player_dps > 0 else "")
              + (f", less its {cast:g} s cast ({share:.1%} of the main skill's time, {player_dps:,.0f} DPS)" if share else "")
              + f": {dps:+,.1f} DPS. Not counted: other skills' hits beside a player main skill, a recast before it "
                "expires (UNVERIFIED), its Cull")
@@ -16631,7 +16641,7 @@ def inevitable_agony_model(hit_dps: float, player_dps: float, duration: float = 
     note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "MEDIUM",
             "play": f"Cast Inevitable Agony each time it expires (every {period:.3g} s): with it +{dps:,.1f} DPS, without it +0"}
     return dps, 1.0 / period, [added_input("InevitableAgony", dps)] + deducted_time(
-        "Inevitable Agony's presses", share), [note]  # (TIME2: the ledger; share is 0 for a minion main)
+        "Inevitable Agony's presses", time, player_dps > 0), [note]  # (TIME2: the ledger)
 
 
 # Barrage (MECHB30, PATCH_CHECK L2-1). The game (ActiveSkills / GrantedEffects BarragePlayer, 26476662): "Ready a volley
@@ -19710,7 +19720,7 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
         busy = 0.0 if dps <= 0 else djinn_use_seconds(command, hits) * (
             chilled if command.skill == "ChilledGroundBurstWaterDjinn" else 1.0) / every
         # (TIME2: the share of the fight your casts of it take, already off its DPS above: the ledger's ask)
-        yours[(command.name, share)] = cost / every if dps > 0 and player_dps > 0 else 0.0
+        yours[(command.name, share)] = cost / every if dps > 0 else 0.0
         return dps, {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "LOW",
                      "play": (spaced + (f"Command {command.name} each time it is up" if command.pressed else command.name)
                               + f" (every {every:.3g} s): with it +{dps:,.1f} DPS; without it +0.")}, press, busy
@@ -19746,7 +19756,7 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
         notes.append(note)
         if press:
             presses[command.name] = press
-    return total, ([added_input("DjinnCommands", total)] + deducted_time("the djinn Commands", taken)
+    return total, ([added_input("DjinnCommands", total)] + deducted_time("the djinn Commands", taken, player_dps > 0)
                    if total > 0 else []), notes, presses  # (TIME2: the ledger)
 
 
@@ -24483,22 +24493,41 @@ BYPASS_CUTS = (0.0, 0.25, 0.5, 0.75, 1.0)
 # ledger share, never losing that time twice. (Runic Tempering's channel isn't one of these: it's a "less Damage" line
 # on the main skill, read below as a time line, PoB's product.)
 TIME_DEDUCTED = "timeDeducted"
+TIME_TAKEN = "timeTaken"  # (False: the model took nothing off its own DPS: a MINION main skill, player_dps 0)
 TIME_LESS_LINE = "1% less Damage"
+# (TIME2, the manager's answer (1), 2 Dec 03:59: "a Command (or any skill the PLAYER presses) takes the player's time,
+# whatever the main is") With a MINION main skill the models take no time off it (player_dps 0: its minions act on their
+# own), but the presses are still the player's: they hand their share all the same, marked TIME_TAKEN False, and the
+# ledger charges it to the one budget with NO add-back (nothing was taken off the main). How a minion main's OWN entry
+# is scaled is unchanged (the ledger, as press_model before it, gives it the time left: a temporary minion summoned by
+# casting, Raging Spirits, needs it; a persistent one may not: UNVERIFIED per skill, the manager's call).
+MAIN_SHARE = "_main_share"  # (press_scales' key, no SkillDPS name: the share of PoB's main-skill DPS the main really
+# deals after every time charge, main_share / P; read a round behind by inevitable_agony_model's caller)
 
 
-def deducted_time(what: str, share: float) -> list[dict]:
-    """(TIME2) The zero-effect marker a deduction model hands the ledger: `what` took `share` of the fight, already
-    taken off its own added DPS ([] with no share)."""
+def deducted_time(what: str, share: float, taken: bool = True) -> list[dict]:
+    """(TIME2) The zero-effect marker a press model hands the ledger: `what` takes `share` of the fight; `taken`: the
+    model took main DPS x share off its own added DPS ([] with no share)."""
     if not share > 0:
         return []
     return [{**raw_mod("DPS", "MORE", 0.0), PLAYER_TIME_KEY: what, PLAYER_TIME_SHARE: min(float(share), 1.0),
-             TIME_DEDUCTED: True}]
+             TIME_DEDUCTED: True, TIME_TAKEN: bool(taken)}]
+
+
+def _markers(mods: list[dict], taken: bool) -> list[tuple[str, float]]:
+    return [(str(m[PLAYER_TIME_KEY]), min(max(number(m.get(PLAYER_TIME_SHARE)), 0.0), 1.0))
+            for m in mods or [] if m.get(TIME_DEDUCTED) and m.get(PLAYER_TIME_KEY)
+            and bool(m.get(TIME_TAKEN, True)) == taken]
 
 
 def time_deducted(mods: list[dict]) -> list[tuple[str, float]]:
-    """(TIME2) [(what, share)] for each installed deducted_time marker."""
-    return [(str(m[PLAYER_TIME_KEY]), min(max(number(m.get(PLAYER_TIME_SHARE)), 0.0), 1.0))
-            for m in mods or [] if m.get(TIME_DEDUCTED) and m.get(PLAYER_TIME_KEY)]
+    """(TIME2) [(what, share)] for each installed deducted_time marker whose model took its time off its own DPS."""
+    return _markers(mods, True)
+
+
+def time_charged(mods: list[dict]) -> list[tuple[str, float]]:
+    """(TIME2) [(what, share)] for each installed deducted_time marker whose model took nothing off (a minion main)."""
+    return _markers(mods, False)
 
 
 @dataclass
@@ -24509,6 +24538,7 @@ class TimeAsks:
     cuts: list[tuple[str, float]] = field(default_factory=list)
     objective: float = 0.0
     deducted: list[tuple[str, float]] = field(default_factory=list)
+    charged: list[tuple[str, float]] = field(default_factory=list)  # (TIME2: the presses no model took off anything)
 
     @property
     def lines(self) -> float:
@@ -24517,6 +24547,11 @@ class TimeAsks:
     @property
     def paid(self) -> float:
         return min(sum(share for _, share in self.deducted), 1.0)
+
+    @property
+    def presses(self) -> float:
+        """Every press paid first (deducted and charged)."""
+        return min(sum(share for _, share in self.deducted + self.charged), 1.0)
 
     @property
     def product(self) -> float:
@@ -24565,7 +24600,8 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     time the main skill's lines and the objective leave. `spent` [{rate, ratio, time, weight}], each pressed group."""
     lines, product, objective = asks.lines, asks.product, max(asks.objective, 0.0)
     paid = asks.paid  # (TIME2: the deducted presses, paid first; their time is already off their own added DPS)
-    room = max(0.0, 1.0 - lines - objective - paid)
+    first = asks.presses  # (+ the charged ones: a minion main's Commands, paid first, no add-back)
+    room = max(0.0, 1.0 - lines - objective - first)
     # a pressed group with no damage of its own in Full DPS (no useRates totalDPS: Tornado beside 2b75e's Ice Nova) is
     # pressed for an effect counted elsewhere at its rate: paid first, as the main skill's buff casts are (by damage it
     # would pay 0 and give way, its effect kept: an overcount); past what's left, held to it together
@@ -24618,12 +24654,13 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         scales[main] = scales.get(main, 1.0) * own
         # (main-skill scoring, Objective.dps outside Full DPS: the main skill's share over what PoB's lines already took)
         scales[MAIN_TIME] = (main_share / product if product > 1e-9 else 0.0) + paid
+        scales[MAIN_SHARE] = main_share / product if product > 1e-9 else 0.0
         for entry, ailment in PRESS_AILMENTS.items():
             share = _stack_share(main_rate, ailment, own)
             if share is not None:
                 scales[press_key(entry, main)] = share
     who = main or "the main skill"
-    over = lines + objective + paid - 1.0
+    over = lines + objective + first - 1.0
     rows = [f"{g['rate']['name']} {g['time'] * g['fit']:.1%}" + (f" of {g['time']:.1%} asked" if g["fit"] < 1 else "")
             for g in spent]
     notes.append({
@@ -24635,6 +24672,9 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                   + (", the presses whose time their own added DPS already pays (" + "; ".join(
                       f"{what} {share:.1%}" for what, share in asks.deducted) + "), paid first"
                      if asks.deducted else "")
+                  + (", your own presses beside a main skill your minions carry (" + "; ".join(
+                      f"{what} {share:.1%}" for what, share in asks.charged) + "), paid first"
+                     if asks.charged else "")
                   + ", the pressed side skills " + (", ".join(rows) or "none")
                   + (f" (pressed for an effect, no damage of its own: paid first: "
                      + ", ".join(g["rate"]["name"] for g in effects) + ")" if effects else "")
@@ -24643,7 +24683,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                      f"of your time ({who} {main_pay:,.0f}; "
                      + ", ".join(f"{g['rate']['name']} {g['pay']:,.0f}" for g in damage) + "), the best first"
                      if asked > room + 1e-12 else "")
-                  + (f". {who}'s lines and the other presses alone ask {lines + objective + paid:.1%}: past the fight by "
+                  + (f". {who}'s lines and the other presses alone ask {lines + objective + first:.1%}: past the fight by "
                      f"{over:.1%}; their effects are still counted at their full rate (an OVERCOUNT kept: TIME1 Stage "
                      "2, the search choosing fewer)" if over > 1e-9 else "")
                   + ". Red-flash moves, Light Stuns and walks are a global Speed cut already in PoB's speeds: not in "
@@ -24651,10 +24691,11 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         "play": (f"Your time: {who} {main_share:.0%}"
                  + "".join(f", {g['rate']['name']} {g['time'] * g['fit']:.0%}" for g in spent)
                  + f", {who}'s own extra casts {lines:.0%}" + (f", other presses {objective:.0%}" if objective > 0 else "")
-                 + "".join(f", {what} {share:.0%}" for what, share in asks.deducted)),
+                 + "".join(f", {what} {share:.0%}" for what, share in asks.deducted + asks.charged)),
         "confidence": "MEDIUM (each consumer's own uses x its time a use)",
         "shares": {"lines": lines, "objective": objective, "main": main_share,
                    "deducted": {what: share for what, share in asks.deducted},
+                   "charged": {what: share for what, share in asks.charged},
                    "presses": {f"{g['rate']['name']} (group {g['rate'].get('index')})": g["time"] * g["fit"]
                                for g in spent}}})
     return scales, notes
@@ -32326,7 +32367,7 @@ def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: floa
                      f"Don't press {name}: each cast costs more of your main skill's and the minion's damage than it "
                      f"deals ({gain:+,.0f} a cast)")}
     return added, ([added_input(name.replace(" ", ""), added)] + deducted_time(
-        f"{name}'s casts", rate * PACT_CAST if main_dps > 0 else 0.0)  # (TIME2: the ledger)
+        f"{name}'s casts", rate * PACT_CAST, main_dps > 0)  # (TIME2: the ledger)
                    if added > 0 else []), [note]
 
 
