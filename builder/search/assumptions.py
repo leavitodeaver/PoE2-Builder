@@ -8293,8 +8293,8 @@ class Assumptions:
         build.orb_bolt_groups = {}  # (MECHB58: {group: its bolts a second}, models.side_orb_hits)
         build.press_actives = {}  # (MECHB87: {group: the active skill rated below}, rated_rows)
         if not pressed:
-            build.objective.press_scales = {}
-            return self.consume_ignite(groups, []) + self.cull_window()
+            build.objective.press_scales, ledger = self.main_time_only(main, None)
+            return ledger + self.consume_ignite(groups, []) + self.cull_window()
         indices = sorted(pressed | {main})
         # (GEM46) a pressed group whose selected skill is on a stat set that deals no damage (bridge noDamageSets: Plague
         # Bearer's buff beside its nova, Iron Ward's) is rated by its first damaging active skill, the one Full DPS counts
@@ -8375,8 +8375,8 @@ class Assumptions:
             pressed -= curses
             rates = [r for r in rates if r["index"] not in curses]
         if not pressed:
-            build.objective.press_scales = {}
-            return self.consume_ignite(groups, rates) + self.cull_window()
+            build.objective.press_scales, ledger = self.main_time_only(main, rates)
+            return ledger + self.consume_ignite(groups, rates) + self.cull_window()
         paced = {g["index"]: models.CADENCE_PACE for g in groups["groups"] if g["index"] in pressed
                  and any(x["enabled"] and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}
         self.untether_side_feed = (0.0, "")
@@ -8388,8 +8388,10 @@ class Assumptions:
         self.salvo_inputs(rates, main, pressed)  # (MECHB83: a pressed side Freezing Salvo's Seals and Ice Fragments)
         # (RAMP3, A45-40: the real fight's ready cooldowns and buffs cast in the boss's arrival gap, fight_ramp family 10)
         fight = fight_ramp.press_fight(build, rates, main, pressed)
+        asks = self.time_asks(next((r["name"] for r in rates if r["index"] == main), None))  # (TIME1: the ledger)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
-                                                                 models.press_choices(build), near, walk, fight)
+                                                                 models.press_choices(build), near, walk, fight,
+                                                                 asks)
         build.press_fight_moved = bool(fight and fight.get("moved"))  # (RAMP3: fight_ramp.steady_rows' press row)
         if not getattr(build, "press_fight_hold", False):  # (RAMP5: kept through the steady row's pass; fight_ramp.recent_fight)
             build.press_fight_ctx = fight  # (RAMP4, ruling 3: models.cooldown_skills_share / own_reload_share read it)
@@ -8402,7 +8404,7 @@ class Assumptions:
             if self.untether_side_feed[0] > 0:
                 caps = self.press_caps(groups["groups"], pressed)
                 build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
-                                                                         models.press_choices(build), near, walk, fight)
+                                                                         models.press_choices(build), near, walk, fight, asks)
         # (MECHB29, the manager 21:40: MECH-C's orb_remnants reads it) a pressed side Orb's Orbs a second, as press_model
         # scores it: each Orb ends at its maximum hits or its duration and is recast at once (models.orbs_per_second)
         orbs = models.orbs_per_second(rates, main, pressed, paced, caps, models.press_choices(build), near)
@@ -8415,6 +8417,40 @@ class Assumptions:
                 "MECH-B's side-Orb cycle, models.orbs_per_second: each Orb ends at its maximum hits, fed by the Spells "
                 "cast near it, or its duration, and is recast at once"))}
         return notes + self.consume_ignite(groups, rates) + self.cull_window()
+
+    def time_asks(self, main_name: str | None) -> "models.TimeAsks | None":
+        """(TIME1, models.player_time_ledger) The player's time the main skill's installed time lines (self.mods: the
+        set PoB holds now, whose product its useRates speeds carry) and the objective's busy already take; None with the
+        ledger off."""
+        if not models.PLAYER_TIME:
+            return None
+        objective = getattr(self.build, "objective", None)
+        busy = objective.busy() if callable(getattr(objective, "busy", None)) else 0.0
+        return models.TimeAsks(models.time_cuts(self.mods, main_name), models.number(busy))
+
+    def main_time_only(self, main: int | None, rates: list[dict] | None) -> tuple[dict[str, float], list[dict]]:
+        """(TIME1) press_scales and the ledger's row with no pressed side group: the main skill's own time lines added,
+        not multiplied (models.player_time_ledger); {} where nothing changes (one line and no objective busy, or
+        none)."""
+        if not models.PLAYER_TIME or main is None:
+            return {}, []
+        if rates is None or not any(r["index"] == main for r in rates):
+            names = [g for g in self.build.call("groups")["groups"] if g["index"] == main]
+            own = [n["name"] for n in ((names[0].get("gems") or []) if names else [])
+                   if n.get("enabled", True) and not n.get("support")]
+            asks = None
+            for name in own:  # (the main group's active skills: the one the time lines name)
+                if models.time_cuts(self.mods, name):
+                    asks = self.time_asks(name)
+                    break
+            if asks is None or (len(asks.cuts) < 2 and asks.objective <= 0):
+                return {}, []
+            rates = self.build.call("useRates", indices=[main])["rates"]
+        row = next((r for r in rates if r["index"] == main), None)
+        asks = self.time_asks(row["name"] if row else None)
+        if row is None or asks is None or (len(asks.cuts) < 2 and asks.objective <= 0) or not asks.cuts:
+            return {}, []
+        return models.player_time_ledger(rates, row, [], {}, [], asks)
 
     def cull_window(self) -> list[dict]:
         """MECH57: PoB's Full Culling DPS rescaled to the time a Cull saves when hits come one at a time
@@ -9320,7 +9356,8 @@ class Assumptions:
         self.bomb_speed = share
         if share >= 1.0:
             return [], []
-        return ([models.line("1% more Attack and Cast Speed", -100 * (1 - share), skill=LIVING_BOMB)],
+        return ([{**models.line("1% more Attack and Cast Speed", -100 * (1 - share), skill=LIVING_BOMB),
+                  models.PLAYER_TIME_KEY: False}],  # (TIME1: a rate hold, not the player's time)
                 [{"label": "Living Bomb: one explosion per seed", "value": f"{share:.1%} of PoB's casts",
                   "basis": how + " (PoB counts an explosion every cast)",
                   "play": ("cast a new seed as the last one explodes; the build's other damage sets how fast it does"
@@ -9437,7 +9474,8 @@ class Assumptions:
         self.untether_speed = share
         if share >= 1.0:
             return [], []
-        return ([models.line("1% more Attack and Cast Speed", -100 * (1 - share), skill=models.UNTETHER)],
+        return ([{**models.line("1% more Attack and Cast Speed", -100 * (1 - share), skill=models.UNTETHER),
+                  models.PLAYER_TIME_KEY: False}],  # (TIME1: a rate hold, not the player's time)
                 [{"label": "Untether: one explosion per seed filled*", "value": f"{share:.1%} of PoB's casts",
                   "basis": how + " (PoB counts an explosion every cast)",
                   "play": ((f"plant a new seed as each one explodes; the build's other damage sets how fast it fills. "

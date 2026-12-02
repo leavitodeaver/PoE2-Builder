@@ -1684,7 +1684,7 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
     mods = [line("Minions deal 1% more Damage", -100.0 * share, skill=ARSONIST)]
     minion_main = main is not None and bool(main.summon)
     if main is not None and not minion_main:
-        mods.append(raw_mod("DPS", "MORE", -100.0 * share, main.name))
+        mods.append({**raw_mod("DPS", "MORE", -100.0 * share, main.name), PLAYER_TIME_KEY: "Explosive Demise presses"})
     chosen = rate < most - 1e-9
     note = {"label": label, "value": f"every {1 / rate:.2f} s", "confidence": "MEDIUM",
             "basis": (f"pressed {rate:.3f} times a second ("
@@ -12585,7 +12585,8 @@ def temper_weapon_model(main: Skill | None, main_dps: float, uses: float, hit_ch
                      "play": f"Don't channel Temper Weapon: {main.name} alone deals more."}]
     mods = trigger_rate(TEMPER_COMBUST, combusts)
     if share < 1.0:
-        mods.append(raw_mod("DPS", "MORE", 100 * (share - 1), main.name, tag="TemperWeapon"))
+        mods.append({**raw_mod("DPS", "MORE", 100 * (share - 1), main.name, tag="TemperWeapon"),
+                     PLAYER_TIME_KEY: "Temper Weapon's channel"})  # (TIME1: read by the player-time ledger)
     channel = n * strike + TEMPER_END
     return mods, [{
         "label": label, "value": f"{combusts:.3f} Combusts a second", "confidence": "MEDIUM", "entry": TEMPER_ENTRY,
@@ -24279,7 +24280,8 @@ def orbs_per_second(rates: list[dict], main_index: int | None, pressed: set[int]
 def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                 paced: dict[int, float] | None = None, caps: dict[int, "PressCap"] | None = None,
                 choices: dict[str, float] | None = None, near: bool = True,
-                boss: dict | None = None, fight: dict | None = None) -> tuple[dict[str, float], list[dict]]:
+                boss: dict | None = None, fight: dict | None = None,
+                asks: "TimeAsks | None" = None) -> tuple[dict[str, float], list[dict]]:
     """Full DPS entry scales ({SkillDPS name: x}) and notes for the pressed non-main groups `pressed`, from the bridge's
     `useRates` (each group's skill as if it were the main one: its speed, capped by its cooldown as PoB does, its
     cooldown after recovery, repeats, duration and base cast time). `paced` ({group: most uses per second}): a group
@@ -24288,10 +24290,13 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
     seconds of walking each use costs the main skill.
     `fight` (RAMP3, AUDIT45 A45-40; fight_ramp.press_fight): the real fight's length, the groups whose first use is cast
     during the boss's arrival gap and that gap; each press's uses / time over that fight (fight_ramp.press_fight_factor).
-    None: the steady rates (as before)."""
+    None: the steady rates (as before). `asks` (TIME1, TimeAsks): the player's time the build's other consumers already
+    take (the main skill's time lines, the objective's busy): with it, the presses and the main skill share only what
+    they leave (player_time_ledger); without it, as before."""
     scales: dict[str, float] = {}
     notes: list[dict] = []
     busy, users = 0.0, []
+    spent: list[dict] = []  # (TIME1: each pressed group's ask, for player_time_ledger)
     shared: dict[str, list[tuple[float, float]]] = {}  # (MECHB87: {name: [(ratio, its group's TotalDPS)]})
     ratios: dict[str, float] = {}  # (SEARCH49) each pressed skill's ratio, for the hold to the fight below
     main_rate = next((r for r in rates if r["index"] == main_index), None)
@@ -24321,8 +24326,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             from builder.search import fight_ramp  # noqa: PLC0415
             uses_k, time_k, words = fight_ramp.press_fight_factor(rate, real, action, fight)
             real, how = real * uses_k, how + words
-        if cap is not None and cap.moving > 0:
-            busy += real * cap.moving * time_k  # (no skill is used while walking between its uses)
+        walked = real * cap.moving * time_k if cap is not None and cap.moving > 0 else 0.0
+        busy += walked  # (no skill is used while walking between its uses)
         # (MECHB83) a side Freezing Salvo: its Seals, extra projectiles and Ice Fragments as Repeats at this press rate,
         # each an arrow and 5% longer use (salvo_side_use; Assumptions.salvo_inputs put them on its row)
         hits, longer = 1.0, 1.0
@@ -24343,6 +24348,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             how += (f"; PoB scores it on its {number(rate.get('time')):.2f} s hit timer, one always on the boss: each "
                     f"lasts {number(rate.get('duration')):.2f} s, so one is up {linger:.0%} of the fight "
                     "(min(1, uses x Duration); overlap shares the per-target limit, R42-3)")
+        spent.append({"rate": rate, "ratio": ratio, "time": real * action * time_k + walked,  # (RAMP3's real fight)
+                      "weight": max(number(rate.get("totalDPS")), 0.0)})
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
@@ -24373,6 +24380,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                         f"up (PoB's chance x duration x rate, capped at the most that count): {'; '.join(ailing)}"
                         if ailing else ""),
             "confidence": confidence})
+    if asks is not None and PLAYER_TIME:
+        return player_time_ledger(rates, main_rate, spent, scales, notes, asks)
     if busy > 1.0:
         # (SEARCH49; MECHB78's read of NINJA1 65c05d3477, the manager 29 Nov ~20:35: side presses summing to 300% of the
         # fight beside a bell main) the presses can't take more than the whole fight: past it each pressed skill is held
@@ -24409,6 +24418,162 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             "basis": f"the presses take {busy:.1%} of the fight (their uses x time per use); its ailments' stacks "
                      "shrink with it (PoB's chance x duration x rate, capped at the most that count)",
             "confidence": "MEDIUM"})
+    return scales, notes
+
+
+# THE PLAYER-TIME LEDGER (TIME1; AUDIT52 A52-22, an OVERCOUNT: on 1aa2456756 the Warcries took 90% of the fight off the
+# main skill while the pressed Lunar Assault kept 100%: 190% charged). Every consumer of the player's time charged it
+# against the whole fight and capped only itself: the main skill's time lines (warcry_press_model, curse_model,
+# mark_model, roar_model, parry_model, remnant_presses, the dodge-roll models ...: "1% more Attack and Cast Speed" lines,
+# which PoB MULTIPLIES, so they never reach 0 among themselves), the pressed side groups here (their own sum, held at 1)
+# and the objective's busy (press_busy, glory_busy, upkeep_busy). The ledger sums them, one budget per build state:
+# - A: the main skill's time lines (TimeAsks.cuts, read from the installed mods by time_cuts) and C: the objective's
+#   busy are paid IN FULL (their effects are counted elsewhere at their use rate, so cutting their time alone would be
+#   a new overcount; past the whole fight together, a row says so: TIME1 Stage 2, the search choosing fewer);
+# - the pressed side groups and the main skill share what A and C leave, R = 1 - A - C. Within it, nothing changes
+#   for the presses; past it, they and the main skill share R by what each PAYS PER SECOND of the player's time on this
+#   build (its Full DPS at its rate / its time: the useRates totalDPS), the best first, each up to its ask, the main
+#   skill taking what is left (no flat order between them: a weak press gives way to a strong main and vice versa);
+# - the main skill gets s = R - the presses' granted time: the SUM of the cuts, not PoB's product. Its press scale is
+#   s / P + C (P = the product of its lines PoB already applies; + C because Objective.dps subtracts main_dps x C).
+# Global slows (red-flash moves, Light Stuns, walks: a global Speed MORE) are in every skill's PoB speed already: not in
+# the ledger (a side press held to its cooldown or a chosen rate isn't slowed by them: consumers.md pair 5, a gap kept).
+# POE2_PLAYER_TIME=0: off (press_model as before).
+PLAYER_TIME = os.environ.get("POE2_PLAYER_TIME", "1") != "0"
+PLAYER_TIME_KEY = "playerTime"  # (a mod's key: a consumer's name on a time charge whose line doesn't show it (a "DPS"
+# MORE), or False on a "less Attack and Cast Speed" line that is a rate HOLD, not the player's time)
+TIME_LINE = "1% more Attack and Cast Speed"
+# (TIME1 Stage 2) the value choice between buff casts and damage: the share of a bypass skill's extra uses (MECH125's
+# spare-charge spam, conditions.bypass_time_shared) the player gives up, a press choice the search walks
+# (Search.bypass_round: BYPASS_CUTS, scored for real with the ledger in place). Absent: 0, every extra use as before.
+BYPASS_CUT = "_bypass_cut"
+BYPASS_CUTS = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+
+@dataclass
+class TimeAsks:
+    """(TIME1) The player's time the main skill's own lines and the objective already take: `cuts` [(what, share)],
+    `objective` (Objective.busy(), additive in Full DPS)."""
+    cuts: list[tuple[str, float]] = field(default_factory=list)
+    objective: float = 0.0
+
+    @property
+    def lines(self) -> float:
+        return sum(share for _, share in self.cuts)
+
+    @property
+    def product(self) -> float:
+        return math.prod(max(1.0 - share, 0.0) for _, share in self.cuts)
+
+
+def time_cuts(mods: list[dict], main: str | None) -> list[tuple[str, float]]:
+    """(TIME1) [(what, share)] for each installed mod that takes the main skill's time: a NEGATIVE "1% more Attack and
+    Cast Speed" line on `main` (the form of the time models listed in consumers.md: warcry_press_model, curse_model,
+    mark_model, roar_model, parry_model, remnant_presses, Kaom's Cry, the dodge-roll models, raised_model, Varashta's
+    Commands, annihilation_model, repulsion_wave, heavy_stunned_self ...; checked: every such line in models.py /
+    assumptions.py / conditions.py on 83187bee: 20 sites, 18 time charges; the two marked playerTime False are rate
+    holds (Living Bomb, Untether), skipped), or a "DPS" MORE cut marked playerTime (Explosive Demise's presses, Temper
+    Weapon's channel, Dusk Vigil's wait). NOT read (a GAP, Stage 3): the deductions off an added source's own DPS
+    (Commands, Pacts, Inevitable Agony, Runic Tempering: consumers.md kind E), which take no share."""
+    out: list[tuple[str, float]] = []
+    if not main:
+        return out
+    for m in mods or []:
+        if m.get("skill") != main or m.get(PLAYER_TIME_KEY) is False:
+            continue
+        if (m.get("kind") == "Line" and m.get("line") == TIME_LINE and not m.get("per") and not m.get("stat")
+                and not m.get("when") and number(m.get("scale")) < 0):
+            out.append((str(m.get(PLAYER_TIME_KEY) or m.get("tag") or "a time line"),
+                        min(-number(m["scale"]) / 100, 1.0)))
+        elif (m.get("kind") == "Raw" and m.get(PLAYER_TIME_KEY) and m.get("name") == "DPS" and m.get("type") == "MORE"
+              and number(m.get("value")) < 0):
+            out.append((str(m[PLAYER_TIME_KEY]), min(-number(m["value"]) / 100, 1.0)))
+    return out
+
+
+def _stack_share(rate: dict, ailment: str, share: float) -> float | None:
+    """An ailment's Full DPS scale at `share` of its source's uses (press_model's stacks reading), None without stacks."""
+    potential = number((rate.get("stackPotential") or {}).get(ailment))
+    return min(potential * share, 1.0) / min(potential, 1.0) if potential > 0 else None
+
+
+def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
+                       notes: list[dict], asks: TimeAsks) -> tuple[dict[str, float], list[dict]]:
+    """(TIME1, the ledger's note above) press_model's scales and notes with the presses and the main skill held to the
+    time the main skill's lines and the objective leave. `spent` [{rate, ratio, time, weight}], each pressed group."""
+    lines, product, objective = asks.lines, asks.product, max(asks.objective, 0.0)
+    room = max(0.0, 1.0 - lines - objective)
+    asked = sum(g["time"] for g in spent)
+    main = main_rate["name"] if main_rate else None
+    triggered_main = main == HOLLOW_RESONANCE  # (MECHB78: triggered by the presses' crits: no time of its own)
+    main_pay = max(number(main_rate.get("totalDPS")), 0.0) / product if main_rate and product > 1e-9 else 0.0
+    for g in spent:
+        g["pay"] = g["ratio"] * g["weight"] / g["time"] if g["time"] > 0 else math.inf
+        g["fit"] = 1.0
+    if asked > room + 1e-12:
+        left, main_share = room, 0.0
+        main_done = triggered_main or main is None
+        for g in sorted(spent, key=lambda g: -g["pay"]):
+            if not main_done and main_pay > g["pay"]:
+                main_share, left, main_done = left, 0.0, True
+            take = min(g["time"], left)
+            g["fit"] = take / g["time"] if g["time"] > 0 else 1.0
+            left -= take
+        if not main_done:
+            main_share = left
+    else:
+        main_share = room - asked
+    if triggered_main:
+        main_share = 0.0
+    # the pressed groups at their granted share (groups of one skill name share one scale: MECHB87's damage-weighted mean)
+    by_name: dict[str, list[dict]] = {}
+    for g in spent:
+        by_name.setdefault(g["rate"]["name"], []).append(g)
+    for name, parts in by_name.items():
+        weight = sum(g["weight"] for g in parts)
+        scales[name] = (sum(g["ratio"] * g["fit"] * g["weight"] for g in parts) / weight if weight > 0
+                        else sum(g["ratio"] * g["fit"] for g in parts) / len(parts))
+        for g in parts:
+            for entry, ailment in PRESS_AILMENTS.items():
+                share = _stack_share(g["rate"], ailment, g["ratio"] * g["fit"])
+                if share is not None:
+                    scales[press_key(entry, name)] = share
+    if not (spent or asks.cuts or objective > 0):
+        return scales, notes
+    if main is not None and not triggered_main:
+        own = (main_share / product + objective) if product > 1e-9 else objective
+        scales[main] = scales.get(main, 1.0) * own
+        for entry, ailment in PRESS_AILMENTS.items():
+            share = _stack_share(main_rate, ailment, own)
+            if share is not None:
+                scales[press_key(entry, main)] = share
+    who = main or "the main skill"
+    over = lines + objective - 1.0
+    rows = [f"{g['rate']['name']} {g['time'] * g['fit']:.1%}" + (f" of {g['time']:.1%} asked" if g["fit"] < 1 else "")
+            for g in spent]
+    notes.append({
+        "label": "The player's time, shared out*", "value": f"{who} {main_share:.1%}",
+        "basis": (f"one budget for the fight: {who}'s own time lines {lines:.1%} ("
+                  + ("; ".join(f"{what} {share:.1%}" for what, share in asks.cuts) or "none")
+                  + f"; PoB multiplies them to x{product:.3f}, the ledger adds them), the search's other presses, Glory "
+                  f"and kept-up skills {objective:.1%}, the pressed side skills " + (", ".join(rows) or "none")
+                  + f", {who} the rest, {main_share:.1%}"
+                  + (f". The presses asked {asked:.1%} where {room:.1%} was left: shared by what each deals per second "
+                     f"of your time ({who} {main_pay:,.0f}; "
+                     + ", ".join(f"{g['rate']['name']} {g['pay']:,.0f}" for g in spent) + "), the best first"
+                     if asked > room + 1e-12 else "")
+                  + (f". {who}'s lines and the other presses alone ask {lines + objective:.1%}: past the fight by "
+                     f"{over:.1%}; their effects are still counted at their full rate (an OVERCOUNT kept: TIME1 Stage "
+                     "2, the search choosing fewer)" if over > 1e-9 else "")
+                  + ". Red-flash moves, Light Stuns and walks are a global Speed cut already in PoB's speeds: not in "
+                    "this budget (a side press held to its cooldown or a chosen rate isn't slowed by them: a gap kept)"),
+        "play": (f"Your time: {who} {main_share:.0%}"
+                 + "".join(f", {g['rate']['name']} {g['time'] * g['fit']:.0%}" for g in spent)
+                 + f", {who}'s own extra casts {lines:.0%}" + (f", other presses {objective:.0%}" if objective > 0 else "")),
+        "confidence": "MEDIUM (each consumer's own uses x its time a use)",
+        "shares": {"lines": lines, "objective": objective, "main": main_share,
+                   "presses": {f"{g['rate']['name']} (group {g['rate'].get('index')})": g["time"] * g["fit"]
+                               for g in spent}}})
     return scales, notes
 
 
@@ -27488,7 +27653,9 @@ def dusk_vigil_model(texts: list[str], stats: dict, skills: list[Skill], main: S
                       "Ember Fusillade gem resets the staff's Embers too (R32-2, MEDIUM-HIGH)"),
             "play": (f"Cast {main.name} {casts} times, then stop casting Spells for {wait:.1f} s so Dusk Vigil's "
                      f"Embers fire (dodge then). Without it (casting nonstop) {main_dps:,.1f} DPS; with it {total:,.1f}")}
-    return (trigger_rate(EMBER_SKILL, worth / cycle) + [raw_mod("DPS", "MORE", 100 * (keep - 1), main.name, tag=DUSK_TAG)], [note],
+    return (trigger_rate(EMBER_SKILL, worth / cycle)
+            + [{**raw_mod("DPS", "MORE", 100 * (keep - 1), main.name, tag=DUSK_TAG),
+                PLAYER_TIME_KEY: "Dusk Vigil's wait"}], [note],
             {granted.group}, keep)
 
 

@@ -44,7 +44,8 @@ REQUIRED_SOCKET_REACH = 40
 MECHANIC_TRIALS = 6  # (SEARCHD3) supports / active skills tried for a required mechanic (a search budget)
 from builder.search import flasks, play_guide
 from builder.search import gems as gems_module
-from builder.search.models import GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices, press_use_rate
+from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
+                                   press_use_rate)
 from builder.search.models import press_action
 from builder.search.objective import (
     CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, GEM_GROUPS_POB, RECOVERY_INPUTS, SKILL_SLOTS, SKILL_SLOTS_POB, SUSTAIN_FIELDS,
@@ -1521,8 +1522,12 @@ class Search:
         present = {n["name"]: g for g in groups if not g["main"] and g.get("enabled") is not False
                    for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")}
         kept = {name: rate for name, rate in choices.items() if name in present and name in self.press_rows}
+        if choices.get(BYPASS_CUT):  # (TIME1 Stage 2: the bypass cut is a choice with no button of its own)
+            kept[BYPASS_CUT] = choices[BYPASS_CUT]
         busy = 0.0
         for name, rate in kept.items():
+            if name == BYPASS_CUT:
+                continue
             row = self.press_rows[name]["row"]
             if objective.full and pressed_group(present[name], self.build.ctx.gems,
                                                 getattr(self.build.ctx, "all_gems", None)):  # (SEARCH25: A36-14)
@@ -1888,8 +1893,29 @@ class Search:
             if best != current or (join and best == 0.0):
                 self._press(name, best)
             self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
+        self.bypass_round()  # (TIME1 Stage 2: the bypass spam against the presses, by score)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         return build.score > before + EPSILON
+
+    def bypass_round(self) -> None:
+        """(TIME1 Stage 2; models.BYPASS_CUT) With the player-time ledger on, a build that bypasses cooldowns with spare
+        charges (MECH125's spam: build.bypass_inc) chooses how much of that extra use it gives up (BYPASS_CUTS), each
+        scored for real: the spam's time now comes off the presses and the main skill, so whether a Warcry spam or a
+        pressed skill pays more per second is the score's call, never an order. Ties keep the lower cut (as before)."""
+        from builder.search.models import BYPASS_CUT as cut_key, BYPASS_CUTS, PLAYER_TIME
+
+        build = self.build
+        start = number(press_choices(build).get(cut_key))
+        if not PLAYER_TIME or (not any(number(v) > 0 for v in (getattr(build, "bypass_inc", None) or {}).values())
+                               and start <= 0):
+            return
+        trials = {cut: self._press(cut_key, cut) for cut in BYPASS_CUTS}
+        top = max(score for score, _ in trials.values())
+        best = min(c for c in BYPASS_CUTS if trials[c][0] >= top - EPSILON)
+        if best != BYPASS_CUTS[-1]:
+            self._press(cut_key, best)
+        self.bypass_rows = {"cut": best, "trials": {c: {"score": round(v[0], 6), "dps": round(v[1], 1)}
+                                                    for c, v in trials.items()}}
 
     def feeder_round(self, deadline: float) -> bool:
         """(SEARCH40; FEEDER_ROUND's comment) A Twister build's Whirlwind feeders: each legal one added as a side group,

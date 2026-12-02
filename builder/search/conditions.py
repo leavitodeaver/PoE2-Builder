@@ -2382,10 +2382,18 @@ BYPASS_TAG = "CooldownBypass"
 BYPASS_TIME_MOST = 0.9  # (= models.WARCRY_PRESS_MOST: the most of the fight the Warcry time charge takes)
 
 
-def bypass_time_shared(out: dict[str, list], timing: dict[str, tuple[float, float]]) -> dict[str, list]:
+def bypass_time_shared(out: dict[str, list], timing: dict[str, tuple[float, float]],
+                       keep: float = 1.0) -> dict[str, list]:
     """(MECH125: BYPASS_TIME_MOST's note) `out` ({kind: [(name, cap uses/s above its cooldown, how, base[, cost])]}) with
     the caps scaled by one factor so the bypass skills' plain and extra uses together take at most BYPASS_TIME_MOST of
-    the fight; `timing` {name: (seconds a use, plain uses/s)}."""
+    the fight; `timing` {name: (seconds a use, plain uses/s)}. `keep` (TIME1 Stage 2, models.BYPASS_CUT): the share of
+    the extra uses the player keeps, the search's choice (Search.bypass_round) once the player-time ledger charges them
+    beside the presses: 1 as before."""
+    if keep < 1.0:
+        keep = max(keep, 0.0)
+        out = {kind: [(e[0], max(e[1], 0.0) * keep,
+                       e[2] + f"; {keep:.0%} of its extra uses kept, the search's choice (the player's time, TIME1)",
+                       *e[3:]) for e in entries] for kind, entries in out.items()}
     plain_time = sum(seconds * plain for seconds, plain in timing.values())
     extra_time = sum(timing[e[0]][0] * max(e[1], 0.0) for entries in out.values() for e in entries if e[0] in timing)
     left = max(BYPASS_TIME_MOST - plain_time, 0.0)
@@ -13534,7 +13542,8 @@ class Conditions:
             timing[name] = (1 / most, plain)
             rates[name] = (plain, most)
         setattr(self.build, BYPASS_TIMING, rates)
-        return bypass_time_shared(out, timing)
+        cut = models.number(models.press_choices(self.build).get(models.BYPASS_CUT)) if models.PLAYER_TIME else 0.0
+        return bypass_time_shared(out, timing, 1.0 - min(max(cut, 0.0), 1.0))  # (TIME1 Stage 2: the search's cut)
 
     def runeforged_uses(self, gems: dict) -> float:
         """Hits per second of the Attacks Runeforged Blades supports (MECH98; RUNEFORGED's note): the main skill's
