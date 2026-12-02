@@ -454,15 +454,17 @@ class Run:
                               f"({', '.join(held[:6])}{', ...' if len(held) > 6 else ''}): nothing models what triggers "
                               "them yet, so their rate would be a guess; name one as the main skill to get it anyway.")
         # (SEARCHD8; THE USER 26 Nov, the adaptive-search rule) a time-capped screen screens only its first share: with
-        # POE2_SCREEN_RELEVANCE on, setups are drawn by their relevance to the request (screen_order: game data, a floor
-        # share, no repeats); off, the seeded shuffle as before
+        # POE2_SCREEN_RELEVANCE on, setups are drawn by their relevance to the request and the damage the game's tables
+        # give their skill (screen_order, screen_prior: game data, a floor share, no repeats); off, the seeded shuffle
         screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, ascendancy,
-                                               code=(self.payload.get("request") or {}).get("seed_code"))
+                                               code=(self.payload.get("request") or {}).get("seed_code"),
+                                               weapon_of=lambda s: s.weapon)
         if relevance and any(relevance.values()):
             lead = [n for n, v in sorted(relevance.items(), key=lambda x: -x[1])[:5] if v > 0]
-            self.notes.append("The skill screen drew its setups by their relevance to your request (its ascendancy, its "
-                              f"class's passives, required items and passives, your PoB code), most relevant first: "
-                              f"{', '.join(lead)}; every skill keeps a share of the draw.")
+            self.notes.append("The skill screen drew its setups by how much damage the game's data gives their skill and by "
+                              "their relevance to your request (its ascendancy, its class's passives, required items and "
+                              f"passives, your PoB code; most relevant: {', '.join(lead)}); every skill keeps a share of "
+                              "the draw.")
         chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds
         results = pool.run_tasks([("builder.search.inner:screen_task",

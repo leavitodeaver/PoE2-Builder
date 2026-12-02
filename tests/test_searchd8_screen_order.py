@@ -103,7 +103,7 @@ def test_run_orders_the_open_screen_by_relevance_when_switched_on(monkeypatch):
     on, notes = handed_out(True)
     key = lambda s: (s["main_skill"], s.get("weapon"), s.get("sub"), s.get("offhand"), s.get("granted_by"))  # noqa: E731
     assert sorted(map(key, on)) == sorted(map(key, off)) and len(set(map(key, on))) == len(on)
-    assert any(n.startswith("The skill screen drew its setups by their relevance") for n in notes)
+    assert any(n.startswith("The skill screen drew its setups by how much damage") for n in notes)
     ctx = run_module.Run(BuildRequest(**open_request), seconds=60.0, workers=1).ctx
     cold = [i for i, s in enumerate(on) if "Cold" in (ctx.skill_types(s["main_skill"]) or [])]
     cold_off = [i for i, s in enumerate(off) if "Cold" in (ctx.skill_types(s["main_skill"]) or [])]

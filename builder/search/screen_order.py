@@ -15,6 +15,8 @@ from the game's data, never a filter:
   the candidates (a term every skill has says nothing), scaled to 0..1.
 - the ORDER: weighted draws without replacement (Efraimidis-Spirakis: key u^(1/w)), weight 1 + BOOST x relevance, so a
   setup with no relevance keeps a FLOOR SHARE (it is drawn later on average, never dropped) and no setup is drawn twice.
+- (SEARCHD9) the PRIOR: how much damage the game's own tables give each setup's skill (screen_prior), as its place among
+  the setups (0..1): weight + PRIOR x place squared. The text relevance says what fits the request, the prior what hits hard.
 Behind POE2_SCREEN_RELEVANCE (OFF by default: the plan's rule, each piece tested before it goes on; ON only on THE
 USER's call). With it off, or an empty profile, the order is the old seeded shuffle exactly.
 """
@@ -30,8 +32,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
+from builder.search import screen_prior
+
 SWITCH = "POE2_SCREEN_RELEVANCE"
 BOOST = 3.0  # (LOW, a choice: the most relevant setup is drawn ~4x as readily as one with no relevance)
+PRIOR = 10.0  # (LOW, a choice: the skill with the most damage in the game's tables is drawn ~11x as readily as one with none;
+# squared, so the middle of the list gains a quarter of that)
 DIRECT = 3.0  # (LOW: a required mechanic / a required support's skill type outweighs one word in a line)
 DEFINITION = 0.5  # (LOW: a keyword's definition, one level on, counts half a word in the request's own lines)
 REGION = 20  # (LOW: the class's region of the tree, in passive steps from its start: what a character reaches first)
@@ -236,18 +242,21 @@ def relevance(ctx: Any, skills: list[str], ascendancy: str | None, seed: str | N
 
 
 def order(setups: list, skill_of, ctx: Any, ascendancy: str | None, seed: int = 0,
-          rel: dict[str, float] | None = None, code: str | None = None) -> tuple[list, dict[str, float]]:
-    """The screen's setups in their order, and each skill's relevance (`rel`: already worked out). Off (or no profile):
-    the old seeded shuffle."""
+          rel: dict[str, float] | None = None, code: str | None = None, weapon_of=None) -> tuple[list, dict[str, float]]:
+    """The screen's setups in their order, and each skill's relevance (`rel`: already worked out). `weapon_of`: a setup's
+    main-hand item type, for the damage prior (without it, the order is by relevance alone). Off (or no profile and no
+    prior): the old seeded shuffle."""
     setups = list(setups)
     if not enabled():
         random.Random(seed).shuffle(setups)
         return setups, {}
     if rel is None:
         rel = relevance(ctx, sorted({skill_of(s) for s in setups}), ascendancy, code)
-    if not any(rel.values()):
+    place = screen_prior.ranks(ctx, setups, skill_of, weapon_of) if weapon_of else [0.0] * len(setups)
+    if not any(rel.values()) and not any(place):
         random.Random(seed).shuffle(setups)
         return setups, rel
     rng = random.Random(seed)
-    keyed = [(rng.random() ** (1.0 / (1.0 + BOOST * rel.get(skill_of(s), 0.0))), i) for i, s in enumerate(setups)]
+    weights = [1.0 + BOOST * rel.get(skill_of(s), 0.0) + PRIOR * p * p for s, p in zip(setups, place)]
+    keyed = [(rng.random() ** (1.0 / w), i) for i, w in enumerate(weights)]
     return [setups[i] for _, i in sorted(keyed, key=lambda k: -k[0])], rel
