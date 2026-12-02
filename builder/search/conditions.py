@@ -9709,6 +9709,8 @@ def element_gain_shares(skill: str, stats: dict, texts: list[str], orbs: dict[st
               for g in re.findall(r"Ignited|Shocked|Chilled", m.group(1), re.I)} if skill != EYE_OF_WINTER else set()
     grounds = {"Lightning": stats.get("_shocked_ground") or (0.0, ""), "Cold": stats.get("_chilled_ground") or (0.0, ""),
                "Fire": stats.get("_ignited_ground") or (0.0, "")}  # (MECH79: conditions.ignited_ground)
+    grounds = {e: beast_ground_with(g, stats, k) for (e, g), k in  # (MECH129: a tamed beast's grounds at the boss too)
+               zip(grounds.items(), ("Shocked", "Chilled", "Ignited"))}
     out: dict[str, tuple[float, str]] = {}
     for element in GROUND_ELEMENTS:
         ground, ground_how = grounds[element]
@@ -11305,6 +11307,91 @@ def beast_ground_share(stats: dict, grounds: list[dict] | None, kind: str = "Sho
     return 1.0 - off, magnitude, "; ".join(parts)
 
 
+# The tamed beasts' grounds for the other ground readers (MECH129; MECH128's review of BEAST2 / BEAST3, an UNDERCOUNT: the
+# beast's Shocked / Chilled Ground fed only the boss's Shocked / Chilled STATE (_ground_shocked, chilled_share) and its
+# Ignited Ground only its damage (beast_ground_damage), though models.beast_mod_lines says each counts "for every ...
+# enemy line"). The game's words name no owner: KeywordPopups ElementalGround (26650308) "Elemental Ground Surfaces
+# include Shocked Ground, Chilled Ground, and Ignited Ground"; ShockedGround / ChilledGround "Shocks / Chills those
+# standing in it"; IgnitedGround "repeatedly inflicts Flammability on enemies as long as they are standing on it, Igniting
+# them when it reaches 50%"; Whirlwind "overlaps an allied Elemental Ground Surface" (a companion is an ally). So:
+# - the boss-side shares the other readers take (element_gain_shares: a wind skill or Eye of Winter boosted by the ground
+#   at the boss; build.shocked_ground_up / chilled_ground_up / ignited_ground_up: MECH-B's Tornado, GEM's Catalysing
+#   Elements, Frost Darts' Chill, COV's "Enemies standing on Chilled / Ignited Ground" lines) join the beast's share to
+#   yours (beast_ground_with; independent, as _ground_shocked takes them);
+# - the beast's Ignited Ground Ignites the boss as yours does: one more ground_ignite piece each (the build's Flammability
+#   sources; the ground's own damage not read: the lower reading, as your own makers' pieces), and it lights Oil Ground;
+# - you on the beast's ground ("while on Shocked / Chilled / Ignited Ground": Stormwalker and the like): its circle is round
+#   the BEAST, which fights `reach` m from the boss at an angle we can't know: the share of the angles that put you (d m
+#   from the boss) within its radius r of the beast (a m from the boss) is arccos((d^2 + a^2 - r^2) / 2da) / pi
+#   (beast_ground_you, MEDIUM-LOW; rows: standing by the beast, 1 where |d - a| <= r, and your own ground alone); a beast
+#   with no PoB range is taken at the boss (you inside when d <= r). Your own ground counting for "on X Ground" is the
+#   user's 11 Nov 2026 ruling; an ally's ground counting the same is UNVERIFIED (MEDIUM-LOW).
+# Caveats checked (LANE_RULES 'ASSUMPTION CAVEATS'): what changes these shares, by meaning: the beast ground's own share
+# (BEAST's beast_ground_share: its seconds, cooldown, radius, reach, the boss's moves and stay), your distance
+# (_boss_metres: the search's choice), the beast's reach (PoB's range on its group), the radius (the data's, else 2 m).
+# Gaps (labelled): the beast moving to stay by you (Commands, kiting: not read), a trail's path (taken at its reach), the
+# Ignited Ground's own damage in its Flammability (not read).
+BEAST_GROUND_KEYS = {"Shocked": "_beast_ground", "Chilled": "_beast_chill", "Ignited": "_beast_ignite"}
+
+
+def beast_ground_with(own: tuple | None, stats: dict, kind: str) -> tuple[float, str]:
+    """(your `kind` ground's boss-side share joined with the tamed beasts' (independent), how): the note above."""
+    share, how = own if own else (0.0, "")
+    got = stats.get(BEAST_GROUND_KEYS[kind]) or None
+    beast = min(max(number(got[0]), 0.0), 1.0) if got else 0.0
+    if beast <= 0:
+        return share, how
+    total = 1.0 - (1.0 - min(max(number(share), 0.0), 1.0)) * (1.0 - beast)
+    return total, "; ".join(filter(None, [how, f"a tamed beast's {kind} Ground at the boss {beast:.0%} ({got[-1]})"]))
+
+
+def beast_ground_you(stats: dict, grounds: list[dict] | None, kind: str) -> tuple[float, str, float]:
+    """(share of the fight you stand in a tamed beast's `kind` Ground, how, the row standing by the beast): the note
+    above. Each ground at its boss-side share (beast_ground_share) x the share of the angles round the boss that put you
+    inside its circle round the beast."""
+    d = _boss_metres(stats)
+    off, best_off, parts = 1.0, 1.0, []
+    for g in grounds or ():
+        if g.get("type") != kind:
+            continue
+        up = beast_ground_share(stats, [g], kind)[0]
+        if up <= 0:
+            continue
+        r = number(g.get("radius")) or SHOCKED_GROUND_RADIUS
+        reach = g.get("reach")
+        a = number(reach[0]) if reach else 0.0
+        if a <= 0:
+            inside = best = 1.0 if d <= r else 0.0
+        elif d <= 0:
+            inside = best = 1.0 if a <= r else 0.0
+        else:
+            c = (d * d + a * a - r * r) / (2 * d * a)
+            inside = 1.0 if c <= -1 else 0.0 if c >= 1 else math.acos(c) / math.pi
+            best = 1.0 if abs(d - a) <= r else 0.0
+        off *= 1.0 - up * inside
+        best_off *= 1.0 - up * best
+        parts.append(f"{g.get('beast')}'s {g.get('label')} up at the boss {up:.0%}; you {d:g} m from the boss, "
+                     + (f"the beast taken at the boss (no PoB range), its {r:g} m circle "
+                        f"{'holds' if inside else 'misses'} you" if a <= 0 else
+                        f"the beast {a:g} m from it at an angle not known: its {r:g} m circle holds you at {inside:.0%} of "
+                        "the angles"))
+    return 1.0 - off, "; ".join(parts), 1.0 - best_off
+
+
+def _beast_you_join(kind: str, got: tuple, stats: dict) -> tuple[object, str]:
+    """`got` (a "you on your own `kind` Ground" value: (0.0, reason) or _box's) joined with you in a tamed beast's ground."""
+    tamed, tamed_how, best = beast_ground_you(stats, stats.get("_beast_grounds"), kind)
+    if tamed <= 0 and best <= 0:
+        return got
+    own = number(got[2]) if len(got) == 3 else 0.0
+    share = 1.0 - (1.0 - own) * (1.0 - tamed)
+    by = 1.0 - (1.0 - own) * (1.0 - best)
+    return _box(share, f"{got[1] + '; ' if got[1] else ''}in a tamed beast's {kind} Ground {tamed:.0%} of the fight "
+                       f"(with yours {share:.0%}, {shared(share)}): {tamed_how}; an ally's ground counting for \"while on "
+                       f"{kind} Ground\" UNVERIFIED (MEDIUM-LOW); rows: standing by the beast {by:.0%}, your own ground "
+                       f"alone {own:.0%}")
+
+
 def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float, list[str]]:
     """(BEAST3; R82-8 "R80-3's 0 for Beacons was wrong") The damage a second the tamed beasts' helper monsters deal the
     boss themselves, outside PoB and unscaled by your modifiers (the daemon's own: its level row's BaseResolvedValues,
@@ -11620,7 +11707,8 @@ def _shock_effect(lines: list[str], stats: dict) -> tuple[object, str]:
         return 0.0, ""
     value, how = shock_effect_box(sources, floor)
     if ground >= MIN_UPTIME:
-        how = f"{how}; your Shocked Ground {ground_how}" + (
+        whose = "your" if own_ground >= MIN_UPTIME else "no ground of yours; a tamed beast's"  # (MECH129)
+        how = f"{how}; {whose} Shocked Ground {ground_how}" + (
             f"; its Shock {ground_shock_magnitude(mag)[1]}" if own_ground >= MIN_UPTIME else "")
     return value, how
 
@@ -11659,6 +11747,14 @@ def ground_shock_magnitude(mag: dict | None) -> tuple[float, str]:
 
 
 def _on_shocked_ground(lines: list[str], stats: dict) -> tuple[object, str]:
+    """You on Shocked Ground: your own (_on_own_shocked_ground) or a tamed beast's (MECH129, beast_ground_you)."""
+    got = _on_own_shocked_ground(lines, stats)
+    if not any(ON_SHOCKED_GROUND.search(t) for t in lines):
+        return got
+    return _beast_you_join("Shocked", got, stats)
+
+
+def _on_own_shocked_ground(lines: list[str], stats: dict) -> tuple[object, str]:
     """You on your own Shocked Ground (Stormwalker: "Gain 15% of Damage as Extra Lightning Damage while on Shocked Ground"):
     the share of the grounds whose radius (SHOCKED_GROUND_RADII, else SHOCKED_GROUND_RADIUS) reaches where you stand. Your own ground counts for "on Shocked
     Ground" (the user, 11 Nov 2026: MEDIUM, not tested in game). Enemy-made ground isn't counted on a lone boss."""
@@ -11705,6 +11801,9 @@ def _on_own_ground(kind: str):
     def value(lines: list[str], stats: dict) -> tuple[object, str]:
         if not any(pattern.search(t) for t in lines):
             return 0.0, ""
+        return _beast_you_join(kind, own(stats), stats)  # (MECH129: a tamed beast's ground too)
+
+    def own(stats: dict) -> tuple[object, str]:
         share, how = stats.get(key) or (0.0, "")
         share = min(1.0, max(0.0, number(share)))
         if share < MIN_UPTIME:
@@ -15255,6 +15354,9 @@ class Conditions:
             stats["_sg_leap"] = self._leap_ground(stats)
         stats["_shocked_ground"] = shocked_ground(stats, texts)
         stats["_beast_ground"] = beast_ground_share(stats, getattr(self.build, "beast_grounds", None))  # (BEAST2)
+        stats["_beast_grounds"] = list(getattr(self.build, "beast_grounds", None) or [])  # (MECH129: beast_ground_you)
+        burn = beast_ground_share(stats, stats["_beast_grounds"], "Ignited")  # (MECH129: its Ignited Ground at the boss)
+        stats["_beast_ignite"] = (burn[0], burn[2]) if burn[0] > 0 else None
         chill = beast_ground_share(stats, getattr(self.build, "beast_grounds", None), "Chilled")  # (BEAST3: Frosted)
         stats["_beast_chill"] = (chill[0], chill[2]) if chill[0] > 0 else None
         creeping = self._creeping_chill(texts, stats) if CREEPING_CHILL in gem_types else None
@@ -15281,6 +15383,10 @@ class Conditions:
         ground_pieces: list = []  # (MECH80: each source, for ground_ignite once the other groups' Ignites are known)
         stats["_ignited_ground"] = ignited_ground(
             self._ignited_makers(lines, stats), texts, stats, self._ignited_charms(lines), ground_pieces)
+        for g in stats["_beast_grounds"]:  # (MECH129: a tamed beast's Ignited Ground Ignites the boss as yours does)
+            if g.get("type") == "Ignited" and (up := beast_ground_share(stats, [g], "Ignited")[0]) > 0:
+                ground_pieces.append((f"{g.get('beast')}'s {g.get('label')} (a tamed beast's)", up,
+                                      number(g.get("seconds")), None))
         if self.main_skill in ELEMENT_GAIN_VARS:  # (MECH78, MA-2 / MA-6 / MA-7: its element from the grounds in its path)
             orbs = self._orb_uptimes() if self.main_skill == EYE_OF_WINTER else None
             stats["_element_gain"] = element_gain_shares(self.main_skill, stats, texts, orbs)
@@ -15806,13 +15912,13 @@ class Conditions:
         self.build.ailment_others = dict(stats.get("_ailment_others") or {})
         self.build.ailment_ground = dict(stats.get("_ailment_ground") or {})  # (MECH75: Radiant Grief's aura)
         # (MECH76, for COV-A: "Enemies standing on Chilled Ground take ..."; (share, how), (0.0, "") without a source)
-        self.build.chilled_ground_up = stats.get("_chilled_ground") or (0.0, "")
+        self.build.chilled_ground_up = beast_ground_with(stats.get("_chilled_ground"), stats, "Chilled")  # (MECH129)
         self.build.heart_of_ice_up = stats.get("_heart_of_ice") or (0.0, "")  # (MECH105: Icestorm's improved bolts)
         # (MECH79, for COV-A: Desert's Scorn's "Enemies standing on Ignited Ground take 25% increased Cold Damage")
-        self.build.ignited_ground_up = stats.get("_ignited_ground") or (0.0, "")
+        self.build.ignited_ground_up = beast_ground_with(stats.get("_ignited_ground"), stats, "Ignited")  # (MECH129)
         # (MECH99, for MECHB52's Tornado via the manager 16:30: the boss's share of the fight in your Shocked Ground,
         # conditions.shocked_ground; (share, how), (0.0, "") without a source)
-        self.build.shocked_ground_up = stats.get("_shocked_ground") or (0.0, "")
+        self.build.shocked_ground_up = beast_ground_with(stats.get("_shocked_ground"), stats, "Shocked")  # (MECH129)
         # (BEAST2, Assumptions.beast_ground_taken) the boss's Shocked share and its Shock % without any tamed beast's ground
         plain = {**stats, "_beast_ground": None}
         self.build.beast_shock_base = (shock_share(plain), number(_shock_effect(texts, plain)[0]) or SHOCK_BASE_MAGNITUDE)
