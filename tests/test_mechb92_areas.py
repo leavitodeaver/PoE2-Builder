@@ -14,11 +14,11 @@ def test_the_leap_stomp_lands_at_the_boss():
 
 
 def test_the_storm_catches_its_band_share_anywhere():
-    assert models.boss_area_band(ARB, STORM) == 0.6
-    assert models.boss_area_band(ARB, STORM, "band0.4") == 0.4 and models.boss_area_band(ARB, STORM, "band0.8") == 0.8
-    assert models.boss_area_band(ARB, STORM, "bone0") == 0.6 and models.boss_area_band(ARB, SLAM) is None
+    assert models.boss_area_band(ARB, STORM) == 0.9  # (MECHB95, R84-5)
+    assert models.boss_area_band(ARB, STORM, "band0.8") == 0.8 and models.boss_area_band(ARB, STORM, "band1.0") == 1.0
+    assert models.boss_area_band(ARB, STORM, "bone0") == 0.9 and models.boss_area_band(ARB, SLAM) is None
     assert models.boss_area_band("Xesht, We That Are One", STORM) is None
-    assert models.boss_area_band_rows(ARB) == ("band0.4", "band0.8")
+    assert models.boss_area_band_rows(ARB) == ("band0.8", "band1.0")
     assert models.boss_area_band_rows("Xesht, We That Are One") == ()
     for key in models.BOSS_AREA_BAND_ROWS:
         assert key in models.MINION_CATCH_WORDS

@@ -37562,8 +37562,8 @@ MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0:
                       "pack3": "ranged minions all on you (a 3 m disc round you)",
                       MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)",
                       "bone0": "boss areas from a bone of the boss read at the boss (not at its reach)",
-                      "band0.4": "the Arbiter's Storm bands cover 0.4 of the arena (R83-7's lower row)",
-                      "band0.8": "the Arbiter's Storm bands cover 0.8 of the arena (R83-7's upper row)",
+                      "band0.8": "the Arbiter's Hallways blasts cover 0.8 of the arena (R84-5's lower row)",
+                      "band1.0": "the Arbiter's Hallways blasts cover the whole arena (R84-5's upper row)",
                       "areas_at_you": "every boss circle / ring centred at you (MECHB89's reading, no origins)"}
 MINION_STANDOFF = 30.0  # 3 m (10 a metre, as attackRange): your distance from the boss where none is set (LOW)
 MINION_CLUSTER_RADIUS = 1.5  # m: the spread of ranged minions round you (LOW: R80-9's "a cluster a few metres across")
@@ -37708,19 +37708,27 @@ def boss_area_centres(preset: str, ids: list[str], areas: dict, apart: float, ca
 # from clips, TMYtjqhk3nA 0.1, the manager's held note 2 Dec 01:29)
 # - Its leap-stomp ("Diving Slam ... a diving slam at the player", R43; R83-7's "P2 stomp bomb"): the impact is centred
 #   on the boss's body where it LANDS, the bone offset under ~1 m (LOW-MEDIUM): its circle sits at the boss, not at the
-#   bone's reach. The skill: GADemonClawBossOffscreenSlam (R43 ties the fly-off / sky slam to it; LOW-MEDIUM link). The
-#   hit's radius stays the data's 4.0 m (boss_skill_areas.json): R83-7's ~2.2 m is the fire ring LEFT at the spot after
-#   the burst (frames 14-15), not the burst, whose size the clip doesn't give.
-# - Its Storm (the guide's chapter "Storm"): diagonal bands of falling fire over the whole arena, not aimed at you, so
-#   whatever stands in a band is hit: a minion is caught at the band share wherever it stands (headline ~0.6, rows 0.4 /
-#   0.8; LOW, an eye estimate from 2 frames). The skill: GSDemonClawBossBulletHellDamageHigh, the Arbiter's one area over
+#   bone's reach. The skill: GADemonClawBossOffscreenSlam (R43 ties the fly-off / sky slam to it; LOW-MEDIUM link; R84-5
+#   leaned to GADemonClawBossMeleeSlamSeedsStabSeed's 3.2 m by the burst's ~3.1 m, but R84-6 found StabSeed plants its
+#   seed at the sword tip ~2.6 m out, so the burst centred under the boss stays the leap: LOW). The hit's radius stays
+#   the data's 4.0 m (boss_skill_areas.json). (MECHB95, RESEARCH84 R84-5) R83-7's ~2.2 m ring is a Flame Seed's SAFE
+#   circle (the player walks into it; the guides: "It explodes everywhere except inside the circle"), i.e. the inner
+#   circle of GSDemonClawBossFlameSeedDonutNuke, which boss_skill_areas.json already reads as a ring with a 2.8 m inner
+#   radius round the seed at you (boss_area_centres.json: impact_bone, at you): not a hit radius and not burning ground;
+#   no number here reads the 2.2 m.
+# - Its Storm (the guide's chapter "Storm"): arena-wide flame blasts, not aimed at you, so whatever stands in them is
+#   hit: a minion is caught at the share wherever it stands. (MECHB95, RESEARCH84 R84-5, replacing R83-7's ~0.6 band
+#   share from the visible streaks) it is the move the guides call "Hallways" (Timesaver: "arena-wide flame blasts with
+#   one small gap between them ... Look for the slightly bluish tint marking the safe gap"; PoE Vault the same; clip
+#   TMYtjqhk3nA 158-164 s: two blasts ~5 s apart, one ~3 m safe lane): everything but that one lane is hit, a minion
+#   ~0.9 (rows 0.8 / 1.0; LOW-MEDIUM); the player stands in the lane (not hit, as before). The skill: GSDemonClawBossBulletHellDamageHigh, the Arbiter's one area over
 #   the whole arena that isn't a ring (checked: every area row of the preset in boss_skill_areas.json; the others are
 #   circles of 1.5-5 m, cones, 0.9-1.5 m wide lines and the Flame Seed donut) (its 50 x 50 m rectangle; LOW link: R43 names "Bullet Hell" among its phase-1
 #   skills and no other row fits). Before, that rectangle read as from the boss: a ranged pack always inside (1.0), a
 #   melee minion round the boss half the time (0.5). Other bosses' rains / storms: UNVERIFIED, left as they were.
 BOSS_AREA_LANDING = {("Arbiter of Ash", "GADemonClawBossOffscreenSlam")}  # (centred at the boss: it lands there)
-BOSS_AREA_BANDS = {("Arbiter of Ash", "GSDemonClawBossBulletHellDamageHigh"): 0.6}  # (the band share of the arena)
-BOSS_AREA_BAND_ROWS = {"band0.4": 0.4, "band0.8": 0.8}  # (catch row key: the band share in its place)
+BOSS_AREA_BANDS = {("Arbiter of Ash", "GSDemonClawBossBulletHellDamageHigh"): 0.9}  # (the share of the arena hit)
+BOSS_AREA_BAND_ROWS = {"band0.8": 0.8, "band1.0": 1.0}  # (catch row key: the share in its place)
 
 
 def boss_area_band(preset: str, sid: str, catch=None) -> float | None:
