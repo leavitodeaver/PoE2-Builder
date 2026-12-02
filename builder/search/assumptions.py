@@ -8412,7 +8412,7 @@ class Assumptions:
         self.salvo_inputs(rates, main, pressed)  # (MECHB83: a pressed side Freezing Salvo's Seals and Ice Fragments)
         # (RAMP3, A45-40: the real fight's ready cooldowns and buffs cast in the boss's arrival gap, fight_ramp family 10)
         fight = fight_ramp.press_fight(build, rates, main, pressed)
-        asks = self.time_asks(next((r["name"] for r in rates if r["index"] == main), None))  # (TIME1: the ledger)
+        asks = self.time_asks(next((r["name"] for r in rates if r["index"] == main), None), main)  # (TIME1: the ledger)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight,
                                                                  asks)
@@ -8442,7 +8442,30 @@ class Assumptions:
                 "cast near it, or its duration, and is recast at once"))}
         return notes + self.consume_ignite(groups, rates) + self.cull_window()
 
-    def time_asks(self, main_name: str | None) -> "models.TimeAsks | None":
+    def main_free(self, index: int | None, name: str | None) -> str:
+        """(TIME2; the manager, 2 Dec 08:07: "by whether each main's damage needs the player's CASTS, read from the
+        skill's data, never a name list") Why the main's damage comes without the player's casts, "" when it needs them:
+        its activeSkills row (the main group's skill of that name, else the group's first) is triggered (a meta / item
+        trigger: PoB's Triggered type, by data), places totems (totemLimit > 0: they act on their own once placed; the
+        placement is upkeep time), or summons PERSISTENT minions that last until killed (summon.persistent, duration
+        0: companions, spectres, Reviving minions). A minion skill whose minions have a duration (Raging Spirits'
+        short-lived spirits, summoned as the player casts) and every spell / attack the player uses need the casts."""
+        if index is None:
+            return ""
+        rows = [r for r in self.build.call("activeSkills")["skills"] if r.get("group") == index and not r.get("disabled")]
+        row = next((r for r in rows if r.get("name") == name), rows[0] if rows else None)
+        if not row:
+            return ""
+        if row.get("triggered"):
+            return f"{row['name']} is triggered (by data), not cast"
+        if models.number(row.get("totemLimit")) > 0:
+            return f"{row['name']} places totems that act on their own"
+        summon = row.get("summon") or {}
+        if summon.get("persistent") and not models.number(summon.get("duration")):
+            return f"{row['name']}'s minions are persistent (they last until killed)"
+        return ""
+
+    def time_asks(self, main_name: str | None, main_index: int | None = None) -> "models.TimeAsks | None":
         """(TIME1, models.player_time_ledger) The player's time the main skill's installed time lines (self.mods: the
         set PoB holds now, whose product its useRates speeds carry) and the objective's busy already take; None with the
         ledger off."""
@@ -8453,7 +8476,8 @@ class Assumptions:
         return models.TimeAsks(models.time_cuts(self.mods, main_name), models.number(busy),
                                models.time_deducted(self.mods),  # (TIME2: the deductions' shares, ruling 3)
                                models.time_charged(self.mods),  # (TIME2: a minion main's presses, answer (1))
-                               models.time_gross(self.mods))  # (TIME2: what each pays a second)
+                               models.time_gross(self.mods),  # (TIME2: what each pays a second)
+                               self.main_free(main_index, main_name))  # (TIME2: a main that needs no casts)
 
     def main_time_only(self, main: int | None, rates: list[dict] | None) -> tuple[dict[str, float], list[dict]]:
         """(TIME1) press_scales and the ledger's row with no pressed side group: the main skill's own time lines added,
@@ -8463,9 +8487,10 @@ class Assumptions:
             return {}, []
         # (TIME2) the Command / Agony / Pact presses alone past what the lines and the busy leave: they give way by pay
         # (models.player_time_ledger), whatever the main's own lines (017227ba8f: 121.7% asked beside a minion main)
-        loose = self.time_asks(None)
-        over = loose is not None and (sum(s for _, s in loose.deducted + loose.charged)
-                                      > 1.0 - loose.objective + 1e-9)
+        loose = self.time_asks(None, main)
+        # (+ a main whose damage needs no casts while the objective's busy would cut it: it keeps its whole rate)
+        over = loose is not None and ((sum(s for _, s in loose.deducted + loose.charged) > 1.0 - loose.objective + 1e-9)
+                                      or (bool(loose.free) and loose.objective > 0))
         if rates is None or not any(r["index"] == main for r in rates):
             names = [g for g in self.build.call("groups")["groups"] if g["index"] == main]
             own = [n["name"] for n in ((names[0].get("gems") or []) if names else [])
@@ -8479,12 +8504,13 @@ class Assumptions:
                 return {}, []
             rates = self.build.call("useRates", indices=[main])["rates"]
         row = next((r for r in rates if r["index"] == main), None)
-        asks = self.time_asks(row["name"] if row else None)
+        asks = self.time_asks(row["name"] if row else None, main)
         # (a deducted press beside one time line moves the main too: PoB's product (1 - a)(1 - d) becomes 1 - a - d;
         # deductions alone, or with only the objective's busy, are a sum already: nothing to change, TIME2)
         if row is None or asks is None:
             return {}, []
-        over = sum(s for _, s in asks.deducted + asks.charged) > 1.0 - asks.lines - asks.objective + 1e-9
+        over = (sum(s for _, s in asks.deducted + asks.charged) > 1.0 - asks.lines - asks.objective + 1e-9
+                or (bool(asks.free) and asks.objective > 0))
         if not over and ((len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0) or not asks.cuts):
             return {}, []
         return models.player_time_ledger(rates, row, [], {}, [], asks)

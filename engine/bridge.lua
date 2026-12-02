@@ -6512,6 +6512,9 @@ function bridge.useRates(args)
 				-- (RAMP5, R77-2: a cooldown skill's stored uses, the real fight's OPENING STOCK; PoB's StoredUses =
 				-- storedUses + AdditionalCooldownUses, CalcOffence 1838-1841)
 				storedUses = type(output.StoredUses) == "number" and jsonNumber(output.StoredUses) or nil,
+				-- (TIME2; MECHB92's review: the player-time ledger orders by the FULL damage a use earns) PoB's CombinedDPS
+				-- with the group as main: hits + damage over time + Ignite / Bleed / Poison
+				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
 				-- (MECHB64, models.mana_cap_row) its Mana a second used nonstop, PoB's ManaPerSecondCost (a channel's

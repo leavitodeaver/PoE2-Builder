@@ -215,7 +215,7 @@ def test_a_minion_mains_commands_take_the_players_time_from_the_presses():
     assert abs(scales["Side"] - 0.7 / 0.8) < 1e-9 and shares["charged"] == {"Eternal Hunt's Command": 0.3}
     assert abs(_total(shares) + 0.3 - 1.0) < 1e-9
     # (the manager: "the main loses nothing (the minions act on their own)": not scaled by the ledger)
-    assert "Main" not in scales and models.MAIN_SHARE not in scales and models.MAIN_TIME not in scales
+    assert scales["Main"] == 1.0 and scales[models.MAIN_SHARE] == 1.0 and scales[models.MAIN_TIME] == 1.0
     assert "Eternal Hunt's Command 30%" in next(n for n in notes if n.get("shares"))["play"]
 
 
@@ -247,7 +247,7 @@ def test_presses_past_the_fight_give_way_by_what_they_pay():
                            {"the djinn Commands": 120000.0, "the Sniper's Gas Arrow Command": 6000.0})
     rows[0]["totalDPS"] = 1e9  # (a minion main's own DPS doesn't buy the player's time)
     scales, notes = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
-    assert "Main" not in scales
+    assert scales["Main"] == 1.0
     assert scales[models.TIME_FIT + "the djinn Commands"] == 1.0
     assert abs(scales[models.TIME_FIT + "the Sniper's Gas Arrow Command"] - 0.4 / 0.6) < 1e-9
     shares = _ledger(notes)
@@ -267,3 +267,27 @@ def test_a_command_that_pays_less_than_the_main_skill_gives_way_to_it():
     # room 20% after the line and the busy; the main pays 10,000 / 0.5 a second, the Command 1,000: the main takes it
     assert scales[models.TIME_FIT + "Eternal Hunt's Command"] == 0.0 and abs(_ledger(notes)["main"] - 0.2) < 1e-9
     assert abs(scales["Main"] - (0.2 / 0.5 + 0.3)) < 1e-9  # (no add-back: the Command keeps none of its time)
+
+
+def test_a_main_that_needs_no_casts_keeps_its_whole_rate():
+    # (the manager 08:07; MECHB92 (1)) a totem / triggered / persistent-minion main beside a side press asking 80% and
+    # 30% of kept-up casts: the press gets the 70% the busy leaves, the main keeps x1 net (Objective.dps subtracts the
+    # busy: the scale carries it back)
+    rows = [{"index": 1, "name": "Main", "speed": 1.0, "castRate": 1.0, "totalDPS": 1e6},
+            {"index": 2, "name": "Side", "speed": 0.8, "castRate": 1.0, "totalDPS": 500.0}]
+    asks = models.TimeAsks([], 0.3, free="Main places totems that act on their own")
+    scales, notes = models.press_model(rows, 1, {2}, choices={"Side": 0.8}, asks=asks)
+    assert abs(scales["Side"] - 0.7 / 0.8) < 1e-9
+    assert abs(scales["Main"] - 0.3 - 1.0) < 1e-9 and scales[models.MAIN_TIME] == 1.0
+    note = next(n for n in notes if n.get("shares"))
+    assert note["value"] == "Main its whole rate" and "places totems" in note["basis"]
+
+
+def test_the_ledger_orders_by_the_full_damage():
+    # (MECHB92 (2)) a press whose damage is mostly Ignite (TotalDPS 100, CombinedDPS 50,000) out-pays a main of 10,000
+    rows = [{"index": 1, "name": "Main", "speed": 1.0, "castRate": 1.0, "totalDPS": 10000.0, "combinedDPS": 10000.0},
+            {"index": 2, "name": "Side", "speed": 0.5, "castRate": 1.0, "totalDPS": 100.0, "combinedDPS": 50000.0}]
+    asks = models.TimeAsks([("a", 0.8)], 0.0)
+    scales, notes = models.press_model(rows, 1, {2}, choices={"Side": 0.5}, asks=asks)
+    assert abs(scales["Side"] - 0.2 / 0.5) < 1e-9 and _ledger(notes)["main"] == 0.0
+    assert models.full_dps({"totalDPS": 7.0}) == 7.0 and models.full_dps(None) == 0.0
