@@ -85,8 +85,11 @@ def test_chilled_ground_under_the_boss_from_its_freezes(monkeypatch):
     from builder.search import conditions
 
     monkeypatch.setattr(models, "buildup_rate", lambda stats, ailment: 0.05 if ailment == "Freeze" else 0.0)
-    share, how = conditions.chilled_ground({}, [], {"Frost Nexus"})
+    # (MECH128 / m6: Frost Nexus lays its patch on its OWN skills' Freezes: the main skill here fills the whole bar)
+    share, how = conditions.chilled_ground({"Speed": 1.0, "HitChance": 100.0, "FreezeBuildupAvg": 10.0}, [],
+                                           {"Frost Nexus"})
     assert share == pytest.approx(0.05 * 8.0) and "Frost Nexus" in how
+    assert conditions.chilled_ground({}, [], {"Frost Nexus"}) == (0.0, "")  # (its skill builds no Freeze: no patch)
     share, _ = conditions.chilled_ground({}, ["On Freezing Enemies create Chilled Ground",
                                               "15% chance to create Chilled Ground when you Freeze an Enemy"], set())
     assert share == pytest.approx(1 - (1 - 0.05 * 6.0) * (1 - 0.05 * 3.0 * 0.15))

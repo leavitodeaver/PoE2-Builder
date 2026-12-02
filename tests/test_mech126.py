@@ -51,7 +51,9 @@ def test_each_ground_walks_out_at_its_own_radius(monkeypatch):
     seen.clear()
     monkeypatch.setattr(models, "buildup_rate", lambda stats, kind: 0.1)
     monkeypatch.setattr(models, "immobilise_duration", lambda stats, kind: 1.0)
-    share, how = c.chilled_ground({}, ["On Freezing Enemies create Chilled Ground"], {c.FROST_NEXUS})
+    # (MECH128: Frost Nexus makes its patch on its own skill's Freezes: the main skill here fills the whole bar)
+    share, how = c.chilled_ground({"Speed": 1.0, "HitChance": 100.0, "FreezeBuildupAvg": 10.0}, ["On Freezing Enemies create Chilled Ground"],
+                                  {c.FROST_NEXUS})
     assert sorted(seen) == [c.CHILLED_GROUND_RADIUS, 3.0] and "3 m" in how and share > 0
 
 

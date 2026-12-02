@@ -8551,6 +8551,10 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
         for ailment, v in each.items():
             if v > 0:
                 out[ailment] = out.get(ailment, 0.0) + hits * v
+        if each.get("Freeze", 0.0) > 0:  # (MECH128: each socket group's Freeze fill, for frost_nexus_share)
+            group = index[0] if isinstance(index, tuple) else index
+            by = out.setdefault(FREEZE_BY_GROUP, {})
+            by[group] = by.get(group, 0.0) + hits * each["Freeze"]
         parts.append(f"{name} {hits:.2f} hits/s at {why}" + (f" ({row.get('hitsPerUseHow')})" if row.get("hitsPerUseHow")
                                                              else "") + " x " + ", ".join(
             f"{a} {v:.2%}" for a, v in each.items() if v > 0) + " of the bar a hit")
@@ -10132,6 +10136,41 @@ FROST_NEXUS_SECONDS = 8.0  # (chilling_ice_create_chilled_ground_on_freeze_base_
 # (CHILLED_GROUND_RADIUS): the boss walked out of the patch too soon after its Freeze (an UNDERCOUNT). Area modifiers not
 # read (UNVERIFIED, as the other grounds).
 FROST_NEXUS_RADIUS = 3.0
+# (MECH128; MECH127's 0986 / 0987 finding: 6a2df5be's Frost Nexus sits in a side group, so its Chilled Ground read 0, an
+# UNDERCOUNT; and a main Frost Nexus took EVERY Freeze of the boss, the other groups' hits' included, an OVERCOUNT) The
+# gem's own words (gem_stat_descriptions, game 26650308): chilling_ice_create_chilled_ground_on_freeze_base_duration_ms
+# "Supported Skills create Chilled Ground for {0} seconds when they Freeze an Enemy": a patch on each Freeze a SUPPORTED
+# skill's hit causes. The boss has one Freeze bar every hit fills (MECH87), so the Freezes are the build's (buildup_rate
+# with the other groups' buildup) and the supported skills' share of them is their share of the bar's fill (the Freezing
+# hit taken to come from each skill by the buildup it adds, MEDIUM: GEM54's reading for Bhatair's Vengeance, the same
+# words): the main skill's (PoB's FreezeBuildupAvg x its hits at its fight share) if its group holds the support, plus
+# each side group holding it (buildup_others' per-group Freeze fill, FREEZE_BY_GROUP). Caveats checked: what makes a
+# supported Freeze: the supported skill's hits' buildup (main and side rows, triggered ones at their trigger rate), the
+# boss's threshold, its x6 window, Freeze duration, a boss immune to Freeze (0 fill), Thorns' and Repulsion's waves'
+# buildup (in the total, never the support's: Thorns isn't the supported skill; a supported Repulsion's wave: a GAP,
+# small); a Primed-Freeze skill carrying it (Arctic Howl / Wave of Frost / Shattering Concoction: its Primed Freezes are
+# all its own, GEM56's bhatair_primed_share; not read here: a GAP, an UNDERCOUNT for that rare pairing, labelled).
+FREEZE_BY_GROUP = "freeze_groups"  # (buildup_others' {socket group: Freeze bars a second}, MECH128)
+
+
+def frost_nexus_share(stats: dict, main_has: bool, side_groups) -> tuple[float, str]:
+    """(MECH128) (the share of the boss's Freezes that Frost Nexus-supported skills cause, how): FREEZE_BY_GROUP's note."""
+    main_stats = models.at_main_share(stats)
+    main_fill = models.hits_per_second(main_stats) * number(main_stats.get("FreezeBuildupAvg")) / 100
+    others = stats.get("_buildup_others") or {}
+    by_group = others.get(FREEZE_BY_GROUP) or {}
+    side = {g: number(by_group.get(g)) for g in side_groups}
+    total = main_fill + models.thorns_fill(stats, "Freeze") + models.others_fill(stats, "Freeze")
+    supported = (main_fill if main_has else 0.0) + sum(side.values())
+    if total <= 0 or supported <= 0:
+        return 0.0, ""
+    parts = ([f"the main skill's {main_fill:.3g}"] if main_has else []) + [
+        f"group {g}'s {v:.3g}" for g, v in side.items() if v > 0]
+    unread = [str(g) for g, v in side.items() if v <= 0]
+    share = min(1.0, supported / total)
+    return share, (f"{share:.0%} of the boss's Freezes, its supported skills' part of the bar ({' + '.join(parts)} of "
+                   f"{total:.3g} bars/s: the Freezing hit taken to come from each skill by its share, MEDIUM)"
+                   + (f"; group {', '.join(unread)} with it adds no Freeze buildup read" if unread else ""))
 CHILLED_ON_FREEZE = re.compile(r"^On Freezing Enemies create Chilled Ground$", re.I)
 CHILLED_CHANCE_ON_FREEZE = re.compile(r"^(\d+)% chance to create Chilled Ground when you Freeze an Enemy$", re.I)
 CHILLED_CHANCE_SECONDS = 3.0  # (the stat id: "_for_3_seconds")
@@ -10198,9 +10237,11 @@ def creeping_chill_reach(metres: float, seconds: float = CHILLED_GROUND_SECONDS)
 
 
 def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
-                   creeping: list[tuple[str, float, str]] | None = None) -> tuple[float, str]:
+                   creeping: list[tuple[str, float, str]] | None = None,
+                   nexus_groups: tuple = ()) -> tuple[float, str]:
     """(share of the fight the boss stands on your Chilled Ground, how); see the note above. (0.0, "") with no source.
-    `creeping` (MECH93): [(crystal skill, Creeping Chill triggers a second, how)] (Conditions._creeping_chill)."""
+    `creeping` (MECH93): [(crystal skill, Creeping Chill triggers a second, how)] (Conditions._creeping_chill).
+    `nexus_groups` (MECH128): the socket groups other than the main one that hold an enabled Frost Nexus."""
     creeping_parts, creeping_off = [], 1.0
     still_off, fixed_off, walks = 1.0, 1.0, []  # (MECH114: the rows, the boss standing still / every move its mean)
     for name, rate, how in creeping or []:
@@ -10227,9 +10268,11 @@ def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
         creeping_parts.append("not counted: the ground's Chill magnitude (the crystal's Life against the boss's "
                               "threshold) and a ground per crystal of a wall (one per use taken: LOW)")
     sources = []
-    if FROST_NEXUS in main_gems:  # (MECH126: its patch's own radius, FROST_NEXUS_RADIUS)
-        sources.append((1.0, FROST_NEXUS_SECONDS, f"{FROST_NEXUS} on the main skill ({FROST_NEXUS_SECONDS:g} s a Freeze, "
-                        f"{FROST_NEXUS_RADIUS:g} m)", FROST_NEXUS_RADIUS))
+    if FROST_NEXUS in main_gems or nexus_groups:  # (MECH126: its patch's own radius; MECH128: its skills' Freezes only)
+        share, share_how = frost_nexus_share(stats, FROST_NEXUS in main_gems, nexus_groups)
+        if share > 0:
+            sources.append((share, FROST_NEXUS_SECONDS, f"{FROST_NEXUS} ({FROST_NEXUS_SECONDS:g} s, {FROST_NEXUS_RADIUS:g} m) "
+                            f"on {share_how}", FROST_NEXUS_RADIUS))
     for text in texts:
         if CHILLED_ON_FREEZE.match(text.strip()):
             sources.append((1.0, CHILLED_GROUND_SECONDS, f"'{text.strip()}' ({CHILLED_GROUND_SECONDS:g} s by default)"))
@@ -15215,8 +15258,11 @@ class Conditions:
         chill = beast_ground_share(stats, getattr(self.build, "beast_grounds", None), "Chilled")  # (BEAST3: Frosted)
         stats["_beast_chill"] = (chill[0], chill[2]) if chill[0] > 0 else None
         creeping = self._creeping_chill(texts, stats) if CREEPING_CHILL in gem_types else None
+        nexus = tuple(g["index"] for g in self.build.groups() if g.get("enabled", True)  # (MECH128)
+                      and g["index"] != (group or {}).get("index")
+                      and any(n["name"] == FROST_NEXUS and n.get("enabled", True) for n in g.get("gems") or []))
         stats["_chilled_ground"] = chilled_ground(  # (MECH76, for COV-A's Desert's Scorn; MECH93: Creeping Chill)
-            stats, texts, main_gems, creeping)
+            stats, texts, main_gems, creeping, nexus)
         if creeping:  # (MECH94, R36-4: only a ground past the 30% Chill floor Chills the boss)
             magnitudes = self._creeping_chill_magnitude([c[0] for c in creeping], stats)
             strong = [c for c in creeping if magnitudes[c[0]][0] is None or magnitudes[c[0]][0] >= CHILL_FLOOR]
