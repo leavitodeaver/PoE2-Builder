@@ -2108,6 +2108,38 @@ def copy_row(rows: dict | None, key) -> dict:
     return (models.copy_get(rows, *key) if isinstance(key, tuple) else (rows or {}).get(key)) or {}
 
 
+def copy_full_dps(entries: list[dict], copies: list[models.Skill], rows: dict | None, full: set | None
+                  ) -> dict[tuple, float]:
+    """(MECHB94, 9ffb1731's gap) {(skill, group): that copy's share of PoB's Full DPS}. PoB's SkillDPS entries carry the
+    skill NAME only, which every Tamed Companion / Spectre copy of a gem shares (CalcDefence.lua 205-216), so a name's
+    total is split over its copies: only copies whose group counts in Full DPS (`full`: the enabled groups ticked; None:
+    every copy), each weighted by its own minion's hit rate as PoB scores it with the group as main (Assumptions.minion_rows'
+    row: minion AverageHit x Speed x HitChance), times its count. A name with one counted copy keeps the whole total (as
+    before). No hit read for any copy: split by count (a labelled weighting, MEDIUM-LOW: its damage over time not read)."""
+    totals: dict[str, float] = {}
+    for e in entries or []:
+        totals[e.get("name")] = totals.get(e.get("name"), 0.0) + models.number(e.get("dps")) * (e.get("count") or 1)
+    out: dict[tuple, float] = {}
+    for name, total in totals.items():
+        mine = list(dict.fromkeys((c.name, c.group) for c in copies if c.name == name))
+        if not mine:
+            continue
+        counted = [k for k in mine if full is None or k[1] in full] or mine
+        limit = {k: sum(models.number(c.summon.get("limit")) for c in copies if (c.name, c.group) == k) or 1.0
+                 for k in counted}
+        weight = {}
+        for k in counted:
+            m = copy_row(rows, k).get("minion") or {}
+            weight[k] = (models.number(m.get("AverageHit")) * models.number(m.get("Speed"))
+                         * (models.number(m.get("HitChance")) or 100.0) / 100.0 * limit[k])
+        if sum(weight.values()) <= 0:
+            weight = limit
+        whole = sum(weight.values())
+        for k in mine:
+            out[k] = total * weight.get(k, 0.0) / whole if whole > 0 else 0.0
+    return out
+
+
 def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = None) -> dict[str, float]:
     """{Reviving minion skill: its minion's maximum Life} when a skill in the build has Minion Pact (models.pact_uses_per_kill;
     PoB calculates a minion's Life only as the main skill, so the bridge's useRates sets each minion group as main).
@@ -11974,9 +12006,13 @@ class Assumptions:
                             and not number((x.get("summon") or {}).get("duration")) and not x.get("disabled")]
                 regens = getattr(self.build, "minion_regens", None) or {}  # (MECHB82: regeneration between casts)
                 # (MECHB94) each copy's own Life and regeneration ((skill, group) keys, models.copy_get)
+                # (MECHB94) each copy's own share of PoB's Full DPS (copy_full_dps: entries carry the shared NAME only;
+                # before, every same-named copy took the name's whole total)
+                copy_dps = copy_full_dps(entries, reviving, (getattr(self, "minion_cache", None) or (None, {}))[1],
+                                         {g["index"] for g in self.build.groups() if g.get("enabled") and g.get("fullDPS")}
+                                         if hasattr(self.build, "groups") else None)
                 minions = [(r.name, number(models.copy_get(lives, r.name, r.group)), number(r.summon.get("limit")),
-                            models.revive_seconds([r])[0],
-                            sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == r.name),
+                            models.revive_seconds([r])[0], copy_dps.get((r.name, r.group), 0.0),
                             number(models.copy_get(regens, r.name, r.group)))
                            for r in reviving if number(models.copy_get(lives, r.name, r.group)) > 0]
                 added, pact_mods, pact_notes = models.pact_press_model(

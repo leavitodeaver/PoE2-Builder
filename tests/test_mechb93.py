@@ -122,3 +122,35 @@ def test_same_named_minion_copies_each_read_their_own_life_and_stance():
     one, how = M.pact_uses_per_kill(copies, 100.0, {"Life": 3000.0, "Speed": 1.0,
                                                     "_minion_lives": {(name, 3): 40000.0, (name, 4): 2000.0}})
     assert one == 1 and "group 4" in how
+
+
+def test_side_minion_rows_read_a_per_copy_alive_share_and_a_plain_name_one():
+    """(MECHB94, 9ffb1731's gap 1; conditions.side_minion_rows on loan from MECH-A) an alive table keyed (skill, group)
+    is read for each copy; a plain-name table (today's pooled share) reads as before."""
+    from builder.search import conditions, models as M
+    name = "Companion: Crag Leaper"
+    rates = [{"index": g, "active": 1, "name": name, "minion": {"HitChance": 100.0, "Speed": 1.0}} for g in (3, 4)]
+    skills = {(g, 1): M.Skill(name, g, summon={"persistent": True, "limit": 1, "duration": 0}) for g in (3, 4)}
+    rows = conditions.side_minion_rows(rates, skills, main_index=1, alive={(name, 3): 0.5, (name, 4): 1.0})[0]
+    assert rows[(3, "minions")]["speed"] == pytest.approx(0.5) and rows[(4, "minions")]["speed"] == pytest.approx(1.0)
+    rows = conditions.side_minion_rows(rates, skills, main_index=1, alive={name: 0.25})[0]
+    assert rows[(3, "minions")]["speed"] == pytest.approx(0.25) and rows[(4, "minions")]["speed"] == pytest.approx(0.25)
+
+
+def test_a_granted_pacts_full_dps_is_split_over_same_named_copies_by_their_own_hits():
+    """(MECHB94, 9ffb1731's gap 2) PoB's SkillDPS entries carry the shared NAME only: the name's Full DPS is split over
+    its copies counted in Full DPS, each by its own minion's hits (AverageHit x Speed x HitChance x count); a copy whose
+    group isn't in Full DPS gets 0; one counted copy keeps the whole total; no hits read: by count."""
+    from builder.search import models as M
+    from builder.search.assumptions import copy_full_dps
+    name = "Companion: Crag Leaper"
+    copies = [M.Skill(name, g, summon={"persistent": True, "limit": 1, "duration": 0}) for g in (3, 4, 5)]
+    rows = {(name, 3): {"minion": {"AverageHit": 100.0, "Speed": 1.0, "HitChance": 100.0}},
+            (name, 4): {"minion": {"AverageHit": 300.0, "Speed": 1.0, "HitChance": 100.0}},
+            (name, 5): {"minion": {"AverageHit": 999.0, "Speed": 1.0, "HitChance": 100.0}}}
+    entries = [{"name": name, "dps": 400.0, "count": 1}, {"name": "Spark", "dps": 10.0}]
+    out = copy_full_dps(entries, copies, rows, {3, 4})
+    assert out[(name, 3)] == pytest.approx(100.0) and out[(name, 4)] == pytest.approx(300.0) and out[(name, 5)] == 0.0
+    assert copy_full_dps(entries, copies[:1], rows, {3}) == {(name, 3): pytest.approx(400.0)}  # (one copy: as before)
+    by_count = copy_full_dps(entries, copies, {}, None)
+    assert all(v == pytest.approx(400.0 / 3) for v in by_count.values())

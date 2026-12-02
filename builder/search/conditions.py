@@ -8742,7 +8742,9 @@ def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[
                          "minions" if uses > 0 else "no uses (no cooldown, trigger or press chosen): 0 minions")
         else:
             count, count_how, _ = models.minion_alive_count(skill)
-            share = number((alive or {}).get(name, 1.0))
+            # (MECHB94, on loan from MECH-A) by copy where the alive table is ((skill, group) keys, models.copy_get), else
+            # by the shared name as before (today's minion_alive_model gives one pooled share to every name)
+            share = number(models.copy_get(alive, name, index, 1.0))
             if 0 <= share < 1.0:  # (MECHB89: the Reviving minions the boss or the build kills are dead part of the fight)
                 count, count_how = count * share, (f"{count_how} x {share:.0%} alive (models.minion_alive_model: the boss "
                                                    "or the build kills them)")
