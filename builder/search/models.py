@@ -24620,6 +24620,16 @@ class TimeAsks:
         return math.prod(max(1.0 - share, 0.0) for _, share in self.cuts)
 
 
+# (TIME3, POE2T10485 on 57056586: c9b6284982's Raging Spirits read 0 a second, its useRates row being the PLAYER's output)
+# A minion main's damage is its minions' (PoB's Full DPS entry from env.minion's output), and the main skill's own time
+# lines ("1% more Attack and Cast Speed" on it) never reach it: PoB hands a minion only the skill's MinionModifier mods
+# (checked: PoB src/Modules/CalcPerform.lua addMinionModifiers 1161-1166 and its four callers 1880 / 3149 / 3403 / 3410,
+# each passing only MinionModifier mods; the time lines are plain Line / Raw mods on the skill, models.time_cuts;
+# UNVERIFIED that no other PoB path, e.g. a minion count set from the player's cast rate, carries them into the entry). So for such a main the ledger reads its pay from that entry
+# (Assumptions.minion_main_row puts it on the row as MINION_DPS) and its scale over a product of 1, not PoB's product.
+MINION_DPS = "minionDPS"
+
+
 def full_dps(rate: dict | None) -> float:
     """(TIME2; MECHB92's review, the manager 2 Dec 08:07: "ORDER BY THE FULL DAMAGE (hits + Ignite / Poison / Bleed +
     the models' own adds)") A useRates row's damage for the ledger's pay: PoB's CombinedDPS (hits + damage over time +
@@ -24672,6 +24682,10 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     """(TIME1, the ledger's note above) press_model's scales and notes with the presses and the main skill held to the
     time the main skill's lines and the objective leave. `spent` [{rate, ratio, time, weight}], each pressed group."""
     lines, product, objective = asks.lines, asks.product, max(asks.objective, 0.0)
+    minion_dps = max(number((main_rate or {}).get(MINION_DPS)), 0.0)  # (TIME3: MINION_DPS's note)
+    minion_main = bool(main_rate) and full_dps(main_rate) <= 0 < minion_dps
+    if minion_main:
+        product = 1.0  # (PoB applies none of its lines to its minions' damage: the ledger's sum alone cuts it)
     room = max(0.0, 1.0 - lines - objective)
     # a pressed group with no damage of its own in Full DPS (no useRates totalDPS: Tornado beside 2b75e's Ice Nova) is
     # pressed for an effect counted elsewhere at its rate: paid first, as the main skill's buff casts are (by damage it
@@ -24701,7 +24715,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     # reading, where it was made, decides; the charged-markers reading only stands in where no data was read)
     free_main = (bool(asks.free) if asks.free is not None
                  else bool(asks.charged) and not asks.deducted)
-    main_pay = full_dps(main_rate) / product if main_rate and product > 1e-9 else 0.0
+    main_pay = (full_dps(main_rate) or minion_dps) / product if main_rate and product > 1e-9 else 0.0
     for g in damage:
         g["pay"] = ((g["ratio"] * g.get("full", g["weight"]) + g["add"]) / g["time"] if g["time"] > 0
                     else math.inf)
@@ -24786,7 +24800,9 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         "value": f"{who} {'its whole rate' if free_main and not triggered_main else f'{main_share:.1%}'}",
         "basis": (f"one budget for the fight: {who}'s own time lines {lines:.1%} ("
                   + ("; ".join(f"{what} {share:.1%}" for what, share in asks.cuts) or "none")
-                  + f"; PoB multiplies them to x{product:.3f}, the ledger adds them), the search's other presses, Glory "
+                  + (f"; PoB applies none of them to its minions' damage, the ledger charges them" if minion_main
+                     else f"; PoB multiplies them to x{product:.3f}, the ledger adds them")
+                  + "), the search's other presses, Glory "
                   f"and kept-up skills {objective:.1%}"
                   + (", the presses whose time their own added DPS already pays (" + "; ".join(
                       f"{what} {granted[what]:.1%}" for what, _ in asks.deducted) + ")"

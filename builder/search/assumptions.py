@@ -8464,6 +8464,7 @@ class Assumptions:
         self.salvo_inputs(rates, main, pressed)  # (MECHB83: a pressed side Freezing Salvo's Seals and Ice Fragments)
         # (RAMP3, A45-40: the real fight's ready cooldowns and buffs cast in the boss's arrival gap, fight_ramp family 10)
         fight = fight_ramp.press_fight(build, rates, main, pressed)
+        self.minion_main_row(rates, main)  # (TIME3: a minion main's pay from its minions' damage)
         asks = self.time_asks(next((r["name"] for r in rates if r["index"] == main), None), main)  # (TIME1: the ledger)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight,
@@ -8563,20 +8564,42 @@ class Assumptions:
                 if models.time_cuts(self.mods, name):
                     asks = self.time_asks(name)
                     break
-            if not over and (asks is None or (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0)):
+            # (TIME3: a minion main's single line isn't in PoB's numbers for its minions: the ledger must charge it)
+            minion_named = asks is not None and asks.cuts and "Minion" in set(skill_types_of(self.build.ctx, name))
+            if not over and not minion_named and (
+                    asks is None or (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0)):
                 return {}, []
             rates = self.build.call("useRates", indices=[main])["rates"]
         row = next((r for r in rates if r["index"] == main), None)
         asks = self.time_asks(row["name"] if row else None, main)
+        minion = self.minion_main_row(rates, main)  # (TIME3: PoB applied none of its lines to its minions)
         # (a deducted press beside one time line moves the main too: PoB's product (1 - a)(1 - d) becomes 1 - a - d;
         # deductions alone, or with only the objective's busy, are a sum already: nothing to change, TIME2)
         if row is None or asks is None:
             return {}, []
         over = (sum(s for _, s in asks.deducted + asks.charged) > 1.0 - asks.lines - asks.objective + 1e-9
                 or (bool(asks.free) and asks.objective > 0))
-        if not over and ((len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0) or not asks.cuts):
+        if not over and not (minion and asks.cuts and not asks.free) and (
+                (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0) or not asks.cuts):
             return {}, []
         return models.player_time_ledger(rates, row, [], {}, [], asks)
+
+    def minion_main_row(self, rates: list[dict] | None, main: int | None) -> bool:
+        """(TIME3, models.MINION_DPS's note) Put a minion main's damage on its useRates row (MINION_DPS: its PoB Full
+        DPS entries of that name, count included) where the row has none of its own (the row is the player's output)
+        and its skill types hold Minion (by data, SEARCH40's skill_types). True when it did."""
+        row = next((r for r in rates or [] if r.get("index") == main), None)
+        if row is None or models.full_dps(row) > 0:
+            return False
+        if "Minion" not in set(skill_types_of(self.build.ctx, str(row.get("name")))):
+            return False
+        entries = (self.build.call("stats", fields=["SkillDPS"]) or {}).get("SkillDPS") or []
+        dps = sum(models.number(e.get("dps")) * (e.get("count") or 1) for e in entries
+                  if models.named(e.get("name"), {str(row.get("name"))}))
+        if dps <= 0:
+            return False
+        row[models.MINION_DPS] = dps
+        return True
 
     def cull_window(self) -> list[dict]:
         """MECH57: PoB's Full Culling DPS rescaled to the time a Cull saves when hits come one at a time

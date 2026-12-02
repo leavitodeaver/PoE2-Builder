@@ -389,3 +389,17 @@ def test_a_charged_press_with_an_unpriced_effect_keeps_its_time_within_the_fight
                            effects=models.time_effects(mods), free="")
     scales, _ = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
     assert scales[models.TIME_FIT + "the djinn Commands"] == 1.0
+
+
+def test_a_casting_minion_main_pays_by_its_minions_damage_and_isnt_divided_by_pobs_product():
+    # (TIME3, POE2T10485) Raging Spirits: its useRates row is the player's (0 DPS); its minions deal 2e6 (MINION_DPS).
+    # PoB applies none of its lines to the minions, so its scale is the ledger's share itself (no / P), and its pay
+    # 2e6 a second outbids a Command paying 100,000 a second, which gives way
+    rows = [{"index": 1, "name": "Raging Spirits", "speed": 1.0, "castRate": 1.0, "totalDPS": 0.0,
+             "combinedDPS": 0.0, models.MINION_DPS: 2e6}]
+    asks = models.TimeAsks([("Marks", 0.126)], 0.0, [], [("the Sniper's Gas Arrow Command", 0.25)],
+                           {"the Sniper's Gas Arrow Command": 25000.0}, free="")
+    scales, notes = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
+    assert scales[models.TIME_FIT + "the Sniper's Gas Arrow Command"] == 0.0
+    assert abs(scales["Raging Spirits"] - 0.874) < 1e-9 and abs(scales[models.MAIN_SHARE] - 0.874) < 1e-9
+    assert "PoB applies none of them to its minions' damage" in next(n for n in notes if n.get("shares"))["basis"]
