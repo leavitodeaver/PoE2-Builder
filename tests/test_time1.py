@@ -178,3 +178,24 @@ def test_the_command_models_hand_their_share_only_when_they_take_it():
     dps, _, mods, _ = models.inevitable_agony_model(10000.0, 1000.0)
     assert dps > 0 and len(models.time_deducted(mods)) == 1
     assert models.time_deducted(models.inevitable_agony_model(10000.0, 0.0)[2]) == []
+
+
+def test_the_play_guide_shows_the_ledger_and_the_bypass_choice():
+    from types import SimpleNamespace
+    from builder.search import play_guide
+
+    note = {"label": play_guide.PLAYER_TIME_LABEL, "play": "Your time: Main 40%, Side 30%", "shares": {"main": 0.4},
+            "confidence": "MEDIUM"}
+    search = SimpleNamespace(assumptions=SimpleNamespace(active=[note]),
+                             build=SimpleNamespace(bypass_inc={"Arctic Howl": 0.0, "Ferocious Roar": 1.5}),
+                             bypass_rows={"cut": 0.75, "trials": {0.0: {"score": -1, "dps": 353.3},
+                                                                  0.75: {"score": 0, "dps": 13350.8},
+                                                                  1.0: {"score": -0.5, "dps": 25621.9}}})
+    rows = play_guide.time_rows(search, 13110.0)
+    ledger, bypass = rows
+    assert ledger["var"] == "time:ledger" and "Main 40%" in ledger["play"] and ledger["change"] == 0.0
+    assert bypass["var"] == "time:bypass" and "Arctic Howl, Ferocious Roar" in bypass["label"]
+    assert "use 25% of the extra casts" in bypass["play"] and "13,351 DPS" in bypass["play"]
+    assert bypass["dps_with"] == 353.3 and bypass["dps_without"] == 25621.9
+    assert play_guide.time_rows(SimpleNamespace(assumptions=SimpleNamespace(active=[]), build=SimpleNamespace()),
+                                1.0) == []

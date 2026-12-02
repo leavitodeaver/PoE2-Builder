@@ -207,6 +207,7 @@ def guide(search: Any) -> list[dict]:
     rows += kept_flask_rows(search, headline)
     rows += curse_zone_rows(search, headline)
     rows += bank_rows(search, headline)
+    rows += time_rows(search, headline)
     after, base = build.objective.dps(build.stats), headline
     if abs(after - base) > 1e-6 * base:  # the switches must leave the build as it was; say so if they didn't
         rows.append({"var": "", "label": "(restore check)", "kind": BUILD, "counted": False, "play": "",
@@ -637,6 +638,43 @@ def bank_rows(search: Any, headline: float) -> list[dict]:
 
 
 __all__ = ["guide", "kind", "KINDS", "OFF_OPTIONS", "PLAYER", "BUILD", "FIGHT"]
+
+
+PLAYER_TIME_LABEL = "The player's time, shared out*"  # (models.player_time_ledger's note)
+
+
+def time_rows(search: Any, headline: float) -> list[dict]:
+    """(TIME2, on loan from MECH-C; the brief: "each consumer's share is shown in the play guide's rows") Two rows read,
+    no trial: (1) the player-time ledger's shares of the fight (models.player_time_ledger's note: the main skill, each
+    pressed side skill, the main skill's own extra casts, the other presses, the Commands / Pacts paid from their own
+    DPS), counted in the headline, so it moves nothing here; (2) where the build bypasses cooldowns with spare charges
+    (Search.bypass_round), the spam's "with it / without it" DPS and the share the score chose, each read when the round
+    tried it (settled to rest)."""
+    rows: list[dict] = []
+    note = next((n for n in getattr(search.assumptions, "active", None) or [] if n.get("label") == PLAYER_TIME_LABEL),
+                None)
+    if note and note.get("play"):
+        rows.append({"var": "time:ledger", "label": "Your time in the fight, shared out", "kind": PLAYER,
+                     "counted": True, "play": f"{note['play']} (one budget: never more than the whole fight)",
+                     "shares": note.get("shares"), "dps_with": headline, "dps_without": headline, "change": 0.0,
+                     "confidence": note.get("confidence") or "modelled"})
+    bypass = getattr(search, "bypass_rows", None) or {}
+    trials = bypass.get("trials") or {}
+    if 0.0 in trials and 1.0 in trials:
+        cut = number(bypass.get("cut"))
+        spam, none, chosen = (number(trials[c]["dps"]) for c in (0.0, 1.0, cut))
+        names = sorted(getattr(search.build, "bypass_inc", None) or {})
+        what = ", ".join(names) or "the skills"
+        rows.append({"var": "time:bypass", "label": f"Using spare charges to recast {what} past their cooldowns",
+                     "kind": PLAYER, "counted": True,
+                     "play": (f"use {1 - cut:.0%} of the extra casts your spare charges allow (the score's choice): "
+                              f"{chosen:,.0f} DPS; with every extra cast {spam:,.0f} DPS; without them (each on its "
+                              f"cooldown only) {none:,.0f} DPS. Every extra cast takes your time from the damage skills"
+                              + (". The choice isn't the highest DPS: the score also counts what the extra casts give "
+                                 "besides damage (recovery, defences)" if chosen < max(spam, none) - 1e-6 else "")),
+                     "dps_with": spam, "dps_without": none, "change": (spam - none) / none if none > 0 else 0.0,
+                     "confidence": "modelled (each share settled to rest when the search tried it)"})
+    return rows
 
 
 def last_stand_row(search: Any, headline: float) -> dict | None:
