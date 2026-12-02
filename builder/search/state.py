@@ -5,6 +5,7 @@ evaluations and streams progress.
 
 from __future__ import annotations
 
+import copy
 import math
 import os
 from collections.abc import Callable
@@ -218,6 +219,24 @@ class OutOfTime(Exception):
 
 
 OVER_TRACES = 5
+
+# (SEARCH56) Build.snapshot / restore carry the values the models set on the build object (Build.carried): ON by default;
+# POE2_SEARCH_CARRY=0 for the before arm of a gate pair (the old snapshot: XML + scoring state only)
+CARRY = os.environ.get("POE2_SEARCH_CARRY", "1") != "0"
+
+
+def _carry_copy(value: Any) -> Any:
+    """A deep copy for Build.carried (plain numbers, strings and containers of them on every build read so far); a value
+    deepcopy can't take is copied one level, else kept as it is."""
+    if isinstance(value, (int, float, str, bool, type(None))):
+        return value
+    try:
+        return copy.deepcopy(value)
+    except Exception:  # noqa: BLE001 (a copy, never a reason to lose the state)
+        try:
+            return copy.copy(value)
+        except Exception:  # noqa: BLE001
+            return value
 
 
 class Build:
@@ -928,6 +947,38 @@ class Build:
 
     # Snapshots ---------------------------------------------------------------------------------
 
+    # (SEARCH56; TIME4's d7e729d7 for bypass_round, the manager's 12:51 ruling: one fix point) Build.__init__'s own fields
+    # (the engine, the search's hooks, counters, clocks, caches tied to the build object) plus what restore sets itself:
+    # never carried. Every OTHER attribute is a value a model set on the build during an apply pass (~106 on 2b75d:
+    # kills, side_rows, trigger_rates, orb_presses, ...), several read again before the next apply sets them
+    # ("round-behind"): a restore used to keep the rejected trial's. tests/test_search56_carried pins this list to __init__.
+    OWN_FIELDS = frozenset({
+        "engine", "ctx", "objective", "report", "label", "stats", "score", "evals", "_stonefist", "commits", "started",
+        "phase", "_last_report", "equipped", "alloy_raws", "locked_slots", "reverts", "after_load", "snapshot_state",
+        "restores", "drifts", "over_budget", "extra_stats", "character_runes", "boss_stats", "recovery_sources",
+        "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
+        "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
+        "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
+        "_model_texts", "stop_at"})
+    # Set later but not model values: restore's own field, and flasks.fight_length's cache keyed on the PoB state (kept
+    # across a restore: an entry for another state is never read for this one)
+    CARRY_SKIP = frozenset({"recovery_main_hits", "_stock_fights"})
+
+    def carried(self) -> dict:
+        """(SEARCH56) The values the models carry on the build object (every attribute outside OWN_FIELDS / CARRY_SKIP),
+        deep-copied: a nested container changed in place later can't reach the copy (d7e729d7's one-level copy could)."""
+        skip = self.OWN_FIELDS | self.CARRY_SKIP
+        return {k: _carry_copy(v) for k, v in vars(self).items() if k not in skip}
+
+    def put_carried(self, carried: dict) -> None:
+        """(SEARCH56) Put carried()'s values back, and drop a carried value set since (the saved state had none: its
+        reader's default, as before its first apply)."""
+        skip = self.OWN_FIELDS | self.CARRY_SKIP
+        for k in [k for k in vars(self) if k not in skip and k not in carried]:
+            delattr(self, k)
+        for k, v in carried.items():
+            setattr(self, k, _carry_copy(v))
+
     def snapshot(self) -> dict:
         snap = {"xml": self.call("exportXml")["xml"], "equipped": dict(self.equipped), "score": self.score,
                 "stats": dict(self.stats), "extra_stats": dict(self.extra_stats),
@@ -937,6 +988,8 @@ class Build:
                 # restored state reads its own, not the last trial's (models.main_hit_income's clamp only bounded it)
                 "recovery_main_hits": dict(getattr(self, "recovery_main_hits", None) or {}),
                 "config": dict(self.call("getConfig")["input"])}
+        if CARRY:
+            snap["carried"] = self.carried()
         if self.snapshot_state is not None:
             snap["search"] = self.snapshot_state[0]()
         return snap
@@ -958,6 +1011,8 @@ class Build:
         self.recovery_sources = dict(snap.get("recovery_sources") or {})
         self.recovery_main_hits = dict(snap.get("recovery_main_hits") or {})  # (SEARCH50: with recovery_sources)
         self.character_runes = dict(snap.get("character_runes") or {})  # (the XML carries the slots' runes)
+        if "carried" in snap:  # (SEARCH56: before the scoring state, whose BUILD_FIELDS then win as before)
+            self.put_carried(snap["carried"])
         if self.snapshot_state is not None and "search" in snap:
             self.snapshot_state[1](snap["search"])
         for hook in self.after_load:

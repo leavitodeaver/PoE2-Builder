@@ -1349,6 +1349,9 @@ class Search:
             "uptime_groups": getattr(self, "uptime_groups", None) or {},  # (SEARCH54)
             "play_notes": self.play_notes, "press_rows": self.press_rows, "upkeep_rows": self.upkeep_rows,
             "upkeep_dropped": getattr(self, "upkeep_dropped", None) or {},
+            # (SEARCH56; MECHC86's find, the manager 2 Dec 12:29) the flask / charm charge state Gear.sync_flasks read
+            # for the state saved: a restore used to keep the last trial's (its uptimes and recovery read from it)
+            "charges": getattr(getattr(self, "gear", None), "charges", None),
             "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})
 
     def _put_scoring_state(self, saved: dict) -> None:
@@ -1366,6 +1369,8 @@ class Search:
         self.press_rows = saved.get("press_rows", {})
         self.upkeep_rows = saved.get("upkeep_rows", {})
         self.upkeep_dropped = saved.get("upkeep_dropped", {})
+        if saved.get("charges") is not None and getattr(self, "gear", None) is not None:  # (SEARCH56)
+            self.gear.charges = saved["charges"]
         kept = saved.get("build") or {}
         for k in self.BUILD_FIELDS:  # (SEARCH55, A52-3 / A52-7: a field the state never had is dropped, not carried)
             if k in kept:
