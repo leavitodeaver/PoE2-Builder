@@ -21819,29 +21819,41 @@ BALL_LIGHTNING_LIFE_ROWS = (1.5, 3.0)
 # no slowing (the reading before). The share of casts that find a Fire Infusion is Assumptions.infusion_share("Fire")
 # (MECH-C's supply over the casts). PoB reads the stat for nothing (no statMap entry: act_int.lua lists it only).
 BALL_LIGHTNING_INFUSED_SLOW = 0.25  # of the starting speed lost each second (-25, "per second" by the Frostbolt twin)
+# (MECHB91; RESEARCH82 R82-11, the manager 1 Dec 17:50) linear stays the headline as 25% of the BASE 4 m/s lost a second
+# (1 m/s a second: a base-speed ball stops at 4 s after 8 m; a ball the build slows stops sooner, a faster one later);
+# row: compounding, 25% of its CURRENT speed lost a second (v0 x 0.75^t: it never quite stops, 3.48 v0 m at most). The
+# floor (whether it stops or keeps a minimum speed) UNVERIFIED: no data.
 
 
-def ball_position(t: float, speed: float, slow: float = 0.0) -> float:
-    """(MECHB87) Metres a ball has travelled after `t` s at `speed` m/s losing `slow` of it each second (stops at 1/slow)."""
+def ball_position(t: float, speed: float, slow: float = 0.0, compound: bool = False) -> float:
+    """(MECHB87) Metres a ball has travelled after `t` s at `speed` m/s losing `slow` of it each second (stops at 1/slow).
+    (MECHB91) `compound`: `slow` of its current speed lost each second (R82-11's row)."""
     if slow <= 0:
         return speed * t
+    if compound:
+        k = -math.log(max(1 - slow, 1e-9))
+        return speed * (1 - math.exp(-k * t)) / k
     t = min(t, 1.0 / slow)
     return speed * (t - slow * t * t / 2)
 
 
-def _ball_time_at(x: float, speed: float, slow: float) -> float:
+def _ball_time_at(x: float, speed: float, slow: float, compound: bool = False) -> float:
     """(MECHB87) The time a ball first reaches `x` m (inf if it stops short)."""
     if x <= 0:
         return 0.0
     if slow <= 0:
         return x / speed
+    if compound:
+        k = -math.log(max(1 - slow, 1e-9))
+        return math.inf if k * x >= speed else -math.log(1 - k * x / speed) / k
     if x > ball_position(1.0 / slow, speed, slow) + 1e-12:
         return math.inf
     # x = v (t - s t^2 / 2): s t^2 / 2 - t + x / v = 0, the earlier root
     return (1 - math.sqrt(max(0.0, 1 - 2 * slow * x / speed))) / slow
 
 
-def ball_reach_seconds(reach: float, speed: float, distance: float | None, life: float | None, slow: float = 0.0) -> float:
+def ball_reach_seconds(reach: float, speed: float, distance: float | None, life: float | None, slow: float = 0.0,
+                       compound: bool = False) -> float:
     """(MECHB76) Seconds a ball fired at a boss `distance` m away spends within `reach` m (bolt range + boss radius) of
     its centre: the chord 2 x reach / speed, cut at the ball's `life` (None: uncapped; distance None: the whole chord).
     (MECHB87) `slow`: the share of its starting speed it loses each second (an Infused ball, BALL_LIGHTNING_INFUSED_SLOW);
@@ -21858,7 +21870,7 @@ def ball_reach_seconds(reach: float, speed: float, distance: float | None, life:
     else:
         near, far = max(0.0, distance - reach), distance + reach
     lasts = life if life is not None else max(BALL_LIGHTNING_LIFE_ROWS)
-    enter, leave = _ball_time_at(near, speed, slow), _ball_time_at(far, speed, slow)
+    enter, leave = _ball_time_at(near, speed, slow, compound), _ball_time_at(far, speed, slow, compound)
     return max(0.0, min(leave, lasts) - min(enter, lasts))
 
 
@@ -21882,12 +21894,18 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float, bo
     share, share_how = (min(max(number(infused[0]), 0.0), 1.0), infused[1]) if infused else (0.0, "")
     slowed = ""
     if share > 0:  # (MECHB87: BALL_LIGHTNING_INFUSED_SLOW's note)
-        slow_reach = ball_reach_seconds(span, speed, distance, BALL_LIGHTNING_LIFE, BALL_LIGHTNING_INFUSED_SLOW)
+        # (MECHB91, R82-11) 25% of the BASE speed a second: as a share of this ball's own starting speed
+        slow = BALL_LIGHTNING_INFUSED_SLOW * BALL_LIGHTNING_SPEED / speed
+        slow_reach = ball_reach_seconds(span, speed, distance, BALL_LIGHTNING_LIFE, slow)
         reach = share * slow_reach + (1 - share) * plain_reach
+        comp_reach = ball_reach_seconds(span, speed, distance, BALL_LIGHTNING_LIFE, BALL_LIGHTNING_INFUSED_SLOW, True)
+        comp = share * comp_reach + (1 - share) * plain_reach
         slowed = (f" {share:.0%} of the casts find a Fire Infusion ({share_how}) and those balls slow by "
-                  f"{BALL_LIGHTNING_INFUSED_SLOW:.0%} of their speed a second (ball_lightning_infused_acceleration -25, "
-                  f"read as its Frostbolt twin's 'per second' wording: MEDIUM-LOW): {slow_reach:.2f} s in reach against "
-                  f"{plain_reach:.2f} s; row, no slowing: x{casts * plain_reach:.3f}.")
+                  f"{BALL_LIGHTNING_INFUSED_SLOW:.0%} of the base {BALL_LIGHTNING_SPEED:g} m/s a second, linearly "
+                  f"(ball_lightning_infused_acceleration -25, read as its Frostbolt twin's 'per second' wording: "
+                  f"MEDIUM-LOW; R82-11), stopping after {1 / slow:.2f} s: {slow_reach:.2f} s in reach against "
+                  f"{plain_reach:.2f} s; rows: compounding (25% of its current speed a second) x{casts * comp:.3f}, "
+                  f"no slowing x{casts * plain_reach:.3f}; whether it keeps a floor speed UNVERIFIED.")
     balls = casts * reach
     if balls <= 0:
         return [], []
