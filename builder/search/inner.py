@@ -989,54 +989,100 @@ class Search:
         skill's or a set-2-only skill's: open_groups). Each trial is scored after one settle (our models read the trial
         build, so a minion or buff valued only by our models isn't read as free to drop), and the best-scoring one is
         kept; on an equal score, the one keeping most Full DPS (a side group's minions count there, not in a score read
-        on the main skill alone). Before SEARCHD8: the largest count was trimmed first (LOW), and every count before any group. Returns
-        (count notes, names switched off)."""
+        on the main skill alone). SEARCHD9 (AUDIT52 A52-6): ranked by score lost per Spirit freed, and after the last cut
+        whatever now fits is put back, best first. Before SEARCHD8: the largest count was trimmed first (LOW), and every
+        count before any group. Returns (count notes, names switched off)."""
         build = self.build
         on = {g["index"] for g in build.groups() if g.get("enabled", True)} if gems else set()
         kept = {key: row["count"] for key, (row, cap, why) in gems.items()
                 if row.get("minion") and not row.get("own") and row["count"] > 1 and row.get("enabled", True)
                 and key[0] in on}
         names = {key: gems[key][0]["name"] for key in kept}
-        start, off = dict(kept), []
+        start = dict(kept)
 
         def over() -> bool:
             return number(build.call("stats", fields=["SpiritUnreserved"]).get("SpiritUnreserved")) < 0
 
-        def trial(do: Callable[[], None], undo: Callable[[], None]) -> tuple[float, float]:
-            do()
+        def spirit() -> float:
+            return number(build.call("stats", fields=["SpiritUnreserved"]).get("SpiritUnreserved"))
+
+        def state() -> tuple[float, float]:
             self.resolve()
             score = build.refresh()
-            full = number(build.call("stats", fields=["FullDPS"]).get("FullDPS"))
-            undo()
-            return round(score, 9), full
+            return round(score, 9), number(build.call("stats", fields=["FullDPS"]).get("FullDPS"))
 
+        def trial(do: Callable[[], None], undo: Callable[[], None]) -> tuple[float, float, float]:
+            do()
+            free = spirit()
+            score, full = state()
+            undo()
+            return score, full, free
+
+        def cut_count(key: tuple, count: int) -> Callable[[], None]:
+            return lambda: build.call("setGemCount", group=key[0], gem=key[1], count=count, fields=[])
+
+        def switch(index: int, enabled: bool) -> Callable[[], None]:
+            return lambda: build.set_group(index=index, enabled=enabled)
+
+        # (SEARCHD9; AUDIT52 A52-6 on 7ae4a2b0, the manager 2 Dec 01:33) each cut is ranked by the score it costs PER
+        # SPIRIT IT FREES (a group off frees a lot at once: by score lost alone it read as dear, so minions went first),
+        # then, where the score can't tell them apart, by the Full DPS it costs per Spirit freed; a smaller change first
+        # on a full tie. After the last cut, whatever now fits is put back, best first (a later, bigger cut can free more
+        # than was needed: POE2T6190 dropped 2 Spectres before two groups also went off)
+        removed: dict[int, dict] = {}  # (a switched-off group's kept counts, for the put-back)
+        off_groups: list[tuple[int, str]] = []
         while over():
-            tries: list[tuple[tuple[float, float], str, Any]] = []
+            now, base = spirit(), state()
+            tries: list[tuple[tuple, str, Any]] = []
             for key, count in kept.items():
                 if count > 1:
-                    tries.append((trial(lambda k=key, c=count: build.call("setGemCount", group=k[0], gem=k[1],
-                                                                          count=c - 1, fields=[]),
-                                        lambda k=key, c=count: build.call("setGemCount", group=k[0], gem=k[1],
-                                                                          count=c, fields=[])), "count", key))
+                    score, full, free = trial(cut_count(key, count - 1), cut_count(key, count))
+                    if free > now:
+                        tries.append((((base[0] - score) / (free - now), (base[1] - full) / (free - now), 0), "count", key))
             for g in open_groups():
                 if any(number(s.get("spiritReserved")) > 0 for s in g["skills"]):
-                    tries.append((trial(lambda i=g["index"]: build.set_group(index=i, enabled=False),
-                                        lambda i=g["index"]: build.set_group(index=i, enabled=True)), "group", g))
+                    score, full, free = trial(switch(g["index"], False), switch(g["index"], True))
+                    if free > now:
+                        tries.append((((base[0] - score) / (free - now), (base[1] - full) / (free - now), 1), "group", g))
             if not tries:
                 break
-            # (the score first; where it can't tell them apart, e.g. a request scored on the main skill's own hit while
-            # the Spirit is reserved by a Full DPS group's minions (5f8320acfa, POE2T6187: its 24 Spectres switched off
-            # at an equal score), the one that keeps most Full DPS)
-            score, kind, what = max(tries, key=lambda t: t[0])
+            _, kind, what = min(tries, key=lambda t: t[0])
             if kind == "count":
                 kept[what] -= 1
-                build.call("setGemCount", group=what[0], gem=what[1], count=kept[what], fields=[])
+                cut_count(what, kept[what])()
             else:
                 build.set_group(index=what["index"], enabled=False)
-                off.append(what["gems"][0]["name"] if what["gems"] else what["label"])
+                off_groups.append((what["index"], what["gems"][0]["name"] if what["gems"] else what["label"]))
+                removed[what["index"]] = {k: c for k, c in kept.items() if k[0] == what["index"]}
                 kept = {k: c for k, c in kept.items() if k[0] != what["index"]}
             self.resolve()
             build.refresh()
+        while off_groups or any(kept[k] < start[k] for k in kept):
+            base, backs = state(), []
+            for key, count in kept.items():
+                if count < start[key]:
+                    score, full, free = trial(cut_count(key, count + 1), cut_count(key, count))
+                    if free >= 0:
+                        backs.append(((score, full), "count", key))
+            for index, name in off_groups:
+                score, full, free = trial(switch(index, True), switch(index, False))
+                if free >= 0:
+                    backs.append(((score, full), "group", (index, name)))
+            if not backs:
+                break
+            best, kind, what = max(backs, key=lambda t: t[0])
+            if best < base:  # (it fits, but the build scores worse with it: left out)
+                break
+            if kind == "count":
+                kept[what] += 1
+                cut_count(what, kept[what])()
+            else:
+                build.set_group(index=what[0], enabled=True)
+                off_groups.remove(what)
+                kept.update(removed.pop(what[0], {}))
+            self.resolve()
+            build.refresh()
+        off = [name for _, name in off_groups]
         said = [f"{names[key]}'s saved count {start[key]:g} lowered to {count} (a persistent summon has no Limit; its "
                 "count is what the build's Spirit holds: RESEARCH77 R76-8; which minion or Persistent skill to drop "
                 "chosen by this search's score)" for key, count in kept.items() if count < start[key]]

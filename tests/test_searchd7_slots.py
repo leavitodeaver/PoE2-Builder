@@ -189,3 +189,34 @@ def test_on_an_equal_score_the_trim_keeps_most_full_dps():
     notes, off = inner.Search.fit_spirit(search, rows, lambda: [g for g in build.groups() if g["enabled"]])
     assert off == [] and build.on[2] and build.counts[2] == 22
     assert "lowered to 22" in notes[0]
+
+
+def test_cuts_are_ranked_per_spirit_freed_and_what_fits_again_is_put_back():
+    """SEARCHD9 (AUDIT52 A52-6 on 7ae4a2b0): 300 Spirit; 2 Spectres at 40 (worth 0.5 each) and an aura at 100 (worth
+    1.3): 280 + ... = 90 over. Per Spirit freed, one Spectre less costs 0.0125 and the aura 0.013, so a Spectre goes
+    first (50 over); then the aura (50 free). The Spectre fits again (40 of the 50) and is put back: the aura alone is
+    off, both Spectres kept. By score lost alone (before), the aura (1.3) read dearer than a Spectre (0.5) at every
+    step: the 2 Spectres' count fell to 1 and the aura still had to go."""
+    from builder.search import inner
+
+    build = SpiritBuild(300, {1: 40, 2: 100, 3: 210}, {1: 0.5, 2: 1.3, 3: 50}, {1: 2})
+    build.names = {1: "Summon Spectre", 2: "Aura", 3: "Main"}
+    rows = {(1, 1): ({"name": "Spectre", "count": 2, "own": [], "minion": True}, 2, "kept")}
+    search = type("S", (), {})()
+    search.build, search.resolve = build, lambda: None
+    notes, off = inner.Search.fit_spirit(search, rows, lambda: [g for g in build.groups() if g["enabled"] and g["index"] != 3])
+    assert off == ["Aura"] and build.counts[1] == 2 and build.call("stats")["SpiritUnreserved"] >= 0
+    assert notes == []
+
+
+def test_a_switched_off_group_goes_back_on_when_a_later_cut_frees_enough():
+    """SEARCHD9: 300 Spirit; aura A at 30 (worth 0.3, 0.01 a Spirit), aura B at 100 (worth 1.2, 0.012 a Spirit), main 260:
+    90 over. A goes first (60 over), then B (40 free): A fits again (30 of 40) and goes back on."""
+    from builder.search import inner
+
+    build = SpiritBuild(300, {1: 30, 2: 100, 3: 260}, {1: 0.3, 2: 1.2, 3: 50}, {})
+    build.names = {1: "Aura A", 2: "Aura B", 3: "Main"}
+    search = type("S", (), {})()
+    search.build, search.resolve = build, lambda: None
+    notes, off = inner.Search.fit_spirit(search, {}, lambda: [g for g in build.groups() if g["enabled"] and g["index"] != 3])
+    assert off == ["Aura B"] and build.on[1] and build.call("stats")["SpiritUnreserved"] >= 0
