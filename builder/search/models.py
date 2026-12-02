@@ -37385,7 +37385,8 @@ def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict]
 #   deaths taken, as the worst case takes each stat at its worst.
 # Not read (labelled): the minion's walk back to the boss after a revive (a GAP, more time away), boss damage over time
 # and grounds, Temporary minions (their duration count is their own models'; a GAP), Raise Zombie and MINION_OWN_COUNT
-# skills (their own models), areas centred on the boss (read at you), a container's own children (the area mean).
+# skills (their own models), a container's own children (the area mean). (MECHB91) Where each area sits: its origin
+# (MINION_AREA_ROWS' note; areas centred on the boss were read at you before).
 # Caveats checked (LANE_RULES 'ASSUMPTION CAVEATS'): what the build brings that changes the minions' deaths, by meaning:
 # minion Life / Energy Shield / resistances / Armour / evasion / block / damage taken (every "Minions have ..." line,
 # their supports and the tree's minion nodes reach them through PoB's minion modDB: read), regeneration (read), "cannot
@@ -37403,7 +37404,9 @@ MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0:
                       "clericone": "each Skeletal Cleric heals one minion at a time (R83-5's lower row)",
                       "pack_r82": "ranged minions in R82-1's 3 m disc 2 m from you toward the boss",
                       "pack3": "ranged minions all on you (a 3 m disc round you)",
-                      MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)"}
+                      MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)",
+                      "bone0": "boss areas from a bone of the boss read at the boss (not at its reach)",
+                      "areas_at_you": "every boss circle / ring centred at you (MECHB89's reading, no origins)"}
 MINION_STANDOFF = 30.0  # 3 m (10 a metre, as attackRange): your distance from the boss where none is set (LOW)
 MINION_CLUSTER_RADIUS = 1.5  # m: the spread of ranged minions round you (LOW: R80-9's "a cluster a few metres across")
 # (MECHB90; RESEARCH82 R82-1, research/minion-follow-distance-r82.md, MEDIUM-LOW: no game data gives a follow distance;
@@ -37435,6 +37438,19 @@ def minion_pack_offset(name: str, apart: float) -> tuple[float, str]:
             return t * apart, f"{t:g} of the way to the boss ({word}s, R83-1)"
     return max(apart - MINION_CASTER_FROM_BOSS, 0.0), (f"{MINION_CASTER_FROM_BOSS:g} m from the boss on your side (a "
                                                          "caster, R83-1)")
+
+
+# (MECHB91; RESEARCH82 R82-2, MECHD12's bosses.area_centre, MEDIUM) where each boss area sits: GeometryAttack's origin
+# per skill (builder/data/boss_area_centres.json): centred on the boss (0 m), on a bone of the boss (its
+# MaximumAttackDistance / 10 toward you, never past you: the offset UNVERIFIED, LOW; row "at the boss"), or where the
+# effect lands (at you). A circle / ring is centred there. A cone / rectangle keeps MECHB89's reading, from the boss
+# aimed through you, whatever its origin: a swing or beam from a bone starts at the body, not at the attack's reach
+# (MaximumAttackDistance is where it reaches), and one "where it lands" has no readable start (both UNVERIFIED). So
+# circles on the boss's side catch melee minions round the boss more and the ranged pack with you less. Rows: bone
+# areas at the boss; every area at you (MECHB89 / 90's reading).
+MINION_AREA_BONE_AT_BOSS = "bone0"  # the row key: a bone's area read at the boss (bosses.area_centre "at the boss")
+MINION_AREA_AT_YOU = "areas_at_you"  # the row key: every circle / ring at you (MECHB89's reading, no area_centre)
+MINION_AREA_ROWS = (MINION_AREA_BONE_AT_BOSS, MINION_AREA_AT_YOU)
 MINION_BOSS_KILLS_STAT = "_minion_boss_kills"  # stats key: {minion skill: (deaths a second per minion, how)}
 _BOSS_AREAS: dict | None = None
 
@@ -37469,14 +37485,26 @@ def _round_in_circle(apart: float, rng: float, r: float) -> float:
 
 
 def area_catch(area: dict, ranged: bool, apart: float, rng: float, cluster: float = MINION_CLUSTER_RADIUS,
-               offset: float = 0.0) -> float:
+               offset: float = 0.0, centre: float | None = None) -> float:
     """The share of a skill use (`area`: a boss_skill_areas row of kind "area") that catches a minion: a ranged one
     spread over an even disc of `cluster` m centred `offset` m from you toward the boss (MINION_PACK's note), a melee one
-    (or `ranged` False) spread round the boss at `rng` m; you `apart` m from the boss (MINION_CATCH's note)."""
+    (or `ranged` False) spread round the boss at `rng` m; you `apart` m from the boss (MINION_CATCH's note). `centre`
+    (MECHB91, bosses.area_centre): metres from the boss along its aim at you where a circle / ring is centred; None: at
+    you (MECHB89's reading). A cone / rectangle starts at the boss either way (MINION_AREA_ROWS' note)."""
     shape, size = area.get("shape"), number(area.get("size_m"))
     inner = number(area.get("width_m"))
     offset = min(max(offset, 0.0), apart)
     disc = math.pi * cluster * cluster
+    if centre is not None:
+        c = min(max(number(centre), 0.0), apart)
+        if shape in ("circle", "ring"):
+            gap = abs(apart - offset - c)  # (the area's centre from the pack's)
+            if shape == "circle":
+                return (min(1.0, disc_overlap(size, cluster, gap) / disc) if ranged
+                        else _round_in_circle(c, rng, size))
+            if ranged:
+                return max(0.0, disc_overlap(size, cluster, gap) - disc_overlap(inner, cluster, gap)) / disc
+            return max(0.0, _round_in_circle(c, rng, size) - _round_in_circle(c, rng, inner))
     if shape == "circle":
         return min(1.0, disc_overlap(size, cluster, offset) / disc) if ranged else _round_in_circle(apart, rng, size)
     if shape == "ring":
@@ -37495,6 +37523,24 @@ def area_catch(area: dict, ranged: bool, apart: float, rng: float, cluster: floa
             return 0.0
         return 1.0 if rng <= 0 else math.asin(min(1.0, inner / 2 / rng)) / math.pi
     return 0.0
+
+
+def boss_area_centres(preset: str, ids: list[str], areas: dict, apart: float, catch=None) -> dict[str, float]:
+    """(MECHB91) {skill id: area_catch's `centre`} for `preset`'s circles / rings (MINION_AREA_ROWS' note), `catch` a
+    row key (MINION_AREA_AT_YOU: {}; MINION_AREA_BONE_AT_BOSS: bones at the boss). A skill with no origin row is left
+    out (at you, as before)."""
+    if catch == MINION_AREA_AT_YOU:
+        return {}
+    reading = "at the boss" if catch == MINION_AREA_BONE_AT_BOSS else "headline"
+    out = {}
+    for sid in ids:
+        area = areas.get(sid) or {}
+        if area.get("kind") != "area" or area.get("shape") not in ("circle", "ring"):
+            continue  # (a cone / rectangle: from the boss, as before)
+        got = bosses.area_centre(preset, sid, apart, reading)
+        if got is not None:
+            out[sid] = got[0]
+    return out
 
 
 def _minion_hit_taken(defence: dict, kind: str, size: float) -> float:
@@ -37677,7 +37723,8 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     `defence`: the bridge's useRates minionDefence; `life` / `regen`: its minionLife / minionLifeRegen; `place`: {"melee",
     "range"} (useRates minionMelee / minionRange); `boss`: the preset's name; `slow`: the boss's action time over its
     unslowed cadence (the build's Slows, >= 1); `catch`: None for THE USER's rule, MINION_CATCH_RANGE for the rule with a
-    ranged minion at its attack range, or a row's flat share of uses; `player`: your distance from the boss in metres
+    ranged minion at its attack range, MINION_PACK_ROWS' / MINION_AREA_ROWS' keys, or a row's flat share of uses;
+    `player`: your distance from the boss in metres
     (None: not read); `split`: 1 / (N + 1), N your Reviving minions."""
     pool = number(life) + number((defence or {}).get("EnergyShield"))
     flat = catch if isinstance(catch, (int, float)) else None
@@ -37711,8 +37758,9 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         if not rows:
             continue
         areas = boss_skill_areas(preset)
-        covers = {r["id"]: area_catch(areas[r["id"]], ranged, apart, rng, pack, pack_off) for r in rows
-                  if (areas.get(r["id"]) or {}).get("kind") == "area"}
+        centres = boss_area_centres(preset, [r["id"] for r in rows], areas, apart, catch)  # (MECHB91)
+        covers = {r["id"]: area_catch(areas[r["id"]], ranged, apart, rng, pack, pack_off, centres.get(r["id"]))
+                  for r in rows if (areas.get(r["id"]) or {}).get("kind") == "area"}
         mean = sum(covers.values()) / len(covers) if covers else 0.0
         lethal, chip, reach, kinds, walk = 0.0, 0.0, 0.0, {}, {}
         for row in rows:
@@ -37741,7 +37789,9 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
             reach_how = (f"{reach:.3f} of uses reach it (THE USER's 'aims at you, areas catch'; {apart_how}; it stands "
                          f"{stand}; each skill's own area, boss_skill_areas.json R80-8: "
                          + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
-                         + f"; single-target ones 1 / (N + 1) = {split:.3f}; the area rows' mean catch {mean:.3f})")
+                         + f"; single-target ones 1 / (N + 1) = {split:.3f}; the area rows' mean catch {mean:.3f}; "
+                         + (f"{len(centres)} areas placed by their origin (bosses.area_centre, R82-2)" if centres else
+                            "every area at you") + ")")
         else:
             reach_how = f"{flat:g} of uses (a row)"
         every = bosses.USE_EVERY.get(preset, bosses.USE_EVERY[bosses.DEFAULT]) * max(number(slow), 1.0)
@@ -37812,17 +37862,18 @@ def disc_overlap(a: float, b: float, d: float) -> float:
             - 0.5 * math.sqrt(max(0.0, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b))))
 
 
-def _field_cover(area: dict, apart: float, field: float, at_boss: bool) -> float:
+def _field_cover(area: dict, apart: float, field: float, at_boss: bool, centre: float | None = None) -> float:
     """The share of a spear field of radius `field` a boss area (aimed at you, `apart` m from the boss) covers: the field
-    round you, or round the boss (`at_boss`: a Spell Totem's)."""
+    round you, or round the boss (`at_boss`: a Spell Totem's). `centre`: area_catch's (MECHB91: the area's origin)."""
     if not at_boss:
-        return area_catch(area, True, apart, 0.0, field)
+        return area_catch(area, True, apart, 0.0, field, 0.0, centre)
     shape, size, inner = area.get("shape"), number(area.get("size_m")), number(area.get("width_m"))
     sq = math.pi * field * field
+    at = apart if centre is None else min(max(centre, 0.0), apart)  # (the area's centre from the boss)
     if shape == "circle":
-        return disc_overlap(field, size, apart) / sq
+        return disc_overlap(field, size, at) / sq
     if shape == "ring":
-        return max(0.0, disc_overlap(field, size, apart) - disc_overlap(field, inner, apart)) / sq
+        return max(0.0, disc_overlap(field, size, at) - disc_overlap(field, inner, at)) / sq
     if shape == "cone":
         return min(number(area.get("arc_deg")), 360.0) / 360 * min(1.0, (size / field) ** 2)
     if shape == "rectangle":
@@ -37841,15 +37892,18 @@ def _pillar_boss_breaks(preset: str, apart: float, field: float, reach: float, a
         return 0.0, 0.0, "no skill list"
     centre = 0.0 if at_boss else apart  # (the field's centre from the boss)
     whole = disc_overlap(field, reach, centre) / (math.pi * field * field)
+    places = boss_area_centres(preset, [r["id"] for r in rows], areas, apart)  # (MECHB91: each area's origin)
     covers = {}
     for r in rows:
         area = areas.get(r["id"]) or {}
         if area.get("kind") != "area":
             continue
-        cover = _field_cover(area, apart, field, at_boss)
+        cover = _field_cover(area, apart, field, at_boss, places.get(r["id"]))
         if area.get("shape") == "circle" and not at_boss:
             inner = min(number(area.get("size_m")), field)
-            near = disc_overlap(inner, reach, apart) / (math.pi * inner * inner) if inner > 0 else 0.0
+            # (the covered part's distance from the boss: the area's centre, kept within the field round you)
+            at = min(max(places.get(r["id"], apart), apart - field), apart)
+            near = disc_overlap(inner, reach, at) / (math.pi * inner * inner) if inner > 0 else 0.0
         else:
             near = whole
         covers[r["id"]] = (cover, near)
