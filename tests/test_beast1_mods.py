@@ -510,3 +510,15 @@ def test_different_tamed_beasts_are_different_companion_types_whatever_pob_names
     assert len(drops) == 1 and drops[0]["group"] in (1, 3) and drops[0]["scale"] == -100
     label = next(n for n in notes if n["label"].startswith("Companion limit"))
     assert "Companion: Bramble Rhoa" in label["basis"] and "Companion: Quadrilla" in label["basis"]
+
+
+def test_a_search_added_tamed_companion_counts_in_full_dps_only_with_the_switch():
+    """BEAST4 turn 2: POE2_SEARCH_COMPANIONS (default OFF) puts a search-added Tamed Companion group with a beast in Full
+    DPS; an imported build's own group (another label) and a group with no beast set are left alone."""
+    groups = [{"index": 3, "label": models.SEARCH_ADDED_LABEL, "skills": [{"id": "SummonBeastPlayer", "minion": QUADRILLA}]},
+              {"index": 4, "label": models.SEARCH_ADDED_LABEL, "skills": [{"id": "SummonBeastPlayer"}]},
+              {"index": 5, "label": "", "skills": [{"id": "SummonBeastPlayer", "minion": QUADRILLA}]},
+              {"index": 6, "label": models.SEARCH_ADDED_LABEL, "enabled": False,
+               "skills": [{"id": "SummonBeastPlayer", "minion": QUADRILLA}]}]
+    assert models.added_companion_groups(groups) == [3]
+    assert not models.companions_on({}) and models.companions_on({"POE2_SEARCH_COMPANIONS": "1"})

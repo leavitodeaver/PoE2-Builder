@@ -33629,6 +33629,26 @@ def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
 BEAST_ENTRY = "model-beast1-monster-mods"
 BEAST_TAG = "beast1-mods"  # (the lines' tag: Assumptions.choose_beast_mods strips a group's old lines by it)
 BEAST_KEEP = 4  # (tame_beast.csd / grave_command.csd: "retains up to four monster modifiers")
+# (BEAST4; the manager's 2 Dec 08:38 job, THE USER's "hidden gems") The search offers a Tamed Companion group to a build
+# that has none (gems.persistent_round already trials the "Tamed Companion" gem: a Persistent gem, MONSTER_GEM_NAMES),
+# its beast and mods chosen in the resolve (Assumptions.choose_monsters / choose_beast_mods). What was missing: the group
+# the search adds was never in Full DPS, so its beast's damage could never pay. With the switch ON, every enabled
+# search-added group (SEARCH_ADDED_LABEL) holding a Tamed Companion with a beast set counts in Full DPS
+# (Assumptions.extra_groups), as every paying companion does (the manager's 1 Dec ruling). OFF by default.
+SEARCH_ADDED_LABEL = "auto: persistent"  # (gems.PERSISTENT_LABEL: the label persistent_round gives a group it adds)
+
+
+def companions_on(env=os.environ) -> bool:
+    """POE2_SEARCH_COMPANIONS=1 counts a search-added Tamed Companion group in Full DPS (above). OFF by default."""
+    return env.get("POE2_SEARCH_COMPANIONS", "0") != "0"
+
+
+def added_companion_groups(groups: list[dict]) -> list[int]:
+    """The enabled search-added groups (SEARCH_ADDED_LABEL) whose Tamed Companion gem holds a monster."""
+    return [g["index"] for g in groups if g.get("enabled", True) and g.get("label") == SEARCH_ADDED_LABEL
+            and any(s.get("id") in BEAST_GEM_IDS and s.get("minion") for s in g.get("skills") or [])]
+
+
 BEAST_GEM_IDS = ("SummonBeastPlayer",)  # (the Tamed Companion gem; His Grave Command's Bound Undead: not in PoB's
 # gems (checked: vendor PoB src Data/Skills grep GraveCommand / tame_undead: none), so it is the next step, named)
 # stat id -> (PoB line written with a magnitude of 1, value per unit of the stat, role). Each line was checked to parse

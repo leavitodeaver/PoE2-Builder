@@ -9447,6 +9447,9 @@ class Assumptions:
                           EXTRA_REMNANT_STAT, "remnant_pickup_range_+%"])["skills"]  # (MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT)
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
+        if models.companions_on():  # (BEAST4: a Tamed Companion group the search added counts in Full DPS)
+            for index in models.added_companion_groups(self.build.groups()):
+                self.extra_groups.setdefault(index, None)
         self.rolling_now = min(1.0, sum(float(m.group(1)) / 100 for n in notes  # (MECHC64: fight_moves' own rolls)
                                         if str(n.get("label", "")).startswith("Time spent dodge rolling")
                                         and (m := re.match(r"([\d.]+)%", str(n.get("value"))))))
