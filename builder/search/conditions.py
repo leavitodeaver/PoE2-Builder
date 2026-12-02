@@ -6092,6 +6092,23 @@ def timed_hits_per_use(main_skill: str, stats: dict, per_use: float | None) -> f
     return (1.0 if per_use is None else number(per_use)) * hits / speed
 
 
+# An Elemental Storm MAIN (MECH129; MECHB86's granted_main storm, an UNDERCOUNT): PoB scores the storm group with one storm
+# always up, and its Speed is the storms a second (probe POE2T10780 on a328041858: Speed 0.25-0.29 = MECH-B's rate), so the
+# hit readers (Speed x HitChance x the hits a use) saw one hit a storm, or with PoB's HitSpeed one storm's pulses, while the
+# damage line (MECH-B) counts every storm up at once. Its hits a use are now MECH-B's Build.storm_rates' hits a second over
+# its storms a second (each storm's Duration / 0.25 s pulses: the boss inside each storm all its duration, as the damage
+# line, MEDIUM: an OVERCOUNT where it walks out), x the models' own per-use part. Caveats checked: what sets these hits,
+# by meaning: the storms a second (MECH-B's sources: the feeders' crits, the Cooldown), the duration (PoB's, the build's
+# modifiers in), the 0.25 s interval (game data), the boss's stay (not read here: the damage line's reading). No entry for
+# the main group (another main, or the model not run): timed_hits_per_use as before.
+def storm_main_hits_per_use(main_skill: str, rates: dict | None, main_index, per_use: float | None) -> float | None:
+    """The storm main's hits a use from Build.storm_rates (the note above); None when it doesn't apply."""
+    entry = (rates or {}).get(main_index) if main_skill == models.STORM_SKILL else None
+    if not entry or number(entry[0]) <= 0 or number(entry[2]) <= 0:
+        return None
+    return (1.0 if per_use is None else number(per_use)) * number(entry[2]) / number(entry[0])
+
+
 def chill_effect(stats: dict) -> tuple[float, float, str]:
     """(Chill magnitude of a non-critical hit, of a critical hit, the damage basis) from the main skill's hits, in %: the
     game's KeywordPopups Chill, "Chill Magnitude depends on the Chilling damage dealt relative to the target's Elemental
@@ -14785,8 +14802,12 @@ class Conditions:
             stats["_main_share"] = number(stats["_main_share"]) * max(0.0, min(1.0, number(cut)))
         # (MECH99, models.AT_MAIN_SHARE's split note: the hits a use, read only by the hit readers; None: no change)
         # (MECH120: a main skill hitting with both weapons lands two hits a use: dual_wield_hits_per_use)
-        stats["_hits_per_use"] = timed_hits_per_use(  # (MECH127: a main whose hits come on their own timer)
-            self.main_skill, stats, dual_wield_hits_per_use(stats, getattr(self.build, "main_hits_per_use", None)))
+        base_hits = dual_wield_hits_per_use(stats, getattr(self.build, "main_hits_per_use", None))
+        storm_hits = storm_main_hits_per_use(  # (MECH129: a storm MAIN's pulses at MECH-B's Build.storm_rates)
+            self.main_skill, getattr(self.build, models.STORM_RATES_ATTR, None),
+            (self.build.main_group() or {}).get("index"), base_hits)
+        stats["_hits_per_use"] = storm_hits if storm_hits is not None else timed_hits_per_use(
+            self.main_skill, stats, base_hits)  # (MECH127: a main whose hits come on their own timer)
         stats["_uses_raise"] = getattr(self.build, "main_uses_raise", None)  # (MECH100: models.USES_RAISE)
         # (MECHC51: leyline_cycle's note) the Ward pool, the Leylines drain and the Ward recovery, with Leylines only
         if any(line["source"] == f"gem:{LEYLINES}" for line in lines):

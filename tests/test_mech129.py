@@ -54,3 +54,12 @@ def test_a_side_tempest_caller_storm_takes_its_storms_a_second_from_storm_rates(
     conditions.Conditions._lingering_rows(SimpleNamespace(build=build), rows, {}, 1)
     assert abs(rows[3]["speed"] - 0.2 * 20.0) < 1e-9 and "storm_rates" in rows[3]["how"]
     assert rows[4]["speed"] == 0.0  # (no rate for its group: none, as before)
+
+
+def test_a_storm_main_takes_its_pulses_from_storm_rates():
+    rates = {1: (0.25, 1.25, 5.0, "x")}
+    assert abs(conditions.storm_main_hits_per_use("Elemental Storm", rates, 1, None) - 20.0) < 1e-9
+    assert abs(conditions.storm_main_hits_per_use("Elemental Storm", rates, 1, 2.0) - 40.0) < 1e-9
+    assert conditions.storm_main_hits_per_use("Elemental Storm", rates, 2, None) is None  # (another group's)
+    assert conditions.storm_main_hits_per_use("Spark", rates, 1, None) is None
+    assert conditions.storm_main_hits_per_use("Elemental Storm", {1: (0.0, 0.0, 0.0, "none")}, 1, None) is None
