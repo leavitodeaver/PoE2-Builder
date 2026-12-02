@@ -14160,7 +14160,7 @@ class Conditions:
         from builder.search import bosses
 
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-        return models.kill_rate(bosses.kill_stats(boss), *self._minion_deaths())
+        return models.kill_rate(bosses.kill_stats(boss), *models.own_minion_kills(*self._minion_inputs()))  # (MECHB95)
 
     def _banner_share(self, banners: list[str]) -> tuple[float, str]:
         """(share of the fight a placed banner stands, how): Glory uses (models.glory_uses) x PoB's duration (MECHC7)."""

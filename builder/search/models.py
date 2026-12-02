@@ -1432,19 +1432,48 @@ def minion_regen(pob_regen: float, life: float, own_life: float, texts: list[str
 
 
 def minion_death_boss_share(skills: list[Skill], main: Skill | None, stats: dict) -> float:
-    """(MECHB94, the manager's 2 Dec 14:18 question from the TRAIN 165 merge) The share of minion_deaths' rate that the
-    BOSS's hits cause (MINION_BOSS_KILLS_STAT, MECHB87 = 83187bee), the rest the build's own (Sacrifice, Minion Pact,
-    Explosive Demise, ...): 1 - (the rate without the boss's kills) / (the rate with them), both through minion_deaths'
-    revival cap, so the split follows its cap (MEDIUM: the cap is shared, the split is by the rates' ratio). 0 when the
-    boss kills none. For the 'a minion died Recently' readers: the boss's kills can't come before its first hits (the
-    arrival gap) and come at random in time, not evenly spaced as the build's own uses."""
+    """(MECHB94, the manager's 2 Dec 14:18 question from the TRAIN 165 merge; MECHB95: the kills read back from the cap)
+    The share of minion_deaths' deaths that the BOSS's hits cause (MINION_BOSS_KILLS_STAT, MECHB87 = 83187bee), the rest
+    the build's own (Sacrifice, Minion Pact, Explosive Demise, ...). Both kinds take minions from the same field, so each
+    death is the boss's with its KILLS' share: each kill rate read back from minion_deaths' revival cap without forced
+    revives (rate = N k / (N + T k), so k = N rate / (N - T rate); RAMP8's ea5dc539 reads it the same way), MEDIUM. (The
+    first reading, 1 - capped own / capped total, under-read the boss's share: the build's own deaths alone meet less of
+    the cap.) 0 when the boss kills none."""
     if not any(number((v or (0.0,))[0]) > 0 for v in (stats.get(MINION_BOSS_KILLS_STAT) or {}).values()):
         return 0.0
-    total = number(minion_deaths(skills, main, stats)[0])
-    if total <= 0:
+    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    count = sum(number(s.summon.get("limit")) for s in reviving)
+    revive = revive_seconds(reviving)[0] if count > 0 else 0.0
+    plain = {k: v for k, v in stats.items() if k != FORCED_REVIVES_STAT}
+
+    def kills(at: dict) -> float:
+        rate = max(number(minion_deaths(skills, main, at)[0]), 0.0)
+        room = count - revive * rate
+        return rate if revive <= 0 else (count * rate / room if room > 1e-9 else math.inf)
+    every = kills(plain)
+    mine = kills({**plain, MINION_BOSS_KILLS_STAT: {}})
+    if every <= 0 or every == math.inf or mine == math.inf:
         return 0.0
-    own = number(minion_deaths(skills, main, {**stats, MINION_BOSS_KILLS_STAT: {}})[0])
-    return min(max(1.0 - own / total, 0.0), 1.0)
+    return min(max(1.0 - mine / every, 0.0), 1.0)
+
+
+def own_minion_kills(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[float, str]:
+    """(MECHB95; RAMP8's routing, 2 Dec) (your own minions Killed BY YOU per second, how) for kill_rate's `own`: the
+    deaths minion_deaths reads less the boss's hits' share (minion_death_boss_share). The ruling on A17-4 counts a minion
+    YOU bring to 0 Life as your Kill; one the boss's hit brings to 0 is the boss's Kill (KeywordPopups MinionDeath:
+    "Minions are only Killed if they reach 0 life, though this can be caused by their summoner as well as enemies": the
+    cause is who kills it; no game text credits a summoner with an enemy's kill (checked: KeywordPopups' entries naming
+    Kill / Killed; poe2db's same entry, RAMP8's read, PARTIAL)). Before, every boss kill of a Reviving minion since
+    83187bee was read as YOUR Kill: an OVERCOUNT for every plain on-Kill line (Onslaught, Rage, charges, charms)."""
+    rate, how = minion_deaths(skills, main, stats)
+    rate = number(rate)
+    if rate <= 0:
+        return rate, how
+    boss = minion_death_boss_share(skills, main, stats)
+    if boss <= 0:
+        return rate, how
+    return rate * (1 - boss), (f"{how}; of those deaths {boss:.0%} are the boss's hits killing them: its Kills, not "
+                               f"yours (without that split {rate:.3f}/s)")
 
 
 def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:

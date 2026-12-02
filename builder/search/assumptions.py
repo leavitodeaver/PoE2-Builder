@@ -5850,7 +5850,7 @@ class Assumptions:
         build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates)
         # (MECHB9: the build's kills, enemies and own minions Killed (the ruling on A17-4), for on-Kill readers:
         # build.kills = (enemies/s, all/s, how); Heartbound Loop's damage taken at the minion-death rate: build.self_damage)
-        build.kills = models.kill_rate(stats, *models.minion_deaths(found, main, stats))
+        build.kills = models.kill_rate(stats, *models.own_minion_kills(found, main, stats))  # (MECHB95: not the boss's)
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: COV40's ConsumedCorpseRecently route)
             build.corpses_consumed = self.corpses_consumed(found, main, stats)
         build.self_damage, heart_notes = models.heartbound_damage([e["text"] for e in source_lines], build.minion_died)

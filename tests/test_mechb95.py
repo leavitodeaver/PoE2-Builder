@@ -35,3 +35,24 @@ def test_the_eruption_headline_counts_every_spear_that_reaches_with_rows_one_and
     # a larger area (PoB's AreaOfEffectMod) grows the field and the eruption alike
     wide = models.grim_pillars_model(GP, "Pillars", SETS, 1.0, ASH, 1.0, 2.0, 1.0, 2.25, 0.0, "none", 20.0, 10.0)[1]
     assert float(wide[0]["value"][1:]) != value
+
+
+def test_the_boss_share_reads_the_kills_back_from_the_revival_cap_and_own_kills_leave_it_out(monkeypatch):
+    """(MECHB95; RAMP8's routing) the boss's share is of the KILLS (read back through the cap), and the own-Kill rate
+    for kill_rate is the deaths less that share (a minion the boss kills is its Kill, not yours)."""
+    name = "Skeletal Warrior"
+    copies = [models.Skill(name, group=2, summon={"limit": 4, "duration": 0, "persistent": True, "reviveBase": 8.0})]
+    n, t, own, boss = 4.0, models.revive_seconds(copies)[0], 0.3, 0.2
+
+    def fake(skills, main, stats, sacrifice_only=False):  # (minion_deaths' cap on own + the boss's kills)
+        k = own + sum(v[0] for v in (stats.get(models.MINION_BOSS_KILLS_STAT) or {}).values())
+        return n * k / (n + t * k), "fake"
+    monkeypatch.setattr(models, "minion_deaths", fake)
+    stats = {models.MINION_BOSS_KILLS_STAT: {(name, 2): (boss, "the boss")}}
+    assert models.minion_death_boss_share(copies, None, stats) == pytest.approx(boss / (own + boss))
+    rate, how = models.own_minion_kills(copies, None, stats)
+    assert rate == pytest.approx(fake(copies, None, stats)[0] * own / (own + boss)) and "not yours" in how
+    assert models.own_minion_kills(copies, None, {})[0] == pytest.approx(fake(copies, None, {})[0])  # (no boss kills)
+    # kill_rate counts only your own as your Kills
+    enemies, total, _ = models.kill_rate({}, rate, how)
+    assert enemies == 0.0 and total == pytest.approx(rate)
