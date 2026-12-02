@@ -1850,7 +1850,7 @@ class Search:
         # (TIME1 Stage 2) the bypass spam's share first, against the presses as they stand, so a press isn't priced
         # while the spam holds nearly the whole fight (1aa2456756, probe POE2T10402: Lunar Assault dropped at the
         # Warcries' 99%, then the spam was cut, leaving the main skill alone); and again after the rates (below)
-        self.bypass_round()
+        self.bypass_round(deadline)
         for name in sorted(found):
             if clock.now() > deadline:
                 break
@@ -1898,15 +1898,20 @@ class Search:
             if best != current or (join and best == 0.0):
                 self._press(name, best)
             self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
-        self.bypass_round()  # (TIME1 Stage 2: again, against the rates just chosen)
+        self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         return build.score > before + EPSILON
 
-    def bypass_round(self) -> None:
+    def bypass_round(self, deadline: float | None = None) -> None:
         """(TIME1 Stage 2; models.BYPASS_CUT) With the player-time ledger on, a build that bypasses cooldowns with spare
         charges (MECH125's spam: build.bypass_inc) chooses how much of that extra use it gives up (BYPASS_CUTS), each
         scored for real: the spam's time now comes off the presses and the main skill, so whether a Warcry spam or a
-        pressed skill pays more per second is the score's call, never an order. Ties keep the lower cut (as before)."""
+        pressed skill pays more per second is the score's call, never an order. Ties keep the lower cut (as before).
+        (TIME4, SEARCH55's review) Each cut is read from the SAME start state (a snapshot restored before every trial
+        but the first: before, each cut settled on from the previous cut's rest, so the cuts were compared from
+        different starts), and the round honours the run's `deadline` like the other rounds: no trial starts past it
+        (the current cut is tried first, so a round cut short keeps the best of what it read; none read: unchanged).
+        `deadline` None: no limit (the unit tests)."""
         from builder.search.models import BYPASS_CUT as cut_key, BYPASS_CUTS, PLAYER_TIME
 
         build = self.build
@@ -1927,13 +1932,27 @@ class Search:
                 choices.pop(cut_key, None)
             setattr(build.objective, PRESS_CHOICES, choices)
             return self._rest_rescore(f"bypass cut {cut:g}", BYPASS_REST_PASSES)
-        trials = {cut: trial(cut) for cut in BYPASS_CUTS}
+        if deadline is not None and clock.now() > deadline:
+            return
+        order = ([start] if start in BYPASS_CUTS else []) + [c for c in BYPASS_CUTS if c != start]
+        snap = build.snapshot()  # (carries the press choices: the start cut included)
+        trials: dict[float, tuple[float, float]] = {}
+        last = None
+        for cut in order:
+            if trials and deadline is not None and clock.now() > deadline:
+                break
+            if trials:
+                build.restore(snap)
+            trials[cut] = trial(cut)
+            last = cut
         top = max(score for score, _ in trials.values())
-        best = min(c for c in BYPASS_CUTS if trials[c][0] >= top - EPSILON)
-        if best != BYPASS_CUTS[-1]:
+        best = min(c for c in trials if trials[c][0] >= top - EPSILON)
+        if best != last:
+            build.restore(snap)
             trial(best)
         self.bypass_rows = {"cut": best, "trials": {c: {"score": round(v[0], 6), "dps": round(v[1], 1)}
-                                                    for c, v in trials.items()}}
+                                                    for c, v in sorted(trials.items())},
+                            **({"cut_short": True} if len(trials) < len(BYPASS_CUTS) else {})}
 
     def feeder_round(self, deadline: float) -> bool:
         """(SEARCH40; FEEDER_ROUND's comment) A Twister build's Whirlwind feeders: each legal one added as a side group,

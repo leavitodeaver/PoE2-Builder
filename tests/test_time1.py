@@ -404,3 +404,70 @@ def test_a_casting_minion_main_pays_by_its_minions_damage_and_isnt_divided_by_po
     assert scales[models.TIME_FIT + "the Sniper's Gas Arrow Command"] == 0.0
     assert abs(scales["Raging Spirits"] - 0.874) < 1e-9 and abs(scales[models.MAIN_SHARE] - 0.874) < 1e-9
     assert "PoB applies none of them to its minions' damage" in next(n for n in notes if n.get("shares"))["basis"]
+
+
+class _BypassBuild:
+    """(TIME4, SEARCH55's review) A build whose settled score depends on the cut AND on the state the trial starts from:
+    each settle without a restore drifts the state by +1, so a cut read from the previous cut's rest reads differently."""
+
+    def __init__(self):
+        from types import SimpleNamespace
+        self.objective = SimpleNamespace()
+        self.bypass_inc = {"Arctic Howl": 2.7}
+        self.drift = 0
+        self.restores = 0
+
+    def snapshot(self):
+        return {"drift": self.drift, "choices": dict(getattr(self.objective, models.PRESS_CHOICES, None) or {})}
+
+    def restore(self, snap):
+        self.drift = snap["drift"]
+        setattr(self.objective, models.PRESS_CHOICES, dict(snap["choices"]))
+        self.restores += 1
+
+
+def _bypass_search(build, clock_after=None):
+    from builder.search.inner import Search
+    search = Search.__new__(Search)
+    search.build = build
+    seen = []
+
+    def rest(label, passes=None):
+        cut = models.press_choices(build).get(models.BYPASS_CUT, 0.0)
+        seen.append((cut, build.drift))
+        score = 10.0 - (cut - 0.5) ** 2 + build.drift  # (best at the half cut, read from the same start)
+        build.drift += 1
+        if clock_after is not None and len(seen) >= clock_after:
+            build.past_deadline = True
+        return score, score * 100.0
+    search._rest_rescore = rest
+    return search, seen
+
+
+def test_bypass_round_reads_every_cut_from_the_same_start():
+    build = _BypassBuild()
+    search, seen = _bypass_search(build)
+    search.bypass_round()
+    # every trial starts at drift 0 (restored); before, cut 1 started at drift 4 and won on drift alone
+    assert [d for _, d in seen[:len(models.BYPASS_CUTS)]] == [0] * len(models.BYPASS_CUTS)
+    assert search.bypass_rows["cut"] == 0.5
+    assert models.press_choices(build)[models.BYPASS_CUT] == 0.5
+    assert "cut_short" not in search.bypass_rows
+
+
+def test_bypass_round_honours_the_deadline(monkeypatch):
+    from builder import clock
+    build = _BypassBuild()
+    build.past_deadline = False
+    search, seen = _bypass_search(build, clock_after=2)
+    monkeypatch.setattr(clock, "now", lambda: 100.0 if build.past_deadline else 0.0)
+    search.bypass_round(50.0)
+    # the current cut (0) first, then one more; the deadline stops the rest, the best read is kept
+    assert [c for c, _ in seen] == [0.0, 0.25]
+    assert search.bypass_rows["cut"] == 0.25 and search.bypass_rows.get("cut_short") is True
+    # past the deadline at the start: nothing tried, nothing changed
+    build2 = _BypassBuild()
+    search2, seen2 = _bypass_search(build2)
+    monkeypatch.setattr(clock, "now", lambda: 100.0)
+    search2.bypass_round(50.0)
+    assert seen2 == [] and models.press_choices(build2) == {}
