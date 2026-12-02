@@ -58,6 +58,24 @@ OUT = ROOT / "builder" / "data" / "beast_mods.json"
 # re-rolls a Rare (R80-2, MEDIUM-HIGH; not in maps, 0.2.0e).
 AREAS = SCRATCH / "manager" / "research" / "beast-tags-r80.json"
 MAP_LEVEL = 65  # (waystone maps open at area level 65: an area below it is a campaign area)
+# (BEAST3; R82-8, the manager's 17:50 / 20:18 rulings) GeometryAttack, RESEARCH80's export (scratch/research80/gf8; not in
+# data/): a daemon skill's area by its GrantedEffects SkillID: _unnamed6 the radius in tenths of a metre, _unnamed5 where
+# it is centred (2 = on the caster, 4 = at the target: R82-2's decode, MEDIUM), _unnamed3 its delay in ms, GroundEffect
+# the GroundEffectTypes row it lays (RESEARCH82's export: 0 IgnitedGround, 1 ChilledGround, 7 ShockedGround).
+GEOMETRY = SCRATCH / "research80" / "gf8" / "tables" / "GeometryAttack.json"
+GROUND_TYPES = {0: "Ignited", 1: "Chilled", 7: "Shocked"}
+# A trail's ground (CGE... skills, no GeometryAttack row) by its art stat.
+GROUND_ART = {"ground_lightning_art_variation": "Shocked", "ground_fire_art_variation": "Ignited",
+              "ground_ice_art_variation": "Chilled", "ground_maelstrom_art_variation": "Chilled"}
+# Grounds whose trigger reading is weaker than the others' (R82-8): Heated's twin's plate reads "Burning Ground on Death"
+# while the monster's reads "Periodically unleashes Fire" and Bombardier's twin carries "Periodically unleashes [Fire]":
+# the two fire plates look swapped in ArchnemesisMods; its daemon has the same 10 s frame as Electrocuting's / Frosted's.
+TRIGGER_CONFIDENCE = {"MonsterBurningGroundOnDeath1": (
+    "MEDIUM-LOW", "its twin's plate reads \"Burning Ground on Death\", the two fire plates look swapped in the game's "
+    "ArchnemesisMods (R82-8); the same 10 s daemon frame as Electrocuting's, so periodic")}
+# (BEAST3; R82-8: "R80-3's 0 for Beacons is wrong") families whose twin's daemon places a delayed explosion off its own
+# cooldown: "Periodic <element> Explosions" on the twin's plate.
+BURST_FAMILIES = ("MonsterModMinionBeacon",)
 
 # Monster categories (MonsterCategories, R79-3 (d)): 4 = Beast. Undead's index is read from the table by its Id.
 # poe2db's Monster Modifiers page (BEAST2, saved 1 Dec 2026): each mod's plate text, where KeywordPopups has no entry.
@@ -162,24 +180,75 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
     popups = {k["Id"]: (k.get("Term") or "", k.get("Definition") or "") for k in _load(GAME / "KeywordPopups.json")}
     plates = poe2db_plates()
 
-    def daemon(path: str) -> list[dict]:  # (the helper monster's skills: id, cooldown s, constant stats)
+    geometry = {r["Id"]: r for r in _load(GEOMETRY)} if GEOMETRY.exists() else {}
+    first_level: dict[int, dict] = {}
+    for r in _load(GAME / "GrantedEffectStatSetsPerLevel.json"):
+        first_level.setdefault(_int(r.get("StatSet")), r)
+
+    def daemon(path: str) -> list[dict]:
+        """The helper monster's skills: id, cooldown s, constant stats; (BEAST3) its area (GeometryAttack: radius m,
+        origin, delay s, the ground type it lays) and the damage its level row resolves (hit: {element: [min, max]},
+        dot: {element: per second}; BaseResolvedValues, the level they're resolved at UNVERIFIED)."""
         out = []
         for g in _v((varieties.get(path) or {}).get("GrantedEffects") or []):
             e = effects[g]
             s = sets[e["StatSet"]] if _int(e.get("StatSet")) is not None else {}
-            out.append({"skill": e["Id"], "cooldown": cooldowns.get(g, 0) / 1000,
-                        "stats": {stats[x]["Id"]: v for x, v in zip(s.get("ConstantStats") or [],
-                                                                    s.get("ConstantStatsValues") or [])}})
+            row = {"skill": e["Id"], "cooldown": cooldowns.get(g, 0) / 1000,
+                   "stats": {stats[x]["Id"]: v for x, v in zip(s.get("ConstantStats") or [],
+                                                               s.get("ConstantStatsValues") or [])}}
+            area = geometry.get(_int(e.get("SkillID")) or -1)
+            if area is not None:
+                row["geometry"] = {"radius": (_int(area.get("_unnamed6")) or 0) / 10,
+                                   "origin": _int(area.get("_unnamed5")),
+                                   "delay": (_int(area.get("_unnamed3")) or 0) / 1000,
+                                   "ground": GROUND_TYPES.get(_int(area.get("GroundEffect"))
+                                                              if area.get("GroundEffect") is not None else -1)}
+            set_id = _int(e.get("StatSet"))
+            level = first_level.get(set_id if set_id is not None else -1) or {}
+            resolved = dict(zip((stats[x]["Id"] for x in _v(level.get("FloatStats") or [])),
+                                _v(level.get("BaseResolvedValues") or [])))
+            hit: dict[str, list] = {}
+            for sid, v in resolved.items():
+                if (found := re.match(r"spell_(minimum|maximum)_base_(\w+)_damage$", sid)):
+                    hit.setdefault(found.group(2).capitalize(), [0, 0])[found.group(1) == "maximum"] = v
+                elif (found := re.match(r"base_(\w+)_damage_to_deal_per_minute$", sid)):
+                    row.setdefault("dot", {})[found.group(1).capitalize()] = round(v / 60, 2)
+            if hit:
+                row["hit"] = hit
+            out.append(row)
         return out
 
-    def shocked_ground(skills: list[dict]) -> dict | None:
-        lays = next((s for s in skills if "shocked_ground_base_magnitude_override" in s["stats"]), None)
+    def ground_of(mod_id: str, skills: list[dict]) -> dict | None:
+        """(BEAST2; BEAST3 for every ground type) The ground the twin's daemon lays: its type (the GeometryAttack's
+        GroundEffect, else the skill's art stat), seconds, cooldown, Shock magnitude (shocked_ground_base_magnitude_
+        override, else None), radius (GeometryAttack; None for a trail), the nova's own hit and the ground's damage a
+        second."""
+        lays = next((s for s in skills if "base_skill_effect_duration" in s["stats"]
+                     and ((s.get("geometry") or {}).get("ground") or set(s["stats"]) & set(GROUND_ART))), None)
         if lays is None:
             return None
+        kind = ((lays.get("geometry") or {}).get("ground")
+                or next(GROUND_ART[x] for x in lays["stats"] if x in GROUND_ART))
         every = max((s["cooldown"] for s in skills), default=0.0)
-        return {"type": "Shocked", "seconds": lays["stats"]["base_skill_effect_duration"] / 1000, "every": every,
-                "magnitude": lays["stats"]["shocked_ground_base_magnitude_override"],
-                "trigger": "periodic" if every > 0 else "move", "skill": lays["skill"]}
+        out = {"type": kind, "seconds": lays["stats"]["base_skill_effect_duration"] / 1000, "every": every,
+               "magnitude": lays["stats"].get("shocked_ground_base_magnitude_override"),
+               "trigger": "periodic" if every > 0 else "move", "skill": lays["skill"],
+               "radius": (lays.get("geometry") or {}).get("radius") or None,
+               "hit": lays.get("hit") or {}, "dot": lays.get("dot") or {}}
+        if mod_id in TRIGGER_CONFIDENCE:
+            out["trigger_confidence"], out["trigger_why"] = TRIGGER_CONFIDENCE[mod_id]
+        return out
+
+    def burst_of(skills: list[dict]) -> dict | None:
+        """(BEAST3) A daemon that places a delayed explosion off its own cooldown (the Beacons): every (s), radius,
+        delay, origin and the hit."""
+        every = max((s["cooldown"] for s in skills), default=0.0)
+        boom = next((s for s in skills if s.get("hit") and s.get("geometry")), None)
+        if every <= 0 or boom is None:
+            return None
+        g = boom["geometry"]
+        return {"every": every, "skill": boom["skill"], "hit": boom["hit"], "radius": g["radius"], "delay": g["delay"],
+                "origin": g["origin"]}
 
     def buff(row: dict) -> dict | None:
         t = _int(row.get("BuffTemplate"))
@@ -211,19 +280,30 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         aura = buff(twin)
         obj = twin.get("MonsterMetadata") or ""
         skills = daemon(obj) if obj else []
-        ground = shocked_ground(skills)
+        ground = ground_of(m["Id"], skills)
         text = popups.get(m["Id"], ("", ""))[1]
+        plate = entry["plate"]
         extra: dict = {}
         if m["Id"] in REPORTED:
             kind, basis = "reported", f"players report {REPORTED[m['Id']]} does nothing on a companion ({REPORTED_SOURCE})"
         elif aura and "allies" in (aura["text"] + " " + aura["name"]).lower():
             kind, basis = "ally_aura", f"buff {aura['template']}: \"{aura['text'] or aura['name']}\" (radius {aura['radius']})"
-        elif ground and (ground["trigger"] == "periodic" or "as they move" in text):
+        elif ground and (ground["trigger"] == "periodic" or "as they move" in text or plate.startswith("Trail of")):
             kind, extra = "ground", {"ground": ground}
-            basis = (f"its player twin's helper monster ({obj}) lays Shocked Ground ({ground['skill']}): "
-                     f"{ground['magnitude']:g}% Shock, {ground['seconds']:g} s, "
-                     + (f"every {ground['every']:g} s (its own skill's cooldown; poe2db's plate: "
-                        f"\"{entry['plate']}\")" if ground["trigger"] == "periodic" else f"\"{text}\""))
+            basis = (f"its player twin's helper monster ({obj}) lays {ground['type']} Ground ({ground['skill']}): "
+                     + (f"{ground['magnitude']:g}% Shock, " if ground["magnitude"] else "")
+                     + f"{ground['seconds']:g} s, "
+                     + (f"{ground['radius']:g} m round the beast (GeometryAttack), " if ground["radius"] else "")
+                     + (f"every {ground['every']:g} s (its own skill's cooldown; the plate: \"{plate}\""
+                        + (f"; {ground['trigger_why']}, {ground['trigger_confidence']}" if ground.get("trigger_why")
+                           else "") + ")"
+                        if ground["trigger"] == "periodic" else f"as it moves (\"{text or plate}\")"))
+        elif set(entry["families"]) & set(BURST_FAMILIES) and (burst := burst_of(skills)):
+            kind, extra = "burst", {"burst": burst}
+            basis = (f"its player twin's helper monster ({obj}) places an explosion ({burst['skill']}) every "
+                     f"{burst['every']:g} s (its own skill's cooldown; the plate: \"{plate}\"; R82-8: periodic, not on "
+                     f"its pack's deaths) that lands {burst['delay']:g} s later in {burst['radius']:g} m: "
+                     + ", ".join(f"{lo:g}-{hi:g} {el}" for el, (lo, hi) in burst["hit"].items()))
         elif m["Id"] in TEXT_MODS:
             kind = "self_buff"
             values = {sid: float(g.group(1)) for sid, pat in TEXT_STATS if (g := re.search(pat, text))}

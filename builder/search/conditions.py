@@ -6150,7 +6150,10 @@ def chilled_share(stats: dict) -> float:
     # (MECH106, R58-2) a main Icestorm consumes the ground's / aura's Chill and the boss is immune to Chill for 1 s after
     # each consume (KeywordPopups Consume), so it is un-Chilled that long per consume: CHILL_CONSUMES' consumes a second
     lull = min(1.0, max(0.0, number(stats.get(CHILL_CONSUMES))) * models.CONSUME_IMMUNE)
-    standing = 1.0 - (1.0 - ground) * (1.0 - aura)
+    # (BEAST3, R82-8: Frosted is periodic) a tamed beast's Chilled Ground, as your own ground (conditions.beast_ground_
+    # share's "Chilled"; its Chill's magnitude isn't in the data: MEDIUM-LOW, the beast's note gives the 0 row)
+    beast = min(max(number((stats.get("_beast_chill") or (0.0, ""))[0]), 0.0), 1.0)
+    standing = 1.0 - (1.0 - ground) * (1.0 - aura) * (1.0 - beast)
     consumed = consume_chill_share(stats)[0]  # (MECH108: Biting Frost II's Chill on each Freeze it consumes)
     side = side_chill_share(stats)[0]  # (MECH109: the other groups' Chills, SIDE_CHILL's note)
     return 1.0 - ((1.0 - chill_share(stats)) * (1.0 - standing * (1.0 - lull)) * (1.0 - consumed)
@@ -11036,49 +11039,124 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
     return 1.0 - off, "; ".join(parts + notes) + tail
 
 
-# A tamed beast's Shocked Ground on the boss (BEAST2, AUDIT51 A51-17, an UNDERCOUNT: 0 before). Two keepable monster mods'
-# player twins lay it with the magnitude on the helper monster's own skill (shocked_ground_base_magnitude_override 30; game
-# 26650308, models.beast_catalog's "ground"; CLAUDE.md's "monster-only" example is a finding on that stat's monster users
-# alone): Electrocuting ("Periodically unleashes Lightning", poe2db's plate; 6 s every 10 s, the skill's cooldown) and
-# Trail of Lightning ("leaves a trail of Shocked Ground as they move", 4 s). The ground is laid where the beast stands, so
-# it is on the boss only for a beast that fights on it (models.beast_at_boss; the ground's radius isn't in the data:
-# SHOCKED_GROUND_RADIUS, UNVERIFIED). Periodic: covered seconds / cooldown, x ground_stay (the boss walks out). Moving: the
-# beast moves when the boss goes out of its attack range (bosses.relocations, the preset's tallied moves, a gain's lowest
-# reading; a boss that never moves: 0), a trail reaching the boss for its seconds after the beast catches up (the mean move
-# over the beast's own speed); random moves, k a second: e^(-k t)(1 - e^(-k s)). Its Shock is the beast's: 30% x the
-# boss's own Shock effect, not your magnitude modifiers (KeywordPopups BuffMagnitude: "come from whoever applies it").
-# Your own 'on Shocked Ground' lines and wind skills don't read the beast's ground (GAP, an UNDERCOUNT).
-def beast_ground_share(stats: dict, grounds: list[dict] | None) -> tuple[float, float, str]:
-    """(share of the fight the boss stands in tamed beasts' Shocked Ground, its Shock % at the base, how)."""
+# A tamed beast's grounds on the boss (BEAST2, AUDIT51 A51-17, an UNDERCOUNT: 0 before; BEAST3 on the manager's
+# rulings of 1 Dec 17:50 (R82-8) / 20:18 (A52-18)). The keepable mods' player twins lay them through a helper monster
+# (models.beast_catalog's "ground", game 26650308): Electrocuting ("Periodically unleashes Lightning", the game's own
+# ArchnemesisMods plate for the twin, patch 0.1.1: PERIODIC, HIGH): Shocked Ground 30 (shocked_ground_base_magnitude_
+# override) for 6 s every 10 s (its daemon's cooldown); Frosted (Chilled) and Heated (Ignited, its trigger MEDIUM-LOW: the
+# fire plates look swapped) the same frame; the trails (of Lightning / Ice / Fire) as the beast MOVES. A nova's ground is
+# a circle of 1.8 m round the BEAST (GeometryAttack 11015-11017, centred on the caster, R82-2's decode MEDIUM), so it is on
+# the boss only when the beast's own attack range is within 1.8 m + the boss's hit radius (models.beast_at_boss; a
+# trail's radius isn't in the data: SHOCKED_GROUND_RADIUS, UNVERIFIED). Periodic: covered seconds / cooldown, x
+# ground_stay (the boss walks out; standing in it only, HEADLINE: R82-8's clip shows a ground's Shock with no timer). Moving:
+# the beast moves when the boss goes out of its attack range (bosses.relocations, the preset's tallied moves; a boss that
+# never moves: 0), a trail reaching the boss for its seconds after the beast catches up (the mean move over the beast's own
+# speed); random moves, k a second: e^(-k t)(1 - e^(-k s)). The Shock is the beast's: 30% x the boss's own Shock effect,
+# never your magnitude modifiers (KeywordPopups BuffMagnitude: "come from whoever applies it"; MEDIUM); the strongest
+# Shock on the boss applies (_shock_effect's box), so a build that already Shocks harder gains nothing from it. The boss
+# is Shocked for every "Shocked enemy" line (a state), never for "enemies you Shock" / "Shock you inflict" lines (R82-8,
+# MEDIUM-LOW): checked, every shock_share / _ground_shocked reader in conditions / assumptions / models (target_ailment_
+# share, drain_share, Mana Remnants, snap_found, elemental_ailment_share, conditionEnemyShocked, _shock_effect) reads the
+# boss's Shocked STATE; the "on Shocking" / "Shock you inflict" readers (the Exposure supports, Lightning Infusion
+# Remnants, shockMagnitude, ailment_stacks) read the build's own ShockChancePerHit / shockMagnitude, which no beast ground
+# touches. ROWS (Electrocuting): 20 magnitude (one clip's icon), each ground leaving an 8 s Shock (6 s + 8 s > 10 s:
+# 100%), 0 (the beast out of reach or the nova firing late: the mod's own "without it" row). Your own 'on Shocked
+# Ground' lines and wind skills don't read the beast's ground (MECH-A's GAP, an UNDERCOUNT).
+BEAST_SHOCK_ROW = 20.0  # (R82-8's clip: the Shocked icon at 20% with no timer)
+BEAST_SHOCK_LINGER = 8.0  # (KeywordPopups Shock: 8 s on non-players; the row where each ground leaves one behind)
+
+
+def beast_ground_share(stats: dict, grounds: list[dict] | None, kind: str = "Shocked",
+                       variant: str = "") -> tuple[float, float, str]:
+    """(share of the fight the boss stands in tamed beasts' `kind` Ground, its Shock % at the base (Shocked only), how).
+    `variant` "mag20": the Shock at BEAST_SHOCK_ROW; "linger": each periodic ground leaving an 8 s Shock behind; a
+    ground's own "variant" key (Assumptions.beast_ground_taken: one beast's row) wins over it."""
     off, magnitude, parts = 1.0, 0.0, []
+    size = bosses.hit_radius(stats)[0]
     for g in grounds or ():
-        seconds, reach = number(g.get("seconds")), g.get("reach")
-        who = f"{g.get('beast')}'s {g.get('label')} ({number(g.get('magnitude')):g}% Shock, {seconds:g} s"
-        if not models.beast_at_boss(reach, SHOCKED_GROUND_RADIUS):
-            parts.append(f"{who}): it fights {number(reach[0]):g} m from the boss, its ground ({SHOCKED_GROUND_RADIUS:g} m "
-                         "assumed) doesn't reach it: 0")
+        if g.get("type") != kind:
             continue
+        seconds, reach = number(g.get("seconds")), g.get("reach")
+        radius = number(g.get("radius")) or SHOCKED_GROUND_RADIUS
+        variant_here = g.get("variant") or variant
+        mag = (BEAST_SHOCK_ROW if variant_here == "mag20" else number(g.get("magnitude"))) if kind == "Shocked" else 0.0
+        who = (f"{g.get('beast')}'s {g.get('label')} ({kind} Ground" + (f", {mag:g}% Shock" if mag else "")
+               + f", {seconds:g} s, {radius:g} m round the beast"
+               + ("" if g.get("radius") else " assumed (a trail's radius isn't in the data, UNVERIFIED)"))
+        if not models.beast_at_boss(reach, radius, size):
+            parts.append(f"{who}): it fights {number(reach[0]):g} m from the boss, its {radius:g} m circle with the "
+                         f"boss's {size:g} m doesn't reach it: 0")
+            continue
+        where = (f"; the beast's attack range {number(reach[0]):g} m within {radius:g} m + the boss's {size:g} m (MEDIUM-"
+                 f"LOW; row: {'reaching' if number(reach[0]) <= radius else 'not reaching'} if the boss's centre must be "
+                 f"inside)" if reach else "; no PoB range: taken at the boss (MEDIUM-LOW)")
         if g.get("trigger") == "periodic":
             every = number(g.get("every"))
-            up0 = _covered(1.0 / every, 1.0, seconds) if every > 0 else 0.0
-            stay, row, how = ground_stay(stats, SHOCKED_GROUND_RADIUS, seconds, 1.0 / every if every > 0 else 0.0)
-            up = up0 * stay
-            parts.append(f"{who} every {every:g} s): {up:.0%}{'; ' + how if stay < 1 else ''} (rows: the boss standing "
-                         f"still {up0:.0%}; every move its mean length {up0 * row:.0%}; a trigger that waits for something "
-                         "else 0; that it fires off its cooldown in a fight: MEDIUM)")
+            if variant_here == "linger" and kind == "Shocked":
+                up0 = _covered(1.0 / every, 1.0, seconds + BEAST_SHOCK_LINGER) if every > 0 else 0.0
+                up, how = up0, f"each ground leaving an {BEAST_SHOCK_LINGER:g} s Shock behind (the row)"
+                stay = 1.0
+            else:
+                up0 = _covered(1.0 / every, 1.0, seconds) if every > 0 else 0.0
+                stay, row, how = ground_stay(stats, radius, seconds, 1.0 / every if every > 0 else 0.0)
+                up = up0 * stay
+            label = (f"; {g.get('trigger_why')}, {g.get('trigger_confidence')}" if g.get("trigger_why") else
+                     "; that it fires off its cooldown in a fight: MEDIUM (R82-8; whether it waits for an enemy near is "
+                     "UNVERIFIED)")
+            rows = (f"; rows: {BEAST_SHOCK_ROW:g}% Shock; each ground leaving an {BEAST_SHOCK_LINGER:g} s Shock "
+                    f"{_covered(1.0 / every, 1.0, seconds + BEAST_SHOCK_LINGER) if every > 0 else 0.0:.0%}; out of reach "
+                    "or firing late 0" if kind == "Shocked" and not variant_here else
+                    "; row: if it waits for something else, 0")
+            parts.append(f"{who}, every {every:g} s): {up:.0%}{'; ' + how if stay < 1 or variant_here else ''} (the boss "
+                         f"standing still {up0:.0%}){where}{label}{rows}")
         else:
             rate, metres, how = bosses.relocations(stats)
             near = number(reach[0]) if reach else 0.0
             k = rate * math.exp(-near / metres) if metres > 0 else 0.0
             lag = metres / number(g.get("speed")) if number(g.get("speed")) > 0 else 0.0
             up = math.exp(-k * lag) * (1.0 - math.exp(-k * seconds)) if k > 0 else 0.0
-            parts.append(f"{who} as it moves): {up:.0%}: it follows the boss's moves past its {near:g} m range, "
-                         f"{k * 60:.1f} a minute ({how}), {lag:.1f} s behind (LOW); a boss that stands still: 0")
+            parts.append(f"{who}, as it moves): {up:.0%}: it follows the boss's moves past its {near:g} m range, "
+                         f"{k * 60:.1f} a minute ({how}), {lag:.1f} s behind (LOW); a boss that stands still: 0; a build "
+                         "that moves its beast more (Commands, kiting) isn't read (GAP)")
         off *= 1.0 - up
         if up > 0:
-            magnitude = max(magnitude, number(g.get("magnitude")))
-    return 1.0 - off, magnitude, "; ".join(parts) + ("; the ground at the beast, its radius not in the data (LOW)" if parts
-                                                     else "")
+            magnitude = max(magnitude, mag)
+    return 1.0 - off, magnitude, "; ".join(parts)
+
+
+def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float, list[str]]:
+    """(BEAST3; R82-8 "R80-3's 0 for Beacons was wrong") The damage a second the tamed beasts' helper monsters deal the
+    boss themselves, outside PoB and unscaled by your modifiers (the daemon's own: its level row's BaseResolvedValues,
+    the level they're resolved at UNVERIFIED, LOW): each periodic nova's hit (on the boss when its circle reaches it,
+    as the ground), each ground's damage a second at its share (Heated's / the trails' Fire, Frosted's Cold: whether a
+    Chilled Ground deals it is UNVERIFIED), each Beacon's explosion every its cooldown, the boss still inside its 2 m
+    area when it lands 3.75 s later (bosses.still_there; it is placed at the target, origin 4: MEDIUM-LOW). Each x the
+    boss's resistance to its element (the preset's). (DPS, how per source)."""
+    boss = bosses.of(stats)
+    size = bosses.hit_radius(stats)[0]
+    total, parts = 0.0, []
+    for g in grounds or ():
+        mean = lambda hit: sum((lo + hi) / 2 * (1 - number(getattr(boss, el.lower(), 0)) / 100)  # noqa: E731
+                               for el, (lo, hi) in (hit or {}).items())
+        if g.get("type") == "burst":
+            every = number(g.get("every"))
+            there, how = bosses.still_there(stats, number(g.get("radius")), number(g.get("delay")))
+            dps = mean(g.get("hit")) * there / every if every > 0 else 0.0
+            total += dps
+            parts.append(f"{g.get('beast')}'s {g.get('label')}: {dps:.1f} a second ({', '.join(f'{lo:g}-{hi:g} {el}' for el, (lo, hi) in g['hit'].items())} "
+                         f"every {every:g} s, after the boss's resistance; {how})")
+            continue
+        reach, radius = g.get("reach"), number(g.get("radius")) or SHOCKED_GROUND_RADIUS
+        if not models.beast_at_boss(reach, radius, size):
+            continue
+        share = beast_ground_share(stats, [g], g.get("type") or "")[0]
+        hit = mean(g.get("hit")) / number(g.get("every")) if g.get("hit") and number(g.get("every")) > 0 else 0.0
+        dot = sum(v * (1 - number(getattr(boss, el.lower(), 0)) / 100) for el, v in (g.get("dot") or {}).items()) * share
+        if hit + dot > 0:
+            total += hit + dot
+            parts.append(f"{g.get('beast')}'s {g.get('label')}: {hit + dot:.1f} a second (its nova's hit {hit:.1f}, its "
+                         f"ground's damage {dot:.1f} at its {share:.0%})")
+    return total, parts
 
 
 # Jagged Ground (MECH51; RESEARCH5's spike-pit.md, game files HIGH; FIX_QUEUE RESEARCH12 / AUDIT10). Its ledger condition
@@ -14951,6 +15029,8 @@ class Conditions:
             stats["_sg_leap"] = self._leap_ground(stats)
         stats["_shocked_ground"] = shocked_ground(stats, texts)
         stats["_beast_ground"] = beast_ground_share(stats, getattr(self.build, "beast_grounds", None))  # (BEAST2)
+        chill = beast_ground_share(stats, getattr(self.build, "beast_grounds", None), "Chilled")  # (BEAST3: Frosted)
+        stats["_beast_chill"] = (chill[0], chill[2]) if chill[0] > 0 else None
         creeping = self._creeping_chill(texts, stats) if CREEPING_CHILL in gem_types else None
         stats["_chilled_ground"] = chilled_ground(  # (MECH76, for COV-A's Desert's Scorn; MECH93: Creeping Chill)
             stats, texts, main_gems, creeping)

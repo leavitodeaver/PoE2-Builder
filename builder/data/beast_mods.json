@@ -194,6 +194,9 @@
     },
     {
      "cooldown": 0.0,
+     "dot": {
+      "Fire": 16.18
+     },
      "skill": "CGEPlayerAbyssGeyserFire",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": -75,
@@ -281,6 +284,12 @@
     },
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.12,
+      "ground": null,
+      "origin": 4,
+      "radius": 1.0
+     },
      "skill": "GSPlayerMonsterModAbyssKurgalsGaspProjectileImpact",
      "stats": {}
     },
@@ -348,6 +357,12 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "hit": {
+      "Physical": [
+       16,
+       24
+      ]
+     },
      "skill": "EDSPlayerMonsterModAbyssMeteor",
      "stats": {
       "active_skill_base_physical_damage_%_to_convert_to_fire": 60,
@@ -433,6 +448,18 @@
     },
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.066,
+      "ground": null,
+      "origin": 4,
+      "radius": 1.0
+     },
+     "hit": {
+      "Physical": [
+       8,
+       13
+      ]
+     },
      "skill": "GSPlayerMonsterModAbyssPustuleExplode",
      "stats": {
       "base_chance_to_poison_on_hit_%": 50
@@ -478,6 +505,9 @@
     },
     {
      "cooldown": 0.0,
+     "dot": {
+      "Physical": 9.72
+     },
      "skill": "CGEMonsterModShadeWalkerGround",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": 50,
@@ -516,11 +546,23 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "dot": {
+      "Physical": 145.7
+     },
+     "geometry": {
+      "delay": 0.0,
+      "ground": null,
+      "origin": 3,
+      "radius": 2.4
+     },
      "skill": "PlayerMonsterModAbyssManaSiphonerRing1",
      "stats": {}
     },
     {
      "cooldown": 0.0,
+     "dot": {
+      "Physical": 145.7
+     },
      "skill": "PlayerMonsterModAbyssManaSiphonerRing2",
      "stats": {}
     }
@@ -555,6 +597,12 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "hit": {
+      "Physical": [
+       14,
+       21
+      ]
+     },
      "skill": "MMSPlayerMonsterModSoulcanoMortar",
      "stats": {
       "active_skill_base_physical_damage_%_to_convert_to_fire": 50,
@@ -632,6 +680,18 @@
     },
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.099,
+      "ground": null,
+      "origin": 4,
+      "radius": 1.9
+     },
+     "hit": {
+      "Physical": [
+       218,
+       327
+      ]
+     },
      "skill": "GSPlayerMonsterModAbyssCrystalMine",
      "stats": {}
     }
@@ -888,6 +948,12 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "hit": {
+      "Fire": [
+       6,
+       9
+      ]
+     },
      "skill": "MPSPlayerMonsterModBombardier",
      "stats": {
       "monster_projectile_variation": 1379,
@@ -897,6 +963,12 @@
     },
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.099,
+      "ground": null,
+      "origin": 4,
+      "radius": 1.2
+     },
      "skill": "GSPlayerMonsterModBombardierProjImpact",
      "stats": {}
     },
@@ -945,7 +1017,7 @@
   },
   "MonsterBurningGroundOnDeath1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/GroundOnDeath/Player/BurningGroundDaemonParent_",
+   "basis": "its player twin's helper monster (Metadata/Monsters/MonsterMods/GroundOnDeath/Player/BurningGroundDaemonParent_) lays Ignited Ground (GSPlayerMonsterModBurningGroundNova): 6 s, 1.8 m round the beast (GeometryAttack), every 10 s (its own skill's cooldown; the plate: \"Burning Ground on Death\"; its twin's plate reads \"Burning Ground on Death\", the two fire plates look swapped in the game's ArchnemesisMods (R82-8); the same 10 s daemon frame as Electrocuting's, so periodic, MEDIUM-LOW)",
    "buff": null,
    "daemon": [
     {
@@ -955,6 +1027,21 @@
     },
     {
      "cooldown": 0.0,
+     "dot": {
+      "Fire": 64.75
+     },
+     "geometry": {
+      "delay": 0.175,
+      "ground": "Ignited",
+      "origin": 2,
+      "radius": 1.8
+     },
+     "hit": {
+      "Fire": [
+       186,
+       280
+      ]
+     },
      "skill": "GSPlayerMonsterModBurningGroundNova",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": 0,
@@ -966,7 +1053,27 @@
    "families": [
     "MonsterModGroundEffect"
    ],
-   "kind": "object",
+   "ground": {
+    "dot": {
+     "Fire": 64.75
+    },
+    "every": 10.0,
+    "hit": {
+     "Fire": [
+      186,
+      280
+     ]
+    },
+    "magnitude": null,
+    "radius": 1.8,
+    "seconds": 6.0,
+    "skill": "GSPlayerMonsterModBurningGroundNova",
+    "trigger": "periodic",
+    "trigger_confidence": "MEDIUM-LOW",
+    "trigger_why": "its twin's plate reads \"Burning Ground on Death\", the two fire plates look swapped in the game's ArchnemesisMods (R82-8); the same 10 s daemon frame as Electrocuting's, so periodic",
+    "type": "Ignited"
+   },
+   "kind": "ground",
    "label": "Burning Ground On Death",
    "level": [
     4,
@@ -1000,11 +1107,14 @@
   },
   "MonsterBurningGroundTrail1": {
    "affix": "suffix",
-   "basis": "object file Metadata/Monsters/Daemon/Archnemesis/Player/FlameWalkerDaemon",
+   "basis": "its player twin's helper monster (Metadata/Monsters/Daemon/Archnemesis/Player/FlameWalkerDaemon) lays Ignited Ground (CGEArchnemesisPlayerFlameWalkerGround): 3 s, as it moves (\"Trail of Fire\")",
    "buff": null,
    "daemon": [
     {
      "cooldown": 0.0,
+     "dot": {
+      "Fire": 60.55
+     },
      "skill": "CGEArchnemesisPlayerFlameWalkerGround",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": 0,
@@ -1016,7 +1126,20 @@
    "families": [
     "MonsterModGroundEffect"
    ],
-   "kind": "object",
+   "ground": {
+    "dot": {
+     "Fire": 60.55
+    },
+    "every": 0.0,
+    "hit": {},
+    "magnitude": null,
+    "radius": null,
+    "seconds": 3.0,
+    "skill": "CGEArchnemesisPlayerFlameWalkerGround",
+    "trigger": "move",
+    "type": "Ignited"
+   },
+   "kind": "ground",
    "label": "Burning Ground Trail",
    "level": [
     4,
@@ -1126,7 +1249,7 @@
   },
   "MonsterChilledGroundOnDeath1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/GroundOnDeath/Player/ColdSnapGroundDaemonParent",
+   "basis": "its player twin's helper monster (Metadata/Monsters/MonsterMods/GroundOnDeath/Player/ColdSnapGroundDaemonParent) lays Chilled Ground (GSPlayerMonsterModChillGroundNova): 6 s, 1.8 m round the beast (GeometryAttack), every 10 s (its own skill's cooldown; the plate: \"Periodically unleashes Ice\")",
    "buff": null,
    "daemon": [
     {
@@ -1136,6 +1259,21 @@
     },
     {
      "cooldown": 0.0,
+     "dot": {
+      "Cold": 203.97
+     },
+     "geometry": {
+      "delay": 0.175,
+      "ground": "Chilled",
+      "origin": 2,
+      "radius": 1.8
+     },
+     "hit": {
+      "Cold": [
+       186,
+       280
+      ]
+     },
      "skill": "GSPlayerMonsterModChillGroundNova",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": 0,
@@ -1147,7 +1285,25 @@
    "families": [
     "MonsterModGroundEffect"
    ],
-   "kind": "object",
+   "ground": {
+    "dot": {
+     "Cold": 203.97
+    },
+    "every": 10.0,
+    "hit": {
+     "Cold": [
+      186,
+      280
+     ]
+    },
+    "magnitude": null,
+    "radius": 1.8,
+    "seconds": 6.0,
+    "skill": "GSPlayerMonsterModChillGroundNova",
+    "trigger": "periodic",
+    "type": "Chilled"
+   },
+   "kind": "ground",
    "label": "Chilled Ground On Death",
    "level": [
     4,
@@ -1177,7 +1333,7 @@
   },
   "MonsterChilledGroundTrail1": {
    "affix": "suffix",
-   "basis": "object file Metadata/Monsters/Daemon/Archnemesis/Player/FrostWalkerDaemon",
+   "basis": "its player twin's helper monster (Metadata/Monsters/Daemon/Archnemesis/Player/FrostWalkerDaemon) lays Chilled Ground (CGEArchnemesisPlayerFrostWalkerGround): 4 s, as it moves (\"Trail of Ice\")",
    "buff": null,
    "daemon": [
     {
@@ -1193,7 +1349,18 @@
    "families": [
     "MonsterModGroundEffect"
    ],
-   "kind": "object",
+   "ground": {
+    "dot": {},
+    "every": 0.0,
+    "hit": {},
+    "magnitude": null,
+    "radius": null,
+    "seconds": 4.0,
+    "skill": "CGEArchnemesisPlayerFrostWalkerGround",
+    "trigger": "move",
+    "type": "Chilled"
+   },
+   "kind": "ground",
    "label": "Chilled Ground Trail",
    "level": [
     4,
@@ -1270,6 +1437,12 @@
    "daemon": [
     {
      "cooldown": 0.6,
+     "hit": {
+      "Fire": [
+       117,
+       175
+      ]
+     },
      "skill": "PlayerMonsterDetonateDeadArchnemesis",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": -20,
@@ -1489,6 +1662,18 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.175,
+      "ground": null,
+      "origin": 4,
+      "radius": 1.0
+     },
+     "hit": {
+      "Lightning": [
+       170,
+       510
+      ]
+     },
      "skill": "GSPlayerMonsterModLightningStorm",
      "stats": {
       "shock_chance_+%": 500
@@ -1501,6 +1686,12 @@
     },
     {
      "cooldown": 10.0,
+     "geometry": {
+      "delay": 0.1,
+      "ground": null,
+      "origin": 3,
+      "radius": 2.5
+     },
      "skill": "PlayerMonsterModGlacialPrison",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": 50,
@@ -1510,6 +1701,12 @@
     },
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.5,
+      "ground": null,
+      "origin": 2,
+      "radius": 8.2
+     },
      "skill": "SOPlayerMonsterModGlacialPrisonAura",
      "stats": {}
     },
@@ -1747,11 +1944,36 @@
   },
   "MonsterFlameBeacons1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/OnDeathFireExplosionParent",
+   "basis": "its player twin's helper monster (Metadata/Monsters/MonsterMods/Player/OnDeathFireExplosionParent) places an explosion (GSPlayerMonsterModsOnDeathFireExplosion) every 8 s (its own skill's cooldown; the plate: \"Periodic Fire Explosions\"; R82-8: periodic, not on its pack's deaths) that lands 3.75 s later in 2 m: 124-186 Fire",
    "buff": null,
+   "burst": {
+    "delay": 3.75,
+    "every": 8.0,
+    "hit": {
+     "Fire": [
+      124,
+      186
+     ]
+    },
+    "origin": 4,
+    "radius": 2.0,
+    "skill": "GSPlayerMonsterModsOnDeathFireExplosion"
+   },
    "daemon": [
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 3.75,
+      "ground": null,
+      "origin": 4,
+      "radius": 2.0
+     },
+     "hit": {
+      "Fire": [
+       124,
+       186
+      ]
+     },
      "skill": "GSPlayerMonsterModsOnDeathFireExplosion",
      "stats": {}
     },
@@ -1771,7 +1993,7 @@
    "families": [
     "MonsterModMinionBeacon"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Flame Beacon",
    "level": [
     1,
@@ -1853,6 +2075,9 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "dot": {
+      "Lightning": 10.8
+     },
      "skill": "PlayerMonsterModFlaskRemovalAura1",
      "stats": {}
     }
@@ -1928,11 +2153,36 @@
   },
   "MonsterFrostBeacons1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/OnDeathColdExplosionParent",
+   "basis": "its player twin's helper monster (Metadata/Monsters/MonsterMods/Player/OnDeathColdExplosionParent) places an explosion (GSPlayerMonsterModsOnDeathColdExplosion) every 8 s (its own skill's cooldown; the plate: \"Periodic Cold Explosions\"; R82-8: periodic, not on its pack's deaths) that lands 3.75 s later in 2 m: 124-186 Cold",
    "buff": null,
+   "burst": {
+    "delay": 3.75,
+    "every": 8.0,
+    "hit": {
+     "Cold": [
+      124,
+      186
+     ]
+    },
+    "origin": 4,
+    "radius": 2.0,
+    "skill": "GSPlayerMonsterModsOnDeathColdExplosion"
+   },
    "daemon": [
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 3.75,
+      "ground": null,
+      "origin": 4,
+      "radius": 2.0
+     },
+     "hit": {
+      "Cold": [
+       124,
+       186
+      ]
+     },
      "skill": "GSPlayerMonsterModsOnDeathColdExplosion",
      "stats": {}
     },
@@ -1952,7 +2202,7 @@
    "families": [
     "MonsterModMinionBeacon"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Frost Beacon",
    "level": [
     1,
@@ -1987,11 +2237,23 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.0,
+      "ground": null,
+      "origin": 4,
+      "radius": 1.0
+     },
      "skill": "EGArchnemesisPlayerRejuvenation",
      "stats": {}
     },
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.0,
+      "ground": null,
+      "origin": 2,
+      "radius": 1.4
+     },
      "skill": "EGArchnemesisPlayerRejuvenationDebuff",
      "stats": {}
     },
@@ -2039,6 +2301,15 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "dot": {
+      "Lightning": 10.8
+     },
+     "geometry": {
+      "delay": 0.0,
+      "ground": null,
+      "origin": 3,
+      "radius": 2.8
+     },
      "skill": "PlayerMonsterModHinderAura1",
      "stats": {}
     }
@@ -2500,11 +2771,36 @@
   },
   "MonsterLightningBeacons1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/OnDeathLightningExplosionParent",
+   "basis": "its player twin's helper monster (Metadata/Monsters/MonsterMods/Player/OnDeathLightningExplosionParent) places an explosion (GSPlayerMonsterModsOnDeathLightningExplosion) every 8 s (its own skill's cooldown; the plate: \"Periodic Lightning Explosions\"; R82-8: periodic, not on its pack's deaths) that lands 3.75 s later in 2 m: 78-233 Lightning",
    "buff": null,
+   "burst": {
+    "delay": 3.75,
+    "every": 8.0,
+    "hit": {
+     "Lightning": [
+      78,
+      233
+     ]
+    },
+    "origin": 4,
+    "radius": 2.0,
+    "skill": "GSPlayerMonsterModsOnDeathLightningExplosion"
+   },
    "daemon": [
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 3.75,
+      "ground": null,
+      "origin": 4,
+      "radius": 2.0
+     },
+     "hit": {
+      "Lightning": [
+       78,
+       233
+      ]
+     },
      "skill": "GSPlayerMonsterModsOnDeathLightningExplosion",
      "stats": {}
     },
@@ -2524,7 +2820,7 @@
    "families": [
     "MonsterModMinionBeacon"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Lightning Beacon",
    "level": [
     1,
@@ -2691,6 +2987,18 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.175,
+      "ground": null,
+      "origin": 4,
+      "radius": 1.0
+     },
+     "hit": {
+      "Lightning": [
+       170,
+       510
+      ]
+     },
      "skill": "GSPlayerMonsterModLightningStorm",
      "stats": {
       "shock_chance_+%": 500
@@ -2736,6 +3044,12 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "hit": {
+      "Fire": [
+       18,
+       27
+      ]
+     },
      "skill": "MonsterModMagmaBarrier",
      "stats": {
       "base_skill_effect_duration": 1500,
@@ -2745,6 +3059,12 @@
     },
     {
      "cooldown": 0.0,
+     "hit": {
+      "Fire": [
+       311,
+       466
+      ]
+     },
      "skill": "MonsterModMagmaBarrierPlayer",
      "stats": {
       "base_skill_effect_duration": 1500,
@@ -2791,6 +3111,9 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "dot": {
+      "Lightning": 145.7
+     },
      "skill": "PlayerMonsterModManaSiphoner",
      "stats": {}
     }
@@ -2837,6 +3160,9 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "dot": {
+      "Lightning": 145.7
+     },
      "skill": "PlayerMonsterModManaSiphoner",
      "stats": {}
     },
@@ -3083,6 +3409,9 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "dot": {
+      "Lightning": 10.8
+     },
      "skill": "PlayerMonsterModPreventRecoveryAura",
      "stats": {}
     }
@@ -3365,7 +3694,7 @@
   },
   "MonsterShockedGroundOnDeath1": {
    "affix": "prefix",
-   "basis": "its player twin's helper monster (Metadata/Monsters/MonsterMods/GroundOnDeath/Player/ShockedGroundDaemonParent) lays Shocked Ground (GSPlayerMonsterModShockedGroundNova): 30% Shock, 6 s, every 10 s (its own skill's cooldown; poe2db's plate: \"Periodically unleashes Lightning\")",
+   "basis": "its player twin's helper monster (Metadata/Monsters/MonsterMods/GroundOnDeath/Player/ShockedGroundDaemonParent) lays Shocked Ground (GSPlayerMonsterModShockedGroundNova): 30% Shock, 6 s, 1.8 m round the beast (GeometryAttack), every 10 s (its own skill's cooldown; the plate: \"Periodically unleashes Lightning\")",
    "buff": null,
    "daemon": [
     {
@@ -3375,6 +3704,18 @@
     },
     {
      "cooldown": 0.0,
+     "geometry": {
+      "delay": 0.15,
+      "ground": "Shocked",
+      "origin": 2,
+      "radius": 1.8
+     },
+     "hit": {
+      "Lightning": [
+       117,
+       350
+      ]
+     },
      "skill": "GSPlayerMonsterModShockedGroundNova",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": 0,
@@ -3388,8 +3729,16 @@
     "MonsterModGroundEffect"
    ],
    "ground": {
+    "dot": {},
     "every": 10.0,
+    "hit": {
+     "Lightning": [
+      117,
+      350
+     ]
+    },
     "magnitude": 30,
+    "radius": 1.8,
     "seconds": 6.0,
     "skill": "GSPlayerMonsterModShockedGroundNova",
     "trigger": "periodic",
@@ -3425,7 +3774,7 @@
   },
   "MonsterShockedGroundTrail1": {
    "affix": "suffix",
-   "basis": "its player twin's helper monster (Metadata/Monsters/Daemon/Archnemesis/Player/LightningWalkerDaemon) lays Shocked Ground (CGEArchnemesisPlayerLightningWalkerGround): 30% Shock, 4 s, \"Monster leaves a trail of [ShockedGround|Shocked Ground] as they move.\"",
+   "basis": "its player twin's helper monster (Metadata/Monsters/Daemon/Archnemesis/Player/LightningWalkerDaemon) lays Shocked Ground (CGEArchnemesisPlayerLightningWalkerGround): 30% Shock, 4 s, as it moves (\"Monster leaves a trail of [ShockedGround|Shocked Ground] as they move.\")",
    "buff": null,
    "daemon": [
     {
@@ -3443,8 +3792,11 @@
     "MonsterModGroundEffect"
    ],
    "ground": {
+    "dot": {},
     "every": 0.0,
+    "hit": {},
     "magnitude": 30,
+    "radius": null,
     "seconds": 4.0,
     "skill": "CGEArchnemesisPlayerLightningWalkerGround",
     "trigger": "move",

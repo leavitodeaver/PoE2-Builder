@@ -33446,8 +33446,25 @@ BEAST_AURA_LINES: dict[str, tuple[tuple[str, ...], tuple[str, ...], str]] = {
 BEAST_TEXT_LINES = {"damage_+%": "Minions deal 1% increased Damage",
                     "attack_and_cast_speed_+%": "Minions have 1% increased Attack and Cast Speed"}
 BEAST_ENEMY_MODS = {"debuff_time_passed_+%": ("BuffExpireFaster", "MORE")}
-BEAST_ENEMY_GAPS = {"action_speed_-%": "slows the boss (survival, not scored; GAP)",
-                    "base_cooldown_speed_+%": "its cooldowns (survival, not scored; GAP)",
+# (BEAST3; R82-9, the manager's ruling (5) of 1 Dec 17:50) What Temporal Bubble's "effects expire 40% slower" stretches,
+# read by probing PoB (CalcOffence: calcBuffExpirationMult = 1 / max(0.25, the enemy's BuffExpireFaster mod), in its
+# EFFECTIVE mode, the one the tool scores): skill debuffs' durations (skillData.debuff), the damaging ailments' durations,
+# which set PoB's stack count (activeAilments = min(hits x chance x duration, the limit): an Ignite / Bleed the build
+# re-applies before it ends gains nothing, one that lapses between slow hits gains up to x1.667, Poison up to its
+# limit), the other ailments' durations (Shock / Chill / Freeze / Electrocute: our uptimes read PoB's own XDuration, so
+# once, never twice) and Decay. Not Stuns, Pin or Knockback (PoB has no hook there; the game: UNVERIFIED, R82-9 leans
+# not). Expiry-payers come later: Inevitable Agony reads PoB's own duration (useRates' output.Duration). Our readers
+# that hold a debuff's seconds themselves don't read it (a GAP, labelled): the bridge's curseDuration / markDuration
+# (curse and Mark uptimes: an UNDERCOUNT; Hexblast's detonation cycle on them: an OVERCOUNT of its rate), Exposure's
+# 8 s, the AILMENT_DURATION / CHILL_SECONDS fallbacks.
+BEAST_BUBBLE_READ = ("PoB stretches your skill debuffs' and Ailments' durations on the boss (x1.667: an Ignite or Bleed you "
+                     "re-apply before it ends gains nothing, one that lapses between slow hits gains, Poison up to its "
+                     "limit; Shock / Chill uptimes read PoB's own durations, once); Stuns, Pin and Knockback untouched "
+                     "(UNVERIFIED in the game); curse / Mark / Exposure seconds our models hold themselves don't read it "
+                     "(GAP: an UNDERCOUNT, Hexblast's detonations an OVERCOUNT)")
+BEAST_ENEMY_GAPS = {"action_speed_-%": "slows the boss 25%, 12.5% on a Unique (KeywordPopups Slow: 50% less; survival, "
+                                       "not scored)",
+                    "base_cooldown_speed_+%": "its cooldowns recover 60% slower (survival, not scored)",
                     "cannot_be_damaged_by_things_outside_radius": "0 on the twin"}
 BEAST_COUNT_READING = ("a map set up for Rare beasts (below: the tablets and atlas passives that fill every Rare to its maximum; "
                        "THE USER, 1 Dec 2026: \"you can easily force a map to ... make sure all creatures have 4 mods (or "
@@ -33638,6 +33655,35 @@ def beast_rare_odds(pool: list[str], wanted: list[str], catalog: dict | None = N
     return out
 
 
+def beast_reading(mod_id: str, catalog: dict | None = None) -> str:
+    """(BEAST3; the manager's ruling (6) of 1 Dec 17:50: "say in the ranking which mods' worth rests on a MEDIUM reading,
+    so a player doesn't hunt a beast for an unconfirmed effect without knowing it") The confidence a mod's worth rests on
+    ("" for a stat or aura PoB reads as written)."""
+    m = (catalog or beast_catalog())["mods"].get(mod_id) or {}
+    kind = m.get("kind")
+    if kind == "enemy_aura":
+        return "MEDIUM: not confirmed on a boss (R82-9)"
+    if kind == "ground":
+        g = m["ground"]
+        if g.get("trigger") != "periodic":
+            return "LOW: from the boss's moves"
+        if g.get("trigger_confidence"):
+            return f"{g['trigger_confidence']}: its trigger"
+        return ("MEDIUM: its uptime (off its 10 s cooldown, the boss in its 1.8 m) and its 30% (row 20%)"
+                if g["type"] == "Shocked" else "MEDIUM-LOW: its Chill's size isn't in the data")
+    if kind == "self_buff":
+        return "MEDIUM-LOW: from the game text only (its object file holds no stat)"
+    if kind == "burst":
+        return "LOW: its damage's level"
+    return ""
+
+
+# (BEAST3) A kept mod adding under this share of the build's DPS (the drop-one ranking over the set's score) stays in
+# the headline set but not in the hunt: the guide says "take it if it shows up" (a 0.0004% Lightning Beacon turned a
+# 1-in-340 hunt into 1 in 9,000 on a56658fa). A presentation threshold, not a game number (LOW; the manager may set it).
+BEAST_TRIVIAL = 0.001
+
+
 def beast_one_in(p: float) -> str:
     """"about 1 in N" for a chance."""
     if p <= 0:
@@ -33653,26 +33699,36 @@ def beast_mod_label(mod_id: str, catalog: dict | None = None) -> str:
     return f"{label} ({name})" if name and name != "TBD" else label
 
 
-def beast_at_boss(reach: "tuple[float, bool | None] | None", radius: float) -> bool:
-    """(BEAST2) A beast standing `reach` (its attack range in m, whether its counted skill is melee) puts an area of
-    `radius` m around itself on the boss: a melee beast's attacks touch it (MEDIUM-LOW), a ranged one's only within the
-    radius; a beast PoB gives no range is taken to be at the boss (MEDIUM-LOW)."""
+def beast_at_boss(reach: "tuple[float, bool | None] | None", radius: float, size: float = 0.0) -> bool:
+    """(BEAST2; BEAST3, AUDIT52 A52-18 / R82-8: "read the species' own reach / position, never a fixed yes") A beast
+    standing `reach` (its attack range in m: PoB's minionRange, the monster's own attackRange; whether its counted skill
+    is melee) puts an area of `radius` m round itself on the boss of hit radius `size` m when the two overlap: range <=
+    radius + size (the beast taken to fight at its attack range, MEDIUM-LOW; hits count edge to edge, bosses.HIT_RADIUS's
+    rule, MEDIUM). A melee flag alone no longer says yes (BEAST2's reading: a 2.8 m melee reach is outside a 1.8 m
+    circle). A beast PoB gives no range is taken to be at the boss (MEDIUM-LOW)."""
     if reach is None:
         return True
-    metres, melee = reach
-    return bool(melee) or metres <= radius
+    metres = number(reach[0])
+    return metres <= radius + max(size, 0.0)
+
+
+BEAST_REACH_ROWS = ("rows: the ground reaching the boss only when the boss's centre is inside the circle (range <= the "
+                    "radius) {centre}; always reaching {always}")
 
 
 def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[dict]:
-    """(BEAST2) The Shocked Grounds the companions' kept mods lay (conditions.beast_ground_share reads them from
-    build.beast_grounds). A second companion's ground of the same mod is its own ground."""
+    """(BEAST2; BEAST3: every ground type and the Beacons' bursts) The grounds and periodic bursts the companions' kept
+    mods lay (conditions.beast_ground_share / beast_ground_damage read them from build.beast_grounds): each ground's
+    type ("Shocked" / "Chilled" / "Ignited"), seconds, cooldown, radius, the nova's own hit and the ground's damage a
+    second; a burst {"type": "burst", every, radius, delay, hit}. A second companion's ground of the same mod is its own."""
     catalog = catalog or beast_catalog()
     out = []
     for c in companions:
         for mod_id in list(c.get("mods") or [])[:BEAST_KEEP]:
             m = catalog["mods"].get(mod_id) or {}
-            if m.get("kind") == "ground":
-                out.append({**m["ground"], "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
+            if m.get("kind") in ("ground", "burst"):
+                body = m["ground"] if m["kind"] == "ground" else {**m["burst"], "type": "burst"}
+                out.append({**body, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
                             "label": beast_mod_label(mod_id, catalog), "reach": c.get("reach"),
                             "speed": number((catalog["monsters"].get(c.get("mid") or "") or {}).get("speed"))})
     return out
@@ -33681,7 +33737,7 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
 def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple, bool] | None = None,
                     player_near: bool = False, catalog: dict | None = None,
                     roles: tuple[str, ...] = ("offence", "defence"),
-                    reach: "tuple[float, bool | None] | None" = None) -> tuple[list[dict], list[str]]:
+                    reach: "tuple[float, bool | None] | None" = None, size: float = 0.0) -> tuple[list[dict], list[str]]:
     """(the bridge lines for one kept mod on one companion, how each stat is read). Every minion line is for ONE socket
     group (the bridge's BridgeGroup condition, models.in_group's reading), never a skill name: PoB gives every Tamed
     Companion skill the same name (probe POE2T0051: five groups all "Companion: Starlit Harvester"). `near`: {(minion
@@ -33739,7 +33795,18 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
             how.append(f"{stat} {value:g} on Allies within {radius:g} m: you "
                        f"({'within' if player_near else 'not within'}), minions within: {', '.join(within) or 'none'}")
     elif kind == "ground":  # (BEAST2: conditions.beast_ground_share; no line here)
-        how.append(m["basis"] + ". Counted in the boss's Shocked share (its Shocked note says how much)")
+        g = m["ground"]
+        how.append(m["basis"] + f". Counted in the boss's {g['type']} share (its {g['type']} note says how much; "
+                   + {"Shocked": "for every \"Shocked enemy\" line and the strongest-Shock box, never for \"Shock you "
+                                 "inflict\" / \"enemies you Shock\" lines: the beast's Shock is the companion's (R82-8, "
+                                 "MEDIUM-LOW)",
+                      "Chilled": "for every \"Chilled enemy\" line, as the Shocked one",
+                      "Ignited": "for every \"Ignited enemy\" line, as the Shocked one"}.get(g["type"], "")
+                   + ")" + ("; its hit and the ground's damage are added outside PoB, unscaled by your modifiers "
+                            "(conditions.beast_ground_damage, LOW)" if g.get("hit") or g.get("dot") else ""))
+    elif kind == "burst":  # (BEAST3: the Beacons, conditions.beast_ground_damage)
+        how.append(m["basis"] + ". Its damage is added outside PoB, unscaled by your modifiers (conditions.beast_ground_"
+                   "damage: the boss still inside the 2 m area when it lands, its resistance, LOW)")
     elif kind == "self_buff":
         share = number(m.get("text_share")) or 1.0
         for stat, value in sorted((m.get("text_stats") or {}).items()):
@@ -33751,7 +33818,7 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                    " a companion, 0)")
     elif kind == "enemy_aura":
         radius = number((m.get("buff") or {}).get("radius")) / 10
-        close = beast_at_boss(reach, radius)
+        close = beast_at_boss(reach, radius, size)
         for stat, value in m["twin_stats"].items():
             if stat in BEAST_ENEMY_MODS:
                 if close:
@@ -33759,11 +33826,12 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                     mods.append(raw_mod(name, kind_, value, tag=BEAST_TAG, enemy=True))
                 how.append(f"{stat} {value:g} on Enemies within {radius:g} m: the boss "
                            + (f"{'is' if close else 'is not'} within it"
-                              + (f" (the beast's attack range {reach[0]:g} m{', melee' if reach[1] else ''})" if reach
-                                 else " (no PoB range, MEDIUM-LOW)"))
-                           + ": your debuffs on it and Ailments last longer (PoB's BuffExpireFaster; whether it stretches "
-                           "an Ailment's damage or only its time: MEDIUM-LOW; our models that hold a debuff's seconds "
-                           "themselves don't read it: GAP, an UNDERCOUNT; row: not counted)")
+                              + (f" (the beast's attack range {reach[0]:g} m within {radius:g} m + the boss's {size:g} m"
+                                 f"{', melee' if reach[1] else ''})" if reach else " (no PoB range, MEDIUM-LOW)"))
+                           + f": effects on it expire {abs(value):g}% slower (MEDIUM, NOT CONFIRMED ON A BOSS: the stat "
+                           "is on the game's own player twin and 0.5.0b Hotfix 11 says it should affect enemies; nothing "
+                           "on a Unique cuts it, R82-9); " + BEAST_BUBBLE_READ
+                           + "; row, always shown: no effect on the boss (the mod's own DPS taken off)")
             else:
                 how.append(f"{stat} {value:g}: {BEAST_ENEMY_GAPS.get(stat, 'GAP')}")
     elif kind == "reported":
@@ -33782,6 +33850,9 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
     mods, notes, auras = [], [], set()
     for c in companions:
         kept = list(c.get("mods") or [])[:BEAST_KEEP]
+        full_score = number(c.get("full"))
+        trivial = [x for x, d in (c.get("ranking") or []) if full_score > 0 and d < BEAST_TRIVIAL * full_score]
+        hunt = [x for x in kept if x not in trivial]
         rows, own = [], []
         for mod_id in kept:
             m = catalog["mods"].get(mod_id) or {}
@@ -33792,16 +33863,16 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
                     continue
                 auras.add(mod_id)
             lines, how = beast_mod_lines(mod_id, c["skill"], c.get("group"), c.get("near"), c.get("player_near"),
-                                         catalog, reach=c.get("reach"))
+                                         catalog, reach=c.get("reach"), size=number(c.get("size")))
             own += lines
             rows.append(f"{beast_mod_label(mod_id, catalog)} [{m.get('kind', '?')}]: " + "; ".join(how))
         mods += own
         pool = int(c.get("pool") or 0)
         pool_ids = c.get("pool_ids") or []
-        rare = beast_rare_odds(pool_ids, kept, catalog) if kept and pool_ids else None
-        odds = (beast_one_in(rare["read"]) if rare else beast_one_in(beast_odds(pool, len(kept)))) if kept else ""
+        rare = beast_rare_odds(pool_ids, hunt, catalog) if hunt and pool_ids else None
+        odds = (beast_one_in(rare["read"]) if rare else beast_one_in(beast_odds(pool, len(hunt)))) if hunt else ""
         unique = c.get("mid") in UNIQUE_BEASTS
-        order = [x for x, _ in (c.get("ranking") or [])] or kept
+        order = [x for x, _ in (c.get("ranking") or []) if x not in trivial] or hunt
         steps = "; ".join(f"the best {n}: " + (beast_one_in(beast_rare_odds(pool_ids, order[:n], catalog)["read"])
                                                  if pool_ids else beast_one_in(beast_odds(pool, n)))
                           for n in range(1, len(order) + 1))
@@ -33812,9 +33883,9 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
                       + ", ".join(f"{k} mods, a random 4 kept (THE USER's lean, MEDIUM-LOW), {beast_one_in(rare[k])}"
                                   for k in BEAST_HUNT_COUNTS[1:])
                       + f"; without the one-per-family rule (R80-4, MEDIUM) on a 4-mod Rare {beast_one_in(rare['plain'])}")
-        more = (f"on a 5- or 6-mod Rare the same ({beast_one_in(beast_odds(pool, len(kept), count=6))}: with 4 kept at "
+        more = (f"on a 5- or 6-mod Rare the same ({beast_one_in(beast_odds(pool, len(hunt), count=6))}: with 4 kept at "
                 "random the kept 4 are any 4 of the pool alike, so more mods past 4 don't help; Monster Modifier "
-                "Chance helps only by lifting Rares with fewer than 4)") if kept else ""
+                "Chance helps only by lifting Rares with fewer than 4)") if hunt else ""
         where = (f"a Unique {c['beast']} carries Rare mods only through tablets (\"Unique Monsters in your Maps have 1 "
                  "additional Rare Modifier\", each a draw from the same pool, R79-3 (a)); how many stack is UNVERIFIED, "
                  "read as up to 4 (LOW); odds as a draw of that many" if unique else BEAST_COUNT_READING)
@@ -33822,43 +33893,58 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
         runners = c.get("runners") or []
         given = c.get("given")
         names = ", ".join(beast_mod_label(x, catalog) for x in kept) or "none"
+        hunt_names = ", ".join(beast_mod_label(x, catalog) for x in hunt) or "none"
+        bonus = (f"; {', '.join(beast_mod_label(x, catalog) for x in trivial)} add{'s' if len(trivial) == 1 else ''} under "
+                 f"{BEAST_TRIVIAL:.1%} of the build's DPS: take {'it' if len(trivial) == 1 else 'them'} if it shows up, "
+                 "don't hunt for it (counted in the headline)" if trivial else "")
         basis = (("the request's beast, used as given" if given else
                   f"THE USER's default (1 Dec 2026): the best keepable mods {c['beast']} can roll, chosen by the build's "
                   f"DPS ({c.get('scored', 0)} combinations scored: {c.get('how', '')})")
                  + f". Kept: {names}. " + " | ".join(rows)
                  + (f". Ranked by the DPS each adds (taken off the set one at a time): "
-                    + "; ".join(f"{beast_mod_label(x, catalog)} {d:+,.1f}" for x, d in rank) if rank else "")
+                    + "; ".join(f"{beast_mod_label(x, catalog)} {d:+,.1f}"
+                                + (f" [{beast_reading(x, catalog)}]" if beast_reading(x, catalog) else "")
+                                + "".join(f" (row, {what}: {v:+,.1f})" for what, v in (c.get("rows") or {}).get(x, []))
+                                for x, d in rank) if rank else "")
+                 + (". Worth resting on a MEDIUM or weaker reading (the bracket says which; don't hunt a beast for "
+                    "these without knowing it): " + ", ".join(beast_mod_label(x, catalog) for x, _ in rank
+                                                              if beast_reading(x, catalog))
+                    if any(beast_reading(x, catalog) for x, _ in rank) else "")
                  + (f". Runners-up (swapped in for the weakest): "
-                    + "; ".join(f"{beast_mod_label(x, catalog)} {d:+,.1f}" for x, d in runners) if runners else "")
-                 + (f". Odds: {odds} {'tablet-modded' if unique else 'Rare'} {c['beast']} holds all {len(kept)} (a "
+                    + "; ".join(f"{beast_mod_label(x, catalog)} {d:+,.1f}"
+                                + (f" [{beast_reading(x, catalog)}]" if beast_reading(x, catalog) else "")
+                                for x, d in runners) if runners else "")
+                 + (f". Odds: {odds} {'tablet-modded' if unique else 'Rare'} {c['beast']} holds all {len(hunt)} worth "
+                    f"hunting (a "
                     f"pool of {pool} it can roll; {where}); {steps}; {more}"
                     + "".join(f"; runner-up {beast_mod_label(x, catalog)} alone {beast_one_in(beast_odds(pool, 1))}"
-                              for x, _ in runners[:1]) if kept and pool else "")
+                              for x, _ in runners[:1]) + bonus if hunt and pool else "")
                  + (f". {c['near_how']}" if c.get("near_how") else "")
                  + (f". Species: {c['species_how']}" if c.get("species_how") else "")
                  + ". PoB reads none of a tamed beast's mods (R79-3 (e))")
-        need = max((catalog["mods"][x]["level"][0] for x in kept if x in catalog["mods"]), default=1)
+        need = max((catalog["mods"][x]["level"][0] for x in hunt if x in catalog["mods"]), default=1)
         level = (f" They need area level {need} (any map: {MAP_AREA_LEVEL}+)." if need <= MAP_AREA_LEVEL
-                 else f" They need area level {need}.") if kept else ""
+                 else f" They need area level {need}.") if hunt else ""
         campaign = (catalog["monsters"].get(c.get("mid") or "") or {}).get("campaign_areas") or []
         campaign = [a for a in campaign if a != "NULL"]
         camp = BEAST_CAMPS.get(c["beast"])
         tip = ""
-        if kept and not given and not unique and camp:
+        if hunt and not given and not unique and camp:
             place, at = camp
             here, n_here = beast_eligible(c.get("mid") or "", at, catalog)
-            barred = [beast_mod_label(x, catalog) for x in kept if x not in here]
-            by_count = beast_rare_odds(beast_pool_ids(c.get("mid") or "", at, catalog), kept, catalog) if not barred else {}
+            barred = [beast_mod_label(x, catalog) for x in hunt if x not in here]
+            by_count = beast_rare_odds(beast_pool_ids(c.get("mid") or "", at, catalog), hunt, catalog) if not barred else {}
             tip = (f" Or in the campaign: the Troubled Camp's fixed Rare {c['beast']} in {place} (area level {at}) comes back "
                    "with new mods at each Respawn at Checkpoint (don't kill it; R81-5, MEDIUM)"
                    + (f", but can't roll {', '.join(barred)} at that level." if barred else
                       ": " + ", ".join(f"{k} mods {beast_one_in(by_count[k])}" for k in BEAST_COUNTS) + " re-rolls."))
-        elif kept and not given and not unique and campaign and need < MAP_AREA_LEVEL:
+        elif hunt and not given and not unique and campaign and need < MAP_AREA_LEVEL:
             tip = (f" Or in the campaign: reset {' or '.join(campaign[:3])} (Respawn at Checkpoint) until a Rare "
                    f"{c['beast']} appears: a random Rare of the area, how often is server-side (R81-5, UNVERIFIED).")
         notes.append({"label": f"{c['beast']}: monster modifiers {names}*", "value": odds or "none",
                       "confidence": "LOW", "entry": BEAST_ENTRY, "basis": basis,
-                      "play": (f"Hunt a Rare {c['beast']} showing {names} on its plate ({odds} Rare {c['beast']}); "
+                      "play": (f"Hunt a Rare {c['beast']} showing {hunt_names} on its plate ({odds} Rare {c['beast']}"
+                               f"{bonus}); "
                                f"set the map up for it: {beast_hunting(catalog)}; {BEAST_RAISERS_TAIL}.{level}{tip}" if kept and not given else
                                f"Your {c['beast']}'s mods: {names}.")})
     return mods, notes

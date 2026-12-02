@@ -21,8 +21,8 @@ def test_the_catalog_holds_the_91_keepable_mods_and_their_kinds():
     for m in cat["mods"].values():
         kinds[m["kind"]] = kinds.get(m["kind"], 0) + 1
         assert m["twin"] and m["affix"] in ("prefix", "suffix")
-    assert kinds == {"stat": 32, "ally_aura": 4, "object": 44, "reported": 6, "ground": 2, "enemy_aura": 1,
-                     "self_buff": 2}  # (BEAST2)
+    assert kinds == {"stat": 32, "ally_aura": 4, "object": 37, "reported": 6, "ground": 6, "enemy_aura": 1,
+                     "self_buff": 2, "burst": 3}  # (BEAST2; BEAST3: Frosted / Heated / the trails, the Beacons)
     assert {k for k, m in cat["mods"].items() if m["kind"] == "ally_aura"} == {
         "MonsterPhysicalDamageAura1", "MonsterIncreasedSpeedAura1", "MonsterEnergyShieldAura1", "MonsterResistanceAura1"}
     assert {m["id"] for m in cat["not_kept"]} == {"MonsterImmuneAuraMinion2", "MonsterAbyssLeechAura",
@@ -72,12 +72,12 @@ def test_the_odds_follow_the_pool_and_the_random_keep():
 
 def test_a_stat_mod_is_a_line_for_its_own_group_and_an_object_file_mod_is_zero_with_a_note():
     """Every minion line is for one socket group (PoB names every Tamed Companion skill alike: POE2T0051), never a
-    skill name; Flame Beacon (an object file) adds nothing and says so; a reported mod says players report it."""
+    skill name; Volatile Plants (an object file) adds nothing and says so; a reported mod says players report it."""
     lines, how = models.beast_mod_lines("MonsterCriticalStrikeChance1", "Companion: Quadrilla", 7)
     assert lines == [{"kind": "Line", "line": "Minions have 1% increased Critical Hit Chance", "scale": 300.0,
                       "tag": models.BEAST_TAG, "group": 7}]
     assert "skill" not in lines[0]
-    lines, how = models.beast_mod_lines("MonsterFlameBeacons1", "Companion: Quadrilla", 7)
+    lines, how = models.beast_mod_lines("MonsterVolatilePlants1", "Companion: Quadrilla", 7)
     assert lines == [] and "not read (object file)" in how[0]
     lines, how = models.beast_mod_lines("MonsterStrongerMinions1", "Companion: Quadrilla", 7)
     assert lines == [] and "players report" in how[0] and "UNVERIFIED" in how[0]
@@ -144,6 +144,8 @@ class _Build:
             self.calls += 1
             value = 100.0
             for m in kw["mods"]:
+                if m["kind"] == "Derived":  # (BEAST3: a beast's own damage, an added source: not in this fake's X)
+                    continue
                 if m["kind"] == "Raw":  # (BEAST2: a ground's damage taken, the bubble's expiry)
                     value *= 1 + (m["value"] / 100 if m["name"] == "DamageTaken" and self.ground and not self.dead else 0)
                 elif not self.dead or m["line"].startswith("1%"):
@@ -308,3 +310,113 @@ def test_the_choice_weighs_the_ground_against_the_builds_own_shock():
     a = _assumptions(build)
     choice = a.best_beast_mods(3, 1, QUADRILLA, "Companion: Quadrilla", ("k", QUADRILLA, 90), 90)
     assert "MonsterShockedGroundOnDeath1" not in choice["mods"]
+
+
+def test_the_novas_circle_is_1_8_m_round_the_beast_with_the_bosses_size():
+    """BEAST3 (A52-18 / R82-8): GeometryAttack 11017, 1.8 m round the beast; reached when the beast's own attack range
+    is within 1.8 m + the boss's hit radius (a melee flag alone no longer says yes)."""
+    from builder.search import bosses, conditions
+
+    g = models.beast_catalog()["mods"]["MonsterShockedGroundOnDeath1"]["ground"]
+    assert g["radius"] == 1.8 and g["hit"] == {"Lightning": [117, 350]}
+    size = bosses.hit_radius({})[0]
+
+    def ground(reach):
+        return models.beast_grounds([{"mods": ["MonsterShockedGroundOnDeath1"], "mid": QUADRILLA, "beast": "Quadrilla",
+                                      "group": 3, "reach": reach}])
+    assert conditions.beast_ground_share({}, ground((1.8 + size, True)))[0] > 0
+    assert conditions.beast_ground_share({}, ground((1.8 + size + 0.1, True)))[0] == 0.0  # (melee, but out of reach)
+    assert models.beast_at_boss(None, 1.8)  # (no PoB range: taken at the boss, MEDIUM-LOW)
+
+
+def test_the_shock_rows_20_percent_and_the_8_s_shock_left_behind():
+    from builder.search import conditions
+
+    grounds = models.beast_grounds([{"mods": ["MonsterShockedGroundOnDeath1"], "mid": QUADRILLA, "beast": "Q",
+                                     "group": 3, "reach": (1.0, True)}])
+    share, mag, how = conditions.beast_ground_share({}, grounds)
+    assert mag == 30 and "rows: 20% Shock" in how and "8 s Shock 100%" in how
+    assert conditions.beast_ground_share({}, grounds, variant="mag20")[1] == 20
+    assert conditions.beast_ground_share({}, grounds, variant="linger")[0] == pytest.approx(1.0)
+
+
+def test_frosted_and_heated_are_periodic_grounds_and_the_beacons_periodic_bursts():
+    """R82-8: Frosted / Heated (MEDIUM-LOW trigger) the same 10 s frame; Beacons every 8 s (R80-3's 0 was wrong)."""
+    from builder.search import conditions
+
+    mods = models.beast_catalog()["mods"]
+    frost, heat = mods["MonsterChilledGroundOnDeath1"]["ground"], mods["MonsterBurningGroundOnDeath1"]["ground"]
+    assert (frost["type"], frost["every"], frost["radius"]) == ("Chilled", 10.0, 1.8)
+    assert (heat["type"], heat["trigger_confidence"]) == ("Ignited", "MEDIUM-LOW")
+    beacon = mods["MonsterLightningBeacons1"]
+    assert beacon["kind"] == "burst" and (beacon["burst"]["every"], beacon["burst"]["radius"]) == (8.0, 2.0)
+    grounds = models.beast_grounds([{"mods": ["MonsterChilledGroundOnDeath1", "MonsterLightningBeacons1"],
+                                     "mid": QUADRILLA, "beast": "Q", "group": 3, "reach": (1.0, True)}])
+    chill = conditions.beast_ground_share({}, grounds, "Chilled")[0]
+    assert chill > 0 and conditions.beast_ground_share({}, grounds)[0] == 0.0  # (no Shocked Ground among them)
+    assert conditions.chilled_share({"_beast_chill": (chill, "x")}) == pytest.approx(chill)
+    dps, how = conditions.beast_ground_damage({}, grounds)
+    assert dps > 0 and len(how) == 2 and "every 8 s" in how[1]
+
+
+def test_the_ranking_says_which_mods_rest_on_a_medium_reading():
+    """The manager's ruling (6), 1 Dec 17:50: Temporal Bubble and the Shocked Ground's uptime marked in the ranking,
+    with Temporal Bubble's "no effect on the boss" row always shown."""
+    assert models.beast_reading("MonsterTemporalAura1").startswith("MEDIUM: not confirmed on a boss")
+    assert models.beast_reading("MonsterShockedGroundOnDeath1").startswith("MEDIUM")
+    assert models.beast_reading("MonsterPeriodicEnrage2").startswith("MEDIUM-LOW")
+    assert models.beast_reading("MonsterCriticalStrikeChance1") == ""
+    c = {"skill": "C", "group": 3, "beast": "Quadrilla", "mid": QUADRILLA, "pool": 65,
+         "mods": ["MonsterTemporalAura1", "MonsterCriticalStrikeChance1"],
+         "ranking": [("MonsterCriticalStrikeChance1", 50.0), ("MonsterTemporalAura1", 20.0)],
+         "rows": {"MonsterTemporalAura1": [("no effect on the boss", -20.0)]}}
+    basis = models.beast_mod_model([c])[1][0]["basis"]
+    assert "[MEDIUM: not confirmed on a boss (R82-9)] (row, no effect on the boss: -20.0)" in basis
+    assert "Worth resting on a MEDIUM or weaker reading" in basis and "Temporal Bubble" in basis.split("Worth resting")[1]
+
+
+def test_the_quick_screen_skips_a_kind_that_adds_nothing_and_keeps_the_pick():
+    """BEAST3 (the manager's item 2): each kind scored as one group first; a beast whose own hits aren't in the build's
+    DPS (only the aura counts here) scores no single of its stat mods, and picks the same as with every single scored."""
+    from builder.search.assumptions import Assumptions
+
+    picks, calls = [], []
+    for screen in (True, False):
+        build = _Build()
+        build.WORTH = {"1% increased Physical Damage": 0.0025}
+        a = _assumptions(build)
+        a.BEAST_SCREEN = screen
+        choice = a.best_beast_mods(3, 1, QUADRILLA, "Companion: Quadrilla", ("k", QUADRILLA, 90), 90)
+        picks.append(choice["mods"])
+        calls.append(build.calls)
+    assert picks[0] == picks[1] == ["MonsterPhysicalDamageAura1"]
+    assert calls[0] + 8 <= calls[1]
+    assert Assumptions.BEAST_SCREEN is True
+
+
+def test_a_row_reads_this_beasts_ground_only():
+    """BEAST3 (POE2T10305's find): the 20% row set every companion's ground to 20, so it read below the mod's own worth;
+    a ground's own "variant" key wins, the others keep the headline."""
+    from builder.search import conditions
+
+    two = models.beast_grounds([{"mods": ["MonsterShockedGroundOnDeath1"], "mid": QUADRILLA, "beast": "A", "group": 3,
+                                 "reach": (1.0, True)},
+                                {"mods": ["MonsterShockedGroundOnDeath1"], "mid": QUADRILLA, "beast": "B", "group": 4,
+                                 "reach": (1.0, True)}])
+    mine = [g if g["group"] == 4 else {**g, "variant": "mag20"} for g in two]
+    assert conditions.beast_ground_share({}, mine)[1] == 30  # (B's 30 is still the strongest)
+    assert conditions.beast_ground_share({}, [g for g in mine if g["group"] == 3])[1] == 20
+
+
+def test_a_trivial_mod_stays_in_the_headline_but_not_in_the_hunt():
+    """BEAST3 (POE2T10305): a mod adding under BEAST_TRIVIAL of the DPS is "take it if it shows up", and the odds are for
+    the mods worth hunting."""
+    c = {"skill": "C", "group": 3, "beast": "Quadrilla", "mid": QUADRILLA, "pool": 65,
+         "pool_ids": models.beast_pool_ids(QUADRILLA, 83), "full": 100_000.0,
+         "mods": ["MonsterCriticalStrikeChance1", "MonsterLightningBeacons1"],
+         "ranking": [("MonsterCriticalStrikeChance1", 5_000.0), ("MonsterLightningBeacons1", 8.0)]}
+    note = models.beast_mod_model([c])[1][0]
+    one = models.beast_rare_odds(c["pool_ids"], ["MonsterCriticalStrikeChance1"])
+    assert note["value"] == models.beast_one_in(one["read"])
+    assert "Periodic Lightning Explosions adds under 0.1%" in note["play"] and "take it if it shows up" in note["play"]
+    assert "Periodic Lightning Explosions" in note["label"]  # (still kept and counted)
