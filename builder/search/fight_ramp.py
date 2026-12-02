@@ -556,13 +556,17 @@ def carry_gap(name: str) -> tuple[float, str]:
 # gap; the player has it once. Each family registers what it would do (gap_plays: GapPlay, in player seconds) on the
 # build, replaced each time its reader runs, and reads what it got (gap_plan), a pass behind for the families that run
 # later (as every reader here). Nothing is taken out where the plays all fit (and against a player-paced boss).
-# - The order, by what pays most on this build: `payoff` = seconds of the fight's main-skill time saved per second of
-#   the gap (a wind-up, a placing or a press made before the fight: 1 a second, less where the fight is shorter than the
-#   press's period; a zone recast anyway in the fight saves no cast: 0; a fuse press: 1 + its own damage beside the
-#   main's over its advance; a cry: 1 + its boost's, once read; a Sigil stage: the fight's seconds x the mean stages it
-#   adds x 10%, the gem's LEAST more Spell Damage a stage, PoB act_int levels 1-40: 10-19%, the order only), rounded to
-#   0.01, ties in GAP_ORDER (a play that also adds an effect before one that only saves time). A whole play that doesn't
-#   fit is skipped. `build.gap_first` (keys) goes first where the search or the player picks the order.
+# - The order, by what pays most on this build: `payoff` = seconds of the WHOLE damage gained per second of the gap,
+#   with s the main skill's share of the damage (gap_main_share: family 6's share, a pass behind; 1 before it is read):
+#   the main's wind-up or its totems' placing: s a second (its damage lands that much sooner); a press of the main's
+#   time saved before the fight: s, less where the fight is shorter than the press's period; a fuse press: s + its own
+#   share over its advance; a cry: s + its boost (once read); a curse zone: s where this fight holds no recast, + the
+#   seconds it is on the boss sooner (its cast + delay) per second of its cast, its effect NOT read: weighed as the whole
+#   damage (UNVERIFIED, the ORDER only: a zone goes before a time-only play; measured on 2b75b, POE2T4590, Despair's zone
+#   paid ~2% where the main's lead paid 0.5%); a Sigil stage: the fight's seconds x the mean stages it adds x 10%, the
+#   gem's LEAST more Spell Damage a stage (PoB act_int levels 1-40: 10-19%). Rounded to 0.01, ties in GAP_ORDER (an
+#   effect before a time saving). A whole play that doesn't fit is skipped. `build.gap_first` (keys) goes first where
+#   the search or the player picks the order; POE2_FIGHT_GAP_BUDGET=0 is the row with every play the whole gap.
 # - One action at most runs over the fight's start: the main's wind-up, a zone's cast or the totems' placing (divisible:
 #   the part the gap holds). A play's fuse / delay after its cast takes no player time: zones first, then buffs, the
 #   Sigil, the fuse presses (the longest fuse first, none exploding before the boss is targetable), then the main's.
@@ -605,6 +609,12 @@ class GapPlan:
     def whole(self, key: str) -> bool:
         p = next((p for p in self.plays if p.key == key), None)
         return p is not None and self.given.get(key, 0.0) >= p.seconds - 1e-9
+
+
+def gap_main_share(build) -> float:
+    """The main skill's share of the damage for the gap's order (main_uses_scale sets it; 1 before it is read)."""
+    share = getattr(build, "gap_main_share", None)
+    return float(share) if isinstance(share, (int, float)) and 0 < share <= 1 else 1.0
 
 
 def gap_plays(build, family: str, plays: Iterable[GapPlay]) -> None:
@@ -1278,7 +1288,8 @@ def main_uses_scale(build) -> list[dict]:
             row = {}
         place = number(row.get("totemPlacementTime"))
         gap, gap_how = build_gap(boss_name(build))
-        gap_plays(build, "main", [GapPlay("main:totems placed", "main", min(totems * place, gap), divisible=True)])
+        gap_plays(build, "main", [GapPlay("main:totems placed", "main", min(totems * place, gap), gap_main_share(build),
+                                          divisible=True)])
         plan = gap_plan(build, gap)  # (RAMP7: the shared budget)
         place_delay = max(0.0, totems * place - (plan.given.get("main:totems placed", 0.0) if plan.binding else gap))
         totem_words = (f"; a totem main: {totems:g} totem(s) placed during the boss's arrival gap ({place:.2f} s each; "
@@ -1292,6 +1303,10 @@ def main_uses_scale(build) -> list[dict]:
     if speed <= 0 or combined <= 0 or main <= 0:
         return []
     share = min(main / steady, 1.0)
+    try:
+        build.gap_main_share = share  # (RAMP7: the gap's order)
+    except AttributeError:
+        pass
     hit_share = min(max(get("TotalDPS") / combined, 0.0), 1.0)
     poison_share = min(max(get("PoisonDPS") / combined, 0.0), 1.0 - hit_share)
     per_use = steady * share * hit_share / speed
@@ -1399,7 +1414,7 @@ def first_use_lead(build, first: float, name: str, busy: Callable[[float], float
     else:
         lead = min(first, gap)
     asked = busy(lead) if busy is not None else lead  # (RAMP7: the shared gap budget)
-    gap_plays(build, "main", [GapPlay("main:first use", "main", asked, divisible=not channel)])
+    gap_plays(build, "main", [GapPlay("main:first use", "main", asked, gap_main_share(build), divisible=not channel)])
     plan = gap_plan(build, gap)
     if plan.binding and (got := plan.given.get("main:first use", 0.0)) < asked - 1e-9:
         if got <= 0:
@@ -1560,7 +1575,8 @@ def zone_leads(build, uses: list, seconds: float, gems: dict, gap: float) -> dic
         cast = float((gems.get(use.name) or {}).get("castTime") or 0.0) or 0.7
         delay, d = max(float(getattr(use, "delay", 0.0) or 0.0), 0.0), float(use.duration or 0.0)
         once = str(use.how).startswith("cast by hand once") or d <= 0 or seconds <= d
-        plays[use.name] = GapPlay(f"zone:{use.name}", "zone", cast, 1.0 if once else 0.0, after=delay, divisible=True)
+        pays = (gap_main_share(build) if once else 0.0) + (cast + delay) / cast  # (ONE BUDGET's note: the order only)
+        plays[use.name] = GapPlay(f"zone:{use.name}", "zone", cast, pays, after=delay, divisible=True)
     gap_plays(build, "zones", plays.values())
     plan = gap_plan(build, gap)
     return {name: plan.given.get(p.key, 0.0) + plan.after.get(p.key, 0.0) for name, p in plays.items()}
@@ -1742,25 +1758,25 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
     # the ready fuse presses (Q2 of 1 Dec 17:08: a grenade or Orb thrown where the boss appears, so its first one goes
     # off at t = 0, or as much sooner as the gap holds)
     staged = bool((getattr(build, "gap_plays", None) or {}).get("sigil"))
-    main_row = next((r for r in rates if r["index"] == main), None)
     entries = {str(e.get("name")): number(e.get("dps")) * (number(e.get("count")) or 1.0)
                for e in (getattr(build, "stats", None) or {}).get("SkillDPS") or [] if isinstance(e, dict)}
-    main_entry = entries.get(str((main_row or {}).get("name")), 0.0)
+    total, s_main = sum(entries.values()), gap_main_share(build)
     plays, fused = [], []
     for r in ready:
         if str(r.get("name")) in PRECAST_PLACED and staged:
             continue
         cooldown = number(r.get("cooldown"))
         plays.append(GapPlay(f"press:{r.get('name')}", "cry" if "Warcry" in types[r["index"]] else "press",
-                             models_mod.press_action(r), min(1.0, seconds / cooldown) if cooldown > 0 else 1.0))
+                             models_mod.press_action(r), s_main * (min(1.0, seconds / cooldown) if cooldown > 0
+                                                                   else 1.0)))
     for r in rates:
         cooldown, action = number(r.get("cooldown")), models_mod.press_action(r)
         if (r["index"] not in pressed or r["index"] == main or r["index"] not in delay or r.get("triggered")
                 or cooldown <= 0 or action <= 0 or r in ready or "Channel" in types[r["index"]]):
             continue
-        worth = entries.get(str(r.get("name")), 0.0) / main_entry * (action + delay[r["index"]]) / action \
-            if main_entry > 0 else 0.0
-        plays.append(GapPlay(f"fuse:{r.get('name')}", "fuse", action, 1.0 + worth, after=delay[r["index"]], early=False))
+        worth = entries.get(str(r.get("name")), 0.0) / total * (action + delay[r["index"]]) / action if total > 0 else 0.0
+        plays.append(GapPlay(f"fuse:{r.get('name')}", "fuse", action, s_main + worth, after=delay[r["index"]],
+                             early=False))
         fused.append((r, action))
     gap_plays(build, "presses", plays)
     plan = gap_plan(build, gap)
@@ -2258,7 +2274,8 @@ def warcry_fight_scale(build) -> list[dict]:
 
     def cry_plays() -> list[GapPlay]:  # (RAMP7: the shared gap budget; the walk-in cries' casts: the cast + its boost)
         boost = getattr(build, "gap_cry_boost", None) or {}
-        return [GapPlay(f"press:{r.get('name')}", "cry", cast_of(r), 1.0 + float(boost.get(str(r.get("name")), 0.0)))
+        return [GapPlay(f"press:{r.get('name')}", "cry", cast_of(r),
+                        gap_main_share(build) + float(boost.get(str(r.get("name")), 0.0)))
                 for r in rows if r.get("index") in walk_in]
     precast = set()
     if power:

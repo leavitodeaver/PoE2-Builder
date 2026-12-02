@@ -145,7 +145,7 @@ def test_zone_leads_and_the_sigil_share(monkeypatch):
     zone = CurseUse("Despair", 1.0, "cast by hand every 7.4 s", True, 7.4, delay=1.0, zone="Cursed Ground")
     b = _B()
     assert fr.zone_leads(b, [zone], 3.0, gems, 2.0) == {"Despair": pytest.approx(1.5)}
-    fr.gap_plays(b, "presses", [GapPlay("press:A", "cry", 1.0, 2.0), GapPlay("press:B", "cry", 0.8, 2.0)])
+    fr.gap_plays(b, "presses", [GapPlay("press:A", "cry", 1.0, 5.0), GapPlay("press:B", "cry", 0.8, 5.0)])
     leads = fr.zone_leads(b, [zone], 3.0, gems, 2.0)  # (0.2 s left: the part of its cast the gap holds)
     assert leads == {"Despair": pytest.approx(0.2)}
     got = fr.curse_fight([zone], 3.0, gems, gap=(2.0, "x"), zones=leads)[0]
@@ -213,3 +213,17 @@ def test_a_channelled_opener_against_a_player_paced_boss(monkeypatch):
     monkeypatch.setattr(fr, "build_gap", lambda name: (3.0, "3 s"))
     fr.gap_plays(b, "presses", [GapPlay("press:Cry", "cry", 0.8, 3.0)])
     assert fr.first_use_lead(b, 2.85, "x")[0] == 0.0
+
+
+def test_a_zone_goes_before_the_mains_lead(monkeypatch):
+    # POE2T4590's 2b75b: the main (33% of the damage) leads 1.52 s, Despair's zone (0.7 s cast + 1.5 s delay) is recast
+    # in a 60 s fight: the zone pays more (its 2.2 s sooner on the boss for 0.7 s), the lead gets the 1.3 s left
+    from builder.search.models import CurseUse
+
+    b = _B()
+    b.gap_main_share = 0.33
+    fr.gap_plays(b, "main", [GapPlay("main:first use", "main", 1.52, fr.gap_main_share(b), divisible=True)])
+    zone = CurseUse("Despair", 1.0, "cast by hand every 7.4 s", True, 7.4, delay=1.5, zone="Cursed Ground")
+    leads = fr.zone_leads(b, [zone], 60.0, {"Despair": {"castTime": 0.7}}, 2.0)
+    assert leads == {"Despair": pytest.approx(2.0)}  # (its 0.7 s cast, then 1.3 s of its delay before the start)
+    assert fr.gap_plan(b, 2.0).given["main:first use"] == pytest.approx(1.3)

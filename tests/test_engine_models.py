@@ -1490,7 +1490,10 @@ def test_a_pressed_non_main_skill_counts_at_its_real_use_in_full_dps(engine):
     search.assumptions.apply()
     scales = build.objective.press_scales
     print("PROBE", scales, [n["basis"] for n in search.assumptions.active if "pressed" in n["label"] or "time left" in n["label"]])
-    assert 0 < scales["Cross Slash"] < 1 and 0 < scales["Frost Bomb"] <= 1
+    # (RAMP7: a Frost Bomb thrown in the boss's arrival gap goes off at the fight's start: one use more than the steady
+    # rate gives over the real fight, never more)
+    thrown = any("thrown" in n["basis"] for n in search.assumptions.active if n["label"].startswith("Frost Bomb"))
+    assert 0 < scales["Cross Slash"] < 1 and 0 < scales["Frost Bomb"] <= (1.02 if thrown else 1)
     assert any(n["label"].startswith("Frost Bomb: pressed beside") for n in search.assumptions.active)
     stats = build.call("stats", fields=build.objective.fields)
     entries = {models.press_key(e["name"], e.get("source")): e["dps"] * (e.get("count") or 1) for e in stats["SkillDPS"]}
