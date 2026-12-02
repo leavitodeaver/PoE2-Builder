@@ -18,8 +18,9 @@ def _rule_reach(preset, ranged, apart, rng, split, pack=None):
     rows = boss_hits.skill_hits(preset)
     pack = pack or (models.MINION_PACK[0], models.minion_pack_offset("x", apart)[0])  # (MECHB91: a caster's place)
     at = models.boss_area_centres(preset, [r["id"] for r in rows], areas, apart)  # (MECHB91: each area's origin)
-    covers = {r["id"]: models.area_catch(areas[r["id"]], ranged, apart, rng, *pack, at.get(r["id"])) for r in rows
-              if areas[r["id"]]["kind"] == "area"}
+    covers = {r["id"]: models.area_catch(areas[r["id"]], ranged, apart, rng, *pack, at.get(r["id"]))
+              if models.boss_area_band(preset, r["id"]) is None else models.boss_area_band(preset, r["id"])
+              for r in rows if areas[r["id"]]["kind"] == "area"}  # (MECHB92: R83-7's Storm bands)
     mean = sum(covers.values()) / len(covers)
     return sum(split if areas[r["id"]]["kind"] in ("melee_strike", "projectile") else covers.get(r["id"], mean)
                for r in rows) / len(rows)

@@ -37406,6 +37406,8 @@ MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0:
                       "pack3": "ranged minions all on you (a 3 m disc round you)",
                       MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)",
                       "bone0": "boss areas from a bone of the boss read at the boss (not at its reach)",
+                      "band0.4": "the Arbiter's Storm bands cover 0.4 of the arena (R83-7's lower row)",
+                      "band0.8": "the Arbiter's Storm bands cover 0.8 of the arena (R83-7's upper row)",
                       "areas_at_you": "every boss circle / ring centred at you (MECHB89's reading, no origins)"}
 MINION_STANDOFF = 30.0  # 3 m (10 a metre, as attackRange): your distance from the boss where none is set (LOW)
 MINION_CLUSTER_RADIUS = 1.5  # m: the spread of ranged minions round you (LOW: R80-9's "a cluster a few metres across")
@@ -37537,10 +37539,47 @@ def boss_area_centres(preset: str, ids: list[str], areas: dict, apart: float, ca
         area = areas.get(sid) or {}
         if area.get("kind") != "area" or area.get("shape") not in ("circle", "ring"):
             continue  # (a cone / rectangle: from the boss, as before)
+        if (preset, sid) in BOSS_AREA_LANDING:  # (MECHB92, R83-7: where the boss lands, under its body)
+            out[sid] = 0.0
+            continue
         got = bosses.area_centre(preset, sid, apart, reading)
         if got is not None:
             out[sid] = got[0]
     return out
+
+
+# (MECHB92, RESEARCH83 R83-7, research/boss-bones-storms-king-maze-r83.md: two of the Arbiter of Ash's areas read
+# from clips, TMYtjqhk3nA 0.1, the manager's held note 2 Dec 01:29)
+# - Its leap-stomp ("Diving Slam ... a diving slam at the player", R43; R83-7's "P2 stomp bomb"): the impact is centred
+#   on the boss's body where it LANDS, the bone offset under ~1 m (LOW-MEDIUM): its circle sits at the boss, not at the
+#   bone's reach. The skill: GADemonClawBossOffscreenSlam (R43 ties the fly-off / sky slam to it; LOW-MEDIUM link). The
+#   hit's radius stays the data's 4.0 m (boss_skill_areas.json): R83-7's ~2.2 m is the fire ring LEFT at the spot after
+#   the burst (frames 14-15), not the burst, whose size the clip doesn't give.
+# - Its Storm (the guide's chapter "Storm"): diagonal bands of falling fire over the whole arena, not aimed at you, so
+#   whatever stands in a band is hit: a minion is caught at the band share wherever it stands (headline ~0.6, rows 0.4 /
+#   0.8; LOW, an eye estimate from 2 frames). The skill: GSDemonClawBossBulletHellDamageHigh, the Arbiter's one area over
+#   the whole arena that isn't a ring (checked: every area row of the preset in boss_skill_areas.json; the others are
+#   circles of 1.5-5 m, cones, 0.9-1.5 m wide lines and the Flame Seed donut) (its 50 x 50 m rectangle; LOW link: R43 names "Bullet Hell" among its phase-1
+#   skills and no other row fits). Before, that rectangle read as from the boss: a ranged pack always inside (1.0), a
+#   melee minion round the boss half the time (0.5). Other bosses' rains / storms: UNVERIFIED, left as they were.
+BOSS_AREA_LANDING = {("Arbiter of Ash", "GADemonClawBossOffscreenSlam")}  # (centred at the boss: it lands there)
+BOSS_AREA_BANDS = {("Arbiter of Ash", "GSDemonClawBossBulletHellDamageHigh"): 0.6}  # (the band share of the arena)
+BOSS_AREA_BAND_ROWS = {"band0.4": 0.4, "band0.8": 0.8}  # (catch row key: the band share in its place)
+
+
+def boss_area_band(preset: str, sid: str, catch=None) -> float | None:
+    """(MECHB92, R83-7) the share of `preset`'s skill `sid` that catches anything standing anywhere (an arena-wide storm
+    in bands), at row `catch`; None for an area that isn't one."""
+    band = BOSS_AREA_BANDS.get((preset, sid))
+    if band is None:
+        return None
+    return BOSS_AREA_BAND_ROWS.get(catch, band) if isinstance(catch, str) else band
+
+
+def boss_area_band_rows(boss: str | None) -> tuple[str, ...]:
+    """(MECHB92) BOSS_AREA_BAND_ROWS' keys where `boss` (or, with no skill list, any real preset) has a band storm."""
+    presets = [boss] if boss and boss_hits.skill_hits(boss) else list(bosses.REAL)
+    return tuple(BOSS_AREA_BAND_ROWS) if any(p in presets for p, _ in BOSS_AREA_BANDS) else ()
 
 
 def _minion_hit_taken(defence: dict, kind: str, size: float) -> float:
@@ -37760,7 +37799,8 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         areas = boss_skill_areas(preset)
         centres = boss_area_centres(preset, [r["id"] for r in rows], areas, apart, catch)  # (MECHB91)
         covers = {r["id"]: area_catch(areas[r["id"]], ranged, apart, rng, pack, pack_off, centres.get(r["id"]))
-                  for r in rows if (areas.get(r["id"]) or {}).get("kind") == "area"}
+                  if boss_area_band(preset, r["id"], catch) is None else boss_area_band(preset, r["id"], catch)
+                  for r in rows if (areas.get(r["id"]) or {}).get("kind") == "area"}  # (MECHB92: R83-7's bands)
         mean = sum(covers.values()) / len(covers) if covers else 0.0
         lethal, chip, reach, kinds, walk = 0.0, 0.0, 0.0, {}, {}
         for row in rows:
@@ -37919,6 +37959,10 @@ def _pillar_boss_breaks(preset: str, apart: float, field: float, reach: float, a
         if area.get("kind") != "area":
             continue
         cover = _field_cover(area, apart, field, at_boss, places.get(r["id"]))
+        band = boss_area_band(preset, r["id"])  # (MECHB92, R83-7: a storm in bands covers that share of any field)
+        if band is not None:
+            covers[r["id"]] = (band, whole)  # (its bands fall evenly over the field: near as the field's own share)
+            continue
         if area.get("shape") == "circle" and not at_boss:
             inner = min(number(area.get("size_m")), field)
             # (the covered part's distance from the boss: the area's centre, kept within the field round you)

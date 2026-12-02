@@ -2203,6 +2203,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
         keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE, *models.MINION_PACK_ROWS) if ranged
                                                      else ()) + models.MINION_AREA_ROWS  # (MECHB91: R82-2's rows)
+        keys += models.boss_area_band_rows(name)  # (MECHB92: R83-7's Storm band rows)
         at = {c: boss_kills(*args, catch=c, player=player, split=split)[0]
               if isinstance(c, str) else boss_kills(*args, catch=c)[0] for c in keys}
         if heals:
