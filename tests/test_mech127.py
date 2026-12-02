@@ -33,3 +33,16 @@ def test_the_makers_areas_come_from_the_main_skill_and_their_own_rows():
     stats = {"Speed": 2.0, "AreaOfEffectMod": 1.1}
     conditions.Conditions._ignited_makers(stand, [], stats)
     assert stats["_ground_areas"] == {"Incinerate": 1.1, "Ball Lightning": 1.44}
+
+
+def test_a_side_voltaic_barriers_wall_hits_fill_the_bars():
+    rows = {2: {"index": 2, "name": "Voltaic Barrier", "speed": 1.3, "duration": 9.0, "HitChance": 100,
+                "ElectrocuteBuildupAvg": 4.0}, 3: {"index": 3, "name": "Arc", "speed": 1.0, "duration": 0}}
+    groups = [{"index": 2, "gems": [{"name": "Voltaic Barrier"}]}]
+    one = conditions.buildup_others(rows, groups, {"Voltaic Barrier"}, 1)["Electrocute"]
+    conditions.wall_rows(rows, {"Voltaic Barrier": 17.5}, {}, 1)
+    assert abs(conditions.buildup_others(rows, groups, {"Voltaic Barrier"}, 1)["Electrocute"] / one - 17.5) < 1e-6
+    assert rows[3] == {"index": 3, "name": "Arc", "speed": 1.0, "duration": 0}
+    main = {1: {"index": 1, "name": "Voltaic Barrier", "speed": 1.0}}
+    conditions.wall_rows(main, {"Voltaic Barrier": 17.5}, {}, 1)
+    assert main[1]["speed"] == 1.0  # (the main skill's goes through its hit cut)

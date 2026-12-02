@@ -3729,6 +3729,7 @@ def voltaic_wall(build: Build, main: models.Skill | None, stats: dict) -> tuple[
     supports' extra Fissures (a row). The main skill: a DPS MORE (its hits a second raised, hit_cut); a side group: its
     Full DPS entry's scale (Objective.entry_scales, x the factor)."""
     from builder.search import bosses
+    build.wall_hits = {}  # (MECH127: {side skill: its hits on the boss a use}, conditions.wall_rows: the bars and ailments)
     groups = [g for g in build.groups() if g["enabled"]
               and any(s["name"] == models.VOLTAIC_BARRIER for s in g.get("skills") or [])]
     if not groups:
@@ -3784,6 +3785,7 @@ def voltaic_wall(build: Build, main: models.Skill | None, stats: dict) -> tuple[
                                     factor)], notes
     scales = build.objective.entry_scales
     scales[models.VOLTAIC_BARRIER] = scales.get(models.VOLTAIC_BARRIER, 1.0) * factor
+    build.wall_hits = {models.VOLTAIC_BARRIER: factor}
     return [], notes
 
 

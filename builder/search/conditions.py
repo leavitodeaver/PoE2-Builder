@@ -8626,6 +8626,27 @@ def side_minion_rows(rates: list[dict], skills: dict, main_index, choices: dict[
     return rows, groups, "; ".join(parts)
 
 
+# A side Voltaic Barrier's wall hits (MECH127; GEM58's labelled GAP in a4e30fa1, an UNDERCOUNT): GEM58's model hits the boss
+# every 0.25 s while it stands between the pylons (models.voltaic_wall_model: up to 24 a 6 s wall x the boss's stay) but
+# scaled the damage alone; its row fed the boss's bars at one hit a wall, though it "electrocutes as though dealing 300%
+# more damage" (active_skill_electrocutes_as_though_dealt_damage_+%_final 300; PoB maps it). Now the row's hits a second are
+# its uses x the wall's hits (build.wall_hits, Assumptions' last round), spread over the wall's life (each a hit of its own:
+# the ailments' chances a hit at that rate, not a use's hits together). Caveats checked: what changes the wall's hits, by
+# meaning: its duration, the interval, the boss's stay and moves, the Runic Ward paid, the press (all in GEM58's factor);
+# extra Fissures (GEM58's row only: UNVERIFIED); whether a boss that stays is hit each interval or only on crossing
+# (RESEARCH78 asked, UNVERIFIED: GEM58's headline kept, so the bars read what the damage reads). The main skill's wall takes
+# it through its hit cut (models.with_hit_cut).
+def wall_rows(rows: dict, hits: dict, choices: dict[str, float] | None = None, main_index=None) -> None:
+    """Set each side wall row's rate in `rows` ({group index: useRates row}) to its uses x its hits a use (`hits`)."""
+    for index, row in rows.items():
+        name = next((n for n in hits or {} if str(row.get("name") or "").startswith(n)), None)
+        if index == main_index or name is None or number(hits[name]) <= 0:
+            continue
+        uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate(row, choices)[0]
+        row["speed"], row["triggered"] = uses * number(hits[name]), True
+        row["how"] = f"{name}'s wall: {uses:.3f} walls a second x {number(hits[name]):.2f} hits each (GEM58's model)"
+
+
 # Side skills' hits a use (MECH124; AUDIT48 A48-17, an UNDERCOUNT: the main skill's hits a use above 1 reach its hit
 # readers since MECH99's step 3, but every SIDE row took one hit a use). A use of a side skill can land several hits on
 # the boss: Spell Echo's Echoes (and skill_repeat_count / base_melee_attack_repeat_count Repeats), which PoB counts in
@@ -15192,6 +15213,8 @@ class Conditions:
         # (MECHB58: a side Orb of Storms' hits are its bolts, MECH-B's side-Orb cycle, for every reader of the rows)
         models.side_orb_hits(group_rows, getattr(self.build, "orb_bolt_groups", None),
                              groups_all.get("mainSocketGroup"))
+        wall_rows(group_rows, getattr(self.build, "wall_hits", None) or {}, models.press_choices(self.build),
+                  groups_all.get("mainSocketGroup"))  # (MECH127: a side Voltaic Barrier's wall hits)
         # (MECH75: Overcharge's reflected Shocks, _self_shocked: the supported groups' Shocks, from the same rows)
         if any(n["name"] == OVERCHARGE for g in groups_now for n in g.get("gems") or []):
             stats["_overcharge"] = overcharge_sources(groups_all, self.main_skill, stats, group_rows,
