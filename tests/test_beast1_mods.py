@@ -280,6 +280,21 @@ def test_the_beasts_ground_is_on_the_boss_only_where_the_beast_fights_on_it():
     assert conditions._ground_shocked(base, beast=False)[0] == 0.0
 
 
+def test_a_faster_beast_trails_the_boss_closer():
+    """BEAST4 (BEAST3's labelled gap): the trail's lag reads the species' speed x the build's movement speed on the
+    beast (PoB's minion EffectiveMovementSpeedMod: Bond of the Cat, Companion / Minion Movement Speed lines)."""
+    from builder.search import conditions
+
+    def ground(move):
+        return models.beast_grounds([{"mods": ["MonsterShockedGroundTrail1"], "mid": QUADRILLA, "beast": "Quadrilla",
+                                      "group": 3, "reach": (1.0, True), "move": move}])
+    base, how = conditions.beast_ground_share({}, ground(None))[0], conditions.beast_ground_share({}, ground(None))[2]
+    fast, fast_how = conditions.beast_ground_share({}, ground(1.4))[0], conditions.beast_ground_share({}, ground(1.4))[2]
+    assert ground(1.4)[0]["speed"] == pytest.approx(ground(None)[0]["speed"] * 1.4)
+    assert 0 < base < fast
+    assert "x 1.00" in how and "x 1.40" in fast_how
+
+
 def test_the_beasts_ground_gives_its_own_30_percent_shock_not_your_modifiers():
     from builder.search import conditions
 

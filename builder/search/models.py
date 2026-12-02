@@ -33779,7 +33779,9 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
                 body = m["ground"] if m["kind"] == "ground" else {**m["burst"], "type": "burst"}
                 out.append({**body, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
                             "label": beast_mod_label(mod_id, catalog), "reach": c.get("reach"),
-                            "speed": number((catalog["monsters"].get(c.get("mid") or "") or {}).get("speed"))})
+                            "speed": number((catalog["monsters"].get(c.get("mid") or "") or {}).get("speed"))
+                            * (number(c.get("move")) or 1.0),  # (BEAST4: x the build's movement speed on it)
+                            "move": number(c.get("move")) or None})
     return out
 
 

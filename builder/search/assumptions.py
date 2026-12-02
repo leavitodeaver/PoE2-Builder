@@ -16564,7 +16564,8 @@ class Assumptions:
         now = list(getattr(build, "beast_grounds", None) or [])
         others = [c for g, c in self.beast_choices.items() if g != index]
         mine = models.beast_grounds([{"mods": list(ids), "mid": mid, "group": index,
-                                      "reach": getattr(self, "beast_reaches", {}).get(index)}])
+                                      "reach": getattr(self, "beast_reaches", {}).get(index),
+                                      "move": getattr(self, "beast_moves", {}).get(index)}])  # (BEAST4)
         out = self.beast_damage_line(index, mine)[0]  # (BEAST3: its own damage, added outside PoB)
         if variant:  # (BEAST3: a row reads this beast's ground another way; the other beasts' keep the headline)
             mine = [{**g, "variant": variant} for g in mine]
@@ -16783,6 +16784,7 @@ class Assumptions:
                   + ", ".join(models.beast_mod_label(x, catalog) for x in sorted(taken)) if taken else ""))
         choice = {"key": key, "mid": mid, "skill": skill, "group": index, "beast": beast, "mods": chosen,
                   "near": near, "player_near": player_near, "near_how": near_how, "reach": reach, "size": size, "active": active,
+                  "move": getattr(self, "beast_moves", {}).get(index),  # (BEAST4: the trail's catch-up)
                   "given": False, "pool": pool,
                   "ranking": ranking, "runners": runners, "scored": len(scores), "how": how, "plain": plain,
                   "full": full, "singles": singles, "pool_ids": models.beast_pool_ids(mid, area, catalog), "rows": rows}
@@ -16819,6 +16821,12 @@ class Assumptions:
         if not hasattr(self, "beast_rows_used"):
             self.beast_rows_used = {}
         self.beast_rows_used[index] = row  # (BEAST3: its Physical hit and uses, for its Armour Break in the choice)
+        if not hasattr(self, "beast_moves"):
+            self.beast_moves = {}
+        # (BEAST4: its movement speed multiplier with its action speed, PoB's minion EffectiveMovementSpeedMod, for its
+        # trail catching up with the boss: the build's "Companions / Minions have N% increased Movement Speed" lines,
+        # Bond of the Cat, another beast's Haste Aura in the mods already applied)
+        self.beast_moves[index] = number(row.get("minionMoveSpeed")) or None
         self.beast_reaches[index] = ((own, row.get("minionMelee")) if own > 0 or row.get("minionMelee") is not None
                                      else None)
         main = str(build.call("summary").get("mainSkill") or "")

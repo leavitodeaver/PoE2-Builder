@@ -11124,8 +11124,10 @@ def beast_ground_share(stats: dict, grounds: list[dict] | None, kind: str = "Sho
             lag = metres / number(g.get("speed")) if number(g.get("speed")) > 0 else 0.0
             up = math.exp(-k * lag) * (1.0 - math.exp(-k * seconds)) if k > 0 else 0.0
             parts.append(f"{who}, as it moves): {up:.0%}: it follows the boss's moves past its {near:g} m range, "
-                         f"{k * 60:.1f} a minute ({how}), {lag:.1f} s behind (LOW); a boss that stands still: 0; a build "
-                         "that moves its beast more (Commands, kiting) isn't read (GAP)")
+                         f"{k * 60:.1f} a minute ({how}), {lag:.1f} s behind at {number(g.get('speed')):.2f} m/s (its "
+                         f"species' speed x {number(g.get('move')) or 1.0:.2f}, the build's movement speed on it as PoB "
+                         "gives it: Companion / Minion Movement Speed lines, Bond of the Cat, a Haste Aura; LOW); a boss "
+                         "that stands still: 0; Commands and kiting that move the beast on purpose aren't read (GAP)")
         off *= 1.0 - up
         if up > 0:
             magnitude = max(magnitude, mag)

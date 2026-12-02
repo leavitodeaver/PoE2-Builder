@@ -6543,7 +6543,13 @@ function bridge.useRates(args)
 				-- Physical hit, not a critical one (PoB's minion PhysicalHitAverage, before the boss's mitigation)
 				minionPhysicalHit = env.minion and env.minion.output and type(env.minion.output.PhysicalHitAverage) == "number"
 					and jsonNumber(env.minion.output.PhysicalHitAverage) or nil,
-				duration = output.Duration and jsonNumber(output.Duration) or nil,
+				-- (BEAST4: a tamed beast's trail catching the boss, conditions.beast_ground_share) its minion's movement
+				-- speed multiplier with its action speed (CalcDefence 1926-1930 on the minion actor, CalcPerform 3521:
+				-- "Companions / Minions have N% increased Movement Speed", Bond of the Cat's companion_movement_speed_+%)
+				minionMoveSpeed = env.minion and env.minion.output
+					and type(env.minion.output.EffectiveMovementSpeedMod) == "number"
+					and jsonNumber(env.minion.output.EffectiveMovementSpeedMod) or nil,
+				duration =output.Duration and jsonNumber(output.Duration) or nil,
 				buffDuration = buffDuration and jsonNumber(buffDuration) or nil,  -- (MECHB75 / MECHB76, above)
 				buffDurationFrom = buffDuration and buffFrom or nil,
 				-- (MECHC51, R44-5) the skill's Skill Effect Duration multiplier (CalcOffence's DurationMod), for a
