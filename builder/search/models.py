@@ -24581,7 +24581,8 @@ class TimeAsks:
     deducted: list[tuple[str, float]] = field(default_factory=list)
     charged: list[tuple[str, float]] = field(default_factory=list)  # (TIME2: the presses no model took off anything)
     gross: dict[str, float] = field(default_factory=dict)  # (TIME2: each press's added DPS at its asked rate)
-    free: str = ""  # (TIME2: why the main's damage needs no casts of the player's, "" when it does: Assumptions.main_free)
+    free: str | None = None  # (TIME2: why the main's damage needs no casts of the player's, "" when its data says it
+    # needs them: Assumptions.main_free; (TIME3) None: not judged from data, the press models' minion reading stands)
 
     @property
     def lines(self) -> float:
@@ -24672,7 +24673,11 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     # casts (Assumptions.main_free, from its data: persistent minions, a totem, a triggered main; or the press models
     # judged it a minion skill: charged markers, no deducted ones) keeps its whole rate: it neither competes for the
     # player's time nor loses any; the player's presses share only the player's time
-    free_main = bool(asks.free) or (bool(asks.charged) and not asks.deducted)
+    # (TIME3, POE2T10462 on 80caa62b: c9b6284982's Raging Spirits, whose data says it needs the casts, kept its whole
+    # rate because the Sniper's Command was charged (the press models read player_dps 0 for any minion main): the data
+    # reading, where it was made, decides; the charged-markers reading only stands in where no data was read)
+    free_main = (bool(asks.free) if asks.free is not None
+                 else bool(asks.charged) and not asks.deducted)
     main_pay = full_dps(main_rate) / product if main_rate and product > 1e-9 else 0.0
     for g in damage:
         g["pay"] = g["ratio"] * g.get("full", g["weight"]) / g["time"] if g["time"] > 0 else math.inf

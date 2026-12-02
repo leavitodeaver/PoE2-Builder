@@ -291,3 +291,20 @@ def test_the_ledger_orders_by_the_full_damage():
     scales, notes = models.press_model(rows, 1, {2}, choices={"Side": 0.5}, asks=asks)
     assert abs(scales["Side"] - 0.2 / 0.5) < 1e-9 and _ledger(notes)["main"] == 0.0
     assert models.full_dps({"totalDPS": 7.0}) == 7.0 and models.full_dps(None) == 0.0
+
+
+def test_a_main_whose_data_needs_casts_pays_for_a_charged_command():
+    # (TIME3; POE2T10462 on 80caa62b) Raging Spirits: the press models read player_dps 0 (a minion skill) and charge
+    # the Sniper's Command, but its data (Assumptions.main_free: duration minions) says it needs the casts: the main
+    # pays for the Command's 25% beside 12.6% of lines and 17.1% of busy, not its whole rate
+    rows = [{"index": 1, "name": "Raging Spirits", "speed": 1.0, "castRate": 1.0, "totalDPS": 2e6}]
+    asks = models.TimeAsks([("Marks", 0.126)], 0.171, [], [("the Sniper's Gas Arrow Command", 0.25)],
+                           {"the Sniper's Gas Arrow Command": 1000.0}, free="")
+    scales, notes = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
+    left = 1.0 - 0.126 - 0.171 - 0.25
+    assert abs(_ledger(notes)["main"] - left) < 1e-9
+    assert abs(scales["Raging Spirits"] - (left / (1 - 0.126) + 0.171)) < 1e-9
+    # (no data read, free None: the press models' minion reading stands, as before)
+    loose = models.TimeAsks([], 0.0, [], [("the Sniper's Gas Arrow Command", 0.25)])
+    scales, _ = models.player_time_ledger(rows, rows[0], [], {}, [], loose)
+    assert scales.get("Raging Spirits", 1.0) == 1.0

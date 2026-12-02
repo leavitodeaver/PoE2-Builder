@@ -8442,20 +8442,21 @@ class Assumptions:
                 "cast near it, or its duration, and is recast at once"))}
         return notes + self.consume_ignite(groups, rates) + self.cull_window()
 
-    def main_free(self, index: int | None, name: str | None) -> str:
+    def main_free(self, index: int | None, name: str | None) -> str | None:
         """(TIME2; the manager, 2 Dec 08:07: "by whether each main's damage needs the player's CASTS, read from the
         skill's data, never a name list") Why the main's damage comes without the player's casts, "" when it needs them:
         its activeSkills row (the main group's skill of that name, else the group's first) is triggered (a meta / item
         trigger: PoB's Triggered type, by data), places totems (totemLimit > 0: they act on their own once placed; the
         placement is upkeep time), or summons PERSISTENT minions that last until killed (summon.persistent, duration
         0: companions, spectres, Reviving minions). A minion skill whose minions have a duration (Raging Spirits'
-        short-lived spirits, summoned as the player casts) and every spell / attack the player uses need the casts."""
+        short-lived spirits, summoned as the player casts) and every spell / attack the player uses need the casts.
+        (TIME3) None where no row was read (no main group): the ledger then keeps the press models' minion reading."""
         if index is None:
-            return ""
+            return None
         rows = [r for r in self.build.call("activeSkills")["skills"] if r.get("group") == index and not r.get("disabled")]
         row = next((r for r in rows if r.get("name") == name), rows[0] if rows else None)
         if not row:
-            return ""
+            return None
         if row.get("triggered"):
             return f"{row['name']} is triggered (by data), not cast"
         if models.number(row.get("totemLimit")) > 0:
