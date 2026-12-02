@@ -1045,16 +1045,21 @@ KILL_ROWS = {"The Aberration": ((30.0, 1, 1.0, "one Verisium Web killed every 30
 # on-kill lines plays to kill them on the way out (a play; rows: run past them, 0). Kept OUT of kills_per_second (a
 # fight-long rate): readers that need a burst (charges, Rage, on-kill buffs lasting into the second form) read
 # event_kills. {name: ((kills, (low, high), window s, what, confidence), ...)}.
+# (MECHD12; RESEARCH82 R82-6, research/king-maze-packs-r82.md, the manager 1 Dec 17:33) The maze's packs ARE in the
+# tables: MonsterPacks ties four packs to WorldArea 416 (Crux of Nothingness), 3-9 cultists each (pack sizes HIGH), the
+# Cultist Witch (1.8M Life, not a quick kill) in three of them, so ~4.5 quick kills a pack; how many packs stand in the
+# maze isn't in the tables (LOW). Kept 4 (one pack), rows 0 (run past them) and 8 (two packs).
 EVENT_KILLS: dict[str, tuple[tuple[int, tuple[int, int], float, str, str], ...]] = {
-    "The King in the Mists": ((4, (3, 6), 17.0, "the maze's cultists, killed on the way out (0.5.3; R70-6: a handful, "
-                                                "the count UNVERIFIED; on-kill effects MEDIUM-LOW)", "LOW"),),
+    "The King in the Mists": ((4, (0, 8), 17.0, "the maze's cultists, killed on the way out (0.5.3; R82-6: ~4.5 quick "
+                                                "kills a pack, how many packs UNVERIFIED; on-kill effects MEDIUM-LOW)",
+                               "LOW"),),
 }
 
 
 def event_kills(name: str = DEFAULT) -> list[tuple[int, tuple[int, int], float, str]]:
     """[(kills once a fight, (low, high) rows, over how many s, how)] of EVENT_KILLS for the preset (none: [])."""
-    return [(n, rows, window, f"{n} kills over ~{window:g} s: {what} ({conf}; rows {rows[0]}-{rows[1]}, and 0 when "
-             "the build runs past them)") for n, rows, window, what, conf in EVENT_KILLS.get(name, ())]
+    return [(n, rows, window, f"{n} kills over ~{window:g} s: {what} ({conf}; rows {rows[0]} (the build runs past "
+             f"them) and {rows[1]})") for n, rows, window, what, conf in EVENT_KILLS.get(name, ())]
 
 
 def kill_rows(name: str = DEFAULT) -> list[tuple[str, float]]:
@@ -1858,8 +1863,8 @@ def skill_is_projectile(skill_id: str) -> tuple[bool, str]:
 
 
 def skill_defence_fields(name: str | None = None) -> list[dict]:
-    """[{id, monster, kind, crit, crit_how, crit_bonus, projectile, projectile_how}] for each of the preset's damaging skills (boss_hits'
-    skill_hits rows, MECHC31), for MECH-C's Blade Catcher / Projectile Bulwark readers."""
+    """[{id, monster, kind, crit, crit_how, crit_bonus, projectile, projectile_how}] for each of the preset's
+    damaging skills (boss_hits' skill_hits rows, MECHC31), for MECH-C's Blade Catcher / Projectile Bulwark readers."""
     from builder.search import boss_hits
     out = []
     for row in boss_hits.skill_hits(name):
@@ -1869,3 +1874,53 @@ def skill_defence_fields(name: str | None = None) -> list[dict]:
                     "crit_how": crit_how, "crit_bonus": MONSTER_CRIT_BONUS, "projectile": projectile,
                     "projectile_how": projectile_how})
     return out
+
+# WHERE EACH BOSS AREA IS CENTRED (MECHD12; RESEARCH82 R82-2, research/boss-area-centres-r82.md, the manager 1 Dec 17:33:
+# "use it wherever your boss-hit rows place an area"). builder/data/boss_area_centres.json gives each preset area skill
+# (the 182 "area" rows of MECH-B's boss_skill_areas.json, R80-8) its ORIGIN, from the game's GeometryAttack (_unnamed5,
+# a column the schema leaves unnamed, decoded from 1,895 named rows: MEDIUM; no second source, the schema has no name):
+# - "caster": the boss itself (a circle round the boss; a cone / rectangle out from it along its aim): 0 m;
+# - "caster_bone": a bone of the boss's model (weapon, fist, foot): in front of the boss at its reach. The bone's offset
+#   is in the model's skeleton, not the tables (UNVERIFIED): read as the monster's own MaximumAttackDistance (game
+#   units, 10 a metre, LOW) toward you, never past you; row: 0 (at the boss);
+# - "impact_point" / "impact_bone": where the effect lands (a projectile's impact, a placed spell, a cascade's or a
+#   beam's own bone): at you for an aimed skill (THE USER's "aims at you"); rains and storms land at points the tables
+#   don't give (UNVERIFIED), read at you too, the reading that catches most round you.
+# Also each area's hit delay (delay_ms, GeometryAttack _unnamed3) for readers of telegraphs. Nothing in bosses.py places
+# a boss area (checked: grep of bosses.py / boss_hits.py for area, radius, centre: none places a BOSS skill's area;
+# still_there / relocations place the PLAYER's effects); the reader is MECH-B's models.area_catch (minion catches),
+# which read every area at you before this. The worst case has no skill list of its own: None.
+_AREA_CENTRES: dict | None = None
+AREA_CENTRE_ROWS = ("headline", "at the boss")
+
+
+def area_centre_rows(name: str | None = None) -> dict:
+    """{skill id: {"origin", "delay_ms", "monster", "reach"}} for the preset ({} for none)."""
+    global _AREA_CENTRES
+    if _AREA_CENTRES is None:
+        import json
+        from pathlib import Path
+        path = Path(__file__).resolve().parent.parent / "data" / "boss_area_centres.json"
+        _AREA_CENTRES = json.loads(path.read_text(encoding="utf-8"))["presets"]
+    return _AREA_CENTRES.get(name or DEFAULT, {})
+
+
+def area_centre(name: str | None, skill_id: str, apart: float,
+                reading: str = "headline") -> tuple[float, str, str] | None:
+    """(metres from the boss, along its aim at you, where the skill's area is centred or starts; its origin; how), you
+    `apart` m from the boss; None for a skill with no row. `reading` "at the boss" puts a boss's-bone area at the boss
+    (the note above)."""
+    row = area_centre_rows(name).get(skill_id)
+    if row is None:
+        return None
+    origin, apart = row["origin"], max(float(apart or 0.0), 0.0)
+    if origin == "caster":
+        return 0.0, origin, "centred on the boss (GeometryAttack origin, MEDIUM)"
+    if origin == "caster_bone":
+        if reading == "at the boss":
+            return 0.0, origin, "a bone of the boss, read at the boss (the row)"
+        reach = min(float(row.get("reach") or 0.0) / 10.0, apart)
+        return reach, origin, (f"a bone of the boss's model, read at its reach {reach:.1f} m toward you (its "
+                               "MaximumAttackDistance; the offset UNVERIFIED, LOW; row: at the boss)")
+    return apart, origin, ("where the effect lands: at you, the skill aimed at you (GeometryAttack origin, MEDIUM; a "
+                           "rain's or storm's scatter UNVERIFIED)")

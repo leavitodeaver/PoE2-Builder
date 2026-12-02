@@ -62,3 +62,28 @@ def test_low_life_share_with_damage_that_bypasses_or_strips_the_shield_faster():
     assert share() < share(chaos=0.5) < share(chaos=1.0) < 0.35
     assert share(bypass=1.0, cull=0.05) == pytest.approx(0.30 / 0.95)
     assert bosses.low_life_pool_share("Arbiter of Ash", 0.0, 1.0, 1.0)[0] == pytest.approx(0.35)  # (no Energy Shield)
+
+
+def test_the_kings_maze_rows_are_none_one_pack_and_two():
+    rows = bosses.event_kills("The King in the Mists")
+    assert rows[0][0] == 4 and rows[0][1] == (0, 8) and "R82-6" in rows[0][3]
+
+
+def test_each_boss_area_has_its_origin_from_the_game():
+    import json
+    from pathlib import Path
+    areas = json.loads((Path(bosses.__file__).resolve().parent.parent / "data" / "boss_area_centres.json")
+                       .read_text(encoding="utf-8"))["presets"]
+    assert sum(len(v) for v in areas.values()) == 182
+    assert {r["origin"] for v in areas.values() for r in v.values()} == {"caster", "caster_bone", "impact_point",
+                                                                         "impact_bone"}
+    # the Arbiter of Ash's sword slam: a bone of the boss, at its reach (MaximumAttackDistance 17: 1.7 m)
+    at, origin, how = bosses.area_centre("Arbiter of Ash", "GADemonClawBossSwordSlam", 6.0)
+    assert origin == "caster_bone" and at == pytest.approx(1.7) and "UNVERIFIED" in how
+    assert bosses.area_centre("Arbiter of Ash", "GADemonClawBossSwordSlam", 6.0, "at the boss")[0] == 0
+    assert bosses.area_centre("Arbiter of Ash", "GADemonClawBossSwordSlam", 1.0)[0] == 1.0  # (never past you)
+    assert bosses.area_centre("Arbiter of Ash", "GADemonClawBossBigOlChasmSlash", 6.0)[:2] == (0.0, "caster")
+    lands = [k for k, r in areas["The Raven Trickster"].items() if r["origin"] == "impact_point"][0]
+    assert bosses.area_centre("The Raven Trickster", lands, 6.0)[0] == 6.0
+    assert bosses.area_centre("Arbiter of Ash", "NoSuchSkill", 6.0) is None
+    assert bosses.area_centre(bosses.WORST, "GADemonClawBossSwordSlam", 6.0) is None

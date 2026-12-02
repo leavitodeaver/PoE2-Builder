@@ -1,0 +1,1123 @@
+{
+ "_source": "MECHD12 from RESEARCH82 R82-2 (research/boss-area-centres-r82.json: GeometryAttack _unnamed5 = the area's origin, _unnamed3 = its delay, MEDIUM) and MonsterVarieties.MaximumAttackDistance of the skill's monster (RESEARCH80's export of game 26650308; game units, read as 10 a metre, LOW)",
+ "presets": {
+  "Arbiter of Ash": {
+   "GADemonClawBossBigOlChasmSlash": {
+    "origin": "caster",
+    "delay_ms": 2100,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossChasmBurst": {
+    "origin": "caster_bone",
+    "delay_ms": 200,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossChasmSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 350,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossDashSlashForward": {
+    "origin": "caster_bone",
+    "delay_ms": 240,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossDashSlashLeft": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossDashSlashRight": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossMeleeSlamSeedsGroundSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 240,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossMeleeSlamSeedsStabSeed": {
+    "origin": "caster_bone",
+    "delay_ms": 150,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossMeleeSlamSeedsSwordCleave": {
+    "origin": "caster_bone",
+    "delay_ms": 70,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossOffscreenSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 350,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GADemonClawBossSwordSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GSDemonClawBossBulletHellDamageHigh": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GSDemonClawBossFireVortex": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GSDemonClawBossFireVortexGiga": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GSDemonClawBossFireballImpact": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GSDemonClawBossFlameSeedDonutNuke": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   },
+   "GSDemonClawBossPulsingBallExplosion": {
+    "origin": "impact_point",
+    "delay_ms": 200,
+    "monster": "DemonClawBoss",
+    "reach": 17
+   }
+  },
+  "Arbiter of Divinity": {
+   "GAAoDP1_CloneBoltDetonate": {
+    "origin": "impact_point",
+    "delay_ms": 200,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_ExtendoSpearComboDashStab": {
+    "origin": "caster_bone",
+    "delay_ms": 300,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_ExtendoSpearComboLacerate1": {
+    "origin": "caster_bone",
+    "delay_ms": 215,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_ExtendoSpearComboLacerate2": {
+    "origin": "caster_bone",
+    "delay_ms": 215,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_ExtendoSpearComboLacerate3": {
+    "origin": "caster_bone",
+    "delay_ms": 215,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_ExtendoSpearComboSlam1": {
+    "origin": "caster_bone",
+    "delay_ms": 150,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_ExtendoSpearComboSlam2": {
+    "origin": "caster_bone",
+    "delay_ms": 150,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_SpearTossImpact": {
+    "origin": "impact_point",
+    "delay_ms": 100,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_SpearTossSuperHeroLanding": {
+    "origin": "caster_bone",
+    "delay_ms": 150,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_SpearTossSweep": {
+    "origin": "caster",
+    "delay_ms": 334,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_SwoopSlamDashStab": {
+    "origin": "caster",
+    "delay_ms": 315,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_SwoopSlamImpact": {
+    "origin": "caster_bone",
+    "delay_ms": 200,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_WingFlapComboLeft": {
+    "origin": "caster_bone",
+    "delay_ms": 260,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_WingFlapComboMiddle": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP1_WingFlapComboRight": {
+    "origin": "caster_bone",
+    "delay_ms": 260,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_BasicMeleeRectSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 300,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_BlinkSlam": {
+    "origin": "caster",
+    "delay_ms": 99,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_ExtendoSpearComboCleave1": {
+    "origin": "caster",
+    "delay_ms": 300,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_ExtendoSpearComboCleave2": {
+    "origin": "caster",
+    "delay_ms": 300,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_ExtendoSpearComboCleave3": {
+    "origin": "caster",
+    "delay_ms": 300,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_SpearTossCleave": {
+    "origin": "caster",
+    "delay_ms": 334,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_SpearTossImpact": {
+    "origin": "impact_point",
+    "delay_ms": 100,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_SpellComboCleave": {
+    "origin": "caster",
+    "delay_ms": 150,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_SpellComboStab": {
+    "origin": "caster",
+    "delay_ms": 350,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GAAoDP2_TriangulateCloneDash": {
+    "origin": "caster",
+    "delay_ms": 200,
+    "monster": "ArbiterOfDivinityTriangulateClone",
+    "reach": 32
+   },
+   "GAAoDP2_TriangulateSplitRect": {
+    "origin": "caster",
+    "delay_ms": 233,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GSAoDP1_ExtendoSpearComboVolatileExplode": {
+    "origin": "impact_point",
+    "delay_ms": 150,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GSAoDP1_ExtendoSpearComboZapBeams": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GSAoDP2_SoulReleaseProjImpact": {
+    "origin": "impact_point",
+    "delay_ms": 100,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GSAoDP2_StormBlinkBolt": {
+    "origin": "impact_point",
+    "delay_ms": 80,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   },
+   "GSAoDP2_TriangulateSplitSidewaysRect": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "ArbiterofDivinity_",
+    "reach": 32
+   }
+  },
+  "Xesht, We That Are One": {
+   "GABreachBossHandSlamImpact": {
+    "origin": "impact_point",
+    "delay_ms": 99,
+    "monster": "ItThatReturned",
+    "reach": 14
+   },
+   "GABreachBossTitanHandSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "HandPortal",
+    "reach": 6
+   },
+   "GABreachBossTitanHandSlamBelow": {
+    "origin": "caster_bone",
+    "delay_ms": 200,
+    "monster": "HandPortal",
+    "reach": 6
+   },
+   "GABreachBossTitanHandSlamMega": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "HandPortalMega",
+    "reach": 6
+   },
+   "GSBreachBossEshCorpseNova": {
+    "origin": "caster",
+    "delay_ms": 0,
+    "monster": "EshCorpse",
+    "reach": 6
+   },
+   "GSBreachBossHandClapBlast": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "ItThatReturned",
+    "reach": 14
+   },
+   "GSBreachBossHeadFireballImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "ItThatReturned",
+    "reach": 14
+   },
+   "GSBreachBossMultiFlickImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "ItThatReturned",
+    "reach": 14
+   },
+   "GSBreachBossPistolFlickSonicWave": {
+    "origin": "caster_bone",
+    "delay_ms": 200,
+    "monster": "ItThatReturned",
+    "reach": 14
+   }
+  },
+  "The King in the Mists": {
+   "GAVoodooKingDeathEffigyPulse": {
+    "origin": "caster",
+    "delay_ms": 900,
+    "monster": "VoodooKingDeathEffigy",
+    "reach": 6
+   },
+   "GAVoodooKingVineCascadeBig": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "VoodooKingBoss2MAP",
+    "reach": 15
+   },
+   "GAVoodooKingVineCascadeSmall": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "VoodooKingBoss2MAP",
+    "reach": 15
+   },
+   "GAVoodooKingVineSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 350,
+    "monster": "VoodooKingBoss2MAP",
+    "reach": 15
+   },
+   "GSAzmeriSwampToadExplode": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "ExplosiveToad",
+    "reach": 6
+   },
+   "GSVoodooKingBugBombImpact": {
+    "origin": "impact_point",
+    "delay_ms": 300,
+    "monster": "VoodooKingBoss3MAP",
+    "reach": 16
+   },
+   "GSVoodooKingSporeExplode": {
+    "origin": "impact_point",
+    "delay_ms": 99,
+    "monster": "VoodooKingBoss3MAP",
+    "reach": 16
+   }
+  },
+  "Zarokh, the Temporal": {
+   "GASilentSpiresApparitionDeathTouch": {
+    "origin": "caster",
+    "delay_ms": 0,
+    "monster": "SilentSpiresApparition",
+    "reach": 12
+   },
+   "GSSilentSpiresApparitionRewindPlayerBlast": {
+    "origin": "impact_point",
+    "delay_ms": 200,
+    "monster": "SilentSpiresApparition",
+    "reach": 12
+   },
+   "GSSilentSpiresApparitionSummonElipticalOrbitImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "SilentSpiresApparition",
+    "reach": 12
+   },
+   "GSSilentSpiresApparitionTemporalChainsLightningImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "SilentSpiresApparition",
+    "reach": 12
+   },
+   "GSSilentSpiresApparitionTimeTrapExplode": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "SilentSpiresApparition",
+    "reach": 12
+   }
+  },
+  "The Raven Trickster": {
+   "GADeliriumMinionDisgustTentacleSlamDamage": {
+    "origin": "impact_bone",
+    "delay_ms": 100,
+    "monster": "DeliriumMinionDisgust",
+    "reach": 14
+   },
+   "GAFuryCascadeSlam": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "DeliriumMinionFury",
+    "reach": 14
+   },
+   "GAFuryCascadeSlamEnd": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "DeliriumMinionFury",
+    "reach": 14
+   },
+   "GSRageBeamDamage": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "DeliriumMinionRage",
+    "reach": 14
+   },
+   "GSTangmazuBigBoyBeam": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuFrostComet": {
+    "origin": "impact_point",
+    "delay_ms": 2000,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuFrostShard": {
+    "origin": "impact_point",
+    "delay_ms": 460,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuFrostShard2": {
+    "origin": "impact_point",
+    "delay_ms": 460,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuMirrorBeamDamage": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuMirrorBeamDamageChoas": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuMirrorBeamDamageCold": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuMirrorBeamDamageFire": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuMirrorBeamDamageLightning": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuMirrorBeamDamagePoison": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuPhaseChangeBlast": {
+    "origin": "impact_point",
+    "delay_ms": 100,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuPillarFallDamage": {
+    "origin": "impact_point",
+    "delay_ms": 150,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuPillarUpwardDamage": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuRavenWave": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuStormCall": {
+    "origin": "impact_point",
+    "delay_ms": 1000,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   },
+   "GSTangmazuVolatileFlameBlast": {
+    "origin": "caster",
+    "delay_ms": 150,
+    "monster": "TangmazuBoss",
+    "reach": 25
+   }
+  },
+  "The Bodach": {
+   "GARitualWendigoBossFistSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoBossHeadSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 500,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoBossRemoteFistLeft": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoBossRemoteFistRight": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoBossShadowArmIntroSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "RitualWendigoDarknessArm",
+    "reach": 20
+   },
+   "GARitualWendigoBossShadowArmOuterRingSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "RitualWendigoDarknessArm",
+    "reach": 20
+   },
+   "GARitualWendigoBossShadowArmVacuumKnockdown": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoBossVacuumBeatdownBig": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoBossVacuumBeatdownSmall": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoP2_BackwardsSwipeoutSwipe1": {
+    "origin": "caster_bone",
+    "delay_ms": 666,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoP2_BackwardsSwipeoutSwipe2": {
+    "origin": "caster_bone",
+    "delay_ms": 666,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoP2_SlamMeteorComboMeteorImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoP2_SlamMeteorComboPunch1": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoP2_SlamMeteorComboPunch2": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoP2_SlamMeteorComboPunch3": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoP2_SlamMeteorImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GARitualWendigoP2_SlamMeteorImpactSolarisSeed": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GSRitualWendigoBossCorridorBallBurst": {
+    "origin": "impact_point",
+    "delay_ms": 200,
+    "monster": "MDRitualWendigoCorridorMothball",
+    "reach": 6
+   },
+   "GSRitualWendigoBossHeadGeyserImpact": {
+    "origin": "impact_point",
+    "delay_ms": 250,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GSRitualWendigoBossMothBallBurst": {
+    "origin": "impact_point",
+    "delay_ms": 250,
+    "monster": "MDRitualWendigoBossFistSlamMothball",
+    "reach": 6
+   },
+   "GSRitualWendigoBossMothrowerLeft": {
+    "origin": "caster_bone",
+    "delay_ms": 800,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GSRitualWendigoBossMothrowerRight": {
+    "origin": "caster_bone",
+    "delay_ms": 800,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GSRitualWendigoBossVacuumBlobShunt": {
+    "origin": "impact_bone",
+    "delay_ms": 150,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GSRitualWendigoBossVacuumVomit": {
+    "origin": "impact_point",
+    "delay_ms": 99,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GSRitualWendigoP2_BombardImpact": {
+    "origin": "impact_point",
+    "delay_ms": 100,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   },
+   "GSRitualWendigoP2_BombardSecondaryImpact": {
+    "origin": "impact_bone",
+    "delay_ms": 100,
+    "monster": "RitualWendigoBoss",
+    "reach": 18
+   }
+  },
+  "Olroth, Origin of the Fall": {
+   "GAOlrothCleaveShrapnel3": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "Olroth",
+    "reach": 23
+   },
+   "GAOlrothDash1": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "Olroth",
+    "reach": 23
+   },
+   "GAOlrothDash2": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "Olroth",
+    "reach": 23
+   },
+   "GAOlrothDash3": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "Olroth",
+    "reach": 23
+   },
+   "GAOlrothGroundSlamInitial": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "Olroth",
+    "reach": 23
+   },
+   "GAOlrothIntroSwing": {
+    "origin": "caster",
+    "delay_ms": 100,
+    "monster": "Olroth",
+    "reach": 23
+   },
+   "GAOlrothPostDashStab": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "Olroth",
+    "reach": 23
+   },
+   "GAOlrothPostDashSwing": {
+    "origin": "caster_bone",
+    "delay_ms": 100,
+    "monster": "Olroth",
+    "reach": 23
+   },
+   "GSOlrothRelicFireballImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "OlrothRelic",
+    "reach": 22
+   },
+   "GSOlrothSwordGrabExplosion": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "Olroth",
+    "reach": 23
+   }
+  },
+  "The Aberration": {
+   "GACyclopsSpiderBossLegStomp": {
+    "origin": "caster_bone",
+    "delay_ms": 0,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GACyclopsSpiderBossRipSlamLeft": {
+    "origin": "caster_bone",
+    "delay_ms": 66,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GACyclopsSpiderBossRipSlamRight": {
+    "origin": "caster_bone",
+    "delay_ms": 66,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GACyclopsSpiderBossRipSlamUpward": {
+    "origin": "caster_bone",
+    "delay_ms": 66,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GACyclopsSpiderBossTrampleComboBodyImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GACyclopsSpiderBossTrampleComboSlam": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GACyclopsSpiderDontBeUnderMe": {
+    "origin": "caster_bone",
+    "delay_ms": 300,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GACyclopsSpiderDontBeUnderMeSpider": {
+    "origin": "caster_bone",
+    "delay_ms": 300,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GACyclopsSpiderFloatingMeleeImpact": {
+    "origin": "caster_bone",
+    "delay_ms": 200,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GSCyclopsSpiderBeam": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GSCyclopsSpiderBossComboBeamDamage": {
+    "origin": "caster_bone",
+    "delay_ms": 222,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GSCyclopsSpiderFloatingBeam": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GSCyclopsSpiderVerisiumStormImpact": {
+    "origin": "impact_point",
+    "delay_ms": 750,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GSCyclopsSpiderVerisiumTorpedoImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   },
+   "GSProcessedVerisiumProjectileImpact": {
+    "origin": "impact_bone",
+    "delay_ms": 150,
+    "monster": "CyclopsSpiderBoss",
+    "reach": 35
+   }
+  },
+  "Vessel of Kulemak": {
+   "GAKulemakBossTeleportSlam": {
+    "origin": "impact_point",
+    "delay_ms": 300,
+    "monster": "KulemakBoss",
+    "reach": 14
+   },
+   "GAKulemakBossTeleportSlamTriggered": {
+    "origin": "impact_point",
+    "delay_ms": 300,
+    "monster": "KulemakBoss",
+    "reach": 14
+   },
+   "GSKulemakBossCleave": {
+    "origin": "impact_bone",
+    "delay_ms": 200,
+    "monster": "KulemakBoss",
+    "reach": 14
+   },
+   "GSKulemakBossCleaveGreen": {
+    "origin": "impact_bone",
+    "delay_ms": 200,
+    "monster": "KulemakBoss",
+    "reach": 14
+   },
+   "GSKulemakBossMegaBeam": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "KulemakBoss",
+    "reach": 14
+   },
+   "GSKulemakBossMegaBeamSides": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "KulemakBoss",
+    "reach": 14
+   },
+   "GSKulemakBossProximityMine": {
+    "origin": "impact_point",
+    "delay_ms": 99,
+    "monster": "KulemakBoss",
+    "reach": 14
+   },
+   "GSKulemakBossTotemLaser": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "KulemakBoss",
+    "reach": 14
+   }
+  },
+  "Atziri, the Red Queen": {
+   "GAAtziriBloodSpear": {
+    "origin": "impact_point",
+    "delay_ms": 1000,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GAAtziriLightningDashDamage": {
+    "origin": "caster",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GAAtziriSpinningFlameWall": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriBloodCannon": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriBloodProjImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriBloodProjImpactTerrain": {
+    "origin": "impact_point",
+    "delay_ms": 1275,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriFireProjImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriFireProjImpactTerrain": {
+    "origin": "impact_point",
+    "delay_ms": 1275,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriFlameblast": {
+    "origin": "impact_point",
+    "delay_ms": 2400,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriFlameblastClone": {
+    "origin": "impact_point",
+    "delay_ms": 2400,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriFlameblastEmpowered": {
+    "origin": "impact_point",
+    "delay_ms": 2400,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriFlameblastEmpoweredTriggered": {
+    "origin": "impact_point",
+    "delay_ms": 2400,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriLightningProjImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriLightningProjImpactTerrain": {
+    "origin": "impact_point",
+    "delay_ms": 1275,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriStormCallSingle": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   },
+   "GSAtziriStormCallSingleEmpowered": {
+    "origin": "impact_point",
+    "delay_ms": 3100,
+    "monster": "AtziriBossPhaseOne",
+    "reach": 22
+   }
+  },
+  "Atziri, the Fell Serpent": {
+   "GAAtziriBeastTeleportSlam": {
+    "origin": "caster",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseTwo______",
+    "reach": 22
+   },
+   "GAAtziriBloodSpear": {
+    "origin": "impact_point",
+    "delay_ms": 1000,
+    "monster": "AtziriBossPhaseTwo______",
+    "reach": 22
+   },
+   "GAAtziriSpinningFlameWall": {
+    "origin": "caster_bone",
+    "delay_ms": 99,
+    "monster": "AtziriBossPhaseTwo______",
+    "reach": 22
+   },
+   "GSAtziriBloodCannon": {
+    "origin": "impact_bone",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseTwo______",
+    "reach": 22
+   },
+   "GSAtziriFlameblastEmpowered2": {
+    "origin": "impact_point",
+    "delay_ms": 2400,
+    "monster": "AtziriBossPhaseTwo______",
+    "reach": 22
+   },
+   "GSAtziriFlameblastEmpoweredTriggered": {
+    "origin": "impact_point",
+    "delay_ms": 2400,
+    "monster": "AtziriBossPhaseTwo______",
+    "reach": 22
+   },
+   "GSAtziriFleshBubbleExplosion": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "AtziriBossPhaseTwo______",
+    "reach": 22
+   },
+   "GSAtziriStormCallSingleEmpowered": {
+    "origin": "impact_point",
+    "delay_ms": 3100,
+    "monster": "AtziriBossPhaseTwo______",
+    "reach": 22
+   }
+  },
+  "The Trialmaster": {
+   "GATheTrialMasterBossBloodSlam": {
+    "origin": "caster_bone",
+    "delay_ms": 700,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GATheTrialMasterBossGroundSpearImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GATheTrialMasterBossGroundSpearNova": {
+    "origin": "impact_point",
+    "delay_ms": 420,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GATrialmasterAbyssSlamImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GATrialmasterBloodSlamBuildUp": {
+    "origin": "caster_bone",
+    "delay_ms": 2000,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GATrialmasterLacerate": {
+    "origin": "caster_bone",
+    "delay_ms": 200,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GSTrialMasterBossOmegaProjectileExplode": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GSTrialmasterColdBoltImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GSTrialmasterFireBoltImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   },
+   "GSTrialmasterLightningBoltImpact": {
+    "origin": "impact_point",
+    "delay_ms": 0,
+    "monster": "TheTrialmaster_",
+    "reach": 28
+   }
+  }
+ }
+}
