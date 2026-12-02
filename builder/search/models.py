@@ -120,7 +120,7 @@ def derived(name: str, fn: str, value: float, **args) -> dict:
 
 def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: str | None = None,
             condition: str | None = None, not_condition: str | None = None, slots: list[str] | None = None,
-            keywords: list[str] | None = None, enemy: bool = False) -> dict:
+            keywords: list[str] | None = None, enemy: bool = False, minion: bool = False) -> dict:
     """A PoB modifier by its internal name (no text to parse): `kind` "INC" / "MORE" / "BASE" / "FLAG", tagged to
     `skill` if given (SkillName). For what PoB has no parseable line for, such as one skill's DebuffEffect MORE.
     `tag`: its source becomes "Assumption:<tag>", which a bridge read can leave out (TOTEM_ONE_TAG). `condition`: PoB
@@ -131,6 +131,8 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
     mod: dict = {"kind": "Raw", "name": name, "type": kind, "value": _round(value)}
     if enemy:
         mod["enemy"] = True
+    if minion:  # (BEAST2: a mod on the minions, as PoB's MinionModifier lines; for what no "Minions ..." line parses)
+        mod["minion"] = True
     if keywords:  # (GEM22: PoB KeywordFlag names, e.g. ["Ignite"]: the mod applies only where its cfg carries one)
         mod["keywordFlags"] = list(keywords)
     if condition:
@@ -33342,6 +33344,14 @@ def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
 #   minion math doing the rest; a stat PoB has no line for is a labelled GAP (BEAST_GAPS);
 # - "ally_aura": a buff on Allies within its AuraRadius (5 m) -> lines on the player and on each minion within 5 m of
 #   the beast (the build's distances: the player's from the boss, each minion's attack range; never a flat share);
+# - "ground" (BEAST2; A51-17): Shocked Ground laid by the player twin's helper monster, its 30% Shock, seconds and trigger
+#   read from the game data (the catalog's "ground"): Electrocuting every 10 s (poe2db's plate "Periodically unleashes
+#   Lightning" for the mod and its twin; the on-death ground is the separate minion mod's), Trail of Lightning as the
+#   beast moves. Not lines: conditions.beast_ground_share gives the boss's share in it (build.beast_grounds);
+# - "enemy_aura" (BEAST2): Temporal Bubble, a debuff on Enemies within 3.2 m of the beast: effects on the boss expire 40%
+#   slower (PoB's BuffExpireFaster on the enemy) while the beast fights within it;
+# - "self_buff" (BEAST2): Frenzied (Enraged / Periodically Enrages): its object file holds no stat, the game text
+#   (KeywordPopups) the numbers, counted from it (MEDIUM-LOW; the monster's own copy holds none either);
 # - "object": the effect lives in an object file: 0, "not read (object file)" (no source, no number);
 # - "reported": players report it does nothing on a companion (GGG forum 3868463 / 3757352, UNVERIFIED): its data
 #   value (all six are object-file effects, so 0 either way) with a row saying so.
@@ -33389,23 +33399,25 @@ BEAST_STAT_LINES: dict[str, tuple[str, float, str]] = {
     "life_regeneration_rate_per_minute_%": ("Minions Regenerate 1% of maximum Life per second", 1 / 60, "defence"),
     "hexproof": ("Minions are Hexproof", 1.0, "defence"),
 }
+# (BEAST2) Stats no "Minions ..." line parses for, but PoB's own modifier names carry: stat -> [(name, type, per unit)], on
+# the beast's minion modifiers (raw_mod minion=True). "All damage can Ignite / Shock / Chill": PoB's per-type flags (the
+# element's own type always can); on one boss PoB counts no extra hit for projectiles or chains (a spread's extra hits on
+# one target: a GAP, an UNDERCOUNT only for a shotgunning skill).
+BEAST_STAT_RAWS: dict[str, tuple[list[tuple[str, str, float]], str]] = {
+    "number_of_additional_projectiles": ([("ProjectileCount", "BASE", 1)], "offence"),
+    "number_of_chains": ([("ChainCountMax", "BASE", 1)], "offence"),
+    "all_damage_can_ignite": ([(f"{t}CanIgnite", "FLAG", 1) for t in ("Physical", "Cold", "Lightning", "Chaos")], "offence"),
+    "all_damage_can_shock": ([(f"{t}CanShock", "FLAG", 1) for t in ("Physical", "Fire", "Cold", "Chaos")], "offence"),
+    "all_damage_can_chill": ([(f"{t}CanChill", "FLAG", 1) for t in ("Physical", "Fire", "Lightning", "Chaos")], "defence"),
+}
 # Stats PoB has no line for (probe POE2T0050: the minion forms of these didn't parse), each a GAP: (what it misses, side).
 BEAST_GAPS: dict[str, tuple[str, str]] = {
-    "number_of_additional_projectiles": ("+4 projectiles: no minion line parses; on one boss a spread rarely adds hits "
-                                         "(an UNDERCOUNT only for a shotgunning skill)", "offence"),
-    "number_of_chains": ("+2 chains: no minion line parses (chains need a second target; terrain chains not counted)",
-                         "offence"),
     "armour_break_physical_damage_%_dealt_as_armour_break": (
         "Armour Break of 1000% of its Physical damage on the boss: no line parses, and the broken armour's gain for the "
         "build's other Physical hits is the boss model's (an UNDERCOUNT against an armoured boss)", "offence"),
     "projectile_damage_+%_max_as_distance_travelled_increases": (
         "Far Shot, up to 60% more Projectile damage with distance: no minion line parses (an UNDERCOUNT for a ranged "
         "beast)", "offence"),
-    "all_damage_can_ignite": ("all its damage can Ignite: PoB has per-type 'can Ignite' flags, no minion form (an "
-                              "UNDERCOUNT of a non-Fire beast's Ignite)", "offence"),
-    "all_damage_can_shock": ("all its damage can Shock: no minion form (an UNDERCOUNT of a non-Lightning beast's "
-                             "Shock)", "offence"),
-    "all_damage_can_chill": ("all its damage can Chill: no minion form", "defence"),
     "chill_minimum_slow_%": ("Chill at least 10%: no minion form", "defence"),
     "monster_additional_strength_ratio_%_for_armour": ("more Armour (a monster's Strength ratio): no line", "defence"),
     "monster_additional_dexterity_ratio_%_for_evasion": ("more Evasion (a monster's Dexterity ratio): no line",
@@ -33430,17 +33442,45 @@ BEAST_AURA_LINES: dict[str, tuple[tuple[str, ...], tuple[str, ...], str]] = {
     "base_resist_all_elements_%": (("+1% to all Elemental Resistances",),
                                    ("Minions have +1% to all Elemental Resistances",), "defence"),
 }
-BEAST_COUNT_READING = ("a default Rare rolls 2-4 mods (R80-1: max 4 HIGH, min 2 MEDIUM-HIGH; the split UNVERIFIED, read as "
-                       "equal thirds, LOW); one mod per ModFamily, so one aura and one ground effect at most (R80-4, "
-                       "MEDIUM); no prefix / suffix cap (R80-1, MEDIUM-LOW); every eligible mod equally likely (R79-3, "
-                       "HIGH)")
-BEAST_RAISERS = ("more Rare beasts to check: tablets / atlas nodes with more Rare beast packs "
-                 "(map_monster_additional_beasts_packs_rare, map_rare_beasts_more_common, Call of the Spirit); Rares "
-                 "with a full 4 mods: the atlas Forest \"Rare Beast Modifiers Chance\" nodes "
-                 "(map_rare_beast_monster_modifiers_chance_%), \"Rare Monsters have at least 3 Monster Modifiers\" "
-                 "(No Simple Battles) or Monster Modifier Chance (past 4 mods no gain: 4 are kept at random); Respawn at "
-                 "Checkpoint re-rolls a monster's mods (guides, MEDIUM); a Rare's mods show on its plate before you tame "
-                 "it (THE USER)")
+# (BEAST2) a self_buff's text stats -> (minion line at a magnitude of 1, role); enemy_aura stats -> PoB's enemy modifier.
+BEAST_TEXT_LINES = {"damage_+%": "Minions deal 1% increased Damage",
+                    "attack_and_cast_speed_+%": "Minions have 1% increased Attack and Cast Speed"}
+BEAST_ENEMY_MODS = {"debuff_time_passed_+%": ("BuffExpireFaster", "MORE")}
+BEAST_ENEMY_GAPS = {"action_speed_-%": "slows the boss (survival, not scored; GAP)",
+                    "base_cooldown_speed_+%": "its cooldowns (survival, not scored; GAP)",
+                    "cannot_be_damaged_by_things_outside_radius": "0 on the twin"}
+BEAST_COUNT_READING = ("a map set up for Rare beasts (below: the tablets and atlas passives that fill every Rare to its maximum; "
+                       "THE USER, 1 Dec 2026: \"you can easily force a map to ... make sure all creatures have 4 mods (or "
+                       "more)\"; how much chance fills them is server-side, UNVERIFIED); one mod per ModFamily, so one "
+                       "aura and one ground effect at most (R80-4 / R81-6, MEDIUM; no bypass found); no prefix / suffix "
+                       "cap (R80-1, MEDIUM-LOW); every eligible mod equally likely (R79-3, HIGH)")
+# (R81-5, MEDIUM) The two campaign spots a guide and a clip show a FIXED Rare beast at, re-rolled by Respawn at Checkpoint
+# (the "Troubled Camp" encounters of Act 3): {species: (area, area level)}. Other species' campaign Rares are random draws
+# from the area's own monsters (other fixed spots UNVERIFIED: the campaign layouts aren't exported).
+BEAST_CAMPS = {"Quadrilla": ("Jungle Ruins", 34), "Diretusk Boar": ("Infested Barrens", 35),
+               "Antlion Charger": ("Infested Barrens", 35)}
+MAP_AREA_LEVEL = 65  # (waystone maps start at area level 65)
+
+
+def beast_hunting(catalog: dict | None = None) -> str:
+    """(BEAST2; R81-7) The hunting setup in words, every name and value from the catalog's "hunting" (the game's tablet mods
+    and atlas passives)."""
+    h = (catalog or beast_catalog()).get("hunting") or {}
+
+    def rows(key: str, unit: str = "%") -> str:
+        return ", ".join(
+            f"{x['name']} ({x['kind']}{' x' + str(x['count']) if x['count'] > 1 else ''}, "
+            + (f"{x['value'][0]:g}-{x['value'][1]:g}" if isinstance(x["value"], list) else f"{x['value']:g}")
+            + f"{unit})" for x in h.get(key) or [])
+    return ("more Rares: " + "; ".join(filter(None, [rows("packs"), rows("rarity"), rows("extra_rare"), rows("extra_beasts")]))
+            + " (up to 3 tablets on a map with 6 mods, same-type ones stacking, 0.3.1 / 0.5.0)"
+            + ". Fuller Rares: " + "; ".join(filter(None, [rows("chance"), rows("beast_chance"), rows("minimum", " to the "
+                                                                                                             "minimum")]))
+            + ", and the Monster Rarity above; past 4 mods only with " + rows("maximum", " to the maximum")
+            + " (the odds below stay the same, as 4 are kept at random)")
+
+
+BEAST_RAISERS_TAIL = "a Rare's mods show on its plate before you tame it (THE USER)"
 
 
 @functools.lru_cache(maxsize=1)
@@ -33528,12 +33568,16 @@ def beast_odds(pool: int, wanted: int, count: int = BEAST_KEEP, keep: int = BEAS
     return has * kept
 
 
-# (BEAST1 turn 2; RESEARCH80 R80-1 / R80-4) A default Rare rolls 2-4 mods (max 4 HIGH, min 2 MEDIUM-HIGH); the split of
-# 2 / 3 / 4 is server-side (UNVERIFIED): read as equal thirds (LOW), each count a row. No prefix / suffix cap (MEDIUM-LOW).
+# (BEAST1 turn 2, BEAST2; RESEARCH80 R80-1 / R80-4, RESEARCH81 R81-7) A Rare rolls 2-4 mods (max 4 HIGH, min 2
+# MEDIUM-HIGH), up to 6 with two atlas notables. The count is the HUNTER'S setup (THE USER, 1 Dec 2026: the tablets and
+# the map's level; "you can easily force a map to ... make sure all creatures have 4 mods (or more)"), so the odds read a
+# map set up for it (4, with 5 / 6 rows) and "no setup" is a row per count, never a blend. No prefix / suffix cap
+# (MEDIUM-LOW).
 # FAMILY RULE (MEDIUM, the item rule; R80-4): at most one mod of a ModFamily per Rare, so one aura (MonsterModSpecialAura,
 # 15 mods) and one ground effect (MonsterModGroundEffect, 7) at most: the choice never stacks two, and the odds draw
 # without a drawn mod's family-mates (the plain draw a row).
-BEAST_COUNTS = {2: 1 / 3, 3: 1 / 3, 4: 1 / 3}
+BEAST_COUNTS = (2, 3, 4)  # (no setup)
+BEAST_HUNT_COUNTS = (4, 5, 6)  # (a map set up for Rares: full to the maximum, 4 of 5 / 6 with the cap notables)
 
 
 def beast_family(mod_id: str, catalog: dict | None = None) -> str:
@@ -33585,10 +33629,11 @@ def beast_family_odds(pool: list[str], wanted: list[str], count: int, keep: int 
 
 
 def beast_rare_odds(pool: list[str], wanted: list[str], catalog: dict | None = None) -> dict:
-    """{"read": the chance on a default Rare (BEAST_COUNTS' reading), 2 / 3 / 4: by count, "plain": without the family
-    rule (4 mods)}."""
-    out = {k: beast_family_odds(pool, wanted, k, catalog=catalog) for k in BEAST_COUNTS}
-    out["read"] = sum(BEAST_COUNTS[k] * out[k] for k in BEAST_COUNTS)
+    """{"read": the chance on a Rare of a map set up for it (4 mods), 2 ... 6: by count (past 4, 4 kept at random),
+    "plain": without the family rule (4 mods)}."""
+    out: dict = {k: beast_family_odds(pool, wanted, k, catalog=catalog)
+                 for k in sorted({*BEAST_COUNTS, *BEAST_HUNT_COUNTS})}
+    out["read"] = out[BEAST_KEEP]
     out["plain"] = beast_odds(len(pool), len(wanted))
     return out
 
@@ -33604,13 +33649,39 @@ def beast_one_in(p: float) -> str:
 def beast_mod_label(mod_id: str, catalog: dict | None = None) -> str:
     m = (catalog or beast_catalog())["mods"].get(mod_id) or {}
     name = m.get("name") or ""
-    label = m.get("label") or mod_id
+    label = m.get("plate") or m.get("label") or mod_id  # (BEAST2: the text its plate shows)
     return f"{label} ({name})" if name and name != "TBD" else label
+
+
+def beast_at_boss(reach: "tuple[float, bool | None] | None", radius: float) -> bool:
+    """(BEAST2) A beast standing `reach` (its attack range in m, whether its counted skill is melee) puts an area of
+    `radius` m around itself on the boss: a melee beast's attacks touch it (MEDIUM-LOW), a ranged one's only within the
+    radius; a beast PoB gives no range is taken to be at the boss (MEDIUM-LOW)."""
+    if reach is None:
+        return True
+    metres, melee = reach
+    return bool(melee) or metres <= radius
+
+
+def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[dict]:
+    """(BEAST2) The Shocked Grounds the companions' kept mods lay (conditions.beast_ground_share reads them from
+    build.beast_grounds). A second companion's ground of the same mod is its own ground."""
+    catalog = catalog or beast_catalog()
+    out = []
+    for c in companions:
+        for mod_id in list(c.get("mods") or [])[:BEAST_KEEP]:
+            m = catalog["mods"].get(mod_id) or {}
+            if m.get("kind") == "ground":
+                out.append({**m["ground"], "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
+                            "label": beast_mod_label(mod_id, catalog), "reach": c.get("reach"),
+                            "speed": number((catalog["monsters"].get(c.get("mid") or "") or {}).get("speed"))})
+    return out
 
 
 def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple, bool] | None = None,
                     player_near: bool = False, catalog: dict | None = None,
-                    roles: tuple[str, ...] = ("offence", "defence")) -> tuple[list[dict], list[str]]:
+                    roles: tuple[str, ...] = ("offence", "defence"),
+                    reach: "tuple[float, bool | None] | None" = None) -> tuple[list[dict], list[str]]:
     """(the bridge lines for one kept mod on one companion, how each stat is read). Every minion line is for ONE socket
     group (the bridge's BridgeGroup condition, models.in_group's reading), never a skill name: PoB gives every Tamed
     Companion skill the same name (probe POE2T0051: five groups all "Companion: Starlit Harvester"). `near`: {(minion
@@ -33635,6 +33706,15 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                 if role in roles:
                     mods.append(on(text, value * per, group))
                 how.append(f"{stat} {value:g} -> \"{text.replace(' 1%', f' {value * per:g}%')}\" on {skill}")
+            elif stat in BEAST_STAT_RAWS:
+                raws, role = BEAST_STAT_RAWS[stat]
+                if role in roles:
+                    for name, kind_, per in raws:
+                        raw = raw_mod(name, kind_, value * per if kind_ != "FLAG" else 1, tag=BEAST_TAG, minion=True)
+                        if group is not None:
+                            raw["group"] = group
+                        mods.append(raw)
+                how.append(f"{stat} {value:g} -> {', '.join(n for n, _, _ in raws)} on {skill}")
             else:
                 gap = BEAST_GAPS.get(stat, ("no PoB line known", "offence"))[0]
                 how.append(f"{stat} {value:g}: GAP, {gap}")
@@ -33658,6 +33738,34 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
             within = sorted(f"{n} (group {g})" for (n, g), c in reach.items() if c)
             how.append(f"{stat} {value:g} on Allies within {radius:g} m: you "
                        f"({'within' if player_near else 'not within'}), minions within: {', '.join(within) or 'none'}")
+    elif kind == "ground":  # (BEAST2: conditions.beast_ground_share; no line here)
+        how.append(m["basis"] + ". Counted in the boss's Shocked share (its Shocked note says how much)")
+    elif kind == "self_buff":
+        share = number(m.get("text_share")) or 1.0
+        for stat, value in sorted((m.get("text_stats") or {}).items()):
+            if "offence" in roles:
+                mods.append(on(BEAST_TEXT_LINES[stat], value * share, group))
+        how.append(f"{m['basis']}: " + ", ".join(f"{k} {v:g}" for k, v in sorted(m["text_stats"].items()))
+                   + (f" at its {share:.0%} of the time" if share < 1 else "")
+                   + " (its object file holds no stat, as the monster's own doesn't: MEDIUM-LOW; row: if it does nothing on"
+                   " a companion, 0)")
+    elif kind == "enemy_aura":
+        radius = number((m.get("buff") or {}).get("radius")) / 10
+        close = beast_at_boss(reach, radius)
+        for stat, value in m["twin_stats"].items():
+            if stat in BEAST_ENEMY_MODS:
+                if close:
+                    name, kind_ = BEAST_ENEMY_MODS[stat]
+                    mods.append(raw_mod(name, kind_, value, tag=BEAST_TAG, enemy=True))
+                how.append(f"{stat} {value:g} on Enemies within {radius:g} m: the boss "
+                           + (f"{'is' if close else 'is not'} within it"
+                              + (f" (the beast's attack range {reach[0]:g} m{', melee' if reach[1] else ''})" if reach
+                                 else " (no PoB range, MEDIUM-LOW)"))
+                           + ": your debuffs on it and Ailments last longer (PoB's BuffExpireFaster; whether it stretches "
+                           "an Ailment's damage or only its time: MEDIUM-LOW; our models that hold a debuff's seconds "
+                           "themselves don't read it: GAP, an UNDERCOUNT; row: not counted)")
+            else:
+                how.append(f"{stat} {value:g}: {BEAST_ENEMY_GAPS.get(stat, 'GAP')}")
     elif kind == "reported":
         how.append(f"{m['basis']}; its effect is an object file's: 0, not read (object file)")
     else:
@@ -33677,14 +33785,14 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
         rows, own = [], []
         for mod_id in kept:
             m = catalog["mods"].get(mod_id) or {}
-            if m.get("kind") == "ally_aura":
+            if m.get("kind") in ("ally_aura", "enemy_aura"):
                 if mod_id in auras:
                     rows.append(f"{beast_mod_label(mod_id, catalog)}: already counted from another companion (one "
                                 "buff: MEDIUM)")
                     continue
                 auras.add(mod_id)
             lines, how = beast_mod_lines(mod_id, c["skill"], c.get("group"), c.get("near"), c.get("player_near"),
-                                         catalog)
+                                         catalog, reach=c.get("reach"))
             own += lines
             rows.append(f"{beast_mod_label(mod_id, catalog)} [{m.get('kind', '?')}]: " + "; ".join(how))
         mods += own
@@ -33698,8 +33806,11 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
                                                  if pool_ids else beast_one_in(beast_odds(pool, n)))
                           for n in range(1, len(order) + 1))
         if rare:
-            steps += ("; rows by the Rare's count (2-4 mods, the split UNVERIFIED, read as equal thirds, LOW): "
-                      + ", ".join(f"{k} mods {beast_one_in(rare[k])}" for k in sorted(BEAST_COUNTS))
+            steps += ("; rows, no setup (a Rare's own 2-4 mods, the split UNVERIFIED): "
+                      + ", ".join(f"{k} mods {beast_one_in(rare[k])}" for k in BEAST_COUNTS)
+                      + "; with the two notables that raise the maximum: "
+                      + ", ".join(f"{k} mods, a random 4 kept (THE USER's lean, MEDIUM-LOW), {beast_one_in(rare[k])}"
+                                  for k in BEAST_HUNT_COUNTS[1:])
                       + f"; without the one-per-family rule (R80-4, MEDIUM) on a 4-mod Rare {beast_one_in(rare['plain'])}")
         more = (f"on a 5- or 6-mod Rare the same ({beast_one_in(beast_odds(pool, len(kept), count=6))}: with 4 kept at "
                 "random the kept 4 are any 4 of the pool alike, so more mods past 4 don't help; Monster Modifier "
@@ -33726,14 +33837,29 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
                  + (f". {c['near_how']}" if c.get("near_how") else "")
                  + (f". Species: {c['species_how']}" if c.get("species_how") else "")
                  + ". PoB reads none of a tamed beast's mods (R79-3 (e))")
+        need = max((catalog["mods"][x]["level"][0] for x in kept if x in catalog["mods"]), default=1)
+        level = (f" They need area level {need} (any map: {MAP_AREA_LEVEL}+)." if need <= MAP_AREA_LEVEL
+                 else f" They need area level {need}.") if kept else ""
         campaign = (catalog["monsters"].get(c.get("mid") or "") or {}).get("campaign_areas") or []
-        tip = (f" Cheaper in the campaign: a Rare {c['beast']} in {', '.join(campaign[:3])} re-rolls its mods each "
-               "Respawn at Checkpoint (a new instance; campaign areas only, not maps: R80-2, MEDIUM-HIGH; campaign "
-               "Rares may roll fewer mods, R80-1)." if campaign and kept and not given else "")
+        campaign = [a for a in campaign if a != "NULL"]
+        camp = BEAST_CAMPS.get(c["beast"])
+        tip = ""
+        if kept and not given and not unique and camp:
+            place, at = camp
+            here, n_here = beast_eligible(c.get("mid") or "", at, catalog)
+            barred = [beast_mod_label(x, catalog) for x in kept if x not in here]
+            by_count = beast_rare_odds(beast_pool_ids(c.get("mid") or "", at, catalog), kept, catalog) if not barred else {}
+            tip = (f" Or in the campaign: the Troubled Camp's fixed Rare {c['beast']} in {place} (area level {at}) comes back "
+                   "with new mods at each Respawn at Checkpoint (don't kill it; R81-5, MEDIUM)"
+                   + (f", but can't roll {', '.join(barred)} at that level." if barred else
+                      ": " + ", ".join(f"{k} mods {beast_one_in(by_count[k])}" for k in BEAST_COUNTS) + " re-rolls."))
+        elif kept and not given and not unique and campaign and need < MAP_AREA_LEVEL:
+            tip = (f" Or in the campaign: reset {' or '.join(campaign[:3])} (Respawn at Checkpoint) until a Rare "
+                   f"{c['beast']} appears: a random Rare of the area, how often is server-side (R81-5, UNVERIFIED).")
         notes.append({"label": f"{c['beast']}: monster modifiers {names}*", "value": odds or "none",
                       "confidence": "LOW", "entry": BEAST_ENTRY, "basis": basis,
                       "play": (f"Hunt a Rare {c['beast']} showing {names} on its plate ({odds} Rare {c['beast']}); "
-                               f"raise the odds with {BEAST_RAISERS}.{tip}" if kept and not given else
+                               f"set the map up for it: {beast_hunting(catalog)}; {BEAST_RAISERS_TAIL}.{level}{tip}" if kept and not given else
                                f"Your {c['beast']}'s mods: {names}.")})
     return mods, notes
 

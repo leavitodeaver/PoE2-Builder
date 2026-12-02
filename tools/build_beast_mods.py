@@ -18,6 +18,14 @@ KIND (how the tool can count it):
 - "stat": the twin's stats act on the beast itself, no buff and no object file (read by models.BEAST_STAT_LINES).
 - "ally_aura": the twin's buff template has a definition whose text names Allies (the player and the player's other
   minions within its AuraRadius; R79-3 (c), MEDIUM).
+- "ground" (BEAST2): the twin's daemon lays Shocked Ground whose magnitude, duration and trigger are in the game data
+  (shocked_ground_base_magnitude_override on the daemon's skill): "periodic" off its 10 s skill (Electrocuting: poe2db's
+  plate for the mod AND its player twin is "Periodically unleashes Lightning"; the on-death ground is the separate MINION
+  mod's, ArchnemesisMinionMod -> MonsterShockedGroundOnDeathMinion1) or "move" (Trail of Lightning: "leaves a trail of
+  Shocked Ground as they move", KeywordPopups).
+- "enemy_aura" (BEAST2): a debuff on Enemies within its radius whose stats are on the twin (Temporal Bubble).
+- "self_buff" (BEAST2): the game text (KeywordPopups) gives the buff's numbers though its object file holds no stat
+  (Frenzied: "Enraged" / "Periodically Enrages").
 - "object": the effect lives in an object file (MonsterMetadata), or its stats only drive one (the stat ids listed in
   OBJECT_STATS), or a hostile aura whose twin carries no buff: not read, scored 0 with a "not read (object file)" note.
 - "reported": players report it does nothing on a companion (GGG forum 3868463, Oct 2025, user reports, UNVERIFIED):
@@ -52,6 +60,24 @@ AREAS = SCRATCH / "manager" / "research" / "beast-tags-r80.json"
 MAP_LEVEL = 65  # (waystone maps open at area level 65: an area below it is a campaign area)
 
 # Monster categories (MonsterCategories, R79-3 (d)): 4 = Beast. Undead's index is read from the table by its Id.
+# poe2db's Monster Modifiers page (BEAST2, saved 1 Dec 2026): each mod's plate text, where KeywordPopups has no entry.
+POE2DB = SCRATCH / "beast2" / "poe2db_Monster_Modifiers_1dec.html"
+# Mods whose buff's numbers are in their KeywordPopups text: (stat, the text's pattern).
+TEXT_STATS = (("damage_+%", r"gaining (\d+)% increased Damage"),
+              ("attack_and_cast_speed_+%", r"(\d+)% increased \[SkillSpeed\|Skill\]"))
+TEXT_MODS = ("MonsterPeriodicEnrage1", "MonsterPeriodicEnrage2")
+TEXT_SHARE = r"for (\d+) seconds every (\d+) seconds"
+
+# (BEAST2, R81-7; THE USER's ruling of 1 Dec 2026) the hunting setup: what makes a map's Rares more and fuller. Tablet
+# mods (Mods Domain 34 with a spawn weight) and atlas passives (PassiveSkills; "[DNT]" ones are not in the game's text)
+# holding these stats -> the catalog's "hunting" lists.
+HUNT_STATS = {
+    "map_rare_monster_modifier_cap_+": "maximum", "map_rare_monster_modifier_min_+": "minimum",
+    "map_rare_monster_modifiers_chance_%": "chance", "map_rare_beast_monster_modifiers_chance_%": "beast_chance",
+    "map_number_of_rare_packs_+%": "packs", "map_additional_rare_in_rare_pack_chance_+%": "extra_rare",
+    "map_number_of_magic_and_rare_packs_+%_and_rare_monster_modifiers_chance_%": "rarity",
+    "map_forest_additional_rogue_exiles_and_extra_rare_beasts_chance_%": "extra_beasts"}
+
 CATEGORY_NAMES = ("Beast", "Undead")
 # Stats that only drive an object-file or AI behaviour (no player-side reading): their mods are "object".
 OBJECT_STATS = frozenset({
@@ -103,6 +129,18 @@ def _stats(row: dict, stats: list[dict]) -> dict[str, float]:
     return out
 
 
+def poe2db_plates(path: Path = POE2DB) -> dict[str, str]:
+    """{mod id: the plate text} from poe2db's saved page ({} without it)."""
+    if not path.exists():
+        return {}
+    import html
+    text, out = path.read_text(encoding="utf-8", errors="replace"), {}
+    pattern = r'<div class="strong">((?:(?!class="strong").)*?)</div><i data-hover="[?]s=Data%5CMods%2F(\w+)"'
+    for m in re.finditer(pattern, text, re.S):
+        out.setdefault(m.group(2), html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip())
+    return out
+
+
 def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: Path = BUFFS) -> dict:
     mods, stats, tags = _load(GAME / "Mods.json"), _load(GAME / "Stats.json"), _load(GAME / "Tags.json")
     templates, definitions = _load(buffs_dir / "BuffTemplates.json"), _load(buffs_dir / "BuffDefinitions.json")
@@ -115,6 +153,33 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         words = re.sub(r"^(MonsterMod|Monster)", "", re.sub(r"^MonsterMod", "", modtypes[t]["Name"])) if t is not None else row["Id"]
         return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])", " ", words).strip()
     by_id = {m["Id"]: m for m in mods}
+    varieties = {v["Id"]: v for v in _load(varieties_dir / "MonsterVarieties.json")}
+    effects, sets, levels = (_load(GAME / f"{t}.json") for t in ("GrantedEffects", "GrantedEffectStatSets",
+                                                                  "GrantedEffectsPerLevel"))
+    cooldowns: dict[int, int] = {}
+    for r in levels:
+        cooldowns[r["GrantedEffect"]] = max(cooldowns.get(r["GrantedEffect"], 0), _int(r.get("Cooldown")) or 0)
+    popups = {k["Id"]: (k.get("Term") or "", k.get("Definition") or "") for k in _load(GAME / "KeywordPopups.json")}
+    plates = poe2db_plates()
+
+    def daemon(path: str) -> list[dict]:  # (the helper monster's skills: id, cooldown s, constant stats)
+        out = []
+        for g in _v((varieties.get(path) or {}).get("GrantedEffects") or []):
+            e = effects[g]
+            s = sets[e["StatSet"]] if _int(e.get("StatSet")) is not None else {}
+            out.append({"skill": e["Id"], "cooldown": cooldowns.get(g, 0) / 1000,
+                        "stats": {stats[x]["Id"]: v for x, v in zip(s.get("ConstantStats") or [],
+                                                                    s.get("ConstantStatsValues") or [])}})
+        return out
+
+    def shocked_ground(skills: list[dict]) -> dict | None:
+        lays = next((s for s in skills if "shocked_ground_base_magnitude_override" in s["stats"]), None)
+        if lays is None:
+            return None
+        every = max((s["cooldown"] for s in skills), default=0.0)
+        return {"type": "Shocked", "seconds": lays["stats"]["base_skill_effect_duration"] / 1000, "every": every,
+                "magnitude": lays["stats"]["shocked_ground_base_magnitude_override"],
+                "trigger": "periodic" if every > 0 else "move", "skill": lays["skill"]}
 
     def buff(row: dict) -> dict | None:
         t = _int(row.get("BuffTemplate"))
@@ -136,7 +201,8 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         entry = {"name": m.get("Name") or "", "label": label(m), "affix": "prefix" if _int(m["GenerationType"]) == 1 else "suffix",
                  "spawn": spawn, "level": [_int(m.get("Level")) or 1, _int(m.get("MaxLevel")) or 100],
                  "families": [family_ids[f] for f in _v(m.get("Families") or "[]")],
-                 "stats": _stats(m, stats), "object": m.get("MonsterMetadata") or ""}
+                 "stats": _stats(m, stats), "object": m.get("MonsterMetadata") or "",
+                 "plate": popups.get(m["Id"], ("",))[0] or plates.get("Player" + m["Id"]) or plates.get(m["Id"]) or ""}
         if twin is None:
             unkept.append({"id": m["Id"], **entry,
                            "why": "no PlayerMonster twin: not kept or does nothing (R79-3 (b), UNVERIFIED)"})
@@ -144,10 +210,29 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         own = _stats(twin, stats)
         aura = buff(twin)
         obj = twin.get("MonsterMetadata") or ""
+        skills = daemon(obj) if obj else []
+        ground = shocked_ground(skills)
+        text = popups.get(m["Id"], ("", ""))[1]
+        extra: dict = {}
         if m["Id"] in REPORTED:
             kind, basis = "reported", f"players report {REPORTED[m['Id']]} does nothing on a companion ({REPORTED_SOURCE})"
         elif aura and "allies" in (aura["text"] + " " + aura["name"]).lower():
             kind, basis = "ally_aura", f"buff {aura['template']}: \"{aura['text'] or aura['name']}\" (radius {aura['radius']})"
+        elif ground and (ground["trigger"] == "periodic" or "as they move" in text):
+            kind, extra = "ground", {"ground": ground}
+            basis = (f"its player twin's helper monster ({obj}) lays Shocked Ground ({ground['skill']}): "
+                     f"{ground['magnitude']:g}% Shock, {ground['seconds']:g} s, "
+                     + (f"every {ground['every']:g} s (its own skill's cooldown; poe2db's plate: "
+                        f"\"{entry['plate']}\")" if ground["trigger"] == "periodic" else f"\"{text}\""))
+        elif m["Id"] in TEXT_MODS:
+            kind = "self_buff"
+            values = {sid: float(g.group(1)) for sid, pat in TEXT_STATS if (g := re.search(pat, text))}
+            share = re.search(TEXT_SHARE, text)
+            extra = {"text_stats": values, "text_share": int(share.group(1)) / int(share.group(2)) if share else 1.0}
+            basis = f"KeywordPopups: \"{text}\""
+        elif aura and "debuff_time_passed_+%" in own:
+            kind = "enemy_aura"
+            basis = f"buff {aura['template']} on Enemies (radius {aura['radius']}); KeywordPopups: \"{text}\""
         elif obj or not own or set(own) & OBJECT_STATS or aura:
             kind = "object"
             basis = (f"object file {obj}" if obj else "its stats drive an object / AI behaviour" if own
@@ -157,14 +242,14 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         else:
             kind, basis = "stat", "the twin's stats act on the beast itself"
         catalog[m["Id"]] = {**entry, "twin": twin["Id"], "twin_stats": own, "buff": aura, "twin_object": obj,
-                            "kind": kind, "basis": basis}
+                            "kind": kind, "basis": basis, "daemon": skills, **extra}
 
     category_rows = _load(types_dir / "MonsterCategories.json")
     want = {k: c["Name"] for k, c in enumerate(category_rows) if c.get("Name") in CATEGORY_NAMES}
     category_tag = {k: tag[_int(c["Tag"])] for k, c in enumerate(category_rows) if _int(c.get("Tag")) is not None}
     mtypes = _load(types_dir / "MonsterTypes.json")
     monsters = {}
-    for v in _load(varieties_dir / "MonsterVarieties.json"):
+    for v in varieties.values():
         cat = _int(v.get("MonsterCategory"))
         if cat not in want:
             continue
@@ -173,12 +258,30 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         type_tags = [tag[x] for x in _v(mtypes[t].get("Tags") or "[]")] if t is not None and t < len(mtypes) else []
         monsters[v["Id"]] = {"name": v.get("Name") or "", "category": want[cat],
                              "tags": sorted(set(own) | set(type_tags) | ({category_tag[cat]} if cat in category_tag else set())),
-                             "boss_bar": str(v.get("BossHealthBar")) == "True"}
+                             "boss_bar": str(v.get("BossHealthBar")) == "True",
+                             "speed": (_int(v.get("MovementSpeed")) or 0) / 10}
     areas = {x["id"]: x.get("areas") or [] for x in json.loads(AREAS.read_text(encoding="utf-8"))["species"]}         if AREAS.exists() else {}
     for mid, m in monsters.items():
         places = areas.get(mid, [])
         m["campaign_areas"] = sorted({a[1] for a in places if (a[2] or 0) < MAP_LEVEL})  # ([id, name, level])
-    return {"source": {"game": "26650308", "areas": str(AREAS), "MonsterVarieties": str(varieties_dir), "MonsterTypes": str(types_dir),
+    hunting: dict[str, list] = {k: [] for k in HUNT_STATS.values()}
+    for m in mods:
+        if _int(m.get("Domain")) == 34 and any(_v(m.get("SpawnWeight_Values") or "[]")):
+            for sid, value in _stats(m, stats).items():
+                if sid in HUNT_STATS:
+                    hunting[HUNT_STATS[sid]].append({"name": m["Name"], "value": value, "kind": "tablet", "count": 1})
+    for p in _load(GAME / "PassiveSkills.json"):
+        for k, sid in enumerate(_v(p.get("Stats") or "[]"), 1):
+            key = HUNT_STATS.get(stats[sid]["Id"])
+            if key and not (p.get("Name") or "").startswith("[DNT]"):
+                value = p.get(f"Stat{k}Value")
+                same = next((x for x in hunting[key] if x["kind"] == "atlas" and x["name"] == p["Name"]
+                             and x["value"] == value), None)
+                if same:
+                    same["count"] += 1
+                else:
+                    hunting[key].append({"name": p["Name"], "value": value, "kind": "atlas", "count": 1})
+    return {"hunting": hunting, "source": {"game": "26650308", "areas": str(AREAS), "MonsterVarieties": str(varieties_dir), "MonsterTypes": str(types_dir),
                        "BuffTemplates": str(buffs_dir)},
             "mods": catalog, "not_kept": unkept, "monsters": monsters}
 

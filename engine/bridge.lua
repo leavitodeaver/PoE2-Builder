@@ -6292,6 +6292,10 @@ local function installAssumptions()
 						-- CalcOffence 3881)
 						self.modList:NewMod("EnemyModifier", "LIST",
 							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source) }, source, unpack(tags))
+					elseif mod.minion then  -- (BEAST2: models.raw_mod's minion, a mod ON THE MINIONS, as PoB's own "Minions ..."
+						-- lines (ModParser's MinionModifier LIST); with a group tag, on that group's minion alone)
+						self.modList:NewMod("MinionModifier", "LIST",
+							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source) }, source, unpack(tags))
 					elseif mod.keywordFlags then  -- (GEM22: models.raw_mod's keywords, e.g. {"Ignite"}: only that ailment's
 						-- calculation, whose cfg carries KeywordFlag[ailment], CalcOffence 5206-5213)
 						local bits = 0

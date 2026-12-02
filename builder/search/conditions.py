@@ -11036,6 +11036,51 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
     return 1.0 - off, "; ".join(parts + notes) + tail
 
 
+# A tamed beast's Shocked Ground on the boss (BEAST2, AUDIT51 A51-17, an UNDERCOUNT: 0 before). Two keepable monster mods'
+# player twins lay it with the magnitude on the helper monster's own skill (shocked_ground_base_magnitude_override 30; game
+# 26650308, models.beast_catalog's "ground"; CLAUDE.md's "monster-only" example is a finding on that stat's monster users
+# alone): Electrocuting ("Periodically unleashes Lightning", poe2db's plate; 6 s every 10 s, the skill's cooldown) and
+# Trail of Lightning ("leaves a trail of Shocked Ground as they move", 4 s). The ground is laid where the beast stands, so
+# it is on the boss only for a beast that fights on it (models.beast_at_boss; the ground's radius isn't in the data:
+# SHOCKED_GROUND_RADIUS, UNVERIFIED). Periodic: covered seconds / cooldown, x ground_stay (the boss walks out). Moving: the
+# beast moves when the boss goes out of its attack range (bosses.relocations, the preset's tallied moves, a gain's lowest
+# reading; a boss that never moves: 0), a trail reaching the boss for its seconds after the beast catches up (the mean move
+# over the beast's own speed); random moves, k a second: e^(-k t)(1 - e^(-k s)). Its Shock is the beast's: 30% x the
+# boss's own Shock effect, not your magnitude modifiers (KeywordPopups BuffMagnitude: "come from whoever applies it").
+# Your own 'on Shocked Ground' lines and wind skills don't read the beast's ground (GAP, an UNDERCOUNT).
+def beast_ground_share(stats: dict, grounds: list[dict] | None) -> tuple[float, float, str]:
+    """(share of the fight the boss stands in tamed beasts' Shocked Ground, its Shock % at the base, how)."""
+    off, magnitude, parts = 1.0, 0.0, []
+    for g in grounds or ():
+        seconds, reach = number(g.get("seconds")), g.get("reach")
+        who = f"{g.get('beast')}'s {g.get('label')} ({number(g.get('magnitude')):g}% Shock, {seconds:g} s"
+        if not models.beast_at_boss(reach, SHOCKED_GROUND_RADIUS):
+            parts.append(f"{who}): it fights {number(reach[0]):g} m from the boss, its ground ({SHOCKED_GROUND_RADIUS:g} m "
+                         "assumed) doesn't reach it: 0")
+            continue
+        if g.get("trigger") == "periodic":
+            every = number(g.get("every"))
+            up0 = _covered(1.0 / every, 1.0, seconds) if every > 0 else 0.0
+            stay, row, how = ground_stay(stats, SHOCKED_GROUND_RADIUS, seconds, 1.0 / every if every > 0 else 0.0)
+            up = up0 * stay
+            parts.append(f"{who} every {every:g} s): {up:.0%}{'; ' + how if stay < 1 else ''} (rows: the boss standing "
+                         f"still {up0:.0%}; every move its mean length {up0 * row:.0%}; a trigger that waits for something "
+                         "else 0; that it fires off its cooldown in a fight: MEDIUM)")
+        else:
+            rate, metres, how = bosses.relocations(stats)
+            near = number(reach[0]) if reach else 0.0
+            k = rate * math.exp(-near / metres) if metres > 0 else 0.0
+            lag = metres / number(g.get("speed")) if number(g.get("speed")) > 0 else 0.0
+            up = math.exp(-k * lag) * (1.0 - math.exp(-k * seconds)) if k > 0 else 0.0
+            parts.append(f"{who} as it moves): {up:.0%}: it follows the boss's moves past its {near:g} m range, "
+                         f"{k * 60:.1f} a minute ({how}), {lag:.1f} s behind (LOW); a boss that stands still: 0")
+        off *= 1.0 - up
+        if up > 0:
+            magnitude = max(magnitude, number(g.get("magnitude")))
+    return 1.0 - off, magnitude, "; ".join(parts) + ("; the ground at the beast, its radius not in the data (LOW)" if parts
+                                                     else "")
+
+
 # Jagged Ground (MECH51; RESEARCH5's spike-pit.md, game files HIGH; FIX_QUEUE RESEARCH12 / AUDIT10). Its ledger condition
 # switched on for any skill or gem whose name or description said "Jagged Ground": Shockwave Totem's text, Soaring
 # Midnight's "Jagged Ground duration" (it makes none), Jagged Ground I with no Endurance Charge to consume, Furious Slam
@@ -11294,8 +11339,13 @@ def _shock_effect(lines: list[str], stats: dict) -> tuple[object, str]:
     else:
         floor = SHOCK_BASE_MAGNITUDE
     sources: list[tuple[str, float, float]] = []
-    if ground >= MIN_UPTIME:
-        sources.append(("your Shocked Ground", ground, ground_shock_magnitude(mag)[0]))
+    own_ground = _ground_shocked(stats, beast=False)[0]  # (BEAST2: the beast's ground is its own Shock, not yours)
+    if own_ground >= MIN_UPTIME:
+        sources.append(("your Shocked Ground", own_ground, ground_shock_magnitude(mag)[0]))
+    beast_share, beast_base, _ = stats.get("_beast_ground") or (0.0, 0.0, "")
+    if ground >= MIN_UPTIME and beast_share > 0:
+        sources.append(("your beast's Shocked Ground", beast_share,
+                        max(0.0, min(top, beast_base * number((mag or {}).get("enemy", 1))))))
     if main_mod is not None:
         own = ailment_uptime({k: v for k, v in stats.items() if k not in ("_ailment_others", "_ailment_ground")},
                              "Shock")
@@ -11311,17 +11361,21 @@ def _shock_effect(lines: list[str], stats: dict) -> tuple[object, str]:
         return 0.0, ""
     value, how = shock_effect_box(sources, floor)
     if ground >= MIN_UPTIME:
-        how = f"{how}; your Shocked Ground {ground_how}; its Shock {ground_shock_magnitude(mag)[1]}"
+        how = f"{how}; your Shocked Ground {ground_how}" + (
+            f"; its Shock {ground_shock_magnitude(mag)[1]}" if own_ground >= MIN_UPTIME else "")
     return value, how
 
 
-def _ground_shocked(stats: dict) -> tuple[float, str]:
-    """(share of the fight the boss carries Shocked Ground's Shock, how): standing in your ground, or inside a Whirlwind
-    a ring makes count as boosted by it (whirlwind_shock, MECH80), taken as independent."""
+def _ground_shocked(stats: dict, beast: bool = True) -> tuple[float, str]:
+    """(share of the fight the boss carries Shocked Ground's Shock, how): standing in your ground, inside a Whirlwind
+    a ring makes count as boosted by it (whirlwind_shock, MECH80), or (`beast`, BEAST2) in a tamed beast's ground, taken
+    as independent."""
     ground, ground_how = stats.get("_shocked_ground") or (0.0, "")
     wind, wind_how = stats.get("_whirlwind_shock") or (0.0, "")
-    share = 1.0 - (1.0 - min(1.0, max(0.0, ground))) * (1.0 - min(1.0, max(0.0, wind)))
-    return share, "; ".join(filter(None, [ground_how, wind_how]))
+    tamed, _, tamed_how = (stats.get("_beast_ground") if beast else None) or (0.0, 0.0, "")
+    share = 1.0 - ((1.0 - min(1.0, max(0.0, ground))) * (1.0 - min(1.0, max(0.0, wind)))
+                   * (1.0 - min(1.0, max(0.0, tamed))))
+    return share, "; ".join(filter(None, [ground_how, wind_how, tamed_how]))
 
 
 def ground_shock_magnitude(mag: dict | None) -> tuple[float, str]:
@@ -14896,6 +14950,7 @@ class Conditions:
         if THUNDEROUS_LEAP in gem_types:  # (MECH105, R54-6: its quality ground at the Leaps that Detonate a Spear)
             stats["_sg_leap"] = self._leap_ground(stats)
         stats["_shocked_ground"] = shocked_ground(stats, texts)
+        stats["_beast_ground"] = beast_ground_share(stats, getattr(self.build, "beast_grounds", None))  # (BEAST2)
         creeping = self._creeping_chill(texts, stats) if CREEPING_CHILL in gem_types else None
         stats["_chilled_ground"] = chilled_ground(  # (MECH76, for COV-A's Desert's Scorn; MECH93: Creeping Chill)
             stats, texts, main_gems, creeping)
@@ -15440,6 +15495,9 @@ class Conditions:
         # (MECH99, for MECHB52's Tornado via the manager 16:30: the boss's share of the fight in your Shocked Ground,
         # conditions.shocked_ground; (share, how), (0.0, "") without a source)
         self.build.shocked_ground_up = stats.get("_shocked_ground") or (0.0, "")
+        # (BEAST2, Assumptions.beast_ground_taken) the boss's Shocked share and its Shock % without any tamed beast's ground
+        plain = {**stats, "_beast_ground": None}
+        self.build.beast_shock_base = (shock_share(plain), number(_shock_effect(texts, plain)[0]) or SHOCK_BASE_MAGNITUDE)
         # (MECH79, models.compound_ignite_mods) the main skill's Compounding Ignite: (skill, factor, how) or None
         self.build.compound_ignite = ((self.main_skill, *stats["_compound"]) if stats.get("_compound") else None)
         self.build.uruk_taken = stats.get("_uruk") or (0.0, "")  # (MECH80: Uruk's Smelting, models.uruk_mods)

@@ -21,7 +21,8 @@ def test_the_catalog_holds_the_91_keepable_mods_and_their_kinds():
     for m in cat["mods"].values():
         kinds[m["kind"]] = kinds.get(m["kind"], 0) + 1
         assert m["twin"] and m["affix"] in ("prefix", "suffix")
-    assert kinds == {"stat": 32, "ally_aura": 4, "object": 49, "reported": 6}
+    assert kinds == {"stat": 32, "ally_aura": 4, "object": 44, "reported": 6, "ground": 2, "enemy_aura": 1,
+                     "self_buff": 2}  # (BEAST2)
     assert {k for k, m in cat["mods"].items() if m["kind"] == "ally_aura"} == {
         "MonsterPhysicalDamageAura1", "MonsterIncreasedSpeedAura1", "MonsterEnergyShieldAura1", "MonsterResistanceAura1"}
     assert {m["id"] for m in cat["not_kept"]} == {"MonsterImmuneAuraMinion2", "MonsterAbyssLeechAura",
@@ -35,7 +36,7 @@ def test_every_stat_a_kept_mod_carries_is_mapped_or_a_named_gap():
     for mod_id, m in cat["mods"].items():
         for stat in m["twin_stats"]:
             if m["kind"] == "stat":
-                assert stat in models.BEAST_STAT_LINES or stat in models.BEAST_GAPS, (mod_id, stat)
+                assert stat in models.BEAST_STAT_LINES or stat in models.BEAST_STAT_RAWS or stat in models.BEAST_GAPS, (mod_id, stat)
             elif m["kind"] == "ally_aura":
                 assert stat in models.BEAST_AURA_LINES, (mod_id, stat)
 
@@ -132,6 +133,8 @@ class _Build:
     WORTH = {"Minions have 1% increased Critical Hit Chance": 0.001, "Minions gain 1% of Damage as Extra Fire Damage": 0.005,
              "Minions gain 1% of Damage as Extra Cold Damage": 0.00375, "1% increased Physical Damage": 0.0025}
 
+    ground = False
+
     def __init__(self, dead=False):
         self.objective, self.calls, self.dead = _Objective(), 0, dead
         self.ctx = type("C", (), {"level": 90})()
@@ -141,11 +144,15 @@ class _Build:
             self.calls += 1
             value = 100.0
             for m in kw["mods"]:
-                if not self.dead or m["line"].startswith("1%"):
+                if m["kind"] == "Raw":  # (BEAST2: a ground's damage taken, the bubble's expiry)
+                    value *= 1 + (m["value"] / 100 if m["name"] == "DamageTaken" and self.ground and not self.dead else 0)
+                elif not self.dead or m["line"].startswith("1%"):
                     value *= 1 + self.WORTH.get(m["line"], 0.0) * m["scale"] * (0 if self.dead else 1)
             return {"stats": {"X": value}}
         if name == "setMonster":
             return {"ok": True}
+        if name == "shockMagnitude":
+            return {"enemy": 1.0}
         raise AssertionError(name)
 
 
@@ -191,7 +198,7 @@ def test_one_mod_per_family_in_the_odds_and_the_choice():
     two_auras = models.beast_rare_odds(pool, ["MonsterPhysicalDamageAura1", "MonsterIncreasedSpeedAura1"])
     assert two_auras["read"] == 0.0 and two_auras["plain"] > 0
     one = models.beast_rare_odds(pool, ["MonsterCriticalStrikeChance1"])
-    assert one[2] < one[3] < one[4] and one["read"] == pytest.approx(sum(one[k] for k in (2, 3, 4)) / 3)
+    assert one[2] < one[3] < one[4] and one["read"] == one[4]  # (BEAST2)
     four = ["MonsterDamageGainedAsChaos1", "MonsterCriticalStrikeChance1", "MonsterDamageGainedAsFire1",
             "MonsterDamageGainedAsCold1"]
     assert models.beast_family_odds(pool, four, 4) == pytest.approx(1 / math.comb(len(pool), 4))  # (singleton families)
@@ -206,9 +213,98 @@ def test_one_mod_per_family_in_the_odds_and_the_choice():
     assert len(auras) == 1 and choice["pool_ids"] == pool
 
 
-def test_a_campaign_species_gets_the_checkpoint_tip():
-    """R80-2: Respawn at Checkpoint re-rolls a campaign Rare (a new instance), not a map's."""
-    assert models.beast_catalog()["monsters"][QUADRILLA]["campaign_areas"] == ["Howling Caves", "Jungle Ruins"]
-    _, notes = models.beast_mod_model([{"skill": "C", "group": 3, "beast": "Quadrilla", "mid": QUADRILLA, "pool": 65,
-                                        "mods": ["MonsterCriticalStrikeChance1"]}])
-    assert "Respawn at Checkpoint" in notes[0]["play"] and "Jungle Ruins" in notes[0]["play"]
+def _tip(beast, mid, mods=("MonsterCriticalStrikeChance1",)):
+    _, notes = models.beast_mod_model([{"skill": "C", "group": 3, "beast": beast, "mid": mid, "pool": 65,
+                                        "pool_ids": models.beast_pool_ids(mid, 83), "mods": list(mods)}])
+    return notes[0]
+
+
+def test_only_the_three_camp_species_get_the_re_roll_tip():
+    """R81-5: the Troubled Camps' fixed Rares (Quadrilla, Diretusk Boar, Antlion Charger) re-roll at a checkpoint; another
+    species' campaign Rare is a random draw ("reset until it appears"); a mod the camp's level can't roll is said."""
+    assert "Troubled Camp" in _tip("Quadrilla", QUADRILLA)["play"] and "Jungle Ruins" in _tip("Quadrilla", QUADRILLA)["play"]
+    late = _tip("Quadrilla", QUADRILLA, ("MonsterPeriodicEnrage2",))["play"]
+    assert "can't roll Enraged (Berserking) at that level" in late and "area level 45" in late
+    leaper = next(k for k, m in models.beast_catalog()["monsters"].items() if m["name"] == "Crag Leaper"
+                  and m["campaign_areas"])
+    play = _tip("Crag Leaper", leaper)["play"]
+    assert "Troubled Camp" not in play and "until a Rare Crag Leaper appears" in play
+
+
+def test_the_hunting_setup_names_the_tablets_and_notables_from_the_game_files():
+    """THE USER's ruling (1 Dec 2026) / R81-7: the odds read a map set up for Rares; no setup is a row per count."""
+    h = models.beast_catalog()["hunting"]
+    assert {x["name"] for x in h["maximum"]} == {"Adaptive Biology", "Mutating Monsters"}
+    assert [(x["name"], x["value"]) for x in h["packs"] if x["kind"] == "tablet"] == [("Brimming", [25, 35])]
+    assert [(x["name"], x["value"]) for x in h["rarity"]] == [("Abounding", [15, 20])]
+    assert [x["name"] for x in h["minimum"]] == ["No Simple Battles"]
+    note = _tip("Quadrilla", QUADRILLA)
+    for name in ("Brimming", "Abounding", "Adaptive Biology", "Mutating Monsters", "Lethal Variants", "No Simple Battles"):
+        assert name in note["play"], name
+    assert "rows, no setup" in note["basis"] and "2 mods" in note["basis"] and "6 mods, a random 4 kept" in note["basis"]
+    pool = models.beast_pool_ids(QUADRILLA, 83)
+    odds = models.beast_rare_odds(pool, ["MonsterCriticalStrikeChance1"])
+    assert note["value"] == models.beast_one_in(odds[4])
+    assert odds[6] == pytest.approx(odds[4], rel=0.06)  # (4 of 6 kept at random: the same but for the family rule)
+
+
+def test_a_beasts_shocked_ground_is_read_from_its_twins_helper_monster():
+    """BEAST2 (A51-17): Electrocuting (poe2db's plate "Periodically unleashes Lightning") 30% Shock, 6 s every 10 s; Trail
+    of Lightning 4 s as the beast moves; both the game's shocked_ground_base_magnitude_override on the player twin."""
+    mods = models.beast_catalog()["mods"]
+    g = mods["MonsterShockedGroundOnDeath1"]["ground"]
+    assert (g["magnitude"], g["seconds"], g["every"], g["trigger"]) == (30, 6.0, 10.0, "periodic")
+    assert mods["MonsterShockedGroundOnDeath1"]["plate"] == "Periodically unleashes Lightning"
+    t = mods["MonsterShockedGroundTrail1"]["ground"]
+    assert (t["magnitude"], t["seconds"], t["trigger"]) == (30, 4.0, "move")
+    assert models.beast_mod_lines("MonsterShockedGroundOnDeath1", "C", 3)[0] == []
+
+
+def test_the_beasts_ground_is_on_the_boss_only_where_the_beast_fights_on_it():
+    from builder.search import conditions
+
+    def ground(reach, mod="MonsterShockedGroundOnDeath1"):
+        return models.beast_grounds([{"mods": [mod], "mid": QUADRILLA, "beast": "Quadrilla", "group": 3, "reach": reach}])
+    still = {"_boss": "Nobody"}
+    share, mag, how = conditions.beast_ground_share({}, ground((1.0, True)))
+    assert 0 < share <= 0.6 and mag == 30 and "every 10 s" in how
+    assert conditions.beast_ground_share({}, ground((6.0, False)))[0] == 0.0
+    assert conditions.beast_ground_share({}, None)[0] == 0.0
+    trail = conditions.beast_ground_share({}, ground((1.0, True), "MonsterShockedGroundTrail1"))[0]
+    assert 0 < trail < share  # (only after the boss's few moves)
+    base = {"_beast_ground": (0.5, 30.0, "x")}
+    assert conditions._ground_shocked(base)[0] == pytest.approx(0.5)
+    assert conditions._ground_shocked(base, beast=False)[0] == 0.0
+
+
+def test_the_beasts_ground_gives_its_own_30_percent_shock_not_your_modifiers():
+    from builder.search import conditions
+
+    stats = {"_beast_ground": (0.5, 30.0, "x"), "_sg_magnitude": {"inc": 100, "more": 1, "enemy": 0.5, "max": 100},
+             "ShockChancePerHit": 0, "_main_shock_effect": None}
+    value, how = conditions._shock_effect([], stats)
+    assert "your beast's Shocked Ground 15%" in how  # (x the boss's own Shock effect, no +100%)
+
+
+def test_temporal_bubble_and_frenzied():
+    lines, how = models.beast_mod_lines("MonsterTemporalAura1", "C", 3, reach=(2.1, True))
+    assert lines == [{"kind": "Raw", "name": "BuffExpireFaster", "type": "MORE", "value": -40, "enemy": True,
+                      "tag": models.BEAST_TAG}]
+    assert models.beast_mod_lines("MonsterTemporalAura1", "C", 3, reach=(6.0, False))[0] == []
+    lines, _ = models.beast_mod_lines("MonsterPeriodicEnrage2", "C", 3)
+    assert {(m["line"], m["scale"], m["group"]) for m in lines} == {
+        ("Minions deal 1% increased Damage", 30.0, 3), ("Minions have 1% increased Attack and Cast Speed", 25.0, 3)}
+    lines, _ = models.beast_mod_lines("MonsterPeriodicEnrage1", "C", 3)
+    assert {m["scale"] for m in lines} == {15.0, 12.5}
+
+
+def test_the_choice_weighs_the_ground_against_the_builds_own_shock():
+    build = _Build()
+    build.ground = True
+    a = _assumptions(build)
+    choice = a.best_beast_mods(3, 1, QUADRILLA, "Companion: Quadrilla", ("k", QUADRILLA, 90), 90)
+    assert "MonsterShockedGroundOnDeath1" in choice["mods"]
+    build.beast_shock_base = (1.0, 50.0)  # (always Shocked harder already: the ground adds nothing)
+    a = _assumptions(build)
+    choice = a.best_beast_mods(3, 1, QUADRILLA, "Companion: Quadrilla", ("k", QUADRILLA, 90), 90)
+    assert "MonsterShockedGroundOnDeath1" not in choice["mods"]

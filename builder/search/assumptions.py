@@ -16437,6 +16437,7 @@ class Assumptions:
             del self.beast_choices[index]
             changed = True
         if getattr(build, "objective", None) is None:
+            build.beast_grounds = models.beast_grounds([c for _, c in sorted(self.beast_choices.items())])
             return changed
         area = min(int(build.ctx.level or 0) or 100, 100)
         for index, active, mid, skill, key, *more in beasts:
@@ -16456,7 +16457,7 @@ class Assumptions:
                                                 if v > 0 and x not in choice["mods"]]
                 pick = tuple(models.beast_distinct([x for x in order if x in eligible])[:models.BEAST_KEEP])
                 build.call("setMonster", index=index, active=active, id=alt, skill=alt_skill)
-                value = self.beast_score(index, skill, pick, choice["near"], choice["player_near"])
+                value = self.beast_score(index, skill, pick, choice["near"], choice["player_near"], mid=alt)
                 if value > choice["full"] * (1 + 1e-9):
                     choice = self.best_beast_mods(index, active, alt, skill, (key, alt, area), area)
                     winner = (alt, alt_skill, alt_note)
@@ -16479,7 +16480,38 @@ class Assumptions:
             choice["key"] = (key, choice["mid"], area)
             self.beast_choices[index] = choice
             changed = True
+        # (BEAST2) the Shocked Grounds they lay, read by the conditions' Shocked share (conditions.beast_ground_share)
+        build.beast_grounds = models.beast_grounds([c for _, c in sorted(self.beast_choices.items())])
         return changed
+
+    def beast_ground_taken(self, index: int, mid: str, ids: Iterable[str]) -> list[dict]:
+        """(BEAST2) What a trial set's Shocked Ground (group `index`'s beast, the other companions' as chosen) changes for
+        the choice: the boss's damage taken, % increased (PoB's Shock bucket), over what the resolver's Shocked box already
+        carries (build.beast_grounds): share x (the Shock where nothing else Shocks the boss + what it adds over the
+        build's own Shock where something does). The final number goes through the Shocked box itself, which also turns
+        on your lines against Shocked enemies (the choice doesn't see those: a lower reading for the mod)."""
+        from builder.search import bosses, conditions
+
+        build = self.build
+        now = list(getattr(build, "beast_grounds", None) or [])
+        others = [c for g, c in self.beast_choices.items() if g != index]
+        trial = models.beast_grounds(others + [{"mods": list(ids), "mid": mid, "group": index,
+                                                "reach": getattr(self, "beast_reaches", {}).get(index)}])
+        if not now and not trial:
+            return []
+        boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        stats = {"_boss": boss, bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+        share0, mag0 = getattr(build, "beast_shock_base", None) or (0.0, conditions.SHOCK_BASE_MAGNITUDE)
+        if getattr(self, "beast_shock_enemy", None) is None:
+            self.beast_shock_enemy = number(build.call("shockMagnitude").get("enemy", 1))
+        value = 0.0
+        for grounds, sign in ((trial, 1.0), (now, -1.0)):
+            share, base, _ = conditions.beast_ground_share(stats, grounds)
+            mag = base * self.beast_shock_enemy
+            value += sign * share * ((1.0 - share0) * mag + share0 * max(0.0, mag - mag0))
+        if abs(value) < 1e-9:
+            return []
+        return [models.raw_mod("DamageTaken", "INC", value, tag=models.BEAST_TAG, enemy=True)]
 
     def reweigh_beast_mods(self, mine: dict, index: int, active: int, key: tuple) -> dict:
         """(BEAST1) A companion whose species stayed but whose group's supports changed (the search's frequent case):
@@ -16488,10 +16520,10 @@ class Assumptions:
         runs again when the species changes."""
         near, player_near = mine["near"], mine["player_near"]
         skill = mine["skill"]
-        chosen = list(mine["mods"])
+        chosen, mid = list(mine["mods"]), mine["mid"]
         runners = [x for x, _ in mine.get("runners") or []]
         try:
-            full = self.beast_score(index, skill, tuple(chosen), near, player_near, restore=False)
+            full = self.beast_score(index, skill, tuple(chosen), near, player_near, restore=False, mid=mid)
             scored = 1
             if runners:
                 weakest = min(mine.get("ranking") or [(x, 0.0) for x in chosen], key=lambda t: t[1])[0] if chosen else None
@@ -16499,7 +16531,7 @@ class Assumptions:
                 for r in runners:
                     mates = [x for x in base if models.beast_family(x) == models.beast_family(r)]
                     trial = [x for x in base if x not in mates] + [r]  # (a family-mate is swapped out: R80-4)
-                    value = self.beast_score(index, skill, tuple(trial), near, player_near, restore=False)
+                    value = self.beast_score(index, skill, tuple(trial), near, player_near, restore=False, mid=mid)
                     scored += 1
                     if value > full * (1 + 1e-9):
                         chosen, full = trial, value
@@ -16507,7 +16539,7 @@ class Assumptions:
             ranking = []
             for x in chosen:
                 ranking.append((x, full - self.beast_score(index, skill, tuple(y for y in chosen if y != x), near,
-                                                           player_near, restore=False)))
+                                                           player_near, restore=False, mid=mid)))
                 scored += 1
         finally:
             self.build.call("setAssumptions", mods=self.mods or [], fields=[])
@@ -16523,7 +16555,7 @@ class Assumptions:
         return choice
 
     def beast_score(self, index: int, skill: str, ids: tuple, near: dict, player_near: bool,
-                    restore: bool = True) -> float:
+                    restore: bool = True, mid: str = "") -> float:
         """(BEAST1) The build's objective with these mods on group `index`'s beast (the other companions' in place);
         `restore` False leaves them installed (the caller restores self.mods once)."""
         build = self.build
@@ -16531,8 +16563,10 @@ class Assumptions:
         base = [m for m in self.mods or [] if m.get("tag") != models.BEAST_TAG] + [
             m for g, c in self.beast_choices.items() if g != index for m in c.get("lines") or []]
         extra = []
+        reach = getattr(self, "beast_reaches", {}).get(index)
         for x in ids:
-            extra += models.beast_mod_lines(x, skill, index, near, player_near, roles=("offence",))[0]
+            extra += models.beast_mod_lines(x, skill, index, near, player_near, roles=("offence",), reach=reach)[0]
+        extra += self.beast_ground_taken(index, mid, ids)
         try:
             return number(objective.dps(build.call("setAssumptions", mods=base + extra, fields=objective.fields)["stats"]))
         finally:
@@ -16553,17 +16587,19 @@ class Assumptions:
         eligible, pool = models.beast_eligible(mid, area, catalog)
         beast = (models.monster_catalog().get(mid) or {}).get("name") or mid
         near, player_near, near_how = self.beast_near(index, active, skill)
+        reach = getattr(self, "beast_reaches", {}).get(index)  # (BEAST2: beast_near's)
         others = [c for g, c in self.beast_choices.items() if g != index]
         taken = {x for c in others for x in c.get("mods") or []
-                 if (catalog["mods"].get(x) or {}).get("kind") == "ally_aura"}
+                 if (catalog["mods"].get(x) or {}).get("kind") in ("ally_aura", "enemy_aura")}
         base = [m for m in self.mods or [] if m.get("tag") != models.BEAST_TAG] + [
             m for c in others for m in c.get("lines") or []]
 
         def lines(ids: tuple) -> list[dict]:
             out = []
             for x in ids:
-                out += models.beast_mod_lines(x, skill, index, near, player_near, catalog, roles=("offence",))[0]
-            return out
+                out += models.beast_mod_lines(x, skill, index, near, player_near, catalog, roles=("offence",),
+                                              reach=reach)[0]
+            return out + self.beast_ground_taken(index, mid, ids)
 
         scores: dict[tuple, float] = {}
 
@@ -16577,7 +16613,9 @@ class Assumptions:
         chosen: list[str] = []
         try:
             plain = score(())
-            tried = [x for x in eligible if x not in taken and lines((x,))]
+            tried = [x for x in eligible if x not in taken and (
+                models.beast_mod_lines(x, skill, index, near, player_near, catalog, roles=("offence",), reach=reach)[0]
+                or (catalog["mods"][x]["kind"] == "ground" and self.beast_ground_taken(index, mid, (x,))))]
             # (one look first: every such mod at once; nothing gained means none can, e.g. a group outside the
             # build's DPS, and the singles are skipped)
             everything = score(tuple(tried)) - plain if tried else 0.0
@@ -16617,7 +16655,7 @@ class Assumptions:
                + (f"; not tried, already carried by another companion: "
                   + ", ".join(models.beast_mod_label(x, catalog) for x in sorted(taken)) if taken else ""))
         choice = {"key": key, "mid": mid, "skill": skill, "group": index, "beast": beast, "mods": chosen,
-                  "near": near, "player_near": player_near, "near_how": near_how, "given": False, "pool": pool,
+                  "near": near, "player_near": player_near, "near_how": near_how, "reach": reach, "given": False, "pool": pool,
                   "ranking": ranking, "runners": runners, "scored": len(scores), "how": how, "plain": plain,
                   "full": full, "singles": singles, "pool_ids": models.beast_pool_ids(mid, area, catalog)}
         choice["lines"] = models.beast_mod_model([choice], catalog)[0]
@@ -16647,6 +16685,11 @@ class Assumptions:
         by = {(r["index"], r.get("active")): r for r in got}
         ranges = [number((by.get(spot) or {}).get("minionRange")) / 10 for spot in spots]
         own = ranges[0]
+        row = by.get(spots[0]) or {}  # (BEAST2: where it fights, for its ground and debuff aura on the boss)
+        if not hasattr(self, "beast_reaches"):
+            self.beast_reaches = {}
+        self.beast_reaches[index] = ((own, row.get("minionMelee")) if own > 0 or row.get("minionMelee") is not None
+                                     else None)
         main = str(build.call("summary").get("mainSkill") or "")
         metres = (number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                   or natural_distance(set(skill_types_of(build.ctx, main)), main))
