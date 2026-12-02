@@ -24656,13 +24656,17 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     asked = sum(g["time"] for g in damage) + sum(c["time"] for c in cmds)
     main = main_rate["name"] if main_rate else None
     triggered_main = main == HOLLOW_RESONANCE  # (MECHB78: triggered by the presses' crits: no time of its own)
+    # (TIME2; the manager, 2 Dec 03:59: "On a minion-main build the main loses nothing (the minions act on their own)")
+    # where the press models judged the main a minion skill (they took nothing off it: charged markers, no deducted
+    # ones), the main neither competes for the player's time nor is scaled here
+    minion_main = bool(asks.charged) and not asks.deducted
     main_pay = max(number(main_rate.get("totalDPS")), 0.0) / product if main_rate and product > 1e-9 else 0.0
     for g in damage:
         g["pay"] = g["ratio"] * g["weight"] / g["time"] if g["time"] > 0 else math.inf
         g["fit"] = 1.0
     if asked > room + 1e-12:
         left, main_share = room, 0.0
-        main_done = triggered_main or main is None
+        main_done = triggered_main or main is None or minion_main
         for g in sorted(damage + cmds, key=lambda g: -g["pay"]):
             if not main_done and main_pay > g["pay"]:
                 main_share, left, main_done = left, 0.0, True
@@ -24693,7 +24697,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                     scales[press_key(entry, name)] = share
     if not (spent or asks.cuts or objective > 0 or asked > room + 1e-12):
         return scales, notes
-    if main is not None and not triggered_main:
+    if main is not None and not triggered_main and not minion_main:
         # (+ paid: the deduction models already took main DPS x their share off their own added DPS, TIME2)
         own = (main_share / product + objective + paid) if product > 1e-9 else objective + paid
         scales[main] = scales.get(main, 1.0) * own

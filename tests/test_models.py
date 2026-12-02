@@ -6865,7 +6865,8 @@ def test_runic_tempering_backlashes_on_plated_hits_and_adds_the_plates_thorns():
     assert dps == pytest.approx(backlash) and notes[0]["value"] == pytest.approx(backlash - 10.0 * 4.5 / cycle, abs=0.06)
     held = 2.5 * 20 / (landed * cycle)
     assert mods[0] == models.line("50 to 100 Physical Thorns damage", held) and "MEDIUM-LOW" == notes[0]["confidence"]
-    assert mods[-1] == models.line("1% less Damage", 100 * 4.5 / cycle, skill="Boneshatter")
+    assert mods[-1] == {**models.line("1% less Damage", 100 * 4.5 / cycle, skill="Boneshatter"),
+                        models.PLAYER_TIME_KEY: "Runic Tempering's channel"}  # (TIME2: the ledger reads it as time)
     lossy = models.runic_tempering_model({"PhysicalHitAverage": 1.0}, [], stats, 1e6)  # (the channel costs more)
     assert lossy[:2] == (0.0, []) and "not played" in lossy[2][0]["value"]
     # (with the plates it's played even at a loss: no flip-flop of PoB's Thorns group; the cost still charged)

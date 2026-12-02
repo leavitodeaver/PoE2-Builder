@@ -8461,6 +8461,11 @@ class Assumptions:
         none)."""
         if not models.PLAYER_TIME or main is None:
             return {}, []
+        # (TIME2) the Command / Agony / Pact presses alone past what the lines and the busy leave: they give way by pay
+        # (models.player_time_ledger), whatever the main's own lines (017227ba8f: 121.7% asked beside a minion main)
+        loose = self.time_asks(None)
+        over = loose is not None and (sum(s for _, s in loose.deducted + loose.charged)
+                                      > 1.0 - loose.objective + 1e-9)
         if rates is None or not any(r["index"] == main for r in rates):
             names = [g for g in self.build.call("groups")["groups"] if g["index"] == main]
             own = [n["name"] for n in ((names[0].get("gems") or []) if names else [])
@@ -8470,15 +8475,17 @@ class Assumptions:
                 if models.time_cuts(self.mods, name):
                     asks = self.time_asks(name)
                     break
-            if asks is None or (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0):
+            if not over and (asks is None or (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0)):
                 return {}, []
             rates = self.build.call("useRates", indices=[main])["rates"]
         row = next((r for r in rates if r["index"] == main), None)
         asks = self.time_asks(row["name"] if row else None)
         # (a deducted press beside one time line moves the main too: PoB's product (1 - a)(1 - d) becomes 1 - a - d;
         # deductions alone, or with only the objective's busy, are a sum already: nothing to change, TIME2)
-        if (row is None or asks is None or (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0)
-                or not asks.cuts):
+        if row is None or asks is None:
+            return {}, []
+        over = sum(s for _, s in asks.deducted + asks.charged) > 1.0 - asks.lines - asks.objective + 1e-9
+        if not over and ((len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0) or not asks.cuts):
             return {}, []
         return models.player_time_ledger(rates, row, [], {}, [], asks)
 
