@@ -41,3 +41,16 @@ def test_the_wind_gains_read_the_beasts_ground():
     stats = {"_beast_ground": (0.5, 30.0, "the bear's")}
     gains = conditions.element_gain_shares("Twister", stats, [])
     assert abs(gains["Lightning"][0] - 0.5) < 1e-9 and "a tamed beast's Shocked Ground" in gains["Lightning"][1]
+
+
+def test_a_side_tempest_caller_storm_takes_its_storms_a_second_from_storm_rates(monkeypatch):
+    from types import SimpleNamespace
+    from builder.search import models
+    monkeypatch.setattr(conditions, "lingering_hits", lambda name, got, uses, stats, metres: (20.0, "20 pulses a storm"))
+    build = SimpleNamespace(call=lambda *a, **k: {"sets": [{"label": "Lightning", "HitSpeed": 4.0}]},
+                            press_choices={}, **{models.STORM_RATES_ATTR: {3: (0.2, 1.0, 4.0, "crits past the Cooldown")}})
+    rows = {3: {"index": 3, "name": "Elemental Storm", "speed": 0.0, "triggered": True},
+            4: {"index": 4, "name": "Elemental Storm", "speed": 0.0, "triggered": True}}
+    conditions.Conditions._lingering_rows(SimpleNamespace(build=build), rows, {}, 1)
+    assert abs(rows[3]["speed"] - 0.2 * 20.0) < 1e-9 and "storm_rates" in rows[3]["how"]
+    assert rows[4]["speed"] == 0.0  # (no rate for its group: none, as before)

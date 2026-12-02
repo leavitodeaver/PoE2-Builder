@@ -8697,8 +8697,10 @@ def wall_rows(rows: dict, hits: dict, choices: dict[str, float] | None = None, m
 # second (each a hit of its own, as a side Orb of Storms' bolts, MECHB58), and Repeats / Cascades aren't multiplied in
 # (one storm at a time: lower). Rates of use are unchanged (skill_use_rate; a triggered row's own Speed). Caveats
 # checked, by meaning: duration, area, the interval (game data), the Limit, the boss's moves and Slows (stay_share), the
-# boss's distance (Ball Lightning), what sets the uses (unchanged). Gaps: Tempest Caller's Elemental Storm (its rate is on its
-# DPS line, PoB's Speed 0: no uses read here), Volcano's sprays, Rain of Arrows, Spear of Solaris, Firestorm's Infusions (more
+# boss's distance (Ball Lightning), what sets the uses (unchanged). A side Elemental Storm from Tempest Caller (PoB's Speed 0:
+# its rate lived on its DPS line) takes its storms a second from MECH-B's Build.storm_rates (MECHB91, models.STORM_RATES_ATTR:
+# the main spell's crits past the 3 s Cooldown), each storm's pulses on the boss as above (MECH129). Gaps: a storm MAIN
+# (granted_main's rate: what PoB's Speed / HitSpeed hold for it is not probed: UNVERIFIED), Volcano's sprays, Rain of Arrows, Spear of Solaris, Firestorm's Infusions (more
 # bolts), Galvanic Field / Orb of Storms / Storm Lance (their own models).
 LINGERING_HITS = {"Thunderstorm": ("rain", 0.35, 0.5, "AreaOfEffectRadiusSecondary", "AreaOfEffectRadius", 1),
                   "Firestorm": ("rain", 0.2, 0.15, "AreaOfEffectRadius", "AreaOfEffectRadiusSecondary", 1),
@@ -12969,9 +12971,13 @@ class Conditions:
             if name is None or index == main_index or row.get("minion"):
                 continue
             uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate({**row, "repeats": 1}, choices)[0]
+            group, active = index if isinstance(index, tuple) else (index, None)
+            storm = (getattr(self.build, models.STORM_RATES_ATTR, None) or {}).get(group)
+            if uses <= 0 and storm and name == models.STORM_SKILL:  # (MECH129: Tempest Caller's storms, MECH-B's rate)
+                uses = number(storm[0])
+                row["storm_how"] = f"{number(storm[0]):.3f} storms a second (MECH-B's Build.storm_rates: {storm[3]})"
             if uses <= 0:
                 continue
-            group, active = index if isinstance(index, tuple) else (index, None)
             sets = self.build.call("setRates", index=group, **({"active": active} if active else {})).get("sets") or []
             timed = [x for x in sets if number(x.get("HitSpeed")) > 0]
             got = next((x for x in timed if x.get("label") and str(row.get("name")).endswith(str(x["label"]))),
@@ -12981,7 +12987,7 @@ class Conditions:
             hits, how = lingering_hits(name, got, uses, stats, metres)
             if hits > 0:
                 row["speed"], row["triggered"], row["lingering"] = uses * hits, True, True
-                row["how"] = f"{name}: {uses:.3f} uses/s x {how}"
+                row["how"] = f"{name}: {uses:.3f} uses/s x {how}" + (f"; {row['storm_how']}" if row.get("storm_how") else "")
 
     def _side_minions(self, groups: list[dict], main_index) -> tuple[dict, list[dict], str]:
         """(MECH124, A48-11) side_minion_rows for the build's enabled minion skills outside the main group: each one's
