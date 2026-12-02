@@ -1520,8 +1520,15 @@ class Search:
         if not choices and not getattr(objective, "press_busy", 0.0):
             return False
         groups = self.build.groups() if choices else []
-        present = {n["name"]: g for g in groups if not g["main"] and g.get("enabled") is not False
-                   for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")}
+        # (TIME4, POE2T10491 on f251392205: a skill in TWO groups, a written Coiling Bolts group in Full DPS and Liminal
+        # Coil's own group out of it, kept only the LAST group here, so press_sync charged its presses as busy while
+        # press_model charged the same presses in Full DPS: its time counted twice, an UNDERCOUNT) every group per name
+        present: dict[str, list[dict]] = {}
+        for g in groups:
+            if not g["main"] and g.get("enabled") is not False:
+                for n in g.get("gems") or []:
+                    if n.get("enabled", True) and not n.get("support") and g not in present.setdefault(n["name"], []):
+                        present[n["name"]].append(g)
         kept = {name: rate for name, rate in choices.items() if name in present and name in self.press_rows}
         if choices.get(BYPASS_CUT):  # (TIME1 Stage 2: the bypass cut is a choice with no button of its own)
             kept[BYPASS_CUT] = choices[BYPASS_CUT]
@@ -1530,8 +1537,8 @@ class Search:
             if name == BYPASS_CUT:
                 continue
             row = self.press_rows[name]["row"]
-            if objective.full and pressed_group(present[name], self.build.ctx.gems,
-                                                getattr(self.build.ctx, "all_gems", None)):  # (SEARCH25: A36-14)
+            if objective.full and any(pressed_group(g, self.build.ctx.gems, getattr(self.build.ctx, "all_gems", None))
+                                      for g in present[name]):  # (SEARCH25: A36-14)
                 continue  # (press_model charges it: Assumptions.rate_presses)
             uses, _, _ = press_use_rate(row, rate)
             busy += uses / number(row.get("speed"))

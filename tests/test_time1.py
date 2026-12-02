@@ -471,3 +471,33 @@ def test_bypass_round_honours_the_deadline(monkeypatch):
     monkeypatch.setattr(clock, "now", lambda: 100.0)
     search2.bypass_round(50.0)
     assert seen2 == [] and models.press_choices(build2) == {}
+
+
+def test_press_sync_charges_no_busy_for_a_skill_pressed_in_full_dps_in_another_group():
+    # (TIME4, POE2T10491 on f251392205) Coiling Bolts in a written group in Full DPS (pressed: press_model charges it)
+    # AND in Liminal Coil's own group out of Full DPS, listed after it: press_sync must not charge its presses again
+    from types import SimpleNamespace
+    from builder.search.inner import Search
+    bolts = "Coiling Bolts"
+    groups = [{"index": 1, "main": False, "enabled": True, "fullDPS": True, "fromItem": False,
+               "gems": [{"name": bolts, "support": False, "enabled": True}]},
+              {"index": 2, "main": True, "enabled": True, "fullDPS": True, "fromItem": False,
+               "gems": [{"name": "Elemental Weakness", "support": False, "enabled": True}]},
+              {"index": 11, "main": False, "enabled": True, "fullDPS": False, "fromItem": True,
+               "gems": [{"name": bolts, "support": False, "enabled": True}]}]
+    gem = {"name": bolts, "support": False, "skillTypes": ["Spell", "Damage"]}
+    objective = SimpleNamespace(full=True, press_busy=0.0, upkeep_busy=0.0, upkeep_rates={})
+    setattr(objective, models.PRESS_CHOICES, {bolts: 1.0})
+    build = SimpleNamespace(objective=objective, groups=lambda: groups,
+                            ctx=SimpleNamespace(gems={bolts: gem}, all_gems={bolts: gem}))
+    search = Search.__new__(Search)
+    search.build = build
+    search.press_rows = {bolts: {"row": {"index": 1, "name": bolts, "speed": 2.13, "castRate": 2.13}}}
+    search.upkeep_sync = lambda: False
+    search.press_sync()
+    assert objective.press_busy == 0.0
+    assert models.press_choices(build) == {bolts: 1.0}
+    # out of Full DPS everywhere: charged as busy (as before)
+    groups[0]["fullDPS"] = False
+    search.press_sync()
+    assert objective.press_busy > 0.4
