@@ -12,11 +12,11 @@ SNIPER = {"melee": False, "range": 80}
 ASH = "Arbiter of Ash"
 
 
-def _rule_reach(preset, ranged, apart, rng, split):
+def _rule_reach(preset, ranged, apart, rng, split, pack=models.MINION_PACK):
     """The mean share of `preset`'s uses that reach a minion (THE USER's rule, each skill's own area, R80-8)."""
     areas = models.boss_skill_areas(preset)
     rows = boss_hits.skill_hits(preset)
-    covers = {r["id"]: models.area_catch(areas[r["id"]], ranged, apart, rng) for r in rows
+    covers = {r["id"]: models.area_catch(areas[r["id"]], ranged, apart, rng, *pack) for r in rows
               if areas[r["id"]]["kind"] == "area"}
     mean = sum(covers.values()) / len(covers)
     return sum(split if areas[r["id"]]["kind"] in ("melee_strike", "projectile") else covers.get(r["id"], mean)
@@ -77,7 +77,11 @@ def test_area_hits_aimed_at_you_catch_ranged_minions_with_you_more_than_melee_on
     # a Sniper (8 m range) stands with you (R80-9): more of the areas aimed at you catch it
     near = models.minion_boss_kills(SOFT, 1.0, 0.0, SNIPER, "x", ASH, player=6.0, split=0.25)
     assert near[0] == pytest.approx(_rule_reach(ASH, True, 6.0, 6.0, 0.25) / bosses.USE_EVERY[ASH])
-    assert near[0] > far[0] and "with you" in near[1]
+    assert near[0] > far[0] and "with you" in near[1] and "3 m disc centred 2 m from you toward the boss" in near[1]
+    # (MECHB90, R82-1) the rows: the pack 1.5 m / 3 m round you
+    for key, pack in models.MINION_PACK_ROWS.items():
+        row = models.minion_boss_kills(SOFT, 1.0, 0.0, SNIPER, "x", ASH, catch=key, player=6.0, split=0.25)
+        assert row[0] == pytest.approx(_rule_reach(ASH, True, 6.0, 6.0, 0.25, pack) / bosses.USE_EVERY[ASH])
     # the row: the Sniper at its attack range round the boss (capped at your distance)
     row = models.minion_boss_kills(SOFT, 1.0, 0.0, SNIPER, "x", ASH, catch=models.MINION_CATCH_RANGE, player=6.0,
                                    split=0.25)
@@ -149,3 +153,13 @@ def test_the_alive_note_shows_the_ranged_at_attack_range_row():
     stats = {models.MINION_BOSS_KILLS_STAT: {snipers.name: (0.05, "x", rows)}}
     basis = models.minion_alive_model([snipers, main], main, stats)[1][0]["basis"]
     assert "ranged minions at their attack range round the boss (not with you)" in basis
+
+
+def test_the_pack_disc_off_centre_catches_less_of_a_circle_on_you():
+    circle = {"kind": "area", "shape": "circle", "size_m": 2.0}
+    at_you = models.area_catch(circle, True, 6.0, 8.0, 3.0, 0.0)
+    assert at_you == pytest.approx(4 / 9)
+    assert models.area_catch(circle, True, 6.0, 8.0, 3.0, 2.0) < at_you
+    assert models.area_catch(circle, True, 6.0, 8.0, 1.5, 0.0) == 1.0
+    beam = {"kind": "area", "shape": "rectangle", "size_m": 20.0, "width_m": 1.8}
+    assert models.area_catch(beam, True, 6.0, 8.0, 3.0, 2.0) < models.area_catch(beam, True, 6.0, 8.0, 1.5, 0.0)

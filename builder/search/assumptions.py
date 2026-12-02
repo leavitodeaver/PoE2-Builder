@@ -2133,7 +2133,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         rate, how = boss_kills(*args, player=player, split=split)
         if heal > 0:
             how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
-        keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE,) if ranged else ())
+        keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE, *models.MINION_PACK_ROWS) if ranged
+                                                     else ())
         at = {c: boss_kills(*args, catch=c, player=player, split=split)[0]
               if isinstance(c, str) else boss_kills(*args, catch=c)[0] for c in keys}
         if heals:

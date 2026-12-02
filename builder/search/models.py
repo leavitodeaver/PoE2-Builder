@@ -36468,9 +36468,18 @@ MINION_NO_HEAL = "noheal"  # the row key: none of the build's heals (MECHB90: th
 MINION_CATCH_RANGE = "range"  # the row key: a ranged minion at its attack range round the boss (R80-9's other reading)
 MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0: "every use",
                       MINION_NO_HEAL: "without the heals (Clerics, flasks, Deathmarch; their own regeneration only)",
+                      "pack1.5": "ranged minions 1.5 m round you (MECHB89's)",
+                      "pack3": "ranged minions 3 m round you",
                       MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)"}
 MINION_STANDOFF = 30.0  # 3 m (10 a metre, as attackRange): your distance from the boss where none is set (LOW)
 MINION_CLUSTER_RADIUS = 1.5  # m: the spread of ranged minions round you (LOW: R80-9's "a cluster a few metres across")
+# (MECHB90; RESEARCH82 R82-1, research/minion-follow-distance-r82.md, MEDIUM-LOW: no game data gives a follow distance;
+# one 0.5 pinnacle clip, 6 frames: minions a median 2.2-3.3 m from the player, RMS 2.0-2.4 m round the pack's own
+# centre, that centre 1.6-3.1 m off the player TOWARD the boss) the ranged pack: an even disc of MINION_PACK[0] m
+# centred MINION_PACK[1] m from you toward the boss (never past it), in place of MINION_CLUSTER_RADIUS round you. Rows:
+# 1.5 m round you (MECHB89's), 3 m round you, at their attack range round the boss (MINION_CATCH_RANGE).
+MINION_PACK = (3.0, 2.0)  # (radius m, centre's offset toward the boss m)
+MINION_PACK_ROWS = {"pack1.5": (1.5, 0.0), "pack3": (3.0, 0.0)}  # row key: (radius, offset)
 MINION_BOSS_KILLS_STAT = "_minion_boss_kills"  # stats key: {minion skill: (deaths a second per minion, how)}
 _BOSS_AREAS: dict | None = None
 
@@ -36504,22 +36513,25 @@ def _round_in_circle(apart: float, rng: float, r: float) -> float:
     return 1.0 if x <= -1 else 0.0 if x >= 1 else math.acos(x) / math.pi
 
 
-def area_catch(area: dict, ranged: bool, apart: float, rng: float, cluster: float = MINION_CLUSTER_RADIUS) -> float:
+def area_catch(area: dict, ranged: bool, apart: float, rng: float, cluster: float = MINION_CLUSTER_RADIUS,
+               offset: float = 0.0) -> float:
     """The share of a skill use (`area`: a boss_skill_areas row of kind "area") that catches a minion: a ranged one
-    spread over `cluster` m round you, a melee one (or `ranged` False) spread round the boss at `rng` m; you `apart` m
-    from the boss (MINION_CATCH's note)."""
+    spread over an even disc of `cluster` m centred `offset` m from you toward the boss (MINION_PACK's note), a melee one
+    (or `ranged` False) spread round the boss at `rng` m; you `apart` m from the boss (MINION_CATCH's note)."""
     shape, size = area.get("shape"), number(area.get("size_m"))
     inner = number(area.get("width_m"))
+    offset = min(max(offset, 0.0), apart)
+    disc = math.pi * cluster * cluster
     if shape == "circle":
-        return min(1.0, (size / cluster) ** 2) if ranged else _round_in_circle(apart, rng, size)
+        return min(1.0, disc_overlap(size, cluster, offset) / disc) if ranged else _round_in_circle(apart, rng, size)
     if shape == "ring":
         if ranged:
-            return max(0.0, min(size, cluster) ** 2 - min(inner, cluster) ** 2) / cluster ** 2
+            return max(0.0, disc_overlap(size, cluster, offset) - disc_overlap(inner, cluster, offset)) / disc
         return max(0.0, _round_in_circle(apart, rng, size) - _round_in_circle(apart, rng, inner))
     if shape == "cone":
         arc = min(number(area.get("arc_deg")), 360.0)
         if ranged:
-            return 1.0 if arc >= 180 else _strip_share(apart * math.tan(math.radians(arc / 2)), cluster)
+            return 1.0 if arc >= 180 else _strip_share((apart - offset) * math.tan(math.radians(arc / 2)), cluster)
         return 0.0 if rng > size else (1.0 if rng <= 0 else arc / 360)
     if shape == "rectangle":
         if ranged:
@@ -36698,13 +36710,14 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                      f"{name}: no boss use reaches it (never: all alive)")
     rng = number((place or {}).get("range")) / 10
     ranged = bool(place) and not (place or {}).get("melee") and rng > 0 and catch != MINION_CATCH_RANGE
+    pack, pack_off = MINION_PACK_ROWS.get(catch, MINION_PACK) if isinstance(catch, str) else MINION_PACK
     if player is not None and number(player) > 0:
         apart, apart_how = number(player), f"you {number(player):g} m from the boss"
     else:
         apart, apart_how = MINION_STANDOFF / 10, f"you {MINION_STANDOFF / 10:g} m from the boss (MINION_STANDOFF, LOW)"
     rng = min(rng, apart) if rng > 0 else 0.0
-    stand = (f"with you, spread {MINION_CLUSTER_RADIUS:g} m round you (a ranged minion, R80-9, MEDIUM-LOW; "
-             f"MINION_CLUSTER_RADIUS LOW)" if ranged else
+    stand = (f"with you, an even {pack:g} m disc centred {min(pack_off, apart):g} m from you toward the boss (a ranged "
+             f"minion: R80-9 / R82-1's pinnacle clip, MEDIUM-LOW)" if ranged else
              f"round the boss at its {rng:g} m attack range (PoB's)" if rng > 0 else
              "at the boss (no attack range read)")
     evade = min(max(number(defence.get("EvadeChance")), 0.0), 100.0) / 100
@@ -36717,7 +36730,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         if not rows:
             continue
         areas = boss_skill_areas(preset)
-        covers = {r["id"]: area_catch(areas[r["id"]], ranged, apart, rng) for r in rows
+        covers = {r["id"]: area_catch(areas[r["id"]], ranged, apart, rng, pack, pack_off) for r in rows
                   if (areas.get(r["id"]) or {}).get("kind") == "area"}
         mean = sum(covers.values()) / len(covers) if covers else 0.0
         lethal, chip, reach, kinds, walk = 0.0, 0.0, 0.0, {}, {}
