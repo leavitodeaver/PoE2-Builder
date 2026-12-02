@@ -751,3 +751,18 @@ def test_a_beasts_hits_and_breaks_count_only_the_time_it_is_at_the_boss():
         assert slow < fast < 1.0 and slow < far and "catch up" in how
     assert models.beast_on_boss(stats, (2.0, True), 0.0)[0] == 1.0
     assert models.beast_speed(None) == 0.0
+
+
+def test_a_beasts_ignited_ground_is_a_ground_piece_for_the_bosss_ignited_state():
+    """BEAST5 (AUDIT53 A53-9 (1)): a Heated ground's share on the boss is read like any beast ground ("Ignited"), and
+    as a piece with no "as though" damage it Ignites only through the build's own Flammability (the lower reading)."""
+    from builder.search import bosses, conditions
+
+    heated = [g for g in models.beast_grounds([{"mods": ["MonsterBurningGroundOnDeath1"], "group": 3, "beast": "Q",
+                                                "reach": (1.0, True)}]) if g["type"] == "Ignited"]
+    assert heated and heated[0]["seconds"] == 6.0
+    stats = {"_boss": bosses.DEFAULT}
+    up = conditions.beast_ground_share(stats, heated, "Ignited")[0]
+    assert 0 < up <= 1
+    share, how = conditions.ground_ignite([("Q's Heated (tamed beast)", up, 6.0, None)], stats)
+    assert 0 <= share <= up and ("not read" in how or share == 0)

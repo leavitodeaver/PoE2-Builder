@@ -15840,6 +15840,19 @@ class Conditions:
         ground_pieces: list = []  # (MECH80: each source, for ground_ignite once the other groups' Ignites are known)
         stats["_ignited_ground"] = ignited_ground(
             self._ignited_makers(lines, stats), texts, stats, self._ignited_charms(lines), ground_pieces)
+        # (BEAST5, AUDIT53 A53-9 (1), an UNDERCOUNT: a tamed beast's Heated / Trail of Fire ground is Ignited Ground,
+        # which "repeatedly inflicts Flammability on enemies as long as they are standing on it, Igniting them when it
+        # reaches 50%" (KeywordPopups IgnitedGround, 26650308): each one joins ground_pieces at its own share of the
+        # fight on the boss (beast_ground_share "Ignited": its reach, cooldown, the boss walking out), so ground_ignite
+        # gives the boss's Ignited state through the 50% Flammability gate. Its own "as though dealing" Fire isn't in
+        # the data (the ground's 64.75 / 60.55 Fire a second is its own damage, counted by beast_ground_damage): None,
+        # the build's own Flammability only (the lower reading, labelled as ground_ignite says). Not added to
+        # _ignited_ground: your "while on Ignited Ground" lines don't read the beast's ground (MECH129's 1775b78c: own /
+        # ally ground 0 for them); but beast_ground_with DOES join the beast's Ignited share into build.ignited_ground_up
+        # (the "Enemies standing on Ignited Ground" readers).)
+        # (TRAIN 166 merge, AUDIT54 A54-24 / AUDIT55 A55-2 (b): MECH129's 54a44f85 and BEAST5's ab119aa8 each added this
+        # loop, so one ground read 1 - (1 - u r)^2: ONE loop kept, over the LIVE beasts' grounds (stats["_beast_grounds"]
+        # = live_beast_entries, A54-18))
         for g in stats["_beast_grounds"]:  # (MECH129: a tamed beast's Ignited Ground Ignites the boss as yours does)
             if g.get("type") == "Ignited" and (up := beast_ground_share(stats, [g], "Ignited")[0]) > 0:
                 ground_pieces.append((f"{g.get('beast')}'s {g.get('label')} (a tamed beast's)", up,
