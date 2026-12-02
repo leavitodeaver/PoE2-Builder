@@ -5648,6 +5648,35 @@ class Assumptions:
                 main, {**stats, **build.call("stats", fields=["Speed", "AreaOfEffectRadius", "ProjectileSpeedMod"])},
                 *bosses.hit_radius({"_boss": boss}), ball_metres, ball_infused)
             squall_mods, squall_notes = squall_mods + ball_mods, squall_notes + ball_notes
+        # (MECHB92: a Ball Lightning a meta gem triggers in another group, scaled to its balls on the boss)
+        # (energy_model scopes a rate to its group only when the spell sits in two meta groups (shared_names): a lone
+        # one's rate has no group, so it goes to the triggered Ball Lightning's own group)
+        ball_rates = {m.get("group"): models.number(m.get("value")) for m in energy_mods
+                      if m.get("kind") == "SkillData" and m.get("key") == "triggerRate"
+                      and m.get("skill") == models.BALL_LIGHTNING}
+        side_balls = {s.group: ball_rates.get(s.group, ball_rates.get(None, 0.0)) for s in found
+                      if s.name == models.BALL_LIGHTNING and s.group is not None and s.group in energy_groups
+                      and s.group != (main.group if main is not None else None)}
+        if side_balls:
+            from builder.search import bosses
+            side_boss = getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
+            # (MECHB93: own names only: this method's `group` is the MAIN group, read by the set models below; a loop
+            # over `group` here left it at the last group and cut 871b4b3d86's Stampede x0.811, probes POE2T10040-10047)
+            side_radii = {}
+            for side_group in build.groups():
+                if side_group["index"] in side_balls:
+                    side_at = next((n for n, x in enumerate(side_group["skills"], 1)
+                                    if x["name"] == models.BALL_LIGHTNING), None)
+                    if side_at is not None:
+                        side_row = (build.call("useRates", indices=[side_group["index"]], actives=[side_at])["rates"]
+                                    or [{}])[0]
+                        side_radii[side_group["index"]] = models.number(side_row.get("AreaOfEffectRadius"))
+            side_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                           or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None
+                                               else set(), main.name if main is not None else ""))  # (you fire it)
+            side_mods, side_notes = models.side_ball_lightning_model(
+                side_balls, side_radii, *bosses.hit_radius({"_boss": side_boss}), side_metres)
+            squall_mods, squall_notes = squall_mods + side_mods, squall_notes + side_notes
         defiler_mods, defiler_notes = (defiler_mods + giant_mods + squall_mods,
                                        defiler_notes + giant_notes + squall_notes)
         storm_groups = {**storm_groups, **valako_groups}

@@ -21932,6 +21932,46 @@ def ball_lightning_model(main: Skill | None, stats: dict, boss_radius: float, bo
     return [{"kind": "SkillData", "skill": main.name, "key": "hitTimeOverride", "value": _round(hit_time)}], [note]
 
 
+# A Ball Lightning a META gem triggers (Cast on Critical, Cast on Elemental Ailment, ...), scored in Full DPS (MECHB92;
+# MECHB91's item 4a probe POE2T10006 on 871b4b3d86: Cast on Critical triggers Ball Lightning 0.274 times a second, and
+# PoB's Full DPS entry for it was 1,355 a second at PoB's 5 hits a second): PoB scores EVERY Ball Lightning at its
+# hitTimeOverride 0.2 s (the note above: one ball always on the boss) whatever its trigger rate, so a triggered one
+# counted as if it never stopped (an OVERCOUNT: at 0.27 casts a second about one ball in four is on the boss).
+# ball_lightning_model reads only a MAIN Ball Lightning; this reads each other group whose Ball Lightning a meta gem
+# triggers: the balls on the boss at once = that group's trigger rate x each ball's seconds in reach (ball_reach_seconds,
+# the same chord, life cap and boss radius), its Full DPS entry x that (a group-scoped DPS more line; PoB's hits keep
+# their size). Read: the group's own area radius (useRates AreaOfEffectRadius, its supports and your area lines).
+# GAPS, labelled: its projectile speed modifiers (base 4 m/s: a faster ball spends less time in reach, so an overcount
+# where the build raises it; a slower one the reverse) and a Fire Infusion's slowing (an undercount where it finds one).
+# A Ball Lightning cast by hand outside the main group has no trigger rate here and is left as PoB scores it.
+# Other skills PoB scores by a hitTimeOverride (its act_*.lua: Thunderstorm, Firestorm, Icestorm, Solar Orb, Volcano,
+# Rain of Arrows, Storm Lance, Spear of Solaris, Galvanic Field) would show the same overcount when a meta gem triggers
+# them; not read here (UNVERIFIED; MECHB91's Thunderstorm carrier 022d76ddf7 has no Thunderstorm in its active set).
+def side_ball_lightning_model(rates: dict[int, float], radii: dict[int, float], boss_radius: float, boss_how: str,
+                              distance: float | None) -> tuple[list[dict], list[dict]]:
+    """(MECHB92, above) {group: triggers a second} of the meta-triggered Ball Lightning groups outside the main one,
+    {group: its AreaOfEffectRadius (PoB's, tenths of a metre)} -> (group-scoped DPS more mods, notes)."""
+    mods, notes = [], []
+    for group, rate in sorted(rates.items()):
+        if rate <= 0:
+            continue
+        radius = number(radii.get(group)) / 10 or BALL_LIGHTNING_RADIUS
+        span = radius + max(boss_radius, 0.0)
+        reach = ball_reach_seconds(span, BALL_LIGHTNING_SPEED, distance, BALL_LIGHTNING_LIFE)
+        balls = rate * reach
+        mods += in_group([raw_mod("DPS", "MORE", 100 * (balls - 1), BALL_LIGHTNING)], group, {BALL_LIGHTNING})
+        rows = ", ".join(f"{t:g} s life x{rate * ball_reach_seconds(span, BALL_LIGHTNING_SPEED, distance, t):.3f}"
+                         for t in BALL_LIGHTNING_LIFE_ROWS)
+        notes.append({"label": f"Ball Lightning (triggered, group {group}): its balls on the boss*", "value": f"x{balls:.3f}",
+                      "confidence": "MEDIUM-LOW",
+                      "basis": (f"{rate:.3f} triggers a second x {reach:.2f} s in reach (2 x ({radius:.2f} m bolt range + "
+                                f"{boss_how}) / {BALL_LIGHTNING_SPEED:g} m/s, each ball's life {BALL_LIGHTNING_LIFE:g} s, "
+                                f"LOW) = {balls:.3f} balls on the boss at once, against PoB's one always there (its 5 hits "
+                                f"a second whatever the trigger rate: an OVERCOUNT before). Rows: {rows}. Not read: its "
+                                "projectile speed modifiers (base 4 m/s), a Fire Infusion's slowing")})
+    return mods, notes
+
+
 def kaom_conversion(main: Skill, embodied: float) -> tuple[list[dict], str]:
     """(MECHB75) The Kaom embodiment's Physical to Fire conversion on the main attack at the embodied share (above)."""
     if embodied <= 0:
