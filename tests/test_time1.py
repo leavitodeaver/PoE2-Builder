@@ -119,3 +119,62 @@ def test_a_press_with_no_damage_of_its_own_is_paid_first():
     assert abs(shares["presses"]["Tornado (group 8)"] - 0.2) < 1e-9 and abs(shares["main"] - (1 - 0.1289 - 0.2)) < 1e-9
     assert abs(scales[models.MAIN_TIME] - shares["main"] / (1 - 0.1289)) < 1e-9
     assert _total(shares) <= 1.0 + 1e-9
+
+
+# (TIME2, the manager's ruling 3) the deductions off an added source's own DPS hand their share to the ledger
+
+
+def _side_rows() -> list[dict]:
+    return [{"index": 1, "name": "Main", "speed": 2.0, "castRate": 2.0, "totalDPS": 1000.0},
+            {"index": 2, "name": "Side", "speed": 0.5, "castRate": 1.0 / 0.6, "cooldown": 2.0, "totalDPS": 10.0}]
+
+
+def test_a_deducted_press_takes_room_and_the_main_skill_loses_it_once():
+    # a 20% line, a Command whose 10% the model already took off its own added DPS, a side press of 30%: the main
+    # nets 40% of the fight (PoB's x0.8, then the model's main DPS x 0.1 off the Command's own number)
+    asks = models.TimeAsks([("a", 0.2)], 0.0, [("Eternal Hunt's Command", 0.1)])
+    scales, notes = models.press_model(_side_rows(), 1, {2}, asks=asks)
+    shares = _ledger(notes)
+    assert abs(scales["Side"] - 1.0) < 1e-9 and abs(shares["main"] - 0.4) < 1e-9
+    assert abs(0.8 * scales["Main"] - 0.8 * 0.1 - shares["main"]) < 1e-9
+    assert abs(_total(shares) + sum(shares["deducted"].values()) - 1.0) < 1e-9
+    assert "Eternal Hunt's Command 10%" in next(n for n in notes if n.get("shares"))["play"]
+
+
+def test_a_deducted_press_squeezes_a_side_press_past_the_fight():
+    # 50% line + 30% Command leave 20%: the side press (paying less a second than the main) gives way
+    asks = models.TimeAsks([("a", 0.5)], 0.0, [("the djinn Commands", 0.3)])
+    scales, notes = models.press_model(_side_rows(), 1, {2}, asks=asks)
+    shares = _ledger(notes)
+    assert scales["Side"] < 1e-9 and abs(shares["main"] - 0.2) < 1e-9
+    assert abs(0.5 * scales["Main"] - 0.5 * 0.3 - 0.2) < 1e-9
+    assert abs(scales[models.MAIN_TIME] * 0.5 - 0.5 * 0.3 - 0.2) < 1e-9  # (main-skill scoring nets the same)
+
+
+def test_main_time_only_reading_with_a_deduction():
+    rows = _side_rows()[:1]
+    asks = models.TimeAsks([("a", 0.2)], 0.0, [("Inevitable Agony's presses", 0.1)])
+    scales, notes = models.player_time_ledger(rows, rows[0], [], {}, [], asks)
+    assert abs(0.8 * scales["Main"] - 0.8 * 0.1 - 0.7) < 1e-9
+    assert _ledger(notes)["deducted"] == {"Inevitable Agony's presses": 0.1}
+
+
+def test_markers_are_read_apart_from_time_lines():
+    mods = (models.deducted_time("Mirror Breaker's Command", 0.05)
+            + [{**models.line("1% less Damage", 12.5, skill="Main"), models.PLAYER_TIME_KEY: "Runic Tempering's channel"},
+               models.line("1% less Damage", 30, skill="Main")])  # (an untagged less Damage line is no time charge)
+    assert models.time_deducted(mods) == [("Mirror Breaker's Command", 0.05)]
+    assert models.time_cuts(mods, "Main") == [("Runic Tempering's channel", 0.125)]
+    assert models.deducted_time("x", 0.0) == []
+    marker = models.deducted_time("x", 0.2)[0]
+    assert marker["kind"] == "Raw" and marker["value"] == 0 and "skill" not in marker  # (no effect in PoB)
+
+
+def test_the_command_models_hand_their_share_only_when_they_take_it():
+    _, mods, _ = models.eternal_hunt_model({"AverageDamage": 100000.0, "Cooldown": 15.0}, 1000.0, 0.0)
+    assert models.time_deducted(mods) == [("Eternal Hunt's Command", models.COMMAND_CAST / 15.0)]
+    _, mods, _ = models.eternal_hunt_model({"AverageDamage": 100000.0, "Cooldown": 15.0}, 0.0, 0.0)
+    assert models.time_deducted(mods) == []  # (a minion main skill: no player time taken off it)
+    dps, _, mods, _ = models.inevitable_agony_model(10000.0, 1000.0)
+    assert dps > 0 and len(models.time_deducted(mods)) == 1
+    assert models.time_deducted(models.inevitable_agony_model(10000.0, 0.0)[2]) == []

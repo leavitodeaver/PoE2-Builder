@@ -8430,7 +8430,8 @@ class Assumptions:
             return None
         objective = getattr(self.build, "objective", None)
         busy = objective.busy() if callable(getattr(objective, "busy", None)) else 0.0
-        return models.TimeAsks(models.time_cuts(self.mods, main_name), models.number(busy))
+        return models.TimeAsks(models.time_cuts(self.mods, main_name), models.number(busy),
+                               models.time_deducted(self.mods))  # (TIME2: the deductions' shares, ruling 3)
 
     def main_time_only(self, main: int | None, rates: list[dict] | None) -> tuple[dict[str, float], list[dict]]:
         """(TIME1) press_scales and the ledger's row with no pressed side group: the main skill's own time lines added,
@@ -8447,12 +8448,15 @@ class Assumptions:
                 if models.time_cuts(self.mods, name):
                     asks = self.time_asks(name)
                     break
-            if asks is None or (len(asks.cuts) < 2 and asks.objective <= 0):
+            if asks is None or (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0):
                 return {}, []
             rates = self.build.call("useRates", indices=[main])["rates"]
         row = next((r for r in rates if r["index"] == main), None)
         asks = self.time_asks(row["name"] if row else None)
-        if row is None or asks is None or (len(asks.cuts) < 2 and asks.objective <= 0) or not asks.cuts:
+        # (a deducted press beside one time line moves the main too: PoB's product (1 - a)(1 - d) becomes 1 - a - d;
+        # deductions alone, or with only the objective's busy, are a sum already: nothing to change, TIME2)
+        if (row is None or asks is None or (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0)
+                or not asks.cuts):
             return {}, []
         return models.player_time_ledger(rates, row, [], {}, [], asks)
 
