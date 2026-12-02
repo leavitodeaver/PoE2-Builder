@@ -3161,6 +3161,24 @@ class Gear:
                 and self.restriction(s) is None
                 and ((o := self.build.equipped.get(s)) is None or is_normal(o))]
 
+    def late_order(self, slots: list[str]) -> list[str]:
+        """(SEARCHB16; the manager 1 Dec 19:46: make the shares honest) late_fill's slots, the one most likely to pay first:
+        a slot's round can overrun its share (gear_round's rare and its trials don't all stop at the deadline: 0242's Ring
+        2 took 62 s of 30 on the probe server, POE2T0292, and the Belt got no try), so the time left goes to the best bets.
+        Expected gain: one what-if batch per slot over its plain bases and uniques (no rare built: quick_fill's screen),
+        the best price-adjusted score minus the build's score now; an empty slot ahead of a white on a tie, then the slots'
+        own order. Only an estimate (a rare usually beats the screen's best); the keep test stays late_fill's exact one."""
+        if len(slots) < 2:
+            return list(slots)
+        build, gains = self.build, {}
+        for slot in slots:
+            options = [o for o in self.candidates(slot) if self.allowed(slot, o)]
+            scored = self.deltas(slot, [o.raw for o in options]) if options else []
+            best = max((self.adjusted(s, o) for (s, _), o in zip(scored, options)), default=build.score)
+            gains[slot] = best - build.score
+        empty = {s for s in slots if build.equipped.get(s) is None}
+        return sorted(slots, key=lambda s: (-gains[s], s not in empty, slots.index(s)))
+
     def late_fill(self, deadline: float, reweigh: Callable[[], None] | None = None) -> list[dict]:
         """(SEARCHB16) Each slot of late_slots gets a full gear round's work on it alone (gear_round's `only` form), then is
         kept only if the exact score rises, the build is no further from the request and the budget holds; else the build
@@ -3170,7 +3188,7 @@ class Gear:
         time didn't reach is noted as not finished."""
         build, rows = self.build, []
         self.late_rows = rows
-        slots = self.late_slots()
+        slots = self.late_order(self.late_slots())
         for i, slot in enumerate(slots):
             now = clock.now()
             if now >= deadline:

@@ -76,6 +76,7 @@ def fake_gear(monkeypatch, equipped, finds, budget=float("inf")):
             gear.build.equipped[slot] = option
 
     gear.gear_round, gear.put, gear.settle = gear_round, put, lambda: None
+    gear.late_order = lambda slots: list(slots)  # (the order's own test below)
     return gear
 
 
@@ -191,3 +192,18 @@ def test_an_empty_ring_gets_a_real_item_not_the_cheapest_base(engine, monkeypatc
     assert [r["kept"] for r in gear.late_rows] == [True], gear.late_rows
     worn = gear.build.equipped["Ring 2"]
     assert not is_normal(worn) and gear.build.score > before
+
+
+def test_the_slot_most_likely_to_pay_goes_first(monkeypatch):
+    """(the manager 1 Dec 19:46) 0242: Ring 2's round overran its share and the Belt got none. The order goes by a one-batch
+    screen of each slot's plain bases and uniques: the biggest expected gain first, an empty slot ahead of a white on a tie."""
+    gear = fake_gear(monkeypatch, {"Ring 2": item("Vitalic Ring")}, {})
+    del gear.late_order  # (the real one)
+    gains = {"Ring 1": 0.0, "Ring 2": 0.1, "Belt": 0.4, "Boots": 0.1}
+    gear.candidates = lambda slot: [item(f"{slot} pick")]
+    gear.allowed = lambda slot, option: True
+    gear.deltas = lambda slot, raws: [(gear.build.score + gains[slot], {}) for _ in raws]
+    assert gear.late_order(["Ring 1", "Ring 2", "Belt", "Boots"]) == ["Belt", "Boots", "Ring 2", "Ring 1"]
+    assert gear.late_order(["Ring 2"]) == ["Ring 2"]
+    gear.candidates = lambda slot: []  # (nothing to screen: no gain, empty slots first, then the slots' order)
+    assert gear.late_order(["Ring 2", "Belt", "Boots"]) == ["Belt", "Boots", "Ring 2"]
