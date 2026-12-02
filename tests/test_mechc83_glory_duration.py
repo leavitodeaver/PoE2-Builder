@@ -34,6 +34,7 @@ class _Build:
 
     def call(self, what, **kw):
         if what == "activeSkills":
+            assert set(kw["levelStats"]) == set(models.GLORY_OWN_DURATION)  # (MECHC85: skill names, not a stat name)
             return {"skills": self._skills}
         if what == "useRates":
             return {"rates": [self._rows[kw["indices"][0]]]}

@@ -12698,7 +12698,9 @@ class Assumptions:
             if not any(x.get("name") in models.GLORY_OWN_DURATION for g in build.groups() for x in g.get("skills") or []):
                 build.glory_instances = {}
                 return {}  # (no such Glory skill: no bridge calls)
-            raw = [s for s in build.call("activeSkills", levelStats=["base_skill_effect_duration"])["skills"]
+            # (MECHC85, POE2T0864: the bridge's levelStats takes SKILL NAMES; a stat name read none, so 4413c7b5 found no
+            # base and read the 10 s everywhere: 68b6d904a1 POE2T0851 = 0847)
+            raw = [s for s in build.call("activeSkills", levelStats=sorted(models.GLORY_OWN_DURATION))["skills"]
                    if not s.get("disabled") and s.get("name") in models.GLORY_OWN_DURATION]
         except Exception:  # (a stand-in build in a unit test)
             raw = []
