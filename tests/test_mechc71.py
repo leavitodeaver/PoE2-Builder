@@ -37,11 +37,22 @@ def test_build_lines_a_drink_turns_on_make_it_a_damage_flask_by_pool():
     assert [row["slot"] for row in life] == ["Flask 1"]
 
 
-def test_blood_of_the_warrior_counts_unless_measured_as_adding_nothing():
+def test_blood_of_the_warrior_always_counts_even_measured_as_adding_nothing():
+    # (MECHC86: THE USER, 29 Nov ~08:45: an own-line damage flask is a button whenever picked, whatever the reason; before,
+    # a measured 0 (a spell build's Rage: 2b75e's 0238 on Ice Nova) dropped it)
     slots = {"Flask 1": ("Blood of the Warrior", WARRIOR, FLASK)}
     assert [row["dps"] for row in flasks.damage_flasks(slots, [])] == [None]  # (not measured: counted, labelled)
     assert [row["dps"] for row in flasks.damage_flasks(slots, [], measured={"Flask 1": 900.0})] == [900.0]
-    assert flasks.damage_flasks(slots, [], measured={"Flask 1": 0.0}) == []  # (a spell build: Rage adds nothing)
+    spell = flasks.damage_flasks(slots, [], measured={"Flask 1": 0.0}, main_types={"Spell", "Nova"})
+    assert [(row["dps"], row["own"]) for row in spell] == [(0.0, True)]
+    assert any("a button all the same" in why for why in spell[0]["why"])
+
+
+def test_a_build_line_flask_measured_at_nothing_stays_free():
+    slots = {"Flask 1": ("Ultimate Life Flask", PLAIN_LIFE, FLASK)}
+    lines = ["25% increased Damage during any Flask Effect"]
+    assert [row.get("own") for row in flasks.damage_flasks(slots, lines)] == [None]
+    assert flasks.damage_flasks(slots, lines, measured={"Flask 1": 0.0}) == []
 
 
 def test_flasks_used_without_a_press_are_never_buttons():
@@ -63,8 +74,11 @@ def test_lines_reach_only_the_main_skills_kind():
     both = ["8% increased Attack and Cast Speed during Effect of any Mana Flask", "25% increased Damage during any Flask Effect"]
     assert [row["slot"] for row in flasks.damage_flasks(slots, both, main_types={"Spell"})] == ["Flask 1", "Flask 2"]
     warrior = {"Flask 1": ("Blood of the Warrior", WARRIOR, FLASK)}
-    assert flasks.damage_flasks(warrior, [], main_types={"Spell"}) == []  # (Rage: Attack damage only)
-    assert flasks.damage_flasks(warrior, ["Gain 8 Rage when you use a Life Flask"], main_types={"Spell"}) == []
+    # (Rage: Attack damage only; MECHC86: its OWN Rage line still makes it a button, THE USER 29 Nov; the build's Rage
+    # line on a spell build adds no reason of its own)
+    spell = flasks.damage_flasks(warrior, ["Gain 8 Rage when you use a Life Flask"], main_types={"Spell"})
+    assert [row.get("own") for row in spell] == [True]
+    assert not any("turns on" in why for why in spell[0]["why"])
     assert len(flasks.damage_flasks(warrior, [], main_types={"Attack"})) == 1
 
 
@@ -173,3 +187,13 @@ def test_side_mana_spend_sums_the_other_groups_costs_at_their_rates():
     assert asked == [[2, 3]] and total == pytest.approx(30.0 / 6.0) and "Cry 30.0 Mana" in how
     none = SimpleNamespace(main_group=lambda: groups[0], groups=lambda: groups[:1], call=call)
     assert assumptions.side_mana_spend(none) == (0.0, "")
+
+
+def test_an_own_line_row_is_a_button_name_whatever_its_measure():
+    """(MECHC86; THE USER, 29 Nov) constraints.damage_flask_button counts a row marked "own" at 0 DPS or "counts" False."""
+    from builder.request.constraints import damage_flask_button
+
+    row = {"slot": "Flask 1", "name": "Blood of the Warrior", "dps": 0.0, "why": ["Rage"], "own": True}
+    assert damage_flask_button(row) == "Flask: Blood of the Warrior"
+    assert damage_flask_button({**row, "counts": False}) == "Flask: Blood of the Warrior"
+    assert damage_flask_button({**row, "own": False}) is None

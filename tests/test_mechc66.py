@@ -187,8 +187,22 @@ def test_the_stock_row_names_each_items_starting_uses_and_its_generated_charges(
     rows = flasks.stock_note(Fake(), gain)
     assert len(rows) == 1 and rows[0]["value"] == "a 20.0 s fight"
     assert "Test Flask: 6 uses at the start, + 0.50 charges a second generated (a use every 20 s)" in rows[0]["basis"]
-    assert "Test Charm: 2 uses at the start, + 0.00 charges a second generated (none" in rows[0]["basis"]
+    assert "Test Charm: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only" in rows[0]["basis"]
+    assert "started empty, it would never be used" in rows[0]["basis"]
     assert flasks.stock_note(Fake(), replace(gain, fight=0.0)) == []
+
+
+def test_the_stock_row_names_a_constant_flask_as_never_used():
+    """(MECHC86) Lavianga's Spirits applies its effect constantly: the row says so instead of counting its charges."""
+    class Fake:
+        equipped = {"Flask 2": SimpleNamespace(name="Lavianga's Spirits", raw="r1")}
+
+        def call(self, method, **kw):
+            return {"results": [{**LIFE, "constant": True}]}
+
+    rows = flasks.stock_note(Fake(), replace(flasks.Charges(), fight=20.0))
+    assert "Lavianga's Spirits: applies its effect constantly, never used" in rows[0]["basis"]
+    assert "uses at the start" not in rows[0]["basis"]
 
 
 def test_dread_banners_flask_charges_count_at_the_banners_share():

@@ -798,10 +798,18 @@ def stock_note(build, gain: Charges) -> list[dict]:
         info = info or {}
         if not info.get("kind"):
             continue
+        if info.get("constant"):  # (MECHC86) Lavianga's Spirits: never used, so its charges move nothing (MECHC80)
+            parts.append(f"{option.name}: applies its effect constantly, never used (its charges move nothing)")
+            continue
         made = charges_per_second(info, empty, slot_pool(slot))
         per = charges_per_use(info, gain)
-        parts.append(f"{option.name}: {stock_uses(info, gain)} uses at the start, + {made:.2f} charges a second generated"
-                     + (f" (a use every {per / made:,.0f} s)" if made > 0 and per > 0 else " (none: starting empty, never used)"))
+        uses = stock_uses(info, gain)
+        # (MECHC86; was "(none: starting empty, never used)", read as the item never being used: 2b75d's Blood of the
+        # Warrior has 7 starting uses) with no charge source, the starting uses alone, and the effect time they buy
+        parts.append(f"{option.name}: {uses} uses at the start, + {made:.2f} charges a second generated"
+                     + (f" (a use every {per / made:,.0f} s)" if made > 0 and per > 0 else
+                        f" (none: its {uses} starting uses only, {uses * duration(info, gain):,.0f} s of effect in the "
+                        f"{gain.fight:,.0f} s fight; started empty, it would never be used)"))
     if not parts:
         return []
     rows.append({
@@ -1853,8 +1861,13 @@ def no_life_uses_model(build, texts: list[str], gain: Charges | None = None) -> 
 # (inner.uptime_rows, "flaskSlot:<slot>:<name>": DPS with it on x (1 - ratio)); Melting Maelstrom's pulses
 # (objective.added_parts) where the slot is up the whole fight; only lines that reach the main skill's kind (an Attack
 # line on an Attack, a Spell line on a Spell: reaches_main); a match with no measurement counts (labelled: the
-# button cap is a hard rule, so a possible damage flask is counted rather than hidden). A measured loss of 0 (a spell
-# build's Rage) frees the slot.
+# button cap is a hard rule, so a possible damage flask is counted rather than hidden). A measured loss of 0 frees a
+# slot whose damage is a BUILD line it turns on; never one whose OWN line deals damage or adds Rage (DAMAGE_OWN: Melting
+# Maelstrom, Blood of the Warrior): THE USER, 29 Nov ~08:45 (LANE_RULES "OWN-LINE DAMAGE FLASKS ALWAYS COUNT AS BUTTONS"):
+# they "count as a button whenever the build picks them, whatever the reason: you don't pick that flask for it's life
+# recovery, that an ancillary effect". (MECHC86: before, Blood of the Warrior on a spell build, 2b75e's delivered 0238 on
+# Ice Nova, read its weigh row's ratio 1.0, so the row was dropped and the button list was empty.) Such a row carries
+# "own": True and its measured "dps" as read (0 included); the button count reads "own" (gems.damage_flask_buttons).
 DAMAGE_OWN = [
     (re.compile(r"^Every \d+(?:\.\d+)? seconds during Effect, deal \d+(?:\.\d+)?% of Mana spent", re.I),
      "deals Chaos damage to enemies near you (its own line)"),
@@ -1983,15 +1996,26 @@ def damage_flasks(slots: dict[str, tuple[str, str, dict]], texts: list[str], gai
         if not pressed(info or {}, raw, gain, pool):
             continue
         why = damage_flask_reasons(raw, pool, texts, main_types)
+        own = own_damage_lines(raw)
+        # (MECHC86: THE USER's 29 Nov rule above) an own line counts whether or not it reaches the main skill's kind
+        why = list(dict.fromkeys([*why, *(f"{w} (no damage to this build's main skill: a button all the same, THE "
+                                          "USER 29 Nov)" for w in own if w not in why)]))
         if not why:
             continue
         dps = measured.get(slot)
         if dps is None and any(DAMAGE_OWN[0][0].search(line.strip()) for line in (raw or "").splitlines()):
             dps = added.get("Melting Maelstrom")  # (its pulses, a slot up the whole fight: objective.set_added's name)
-        if dps is not None and dps <= 0:
-            continue  # (measured: this build's DPS doesn't move with it, e.g. Rage on a spell build)
-        out.append({"slot": slot, "name": name, "dps": dps, "why": why})
+        if dps is not None and dps <= 0 and not own:
+            continue  # (measured: this build's DPS doesn't move with its build line)
+        out.append({"slot": slot, "name": name, "dps": dps, "why": why, **({"own": True} if own else {})})
     return out
+
+
+def own_damage_lines(raw: str) -> list[str]:
+    """(MECHC86) What the flask's OWN lines add (DAMAGE_OWN's reasons), whatever the main skill: such a flask is always a
+    button when picked (THE USER, 29 Nov)."""
+    return list(dict.fromkeys(why for line in (raw or "").splitlines() for pattern, why in DAMAGE_OWN
+                              if pattern.search(line.strip())))
 
 
 def damage_flasks_of(search) -> list[dict]:

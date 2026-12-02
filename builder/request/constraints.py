@@ -224,12 +224,13 @@ def player_buttons(facts: dict, pressed: set[str] | None = None) -> list[str]:
 def damage_flask_button(entry) -> str | None:
     """A damage flask's button name: "Flask: <name>" from a row with a "name" (MECH-C's flasks.damage_flasks_of) or the
     name already made (gems.damage_flask_buttons). A row measured at no damage gained ("damage" or "dps" 0, or "counts" False)
-    is free; an unmeasured one (no number) counts (MECHC71's rule, the manager 27 Nov)."""
+    is free; an unmeasured one (no number) counts (MECHC71's rule, the manager 27 Nov). A row marked "own" (its OWN line
+    deals damage or adds Rage: Melting Maelstrom, Blood of the Warrior) always counts (THE USER, 29 Nov ~08:45; MECHC86)."""
     if isinstance(entry, dict):
         # (SEARCH47, settled with MECHC73's published rows: flasks.damage_flasks_of names it "dps"; "damage" kept)
         damage = entry.get("damage", entry.get("dps"))
-        if entry.get("counts") is False or not entry.get("name") or (
-                isinstance(damage, (int, float)) and not isinstance(damage, bool) and damage <= 0):
+        if not entry.get("name") or (not entry.get("own") and (entry.get("counts") is False or (
+                isinstance(damage, (int, float)) and not isinstance(damage, bool) and damage <= 0))):
             return None
         entry = str(entry["name"])
     return entry if entry.startswith("Flask: ") else f"Flask: {entry}"
