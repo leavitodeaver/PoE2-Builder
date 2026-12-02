@@ -82,3 +82,23 @@ def test_a_lingering_side_row_becomes_its_hits_a_second(monkeypatch):
     conditions.Conditions._lingering_rows(SimpleNamespace(build=build), rows, {}, 1)
     assert abs(rows[2]["speed"] - 20.0 / 12.0) < 1e-9 and rows[2]["triggered"] and rows[2]["lingering"]
     assert "triggered" not in rows[3] and rows[1]["speed"] == 1.0
+
+
+def test_a_main_skills_own_lines_reach_its_own_group_only():
+    main = models.Skill("Ice Nova", 2)
+    mods = [models.raw_mod("DPS", "MORE", -100, "Ice Nova"), models.raw_mod("Damage", "MORE", 10, "Frostbolt"),
+            {**models.raw_mod("Damage", "MORE", 5, "Ice Nova"), "group": 4}]
+    out = models.main_group_only(mods, main)
+    assert out[0]["group"] == 2 and "group" not in out[1] and out[2]["group"] == 4
+    assert models.main_group_only(mods, None) is mods
+    assert models.main_group_only(mods, models.Skill("Ice Nova", None)) is mods
+
+
+def test_mech_as_main_skill_models_are_pinned_to_the_main_group():
+    import inspect
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions)
+    for call in ("com_mods = models.main_group_only(com_mods, main)", "nr_mods = models.main_group_only(nr_mods, main)"):
+        assert call in src
+    assert "models.main_group_only([models.raw_mod(\"Damage\", \"MORE\", more, skill=main.name)], main)" in \
+        inspect.getsource(assumptions.stoicism)

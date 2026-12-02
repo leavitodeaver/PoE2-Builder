@@ -166,6 +166,16 @@ def in_group(mods: list[dict], group: int | None, names: set[str]) -> list[dict]
     return [{**m, "group": group} if m.get("skill") in names and "group" not in m else m for m in mods]
 
 
+# (MECH127; AUDIT50 A50-35, AUDIT51 A51-19) A model of the MAIN skill's play whose line is tagged by the skill's NAME
+# reaches every same-name copy (PoB tags by name, in_group's note): a copy in another group in Full DPS took the main
+# group's cut or bonus too. main_group_only pins such lines to the main skill's own group.
+def main_group_only(mods: list[dict], main: "Skill | None") -> list[dict]:
+    """`mods` with those tagged to the main skill's name (and no group yet) for its own socket group only."""
+    if main is None or main.group is None:
+        return mods
+    return in_group(mods, main.group, {main.name})
+
+
 def rates_by_name(mods: list[dict]) -> dict[str, float]:
     """{skill: triggers a second} from the trigger-rate mods: the last rate for each (skill, group), summed over a
     skill's groups (in_group: one spell triggered from two meta gems)."""

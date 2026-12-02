@@ -4424,7 +4424,9 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
             "basis": (f"{per_second:g}% more a second up to {STOICISM_CAP:g}%, reset by {why}: {more:.1f}% on average "
                       "(PoB's own box left unset; Travel skills pressed beside it not read: MEDIUM)"),
             "confidence": "MEDIUM"}
-    return ([models.raw_mod("Damage", "MORE", more, skill=main.name)] if more > 0 else []), [note]
+    # (MECH127, A50-35: the support is in the main group: its line on that group's copy only, models.main_group_only)
+    return (models.main_group_only([models.raw_mod("Damage", "MORE", more, skill=main.name)], main) if more > 0
+            else []), [note]
 
 
 def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, list[dict]]:
@@ -5947,6 +5949,7 @@ class Assumptions:
             com_mods, com_notes, build.commiserate_cut = models.commiserate_model(
                 main_gems, main, build.call("stats", fields=list(models.COMMISERATE_FIELDS)),
                 boss_hits.ailments_on_you(seen, texts), reflected)
+            com_mods = models.main_group_only(com_mods, main)  # (MECH127, A50-35: the main group's support only)
             hand_mods, hand_notes = hand_mods + com_mods, hand_notes + com_notes
         else:
             build.commiserate_cut = {}
@@ -7304,6 +7307,7 @@ class Assumptions:
             reach, reach_how = conditions_mod.nova_reach(build, nova_boss)
             configured = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or None
             nr_mods, nr_notes = models.nova_reach_model(main, reach, reach_how, configured, forbidden)
+            nr_mods = models.main_group_only(nr_mods, main)  # (MECH127, A50-35: the main skill's copy only)
             hand_mods, hand_notes = hand_mods + nr_mods, hand_notes + nr_notes
             hit_cut(build, nr_mods, main.name)  # (no hits out of reach: none for the ailment readers either)
         if main is not None and group and main.name == models.SHATTERING_SPITE:  # (GEM20: its lances, 20% more each)
