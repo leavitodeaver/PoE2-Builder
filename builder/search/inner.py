@@ -1846,6 +1846,10 @@ class Search:
         if self.press_sync():
             self.settle()
             build.score = build.objective.score(build.stats)
+        # (TIME1 Stage 2) the bypass spam's share first, against the presses as they stand, so a press isn't priced
+        # while the spam holds nearly the whole fight (1aa2456756, probe POE2T10402: Lunar Assault dropped at the
+        # Warcries' 99%, then the spam was cut, leaving the main skill alone); and again after the rates (below)
+        self.bypass_round()
         for name in sorted(found):
             if clock.now() > deadline:
                 break
@@ -1893,7 +1897,7 @@ class Search:
             if best != current or (join and best == 0.0):
                 self._press(name, best)
             self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
-        self.bypass_round()  # (TIME1 Stage 2: the bypass spam against the presses, by score)
+        self.bypass_round()  # (TIME1 Stage 2: again, against the rates just chosen)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         return build.score > before + EPSILON
 
