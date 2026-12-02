@@ -73,7 +73,11 @@ def test_storm_lance_ground_radius_takes_the_builds_area():
 
     assert conditions.shocked_ground_radius("Storm Lance", {"AreaOfEffectMod": 1.44}) == pytest.approx(3.6)
     assert conditions.shocked_ground_radius("Storm Lance", {}) == pytest.approx(3.0)
-    assert conditions.shocked_ground_radius("Lightning Warp", {"AreaOfEffectMod": 1.44}) == pytest.approx(3.0)
+    # (MECH127 / MECH128, AUDIT50 A50-22: Lightning Warp's Shocked Ground is its plain area radius stat
+    # (LightningWarpPlayer active_skill_base_area_of_effect_radius 30), so it takes its area too: 3 m x 1.2)
+    assert conditions.shocked_ground_radius("Lightning Warp", {"AreaOfEffectMod": 1.44}) == pytest.approx(3.6)
+    assert conditions.shocked_ground_radius("Shocking Leap", {"AreaOfEffectMod": 1.44}) == pytest.approx(
+        conditions.shocked_ground_radius("Shocking Leap", {}))  # (its own radius stat: kept at its base, UNVERIFIED)
 
 
 def test_two_copies_name_the_strongest_copy_rule():

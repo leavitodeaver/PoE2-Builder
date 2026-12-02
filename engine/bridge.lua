@@ -6839,7 +6839,9 @@ function bridge.useRates(args)
 					-- (MECH124, AUDIT48 A48-17: conditions.side_hits_a_use) the group's area radius (Spell Cascade's side
 					-- areas on the boss, models.spell_cascade_model) and an Unleash-supported skill's Seals (CalcOffence
 					-- 1290-1296: one Seal gained every SealCooldown s, at most SealMax; each broken Seal a Repeat)
-					"AreaOfEffectRadius", "SealCooldown", "SealMax" }) do
+					-- (MECH127, AUDIT50 A50-22: conditions.area_radius) the group's Area of Effect multiplier, for the radius of
+					-- the ground it makes (a ground's own stat set isn't the scored one, so its radius isn't read here)
+					"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax" }) do
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
 				end

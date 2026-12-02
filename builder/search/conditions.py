@@ -10206,8 +10206,14 @@ IGNITED_GROUND_RADIUS = 2.0  # m (KeywordPopups IgnitedGround's default)
 # Explosive Spear's Infused explosion (ExplosiveSpearInfusedExplodePlayer has secondary 15 AND tertiary 20: which one is
 # its ground is UNVERIFIED, the wider taken), Spear of Solaris' ground (no base radius in SpearOfSolarisGroundPlayer; its
 # pulses 2 m, expanding +100% by the skill's end: 2 m kept, LOW) and Burning Inscription's (TriggeredBurningRunesPlayer
-# radius 20: 2 m). Area modifiers not read (as SHOCKED_GROUND_AREA_SCALED's note: UNVERIFIED whether they scale these
-# radii; an undercount if so). Infused Ball Lightning lays a NEW patch every ball_lightning_infused_burning_ground_
+# radius 20: 2 m). (MECH127, AUDIT50 A50-22: these are the plain secondary / tertiary area radius stats, which PoB scales by
+# the skill's Area of Effect modifiers (CalcOffence 586-617), so each maker's ground is at its base x sqrt(its own Area of
+# Effect multiplier): the main skill's PoB AreaOfEffectMod, another group's useRates row's; a maker with neither read
+# (Explosive Spear, Spear of Solaris, Burning Inscription beside another main) keeps its base, said. Caveats checked: what
+# changes a ground's size, by meaning: Area of Effect increases / more / less (gems, tree, items, supports: in PoB's
+# multiplier), "AreaOfEffectSecondary / Tertiary" modifiers (PoB's own extra keys: not read, a GAP, LOW), Encroaching Ground's
+# growth (support_ground_effect_area_of_effect_+%_final_per_second 20, at most 100: not read, an UNDERCOUNT), Spear of
+# Solaris' growth (above).) Infused Ball Lightning lays a NEW patch every ball_lightning_infused_burning_ground_
 # interval_ms 350 as it travels (BallLightningPlayer): taken as the patch it lays as it crosses the boss, the boss walking
 # out of that 0.9 m patch; the patches before / after it along the ball's path (where the boss may walk into another one)
 # and the ground's start moving later while the slow ball lingers in reach aren't counted (an UNDERCOUNT, LOW: the ball's
@@ -10248,9 +10254,10 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
     for name, (rate, how) in makers.items():
         seconds = IGNITED_GROUND_MAKERS[name]
         radius = IGNITED_GROUND_RADII.get(name, IGNITED_GROUND_RADIUS)  # (MECH126: each ground's own radius)
+        radius = area_radius(radius, (stats.get("_ground_areas") or {}).get(name))  # (MECH127: with its area)
         up = walk(_covered(rate, 1.0, seconds), seconds, rate, radius)
         parts.append(f"{name}'s ground on its {MAKER_USES.get(name, 'Fire-Infused casts')} ({how}; {seconds:g} s, "
-                     f"{radius:g} m, made at the boss, LOW{IGNITED_GROUND_TRAIL.get(name, '')}): {up:.0%}")
+                     f"{radius:.3g} m, made at the boss, LOW{IGNITED_GROUND_TRAIL.get(name, '')}): {up:.0%}")
         off *= 1 - up
         if pieces is not None:
             pieces.append((f"{name}'s ground", up, seconds, None))
@@ -10899,14 +10906,28 @@ def _boss_metres(stats: dict) -> float:
 # AreaOfEffectMod) for the main skill; area scales a radius by the square root): its 30 tertiary radius is a plain area
 # radius stat (MEDIUM). A wider ground holds the boss longer (ground_stay). The other skills' ground radii stay at their
 # base (whether their "Shocked Ground radius is N metres" stats take area modifiers: UNVERIFIED; an undercount if so).
-SHOCKED_GROUND_AREA_SCALED = ("Storm Lance",)
+# (MECH127; AUDIT50 A50-22, an UNDERCOUNT with area, an OVERCOUNT under "less Area": the base radius whatever the build's
+# area) Lightning Warp's (LightningWarpPlayer active_skill_base_area_of_effect_radius 30, "Explosion and Shocked Ground
+# radius"), Gathering Storm's (GatheringStormExplodeBetterPlayer, the same stat, 32) and Vivid Stampede's (VividStampedePlayer,
+# the same stat, 20) are the same plain area radius stat (GrantedEffectStatSets, game 26650308), which PoB scales by the
+# skill's Area of Effect modifiers (CalcOffence 566-573 / 586-617); patch 0.2.0: "Skills with Expanding ground effects were
+# unintentionally scaling radius over time instead of area of effect" (the ground has an area of effect; its newest grep
+# entry on it: patch-notes archive). Shocking Leap's support_shocking_leap_shocked_ground_radius and Frost Nexus'
+# chilling_ice_freezing_area_base_radius are their own stats, which PoB maps to nothing: kept at their base (UNVERIFIED).
+SHOCKED_GROUND_AREA_SCALED = ("Storm Lance", "Lightning Warp", "Gathering Storm", "Vivid Stampede")
+
+
+def area_radius(radius: float, area_mod) -> float:
+    """(MECH127) `radius` with an Area of Effect multiplier: PoB's whole-percent step (calcRadius: floor(100 x sqrt(area)))."""
+    area = number(area_mod)
+    return radius * math.floor(100 * math.sqrt(area) + 1e-9) / 100 if area > 0 else radius
 
 
 def shocked_ground_radius(name: str, stats: dict) -> float:
     """Metres of `name`'s own Shocked Ground (SHOCKED_GROUND_AREA_SCALED's note)."""
     radius = SHOCKED_GROUND_RADII.get(name, SHOCKED_GROUND_RADIUS)
     if name in SHOCKED_GROUND_AREA_SCALED:
-        radius *= math.sqrt(max(number(stats.get("AreaOfEffectMod")), 0.0) or 1.0)
+        radius = area_radius(radius, stats.get("AreaOfEffectMod"))
     return radius
 
 
@@ -13851,7 +13872,10 @@ class Conditions:
     def _ignited_makers(self, lines: list[dict], stats: dict) -> dict[str, tuple[float, str]]:
         """{Incinerate / Ball Lightning: (its Fire-Infused casts per second, how)} (MECH79, ignited_ground): the build's
         Fire and any-element Infusions shared over its Fire consumers (INFUSION_CONSUMERS) by uses, as
-        Assumptions.infusion_share shares them; each maker gets at most its own uses."""
+        Assumptions.infusion_share shares them; each maker gets at most its own uses. Also sets stats["_ground_areas"]
+        ({maker: its Area of Effect multiplier}, MECH127)."""
+        areas = stats["_ground_areas"] = {self.main_skill: number(stats.get("AreaOfEffectMod"))} \
+            if self.main_skill in IGNITED_GROUND_MAKERS else {}
         stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
@@ -13867,7 +13891,12 @@ class Conditions:
         if not names & set(INFUSED_MAKERS):
             return out
         fire = {n for n in names if "Fire" in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
-        others = self._group_uses(groups, fire - {self.main_skill})
+        rows: dict = {}
+        others = self._group_uses(groups, fire - {self.main_skill}, rows)
+        for row in rows.values():  # (MECH127: each other group's own area, _ground_areas)
+            for name in names & set(INFUSED_MAKERS) - {self.main_skill}:
+                if str(row.get("name") or "").startswith(name) and number(row.get("AreaOfEffectMod")) > 0:
+                    areas[name] = number(row["AreaOfEffectMod"])
         uses = {n: number(stats.get("Speed")) if n == self.main_skill else others.get(n, self._chosen_use(n))
                 for n in fire}
         supply, made = self._infusion_supply(lines)
