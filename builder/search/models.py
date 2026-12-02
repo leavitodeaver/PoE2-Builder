@@ -1330,18 +1330,50 @@ def minion_deathless(raws: list[str], life_flask_up: float | None) -> tuple[floa
 # with no regeneration: ceil(L / removed), as before); never, if it regenerates the removal back (net <= 0: no Kills
 # from it, a note). g = stats "_minion_regens" {skill: Life a second} (Assumptions.models: minion_regen over the
 # bridge's useRates minionLifeRegen). The most-killable minion is taken (the fewest uses a Kill).
+# (MECHB94, MECHB93's measurement) Per-copy minion tables. PoB names every Tamed Companion / Spectre gem from ONE shared
+# monster (CalcDefence.lua 205-216 writes "Companion: <monster>" into the shared data.skills table), so a build's seven
+# different Crag Leapers all read "Companion: Crag Leaper"; a table keyed by that name held the FIRST copy's Life,
+# defences and melee / ranged stance for all (a56658fa: 8,552 Life for copies of 7,331-46,400). Assumptions.minion_rows,
+# minion_lives, minion_regens and minion_boss_kill_rates now key each copy by (skill name, socket group); these two read
+# such a table for one copy, or a table keyed by plain names (older callers, tests) as before.
+def copy_get(table: dict | None, name: str, group: int | None = None, default=None):
+    """(MECHB94) `table`'s entry for the copy of `name` in socket group `group`: its (name, group) key, else the plain
+    `name` key, else the first (name, any group) key (a caller that knows no group reads the first copy, as before)."""
+    if not table:
+        return default
+    if (name, group) in table:
+        return table[(name, group)]
+    if name in table:
+        return table[name]
+    return next((v for k, v in table.items() if isinstance(k, tuple) and k and k[0] == name), default)
+
+
+def copy_label(key) -> str:
+    """(MECHB94) a per-copy key for a note: "name (group g)", or the plain name."""
+    return f"{key[0]} (group {key[1]})" if isinstance(key, tuple) and len(key) > 1 and key[1] is not None else (
+        key[0] if isinstance(key, tuple) else str(key))
+
+
 def pact_uses_per_kill(reviving: list[Skill], pact: float, stats: dict) -> tuple[float, str]:
     lives = stats.get("_minion_lives") or {}
-    found = {s.name: number(lives.get(s.name)) for s in reviving if number(lives.get(s.name)) > 0}
+    regens = stats.get("_minion_regens") or {}
+    # (MECHB94) each copy by its own Life and regeneration (copy_get): same-named copies (PoB's shared Companion / Spectre
+    # name) no longer all read the first one's
+    found, regen_of = {}, {}
+    for s in reviving:
+        life = number(copy_get(lives, s.name, s.group))
+        if life > 0:
+            key = copy_label((s.name, s.group)) if sum(x.name == s.name for x in reviving) > 1 else s.name
+            found[key] = life
+            regen_of[key] = number(copy_get(regens, s.name, s.group))
     removed = number(stats.get("Life")) * pact / 100
     if not found or removed <= 0:
         return 0.0, ("no minion's Life or your maximum Life was read, so no Kills are counted (0, a note: not a flat "
                      "guess)")
-    regens = stats.get("_minion_regens") or {}
     uses = number(stats.get("Speed"))
     options = []
     for name, life in found.items():
-        back = max(0.0, number(regens.get(name))) / uses if uses > 0 else 0.0  # (Life regained between two uses)
+        back = max(0.0, regen_of[name]) / uses if uses > 0 else 0.0  # (Life regained between two uses)
         net = removed - back
         if life <= removed:  # (MECHB78: at least one use a Kill; the first use meets a full-Life minion)
             per = 1.0
@@ -1355,7 +1387,7 @@ def pact_uses_per_kill(reviving: list[Skill], pact: float, stats: dict) -> tuple
     if per_kill == math.inf:
         return 0.0, (f"it removes {removed:,.0f} Life a use, but your minions regenerate it back between uses "
                      f"({name}: {back:,.0f} a use apart, {life:,.0f} Life), so none is Killed by it (0; MEDIUM)")
-    regen = (f"; it regenerates {back:,.0f} Life between uses ({number(regens.get(name)):,.1f} a second, minion_regen), "
+    regen = (f"; it regenerates {back:,.0f} Life between uses ({regen_of[name]:,.1f} a second, minion_regen), "
              f"without that every {plain:g}" if back > 0 and per_kill != plain else
              f"; regeneration between uses {back:,.0f} Life" if back > 0 else "; no regeneration read")
     return per_kill, (f"it removes {removed:,.0f} Life a use; your most killable Reviving minion ({name}) has "
@@ -1466,9 +1498,13 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     # (MECHB87, MECH124's (1): MINION_CATCH's note) the boss's hits killing them, each skill's minions at its own rate
     boss_rates = stats.get(MINION_BOSS_KILLS_STAT) or {}
     boss_kills, boss_parts = 0.0, []
-    for name in dict.fromkeys(s.name for s in reviving):
-        rate_one, rate_how = (boss_rates.get(name) or (0.0, ""))[:2]
-        limit = sum(number(s.summon.get("limit")) for s in reviving if s.name == name and s.group is not None) or             number(next(s for s in reviving if s.name == name).summon.get("limit"))
+    # (MECHB94) each copy (skill, socket group) at its own rate (copy_get): same-named copies (PoB's shared Companion /
+    # Spectre name) each by their own Life, defences and stance; a copy with no group counts only where its name has none
+    grouped = {s.name for s in reviving if s.group is not None}
+    for name, group in dict.fromkeys((s.name, s.group) for s in reviving
+                                     if s.group is not None or s.name not in grouped):
+        rate_one, rate_how = (copy_get(boss_rates, name, group) or (0.0, ""))[:2]
+        limit = sum(number(s.summon.get("limit")) for s in reviving if s.name == name and s.group == group)             if group is not None else number(next(s for s in reviving if s.name == name).summon.get("limit"))
         if rate_one > 0 and limit > 0:
             boss_kills += rate_one * limit
             boss_parts.append(f"{limit:g} x {rate_how}")
@@ -21739,6 +21775,7 @@ def pact_model(name: str, level: int, minion_lives: dict, own_life: float, main_
     share = PACT_DARK_SHARE if name == "Dark Pact" else level / 100
     if lives:
         who, life = max(lives.items(), key=lambda kv: kv[1])
+        who = copy_label(who)  # (MECHB94: lives may be keyed by (skill, group))
         part, whose = share * life, f"{share:.0%} of {who}'s {life:,.0f} Life (your largest minion's)"
     elif name == "Dark Pact" and own_life > 0:
         part, whose = share * own_life * (1 + PACT_SELF_MORE), f"no minion: {share:.0%} of your {own_life:,.0f} Life, 100% more"
@@ -37705,13 +37742,14 @@ def minion_heal_rates(skills: list[Skill], rows: dict, texts: list[str], flask: 
                       cleric_alive: float = 1.0, mode: str = "") -> dict[str, tuple[float, str]]:
     """(MECHB90, above) {Reviving minion skill: (Life a second the build's heals give one of its minions, how)}, Deathmarch
     aside: `rows` the skills' useRates rows (minionLevel), `flask` the Life flask's recovery a second (use_amount x uses a
-    second), `cleric_alive` the share of the fight the Clerics are alive."""
+    second), `cleric_alive` the share of the fight the Clerics are alive. (MECHB94) Each Cleric copy's row by its own
+    (skill, group) key (copy_get); the heal is the same for every copy of one name (it depends on the name only)."""
     reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
     total = sum(number(s.summon.get("limit")) for s in reviving)
     clerics = [s for s in reviving if CLERIC in s.name]
     count = sum(number(s.summon.get("limit")) for s in clerics)
-    level = max((number((rows.get(s.name) or {}).get("minionLevel")) for s in clerics), default=0.0)
-    speed = max((number((rows.get(s.name) or {}).get("minionCastSpeed")) for s in clerics), default=0.0) or 1.0
+    level = max((number((copy_get(rows, s.name, s.group) or {}).get("minionLevel")) for s in clerics), default=0.0)
+    speed = max((number((copy_get(rows, s.name, s.group) or {}).get("minionCastSpeed")) for s in clerics), default=0.0) or 1.0
     grants = sum(float(m.group(1)) for t in texts for m in [FLASK_TO_MINIONS.match(t or "")] if m) / 100
     allies = max((number(s.level_stats.get(FLASK_TO_ALLIES_STAT)) for s in skills), default=0.0) / 100
     companions = any(FLASK_TO_COMPANIONS.match(t or "") for t in texts)

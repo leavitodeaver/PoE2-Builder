@@ -2103,51 +2103,64 @@ def granted_pact(build: Build) -> bool:
                for e in build.call("sourceLines")["lines"])
 
 
+def copy_row(rows: dict | None, key) -> dict:
+    """(MECHB94) a minion copy's useRates row from Assumptions.minion_rows' table: `key` (skill, group) or a plain name."""
+    return (models.copy_get(rows, *key) if isinstance(key, tuple) else (rows or {}).get(key)) or {}
+
+
 def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = None) -> dict[str, float]:
     """{Reviving minion skill: its minion's maximum Life} when a skill in the build has Minion Pact (models.pact_uses_per_kill;
     PoB calculates a minion's Life only as the main skill, so the bridge's useRates sets each minion group as main).
-    `rows`: Assumptions.minion_rows' cached rows by skill name (MECHB68), read instead of a new useRates."""
+    `rows`: Assumptions.minion_rows' cached rows (MECHB68), read instead of a new useRates. (MECHB94) Keyed (skill,
+    socket group) for each copy: models.copy_get reads it."""
     if not any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found) and not any(
             s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found) and not granted_pact(build):
         # (MECHB41: Eternal March's revives read the Life too; MECHB68: Explosive Demise's 8% of the detonated
         # minion's Life; MECHB82: a granted Dark / Abyssal Pact's casts, models.pact_press_model / pact_model: before,
         # with a Pact alone the minions' Life was never read, so the Pact was never pressed, an UNDERCOUNT)
         return {}
-    wanted = {s.name for s in found if s.summon and s.summon.get("persistent") and not models.number(s.summon.get("duration"))}
+    # (MECHB94, MECHB93's measurement) keyed (skill, socket group) for every copy: same-named copies (PoB's shared
+    # Companion / Spectre name) each with their own Life, read by models.copy_get; a copy of no group by its plain name
+    wanted = list(dict.fromkeys((s.name, s.group) if s.group is not None else s.name for s in found
+                                if s.summon and s.summon.get("persistent") and not models.number(s.summon.get("duration"))))
     if rows is not None:
-        lives = {name: models.number((rows.get(name) or {}).get("minionLife")) for name in wanted}
-        return {name: life for name, life in lives.items() if life > 0}
-    indices, actives, names = [], [], []
-    for group in build.groups():
-        for n, skill in enumerate(group["skills"], 1):
-            if skill["name"] in wanted and skill["name"] not in names:
-                indices.append(group["index"]); actives.append(n); names.append(skill["name"])
+        lives = {key: models.number(copy_row(rows, key).get("minionLife")) for key in wanted}
+        return {key: life for key, life in lives.items() if life > 0}
+    names = {k[0] if isinstance(k, tuple) else k for k in wanted}
+    indices, actives, keys = [], [], []
+    for group_at in build.groups():
+        for n, skill in enumerate(group_at["skills"], 1):
+            key = (skill["name"], group_at["index"])
+            if skill["name"] in names and key not in keys:
+                indices.append(group_at["index"]); actives.append(n); keys.append(key)
     if not indices:
         return {}
     rates = {(r["index"], r.get("active")): r for r in build.call("useRates", indices=indices, actives=actives)["rates"]}
-    lives = {name: models.number((rates.get((i, a)) or {}).get("minionLife")) for i, a, name in zip(indices, actives, names)}
-    return {name: life for name, life in lives.items() if life > 0}
+    lives = {key: models.number((rates.get((i, a)) or {}).get("minionLife")) for i, a, key in zip(indices, actives, keys)}
+    return {key: life for key, life in lives.items() if life > 0}
 
 
 def minion_regens(build: Build, found: list[models.Skill], rows: dict | None, lives: dict[str, float]
                   ) -> dict[str, float]:
     """(MECHB82) {Reviving minion skill: its minion's Life regenerated a second} (models.minion_regen: PoB's, with the
     ally lines PoB misses or misreads) for Minion Pact's uses per Kill; {} without Minion Pact or a minion's Life.
-    `rows`: Assumptions.minion_rows' cached rows by skill name; `lives`: minion_lives'."""
+    `rows`: Assumptions.minion_rows' cached rows; `lives`: minion_lives' (MECHB94: keyed as it is, (skill, group))."""
     if not lives or not (any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found)
                          or granted_pact(build)):  # (turn 2: a granted Pact's casts read it too)
         return {}
-    if rows is None:
+    if rows is None:  # (MECHB94: each copy's own row, (skill, group) keys as minion_lives gives them)
         rows = {}
-        for group in build.groups():
-            for n, skill in enumerate(group["skills"], 1):
-                if skill["name"] in lives and skill["name"] not in rows:
-                    rows[skill["name"]] = next(iter(build.call("useRates", indices=[group["index"]],
-                                                               actives=[n])["rates"]), None) or {}
+        names = {k[0] if isinstance(k, tuple) else k for k in lives}
+        for group_at in build.groups():
+            for n, skill in enumerate(group_at["skills"], 1):
+                key = (skill["name"], group_at["index"])
+                if skill["name"] in names and key not in rows:
+                    rows[key] = next(iter(build.call("useRates", indices=[group_at["index"]],
+                                                     actives=[n])["rates"]), None) or {}
     texts = [e["text"] for e in build.call("sourceLines")["lines"]]
     own = models.number(build.call("stats", fields=["Life"]).get("Life"))
-    return {name: models.minion_regen(models.number((rows.get(name) or {}).get("minionLifeRegen")), life, own, texts)[0]
-            for name, life in lives.items()}
+    return {key: models.minion_regen(models.number(copy_row(rows, key).get("minionLifeRegen")), life, own, texts)[0]
+            for key, life in lives.items()}
 
 
 _BOSS_KILLS: dict[str, tuple[float, str]] = {}  # (MECHB90: boss_kills' answers; a worst-case call takes ~10 ms)
@@ -2171,17 +2184,24 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     (models.minion_boss_kills) from each skill's cached useRates row (Assumptions.minion_rows: minionLife,
     minionLifeRegen, minionDefence, minionMelee / minionRange) and the boss's action time over its unslowed cadence
     (PoB's enemySkillTime: the build's Slows on the boss). {} with no Reviving minion."""
-    wanted = list(dict.fromkeys(s.name for s in found if s.summon and s.summon.get("persistent")
+    # (MECHB94, MECHB93's measurement) each copy (skill, socket group) by its own row: same-named copies (PoB's shared
+    # Companion / Spectre name) each with their own Life, defences, melee / ranged stance and regeneration (before, the
+    # first copy's for all: a56658fa's seven Crag Leapers at 8,552 Life and RANGED for 7,331-46,400, six MELEE)
+    copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
                                 and not models.number(s.summon.get("duration"))
                                 and s.name != models.RAISE_ZOMBIE and s.name not in models.MINION_OWN_COUNT))
+    grouped = {k[0] for k in copies if k[1] is not None}
+    wanted = [k for k in copies if k[1] is not None or k[0] not in grouped]
     if not wanted:
         return {}
+    wanted_names = {k[0] for k in wanted}
     from builder.search import bosses
     name = boss or bosses.DEFAULT
     every = models.number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
     slow = max(1.0, every / bosses.defence_hit_every(name)) if every > 0 else 1.0
     # (the "one target a use" row: the boss's aim split evenly over you and your N Reviving minions, 1 / (N + 1) each)
-    count = sum(models.number(s.summon.get("limit")) for s in found if s.name in wanted and s.group is not None) or         sum(models.number(s.summon.get("limit")) for s in found if s.name in wanted)
+    count = sum(models.number(s.summon.get("limit")) for s in found if s.name in wanted_names and s.group is not None) \
+        or sum(models.number(s.summon.get("limit")) for s in found if s.name in wanted_names)
     split = round(1.0 / (1.0 + max(count, 1.0)), 4)
     # (MECHB88, THE USER's 'aims at you, areas catch') your distance from the boss: PoB's enemyDistance (10 a metre), the
     # conditions resolver's play-style distance; unset: None (you at MINION_STANDOFF from the boss, LOW)
@@ -2191,15 +2211,16 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     heals, lives, regens = minion_heals(build, found, rows, wanted, name, slow, player, split)  # (MECHB90)
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
-                   for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in s for s in wanted) else {}
+                   for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
     out = {}
     # (MECHB89, R80-9) the "at their attack range" row, shown when any of the minions is ranged (non-Melee)
-    ranged = any((rows.get(s) or {}).get("minionRange") and not (rows.get(s) or {}).get("minionMelee") for s in wanted)
-    for skill in wanted:
-        row = rows.get(skill) or {}
+    ranged = any(copy_row(rows, k).get("minionRange") and not copy_row(rows, k).get("minionMelee") for k in wanted)
+    for copy in wanted:
+        skill = copy[0]
+        row = copy_row(rows, copy)
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
-        heal, heal_how = heals.get(skill, (0.0, ""))
-        args = (row.get("minionDefence") or {}, lives[skill], regens[skill] + heal, place, skill, name, slow)
+        heal, heal_how = heals.get(copy, (0.0, ""))
+        args = (row.get("minionDefence") or {}, lives[copy], regens[copy] + heal, place, skill, name, slow)
         rate, how = boss_kills(*args, player=player, split=split)
         if heal > 0:
             how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
@@ -2209,12 +2230,12 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         at = {c: boss_kills(*args, catch=c, player=player, split=split)[0]
               if isinstance(c, str) else boss_kills(*args, catch=c)[0] for c in keys}
         if heals:
-            at[models.MINION_NO_HEAL] = boss_kills(*args[:2], regens[skill], *args[3:], player=player,
+            at[models.MINION_NO_HEAL] = boss_kills(*args[:2], regens[copy], *args[3:], player=player,
                                                                  split=split)[0] if heal > 0 else rate
         for mode, other in cleric_rows.items():
-            at[mode] = boss_kills(*args[:2], regens[skill] + other.get(skill, (0.0, ""))[0], *args[3:], player=player,
+            at[mode] = boss_kills(*args[:2], regens[copy] + other.get(copy, (0.0, ""))[0], *args[3:], player=player,
                                   split=split)[0]
-        out[skill] = (rate, how, at)
+        out[copy] = (rate, how, at)
     return out
 
 
@@ -2226,22 +2247,23 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     Clerics' alive share: their own deaths without the heals (the lower side); Deathmarch's heal comes from the supported
     minions' deaths, the two solved together by halving. `mode`: models.cleric_heal_share's (MECHB92, R83-5's rows)."""
     from builder.search import flasks
-    lives = {s: models.number((rows.get(s) or {}).get("minionLife")) for s in wanted}
+    # (MECHB94) `wanted`: (skill, socket group) copies (minion_boss_kill_rates'), each by its own row
+    lives = {k: models.number(copy_row(rows, k).get("minionLife")) for k in wanted}
     texts = [e["text"] for e in build.call("sourceLines")["lines"]]
     own = models.number(build.call("stats", fields=["Life"]).get("Life"))
-    regens = {s: models.minion_regen(models.number((rows.get(s) or {}).get("minionLifeRegen")), lives[s], own, texts)[0]
-              for s in wanted}
+    regens = {k: models.minion_regen(models.number(copy_row(rows, k).get("minionLifeRegen")), lives[k], own, texts)[0]
+              for k in wanted}
 
-    def deaths(skill: str, heal: float) -> float:
-        row = rows.get(skill) or {}
+    def deaths(copy: tuple, heal: float) -> float:
+        row = copy_row(rows, copy)
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
-        return boss_kills(row.get("minionDefence") or {}, lives[skill], regens[skill] + heal, place, skill,
+        return boss_kills(row.get("minionDefence") or {}, lives[copy], regens[copy] + heal, place, copy[0],
                                         boss, slow, player=player, split=split)[0]
-    reviving = [s for s in found if s.name in wanted]
+    reviving = [s for s in found if (s.name, s.group) in wanted]
     alive = 1.0
-    clerics = next((s for s in wanted if models.CLERIC in s), None)
+    clerics = next((k for k in wanted if models.CLERIC in k[0]), None)
     if clerics is not None:
-        revive = models.revive_seconds([s for s in reviving if s.name == clerics])[0]
+        revive = models.revive_seconds([s for s in reviving if s.name == clerics[0]])[0]
         alive = 1 / (1 + deaths(clerics, 0.0) * revive)
     boon = any(s.name == models.ALCHEMISTS_BOON for s in found)
     if boon:  # (its per-level share, read only when it's in the build)
@@ -2265,10 +2287,15 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
             uses, uses_how = flasks.uses_per_second(info, gain, option.raw, "Life")
             flask = (flasks.use_amount(info, gain, "Life", option.raw) * models.number(uses),
                      f"{models.number(uses):.3f} uses/s: {uses_how}")
-    heals = {s: h for s, h in models.minion_heal_rates(found, rows, texts, flask, alive, mode).items() if s in wanted}
-    share = {s.name: models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}
+    # (models.minion_heal_rates' heal is the same for every copy of one name: given to each copy)
+    by_name = models.minion_heal_rates(found, rows, texts, flask, alive, mode)
+    heals = {k: by_name[k[0]] for k in wanted if k[0] in by_name}
+    # (MECHB94) Deathmarch is a support in ONE group: its share and limits per copy (by name, one copy's support stood
+    # for every same-named copy)
+    share = {(s.name, s.group): models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}
     if any(share.values()):
-        limits = {s: sum(models.number(x.summon.get("limit")) for x in reviving if x.name == s) for s in wanted}
+        limits = {k: sum(models.number(x.summon.get("limit")) for x in reviving if (x.name, x.group) == k)
+                  for k in wanted}
 
         def dying(extra: float) -> float:
             return sum(limits[s] * share[s] * deaths(s, heals.get(s, (0.0, ""))[0] + extra * lives[s])
@@ -9739,7 +9766,8 @@ class Assumptions:
             regen = models.number(build.call("stats", fields=["WardRegenRecovery"]).get("WardRegenRecovery"))
             share = min(1.0, regen / (uses * ward)) if uses * ward > 0 else 1.0
         reviving = [s for s in found if s.summon and s.summon.get("persistent") and not models.number(s.summon.get("duration"))]
-        lives = [(getattr(build, "minion_lives", None) or {}).get(s.name, 0.0) for s in reviving]
+        lives = [models.number(models.copy_get(getattr(build, "minion_lives", None) or {}, s.name, s.group))
+                 for s in reviving]  # (MECHB94: each copy's own Life, (skill, group) keys)
         counts = [models.number(s.summon.get("limit")) or 1.0 for s in reviving]
         known = [(life, n) for life, n in zip(lives, counts) if life > 0]
         life = sum(l * n for l, n in known) / sum(n for _, n in known) if known else 0.0
@@ -11945,11 +11973,12 @@ class Assumptions:
                 reviving = [models.Skill.of(x) for x in skills if (x.get("summon") or {}).get("persistent")
                             and not number((x.get("summon") or {}).get("duration")) and not x.get("disabled")]
                 regens = getattr(self.build, "minion_regens", None) or {}  # (MECHB82: regeneration between casts)
-                minions = [(r.name, number(lives.get(r.name)), number(r.summon.get("limit")),
+                # (MECHB94) each copy's own Life and regeneration ((skill, group) keys, models.copy_get)
+                minions = [(r.name, number(models.copy_get(lives, r.name, r.group)), number(r.summon.get("limit")),
                             models.revive_seconds([r])[0],
                             sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == r.name),
-                            number(regens.get(r.name)))
-                           for r in reviving if number(lives.get(r.name)) > 0]
+                            number(models.copy_get(regens, r.name, r.group)))
+                           for r in reviving if number(models.copy_get(lives, r.name, r.group)) > 0]
                 added, pact_mods, pact_notes = models.pact_press_model(
                     m.group(1), int(level.group(1)) if level else 20, minions, main)
                 self.grant_mods = list(getattr(self, "grant_mods", []) or []) + pact_mods
@@ -16897,8 +16926,9 @@ class Assumptions:
                 note["basis"] += ". Its own damage on the boss, added outside PoB (LOW): " + "; ".join(how)
         return mods, notes
 
-    def minion_rows(self, found: list[models.Skill]) -> dict[str, dict]:
-        """(MECHB68, item 4) {summon skill name: its group's bridge useRates row} for the minion groups the models read:
+    def minion_rows(self, found: list[models.Skill]) -> dict:
+        """(MECHB68, item 4; MECHB94: and {(skill name, socket group): that copy's row} for every copy, read through
+        models.copy_get) {summon skill name: its first group's bridge useRates row} for the minion groups the models read:
         every Command-bearing summon (models.COMMANDS: its commandRecovery) and, with Minion Pact, Eternal March or a
         Skeletal Arsonist, every Reviving summon (minionLife). PoB builds a minion's modifiers only for the main skill,
         so each group is calculated as main once; read again only when the build key changes: the build's source lines
@@ -16917,11 +16947,15 @@ class Assumptions:
         if not names:
             return {}
         groups = build.groups()
-        spots: dict[str, tuple[int, int]] = {}
+        # (MECHB94, MECHB93's measurement) EVERY copy, keyed (skill name, socket group): PoB names every Tamed Companion /
+        # Spectre gem from one shared monster (CalcDefence.lua 205-216), so a name key read the FIRST copy's row for all
+        # (a56658fa: seven "Companion: Crag Leaper" copies at group 8's 8,552 Life and RANGED stance, for 7,331-46,400
+        # and six MELEE ones). The plain name keeps the first copy's row (models.copy_get falls back to it).
+        spots: dict = {}
         for g in groups:
             for n, skill in enumerate(g["skills"], 1):
-                if skill["name"] in names and skill["name"] not in spots:
-                    spots[skill["name"]] = (g["index"], n)
+                if skill["name"] in names and (skill["name"], g["index"]) not in spots:
+                    spots[(skill["name"], g["index"])] = (g["index"], n)
         key = (tuple(sorted(spots.items())),
                tuple((g["index"], g.get("enabled"), tuple((x.get("name"), x.get("level"), x.get("quality"),
                                                           x.get("enabled", True)) for x in g.get("gems") or []))
@@ -16935,7 +16969,9 @@ class Assumptions:
             order = list(spots.items())
             got = build.call("useRates", indices=[i for _, (i, _) in order], actives=[a for _, (_, a) in order])["rates"]
             by = {(r["index"], r.get("active")): r for r in got}
-            rows = {name: by.get(spot) or {} for name, spot in order}
+            rows = {key: by.get(spot) or {} for key, spot in order}
+            for (name, _), spot in order:  # (the first copy under its plain name, for readers that know no group)
+                rows.setdefault(name, by.get(spot) or {})
         self.minion_cache = (key, rows)
         return rows
 
@@ -16954,19 +16990,22 @@ class Assumptions:
         mods: list[dict] = []
         out = []
         for k in found:
-            recovery = number((rows.get(k.name) or {}).get("commandRecovery")) if k.summon else 0.0
+            recovery = number((models.copy_get(rows, k.name, k.group) or {}).get("commandRecovery")) if k.summon else 0.0
             if recovery > 0 and any(m in k.name for m in models.COMMANDS):
                 archon, mine = 1.0, 1.0
                 for m in self.mods or []:
-                    if m.get("skill") == k.name and m.get("name") == "CooldownRecovery" and m.get("type") == "MORE":
+                    if m.get("skill") == k.name and m.get("name") == "CooldownRecovery" and m.get("type") == "MORE"                             and m.get("group") in (None, k.group):  # (MECHB94: another copy's own line isn't this one's)
                         if m.get("tag") == models.UNDEATH_COMMAND_TAG:
                             archon *= 1 + number(m.get("value")) / 100
                         elif m.get("tag") == models.COMMAND_RECOVERY_TAG:
                             mine *= 1 + number(m.get("value")) / 100
                 player = (k.cooldown_recovery or 1.0) / (archon * mine)  # (PoB's own, without these two)
                 if player > 0:
-                    mods.append(models.raw_mod("CooldownRecovery", "MORE", 100.0 * (recovery / player - 1), skill=k.name,
-                                               tag=models.COMMAND_RECOVERY_TAG))
+                    # (MECHB94) a same-named copy in another group (PoB's shared Spectre / Companion name) has its own
+                    # minion's recovery: this line for this copy's group only (models.in_group)
+                    mods += models.in_group([models.raw_mod("CooldownRecovery", "MORE", 100.0 * (recovery / player - 1),
+                                                            skill=k.name, tag=models.COMMAND_RECOVERY_TAG)],
+                                            k.group, models.shared_names(found, k.group, {k.name}))
                 k = dataclasses.replace(k, cooldown_recovery=recovery * archon)
             out.append(k)
         self.command_mods = mods
@@ -17042,9 +17081,11 @@ class Assumptions:
                     or any(x.get("enabled", True) and x["name"] == models.BRUTUS_BRAIN
                            for x in (group or {}).get("gems") or [])):
                 unhittable.add(s.name)
-        others = [(s.name, number(lives.get(s.name))) for s in found
+        # (MECHB94) each copy's own Life ((skill, group) keys, models.copy_get): same-named copies differ
+        others = [(s.name, number(models.copy_get(lives, s.name, s.group))) for s in found
                   if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))
-                  and s.name != models.ARSONIST and number(lives.get(s.name)) > 0 and s.name not in unhittable]
+                  and s.name != models.ARSONIST and number(models.copy_get(lives, s.name, s.group)) > 0
+                  and s.name not in unhittable]
         eligible = [(n, l) for n, l in others if l <= threshold]
         bigger = [(n, l) for n, l in others if l > threshold]
         name, life = max(eligible, key=lambda x: x[1], default=("", 0.0))

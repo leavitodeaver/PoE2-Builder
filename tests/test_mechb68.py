@@ -216,7 +216,8 @@ def test_the_command_recovery_is_the_minion_s_read_once_per_build_key():
     a.mods = [models.raw_mod("CooldownRecovery", "MORE", 84.0, skill=models.ARSONIST, tag=models.UNDEATH_COMMAND_TAG),
               models.raw_mod("CooldownRecovery", "MORE", 50.0, skill=models.ARSONIST, tag=models.COMMAND_RECOVERY_TAG)]
     rows = a.minion_rows(found)
-    assert set(rows) == {models.ARSONIST, "Raise Zombie"} and build.uses == 1
+    assert {k for k in rows if isinstance(k, str)} == {models.ARSONIST, "Raise Zombie"} and build.uses == 1
+    assert {k for k in rows if not isinstance(k, str)} == {(models.ARSONIST, 1), ("Raise Zombie", 2)}  # (MECHB94)
     out = a.command_recovery(found, rows)
     assert out[0].cooldown_recovery == pytest.approx(2.79 * 1.84) and out[1] is zombies
     assert a.command_mods == [models.raw_mod("CooldownRecovery", "MORE", 100 * (2.79 / 1.2 - 1), skill=models.ARSONIST,
