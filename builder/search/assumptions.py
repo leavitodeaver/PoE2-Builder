@@ -14657,9 +14657,30 @@ class Assumptions:
         support = got.get("supportStats") or {}
         at_boss = bool(got.get("byTotem")) or bool(types & conditions_mod.NOVA_ELSEWHERE_TYPES) or any(
             number(support.get(s)) for s in conditions_mod.NOVA_TARGET_STATS)
+        # (MECHB91, AUDIT52 A52-4) the Freeze consumers out of the breakers: each shatters every spear its area reaches
+        shatter, shatter_radius = self.freeze_shatter(group["index"], main.name)
+        breaks = max(breaks - shatter, 0.0)
         return models.grim_pillars_model(main, main.stat_set, sets, number(stats.get("Speed")), name, slow, player,
                                          bosses.hit_radius(stats)[0], number(stats.get("AreaOfEffectMod")) or 1.0,
-                                         breaks, breaks_how, limit or 20.0, seconds or 10.0, made, forbidden, at_boss)
+                                         breaks, breaks_how, limit or 20.0, seconds or 10.0, made, forbidden, at_boss,
+                                         shatter, shatter_radius, bool(got.get("byTotem")))
+
+    def freeze_shatter(self, main_index: int, main_skill: str) -> tuple[float, float | None]:
+        """(MECHB91, AUDIT52 A52-4) (the build's Freeze consumer uses a second, as locus_breaks counts them; the smallest
+        area radius in metres among their groups (PoB's AreaOfEffectRadius, useRates), None where none is read)."""
+        consumers = conditions_mod.side_consumes(self.build, main_skill).get("Freeze") or (0.0, "", "")
+        rate = number(consumers[0])
+        if rate <= 0:
+            return 0.0, None
+        named = set(re.findall(r"(?:^|; )([^;(:]+?)(?::[^;(]*)? \(", consumers[1]))
+        groups = [g for g in (self.build.call("groups").get("groups") or [])
+                  if g["index"] != main_index and g.get("enabled") is not False
+                  and any(x.get("enabled", True) and x["name"] in named for x in g.get("gems") or [])]
+        if not groups:
+            return rate, None
+        rows = self.build.call("useRates", indices=[g["index"] for g in groups])["rates"]
+        radii = [number(r.get("AreaOfEffectRadius")) / 10 for r in rows if number(r.get("AreaOfEffectRadius")) > 0]
+        return rate, (min(radii) if radii and len(radii) == len(groups) else None)
 
     def boss_hit_rate(self) -> tuple[float, str]:
         """(the boss's damaging uses a second, how) for a skill the boss's hits break (GEM20: Frozen Locus, Shield Wall):

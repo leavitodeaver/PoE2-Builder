@@ -59,3 +59,45 @@ def test_melee_minions_round_the_boss_die_more_and_the_rows_show():
     assert head[0] > old[0] and "placed by their origin" in head[1] and "every area at you" in old[1]
     for key in models.MINION_AREA_ROWS:
         assert key in models.MINION_CATCH_WORDS
+
+
+# Grim Pillars (MECHB91: AUDIT52 A52-4 / A52-5, RESEARCH82 R82-3 / R82-4)
+GP = models.Skill("Grim Pillars", 1, spell=True)
+SETS = [{"label": "Pillars", "AverageDamage": 100.0, "Speed": 1.0}, {"label": "Explosion", "AverageDamage": 200.0,
+                                                                      "Speed": 1.0}]
+
+
+def _value(notes):
+    return float(notes[0]["value"][1:])
+
+
+def test_one_eruption_hit_a_cast_is_the_headline_and_every_one_a_row():
+    _, notes = models.grim_pillars_model(GP, "Pillars", SETS, 1.0, ASH, 1.0, 1.0, 0.5, 1.0, 0.0, "none", 20.0, 10.0)
+    assert 0 < _value(notes) <= 1.0 and "every eruption that reaches it counted" in notes[0]["basis"]
+
+
+def test_the_boss_walking_breaks_spears_and_explodes_them_on_it():
+    walk, how = models.pillar_walk_breaks(ASH, 3.0, 4.0, 0.5)
+    moves = bosses.relocations({"_boss": ASH}, "headline", gain=True)[0]
+    assert 0 < walk <= moves and "moves a minute" in how
+    base = models.pillar_explosions(8.0, 10.0, 20.0, 0.1, 0.4, 0.0, 0.5)[0]
+    assert models.pillar_explosions(8.0, 10.0, 20.0, 0.1, 0.4, 0.0, 0.5, walk=0.1)[0] > base
+    _, notes = models.grim_pillars_model(GP, "Explosion", SETS, 1.0, ASH, 1.0, 3.0, 0.5, 1.0, 0.0, "none", 20.0, 10.0)
+    assert "the boss walking through the field" in notes[0]["basis"] and "without the boss's walking" in notes[0]["basis"]
+
+
+def test_a_freeze_consumer_shatters_every_spear_its_area_reaches_with_the_one_a_use_row():
+    one = models.grim_pillars_model(GP, "Explosion", SETS, 1.0, ASH, 1.0, 3.0, 0.5, 1.0, 0.0, "none", 20.0, 10.0,
+                                    shatter=0.5)[1]
+    area = models.grim_pillars_model(GP, "Explosion", SETS, 1.0, ASH, 1.0, 3.0, 0.5, 1.0, 0.0, "none", 20.0, 10.0,
+                                     shatter=0.5, shatter_radius=3.0)[1]
+    assert _value(area) > _value(one) and "shatter every spear within" in area[0]["basis"]
+    assert "break one spear a use x" in area[0]["basis"] and "no area read" in one[0]["basis"]
+
+
+def test_a_totems_spears_show_the_not_self_row():
+    _, notes = models.grim_pillars_model(GP, "Explosion", SETS, 1.0, ASH, 1.0, 3.0, 0.5, 1.0, 2.0, "x", 20.0, 10.0,
+                                         at_boss=True, totem=True)
+    assert "not 'self', R82-3" in notes[0]["basis"]
+    _, mine = models.grim_pillars_model(GP, "Explosion", SETS, 1.0, ASH, 1.0, 3.0, 0.5, 1.0, 2.0, "x", 20.0, 10.0)
+    assert "R82-3" not in mine[0]["basis"]
