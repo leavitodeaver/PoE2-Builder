@@ -78,11 +78,11 @@ def test_a_side_carrier_reads_its_own_hold_and_the_main_its_own():
     assert models.burgeon_groups([main, storm]) == {2}
 
 
-def test_a_name_held_in_two_groups_one_without_burgeon_isnt_counted():
+def test_a_name_held_in_two_groups_one_without_burgeon_counts_on_that_group_only():
     main = Skill("Bonestorm", 1, spell=True)
     storm = Skill("Bonestorm", 2, spell=True, support_stats=SUP)
-    mods, notes = models.burgeon_model([main, storm], main, stats={"Speed": 2.0}, groups={2: {"index": 2, "speed": 14.0}})
-    assert not mods and "both copies" in notes[0]["basis"]
+    mods, notes = models.burgeon_model([main, storm], main, stats={"Speed": 2.0}, groups={2: {"index": 2, "speed": 1.0}})
+    assert mods and all(m["skill"] == "Bonestorm" and m["group"] == 2 for m in mods)  # (GEM59: was not counted)
 
 
 def test_no_main_skill_no_lines():

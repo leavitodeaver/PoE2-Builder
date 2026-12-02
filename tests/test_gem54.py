@@ -60,13 +60,13 @@ def test_tricksters_shard_on_a_side_spell_counts_at_its_own_rate():
     assert 2 in models.gem_stat_side_groups([comet, spark], comet)
 
 
-def test_tricksters_shard_side_copy_is_not_counted_when_another_copy_lacks_it():
+def test_tricksters_shard_side_copy_counts_on_its_own_group_only():  # (GEM59: was "not counted when another lacks it")
     main = Skill("Coiling Bolts", 1, spell=True)
     side_copy = Skill("Coiling Bolts", 2, spell=True, support_stats={models.TRICKSTER_STAT: -50})
-    rows = {2: {"index": 2, "name": "Coiling Bolts", "speed": 2.0, "_press": None}}
+    rows = {2: {"index": 2, "name": "Coiling Bolts", "speed": 2.0, "_press": 0.5}}
     mods, notes = models.gem_stat_model([main, side_copy], stats={"Speed": 1.0}, main=main, groups=rows)
-    assert not [m for m in mods if m.get("name") == "DPS"]
-    assert any("in one group and not in another" in n.get("basis", "") for n in notes)
+    assert [(m["value"], m["skill"], m.get("group")) for m in mods if m.get("name") == "DPS"] == [
+        (pytest.approx(50), "Coiling Bolts", 2)]
 
 
 # (A48-13) Bhatair's Vengeance on a side skill: its share of the boss's one Freeze bar

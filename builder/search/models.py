@@ -182,6 +182,16 @@ def shared_names(skills: list["Skill"], group: int | None, names: set[str]) -> s
     return {s.name for s in skills if s.name in names and s.group is not None and s.group != group}
 
 
+def copy_only(mods: list[dict], skills: list["Skill"], own: "Skill | None", has: Callable[["Skill"], bool]) -> list[dict]:
+    """(GEM59, AUDIT50 A50-35) `mods` a model made for the skill copy `own` (a support's effect), for its socket group only
+    (in_group) when another group's copy of the same name lacks what makes it (`has`): PoB's SkillName tag reached that
+    copy too. Where every copy has it the line stays on the name, as before (these models rate one copy a name)."""
+    if own is None or own.group is None or all(
+            has(s) for s in skills if s.name == own.name and s.group is not None and s.group != own.group):
+        return mods
+    return in_group(mods, own.group, {own.name})
+
+
 def _derivative(f: Callable[[dict], float], x0: dict, key: str) -> float:
     up, down = dict(x0), dict(x0)
     up[key] += 1.0
@@ -5250,10 +5260,20 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
             if (skill.name in done) if support else (skill.name not in names):
                 continue
             name = skill.name
+            # (GEM59, AUDIT50 A50-35) a support's line for a skill held in two socket groups goes to that copy's group only
+            # (in_group's reason: the name tag reached a copy without the support), and each copy gets its own; where
+            # every copy has the same values the line stays on the name, counted once, as before
+            at = None
             values = {stat: number(v) for stat, v in (skill.support_stats if support else skill.level_stats).items()
                       if entry.pattern is not None and entry.pattern.search(stat) and number(v)}
             if support and not values:  # (none of the entry's supports is on this skill)
                 continue
+            if support and skill.group is not None and entry.pattern is not None and any(
+                    {stat: number(v) for stat, v in c.support_stats.items() if entry.pattern.search(stat) and number(v)}
+                    != values for c in skills if c.name == name and c.group not in (None, skill.group)):
+                at = skill.group
+                if (name, at) in done:
+                    continue
             set_why, on_sets = "", None
             if entry.raw.get("stat_sets") is not None:  # (acts on some of the skill's stat sets only: stat_set_counts)
                 counted, set_why = stat_set_counts(skill, entry.raw["stat_sets"])
@@ -5267,30 +5287,33 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                 if not counted:
                     notes.append({"label": entry.title, "value": "not counted", "basis": f"{name}: {set_why}",
                                   "confidence": entry.confidence, "entry": entry.id})
-                    done.add(name)
+                    done.add(name if at is None else (name, at))
                     continue
             if entry.raw.get("sum") and values:
                 values = {" + ".join(sorted(values)): sum(values.values())}
-            targets = [name]
+            targets, target_group = [name], {}
             if entry.raw.get("to") == "main" and main is not None:  # (a buff on the main skill: Emergency Reload's bolts)
                 targets = [main.name]
+                if main.name != name and shared_names(skills, main.group, {main.name}):
+                    target_group = {main.name: main.group}
             if entry.raw.get("to") == "triggered":  # (the skills the supported skill triggers: its group's triggered ones)
                 targets = [s.name for s in skills if s is not skill and s.group is not None and s.group == skill.group
                            and s.triggered]
                 if not targets:
                     continue
+                target_group = {t: skill.group for t in shared_names(skills, skill.group, set(targets))}  # (GEM59)
             play, uptime = str(entry.raw.get("play") or ""), None
             if entry.raw.get("uptime") in UPTIMES:  # derived from the mechanic and the build's own numbers
                 factor, why, play = UPTIMES[entry.raw["uptime"]](skill, stats or {})
                 why = f"; uptime {factor:.0%}: {why}"
                 # (worked out again by the bridge on every calculation, so an item or passive that changes it shows)
-                uptime = "Uptime" + re.sub(r"\W", "", name)
+                uptime = "Uptime" + re.sub(r"\W", "", name) + ("" if at is None else f"G{at}")
                 fn, args = UPTIME_INPUTS[entry.raw["uptime"]](skill, stats or {})  # (MECHC36: the buff-expiry factor)
                 if values:
                     mods.append(derived(uptime, fn, factor * UNIT, **args))
             elif entry.raw.get("share") in SHARES:  # a share of the skill's uses, from the build's own output (SHARES)
                 prev = sum(m.get("scale", 0.0) for m in previous or () if m.get("entry") == entry.id
-                           and m.get("skill") == name)  # (its own line, in the stats it reads)
+                           and m.get("skill") == name and m.get("group") == at)  # (its own line, in the stats it reads)
                 read = {**(stats or {}), "_groups": groups} if groups and entry.raw["share"] in GROUP_SHARES else stats
                 if entry.raw["share"] in SKILLS_SHARES:  # (reads the build's other skills: its minions, what kills them)
                     read = {**(read or {}), "_skills": skills}
@@ -5318,6 +5341,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                         when = [{"var": m.group(2)}] if m and m.group(1) == "if" else None
                         mods.append(line(m.group(3) if when else text, value / UNIT, when=when, per=uptime,
                                          skill=name if own else None, sets=on_sets if own else None))
+                        if at is not None and own:
+                            mods[-1]["group"] = at
                 if value * factor == 0:
                     if why:  # an uptime of 0 from the build's own numbers: the guide says why
                         shared_ = entry.raw.get("share") in SHARES
@@ -5333,6 +5358,9 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                         mods.append(line(m.group(3) if when else text, value * factor, when=when,
                                          skill=target if own else None,
                                          sets=on_sets if own and target == name else None))
+                        to_group = at if target == name else target_group.get(target)
+                        if own and to_group is not None:
+                            mods[-1]["group"] = to_group
                         if entry.raw.get("share") in SHARES:  # (found again in `previous` next time)
                             mods[-1]["entry"] = entry.id
                 notes.append({
@@ -5345,7 +5373,7 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                              + ("" if own else " for the whole build") + why + (f". {entry.notes.strip()}" if entry.notes else ""),
                     "confidence": entry.confidence, "entry": entry.id, **({"play": play} if play else {})})
             if support:
-                done.add(name)
+                done.add(name if at is None else (name, at))
             else:
                 names = [n for n in names if n != name]  # one copy of each skill (a buff applies once)
     loss_mods, loss_notes = gem_stat_life_loss(skills, stats or {}, main, groups or {}, forbidden)
@@ -7000,12 +7028,6 @@ def burgeon_model(skills: list[Skill], main: Skill | None, forbidden: set[str] =
             continue
         done.add(s.name)
         is_main = s.group == main.group and s.name == main.name
-        if any(c.name == s.name and c.group is not None and number(c.support_stats.get(BURGEON_STAT)) <= 0
-               for c in skills):
-            notes.append({"label": BURGEON_LABEL, "value": 0, "confidence": "theory", "entry": BURGEON_ENTRY,
-                          "basis": (f"{s.name} has Burgeon in one group and not in another: a line on {s.name} would "
-                                    "credit both copies, so it isn't counted (an undercount, said)")})
-            continue
         if s.triggered:
             continue  # (Burgeon supports skills you use yourself: a triggered use isn't one)
         per, cap = number(s.support_stats.get(BURGEON_STAT)), number(s.support_stats.get(BURGEON_CAP_STAT))
@@ -7075,7 +7097,8 @@ def burgeon_model(skills: list[Skill], main: Skill | None, forbidden: set[str] =
                      + ("" if release else f"; channelling {full:g} s or more between moves gets close to {cap:g}%")
                      + ". Rolling more often (for a roll-fed line) shortens it.")})
         if more > 0:
-            mods.append(raw_mod("Damage", "MORE", more, s.name))
+            mods += copy_only([raw_mod("Damage", "MORE", more, s.name)], skills, s,
+                              lambda c: number(c.support_stats.get(BURGEON_STAT)) > 0)  # (GEM59: not the other copies)
     return mods, notes
 
 
@@ -7200,7 +7223,8 @@ def salvo_model(skills: list[Skill], stats: dict, main: Skill | None, config: di
                      "Pierce, Chain, Fork and Return not counted",
             "play": (f"Salvo fires {main.name} in random directions: fight close. Without Salvo's directions (PoB, aimed):"
                      f" x1.000; at {metres:g} m: x{factor:.3f}; at {MELEE_DISTANCE:g} m: x{near:.3f}.")}
-    return [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)], notes + [note]
+    return copy_only([with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)], skills, own,
+                     lambda c: number(c.support_stats.get(SALVO_PROJECTILE_STAT)) > 0), notes + [note]
 
 
 # Nova Projectiles I / II (GEM29, 20 Nov 2026; an OVERCOUNT): "Supported Skills fire [Projectile|Projectiles] in a circle"
@@ -8023,6 +8047,9 @@ def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list
     from builder.search.usage import BASE_RUN
 
     groups = groups or {}
+    def has_volt(c: Skill) -> bool:
+        return number(c.support_stats.get(VOLT_PER_METRE_STAT)) > 0
+
     carriers = [s for s in skills if number(s.support_stats.get(VOLT_PER_METRE_STAT)) > 0 and s.group is not None]
     if not carriers:
         return [], []
@@ -8047,12 +8074,6 @@ def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list
             continue
         done.add(s.name)
         is_main = s.group == main.group and s.name == main.name
-        if any(c.name == s.name and c.group is not None and number(c.support_stats.get(VOLT_PER_METRE_STAT)) <= 0
-               for c in skills):
-            notes.append({"label": VOLT_LABEL, "value": 0, "confidence": "theory", "entry": VOLT_ENTRY,
-                          "basis": (f"{s.name} has Volt in one group and not in another: a line on {s.name} would credit "
-                                    "both copies, so it isn't counted (an undercount, said)")})
-            continue
         sup = s.support_stats
         per_metre, most, gain = (number(sup.get(k)) for k in (VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT))
         if gain <= 0:
@@ -8101,10 +8122,10 @@ def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list
                         if extra > 0 else "")
                      + f"; a full {most:g} Charge each use: {full:g}%.")})
         if pct > 0:
-            mods.append(raw_mod("DamageGainAsLightning", "BASE", pct, s.name))
+            mods += copy_only([raw_mod("DamageGainAsLightning", "BASE", pct, s.name)], skills, s, has_volt)  # (GEM59)
         if extra > 0:
             kept = 1 - extra * t
-            mods.append(with_hit_cut(raw_mod("DPS", "MORE", 100 * (kept - 1), s.name), kept))
+            mods += copy_only([with_hit_cut(raw_mod("DPS", "MORE", 100 * (kept - 1), s.name), kept)], skills, s, has_volt)
     return mods, notes
 
 
@@ -8242,9 +8263,11 @@ def retreat_model(skills: list[Skill], stats: dict, main: Skill | None, groups: 
                      + (f" at x{1 - quickest[1] / window:.3f} of {main.name}'s time" if is_main and quickest else "")
                      + ".")})
         if more * got > 0:
-            mods.append(line("1% more Projectile Damage", more * got, skill=s.name))
+            mods += copy_only([line("1% more Projectile Damage", more * got, skill=s.name)], skills, s,
+                              lambda c: _retreat(c)[0] > 0)  # (GEM59)
         if pressed:
-            mods.append(with_hit_cut(raw_mod("DPS", "MORE", 100 * (pressed[1] - 1), s.name), pressed[1]))
+            mods += copy_only([with_hit_cut(raw_mod("DPS", "MORE", 100 * (pressed[1] - 1), s.name), pressed[1])], skills, s,
+                              lambda c: _retreat(c)[0] > 0)
     return mods, notes
 
 
@@ -8300,7 +8323,8 @@ def ratha_model(skills: list[Skill], stats: dict, main: Skill | None, texts: lis
                      "(4 always fit)",
             "play": (f"{main.name} can't reload: Dodge roll as soon as the bolts run out. PoB (normal reloads): "
                      f"x1.000; rolling to reload: x{factor:.3f}.")}
-    return [with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)], notes + [note]
+    return copy_only([with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)], skills, main,
+                     lambda c: RATHA_DODGE_STAT in c.support_stats), notes + [note]
 
 # Bhatair's Vengeance's Cold infusion on Freeze (GEM11; PATCH_CHECK H1-10 row 11, an UNDERCOUNT). Bhatair's Vengeance
 # (sup_int.lua SupportBhatairsVengeancePlayer; gem_stat_descriptions.csd): "When you [Freeze] a target with Supported
@@ -8498,7 +8522,8 @@ def trickster_model(skills: list[Skill], stats: dict, main: Skill | None,
                      f"once and all cast it. Slower: x1.000; at that rate: x{1 + (1 + less / 100):.3f}.")}
     if factor <= 1:
         return mods, notes + [note]
-    return mods + [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), 2.0)], notes + [note]  # (cast twice)
+    return mods + copy_only([with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), 2.0)], skills, own,
+                            lambda s: TRICKSTER_STAT in s.support_stats), notes + [note]  # (cast twice)
 
 
 def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
@@ -8516,14 +8541,9 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
         if main is not None and s.name == main.name and all(
                 c.support_stats.get(TRICKSTER_STAT) is not None for c in skills if c.name == s.name):
             continue  # (the main copy's own line covers the name: trickster_model)
+        if (s.name, s.group) == (main.name, main.group):
+            continue  # (trickster_model's, for its own group: GEM59)
         done.add(s.name)
-        copies = [c for c in skills if c.name == s.name and c.group is not None]
-        if any(c.support_stats.get(TRICKSTER_STAT) is None for c in copies):
-            notes.append({"label": label, "value": 0, "confidence": "theory", "entry": TRICKSTER_ENTRY,
-                          "basis": (f"{s.name} has Trickster's Shard in one group and not in another: a line on "
-                                    f"{s.name} would credit both copies, so its mimics aren't counted (an undercount, "
-                                    "said)")})
-            continue
         if s.group not in groups:
             notes.append({"label": label, "value": 0, "confidence": "theory", "entry": TRICKSTER_ENTRY,
                           "basis": f"{s.name} has Trickster's Shard on a side group whose use rate wasn't read: its "
@@ -8548,7 +8568,8 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
             "play": (f"Cast {s.name} at least {need:.2f} times a second so {TRICKSTER_LIMIT} Fractured Mimics stand at "
                      f"once. Slower: x1.000; at that rate: x{1 + (1 + less / 100):.3f} on {s.name}.")})
         if reached:
-            mods.append(with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), s.name), 2.0))
+            mods += copy_only([with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), s.name), 2.0)], skills, s,
+                              lambda c: c.support_stats.get(TRICKSTER_STAT) is not None)  # (GEM59: not the other copies)
     return mods, notes
 
 
@@ -8673,12 +8694,6 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
         if c.name in done:
             continue
         done.add(c.name)
-        copies = [k for k in skills if k.name == c.name and k.group is not None]
-        if any(not number(k.support_stats.get(RISING_TEMPEST_STAT)) for k in copies):
-            notes.append({"label": label, "value": 0, "confidence": "theory", "entry": RISING_TEMPEST_ENTRY,
-                          "basis": f"{c.name} has Rising Tempest in one group and not in another: a line on {c.name} "
-                                   "would credit both copies, so it isn't counted (an undercount, said)"})
-            continue
         per = number(c.support_stats.get(RISING_TEMPEST_STAT))
         own = skill_elements(c.name)
         present, parts, old_present = {}, [], {}
@@ -8715,7 +8730,8 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
                      f"{per * sum(v for e, v in present.items() if e in own):.3g}%; with the build's: {more:.3g}% more "
                      f"Elemental Damage on {c.name} (the other types only: {lower:.3g}%).")})
         if more > 0:
-            mods.append(raw_mod("ElementalDamage", "MORE", more, c.name, tag=RISING_TEMPEST_ENTRY))
+            mods += copy_only([raw_mod("ElementalDamage", "MORE", more, c.name, tag=RISING_TEMPEST_ENTRY)], skills, c,
+                              lambda k: number(k.support_stats.get(RISING_TEMPEST_STAT)) > 0)  # (GEM59)
     return mods, notes
 
 
