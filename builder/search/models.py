@@ -36499,6 +36499,8 @@ MINION_NO_HEAL = "noheal"  # the row key: none of the build's heals (MECHB90: th
 MINION_CATCH_RANGE = "range"  # the row key: a ranged minion at its attack range round the boss (R80-9's other reading)
 MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0: "every use",
                       MINION_NO_HEAL: "without the heals (Clerics, flasks, Deathmarch; their own regeneration only)",
+                      "clericstack": "two Skeletal Clerics' Heals on one minion add up (R83-5's upper row)",
+                      "clericone": "each Skeletal Cleric heals one minion at a time (R83-5's lower row)",
                       "pack_r82": "ranged minions in R82-1's 3 m disc 2 m from you toward the boss",
                       "pack3": "ranged minions all on you (a 3 m disc round you)",
                       MINION_CATCH_RANGE: "ranged minions at their attack range round the boss (not with you)"}
@@ -36617,12 +36619,21 @@ def _minion_hit_taken(defence: dict, kind: str, size: float) -> float:
 #   rate_per_minute by the Cleric's level (136,534 at 79 = 2,276 Life a second; poe2db shows 12.93 at level 1 = 776 / 60).
 #   PoB never applies it (checked: the stat appears in vendor src in Data/Skills/minion.lua and its description alone).
 #   Each Cleric casts it over and over but for its Revive's 1.2 s per 5 s (while it has fallen Skeletons to raise), so it
-#   keeps (4 s / 1 s) x that share of minions healed; a Cleric doesn't heal itself; the same Buff from two Clerics doesn't
-#   add up (UNVERIFIED: the lower reading), so at most every minion is healed all the time. Its targets are taken as
-#   spread evenly over the Reviving minions (the AI's choice is UNVERIFIED; picking the hurt ones would heal more: the
-#   lower side); x the share of the fight the Clerics themselves are alive (their own deaths without any heal: the lower
-#   side). The Cleric's cast speed and the receiver's increased Life Regeneration aren't read (the lower side).
-#   MEDIUM-LOW; a row without any of these heals.
+#   keeps (4 s / its cast time) x that share of minions healed: up to 4 at once at the base 1 s (MECHB92, RESEARCH83
+#   R83-5, research/skeletal-cleric-heal-r83.md: no cooldown (GrantedEffectsPerLevel Cooldown 0, StoredUses 0), so it can
+#   heal back to back, HIGH as data; how often the AI chooses to is LOW). Its cast time is read at the Cleric's own cast
+#   speed (useRates' minionCastSpeed: PoB's minion modDB, your "Minions have N% increased (Attack and) Cast Speed" lines
+#   included). The Buff's 4 s isn't changed by any build line (checked: every Stats id holding minion / ally / allies /
+#   cleric with duration in game 26650308 is a summon's own duration, a flask's or Rallying Cry's, none a minion skill's
+#   effect duration; poe2db's Heal shows a fixed 4000 ms). A Cleric heals OTHER minions (the gem text, HIGH). The same
+#   Buff from two Clerics on one minion counts ONCE (R83-5: one buff id, BuffDefinitions 2271 skeleton_cleric_heal, merge
+#   mode 3, the game's one-instance mode; MEDIUM-LOW), so at most every minion is healed all the time; rows: the two
+#   stack on one (no cap, the upper side) and one minion a Cleric at a time (the lower side, MECHB90's first reading).
+#   Its targets are taken as spread evenly over the Reviving minions (R83-5: the AI is server-side; the lean is the most
+#   damaged nearby, LOW, which would heal more: the lower side kept as the headline); x the share of the fight the
+#   Clerics themselves are alive (their own deaths without any heal: the lower side). The receiver's increased Life
+#   Regeneration isn't read (the lower side). The level is the Cleric's ACTOR level (the stat set's 40 rows run at actor
+#   levels 1, 3 ... 79; R83-5's "~500 Life/s at 21" is row 21 = actor level 41). MEDIUM-LOW; a row without any heals.
 # - "Allies in your Presence Regenerate N% of their / your Maximum Life" (minion_regen: PoB misses or misreads them).
 # - Life flasks: "Grants N% of Life Recovery to Minions" (local_flask_minion_heal_%), "Life Recovery from your Flasks also
 #   applies to your Companions" (Nurturing Guardian: the Companions only) and Alchemist's Boon (recovery_from_flasks_
@@ -36641,6 +36652,7 @@ CLERIC_HEAL = (776, 1410, 2109, 2884, 3695, 4599, 5547, 6591, 7717, 8925, 10184,
                22439, 24779, 27243, 29927, 32745, 35801, 39046, 42572, 46315, 50317, 54638, 59219, 64126, 69402, 75060,
                81057, 87502, 94367, 101706, 109584, 118001, 126925, 136534)  # (Life a minute at levels 1, 3, 5 ... 79)
 CLERIC_HEAL_CAST, CLERIC_HEAL_SECONDS = 1.0, 4.0
+CLERIC_STACK, CLERIC_ONE = "clericstack", "clericone"  # (MECHB92, R83-5) the rows' keys: two Heals add up / one a Cleric
 DEATHMARCH_STAT = "minion_on_death_heal_nearby_minions_for_%_of_life_and_remove_ailments"
 FLASK_TO_MINIONS = re.compile(r"(?i)^\s*Grants ([\d.]+)% of Life Recovery to Minions")
 FLASK_TO_COMPANIONS = re.compile(r"(?i)^\s*Life Recovery from your Flasks also applies to your Companions")
@@ -36655,17 +36667,22 @@ def cleric_heal(level: float) -> float:
     return (CLERIC_HEAL[low] + (at - low) * (CLERIC_HEAL[low + 1] - CLERIC_HEAL[low])) / 60
 
 
-def cleric_heal_share(clerics: float, others: float, revives: bool, alive: float = 1.0) -> float:
-    """(MECHB90) The share of the time one of `others` minions is under a Cleric's Heal: `clerics` of them, `alive` the
-    share of the fight they're alive, `revives` whether they also Revive."""
+def cleric_heal_share(clerics: float, others: float, revives: bool, alive: float = 1.0, speed: float = 1.0,
+                      mode: str = "") -> float:
+    """(MECHB90, MECHB92) The share of the time one of `others` minions is under a Cleric's Heal: `clerics` of them,
+    `alive` the share of the fight they're alive, `revives` whether they also Revive, `speed` their cast speed
+    multiplier; `mode` CLERIC_STACK (two Heals on one minion add up: no cap) or CLERIC_ONE (one minion a Cleric at a
+    time), else the headline (up to 4 s / cast time a Cleric, one Heal a minion at most)."""
     if clerics <= 0 or others <= 0:
         return 0.0
     free = 1 - (CLERIC_REVIVE[1] / max(CLERIC_REVIVE) if revives else 0.0)
-    return min(1.0, clerics * alive * free * CLERIC_HEAL_SECONDS / CLERIC_HEAL_CAST / others)
+    cover = 1.0 if mode == CLERIC_ONE else CLERIC_HEAL_SECONDS / CLERIC_HEAL_CAST * max(number(speed) or 1.0, 0.0)
+    share = clerics * alive * free * cover / others
+    return share if mode == CLERIC_STACK else min(1.0, share)
 
 
 def minion_heal_rates(skills: list[Skill], rows: dict, texts: list[str], flask: tuple[float, str] = (0.0, ""),
-                      cleric_alive: float = 1.0) -> dict[str, tuple[float, str]]:
+                      cleric_alive: float = 1.0, mode: str = "") -> dict[str, tuple[float, str]]:
     """(MECHB90, above) {Reviving minion skill: (Life a second the build's heals give one of its minions, how)}, Deathmarch
     aside: `rows` the skills' useRates rows (minionLevel), `flask` the Life flask's recovery a second (use_amount x uses a
     second), `cleric_alive` the share of the fight the Clerics are alive."""
@@ -36674,18 +36691,24 @@ def minion_heal_rates(skills: list[Skill], rows: dict, texts: list[str], flask: 
     clerics = [s for s in reviving if CLERIC in s.name]
     count = sum(number(s.summon.get("limit")) for s in clerics)
     level = max((number((rows.get(s.name) or {}).get("minionLevel")) for s in clerics), default=0.0)
+    speed = max((number((rows.get(s.name) or {}).get("minionCastSpeed")) for s in clerics), default=0.0) or 1.0
     grants = sum(float(m.group(1)) for t in texts for m in [FLASK_TO_MINIONS.match(t or "")] if m) / 100
     allies = max((number(s.level_stats.get(FLASK_TO_ALLIES_STAT)) for s in skills), default=0.0) / 100
     companions = any(FLASK_TO_COMPANIONS.match(t or "") for t in texts)
     out = {}
     for s in reviving:
         heal, parts = 0.0, []
-        share = cleric_heal_share(count - (1 if s in clerics else 0), total - 1, cleric_revives(skills) > 0, cleric_alive)
+        share = cleric_heal_share(count - (1 if s in clerics else 0), total - 1, cleric_revives(skills) > 0, cleric_alive,
+                                  speed, mode)
         if level > 0 and share > 0:
             each = cleric_heal(level)
             heal += share * each
             parts.append(f"{count:g} Skeletal Clerics' Heal {each:,.0f}/s at level {level:g} x {share:.0%} of the time on "
-                         f"it (the Clerics {cleric_alive:.0%} alive)")
+                         f"it (the Clerics {cleric_alive:.0%} alive, {CLERIC_HEAL_SECONDS:g} s each at a "
+                         f"{CLERIC_HEAL_CAST / speed:.2f} s cast"
+                         + ("; two Heals on one minion add up" if mode == CLERIC_STACK else
+                            "; one minion a Cleric at a time" if mode == CLERIC_ONE else
+                            "; one Heal a minion at most, R83-5") + ")")
         part = grants + allies + (1.0 if companions and "Companion" in s.name else 0.0)
         if part > 0 and flask[0] > 0:
             heal += part * flask[0]

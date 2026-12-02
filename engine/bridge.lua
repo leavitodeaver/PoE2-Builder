@@ -6665,6 +6665,9 @@ function bridge.useRates(args)
 			if env.minion and type(env.minion.output.Life) == "number" then
 				entry.minionLife = jsonNumber(env.minion.output.Life)
 				entry.minionLevel = jsonNumber(env.minion.level)  -- (MECHB90: the Skeletal Clerics' Heal, models.cleric_heal)
+				-- (MECHB92, R83-5) the minion's cast speed multiplier (its own and your minion modifiers): how often a
+				-- Skeletal Cleric recasts its Heal (models.cleric_heal_share)
+				entry.minionCastSpeed = jsonNumber(calcLib.mod(env.minion.modDB, { flags = ModFlag.Cast }, "Speed"))
 				-- (MECHB82) and its Life regenerated a second (CalcDefence's LifeRegenRecovery on the minion actor), for
 				-- Minion Pact's uses per Kill (models.minion_regen / pact_uses_per_kill)
 				if type(env.minion.output.LifeRegenRecovery) == "number" then

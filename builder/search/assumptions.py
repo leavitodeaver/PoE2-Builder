@@ -2122,6 +2122,9 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     config = config.get("input", config) if isinstance(config, dict) else {}
     player = models.number(config.get("enemyDistance")) / 10 or None
     heals, lives, regens = minion_heals(build, found, rows, wanted, name, slow, player, split)  # (MECHB90)
+    # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
+    cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
+                   for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in s for s in wanted) else {}
     out = {}
     # (MECHB89, R80-9) the "at their attack range" row, shown when any of the minions is ranged (non-Melee)
     ranged = any((rows.get(s) or {}).get("minionRange") and not (rows.get(s) or {}).get("minionMelee") for s in wanted)
@@ -2140,17 +2143,20 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         if heals:
             at[models.MINION_NO_HEAL] = boss_kills(*args[:2], regens[skill], *args[3:], player=player,
                                                                  split=split)[0] if heal > 0 else rate
+        for mode, other in cleric_rows.items():
+            at[mode] = boss_kills(*args[:2], regens[skill] + other.get(skill, (0.0, ""))[0], *args[3:], player=player,
+                                  split=split)[0]
         out[skill] = (rate, how, at)
     return out
 
 
 def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: list[str], boss: str, slow: float,
-                 player: float | None, split: float
+                 player: float | None, split: float, mode: str = ""
                  ) -> tuple[dict[str, tuple[float, str]], dict[str, float], dict[str, float]]:
     """(MECHB90, AUDIT51 A51-1; models.minion_heal_rates' note) ({Reviving minion skill: (Life a second the build's heals
     give one of its minions, how)}, {skill: its minion's Life}, {skill: its regeneration, models.minion_regen}). The
     Clerics' alive share: their own deaths without the heals (the lower side); Deathmarch's heal comes from the supported
-    minions' deaths, the two solved together by halving."""
+    minions' deaths, the two solved together by halving. `mode`: models.cleric_heal_share's (MECHB92, R83-5's rows)."""
     from builder.search import flasks
     lives = {s: models.number((rows.get(s) or {}).get("minionLife")) for s in wanted}
     texts = [e["text"] for e in build.call("sourceLines")["lines"]]
@@ -2191,7 +2197,7 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
             uses, uses_how = flasks.uses_per_second(info, gain, option.raw, "Life")
             flask = (flasks.use_amount(info, gain, "Life", option.raw) * models.number(uses),
                      f"{models.number(uses):.3f} uses/s: {uses_how}")
-    heals = {s: h for s, h in models.minion_heal_rates(found, rows, texts, flask, alive).items() if s in wanted}
+    heals = {s: h for s, h in models.minion_heal_rates(found, rows, texts, flask, alive, mode).items() if s in wanted}
     share = {s.name: models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}
     if any(share.values()):
         limits = {s: sum(models.number(x.summon.get("limit")) for x in reviving if x.name == s) for s in wanted}
