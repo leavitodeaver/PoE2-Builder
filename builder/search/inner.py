@@ -154,6 +154,7 @@ UPKEEP_MOST = 0.9  # the most of the fight upkeep may take (as models.WARCRY_PRE
 # of the upkeep round and its drop check is settled to rest (Search._rest_rescore), the finish's rule: under UPKEEP_REST
 # (0.1%), at most UPKEEP_REST_PASSES settles, else the lower of the last two
 UPKEEP_REST = 0.001
+BYPASS_REST_PASSES = 8  # (TIME1: Search.bypass_round's settles to rest a cut; POE2T10417: a cut propagates in 3-4)
 UPKEEP_REST_PASSES = 4 if os.environ.get("POE2_SEARCH_UPKEEP_REST", "1") != "0" else 1  # (=0: one settle, as before)
 # (SEARCH46; SEARCH44's idea 8, the brief's "rate walk") A kept-up skill whose WHOLE value to the score is read from its
 # use rate (models that read objective.upkeep_rates: overgrown_share's Thunderstorm, gem_stat_model's side "_upkeep",
@@ -1916,14 +1917,16 @@ class Search:
         def trial(cut: float) -> tuple[float, float]:
             # (each cut settled to rest, as the upkeep round's on / off readings (_rest_rescore): the cut moves the
             # bypass uses (conditions), then the Warcries' rate and time line (assumptions), then the presses, a round
-            # behind each other; one settle read transients, POE2T10405: 3.8 DPS at a half cut)
+            # behind each other; one settle read transients, POE2T10405: 3.8 DPS at a half cut. POE2T10417's trace on
+            # 1aa2456756: each cut reaches a FIXED point in 3-4 settles and holds it (cut 0: 353.5 DPS settles 4-7;
+            # cut 3/4: 13,359.4 settles 4-7), so up to BYPASS_REST_PASSES settles, not the upkeep round's 4)
             choices = press_choices(build)
             if cut > 0:
                 choices[cut_key] = cut
             else:
                 choices.pop(cut_key, None)
             setattr(build.objective, PRESS_CHOICES, choices)
-            return self._rest_rescore(f"bypass cut {cut:g}")
+            return self._rest_rescore(f"bypass cut {cut:g}", BYPASS_REST_PASSES)
         trials = {cut: trial(cut) for cut in BYPASS_CUTS}
         top = max(score for score, _ in trials.values())
         best = min(c for c in BYPASS_CUTS if trials[c][0] >= top - EPSILON)
@@ -2003,14 +2006,14 @@ class Search:
         self.build.score = self.build.objective.score(self.build.stats)
         return self.build.score
 
-    def _rest_rescore(self, label: str = "") -> tuple[float, float]:
+    def _rest_rescore(self, label: str = "", passes: int | None = None) -> tuple[float, float]:
         """(SEARCH46; GEM53's finding on b15, the manager 28 Nov: one settle of an unchanged build isn't repeatable, x0.852
         on b15's Sigil of Power, so an on / off comparison of two single settles compares drift) (score, DPS) settled to
         rest: _rescore again until a settle moves the score (ln) by under UPKEEP_REST and the DPS by under UPKEEP_REST of
         itself, at most UPKEEP_REST_PASSES settles; not at rest, the LOWER of the last two readings (DPS, then score), as
         the finish (finish_to_rest). Each reading is logged in upkeep_rest_log with its label."""
         build, readings, rested = self.build, [], False
-        for _ in range(UPKEEP_REST_PASSES):
+        for _ in range(passes or UPKEEP_REST_PASSES):
             readings.append((self._rescore(), build.objective.dps(build.stats)))
             if len(readings) > 1:
                 (s0, d0), (s1, d1) = readings[-2], readings[-1]
