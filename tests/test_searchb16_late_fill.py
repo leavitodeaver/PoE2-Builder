@@ -114,6 +114,19 @@ def test_a_white_comes_off_for_the_round_and_goes_back_when_nothing_beats_it(mon
     assert [r["kept"] for r in gear.late_rows] == [False, False] and gear.build.restored == 2
 
 
+def test_an_empty_slot_that_beats_the_white_stays_empty(monkeypatch):
+    gear = fake_gear(monkeypatch, {"Boots": item("Grand Cuisses")}, {})
+    gear.slots = {"Boots": None}
+    weighed = []
+
+    def reweigh():
+        weighed.append(1)
+        gear.build.score = 5.2  # (off, the exact score is higher than with the white on: 8469's Boots)
+
+    gear.late_fill(clock.now() + 60.0, reweigh)
+    assert gear.build.equipped == {} and weighed and gear.late_rows[0]["kept"] and gear.late_rows[0]["tried"] is None
+
+
 def test_a_change_the_exact_weighing_refuses_goes_back(monkeypatch):
     ring = item("Rare Ring", "RARE", rare=True)
     gear = fake_gear(monkeypatch, {}, {"Ring 1": (ring, 5.5, 0.0)})

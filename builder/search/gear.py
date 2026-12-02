@@ -3189,9 +3189,11 @@ class Gear:
                 self.settle()
             self.gear_round(now + (deadline - now) / (len(slots) - i), full=True, only=[slot])
             found = build.equipped.get(slot)
-            if found is not None and reweigh is not None:
+            if (found is not None or was is not None) and reweigh is not None:
                 reweigh()
-            kept = (found is not None and build.score > before + EPSILON and shortfall_of(build) <= short + 1e-9
+            # (kept: a new item, or the slot left empty where that beats the white: 8469's Grand Cuisses read 10.1851 worn
+            # and 10.1993 off, POE2T0296; the filler pass may then put a cheaper item there on its own checks)
+            kept = (found is not was and build.score > before + EPSILON and shortfall_of(build) <= short + 1e-9
                     and build.spent() <= max(self.ctx.budget, spent) + 1e-9)
             rows.append({"slot": slot, "was": was.name if was else None, "tried": found.name if found else None,
                          "before": round(before, 4), "after": round(build.score, 4), "kept": kept,
