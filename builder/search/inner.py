@@ -1346,6 +1346,7 @@ class Search:
             "assumptions": {k: getattr(assumptions, k) for k in self.ASSUMPTION_FIELDS},
             "uptimes": conditions.uptimes, "found_uptimes": getattr(conditions, "found_uptimes", None),
             "uptime_cache": self.uptime_cache, "uptime_floor": self.uptime_floor, "uptime_rows": self.uptime_rows,
+            "uptime_groups": getattr(self, "uptime_groups", None) or {},  # (SEARCH54)
             "play_notes": self.play_notes, "press_rows": self.press_rows, "upkeep_rows": self.upkeep_rows,
             "upkeep_dropped": getattr(self, "upkeep_dropped", None) or {},
             "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})
@@ -1360,6 +1361,7 @@ class Search:
         if saved["found_uptimes"] is not None:
             self.conditions.found_uptimes = saved["found_uptimes"]
         self.uptime_cache, self.uptime_floor = saved["uptime_cache"], saved["uptime_floor"]
+        self.uptime_groups = saved.get("uptime_groups") or {}
         self.uptime_rows, self.play_notes = saved["uptime_rows"], saved["play_notes"]
         self.press_rows = saved.get("press_rows", {})
         self.upkeep_rows = saved.get("upkeep_rows", {})
@@ -2141,8 +2143,8 @@ class Search:
         live = {var: up for var, (up, _) in effects.items()}
         missing = [var for var in sorted(live) if var not in cache]
         if missing:
+            on = _models_at_rest(self)
             on_stats = dict(self.build.stats)
-            on = objective.dps(on_stats)
             if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise)
                 return
             for var in missing:
@@ -2153,6 +2155,11 @@ class Search:
             if not effects[var][1].get("in_stats"):  # (a share already in PoB's stats: LEDGER_VAR)
                 factor *= live[var] + (1.0 - live[var]) * cache[var][0]
                 ratios.append(cache[var][0])
+        # (SEARCH54, an OVERCOUNT between rounds) the last weighing's corrections for effects read together (a shared
+        # flask / charm flag, either / or boxes) go with the product while all of a group's effects are still on
+        for names, share in (getattr(self, "uptime_groups", None) or {}).items():
+            if names <= live.keys():
+                factor *= share
         factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state measured)
         floor_deltas = self.floor_without(live, on_stats=None)
         if factor != objective.uptime_factor or floor_deltas != objective.floor_deltas:
@@ -2405,12 +2412,13 @@ class Search:
         objective = self.build.objective
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
+        self.uptime_groups: dict[frozenset[str], float] = {}  # (SEARCH54: effects read together -> their correction)
         for key in [k for k in self.play_notes if k.startswith("uptime:")]:
             del self.play_notes[key]
         effects = _part_time(self)
         if effects:
+            on = _models_at_rest(self)
             on_stats = dict(self.build.stats)
-            on = objective.dps(on_stats)
             factor = 1.0
             ratios = []
             for var, (up, info) in sorted(effects.items()):
@@ -3200,6 +3208,26 @@ class Search:
         }
 
 
+def _models_at_rest(search: Any) -> float:
+    """(SEARCH54; MECHB89's find via the manager 1 Dec 16:47) The models applied until the DPS moves by under UPKEEP_REST
+    (at most UPKEEP_REST_PASSES times); the DPS then. The part-time effects' ratios are read from here: right after a
+    load the first apply leaves the models still moving, and each effect's off reading, one apply later, carried that
+    move as if the effect made it (67daeb5342: four effects all at x0.773, the product 0.567 where the build at rest
+    reads 1.0036; 7609003c5b 0.150 where it reads 0.810: UNDERCOUNTS until the next weighing at rest)."""
+    objective = search.build.objective
+    last = objective.dps(search.build.stats)
+    if last < UPTIME_MIN_DPS or getattr(search, "assumptions", None) is None:
+        return last  # (not weighed: the callers' own check; or a stand-in with no models)
+    for _ in range(UPKEEP_REST_PASSES):
+        if not search.assumptions.apply():
+            break
+        now = objective.dps(search.build.stats)
+        if abs(now - last) <= UPKEEP_REST * abs(last):
+            break
+        last = now
+    return objective.dps(search.build.stats)
+
+
 def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tuple[float, dict, dict]:
     """One recalculation with a part-time effect off, then back on: (DPS without it / with it, the stats it changes
     (off - on), the stats without it). (Search.weigh_uptimes and follow_uptimes)"""
@@ -3209,6 +3237,11 @@ def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tu
     off_stats = dict(search.build.stats)
     _switch(search, {var: info["value"]})
     search.assumptions.apply()
+    # (SEARCH54) the effect is on again: where the build was not at rest, that reading, not the one from before the
+    # effect was switched, is the state its ratio multiplies, so the models' own drift isn't read as the effect's
+    again = objective.dps(search.build.stats)
+    if abs(again - on) > UPKEEP_REST * abs(on) and again >= UPTIME_MIN_DPS:
+        on_stats, on = search.build.stats, again
     deltas = {k: number(v) - number(on_stats.get(k)) for k, v in off_stats.items()
               if isinstance(v, (int, float)) and number(v) != number(on_stats.get(k))}
     return max(objective.dps(off_stats), 0.0) / on, deltas, off_stats
@@ -3292,6 +3325,7 @@ def _weigh_shared_flags(search: Any, effects: dict[str, tuple[float, dict]], on_
         share, note = flasks.shared_flag_factor([effects[var][0] for var in names],
                                                 [search.uptime_cache[var][0] for var in names], none_ratio)
         factor *= share
+        search.__dict__.setdefault("uptime_groups", {})[frozenset(names)] = share
         for var in names:
             row = search.play_notes.get(f"uptime:{var}")
             if row is not None and note:
@@ -3324,6 +3358,8 @@ def _weigh_or_groups(search: Any, effects: dict[str, tuple[float, dict]], on_sta
         share, note = or_flags.group_factor([effects[var][0] for var in names],
                                             [search.uptime_cache[var][0] for var in names], ratio_off)
         factor *= share
+        groups = search.__dict__.setdefault("uptime_groups", {})
+        groups[frozenset(names)] = share * groups.get(frozenset(names), 1.0)
         if note:
             for var in names:
                 row = search.play_notes.get(f"uptime:{var}")
@@ -3974,6 +4010,39 @@ def reapply_drift(search: Any, fresh: Callable[[], float] | None = None) -> dict
     seen = after + ([again] if again is not None else [])
     worst = max((abs(d / delivered - 1) if delivered > 0 else (1.0 if d > 0 else 0.0) for d in seen), default=0.0)
     return {"delivered": delivered, "after": after, "fresh": again, "worst": worst, "flagged": worst > REAPPLY_TOLERANCE}
+
+
+def uptime_drift(search: Any) -> dict:
+    """(SEARCH55; the manager 1 Dec 22:01: "a reference can't end on an unsettled factor") The finished build's part-time
+    uptime factor checked as reapply_drift checks a searched build: the build settled to rest (Search.settle, at most
+    FINISH_PASSES x DISTANCE_SETTLES rounds) and its part-time effects weighed again from there (weigh_uptimes, models at
+    rest), the DPS then against the delivered one; a move above REAPPLY_TOLERANCE is flagged. A searched build gets this
+    from reapply_drift's fresh score; a reference (gate4.fair_reference) had no such check, and SEARCH54's POE2T0028 read
+    7609003c5b's finished reference x1.085 HIGH on a stale factor (cached 0.9015, at rest 0.8338). The build is restored
+    afterwards (Build.snapshot / restore), so the delivered reading and what follows it are unchanged."""
+    build = search.build
+    objective = build.objective
+    delivered = objective.dps(build.stats)
+    out = {"delivered": delivered, "factor": getattr(objective, "uptime_factor", 1.0), "settles": 0}
+    snap = None
+    try:
+        snap = build.snapshot()
+        for _ in range(FINISH_PASSES * DISTANCE_SETTLES):
+            if not search.settle():
+                break
+            out["settles"] += 1
+        search.weigh_uptimes()
+        out["rest"], out["rest_factor"] = objective.dps(build.stats), objective.uptime_factor
+    except Exception as error:  # (a check, never a reason to lose the reference's reading)
+        out.update({"flagged": False, "error": f"{type(error).__name__}: {error}"[:200]})
+    finally:
+        if snap is not None:
+            build.restore(snap)
+    if "rest" in out:
+        rest = out["rest"]
+        out["worst"] = abs(rest / delivered - 1) if delivered > 0 else (1.0 if rest > 0 else 0.0)
+        out["flagged"] = out["worst"] > REAPPLY_TOLERANCE
+    return out
 
 
 def why_items_safe(gear: Any) -> tuple[dict, str | None]:

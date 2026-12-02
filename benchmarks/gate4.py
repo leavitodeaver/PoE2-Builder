@@ -164,7 +164,7 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     scoring steps, as finalize_task runs them on a finished build: conditions and assumptions settled (Search.settle),
     the conditions round, the play choices, press rates, exact uptimes and the Infused factor read again. Returns its DPS, the floors it reads short
     and the conditions it was granted; with `legal`, also the reading made legal (legal_reference, SEARCH35)."""
-    from builder.search.inner import Search, adopt_code_items, boss_config, boss_stats
+    from builder.search.inner import Search, adopt_code_items, boss_config, boss_stats, uptime_drift
 
     payload = make_payload(request)
     skeleton = reference_skeleton(engine, payload, xml)
@@ -190,6 +190,9 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
            "credited_points": credited, "finish_passes": getattr(search, "finish_passes", 1), "finish_at_rest": getattr(search, "finish_at_rest", True),
            "finish_readings": getattr(search, "finish_readings", []), "finish_note": getattr(search, "finish_note", None),
            "skill_slots": skill_slot_reading(build), "gem_counts": gem_counts}
+    # (SEARCH55; the manager 1 Dec 22:01) does the reading hold when its part-time uptimes are weighed again at rest?
+    # (inner.uptime_drift: the reference's UNSETTLED check, as reapply_drift is the searched build's; restores the build)
+    out["uptime_drift"] = uptime_drift(search)
     if legal:
         out["legal"] = legal_reference(search)
     return out
@@ -459,7 +462,10 @@ def main() -> None:
               f"search scores its builds (x{fair['dps'] / reference_dps:.2f}); "
               + ("all floors met" if not fair["short"] else "reads short: " + ", ".join(fair["short"]))
               + (f"; {fair['credited_points']} passive point(s) beyond its budget credited (the Martyr of the First "
-                 "Edict / Olroth's Boon)" if fair.get("credited_points") else ""), flush=True)
+                 "Edict / Olroth's Boon)" if fair.get("credited_points") else "")
+              + (f"; UNSETTLED: its part-time uptimes weighed again at rest read {drift['rest']:,.0f} (factor "
+                 f"{drift['factor']:.4f} -> {drift['rest_factor']:.4f}, {drift['settles']} settles)"
+                 if (drift := fair.get("uptime_drift") or {}).get("flagged") else ""), flush=True)
         if legal := fair.get("legal"):
             print(f"{path.stem}: the fair reference breaks the game's limits ({', '.join(legal['broken'])}): made legal "
                   f"({'; '.join(legal['changes']) or 'nothing the search could change'}) it reads {legal['dps']:,.0f} "
@@ -502,6 +508,7 @@ def main() -> None:
                          "floors_from": "fair", "reference_pob_floors": fair["pob_floors"],
                          "reference_default_floors": default_floors_note(fair["short"]),
                          "reference_credited_points": fair.get("credited_points", 0),
+                         "reference_uptime_drift": fair.get("uptime_drift"),  # (SEARCH55: inner.uptime_drift)
                          "reference_main": {"skill": request.main_skill, "saved": saved_main, "group": main_group}})
         if legal := fair.get("legal"):  # (SEARCH35: the reference within the search's own limits, beside the raw one)
             rows[-1].update({"reference_dps_legal": legal["dps"], "ratio_legal": dps / legal["dps"] if legal["dps"] else None,
