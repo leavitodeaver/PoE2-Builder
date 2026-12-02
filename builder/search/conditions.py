@@ -12760,15 +12760,54 @@ def infusion_recent_events(lines: list[str], stats: dict):
 
 
 def minion_recent_events(lines: list[str], stats: dict):
-    """(boss events, self events, words) of 'a minion of yours died Recently': every death source models.minion_deaths
-    reads is the build's own (Sacrifice, Minion Pact, Explosive Demise): self-driven; or None."""
+    """(boss events, self events, words) of 'a minion of yours died Recently': the deaths models.minion_deaths reads,
+    split by stats["_minion_death_own_share"] (minion_death_own_share): the build's own (Sacrifice, Minion Pact,
+    Explosive Demise: its presses, evenly spaced, fed during the arrival gap) and the boss's hits killing them (MECH-B's
+    ec133b96: boss-decided, random in time, from the fight's start); or None.
+    (RAMP8: before, every death was read as the build's own, so the boss's kills were fed in the gap and evenly spaced:
+    an OVERCOUNT on a short fight. The boss's kills stay counted: the line reads any death, KeywordPopups MinionDeath:
+    "Minions are only Killed if they reach 0 life, though this can be caused by their summoner as well as enemies", and
+    a death by expiry or despawn counts as died too.)"""
     if "_minion_deaths" not in stats:
         return None
     rate = _minion_death_events(stats)[0]
     if rate <= 0:
         return None
-    return [], [fight_ramp.Events(rate, True)], ("your minions' deaths are the build's own uses / Commands: fed "
-                                                  "during the arrival gap")
+    own, how = stats.get("_minion_death_own_share") or (1.0, "")
+    own = min(max(number(own), 0.0), 1.0)
+    boss = [fight_ramp.Events(rate * (1 - own), False)] if own < 1 else []
+    mine = [fight_ramp.Events(rate * own, True)] if own > 0 else []
+    if own >= 1:
+        return boss, mine, ("your minions' deaths are the build's own uses / Commands: fed during the arrival gap"
+                            + (f" ({how})" if how else ""))
+    return boss, mine, (f"{own:.0%} of your minions' deaths the build's own uses / Commands (fed during the arrival "
+                        f"gap, evenly spaced), {1 - own:.0%} the boss's hits killing them (from the fight's start, "
+                        f"random in time; {how})")
+
+
+def minion_death_own_share(skills: list, main, stats: dict) -> tuple[float, str]:
+    """(RAMP8) (the share of models.minion_deaths' deaths that are the build's own, how): its own kills a second against
+    the boss's (models.MINION_BOSS_KILLS_STAT), each read back from minion_deaths' revival cap without forced revives
+    (rate = N k / (N + T k), so k = N rate / (N - T rate)); (1, "") when the boss kills none. Both kinds take minions
+    from the same field, so each death is the build's with its kills' share (MEDIUM)."""
+    if not any(number((v or (0.0,))[0]) > 0 for v in (stats.get(models.MINION_BOSS_KILLS_STAT) or {}).values()):
+        return 1.0, ""
+    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    count = sum(number(s.summon.get("limit")) for s in reviving)
+    revive = models.revive_seconds(reviving)[0] if count > 0 else 0.0
+    plain = {k: v for k, v in stats.items() if k != models.FORCED_REVIVES_STAT}
+
+    def kills(at: dict) -> float:
+        rate = max(models.minion_deaths(skills, main, at)[0], 0.0)
+        room = count - revive * rate
+        return rate if revive <= 0 else (count * rate / room if room > 1e-9 else math.inf)
+    every = kills(plain)
+    mine = kills({**plain, models.MINION_BOSS_KILLS_STAT: {}})
+    if every <= 0 or every == math.inf or mine == math.inf:
+        return 1.0, ""
+    share = min(max(mine / every, 0.0), 1.0)
+    return share, (f"the boss's hits kill them {max(every - mine, 0.0):.3f}/s, the build {mine:.3f}/s, before "
+                   "revival: MEDIUM")
 
 
 def _stunned_enemy_recently(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -15354,6 +15393,7 @@ class Conditions:
             inputs = self._minion_inputs()
             stats["_minion_deaths"] = models.minion_deaths(*inputs)
             stats["_minion_waves"] = self._minion_waves(inputs[0])  # (MECHC32: the deaths' waves under revival)
+            stats["_minion_death_own_share"] = minion_death_own_share(*inputs)  # (RAMP8: the boss's kills apart)
         if any(MARK_ACTIVATED.search(t) for t in texts):  # (MECHC27, K2-2: a Mark's own charge on Activation)
             marks = {n for n, types in gem_types.items() if "Mark" in types}
             uses = self._group_uses(self.build.call("groups")["groups"], marks) if marks else {}
