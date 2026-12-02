@@ -365,7 +365,8 @@ def test_the_ranking_says_which_mods_rest_on_a_medium_reading():
     with Temporal Bubble's "no effect on the boss" row always shown."""
     assert models.beast_reading("MonsterTemporalAura1").startswith("MEDIUM: not confirmed on a boss")
     assert models.beast_reading("MonsterShockedGroundOnDeath1").startswith("MEDIUM")
-    assert models.beast_reading("MonsterPeriodicEnrage2").startswith("MEDIUM-LOW")
+    assert models.beast_reading("MonsterPeriodicEnrage2").startswith("MEDIUM: kept")  # (R83-3)
+    assert models.beast_reading("MonsterShockedGroundOnDeath1").startswith("MEDIUM-LOW: its uptime")  # (R83-2)
     assert models.beast_reading("MonsterCriticalStrikeChance1") == ""
     c = {"skill": "C", "group": 3, "beast": "Quadrilla", "mid": QUADRILLA, "pool": 65,
          "mods": ["MonsterTemporalAura1", "MonsterCriticalStrikeChance1"],
@@ -453,3 +454,14 @@ def test_a_beasts_armour_break_joins_the_builds_breaks_and_the_choice_sees_it():
     build.armour_break_state = (20000.0, 500.0, 12.0, True)  # (PoB already scores it Fully Broken)
     assert a.beast_break_taken(3, ("MonsterArmourPenetration1",)) == []
     assert a.beast_break_taken(3, ("MonsterCriticalStrikeChance1",)) == []
+
+
+def test_a_late_re_fire_row_every_12_s():
+    """R83-2 (the manager, 2 Dec 01:15): the headline re-fires every 10 s (MEDIUM-LOW); rows 12 s and 0."""
+    from builder.search import conditions
+
+    grounds = models.beast_grounds([{"mods": ["MonsterShockedGroundOnDeath1"], "mid": QUADRILLA, "beast": "Q",
+                                     "group": 3, "reach": (1.0, True)}])
+    share, _, how = conditions.beast_ground_share({}, grounds)
+    late = conditions.beast_ground_share({}, grounds, variant="late")[0]
+    assert late == pytest.approx(share * 10 / 12) and "a late re-fire, every 12 s" in how and "MEDIUM-LOW" in how

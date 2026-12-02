@@ -16632,7 +16632,8 @@ class Assumptions:
             g = m.get("ground") or {}
             if kind == "ground" and g.get("type") == "Shocked" and g.get("trigger") == "periodic":
                 for variant, what in (("mag20", f"{conditions.BEAST_SHOCK_ROW:g}% Shock"),
-                                      ("linger", f"each ground leaving an {conditions.BEAST_SHOCK_LINGER:g} s Shock")):
+                                      ("linger", f"each ground leaving an {conditions.BEAST_SHOCK_LINGER:g} s Shock"),
+                                      ("late", f"a late re-fire, every {conditions.BEAST_LATE_EVERY:g} s")):  # (R83-2)
                     out.append((what, self.beast_score(index, skill, tuple(chosen), near, player_near, restore=False,
                                                        mid=mid, variant=variant) - full))
             if kind == "enemy_aura":

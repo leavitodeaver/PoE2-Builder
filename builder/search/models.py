@@ -33716,10 +33716,12 @@ def beast_reading(mod_id: str, catalog: dict | None = None) -> str:
             return "LOW: from the boss's moves"
         if g.get("trigger_confidence"):
             return f"{g['trigger_confidence']}: its trigger"
-        return ("MEDIUM: its uptime (off its 10 s cooldown, the boss in its 1.8 m) and its 30% (row 20%)"
+        return ("MEDIUM-LOW: its uptime (re-firing on its 10 s cooldown, R83-2; the boss in its 1.8 m) and its 30% "
+                "(MEDIUM, row 20%)"
                 if g["type"] == "Shocked" else "MEDIUM-LOW: its Chill's size isn't in the data")
     if kind == "self_buff":
-        return "MEDIUM-LOW: from the game text only (its object file holds no stat)"
+        return ("MEDIUM: kept on a tamed beast (R83-3: the twin's daemon files match the monster's), its numbers from "
+                "the game text")
     if kind == "burst":
         return "LOW: its damage's level"
     return ""
@@ -33870,7 +33872,9 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                 mods.append(on(BEAST_TEXT_LINES[stat], value * share, group))
         how.append(f"{m['basis']}: " + ", ".join(f"{k} {v:g}" for k, v in sorted(m["text_stats"].items()))
                    + (f" at its {share:.0%} of the time" if share < 1 else "")
-                   + " (its object file holds no stat, as the monster's own doesn't: MEDIUM-LOW; row: if it does nothing on"
+                   + " (kept on a tamed beast, MEDIUM: R83-3, the player twin's daemon files match the monster's line for "
+                   "line, the Enraged buff visual included, and guides list it as a mod to look for; its object file holds "
+                   "no stat, so the numbers are the game text's; row: if it does nothing on"
                    " a companion, 0)")
     elif kind == "enemy_aura":
         radius = number((m.get("buff") or {}).get("radius")) / 10

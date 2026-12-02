@@ -11064,6 +11064,10 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
 # Ground' lines and wind skills don't read the beast's ground (MECH-A's GAP, an UNDERCOUNT).
 BEAST_SHOCK_ROW = 20.0  # (R82-8's clip: the Shocked icon at 20% with no timer)
 BEAST_SHOCK_LINGER = 8.0  # (KeywordPopups Shock: 8 s on non-players; the row where each ground leaves one behind)
+# (BEAST3; R83-2, the manager's ruling of 2 Dec 01:15) the headline re-fires on the daemon's 10 s cooldown (the cooldown
+# is data, HIGH; firing again as soon as it's off cooldown is a reading, MEDIUM-LOW; each burst telegraphed by a build-up
+# effect, MonsterModShockedGroundBuildup); the row of a late re-fire (engagement lag): every 12 s
+BEAST_LATE_EVERY = 12.0
 
 
 def beast_ground_share(stats: dict, grounds: list[dict] | None, kind: str = "Shocked",
@@ -11092,6 +11096,8 @@ def beast_ground_share(stats: dict, grounds: list[dict] | None, kind: str = "Sho
                  f"inside)" if reach else "; no PoB range: taken at the boss (MEDIUM-LOW)")
         if g.get("trigger") == "periodic":
             every = number(g.get("every"))
+            if variant_here == "late":  # (R83-2's row)
+                every = max(every, BEAST_LATE_EVERY)
             if variant_here == "linger" and kind == "Shocked":
                 up0 = _covered(1.0 / every, 1.0, seconds + BEAST_SHOCK_LINGER) if every > 0 else 0.0
                 up, how = up0, f"each ground leaving an {BEAST_SHOCK_LINGER:g} s Shock behind (the row)"
@@ -11101,12 +11107,14 @@ def beast_ground_share(stats: dict, grounds: list[dict] | None, kind: str = "Sho
                 stay, row, how = ground_stay(stats, radius, seconds, 1.0 / every if every > 0 else 0.0)
                 up = up0 * stay
             label = (f"; {g.get('trigger_why')}, {g.get('trigger_confidence')}" if g.get("trigger_why") else
-                     "; that it fires off its cooldown in a fight: MEDIUM (R82-8; whether it waits for an enemy near is "
-                     "UNVERIFIED)")
+                     "; re-firing as soon as its cooldown ends: MEDIUM-LOW (R83-2: the 10 s cooldown is data, each burst "
+                     "telegraphed by a build-up; what triggers it is server-side)")
+            late = (_covered(1.0 / max(every, BEAST_LATE_EVERY), 1.0, seconds) * stay) if every > 0 else 0.0
             rows = (f"; rows: {BEAST_SHOCK_ROW:g}% Shock; each ground leaving an {BEAST_SHOCK_LINGER:g} s Shock "
-                    f"{_covered(1.0 / every, 1.0, seconds + BEAST_SHOCK_LINGER) if every > 0 else 0.0:.0%}; out of reach "
-                    "or firing late 0" if kind == "Shocked" and not variant_here else
-                    "; row: if it waits for something else, 0")
+                    f"{_covered(1.0 / every, 1.0, seconds + BEAST_SHOCK_LINGER) if every > 0 else 0.0:.0%}; a late re-fire, "
+                    f"every {BEAST_LATE_EVERY:g} s, {late:.0%}; out of reach 0" if kind == "Shocked" and not variant_here
+                    else f"; rows: a late re-fire, every {BEAST_LATE_EVERY:g} s, {late:.0%}; out of reach 0"
+                    if not variant_here else "")
             parts.append(f"{who}, every {every:g} s): {up:.0%}{'; ' + how if stay < 1 or variant_here else ''} (the boss "
                          f"standing still {up0:.0%}){where}{label}{rows}")
         else:
