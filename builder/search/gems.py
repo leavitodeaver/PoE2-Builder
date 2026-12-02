@@ -315,10 +315,16 @@ def damage_flask_buttons(mods: list[dict] | None, rows: list[dict] | None = None
                     names.append(name)
     for row in rows or ():
         dps = row.get("dps")
-        if not row.get("name") or row["name"] in modelled or (isinstance(dps, (int, float)) and dps <= 0):
+        # (MECHC86 / SEARCH55; THE USER, 29 Nov ~08:45, LANE_RULES "OWN-LINE DAMAGE FLASKS ALWAYS COUNT AS BUTTONS": a
+        # flask whose OWN line deals damage or adds Rage (Melting Maelstrom, Blood of the Warrior) counts whenever the build
+        # picks it, whatever it measures and whatever its recovery: MECH-C's damage_flasks rows mark it "own")
+        own = bool(row.get("own"))
+        if not row.get("name"):
             continue
-        if row.get("counts") is False:
-            continue  # (SEARCH48: drunk anyway for its recovery, flask_recovery_need: free)
+        if not own and (row["name"] in modelled or (isinstance(dps, (int, float)) and dps <= 0)):
+            continue
+        if row.get("counts") is False and not own:
+            continue  # (SEARCH48: drunk anyway for its recovery, flask_recovery_need: free; never an own-line flask)
         name = DAMAGE_FLASK_PREFIX + str(row["name"])
         if name not in names:
             names.append(name)

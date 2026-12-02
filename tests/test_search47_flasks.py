@@ -76,3 +76,14 @@ def test_a_published_row_measured_at_no_dps_is_free_in_the_result_count():
     assert damage_flask_button({**WARRIOR_ROW, "dps": 900.0}) == "Flask: Blood of the Warrior"
     assert damage_flask_button(WARRIOR_ROW) == "Flask: Blood of the Warrior"  # (unmeasured: counted)
     assert damage_flask_button({**WARRIOR_ROW, "damage": 0}) is None and damage_flask_button("Flask: X") == "Flask: X"
+
+
+def test_an_own_line_damage_flask_always_counts_as_a_button():
+    # (MECHC86 / SEARCH55; THE USER 29 Nov ~08:45, LANE_RULES "OWN-LINE DAMAGE FLASKS ALWAYS COUNT AS BUTTONS": 2b75e's
+    # delivered 0238, Ice Nova, picked Blood of the Warrior, whose Rage adds nothing to a spell: measured 0, it was free)
+    warrior = {"slot": "Flask 1", "name": "Blood of the Warrior", "dps": 0.0, "why": ["Rage"], "own": True}
+    assert damage_flask_buttons(None, [warrior]) == ["Flask: Blood of the Warrior"]
+    assert damage_flask_buttons(None, [{**warrior, "counts": False}]) == ["Flask: Blood of the Warrior"]  # (recovery: still)
+    assert damage_flask_buttons(None, [{**warrior, "own": False}]) == []  # (a build-line flask measured at 0: free, as before)
+    own_maelstrom = {**MAELSTROM_ROW, "dps": 0.0, "own": True}
+    assert damage_flask_buttons([{**MAELSTROM_MOD, "value": 0}], [own_maelstrom]) == ["Flask: Melting Maelstrom"]
