@@ -250,6 +250,18 @@ def _score_finished(search) -> None:
 
     search.distance_settles = DISTANCE_SETTLES  # (as finalize_task: the distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option too, as finalize_task)
+    # (SEARCH52; the manager's ruling 1 Dec 04:03, MECHB84's POE2T0689: "a reference is scored by the SAME steps as a
+    # searched build") the damaging non-main groups join Full DPS where they raise the goal, then the press rates and
+    # the groups again, as finalize_task opens (a reference with no group flagged scored its main skill alone:
+    # 78190554cb 214,827.61; with its ravens' group 281,354.35). Settled to rest first, as finalize_task's loaded state
+    # is: on the freshly loaded reference the step judged each group on unsettled numbers (2b75b: 3,391 before a settle,
+    # 106,494 after) and kept Ice Nova, whose presses then took 122% of the fight (243,975 against 252,515 without)
+    for _ in range(DISTANCE_SETTLES):
+        if not search.settle():
+            break
+    search.include_in_full_dps()
+    if search.press_round(float("inf")):
+        search.include_in_full_dps()
     finish_to_rest(search, lambda: _finish_pass(search))
 
 

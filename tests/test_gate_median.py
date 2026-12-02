@@ -81,7 +81,7 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
     spec = importlib.util.spec_from_file_location("gate4", ROOT / "benchmarks" / "gate4.py")
     gate4 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gate4)
-    calls, settles = [], [True, True, False]
+    calls, settles = [], [True, False, True, True, False]  # (SEARCH52: settled to rest before the Full DPS step)
 
     class Objective:
         def dps(self, stats):
@@ -131,6 +131,9 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
             calls.append("gem counts")
             return ["Comet's saved count 5 held to 1 (one instance)"]
 
+        def include_in_full_dps(self):  # (SEARCH52: the search's Full DPS step, as finalize_task opens)
+            calls.append("full dps")
+
     monkeypatch.setattr(inner, "Search", Search)
     monkeypatch.setattr(inner, "FINISH_PASSES", 1)  # (SEARCH45: one pass here; finish_to_rest has its own tests)
     monkeypatch.setattr(inner, "adopt_code_items", lambda search: calls.append("adopt"))  # (SEARCH41: the flasks synced)
@@ -148,7 +151,7 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
     assert fair.pop("finish_passes") == 1 and fair.pop("finish_at_rest") is False and len(fair.pop("finish_readings")) == 1 and fair.pop("finish_note") is None  # (SEARCH27: the floors' stats, read as the deficits read them)
     assert fair == {"dps": 621.0, "short": ["Spirit"], "conditions": ["EnemyFrozen"]}
     assert set(floor_stats) == set(gate4.FLOOR_STATS)
-    assert calls == ["loadXml", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "settle", "conditions", "play",
+    assert calls == ["loadXml", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "full dps", "press", "settle", "settle", "settle", "conditions", "play",
                      "resolve", "press", "life", "uptimes", "choices", "infused", "stats"]
 
 
