@@ -33484,6 +33484,8 @@ def monster_candidates(kind: str, natural_order: bool = False, catalog: dict | N
             continue
         if m["source"] == "unknown" or (kind == "beastList" and m["category"] != "Beast"):
             continue
+        if kind == "undead" and m["category"] != "Undead":  # (BEAST4: a Soul Crystal's Bound Undead)
+            continue
         out.append(mid)
     return out
 
@@ -33647,6 +33649,50 @@ def added_companion_groups(groups: list[dict]) -> list[int]:
     """The enabled search-added groups (SEARCH_ADDED_LABEL) whose Tamed Companion gem holds a monster."""
     return [g["index"] for g in groups if g.get("enabled", True) and g.get("label") == SEARCH_ADDED_LABEL
             and any(s.get("id") in BEAST_GEM_IDS and s.get("minion") for s in g.get("skills") or [])]
+
+
+# (BEAST4 turn 2; the manager's 2 Dec 01:49 / 08:38: His Grave Command "in BEAST3's shape") The Unborn Lich's His Grave
+# Command captures a Rare Undead into a Soul Crystal skill gem that summons it as a Reviving Companion keeping up to four
+# monster modifiers (grave_command.csd 74). PoB has no Soul Crystal skill: in the game files its effect SoulCrystalPlayer
+# carries exactly SummonBeastPlayer's stats (resummon 12 s, one minion, active_skill_minion_damage_+%_final 8 at level 1 to
+# 164 at 40, no Rare Life scaling) plus is_tame_undead and skill_is_disabled_without_grave_command, so it is built on the
+# Tamed Companion gem under SOUL_CRYSTAL_LABEL, its monster from PoB's Undead (monster_candidates "undead"; POE2T10322:
+# PoB scores 120 of 121 placed Undead in that frame), its mods by the beast choice (the catalog's Undead eligibility).
+# Offered only while His Grave Command is an enabled skill of the build (it wields The Unborn Lich: league-obtainable,
+# Abyss core since 0.4.0, poe2db "Drops from Vessel of Kulemak"); a staff held in the weapon swap: UNVERIFIED, not offered.
+# Its Spirit: none since 0.5.3 ("no longer has a Spirit cost"), so the group's reservation is forced to 0
+# (soul_crystal_lines: PoB's SpiritReservation{Percent,Flat}Forced, CalcDefence 264-275). Not carried (labelled): its
+# quality's 0-20% more Minion Life (a defence, not scored), the Soul Crystal's own gem level (the Tamed Companion gem's
+# level the build's attributes allow is used: UNVERIFIED), the slot (a gem in a skill slot, like any group: MEDIUM).
+SOUL_CRYSTAL_LABEL = "auto: soul crystal"
+HIS_GRAVE_COMMAND_SKILL = "His Grave Command"
+SOUL_CRYSTAL_GEM = "Tamed Companion"  # (PoB's gem for the shared frame; gems.json name)
+
+
+def soul_crystal_groups(groups: list[dict]) -> list[int]:
+    """The enabled Soul Crystal groups (SOUL_CRYSTAL_LABEL) holding the companion gem."""
+    return [g["index"] for g in groups if g.get("enabled", True) and g.get("label") == SOUL_CRYSTAL_LABEL
+            and any(s.get("id") in BEAST_GEM_IDS for s in g.get("skills") or [])]
+
+
+def has_grave_command(lines: list[dict]) -> bool:
+    """An equipped item's "Grants Skill: His Grave Command" among the build's source lines (bridge sourceLines: PoB
+    builds no skill for it, so activeSkills never lists it; sourceLines skips the inactive weapon set, so a staff held
+    in the weapon swap is not counted)."""
+    return any(str(x.get("source", "")).startswith("item:") and re.search(
+        r"Grants Skill:.*\b" + HIS_GRAVE_COMMAND_SKILL + r"\b", str(x.get("text", ""))) for x in lines)
+
+
+def soul_crystal_lines(index: int) -> list[dict]:
+    """The Soul Crystal group's Spirit reservation forced to 0 (0.5.3: no Spirit cost)."""
+    return [{"kind": "SkillData", "group": index, "key": key, "value": 0}
+            for key in ("SpiritReservationPercentForced", "SpiritReservationFlatForced")]
+
+
+SOUL_CRYSTAL_NOTE = ("a Bound Undead (His Grave Command's Soul Crystal, The Unborn Lich wielded): built on PoB's Tamed "
+                     "Companion frame (the game files' SoulCrystalPlayer has the same stats), no Spirit (0.5.3), its "
+                     "mods chosen as a tamed beast's; not carried: its quality's Minion Life, its own gem level "
+                     "(UNVERIFIED); a staff in the weapon swap is not offered (UNVERIFIED whether it keeps the skill)")
 
 
 BEAST_GEM_IDS = ("SummonBeastPlayer",)  # (the Tamed Companion gem; His Grave Command's Bound Undead: not in PoB's

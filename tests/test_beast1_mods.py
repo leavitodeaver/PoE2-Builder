@@ -522,3 +522,20 @@ def test_a_search_added_tamed_companion_counts_in_full_dps_only_with_the_switch(
                "skills": [{"id": "SummonBeastPlayer", "minion": QUADRILLA}]}]
     assert models.added_companion_groups(groups) == [3]
     assert not models.companions_on({}) and models.companions_on({"POE2_SEARCH_COMPANIONS": "1"})
+
+
+def test_a_soul_crystal_group_takes_an_undead_with_no_spirit_only_where_his_grave_command_is():
+    """BEAST4 turn 2: His Grave Command's Bound Undead on PoB's Tamed Companion frame (SoulCrystalPlayer's stats are
+    SummonBeastPlayer's): Undead candidates, Spirit forced to 0 (0.5.3), offered only with His Grave Command enabled."""
+    undead = models.monster_candidates("undead")
+    cat = models.monster_catalog()
+    assert len(undead) > 100 and all(cat[m]["category"] == "Undead" for m in undead)
+    assert not set(undead) & set(models.monster_candidates("beastList"))
+    assert {(m["key"], m["value"], m["group"]) for m in models.soul_crystal_lines(7)} == {
+        ("SpiritReservationPercentForced", 0, 7), ("SpiritReservationFlatForced", 0, 7)}
+    assert models.has_grave_command([{"source": "item:Weapon 1", "text": "Grants Skill: Level 20 His Grave Command"}])
+    assert not models.has_grave_command([{"source": "tree", "text": "Grants Skill: Level 20 His Grave Command"},
+                                         {"source": "item:Weapon 1", "text": "Grants Skill: His Foul Emergence"}])
+    groups = [{"index": 2, "label": models.SOUL_CRYSTAL_LABEL, "skills": [{"id": "SummonBeastPlayer"}]},
+              {"index": 3, "label": models.SEARCH_ADDED_LABEL, "skills": [{"id": "SummonBeastPlayer"}]}]
+    assert models.soul_crystal_groups(groups) == [2]

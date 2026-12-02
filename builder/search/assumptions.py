@@ -9448,8 +9448,16 @@ class Assumptions:
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
         if models.companions_on():  # (BEAST4: a Tamed Companion group the search added counts in Full DPS)
-            for index in models.added_companion_groups(self.build.groups()):
+            groups_now = self.build.groups()
+            for index in models.added_companion_groups(groups_now):
                 self.extra_groups.setdefault(index, None)
+            for index in models.soul_crystal_groups(groups_now):  # (BEAST4: a Bound Undead, no Spirit)
+                self.extra_groups.setdefault(index, None)
+                mods = mods + models.soul_crystal_lines(index)
+                notes = notes + [{"label": "Bound Undead (His Grave Command)*", "value": f"group {index}",
+                                  "confidence": "MEDIUM", "basis": models.SOUL_CRYSTAL_NOTE,
+                                  "play": "Hinder a Rare Undead with His Grave Command, defeat it, and summon it "
+                                          "from its Soul Crystal (The Unborn Lich wielded)"}]
         self.rolling_now = min(1.0, sum(float(m.group(1)) / 100 for n in notes  # (MECHC64: fight_moves' own rolls)
                                         if str(n.get("label", "")).startswith("Time spent dodge rolling")
                                         and (m := re.match(r"([\d.]+)%", str(n.get("value"))))))
@@ -16647,13 +16655,16 @@ class Assumptions:
             seen = True
             skill = group["skills"][at]
             kind, active, chosen = models.MONSTER_GEM_KINDS[skill["id"]], at + 1, skill.get("minion")
+            # (BEAST4: a Soul Crystal group's Bound Undead, from PoB's Undead, with no Spirit: models.SOUL_CRYSTAL_NOTE)
+            soul = group.get("label") == models.SOUL_CRYSTAL_LABEL
+            pool = "undead" if soul else kind
             if kind == "beastList" and natural is None:
                 natural = any(p.get("name") == models.NATURAL_ORDER for p in
                               build.call("facts", fields=[]).get("passives") or [])
             key = (kind, bool(natural), tuple(sorted((g.get("name"), g.get("level")) for g in group.get("gems") or []
                                                      if g.get("support") and g.get("enabled", True))))
             mine = self.monster_choices.get(group["index"])
-            if chosen and chosen not in self.monster_picked:  # (the build's own monster: kept, labelled)
+            if chosen and chosen not in self.monster_picked and not soul:  # (the build's own monster: kept, labelled)
                 if kind == "beastList":  # (BEAST1: its species kept, its mods chosen: none named in the request)
                     beasts.append((group["index"], active, chosen, skill.get("name") or "", key))
                 label, confidence = models.monster_source_label(chosen)
@@ -16666,14 +16677,14 @@ class Assumptions:
                 if kind == "beastList":
                     beasts.append((group["index"], active, chosen, skill.get("name") or "", key))
                 continue
-            short = self.monster_short.get((kind, bool(natural)))
+            short = self.monster_short.get((pool, bool(natural)))
             if short is None:
                 rates = build.call("monsterRates", index=group["index"], active=active,
-                                   ids=models.monster_candidates(kind, bool(natural)))["rates"]
+                                   ids=models.monster_candidates(pool, bool(natural)))["rates"]
                 rated = sorted((r for r in rates if number(r.get("CombinedDPS")) > 0),
                                key=lambda r: -number(r.get("CombinedDPS")))
                 short = [r["id"] for r in rated[:self.MONSTER_SHORTLIST]]
-                self.monster_short[(kind, bool(natural))] = short
+                self.monster_short[(pool, bool(natural))] = short
             if not short:
                 continue
             rates = build.call("monsterRates", index=group["index"], active=active, ids=short + (
@@ -16681,7 +16692,8 @@ class Assumptions:
             spirit = build.call("stats", fields=["Spirit", "SpiritUnreserved"])
             total, free = number(spirit.get("Spirit")), number(spirit.get("SpiritUnreserved"))
             own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == chosen), 0.0)
-            best = models.monster_best(rates, total, free + own, kind)
+            room = float("inf") if soul else free + own  # (BEAST4: a Soul Crystal reserves no Spirit, 0.5.3)
+            best = models.monster_best(rates, total, room, kind)
             if best is None:
                 continue
             mid, index, note = best
@@ -16693,7 +16705,7 @@ class Assumptions:
             notes.append(note)
             if kind == "beastList":  # (BEAST1: and the next two species, whose mods may lift them past it)
                 beasts.append((group["index"], active, mid, skill.get("name") or "", key,
-                               models.monster_runners_up(rates, total, free + own, kind, mid), note))
+                               models.monster_runners_up(rates, total, room, kind, mid), note))
         if seen or self.monster_seen:  # (a removed or swapped gem's monster leaves PoB's lists)
             changed = bool(build.call("syncMonsters").get("changed")) or changed
         changed = self.choose_beast_mods(beasts, notes) or changed  # (BEAST1: each tamed beast's kept mods)

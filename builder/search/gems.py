@@ -1782,6 +1782,9 @@ class Gems:
             curse = self.blasphemy_option(present, left, spare_floor)
             if curse is not None and curse[0] > build.score + EPSILON and (best is None or curse[0] > best[0]):
                 best = (curse[0], "curse", curse[1])
+            soul = self.soul_crystal_option(groups)  # (BEAST4, on loan: His Grave Command's Bound Undead)
+            if soul is not None and soul > build.score + EPSILON and (best is None or soul > best[0]):
+                best = (soul, "soul", None)
         cursed = [g for g in groups if g["label"] == BLASPHEMY_LABEL]
         if own or cursed:
             # (a Blasphemy group goes as a whole: its Curse alone would be a button; disabling the Curse frees its Spirit)
@@ -1793,9 +1796,12 @@ class Gems:
         if best is None:
             return self.relevel_added()
         before = build.score
-        if best[1] in ("add", "curse"):
+        if best[1] in ("add", "curse", "soul"):
+            from builder.search import models
+
             gems, label = ((self.persistent_gem(best[2]), PERSISTENT_LABEL) if best[1] == "add"
-                           else (self.blasphemy_gems(best[2]), BLASPHEMY_LABEL))
+                           else (self.soul_crystal_gem(), models.SOUL_CRYSTAL_LABEL)
+                           if best[1] == "soul" else (self.blasphemy_gems(best[2]), BLASPHEMY_LABEL))
             added = build.set_group(gems=gems, label=label)
             if self.resolve is not None:
                 self.resolve()
@@ -2037,10 +2043,33 @@ class Gems:
             improved = improved or build.score > before + EPSILON
         return improved
 
-    def trial_new_group(self, name: str) -> float:
+    def soul_crystal_option(self, groups: list[dict]) -> float | None:
+        """(BEAST4, on loan from SEARCH; the manager's 2 Dec 08:38 job) With POE2_SEARCH_COMPANIONS on, a build that
+        wields The Unborn Lich (His Grave Command among its enabled skills) and has no Soul Crystal group yet: the score
+        of adding one (models.SOUL_CRYSTAL_NOTE: the Tamed Companion gem under SOUL_CRYSTAL_LABEL, its Bound Undead
+        chosen in the resolve, no Spirit), tried for real. None otherwise. The slot is checked by the caller."""
+        from builder.search import models
+
+        if not models.companions_on() or models.soul_crystal_groups(groups):
+            return None
+        if not models.has_grave_command(self.build.call("sourceLines")["lines"]):
+            return None
+        return self.trial_new_group(models.SOUL_CRYSTAL_GEM, models.SOUL_CRYSTAL_LABEL)
+
+    def soul_crystal_gem(self) -> list[dict]:
+        """(BEAST4) The Soul Crystal on PoB's Tamed Companion gem at GEM_LEVEL: the crystal is not the Tame Beast gem, so
+        its Dexterity requirement doesn't apply; its own level (the captured Undead's / His Grave Command's): UNVERIFIED."""
+        from builder.search import models
+
+        return [{"name": models.SOUL_CRYSTAL_GEM, "level": GEM_LEVEL, "quality": GEM_QUALITY}]
+
+    def trial_new_group(self, name: str, label: str = PERSISTENT_LABEL) -> float:
         """Score adding a persistent skill for real: commit, resolve, read, undo."""
+        from builder.search import models
+
         build = self.build
-        added = build.set_group(gems=self.persistent_gem(name), label=PERSISTENT_LABEL)
+        gems = self.soul_crystal_gem() if label == models.SOUL_CRYSTAL_LABEL else self.persistent_gem(name)
+        added = build.set_group(gems=gems, label=label)
         if self.resolve is not None:
             self.resolve()
         score = build.score
