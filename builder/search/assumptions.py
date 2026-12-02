@@ -9201,6 +9201,16 @@ class Assumptions:
             groups[s["group"]] = (kind, names + [s["name"]])
         enabled = {g["index"]: g for g in self.build.groups() if g["enabled"]}
         groups = {i: v for i, v in groups.items() if i in enabled}
+        # (BEAST4: PoB formats every Tamed Companion gem's name from ONE shared monster, so THE USER's five different
+        # beasts all read "Companion: Starlit Harvester" (POE2T10319) and were typed as one, four dropped and the -100%
+        # lines, scoped by that shared name, zeroed all five, the kept one included (POE2T10323: every beast 0, the
+        # headline Eternal Hunt alone). A tamed beast's type is the monster its gem holds (two different beasts are two
+        # types: R28-2, HIGH, patch 0.2.1; the same species twice one type, MEDIUM-HIGH))
+        for index, (kind, names) in list(groups.items()):
+            mid = next((s.get("minion") for s in enabled[index].get("skills") or []
+                        if s.get("id") in models.BEAST_GEM_IDS and s.get("minion")), None)
+            if mid:
+                groups[index] = (f"Companion: {(models.monster_catalog().get(mid) or {}).get('name') or mid}", names)
         limit, raiser = models.companion_limit(texts)
         rows = []
         if len(groups) > 1:
@@ -9218,7 +9228,9 @@ class Assumptions:
         mods, notes = models.companion_per_type_model(texts, len(kept))
         if dropped:
             for index in dropped:
-                mods += [models.line("Minions deal 1% more Damage", -100, skill=name) for name in groups[index][1]]
+                # (BEAST4: for that group only, never every skill of the name: PoB's Tamed Companions share one)
+                mods += models.in_group([models.line("Minions deal 1% more Damage", -100, skill=name)
+                                         for name in groups[index][1]], index, set(groups[index][1]))
             names = ", ".join(groups[i][0] for i in dropped)
             notes.append({"label": "Companion limit: Companions past it deal nothing*", "value": len(dropped),
                           "basis": f"{len(groups)} Companion groups, limit {limit:g} ({raiser}), one per type: kept "

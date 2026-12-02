@@ -465,3 +465,33 @@ def test_a_late_re_fire_row_every_12_s():
     share, _, how = conditions.beast_ground_share({}, grounds)
     late = conditions.beast_ground_share({}, grounds, variant="late")[0]
     assert late == pytest.approx(share * 10 / 12) and "a late re-fire, every 12 s" in how and "MEDIUM-LOW" in how
+
+
+def test_different_tamed_beasts_are_different_companion_types_whatever_pob_names_them():
+    """BEAST4 (POE2T10323): PoB names every Tamed Companion gem from one shared monster, so THE USER's five different
+    beasts all read "Companion: Starlit Harvester"; the Companion limit typed them as one and its name-wide -100% lines
+    zeroed all five. Now the type is the gem's monster, and a dropped group's line is for that group only."""
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    ids = [QUADRILLA, "Metadata/Monsters/StonebackRhoa/BrambleRhoa", QUADRILLA]
+    groups = [{"index": i, "enabled": True, "fullDPS": True,
+               "skills": [{"id": "SummonBeastPlayer", "name": "Companion: Starlit Harvester", "minion": mid}]}
+              for i, mid in enumerate(ids, 1)]
+    calls = []
+
+    def call(name, **kw):
+        calls.append(name)
+        return {"stats": {"FullDPS": 100.0}} if name == "setGroup" else {"FullDPS": 300.0}
+    a = Assumptions.__new__(Assumptions)
+    a.build = SimpleNamespace(groups=lambda: groups, call=call)
+    skills = [{"name": "Companion: Starlit Harvester", "group": i, "companion": True, "disabled": False}
+              for i in (1, 2, 3)]
+    unlimited = ["You can have any number of Companions of different types"]
+    mods, notes = a.companions(skills, unlimited, None)
+    drops = [m for m in mods if m.get("line") == "Minions deal 1% more Damage"]
+    # (the same species twice is one type: one of the two Quadrillas dropped, for its own group only; the Rhoa kept)
+    assert len(drops) == 1 and drops[0]["group"] in (1, 3) and drops[0]["scale"] == -100
+    label = next(n for n in notes if n["label"].startswith("Companion limit"))
+    assert "Companion: Bramble Rhoa" in label["basis"] and "Companion: Quadrilla" in label["basis"]
