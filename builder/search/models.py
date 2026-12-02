@@ -33781,9 +33781,29 @@ def beast_breaks(companions: list[dict], catalog: dict | None = None) -> list[di
             pct = m.get("twin_stats", {}).get(BEAST_BREAK_STAT)
             if pct:
                 out.append({"group": c.get("group"), "active": c.get("active"), "beast": c.get("beast") or "",
-                            "label": beast_mod_label(mod_id, catalog), "pct": number(pct[1] if isinstance(pct, list)
-                                                                                      else pct)})
+                            "mid": c.get("mid"), "label": beast_mod_label(mod_id, catalog),
+                            "pct": number(pct[1] if isinstance(pct, list) else pct)})
     return out
+
+
+def live_beast_entries(entries: list[dict] | None, groups: list[dict], dropped: "set[int] | None" = None) -> list[dict]:
+    """(BEAST5) The build.beast_grounds / beast_breaks entries whose beast is still in the build: its group enabled and
+    holding a Tamed Companion gem (BEAST_GEM_IDS) with the same monster. Both are written by the beast choice, which runs
+    in the assumptions AFTER the conditions settle, so a removed, swapped or restored-away companion's ground was read
+    for one more settle step (POE2T10353: the boss's Shock effect 28.8 -> 29.5 after the companion trial's undo, and the
+    round compared the trial with that inflated score: the companion "lost" to its own leftover). An entry without a
+    monster id (older choices) is kept by its group alone. `dropped`: the groups the Companion limit drops
+    (Assumptions.companions): one past the limit can't be summoned, so its ground and break are not on the boss."""
+    if not entries:
+        return []
+    live = {}
+    for g in groups:
+        if g.get("enabled", True) is False or g["index"] in (dropped or ()):
+            continue
+        for s in g.get("skills") or []:
+            if s.get("id") in BEAST_GEM_IDS:
+                live.setdefault(g["index"], set()).add(s.get("minion"))
+    return [e for e in entries if e.get("group") in live and (not e.get("mid") or e["mid"] in live[e["group"]])]
 
 
 def beast_break_rate(pct: float, row: dict | None) -> tuple[float, str]:
@@ -34111,6 +34131,7 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
             if m.get("kind") in ("ground", "burst"):
                 body = m["ground"] if m["kind"] == "ground" else {**m["burst"], "type": "burst"}
                 out.append({**body, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
+                            "mid": c.get("mid"),
                             "label": beast_mod_label(mod_id, catalog), "reach": c.get("reach"),
                             "speed": number((catalog["monsters"].get(c.get("mid") or "") or {}).get("speed"))
                             * (number(c.get("move")) or 1.0),  # (BEAST4: x the build's movement speed on it)

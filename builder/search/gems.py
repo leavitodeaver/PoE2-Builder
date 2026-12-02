@@ -57,6 +57,7 @@ CURSE_SECONDS = 45.0
 CURSE_SCREEN_KEEP = 2  # curses (screened with every seed in) whose seed variants and fills are tried
 CURSE_DAMAGE = re.compile(r"^Supports Curse.*\b(trigger|spawns?|damag\w*|erupt\w*)\b", re.S | re.I)
 # Groups the search adds whole: their skill and meta gems are raised as the attributes grow (relevel_added)
+SWAP_TRIALS = 3  # (BEAST5) groups a companion is tried in place of per persistent round, cheapest to lose first (search time)
 ADDED_LABELS = (PERSISTENT_LABEL, BLASPHEMY_LABEL, META_LABEL, MARK_LABEL, MIRAGE_LABEL, ROAR_LABEL, CURSE_LABEL)
 # (SPEED1, the manager 23 Nov 07:30: proposal 3) The calculated skill's choice is remembered by the state it was asked in:
 # PoB's XML (the groups' calculated skill, part and stat set, the Configuration tab), the search's scoring state outside
@@ -1763,8 +1764,10 @@ class Gems:
         best = None
         # No Spirit at all (Embrace the Darkness: "You have no Spirit"): nothing new can fit
         if len(player_groups) < gem_group_limit(self.build) and build.stats.get("Spirit"):
+            room = self.companion_room()  # (BEAST5: a Companion past the build's limit can't be summoned)
             names = [n for n in self.ctx.persistent_candidates
-                     if n not in present and self.affordable(n, 0.0, left) and self.usable(n)]
+                     if n not in present and self.affordable(n, 0.0, left) and self.usable(n)
+                     and (room or not self.creates_companion(n))]
             missing = [n for n in names if n not in self._requirements]
             if missing:
                 self._requirements.update(build.call("gemRequirements", names=missing, maxLevel=GEM_LEVEL)["gems"])
@@ -1782,9 +1785,13 @@ class Gems:
             curse = self.blasphemy_option(present, left, spare_floor)
             if curse is not None and curse[0] > build.score + EPSILON and (best is None or curse[0] > best[0]):
                 best = (curse[0], "curse", curse[1])
-            soul = self.soul_crystal_option(groups)  # (BEAST4, on loan: His Grave Command's Bound Undead)
+            soul = self.soul_crystal_option(groups) if room else None  # (BEAST4, on loan: His Grave Command's Undead)
             if soul is not None and soul > build.score + EPSILON and (best is None or soul > best[0]):
                 best = (soul, "soul", None)
+        elif build.stats.get("Spirit"):  # (BEAST5, on loan: the slots are full, a companion in place of a group)
+            swap = self.companion_swap_option(player_groups, present, left)
+            if swap is not None and swap[0] > build.score + EPSILON:
+                best = (swap[0], "swap", swap[1:])
         cursed = [g for g in groups if g["label"] == BLASPHEMY_LABEL]
         if own or cursed:
             # (a Blasphemy group goes as a whole: its Curse alone would be a button; disabling the Curse frees its Spirit)
@@ -1796,6 +1803,8 @@ class Gems:
         if best is None:
             return self.relevel_added()
         before = build.score
+        if best[1] == "swap":
+            return self.commit_companion_swap(*best[2], before)
         if best[1] in ("add", "curse", "soul"):
             from builder.search import models
 
@@ -2062,6 +2071,135 @@ class Gems:
         from builder.search import models
 
         return [{"name": models.SOUL_CRYSTAL_GEM, "level": GEM_LEVEL, "quality": GEM_QUALITY}]
+
+    def swappable_groups(self, player_groups: list[dict]) -> list[dict]:
+        """(BEAST5, on loan; the manager's ruling of 2 Dec ~09:06: "an import is a seed, not a cage", THE USER) The groups
+        a companion may take the slot of: any skill-slot group (search-added or imported) EXCEPT the main skill's group,
+        a group holding a skill or support the request requires or the named main skill, a group holding a gem of a
+        mechanic the request requires (kept whole: dropping it could lose the mechanic), and a companion group itself
+        (beasts don't replace each other, THE USER 1 Dec). Item-granted groups take no slot and are never in
+        player_groups."""
+        from builder.search import models
+
+        request = self.ctx.request
+        kept = set(request.require.skills) | set(request.require.supports) | ({request.main_skill} - {None})
+        mechanics = {m.lower() for m in request.require.mechanics}
+        out = []
+        for g in player_groups:
+            names = [x["name"] for x in g["gems"]]
+            if g.get("main") or kept & set(names) or g["label"] == models.SOUL_CRYSTAL_LABEL:
+                continue
+            if any(s.get("id") in models.BEAST_GEM_IDS for s in g.get("skills") or []):
+                continue
+            if mechanics and any(mechanics & {t.lower() for t in (self.ctx.gems.get(n) or {}).get("tags") or []}
+                                 | mechanics & {t.lower() for t in (self.ctx.gems.get(n) or {}).get("skillTypes") or []}
+                                 for n in names):
+                continue
+            out.append(g)
+        return out
+
+    def creates_companion(self, name: str) -> bool:
+        """(BEAST5) The gem summons a Companion that counts toward the limit (the game's Companion / CreatesCompanion
+        skill types, as the bridge's `companion` flag; models.COMPANION_FREE excepted)."""
+        from builder.search import models
+
+        types = (self.ctx.gems.get(name) or {}).get("skillTypes") or []
+        return ("Companion" in types or "CreatesCompanion" in types) and name not in models.COMPANION_FREE
+
+    def companion_room(self, without: int | None = None) -> bool:
+        """(BEAST5; MECHB33's limit, models.companion_limit) True if the build can summon one more Companion: its enabled
+        Companion groups (not counting group `without`, the one a swap would take out) are fewer than its limit (one,
+        two with Trusted Kinship / Yriel's Fostering, any with Sylvan's Effigy). A Companion past the limit can't be
+        summoned in the game, but PoB counts its monster's own buffs (MECHB33's labelled overcount): 5d0da43606 (main
+        Summon Infernal Hound, a Companion; no raiser) took a beast for +3.2% from them (POE2T10359 / 10360)."""
+        from builder.search import models
+
+        build = self.build
+        enabled = {g["index"] for g in build.groups() if g.get("enabled", True)}
+        held = {s["group"] for s in build.call("activeSkills")["skills"]
+                if s.get("companion") and not s.get("disabled") and s.get("group") in enabled
+                and s.get("name") not in models.COMPANION_FREE and s["group"] != without}
+        limit, _ = models.companion_limit([e["text"] for e in build.call("sourceLines")["lines"]])
+        return len(held) < limit
+
+    def companion_offers(self, present: set[str], left: float) -> list[tuple[str, str]]:
+        """(BEAST5) The companion groups a swap may bring in: the Tamed Companion gem (a persistent candidate the build
+        can use, afford and doesn't hold yet) under PERSISTENT_LABEL (so it counts in Full DPS: models.added_companion_
+        groups), and His Grave Command's Soul Crystal under its label where soul_crystal_option would offer one."""
+        from builder.search import models
+
+        name, offers = models.SOUL_CRYSTAL_GEM, []
+        if (name in self.ctx.persistent_candidates and name not in present and self.affordable(name, 0.0, left)
+                and self.usable(name) and self.usable_level(name)):
+            offers.append((name, PERSISTENT_LABEL))
+        groups = self.build.groups()
+        if (not models.soul_crystal_groups(groups)
+                and models.has_grave_command(self.build.call("sourceLines")["lines"])):
+            offers.append((name, models.SOUL_CRYSTAL_LABEL))
+        return offers
+
+    def companion_swap_option(self, player_groups: list[dict], present: set[str],
+                              left: float) -> tuple[float, int, str, str] | None:
+        """(BEAST5, on loan from SEARCH; the manager's ruling of 2 Dec ~09:06) With POE2_SEARCH_COMPANIONS on and every
+        skill slot full: a companion group (companion_offers) in place of one swappable group with Companion room once
+        it is out (companion_room), each pair tried FOR REAL
+        (remove, add, resolve, read, restore: the companion's beast and mods are chosen in the resolve, and Spirit the
+        removed group reserved comes free). A pair counts only if the companion scores above the build with that group
+        taken out and the slot left empty (its own gain, not the removal's). The groups are tried in the order of their
+        remove what-if (cheapest to lose first), at most SWAP_TRIALS of them (a search-time budget, not a game rate).
+        (best score, the group's index, gem, label) or None. Kept only on a better score than now, by the caller's keep
+        test (commit_companion_swap)."""
+        from builder.search import models
+
+        if not models.companions_on():
+            return None
+        offers = self.companion_offers(present, left)
+        swappable = self.swappable_groups(player_groups)
+        if not offers or not swappable:
+            return None
+        build = self.build
+        whatifs = build.gem_deltas([{"group": g["index"], "slot": 1, "remove": True} for g in swappable],
+                                   skip_ehp=False)
+        order = [g for _, g in sorted(zip((s for s, _ in whatifs), swappable), key=lambda t: -t[0])
+                 if self.companion_room(without=g["index"])][:SWAP_TRIALS]
+        if not order:
+            return None
+        snap, best = build.snapshot(), None
+        for group in order:
+            build.remove_group(group["index"])
+            if self.resolve is not None:
+                self.resolve()
+            emptied, freed = build.score, build.snapshot()  # (the slot freed, nothing in it yet)
+            for name, label in offers:
+                build.set_group(gems=self.persistent_gem(name) if label == PERSISTENT_LABEL else self.soul_crystal_gem(),
+                                label=label)
+                if self.resolve is not None:
+                    self.resolve()
+                # (2b75c, POE2T10370: a swap "won" by taking out a Spirit-reserving group, the hard Spirit and slot
+                # penalties falling, while the beast added nothing; the round then cycled. The companion must pay over
+                # the group taken out alone, not ride on its removal: removing a group is other moves' business)
+                if build.score > emptied + EPSILON and (best is None or build.score > best[0]):
+                    best = (build.score, group["index"], name, label)
+                build.restore(freed)
+            build.restore(snap)  # (exact: the snapshot carries the search's state; a resolve after it drifted)
+        return best
+
+    def commit_companion_swap(self, index: int, name: str, label: str, before: float) -> bool:
+        """(BEAST5) The chosen swap committed, kept only if the full rescore is HIGHER (the persistent round's keep test:
+        SEARCH36), else the build restored."""
+        build = self.build
+        snap = build.snapshot()
+        build.remove_group(index)
+        build.set_group(gems=self.persistent_gem(name) if label == PERSISTENT_LABEL else self.soul_crystal_gem(),
+                        label=label)
+        if self.resolve is not None:
+            self.resolve()
+        if build.worse(before) or build.score <= before + EPSILON:
+            build.restore(snap)
+            if self.resolve is not None:
+                self.resolve()
+            return False
+        return True
 
     def trial_new_group(self, name: str, label: str = PERSISTENT_LABEL) -> float:
         """Score adding a persistent skill for real: commit, resolve, read, undo."""

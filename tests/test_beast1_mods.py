@@ -454,7 +454,7 @@ def test_a_beasts_armour_break_joins_the_builds_breaks_and_the_choice_sees_it():
     """BEAST3 (item 3): 1000% of its Physical hit as Armour Break; the choice's proxy lowers the boss's Armour by the
     Fully Broken share it adds, nothing when PoB's box is already on."""
     breaks = models.beast_breaks([{"group": 3, "active": 1, "beast": "Q", "mods": ["MonsterArmourPenetration1"]}])
-    assert breaks == [{"group": 3, "active": 1, "beast": "Q", "label": breaks[0]["label"], "pct": 1000.0}]
+    assert breaks == [{"group": 3, "active": 1, "beast": "Q", "mid": None, "label": breaks[0]["label"], "pct": 1000.0}]
     rate, how = models.beast_break_rate(1000.0, {"minionPhysicalHit": 50.0, "minionSpeed": 2.0, "minionHitChance": 90})
     assert rate == pytest.approx(900.0) and "Armour broken a second" in how
     assert models.beast_break_rate(1000.0, {})[0] == 0.0
@@ -539,3 +539,196 @@ def test_a_soul_crystal_group_takes_an_undead_with_no_spirit_only_where_his_grav
     groups = [{"index": 2, "label": models.SOUL_CRYSTAL_LABEL, "skills": [{"id": "SummonBeastPlayer"}]},
               {"index": 3, "label": models.SEARCH_ADDED_LABEL, "skills": [{"id": "SummonBeastPlayer"}]}]
     assert models.soul_crystal_groups(groups) == [2]
+
+
+def test_a_companion_may_take_a_full_builds_slot_but_never_the_mains_a_required_groups_or_a_companions():
+    """BEAST5 (the manager's ruling of 2 Dec ~09:06): with every slot full, the persistent round may swap one group for a
+    companion group, tried for real and restored after each trial; the main skill's group, a group the request requires
+    (skill, support, the named main, a required mechanic's gem) and a companion group are never swapped; the switch off
+    offers nothing."""
+    import os
+    from types import SimpleNamespace
+    from builder.request.schema import BuildRequest, Choices
+    from builder.search import gems
+
+    request = BuildRequest(main_skill="Spark", require=Choices(skills=["Herald of Ice"], supports=["Feeding Frenzy"],
+                                                               mechanics=["totem"]))
+    ctx = SimpleNamespace(request=request, persistent_candidates=["Tamed Companion"],
+                          gems={"Ancestral Warcry": {"tags": ["totem"], "skillTypes": []}})
+    groups = [{"index": 1, "label": "", "main": True, "gems": [{"name": "Spark"}], "skills": []},
+              {"index": 2, "label": "", "gems": [{"name": "Herald of Ice"}], "skills": []},
+              {"index": 3, "label": "", "gems": [{"name": "Raise Zombie"}, {"name": "Feeding Frenzy"}], "skills": []},
+              {"index": 4, "label": "", "gems": [{"name": "Ancestral Warcry"}], "skills": []},
+              {"index": 5, "label": "", "gems": [{"name": "Tamed Companion"}], "skills": [{"id": "SummonBeastPlayer"}]},
+              {"index": 6, "label": models.SOUL_CRYSTAL_LABEL, "gems": [{"name": "Tamed Companion"}], "skills": []},
+              {"index": 7, "label": "", "gems": [{"name": "Frost Wall"}], "skills": []},
+              {"index": 8, "label": gems.PERSISTENT_LABEL, "gems": [{"name": "Archmage"}], "skills": []}]
+    g = gems.Gems.__new__(gems.Gems)
+    g.ctx = ctx
+    assert [x["index"] for x in g.swappable_groups(groups)] == [7, 8]
+
+    log, state = [], {"score": 5.0}
+    scores = {(7, "auto: persistent"): 6.0, (8, "auto: persistent"): 7.0}
+
+    class FakeBuild:
+        stats = {"Spirit": 100}
+
+        @property
+        def score(self):
+            return state["score"]
+
+        def groups(self):
+            return groups
+
+        def call(self, name, **k):
+            return {"lines": [], "skills": []}
+
+        def gem_deltas(self, changes, skip_ehp):
+            return [(4.0 if c["group"] == 7 else 4.5, {}) for c in changes]
+
+        def snapshot(self):
+            return {"score": 5.0}
+
+        def restore(self, snap):
+            state["score"] = snap["score"]
+
+        def remove_group(self, index):
+            state["removed"] = index
+
+        def set_group(self, gems, label):
+            state["score"] = scores[(state["removed"], label)]
+            log.append((state["removed"], label))
+
+    g.build, g.resolve = FakeBuild(), None
+    g.affordable = lambda n, f, l: True
+    g.usable = lambda n, stats=None: True
+    g.usable_level = lambda n: 11
+    old = os.environ.get("POE2_SEARCH_COMPANIONS")
+    try:
+        os.environ["POE2_SEARCH_COMPANIONS"] = "0"
+        assert g.companion_swap_option(groups, {"Spark"}, 1e9) is None
+        os.environ["POE2_SEARCH_COMPANIONS"] = "1"
+        best = g.companion_swap_option(groups, {"Spark"}, 1e9)
+    finally:
+        if old is None:
+            os.environ.pop("POE2_SEARCH_COMPANIONS", None)
+        else:
+            os.environ["POE2_SEARCH_COMPANIONS"] = old
+    assert log == [(8, "auto: persistent"), (7, "auto: persistent")]  # (cheapest to lose first: 8's what-if 4.5)
+    assert best == (7.0, 8, "Tamed Companion", "auto: persistent") and state["score"] == 5.0
+
+
+def test_a_removed_or_swapped_beasts_ground_and_break_stop_counting_at_once():
+    """BEAST5 (POE2T10353): build.beast_grounds / beast_breaks are written by the beast choice after the conditions settle;
+    the conditions read only the entries whose group is still an enabled Tamed Companion holding the same monster, so a
+    trial's undo doesn't leave the beast's Shocked Ground on the boss for one more settle step."""
+    entries = [{"group": 13, "mid": QUADRILLA, "type": "Shocked"}, {"group": 9, "mid": "other", "type": "Shocked"},
+               {"group": 10, "mid": QUADRILLA, "type": "Chilled"}, {"group": 11, "type": "Shocked"}]
+    groups = [{"index": 9, "skills": [{"id": "SummonBeastPlayer", "minion": QUADRILLA}]},
+              {"index": 10, "enabled": False, "skills": [{"id": "SummonBeastPlayer", "minion": QUADRILLA}]},
+              {"index": 11, "skills": [{"id": "SummonBeastPlayer", "minion": "x"}]},
+              {"index": 12, "skills": [{"id": "WarBannerPlayer"}]}]
+    assert models.live_beast_entries(entries, groups) == [{"group": 11, "type": "Shocked"}]
+    assert models.live_beast_entries(None, groups) == []
+    assert models.beast_grounds([{"mods": [], "group": 3, "mid": QUADRILLA}]) == []
+
+
+def test_a_beast_past_the_companion_limit_counts_none_of_its_mods():
+    """BEAST5 (POE2T10357 / 10358: 5d0da43606's main Summon Infernal Hound is a Companion, so a search-added beast was
+    dropped by the limit yet its Physical Damage Aura, Shocked Ground and Beacons still counted, +7.6%): one past the limit
+    can't be summoned, so its kept mods' lines and its grounds / breaks are left out."""
+    entries = [{"group": 9, "mid": QUADRILLA, "type": "Shocked"}, {"group": 11, "mid": QUADRILLA, "type": "Shocked"}]
+    groups = [{"index": 9, "skills": [{"id": "SummonBeastPlayer", "minion": QUADRILLA}]},
+              {"index": 11, "skills": [{"id": "SummonBeastPlayer", "minion": QUADRILLA}]}]
+    assert [e["group"] for e in models.live_beast_entries(entries, groups, {11})] == [9]
+    build = _Build()
+    a = _assumptions(build)
+    a.beast_choices = {9: {"group": 9, "skill": "Companion: Q", "beast": "Q", "mods": [], "lines": []},
+                       11: {"group": 11, "skill": "Companion: Q", "beast": "Q", "mods": [], "lines": []}}
+    a.beast_damage_line = lambda group, grounds: ([], [])
+    a.companion_dropped = {11}
+    _, notes = a.beast_mod_lines()
+    assert len(notes) == 1
+
+
+def test_no_companion_is_offered_past_the_builds_companion_limit():
+    """BEAST5 (POE2T10359 / 10360): a Companion past the limit can't be summoned (PoB still counts its monster's own
+    buffs), so a build whose Companion slots are full gets none added; a swap that takes out a Companion makes room."""
+    from types import SimpleNamespace
+    from builder.search import gems
+
+    skills = [{"group": 1, "name": "Summon Infernal Hound", "companion": True},
+              {"group": 2, "name": "Wild Protector", "companion": True}, {"group": 3, "name": "Frost Wall"}]
+    lines = []
+    build = SimpleNamespace(groups=lambda: [{"index": i} for i in (1, 2, 3)],
+                            call=lambda name, **k: {"skills": skills, "lines": [{"text": t} for t in lines]})
+    g = gems.Gems.__new__(gems.Gems)
+    g.build = build
+    g.ctx = SimpleNamespace(gems={"Tamed Companion": {"skillTypes": ["Companion", "CreatesCompanion", "Persistent"]},
+                                  "Wild Protector": {"skillTypes": ["Companion"]}, "Archmage": {"skillTypes": ["Persistent"]}})
+    assert not g.companion_room() and g.companion_room(without=1)  # (Wild Protector doesn't count: its text)
+    assert g.creates_companion("Tamed Companion") and not g.creates_companion("Archmage")
+    assert not g.creates_companion("Wild Protector")
+    lines.append("You can have two Companions of different types")
+    assert g.companion_room()
+
+
+def test_a_swap_counts_only_what_the_companion_adds_over_the_group_taken_out():
+    """BEAST5 (2b75c, POE2T10370): taking out a Spirit-reserving group lifted the score (hard penalties fell) while the
+    beast added nothing; the swap must not take credit for the removal."""
+    import os
+    from types import SimpleNamespace
+    from builder.request.schema import BuildRequest
+    from builder.search import gems
+
+    groups = [{"index": 1, "label": "", "main": True, "gems": [{"name": "Spark"}], "skills": []},
+              {"index": 2, "label": "", "gems": [{"name": "Herald of Ice"}], "skills": []}]
+    state = {"score": 5.0}
+
+    class FakeBuild:
+        stats = {"Spirit": 100}
+
+        @property
+        def score(self):
+            return state["score"]
+
+        def groups(self):
+            return groups
+
+        def call(self, name, **k):
+            return {"lines": [], "skills": []}
+
+        def gem_deltas(self, changes, skip_ehp):
+            return [(8.0, {}) for _ in changes]
+
+        def snapshot(self):
+            return {"score": state["score"]}
+
+        def restore(self, snap):
+            state["score"] = snap["score"]
+
+        def remove_group(self, index):
+            state["score"] = 8.0  # (the Spirit deficit gone)
+
+        def set_group(self, gems, label):
+            state["score"] = state["score"] + gain[0]
+
+    g = gems.Gems.__new__(gems.Gems)
+    g.ctx = SimpleNamespace(request=BuildRequest(), persistent_candidates=["Tamed Companion"], gems={})
+    g.build, g.resolve = FakeBuild(), None
+    g.affordable = lambda n, f, l: True
+    g.usable = lambda n, stats=None: True
+    g.usable_level = lambda n: 11
+    old = os.environ.get("POE2_SEARCH_COMPANIONS")
+    try:
+        os.environ["POE2_SEARCH_COMPANIONS"] = "1"
+        gain = [0.0]
+        assert g.companion_swap_option(groups, set(), 1e9) is None and state["score"] == 5.0
+        gain = [0.5]
+        assert g.companion_swap_option(groups, set(), 1e9) == (8.5, 2, "Tamed Companion", "auto: persistent")
+        assert state["score"] == 5.0
+    finally:
+        if old is None:
+            os.environ.pop("POE2_SEARCH_COMPANIONS", None)
+        else:
+            os.environ["POE2_SEARCH_COMPANIONS"] = old

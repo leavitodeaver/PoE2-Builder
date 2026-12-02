@@ -5808,6 +5808,9 @@ class Assumptions:
         giant_mods, giant_notes = models.gigantic_revived_model(texts, found, main, stats)  # (MECHB39)
         squall_mods, squall_notes = models.lord_squall_model(texts, found, main, stats)  # (MECHB74, R70-4)
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
+        # (MECHB33: the Companion limit; BEAST5: computed before the beast lines, which skip a Tamed Companion it drops:
+        # one past the limit can't be summoned, so its mods, grounds and breaks count for nothing either)
+        comp_mods, comp_notes = self.companions(skills, [e["text"] for e in source_lines], main)
         beast_mods, beast_notes = self.beast_mod_lines()  # (BEAST1: each tamed beast's kept monster modifiers)
         natural_mods, natural_notes = natural_mods + beast_mods, natural_notes + beast_notes
         squall_mods, squall_notes = squall_mods + natural_mods, squall_notes + natural_notes
@@ -6452,8 +6455,7 @@ class Assumptions:
             hit_cut(build, echo_mods, main.name)
         count_mods, count_notes = models.hazard_count_model(main, stats)  # (MECHB33: a use's hazards on the boss)
         hand_mods, hand_notes = hand_mods + count_mods, hand_notes + count_notes
-        comp_mods, comp_notes = self.companions(skills, [e["text"] for e in source_lines], main)  # (MECHB33: the limit)
-        hand_mods, hand_notes = hand_mods + comp_mods, hand_notes + comp_notes
+        hand_mods, hand_notes = hand_mods + comp_mods, hand_notes + comp_notes  # (MECHB33's limit, computed above)
         zarokh_mods, zarokh_notes = models.zarokh_model(main, supports.get(main.group, []) if main else [], stats)  # (MECHB33)
         hand_mods, hand_notes = hand_mods + zarokh_mods, hand_notes + zarokh_notes
         hit_cut(build, zarokh_mods, main.name if main else None)  # (MECHB54: its hits a use, models.with_hits_per_use)
@@ -9325,6 +9327,7 @@ class Assumptions:
         past its limit deal nothing, and the per-different-Companion line reads the kept count. Each group's Full DPS
         share is PoB's Full DPS with and without the group in it (put back after)."""
         groups = {}
+        self.companion_dropped = self.build.companion_dropped = set()  # (BEAST5: set below when the limit drops any)
         for s in skills:
             if not s.get("companion") or s.get("disabled") or s.get("group") is None or s["name"] in models.COMPANION_FREE:
                 continue
@@ -9358,6 +9361,9 @@ class Assumptions:
         else:
             rows = [(i, k, 0.0, True) for i, (k, _) in groups.items()]
         kept, dropped = models.companion_plan(rows, limit)
+        # (BEAST5) the dropped groups, read by beast_mod_lines in this pass and by the conditions' beast grounds / breaks
+        # (models.live_beast_entries) from the next settle on
+        self.companion_dropped = self.build.companion_dropped = set(dropped)
         mods, notes = models.companion_per_type_model(texts, len(kept))
         if dropped:
             for index in dropped:
@@ -17131,7 +17137,8 @@ class Assumptions:
     def beast_mod_lines(self) -> tuple[list[dict], list[dict]]:
         """(BEAST1) The lines and notes of every Tamed Companion's kept mods (choose_beast_mods); (BEAST3) each one's own
         damage on the boss as an added source (beast_damage_line)."""
-        companions = [c for _, c in sorted(self.beast_choices.items())]
+        dropped = getattr(self, "companion_dropped", None) or set()  # (BEAST5: past the Companion limit: not summoned)
+        companions = [c for g, c in sorted(self.beast_choices.items()) if g not in dropped]
         mods, notes = models.beast_mod_model(companions)
         grounds = getattr(self.build, "beast_grounds", None) or []
         for c, note in zip(companions, notes):

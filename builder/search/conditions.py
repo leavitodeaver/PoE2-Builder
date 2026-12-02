@@ -13950,11 +13950,19 @@ class Conditions:
         count = sum(number(s.summon.get("limit")) for s in reviving)
         return (count, models.revive_seconds(reviving)[0]) if count > 0 else (0.0, 0.0)
 
+    def live_beast_entries(self, name: str) -> list[dict]:
+        """(BEAST5) build.<name> (beast_grounds / beast_breaks) for the beasts still in the build (models.live_beast_
+        entries): those lists are written by the beast choice after the conditions settle, so a companion just removed
+        or swapped out would otherwise count here for one more settle step."""
+        entries = getattr(self.build, name, None) or []
+        return (models.live_beast_entries(entries, self.build.groups(), getattr(self.build, "companion_dropped", None))
+                if entries else [])
+
     def beast_break_others(self) -> list[tuple]:
         """(BEAST3; models.beast_breaks) [(name, Armour broken a second, how)] for the tamed beasts' Armour Break, beside
         break_others' groups: each beast's group's useRates row (its minion's Physical hit, uses, hit chance)."""
         out = []
-        for b in getattr(self.build, "beast_breaks", None) or []:
+        for b in self.live_beast_entries("beast_breaks"):
             if b.get("group") is None:
                 continue
             got = self.build.call("useRates", indices=[b["group"]], actives=[b.get("active") or 1])["rates"]
@@ -15796,11 +15804,14 @@ class Conditions:
         if THUNDEROUS_LEAP in gem_types:  # (MECH105, R54-6: its quality ground at the Leaps that Detonate a Spear)
             stats["_sg_leap"] = self._leap_ground(stats)
         stats["_shocked_ground"] = shocked_ground(stats, texts)
-        stats["_beast_ground"] = beast_ground_share(stats, getattr(self.build, "beast_grounds", None))  # (BEAST2)
-        stats["_beast_grounds"] = list(getattr(self.build, "beast_grounds", None) or [])  # (MECH129: beast_ground_you)
+        beast_live_grounds = self.live_beast_entries("beast_grounds")  # (BEAST5: only beasts still in the build)
+        stats["_beast_ground"] = beast_ground_share(stats, beast_live_grounds)  # (BEAST2)
+        # (MECH129: beast_ground_you; AUDIT54 A54-18 / AUDIT55 A55-2 (a), the TRAIN 166 merge: the live beasts only,
+        # so a beast removed, swapped out or past the Companion limit lays no ground for these readers either)
+        stats["_beast_grounds"] = list(beast_live_grounds)
         burn = beast_ground_share(stats, stats["_beast_grounds"], "Ignited")  # (MECH129: its Ignited Ground at the boss)
         stats["_beast_ignite"] = (burn[0], burn[2]) if burn[0] > 0 else None
-        chill = beast_ground_share(stats, getattr(self.build, "beast_grounds", None), "Chilled")  # (BEAST3: Frosted)
+        chill = beast_ground_share(stats, beast_live_grounds, "Chilled")  # (BEAST3: Frosted)
         stats["_beast_chill"] = (chill[0], chill[2]) if chill[0] > 0 else None
         creeping = self._creeping_chill(texts, stats) if CREEPING_CHILL in gem_types else None
         nexus = tuple(g["index"] for g in self.build.groups() if g.get("enabled", True)  # (MECH128)
