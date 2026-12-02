@@ -1913,11 +1913,22 @@ class Search:
         if not PLAYER_TIME or (not any(number(v) > 0 for v in (getattr(build, "bypass_inc", None) or {}).values())
                                and start <= 0):
             return
-        trials = {cut: self._press(cut_key, cut) for cut in BYPASS_CUTS}
+        def trial(cut: float) -> tuple[float, float]:
+            # (each cut settled to rest, as the upkeep round's on / off readings (_rest_rescore): the cut moves the
+            # bypass uses (conditions), then the Warcries' rate and time line (assumptions), then the presses, a round
+            # behind each other; one settle read transients, POE2T10405: 3.8 DPS at a half cut)
+            choices = press_choices(build)
+            if cut > 0:
+                choices[cut_key] = cut
+            else:
+                choices.pop(cut_key, None)
+            setattr(build.objective, PRESS_CHOICES, choices)
+            return self._rest_rescore(f"bypass cut {cut:g}")
+        trials = {cut: trial(cut) for cut in BYPASS_CUTS}
         top = max(score for score, _ in trials.values())
         best = min(c for c in BYPASS_CUTS if trials[c][0] >= top - EPSILON)
         if best != BYPASS_CUTS[-1]:
-            self._press(cut_key, best)
+            trial(best)
         self.bypass_rows = {"cut": best, "trials": {c: {"score": round(v[0], 6), "dps": round(v[1], 1)}
                                                     for c, v in trials.items()}}
 
