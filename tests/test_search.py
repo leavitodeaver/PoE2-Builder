@@ -1202,7 +1202,8 @@ def test_shocked_ground_shocks_the_boss_and_counts_you_standing_in_it(monkeypatc
     assert on_stats["_shocked_ground"][0] == pytest.approx(1.0)
     got = by["conditionOnShockedGround"].value_fn(["Gain 15% of Damage as Extra Lightning Damage while on Shocked "
                                                    "Ground"], on_stats)
-    assert got[2] == pytest.approx(0.5) and "reach 2.5 m" in got[1]
+    # (MECH129: THE USER's 2 Dec ruling: your own ground gives 0; the old reading is the 'if it counted' row)
+    assert got[0] == 0 and "if it counted" in got[1] and "on 50% of the fight" in got[1] and "reach 2.5 m" in got[1]
     leap, how = shocked_ground({"Speed": 1, "CritChance": 50, "_sg_support": 4000}, [])
     assert leap == pytest.approx(1 - 0.5 ** 4) and "Shocking Leap" in how
     # a skill whose duration stat isn't found: labelled, not counted
@@ -1229,8 +1230,8 @@ def test_shocked_ground_shocks_the_boss_and_counts_you_standing_in_it(monkeypatc
     # you in it: Stormwalker at the ground's share in melee, not from 6 m
     walker = ["Gain 15% of Damage as Extra Lightning Damage while on Shocked Ground"]
     near = {"_shocked_ground": (0.6, "x"), "_distance_choice": (1.0, "melee")}
-    on, basis, up = by["conditionOnShockedGround"].value_fn(walker, near)
-    assert on and up == pytest.approx(0.6) and "the user" in basis and "MEDIUM" in basis
+    on, basis = by["conditionOnShockedGround"].value_fn(walker, near)  # (MECH129: THE USER's 2 Dec ruling: 0, the row)
+    assert on == 0 and "on 60% of the fight" in basis and "THE USER's 11 Nov reading, reversed 2 Dec" in basis
     assert not by["conditionOnShockedGround"].value_fn(walker, {**near, "_distance_choice": (6.0, "ranged")})[0]
     assert by["conditionOnShockedGround"].value_fn(["Unrelated"], near) == (0.0, "")
 

@@ -30,8 +30,9 @@ def test_you_stand_in_the_beasts_circle_by_the_angles_round_the_boss(monkeypatch
 def test_on_shocked_ground_takes_the_beasts_ground_when_you_have_none(monkeypatch):
     monkeypatch.setattr(conditions, "beast_ground_you", lambda stats, grounds, kind: (0.3, "the bear's", 0.6))
     line = ["Gain 15% of Damage as Extra Lightning Damage while on Shocked Ground"]
-    on, basis, up = conditions._on_shocked_ground(line, {"_shocked_ground": (0.0, "")})
-    assert on is True and abs(up - 0.3) < 1e-9 and "standing by the beast 60%" in basis and "UNVERIFIED" in basis
+    on, basis = conditions._on_shocked_ground(line, {"_shocked_ground": (0.0, "")})
+    # (THE USER's 2 Dec ruling: an ally's ground gives 0; the old reading is the 'if it counted' row)
+    assert on == 0 and "if it counted" in basis and "on 30% of the fight" in basis and "standing by the beast 60%" in basis
     assert conditions._on_shocked_ground([], {}) == (0.0, "")  # (no line: nothing)
     monkeypatch.setattr(conditions, "beast_ground_you", lambda stats, grounds, kind: (0.0, "", 0.0))
     assert conditions._on_shocked_ground(line, {"_shocked_ground": (0.0, "")})[0] == 0.0  # (no beast: as before)

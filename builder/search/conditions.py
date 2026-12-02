@@ -11765,12 +11765,39 @@ def ground_shock_magnitude(mag: dict | None) -> tuple[float, str]:
                              f"duration not counted (MEDIUM: two sources and the user's expectation, not tested in game)")
 
 
+# "While on X Ground" lines: only ground that affects you (MECH129; THE USER's ruling, 2 Dec 2026 ~16:40, card "Switch to
+# no", after RESEARCH84 / RESEARCH85, research/own-ground-while-on-lines-r85.md: HIGH for your own ground, ~12 player tests in
+# 8 GGG forum threads Sep 2025 - Nov 2026; MEDIUM-HIGH for an ally's). The game files give each ground ONE buff
+# (GroundEffectTypes ShockedGround / ChilledGround / IgnitedGround -> shocked_ground / chilled_ground / ignited_ground, an
+# AilmentApplicationAura) that both applies the ailment and sets the "on ground" state (is_on_ground_lightning_shock /
+# _ice_chill / _fire_burn, the Walker lines' own stat ids), and it goes only on whoever the ground is hostile to. So your
+# own ground and an ally's (a tamed beast's, a minion's) give 0 for Stormwalker / Frostwalker / Flamewalker and the "while
+# on ... Ground" lines; the old reading (THE USER's 11 Nov 2026 answer) is kept as a labelled row. The lines switch on only
+# from BOSS / MAP ground: of the presets, Arbiter of Ash's Chilled Ground, The Raven Trickster's Ignited Ground and Atziri's
+# Shocked Ground (boss_hits.GROUND_AILMENTS) make one, but no rate is modelled for those skills: 0, a labelled GAP (an
+# UNDERCOUNT for those bosses; no flat rate); maps' ground mods aren't modelled (pinnacle arenas). Re-check at the 1.0 patch
+# notes (11 Dec 2026): GGG never said whether it is intended.
+GROUND_LINES_RULING = ("your own and an ally's ground don't give you the 'on Ground' state (only ground hostile to you "
+                       "does: THE USER's ruling 2 Dec 2026, RESEARCH85 HIGH / MEDIUM-HIGH)")
+
+
+def _ground_lines_off(kind: str, got: tuple, stats: dict) -> tuple[object, str]:
+    """0 for a "while on `kind` Ground" line (the note above), the old reading as a labelled row."""
+    old = number(got[2]) if len(got) == 3 else 0.0
+    element = {"Shocked": "Shock", "Chilled": "Chill", "Ignited": "Ignite"}[kind]
+    makers = [f"{b}: {g[element]}" for b, g in boss_hits.GROUND_AILMENTS.items() if element in g]
+    return 0.0, (f"0: {GROUND_LINES_RULING}; the boss's own {kind} Ground ({'; '.join(makers) or 'no preset makes one'}) "
+                 f"not modelled yet (a labelled GAP, no flat rate); row: if it counted (THE USER's 11 Nov reading, reversed "
+                 f"2 Dec): on {old:.0%} of the fight" + (f" ({got[1]})" if got[1] else ""))
+
+
 def _on_shocked_ground(lines: list[str], stats: dict) -> tuple[object, str]:
-    """You on Shocked Ground: your own (_on_own_shocked_ground) or a tamed beast's (MECH129, beast_ground_you)."""
+    """You on Shocked Ground: 0 (_ground_lines_off); your own (_on_own_shocked_ground) and a tamed beast's (MECH129,
+    beast_ground_you) only as the 'if it counted' row."""
     got = _on_own_shocked_ground(lines, stats)
     if not any(ON_SHOCKED_GROUND.search(t) for t in lines):
         return got
-    return _beast_you_join("Shocked", got, stats)
+    return _ground_lines_off("Shocked", _beast_you_join("Shocked", got, stats), stats)
 
 
 def _on_own_shocked_ground(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -11820,7 +11847,7 @@ def _on_own_ground(kind: str):
     def value(lines: list[str], stats: dict) -> tuple[object, str]:
         if not any(pattern.search(t) for t in lines):
             return 0.0, ""
-        return _beast_you_join(kind, own(stats), stats)  # (MECH129: a tamed beast's ground too)
+        return _ground_lines_off(kind, _beast_you_join(kind, own(stats), stats), stats)  # (MECH129: THE USER, 2 Dec)
 
     def own(stats: dict) -> tuple[object, str]:
         share, how = stats.get(key) or (0.0, "")

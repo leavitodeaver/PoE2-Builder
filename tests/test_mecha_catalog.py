@@ -144,14 +144,15 @@ def test_you_on_your_own_chilled_or_ignited_ground_follow_the_grounds_share_with
     frost = ["Gain 15% of Damage as Extra Cold Damage while on Chilled Ground"]
     flame = ["Gain 15% of Damage as Extra Fire Damage while on Ignited Ground"]
     near = {"_distance_choice": (1.0, "melee"), "_chilled_ground": (0.6, "Frost Wall"), "_ignited_ground": (0.5, "x")}
-    on, basis, up = conditions._on_own_ground("Chilled")(frost, near)
-    assert on and up == pytest.approx(0.6) and "without it: off" in basis
-    on, _, up = conditions._on_own_ground("Ignited")(flame, near)
-    assert on and up == pytest.approx(0.5)
+    # (MECH129: THE USER's 2 Dec ruling: your own ground gives 0; the old reading is the 'if it counted' row)
+    on, basis = conditions._on_own_ground("Chilled")(frost, near)
+    assert on == 0 and "if it counted" in basis and "on 60% of the fight" in basis
+    on, basis = conditions._on_own_ground("Ignited")(flame, near)
+    assert on == 0 and "on 50% of the fight" in basis and "The Raven Trickster" in basis
     assert conditions._on_own_ground("Chilled")(flame, near)[0] == 0  # (the line decides which ground)
     far = {**near, "_distance_choice": (8.0, "ranged")}
     off, why = conditions._on_own_ground("Ignited")(flame, far)
-    assert off == 0 and "outside your Ignited Ground" in why and "50%" in why  # (the standing-in-it row)
+    assert off == 0 and "outside your Ignited Ground" in why and "on 0% of the fight" in why  # (the row)
     none, why = conditions._on_own_ground("Chilled")(frost, {"_distance_choice": (1.0, "melee")})
     assert none == 0 and "no Chilled Ground of your own" in why
 
