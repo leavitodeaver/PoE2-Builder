@@ -81,3 +81,13 @@ def test_a_gem_stat_supports_line_goes_to_the_copy_that_has_it_only():
     assert len(same) == len(mods) and not any("group" in m for m in same)
     differ = [m for m in models.gem_stat_model([has, Skill("Comet", 2, support_stats={stat: 5})])[0] if m.get("skill") == "Comet"]
     assert {m["group"] for m in differ} == {1, 2}
+
+
+def test_the_audit_judges_a_quality_stat_across_every_set():
+    from builder.ledger import coverage
+    reads = coverage.calc_reads()
+    skill = {"sets": [{"label": "Melee", "stats": [{"stat": "q", "source": "quality"}, {"stat": "own", "source": "constant"}]},
+                      {"label": "Projectile", "stats": {"1": {"stat": "q", "mapped": True, "names": ["Damage"]},
+                                                        "2": {"stat": "own", "mapped": True, "names": ["Damage"]},
+                                                        "3": {"stat": "x", "mapped": True, "names": []}}}]}
+    assert coverage.read_in_sets(skill, reads) == {"q": ["Projectile"], "own": ["Projectile"]}

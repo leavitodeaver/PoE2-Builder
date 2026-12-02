@@ -962,6 +962,25 @@ def stat_covered(covered: dict, stat: str, skill: str) -> tuple[str, str] | None
     return None
 
 
+def _values(rows) -> list:
+    return list(rows.values()) if isinstance(rows, dict) else list(rows or [])
+
+
+def read_in_sets(skill: dict, reads: dict) -> dict[str, list[str]]:
+    """(GEM59; AUDIT50 A50-20) {stat: the labels of the skill's stat sets whose map PoB reads it through}: a stat is judged
+    across ALL of a skill's sets before the audit says PoB never reads it. A QUALITY stat is one value PoB adds to every
+    set's stats (CalcTools.buildSkillInstanceStats), so a set that maps it reads it (Falling Thunder's
+    lightning_strike_damage_+%_final_per_power_charge, act_int.lua 7090 / 7207). A set's OWN stat acts on that set: another
+    set's map doesn't read it, so its row stays open and says which set does (Lightning Spear's Lightning Bolts)."""
+    found: dict[str, list[str]] = {}
+    for set_ in _values(skill.get("sets")):
+        for stat in _values(set_.get("stats")):
+            names = _values(stat.get("names"))
+            if stat.get("mapped") and names and not unread(names, reads):
+                found.setdefault(stat["stat"], []).append(str(set_.get("label") or "its first set"))
+    return found
+
+
 def gem_stat_pattern_entry(stat: str, skill: str | None = None):
     for entry in entries():
         if (entry.kind == "gem_stat" and entry.pattern is not None and entry.pattern.search(stat)
@@ -1204,6 +1223,7 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
             kind = ("support gem" if skill.get("support") else "active gem") if gems else \
                 "hidden" if skill.get("hidden") else "granted skill"
             source = f"{skill['name']} ({skill['id']})"
+            elsewhere = read_in_sets(skill, reads)  # (GEM59)
             for set_ in skill.get("sets") or []:
                 stats = set_.get("stats") or []
                 if isinstance(stats, dict):
@@ -1217,8 +1237,12 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
                     elif found := gem_stat_pattern_entry(name, skill["name"]):
                         status, entry = "ledger", found.id
                         reason = "translated" if found.replace else "no effect on what's calculated"
+                    elif not stat.get("mapped") and stat.get("source") == "quality" and elsewhere.get(name):
+                        status, entry, reason = "pob", None, (f"a quality stat (added to every set), read through the "
+                                                              f"{' / '.join(elsewhere[name])} set's map")
                     elif not stat.get("mapped"):
-                        status, entry, reason = "none", None, "PoB never reads this stat"
+                        status, entry, reason = "none", None, "PoB never reads this stat" + (
+                            f" in this set (its {' / '.join(elsewhere[name])} set's copy is read)" if elsewhere.get(name) else "")
                     elif not names and (flag := skill_flag_stats().get(name)):
                         status, entry, reason = "pob", None, f"PoB sets the skill flag {flag!r} from it"
                     elif not names:
@@ -1700,6 +1724,7 @@ def _build_index(data_dir: str) -> dict:
         names = list(names.values()) if isinstance(names, dict) else names
         if not names and skill["id"].endswith(("Player", "PlayerTwo", "PlayerThree")):
             names = [skill["name"]]  # (COV56) an item-granted skill (Malice) is listed by its own name in a build
+        elsewhere = read_in_sets(skill, reads)  # (GEM59)
         for set_ in skill.get("sets") or []:
             stats = set_.get("stats") or []
             for stat in list(stats.values()) if isinstance(stats, dict) else stats:
@@ -1710,6 +1735,8 @@ def _build_index(data_dir: str) -> dict:
                     name in gem_stat_box_conditions()  # (COV56: the audit's own two rules)
                 if stat.get("mapped") and stat.get("names") and not unread(stat["names"], reads) and not boxed:
                     continue
+                if not stat.get("mapped") and stat.get("source") == "quality" and elsewhere.get(name):
+                    continue  # (GEM59: read through another set's map)
                 reason = "PoB never reads this gem stat" if not stat.get("mapped") else \
                     "PoB counts this gem stat only behind a Configuration box nothing ticks" if boxed else \
                     "PoB maps this gem stat to nothing a calculation reads"
