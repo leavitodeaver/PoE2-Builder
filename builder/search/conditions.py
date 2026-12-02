@@ -15928,13 +15928,27 @@ class Conditions:
         # (restored, or on before this rule) is held as before.
         key = Conditions._hold_key(self)  # (a stand-in Conditions in tests has no methods)
         held = self.__dict__.setdefault("hold_keys", {})
+        floored = []
         for var, up in self.found_uptimes.items():  # (SWITCH_ON: off ones switch on only from 7% of the fight)
             if up >= SWITCH_ON and var in self.active:
                 held[var] = key
             stale = var in self.active and held.get(var, key) != key
             if ((var not in self.active or stale) and up < SWITCH_ON and var in found
                     and found[var][0] is not False):
-                del found[var]
+                # (MECH128; RAMP7's 2b75b finding, an UNDERCOUNT) a box whose evidence gives a value with the effect off
+                # (off_values: Withered's stacks without Blackflame's Ignited share, or the real fight's floor of a mean
+                # stack count) keeps that value the whole fight when its higher value's share is too small to switch on:
+                # before, the whole box went, so 2b75b's 9-for-3%-of-the-fight / 8-otherwise Withered fell to 0 stacks
+                # (headline 246,776 -> 182,953 with one more resolve on ramp1, POE2T0999)
+                floor = (getattr(self, "off_values", None) or {}).get(var)
+                if isinstance(floor, (int, float)) and not isinstance(floor, bool) and floor > 0:
+                    found[var] = (floor, f"{found[var][1]}; its {found[var][0]:g} only {up:.1%} of the fight (under "
+                                         f"{SWITCH_ON:.0%}): {floor:g} held the whole fight")
+                    floored.append(var)
+                else:
+                    del found[var]
+        for var in floored:  # (a whole-fight value now: no part-time weighing)
+            self.found_uptimes.pop(var, None)
         changes: dict[str, object] = {}
         for condition in CONDITIONS:
             want = found.get(condition.var)

@@ -44,3 +44,35 @@ def test_buildup_others_keeps_each_groups_freeze_fill():
     groups = [{"index": 2, "gems": [{"name": "Frostbolt"}]}, {"index": (3, 2), "gems": [{"name": "Comet"}]}]
     out = c.buildup_others(rows, groups, {"Frostbolt", "Comet"}, 1)
     assert out[c.FREEZE_BY_GROUP] == pytest.approx({2: 0.2, 3: 0.05}) and out["Freeze"] == pytest.approx(0.25)
+
+
+def test_a_box_the_hold_down_turns_off_keeps_its_off_value():
+    """(MECH128; RAMP7's 2b75b finding) Withered at 9 stacks for 3% of the fight and 8 otherwise: under SWITCH_ON with no
+    hold, the box falls to its off value (8 stacks the whole fight), not to no Withered at all."""
+    from types import SimpleNamespace
+
+    from builder.search.conditions import Conditions
+
+    var = "multiplierWitheredStackCount"
+    build = SimpleNamespace(set_config=lambda changes: None,
+                            main_group=lambda: {"index": 1, "mainActiveSkill": 1, "skills": [{"name": "Spark"}]})
+    conditions = SimpleNamespace(active={}, found_uptimes={}, build=build, off_values={})
+
+    def run():
+        conditions.found_uptimes = {var: 0.03}
+        conditions.off_values = {var: 8.0}
+        return {var: (9.0, "withered")}
+    conditions.evidence = run
+    Conditions.resolve.__get__(conditions)()
+    assert conditions.active[var]["value"] == 8.0 and "8 held the whole fight" in conditions.active[var]["evidence"]
+    assert var not in conditions.uptimes
+
+    fresh = SimpleNamespace(active={}, found_uptimes={}, build=build, off_values={})
+
+    def bare():  # (no off value: the box goes, as before)
+        fresh.found_uptimes = {var: 0.03}
+        fresh.off_values = {}
+        return {var: (9.0, "withered")}
+    fresh.evidence = bare
+    Conditions.resolve.__get__(fresh)()
+    assert var not in fresh.active
