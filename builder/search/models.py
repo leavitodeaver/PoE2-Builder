@@ -1961,10 +1961,13 @@ def lord_squall_model(texts: list[str], skills: list[Skill], main: Skill | None,
             if not kinds.get("spell"):
                 parts.append(f"{s.name}: its minions attack (the Archon goes at their first non-instant Attack): 0")
             elif kinds.get("elemental"):
-                mods.append(line("Minions deal 1% more Damage", ELEMENTAL_ARCHON_SPELL_MORE * share, skill=s.name))
+                # (MECHB93: for this group's copy only: PoB names every Spectre / Tamed Companion of a gem alike, CalcDefence
+                # 205-216, so a caster's and an attacker's lines would reach each other by name)
+                mods += in_group([line("Minions deal 1% more Damage", ELEMENTAL_ARCHON_SPELL_MORE * share, skill=s.name)],
+                                 s.group, {s.name})
                 parts.append(f"{s.name}: Elemental Spells, +{ELEMENTAL_ARCHON_SPELL_MORE * share:.1f}% more Damage")
             else:
-                mods.append(line("Minions deal 1% less Damage", 100 * share, skill=s.name))
+                mods += in_group([line("Minions deal 1% less Damage", 100 * share, skill=s.name)], s.group, {s.name})
                 parts.append(f"{s.name}: non-Elemental Spells it can't deal under Archon, -{100 * share:.1f}%")
         basis = (f"each of your {count:g} Reviving minions revives every {period:.3g} s ({how}; down {revive:.3g} s, "
                  f"alive {alive:.3g} s) and holds Elemental Archon {min(seconds, alive):.3g} s on a revive at least "

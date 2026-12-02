@@ -66,8 +66,8 @@ def test_lord_of_the_squall_gives_spell_minions_archon_at_their_revives_and_atta
     share = models.archon_on_revive_share(5, period, period - revive)
     mods, notes = models.lord_squall_model(text, skills, pact, stats)
     assert deaths > 0 and share > 0
-    assert mods == [models.line("Minions deal 1% more Damage", 25 * share, skill="Skeletal Storm Mage"),
-                    models.line("Minions deal 1% less Damage", 100 * share, skill="Skeletal Cleric")]
+    assert mods == [{**models.line("Minions deal 1% more Damage", 25 * share, skill="Skeletal Storm Mage"), "group": 2},
+                    {**models.line("Minions deal 1% less Damage", 100 * share, skill="Skeletal Cleric"), "group": 4}]
     assert "Skeletal Warrior: its minions attack" in notes[0]["basis"]
 
 
