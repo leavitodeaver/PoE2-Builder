@@ -1220,6 +1220,11 @@ class Search:
     SCORING_FIELDS = ("extra", "added_dps", "added_parts", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
                       "floor_deltas")
+    # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried
+    # with it so a restore after a rejected trial doesn't leave the REJECTED state's: weighed_dps (the last weighed
+    # headline, fight_ramp.real_fight's; 1aa2456756 ended on 47,504.16 vs its headline 47,828.31), minion_alive and
+    # minion_boss_kills (MECH-B's, read by conditions one pass behind). A field absent here is simply not carried
+    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback")
 
     def _scoring_state(self) -> dict:
@@ -1231,7 +1236,8 @@ class Search:
             "uptimes": conditions.uptimes, "found_uptimes": getattr(conditions, "found_uptimes", None),
             "uptime_cache": self.uptime_cache, "uptime_floor": self.uptime_floor, "uptime_rows": self.uptime_rows,
             "play_notes": self.play_notes, "press_rows": self.press_rows, "upkeep_rows": self.upkeep_rows,
-            "upkeep_dropped": getattr(self, "upkeep_dropped", None) or {}})
+            "upkeep_dropped": getattr(self, "upkeep_dropped", None) or {},
+            "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})
 
     def _put_scoring_state(self, saved: dict) -> None:
         saved = copy.deepcopy(saved)
@@ -1247,6 +1253,12 @@ class Search:
         self.press_rows = saved.get("press_rows", {})
         self.upkeep_rows = saved.get("upkeep_rows", {})
         self.upkeep_dropped = saved.get("upkeep_dropped", {})
+        kept = saved.get("build") or {}
+        for k in self.BUILD_FIELDS:  # (SEARCH55, A52-3 / A52-7: a field the state never had is dropped, not carried)
+            if k in kept:
+                setattr(self.build, k, kept[k])
+            else:
+                vars(self.build).pop(k, None)
 
     def load(self, state: dict) -> None:
         self.build.call("loadXml", xml=state["xml"])
