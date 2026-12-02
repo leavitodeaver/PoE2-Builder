@@ -27172,6 +27172,19 @@ TEMPEST_CALLER = re.compile(r"^Trigger Elemental Storm on Critical Hit with Spel
 STORM_SKILL = "Elemental Storm"
 STORM_INTERVAL, STORM_COOLDOWN, STORM_DURATION = 0.25, 3.0, 5.0
 STORM_FIELDS = ("FireHitAverage", "ColdHitAverage", "LightningHitAverage")  # (PoB's per-type hit averages)
+# (MECHB91; MECH127's fix 4, the manager 1 Dec 18:46) the storms' rate for readers outside this model (MECH-A's bars: a
+# storm's hits build the boss's ailments and Stun like any hit, but PoB's storm group has Speed 0 and its own trigger
+# rate lived only in the damage line): Build.storm_rates = {group index: (storms a second, storms up at once, hits a
+# second on the boss, how)}, set by Assumptions.tempest_caller (a side storm) and Assumptions.granted_main (a storm
+# main), each round; a group with no storm counted reads (0, 0, 0, why). Hits a second = storms up x 1 / 0.25 s (the
+# boss taken to stand in each storm all its duration, as the damage line: an OVERCOUNT where it walks out, MEDIUM).
+STORM_RATES_ATTR = "storm_rates"
+
+
+def storm_rate_entry(rate: float, duration: float, how: str) -> tuple[float, float, float, str]:
+    """(MECHB91) (storms a second, storms up at once, hits a second on the boss, how) for Build.storm_rates."""
+    up = max(rate, 0.0) * max(duration, 0.0)
+    return max(rate, 0.0), up, up / STORM_INTERVAL, how
 
 
 def storm_element(stats: dict) -> str | None:

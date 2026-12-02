@@ -16445,6 +16445,17 @@ class Assumptions:
                      "cooldown": rate.get("cooldown"), "duration": rate.get("duration"), "element": element,
                      "set": (row or {}).get("index")}
         mods, notes, groups = models.tempest_caller_model(texts, stats, found, main, storm)
+        if granted is not None:  # (MECHB91: the storms' rate for MECH-A's bar readers, models.STORM_RATES_ATTR)
+            rates = dict(getattr(build, models.STORM_RATES_ATTR, None) or {})
+            crits = models.crits_per_second(stats) if main is not None and main.spell else 0.0
+            speed = number(stats.get("Speed"))
+            cooldown = number(storm.get("cooldown")) or models.STORM_COOLDOWN
+            rate = (models.cooldown_trigger_rate(speed, crits / speed, cooldown)
+                    if groups and crits > 0 and speed > 0 else 0.0)
+            rates[granted.group] = models.storm_rate_entry(
+                rate, number(storm.get("duration")) or models.STORM_DURATION,
+                notes[0]["basis"] if notes else "no storm counted")
+            setattr(build, models.STORM_RATES_ATTR, rates)
         return mods, notes, {g: storm.get("set") for g in groups}
 
     def hollow_resonance(self, texts: list[str], stats: dict, found: list[models.Skill], main: models.Skill | None
@@ -16545,9 +16556,16 @@ class Assumptions:
                 feeders.append({"name": rname, "group": g["index"], "uses": uses, "crit": crit, "how": how,
                                 "types": set(skill_types_of(build.ctx, rname)), "weapons": row.get("weapons")})
         free = main_time_share(build, main, hits=False)
-        return models.granted_main_model(main, texts, feeders, free, own_row.get("cooldown"),
-                                         number(build.call("stats", fields=["Str"]).get("Str")),
-                                         number(own_row.get("duration")), hand)
+        got = models.granted_main_model(main, texts, feeders, free, own_row.get("cooldown"),
+                                        number(build.call("stats", fields=["Str"]).get("Str")),
+                                        number(own_row.get("duration")), hand)
+        if skill_id == "ElementalStormPlayer":  # (MECHB91: a storm main's rate for MECH-A's bar readers)
+            rates = dict(getattr(build, models.STORM_RATES_ATTR, None) or {})
+            note = (got[1][0] if got and got[1] else {})
+            rates[own] = models.storm_rate_entry(number(note.get("value")), number(own_row.get("duration"))
+                                                 or models.STORM_DURATION, str(note.get("basis") or "no storm counted"))
+            setattr(build, models.STORM_RATES_ATTR, rates)
+        return got
 
     def side_crits(self) -> tuple[float, str]:
         """(MECHB79; the manager 30 Nov 00:20, an OVERCOUNT) Critical Hits a second the boss takes from the build's
