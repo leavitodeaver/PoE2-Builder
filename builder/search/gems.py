@@ -1764,10 +1764,12 @@ class Gems:
         best = None
         # No Spirit at all (Embrace the Darkness: "You have no Spirit"): nothing new can fit
         if len(player_groups) < gem_group_limit(self.build) and build.stats.get("Spirit"):
-            room = self.companion_room()  # (BEAST5: a Companion past the build's limit can't be summoned)
             names = [n for n in self.ctx.persistent_candidates
-                     if n not in present and self.affordable(n, 0.0, left) and self.usable(n)
-                     and (room or not self.creates_companion(n))]
+                     if n not in present and self.affordable(n, 0.0, left) and self.usable(n)]
+            # (BEAST5: a Companion past the build's limit can't be summoned; the room is read only when a Companion-
+            # creating gem is on offer: a round with none never reaches the companion code, AUDIT53 A53-22)
+            if any(self.creates_companion(n) for n in names) and not self.companion_room():
+                names = [n for n in names if not self.creates_companion(n)]
             missing = [n for n in names if n not in self._requirements]
             if missing:
                 self._requirements.update(build.call("gemRequirements", names=missing, maxLevel=GEM_LEVEL)["gems"])
@@ -1785,7 +1787,7 @@ class Gems:
             curse = self.blasphemy_option(present, left, spare_floor)
             if curse is not None and curse[0] > build.score + EPSILON and (best is None or curse[0] > best[0]):
                 best = (curse[0], "curse", curse[1])
-            soul = self.soul_crystal_option(groups) if room else None  # (BEAST4, on loan: His Grave Command's Undead)
+            soul = self.soul_crystal_option(groups)  # (BEAST4, on loan: His Grave Command's Bound Undead)
             if soul is not None and soul > build.score + EPSILON and (best is None or soul > best[0]):
                 best = (soul, "soul", None)
         elif build.stats.get("Spirit"):  # (BEAST5, on loan: the slots are full, a companion in place of a group)
@@ -2063,6 +2065,8 @@ class Gems:
             return None
         if not models.has_grave_command(self.build.call("sourceLines")["lines"]):
             return None
+        if not self.companion_room():  # (BEAST5: a Bound Undead is a Companion too; no room, no offer)
+            return None
         return self.trial_new_group(models.SOUL_CRYSTAL_GEM, models.SOUL_CRYSTAL_LABEL)
 
     def soul_crystal_gem(self) -> list[dict]:
@@ -2103,7 +2107,7 @@ class Gems:
         skill types, as the bridge's `companion` flag; models.COMPANION_FREE excepted)."""
         from builder.search import models
 
-        types = (self.ctx.gems.get(name) or {}).get("skillTypes") or []
+        types = ((getattr(self.ctx, "gems", None) or {}).get(name) or {}).get("skillTypes") or []
         return ("Companion" in types or "CreatesCompanion" in types) and name not in models.COMPANION_FREE
 
     def companion_room(self, without: int | None = None) -> bool:
@@ -2115,6 +2119,8 @@ class Gems:
         from builder.search import models
 
         build = self.build
+        if not callable(getattr(build, "call", None)):  # (fail-safe: a build that can't be read is not restricted)
+            return True
         enabled = {g["index"] for g in build.groups() if g.get("enabled", True)}
         held = {s["group"] for s in build.call("activeSkills")["skills"]
                 if s.get("companion") and not s.get("disabled") and s.get("group") in enabled
