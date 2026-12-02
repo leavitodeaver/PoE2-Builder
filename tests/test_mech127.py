@@ -46,3 +46,39 @@ def test_a_side_voltaic_barriers_wall_hits_fill_the_bars():
     main = {1: {"index": 1, "name": "Voltaic Barrier", "speed": 1.0}}
     conditions.wall_rows(main, {"Voltaic Barrier": 17.5}, {}, 1)
     assert main[1]["speed"] == 1.0  # (the main skill's goes through its hit cut)
+
+
+def test_a_main_whose_hits_come_on_their_own_timer_counts_them():
+    stats = {"Speed": 4.0, "HitSpeed": 30.0}
+    assert conditions.timed_hits_per_use("Ball Lightning", stats, None) == 7.5
+    assert conditions.timed_hits_per_use("Firestorm", {"Speed": 2.0, "HitSpeed": 5.0}, 0.2) == 0.5
+    assert conditions.timed_hits_per_use("Spark", stats, None) is None  # (no timer: no change)
+    assert conditions.timed_hits_per_use("Galvanic Field", stats, 1.0) == 1.0  # (its own reading)
+    assert conditions.timed_hits_per_use("Ball Lightning", {"Speed": 4.0}, None) is None
+
+
+def test_a_storms_hits_a_use(monkeypatch):
+    monkeypatch.setattr(conditions.bosses, "stay_share", lambda stats, radius, seconds, *a, **k: (0.5, "x"))
+    monkeypatch.setattr(conditions.bosses, "hit_radius", lambda stats, *a: (0.5, "x"))
+    got = {"HitSpeed": 2.0, "Duration": 12.0, "AreaOfEffectRadius": 23, "AreaOfEffectRadiusSecondary": 8}
+    p = models.firestorm_landing(0.8, 2.3, 0.5)
+    rate = models.limited_landings(1 / 0.35, p, 0.5)
+    assert abs(conditions.lingering_hits("Thunderstorm", got, 1 / 12, {}, 5)[0] - rate * 12 * 0.5) < 1e-9
+    # (one storm at a time: cast twice as often, each lasts half as long)
+    assert abs(conditions.lingering_hits("Thunderstorm", got, 1 / 6, {}, 5)[0] - rate * 6 * 0.5) < 1e-9
+    orb = {"HitSpeed": 1 / 1.4, "Duration": 10.0, "AreaOfEffectRadius": 25}
+    assert abs(conditions.lingering_hits("Solar Orb", orb, 0.1, {}, 5)[0] - 10 / 1.4 * 0.5) < 1e-9
+    assert conditions.lingering_hits("Solar Orb", {"Duration": 10.0}, 0.1, {}, 5)[0] == 0.0  # (no timer read)
+    ball = conditions.lingering_hits("Ball Lightning", {"HitSpeed": 5.0, "AreaOfEffectRadius": 18}, 1.0, {}, 5.0)[0]
+    assert abs(ball - models.ball_reach_seconds(2.3, 4.0, 5.0, 2.0) / 0.2) < 1e-9
+
+
+def test_a_lingering_side_row_becomes_its_hits_a_second(monkeypatch):
+    monkeypatch.setattr(conditions, "lingering_hits", lambda name, got, uses, stats, metres: (20.0, "x"))
+    monkeypatch.setattr(conditions, "_boss_metres", lambda stats: 5.0)
+    build = SimpleNamespace(call=lambda *a, **k: {"sets": [{"label": "Thunderstorm", "HitSpeed": 2.0}]})
+    rows = {2: {"index": 2, "name": "Thunderstorm", "speed": 1.2, "duration": 12.0, "repeats": 2},
+            3: {"index": 3, "name": "Arc", "speed": 1.0}, 1: {"index": 1, "name": "Thunderstorm", "speed": 1.0}}
+    conditions.Conditions._lingering_rows(SimpleNamespace(build=build), rows, {}, 1)
+    assert abs(rows[2]["speed"] - 20.0 / 12.0) < 1e-9 and rows[2]["triggered"] and rows[2]["lingering"]
+    assert "triggered" not in rows[3] and rows[1]["speed"] == 1.0

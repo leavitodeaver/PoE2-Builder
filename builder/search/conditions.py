@@ -6028,6 +6028,7 @@ EVIDENCE_FIELDS.extend(f for f in ("MovementSpeedMod",) if f not in EVIDENCE_FIE
 EVIDENCE_FIELDS.extend(f for f in ("PhysicalHitAverage",) if f not in EVIDENCE_FIELDS)  # (MECH116: no_physical_bleed)
 EVIDENCE_FIELDS.extend(f for f in ("AreaOfEffectMod",) if f not in EVIDENCE_FIELDS)  # (MECH117: shocked_ground_radius)
 EVIDENCE_FIELDS.extend(f for f in ("PoisonDPS",) if f not in EVIDENCE_FIELDS)  # (MECH89: Corrosion's Poison Armour Break)
+EVIDENCE_FIELDS.extend(f for f in ("HitSpeed",) if f not in EVIDENCE_FIELDS)  # (MECH127: timed_hits_per_use)
 EVIDENCE_FIELDS.extend(f for f in ("DualWieldDoubleHits",) if f not in EVIDENCE_FIELDS)  # (MECH120: dual_wield_hits_per_use)
 # (MECH122, an UNDERCOUNT: Charged Mark's ground at a Bloodhound's Mark's Activations, charged_mark -> models.
 # mark_activations -> bloodhound_fill, read no Blood Loss for ANY main skill: these fields weren't fetched here)
@@ -6065,6 +6066,30 @@ def dual_wield_hits_per_use(stats: dict, per_use: float | None) -> float | None:
     if stats.get("DualWieldDoubleHits") is not True:
         return per_use
     return (1.0 if per_use is None else number(per_use)) * DUAL_WIELD_HITS
+
+
+# A main skill whose hits come on their own timer (MECH127, an UNDERCOUNT): PoB scores these at hitTimeOverride (its own hit
+# interval) / maxHitRatePerEnemy, so its DPS counts HitSpeed hits a second (CalcOffence 3133-3141, 3247-3249, 4576) while
+# its Speed stays the CASTS a second, and every hit reader here (Speed x HitChance) saw one hit a cast: Ball Lightning's
+# bolts (its balls' time in reach, MECHB75's hitTimeOverride), a Firestorm's, Icestorm's or Thunderstorm's strikes, Solar
+# Orb's and Elemental Storm's pulses. The hits a use are HitSpeed / Speed, the hits its damage counts, on MECH99's
+# hits-a-use path with the models' own part (Firestorm's landing share): the readers that count each landing hit (the
+# boss's bars) take them all, a duration ailment takes the use's chance 1 - (1 - c)^k, the capped readers one (the lower
+# readings, as dual_wield_hits_per_use). Under 1 (casts faster than the timer) it cuts, as the damage does. Not here: Galvanic
+# Field (MECHC44's attached share, its own reading), Rain of Arrows, Volcano, Spear of Solaris and Storm Lance's lodged spears
+# (their models' parts are worked from the uses: a GAP for a main scored on those sets), a channel's hitTimeMultiplier
+# (a release's uses, its models' cut). Caveats checked: what changes these hits, by meaning: the interval (game data; no
+# stat changes Ball Lightning's, MECHB76), cast speed (Speed), each skill's own landing / reach model, the boss's stay
+# (Firestorm's in its model; the others as their damage reads).
+TIMED_HIT_MAINS = {"Ball Lightning", "Firestorm", "Icestorm", "Thunderstorm", "Solar Orb", "Elemental Storm"}
+
+
+def timed_hits_per_use(main_skill: str, stats: dict, per_use: float | None) -> float | None:
+    """The main skill's hits a use with its own hit timer (see above): `per_use` (the models'; None: 1) x HitSpeed / Speed."""
+    speed, hits = number(stats.get("Speed")), number(stats.get("HitSpeed"))
+    if main_skill not in TIMED_HIT_MAINS or speed <= 0 or hits <= 0:
+        return per_use
+    return (1.0 if per_use is None else number(per_use)) * hits / speed
 
 
 def chill_effect(stats: dict) -> tuple[float, float, str]:
@@ -8645,6 +8670,67 @@ def wall_rows(rows: dict, hits: dict, choices: dict[str, float] | None = None, m
         uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate(row, choices)[0]
         row["speed"], row["triggered"] = uses * number(hits[name]), True
         row["how"] = f"{name}'s wall: {uses:.3f} walls a second x {number(hits[name]):.2f} hits each (GEM58's model)"
+
+
+# A side skill that stays and hits on its own timer (MECH127, an UNDERCOUNT): a Thunderstorm kept up hits the boss for 12 s, a
+# Firestorm for its duration, a ball discharges every 0.2 s while it passes, but the side rows took ONE hit a use
+# (skill_use_rate: once per its duration), so a Thunderstorm beside a main that doesn't Shock kept the boss Shocked by one
+# hit every 12 s. Placements in NINJA1's 305 builds (scratch/mech127/count_hs.py, active skill set): Thunderstorm 17,
+# Icestorm 14, Ball Lightning 14, Solar Orb 12, Firestorm 7, Elemental Storm 7. The hits a use now, from PoB's own numbers
+# for the group (setRates: the hit set's HitSpeed, Duration and radii, the build's area and duration modifiers in them):
+# - "rain" (Thunderstorm, Firestorm, Icestorm): an impact every delay s somewhere over the storm's disc, landing on the boss
+#   with models.firestorm_landing (GEM50 / RESEARCH57 R57-7: even landing over the disc, LOW-MEDIUM) under the per-target
+#   limit (models.limited_landings): Thunderstorm 0.35 s / 0.5 s (lightning_storm_hit_frequency_ms,
+#   _hit_prevention_duration_ms; its variance averages out), 0.8 m strikes over 2.3 m; Firestorm 0.2 / 0.15; Icestorm 0.15 /
+#   0.15 (fire_storm_fireball_delay_ms, rain_hit_delay_ms). If Thunderstorm's strikes seek the enemy (UNVERIFIED; PoB takes
+#   every one as a hit) this is the lower reading;
+# - "pulse" (Solar Orb 1.4 s, Elemental Storm 0.25 s): every pulse hits a boss inside its radius;
+# - "ball" (Ball Lightning): a bolt every 0.2 s for the time one ball a cast is in reach (models.ball_reach_seconds, MECHB75:
+#   its extra projectiles and a side group's projectile speed modifiers not read, the lower reading).
+# A storm stays where it was cast: x bosses.stay_share over its radius and time (the READER RULE, as Firestorm's headline);
+# its time a use is its Duration, at most Limit / uses where it has a Limit (Thunderstorm and Firestorm 1, Icestorm 3; the
+# "+N to Limit" sources not read: the lower reading). Its hits are spread over its life, so the row becomes uses x hits hits a
+# second (each a hit of its own, as a side Orb of Storms' bolts, MECHB58), and Repeats / Cascades aren't multiplied in
+# (one storm at a time: lower). Rates of use are unchanged (skill_use_rate; a triggered row's own Speed). Caveats
+# checked, by meaning: duration, area, the interval (game data), the Limit, the boss's moves and Slows (stay_share), the
+# boss's distance (Ball Lightning), what sets the uses (unchanged). Gaps: Tempest Caller's Elemental Storm (its rate is on its
+# DPS line, PoB's Speed 0: no uses read here), Volcano's sprays, Rain of Arrows, Spear of Solaris, Firestorm's Infusions (more
+# bolts), Galvanic Field / Orb of Storms / Storm Lance (their own models).
+LINGERING_HITS = {"Thunderstorm": ("rain", 0.35, 0.5, "AreaOfEffectRadiusSecondary", "AreaOfEffectRadius", 1),
+                  "Firestorm": ("rain", 0.2, 0.15, "AreaOfEffectRadius", "AreaOfEffectRadiusSecondary", 1),
+                  "Icestorm": ("rain", 0.15, 0.15, "AreaOfEffectRadius", "AreaOfEffectRadiusSecondary", 3),
+                  "Solar Orb": ("pulse", 0.0, 0.0, "", "AreaOfEffectRadius", 0),
+                  "Elemental Storm": ("pulse", 0.0, 0.0, "", "AreaOfEffectRadius", 0),
+                  "Ball Lightning": ("ball", 0.0, 0.0, "", "AreaOfEffectRadius", 0)}
+
+
+def lingering_hits(name: str, got: dict, uses: float, stats: dict, metres: float) -> tuple[float, str]:
+    """(hits on the boss a use, how) of the side skill `name` (LINGERING_HITS' note): `got` its hit set (setRates), `uses` a
+    second, `metres` the boss's distance. (0, why) where PoB gives no hit timer, duration or radius."""
+    kind, delay, limit, impact_key, radius_key, most = LINGERING_HITS[name]
+    hit_speed, duration = number(got.get("HitSpeed")), number(got.get("Duration"))
+    radius, boss = number(got.get(radius_key)) / 10, bosses.hit_radius(stats)[0]
+    if hit_speed <= 0 or radius <= 0 or uses <= 0:
+        return 0.0, "no hit timer, radius or use rate read"
+    if kind == "ball":
+        reach = models.ball_reach_seconds(radius + boss, models.BALL_LIGHTNING_SPEED, metres, models.BALL_LIGHTNING_LIFE)
+        return reach / models.BALL_LIGHTNING_HIT, (
+            f"{reach / models.BALL_LIGHTNING_HIT:.2f} bolts a ball ({reach:.2f} s in reach, one every "
+            f"{models.BALL_LIGHTNING_HIT:g} s, one ball a cast, MECHB75)")
+    if duration <= 0:
+        return 0.0, "no duration read"
+    rate, landing = hit_speed, 1.0
+    if kind == "rain":
+        impact = number(got.get(impact_key)) / 10
+        if impact <= 0:
+            return 0.0, "no impact radius read"
+        landing = models.firestorm_landing(impact, radius, boss)
+        rate = models.limited_landings(1 / delay, landing, limit)
+    life = min(duration, most / uses) if most else duration
+    stay, stay_how = bosses.stay_share(stats, radius, life)
+    hits = rate * life * stay
+    return hits, (f"{hits:.2f} hits a use: {rate:.2f}/s" + (f" ({landing:.0%} of its impacts land on the boss)" if landing < 1
+                                                           else "") + f" x {life:.2f} s x {stay:.0%} inside ({stay_how})")
 
 
 # Side skills' hits a use (MECH124; AUDIT48 A48-17, an UNDERCOUNT: the main skill's hits a use above 1 reach its hit
@@ -12712,7 +12798,7 @@ class Conditions:
         names = {g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
                  for g in groups if g.get("enabled") is not False}
         for index, row in rows.items():
-            if index == main_index or not names.get(index):
+            if index == main_index or not names.get(index) or row.get("lingering"):
                 continue
             label = str(row.get("name") or "")
             name = next((n for n in names[index] if label.startswith(n)), names[index][0])
@@ -12730,6 +12816,30 @@ class Conditions:
                 how = f"{hits:.2f} hits a use: " + (how.split(": ", 1)[1] + ", " if ": " in how else "") + bolts[1]
             if hits > 1:
                 row["hitsPerUse"], row["hitsPerUseHow"] = hits, how
+
+    def _lingering_rows(self, rows: dict, stats: dict, main_index) -> None:
+        """(MECH127, LINGERING_HITS' note) each side row of a skill that stays and hits on its own timer: its rate becomes its
+        uses x its hits on the boss a use."""
+        choices = models.press_choices(self.build)
+        metres = _boss_metres(stats)
+        for index, row in rows.items():
+            name = next((n for n in LINGERING_HITS if str(row.get("name") or "").startswith(n)), None)
+            if name is None or index == main_index or row.get("minion"):
+                continue
+            uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate({**row, "repeats": 1}, choices)[0]
+            if uses <= 0:
+                continue
+            group, active = index if isinstance(index, tuple) else (index, None)
+            sets = self.build.call("setRates", index=group, **({"active": active} if active else {})).get("sets") or []
+            timed = [x for x in sets if number(x.get("HitSpeed")) > 0]
+            got = next((x for x in timed if x.get("label") and str(row.get("name")).endswith(str(x["label"]))),
+                       timed[0] if timed else None)
+            if got is None:
+                continue
+            hits, how = lingering_hits(name, got, uses, stats, metres)
+            if hits > 0:
+                row["speed"], row["triggered"], row["lingering"] = uses * hits, True, True
+                row["how"] = f"{name}: {uses:.3f} uses/s x {how}"
 
     def _side_minions(self, groups: list[dict], main_index) -> tuple[dict, list[dict], str]:
         """(MECH124, A48-11) side_minion_rows for the build's enabled minion skills outside the main group: each one's
@@ -14527,7 +14637,8 @@ class Conditions:
             stats["_main_share"] = number(stats["_main_share"]) * max(0.0, min(1.0, number(cut)))
         # (MECH99, models.AT_MAIN_SHARE's split note: the hits a use, read only by the hit readers; None: no change)
         # (MECH120: a main skill hitting with both weapons lands two hits a use: dual_wield_hits_per_use)
-        stats["_hits_per_use"] = dual_wield_hits_per_use(stats, getattr(self.build, "main_hits_per_use", None))
+        stats["_hits_per_use"] = timed_hits_per_use(  # (MECH127: a main whose hits come on their own timer)
+            self.main_skill, stats, dual_wield_hits_per_use(stats, getattr(self.build, "main_hits_per_use", None)))
         stats["_uses_raise"] = getattr(self.build, "main_uses_raise", None)  # (MECH100: models.USES_RAISE)
         # (MECHC51: leyline_cycle's note) the Ward pool, the Leylines drain and the Ward recovery, with Leylines only
         if any(line["source"] == f"gem:{LEYLINES}" for line in lines):
@@ -15215,6 +15326,7 @@ class Conditions:
                              groups_all.get("mainSocketGroup"))
         wall_rows(group_rows, getattr(self.build, "wall_hits", None) or {}, models.press_choices(self.build),
                   groups_all.get("mainSocketGroup"))  # (MECH127: a side Voltaic Barrier's wall hits)
+        self._lingering_rows(group_rows, stats, groups_all.get("mainSocketGroup"))  # (MECH127: LINGERING_HITS)
         # (MECH75: Overcharge's reflected Shocks, _self_shocked: the supported groups' Shocks, from the same rows)
         if any(n["name"] == OVERCHARGE for g in groups_now for n in g.get("gems") or []):
             stats["_overcharge"] = overcharge_sources(groups_all, self.main_skill, stats, group_rows,
