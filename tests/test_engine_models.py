@@ -1747,7 +1747,12 @@ def test_hayoxis_annihilation_counts_in_full_dps_and_its_curse_isnt_charged_as_a
     search.assumptions.apply()
     search.assumptions.apply()  # (the second pass sees the group in Full DPS)
     assert group in search.assumptions.extra_groups
-    assert "Despair" not in build.objective.press_scales and "Spark" not in build.objective.press_scales
+    scales = build.objective.press_scales
+    assert "Despair" not in scales
+    # (TIME3: with the player-time ledger, main_time_only may set Spark's scale to its own time lines summed, not
+    # multiplied (models.player_time_ledger; MAIN_TIME the same number): that is no press charge. Before MECHB29 the
+    # curse's press left Spark at 0)
+    assert scales.get("Spark", 1.0) == pytest.approx(scales.get(models.MAIN_TIME, 1.0)) and scales.get("Spark", 1.0) > 0.9
     stats = build.call("stats", fields=["FullDPS", "SkillDPS"])
     dps = {e["name"]: e["dps"] for e in stats["SkillDPS"]}
     assert dps["Annihilation"] > 0 and dps["Spark"] > 0
