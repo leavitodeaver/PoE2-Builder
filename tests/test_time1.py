@@ -531,6 +531,52 @@ def test_time_rows_bypass_row_is_the_chosen_share_and_names_the_floor():
     assert "UNVERIFIED" in next(r for r in play_guide.time_rows(search, 13110.0) if r["var"] == "time:bypass")["play"]
 
 
+def test_the_press_round_keeps_no_rate_past_the_fight():
+    # (TIME4; AUDIT53 A53-15: 68b6d904a1's chosen presses outside Full DPS took 2.1 fights beside a main that needs no
+    # casts: the score never paid for them) a free main (the press costs its DPS nothing), 60% of the fight already paid
+    # first (glory_busy), a side press whose effect grows with its rate and takes 1 / 2 s a press: only rates up to 0.8
+    # a second fit what is left
+    import test_press_round as tp
+    from builder.search import inner
+
+    class FreeObjective(tp.FakeObjective):
+        def dps(self, stats):
+            return stats["CombinedDPS"]  # (a main that needs no casts: the presses take nothing from it)
+
+    class SlowBuild(tp.FakeBuild):
+        def __init__(self):
+            super().__init__()
+            self.objective = FreeObjective()
+            self.objective.glory_busy = 0.6
+            self.recalc()
+            self.score = self.objective.score(self.stats)
+
+        def recalc(self):
+            self.stats = {"CombinedDPS": 100.0 * (1.0 + self.objective.press_choices.get(tp.MARK, 0.0))}
+
+        def call(self, name, **kw):
+            if name == "useRates":
+                return {"rates": [{"index": 2, "name": tp.MARK, "speed": 2.0}] if 2 in kw["indices"] else []}
+            return super().call(name, **kw)
+
+    build = SlowBuild()
+    search = tp.fake_search(build)
+    search.press_round(float("inf"))
+    chosen = build.objective.press_choices[tp.MARK]
+    assert chosen == max(r for r in inner.PRESS_RATES if 0.6 + r / 2.0 <= 1.0 + 1e-9) == 0.5
+    assert search.press_rows[tp.MARK]["past_fight"]  # (the rates past the fight are named)
+    # the switch off: as before (the highest rate, its presses past the fight)
+    build2 = SlowBuild()
+    search2 = tp.fake_search(build2)
+    old = inner.PRESS_FIT
+    inner.PRESS_FIT = False
+    try:
+        search2.press_round(float("inf"))
+    finally:
+        inner.PRESS_FIT = old
+    assert build2.objective.press_choices[tp.MARK] == max(inner.PRESS_RATES)
+
+
 def test_a_spell_a_totem_uses_keeps_its_whole_rate_but_not_under_cannons_ready():
     # (TIME5; MECHB95 on a6a5efecd0) PoE2's Spell Totem is a meta gem: the socketed spell (Grim Pillars) has no
     # totemLimit of its own, only the bridge's byTotem (UsedByTotem): it needs no casts of the player's. Under Cannons,

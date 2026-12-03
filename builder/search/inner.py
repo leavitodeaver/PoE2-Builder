@@ -164,6 +164,9 @@ UPKEEP_MOST = 0.9  # the most of the fight upkeep may take (as models.WARCRY_PRE
 # of the upkeep round and its drop check is settled to rest (Search._rest_rescore), the finish's rule: under UPKEEP_REST
 # (0.1%), at most UPKEEP_REST_PASSES settles, else the lower of the last two
 UPKEEP_REST = 0.001
+# (TIME4; AUDIT53 A53-15) the press round keeps no rate that leaves the player's time paid first (the main skill's own
+# lines + the objective's busy, uncapped) past the whole fight: Search.time_over. POE2_SEARCH_PRESS_FIT=0: as before.
+PRESS_FIT = os.environ.get("POE2_SEARCH_PRESS_FIT", "1") != "0"
 BYPASS_REST_PASSES = 8  # (TIME1: Search.bypass_round's settles to rest a cut; POE2T10417: a cut propagates in 3-4)
 UPKEEP_REST_PASSES = 4 if os.environ.get("POE2_SEARCH_UPKEEP_REST", "1") != "0" else 1  # (=0: one settle, as before)
 # (SEARCH46; SEARCH44's idea 8, the brief's "rate walk") A kept-up skill whose WHOLE value to the score is read from its
@@ -1888,7 +1891,22 @@ class Search:
             choices.pop(name, None)
         setattr(build.objective, PRESS_CHOICES, choices)
         self._rescore()  # (one settle; with PRESS_REST, to rest through the cycle guard: SEARCH61)
+        self.last_press_over = self.time_over()  # (TIME4, PRESS_FIT)
         return build.score, build.objective.dps(build.stats)
+
+    def time_over(self) -> float:
+        """(TIME4; AUDIT53 A53-15's AFTER table: 7315908bda 1.314, 68b6d904a1 1.196) How far the player's time paid FIRST
+        passes the fight: the main skill's own time lines (models.time_cuts on the installed mods, added as the ledger
+        adds them) + the objective's busy UNCAPPED (Objective.busy() holds it to 1: past it more chosen presses cost
+        nothing, and on a main that needs no casts they never cost anything). 0 or below: it fits."""
+        from builder.search.models import time_cuts
+        objective = self.build.objective
+        raw = sum(number(getattr(objective, k, 0.0)) for k in ("press_busy", "glory_busy", "upkeep_busy"))
+        try:
+            lines = sum(share for _, share in time_cuts(self.assumptions.mods, self.skeleton.main_skill))
+        except AttributeError:
+            lines = 0.0
+        return lines + max(raw, 0.0) - 1.0
 
     def press_round(self, deadline: float) -> bool:
         """Choose how often the player presses each side skill with no cooldown or duration (PRESS_RATES), one skill at a
@@ -1997,8 +2015,11 @@ class Search:
         floor = duration_press_floor(row)
         saved: dict[float, dict] = {}
 
+        overs: dict[float, float] = {}
+
         def trial(rate: float) -> tuple[float, float]:
             out = self._press(name, rate)
+            overs[rate] = number(getattr(self, "last_press_over", 0.0))
             if PRESS_KEEP_TRIAL:
                 saved[rate] = build.snapshot()  # (SEARCH60: the state this reading came from)
             return out
@@ -2015,12 +2036,18 @@ class Search:
                 build.set_group(index=group["index"], fullDPS=True)
             for rate in rates[1:]:
                 trials[rate] = trial(rate)
+        # (TIME4, PRESS_FIT) a rate whose trial leaves the time paid first past the fight isn't kept: the player can't
+        # make those presses, yet their effects would count at that rate (an OVERCOUNT; Objective.busy() holds the
+        # charge to 1, so past it more presses cost the score nothing). The lowest rate is always allowed
+        fits = {r for r in rates if not PRESS_FIT or overs.get(r, 0.0) <= 1e-6} | {rates[0]}
         best = rates[0]
         for rate in rates[1:]:
-            if trials[rate][0] > trials[best][0] + EPSILON:
+            if rate in fits and trials[rate][0] > trials[best][0] + EPSILON:
                 best = rate
-        if start in trials and trials[start][0] >= trials[best][0] - EPSILON:
+        if start in trials and start in fits and trials[start][0] >= trials[best][0] - EPSILON:
             best = start  # (no change for a gain under EPSILON)
+        if len(fits) < len(rates):
+            self.press_rows[name]["past_fight"] = {r: round(overs[r], 4) for r in rates if r not in fits}
         current = rates[-1]  # (the state the last trial left)
         if floor > 0 and best > floor:
             # (SEARCH45) pressed above its floor: kept only if it also beats the skill switched off (the floor's own
