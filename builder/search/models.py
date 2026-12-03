@@ -24087,6 +24087,19 @@ def item_read_by_models(raw: str, build_texts: list[str]) -> bool:
     return any(model_entry(text) is not None or MAELSTROM.match(text) or RING_LINE.match(text) for text in lines)
 
 
+# (MECHB98; SYNERGY3, the manager 3 Dec 16:17) Pressed skills whose WHOLE use needs a state on the target to Consume,
+# so press_caps holds their uses to the share of casts that find it (Assumptions.consume_cap). Searched by meaning
+# (checked: every ActiveSkills description holding "Consum" in game 26650308, 93 rows; Stats ids with can_only_be_used /
+# cannot_be_used / unusable / requires_..., 19, none a target-state gate): only Snap does nothing without one ("Consume
+# the elemental energy from a Frozen, Shocked or Ignited enemy"; it can also be cast on a Frostbolt). Elemental
+# Sundering ("The pulse itself deals no damage") is scored per ailment consumed already (ailment_set_model); the rest
+# deal their own damage and Consume for extra (their models read the share), or Consume the player's own resource
+# (Charges, Glory, Jade, Energy: other models / MECH-C). Second source: patch notes 0.3.0 (Cold Snap reworked into Snap:
+# "It can now be used on any frozen, shocked or ignited enemy or on a Frostbolt"; no later Snap entry, which isn't proof
+# of no silent change).
+CONSUME_TO_USE = {"Snap"}
+
+
 @dataclass
 class PressCap:
     """The most uses a second the build can feed a skill (MECHB5, COVC6 / COVC7: usage.py's combo_rate, travel_rate and

@@ -9095,6 +9095,9 @@ class Assumptions:
                 if not gem["support"] and name == models.UNTETHER and not group.get("main"):
                     found = self.untether_cap(group["index"])  # (MECH-B, MECHB32)
                     cap = found if cap is None or found.uses < cap.uses else cap
+                if not gem["support"] and name in models.CONSUME_TO_USE and not group.get("main"):
+                    found = self.consume_cap(group["index"], name)  # (MECH-B, MECHB98; SYNERGY3's Snap)
+                    cap = found if cap is None or found.uses < cap.uses else cap
                 for need in requirements(name, rules[name]) if rules.get(name) else []:
                     usage = usage or Usage(self.build, None)
                     if need.kind == "combo":
@@ -9127,6 +9130,26 @@ class Assumptions:
                     old = caps.get(group["index"])
                     caps[group["index"]] = cap if old is None or cap.uses < old.uses else old
         return caps
+
+    def consume_cap(self, index: int, name: str) -> "models.PressCap":
+        """(MECH-B, MECHB98; SYNERGY3's find, the manager 3 Dec 16:17) A pressed skill whose whole use needs an ailment on
+        the boss to Consume (models.CONSUME_TO_USE: Snap) is used at most its uses a second (press_use_rate: cooldown,
+        duration or the search's chosen rate) x the chance a cast finds one (snap_found: the boss's Ignite, Shock and
+        Freeze uptimes, independent), as Snap's Remnants already are (MECH46). Before, its full rate (an OVERCOUNT of
+        1 - found). A build with an enabled Frostbolt can cast Snap on the Frostbolt instead ("Can also be cast on a
+        Frostbolt to create a larger cold blast": its ActiveSkills description): no cap there (MEDIUM-LOW: a Frostbolt
+        out whenever Snap is pressed)."""
+        found, how = snap_found(snap_stats(self.build))
+        bolt = any(s.get("name") == models.FROSTBOLT and not s.get("disabled")
+                   for s in self.build.call("activeSkills")["skills"])
+        rows = self.build.call("useRates", indices=[index])["rates"]
+        row = next((r for r in rows if str(r.get("name") or "").startswith(name)), rows[0] if rows else {})
+        uses = models.press_use_rate(row, models.press_choice(row, models.press_choices(self.build)))[0] if row else 0.0
+        if bolt:
+            return models.PressCap(uses, f"{name}: cast on the build's Frostbolt when no ailment is there (no cap, "
+                                         f"MEDIUM-LOW; an ailment {found:.0%} of casts: {how})", 0.0, "MEDIUM")
+        return models.PressCap(uses * found, f"{name} needs an Ignite, Shock or Freeze on the boss to Consume: "
+                                             f"{found:.0%} of casts find one ({how})", 0.0, "MEDIUM")
 
     def untether_cap(self, index: int) -> "models.PressCap":
         """(MECH-B, MECHB32) Untether pressed beside the main skill: at most the explosions the build's damage fills

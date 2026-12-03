@@ -55,3 +55,22 @@ def test_a_talisman_skill_on_the_swap_set_is_used_from_it(engine):
     assert flags[models.FEROCIOUS_ROAR] == (False, True)  # (before MECHB98: wrongWeapon, the roar dropped)
     assert flags["Pounce"] == (False, True)  # (an Attack PoB moves to set 2 itself: still from the swap)
     assert flags["Spear Stab"] == (False, False)
+
+
+def test_snap_is_pressed_only_as_often_as_it_finds_an_ailment(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+
+    calls = {"skills": [{"name": "Snap", "group": 3}]}
+    build = SimpleNamespace(objective=None, call=lambda what, **kw: (
+        {"skills": calls["skills"]} if what == "activeSkills" else
+        {"rates": [{"name": "Snap", "speed": 2.0, "cooldown": 4.0, "repeats": 1}]}))
+    monkeypatch.setattr(assumptions, "snap_stats", lambda b: {})
+    monkeypatch.setattr(assumptions, "snap_found", lambda stats: (0.4, "Ignited 40%"))
+    me = SimpleNamespace(build=build)
+    cap = assumptions.Assumptions.consume_cap(me, 3, "Snap")
+    assert cap.uses == pytest.approx(0.25 * 0.4) and "40%" in cap.how  # (its cooldown's 0.25/s x the 40% found)
+    calls["skills"].append({"name": models.FROSTBOLT, "group": 4})
+    cap = assumptions.Assumptions.consume_cap(me, 3, "Snap")
+    assert cap.uses == pytest.approx(0.25) and "Frostbolt" in cap.how  # (cast on the Frostbolt: no cap)
