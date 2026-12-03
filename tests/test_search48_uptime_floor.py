@@ -37,6 +37,7 @@ def test_a_near_zero_dps_is_not_weighed(monkeypatch):
 
 
 def test_the_factor_never_passes_the_best_state_measured(monkeypatch):
+    monkeypatch.setattr(inner, "UPTIME_BOUND", False)  # (SEARCH48's cap; SEARCH57's bound: test_search57_uptime_bound)
     # (each effect OFF gives 50x the DPS: the product (0.1 + 0.9 x 50)^2 = 2,034x would beat every state measured)
     effects = {k: (0.1, info) for k, (_, info) in EFFECTS.items()}
     search, objective, _ = stub_search(monkeypatch, on=100.0, off=5000.0, effects=effects)
@@ -52,6 +53,7 @@ def test_buffs_are_weighed_as_before(monkeypatch):
 
 
 def test_follow_uptimes_caps_and_skips_too(monkeypatch):
+    monkeypatch.setattr(inner, "UPTIME_BOUND", False)
     search, objective, calls = stub_search(monkeypatch, on=1e-62, off=1e8)
     search.uptime_cache = {}
     Search.follow_uptimes(search)  # (missing ratios at a near-zero DPS: nothing read, nothing changed)
@@ -62,7 +64,8 @@ def test_follow_uptimes_caps_and_skips_too(monkeypatch):
     assert objective.uptime_factor == 1e70  # (capped at the largest ratio, not its square)
 
 
-def test_the_cap_and_the_floor():
+def test_the_cap_and_the_floor(monkeypatch):
+    monkeypatch.setattr(inner, "UPTIME_BOUND", False)
     assert capped_uptime_factor(0.4, [0.5, 0.8]) == 0.4 and capped_uptime_factor(2034.0, [50.0, 3.0]) == 50.0
     assert capped_uptime_factor(1.2, []) == 1.0
     assert 9.1e-62 < UPTIME_MIN_DPS < 1.0

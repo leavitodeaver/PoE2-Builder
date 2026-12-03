@@ -236,6 +236,9 @@ WITHOUT_REST = os.environ.get("POE2_SEARCH_WITHOUT_REST", "1") != "0"
 # (SEARCH57; MECHB96's held note 3 Dec) the same for _off_stats (the grouped weigh rows, the floors' _all_off): ON; 0 = one
 # apply each way, which left the build one apply behind after its "back on" pass
 OFF_REST = os.environ.get("POE2_SEARCH_OFF_REST", "1") != "0"
+# (SEARCH57; TIME5's POE2T11046) a part-time effect never lifts the weighed DPS above its always-on reading
+# (bounded_ratio / capped_uptime_factor): ON; 0 = the SEARCH48 cap at the largest ratio
+UPTIME_BOUND = os.environ.get("POE2_SEARCH_UPTIME_BOUND", "1") != "0"
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2175,7 +2178,7 @@ class Search:
         ratios = []
         for var in sorted(live):
             if not effects[var][1].get("in_stats"):  # (a share already in PoB's stats: LEDGER_VAR)
-                factor *= live[var] + (1.0 - live[var]) * cache[var][0]
+                factor *= live[var] + (1.0 - live[var]) * bounded_ratio(cache[var][0])
                 ratios.append(cache[var][0])
         # (SEARCH54, an OVERCOUNT between rounds) the last weighing's corrections for effects read together (a shared
         # flask / charm flag, either / or boxes) go with the product while all of a group's effects are still on
@@ -2455,7 +2458,7 @@ class Search:
                     continue
                 ratio, deltas, off_stats = _without(self, var, info, on_stats, on)
                 self.uptime_cache[var] = (ratio, deltas)
-                share = 1.0 if info.get("in_stats") else up + (1.0 - up) * ratio  # (LEDGER_VAR: in PoB's stats)
+                share = 1.0 if info.get("in_stats") else up + (1.0 - up) * bounded_ratio(ratio)  # (LEDGER_VAR: in PoB's stats)
                 factor *= share
                 if not info.get("in_stats"):
                     ratios.append(ratio)
@@ -2464,7 +2467,9 @@ class Search:
                                     f"time-weighted (the floors are checked with "
                                     f"every part-time effect off)" for label, a, b, w in floors[:3])
                 self.uptime_rows.append({"var": var, "label": info["label"], "uptime": up, "ratio": ratio, "factor": share,
-                                         "defence": defence})
+                                         "defence": defence,
+                                         # (SEARCH57: bounded_ratio; the row says when its ratio was not credited)
+                                         "ratio_above_1": UPTIME_BOUND and ratio > 1.0})
                 self.play_notes[f"uptime:{var}"] = {
                     "label": f"{info['label']}: up {up:.0%} of the fight, counted at that share",
                     "value": f"x{share:.3f}",
@@ -3350,8 +3355,24 @@ UPTIME_MIN_DPS = 1e-3  # (DPS: far below any build's real damage, far above PoB'
 
 
 def capped_uptime_factor(factor: float, ratios: list[float]) -> float:
-    """weigh_uptimes' product capped at max(1, the largest ratio) (the block above)."""
+    """weigh_uptimes' product capped at max(1, the largest ratio) (the block above); with UPTIME_BOUND, at 1."""
+    if UPTIME_BOUND:
+        return min(factor, 1.0)
     return min(factor, max([1.0, *ratios]))
+
+
+def bounded_ratio(ratio: float) -> float:
+    """(SEARCH57; TIME5's POE2T11046 via the manager 3 Dec, an OVERCOUNT the search chased) A part-time effect's
+    without / with ratio as the weighing counts it. An effect up part of the fight can't lift DPS above its always-on
+    reading, so each row's share up + (1 - up) x ratio lies between the ratio and 1: a ratio above 1 (the 'without' state
+    reads MORE than the 'with' state) is counted as 1 and its row flagged. 68b6d904a1's press-fit state: Meteors (the main's
+    damage) out of Full DPS, two chill rows read 249.18 / 213.22, factors 66.6 / 55.9 multiplied: headline 689,383 ->
+    30,129,356, score 9.36 -> 13.14. A real effect that costs DPS while up (UNVERIFIED whether any part-time one exists) is
+    then read always on: a bounded undercount, never the overcount. (SEARCH58) The readings fed to the group corrections
+    (_weigh_shared_flags' all-off, _weigh_or_groups' states, and the singles both take) are bounded the same way, so a
+    group's expected value is an average of readings <= 1 and its correction can't lift another effect's weight.
+    POE2_SEARCH_UPTIME_BOUND=0 = the old reading."""
+    return min(ratio, 1.0) if UPTIME_BOUND else ratio
 
 
 def _weigh_shared_flags(search: Any, effects: dict[str, tuple[float, dict]], on_stats: dict, on: float) -> float:
@@ -3369,9 +3390,9 @@ def _weigh_shared_flags(search: Any, effects: dict[str, tuple[float, dict]], on_
         if any(var not in search.uptime_cache for var in names):
             continue
         off = _off_stats(search, {var: effects[var][1] for var in names})  # (SEARCH51: the whole off stats)
-        none_ratio = max(search.build.objective.dps(off), 0.0) / on
+        none_ratio = bounded_ratio(max(search.build.objective.dps(off), 0.0) / on)  # (SEARCH58: as the rows)
         share, note = flasks.shared_flag_factor([effects[var][0] for var in names],
-                                                [search.uptime_cache[var][0] for var in names], none_ratio)
+                                                [bounded_ratio(search.uptime_cache[var][0]) for var in names], none_ratio)
         factor *= share
         search.__dict__.setdefault("uptime_groups", {})[frozenset(names)] = share
         for var in names:
@@ -3400,11 +3421,11 @@ def _weigh_or_groups(search: Any, effects: dict[str, tuple[float, dict]], on_sta
         def ratio_off(off: tuple[int, ...], names: list[str] = names) -> float:
             if off not in readings:
                 stats = _off_stats(search, {names[i]: effects[names[i]][1] for i in off})
-                readings[off] = max(search.build.objective.dps(stats), 0.0) / on
+                readings[off] = bounded_ratio(max(search.build.objective.dps(stats), 0.0) / on)  # (SEARCH58)
             return readings[off]
 
         share, note = or_flags.group_factor([effects[var][0] for var in names],
-                                            [search.uptime_cache[var][0] for var in names], ratio_off)
+                                            [bounded_ratio(search.uptime_cache[var][0]) for var in names], ratio_off)
         factor *= share
         groups = search.__dict__.setdefault("uptime_groups", {})
         groups[frozenset(names)] = share * groups.get(frozenset(names), 1.0)
