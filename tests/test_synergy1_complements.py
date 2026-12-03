@@ -403,7 +403,8 @@ def test_a_candidate_the_models_never_use_is_not_trialled(monkeypatch):
     scores = {"Fangs of Frost": 5.0, "Icestorm": 2.0}
     fake = SimpleNamespace(build=_Build(), press_rows={}, press_candidates=lambda: {},
                            gems=SimpleNamespace(usable_level=lambda n: 20),
-                           _complement_group=lambda n, lv, st: {"index": 9, "gems": [{"name": n}]})
+                           _complement_group=lambda n, lv, st: {"index": 9, "gems": [{"name": n}]},
+                           _usable_group=lambda index: True)
     fake._press = lambda n, rate: (scores[n], 0.0)
     fake._side_use = lambda n, i: (uses[n], "")
     rels = [complements.Relevance("Fangs of Frost", 4, {"Chill": (2, "")}), complements.Relevance("Icestorm", 6, {"Freeze": (2, "")})]
@@ -422,3 +423,32 @@ def test_the_chosen_rate_is_read_from_the_trials_start(monkeypatch):
                            upkeep_round=lambda: calls.append("upkeep"))
     inner.Search._press_from(fake, "Sunder", {"pre": 1})
     assert calls == [("restore", {"pre": 1}), ("press", "Sunder", 0.5), "upkeep"]
+
+
+def test_a_candidate_the_build_cannot_use_gives_its_slot_to_the_next(monkeypatch):
+    """(SYNERGY2, probes POE2T11132 / 11138: Staff attacks beside a staff-less Ice Nova took four of six slots) A candidate
+    PoB gives no use speed is skipped before any settle, and the next one is read in its slot."""
+    monkeypatch.setattr(inner, "COMPLEMENT_RANK", 2)
+    monkeypatch.setattr(inner, "COMPLEMENT_RANK_RATES", (0.25,))
+
+    class _Build:
+        score = 1.0
+
+        def snapshot(self):
+            return {}
+
+        def restore(self, snap):
+            pass
+
+    group = {"Frozen Locus": 1, "Icestorm": 2, "Arctic Howl": 3, "Frost Darts": 4}
+    pressed = []
+    fake = SimpleNamespace(build=_Build(), press_rows={}, press_candidates=lambda: {},
+                           gems=SimpleNamespace(usable_level=lambda n: 20),
+                           _complement_group=lambda n, lv, st: {"index": group[n], "gems": [{"name": n}]},
+                           _usable_group=lambda index: index != 1, _side_use=lambda n, i: (0.5, ""))
+    fake._press = lambda n, rate: (pressed.append(n), (2.0, 0.0))[1]
+    rels = [complements.Relevance(n, 3, {"Freeze": (2, "")}) for n in group]
+    rows = []
+    order = inner.Search._read_ranked(fake, rels, {}, float("inf"), rows, {}, state_supports=False)
+    assert pressed == ["Icestorm", "Arctic Howl"] and set(order) == {"Icestorm", "Arctic Howl"}
+    assert rows[0]["name"] == "Frozen Locus" and "skipped" in rows[0]

@@ -2236,7 +2236,7 @@ class Search:
             return []
         own = self._own_full_dps([r.name for r in relevant])
         core = set(complements.main_reads(main_gems))  # (the states the main group's own gems read, not its lines)
-        relevant = complements.model_order(relevant, own, core, COMPLEMENT_RANK)
+        relevant = complements.model_order(relevant, own, core, len(relevant))  # (_read_ranked reads COMPLEMENT_RANK usable)
         self.complement_states = {}
         return self._read_ranked(relevant, own, deadline, self.complement_rows, self.complement_states)
 
@@ -2251,12 +2251,21 @@ class Search:
         snap = build.snapshot()
         read: list[tuple[float, str]] = []
         for rel in relevant:
-            if clock.now() > deadline:
+            if clock.now() > deadline or len(read) >= COMPLEMENT_RANK:
                 break
             level = self.gems.usable_level(rel.name)
             if level is None:
                 continue
             added = self._complement_group(rel.name, level, rel.states if state_supports else {})
+            # (SYNERGY2, probes POE2T11132 / 11138: on 2b75e four of six slots went to Staff / Mace attacks the build's
+            # weapon can't use (PoB: speed 0, so no press row and 0 uses), and Icestorm / Arctic Howl were never read: such
+            # a candidate is skipped before any settle, its slot to the next; its row says why)
+            if not self._usable_group((added or {}).get("index")):
+                out_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
+                                 "gems": [g["name"] for g in (added or {}).get("gems") or []], "relevance": rel.score,
+                                 "skipped": "PoB gives it no use speed in this build (its weapon / its requirements)"})
+                build.restore(snap)
+                continue
             states_out[rel.name] = dict(rel.states)
             # (probe POE2T11106: press_sync keeps a chosen rate only for a skill in self.press_rows, which the press round
             # fills; without this the rate was dropped at the settle and every no-cooldown candidate read at 0 presses)
@@ -2283,6 +2292,14 @@ class Search:
             build.restore(snap)
         return [n for _, n in sorted(read, key=lambda x: (-x[0], x[1]))]
 
+    def _usable_group(self, index: int | None) -> bool:
+        """(SYNERGY2) Whether PoB gives the group's skill a use speed in this build (useRates speed > 0, as press_candidates
+        asks): a skill the build's weapon can't use has none."""
+        if index is None:
+            return False
+        rows = self.build.call("useRates", indices=[index])["rates"]
+        return any(number(r.get("speed")) > 0 for r in rows)
+
     def payoff_candidates(self, deadline: float, skip: set[str] = frozenset()) -> list[str]:
         """(SYNERGY2, SETUP_PAYOFF; THE USER, 2 Dec ~20:10) Side skills that PAY OFF a state the main skill's group builds
         (complements.main_builds / payoff_relevance: game data), COMPLEMENT_RANK of them read through our models as the
@@ -2305,7 +2322,7 @@ class Search:
         if not relevant:
             return []
         own = self._own_full_dps([r.name for r in relevant])
-        relevant = complements.model_order(relevant, own, set(built), COMPLEMENT_RANK)
+        relevant = complements.model_order(relevant, own, set(built), len(relevant))  # (_read_ranked reads COMPLEMENT_RANK usable)
         self.payoff_states = {}
         ranked = self._read_ranked(relevant, own, deadline, self.payoff_rows, self.payoff_states, state_supports=False)
         for row in self.payoff_rows:
