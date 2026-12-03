@@ -404,17 +404,33 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
 # BleedChancePerHit, which leaves Incision out: PoB adds Incision's chance to the enemy's SelfBleedChance, which nothing
 # reads) plus 10% x (1 + Incision effect) per stack; a Bleed removes them; then the hit's own Incision lands (the
 # support's apply_X_incision_on_hit, "N% chance for Attack Hits to apply Incision" / "ten Incision"). Labelled: the
-# order within a hit (a hit's Incision counts from the next hit, LOW); only the main skill's hits (an undercount); PoB
+# order within a hit (a hit's Incision counts from the next hit, LOW); the other groups' hits since MECH131 (INCISION_OTHERS); PoB
 # floors a Multiplier, so the stack count is rounded to the nearest whole one; the "affected by Incision" lines are on
 # when the average is 1 or more; Incision's own Bleed chance isn't added to PoB's Bleed numbers (an undercount).
 INCISION_MAX = 10
 INCISION_CHANCE = re.compile(r"^(\d+)% chance for Attack Hits to apply (ten |\d+ )?Incision$", re.I)
 INCISION_EFFECT = re.compile(r"^(\d+)% increased effect of Incision$", re.I)
 INCISION_SUPPORT_STATS = ("apply_X_incision_on_hit",)
+# (MECH131; SYNERGY1's state map via the manager's held note 3 Dec ~05:00: an UNDERCOUNT before, a side skill applying
+# Incision for a Bleed / Incision main counted 0) The other groups' hits join the chain: each hit is one of the build's
+# hitting skills at its share of all the hits (side_hit_rows: PoB's trigger rate, else skill_use_rate at the press
+# choices, x hit chance, x its hits a use); a hit adds its own skill's Incision (apply_X_incision_on_hit from the
+# supports in its group: Incision, Bleed IV) and, for an Attack, the build's "chance for Attack Hits to apply Incision"
+# lines; every hit rolls Bleed at its own BleedChancePerHit + the stacks' chance (KeywordPopups: "chance to be inflicted
+# with Bleeding when Hit", any Hit: MEDIUM), so a side hitter also removes stacks. (checked: every Stats.json id of
+# 26650308 holding "incision", 10 ids; carriers: GrantedEffectStatSets SupportIncisionPlayer / SupportBleedPlayerFour
+# (apply_X_incision_on_hit), Mods' Ulaman gloves suffix and two jewel mods (chance_to_inflict_incision_on_attack_hit_%),
+# PassiveSkills bleed30-45 / oracle_bleed1-3; none in GrantedEffectStatSetsPerLevel.) Not read (labelled GAPS): a tamed
+# beast's TamedMonsterIncision (Mods: apply_X_incision_on_hit on the beast's hits, BEAST's lane), Thorns hits'
+# apply_X_incision_on_thorns_hit (no carrier in GrantedEffectStatSets / Mods / PassiveSkills of 26650308), side minions'
+# hits. INCISION_OTHERS = False: the main skill's hits alone, as before.
+INCISION_SUPPORTS = ("Incision", "Bleed IV")  # (the supports whose stat sets carry apply_X_incision_on_hit)
+INCISION_OTHERS = os.environ.get("POE2_INCISION_OTHERS", "1") != "0"
 
 
 def incision_state(lines: list[str], stats: dict) -> tuple[float, float, str]:
-    """(average stacks on the boss, Incision consumed per second, how) for the main skill's hits."""
+    """(average stacks on the boss, Incision consumed per second, how) for the main skill's hits and, with
+    INCISION_OTHERS on, the other groups' hits (stats["_incision_others"]: INCISION_OTHERS' note)."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     hits = models.hits_per_second(stats)
     attack = "Attack" in (stats.get("_main_types") or set())
@@ -423,24 +439,41 @@ def incision_state(lines: list[str], stats: dict) -> tuple[float, float, str]:
     if support > 0:
         gains.append((1.0, support))
     effect = 0.0
+    line_gains: list[tuple[float, int]] = []  # (the build's "N% chance for Attack Hits to apply Incision" lines)
     for text in lines:
-        if attack and (m := INCISION_CHANCE.match(text.strip())):
+        if m := INCISION_CHANCE.match(text.strip()):
             n = m.group(2)
-            gains.append((min(int(m.group(1)) / 100, 1.0), 10 if n and n.strip().lower() == "ten" else int(n or 1)))
+            line_gains.append((min(int(m.group(1)) / 100, 1.0), 10 if n and n.strip().lower() == "ten" else int(n or 1)))
         elif m := INCISION_EFFECT.match(text.strip()):
             effect += int(m.group(1)) / 100
-    if hits <= 0 or not gains:
+    if attack:
+        gains += line_gains
+    others = []  # (MECH131: [(name, hits/s, gains, Bleed chance a hit)] of the other groups)
+    for o in (stats.get("_incision_others") or ()) if INCISION_OTHERS else ():
+        o_gains = ([(1.0, int(o["per_hit"]))] if number(o.get("per_hit")) > 0 else []) + (
+            line_gains if o.get("attack") else [])
+        if number(o.get("hits")) > 0:
+            others.append((o["name"], number(o["hits"]), o_gains, min(max(number(o.get("bleed")), 0.0), 1.0)))
+    if not gains and not any(g for _, _, g, _ in others):
+        return 0.0, 0.0, ""
+    total = hits + sum(h for _, h, _, _ in others)
+    if total <= 0:
         return 0.0, 0.0, ""
     base = min(number(stats.get("BleedChancePerHit")) / 100, 1.0)
     per = 0.1 * (1 + effect)
-    # gained per hit: the distribution of the stacks a hit adds (independent rolls)
-    add = {0: 1.0}
-    for chance, n in gains:
-        nxt: dict[int, float] = {}
-        for k, p in add.items():
-            nxt[min(k + n, INCISION_MAX)] = nxt.get(min(k + n, INCISION_MAX), 0.0) + p * chance
-            nxt[k] = nxt.get(k, 0.0) + p * (1 - chance)
-        add = nxt
+
+    def added(kind_gains):  # the distribution of the stacks one hit adds (independent rolls)
+        add = {0: 1.0}
+        for chance, n in kind_gains:
+            nxt: dict[int, float] = {}
+            for k, p in add.items():
+                nxt[min(k + n, INCISION_MAX)] = nxt.get(min(k + n, INCISION_MAX), 0.0) + p * chance
+                nxt[k] = nxt.get(k, 0.0) + p * (1 - chance)
+            add = nxt
+        return add
+
+    # each hit is of one kind at its share of all the hits (the kinds interleaved at random: MEDIUM)
+    kinds = [(hits / total, base, added(gains))] + [(h / total, b, added(g)) for _, h, g, b in others]
     dist = [1.0] + [0.0] * INCISION_MAX  # stacks between hits
     consumed = 0.0
     for _ in range(400):
@@ -448,17 +481,25 @@ def incision_state(lines: list[str], stats: dict) -> tuple[float, float, str]:
         for s, p in enumerate(dist):
             if p <= 0:
                 continue
-            bleed = min(base + per * s, 1.0)
-            eaten += p * bleed * s
-            for start, w in ((0, bleed), (s, 1 - bleed)):
-                if w > 0:
-                    for k, q in add.items():
-                        nxt[min(start + k, INCISION_MAX)] += p * w * q
+            for weight, own, add in kinds:
+                if weight <= 0:
+                    continue
+                bleed = min(own + per * s, 1.0)
+                eaten += p * weight * bleed * s
+                for start, w in ((0, bleed), (s, 1 - bleed)):
+                    if w > 0:
+                        for k, q in add.items():
+                            nxt[min(start + k, INCISION_MAX)] += p * weight * w * q
         dist, consumed = nxt, eaten
     avg = sum(s * p for s, p in enumerate(dist))
-    how = (f"{hits:.2f} hits/s adding {'; '.join(f'{c:.0%} x {n}' for c, n in gains)} Incision, Bleed at "
-           f"{base:.0%} + {per:.0%} per stack removing them: {avg:.2f} stacks on average, {consumed * hits:.2f} consumed/s")
-    return avg, consumed * hits, how
+    how = (f"{hits:.2f} hits/s adding {'; '.join(f'{c:.0%} x {n}' for c, n in gains) or 'none'} Incision, Bleed at "
+           f"{base:.0%} + {per:.0%} per stack removing them")
+    if others:
+        how += " | beside it: " + "; ".join(
+            f"{name} {h:.2f} hits/s adding {', '.join(f'{c:.0%} x {n}' for c, n in g) or 'none'}, Bleed at {b:.0%}"
+            for name, h, g, b in others) + " (MECH131: every hit can Bleed the Incised boss, KeywordPopups 'when Hit')"
+    how += f": {avg:.2f} stacks on average, {consumed * total:.2f} consumed/s"
+    return avg, consumed * total, how
 
 
 def _incision_stacks(lines: list[str], stats: dict) -> tuple:
@@ -1060,6 +1101,7 @@ def side_hit_rows(rows: dict, groups: list[dict], hitters: set[str], main_index,
         out.append({"name": name, "index": index, "hits": landed, "crits": landed * crit, "melee": name in (melee or ()),
                     "flagged": name in (flagged or ()), "types": types, "ignite": ignite, "poison": poison,
                     "shock": min(max(number(row.get("ShockChancePerHit")), 0.0), 100.0) / 100.0,
+                    "bleed": min(max(number(row.get("BleedChancePerHit")), 0.0), 100.0) / 100.0,  # (MECH131: Incision)
                     "chill": _chill_per_hit({**row, "EnemyAilmentThreshold": threshold}) if threshold > 0 else 0.0,
                     # (MECH110: its Chaos hit, for a Withering Touch on it, _withered_stacks' side sources)
                     "chaos": max(number(row.get(f"{p}ChaosHitAverage")) for p in ("", "MainHand.", "OffHand.")),
@@ -13467,6 +13509,28 @@ class Conditions:
         side = sum(rates.get(n, self._chosen_use(n)) for n in eaters if n != self.main_skill)
         return main, side, " and ".join(sorted(eaters.values()))
 
+    def _incision_others(self, rows: list[dict], every: dict) -> list[dict]:
+        """(MECH131, INCISION_OTHERS' note) [{name, hits, per_hit, attack, bleed}] for the other groups' hitting skills:
+        their hits a second (side_hit_rows x hits a use), the Incision their own group's supports add a hit, and whether
+        they are Attacks (the build's Attack-hit Incision lines)."""
+        raw = self.build.call("activeSkills", supportStats=list(INCISION_SUPPORT_STATS))
+        per_hit = {}
+        for s in raw["skills"]:
+            if not s.get("disabled") and s["name"] != self.main_skill:
+                got = number((s.get("supportStats") or {}).get(INCISION_SUPPORT_STATS[0]))
+                key = (s.get("group"), s["name"])
+                per_hit[key] = max(per_hit.get(key, 0.0), got)
+                per_hit[(None, s["name"])] = max(per_hit.get((None, s["name"]), 0.0), got)
+        out = []
+        for r in rows:
+            if r.get("galvanic"):
+                continue
+            n = per_hit.get((r.get("index"), r["name"]), per_hit.get((None, r["name"]), 0.0))
+            out.append({"name": r["name"], "hits": number(r.get("hits")) * max(number(r.get("per_use")), 1.0),
+                        "per_hit": n, "attack": "Attack" in ((every.get(r["name"]) or {}).get("skillTypes") or ()),
+                        "bleed": number(r.get("bleed"))})
+        return out
+
     def _combo_on_use(self) -> tuple[float, str]:
         """(the main skill's Combo on use, how) (COMBO_REQUIRED_STATS' note)."""
         wanted = [*COMBO_REQUIRED_STATS, COMBO_MAX_STAT]
@@ -15841,6 +15905,10 @@ class Conditions:
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], own_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
+        if INCISION_OTHERS and stats["_side_rows"] and (  # (MECH131: INCISION_OTHERS' note) the other groups' Incision
+                any(n["name"] in INCISION_SUPPORTS for g in groups_now for n in g.get("gems") or [] if n.get("enabled", True))
+                or any(INCISION_CHANCE.match(t.strip()) for t in texts)):
+            stats["_incision_others"] = self._incision_others(stats["_side_rows"], every)
         self._side_galvanic_wave(stats["_side_rows"], stats)  # (MECHC80: Repulsion Wave's Shocks, MECH122)
         # (MECH105 / MECH106: the Maim support on the main skill and on the side Attacks, MAIM_STAT's note)
         if maimed := self._support_maim(stats, main_types, texts, stats["_side_rows"]):
