@@ -626,10 +626,12 @@ class Server:
                 elif job["peak_mb"] > MEMORY_STOP_MB:
                     error = (f"stopped: past {MEMORY_STOP_MB} MB ({job['peak_mb']:.0f} MB): too big for the server "
                              "(the client books it normally)")
-                elif ran > limit and job["test"]:
-                    error = "stopped: past the test run's own minutes on the server (the client books it normally)"
                 elif ran > limit:
-                    error = "stopped: the probe's own minutes ran out"
+                    # (PERF26, 3 Dec) "stopped: past ..." for a probe too: every lane's client since 4008803d (25 Nov) books
+                    # an error starting "stopped: past" normally. The old "stopped: the probe's own minutes ran out" matched
+                    # no client's FALLBACK_ERRORS, so the client exited 1 and the work was lost (67 probes, 25 Nov - 3 Dec).
+                    error = (f"stopped: past the {'test run' if job['test'] else 'probe'}'s own minutes on the server "
+                             "(the client books it normally)")
                 # (PERF23) NO stop for paused time: a hold's pause costs nothing, and stopping threw away the work
                 # (MECH112's b15 and GEM46's Vine Arrow set, 26 Nov 02:17 / 02:28); the queue excludes paused time too
                 else:

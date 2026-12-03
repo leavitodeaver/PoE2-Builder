@@ -101,10 +101,33 @@ def test_only_an_accepting_server_with_room_takes_a_probe(tmp_path):
     assert ps.servers(spool)[0]["state"] == "stuck"
 
 
-def test_a_probe_past_its_minutes_is_stopped(server, tmp_path):
+def test_a_probe_past_its_minutes_is_stopped(server, queue_dir, tmp_path):
+    """(PERF26, 3 Dec) the server stops a probe past its declared minutes x SERVER_SLOWDOWN, and the client books it
+    normally: before PERF26 the stop said "the probe's own minutes ran out", no client fell back on it, and the work was
+    lost (67 probes, 25 Nov - 3 Dec). queue_dir holds no hold, so only the time stop ends it."""
+    assert not list(queue_dir.iterdir())
+    started = time.time()
     result = client.probe([sys.executable, "-c", "import time; print('start', flush=True); time.sleep(600)"], job="POE2T0",
                           minutes=0.05, cwd=tmp_path, spool=server)
-    assert "own minutes ran out" in result.output and result.code != 0
+    assert result.via.startswith("booking refused")  # booked normally (the fixture's POE2_PROBE_NO_BOOKING: never a real one)
+    assert time.time() - started < 120  # the server stopped it (0.05 min x 1.6 = 4.8 s), never the 600 s sleep
+    answers = [ps._read_json(p) for p in (server / "out").glob("*.json")]
+    assert len(answers) == 1 and answers[0]["code"] != 0
+    assert answers[0]["error"] == "stopped: past the probe's own minutes on the server (the client books it normally)"
+    assert answers[0]["error"].startswith(client.FALLBACK_ERRORS)
+    assert "own minutes on the server" in (server / "server.log").read_text(encoding="utf-8")
+
+
+def test_every_server_stop_that_books_normally_matches_the_clients_fallbacks():
+    """(PERF26) each "the client books it normally" stop in the server's code starts with a FALLBACK_ERRORS prefix, and so
+    does the old server's time stop (a new client beside the server deployed before PERF26)."""
+    import re
+
+    text = (ROOT / "tools" / "probe_server.py").read_text(encoding="utf-8")
+    stops = re.findall(r'"(stopped: [^"{]*)', text)
+    assert stops and all(stop.startswith(client.FALLBACK_ERRORS) for stop in stops), stops
+    assert "stopped: the probe's own minutes ran out".startswith(client.FALLBACK_ERRORS)
+    assert not re.search(r"error = .*own minutes ran out", text)  # (the old text survives only in a comment)
 
 
 def test_a_measure_holds_the_server_pauses_its_probes_and_sends_new_ones_to_a_booking(server, queue_dir, tmp_path):

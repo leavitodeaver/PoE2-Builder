@@ -86,7 +86,12 @@ def _server_can_take(spool: Path, minutes: float) -> str | None:
     return None
 
 
-FALLBACK_ERRORS = ("stopped: the server", "stopped: paused", "stopped: past", "could not start", "refused", "cancelled by its client")
+# (PERF26) "stopped: past" covers the server's memory stop and its time stop for a probe or a test run ("stopped: past
+# the probe's own minutes on the server ..."); before PERF26 a probe's time stop said "the probe's own minutes ran out",
+# which no prefix here matched, so that probe's work was lost. "stopped: the probe's own" keeps an older server's text
+# booked normally too.
+FALLBACK_ERRORS = ("stopped: the server", "stopped: paused", "stopped: past", "stopped: the probe's own", "could not start",
+                   "refused", "cancelled by its client")
 GONE_SECONDS = 4.0  # (PERF23) the server's process found ended, and still ended this long after: it is gone
 OVERDUE_SECONDS = 300.0  # running (not paused) past the server's own stop by this much with no answer: cancel it there
 FALLBACK_OUTPUT = ("PoolFull", "MemoryError", "not enough memory")  # the server's 4 GB / 6 slots, shared by 2 probes
