@@ -186,11 +186,14 @@ def test_a_complement_comes_with_the_supports_that_build_its_state(gems):
             return []
 
     fake = SimpleNamespace(build=_Build(), ctx=SimpleNamespace(gems=gems),
-                           gems=SimpleNamespace(candidates=lambda index, groups: ["Heft", "Stun II", "Rapid Attacks II",
+                           gems=SimpleNamespace(candidates=lambda index, groups: ["Heft", "Stun I", "Stun II",
+                                                                                   "Rapid Attacks II", "Brink I",
                                                                                    "Brink II"],
-                                                usable_level=lambda n: 20))
+                                                usable_level=lambda n: 20,
+                                                families=lambda n: set(gems[n].get("families") or [])))
     group = inner.Search._complement_group(fake, "Leap Slam", 20, {"Heavy Stun": (2, "its stun multiplier")})
-    assert [g["name"] for g in group["gems"]] == ["Leap Slam", "Brink II", "Stun II"]
+    # (one support per category, the highest tier: POE2T11109 had Stun I + II and Brink I + II together)
+    assert [g["name"] for g in group["gems"]] == ["Leap Slam", "Stun II", "Brink II"]
     assert all(kw["label"] == inner.COMPLEMENT_LABEL and kw["fullDPS"] for kw in calls)
     bare = inner.Search._complement_group(fake, "Leap Slam", 20, {})
     assert [g["name"] for g in bare["gems"]] == ["Leap Slam"]

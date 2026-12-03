@@ -2257,10 +2257,20 @@ class Search:
             return added
         picks = []
         for support in self.gems.candidates(index, build.groups()):
-            got = complements.builds(self.ctx.gems.get(support) or {}, set(states)) if support in self.ctx.gems else {}
+            gem_data = self.ctx.gems.get(support) or {}
+            got = complements.builds(gem_data, set(states)) if gem_data else {}
             if got:
-                picks.append((-max(w for w, _ in got.values()), support))
-        names = [n for _, n in sorted(picks)[:SUPPORT_SLOTS]]
+                picks.append((-max(w for w, _ in got.values()), -(gem_data.get("tier") or 0), support))
+        # (POE2T11109 put Stun I + Stun II and Brink I + Brink II in one group: "Support Gems from the same Category cannot
+        # be socketed into the same skill simultaneously" (KeywordPopups; Gems.families): one per category, its highest
+        # tier first)
+        names, taken = [], set()
+        for _, _, support in sorted(picks):
+            families = self.gems.families(support)
+            if families & taken or len(names) >= SUPPORT_SLOTS:
+                continue
+            names.append(support)
+            taken |= families
         if not names:
             return added
         level_of = {n: self.gems.usable_level(n) or GEM_LEVEL for n in names}
