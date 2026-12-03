@@ -7082,7 +7082,8 @@ class Assumptions:
                 held = models.glory_instance(buff, {"_glory_instances": self.glory_instances()})  # (MECHC83)
                 up = uses * held
                 up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
-            meteor_mods, meteor_notes = models.meteor_rate_model(main, sets, up, up_how, forbidden)
+            meteor_mods, meteor_notes = models.meteor_rate_model(  # (TIME5: its own line divided out, METEOR_TAG)
+                main, sets, up, up_how, forbidden, models.meteor_previous(self.mods, main.name))
             hand_mods, hand_notes = hand_mods + meteor_mods, hand_notes + meteor_notes
             hit_cut(build, meteor_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
         wc = next((s for s in found if s.name == models.WALKING_CALAMITY and s.group is not None), None)

@@ -9450,18 +9450,47 @@ METEOR_SKILLS = {"Starfall": ("Small Star", "Large Star", 0.3), "Meteors": ("Sma
 METEOR_EVERY = 15  # walking_calamity_large_meteor_every
 METEOR_BUFF = {"Meteors": "Walking Calamity"}  # the triggered skill: the buff skill whose uptime it falls in
 METEOR_ENTRY = "model-gem12-meteor-rates"
+# (TIME5; SEARCH58's POE2T10289 on 68b6d904a1: a two-state CYCLE, Meteors x0.075 <-> x97.5 on every apply) The model's
+# own "DPS" MORE line on the main skill is in the setRates TotalDPS it divides by (the bridge reads the sets with the
+# installed mods: PoB's TotalDPS carries a skill's DPS MORE; the sets' AverageDamage doesn't), so each pass read
+# factor_n = F / factor_(n-1): the two states' product is F (0.075 x 97.5 = 7.31; their Meteors entries 7,767 / 0.075
+# and 10,079,408 / 97.5 both ~103,500, PoB's own set). Its line is tagged (METEOR_TAG) and the factor it installed is
+# divided back out of TotalDPS (`previous`); after a -100% line (the buff never up) PoB's set reads 0 and can't be
+# recovered: with the buff up again the model installs nothing for that one pass (said in its note) and reads PoB's
+# own set the next. Glory's "the main skill used X%" (glory_plan, through the hit cut) and Walking Calamity's uses then
+# settle with it: they flipped only because the hit cut did.
+METEOR_TAG = "meteor_rate"
+
+
+def meteor_previous(mods: list[dict] | None, skill: str) -> float:
+    """The factor meteor_rate_model's own lines put on `skill` in `mods` (the set PoB holds now; 1.0 with none)."""
+    factor = 1.0
+    for mod in mods or []:
+        if mod.get("tag") == METEOR_TAG and mod.get("skill") == skill and mod.get("name") == "DPS":
+            factor *= max(0.0, 1 + number(mod.get("value")) / 100)
+    return factor
 
 
 def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None = None, uptime_how: str = "",
-                      forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                      forbidden: set[str] = frozenset(), previous: float = 1.0) -> tuple[list[dict], list[dict]]:
     """Starfall / Walking Calamity's Meteors at the game's meteor rate and large-meteor share (comment above). `sets`:
-    setRates of the main group's skill; `uptime`: the buff's share of the fight (None: PoB's always-on kept)."""
+    setRates of the main group's skill; `uptime`: the buff's share of the fight (None: PoB's always-on kept);
+    `previous`: the factor this model's own line already puts in those sets' TotalDPS (meteor_previous), divided out."""
     if main is None or main.name not in METEOR_SKILLS or METEOR_ENTRY in forbidden:
         return [], []
     small, large, every = METEOR_SKILLS[main.name]
     rows = {s.get("label"): (number(s.get("TotalDPS")), number(s.get("AverageDamage"))) for s in sets}
     scored = main.stat_set
-    if any(rows.get(label, (0, 0))[1] <= 0 for label in (small, large)) or rows.get(scored, (0, 0))[0] <= 0:
+    if previous > 0 and scored in rows:  # (TIME5: PoB's own set, without this model's line: METEOR_TAG's note)
+        rows[scored] = (rows[scored][0] / previous, rows[scored][1])
+    if any(rows.get(label, (0, 0))[1] <= 0 for label in (small, large)):
+        return [], []
+    if previous <= 0 and not (uptime is not None and uptime <= 0):
+        return [], [{"label": f"{main.name}: meteor rate read again next pass*", "value": "x1.000", "confidence": "LOW",
+                     "entry": METEOR_ENTRY,
+                     "basis": "the last pass held the meteors at 0 (the buff never up), so PoB's own set can't be read "
+                              "under that line: this pass keeps PoB's set, the next reads the meteor rate again"}]
+    if previous > 0 and rows.get(scored, (0, 0))[0] <= 0:
         return [], []
     rate = 1 / every
     small_hit, large_hit = rows[small][1], rows[large][1]
@@ -9476,11 +9505,11 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
         # UNVERIFIED (R58-5), and any amount times no Rage at maximum is 0. The use Glory carried into the fight pays is in
         # the uptime too: glory_plan's own uses hold BANK's models.glory_start (AUDIT51 A51-6), which carries nothing where
         # the build gains no Glory at all, so a 0 here already says nothing was carried in.
-        return [with_hit_cut(raw_mod("DPS", "MORE", -100, main.name), 0.0)], [{
+        return [with_hit_cut(raw_mod("DPS", "MORE", -100, main.name, tag=METEOR_TAG), 0.0)], [{
             "label": f"{main.name}: {buff} never up, so no meteors*", "value": "x0.000", "confidence": "LOW",
             "entry": METEOR_ENTRY,
             "basis": (f"while {buff} is up its meteors would give {active:,.0f} DPS ({rate:.2f} a second, 1 in "
-                      f"{METEOR_EVERY} large) against PoB's {scored} set ({rows[scored][0]:,.0f}, always on), but no "
+                      f"{METEOR_EVERY} large) against PoB's {scored} set ({rows.get(scored, (0, 0))[0]:,.0f}, always on), but no "
                       f"Glory source of this build pays for a use: {uptime_how}. Its own source (Rage gained while at "
                       "maximum Rage, 1 Glory a point: R58-5, MEDIUM-LOW) is read and gives none here (no Rage held at "
                       "the maximum with a surplus): 0, not PoB's always-on (an OVERCOUNT before). Glory carried "
@@ -9505,7 +9534,7 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
                      + f": x{factor:.3f}.")}
     pob_hits = rows[scored][0] / rows[scored][1] if rows[scored][1] > 0 else 0.0  # (PoB's hits/s: DPS / AverageDamage)
     hits = rate * up / pob_hits if pob_hits > 0 else 1.0
-    return [with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), hits)], [note]
+    return [with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=METEOR_TAG), hits)], [note]
 
 
 # Walking Calamity's Buff (GEM38; AUDIT37 W1, an UNDERCOUNT: read by nothing). The game (26650308): WalkingCalamityPlayer

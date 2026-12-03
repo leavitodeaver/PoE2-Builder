@@ -592,3 +592,41 @@ def test_the_main_totems_placing_is_the_players_time(monkeypatch):
     search.build, search.upkeep_rows = build, {}
     monkeypatch.setattr("builder.search.inner.press_choices", lambda b: {})
     assert search.upkeep_sync() and build.objective.upkeep_busy == 0.125
+
+
+def test_the_meteor_rate_holds_still_when_pobs_set_carries_its_own_line():
+    # (TIME5; SEARCH58's POE2T10289: Meteors x0.075 <-> x97.5 on 68b6d904a1) the bridge's setRates TotalDPS carries the
+    # model's installed DPS MORE line (AverageDamage doesn't): before, each pass read F / the last factor and flipped
+    import pytest
+    from builder.search.models import Skill
+
+    meteors = Skill("Meteors", 1, attack=True, triggered=True, stat_set="Large Meteor")
+
+    def sets(installed):
+        return [{"label": "Small Meteor", "TotalDPS": 125.0, "AverageDamage": 100.0},
+                {"label": "Large Meteor", "TotalDPS": 375.0 * installed, "AverageDamage": 300.0}]
+
+    F = (100 / 0.15 * 14 / 15 + 300 / 0.15 / 15) * 0.5 / 375
+    mods, seen = [], []
+    for _ in range(5):  # (passes: each reads PoB's sets under the lines the last pass installed)
+        installed = models.meteor_previous(mods, "Meteors")
+        mods, _ = models.meteor_rate_model(meteors, sets(installed), 0.5, "half", previous=installed)
+        seen.append(1 + mods[0]["value"] / 100)
+    assert seen == [pytest.approx(F, rel=1e-4)] * 5 and mods[0]["tag"] == models.METEOR_TAG
+    # (the old reading, previous ignored: it alternates F, 1, F, 1 ... around PoB's set)
+    old, flips = [], []
+    for _ in range(4):
+        installed = models.meteor_previous(old, "Meteors")
+        old, _ = models.meteor_rate_model(meteors, sets(installed), 0.5, "half")
+        flips.append(round(1 + old[0]["value"] / 100, 3))
+    assert flips[0] != flips[1] and flips[0] == flips[2]
+    # (a -100% pass: PoB's set reads 0 under it; the buff up again: one pass with no line, then the rate)
+    mods, _ = models.meteor_rate_model(meteors, sets(1.0), 0.0, "none")
+    assert mods[0]["value"] == -100
+    installed = models.meteor_previous(mods, "Meteors")
+    assert installed == 0
+    assert models.meteor_rate_model(meteors, sets(installed), 0.0, "none", previous=installed)[0][0]["value"] == -100
+    mods, notes = models.meteor_rate_model(meteors, sets(installed), 0.5, "half", previous=installed)
+    assert mods == [] and "the next reads the meteor rate again" in notes[0]["basis"]
+    mods, _ = models.meteor_rate_model(meteors, sets(1.0), 0.5, "half", previous=1.0)
+    assert 1 + mods[0]["value"] / 100 == pytest.approx(F, rel=1e-4)
