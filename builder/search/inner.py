@@ -2221,9 +2221,15 @@ class Search:
                 continue
             added = build.set_group(gems=[{"name": rel.name, "level": level, "quality": GEM_QUALITY}],
                                     label=COMPLEMENT_LABEL, fullDPS=True)
+            # (probe POE2T11106: press_sync keeps a chosen rate only for a skill in self.press_rows, which the press round
+            # fills; without this the rate was dropped at the settle and every no-cooldown candidate read at 0 presses)
+            rows_before = self.press_rows
+            if (found := self.press_candidates().get(rel.name)) is not None:
+                self.press_rows = {**rows_before, rel.name: {"row": found}}
             score, dps = self._press(rel.name, COMPLEMENT_RANK_RATE)
             read.append((score, rel.name))
             uses = self._side_use(rel.name, (added or {}).get("index"))
+            self.press_rows = rows_before
             self.complement_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
                                          "relevance": rel.score, "own_full_dps": own.get(rel.name, 0.0),
                                          "ranked_score": score, "ranked_dps": dps, "before": before, "uses": uses[0],
