@@ -224,6 +224,11 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
                       m.BARRAGE, m.INEVITABLE_AGONY, m.REPULSION, *m.PACTS, c.INCINERATE,
                       *m.PARRY_SKILLS, *m.MARK_CARRIERS, *GLORY_SKILLS, *a.PRESSED_SOURCES, *commands})
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
+# (SEARCH56) weigh_uptimes refreshes the flask / charm charge state first (Gear.sync_flasks). OFF (SEARCH57): on, it
+# moved no gate build (0238, 234220: equal) but left 2b75d's reference UNSETTLED (POE2T10266: delivered 252,344, at rest
+# 231,131, 8.4%; Blood of the Warrior's share 0.167 -> 0.899) and moved 2b75e's 192,129 -> 184,823 (POE2T10265): to be
+# explained (POE2T10272) before it goes on. POE2_SEARCH_CHARGE_SYNC=1 turns it on
+CHARGE_SYNC = os.environ.get("POE2_SEARCH_CHARGE_SYNC", "0") == "1"
 # (SEARCH56; RAMP8) Search.settle refreshes build.weighed_dps: ON; 0 = only weigh_uptimes sets it (the old reading)
 WEIGHED_SETTLE = os.environ.get("POE2_SEARCH_WEIGHED_SETTLE", "1") != "0"
 # (SEARCH56) each part-time effect's off / on-again reading taken at rest (_apply_to_rest): ON; 0 = one apply each
@@ -2424,6 +2429,13 @@ class Search:
         floors are checked with all of them off at once (floor_without: one more recalculation), each one's time-weighted
         defence kept in its play note. Refreshed each conditions round and reused between them (as weigh_life); exact at finalize."""
         objective = self.build.objective
+        if CHARGE_SYNC and getattr(self, "gear", None) is not None:
+            # (SEARCH56; MECHC86's POE2T0882 / 0883) the flask / charm charge state read for THIS build before its
+            # part-time effects are weighed: Gear.charges was refreshed only by Gear.sync_flasks in the gear round, so a
+            # finishing pass weighed flask uptimes from an older build's charge gain (0238: fight 80.6 s vs 58.5 s, Blood
+            # of the Warrior 59.9% vs 82.5%; 2b75d's reference 309 s vs 79 s). Done first, before anything is measured,
+            # so the weighing reads one state (a slot crossing gear.FLASK_ON switches here, not mid-weighing)
+            self.gear.sync_flasks()
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
         self.uptime_groups: dict[frozenset[str], float] = {}  # (SEARCH54: effects read together -> their correction)
