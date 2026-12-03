@@ -142,3 +142,26 @@ def test_the_default_pinnacle_floor_is_priced_gently_dps_first(graded):
     asked = {"dps": 448_793, "deficits": [{"label": "Physical max hit", "amount": 0.153, "hard": False}]}
     asked_rite = {"dps": 412_324, "deficits": [{"label": "Physical max hit", "amount": 0.122, "hard": False}]}
     assert rank_key(asked_rite) < rank_key(asked)
+
+
+def test_far_from_a_floor_the_search_pays_no_more_than_today(graded, monkeypatch):
+    """(SEARCHB17) In the search (the score, the play choices) a request floor far short costs at most today's escalated
+    price, so a support that costs a sliver of a floor 50% short isn't undone for hundreds of log-DPS units; near the
+    floor (the trades THE USER priced) and in the results' ranking the curve is untouched."""
+    from builder.search.objective import GRADED_CAP_SWITCH, search_floor_cost
+
+    o = bare()
+    far = obj.FLOOR_OFFSET + obj.FLOOR_WEIGHT * 0.5
+    assert o._weight([("Life", 0.5, False)]) == pytest.approx(far) and far < grade_cost(0.5)
+    o.multipliers["Life"] = obj.ESCALATION  # (the escalation still raises the far price)
+    assert o._weight([("Life", 0.5, False)]) == pytest.approx(obj.FLOOR_OFFSET + obj.FLOOR_WEIGHT * obj.ESCALATION * 0.5)
+    for gap in (0.001, 0.025, 0.05, 0.10, 0.14):  # (the curve itself wherever a trade is ever taken)
+        assert search_floor_cost(gap, False) == pytest.approx(grade_cost(gap))
+    assert search_floor_cost(0.5, None) == pytest.approx(obj.gentle_cost(0.5))  # (soft: gentle, below the cap)
+    assert math.exp(search_floor_cost(0.15, False)) > 45  # (where the cap starts, both prices are past x45 DPS)
+    # the results keep the pure curve: 20% short never outranks a build that meets the floor
+    tanky = {"dps": 100_000, "deficits": []}
+    short = {"dps": 1e8, "deficits": [{"label": "Life", "amount": 0.2, "hard": False}]}
+    assert rank_key(tanky) < rank_key(short)
+    monkeypatch.setenv(GRADED_CAP_SWITCH, "0")  # (v2's uncapped in-search price, the A/B arm)
+    assert o._weight([("Life", 0.5, False)]) == pytest.approx(grade_cost(0.5))

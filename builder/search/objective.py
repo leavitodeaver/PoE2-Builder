@@ -96,6 +96,33 @@ def gentle_cost(amount: float) -> float:
 def floor_cost(amount: float, hard: bool | None) -> float:
     """A non-limit deficit's graded cost: a soft floor (hard None) gentle_cost, every other floor grade_cost."""
     return gentle_cost(amount) if hard is None else grade_cost(amount)
+# (SEARCHB17; the manager 2 Dec: "find why v2 loses 2b75e ... fix it inside THE USER's pricing (don't change the pricing
+# rule: change how the search reaches it)") WHERE THE SEARCH STANDS FAR FROM A FLOOR, its in-search price is capped at
+# today's own price (FLOOR_OFFSET + FLOOR_WEIGHT x the floor's escalation x the gap). Why: grade_cost is steep by design
+# where it matters (its slope at a 20% gap is 98 per unit of the floor, at 50% 370, at 100% 1,009, against today's 6 x an
+# escalation of 1-64), so in the search's first rounds, every floor still 30-100% short, ANY move that cost a sliver of
+# one (a support that raises the Mana cost: the Skill cost sustain floor) lost hundreds of log-DPS units and was undone:
+# SEARCHB14's 2b75e GRADED v2 gates (POE2T0228-0230, events-02NN.jsonl) all ended the 60 s probe round at 1,277 DPS with
+# a shortfall of 15.4 and the supports step at gain 0.0 after 1,233 trials, against OFF's 9,191 DPS / 8.1 / +1.97 after
+# 373 (0210 / 0212 / 0214), and reached the floors about a round later. The cap moves nothing THE USER priced: it takes
+# over only past the gap where both prices already exceed e^3.9 = 49x DPS (grade_cost = FLOOR_OFFSET + FLOOR_WEIGHT x gap
+# at a gap of 14.9%; 19.7% at an escalation of 4, 38.6% at 16), i.e. gaps no delivered build is traded for, and the results
+# themselves (rank_key: the lines, the final pick) keep the pure curve. A soft floor's gentle_cost is always below it.
+# POE2_SEARCH_GRADED_CAP=0 puts v2's uncapped in-search price back (the A/B arm).
+GRADED_CAP_SWITCH = "POE2_SEARCH_GRADED_CAP"
+
+
+def graded_cap() -> bool:
+    return os.environ.get(GRADED_CAP_SWITCH, "1") != "0"
+
+
+def search_floor_cost(amount: float, hard: bool | None, multiplier: float = 1.0) -> float:
+    """A non-limit deficit's IN-SEARCH graded cost (the score and the play choices): floor_cost, capped for a request
+    floor at today's escalated price, FLOOR_OFFSET + FLOOR_WEIGHT x multiplier x amount (SEARCHB17: see above)."""
+    price = floor_cost(amount, hard)
+    if hard is False and amount > 0.0 and graded_cap():
+        price = min(price, FLOOR_OFFSET + FLOOR_WEIGHT * multiplier * amount)
+    return price
 
 
 # A build that deals NO damage scores below every build that deals any (SEARCHB3's 0.0 trap, the manager's ruling 22 Nov
@@ -925,7 +952,8 @@ class Objective:
 
     def _weight(self, deficits: list[tuple[str, float, bool | None]]) -> float:
         if graded():  # (SEARCHB14: floors by grade_cost, no offset, no escalation; game limits as before)
-            total = sum(HARD_WEIGHT * self.multipliers.get(label, 1.0) * amount if hard else floor_cost(amount, hard)
+            total = sum(HARD_WEIGHT * self.multipliers.get(label, 1.0) * amount if hard
+                        else search_floor_cost(amount, hard, self.multipliers.get(label, 1.0))
                         for label, amount, hard in deficits)
             return total + (HARD_OFFSET if any(hard for _, _, hard in deficits) else 0.0)
         total = sum((HARD_WEIGHT if hard else FLOOR_WEIGHT) * self.multipliers.get(label, 1.0) * amount
@@ -1026,7 +1054,7 @@ class Objective:
         floors = (FLOOR_WEIGHT * sum(rest) + (FLOOR_OFFSET if any(h is False for _, _, h in found) else 0.0)
                   + (FLOOR_OFFSET if any(h is None for _, _, h in found) else 0.0))
         if graded():  # (SEARCHB14: grade_cost)
-            floors = sum(floor_cost(amount, h) for _, amount, h in found if h is not True)
+            floors = sum(search_floor_cost(amount, h) for _, amount, h in found if h is not True)
         value = self.value(stats)
         if not value > 0.0:
             return False, -hard, -NO_DAMAGE_OFFSET - floors
