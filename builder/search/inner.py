@@ -233,6 +233,9 @@ CHARGE_SYNC = os.environ.get("POE2_SEARCH_CHARGE_SYNC", "0") == "1"
 WEIGHED_SETTLE = os.environ.get("POE2_SEARCH_WEIGHED_SETTLE", "1") != "0"
 # (SEARCH56) each part-time effect's off / on-again reading taken at rest (_apply_to_rest): ON; 0 = one apply each
 WITHOUT_REST = os.environ.get("POE2_SEARCH_WITHOUT_REST", "1") != "0"
+# (SEARCH57; MECHB96's held note 3 Dec) the same for _off_stats (the grouped weigh rows, the floors' _all_off): ON; 0 = one
+# apply each way, which left the build one apply behind after its "back on" pass
+OFF_REST = os.environ.get("POE2_SEARCH_OFF_REST", "1") != "0"
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -3564,11 +3567,12 @@ def _off_stats(search: Any, infos: dict[str, dict]) -> dict:
     (PoB's per-skill rows, "Best Poison DPS" ...), which objective.dps reads: dfb6d407a3 with Bleeding off read 0.829
     that way against 0.940 from the real off stats (its Best Poison DPS falls 313,850 -> 261,632 through an "affected
     by Ailments" line; POE2T0148). The floors read numbers only and keep _all_off."""
+    settle = _apply_to_rest if OFF_REST else (lambda s: s.assumptions.apply())
     _switch(search, {var: info.get("off", False) for var, info in infos.items()})
-    search.assumptions.apply()
+    settle(search)
     off_stats = dict(search.build.stats)
     _switch(search, {var: info["value"] for var, info in infos.items()})
-    search.assumptions.apply()
+    settle(search)  # (SEARCH57, MECHB96: back on AT REST, so nothing after this reads a state one apply behind)
     return off_stats
 
 
