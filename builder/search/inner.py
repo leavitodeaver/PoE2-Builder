@@ -167,7 +167,11 @@ UPKEEP_REST = 0.001
 # (TIME4; AUDIT53 A53-15) the press round keeps no rate that leaves the player's time paid first (the main skill's own
 # lines + the objective's busy, uncapped) past the whole fight: Search.time_over. POE2_SEARCH_PRESS_FIT=0: as before.
 PRESS_FIT = os.environ.get("POE2_SEARCH_PRESS_FIT", "1") != "0"
-BYPASS_REST_PASSES = 8  # (TIME1: Search.bypass_round's settles to rest a cut; POE2T10417: a cut propagates in 3-4)
+BYPASS_REST_PASSES = 8
+# (TIME4; AUDIT53 A53-15, dfb6d407a3 on time1 3547b54d) the settles a bypass cut needs before its DPS moves: it changes
+# the bypass uses (conditions), then the Warcries' rate and time line (assumptions), then the presses, a settle behind
+# each other (TIME1's trace POE2T10417: a cut reaches its fixed point in 3-4). A rest can't be read before this many.
+BYPASS_MIN_PASSES = int(os.environ.get("POE2_SEARCH_BYPASS_MIN_PASSES", "4"))  # (TIME1: Search.bypass_round's settles to rest a cut; POE2T10417: a cut propagates in 3-4)
 UPKEEP_REST_PASSES = 4 if os.environ.get("POE2_SEARCH_UPKEEP_REST", "1") != "0" else 1  # (=0: one settle, as before)
 # (SEARCH46; SEARCH44's idea 8, the brief's "rate walk") A kept-up skill whose WHOLE value to the score is read from its
 # use rate (models that read objective.upkeep_rates: overgrown_share's Thunderstorm, gem_stat_model's side "_upkeep",
@@ -1974,7 +1978,9 @@ class Search:
             else:
                 choices.pop(cut_key, None)
             setattr(build.objective, PRESS_CHOICES, choices)
-            return self._rest_rescore(f"bypass cut {cut:g}", BYPASS_REST_PASSES)
+            # (TIME4, A53-15's dfb6d407a3: a new cut reaches the DPS only BYPASS_MIN_PASSES settles later, so two equal
+            # first readings were the OLD state; cut 0 read 348,718 "at rest" after 2 settles where it rests at 0 DPS)
+            return self._rest_rescore(f"bypass cut {cut:g}", BYPASS_REST_PASSES, BYPASS_MIN_PASSES)
         if deadline is not None and clock.now() > deadline:
             return
         order = ([start] if start in BYPASS_CUTS else []) + [c for c in BYPASS_CUTS if c != start]
@@ -2189,7 +2195,7 @@ class Search:
                             **({"cycle": True} if cycle else {})})
         return readings[-1]
 
-    def _rest_rescore(self, label: str = "", passes: int | None = None) -> tuple[float, float]:
+    def _rest_rescore(self, label: str = "", passes: int | None = None, least: int = 0) -> tuple[float, float]:
         """(SEARCH46; GEM53's finding on b15, the manager 28 Nov: one settle of an unchanged build isn't repeatable, x0.852
         on b15's Sigil of Power, so an on / off comparison of two single settles compares drift) (score, DPS) settled to
         rest: _rescore again until a settle moves the score (ln) by under UPKEEP_REST and the DPS by under UPKEEP_REST of
@@ -2202,7 +2208,7 @@ class Search:
         build, readings, rested = self.build, [], False
         for _ in range(passes or UPKEEP_REST_PASSES):
             readings.append((self._rescore(), build.objective.dps(build.stats)))
-            if len(readings) > 1:
+            if len(readings) > max(1, least - 1):  # (TIME4: `least` settles before a rest can be read)
                 (s0, d0), (s1, d1) = readings[-2], readings[-1]
                 if abs(s1 - s0) < UPKEEP_REST and abs(d1 - d0) <= UPKEEP_REST * abs(d0):
                     rested = True

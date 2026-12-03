@@ -432,7 +432,7 @@ def _bypass_search(build, clock_after=None):
     search.build = build
     seen = []
 
-    def rest(label, passes=None):
+    def rest(label, passes=None, least=0):
         cut = models.press_choices(build).get(models.BYPASS_CUT, 0.0)
         seen.append((cut, build.drift))
         score = 10.0 - (cut - 0.5) ** 2 + build.drift  # (best at the half cut, read from the same start)
@@ -575,6 +575,27 @@ def test_the_press_round_keeps_no_rate_past_the_fight():
     finally:
         inner.PRESS_FIT = old
     assert build2.objective.press_choices[tp.MARK] == max(inner.PRESS_RATES)
+
+
+def test_a_rest_is_not_read_before_the_least_settles():
+    # (TIME4; A53-15's dfb6d407a3: a bypass cut moves the DPS only from its 3rd-4th settle; two equal first readings
+    # were the old state, read as "at rest")
+    from types import SimpleNamespace
+    from builder.search.inner import Search
+    seq = iter([348759.5, 348717.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    build = SimpleNamespace(stats={}, score=0.0)
+    build.objective = SimpleNamespace(dps=lambda stats: build.stats["dps"])
+    search = Search.__new__(Search)
+    search.build = build
+
+    def rescore():
+        build.stats = {"dps": next(seq)}
+        import math
+        return math.log1p(build.stats["dps"])  # (the score's own form)
+    search._rescore = rescore
+    assert search._rest_rescore("old", 8)[1] == 348717.8  # (as before: two equal readings read as rest)
+    seq = iter([348759.5, 348717.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    assert search._rest_rescore("least 4", 8, 4)[1] == 0.0
 
 
 def test_a_spell_a_totem_uses_keeps_its_whole_rate_but_not_under_cannons_ready():
