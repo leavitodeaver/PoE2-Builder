@@ -12316,10 +12316,25 @@ INFUSION_CONSUME_GAIN = re.compile(r"when you consume an? (?:elemental )?infusio
 # death. The lines: "Gain Arcane Surge when a Minion Dies" / "Gain Onslaught for 4 seconds when a Minion Dies" (the game's
 # gain_arcane_surge_for_4_seconds_on_minion_death / gain_onslaught_for_4_seconds_on_minion_death: Kulemak's Loreweave mods
 # and the Kurgal / Ulaman passages; PoB gives them to your minions instead, MinionModifier) and "if one of your Minions has
-# died Recently" (passive spells60, PoB's conditionMinionsDiedRecently). Not counted: the boss killing your minions,
-# temporary minions expiring (whether that is "dying" is UNVERIFIED), Dark Pact, Offerings (an undercount, said in
-# minion_deaths' note).
+# died Recently" (passive spells60, PoB's conditionMinionsDiedRecently). Since MECHB87's 83187bee the boss's hits killing
+# your Reviving minions are in the rate too (a death is a death for these lines, KeywordPopups MinionDeath); RAMP8: they
+# are random in time, the build's own deaths evenly spaced (_minion_death_split, by stats["_minion_death_own_share"]).
+# Not counted: temporary minions expiring (whether that is "dying" is UNVERIFIED), Dark Pact, Offerings (an undercount,
+# said in minion_deaths' note).
 MINION_DIES = re.compile(r"\bminions? (?:dies|died|has died)\b|on minion death|minions have died", re.I)
+
+
+def _minion_death_split(stats: dict, rate: float, chance: float = 1.0) -> tuple[list, float]:
+    """(RAMP8; MECHB94 / MECHB95's follow-up (b)) ([fight_ramp.Events], the build's own share) of `rate` deaths a second:
+    the build's own (Sacrifice, Minion Pact, Explosive Demise: its uses / presses) evenly spaced, each with `chance`; the
+    boss's hits' kills (stats["_minion_death_own_share"], minion_death_own_share) random in time. Before, every death
+    was evenly spaced: an OVERCOUNT of the boss's share (0.2 deaths/s, a 4 s window: 80% evenly spaced, 55% random)."""
+    own = min(max(number((stats.get("_minion_death_own_share") or (1.0, ""))[0]), 0.0), 1.0)
+    chance = min(chance, 1.0)
+    events = [fight_ramp.Events(rate * own, True, chance=chance)] if own > 0 else []
+    if own < 1:
+        events.append(fight_ramp.Events(rate * (1 - own) * chance, False))
+    return events, own
 
 
 def _minion_death_events(stats: dict) -> tuple[float, str]:
@@ -12363,12 +12378,16 @@ def _minion_death_uptime(stats: dict, chance: float, duration: float) -> tuple[f
     # (RAMP1, A45-32: every death models.minion_deaths counts is the build's own use or press (Sacrifice's uses, Minion
     # Pact's, Explosive Demise's Command): evenly spaced, each triggering with `chance`: fight_ramp.window_share's
     # periodic reading; the random one was 1 - e^(-rate x d), up to ~37% low at one death a window)
-    even = fight_ramp.window_share([fight_ramp.Events(events, True, chance=min(chance, 1.0))], duration)
+    # (RAMP8: the boss's kills in the rate, MECHB87's, random in time: _minion_death_split)
+    split, own = _minion_death_split(stats, events, chance)
+    even = fight_ramp.window_share(split, duration)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
     wave = minion_wave_uptime(events, count, revive, duration, chance)
     if wave is None:
-        return even, (f"{chance:.0%} x {how}, {duration:g} s: {even:.0%} up (the deaths are the build's own uses / "
-                      f"presses: evenly spaced, MEDIUM; random in time they'd give "
+        kind = ("the deaths are the build's own uses / presses: evenly spaced, MEDIUM" if own >= 1 else
+                f"{own:.0%} of the deaths the build's own uses / presses, evenly spaced, {1 - own:.0%} the boss's hits, "
+                "random in time: MEDIUM")
+        return even, (f"{chance:.0%} x {how}, {duration:g} s: {even:.0%} up ({kind}; all random in time they'd give "
                       f"{1 - math.exp(-events * duration * min(chance, 1.0)):.0%})")
     return wave, (f"{chance:.0%} x {how}, {duration:g} s: {wave:.0%} up (the deaths come in waves of {count:g}, then "
                   f"{revive:.3g} s to revive: MEDIUM; evenly spaced alone they'd give {even:.0%})")
@@ -12382,16 +12401,19 @@ def _minion_died_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     rate, how = _minion_death_events(stats)
     if rate <= 0:
         return 0.0, f"no minion of yours dies against the boss: {how}"
-    # (RAMP1, A45-32: the deaths are the build's own uses / presses (models.minion_deaths' sources): evenly spaced)
-    up = fight_ramp.window_share([fight_ramp.Events(rate, True)], RECENTLY)
+    # (RAMP1, A45-32: the build's own deaths are its uses / presses, evenly spaced; RAMP8: the boss's kills random)
+    split, own = _minion_death_split(stats, rate)
+    up = fight_ramp.window_share(split, RECENTLY)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
     wave = minion_wave_uptime(rate, count, revive, RECENTLY)
     if wave is not None:  # (MECHC32: the deaths' waves, minion_wave_uptime)
         return _box(wave, f"one of your minions died in the past {RECENTLY:g} s {wave:.0%} of the fight: {how} (MEDIUM: "
                           f"in waves of {count:g}, then {revive:.3g} s to revive; evenly spaced would give {up:.0%})")
-    return _box(up, f"one of your minions died in the past {RECENTLY:g} s {up:.0%} of the fight: {how} (MEDIUM: the "
-                    f"deaths are the build's own uses / presses, evenly spaced; random in time they'd give "
-                    f"{1.0 - math.exp(-rate * RECENTLY):.0%})")
+    kind = ("the deaths are the build's own uses / presses, evenly spaced" if own >= 1 else
+            f"{own:.0%} of the deaths the build's own uses / presses, evenly spaced, {1 - own:.0%} the boss's hits, "
+            "random in time")
+    return _box(up, f"one of your minions died in the past {RECENTLY:g} s {up:.0%} of the fight: {how} (MEDIUM: "
+                    f"{kind}; all random in time they'd give {1.0 - math.exp(-rate * RECENTLY):.0%})")
 
 
 # A placed Banner (MECHC7, COVC8; usage.py's note: PoB applies the placed banner's buff only under BannerPlanted, which
@@ -12786,28 +12808,13 @@ def minion_recent_events(lines: list[str], stats: dict):
 
 
 def minion_death_own_share(skills: list, main, stats: dict) -> tuple[float, str]:
-    """(RAMP8) (the share of models.minion_deaths' deaths that are the build's own, how): its own kills a second against
-    the boss's (models.MINION_BOSS_KILLS_STAT), each read back from minion_deaths' revival cap without forced revives
-    (rate = N k / (N + T k), so k = N rate / (N - T rate)); (1, "") when the boss kills none. Both kinds take minions
-    from the same field, so each death is the build's with its kills' share (MEDIUM)."""
-    if not any(number((v or (0.0,))[0]) > 0 for v in (stats.get(models.MINION_BOSS_KILLS_STAT) or {}).values()):
+    """(RAMP8) (the share of models.minion_deaths' deaths that are the build's own, how): 1 - models.minion_death_boss_share
+    (MECH-B's: ONE implementation of the split, MECHB95's review of ea5dc539; each kill rate read back from the revival
+    cap once MECHB95's c57719e5 is in, the capped rates' ratio before it), (1, "") when the boss kills none."""
+    boss = min(max(number(models.minion_death_boss_share(skills, main, stats)), 0.0), 1.0)
+    if boss <= 0:
         return 1.0, ""
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
-    count = sum(number(s.summon.get("limit")) for s in reviving)
-    revive = models.revive_seconds(reviving)[0] if count > 0 else 0.0
-    plain = {k: v for k, v in stats.items() if k != models.FORCED_REVIVES_STAT}
-
-    def kills(at: dict) -> float:
-        rate = max(models.minion_deaths(skills, main, at)[0], 0.0)
-        room = count - revive * rate
-        return rate if revive <= 0 else (count * rate / room if room > 1e-9 else math.inf)
-    every = kills(plain)
-    mine = kills({**plain, models.MINION_BOSS_KILLS_STAT: {}})
-    if every <= 0 or every == math.inf or mine == math.inf:
-        return 1.0, ""
-    share = min(max(mine / every, 0.0), 1.0)
-    return share, (f"the boss's hits kill them {max(every - mine, 0.0):.3f}/s, the build {mine:.3f}/s, before "
-                   "revival: MEDIUM")
+    return 1.0 - boss, f"the boss's hits {boss:.0%} of the deaths (models.minion_death_boss_share): MEDIUM"
 
 
 def _stunned_enemy_recently(lines: list[str], stats: dict) -> tuple[object, str]:
