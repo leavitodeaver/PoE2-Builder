@@ -224,6 +224,8 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
                       m.BARRAGE, m.INEVITABLE_AGONY, m.REPULSION, *m.PACTS, c.INCINERATE,
                       *m.PARRY_SKILLS, *m.MARK_CARRIERS, *GLORY_SKILLS, *a.PRESSED_SOURCES, *commands})
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
+# (SEARCH56; RAMP8) Search.settle refreshes build.weighed_dps: ON; 0 = only weigh_uptimes sets it (the old reading)
+WEIGHED_SETTLE = os.environ.get("POE2_SEARCH_WEIGHED_SETTLE", "1") != "0"
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -1448,6 +1450,11 @@ class Search:
         changed = self.conditions.resolve()
         changed = self.assumptions.apply() or changed
         self.follow_uptimes()
+        if WEIGHED_SETTLE:
+            # (SEARCH56; RAMP8's measured line) the fight length the ramp models read (fight_ramp.real_fight: the last
+            # WEIGHED headline) follows every settle, not only weigh_uptimes: after a settle round past the last weighing
+            # it read a stale one (2b75b: fight 57.87 s against its headline's 78.0 s)
+            self.build.weighed_dps = self.build.objective.dps(self.build.stats)
         if pressed:
             self.build.score = self.build.objective.score(self.build.stats)
         return changed
