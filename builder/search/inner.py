@@ -2299,7 +2299,11 @@ class Search:
             rows.append({"name": name, "score": score, "dps": build.objective.dps(build.stats),
                          "rate": press_choices(build).get(name, 0.0), "ranking": labels[name], "uses": uses[0],
                          "uses_how": uses[1]})
-            if score is not None and score > before + EPSILON and (best is None or score > best[0]):
+            # (SYNERGY1, probes POE2T11106 / 11107: a skill the models use 0 times a second was "kept" on a score move
+            # that isn't its own (Detonate Dead at the start's exact score; Cull The Weak +0.13 score while Full DPS fell
+            # 2%): with COMPLEMENTS a side press is kept only if it is used)
+            used = uses[0] is None or uses[0] > 0
+            if score is not None and used and score > before + EPSILON and (best is None or score > best[0]):
                 best = (score, name)
             build.restore(snap)
         self.side_press_rows = rows

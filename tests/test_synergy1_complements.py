@@ -133,3 +133,37 @@ def test_complement_trials_join_the_own_damage_ones_from_one_snapshot(monkeypatc
     assert [r["name"] for r in fake.side_press_rows] == ["Sunder", "Leap Slam", "Seismic Cry"]  # (no name twice)
     assert [r["ranking"] for r in fake.side_press_rows] == [inner.SIDE_PRESS_LABEL] + [inner.COMPLEMENT_LABEL] * 2
     assert {r["uses"] for r in fake.side_press_rows} == {0.5}  # (the models' use rate, not press_choices alone)
+
+
+def test_an_unused_side_press_is_never_kept(monkeypatch):
+    """(POE2T11107) With COMPLEMENTS on, a trial whose skill the models use 0 times a second isn't kept, whatever its score."""
+    monkeypatch.setattr(inner, "SIDE_PRESS", False)
+    monkeypatch.setattr(inner, "COMPLEMENTS", True)
+
+    class _Build:
+        score = 1.0
+        stats = {}
+
+        def main_group(self):
+            return {"index": 1}
+
+        def snapshot(self):
+            return {"score": self.score}
+
+        def restore(self, snap):
+            self.score = snap["score"]
+
+        def set_group(self, **kw):
+            return {"index": 9}
+
+    build = _Build()
+    build.objective = SimpleNamespace(score=lambda stats: build.score, dps=lambda stats: 0.0)
+
+    def press_round(deadline, only=None):
+        build.score = 2.0
+
+    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                           gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                           complement_candidates=lambda deadline, skip=frozenset(): ["Cull The Weak"],
+                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.0, "0 times"))
+    assert inner.Search.side_press_round(fake, float("inf")) is False and build.score == 1.0
