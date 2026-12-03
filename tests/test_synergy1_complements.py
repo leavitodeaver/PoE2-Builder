@@ -452,3 +452,37 @@ def test_a_candidate_the_build_cannot_use_gives_its_slot_to_the_next(monkeypatch
     order = inner.Search._read_ranked(fake, rels, {}, float("inf"), rows, {}, state_supports=False)
     assert pressed == ["Icestorm", "Arctic Howl"] and set(order) == {"Icestorm", "Arctic Howl"}
     assert rows[0]["name"] == "Frozen Locus" and "skipped" in rows[0]
+
+
+def test_a_trial_whose_supports_changed_is_read_as_it_would_be_kept(monkeypatch):
+    """(SYNERGY3, probe POE2T11153) A trial whose supports round changed its group is read again from the step's
+    snapshot with that final group added whole (as the kept skill is re-applied): POE2T11151's Snap read +0.4327 on its
+    supports round's path but +0.2404 added whole. Its row carries the re-read score, and a trial that wins only on its
+    path's reading isn't kept."""
+    monkeypatch.setattr(inner, "SIDE_PRESS", False)
+    monkeypatch.setattr(inner, "COMPLEMENTS", True)
+    monkeypatch.setattr(inner, "COMPLEMENT_REREAD", True)
+    calls = []
+    build = _step_build(calls)
+    whole = ["Snap", "Spell Echo", "Ambush"]
+
+    def press_round(deadline, only=None):
+        build.score = 0.9 if (whole, inner.COMPLEMENT_LABEL) in calls else max(build.score, 1.2)
+
+    def supports(index, deadline):
+        calls.append(("supports", index))
+        build.score = 3.0  # (the path's reading)
+        return 2, [{"name": n} for n in whole]
+
+    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                           gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                           complement_candidates=lambda deadline, skip=frozenset(): ["Snap"],
+                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "cooldown"),
+                           _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
+                                                                              label=inner.COMPLEMENT_LABEL),
+                           _complement_supports=supports, _unmodelled_in=lambda names, held=None: {},
+                           _press_from=lambda name, pre: None)
+    assert inner.Search.side_press_round(fake, float("inf")) is False
+    at = calls.index(("supports", 9))
+    assert calls[at + 1:at + 3] == ["restore", (whole, inner.COMPLEMENT_LABEL)]  # (re-read from the snapshot, whole)
+    assert fake.side_press_rows[0]["score"] == 0.9 and fake.side_press_rows[0]["gems"] == whole

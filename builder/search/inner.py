@@ -319,6 +319,14 @@ COMPLEMENT_LABEL = "auto: complement"
 # turns this part off (the before / after arm); it acts only with COMPLEMENTS on
 COMPLEMENT_SUPPORTS = os.environ.get("POE2_SEARCH_COMPLEMENT_SUPPORTS", "1") != "0"
 COMPLEMENT_SUPPORT_ROUNDS = 3
+# (SYNERGY3, probe POE2T11153 on POE2T11151's kept Snap) A trial whose supports round changed its group is READ AGAIN from
+# the step's snapshot with that final group (added whole, settled, its rate chosen from there), exactly as the kept skill
+# is re-applied: the supports round's path left 2b75e's Snap + Spell Echo / Considered Casting / Ambush at +0.4327 score /
+# 242,313 Full DPS, the same group added whole read +0.2404 / 199,925 (the step keeps the latter; a path-dependent settle,
+# as POE2T11134's: SEARCH's). Before, the trials were compared at their path's reading, so a trial could win on a reading
+# the kept build never has. 8 of 9 kept trials read the same both ways (SYNERGY2's / SYNERGY3's jsonl). One more settle
+# and press per changed trial. POE2_SEARCH_COMPLEMENT_REREAD=0 is the before arm
+COMPLEMENT_REREAD = os.environ.get("POE2_SEARCH_COMPLEMENT_REREAD", "1") != "0"
 # (SYNERGY2, PHASE 2; THE USER, 2 Dec ~20:10: "the "main" skill [needn't] be the highest damage source. say 'armour breaker'
 # is chosen as the primary skill ... a side skill can be used to consume fully broken armour and do a ton more damage")
 # The side presses step's THIRD ranking: a PAYOFF beside a SETUP main: candidates whose own gem reads or consumes a state the
@@ -2502,6 +2510,11 @@ class Search:
                     # again for the group as it now stands
                     changed, trial_gems[name] = self._complement_supports((added or {}).get("index"), deadline)
                     if changed:
+                        if COMPLEMENT_REREAD and trial_gems[name]:  # (SYNERGY3: read as the kept skill is re-applied)
+                            build.restore(snap)
+                            added = build.set_group(gems=trial_gems[name], label=labels[name], fullDPS=True)
+                            self.settle()
+                            build.score = build.objective.score(build.stats)
                         pre = build.snapshot()
                         self.press_round(deadline, only={name})
                         self._press_from(name, pre)
