@@ -131,6 +131,20 @@ SIDE_SUPPORT_ROUNDS = 4
 # POE2_SEARCH_SIDE_SUPPORTS=1 turns it on
 SIDE_SUPPORTS = os.environ.get("POE2_SEARCH_SIDE_SUPPORTS", "0") == "1"
 SIDE_RESWEEP = 0.05
+# (SEARCH57; SEARCHB17's find via the manager) build.score is log1p(DPS) - the floors' penalty (objective.score), so "the
+# score moves 5%" is a move of log(1.05) in score units (DPS x1.05, or the same weight of penalty). The old test took 5% of
+# the ABSOLUTE score: at a plain 12.0 (DPS ~160k) a side group was swept again only after DPS moved x1.82; at a penalised
+# -92 only after x100+; near 0 after any move at all. POE2_SEARCH_RESWEEP_ABS=1 keeps the old reading for a gate pair.
+SIDE_RESWEEP_ABS = os.environ.get("POE2_SEARCH_RESWEEP_ABS", "0") == "1"
+
+
+def side_unmoved(score: float, idle: float) -> bool:
+    """True when the score has moved less than SIDE_RESWEEP since a side group's last idle sweep (in score units)."""
+    if SIDE_RESWEEP_ABS:
+        return abs(score - idle) <= SIDE_RESWEEP * max(abs(idle), 1e-9)
+    return abs(score - idle) <= math.log1p(SIDE_RESWEEP)
+
+
 # (SEARCH36; the manager's 03:05 22 Nov, RESEARCH46 R46-1 HIGH, the user's find) A group whose skills' Cost & Reservation
 # multiplier is 0 as PoB applies it (the bridge's groups: reservationMultiplier; in the game files exactly Purity of Fire /
 # Ice / Lightning and Impurity: checked by RESEARCH46 over all 8,350 GrantedEffects, second source the forum tests and
@@ -1059,7 +1073,7 @@ class Gems:
                     self.side_names[index] = key[0]
             sweep = self._shortlist(meta, index) is None
             if is_side:
-                if sweep and idle is not None and idle[0] == key and abs(self.build.score - idle[1]) <= SIDE_RESWEEP * max(abs(idle[1]), 1e-9):
+                if sweep and idle is not None and idle[0] == key and side_unmoved(self.build.score, idle[1]):
                     continue  # its last full sweep found nothing, and neither its gems nor the score have moved since
             for _ in range(SIDE_SUPPORT_ROUNDS if is_side else rounds):
                 if clock.now() > deadline:
