@@ -74,3 +74,33 @@ def test_buff_on_death_reads_the_boss_kills_as_random():
                                            1.0, 4.0)
     assert own[0] == pytest.approx(0.8, abs=1e-3)
     assert half[0] == pytest.approx(1 - 0.6 * math.exp(-0.4), abs=1e-3)  # (0.1/s evenly: 40% off; 0.1/s random)
+
+
+# --- RAMP8 turn 3: the real fight's kill time can't fall before the uses that make it land (TIME4's 68b6d904a1) ---
+def test_no_use_damage_before_it_lands():
+    from builder.search import fight_ramp as fr
+
+    pool = 14.5e6
+    ts = [0.5 + 2.0 * k for k in range(40)]
+    # one use worth twice the pool lands at 0.5 s: the kill is there, not at 0.49 s (the old line through (0, 0))
+    assert fr.uses_kill_time(pool, 30e6, ts, 0, 0, 0, 1000.0) == pytest.approx(0.5)
+    # normal fights unchanged: many uses, the half-use expectation
+    assert fr.uses_kill_time(pool, 0.5e6, ts, 0, 0, 0, 1000.0) == pytest.approx(57.2709, rel=1e-4)
+    # uses landing at the fight's first moment that kill: 0 exactly (not the solve's 8.9e-16 floor)
+    assert fr.uses_kill_time(pool, 30e6, [0.0 + 2.0 * k for k in range(40)], 0, 0, 0, 1000.0) == 0.0
+
+
+def test_a_kill_at_the_fight_start_is_read_over_the_uses_own_time(monkeypatch):
+    import test_ramp1_fight as t1
+    from builder.search import conditions as C
+    from builder.search import fight_ramp as fr
+
+    # one use of 30,000 at 1 use a second against a 10,000 pool: the gap's lead lands it at t = 0 (instant kill);
+    # before, the factor was pool / steady / ~1e-15; now it is read over the use's own 1 s: plain / 1
+    monkeypatch.setattr(C, "boss_pool", lambda name, reading=None: 10_000.0)
+    monkeypatch.setattr(fr, "build_gap", lambda name: (5.0, "a long gap"))
+    b = t1._UsesBuild(30_000.0, {"Speed": 1.0, "CombinedDPS": 30_000.0, "TotalDPS": 30_000.0})
+    notes = fr.main_uses_scale(b)
+    factor = b.objective.whole_scales.get(fr.USES_KEY, 1.0)
+    assert factor == pytest.approx((10_000.0 / 30_000.0) / 1.0, rel=1e-3)
+    assert "a 0 s fight has no DPS" in notes[0]["basis"]

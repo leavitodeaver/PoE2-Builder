@@ -1225,9 +1225,15 @@ def uses_kill_time(pool: float, per_use: float, times: list[float], dot: float, 
         on = max(0.0, t - first)
         poisoned = poison * (on - on * on / (2 * poison_for) if on < poison_for else on - poison_for / 2) \
             if poison_for > 0 else poison * on
-        return (per_use * _landed(times, t) + dot * on + poisoned + other * t
-                + (burst if times and t >= first else 0.0))
+        # (RAMP8, TIME4's 68b6d904a1: no use's damage before that use LANDS: _landed's line through (0, 0) credited part
+        # of the first use before it landed, so a use worth twice the pool killed at half its landing time, and one
+        # landing at t <= 0 (the arrival gap's lead) killed at t = 0+: the solve's floor, 8.9e-16 s, and the factor
+        # pool / steady / T at 2 x 10^14)
+        main = per_use * _landed(times, t) if times and t >= first else 0.0
+        return main + dot * on + poisoned + other * t + (burst if times and t >= first else 0.0)
 
+    if times and first <= 0 and done(1e-9) >= pool:  # (killed by the uses landing at the fight's first moment)
+        return 0.0
     lo, hi = 0.0, 1.0
     while done(hi) < pool and hi < cap:
         lo, hi = hi, min(hi * 2.0, cap)
@@ -1341,6 +1347,15 @@ def main_uses_scale(build) -> list[dict]:
                               burst=extra, cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (never the cap)
     T = kill([t - lead for t in times])
     plain = pool / steady
+    instant = ""
+    if T <= 0 and lead > 0:
+        # (RAMP8, TIME4's 68b6d904a1; the manager 3 Dec: "a real fight can't give more uses than its length allows")
+        # the uses begun in the arrival gap kill the boss at its first targetable moment: a fight of 0 s has no DPS, so
+        # it is read over those uses' OWN time (their wind-up and fuse, begun in the gap), the timeline without the lead:
+        # each use the length allows, no more (before: T at the solve's floor and a factor of 2 x 10^14)
+        T = kill(times)
+        instant = (f"; the uses begun in the arrival gap kill the boss at its first targetable moment, so the fight is "
+                   f"read over their own {T:.2f} s (a 0 s fight has no DPS)")
     factor = plain / T if T > 0 else 1.0
     if seals and burst_row < burst:  # (A46-52's row: only the Seals gained in the arrival gap)
         T_row = kill([t - lead for t in times], burst_row)
@@ -1360,7 +1375,7 @@ def main_uses_scale(build) -> list[dict]:
         "basis": (f"{name}'s {pool:,.0f} Life and Energy Shield at {steady:,.0f} DPS is {plain:,.2f} s at a steady "
                   f"rate; in uses: the main skill{' (its minions, together)' if minion else ''} ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
                   f"first use {times[0]:.2f} s in ({speed:.2f} uses a second"
-                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{lead_words}{seals}{totem_words}, the kill on a whole use (half a use "
+                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{lead_words}{instant}{seals}{totem_words}, the kill on a whole use (half a use "
                   f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),
         "confidence": "MEDIUM",
         "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "
