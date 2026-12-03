@@ -30062,6 +30062,61 @@ def forced_revives(skills: list[Skill], texts: Iterable[str] = (), mana_uses: fl
     return total, parts
 
 
+# (MECHB96; BEAST6's routing, the manager's MECHB96 item 4, LOW) EACH COPY ITS OWN ALIVE SHARE. minion_alive_model spread
+# the deaths evenly over every Reviving minion (one pooled share), so a minion the boss reaches more (melee at its feet, a
+# frailer kind) read as alive as one it seldom catches, and a copy whose revival Sacrifice slows read the others' revive.
+# Now each copy (skill, socket group; minion_deaths' grouping) is a renewal process of its own: a minion of copy c is
+# Killed at lambda_c a second while alive, lambda_c = its boss kills per minion (MINION_BOSS_KILLS_STAT, copy_get: its own
+# Life, defences and stance) x (1 - the deathless share) + the build's own attempted kills (Sacrifice, Minion Pact,
+# Explosive Demise: minion_deaths without the boss, read back through the pooled revival cap) spread over all Reviving
+# minions by count (the build chooses which it spends: evenly, MEDIUM, as before), and lies dead T_c (its own revival:
+# revive_seconds over its own rows); forced revives (net of the Clerics' excess, pooled as before) split by each copy's
+# share of the attempted kills. Dead share = (deaths_c - forced_c) T_c / n_c with deaths_c = a_c (n_c + F_c T_c) /
+# (n_c + T_c a_c), a_c = n_c lambda_c: with every copy alike it IS the pooled reading. MEDIUM-LOW (the boss rates' LOW
+# targeting rows stand; a copy's own kills by count).
+
+
+def minion_alive_copies(skills: list[Skill], main: Skill | None, stats: dict, reviving: list[Skill], forced: float,
+                        boss_rates: dict | None = None) -> dict:
+    """(MECHB96, above) {(name, group): (alive share, minions, their revival s)} for each Reviving copy; `forced` the
+    net forced revives a second; `boss_rates` MINION_BOSS_KILLS_STAT's table (None: the stats' own)."""
+    boss_rates = stats.get(MINION_BOSS_KILLS_STAT) or {} if boss_rates is None else boss_rates
+    grouped = {s.name for s in reviving if s.group is not None}
+    keys = list(dict.fromkeys((s.name, s.group) for s in reviving if s.group is not None or s.name not in grouped))
+    members = {k: [s for s in reviving if s.name == k[0] and (s.group == k[1] if k[1] is not None else True)]
+               for k in keys}
+    total = sum(number(s.summon.get("limit")) for s in reviving)
+    if total <= 0:
+        return {}
+    plain = {k: v for k, v in stats.items() if k not in (FORCED_REVIVES_STAT, MINION_BOSS_KILLS_STAT)}
+    own_rate = max(number(minion_deaths(skills, main, plain)[0]), 0.0)
+    pool_t = revive_seconds(reviving)[0]
+    room = total - pool_t * own_rate
+    own = own_rate if pool_t <= 0 else (total * own_rate / room if room > 1e-9 else math.inf)
+    guard = number((stats.get(MINION_DEATHLESS_STAT) or (0.0, ""))[0])
+    attempts = {}
+    for k in keys:
+        count = sum(number(s.summon.get("limit")) for s in members[k])
+        boss = max(number((copy_get(boss_rates, k[0], k[1]) or (0.0,))[0]), 0.0) * (1 - guard)
+        attempts[k] = (count, count * boss + (own * count / total if own < math.inf else math.inf))
+    every = sum(a for _, a in attempts.values())
+    out = {}
+    for k in keys:
+        count, tried = attempts[k]
+        seconds = revive_seconds(members[k])[0]
+        if count <= 0:
+            continue
+        if tried == math.inf:
+            out[k] = (0.0, count, seconds)
+            continue
+        share_f = max(forced, 0.0) * (tried / every) if every > 0 and every < math.inf else 0.0
+        capped = share_f if FORCED_REVIVES_STAT in stats else 0.0  # (as minion_deaths: in its cap only when passed)
+        deaths = min(tried, tried * (count + capped * seconds) / (count + seconds * tried)) if tried > 0 else 0.0
+        dead = min(max(0.0, deaths - share_f) * seconds / count, 1.0)
+        out[k] = (1.0 - dead, count, seconds)
+    return out
+
+
 def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, texts: Iterable[str] = (),
                        mana_uses: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the build's Reviving minions' damage x the share of the fight they're alive (see above)."""
@@ -30077,8 +30132,11 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
     excess, excess_how = cleric_excess(skills, reviving, rate)  # (MECHB42, R33-15: Clerics revive Skeletons only)
     forced = max(0.0, number(forced) - excess)
     forced_parts = list(forced_parts) + ([excess_how] if excess_how else [])
-    dead = min(max(0.0, rate - forced) * revive / count, 1.0)
-    alive = 1.0 - dead
+    pooled_dead = min(max(0.0, rate - forced) * revive / count, 1.0)  # (MECHB96: the pooled reading, now a row)
+    copies = minion_alive_copies(skills, main, stats, reviving, forced)
+    alive = (sum(a * n for a, n, _ in copies.values()) / sum(n for _, n, _ in copies.values())
+             if copies else 1.0 - pooled_dead)
+    dead = 1.0 - alive
     names = list(dict.fromkeys(s.name for s in reviving))
     # (MECHB87, MECHB88) the boss's share of the deaths, and the alive share at the targeting rows
     boss_rates = stats.get(MINION_BOSS_KILLS_STAT) or {}
@@ -30090,12 +30148,22 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
                                                                               if isinstance(k, str))
         for c in keys:
             at = {n: (number((v[2] if len(v) > 2 else {}).get(c)), v[1]) for n, v in boss_rates.items()}
-            r_c, _ = minion_deaths(skills, main, {**stats, MINION_BOSS_KILLS_STAT: at})
+            at_copies = minion_alive_copies(skills, main, stats, reviving, forced, at)  # (MECHB96: by copy)
+            weight = sum(n for _, n, _ in at_copies.values())
             what = MINION_CATCH_WORDS.get(c) or f"one target per use (1 / (N + 1) = {c:g} of every use)"
-            cells.append(f"{what}: {1 - min(max(0.0, r_c - forced) * revive / count, 1.0):.0%} alive")
+            cells.append(f"{what}: {sum(a * n for a, n, _ in at_copies.values()) / weight if weight else 1.0:.0%} alive")
         catch_rows = ("; rows, the share of the boss's uses that reach each minion (the headline: THE USER's 'aims at "
                       "you, areas catch', each boss skill's own area, R80-8): " + ", ".join(cells))
-    mods = [line("Minions deal 1% more Damage", -100.0 * dead, skill=name) for name in names] if dead > 1e-4 else []
+    mods = []
+    for (name, group), (share, _, _) in copies.items():  # (MECHB96: each copy its own share, scoped to its group)
+        if 1.0 - share > 1e-4:
+            one = [line("Minions deal 1% more Damage", -100.0 * (1.0 - share), skill=name)]
+            mods += in_group(one, group, {name}) if group is not None else one
+    by_copy = ""
+    if len(copies) > 1:
+        by_copy = ("; by copy (MECHB96: each its own boss kills and revival, the build's own kills by count): "
+                   + ", ".join(f"{copy_label(k)} {a:.0%}" for k, (a, _, _) in copies.items())
+                   + f"; pooled (every death spread evenly, the reading before): {1 - pooled_dead:.0%}")
     own = sum(number(s.summon.get("limit")) * (number(s.summon.get("reviveBase")) or RESUMMON_SECONDS)
               for s in reviving) / count
     slow = ""
@@ -30106,12 +30174,14 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
         slow = f"; with the skills' own {own:.3g} s base: {alive12:.0%} alive"
     note = {"label": "Your Reviving minions alive (the boss or the build kills them)*", "value": f"{alive:.0%} of the fight",
             "basis": (f"{rate:.3f} of your {count:g} Reviving minions die a second ({how}); each lies dead {revive:.3g} s "
-                      f"({revive_how}), so {rate:.3f} x {revive:.3g} / {count:g} = {dead:.0%} of them are dead on "
-                      f"average: their damage x{alive:.2f} ({', '.join(names)}){slow}"
+                      f"({revive_how}), so {rate:.3f} x {revive:.3g} / {count:g} = {pooled_dead:.0%} of them are dead on "
+                      f"average spread evenly; " + (f"by copy {dead:.0%} (below)" if len(copies) > 1 else f"{dead:.0%}")
+                      + f": their damage x{alive:.2f} ({', '.join(names)}){slow}"
                       + (f"; forced revives {forced:.2f}/s bring fallen ones back at once ({'; '.join(forced_parts)}), "
                          f"so {max(0.0, rate - forced):.3f} x {revive:.3g} / {count:g} dead" if forced > 0 else "")
-                      + catch_rows
-                      + ". MEDIUM: deaths spread evenly over them; each forced revive taken to find a fallen minion. "
+                      + by_copy + catch_rows
+                      + ". MEDIUM: the build's own kills spread evenly over them by count, each copy dying to the boss "
+                        "at its own rate; each forced revive taken to find a fallen minion. "
                       "PoB counts them alive all fight (an OVERCOUNT before)"),
             "play": (f"{alive:.0%} of your minions are alive on average. Keep more minions than the boss and the build "
                      "kill, more minion Life and resistances, or a revive source, to keep their damage up"),

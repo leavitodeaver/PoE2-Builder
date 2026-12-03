@@ -6488,7 +6488,14 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     assert forced == pytest.approx(2 / 5) and "Skeletal Clerics" in parts[0]
     mods, notes = models.minion_alive_model([skeletons, clerics, sacrifice, detonate], detonate, stats)
     t = models.revive_seconds([skeletons, clerics])[0]
-    assert mods[0]["scale"] == pytest.approx(-100 * (rate - 0.4) * t / 8, abs=0.01) and "forced revives" in notes[0]["basis"]
+    # (MECHB96: each copy its own revival and share of the kills and forced revives; the pooled reading a row)
+    copies = models.minion_alive_copies([skeletons, clerics, sacrifice, detonate], detonate, stats,
+                                        [skeletons, clerics], 0.4)
+    by_skill = {m["skill"]: m["scale"] for m in mods}
+    for (name, _), (share, _, _) in copies.items():
+        assert by_skill.get(name, 0.0) == pytest.approx(-100 * (1 - share), abs=0.01)
+    assert "forced revives" in notes[0]["basis"]
+    assert f"pooled (every death spread evenly, the reading before): {1 - (rate - 0.4) * t / 8:.0%}" in notes[0]["basis"]
     horde = ["25% Chance to revive a random Permanent Minion whenever you use a Command Skill"]
     reavers = models.Skill("Summon Skeletal Reavers", group=6, summon={"limit": 3, "persistent": True})
     assert models.forced_revives([reavers], horde)[0] == pytest.approx(0.25 / 4.0)  # (Enrage every 4 s)
@@ -6500,8 +6507,11 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     built = [skeletons, clerics, sacrifice, detonate]
     deaths = models.minion_deaths(built, detonate, keyed)[0]
     assert deaths == pytest.approx(min(1.0, 1.0 * (8 + 0.4 * t) / (8 + t * 1.0))) and deaths > rate
-    mods = models.minion_alive_model(built, detonate, keyed)[0]
-    assert mods[0]["scale"] == pytest.approx(-100 * (deaths - 0.4) * t / 8, abs=0.01)
+    mods, notes = models.minion_alive_model(built, detonate, keyed)
+    assert f"pooled (every death spread evenly, the reading before): {1 - (deaths - 0.4) * t / 8:.0%}" in notes[0]["basis"]
+    copies = models.minion_alive_copies(built, detonate, keyed, [skeletons, clerics], 0.4)
+    assert {m["skill"]: m["scale"] for m in mods} == {
+        n: pytest.approx(-100 * (1 - a), abs=0.01) for (n, _), (a, _, _) in copies.items() if a < 1 - 1e-4}
 
 
 def test_echoing_cry_halves_the_power_its_warcry_empowers_with():

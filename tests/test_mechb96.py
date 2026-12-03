@@ -111,3 +111,49 @@ def test_regrant_keeps_the_pass_reading_when_its_mods_were_changed_after_the_mod
     a.granted_pass = None
     a.regrant()  # (no granted main this pass: nothing)
     assert a.build.installs == []
+
+
+def _minions(name, group, limit, revive_speed=1.0):
+    return models.Skill(name, group=group, summon={"limit": limit, "persistent": True, "reviveSpeed": revive_speed})
+
+
+def test_each_reviving_copy_dies_at_its_own_boss_rate_not_a_pooled_one():
+    # (MECHB96, BEAST6's routing: the boss reaches a melee pack at its feet more than a ranged one)
+    melee, ranged = _minions("Summon Skeletal Warriors", 3, 4), _minions("Summon Skeletal Snipers", 4, 4)
+    main = models.Skill("Spark", group=1, spell=True)
+    boss = {("Summon Skeletal Warriors", 3): (0.05, "melee"), ("Summon Skeletal Snipers", 4): (0.005, "ranged")}
+    stats = {"Speed": 1.0, models.MINION_BOSS_KILLS_STAT: boss}
+    copies = models.minion_alive_copies([melee, ranged, main], main, stats, [melee, ranged], 0.0)
+    t = models.RESUMMON_SECONDS
+    assert copies[("Summon Skeletal Warriors", 3)][0] == pytest.approx(1 / (1 + 0.05 * t))
+    assert copies[("Summon Skeletal Snipers", 4)][0] == pytest.approx(1 / (1 + 0.005 * t))
+    mods, notes = models.minion_alive_model([melee, ranged, main], main, stats)
+    by = {(m["skill"], m["group"]): m["scale"] for m in mods}
+    assert by[("Summon Skeletal Warriors", 3)] == pytest.approx(-100 * (1 - 1 / (1 + 0.05 * t)), abs=0.01)
+    assert by[("Summon Skeletal Snipers", 4)] == pytest.approx(-100 * (1 - 1 / (1 + 0.005 * t)), abs=0.01)
+    assert "by copy" in notes[0]["basis"] and "pooled" in notes[0]["basis"]
+    # (alike copies: the pooled reading exactly)
+    same = {("Summon Skeletal Warriors", 3): (0.02, "a"), ("Summon Skeletal Snipers", 4): (0.02, "a")}
+    alike = models.minion_alive_copies([melee, ranged, main], main, {**stats, models.MINION_BOSS_KILLS_STAT: same},
+                                       [melee, ranged], 0.0)
+    rate = models.minion_deaths([melee, ranged, main], main, {**stats, models.MINION_BOSS_KILLS_STAT: same})[0]
+    pooled = 1 - rate * t / 8
+    assert all(a == pytest.approx(pooled) for a, _, _ in alike.values())
+
+
+def test_a_copys_own_revival_and_the_builds_own_kills_by_count():
+    # (Sacrifice's slower revival on one copy: that copy is dead longer; the build's own kills spread by count)
+    slow, fast = _minions("Summon Skeletal Warriors", 3, 6, 0.6), _minions("Summon Skeletal Snipers", 4, 2)
+    slow.summon["undead"] = fast.summon["undead"] = True
+    sacrifice = models.Skill("Sacrifice", group=5)
+    detonate = models.Skill("Detonate Dead", group=1, spell=True, corpses=True)
+    stats = {"Speed": 1.0}
+    copies = models.minion_alive_copies([slow, fast, sacrifice, detonate], detonate, stats, [slow, fast], 0.0)
+    rate = models.minion_deaths([slow, fast, sacrifice, detonate], detonate, stats)[0]
+    pool_t = models.revive_seconds([slow, fast])[0]
+    own = 8 * rate / (8 - pool_t * rate)  # (the attempted kills read back through the pooled cap)
+    for key, n, t in ((("Summon Skeletal Warriors", 3), 6, models.RESUMMON_SECONDS / 0.6),
+                      (("Summon Skeletal Snipers", 4), 2, models.RESUMMON_SECONDS)):
+        lam = own / 8
+        assert copies[key][0] == pytest.approx(1 / (1 + lam * t)) and copies[key][1] == n
+    assert copies[("Summon Skeletal Warriors", 3)][0] < copies[("Summon Skeletal Snipers", 4)][0]

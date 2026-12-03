@@ -6721,7 +6721,9 @@ class Assumptions:
         # itself are dead part of the fight; PoB counted them alive: an OVERCOUNT)
         # (MECHB89, MECHB87's (5)(e)) the share alive by minion skill, for the side minions' rows (conditions'
         # side_minion_rows: MECH124's Persistent count counted every minion alive all fight)
-        build.minion_alive = {m.get("skill"): 1.0 + models.number(m.get("scale")) / 100.0 for m in alive_mods
+        # (MECHB96: by copy, (skill, group) keys where the share is a group's: models.copy_get reads both)
+        build.minion_alive = {((m.get("skill"), m["group"]) if m.get("group") is not None else m.get("skill")):
+                              1.0 + models.number(m.get("scale")) / 100.0 for m in alive_mods
                               if m.get("line") == "Minions deal 1% more Damage" and m.get("skill")}
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
