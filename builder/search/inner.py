@@ -2393,6 +2393,19 @@ class Search:
             return changes, None
         return changes, [{k: g[k] for k in ("name", "level", "quality") if g.get(k) is not None} for g in group["gems"]]
 
+    def _press_from(self, name: str, pre: dict) -> None:
+        """(SYNERGY2, probe POE2T11134) The press round's chosen rate for `name`, pressed again from `pre` (the state before
+        the press round), as the rankings read every rate: from one start. Why: the models can settle into two answers at
+        the same rate depending on where they start; press_round re-presses its pick from its LAST trial's state (2/s),
+        and on 2b75d with Armour Breaker as main, Sunder at 0.5/s read Fully Broken 88% / 433,937 Full DPS from below but
+        0% / 280,108 from 2/s (score -6.563 vs -7.007). A path-dependent settle is the models' / press_round's to fix
+        (reported); here the trial reads from the same start as the ranking."""
+        build = self.build
+        rate = press_choices(build).get(name, 0.0)
+        build.restore(pre)
+        self._press(name, rate)
+        self.upkeep_round()  # (as press_round ends: the kept-up side skills' casts after the chosen rate)
+
     def _side_use(self, name: str, index: int | None) -> tuple[float, str]:
         """(SYNERGY1) (uses a second, how) of a side group as the models count it (models.press_use_rate: its cooldown,
         its duration, else the press round's chosen rate), for the step's rows: press_choices alone reads 0 for a cooldown
@@ -2463,13 +2476,18 @@ class Search:
             fits = cap is None or len(gems.buttons()) <= cap
             changed = 0
             if fits:
+                mine = labels[name] in (COMPLEMENT_LABEL, PAYOFF_LABEL)
+                pre = build.snapshot() if mine else None
                 self.press_round(deadline, only={name})
-                if labels[name] in (COMPLEMENT_LABEL, PAYOFF_LABEL):
+                if mine:
+                    self._press_from(name, pre)
                     # (SYNERGY2) its other supports by the build's real score at the chosen rate, then the rate chosen
                     # again for the group as it now stands
                     changed, trial_gems[name] = self._complement_supports((added or {}).get("index"), deadline)
                     if changed:
+                        pre = build.snapshot()
                         self.press_round(deadline, only={name})
+                        self._press_from(name, pre)
             score = build.score if fits else None
             uses = (self._side_use(name, (added or {}).get("index")) if COMPLEMENTS or SETUP_PAYOFF else (None, ""))
             group_gems = [g["name"] for g in trial_gems.get(name) or (added or {}).get("gems") or []]
@@ -2502,7 +2520,10 @@ class Search:
                             label=labels[name], fullDPS=True)
         self.settle()
         build.score = build.objective.score(build.stats)
+        pre = build.snapshot() if labels[name] in (COMPLEMENT_LABEL, PAYOFF_LABEL) else None
         self.press_round(deadline, only={name})
+        if pre is not None:  # (SYNERGY2: from the same start as its trial, _press_from)
+            self._press_from(name, pre)
         if build.score <= before + EPSILON:  # (the re-applied state must hold the trial's gain)
             build.restore(snap)
             return False

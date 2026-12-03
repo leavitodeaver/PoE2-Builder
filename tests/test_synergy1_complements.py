@@ -130,7 +130,8 @@ def test_complement_trials_join_the_own_damage_ones_from_one_snapshot(monkeypatc
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
                                                                               label=inner.COMPLEMENT_LABEL),
                            _complement_supports=lambda index, deadline: (0, None),
-                           _unmodelled_in=lambda names, held=None: {})
+                           _unmodelled_in=lambda names, held=None: {},
+                           _press_from=lambda name, pre: None)
     assert inner.Search.side_press_round(fake, float("inf")) is True
     assert fake.side_press_drift == 0.0  # (the start re-settled once before anything is read)
     assert asked["skip"] == {"Sunder"}
@@ -174,7 +175,8 @@ def test_an_unused_side_press_is_never_kept(monkeypatch):
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.0, "0 times"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}]),
                            _complement_supports=lambda index, deadline: (0, None),
-                           _unmodelled_in=lambda names, held=None: {})
+                           _unmodelled_in=lambda names, held=None: {},
+                           _press_from=lambda name, pre: None)
     assert inner.Search.side_press_round(fake, float("inf")) is False and build.score == 1.0
 
 
@@ -272,7 +274,8 @@ def test_a_complement_trial_gets_its_supports_by_score_and_keeps_them(monkeypatc
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}, {"name": "Stun II"}],
                                                                               label=inner.COMPLEMENT_LABEL),
-                           _complement_supports=supports, _unmodelled_in=lambda names, held=None: {})
+                           _complement_supports=supports, _unmodelled_in=lambda names, held=None: {},
+                           _press_from=lambda name, pre: None)
     assert inner.Search.side_press_round(fake, float("inf")) is True
     assert calls[:3] == [(["Leap Slam", "Stun II"], inner.COMPLEMENT_LABEL), ("supports", 9), "restore"]
     assert presses[:2] == ["Leap Slam", "Leap Slam"]  # (the rate chosen again after the supports changed)
@@ -367,7 +370,8 @@ def test_a_payoff_resting_on_an_unmodelled_consume_is_never_kept(monkeypatch):
                                                                             {"name": "Exploit Weakness"}]),
                            _unmodelled_in=lambda names, held=None: (
                                {"support_gem_consume_enemy_fully_broken_armour_to_gain_damage_+%_final": "Armour Break"}
-                               if names[0] == "Sunder" else {}))
+                               if names[0] == "Sunder" else {}),
+                           _press_from=lambda name, pre: None)
     assert inner.Search.side_press_round(fake, float("inf")) is True
     rows = {r["name"]: r for r in fake.side_press_rows}
     assert rows["Sunder"]["unmodelled"] and rows["Sunder"]["ranking"] == inner.PAYOFF_LABEL
@@ -406,3 +410,15 @@ def test_a_candidate_the_models_never_use_is_not_trialled(monkeypatch):
     rows = []
     order = inner.Search._read_ranked(fake, rels, {}, float("inf"), rows, {}, state_supports=False)
     assert order == ["Icestorm", "Fangs of Frost"] and len(rows) == 2  # (its higher score never puts it first)
+
+
+def test_the_chosen_rate_is_read_from_the_trials_start(monkeypatch):
+    """(SYNERGY2, probe POE2T11134: Sunder at 0.5/s read Fully Broken 88% from below, 0% re-pressed from the press round's
+    2/s trial) _press_from restores the state before the press round and presses the chosen rate from there."""
+    calls = []
+    build = SimpleNamespace(objective=SimpleNamespace(), restore=lambda snap: calls.append(("restore", snap)))
+    monkeypatch.setattr(inner, "press_choices", lambda b: {"Sunder": 0.5})
+    fake = SimpleNamespace(build=build, _press=lambda n, r: calls.append(("press", n, r)),
+                           upkeep_round=lambda: calls.append("upkeep"))
+    inner.Search._press_from(fake, "Sunder", {"pre": 1})
+    assert calls == [("restore", {"pre": 1}), ("press", "Sunder", 0.5), "upkeep"]
