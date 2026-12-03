@@ -282,6 +282,12 @@ ONLY_JEWEL = re.compile(r"^You can only Socket (Ruby|Emerald|Sapphire) Jewels in
 # gain, calls, calls kept]. No search decision reads it.
 ROUND_LOG = os.environ.get("POE2_JEWEL_ROUND_LOG", "")
 ITEM_SOCKET_TRIALS = 4  # (JEWEL1) jewel-socketed uniques tried for real per full round (a search budget)
+# (JEWEL13) POE2_SEARCH_JEWEL_SOCKET_UNIQUES=1, OFF until gated: item_socket_trial (1) ranks a jewel-socketed unique by its
+# what-if PLUS its socket count x socket_value() (with empty sockets Tabula Rasa's own lines are nothing, so it ranked last), (2)
+# gives each socket its own rare built with the others already in (stacked lines change the next jewel's best lines), and (3)
+# judges the swap only after one partial gear round (the floors / lines the old item carried re-bought from the other slots).
+# 2b75e seed 1's ON arm (POE2T0316, audit POE2T0331) found Tabula Rasa crit stacking at x4.7 that the OFF arm's trial missed.
+SOCKET_UNIQUES = os.environ.get("POE2_SEARCH_JEWEL_SOCKET_UNIQUES", "0") == "1"
 
 
 def final_round_on(request=None) -> bool:
@@ -385,7 +391,13 @@ def focus_view(out: dict, before: dict, final: dict, old: set, new: set, ctx, gr
 
 
 def item_jewel_sockets(raw: str) -> tuple[int, tuple[str, ...]]:
-    """(JEWEL1) An item's jewel sockets ("J" in its "Sockets:" line, PoB Item.lua 824) and the jewel bases they take."""
+    """(JEWEL1) An item's jewel sockets ("J" in its "Sockets:" line, PoB Item.lua 824) and the jewel bases they take.
+    (JEWEL13) An item without a "You can only Socket ..." line (Tabula Rasa's six, plain and Runeforged) takes every plain base,
+    the Diamond too while PLAIN_DIAMOND is on, as PoB does (ItemsTab.lua 2690-2694: "other items (Tabula only for now) have no
+    restriction"). Time-Lost and unique jewels are never put in item sockets here (plain rares only, fill_item_socket).
+    RESEARCH86 R86-5 (3 Dec, research/tabula-rasa-jewel-types-r86.md): Tabula Rasa's six take normal / magic / rare Ruby, Emerald,
+    Sapphire AND Diamond (HIGH): the Diamond is legal there. Time-Lost jewels fit but do nothing in an item socket (no passives in
+    radius, MEDIUM) and Timeless ones are unsettled (MEDIUM-LOW); unique jewels UNVERIFIED: none is put there."""
     lines = active_lines(raw)
     count = sum(line.split(":", 1)[1].split().count("J") for line in lines if line.startswith("Sockets:"))
     only = next((m.group(1) for line in lines if (m := ONLY_JEWEL.match(line.strip()))), None)
@@ -478,11 +490,16 @@ class Jewels:
         if it beats what is there. Uniques are not tried there: the game refuses them (MEDIUM-HIGH, RESEARCH53 R-J4; checked:
         official forum 3954796's two reports, Gamerant, all 20 live example builds' item-socket jewels are Rare; no game-file
         rule string was found in KeywordPopups, Stats or stat_descriptions)."""
-        build, gear = self.build, self.gear
         key = (self.full_rounds, bases)
         if key not in self.item_rares:
             self.item_rares[key] = self.build_rare(slot, deadline, bases=bases)
-        rare, current = self.item_rares[key], build.equipped.get(slot)
+        return self.put_item_jewel(slot, self.item_rares[key])
+
+    def put_item_jewel(self, slot: str, rare: ItemOption | None) -> bool:
+        """(JEWEL1; split out by JEWEL13) `rare` into an item's jewel socket if its what-if beats what is there, kept only if
+        the settled build doesn't lose."""
+        build, gear = self.build, self.gear
+        current = build.equipped.get(slot)
         if rare is None or rare == current or (rare.price or 0.0) > gear.left_for(slot) + 1e-9:
             return False
         score = build.item_deltas([{"slot": slot, "raw": rare.raw}])[0][0]
@@ -516,8 +533,27 @@ class Jewels:
                 trials.append((parent, option))
         if not trials:
             return False
+        if SOCKET_UNIQUES:  # (JEWEL13) what one already worn holds is fill_item_socket's every round
+            trials = [(parent, option) for parent, option in trials if build.equipped.get(parent) != option]
+            if not trials:
+                return False
         scored = build.item_deltas([{"slot": parent, "raw": option.raw} for parent, option in trials])
-        ranked = sorted(zip((s for s, _ in scored), range(len(trials))), key=lambda x: -x[0])[:ITEM_SOCKET_TRIALS]
+        values = [s for s, _ in scored]
+        if SOCKET_UNIQUES:
+            # (JEWEL13) each empty socket at what one more filled jewel socket adds (socket_value: plain bases, MEDIUM for a
+            # one-type socket; the parent's "increased effect of Socketed Jewels" not counted in the ranking, only in the trial)
+            worth = self.socket_value()
+            values = [v + item_jewel_sockets(option.raw)[0] * worth for v, (_, option) in zip(values, trials)]
+        ranked = sorted(zip(values, range(len(trials))), key=lambda x: -x[0])[:ITEM_SOCKET_TRIALS]
+        trace = getattr(self, "socket_trace", None)  # (JEWEL13: a probe's list; no decision reads it)
+        improved = False
+        if SOCKET_UNIQUES:
+            # (JEWEL13) the bar the trials must beat is the build after the same partial gear round: else that round's own
+            # gains (other slots' swaps, which it keeps anyway) were credited to whichever trial ran first (POE2T0332 / 0333)
+            improved = self.trial_gear_round(deadline)
+            if trace is not None:
+                trace.append({"ranked": [(round(v, 4), trials[i][0], trials[i][1].name, trials[i][1].base) for v, i in ranked],
+                              "baseline_gear_round": improved, "score": round(build.score, 4)})
         for _, i in ranked:
             if clock.now() > deadline:
                 break
@@ -525,13 +561,57 @@ class Jewels:
             snap, before = build.snapshot(), build.score - gear.lam * build.spent()
             build.equip(parent, option)
             gear.settle()
-            for slot, bases in self.item_sockets():
-                if slot.startswith(parent + " "):
-                    self.fill_item_socket(slot, bases, deadline)
+            if SOCKET_UNIQUES:
+                filled = self.fill_own_sockets(parent, deadline)
+                filled_score = build.score
+                self.trial_gear_round(deadline)
+                if trace is not None:
+                    trace.append({"trial": option.name, "base": option.base, "slot": parent, "filled": filled,
+                                  "after_fill": round(filled_score, 4), "after_gear": round(build.score, 4),
+                                  "bar": round(before, 4)})
+            else:
+                for slot, bases in self.item_sockets():
+                    if slot.startswith(parent + " "):
+                        self.fill_item_socket(slot, bases, deadline)
             if build.score - gear.lam * build.spent() > before + EPSILON:
                 return True
             build.restore(snap)
-        return False
+        return improved
+
+    def fill_own_sockets(self, parent: str, deadline: float) -> int:
+        """(JEWEL13) Each of `parent`'s jewel sockets gets its own rare, built with the jewels already put in the sockets before
+        it: with crit lines stacked in six sockets the next jewel's best lines change (a capped chance stops paying). A search
+        budget, not a game rule: once two sockets in a row on the same bases get the same jewel, the next sockets take that
+        jewel without a rebuild, and a socket the copy doesn't pay in is rebuilt (and the copying starts over). Returns the
+        sockets filled."""
+        last: tuple[tuple[str, ...], ItemOption] | None = None
+        copying, filled = False, 0
+        for slot, bases in self.item_sockets():
+            if not slot.startswith(parent + " ") or clock.now() > deadline:
+                continue
+            rare = last[1] if copying and last is not None and last[0] == bases else None
+            if rare is not None and self.put_item_jewel(slot, rare):
+                filled += 1
+                continue
+            built = self.build_rare(slot, deadline, bases=bases)
+            copying = built is not None and last is not None and last[0] == bases and built.raw == last[1].raw
+            last = (bases, built) if built is not None else None
+            filled += int(self.put_item_jewel(slot, built))
+        return filled
+
+    def trial_gear_round(self, deadline: float) -> bool:
+        """(JEWEL13) One partial gear round inside a trial (Gear.gear_round, full=False: the shortlisted options and built rares
+        rescored in every slot), so a swap is judged after the other slots re-buy what the old item carried (resistances, a
+        floor's Life). The hard-stop checkpoint is off meanwhile: a trial taken back must not be what a hard stop keeps."""
+        gear = self.gear
+        if clock.now() > deadline or not hasattr(gear, "gear_round"):
+            return False
+        hook = getattr(gear, "checkpoint", None)
+        gear.checkpoint = None
+        try:
+            return gear.gear_round(deadline, full=False)
+        finally:
+            gear.checkpoint = hook
 
     def traits(self, options: list[ItemOption]) -> list[dict]:
         missing = list(dict.fromkeys(o.raw for o in options if o.raw not in self._traits))
