@@ -51,9 +51,11 @@ class State:
 STATES: tuple[State, ...] = (
     State("Heavy Stun", read_stats=r"crushing_blow|heavy_stun(?!_decay)|against_heavy_stunned|stunned_enem|on_stunned\b",
           read_text=r"heavy stun|primed for stun|\bstunned enem|crushing blow",
-          build_stats=r"stun_multiplier|stun_damage|crushing_blow", generic_hits=True,
-          not_stats=r"cannot_cause_stun(?!_but_allow_stun_buildup)",
-          fill="HeavyStunned", note="every damaging hit builds the Heavy Stun bar but Cold (models.stun_uncold)"),
+          build_stats=r"stun_multiplier|stun_damage", generic_hits=True,
+          not_stats=r"cannot_cause_stun(?!_but_allow_stun_buildup)|crushing_blow",
+          fill="HeavyStunned", note="every damaging hit builds the Heavy Stun bar but Cold (models.stun_uncold). A Crushing "
+          "Blow SPENDS the Primed state (it Heavy Stuns a boss already Primed: Seismic Cry, Boneshatter, Syzygy, ...): a "
+          "reader, never a builder (probe POE2T11110: Syzygy on a Leap Slam primer beside Boneshatter, score 7.54 -> 6.96)"),
     State("Freeze", read_stats=r"frozen|consume_enemy_freeze|has_freeze_cull|_on_freeze|per_freeze|freeze_consumed",
           read_text=r"\bfrozen\b|primed for freeze|consumes? (?:a |the )?freeze",
           build_stats=r"freeze_multiplier|can_freeze|freeze_duration|freezing_mark", generic_types=frozenset({"Cold"}),

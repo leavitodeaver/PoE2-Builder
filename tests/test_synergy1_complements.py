@@ -28,7 +28,9 @@ def test_boneshatter_reads_heavy_stun_and_leap_slam_builds_it(gems):
     assert "Heavy Stun" in reads and "crushing_blow" in reads["Heavy Stun"]
     built = complements.builds(gems["Leap Slam"], set(reads))
     assert built["Heavy Stun"][0] == complements.EXPLICIT  # (its hit_damage_stun_multiplier stat)
-    assert complements.builds(gems["Seismic Cry"], set(reads))["Heavy Stun"][0] == complements.EXPLICIT  # (Crushing Blows)
+    # (POE2T11110) a Crushing Blow spends the Primed state: Seismic Cry / Syzygy are readers, never Heavy Stun builders
+    assert "Heavy Stun" not in complements.builds(gems["Seismic Cry"], set(reads))
+    assert "Heavy Stun" not in complements.builds(gems["Syzygy"], set(reads))
 
 
 def test_a_cold_spell_builds_freeze_and_no_heavy_stun(gems):
@@ -52,8 +54,8 @@ def test_the_main_reads_a_state_from_the_builds_own_lines(gems):
 
 def test_a_full_state_needs_no_builder(gems):
     reads = complements.main_reads([gems["Boneshatter"]])
-    pool = {n: gems[n] for n in ("Leap Slam", "Seismic Cry")}
-    assert {r.name for r in complements.relevance(pool, reads)} == {"Leap Slam", "Seismic Cry"}
+    pool = {n: gems[n] for n in ("Leap Slam", "Furious Slam")}
+    assert {r.name for r in complements.relevance(pool, reads)} == {"Leap Slam", "Furious Slam"}
     assert complements.relevance(pool, reads, {"Heavy Stun": 1.0}) == []
     build = SimpleNamespace(enemy_shares={"HeavyStunned": 0.999}, ailment_uptimes={"Frozen": 0.2},
                             full_break_up=(0.5, "why"))
