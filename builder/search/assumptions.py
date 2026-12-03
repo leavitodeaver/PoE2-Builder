@@ -15383,15 +15383,28 @@ class Assumptions:
 
     def minion_counts(self, found: list[models.Skill], stats: dict | None = None) -> list[dict]:
         """(MECHB50, models.minion_alive_count) Each minion skill's Full DPS entry x the minions it keeps alive (PoB
-        scores one): its hits x the count, its damage over time once (Objective.entry_scales); notes."""
+        scores one): its hits x the count, its damage over time once (Objective.entry_scales); notes.
+        (MECHB97, AUDIT54 A54-25: an OVERCOUNT) PoB writes one SkillDPS entry per copy IN Full DPS, all under the skill's
+        name (Calcs.lua mergeFullDPSPass), and entry_scales is keyed by that name. Before, every copy (every group holding
+        the gem, in Full DPS or not) multiplied its own scale into the one name key (THE USER's Spirit Walker: Cackling
+        Companions x7.954 (group 7) x x9.000 (group 17, not in Full DPS) = x71.59). Now each copy is scaled on its own
+        (name, group): a copy outside Full DPS has no entry and scales nothing; two copies in Full DPS share the name's
+        entries, so the name's scale is their scales weighted by each copy's share of the name's damage
+        (copy_full_dps: its minion's hit rate x count; else its count), never multiplied."""
         build = self.build
         objective = getattr(build, "objective", None)
         minions = [s for s in found if s.summon and s.group is not None]
         if objective is None or not minions:
             return []
-        entries = {e.get("name"): e for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []}
-        notes = []
+        entry_list = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        entries = {e.get("name"): e for e in entry_list}
+        full = ({g["index"] for g in build.groups() if g.get("enabled") and g.get("fullDPS")}
+                if hasattr(build, "groups") else None)
+        notes, copy_scales, seen = [], {}, set()
         for s in minions:
+            if (s.name, s.group) in seen:
+                continue
+            seen.add((s.name, s.group))
             entry = entries.get(s.name)
             if entry is None or models.number(entry.get("dps")) <= 0:
                 continue
@@ -15405,23 +15418,47 @@ class Assumptions:
                 count, how, confidence = self.zombies_alive(s, found, stats)
             if confidence == "-":
                 continue
+            outside = full is not None and s.group not in full
             scale, hit, combined = 1.0, 0.0, 0.0
             if count < 1:  # (under one alive on average: all its damage scaled, a zombie's damage over time with it)
                 scale = max(count, 0.0)
-                objective.entry_scales[s.name] = objective.entry_scales.get(s.name, 1.0) * scale
             elif count > 1:
                 types = build.call("minionTypes", index=s.group).get("types") or []
                 chosen = types[0] if len(types) == 1 else None
-                hit, combined = (models.number(chosen.get("TotalDPS")), models.number(chosen.get("CombinedDPS"))) \
-                    if chosen else (0.0, 0.0)
+                hit, combined = (models.number(chosen.get("TotalDPS")), models.number(chosen.get("CombinedDPS")))                     if chosen else (0.0, 0.0)
                 scale = models.minion_count_scale(count, hit, combined) if combined > 0 else count
-                objective.entry_scales[s.name] = objective.entry_scales.get(s.name, 1.0) * scale
+            if outside:  # (MECHB97: no Full DPS entry of its own: nothing to scale)
+                notes.append({"label": f"{models.copy_label((s.name, s.group))}: {count:.3g} minions, not in Full DPS",
+                              "value": "x1 (no entry)", "confidence": confidence, "entry": models.MINION_COUNT_ENTRY,
+                              "basis": (f"this copy's group is not ticked for Full DPS, so PoB writes no entry for it; "
+                                        f"its {how} would read x{scale:.3f} if it were (MECHB97, A54-25: before, that "
+                                        "scale multiplied the named entry of the copy that IS in Full DPS)")})
+                continue
+            copy_scales.setdefault(s.name, {})[(s.name, s.group)] = scale
             dot = (f"; its damage over time ({combined - hit:,.1f} of {combined:,.1f}) taken once (several minions' "
                    "Ignites / Bleeds don't add on one boss; Poison would: an undercount)") if combined > hit > 0 else ""
             notes.append({"label": f"{s.name}: {count:.3g} minions dealing damage*", "value": f"x{scale:.3f}",
                           "confidence": confidence, "entry": models.MINION_COUNT_ENTRY,
                           "basis": (f"PoB's Full DPS scores one minion (the gem count 1); the build keeps {how}: "
                                     f"its hits x{count:.3g}{dot}; all of them taken to reach the boss")})
+        rows = (getattr(self, "minion_cache", None) or (None, {}))[1]
+        for name, scales in copy_scales.items():
+            if len(scales) == 1:
+                objective.entry_scales[name] = objective.entry_scales.get(name, 1.0) * next(iter(scales.values()))
+                continue
+            counted = [s for s in minions if (s.name, s.group) in scales]
+            shares = copy_full_dps([e for e in entry_list if e.get("name") == name], counted, rows, set(
+                g for _, g in scales))
+            whole = sum(shares.get(k, 0.0) for k in scales)
+            scale = (sum(shares.get(k, 0.0) * v for k, v in scales.items()) / whole) if whole > 0 else (
+                sum(scales.values()) / len(scales))
+            objective.entry_scales[name] = objective.entry_scales.get(name, 1.0) * scale
+            notes.append({"label": f"{name}: {len(scales)} copies in Full DPS share its entries*", "value": f"x{scale:.3f}",
+                          "confidence": "MEDIUM", "entry": models.MINION_COUNT_ENTRY,
+                          "basis": ("PoB's entries carry the name only, so the copies' scales ("
+                                    + ", ".join(f"{models.copy_label(k)} x{v:.3f}" for k, v in scales.items())
+                                    + ") are weighted by each copy's share of the name's damage (its minion's hit rate "
+                                    "x count as PoB scores it, else its count), not multiplied (MECHB97, A54-25)")})
         return notes
 
     def cut_entries(self, cuts: dict[str, float]) -> None:
