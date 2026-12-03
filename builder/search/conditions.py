@@ -4197,20 +4197,50 @@ def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     for m in outcomes:
         by_gain.setdefault(m.group(3), []).append(float(m.group(1)) / 100)
         names[m.group(3)] = m.group(2)
-    held, how = _rage_held(rest, dict(stats))
+    # (MECHC87: _rage_held returns (held, how, share at the top, the level below) where the build's "at maximum Rage"
+    # lines are weighed (MECHC63); unpacking two values crashed every build with a Timeless outcome line since 8fbb3562)
+    without = _rage_held(rest, dict(stats))
+    held, how = without[0], without[1]
     parts = []
     for gain, chances in by_gain.items():
         p = 1 - math.prod(1 - c for c in chances)
         # the "with" pass runs on the real stats, so the Rage notes other readers take (_rage_paid, ...) are the gain's
-        with_held, with_how = _rage_held(rest + [f"Gain {gain}"], stats)
-        parts.append((p, with_held, with_how, names[gain], len(chances)))
+        found = _rage_held(rest + [f"Gain {gain}"], stats)
+        parts.append((p, found[0], found[1], names[gain], len(chances), found))
     # (two different flag-only Rage candidates, none in the game's tables today, would each add their own share alone)
     avg = held + sum(p * (with_held - held) for p, with_held, *_ in parts)
     notes = [f"{name} ('Gain {gain}') {p:.2%} likely among {n} conquered notable(s): with it {with_held:.2f} "
-             f"({with_how or 'none'})" for (p, with_held, with_how, name, n), gain in zip(parts, by_gain)]
+             f"({with_how or 'none'})" for (p, with_held, with_how, name, n, _), gain in zip(parts, by_gain)]
     note = (f"Timeless jewel, seed effects unproven (A42-4, LOW): Rage held {avg:.2f} = without the outcome {held:.2f} "
             f"({how or 'none'}) + each outcome's chance x its change; " + "; ".join(notes))
-    return avg, note
+    readings = [(1 - sum(p for p, *_ in parts), without)] + [(p, found) for p, *_, found in parts]
+    if not any(len(found) > 3 for _, found in readings):
+        return avg, note
+    return rage_outcome_weighed(readings, avg, note)
+
+
+def rage_outcome_weighed(readings: list[tuple[float, tuple]], avg: float, note: str) -> tuple:
+    """(MECHC87) rage_held's Timeless outcome mix where a reading weighs the build's "at maximum Rage" lines (MECHC63:
+    (held, how, share at that level, the level below)): each reading's levels at its chance, so the lines stay weighed
+    at the mix's share of the top level and PoB reads the rest's average below it, as _rage_held_once does (under
+    SWITCH_ON: the level below alone; at FULL_UPTIME: the top all fight)."""
+    levels = []
+    for chance, found in readings:
+        if len(found) > 3:
+            levels += [(float(found[0]), chance * float(found[2])), (float(found[3]), chance * (1 - float(found[2])))]
+        else:
+            levels.append((float(found[0]), chance))
+    top = max(level for level, _ in levels)
+    share = sum(weight for level, weight in levels if level >= top - 1e-9)
+    rest = sum(weight for level, weight in levels if level < top - 1e-9)
+    below = sum(level * weight for level, weight in levels if level < top - 1e-9) / rest if rest > 0 else top
+    note += (f"; the build's \"at maximum Rage\" lines weighed over the outcomes: {top:g} for {share:.1%} of the fight, "
+             f"{below:.1f} on average below it (mean {avg:.2f})")
+    if share >= FULL_UPTIME or rest <= 0:
+        return top, note
+    if share < SWITCH_ON:
+        return float(int(below)), note + f" (under {SWITCH_ON:.0%} at the top: the level below alone)"
+    return top, note, share, float(int(below))
 
 
 def _rage_held(lines: list[str], stats: dict) -> tuple:
