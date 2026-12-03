@@ -7290,14 +7290,21 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
         stats["_break_cycle"] = None  # (RAMP2: Riven Armour's cycle keeps its steady reading over the real fight)
         up, stats["_riven_share"], riven = _riven_cycle(to_break, full, held, uses)
         how.insert(0, riven)
-    elif ((shouts := number(stats.get("_battershout_uses"))) > 0
-          or (blades := number(stats.get("_runeforged_uses"))) > 0) and armour > 0:
+    elif ((shouts := number(stats.get("_battershout_uses"))) + number(stats.get("_runeforged_uses"))
+          + sum(number(x) for x in (stats.get("_fba_consumers") or (0.0, 0.0, ""))[:2])) > 0 and armour > 0:
         blades = number(stats.get("_runeforged_uses"))
+        eat_main, eat_side, eat_who = stats.get("_fba_consumers") or (0.0, 0.0, "")
         stats["_break_cycle"] = None  # (RAMP2: Battershout's / Runeforged's Consume cycle keeps its steady reading)
-        who = " and ".join(n for n, r in ((BATTERSHOUT + "'s Warcry", shouts), (RUNEFORGED + "'s Attack hits", blades))
-                           if r > 0)
-        up, rate_all, stats["_battershout_breaks"], shout = _battershout_cycle(to_break, full, held, shouts + blades, who)
-        stats["_battershout_rate"] = rate_all * shouts / (shouts + blades)  # (its share of the Consumes: explosions)
+        who = " and ".join(n for n, r in ((BATTERSHOUT + "'s Warcry", shouts), (RUNEFORGED + "'s Attack hits", blades),
+                                          (eat_who + " (Consume on hit, MECH131)", eat_main + eat_side)) if r > 0)
+        total = shouts + blades + eat_main + eat_side
+        up, rate_all, stats["_battershout_breaks"], shout = _battershout_cycle(to_break, full, held, total, who)
+        stats["_battershout_rate"] = rate_all * shouts / total  # (its share of the Consumes: explosions)
+        if eat_main > 0 and rate_all > 0:  # (MECH131: the main's own hits on the Fully Broken boss; FBA_CONSUMERS)
+            time_up, up = up, min(1.0, rate_all / total)
+            shout += (f"; the main skill Consumes it itself, so {up:.1%} of its hits land on the Fully Broken boss "
+                      f"(each Consume is one; the other groups' hits read the same share, their time share being "
+                      f"{time_up:.1%}: MEDIUM)")
         how.insert(0, shout)
     return up, (f"Armour Fully Broken {up:.0%} of the fight ({shared(up)}): {rate:,.0f} Armour broken/s against "
                 f"the boss's {armour:,.0f} (PoB), {held:g} s each Full Break: " + "; ".join(how[:5]))
@@ -7367,6 +7374,31 @@ BATTERSHOUT = "Battershout"
 # added to the consumers (both: one cycle, Battershout's explosions at its share of the Consumes). The blades' damage on
 # adds isn't counted (a lone boss).
 RUNEFORGED = "Runeforged Blades"
+
+
+# Exploit Weakness and Leap Slam Consume the Full Break for their own gain (MECH131; SYNERGY2's consumed-states check, the
+# manager's held note 3 Dec ~07:45: an OVERCOUNT before, the Full Break lasted its whole duration beside them, so a payoff
+# read the boss as Fully Broken all fight). Game files 26650308: SupportExploitWeaknessPlayer's
+# support_gem_consume_enemy_fully_broken_armour_to_gain_damage_+%_final 40 (patch 0.2.0, the newest entry: "Exploit
+# Weakness now causes Supported Skills to Consume Enemy Fully Broken Armour to deal 40% more Damage"), with
+# cannot_break_armour; LeapSlamPlayer's active_skill_consume_enemy_fully_broken_armour_to_gain_hit_damage_stun_multiplier_+%
+# 500 (leap_slam.csd: "Consumes Fully Broken Armour on enemies to cause {0}% more Stun buildup"). PoB maps both to plain
+# "while the enemy's ArmourFullyBroken" mods (sup_str.lua 3267, act_str.lua 8229) and consumes nothing. So each of their
+# hits on the Fully Broken boss ends the Full Break, as Battershout's Warcry does (_battershout_cycle: uses periodic, at a
+# random point of the Full Break, MEDIUM), and the Armour is Broken again from whole at the build's break rate. A main
+# skill that consumes it itself: the box takes the share of its hits that land on the Fully Broken boss (each Consume is
+# one; its 40% more / 500% more and the Armour gone count on that hit, MEDIUM: the hit that Consumes taken to see the state).
+# (checked: every Stats.json id of 26650308 holding "consum" with armour / broken / break, 19 ids; their carriers in
+# GrantedEffectStatSets: LeapSlamPlayer (and the monster LeapSlamRogueExileWarrior1), SupportExploitWeaknessPlayer,
+# SupportBattershoutPlayer, SupportRuneforgedBladesPlayer (both already Consumes here), HighVelocityRoundsPlayer
+# (full_armour_break_consume_uses_projectile_orientation, art: 0.3.0 "No longer consumes Fully Broken Armour", RIVEN_SKILL);
+# none in GrantedEffectStatSetsPerLevel, Mods or PassiveSkills; ActiveSkills text: Shard Scavenger only READS a Consume.
+# PoB's ConsumesFullyBrokenArmour type: Leap Slam, High Velocity Rounds, Sunder (0.3.0: "No longer consumes Fully Broken
+# Armour ... Instead, it inflicts Sundered Armour", the newest entry: not a consumer), plus the three supports. Second
+# source: the patch notes above.) Not read (labelled): RAMP's real-fight cycle (kept steady, as Battershout's).
+FBA_CONSUME_SUPPORTS = ("Exploit Weakness",)
+FBA_CONSUME_SKILLS = ("Leap Slam",)
+FBA_CONSUME_ON = os.environ.get("POE2_FBA_CONSUME", "1") != "0"  # (=0: the Full Break lasts its whole duration, as before)
 
 
 def _battershout_cycle(to_break: float, full: float, held: float, uses: float, who: str = ""
@@ -13395,6 +13427,33 @@ class Conditions:
         return sum(number(self.build.call("stats", fields=["Speed"]).get("Speed")) if name == self.main_skill
                    else rates.get(name, self._chosen_use(name)) for name in shouts)
 
+    def fba_consumer_uses(self, gems: dict) -> tuple[float, float, str]:
+        """(the main skill's consuming hits a second, the other groups' consuming uses a second, who) for the skills
+        that Consume Fully Broken Armour on hit for their own gain (MECH131; FBA_CONSUMERS' note): the main skill's
+        Speed x hit chance if it is one, else each enabled group's use rate (one hit a use, LOW), else the search's
+        chosen press rate, else 0."""
+        groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
+        eaters: dict[str, str] = {}
+        for g in groups:
+            names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+            supported = [s for s in FBA_CONSUME_SUPPORTS if s in names and (gems.get(s) or {}).get("support")]
+            for n in names:
+                if (gems.get(n) or {}).get("support"):
+                    continue
+                if n in FBA_CONSUME_SKILLS:
+                    eaters[n] = n
+                elif supported:
+                    eaters.setdefault(n, f"{n} (with {supported[0]})")
+        if not eaters:
+            return 0.0, 0.0, ""
+        rates = self._group_uses(groups, set(eaters) - {self.main_skill})
+        main = 0.0
+        if self.main_skill in eaters:
+            got = self.build.call("stats", fields=["Speed", "HitChance"])
+            main = number(got.get("Speed")) * min(number(got.get("HitChance")) or 100.0, 100.0) / 100.0
+        side = sum(rates.get(n, self._chosen_use(n)) for n in eaters if n != self.main_skill)
+        return main, side, " and ".join(sorted(eaters.values()))
+
     def _combo_on_use(self) -> tuple[float, str]:
         """(the main skill's Combo on use, how) (COMBO_REQUIRED_STATS' note)."""
         wanted = [*COMBO_REQUIRED_STATS, COMBO_MAX_STAT]
@@ -15959,6 +16018,10 @@ class Conditions:
                 armour_stats["_battershout_uses"] = shout  # (MECH72: its Warcry Consumes the Full Break; _battershout_cycle)
             if RIVEN_SKILL not in gem_types and (blades := self.runeforged_uses(gems)):
                 armour_stats["_runeforged_uses"] = blades  # (MECH98: its Attacks Consume the Full Break; RUNEFORGED's note)
+            if RIVEN_SKILL not in gem_types and FBA_CONSUME_ON:  # (MECH131: Exploit Weakness, Leap Slam; FBA_CONSUMERS)
+                eat_main, eat_side, eat_who = self.fba_consumer_uses(gems)
+                if eat_main + eat_side > 0:
+                    armour_stats["_fba_consumers"] = (eat_main, eat_side, eat_who)
             up, basis = _armour_broken(texts, armour_stats)
             # (BEAST3: for the beast choice's Armour Break proxy, Assumptions.beast_break_taken: the boss's Armour, Armour
             # broken a second, the seconds a Full Break holds, whether PoB's box ends up on)
