@@ -46,7 +46,11 @@ def test_cov59_gem44_readers_are_marked_and_the_unread_stay_open():
     for entry, pairs in GEM44_READ.items():
         for stat, skill in pairs:
             assert coverage.stat_covered(covered, stat, skill) == ("model", entry), (stat, skill)
-    for stat, skill in (("frost_wall_damage_taken_+%_final_from_enemies", "Frozen Locus"),  # (left open on purpose)
+    # (GEM58 / GEM61: Frozen Locus's copy is read: frozen_locus_model's boss-hit break row is its input, credited to GEM20's
+    # crystal-break entry; Grim Pillars' copy stays open: its spears' breaks are MECH-B's hazard model)
+    assert coverage.stat_covered(covered, "frost_wall_damage_taken_+%_final_from_enemies", "Frozen Locus") == (
+        "model", "model-gem20-frozen-locus-crystal-breaks")
+    for stat, skill in (("frost_wall_damage_taken_+%_final_from_enemies", "Grim Pillars"),  # (left open on purpose)
                         ("wolf_warcry_buff_freeze_buildup_+%", "Arctic Howl"),
                         ("crushing_blow_vs_ignited_and_fully_armour_broken", "Syzygy"),
                         ("cannot_inflict_maim", "Undermine")):

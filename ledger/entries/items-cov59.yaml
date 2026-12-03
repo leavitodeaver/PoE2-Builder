@@ -27,8 +27,9 @@
 # COV59 turn 4 (the manager's 20:40 order): GEM44's offense_split2.txt "READ BY OUR CODE (ledger entry missing)" rows,
 # each checked against the reader in cov at c1984ff1 (COV43's rule): only rows whose stat value a model really uses on
 # the scored skill are marked (a link only: each model holds the stat's value as a named constant or reads the stat
-# id). Left OPEN on purpose (checked): Frozen Locus / Grim Pillars' frost_wall_damage_taken_+%_final_from_enemies (no
-# number read: a hit breaks the crystal; Grim Pillars not counted); Incinerate's active_skill_consumes_a_fire_infusion
+# id). Left OPEN on purpose (checked): Grim Pillars' frost_wall_damage_taken_+%_final_from_enemies (its spears'
+# breaks are MECH-B's hazard model; Frozen Locus's copy is credited since GEM58 / GEM61 to GEM20's crystal-break entry,
+# the input of frozen_locus_model's boss-hit break row); Incinerate's active_skill_consumes_a_fire_infusion
 # and Flame Wall's ..._lightning_infusion (INFUSED_GATED holds Fireball / Ember Fusillade only); Rite of Restoration's
 # circle_of_power_max_stages (SIGIL_STAGES is Sigil of Power's); Feral Invocation's energy_generated_+% and
 # generic_ongoing_trigger_maximum_energy (not in models.META_GEMS); Magma Barrier's igneous_shield_charge_up_time_+%

@@ -36,7 +36,9 @@
   title: "Frozen Locus: an explosion only when its Ice Crystal is destroyed (PoB scored one at every cast)"
   kind: model
   model: frozen_locus
-  stats: []
+  # (GEM58) frost_wall_damage_taken_+%_final_from_enemies (+832 at gem 20) is the boss-hit break row's input (a boss
+  # hit's ~1,023 x 9.32 breaks the crystal: the comment above frozen_locus_model): listed so the coverage audit credits it
+  stats: ["frost_wall_damage_taken_+%_final_from_enemies"]
   skill: [Frozen Locus]
   confidence: MEDIUM-LOW
   notes: >-
