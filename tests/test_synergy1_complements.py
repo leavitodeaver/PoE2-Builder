@@ -124,10 +124,12 @@ def test_complement_trials_join_the_own_damage_ones_from_one_snapshot(monkeypatc
     fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
                            gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
                            side_press_candidates=lambda: ["Sunder"], complement_candidates=complement_candidates,
-                           settle=lambda: None, press_round=press_round)
+                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"))
     assert inner.Search.side_press_round(fake, float("inf")) is True
+    assert fake.side_press_drift == 0.0  # (the start re-settled once before anything is read)
     assert asked["skip"] == {"Sunder"}
     assert calls[:4] == [("Sunder", inner.SIDE_PRESS_LABEL), "restore", ("Leap Slam", inner.COMPLEMENT_LABEL), "restore"]
     assert calls[-1] == ("Leap Slam", inner.COMPLEMENT_LABEL) and build.score == 3.0
     assert [r["name"] for r in fake.side_press_rows] == ["Sunder", "Leap Slam", "Seismic Cry"]  # (no name twice)
     assert [r["ranking"] for r in fake.side_press_rows] == [inner.SIDE_PRESS_LABEL] + [inner.COMPLEMENT_LABEL] * 2
+    assert {r["uses"] for r in fake.side_press_rows} == {0.5}  # (the models' use rate, not press_choices alone)

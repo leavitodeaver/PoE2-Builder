@@ -2219,15 +2219,29 @@ class Search:
             level = self.gems.usable_level(rel.name)
             if level is None:
                 continue
-            build.set_group(gems=[{"name": rel.name, "level": level, "quality": GEM_QUALITY}], label=COMPLEMENT_LABEL,
-                            fullDPS=True)
+            added = build.set_group(gems=[{"name": rel.name, "level": level, "quality": GEM_QUALITY}],
+                                    label=COMPLEMENT_LABEL, fullDPS=True)
             score, dps = self._press(rel.name, COMPLEMENT_RANK_RATE)
             read.append((score, rel.name))
+            uses = self._side_use(rel.name, (added or {}).get("index"))
             self.complement_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
                                          "relevance": rel.score, "own_full_dps": own.get(rel.name, 0.0),
-                                         "ranked_score": score, "ranked_dps": dps, "before": before})
+                                         "ranked_score": score, "ranked_dps": dps, "before": before, "uses": uses[0],
+                                         "uses_how": uses[1]})
             build.restore(snap)
         return [n for _, n in sorted(read, key=lambda x: (-x[0], x[1]))]
+
+    def _side_use(self, name: str, index: int | None) -> tuple[float, str]:
+        """(SYNERGY1) (uses a second, how) of a side group as the models count it (models.press_use_rate: its cooldown,
+        its duration, else the press round's chosen rate), for the step's rows: press_choices alone reads 0 for a cooldown
+        skill used on its cooldown."""
+        if index is None:
+            return 0.0, "no group"
+        rows = self.build.call("useRates", indices=[index])["rates"]
+        if not rows:
+            return 0.0, "no useRates row"
+        uses, how, _ = press_use_rate(rows[0], press_choices(self.build).get(name))
+        return uses, how
 
     def side_press_round(self, deadline: float) -> bool:
         """(SEARCH56, SIDE_PRESS; SYNERGY1, COMPLEMENTS) Add the best side skill as a Full DPS group of its own, pressed at
@@ -2239,6 +2253,14 @@ class Search:
         if not (SIDE_PRESS or COMPLEMENTS) or clock.now() > deadline or self.build.main_group() is None:
             return False
         build, gems = self.build, self.gems
+        if COMPLEMENTS:
+            # (SYNERGY1, probe POE2T11102: a state saved between settles isn't at rest, so ONE more settle moved the score
+            # by itself (three different added skills read the same gain): the rankings and trials are compared with the
+            # state settled once more, its move kept in self.side_press_drift)
+            start = build.score
+            self.settle()
+            build.score = build.objective.score(build.stats)
+            self.side_press_drift = build.score - start
         ranked = self.side_press_candidates()[:SIDE_PRESS_TRIALS] if SIDE_PRESS else []
         labels = {name: SIDE_PRESS_LABEL for name in ranked}
         if COMPLEMENTS:
@@ -2259,16 +2281,18 @@ class Search:
             level = gems.usable_level(name)
             if level is None:
                 continue
-            build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}], label=labels[name],
-                            fullDPS=True)
+            added = build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}], label=labels[name],
+                                    fullDPS=True)
             self.settle()
             build.score = build.objective.score(build.stats)
             fits = cap is None or len(gems.buttons()) <= cap
             if fits:
                 self.press_round(deadline, only={name})
             score = build.score if fits else None
+            uses = self._side_use(name, (added or {}).get("index")) if COMPLEMENTS else (None, "")
             rows.append({"name": name, "score": score, "dps": build.objective.dps(build.stats),
-                         "rate": press_choices(build).get(name, 0.0), "ranking": labels[name]})
+                         "rate": press_choices(build).get(name, 0.0), "ranking": labels[name], "uses": uses[0],
+                         "uses_how": uses[1]})
             if score is not None and score > before + EPSILON and (best is None or score > best[0]):
                 best = (score, name)
             build.restore(snap)
