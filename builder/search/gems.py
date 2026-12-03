@@ -405,6 +405,11 @@ def pressed_item_skills(build) -> set[str]:
     return names | set(getattr(build, USED_ITEM_SKILLS, None) or ())
 
 
+
+# (GEM60) a stat set its own model gives no use (Gems.never_sets) is not a choice; False only for a probe's or a test's
+# before arm
+NEVER_SETS = True
+
 class Gems:
     def __init__(self, build: Build) -> None:
         self.build = build
@@ -1383,6 +1388,31 @@ class Gems:
         current = skill.get("statSet") or 1
         return current in (skill.get("noDamageSets") or [])
 
+    def never_sets(self, group: dict) -> set[tuple[int, str]]:
+        """(GEM60; MECH128's finding on test_engine_models' meta-group build) {(skill, stat set label)} of the group's
+        calculated skill that the build's own set model says no use makes: a "set_shares" entry of 0 in the assumptions'
+        notes (GEM22's per-set uses a use, written from the build's sources, e.g. models.stun_set_model's Shockwave with
+        no Heavy Stun primer, a gated set with no Infusion, Falling Thunder's Projectiles with no Power Charge). Such a set
+        is not a way to play: before, it stayed a choice that its model only cut on the boss DPS ("kept 10% under ...
+        so the search keeps" the plain set), and the clear score still counted its area (the Shockwave hitting 2.55
+        targets vs 1: balanced value 32.27 vs 23.19 at x0.255), so the search rested on it (an OVERCOUNT of the clear
+        half). Only notes whose labels all belong to the calculated skill's sets are read (the models write them for
+        the main skill only)."""
+        from builder.search.models import number
+
+        skills = group.get("skills") or []
+        index = group.get("mainActiveSkill") or 1
+        if not 0 < index <= len(skills) or getattr(self, "assumptions", None) is None:
+            return set()
+        labels = set(skills[index - 1].get("statSets") or [])
+        never: set[tuple[int, str]] = set()
+        for note in getattr(self.assumptions, "active", None) or []:
+            shares = note.get("set_shares") if isinstance(note, dict) else None
+            if not shares or not set(shares) <= labels:
+                continue
+            never |= {(index, label) for label, share in shares.items() if not number(share) > 0}
+        return never
+
     def choice_parts(self, settle: bool, assume: tuple[str, ...]) -> dict | None:
         """(CHOICE_MEMO) The state choose_active_skill reads, part by part; None when it can't be read whole."""
         build = self.build
@@ -1505,6 +1535,12 @@ class Gems:
             kept = [o for o in options if skills[o[0] - 1]["name"] == current]
             if kept and main_dps(build.stats) > 0:
                 options = kept
+        never_sets = getattr(self, "never_sets", None)  # (a stand-in gems object without it: the old behaviour)
+        if NEVER_SETS and not assume and never_sets is not None:  # (a what-if assuming a condition keeps every set)
+            never = never_sets(group)
+            left = [o for o in options if (o[0], o[3]) not in never]
+            if left and len(left) < len(options):
+                options = left
         if len(options) == 1 and self.on_no_damage_set(group):
             # (SEARCH35) the calculated set deals no damage and one choice is left: it becomes the calculated one
             active, part, stat_set, _ = options[0]

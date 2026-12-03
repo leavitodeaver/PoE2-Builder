@@ -64,3 +64,22 @@ def test_the_fold_never_merges_two_different_items_copies():
     # one hand-written copy and two items: it folds into ONE item's group; the other item's skill stays
     three = [group(1, [bolts], ring_a, True), group(2, [bolts], ring_b, True), group(3, [bolts, support], full=True)]
     assert assumptions.granted_twins(three, set(), 1) == [(1, 3)]
+
+
+def test_a_stat_set_its_own_model_gives_no_use_is_not_a_choice():
+    """MECH128's finding (GEM60): a set whose set_shares share is 0 (models.stun_set_model's Shockwave with no Heavy Stun
+    primer) is not a choice for the calculated skill; a note for another skill's sets, or a share above 0, isn't read."""
+    from types import SimpleNamespace
+
+    from builder.search import gems as gems_mod
+
+    group = {"mainActiveSkill": 1, "skills": [{"name": "Boneshatter", "statSets": ["Initial Strike", "Shockwave"]},
+                                               {"name": "Other", "statSets": ["Shockwave"]}]}
+    owner = SimpleNamespace(assumptions=SimpleNamespace(active=[
+        {"label": "Boneshatter: its Shockwave only on a Heavy Stun*", "set_shares": {"Initial Strike": 1.0, "Shockwave": 0.0}},
+        {"label": "another skill's mix", "set_shares": {"Projectile": 0.0, "Explosion": 1.0}}]))
+    never = gems_mod.Gems.never_sets(owner, group)
+    assert never == {(1, "Shockwave")}  # (skill 2's own Shockwave is untouched; the Projectile note isn't this skill's)
+    owner.assumptions.active[0]["set_shares"]["Shockwave"] = 0.2
+    assert gems_mod.Gems.never_sets(owner, group) == set()
+    assert gems_mod.NEVER_SETS is True
