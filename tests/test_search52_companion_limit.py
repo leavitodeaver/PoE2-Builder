@@ -1,7 +1,7 @@
 """SEARCH52 (MECH125's find via the manager 1 Dec 08:05, an UNDERCOUNT): the Companion limit's "deal nothing" line for a
 dropped Companion group is scoped to that GROUP (models.in_group), not to every copy of the skill's name. NINJA1's
-353b3e9825 holds three Companion: Quadrilla groups; the main Tamed Companion's Quadrilla is the kept one, and by name the
-two dropped copies' lines zeroed it too (67,392 DPS / 29,658 a hit before the first settle, 0 after: POE2T0002 / 0003).
+353b3e9825 holds three groups PoB names Companion: Quadrilla (two Diretusk Boars and a Quadrilla); the main is kept, and by
+name the dropped copies' lines zeroed it too (67,392 DPS / 29,658 a hit before the first settle, 0 after: POE2T0002 / 0003).
 Real PoB, on gate4.fair_reference's path with its finished-state scoring cut to one settle."""
 from __future__ import annotations
 
@@ -63,6 +63,14 @@ def test_a_dropped_companion_copy_leaves_the_kept_one_its_damage(engines, monkey
                if m.get("line") == "Minions deal 1% more Damage" and m.get("scale") == -100
                and m.get("skill") == "Companion: Quadrilla"]
     main = search.build.main_group()["index"]
-    assert len(zeroing) == 2 and all(m.get("group") not in (None, main) for m in zeroing)  # (the two dropped copies)
+    # (SEARCH57: since BEAST4's e7e2c605 a tamed beast's type is its monster: the active set holds two Diretusk Boars
+    # (GoreCharger) and one Quadrilla under Sylvan's Effigy's "any number of Companions of different types", so only the
+    # Boar that copies the main's type drops (POE2T10271: main group 6, dropped 3, Quadrilla 7 kept). Before, all three
+    # read one type and two dropped)
+    monster = {g["index"]: next((k.get("minion") for k in g.get("skills") or [] if k.get("minion")), None)
+               for g in search.build.groups() if g["enabled"]}
+    copies = {i for i, mid in monster.items() if mid and i != main and mid == monster.get(main)}
+    assert copies and {m.get("group") for m in zeroing} == copies  # (each same-type copy, scoped to its own group)
+    assert len(zeroing) == len(copies)
     out = fair_engine.call("outputAll")
     assert out.get("Minion.TotalDPS", 0) > 10_000  # (the kept Quadrilla, the main skill: ~67,000 before the settle)
