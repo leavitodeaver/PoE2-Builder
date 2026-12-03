@@ -17,6 +17,14 @@ from builder.search.context import Context, ItemOption
 from builder.search.objective import CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, POINTS_OVER, Objective
 
 EPSILON = 1e-6  # smallest score gain worth committing
+# (SEARCH57; GEM61's ask via the manager 3 Dec) The settle's own noise in score units: Search.settle calls a build at rest
+# once its DPS moves under inner.UPKEEP_REST (0.1%), so two settles of one build can differ by up to that; the score is
+# log1p(DPS) - penalty, so 0.1% of DPS is log1p(0.001) here. A keep-if-no-worse check finer than that decides on the
+# settle's path (GEM61's POE2T10819: a level-5 Ferocious Roar -96.73023 -> -96.73038 once, not worse on a fresh resolve).
+SETTLE_NOISE = math.log1p(0.001)
+# Every Build.worse at SETTLE_NOISE instead of EPSILON: OPT-IN until gated (it changes what many steps keep);
+# POE2_SEARCH_WORSE_NOISE=1 turns it on. Callers may pass their own tolerance (gems.relevel_added does)
+WORSE_NOISE = os.environ.get("POE2_SEARCH_WORSE_NOISE", "0") == "1"
 PROGRESS_INTERVAL = 1.0
 DELTA_CHUNK = 150  # what-ifs per engine call
 
@@ -330,9 +338,10 @@ class Build:
         finally:
             self.judge_keeps["seconds"] += clock.now() - started
 
-    def worse(self, before: float) -> bool:
+    def worse(self, before: float, tolerance: float | None = None) -> bool:
         """After a commit a what-if said would gain: True (and counted) if it lost instead. (JUDGE, in its phases: our
-        models settled first, and True unless the settled score really gained.)"""
+        models settled first, and True unless the settled score really gained.) A loss is one past `tolerance` (default
+        EPSILON, or SETTLE_NOISE with WORSE_NOISE on: SEARCH57)."""
         if self.judging_keeps():
             self._judge_settle()
             self.judge_keeps["judged"] += 1
@@ -341,7 +350,9 @@ class Build:
                 self.reverts[self.phase] = self.reverts.get(self.phase, 0) + 1
                 return True
             return False
-        if self.score < before - EPSILON:
+        if tolerance is None:
+            tolerance = SETTLE_NOISE if WORSE_NOISE else EPSILON
+        if self.score < before - tolerance:
             self.reverts[self.phase] = self.reverts.get(self.phase, 0) + 1
             return True
         return False

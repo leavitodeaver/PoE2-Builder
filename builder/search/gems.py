@@ -22,7 +22,7 @@ from builder import clock, preview
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit
 from builder.search.objective import main_dps
-from builder.search.state import EPSILON, Build
+from builder.search.state import EPSILON, SETTLE_NOISE, Build
 from builder.search.tree import GRANTED_METAS
 
 PERSISTENT_LABEL = "auto: persistent"
@@ -131,6 +131,11 @@ SIDE_SUPPORT_ROUNDS = 4
 # POE2_SEARCH_SIDE_SUPPORTS=1 turns it on
 SIDE_SUPPORTS = os.environ.get("POE2_SEARCH_SIDE_SUPPORTS", "0") == "1"
 SIDE_RESWEEP = 0.05
+# (SEARCH57; GEM61's ask) relevel_added keeps a raised gem unless the score fell past the settle's own noise
+# (state.SETTLE_NOISE, 0.1% of DPS): its rule is "no worse", and a level-5 Ferocious Roar on a bare Furious Slam build was
+# reverted on a -1.5e-4 path difference that a fresh resolve didn't repeat (GEM61's POE2T10818 / 10819). ON;
+# POE2_SEARCH_RELEVEL_NOISE=0 keeps the old EPSILON check
+RELEVEL_TOLERANCE = None if os.environ.get("POE2_SEARCH_RELEVEL_NOISE", "1") == "0" else SETTLE_NOISE
 # (SEARCH57; SEARCHB17's find via the manager) build.score is log1p(DPS) - the floors' penalty (objective.score), so "the
 # score moves 5%" is a move of log(1.05) in score units (DPS x1.05, or the same weight of penalty). The old test took 5% of
 # the ABSOLUTE score: at a plain 12.0 (DPS ~160k) a side group was swept again only after DPS moved x1.82; at a penalised
@@ -2024,7 +2029,7 @@ class Gems:
             spirit = build.stats.get("SpiritUnreserved")
             short = (isinstance(spirit, (int, float)) and isinstance(spirit_before, (int, float))
                      and spirit < spare_floor and spirit < spirit_before)
-            if build.worse(before) or short:
+            if build.worse(before, tolerance=RELEVEL_TOLERANCE) or short:
                 build.set_group(index=group["index"], gems=old)
                 if self.resolve is not None:
                     self.resolve()
