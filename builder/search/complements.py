@@ -93,7 +93,7 @@ STATES: tuple[State, ...] = (
     State("Impale", read_stats=r"impaled|consume_impale", read_text=r"\bimpaled?\b",
           build_stats=r"impale_on_hit|impale_chance|can_impale", not_stats=r"cannot_impale"),
     State("Corpse", read_stats=r"corpse", read_text=r"\bcorpses?\b", build_stats=r"create_corpse|corpse_on|corpses_created",
-          note="corpses: kills (no kill on a lone boss) or skills that make them (Unearth's Bone Construct)"),
+          note="corpses come from kills and from skills that make them; the models' supply: models.corpse_model"),
     State("Charges", read_stats=r"(?:power|frenzy|endurance)_charges?_consumed|requires_x_(?:power|frenzy|endurance)|"
                                 r"per_(?:power|frenzy|endurance)_charge|consume_x_(?:power|frenzy|endurance)",
           read_types=frozenset({"ConsumesCharges", "SkillConsumesEnduranceChargesOnUse", "SkillConsumesFrenzyChargesOnUse",
