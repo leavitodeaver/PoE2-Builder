@@ -2103,6 +2103,12 @@ def granted_pact(build: Build) -> bool:
                for e in build.call("sourceLines")["lines"])
 
 
+# (MECHB97) The Frenzied Riposte support: "Supports Attacks you use or Trigger yourself, causing them to Consume the Parried
+# Debuff on Hit to grant you a Frenzy Charge" (SupportFrenziedRipostePlayer: consume_parry_debuff_on_hit_to_gain_X_frenzy_charges
+# 1; addSkillTypes SkillConsumesParried). Its consumes a second: Assumptions.models' consume_gains, from the parry plan.
+FRENZIED_RIPOSTE = "Frenzied Riposte"
+
+
 def copy_row(rows: dict | None, key) -> dict:
     """(MECHB94) a minion copy's useRates row from Assumptions.minion_rows' table: `key` (skill, group) or a plain name."""
     return (models.copy_get(rows, *key) if isinstance(key, tuple) else (rows or {}).get(key)) or {}
@@ -7282,6 +7288,22 @@ class Assumptions:
                                                        previous=self.mods)
             consume_gains.update(conditions_mod.consume_gain(build, main.name, plan.box, "of its hits Consume the Parried Debuff"))
             hand_mods, hand_notes = hand_mods + pa_mods, hand_notes + pa_notes
+        riposte_on = bool(group) and any(g["name"] == FRENZIED_RIPOSTE and g.get("enabled", True)
+                                         for g in group["gems"])
+        if main is not None and riposte_on and main.name not in models.PARRIED_SETS:
+            # (MECHB97; SYNERGY1's MAP gap, the held note "Parried from a PRESSED Parry for a main that CONSUMES it":
+            # an UNDERCOUNT before) the Frenzied Riposte support on the main: "Consume the Parried Debuff on Hit to grant
+            # you a Frenzy Charge" (consume_parry_debuff_on_hit_to_gain_X_frenzy_charges 1). Its consumes a second = the
+            # main's hits x the share that find the boss Parried, from the parry plan of the build's own Parry /
+            # Refutation in ANY group (the same plan conditions' Parried box and parry_model read: consumes=True, so one
+            # hit a Parried, or 1 / (1 - keep)); no Parry / Refutation (or the plan doesn't parry): 0. Before, the charge
+            # reader scored its gain 0 (conditions' EVENT_GAIN: "a consume ... not modelled"). The plan doesn't weigh
+            # the Frenzy Charges in whether parrying pays (payoff 0: an UNDERCOUNT where they'd tip it, said)
+            riposte_plan = models.parry_plan(found, {**stats, "_texts": texts}, main.attack, True, parry_stun,
+                                             refute_stun, 0.0, models.parried_keep(build, main.name))
+            consume_gains.update(conditions_mod.consume_gain(
+                build, FRENZIED_RIPOSTE, riposte_plan.box,
+                "of its hits Consume the Parried Debuff (Frenzied Riposte; the parry plan of the build's Parry / Refutation)"))
         if main is not None and group and main.name == models.GAS_ARROW:  # (GEM20: clouds explode on Ignite / Detonation)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             cloud = self.set_limit_and_duration(group, sets, models.LIMIT_SET[models.GAS_ARROW], models.GAS_CLOUD_LIMIT,

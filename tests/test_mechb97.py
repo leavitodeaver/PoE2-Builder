@@ -68,3 +68,30 @@ def test_one_copy_keeps_its_scale_and_a_repeated_copy_counts_once():
                    [{"index": 3, "enabled": True, "fullDPS": True}], {})
     _assume(build).minion_counts([_companions(3, 4.0), _companions(3, 4.0)])
     assert build.objective.entry_scales["Cackling Companions"] == pytest.approx(4.0)
+
+
+RIPOSTE = ("Supports Attacks you use or Trigger yourself, causing them to Consume the Parried Debuff on Hit to grant you a "
+           "Frenzy Charge. Cannot support Skills which already Consume the Parried Debuff.")
+
+
+def test_frenzied_riposte_gains_a_frenzy_charge_at_its_parried_consume_rate():
+    """MECHB97 item 2: Frenzied Riposte's Frenzy Charge comes at the main's hits x the parry plan's Parried share
+    (Assumptions.models' consume_gains, keyed by the support's description, the text the charge reader sees); without
+    that rate it stays 0, said (the charge reader's 'a consume ... not modelled')."""
+    from types import SimpleNamespace
+
+    from builder.search import conditions
+
+    stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 10, "_boss": "Arbiter of Ash", "_kills": (5.0, 5.0, "x")}
+    assert conditions._charge_rate(RIPOSTE, "Frenzy", stats)[0] == 0.0
+
+    class _B:
+        ctx = SimpleNamespace(all_gems={assumptions.FRENZIED_RIPOSTE: {"description": RIPOSTE}})
+
+        def call(self, what, **kw):
+            return {"Speed": 2.0, "HitChance": 90.0}
+
+    gains = conditions.consume_gain(_B(), assumptions.FRENZIED_RIPOSTE, 0.25, "of its hits Consume the Parried Debuff")
+    assert gains[RIPOSTE][0] == pytest.approx(2.0 * 0.9 * 0.25)
+    rate, _ = conditions._charge_rate(RIPOSTE, "Frenzy", {**stats, "_consume_gains": gains})
+    assert rate == pytest.approx(0.45)
