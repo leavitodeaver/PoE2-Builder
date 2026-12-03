@@ -3373,6 +3373,20 @@ def combo_facts(build: Build, skills: list[models.Skill]) -> dict:
             "groups": {g: 1.0 + adept + min(chance + use.group_combo_chance(g), 100.0) / 100.0 for g in groups}}
 
 
+def _same_mod(a: dict, b: dict, rel: float = 1e-6) -> bool:
+    """(MECHB96, Assumptions.regrant) two mods equal, their numeric values within `rel` of each other."""
+    if a.keys() != b.keys():
+        return False
+    for key, value in a.items():
+        other = b[key]
+        if isinstance(value, (int, float)) and isinstance(other, (int, float)) and not isinstance(value, bool):
+            if abs(value - other) > rel * max(abs(value), abs(other), 1e-9):
+                return False
+        elif value != other:
+            return False
+    return True
+
+
 def main_time_share(build: Build, main: models.Skill | None, hits: bool = True) -> float:
     """The main skill's share of the fight as objective.dps scores it (GEM22): its press-model scale (objective.
     press_scales: the time the pressed side skills leave it in Full DPS) x (1 - objective.busy()) (the search's chosen
@@ -9394,6 +9408,7 @@ class Assumptions:
             supportStats=[*models.gem_stat_support_stats(), models.TOTEM_ONE_STAT, models.FLAME_PILLAR_STAT,
                           models.CASCADES_PER_SIDE, models.ECHO_POWER_STAT, models.ECHO_COUNT_STAT,
                           EXTRA_REMNANT_STAT, "remnant_pickup_range_+%"])["skills"]  # (MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT)
+        self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
         self.rolling_now = min(1.0, sum(float(m.group(1)) / 100 for n in notes  # (MECHC64: fight_moves' own rolls)
                                         if str(n.get("label", "")).startswith("Time spent dodge rolling")
@@ -9510,6 +9525,7 @@ class Assumptions:
                    and not (flare is not None and main == models.MANA_FLARE) else None)
         if granted is not None:
             mods, notes = mods + granted[0], notes + granted[1]
+        self.granted_pass = (main, granted) if granted is not None else None  # (MECHB96: apply's regrant re-reads it)
         if (not (flare is not None and main == models.MANA_FLARE) and glory is None and granted is None
                 and info is not None and main not in REMNANT_CONSUMERS and info.get("triggered") and info.get("cooldown")
                 and not info.get("corpses")  # (models.corpse_model rates those)
@@ -17732,7 +17748,56 @@ class Assumptions:
         self.mods = mods
         build.bypass_installed = conditions_mod.bypass_installed(mods)  # (MECHC83: what PoB holds, for _bypass_skills)
         build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
+        self.regrant()  # (MECHB96: a granted main's rate read under the mods just installed, not the last pass's)
         return True
+
+    # (MECHB96; MECHC86's POE2T0885, the manager's MECHB96 item 1) apply() is ONE pass: every model reads PoB's numbers
+    # under the mods the LAST pass installed. For a triggered granted main (granted_main: Choir of the Storm's bolt, a
+    # Brutus' Molten Shower, Tempest Caller's storm) that lag sits on the headline itself: its rate is its feeders' uses
+    # x their crit / hit share, and the feeders' Speed and crit move with this pass's own mods (the Light Stun time lost,
+    # Onslaught, charges ...). On NINJA1 67daeb5342 (Choir's bolt fed by Power Siphon pressed in the free time; probe
+    # POE2T10964) the rate read 2.355 at rest after gate4's scoring, 2.483 / 2.489 / 2.4895 over three more passes with
+    # nothing changed, and a weigh row's "back on" pass read 2.372 (the Sunburst charm OFF pass's -19.47% Speed still
+    # installed): -4.5% on the main, which fed SEARCH55's 1.045 charm factor. So after a pass installs new mods, the
+    # granted main is read again under them and its mods replaced (same shape only; else the pass's reading stays), at
+    # most REGRANT_ROUNDS times: the bolt's own rate doesn't move its feeders, so one re-read settles it.
+    REGRANT_ROUNDS = 2
+
+    def regrant(self) -> None:
+        """(MECHB96, above) re-read this pass's granted main under the mods just installed; reinstall if it moved."""
+        held = getattr(self, "granted_pass", None)
+        if not held:
+            return
+        name, (old_mods, old_notes) = held
+        build = self.build
+        for _ in range(self.REGRANT_ROUNDS):
+            got = self.granted_main(name)
+            if got is None or len(got[0]) != len(old_mods) or len(got[1]) != len(old_notes):
+                return
+            new_mods, new_notes = got
+            if all(_same_mod(a, b) for a, b in zip(old_mods, new_mods)):
+                return
+            used: set[int] = set()
+            at = []
+            for old in old_mods:
+                index = next((i for i, m in enumerate(self.mods) if i not in used and m == old), None)
+                if index is None:  # (a later model copied or changed it: keep the pass's reading)
+                    return
+                used.add(index)
+                at.append(index)
+            mods = list(self.mods)
+            for index, mod in zip(at, new_mods):
+                mods[index] = mod
+            active = list(self.active)
+            for old, note in zip(old_notes, new_notes):
+                index = next((i for i, n in enumerate(active) if n is old), None)
+                if index is not None:
+                    active[index] = note
+            self.mods, self.active = mods, active
+            build.bypass_installed = conditions_mod.bypass_installed(mods)
+            build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
+            self.granted_pass = (name, got)
+            old_mods, old_notes = new_mods, new_notes
 
     def reinstall(self) -> None:
         """After a build was (re)loaded, which drops engine-side assumptions (and may not keep a
