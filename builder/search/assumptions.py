@@ -7315,8 +7315,13 @@ class Assumptions:
                 f"{breaks_how}; {boss_how}", forbidden, fl_limit, fl_seconds)
             hand_mods, hand_notes = hand_mods + fl_mods, hand_notes + fl_notes
             hit_cut(build, fl_mods, main.name)  # (GEM33: its explosions a second)
+        # (MECHB96) side Grim Pillars copies in Full DPS: their eruptions, each group's own reading
+        gps_mods, gps_notes = self.side_grim_pillars(group, stats, forbidden)
+        hand_mods, hand_notes = hand_mods + gps_mods, hand_notes + gps_notes
         if main is not None and group and main.name == models.GRIM_PILLARS:  # (MECHB89, GEM58: spears on the boss)
             gp_mods, gp_notes = self.grim_pillars(group, main, stats, forbidden)
+            if gps_mods:  # (MECHB96: a name-wide mod reaches every copy: the main's own group only)
+                gp_mods = models.in_group(gp_mods, group["index"], {models.GRIM_PILLARS})
             hand_mods, hand_notes = hand_mods + gp_mods, hand_notes + gp_notes
             hit_cut(build, gp_mods, main.name)  # (its eruptions / explosions a second)
         if main is not None and group and main.name == models.MAGNETIC_SALVO:  # (GEM20: explosions need lingering arrows)
@@ -14768,6 +14773,51 @@ class Assumptions:
                                          bosses.hit_radius(stats)[0], number(stats.get("AreaOfEffectMod")) or 1.0,
                                          breaks, breaks_how, limit or 20.0, seconds or 10.0, made, forbidden, at_boss,
                                          shatter, shatter_radius, bool(got.get("byTotem")))
+
+    def side_grim_pillars(self, main_group: dict | None, stats: dict, forbidden: set[str]
+                          ) -> tuple[list[dict], list[dict]]:
+        """(MECHB96, models.side_grim_pillars_model) every enabled Grim Pillars copy in a Full DPS group other than the
+        main group: the set PoB scores it on (activeSkills statSet), its spears a cast (levelStats), its Pillars set's
+        radii (setRates' AreaOfEffectRadius / Secondary, tenths of a metre), where it stands (a totem / trap / mine /
+        minion copy or a nova-at-target support: at the boss; else round you), your distance and the boss's radius."""
+        from builder.search import bosses
+        from builder.search.context import skill_types_of
+        build = self.build
+        own_index = (main_group or {}).get("index")
+        side_groups = {g["index"]: g for g in build.groups() if g.get("fullDPS") and g.get("enabled", True)
+                       and g["index"] != own_index and any(x.get("name") == models.GRIM_PILLARS
+                                                           for x in g.get("skills") or [])}
+        if not side_groups:
+            return [], []
+        gp_rows = [x for x in build.call("activeSkills", levelStats=[models.GRIM_PILLARS],
+                                         supportStats=list(conditions_mod.NOVA_TARGET_STATS))["skills"]
+                   if x["name"] == models.GRIM_PILLARS and not x.get("disabled") and x.get("group") in side_groups]
+        gp_types = set(skill_types_of(build.ctx, models.GRIM_PILLARS))
+        copies, seen = [], set()
+        for gp_row in gp_rows:
+            gp_index = gp_row["group"]
+            if gp_index in seen:  # (two copies in one group share its group scope: read once)
+                continue
+            seen.add(gp_index)
+            gp_at = next((n for n, x in enumerate(side_groups[gp_index].get("skills") or [], 1)
+                          if x.get("name") == models.GRIM_PILLARS), None)
+            gp_sets = build.call("setRates", index=gp_index, active=gp_at)["sets"] if gp_at else []
+            pillars = next((x for x in gp_sets if x.get("label") == "Pillars"), {})
+            gp_support = gp_row.get("supportStats") or {}
+            why = ("a Spell Totem's" if gp_row.get("byTotem") else
+                   "a trap / mine / minion use" if gp_types & conditions_mod.NOVA_ELSEWHERE_TYPES else
+                   "a support casts it at the target" if any(number(gp_support.get(s))
+                                                             for s in conditions_mod.NOVA_TARGET_STATS) else "")
+            copies.append({"group": gp_index, "scored": gp_row.get("statSet"),
+                           "made": number((gp_row.get("levelStats") or {}).get(
+                               "grim_pillars_number_of_pillars_to_create")) or models.GRIM_PILLARS_MADE,
+                           "field": number(pillars.get("AreaOfEffectRadius")) / 10,
+                           "erupt": number(pillars.get("AreaOfEffectRadiusSecondary")) / 10,
+                           "at_boss": bool(why), "where": why})
+        config = build.call("getConfig") or {}
+        config = config.get("input", config) if isinstance(config, dict) else {}
+        return models.side_grim_pillars_model(copies, number(config.get("enemyDistance")) / 10 or None,
+                                              bosses.hit_radius(stats)[0], forbidden)
 
     def freeze_shatter(self, main_index: int, main_skill: str) -> tuple[float, float | None]:
         """(MECHB91, AUDIT52 A52-4) (the build's Freeze consumer uses a second, as locus_breaks counts them; the smallest

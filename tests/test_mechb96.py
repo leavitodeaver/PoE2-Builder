@@ -1,6 +1,41 @@
-"""MECHB96: a granted main's trigger rate read under the mods its pass installs (Assumptions.regrant; MECHC86's POE2T0885
-drift on 67daeb5342)."""
-from builder.search import assumptions
+"""MECHB96: a side Grim Pillars' eruptions (RESEARCH84 R84-4 on a Full DPS copy), and a granted main's trigger rate
+read under the mods its pass installs (Assumptions.regrant; MECHC86's POE2T0885 drift on 67daeb5342)."""
+import pytest
+
+from builder.search import assumptions, models
+
+
+def test_a_side_pillars_copy_takes_the_mains_eruption_reading_on_its_own_group():
+    copies = [{"group": 4, "scored": "Pillars", "made": 8, "field": 4.0, "erupt": 1.2, "at_boss": False, "where": ""}]
+    mods, notes = models.side_grim_pillars_model(copies, 2.0, 1.0)
+    want = 8 * models.pillar_eruption_share(4.0, 1.2, 1.0, 2.0)
+    assert float(notes[0]["value"][1:]) == pytest.approx(want, abs=1e-3)
+    assert len(mods) == 1 and mods[0]["group"] == 4 and mods[0]["skill"] == models.GRIM_PILLARS
+    assert mods[0]["value"] == pytest.approx(100 * (want - 1), abs=0.01)
+    basis = notes[0]["basis"]
+    assert "R84-4" in basis and "one hit a cast when any reaches it" in basis and "all 8 spears" in basis
+
+
+def test_each_side_copy_reads_its_own_numbers_and_an_explosion_copy_is_a_labelled_gap():
+    copies = [
+        {"group": 4, "scored": "Pillars", "made": 8, "field": 4.0, "erupt": 1.2, "at_boss": False, "where": ""},
+        {"group": 5, "scored": "Pillars", "made": 10, "field": 5.0, "erupt": 1.5, "at_boss": False, "where": ""},
+        {"group": 6, "scored": "Pillars", "made": 8, "field": 4.0, "erupt": 1.2, "at_boss": True,
+         "where": "a support casts it at the target"},
+        {"group": 7, "scored": "Explosion", "made": 8, "field": 4.0, "erupt": 1.2, "at_boss": False, "where": ""}]
+    mods, notes = models.side_grim_pillars_model(copies, 3.0, 1.0)
+    by_group = {m["group"]: m["value"] for m in mods}
+    assert set(by_group) == {4, 5, 6}  # (the Explosion copy: no mod)
+    assert by_group[5] == pytest.approx(100 * (10 * models.pillar_eruption_share(5.0, 1.5, 1.0, 3.0) - 1), abs=0.01)
+    assert by_group[6] == pytest.approx(100 * (8 * models.pillar_eruption_share(4.0, 1.2, 1.0, 0.0) - 1), abs=0.01)
+    gap = next(n for n in notes if "group 7" in n["label"])
+    assert "not modelled" in gap["value"] and "GAP" in gap["basis"]
+    # no distance read: the minion standoff stand-in, said
+    _, far = models.side_grim_pillars_model(copies[:1], None, 1.0)
+    assert "MINION_STANDOFF" in far[0]["basis"]
+    # switched off by its ledger entry or the main's
+    assert models.side_grim_pillars_model(copies, 3.0, 1.0, {models.GRIM_PILLARS_ENTRY}) == ([], [])
+    assert models.side_grim_pillars_model(copies, 3.0, 1.0, {models.GRIM_PILLARS_SIDE_ENTRY}) == ([], [])
 
 
 def test_same_mod_compares_numbers_within_a_tolerance():

@@ -38347,3 +38347,75 @@ def grim_pillars_model(main: Skill | None, scored: str | None, sets: list[dict],
                          "LOW-MEDIUM)",
         "play": (f"Cast {GRIM_PILLARS} close to the boss so the spears stand within reach of their explosion; the "
                  "boss's own slams at you break them, and a Freeze consumer or crystal-breaking skill breaks the rest.")}]
+
+
+# A SIDE Grim Pillars in Full DPS (MECHB96; MECHB95's 17ef537f GAP, the manager's MECHB96 item 2, an UNDERCOUNT): a copy
+# outside the main group (a meta gem's: Spellslinger, Cast on Critical, Cast on Elemental Ailment; or one cast by hand)
+# that PoB counts in Full DPS is scored, like the main, at one Pillars hit a cast; the game's eruptions are the main's
+# (RESEARCH84 R84-4, rule MEDIUM: each spear's 1.2 m eruption its own area hit, no once-per-target stat on the skill),
+# so each copy takes the main's Pillars reading with ITS OWN numbers: its spears a cast (its levelStats'
+# grim_pillars_number_of_pillars_to_create), its field and eruption radii (that copy's Pillars set's AreaOfEffectRadius /
+# Secondary from PoB, base 40 / 12: its own area lines), where its field stands (round you at your distance; at the boss
+# for a totem / trap / mine / minion copy or one a nova-at-target support casts there: Astral Projection), the boss's
+# hit radius. A copy scored on its Explosion set (spears broken by the boss / the build) is NOT modelled here: PoB's one
+# Explosion a cast stays (a labelled GAP). The main copy's own mods are scoped to its group whenever a side copy is
+# modelled (a name-wide mod reaches every copy: bridge installGroupAssumptions).
+GRIM_PILLARS_SIDE_ENTRY = "model-mechb96-grim-pillars-side"
+
+
+def pillar_eruption_reading(made: float, field: float, erupt: float, radius: float, centre: float
+                            ) -> tuple[float, float, float]:
+    """(every eruption that reaches the boss a cast, at most one a cast (the reading before R84-4), every eruption
+    standing at the boss) for `made` spears over a `field` m disc `centre` m from a boss of hit radius `radius`."""
+    each = pillar_eruption_share(field, erupt, radius, centre)
+    return made * each, 1 - (1 - each) ** made, made * pillar_eruption_share(field, erupt, radius, 0.0)
+
+
+def side_grim_pillars_model(copies: list[dict], player: float | None, radius: float,
+                            forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MECHB96, above) `copies` [{group, scored (the set PoB scores), made, field / erupt (m, PoB's radii), at_boss,
+    where (why it stands there)}] of the side Grim Pillars counted in Full DPS -> (group-scoped DPS MORE mods, notes).
+    `player` your distance from the boss (m; None: MINION_STANDOFF, LOW); `radius` the boss's hit radius."""
+    if GRIM_PILLARS_ENTRY in forbidden or GRIM_PILLARS_SIDE_ENTRY in forbidden:
+        return [], []
+    if player is not None and number(player) > 0:
+        apart, apart_how = number(player), f"you {number(player):g} m from the boss"
+    else:
+        apart, apart_how = MINION_STANDOFF / 10, f"you {MINION_STANDOFF / 10:g} m from the boss (MINION_STANDOFF, LOW)"
+    mods, notes = [], []
+    for c in copies:
+        group = c.get("group")
+        label = f"{GRIM_PILLARS} (group {group}, in Full DPS): the spears' eruptions that reach the boss*"
+        if c.get("scored") != "Pillars":
+            notes.append({"label": label, "value": "x1.000 (not modelled)", "confidence": "LOW",
+                          "entry": GRIM_PILLARS_SIDE_ENTRY,
+                          "basis": (f"this copy is scored on its {c.get('scored') or 'unknown'} set: PoB's one hit a cast "
+                                    "kept (a GAP: a side copy's explosions need its spears' breaks, the main's Explosion "
+                                    "reading; not modelled for a side copy)"),
+                          "play": ""})
+            continue
+        made = number(c.get("made")) or GRIM_PILLARS_MADE
+        field = number(c.get("field")) or GRIM_PILLARS_FIELD
+        erupt = number(c.get("erupt")) or GRIM_PILLARS_ERUPT
+        at_boss = bool(c.get("at_boss"))
+        centre = 0.0 if at_boss else apart
+        every_one, on, at = pillar_eruption_reading(made, field, erupt, radius, centre)
+        factor = max(every_one, AILMENT_FLOOR)
+        where = f"at the boss ({c.get('where')})" if at_boss else f"round you ({apart_how})"
+        if abs(factor - 1) > 1e-9:
+            mods += in_group([raw_mod("DPS", "MORE", 100 * (factor - 1), GRIM_PILLARS)],
+                             group, {GRIM_PILLARS})
+        notes.append({
+            "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": GRIM_PILLARS_SIDE_ENTRY,
+            "basis": (f"PoB scores this copy one Pillars hit a cast. The game makes {made:g} spears a cast over its "
+                      f"{field:.1f} m field {where}, none inside the boss's {radius:g} m body; each spear's {erupt:.1f} m "
+                      f"eruption is its own area hit (RESEARCH84 R84-4, MEDIUM: no once-per-target stat on the skill), "
+                      f"so the {every_one:.2f} of them a cast within {erupt:.1f} m + {radius:g} m of the boss each hit it "
+                      f"(placement uniform, LOW-MEDIUM; the main's reading, models.pillar_eruption_share). Its radii are "
+                      f"PoB's for this copy (its own area lines). Rows: one hit a cast when any reaches it {on:.2f}; "
+                      f"standing at the boss {at:.2f}; all {made:g} spears (the upper bound). Not read: Spell Cascade's "
+                      f"extra fields on a side copy (the main's are spell_cascade_model's), this copy's extra eruption "
+                      f"hits for the side-hit readers (crits, ailments)"),
+            "play": (f"Fight close to the boss so this {GRIM_PILLARS} copy's spears land within reach: x{at:.2f} at the "
+                     f"boss, x{every_one:.2f} at your distance" if not at_boss else "")})
+    return mods, notes
