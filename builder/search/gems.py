@@ -416,6 +416,22 @@ def pressed_item_skills(build) -> set[str]:
 # before arm
 NEVER_SETS = True
 
+
+def minion_rank_stats(build) -> dict:
+    """(SEARCH56) The stats meta_round ranks the Energy metas on, with the minion inputs Assumptions.models gives the
+    scorer: (MECHB12, A25-2) Minion Pact's Kills read the minions' Life (build.minion_lives; without it minion_deaths took
+    none, an UNDERCOUNT; SEARCH9); (SEARCH51; MECHB82's 20749e8f) their regeneration between casts (without it the old
+    Minion Pact count, an OVERCOUNT); Life-flask guard (minion_deathless); and (SEARCH56; MECHB94's find) the boss's
+    hits killing Reviving minions (build.minion_boss_kills, MECH-B's 83187bee / MECHB87: the scorer reads them, this
+    ranking didn't, an UNDERCOUNT of the deaths Cast on Minion Death ranks on)."""
+    from builder.search import models
+
+    return {**build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
+            "_minion_regens": getattr(build, "minion_regens", {}),
+            models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
+            models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)}
+
+
 class Gems:
     def __init__(self, build: Build) -> None:
         self.build = build
@@ -2082,14 +2098,8 @@ class Gems:
         main = next((s for s in skills if main_group and s.group == main_group["index"] and not s.triggered), None)
         if main is None:
             return False
-        # (MECHB12, A25-2: Minion Pact's Kills read the minions' Life, Assumptions.models' build.minion_lives; without
-        # it minion_deaths took none, an UNDERCOUNT in this round; SEARCH9)
-        # (SEARCH51; MECHB82's 20749e8f via the manager 30 Nov 15:03: the minions' regeneration between casts, as
-        # Assumptions.models gives the kill count: without it this ranking kept the old Minion Pact count, an OVERCOUNT
-        # of kills for a minion that regenerates)
-        stats = {**build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
-                 "_minion_regens": getattr(build, "minion_regens", {}),
-                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None)}
+        # (the minion inputs as the scorer reads them: minion_rank_stats)
+        stats = minion_rank_stats(build)
         stats["_minion_deaths"] = models.minion_deaths(skills, main, stats)  # (Cast on Minion Death)
         # (SEARCH18; MECH67's note: this ranking read a flat 20 Power, an UNDERCOUNT for a build with Power lines) the
         # boss's Power and the roll distance from the build's own lines, as Assumptions.models gives the Energy models
