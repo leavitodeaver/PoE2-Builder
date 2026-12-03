@@ -266,3 +266,32 @@ def relevance(candidates: dict[str, dict], reads: dict[str, str], full: dict[str
         if got:
             out.append(Relevance(name, sum(w for w, _ in got.values()), got))
     return sorted(out, key=lambda r: (-r.score, r.name))
+
+
+def model_order(relevant: list[Relevance], own: dict[str, float], core: set[str], limit: int) -> list[Relevance]:
+    """(SYNERGY1, probe POE2T11108) Which relevant candidates our models read, in order: the slots shared ROUND-ROBIN over
+    the open states, so no state goes unread because other candidates build two states each (on the stripped
+    Boneshatter build, Ball Lightning's generic Heavy Stun + explicit Shock outweighed Leap Slam's explicit Heavy Stun, and
+    the six slots went to Shock / Exposure builders). States the main group's own gems read (`core`) take their turn
+    first, then those read only from the build's lines; within a state, EXPLICIT builders first, then the bigger own
+    what-if Full DPS (`own`: a bigger hit fills a bar faster), then by name. A candidate is read once."""
+    per_state: dict[str, list[Relevance]] = {}
+    for rel in relevant:
+        for state in rel.states:
+            per_state.setdefault(state, []).append(rel)
+    for state, rels in per_state.items():
+        rels.sort(key=lambda r: (-r.states[state][0], -own.get(r.name, 0.0), r.name))
+    states = sorted(per_state, key=lambda s: (s not in core, STATE_NAMES.index(s) if s in STATE_NAMES else 99))
+    out: list[Relevance] = []
+    seen: set[str] = set()
+    depth = 0
+    while len(out) < limit and any(depth < len(per_state[s]) for s in states):
+        for state in states:
+            rels = per_state[state]
+            while depth < len(rels) and rels[depth].name in seen:
+                rels.pop(depth)
+            if depth < len(rels) and len(out) < limit:
+                out.append(rels[depth])
+                seen.add(rels[depth].name)
+        depth += 1
+    return out

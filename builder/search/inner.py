@@ -2187,8 +2187,9 @@ class Search:
         for stun, boneshatter uses the primed stun") Side skills ranked by what they add to the WHOLE build through our
         models, not by their own damage: (1) the states the main skill's group reads or consumes and the build doesn't
         already hold all fight (complements.main_reads / filled: game data and the build's own lines); (2) the pool's
-        skills that build one of them (complements.relevance: their stat ids / skill types), ordered by relevance, then by
-        PoB's own what-if Full DPS (a bigger hit builds more of a buildup); (3) the first COMPLEMENT_RANK of them each
+        skills that build one of them (complements.relevance: their stat ids / skill types), COMPLEMENT_RANK of them picked
+        round-robin over the states (complements.model_order: the main group's own states first; within a state explicit
+        builders, then PoB's own what-if Full DPS: a bigger hit builds more of a buildup); (3) each of them
         added as a pressed Full DPS group from ONE snapshot and the whole build settled with it pressed COMPLEMENT_RANK_RATE
         times a second (a cooldown skill on its cooldown, a duration skill from its floor: models.press_use_rate), its
         score read; ranked by that score, highest first. `skip`: names the caller trials anyway. Rows in
@@ -2209,12 +2210,13 @@ class Search:
         if not relevant:
             return []
         own = self._own_full_dps([r.name for r in relevant])
-        relevant.sort(key=lambda r: (-r.score, -own.get(r.name, 0.0), r.name))
+        core = set(complements.main_reads(main_gems))  # (the states the main group's own gems read, not its lines)
+        relevant = complements.model_order(relevant, own, core, COMPLEMENT_RANK)
         before = build.score
         snap = build.snapshot()
         read: list[tuple[float, str]] = []
         self.complement_states = {}
-        for rel in relevant[:COMPLEMENT_RANK]:
+        for rel in relevant:
             if clock.now() > deadline:
                 break
             level = self.gems.usable_level(rel.name)

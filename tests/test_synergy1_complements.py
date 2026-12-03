@@ -194,3 +194,19 @@ def test_a_complement_comes_with_the_supports_that_build_its_state(gems):
     assert all(kw["label"] == inner.COMPLEMENT_LABEL and kw["fullDPS"] for kw in calls)
     bare = inner.Search._complement_group(fake, "Leap Slam", 20, {})
     assert [g["name"] for g in bare["gems"]] == ["Leap Slam"]
+
+
+def test_the_model_slots_go_round_the_states_core_first():
+    """(POE2T11108) A two-state generic builder doesn't push a core state's explicit builder out of the model's slots."""
+    R = complements.Relevance
+    E, G = complements.EXPLICIT, complements.GENERIC
+    rels = [R("Ball Lightning", 3, {"Heavy Stun": (G, ""), "Shock": (E, "")}),
+            R("Arc", 3, {"Heavy Stun": (G, ""), "Shock": (E, "")}),
+            R("Oil Grenade", 3, {"Heavy Stun": (G, ""), "Exposure": (E, "")}),
+            R("Leap Slam", 2, {"Heavy Stun": (E, "")}),
+            R("Furious Slam", 2, {"Heavy Stun": (E, "")})]
+    own = {"Ball Lightning": 9.0, "Arc": 8.0, "Oil Grenade": 7.0, "Leap Slam": 5.0, "Furious Slam": 6.0}
+    order = [r.name for r in complements.model_order(rels, own, {"Heavy Stun"}, 4)]
+    assert order[0] == "Furious Slam" and "Leap Slam" in order  # (the core state first, explicit builders first)
+    assert order == ["Furious Slam", "Ball Lightning", "Oil Grenade", "Leap Slam"]
+    assert len({*order}) == len(order)
