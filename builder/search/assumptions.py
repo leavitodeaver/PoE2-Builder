@@ -16652,6 +16652,11 @@ class Assumptions:
         build = self.build
         changed, notes, natural, seen = False, [], None, False
         beasts: list[tuple] = []  # (BEAST1) (group index, active, beast id, skill name, the species key)
+        # (BEAST6, RESEARCH84 R84-7, HIGH: "You can still have multiple copies of ... Tamed Beasts, but only one of each
+        # kind of monster", patch 0.3.0) each Tamed Companion group's species, so no two groups hold the same one
+        species = {g["index"]: s.get("minion") for g in build.groups() if g.get("enabled") is not False
+                   for s in g.get("skills") or [] if s.get("id") in models.BEAST_GEM_IDS
+                   and g.get("label") != models.SOUL_CRYSTAL_LABEL}
         for group in build.groups():
             if group.get("enabled") is False:
                 continue
@@ -16671,6 +16676,11 @@ class Assumptions:
             key = (kind, bool(natural), tuple(sorted((g.get("name"), g.get("level")) for g in group.get("gems") or []
                                                      if g.get("support") and g.get("enabled", True))))
             mine = self.monster_choices.get(group["index"])
+            taken = ({m for i, m in species.items() if i != group["index"] and m} if kind == "beastList" and not soul
+                     else set())  # (BEAST6: the other Tamed Companion groups' species)
+            default = chosen  # (its Spirit is reserved now: the room below reads it back)
+            if chosen and chosen in taken and chosen not in self.monster_picked:  # (a new group's default species,
+                chosen = None  # another group's already, illegal in the game (R84-7): chosen afresh below)
             if chosen and chosen not in self.monster_picked and not soul:  # (the build's own monster: kept, labelled)
                 if kind == "beastList":  # (BEAST1: its species kept, its mods chosen: none named in the request)
                     beasts.append((group["index"], active, chosen, skill.get("name") or "", key))
@@ -16679,7 +16689,7 @@ class Assumptions:
                               "confidence": confidence, "entry": models.MONSTER_ENTRY,
                               "basis": f"{label}. " + models.MONSTER_AI_NOTE})
                 continue
-            if mine is not None and mine[0] == key and chosen == mine[1]:
+            if mine is not None and mine[0] == key and chosen == mine[1] and chosen not in taken:
                 notes.append(mine[3])
                 if kind == "beastList":
                     beasts.append((group["index"], active, chosen, skill.get("name") or "", key))
@@ -16694,11 +16704,12 @@ class Assumptions:
                 self.monster_short[(pool, bool(natural))] = short
             if not short:
                 continue
-            rates = build.call("monsterRates", index=group["index"], active=active, ids=short + (
-                [chosen] if chosen and chosen not in short else []), skills=True)["rates"]
+            rates = build.call("monsterRates", index=group["index"], active=active, ids=[m for m in short if m not in taken]
+                               + ([default] if default and default not in short else []), skills=True)["rates"]
             spirit = build.call("stats", fields=["Spirit", "SpiritUnreserved"])
             total, free = number(spirit.get("Spirit")), number(spirit.get("SpiritUnreserved"))
-            own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == chosen), 0.0)
+            own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == default), 0.0)
+            rates = [r for r in rates if r.get("id") not in taken]  # (BEAST6: never another group's species)
             room = float("inf") if soul else free + own  # (BEAST4: a Soul Crystal reserves no Spirit, 0.5.3)
             best = models.monster_best(rates, total, room, kind)
             if best is None:
@@ -16708,6 +16719,8 @@ class Assumptions:
                 build.call("setMonster", index=group["index"], active=active, id=mid, skill=index)
                 changed = True
             self.monster_picked.add(mid)
+            if kind == "beastList" and not soul:
+                species[group["index"]] = mid  # (BEAST6: later groups see it taken)
             self.monster_choices[group["index"]] = (key, mid, index, note)
             notes.append(note)
             if kind == "beastList":  # (BEAST1: and the next two species, whose mods may lift them past it)

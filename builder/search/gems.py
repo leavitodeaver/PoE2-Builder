@@ -1765,7 +1765,7 @@ class Gems:
         # No Spirit at all (Embrace the Darkness: "You have no Spirit"): nothing new can fit
         if len(player_groups) < gem_group_limit(self.build) and build.stats.get("Spirit"):
             names = [n for n in self.ctx.persistent_candidates
-                     if n not in present and self.affordable(n, 0.0, left) and self.usable(n)]
+                     if (n not in present or self.another_beast(n)) and self.affordable(n, 0.0, left) and self.usable(n)]
             # (BEAST5: a Companion past the build's limit can't be summoned; the room is read only when a Companion-
             # creating gem is on offer: a round with none never reaches the companion code, AUDIT53 A53-22)
             if any(self.creates_companion(n) for n in names) and not self.companion_room():
@@ -2110,6 +2110,16 @@ class Gems:
         types = ((getattr(self.ctx, "gems", None) or {}).get(name) or {}).get("skillTypes") or []
         return ("Companion" in types or "CreatesCompanion" in types) and name not in models.COMPANION_FREE
 
+    def another_beast(self, name: str) -> bool:
+        """(BEAST6; RESEARCH84 R84-7, HIGH: patch 0.3.0 "You can still have multiple copies of Spectres or Tamed Beasts,
+        but only one of each kind of monster"; the Tamed Companion gem has no "only one" flag) With POE2_SEARCH_COMPANIONS
+        on, a build that already holds a Tamed Companion gem may take another where its Companion limit has room (two with
+        Trusted Kinship / Yriel's Fostering, any with Sylvan's Effigy: models.companion_limit); the new group's species is
+        one no other group holds (Assumptions.choose_monsters). Its own Spirit, as any gem."""
+        from builder.search import models
+
+        return name == models.SOUL_CRYSTAL_GEM and models.companions_on() and self.companion_room()
+
     def companion_room(self, without: int | None = None) -> bool:
         """(BEAST5; MECHB33's limit, models.companion_limit) True if the build can summon one more Companion: its enabled
         Companion groups (not counting group `without`, the one a swap would take out) are fewer than its limit (one,
@@ -2135,7 +2145,8 @@ class Gems:
         from builder.search import models
 
         name, offers = models.SOUL_CRYSTAL_GEM, []
-        if (name in self.ctx.persistent_candidates and name not in present and self.affordable(name, 0.0, left)
+        if (name in self.ctx.persistent_candidates and (name not in present or self.another_beast(name))
+                and self.affordable(name, 0.0, left)
                 and self.usable(name) and self.usable_level(name)):
             offers.append((name, PERSISTENT_LABEL))
         groups = self.build.groups()

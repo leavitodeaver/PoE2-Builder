@@ -839,3 +839,37 @@ def test_each_tamed_companion_group_dies_at_its_own_minions_life():
     a.build.species = "Crag Leaper"
     a.minion_rows(found)
     assert a.build.asked == asked + 1  # (a species change in group 3 reads the rows again)
+
+
+def test_a_second_tame_beast_gem_only_with_the_switch_on_and_companion_room():
+    """BEAST6 (RESEARCH84 R84-7: several Tamed Beasts of different species, up to the Companion limit): another Tamed
+    Companion gem is offered only with POE2_SEARCH_COMPANIONS on and room under the limit (Trusted Kinship: 2)."""
+    import os
+    from builder.search import gems
+
+    held = [{"group": 5, "companion": True, "name": "Companion: Q"}]
+    texts = {"lines": []}
+
+    class FakeBuild:
+        def groups(self):
+            return [{"index": 5, "enabled": True}]
+
+        def call(self, name, **k):
+            return {"activeSkills": {"skills": held}, "sourceLines": texts}[name]
+
+    g = gems.Gems.__new__(gems.Gems)
+    g.build = FakeBuild()
+    old = os.environ.get("POE2_SEARCH_COMPANIONS")
+    try:
+        os.environ["POE2_SEARCH_COMPANIONS"] = "0"
+        assert not g.another_beast("Tamed Companion")
+        os.environ["POE2_SEARCH_COMPANIONS"] = "1"
+        assert not g.another_beast("Tamed Companion")  # (limit 1, one held)
+        assert not g.another_beast("Summon Spectre")
+        texts["lines"] = [{"text": "You can have two Companions of different types"}]
+        assert g.another_beast("Tamed Companion")
+    finally:
+        if old is None:
+            os.environ.pop("POE2_SEARCH_COMPANIONS", None)
+        else:
+            os.environ["POE2_SEARCH_COMPANIONS"] = old
