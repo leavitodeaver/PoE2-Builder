@@ -6028,7 +6028,7 @@ EVIDENCE_FIELDS.extend(f for f in ("MovementSpeedMod",) if f not in EVIDENCE_FIE
 EVIDENCE_FIELDS.extend(f for f in ("PhysicalHitAverage",) if f not in EVIDENCE_FIELDS)  # (MECH116: no_physical_bleed)
 EVIDENCE_FIELDS.extend(f for f in ("AreaOfEffectMod",) if f not in EVIDENCE_FIELDS)  # (MECH117: shocked_ground_radius)
 EVIDENCE_FIELDS.extend(f for f in ("PoisonDPS",) if f not in EVIDENCE_FIELDS)  # (MECH89: Corrosion's Poison Armour Break)
-EVIDENCE_FIELDS.extend(f for f in ("HitSpeed",) if f not in EVIDENCE_FIELDS)  # (MECH127: timed_hits_per_use)
+EVIDENCE_FIELDS.extend(f for f in ("HitSpeed", "HitTime", "Duration") if f not in EVIDENCE_FIELDS)  # (MECH127 / MECH131: timed_hits_per_use)
 EVIDENCE_FIELDS.extend(f for f in ("DualWieldDoubleHits",) if f not in EVIDENCE_FIELDS)  # (MECH120: dual_wield_hits_per_use)
 # (MECH122, an UNDERCOUNT: Charged Mark's ground at a Bloodhound's Mark's Activations, charged_mark -> models.
 # mark_activations -> bloodhound_fill, read no Blood Loss for ANY main skill: these fields weren't fetched here)
@@ -6089,7 +6089,20 @@ def timed_hits_per_use(main_skill: str, stats: dict, per_use: float | None) -> f
     speed, hits = number(stats.get("Speed")), number(stats.get("HitSpeed"))
     if main_skill not in TIMED_HIT_MAINS or speed <= 0 or hits <= 0:
         return per_use
-    return (1.0 if per_use is None else number(per_use)) * hits / speed
+    return (1.0 if per_use is None else number(per_use)) * hits / speed * timed_main_up(stats)
+
+
+# (MECH131; AUDIT54 A54-9 via MECHB97 and the manager 3 Dec ~10:00, a latent OVERCOUNT) PoB's HitSpeed is ONE storm's hits
+# on the boss all fight; a main cast less than once per its Duration (a cooldown: Icestorm under Hourglass) has one up
+# only min(1, Speed x Duration) of the fight, so its hits a use are HitSpeed x Duration, not HitSpeed / Speed. The same
+# reading as MECH-B's damage side (6ba254b2's hit_timer_up, on mech2: switch to it once it is on main): applied only
+# where PoB scored the skill on its hit timer (HitTime x Speed away from 1) and a Duration is read; else 1.
+def timed_main_up(stats: dict) -> float:
+    """(MECH131, above) the share of the fight a main hit-timer skill's storm is up: min(1, Speed x Duration), or 1."""
+    speed, time, duration = (number(stats.get(k)) for k in ("Speed", "HitTime", "Duration"))
+    if speed <= 0 or time <= 0 or duration <= 0 or abs(time * speed - 1.0) <= 0.02:
+        return 1.0
+    return min(1.0, speed * duration)
 
 
 # An Elemental Storm MAIN (MECH129; MECHB86's granted_main storm, an UNDERCOUNT): PoB scores the storm group with one storm
