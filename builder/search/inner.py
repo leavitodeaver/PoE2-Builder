@@ -1365,7 +1365,8 @@ class Search:
     # (BEAST5, on loan; AUDIT53 A53-22 (2) / A53-3: the tamed beasts' grounds / breaks and the Companion limit's dropped
     # groups are written by the assumptions AFTER the conditions settle, so a restore that left them would have the next
     # settle read the trial's beasts)
-    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped")
+    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped",
+                    "main_totem_place")  # (TIME5: main_totem_place)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback")
 
     def _scoring_state(self) -> dict:
@@ -1617,7 +1618,10 @@ class Search:
         longer in a side group. True if the charge changed."""
         objective = self.build.objective
         self.upkeep_rows = getattr(self, "upkeep_rows", None) or {}  # (a bare Search, e.g. a test's stand-in)
-        if not self.upkeep_rows and not getattr(objective, "upkeep_busy", 0.0):
+        # (TIME5) the main group's totems placed (Assumptions.main_totem_placing, a round behind; ledger on only): the
+        # player's time, beside the kept-up side skills', never a row to switch off (the main's damage is the totems')
+        place = number((getattr(self.build, "main_totem_place", None) or (0.0, ""))[0])
+        if not self.upkeep_rows and not getattr(objective, "upkeep_busy", 0.0) and place <= 0:
             return False
         present = {n["name"] for g in self.build.groups() if not g["main"] and g.get("enabled") is not False
                    for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")}
@@ -1626,7 +1630,7 @@ class Search:
         choices = press_choices(self.build)
         self.upkeep_rows = {k: v for k, v in self.upkeep_rows.items() if k in present and k not in choices}
         rates = {k: round(v["uses"], 9) for k, v in self.upkeep_rows.items()}
-        busy = round(min(sum(v["uses"] * v["seconds"] for v in self.upkeep_rows.values()), UPKEEP_MOST), 9)
+        busy = round(min(sum(v["uses"] * v["seconds"] for v in self.upkeep_rows.values()) + place, UPKEEP_MOST), 9)
         changed = busy != getattr(objective, "upkeep_busy", 0.0) or rates != (getattr(objective, "upkeep_rates", None) or {})
         objective.upkeep_busy, objective.upkeep_rates = busy, rates
         return changed
@@ -1665,6 +1669,8 @@ class Search:
                     self.upkeep_groups(info["row"], True)
                     self.upkeep_rows[name] = info
             self.upkeep_sync()
+        else:
+            self.upkeep_sync()  # (TIME5: the main's totem placing, with no kept-up side skill to charge)
         self._rescore()
         for info in self.upkeep_rows.values():
             info["with"] = build.objective.dps(build.stats)

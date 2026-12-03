@@ -555,3 +555,40 @@ def test_a_spell_a_totem_uses_keeps_its_whole_rate_but_not_under_cannons_ready()
     assert a.main_free(3, "Grim Pillars") == "" and a.main_free(3, "Spell Totem") == ""
     a.cannons_ready(["+1 to maximum number of Summoned Totems"], [])
     assert "used by a totem" in a.main_free(3, "Grim Pillars")
+
+
+def test_the_main_totems_placing_is_the_players_time(monkeypatch):
+    # (TIME5; the manager 3 Dec ~03:30) a totem main keeps its whole rate, so placing its totems is charged: at
+    # totem_deaths' placements a second x the summoning skill's own TotemPlacementTime, beside the kept-up casts
+    from types import SimpleNamespace
+    from builder.search import assumptions as a_mod
+    from builder.search.inner import Search
+
+    def deaths(build, found, main, stats, texts, out=None):
+        out.update(rows={"Spell Totem": {"totemPlacementTime": 0.5}}, each={"Spell Totem": 0.25})
+        return 0.25, ""
+    monkeypatch.setattr(a_mod, "totem_deaths", deaths)
+    monkeypatch.setattr(models, "PLAYER_TIME", True)
+    main = SimpleNamespace(name="Grim Pillars", group=3, totem_limit=0)
+    found = [SimpleNamespace(name="Spell Totem", group=3, totem_limit=2), main,
+             SimpleNamespace(name="Shockwave Totem", group=5, totem_limit=1)]  # (a side totem: upkeep's own rule)
+    group_rows = [{"name": "Grim Pillars", "totemPlacementTime": 0.2}]
+    pob = SimpleNamespace(call=lambda name, **kw: {"rates": group_rows})
+    place, how = a_mod.Assumptions.main_totem_placing(pob, found, main, {}, [])
+    assert abs(place - 0.125) < 1e-12 and "Spell Totem placed 0.250 times a second" in how
+    # (POE2T11037) PoB reads Spell Totem's placement time on the spells it uses, not on the summoning row
+    monkeypatch.setattr(a_mod, "totem_deaths", lambda build, f, m, st, t, out=None: out.update(
+        rows={"Spell Totem": {"speed": 5.0}}, each={"Spell Totem": 0.25}))
+    place, how = a_mod.Assumptions.main_totem_placing(pob, found, main, {}, [])
+    assert abs(place - 0.05) < 1e-12 and "the skills it uses" in how
+    group_rows.clear()  # (nothing reads one: one use of the summoning skill at its speed)
+    assert abs(a_mod.Assumptions.main_totem_placing(pob, found, main, {}, [])[0] - 0.05) < 1e-12
+    monkeypatch.setattr(models, "PLAYER_TIME", False)  # (the ledger off: as before)
+    assert a_mod.Assumptions.main_totem_placing(pob, found, main, {}, []) == (0.0, "")
+
+    build = SimpleNamespace(objective=SimpleNamespace(upkeep_busy=0.0, upkeep_rates={}), main_totem_place=(0.125, how),
+                            groups=lambda: [], ctx=None)
+    search = Search.__new__(Search)
+    search.build, search.upkeep_rows = build, {}
+    monkeypatch.setattr("builder.search.inner.press_choices", lambda b: {})
+    assert search.upkeep_sync() and build.objective.upkeep_busy == 0.125

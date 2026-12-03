@@ -6822,6 +6822,17 @@ class Assumptions:
             tawhoa_mods, tawhoa_notes, tawhoa_groups = models.tawhoa_model(
                 found, totem_out.get("rows", {}), totem_out.get("each", {}), deaths_how)
             hand_mods, hand_notes = hand_mods + tawhoa_mods, hand_notes + tawhoa_notes
+        # (TIME5; the manager 3 Dec ~03:30: a totem main keeps its whole rate, so placing ITS totems is the player's time;
+        # upkeep never charged a main-group totem, a small OVERCOUNT) Search.upkeep_sync adds this to upkeep_busy
+        build.main_totem_place = self.main_totem_placing(build, found, main, stats, texts)
+        if build.main_totem_place[0] > 0:
+            hand_notes = hand_notes + [{
+                "label": "Placing your totems: your time*", "value": f"{build.main_totem_place[0]:.1%}",
+                "basis": (f"{build.main_totem_place[1]}: the totems use the main skill on their own, so "
+                          "placing them is what takes your time, charged with the kept-up skills' casts "
+                          "(it leaves that much less for your pressed skills)"),
+                "play": "Re-place each totem as it expires; the time between is yours for your other skills.",
+                "confidence": "MEDIUM"}]
         verisium_groups: set[int] = set()
         rune = next((s for s in found if s.name == models.MANIFEST_RUNE and s.group is not None), None)
         if rune is not None:  # (MECHB42, R33-10: Verisium Manifestations' minions, alive by the Ward-paid summon rate)
@@ -8538,6 +8549,46 @@ class Assumptions:
         if summon.get("persistent") and not models.number(summon.get("duration")):
             return f"{row['name']}'s minions are persistent (they last until killed)"
         return ""
+
+    @staticmethod
+    def main_totem_placing(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,
+                           texts: list[str]) -> tuple[float, str]:
+        """(TIME5) (the player's seconds a second spent placing the MAIN group's totems, how). Each totem-summoning skill
+        in the main group (Spell Totem, Ancestral Warrior Totem, Shockwave Totem, ...: totem_limit > 0) is placed at
+        its own rate from totem_deaths (MECHB39: the totems kept up, its limit less one per other totem skill, or Spell
+        Totem's charge-limited count, each re-placed as its duration ends; the search's chosen press rate where higher;
+        the boss killing totems a LOW row at 0 there: no source gives a rate), each placement taking the skill's own
+        TotemPlacementTime (useRates: the base placement time with the build's placement and action speed). Read with
+        the ledger only (models.PLAYER_TIME; off: (0, "") as before). No duration or placement time read: 0, said."""
+        if not models.PLAYER_TIME or main is None:
+            return 0.0, ""
+        own = [s for s in found if s.totem_limit > 0 and s.group == main.group]
+        if not own:
+            return 0.0, ""
+        placing_out: dict = {}
+        totem_deaths(build, found, main, stats, texts, placing_out)
+        placing_total, placing_parts = 0.0, []
+        # (POE2T11037: PoB reads Spell Totem's TotemDuration on the summoning row but its TotemPlacementTime on the rows
+        # of the spells the totem uses: a6a5efecd0's Spell Totem none, Grim Pillars / Spark 0.213 s) the group's own
+        # useRates rows give it where the summoning row has none; else the summoning skill's own use, 1 / its speed
+        placing_group = build.call("useRates", indices=[main.group])["rates"]
+        placing_used = max((models.number(r.get("totemPlacementTime")) for r in placing_group), default=0.0)
+        for placing_name in dict.fromkeys(s.name for s in own):
+            placing_row = (placing_out.get("rows") or {}).get(placing_name) or {}
+            per = models.number((placing_out.get("each") or {}).get(placing_name))
+            seconds, whence = models.number(placing_row.get("totemPlacementTime")), "its placement time"
+            if seconds <= 0 and placing_used > 0:
+                seconds, whence = placing_used, "the placement time PoB reads on the skills it uses"
+            if seconds <= 0 and models.number(placing_row.get("speed")) > 0:
+                seconds, whence = 1.0 / models.number(placing_row["speed"]), "one use of it at its speed"
+            if per <= 0 or seconds <= 0:
+                placing_parts.append(f"{placing_name}: {'no totem duration' if per <= 0 else 'no placement time'} read: "
+                                     "not charged")
+                continue
+            placing_total += per * seconds
+            placing_parts.append(f"{placing_name} placed {per:.3f} times a second x {seconds:.2f} s ({whence}) = "
+                                 f"{per * seconds:.1%}")
+        return placing_total, "; ".join(placing_parts)
 
     def time_asks(self, main_name: str | None, main_index: int | None = None) -> "models.TimeAsks | None":
         """(TIME1, models.player_time_ledger) The player's time the main skill's installed time lines (self.mods: the
