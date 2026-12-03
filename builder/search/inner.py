@@ -302,9 +302,11 @@ SIDE_PRESS_SKIP = frozenset({"Meta", "Persistent", "Triggered", "Channel", "Tote
 COMPLEMENTS = os.environ.get("POE2_SEARCH_COMPLEMENTS", "0") == "1"
 COMPLEMENT_RANK = 6  # relevant candidates read through our models, one settle each (a search-effort setting, LOW)
 COMPLEMENT_TRIALS = 2  # of those, tried for real with the press round (a search-effort setting, LOW)
-# The press rate a candidate is READ at in the ranking only (a search grid point, as PRESS_RATES: the trial's press round
-# chooses its real rate among PRESS_RATES, and a cooldown / duration skill keeps its own rate: models.press_use_rate)
-COMPLEMENT_RANK_RATE = 1.0
+# The press rates a candidate is READ at in the ranking only, its best kept (search grid points from PRESS_RATES: the
+# trial's press round chooses its real rate among PRESS_RATES, and a cooldown / duration skill keeps its own rate:
+# models.press_use_rate). Two, not one (probe POE2T11112): a primer beside Boneshatter paid most at 0.25-0.5/s
+# (POE2T11108) but read far lower at 1/s, so it never reached a trial
+COMPLEMENT_RANK_RATES = (0.25, 1.0)
 COMPLEMENT_LABEL = "auto: complement"
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
@@ -2190,7 +2192,7 @@ class Search:
         skills that build one of them (complements.relevance: their stat ids / skill types), COMPLEMENT_RANK of them picked
         round-robin over the states (complements.model_order: the main group's own states first; within a state explicit
         builders, then PoB's own what-if Full DPS: a bigger hit builds more of a buildup); (3) each of them
-        added as a pressed Full DPS group from ONE snapshot and the whole build settled with it pressed COMPLEMENT_RANK_RATE
+        added as a pressed Full DPS group from ONE snapshot and the whole build settled with it pressed at each of COMPLEMENT_RANK_RATES
         times a second (a cooldown skill on its cooldown, a duration skill from its floor: models.press_use_rate), its
         score read; ranked by that score, highest first. `skip`: names the caller trials anyway. Rows in
         self.complement_rows (the report)."""
@@ -2229,14 +2231,19 @@ class Search:
             rows_before = self.press_rows
             if (found := self.press_candidates().get(rel.name)) is not None:
                 self.press_rows = {**rows_before, rel.name: {"row": found}}
-            score, dps = self._press(rel.name, COMPLEMENT_RANK_RATE)
+            score, dps, uses, rate_read = None, 0.0, (0.0, ""), None
+            for rate in COMPLEMENT_RANK_RATES:
+                got, got_dps = self._press(rel.name, rate)
+                if score is None or got > score + EPSILON:
+                    score, dps, rate_read = got, got_dps, rate
+                    uses = self._side_use(rel.name, (added or {}).get("index"))
             read.append((score, rel.name))
-            uses = self._side_use(rel.name, (added or {}).get("index"))
             self.press_rows = rows_before
             self.complement_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
                                          "gems": [g["name"] for g in (added or {}).get("gems") or []],
                                          "relevance": rel.score, "own_full_dps": own.get(rel.name, 0.0),
-                                         "ranked_score": score, "ranked_dps": dps, "before": before, "uses": uses[0],
+                                         "ranked_score": score, "ranked_dps": dps, "ranked_rate": rate_read,
+                                         "before": before, "uses": uses[0],
                                          "uses_how": uses[1]})
             build.restore(snap)
         return [n for _, n in sorted(read, key=lambda x: (-x[0], x[1]))]
