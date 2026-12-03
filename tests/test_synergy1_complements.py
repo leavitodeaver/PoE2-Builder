@@ -129,7 +129,8 @@ def test_complement_trials_join_the_own_damage_ones_from_one_snapshot(monkeypatc
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
                                                                               label=inner.COMPLEMENT_LABEL),
-                           _complement_supports=lambda index, deadline: (0, None))
+                           _complement_supports=lambda index, deadline: (0, None),
+                           _unmodelled_in=lambda names, held=None: {})
     assert inner.Search.side_press_round(fake, float("inf")) is True
     assert fake.side_press_drift == 0.0  # (the start re-settled once before anything is read)
     assert asked["skip"] == {"Sunder"}
@@ -172,7 +173,8 @@ def test_an_unused_side_press_is_never_kept(monkeypatch):
                            complement_candidates=lambda deadline, skip=frozenset(): ["Cull The Weak"],
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.0, "0 times"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}]),
-                           _complement_supports=lambda index, deadline: (0, None))
+                           _complement_supports=lambda index, deadline: (0, None),
+                           _unmodelled_in=lambda names, held=None: {})
     assert inner.Search.side_press_round(fake, float("inf")) is False and build.score == 1.0
 
 
@@ -270,7 +272,7 @@ def test_a_complement_trial_gets_its_supports_by_score_and_keeps_them(monkeypatc
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}, {"name": "Stun II"}],
                                                                               label=inner.COMPLEMENT_LABEL),
-                           _complement_supports=supports)
+                           _complement_supports=supports, _unmodelled_in=lambda names, held=None: {})
     assert inner.Search.side_press_round(fake, float("inf")) is True
     assert calls[:3] == [(["Leap Slam", "Stun II"], inner.COMPLEMENT_LABEL), ("supports", 9), "restore"]
     assert presses[:2] == ["Leap Slam", "Leap Slam"]  # (the rate chosen again after the supports changed)
@@ -322,3 +324,51 @@ def test_the_trial_groups_supports_round_forgets_its_index():
     assert 9 not in g.granted_shortlists and 9 not in g.failed and 9 not in g.lost
     assert got == [{"name": "Leap Slam", "level": 20, "quality": 20}, {"name": "Heft", "level": 20, "quality": 0}]
     assert inner.Search._complement_supports(fake, None, float("inf")) == (0, None)
+
+
+def test_a_setup_main_finds_the_payoffs_that_read_its_state(gems):
+    """(SYNERGY2, PHASE 2; THE USER, 2 Dec ~20:10: Armour Breaker as the main, a side skill consuming Fully Broken Armour)
+    The states the main BUILDS, and the candidates that READ or CONSUME one: game data only."""
+    built = complements.main_builds([gems["Armour Breaker"]])
+    assert built["Armour Break"][0] == complements.EXPLICIT and "Heavy Stun" in built
+    pool = {n: gems[n] for n in ("Sunder", "Leap Slam", "Boneshatter", "Ice Nova", "Fireball")}
+    names = [r.name for r in complements.payoff_relevance(pool, built)]
+    assert {"Sunder", "Leap Slam", "Boneshatter"} <= set(names) and "Ice Nova" not in names
+    assert "Armour Break" not in complements.main_builds([gems["Leap Slam"]])  # (cannot_break_armour)
+
+
+def test_the_unmodelled_consumes_are_named_by_stat(gems):
+    """(SYNERGY2) Exploit Weakness and Leap Slam consume Fully Broken Armour (game stats; patch 0.2.0), and no model ends
+    the Full Break for them: named, so no pair rests on them; Battershout's consume is modelled (_battershout_cycle)."""
+    ids = lambda n: complements.effect_stat_ids(gems[n]["grantedEffectId"])
+    assert set(complements.unmodelled_consumes(ids("Exploit Weakness")).values()) == {"Armour Break"}
+    assert set(complements.unmodelled_consumes(ids("Leap Slam")).values()) == {"Armour Break"}
+    assert complements.unmodelled_consumes(ids("Battershout")) == {}
+
+
+def test_a_payoff_resting_on_an_unmodelled_consume_is_never_kept(monkeypatch):
+    """(SYNERGY2, PHASE 2) A payoff trial is tried with its supports by score; one whose group consumes a state the
+    models never end, while the build holds that state, isn't kept whatever its score (an OVERCOUNT); the next is."""
+    monkeypatch.setattr(inner, "SIDE_PRESS", False)
+    monkeypatch.setattr(inner, "COMPLEMENTS", False)
+    monkeypatch.setattr(inner, "SETUP_PAYOFF", True)
+    calls = []
+    build = _step_build(calls)
+    gains = {"Sunder": 3.0, "Boneshatter": 2.0}
+
+    def press_round(deadline, only=None):
+        build.score = gains[next(iter(only))]
+
+    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                           gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                           payoff_candidates=lambda deadline, skip=frozenset(): ["Sunder", "Boneshatter"],
+                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
+                           _complement_supports=lambda index, deadline: (1, [{"name": calls[-1][0][0]},
+                                                                            {"name": "Exploit Weakness"}]),
+                           _unmodelled_in=lambda names, held=None: (
+                               {"support_gem_consume_enemy_fully_broken_armour_to_gain_damage_+%_final": "Armour Break"}
+                               if names[0] == "Sunder" else {}))
+    assert inner.Search.side_press_round(fake, float("inf")) is True
+    rows = {r["name"]: r for r in fake.side_press_rows}
+    assert rows["Sunder"]["unmodelled"] and rows["Sunder"]["ranking"] == inner.PAYOFF_LABEL
+    assert calls[-1][0][0] == "Boneshatter" and calls[-1][1] == inner.PAYOFF_LABEL and build.score == 2.0

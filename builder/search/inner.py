@@ -319,6 +319,18 @@ COMPLEMENT_LABEL = "auto: complement"
 # turns this part off (the before / after arm); it acts only with COMPLEMENTS on
 COMPLEMENT_SUPPORTS = os.environ.get("POE2_SEARCH_COMPLEMENT_SUPPORTS", "1") != "0"
 COMPLEMENT_SUPPORT_ROUNDS = 3
+# (SYNERGY2, PHASE 2; THE USER, 2 Dec ~20:10: "the "main" skill [needn't] be the highest damage source. say 'armour breaker'
+# is chosen as the primary skill ... a side skill can be used to consume fully broken armour and do a ton more damage")
+# The side presses step's THIRD ranking: a PAYOFF beside a SETUP main: candidates whose own gem reads or consumes a state the
+# main's group BUILDS (complements.payoff_relevance: game data), read through OUR models pressed beside the main exactly as
+# the complement ranking reads a setup (the whole build settled: the main's buildup on the boss, the payoff's presses
+# from the player-time ledger, the consumes the models end and re-time), the best PAYOFF_TRIALS trialled with their
+# supports by score. A pair resting on a consume the models don't end (complements.UNMODELLED_CONSUMES: Exploit Weakness,
+# Leap Slam's Full Break consume) is never kept (an OVERCOUNT: the state read as up its whole duration). OFF until tested
+# thoroughly (THE USER: "it needs to be tested thoroughly"): POE2_SEARCH_SETUP_PAYOFF=1
+SETUP_PAYOFF = os.environ.get("POE2_SEARCH_SETUP_PAYOFF", "0") == "1"
+PAYOFF_TRIALS = 2  # (a search-effort setting, LOW)
+PAYOFF_LABEL = "auto: payoff"
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2167,7 +2179,7 @@ class Search:
             return None
         present = {g["name"] for grp in groups for g in grp["gems"]}
         left, usage = gems.budget_left(), gems.usage_stats()
-        kinds = {"Attack", "Spell", "Warcry"} if COMPLEMENTS else {"Attack", "Spell"}
+        kinds = {"Attack", "Spell", "Warcry"} if COMPLEMENTS or SETUP_PAYOFF else {"Attack", "Spell"}
         pool = {n: gem for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
                 and kinds & set(gem["skillTypes"]) and not SIDE_PRESS_SKIP & set(gem["skillTypes"])
                 and gems._offered(n, left, usage)}
@@ -2225,18 +2237,27 @@ class Search:
         own = self._own_full_dps([r.name for r in relevant])
         core = set(complements.main_reads(main_gems))  # (the states the main group's own gems read, not its lines)
         relevant = complements.model_order(relevant, own, core, COMPLEMENT_RANK)
+        self.complement_states = {}
+        return self._read_ranked(relevant, own, deadline, self.complement_rows, self.complement_states)
+
+    def _read_ranked(self, relevant, own: dict[str, float], deadline: float, out_rows: list, states_out: dict,
+                     state_supports: bool = True) -> list[str]:
+        """(SYNERGY1's complement ranking loop, SYNERGY2 split it out for the payoff ranking) Each relevant candidate added
+        from ONE snapshot as a pressed Full DPS group (with the supports that build its states when `state_supports`),
+        its press row registered, pressed at each of COMPLEMENT_RANK_RATES and the whole build settled, its best score
+        read; rows appended to `out_rows`, each candidate's states to `states_out`. Names by that score, highest first."""
+        build = self.build
         before = build.score
         snap = build.snapshot()
         read: list[tuple[float, str]] = []
-        self.complement_states = {}
         for rel in relevant:
             if clock.now() > deadline:
                 break
             level = self.gems.usable_level(rel.name)
             if level is None:
                 continue
-            added = self._complement_group(rel.name, level, rel.states)
-            self.complement_states[rel.name] = dict(rel.states)
+            added = self._complement_group(rel.name, level, rel.states if state_supports else {})
+            states_out[rel.name] = dict(rel.states)
             # (probe POE2T11106: press_sync keeps a chosen rate only for a skill in self.press_rows, which the press round
             # fills; without this the rate was dropped at the settle and every no-cooldown candidate read at 0 presses)
             rows_before = self.press_rows
@@ -2250,14 +2271,55 @@ class Search:
                     uses = self._side_use(rel.name, (added or {}).get("index"))
             read.append((score, rel.name))
             self.press_rows = rows_before
-            self.complement_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
-                                         "gems": [g["name"] for g in (added or {}).get("gems") or []],
-                                         "relevance": rel.score, "own_full_dps": own.get(rel.name, 0.0),
-                                         "ranked_score": score, "ranked_dps": dps, "ranked_rate": rate_read,
-                                         "before": before, "uses": uses[0],
-                                         "uses_how": uses[1]})
+            out_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
+                             "gems": [g["name"] for g in (added or {}).get("gems") or []],
+                             "relevance": rel.score, "own_full_dps": own.get(rel.name, 0.0),
+                             "ranked_score": score, "ranked_dps": dps, "ranked_rate": rate_read,
+                             "before": before, "uses": uses[0], "uses_how": uses[1]})
             build.restore(snap)
         return [n for _, n in sorted(read, key=lambda x: (-x[0], x[1]))]
+
+    def payoff_candidates(self, deadline: float, skip: set[str] = frozenset()) -> list[str]:
+        """(SYNERGY2, SETUP_PAYOFF; THE USER, 2 Dec ~20:10) Side skills that PAY OFF a state the main skill's group builds
+        (complements.main_builds / payoff_relevance: game data), COMPLEMENT_RANK of them read through our models as the
+        complement ranking reads a setup (_read_ranked: pressed at COMPLEMENT_RANK_RATES beside the main, the whole build
+        settled), highest score first. Bare in the ranking (no state supports: the main builds the state); the trial gives
+        it its supports by score. `skip`: names the caller trials anyway. Rows in self.payoff_rows, each with the consume
+        stats the models don't end (complements.unmodelled_consumes) on the candidate's gem."""
+        build = self.build
+        self.payoff_rows = []
+        main = build.main_group()
+        found = self._side_pool()
+        if main is None or not found or not found[0] or clock.now() > deadline:
+            return []
+        pool = found[0]
+        known = self.ctx.any_gems
+        main_gems = [known[g["name"]] for g in main["gems"] if g.get("enabled", True) and g["name"] in known]
+        built = complements.main_builds(main_gems)
+        self.payoff_built = {s: why for s, (_, why) in built.items()}
+        relevant = [r for r in complements.payoff_relevance(pool, built) if r.name not in skip]
+        if not relevant:
+            return []
+        own = self._own_full_dps([r.name for r in relevant])
+        relevant = complements.model_order(relevant, own, set(built), COMPLEMENT_RANK)
+        self.payoff_states = {}
+        ranked = self._read_ranked(relevant, own, deadline, self.payoff_rows, self.payoff_states, state_supports=False)
+        for row in self.payoff_rows:
+            row["unmodelled"] = complements.unmodelled_consumes(complements.effect_stat_ids(
+                (known.get(row["name"]) or {}).get("grantedEffectId")))
+        return ranked
+
+    def _unmodelled_in(self, gem_names, held: dict[str, float] | None = None) -> dict[str, str]:
+        """(SYNERGY2) {stat id: state} of the consumes our models don't end, on any of these gems (actives and supports);
+        with `held` ({state: share of the fight}, complements.filled) only those of a state the build holds (> 0)."""
+        known = self.ctx.any_gems
+        out: dict[str, str] = {}
+        for name in gem_names:
+            out.update(complements.unmodelled_consumes(complements.effect_stat_ids((known.get(name) or {}).get(
+                "grantedEffectId"))))
+        if held is not None:
+            out = {k: v for k, v in out.items() if (held.get(v) or 0.0) > 0.0}
+        return out
 
     def _complement_group(self, name: str, level: int, states) -> dict:
         """(SYNERGY1, probe POE2T11108) Add a complement candidate as a pressed Full DPS group WITH the supports that build
@@ -2346,7 +2408,7 @@ class Search:
         models (complement_candidates, with COMPLEMENTS), each tried for real from one snapshot (added, settled, its
         rate chosen, read), the best kept only if the score rises and its button fits the request's cap. True if the
         score rose."""
-        if not (SIDE_PRESS or COMPLEMENTS) or clock.now() > deadline or self.build.main_group() is None:
+        if not (SIDE_PRESS or COMPLEMENTS or SETUP_PAYOFF) or clock.now() > deadline or self.build.main_group() is None:
             return False
         build, gems = self.build, self.gems
         # (SYNERGY1, probe POE2T11102: a state saved between settles isn't at rest, so ONE more settle moved the score by
@@ -2365,6 +2427,11 @@ class Search:
                     :COMPLEMENT_TRIALS]:
                 ranked.append(name)
                 labels[name] = COMPLEMENT_LABEL
+        if SETUP_PAYOFF:  # (SYNERGY2, PHASE 2: a payoff beside a setup main)
+            for name in [n for n in self.payoff_candidates(deadline, skip=set(ranked)) if n not in labels][
+                    :PAYOFF_TRIALS]:
+                ranked.append(name)
+                labels[name] = PAYOFF_LABEL
         if not ranked:
             return False
         cap = self.ctx.request.max_buttons
@@ -2381,6 +2448,9 @@ class Search:
                 continue
             if labels[name] == COMPLEMENT_LABEL:
                 added = self._complement_group(name, level, getattr(self, "complement_states", {}).get(name))
+            elif labels[name] == PAYOFF_LABEL:  # (bare: the main builds its state; its supports by score below)
+                added = build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}],
+                                        label=PAYOFF_LABEL, fullDPS=True)
             else:
                 added = build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}],
                                         label=labels[name], fullDPS=True)
@@ -2390,23 +2460,29 @@ class Search:
             changed = 0
             if fits:
                 self.press_round(deadline, only={name})
-                if labels[name] == COMPLEMENT_LABEL:
+                if labels[name] in (COMPLEMENT_LABEL, PAYOFF_LABEL):
                     # (SYNERGY2) its other supports by the build's real score at the chosen rate, then the rate chosen
                     # again for the group as it now stands
                     changed, trial_gems[name] = self._complement_supports((added or {}).get("index"), deadline)
                     if changed:
                         self.press_round(deadline, only={name})
             score = build.score if fits else None
-            uses = self._side_use(name, (added or {}).get("index")) if COMPLEMENTS else (None, "")
-            rows.append({"name": name, "gems": [g["name"] for g in trial_gems.get(name) or (added or {}).get("gems") or []],
+            uses = (self._side_use(name, (added or {}).get("index")) if COMPLEMENTS or SETUP_PAYOFF else (None, ""))
+            group_gems = [g["name"] for g in trial_gems.get(name) or (added or {}).get("gems") or []]
+            # (SYNERGY2: a complement / payoff whose group consumes a state the models never end, while the build holds
+            # that state: an OVERCOUNT (the state read as up its whole duration), so not kept; complements.UNMODELLED_CONSUMES)
+            unmodelled = (self._unmodelled_in(group_gems, held=complements.filled(build))
+                          if labels[name] in (COMPLEMENT_LABEL, PAYOFF_LABEL) else {})
+            rows.append({"name": name, "gems": group_gems,
                          "score": score, "dps": build.objective.dps(build.stats),
                          "rate": press_choices(build).get(name, 0.0), "ranking": labels[name], "uses": uses[0],
-                         "uses_how": uses[1], "support_changes": changed})
+                         "uses_how": uses[1], "support_changes": changed, "unmodelled": unmodelled})
             # (SYNERGY1, probes POE2T11106 / 11107: a skill the models use 0 times a second was "kept" on a score move
             # that isn't its own (Detonate Dead at the start's exact score; Cull The Weak +0.13 score while Full DPS fell
             # 2%): with COMPLEMENTS a side press is kept only if it is used)
             used = uses[0] is None or uses[0] > 0
-            if score is not None and used and score > before + EPSILON and (best is None or score > best[0]):
+            if (score is not None and used and not unmodelled and score > before + EPSILON
+                    and (best is None or score > best[0])):
                 best = (score, name)
             build.restore(snap)
         self.side_press_rows = rows
@@ -2414,7 +2490,7 @@ class Search:
             return False
         name = best[1]
         if trial_gems.get(name):  # (SYNERGY2: the trial's group as its supports round left it)
-            build.set_group(gems=trial_gems[name], label=COMPLEMENT_LABEL, fullDPS=True)
+            build.set_group(gems=trial_gems[name], label=labels[name], fullDPS=True)
         elif labels[name] == COMPLEMENT_LABEL:
             self._complement_group(name, gems.usable_level(name), getattr(self, "complement_states", {}).get(name))
         else:

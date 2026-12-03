@@ -297,3 +297,70 @@ def model_order(relevant: list[Relevance], own: dict[str, float], core: set[str]
                 seen.add(rels[depth].name)
         depth += 1
     return out
+
+
+# (SYNERGY2; THE USER, 2 Dec ~20:10: "I think the utility shouldn't pigeonhole itself into thinking the "main" skill has to
+# be the highest damage source. say 'armour breaker' is chosen as the primary skill ... a side skill can be used to consume
+# fully broken armour and do a ton more damage") PHASE 2, the reverse direction: the states the main skill's group BUILDS
+# (builds() on each of its gems), and the candidates whose own gem READS or CONSUMES one of them (main_reads() on the
+# candidate alone): a PAYOFF beside a SETUP main. Ordering only, as above; OUR models score each pair (the setup's buildup
+# on the boss from the boss's thresholds and the build's stats, the payoff's presses from the player-time ledger, a
+# consume that the models end and re-time: Freeze (conditions.CONSUME_STATS, side_consumed), Primed for Stun (a Crushing
+# Blow: Conditions._primed_stun -> models.primed_refill; a Heavy Stun restarts the bar), Fully Broken Armour for
+# Battershout / Runeforged Blades (_battershout_cycle)).
+# A consume the models do NOT end (the state read as up for its whole duration while the payoff spends it on its first
+# hit): an OVERCOUNT of the payoff, so the payoff ranking never KEEPS a pair resting on one (the row says why). Checked
+# 3 Dec (SYNERGY2): every Stats.json id (game 26650308) holding "consum" with armour / broken / break (19 ids) and their
+# carriers in GrantedEffectStatSets, Mods and PassiveSkills (Mods / PassiveSkills: none); the ConsumesFullyBrokenArmour
+# skill type (Leap Slam, Sunder, High Velocity Rounds: Sunder's and HVR's descriptions now APPLY a debuff instead,
+# conditions' RIVEN / Sundered notes); the models' Full Break consumers: conditions.py 15394-15397 (Battershout,
+# Runeforged Blades only; grep of conditions / models / assumptions for these two stat ids: none). Second source: patch
+# 0.2.0 "Exploit Weakness now causes Supported Skills to Consume Enemy Fully Broken Armour to deal 40% more Damage"
+# (grep_notes --history, the newest entry); PoB applies both as plain "while ArmourFullyBroken" mods (sup_str.lua 3267,
+# act_str.lua 8229). A GAP for the mechanics lane that owns the Full Break cycle.
+UNMODELLED_CONSUMES = {
+    "support_gem_consume_enemy_fully_broken_armour_to_gain_damage_+%_final": "Armour Break",  # Exploit Weakness
+    "active_skill_consume_enemy_fully_broken_armour_to_gain_hit_damage_stun_multiplier_+%": "Armour Break",  # Leap Slam
+}
+
+
+def main_builds(gems: list[dict]) -> dict[str, tuple[int, str]]:
+    """{state: (weight, why)} the main skill's group BUILDS: each of its gems' builds() over every state (an active's
+    hits and its own stats; a support's stats), the strongest kept."""
+    out: dict[str, tuple[int, str]] = {}
+    for gem in gems:
+        for state, (weight, why) in builds(gem, set(STATE_NAMES)).items():
+            if state not in out or weight > out[state][0]:
+                out[state] = (weight, f"{gem.get('name')}: {why}")
+    return out
+
+
+def payoff_reads(gem: dict) -> dict[str, tuple[int, str]]:
+    """{state: (weight, why)} a candidate reads or consumes, from its OWN gem: EXPLICIT when its stat ids or skill types
+    name the state, GENERIC when only its description does."""
+    ids, types, text = gem_profile(gem)
+    out: dict[str, tuple[int, str]] = {}
+    for state in STATES:
+        hits = _match(state.read_stats, ids) + sorted(state.read_types & types)
+        if hits:
+            out[state.name] = (EXPLICIT, ", ".join(sorted(hits)[:3]))
+        elif state.read_text and re.search(state.read_text, text, re.I):
+            out[state.name] = (GENERIC, "its description")
+    return out
+
+
+def unmodelled_consumes(stat_ids) -> dict[str, str]:
+    """{stat id: state} of the stats in `stat_ids` that consume a state our models never end (UNMODELLED_CONSUMES)."""
+    return {s: UNMODELLED_CONSUMES[s] for s in stat_ids if s in UNMODELLED_CONSUMES}
+
+
+def payoff_relevance(candidates: dict[str, dict], built: dict[str, tuple[int, str]]) -> list[Relevance]:
+    """The candidates that read or consume at least one state the main BUILDS (`built`), each with its summed weight
+    (its read weight, +1 where the main builds the state EXPLICITLY), highest first (ties: by name). A full state is no
+    reason to skip a payoff (it gains most there)."""
+    out = []
+    for name, gem in candidates.items():
+        got = {s: (w + (built[s][0] == EXPLICIT), why) for s, (w, why) in payoff_reads(gem).items() if s in built}
+        if got:
+            out.append(Relevance(name, sum(w for w, _ in got.values()), got))
+    return sorted(out, key=lambda r: (-r.score, r.name))
