@@ -124,7 +124,9 @@ def test_complement_trials_join_the_own_damage_ones_from_one_snapshot(monkeypatc
     fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
                            gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
                            side_press_candidates=lambda: ["Sunder"], complement_candidates=complement_candidates,
-                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"))
+                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
+                           _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
+                                                                              label=inner.COMPLEMENT_LABEL))
     assert inner.Search.side_press_round(fake, float("inf")) is True
     assert fake.side_press_drift == 0.0  # (the start re-settled once before anything is read)
     assert asked["skip"] == {"Sunder"}
@@ -165,5 +167,30 @@ def test_an_unused_side_press_is_never_kept(monkeypatch):
     fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
                            gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
                            complement_candidates=lambda deadline, skip=frozenset(): ["Cull The Weak"],
-                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.0, "0 times"))
+                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.0, "0 times"),
+                           _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}]))
     assert inner.Search.side_press_round(fake, float("inf")) is False and build.score == 1.0
+
+
+def test_a_complement_comes_with_the_supports_that_build_its_state(gems):
+    """(POE2T11108: a bare Leap Slam lowered a Boneshatter build at every rate; with Stun II among its supports it raised
+    Full DPS 13.7%) The candidate's group gets the offered supports whose stats build its states, nothing else."""
+    calls = []
+
+    class _Build:
+        def set_group(self, **kw):
+            calls.append(kw)
+            return {"index": 7, "gems": kw["gems"]}
+
+        def groups(self):
+            return []
+
+    fake = SimpleNamespace(build=_Build(), ctx=SimpleNamespace(gems=gems),
+                           gems=SimpleNamespace(candidates=lambda index, groups: ["Heft", "Stun II", "Rapid Attacks II",
+                                                                                   "Brink II"],
+                                                usable_level=lambda n: 20))
+    group = inner.Search._complement_group(fake, "Leap Slam", 20, {"Heavy Stun": (2, "its stun multiplier")})
+    assert [g["name"] for g in group["gems"]] == ["Leap Slam", "Brink II", "Stun II"]
+    assert all(kw["label"] == inner.COMPLEMENT_LABEL and kw["fullDPS"] for kw in calls)
+    bare = inner.Search._complement_group(fake, "Leap Slam", 20, {})
+    assert [g["name"] for g in bare["gems"]] == ["Leap Slam"]

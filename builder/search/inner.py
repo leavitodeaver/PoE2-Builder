@@ -2213,14 +2213,15 @@ class Search:
         before = build.score
         snap = build.snapshot()
         read: list[tuple[float, str]] = []
+        self.complement_states = {}
         for rel in relevant[:COMPLEMENT_RANK]:
             if clock.now() > deadline:
                 break
             level = self.gems.usable_level(rel.name)
             if level is None:
                 continue
-            added = build.set_group(gems=[{"name": rel.name, "level": level, "quality": GEM_QUALITY}],
-                                    label=COMPLEMENT_LABEL, fullDPS=True)
+            added = self._complement_group(rel.name, level, rel.states)
+            self.complement_states[rel.name] = dict(rel.states)
             # (probe POE2T11106: press_sync keeps a chosen rate only for a skill in self.press_rows, which the press round
             # fills; without this the rate was dropped at the settle and every no-cooldown candidate read at 0 presses)
             rows_before = self.press_rows
@@ -2231,11 +2232,38 @@ class Search:
             uses = self._side_use(rel.name, (added or {}).get("index"))
             self.press_rows = rows_before
             self.complement_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
+                                         "gems": [g["name"] for g in (added or {}).get("gems") or []],
                                          "relevance": rel.score, "own_full_dps": own.get(rel.name, 0.0),
                                          "ranked_score": score, "ranked_dps": dps, "before": before, "uses": uses[0],
                                          "uses_how": uses[1]})
             build.restore(snap)
         return [n for _, n in sorted(read, key=lambda x: (-x[0], x[1]))]
+
+    def _complement_group(self, name: str, level: int, states) -> dict:
+        """(SYNERGY1, probe POE2T11108) Add a complement candidate as a pressed Full DPS group WITH the supports that build
+        the states it is there for (complements.builds on each support PoB lets the group take, Gems.candidates: allowed,
+        priced, copy limits; EXPLICIT builders first, by name; up to SUPPORT_SLOTS). Why: a bare Leap Slam beside a
+        Boneshatter main lowered the build at every press rate (score 7.6117 -> 7.6044 .. 7.5237), while the same Leap
+        Slam with its 2b75d supports (Stun II among them) raised it to 7.7550 at 0.5/s (Full DPS +13.7%, the boss Heavy
+        Stunned 0.4% -> 5.3% of the fight). Other supports (damage, speed) are the supports round's to choose. Returns
+        the group as set_group gives it."""
+        build = self.build
+        gem = {"name": name, "level": level, "quality": GEM_QUALITY}
+        added = build.set_group(gems=[gem], label=COMPLEMENT_LABEL, fullDPS=True)
+        index = (added or {}).get("index")
+        if index is None or not states:
+            return added
+        picks = []
+        for support in self.gems.candidates(index, build.groups()):
+            got = complements.builds(self.ctx.gems.get(support) or {}, set(states)) if support in self.ctx.gems else {}
+            if got:
+                picks.append((-max(w for w, _ in got.values()), support))
+        names = [n for _, n in sorted(picks)[:SUPPORT_SLOTS]]
+        if not names:
+            return added
+        level_of = {n: self.gems.usable_level(n) or GEM_LEVEL for n in names}
+        return build.set_group(index=index, gems=[gem] + [{"name": n, "level": level_of[n], "quality": 0}
+                                                         for n in names], label=COMPLEMENT_LABEL, fullDPS=True)
 
     def _side_use(self, name: str, index: int | None) -> tuple[float, str]:
         """(SYNERGY1) (uses a second, how) of a side group as the models count it (models.press_use_rate: its cooldown,
@@ -2287,8 +2315,11 @@ class Search:
             level = gems.usable_level(name)
             if level is None:
                 continue
-            added = build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}], label=labels[name],
-                                    fullDPS=True)
+            if labels[name] == COMPLEMENT_LABEL:
+                added = self._complement_group(name, level, getattr(self, "complement_states", {}).get(name))
+            else:
+                added = build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}],
+                                        label=labels[name], fullDPS=True)
             self.settle()
             build.score = build.objective.score(build.stats)
             fits = cap is None or len(gems.buttons()) <= cap
@@ -2296,7 +2327,8 @@ class Search:
                 self.press_round(deadline, only={name})
             score = build.score if fits else None
             uses = self._side_use(name, (added or {}).get("index")) if COMPLEMENTS else (None, "")
-            rows.append({"name": name, "score": score, "dps": build.objective.dps(build.stats),
+            rows.append({"name": name, "gems": [g["name"] for g in (added or {}).get("gems") or []],
+                         "score": score, "dps": build.objective.dps(build.stats),
                          "rate": press_choices(build).get(name, 0.0), "ranking": labels[name], "uses": uses[0],
                          "uses_how": uses[1]})
             # (SYNERGY1, probes POE2T11106 / 11107: a skill the models use 0 times a second was "kept" on a score move
@@ -2310,8 +2342,11 @@ class Search:
         if best is None:
             return False
         name = best[1]
-        build.set_group(gems=[{"name": name, "level": gems.usable_level(name), "quality": GEM_QUALITY}],
-                        label=labels[name], fullDPS=True)
+        if labels[name] == COMPLEMENT_LABEL:
+            self._complement_group(name, gems.usable_level(name), getattr(self, "complement_states", {}).get(name))
+        else:
+            build.set_group(gems=[{"name": name, "level": gems.usable_level(name), "quality": GEM_QUALITY}],
+                            label=labels[name], fullDPS=True)
         self.settle()
         build.score = build.objective.score(build.stats)
         self.press_round(deadline, only={name})
