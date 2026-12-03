@@ -199,7 +199,7 @@ def test_the_play_guide_shows_the_ledger_and_the_bypass_choice():
     assert ledger["var"] == "time:ledger" and "Main 40%" in ledger["play"] and ledger["change"] == 0.0
     assert bypass["var"] == "time:bypass" and "Arctic Howl, Ferocious Roar" in bypass["label"]
     assert "use 25% of the extra casts" in bypass["play"] and "13,351 DPS" in bypass["play"]
-    assert bypass["dps_with"] == 353.3 and bypass["dps_without"] == 25621.9
+    assert bypass["dps_with"] == 13350.8 and bypass["dps_without"] == 25621.9  # (MECHC86 (1): the chosen share vs none)
     assert play_guide.time_rows(SimpleNamespace(assumptions=SimpleNamespace(active=[]), build=SimpleNamespace()),
                                 1.0) == []
 
@@ -501,3 +501,31 @@ def test_press_sync_charges_no_busy_for_a_skill_pressed_in_full_dps_in_another_g
     groups[0]["fullDPS"] = False
     search.press_sync()
     assert objective.press_busy > 0.4
+
+
+def test_time_rows_bypass_row_is_the_chosen_share_and_names_the_floor():
+    # (TIME4; MECHC86's review of play_guide.time_rows, asks 1-4; 1aa2456756's shape, POE2T10493: cut 1 has more DPS but
+    # falls short of the Physical max hit floor)
+    from types import SimpleNamespace
+    from builder.search import play_guide
+    note = {"label": play_guide.PLAYER_TIME_LABEL, "play": "Your time: Midnight Zenith 0%", "shares": {}}
+    search = SimpleNamespace(
+        assumptions=SimpleNamespace(active=[note]),
+        build=SimpleNamespace(bypass_inc={"Arctic Howl": 1.0}),
+        bypass_rows={"cut": 0.75, "trials": {
+            0.0: {"score": -95.9, "dps": 369.3, "short": {"Survives the boss's Fire hit": 0.2}},
+            0.75: {"score": -92.2, "dps": 13960.1, "short": {"Survives the boss's Fire hit": 0.015}},
+            1.0: {"score": -95.6, "dps": 26912.0, "short": {"Physical max hit": 0.078,
+                                                            "Survives the boss's Fire hit": 0.114}}}})
+    rows = play_guide.time_rows(search, 13110.0)
+    ledger = next(r for r in rows if r["var"] == "time:ledger")
+    assert play_guide.PLAYER_TIME_LABEL in ledger["play"]  # (4: where the cap is)
+    bypass = next(r for r in rows if r["var"] == "time:bypass")
+    assert bypass["dps_with"] == 13960.1 and bypass["dps_without"] == 26912.0  # (1: the chosen share vs none)
+    assert "Physical max hit short by 0.078" in bypass["play"]  # (2: the term that differs, named)
+    assert "Survives the boss's Fire hit short by 0.114 (vs 0.015)" in bypass["play"]
+    assert "when the search tried that share" in bypass["play"]  # (3: when the DPS was read)
+    # no floor differs: the reason is UNVERIFIED, not made up
+    for trial in search.bypass_rows["trials"].values():
+        trial["short"] = {}
+    assert "UNVERIFIED" in next(r for r in play_guide.time_rows(search, 13110.0) if r["var"] == "time:bypass")["play"]

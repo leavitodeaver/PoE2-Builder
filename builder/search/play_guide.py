@@ -655,7 +655,10 @@ def time_rows(search: Any, headline: float) -> list[dict]:
                 None)
     if note and note.get("play"):
         rows.append({"var": "time:ledger", "label": "Your time in the fight, shared out", "kind": PLAYER,
-                     "counted": True, "play": f"{note['play']} (one budget: never more than the whole fight)",
+                     "counted": True,
+                     # (MECHC86's (4): where the cap is) models.player_time_ledger holds the shares to one fight
+                     "play": (f"{note['play']} (one budget, held to the whole fight by the player-time ledger: see "
+                              f"'{PLAYER_TIME_LABEL}' for how each share was set)"),
                      "shares": note.get("shares"), "dps_with": headline, "dps_without": headline, "change": 0.0,
                      "confidence": note.get("confidence") or "modelled"})
     bypass = getattr(search, "bypass_rows", None) or {}
@@ -665,15 +668,31 @@ def time_rows(search: Any, headline: float) -> list[dict]:
         spam, none, chosen = (number(trials[c]["dps"]) for c in (0.0, 1.0, cut))
         names = sorted(getattr(search.build, "bypass_inc", None) or {})
         what = ", ".join(names) or "the skills"
+        top = 0.0 if spam >= none else 1.0  # (the share with the most DPS of the two ends)
+        why = ""
+        if chosen < max(spam, none) - 1e-6:
+            # (MECHC86's (2)) name the score's terms that differ between the chosen share and the higher-DPS one: the
+            # floors it is short of there and not here (Search.bypass_round's per-share Objective.deficits)
+            mine, other = trials[cut].get("short") or {}, trials[top].get("short") or {}
+            worse = [f"{label} short by {amount:g}" + (f" (vs {mine[label]:g})" if label in mine else "")
+                     for label, amount in sorted(other.items()) if amount > mine.get(label, 0.0) + 1e-9]
+            why = (". The choice isn't the highest DPS: " + (
+                f"with {1 - top:.0%} of the extra casts the build falls short of {'; '.join(worse)}, which the score "
+                "weighs above the DPS" if worse else
+                "no floor the score checks differs between them, so another term of the score decides (UNVERIFIED "
+                "which: the life / uptime factors are not recorded per share)"))
         rows.append({"var": "time:bypass", "label": f"Using spare charges to recast {what} past their cooldowns",
                      "kind": PLAYER, "counted": True,
                      "play": (f"use {1 - cut:.0%} of the extra casts your spare charges allow (the score's choice): "
                               f"{chosen:,.0f} DPS; with every extra cast {spam:,.0f} DPS; without them (each on its "
-                              f"cooldown only) {none:,.0f} DPS. Every extra cast takes your time from the damage skills"
-                              + (". The choice isn't the highest DPS: the score also counts what the extra casts give "
-                                 "besides damage (recovery, defences)" if chosen < max(spam, none) - 1e-6 else "")),
-                     "dps_with": spam, "dps_without": none, "change": (spam - none) / none if none > 0 else 0.0,
-                     "confidence": "modelled (each share settled to rest when the search tried it)"})
+                              f"cooldown only) {none:,.0f} DPS (each read when the search tried that share, settled "
+                              "to rest, before the build's final passes). Every extra cast takes your time from the "
+                              "damage skills" + why),
+                     # (MECHC86's (1): the chosen share against none, not the two ends)
+                     "dps_with": chosen, "dps_without": none,
+                     "change": (chosen - none) / none if none > 0 else 0.0,
+                     "confidence": "modelled (each share settled to rest when the search tried it; the DPS shown is "
+                                   "that trial's, not the headline)"})
     return rows
 
 

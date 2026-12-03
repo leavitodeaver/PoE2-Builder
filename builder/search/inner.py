@@ -109,6 +109,16 @@ def duration_press_floor(row: dict) -> float:
     return round(1.0 / duration, 6)
 
 
+def bypass_shortfalls(build) -> dict[str, float]:
+    """(TIME4; MECHC86's review (2)) {floor label: its normalised shortfall} the score charges at this state
+    (Objective.deficits: hard limits, request floors and soft floors alike), for the bypass row to name what the score
+    weighed besides DPS. {} where the objective can't say."""
+    try:
+        return {str(label): round(float(amount), 4) for label, amount, _ in build.objective.deficits(build.stats)}
+    except (AttributeError, TypeError, ValueError):
+        return {}
+
+
 def press_trial_rates(row: dict, start: float = 0.0) -> tuple[float, ...]:
     """(SEARCH45, MECHB74's draft) the press round's trial rates for a candidate's useRates row: PRESS_RATES; for a
     duration skill its floor (duration_press_floor) first, then the PRESS_RATES above it and `start` (the rate it holds
@@ -1943,7 +1953,11 @@ class Search:
             return
         order = ([start] if start in BYPASS_CUTS else []) + [c for c in BYPASS_CUTS if c != start]
         snap = build.snapshot()  # (carries the press choices: the start cut included)
+        # (TRAIN 166 merge: the models' round-behind values on the build come back with Build.restore itself, SEARCH56's
+        # 682e75c4 (POE2_SEARCH_CARRY, default on); TIME4's f8577faa carried_state / put_carried_state here was dropped
+        # as redundant, as both lanes planned: it also rewound the build's counters and clocks, which 682e75c4 keeps)
         trials: dict[float, tuple[float, float]] = {}
+        short: dict[float, dict[str, float]] = {}
         last = None
         for cut in order:
             if trials and deadline is not None and clock.now() > deadline:
@@ -1951,13 +1965,15 @@ class Search:
             if trials:
                 build.restore(snap)
             trials[cut] = trial(cut)
+            short[cut] = bypass_shortfalls(build)  # (MECHC86's (2): what the score weighs besides DPS, per share)
             last = cut
         top = max(score for score, _ in trials.values())
         best = min(c for c in trials if trials[c][0] >= top - EPSILON)
         if best != last:
             build.restore(snap)
             trial(best)
-        self.bypass_rows = {"cut": best, "trials": {c: {"score": round(v[0], 6), "dps": round(v[1], 1)}
+        self.bypass_rows = {"cut": best, "trials": {c: {"score": round(v[0], 6), "dps": round(v[1], 1),
+                                                        "short": short.get(c, {})}
                                                     for c, v in sorted(trials.items())},
                             **({"cut_short": True} if len(trials) < len(BYPASS_CUTS) else {})}
 
