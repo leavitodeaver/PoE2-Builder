@@ -134,15 +134,16 @@ SIDE_RESWEEP = 0.05
 # (SEARCH57; SEARCHB17's find via the manager) build.score is log1p(DPS) - the floors' penalty (objective.score), so "the
 # score moves 5%" is a move of log(1.05) in score units (DPS x1.05, or the same weight of penalty). The old test took 5% of
 # the ABSOLUTE score: at a plain 12.0 (DPS ~160k) a side group was swept again only after DPS moved x1.82; at a penalised
-# -92 only after x100+; near 0 after any move at all. POE2_SEARCH_RESWEEP_ABS=1 keeps the old reading for a gate pair.
-SIDE_RESWEEP_ABS = os.environ.get("POE2_SEARCH_RESWEEP_ABS", "0") == "1"
+# -92 only after x100+; near 0 after any move at all. The new reading changes what the search does, so it is OPT-IN
+# until a 3-seed gate pair (the manager's ruling, 3 Dec): POE2_SEARCH_RESWEEP_LOG=1 turns it on; the default is the old one.
+SIDE_RESWEEP_LOG = os.environ.get("POE2_SEARCH_RESWEEP_LOG", "0") == "1"
 
 
 def side_unmoved(score: float, idle: float) -> bool:
     """True when the score has moved less than SIDE_RESWEEP since a side group's last idle sweep (in score units)."""
-    if SIDE_RESWEEP_ABS:
-        return abs(score - idle) <= SIDE_RESWEEP * max(abs(idle), 1e-9)
-    return abs(score - idle) <= math.log1p(SIDE_RESWEEP)
+    if SIDE_RESWEEP_LOG:
+        return abs(score - idle) <= math.log1p(SIDE_RESWEEP)
+    return abs(score - idle) <= SIDE_RESWEEP * max(abs(idle), 1e-9)
 
 
 # (SEARCH36; the manager's 03:05 22 Nov, RESEARCH46 R46-1 HIGH, the user's find) A group whose skills' Cost & Reservation
