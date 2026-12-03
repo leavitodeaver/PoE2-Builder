@@ -7991,7 +7991,12 @@ class Assumptions:
                                    "1.0 preview supports and skills*": preview_added,
                                    # (GEM21: Gas Arrow's cloud Poison beside its Arrow / Explosion set, gas_arrow_model)
                                    "Gas Arrow's cloud Poison": sum(number(m.get("value")) / 100 for m in hand_mods
-                                                                   if m.get("name") == "AddedGasArrowCloud")})
+                                                                   if m.get("name") == "AddedGasArrowCloud"),
+                                   # (BEAST6, the manager's item 2 of 2 Dec: the beasts' own novas, grounds and Beacons
+                                   # (beast_damage_line) were in the score (LedgerAddedDPS) but not in this list)
+                                   "Tamed beasts' novas, grounds and Beacons": sum(
+                                       number(m.get("value")) / 100 for m in beast_mods if m.get("kind") == "Derived"
+                                       and str(m.get("name", "")).startswith("AddedBeast"))})
         # A model whose effect follows the build's own numbers and that the bridge can't work out again per calculation
         # would make every item what-if a real trial (Build.item_deltas). All of today's are worked out in the bridge
         # (models.derived): uptimes from Mana and regeneration, Life spent, attack speed, Mana > Life, Maelstrom's pulses.
