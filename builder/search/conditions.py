@@ -11502,6 +11502,10 @@ def beast_ground_share(stats: dict, grounds: list[dict] | None, kind: str = "Sho
                          f"species' speed x {number(g.get('move')) or 1.0:.2f}, the build's movement speed on it as PoB "
                          "gives it: Companion / Minion Movement Speed lines, Bond of the Cat, a Haste Aura; LOW); a boss "
                          "that stands still: 0; Commands and kiting that move the beast on purpose aren't read (GAP)")
+        alive = min(max(number(g.get("alive", 1.0)), 0.0), 1.0)
+        if alive < 1.0 - 1e-9:  # (BEAST6: a dead beast lays no ground; models.beast_alive)
+            up *= alive
+            parts[-1] += f"; x{alive:.2f}, the beast alive {alive:.0%} of the fight (models.beast_alive): {up:.0%}"
         off *= 1.0 - up
         if up > 0:
             magnitude = max(magnitude, mag)
@@ -11611,6 +11615,7 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
             every = number(g.get("every"))
             there, how = bosses.still_there(stats, number(g.get("radius")), number(g.get("delay")))
             dps = mean(g.get("hit")) * there / every if every > 0 else 0.0
+            dps *= min(max(number(g.get("alive", 1.0)), 0.0), 1.0)  # (BEAST6: a dead beast's Beacons don't fall)
             total += dps
             parts.append(f"{g.get('beast')}'s {g.get('label')}: {dps:.1f} a second ({', '.join(f'{lo:g}-{hi:g} {el}' for el, (lo, hi) in g['hit'].items())} "
                          f"every {every:g} s, after the boss's resistance; {how})")
@@ -11620,6 +11625,8 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
             continue
         share = beast_ground_share(stats, [g], g.get("type") or "")[0]
         hit = mean(g.get("hit")) / number(g.get("every")) if g.get("hit") and number(g.get("every")) > 0 else 0.0
+        hit *= min(max(number(g.get("alive", 1.0)), 0.0), 1.0)  # (BEAST6: its nova only while alive; the ground's
+        # share above already carries it)
         dot = sum(v * (1 - number(getattr(boss, el.lower(), 0)) / 100) for el, v in (g.get("dot") or {}).items()) * share
         if hit + dot > 0:
             total += hit + dot
@@ -13969,8 +13976,10 @@ class Conditions:
             got = self.build.call("useRates", indices=[b["group"]], actives=[b.get("active") or 1])["rates"]
             rate, how = models.beast_break_rate(b["pct"], got[0] if got else None)
             share, where = models.beast_on_boss(stats or {}, b.get("reach"), number(b.get("speed")))
-            out.append((f"{b['beast']}'s {b['label']}", rate * share,
-                        f"{b['beast']}'s {b['label']} (tamed beast): {how}; x{share:.2f}, {where}"))
+            alive = min(max(number(b.get("alive", 1.0)), 0.0), 1.0)  # (BEAST6: models.beast_alive)
+            out.append((f"{b['beast']}'s {b['label']}", rate * share * alive,
+                        f"{b['beast']}'s {b['label']} (tamed beast): {how}; x{share:.2f}, {where}"
+                        + (f"; x{alive:.2f}, alive {alive:.0%} of the fight (models.beast_alive)" if alive < 1 else "")))
         return out
 
     def minion_ignite(self, names: set[str]) -> tuple[float, str]:

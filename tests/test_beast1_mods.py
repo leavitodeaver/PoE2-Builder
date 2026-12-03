@@ -455,7 +455,7 @@ def test_a_beasts_armour_break_joins_the_builds_breaks_and_the_choice_sees_it():
     Fully Broken share it adds, nothing when PoB's box is already on."""
     breaks = models.beast_breaks([{"group": 3, "active": 1, "beast": "Q", "mods": ["MonsterArmourPenetration1"]}])
     assert breaks == [{"group": 3, "active": 1, "beast": "Q", "mid": None, "reach": None, "speed": 0.0,
-                       "label": breaks[0]["label"], "pct": 1000.0}]
+                       "label": breaks[0]["label"], "alive": 1.0, "pct": 1000.0}]
     rate, how = models.beast_break_rate(1000.0, {"minionPhysicalHit": 50.0, "minionSpeed": 2.0, "minionHitChance": 90})
     assert rate == pytest.approx(900.0) and "Armour broken a second" in how
     assert models.beast_break_rate(1000.0, {})[0] == 0.0
@@ -766,3 +766,39 @@ def test_a_beasts_ignited_ground_is_a_ground_piece_for_the_bosss_ignited_state()
     assert 0 < up <= 1
     share, how = conditions.ground_ignite([("Q's Heated (tamed beast)", up, 6.0, None)], stats)
     assert 0 <= share <= up and ("not read" in how or share == 0)
+
+
+def test_a_dead_beast_lays_no_ground_breaks_nothing_and_its_auras_on_others_stop():
+    """BEAST6 (fcc4c3b8's time-dead GAP, an OVERCOUNT): a Companion is a Reviving minion, so its hits already carry the
+    Reviving minions' alive share (minion_alive_model by its skill name); its grounds, Beacons, Armour Break and the
+    auras it gives others x the same share (models.beast_alive), never its lines on itself."""
+    from builder.search import bosses, conditions
+
+    assert models.beast_alive(None, "Companion: Q") == (1.0, models.beast_alive({}, "x")[1])
+    share, how = models.beast_alive({"Companion: Q": 0.6}, "Companion: Q")
+    assert share == 0.6 and "60%" in how
+    stats = {"_boss": bosses.DEFAULT}
+    one = {"mods": ["MonsterShockedGroundOnDeath1", "MonsterLightningBeacons1"], "group": 3, "beast": "Q",
+           "reach": (1.0, True)}
+    full = models.beast_grounds([one])
+    half = models.beast_grounds([{**one, "alive": 0.5}])
+    assert all(g["alive"] == 0.5 for g in half) and all(g["alive"] == 1.0 for g in full)
+    up_full = conditions.beast_ground_share(stats, full)[0]
+    up_half, _, how_half = conditions.beast_ground_share(stats, half)
+    assert up_full > 0 and up_half == pytest.approx(up_full * 0.5) and "alive 50%" in how_half
+    dps_full = conditions.beast_ground_damage(stats, full)[0]
+    assert dps_full > 0 and conditions.beast_ground_damage(stats, half)[0] == pytest.approx(dps_full * 0.5)
+    breaks = models.beast_breaks([{"mods": [x for x, m in models.beast_catalog()["mods"].items()
+                                            if models.BEAST_BREAK_STAT in m.get("twin_stats", {})][:1],
+                                   "group": 3, "alive": 0.25}])
+    assert all(b["alive"] == 0.25 for b in breaks)
+    # an ally aura: on you and another group x alive, on its own group not
+    aura = next(x for x, m in models.beast_catalog()["mods"].items() if m["kind"] == "ally_aura"
+                and any(st in models.BEAST_AURA_LINES and models.BEAST_AURA_LINES[st][2] == "offence"
+                        for st in m["twin_stats"]))
+    near = {("Companion: Q", 3): True, ("Other", 5): True}
+    lines_full = models.beast_mod_lines(aura, "Companion: Q", 3, near, True)[0]
+    lines_half = models.beast_mod_lines(aura, "Companion: Q", 3, near, True, alive=0.5)[0]
+    assert len(lines_full) == len(lines_half) and lines_full
+    for a, b in zip(lines_full, lines_half):
+        assert b["scale"] == pytest.approx(a["scale"] * (1.0 if a.get("group") == 3 else 0.5))

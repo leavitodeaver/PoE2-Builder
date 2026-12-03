@@ -33783,7 +33783,7 @@ def beast_breaks(companions: list[dict], catalog: dict | None = None) -> list[di
                 out.append({"group": c.get("group"), "active": c.get("active"), "beast": c.get("beast") or "",
                             "mid": c.get("mid"), "reach": c.get("reach"),  # (BEAST5: its time at the boss)
                             "speed": beast_speed(c.get("mid"), c.get("move"), catalog),
-                            "label": beast_mod_label(mod_id, catalog),
+                            "label": beast_mod_label(mod_id, catalog), "alive": c.get("alive", 1.0),  # (BEAST6)
                             "pct": number(pct[1] if isinstance(pct, list) else pct)})
     return out
 
@@ -34123,15 +34123,36 @@ def beast_speed(mid: str | None, move: float | None = None, catalog: dict | None
     return number((catalog["monsters"].get(mid or "") or {}).get("speed")) * (number(move) or 1.0)
 
 
+def beast_alive(alive: "dict | None", skill: str | None) -> tuple[float, str]:
+    """(BEAST6; fcc4c3b8's GAP, an OVERCOUNT) The share of the fight a tamed beast is alive: a Companion is a Reviving
+    Minion (KeywordPopups Companion: "a type of [Reviving] [Minion]"; Reviving: "automatically revive after a short delay
+    when killed"), so it lies dead between a death and its revival. minion_alive_model already reads it with the build's
+    other Reviving minions (MECHB40 / MECHB87: the boss preset's own hits through the minion's PoB defences, the build's
+    own death sources, forced revives, revive_seconds: the game's 7.5 s constant over the revival speed, the skill's own
+    12 s base (SummonBeastPlayer's minion_base_resummon_time_ms 12000, game 26650308 and PoB) the other row) and puts it
+    on the beast's hits by its skill name (Build.minion_alive). Its grounds, Beacons, Armour Break and the auras it gives
+    others weren't: x this share (the same reading, no second death model). Its own lines on itself aren't (its hits
+    already carry it). GAPs (labelled): the share is MECH-B's pooled one (deaths spread evenly over every Reviving minion;
+    each Tamed Companion read with the first such group's defences: PoB names them all alike); an "On Death" ground its
+    death may also lay is not counted (UNVERIFIED, the lower reading). No reading: 1.0."""
+    share = (alive or {}).get(skill or "")
+    if share is None:
+        return 1.0, "alive all fight (nothing in the build or the boss kills it in this reading)"
+    share = min(max(number(share), 0.0), 1.0)
+    return share, (f"alive {share:.0%} of the fight (the Reviving minions' alive share: the boss's hits and the build's "
+                   "own sources kill it, it revives after revive_seconds; minion_alive_model, MEDIUM)")
+
+
 def beast_on_boss(stats: dict, reach: "tuple[float, bool | None] | None", speed: float) -> tuple[float, str]:
     """(BEAST5; AUDIT53 A53-10 (1) / A53-20: a beast's hits and Armour Break were read at PoB's rate as if always on the
     boss) The share of the fight a tamed beast is at the boss, attacking: each time the boss relocates past its attack
     range (bosses.relocations: the preset's tallied relocations a second and metres each, less the build's hold on the
     boss; the share of them past `reach` as the trail grounds read it, exp(-range / metres)) it spends metres / speed
     catching up, so share = 1 / (1 + k x lag). From the build's own numbers (its speed with the build's movement lines,
-    its range); no relocation data: 1.0; no speed for the species: 1.0, labelled. NOT read (GAPs): time dead (a
-    Companion revives in 12 s; how often the boss kills it isn't modelled: an OVERCOUNT where it dies), Commands and
-    kiting that move it on purpose, its attack wind-up after arriving (LOW)."""
+    its range); no relocation data: 1.0; no speed for the species: 1.0, labelled. Time dead is NOT here: its hits get
+    the Reviving minions' alive share from minion_alive_model by its skill name (a Companion is a Reviving Minion,
+    KeywordPopups Companion), its other effects beast_alive's (BEAST6). NOT read (GAPs): Commands and kiting that move
+    it on purpose, its attack wind-up after arriving (LOW)."""
     rate, metres, how = bosses.relocations(stats, gain=False)  # (a harm here: the worst case reads the most moves)
     near = number(reach[0]) if reach else 0.0
     k = rate * math.exp(-near / metres) if metres > 0 else 0.0
@@ -34143,7 +34164,7 @@ def beast_on_boss(stats: dict, reach: "tuple[float, bool | None] | None", speed:
     share = 1.0 / (1.0 + k * lag)
     return share, (f"at the boss {share:.0%} of the fight: the boss moves past its {near:g} m range {k * 60:.1f} times a "
                    f"minute ({how}), {lag:.1f} s each to catch up at {speed:.2f} m/s (its species' speed x the build's "
-                   "movement speed on it; LOW-MEDIUM); time dead, Commands and kiting not read (GAPs)")
+                   "movement speed on it; LOW-MEDIUM); Commands and kiting not read (GAPs); time dead: the alive share, apart")
 
 
 BEAST_REACH_ROWS = ("rows: the ground reaching the boss only when the boss's centre is inside the circle (range <= the "
@@ -34167,15 +34188,18 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
                             "label": beast_mod_label(mod_id, catalog), "reach": c.get("reach"),
                             "speed": number((catalog["monsters"].get(c.get("mid") or "") or {}).get("speed"))
                             * (number(c.get("move")) or 1.0),  # (BEAST4: x the build's movement speed on it)
-                            "move": number(c.get("move")) or None})
+                            "move": number(c.get("move")) or None,
+                            "alive": c.get("alive", 1.0)})  # (BEAST6: its share alive, beast_alive)
     return out
 
 
 def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple, bool] | None = None,
                     player_near: bool = False, catalog: dict | None = None,
                     roles: tuple[str, ...] = ("offence", "defence"),
-                    reach: "tuple[float, bool | None] | None" = None, size: float = 0.0) -> tuple[list[dict], list[str]]:
-    """(the bridge lines for one kept mod on one companion, how each stat is read). Every minion line is for ONE socket
+                    reach: "tuple[float, bool | None] | None" = None, size: float = 0.0,
+                    alive: float = 1.0) -> tuple[list[dict], list[str]]:
+    """(the bridge lines for one kept mod on one companion, how each stat is read). `alive` (BEAST6, beast_alive): the
+    share of the fight the beast is alive; its auras on others (you, the other groups' minions, the boss) x it. Every minion line is for ONE socket
     group (the bridge's BridgeGroup condition, models.in_group's reading), never a skill name: PoB gives every Tamed
     Companion skill the same name (probe POE2T0051: five groups all "Companion: Starlit Harvester"). `near`: {(minion
     skill name, its group): within the aura's radius of this beast} (the beast's own group always), `player_near`: the
@@ -34233,10 +34257,10 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                 how.append(f"{stat} {value:g}: a defence line (applied in the build, not scored)")
                 continue
             if player_near:
-                mods += [on(t, value, None) for t in player_lines]
+                mods += [on(t, value * alive, None) for t in player_lines]
             for (name, where), close in sorted(reach.items(), key=lambda kv: (str(kv[0][0]), kv[0][1] or 0)):
-                if close:
-                    mods += [on(t, value, where) for t in minion_lines]
+                if close:  # (BEAST6: on others x its alive share; on itself not: its hits carry it already)
+                    mods += [on(t, value * (1.0 if where == group else alive), where) for t in minion_lines]
             within = sorted(f"{n} (group {g})" for (n, g), c in reach.items() if c)
             how.append(f"{stat} {value:g} on Allies within {radius:g} m: you "
                        f"({'within' if player_near else 'not within'}), minions within: {', '.join(within) or 'none'}")
@@ -34271,7 +34295,7 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
             if stat in BEAST_ENEMY_MODS:
                 if close:
                     name, kind_ = BEAST_ENEMY_MODS[stat]
-                    mods.append(raw_mod(name, kind_, value, tag=BEAST_TAG, enemy=True))
+                    mods.append(raw_mod(name, kind_, value * alive, tag=BEAST_TAG, enemy=True))  # (BEAST6)
                 how.append(f"{stat} {value:g} on Enemies within {radius:g} m: the boss "
                            + (f"{'is' if close else 'is not'} within it"
                               + (f" (the beast's attack range {reach[0]:g} m within {radius:g} m + the boss's {size:g} m"
@@ -34311,7 +34335,8 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
                     continue
                 auras.add(mod_id)
             lines, how = beast_mod_lines(mod_id, c["skill"], c.get("group"), c.get("near"), c.get("player_near"),
-                                         catalog, reach=c.get("reach"), size=number(c.get("size")))
+                                         catalog, reach=c.get("reach"), size=number(c.get("size")),
+                                         alive=c.get("alive", 1.0))  # (BEAST6)
             own += lines
             rows.append(f"{beast_mod_label(mod_id, catalog)} [{m.get('kind', '?')}]: " + "; ".join(how))
         mods += own
