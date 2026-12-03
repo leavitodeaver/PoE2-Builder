@@ -486,3 +486,72 @@ def test_a_trial_whose_supports_changed_is_read_as_it_would_be_kept(monkeypatch)
     at = calls.index(("supports", 9))
     assert calls[at + 1:at + 3] == ["restore", (whole, inner.COMPLEMENT_LABEL)]  # (re-read from the snapshot, whole)
     assert fake.side_press_rows[0]["score"] == 0.9 and fake.side_press_rows[0]["gems"] == whole
+
+
+def test_a_candidate_set_one_cannot_use_is_trialled_from_weapon_set_two(monkeypatch):
+    """(SYNERGY3, SWAP_COMPLEMENTS; THE USER, 3 Dec ~17:15) A complement the ranking skipped because weapon set 1 can't use
+    it is trialled from weapon set 2: set 2's slots opened with its hands, the group put on set 2 alone and set 2's hands
+    filled by the gear search, then read as any trial; kept, the skeleton gets set 2 (_swap_kept); not kept, set 2's slots
+    are closed again."""
+    monkeypatch.setattr(inner, "SIDE_PRESS", False)
+    monkeypatch.setattr(inner, "COMPLEMENTS", True)
+    monkeypatch.setattr(inner, "COMPLEMENT_SUPPORTS", False)
+    for gain, kept in ((0.5, True), (-0.5, False)):
+        calls = []
+        build = _step_build(calls)
+
+        def candidates(deadline, skip=frozenset()):
+            fake.swap_pool.append(("Armour Breaker", inner.COMPLEMENT_LABEL, {"Armour Break": (2, "x")}, ("One Hand Mace", None, "Shield")))
+            return []
+
+        def fill(index, deadline):
+            calls.append(("fill", index))
+            build.score = 1.0 + gain
+            return {"Weapon 1 Swap": SimpleNamespace(name="Mace")}
+
+        def press_round(deadline, only=None):
+            build.score = 1.0 + gain
+
+        fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                               gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                               complement_candidates=candidates, settle=lambda: None, press_round=press_round,
+                               _side_use=lambda n, i: (0.3, "chosen"),
+                               _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
+                                                                                  label=inner.COMPLEMENT_LABEL),
+                               _complement_supports=lambda index, deadline: (0, None),
+                               _unmodelled_in=lambda names, held=None: {}, _press_from=lambda name, pre: None,
+                               _swap_open=lambda hands: calls.append(("open", hands)),
+                               _swap_close=lambda: calls.append("close"), _swap_fill=fill,
+                               _swap_put=lambda index, items: calls.append(("put", index, sorted(items))),
+                               _swap_kept=lambda name, hands, items: calls.append(("kept", name)))
+        assert inner.Search.side_press_round(fake, float("inf")) is kept
+        assert calls[:3] == [("open", ("One Hand Mace", None, "Shield")), (["Armour Breaker"], inner.COMPLEMENT_LABEL),
+                             ("fill", 9)]
+        assert fake.side_press_rows[0]["weapon_set_2"] == {"hands": "One Hand Mace/Shield",
+                                                           "items": {"Weapon 1 Swap": "Mace"}}
+        if kept:
+            assert ("put", 9, ["Weapon 1 Swap"]) in calls and calls[-1] == ("kept", "Armour Breaker")
+        else:
+            assert "close" in calls and not any(c[0] == "kept" for c in calls if isinstance(c, tuple))
+
+
+def test_set_two_hands_only_where_set_one_cannot_use_the_skill(monkeypatch):
+    """(SYNERGY3) _swap_hands: None while SWAP_COMPLEMENTS is off, when the skeleton already has set 2, when the request
+    forbids swapping, or when set 1's weapon can use the skill; else the first set-2 setup the skill can use."""
+    monkeypatch.setattr(inner, "usable_with", lambda gem, weapon, held=(): weapon == gem["weaponTypes"][0])
+    monkeypatch.setattr(inner, "offhand_types", lambda ctx, weapon, offhand: (offhand,) if offhand else ())
+    monkeypatch.setattr(inner, "weapon_archetypes", lambda ctx, name, swap=False: (
+        [("Bow", None, "Quiver"), ("One Hand Mace", None, None)], []))
+    ctx = SimpleNamespace(gems={"Armour Breaker": {"weaponTypes": ["One Hand Mace"]}, "Spark": {"weaponTypes": ["Wand"]}},
+                          request=SimpleNamespace(weapon_swap="may"))
+    fake = SimpleNamespace(ctx=ctx, skeleton=SimpleNamespace(swap=False, weapon="Wand", offhand=None))
+    monkeypatch.setattr(inner, "SWAP_COMPLEMENTS", False)
+    assert inner.Search._swap_hands(fake, "Armour Breaker") is None
+    monkeypatch.setattr(inner, "SWAP_COMPLEMENTS", True)
+    assert inner.Search._swap_hands(fake, "Armour Breaker") == ("One Hand Mace", None, None)
+    assert inner.Search._swap_hands(fake, "Spark") is None  # (set 1's wand uses it)
+    fake.skeleton.swap = True
+    assert inner.Search._swap_hands(fake, "Armour Breaker") is None
+    fake.skeleton.swap = False
+    ctx.request.weapon_swap = "never"
+    assert inner.Search._swap_hands(fake, "Armour Breaker") is None

@@ -56,7 +56,7 @@ from builder.search.objective import (
     with_boss_recovery,
     with_life_es,
 )
-from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills
+from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
 from builder.search.state import EPSILON, Build, OutOfTime, model_valued_supports
 from builder.search.tree import Tree
@@ -339,6 +339,24 @@ COMPLEMENT_REREAD = os.environ.get("POE2_SEARCH_COMPLEMENT_REREAD", "1") != "0"
 SETUP_PAYOFF = os.environ.get("POE2_SEARCH_SETUP_PAYOFF", "0") == "1"
 PAYOFF_TRIALS = 2  # (a search-effort setting, LOW)
 PAYOFF_LABEL = "auto: payoff"
+# (SYNERGY3; THE USER, 3 Dec ~17:15: "does the optimizer not look for options to put in the second weapon set? that's
+# another great way to increase damage, and also another way to synergize. one weapon set is focused on lowering an
+# enemy's elemental resistances, the other set uses a damaging elemental skill"; the card: "Yes, build it") A complement
+# or payoff candidate the rankings skip because weapon set 1 can't use it (skeletons.usable_with: an attack whose weapon
+# types set 1 doesn't hold) may be trialled FROM WEAPON SET 2: set 2 gets the first weapon setup the skill can use
+# (skeletons.weapon_archetypes(swap=True): the request's set-1 weapon rules don't bind set 2), the skill's group goes on
+# set 2 alone, and the gear search fills set 2's hands by the WHOLE build's score inside the budget (Gear.gear_round
+# only those slots: its price weighed as every item's is). Then the trial goes on as any other (settle, press round from
+# the main's time, supports by score), and the best is kept only if the build scores higher. Game rules (RESEARCH88
+# R88-3, research\weapon-set-auto-swap-r88.md): using it swaps to set 2 by itself and back on the next set-1 skill,
+# instantly (0.3.0), so no swap time is charged; set 2's weapon / passives apply while it's used, set-1-only lines don't;
+# debuffs on the boss, Rage, charges and skill buffs carry over; a persistent skill on set 2 alone is off while set 1 is
+# held (weapon_set_rules, SEARCH46, run after a keep). Only where the skeleton has no set 2 yet (one already chosen for
+# a required skill: its own weapon). DEPENDS on MECHB98's weapon-swap fix (PoB's wrongWeapon read only set 1's hands:
+# a set-2 skill reads 0 uses without it, so nothing is kept). OFF: POE2_SEARCH_SWAP_COMPLEMENTS=1
+SWAP_COMPLEMENTS = os.environ.get("POE2_SEARCH_SWAP_COMPLEMENTS", "0") == "1"
+SWAP_TRIALS = 2  # (a search-effort setting, LOW)
+SWAP_SLOTS = ("Weapon 1 Swap", "Weapon 2 Swap")
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2269,9 +2287,15 @@ class Search:
             # weapon can't use (PoB: speed 0, so no press row and 0 uses), and Icestorm / Arctic Howl were never read: such
             # a candidate is skipped before any settle, its slot to the next; its row says why)
             if not self._usable_group((added or {}).get("index")):
+                hands = self._swap_hands(rel.name) if SWAP_COMPLEMENTS else None  # (SYNERGY3: set 1's weapon can't use it)
                 out_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
                                  "gems": [g["name"] for g in (added or {}).get("gems") or []], "relevance": rel.score,
-                                 "skipped": "PoB gives it no use speed in this build (its weapon / its requirements)"})
+                                 "skipped": "PoB gives it no use speed in this build (its weapon / its requirements)"
+                                 + (f"; offered from weapon set 2 ({'/'.join(h for h in hands if h)})" if hands else "")})
+                if hands:
+                    self.swap_pool = getattr(self, "swap_pool", [])
+                    self.swap_pool.append((rel.name, COMPLEMENT_LABEL if state_supports else PAYOFF_LABEL,
+                                           dict(rel.states), hands))
                 build.restore(snap)
                 continue
             states_out[rel.name] = dict(rel.states)
@@ -2299,6 +2323,59 @@ class Search:
                              "before": before, "uses": uses[0], "uses_how": uses[1]})
             build.restore(snap)
         return [n for _, n in sorted(read, key=lambda x: (-x[0], x[1]))]
+
+    def _swap_hands(self, name: str) -> tuple[str | None, str | None, str | None] | None:
+        """(SYNERGY3, SWAP_COMPLEMENTS) (weapon, sub-type, off hand) for weapon set 2 when `name` is an attack weapon set 1
+        can't use and the skeleton has no set 2 yet: the first of skeletons.weapon_archetypes(swap=True) the skill can
+        use (none: None). The request's ban on swapping (weapon_swap never) holds."""
+        if not SWAP_COMPLEMENTS or self.skeleton.swap or WeaponSwap(self.ctx.request.weapon_swap) == WeaponSwap.NEVER:
+            return None
+        gem = self.ctx.gems.get(name)
+        sk = self.skeleton
+        if gem is None or usable_with(gem, sk.weapon, offhand_types(self.ctx, sk.weapon, sk.offhand)):
+            return None
+        try:
+            archetypes, _ = weapon_archetypes(self.ctx, name, swap=True)
+        except (KeyError, ValueError):
+            return None
+        return next((a for a in archetypes if a[0] and usable_with(gem, a[0], offhand_types(self.ctx, a[0], a[2]))),
+                    None)
+
+    def _swap_open(self, hands) -> None:
+        """(SYNERGY3) Weapon set 2's hand slots for the gear search, as Search.__init__ makes them for a swap skeleton."""
+        weapon, sub, offhand = hands
+        held = offhand_types(self.ctx, weapon, offhand)
+        self.gear.slots["Weapon 1 Swap"] = SlotSpec(weapon, sub)
+        if held:
+            self.gear.slots["Weapon 2 Swap"] = SlotSpec(held[0], None, held[1:])
+        self._swap_forget()
+
+    def _swap_close(self) -> None:
+        """(SYNERGY3) Weapon set 2's slots taken away again (a trial not kept), with what the gear search learnt there."""
+        for slot in SWAP_SLOTS:
+            self.gear.slots.pop(slot, None)
+        self._swap_forget()
+
+    def _swap_forget(self) -> None:
+        for slot in SWAP_SLOTS:
+            for memo in (self.gear._options, self.gear.shortlist, self.gear.rares):
+                memo.pop(slot, None)
+            self.gear.rare_tried.discard(slot)
+
+    def _swap_fill(self, index: int | None, deadline: float) -> dict:
+        """(SYNERGY3) The trial group `index` put on weapon set 2 alone, then set 2's hands filled by the gear search on the
+        whole build's score (Gear.gear_round, those slots only). Returns {slot: the item it holds}."""
+        if index is not None:
+            self.build.set_group(index=index, set1=False, set2=True)
+        self.gear.gear_round(deadline, full=True, only=[s for s in SWAP_SLOTS if s in self.gear.slots])
+        return {slot: self.build.equipped.get(slot) for slot in SWAP_SLOTS if self.build.equipped.get(slot) is not None}
+
+    def _swap_put(self, index: int | None, items: dict) -> None:
+        """(SYNERGY3) The group back on set 2 alone with set 2's chosen hands (after a restore dropped them)."""
+        if index is not None:
+            self.build.set_group(index=index, set1=False, set2=True)
+        for slot, option in items.items():
+            self.gear.put(slot, option)
 
     def _usable_group(self, index: int | None) -> bool:
         """(SYNERGY2) Whether PoB gives the group's skill a use speed in this build (useRates speed > 0, as press_candidates
@@ -2464,6 +2541,7 @@ class Search:
         self.side_press_drift = build.score - start
         ranked = self.side_press_candidates()[:SIDE_PRESS_TRIALS] if SIDE_PRESS else []
         labels = {name: SIDE_PRESS_LABEL for name in ranked}
+        self.swap_pool = []  # (SYNERGY3, SWAP_COMPLEMENTS: the rankings' candidates set 1's weapon can't use)
         if COMPLEMENTS:
             for name in [n for n in self.complement_candidates(deadline, skip=set(ranked)) if n not in labels][
                     :COMPLEMENT_TRIALS]:
@@ -2474,6 +2552,16 @@ class Search:
                     :PAYOFF_TRIALS]:
                 ranked.append(name)
                 labels[name] = PAYOFF_LABEL
+        swap_hands: dict[str, tuple] = {}  # (SYNERGY3: candidates trialled from weapon set 2, their set-2 hands)
+        for name, label, states, hands in self.swap_pool:
+            if len(swap_hands) >= SWAP_TRIALS:
+                break
+            if name in labels:
+                continue
+            ranked.append(name)
+            labels[name], swap_hands[name] = label, hands
+            if label == COMPLEMENT_LABEL:
+                self.complement_states = {**getattr(self, "complement_states", {}), name: states}
         if not ranked:
             return False
         cap = self.ctx.request.max_buttons
@@ -2482,12 +2570,15 @@ class Search:
         best: tuple[float, str] | None = None
         rows = []
         trial_gems: dict[str, list[dict] | None] = {}  # (SYNERGY2: a complement trial's gems after its supports round)
+        swap_items: dict[str, dict] = {}  # (SYNERGY3: each set-2 trial's set-2 hands, as the gear search filled them)
         for name in ranked:
             if clock.now() > deadline:
                 break
             level = gems.usable_level(name)
             if level is None:
                 continue
+            if name in swap_hands:
+                self._swap_open(swap_hands[name])
             if labels[name] == COMPLEMENT_LABEL:
                 added = self._complement_group(name, level, getattr(self, "complement_states", {}).get(name))
             elif labels[name] == PAYOFF_LABEL:  # (bare: the main builds its state; its supports by score below)
@@ -2496,6 +2587,8 @@ class Search:
             else:
                 added = build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}],
                                         label=labels[name], fullDPS=True)
+            if name in swap_hands:  # (SYNERGY3: on set 2 alone, set 2's hands chosen for the whole build)
+                swap_items[name] = self._swap_fill((added or {}).get("index"), deadline)
             self.settle()
             build.score = build.objective.score(build.stats)
             fits = cap is None or len(gems.buttons()) <= cap
@@ -2513,6 +2606,8 @@ class Search:
                         if COMPLEMENT_REREAD and trial_gems[name]:  # (SYNERGY3: read as the kept skill is re-applied)
                             build.restore(snap)
                             added = build.set_group(gems=trial_gems[name], label=labels[name], fullDPS=True)
+                            if name in swap_hands:
+                                self._swap_put((added or {}).get("index"), swap_items.get(name) or {})
                             self.settle()
                             build.score = build.objective.score(build.stats)
                         pre = build.snapshot()
@@ -2528,7 +2623,11 @@ class Search:
             rows.append({"name": name, "gems": group_gems,
                          "score": score, "dps": build.objective.dps(build.stats),
                          "rate": press_choices(build).get(name, 0.0), "ranking": labels[name], "uses": uses[0],
-                         "uses_how": uses[1], "support_changes": changed, "unmodelled": unmodelled})
+                         "uses_how": uses[1], "support_changes": changed, "unmodelled": unmodelled,
+                         **({"weapon_set_2": {"hands": "/".join(h for h in swap_hands[name] if h),
+                                              "items": {s: getattr(o, "name", None) for s, o in
+                                                        (swap_items.get(name) or {}).items()}}}
+                            if name in swap_hands else {})})
             # (SYNERGY1, probes POE2T11106 / 11107: a skill the models use 0 times a second was "kept" on a score move
             # that isn't its own (Detonate Dead at the start's exact score; Cull The Weak +0.13 score while Full DPS fell
             # 2%): with COMPLEMENTS a side press is kept only if it is used)
@@ -2537,17 +2636,24 @@ class Search:
                     and (best is None or score > best[0])):
                 best = (score, name)
             build.restore(snap)
+            if name in swap_hands:
+                self._swap_close()
         self.side_press_rows = rows
         if best is None:
             return False
         name = best[1]
+        if name in swap_hands:
+            self._swap_open(swap_hands[name])
         if trial_gems.get(name):  # (SYNERGY2: the trial's group as its supports round left it)
-            build.set_group(gems=trial_gems[name], label=labels[name], fullDPS=True)
+            kept = build.set_group(gems=trial_gems[name], label=labels[name], fullDPS=True)
         elif labels[name] == COMPLEMENT_LABEL:
-            self._complement_group(name, gems.usable_level(name), getattr(self, "complement_states", {}).get(name))
+            kept = self._complement_group(name, gems.usable_level(name),
+                                          getattr(self, "complement_states", {}).get(name))
         else:
-            build.set_group(gems=[{"name": name, "level": gems.usable_level(name), "quality": GEM_QUALITY}],
-                            label=labels[name], fullDPS=True)
+            kept = build.set_group(gems=[{"name": name, "level": gems.usable_level(name), "quality": GEM_QUALITY}],
+                                   label=labels[name], fullDPS=True)
+        if name in swap_hands:  # (SYNERGY3: set 2's hands as its trial chose them)
+            self._swap_put((kept or {}).get("index"), swap_items.get(name) or {})
         self.settle()
         build.score = build.objective.score(build.stats)
         pre = build.snapshot() if labels[name] in (COMPLEMENT_LABEL, PAYOFF_LABEL) else None
@@ -2556,8 +2662,32 @@ class Search:
             self._press_from(name, pre)
         if build.score <= before + EPSILON:  # (the re-applied state must hold the trial's gain)
             build.restore(snap)
+            if name in swap_hands:
+                self._swap_close()
             return False
+        if name in swap_hands:
+            self._swap_kept(name, swap_hands[name], swap_items.get(name) or {})
         return True
+
+    def _swap_kept(self, name: str, hands: tuple, items: dict) -> None:
+        """(SYNERGY3, SWAP_COMPLEMENTS) A set-2 complement kept: the skeleton gets weapon set 2 with its hands (so the
+        weapon sets step and the gear rounds see it from now on), the skill stays on set 2 (swap_locked), SEARCH46's set
+        rules run (a set-2-only persistent skill, the main skill's pin), and the play guide says how it is played."""
+        weapon, sub, offhand = hands
+        self.skeleton = replace(self.skeleton, swap=True, swap_weapon=weapon, swap_sub=sub, swap_offhand=offhand)
+        self.swap_locked.add(name)
+        self.weapon_set_rules()
+        held = ", ".join(getattr(o, "name", "?") for o in items.values()) or "the gear search's pick"
+        self.play_notes["swap_complement"] = {
+            "label": f"{name} from weapon set 2", "value": held,
+            "basis": (f"{name} needs a {'/'.join(h for h in hands if h)} that weapon set 1 doesn't hold: using it swaps to "
+                      "set 2 by itself and the next set-1 skill swaps back, instantly (RESEARCH88 R88-3; 0.3.0 'Swapping "
+                      "weapons is now instant'), so no swap time is counted; its presses are counted from the main "
+                      "skill's time. Debuffs it leaves on the boss, Rage, charges and its buffs carry over to set 1; "
+                      "set-1-only weapon lines are off while it is used, and a persistent skill on set 2 alone is off "
+                      "while you hold set 1. Weapon-tied buffs lost on swap: not modelled (a few player reports say "
+                      "some are; the later patch notes fix those as bugs: LOW-MEDIUM)"),
+            "confidence": "theory (game rules RESEARCH88 R88-3; the set-2 item by the gear search's score)"}
 
     def feeder_round(self, deadline: float) -> bool:
         """(SEARCH40; FEEDER_ROUND's comment) A Twister build's Whirlwind feeders: each legal one added as a side group,
