@@ -9743,6 +9743,29 @@ function bridge.chargeGain()
 	}
 end
 
+-- (MECHC88: flasks.OWN_OFF's note) chargeGain read with one charm slot's effect switched off: a charm is used when its
+-- event happens while its effect is DOWN, so its own trigger (the boss's Stuns, ailments and hits on you) is read without
+-- its own effect (For Utopia's "Defend with 200% of Armour" and its Stone Charm "Cannot be Stunned"; a Thawing Charm's
+-- "Immune to Freeze"). The item stays equipped; only the slot's "active" flag is off for this one reading, then put back
+-- and the build recalculated as it was. A slot already off reads as chargeGain does.
+function bridge.chargeGainSlotOff(args)
+	local slot = build.itemsTab.slots[args.slot]
+	if not (slot and slot.active) then
+		return bridge.chargeGain()
+	end
+	setSlotActive(args.slot, false)
+	local ok, out = pcall(function()
+		recalc()
+		return bridge.chargeGain()
+	end)
+	setSlotActive(args.slot, true)
+	recalc()
+	if not ok then
+		error(out, 0)
+	end
+	return out
+end
+
 -- (MECHC66; RESEARCH63 R63-5) The build's DPS with every flask and charm slot's effect off, for the length of a boss fight
 -- the flasks' and charms' starting stock of uses is spread over (flasks.Charges.of: the boss's Life / this DPS, the longer
 -- fight and the lower reading, since the flasks feed the DPS). The items stay equipped (a Concoction keeps its flask);

@@ -184,6 +184,9 @@ class Charges:
     spent_charges: float = 0.0
     spent_need: float = 0.0
     spent_how: str = ""
+    # (MECHC88: OWN_OFF's note) ((item text, Charges read with that charm's own slot off), ...) for each switched-on charm
+    # whose trigger is the boss's Stuns, ailments, Slows or hits on you; trigger_rate reads its event from that reading
+    own_off: tuple = ()
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -196,8 +199,10 @@ class Charges:
         if data.get("charm"):  # (MECHC21: only a build with charms reads its lines for the charm line)
             cached = getattr(build, "_build_texts", None)  # (state.Build's per-commit cache of the same lines)
             texts = cached() if callable(cached) else [line["text"] for line in build.call("sourceLines")["lines"]]
-        gain = cls.from_bridge(data, bosses.kill_stats(boss).get(bosses.KILLS_STAT) or 0.0, boss,
-                               deflect_stops=deflect_stops(texts or []))
+        kills, stops = bosses.kill_stats(boss).get(bosses.KILLS_STAT) or 0.0, deflect_stops(texts or [])
+        gain = cls.from_bridge(data, kills, boss, deflect_stops=stops)
+        if OWN_OFF:  # (MECHC88: OWN_OFF's note) each switched-on charm's own trigger, read with its effect down
+            gain = own_off_readings(build, gain, data, kills, boss, stops)
         if gain.bloom_rate > 0:  # (MECHC61: BLOOM_REMNANTS' note)
             gain = bloom_remnants(build, gain, texts if texts is not None else _texts(build))
         if gain.add_kills > 0:  # (MECHC62: CORPSE_CHARGES' note; a lone boss leaves no corpses: no bridge call)
@@ -332,6 +337,65 @@ class Charges:
 
 
 CHARM_OWN_STUNS = os.environ.get("POE2_CHARM_OWN_STUNS", "1") != "0"  # (MECHC86; =0: charm triggers read the live Stuns)
+
+# (MECHC88; SEARCH57's 2b75d two-state flip, MECHC87's POE2T0897 / 0898; the manager's fixed-point ruling "solve it, don't
+# flip") A charm is used when its event happens while its effect is DOWN (RESEARCH26 R26-5, SETTLED MEDIUM-HIGH: a charm
+# can't be used again during its own effect), so its trigger is read with its OWN slot off: For Utopia (a Stone Charm,
+# "Used when you become Stunned") has two effects that lower its own trigger, its base's "Cannot be Stunned" (MECHC86's
+# stunAvoidNoCharm took that one off) and "Defend with 200% of Armour during effect" (smaller hits, fewer Light Stuns);
+# read with its slot on, its uptime fell (10.92% off -> 1.43% on in POE2T0898), the next sync switched it off, the reading
+# rose again: a flip every sync. The same holds for the other charms whose base buff is their own trigger's immunity
+# (PoB Bases/flask.lua: Thawing "Immune to Freeze", Staunching "Immune to Bleeding", Antidote "Immune to Poison", Dousing
+# "Immune to Ignite", Grounding "Immune to Shock", Stone "Cannot be Stunned"; the bridge's ailmentAvoid reads 100 when
+# immune) and for any charm whose effect changes the boss's hits on you. bridge.chargeGainSlotOff gives chargeGain with
+# that slot's "active" flag off (one recalculation, then put back); other charms stay as they are (each charm read alone;
+# MECHC86's stunAvoidNoCharm still takes every charm's Stun immunity off its Stun reading: the upper reading of an
+# overlapping second Stone Charm, LOW). REFRESH (UNVERIFIED, RESEARCH87 R87-2 open): whether an event during the effect
+# refreshes a charm already in effect; R26-5 says it can't be USED again, so its ON-state events are not counted (if R87-2
+# finds a refresh, they would lengthen each use: a higher reading). Cached per commit (build.commits), slot and item.
+# =0: the live reading, as before (the flip).
+OWN_OFF = os.environ.get("POE2_CHARM_OWN_OFF", "1") != "0"
+OWN_OFF_TRIGGER = re.compile(r"used when you (?:become (?:ignited|frozen|shocked|poisoned|stunned)|start bleeding|"
+                             r"are affected by a slow|take (?:fire|cold|lightning|chaos|physical) damage from a hit)", re.I)
+OWN_OFF_KEYS = ("enemySkillTime", "stunThreshold", "stunAvoid", "stunAvoidNoCharm", "takenByType", "evade", "block",
+                "ailmentAvoid", "ailmentThreshold", "deflect", "active")
+OWN_OFF_MARK = (" (read with its own effect down, as it is used: R26-5; a refresh of an effect already up is R87-2, "
+                "UNVERIFIED, not counted)")
+
+
+def own_off_readings(build, gain: Charges, data: dict, kills: float, boss: str | None, stops: tuple) -> Charges:
+    """`gain` with own_off set: each switched-on charm whose trigger OWN_OFF_TRIGGER reads, with its slot's chargeGain
+    read off (bridge.chargeGainSlotOff), as a Charges of its own (OWN_OFF's note)."""
+    equipped = getattr(build, "equipped", None) or {}
+    active = data.get("active") or {}
+    commits = getattr(build, "commits", None)
+    cache = getattr(build, "_own_off_cache", None)
+    if not isinstance(cache, dict):
+        cache = {}
+    pairs = []
+    for slot in CHARM_SLOTS:
+        option = equipped.get(slot)
+        raw = getattr(option, "raw", None) or ""
+        if option is None or not active.get(slot) or not OWN_OFF_TRIGGER.search(raw):
+            continue
+        # (the live reading's hit inputs too: a change that skipped a commit still reads afresh)
+        key = (commits, raw, boss, kills, stops, repr([data.get(k) for k in OWN_OFF_KEYS]))
+        off = cache.get(slot) if commits is not None else None
+        if off is None or off[0] != key:
+            read = banner_flask(build, build.call("chargeGainSlotOff", slot=slot))
+            off = (key, Charges.from_bridge(read, kills, boss, deflect_stops=stops))
+            cache[slot] = off
+        pairs.append((raw, off[1]))
+    if commits is not None:
+        try:
+            build._own_off_cache = cache
+        except AttributeError:
+            pass
+    if not pairs:
+        return gain
+    from dataclasses import replace
+
+    return replace(gain, own_off=tuple(pairs))
 
 
 # (MECHC27; COV31 H4-5) "Deflected Hits cannot inflict Bleeding on you" / "... Maim on you" (Staunch Deflection's lines;
@@ -479,6 +543,9 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
     trigger this reads (its charges alone decide, as before)."""
     import re
 
+    if gain.own_off and (off := next((g for raw, g in gain.own_off if raw == trigger), None)) is not None:
+        got = trigger_rate(trigger, off)  # (MECHC88: OWN_OFF's note; `off` carries no own_off of its own)
+        return got if got is None else (got[0], got[1] + OWN_OFF_MARK)
     text = trigger.lower()
     if m := re.search(r"used when you take (fire|cold|lightning|chaos|physical) damage from a hit", text):
         kind = m.group(1).capitalize()
