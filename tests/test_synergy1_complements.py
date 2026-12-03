@@ -1,0 +1,133 @@
+"""SYNERGY1 (THE USER, 2 Dec ~19:50: "leap slam to prime an enemy for stun, boneshatter uses the primed stun"): the complement
+step's relevance table (builder/search/complements.py: the states a main skill reads, the skills that build them, from the
+game data) and its place in SEARCH56's side presses step (inner.Search.side_press_round's second ranking, OFF unless
+POE2_SEARCH_COMPLEMENTS=1). Pure: the game tables and PoB's gems.json, no PoB engine."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from builder.search import complements, inner
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="module")
+def gems() -> dict[str, dict]:
+    path = next((ROOT / "data").glob("pob-*/gems.json"), None)
+    if path is None or complements._tables() is None:
+        pytest.skip("no PoB export / extracted game tables in this checkout (data/)")
+    return {g["name"]: g for g in json.loads(path.read_text(encoding="utf-8"))["gems"] if not g.get("legacy")}
+
+
+def test_boneshatter_reads_heavy_stun_and_leap_slam_builds_it(gems):
+    reads = complements.main_reads([gems["Boneshatter"]])
+    assert "Heavy Stun" in reads and "crushing_blow" in reads["Heavy Stun"]
+    built = complements.builds(gems["Leap Slam"], set(reads))
+    assert built["Heavy Stun"][0] == complements.EXPLICIT  # (its hit_damage_stun_multiplier stat)
+    assert complements.builds(gems["Seismic Cry"], set(reads))["Heavy Stun"][0] == complements.EXPLICIT  # (Crushing Blows)
+
+
+def test_a_cold_spell_builds_freeze_and_no_heavy_stun(gems):
+    assert "Freeze" in complements.main_reads([gems["Glacial Cascade"]])
+    got = complements.builds(gems["Ice Nova"], {"Freeze", "Heavy Stun"})
+    assert "Freeze" in got and "Heavy Stun" not in got  # (its freeze multiplier / Cold hits; Cold builds no Heavy Stun:
+    # models.stun_uncold)
+
+
+def test_a_skill_that_cannot_build_a_state_is_not_its_builder(gems):
+    # Leap Slam consumes Fully Broken Armour and carries cannot_break_armour
+    assert "Armour Break" in complements.main_reads([gems["Leap Slam"]])
+    assert "Armour Break" not in complements.builds(gems["Leap Slam"], {"Armour Break"})
+    assert "Armour Break" in complements.builds(gems["Armour Breaker"], {"Armour Break"})
+
+
+def test_the_main_reads_a_state_from_the_builds_own_lines(gems):
+    reads = complements.main_reads([gems["Ice Nova"]], ["40% more Damage against Heavy Stunned enemies"])
+    assert "the build's line" in reads["Heavy Stun"]
+
+
+def test_a_full_state_needs_no_builder(gems):
+    reads = complements.main_reads([gems["Boneshatter"]])
+    pool = {n: gems[n] for n in ("Leap Slam", "Seismic Cry")}
+    assert {r.name for r in complements.relevance(pool, reads)} == {"Leap Slam", "Seismic Cry"}
+    assert complements.relevance(pool, reads, {"Heavy Stun": 1.0}) == []
+    build = SimpleNamespace(enemy_shares={"HeavyStunned": 0.999}, ailment_uptimes={"Frozen": 0.2},
+                            full_break_up=(0.5, "why"))
+    assert complements.filled(build) == {"Heavy Stun": 0.999, "Freeze": 0.2, "Armour Break": 0.5}
+
+
+def test_no_tables_reads_types_and_descriptions_only(monkeypatch):
+    assert complements.effect_stat_ids(None) == frozenset()
+    gem = {"name": "X", "skillTypes": ["ConsumesFullyBrokenArmour"], "description": "", "grantedEffectId": None}
+    assert "Armour Break" in complements.main_reads([gem])
+
+
+def test_off_by_default_and_the_side_step_stays_as_it_was(monkeypatch):
+    """COMPLEMENTS off: SEARCH56's step runs as before (no complement ranking is asked for)."""
+    monkeypatch.delenv("POE2_SEARCH_COMPLEMENTS", raising=False)
+    assert inner.os.environ.get("POE2_SEARCH_COMPLEMENTS", "0") != "1"
+    monkeypatch.setattr(inner, "SIDE_PRESS", False)
+    monkeypatch.setattr(inner, "COMPLEMENTS", False)
+
+    class _Boom:
+        def __getattr__(self, name):
+            raise AssertionError(f"the step touched the build ({name}) while switched off")
+
+    fake = SimpleNamespace(build=_Boom(), gems=_Boom(), ctx=_Boom())
+    assert inner.Search.side_press_round(fake, float("inf")) is False
+
+
+def test_complement_trials_join_the_own_damage_ones_from_one_snapshot(monkeypatch):
+    """Both rankings: the own-damage candidates first, then the complement ones it didn't name, each tried from the same
+    snapshot under its own label; the best that beats the start is kept."""
+    monkeypatch.setattr(inner, "SIDE_PRESS", True)
+    monkeypatch.setattr(inner, "COMPLEMENTS", True)
+    calls, asked = [], {}
+
+    class _Build:
+        score = 1.0
+        stats = {}
+
+        def main_group(self):
+            return {"index": 1}
+
+        def snapshot(self):
+            return {"score": self.score}
+
+        def restore(self, snap):
+            calls.append("restore")
+            self.score = snap["score"]
+
+        def set_group(self, **kw):
+            calls.append((kw["gems"][0]["name"], kw["label"]))
+            return {"index": 9}
+
+        def groups(self):
+            return []
+
+    build = _Build()
+    build.objective = SimpleNamespace(score=lambda stats: build.score, dps=lambda stats: 0.0)
+    gains = {"Sunder": 1.5, "Leap Slam": 3.0, "Seismic Cry": 2.0}
+    current = {}
+
+    def press_round(deadline, only=None):
+        build.score = gains[next(iter(only))]
+
+    def complement_candidates(deadline, skip=frozenset()):
+        asked["skip"] = set(skip)
+        return ["Sunder", "Leap Slam", "Seismic Cry"]
+
+    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                           gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                           side_press_candidates=lambda: ["Sunder"], complement_candidates=complement_candidates,
+                           settle=lambda: None, press_round=press_round)
+    assert inner.Search.side_press_round(fake, float("inf")) is True
+    assert asked["skip"] == {"Sunder"}
+    assert calls[:4] == [("Sunder", inner.SIDE_PRESS_LABEL), "restore", ("Leap Slam", inner.COMPLEMENT_LABEL), "restore"]
+    assert calls[-1] == ("Leap Slam", inner.COMPLEMENT_LABEL) and build.score == 3.0
+    assert [r["name"] for r in fake.side_press_rows] == ["Sunder", "Leap Slam", "Seismic Cry"]  # (no name twice)
+    assert [r["ranking"] for r in fake.side_press_rows] == [inner.SIDE_PRESS_LABEL] + [inner.COMPLEMENT_LABEL] * 2

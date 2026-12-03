@@ -32,6 +32,7 @@ from builder.search.conditions import (
 )
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
+from builder.search import complements
 from builder.search.gems import META_LABEL, Gems
 from builder.search.jewels import Jewels
 from builder.search import jewels as jewels_module  # (JEWEL10: the last task's jewel round)
@@ -292,6 +293,19 @@ SIDE_PRESS_LABEL = "auto: side press"
 # Kinds with a round of their own or not pressed as a plain button (Channel: held, its own hold model; the ranking's
 # always-on Full DPS would mislead for it)
 SIDE_PRESS_SKIP = frozenset({"Meta", "Persistent", "Triggered", "Channel", "Totem", "Mark", "Minion", "Aura", "Buff"})
+# (SYNERGY1; THE USER, 2 Dec ~19:50: "once a "main skill" is chosen ... look for other skills that can be used to complement
+# that main skill") The side presses step's second ranking: candidates that BUILD a state the main skill reads (Primed for
+# Stun, Frozen, Fully Broken Armour, ...; builder/search/complements.py, game data) ranked by the WHOLE build's score
+# through our models with the candidate pressed (Search.complement_candidates), the best trialled beside SEARCH56's
+# own-damage ones. Warcries join the pool with it (no other round adds Seismic Cry's Crushing Blows). OFF until a 3-seed
+# gate (POE2_SEARCH_COMPLEMENTS=1)
+COMPLEMENTS = os.environ.get("POE2_SEARCH_COMPLEMENTS", "0") == "1"
+COMPLEMENT_RANK = 6  # relevant candidates read through our models, one settle each (a search-effort setting, LOW)
+COMPLEMENT_TRIALS = 2  # of those, tried for real with the press round (a search-effort setting, LOW)
+# The press rate a candidate is READ at in the ranking only (a search grid point, as PRESS_RATES: the trial's press round
+# chooses its real rate among PRESS_RATES, and a cooldown / duration skill keeps its own rate: models.press_use_rate)
+COMPLEMENT_RANK_RATE = 1.0
+COMPLEMENT_LABEL = "auto: complement"
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2127,41 +2141,111 @@ class Search:
                 self._press(name, best)
         self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
 
-    def side_press_candidates(self) -> list[str]:
-        """(SEARCH56) Damaging skills the build doesn't have, ranked by what PoB says each adds to Full DPS as a group of
-        its own (always on: a ranking only), those that add anything; [] when no group or button is left."""
+    def _side_pool(self) -> tuple[dict[str, dict], list[dict]] | None:
+        """(SEARCH56; SYNERGY1 split it out) {name: gem} of the skills the side presses step may add (not in the build, not
+        a support, an Attack / Spell (SYNERGY1: or a Warcry, with COMPLEMENTS), none of SIDE_PRESS_SKIP's kinds, offered:
+        allowed, priced, affordable, usable), and the build's groups; None when no group or button is left."""
         build, gems = self.build, self.gems
         groups = build.groups()
         if len([g for g in groups if not g["fromItem"]]) >= gem_group_limit(build):
-            return []
+            return None
         cap = self.ctx.request.max_buttons
         if cap is not None and len(gems.buttons()) >= cap:
-            return []
+            return None
         present = {g["name"] for grp in groups for g in grp["gems"]}
         left, usage = gems.budget_left(), gems.usage_stats()
-        names = [n for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
-                 and {"Attack", "Spell"} & set(gem["skillTypes"]) and not SIDE_PRESS_SKIP & set(gem["skillTypes"])
-                 and gems._offered(n, left, usage)]
-        if not names:
-            return []
+        kinds = {"Attack", "Spell", "Warcry"} if COMPLEMENTS else {"Attack", "Spell"}
+        pool = {n: gem for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
+                and kinds & set(gem["skillTypes"]) and not SIDE_PRESS_SKIP & set(gem["skillTypes"])
+                and gems._offered(n, left, usage)}
+        return pool, groups
+
+    def _own_full_dps(self, names: list[str]) -> dict[str, float]:
+        """{name: PoB's what-if Full DPS with it added as a Full DPS group of its own} (always on: a ranking only)."""
         cases = [{"newGroup": [n], "level": GEM_LEVEL, "quality": GEM_QUALITY, "fullDPS": True} for n in names]
         full = []
         for start in range(0, len(cases), 50):
-            full += build.call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS"], fullDPS=True,
-                               skipEHP=True)["results"]
-        base = number(build.stats.get("FullDPS"))
-        return [n for _, n in sorted(((number(r.get("FullDPS")), n) for r, n in zip(full, names)
-                                      if number(r.get("FullDPS")) > base), reverse=True)]
+            full += self.build.call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS"], fullDPS=True,
+                                    skipEHP=True)["results"]
+        return {n: number(r.get("FullDPS")) for r, n in zip(full, names)}
+
+    def side_press_candidates(self) -> list[str]:
+        """(SEARCH56) Damaging skills the build doesn't have, ranked by what PoB says each adds to Full DPS as a group of
+        its own (always on: a ranking only), those that add anything; [] when no group or button is left."""
+        found = self._side_pool()
+        if not found or not found[0]:
+            return []
+        names = [n for n, gem in found[0].items() if {"Attack", "Spell"} & set(gem["skillTypes"])]
+        if not names:
+            return []
+        own = self._own_full_dps(names)
+        base = number(self.build.stats.get("FullDPS"))
+        return [n for _, n in sorted(((own[n], n) for n in names if own[n] > base), reverse=True)]
+
+    def complement_candidates(self, deadline: float, skip: set[str] = frozenset()) -> list[str]:
+        """(SYNERGY1, COMPLEMENTS; THE USER, 2 Dec ~19:50: a skill that preps the main one, "leap slam to prime an enemy
+        for stun, boneshatter uses the primed stun") Side skills ranked by what they add to the WHOLE build through our
+        models, not by their own damage: (1) the states the main skill's group reads or consumes and the build doesn't
+        already hold all fight (complements.main_reads / filled: game data and the build's own lines); (2) the pool's
+        skills that build one of them (complements.relevance: their stat ids / skill types), ordered by relevance, then by
+        PoB's own what-if Full DPS (a bigger hit builds more of a buildup); (3) the first COMPLEMENT_RANK of them each
+        added as a pressed Full DPS group from ONE snapshot and the whole build settled with it pressed COMPLEMENT_RANK_RATE
+        times a second (a cooldown skill on its cooldown, a duration skill from its floor: models.press_use_rate), its
+        score read; ranked by that score, highest first. `skip`: names the caller trials anyway. Rows in
+        self.complement_rows (the report)."""
+        build = self.build
+        self.complement_rows = []
+        main = build.main_group()
+        found = self._side_pool()
+        if main is None or not found or not found[0] or clock.now() > deadline:
+            return []
+        pool, groups = found
+        known = self.ctx.any_gems
+        main_gems = [known[g["name"]] for g in main["gems"] if g.get("enabled", True) and g["name"] in known]
+        reads = complements.main_reads(main_gems, build._build_texts())
+        full = complements.filled(build)
+        self.complement_reads = {"reads": reads, "full": {s: v for s, v in full.items() if s in reads}}
+        relevant = [r for r in complements.relevance(pool, reads, full) if r.name not in skip]
+        if not relevant:
+            return []
+        own = self._own_full_dps([r.name for r in relevant])
+        relevant.sort(key=lambda r: (-r.score, -own.get(r.name, 0.0), r.name))
+        before = build.score
+        snap = build.snapshot()
+        read: list[tuple[float, str]] = []
+        for rel in relevant[:COMPLEMENT_RANK]:
+            if clock.now() > deadline:
+                break
+            level = self.gems.usable_level(rel.name)
+            if level is None:
+                continue
+            build.set_group(gems=[{"name": rel.name, "level": level, "quality": GEM_QUALITY}], label=COMPLEMENT_LABEL,
+                            fullDPS=True)
+            score, dps = self._press(rel.name, COMPLEMENT_RANK_RATE)
+            read.append((score, rel.name))
+            self.complement_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
+                                         "relevance": rel.score, "own_full_dps": own.get(rel.name, 0.0),
+                                         "ranked_score": score, "ranked_dps": dps, "before": before})
+            build.restore(snap)
+        return [n for _, n in sorted(read, key=lambda x: (-x[0], x[1]))]
 
     def side_press_round(self, deadline: float) -> bool:
-        """(SEARCH56, SIDE_PRESS) Add the best damaging side skill as a Full DPS group of its own, pressed at the rate the
-        press round picks for it: SIDE_PRESS_TRIALS candidates (side_press_candidates) each tried for real from one
-        snapshot (added, settled, its rate chosen, read), the best kept only if the score rises and its button fits the
-        request's cap. True if the score rose."""
-        if not SIDE_PRESS or clock.now() > deadline or self.build.main_group() is None:
+        """(SEARCH56, SIDE_PRESS; SYNERGY1, COMPLEMENTS) Add the best side skill as a Full DPS group of its own, pressed at
+        the rate the press round picks for it. One step, two rankings: SIDE_PRESS_TRIALS candidates by their own damage
+        (side_press_candidates, with SIDE_PRESS) and COMPLEMENT_TRIALS by what they add to the whole build through our
+        models (complement_candidates, with COMPLEMENTS), each tried for real from one snapshot (added, settled, its
+        rate chosen, read), the best kept only if the score rises and its button fits the request's cap. True if the
+        score rose."""
+        if not (SIDE_PRESS or COMPLEMENTS) or clock.now() > deadline or self.build.main_group() is None:
             return False
         build, gems = self.build, self.gems
-        ranked = self.side_press_candidates()
+        ranked = self.side_press_candidates()[:SIDE_PRESS_TRIALS] if SIDE_PRESS else []
+        labels = {name: SIDE_PRESS_LABEL for name in ranked}
+        if COMPLEMENTS:
+            for name in [n for n in self.complement_candidates(deadline, skip=set(ranked)) if n not in labels][
+                    :COMPLEMENT_TRIALS]:
+                ranked.append(name)
+                labels[name] = COMPLEMENT_LABEL
         if not ranked:
             return False
         cap = self.ctx.request.max_buttons
@@ -2169,13 +2253,13 @@ class Search:
         snap = build.snapshot()
         best: tuple[float, str] | None = None
         rows = []
-        for name in ranked[:SIDE_PRESS_TRIALS]:
+        for name in ranked:
             if clock.now() > deadline:
                 break
             level = gems.usable_level(name)
             if level is None:
                 continue
-            build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}], label=SIDE_PRESS_LABEL,
+            build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}], label=labels[name],
                             fullDPS=True)
             self.settle()
             build.score = build.objective.score(build.stats)
@@ -2184,7 +2268,7 @@ class Search:
                 self.press_round(deadline, only={name})
             score = build.score if fits else None
             rows.append({"name": name, "score": score, "dps": build.objective.dps(build.stats),
-                         "rate": press_choices(build).get(name, 0.0)})
+                         "rate": press_choices(build).get(name, 0.0), "ranking": labels[name]})
             if score is not None and score > before + EPSILON and (best is None or score > best[0]):
                 best = (score, name)
             build.restore(snap)
@@ -2193,7 +2277,7 @@ class Search:
             return False
         name = best[1]
         build.set_group(gems=[{"name": name, "level": gems.usable_level(name), "quality": GEM_QUALITY}],
-                        label=SIDE_PRESS_LABEL, fullDPS=True)
+                        label=labels[name], fullDPS=True)
         self.settle()
         build.score = build.objective.score(build.stats)
         self.press_round(deadline, only={name})

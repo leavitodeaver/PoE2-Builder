@@ -1,0 +1,268 @@
+"""(SYNERGY1; THE USER, 2 Dec 2026 ~19:50: "once a "main skill" is chosen ... look for other skills that can be used to
+complement that main skill") Which skills could SET UP the main skill: the STATES the main skill's group reads or consumes
+(Primed for Stun, Frozen, Fully Broken Armour, Shocked, ...), read from the game data, and which candidate skills BUILD
+each state, read from the same data. A RELEVANCE filter only: it never scores anything. The search's complement step
+(inner.Search.complement_candidates) reads the relevant candidates through OUR models (the whole build settled with the
+candidate pressed) and trials the best for real; a candidate this table misses can still be found by the own-damage
+ranking beside it (SEARCH56's side presses), so a gap here costs search reach, never a dropped mechanic.
+
+Sources, all game data (never popularity):
+- each gem's granted effect stat ids, every stat set (GrantedEffects -> GrantedEffectStatSets: Implicit / Constant stats,
+  and the first GrantedEffectStatSetsPerLevel row's AdditionalStats / FloatStats), from the newest extracted game tables
+  (data/game-*/tables; none in the checkout: the gem's skill types and description only, said in its rows);
+- the gem's skill types and description (PoB's gems.json, ctx.gems);
+- the build's own lines (sourceLines: passives, items, ...) for the main's reads: a tree line "more Damage against
+  Heavy Stunned enemies" is a read whichever group carries it.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+# A builder whose stats name the state outright counts EXPLICIT; one that builds it as any hit of its kind does (every
+# damaging hit builds Heavy Stun but Cold, a Cold hit builds Freeze, ...) counts GENERIC. Weights only order candidates
+# before OUR models read them (inner.COMPLEMENT_RANK), never a score.
+EXPLICIT, GENERIC = 2, 1
+
+
+@dataclass(frozen=True)
+class State:
+    """One state a main skill can read, and how a candidate builds it. Patterns are regexes (case-insensitive)."""
+    name: str
+    read_stats: str = ""  # over the main group's stat ids (active and supports)
+    read_types: frozenset = frozenset()  # the main group's skill types
+    read_text: str = ""  # over the main group's descriptions and the build's lines
+    build_stats: str = ""  # over a candidate's stat ids
+    build_types: frozenset = frozenset()  # a candidate's skill types that build it outright
+    generic_types: frozenset = frozenset()  # a candidate's skill types that build it as any hit of the kind (GENERIC)
+    generic_hits: bool = False  # any damaging Attack / Spell hit builds it (GENERIC; Heavy Stun)
+    not_stats: str = ""  # a candidate stat that says it can't build it (cannot_break_armour, never_freeze, ...)
+    fill: str = ""  # where the build's current share of it is published (filled(): a full state needs no builder)
+    note: str = ""
+
+
+# (checked for the table: every player gem's stat ids holding each state's keywords, game 26650308, all stat sets:
+# scratch/SYNERGY1/map/stat_users.json and families.txt; the readers each state's models use are in the SYNERGY1 report's
+# MAP table. A state missing here is a search-reach gap, never a dropped mechanic: the own-damage ranking still offers
+# every skill)
+STATES: tuple[State, ...] = (
+    State("Heavy Stun", read_stats=r"crushing_blow|heavy_stun(?!_decay)|against_heavy_stunned|stunned_enem|on_stunned\b",
+          read_text=r"heavy stun|primed for stun|\bstunned enem|crushing blow",
+          build_stats=r"stun_multiplier|stun_damage|crushing_blow", generic_hits=True,
+          not_stats=r"cannot_cause_stun(?!_but_allow_stun_buildup)",
+          fill="HeavyStunned", note="every damaging hit builds the Heavy Stun bar but Cold (models.stun_uncold)"),
+    State("Freeze", read_stats=r"frozen|consume_enemy_freeze|has_freeze_cull|_on_freeze|per_freeze|freeze_consumed",
+          read_text=r"\bfrozen\b|primed for freeze|consumes? (?:a |the )?freeze",
+          build_stats=r"freeze_multiplier|can_freeze|freeze_duration|freezing_mark", generic_types=frozenset({"Cold"}),
+          not_stats=r"never_freeze", fill="Frozen"),
+    State("Chill", read_stats=r"chilled|chill_consumed|consume.*chill", read_text=r"\bchilled\b",
+          build_stats=r"chill_effect|chill_as_though|chilled_ground", generic_types=frozenset({"Cold"}),
+          not_stats=r"never_freeze_or_chill|cannot_chill"),
+    State("Shock", read_stats=r"shocked|consume_enemy_shock|consumed_a_shock|from_shock|_on_shock|consuming_shock",
+          read_text=r"\bshocked\b", build_stats=r"shock_chance|chance_to_shock|shocked_ground|can_shock|shock_effect",
+          generic_types=frozenset({"Lightning"}), not_stats=r"never_shock|never_freeze_shock_ignite", fill="Shocked"),
+    State("Ignite", read_stats=r"ignited|vs_burning|consume_ignite|consuming_aggravated_ignite|_on_ignite|per_ignite",
+          read_text=r"\bignited\b|\bburning enem", build_stats=r"ignite_chance|chance_to_ignite|can_ignite|burning_ground",
+          generic_types=frozenset({"Fire"}), not_stats=r"never_ignite|never_freeze_shock_ignite", fill="Ignited"),
+    State("Electrocute", read_stats=r"electrocuted|freeze_or_electrocute", read_text=r"\belectrocuted\b",
+          build_stats=r"can_electrocute|electrocutes_as_though|electrocute_multiplier"),
+    State("Pin", read_stats=r"pinned|on_pin\b|when_pinning", read_text=r"\bpinned\b", build_stats=r"can_pin|pin_buildup",
+          not_stats=r"cannot_pin", fill="Pinned"),
+    State("Daze", read_stats=r"dazed", read_text=r"\bdazed\b", build_stats=r"chance_to_daze|daze_on",
+          not_stats=r"cannot_daze"),
+    State("Armour Break",
+          read_stats=r"fully_broken_armour|consume_armour_break|armour_broken|fully_armour_break|broken_armour_consume",
+          read_types=frozenset({"ConsumesFullyBrokenArmour"}), read_text=r"broken armour|armour broken|fully broken",
+          build_stats=r"apply_x_armour_break|dealt_as_armour_break|taken_as_armour_break|sunder_armor_break|"
+                      r"armour_break_amount|armour_break_for_%",
+          not_stats=r"cannot_break_armour", fill="full_break_up"),
+    State("Poison", read_stats=r"poisoned|vs_poisoned|per_poison_stack|stored_poison|poison_consumed|active_poison",
+          read_text=r"\bpoisoned\b", build_stats=r"chance_to_poison|poison_on_hit|poisons_without_hit",
+          not_stats=r"cannot_poison"),
+    State("Bleed", read_stats=r"bleeding_enem|vs_bleeding|consume_bleed|blood_loss", read_text=r"\bbleeding enem",
+          build_stats=r"chance_to_inflict_bleeding|bleed_on_hit|aggravate_bleeding", not_stats=r"cannot_cause_bleeding"),
+    State("Blind", read_stats=r"blinded", read_text=r"\bblinded\b", build_stats=r"chance_to_blind|blind_on_hit",
+          not_stats=r"cannot_inflict_blind"),
+    State("Exposure", read_stats=r"exposure(?!_for)", read_text=r"\bexposure\b",
+          build_stats=r"exposure_on_hit|inflict_exposure|exposure_magnitude|oil_exposure|exposure_compounding"),
+    State("Withered", read_stats=r"withered_enem|per_wither", read_text=r"\bwithered\b",
+          build_stats=r"wither_on_hit|withered_base_duration|withered_on_hit|withering_presence"),
+    State("Impale", read_stats=r"impaled|consume_impale", read_text=r"\bimpaled?\b",
+          build_stats=r"impale_on_hit|impale_chance|can_impale", not_stats=r"cannot_impale"),
+    State("Corpse", read_stats=r"corpse", read_text=r"\bcorpses?\b", build_stats=r"create_corpse|corpse_on|corpses_created",
+          note="corpses: kills (no kill on a lone boss) or skills that make them (Unearth's Bone Construct)"),
+    State("Charges", read_stats=r"(?:power|frenzy|endurance)_charges?_consumed|requires_x_(?:power|frenzy|endurance)|"
+                                r"per_(?:power|frenzy|endurance)_charge|consume_x_(?:power|frenzy|endurance)",
+          read_types=frozenset({"ConsumesCharges", "SkillConsumesEnduranceChargesOnUse", "SkillConsumesFrenzyChargesOnUse",
+                                "SkillConsumesPowerChargesOnUse"}),
+          read_text=r"consumes? (?:an? |all |\w+ )?(?:power|frenzy|endurance) charges?",
+          build_stats=r"gain_?\w*_(?:power|frenzy|endurance)_charge|grant_x_(?:power|frenzy|endurance)_charges|"
+                      r"(?:power|frenzy|endurance)_charge_on"),
+    State("Infusion", read_stats=r"consumes_a_\w+_infusion|from_infusion", read_text=r"\binfusions?\b",
+          build_stats=r"spawn_\w*infusion", build_types=frozenset({"GeneratesInfusion"})),
+    State("Remnant", read_stats=r"remnant", read_text=r"\bremnants?\b", build_stats=r"spawn_remnant|create_\w*remnant",
+          build_types=frozenset({"GeneratesRemnants"})),
+    State("Glory", read_types=frozenset({"HasUsageCondition"}), read_text=r"\bglory\b", build_stats=r"glory_per|generates_glory"),
+    State("Ground", read_stats=r"ground_effect_type|while_on_\w*ground|standing_on", read_text=r"\b(?:jagged|shocked|chilled|"
+          r"ignited|burning|consecrated|cursed) ground\b",
+          build_stats=r"create_\w*ground|creates_\w*ground|_ground_on_|can_create_jagged_ground",
+          build_types=frozenset({"CreatesGroundEffect"}), not_stats=r"cannot_create_jagged_ground"),
+    State("Fissure", read_text=r"\bfissures?\b", build_types=frozenset({"CreatesFissure"})),
+    State("Parried", read_stats=r"parry_debuff|parried", read_text=r"\bparried\b", build_stats=r"parry"),
+)
+STATE_NAMES = tuple(s.name for s in STATES)
+FULL_FILL = 0.995  # (conditions.FULL_UPTIME: from 99.5% simply on: a builder adds nothing to a full state)
+GAME_TABLES = ("GrantedEffects", "GrantedEffectStatSets", "GrantedEffectStatSetsPerLevel", "Stats")
+
+
+@lru_cache(maxsize=1)
+def _tables() -> dict | None:
+    """The newest extracted game tables this checkout has (None: none; the gems' types and descriptions only)."""
+    root = Path(__file__).resolve().parents[2] / "data"
+    for folder in sorted(root.glob("game-*"), reverse=True):
+        paths = [folder / "tables" / f"{name}.json" for name in GAME_TABLES]
+        if all(p.exists() for p in paths):
+            return {name: json.loads(p.read_text(encoding="utf8")) for name, p in zip(GAME_TABLES, paths)}
+    return None
+
+
+@lru_cache(maxsize=1)
+def _effect_index() -> dict[str, list[int]]:
+    """granted effect id -> its stat set row indices (StatSet first, then AdditionalStatSets)."""
+    tables = _tables()
+    if tables is None:
+        return {}
+    out = {}
+    for row in tables["GrantedEffects"]:
+        sets = [row.get("StatSet"), *(row.get("AdditionalStatSets") or [])]
+        out[row["Id"]] = [s for s in sets if isinstance(s, int)]
+    return out
+
+
+@lru_cache(maxsize=1)
+def _first_level_rows() -> dict[int, dict]:
+    """stat set index -> its first GrantedEffectStatSetsPerLevel row (the per-level stat ids are the same at every level)."""
+    tables = _tables()
+    out: dict[int, dict] = {}
+    for row in tables["GrantedEffectStatSetsPerLevel"] if tables else ():
+        out.setdefault(row.get("StatSet"), row)
+    return out
+
+
+@lru_cache(maxsize=4096)
+def effect_stat_ids(effect_id: str | None) -> frozenset[str]:
+    """Every stat id of a granted effect, all its stat sets: Implicit / Constant stats and the per-level AdditionalStats
+    / FloatStats ids (frozenset() when the tables or the effect are missing)."""
+    tables = _tables()
+    if tables is None or not effect_id:
+        return frozenset()
+    stats, sets = tables["Stats"], tables["GrantedEffectStatSets"]
+    ids: set[str] = set()
+    per = _first_level_rows()
+    for index in _effect_index().get(effect_id, ()):
+        if not 0 <= index < len(sets):
+            continue
+        for column in ("ImplicitStats", "ConstantStats"):
+            ids.update(stats[i]["Id"] for i in sets[index].get(column) or () if isinstance(i, int) and i < len(stats))
+        level = per.get(index) or {}
+        for column in ("AdditionalStats", "FloatStats"):
+            ids.update(stats[i]["Id"] for i in level.get(column) or () if isinstance(i, int) and i < len(stats))
+    return frozenset(ids)
+
+
+def gem_profile(gem: dict) -> tuple[frozenset[str], frozenset[str], str]:
+    """(stat ids, skill types, description) of one gems.json gem."""
+    return (effect_stat_ids(gem.get("grantedEffectId")), frozenset(gem.get("skillTypes") or ()),
+            str(gem.get("description") or ""))
+
+
+def _match(pattern: str, words) -> list[str]:
+    if not pattern:
+        return []
+    rx = re.compile(pattern, re.I)
+    return [w for w in words if rx.search(w)]
+
+
+def main_reads(gems: list[dict], texts: list[str] = ()) -> dict[str, str]:
+    """{state: why} the main skill's group reads or consumes: its gems' (active and supports) stat ids, skill types and
+    descriptions, and the build's own lines (`texts`)."""
+    out: dict[str, str] = {}
+    for state in STATES:
+        why = []
+        for gem in gems:
+            ids, types, text = gem_profile(gem)
+            hits = _match(state.read_stats, ids) + sorted(state.read_types & types) + (
+                [f"its description"] if state.read_text and re.search(state.read_text, text, re.I) else [])
+            if hits:
+                why.append(f"{gem.get('name')}: {', '.join(hits[:3])}")
+        lines = _match(state.read_text, texts)
+        if lines:
+            why.append(f"the build's line '{lines[0]}'" + (f" (+{len(lines) - 1} more)" if len(lines) > 1 else ""))
+        if why:
+            out[state.name] = "; ".join(why)
+    return out
+
+
+def cold_only(types: frozenset) -> bool:
+    """A Cold spell with no other damage type in its skill types (Cold hits build no Heavy Stun: models.stun_uncold). An
+    Attack's weapon damage may be anything, so an Attack is never cold-only here."""
+    return "Cold" in types and not types & {"Fire", "Lightning", "Physical", "Chaos", "Attack"}
+
+
+def builds(gem: dict, states: list[str] | set[str]) -> dict[str, tuple[int, str]]:
+    """{state: (weight, why)} of the `states` this candidate gem builds (EXPLICIT: its stats or types name it; GENERIC:
+    any hit of its kind builds it). A candidate whose stats say it can't build the state (not_stats) gets nothing."""
+    ids, types, _ = gem_profile(gem)
+    out: dict[str, tuple[int, str]] = {}
+    damaging = bool({"Attack", "Spell", "Damage"} & types) and "base_deal_no_damage" not in ids
+    for state in STATES:
+        if state.name not in states or _match(state.not_stats, ids):
+            continue
+        hits = _match(state.build_stats, ids) + sorted(state.build_types & types)
+        if hits:
+            out[state.name] = (EXPLICIT, ", ".join(sorted(hits)[:3]))
+        elif damaging and (state.generic_types & types):
+            out[state.name] = (GENERIC, f"its {'/'.join(sorted(state.generic_types & types))} hits")
+        elif damaging and state.generic_hits and not cold_only(types):
+            out[state.name] = (GENERIC, "its hits")
+    return out
+
+
+def filled(build) -> dict[str, float]:
+    """{state: the share of the fight the build already holds it} from what the condition resolver publishes on the
+    build (build.ailment_uptimes, build.enemy_shares, build.full_break_up); a state not published isn't listed (unknown:
+    treated as not full)."""
+    out: dict[str, float] = {}
+    published = {**(getattr(build, "enemy_shares", None) or {}), **(getattr(build, "ailment_uptimes", None) or {})}
+    broken = getattr(build, "full_break_up", None)
+    if isinstance(broken, tuple) and broken:
+        published["full_break_up"] = broken[0]
+    for state in STATES:
+        if state.fill and state.fill in published:
+            try:
+                out[state.name] = float(published[state.fill] or 0.0)
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+@dataclass
+class Relevance:
+    name: str
+    score: int
+    states: dict[str, tuple[int, str]] = field(default_factory=dict)
+
+
+def relevance(candidates: dict[str, dict], reads: dict[str, str], full: dict[str, float] | None = None) -> list[Relevance]:
+    """The candidates that build at least one of the main's open states (`reads` minus those `full` holds at FULL_FILL),
+    each with its summed weight, highest first (ties: by name; the caller orders ties by its own second key)."""
+    open_states = {s for s in reads if (full or {}).get(s, 0.0) < FULL_FILL}
+    out = []
+    for name, gem in candidates.items():
+        got = builds(gem, open_states)
+        if got:
+            out.append(Relevance(name, sum(w for w, _ in got.values()), got))
+    return sorted(out, key=lambda r: (-r.score, r.name))
