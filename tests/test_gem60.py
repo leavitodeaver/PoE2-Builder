@@ -85,6 +85,23 @@ def test_a_stat_set_its_own_model_gives_no_use_is_not_a_choice():
     assert gems_mod.NEVER_SETS is True
 
 
+def test_a_set_whose_share_nobody_read_stays_a_choice():
+    """(GEM61; SEARCH56 / SEARCH57's review of never_sets) only a share READ as 0 drops a set: a None share (unknown) keeps
+    it a choice, and so does a set the note doesn't name."""
+    from types import SimpleNamespace
+
+    from builder.search import gems as gems_mod
+
+    group = {"mainActiveSkill": 1, "skills": [{"name": "Boneshatter", "statSets": ["Initial Strike", "Shockwave"]}]}
+    owner = SimpleNamespace(assumptions=SimpleNamespace(active=[
+        {"label": "mix", "set_shares": {"Initial Strike": 1.0, "Shockwave": None}}]))
+    assert gems_mod.Gems.never_sets(owner, group) == set()
+    owner.assumptions.active[0]["set_shares"] = {"Initial Strike": 1.0}  # (the Shockwave not named: unknown)
+    assert gems_mod.Gems.never_sets(owner, group) == set()
+    owner.assumptions.active[0]["set_shares"] = {"Initial Strike": 1.0, "Shockwave": 0}
+    assert gems_mod.Gems.never_sets(owner, group) == {(1, "Shockwave")}
+
+
 def test_a_ferocious_roar_is_a_rage_source_for_furious_slams_enraged_part():
     """(GEM61; POE2T10813 / 10814) gated_set_share read Furious Slam's Rage from the build's line texts only, so a build
     whose Rage comes from a Ferocious Roar (models.roar_model: 2 Rage per enemy Power x 20 = 40 a roar, average Rage 25)

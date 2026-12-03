@@ -1410,7 +1410,8 @@ class Gems:
             shares = note.get("set_shares") if isinstance(note, dict) else None
             if not shares or not set(shares) <= labels:
                 continue
-            never |= {(index, label) for label, share in shares.items() if not number(share) > 0}
+            # (SEARCH56 / SEARCH57's review) only a share READ as 0: a missing / None share is unknown, the set stays a choice
+            never |= {(index, label) for label, share in shares.items() if share is not None and number(share) <= 0}
         return never
 
     def choice_parts(self, settle: bool, assume: tuple[str, ...]) -> dict | None:
