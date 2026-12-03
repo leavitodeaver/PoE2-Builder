@@ -17209,17 +17209,26 @@ class Assumptions:
         # Spectre gem from one shared monster (CalcDefence.lua 205-216), so a name key read the FIRST copy's row for all
         # (a56658fa: seven "Companion: Crag Leaper" copies at group 8's 8,552 Life and RANGED stance, for 7,331-46,400
         # and six MELEE ones). The plain name keeps the first copy's row (models.copy_get falls back to it).
+        # (TRAIN 166 merge, AUDIT55 A55-2 (e): BEAST6's a25af5f0 split the Tamed Companion groups its own way (a mean of
+        # each group's rate under the name); these per-copy keys are kept instead (they reach the alive share and the
+        # side rows too), with a25af5f0's species in the cache key below)
         spots: dict = {}
+        beast_spots: list[tuple[int, int]] = []  # (BEAST6: each Tamed Companion copy's spot, for its species in the key)
+        groups_by = {g["index"]: g["skills"] for g in groups}
         for g in groups:
             for n, skill in enumerate(g["skills"], 1):
                 if skill["name"] in names and (skill["name"], g["index"]) not in spots:
                     spots[(skill["name"], g["index"])] = (g["index"], n)
+                    if skill.get("id") in models.BEAST_GEM_IDS:
+                        beast_spots.append((g["index"], n))
         key = (tuple(sorted(spots.items())),
                tuple((g["index"], g.get("enabled"), tuple((x.get("name"), x.get("level"), x.get("quality"),
                                                           x.get("enabled", True)) for x in g.get("gems") or []))
                      for g in groups),
                tuple(sorted(e["text"] for e in build.call("sourceLines")["lines"])),
-               tuple(sorted((k, repr(v)) for k, v in (build.call("getConfig")["input"] or {}).items())))
+               tuple(sorted((k, repr(v)) for k, v in (build.call("getConfig")["input"] or {}).items())),
+               # (BEAST6) each Tamed Companion group's monster: its Life and defences move with the species chosen
+               tuple((i, a, (groups_by.get(i) or [{}] * a)[a - 1].get("minion")) for i, a in beast_spots))
         if key == self.minion_cache[0]:
             return self.minion_cache[1]
         rows: dict[str, dict] = {}

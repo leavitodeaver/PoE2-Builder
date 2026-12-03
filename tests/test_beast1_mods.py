@@ -802,3 +802,40 @@ def test_a_dead_beast_lays_no_ground_breaks_nothing_and_its_auras_on_others_stop
     assert len(lines_full) == len(lines_half) and lines_full
     for a, b in zip(lines_full, lines_half):
         assert b["scale"] == pytest.approx(a["scale"] * (1.0 if a.get("group") == 3 else 0.5))
+
+
+def test_each_tamed_companion_group_dies_at_its_own_minions_life():
+    """BEAST6 (a25af5f0), kept at the TRAIN 166 merge on MECH-B's per-copy keys (AUDIT55 A55-2 (e)): PoB names every
+    Tamed Companion group alike, so a name-keyed row read every species at the first one's Life. Assumptions.minion_rows
+    gives each copy (name, group) its own useRates row (its own minion's Life and defences), and a species change in one
+    group reads the rows again (a25af5f0's species in the cache key)."""
+    from builder.search import assumptions as A
+
+    class Fake:
+        def __init__(self):
+            self.species, self.asked = "Quadrilla", 0
+
+        def groups(self):
+            return [{"index": i, "enabled": True, "gems": [],
+                     "skills": [{"name": "Companion: Q", "id": models.BEAST_GEM_IDS[0], "minion": m}]}
+                    for i, m in ((3, self.species), (4, "Wild Wolf"))]
+
+        def call(self, what, **kw):
+            if what == "useRates":
+                self.asked += 1
+                return {"rates": [{"index": i, "active": a, "minionLife": 1000.0 * i}
+                                  for i, a in zip(kw["indices"], kw["actives"])]}
+            return {"sourceLines": {"lines": []}, "getConfig": {"input": {}}}[what]
+
+    found = [models.Skill("Companion: Q", group=g, summon={"persistent": True}) for g in (3, 4)]
+    a = object.__new__(A.Assumptions)
+    a.build, a.minion_cache = Fake(), (None, {})
+    rows = a.minion_rows(found)
+    assert models.copy_get(rows, "Companion: Q", 3)["minionLife"] == 3000.0
+    assert models.copy_get(rows, "Companion: Q", 4)["minionLife"] == 4000.0
+    asked = a.build.asked
+    a.minion_rows(found)
+    assert a.build.asked == asked  # (nothing changed: the cache)
+    a.build.species = "Crag Leaper"
+    a.minion_rows(found)
+    assert a.build.asked == asked + 1  # (a species change in group 3 reads the rows again)
