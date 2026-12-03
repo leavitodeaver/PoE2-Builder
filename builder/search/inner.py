@@ -1906,11 +1906,47 @@ class Search:
         from builder.search.models import time_cuts
         objective = self.build.objective
         raw = sum(number(getattr(objective, k, 0.0)) for k in ("press_busy", "glory_busy", "upkeep_busy"))
-        try:
-            lines = sum(share for _, share in time_cuts(self.assumptions.mods, self.skeleton.main_skill))
-        except AttributeError:
-            lines = 0.0
+        # the lines as the ledger read them (its note: the main ROW's name, e.g. "Spectre: Powered Zealot" for a Summon
+        # Spectre build, 5f8320acfa), else the installed lines on the skeleton's main skill
+        note = next((n for n in getattr(getattr(self, "assumptions", None), "active", None) or []
+                     if n.get("label") == "The player's time, shared out*" and isinstance(n.get("shares"), dict)), None)
+        if note is not None:
+            lines = number(note["shares"].get("lines"))
+        else:
+            try:
+                lines = sum(share for _, share in time_cuts(self.assumptions.mods, self.skeleton.main_skill))
+            except AttributeError:
+                lines = 0.0
         return lines + max(raw, 0.0) - 1.0
+
+    def press_fit_trim(self) -> list[tuple[str, float, float]]:
+        """(TIME4, PRESS_FIT; A53-15's 5f8320acfa: Mace Strike chosen at 2/s fit on its own, then upkeep_round charged
+        Earthquake's casts AFTER the rates, 124% of the fight paid first) While the time paid first passes the fight,
+        the chosen press whose step down to the next lower PRESS_RATES rate loses the least score takes that step (each
+        step scored for real); the lowest a press goes is 0. Returns [(skill, from, to)]."""
+        build = self.build
+        steps: list[tuple[str, float, float]] = []
+        while PRESS_FIT and self.time_over() > 1e-6:
+            choices = press_choices(build)
+            names = [n for n, r in choices.items() if n != BYPASS_CUT and number(r) > 0]
+            if not names:
+                break
+            over, best = self.time_over(), None
+            for name in sorted(names):
+                now = number(choices[name])
+                lower = max((r for r in PRESS_RATES if r < now - 1e-9), default=0.0)
+                score, _ = self._press(name, lower)
+                # (only a step that frees time paid first: a press rated in Full DPS is the ledger's, not this sum's)
+                if self.time_over() < over - 1e-9 and (best is None or score > best[0] + EPSILON):
+                    best = (score, name, now, lower)
+                self._press(name, now)
+            if best is None:
+                break  # (nothing chosen frees that time: the rest is lines / kept-up casts, named by the ledger's row)
+            _, name, now, lower = best
+            self._press(name, lower)
+            steps.append((name, now, lower))
+            self.press_rows.setdefault(name, {}).setdefault("held_to_fight", now)  # (the rate it was chosen at)
+        return steps
 
     def press_round(self, deadline: float) -> bool:
         """Choose how often the player presses each side skill with no cooldown or duration (PRESS_RATES), one skill at a
@@ -1947,6 +1983,8 @@ class Search:
                 break
         self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
+        if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
+            self.upkeep_round()
         return build.score > before + EPSILON
 
     def bypass_round(self, deadline: float | None = None) -> None:

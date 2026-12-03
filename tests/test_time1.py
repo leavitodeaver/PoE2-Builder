@@ -598,6 +598,42 @@ def test_a_rest_is_not_read_before_the_least_settles():
     assert search._rest_rescore("least 4", 8, 4)[1] == 0.0
 
 
+def test_kept_up_casts_after_the_rates_trim_the_presses_to_the_fight():
+    # (TIME4; A53-15's 5f8320acfa: a chosen press fit on its own, then upkeep_round charged kept-up casts after the
+    # rates: 124% of the fight paid first) the press round's last step steps the chosen press down until it fits
+    import test_press_round as tp
+
+    class FreeObjective(tp.FakeObjective):
+        def dps(self, stats):
+            return stats["CombinedDPS"]
+
+    class SlowBuild(tp.FakeBuild):
+        def __init__(self):
+            super().__init__()
+            self.objective = FreeObjective()
+            self.recalc()
+            self.score = self.objective.score(self.stats)
+
+        def recalc(self):
+            self.stats = {"CombinedDPS": 100.0 * (1.0 + self.objective.press_choices.get(tp.MARK, 0.0))}
+
+        def call(self, name, **kw):
+            if name == "useRates":
+                return {"rates": [{"index": 2, "name": tp.MARK, "speed": 2.0}] if 2 in kw["indices"] else []}
+            return super().call(name, **kw)
+
+    build = SlowBuild()
+    search = tp.fake_search(build)
+    # (time paid first charged after the rates: 70% of the fight; glory_busy, which a settle keeps: the fake has no
+    # kept-up rows for upkeep_sync to recompute upkeep_busy from)
+    search.upkeep_round = lambda: setattr(build.objective, "glory_busy", 0.7)
+    search.press_round(float("inf"))
+    # 2/s fit alone (busy 1.0); beside 0.7 only 0.5/s fits (0.25 + 0.7 <= 1; 1/s: 0.5 + 0.7 past it)
+    assert build.objective.press_choices[tp.MARK] == 0.5
+    assert search.time_over() <= 1e-9
+    assert search.press_rows[tp.MARK]["held_to_fight"] == 2.0
+
+
 def test_a_spell_a_totem_uses_keeps_its_whole_rate_but_not_under_cannons_ready():
     # (TIME5; MECHB95 on a6a5efecd0) PoE2's Spell Totem is a meta gem: the socketed spell (Grim Pillars) has no
     # totemLimit of its own, only the bridge's byTotem (UsedByTotem): it needs no casts of the player's. Under Cannons,
