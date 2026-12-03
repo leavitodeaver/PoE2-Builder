@@ -11774,21 +11774,107 @@ def ground_shock_magnitude(mag: dict | None) -> tuple[float, str]:
 # own ground and an ally's (a tamed beast's, a minion's) give 0 for Stormwalker / Frostwalker / Flamewalker and the "while
 # on ... Ground" lines; the old reading (THE USER's 11 Nov 2026 answer) is kept as a labelled row. The lines switch on only
 # from BOSS / MAP ground: of the presets, Arbiter of Ash's Chilled Ground, The Raven Trickster's Ignited Ground and Atziri's
-# Shocked Ground (boss_hits.GROUND_AILMENTS) make one, but no rate is modelled for those skills: 0, a labelled GAP (an
-# UNDERCOUNT for those bosses; no flat rate); maps' ground mods aren't modelled (pinnacle arenas). Re-check at the 1.0 patch
+# Shocked Ground (boss_hits.GROUND_AILMENTS) make one: boss_ground_share below (MECH130, from the tables and RESEARCH86's
+# fight clips, each labelled); maps' ground mods aren't modelled (pinnacle arenas). Re-check at the 1.0 patch
 # notes (11 Dec 2026): GGG never said whether it is intended.
 GROUND_LINES_RULING = ("your own and an ally's ground don't give you the 'on Ground' state (only ground hostile to you "
                        "does: THE USER's ruling 2 Dec 2026, RESEARCH85 HIGH / MEDIUM-HIGH)")
 
 
 def _ground_lines_off(kind: str, got: tuple, stats: dict) -> tuple[object, str]:
-    """0 for a "while on `kind` Ground" line (the note above), the old reading as a labelled row."""
+    """A "while on `kind` Ground" line: the boss's own ground (boss_ground_share), never yours or an ally's (the note
+    above); the old reading as a labelled row."""
     old = number(got[2]) if len(got) == 3 else 0.0
+    row = (f"row: your own / an ally's ground if it counted (THE USER's 11 Nov reading, reversed 2 Dec): on {old:.0%} of "
+           "the fight" + (f" ({got[1]})" if got[1] else ""))
+    share, how, play = boss_ground_share(kind, stats)
+    if share >= MIN_UPTIME:
+        basis = f"{how}; your own and an ally's ground not counted ({GROUND_LINES_RULING}); {row}"
+        return (*_box(share, basis), False, play) if play else _box(share, basis)
+    return 0.0, f"0: {GROUND_LINES_RULING}; {how}; {row}"
+
+
+# The boss's own ground under you (MECH130; the manager's MECH130 brief, item 2: "model each ground skill's rate under the
+# boss from the boss data ... no flat rate (no data: 0, labelled)"; RESEARCH86's R86-1 / R86-2 / R86-3, 2 Dec 2026:
+# research/atziri-shocked-ground-r86.md, raven-ignited-ground-r86.md, arbiter-chilled-ground-r86.md). Of the presets only
+# three make a Shocked / Chilled / Ignited Ground (boss_hits.GROUND_AILMENTS, RESEARCH14 #67's ground chain: skill art
+# variation -> GroundEffects -> GroundEffectTypes -> its AilmentApplicationAura buff; checked again against
+# MonsterVarieties.GrantedEffects of the live game 26744644: CGEAtziriLightningGround is on AtziriBossPhaseOne only (not
+# PhaseTwo), CGETangmazuPillarSlamBurn on TangmazuBoss, GSDemonClawBossChillSeedBlanket on DemonClawBoss;
+# scratch/mech130/gx3). No table links a ground to the skill that makes it (the server's .ais), so the rates come from
+# the tables' durations and cooldowns plus RESEARCH86's fight clips (the game decides these rates; each number labelled).
+# The worst-case pinnacle takes, for a gain, the LOWEST real preset (AUDIT29 A29-1): nine presets make no such ground, 0.
+# - Atziri, the Red Queen (Shocked, MEDIUM-LOW): her ~25 s Elemental Spear Combo (AtziriElementalSpearCombo, cooldown 25 s)
+#   lays a lane of lightning runes toward you that keeps crackling after the burst (R86-1: lanes 26 s apart in one clip;
+#   the ground 5 s, CGEAtziriLightningGround's base_skill_effect_duration, HIGH): 5 / 25 = 20% of phase 1, the preset's
+#   whole fight; aimed at you, so a Stormwalker player stands in it (CLAUDE.md: a build that takes the line plays to feed
+#   it). Rows: if her 3 s throws (MPSAtziriLightningProj, sharing cooldown group 13 with the Fire / Blood throws) made it
+#   too, 1 - exp(-5/9) = 43% (1 throw in 3 lightning) or 81% (every throw; R86-1 saw no lasting ground from them, LOW).
+# - The Raven Trickster (Ignited, LOW-MEDIUM): his pillars ("You rise... and fall.", GSTangmazuPillarUpward / FallDamage)
+#   leave 1-3 burning patches 2-3 m across near you, 4.5 s each (CGETangmazuPillarSlamBurn, HIGH), ~43 s apart in his main
+#   stage (one clip: gaps 52 / 33 s): ~10% of the main stage, ~9% of the fight (R86-2's 8-10%). Rows: 0 (never stepped
+#   in), 20% (two patches back to back); his Fury minions' slam also leaves Ignited Ground 1.5 s (CGETangmazuMinionSlamBurn
+#   on DeliriumMinionFury), its rate UNVERIFIED: a row, not counted.
+# - The Arbiter of Ash (Chilled; size / trigger MEDIUM, timing LOW-MEDIUM): in phase 2 only (below 55%; he heals to full
+#   at the change, 0.4.0) Chilled Ground covers the WHOLE arena from when he stabs the white Cold Sphere (or you step on
+#   it) until the black orb's burning ground replaces it (GSDemonClawBossChillSeedBlanket lasts 1e9 ms: the seed's life).
+#   One 0.5.0 fight: ~35% of phase 2 chilled; phase 2 holds 1 / (1 + 0.45) of the Life to remove (he heals to full), so
+#   ~24% of the fight. Rows: 0.5.4's 20 s sphere buff (if the ground follows it, UNVERIFIED) ~17%; 0. A PLAY STRATEGY (the
+#   play guide's "with it" row, Conditions.alt_uptimes): step on the white orb, never the black, and chill holds for most
+#   of phase 2: ~50% of the fight (R86-3's 50-60%, LOW).
+BOSS_GROUND_SECONDS = {"Shocked": 5.0, "Ignited": 4.5}  # the CGE skills' base_skill_effect_duration (HIGH)
+ATZIRI_COMBO_EVERY, ATZIRI_THROW_EVERY, ATZIRI_THROW_ELEMENTS = 25.0, 3.0, 3  # cooldowns (tables); 3 elements a timer
+RAVEN_PILLARS_EVERY = 43.0  # s between pillar uses in his main stage (R86-2, one clip: 52 / 33 s gaps; LOW-MEDIUM)
+RAVEN_FIGHT_SHARE = 0.09  # R86-2: ~10% of his main stage, ~8-10% of the fight (the opening stage is short; LOW-MEDIUM)
+ARBITER_PHASE2_LIFE = 1.0 / (1.0 + 0.45)  # phase 2's share of the Life to remove: he heals to full at 55% (0.4.0 notes)
+ARBITER_CHILL_OF_PHASE2 = 0.35  # R86-3: one 0.5.0 fight, ~64 s of ~184 s of phase 2 chilled (LOW-MEDIUM)
+ARBITER_CHILL_SHORT = 0.25  # R86-3: if each chill lasts 0.5.4's 20 s sphere buff, ~25% of phase 2 (UNVERIFIED link)
+ARBITER_ORB_PLAY = 0.50  # R86-3: the white-orb play, chill for most of phase 2: ~50-60% of the fight (LOW)
+
+
+def boss_ground_share(kind: str, stats: dict) -> tuple[float, str, tuple[float, str] | None]:
+    """(share of the fight you stand on the boss's own `kind` Ground, how, a play-guide row (uptime, when) or None): the
+    note above."""
+    name = boss_hits.boss_name(stats)
     element = {"Shocked": "Shock", "Chilled": "Chill", "Ignited": "Ignite"}[kind]
-    makers = [f"{b}: {g[element]}" for b, g in boss_hits.GROUND_AILMENTS.items() if element in g]
-    return 0.0, (f"0: {GROUND_LINES_RULING}; the boss's own {kind} Ground ({'; '.join(makers) or 'no preset makes one'}) "
-                 f"not modelled yet (a labelled GAP, no flat rate); row: if it counted (THE USER's 11 Nov reading, reversed "
-                 f"2 Dec): on {old:.0%} of the fight" + (f" ({got[1]})" if got[1] else ""))
+    makers = {b: g[element] for b, g in boss_hits.GROUND_AILMENTS.items() if element in g}
+    if name == bosses.WORST:
+        return 0.0, (f"the worst-case pinnacle takes the lowest real preset for a gain, and most make no {kind} Ground "
+                     f"(only {', '.join(makers) or 'none'})"), None
+    if name not in makers:
+        return 0.0, (f"{name} makes no {kind} Ground (RESEARCH14 #67's ground chain: only "
+                     f"{', '.join(makers) or 'no preset'} does)"), None
+    if name == "Atziri, the Red Queen" and kind == "Shocked":
+        seconds = BOSS_GROUND_SECONDS["Shocked"]
+        combo = min(1.0, seconds / ATZIRI_COMBO_EVERY)
+        throws = 1.0 - math.exp(-seconds / (ATZIRI_THROW_EVERY * ATZIRI_THROW_ELEMENTS))
+        every = 1.0 - math.exp(-seconds / ATZIRI_THROW_EVERY)
+        return combo, (f"on Atziri's own Shocked Ground {combo:.0%} of the fight ({makers[name]}: the lane of lightning "
+                       f"runes her {ATZIRI_COMBO_EVERY:g} s Elemental Spear Combo lays toward you, crackling {seconds:g} s; "
+                       f"MEDIUM-LOW, RESEARCH86 R86-1); rows: if her {ATZIRI_THROW_EVERY:g} s throws made it too "
+                       f"{throws:.0%} (1 throw in {ATZIRI_THROW_ELEMENTS} lightning) or {every:.0%} (every throw; none "
+                       "seen, LOW), 0% if you never stand in it"), None
+    if name == "The Raven Trickster" and kind == "Ignited":
+        seconds = BOSS_GROUND_SECONDS["Ignited"]
+        return RAVEN_FIGHT_SHARE, (
+            f"on the Raven's own Ignited Ground {RAVEN_FIGHT_SHARE:.0%} of the fight ({makers[name]}: 1-3 burning patches "
+            f"2-3 m across near you after each pillar slam, {seconds:g} s each, about every {RAVEN_PILLARS_EVERY:g} s in "
+            f"his main stage ({seconds / RAVEN_PILLARS_EVERY:.0%} of it); LOW-MEDIUM, RESEARCH86 R86-2, one clip); rows: "
+            "0% (never stepped in), 20% (two patches back to back); his Fury minions' slam leaves 1.5 s of Ignited Ground "
+            "too (rate UNVERIFIED: not counted)"), None
+    if name == "Arbiter of Ash" and kind == "Chilled":
+        share = ARBITER_CHILL_OF_PHASE2 * ARBITER_PHASE2_LIFE
+        short = ARBITER_CHILL_SHORT * ARBITER_PHASE2_LIFE
+        play = (ARBITER_ORB_PLAY, "with the white-orb play: step on the white Cold Sphere, never the black one, so the "
+                                  "arena stays Chilled most of phase 2 (RESEARCH86 R86-3, LOW)")
+        return share, (f"on the Arbiter's own Chilled Ground {share:.0%} of the fight ({makers[name]}: the WHOLE arena "
+                       f"in phase 2, from the white Cold Sphere until the black orb's burning ground replaces it; "
+                       f"{ARBITER_CHILL_OF_PHASE2:.0%} of phase 2 in one 0.5.0 fight x phase 2's {ARBITER_PHASE2_LIFE:.0%} "
+                       f"of the Life (he heals to full at 55%); LOW-MEDIUM, RESEARCH86 R86-3); rows: {short:.0%} if each "
+                       f"chill lasts 0.5.4's 20 s sphere buff (UNVERIFIED), {ARBITER_ORB_PLAY:.0%} with the white-orb "
+                       "play (step on the white orb, never the black; the play guide's row), 0%"), play
+    return 0.0, (f"{name}'s {makers[name]}: no rate in any readable source, so 0, a labelled GAP (an UNDERCOUNT; no "
+                 "flat rate)"), None
 
 
 def _on_shocked_ground(lines: list[str], stats: dict) -> tuple[object, str]:
