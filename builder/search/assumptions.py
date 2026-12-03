@@ -8500,9 +8500,11 @@ class Assumptions:
         skill's data, never a name list") Why the main's damage comes without the player's casts, "" when it needs them:
         its activeSkills row (the main group's skill of that name, else the group's first) is triggered (a meta / item
         trigger: PoB's Triggered type, by data), places totems (totemLimit > 0: they act on their own once placed; the
-        placement is upkeep time), or summons PERSISTENT minions that last until killed (summon.persistent, duration
-        0: companions, spectres, Reviving minions). A minion skill whose minions have a duration (Raging Spirits'
-        short-lived spirits, summoned as the player casts) and every spell / attack the player uses need the casts.
+        placement is upkeep time), is USED by a totem (byTotem: PoB's totem flag or UsedByTotem, a Spell Totem's spell;
+        TIME5; neither totem case under Cannons, Ready!, where the totems act on the player's attacks), or summons
+        PERSISTENT minions that last until killed (summon.persistent, duration 0: companions, spectres, Reviving
+        minions). A minion skill whose minions have a duration (Raging Spirits' short-lived spirits, summoned as the
+        player casts) and every spell / attack the player uses need the casts.
         (TIME3) None where no row was read (no main group): the ledger then keeps the press models' minion reading."""
         if index is None:
             return None
@@ -8512,8 +8514,26 @@ class Assumptions:
             return None
         if row.get("triggered"):
             return f"{row['name']} is triggered (by data), not cast"
+        # (TIME5; MECHB95 on a6a5efecd0, the manager's ruling 2 Dec 23:06: an UNDERCOUNT) a skill a totem USES is a
+        # totem main too, not only the skill that places it: PoE2's Spell Totem is a meta gem (PoB act_str.lua
+        # SummonMetaTotemSpellTotemPlayer summons; SupportMetaTotemSpellTotemPlayer adds UsedByTotem / UsedByProxy to the
+        # socketed spell), so 2b75a's / a6a5efecd0's Grim Pillars row has no totemLimit (the bridge reads it for
+        # SummonsTotem skills only) and read as cast by the player: 0% of the fight beside presses. The bridge's byTotem
+        # (PoB's totem flag or UsedByTotem) marks it. (checked: every PoB Skills/*.lua addSkillTypes / skillTypes
+        # carrying UsedByTotem: the Ancestral Warrior Totem, Mortar Totem and Spell Totem supports, Artillery Ballista,
+        # Ballista Bolt, Artillery, Shockwave Slam and Vile Effusion (Dark Effigy); each a skill a totem uses at its own
+        # speed; PoB's gem text: "raise a Totem that uses socketed Spells"; the patch notes: "while your Spell Totem
+        # is using Incinerate", "multiple Skills when used by Spell Totem")
+        # Except under Cannons, Ready! (Tactician: "Totems only use Skills when you fire an Attack Projectile",
+        # models.CANNONS_READY, read each pass by cannons_ready): there the totems act only on the player's projectile
+        # attacks, so a totem main's uses follow the player's casts (cannons_ready_model holds them to that rate) and it
+        # does NOT keep its whole rate, the placing skill (totemLimit) included
+        if getattr(self, "_cannons_ready", False) and (models.number(row.get("totemLimit")) > 0 or row.get("byTotem")):
+            return ""
         if models.number(row.get("totemLimit")) > 0:
             return f"{row['name']} places totems that act on their own"
+        if row.get("byTotem"):
+            return f"{row['name']} is used by a totem that acts on its own"
         summon = row.get("summon") or {}
         if summon.get("persistent") and not models.number(summon.get("duration")):
             return f"{row['name']}'s minions are persistent (they last until killed)"
@@ -18076,7 +18096,9 @@ class Assumptions:
     def cannons_ready(self, texts: list[str], found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
         """Cannons, Ready!'s totems at the player's projectile attacks (models.cannons_ready_model): each totem skill's
         own uses a second and the player's fastest projectile Attack, from PoB's useRates."""
-        if not any(models.CANNONS_READY.search(t.strip()) for t in texts):
+        # (TIME5) kept for main_free: under the line a totem main's uses follow the player's attacks (a round behind)
+        self._cannons_ready = any(models.CANNONS_READY.search(t.strip()) for t in texts)
+        if not self._cannons_ready:
             return [], []
         build = self.build
         before: dict[str, float] = {}  # this model's own Speed "less" from the last pass, divided back out

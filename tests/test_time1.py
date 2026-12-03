@@ -529,3 +529,29 @@ def test_time_rows_bypass_row_is_the_chosen_share_and_names_the_floor():
     for trial in search.bypass_rows["trials"].values():
         trial["short"] = {}
     assert "UNVERIFIED" in next(r for r in play_guide.time_rows(search, 13110.0) if r["var"] == "time:bypass")["play"]
+
+
+def test_a_spell_a_totem_uses_keeps_its_whole_rate_but_not_under_cannons_ready():
+    # (TIME5; MECHB95 on a6a5efecd0) PoE2's Spell Totem is a meta gem: the socketed spell (Grim Pillars) has no
+    # totemLimit of its own, only the bridge's byTotem (UsedByTotem): it needs no casts of the player's. Under Cannons,
+    # Ready! the totems act only on the player's projectile attacks: neither totem case keeps its whole rate.
+    from builder.search.assumptions import Assumptions
+
+    rows = [{"group": 3, "name": "Spell Totem", "totemLimit": 1},
+            {"group": 3, "name": "Grim Pillars", "byTotem": True},
+            {"group": 4, "name": "Spark"}]
+
+    class Build:
+        def call(self, name, **kw):
+            assert name == "activeSkills"
+            return {"skills": rows}
+
+    a = Assumptions.__new__(Assumptions)
+    a.build, a.mods = Build(), []
+    assert "used by a totem" in a.main_free(3, "Grim Pillars")
+    assert "places totems" in a.main_free(3, "Spell Totem")
+    assert a.main_free(4, "Spark") == ""
+    a.cannons_ready(["Totems only use Skills when you fire an Attack Projectile"], [])
+    assert a.main_free(3, "Grim Pillars") == "" and a.main_free(3, "Spell Totem") == ""
+    a.cannons_ready(["+1 to maximum number of Summoned Totems"], [])
+    assert "used by a totem" in a.main_free(3, "Grim Pillars")
