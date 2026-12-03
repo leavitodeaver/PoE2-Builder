@@ -226,6 +226,8 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # (SEARCH56; RAMP8) Search.settle refreshes build.weighed_dps: ON; 0 = only weigh_uptimes sets it (the old reading)
 WEIGHED_SETTLE = os.environ.get("POE2_SEARCH_WEIGHED_SETTLE", "1") != "0"
+# (SEARCH56) each part-time effect's off / on-again reading taken at rest (_apply_to_rest): ON; 0 = one apply each
+WITHOUT_REST = os.environ.get("POE2_SEARCH_WITHOUT_REST", "1") != "0"
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -3240,15 +3242,34 @@ def _models_at_rest(search: Any) -> float:
     return objective.dps(search.build.stats)
 
 
+def _apply_to_rest(search: Any) -> None:
+    """(SEARCH56; MECHC86's finding via the manager 2 Dec ~19:30) One apply, then more while the DPS still moves by over
+    UPKEEP_REST (WITHOUT_REST; at most UPKEEP_REST_PASSES in all): an effect's off (and on-again) reading taken one apply
+    after the switch carried the models' own settling as the effect's (67daeb5342's Intimidate, POE2T10268: one apply
+    0.9341, at rest 0.9237: the off state settled 254,474 -> 253,101 over two more applies)."""
+    objective = search.build.objective
+    search.assumptions.apply()
+    if not WITHOUT_REST:
+        return
+    last = objective.dps(search.build.stats)
+    for _ in range(UPKEEP_REST_PASSES - 1):
+        if not search.assumptions.apply():
+            break
+        now = objective.dps(search.build.stats)
+        if abs(now - last) <= UPKEEP_REST * abs(last):
+            break
+        last = now
+
+
 def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tuple[float, dict, dict]:
     """One recalculation with a part-time effect off, then back on: (DPS without it / with it, the stats it changes
     (off - on), the stats without it). (Search.weigh_uptimes and follow_uptimes)"""
     objective = search.build.objective
     _switch(search, {var: info.get("off", False)})
-    search.assumptions.apply()
+    _apply_to_rest(search)
     off_stats = dict(search.build.stats)
     _switch(search, {var: info["value"]})
-    search.assumptions.apply()
+    _apply_to_rest(search)
     # (SEARCH54) the effect is on again: where the build was not at rest, that reading, not the one from before the
     # effect was switched, is the state its ratio multiplies, so the models' own drift isn't read as the effect's
     again = objective.dps(search.build.stats)
