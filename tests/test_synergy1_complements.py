@@ -128,7 +128,8 @@ def test_complement_trials_join_the_own_damage_ones_from_one_snapshot(monkeypatc
                            side_press_candidates=lambda: ["Sunder"], complement_candidates=complement_candidates,
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
-                                                                              label=inner.COMPLEMENT_LABEL))
+                                                                              label=inner.COMPLEMENT_LABEL),
+                           _complement_supports=lambda index, deadline: (0, None))
     assert inner.Search.side_press_round(fake, float("inf")) is True
     assert fake.side_press_drift == 0.0  # (the start re-settled once before anything is read)
     assert asked["skip"] == {"Sunder"}
@@ -170,7 +171,8 @@ def test_an_unused_side_press_is_never_kept(monkeypatch):
                            gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
                            complement_candidates=lambda deadline, skip=frozenset(): ["Cull The Weak"],
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.0, "0 times"),
-                           _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}]))
+                           _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}]),
+                           _complement_supports=lambda index, deadline: (0, None))
     assert inner.Search.side_press_round(fake, float("inf")) is False and build.score == 1.0
 
 
@@ -215,3 +217,108 @@ def test_the_model_slots_go_round_the_states_core_first():
     assert order[0] == "Furious Slam" and "Leap Slam" in order  # (the core state first, explicit builders first)
     assert order == ["Furious Slam", "Ball Lightning", "Oil Grenade", "Leap Slam"]
     assert len({*order}) == len(order)
+
+
+def _step_build(calls):
+    class _Build:
+        score = 1.0
+        stats = {}
+
+        def main_group(self):
+            return {"index": 1}
+
+        def snapshot(self):
+            return {"score": self.score}
+
+        def restore(self, snap):
+            calls.append("restore")
+            self.score = snap["score"]
+
+        def set_group(self, **kw):
+            calls.append(([g["name"] for g in kw["gems"]], kw.get("label")))
+            return {"index": 9, "gems": kw["gems"]}
+
+        def groups(self):
+            return []
+
+    build = _Build()
+    build.objective = SimpleNamespace(score=lambda stats: build.score, dps=lambda stats: 0.0)
+    return build
+
+
+def test_a_complement_trial_gets_its_supports_by_score_and_keeps_them(monkeypatch):
+    """(SYNERGY2; POE2T11108: Leap Slam with Heft / Rapid Attacks beside its Stun support read +0.143, the builders alone
+    +0.102) A complement trial's supports round runs after its rate is chosen, the rate is chosen again, and the kept
+    skill comes back with the group its supports round left."""
+    monkeypatch.setattr(inner, "SIDE_PRESS", False)
+    monkeypatch.setattr(inner, "COMPLEMENTS", True)
+    calls, presses = [], []
+    build = _step_build(calls)
+
+    def press_round(deadline, only=None):
+        presses.append(next(iter(only)))
+        build.score = 2.0 + 0.5 * (len(presses) == 2)  # (the second press, after the supports round, reads higher)
+
+    def supports(index, deadline):
+        calls.append(("supports", index))
+        build.score = 2.4
+        return 2, [{"name": "Leap Slam", "level": 20}, {"name": "Stun II"}, {"name": "Heft"}]
+
+    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                           gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                           complement_candidates=lambda deadline, skip=frozenset(): ["Leap Slam"],
+                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
+                           _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}, {"name": "Stun II"}],
+                                                                              label=inner.COMPLEMENT_LABEL),
+                           _complement_supports=supports)
+    assert inner.Search.side_press_round(fake, float("inf")) is True
+    assert calls[:3] == [(["Leap Slam", "Stun II"], inner.COMPLEMENT_LABEL), ("supports", 9), "restore"]
+    assert presses[:2] == ["Leap Slam", "Leap Slam"]  # (the rate chosen again after the supports changed)
+    assert calls[3] == (["Leap Slam", "Stun II", "Heft"], inner.COMPLEMENT_LABEL)  # (the trial's group, not the builders')
+    assert fake.side_press_rows[0]["gems"] == ["Leap Slam", "Stun II", "Heft"]
+    assert fake.side_press_rows[0]["support_changes"] == 2
+
+
+def test_own_damage_trials_compare_with_the_start_settled_once_more(monkeypatch):
+    """(SYNERGY2; SYNERGY1's POE2T11102) SEARCH56's own-damage trials (SIDE_PRESS alone) are read against the start
+    settled once more, as the complement ones are: a skill whose 'gain' is the start's own settle isn't kept."""
+    monkeypatch.setattr(inner, "SIDE_PRESS", True)
+    monkeypatch.setattr(inner, "COMPLEMENTS", False)
+    calls = []
+    build = _step_build(calls)
+
+    def settle():
+        build.score = 1.5 if build.score == 1.0 else build.score  # (the start moves 1.0 -> 1.5 by one more settle)
+
+    def press_round(deadline, only=None):
+        build.score = 1.5  # (the trial reads exactly the settled start: no gain of its own)
+
+    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                           gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                           side_press_candidates=lambda: ["Falling Thunder"], settle=settle, press_round=press_round)
+    assert inner.Search.side_press_round(fake, float("inf")) is False
+    assert fake.side_press_drift == 0.5
+
+
+def test_the_trial_groups_supports_round_forgets_its_index():
+    """(SYNERGY2) _complement_supports: a full sweep first, then weakest-slot rounds, at most COMPLEMENT_SUPPORT_ROUNDS
+    changes; the supports round's memory for the trial's index is cleared before and after."""
+    sweeps = []
+
+    def supports_round(full_sweep=False, meta=False, granted=None):
+        sweeps.append((full_sweep, granted))
+        g.granted_shortlists[granted] = ["Heft"]
+        g.failed[granted] = ((), {})
+        return True
+
+    g = SimpleNamespace(granted_shortlists={9: ["stale"]}, failed={9: ("stale",)}, lost={9: "stale"},
+                        supports_round=supports_round)
+    group = {"index": 9, "gems": [{"name": "Leap Slam", "level": 20, "quality": 20, "support": False},
+                                  {"name": "Heft", "level": 20, "quality": 0, "support": True}]}
+    fake = SimpleNamespace(gems=g, build=SimpleNamespace(groups=lambda: [group]))
+    changes, got = inner.Search._complement_supports(fake, 9, float("inf"))
+    assert changes == inner.COMPLEMENT_SUPPORT_ROUNDS
+    assert sweeps == [(True, 9)] + [(False, 9)] * (inner.COMPLEMENT_SUPPORT_ROUNDS - 1)
+    assert 9 not in g.granted_shortlists and 9 not in g.failed and 9 not in g.lost
+    assert got == [{"name": "Leap Slam", "level": 20, "quality": 20}, {"name": "Heft", "level": 20, "quality": 0}]
+    assert inner.Search._complement_supports(fake, None, float("inf")) == (0, None)

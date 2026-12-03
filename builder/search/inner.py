@@ -308,6 +308,17 @@ COMPLEMENT_TRIALS = 2  # of those, tried for real with the press round (a search
 # (POE2T11108) but read far lower at 1/s, so it never reached a trial
 COMPLEMENT_RANK_RATES = (0.25, 1.0)
 COMPLEMENT_LABEL = "auto: complement"
+# (SYNERGY2; SYNERGY1's follow-up, approved by the manager 3 Dec) A complement TRIAL's group also gets its other supports
+# (damage, speed: Heft, Rapid Attacks) chosen by the build's real score: Gems.supports_round on the trial group, a full
+# sweep then weakest-slot rounds, each change kept only if the WHOLE build scores higher (its state-building supports may be
+# swapped out the same way). Why: on THE USER's example (2b75d with Boneshatter as main, its state builders removed) Leap
+# Slam with its 2b75d supports (Stun II, Armour Break III, Heft, Holy Descent, Rapid Attacks II) read +0.143 score at 0.5/s
+# (POE2T11108), while the step kept Armour Breaker with builder supports only at +0.102 (POE2T11113): a bigger, faster hit
+# fills the bar faster. In every complement trial (not only the kept one), so the choice between trials sees it.
+# COMPLEMENT_SUPPORT_ROUNDS: changes a trial group gets (a search-effort setting, LOW). POE2_SEARCH_COMPLEMENT_SUPPORTS=0
+# turns this part off (the before / after arm); it acts only with COMPLEMENTS on
+COMPLEMENT_SUPPORTS = os.environ.get("POE2_SEARCH_COMPLEMENT_SUPPORTS", "1") != "0"
+COMPLEMENT_SUPPORT_ROUNDS = 3
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2284,6 +2295,38 @@ class Search:
         return build.set_group(index=index, gems=[gem] + [{"name": n, "level": level_of[n], "quality": 0}
                                                          for n in names], label=COMPLEMENT_LABEL, fullDPS=True)
 
+    def _complement_supports(self, index: int | None, deadline: float) -> tuple[int, list[dict] | None]:
+        """(SYNERGY2, COMPLEMENT_SUPPORTS) The trial group `index`'s supports improved by the build's real score:
+        Gems.supports_round on it (a full sweep, then weakest-slot rounds; PoB's support rules, the request's bans and
+        budget, one support per category; each change committed, the build resolved and kept only if it scores higher),
+        COMPLEMENT_SUPPORT_ROUNDS changes at most. The group is a trial's: the supports round's memory for its index
+        (shortlist, failed moves, lost families) is cleared before and after, so nothing it learnt leaks to a later group
+        at that index. Returns (changes kept, the group's gems after them; None when none was kept)."""
+        if not COMPLEMENT_SUPPORTS or index is None:
+            return 0, None
+        gems = self.gems
+
+        def forget():
+            gems.granted_shortlists.pop(index, None)
+            gems.failed.pop(index, None)
+            getattr(gems, "lost", {}).pop(index, None)
+
+        forget()
+        changes, sweep = 0, True
+        try:
+            for _ in range(COMPLEMENT_SUPPORT_ROUNDS):
+                if clock.now() > deadline or not gems.supports_round(full_sweep=sweep, granted=index):
+                    break
+                changes, sweep = changes + 1, False
+        finally:
+            forget()
+        if not changes:
+            return 0, None
+        group = next((g for g in self.build.groups() if g["index"] == index), None)
+        if group is None:
+            return changes, None
+        return changes, [{k: g[k] for k in ("name", "level", "quality") if g.get(k) is not None} for g in group["gems"]]
+
     def _side_use(self, name: str, index: int | None) -> tuple[float, str]:
         """(SYNERGY1) (uses a second, how) of a side group as the models count it (models.press_use_rate: its cooldown,
         its duration, else the press round's chosen rate), for the step's rows: press_choices alone reads 0 for a cooldown
@@ -2306,14 +2349,15 @@ class Search:
         if not (SIDE_PRESS or COMPLEMENTS) or clock.now() > deadline or self.build.main_group() is None:
             return False
         build, gems = self.build, self.gems
-        if COMPLEMENTS:
-            # (SYNERGY1, probe POE2T11102: a state saved between settles isn't at rest, so ONE more settle moved the score
-            # by itself (three different added skills read the same gain): the rankings and trials are compared with the
-            # state settled once more, its move kept in self.side_press_drift)
-            start = build.score
-            self.settle()
-            build.score = build.objective.score(build.stats)
-            self.side_press_drift = build.score - start
+        # (SYNERGY1, probe POE2T11102: a state saved between settles isn't at rest, so ONE more settle moved the score by
+        # itself (three different added skills read the same gain): the rankings and trials are compared with the state
+        # settled once more, its move kept in self.side_press_drift. SYNERGY2: for SEARCH56's own-damage trials too
+        # (SIDE_PRESS alone), which compared against the unsettled start: gcascade's Falling Thunder +0.0356 read beside
+        # that drift, POE2T11102)
+        start = build.score
+        self.settle()
+        build.score = build.objective.score(build.stats)
+        self.side_press_drift = build.score - start
         ranked = self.side_press_candidates()[:SIDE_PRESS_TRIALS] if SIDE_PRESS else []
         labels = {name: SIDE_PRESS_LABEL for name in ranked}
         if COMPLEMENTS:
@@ -2328,6 +2372,7 @@ class Search:
         snap = build.snapshot()
         best: tuple[float, str] | None = None
         rows = []
+        trial_gems: dict[str, list[dict] | None] = {}  # (SYNERGY2: a complement trial's gems after its supports round)
         for name in ranked:
             if clock.now() > deadline:
                 break
@@ -2342,14 +2387,21 @@ class Search:
             self.settle()
             build.score = build.objective.score(build.stats)
             fits = cap is None or len(gems.buttons()) <= cap
+            changed = 0
             if fits:
                 self.press_round(deadline, only={name})
+                if labels[name] == COMPLEMENT_LABEL:
+                    # (SYNERGY2) its other supports by the build's real score at the chosen rate, then the rate chosen
+                    # again for the group as it now stands
+                    changed, trial_gems[name] = self._complement_supports((added or {}).get("index"), deadline)
+                    if changed:
+                        self.press_round(deadline, only={name})
             score = build.score if fits else None
             uses = self._side_use(name, (added or {}).get("index")) if COMPLEMENTS else (None, "")
-            rows.append({"name": name, "gems": [g["name"] for g in (added or {}).get("gems") or []],
+            rows.append({"name": name, "gems": [g["name"] for g in trial_gems.get(name) or (added or {}).get("gems") or []],
                          "score": score, "dps": build.objective.dps(build.stats),
                          "rate": press_choices(build).get(name, 0.0), "ranking": labels[name], "uses": uses[0],
-                         "uses_how": uses[1]})
+                         "uses_how": uses[1], "support_changes": changed})
             # (SYNERGY1, probes POE2T11106 / 11107: a skill the models use 0 times a second was "kept" on a score move
             # that isn't its own (Detonate Dead at the start's exact score; Cull The Weak +0.13 score while Full DPS fell
             # 2%): with COMPLEMENTS a side press is kept only if it is used)
@@ -2361,7 +2413,9 @@ class Search:
         if best is None:
             return False
         name = best[1]
-        if labels[name] == COMPLEMENT_LABEL:
+        if trial_gems.get(name):  # (SYNERGY2: the trial's group as its supports round left it)
+            build.set_group(gems=trial_gems[name], label=COMPLEMENT_LABEL, fullDPS=True)
+        elif labels[name] == COMPLEMENT_LABEL:
             self._complement_group(name, gems.usable_level(name), getattr(self, "complement_states", {}).get(name))
         else:
             build.set_group(gems=[{"name": name, "level": gems.usable_level(name), "quality": GEM_QUALITY}],
