@@ -131,6 +131,11 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
           cwd: str | Path | None = None, spool: Path | None = None, echo: bool = False) -> Result:
     cwd = Path(cwd or os.getcwd()).resolve()
     spool = Path(spool or ps.SPOOL)
+    try:  # (PERF26, MECHC87's find) a relative program would run from the SERVER's folder (main's .venv): make it absolute
+        argv = [ps.program_in(cwd, argv[0]), *argv[1:]] if argv else list(argv)
+    except ps.ProgramNotFound as error:
+        _say(f"not sent: {error}")
+        return Result(2, f"probe: not sent: {error}\n", "refused: program not found")
     if gate:
         return _booking(argv, job, minutes, what, gate, cwd)
     refused = ps.qualifies(list(argv), float(minutes), what, str(cwd))

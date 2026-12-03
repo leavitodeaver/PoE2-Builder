@@ -223,6 +223,37 @@ def _serial_seconds(target: str, cwd: str) -> float | None:
     return files.get(Path(target.split("::")[0]).name)
 
 
+class ProgramNotFound(ValueError):
+    """A request's program is a relative path that names no file in its own folder."""
+
+
+def program_in(cwd: str | Path, program: str) -> str:
+    """The request's program as the server must start it: a RELATIVE path is resolved against the REQUEST's folder.
+
+    (PERF26, MECHC87's find, 3 Dec) Windows' CreateProcess (and shutil.which) resolve a relative program path such as
+    ".venv/Scripts/python.exe" against the SERVER's own folder, not the Popen cwd: such a probe ran the probe worktree's
+    .venv, i.e. main's code (MECHC86's POE2T0887 / 0888 / 0890 / 0891). So:
+    - an absolute path is kept;
+    - a path with a folder part (".venv/Scripts/python.exe", "scratch\\x\\run.bat") becomes <cwd>\\<it> (trying the
+      PATHEXT endings, as Windows does, when it has none); if no such file exists, ProgramNotFound;
+    - a bare name ("uv", "python") names a file in the request's folder only if one is there (Windows searches the
+      current folder before PATH, as a booking in that folder would); otherwise it is kept for the PATH search.
+    """
+    if not program or os.path.isabs(program):
+        return program
+    base = Path(cwd)
+    endings = [""] + ([] if Path(program).suffix else
+                      [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e])
+    for ending in endings:
+        candidate = base / (program + ending)
+        if candidate.is_file():
+            return str(candidate.resolve())
+    if os.path.dirname(program.replace("\\", "/")):
+        raise ProgramNotFound(f"the program {program!r} is a relative path and names no file in {base}: give its full "
+                              f"path (e.g. {str(base / program)!r}) or `uv run python ...`")
+    return program
+
+
 def qualifies(argv: list[str], minutes: float, label: str, cwd: str) -> str | None:
     """Why this request may NOT run on the server (a one-line reason), or None. Probes always may; a pytest run only
     when it is a small targeted run: named test files, about 10 minutes at most, not a suite part, gate, train or
@@ -534,7 +565,14 @@ class Server:
             return
         log = open(self.spool / "out" / f"{rid}.log", "w", encoding="utf-8", errors="replace")
         argv = list(request["argv"])
-        found = shutil.which(argv[0], path=request.get("path")) or shutil.which(argv[0]) if argv else None
+        try:
+            argv[:1] = [program_in(request["cwd"], argv[0])] if argv else []  # (PERF26) a client before PERF26 sends it as typed
+        except ProgramNotFound as error:
+            log.write(f"probe_server: {error}\n")
+            log.close()
+            self._finish(rid, request, None, _now(), f"program not found: {error}")  # (no fall-back: a booking would fail too)
+            return
+        found =shutil.which(argv[0], path=request.get("path")) or shutil.which(argv[0]) if argv else None
         if found:
             argv[0] = found
         since = _now()

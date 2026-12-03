@@ -415,3 +415,58 @@ def test_a_run_past_the_memory_limit_is_stopped_and_booked(tmp_path, queue_dir, 
             proc.wait(30)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_a_relative_program_is_resolved_in_the_requests_own_folder(tmp_path, monkeypatch):
+    """(PERF26, MECHC87's find, 3 Dec) a relative program path names a file in the REQUEST's folder, never the server's."""
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    (tmp_path / "sub").mkdir()
+    tool = tmp_path / "sub" / "tool.exe"
+    tool.write_bytes(b"")
+    absolute = str(tool.resolve())
+    assert ps.program_in(tmp_path, absolute) == absolute  # absolute: kept
+    assert ps.program_in(tmp_path, "sub/tool.exe") == absolute
+    assert ps.program_in(tmp_path, "sub\tool.exe") == absolute
+    assert ps.program_in(tmp_path, "sub/tool") == absolute  # PATHEXT, as Windows tries it
+    assert ps.program_in(tmp_path, "./sub/tool.exe") == absolute
+    with pytest.raises(ps.ProgramNotFound, match="names no file"):
+        ps.program_in(tmp_path, ".venv/Scripts/python.exe")
+    assert ps.program_in(tmp_path, "uv") == "uv"  # a bare name with no file here: the PATH search, as before
+    (tmp_path / "here.cmd").write_text("@echo x")
+    assert ps.program_in(tmp_path, "here") == str((tmp_path / "here.cmd").resolve())  # Windows looks in the folder first
+
+
+def test_the_client_never_sends_a_relative_program_that_names_no_file(tmp_path):
+    spool = tmp_path / "spool"
+    result = client.probe([".venv/Scripts/python.exe", "-c", "print(1)"], job="POE2T0", minutes=1, cwd=tmp_path, spool=spool)
+    assert result.code == 2 and result.via == "refused: program not found" and "names no file" in result.output
+    assert not (spool / "inbox").exists()  # nothing sent, nothing booked
+
+
+def _here_script(folder: Path) -> str:
+    (folder / "bin").mkdir()
+    (folder / "bin" / "where.cmd").write_text("@echo ran %~f0 in %CD%\n", encoding="ascii")
+    return str((folder / "bin" / "where.cmd").resolve())
+
+
+def test_a_relative_program_runs_from_the_requests_folder_on_the_server(server, tmp_path):
+    """Through the client (it sends the absolute path) and as a client before PERF26 sends it (relative, as typed): the
+    server runs the request's own file either way."""
+    script = _here_script(tmp_path)
+    result = client.probe(["bin/where.cmd"], job="POE2T0", minutes=1, cwd=tmp_path, spool=server)
+    assert result.via.startswith("server") and result.code == 0
+    assert f"ran {script} in {tmp_path}".lower() in result.output.lower()
+    rid = "old-client-relative"
+    ps._write_json(server / "inbox" / f"{rid}.json", {"id": rid, "argv": ["bin\where.cmd"], "cwd": str(tmp_path), "env": {},
+                                                      "minutes": 1, "label": "PERF26 old client", "asked": time.time()})
+    assert _wait(lambda: (server / "out" / f"{rid}.json").exists())
+    answer = ps._read_json(server / "out" / f"{rid}.json")
+    assert answer["code"] == 0 and not answer["error"]
+    assert f"ran {script}".lower() in (server / "out" / f"{rid}.log").read_text(encoding="utf-8").lower()
+    rid = "old-client-missing"
+    ps._write_json(server / "inbox" / f"{rid}.json", {"id": rid, "argv": [".venv/Scripts/python.exe", "-c", "print(1)"],
+                                                      "cwd": str(tmp_path), "env": {}, "minutes": 1, "label": "PERF26 old client",
+                                                      "asked": time.time()})
+    assert _wait(lambda: (server / "out" / f"{rid}.json").exists())
+    answer = ps._read_json(server / "out" / f"{rid}.json")
+    assert answer["error"].startswith("program not found") and not answer["error"].startswith(client.FALLBACK_ERRORS)
