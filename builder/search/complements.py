@@ -335,10 +335,17 @@ def main_builds(gems: list[dict]) -> dict[str, tuple[int, str]]:
     return out
 
 
+# (probe POE2T11132: Lightning Warp read as a Ground / Shock / Infusion payoff from "the explosion also creates Shocked
+# Ground" and "Creates a Lightning Infusion": a description names what a skill MAKES as well as what it reads) A
+# description read skips the clauses that make something, from the verb to the clause's end
+MAKER_CLAUSE = re.compile(r"\b(?:creat|leav|apply|applies|applied|inflict|generat|grant|spawn|summon|lay)\w*\b[^.,;:]*", re.I)
+
+
 def payoff_reads(gem: dict) -> dict[str, tuple[int, str]]:
     """{state: (weight, why)} a candidate reads or consumes, from its OWN gem: EXPLICIT when its stat ids or skill types
-    name the state, GENERIC when only its description does."""
+    name the state, GENERIC when only its description does (its clauses that MAKE something left out: MAKER_CLAUSE)."""
     ids, types, text = gem_profile(gem)
+    text = MAKER_CLAUSE.sub(" ", text)
     out: dict[str, tuple[int, str]] = {}
     for state in STATES:
         hits = _match(state.read_stats, ids) + sorted(state.read_types & types)

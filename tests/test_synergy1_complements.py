@@ -372,3 +372,37 @@ def test_a_payoff_resting_on_an_unmodelled_consume_is_never_kept(monkeypatch):
     rows = {r["name"]: r for r in fake.side_press_rows}
     assert rows["Sunder"]["unmodelled"] and rows["Sunder"]["ranking"] == inner.PAYOFF_LABEL
     assert calls[-1][0][0] == "Boneshatter" and calls[-1][1] == inner.PAYOFF_LABEL and build.score == 2.0
+
+
+def test_a_description_that_makes_a_state_does_not_read_it(gems):
+    """(SYNERGY2, probe POE2T11132: Lightning Warp was a Ground / Shock / Infusion 'payoff' from "the explosion also creates
+    Shocked Ground" and "Creates a Lightning Infusion") A clause that MAKES something isn't a read; a real one still is."""
+    assert complements.payoff_reads(gems["Lightning Warp"]) == {}
+    assert "Freeze" in complements.payoff_reads(gems["Icestorm"])
+    assert complements.payoff_reads(gems["Sunder"])["Armour Break"][0] == complements.EXPLICIT
+
+
+def test_a_candidate_the_models_never_use_is_not_trialled(monkeypatch):
+    """(SYNERGY2, probe POE2T11132: attacks the build's weapon can't use read 0 uses at every rate, and one took a trial)"""
+    monkeypatch.setattr(inner, "COMPLEMENT_RANK_RATES", (0.25, 1.0))
+
+    class _Build:
+        score = 1.0
+
+        def snapshot(self):
+            return {}
+
+        def restore(self, snap):
+            pass
+
+    uses = {"Fangs of Frost": 0.0, "Icestorm": 0.5}
+    scores = {"Fangs of Frost": 5.0, "Icestorm": 2.0}
+    fake = SimpleNamespace(build=_Build(), press_rows={}, press_candidates=lambda: {},
+                           gems=SimpleNamespace(usable_level=lambda n: 20),
+                           _complement_group=lambda n, lv, st: {"index": 9, "gems": [{"name": n}]})
+    fake._press = lambda n, rate: (scores[n], 0.0)
+    fake._side_use = lambda n, i: (uses[n], "")
+    rels = [complements.Relevance("Fangs of Frost", 4, {"Chill": (2, "")}), complements.Relevance("Icestorm", 6, {"Freeze": (2, "")})]
+    rows = []
+    order = inner.Search._read_ranked(fake, rels, {}, float("inf"), rows, {}, state_supports=False)
+    assert order == ["Icestorm", "Fangs of Frost"] and len(rows) == 2  # (its higher score never puts it first)

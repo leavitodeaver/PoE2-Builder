@@ -2263,13 +2263,17 @@ class Search:
             rows_before = self.press_rows
             if (found := self.press_candidates().get(rel.name)) is not None:
                 self.press_rows = {**rows_before, rel.name: {"row": found}}
-            score, dps, uses, rate_read = None, 0.0, (0.0, ""), None
+            score, dps, uses, rate_read, used = None, 0.0, (0.0, ""), None, 0.0
             for rate in COMPLEMENT_RANK_RATES:
                 got, got_dps = self._press(rel.name, rate)
+                at = self._side_use(rel.name, (added or {}).get("index"))
+                used = max(used, at[0])
                 if score is None or got > score + EPSILON:
-                    score, dps, rate_read = got, got_dps, rate
-                    uses = self._side_use(rel.name, (added or {}).get("index"))
-            read.append((score, rel.name))
+                    score, dps, rate_read, uses = got, got_dps, rate, at
+            # (SYNERGY2, probe POE2T11132: Glacial Cascade / Frozen Locus / Fangs of Frost, attacks the build's weapon can't
+            # use, read 0 uses at every rate and Fangs of Frost still took a trial: a candidate the models never use isn't
+            # trialled; its row stays)
+            read.append((score if used > 0 else -math.inf, rel.name))
             self.press_rows = rows_before
             out_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
                              "gems": [g["name"] for g in (added or {}).get("gems") or []],
