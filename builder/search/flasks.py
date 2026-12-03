@@ -143,6 +143,10 @@ class Charges:
     # second and how (recovery.boss_stuns: its landed hits against your Stun Threshold, from the bridge's chargeGain)
     stuns: float = 0.0
     stuns_how: str = ""
+    # (MECHC86: bridge.stunAvoidWithoutCharms' note) the boss's Light Stuns on you a second without the Stun immunity an
+    # equipped charm grants (a Stone Charm's "Cannot be Stunned"), for the charm triggers "Used when you become Stunned";
+    # None: the same as stuns
+    charm_stuns: tuple | None = None
     # (MECHC17; the no-flat-rates rule: before, one per BOSS_AILMENT_EVERY s on any boss dealing the type) the boss's
     # Ignites, Shocks, Freezes, Bleeds and Poisons on you a second and how: ((ailment, rate, how), ...) from
     # boss_hits.ailment_rate at the "when hit" benefit cadence (bosses.benefit_skill_time, as bosses.self_ignite_uptime)
@@ -175,6 +179,11 @@ class Charges:
     # each gives (0 on every preset today), and how
     refills: float = 0.0
     refill_how: str = ""
+    # (MECHC86: SPENT_LIFE_CHARGES' note) Sanguine Tides: Life Flask charges a second from the main skill's Life spent (before
+    # charge-gain increases), those its own buff needs from a full flask to stay up, and how
+    spent_charges: float = 0.0
+    spent_need: float = 0.0
+    spent_how: str = ""
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -255,6 +264,10 @@ class Charges:
                 total += uses
                 parts.append(f"{rate.get('name')} {how}")
             gain = replace(gain, perfect_press_rate=total, perfect_press_how="; ".join(parts))
+        if SPENT_LIFE and drunk and texts_now and (got := spent_life_charges(build, texts_now, data)) is not None:
+            from dataclasses import replace  # (MECHC86: SPENT_LIFE_CHARGES' note)
+
+            gain = replace(gain, spent_charges=got[0], spent_need=got[1], spent_how=got[2])
         if STOCK and any((getattr(build, "equipped", None) or {}).get(slot) is not None
                          for slot in [*FLASK_SLOTS, *CHARM_SLOTS]):  # (MECHC66: STOCK's note)
             from dataclasses import replace
@@ -285,6 +298,9 @@ class Charges:
         if deflect_stops:  # (MECHC27) "Deflected Hits cannot inflict Bleeding / Maim on you": boss_hits.deflect_kept
             hit["_deflect_stops"] = tuple(deflect_stops)
         stuns, stuns_how = boss_stuns(hit) if every > 0 else (0.0, "no boss hit lands")
+        own_avoid = data.get("stunAvoidNoCharm") if CHARM_OWN_STUNS else None
+        charm_stuns = (boss_stuns({**hit, "StunAvoidChance": float(own_avoid)})
+                       if every > 0 and own_avoid is not None and float(own_avoid) != hit["StunAvoidChance"] else None)
         ailments = boss_ailments(hit, data) if every > 0 else ()
         hit_gain = boss_hits_gain(hit) if every > 0 else ()
         return cls(data.get("flask", 0), data.get("lifeFlask", 0), data.get("manaFlask", 0), data.get("flaskGainInc", 0),
@@ -307,11 +323,15 @@ class Charges:
                    life_loss_per_use=float(data.get("lifeLossPerUse") or 0.0), main_rate=float(data.get("mainRate") or 0.0),
                    flask_not_consume=float(data.get("flaskNotConsume") or 0.0),
                    mana_regen_only=bool(data.get("manaRegenOnly", False)), stuns=stuns, stuns_how=stuns_how,
+                   charm_stuns=charm_stuns,
                    add_kills=max(float(add_kills or 0.0), 0.0), ailments=ailments, hit_gain=hit_gain,
                    life_flask_to_es=bool(data.get("lifeFlaskToEs", False)),
                    life_flask_es_instead=bool(data.get("lifeFlaskEsInstead", False)),
                    es_recovery_mod=float(data.get("esRecoveryMod") or 1.0),
                    **bloom_fields(data.get("blooms") or {}))
+
+
+CHARM_OWN_STUNS = os.environ.get("POE2_CHARM_OWN_STUNS", "1") != "0"  # (MECHC86; =0: charm triggers read the live Stuns)
 
 
 # (MECHC27; COV31 H4-5) "Deflected Hits cannot inflict Bleeding on you" / "... Maim on you" (Staunch Deflection's lines;
@@ -500,9 +520,14 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
     if kind is not None and kind not in gain.boss_types:
         return 0.0, f"the boss deals no {kind} damage to make you {event}"
     if event == "stunned":  # (MECHC16: the build's own Light Stuns from the boss's hits, no flat rate; none, 0)
-        if gain.stuns > 0:
-            return gain.stuns, f"the boss's hits that Light Stun you: {gain.stuns_how}"
-        return 0.0, f"the boss never Stuns you ({gain.stuns_how or 'no Stun data'}): no source, 0"
+        # (MECHC86: bridge.stunAvoidWithoutCharms' note) read without the Stun immunity a charm grants (its own included:
+        # it is used when you ARE Stunned, then makes you immune); another charm's immunity overlapping it isn't taken
+        # off (each charm read alone: the upper reading of a second Stone Charm's uses, LOW)
+        stuns, how = gain.charm_stuns if gain.charm_stuns is not None else (gain.stuns, gain.stuns_how)
+        mark = " (without your charms' Stun immunity)" if gain.charm_stuns is not None else ""
+        if stuns > 0:
+            return stuns, f"the boss's hits that Light Stun you{mark}: {how}"
+        return 0.0, f"the boss never Stuns you{mark} ({how or 'no Stun data'}): no source, 0"
     if event in AILMENT_EVENT:  # (MECHC17) the boss's own rate of inflicting it on the build
         found = {a: (r, h) for a, r, h in gain.ailments}
         rate, how = found.get(AILMENT_EVENT[event], (0.0, "no boss ailment data read: no source, 0"))
@@ -712,8 +737,55 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
         generated, inc = (gain.flask + specific + on_crit + info.get("gainBase", 0) + bloom_charges(gain, pool) + kills,
                           gain.flask_gain_inc)
         granted = gain.granted_life if pool == "Life" else 0.0
+        if pool == "Life" and gain.spent_charges > 0:  # (MECHC86: SPENT_LIFE_CHARGES' note) the surplus over the buff's need
+            scaled = gain.spent_charges * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
+            granted += max(0.0, scaled - gain.spent_need)
     return max(0.0, generated * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1) + granted
                + stock_charges(info, gain))
+
+
+# Sanguine Tides (MECHC86; the manager's 2 Dec 12:29 ruling 3: an UNDERCOUNT for a Blood Mage paying Life costs): "Gain 1
+# Life Flask Charge per 2% Life spent" (AscendancyWitch2Notable9, stat gain_X_life_flask_charges_per_4%_life_spent; 0.5.0's
+# patch notes: per 2%, previously 4%; PoB parses it only with leftover text, so never applies it). Its other lines spend the
+# same charges: "On Hitting an Enemy while a Life Flask is at full Charges, 40% of its Charges are consumed", 1% of damage as
+# Physical for 5 s per charge (models.sanguine_model, which takes every charge as consumed). The buff refreshes rather than
+# stacks (R26-28), so it holds its full value while a full flask is reached at least once per its 5 s: it needs 40% x the
+# flask's maximum charges per 5 s; charges made faster than that can be DRUNK without lowering it (the player drinks the
+# surplus and keeps the refills within 5 s). Before, those charges went nowhere: the Life flask ran on its stock alone. The
+# rate is the build's own: PoB's LifePerSecondCost (the MAIN skill's Life cost a second, as sanguine_model) over maximum
+# Life. The same notable's "Flasks do not recover Life" (life_flask_blocked) leaves the uses their effects (Blood of the
+# Warrior's Rage, "during Life Flask effect" lines), no recovery.
+# (checked: Stats ids holding "life_flask_charge" + "spent": gain_X_life_flask_charges_per_4%_life_spent only, its one row
+# PassiveSkills AscendancyWitch2Notable9, no Mods / GrantedEffectStatSets row, game 26650308; PoB ModCache: Sanguine Tides'
+# texts only; patch notes 0.3.0 / 0.5.0.) GAPS (labelled): other skills' Life costs (PoB's figure is the main skill's); Life
+# spent on non-skill costs; "Buffs on you expire slower" lengthening the 5 s (sanguine_model reads it; here the 5 s from
+# the line: the lower surplus).
+SPENT_LIFE = os.environ.get("POE2_SPENT_LIFE_CHARGES", "1") != "0"  # (=0: the charges go to the buff alone, as before)
+SPENT_LIFE_GAIN = re.compile(r"^Gain (\d+(?:\.\d+)?) Life Flask Charges? per (\d+(?:\.\d+)?)% Life spent$", re.I)
+SPENT_LIFE_CONSUMED = re.compile(r"while a Life Flask is at full Charges, (\d+(?:\.\d+)?)% of its Charges are consumed", re.I)
+SPENT_LIFE_BUFF = re.compile(r"for (\d+(?:\.\d+)?) seconds per Charge consumed", re.I)
+
+
+def spent_life_charges(build, texts: list[str], data: dict) -> tuple[float, float, str] | None:
+    """(Life Flask charges a second from Life spent, the charges a second the consuming buff needs, how), or None without
+    the line (SPENT_LIFE_CHARGES' note)."""
+    found = [m for t in texts if (m := SPENT_LIFE_GAIN.match(t.strip()))]
+    if not found:
+        return None
+    life, spent = float(data.get("life") or 0.0), float(data.get("lifeCost") or 0.0)
+    per_pct = sum(float(m.group(1)) / float(m.group(2)) for m in found)
+    made = per_pct * spent / life * 100 if life > 0 and spent > 0 else 0.0
+    share = max((float(m.group(1)) for t in texts if (m := SPENT_LIFE_CONSUMED.search(t))), default=0.0) / 100
+    seconds = max((float(m.group(1)) for t in texts if (m := SPENT_LIFE_BUFF.search(t))), default=0.0)
+    life_slot = next((k for k, v in FLASK_SLOTS.items() if v == "Life"), None)
+    option = (getattr(build, "equipped", None) or {}).get(life_slot)
+    most = float(((build.call("flaskData", raws=[option.raw])["results"] or [{}])[0] or {}).get("chargesMax") or 0.0)         if option is not None and share > 0 else 0.0
+    need = share * most / seconds if seconds > 0 else 0.0
+    how = (f"Sanguine Tides: {made:.2f} Life Flask charges a second from the main skill's {spent:,.0f} Life spent a second "
+           f"({spent / life:.1%} of {life:,.0f}) " if life > 0 else "Sanguine Tides: no Life read ")
+    how += (f"; its buff needs {need:.2f}/s ({share:.0%} of the flask's {most:g} charges each {seconds:g} s) to stay up, the "
+            "rest drunk" if need > 0 else "; no consuming buff read: all drunk")
+    return made, need, how
 
 
 # A boss fight starts with the flasks and charms FULL (MECHC66; RESEARCH63 R63-5, research/flask-charm-charges-lone-boss-r63.md,
@@ -812,6 +884,8 @@ def stock_note(build, gain: Charges) -> list[dict]:
                         f"{gain.fight:,.0f} s fight; started empty, it would never be used)"))
     if not parts:
         return []
+    if gain.spent_charges > 0:  # (MECHC86: SPENT_LIFE_CHARGES' note)
+        parts.append(gain.spent_how)
     rows.append({
         "label": "Flasks and charms start the boss fight full*",
         "value": f"a {gain.fight:,.1f} s fight",

@@ -9440,6 +9440,42 @@ end
 
 -- Charge generation and flask/charm scaling from the committed build (passives, gear): what keeps
 -- flasks and charms going in a boss fight, where no kills refill them
+-- (MECHC86; SEARCH55's 67daeb5342 note: a Stone Charm read higher OFF than ON) PoB's StunAvoidChance (CalcDefence
+-- 2773-2777) without the mods an equipped charm grants (each charm item's modSource): a Stone Charm's buff "Cannot be
+-- Stunned" made StunAvoidChance 100 whenever its slot was on, so its own trigger "Used when you become Stunned" read no
+-- Stun and its uptime 0, then the next sync (slot off) read the Stuns again: a flip. A charm is used when you are Stunned
+-- WITHOUT the immunity it then grants, so its trigger reads this.
+function bridge.stunAvoidWithoutCharms()
+	local modDB, output = build.calcsTab.mainEnv.modDB, build.calcsTab.mainOutput or { }
+	local charmSource = { }
+	for _, name in ipairs({ "Charm 1", "Charm 2", "Charm 3" }) do
+		local slot = build.itemsTab.slots[name]
+		local item = slot and slot.selItemId and build.itemsTab.items[slot.selItemId]
+		if item and item.modSource then
+			charmSource[item.modSource] = true
+		end
+	end
+	local immune, avoid, store = false, 0, modDB
+	while store do
+		for _, mod in ipairs(store.mods and store.mods["StunImmune"] or { }) do
+			if not (mod.source and charmSource[mod.source]) and modDB:EvalMod(mod) then
+				immune = true
+			end
+		end
+		for _, mod in ipairs(store.mods and store.mods["AvoidStun"] or { }) do
+			if mod.type == "BASE" and not (mod.source and charmSource[mod.source]) then
+				avoid = avoid + (tonumber(modDB:EvalMod(mod)) or 0)
+			end
+		end
+		store = store.parent
+	end
+	local notAvoid = immune and 0 or 100 - math.min(avoid, 100)
+	if (output.EnergyShield or 0) > (output.totalTakenHit or 0) and not modDB:Flag(nil, "EnergyShieldProtectsMana") then
+		notAvoid = notAvoid * 0.5
+	end
+	return 100 - notAvoid
+end
+
 function bridge.chargeGain()
 	local modDB = build.calcsTab.mainEnv.modDB
 	local function base(name)
@@ -9590,6 +9626,7 @@ function bridge.chargeGain()
 		block = output.EffectiveBlockChance or 0, perfectSkills = perfect, perfectGroups = perfectGroups,
 		-- (MECHC16) the boss's Light Stuns on you, for charms "Used when you become Stunned" (recovery.boss_stuns)
 		stunThreshold = output.StunThreshold or 0, stunAvoid = output.StunAvoidChance or 0,
+		stunAvoidNoCharm = bridge.stunAvoidWithoutCharms(),  -- (MECHC86) a charm's own Stun trigger reads this
 		deflect = output.DeflectChance or 0, deflectEffect = output.DeflectEffect or 0,
 		-- (MECHC17) the boss's ailments on you, for charms "Used when you become Ignited / Shocked / Frozen / Poisoned",
 		-- "start Bleeding" (boss_hits.ailment_rate): your Ailment Threshold and avoidance (100 when immune)
