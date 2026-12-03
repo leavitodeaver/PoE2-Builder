@@ -10983,6 +10983,13 @@ def oil_barrage_share(gains: float) -> float:
     return min(1.0, max(0.0, gains) * OIL_CHARGE_SECONDS)
 
 
+# (GEM61) set models read their stat sets' rows WITHOUT their own line from the previous pass (bridge setRates' `without`),
+# not with it divided back out: PoB applies a Damage MORE line before the boss's Armour, which takes a larger share of a
+# smaller hit, so the divide read Boneshatter's Shockwave set at x0.52 (POE2T10812; linear at Armour 0, POE2T10822;
+# clean reads 332.88 on every pass, POE2T10823). False only for a probe's before arm.
+CLEAN_SET_ROWS = True
+
+
 def unscale_own(sets: list[dict], previous: list[dict] | None, entry: str) -> dict[str, float]:
     """{label: TotalDPS} of a skill's sets from the bridge's setRates, with the model's own line from the previous pass
     (tagged `entry`, in `previous`, Assumptions.mods) taken back out (GEM21): setRates' TotalDPS carries it on every set
@@ -10990,6 +10997,8 @@ def unscale_own(sets: list[dict], previous: list[dict] | None, entry: str) -> di
     sets, and so the models' factors, don't change. Not AverageDamage x Speed (set_dps_unscaled): probe POE2T3466 found
     sets where that isn't TotalDPS even with no line (Storm Lance's Frenzy-Charged x5.95, Lodged Spear x1.49; Snipe x0.75)."""
     own = 1.0
+    if any(entry in (x.get("without") or []) for x in sets):  # (GEM61: rows read without the line: nothing to take out)
+        previous = None
     for mod in previous or []:
         if mod.get("tag") == entry and mod.get("type") == "MORE" and mod.get("name") in ("DPS", "Damage"):
             own *= 1.0 + number(mod.get("value")) / 100.0

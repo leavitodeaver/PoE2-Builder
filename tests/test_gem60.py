@@ -132,3 +132,17 @@ def test_furious_slams_enraged_share_reads_pobs_rage_regeneration_total():
     assert share == pytest.approx(0.5) and "PoB's total" in how  # (5/s over 10 a slam at 1 slam/s; the line not added)
     a.build = Stub(0.0)
     assert a.gated_set_share("Furious Slam", [], set(), main=slam, skills=[slam])[0] == 0.0
+
+
+def test_rows_read_without_the_models_own_line_are_not_divided_again():
+    """(GEM61) bridge setRates' `without` marks each row it read with the tagged lines left out (entry["without"]):
+    unscale_own then takes nothing back out (the divide read Boneshatter's Shockwave at x0.52 under the boss's Armour,
+    POE2T10812 / 10822); rows read with the line are still divided as before."""
+    from builder.search import models
+
+    line = [{"name": "Damage", "type": "MORE", "value": -50.0, "tag": "e"}]
+    with_line = [{"label": "A", "TotalDPS": 10.0}, {"label": "B", "TotalDPS": 30.0}]
+    assert models.unscale_own(with_line, line, "e") == {"A": 20.0, "B": 60.0}
+    clean = [{"label": "A", "TotalDPS": 20.0, "without": ["e"]}, {"label": "B", "TotalDPS": 70.0, "without": ["e"]}]
+    assert models.unscale_own(clean, line, "e") == {"A": 20.0, "B": 70.0}
+    assert models.unscale_own([{"label": "A", "TotalDPS": 10.0, "without": ["other"]}], line, "e") == {"A": 20.0}

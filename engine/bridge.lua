@@ -7354,6 +7354,25 @@ function bridge.setRates(args)
 	local oldSet, oldCalcs, oldActive = instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill
 	build.mainSocketGroup = args.index
 	group.mainActiveSkill = position
+	-- (GEM61) args.without = { tag, ... }: the rows are read with the assumptions tagged so (models.raw_mod's tag, source
+	-- "Assumption:<tag>") left out, and each row says so (entry.without). A set model's own Damage MORE line from the
+	-- previous pass is not linear in PoB: the boss's Armour takes a larger share of a smaller hit (probes POE2T10812 /
+	-- 10822: Boneshatter's Shockwave read x0.52 of its line with the boss's Armour, linear at Armour 0), so dividing it
+	-- back out (models.unscale_own) read the Shockwave set at half its damage. Put back before returning.
+	local without, savedAssumed = args and args.without, nil
+	if type(without) == "table" and #without > 0 then
+		local drop, kept = { }, { }
+		for _, tag in ipairs(without) do
+			drop[tag] = true
+		end
+		for _, mod in ipairs(assumedMods) do
+			if not (mod.tag and drop[mod.tag]) then
+				kept[#kept + 1] = mod
+			end
+		end
+		savedAssumed, assumedMods = assumedMods, kept
+		build.configTab:BuildModList()
+	end
 	for k, statSet in ipairs(granted.statSets or { }) do
 		instance.statSet[id], instance.statSetCalcs[id] = k, k
 		local ok, env = pcall(calcs.initEnv, build, "CALCULATOR")
@@ -7435,7 +7454,14 @@ function bridge.setRates(args)
 			end
 			entry.addedFlags = table.concat(names, ",")
 		end
+		if savedAssumed then
+			entry.without = without
+		end
 		sets[#sets + 1] = entry
+	end
+	if savedAssumed then
+		assumedMods = savedAssumed
+		build.configTab:BuildModList()
 	end
 	instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill = oldSet, oldCalcs, oldActive
 	build.mainSocketGroup = saved

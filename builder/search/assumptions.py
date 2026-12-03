@@ -7259,7 +7259,10 @@ class Assumptions:
             stage_mods, stage_notes = staged[main.name](main, main.stat_set, sets, stage_stats, int(round(now)), forbidden)
             hand_mods, hand_notes = hand_mods + stage_mods, hand_notes + stage_notes
         if main is not None and group and main.name in models.STUN_SETS:  # (GEM18: a shockwave only on a Heavy Stun)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            # (GEM61) the rows read WITHOUT the model's own line (bridge setRates' without): under the boss's Armour PoB
+            # cuts a Damage MORE line non-linearly, so unscale_own's divide read the Shockwave set at half (POE2T10822)
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=[models.STUN_SETS[main.name][2]] if models.CLEAN_SET_ROWS else [])["sets"]
             primed, primed_how = self.stun_primers(group["index"])
             stun_mods, stun_notes = models.stun_set_model(main, main.stat_set, sets, stats, primed, primed_how, forbidden,
                                                           previous=self.mods)
