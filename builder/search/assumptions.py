@@ -7097,7 +7097,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + rend_mods, hand_notes + rend_notes
         if main is not None and group and main.name in models.GATED_SETS:  # (GEM17: Enraged / Empowered need a resource)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
-            gate_share, gate_how = self.gated_set_share(main.name, texts, main_types, main=main)
+            gate_share, gate_how = self.gated_set_share(main.name, texts, main_types, main=main, skills=found,
+                                                        power=models.power_of({**stats, "_texts": texts}))
             gate_mods, gate_notes = models.gated_set_model(main, main.stat_set, sets, gate_share, gate_how, forbidden,
                                                            previous=self.mods)
             hand_mods, hand_notes = hand_mods + gate_mods, hand_notes + gate_notes
@@ -15133,12 +15134,14 @@ class Assumptions:
                             f"{uses:.2f}/s; other Power Charge spenders not taken off")
 
     def gated_set_share(self, skill: str, texts: list[str], main_types: set[str],
-                        main: models.Skill | None = None) -> tuple[float, str]:
+                        main: models.Skill | None = None, skills: list[models.Skill] | None = None,
+                        power: float | None = None) -> tuple[float, str]:
         """(share, how) of a models.GATED_SETS skill's uses its resource covers (GEM17): Furious Slam's Rage from the
         build's Rage gains (conditions._rage_gain, the reader rage_held uses) over 10 a slam; Oil Barrage's Power Charges
         from the build's gains (conditions._charge_rate) x 1.5 s each; High Velocity Rounds' Fully Broken share (GEM21)."""
         stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["MaximumRage", "enemySkillTime", "EvadeChance",
-                                                                          "EffectiveBlockChance"]),
+                                                                          "EffectiveBlockChance",
+                                                                          conditions_mod.RAGE_REGEN_FIELD]),
                  "_main_types": main_types}
         found = []
         if skill in ("Glacial Lance", models.OIL_BARRAGE) and skill in self.inhibited():  # (GEM31: MECHC49's INHIBITOR)
@@ -15163,12 +15166,34 @@ class Assumptions:
             share, how = self.infusion_share(element, ailments, casts)
             return share, (f"{casts_how}; " if casts_how else "") + how
         if skill == "Furious Slam":
-            gain = 0.0
+            # (GEM61) PoB's Rage regenerated a second first, as MECH-C's Rage held reads it (conditions.rage_regen_total,
+            # RAGE_REGEN_FIELD's note): Eternal Rage's per-level regeneration has no line, Furious Wellspring's Mana
+            # increases apply; its "Regenerate N Rage" lines are then not read again
+            regen = conditions_mod.rage_regen_total(texts, stats)
+            gain = regen
+            if regen > 0:
+                found.append(f"{regen:.2g}/s regenerated (PoB's total)")
             for t in texts:
+                if regen > 0 and conditions_mod.RAGE_REGEN.search(t):
+                    continue
                 if conditions_mod.qualifies(t, main_types) and (r := conditions_mod._rage_gain(t, stats, True)) is not None:
                     gain += r[0]
                     found.append(f"{t[:50]} ({r[0]:.2g}/s)")
             uses, most = number(stats.get("Speed")), number(stats.get("MaximumRage"))
+            # (GEM61) the build's Ferocious Roar used on cooldown is a Rage source too (models.roar_model's gain: Rage per
+            # enemy Power x the boss's Power, Echoing Cry's less Power read, once a roar_period), which the line texts
+            # never held: the share read 0 with a roar in the build (an UNDERCOUNT of the Enraged set, and with
+            # gems.NEVER_SETS the set left out as a choice: test_engine_models' Furious Slam roar build, POE2T10813 /
+            # 10814). A roar that triggers a socketed Warcry instead makes none (models.roar). PoB gives a build with no
+            # Rage line Maximum Rage 0: with a roar, the game's base maximum (RAGE_MAXIMUM, as roar_model reads it).
+            roar_skill, roar_warcry = models.roar(skills or [])
+            if roar_skill is not None and not roar_warcry:
+                roar_power, echo = models.echo_power(roar_skill, models.BOSS_POWER if power is None else power)
+                roar_gain = models.roar_rage(roar_skill, roar_power) / models.roar_period(roar_skill)
+                gain += roar_gain
+                found.append(f"{models.FEROCIOUS_ROAR} {models.roar_rage(roar_skill, roar_power):g} Rage every "
+                             f"{models.roar_period(roar_skill):.1f} s{echo} ({roar_gain:.2g}/s)")
+                most = most or models.RAGE_MAXIMUM
             share = models.furious_slam_share(gain, uses, most)
             return share, (f"{gain:.2f} Rage/s gained ({'; '.join(found[:3]) or 'no source'}) over "
                            f"{models.FURIOUS_RAGE_A_SLAM:g} a slam at {uses:.2f} slams/s, Maximum Rage {most:g}; other "
