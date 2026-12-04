@@ -3894,6 +3894,23 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 # PassiveSkills 26650308: only FerociousRoarMetaPlayer's constant stats; patch notes --history "Ferocious Roar": 0.5.1
 # / 0.5.5 bug fixes only, none on its Rage.) Not read: the roar pressed during the walk-in (bank.fight_start's
 # presses; its Rage at the boss's arrival: a GAP, LOW), its Echoes granting Rage again (roar_model's R34-1 row, kept).
+# (MECHC88; RESEARCH87 R87-1, the manager's held note 3 Dec 10:28: an UNDERCOUNT for its carriers) SANGUINE_RAGE: Sanguine
+# Revelry (an item-granted Persistent buff: "Picking up a Hateful Remnant grants you Rage and recovers Life based on your
+# current Rage"; game text "Each [Remnant] grants {0} [Rage]", sanguine_revelry_rage_gain_per_pickup: 5 at level 1, 9 at
+# 20, 15 at 40, +0.1 a quality point, PoB other.lua's SanguineRevelryPlayer) is a gain event a Hateful Remnant collected.
+# Its Remnants a second collected come from the assumptions pass (Assumptions.sanguine_pickups, published as
+# build.sanguine_pickups, read here a round behind as rage_paid is): hit_remnant_rate (one at most every 2 s, the next of
+# the main skill's hits on a Bleeding boss), at the share collected (TARGET_REMNANTS: they appear at the boss; target_walk
+# charges a ranged build's walk), its supports' additional Remnants, x remnant_multiplier (additional / reappearing /
+# double pickups, MEDIUM); 0 under Selfless Remnants (they go to allies). Each gain no more than Maximum Rage, each pauses
+# the loss (the sparse-gain box, as the roar). (checked: R87-1 HIGH by meaning: KeywordPopups Remnant / Rage, the 358
+# Stats ids holding "rage", Mods / passives / skill stat sets: no other pickup grants Rage; poe2db's Sanguine Revelry.)
+# Not read: its kill-made Remnants (sanguine_revelry_%_chance_to_create_remnant_on_killing_bleeding_enemy 100) on a
+# preset's Bleeding adds (a GAP, 0 on the lone-boss presets: which adds Bleed isn't read); whether minion / totem hits
+# make Remnants (R87-1 UNVERIFIED: hit_remnant_rate reads the main skill's hits whoever uses it, as before; a minion
+# side skill's hits aren't read); Remnant Potency / "Remnant effect" scaling the Rage (R87-1 UNVERIFIED, not
+# counted: the lower reading). During a main skill that "Cannot gain Rage while using this Skill", only the pickups
+# outside its share of the fight count (as regeneration, R55-8's reading; UNVERIFIED).
 
 
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
@@ -4572,6 +4589,14 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         gain, events = gain + uses * kept, events + uses
         how.append(f"{name} ({said}" + (f", {kept:g} of it kept under the maximum" if kept < amount else "")
                    + f"; {uses:.3f} uses/s)")
+    for name, uses, amount, said in stats.get("_sanguine_rage") or ():  # (MECHC88: SANGUINE_RAGE's note)
+        top = number(stats.get("MaximumRage"))
+        kept = min(amount, top) if top > 0 else amount
+        outside = 1.0 - (_main_share(stats) if not own_hits else 0.0)  # (a no-Rage channel: outside it only)
+        if uses * outside > 0 and kept > 0:
+            gain, events = gain + uses * outside * kept, events + uses * outside
+            how.append(f"{name}'s Hateful Remnants ({kept:g} Rage each, {uses * outside:.3f} collected/s"
+                       + (f" outside the channel's {1 - outside:.0%} of the fight" if outside < 1 else "") + f": {said})")
     for name, kept, amount, said in stats.get("_helbrym_rage") or ():  # (MECHC44: recovery.HELBRYMS_HIDE's note)
         if kept > 0 and amount > 0:
             gain, events = gain + kept * amount, events + kept
@@ -16067,6 +16092,8 @@ class Conditions:
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
+        if (sanguine := getattr(self.build, "sanguine_pickups", None)) and number(sanguine[1]) > 0:
+            stats["_sanguine_rage"] = [sanguine]  # (MECHC88: SANGUINE_RAGE's note; Assumptions' pass, a round behind)
         if HELBRYMS_HIDE in gem_types and self.main_skill:  # (MECHC44: Helbrym's Hide's Rage, rage_held)
             stats["_helbrym_rage"] = self._helbrym_rage(stats.get("_boss"))
         if THUNDEROUS_LEAP in gem_types:  # (MECH105, R54-6: its quality ground at the Leaps that Detonate a Spear)

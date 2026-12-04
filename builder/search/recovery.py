@@ -325,7 +325,7 @@ EVENT_UNREAD = {
     # (Spirit Charges: no model of their gain or loss yet; MECHC13 left it here, an undercount)
     "Life when you lose a Spirit Charge": re.compile(r"recover \S+ of maximum life when you lose a spirit charge", re.I),
     "Life when your Trap is triggered": re.compile(r"life when your trap is triggered", re.I),
-    "Life / Mana per Remnant's Rage (Sanguine Revelry)": re.compile(r"each remnant causes you to recover", re.I),
+    # ("Life per Remnant's Rage (Sanguine Revelry)": read since MECHC88, assumptions.SANGUINE_LIFE_STAT)
     "all Mana when a flask is Used": re.compile(r"^recover all mana when used$", re.I),
 }
 

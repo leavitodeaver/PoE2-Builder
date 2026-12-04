@@ -938,6 +938,13 @@ def still_far(config: dict) -> bool:
 # Rows: the pickup radius rows (remnant_walk.PICKUP_ROWS); the other strategy. POE2_TARGET_WALK=0 is the old reading
 # (every one collected, no walking).
 TARGET_REMNANTS = ("Life Remnants", "Mana Remnants", KALGUUR, "Sanguine Revelry")
+# (MECHC88: conditions.SANGUINE_RAGE's note; R87-1) Sanguine Revelry's Hateful Remnants: Rage a pickup (its level and
+# quality, PoB's buildSkillInstanceStats through activeSkills) and Life "per 5 Current Rage" ("Each [Remnant] causes you to
+# recover {0}% of maximum Life per 5 Current [Rage]", divide_by_ten_thousand: 1% at level 1, 1.5% at 20, 2% at 40)
+SANGUINE_REVELRY = "Sanguine Revelry"
+SANGUINE_RAGE_STAT = "sanguine_revelry_rage_gain_per_pickup"
+SANGUINE_LIFE_STAT = "sanguine_revelry_remnant_restore_%_permyriad_of_max_life_per_5_current_rage"
+SANGUINE_RAGE_STEP = 5.0
 TARGET_SPREAD = 1.5  # metres around the target (Rip's radius; MEDIUM)
 TARGET_LIFE = 8.0  # seconds (base_remnant_duration_ms 8000; R64-9 HIGH)
 TARGET_WALK = os.environ.get("POE2_TARGET_WALK", "1") != "0"
@@ -6537,6 +6544,7 @@ class Assumptions:
                 number(build.call("stats", fields=["Life"]).get("Life")),  # (MECHC67: its Life loss, R66-2)
                 side=fury_side, switch=fury_switch)
             hand_mods, hand_notes = hand_mods + fury_mods, hand_notes + fury_notes
+        build.sanguine_pickups = self.sanguine_pickups(skills)  # (MECHC88: conditions.SANGUINE_RAGE's note)
         if (target := self.target_collection(skills)) is not None:  # (MECHC67: TARGET_REMNANTS' note)
             if target["walk"] > 0:
                 hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * target["walk"], tag=TARGET_WALK_TAG)]
@@ -11502,6 +11510,19 @@ class Assumptions:
                                     ailment_share=share, ailment_how=how, enemies=enemies,
                                     others=(others[0], "; ".join(others[1])), multiplier=multiplier,
                                     multiplier_how=multiplier_how)
+        if (sanguine := getattr(build, "sanguine_pickups", None)) and number(sanguine[1]) > 0:
+            # (MECHC88: SANGUINE_LIFE_STAT's note) Life "per 5 Current Rage" each Hateful Remnant collected, at the Rage
+            # the build holds (PoB's Rage: the conditions' held count; whole steps of 5, as "per N" lines are floored);
+            # whether the pickup's own Rage comes before its Life is UNVERIFIED (at the held average either way)
+            sanguine_level = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[
+                SANGUINE_REVELRY])["skills"] if s.get("name") == SANGUINE_REVELRY and not s.get("disabled")), {})
+            sanguine_pct = number(sanguine_level.get(SANGUINE_LIFE_STAT)) / 10000
+            sanguine_rage = number(build.call("stats", fields=["Rage"]).get("Rage"))
+            sanguine_steps = math.floor(sanguine_rage / SANGUINE_RAGE_STEP + 1e-9)
+            income.add("LifeRemnantRecovery", sanguine_pct / 100 * number(stats.get("Life")) * sanguine_steps * sanguine[1],
+                       f"{SANGUINE_REVELRY}: {sanguine_pct:g}% of maximum Life per {SANGUINE_RAGE_STEP:g} Rage x "
+                       f"{sanguine_steps} (at {sanguine_rage:.1f} Rage held) x {sanguine[1]:.3f} Hateful Remnants "
+                       f"collected/s ({sanguine[3]})")
         if has(recovery.CHARM_ANY) or any(recovery.CHARM_OWN.match(line.strip()) for option in
                                           [(getattr(build, "equipped", {}) or {}).get(slot) for slot in flasks.CHARM_SLOTS]
                                           if option is not None for line in option.raw.splitlines()):
@@ -12213,6 +12234,26 @@ class Assumptions:
         """PoB's own Purple Flame stacks (its purpleFlameStacks config, 10 by default: ConfigOptions 474)."""
         configured = (self.build.call("getConfig").get("input") or {}).get("purpleFlameStacks")
         return min(number(configured), PURPLE_MAX) if configured is not None else float(PURPLE_MAX)
+
+    def sanguine_pickups(self, skills: list[dict]) -> tuple[str, float, float, str] | None:
+        """(MECHC88: conditions.SANGUINE_RAGE's note) (Sanguine Revelry, its Hateful Remnants collected a second, Rage
+        each, how) for conditions' Rage model (build.sanguine_pickups); None without the skill."""
+        if not any(s.get("name") == SANGUINE_REVELRY and not s.get("disabled") for s in skills):
+            return None
+        if SANGUINE_REVELRY in selfless_of(self.build):
+            return (SANGUINE_REVELRY, 0.0, 0.0, "Selfless Remnants: its Remnants affect your allies instead, none for you")
+        level = next((s.get("levelStats") or {} for s in self.build.call("activeSkills", levelStats=[SANGUINE_REVELRY])[
+            "skills"] if s.get("name") == SANGUINE_REVELRY and not s.get("disabled")), {})
+        amount = number(level.get(SANGUINE_RAGE_STAT))
+        texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
+        rate, used = self.remnant_supply(skills, skip=tuple(n for n in REMNANT_SOURCES if n != SANGUINE_REVELRY),
+                                         chance=additional_remnant_chance(texts))
+        times, times_how = remnant_multiplier(texts)
+        return (SANGUINE_REVELRY, rate * times, amount,
+                "; ".join(used) + (f" x{times:.3g} ({times_how})" if times != 1.0 else "")
+                + "; Remnant Potency on its Rage not counted (R87-1 UNVERIFIED); whether minion / totem hits make "
+                  "Remnants is R87-1 UNVERIFIED (the main skill's hits read as hit_remnant_rate has them); kill-made "
+                  "ones on Bleeding adds not read (0 on a lone boss)")
 
     def target_collection(self, skills: list[dict]) -> dict | None:
         """(MECHC67: TARGET_REMNANTS' note) How the build collects the Remnants its hits make at the boss: {"share"
