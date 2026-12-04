@@ -19153,7 +19153,10 @@ def demon_form_state(build, skills: list[dict], main: str | None) -> dict | None
 
     # (BANK4: entering the form is a press, so only the gap's USABLE part counts: bank.USABLE's note, R78-4)
     walk = min(g.usable for g in demon_bank.arrival_gaps(build.boss_stats if hasattr(build, "boss_stats") else {}))
-    start = recovery_mod.demon_form_start(number(stats.get("Life")), net, per_stack, cap, walk) if share > 0 else None
+    room, before = demon_walk_room(build, skills, walk)  # (MECHC87: DEMON_WALK_ROOM's note)
+    start = recovery_mod.demon_form_start(number(stats.get("Life")), net, per_stack, cap, room) if share > 0 else None
+    if start and before:
+        start = (start[0], start[1], f"{start[2]} ({before})")
     basis = (f"{per_stack:,.1f} Life lost a second per Demonflame (the gem's level), "
              f"{'no maximum' if cap is None else f'at most {cap:g}'}; {'; '.join(parts)}; "
              f"Life recovery {back + per_stack * now:,.1f}/s before the form: {net:,.1f}/s out of the form. {how}"
@@ -19161,6 +19164,41 @@ def demon_form_state(build, skills: list[dict], main: str | None) -> dict | None
                 f"shortest usable arrival gap, {walk:g} s (bank.USABLE); row, entered as the boss appears: 0)" if start else ""))
     return {"share": share, "stacks": stacks, "pob": pob, "how": how, "basis": basis,
             "start": start[0] if start else 0.0}
+
+
+# (MECHC87; MECHC86's finding of 2 Dec 17:46, a possible OVERCOUNT) DEMON_WALK_ROOM: "use a Skill that isn't a Spell"
+# reverts Demon Form (non_spell_presses' rule), and the boss's arrival gap holds other walk-in plays too
+# (fight_ramp.gap_plan: Warcries, presses, zones, fuses, the Sigil, the main's first use). A non-Spell one cast after
+# entering the form would revert it, yet demon_form_start counted the whole usable gap. The player orders them: the
+# non-Spell plays that land early first, then the form for the rest; a non-Spell play cast late (a fuse timed to the
+# fight's start, gap_plan's `after`) leaves the form only the seconds after it. Each play's skill read by its name
+# (the key's part after "kind:") from the build's skills: a Spell, or a name not found (the Sigil's stages: Sigil of
+# Power is a Spell, PoB act_int.lua's skillTypes), stays inside the form; "main" plays never revert it (a non-Spell main
+# leaves no form at all). Entering the form takes no other time here (its cast within the gap: as before).
+def demon_walk_room(build, skills: list[dict], walk: float) -> tuple[float, str]:
+    """(the seconds of the usable gap `walk` left for Demon Form after the non-Spell walk-in plays, how; "" when none)
+    (DEMON_WALK_ROOM's note)."""
+    from builder.search import fight_ramp
+
+    plan = fight_ramp.gap_plan(build, walk)
+    by_name = {s["name"]: s for s in skills if not s.get("disabled")}
+    first, late, named = 0.0, walk, []
+    for p in plan.plays:
+        got = number(plan.given.get(p.key))
+        name = p.key.split(":", 1)[-1]
+        skill = by_name.get(name)
+        if got <= 0 or p.kind == "main" or skill is None or skill.get("spell"):
+            continue
+        named.append(f"{name} {got:.2f} s")
+        if p.early:
+            first += got
+        else:
+            late = min(late, number(plan.after.get(p.key)))
+    if not named:
+        return walk, ""
+    room = max(0.0, min(walk - first, late))
+    return room, (f"the walk-in's non-Spell plays ({', '.join(named)}) go first, as one would revert the form: "
+                  f"{room:g} of the {walk:g} s left for it")
 
 
 def non_spell_presses(build, skills: list[dict], main: str | None) -> tuple[float, str]:
