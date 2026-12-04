@@ -386,8 +386,8 @@ BUFF_MAKING_STATS = {
 # CanPerformSkillWhileMoving); HitProjectileRecently only by ConfigOptions 1146-1147 (conditionHitProjectileRecently) and
 # the ModParser tag for item lines (which models.projectile_hit_recently_model reads by their text, not by the condition).
 # NOT listed: conditions a model sets or replaces (Elemental Discharge's Freeze / Ignite / ShockConsumed boxes,
-# models.DISCHARGE_BOXES; the Whirlwind buff, bridgeConditionWhirlwindBuff; Innervate's KilledShockedLast3Seconds, which
-# assumptions' crit-uptime model replaces), enemy-side ones the generic check misreads (Enfeeble's Unique) and skill-part
+# models.DISCHARGE_BOXES; the Whirlwind buff, bridgeConditionWhirlwindBuff; (COV66: Innervate's KilledShockedLast3Seconds
+# was listed here as replaced by a crit-uptime model: wrong, see below)), enemy-side ones the generic check misreads (Enfeeble's Unique) and skill-part
 # ones (ReturningProjectile): scratch/cov56/gemcond.py lists the 25 candidates.
 GEM_BOX_CONDITIONS = {
     "Moved2m": "Momentum's \"Moved 2m during Skill use?\" box (ConfigOptions 499-502)",
@@ -395,9 +395,79 @@ GEM_BOX_CONDITIONS = {
 }
 
 
+# (COV66, AUDIT47 A47-13, the manager 30 Nov 17:27) The list is no longer only the hand-written two above: it is COMPUTED
+# from PoB's files, so a new gem stat behind a box can't go unread again (the hand list missed Spiraling Conspiracy's
+# ravens, Multiplier:MistRavenCount, and Rising Tempest's Multiplier:DifferentElementalSkillUsedRecently). A box-only
+# variable is a "Condition:X" / "Multiplier:X" that a ConfigOptions option's apply sets (NewMod) and that nothing else in
+# PoB's Modules / Classes sets (no NewMod / AddMod of that name, no conditions["X"] / multipliers["X"] assignment); it
+# stays listed only while OUR code never names it either: not its mod name ("Multiplier:MistRavenCount", as a model's
+# raw_mod), not one of its boxes' names ("scavengedPlatingStacks", as conditions.py's Condition entries), not a box name
+# with its element cut off (conditions.py builds "eyeOfWinter" + element), not the bridge's "bridgeCondition<X>" input.
+# Not box-only either: a variable a LIST box sets (PoB applies its default entry untouched, ConfigTab 718-727: Elemental
+# Conflux's "Average", Blood's Sand Stance) or a box with a default (defaultState true / a number). A named box is taken as
+# set: whether OUR value is right is the setter's own model, not this check (a gap of this check: a box we name but leave
+# off still reads as set). A stat whose every statMap modifier needs such a variable is "PoB counts it only under a box the
+# optimizer never ticks", open unless a ledger entry claims it (that check runs first). Against AUDIT47's hand check
+# (scratch/audit47/gem_box_only.txt): Moved2m and HitProjectileRecently stay listed; MistRavenCount (models.py's Spiraling
+# Conspiracy flock sets it) and Rising Tempest (GEM54's model) are read now. Audit on 0293736a (scratch/cov66): 4 rows
+# pob -> none, open 2,744 / 7,758.1 -> 2,748 / 7,766.1: Crackling Barrier's channelling retaliation (Condition:Channelling),
+# Defy I / II's Lucky attacks while Surrounded, Innervate's added Lightning (Condition:KilledShockedLast3Seconds: the note
+# above that a crit-uptime model replaces it was WRONG: that model is Blazing Critical's, CritRecently; nothing of ours
+# sets KilledShockedLast3Seconds, checked: grep of builder / engine / ledger).
+_ELEMENT_TAIL = re.compile(r"(Cold|Fire|Lightning|Chaos|Physical)$")
+
+
+def _our_sources() -> str:
+    """engine/bridge.lua and every builder/ module but the ledger's own (whose notes name boxes, not set them)."""
+    texts = [(ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8", errors="replace")]
+    for path in sorted((ROOT / "builder").rglob("*.py")):
+        if "ledger" not in path.parts:
+            texts.append(path.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(texts)
+
+
+@lru_cache(maxsize=1)
+def box_only_vars(src: Path = POB_SRC) -> dict[tuple[str, str], tuple[str, ...]]:
+    """{(kind, var): its ConfigOptions boxes} for the box-only variables neither PoB nor our code sets (comment above)."""
+    config = src / "Modules" / "ConfigOptions.lua"
+    if not config.exists():
+        return {}
+    boxes: dict[tuple[str, str], set[str]] = {}
+    by_default: set[tuple[str, str]] = set()  # set with no tick: a list box (PoB applies its default entry, ConfigTab
+    # 718-727: list[defaultIndex or 1]) or a check / count with a default (defaultState = true or a number)
+    for option in re.split(r"\n\t\{ (?=var = |section = )", config.read_text(encoding="utf-8", errors="replace")):
+        if m := re.match(r'var = "(\w+)"', option):
+            head = option.split("apply = function", 1)[0]
+            default = 'type = "list"' in head or re.search(r"defaultState = (?:true|[1-9])", head)
+            for kind, var in re.findall(r'NewMod\("(Condition|Multiplier):(\w+)"', option):
+                boxes.setdefault((kind, var), set()).add(m.group(1))
+                if default:
+                    by_default.add((kind, var))
+    pob = "\n".join(path.read_text(encoding="utf-8", errors="replace") for folder in ("Modules", "Classes")
+                    for path in sorted((src / folder).glob("*.lua")) if path.name != "ConfigOptions.lua")
+    ours = _our_sources()
+    found = {}
+    for (kind, var), names in boxes.items():
+        setters = (rf'"{kind}:{var}"', rf'(?:conditions|multipliers)\["{var}"\]\s*=', rf'(?:conditions|multipliers)\.{var}\s*=')
+        if (kind, var) in by_default or any(re.search(p, pob) for p in setters):
+            continue
+        # (bridge.lua installBridgeConditions: a config input "bridgeCondition<Name>" sets Condition:<Name> alone)
+        bridge = {f"bridgeCondition{var}"} if kind == "Condition" else set()
+        names_all = set(names) | bridge
+        ours_names = {f"{kind}:{var}", *names_all,
+                      *(_ELEMENT_TAIL.sub("", n) for n in names_all if _ELEMENT_TAIL.search(n))}
+        if any(re.search(r"[\"']" + re.escape(n) + r"[\"']", ours) for n in ours_names):
+            continue
+        found[(kind, var)] = tuple(sorted(names))
+    return found
+
+
 @lru_cache(maxsize=1)
 def gem_stat_box_conditions(src: Path = POB_SRC) -> dict[str, str]:
-    """{gem stat: the box} for stats whose every statMap modifier needs a GEM_BOX_CONDITIONS condition (PoB's skill files)."""
+    """{gem stat: the box} for stats whose every statMap modifier needs a box-only variable (GEM_BOX_CONDITIONS' two,
+    and every one box_only_vars computes from PoB's files), read from PoB's skill files."""
+    computed = box_only_vars(src)
+    boxed = {("Condition", var) for var in GEM_BOX_CONDITIONS} | set(computed)
     found: dict[str, str] = {}
     for path in [src / "Data" / "SkillStatMap.lua", *sorted((src / "Data" / "Skills").glob("*.lua"))]:
         if not path.exists():
@@ -405,9 +475,11 @@ def gem_stat_box_conditions(src: Path = POB_SRC) -> dict[str, str]:
         text = path.read_text(encoding="utf-8", errors="replace")
         for m in re.finditer(r'\["([^"]+)"\]\s*=\s*\{(.*?)\n\t*\},', text, re.S):
             mods = re.findall(r'(?:mod|flag|skill)\((.*?)\)\s*,?\s*$', m.group(2), re.M)
-            needs = [set(re.findall(r'type = "Condition", var = "(\w+)"', x)) & set(GEM_BOX_CONDITIONS) for x in mods]
+            needs = [set(re.findall(r'type = "(Condition|Multiplier)", var = "(\w+)"', x)) & boxed for x in mods]
             if mods and all(needs):
-                found[m.group(1)] = GEM_BOX_CONDITIONS[sorted(needs[0])[0]]
+                kind, var = sorted(needs[0])[0]
+                found[m.group(1)] = GEM_BOX_CONDITIONS[var] if kind == "Condition" and var in GEM_BOX_CONDITIONS \
+                    else f"PoB's {' / '.join(computed[(kind, var)])} box (ConfigOptions; {kind}:{var})"
     return found
 
 
@@ -1251,7 +1323,7 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
                         status, entry, reason = "none", None, CONFIG_BOX_ONLY[names[0]]
                     elif box := gem_stat_box_conditions().get(name):
                         status, entry, reason = "none", None, (f"PoB counts it only under a condition {box} sets, which "
-                                                               "the optimizer never ticks (GEM_BOX_CONDITIONS)")
+                                                               "the optimizer never ticks (box_only_vars)")
                     elif name in BUFF_MAKING_STATS:
                         status, entry, reason = "pob", None, BUFF_MAKING_STATS[name]
                     elif missing := unread(names, reads):
@@ -1460,6 +1532,11 @@ def record_order(record: dict) -> tuple[str, ...]:
 # Skills our own models give damage, or an assumption gives a trigger rate (builder/search/models.py, assumptions.py)
 MODELED_SKILLS = {"Iron Ward": "iron-ward-store", "Elemental Expression": "elemental-expression-trigger",
                   "Transmutation Explosion": "assumption:remnants",
+                  # (COV66; MECHB80 row 49 and MECHC76) no hit of their own: their Buffs are rated by a model (Sigil of
+                  # Power's spell-damage stages, conditions.sigil_stages, MECHC29 / 64; Rite of Restoration's per-stage
+                  # regeneration and defences, models RITE_*, MECHC76 / 79)
+                  "Sigil of Power": "model-gem53-sigil-of-power-mana-per-stage",
+                  "Rite of Restoration": "model-mechc76-rite-of-restoration",
                   # (COV45, train 94: MECHB42's bae8fb78: engine/bridge.lua adds the Manifestation minion and its attack,
                   # models.verisium_model the number alive from the main Attack's hits and the Runic Ward paid)
                   "Verisium Manifestations": "model:verisium",
@@ -1732,7 +1809,7 @@ def _build_index(data_dir: str) -> dict:
                 if stat_mechanic(name) in ("flavour", "unclassified") or stat_covered(covered, name, skill["name"]) or gem_stat_pattern_entry(name, skill["name"]):
                     continue
                 boxed = bool(stat.get("names") and all(n in CONFIG_BOX_ONLY for n in stat["names"])) or \
-                    name in gem_stat_box_conditions()  # (COV56: the audit's own two rules)
+                    name in gem_stat_box_conditions()  # (COV56; COV66: computed from PoB's files)
                 if stat.get("mapped") and stat.get("names") and not unread(stat["names"], reads) and not boxed:
                     continue
                 if not stat.get("mapped") and stat.get("source") == "quality" and elsewhere.get(name):

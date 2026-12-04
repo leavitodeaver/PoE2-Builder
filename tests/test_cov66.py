@@ -1,0 +1,96 @@
+"""COV66: every unique "Grants Skill" mod the game has is held by a unique in our data (GameData.uniques: PoB's list
+with tool_uniques.json's overlay) or by the Stonefist / Cultivated hand-wraps data, or is one the game marks
+unreleased. A new unique grant PoB's vendored text lacks (Nightfall's Soaring Midnight before GEM59) fails here.
+
+(checked, COV66 3 Dec 2026: game 26650308 ModGrantedSkills, all 65 rows, -> SkillGems -> BaseItemTypes names; Mods'
+GrantedEffectsPerLevel column (28 rows: monster Affliction mods only); poe2db's Unique_item page read whole up to its
+served end (Cultivated section truncated): no current unique grants Blasphemy, Curse on Block, Kinetic Bash or a
+[DNT] skill.)"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+TABLES = ROOT / "data" / "game-26650308" / "tables"
+
+# Game rows with no current unique carrying them (poe2db's unique list, 3 Dec 2026; the game names most of them
+# [DNT] / [DNT-UNUSED]). UNVERIFIED for the Cultivated section poe2db's page truncates.
+NO_CURRENT_CARRIER = {
+    "UniqueTriggerGasCloudOnMainHandHit1", "UniqueTriggerDetonationOnOffHandHit1", "UniqueGrantsCastCurseOnBlock1",
+    "UniqueLightlessStalker1", "HammerOfNgamahuUnique__1", "TheFlawedEdictUnique__1", "UniqueFungalTerrainSkill1",
+    "UniqueBlasphemySkill1", "UniqueHazardousHoldoutSkill1", "UniqueInternecineDraw1",
+}
+
+
+def _rows(name: str) -> list[dict]:
+    data = json.loads((TABLES / f"{name}.json").read_text(encoding="utf-8"))
+    return data["rows"] if isinstance(data, dict) else data
+
+
+@pytest.mark.skipif(not TABLES.exists(), reason="game tables not extracted")
+def test_every_unique_skill_grant_has_a_holder():
+    from builder.data import GameData
+
+    mods, grants, gems, bases = _rows("Mods"), _rows("ModGrantedSkills"), _rows("SkillGems"), _rows("BaseItemTypes")
+    raws = [u["raw"] for u in GameData().uniques]
+    handwraps = (ROOT / "builder" / "data" / "stonefist_uniques.json").read_text(encoding="utf-8")
+    missing = []
+    for row in grants:
+        mod = mods[row["Mod"]]
+        if mod["Id"] in NO_CURRENT_CARRIER:
+            continue
+        skill = bases[gems[row["Skill"]]["BaseItemType"]]["Name"]
+        line = re.compile(r"Grants? Skill:.*\b" + re.escape(skill) + r"\b")
+        if not any(line.search(raw) for raw in raws) and skill not in handwraps:
+            missing.append((mod["Id"], skill))
+    assert not missing, f"unique skill grants no unique in our data holds: {missing}"
+
+
+@pytest.mark.skipif(not TABLES.exists(), reason="game tables not extracted")
+def test_nightfall_grants_soaring_midnight():
+    from builder.data import GameData
+
+    nightfall = [u for u in GameData().uniques if u["name"] == "Nightfall"]
+    assert nightfall and all("Soaring Midnight" in u["raw"] and "Glacial Fortress" in u["raw"] for u in nightfall)
+
+
+def test_box_only_vars_are_computed_from_pob():
+    """(COV66, A47-13) The gem-stat box list is computed from PoB's ConfigOptions / Modules / Classes and our own code,
+    not a hand list: the two hand rules stay, a list box (PoB applies its default) and a variable our code sets drop."""
+    from builder.ledger import coverage
+
+    computed = coverage.box_only_vars()
+    if not computed:
+        pytest.skip("no PoB source")
+    assert ("Condition", "Moved2m") in computed and ("Condition", "HitProjectileRecently") in computed
+    assert ("Multiplier", "MistRavenCount") not in computed  # models.py's Spiraling Conspiracy flock sets it
+    assert ("Multiplier", "ElementalConfluxColdEffect") not in computed  # a list box: PoB's default applies
+    assert ("Multiplier", "ScavengedPlatingStacks") not in computed  # conditions.py's box
+    assert ("Condition", "WhirlwindBuffCold") not in computed  # the bridge's bridgeConditionWhirlwindBuff
+    boxed = coverage.gem_stat_box_conditions()
+    assert "support_innervate_buff_grant_%_added_lightning_attack_damage" in boxed
+    assert "attack_damage_is_lucky_if_surrounded" in boxed
+    assert "support_momnetum_damage_+%_final_with_momentum" in boxed
+    assert "flock_damage_over_time_+%_final_per_tangmazu_raven_in_owners_flock" not in boxed
+
+
+def test_every_code_ban_id_has_a_ledger_entry():
+    """(COV66; the manager 29 Nov 07:40 from MECHC74: Way of the Mountain's id had no entry, as Finality's had none) Every
+    `NAME_ENTRY = "id"` a reader checks in a request's forbidden entries names a ledger entry, so the ban can be offered
+    and the audit counts the lines the reader reads."""
+    from builder.ledger import entries
+
+    ids = {}
+    for path in (ROOT / "builder").rglob("*.py"):
+        if "ledger" in path.parts:
+            continue
+        for m in re.finditer(r'^([A-Z][A-Z0-9_]*_ENTRY)\s*=\s*"([a-z0-9][a-z0-9-]+)"', path.read_text(encoding="utf-8"), re.M):
+            ids[m.group(2)] = f"{path.relative_to(ROOT)} {m.group(1)}"
+    known = {e.id for e in entries()}
+    missing = {i: where for i, where in ids.items() if i not in known}
+    assert not missing, f"ban ids with no ledger entry: {missing}"

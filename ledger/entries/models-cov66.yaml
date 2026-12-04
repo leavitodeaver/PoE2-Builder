@@ -1,0 +1,563 @@
+# COV66 (COV-A, 3 Dec 2026): ledger entries for readers that landed with no entry.
+# (1) Every *_ENTRY id the code checks for a request's ban (builder/search/models.py, recovery.py) that had no ledger entry:
+#     27 of 154 (checked: every `NAME_ENTRY = "id"` assignment over builder/ outside builder/ledger, against every `- id:` in
+#     ledger/entries; scratch/cov66). Without an entry a ban on the id is never offered or checked against the ledger, and
+#     the audit keeps listing the lines the model reads. tests/test_cov66.py now fails on a new such id.
+# (2) The held notes' "already read" audit rows (the manager 29 Nov - 30 Nov: MECHC74 / 75 / 76 / 77 / 79), each re-checked
+#     in the landed code (0293736a, TRAIN 165). Each entry names the reader; the model's own note carries its numbers.
+
+# --- MECH-C readers (held notes) ---
+- id: model-mechc75-endurance-consumed-recently
+  title: '"... per Endurance Charge consumed Recently" and "... if you''ve consumed an Endurance Charge Recently" (models ENDURANCE_PER_RECENT / ENDURANCE_IF_RECENT)'
+  kind: pob_gap
+  model: charges
+  match: '^(?:(?:(\d+(?:\.\d+)?)% (?:increased|reduced) Fire Damage|Gain (\d+(?:\.\d+)?)% of Damage as Extra Fire Damage) per Endurance Charge consumed Recently|(\d+(?:\.\d+)?)% (?:increased|reduced) (?:Armour|Thorns damage|Magnitude of Ignite) if you''ve consumed an Endurance Charge Recently)$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECHC75 (8f25adb4, TRAIN 161): the build's own Endurance Charge consumption in the past 4 s (KeywordPopups Recently)
+    feeds the lines; models.py ~36233-36330 (ENDURANCE_RECENT_ENTRY is this id). Closes Flare's notable and the "Fire
+    Damage when consuming an Endurance Charge" smalls (held note 29 Nov 18:25 (2) / 30 Nov 12:42).
+  sources: ["builder/search/models.py (ENDURANCE_IF_RECENT, ENDURANCE_PER_RECENT, ENDURANCE_RECENT_ENTRY)"]
+  status: proposed
+
+- id: model-read-cov66-rage-fill-on-hit
+  title: '"N% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage" (conditions.RAGE_FILL_ON_HIT)'
+  kind: pob_gap
+  model: charges
+  match: '^(\d+(?:\.\d+)?)% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECHC75 (df06d1f3, TRAIN 161; MECHC79's held-Rage note): conditions.py ~3576-3590 / 3855: the Rage climb tops up to
+    the maximum at the line's chance per Rage-on-Hit gain. Sudden Infuriation (notable) and the Cultivated hand-wraps
+    twin UniqueMutatedVaalMaxRageFromRageOnHitChance (12-16%).
+  sources: ["builder/search/conditions.py (RAGE_FILL_ON_HIT, RAGE_FILL_ON_HIT_KEY, RAGE_FILL_HELD_KEY)"]
+  status: proposed
+
+- id: model-read-cov66-blood-of-rage
+  title: '"Gain N Rage when you use a Life Flask" (Blood of Rage; conditions.RAGE_FLASK_USE)'
+  kind: pob_gap
+  model: charges
+  match: '^Gain (\d+(?:\.\d+)?) Rage when you use a Life Flask$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    conditions.py ~4350-4367: a Life flask drunk at its own use rate adds the line's Rage to the Rage climb (held notes
+    29 Nov 18:25 (3), 30 Nov 05:00: "Blood of Rage's Rage on Life Flask use" already read on 70d41ff7).
+  sources: ["builder/search/conditions.py (RAGE_FLASK_USE)", "builder/search/flasks.py ~1842"]
+  status: proposed
+
+- id: model-mechc75-archon-lost
+  title: '"N% chance to not remove Elemental Infusions but still count as consuming them if you''ve lost an Archon Buff in the past N seconds" (models.ARCHON_LOST)'
+  kind: pob_gap
+  model: charges
+  match: '^(?:Skills have )?(\d+(?:\.\d+)?)% chance to not remove (?:an Infusion|Elemental Infusions) but still count as consuming them if you''ve lost an Archon Buff in the past (\d+(?:\.\d+)?) seconds$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC75 (f8ecbb7a, TRAIN 161): the build's Archon losses a second (assumptions ~474 / 4974) give the share of the
+    fight within N s of a loss; models.py ~36329-36360 (ARCHON_LOST_ENTRY is this id). The Genesis Tree belt lines.
+    Ice / Flame / Lightning Archon have no player source since 0.4.0 (ARCHON_UNMODELLED, the model's note).
+  sources: ["builder/search/models.py (ARCHON_LOST, ARCHON_LOST_ENTRY)", "builder/search/assumptions.py ~474, ~4974"]
+  status: proposed
+
+- id: model-mechc76-ward-spend-added
+  title: '"Attacks spend N% of your maximum Runic Ward if possible to gain that much added Physical damage" (Warding Rune of Annihilation; models.WARD_SPEND_ADDED)'
+  kind: pob_gap
+  model: charges
+  match: '^Attacks spend (\d+(?:\.\d+)?)% of your maximum Runic Ward if possible to gain that much added Physical damage$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC76 (96712021): models.py ~36447-36500 (WARD_SPEND_ENTRY is this id).
+  sources: ["builder/search/models.py (WARD_SPEND_ADDED, WARD_SPEND_ENTRY)"]
+  status: proposed
+
+- id: model-mechc76-corrupted-gem-cost-efficiency
+  title: '"Skills from Corrupted Gems have N% increased Cost Efficiency during any Flask Effect" (Zerphi''s Genesis; models.ZERPHI_COST)'
+  kind: pob_gap
+  model: charges
+  match: '^Skills from Corrupted Gems have (\d+(?:\.\d+)?)% increased Cost Efficiency during any Flask Effect$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECHC76 (1d0d88c5): models.py ~36534-36565 (ZERPHI_COST_ENTRY is this id): per corrupted gem (PoB's GemCorrupted),
+    weighed by the flasks' uptime. Zerphi's other open line, "(25-50)% increased Corrupted Charms effect duration", is
+    NOT this entry's (left open).
+  sources: ["builder/search/models.py (ZERPHI_COST, ZERPHI_COST_ENTRY)"]
+  status: proposed
+
+- id: model-mechc76-rite-of-restoration
+  title: "Rite of Restoration's per-stage Life Regeneration and Armour / Evasion / Energy Shield (models RITE_REGEN / RITE_DEFENCE)"
+  kind: model
+  model: rite_of_restoration
+  stats: ["sacred_ground_life_regeneration_for_allies_per_minute_per_stage", "sacred_ground_armour_evasion_energy_shield_+%_final_per_stage",
+          "circle_of_power_max_stages", "base_circle_of_power_mana_%_spend_per_upgrade", "circle_of_power_minimum_time_between_stage_increases_ms",
+          "base_number_of_sigil_of_power_allowed"]
+  skill: [Rite of Restoration]
+  confidence: LOW-MEDIUM (the model's note; the 75% standing share is LOW)
+  notes: >-
+    MECHC76 (be744f71) / MECHC79 (the one-Sigil limit shared with Sigil of Power, R73-8): models.py ~36567-36598
+    (RITE_ENTRY is this id). Stages from the main skill's Mana spend (RITE_STAGES 4, RITE_MANA_SHARE 0.35, RITE_GAP 1 s,
+    the game's numbers), x the share of the fight in the Sigil (conditions.LEYLINE_UPTIME 75%, LOW). The stage
+    machinery stats are listed because the model uses their values as constants; the movement-speed-while-acting stats
+    on the skill are NOT this entry's.
+  sources: ["builder/search/models.py (RITE, RITE_REGEN, RITE_DEFENCE, RITE_STAGES, RITE_MANA_SHARE, RITE_GAP, RITE_ENTRY)"]
+  status: proposed
+
+- id: model-mechc77-unbound-potential
+  title: '"Lose all Runic Bindings when you Shapeshift to gain that much Unbound Potential" (The Unleashed; models.UNBOUND_LINE)'
+  kind: pob_gap
+  model: charges
+  match: '(?i)^lose all runic bindings when you shapeshift to gain that much unbound potential$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC77 (49139179): models.py ~36700-36740 (UNBOUND_ENTRY is this id); conditions.py ~14634 counts the visits.
+  sources: ["builder/search/models.py (UNBOUND_LINE, UNBOUND_ENTRY)", "builder/search/conditions.py ~14634"]
+  status: proposed
+
+- id: model-mechc77-deflection-per-missing-es
+  title: '"+N to Deflection Rating per N missing Energy Shield" (Forgotten Warden; recovery.WARDEN_DEFLECTION)'
+  kind: pob_gap
+  model: recovery
+  match: '^\+(\d+(?:\.\d+)?) to Deflection Rating per (\d+(?:\.\d+)?) missing Energy Shield$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC77 (ac6a4152): recovery.py ~3784-3800 (WARDEN_ENTRY is this id).
+  sources: ["builder/search/recovery.py (WARDEN_DEFLECTION, WARDEN_ENTRY)"]
+  status: proposed
+
+- id: model-read-cov66-atziris-step
+  title: '"Cannot be Light Stunned by Deflected Hits" (Atziri''s Step; recovery.deflect_stun_split)'
+  kind: pob_gap
+  model: recovery
+  match: '^Cannot be Light Stunned by Deflected Hits$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECHC77 (39ff6e94): recovery.py ~354-362 and assumptions ~11605: only the landed hits NOT Deflected can Light Stun
+    you (1 - PoB's DeflectChance). Defence only.
+  sources: ["builder/search/recovery.py (LIGHT_STUN_BASE note, deflect_stun_split)", "builder/search/assumptions.py ~11605"]
+  status: proposed
+
+- id: model-mechc79-es-delay-per-combo
+  title: '"-N seconds to current Energy Shield Recharge delay per Combo expended when using Skills" (Martial Adept; models.COMBO_ES_DELAY)'
+  kind: pob_gap
+  model: recovery
+  match: '^([+-]?\d+(?:\.\d+)?) seconds? to current Energy Shield Recharge delay per Combo expended when using Skills$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC79 (1cd5274d): models.py ~36600-36615 (COMBO_ES_ENTRY is this id).
+  sources: ["builder/search/models.py (COMBO_ES_DELAY, COMBO_ES_ENTRY)"]
+  status: proposed
+
+- id: model-mechc82-recovery-per-missing-life
+  title: '"N% increased Life Recovery rate per N% missing Unreserved Life" (recovery.WILDWOOD)'
+  kind: pob_gap
+  model: recovery
+  match: '^(\d+(?:\.\d+)?)% increased Life Recovery rate per (\d+(?:\.\d+)?)% missing Unreserved Life$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC82: recovery.py ~3850-3865 (WILDWOOD_ENTRY is this id).
+  sources: ["builder/search/recovery.py (WILDWOOD, WILDWOOD_ENTRY)"]
+  status: proposed
+
+- id: model-read-cov66-azmeri-brew
+  title: '"Life Flasks also recover Mana" / "Mana Flasks also recover Life" (Azmeri Brew; flasks.CROSS_FLASK)'
+  kind: pob_gap
+  model: recovery
+  match: '(?i)^(?:life flasks also recover mana|mana flasks also recover life)$'
+  replace: []
+  confidence: "MEDIUM-LOW (the model's note; the amount isn't stated)"
+  notes: >-
+    MECHC79 (7ee7d622): flasks.py ~1462-1470, Assumptions.cross_flask_income: the flask's own recovery to the other pool
+    at the flask's own use rate (MEDIUM-LOW, UNVERIFIED amount: the model's research question).
+  sources: ["builder/search/flasks.py (CROSS_FLASK)", "builder/search/assumptions.py (cross_flask_income)"]
+  status: proposed
+
+- id: way-of-the-mountain
+  title: "Way of the Mountain's Teachings: the gain on Immobilising and the loss line (models.MOUNTAIN_GAIN / MOUNTAIN_LOSS)"
+  kind: pob_gap
+  model: charges
+  match: '^(?:(\d+(?:\.\d+)?)% Surpassing chance per enemy Power to gain Mountain''s Teachings on Immobilising an enemy(?:, up to a maximum of (\d+)| if you have the Way of the Mountain Ascendancy Passive Skill)|Lose a Mountain''s Teaching when you are Hit, or when you use or Sustain an Attack that benefits from Mountain''s Teachings|you have the Way of the Mountain Ascendancy Passive Skill)$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC73 (TRAIN 160): models.py ~35880-35910 (MOUNTAIN_ENTRY is this id; the manager 29 Nov 07:40: it had NO ledger
+    entry, as Finality's had none); assumptions ~5200; bank.py MOUNTAIN decay. The Stonefist hand-wraps' line is split by
+    PoB into a fragment "you have the Way of the Mountain Ascendancy Passive Skill": the same reader (MOUNTAIN_GAIN's
+    second form).
+  sources: ["builder/search/models.py (MOUNTAIN_GAIN, MOUNTAIN_LOSS, MOUNTAIN_ENTRY)", "builder/search/bank.py (MOUNTAIN)"]
+  status: proposed
+
+- id: boon-of-the-beast
+  title: '"When you Shapeshift to Human form, gain N% increased Spell Damage per second you were Shapeshifted ..." (Boon of the Beast; models.BOON_LINE)'
+  kind: pob_gap
+  model: charges
+  match: '^When you Shapeshift to Human form, gain (\d+)% increased Spell Damage per second you were Shapeshifted, up to a maximum of (\d+)%, for (\d+(?:\.\d+)?) seconds$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC74 (TRAIN 160; tree node 52618, Stats row 24051): models.py ~36040-36070 (BOON_ENTRY is this id), the stays
+    from conditions ~4007 / 14631, assumptions ~5211.
+  sources: ["builder/search/models.py (BOON_LINE, BOON_ENTRY, beast_boon_model)", "builder/search/conditions.py ~4007"]
+  status: proposed
+
+- id: model-read-cov66-surging-beast
+  title: 'Surging Beast: "Gain Arcane Surge when you Shapeshift to Human form after" / "being Shapeshifted for at least N seconds" (conditions SHIFT_BACK / SHIFT_AT_LEAST)'
+  kind: pob_gap
+  model: charges
+  match: '(?i)^being Shapeshifted for at least (\d+(?:\.\d+)?) seconds?$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHC73 (TRAIN 160; tree node 29881): conditions.py ~5436-5520 (_shift_back_surge): Arcane Surge at r e^(-N r) a
+    second from the build's shifts back. The first half of the notable is PoB's partly-parsed line (never applied); this
+    entry closes the second half, which the audit lists alone.
+  sources: ["builder/search/conditions.py (SHIFT_BACK, SHIFT_AT_LEAST, _shift_back_surge)"]
+  status: proposed
+
+- id: model-read-cov66-reverie-flask-only-you
+  title: '"Recovery from your Life Flasks cannot be applied to anything other than you" (Reverie; flasks.minion_uptime)'
+  kind: pob_gap
+  model: recovery
+  match: '^Recovery from your Life Flasks cannot be applied to anything other than you$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECHC49: flasks.minion_uptime gives minions no flask recovery under Reverie (assumptions ~2422: "none under
+    Reverie"), which is all the line changes (held note 30 Nov 06:50: "Reverie's flask line" already read).
+  sources: ["builder/search/flasks.py (minion_uptime)", "builder/search/assumptions.py ~2416-2424"]
+  status: proposed
+
+- id: model-read-cov66-companion-idol-lines
+  title: 'The Companion rune / Idol lines: "Companions gain Onslaught for N seconds on Hitting your Marked targets" and "Companions in your Presence gain N Rage on hit" (models COMPANION_MARK_ONSLAUGHT / COMPANION_RAGE_ON_HIT)'
+  kind: pob_gap
+  model: minions
+  match: '(?i)^(?:Companions gain Onslaught for (\d+(?:\.\d+)?) seconds? on Hitting your Marked targets|Companions in your Presence gain (\d+(?:\.\d+)?) Rage on hit)$'
+  replace: []
+  confidence: MEDIUM (the model's note, R57-15)
+  notes: >-
+    MECHB60 / MECHB61: models.py ~17327-17350 (Carved Majesty on gloves, Idol of Silk on a sceptre). NOT this entry:
+    Idol of Greust's "Companions deal N% more Damage for each different type of dead Companion you have" (no reader
+    found: grep "dead Companion" over builder/ and engine/: none; left open).
+  sources: ["builder/search/models.py (COMPANION_MARK_ONSLAUGHT, COMPANION_RAGE_ON_HIT)"]
+  status: proposed
+
+- id: no-effect-cov66-banner-max-valour
+  title: '"Banners always have maximum Valour" (The Fallen Formation): no Valour exists since 0.3.0'
+  kind: pob_gap
+  match: '^Banners always have maximum Valour$'
+  replace: []
+  confidence: datamined + patch notes
+  notes: >-
+    0.3.0 (2025-08-29) Skill Changes: "Banners no longer gain Valour (or have any other Valour related stats), but
+    instead generate Glory" (grep_notes Valour: 0.3.0 the newest entry). (checked, conditions.py ~11820-11826, MECHC29:
+    no player or monster skill stat set in GrantedEffectStatSets / PerLevel holds a Valour stat; the four Stats ids named
+    valour are banners_always_have_max_valour (this mod's) and three Tempered Valour stats; MECHC75 the same.) So the
+    line sets a state no banner has: no number. If a later patch gives banners Valour again, this entry is wrong.
+  sources: ["patch notes 0.3.0 (scratch/manager/research/patchnotes)", "builder/search/conditions.py ~11820 (MECHC29's check)"]
+  status: proposed
+
+# --- MECH-A / MECH-B readers whose ban ids had no ledger entry (behaviour models: no line or stat of their own unless named) ---
+- id: model-mech111-nova-reach
+  title: "A self-centred Nova scores no hits when the boss is beyond its reach (models.NOVA_REACH_ENTRY; MECH111)"
+  kind: model
+  model: nova_reach
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECH111: models.py ~13000-13015: PoB scores every hit of the main skill whatever the boss's distance; a Nova cast
+    around you reaching `reach` m scores none past it (conditions.nova_reach). A ban id (NOVA_REACH_ENTRY).
+  sources: ["builder/search/models.py (NOVA_REACH_ENTRY)", "builder/search/conditions.py (nova_reach)"]
+  status: proposed
+
+- id: model-mech112-static-shocks
+  title: "Static Shocks' pulses (models.static_shocks_model; MECH112)"
+  kind: model
+  model: static_shocks
+  stats: ["grounding_shocks_chance_%_to_create_orb_on_shocking_enemy", "grounding_shocks_maximum_targets_per_aoe",
+          "grounding_shocks_pulse_delay_ms", "triggered_by_grounding_shocks_support_on_shock_%", "maximum_grounding_shocks_allowed"]
+  skill: [Static Shocks]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECH112 (GEM44's MECH-A row, an UNDERCOUNT: PoB gives the triggered skill speed 0): models.py ~13038-13065,
+    STATIC_SHOCKS_PULSE 0.65 s (grounding_shocks_pulse_delay_ms 650).
+  sources: ["builder/search/models.py (STATIC_SHOCKS_ENTRY, static_shocks_model)"]
+  status: proposed
+
+- id: model-mech112-death-spreads
+  title: "Death-fed spreads and bursts (Contagion and the rest; models DEATH_SPREAD_SKILLS; MECH112)"
+  kind: model
+  model: death_spread
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECH112: models.py ~13110-13135 (DEATH_SPREAD_ENTRY): spreads on the boss's adds' deaths (bosses.kills_per_second).
+  sources: ["builder/search/models.py (DEATH_SPREAD_ENTRY, DEATH_SPREAD_SKILLS)"]
+  status: proposed
+
+- id: model-mech115-poison-limit-pool
+  title: "The Poison limit across sources: only the strongest Poisons deal damage at the limit (MECH115; R68-7)"
+  kind: model
+  model: poison_pool
+  confidence: MEDIUM-HIGH (R68-7)
+  notes: >-
+    MECH115: models.py ~18220-18240 (POISON_POOL_ENTRY): a DPS OVERCOUNT fix (KeywordPopups Debuff "only the copy with
+    the strongest effect applies").
+  sources: ["builder/search/models.py (POISON_POOL_ENTRY)", "research/poison-limit-which-stays-r68.md"]
+  status: proposed
+
+- id: model-mech116-presence-lowest-ignite
+  title: '"Enemies in your Presence Resist Elemental Damage based on their Lowest Resistance" for Ignite (models.PRESENCE_LOWEST; MECH116)'
+  kind: model
+  model: presence_lowest
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECH116: models.py ~18360-18380 (PRESENCE_LOWEST_ENTRY; presence_lowest_ignite): the line read for the Ignite too
+    (no game text limits it to hits). PoB's own reading of the line for hits is untouched, so this entry claims no line.
+  sources: ["builder/search/models.py (PRESENCE_LOWEST, PRESENCE_LOWEST_ENTRY, presence_lowest_ignite)"]
+  status: proposed
+
+- id: model-mech116-eternal-flame-iii
+  title: "Eternal Flame III's Ignite refresh on Critical Hit (models.eternal_flame_refresh; MECH116)"
+  kind: model
+  model: eternal_flame
+  stats: ["refresh_ignite_duration_on_critical_strike_chance_%"]
+  skill: [Eternal Flame III]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECH116 (MECH115's design): models.py ~18412-18430 (ETERNAL_FLAME_ENTRY).
+  sources: ["builder/search/models.py (ETERNAL_FLAME_ENTRY, eternal_flame_refresh)"]
+  status: proposed
+
+- id: model-mechb83-salvo-fragments
+  title: "Salvo's fragments when the maker is pressed slower than PoB's rate (MECHB83; R74-7 / R74-10)"
+  kind: model
+  model: salvo
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHB83: models.py ~22360-22380 (SALVO_FRAGMENT_ENTRY): an OVERCOUNT fix; Shred / Frozen Spite's fragments uncounted
+    (SALVO_UNCOUNTED, said).
+  sources: ["builder/search/models.py (SALVO_FRAGMENT_ENTRY, SALVO_UNCOUNTED)"]
+  status: proposed
+
+- id: hazard-early-trigger
+  title: "Hazards (Ice Crystals, Shield Wall, ...) broken early by the build's own breaker (models.hazard_early_share; MECHB36, R26-43)"
+  kind: model
+  model: hazard_early
+  confidence: LOW-MEDIUM (R26-43, ASSUMED)
+  notes: >-
+    MECHB36: models.py ~25400-25415 (EARLY_HAZARD_ENTRY).
+  sources: ["builder/search/models.py (EARLY_HAZARD_ENTRY, hazard_early_share)"]
+  status: proposed
+
+- id: model-mech102-moment-of-vulnerability
+  title: "Moment of Vulnerability's damage share (the Oracle's Converging Paths; MECH102, R49-8)"
+  kind: model
+  model: moment_of_vulnerability
+  confidence: MEDIUM-LOW (numbers HIGH, the boss model MEDIUM-LOW)
+  notes: >-
+    MECH102: models.py ~26079-26110 (MOV_ENTRY, MOV_SHARE_STAT, MOV_IMMUNE_STAT). Its two stats are claimed by
+    model-read-cov55-moment-of-vulnerability (COV55); this entry is the ban id the code checks.
+  sources: ["builder/search/models.py (MOV_ENTRY, mov_reach)"]
+  status: proposed
+
+- id: model-mechb62-skyfall-minions
+  title: "Skyfall's Verisium Comet-Spawn minions (models.skyfall_minion_model; MECHB62 / 64)"
+  kind: model
+  model: skyfall
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHB62 / MECHB64: models.py ~32440-32480 (SKYFALL_ENTRY): minions a cast from the Ward spent and the Infused share.
+  sources: ["builder/search/models.py (SKYFALL_ENTRY, skyfall_minion_model)"]
+  status: proposed
+
+- id: model-mechb83-raven-flock
+  title: "Spiraling Conspiracy's flock: Multiplier:MistRavenCount at the mean ravens (models.raven_mean; MECHB83, A47-3)"
+  kind: model
+  model: raven_flock
+  stats: ["tangmazu_raven_added_to_your_flock_every_x_msec_a_rare_or_unique_enemy_is_in_your_presence"]
+  skill: [Spiraling Conspiracy]
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHB83 (AUDIT47 A47-3, an UNDERCOUNT up to x2.5: every build scored 0 ravens): models.py ~36805-36870 sets PoB's
+    Multiplier:MistRavenCount, which only its box set before. COV66's computed box list (coverage.box_only_vars) sees it
+    set by this model.
+  sources: ["builder/search/models.py (RAVEN_ENTRY, RAVEN_INTERVAL_STAT, raven_mean)"]
+  status: proposed
+
+- id: model-mechb84-on-death-rows
+  title: "Minion on-death bursts and spreads shown as rows (models.on_death_rows; MECHB84)"
+  kind: model
+  model: on_death
+  confidence: LOW (rows)
+  notes: >-
+    MECHB84: models.py ~36878-36890 (ON_DEATH_ENTRY).
+  sources: ["builder/search/models.py (ON_DEATH_ENTRY, on_death_rows)"]
+  status: proposed
+
+- id: model-mechb84-lifelong-friend
+  title: '"Minions Revive N% faster if all your Minions are Companions" (Lifelong Friend; models.LIFELONG_LINE)'
+  kind: pob_gap
+  model: minions
+  match: '(?i)^Minions Revive (\d+(?:\.\d+)?)% faster if all your Minions are Companions$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHB84: models.py ~36900-36925 (LIFELONG_ENTRY is this id).
+  sources: ["builder/search/models.py (LIFELONG_LINE, LIFELONG_ENTRY)"]
+  status: proposed
+
+- id: model-mechb85-plasma-charge-moves
+  title: "Plasma Blast's charge broken by the fight's moves (MECHB85; GEM55's A48-3)"
+  kind: model
+  model: plasma_blast
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHB85: models.py ~36975-37000 (PLASMA_CHARGE_ENTRY; PLASMA_PENALTY_LINE reads the Movement Speed Penalty lines
+    for it, which PoB also reads: this entry claims no line).
+  sources: ["builder/search/models.py (PLASMA_CHARGE_ENTRY, PLASMA_PENALTY_LINE)"]
+  status: proposed
+
+- id: model-mechb86-granted-main-trigger
+  title: "A granted skill as the main, fed by its item's trigger line (models.GRANTED_MAINS; MECHB86, R78-2 / R78-3)"
+  kind: model
+  model: granted_main
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECHB86: models.py ~37242-37265 (GRANTED_MAIN_ENTRY): each copy told apart by its granted effect id (Choir of the
+    Storm's bolt vs the gem Lightning Bolt).
+  sources: ["builder/search/models.py (GRANTED_MAINS, GRANTED_MAIN_ENTRY, granted_main_feed)"]
+  status: proposed
+
+- id: model-mechb89-grim-pillars-spears
+  title: "Grim Pillars' spears and eruptions (models.GRIM_PILLARS; MECHB89 / 91)"
+  kind: model
+  model: grim_pillars
+  confidence: LOW-MEDIUM (the model's note)
+  notes: >-
+    MECHB89 / MECHB91: models.py ~37880-37910 (GRIM_PILLARS_ENTRY; GRIM_PILLARS_MADE 8 from
+    grim_pillars_number_of_pillars_to_create).
+  sources: ["builder/search/models.py (GRIM_PILLARS_ENTRY, pillar_walk_breaks)"]
+  status: proposed
+
+# --- MECHB80's audit-only rows (C:/PROJECTS/PoE2-Builder-mech2/scratch/mechb80/open_check.md, the manager 30 Nov 05:25):
+#     modelled by name, no ledger entry claimed the stat. Each reader re-checked on 0293736a. NOT taken: Fortifying /
+#     Infernal Cry (COV47: open on purpose), "Melee Attacks fire ... Projectiles" (items-cov55e: open on purpose),
+#     Midnight Zenith's on-kill seeds and Bone Shrapnel (no labelled reading: "not wired"), Escape Shot's fragments
+#     (PoB's rate UNVERIFIED), Bitter / Volatile Dead (one use, both sets? UNVERIFIED), Summon Spectre / Tamed Companion,
+#     Reverberate (live or removed: UNVERIFIED, COV66 item 5), Reaper's Invocation's Energy cap (MECHB80 row 65: tests/
+#     test_coverage.py pins SupportReapersInvocationPlayer's stat as NOT covered on purpose; left for GEM / MECH-B).
+- id: model-read-cov66-umbilicus-flask-to-minions
+  title: '"Your Life Flask also applies to your Minions" (Umbilicus Immortalis; models.minion_deathless)'
+  kind: pob_gap
+  model: minions
+  match: '^Your Life Flask also applies to your Minions$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECHB39 / MECHC49: models.py ~1269-1290 minion_deathless reads it with "Minions cannot Die while affected by a Life
+    Flask" (MINION_DEATHLESS), the uptime from flasks.minion_uptime (held note 30 Nov 03:42: the row is STALE).
+  sources: ["builder/search/models.py (MINION_DEATHLESS, minion_deathless)", "builder/search/flasks.py (minion_uptime)"]
+  status: proposed
+
+- id: model-read-cov66-plague-burst
+  title: "Plague Burst (Bursting Plague): 0 on a lone boss, a reasoned reading (models.py Plague Burst note; MECH112)"
+  kind: model
+  model: death_spread
+  stats: ["plague_burst_triggered_by_bursting_plague_death"]
+  skill: [Plague Burst]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    models.py ~13116-13130: it needs an enemy other than the boss to die near it, which a lone boss never gives; on add
+    presets not added (an UNDERCOUNT there, said in the model's note). MECHB80 row 19.
+  sources: ["builder/search/models.py (Plague Burst note, DEATH_SPREAD_SKILLS)"]
+  status: proposed
+
+- id: model-read-cov66-coursing-current
+  title: "Coursing Current against a lone boss (MECHB6; RESEARCH22 #129)"
+  kind: model
+  model: coursing_current
+  stats: ["triggered_by_deadly_current_support", "support_%_chance_to_trigger_deadly_current_on_shock"]
+  skill: [Coursing Current]
+  confidence: MEDIUM (research/coursing-current-lone-boss.md)
+  notes: >-
+    models.py ~28858-28870 (COURSING_CURRENT): with no second Drenched enemy it has no target. MECHB80 rows 31 / 66.
+  sources: ["builder/search/models.py (COURSING_CURRENT)", "research/coursing-current-lone-boss.md"]
+  status: proposed
+
+- id: model-read-cov66-flame-pillar-trigger
+  title: "Flame Pillar's triggered pillar at its share of the consumed Ignite (GEM46; models FLAME_PILLAR)"
+  kind: model
+  model: flame_pillar
+  stats: ["triggered_by_flame_pillar_support_%"]
+  skill: [Flame Pillar]
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    GEM46: models.py ~17994 (FLAME_PILLAR). The pillar-count stats (flame_pillar_support_maximum_pillars_per_skill_use,
+    His Winnowing Flame's) are NOT this entry's. MECHB80 row 33.
+  sources: ["builder/search/models.py (FLAME_PILLAR)"]
+  status: proposed
+
+- id: model-read-cov66-runeforged-blades
+  title: "Runeforged Blades' projectiles hit nothing on a lone boss (conditions RUNEFORGED; MECH98)"
+  kind: model
+  model: runeforged_blades
+  stats: ["triggered_by_support_rune_forged_blades_%"]
+  skill: [Runeforged Blades]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    MECH98: conditions.py ~7319-7330: "The Projectiles cannot Hit the enemy from which they originated", so none hits a
+    lone boss; the Fully Broken consume is modelled. MECHB80 row 38.
+  sources: ["builder/search/conditions.py (RUNEFORGED)"]
+  status: proposed
+
+- id: model-read-cov66-skittering-stone
+  title: "Skittering Stone I / II: stones from the preset's add kills only (models.skittering_stone_note; MECHB52)"
+  kind: model
+  model: skittering_stone
+  stats: ["triggered_by_support_hatching_elementals_%", "support_chance_to_trigger_hatching_elementals_%",
+          "support_hatching_elementals_hatch_after_X_deaths_in_radius", "support_hatching_elementals_base_radius",
+          "support_hatching_elementals_number_of_elementals_per_hatch", "maximum_hatching_elementals_allowed"]
+  confidence: LOW (the model's note; the kills taken to die by an object)
+  notes: >-
+    MECHB52: models.py ~35197-35230: 5 deaths around an object hatch 1 / 2 stones (10 / 20 s, at most 8 / 12); only
+    killed adds feed it, so a note with the stones the preset's add kills keep; PoB makes no minion (probe POE2T4796),
+    so 0 is scored (an UNDERCOUNT only where a fight has many adds, said). No skill filter: the records name the
+    support and its triggered skill by several names. MECHB80 rows 2 / 8.
+  sources: ["builder/search/models.py (SKITTERING, SKITTERING_SUPPORTS, skittering_stone_note)"]
+  status: proposed
+
+- id: no-effect-cov66-furious-slam-cascade-spacing
+  title: "Furious Slam's cascade_aftershock_spacing_area_%_override: places only cascade Aftershocks, which Furious Slam makes none of"
+  kind: gem_stat
+  match: '^cascade_aftershock_spacing_area_%_override$'
+  skill: [Furious Slam]
+  replace: []
+  confidence: datamined
+  notes: >-
+    The stat places only the cascade Aftershocks Tectonic Slams and Mountain Splitter make (gem-gem41-cascade-aftershock-
+    offset checked every "cascade_aftershock" stat in every game table; model-mechb80-stampede-sets the same for
+    Stampede). Furious Slam's own damage is PoB's and its Rage-gated set is handled (models GATED_SETS). MECHB80 row 1.
+  sources: ["ledger/entries/gems-gem41.yaml (gem-gem41-cascade-aftershock-offset)", "ledger/entries/models-mechb80.yaml"]
+  status: proposed
+
+- id: model-read-cov66-voltaic-barrier-beams
+  title: "Voltaic Barrier's triggered chain lightning (its record has no skill name; the same reader as model-gem27's)"
+  kind: model
+  model: voltaic_beams
+  stats: ["triggered_on_voltaic_barrier_boosted_projectile_collision"]
+  skill: [""]
+  confidence: MEDIUM-LOW (as gems-gem27.yaml)
+  notes: >-
+    gems-gem27.yaml's entry claims this stat for skill "Voltaic Barrier", but the audit's record is
+    VoltaicBarrierTriggeredChainLightningPlayer, whose name is empty, so the link never matched (MECHB80 row 39). The
+    reader: models.voltaic_beams_model (0 on the boss: the beams go to other enemies). Its skill filter is the empty name the
+    record carries (gems-gem27's "Voltaic Barrier" stays as it is).
+  sources: ["builder/search/models.py (voltaic_beams_model)", "ledger/entries/gems-gem27.yaml"]
+  status: proposed
+

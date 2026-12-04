@@ -43,8 +43,11 @@ def test_cov64_gem_studded_header_is_no_effect():
 
 
 def test_cov64_the_unread_stay_open():
-    for line in ("+20% to Maximum Quality", "+25% to Maximum Quality", "being Shapeshifted for at least 8 seconds"):
+    for line in ("+20% to Maximum Quality", "+25% to Maximum Quality"):
         assert coverage.ignored_line_status(line, True)[0] != "model", line
+    # (COV66: Surging Beast's second half is read since MECHC73's conditions SHIFT_AT_LEAST, TRAIN 160)
+    assert coverage.ignored_line_status("being Shapeshifted for at least 8 seconds", True)[:2] == (
+        "model", "model-read-cov66-surging-beast")
 
 
 GEM52_READ = {  # (the manager 27 Nov 19:50, GEM52's list: stats a model already reads)
