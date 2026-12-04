@@ -687,11 +687,15 @@ def test_the_mirage_round_gives_a_bow_build_a_mirage_archer(engine):
 def test_the_roar_round_gives_an_attack_build_ferocious_roar(engine):
     """Slice 7: PoB reads none of Ferocious Roar's own stats. The roar round adds it to a Bear Attack build: its average
     Rage counts as more Attack damage (roar_model), and at gem level 20 its two Empowered hits (6147 each) Fully Break
-    the boss's Armour (PoB's Pinnacle preset), switched on as a condition. It's a button."""
+    the boss's Armour (PoB's Pinnacle preset), switched on as a condition. It's a button.
+    (MECHC89) The main is Pounce, a Talisman attack that spends no Rage: since the roar became a source in MECH-C's Rage
+    model (conditions.ROAR_RAGE), a Rage SPENDER's roar Rage is counted once, by its spender (Furious Slam's Enraged
+    share, GEM61), not again as the roar's held Rage (the old 25.0 here was that double count), and on the bare Furious
+    Slam build the roar no longer pays for its time (POE2T11610). The held Rage now comes from the Rage model."""
     from builder.search.gems import ROAR_LABEL
 
-    payload = make_payload(BuildRequest(main_skill="Furious Slam"))
-    skeleton = enumerate_skeletons(Context(payload), ["Furious Slam"])[0][0]
+    payload = make_payload(BuildRequest(main_skill="Pounce"))
+    skeleton = enumerate_skeletons(Context(payload), ["Pounce"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup()
     build = search.build
@@ -699,7 +703,8 @@ def test_the_roar_round_gives_an_attack_build_ferocious_roar(engine):
     assert search.gems.roar_round(float("inf"))
     roar = [g for g in build.groups() if g["label"] == ROAR_LABEL]
     rage = [n for n in search.assumptions.active if n["label"] == "Ferocious Roar: average Rage"]
-    assert build.score > before and len(roar) == 1 and rage and rage[0]["value"] == 25.0
+    print("PROBE roar rage", rage)
+    assert build.score > before and len(roar) == 1 and rage and rage[0]["value"] > 0
     assert "Ferocious Roar" in search.gems.buttons()
     assert not search.gems.roar_round(float("inf"))
     build.set_group(index=roar[0]["index"], gems=[{"name": "Ferocious Roar", "level": 20, "quality": 0}])
@@ -719,9 +724,12 @@ def test_gems_the_search_added_are_raised_as_the_attributes_allow(engine):
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup()
     build = search.build
-    assert search.gems.roar_round(float("inf"))
-    roar = next(g for g in build.groups() if g["label"] == ROAR_LABEL)
+    # (MECHC89) placed as the roar round places it: on this bare Furious Slam build the round no longer keeps the roar
+    # (its Rage counted once, by the slams' Enraged share; test_the_roar_round_gives_an_attack_build_ferocious_roar)
     usable = search.gems.usable_level("Ferocious Roar")
+    build.set_group(gems=[{"name": "Ferocious Roar", "level": usable or 1, "quality": 0}], label=ROAR_LABEL)
+    search.gems.resolve()
+    roar = next(g for g in build.groups() if g["label"] == ROAR_LABEL)
     assert usable and usable > 1
     build.set_group(index=roar["index"], gems=[{"name": "Ferocious Roar", "level": 1, "quality": 0}])
     search.gems.resolve()

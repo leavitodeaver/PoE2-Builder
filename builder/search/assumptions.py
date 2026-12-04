@@ -6662,7 +6662,8 @@ class Assumptions:
                     [e["text"] for e in source_lines], raised, models.number(seen_block.get("enemySkillTime")),
                     models.number(seen_block.get("BlockChance")), models.number(seen_block.get("BlockChanceMax"))):
                 hand_notes = hand_notes + [rune_row]
-        roar_mods, roar_notes = models.roar_model(found, {**stats, "_texts": [e["text"] for e in source_lines]}, main)
+        roar_mods, roar_notes = models.roar_model(found, {**stats, "_texts": [e["text"] for e in source_lines],
+                                                          "_rage_held": getattr(build, "rage_held", None)}, main)  # (MECHC87)
         hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
         hand_notes = hand_notes + models.swap_set_notes(found, main)  # (MECHB99: R88-3's swap rows)
         rod_mods, rod_notes = models.rod_model(found, stats, main)

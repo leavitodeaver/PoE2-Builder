@@ -2667,9 +2667,16 @@ def full_break_duration(texts: list[str]) -> float:
     return FULL_BREAK_DURATION * duration_scale(texts, "Armour Break")
 
 
-def roar(skills: list[Skill]) -> tuple[Skill | None, bool]:
-    """The build's Ferocious Roar, and whether it triggers a socketed Warcry instead of its own effects."""
-    skill = next((s for s in skills if s.name == FEROCIOUS_ROAR and not s.wrong_weapon), None)  # (a Talisman skill)
+ROAR_WEAPON = "Talisman"  # (PoB act_str.lua FerociousRoarMetaPlayer weaponTypes)
+
+
+def roar(skills: list[Skill], swap_types: frozenset | set = frozenset()) -> tuple[Skill | None, bool]:
+    """The build's Ferocious Roar, and whether it triggers a socketed Warcry instead of its own effects. `swap_types`:
+    the item types of the build's other weapon set (MECHC89): a roar whose Talisman is there is used from the weapon
+    swap (the game swaps weapon sets for a skill of the other set: patch notes 0.4.0b / 0.5.5), not dropped; callers
+    that pass nothing keep the old reading (a roar needing a weapon in neither hand of the active set is none)."""
+    skill = next((s for s in skills if s.name == FEROCIOUS_ROAR
+                  and (not s.wrong_weapon or ROAR_WEAPON in swap_types)), None)  # (a Talisman skill)
     if skill is None:
         return None, False
     return skill, any(s.group == skill.group and s.name != FEROCIOUS_ROAR for s in skills if skill.group is not None)
@@ -2714,8 +2721,11 @@ def echo_power(skill: Skill, power: float) -> tuple[float, str]:
     return mine, f" (Echoing Cry's {-less:g}% less Power: {power:g} -> {mine:g}; R33-12, MEDIUM-HIGH)"
 
 
+ROAR_RAGE_STAT = "bear_warcry_gain_X_centirage_per_enemy_power"  # (MECHC87: conditions.ROAR_RAGE's note reads it too)
+
+
 def roar_rage(skill: Skill, power: float = BOSS_POWER) -> float:
-    per_power = number(skill.level_stats.get("bear_warcry_gain_X_centirage_per_enemy_power")) / 100 or 2.0
+    per_power = number(skill.level_stats.get(ROAR_RAGE_STAT)) / 100 or 2.0
     return per_power * power
 
 
@@ -3226,19 +3236,27 @@ def roar_model(skills: list[Skill], stats: dict, main: Skill | None) -> tuple[li
         gain = roar_rage(skill, power)
         hold, loss, how = rage_loss(stats.get("_texts") or [])
         rage = rage_average(gain, number(stats.get("MaximumRage")) or RAGE_MAXIMUM, period, hold, loss)
-        mods.append(line("1% more Attack Damage", rage))
-        notes.append({"label": f"{FEROCIOUS_ROAR}: average Rage", "value": round(rage, 1), "confidence": "theory",
-                      "basis": f"{gain:g} Rage per roar ({power:g} Power{echo} x {gain / power if power else 0:g}), capped at "
-                               f"{number(stats.get('MaximumRage')) or RAGE_MAXIMUM:g}, used every {period:.1f} s; held "
-                               f"{hold:.2g} s, then {loss:.2g} lost per second (game files: 4 s and 5/s"
-                               + (f"; the build's {how}" if how else "") + "); 1% more Attack damage each. "
-                               "Loss paused by the boss's hits isn't counted (an undercount); Rage-per lines of the build "
-                               "aren't fed" + (
-                                   f"; row, each of its {echoes:g} Echoes gaining it too (RESEARCH34 R34-1's side note, "
-                                   "MEDIUM-LOW: the Roar's Rage has no 'on use' wording; the headline keeps one gain a roar, "
-                                   f"R33-12): {min(gain * (1 + echoes), number(stats.get('MaximumRage')) or RAGE_MAXIMUM):g} "
-                                   "Rage a roar" if (echoes := number(skill.support_stats.get("base_warcry_echo_X_times")))
-                                   > 0 else "")})
+        model = stats.get("_rage_held")  # (MECHC87: conditions.ROAR_RAGE's note: the Rage model's count, the roar in it)
+        if model:  # (published only with the roar a source; 0 when the spenders take it all)
+            mods.append(line("1% more Attack Damage", number(model[0])))
+            notes.append({"label": f"{FEROCIOUS_ROAR}: average Rage", "value": round(number(model[0]), 1),
+                          "confidence": "theory",
+                          "basis": (f"the build's Rage model with the roar one of its sources (conditions.ROAR_RAGE, "
+                                    f"MECHC87): {model[1]}; was the roar alone, no spender taking any: {rage:.1f}")})
+        else:
+            mods.append(line("1% more Attack Damage", rage))
+            notes.append({"label": f"{FEROCIOUS_ROAR}: average Rage", "value": round(rage, 1), "confidence": "theory",
+                          "basis": f"{gain:g} Rage per roar ({power:g} Power{echo} x {gain / power if power else 0:g}), capped at "
+                                   f"{number(stats.get('MaximumRage')) or RAGE_MAXIMUM:g}, used every {period:.1f} s; held "
+                                   f"{hold:.2g} s, then {loss:.2g} lost per second (game files: 4 s and 5/s"
+                                   + (f"; the build's {how}" if how else "") + "); 1% more Attack damage each. "
+                                   "Loss paused by the boss's hits isn't counted (an undercount); Rage-per lines of the build "
+                                   "aren't fed" + (
+                                       f"; row, each of its {echoes:g} Echoes gaining it too (RESEARCH34 R34-1's side note, "
+                                       "MEDIUM-LOW: the Roar's Rage has no 'on use' wording; the headline keeps one gain a roar, "
+                                       f"R33-12): {min(gain * (1 + echoes), number(stats.get('MaximumRage')) or RAGE_MAXIMUM):g} "
+                                       "Rage a roar" if (echoes := number(skill.support_stats.get("base_warcry_echo_X_times")))
+                                       > 0 else "")})
     lost = min(1.0, (skill.cast_time or 1.1) / period)
     mods.append({**line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
                    PLAYER_TIME_KEY: "Ferocious Roar"})

@@ -3876,6 +3876,24 @@ def recast_cycle(own: float, free: float, minimum: float, gap: float, regen: flo
 # A gain event each use (the loss pause): rage_held.
 RAGING_CRY_STAT, RAGING_CRY_STEP = "warcry_grant_X_rage_per_5_power", 5
 ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to nothing: R34-1's "each Echo too" row)
+# (MECHC87; GEM61's held note via the manager 3 Dec ~02:45) ROAR_RAGE: the build's Ferocious Roar is a Rage source here
+# too, so its Rage meets the build's spenders and its other gains in one count. Before, models.roar_model kept its own
+# average (one roar's Rage held 4 s then lost 5/s), only where PoB applies no Rage (no "can gain Rage" line), with no
+# spender taking any of it (Furious Slam's Enraged slams, Rageforged, Molten Crash: an OVERCOUNT of the roar's Rage
+# damage, and GEM's Enraged set read its Rage apart from this count), and where PoB does apply Rage the roar's Rage was
+# in neither count (an UNDERCOUNT). Now: one gain event a roar (FerociousRoarMetaPlayer's
+# bear_warcry_gain_X_centirage_per_enemy_power / 100 a Power, models.roar_rage, at the Power the roar counts:
+# models.power_of with Echoing Cry's less Power, models.echo_power), used on its cooldown (models.roar_period: the
+# cooldown over the build's Cooldown Recovery, as roar_model presses it and charges its time), so _rage_held_once's
+# sparse-gain box applies to it: each gain (no more than Maximum Rage: the rest is wasted) less the spenders' share, held its pause, the loss paused by the boss's
+# landed hits (roar_model left that out, an undercount it named). A roar that triggers a socketed Warcry instead makes
+# none (models.roar). Maximum Rage: PoB reports its BaseMaximumRage (30) only with a "can gain Rage" flag (CalcPerform
+# 784-792), so with a roar and PoB's 0 the game's 30 (models.RAGE_MAXIMUM); "+N maximum Rage" lines without that flag
+# aren't read then (a GAP, LOW: PoB's ModParser gives the Rage lines it parses the flag). roar_model's damage line then
+# reads this count (build.rage_held). (checked: the stat's carriers in Stats / GrantedEffectStatSets(+PerLevel) / Mods /
+# PassiveSkills 26650308: only FerociousRoarMetaPlayer's constant stats; patch notes --history "Ferocious Roar": 0.5.1
+# / 0.5.5 bug fixes only, none on its Rage.) Not read: the roar pressed during the walk-in (bank.fight_start's
+# presses; its Rage at the boss's arrival: a GAP, LOW), its Echoes granting Rage again (roar_model's R34-1 row, kept).
 
 
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
@@ -4548,6 +4566,12 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     for name, uses, amount, said in stats.get("_raging_cry") or ():  # (MECHC43: Raging Cry, RAGING_CRY_STAT's note)
         gain, events = gain + uses * amount, events + uses
         how.append(f"{name} with Raging Cry ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
+    for name, uses, amount, said in stats.get("_roar_rage") or ():  # (MECHC87: ROAR_RAGE's note)
+        top = number(stats.get("MaximumRage"))
+        kept = min(amount, top) if top > 0 else amount  # (a roar past the maximum wastes the rest)
+        gain, events = gain + uses * kept, events + uses
+        how.append(f"{name} ({said}" + (f", {kept:g} of it kept under the maximum" if kept < amount else "")
+                   + f"; {uses:.3f} uses/s)")
     for name, kept, amount, said in stats.get("_helbrym_rage") or ():  # (MECHC44: recovery.HELBRYMS_HIDE's note)
         if kept > 0 and amount > 0:
             gain, events = gain + kept * amount, events + kept
@@ -13868,6 +13892,28 @@ class Conditions:
             out.append((name, uses.get(name, self._chosen_use(name)), float(amount), said))
         return out
 
+    def _roar_rage(self, power: float) -> list[tuple[str, float, float, str]]:
+        """[(Ferocious Roar, uses a second, Rage a use, how)] for the build's roar that makes its own Rage (ROAR_RAGE's
+        note); [] for none, or one that triggers a socketed Warcry instead (models.roar)."""
+        raw = self.build.call("activeSkills", levelStats=[models.FEROCIOUS_ROAR],  # (by skill name: its quality too)
+                              supportStats=[models.ECHO_POWER_STAT])["skills"]
+        # (MECHC89) a roar whose Talisman is on the other weapon set is used from the swap (models.roar's note): before,
+        # dropped as needing a weapon in neither hand, while RAGING_CRY_STAT's reading of the same roar counted its
+        # support's Rage (ea626b4bac: Amor Mandragora on Weapon 1 Swap; an UNDERCOUNT of the roar's own Rage)
+        swap = {str(i.get("type")) for i in self.build.call("facts", fields=[])["items"]
+                if str(i.get("slot", "")).endswith("Swap")}
+        skill, warcry = models.roar([models.Skill.of(s) for s in raw if not s.get("disabled")], swap)
+        if skill is None or warcry:
+            return []
+        mine, echo = models.echo_power(skill, power)
+        period, amount = models.roar_period(skill), models.roar_rage(skill, mine)
+        return [(skill.name, 1 / period, float(amount),
+                 f"{amount:g} Rage a roar at {mine:g} Power{echo}, used on its cooldown every {period:.1f} s as "
+                 "models.roar_model presses it" + (
+                     "; from the weapon swap (its Talisman is on the other weapon set: the game swaps sets for it, "
+                     "patch notes 0.4.0b / 0.5.5; the swap's own time not charged here, LOW)" if skill.wrong_weapon
+                     else ""))]
+
     def helbrym_composure(self, boss=None) -> tuple[float, float, float, str]:
         """(MECHC41 / MECHC44; recovery.HELBRYMS_HIDE's note) (form changes a second, the share of Composures kept,
         the boss's damage a second after your mitigation, how the changes were read) for Helbrym's Hide: one Composure
@@ -16017,6 +16063,10 @@ class Conditions:
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
             stats["_raging_cry"] = self._raging_cry(models.power_of(stats))
+        if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
+            stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
+            if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
+                stats["MaximumRage"] = models.RAGE_MAXIMUM
         if HELBRYMS_HIDE in gem_types and self.main_skill:  # (MECHC44: Helbrym's Hide's Rage, rage_held)
             stats["_helbrym_rage"] = self._helbrym_rage(stats.get("_boss"))
         if THUNDEROUS_LEAP in gem_types:  # (MECH105, R54-6: its quality ground at the Leaps that Detonate a Spear)
@@ -16572,6 +16622,8 @@ class Conditions:
         # (MECHC48, for MECH-B: {"share": the share of the spenders' asked Rage really paid (1 while Rage keeps up),
         # "asked": Rage/s they ask, "paid": Rage/s paid}, or None when nothing spends Rage; a round behind, as rage_spent)
         self.build.rage_paid = stats.get("_rage_paid")
+        # (MECHC87, for models.roar_model: (Rage held, how) with the roar a source, ROAR_RAGE's note; a round behind)
+        self.build.rage_held = found.get("multiplierRage") if stats.get("_roar_rage") else None
         # (MECHC47, for MECH-B's models.WARD_UNREAD "Runic Ward on reaching Maximum Rage": (reaches of the maximum a
         # second, how) where the build climbs to it and loses all ("Lose all Rage on reaching Maximum Rage"), else None)
         self.build.rage_max_reaches = stats.get("_rage_max_reaches")
