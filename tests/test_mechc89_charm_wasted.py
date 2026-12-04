@@ -43,7 +43,17 @@ def test_flasks_and_steady_paced_triggers_are_untouched():
     assert flasks.trigger_uses(FLASK, RUBY, g) == flasks.trigger_rate(RUBY, g)  # (flask uses queue, A5-6)
     perfect = RUBY.replace("Used when you take Fire damage from a Hit", "Used when you release a skill with Perfect Timing")
     p = replace(g, perfect_main_rate=2.0)
-    assert flasks.trigger_uses(CHARM, perfect, p) == flasks.trigger_rate(perfect, p)
+    # (MECHC90, A58-3: the same number, labelled scheduled)
+    uses, how = flasks.trigger_uses(CHARM, perfect, p)
+    assert uses == flasks.trigger_rate(perfect, p)[0] and "scheduled events" in how and "A58-3" in how
+
+
+def test_each_charm_trigger_says_random_or_scheduled_with_the_beat_row():
+    """MECHC90 (AUDIT58 A58-3): r / (1 + r d) is exact for random events; the boss-driven triggers say so, with the fixed-
+    beat reading min(r, 1 / d) as a row."""
+    uses, how = flasks.trigger_uses(CHARM, RUBY, gain(charm=100.0, boss_hits=0.75))
+    assert uses == pytest.approx(0.1875) and "events at random times" in how and "A58-3" in how
+    assert "on a fixed beat, min(r, 1 / d) = 0.250" in how
 
 
 def test_erlang_loss():

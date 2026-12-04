@@ -628,14 +628,25 @@ def trigger_uses(info: dict, trigger: str, gain: Charges) -> tuple[float, str] |
     charm's events during its own effect wasted (WASTED's note); None when the trigger isn't read."""
     event = trigger_rate(trigger, gain)
     length = duration(info, gain)
+    if (event is not None and info.get("kind") == "Charm" and length > 0 and event[0] > 0
+            and "perfect timing" in trigger.lower()):
+        # (MECHC90: AUDIT58 A58-3) the build's own steady releases: SCHEDULED events, so min(r, 1 / d) (the next lands
+        # within a release of the effect's end), not the random-times rate
+        return event[0], event[1] + " (scheduled events, the main skill's own release cadence: min(r, 1 / d); A58-3)"
     if (event is None or not WASTED or info.get("kind") != "Charm" or length <= 0 or event[0] <= 0
             or "perfect timing" in trigger.lower()):
         return event
     rate = event[0]
     uses = rate / (1 + rate * length)
+    # (MECHC90: AUDIT58 A58-3, MEDIUM) r / (1 + r d) is exact for events at RANDOM times (a Poisson stream); every
+    # trigger read here but Perfect Timing is the boss's: its landed hits, and the Stuns / ailments / Slows they bring,
+    # thinned by your dodge, evasion, block and the Stun / ailment chance: random, not a beat the build sets. Were they a
+    # fixed beat, each next event would land as the effect ends: min(r, 1 / d), the upper reading (a row)
+    beat = min(rate, 1 / length)
     return uses, (event[1] + f"; the ones landing during its own {length:.1f} s effect wasted (a charm in effect is "
-                  f"not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times): {rate:.3f} / (1 + "
-                  f"{rate:.3f} x {length:.1f}) = {uses:.3f} uses/s")
+                  f"not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits "
+                  f"and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): {rate:.3f} / (1 + "
+                  f"{rate:.3f} x {length:.1f}) = {uses:.3f} uses/s (row: on a fixed beat, min(r, 1 / d) = {beat:.3f})")
 
 
 def erlang_loss(servers: int, load: float) -> float:
