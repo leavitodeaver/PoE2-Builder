@@ -564,3 +564,62 @@ def test_set_two_hands_only_where_set_one_cannot_use_the_skill(monkeypatch):
     fake.skeleton.swap = False
     ctx.request.weapon_swap = "never"
     assert inner.Search._swap_hands(fake, "Armour Breaker") is None
+
+
+def test_a_debuff_group_is_named_by_its_kind(monkeypatch):
+    """(SYNERGY3, swap boost) _debuff_kind: a cast curse, a Mark, an explicit Exposure builder; never a persistent skill
+    (a Blasphemy aura on set 2 alone is off while set 1 is held), the main, or an item's group."""
+    gems = {"Flammability": {"skillTypes": ["Spell", "AppliesCurse"]}, "Sniper's Mark": {"skillTypes": ["Mark"]},
+            "Blasphemy": {"skillTypes": ["Persistent", "AppliesCurse"]}, "Fireball": {"skillTypes": ["Spell"]}}
+    monkeypatch.setattr(inner.complements, "builds", lambda gem, states: {})
+    fake = SimpleNamespace(ctx=SimpleNamespace(gems=gems))
+    kind = lambda name, **kw: inner.Search._debuff_kind(fake, {"gems": [{"name": name}], "enabled": True, **kw})
+    assert kind("Flammability") == "Curse" and kind("Sniper's Mark") == "Mark"
+    assert kind("Blasphemy") is None and kind("Fireball") is None and kind("Flammability", main=True) is None
+
+
+def test_set_two_weapon_types_are_ranked_by_the_lines_that_boost_the_debuff():
+    """(SYNERGY3) _boost_relevance counts the affix groups a type's bases can roll and the item lines naming the debuff."""
+    Affix_ = lambda group, line: SimpleNamespace(group=group, lines=(line,))
+    pools = {"Wand A": [Affix_("CurseEffect", "20% increased Curse Magnitudes"), Affix_("Life", "+10 to maximum Life")],
+             "Bow A": [Affix_("Life", "+10 to maximum Life")]}
+    options = {"Wand": [SimpleNamespace(base="Wand A", unique=False, sub_type=None, name="Wand A", raw="Wand A")],
+               "Bow": [SimpleNamespace(base="Bow A", unique=False, sub_type=None, name="Bow A", raw="Bow A")]}
+    fake = SimpleNamespace(ctx=SimpleNamespace(item_options=options),
+                           gear=SimpleNamespace(pools=SimpleNamespace(pool=lambda base: pools[base])))
+    assert inner.Search._boost_relevance(fake, "Curse", ("Wand", None, None))[0] == 1
+    assert inner.Search._boost_relevance(fake, "Curse", ("Bow", None, None))[0] == 0
+
+
+def test_the_boost_round_trials_the_most_relevant_types_and_keeps_only_a_gain(monkeypatch):
+    """(SYNERGY3) swap_boost_round: only setups with relevance > 0, at most SWAP_BOOST_TYPES, best first; the trial's
+    group goes on set 2 with the gear round's pick; kept only if the score rises, else set 2 is closed."""
+    monkeypatch.setattr(inner, "weapon_archetypes", lambda ctx, name, swap=False: (
+        [("Wand", None, None), ("Sceptre", None, "Focus"), ("Bow", None, None)], []))
+    monkeypatch.setattr(inner, "usable_with", lambda gem, weapon, held=(): True)
+    monkeypatch.setattr(inner, "SWAP_BOOST_TYPES", 2)
+    relevance = {"Wand": 1, "Sceptre": 3, "Bow": 0}
+    for gain, kept in ((0.4, True), (-0.4, False)):
+        calls = []
+        build = _step_build(calls)
+        build.evals = 0
+        build.groups = lambda: [{"index": 4, "gems": [{"name": "Flammability"}], "enabled": True}]
+        fake = SimpleNamespace(
+            build=build, ctx=SimpleNamespace(gems={"Flammability": {}}, request=SimpleNamespace(weapon_swap="may")),
+            skeleton=SimpleNamespace(swap=False), settle=lambda: None,
+            _debuff_kind=lambda group: "Curse",
+            _boost_relevance=lambda kind, hands: (relevance[hands[0]], []),
+            _swap_open=lambda hands: calls.append(("open", hands[0])), _swap_seed=lambda index: calls.append(("seed", index)),
+            _swap_upgrade=lambda deadline: (setattr(build, "score", 1.0 + gain), {"Weapon 1 Swap": SimpleNamespace(name="W")})[1],
+            _swap_close=lambda: calls.append("close"), _swap_put=lambda index, items: (calls.append(("put", index)), setattr(build, "score", 1.0 + gain)),
+            _swap_kept=lambda name, hands, items: calls.append(("kept", name, hands[0])))
+        fake.settle = lambda: setattr(build, "score", build.score)
+        assert inner.Search.swap_boost_round(fake, float("inf")) is kept
+        opened = [c[1] for c in calls if isinstance(c, tuple) and c[0] == "open"]
+        assert opened[:2] == ["Sceptre", "Wand"] and "Bow" not in opened  # (most relevant first; 0 relevance never)
+        assert [r["hands"] for r in fake.swap_boost_rows] == ["Sceptre/Focus", "Wand"]
+        assert all("seconds" in r and "evaluations" in r for r in fake.swap_boost_rows)
+        if kept:
+            assert calls[-1] == ("kept", "Flammability", "Sceptre")
+        else:
+            assert calls[-1] == "close"

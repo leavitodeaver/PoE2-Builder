@@ -357,6 +357,19 @@ PAYOFF_LABEL = "auto: payoff"
 SWAP_COMPLEMENTS = os.environ.get("POE2_SEARCH_SWAP_COMPLEMENTS", "0") == "1"
 SWAP_TRIALS = 2  # (a search-effort setting, LOW)
 SWAP_SLOTS = ("Weapon 1 Swap", "Weapon 2 Swap")
+# (SYNERGY3; the manager 3 Dec 19:52: THE USER's own example, "one weapon set is focused on lowering an enemy's elemental
+# resistances, the other set uses a damaging elemental skill", inside the card "Yes, build it") With SWAP_COMPLEMENTS, a
+# DEBUFF / SETUP group the build already holds and set 1 can use (a cast curse: AppliesCurse; a Mark; an EXPLICIT
+# Exposure / Armour Break builder: complements.builds) may move to weapon set 2 with a weapon chosen to BOOST it. Cost
+# guard (search time): the set-2 setups the skill allows (skeletons.weapon_archetypes(swap=True)) are ranked first by
+# RELEVANCE from the game's data (how many affix groups the type's bases can roll, plus implicit / unique lines, name the
+# debuff: SWAP_BOOST_LINES), and only the best SWAP_BOOST_TYPES (> 0 relevance) are trialled for real: the group on set 2
+# alone, the cheapest item in, then the gear round on set 2's slots by the whole build's score (its rare builder picks
+# the boosting affixes if they pay). Persistent skills (a Blasphemy curse aura) never move: on set 2 alone they are off
+# while set 1 is held (R88-3). Kept only if the build scores higher; its seconds and evaluations in swap_boost_rows
+SWAP_BOOST_TYPES = 2  # (a search-effort setting, LOW)
+SWAP_BOOST_LINES = {"Curse": r"\bcurse", "Mark": r"\bmarks?\b", "Exposure": r"\bexposure\b",
+                    "Armour Break": r"\bbreaks? (?:\w+ )?armour|\barmour break"}
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2551,6 +2564,120 @@ class Search:
         return uses, how
 
     def side_press_round(self, deadline: float) -> bool:
+        """The side presses step: the set-2 boost trials (SYNERGY3, SWAP_COMPLEMENTS: swap_boost_round), then the side
+        press / complement / payoff trials (_side_press_trials). True if either raised the score."""
+        boosted = Search.swap_boost_round(self, deadline) if SWAP_COMPLEMENTS else False
+        return Search._side_press_trials(self, deadline) or boosted
+
+    def _debuff_kind(self, group: dict) -> str | None:
+        """(SYNERGY3) The debuff a side group's skill applies that a set-2 weapon can boost (SWAP_BOOST_LINES' keys), or
+        None: a cast curse (AppliesCurse), a Mark, an EXPLICIT Exposure / Armour Break builder (complements.builds)."""
+        if (group.get("main") or group.get("fromItem") or not group.get("enabled", True) or not group.get("gems")
+                or group["gems"][0].get("support")):
+            return None
+        gem = self.ctx.gems.get(group["gems"][0]["name"]) or {}
+        types = set(gem.get("skillTypes") or ())
+        if not gem or "Persistent" in types or "Meta" in types:
+            return None
+        if "AppliesCurse" in types:
+            return "Curse"
+        if "Mark" in types:
+            return "Mark"
+        built = complements.builds(gem, {"Exposure", "Armour Break"})
+        return next((s for s in ("Exposure", "Armour Break") if (built.get(s) or (0,))[0] == complements.EXPLICIT), None)
+
+    def _boost_relevance(self, kind: str, hands: tuple) -> tuple[int, list[str]]:
+        """(SYNERGY3) How much a set-2 setup can boost `kind`, from the game's data: the affix groups its hands' bases can
+        roll whose lines name it, plus the item options (implicits, uniques) of those types whose text names it.
+        (count, a few example lines)."""
+        rule = re.compile(SWAP_BOOST_LINES[kind], re.I)
+        weapon, sub, offhand = hands
+        groups, examples = set(), []
+        for kind_type in (weapon, offhand):
+            if not kind_type:
+                continue
+            options = [o for o in self.ctx.item_options.get(kind_type, [])
+                       if kind_type != weapon or sub is None or (o.sub_type or "") == sub]
+            for base in sorted({o.base for o in options if not o.unique}):
+                try:
+                    pool = self.gear.pools.pool(base)
+                except KeyError:
+                    continue
+                for affix in pool:
+                    if any(rule.search(line) for line in affix.lines) and affix.group not in groups:
+                        groups.add(affix.group)
+                        examples.append(affix.lines[0])
+            for option in options:
+                hit = next((line for line in (option.raw or "").splitlines() if rule.search(line)), None)
+                if hit and (option.name, hit) not in groups:
+                    groups.add((option.name, hit))
+                    examples.append(f"{option.name}: {hit.strip()}")
+        return len(groups), examples[:4]
+
+    def swap_boost_round(self, deadline: float) -> bool:
+        """(SYNERGY3, SWAP_COMPLEMENTS; SWAP_BOOST_TYPES' note) Move a debuff group the build holds to weapon set 2 with a
+        weapon chosen to boost it: setups ranked by relevance (_boost_relevance), at most SWAP_BOOST_TYPES trialled for
+        real from one snapshot, the best kept if the build scores higher. Rows (with seconds and evaluations) in
+        self.swap_boost_rows. True if kept."""
+        build = self.build
+        self.swap_boost_rows = []
+        if (self.skeleton.swap or WeaponSwap(self.ctx.request.weapon_swap) == WeaponSwap.NEVER
+                or clock.now() > deadline):
+            return False
+        plans = []  # (relevance, group index, skill, kind, hands, examples)
+        for group in build.groups():
+            kind = self._debuff_kind(group)
+            if kind is None:
+                continue
+            name = group["gems"][0]["name"]
+            try:
+                archetypes, _ = weapon_archetypes(self.ctx, name, swap=True)
+            except (KeyError, ValueError):
+                continue
+            gem = self.ctx.gems.get(name) or {}
+            for hands in {tuple(a) for a in archetypes if a[0]}:
+                if not usable_with(gem, hands[0], offhand_types(self.ctx, hands[0], hands[2])):
+                    continue
+                score, examples = self._boost_relevance(kind, hands)
+                if score > 0:
+                    plans.append((score, group["index"], name, kind, hands, examples))
+        plans.sort(key=lambda p: (-p[0], p[2], tuple(h or "" for h in p[4])))
+        before, snap = build.score, build.snapshot()
+        best = None
+        for relevance, index, name, kind, hands, examples in plans[:SWAP_BOOST_TYPES]:
+            if clock.now() > deadline:
+                break
+            started, evals = clock.now(), build.evals
+            self._swap_open(hands)
+            self._swap_seed(index)
+            items = self._swap_upgrade(deadline)
+            self.settle()
+            build.score = build.objective.score(build.stats)
+            score = build.score
+            self.swap_boost_rows.append({
+                "group": name, "debuff": kind, "hands": "/".join(h for h in hands if h), "relevance": relevance,
+                "lines": examples, "items": {s: getattr(o, "name", None) for s, o in items.items()},
+                "score": score, "before": before, "dps": build.objective.dps(build.stats),
+                "seconds": round(clock.now() - started, 1), "evaluations": build.evals - evals})
+            if score > before + EPSILON and (best is None or score > best[0]):
+                best = (score, index, name, hands, items)
+            build.restore(snap)
+            self._swap_close()
+        if best is None:
+            return False
+        _, index, name, hands, items = best
+        self._swap_open(hands)
+        self._swap_put(index, items)
+        self.settle()
+        build.score = build.objective.score(build.stats)
+        if build.score <= before + EPSILON:
+            build.restore(snap)
+            self._swap_close()
+            return False
+        self._swap_kept(name, hands, items)
+        return True
+
+    def _side_press_trials(self, deadline: float) -> bool:
         """(SEARCH56, SIDE_PRESS; SYNERGY1, COMPLEMENTS) Add the best side skill as a Full DPS group of its own, pressed at
         the rate the press round picks for it. One step, two rankings: SIDE_PRESS_TRIALS candidates by their own damage
         (side_press_candidates, with SIDE_PRESS) and COMPLEMENT_TRIALS by what they add to the whole build through our
