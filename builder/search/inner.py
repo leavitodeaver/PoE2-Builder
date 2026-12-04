@@ -2291,7 +2291,9 @@ class Search:
                 out_rows.append({"name": rel.name, "states": {s: why for s, (_, why) in rel.states.items()},
                                  "gems": [g["name"] for g in (added or {}).get("gems") or []], "relevance": rel.score,
                                  "skipped": "PoB gives it no use speed in this build (its weapon / its requirements)"
-                                 + (f"; offered from weapon set 2 ({'/'.join(h for h in hands if h)})" if hands else "")})
+                                 + (f"; offered from weapon set 2 ({'/'.join(h for h in hands if h)})" if hands else
+                                    f"; not from weapon set 2: {getattr(self, 'swap_why', {}).get(rel.name)}"
+                                    if SWAP_COMPLEMENTS and getattr(self, "swap_why", {}).get(rel.name) else "")})
                 if hands:
                     self.swap_pool = getattr(self, "swap_pool", [])
                     self.swap_pool.append((rel.name, COMPLEMENT_LABEL if state_supports else PAYOFF_LABEL,
@@ -2325,21 +2327,33 @@ class Search:
         return [n for _, n in sorted(read, key=lambda x: (-x[0], x[1]))]
 
     def _swap_hands(self, name: str) -> tuple[str | None, str | None, str | None] | None:
-        """(SYNERGY3, SWAP_COMPLEMENTS) (weapon, sub-type, off hand) for weapon set 2 when `name` is an attack weapon set 1
-        can't use and the skeleton has no set 2 yet: the first of skeletons.weapon_archetypes(swap=True) the skill can
-        use (none: None). The request's ban on swapping (weapon_swap never) holds."""
+        """(SYNERGY3, SWAP_COMPLEMENTS) (weapon, sub-type, off hand) for weapon set 2 for a candidate PoB gives no use speed
+        with set 1 (the caller's test), when the skeleton has no set 2 yet: the first of
+        skeletons.weapon_archetypes(swap=True) the skill can use that isn't set 1's own setup (none: None, the reason in
+        self.swap_why). The request's ban on swapping (weapon_swap never) holds. (Probe POE2T11158: a type test on set 1
+        alone, skeletons.usable_with, kept 2b75e's Staff attacks Frozen Locus / Glacial Cascade / Wave of Frost out: PoB's
+        own no-speed reading is the test.)"""
+        why = getattr(self, "swap_why", None)
+        if why is None:
+            why = self.swap_why = {}
         if not SWAP_COMPLEMENTS or self.skeleton.swap or WeaponSwap(self.ctx.request.weapon_swap) == WeaponSwap.NEVER:
             return None
         gem = self.ctx.gems.get(name)
         sk = self.skeleton
-        if gem is None or usable_with(gem, sk.weapon, offhand_types(self.ctx, sk.weapon, sk.offhand)):
+        if gem is None:
+            why[name] = "not a gem the request allows"
             return None
         try:
-            archetypes, _ = weapon_archetypes(self.ctx, name, swap=True)
-        except (KeyError, ValueError):
+            archetypes, problems = weapon_archetypes(self.ctx, name, swap=True)
+        except (KeyError, ValueError) as error:
+            why[name] = f"no weapon setup: {type(error).__name__} {error}"
             return None
-        return next((a for a in archetypes if a[0] and usable_with(gem, a[0], offhand_types(self.ctx, a[0], a[2]))),
-                    None)
+        own = (sk.weapon, sk.weapon_sub, sk.offhand)
+        found = next((a for a in archetypes if a[0] and tuple(a) != own
+                      and usable_with(gem, a[0], offhand_types(self.ctx, a[0], a[2]))), None)
+        if found is None:
+            why[name] = "no set-2 weapon setup it can use" + (f" ({'; '.join(problems)})" if problems else "")
+        return found
 
     def _swap_open(self, hands) -> None:
         """(SYNERGY3) Weapon set 2's hand slots for the gear search, as Search.__init__ makes them for a swap skeleton."""
@@ -2362,12 +2376,28 @@ class Search:
                 memo.pop(slot, None)
             self.gear.rare_tried.discard(slot)
 
-    def _swap_fill(self, index: int | None, deadline: float) -> dict:
-        """(SYNERGY3) The trial group `index` put on weapon set 2 alone, then set 2's hands filled by the gear search on the
-        whole build's score (Gear.gear_round, those slots only). Returns {slot: the item it holds}."""
+    def _swap_seed(self, index: int | None) -> dict:
+        """(SYNERGY3) The trial group `index` put on weapon set 2 alone, holding the CHEAPEST affordable item each opened
+        set-2 slot takes (non-unique first), so the skill can be used and its press rate chosen. (Probe POE2T11158: the
+        gear search filled set 2 BEFORE the press round, when the skill had no rate and 0 uses, so no weapon raised the
+        score and set 2 stayed empty.) Returns {slot: the item it holds}."""
         if index is not None:
             self.build.set_group(index=index, set1=False, set2=True)
+        for slot in SWAP_SLOTS:
+            if slot not in self.gear.slots:
+                continue
+            options = sorted(self.gear.candidates(slot), key=lambda o: (o.unique, o.price or 0.0, o.name))
+            if options:
+                self.gear.put(slot, options[0])
+        return self._swap_held()
+
+    def _swap_upgrade(self, deadline: float) -> dict:
+        """(SYNERGY3) Set 2's hands chosen by the gear search on the whole build's score once the skill's rate is chosen
+        (Gear.gear_round, those slots only: a full slot round, its price weighed by the budget). Returns the held items."""
         self.gear.gear_round(deadline, full=True, only=[s for s in SWAP_SLOTS if s in self.gear.slots])
+        return self._swap_held()
+
+    def _swap_held(self) -> dict:
         return {slot: self.build.equipped.get(slot) for slot in SWAP_SLOTS if self.build.equipped.get(slot) is not None}
 
     def _swap_put(self, index: int | None, items: dict) -> None:
@@ -2587,8 +2617,8 @@ class Search:
             else:
                 added = build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}],
                                         label=labels[name], fullDPS=True)
-            if name in swap_hands:  # (SYNERGY3: on set 2 alone, set 2's hands chosen for the whole build)
-                swap_items[name] = self._swap_fill((added or {}).get("index"), deadline)
+            if name in swap_hands:  # (SYNERGY3: on set 2 alone, holding the cheapest usable set-2 hands for now)
+                swap_items[name] = self._swap_seed((added or {}).get("index"))
             self.settle()
             build.score = build.objective.score(build.stats)
             fits = cap is None or len(gems.buttons()) <= cap
@@ -2599,6 +2629,8 @@ class Search:
                 self.press_round(deadline, only={name})
                 if mine:
                     self._press_from(name, pre)
+                    if name in swap_hands:  # (SYNERGY3: set 2's hands by the whole build's score, at the chosen rate)
+                        swap_items[name] = self._swap_upgrade(deadline)
                     # (SYNERGY2) its other supports by the build's real score at the chosen rate, then the rate chosen
                     # again for the group as it now stands
                     changed, trial_gems[name] = self._complement_supports((added or {}).get("index"), deadline)

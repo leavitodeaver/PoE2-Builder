@@ -504,8 +504,12 @@ def test_a_candidate_set_one_cannot_use_is_trialled_from_weapon_set_two(monkeypa
             fake.swap_pool.append(("Armour Breaker", inner.COMPLEMENT_LABEL, {"Armour Break": (2, "x")}, ("One Hand Mace", None, "Shield")))
             return []
 
-        def fill(index, deadline):
+        def seed(index):
             calls.append(("fill", index))
+            return {"Weapon 1 Swap": SimpleNamespace(name="Rusted Mace")}
+
+        def upgrade(deadline):
+            calls.append("upgrade")
             build.score = 1.0 + gain
             return {"Weapon 1 Swap": SimpleNamespace(name="Mace")}
 
@@ -521,12 +525,13 @@ def test_a_candidate_set_one_cannot_use_is_trialled_from_weapon_set_two(monkeypa
                                _complement_supports=lambda index, deadline: (0, None),
                                _unmodelled_in=lambda names, held=None: {}, _press_from=lambda name, pre: None,
                                _swap_open=lambda hands: calls.append(("open", hands)),
-                               _swap_close=lambda: calls.append("close"), _swap_fill=fill,
+                               _swap_close=lambda: calls.append("close"), _swap_seed=seed,
+                               _swap_upgrade=upgrade,
                                _swap_put=lambda index, items: calls.append(("put", index, sorted(items))),
                                _swap_kept=lambda name, hands, items: calls.append(("kept", name)))
         assert inner.Search.side_press_round(fake, float("inf")) is kept
-        assert calls[:3] == [("open", ("One Hand Mace", None, "Shield")), (["Armour Breaker"], inner.COMPLEMENT_LABEL),
-                             ("fill", 9)]
+        assert calls[:4] == [("open", ("One Hand Mace", None, "Shield")), (["Armour Breaker"], inner.COMPLEMENT_LABEL),
+                             ("fill", 9), "upgrade"]  # (the cheapest set-2 hands, the rate chosen, then the gear search)
         assert fake.side_press_rows[0]["weapon_set_2"] == {"hands": "One Hand Mace/Shield",
                                                            "items": {"Weapon 1 Swap": "Mace"}}
         if kept:
@@ -537,19 +542,23 @@ def test_a_candidate_set_one_cannot_use_is_trialled_from_weapon_set_two(monkeypa
 
 def test_set_two_hands_only_where_set_one_cannot_use_the_skill(monkeypatch):
     """(SYNERGY3) _swap_hands: None while SWAP_COMPLEMENTS is off, when the skeleton already has set 2, when the request
-    forbids swapping, or when set 1's weapon can use the skill; else the first set-2 setup the skill can use."""
+    forbids swapping, or when no set-2 setup other than set 1's own can use the skill (its reason kept); else the first
+    such setup (the caller asks only for skills PoB gives no use speed with set 1)."""
     monkeypatch.setattr(inner, "usable_with", lambda gem, weapon, held=(): weapon == gem["weaponTypes"][0])
     monkeypatch.setattr(inner, "offhand_types", lambda ctx, weapon, offhand: (offhand,) if offhand else ())
     monkeypatch.setattr(inner, "weapon_archetypes", lambda ctx, name, swap=False: (
         [("Bow", None, "Quiver"), ("One Hand Mace", None, None)], []))
     ctx = SimpleNamespace(gems={"Armour Breaker": {"weaponTypes": ["One Hand Mace"]}, "Spark": {"weaponTypes": ["Wand"]}},
                           request=SimpleNamespace(weapon_swap="may"))
-    fake = SimpleNamespace(ctx=ctx, skeleton=SimpleNamespace(swap=False, weapon="Wand", offhand=None))
+    fake = SimpleNamespace(ctx=ctx, skeleton=SimpleNamespace(swap=False, weapon="Wand", weapon_sub=None, offhand=None))
     monkeypatch.setattr(inner, "SWAP_COMPLEMENTS", False)
     assert inner.Search._swap_hands(fake, "Armour Breaker") is None
     monkeypatch.setattr(inner, "SWAP_COMPLEMENTS", True)
     assert inner.Search._swap_hands(fake, "Armour Breaker") == ("One Hand Mace", None, None)
-    assert inner.Search._swap_hands(fake, "Spark") is None  # (set 1's wand uses it)
+    assert inner.Search._swap_hands(fake, "Spark") is None and "no set-2 weapon setup" in fake.swap_why["Spark"]
+    fake.skeleton.weapon, fake.skeleton.weapon_sub = "One Hand Mace", None  # (set 1's own setup is never set 2's)
+    assert inner.Search._swap_hands(fake, "Armour Breaker") is None
+    fake.skeleton.weapon = "Wand"
     fake.skeleton.swap = True
     assert inner.Search._swap_hands(fake, "Armour Breaker") is None
     fake.skeleton.swap = False
