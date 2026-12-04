@@ -22274,6 +22274,14 @@ def hit_timer_up(name: str, time: float, speed: float, duration: float, uses: fl
     PoB scored it on its hit timer (`time` its HitTime, unlike 1 / `speed`); None where this reading doesn't apply."""
     if name not in HIT_TIMER_SKILLS or name in LINGER_OWN_MODELS or (main and name in LINGER_MAIN_OWN):
         return None
+    return timer_up(time, speed, duration, uses)
+
+
+# (TRAIN 166 merge: ONE cap for a hit-timer storm's share up, for its DPS here and for its hits on the boss's bars in
+# conditions.timed_main_up, MECH-A's 90158151 (AUDIT54 A54-9), which wrote the same reading locally "until this lands")
+def timer_up(time: float, speed: float, duration: float, uses: float) -> float | None:
+    """(MECHB94 / MECH131) min(1, uses x Duration), the share of the fight one storm / orb / field is up, when PoB scored
+    the row on its hit timer (`time` its HitTime, unlike 1 / `speed`); None where that reading doesn't apply."""
     time, speed, duration, uses = (number(x) for x in (time, speed, duration, uses))
     if time <= 0 or speed <= 0 or duration <= 0 or abs(time * speed - 1.0) <= 0.02:
         return None

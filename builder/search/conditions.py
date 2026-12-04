@@ -6175,14 +6175,13 @@ def timed_hits_per_use(main_skill: str, stats: dict, per_use: float | None) -> f
 # (MECH131; AUDIT54 A54-9 via MECHB97 and the manager 3 Dec ~10:00, a latent OVERCOUNT) PoB's HitSpeed is ONE storm's hits
 # on the boss all fight; a main cast less than once per its Duration (a cooldown: Icestorm under Hourglass) has one up
 # only min(1, Speed x Duration) of the fight, so its hits a use are HitSpeed x Duration, not HitSpeed / Speed. The same
-# reading as MECH-B's damage side (6ba254b2's hit_timer_up, on mech2: switch to it once it is on main): applied only
+# reading as MECH-B's damage side (6ba254b2's hit_timer_up; TRAIN 166: both read models.timer_up, ONE cap): applied only
 # where PoB scored the skill on its hit timer (HitTime x Speed away from 1) and a Duration is read; else 1.
 def timed_main_up(stats: dict) -> float:
     """(MECH131, above) the share of the fight a main hit-timer skill's storm is up: min(1, Speed x Duration), or 1."""
-    speed, time, duration = (number(stats.get(k)) for k in ("Speed", "HitTime", "Duration"))
-    if speed <= 0 or time <= 0 or duration <= 0 or abs(time * speed - 1.0) <= 0.02:
-        return 1.0
-    return min(1.0, speed * duration)
+    speed = stats.get("Speed")
+    up = models.timer_up(stats.get("HitTime"), speed, stats.get("Duration"), speed)
+    return 1.0 if up is None else up
 
 
 # An Elemental Storm MAIN (MECH129; MECHB86's granted_main storm, an UNDERCOUNT): PoB scores the storm group with one storm

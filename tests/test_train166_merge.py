@@ -34,3 +34,23 @@ def test_the_assumptions_pass_each_beasts_group():
     a.beast_choices = {9: {"skill": name, "group": 9}, 10: {"skill": name, "group": 10}}
     assert [c["alive"] for c in a.beast_alive_choices()] == [0.9, 0.4]
     assert a.beast_alive(name, 10)[0] == 0.4
+
+
+def test_one_storm_cap_for_the_dps_and_the_hits():
+    """TRAIN 166 merge: MECH-A's conditions.timed_main_up (90158151, the storm's hits on the boss's bars) and MECH-B's
+    models.hit_timer_up (6ba254b2, the storm's DPS) read ONE formula, models.timer_up: min(1, uses x Duration) where PoB
+    scored the skill on its hit timer, else no cut. Each cuts its own quantity once (hits / DPS): no double cut."""
+    from builder.search import conditions
+
+    icestorm = {"Speed": 1 / 10.032, "HitTime": 0.1, "Duration": 6.006}  # (Hourglass' 10 s Icestorm, a 6 s storm)
+    up = models.timer_up(icestorm["HitTime"], icestorm["Speed"], icestorm["Duration"], icestorm["Speed"])
+    assert abs(up - 6.006 / 10.032) < 1e-9
+    assert conditions.timed_main_up(icestorm) == up
+    assert models.hit_timer_up("Icestorm", icestorm["HitTime"], icestorm["Speed"], icestorm["Duration"],
+                               icestorm["Speed"], main=True) == up
+    # (scored by its casts: HitTime x Speed = 1, no cut either side; no Duration read: no cut)
+    by_casts = {"Speed": 2.0, "HitTime": 0.5, "Duration": 4.0}
+    assert conditions.timed_main_up(by_casts) == 1.0 and models.timer_up(0.5, 2.0, 4.0, 2.0) is None
+    assert conditions.timed_main_up({"Speed": 0.1, "HitTime": 0.2}) == 1.0
+    # (kept up: more than one storm a Duration, capped at 1)
+    assert conditions.timed_main_up({"Speed": 0.5, "HitTime": 0.2, "Duration": 4.0}) == 1.0
