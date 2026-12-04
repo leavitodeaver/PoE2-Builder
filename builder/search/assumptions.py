@@ -6674,6 +6674,7 @@ class Assumptions:
                                                           "_rage_held": getattr(build, "rage_held", None)}, main)  # (MECHC87)
         hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
         hand_notes = hand_notes + models.swap_set_notes(found, main)  # (MECHB99: R88-3's swap rows)
+        hand_notes = hand_notes + flasks_mod.stratified_note([e["text"] for e in source_lines])  # (MECHC88: R84-2)
         rod_mods, rod_notes = models.rod_model(found, stats, main)
         hand_mods, hand_notes = hand_mods + rod_mods, hand_notes + rod_notes
         texts = [e["text"] for e in source_lines]

@@ -918,6 +918,30 @@ def stock_uses(info: dict, gain: Charges) -> int:
     return math.floor(float(info.get("chargesMax") or 0.0) / nominal + 1e-9) if nominal > 0 else 0
 
 
+# (MECHC88; RESEARCH84 R84-2, HIGH: an UNDERCOUNT for its carriers, LABELLED) Stratified Wards is live only as Undying
+# Hate's Historic override notable (the jewel mod "One Conquered Notable Passive Skill becomes Stratified Wards"; PoB has
+# no data for it). The bridge's TIMELESS2 override path hands its lines to PoB's parser, which reads NEITHER with its
+# Tribute condition (checked: bridge.parseLines, POE2T11619 on the probe server: "+1 Charm Slot if you have at least 100
+# Tribute" leaves " Charm Slot  " unparsed, "Charms gain 1 charges per Second if you have at least 200 Tribute" parses to
+# nothing; without the condition both parse: CharmLimit / CharmChargesGenerated), so they are on the node's skipped list
+# and count for nothing. Not modelled here (a few builds can carry it; the Tribute thresholds and TIMELESS's 1/N share per
+# conquered notable would need the jewel's own reading): a row names the gap. Fortified Brews: not live (R84-2 HIGH).
+STRATIFIED_WARDS = re.compile(r"One Conquered Notable Passive Skill becomes (?:[A-Za-z' ]+ / )*Stratified Wards", re.I)
+
+
+def stratified_note(texts: list[str]) -> list[dict]:
+    """The labelled gap row for Undying Hate's Stratified Wards (STRATIFIED_WARDS' note); [] without the line."""
+    if not any(STRATIFIED_WARDS.search(t) for t in texts):
+        return []
+    return [{"label": "Stratified Wards (Undying Hate's Historic notable): not counted*",
+             "value": "0 (a gap)",
+             "basis": ("\"+1 Charm Slot if you have at least 100 Tribute\" and \"Charms gain 1 charges per Second if you "
+                       "have at least 200 Tribute\": PoB's parser reads neither with its Tribute condition (checked, "
+                       "POE2T11619), so neither the slot nor the charges count: an UNDERCOUNT of charm uptime for this "
+                       "build (RESEARCH84 R84-2)"),
+             "confidence": "LOW (not modelled)"}]
+
+
 def stock_note(build, gain: Charges) -> list[dict]:
     """The assumption row for the starting stock (STOCK's note): each equipped flask's and charm's uses at the start and
     the charges it generates in the fight (starting empty, those alone pay for its uses); [] with none equipped or the
