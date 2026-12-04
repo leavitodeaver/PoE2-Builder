@@ -8516,7 +8516,9 @@ class Assumptions:
             notes.append(note)
         # (TIME3: press_add's records of this pass, for the ledger's pay from here on)
         build.press_adds = build.__dict__.pop("press_adds_next", None) or {}
-        notes += self.rate_presses(keep_fight=False)  # (MECHB105: the fight scales are set again just below)
+        self.press_notes_pass = self.rate_presses(keep_fight=False)  # (TIME6: reledger swaps them if it reads the ledger again;
+        # MECHB105: keep_fight=False, the fight scales are set again just below)
+        notes += self.press_notes_pass
         notes += fight_ramp.main_uses_scale(build)
         notes += fight_ramp.warcry_fight_scale(build)  # (RAMP3, family 11: A45-40's warcries ready at the start)
         notes += fight_ramp.gap_plan_note(build)  # (RAMP7: the arrival gap's one budget, each play's share)
@@ -9021,7 +9023,10 @@ class Assumptions:
             return None
         objective = getattr(self.build, "objective", None)
         busy = objective.busy() if callable(getattr(objective, "busy", None)) else 0.0
-        return models.TimeAsks(models.time_cuts(self.mods, main_name), models.number(busy),
+        cuts = models.time_cuts(self.mods, main_name)
+        if main_index is not None:  # (TIME6: reledger's note: the main's lines this pass's ledger read)
+            self.ledger_read = (main_name, cuts)
+        return models.TimeAsks(cuts, models.number(busy),
                                models.time_deducted(self.mods),  # (TIME2: the deductions' shares, ruling 3)
                                models.time_charged(self.mods),  # (TIME2: a minion main's presses, answer (1))
                                models.time_gross(self.mods),  # (TIME2: what each pays a second)
@@ -19038,6 +19043,7 @@ class Assumptions:
         build.bypass_installed = conditions_mod.bypass_installed(mods)  # (MECHC83: what PoB holds, for _bypass_skills)
         build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
         self.regrant()  # (MECHB96: a granted main's rate read under the mods just installed, not the last pass's)
+        self.reledger()  # (TIME6: the ledger's main share read under the time lines just installed)
         return True
 
     # (MECHB96; MECHC86's POE2T0885, the manager's MECHB96 item 1) apply() is ONE pass: every model reads PoB's numbers
@@ -19051,6 +19057,33 @@ class Assumptions:
     # granted main is read again under them and its mods replaced (same shape only; else the pass's reading stays), at
     # most REGRANT_ROUNDS times: the bolt's own rate doesn't move its feeders, so one re-read settles it.
     REGRANT_ROUNDS = 2
+
+    # (TIME6; TIME4's open item, measured POE2T11072 on the 10497 build) apply() is one pass: the ledger
+    # (rate_presses -> time_asks) read the main skill's time lines from the mods the LAST pass installed, and its
+    # press_scales (the main's share / PoB's product of those lines) are applied to stats read under the mods THIS pass
+    # installs. Where the lines moved (a meta gem's Cast on Dodge rolls arriving or leaving, a Warcry's rate changing),
+    # one settle scored the build with the old share over the new product: after a Cast on Dodge trial was undone, lines
+    # 0.81 (the trial's) against 0.435 installed, main 0.19 instead of 0.565, DPS 39,555 instead of 73,745, held over
+    # three trials; and the trial itself read without its rolls' time. Gems.trial_meta / meta_round's undo and every
+    # other single resolve() read that state (TIME4's POE2T10497: a phase that ended on a no-damage reading). Now, when the
+    # lines just installed differ from those the ledger read, rate_presses runs again under them (one more useRates
+    # call, only then). POE2_LEDGER_REREAD=0: as before.
+    LEDGER_REREAD = os.environ.get("POE2_LEDGER_REREAD", "1") != "0"
+
+    def reledger(self) -> None:
+        """(TIME6, above) read the ledger again under the mods just installed if the main's time lines moved."""
+        read = getattr(self, "ledger_read", None)
+        if not (self.LEDGER_REREAD and models.PLAYER_TIME and read is not None):
+            return
+        name, cuts = read
+        now = models.time_cuts(self.mods, name)
+        if len(now) == len(cuts) and all(a[0] == b[0] and abs(a[1] - b[1]) <= 1e-6 for a, b in zip(now, cuts)):
+            return
+        old = getattr(self, "press_notes_pass", None) or []
+        new = self.rate_presses()
+        labels = {n.get("label") for n in new}
+        self.active = [n for n in self.active if not any(n is o for o in old) and n.get("label") not in labels] + new
+        self.press_notes_pass = new
 
     def regrant(self) -> None:
         """(MECHB96, above) re-read this pass's granted main under the mods just installed; reinstall if it moved."""

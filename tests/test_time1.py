@@ -775,3 +775,44 @@ def test_the_storm_reading_switched_off_is_as_before(monkeypatch):
     asks = models.TimeAsks([("Warcries", 0.95)], 0.0)
     scales, _ = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.25}, asks=asks)
     assert scales["Icestorm"] == pytest.approx(0.25)  # (the capped ratio 1 x fit 0.25)
+
+
+def _reledger_case(installed_share: float, read_share: float):
+    # (TIME6) an Assumptions whose ledger read the main's lines at `read_share` while PoB now holds `installed_share`
+    from builder.search.assumptions import Assumptions
+
+    a = object.__new__(Assumptions)
+    line = lambda share: {"kind": "Line", "line": models.TIME_LINE, "skill": "Main", "scale": -100 * share,
+                          models.PLAYER_TIME_KEY: "Cast on Dodge's rolls"}
+    a.mods = [line(installed_share)]
+    a.ledger_read = ("Main", models.time_cuts([line(read_share)], "Main"))
+    old = {"label": "The player's time, shared out*", "value": "old"}
+    a.press_notes_pass = [old]
+    a.active = [{"label": "other"}, old]
+    calls = []
+
+    def rate_presses():
+        calls.append(1)
+        return [{"label": "The player's time, shared out*", "value": "new"}]
+    a.rate_presses = rate_presses
+    return a, calls
+
+
+def test_the_ledger_is_read_again_when_the_installed_time_lines_moved():
+    a, calls = _reledger_case(0.81, 0.435)
+    a.reledger()
+    assert calls == [1]
+    assert [n["value"] for n in a.active if n.get("label") == "The player's time, shared out*"] == ["new"]
+    assert {"label": "other"} in a.active
+    a, calls = _reledger_case(0.435, 0.435)  # (unchanged: no extra read)
+    a.reledger()
+    assert calls == []
+
+
+def test_the_reread_switched_off_is_as_before(monkeypatch):
+    from builder.search.assumptions import Assumptions
+
+    monkeypatch.setattr(Assumptions, "LEDGER_REREAD", False)
+    a, calls = _reledger_case(0.81, 0.435)
+    a.reledger()
+    assert calls == []
