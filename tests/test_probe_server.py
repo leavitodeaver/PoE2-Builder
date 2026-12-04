@@ -426,7 +426,7 @@ def test_a_relative_program_is_resolved_in_the_requests_own_folder(tmp_path, mon
     absolute = str(tool.resolve())
     assert ps.program_in(tmp_path, absolute) == absolute  # absolute: kept
     assert ps.program_in(tmp_path, "sub/tool.exe") == absolute
-    assert ps.program_in(tmp_path, "sub\tool.exe") == absolute
+    assert ps.program_in(tmp_path, r"sub\tool.exe") == absolute
     assert ps.program_in(tmp_path, "sub/tool") == absolute  # PATHEXT, as Windows tries it
     assert ps.program_in(tmp_path, "./sub/tool.exe") == absolute
     with pytest.raises(ps.ProgramNotFound, match="names no file"):
@@ -457,7 +457,7 @@ def test_a_relative_program_runs_from_the_requests_folder_on_the_server(server, 
     assert result.via.startswith("server") and result.code == 0
     assert f"ran {script} in {tmp_path}".lower() in result.output.lower()
     rid = "old-client-relative"
-    ps._write_json(server / "inbox" / f"{rid}.json", {"id": rid, "argv": ["bin\where.cmd"], "cwd": str(tmp_path), "env": {},
+    ps._write_json(server / "inbox" / f"{rid}.json", {"id": rid, "argv": [r"bin\where.cmd"], "cwd": str(tmp_path), "env": {},
                                                       "minutes": 1, "label": "PERF26 old client", "asked": time.time()})
     assert _wait(lambda: (server / "out" / f"{rid}.json").exists())
     answer = ps._read_json(server / "out" / f"{rid}.json")
