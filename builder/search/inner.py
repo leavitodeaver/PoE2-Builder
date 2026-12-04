@@ -2586,11 +2586,25 @@ class Search:
         built = complements.builds(gem, {"Exposure", "Armour Break"})
         return next((s for s in ("Exposure", "Armour Break") if (built.get(s) or (0,))[0] == complements.EXPLICIT), None)
 
-    def _boost_relevance(self, kind: str, hands: tuple) -> tuple[int, list[str]]:
+    def _boost_relevance(self, kind: str, hands: tuple, skill_types=()) -> tuple[int, list[str]]:
         """(SYNERGY3) How much a set-2 setup can boost `kind`, from the game's data: the affix groups its hands' bases can
         roll whose lines name it, plus the item options (implicits, uniques) of those types whose text names it.
+        `skill_types` (the debuff skill's own types): a "+N to Level of all <words> Skills" line counts too where every word
+        is one of them (probe POE2T11162: no caster weapon rolls a curse line, "Curse Magnitudes" spawns on belts /
+        jewellery (PoB ModItem weightKey), so Elemental Weakness screened 0 on every setup while wands / sceptres / staves
+        roll "+(3-6) to Level of all Cold / Fire / Lightning Spell Skills", which raise the curse's level and its effect).
         (count, a few example lines)."""
-        rule = re.compile(SWAP_BOOST_LINES[kind], re.I)
+        own = {str(x).lower() for x in skill_types}
+        named = re.compile(SWAP_BOOST_LINES[kind], re.I)
+        level = re.compile(r"level of all ([a-z ]+?) skills", re.I)
+
+        class rule:  # (one test for both: the debuff's own lines, or a level line for the skill's types)
+            @staticmethod
+            def search(line: str) -> bool:
+                if named.search(line):
+                    return True
+                found = level.search(line)
+                return bool(found and own and all(w in own for w in found.group(1).lower().split()))
         weapon, sub, offhand = hands
         groups, examples = set(), []
         for kind_type in (weapon, offhand):
@@ -2625,20 +2639,28 @@ class Search:
                 or clock.now() > deadline):
             return False
         plans = []  # (relevance, group index, skill, kind, hands, examples)
+        self.swap_boost_screen = {}  # (every setup screened: its relevance, or why it wasn't)
         for group in build.groups():
             kind = self._debuff_kind(group)
             if kind is None:
                 continue
             name = group["gems"][0]["name"]
+            screen = self.swap_boost_screen.setdefault(name, {"debuff": kind})
             try:
-                archetypes, _ = weapon_archetypes(self.ctx, name, swap=True)
-            except (KeyError, ValueError):
+                archetypes, problems = weapon_archetypes(self.ctx, name, swap=True)
+            except (KeyError, ValueError) as error:
+                screen["error"] = f"{type(error).__name__}: {error}"
                 continue
+            if problems:
+                screen["problems"] = problems
             gem = self.ctx.gems.get(name) or {}
-            for hands in {tuple(a) for a in archetypes if a[0]}:
+            for hands in sorted({tuple(a) for a in archetypes if a[0]}, key=lambda h: tuple(x or "" for x in h)):
+                label = "/".join(h for h in hands if h)
                 if not usable_with(gem, hands[0], offhand_types(self.ctx, hands[0], hands[2])):
+                    screen[label] = "not usable"
                     continue
-                score, examples = self._boost_relevance(kind, hands)
+                score, examples = self._boost_relevance(kind, hands, gem.get("skillTypes") or ())
+                screen[label] = score
                 if score > 0:
                     plans.append((score, group["index"], name, kind, hands, examples))
         plans.sort(key=lambda p: (-p[0], p[2], tuple(h or "" for h in p[4])))

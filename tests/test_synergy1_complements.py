@@ -608,7 +608,7 @@ def test_the_boost_round_trials_the_most_relevant_types_and_keeps_only_a_gain(mo
             build=build, ctx=SimpleNamespace(gems={"Flammability": {}}, request=SimpleNamespace(weapon_swap="may")),
             skeleton=SimpleNamespace(swap=False), settle=lambda: None,
             _debuff_kind=lambda group: "Curse",
-            _boost_relevance=lambda kind, hands: (relevance[hands[0]], []),
+            _boost_relevance=lambda kind, hands, types=(): (relevance[hands[0]], []),
             _swap_open=lambda hands: calls.append(("open", hands[0])), _swap_seed=lambda index: calls.append(("seed", index)),
             _swap_upgrade=lambda deadline: (setattr(build, "score", 1.0 + gain), {"Weapon 1 Swap": SimpleNamespace(name="W")})[1],
             _swap_close=lambda: calls.append("close"), _swap_put=lambda index, items: (calls.append(("put", index)), setattr(build, "score", 1.0 + gain)),
@@ -623,3 +623,16 @@ def test_the_boost_round_trials_the_most_relevant_types_and_keeps_only_a_gain(mo
             assert calls[-1] == ("kept", "Flammability", "Sceptre")
         else:
             assert calls[-1] == "close"
+
+
+def test_a_level_line_for_the_debuffs_own_types_counts_as_a_boost():
+    """(SYNERGY3, probe POE2T11162) A "+N to Level of all Cold Spell Skills" line boosts a Cold Spell curse (its level,
+    so its effect); a line naming a type the skill lacks doesn't."""
+    Affix_ = lambda group, line: SimpleNamespace(group=group, lines=(line,))
+    pools = {"Wand A": [Affix_("ColdSpellLevel", "+(3-4) to Level of all Cold Spell Skills"),
+                        Affix_("MinionLevel", "+(1-2) to Level of all Minion Skills")]}
+    options = {"Wand": [SimpleNamespace(base="Wand A", unique=False, sub_type=None, name="Wand A", raw="Wand A")]}
+    fake = SimpleNamespace(ctx=SimpleNamespace(item_options=options),
+                           gear=SimpleNamespace(pools=SimpleNamespace(pool=lambda base: pools[base])))
+    assert inner.Search._boost_relevance(fake, "Curse", ("Wand", None, None), ["Spell", "Cold", "AppliesCurse"])[0] == 1
+    assert inner.Search._boost_relevance(fake, "Curse", ("Wand", None, None), ())[0] == 0
