@@ -5155,7 +5155,8 @@ class Assumptions:
         dex_mods, dex_notes = models.dex_accuracy_mods(  # (MECH97: the user's +8 Accuracy per Dexterity, 21 Nov)
             texts, models.number(build.call("stats", fields=["Dex"]).get("Dex")))
         mods, notes = mods + dex_mods, notes + dex_notes
-        sunder_share, sunder_how = self.sunder_share(main)  # (MECH97: Sundered Armour, R39-16)
+        sunder_share, sunder_how = self.sunder_share(  # (MECH97: Sundered Armour, R39-16; MECH133: its stint)
+            main, models.number(stats.get("Speed")))
         sunder_mods_, sunder_notes = models.sundered_mods(sunder_share, sunder_how)
         mods, notes = mods + sunder_mods_, notes + sunder_notes
         brink_mods_, brink_notes = models.brink_mods(build.groups())  # (MECH97: Brink can't finish a Heavy Stun)
@@ -16567,13 +16568,31 @@ class Assumptions:
                     out[name] = (each, f"on {why}")
         return out
 
-    def sunder_share(self, main) -> tuple[float, str]:
-        """(MECH97) (share of the Fully Broken time the boss is Sundered, how) for models.sundered_mods: 1 with Sunder
-        as the main skill; beside it, min(1, its uses a second x SUNDER_SECONDS) from its group's useRates row
-        (skill_use_rate at the search's press choice, PoB's speed if triggered); 0 without Sunder."""
+    def sunder_share(self, main, speed: float = 0.0) -> tuple[float, str]:
+        """(MECH97; MECH133) (share of the Fully Broken time the boss is Sundered, how) for models.sundered_mods: Sunder's
+        uses a second (the main skill's `speed`, or its group's useRates row: skill_use_rate at the search's press
+        choice, PoB's speed if triggered) through conditions.sundered_share over the Full Break cycle's stint
+        (build.broken_stint: its length, and the Consume gap where a consumer ends it; Sundered ends with it, the game's
+        "or until Fully Broken Armour is removed"); 0 without Sunder. With no stint read (no Full Break cycle this round)
+        the old reading stays: 1 as the main skill, min(1, uses x 6 s) beside it (labelled)."""
         build = self.build
+        stint = getattr(build, "broken_stint", None)
+        def weigh(uses: float, who: str) -> tuple[float, str]:
+            if not stint or not conditions_mod.SUNDER_STINT_ON:
+                return (1.0 if who == "main" else min(1.0, uses * models.SUNDER_SECONDS)), (
+                    f"Sunder {uses:.3f} uses/s; no Full Break cycle read, so the old reading (whole stint)")
+            held, gap = stint
+            duration = conditions_mod.SUNDER_DURATION * held / models.FULL_BREAK_DURATION
+            share = conditions_mod.sundered_share(uses, held, gap, duration)
+            other = conditions_mod.sundered_share(uses, held, gap, duration, renewed=True)
+            return share, (f"Sunder {uses:.3f} uses/s, its first hit in each {held:g} s Fully Broken stint"
+                           + (f" (ended by a Consume every {gap:.2f} s)" if gap > 0 else "")
+                           + f" Sunders it for {duration:g} s or until the stint ends (MEDIUM-LOW: hits periodic, "
+                           f"not renewed while up, the lower reading; row, each hit renewing it: {other:.0%})")
         if main is not None and main.name == models.SUNDER:
-            return 1.0, "Sunder is the main skill: it hits each use"
+            if speed <= 0:
+                return 1.0, "Sunder is the main skill: it hits each use (its speed not read)"
+            return weigh(speed, "main")
         groups = [g for g in build.groups() if g["enabled"] and any(
             n.get("name") == models.SUNDER and n.get("enabled", True) for n in g.get("gems") or [])]
         if not groups:
@@ -16584,9 +16603,9 @@ class Assumptions:
             if rate.get("name") != models.SUNDER:
                 continue
             uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
-            share = min(1.0, uses * models.SUNDER_SECONDS)
+            share, how = weigh(uses, "side")
             if share > best:
-                best, said = share, f"Sunder {uses:.3f} uses/s x its {models.SUNDER_SECONDS:g} s"
+                best, said = share, how
         return best, said
 
     def culled_recently_share(self, window: float) -> tuple[float, str]:

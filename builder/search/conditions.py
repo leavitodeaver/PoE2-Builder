@@ -7376,6 +7376,14 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
     to_break = 0.0 if armour <= 0 else (armour / rate if rate > 0 else float("inf"))
     held = models.full_break_duration(lines)  # (12 s x the Armour Break Duration lines)
     up = held / (held + to_break)
+    stats["_broken_stint"] = (held, 0.0)  # (MECH133: one Fully Broken stint's length, and the Consume gap: sundered_share)
+    if SUNDER_STINT_ON and full > 0 and (sunder := number(stats.get("_sunder_uses"))) > 0 and armour > 0:  # (MECH133: Sundered blocks them)
+        broken_all = 1 - (1 - up) * (1 - min(1.0, full * held))  # (the events' own stints Sundered too)
+        sundered = broken_all * sundered_share(sunder, held, 0.0, SUNDER_DURATION * held / models.FULL_BREAK_DURATION)
+        how.append(f"{models.SUNDER} at {sunder:.2f}/s Sunders the Fully Broken boss {sundered:.0%} of the fight, when "
+                   f"its {full:.3f} Full Breaks/s from events can't renew the stint (Sundered Armour: 'cannot get their "
+                   "Armour Broken further')")
+        full *= 1 - sundered
     up = 1 - (1 - up) * (1 - min(1.0, full * held))
     stats["_break_cycle"] = (to_break, held, full)  # (RAMP2, fight_ramp family 8: the cycle over the real fight)
     if (uses := number(stats.get("_riven_uses"))) > 0 and armour > 0:
@@ -7390,6 +7398,7 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
         who = " and ".join(n for n, r in ((BATTERSHOUT + "'s Warcry", shouts), (RUNEFORGED + "'s Attack hits", blades),
                                           (eat_who + " (Consume on hit, MECH131)", eat_main + eat_side)) if r > 0)
         total = shouts + blades + eat_main + eat_side
+        stats["_broken_stint"] = (held, 1 / total)  # (MECH133: each stint ends at a Consume; sundered_share)
         up, rate_all, stats["_battershout_breaks"], shout = _battershout_cycle(to_break, full, held, total, who)
         stats["_battershout_rate"] = rate_all * shouts / total  # (its share of the Consumes: explosions)
         if eat_main > 0 and rate_all > 0:  # (MECH131: the main's own hits on the Fully Broken boss; FBA_CONSUMERS)
@@ -7510,6 +7519,59 @@ def _battershout_cycle(to_break: float, full: float, held: float, uses: float, w
         f"{who} at {uses:.2f}/s Consume each Full Break {broken:.2f} s in on average ({chance:.0%} of "
         f"them before the {held:g} s run out): {chance / cycle:.3f} Consumes/s, a Full Break every {cycle:.2f} s "
         "(MEDIUM: uses periodic, at a random point of the Full Break)")
+
+
+# Sundered Armour's place in the Full Break cycle (MECH133; AUDIT55 A55-5 via the manager 4 Dec 04:51). KeywordPopups
+# SunderedArmour (26650308): "can be applied to enemies with Fully Broken Armour ... Unless otherwise specified, modifiers to
+# Fully Broken Armour also apply to Sundered Armour. Enemies with Sundered Armour cannot get their Armour Broken further."
+# Sunder's own stat text (specific_skill_stat_descriptions/new_sunder/statset_0.csd line 205, base_skill_effect_duration):
+# "Sundered Armour has {0} second duration, or until Fully Broken Armour is removed" (6 s, SunderPlayer 6000 with
+# skill_effect_duration_is_sundered_armour_duration). So Sundered lives INSIDE one Fully Broken stint: it never outlasts the
+# Full Break (no Riven-like tail) and a Consume, which removes the Fully Broken Armour, removes it too, so the re-break
+# after a Consume is NOT blocked by it (AUDIT55's feared block doesn't arise; checked: the game csd above; poe2db Sunder,
+# verbatim "Sundered Armour has 6 second duration, or until Fully Broken Armour is removed"; patch 0.3.0 "inflicts Sundered
+# Armour on Fully Armour Broken targets ... for a duration", the newest Sunder entry being 0.4.0's attack speed). What its
+# block DOES stop: a further Full Break EVENT ("Fully Break ... on Heavy Stun") landing while it is up can't renew the
+# stint: _armour_broken takes those events off at the share of the fight the boss is Sundered. And its share of each
+# stint is not min(1, uses x 6 s) (MECH97's reading): it starts at Sunder's first hit after the stint starts and ends
+# with the stint, so a short stint (a consumer eating the Full Break 0.5 s in) is rarely Sundered (an OVERCOUNT before,
+# for Sunder beside Exploit Weakness / Leap Slam / Battershout / Runeforged Blades). Sunder's hits are periodic at its
+# uses with a random phase; not renewed while up (re-applied by the next hit after it ends: the lower reading, as Riven's,
+# UNVERIFIED); the hit that applies it is taken to see it already (MEDIUM-LOW). Its duration: 6 s x the Armour Break
+# Duration lines (the popup's "modifiers to Fully Broken Armour also apply"); Skill Effect Duration lines not read (LOW,
+# the lower reading). Carriers (checked: every Stats.json id holding sunder / sundered / riven / cannot_be_armour_broken
+# and every table row carrying one, game 26650308: only SunderPlayer's stat sets apply Sundered Armour (its
+# skill_effect_duration_is_sundered_armour_duration); cannot_be_armour_broken has no carrier in any table; the
+# duration / effect / also-applies-to lines are passives, jewel and Berserk mods, a Soul Core, Breachlord's Rift, the
+# Warrior ascendancy's all-damage notable, none applying the debuff; PoB reads none of it (grep -i sundered over
+# Modules / Classes / ModCache: only stat-description text)).
+SUNDER_GRID = 48  # (points per phase in sundered_share's average)
+SUNDER_DURATION = models.SUNDER_SECONDS  # (6 s; x the Armour Break Duration lines where read)
+SUNDER_STINT_ON = os.environ.get("POE2_SUNDER_STINT", "1") != "0"  # (=0: MECH97's reading, no block)
+
+
+def sundered_share(uses: float, held: float, gap: float, duration: float, renewed: bool = False) -> float:
+    """Share of the Fully Broken time the boss is Sundered, with Sunder hitting `uses` times a second (random phase,
+    not renewed while up unless `renewed`: then each hit restarts it, the other reading's row), each Fully Broken stint lasting `held` s unconsumed, or ending at a Consume `gap` s apart
+    (random phase; 0 = none), Sundered lasting `duration` s or until the stint ends (the note above)."""
+    if uses <= 0 or held <= 0 or duration <= 0:
+        return 0.0
+    every = 1 / uses
+    lengths = ([min(held, gap * (i + 0.5) / SUNDER_GRID) for i in range(SUNDER_GRID)] if gap > 0 else [held])
+    total = covered = 0.0
+    for stint in lengths:
+        for j in range(SUNDER_GRID):
+            first = every * (j + 0.5) / SUNDER_GRID
+            t, on, upto = first, 0.0, 0.0
+            while t < stint:
+                end = min(t + duration, stint)
+                on += max(0.0, end - max(t, upto))
+                upto = max(upto, end)
+                t = (t + every) if renewed and every < duration else (
+                    first + math.ceil((t + duration - first) / every - 1e-9) * every)
+            covered += on
+            total += stint
+    return min(1.0, covered / total) if total > 0 else 0.0
 
 
 def armour_broken_share(lines: list[str], stats: dict) -> float:
@@ -16217,6 +16279,7 @@ class Conditions:
         stats["_daze_magnitude"] = models.daze_magnitude(texts)  # (MECH95, R37-13: PoB reads none of it)
         self.build.daze_magnitude = stats["_daze_magnitude"]
         broken = None  # Armour Broken first: Exposure on a Full Break reads its rate
+        self.build.broken_stint = None  # (MECH133: set below with the Full Break cycle; Assumptions.sunder_share)
         self.riven_share = 0.0  # (share of the fight Riven Armour is up: _riven_cycle)
         self.battershout = (0.0, 0.0, "")  # (MECH72: explosions/s, the boss's Armour, basis: _battershout_cycle)
         self.riven_how = ""
@@ -16234,6 +16297,10 @@ class Conditions:
                 armour_stats["_riven_uses"] = (number(stats.get("Speed")) if self.main_skill == RIVEN_SKILL else
                                                self._group_uses(self.build.call("groups")["groups"], {RIVEN_SKILL}).get(
                                                    RIVEN_SKILL) or self._chosen_use(RIVEN_SKILL))
+            if models.SUNDER in gem_types:  # (MECH133: Sundered Armour blocks Full Break events while up; sundered_share)
+                armour_stats["_sunder_uses"] = (number(stats.get("Speed")) if self.main_skill == models.SUNDER else
+                                                self._group_uses(self.build.call("groups")["groups"], {models.SUNDER}).get(
+                                                    models.SUNDER) or self._chosen_use(models.SUNDER))
             if RIVEN_SKILL not in gem_types and (shout := self.battershout_uses(gems)):
                 armour_stats["_battershout_uses"] = shout  # (MECH72: its Warcry Consumes the Full Break; _battershout_cycle)
             if RIVEN_SKILL not in gem_types and (blades := self.runeforged_uses(gems)):
@@ -16247,6 +16314,7 @@ class Conditions:
             # broken a second, the seconds a Full Break holds, whether PoB's box ends up on)
             self.build.armour_break_state = (number(raw.get("enemyArmour")), number(armour_stats.get("_break_rate_all")),
                                              models.full_break_duration(texts), up >= SWITCH_ON)
+            self.build.broken_stint = armour_stats.get("_broken_stint")  # (MECH133: Assumptions.sunder_share reads it)
             for key in ("_break_rate_all", "_break_side_scale", "_break_cycle"):  # (MECHC59; RAMP2's family 8)
                 if key in armour_stats:
                     stats[key] = armour_stats[key]
