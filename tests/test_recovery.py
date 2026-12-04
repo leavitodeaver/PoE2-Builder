@@ -2037,7 +2037,8 @@ def test_the_bosss_chill_slows_you_and_sierran_inheritance_reverses_it():
     immune, _ = boss_hits.boss_chill_on_you(base, ["You cannot be Chilled for 6 seconds after being Chilled"])
     assert immune == pytest.approx(-2.0 / (6 + 1 / cold) * 50.0)
     assert boss_hits.boss_chill_on_you(base, [], chilled_box=True) == (0.0, [])
-    ash, ash_rows = boss_hits.boss_chill_on_you({**base, "_boss": "Arbiter of Ash"}, [])  # (no Cold hits: a said 0)
+    # (no Cold hits: a said 0 when you step out of its ground; MECHC90: in it, its Chilled Ground slows you)
+    ash, ash_rows = boss_hits.boss_chill_on_you({**base, "_boss": "Arbiter of Ash", "_onyou_ground": 0.0}, [])
     assert ash == 0.0 and ash_rows[0]["value"].startswith("0") and "Ailment Threshold" in ash_rows[0]["basis"]
     assert "avoid every Chill" in boss_hits.boss_chill_on_you({**base, "ChillAvoidChance": 100}, [])[1][0]["basis"]
     scold = {**small, "_boss": "Arbiter of Ash", "ManaPerSecondCost": 2000.0, "Speed": 2.0}  # 1,000 Physical a cast
@@ -3373,3 +3374,87 @@ def test_avatar_of_evolution_holds_adaptations_for_five_seconds_at_double_effect
     with_phys, _ = boss_hits.adapting_hits(stats, True)
     without, _ = boss_hits.adapting_hits(stats, False)
     assert with_phys >= without >= 0
+
+
+def test_the_arbiters_chilled_ground_slows_every_build_by_its_own_chill_effect():
+    """MECHC90 (AUDIT55 A55-3, an OVERCOUNT on the Arbiter; RESEARCH89 R89-6): the Arbiter of Ash's arena-wide phase-2
+    Chilled Ground (MECHD13's ground_on_you share) Chills you at a fixed 30% (20% a row) x your effect of Chill on you,
+    while you stand in it: no hit floor; immunity / avoidance and 'Immune to ... Chilled Ground' remove it; a hit's Chill
+    counts there only above the ground's; rows: stepped out (the old reading), 20%."""
+    from builder.search import boss_hits
+
+    st = {"enemySkillTime": 1.0, "Life": 5000.0, "AilmentThreshold": 2500.0, "ColdTakenHit": 0.0,
+          "PhysicalTakenHit": 1500.0, "FireTakenHit": 2000.0, "_boss": "Arbiter of Ash"}
+    share, how, _ = boss_hits.ground_on_you(st, "Chill", [])
+    assert 0 < share < 1 and "Arbiter" in how
+    slow, rows = boss_hits.boss_chill_on_you(st, [])
+    assert slow == pytest.approx(-share * boss_hits.GROUND_CHILL)
+    assert "Chilled Ground" in rows[0]["basis"] and "R89-6" in rows[0]["basis"] and "Chilled Ground" in rows[0]["play"]
+    assert boss_hits.boss_chill_on_you({**st, "_onyou_ground": 0.0}, [])[0] == 0.0  # stepped out: the old reading
+    assert boss_hits.boss_chill_on_you({**st, "_onyou_ground": 20.0}, [])[0] == pytest.approx(-share * 20.0)
+    frost = boss_hits.boss_chill_on_you({**st, "SelfChillEffect": 60.0}, [])[0]  # (Frostwalker's 40% reduced)
+    assert frost == pytest.approx(-share * 30.0 * 0.6)  # (no 30% floor on a ground's fixed Chill)
+    assert boss_hits.boss_chill_on_you({**st, "ChillAvoidChance": 100}, [])[0] == 0.0  # (Cannot be Chilled)
+    immune = "Immune to Burning Ground, Shocked Ground and Chilled Ground"
+    assert boss_hits.boss_chill_on_you(st, [immune])[0] == 0.0
+    assert boss_hits.boss_chill_on_you(st, ["Your speed is unaffected by Slows"])[0] == 0.0
+    assert boss_hits.boss_chill_on_you(st, ["The Effect of Chill on you is reversed"])[0] == pytest.approx(-slow)
+    # a boss with no such ground: unchanged
+    assert boss_hits.boss_chill_on_you({**st, "_boss": "Atziri, the Red Queen"}, [])[0] == 0.0
+    # the speed rows: the headline with the ground, the stepped-out and 20% rows beside it
+    inc, frozen, rows = boss_hits.chill_and_freeze_on_you({**st, "ActionSpeedMod": 1.0}, {**st, "ActionSpeedMod": 1.0},
+                                                          [])
+    row = next(r for r in rows if r["label"] == "The boss's Chill / Freeze cadence on you*")
+    assert inc == pytest.approx(slow) and frozen == 0.0
+    assert "you step out of the boss's Chilled Ground (the old reading" in row["basis"] and "+0.0%" in row["basis"]
+    assert "at 20% (R89-6's row" in row["basis"]
+
+
+def test_a_build_that_stands_in_the_bosss_shocked_ground_is_shocked_there():
+    """MECHC90 (AUDIT55 A55-3; MECHD13's ground_on_you): a 'while on Shocked Ground' line keeps you in Atziri's Shocked
+    lane, so boss_ailments_on_you's Shock share joins the ground's (independent in time), the stepped-out share said;
+    without the line, unchanged."""
+    from builder.search import boss_hits
+
+    st = {"enemySkillTime": 1.0, "Life": 5000.0, "AilmentThreshold": 2500.0, "LightningTakenHit": 1800.0,
+          "FireTakenHit": 2000.0, "_boss": "Atziri, the Red Queen"}
+    line = "Gain 15% of Damage as Extra Lightning Damage while on Shocked Ground"
+    plain = boss_hits.boss_ailments_on_you(dict(st), texts=[])
+    stood = boss_hits.boss_ailments_on_you(dict(st), texts=[line])
+    share, _, _ = boss_hits.ground_on_you(st, "Shock", [line])
+    assert share > 0
+    assert stood["shocked"] == pytest.approx(1 - (1 - plain["shocked"]) * (1 - share))
+    row = next(n for n in stood["notes"] if n["label"] == "The boss Shocks you*")
+    assert "Shocked Ground under you" in row["basis"] and "the old reading" in row["basis"]
+    assert boss_hits.boss_ailments_on_you({**st, "ShockAvoidChance": 100}, texts=[line])["shocked"] == 0.0
+
+
+def test_ground_chill_and_shock_follow_r89_7_and_r89_8():
+    """MECHC91 (RESEARCH89 R89-7 / R89-8): a 'cannot be Chilled for N s after being Chilled' window doesn't lift the
+    Arbiter's Chilled Ground while you stand in it (only the hits' Chill shrinks); the lines PoB can't read that would
+    lift it are named as gaps; Atziri's Shocked Ground is a fixed 20% increased damage taken (R89-8), x your effect of
+    Shock on you, with the 30% / 15% rows said."""
+    from builder.search import boss_hits
+
+    st = {"enemySkillTime": 1.0, "Life": 5000.0, "AilmentThreshold": 2500.0, "ColdTakenHit": 0.0,
+          "PhysicalTakenHit": 1500.0, "FireTakenHit": 2000.0, "_boss": "Arbiter of Ash"}
+    share, _, _ = boss_hits.ground_on_you(st, "Chill", [])
+    after = ["You cannot be Chilled for 6 seconds after being Chilled"]
+    slow, rows = boss_hits.boss_chill_on_you(st, after)
+    assert slow == pytest.approx(-share * boss_hits.GROUND_CHILL)  # (the window lifts nothing on the ground)
+    assert "R89-7" in rows[0]["basis"]
+    archon = ["Immune to Freeze and Chill while affected by an Archon Buff"]
+    slow2, rows2 = boss_hits.boss_chill_on_you(st, archon)
+    assert slow2 == pytest.approx(slow) and "NOT counted (an UNDERCOUNT named)" in rows2[0]["basis"]
+    assert "NOT counted" not in rows[0]["basis"]
+    # R89-8: Atziri's Shocked Ground at a fixed 20%, rows 30% / 15%; reduced effect of Shock on you scales it
+    at = {"enemySkillTime": 1.0, "Life": 5000.0, "AilmentThreshold": 2500.0, "LightningTakenHit": 1800.0,
+          "FireTakenHit": 2000.0, "_boss": "Atziri, the Red Queen"}
+    line = "Gain 15% of Damage as Extra Lightning Damage while on Shocked Ground"
+    stood = boss_hits.boss_ailments_on_you(dict(at), texts=[line])
+    assert boss_hits.GROUND_SHOCK == boss_hits.SHOCK_ON_PLAYER_INC == 20.0
+    assert stood["shock"] == pytest.approx(20.0 * stood["shocked"])
+    row = next(n for n in stood["notes"] if n["label"] == "The boss Shocks you*")
+    assert "R89-8" in row["basis"] and "the ground at 30%" in row["basis"] and "the ground at 15%" in row["basis"]
+    half = boss_hits.boss_ailments_on_you({**at, "SelfShockEffect": 60.0}, texts=[line])
+    assert half["shock"] == pytest.approx(0.6 * stood["shock"])

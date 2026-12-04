@@ -1239,6 +1239,10 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
 #   With PoB's Shocked box already ticked (Overcharge's reflected Shocks, Redflare Conduit), the defence reading counts
 #   you Shocked all fight, so none is added (no double count); the box's share doesn't take the boss's Shocks in (named).
 SHOCK_ON_PLAYER_INC = 20.0  # KeywordPopups Shock: "take 20% increased damage" (HIGH)
+# (MECHC91: RESEARCH89 R89-8) the boss's Shocked Ground on a player: a fixed 20% increased damage taken (MEDIUM), rows
+# 30% (LOW) and 15% (no source): boss_ailments_on_you's ground note
+GROUND_SHOCK = 20.0
+GROUND_SHOCK_ROWS = (30.0, 15.0)
 
 
 def _avoid_share(stats: dict, kind: str) -> float:
@@ -1333,6 +1337,14 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
         if removal > 0:
             length = removed_length(length, removal)
         ignited = up(rate, length, max(ignite_immune, length if deter else 0.0))
+        # (MECHC90: AUDIT55 A55-3; MECHD13's ground_on_you) the boss's own Ignited Ground while you stand in it (the
+        # Raven's patches, only with a 'while on Ignited Ground' line that keeps you there): Ignited the whole time, its
+        # burn sized as the hits' (the boss's average Fire hit: the ground's own damage is in no readable source, LOW);
+        # a removal or the immunity-after line doesn't clear it (it re-applies while you stand in it, as ground_on_you)
+        g_ignite, g_ignite_how, _ = ground_on_you(stats, "Ignite", list(texts or ()))
+        stepped_ignited = ignited
+        if g_ignite > 0 and kept > 0:
+            ignited = 1 - (1 - ignited) * (1 - g_ignite)
         hit = mean_hits(name).get("Fire", 0.0)
         out["ignite"], out["ignited"] = ignited * IGNITE_SHARE_PER_SECOND * hit, ignited
         if kept <= 0:
@@ -1351,7 +1363,10 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
                       + (f"; Deterioration: no new Ignite lands while one burns (each blocks for its own length; "
                          f"without it: Ignited {free:.0%})" if deter else "")
                       + (f"; each removed at your next Warcry (Extinguishing Exhalation; {removal_how}): "
-                         f"{length:.2f} s on average (without it: Ignited {unremoved:.0%})" if removal > 0 else "") + ": "
+                         f"{length:.2f} s on average (without it: Ignited {unremoved:.0%})" if removal > 0 else "")
+                      + (f"; and the boss's Ignited Ground under you {g_ignite:.0%} of the fight ({g_ignite_how}; "
+                         f"the hits and the ground independent in time, LOW; you step out of it (the old reading): "
+                         f"Ignited {stepped_ignited:.0%})" if g_ignite > 0 and kept > 0 else "") + ": "
                       f"Ignited {ignited:.0%} of the fight; an Ignite burns {IGNITE_SHARE_PER_SECOND:.0%} of the Igniting "
                       f"hit's Fire damage a second (KeywordPopups Ignite), the boss's average Fire hit {hit:,.0f} before "
                       f"your mitigation (the lower reading: bigger hits Ignite more and only the strongest burns) = "
@@ -1369,7 +1384,31 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
         rate = land * lightning * chance * kept
         shock_immune = immune_after(texts, "Shocked")
         shocked = up(rate, length, shock_immune)
+        # (MECHC90 / MECHC91: AUDIT55 A55-3; MECHD13's ground_on_you; RESEARCH89 R89-8) the boss's own Shocked Ground
+        # while you stand in it (Atziri's lane, only with a 'while on Shocked Ground' line that keeps you there): Shocked
+        # the whole time it holds you (MEDIUM-LOW), at a FIXED GROUND_SHOCK increased damage taken (not sized by a hit;
+        # MEDIUM: Atziri's lane carries no magnitude stat, so the default), x your effect of Shock on you (PoB's
+        # SelfShockEffect: every "reduced effect of Shock on you" line, Stormwalker's 40% among them); immunity (Grounding
+        # Charm, Embodiment of Lightning, Crystallised Immunities, "Cannot be Shocked" lines) through ground_on_you's
+        # (1 - ShockAvoidChance) and the search's part-time weighing of a charm's slot. The "cannot be Shocked for N s
+        # after" window doesn't lift a ground you stand in (R89-7's reading for the Chill, taken alike: MEDIUM-LOW).
+        # Rows: 30% (other monster grounds' override, LOW) and 15% (PoB's option, no source); on the ground the strongest
+        # Shock applies (a hit's 20% where the row is lower).
+        g_shock, g_shock_how, _ = ground_on_you(stats, "Shock", list(texts or ()))
+        stepped_shocked = shocked
+        hit_shocked = shocked
+        if g_shock > 0 and kept > 0:
+            shocked = 1 - (1 - shocked) * (1 - g_shock)
         full = SHOCK_ON_PLAYER_INC * effect
+        shock_rows = ""
+        if g_shock > 0 and kept > 0 and effect > 0:
+            def ground_avg(g: float) -> float:
+                on = g if g >= SHOCK_ON_PLAYER_INC else hit_shocked * SHOCK_ON_PLAYER_INC + (1 - hit_shocked) * g
+                return effect * ((1 - g_shock) * hit_shocked * SHOCK_ON_PLAYER_INC + g_shock * on)
+            shock_rows = "; rows: " + ", ".join(
+                f"the ground at {g:g}% ({why}) +{ground_avg(g):.1f}% on average" for g, why in (
+                    (GROUND_SHOCK_ROWS[0], "other monster grounds' override, LOW"),
+                    (GROUND_SHOCK_ROWS[1], "PoB's option, no source")))
         out["shocked"], out["shock_full"] = shocked, full
         out["shock"] = 0.0 if shocked_box else full * shocked
         if kept <= 0 or effect <= 0:
@@ -1392,7 +1431,12 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
                       f"{chance:.0%} to Shock (1% per 4% of your Ailment Threshold dealt, x the boss's Shock-chance "
                       f"stats) x {kept:.0%} not avoided = {rate * 60:.1f} Shocks a minute, {length:g} s each"
                       + (f", then no Shock for {shock_immune:g} s after each (without that: Shocked "
-                         f"{up(rate, length):.0%})" if shock_immune else "") + ": Shocked "
+                         f"{up(rate, length):.0%})" if shock_immune else "")
+                      + (f"; and the boss's Shocked Ground under you {g_shock:.0%} of the fight ({g_shock_how}; the "
+                         f"hits and the ground independent in time, LOW; its Shock on a player a fixed "
+                         f"{GROUND_SHOCK:g}% increased damage taken, R89-8, MEDIUM{shock_rows}; you step out of it "
+                         f"(the old reading): Shocked {stepped_shocked:.0%})"
+                         if g_shock > 0 and kept > 0 else "") + ": Shocked "
                       f"{shocked:.0%} of the fight; {SHOCK_ON_PLAYER_INC:g}% increased damage taken (KeywordPopups "
                       f"Shock) x {effect:.0%} (your effect of Shock on you) = {full:g}% while Shocked, "
                       f"{full * shocked:.1f}% on average, "
@@ -1464,6 +1508,53 @@ def boss_shock_for_floors(on_you: dict, average: bool = True) -> tuple[float, fl
 #   defence floor, so no floor reading. With PoB's Chilled box on (nothing ticks it today) nothing is added.
 CHILL_MAX_ON_PLAYER = 50.0  # KeywordPopups Chill: "a default maximum of 50%" (HIGH)
 CHILL_IMMUNE_AFTER = re.compile(r"^You cannot be Chilled for (\d+(?:\.\d+)?) seconds after being Chilled$", re.I)
+# The boss's own Chilled Ground under you as action speed (MECHC90; AUDIT55 A55-3, an OVERCOUNT on the Arbiter of Ash: the
+# Chill's speed cost still stepped out while MECHD13's ground_on_you put every build in the Arbiter's arena-wide phase-2
+# ground, 24% of the fight). Strength (RESEARCH89 R89-6, MEDIUM-LOW): the Arbiter's ground skill
+# (GSDemonClawBossChillSeedBlanket, GrantedEffectStatSets 3949) carries no magnitude stat, so it takes the engine's default
+# Chilled Ground effect, not in the client files (chilled_ground_base_magnitude_override is carried by no skill; map
+# grounds set map_ground_ice_base_magnitude 10-30); second sources disagree: mobalytics "30% in the current league",
+# poe2wiki 20% (likely pre-0.3). HEADLINE 30%, ROW 20%. A ground Chill is a fixed magnitude (not sized by a hit, so the
+# hits' 30% floor doesn't apply), lasts while you stand in it, x your effect of Chill on you (PoB's SelfChillEffect: every
+# "reduced Effect of Chill on you" line, Frostwalker's 40% among them, "Unaffected by Chill while Leeching Mana") x your
+# Slowing Potency on you, at most 50% (ChillMaxEffect). Immunity / avoidance: ground_on_you's (1 - ChillAvoidChance)
+# (PoB's ChillImmune lines read 100); "Immune to ... Chilled Ground" (immune_to_burning_shocks_and_chilled_ground: PoB
+# parses it to nothing) read here: 0. Only the strongest Chill applies: on the ground a hit's Chill counts only above the
+# ground's. Rows: you step out of the ground (the old reading), the 20% default.
+# (MECHC91: RESEARCH89 R89-7, research\chill-immunity-windows-on-ground-r89.md) WHAT LIFTS THE GROUND'S CHILL, by meaning:
+# - "You cannot be Chilled for N seconds after being Chilled" (CHILL_IMMUNE_AFTER; Shackles of the Wretched's
+#   UniqueChillImmunityWhenChilled1 and the hand wraps' HandWrapsUniqueChillImmunityWhenChilled1, game 26744644 Mods):
+#   does NOT lift it while you stand in it (a ground Chill has no duration; the window starts when it lands: MEDIUM-LOW).
+# - True immunity: PoB's ChillImmune lines ("Cannot be Chilled" uniques, Crystallised Immunities' "Immune to Chill if a
+#   majority of your Socketed Support Gems are Blue") read ChillAvoidChance 100: ground_on_you's share 0 (MEDIUM).
+# - "Your speed is unaffected by Slows" (the Silver Charm's buff, 3 s, "Used when you are affected by a Slow"; Chill is a
+#   Slow: MEDIUM-HIGH): PoB's UnaffectedBySlows drops every negative ActionSpeed INC, ours ("BossChill") among them
+#   (CalcPerform.lua 1017), so with the charm's slot on the cost is 0, and the search weighs the slot at the charm's own
+#   uptime (inner._part_time; whole above gear.FLASK_WHOLE). Its trigger reads the boss's Slow EVENTS
+#   (flasks.trigger_rate "slow"), not the ground's standing Slow: a LOWER reading of its uptime on the ground (an
+#   UNDERCOUNT named, LOW). An item / passive line with it is NO_SLOW_POTENCY above.
+# - "Unaffected by Chill while Leeching Mana": PoB's SelfChillEffect MORE -100 while LeechingMana: in `scale`.
+# GAPS (labelled, each an UNDERCOUNT for its carriers: the ground's Chill counted in full while the line holds):
+# - "Immune to Freeze and Chill while affected by an Archon Buff" (Embodiment of Frost): PoB parses it to nothing
+#   (ModCache leftover) and no shared Archon uptime reaches this reader.
+# - "Unaffected by Chill during Dodge Roll": PoB parses it to nothing; the roll's share of the fight is small.
+# - The flask suffixes "Immunity to Freeze and Chill during Effect" (FlaskFreezeAndChillImmunityDuringEffect) and
+#   "Grants Immunity to Chill for (6-8) seconds if used while Chilled" (FlaskChillFreezeImmunity1): PoB parses neither,
+#   and both carry spawn weight 0 in the game files (Mods.json 26744644: SpawnWeight_Values [0]), so the search never
+#   offers them (an imported flask with one: UNVERIFIED whether still obtainable).
+# - The Thawing Charm's Chill part (poe2db's buff "you cannot be Chilled"): our export and PoB read only "Immune to
+#   Freeze" (UNVERIFIED), so not counted.
+GROUND_CHILL = 30.0  # (R89-6 headline, MEDIUM-LOW)
+GROUND_CHILL_ROW = 20.0  # (R89-6 row: poe2wiki's default)
+GROUND_CHILL_GAPS = (  # (MECHC91: GROUND_CHILL's GAPS, named in the row when the build has the line)
+    (re.compile(r"^Immune to Freeze and Chill while affected by an Archon Buff$", re.I),
+     "your 'Immune to Freeze and Chill while affected by an Archon Buff' while the Archon holds (PoB reads nothing)"),
+    (re.compile(r"^Unaffected by Chill during Dodge Roll$", re.I),
+     "your 'Unaffected by Chill during Dodge Roll' during your rolls (PoB reads nothing)"),
+    (re.compile(r"^(?:Immunity to Freeze and Chill during Effect|Grants Immunity to Chill for \(?\d)", re.I),
+     "your flask's Chill immunity (PoB reads nothing; the suffix has spawn weight 0)"),
+)
+GROUND_CHILL_IMMUNE = re.compile(r"^Immune to (?:[A-Za-z]+ Ground, )*(?:[A-Za-z]+ Ground,? and )?Chilled Ground", re.I)
 # (MECHC40, COV43: Shackles of the Wretched's other three, UniqueChillImmunityWhenChilled1's siblings; PoB parses none,
 # ModCache {nil, ...}) "You cannot be Ignited / Shocked / Frozen for N seconds after being ...": the same form as the
 # Chill's, D / (max(N, D) + 1 / c) for Ignite and Shock; the Freeze's next one no sooner than N s after its start.
@@ -1643,7 +1734,15 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
                 sources.append((uses * (1 - avoid), m, f"Scold's Bridle's self-hit on each use ({hit:,.0f} a use, "
                                                          f"{uses:.2f} uses a second)"))
     rate = sum(r for r, _, _ in sources)
-    if rate <= 0:
+    # (MECHC90: GROUND_CHILL's note) the boss's own ground under you: ground_on_you's share x its fixed magnitude
+    ground_m = float(stats.get("_onyou_ground", GROUND_CHILL))
+    g_share, g_how = 0.0, ""
+    if ground_m > 0:
+        g_share, g_how, _ = ground_on_you(stats, "Chill", lines)
+        if g_share > 0 and any(GROUND_CHILL_IMMUNE.match(t) for t in lines):
+            g_share, g_how = 0.0, g_how + "; you're Immune to Chilled Ground (its line): 0"
+    g_mag = min(ground_m * scale, CHILL_MAX_ON_PLAYER) if g_share > 0 else 0.0
+    if rate <= 0 and g_mag <= 0:
         if reversed_:
             return 0.0, [{"label": "Reversed Chill on you (speed)*", "value": "0: nothing Chills you",
                           "basis": (f"no hit reaches the 30% of your {threshold:,.0f} Ailment Threshold a Chill needs"
@@ -1656,16 +1755,37 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
                + ("" if all_types else " (only Cold hits Chill you)"))
         return 0.0, [{"label": "The boss Chills you*", "value": "0: no Chill on you", "basis": why,
                       "confidence": "MEDIUM (PoB's magnitude formula)", "play": ""}]
-    mean = sum(r * m for r, m, _ in sources) / rate
+    mean = sum(r * m for r, m, _ in sources) / rate if rate > 0 else 0.0
     seconds = CHILL_SECONDS_PLAYER * (number(stats.get("SelfChillDuration")) / 100 if "SelfChillDuration" in stats
                                       else 1.0)
     immune = max((float(m.group(1)) for t in lines if (m := CHILL_IMMUNE_AFTER.match(t))), default=0.0)
-    if immune > 0:
+    if rate <= 0:
+        share, share_how = 0.0, "no hit of the boss's Chills you"
+    elif immune > 0:
         share = min(1.0, seconds / (max(immune, seconds) + 1 / rate))
         share_how = f"{seconds:.3g} s each, then no Chill for {immune:g} s after each: {share:.0%} of the fight"
     else:
         share = 1 - math.exp(-rate * seconds)
         share_how = f"{seconds:.3g} s each (2 s on players x your Chill duration on you): Chilled {share:.0%} of the fight"
+    ground_basis = ""
+    if g_mag > 0:
+        # (MECHC90) on the ground: the ground's Chill, a hit's only above it (the strongest applies); hits and ground
+        # independent in time (LOW, as ground_on_you); the immunity-after line not applied to the ground (it Chills
+        # while you stand in it, no timer: R89-7, MEDIUM-LOW; GROUND_CHILL's note)
+        gaps = [why for pat, why in GROUND_CHILL_GAPS if any(pat.match(t) for t in lines)]
+        hit_avg = share * mean
+        on_ground = share * max(g_mag, mean) + (1 - share) * g_mag
+        average_all = g_share * on_ground + (1 - g_share) * hit_avg
+        share = share + g_share * (1 - share)
+        mean = average_all / share
+        ground_basis = (f"; and the boss's ground under you {g_share:.0%} of the fight ({g_how}): a {g_mag:.1f}% Chill "
+                        f"while on it ({ground_m:g}% (R89-6: the engine's default Chilled Ground, MEDIUM-LOW; "
+                        f"{GROUND_CHILL_ROW:g}% a row) x {scale:.0%} your effect of Chill and Slowing Potency on you, at "
+                        f"most 50%; a hit's Chill counts there only above it; a 'cannot be Chilled for N s after' "
+                        f"window doesn't lift it while you stand in it, R89-7, MEDIUM-LOW; Chill immunity and a Silver "
+                        f"Charm's 'unaffected by Slows' do while they hold, at their own uptimes): {hit_avg:.1f}% -> "
+                        f"{average_all:.1f}% on average, Chilled {share:.0%} of the fight"
+                        + ("; NOT counted (an UNDERCOUNT named): " + "; ".join(gaps) if gaps else ""))
     if unaffected:
         return 0.0, [{"label": "The boss Chills you*", "value": "none: your speed is unaffected by Slows",
                       "basis": f"Chilled {share:.0%} of the fight, no speed change (reversed: the lower reading, "
@@ -1673,12 +1793,15 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
     average = share * mean
     stats["_chill_share"] = share  # (MECHC47: speed_from_chill_and_freeze's overlap with the Freeze)
     sign = 1.0 if reversed_ else -1.0
-    basis = ("; ".join(f"{what}: a {m:.0f}% Chill" for _, m, what in sources) + f" ({cadence_how})"
-             + f"; {rate * 60:.1f} Chills a minute x "
-             f"{1 - avoid:.0%} not avoided, {share_how}; magnitude 100% x hit / your {threshold:,.0f} Ailment Threshold x "
-             f"{effect:.0%} (your effect of Chill on you)" + (f" x {potency:.0%} (Slowing Potency on you)" if potency != 1
-                                                               else "")
-             + f", at least 30% and at most 50% (KeywordPopups Chill), {mean:.1f}% on average: "
+    basis = (("; ".join(f"{what}: a {m:.0f}% Chill" for _, m, what in sources) + f" ({cadence_how})"
+              + f"; {rate * 60:.1f} Chills a minute x "
+              f"{1 - avoid:.0%} not avoided, {share_how}; magnitude 100% x hit / your {threshold:,.0f} Ailment Threshold x "
+              f"{effect:.0%} (your effect of Chill on you)" + (f" x {potency:.0%} (Slowing Potency on you)" if potency != 1
+                                                                else "")
+              + ", at least 30% and at most 50% (KeywordPopups Chill)" if rate > 0 else
+              "no hit of the boss's Chills you (" + cadence_how + ")")
+             + ground_basis
+             + f"; {mean:.1f}% on average while Chilled: "
              + f"{sign * average:+.1f}% action speed on average, counted (PoB counts none: its Chilled box is off)")
     if reversed_:
         return average, [{
@@ -1698,9 +1821,12 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
                                                   f"fight, -{mean:.0f}% while Chilled)",
         "basis": basis + "; without it: -0%",
         "confidence": "MEDIUM (the magnitude formula: PoB's linear reading; the boss's hit rate)",
-        "play": (f"the boss's Cold hits Chill you {share:.0%} of the fight: -{mean:.0f}% action speed while Chilled "
+        "play": ((f"the boss's Cold hits and its Chilled Ground ({g_share:.0%} of the fight, a {g_mag:.0f}% Chill) "
+                  if g_mag > 0 else "the boss's Cold hits ")
+                 + f"Chill you {share:.0%} of the fight: -{mean:.0f}% action speed while Chilled "
                  f"(-{average:.1f}% on average); Chill avoidance, a larger Ailment Threshold or reduced Effect of Chill "
-                 "on you lowers it; without it: -0%")}]
+                 "on you lowers it" + ("; Chill immunity or 'Immune to Chilled Ground' removes the ground's"
+                                       if g_mag > 0 else "") + "; without it: -0%")}]
 
 
 def ailment_rate(stats: dict, ailment: str, land: float) -> tuple[float, str]:
@@ -2152,8 +2278,10 @@ def chill_and_freeze_on_you(chill_seen: dict, freeze_seen: dict, texts: list[str
     `freeze_seen`: PoB's CHILL_FIELDS / FREEZE_FIELDS + ActionSpeedMod and "_boss"."""
     action_mod = number(freeze_seen.get("ActionSpeedMod")) or 1.0
 
-    def run(chill: dict, freeze: dict, cadence: str = "use", dodge: float = ON_YOU_DODGE, red_lands: bool = False):
-        c = {**chill, "_onyou_cadence": cadence, "_onyou_dodge": dodge, "_onyou_red_lands": red_lands}
+    def run(chill: dict, freeze: dict, cadence: str = "use", dodge: float = ON_YOU_DODGE, red_lands: bool = False,
+            ground: float = GROUND_CHILL):
+        c = {**chill, "_onyou_cadence": cadence, "_onyou_dodge": dodge, "_onyou_red_lands": red_lands,
+             "_onyou_ground": ground}  # (MECHC90: the boss's Chilled Ground under you, GROUND_CHILL's note)
         f = {**freeze, "_onyou_cadence": cadence, "_onyou_dodge": dodge, "_onyou_red_lands": red_lands}
         speed, chill_rows = boss_chill_on_you(c, texts, chilled_box)
         frozen, _, freeze_row = boss_freeze_on_you(f, texts, frozen_box, hit_scale)
@@ -2187,6 +2315,19 @@ def chill_and_freeze_on_you(chill_seen: dict, freeze_seen: dict, texts: list[str
     alt.append(("the old defence cadence (before MECHC48: enemySkillTime x the type's share"
                 + (", the worst case's pooled share" if pick_how else "") + ")",
                 run(old_chill, old_freeze, "defence")[0]))
+    # (MECHC90: GROUND_CHILL's note) the boss's Chilled Ground rows: stepped out (the old reading) and R89-6's 20%; on the
+    # worst case each re-picks the worst real preset with that reading
+    def ground_inc(ground: float) -> float:
+        if worst is not None and name == worst:
+            return min(run(c, frozen_reads[b], ground=ground)[0] for b, c in real_readings(chill_seen))
+        return run(chill, freeze, ground=ground)[0]
+
+    stepped = ground_inc(0.0)
+    if abs(stepped - inc) > 1e-9:
+        alt.append(("you step out of the boss's Chilled Ground (the old reading; the Arbiter of Ash's phase-2 ground "
+                    "covers the whole arena, R86-3)", stepped))
+        alt.append((f"the boss's Chilled Ground at {GROUND_CHILL_ROW:g}% (R89-6's row; headline {GROUND_CHILL:g}%)",
+                    ground_inc(GROUND_CHILL_ROW)))
     if abs(inc) < 1e-9 and all(abs(v) < 1e-9 for _, v in alt):
         return inc, frozen, rows
     base = 1 + ((action_mod - 1) * 100 - own) / 100
