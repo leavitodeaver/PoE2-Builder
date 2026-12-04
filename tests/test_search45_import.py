@@ -2,6 +2,8 @@
 no-change re-commit), and gate4's reference takes the import path first (COV63 / SPEED8). Pure, no PoB."""
 from __future__ import annotations
 
+import pytest
+
 import types
 
 from builder.search.context import GEM_LEVEL, GEM_QUALITY
@@ -63,12 +65,16 @@ def test_the_reference_takes_the_import_path_first(monkeypatch):
     enumerated = types.SimpleNamespace(name="enumerate")
     monkeypatch.setattr("builder.search.context.context_for",
                         lambda payload: types.SimpleNamespace(request=types.SimpleNamespace(main_skill="Crossbow Shot")))
-    monkeypatch.setattr(skeletons, "enumerate_skeletons", lambda ctx, names: [[enumerated]])
+    monkeypatch.setattr(skeletons, "enumerate_skeletons", lambda ctx, names: ([enumerated], []))
     monkeypatch.setattr(gate4, "Context", lambda payload: None)
     monkeypatch.setattr(inner, "code_skeleton", lambda engine, ctx, xml: (seeded, []))
     assert gate4.reference_skeleton(None, {}, "<xml/>") is seeded
     monkeypatch.setattr(inner, "code_skeleton", lambda engine, ctx, xml: (None, ["ruled out"]))
     assert gate4.reference_skeleton(None, {}, "<xml/>") is enumerated
+    # (SEARCH60: NINJA1's cea20271f4 ended in a bare IndexError) no skeleton either way: an error that says why
+    monkeypatch.setattr(skeletons, "enumerate_skeletons", lambda ctx, names: ([], ["Volcano is granted (x)"]))
+    with pytest.raises(ValueError, match="ruled out.*Volcano is granted"):
+        gate4.reference_skeleton(None, {}, "<xml/>")
 
 
 def test_seed_task_and_the_reference_share_the_import_path(monkeypatch):

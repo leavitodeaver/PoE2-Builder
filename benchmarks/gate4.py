@@ -267,9 +267,15 @@ def reference_skeleton(engine: PobEngine, payload: dict, xml: str):
     from builder.search.inner import code_skeleton
     from builder.search.skeletons import enumerate_skeletons
 
-    skeleton, _ = code_skeleton(engine, context_for(payload), xml)
+    skeleton, why = code_skeleton(engine, context_for(payload), xml)
     if skeleton is None:
-        skeleton = enumerate_skeletons(Context(payload), [context_for(payload).request.main_skill])[0][0]
+        main = context_for(payload).request.main_skill
+        found, problems = enumerate_skeletons(Context(payload), [main])
+        if not found:
+            # (SEARCH60: NINJA1's cea20271f4, main Volcano, ended in a bare IndexError in both arms) say why
+            raise ValueError(f"no skeleton for the reference's main {main!r}: the import path: {'; '.join(why) or 'no reason given'}; the search's "
+                             f"enumeration: {'; '.join(problems) or 'no reason given'}")
+        skeleton = found[0]
     return skeleton
 
 
