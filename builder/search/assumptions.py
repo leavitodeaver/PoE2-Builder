@@ -2369,12 +2369,51 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     return heals, lives, regens
 
 
+def totem_reach(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,
+                notes: list[dict]) -> tuple[list[dict], list[dict], dict[str, float]]:
+    """(MECHB99, AUDIT55 A55-4) models.totem_reach_model for the main group's totem: the summoner's Totem range (its
+    level stats), the main skill's melee reach (PoB's WeaponRangeMetre, AreaOfEffectRadius), a stat casting it at the
+    target (models.TRISKELION_AT_TARGET on its supports or itself), its totems up (totem_count_model's / totem_model's
+    note, else 1), the summoner's useRates row (totemPlacementTime, else the one PoB reads on the group's other rows as
+    main_totem_placing does; totemDuration). (mods, notes, {summoner name: the re-placements a second the boss's leaving
+    adds}), the last for totem_deaths. Nothing for a main without a totem in its group."""
+    if main is None or main.group is None or not any(s.totem_limit > 0 and s.group == main.group for s in found):
+        return [], [], {}
+    from builder.search import bosses
+    raw = build.call("activeSkills", supportStats=[*models.TRISKELION_AT_TARGET])["skills"]
+    summoner_raw = next((r for r in raw if r.get("group") == main.group and not r.get("disabled")
+                         and number(r.get("totemLimit")) > 0), None)
+    if summoner_raw is None:
+        return [], [], {}
+    named = build.call("activeSkills", levelStats=[summoner_raw["name"]])["skills"]
+    summoner = models.Skill.of(next((r for r in named if r.get("group") == main.group
+                                     and r["name"] == summoner_raw["name"]), summoner_raw))
+    own = [models.Skill.of(r) for r in raw if r.get("group") == main.group]
+    at_target = any(number(s.support_stats.get(k)) > 0 or number(s.level_stats.get(k)) > 0
+                    for s in own for k in models.TRISKELION_AT_TARGET)
+    group = next((g for g in build.groups() if g["index"] == main.group), {})
+    position = next((i for i, x in enumerate(group.get("skills") or [], start=1) if x["name"] == summoner.name), 0)
+    rows = build.call("useRates", indices=[main.group])["rates"]
+    if position:
+        rows = rows + build.call("useRates", indices=[main.group], actives=[position])["rates"]
+    row = {"totemPlacementTime": max((number(r.get("totemPlacementTime")) for r in rows), default=0.0),
+           "totemDuration": max((number(r.get("totemDuration")) for r in rows), default=0.0)}
+    up = next((number(n.get("value")) for n in notes
+               if str(n.get("label", "")).startswith(("Totems up (", "Spell Totems up"))), 1.0) or 1.0
+    reach_stats = {**stats, **build.call("stats", fields=["WeaponRangeMetre", "AreaOfEffectRadius"]),
+                   bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    mods, out, k = models.totem_reach_model(main, summoner, up, reach_stats, row, at_target,
+                                            models.shared_names(found, main.group, {main.name}))
+    return mods, out, ({summoner.name: k} if k > 0 else {})
+
+
 def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,
                  texts: list[str], out: dict | None = None) -> tuple[float, str]:
     """(your totems dying a second, how): models.totem_deaths (MECHB39; the shared rate for Soul Mantle and the other
     totem-death readers) with each totem skill's own useRates row (its totemDuration, speed, the search's press choice)
     and Spell Totem's charge-limited count (models.totem_model's "Spell Totems up" note) when it holds the main skill.
-    `out`, if given, gets "rows" ({totem skill: its useRates row}) and "each" ({totem skill: its deaths a second})."""
+    `out`, if given, gets "rows" ({totem skill: its useRates row}), "each" ({totem skill: its deaths a second}) and "away"
+    ({totem skill: those of its deaths re-placements as the boss left, out of its reach: MECHB99})."""
     wanted = {s.name for s in found if s.totem_limit > 0}
     if not wanted:
         return models.totem_deaths(found, main, {})
@@ -2393,9 +2432,11 @@ def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | N
         if notes:
             up["Spell Totem"] = models.number(notes[0]["value"])
     each: dict[str, float] = {}
-    result = models.totem_deaths(found, main, rates, up, models.press_choices(build), texts, each)
+    away: dict[str, float] = {}
+    result = models.totem_deaths(found, main, rates, up, models.press_choices(build), texts, each,
+                                 getattr(build, "totem_leave", None), away)  # (MECHB99: A55-4's re-placements)
     if out is not None:
-        out.update(rows=rates, each=each)
+        out.update(rows=rates, each=each, away=away)
     return result
 
 
@@ -5285,6 +5326,10 @@ class Assumptions:
         energy_mods, energy_notes = energy_mods + totem_mods, energy_notes + totem_notes
         count_mods, count_notes = models.totem_count_model(found, main, [e["text"] for e in source_lines], stats)  # (MECH-B, MECHB8: other totems' count)
         energy_mods, energy_notes = energy_mods + count_mods, energy_notes + count_notes
+        # (MECHB99, AUDIT55 A55-4) a totem main vs the boss walking out of its reach: models.totem_reach_model; its
+        # leaving rate re-places the totems in totem_deaths (and so main_totem_placing's time charge)
+        reach_mods, reach_notes, build.totem_leave = totem_reach(build, found, main, stats, count_notes + totem_notes)
+        energy_mods, energy_notes = energy_mods + reach_mods, energy_notes + reach_notes
         bond_mods, bond_notes = models.bond_limit_mods(found, [e["text"] for e in source_lines])  # (MECHB45, COV47)
         energy_mods, energy_notes = energy_mods + bond_mods, energy_notes + bond_notes
         pact_mods, pact_notes = models.minion_pact_model(found, main, stats)  # (MECH-B, MECHB11: A23-2)
@@ -6837,8 +6882,10 @@ class Assumptions:
         if any(s.name == models.TAWHOA for s in found):  # (MECHB40: Tawhoa's Vengeance at its totems' deaths; PoB: 0)
             totem_out: dict = {}
             _, deaths_how = totem_deaths(build, found, main, stats, texts, totem_out)
+            tawhoa_away = totem_out.get("away") or {}  # (MECHB99: totems re-placed as the boss left die out of its reach)
             tawhoa_mods, tawhoa_notes, tawhoa_groups = models.tawhoa_model(
-                found, totem_out.get("rows", {}), totem_out.get("each", {}), deaths_how)
+                found, totem_out.get("rows", {}), {n: max(0.0, d - tawhoa_away.get(n, 0.0))
+                                                   for n, d in (totem_out.get("each") or {}).items()}, deaths_how)
             hand_mods, hand_notes = hand_mods + tawhoa_mods, hand_notes + tawhoa_notes
         # (TIME5; the manager 3 Dec ~03:30: a totem main keeps its whole rate, so placing ITS totems is the player's time;
         # upkeep never charged a main-group totem, a small OVERCOUNT) Search.upkeep_sync adds this to upkeep_busy

@@ -30296,6 +30296,103 @@ def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[s
     return mods, notes
 
 
+# A totem main vs the boss walking off (MECHB99; AUDIT55 A55-4, an OVERCOUNT before: totem_count_model's "all in reach of
+# the boss" never read the boss moving). A totem stands where it is placed: the game gives no stat that moves a totem
+# (checked: every Stats id holding "totem" with move / walk / follow / teleport / reposition / relocat / range: only
+# movement_velocity_+%_per_totem (the PLAYER's speed per totem), totem_placement_range_+%, the totem range stats and the
+# Ancestral Warrior Totem's activation range; KeywordPopups Totem: "allied constructs which use skills for you"; PoB's
+# ModCache has no totem-movement line) (UNVERIFIED by a second source: no poe2db / patch-note check run). The presets'
+# tallied relocations (bosses.relocations, the harm reading: rate a second, metres each) take the boss out of the totem's
+# reach at k = rate x exp(-(reach + its hit radius) / metres) a second (bosses.stay_share's exponential lengths, LOW).
+# The totem's reach: its Totem range (the skill's base_totem_range, "Totem range: {0}" in skill_stat_descriptions, a stat
+# apart from totem_placement_range_+%: read as the range in which the totem uses its skill (MEDIUM-LOW, by the two names;
+# a research question); AWT 6 m, Shockwave Totem / Spell Totem / Siege Ballista 8 m, Artillery Ballista 8 m, Mortar
+# Cannon / Dark Effigy 12 m in PoB's data), and for a MELEE skill not cast at the target the nearer of that and its own
+# reach (PoB's WeaponRangeMetre, or its AreaOfEffectRadius: the farther of the two). The build's "Totem Range" modifiers
+# (totem_range_+%) aren't read: PoB parses none (ModCache: no such line) and their sources weren't searched (UNVERIFIED,
+# a GAP if any exists).
+# Headline (a play strategy, the user's 11 Nov rule): the player re-places the totems at the boss each time it leaves
+# their reach: each re-placement leaves the boss with no totem in reach for the placing time (PoB's TotemPlacementTime,
+# the totems placed one after another, the first back after one placing: the mean (up + 1) / 2 placings, MEDIUM-LOW), so
+# the damage is x 1 / (1 + k x that), and each totem is placed k / (1 - exp(-k x its duration)) times a second (it ends at
+# its duration or at the boss's leaving, the first), which totem_deaths hands to main_totem_placing (TIME5's charge of the
+# player's placing time through the ledger). Rows: the boss standing still (x1, PoB's); never re-placed before expiry (the
+# boss inside its reach bosses.stay_share(reach, duration) of each totem's life); whichever is higher is the headline.
+# No relocations read, no reach read (no Totem range on the skill), or no placing time: no cut, said.
+TOTEM_RANGE_STAT = "base_totem_range"
+TOTEM_REACH = os.environ.get("POE2_TOTEM_REACH", "1") != "0"  # (=0: no cut, no re-placements: as before)
+
+
+def totem_reach(main: Skill, summoner: Skill, stats: dict, at_target: bool) -> tuple[float, str]:
+    """(the metres from a placed totem at which its skill reaches the boss, how), 0 when no Totem range is read."""
+    area = number(summoner.level_stats.get(TOTEM_RANGE_STAT)) / 10
+    if area <= 0:
+        return 0.0, f"{summoner.name}: no Totem range read"
+    how = f"{summoner.name}'s Totem range {area:g} m"
+    if main.melee and not at_target:
+        own = max(number(stats.get("WeaponRangeMetre")), number(stats.get("AreaOfEffectRadius")) / 10)
+        if 0 < own < area:
+            return own, how + f", {main.name}'s own melee reach {own:.2f} m the nearer"
+    return area, how
+
+
+def totem_leave_rate(reach: float, stats: dict) -> tuple[float, str]:
+    """(times a second the boss leaves a totem's `reach`, how) from the preset's relocations (the harm reading)."""
+    rate, metres, how = bosses.relocations(stats, gain=False)
+    if rate <= 0 or metres <= 0 or reach <= 0:
+        return 0.0, f"the boss taken to stay in reach ({how})"
+    r = bosses.hit_radius(stats)[0]
+    k = rate * math.exp(-(reach + r) / metres)
+    return k, (f"{k * 60:.2f} a minute of its {rate * 60:.1f} moves ({metres:g} m each, lengths exponential) take it past "
+               f"{reach + r:.2f} m (the reach + its {r:g} m hit radius; LOW; {how})")
+
+
+def totem_placings(k: float, duration: float) -> float:
+    """Placings a second of ONE totem that ends at its `duration` or when the boss leaves (rate k), whichever is first."""
+    if duration <= 0:
+        return 0.0
+    if k <= 1e-12:
+        return 1.0 / duration
+    return k / (1.0 - math.exp(-k * duration))
+
+
+def totem_reach_model(main: Skill | None, summoner: Skill | None, up: float, stats: dict, row: dict,
+                      at_target: bool, shared: set[str] = frozenset()) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, the re-placements a second the boss's leaving adds) for a main skill its totems USE (Skill.by_totem;
+    not a skill set off by a totem, Tawhoa's Vengeance) (above): a DPS MORE on the main skill's group."""
+    if main is None or summoner is None or not TOTEM_REACH or not main.by_totem:
+        return [], [], 0.0
+    reach, reach_how = totem_reach(main, summoner, stats, at_target)
+    k, leave_how = totem_leave_rate(reach, stats)
+    place = number(row.get("totemPlacementTime"))
+    duration = number(row.get("totemDuration"))
+    label = f"{main.name}: the boss walking out of its totems' reach*"
+    if reach <= 0 or k <= 0 or place <= 0:
+        why = reach_how if reach <= 0 else (leave_how if k <= 0 else "no placing time read")
+        return [], [{"label": label, "value": "x1", "confidence": "LOW",
+                     "basis": f"not cut: {why} (AUDIT55 A55-4; models.totem_reach_model)"}], 0.0
+    n = max(1.0, number(up))
+    lag = place * (n + 1) / 2
+    replace_k = 1.0 / (1.0 + k * lag)
+    stay = bosses.stay_share(stats, reach, duration)[0] if duration > 0 else 1.0
+    factor = max(replace_k, stay)
+    how = "re-placed at the boss each time it leaves" if replace_k >= stay else "left to expire (re-placing costs more)"
+    mods = in_group([raw_mod("DPS", "MORE", 100.0 * (factor - 1.0), main.name)], main.group, shared) \
+        if factor < 1.0 - 1e-9 else []
+    notes = [{"label": label, "value": f"x{factor:.3f}", "confidence": "LOW",
+              "basis": (f"{reach_how}; {leave_how}. Headline: {how}. Rows: re-placed (each time {n:g} totem(s), "
+                        f"{place:.2f} s each, the first back after {lag:.2f} s on average): x{replace_k:.3f}, each totem "
+                        f"placed {totem_placings(k, duration):.3f} times a second (its {duration:.2f} s duration alone: "
+                        f"{1 / duration if duration > 0 else 0:.3f}), the placing time charged with the player's time; "
+                        f"never re-placed before it expires: x{stay:.3f}; the boss standing still: x1 (PoB's). "
+                        "A totem can't move (UNVERIFIED by a second source); its Totem range read as its use range "
+                        "(MEDIUM-LOW); the build's Totem Range modifiers not read (AUDIT55 A55-4)"),
+              "play": (f"Re-place your {summoner.name} at the boss whenever it walks out of reach ({reach:.1f} m)."
+                       if replace_k >= stay else f"Let your {summoner.name} expire where it is; re-place it at the boss.")}]
+    extra = n * (totem_placings(k, duration) - 1.0 / duration) if duration > 0 else n * k
+    return mods, notes, extra if replace_k >= stay else 0.0
+
+
 # Your totems dying a second (MECHB39; the shared rate the manager asked for, 05:40 / 17:55 18 Nov, for MECH-C's Soul
 # Mantle and MECH-B's totem-death readers: Unnamed Heartwood, Tawhoa's Vengeance). RESEARCH31 R31-2 (MEDIUM): a totem
 # expiring or being replaced counts as dying (PoE2 forum 3751378, a PoE1 GGG statement). From the build (CLAUDE.md, no
@@ -30309,10 +30406,14 @@ def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[s
 # duration read: 0 with the reason.
 def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict],
                  up: dict[str, float] | None = None, choices: dict[str, float] | None = None,
-                 texts: Iterable[str] = (), each: dict[str, float] | None = None) -> tuple[float, str]:
+                 texts: Iterable[str] = (), each: dict[str, float] | None = None,
+                 leave: dict[str, float] | None = None, away: dict[str, float] | None = None) -> tuple[float, str]:
     """(your totems dying a second, how) from each totem skill's totems kept up over its own duration (see above).
     `rates`: {skill name: its bridge useRates row}; `up`: {skill name: totems up} where a model knows better; `each`,
-    if given, is filled with {skill name: its own totems' deaths a second} (MECHB40: Tawhoa's Vengeance reads one skill's)."""
+    if given, is filled with {skill name: its own totems' deaths a second} (MECHB40: Tawhoa's Vengeance reads one skill's).
+    `leave` (MECHB99, A55-4: totem_reach_model): {skill name: the re-placements a second the boss walking out of its
+    totems' reach adds}, added to its deaths; `away`, if given, gets them by name: those totems die out of the boss's
+    reach (a death blast there misses it: tawhoa_model's caller leaves them out)."""
     summoners = [s for s in skills if s.totem_limit > 0]
     if not summoners:
         return 0.0, "the build has no totem skill: no totem dies (0)"
@@ -30336,6 +30437,13 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
             continue
         expiry = kept / lasts
         deaths, how = expiry, f"{kept:g} up, each lasting {lasts:.2f} s, re-placed as it expires: {expiry:.3f}/s"
+        gone = number((leave or {}).get(name))
+        if gone > 0:  # (MECHB99, A55-4) re-placed at the boss when it walks out of reach, too
+            expiry += gone
+            deaths, how = expiry, (f"{kept:g} up, each lasting {lasts:.2f} s, re-placed as it expires, + {gone:.3f}/s "
+                                   f"re-placed when the boss walks out of reach (totem_reach_model): {expiry:.3f}/s")
+            if away is not None:
+                away[name] = gone
         chosen = press_choice(row, choices)
         if chosen is not None and chosen > expiry and kept > 0:
             presses = min(chosen, number(row.get("speed")) or chosen)
