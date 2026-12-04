@@ -11103,6 +11103,12 @@ def oil_barrage_share(gains: float) -> float:
 CLEAN_SET_ROWS = True
 
 
+def clean_rows(*entries: str) -> list[str]:
+    """(GEM62) The bridge setRates `without` list for set models tagged `entries` (their own lines from the previous
+    pass left out of the rows); [] with CLEAN_SET_ROWS off."""
+    return [e for e in entries if e] if CLEAN_SET_ROWS else []
+
+
 def unscale_own(sets: list[dict], previous: list[dict] | None, entry: str) -> dict[str, float]:
     """{label: TotalDPS} of a skill's sets from the bridge's setRates, with the model's own line from the previous pass
     (tagged `entry`, in `previous`, Assumptions.mods) taken back out (GEM21): setRates' TotalDPS carries it on every set
@@ -11117,6 +11123,34 @@ def unscale_own(sets: list[dict], previous: list[dict] | None, entry: str) -> di
             own *= 1.0 + number(mod.get("value")) / 100.0
     own = own if own > 0 else 1.0
     return {x.get("label"): number(x.get("TotalDPS")) / own for x in sets}
+
+
+# (GEM62; GEM61's second effect, the GEM62 brief's item 1: an OVERCOUNT of a raised set, an UNDERCOUNT of a cut one) A
+# set model's "Damage" MORE stands for a mix of its stat sets' rows (plain + Shockwave x share over the scored set's),
+# each row already past the boss's Armour at its own hit size. PoB applies the line BEFORE Armour (CalcOffence 4303:
+# armourReductionF(enemyArmour, damageTypeHitAvg x CalcArmourAsThoughDealing)), and Armour takes a larger share of a
+# smaller hit, so a cut on a big Physical hit landed harder than its factor and a raise softer (Boneshatter's steered
+# Shockwave at x0.137 read ~10 against a target ~19: GEM61, POE2T10823). PoB's own CalcArmourAsThoughDealing MORE at
+# 1 / factor (the mod vendor other.lua 21190 uses the same way) makes the Armour see the hit WITHOUT the line, so the
+# post-Armour hit scales by the factor exactly; the hit's ailments (built from the pre-Armour hit) still scale by it,
+# as MECHC78 wanted. Only where the line is a MIX of rows (each row's Armour already in); a real "more damage per hit"
+# (hit_and_damage_mods) keeps PoB's order, as the game's. False only for a probe's before arm.
+ARMOUR_AS_THOUGH = True
+
+
+def set_mix_mods(name: str, factor: float, skill: str, entry: str | None) -> list[dict]:
+    """A set model's mix line: `name` ("Damage" / "DPS") MORE at `factor` on `skill`, tagged `entry`; for "Damage", with
+    PoB's CalcArmourAsThoughDealing MORE at 1 / factor (same skill, same tag), so the boss's Armour sees the hit as
+    without the line (ARMOUR_AS_THOUGH). [] at factor 1."""
+    if abs(factor - 1) <= 1e-9:
+        return []
+    mods = [raw_mod(name, "MORE", 100 * (factor - 1), skill, tag=entry)]
+    if name == "Damage" and ARMOUR_AS_THOUGH and factor > 0:
+        mods.append(raw_mod(ARMOUR_AS_THOUGH_LINE, "MORE", 100 * (1 / factor - 1), skill, tag=entry))
+    return mods
+
+
+ARMOUR_AS_THOUGH_LINE = "CalcArmourAsThoughDealing"
 
 
 # One Ignite / Bleed counts, the strongest, at its own set's uptime (GEM22; an OVERCOUNT GEM21 found, lead (a)). A set
@@ -11314,7 +11348,7 @@ def lone_boss_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     if hit <= 0 or other <= 0:
         return [], []
     factor = hit / other
-    return [raw_mod("Damage", "MORE", 100 * (factor - 1), main.name, tag=entry)], [{
+    return set_mix_mods("Damage", factor, main.name, entry), [{
         "label": f"{main.name}: its {other_label} part hits only other enemies*", "value": f"x{factor:.3f}",
         "confidence": "MEDIUM", "entry": entry,
         "basis": (f"PoB scored the {other_label} set ({other:,.0f} DPS); its beams go to additional enemies near the target "
@@ -11932,8 +11966,7 @@ def gated_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
         # +35.1% to 235, and the uptime weighing's off / on reads, taken in such a trial, left the score x1.0875)
         factor = min(factor * FIRESTORM_BOLTS_MARGIN, 1.0)
     # (GEM19: a steered additive part as a Damage line, so its ailments shrink too, as detonated_set_model: POE2T2199)
-    mods = ([raw_mod("Damage" if steer and adds else "DPS", "MORE", 100 * (factor - 1), main.name, tag=entry)]
-            if abs(factor - 1) > 1e-9 else [])
+    mods = set_mix_mods("Damage" if steer and adds else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
     # (GEM34: an INFUSED_GATED skill on its plain set with no Infusion is left exactly as it was: no set mix, so GEM22's
     # strongest_ailment_model isn't switched on for it (probe POE2T5888: Ember Fusillade 263.83 -> 288.95 from that alone)
     mix = not (main.name in INFUSED_GATED and share <= 0 and scored == base_label)
@@ -12327,8 +12360,7 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the plain set)
     # (steered: "Damage" rather than "DPS", so the ailments PoB derives from the detonation's hit shrink with it: probe
     # POE2T2199, Rapid Assault's Explosion set kept its Bleed under a DPS line and stayed the search's choice)
-    mods = ([raw_mod("Damage" if steer else "DPS", "MORE", 100 * (factor - 1), main.name, tag=entry)] if abs(factor - 1) > 1e-9
-            else [])
+    mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
     _, by_note, by_play = DETONATED_BY.get(main.name, ("",) + DETONATED_TEXT.get(main.name, (
         "a Detonator skill hits the " + word, "a Detonator skill (Detonating Arrow, Explosive Spear, a grenade, ...)")))
     return mods, [{
@@ -12587,8 +12619,7 @@ def detonating_arrow_model(main: Skill | None, scored: str | None, sets: list[di
     mods = []
     if stages != 1:
         mods.append(raw_mod(f"Multiplier:{DETONATING.replace(' ', '')}Stage", "BASE", stages - 1, main.name))
-    if abs(factor - 1) > 1e-9:
-        mods.append(raw_mod("Damage" if steer else "DPS", "MORE", 100 * (factor - 1), main.name))
+    mods += set_mix_mods("Damage" if steer else "DPS", factor, main.name, None)  # (GEM62: Armour as though)
     pob_now = (1.0 if scored == "Arrow" else ratio) / (pob_stage * per)
     return mods, [{
         "label": f"{main.name}: {stages} stage{'s' if stages != 1 else ''} a channel"
@@ -12837,8 +12868,7 @@ def stun_set_model(main: Skill | None, scored: str | None, sets: list[dict], sta
     # Hammer of the Gods at 0.0028 uses/s, Ignited 75% -> 93%, objective 4,842 -> 6,675 (POE2T0724 / 0725); "Damage"
     # in both branches: 6,675 -> 4,952 (POE2T0726). A use's expected hit (plain + Shockwave x share) scales its ailments
     # the same way.)
-    mods = ([raw_mod("Damage", "MORE", 100 * (factor - 1), main.name, tag=entry)] if abs(factor - 1) > 1e-9
-            else [])
+    mods = set_mix_mods("Damage", factor, main.name, entry)  # (GEM62: the boss's Armour as though without the line)
     every = f"one every {1 / rate:.1f} s" if rate > 0 else "none"
     return mods, [{
         "label": f"{main.name}: its {wave_label} only on a Heavy Stun*", "value": f"x{factor:.3f}",
@@ -12940,8 +12970,7 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     if steer:
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the plain set)
     factor = max(factor, AILMENT_FLOOR)  # (PoB rounds a MORE to 2 decimals: see ailment_set_model)
-    mods = ([raw_mod("Damage" if steer else "DPS", "MORE", 100 * (factor - 1), main.name, tag=entry)] if abs(factor - 1) > 1e-9
-            else [])
+    mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
     if parried:
         return mods, [{
             "label": f"{main.name}: its {extra_label} only on a Parried boss*", "value": f"x{factor:.3f}",
@@ -13435,8 +13464,7 @@ def gas_arrow_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     if steer:
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to a set the build feeds)
     factor = max(factor, AILMENT_FLOOR)  # (PoB rounds a MORE to 2 decimals: see ailment_set_model)
-    mods = ([raw_mod("Damage" if steer else "DPS", "MORE", 100 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9
-            else [])
+    mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, None)  # (GEM62: Armour as though)
     if cloud_poison > 0:
         mods.append(added_input("GasArrowCloud", cloud_poison))
     if scored == "Poison Cloud" and abs(poisons - 1.0) > 1e-9:  # (its Poisons: one every 2 s while it lives)
@@ -13680,8 +13708,7 @@ def magnetic_salvo_model(main: Skill | None, scored: str | None, sets: list[dict
     if steer:
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the Impact set)
     factor = max(factor, AILMENT_FLOOR)
-    mods = ([raw_mod("Damage" if steer else "DPS", "MORE", 100 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9
-            else [])
+    mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, None)  # (GEM62: Armour as though)
     with_row = impact * (1 - e_row) + blast * e_row * count
     # (feeding on purpose, CLAUDE.md: a second spent on the arrow maker instead of Salvo gives feeder_speed arrows, each
     # worth one missile's Explosion, blast / uses, less its share of the one counted impact, impact / (uses x missiles),

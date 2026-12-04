@@ -19,7 +19,10 @@ def cut(primed: float, scored: str = "Shockwave", name: str = "Boneshatter"):
 @pytest.mark.parametrize("primed", [0.0, 0.003, 2.0, 500.0])
 def test_the_shockwave_cut_is_a_damage_line_in_both_branches(name, primed):
     mods = cut(primed, name=name)
-    assert mods and all(m["name"] == "Damage" for m in mods)
+    # (GEM62: the Damage line carries PoB's CalcArmourAsThoughDealing at 1 / its factor, so the boss's Armour sees the
+    # hit as without it; still no "DPS" line)
+    assert [m["name"] for m in mods] == ["Damage", models.ARMOUR_AS_THOUGH_LINE]
+    assert (1 + mods[0]["value"] / 100) * (1 + mods[1]["value"] / 100) == pytest.approx(1, rel=1e-4)
 
 
 def test_the_cut_is_a_damage_line_when_the_strike_is_scored_and_shockwaves_come():

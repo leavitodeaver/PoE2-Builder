@@ -856,7 +856,11 @@ def test_storm_lances_detonation_needs_a_detonator(scored, uses, detonations, fa
                                              "test")
     more = [m["value"] for m in mods if m["name"] in ("DPS", "Damage")]
     assert (1 + more[0] / 100 if more else None) == (pytest.approx(factor, rel=1e-4) if factor else None)
-    assert all(m["name"] == ("Damage" if scored == "Detonation" and not detonations else "DPS") for m in mods)
+    line = "Damage" if scored == "Detonation" and not detonations else "DPS"
+    assert [m["name"] for m in mods] == ([line] + ([models.ARMOUR_AS_THOUGH_LINE] if line == "Damage" else []) if factor
+                                         else [])  # (GEM62: a Damage mix line carries the Armour as-though, 1 / factor)
+    assert [1 + m["value"] / 100 for m in mods if m["name"] == models.ARMOUR_AS_THOUGH_LINE] == (
+        [pytest.approx(1 / factor, rel=1e-4)] if line == "Damage" and factor else [])
     assert notes[0]["entry"] == "model-gem17-storm-lance-detonation" and "Without one" in notes[0]["play"]
     assert models.detonated_set_model(Skill("Storm Lance", 1), "Frenzy-Charged", LANCE_SETS, uses, detonations, "") == ([], [])
 
@@ -1105,7 +1109,9 @@ def test_detonating_arrow_at_one_stage_steers_off_the_explosion():
     sets = [{"label": "Arrow", "TotalDPS": 87.8}, {"label": "Explosion", "TotalDPS": 35.1}]
     mods, notes = models.detonating_arrow_model(da, "Explosion", sets, {"Time": 1.852}, 1)
     factor = (1 / (35.1 / 87.8)) * 1.852 / (1.852 + 0.2344 * 1.852) * 0.9
-    assert [m["name"] for m in mods] == ["Damage"] and mods[0]["value"] == pytest.approx(100 * (factor - 1), abs=0.05)
+    assert [m["name"] for m in mods] == ["Damage", models.ARMOUR_AS_THOUGH_LINE]  # (GEM62: as-though line)
+    assert mods[0]["value"] == pytest.approx(100 * (factor - 1), abs=0.05)
+    assert 1 + mods[1]["value"] / 100 == pytest.approx(1 / factor, rel=1e-4)
     mods, _ = models.detonating_arrow_model(da, "Arrow", sets, {"Time": 1.852}, 1)
     assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * (1 / 1.2344 - 1), abs=0.01)
 

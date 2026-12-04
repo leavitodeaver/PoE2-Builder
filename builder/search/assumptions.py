@@ -7243,16 +7243,19 @@ class Assumptions:
                 + f"Frozen {frozen:.0%}: {up_how}", forbidden)
             hand_mods, hand_notes = hand_mods + ice_mods, hand_notes + ice_notes
         if main is not None and group and main.name in models.LONE_BOSS_SETS:  # (GEM32: Lightning Arrow's beams, R44-11)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.LONE_BOSS_SETS[main.name][2]))["sets"]
             lone_mods, lone_notes = models.lone_boss_set_model(main, main.stat_set, sets, forbidden, previous=self.mods)
             hand_mods, hand_notes = hand_mods + lone_mods, hand_notes + lone_notes
         if main is not None and group and main.name in models.BOTH_PARTS_SETS:  # (GEM33: Shield Charge, R44-10)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.BOTH_PARTS_SETS[main.name][1]))["sets"]
             both_mods, both_notes = models.both_parts_model(main, main.stat_set, sets, forbidden, previous=self.mods)
             hand_mods, hand_notes = hand_mods + both_mods, hand_notes + both_notes
             hit_cut(build, both_mods, main.name)  # (GEM33: Shield Charge's two parts a use, hit_cut_per_use)
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]
             cg_rate = (build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]
             cg_texts = " ".join(e["text"] for e in source_lines)
             cg_stop = [x for x in models.CLUSTER_STOPPERS
@@ -7274,12 +7277,15 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + vg_mods, hand_notes + vg_notes
         if main is not None and group and main.name == models.REND:  # (GEM37: its Power Charge buff, the gain read by nothing)
             rend_share, rend_row, rend_how = self.rend_share(texts, main_types)
-            rend_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            rend_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                                   without=models.clean_rows(models.REND_ENTRY))["sets"]
             rend_mods, rend_notes = models.rend_buff_model(main, main.stat_set, rend_sets, rend_share, rend_row, rend_how,
                                                            forbidden, previous=self.mods)
             hand_mods, hand_notes = hand_mods + rend_mods, hand_notes + rend_notes
         if main is not None and group and main.name in models.GATED_SETS:  # (GEM17: Enraged / Empowered need a resource)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.GATED_SETS[main.name][3],
+                                                        models.OIL_VOLLEY_ENTRY))["sets"]
             gate_share, gate_how = self.gated_set_share(main.name, texts, main_types, main=main, skills=found,
                                                         power=models.power_of({**stats, "_texts": texts}))
             gate_mods, gate_notes = models.gated_set_model(main, main.stat_set, sets, gate_share, gate_how, forbidden,
@@ -7295,7 +7301,8 @@ class Assumptions:
                     previous=self.mods)
                 hand_mods, hand_notes = hand_mods + oil_mods, hand_notes + oil_notes
         if main is not None and group and main.name in models.AILMENT_SETS:  # (GEM17: Snipe / Sundering consume ailments)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.AILMENT_SETS[main.name]))["sets"]
             up, up_how = models.ailment_up_of(build)
             ail_mods, ail_notes = models.ailment_set_model(main, main.stat_set, sets, up, up_how, forbidden,
                                                              previous=self.mods)
@@ -7303,7 +7310,8 @@ class Assumptions:
             hit_cut(build, ail_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
         det_split = None  # (MECHB48: the detonated share, for the Fissure count below)
         if main is not None and group and main.name in models.DETONATED_SETS:  # (GEM17: detonations need a Detonator)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.DETONATED_SETS[main.name][4]))["sets"]
             if main.name in models.DETONATED_BY:  # (GEM19: Earthshatter's spikes shatter on a Warcry, not a Detonator)
                 event = models.DETONATED_BY[main.name][0]
                 # (RAMP4, family 12: the spikes exist only after the first slam, so a cry ready at the start sets them
@@ -7388,7 +7396,8 @@ class Assumptions:
                 hand_mods, hand_notes = hand_mods + loop_mods, hand_notes + loop_notes
                 hit_cut(build, loop_mods, main.name)  # (MECHB56: its loop's Impacts, models.USES_RAISE)
         if main is not None and group and main.name in models.FISSURE_SETS:  # (MECHB48, R37-16: PoB counts one a use)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.FISSURE_ENTRY))["sets"]
             got = next((x for x in build.call("activeSkills", levelStats=[main.name], supportStats=[
                 models.FISSURE_EXTRA_STAT])["skills"] if x["name"] == main.name and x.get("group") == group["index"]), {})
             fis_mods, fis_notes = models.fissure_count_model(
@@ -7445,14 +7454,15 @@ class Assumptions:
             # (GEM61) the rows read WITHOUT the model's own line (bridge setRates' without): under the boss's Armour PoB
             # cuts a Damage MORE line non-linearly, so unscale_own's divide read the Shockwave set at half (POE2T10822)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
-                              without=[models.STUN_SETS[main.name][2]] if models.CLEAN_SET_ROWS else [])["sets"]
+                              without=models.clean_rows(models.STUN_SETS[main.name][2]))["sets"]
             primed, primed_how = self.stun_primers(group["index"])
             stun_mods, stun_notes = models.stun_set_model(main, main.stat_set, sets, stats, primed, primed_how, forbidden,
                                                           previous=self.mods)
             hand_mods, hand_notes = hand_mods + stun_mods, hand_notes + stun_notes
         consume_gains: dict[str, tuple[float, str]] = {}  # (MECHC38: charges granted on a consume, conditions' reader)
         if main is not None and group and main.name in models.SHOCK_SETS:  # (GEM19: a part only on a Shocked boss)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.SHOCK_SETS[main.name][3]))["sets"]
             shock, shock_how = self.shock_set_share(group["index"], main.name, models.SHOCK_SETS[main.name][2])
             sh_mods, sh_notes = models.shock_set_model(main, main.stat_set, sets, shock, shock_how, forbidden,
                                                        previous=self.mods)
@@ -7470,7 +7480,8 @@ class Assumptions:
             hand_notes = hand_notes + models.concoction_speed_note(
                 main, number(build.call("stats", fields=["Speed"]).get("Speed")), forbidden)
         if main is not None and group and main.name in models.PARRIED_SETS:  # (GEM19: a part only on a Parried boss)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=models.clean_rows(models.PARRIED_SETS[main.name][3]))["sets"]
             plan = models.parry_plan(found, {**stats, "_texts": texts}, main.attack, True,
                                      parry_stun, refute_stun, models.parried_payoff(main.name, sets),
                                      models.parried_keep(build, main.name))  # (as parry_model's)
