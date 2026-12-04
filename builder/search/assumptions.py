@@ -6667,6 +6667,27 @@ class Assumptions:
             ch_mods, ch_notes = models.channelling_lines_model([e["text"] for e in source_lines], ch_share, ch_on,
                                                                ch_how, forbidden)
             hand_mods, hand_notes = hand_mods + ch_mods, hand_notes + ch_notes
+        if any(g["name"] == "Crackling Barrier" for grp in build.groups() if grp.get("enabled") is not False
+               for g in grp["gems"]):  # (MECHB99, GEM63's find: its skill-side Thorns at the channelling share)
+            cb_rows = [r for r in build.call("activeSkills", supportStats=[models.CRACKLING_BARRIER_STAT])["skills"]
+                       if not r.get("disabled")
+                       and number((r.get("supportStats") or {}).get(models.CRACKLING_BARRIER_STAT)) > 0]
+            cb_names = sorted({r["name"] for r in cb_rows if "Channel" in set(skill_types_of(build.ctx, r["name"]))})
+            if cb_names:
+                cb_given = getattr(build, "channelling_share", None)
+                if cb_given is None or cb_given[1].startswith("no line"):  # (not read: no build line names channelling)
+                    cb_given = conditions_mod.channelling_share(build, main.name if main is not None else None,
+                                                                main_time_share(build, main))
+                cb_types = set(skill_types_of(build.ctx, main.name)) if main is not None else set()
+                cb_on = (main is not None and "Channel" in cb_types and not main.triggered and not main.by_totem
+                         and not ({"Trapped", "Mined"} & cb_types))  # (CalcPerform 378, as the lines above)
+                cb_channels = len({g["name"] for grp in build.groups() if grp.get("enabled") is not False
+                                   for g in grp["gems"] if "Channel" in set(skill_types_of(build.ctx, g["name"]))
+                                   and not g.get("support")})
+                cb_mods, cb_notes = models.crackling_barrier_model(
+                    max(number((r.get("supportStats") or {}).get(models.CRACKLING_BARRIER_STAT)) for r in cb_rows),
+                    cb_given[0], cb_on, cb_given[1], cb_names, cb_channels)
+                hand_mods, hand_notes = hand_mods + cb_mods, hand_notes + cb_notes
         if main is not None and main.attack and main.group is not None and models.SPECTRAL_VOLLEY in supports.get(
                 main.group, []):  # (MECHB51: R41-15, its volleys every 3 s)
             sv_stats = build.call("stats", fields=["Speed", "TotalDPS", "ProjectileCount"])

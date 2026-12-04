@@ -85,3 +85,16 @@ def test_the_switch_turns_it_off(monkeypatch):
     main = Skill("Sunder", group=1, attack=True, melee=True, by_totem=True)
     assert models.totem_reach_model(main, _summoner(), 1, {**BOSS, "WeaponRangeMetre": 1.3},
                                     {"totemPlacementTime": 0.6, "totemDuration": 12.0}, False) == ([], [], 0.0)
+
+
+def test_crackling_barrier_thorns_follow_the_channelling_share():
+    # a channelled main: PoB counts it all fight, the model takes (1 - share) of it back
+    mods, notes = models.crackling_barrier_model(15, 0.8, True, "held", ["Incinerate"])
+    assert mods[0]["line"] == "1 to 1 Lightning Thorns damage" and mods[0]["stat"] == "Mana"
+    assert mods[0]["scale"] == pytest.approx(0.15 * -0.2)
+    # a side channel: PoB counts none, the model adds the share
+    mods, notes = models.crackling_barrier_model(15, 0.3, False, "pressed", ["Incinerate"], channels=2)
+    assert mods[0]["scale"] == pytest.approx(0.15 * 0.3) and notes[0]["confidence"] == "MEDIUM-LOW"
+    # always channelling with PoB on: nothing to add; nothing supported: nothing
+    assert models.crackling_barrier_model(15, 1.0, True, "", ["Incinerate"])[0] == []
+    assert models.crackling_barrier_model(15, 0.5, True, "", []) == ([], [])

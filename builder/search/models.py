@@ -36117,6 +36117,43 @@ def channelling_lines_model(texts: list[str], share: float, pob_on: bool, how: s
                   + (f"; kept at PoB's all fight (a 100% less can't be scaled back): {'; '.join(kept)}" if kept else "")
                   + ". Defences only: no DPS moves")}]
 
+# Crackling Barrier's Thorns at the share of the fight its skill channels (MECHB99; GEM63's find, the manager 4 Dec 04:51).
+# The support (SupportCracklingBarrierPlayer, "Supports Channelling Skills. While Channelling Supported Skills, you gain
+# Lightning Thorns based off of your maximum Mana") carries return_%_of_maximum_mana_as_lightning_damage_to_attacker_while_
+# channelling (15: game files GrantedEffectStatSets; PoB's constantStats). PoB maps it to Lightning Thorns min and max =
+# 15% of Mana under Condition:Channelling (sup_int.lua's statMap), which PoB turns on all fight for a self-used channelled
+# main and never otherwise (CalcPerform 371-395; CHANNELLING_LINES' note): an OVERCOUNT of the release / end time and the
+# presses between channels for a channelled main, an UNDERCOUNT (0) for a side channel. Counted as channelling_lines_model
+# counts the item lines: "1 to 1 Lightning Thorns damage" x (stat% x Mana) x (share - 1) when PoB counts it, x share when
+# it doesn't (a BASE add: its time average; thorns_model reads the Thorns hit with it). `share` is the build's whole
+# channelling share (conditions.channelling_share: every channelled skill), so with a second channelled skill beside the
+# supported one it reads high (an OVERCOUNT row, said; MEDIUM-LOW). PoB's mod is a GlobalEffect Buff (its buff effect
+# modifiers scale it); the added line isn't (a small gap where the build raises buff effect, said).
+CRACKLING_BARRIER_STAT = "return_%_of_maximum_mana_as_lightning_damage_to_attacker_while_channelling"
+
+
+def crackling_barrier_model(percent: float, share: float, pob_on: bool, how: str, supported: list[str],
+                            channels: int = 1) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Crackling Barrier's Thorns (above): `percent` its stat (% of maximum Mana), `share` the
+    channelling share, `pob_on` whether PoB has Condition:Channelling on, `supported` the channelled skills it supports,
+    `channels` the build's channelled skills (a note when more than one)."""
+    if percent <= 0 or not supported:
+        return [], []
+    share = max(0.0, min(1.0, number(share)))
+    factor = share - (1.0 if pob_on else 0.0)
+    mods = [line("1 to 1 Lightning Thorns damage", percent / 100 * factor, stat="Mana")] if abs(factor) > 1e-9 else []
+    return mods, [{
+        "label": f"Crackling Barrier's Lightning Thorns at the {share:.0%} of the fight you channel*",
+        "value": f"{share:.0%}", "confidence": "MEDIUM-LOW" if channels > 1 else "MEDIUM",
+        "basis": (f"{percent:g}% of maximum Mana as Lightning Thorns while channelling {', '.join(supported)}; PoB counts "
+                  + ("it all fight (its main skill channels)" if pob_on else "none of it (its Channelling condition is "
+                                                                              "off: the supported skill isn't the main)")
+                  + f". Counted at {share:.0%}: {how}"
+                  + (f"; the share counts all {channels} channelled skills, so it reads high if Crackling Barrier "
+                     "supports only one (an OVERCOUNT row)" if channels > 1 else "")
+                  + "; its buff-effect scaling not read on the added part (MECHB99, GEM63's find)"),
+        "play": f"Crackling Barrier's Thorns hit back only while you channel {', '.join(supported)}."}]
+
 
 # Fist of Kalguur's boosted Slams are Empowered (MECHB53; MECHC51's routed item, an UNDERCOUNT). The support's text
 # (SupportFistOfKalguurPlayer, PoB other.lua 6822): "Runically Boosted Slams are Empowered with extra Physical damage and
