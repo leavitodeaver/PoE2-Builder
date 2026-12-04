@@ -17101,15 +17101,17 @@ class Assumptions:
         speed = models.beast_speed(mid, getattr(self, "beast_moves", {}).get(index))
         return models.beast_on_boss(self.beast_boss_stats(), getattr(self, "beast_reaches", {}).get(index), speed)
 
-    def beast_alive(self, skill: str | None) -> tuple[float, str]:
-        """(BEAST6) models.beast_alive for a Tamed Companion skill: the Reviving minions' alive share the last
+    def beast_alive(self, skill: str | None, group: int | None = None) -> tuple[float, str]:
+        """(BEAST6) models.beast_alive for a Tamed Companion skill (TRAIN 166, AUDIT55 A55-2 (c): in socket group `group`,
+        its own copy's share, MECH-B's d9883d98 keys): the Reviving minions' alive share the last
         minion_alive_model gave it (Build.minion_alive, restored with the scoring state; one settle behind, as the
         conditions' readings of the beast are)."""
-        return models.beast_alive(getattr(self.build, "minion_alive", None), skill)
+        return models.beast_alive(getattr(self.build, "minion_alive", None), skill, group)
 
     def beast_alive_choices(self) -> list[dict]:
         """(BEAST6) The beast choices in group order, each with its alive share (models.beast_grounds / beast_breaks)."""
-        return [{**c, "alive": self.beast_alive(c.get("skill"))[0]} for _, c in sorted(self.beast_choices.items())]
+        return [{**c, "alive": self.beast_alive(c.get("skill"), c.get("group", index))[0]}
+                for index, c in sorted(self.beast_choices.items())]
 
     def beast_break_taken(self, index: int, ids: Iterable[str]) -> list[dict]:
         """(BEAST3) The choice's proxy for a trial set's Armour Break (models.BEAST_BREAK_STAT): the share of the fight the
@@ -17129,7 +17131,7 @@ class Assumptions:
         # (BEAST5, AUDIT53 A53-10 (1)) x the share of the fight the beast is at the boss, as the conditions read it
         on_boss = self.beast_on_boss(index)[0]
         # (BEAST6) x its alive share (models.beast_alive): a dead beast breaks nothing
-        on_boss *= self.beast_alive((self.beast_choices.get(index) or {}).get("skill"))[0]
+        on_boss *= self.beast_alive((self.beast_choices.get(index) or {}).get("skill"), index)[0]
         mine = models.beast_break_rate(pct, (getattr(self, "beast_rows_used", None) or {}).get(index))[0] * on_boss
         committed = sum(models.beast_break_rate(b["pct"], (getattr(self, "beast_rows_used", None) or {}).get(b["group"]))[0]
                         for b in getattr(self.build, "beast_breaks", None) or [] if b.get("group") == index) * on_boss
@@ -17156,7 +17158,8 @@ class Assumptions:
         now = list(getattr(build, "beast_grounds", None) or [])
         others = [c for c in self.beast_alive_choices() if c.get("group") != index]  # (BEAST6: with alive shares)
         mine = models.beast_grounds([{"mods": list(ids), "mid": mid, "group": index,
-                                      "alive": self.beast_alive((self.beast_choices.get(index) or {}).get("skill"))[0],
+                                      "alive": self.beast_alive((self.beast_choices.get(index) or {}).get("skill"),
+                                                                index)[0],
                                       "reach": getattr(self, "beast_reaches", {}).get(index),
                                       "move": getattr(self, "beast_moves", {}).get(index)}])  # (BEAST4)
         out = self.beast_damage_line(index, mine)[0]  # (BEAST3: its own damage, added outside PoB)
@@ -17265,7 +17268,7 @@ class Assumptions:
         size = self.beast_size()
         for x in ids:
             extra += models.beast_mod_lines(x, skill, index, near, player_near, roles=("offence",), reach=reach,
-                                            size=size, alive=self.beast_alive(skill)[0])[0]  # (BEAST6)
+                                            size=size, alive=self.beast_alive(skill, index)[0])[0]  # (BEAST6)
         extra += self.beast_ground_taken(index, mid, ids, variant) + self.beast_break_taken(index, ids)
         try:
             return number(objective.dps(build.call("setAssumptions", mods=base + extra, fields=objective.fields)["stats"]))
@@ -17299,7 +17302,7 @@ class Assumptions:
             out = []
             for x in ids:
                 out += models.beast_mod_lines(x, skill, index, near, player_near, catalog, roles=("offence",),
-                                              reach=reach, size=size, alive=self.beast_alive(skill)[0])[0]  # (BEAST6)
+                                              reach=reach, size=size, alive=self.beast_alive(skill, index)[0])[0]  # (BEAST6)
             return out + self.beast_ground_taken(index, mid, ids) + self.beast_break_taken(index, ids)
 
         scores: dict[tuple, float] = {}
@@ -17459,7 +17462,7 @@ class Assumptions:
                                                         skill=c["skill"]), "tag": BEAST_CHASE_TAG}],
                                         c["group"], {c["skill"]})
             note["basis"] += f". Its own hits counted {where}"
-            alive, alive_how = self.beast_alive(c.get("skill"))  # (BEAST6)
+            alive, alive_how = self.beast_alive(c.get("skill"), c.get("group"))  # (BEAST6)
             note["basis"] += (f". Time dead: {alive_how}; its hits through the alive note's line, its auras on others, "
                               "grounds, Beacons and Armour Break x it here (models.beast_alive)")
         return mods, notes

@@ -34592,7 +34592,7 @@ def beast_speed(mid: str | None, move: float | None = None, catalog: dict | None
     return number((catalog["monsters"].get(mid or "") or {}).get("speed")) * (number(move) or 1.0)
 
 
-def beast_alive(alive: "dict | None", skill: str | None) -> tuple[float, str]:
+def beast_alive(alive: "dict | None", skill: str | None, group: int | None = None) -> tuple[float, str]:
     """(BEAST6; fcc4c3b8's GAP, an OVERCOUNT) The share of the fight a tamed beast is alive: a Companion is a Reviving
     Minion (KeywordPopups Companion: "a type of [Reviving] [Minion]"; Reviving: "automatically revive after a short delay
     when killed"), so it lies dead between a death and its revival. minion_alive_model already reads it with the build's
@@ -34603,8 +34603,12 @@ def beast_alive(alive: "dict | None", skill: str | None) -> tuple[float, str]:
     others weren't: x this share (the same reading, no second death model). Its own lines on itself aren't (its hits
     already carry it). GAPs (labelled): the share is MECH-B's pooled one (deaths spread evenly over every Reviving minion;
     each Tamed Companion read with the first such group's defences: PoB names them all alike); an "On Death" ground its
-    death may also lay is not counted (UNVERIFIED, the lower reading). No reading: 1.0."""
-    share = (alive or {}).get(skill or "")
+    death may also lay is not counted (UNVERIFIED, the lower reading). No reading: 1.0.
+    (TRAIN 166 merge, AUDIT55 A55-2 (c), an OVERCOUNT otherwise: MECH-B's d9883d98 keys Build.minion_alive by copy,
+    (skill, group), and PoB names every Tamed Companion alike, so a name lookup found nothing and read every beast
+    alive all fight. Read through copy_get with the beast's own `group`: its own copy's share; with no group, the
+    plain name, else the first copy, as copy_get does.)"""
+    share = copy_get(alive, skill or "", group)
     if share is None:
         return 1.0, "alive all fight (nothing in the build or the boss kills it in this reading)"
     share = min(max(number(share), 0.0), 1.0)
