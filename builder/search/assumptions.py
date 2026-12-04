@@ -725,6 +725,57 @@ def mote_steady_state(gain: float, hits: float, most: int) -> float:
     return sum(n * w for n, w in enumerate(weights)) / sum(weights)
 
 
+# (MECHC89; RESEARCH88 R88-6, the manager 4 Dec 00:17 / 02:26; SEARCH60's find: an OVERCOUNT of defences, and the
+# search's "add an unpressed Dex skill for defence" path) The Motes FILL over the fight: "Gains a random Mote every {0}
+# seconds" from the fight's start, so the steady state above overstates a fight that starts empty: from 0, a cap of M
+# Motes takes ~M x T s to fill, and a cap raised by another skill adds nothing until the bar gets there. Now each type's
+# chain (the same chain as mote_steady_state) is averaged over the fight (flasks.fight_length) from its start: 0 Motes
+# when the fight is entered from the hideout's Map Device (the headline: Motes persist between non-town / hideout areas
+# since 0.5.1, so a hideout entry starts empty, R88-6 MEDIUM); rows: the fight entered full from a map area, the steady
+# state (the old headline) and PoB's always-capped count. The gain at the skill's REAL level: a tree-granted skill levels
+# with the character (R40-7: level 20 at character level 90; models.apparition_level's table is its levelRequirement
+# list too), 2000 ms - 25 a level (PoB act other.lua VirtuousBarrierPlayer: 1525 ms at 20); PoB's ModCache grants it at
+# level 1 (2.0 s: an UNDERCOUNT of the gain). Unique-item-granted skills that require an attribute raise its cap too
+# (R88-6, MEDIUM-LOW: they carry attribute requirements the game enforces; PoB leaves them out: a row "not counted (PoB)").
+VIRTUOUS_LEVEL_MS = (2000.0, 25.0)  # (level 1's interval, less a level)
+VIRTUOUS_LEVEL_LINE = re.compile(r"^\+(\d+) to Level of all Skills$", re.I)  # (R88-9: the untyped line only)
+
+
+def mote_fight_average(gain: float, hits: float, most: int, seconds: float, start: int = 0) -> float:
+    """The Motes held on average over a fight of `seconds` from `start` Motes: mote_steady_state's chain (gain `gain` a
+    second below `most`, one lost per hit at `hits` a second while any is held) followed in time."""
+    if most <= 0:
+        return 0.0
+    if seconds <= 0:
+        return mote_steady_state(gain, hits, most)
+    rate = max(gain, 0.0) + max(hits, 0.0)
+    if rate <= 0:
+        return float(min(max(start, 0), most))
+    dt = min(0.05, 0.25 / rate)
+    steps = max(1, int(math.ceil(seconds / dt)))
+    dt = seconds / steps
+    p = [0.0] * (most + 1)
+    p[min(max(start, 0), most)] = 1.0
+    total = 0.0
+    for _ in range(steps):
+        mean = sum(n * x for n, x in enumerate(p))
+        q = p[:]
+        for n, x in enumerate(p):
+            if x <= 0:
+                continue
+            if n < most and gain > 0:
+                moved = x * gain * dt
+                q[n] -= moved
+                q[n + 1] += moved
+            if n > 0 and hits > 0:
+                moved = x * hits * dt
+                q[n] -= moved
+                q[n - 1] += moved
+        p = q
+        total += (mean + sum(n * x for n, x in enumerate(p))) / 2 * dt
+    return total / seconds
+
+
 CHARGED_STAFF = "Charged Staff"
 CHARGED_STAFF_MIN = "charged_staff_attack_minimum_added_lightning_damage_per_stack"
 CHARGED_STAFF_MAX = "charged_staff_attack_maximum_added_lightning_damage_per_stack"
@@ -14949,19 +15000,34 @@ class Assumptions:
             return [], []
         level = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[VIRTUOUS_BARRIER])[
             "skills"] if s.get("name") == VIRTUOUS_BARRIER and s.get("levelStats")), {})
-        every = (number(level.get(VIRTUOUS_GAIN_STAT)) or 1000.0) / 1000
+        pob_every = (number(level.get(VIRTUOUS_GAIN_STAT)) or 1000.0) / 1000
+        # (MECHC89: R88-6 / R40-7, VIRTUOUS_LEVEL_MS' note) the gain at the level the character grants it
+        char_level = int(getattr(build.ctx, "level", 0) or 0)
+        grant = models.apparition_level(char_level) if char_level > 0 else 1
+        # (MECHC90: RESEARCH88 R88-9, MEDIUM-HIGH) "+N to Level of all Skills" (all_skill_gem_level_+) reaches it (a
+        # skill-gem row whose table runs to 40: GrantedEffectStatSetsPerLevel set 65, 2000 ms - 25 a level to 1,025 at 40);
+        # the attribute-limited lines (Implanted Gems) don't (it requires no attribute) and no typed line fits its tags
+        # (buff, persistent). The level: the character's + those lines, at most 40; the character-level-only gain a row.
+        bonus = sum(int(m.group(1)) for entry in (build.call("sourceLines")["lines"] if char_level > 0 else [])
+                    if (m := VIRTUOUS_LEVEL_LINE.match(str(entry.get("text", "")).strip())))
+        own_level = min(40, grant + bonus)
+        every = (VIRTUOUS_LEVEL_MS[0] - VIRTUOUS_LEVEL_MS[1] * (own_level - 1)) / 1000 if char_level > 0 else pob_every
+        grant_every = (VIRTUOUS_LEVEL_MS[0] - VIRTUOUS_LEVEL_MS[1] * (grant - 1)) / 1000
         gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
         counts = {"Str": 3, "Dex": 3, "Int": 3}  # (PoB's count, CalcSetup 1839-2284)
+        pob_counts = dict(counts)
         for g in build.groups():
             if g.get("enabled") is False:
                 continue
             for n in g.get("gems") or []:
                 info = gems.get(n.get("name")) or {}
-                if not n.get("enabled", True) or info.get("support") or n.get("fromTree") or n.get("fromItem"):
+                if not n.get("enabled", True) or info.get("support") or n.get("fromTree"):
                     continue
                 attrs = [x for x in ("Str", "Dex", "Int") if number(info.get(f"req{x}")) > 0]
                 for x in attrs:
                     counts[x] += 2 if len(attrs) == 1 else 1
+                    if not (n.get("fromItem") or g.get("fromItem")):
+                        pob_counts[x] += 2 if len(attrs) == 1 else 1
         most = sum(counts.values())
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         read = {**build.call("stats", fields=["EvadeChance", "EffectiveBlockChance", "enemySkillTime"]),
@@ -14973,26 +15039,43 @@ class Assumptions:
         # every 3T s, its losses its count's share of the hits). Row: drawn only among types below their maximum (the
         # pooled chain on 0..M, each type at the same share).
         types = [x for x in counts if counts[x] > 0]
-        own = {x: mote_steady_state(1 / every / len(types), hits * counts[x] / most, counts[x]) for x in types}
+        steady = {x: mote_steady_state(1 / every / len(types), hits * counts[x] / most, counts[x]) for x in types}
+        # (MECHC89: VIRTUOUS_LEVEL_MS' note) the headline: the fight's average from an empty bar (a hideout entry)
+        fight, fight_how = flasks_mod.fight_length(build, boss)
+        own = {x: mote_fight_average(1 / every / len(types), hits * counts[x] / most, counts[x], fight) for x in types}
+        full = sum(mote_fight_average(1 / every / len(types), hits * counts[x] / most, counts[x], fight, counts[x])
+                   for x in types)
         held = sum(own.values())
         pooled = mote_steady_state(1 / every, hits, most)
         held_blocked = sum(mote_steady_state(1 / every / len(types), blocked * counts[x] / most, counts[x])
                            for x in types)
         f = held / most if most else 1.0
-        mods = [models.raw_mod(f"Multiplier:{VIRTUOUS_MULTIPLIERS[x]}", "BASE", -(counts[x] - own[x]), tag=VIRTUOUS_TAG)
-                for x in types if own[x] < counts[x] - 1e-9]
+        mods = [models.raw_mod(f"Multiplier:{VIRTUOUS_MULTIPLIERS[x]}", "BASE", own[x] - pob_counts[x], tag=VIRTUOUS_TAG)
+                for x in types if abs(own[x] - pob_counts[x]) > 1e-9]
+        pob_most = sum(pob_counts.values())
         note = {
             "label": "Virtuous Barrier: its Motes under the boss's hits*",
-            "value": f"{held:.1f} of {most} Motes held on average ({f:.0%}; PoB: all {most})",
-            "basis": (f"a Mote every {every:.2f} s against {hits:.2f} landed hits a second ({how}), one lost a hit. Each "
+            "value": f"{held:.1f} of {most} Motes held on average ({f:.0%}; PoB: all {pob_most})",
+            "basis": (f"a Mote every {every:.3f} s (level {own_level}: {grant} from character level {char_level}, R40-7"
+                      + (f", +{bonus} from your '+N to Level of all Skills' lines (R88-9 MEDIUM-HIGH; at character "
+                         f"level only: a Mote every {grant_every:.3f} s, a row)" if bonus else "")
+                      + f"; PoB's level 1: {pob_every:.2f} s) against {hits:.2f} landed hits a second ({how}), one lost a "
+                      f"hit, over the "
+                      f"{fight:,.1f} s fight ({fight_how}) from an EMPTY bar (entered from the hideout: Motes persist "
+                      "only between non-town / hideout areas, 0.5.1; R88-6 MEDIUM). Each "
                       "type drawn alike, a draw on a full type wasted (RESEARCH44 R44-8: the draw UNVERIFIED, the "
                       "lower-defence reading): "
                       + ", ".join(f"{x} {own[x]:.1f} of {counts[x]}" for x in types)
-                      + f". Rows: drawn only among types below their maximum: {pooled:.1f}; blocked hits costing a Mote "
-                      f"too (R42-4, LOW): {held_blocked:.1f}; the fight starts full (Motes persist between areas): more "
-                      "early on"),
-            "confidence": "MEDIUM-LOW (the text HIGH; the draw UNVERIFIED; the boss's hits MEDIUM-LOW)",
-            "play": f"Virtuous Barrier: each hit you take costs a Mote; about {held:.1f} of {most} held against this boss"}
+                      + f". Rows: the fight entered full from a map area: {full:.1f}; the steady state (no start): "
+                      f"{sum(steady.values()):.1f}; PoB (always at its cap, item-granted skills not counted): {pob_most}"
+                      + (f"; unique-item-granted skills counted in the cap here (R88-6 MEDIUM-LOW), {most} vs PoB's "
+                         f"{pob_most}" if most != pob_most else "")
+                      + f"; drawn only among types below their maximum: {pooled:.1f}; blocked hits costing a Mote "
+                      f"too (R42-4, LOW; the steady state): {held_blocked:.1f}"),
+            "confidence": "MEDIUM-LOW (the text HIGH; the draw UNVERIFIED; the boss's hits MEDIUM-LOW; the empty start "
+                          "MEDIUM)",
+            "play": (f"Virtuous Barrier: each hit you take costs a Mote; enter the boss from a map area, not the hideout, "
+                     f"to bring a full bar (without it: {held:.1f} of {most} held on average; with it: {full:.1f})")}
         return mods, [note]
 
     def charged_staff(self, skills: list[dict], main) -> tuple[list[dict], list[dict]]:
