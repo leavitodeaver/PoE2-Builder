@@ -13604,9 +13604,10 @@ class Assumptions:
         model rates (pressed in Full DPS): its useRates speed x its press share. Any other group (GEM21; MECHB38's lead,
         the manager 05:40: before, PoB's full rate, an OVERCOUNT for a skill with no cooldown, as if spammed beside the
         main skill): conditions.skill_use_rate, as other_shocks: on its cooldown, else once per its duration, else the
-        search's chosen press rate, else 0 (no source, labelled). A Detonator needing a weapon in neither hand (bridge
-        activeSkills wrongWeapon: a swap-set grenade beside a bow) is used from the weapon swap: the swap's time isn't
-        taken off the main skill (a small OVERCOUNT, labelled; the press model's)."""
+        search's chosen press rate, else 0 (no source, labelled). A Detonator used from the other weapon set (bridge
+        activeSkills swapSet, MECHB98: a swap-set grenade beside a bow; before, wrongWeapon read the main set's hands
+        alone) is used from the weapon swap: the swap's time isn't taken off the main skill (a small OVERCOUNT, labelled;
+        the press model's)."""
         build = self.build
         gems = build.ctx.gems
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index
@@ -13617,7 +13618,7 @@ class Assumptions:
         press = getattr(build.objective, "press_scales", None) or {}
         choices = models.press_choices(build)
         swap = {s.get("name") for s in build.call("activeSkills")["skills"]
-                if s.get("wrongWeapon") and s.get("group") in indices}
+                if (s.get("swapSet") or s.get("wrongWeapon")) and s.get("group") in indices}
         rate, parts = 0.0, []
         main_use = 0.0  # (RAMP4, family 12: in the real fight a Detonator waits for the main skill's first use)
         if fight_ramp.COOLDOWN_ON and fight_ramp._USE_FIGHT.get() is not None:

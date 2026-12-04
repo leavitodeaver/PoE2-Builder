@@ -313,7 +313,9 @@ class Skill:
     cooldown: float | None = None
     cooldown_recovery: float = 1.0
     level_stats: dict[str, float] = field(default_factory=dict)  # only for skills asked for (Iron Ward)
-    wrong_weapon: bool = False  # needs a weapon type in neither hand (PoB disables only Attacks for that)
+    # needs a weapon type that NEITHER weapon set holds (PoB disables only Attacks for that); MECHB98: both sets read, a
+    # skill used from the weapon swap is not wrong_weapon (before: the main set's hands alone)
+    wrong_weapon: bool = False
     corpses: bool = False  # consumes or targets corpses (the game's skill types; corpse_model)
     level: int | None = None  # gem level of a meta skill that gains Energy (gem_energy)
     minion: dict | None = None  # a triggered skill summoning Temporary minions: their duration, casts, limit (minion_count)
@@ -342,6 +344,9 @@ class Skill:
     # (MECHB86) its granted effect's id (bridge activeSkills skillId): which of two skills sharing a name ("Lightning
     # Bolt": the gem's LightningBoltPlayer, Choir of the Storm's UniqueBreachLightningBoltPlayer) this one is
     skill_id: str | None = None
+    # (MECHB98, MECHC89's find) used from the OTHER weapon set: the game swaps to it on use (patch notes 0.4.0b, 0.5.5);
+    # bridge activeSkills swapSet (its group bound to the other set, or a weapon only that set holds)
+    swap_set: bool = False
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -354,7 +359,8 @@ class Skill:
                    number(raw.get("totalTimeAdded")), raw.get("statSet"), number(raw.get("totemLimit")),
                    raw.get("ailmentTotems"), number(raw.get("markDuration")), raw.get("overTimeCost"),
                    number(raw.get("totemLimitOwn")), bool(raw.get("byTotem")), bool(raw.get("projectileAttack")),
-                   number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"))
+                   number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"),
+                   bool(raw.get("swapSet")))
 
 
 # (MECH93, an OVERCOUNT before; the manager 07:25, MECHC45's list) AT_MAIN_SHARE: the main skill's share of the fight

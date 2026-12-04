@@ -7632,8 +7632,46 @@ function bridge.activeSkills(args)
 	for index, group in ipairs(build.skillsTab.socketGroupList) do
 		groupIndex[group] = index
 	end
-	local weapon1 = env and env.player.weaponData1 and env.player.weaponData1.type
-	local weapon2 = env and env.player.weaponData2 and env.player.weaponData2.type
+	-- (MECHB98, MECHC89's find) the weapons each weapon set holds. The game binds a skill to weapon set I, II or both and
+	-- swaps to its set when it's used (patch notes 0.4.0b "using a skill ... from another weapon set would weapon swap",
+	-- 0.5.5 "Skills from an alternate Weapon Set ... without the corresponding Weapon swap" fixed; RESEARCH88 R88-3: the
+	-- game swaps by itself, instantly, and a "both" skill whose weapon only set 2 holds stays usable), so a skill whose
+	-- weapon only the other set holds is used from it, not unusable. PoB itself moves a group invalid in the main set to
+	-- the set it's valid in (CalcsTab 506, SkillsTab ReconcileSocketGroupWeaponSets; probe POE2T11408: ea626b4bac's
+	-- Ferocious Roar group and 02a57e1e34's Pounce group came out on set 2 alone) and works it out in that set's env, but
+	-- this check read env.player (the main set's hands), so it reads both sets' items and the skill's own actor here. An
+	-- empty main hand holds "None" (unarmed), as PoB's own.
+	local setWeapons = { }
+	do
+		local slots = build.itemsTab and build.itemsTab.slots or { }
+		local items = build.itemsTab and build.itemsTab.items or { }
+		for set, names in ipairs({ { "Weapon 1", "Weapon 2" }, { "Weapon 1 Swap", "Weapon 2 Swap" } }) do
+			local held = { }
+			for hand, name in ipairs(names) do
+				local slot = slots[name]
+				local item = slot and slot.selItemId and slot.selItemId ~= 0 and items[slot.selItemId] or nil
+				if item and item.base and item.base.weapon then
+					held[#held + 1] = item.weaponData and item.weaponData[hand] or { type = item.base.type }
+				elseif hand == 1 then
+					held[#held + 1] = { type = "None" }
+				end
+			end
+			setWeapons[set] = held
+		end
+	end
+	-- whether any of `held` (weaponData tables) meets a skill's weaponTypes (PoB's getWeaponFlags: the type, or a weapon
+	-- that counts as all one-handed weapons for a one-handed list)
+	local function meetsWeapon(weaponTypes, held)
+		for _, data in ipairs(held) do
+			if data and data.type and (weaponTypes[data.type] or data.countsAsAll1H and (weaponTypes["Claw"]
+				or weaponTypes["Dagger"] or weaponTypes["One Hand Axe"] or weaponTypes["One Hand Mace"]
+				or weaponTypes["One Hand Sword"] or weaponTypes["Spear"])) then
+				return true
+			end
+		end
+		return false
+	end
+	local mainSet = env and env.weaponSet or 1
 	for _, activeSkill in ipairs(env and env.player.activeSkillList or { }) do
 		local effect = activeSkill.activeEffect.grantedEffect
 		local types = activeSkill.skillTypes
@@ -7749,9 +7787,19 @@ function bridge.activeSkills(args)
 			-- the effect): Charged Mark's triggered skill copies it (conditions.charged_mark's radius)
 			markLevel = types[SkillType.Mark] and activeSkill.activeEffect.level or nil,
 			group = activeSkill.socketGroup and groupIndex[activeSkill.socketGroup] or nil,
-			-- a weapon type it needs in neither hand (PoB disables only Attacks for that; Ferocious Roar needs a Talisman)
-			wrongWeapon = effect.weaponTypes and not (weapon1 and effect.weaponTypes[weapon1] or weapon2
-				and effect.weaponTypes[weapon2]) or nil,
+			-- a weapon type it needs that NEITHER weapon set holds (PoB disables only Attacks for that; Ferocious Roar needs a
+			-- Talisman). (MECHB98) Before, the main set's hands alone: a skill used from the weapon swap read as unusable
+			-- (MECHC89: ea626b4bac's roar with its Talisman on set 2)
+			wrongWeapon = effect.weaponTypes and not (meetsWeapon(effect.weaponTypes, setWeapons[1])
+				or meetsWeapon(effect.weaponTypes, setWeapons[2])
+				or meetsWeapon(effect.weaponTypes, { activeSkill.actor and activeSkill.actor.weaponData1,
+					activeSkill.actor and activeSkill.actor.weaponData2 })) or nil,
+			-- (MECHB98) it's used from the OTHER weapon set (the game swaps to it on use): its group is bound to the set the
+			-- main skill isn't on, or the weapon it needs only the other set holds
+			swapSet = (activeSkill.socketGroup and activeSkill.socketGroup.usingSkillSet
+				and activeSkill.socketGroup.usingSkillSet ~= mainSet
+				or effect.weaponTypes and not meetsWeapon(effect.weaponTypes, setWeapons[mainSet] or { })
+				and meetsWeapon(effect.weaponTypes, setWeapons[mainSet == 1 and 2 or 1] or { })) and true or nil,
 		}
 		-- (MECHB13, models.ward_plan) it costs Runic Ward: a Ward cost at its level, or a modifier that adds one (PoB's
 		-- WardCostBase / WardCost / WardCostNoMult / WardCostAsPercentOf{Life,Mana}Cost, CalcOffence's costs); the cost
