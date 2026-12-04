@@ -400,7 +400,8 @@ CHAIN_LABEL = "auto: setup chain"
 # (CHAIN_GRID for each piece, plus its ranking's rate; Search._chain_press); the higher of that and the plain press round
 # is kept. =0: plain only
 CHAIN_JOINT = os.environ.get("POE2_SEARCH_CHAIN_JOINT", "1") != "0"
-CHAIN_GRID = (0.5, 1.0, 2.0)  # (SYNERGY4) the joint grid's rates a second for each piece (search effort, LOW)
+CHAIN_GRID = (0.25, 0.5, 1.0, 2.0)  # (SYNERGY4) the joint grid's rates a second for each piece (search effort, LOW; 0.25:
+# POE2T11173, Leap Slam's best alone beside a breaking main)
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own

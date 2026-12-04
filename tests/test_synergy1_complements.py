@@ -457,7 +457,7 @@ def test_a_pair_is_also_pressed_from_a_joint_start(monkeypatch):
     settled into 0 presses beside Leap Slam) The pair's rates come from the plain press round AND a joint grid read directly
     from the trial's start; the higher score is kept, with its rates."""
     monkeypatch.setattr(inner, "CHAIN_JOINT", True)
-    monkeypatch.setattr(inner, "CHAIN_GRID", (0.5, 1.0))
+    monkeypatch.setattr(inner, "CHAIN_GRID", (0.5, 1.0))  # (a smaller grid for the test)
     build = _step_build([])
     choices = {}
     monkeypatch.setattr(inner, "press_choices", lambda b: choices)
