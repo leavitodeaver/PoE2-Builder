@@ -7076,7 +7076,11 @@ class Assumptions:
             hand_mods = hand_mods + [models.raw_mod("DPS", "MORE", -100, main.name)]
             hand_notes = hand_notes + [mana_short_note(main.name, buff, short)]
         elif main is not None and group and main.name in models.METEOR_SKILLS:  # (GEM12: the meteors' rate and mix)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            # (MECHB98; the manager's TRAIN 166 note (3)) PoB's own set read with this model's line left out (GEM61's
+            # `without`), so nothing is divided back and a -100% pass leaves nothing to recover (TIME5's one-pass note)
+            clean_meteor = [models.METEOR_TAG] if models.CLEAN_SET_ROWS else []
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              without=clean_meteor)["sets"]
             buff, up, up_how = models.METEOR_BUFF.get(main.name), None, ""
             if buff is not None:  # (its uses a second from its Glory, as press_caps reads it for a side group)
                 uses, up_how = self.glory_caps().get(buff, (0.0, f"{buff}: its Glory wasn't read"))
@@ -7084,7 +7088,8 @@ class Assumptions:
                 up = uses * held
                 up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
             meteor_mods, meteor_notes = models.meteor_rate_model(  # (TIME5: its own line divided out, METEOR_TAG)
-                main, sets, up, up_how, forbidden, models.meteor_previous(self.mods, main.name))
+                main, sets, up, up_how, forbidden,
+                1.0 if clean_meteor else models.meteor_previous(self.mods, main.name))
             hand_mods, hand_notes = hand_mods + meteor_mods, hand_notes + meteor_notes
             hit_cut(build, meteor_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
         wc = next((s for s in found if s.name == models.WALKING_CALAMITY and s.group is not None), None)
