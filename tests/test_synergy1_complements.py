@@ -601,6 +601,33 @@ def test_the_chosen_rate_is_read_from_the_trials_start(monkeypatch):
     assert calls == [("restore", {"pre": 1}), ("press", "Sunder", 0.5), "upkeep"]
 
 
+def test_the_rankings_rate_is_read_too_and_the_higher_kept(monkeypatch):
+    """(SYNERGY4, probe POE2T11167: the press round chose 0 presses for Armour Breaker where its ranking read +27% Full
+    DPS at 1/s) _press_from also presses the ranking's rate from the same start; kept only if it scores higher."""
+    monkeypatch.setattr(inner, "RANKED_REPLAY", True)
+    state = {"rate": 0.0}
+    monkeypatch.setattr(inner, "press_choices", lambda b: {"Armour Breaker": state["rate"]})
+    build = SimpleNamespace(objective=SimpleNamespace(), score=1.0)
+    build.snapshot = lambda: {"score": build.score, "rate": state["rate"]}
+
+    def restore(snap):
+        build.score = snap.get("score", 1.0)
+        state["rate"] = snap.get("rate", 0.0)
+    build.restore = restore
+    scores = {0.0: 1.0, 1.0: 1.25}
+
+    def press(name, rate):
+        state["rate"], build.score = rate, scores[rate]
+    fake = SimpleNamespace(build=build, _press=press, upkeep_round=lambda: None, ranked_rates={"Armour Breaker": 1.0})
+    inner.Search._press_from(fake, "Armour Breaker", {"score": 1.0, "rate": 0.0})
+    assert state["rate"] == 1.0 and build.score == 1.25
+    assert fake.ranked_replays["Armour Breaker"]["press_round"] == 0.0
+    scores[1.0] = 0.9  # (the ranking's rate reads lower from this start: the press round's pick stays)
+    state["rate"] = 0.0  # (the press round chose 0 again)
+    inner.Search._press_from(fake, "Armour Breaker", {"score": 1.0, "rate": 0.0})
+    assert state["rate"] == 0.0 and build.score == 1.0
+
+
 def test_a_candidate_the_build_cannot_use_gives_its_slot_to_the_next(monkeypatch):
     """(SYNERGY2, probes POE2T11132 / 11138: Staff attacks beside a staff-less Ice Nova took four of six slots) A candidate
     PoB gives no use speed is skipped before any settle, and the next one is read in its slot."""

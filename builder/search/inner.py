@@ -327,6 +327,10 @@ COMPLEMENT_SUPPORT_ROUNDS = 3
 # the kept build never has. 8 of 9 kept trials read the same both ways (SYNERGY2's / SYNERGY3's jsonl). One more settle
 # and press per changed trial. POE2_SEARCH_COMPLEMENT_REREAD=0 is the before arm
 COMPLEMENT_REREAD = os.environ.get("POE2_SEARCH_COMPLEMENT_REREAD", "1") != "0"
+# (SYNERGY4, probe POE2T11167) a complement / payoff trial also reads the RANKING's best rate from the trial's start
+# (Search._press_from) and keeps the higher: the press round can settle into a low answer (Armour Breaker: 0 presses where
+# the ranking read +27% Full DPS at 1/s). =0: the press round's pick only
+RANKED_REPLAY = os.environ.get("POE2_SEARCH_RANKED_REPLAY", "1") != "0"
 # (SYNERGY2, PHASE 2; THE USER, 2 Dec ~20:10: "the "main" skill [needn't] be the highest damage source. say 'armour breaker'
 # is chosen as the primary skill ... a side skill can be used to consume fully broken armour and do a ton more damage")
 # The side presses step's THIRD ranking: a PAYOFF beside a SETUP main: candidates whose own gem reads or consumes a state the
@@ -2572,6 +2576,21 @@ class Search:
         build.restore(pre)
         self._press(name, rate)
         self.upkeep_round()  # (as press_round ends: the kept-up side skills' casts after the chosen rate)
+        # (SYNERGY4, RANKED_REPLAY; probe POE2T11167: beside a Boneshatter main the ranking read Armour Breaker at 1/s as
+        # Full DPS 326,486 -> 414,057, score +0.25, while the press round, walking its rates up from 0, chose 0 presses:
+        # the low answer of a path-dependent settle) The ranking's best rate is read from `pre` too; the higher kept.
+        ranked = (getattr(self, "ranked_rates", None) or {}).get(name)
+        if not RANKED_REPLAY or ranked is None or abs(ranked - rate) < 1e-9:
+            return
+        chosen, kept = build.score, build.snapshot()
+        build.restore(pre)
+        self._press(name, ranked)
+        self.upkeep_round()
+        self.ranked_replays = {**(getattr(self, "ranked_replays", None) or {}),
+                               name: {"press_round": rate, "score": chosen, "ranked": ranked, "ranked_score": build.score}}
+        if build.score > chosen + EPSILON:
+            return
+        build.restore(kept)
 
     def _side_use(self, name: str, index: int | None) -> tuple[float, str]:
         """(SYNERGY1) (uses a second, how) of a side group as the models count it (models.press_use_rate: its cooldown,
@@ -2692,8 +2711,8 @@ class Search:
         build.restore(pre)
         self.press_rows = {**self.press_rows, **{n: {**self.press_rows.get(n, {}), "row": found[n]} for n in seeded}}
         choices = press_choices(build)
-        for n in seeded:
-            choices[n] = CHAIN_SEED_RATE
+        for n in seeded:  # (the ranking's best rate where it read one: Leap Slam's 1/s; else CHAIN_SEED_RATE)
+            choices[n] = (getattr(self, "ranked_rates", None) or {}).get(n, CHAIN_SEED_RATE)
         setattr(build.objective, PRESS_CHOICES, choices)
         self.settle()
         build.score = build.objective.score(build.stats)
@@ -2987,6 +3006,12 @@ class Search:
                     :PAYOFF_TRIALS]:
                 ranked.append(name)
                 labels[name] = PAYOFF_LABEL
+        # (SYNERGY4, RANKED_REPLAY) each ranked candidate's best rate in its ranking, for _press_from and the chain's seeds
+        self.ranked_rates = {r["name"]: r["ranked_rate"]
+                             for rows_ in ((getattr(self, "complement_rows", None) or []) if COMPLEMENTS else [],
+                                           (getattr(self, "payoff_rows", None) or []) if SETUP_PAYOFF else [])
+                             for r in rows_ if r.get("ranked_rate") is not None and r.get("ranked_score") is not None}
+        self.ranked_replays = {}
         swap_hands: dict[str, tuple] = {}  # (SYNERGY3: candidates trialled from weapon set 2, their set-2 hands)
         for name, label, states, hands in self.swap_pool:
             if len(swap_hands) >= SWAP_TRIALS:
