@@ -1,0 +1,19 @@
+# MECH-B's model entries (MECHB98): ban ids the code checks that had no ledger entry.
+
+- id: model-mechb96-grim-pillars-side
+  title: "A side Grim Pillars counted in Full DPS takes the main's eruption reading, each copy with its own spears, radii and place (models.side_grim_pillars_model; MECHB96)"
+  kind: model
+  model: side_grim_pillars_model
+  skill: ["Grim Pillars"]
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    MECHB96 (c156c784, TRAIN 166; RESEARCH84 R84-4): a Grim Pillars copy outside the main group that PoB counts in Full
+    DPS (cast by a meta gem or by hand) was scored at PoB's one Pillars hit a cast; every spear of a cast that stands
+    within its 1.2 m eruption of the boss hits it (an UNDERCOUNT), and a copy that stands off the boss reaches it less
+    (an OVERCOUNT where it stood off). models.py ~39060-39120 (GRIM_PILLARS_SIDE_ENTRY): each copy's own spears
+    (grim_pillars_number_of_pillars_to_create), field / eruption radii (its Pillars set's AreaOfEffectRadius /
+    Secondary) and place (round you, or at the boss for a totem / trap / mine / minion / Astral Projection copy). A copy
+    scored on its Explosion set keeps PoB's one Explosion a cast (a labelled GAP). Banning it keeps PoB's one hit a cast
+    for side copies; the main's reading is model-mechb89-grim-pillars-spears.
+  sources: ["builder/search/models.py (GRIM_PILLARS_SIDE_ENTRY, side_grim_pillars_model, pillar_eruption_reading)"]
+  status: proposed
