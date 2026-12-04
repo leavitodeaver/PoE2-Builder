@@ -102,3 +102,12 @@ def test_snap_second_is_the_chance_of_another_ailment_given_one(monkeypatch):
     assert chance == pytest.approx(0.25 / 0.75)  # (both of two at 50%: 0.25 of the 0.75 with at least one)
     monkeypatch.setattr(assumptions, "shock_share", lambda stats: 0.0)
     assert assumptions.snap_second({})[0] == 0.0  # (one ailment only: the Echo finds nothing)
+
+
+def test_the_swap_note_names_the_swap_set_skills_and_r88_3s_row():
+    main = Skill("Supercharged Slam", group=1, attack=True)
+    roar = Skill(models.FEROCIOUS_ROAR, group=4, swap_set=True)
+    gone = Skill("Pounce", group=5, swap_set=True, wrong_weapon=True)
+    notes = models.swap_set_notes([main, roar, gone], main)
+    assert notes and notes[0]["value"] == models.FEROCIOUS_ROAR and "LOST on the swap back" in notes[0]["basis"]
+    assert models.swap_set_notes([main], main) == []

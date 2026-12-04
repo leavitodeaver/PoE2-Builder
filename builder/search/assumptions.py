@@ -6448,6 +6448,7 @@ class Assumptions:
                 hand_notes = hand_notes + [rune_row]
         roar_mods, roar_notes = models.roar_model(found, {**stats, "_texts": [e["text"] for e in source_lines]}, main)
         hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
+        hand_notes = hand_notes + models.swap_set_notes(found, main)  # (MECHB99: R88-3's swap rows)
         rod_mods, rod_notes = models.rod_model(found, stats, main)
         hand_mods, hand_notes = hand_mods + rod_mods, hand_notes + rod_notes
         texts = [e["text"] for e in source_lines]

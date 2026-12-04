@@ -2635,6 +2635,29 @@ def roar(skills: list[Skill]) -> tuple[Skill | None, bool]:
     return skill, any(s.group == skill.group and s.name != FEROCIOUS_ROAR for s in skills if skill.group is not None)
 
 
+# Skills used from the weapon swap (MECHB99; RESEARCH88 R88-3, the manager's 4 Dec brief): a skill whose weapon only the
+# other set holds is used FROM that set (the game swaps on use: patch notes 0.4.0b, 0.5.5; the bridge's swapSet). R88-3's
+# reading, the headline: no swap time (0.3.0); enemy debuffs, Rage, charges and the skill's own buffs carry over to the
+# swap back (MEDIUM: 0.3.0 Marks, 0.4.0b / 0.4.0c buff-on-swap bugs fixed as bugs); a buff working only with a weapon type
+# or form stays but idles until that weapon / form is used again (MEDIUM); Persistent skills enabled only in the set left
+# are off during the use (HIGH; not counted here, a GAP named). ROW (not the headline): players report weapon-tied buffs
+# LOST on the swap back (forum 3891790, 3595056; no GGG reply: LOW-MEDIUM): then such a skill's buff lines would count
+# only during its own use. Not sized: a note naming the skills, so the reader sees which numbers lean on "kept".
+def swap_set_notes(skills: list[Skill], main: Skill | None) -> list[dict]:
+    """A note naming the build's skills used from the weapon swap (above), with R88-3's rows; [] with none."""
+    names = sorted({s.name for s in skills if s.swap_set and not s.wrong_weapon and (main is None or s is not main)})
+    if not names:
+        return []
+    return [{"label": "Skills used from the weapon swap*", "value": ", ".join(names), "confidence": "MEDIUM",
+             "basis": ("each is used from the weapon set that holds its weapon (the game swaps on use: patch notes "
+                       "0.4.0b, 0.5.5; RESEARCH88 R88-3): no swap time (0.3.0); the debuffs, Rage, charges and buffs it "
+                       "gives carry over to the swap back (MEDIUM); a buff that works only with its weapon or form idles "
+                       "until that is used again; Persistent skills enabled only in the other set are off during its use "
+                       "(not counted: a gap). Row (player reports, LOW-MEDIUM, not the headline): weapon-tied buffs LOST "
+                       "on the swap back, so they would count only during the swap skill's own use (not sized)"),
+             "play": f"Use {', '.join(names)} from your second weapon set; the game swaps for you on use."}]
+
+
 def roar_period(skill: Skill) -> float:
     return max((skill.cooldown or ROAR_COOLDOWN) / (skill.cooldown_recovery or 1.0), skill.cast_time)
 
