@@ -5270,6 +5270,9 @@ class Assumptions:
         build.energy_fed = bool(feeders)  # (MECHB64: warcry_presses takes a fed main's Warcry time off its feeders)
         # (the Warcries' share warcry_presses set last round: the feeders' time starts there, energy_feed)
         stats["_warcry_busy"] = number(getattr(build, "warcry_feed_busy", 0.0)) if feeders else 0.0
+        # (MECHB100, RAMP10's note: the player's other presses' time comes off the feeders too, models.FEED_OTHER_BUSY)
+        stats["_other_busy"], stats["_other_busy_how"] = self.feed_other_busy(feeders, main)
+        build.feed_other_busy = stats["_other_busy"]
         if any(s.energy and s.name == "Cast on Block" for s in found):  # (MECHB85: blocks with the shield raised)
             raised_presses = getattr(build, models.ITEM_PRESSES, None) or {}  # (the press model's, a round behind)
             stats["_raised_share"] = (
@@ -8555,6 +8558,7 @@ class Assumptions:
             rates = [r for r in rates if r["index"] not in curses]
         if not pressed:
             build.objective.press_scales, ledger = self.main_time_only(main, rates)
+            self.keep_time_shares(ledger)  # (MECHB100: the ledger's shares for feed_other_busy, a round behind)
             return ledger + self.consume_ignite(groups, rates) + self.cull_window()
         paced = {g["index"]: models.CADENCE_PACE for g in groups["groups"] if g["index"] in pressed
                  and any(x["enabled"] and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}
@@ -8596,7 +8600,58 @@ class Assumptions:
             build.orb_presses = {models.ORB_OF_STORMS: (sum(orbs.values()), (
                 "MECH-B's side-Orb cycle, models.orbs_per_second: each Orb ends at its maximum hits, fed by the Spells "
                 "cast near it, or its duration, and is recast at once"))}
+        self.keep_time_shares(notes)  # (MECHB100: the ledger's shares for feed_other_busy, a round behind)
         return notes + self.consume_ignite(groups, rates) + self.cull_window()
+
+    def keep_time_shares(self, notes: list[dict]) -> None:
+        """(MECHB100) Keep the player-time ledger's shares (its note's "shares": lines, objective, main, deducted, charged,
+        presses) on the build for feed_other_busy, a round behind; None when this round's ledger wrote no note."""
+        self.build.player_time_shares = next((n.get("shares") for n in notes or []
+                                              if n.get("label") == "The player's time, shared out*" and n.get("shares")),
+                                             None)
+
+    def feed_other_busy(self, feeders: dict[int, list[dict]], main) -> tuple[float, str]:
+        """(MECHB100, models.FEED_OTHER_BUSY's note) (the share of the fight the player's other presses take from a
+        meta-triggered main's feeders, words): the ledger's shares (keep_time_shares, a round behind) where it gave the
+        main its whole rate back (press_scales' MAIN_SHARE 1): the main's own time lines, the objective's busy (chosen
+        presses outside the ledger, Glory presses, kept-up skills), the pressed side groups and the press models' own
+        markers; each feeder's own time taken back out (energy_feed counts it: a chosen press rate's in press_busy, a
+        kept-up feeder's in upkeep_busy, a pressed feeder group in the ledger's presses). The Warcries stay
+        warcry_presses' (warcry_feed_busy: a fed main's Warcries aren't in the ledger). (0, "") with no feeders, the
+        switch off, or no whole rate given back."""
+        build = self.build
+        objective = getattr(build, "objective", None)
+        shares = getattr(build, "player_time_shares", None)
+        if not models.FEED_OTHER_BUSY or not feeders or main is None or objective is None or not shares:
+            return 0.0, ""
+        if number((getattr(objective, "press_scales", None) or {}).get(models.MAIN_SHARE)) != 1.0:
+            return 0.0, ""  # (the ledger didn't give the main its whole rate back: Objective.dps cuts it by the busy)
+        fed = {f["name"]: f for fs in feeders.values() for f in fs}
+        fed_groups = {f["row"].get("index") for f in fed.values() if f.get("row")}
+        own = lambda name, uses: uses * models.feed_use_time(fed[name])  # (its press_action, MECHB100)
+        choices = models.press_choices(build)
+        pieces: list[tuple[str, float]] = []
+        presses = dict(shares.get("presses") or {})
+        side = {k: v for k, v in presses.items()
+                if not any(k.endswith(f"(group {g})") for g in fed_groups)}
+        press_busy = number(getattr(objective, "press_busy", 0.0))
+        press_busy -= sum(own(n, f["uses"]) for n, f in fed.items() if n in choices and f["uses"] > 0
+                          and not any(k.startswith(f"{n} (group ") for k in presses))
+        upkeep = number(getattr(objective, "upkeep_busy", 0.0))
+        upkeep -= sum(own(n, number(u)) for n, u in (getattr(objective, "upkeep_rates", None) or {}).items() if n in fed)
+        for what, share in (("your own time lines on the main", number(shares.get("lines"))),
+                            ("chosen presses", press_busy),
+                            ("Glory skills", number(getattr(objective, "glory_busy", 0.0))),
+                            ("kept-up skills", upkeep),
+                            *((k, number(v)) for k, v in side.items()),
+                            *((k, number(v)) for k, v in (shares.get("deducted") or {}).items()),
+                            *((k, number(v)) for k, v in (shares.get("charged") or {}).items())):
+            if share > 1e-9:
+                pieces.append((what, share))
+        total = min(sum(s for _, s in pieces), 1.0)
+        how = ("; ".join(f"{what} {share:.1%}" for what, share in pieces)
+               + "; the player-time ledger's shares, each feeder's own time counted once; MEDIUM") if pieces else ""
+        return total, how
 
     def main_free(self, index: int | None, name: str | None) -> str | None:
         """(TIME2; the manager, 2 Dec 08:07: "by whether each main's damage needs the player's CASTS, read from the

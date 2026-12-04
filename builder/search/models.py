@@ -4714,6 +4714,33 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                     f"it: x{worst:.2f}.") if start > 0 and ratio > 0 and steady < worst else "")}
 
 
+# (MECHB100; RAMP10's note, the manager 4 Dec 07:24: a possible OVERCOUNT) A meta-triggered main (Cast on Critical /
+# Elemental Ailment) is "free" in the player-time ledger (Assumptions.main_free: triggered by data): it keeps its whole
+# rate and gets the objective's busy added back (player_time_ledger's free_main branch), so the time the player spends on
+# other presses (the search's chosen presses, Glory skills, kept-up skills, the pressed side groups, the press models'
+# own markers, the main's own time lines) never reached it. But its uses come from the feeders' hits, and the feeders
+# are the player's own casts: that time is theirs. energy_feed took only the Warcries' share (MECHB64). Now the rest of
+# the ledger's shares (Assumptions.feed_other_busy, a round behind, as the Warcries') come off the feeders' time too, each
+# feeder's own time counted once. Only where the ledger gave the main its whole rate back (its MAIN_SHARE 1): where it
+# didn't, Objective.dps already takes main DPS x busy off the triggered main (cutting the feeders too would cut twice).
+# And the feeders held to a cooldown or a chosen rate were counted at that rate whatever time was left (5b81ee7c0b's
+# three chosen feeders asked 219% of the fight, POE2T11442): they now take the time left in turn, the one giving the most
+# Energy a second of time first (the ledger's rule: shared by what each pays a second), the at-will filler the rest.
+# A triggered skill's own speed lines don't reach it (PoB CalcOffence: a triggered skill's Speed IS its triggerRate), so
+# the main's time lines (37c4038d1c's Remnant presses 84.8%, POE2T11441) are the player's time and come off the feeders.
+# POE2_FEED_OTHER_BUSY=0: the old reading (the Warcries only, timed feeders at their full rate).
+FEED_OTHER_BUSY = os.environ.get("POE2_FEED_OTHER_BUSY", "1") != "0"
+
+
+def feed_use_time(f: dict) -> float:
+    """(MECHB100) The player's seconds one use of a feeder takes: press_action of its useRates row (its castRate: a
+    cooldown-capped skill's PoB Speed is its cooldown rate, so 1 / speed counted the whole cooldown as one use's time:
+    37c4038d1c's Frost Bomb 2.31 s a use where its cast takes ~1.14 s, POE2T11445), else 1 / its speed."""
+    row = f.get("row") or {}
+    per = press_action(row) if row.get("speed") else 0.0
+    return per if per > 0 else (1.0 / f["speed"] if f.get("speed", 0) > 0 else 0.0)
+
+
 def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, float, str]:
     """(Energy a second, crits a second, how) the build's self-used skills give a `kind` meta gem (see the note above).
     `feeders`: [{name, uses (0: at will), speed, why, row, final}]."""
@@ -4760,12 +4787,27 @@ def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, flo
     gain = crits = 0.0
     busy = min(max(number(stats.get("_warcry_busy")), 0.0), 1.0)  # (MECHB64: the Warcries' time, warcry_presses)
     parts: list[str] = ([f"Warcries take {busy:.1%} of the time (Assumptions.warcry_presses)"] if busy > 0 else [])
-    for f in (x for x in feeders if x["uses"] > 0):
+    warcries = busy  # (MECHB100: for the old reading's row)
+    other = min(max(number(stats.get("_other_busy")), 0.0), 1.0)  # (MECHB100: FEED_OTHER_BUSY's note)
+    if other > 0:
+        busy += other
+        parts.append(f"your other presses take {other:.1%} of the time ({stats.get('_other_busy_how') or 'the ledger'})")
+    timed = [x for x in feeders if x["uses"] > 0]
+    if FEED_OTHER_BUSY:  # (MECHB100: the timed feeders held to the time left, the most Energy a second of time first)
+        timed.sort(key=lambda x: -(each(x)[0] / feed_use_time(x) if feed_use_time(x) > 0 else 0.0))
+    for f in timed:
         energy, crit = each(f)
-        gain, crits = gain + f["uses"] * energy, crits + f["uses"] * crit
-        busy += f["uses"] / f["speed"] if f["speed"] > 0 else 0.0
-        f["used"] = f["uses"]  # (MECHB64: the uses it's counted at, for mana_cap_row)
-        parts.append(f"{f['name']} {f['uses']:.2f} uses/s ({f['why']}) for {energy:.2f} Energy a use" + beside_how(f))
+        uses, held = f["uses"], ""
+        per = feed_use_time(f)
+        if FEED_OTHER_BUSY and per > 0 and busy + uses * per > 1.0 + 1e-9:
+            # (MECHB100, the ledger's rule: what the player's time can't hold isn't used; past the fight, the feeder that
+            # gives the most Energy a second of time first, as player_time_ledger shares by pay)
+            uses = max(0.0, 1.0 - busy) / per
+            held = f" (held to the time left: {uses:.2f} of {f['uses']:.2f} asked)"
+        gain, crits = gain + uses * energy, crits + uses * crit
+        busy += uses * per if FEED_OTHER_BUSY else (uses / f["speed"] if f["speed"] > 0 else 0.0)
+        f["used"] = uses  # (MECHB64: the uses it's counted at, for mana_cap_row)
+        parts.append(f"{f['name']} {uses:.2f} uses/s ({f['why']}){held} for {energy:.2f} Energy a use" + beside_how(f))
     filler = max((x for x in feeders if x["uses"] <= 0 and x["speed"] > 0),
                  key=lambda x: x["speed"] * each(x)[0], default=None)
     if filler is not None and each(filler)[0] > 0:
@@ -4775,6 +4817,14 @@ def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, flo
         gain, crits = gain + uses * energy, crits + uses * crit
         parts.append(f"{filler['name']} used at will in the time left, {uses:.2f} uses/s for {energy:.2f} Energy a use"
                      + beside_how(filler))
+    if FEED_OTHER_BUSY and parts:  # (MECHB100: the row, the old reading: timed feeders at their asked rates)
+        old = sum(f["uses"] * each(f)[0] for f in timed)
+        old_busy = warcries + sum(f["uses"] / f["speed"] for f in timed if f["speed"] > 0)
+        if filler is not None and each(filler)[0] > 0:
+            old += filler["speed"] * max(0.0, 1.0 - old_busy) * each(filler)[0]
+        if abs(old - gain) > 1e-9:
+            parts.append(f"row, the old reading (every timed feeder at its asked rate, only the Warcries' time taken "
+                         f"off): {old:.2f} Energy a second, here {gain:.2f}")
     how = ("fed by the skills you use (a Triggered Skill's own effects give no Energy, KeywordPopups Energy): "
            + "; ".join(parts) + f"; the boss's Power {power:g} (MEDIUM)") if parts else ""
     return gain, crits, how
