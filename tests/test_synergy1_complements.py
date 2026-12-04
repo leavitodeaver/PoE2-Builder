@@ -453,14 +453,18 @@ def test_a_pair_needs_two_free_skill_groups(monkeypatch):
 
 
 def test_a_pair_is_also_pressed_from_a_joint_start(monkeypatch):
-    """(SYNERGY4, POE2T11166: the press round rated the breaker while Leap Slam wasn't pressed: 0 presses) The pair's rates
-    come from the plain press round AND from a start with both pressed; the higher score is kept."""
+    """(SYNERGY4, POE2T11166 / 11171: the press round walked Armour Breaker's rates from the state its last trial left and
+    settled into 0 presses beside Leap Slam) The pair's rates come from the plain press round AND a joint grid read directly
+    from the trial's start; the higher score is kept, with its rates."""
     monkeypatch.setattr(inner, "CHAIN_JOINT", True)
+    monkeypatch.setattr(inner, "CHAIN_GRID", (0.5, 1.0))
     build = _step_build([])
     choices = {}
     monkeypatch.setattr(inner, "press_choices", lambda b: choices)
     monkeypatch.setattr(inner, "PRESS_CHOICES", "_choices")
-    build.objective = SimpleNamespace(score=lambda stats: build.score, dps=lambda stats: 0.0)
+    build.objective = SimpleNamespace(score=lambda stats: (3.0 if choices.get("Armour Breaker", 0) >= 1.0
+                                                           and choices.get("Leap Slam", 0) > 0 else 1.0),
+                                      dps=lambda stats: 0.0)
     build.snapshot = lambda: {"score": build.score, "choices": dict(choices)}
 
     def restore(snap):
@@ -468,26 +472,25 @@ def test_a_pair_is_also_pressed_from_a_joint_start(monkeypatch):
         choices.clear()
         choices.update(snap["choices"])
     build.restore = restore
-    rounds = []
 
-    def press_round(deadline, only=None):
-        rounds.append(dict(choices))
-        if choices.get("Armour Breaker", 0) > 0:  # (from the joint start: both stay pressed, the pair pays)
-            choices.update({"Armour Breaker": 1.0, "Leap Slam": 1.0})
-        else:
-            choices.pop("Leap Slam", None)
-        build.score = 3.0 if choices.get("Armour Breaker") and choices.get("Leap Slam") else 1.0
+    def press_round(deadline, only=None):  # (the walk: the breaker stays at 0)
+        choices.pop("Armour Breaker", None)
+        choices["Leap Slam"] = 1.0
+        build.score = 1.0
 
     def press_pair_from(names, pre):
-        kept = {n: choices.get(n, 0.0) for n in names}
+        kept = dict(choices)
         restore(pre)
-        choices.update({n: r for n, r in kept.items() if r > 0})
-        build.score = 3.0 if choices.get("Armour Breaker") and choices.get("Leap Slam") else 1.0
+        choices.update(kept)
+        build.score = 1.0
     fake = SimpleNamespace(build=build, settle=lambda: None, press_round=press_round, _press_pair_from=press_pair_from,
-                           press_candidates=lambda: {"Armour Breaker": {}, "Leap Slam": {}}, press_rows={})
+                           press_candidates=lambda: {"Armour Breaker": {}, "Leap Slam": {}}, press_rows={},
+                           upkeep_round=lambda: None, ranked_rates={"Leap Slam": 0.25})
     inner.Search._chain_press(fake, {"Armour Breaker", "Leap Slam"}, float("inf"))
-    assert rounds[0] == {} and rounds[1] == {"Armour Breaker": inner.CHAIN_SEED_RATE, "Leap Slam": inner.CHAIN_SEED_RATE}
-    assert build.score == 3.0 and fake.chain_press_how["kept"] == "joint" and fake.chain_press_how["plain"] == 1.0
+    how = fake.chain_press_how
+    assert how["plain"] == 1.0 and how["kept"] == "joint" and build.score == 3.0
+    assert how["rates"]["Armour Breaker"] == 1.0 and choices["Armour Breaker"] == 1.0
+    assert len(how["joint"]) == 2 * 3  # (the breaker's 0.5 / 1; Leap Slam's 0.25 (its ranking) / 0.5 / 1)
 
 
 def test_a_kept_chain_wins_the_step_over_the_best_single(monkeypatch):

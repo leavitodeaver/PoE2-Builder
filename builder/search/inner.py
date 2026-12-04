@@ -11,6 +11,7 @@ Worker tasks (called through EnginePool.run_tasks):
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 import os
 import random
@@ -392,10 +393,11 @@ CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
 CHAIN_LABEL = "auto: setup chain"
-# (SYNERGY4, probe POE2T11166) a pair's rates are also chosen from a JOINT start, both pressed at CHAIN_SEED_RATE, then
-# the press round twice (Search._chain_press); the higher of that and the plain press round is kept. =0: plain only
+# (SYNERGY4, probes POE2T11166 / 11171) a pair's rates are also read on a JOINT grid directly from the trial's start
+# (CHAIN_GRID for each piece, plus its ranking's rate; Search._chain_press); the higher of that and the plain press round
+# is kept. =0: plain only
 CHAIN_JOINT = os.environ.get("POE2_SEARCH_CHAIN_JOINT", "1") != "0"
-CHAIN_SEED_RATE = 0.5  # (a search start, LOW: the press round then moves each rate to its best)
+CHAIN_GRID = (0.5, 1.0, 2.0)  # (SYNERGY4) the joint grid's rates a second for each piece (search effort, LOW)
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2687,12 +2689,14 @@ class Search:
         return (one or {}).get("index"), (two or {}).get("index")
 
     def _chain_press(self, names: set[str], deadline: float) -> None:
-        """(SYNERGY4) Settle, then both rates by the press round from one start (_press_pair_from); and (CHAIN_JOINT) the
-        same from a JOINT start: every pressable one of `names` seeded at CHAIN_SEED_RATE, then the press round twice, its
-        rates re-pressed from the same start; the higher score kept. Why (probe POE2T11166, 2b75d with Boneshatter as
-        main): the press round picks one skill's rate at a time, so the breaker was rated while Leap Slam wasn't pressed
-        (breaking armour alone paid nothing: 0 presses) and the pair's joint gain (the Full Break feeding Leap Slam's stun)
-        was never read. self.chain_press_how says which start won and both scores."""
+        """(SYNERGY4) Settle, then both rates by the press round from one start (_press_pair_from); and (CHAIN_JOINT) a
+        JOINT grid read DIRECTLY from that start: every pair of rates in CHAIN_GRID for the pressable ones of `names`
+        (plus each one's ranking rate, where it read one), each set together from the start and settled (as the rankings
+        read a rate: no walk); the highest of those and the plain press round is kept. Why (probes POE2T11166 / 11171,
+        2b75d with Boneshatter as main): the press round picks one skill's rate at a time, walking its rates up from the
+        state the last trial left, and for Armour Breaker it settled into the low answer (0 presses, the boss never Fully
+        Broken) from every start it walked from, while the ranking's direct read at 1/s found +27% Full DPS.
+        self.chain_press_how says which won and its rates."""
         build = self.build
         self.settle()
         build.score = build.objective.score(build.stats)
@@ -2700,7 +2704,7 @@ class Search:
         self.press_round(deadline, only=names)
         self._press_pair_from(names, pre)
         plain = build.score
-        self.chain_press_how = {"plain": plain}
+        self.chain_press_how = {"plain": plain, "plain_rates": {n: press_choices(build).get(n, 0.0) for n in names}}
         if not CHAIN_JOINT or clock.now() > deadline:
             return
         found = self.press_candidates()
@@ -2708,24 +2712,42 @@ class Search:
         if not seeded:
             return
         kept = build.snapshot()
-        build.restore(pre)
+        ranked = getattr(self, "ranked_rates", None) or {}
+        grids = [sorted({*CHAIN_GRID, *([ranked[n]] if n in ranked else [])}) for n in seeded]
         self.press_rows = {**self.press_rows, **{n: {**self.press_rows.get(n, {}), "row": found[n]} for n in seeded}}
+        best: tuple[float, tuple] | None = None
+        reads = {}
+        for rates in itertools.product(*grids):
+            if clock.now() > deadline:
+                break
+            build.restore(pre)
+            choices = press_choices(build)
+            for n, rate in zip(seeded, rates):
+                choices[n] = rate
+            setattr(build.objective, PRESS_CHOICES, choices)
+            self.settle()
+            build.score = build.objective.score(build.stats)
+            reads[rates] = build.score
+            if best is None or build.score > best[0] + EPSILON:
+                best = (build.score, rates)
+        self.chain_press_how.update({"joint": {"/".join(f"{n} {r:g}" for n, r in zip(seeded, k)): v
+                                               for k, v in reads.items()}})
+        if best is None or best[0] <= plain + EPSILON:
+            self.chain_press_how["kept"] = "plain"
+            build.restore(kept)
+            return
+        build.restore(pre)
         choices = press_choices(build)
-        for n in seeded:  # (the ranking's best rate where it read one: Leap Slam's 1/s; else CHAIN_SEED_RATE)
-            choices[n] = (getattr(self, "ranked_rates", None) or {}).get(n, CHAIN_SEED_RATE)
+        for n, rate in zip(seeded, best[1]):
+            choices[n] = rate
         setattr(build.objective, PRESS_CHOICES, choices)
         self.settle()
         build.score = build.objective.score(build.stats)
-        self.press_round(deadline, only=names)
-        self.press_round(deadline, only=names)
-        self._press_pair_from(names, pre)
-        self.chain_press_how.update({"joint": build.score, "seeded": seeded,
-                                     "rates": {n: press_choices(build).get(n, 0.0) for n in names}})
-        if build.score > plain + EPSILON:
-            self.chain_press_how["kept"] = "joint"
-            return
-        self.chain_press_how["kept"] = "plain"
-        build.restore(kept)
+        self.upkeep_round()
+        self.chain_press_how.update({"kept": "joint", "rates": dict(zip(seeded, best[1])), "score": build.score})
+        if build.score <= plain + EPSILON:  # (the re-read must hold it)
+            self.chain_press_how["kept"] = "plain (the joint re-read fell back)"
+            build.restore(kept)
 
     def _chain_trial(self, pair: dict, deadline: float, snap: dict) -> tuple[dict, tuple | None]:
         """(SYNERGY4, SETUP_CHAIN) One two-step setup trialled for real from `snap`: both groups added (_chain_add), both
