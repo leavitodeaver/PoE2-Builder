@@ -576,6 +576,48 @@ def either_slot_options(slot: str, pools: list[list]) -> list:
     return out
 
 
+# (SEARCHB18; the manager 3 Dec 20:05, from JEWEL14 / AUDIT57) THE EXTRA PARTIAL GEAR PASS, POE2_SEARCH_EXTRA_GEAR_PASS (OFF
+# until gated): JEWEL13's POE2_SEARCH_JEWEL_SOCKET_UNIQUES (217cadca) made 2b75e about x5 stronger (median x5.16, OFF 299,407 /
+# 230,527 / 58,403 -> ON 1,189,974 / 652,846 / 1,688,576; AUDIT57 found those builds real), NOT through jewels (no ON build wore a
+# jewel-socketed unique) but because its trial first ran ONE partial gear round (Gear.gear_round(full=False): the shortlisted
+# options and built rares rescored in every slot) in each FULL jewel round and kept its gains: 138-148 score points per ON gate
+# against 6-7 OFF, mostly in the first full jewel round. Here that pass alone: in a pass whose jewel round is full (a sweep, or
+# the gear kicked), one partial gear round right after the jewels step, the hard-stop checkpoint off meanwhile as JEWEL13's
+# (a slot's swap taken back mid-round must not be what a hard stop keeps). Why it pays (reasoned, UNVERIFIED): the pass's gear
+# step runs FIRST, before the supports, the tree and the jewels move; a second rescore after them re-buys items for the build
+# they left (a tree that moved Life or resistances, a support that changed which stats pay). Differences from JEWEL13's ON:
+# it runs whether or not any jewel-socketed unique is a trial candidate (JEWEL13's ran only then), and after the whole jewel
+# round rather than inside it. Off: the step list is unchanged (no step added).
+SWITCH_EXTRA_GEAR_PASS = "POE2_SEARCH_EXTRA_GEAR_PASS"
+
+
+def extra_gear_pass_on() -> bool:
+    """POE2_SEARCH_EXTRA_GEAR_PASS (OFF by default; read at call time, so a gate arm sets it per run)."""
+    return os.environ.get(SWITCH_EXTRA_GEAR_PASS, "0").strip() == "1"
+
+
+def extra_gear_round(gear: "Gear", deadline: float) -> bool:
+    """One partial gear round with the hard-stop checkpoint off (JEWEL13's trial_gear_round)."""
+    if clock.now() > deadline:
+        return False
+    hook = getattr(gear, "checkpoint", None)
+    gear.checkpoint = None
+    try:
+        return gear.gear_round(deadline, full=False)
+    finally:
+        gear.checkpoint = hook
+
+
+def with_extra_gear_pass(steps: list[tuple], gear: "Gear", deadline: float, full: bool) -> list[tuple]:
+    """(Search.blocks' hook) The pass's steps with the extra partial gear round right after "jewels" when the switch is on
+    and the jewel round is full; else `steps` itself, unchanged."""
+    if not full or not extra_gear_pass_on():
+        return steps
+    names = [step[0] for step in steps]
+    at = names.index("jewels") + 1 if "jewels" in names else len(steps)
+    return [*steps[:at], ("extra gear pass", lambda d: extra_gear_round(gear, d), (deadline,)), *steps[at:]]
+
+
 def extra_sockets_enabled() -> bool:
     return os.environ.get(SWITCH_EXTRA_SOCKETS, "1") != "0"
 
