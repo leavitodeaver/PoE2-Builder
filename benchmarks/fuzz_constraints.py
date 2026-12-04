@@ -18,6 +18,13 @@ import sys
 import time
 from datetime import datetime
 
+from pathlib import Path
+
+# (SEARCH59; AUDIT56 A56-1 / A56-6 (a)) this copy's own builder first: run as `python benchmarks/<script>.py` from a frozen copy,
+# `import builder` otherwise comes from the folder the .venv's editable install names (its Python, bridge.lua, PoB,
+# results folder and recorded commit). Spawned workers inherit sys.path (multiprocessing's spawn).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from builder import ROOT
 from builder.data import GameData
 from builder.data.prices import PriceFeed

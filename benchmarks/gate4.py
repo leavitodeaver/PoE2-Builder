@@ -27,6 +27,13 @@ import subprocess
 import sys
 from datetime import datetime
 
+from pathlib import Path
+
+# (SEARCH59; AUDIT56 A56-1 / A56-6 (a)) this copy's own builder first: run as `python benchmarks/<script>.py` from a frozen copy,
+# `import builder` otherwise comes from the folder the .venv's editable install names (its Python, bridge.lua, PoB,
+# results folder and recorded commit). Spawned workers inherit sys.path (multiprocessing's spawn).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from builder import ROOT
 from builder.data.prices import PriceFeed
 from builder.pob import codes
@@ -369,6 +376,13 @@ def default_floors_note(short: list[str]) -> dict:
     return {"met": not missed, "missed": missed, "note": note}
 
 
+def code_root() -> str:
+    """(SEARCH59; AUDIT56 A56-6 (a)) The folder this run's builder package was imported from, for the log header. A gate
+    whose header names another folder than its own ran that folder's code (void for any verdict, LANE_RULES 3 Dec)."""
+    import builder
+    return str(Path(builder.__file__).resolve().parent)
+
+
 def commit() -> str | None:
     """The checkout's commit, so gate_median.py can group a set of runs."""
     try:
@@ -415,6 +429,7 @@ def main() -> None:
 
     prices = PriceFeed().table(args.league, refresh=False)
     print(f"priced on: {prices.league}" + "".join(f"; {w}" for w in prices.warnings))
+    print(f"builder from {code_root()}; commit {commit()}", flush=True)  # (SEARCH59; AUDIT56 A56-6 (a))
     files = sorted(p for p in REFERENCE_DIR.glob("*.txt") if not args.names or any(f in p.stem for f in args.names))
     references = []
     engine = PobEngine()
