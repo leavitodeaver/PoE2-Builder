@@ -25076,7 +25076,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                       "weight": max(number(rate.get("totalDPS")), 0.0), "full": full_dps(rate),
                       # (TIME6; the TRAIN 166 builder's note) a hit-timer storm's uses x Duration UNCAPPED: the ledger
                       # reads its storm at the uses it grants, min(1, this x fit), not its capped ratio x fit
-                      "storm": max(real, 0.0) * number(rate.get("duration")) if linger is not None else None})
+                      "storm": max(real, 0.0) * number(rate.get("duration")) if linger is not None else None,
+                      "uses": max(real, 0.0)})  # (TIME7: its asked uses a second, for TIME_USES)
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
@@ -25381,6 +25382,16 @@ def _stack_share(rate: dict, ailment: str, share: float) -> float | None:
 LEDGER_STORM = os.environ.get("POE2_LEDGER_STORM", "1") != "0"  # (=0: a storm's capped ratio x fit, one piece, as before)
 
 
+# (TIME7; MECHB100's note, the manager's ruling 4 Dec: the Cast-on-X feeders' time was handed out twice, the ledger
+# giving it to the feeders' own damage while energy_feed gave the player's leftover time to their feeding) ONE split:
+# the ledger writes, for each pressed skill, the uses a second it GRANTS (its asked uses x its fit, summed over the
+# groups of that name; a round behind for any reader, as TIME_FIT / PRESS_FIT), and energy_feed (MECH-B's) reads them.
+# Uses, not press_scales' entry: a storm's entry is its uptime (granted_ratio), a Salvo's or an Orb's its hits or bolts.
+# Absent: the skill isn't a pressed group (the main, a triggered skill, an unpressed group): the reader keeps its own.
+TIME_USES = "_time_uses:"  # (press_scales' key + a pressed skill's name: its granted uses a second)
+LEDGER_USES = os.environ.get("POE2_LEDGER_USES", "1") != "0"  # (=0: no TIME_USES keys written, as before)
+
+
 FREE_AILMENTS = os.environ.get("POE2_LEDGER_FREE_AILMENTS", "1") != "0"  # (TIME6: =0, a free main's ailments as before)
 
 
@@ -25501,6 +25512,8 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         uses = (sum(g["ratio"] * g["fit"] * g["weight"] for g in parts) / weight if weight > 0
                 else sum(g["ratio"] * g["fit"] for g in parts) / len(parts))
         scales[PRESS_FIT + name] = uses / ask if ask > 1e-12 else 1.0
+        if LEDGER_USES and any("uses" in g for g in parts):  # (TIME7: TIME_USES's note) the uses a second the ledger grants the groups of this name
+            scales[TIME_USES + name] = sum(max(number(g.get("uses")), 0.0) * g["fit"] for g in parts)
         for g in parts:
             for entry, ailment in PRESS_AILMENTS.items():
                 share = _stack_share(g["rate"], ailment, granted_ratio(g))

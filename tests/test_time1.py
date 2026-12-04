@@ -844,3 +844,23 @@ def _free_main_dps(free_ailments: bool, monkeypatch) -> float:
 def test_a_free_mains_ailments_are_given_back_the_busy_too(monkeypatch):
     assert _free_main_dps(True, monkeypatch) == pytest.approx(1600.0)  # (whole: hits and Ignite)
     assert _free_main_dps(False, monkeypatch) == pytest.approx(1600.0 - 0.3 * 600.0)  # (as before: busy x its Ignite lost)
+
+
+def test_the_ledger_writes_each_pressed_skills_granted_uses_for_energy_feed(monkeypatch):
+    # (TIME7; MECHB100's note, the manager's ruling 4 Dec) ONE split of the player's time: the uses a second the ledger
+    # grants each pressed skill (TIME_USES), for energy_feed to read instead of its own leftover. A storm's entry is
+    # its uptime, not its uses: cut to a quarter of its asked time it stays up half the fight (scale 0.5), but the
+    # player presses only a quarter of the asked 0.25/s
+    asks = models.TimeAsks([("Warcries", 0.95)], 0.0)
+    scales, _ = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.25}, asks=asks)
+    assert scales["Icestorm"] == pytest.approx(0.5)
+    assert scales[models.TIME_USES + "Icestorm"] == pytest.approx(0.25 * 0.25)
+    assert models.TIME_USES + "Ice Nova" not in scales  # (the main: not a pressed group, the reader keeps its own)
+    # within the fight: its whole asked rate (here once per its 8 s Duration, to keep it up: 0.125/s)
+    scales, _ = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.125}, asks=models.TimeAsks([], 0.0))
+    assert scales[models.PRESS_FIT + "Icestorm"] == pytest.approx(1.0)
+    assert scales[models.TIME_USES + "Icestorm"] == pytest.approx(1 / 8.0)
+    # switched off: no key, as before
+    monkeypatch.setattr(models, "LEDGER_USES", False)
+    scales, _ = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.25}, asks=asks)
+    assert not any(k.startswith(models.TIME_USES) for k in scales)
