@@ -252,6 +252,68 @@ def ailment_fight_share(uptime_fn: Callable[[dict], float], stats: dict, ailment
     return min(mean, steady), steady
 
 
+def side_banks(build) -> dict[str, tuple[list[float], float, str]]:
+    """(RAMP10; the manager's 4 Dec 07:24 ruling: Q2's non-damage side effects) {a spell an Invocation triggers: (its
+    full bank's round times from the boss's first targetable moment (all at 0, or one each `cadence` s under Ritual
+    Cadence), the Invocation's steady trigger rate, its name)} for the banks invocation_opener reads; {} with carry off
+    or no bank. Only spells with a steady rate > 0 (a round's hits are read from the steady rows: hits a second / rate)."""
+    if not meta_carry():
+        return {}
+    out = {}
+    for bank in getattr(build, "invocation_banks", None) or []:
+        k, rate, every = invocation_rounds(bank), float(bank.get("rate") or 0.0), float(bank.get("cadence") or 0.0)
+        if k < 1 or rate <= 0:
+            continue
+        for spell in bank.get("spells") or []:
+            out[spell] = ([j * every for j in range(k)] if every > 0 else [0.0] * k, rate, str(bank.get("meta")))
+    return out
+
+
+def bank_cover(sources: list[tuple[list[float], float, float, float]], t: float) -> float:
+    """(RAMP10) the chance a bank's applications hold an ailment at t: each source (round times, hits a round, chance a
+    hit, duration) applies it with its chance on each hit of each round landed within the last duration, the sources
+    independent."""
+    miss = 1.0
+    for times, hits, chance, duration in sources:
+        live = sum(1 for x in times if x <= t < x + duration)
+        miss *= (1.0 - min(max(chance, 0.0), 1.0)) ** (hits * live)
+    return 1.0 - miss
+
+
+def ailment_bank_rows(stats: dict, ailment: str, banks: dict) -> tuple[list[tuple[list[float], float, float, float]],
+                                                                       list[str]]:
+    """(RAMP10) family 1's bank sources for `ailment` from the other groups' rows (stats["_ailment_others"]: (name,
+    hits a second, chance a hit, duration)) whose skill an Invocation's bank triggers (side_banks), and their names."""
+    sources, names = [], []
+    for name, hits, chance, duration in (stats.get("_ailment_others") or {}).get(ailment) or ():
+        if name in banks and float(hits) > 0 and float(chance) > 0 and float(duration) > 0:
+            times, rate, meta = banks[name]
+            sources.append((times, float(hits) / rate, float(chance), float(duration)))
+            names.append(f"{name} ({meta}, {len(times)} round{'s' if len(times) != 1 else ''})")
+    return sources, names
+
+
+def ailment_bank_share(uptime_fn: Callable[[dict], float], stats: dict, ailment: str, seconds: float,
+                       sources: list) -> float:
+    """(RAMP10) the box's mean over the real fight with the side Invocations' banks applied at the opener (bank_cover),
+    combined as independent with the built-up reading at each t (cut_window); capped at its steady share (the lower
+    reading: the bank's burst may briefly hold more)."""
+    steady = float(uptime_fn(stats))
+    if seconds <= 0 or not sources:
+        return steady
+    window = max([ailment_window(stats, ailment),
+                  *(float(row[3]) for rows in (stats.get("_ailment_others") or {}).values() for row in rows),
+                  *(max(x for x in times) + d for times, _, _, d in sources),
+                  *((CHILL_SIDE_SECONDS,) if ailment == "Chill" and stats.get("_side_rows") else ())])
+    ramp = min(seconds, window)
+
+    def at(t: float) -> float:
+        u = float(uptime_fn(cut_window(stats, ailment, t)))
+        return 1.0 - (1.0 - u) * (1.0 - bank_cover(sources, t))
+    built = fight_mean(at, ramp, steps=MEAN_STEPS_READER)
+    return min((built * ramp + steady * max(seconds - window, 0.0)) / seconds, steady)
+
+
 def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] | None = None) -> dict:
     """(RAMP1, families 1-5) Conditions.evidence's box shares with the ailment boxes (AILMENT_BOXES) at their mean over the
     real fight (ailment_fight_share); `owner` (the Conditions) gets steady_uptimes {var: (steady, fight mean)}, the
@@ -270,17 +332,30 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
 
     readers = {c.var: c.uptime_fn for c in conditions_mod.CONDITIONS if c.uptime_fn is not None}
     out = dict(uptimes)
+    banks = None  # (RAMP10: side_banks, read once when an ailment box needs it)
     for var, ailment in AILMENT_BOXES.items():
         if var not in uptimes or var not in found or readers.get(var) is None:
             continue
         mean, steady = ailment_fight_share(readers[var], stats, ailment, seconds)
+        sources, names = ailment_bank_rows(stats, ailment, banks if banks is not None else
+                                           (banks := side_banks(owner.build)))
+        bank_words = ""
+        if sources:
+            # (RAMP10, Q2: a side Invocation's full bank at the opener applies it at once: the headline; the reading
+            # built from nothing, 'nothing carried', a row)
+            carried = ailment_bank_share(readers[var], stats, ailment, seconds, sources)
+            if carried > mean + 1e-4:
+                bank_words = (f"; with the full bank{'s' if len(names) != 1 else ''} of {', '.join(names)} released at "
+                              f"the boss's first targetable moment (filled while clearing: a play strategy, {META_WHY}): "
+                              f"up {carried:.0%}; nothing carried: up {mean:.0%}, a row")
+                mean = carried
         if steady - mean < 1e-4:
             continue
         out[var] = mean
         owner.steady_uptimes[var] = (steady, mean)
         value, basis = found[var][:2]
         found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (nothing on the boss at the first "
-                             f"hit, built at the build's own rate; {steady:.0%} held steady, a row)")
+                             f"hit, built at the build's own rate{bank_words}; {steady:.0%} held steady, a row)")
         alt = getattr(owner, "alt_uptimes", None)
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
@@ -385,14 +460,27 @@ def ramp_boxes(owner, stats: dict, found: dict, uptimes: dict, lines: list[str] 
             continue
         steady = float(uptimes[var])
         mean = cycle_box_share(var, stats, steady, seconds)
-        if mean is None or abs(steady - mean) < 1e-4:
+        if mean is None:
+            continue
+        bank_words = ""
+        if var == "conditionEnemyArmourBroken":
+            # (RAMP10, Q2: a side Invocation's full bank breaks Armour at the opener: the first Full Break sooner;
+            # the whole Armour, 'nothing carried', a row)
+            burst, names = break_bank_burst(stats, banks if banks is not None else (banks := side_banks(owner.build)))
+            carried = cycle_box_share(var, stats, steady, seconds, burst) if burst > 0 else None
+            if carried is not None and carried > mean + 1e-4:
+                bank_words = (f"; {', '.join(names)} break {burst:,.0f} of its Armour at the boss's first targetable "
+                              f"moment (a full bank, filled while clearing: a play strategy, {META_WHY}): up "
+                              f"{carried:.0%}; nothing carried: up {mean:.0%}, a row")
+                mean = carried
+        if abs(steady - mean) < 1e-4:
             continue
         mean = min(mean, steady) if var == "conditionEnemyHeavyStunned" else mean
         out[var] = mean
         owner.steady_uptimes[var] = (steady, mean)
         value, basis = found[var][:2]
         found[var] = (value, f"{basis}; over the real fight ({how}): up {mean:.0%} (the boss's Armour whole / its stun "
-                             f"bar empty at the start; {steady:.0%} held steady, a row)")
+                             f"bar empty at the start{bank_words}; {steady:.0%} held steady, a row)")
         alt = getattr(owner, "alt_uptimes", None)
         if isinstance(alt, dict) and var not in alt:
             alt[var] = (steady, "held at its steady share from the fight's first second (the sustained level, not "
@@ -1372,11 +1460,15 @@ def invocation_rounds(bank: dict) -> int:
 # (checked: every Invocation / Spellslinger group of NINJA1's 305 cached codes, all decoded, 4 Dec): Despair (a curse:
 # Spellslinger, f372f4ce68): curse_fight's Invocation path (the bank at the delay; 'nothing carried' a row) since
 # f5f6875d; Blind II (9cbace2f01), Shock / Lasting Shock (2757eb475c), Armour Demolisher II (4f4fed5f2c), Creeping
-# Chill's ground (c4d2a585af), all Spellslinger-triggered at a steady rate: family 1's ailments and family 8's Break read
-# those side applications at their steady rate from t = 0 (no first-trigger wait, so above the 'nothing carried'
-# reading); the bank's extra applications at t = 0 aren't added (a small UNDERCOUNT, a labelled gap) and their 'nothing
-# carried' rows aren't written (open). Blind has no real-fight reader (steady). A rate-0 Invocation curse (a bank only:
-# Reaper's on a lone boss) isn't read (curse_fight keeps a 0 share): none in the cache (checked as above).
+# Chill's ground (c4d2a585af), all Spellslinger-triggered at a steady rate. Since RAMP10's second commit: family 1 adds a
+# side Invocation's bank applications at the opener (ailment_bank_share: each round's hits x chance, held its duration;
+# Shock / Lasting Shock, any side ailment row in stats["_ailment_others"]) and family 8 its Armour Break at the opener
+# (break_bank_burst: the first Full Break sooner; Armour Demolisher's side Break in stats["_break_others"]), each with
+# 'nothing carried' (the reading built from nothing) a row. Creeping Chill's ground is a ground: family 1 reads grounds
+# as down from the first moment already (the upper reading), so a bank adds nothing there. Blind has no real-fight
+# reader (held at its steady share from the first second, at or above the carried reading): no row. A rate-0 Invocation
+# curse (a bank only: Reaper's on a lone boss) isn't read (curse_fight keeps a 0 share): none in the cache (checked as
+# above).
 def invocation_opener(build, scale: float) -> tuple[Callable[[float], float] | None, float, str]:
     """(RAMP10) (the damage dealt by t from the SIDE Invocations' full banks pressed at the boss's first targetable moment,
     that damage in all, words); (None, 0, "") with nothing to read. Per Invocation counted in Full DPS (its group's
@@ -1940,8 +2032,27 @@ def cycle_fight_share(first: float, period: float, on: float, seconds: float, ch
     return fight_mean(at, seconds, breaks=breaks, steps=8)
 
 
-def cycle_box_share(var: str, stats: dict, steady: float, seconds: float) -> float | None:
-    """The real fight's mean of an Armour Broken / Heavy Stunned box (family 8's note), or None (steady kept)."""
+def break_bank_burst(stats: dict, banks: dict) -> tuple[float, list[str]]:
+    """(RAMP10) (the Armour the side Invocations' full banks break at the opener, their names): each other group's Break
+    a second (stats["_break_others"]: (name, Armour a second, how), at its steady trigger rate) / that rate x the bank's
+    rounds, x the build's Break lines' scale for side Breaks (stats["_break_side_scale"]). Under Ritual Cadence the
+    rounds come one each 2 s: taken all at the opener here (the upper reading for at most 2 s x rounds; said)."""
+    total, names = 0.0, []
+    scale = float(stats.get("_break_side_scale") or 1.0)
+    for row in stats.get("_break_others") or ():
+        name, per_second = row[0], float(row[1] or 0.0)
+        if name in banks and per_second > 0:
+            times, rate, meta = banks[name]
+            total += per_second / rate * len(times) * scale
+            names.append(f"{name} ({meta}'s {len(times)} round{'s' if len(times) != 1 else ''}"
+                         + (", one each 2 s under Ritual Cadence, taken at once" if len(set(times)) > 1 else "") + ")")
+    return total, names
+
+
+def cycle_box_share(var: str, stats: dict, steady: float, seconds: float, burst: float = 0.0) -> float | None:
+    """The real fight's mean of an Armour Broken / Heavy Stunned box (family 8's note), or None (steady kept). `burst`
+    (RAMP10): Armour broken at the fight's first moment (a side Invocation's bank): the first Full Break that much
+    sooner."""
     from builder.search import models
 
     if var == "conditionEnemyArmourBroken":
@@ -1949,6 +2060,10 @@ def cycle_box_share(var: str, stats: dict, steady: float, seconds: float) -> flo
         if not cycle:
             return None
         to_break, held, full = (float(x) for x in cycle)
+        armour = float(stats.get("_enemy_armour") or 0.0)
+        if burst > 0 and armour > 0 and math.isfinite(to_break):
+            to_break_first = to_break * max(0.0, 1.0 - burst / armour)
+            return min(cycle_fight_share(to_break_first, held + to_break, held, seconds, full, held), 1.0)
         first = to_break if to_break > 0 else 0.0
         return min(cycle_fight_share(first if math.isfinite(first) else math.inf, held + to_break, held, seconds,
                                      full, held), 1.0)

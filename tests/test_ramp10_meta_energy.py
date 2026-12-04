@@ -147,3 +147,47 @@ def test_a_triggered_main_at_full_busy_says_why_it_isnt_read(pool, monkeypatch):
     monkeypatch.setattr(b.objective, "busy", lambda: 1.0)
     note = fr.main_uses_scale(b)[0]
     assert note["value"] == "not read" and "100% busy" in note["basis"]
+
+
+# ---- Q2 (the manager's 4 Dec 07:24 ruling): a side Invocation's bank on the ailment / Armour Break families ----
+def _bank_build(cadence=0.0):
+    class B:
+        invocation_banks = [{"meta": "Spellslinger", "group": 3, "spells": ["Ball Lightning"], "store": 500.0,
+                             "round": 100.0, "rate": 0.5, "cadence": cadence, "no_gain": bool(cadence)}]
+    return B()
+
+
+def test_side_banks_and_bank_cover(monkeypatch):
+    monkeypatch.setattr(fr, "META_CARRY", True)
+    banks = fr.side_banks(_bank_build())
+    assert banks["Ball Lightning"] == ([0.0] * 5, 0.5, "Spellslinger")
+    spread = fr.side_banks(_bank_build(cadence=2.0))["Ball Lightning"][0]
+    assert spread == [0.0, 2.0, 4.0, 6.0, 8.0]
+    # 5 rounds of 2 hits at 10%: 1 - 0.9^10 while held (4 s), none after
+    src = [([0.0] * 5, 2.0, 0.1, 4.0)]
+    assert fr.bank_cover(src, 1.0) == pytest.approx(1 - 0.9 ** 10) and fr.bank_cover(src, 5.0) == 0.0
+    monkeypatch.setattr(fr, "META_CARRY", False)
+    assert fr.side_banks(_bank_build()) == {}
+
+
+def test_a_side_bank_shock_lifts_the_fight_mean_up_to_its_steady_share(monkeypatch):
+    monkeypatch.setattr(fr, "META_CARRY", True)
+    stats = {"ShockDuration": 4.0, "_ailment_others": {"Shock": [("Ball Lightning", 1.0, 0.1, 4.0)]}}
+
+    def reader(st):  # (a stand-in: the cut window's share of the 4 s duration, at most 0.6)
+        return 0.6 * min(st["ShockDuration"], 4.0) / 4.0
+    sources, names = fr.ailment_bank_rows(stats, "Shock", fr.side_banks(_bank_build()))
+    assert sources == [([0.0] * 5, 2.0, 0.1, 4.0)] and "Spellslinger, 5 rounds" in names[0]
+    nothing, steady = fr.ailment_fight_share(reader, stats, "Shock", 10.0)
+    carried = fr.ailment_bank_share(reader, stats, "Shock", 10.0, sources)
+    assert nothing < carried <= steady
+
+
+def test_a_side_bank_break_brings_the_first_full_break_sooner():
+    stats = {"_break_cycle": (10.0, 12.0, 0.0), "_enemy_armour": 1000.0, "_break_side_scale": 1.0,
+             "_break_others": [("Ice Nova", 20.0, "Armour Demolisher II")]}
+    burst, names = fr.break_bank_burst(stats, {"Ice Nova": ([0.0] * 5, 0.5, "Spellslinger")})
+    assert burst == pytest.approx(20.0 / 0.5 * 5) and "Spellslinger's 5 rounds" in names[0]
+    nothing = fr.cycle_box_share("conditionEnemyArmourBroken", stats, 0.5, 20.0)
+    carried = fr.cycle_box_share("conditionEnemyArmourBroken", stats, 0.5, 20.0, burst)
+    assert carried > nothing  # (the first Full Break at 8 s, not 10 s)
