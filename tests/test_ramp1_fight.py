@@ -336,7 +336,9 @@ def test_curse_fight_hand_cast_triggered_aura_and_on_hit():
     got = fr.curse_fight([hand, aura, trig, onhit], 3.0, gems, {"Enfeeble": 0.5}, hits=4.0)
     assert got[0].share == pytest.approx((3.0 - 1.5) / 3.0) and got[0].fight == 3.0
     assert got[1].share == 1.0  # (the aura: up from the first moment)
-    assert got[2].share == pytest.approx((3.0 - 2.5) / 3.0)  # (the first trigger after 2 s + 0.5 s)
+    # (RAMP10, RULING 4 REVISED) the carried part-filled bar: the first trigger a uniform share of the 2 s interval in
+    # (1 s on average) + 0.5 s; ruling 4's one full interval (2 s + 0.5 s: 17%) a row
+    assert got[2].share == pytest.approx((3.0 - 1.5) / 3.0) and "17%, a row" in got[2].how
     assert got[3].share == pytest.approx((3.0 - 0.75) / 3.0)
     # a long fight: near steady; the first cast's 1.5 s only
     assert fr.curse_fight([hand], 100.0, gems)[0].share == pytest.approx(98.5 / 100.0)

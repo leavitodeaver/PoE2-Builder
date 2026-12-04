@@ -5011,7 +5011,13 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                         if info.get("invocation") else "")
                      + (f"; its spells deal {info['less']:.0f}% less damage" if info.get("less") else "")
                      + (energy_overflow_row(fed, lost_crits, rate) if lost_crits > 0 else ""),
-            "confidence": "theory"})
+            "confidence": "theory",
+            # (RAMP10, the manager's RULING 4 REVISED: an Invocation's bank at the boss's first targetable moment,
+            # fight_ramp.invocation_opener; Assumptions pops it off the note into build.invocation_banks)
+            **({"bank": {"meta": meta.name, "group": meta.group, "spells": [s.name for s in spells], "store": cap,
+                         "round": round_energy(meta.name, x, cost), "rate": rate, "cadence": cadence,
+                         "no_gain": no_gain}}
+               if invocation else {})})
         if META_GEMS[meta.name]["gain"] == "dodge" and rate > 0:
             roll_seconds = (stats.get("_dodge_roll") or {}).get("seconds", DODGE_ROLL_SECONDS)
             busy = min(roll_seconds / DODGE_EVERY, 0.95)

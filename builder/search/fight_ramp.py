@@ -1165,7 +1165,7 @@ def wither_fight_stacks(lines: list[str], stats: dict, seconds: float) -> tuple[
 # per-use damage, the press model's busy share (fewer main uses), its hit / DoT split and PoisonDuration. GAPS: Second
 # Wind's support_double / triple_number_of_cooldown_uses (PoB maps neither: StoredUses misses them, an UNDERCOUNT for
 # those 2 groups, labelled); Seals: Unleash's read (unleash_burst: carried in full, A46-52; those gained in the arrival gap a row), Salvo's (more
-# Projectiles) and Expand's (area) not (A47-2's second half, in part); meta-gem Energy carried in (BANK1's, the manager's ruling 4: none here, the first trigger after one interval);
+# Projectiles) and Expand's (area) not (A47-2's second half, in part); meta-gem Energy carried in (RAMP10, RULING 4 REVISED: a Cast-on-X main's carried part-filled bar, an Invocation's full bank at the opener: the note above invocation_opener; ruling 4's first trigger after one interval a row);
 # projectile travel time (not read); a channel's ticks taken as its uses; a TOTEM main reads its totems as one wave
 # (RAMP3: placed in the arrival gap, the placing past it a delay); a MINION main too (RAMP3: its Minion.* fields, the
 # minions on the field before the fight starting together; their walk to the boss not read, the upper reading; a
@@ -1215,10 +1215,12 @@ def _landed(times: list[float], t: float) -> float:
 
 
 def uses_kill_time(pool: float, per_use: float, times: list[float], dot: float, poison: float, poison_for: float,
-                   other: float, cap: float = 1800.0, burst: float = 0.0) -> float:
+                   other: float, cap: float = 1800.0, burst: float = 0.0,
+                   opener: "float | Callable[[float], float]" = 0.0) -> float:
     """The real fight's length: per_use x uses landed (_landed) + the main's DoT (`dot` a second from the first use,
     `poison` built over `poison_for` s from it) + `other` a second from the start + `burst` at the first use (Seals
-    banked on the walk-in) reaches `pool`."""
+    banked on the walk-in) + `opener` (RAMP10: side Invocations' banks; a function of t, or an amount from the fight's
+    first moment) reaches `pool`."""
     first = times[0] if times else 0.0
 
     def done(t: float) -> float:
@@ -1230,7 +1232,8 @@ def uses_kill_time(pool: float, per_use: float, times: list[float], dot: float, 
         # landing at t <= 0 (the arrival gap's lead) killed at t = 0+: the solve's floor, 8.9e-16 s, and the factor
         # pool / steady / T at 2 x 10^14)
         main = per_use * _landed(times, t) if times and t >= first else 0.0
-        return main + dot * on + poisoned + other * t + (burst if times and t >= first else 0.0)
+        return (main + dot * on + poisoned + other * t + (burst if times and t >= first else 0.0)
+                + (opener(t) if callable(opener) else opener if t > 0 else 0.0))
 
     if times and first <= 0 and done(1e-9) >= pool:  # (killed by the uses landing at the fight's first moment)
         return 0.0
@@ -1243,6 +1246,177 @@ def uses_kill_time(pool: float, per_use: float, times: list[float], dot: float, 
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if done(mid) < pool else (lo, mid)
     return hi
+
+
+# (RAMP10; the manager's RULING 4 REVISED, 3 Dec 18:19 (LANE_RULES 'META-GEM ENERGY INTO A BOSS FIGHT'), from RESEARCH88
+# R88-4, research\meta-energy-into-fight-r88.md) META-GEM ENERGY CARRIED INTO THE FIGHT. Whether Energy survives the zone
+# change into the arena is UNVERIFIED (no source; the game's wording leans kept: "own Energy count", only two stated
+# resets), so every carried reading below is MEDIUM-LOW; no idle decay but Cast While Channelling's (HIGH, R88-4).
+# - A Cast-on-X meta gem fires the moment its bar fills (overflow lost: HIGH, R88-4: all 22), so it never ARRIVES full:
+#   the bar it carries in is part-filled, uniformly 0 .. just short of full, and its first trigger comes a uniform share
+#   of one interval (1 / its trigger rate) in. HEADLINE: that carried bar, i.e. the expected uses in a T s fight = T /
+#   interval (the steady rate): main_uses_scale puts a triggered main's first use half an interval in (the mean of the
+#   uniform phase; with the half-use kill that reads the steady rate), curse_fight averages a triggered curse's cover
+#   over the phase. ROW 'reset or just triggered' (the 30 Nov ruling 4: the first trigger one full interval in), the
+#   worst case.
+# - An Invocation fires only when pressed: HEADLINE a FULL bank at the opener as a PLAY STRATEGY ("fill it while clearing,
+#   hold it for the boss": THE USER's rule that a player who takes a mechanic plays to feed it; the 30 Nov 22:12 ruling's
+#   carried-in resources, R75-6): one press at the boss's first targetable moment releases floor(store / a round's Energy)
+#   rounds (models.invocation_release's whole rounds), then rounds come at the steady rate. ROW 'nothing carried' (the
+#   first round one interval in). Under Ritual Cadence (models.cadence_rate: one press triggers a round each 2 s until
+#   the store runs out, no Energy gained meanwhile) the bank's rounds come one each 2 s from the opener.
+# A meta-triggered main's first use isn't begun in the arrival gap (first_use_lead): its Energy comes from hits on the
+# boss (no target before the bar); the carried bar is its head start. The store and a round's Energy are
+# models.energy_model's (MECH-B's: build.invocation_banks). Off with bank.CARRY_IN (POE2_BANK_CARRY_IN=0: nothing
+# carried in is the headline for every banked resource, BANK's switch, on loan) or POE2_META_CARRY=0: the rows above
+# become the headline.
+META_CARRY = os.environ.get("POE2_META_CARRY", "1") != "0"
+META_WHY = ("whether a meta gem's Energy survives the zone change into the arena is UNVERIFIED (RESEARCH88 R88-4: the "
+            "game's wording leans kept), MEDIUM-LOW")
+
+
+def meta_carry() -> bool:
+    """(RAMP10) carried meta-gem Energy is the headline: POE2_META_CARRY and BANK's bank.CARRY_IN."""
+    from builder.search import bank
+
+    return META_CARRY and bank.CARRY_IN
+
+
+def main_meta(build) -> tuple[str, dict | None] | None:
+    """(RAMP10) (the Energy meta gem whose trigger the main skill is, its Invocation bank (build.invocation_banks) or None
+    for a Cast-on-X gem) or None: the main isn't meta-triggered (its name has no trigger rate in its group's meta gem)."""
+    from builder.search import models
+
+    try:
+        group = build.main_group() or {}
+    except Exception:  # (a test double)
+        return None
+    skills = group.get("skills") or []
+    if not skills:
+        return None
+    main = skills[min(max(int(group.get("mainActiveSkill") or 1), 1), len(skills)) - 1].get("name")
+    if main in models.META_GEMS or main not in (getattr(build, "trigger_rates", None) or {}):
+        return None
+    metas = [g.get("name") for g in group.get("gems") or []
+             if not g.get("support") and g.get("enabled", True) and g.get("name") in models.META_GEMS]
+    if not metas:
+        return None
+    bank = next((b for b in getattr(build, "invocation_banks", None) or []
+                 if b.get("group") == group.get("index") and main in (b.get("spells") or [])), None)
+    return metas[0], bank
+
+
+def meta_gem_names() -> list[str]:
+    """(RAMP10) the Energy meta gems' names (models.META_GEMS)."""
+    from builder.search import models
+
+    return list(models.META_GEMS)
+
+
+def few_uses_row(seconds: float, speed: float, triggered: bool) -> str:
+    """(RAMP10; MECH131's note 2, the manager 3 Dec 18:04) the play-guide row for a main used only a few times in the
+    real fight (fewer than 5 uses): the fight moves a whole use at a time as the boss's pool or the build's DPS changes
+    (a step), so a small change of build can read as a jump. The headline reads the EXPECTED uses (each use's landing
+    read on the line between uses, the kill half a use late on average; a meta-triggered main's carried bar at the mean
+    of its phase), so it moves smoothly; the row names the step a player sees in one fight."""
+    uses = seconds * speed
+    if seconds <= 0 or speed <= 0 or uses >= 5:
+        return ""
+    return (f"; about {uses:.1f} uses of the main skill in this fight (one each {1 / speed:.1f} s"
+            + (", as its meta gem's Energy fills" if triggered else "") + f"): one fight kills on a whole use, so it "
+            f"ends up to {0.5 / speed:.1f} s either side of the headline's expected {seconds:.1f} s (a step, "
+            "not a change of build: the headline reads the expected uses)")
+
+
+def models_meta_invocation(name: str) -> bool:
+    """(RAMP10) whether the meta gem `name` is an Invocation (models.META_GEMS)."""
+    from builder.search import models
+
+    return bool(models.META_GEMS.get(name, {}).get("invocation"))
+
+
+def invocation_rounds(bank: dict) -> int:
+    """(RAMP10) the whole rounds a full Invocation store releases on one press (at once, or under Ritual Cadence one
+    each `cadence` s): floor(store / a round's Energy) (models.invocation_release's whole rounds)."""
+    spent = float(bank.get("round") or 0.0)
+    if spent <= 0:
+        return 0
+    return int(math.floor(float(bank.get("store") or 0.0) / spent + 1e-9))
+
+
+def invocation_opener(build, scale: float) -> tuple[Callable[[float], float] | None, float, str]:
+    """(RAMP10) (the damage dealt by t from the SIDE Invocations' full banks pressed at the boss's first targetable moment,
+    that damage in all, words); (None, 0, "") with nothing to read. Per Invocation counted in Full DPS (its group's
+    fullDPS; not the main skill's group): its whole rounds (invocation_rounds), all at t = 0, or under Ritual Cadence one
+    each `cadence` s from t = 0 (models.cadence_rate's note: one press triggers a round every 2 s until the store runs
+    out); each round each triggered spell's hit (PoB's AverageDamage on the set it calculates, setRates) and its damage
+    over time (TotalDot) held from the first round to the last round + its Duration (the rounds refresh it: a DoT that
+    stacks would give more, the lower reading); under Cadence with no Energy gained while it triggers, the steady rate's
+    rounds (bank["rate"]) are taken off for those seconds. x `scale` (the headline's life / uptime / whole factors).
+    Ailments from the opener: not read (lower)."""
+    from builder.search.objective import number
+
+    objective = getattr(build, "objective", None)
+    if not getattr(build, "invocation_banks", None) or not getattr(objective, "full", False):
+        return None, 0.0, ""
+    try:
+        skip_group = (build.main_group() or {}).get("index")
+        groups = {g["index"]: g for g in build.groups()}
+    except Exception:  # (a test double)
+        return None, 0.0, ""
+    pieces, parts = [], []  # (round times, hit a round, DoT a second, DoT duration, steady rounds lost a second, seconds)
+    for bank in (b for b in build.invocation_banks if b.get("group") != skip_group):
+        g = groups.get(bank.get("group")) or {}
+        if not g or g.get("enabled") is False or not g.get("fullDPS"):
+            continue  # (its damage isn't in the headline)
+        k = invocation_rounds(bank)
+        if k < 1:
+            continue
+        names = [s.get("name") for s in g.get("skills") or []]
+        hit = dot = duration = 0.0
+        for spell in bank.get("spells") or []:
+            if spell not in names:
+                continue
+            position = names.index(spell) + 1
+            chosen = (g["skills"][position - 1].get("statSet") or 1)
+            try:
+                sets = build.call("setRates", index=g["index"], active=position)["sets"]
+            except Exception:  # (a test double)
+                sets = []
+            row = next((s for s in sets if s.get("index") == chosen), sets[0] if sets else {})
+            hit += number(row.get("AverageDamage"))
+            dot += number(row.get("TotalDot"))
+            duration = max(duration, number(row.get("Duration")))
+        if hit <= 0 and dot <= 0:
+            continue
+        cadence = float(bank.get("cadence") or 0.0)
+        times = [j * cadence for j in range(k)]
+        lost = float(bank.get("rate") or 0.0) * (hit + dot * duration) if cadence > 0 and bank.get("no_gain") else 0.0
+        pieces.append((times, hit * scale, dot * scale, duration, lost * scale, k * cadence))
+        span = (f"one each {cadence:g} s from the boss's first targetable moment (Ritual Cadence: {times[-1]:g} s to the "
+                f"last)" if cadence > 0 else "all at the boss's first targetable moment")
+        parts.append((bank, k, span, hit * scale, dot * scale, (times[-1] + duration) if dot > 0 else 0.0))
+
+    if not pieces:
+        return None, 0.0, ""
+
+    def dealt(t: float) -> float:
+        if t <= 0:
+            return 0.0
+        out = 0.0
+        for times, hit, dot, duration, lost, busy in pieces:
+            out += hit * sum(1 for x in times if x < t) + dot * min(t, times[-1] + duration) - lost * min(t, busy)
+        return max(out, 0.0)
+
+    total = dealt(max(times[-1] + duration for times, _, _, duration, _, _ in pieces) + 1e-6)
+    words = "; ".join(
+        f"{bank['meta']}'s full bank ({bank['store']:.0f} Energy, {bank['round']:.0f} a round: {k} round"
+        f"{'s' if k != 1 else ''} of {', '.join(bank['spells'])}, {span}): {k} x {hit:,.0f} hit"
+        + (f" + {dot:,.0f} a second over {held:.1f} s of its damage over time" if dot > 0 else "")
+        for bank, k, span, hit, dot, held in parts)
+    return dealt, total, ("; " + words + " (an Invocation's bank filled while clearing and held for the boss: a play "
+                          f"strategy, {META_WHY}; its damage over time refreshed, not stacked, and no ailments: the lower "
+                          "reading)")
 
 
 def main_uses_scale(build) -> list[dict]:
@@ -1337,15 +1511,61 @@ def main_uses_scale(build) -> list[dict]:
     burst, seals, burst_row = 0.0, "", 0.0
     if get("SealMax") > 0 and get("SealCooldown") > 0 and get("CastRate") > 0 and per_use > 0:
         burst, seals, burst_row = unleash_burst(build, per_use, get("SealMax"), get("SealCooldown"), get("CastRate"))
-    lead, lead_words = ((0.0, "") if minion or totems > 0 or not times
+    # (RAMP10, RULING 4 REVISED: the note above invocation_opener) a meta-triggered main: the carried Energy as the
+    # headline, ruling 4's reading (`worst`) a row; no first use begun in the arrival gap
+    meta = main_meta(build) if not minion and totems <= 0 and times else None
+    worst, meta_words = None, ""
+    if meta is not None and not (capped and stored >= 1):
+        meta_name, bank = meta
+        interval = 1.0 / speed
+        worst = list(times)
+        rounds = invocation_rounds(bank) if bank is not None else 0
+        if bank is not None and rounds >= 1:
+            every = float(bank.get("cadence") or 0.0)
+            # (all at once; under Ritual Cadence one each `every` s, and with no Energy gained while it triggers the
+            # steady rounds start after the bank)
+            opened = [fuse + (j * every if every > 0 else 1e-6 * (j + 1)) for j in range(rounds)]
+            after = rounds * every if every > 0 and bank.get("no_gain") else 0.0
+            carried = opened + [t + after for t in times]
+            meta_words = (f"; {meta_name}'s full bank at the opener ({bank['store']:.0f} Energy, {bank['round']:.0f} a "
+                          f"round: {rounds} use{'s' if rounds != 1 else ''} "
+                          + (f"one each {every:g} s (Ritual Cadence) from" if every > 0 else "as")
+                          + f" the boss becomes targetable, then one each {interval:.2f} s; filled while clearing and "
+                          f"held for the boss: a play strategy, {META_WHY})")
+            row_name = "nothing carried (the first round one interval in)"
+        elif bank is None and not models_meta_invocation(meta_name):
+            carried = [t - 0.5 * interval for t in times]
+            meta_words = (f"; {meta_name}'s carried part-filled Energy bar (it fires at full, so it never arrives full: "
+                          f"its first trigger a uniform share of one {interval:.2f} s interval in, {0.5 * interval:.2f} s "
+                          f"on average: the steady rate's expected uses; {META_WHY})")
+            row_name = "reset or just triggered (the first trigger one full interval in), the worst case"
+        else:  # (an Invocation whose bank isn't read: the steady reading kept, ruling 4's row)
+            carried, row_name = times, ""
+            meta_words = f"; {meta_name}'s opener not read (no bank read): the first round one interval in"
+        if not meta_carry() and row_name:
+            carried, worst = worst, carried
+            meta_words += f" (POE2_META_CARRY=0 / POE2_BANK_CARRY_IN=0: {row_name} is the headline, the carried a row)"
+            row_name = "the carried Energy"
+        times = carried
+    opener, opened, opener_words = invocation_opener(build, scale) if meta_carry() else (None, 0.0, "")
+    if opened >= pool:  # (the banks alone would kill the boss: not read, never a fight of the banks alone)
+        opener, opener_words = None, "; the side Invocations' banks alone would kill the boss: not read"
+    lead, lead_words = ((0.0, "") if minion or totems > 0 or not times or meta is not None
                         else first_use_lead(build, times[0], name, lambda lead: lead if not (capped and stored >= 1)
                                             else main_gap_busy(times, use_time, fuse, lead)))
 
-    def kill(ts: list[float], extra: float = burst) -> float:
+    def kill(ts: list[float], extra: float = burst, opening=opener) -> float:
         return uses_kill_time(pool, per_use, ts, steady * share * (1.0 - hit_share - poison_share),
                               steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share),
-                              burst=extra, cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (never the cap)
+                              burst=extra, opener=opening or 0.0, cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (never the cap)
     T = kill([t - lead for t in times])
+    if worst is not None and row_name:
+        T_worst = kill(worst)
+        meta_words += f"; {row_name}: x{(pool / steady) / T_worst:.3f}, a row" if T_worst > 0 else ""
+    if opener is not None:
+        T_none = kill([t - lead for t in times], opening=None)
+        opener_words += f"; nothing carried in the side Invocations: x{(pool / steady) / T_none:.3f}, a row" \
+            if T_none > 0 else ""
     plain = pool / steady
     instant = ""
     if T <= 0 and lead > 0:
@@ -1365,7 +1585,7 @@ def main_uses_scale(build) -> list[dict]:
         lead_words += (f"; started after the boss is targetable (the first use {times[0]:.2f} s in): "
                        f"x{plain / T_after:.3f}, a row" if T_after > 0 else "")
         times = [t - lead for t in times]
-    if abs(factor - 1.0) < 1e-4:
+    if abs(factor - 1.0) < 1e-4 and not meta_words and not opener_words:
         return []
     objective.whole_scales[USES_KEY] = factor
     store = (f"; a cooldown-bound main: {stored:g} stored use(s) ready at the start, {use_time:.2f} s apart, then one "
@@ -1375,12 +1595,16 @@ def main_uses_scale(build) -> list[dict]:
         "basis": (f"{name}'s {pool:,.0f} Life and Energy Shield at {steady:,.0f} DPS is {plain:,.2f} s at a steady "
                   f"rate; in uses: the main skill{' (its minions, together)' if minion else ''} ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
                   f"first use {times[0]:.2f} s in ({speed:.2f} uses a second"
-                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{lead_words}{instant}{seals}{totem_words}, the kill on a whole use (half a use "
+                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{lead_words}{meta_words}{opener_words}{instant}{seals}{totem_words}, the kill on a whole use (half a use "
                   f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),
-        "confidence": "MEDIUM",
+        "confidence": "MEDIUM-LOW" if meta_words or opener_words else "MEDIUM",
         "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "
                  + ("count, and the stored uses open it" if capped and stored > 1 else "count")
-                 + f"; at the steady rate from the first second: {steady:,.0f} DPS")}]
+                 + f"; at the steady rate from the first second: {steady:,.0f} DPS"
+                 + (("; fill your Invocation while clearing the map and hold it (an Invocation fires only when you "
+                     "press it): press it as the boss becomes targetable to release the full bank")
+                    if "full bank" in meta_words + opener_words else "")
+                 + few_uses_row(T, speed, meta is not None))}]
 
 
 # (RAMP6; AUDIT46 A46-33 / A46-64, the manager's ruling 2 of 1 Dec 10:40; AUDIT50 A50-1) The main skill's FIRST use may be
@@ -1494,8 +1718,9 @@ def unleash_burst(build, per_use: float, seal_max: float, seal_cooldown: float,
 # time comes out of the real fight, not its steady share (models.curse_model reads CurseUse.fight). Per kind:
 # - cast by hand (each duration, let run out (Withering Hex), detonated by Hexblast, infinite Duration): on from t0 =
 #   cast + delay for its first duration, then its steady share;
-# - triggered by a meta gem at a rate (Energy, minion deaths): the first trigger after one interval (1 / rate) + the
-#   delay, each up its duration (periodic_cover_mean), then steady;
+# - triggered by a meta gem at a rate (Energy, minion deaths): the first trigger after the carried Energy's share of one
+#   interval (RAMP10, RULING 4 REVISED: a Cast-on-X bar's uniform phase averaged; an Invocation's full bank at the
+#   delay; one full interval (1 / rate) a row) + the delay, each up its duration (periodic_cover_mean), then steady;
 # - "Curse Enemies with X on Hit" lines: from the main skill's first hit (1 / its hits a second) + the delay;
 # - a Blasphemy aura: on the boss from its first moment in reach (the aura is up before the fight: the upper reading,
 #   unchanged); a meta-triggered curse with no rate (flat), a Spell Totem's (its own model), Repulsion (held until the
@@ -1564,9 +1789,36 @@ def curse_fight(uses: list, seconds: float, gems: dict, rates: dict | None = Non
                 out.append(use)
                 continue
             first = 1.0 / rate + delay
-            mean = min(periodic_cover_mean(rate, d, seconds, first), steady)
-            out.append(replace(use, share=mean, how=how + f"; over the real fight ({seconds:.2f} s) the first trigger "
-                                                        f"after {first:.2f} s (one interval + the delay): {mean:.0%}"))
+            worst = min(periodic_cover_mean(rate, d, seconds, first), steady)
+            # (RAMP10, RULING 4 REVISED: the note above invocation_opener) the carried Energy is the headline: a
+            # Cast-on-X gem's part-filled bar (its first trigger a uniform share of one interval in: the cover averaged
+            # over that phase), an Invocation's full bank pressed at the boss's first targetable moment (the first
+            # trigger at the delay); ruling 4's first trigger one full interval in, a row
+            meta = next((m for m in sorted(meta_gem_names(), key=len, reverse=True)
+                         if how.startswith(f"triggered by {m}")), "")
+            if meta and models_meta_invocation(meta):
+                carried, words = (min(periodic_cover_mean(rate, d, seconds, delay), steady),
+                                  f"{meta}'s full bank pressed as the boss becomes targetable (filled while clearing: "
+                                  "a play strategy), the first trigger at the delay")
+                row = "nothing carried"
+            elif meta:
+                phases = [(k + 0.5) / (8 * rate) for k in range(8)]
+                carried = sum(min(periodic_cover_mean(rate, d, seconds, u + delay), steady) for u in phases) / 8
+                words = (f"{meta}'s carried part-filled Energy bar, the first trigger a uniform share of one "
+                         f"{1.0 / rate:.2f} s interval + the delay in (averaged over it)")
+                row = "reset or just triggered (one full interval), the worst case"
+            else:
+                carried, words, row = worst, "", ""
+            if row and meta_carry():
+                mean = carried
+                text = (f"; over the real fight ({seconds:.2f} s): {words}: {mean:.0%} ({META_WHY}); {row}: the "
+                        f"first trigger after {first:.2f} s: {worst:.0%}, a row")
+            else:
+                mean = worst
+                text = (f"; over the real fight ({seconds:.2f} s) the first trigger after {first:.2f} s (one interval "
+                        f"+ the delay): {mean:.0%}" + (f" (POE2_META_CARRY=0 / POE2_BANK_CARRY_IN=0; {words}: "
+                                                       f"{carried:.0%}, a row)" if row else ""))
+            out.append(replace(use, share=mean, how=how + text))
             continue
         if how.startswith("'") and hits > 0:  # (a "Curse Enemies with X on Hit" line)
             t0 = 1.0 / hits + delay

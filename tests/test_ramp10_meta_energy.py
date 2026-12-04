@@ -1,0 +1,128 @@
+"""RAMP10: meta-gem Energy carried into the boss fight (the manager's RULING 4 REVISED, 3 Dec 18:19; RESEARCH88 R88-4):
+a Cast-on-X main's carried part-filled bar (the steady rate) with ruling 4's first trigger after one interval a row; an
+Invocation's full bank at the opener (a play strategy) with 'nothing carried' a row. Pure: no PoB."""
+import pytest
+
+from builder.search import fight_ramp as fr
+from builder.search.models import CurseUse
+
+
+class _Obj:
+    def __init__(self, dps, full=False):
+        self._dps, self.whole_scales, self.life_factor, self.uptime_factor, self.full = dps, {}, 1.0, 1.0, full
+
+    def dps(self, stats):
+        return self._dps
+
+    def whole(self):
+        return 1.0
+
+    def busy(self):
+        return 0.0
+
+
+class _Build:
+    """A main Comet in group 2 with its meta gem; `fields` its PoB stats; `banks` build.invocation_banks."""
+    def __init__(self, dps, fields, meta="Cast on Critical", banks=None, rates=None, groups=None, sets=None):
+        self.objective, self.stats, self._fields = _Obj(dps, full=bool(groups)), {"CombinedDPS": dps}, fields
+        self.trigger_rates = rates if rates is not None else {"Comet": fields["Speed"]}
+        self.invocation_banks = banks or []
+        self._main = {"index": 2, "mainActiveSkill": 1, "skills": [{"name": "Comet"}],
+                      "gems": [{"name": meta, "support": False, "enabled": True},
+                               {"name": "Comet", "support": False, "enabled": True}]}
+        self._groups = groups or [self._main]
+        self._sets = sets or []
+
+    def main_group(self):
+        return self._main
+
+    def groups(self):
+        return self._groups
+
+    def call(self, what, **kw):
+        return {"sets": self._sets} if what == "setRates" else self._fields
+
+
+@pytest.fixture
+def pool(monkeypatch):
+    from builder.search import conditions as C2
+    monkeypatch.setattr(C2, "boss_pool", lambda name, reading=None: 4000.0)
+    monkeypatch.setattr(fr, "META_CARRY", True)
+
+
+def test_cast_on_x_main_reads_the_carried_bar_at_the_steady_rate(pool):
+    # one Comet every 10 s, 1,000 a use (100 DPS): 40 s at the steady rate
+    b = _Build(100.0, {"Speed": 0.1, "CombinedDPS": 100.0, "TotalDPS": 100.0})
+    note = fr.main_uses_scale(b)[0]
+    assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx(1.0, abs=1e-6)  # (the expected uses: T / interval)
+    assert "carried part-filled Energy bar" in note["basis"] and note["confidence"] == "MEDIUM-LOW"
+    # ruling 4's reading (the first trigger one full interval in): 40 / 45 s, the worst-case row
+    assert "reset or just triggered" in note["basis"] and "x0.889, a row" in note["basis"]
+    assert "about 4.0 uses of the main skill" in note["play"]  # (MECH131's step: a play-guide row)
+
+
+def test_cast_on_x_main_old_reading_when_carry_is_off(pool, monkeypatch):
+    monkeypatch.setattr(fr, "META_CARRY", False)
+    b = _Build(100.0, {"Speed": 0.1, "CombinedDPS": 100.0, "TotalDPS": 100.0})
+    note = fr.main_uses_scale(b)[0]
+    assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx(40.0 / 45.0, rel=1e-6)
+    assert "x1.000, a row" in note["basis"]
+
+
+def test_a_hand_cast_main_is_unchanged(pool):
+    # not meta-triggered (no trigger rate for its name): no carried-Energy reading
+    b = _Build(100.0, {"Speed": 0.1, "CombinedDPS": 100.0, "TotalDPS": 100.0}, rates={})
+    notes = fr.main_uses_scale(b)
+    assert notes and "Energy bar" not in notes[0]["basis"] and "full bank" not in notes[0]["basis"]
+    assert "before the boss is targetable" in notes[0]["basis"]  # (a cast: begun in the arrival gap, as before)
+
+
+def test_an_invocation_main_opens_with_its_full_bank(pool):
+    bank = {"meta": "Spellslinger", "group": 2, "spells": ["Comet"], "store": 500.0, "round": 200.0, "rate": 0.1,
+            "cadence": 0.0}
+    b = _Build(100.0, {"Speed": 0.1, "CombinedDPS": 100.0, "TotalDPS": 100.0}, meta="Spellslinger", banks=[bank])
+    note = fr.main_uses_scale(b)[0]
+    # 2 rounds at the opener, then one each 10 s: 2 + t / 10 - 0.5 uses landed reach 4 at t = 25 s: x1.6
+    assert b.objective.whole_scales[fr.USES_KEY] == pytest.approx(40.0 / 25.0, rel=1e-4)
+    assert "full bank at the opener" in note["basis"] and "nothing carried" in note["basis"]
+    assert "press it as the boss becomes targetable" in note["play"]
+
+
+def test_a_side_invocation_bank_lands_at_the_opener(pool):
+    main = {"index": 2, "mainActiveSkill": 1, "skills": [{"name": "Comet"}], "fullDPS": True,
+            "gems": [{"name": "Comet", "support": False, "enabled": True}]}
+    side = {"index": 9, "mainActiveSkill": 1, "fullDPS": True, "skills": [{"name": "Essence Drain", "statSet": 1}],
+            "gems": [{"name": "Reaper's Invocation", "support": False, "enabled": True}]}
+    bank = {"meta": "Reaper's Invocation", "group": 9, "spells": ["Essence Drain"], "store": 500.0, "round": 100.0,
+            "rate": 0.0, "cadence": 0.0}
+    b = _Build(100.0, {"Speed": 1.0, "CombinedDPS": 100.0, "TotalDPS": 100.0}, banks=[bank], rates={},
+               groups=[main, side], sets=[{"index": 1, "AverageDamage": 100.0, "TotalDot": 50.0, "Duration": 4.0}])
+    b._main = main
+    note = fr.main_uses_scale(b)[0]
+    # 5 rounds x 100 hit at the opener + its 50 DoT a second held 4 s
+    assert "Reaper's Invocation's full bank" in note["basis"] and "5 x 100 hit + 50 a second over 4.0 s" in note["basis"]
+    assert b.objective.whole_scales[fr.USES_KEY] > 1.0
+    assert "nothing carried in the side Invocations" in note["basis"]
+
+
+def test_a_triggered_curse_from_an_invocation_lands_at_the_delay():
+    trig = CurseUse("Enfeeble", 1.0, "triggered by Elemental Invocation 0.500 times/s (its Energy), 7.4 s each",
+                    duration=7.4, delay=0.5)
+    got = fr.curse_fight([trig], 3.0, {}, {"Enfeeble": 0.5})[0]
+    assert got.share == pytest.approx(2.5 / 3.0) and "nothing carried" in got.how
+
+
+def test_a_side_invocation_bank_under_ritual_cadence_spreads_its_rounds(pool):
+    main = {"index": 2, "mainActiveSkill": 1, "skills": [{"name": "Comet"}], "fullDPS": True,
+            "gems": [{"name": "Comet", "support": False, "enabled": True}]}
+    side = {"index": 9, "mainActiveSkill": 1, "fullDPS": True, "skills": [{"name": "Essence Drain", "statSet": 1}],
+            "gems": [{"name": "Reaper's Invocation", "support": False, "enabled": True}]}
+    bank = {"meta": "Reaper's Invocation", "group": 9, "spells": ["Essence Drain"], "store": 500.0, "round": 40.0,
+            "rate": 0.0, "cadence": 2.0, "no_gain": True}
+    b = _Build(100.0, {"Speed": 1.0, "CombinedDPS": 100.0, "TotalDPS": 100.0}, banks=[bank], rates={},
+               groups=[main, side], sets=[{"index": 1, "AverageDamage": 100.0, "TotalDot": 50.0, "Duration": 4.0}])
+    b._main = main
+    dealt, total, words = fr.invocation_opener(b, 1.0)
+    # 12 rounds, one each 2 s (0 .. 22 s); the DoT held 0 .. 26 s
+    assert "12 rounds" in words and "Ritual Cadence: 22 s to the last" in words
+    assert dealt(1.0) == pytest.approx(100.0 + 50.0) and total == pytest.approx(12 * 100.0 + 50.0 * 26.0, rel=1e-6)

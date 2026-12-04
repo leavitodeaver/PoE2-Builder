@@ -5282,6 +5282,7 @@ class Assumptions:
         energy_mods, energy_notes, energy_groups = models.energy_model(inputs, stats, found, main, supports, qualities,
                                                                        models.press_choices(build), feeders,
                                                                        getattr(self, "undeath_limit", None))
+        build.invocation_banks = [n.pop("bank") for n in energy_notes if "bank" in n]  # (RAMP10: fight_ramp's opener)
         cap_mods, cap_notes = self.mana_cap(main, feeders)  # (MECHB64, R60-4: the headline)
         # (MECHC64: the capped share of the main skill's Mana spend, for conditions' Sigil of Power stages)
         build.mana_cap_scale = 1 + number(cap_mods[0]["value"]) / 100 if cap_mods else 1.0
