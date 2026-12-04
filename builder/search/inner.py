@@ -4071,6 +4071,19 @@ def temporary_minions(row: dict, types: set[str], reviving: dict[tuple, bool]) -
     return "CreatesMinion" in types and "Persistent" not in types
 
 
+# (SEARCHD10; RESEARCH84 R84-3 via the manager's held note, 2 Dec) Minion skills read as Temporary (temporary_minions:
+# PoB flags no revive) whose Temporary standing research rated below HIGH: the note carries it with a row at the limit
+# without Archon of Undeath. Raging Spirits: MEDIUM-HIGH (the game: a Temporary Minion "does not revive after it dies";
+# the skulls last 5 s and never revive; "Persistent" means toggled / reserving Spirit, not reviving; Odealo's 0.5.0
+# Raging Spirits Lich guide counts them under the Temporary Minion limit mods and Archon of Undeath's doubling); not HIGH:
+# no source shows the in-game limit going 10 -> 20. The limit binds only above ~1 Fire cast a second (2 skulls a cast,
+# 5 s each).
+TEMPORARY_BY_RESEARCH = {
+    "Raging Spirits": "read as Temporary Minions (RESEARCH84 R84-3, MEDIUM-HIGH: they never revive; no source shows its "
+                      "limit doubled in game); row: not Temporary, {cap} (its own limit)",
+}
+
+
 def gem_count_cap(row: dict, bond: bool = False, undeath: tuple[float, float] | None = None,
                   temporary: bool = False) -> tuple[int, str]:
     """(SEARCHD6) What a pasted gem count is held to (Search.fit_gem_counts), from bridge.gemCounts' row, with why:
@@ -4111,6 +4124,8 @@ def gem_count_cap(row: dict, bond: bool = False, undeath: tuple[float, float] | 
         if temporary and row.get("minion") and up > 0 and factor > 1:
             mixed = int(cap * (1 - up) + cap * factor * up + 0.5)
             parts.append(f"Archon of Undeath's {factor:g}x up {up:.0%} of the fight: {mixed} over the fight")
+            if row.get("name") in TEMPORARY_BY_RESEARCH:  # (SEARCHD10: the reading's own confidence, with its row)
+                parts.append(TEMPORARY_BY_RESEARCH[row["name"]].format(cap=cap))
             cap = mixed
         return max(cap, 1), "its limit: " + ", ".join(parts)
     if row.get("minion"):

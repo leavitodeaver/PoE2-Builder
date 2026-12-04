@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
-from builder.search.skeletons import (SCREEN_HELD, candidate_skills, enumerate_skeletons, granted_candidates, skill_problems,
-                                      triggered_held_names)
+from builder.search.skeletons import (SCREEN_HELD, TRIGGER_RATED, candidate_skills, enumerate_skeletons, granted_candidates,
+                                      skill_problems, triggered_held_names)
 
 OPEN = {"schema_version": 1, "name": "open", "level": 99, "main_skill": None,
         "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
@@ -29,9 +29,9 @@ def test_the_open_screen_lists_the_usage_condition_gems():
              and "Meta" not in g["skillTypes"]}
     assert usage == USAGE_GEMS
     names = candidate_skills(ctx)
-    assert USAGE_GEMS - {"Walking Calamity"} <= set(names)
-    # held: its main number is PoB's always-on meteors, a labelled OVERCOUNT (SCREEN_HELD; POE2T6175); named, it's kept
-    assert "Walking Calamity" not in names and "Walking Calamity" in SCREEN_HELD
+    # (SEARCHD10) Walking Calamity too: MECH-C's 84b7a310 scores its meteors at the uptime the build's Glory gives (0 with
+    # nothing feeding it), no longer PoB's always-on, so SCREEN_HELD is empty
+    assert USAGE_GEMS <= set(names) and not SCREEN_HELD
     assert not skill_problems(ctx, "Walking Calamity")
     assert not any(ctx.gems[n]["support"] or "Meta" in ctx.gems[n]["skillTypes"] for n in names)
     banned = context("Warrior", "Titan", forbid={"skills": ["Hammer of the Gods"]})
@@ -42,12 +42,18 @@ def test_the_open_screen_lists_skills_items_and_passives_grant():
     """A49-7: skills no gem gives but a base, a unique or a passive grants are screened from their source's setups."""
     ctx = context("Sorceress", "Stormweaver")
     names = granted_candidates(ctx)
-    assert {"Coiling Bolts", "Chaos Bolt", "Firebolt", "Hollow Resonance"} <= set(names)
-    # triggered ones wait for a model of their trigger (their rate would be the cooldown fallback's flat guess)
-    assert not {"Lightning Bolt", "Elemental Storm", "Valako's Charge", "Molten Shower"} & set(names)
-    assert {"Lightning Bolt", "Elemental Storm"} <= set(triggered_held_names(ctx, "Stormweaver"))
-    assert "Elemental Expression" not in triggered_held_names(ctx, "Stormweaver")  # (an Invoker passive's)
-    assert not [n for n in names if "Triggered" in ctx.all_gems[n]["skillTypes"] and n != "Hollow Resonance"]
+    # (SEARCHD10) triggered ones a model rates as the main skill, by skill id (TRIGGER_RATED: Hollow Resonance and
+    # models.GRANTED_MAINS, MECH-B's e42142f1): Choir of the Storm's Lightning Bolt (whose name Voltaic Staff's and
+    # Earthbound's untriggered Lightning Bolt share), Brutus' Molten Shower, Tempest Caller's Elemental Storm
+    assert {"Coiling Bolts", "Chaos Bolt", "Firebolt", "Hollow Resonance", "Lightning Bolt", "Elemental Storm",
+            "Molten Shower"} <= set(names)
+    # the rest wait for a model of their trigger (their rate would be the cooldown fallback's flat guess)
+    assert "Valako's Charge" not in names and "Valako's Charge" in triggered_held_names(ctx, "Stormweaver")
+    held = set(triggered_held_names(ctx, "Stormweaver"))
+    assert not {"Lightning Bolt", "Elemental Storm", "Molten Shower"} & held
+    assert "Elemental Expression" not in held  # (an Invoker passive's)
+    assert not [n for n in names if "Triggered" in ctx.all_gems[n]["skillTypes"]
+                and ctx.all_gems[n]["grantedEffectId"] not in TRIGGER_RATED]
     assert not set(names) & set(ctx.gems)  # (a gem is candidate_skills')
     assert "Cast on Block" not in names and "Spellslinger" not in names  # (meta skills: they trigger others)
     assert all(n in ctx.all_gems for n in names)  # (PoB scores only what it has gem data for)
@@ -86,10 +92,12 @@ def test_run_screens_granted_skills_from_their_sources(monkeypatch):
 
     run.skeletons(Pool())
     mains = {s["main_skill"]: s for s in seen}
-    assert "Walking Calamity" not in mains and any(n.startswith("Walking Calamity isn't screened") for n in run.notes)
-    assert "Hammer of the Gods" in mains and "Coiling Bolts" in mains and "Elemental Storm" not in mains
+    assert "Walking Calamity" in mains and not any(n.startswith("Walking Calamity isn't screened") for n in run.notes)
+    assert "Hammer of the Gods" in mains and "Coiling Bolts" in mains and "Elemental Storm" in mains
     assert mains["Coiling Bolts"]["granted_by"] == "unique:Liminal Coil"
-    assert any(n.startswith("Not screened as the main skill: ") and "Elemental Storm" in n for n in run.notes)
+    assert mains["Elemental Storm"]["granted_by"] == "passive:Tempest Caller"
+    assert any(n.startswith("Not screened as the main skill: ") and "Valako's Charge" in n
+               and "Elemental Storm" not in n for n in run.notes)
     assert all(s["ascendancy"] == "Stormweaver" for s in seen)
     assert sum(1 for s in seen if s["main_skill"] == "Firebolt") <= 2
 

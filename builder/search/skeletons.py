@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
 from builder.request.constraints import main_skill as facts_main_skill, meta_socketed, presses
 from builder.request.schema import Offhand, WeaponSwap
-from builder.search import required_items
+from builder.search import models, required_items
 from builder.search.context import Context
 
 # Weapons a spell or minion caster might hold: (item type, sub-type; "" = plain caster staff)
@@ -599,16 +599,13 @@ UNCAPPED_MAIN = {
 
 # (SEARCHD7, AUDIT49 A49-6) Skills the OPEN main-skill screen leaves out because its number as a main skill is a known
 # OVERCOUNT that no model caps yet; a request that NAMES one still gets it (THE USER: a named main skill is always kept).
-# Walking Calamity: probe POE2T6175 (Titan, the screen's steps): headline 12,010 = PoB's meteors counted always on; its own
-# row (models.py GEM12, model-gem12-meteor-rates, LOW) says "its uptime isn't known: 0.000 uses a second x its 10 s ...
-# Its own Glory source (Rage gained at maximum Rage) isn't counted yet (MECH-C), so PoB's always-on number is kept: an
-# OVERCOUNT of its uptime". Screened, it led every open Talisman search (Boneshatter 1,786 in the same screen). For
-# MECH-C: once its uptime is counted, this entry goes.
-SCREEN_HELD = {
-    "Walking Calamity": "isn't screened as an open search's main skill yet: PoB counts its meteors always on, and its "
-                        "uptime (the Glory it needs from Rage gained at maximum Rage) isn't counted yet, so its number "
-                        "would be an OVERCOUNT; name it as the main skill to get it anyway",
-}
+# Empty since SEARCHD10 (TRAIN 165): Walking Calamity was held here (probe POE2T6175, Titan: headline 12,010 = PoB's
+# meteors counted always on); MECH-C's 84b7a310 (MECHC83, was 587643c8) now scores its meteors at the uptime glory_plan
+# reads from the build's own Glory sources (Rage gained at maximum Rage, Glory lines incl. timed ones, main-skill events,
+# Life / Ward spent, side Crushing Blows, Presence lines): 0 where nothing feeds it (12,010 -> 0 on that screen build),
+# and a Glory main used 0 times scores 0, so its screened number is the build's, not PoB's always-on. Kept as the
+# place for the next such skill; Run.skeletons says each one in the result.
+SCREEN_HELD: dict[str, str] = {}
 
 
 def weapon_default(ctx: Context, skill: str) -> bool:
@@ -858,14 +855,20 @@ def granted_candidates(ctx: Context) -> list[str]:
 # decides the rate (CLAUDE.md). No socketable gem is Triggered (checked: candidate_skills on a level 99 Stormweaver /
 # Titan, none), so the open screen never reached that fallback before A49-7; these stay out of the OPEN screen (a request
 # that names one still gets it) until a model rates each one's trigger. TRIGGER_RATED: the ones a model rates as the main
-# skill (Hollow Resonance: Assumptions.hollow_main, MECHB78). For MECH-B (triggered skills from items and passives).
-TRIGGER_RATED = {"Hollow Resonance"}
+# skill, by the granted effect's id (SEARCHD10; names clash: Choir of the Storm's Lightning Bolt is
+# UniqueBreachLightningBoltPlayer, Voltaic Staff's and Earthbound's LightningBoltPlayer, which isn't Triggered):
+# Hollow Resonance (HollowResonancePlayer: Assumptions.hollow_main, MECHB78) and every granted main models.GRANTED_MAINS
+# rates from the build's other skills (MECH-B's e42142f1, was 5709ca06, TRAIN 165: Choir of the Storm's Lightning Bolt,
+# Brutus' Lead Sprinkler's Molten Shower, Tempest Caller's Elemental Storm; 0 with a note where nothing feeds it, never
+# the Cooldown cap). For MECH-B (triggered skills from items and passives): the rest stay held until a model rates them.
+TRIGGER_RATED = {"HollowResonancePlayer"} | set(models.GRANTED_MAINS)
 
 
 def triggered_held(ctx: Context, name: str) -> bool:
-    """Is `name` a Triggered granted skill the open screen leaves out (see above)?"""
-    types = (ctx.all_gems.get(name) or {}).get("skillTypes") or []
-    return "Triggered" in types and name not in TRIGGER_RATED
+    """Is `name` a Triggered granted skill the open screen leaves out (see above)? Every gem PoB has under that name (or
+    baseTypeName) is read by its id: the name is held while any of them is Triggered and not TRIGGER_RATED."""
+    gems = [g for g in ctx.data.gems if name in (g.get("name"), g.get("baseTypeName"))] or [ctx.all_gems.get(name) or {}]
+    return any("Triggered" in (g.get("skillTypes") or []) and g.get("grantedEffectId") not in TRIGGER_RATED for g in gems)
 
 
 def triggered_held_names(ctx: Context, ascendancy: str | None = None) -> list[str]:

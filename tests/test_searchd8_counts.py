@@ -66,3 +66,14 @@ def test_nothing_moves_when_the_value_didnt():
     build = CountBuild({(1, 1): 15})
     search = search_with(build, (0.86, 1.55), (0.86, 1.55))
     assert inner.Search.refit_temporary_counts(search) == [] and build.counts[(1, 1)] == 15
+
+
+def test_raging_spirits_temporary_reading_carries_its_research_row():
+    """(SEARCHD10; RESEARCH84 R84-3) Raging Spirits stays counted as Temporary (MEDIUM-HIGH) and its note gives the row
+    at its own limit, 10, beside the Archon of Undeath mix."""
+    spirits = {"id": "base_number_of_raging_spirits_allowed", "value": 10}
+    row = {"name": "Raging Spirits", "count": 24, "own": [spirits], "minion": True}
+    cap, why = inner.gem_count_cap(row, False, (0.6, 2.0), True)
+    assert cap == 16 and "R84-3" in why and "MEDIUM-HIGH" in why and "not Temporary, 10" in why
+    other = {**row, "name": "Raise Zombie"}
+    assert "R84-3" not in inner.gem_count_cap(other, False, (0.6, 2.0), True)[1]
