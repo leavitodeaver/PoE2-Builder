@@ -30351,16 +30351,27 @@ def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[s
 # (checked: every Stats id holding "totem" with move / walk / follow / teleport / reposition / relocat / range: only
 # movement_velocity_+%_per_totem (the PLAYER's speed per totem), totem_placement_range_+%, the totem range stats and the
 # Ancestral Warrior Totem's activation range; KeywordPopups Totem: "allied constructs which use skills for you"; PoB's
-# ModCache has no totem-movement line) (UNVERIFIED by a second source: no poe2db / patch-note check run). The presets'
+# ModCache has no totem-movement line; RESEARCH89 R89-3, HIGH: TotemBase.ot `Pathfinding { immobile = true }` inherited by
+# every player totem .ot (the Ancestral Warrior Totem's spirit warriors too), every totem .act maps Run to Idle, no
+# relocate / follow stat in Stats; poe2db Mortar Cannon's spectre tag `_immobile_`; patch notes 0.1-0.5.5, all 76 totem
+# lines; Splintering Totem's splinters are NEW totems near the old one, not a moved one). The presets'
 # tallied relocations (bosses.relocations, the harm reading: rate a second, metres each) take the boss out of the totem's
 # reach at k = rate x exp(-(reach + its hit radius) / metres) a second (bosses.stay_share's exponential lengths, LOW).
 # The totem's reach: its Totem range (the skill's base_totem_range, "Totem range: {0}" in skill_stat_descriptions, a stat
-# apart from totem_placement_range_+%: read as the range in which the totem uses its skill (MEDIUM-LOW, by the two names;
-# a research question); AWT 6 m, Shockwave Totem / Spell Totem / Siege Ballista 8 m, Artillery Ballista 8 m, Mortar
+# apart from totem_placement_range_+%: the totem's target-pick (aggro) range, the farthest enemy it uses its skill on
+# (RESEARCH89 R89-1, MEDIUM-HIGH: Shockwave Totem's / Dark Effigy's MonsterVarieties MaxAgroRange equal their
+# base_totem_range; poe2db; a self-area skill's own reach caps it, the melee rule below); AWT 6 m, Shockwave Totem / Spell
+# Totem / Siege Ballista 8 m, Artillery Ballista 8 m, Mortar
 # Cannon / Dark Effigy 12 m in PoB's data), and for a MELEE skill not cast at the target the nearer of that and its own
-# reach (PoB's WeaponRangeMetre, or its AreaOfEffectRadius: the farther of the two). The build's "Totem Range" modifiers
-# (totem_range_+%) aren't read: PoB parses none (ModCache: no such line) and their sources weren't searched (UNVERIFIED,
-# a GAP if any exists).
+# reach (PoB's WeaponRangeMetre, or its AreaOfEffectRadius: the farther of the two; R89-1: Shockwave Totem's 3 m slam
+# around the totem, unless Astral Projection casts it at the target). Nothing a player can get changes Totem range
+# (checked: RESEARCH89 R89-2, HIGH: totem_range_+% / base_totem_range / active_skill_targeting_range_+% / the ancestor
+# activation-range stats in every Mods domain, PassiveSkills, SoulCoreStats, GrantedEffectStatSets and quality stats:
+# totem_range_+% is on no player source, base_totem_range on monster mods only; poe2db's five totem pages; PoB's ModCache;
+# patch notes 0.1-0.5.5), so the base is the reach. OPEN (R89-1, UNVERIFIED): whether the Ancestral Warrior Totem's
+# spirit warriors appear at the totem or near the target (the melee rule, the nearer reach, is the safe reading). A
+# socketed spell's own action distance (Spell Totem, no ignore-action-distance flag) is taken as at least the Totem range
+# (MEDIUM-LOW, R89-1: no number found).
 # Headline (a play strategy, the user's 11 Nov rule): the player re-places the totems at the boss each time it leaves
 # their reach: each re-placement leaves the boss with no totem in reach for the placing time (PoB's TotemPlacementTime,
 # the totems placed one after another, the first back after one placing: the mean (up + 1) / 2 placings, MEDIUM-LOW), so
@@ -30435,8 +30446,8 @@ def totem_reach_model(main: Skill | None, summoner: Skill | None, up: float, sta
                         f"placed {totem_placings(k, duration):.3f} times a second (its {duration:.2f} s duration alone: "
                         f"{1 / duration if duration > 0 else 0:.3f}), the placing time charged with the player's time; "
                         f"never re-placed before it expires: x{stay:.3f}; the boss standing still: x1 (PoB's). "
-                        "A totem can't move (UNVERIFIED by a second source); its Totem range read as its use range "
-                        "(MEDIUM-LOW); the build's Totem Range modifiers not read (AUDIT55 A55-4)"),
+                        "A totem can't move (RESEARCH89 R89-3, HIGH); its Totem range is the range it picks a target "
+                        "in (R89-1, MEDIUM-HIGH), and nothing a player can get changes it (R89-2, HIGH) (AUDIT55 A55-4)"),
               "play": (f"Re-place your {summoner.name} at the boss whenever it walks out of reach ({reach:.1f} m)."
                        if replace_k >= stay else f"Let your {summoner.name} expire where it is; re-place it at the boss.")}]
     extra = n * (totem_placings(k, duration) - 1.0 / duration) if duration > 0 else n * k
