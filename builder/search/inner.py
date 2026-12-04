@@ -259,6 +259,18 @@ PRESS_PASSES = max(1, int(os.environ.get("POE2_SEARCH_PRESS_PASSES", "1") or "1"
 # pick was pressed again from its 2/s trial's state) each trial's state is saved and the pick's own saved state is the
 # one kept (the score the choice was made on): 1 = on; OFF (0) until gated
 PRESS_KEEP_TRIAL = os.environ.get("POE2_SEARCH_PRESS_KEEP_TRIAL", "0") == "1"
+# (SEARCH61; the manager's approved fix (a), 4 Dec: SEARCH60's POE2T11248 / 11250) a build whose models cycle between two
+# states (5f4e2f03ca, Leap Slam 2/s: 58,076.9 / 57,637.8 each settle) or slide for several settles (69b25958d1: Leap Slam
+# 2/s's Rage cost reaches the cost check a settle later, 958 -> 124) reads whichever state a FIXED count of settles lands
+# on, so a press trial (one settle) and its re-apply, or a keep / reject trial and the build it keeps, read different
+# states (SYNERGY4's +47% trial vs +34% re-apply). With this on, every trial read in Search (_press, _rescore) settles to
+# rest through the cycle guard (Search._guarded_rest: at most PRESS_REST_PASSES settles; a two-state cycle lands on and
+# reads its LOWER state, the manager's 3 Dec ~08:40 ruling; a slide reads where its passes end), so the reading is the
+# state the build is left in. OFF (0) until gated: it costs settles (2 for a build at rest, up to PRESS_REST_PASSES + 1)
+PRESS_REST = os.environ.get("POE2_SEARCH_PRESS_REST", "0") == "1"
+# (8: a slide can run past 4 settles, c050647a8a POE2T11259: a Shockwave Totem trial read 18,596 after 4 and fell to
+# 1,495 four settles later ('not enough Rage'); a build at rest stops at 2, a cycle at 3-4, so only slides use them all)
+PRESS_REST_PASSES = max(2, int(os.environ.get("POE2_SEARCH_PRESS_REST_PASSES", "8") or "8"))
 # (SEARCH57; TIME5's POE2T11046) a part-time effect never lifts the weighed DPS above its always-on reading
 # (bounded_ratio / capped_uptime_factor): ON; 0 = the SEARCH48 cap at the largest ratio
 UPTIME_BOUND = os.environ.get("POE2_SEARCH_UPTIME_BOUND", "1") != "0"
@@ -1875,8 +1887,7 @@ class Search:
         else:
             choices.pop(name, None)
         setattr(build.objective, PRESS_CHOICES, choices)
-        self.settle()
-        build.score = build.objective.score(build.stats)
+        self._rescore()  # (one settle; with PRESS_REST, to rest through the cycle guard: SEARCH61)
         return build.score, build.objective.dps(build.stats)
 
     def press_round(self, deadline: float) -> bool:
@@ -2099,16 +2110,68 @@ class Search:
         return build.call("summary").get("ascendancyAllocated", 0) > spent
 
     def _rescore(self) -> float:
+        """Settle once and score (build.score); with PRESS_REST (SEARCH61) settled to rest through the cycle guard
+        (_guarded_rest), so a trial and the build it keeps read the same state."""
+        if PRESS_REST:
+            return self._guarded_rest()[0]
+        self.settle()  # (inline, not _settle_read: stand-ins call Search._rescore on a namespace)
+        self.build.score = self.build.objective.score(self.build.stats)
+        return self.build.score
+
+    def _settle_read(self) -> float:
+        """One settle, then build.score from it (the old _rescore)."""
         self.settle()
         self.build.score = self.build.objective.score(self.build.stats)
         return self.build.score
+
+    def _guarded_rest(self, label: str = "", passes: int | None = None) -> tuple[float, float]:
+        """(SEARCH61, PRESS_REST) (score, DPS) of the state the build is LEFT in, settled to rest: settles until one moves
+        the score (ln) by under UPKEEP_REST and the DPS by under UPKEEP_REST of itself, at most `passes`
+        (PRESS_REST_PASSES). Three readings that alternate (inner.alternating on the DPS, SEARCH58's guard, or
+        alternating_scores on the score: two model states feeding each other) stop the loop on the LOWER state (one
+        more settle when it ended on the higher: in a period-2 cycle that settle lands back on the lower), flagged; a reading still moving when the passes end
+        (a slide) is read where it stands. Unlike the old rest read (the lower of the last two while the build stays
+        in the last state), the reading is always the build's own state, so a trial and its re-apply agree.
+        Counted in self.rest_reads / rest_settles / rest_cycles / rest_unsettled (the cost and what was found)."""
+        build, readings, rested, cycle = self.build, [], False, False
+        for _ in range(passes or PRESS_REST_PASSES):
+            readings.append((self._settle_read(), build.objective.dps(build.stats)))
+            if len(readings) > 1:
+                (s0, d0), (s1, d1) = readings[-2], readings[-1]
+                if abs(s1 - s0) < UPKEEP_REST and abs(d1 - d0) <= UPKEEP_REST * abs(d0):
+                    rested = True
+                    break
+            if CYCLE_GUARD and len(readings) >= 3 and (alternating([d for _, d in readings[-3:]])
+                                                       or alternating_scores([sc for sc, _ in readings[-3:]])):
+                cycle = True
+                break
+        if cycle and (readings[-1][1], readings[-1][0]) > (readings[-2][1], readings[-2][0]):
+            readings.append((self._settle_read(), build.objective.dps(build.stats)))  # (back to the lower state)
+        self.rest_reads = getattr(self, "rest_reads", 0) + 1
+        self.rest_settles = getattr(self, "rest_settles", 0) + len(readings)
+        if cycle:
+            self.rest_cycles = getattr(self, "rest_cycles", 0) + 1
+        elif not rested:
+            self.rest_unsettled = getattr(self, "rest_unsettled", 0) + 1
+        if label or not rested:
+            log = getattr(self, "upkeep_rest_log", None)
+            if log is None:
+                log = self.upkeep_rest_log = []
+            if len(log) < 2000:  # (a long search's unlabelled trial reads: bounded)
+                log.append({"label": label, "dps": [round(d, 1) for _, d in readings], "at_rest": rested,
+                            **({"cycle": True} if cycle else {})})
+        return readings[-1]
 
     def _rest_rescore(self, label: str = "", passes: int | None = None) -> tuple[float, float]:
         """(SEARCH46; GEM53's finding on b15, the manager 28 Nov: one settle of an unchanged build isn't repeatable, x0.852
         on b15's Sigil of Power, so an on / off comparison of two single settles compares drift) (score, DPS) settled to
         rest: _rescore again until a settle moves the score (ln) by under UPKEEP_REST and the DPS by under UPKEEP_REST of
         itself, at most UPKEEP_REST_PASSES settles; not at rest, the LOWER of the last two readings (DPS, then score), as
-        the finish (finish_to_rest). Each reading is logged in upkeep_rest_log with its label."""
+        the finish (finish_to_rest). Each reading is logged in upkeep_rest_log with its label.
+        (SEARCH61) With PRESS_REST, the guarded read instead (_guarded_rest: the reading is the state the build is left
+        in, a two-state cycle on its lower state)."""
+        if PRESS_REST:
+            return self._guarded_rest(label, passes)
         build, readings, rested = self.build, [], False
         for _ in range(passes or UPKEEP_REST_PASSES):
             readings.append((self._rescore(), build.objective.dps(build.stats)))
@@ -3378,6 +3441,9 @@ class Search:
             "passes": self.passes, "passes_done": self.passes_done, "problems": self.problems, "reverts": build.reverts,
             "restore_drift": restore_drift(build), "over_budget": build.over_budget, "gear": self.gear_census(),
             "line": {"passes": self.line_passes, "resume": self.resume_step},  # (M1: the line's pass, where it goes on)
+            **({"press_rest": {"reads": getattr(self, "rest_reads", 0), "settles": getattr(self, "rest_settles", 0),
+                               "cycles": getattr(self, "rest_cycles", 0), "unsettled": getattr(self, "rest_unsettled", 0)}}
+               if PRESS_REST else {}),  # (SEARCH61: the guarded trial reads' cost and what they met)
             "condition_sources": list(self.sources.kept),
             "escalations": self.escalations, "multipliers": dict(build.objective.multipliers),
             "overrun": dict(self.overrun), "support_census": dict(self.gems.census),
@@ -3442,6 +3508,14 @@ def alternating(readings: list[float]) -> bool:
     a, b, c = readings
     return (abs(c - a) <= UPKEEP_REST * max(abs(a), 1e-12) and abs(b - a) > UPKEEP_REST * max(abs(a), abs(b))
             and abs(c - b) > UPKEEP_REST * max(abs(b), abs(c)))
+
+
+def alternating_scores(scores: list[float]) -> bool:
+    """(SEARCH61) Three scores (ln, so an absolute line: the rest test's UPKEEP_REST) a, b, c: c back within UPKEEP_REST of
+    a while b is UPKEEP_REST or more from both. A cycle the DPS can't show: 69b25958d1 (POE2T11256) flips a hard deficit
+    ('Skill costs: not enough Rage') on and off each settle at the same DPS, score -132.67 / -1,000,132.67."""
+    a, b, c = scores
+    return abs(c - a) < UPKEEP_REST and abs(b - a) >= UPKEEP_REST and abs(c - b) >= UPKEEP_REST
 
 
 def _note_cycle(search: Any, one: tuple[float, dict], two: tuple[float, dict], kept: float) -> None:
