@@ -485,7 +485,7 @@ def test_a_pair_is_also_pressed_from_a_joint_start(monkeypatch):
         build.score = 1.0
     fake = SimpleNamespace(build=build, settle=lambda: None, press_round=press_round, _press_pair_from=press_pair_from,
                            press_candidates=lambda: {"Armour Breaker": {}, "Leap Slam": {}}, press_rows={},
-                           upkeep_round=lambda: None, ranked_rates={"Leap Slam": 0.25})
+                           upkeep_round=lambda: None, ranked_rates={"Leap Slam": 0.25}, _keep_rows=lambda names: None)
     inner.Search._chain_press(fake, {"Armour Breaker", "Leap Slam"}, float("inf"))
     how = fake.chain_press_how
     assert how["plain"] == 1.0 and how["kept"] == "joint" and build.score == 3.0
@@ -599,9 +599,9 @@ def test_the_chosen_rate_is_read_from_the_trials_start(monkeypatch):
     build = SimpleNamespace(objective=SimpleNamespace(), restore=lambda snap: calls.append(("restore", snap)))
     monkeypatch.setattr(inner, "press_choices", lambda b: {"Sunder": 0.5})
     fake = SimpleNamespace(build=build, _press=lambda n, r: calls.append(("press", n, r)),
-                           upkeep_round=lambda: calls.append("upkeep"))
+                           upkeep_round=lambda: calls.append("upkeep"), _keep_rows=lambda names: calls.append(("rows", list(names))))
     inner.Search._press_from(fake, "Sunder", {"pre": 1})
-    assert calls == [("restore", {"pre": 1}), ("press", "Sunder", 0.5), "upkeep"]
+    assert calls == [("restore", {"pre": 1}), ("rows", ["Sunder"]), ("press", "Sunder", 0.5), "upkeep"]
 
 
 def test_the_rankings_rate_is_read_too_and_the_higher_kept(monkeypatch):
@@ -621,7 +621,8 @@ def test_the_rankings_rate_is_read_too_and_the_higher_kept(monkeypatch):
 
     def press(name, rate):
         state["rate"], build.score = rate, scores[rate]
-    fake = SimpleNamespace(build=build, _press=press, upkeep_round=lambda: None, ranked_rates={"Armour Breaker": 1.0})
+    fake = SimpleNamespace(build=build, _press=press, upkeep_round=lambda: None, ranked_rates={"Armour Breaker": 1.0},
+                           _keep_rows=lambda names: None)
     inner.Search._press_from(fake, "Armour Breaker", {"score": 1.0, "rate": 0.0})
     assert state["rate"] == 1.0 and build.score == 1.25
     assert fake.ranked_replays["Armour Breaker"]["press_round"] == 0.0
@@ -855,3 +856,14 @@ def test_an_unused_trial_skill_gets_its_supports_while_pressed(monkeypatch):
     assert pressed == [("Armour Breaker", 1.0)] and fake.supports_pressed == {"Armour Breaker": 1.0}
     fake._side_use = lambda n, i: (0.5, "chosen")
     assert inner.Search._pressed_for_supports(fake, "Armour Breaker", 9) is False and len(pressed) == 1
+
+
+def test_a_replay_from_the_trials_start_re_registers_the_press_row(monkeypatch):
+    """(SYNERGY4, POE2T11171 / 11173 / 11175: Build.restore puts back press_rows, and a trial's start predates the new
+    skill's row, so its replayed rate was dropped: Armour Breaker read the same score at 0.5, 1 and 2 a second) After the
+    restore the skill's row is registered again from press_candidates, before the rate is pressed."""
+    fake = SimpleNamespace(press_rows={"Leap Slam": {"row": {"a": 1}, "with": 5.0}},
+                           press_candidates=lambda: {"Armour Breaker": {"b": 2}, "Leap Slam": {"a": 1}})
+    inner.Search._keep_rows(fake, ["Armour Breaker", "Leap Slam", "Ghost"])
+    assert fake.press_rows["Armour Breaker"] == {"row": {"b": 2}}
+    assert fake.press_rows["Leap Slam"] == {"row": {"a": 1}, "with": 5.0} and "Ghost" not in fake.press_rows

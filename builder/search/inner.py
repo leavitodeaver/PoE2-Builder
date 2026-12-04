@@ -335,6 +335,10 @@ RANKED_REPLAY = os.environ.get("POE2_SEARCH_RANKED_REPLAY", "1") != "0"
 # (SYNERGY4, probe POE2T11172) a trial skill left unused by the press round gets its supports round while pressed at its
 # ranking's rate (Search._pressed_for_supports). =0: the supports round at whatever rate the press round left
 SUPPORTS_PRESSED = os.environ.get("POE2_SEARCH_SUPPORTS_PRESSED", "1") != "0"
+# (SYNERGY4, probes POE2T11171 / 11173 / 11175) a rate pressed again from a trial's `pre` re-registers the skill's press
+# row first (Search._keep_rows: Build.restore puts back press_rows, and `pre` predates the row). =0: the old replay, which
+# left a new skill's replayed rate dropped (read as unpressed)
+PRESS_ROWS_KEPT = os.environ.get("POE2_SEARCH_PRESS_ROWS_KEPT", "1") != "0"
 # (SYNERGY2, PHASE 2; THE USER, 2 Dec ~20:10: "the "main" skill [needn't] be the highest damage source. say 'armour breaker'
 # is chosen as the primary skill ... a side skill can be used to consume fully broken armour and do a ton more damage")
 # The side presses step's THIRD ranking: a PAYOFF beside a SETUP main: candidates whose own gem reads or consumes a state the
@@ -2580,6 +2584,8 @@ class Search:
         build = self.build
         rate = press_choices(build).get(name, 0.0)
         build.restore(pre)
+        if PRESS_ROWS_KEPT:
+            self._keep_rows([name])
         self._press(name, rate)
         self.upkeep_round()  # (as press_round ends: the kept-up side skills' casts after the chosen rate)
         # (SYNERGY4, RANKED_REPLAY; probe POE2T11167: beside a Boneshatter main the ranking read Armour Breaker at 1/s as
@@ -2590,6 +2596,8 @@ class Search:
             return
         chosen, kept = build.score, build.snapshot()
         build.restore(pre)
+        if PRESS_ROWS_KEPT:
+            self._keep_rows([name])
         self._press(name, ranked)
         self.upkeep_round()
         self.ranked_replays = {**(getattr(self, "ranked_replays", None) or {}),
@@ -2611,6 +2619,17 @@ class Search:
         self._press(name, rate)
         self.supports_pressed = {**(getattr(self, "supports_pressed", None) or {}), name: rate}
         return True
+
+    def _keep_rows(self, names) -> None:
+        """(SYNERGY4; probes POE2T11171 / 11173 / 11175) Re-register the press rows of `names` after a restore: Build.restore
+        puts back the search's scoring state, press_rows included, and a trial's `pre` is taken BEFORE the press round
+        registers the new skill's row, so a rate pressed again from `pre` (_press_from, _press_pair_from, the chain's
+        grid) was dropped by press_sync for a skill with no row: Armour Breaker read the same score at 0.5, 1 and 2 a
+        second beside Leap Slam (and Boneshatter beside Resonating Shield), as if never pressed."""
+        found = self.press_candidates()
+        rows = {n: {**self.press_rows.get(n, {}), "row": found[n]} for n in names if n in found}
+        if rows:
+            self.press_rows = {**self.press_rows, **rows}
 
     def _side_use(self, name: str, index: int | None) -> tuple[float, str]:
         """(SYNERGY1) (uses a second, how) of a side group as the models count it (models.press_use_rate: its cooldown,
@@ -2675,6 +2694,8 @@ class Search:
         build = self.build
         rates = {n: press_choices(build).get(n, 0.0) for n in names}
         build.restore(pre)
+        if PRESS_ROWS_KEPT:
+            self._keep_rows(names)
         choices = press_choices(build)
         for n, rate in rates.items():
             if rate > 0:
@@ -2739,6 +2760,7 @@ class Search:
             if clock.now() > deadline:
                 break
             build.restore(pre)
+            self._keep_rows(seeded)
             choices = press_choices(build)
             for n, rate in zip(seeded, rates):
                 choices[n] = rate
@@ -2755,6 +2777,7 @@ class Search:
             build.restore(kept)
             return
         build.restore(pre)
+        self._keep_rows(seeded)
         choices = press_choices(build)
         for n, rate in zip(seeded, best[1]):
             choices[n] = rate
