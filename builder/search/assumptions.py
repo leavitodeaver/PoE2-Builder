@@ -12572,8 +12572,8 @@ class Assumptions:
         for skill in skills:
             name = skill["name"]
             if (skill["disabled"] or name not in PRESSED_SOURCES or name == main or skill.get("group") == main_index
-                    or skill.get("group") in pressed):
-                continue
+                    or skill.get("group") in pressed or skill.get("triggered")):
+                continue  # (MECHB100, on loan: a TRIGGERED source (a meta gem's Living Bomb) costs the player no press)
             rate = REMNANT_SOURCES[name][0] * (skill.get("cooldownRecovery") or 1.0)
             if name == LIVING_BOMB:
                 rate = living_bomb_rate(build.call("stats", fields=list(LIVING_BOMB_FIELDS)), skill.get("castTime") or 0.0)[0]
