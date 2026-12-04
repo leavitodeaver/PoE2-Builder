@@ -9440,6 +9440,10 @@ def consume_reapply(stats: dict, ailment: str) -> float:
 # Murderous Intent gives keeps PoB's price (LOW: that skill's Heavy Stuns / Empowered uses aren't read), as does a
 # culling skill no rate was read for.
 CULL_WINDOW_FIELDS = ("CullMultiplier", "Speed", "HitChance", "TotalDPS", "TotalDotDPS", "FullDPS")
+# (MECH132) =0 each: as before (a side Cull at its attack speed, Assumptions.other_culler; an unticked main's Cull at
+# PoB's whole multiplier, Assumptions.cull_window), for before / after probes
+CULL_SIDE_USES = os.environ.get("POE2_CULL_SIDE_USES", "1") != "0"
+CULL_UNTICKED = os.environ.get("POE2_CULL_UNTICKED", "1") != "0"
 
 
 # Life bars (MECHC31; RESEARCH26 R26-64, olroth-arbiter-life-heal.md, MEDIUM: two 0.5 guides and the 0.4.0 note): the
@@ -9510,6 +9514,18 @@ def cull_window_scale(full_mult: float, main_mult: float, pool: float, dps: floa
     if main_mult < full_mult - 1e-6:
         osplit = (other or {}).get("split") or {}
         ohits = float((other or {}).get("hits") or 0.0)
+        if (other is not None and other.get("rated") and ohits <= 0 and dps > 0 and pool > 0
+                and abs(float(other.get("mult") or 0.0) - full_mult) <= 1e-3 * full_mult):
+            # (MECH132, an OVERCOUNT before: PoB's whole price kept) the other skill is used 0 times a second (not
+            # pressed, no cooldown or duration sets a rate: Assumptions.other_culler's uses), so its Cull lands never;
+            # only the main skill's own, smaller Cull saves time
+            how = (f"{other.get('name')} has PoB's x{full_mult:.3f} Cull but is used 0 times ({other.get('uses_how') or 'no rate'}): "
+                   "its Cull saves nothing")
+            if main_mult > 1.0:
+                mscale, mhow, _ = cull_window_scale(main_mult, main_mult, pool, dps, hits, hit_dps, dot_dps, split, heavy,
+                                                    empowered, bars=bars)
+                return min(mscale * (main_mult - 1.0) / (full_mult - 1.0), 1.0), f"{how}; the main skill's own: {mhow}", "MEDIUM"
+            return 0.0, how, "MEDIUM"
         if (other is None or abs(float(other.get("mult") or 0.0) - full_mult) > 1e-3 * full_mult or ohits <= 0
                 or dps <= 0 or pool <= 0 or osplit.get("heavyOnly") or osplit.get("empowerOnly")):
             why = ("its Cull lands only on Heavy Stuns or Empowered uses, which aren't read for it"

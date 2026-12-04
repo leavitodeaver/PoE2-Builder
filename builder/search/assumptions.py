@@ -8690,7 +8690,12 @@ class Assumptions:
                        for o in (getattr(build, "equipped", None) or {}).values())
         murderous = any(x["name"] == models.MURDEROUS_INTENT and x.get("enabled", True)
                         for g in build.groups() if g.get("enabled") is not False for x in g["gems"])
-        if entry is None and not on_block and not murderous:
+        # (MECH132, SEARCH60 via the manager 4 Dec 00:14, an OVERCOUNT before on references and imports: with the main
+        # group not ticked into Full DPS, PoB builds no "Full Culling DPS" entry, so this returned early and the main's
+        # Cull counted at PoB's whole CullMultiplier, main_dps x 1.0) the main skill's own Cull, read from its stats
+        # (objective.main_cull's prefix: the minion's where the minion's DPS is the main one), priced the same way
+        unticked = self.unticked_cull() if entry is None and conditions_mod.CULL_UNTICKED else None
+        if entry is None and unticked is None and not on_block and not murderous:
             return []
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         stats = build.call("stats", fields=list(conditions_mod.CULL_WINDOW_FIELDS)
@@ -8701,6 +8706,23 @@ class Assumptions:
         split = build.call("cullSplit") or {}
         notes = []
         hit_gain = 0.0  # (the hit Cull's gain over base, as counted)
+        if unticked is not None:
+            m, own = unticked
+            if full <= 0:  # (no group in Full DPS: the objective scores the main skill alone)
+                base = own["dps"] / m
+            heavy = models.heavy_stun_rate({**build.call("stats", fields=models.MODEL_FIELDS),
+                                            **models.dazed_stats(build)})[0] if split.get("heavyOnly") else 0.0
+            empowered = self.empowered_uses(stats) if split.get("empowerOnly") else None
+            scale, how, confidence = conditions_mod.cull_window_scale(
+                m, m, conditions_mod.boss_pool(boss), own["dps"] / m, own["hits"], own["hit"], own["dot"], split, heavy,
+                empowered, None, bars=conditions_mod.life_bars(boss))
+            hit_gain = (m - 1.0) * scale if full <= 0 else 0.0
+            if scale < 1.0 or how:
+                build.objective.cull_scale = scale
+                notes.append({"label": f"Culling Strike against {boss}: the time a Cull saves*",
+                              "value": f"x{scale:.3f} of PoB's",
+                              "basis": how + "; the main skill isn't in Full DPS, so its own CullMultiplier (x"
+                                       f"{m:.3f}) is the one rescaled", "confidence": confidence})
         if entry is not None:
             mult = 1.0 + culled / max(base, 1e-9)
             # (MECH59: a Cull only Heavy Contact gives lands on the main skill's Heavy Stuns of the boss)
@@ -8751,6 +8773,21 @@ class Assumptions:
         return [{"label": label, "value": f"+{gain:.2%} DPS", "basis": basis + "; counted on all of the build's damage, "
                  "main-skill scoring too", "confidence": "MEDIUM", "play": play}]
 
+    def unticked_cull(self) -> tuple[float, dict] | None:
+        """(MECH132, cull_window's note) (the main skill's own CullMultiplier m, {dps: its DPS with PoB's Cull, hits: its
+        hits a second, hit / dot: its hit and damage-over-time DPS}) where m > 1 and PoB built no Full Culling DPS entry
+        (the main group not ticked into Full DPS); the minion's fields where the minion's DPS is the main one, as
+        objective.main_cull reads them. None otherwise."""
+        names = ("CombinedDPS", "ShowAverage", "CullMultiplier", "ReservationDpsMultiplier", "TotalDPS", "AverageDamage",
+                 "TotalDotDPS", "Speed", "HitChance")
+        stats = self.build.call("stats", fields=[p + f for p in ("", "Minion.") for f in names])
+        prefix = "Minion." if per_second(stats, "Minion.") > per_second(stats) else ""
+        m, dps = number(stats.get(prefix + "CullMultiplier")), per_second(stats, prefix)
+        if m <= 1.0 + 1e-9 or dps <= 0:
+            return None
+        return m, {"dps": dps, "hit": number(stats.get(prefix + "TotalDPS")), "dot": number(stats.get(prefix + "TotalDotDPS")),
+                   "hits": number(stats.get(prefix + "Speed")) * (number(stats.get(prefix + "HitChance")) or 100.0) / 100.0}
+
     def other_culler(self, mult: float) -> dict | None:
         """MECH64: the Full DPS skill other than the main one whose Culling multiplier PoB's Full DPS takes (the largest,
         Calcs.lua mergeFullDPSPass's "cull" mode), with its hits per second (useRates' cooldown-capped speed x hit
@@ -8763,14 +8800,31 @@ class Assumptions:
         if not indices:
             return None
         rates = build.call("useRates", indices=indices)["rates"]
-        best = max((r for r in rates if number(r.get("cullMultiplier")) > 1.0), default=None,
-                   key=lambda r: number(r.get("cullMultiplier")))
-        if best is None or abs(number(best["cullMultiplier"]) - mult) > 1e-3 * mult:
+        # (MECH132, SYNERGY3 / SYNERGY2 via the manager 3 Dec 20:42, an OVERCOUNT before: the side group's hits were its
+        # ATTACK SPEED, so a side group pressed 0 times culled for the whole build, up to +2.7% Full DPS) its hits are
+        # its USES: PoB's trigger rate for a triggered skill, else conditions.skill_use_rate (its cooldown, its
+        # duration, the search's press choice, else 0), as side_hit_rows reads every other side skill; x hit chance.
+        # Of several side skills with PoB's multiplier, the one landing most hits
+        choices = models.press_choices(build)
+
+        def uses(r: dict) -> tuple[float, str]:
+            if not conditions_mod.CULL_SIDE_USES:  # (=0: its speed, as before; unrated)
+                return number(r.get("speed")), "its speed (POE2_CULL_SIDE_USES=0)"
+            if r.get("triggered"):
+                return number(r.get("speed")), "PoB's trigger rate"
+            each, why, _ = conditions_mod.skill_use_rate(r, choices)
+            return each, why
+        culling = [r for r in rates if number(r.get("cullMultiplier")) > 1.0
+                   and abs(number(r.get("cullMultiplier")) - mult) <= 1e-3 * mult]
+        if not culling:
             return None
+        rated = [(r, *uses(r)) for r in culling]
+        best, each, why = max(rated, key=lambda x: x[1] * (number(x[0].get("hitChance")) or 100.0))
         count = next((number(e.get("count")) or 1.0 for e in (build.stats or {}).get("SkillDPS") or []
                       if e.get("name") == best.get("name")), 1.0)
         return {"name": best.get("name"), "mult": number(best["cullMultiplier"]),
-                "hits": number(best.get("speed")) * (number(best.get("hitChance")) or 100.0) / 100.0,
+                "hits": each * (number(best.get("hitChance")) or 100.0) / 100.0, "rated": conditions_mod.CULL_SIDE_USES,
+                "uses_how": why,
                 "hitDps": number(best.get("hitDPS")) * count, "split": best.get("cullSplit") or {}}
 
     def malice_rate(self, build) -> tuple[float, float] | None:
