@@ -5283,7 +5283,8 @@ class Assumptions:
                 if models.RAISE_SHIELD in raised_presses else 0.0)
         energy_mods, energy_notes, energy_groups = models.energy_model(inputs, stats, found, main, supports, qualities,
                                                                        models.press_choices(build), feeders,
-                                                                       getattr(self, "undeath_limit", None))
+                                                                       getattr(self, "undeath_limit", None),
+                                                                       self.side_feeders(found, main))  # (MECHB101)
         build.invocation_banks = [n.pop("bank") for n in energy_notes if "bank" in n]  # (RAMP10: fight_ramp's opener)
         cap_mods, cap_notes = self.mana_cap(main, feeders)  # (MECHB64, R60-4: the headline)
         # (MECHC64: the capped share of the main skill's Mana spend, for conditions' Sigil of Power stages)
@@ -15110,6 +15111,42 @@ class Assumptions:
             out.append({"name": s.name, "uses": uses, "speed": conditions_mod.use_ceiling(row),
                         "why": why, "row": row, "final": s.energy_final, **self.feed_beside(s)})
         return {g: out for g in metas} if out else {}
+
+    def side_feeders(self, found: list, main) -> dict[int, list[dict]]:
+        """(MECHB101, models.SIDE_META_FEED) {side meta group: [{name, uses, speed, why, row, final}]} for a Cast on
+        Critical / Elemental Ailment group whose spell isn't the main skill: the skills you use in other groups than the
+        main's and the metas' (energy_feeders' filter), `uses` the player-time ledger's granted presses (press_scales x
+        the row's speed, a round behind); a skill the ledger doesn't press gets 0 (named in the note)."""
+        if not models.SIDE_META_FEED or main is None:
+            return {}
+        sides = sorted({s.group for s in found if s.energy and s.group is not None and s.group != main.group
+                        and (models.META_GEMS.get(s.name) or {}).get("gain") in models.FEED_KINDS})
+        if not sides:
+            return {}
+        metas = {s.group for s in found if s.energy and s.group is not None}
+        build = self.build
+        gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
+        raw = {e["name"]: e for e in build.call("activeSkills")["skills"] if not e.get("disabled")}
+        side_can = [s for s in found if s.group is not None and s.group not in metas and s.group != main.group
+                    and not s.triggered and not s.energy and not s.by_totem and s.summon is None and s.minion is None
+                    and s.name not in models.CANNOT_GENERATE_ENERGY
+                    and conditions_mod.daze_hitter(gems.get(s.name), [raw[s.name]] if s.name in raw else None)]
+        if not side_can:
+            return {}
+        side_rows = {r.get("index"): r for r in rated_rows(build, sorted({s.group for s in side_can}))}
+        side_press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+        side_out = []
+        for s in side_can:
+            side_row = side_rows.get(s.group)
+            if (not side_row or not str(side_row.get("name") or "").startswith(s.name) or side_row.get("triggered")
+                    or str(side_row.get("name") or "").startswith((models.ORB_OF_STORMS, models.GALVANIC_FIELD))):
+                continue  # (as energy_feeders: a group's row is its rated active skill; Orb / Field casts aren't hits)
+            share = models.number(side_press.get(side_row.get("name"), 0.0))
+            speed = models.number(side_row.get("speed"))
+            side_out.append({"name": s.name, "uses": max(share, 0.0) * speed, "speed": conditions_mod.use_ceiling(side_row),
+                             "why": f"pressed x{share:.3f} of its {speed:.2f}/s (the ledger's grant)" if share > 0 else "",
+                             "row": side_row, "final": s.energy_final, **self.feed_beside(s)})
+        return {g: side_out for g in sides} if side_out else {}
 
     def feed_beside(self, s) -> dict:
         """(MECHB63, models.FEED_BESIDE) {"beside": [row]}: a feeder's other stat set's useRates row, the hit each use

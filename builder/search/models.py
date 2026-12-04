@@ -4748,34 +4748,45 @@ def feed_use_time(f: dict) -> float:
     return per if per > 0 else (1.0 / f["speed"] if f.get("speed", 0) > 0 else 0.0)
 
 
+def feed_hit(kind: str, row: dict, f: dict, power: float, threshold: float) -> tuple[float, float]:
+    """(Energy, crits) one hit of a feeder's use gives a `kind` ("crit" / "ailment") meta gem (energy_feed's reading;
+    lifted out for side_feed, MECHB101)."""
+    hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+    crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
+    scale = max(0.0, 1.0 + number(f.get("final")) / 100.0)
+    if kind == "crit":
+        # (MECHB83, MECH123's note: a weapon attack's row leaves the top-level <Type>CritAverage empty, so its crits
+        # fed no Energy; typed_averages reads its hands, a hand's hit average where its crit isn't given)
+        typed = typed_averages(row)
+        crit_hit = sum(typed[t][1] for t in DAMAGE_TYPES)
+        share = min(1.0, crit_hit / threshold) if threshold > 0 else 1.0
+        return hit * crit * power * share * scale, hit * crit
+    shock = min(number(row.get("ShockChancePerHit")), 100.0) / 100.0
+    ignite = min(number(row.get("IgniteChancePerHit")), 100.0) / 100.0
+    burn = number(row.get("IgniteDPS")) * number(row.get("IgniteDuration"))
+    share = min(1.0, burn / threshold) if threshold > 0 else 1.0
+    return hit * (shock + ignite * share) * power * scale, hit * crit
+
+
+def feed_use(kind: str, f: dict, power: float, threshold: float) -> tuple[float, float]:
+    """(Energy a use, crits a use) of a feeder: its own hit, plus FEED_BESIDE's other stat set's hit."""
+    energy, crits = feed_hit(kind, f["row"], f, power, threshold)
+    for row in f.get("beside") or ():
+        more, more_crits = feed_hit(kind, row, f, power, threshold)
+        energy, crits = energy + more, crits + more_crits
+    return energy, crits
+
+
 def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, float, str]:
     """(Energy a second, crits a second, how) the build's self-used skills give a `kind` meta gem (see the note above).
     `feeders`: [{name, uses (0: at will), speed, why, row, final}]."""
     power, threshold = power_of(stats), number(stats.get("EnemyAilmentThreshold"))
 
     def each(f: dict) -> tuple[float, float]:  # (Energy a use, crits a use: its own hit, plus FEED_BESIDE's)
-        energy, crits = one(f["row"], f)
-        for row in f.get("beside") or ():
-            more, more_crits = one(row, f)
-            energy, crits = energy + more, crits + more_crits
-        return energy, crits
+        return feed_use(kind, f, power, threshold)
 
     def one(row: dict, f: dict) -> tuple[float, float]:  # (Energy, crits) of one hit of a use
-        hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
-        crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
-        scale = max(0.0, 1.0 + number(f.get("final")) / 100.0)
-        if kind == "crit":
-            # (MECHB83, MECH123's note: a weapon attack's row leaves the top-level <Type>CritAverage empty, so its crits
-            # fed no Energy; typed_averages reads its hands, a hand's hit average where its crit isn't given)
-            typed = typed_averages(row)
-            crit_hit = sum(typed[t][1] for t in DAMAGE_TYPES)
-            share = min(1.0, crit_hit / threshold) if threshold > 0 else 1.0
-            return hit * crit * power * share * scale, hit * crit
-        shock = min(number(row.get("ShockChancePerHit")), 100.0) / 100.0
-        ignite = min(number(row.get("IgniteChancePerHit")), 100.0) / 100.0
-        burn = number(row.get("IgniteDPS")) * number(row.get("IgniteDuration"))
-        share = min(1.0, burn / threshold) if threshold > 0 else 1.0
-        return hit * (shock + ignite * share) * power * scale, hit * crit
+        return feed_hit(kind, row, f, power, threshold)
 
     def beside_how(f: dict) -> str:
         if f.get("beside_off"):  # (R60-1: Pierce / Chain / Fork move the explosion off the struck boss)
@@ -4837,17 +4848,60 @@ def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, flo
     return gain, crits, how
 
 
+# (MECHB101; RAMP11's note, the manager 4 Dec 11:54, a likely UNDERCOUNT) A Cast on Critical / Elemental Ailment gem whose
+# spell is NOT the main skill (a SIDE meta) was fed by the main skill's own hits alone (energy_gain on the main's stats),
+# however many other skills the player uses. The game: Cast on Critical "Gains {0} Energy per Power of enemies you
+# Critically Hit with Skills, modified by the percentage of the enemy's Ailment Threshold the Critical Hit will deal"
+# (skill_stat_descriptions.csd, cast_on_crit_gain_X_centienergy_per_monster_power_on_crit, game 26650308): any of your
+# skills; KeywordPopups Energy: "Energy cannot be gained from direct effects of Triggered Skills". Second source: patch
+# 0.1.0d Hotfix 1 ("Cast on Critical Strike now also cares about the Damage of the hit ... to prevent the use of high-crit
+# low level skills": other skills feed it). So a side meta is fed by EVERY skill you use, at the rate you use it:
+#   - the main skill's hits as before (energy_gain), unless the main is itself TRIGGERED (a Cast on Critical's Comet:
+#     37c4038d1c's side Cast on Elemental Ailment groups were fed by the triggered Comet's Shocks and Ignites, an
+#     OVERCOUNT by the Energy rule above): then 0;
+#   - the other skills you use (Assumptions.side_feeders, energy_feeders' filter: not triggered, not by a totem, not a
+#     minion's, hitting), each at the rate the build already uses it, so no time is counted twice: where the main is a
+#     fed meta spell, the uses energy_feed gave each feeder (MECHB100's time split); else the player-time ledger's
+#     granted presses (press_scales x the row's speed, a round behind); a skill neither gives is not used: 0, named.
+# POE2_SIDE_META_FEED=0: the old reading (the main skill's hits alone, a triggered main's too).
+SIDE_META_FEED = os.environ.get("POE2_SIDE_META_FEED", "1") != "0"
+
+
+def side_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, float, str]:
+    """(MECHB101, SIDE_META_FEED's note) (Energy a second, crits a second, how) the skills you use other than the main
+    give a side `kind` meta gem, each at its `uses` (the rate the build already uses it: no hold here)."""
+    power, threshold = power_of(stats), number(stats.get("EnemyAilmentThreshold"))
+    gain = crits = 0.0
+    parts, idle = [], []
+    for f in feeders:
+        uses = max(number(f.get("uses")), 0.0)
+        if uses <= 0:
+            idle.append(f["name"])
+            continue
+        energy, crit = feed_use(kind, f, power, threshold)
+        gain, crits = gain + uses * energy, crits + uses * crit
+        parts.append(f"{f['name']} {uses:.2f} uses/s ({f.get('why') or 'its granted presses'}) for {energy:.2f} Energy "
+                     "a use")
+    how = "; ".join(parts) if parts else "none of them"
+    if idle:
+        how += f" (not used by the build's time: {', '.join(dict.fromkeys(idle))}: 0)"
+    return gain, crits, how
+
+
 def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill | None,
                  supports: dict[int, list[str]] | None = None, qualities: dict[int, float] | None = None,
                  choices: dict[str, float] | None = None,
                  feeders: dict[int, list[dict]] | None = None,
-                 undeath: tuple[float, float] | None = None) -> tuple[list, list, set[int]]:
+                 undeath: tuple[float, float] | None = None,
+                 side_feeders: dict[int, list[dict]] | None = None) -> tuple[list, list, set[int]]:
     """Trigger rates for the spells socketed in meta skills that gain Energy, fed by the main skill. Every spell in a meta
     group triggers once per round, and a round costs all their Energy: a second spell halves (about) the first's rate.
     `supports` ({group: support names}) adds the meta group's own Energy supports (META_SUPPORTS). `qualities` ({group:
     the meta gem's quality}) and `choices` (press_choices) set an Invocation's store and press rate (invocation_release).
     `feeders` ({meta group: its self-used feeders}, energy_feed) feed a meta gem whose triggered spell is the main skill.
     `undeath`: Archon of Undeath's (share up, limit factor) for the Temporary minions' limit (UNDEATH_LIMIT_STAT; MECHB61).
+    `side_feeders` ({side meta group: the other skills you use, `uses` their granted presses}; MECHB101, SIDE_META_FEED)
+    feed a meta gem whose spell isn't the main skill, beside the main's own hits.
     Returns (mods, notes, groups whose damage counts)."""
     mods: list[dict] = []
     notes: list[dict] = []
@@ -4857,6 +4911,13 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
     doubled = inputs.has("EnergyDoubled")
     main_crits_recently = crits_per_second(stats) * RECENTLY >= 1
     last: tuple[int, int, set[str]] | None = None
+    # (MECHB101) a fed main meta's feeding first, so its feeders' uses (energy_feed's "used") are known to the side metas
+    fed_main: dict[int, tuple[float, float, str]] = {}
+    if main is not None and main.group is not None and (feeders or {}).get(main.group):
+        main_meta = next((s for s in skills if s.energy and s.group == main.group and s.name in META_GEMS
+                          and META_GEMS[s.name]["gain"] in FEED_KINDS), None)
+        if main_meta is not None:
+            fed_main[main.group] = energy_feed(META_GEMS[main_meta.name]["gain"], feeders[main.group], stats)
 
     def own_group() -> None:  # (MECHB62, U1: the last meta group's spell mods reach that group's copy only)
         if last is not None:
@@ -4876,7 +4937,8 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         feeding = None  # (MECHB59: the main skill is the meta's own spell, so the skills you use feed it: energy_feed)
         if (meta.name in META_GEMS and main is not None and main.group == meta.group
                 and META_GEMS[meta.name]["gain"] in FEED_KINDS and (feeders or {}).get(meta.group)):
-            feeding = energy_feed(META_GEMS[meta.name]["gain"], feeders[meta.group], stats)
+            feeding = (fed_main.get(meta.group) or
+                       energy_feed(META_GEMS[meta.name]["gain"], feeders[meta.group], stats))
             feeding = feeding if feeding[0] > 0 else None
         if meta.name not in META_GEMS or main is None or (main.group == meta.group and feeding is None):
             for spell in spells:  # PoB would count them as if cast by hand
@@ -4927,6 +4989,28 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         elif main.name in CANNOT_GENERATE_ENERGY and META_GEMS[meta.name]["gain"] in OWN_USE_GAINS:
             gain, gain_basis = 0.0, (f"{main.name} \"cannot cause Meta Skills to generate Energy\" "
                                      "(its base_skill_cannot_generate_energy, game files): no Energy from its use")
+        if feeding is None and SIDE_META_FEED and META_GEMS[meta.name]["gain"] in FEED_KINDS and main.group != meta.group:
+            # (MECHB101, SIDE_META_FEED's note) a side meta: every skill you use feeds it, a triggered main none
+            old_gain = gain
+            if main.triggered:
+                gain, gain_basis = 0.0, (f"{main.name} is Triggered: its hits give no Energy (KeywordPopups Energy: "
+                                         "\"Energy cannot be gained from direct effects of Triggered Skills\")")
+            # (the feeders' uses from the fed main's own feeding only where the main IS that meta's triggered spell: its
+            # feeders' time split is then the player's time; a bare meta gem as the main (5b81ee7c0b) triggers nothing,
+            # so the ledger's granted presses stand)
+            by_main = main.group in fed_main and main.triggered
+            pool = ([{**f, "uses": number(f.get("used"))} for f in (feeders or {}).get(main.group) or ()]
+                    if by_main else list((side_feeders or {}).get(meta.group) or ()))
+            if pool:
+                more, more_crits, more_how = side_feed(META_GEMS[meta.name]["gain"], pool, stats)
+                gain += more
+                crits_recently = crits_recently or more_crits * RECENTLY >= 1
+                gain_basis += (f"; the other skills you use feed it too ({more:.2f} Energy a second: {more_how}; "
+                               + ("the uses its fed main's feeding gives them" if by_main
+                                  else "the player-time ledger's granted presses, a round behind") + ")")
+            if abs(gain - old_gain) > 1e-9:
+                gain_basis += (f"; row, the old reading (the main skill's hits alone{', a triggered one too' if main.triggered else ''}): "
+                               f"{old_gain:.2f} Energy a second, here {gain:.2f}")
         x = dict(x0)
         own = [n for n in (supports or {}).get(meta.group, []) if n in META_SUPPORTS]
         for name in own:
