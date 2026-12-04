@@ -85,3 +85,42 @@ def test_a_slow_hitting_main_freezes_and_stuns_less_and_a_fast_one_not_at_all(mo
     never = {**fast, "Speed": 0.05}  # a hit every 20 s, 22.8% a hit, 60% decay a gap: never fills
     assert models.immobilised_share(never, "Freeze")[0] == 0.0 and models.buildup_rate(never, "Freeze") == 0.0
     assert models.heavy_stun_rate(never)[0] == 0.0
+
+
+# The boss's own ground under you (MECHD13; MECH130 / RESEARCH86's held notes; boss_hits.ground_on_you).
+from builder.search import boss_hits  # noqa: E402
+
+YOU = {"Life": 5000, "AilmentThreshold": 2500, "EvadeChance": 0, "EffectiveBlockChance": 0}
+STORM = ["Gain 15% of Damage as Extra Lightning Damage while on Shocked Ground"]
+FROST = ["Gain 15% of Damage as Extra Cold Damage while on Chilled Ground"]
+
+
+def test_the_arbiters_arena_wide_chilled_ground_chills_every_build_at_the_walker_lines_share():
+    from builder.search import conditions
+    s = {**YOU, "_boss": "Arbiter of Ash"}
+    share = conditions.boss_ground_share("Chilled", s)[0]
+    got = boss_hits.ailments_on_you(s, [], "lowest", ("Chill",))["Chill"]
+    assert got["ground_share"] == pytest.approx(share) and share > 0
+    assert got["uptime"] >= share and ("you step out of the ground (the old reading)",) == got["rows"][-1][:1]
+    assert not any("white-orb" in label for label, _ in got["rows"])  # (the orb play is the line's, not everyone's)
+    frost = boss_hits.ailments_on_you(s, FROST, "lowest", ("Chill",))["Chill"]
+    assert any("white-orb" in label for label, _ in frost["rows"])
+
+
+def test_a_local_ground_counts_only_for_a_build_with_its_line_and_avoidance_applies():
+    s = {**YOU, "_boss": "Atziri, the Red Queen"}
+    plain = boss_hits.ailments_on_you(s, [], "lowest", ("Shock",))["Shock"]
+    storm = boss_hits.ailments_on_you(s, STORM, "lowest", ("Shock",))["Shock"]
+    assert "ground_share" not in plain
+    g = storm["ground_share"]
+    assert storm["uptime"] == pytest.approx(1 - (1 - plain["uptime"]) * (1 - g))
+    half = boss_hits.ground_on_you({**s, "ShockAvoidChance": 50}, "Shock", STORM)[0]
+    assert half == pytest.approx(g / 2)
+    assert boss_hits.ground_on_you({**s, "ShockAvoidChance": 100}, "Shock", STORM)[0] == 0.0
+
+
+def test_the_worst_case_takes_the_grounds_into_its_lowest_and_highest_picks():
+    s = {**YOU, "_boss": bosses.WORST}
+    assert boss_hits.ailments_on_you(s, [], "lowest", ("Chill",))["Chill"]["uptime"] <= \
+        boss_hits.ailments_on_you(s, [], "highest", ("Chill",))["Chill"]["uptime"]
+    assert boss_hits.ailments_on_you(s, [], "highest", ("Chill",))["Chill"].get("ground_share", 0) > 0

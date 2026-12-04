@@ -24,8 +24,9 @@ def test_each_preset_inflicts_only_what_its_skills_deal():
         assert "checked" in got["Poison"]["how"] and "checked" in got["Electrocute"]["how"]
         assert (got["Ignite"]["uptime"] > 0) == (kinds["Fire"] > 0)
         assert (got["Bleed"]["uptime"] > 0) == (name == OLROTH)
-        if kinds["Cold"] <= 0:
-            assert got["Chill"]["uptime"] == got["Freeze"]["uptime"] == 0
+        if kinds["Cold"] <= 0:  # (MECHD13: the Arbiter of Ash's arena-wide Chilled Ground Chills with no Cold hit)
+            assert got["Freeze"]["uptime"] == 0
+            assert got["Chill"]["uptime"] == pytest.approx(got["Chill"].get("ground_share", 0.0))
 
 
 def test_per_use_reads_below_the_defence_cadence_and_the_dodge_rows_bracket_it():
@@ -79,9 +80,14 @@ def test_the_worst_case_reads_the_lowest_real_preset_for_a_gain_and_the_highest_
         assert harm[ailment]["uptime"] == pytest.approx(best)
 
 
-def test_the_grounds_that_inflict_an_ailment_are_named_not_counted():
+def test_the_grounds_that_inflict_an_ailment_are_named_and_counted_where_you_stand_in_them():
+    # (MECHD13, the manager's held notes from MECH130 / RESEARCH86: was "named, not counted"; the Arbiter's phase-2
+    # Chilled Ground covers the whole arena, R86-3, so every build is in it at boss_ground_share's share)
+    from builder.search import conditions
     got = boss_hits.ailments_on_you(seen(ASH))["Chill"]
-    assert got["uptime"] == 0 and "Chilled Ground" in got["ground"]
+    assert "Chilled Ground" in got["ground"]
+    assert got["uptime"] == pytest.approx(conditions.boss_ground_share("Chilled", seen(ASH))[0])
+    assert ("you step out of the ground (the old reading)", 0.0) in got["rows"]
 
 
 def test_the_ailment_stat_tables_follow_the_game_files():

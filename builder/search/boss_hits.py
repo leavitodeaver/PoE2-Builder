@@ -2287,7 +2287,8 @@ NO_SOURCE = {
                     "stats in game 26650308, the presets' variety mods, every Monster* Mods row with an Electrocute stat; "
                     "RESEARCH13 #60's scan; patch notes: no hit): no source, 0 (MEDIUM-HIGH)"),
 }
-# Grounds that put an ailment on you (RESEARCH14 #67's ground chain, AilmentApplicationAura buffs): not counted (above).
+# Grounds that put an ailment on you (RESEARCH14 #67's ground chain, AilmentApplicationAura buffs): counted where you
+# stand in them (MECHD13, ground_on_you below; before: not counted).
 GROUND_AILMENTS = {
     "Arbiter of Ash": {"Chill": "Chilled Ground (GSDemonClawBossChillSeedBlanket -> ChilledGround)"},
     "The Raven Trickster": {"Ignite": "Ignited Ground (CGETangmazuPillarSlamBurn -> IgnitedGround)"},
@@ -2415,12 +2416,71 @@ def _ailment_on_you(stats: dict, ailment: str, texts: list[str], cadence: str, d
             "confidence": "LOW (the tables' per-use cadence; the dodge share the user's for Cold, extended)"}
 
 
+# The boss's own ground under you (MECHD13; the manager's held notes from MECH130 and RESEARCH86, 2 Dec, LOW): the defence
+# side read the ground as stepped out of ("not counted" above), while conditions.boss_ground_share (MECH130) puts a
+# Stormwalker / Frostwalker / Flamewalker player IN it for the line, and RESEARCH86 R86-3 found the Arbiter of Ash's
+# phase-2 Chilled Ground covers the WHOLE arena (no stepping out). Each ground's one buff both sets the "on Ground" state
+# and applies its ailment (GroundEffectTypes -> an AilmentApplicationAura; conditions' GROUND_LINES_RULING note, R85), so
+# whoever stands in it has the ailment while there. One reading, both sides: the same share boss_ground_share gives the
+# line. Who stands in it: the Arbiter's arena-wide ground, every build; Atziri's Shocked lane and the Raven's Ignited
+# patches (local, aimed at you), only a build with a "while on <that> Ground" line (it plays to stand in it, CLAUDE.md;
+# without one it steps out: 0, as before). KeywordPopups (26650308): Chilled / Shocked Ground "Chill / Shock those
+# standing in it"; Ignited Ground "repeatedly inflicts Flammability ... Igniting them when it reaches 50%" (its ramp not
+# taken off: an upper reading). The hits' ailment and the ground's are taken as independent in time:
+# 1 - (1 - hits)(1 - ground) (LOW). Rows: 'you step out of the ground' (the old reading) and the line's play row (the
+# Arbiter's white-orb play) where boss_ground_share gives one. Your own ailment avoidance / immunity: a ground's aura
+# applies the ailment without a hit, so <Ailment>AvoidChance (a chance to avoid being afflicted) is applied to it too
+# (MEDIUM: KeywordPopups' avoid wording covers every source); an immunity line ("cannot be Chilled") reads 100 there.
+_GROUND_KIND = {"Chill": "Chilled", "Ignite": "Ignited", "Shock": "Shocked"}
+ARENA_GROUNDS = {("Arbiter of Ash", "Chill")}  # (R86-3: the whole arena in phase 2)
+
+
+def ground_on_you(stats: dict, ailment: str, texts: list[str]) -> tuple[float, str, tuple[float, str] | None]:
+    """(share of the fight the boss's own ground afflicts you with `ailment`, how, its play row or None): the note
+    above. 0 with no such ground, or a local one and no "while on <kind> Ground" line."""
+    name = boss_name(stats)
+    if ailment not in GROUND_AILMENTS.get(name, {}) or ailment not in _GROUND_KIND:
+        return 0.0, "", None
+    from builder.search import conditions
+    kind = _GROUND_KIND[ailment]
+    line = {"Shocked": conditions.ON_SHOCKED_GROUND, "Chilled": conditions.ON_CHILLED_GROUND,
+            "Ignited": conditions.ON_IGNITED_GROUND}[kind]
+    arena = (name, ailment) in ARENA_GROUNDS
+    stands = any(line.search(t) for t in texts)
+    if not arena and not stands:
+        return 0.0, (f"{GROUND_AILMENTS[name][ailment]}: a local ground you step out of (no 'while on {kind} Ground' "
+                     "line to stand in it for)"), None
+    share, how, play = conditions.boss_ground_share(kind, stats)
+    kept = 1 - min(max(number(stats.get(f"{ailment}AvoidChance")), 0.0), 100.0) / 100
+    who = "the whole arena: everyone stands in it" if arena else f"your 'while on {kind} Ground' line keeps you in it"
+    ramp = ("; Ignited Ground builds Flammability and Ignites at 50% (KeywordPopups IgnitedGround): the ramp's "
+            "seconds not taken off, an upper reading (LOW)" if ailment == "Ignite" else "")
+    return share * kept, (f"{GROUND_AILMENTS[name][ailment]} ({who}): {how}{ramp}"
+                          + (f"; {kept:.0%} not avoided" if kept < 1 else "")), (
+        (play[0] * kept, play[1]) if play and stands else None)  # (the line's play: only a build that has the line)
+
+
+def _ground_joined(got: dict, stats: dict, ailment: str, texts: list[str]) -> dict:
+    """`got` (one preset's _ailment_on_you) with the boss's ground under you joined (ground_on_you; the note above)."""
+    share, how, play = ground_on_you(stats, ailment, texts)
+    if share <= 0:
+        return got
+    hits = got["uptime"]
+    up = 1 - (1 - hits) * (1 - share)
+    rows = [("you step out of the ground (the old reading)", hits)]
+    if play:
+        rows.append((play[1], 1 - (1 - hits) * (1 - play[0])))
+    return {**got, "uptime": up, "ground_share": share, "ground_rows": rows,
+            "how": got["how"] + f"; and standing in its ground {share:.0%} of the fight ({how}): "
+                                f"{_AILMENT_VERB[ailment]} {up:.0%} of the fight, the two taken as independent (LOW)"}
+
+
 def ailments_on_you(stats: dict, texts: list[str] | None = None, worst: str = "lowest",
                     ailments: tuple[str, ...] = ON_YOU_AILMENTS) -> dict[str, dict]:
     """{ailment: {"rate": landed afflicting uses a second (before 'already afflicted'), "uptime": share of the fight
     afflicted, "seconds": one's length on you, "dps": damage a second while on before your mitigation (Ignite, Bleed),
     "effect": Shock's % increased damage taken while on, "boss": the preset read, "ground": a ground that also inflicts it
-    (not counted; "" without), "how", "confidence", "rows": [(label, uptime)] for dodge none / 75%, every strike and the
+    (counted where you stand in it, MECHD13 ground_on_you: "ground_share"; "" without), "how", "confidence", "rows": [(label, uptime)] for dodge none / 75%, every strike and the
     old defence cadence; red-flash hits landing]} for the boss's own ailments on you, per use of its skills (the comment above). `stats`: PoB's
     {Type}TakenHit, AilmentThreshold, Life, <Ailment>AvoidChance, Self<Ailment>Duration, SelfShockEffect, EvadeChance,
     EffectiveBlockChance, enemySkillTime and "_boss"; `texts`: the build's lines (immunity windows); `worst`: on the
@@ -2432,7 +2492,8 @@ def ailments_on_you(stats: dict, texts: list[str] | None = None, worst: str = "l
     pick_of = max if worst == "highest" else min
     out = {}
     for ailment in ailments:
-        picks = [(_ailment_on_you(s, ailment, texts, "use", ON_YOU_DODGE), s) for _, s in reads]
+        picks = [(_ground_joined(_ailment_on_you(s, ailment, texts, "use", ON_YOU_DODGE), s, ailment, texts), s)
+                 for _, s in reads]  # (MECHD13: the boss's ground under you, ground_on_you)
         pick, seen = pick_of(picks, key=lambda p: p[0]["uptime"])
         if len(picks) > 1:
             top = max(picks, key=lambda p: p[0]["uptime"])[0]
@@ -2449,6 +2510,9 @@ def ailments_on_you(stats: dict, texts: list[str] | None = None, worst: str = "l
                      _ailment_on_you(seen, ailment, texts, "strike", ON_YOU_DODGE)["uptime"]))
         rows.append(("the defence cadence (enemySkillTime, no dodge: the old reading)",
                      _ailment_on_you(seen, ailment, texts, "defence", 0.0)["uptime"]))
+        if g := ground_on_you(seen, ailment, texts)[0]:  # (MECHD13: the hit rows with the ground joined, as the headline)
+            rows = [(label, 1 - (1 - up) * (1 - g)) for label, up in rows]
+        rows.extend(pick.get("ground_rows", []))
         out[ailment] = {**pick, "rows": rows}
     return out
 
