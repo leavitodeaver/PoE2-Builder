@@ -816,3 +816,31 @@ def test_the_reread_switched_off_is_as_before(monkeypatch):
     a, calls = _reledger_case(0.81, 0.435)
     a.reledger()
     assert calls == []
+
+
+def _free_main_dps(free_ailments: bool, monkeypatch) -> float:
+    # (TIME6; RAMP10's note) a free main (triggered by data) whose CombinedDPS is 1,000 hits + 600 Ignite, at the
+    # objective's busy 0.3: Objective.dps subtracts busy x CombinedDPS, the ledger's scales must give all of it back
+    from builder.search.objective import Objective, ADDED_FIELD
+
+    monkeypatch.setattr(models, "FREE_AILMENTS", free_ailments)
+    rows = [{"index": 1, "name": "Comet", "speed": 1.0, "castRate": 1.0, "totalDPS": 1000.0},
+            {"index": 2, "name": "Side", "speed": 0.5, "castRate": 1.0, "totalDPS": 10.0}]
+    asks = models.TimeAsks([], 0.3, free="Comet is triggered (by data), not cast")
+    scales, _ = models.press_model(rows, 1, {2}, choices={"Side": 0.5}, asks=asks)
+    o = object.__new__(Objective)
+    o.base_full, o.extra, o.entry_scales, o.press_scales, o.on_death = True, False, {}, scales, set()
+    o.press_busy, o.glory_busy, o.upkeep_busy, o.cull_scale = 0.3, 0.0, 0.0, 1.0
+    o.life_factor = o.uptime_factor = 1.0
+    o.whole_scales, o.added_dps = {}, 0.0
+    stats = {"FullDPS": 1000.0 + 600.0 + 10.0, "CombinedDPS": 1600.0, ADDED_FIELD: 0.0,
+             "SkillDPS": [{"name": "Comet", "dps": 1000.0, "count": 1},
+                          {"name": "Best Ignite DPS", "source": "Comet", "dps": 600.0, "count": 1},
+                          {"name": "Side", "dps": 10.0, "count": 1}]}
+    side = 10.0 * scales["Side"]
+    return o.dps(stats) - side
+
+
+def test_a_free_mains_ailments_are_given_back_the_busy_too(monkeypatch):
+    assert _free_main_dps(True, monkeypatch) == pytest.approx(1600.0)  # (whole: hits and Ignite)
+    assert _free_main_dps(False, monkeypatch) == pytest.approx(1600.0 - 0.3 * 600.0)  # (as before: busy x its Ignite lost)

@@ -25381,6 +25381,9 @@ def _stack_share(rate: dict, ailment: str, share: float) -> float | None:
 LEDGER_STORM = os.environ.get("POE2_LEDGER_STORM", "1") != "0"  # (=0: a storm's capped ratio x fit, one piece, as before)
 
 
+FREE_AILMENTS = os.environ.get("POE2_LEDGER_FREE_AILMENTS", "1") != "0"  # (TIME6: =0, a free main's ailments as before)
+
+
 def granted_ratio(g: dict) -> float:
     """A pressed group's Full DPS scale at the ledger's granted share g["fit"] of its asked uses (above)."""
     storm = g.get("storm")
@@ -25513,6 +25516,14 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         scales[main] = scales.get(main, 1.0) * (1.0 + objective + paid)
         scales[MAIN_TIME] = 1.0 + paid
         scales[MAIN_SHARE] = 1.0
+        # (TIME6; RAMP10's note on 37c4038d1c, a triggered Comet main at 100% busy) Objective.dps subtracts main_dps x
+        # busy, and main_dps is PoB's CombinedDPS: the main's hits AND its ailments. The line above gave back its hits
+        # only, so a free main (triggered, totem, minions) lost busy x its Ignite / Bleed / Poison (an UNDERCOUNT; the
+        # non-free branch below scales them already). Its ailment entries get the same whole-rate scale.
+        if FREE_AILMENTS:
+            for entry in PRESS_AILMENTS:
+                key = press_key(entry, main)
+                scales[key] = scales.get(key, 1.0) * (1.0 + objective + paid)
     if main is not None and not triggered_main and not free_main:
         # (+ paid: the deduction models already took main DPS x their share off their own added DPS, TIME2)
         own = (main_share / product + objective + paid) if product > 1e-9 else objective + paid
