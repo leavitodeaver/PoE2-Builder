@@ -248,6 +248,9 @@ WITHOUT_REST = os.environ.get("POE2_SEARCH_WITHOUT_REST", "1") != "0"
 # (SEARCH57; MECHB96's held note 3 Dec) the same for _off_stats (the grouped weigh rows, the floors' _all_off): ON; 0 = one
 # apply each way, which left the build one apply behind after its "back on" pass
 OFF_REST = os.environ.get("POE2_SEARCH_OFF_REST", "1") != "0"
+# (SEARCH58; the manager's ruling 3 Dec ~08:40, from 68b6d904a1's two-state cycle, POE2T10289) the rest loops keep the
+# LOWER of two alternating states, flagged (_rest_passes): ON; 0 = stop wherever the pass cap lands
+CYCLE_GUARD = os.environ.get("POE2_SEARCH_CYCLE_GUARD", "1") != "0"
 # (SEARCH57; TIME5's POE2T11046) a part-time effect never lifts the weighed DPS above its always-on reading
 # (bounded_ratio / capped_uptime_factor): ON; 0 = the SEARCH48 cap at the largest ratio
 UPTIME_BOUND = os.environ.get("POE2_SEARCH_UPTIME_BOUND", "1") != "0"
@@ -3360,13 +3363,7 @@ def _models_at_rest(search: Any) -> float:
     last = objective.dps(search.build.stats)
     if last < UPTIME_MIN_DPS or getattr(search, "assumptions", None) is None:
         return last  # (not weighed: the callers' own check; or a stand-in with no models)
-    for _ in range(UPKEEP_REST_PASSES):
-        if not search.assumptions.apply():
-            break
-        now = objective.dps(search.build.stats)
-        if abs(now - last) <= UPKEEP_REST * abs(last):
-            break
-        last = now
+    _rest_passes(search, last, UPKEEP_REST_PASSES)
     return objective.dps(search.build.stats)
 
 
@@ -3379,14 +3376,63 @@ def _apply_to_rest(search: Any) -> None:
     search.assumptions.apply()
     if not WITHOUT_REST:
         return
-    last = objective.dps(search.build.stats)
-    for _ in range(UPKEEP_REST_PASSES - 1):
+    _rest_passes(search, objective.dps(search.build.stats), UPKEEP_REST_PASSES - 1)
+
+
+def _rest_passes(search: Any, last: float, passes: int) -> None:
+    """(SEARCH54 / SEARCH56's rest loop; SEARCH58's cycle guard) Up to `passes` more applies while the DPS moves by over
+    UPKEEP_REST. With CYCLE_GUARD, a loop whose readings alternate (the third back within UPKEEP_REST of the first, the
+    second apart) is two model states feeding each other, not a state settling: 68b6d904a1's press-fit state flipped
+    Meteors x0.075 <-> x97.5 each apply (the ledger's main share <-> Walking Calamity's Glory <-> the Meteors scale,
+    POE2T10289), and the loop stopped on whichever state its pass cap hit. The LOWER state is kept (one more apply when
+    it ended on the higher: no overcount), and a play note names it and the values that flip (_note_cycle). The loop
+    itself is the owners' to fix; this is the safety net."""
+    objective = search.build.objective
+    seen = [(last, dict(search.build.stats))]
+    for _ in range(passes):
         if not search.assumptions.apply():
-            break
+            return
         now = objective.dps(search.build.stats)
+        seen.append((now, dict(search.build.stats)))
         if abs(now - last) <= UPKEEP_REST * abs(last):
-            break
+            return
+        if CYCLE_GUARD and len(seen) >= 3 and alternating([r for r, _ in seen[-3:]]):
+            if now > seen[-2][0]:
+                search.assumptions.apply()  # (back to the lower state)
+            _note_cycle(search, seen[-2], seen[-1], objective.dps(search.build.stats))
+            return
         last = now
+
+
+def alternating(readings: list[float]) -> bool:
+    """(SEARCH58) Three readings a, b, c: c back within UPKEEP_REST of a while b is more than UPKEEP_REST from both."""
+    a, b, c = readings
+    return (abs(c - a) <= UPKEEP_REST * max(abs(a), 1e-12) and abs(b - a) > UPKEEP_REST * max(abs(a), abs(b))
+            and abs(c - b) > UPKEEP_REST * max(abs(b), abs(c)))
+
+
+def _note_cycle(search: Any, one: tuple[float, dict], two: tuple[float, dict], kept: float) -> None:
+    """(SEARCH58) The cycle guard's play note: the two readings, the one kept, and the stats that flip most."""
+    (d1, s1), (d2, s2) = one, two
+    flips = []
+    for key in set(s1) | set(s2):
+        a, b = s1.get(key), s2.get(key)
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and a != b:
+            flips.append((abs(a - b) / max(abs(a), abs(b), 1e-12), key, a, b))
+    names = lambda st: {e.get("name"): number(e.get("dps")) for e in st.get("SkillDPS") or [] if isinstance(e, dict)}
+    n1, n2 = names(s1), names(s2)
+    skills = sorted(((abs(n1.get(k, 0.0) - n2.get(k, 0.0)), k) for k in set(n1) | set(n2)), reverse=True)[:3]
+    what = "; ".join(f"{k} {a:,.4g} / {b:,.4g}" for _, k, a, b in sorted(flips, reverse=True)[:4])
+    what += "".join(f"; {k}'s DPS {n1.get(k, 0.0):,.0f} / {n2.get(k, 0.0):,.0f}" for d, k in skills if d > 0)
+    search.settle_cycles = getattr(search, "settle_cycles", 0) + 1
+    notes = getattr(search, "play_notes", None)
+    if notes is not None:
+        notes["settle_cycle"] = {
+            "label": "The models alternate between two states: the lower one is counted*",
+            "value": f"{min(d1, d2):,.0f} DPS kept (the other state {max(d1, d2):,.0f})",
+            "basis": (f"each recalculation flipped the build between {d1:,.0f} and {d2:,.0f} DPS, so it never settles; the "
+                      f"lower is kept (no overcount; now {kept:,.0f}). What flips: {what}"),
+            "confidence": "LOW"}
 
 
 def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tuple[float, dict, dict]:
