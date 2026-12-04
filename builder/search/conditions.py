@@ -7536,8 +7536,10 @@ def _battershout_cycle(to_break: float, full: float, held: float, uses: float, w
 # stint is not min(1, uses x 6 s) (MECH97's reading): it starts at Sunder's first hit after the stint starts and ends
 # with the stint, so a short stint (a consumer eating the Full Break 0.5 s in) is rarely Sundered (an OVERCOUNT before,
 # for Sunder beside Exploit Weakness / Leap Slam / Battershout / Runeforged Blades). Sunder's hits are periodic at its
-# uses with a random phase; not renewed while up (re-applied by the next hit after it ends: the lower reading, as Riven's,
-# UNVERIFIED); the hit that applies it is taken to see it already (MEDIUM-LOW). Its duration: 6 s x the Armour Break
+# uses with a random phase; each hit RENEWS it, capped by the stint's end (MECH133 turn 3; RESEARCH89 R89-4, MEDIUM: the
+# game's rule that a re-applied non-stacking effect refreshes its duration, nothing in Sunder's text stops it; the cap
+# "or until Fully Broken Armour is removed" HIGH); 'not renewed while up' (re-applied by the next hit after it ends) is
+# the row; the hit that applies it is taken to see it already (MEDIUM-LOW). Its duration: 6 s x the Armour Break
 # Duration lines (the popup's "modifiers to Fully Broken Armour also apply"); Skill Effect Duration lines not read (LOW,
 # the lower reading). Carriers (checked: every Stats.json id holding sunder / sundered / riven / cannot_be_armour_broken
 # and every table row carrying one, game 26650308: only SunderPlayer's stat sets apply Sundered Armour (its
@@ -7550,9 +7552,9 @@ SUNDER_DURATION = models.SUNDER_SECONDS  # (6 s; x the Armour Break Duration lin
 SUNDER_STINT_ON = os.environ.get("POE2_SUNDER_STINT", "1") != "0"  # (=0: MECH97's reading, no block)
 
 
-def sundered_share(uses: float, held: float, gap: float, duration: float, renewed: bool = False) -> float:
+def sundered_share(uses: float, held: float, gap: float, duration: float, renewed: bool = True) -> float:
     """Share of the Fully Broken time the boss is Sundered, with Sunder hitting `uses` times a second (random phase,
-    not renewed while up unless `renewed`: then each hit restarts it, the other reading's row), each Fully Broken stint lasting `held` s unconsumed, or ending at a Consume `gap` s apart
+    each hit renewing it unless `renewed` is False: then not renewed while up, the row's reading), each Fully Broken stint lasting `held` s unconsumed, or ending at a Consume `gap` s apart
     (random phase; 0 = none), Sundered lasting `duration` s or until the stint ends (the note above)."""
     if uses <= 0 or held <= 0 or duration <= 0:
         return 0.0

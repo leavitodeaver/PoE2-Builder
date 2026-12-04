@@ -12,10 +12,10 @@ BASE = {"_enemy_armour": 1000.0, "_final_break": (100.0, "a Break source")}  # (
 
 
 def test_sundered_starts_at_sunders_first_hit_and_ends_with_the_stint():
-    # every 4 s, 6 s each, not renewed while up: on 2 of each 8 s off after the first hit (avg 2 s in): 8 of 12 s
-    assert sundered_share(0.25, 12.0, 0.0, 6.0) == pytest.approx(2 / 3, abs=0.01)
-    # each hit renewing it (the row): only the first wait is off
-    assert sundered_share(0.25, 12.0, 0.0, 6.0, renewed=True) == pytest.approx(10 / 12, abs=0.01)
+    # each hit renewing it (the headline, R89-4): only the first wait (avg 2 s) is off: 10 of 12 s
+    assert sundered_share(0.25, 12.0, 0.0, 6.0) == pytest.approx(10 / 12, abs=0.01)
+    # not renewed while up (the row): every 4 s, 6 s each: 2 of each 8 s off after the first hit: 8 of 12 s
+    assert sundered_share(0.25, 12.0, 0.0, 6.0, renewed=False) == pytest.approx(2 / 3, abs=0.01)
     # a consumer ending each stint about half a second in leaves Sunder little time (MECH97 read min(1, 0.25 x 6) = 1)
     assert sundered_share(0.25, 12.0, 1.0, 6.0) < 0.1
     assert sundered_share(0.0, 12.0, 0.0, 6.0) == 0.0

@@ -16765,11 +16765,11 @@ class Assumptions:
             held, gap = stint
             duration = conditions_mod.SUNDER_DURATION * held / models.FULL_BREAK_DURATION
             share = conditions_mod.sundered_share(uses, held, gap, duration)
-            other = conditions_mod.sundered_share(uses, held, gap, duration, renewed=True)
+            other = conditions_mod.sundered_share(uses, held, gap, duration, renewed=False)
             return share, (f"Sunder {uses:.3f} uses/s, its first hit in each {held:g} s Fully Broken stint"
                            + (f" (ended by a Consume every {gap:.2f} s)" if gap > 0 else "")
-                           + f" Sunders it for {duration:g} s or until the stint ends (MEDIUM-LOW: hits periodic, "
-                           f"not renewed while up, the lower reading; row, each hit renewing it: {other:.0%})")
+                           + f" Sunders it for {duration:g} s or until the stint ends (MEDIUM: hits periodic, "
+                           f"each hit renewing it, R89-4; row, not renewed while up: {other:.0%})")
         if main is not None and main.name == models.SUNDER:
             if speed <= 0:
                 return 1.0, "Sunder is the main skill: it hits each use (its speed not read)"
