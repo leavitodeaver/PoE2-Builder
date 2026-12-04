@@ -52,7 +52,13 @@ def test_mech_bs_boss_share_reads_the_boss_table(monkeypatch):
         return 0.1 + boss, ""
     monkeypatch.setattr(models, "minion_deaths", deaths)
     stats = {models.MINION_BOSS_KILLS_STAT: {"Summon Skeletal Warriors": (0.3, "x")}}
-    assert models.minion_death_boss_share([_reviving()], None, stats) == pytest.approx(0.75)
+    # (TRAIN 166 merge: bbedcb23 ships WITH MECH-B's c1dfa0eb (= MECHB95's c57719e5), whose share reads each kill rate
+    # back from minion_deaths' revival cap, k = N rate / (N - T rate); 0.75 was the first reading's 1 - own / total, on
+    # ramp1's 3a5415aa body)
+    n, t = 4.0, models.revive_seconds([_reviving()])[0]
+    def back(rate):
+        return n * rate / (n - t * rate)
+    assert models.minion_death_boss_share([_reviving()], None, stats) == pytest.approx(1 - back(0.1) / back(0.4))
     assert models.minion_death_boss_share([_reviving()], None, {}) == 0.0
 
 
