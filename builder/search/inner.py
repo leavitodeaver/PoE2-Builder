@@ -251,6 +251,14 @@ OFF_REST = os.environ.get("POE2_SEARCH_OFF_REST", "1") != "0"
 # (SEARCH58; the manager's ruling 3 Dec ~08:40, from 68b6d904a1's two-state cycle, POE2T10289) the rest loops keep the
 # LOWER of two alternating states, flagged (_rest_passes): ON; 0 = stop wherever the pass cap lands
 CYCLE_GUARD = os.environ.get("POE2_SEARCH_CYCLE_GUARD", "1") != "0"
+# (SEARCH60; SYNERGY2's Sunder, SYNERGY3's Snap, MECH131's Arbiter Firestorm via the manager 3 Dec) press_round makes up to
+# this many passes over its skills, repeating while any chosen rate changed: one pass sets a skill's rate while the skills
+# after it (name order) sit at their old rates, never revisited. 1 = one pass (the old round); OFF until gated
+PRESS_PASSES = max(1, int(os.environ.get("POE2_SEARCH_PRESS_PASSES", "1") or "1"))
+# (SEARCH60; SYNERGY2's Sunder: 0.5/s read Fully Broken 88% / 433,937 from below, then kept as 0% / 280,108 because the
+# pick was pressed again from its 2/s trial's state) each trial's state is saved and the pick's own saved state is the
+# one kept (the score the choice was made on): 1 = on; OFF (0) until gated
+PRESS_KEEP_TRIAL = os.environ.get("POE2_SEARCH_PRESS_KEEP_TRIAL", "0") == "1"
 # (SEARCH57; TIME5's POE2T11046) a part-time effect never lifts the weighed DPS above its always-on reading
 # (bounded_ratio / capped_uptime_factor): ON; 0 = the SEARCH48 cap at the largest ratio
 UPTIME_BOUND = os.environ.get("POE2_SEARCH_UPTIME_BOUND", "1") != "0"
@@ -1890,53 +1898,20 @@ class Search:
         # while the spam holds nearly the whole fight (1aa2456756, probe POE2T10402: Lunar Assault dropped at the
         # Warcries' 99%, then the spam was cut, leaving the main skill alone); and again after the rates (below)
         self.bypass_round(deadline)
-        for name in sorted(found):
-            if clock.now() > deadline:
+        self.press_passes_run = 0
+        for _ in range(PRESS_PASSES):
+            # (SEARCH60) a pass in name order; another while any rate changed (PRESS_PASSES), so a skill chosen while a later
+            # one still sat at its old rate is chosen again on the new state
+            self.press_passes_run += 1
+            changed = False
+            for name in sorted(found):
+                if clock.now() > deadline:
+                    break
+                start = press_choices(build).get(name, 0.0)
+                self._press_one(name, found[name], start)
+                changed = changed or press_choices(build).get(name, 0.0) != start
+            if not changed or clock.now() > deadline:
                 break
-            start = press_choices(build).get(name, 0.0)
-            # (scored on Full DPS, a pressed group out of it joins it for the trials that press it: it was left out while
-            # it was pressed 0 times, and include_in_full_dps only adds a group that already pays)
-            group = next((g for g in build.groups() if g["index"] == found[name].get("index")), None)
-            join = (group is not None and build.objective.full and not group["fullDPS"]
-                    and pressed_group({**group, "fullDPS": True}, build.ctx.gems))
-            rates = press_trial_rates(found[name], start)
-            floor = duration_press_floor(found[name])
-            if floor > 0:
-                # (SEARCH45) a duration skill: every trial keeps it up (the floor too), so its hits join Full DPS in each
-                # one alike, the floor included (a fair "without it": kept up as before)
-                if join:
-                    build.set_group(index=group["index"], fullDPS=True)
-                trials = {rate: self._press(name, rate) for rate in rates}
-            else:
-                trials = {rates[0]: self._press(name, rates[0])}
-                if join:
-                    build.set_group(index=group["index"], fullDPS=True)
-                for rate in rates[1:]:
-                    trials[rate] = self._press(name, rate)
-            best = rates[0]
-            for rate in rates[1:]:
-                if trials[rate][0] > trials[best][0] + EPSILON:
-                    best = rate
-            if start in trials and trials[start][0] >= trials[best][0] - EPSILON:
-                best = start  # (no change for a gain under EPSILON)
-            current = rates[-1]  # (the state the last trial left)
-            if floor > 0 and best > floor:
-                # (SEARCH45) pressed above its floor: kept only if it also beats the skill switched off (the floor's own
-                # off check is upkeep_round's, upkeep_drop_losers)
-                build.set_group(index=found[name]["index"], enabled=False)
-                off = self._press(name, 0.0)
-                build.set_group(index=found[name]["index"], enabled=True)
-                current = None
-                if trials[best][0] <= off[0] + EPSILON:
-                    best = floor
-            kept = best
-            if floor > 0 and best <= floor:
-                best = 0.0  # (at its floor: back to upkeep_round, charged once per its duration, as before)
-            if join and best == 0.0:
-                build.set_group(index=group["index"], fullDPS=False)
-            if best != current or (join and best == 0.0):
-                self._press(name, best)
-            self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
         self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         return build.score > before + EPSILON
@@ -1998,6 +1973,64 @@ class Search:
                                                         "short": short.get(c, {})}
                                                     for c, v in sorted(trials.items())},
                             **({"cut_short": True} if len(trials) < len(BYPASS_CUTS) else {})}
+
+    def _press_one(self, name: str, row: dict, start: float) -> None:
+        """(SEARCH60: press_round's per-skill step, unchanged) one skill's press rate chosen for real from `start`."""
+        build = self.build
+        # (scored on Full DPS, a pressed group out of it joins it for the trials that press it: it was left out while
+        # it was pressed 0 times, and include_in_full_dps only adds a group that already pays)
+        group = next((g for g in build.groups() if g["index"] == row.get("index")), None)
+        join = (group is not None and build.objective.full and not group["fullDPS"]
+                and pressed_group({**group, "fullDPS": True}, build.ctx.gems))
+        rates = press_trial_rates(row, start)
+        floor = duration_press_floor(row)
+        saved: dict[float, dict] = {}
+
+        def trial(rate: float) -> tuple[float, float]:
+            out = self._press(name, rate)
+            if PRESS_KEEP_TRIAL:
+                saved[rate] = build.snapshot()  # (SEARCH60: the state this reading came from)
+            return out
+
+        if floor > 0:
+            # (SEARCH45) a duration skill: every trial keeps it up (the floor too), so its hits join Full DPS in each
+            # one alike, the floor included (a fair "without it": kept up as before)
+            if join:
+                build.set_group(index=group["index"], fullDPS=True)
+            trials = {rate: trial(rate) for rate in rates}
+        else:
+            trials = {rates[0]: trial(rates[0])}
+            if join:
+                build.set_group(index=group["index"], fullDPS=True)
+            for rate in rates[1:]:
+                trials[rate] = trial(rate)
+        best = rates[0]
+        for rate in rates[1:]:
+            if trials[rate][0] > trials[best][0] + EPSILON:
+                best = rate
+        if start in trials and trials[start][0] >= trials[best][0] - EPSILON:
+            best = start  # (no change for a gain under EPSILON)
+        current = rates[-1]  # (the state the last trial left)
+        if floor > 0 and best > floor:
+            # (SEARCH45) pressed above its floor: kept only if it also beats the skill switched off (the floor's own
+            # off check is upkeep_round's, upkeep_drop_losers)
+            build.set_group(index=row["index"], enabled=False)
+            off = self._press(name, 0.0)
+            build.set_group(index=row["index"], enabled=True)
+            current = None
+            if trials[best][0] <= off[0] + EPSILON:
+                best = floor
+        kept = best
+        if floor > 0 and best <= floor:
+            best = 0.0  # (at its floor: back to upkeep_round, charged once per its duration, as before)
+        if join and best == 0.0:
+            build.set_group(index=group["index"], fullDPS=False)
+        if best != current or (join and best == 0.0):
+            if best in saved and best == kept and not (join and best == 0.0):
+                build.restore(saved[best])  # (SEARCH60, PRESS_KEEP_TRIAL: the pick's own state, not re-pressed)
+            else:
+                self._press(name, best)
+        self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
 
     def feeder_round(self, deadline: float) -> bool:
         """(SEARCH40; FEEDER_ROUND's comment) A Twister build's Whirlwind feeders: each legal one added as a side group,
