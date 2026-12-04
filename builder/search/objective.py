@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -116,13 +117,40 @@ def graded_cap() -> bool:
     return os.environ.get(GRADED_CAP_SWITCH, "1") != "0"
 
 
-def search_floor_cost(amount: float, hard: bool | None, multiplier: float = 1.0) -> float:
+def search_floor_cost(amount: float, hard: bool | None, multiplier: float = 1.0, label: str | None = None) -> float:
     """A non-limit deficit's IN-SEARCH graded cost (the score and the play choices): floor_cost, capped for a request
-    floor at today's escalated price, FLOOR_OFFSET + FLOOR_WEIGHT x multiplier x amount (SEARCHB17: see above)."""
+    floor at today's escalated price, FLOOR_OFFSET + FLOOR_WEIGHT x multiplier x amount (SEARCHB17: see above). A HELD
+    request floor (held_floors: SEARCHB18's coarse-to-fine search) costs at least today's full price."""
     price = floor_cost(amount, hard)
     if hard is False and amount > 0.0 and graded_cap():
         price = min(price, FLOOR_OFFSET + FLOOR_WEIGHT * multiplier * amount)
+    if hard is False and amount > 0.0 and label is not None and label in held_floors():
+        price = max(price, FLOOR_OFFSET + FLOOR_WEIGHT * multiplier * amount)
     return price
+
+
+# (SEARCHB18; THE USER 3 Dec ~15:50: "coarse pass first ... then it can go thru in detail and figure out how to hit all the
+# floors while pushing DPS even further"; builder/search/coarse.py) HELD FLOORS: the request floors a line has met (or its
+# closing step closed) are held in the fine stage: the search prices any gap on them at today's full price (FLOOR_OFFSET +
+# FLOOR_WEIGHT x escalation x gap, e^3 = 20x DPS for a sliver), not the graded curve's ~1% for a point, so the DPS push
+# never trades a met floor back for a point of it. Floors not held keep the graded (capped) price. Set per task by
+# coarse.wrapped in the worker (the labels as JSON in POE2_SEARCH_HELD_FLOORS); empty or unset: nothing held (every run
+# without POE2_SEARCH_COARSE_FLOORS=1).
+HELD_SWITCH = "POE2_SEARCH_HELD_FLOORS"
+_held_cache: tuple[str, frozenset[str]] = ("", frozenset())
+
+
+def held_floors() -> frozenset[str]:
+    """The request-floor labels held at full price in this worker's current task (POE2_SEARCH_HELD_FLOORS)."""
+    global _held_cache
+    raw = os.environ.get(HELD_SWITCH, "")
+    if raw != _held_cache[0]:
+        try:
+            labels = frozenset(str(x) for x in json.loads(raw)) if raw else frozenset()
+        except ValueError:
+            labels = frozenset()
+        _held_cache = (raw, labels)
+    return _held_cache[1]
 
 
 # A build that deals NO damage scores below every build that deals any (SEARCHB3's 0.0 trap, the manager's ruling 22 Nov
@@ -957,7 +985,7 @@ class Objective:
     def _weight(self, deficits: list[tuple[str, float, bool | None]]) -> float:
         if graded():  # (SEARCHB14: floors by grade_cost, no offset, no escalation; game limits as before)
             total = sum(HARD_WEIGHT * self.multipliers.get(label, 1.0) * amount if hard
-                        else search_floor_cost(amount, hard, self.multipliers.get(label, 1.0))
+                        else search_floor_cost(amount, hard, self.multipliers.get(label, 1.0), label)
                         for label, amount, hard in deficits)
             return total + (HARD_OFFSET if any(hard for _, _, hard in deficits) else 0.0)
         total = sum((HARD_WEIGHT if hard else FLOOR_WEIGHT) * self.multipliers.get(label, 1.0) * amount
@@ -1058,7 +1086,7 @@ class Objective:
         floors = (FLOOR_WEIGHT * sum(rest) + (FLOOR_OFFSET if any(h is False for _, _, h in found) else 0.0)
                   + (FLOOR_OFFSET if any(h is None for _, _, h in found) else 0.0))
         if graded():  # (SEARCHB14: grade_cost)
-            floors = sum(search_floor_cost(amount, h) for _, amount, h in found if h is not True)
+            floors = sum(search_floor_cost(amount, h, 1.0, label) for label, amount, h in found if h is not True)
         value = self.value(stats)
         if not value > 0.0:
             return False, -hard, -NO_DAMAGE_OFFSET - floors

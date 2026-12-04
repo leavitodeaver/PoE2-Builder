@@ -36,6 +36,7 @@ from builder.search import screen_order
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
                                       triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
+from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
 FINALIZE_SHARE = 0.12
@@ -633,6 +634,8 @@ class Run:
             if not skeletons:
                 return self.result_infeasible(problems)
             probe, finalize = self.plan(len(skeletons))
+            coarse_on = coarse.on()  # (SEARCHB18)
+            closing = coarse.final_seconds(probe) if coarse_on else 0.0
 
             # Probes, then successive halving while there are more survivors than workers
             states: dict[tuple[str, str], dict] = {}  # (skeleton, goal) -> the state its searches continue from
@@ -656,6 +659,8 @@ class Run:
                     "state": self.line_state(lines, states, s.label, r, goals[r]),
                     "goal": goals[r]})
                     for i, s in enumerate(alive) for r in range(replicas)]
+                if coarse_on:  # (SEARCHB18: the coarse probes hold no floor)
+                    tasks = [coarse.wrap(t, []) for t in tasks]
                 best_of: dict[str, dict] = {}
                 raw = self._tasks(pool, tasks)
                 self.keep_lines(lines, tasks, raw)
@@ -664,6 +669,10 @@ class Run:
                     if result["label"] not in best_of or rank_key(result) < rank_key(best_of[result["label"]]):
                         best_of[result["label"]] = result
                 self.keep_states(states, results)
+                if coarse_on:  # (SEARCHB18: each skeleton's best, its gaps closed where that pays, stands for it)
+                    coarse.note_results(self, raw)
+                    if len(best_of) > 1:
+                        coarse.coarse_close(self, pool, best_of, states, probe)
                 ranked = sorted(best_of.values(), key=rank_key)
                 for r in ranked:
                     self.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"),
@@ -672,11 +681,12 @@ class Run:
                 if len(ranked) <= max(keep, self.workers) or self.remaining() < finalize + 2 * probe:
                     alive = [Skeleton(**r["skeleton"]) for r in ranked[:keep]]
                     break
-                alive = [Skeleton(**r["skeleton"]) for r in ranked[: math.ceil(len(ranked) / 2)]]
+                half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)
+                alive = [Skeleton(**r["skeleton"]) for r in (coarse.guard(ranked, half) if coarse_on else ranked[:half])]
                 round_index += 1
 
             # Focus: the best K skeletons share every worker until it's time to finalize
-            focus_seconds = self.remaining() - finalize
+            focus_seconds = self.remaining() - finalize - closing
             if alive and focus_seconds > 5 and not self.should_cancel():
                 replicas = max(1, self.workers // len(alive))
                 goals = replica_goals(self.request.objective, replicas)
@@ -700,13 +710,21 @@ class Run:
                         "last": focus_round == FOCUS_ROUNDS - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
                         for i, s in enumerate(alive) for r in range(replicas)]
                     self.diverge(tasks)
+                    if coarse_on:  # (SEARCHB18: each line holds the floors its state meets)
+                        tasks = [coarse.wrap(t) for t in tasks]
                     raw = self._tasks(pool, tasks)
                     self.keep_lines(lines, tasks, raw)
                     results = self._record(raw)
+                    if coarse_on:
+                        coarse.note_results(self, raw)
                     self.keep_states(states, results)
                     if focus_round < FOCUS_ROUNDS - 1:
                         self.restart_behind(lines, tasks, raw)
 
+            if coarse_on and self.best is not None and alive and not self.should_cancel():
+                # (SEARCHB18: "look harder first": the final lines' floors closed, the delivered line picked among them)
+                coarse.final_close(self, pool, tasks, raw,
+                                   max(0.0, self.remaining() - finalize))
             if self.best is None:
                 return self.result_infeasible(problems + ["every search task failed"])
             best = self.best
@@ -722,9 +740,13 @@ class Run:
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow) - FINALIZE_WRAP)
-                finals = pool.run_tasks([("builder.search.inner:finalize_task", {
+                final_task = ("builder.search.inner:finalize_task", {
                     "payload": self.payload, "skeleton": best["skeleton"], "state": best["state"], "seconds": polish,
-                    "regrow": regrow})] + ([floor] if floor and attempt == 0 else []),
+                    "regrow": regrow})
+                if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
+                    final_task = coarse.wrap(final_task)
+                floor_run = coarse.wrap(floor, []) if coarse_on and floor else floor
+                finals = pool.run_tasks([final_task] + ([floor_run] if floor and attempt == 0 else []),
                     on_progress=self._progress())
                 final = finals[0]
                 if len(finals) > 1:
