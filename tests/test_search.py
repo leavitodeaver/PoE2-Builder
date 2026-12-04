@@ -750,11 +750,14 @@ def test_flask_effects_count_only_while_generated_charges_keep_them_up():
     assert uptime(golden, Charges(charm=5), trigger="Used when you take Fire damage from a Hit") == 0.0  # no boss hits
     # A charm fires only on its event (MECHC2): charges and the boss's landing Fire hits (1/s) both needed
     fire = Charges(charm=5, boss_hits=1.0, boss_types=("Fire",))
-    assert uptime(golden, fire, trigger="Used when you take Fire damage from a Hit") == 1.0  # 0.25 uses/s x 4 s
+    # (the hits during its own 4 s effect are wasted, R87-2: r / (1 + r d) = 1 / (1 + 4) = 0.2 uses/s, under the
+    # charges' 0.25/s; MECHC89's charm rate, random hit times)
+    assert uptime(golden, fire, trigger="Used when you take Fire damage from a Hit") == pytest.approx(0.8)
     assert uptime(golden, fire, trigger="Used when you take Cold damage from a Hit") == 0.0  # the boss deals no Cold
     assert uptime(golden, fire, trigger="Used when you become Ignited") == 0.0  # no boss Ignite rate read (MECHC17)
     ignites = Charges(charm=5, boss_hits=1.0, boss_types=("Fire",), ailments=(("Ignite", 0.1, "the boss's Ignites"),))
-    assert uptime(golden, ignites, trigger="Used when you become Ignited") == pytest.approx(0.4)  # 0.1 a second x 4 s
+    # 0.1 a second, those during its own 4 s wasted: 0.1 / (1 + 0.4) x 4 s
+    assert uptime(golden, ignites, trigger="Used when you become Ignited") == pytest.approx(0.4 / 1.4)
     assert uptime(golden, fire, trigger="Used when you become Frozen") == 0.0
     assert uptime(golden, fire, trigger="Used when you become Cursed") == 0.0  # pinnacle bosses don't curse
     assert uptime(golden, fire, trigger="Used when you release a skill with Perfect Timing") == 0.0  # no such skill

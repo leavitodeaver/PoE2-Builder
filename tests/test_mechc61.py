@@ -291,9 +291,10 @@ def test_mind_phylacteries_pays_a_charms_extra_uses_with_spare_mana():
     assert plain == pytest.approx(0.5 / 40)
     mind = replace(gain, mind_pct=25.0, mana_max=2000.0, mana_regen=150.0, mana_cost=50.0)
     uses, how = uses_per_second(info, mind, hit, None)
-    assert uses == pytest.approx(plain + 100 / 500) and "Mind Phylacteries" in how
-    rich = replace(mind, mana_regen=5000.0)  # the trigger binds: 0.25/s
-    assert uses_per_second(info, rich, hit, None)[0] == pytest.approx(0.25)
-    assert uptime(info, rich, None, hit) == pytest.approx(0.5)
+    # (MECHC89: flasks.WASTED's note: the trigger allows 0.25 / (1 + 0.25 x 2) = 0.1667 uses/s, below plain + 0.2)
+    assert uses == pytest.approx(min(plain + 100 / 500, 0.25 / 1.5)) and "Mind Phylacteries" in how
+    rich = replace(mind, mana_regen=5000.0)  # the trigger binds: 0.25/s, those during its effect wasted
+    assert uses_per_second(info, rich, hit, None)[0] == pytest.approx(0.25 / 1.5)
+    assert uptime(info, rich, None, hit) == pytest.approx(0.5 / 1.5)
     broke = replace(mind, mana_regen=40.0)  # no spare regeneration: charges alone
     assert uses_per_second(info, broke, hit, None)[0] == pytest.approx(plain)

@@ -359,8 +359,8 @@ OWN_OFF_TRIGGER = re.compile(r"used when you (?:become (?:ignited|frozen|shocked
                              r"are affected by a slow|take (?:fire|cold|lightning|chaos|physical) damage from a hit)", re.I)
 OWN_OFF_KEYS = ("enemySkillTime", "stunThreshold", "stunAvoid", "stunAvoidNoCharm", "takenByType", "evade", "block",
                 "ailmentAvoid", "ailmentThreshold", "deflect", "active")
-OWN_OFF_MARK = (" (read with its own effect down, as it is used: R26-5; a refresh of an effect already up is R87-2, "
-                "UNVERIFIED, not counted)")
+OWN_OFF_MARK = (" (read with its own effect down, as it is used: R26-5; a charm in effect is not used again or "
+                "refreshed: R87-2, MEDIUM-HIGH)")
 
 
 def own_off_readings(build, gain: Charges, data: dict, kills: float, boss: str | None, stops: tuple) -> Charges:
@@ -608,6 +608,91 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
     rate = min(1 / BOSS_AILMENT_EVERY, gain.boss_hits)
     return rate, (f"you {'are ' if event != 'slow' else ''}{event} by the boss once per {BOSS_AILMENT_EVERY:g} s assumed "
                   "(LOW: how often a boss does it no data gives: it has no Cold hit or Slow skill found)")
+
+
+# (MECHC89; MECHC88's find, RESEARCH87 R87-2 (a): a charm still in effect is NOT used again or refreshed, MEDIUM-HIGH;
+# R26-5) WASTED: a charm's trigger events that land while its own effect is up do nothing, so a charm fired by events at
+# random times (the boss's hits, Stuns, ailments and Slows on you) is used r / (1 + r d) times a second (r its events a
+# second, d its effect; the next use waits for the first event after the effect ends: a renewal with dead time d), not
+# min(r, 1 / d). Its uptime is then r d / (1 + r d): For Utopia's cycle as R87-2 describes it (a Stun lands -> the charm
+# fires -> no Stuns meanwhile -> the next Stun at the build's rate without the charm). Before, min(1, r d): an OVERCOUNT
+# of every such charm (r d = 1: 50%, not 100%; r d = 3: 75%, not 100%). Charges still cap the uses (min with the charge
+# pace: a charm's spare charges carry over between uses, the upper reading of a charge-limited charm, MEDIUM). Events at a
+# steady pace (Perfect Timing releases: the main skill's own rate) keep min(r, 1 / d) (each next one lands within a
+# release of the effect's end). Life / Mana flasks are untouched (their uses queue, A5-6). POE2_CHARM_WASTED=0: as before.
+WASTED = os.environ.get("POE2_CHARM_WASTED", "1") != "0"
+
+
+def trigger_uses(info: dict, trigger: str, gain: Charges) -> tuple[float, str] | None:
+    """(uses a second its trigger allows, how) for a flask / charm used by its trigger (trigger_rate's events), with a
+    charm's events during its own effect wasted (WASTED's note); None when the trigger isn't read."""
+    event = trigger_rate(trigger, gain)
+    length = duration(info, gain)
+    if (event is None or not WASTED or info.get("kind") != "Charm" or length <= 0 or event[0] <= 0
+            or "perfect timing" in trigger.lower()):
+        return event
+    rate = event[0]
+    uses = rate / (1 + rate * length)
+    return uses, (event[1] + f"; the ones landing during its own {length:.1f} s effect wasted (a charm in effect is "
+                  f"not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times): {rate:.3f} / (1 + "
+                  f"{rate:.3f} x {length:.1f}) = {uses:.3f} uses/s")
+
+
+def erlang_loss(servers: int, load: float) -> float:
+    """The share of events that find every one of `servers` busy (Erlang's B: Poisson events, any holding time)."""
+    lost = 1.0
+    for k in range(1, servers + 1):
+        lost = load * lost / (k + load * lost)
+    return lost
+
+
+def same_kind_note(build, gain: Charges) -> list[dict]:
+    """(MECHC89; RESEARCH87 R87-2 (b), MEDIUM) The row for two or more usable charms of the same kind (taken as the same
+    "Used when ..." trigger: a base and its uniques share their base's trigger, MEDIUM; whether For Utopia counts as a
+    plain Stone Charm's kind is R87-2's MEDIUM) fired by events at random times: one event fires one of them, so they
+    share the events (each counted alone in the headline: the upper reading). Shared: the charms as servers of one loss
+    system, events lost only when every one is in effect (Erlang's B at load r x their mean effect), the uses split evenly
+    and each capped at its charges. [] with no such pair."""
+    equipped = getattr(build, "equipped", None) or {}
+    options = [o for slot in CHARM_SLOTS[:max(gain.charm_limit, 0)] if (o := equipped.get(slot)) is not None]
+    if len(options) < 2:
+        return []
+    infos = build.call("flaskData", raws=[o.raw for o in options])["results"]
+    kinds: dict[str, list] = {}
+    said: dict[str, str] = {}
+    for option, info in zip(options, infos):
+        trigger = next((line.strip() for line in option.raw.splitlines() if line.strip().lower().startswith("used when")),
+                       "")
+        if (info or {}).get("kind") == "Charm" and trigger and "perfect timing" not in trigger.lower():
+            kinds.setdefault(trigger.lower(), []).append((option, info))
+            said[trigger.lower()] = trigger
+    rows = []
+    for trigger, group in kinds.items():
+        if len(group) < 2 or (event := trigger_rate(group[0][0].raw, gain)) is None or event[0] <= 0:
+            continue
+        rate = event[0]
+        lengths = [duration(info, gain) for _, info in group]
+        load = rate * sum(lengths) / len(lengths)
+        each = rate * (1 - erlang_loss(len(group), load)) / len(group)
+        parts, alone_parts = [], []
+        for (option, info), length in zip(group, lengths):
+            used = charges_per_use(info, gain)
+            paced = drink_charges(info, gain, None) / used if used > 0 and not gain.charms_free else math.inf
+            alone = uptime(info, gain, None, option.raw)
+            shared = min(1.0, min(each, paced) * length)
+            parts.append(f"{option.name} {shared:.1%}")
+            alone_parts.append(f"{option.name} {alone:.1%}")
+        rows.append({
+            "label": "Charms of the same kind share their trigger*",
+            "value": "; ".join(parts),
+            "basis": (f"{len(group)} charms used by '{said[trigger]}' "
+                      f"({event[1]}): one event fires one of them (R87-2 (b), MEDIUM; no shared cooldown found), so "
+                      f"together they're used {rate * (1 - erlang_loss(len(group), load)):.3f} times a second (events "
+                      f"lost only while all {len(group)} are in effect: Erlang's B at {load:.2f}), {each:.3f} each; "
+                      f"the headline reads each alone at the whole event rate (the upper reading): {'; '.join(alone_parts)}"),
+            "confidence": "MEDIUM (R87-2 (b)); whether a unique counts as its base's kind: MEDIUM",
+            "play": ""})
+    return rows
 
 
 # Wildwood's Gifts' Ancient Blooms (MECHC7; RESEARCH19 #105, wildwood-gifts-flask-charges.md). KeywordPopups AncientBlooms:
@@ -1170,7 +1255,7 @@ def mind_extra_uses(info: dict, gain: Charges, raw: str, uses: float) -> tuple[f
     second by its charges."""
     if gain.mind_pct <= 0 or info.get("kind") != "Charm" or gain.mana_max <= 0:
         return 0.0, ""
-    event = trigger_rate(raw, gain)
+    event = trigger_uses(info, raw, gain)  # (MECHC89: WASTED's note)
     if event is None:
         return 0.0, "Mind Phylacteries: its trigger isn't read, no extra uses"
     length = duration(info, gain)
@@ -1194,7 +1279,7 @@ def free_charm_uses(info: dict, gain: Charges, raw: str) -> tuple[float, str] | 
     if not gain.charms_free or info.get("kind") != "Charm":
         return None
     length = duration(info, gain)
-    event = trigger_rate(raw, gain)
+    event = trigger_uses(info, raw, gain)  # (MECHC89: WASTED's note)
     cap = 1 / length if length > 0 else math.inf
     if event is None:
         return (cap if length > 0 else 0.0), "Charms use no Charges: once per its effect (its trigger not read, UNVERIFIED)"
@@ -1248,8 +1333,8 @@ def uptime(info: dict, gain: Charges, pool: str | None = None, trigger: str = ""
     if used <= 0:
         return 1.0
     uses = rate / used
-    if trigger_only(info, trigger) and (event := trigger_rate(trigger, gain)) is not None:
-        uses = min(uses, event[0])  # (a charm is used by its trigger only: charges and the event both needed)
+    if trigger_only(info, trigger) and (event := trigger_uses(info, trigger, gain)) is not None:
+        uses = min(uses, event[0])  # (a charm is used by its trigger only: charges and the event both needed; MECHC89)
     if gain.mind_pct > 0:  # (MECHC61: MIND_MANA's note) uses paid with Mana where the charges fall short
         if (length := duration(info, gain)) > 0:
             uses = min(uses, 1 / length)
@@ -1329,7 +1414,7 @@ def charm_charges_used(charms: list[tuple[dict, str]], gain: Charges) -> tuple[f
         length = duration(info, gain)
         if length > 0:
             uses = min(uses, 1 / length)
-        event = trigger_rate(raw, gain)
+        event = trigger_uses(info, raw, gain)  # (MECHC89: WASTED's note)
         if event is not None:
             uses = min(uses, event[0])
         total += uses * used
@@ -1401,7 +1486,7 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
         uses, how = 1 / length, how + f", at most once per its {length:.1f} s effect"
     if gain.mind_pct > 0 and (mind := mind_extra_uses(info, gain, raw, uses))[1]:  # (MECHC61: MIND_MANA's note)
         uses, how = uses + mind[0], how + "; " + mind[1]
-    if trigger_only(info, raw) and (event := trigger_rate(raw, gain)) is not None and event[0] < uses:
+    if trigger_only(info, raw) and (event := trigger_uses(info, raw, gain)) is not None and event[0] < uses:
         # (MECHC25, AUDIT34 A34-8: a charm is used by its trigger only, as uptime and charm_charges_used have it; before,
         # Nascent Hope's "Energy Shield Recharge starts on use" and every other "on use" reader counted a Thawing Charm at
         # its charge rate against a boss that never Freezes you: an overcount)
@@ -1471,7 +1556,7 @@ def recovery_per_second(info: dict, gain: Charges, pool: str, raw: str = "", own
     uses = drink_charges(info, gain, pool) / used
     if FULL_DRINK and info.get("kind") == "Flask" and (dips := pool_dips(gain, pool)) is not None:
         uses = min(uses, max(dips[0], 0.0))  # (MECHC68, R67-3: FULL_DRINK's note: never drunk at full, one a dip)
-    if trigger_only(info, raw) and (event := trigger_rate(raw, gain)) is not None:
+    if trigger_only(info, raw) and (event := trigger_uses(info, raw, gain)) is not None:
         # (MECHC81; R74-8's check of Azmeri Brew's 877.7 Mana a second, an OVERCOUNT: a flask that "Cannot be Used
         # manually" (Opportunity: "Used when you release a skill with Perfect Timing") recovers only at its trigger's
         # rate, as uses_per_second already has it (MECHC48 / MECHC25); this reader ran it at its charge rate)

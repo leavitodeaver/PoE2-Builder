@@ -32,9 +32,10 @@ def test_its_uptime_is_one_state_whether_its_slot_is_on_or_off():
     off = replace(base, stuns=0.05, stuns_how="off")
     on = replace(base, stuns=0.004, stuns_how="on", own_off=((UTOPIA, off),))
     assert flasks.uptime(STONE, on, None, UTOPIA) == pytest.approx(flasks.uptime(STONE, off, None, UTOPIA))
-    assert flasks.uptime(STONE, on, None, UTOPIA) == pytest.approx(0.15)  # (0.05/s x 3 s)
-    assert flasks.uptime(STONE, replace(on, own_off=()), None, UTOPIA) == pytest.approx(0.012)  # (the flip's low state)
-    assert flasks.uses_per_second(STONE, on, UTOPIA, None)[0] == pytest.approx(0.05)
+    # (MECHC89: flasks.WASTED's note: the Stuns during its own 3 s are wasted, r d / (1 + r d); was 0.15 = 0.05/s x 3 s)
+    assert flasks.uptime(STONE, on, None, UTOPIA) == pytest.approx(0.15 / 1.15)
+    assert flasks.uptime(STONE, replace(on, own_off=()), None, UTOPIA) == pytest.approx(0.012 / 1.012)  # (the low state)
+    assert flasks.uses_per_second(STONE, on, UTOPIA, None)[0] == pytest.approx(0.05 / 1.15)
 
 
 class Fake:

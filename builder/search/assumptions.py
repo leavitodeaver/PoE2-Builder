@@ -6530,6 +6530,7 @@ class Assumptions:
             from builder.search import flasks  # (MECHC66: flasks.STOCK's note: the starting stock's row)
 
             hand_notes = hand_notes + flasks.stock_note(build, flasks.Charges.of(build))
+            hand_notes = hand_notes + flasks.same_kind_note(build, flasks.Charges.of(build))  # (MECHC89: R87-2 (b))
         if any(s.get("skillId") == "SavageFuryActivePlayer" and not s.get("disabled") for s in skills):
             # (MECHC66: models.SAVAGE_FURY's note: the frenzy at its earned share)
             fury_skills = build.call("activeSkills", levelStats=[models.SAVAGE_FURY])["skills"]

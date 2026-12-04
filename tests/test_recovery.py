@@ -859,8 +859,9 @@ def test_nascent_hope_starts_recharge_only_as_often_as_the_boss_freezes_you():
     freezes = trigger_rate(raw, olroth)[0]
     assert 0 < freezes < 1.0
     uses, how = uses_per_second(info, olroth, raw, None)
-    assert uses == pytest.approx(freezes) and "its trigger" in how
-    assert es_recharge_starts([], [("Nascent Hope", raw, uses)], 0.0)[0] == pytest.approx(freezes)
+    used = freezes / (1 + freezes * 1.0)  # (MECHC89: flasks.WASTED's note: the trigger's events during the charm's own effect are wasted, r / (1 + r d))
+    assert uses == pytest.approx(used) and "its trigger" in how
+    assert es_recharge_starts([], [("Nascent Hope", raw, uses)], 0.0)[0] == pytest.approx(used)
     # the Arbiter of Ash never Freezes you: no uses, no starts
     assert uses_per_second(info, ash, raw, None)[0] == 0.0
     # a charm with no trigger this reads keeps its charge-paced rate (one per 1 s effect here)
@@ -917,11 +918,12 @@ def test_charms_use_no_charges_fire_at_their_trigger():
     gain = Charges(boss_hits=0.25, boss_types=("Fire",), charm=0.5)  # 0.5 charges/s: one use per 80 s
     free = replace(gain, charms_free=True)
     assert uses_per_second(info, gain, hit, None)[0] == pytest.approx(0.5 / 40)
-    assert uses_per_second(info, free, hit, None)[0] == pytest.approx(0.25)  # the boss's hits, under 1 per 2 s
-    assert uptime(info, free, None, hit) == pytest.approx(0.5)
+    # the boss's hits, those during its 2 s effect wasted # (MECHC89: flasks.WASTED's note: the trigger's events during the charm's own effect are wasted, r / (1 + r d))
+    assert uses_per_second(info, free, hit, None)[0] == pytest.approx(0.25 / 1.5)
+    assert uptime(info, free, None, hit) == pytest.approx(0.5 / 1.5)
     fast = replace(free, boss_hits=2.0)
-    assert uses_per_second(info, fast, hit, None)[0] == pytest.approx(0.5)  # once per its 2 s effect
-    assert uptime(info, fast, None, hit) == 1.0
+    assert uses_per_second(info, fast, hit, None)[0] == pytest.approx(2 / 5)  # (was 0.5: once per its 2 s effect)
+    assert uptime(info, fast, None, hit) == pytest.approx(0.8)  # (was 100%)
     no_fire = replace(free, boss_types=("Cold",))
     assert uses_per_second(info, no_fire, hit, None)[0] == 0.0 and uptime(info, no_fire, None, hit) == 0.0
     assert uptime(info, free, None, "Gold Charm\nUsed when you kill a Rare or Unique enemy") == 0.0
