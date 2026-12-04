@@ -74,3 +74,31 @@ def test_snap_is_pressed_only_as_often_as_it_finds_an_ailment(monkeypatch):
     calls["skills"].append({"name": models.FROSTBOLT, "group": 4})
     cap = assumptions.Assumptions.consume_cap(me, 3, "Snap")
     assert cap.uses == pytest.approx(0.25) and "Frostbolt" in cap.how  # (cast on the Frostbolt: no cap)
+
+
+def test_an_echo_is_a_full_hit_of_a_non_consuming_spell_and_a_snap_echo_needs_a_second_ailment():
+    stats = {"Speed": 1.4, "CastRate": 1.4}
+    nova = Skill("Ice Nova", 1, spell=True, support_stats={models.ECHO_COUNT_STAT: 1})
+    mods, notes = models.spell_echo_model(nova, {"Spell", "Cascadable", "Nova"}, stats, [])
+    assert notes[0]["value"] == "x2.000" and notes[0]["confidence"] == "MEDIUM-HIGH"
+    assert "KeywordPopups Cascadable" in notes[0]["basis"]
+    snap = Skill("Snap", 1, spell=True, support_stats={models.ECHO_COUNT_STAT: 1})
+    types = {"Spell", "Cascadable", "SkillConsumesFreeze", "SkillConsumesShock", "SkillConsumesIgnite"}
+    _, notes = models.spell_echo_model(snap, types, stats, [], second=(0.25, "x"))
+    assert notes[0]["value"] == "x1.250" and notes[0]["confidence"] == "MEDIUM-LOW"
+    assert not models.spell_echo_model(snap, types, stats, [], second=(0.0, "x"))[0]  # (nothing to Consume again)
+    storm = Skill("Icestorm", 1, spell=True, support_stats={models.ECHO_COUNT_STAT: 1})
+    _, notes = models.spell_echo_model(storm, {"Spell", "Cascadable", "SkillConsumesFreeze"}, stats, [])
+    assert notes[0]["value"] == "x2.000" and notes[0]["confidence"] == "MEDIUM" and "OVERCOUNT" in notes[0]["basis"]
+
+
+def test_snap_second_is_the_chance_of_another_ailment_given_one(monkeypatch):
+    from builder.search import assumptions
+
+    monkeypatch.setattr(assumptions, "ailment_uptime", lambda stats, name: 0.5)
+    monkeypatch.setattr(assumptions, "shock_share", lambda stats: 0.5)
+    monkeypatch.setattr(assumptions.models, "immobilised_share", lambda stats, name: (0.0, ""))
+    chance, _ = assumptions.snap_second({})
+    assert chance == pytest.approx(0.25 / 0.75)  # (both of two at 50%: 0.25 of the 0.75 with at least one)
+    monkeypatch.setattr(assumptions, "shock_share", lambda stats: 0.0)
+    assert assumptions.snap_second({})[0] == 0.0  # (one ailment only: the Echo finds nothing)

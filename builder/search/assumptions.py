@@ -301,6 +301,21 @@ def snap_found(stats: dict) -> tuple[float, str]:
     return 1.0 - absent, named
 
 
+def snap_second(stats: dict) -> tuple[float, str]:
+    """(MECHB98, RESEARCH88 R88-1) The chance a Snap's Echo finds a DIFFERENT ailment once the cast has Consumed one: P(at
+    least two of Ignite, Shock, Freeze on the boss) / P(at least one), each at snap_found's uptime, taken as independent.
+    The cast takes one at random among those present (which one: not modelled)."""
+    ups = [min(1.0, max(0.0, u)) for u in (ailment_uptime(stats, "Ignite"), shock_share(stats),
+                                            models.immobilised_share(stats, "Freeze")[0])]
+    none = math.prod(1 - u for u in ups)
+    one = sum(u * math.prod(1 - v for j, v in enumerate(ups) if j != i) for i, u in enumerate(ups))
+    some = 1 - none
+    if some <= 0:
+        return 0.0, "no Ignite, Shock or Freeze on the boss"
+    return (some - one) / some, (f"two or more of Ignited {ups[0]:.0%}, Shocked {ups[1]:.0%}, Frozen {ups[2]:.0%} "
+                                 f"when one is: {(some - one) / some:.0%}")
+
+
 def snap_stats(build) -> dict:
     """The main skill's stats for snap_found, with the other groups' Ignites Conditions.evidence found
     (build.ailment_others, MECH75; none before evidence() has run)."""
@@ -6526,7 +6541,8 @@ class Assumptions:
                 passive_models.echo_chance(main, echo_types, echo_supports, echo_texts, echo_totem,
                                            passive_models.main_quality(build, main)),
                 passive_models.seal_rate(main, echo_types, echo_supports, stats, echo_totem),
-                bosses.hit_radius(stats), around_you=self.around_you(found, main, echo_texts))
+                bosses.hit_radius(stats), around_you=self.around_you(found, main, echo_texts),
+                second=snap_second(snap_stats(build)) if main.name in models.CONSUME_TO_USE else None)  # (MECHB98, R88-1)
             hand_mods, hand_notes = hand_mods + echo_mods, hand_notes + echo_notes
             hit_cut(build, echo_mods, main.name)
         count_mods, count_notes = models.hazard_count_model(main, stats)  # (MECHB33: a use's hazards on the boss)

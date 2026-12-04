@@ -27795,11 +27795,13 @@ MYSTIC_AVALANCHE = re.compile(r"^Final Echo of Cascadable Spells also Cascades t
                               r"along a random axis$", re.I)
 ECHO_CHANCE_WEIGHT = 0.95  # (the ledger's now-and-again-echo: a chance Echo as 0.95 of a hit)
 ECHO_PLAY = "Target the boss's centre so the Echo and its side areas land on it"
+# (MECHB98, RESEARCH88 R88-1) PoB's skill types for Consuming an ailment: an Echo can't Consume what its cast took
+ECHO_CONSUME_TYPES = {"SkillConsumesFreeze", "SkillConsumesShock", "SkillConsumesIgnite", "SkillConsumesBleeding"}
 
 
 def spell_echo_model(main: Skill | None, main_types: set[str], stats: dict, texts: list[str],
                      chance: tuple[float, str] = (0.0, ""), seals: float = 0.0, boss: tuple[float, str] = (0.0, ""),
-                     around_you: bool = False) -> tuple[list[dict], list[dict]]:
+                     around_you: bool = False, second: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """Spell Echo's / Zarokh's Refrain's Echoes as hits and Mystic Avalanche's side areas (see above). `chance`: the
     main spell's chance a cast Echoes and from what (passive_models.echo_chance); `seals`: Tul's Avalanche's Seals a
     second (passive_models.seal_rate); `boss`: (hit radius in m, how) for the edge-to-edge row; `around_you`: a Nova
@@ -27815,17 +27817,35 @@ def spell_echo_model(main: Skill | None, main_types: set[str], stats: dict, text
     casts = min(cast, 1 / cooldown) if cooldown > 0 else cast
     notes: list[dict] = []
     factor = 1.0
+    consumer = main.name in CONSUME_TO_USE
+    fires = max(0.0, min(1.0, number(second[0]))) if consumer and second is not None else 1.0
+    other_consumes = sorted(t for t in main_types if t in ECHO_CONSUME_TYPES) if not consumer else []
     if echoes > 0:
-        factor = casts * (1 + echoes) / speed
+        factor = casts * (1 + echoes * fires) / speed
         how = (f"{echoes:g} Echo{'es' if echoes != 1 else ''} a cast"
                + (f", one cast per its {cooldown:.2f} s Cooldown" if cooldown > 0 else "")
                + f": {casts:.3f} casts/s x {1 + echoes:g} hits = {casts * (1 + echoes):.3f} hits/s against PoB's "
                f"{speed:.3f} (PoB adds no Echo hit for a spell: RepeatCount only averages modifiers"
                + (" and caps its Speed at the Cooldown" if cooldown > 0 else "") + ")")
+        if consumer:
+            how += (f". {main.name} only Consumes: its Echo can't Consume the ailment the cast took (gone, and the boss "
+                    f"immune to it 1 s: KeywordPopups Consume), so it fires only on a DIFFERENT one still there "
+                    f"(RESEARCH88 R88-1, MEDIUM-LOW): {fires:.0%} of casts ({second[1] if second else 'not read'}); "
+                    f"rows: PoB, always fires x{casts * (1 + echoes) / speed:.3f}; never fires x{casts / speed:.3f}")
+        elif other_consumes:
+            how += (f". It also Consumes ({', '.join(other_consumes)}): the Echo's hit counted whole, but it can't Consume "
+                    f"what the cast took within the 1 s immunity (R88-1): its consume part counted again (a labelled "
+                    f"OVERCOUNT of that part, LOW)")
         if factor > 1.0 + 1e-6:
-            notes.append({"label": f"{main.name}: its Echoes as hits*", "value": f"x{factor:.3f}", "confidence": "MEDIUM",
-                          "basis": how + ". An Echo counted as a full hit of the cast (no less-damage stat on the "
-                                         "support); the boss taken to stay in the area for the Echo's delay"})
+            sure = "MEDIUM-LOW" if consumer else "MEDIUM" if other_consumes else "MEDIUM-HIGH"
+            notes.append({"label": f"{main.name}: its Echoes as hits*", "value": f"x{factor:.3f}", "confidence": sure,
+                          "basis": how + ". An Echo counted as a full hit of the cast: an Echo affects \"the same "
+                                         "targeted location again after a delay\" (KeywordPopups Cascadable), and "
+                                         "neither support carries a damage stat for it (checked: Spell Echo's stats "
+                                         "are its 30% less cast speed, 1 Echo and the Echo's 40% more area; the "
+                                         "Stats table's support_spell_echo_damage_+%_final / support_echo_damage_+%_"
+                                         "final sit on no skill, support or mod row in game 26650308; patch notes: no "
+                                         "Echo damage change); the boss taken to stay in the area for the Echo's delay"})
         else:
             factor = 1.0
     if any(MYSTIC_AVALANCHE.search(t.strip()) for t in texts):
