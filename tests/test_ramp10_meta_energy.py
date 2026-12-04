@@ -191,3 +191,35 @@ def test_a_side_bank_break_brings_the_first_full_break_sooner():
     nothing = fr.cycle_box_share("conditionEnemyArmourBroken", stats, 0.5, 20.0)
     carried = fr.cycle_box_share("conditionEnemyArmourBroken", stats, 0.5, 20.0, burst)
     assert carried > nothing  # (the first Full Break at 8 s, not 10 s)
+
+
+def test_an_essence_drain_bank_round_reads_its_projectile_hit_and_its_debuff(pool):
+    """(RAMP11, POE2T10627: f6513fc2a1's level-3 Essence Drain, the group on its Damage over Time set) one use fires the
+    Projectile that applies the debuff: each round counts both sets (fight_ramp.BANK_USE_SETS), not the calculated one."""
+    main = {"index": 2, "mainActiveSkill": 1, "skills": [{"name": "Comet"}], "fullDPS": True,
+            "gems": [{"name": "Comet", "support": False, "enabled": True}]}
+    side = {"index": 9, "mainActiveSkill": 2, "fullDPS": True,
+            "skills": [{"name": "Reaper's Invocation", "statSet": 1}, {"name": "Essence Drain", "statSet": 2}],
+            "gems": [{"name": "Reaper's Invocation", "support": False, "enabled": True}]}
+    bank = {"meta": "Reaper's Invocation", "group": 9, "spells": ["Essence Drain"], "store": 500.0, "round": 40.0,
+            "rate": 0.0, "cadence": 2.0, "no_gain": True}
+    sets = [{"index": 1, "label": "Projectile", "AverageDamage": 35.2786005, "TotalDot": 0, "Duration": 1.419},
+            {"index": 2, "label": "Damage over Time", "AverageDamage": 0, "TotalDot": 41.7067596, "Duration": 7.029}]
+    b = _Build(100.0, {"Speed": 1.0, "CombinedDPS": 100.0, "TotalDPS": 100.0}, banks=[bank], rates={},
+               groups=[main, side], sets=sets)
+    b._main = main
+    dealt, total, words = fr.invocation_opener(b, 1.0)
+    # 12 rounds (0 .. 22 s) x 35.28 hit + the debuff's 41.71 a second held 0 .. 29.03 s (its own 7.029 s, not the
+    # Projectile set's 1.419)
+    assert "12 x 35 hit + 42 a second over 29.0 s" in words
+    assert total == pytest.approx(12 * 35.2786005 + 41.7067596 * (22 + 7.029), rel=1e-6)
+    # a spell not in the table: the calculated set alone (here the Damage over Time set: 0 hit)
+    bank2 = dict(bank, spells=["Essence Drain"])
+    old = fr.BANK_USE_SETS
+    try:
+        fr.BANK_USE_SETS = {}
+        b.invocation_banks = [bank2]
+        _, total_old, words_old = fr.invocation_opener(b, 1.0)
+    finally:
+        fr.BANK_USE_SETS = old
+    assert "12 x 0 hit" in words_old and total_old == pytest.approx(41.7067596 * (22 + 7.029), rel=1e-6)

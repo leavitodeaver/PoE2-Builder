@@ -1469,12 +1469,21 @@ def invocation_rounds(bank: dict) -> int:
 # reader (held at its steady share from the first second, at or above the carried reading): no row. A rate-0 Invocation
 # curse (a bank only: Reaper's on a lone boss) isn't read (curse_fight keeps a 0 share): none in the cache (checked as
 # above).
+# (RAMP11, an UNDERCOUNT of the opener) {a triggered spell: its stat sets ONE use performs} where it has several:
+# invocation_opener reads each listed set's hit and damage over time on every round. Not listed: the group's calculated set
+# alone (a skill's other sets may be alternatives: summing them would overcount). Essence Drain: "Fire a Projectile that
+# applies a powerful Chaos damage over time debuff to enemies it hits" (PoB's act_int.lua EssenceDrainPlayer description,
+# its sets Projectile + Damage over Time): the hit and the debuff both land (POE2T10627, f6513fc2a1's level-3 gem: the
+# Projectile set's 35 a hit was left out, its 42 a second Damage over Time read).
+BANK_USE_SETS = {"Essence Drain": ("Projectile", "Damage over Time")}
+
+
 def invocation_opener(build, scale: float) -> tuple[Callable[[float], float] | None, float, str]:
     """(RAMP10) (the damage dealt by t from the SIDE Invocations' full banks pressed at the boss's first targetable moment,
     that damage in all, words); (None, 0, "") with nothing to read. Per Invocation counted in Full DPS (its group's
     fullDPS; not the main skill's group): its whole rounds (invocation_rounds), all at t = 0, or under Ritual Cadence one
     each `cadence` s from t = 0 (models.cadence_rate's note: one press triggers a round every 2 s until the store runs
-    out); each round each triggered spell's hit (PoB's AverageDamage on the set it calculates, setRates) and its damage
+    out); each round each triggered spell's hit (PoB's AverageDamage on the set it calculates, setRates; RAMP11: on each set BANK_USE_SETS lists for it) and its damage
     over time (TotalDot) held from the first round to the last round + its Duration (the rounds refresh it: a DoT that
     stacks would give more, the lower reading); under Cadence with no Energy gained while it triggers, the steady rate's
     rounds (bank["rate"]) are taken off for those seconds. x `scale` (the headline's life / uptime / whole factors).
@@ -1509,9 +1518,14 @@ def invocation_opener(build, scale: float) -> tuple[Callable[[float], float] | N
             except Exception:  # (a test double)
                 sets = []
             row = next((s for s in sets if s.get("index") == chosen), sets[0] if sets else {})
-            hit += number(row.get("AverageDamage"))
-            dot += number(row.get("TotalDot"))
-            duration = max(duration, number(row.get("Duration")))
+            # (RAMP11) a spell whose one use performs several sets (BANK_USE_SETS): each listed set's hit and damage
+            # over time; any other spell: the set its group calculates only (other sets may be alternatives)
+            rows = [s for s in sets if s.get("label") in BANK_USE_SETS.get(spell, ())] or [row]
+            for row in rows:
+                hit += number(row.get("AverageDamage"))
+                dot += number(row.get("TotalDot"))
+                if number(row.get("TotalDot")) > 0:
+                    duration = max(duration, number(row.get("Duration")))
         if hit <= 0 and dot <= 0:
             continue
         cadence = float(bank.get("cadence") or 0.0)
