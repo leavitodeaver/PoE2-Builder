@@ -185,6 +185,21 @@ def same_state_text(xml: str | None) -> str | None:
 SEED_STRIDE = 1_000_003  # (Run.seed_base: well past every task seed a run makes on its own)
 
 
+def assumption_notes(assumptions: list) -> list[str]:
+    """The result's notes for its assumptions (Run.result). (SEARCH59; JEWEL14's POE2T0345: a plain-string entry crashed
+    here and the gate lost its result) An entry is a dict (label / value / basis / confidence); a plain string, as
+    SEARCH46's unsettled-finish note was before inner.finish_note_entry, is kept as its own note rather than crash."""
+    notes = []
+    for assumption in assumptions:
+        if not isinstance(assumption, dict):
+            notes.append(f"* {assumption}")
+            continue
+        notes.append(f"* {assumption.get('label')}: {assumption.get('value')} (assumed, since PoB doesn't model it: "
+                     f"{assumption.get('basis')}; confidence: {assumption.get('confidence')}). The PoB code doesn't "
+                     "carry this, so PoB itself shows different numbers there.")
+    return notes
+
+
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
 
@@ -928,10 +943,7 @@ class Run:
                                   + (f"; its {flask['pool']} recovery counts at {flask['recovery']:,.0f}/s"
                                      if flask["pool"] and flask["recovery"] > 0 else ""))
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
-        for assumption in final.get("assumptions") or []:
-            self.notes.append(f"* {assumption['label']}: {assumption['value']} (assumed, since PoB doesn't model it: "
-                              f"{assumption['basis']}; confidence: {assumption['confidence']}). The PoB code doesn't "
-                              "carry this, so PoB itself shows different numbers there.")
+        self.notes += assumption_notes(final.get("assumptions") or [])
         if reasons:
             # Said plainly, before anything else: no build met every requirement
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "

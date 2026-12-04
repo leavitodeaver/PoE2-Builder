@@ -315,6 +315,19 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
     search.finish_passes, search.finish_at_rest, search.finish_readings = passes, rested, readings
     search.finish_note = note
     return readings
+
+
+def finish_note_entry(note: str) -> dict:
+    """(SEARCH59; JEWEL14's POE2T0345 via the manager 3 Dec 19:29: a gate whose finish did not settle crashed writing its
+    result and lost the run) finish_to_rest's note as an assumption entry, as every other entry of the result's
+    "assumptions" is (label / value / basis / confidence): run.Run.result, Run.unfinished_rows and report.checklist read
+    them by key, and the plain string SEARCH46 appended raised a TypeError there."""
+    return {"label": "The finish did not settle", "value": note,
+            "basis": "the last finishing passes alternated between two states and never came to rest within the pass cap; "
+                     "the lower one is delivered (SEARCH46, the manager's ruling 28 Nov 03:45)",
+            "confidence": "LOW"}
+
+
 FEEDER_LABEL = "Feeder (search)"
 FILL_FINALIZE_RATIO = 1.5  # (SEARCH34) the open-socket fill's time, at most this x finalize's own (LOW, a time budget)
 # (SEARCH35; SEARCH34's ranked list, item 5: the search stalls in the Uhtred's Augury set on 2b75b seeds 1 / 4, and the
@@ -4456,7 +4469,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += list(search.play_notes.values())  # standing still not counted, the Low Life weighting
     assumptions += skill_slot_notes(build.call("stats", fields=[SKILL_SLOTS, SKILL_SLOTS_POB]))  # (SEARCH39, R56-14)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
-        assumptions.append(search.finish_note)
+        assumptions.append(finish_note_entry(search.finish_note))
     why_items, why_items_error = why_items_safe(search.gear)
     result = {
         **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
