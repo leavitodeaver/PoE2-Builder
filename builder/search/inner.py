@@ -2619,7 +2619,7 @@ class Search:
                     "value": f"x{share:.3f}",
                     "basis": f"{on:,.0f} DPS with it, {on * ratio:,.0f} without; the effects are weighed as independent "
                              f"of each other" + (f". Defences: {defence}" if defence else ""),
-                    "confidence": "theory"}
+                    "confidence": uptime_confidence(getattr(self, "conditions", None), var)}
             factor *= _weigh_shared_flags(self, effects, on_stats, on)
             factor *= _weigh_or_groups(self, effects, on_stats, on)  # (SEARCH51: A48-14 / A48-16)
             objective.uptime_factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state)
@@ -3669,6 +3669,16 @@ def granted_state(search: Any) -> tuple:
 # lines), so its weighing factor is 1 ("in_stats": the share isn't counted twice); _switch turns it off through
 # Assumptions.ledger_switch, and floor_without reads the floors with it off (they count an effect only at full uptime).
 LEDGER_VAR = "ledger:"
+
+
+def uptime_confidence(conditions: Any, var: str) -> str:
+    """(SEARCH60; MECH132 via the manager 4 Dec: AUDIT57 quoted 2b75e's Freeze 42% / Chill 97% as 'theory', SEARCH's blanket
+    label, not the models' own) a part-time effect's note carries its OWN model's confidence for the uptime, where the
+    model gives one (conditions.uptime_confidence: var -> label, filled by the lane that owns the uptime), and says so
+    where it doesn't; the weighing's own assumption (the effects independent of each other) is labelled apart."""
+    own = (getattr(conditions, "uptime_confidence", None) or {}).get(var)
+    uptime = f"the uptime {own} (its model's)" if own else "the uptime: its model gives no label (UNLABELLED)"
+    return f"{uptime}; weighed as independent of the other part-time effects: theory"
 
 
 def _part_time(search: Any) -> dict[str, tuple[float, dict]]:
