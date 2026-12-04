@@ -20529,7 +20529,8 @@ def heavy_stunned_share(stats: dict) -> tuple[float, str]:
         return 0.0, how
     d, d_how = bosses.heavy_stun_seconds(stats)  # (MECHD11: x the build's Stun Duration lines, ruling (a))
     share = min(1.0, d * rate)  # (d / (d + refill) < 1 since MECH80)
-    return share, f"{how}; each lasts {d:.3g} s ({d_how}): Heavy Stunned {share:.0%} of the fight"
+    return share, (f"{how}; each lasts {d:.3g} s ({d_how}): Heavy Stunned {share:.0%} of the fight"
+                   + bosses.poise_row(stats, lambda s: heavy_stunned_share(s)[0]))  # (MECHD13, R88-10's row)
 
 
 def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
@@ -20548,7 +20549,8 @@ def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
     primed = max(0.0, refill - PRIMED_UNIQUE * plain)
     share = min(1.0, (d + primed) / every)
     return share, (f"{how}; Heavy Stunned {d:g} s and Primed (70%+ of the bar) {primed:.1f} s of each {every:.1f} s: "
-                   f"{share:.0%} of the fight (MEDIUM)")
+                   f"{share:.0%} of the fight (MEDIUM)"
+                   + bosses.poise_row(stats, lambda s: stunned_or_primed_share(s)[0]))  # (MECHD13, R88-10's row)
 
 
 
@@ -20772,6 +20774,15 @@ IMMOBILISE_DURATION = {"Freeze": 4.0, "Electrocute": 5.0, "Pin": 3.0}  # (Pin: K
 
 
 def immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
+    """Share of the fight the boss is Frozen / Electrocuted / Pinned (_immobilised_share), its how ending with the
+    'Poise x6 only' row (MECHD13; RESEARCH88 R88-10; bosses.POISE_X6_ONLY's note)."""
+    share, how = _immobilised_share(stats, ailment)
+    if not how:  # (no buildup: 0 under either reading)
+        return share, how
+    return share, how + bosses.poise_row(stats, lambda s: _immobilised_share(s, ailment)[0])
+
+
+def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
     """Share of the fight the boss is Frozen / Electrocuted by the main skill's hits, and how. One every d + the time to
     fill the bar again, buildup paused while the boss is Frozen / Electrocuted (the user, 11 Nov 2026: it pauses; the game
     files don't say, MEDIUM), the threshold x6 for the rest of the

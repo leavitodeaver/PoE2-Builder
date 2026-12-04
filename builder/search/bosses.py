@@ -31,6 +31,7 @@ the models), else the default.
 from __future__ import annotations
 
 import math
+import os
 import re
 from typing import NamedTuple
 
@@ -1003,8 +1004,46 @@ def of(stats: dict | None = None) -> Boss:
 
 
 def threshold_scale(stats: dict | None = None) -> float:
-    """PoB's Heavy Stun / Freeze / Electrocute / Pin buildup x this = the buildup against the boss (938 / its poise)."""
-    return POB_POISE / of(stats).poise
+    """PoB's Heavy Stun / Freeze / Electrocute / Pin buildup x this = the buildup against the boss (938 / its poise);
+    938 / 100 under the 'Poise x6 only' reading (POISE_X6_ONLY's note)."""
+    return POB_POISE / (100 if poise_x6_only(stats) else of(stats).poise)
+
+
+# The 'Poise x6 only' row (MECHD13; RESEARCH88 R88-10; the manager's brief, 4 Dec). R88-10 found every Unique's x6 Poise
+# (MonsterUnique2 poise_threshold_+%_final_from_rarity 500, HIGH) and no pinnacle MOD that adds more, and so called PoB's
+# Pinnacle "Xesht" +838% (and its Boss preset's "Map Boss" +213%) sourceless (UNVERIFIED), a possible ~9.4x undercount of
+# Freeze / Electrocute / Heavy Stun / Pin buildup. But the source is the monster variety's own PoiseThreshold COLUMN (a %
+# of the level's Poise; RESEARCH18 #91, HIGH), which is how the headline reads every preset (`poise` above): in the
+# export R88-10 read (scratch/research80/gf1 MonsterVarieties, build 26650308) it is 100 on 1,008 of 2,794 rows (the
+# plain monster), 313 on 123 rows (PoB's "Map Boss" 100 + 213 exactly) and 938 on Zarokh (PoB's "Xesht" 100 + 838
+# exactly); R88-10 searched the rows' Mods, the .ot files and GameConstants, not this column. So the headline stays the
+# boss's own column x the Unique x6 (HIGH), and the row reads the column NOT applied (the threshold x6 x 1.00: buildup
+# x poise / 100 over the headline, x12.35 on the Arbiter of Ash, x22.75 on the default worst case): the game data argues
+# against it (LOW); it is shown for THE USER's in-game check, as the manager asked. A probe arm makes it the headline
+# with the POE2_POISE_X6_ONLY=1 environment switch (the probe server forwards POE2_* names).
+POISE_X6_ONLY = "_poise_x6_only"  # stats flag: score this calculation under the row's reading
+POISE_X6_ENV = "POE2_POISE_X6_ONLY"
+POISE_X6_LABEL = ("row 'Poise x6 only' (the boss variety's own PoiseThreshold column not applied: RESEARCH88 R88-10's "
+                  "reading, against the game data's column, LOW; for THE USER's in-game check)")
+
+
+def poise_x6_only(stats: dict | None = None) -> bool:
+    """Whether this calculation reads the boss's Poise as the Unique x6 only (the row; POISE_X6_ONLY's note)."""
+    return bool((stats or {}).get(POISE_X6_ONLY)) or os.environ.get(POISE_X6_ENV) == "1"
+
+
+def poise_row(stats: dict | None, share_of) -> str:
+    """'; <the row>: N%' for an uptime: `share_of(stats)` (the share alone) under the 'Poise x6 only' reading, beside the
+    headline the caller already wrote; '' when the readings can't differ (a boss whose column is 100) or the row is
+    itself being scored."""
+    stats = stats or {}
+    if os.environ.get(POISE_X6_ENV) == "1":
+        return "; (POE2_POISE_X6_ONLY=1: the 'Poise x6 only' reading is the headline in this run, a probe arm)"
+    if stats.get(POISE_X6_ONLY) or of(stats).poise == 100:
+        return ""
+    alt = share_of({**stats, POISE_X6_ONLY: True})
+    return (f"; {POISE_X6_LABEL}: buildup x{of(stats).poise / 100:.2f} ({of(stats).name}'s {of(stats).poise}% read as "
+            f"100%): {alt:.0%}")
 
 
 def kills_per_second(name: str = DEFAULT) -> tuple[float, str]:
