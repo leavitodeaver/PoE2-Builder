@@ -1,5 +1,7 @@
 """TIME1: the player-time ledger (models.player_time_ledger, press_model's `asks`): the main skill's time lines, the
 objective's busy and the pressed side groups share ONE fight (AUDIT52 A52-22)."""
+import pytest
+
 from builder.search import models
 
 
@@ -733,3 +735,43 @@ def test_the_meteor_rate_holds_still_when_pobs_set_carries_its_own_line():
     assert mods == [] and "the next reads the meteor rate again" in notes[0]["basis"]
     mods, _ = models.meteor_rate_model(meteors, sets(1.0), 0.5, "half", previous=1.0)
     assert 1 + mods[0]["value"] / 100 == pytest.approx(F, rel=1e-4)
+
+
+def _storm_rows(main_dps: float = 1000.0) -> list[dict]:
+    # (TIME6) a side Icestorm PoB scores on its 0.15 s hit timer, 8 s storms, 0.8 s casts, beside a main that needs casts
+    return [{"index": 1, "name": "Ice Nova", "speed": 1.2, "castRate": 1.2, "totalDPS": main_dps},
+            {"index": 6, "name": "Icestorm", "speed": 1.25, "castRate": 1.25, "time": 0.15, "duration": 8.0,
+             "repeats": 1, "totalDPS": 50000.0}]
+
+
+def test_a_storm_cut_by_the_ledger_stays_up_while_its_granted_presses_keep_it_up():
+    # (TIME6; the TRAIN 166 builder's note) pressed 0.25/s x 8 s = 2.0: twice the presses that keep one storm up. The
+    # ledger grants a quarter of its asked time: the player presses 0.0625/s, the storm is up 0.5 of the fight (was 0.25)
+    asks = models.TimeAsks([("Warcries", 0.95)], 0.0)
+    scales, notes = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.25}, asks=asks)
+    shares = _ledger(notes)
+    assert _total(shares) <= 1.0 + 1e-9
+    assert scales["Icestorm"] == pytest.approx(0.5)
+    assert scales[models.PRESS_FIT + "Icestorm"] == pytest.approx(0.25)  # (its per-press adds follow its presses)
+    # room for the presses that keep it up and a little more: it stays up all fight, and the spare presses (paying none
+    # of its damage) give way to the main skill, which takes what's left
+    asks = models.TimeAsks([("Warcries", 0.88)], 0.0)
+    scales, notes = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.25}, asks=asks)
+    shares = _ledger(notes)
+    assert scales["Icestorm"] == pytest.approx(1.0)
+    assert shares["main"] == pytest.approx(0.12 - 0.25 * 0.8 / 2)
+    assert _total(shares) <= 1.0 + 1e-9
+
+
+def test_a_storm_within_its_need_is_scaled_as_before():
+    # 0.0625/s x 8 s = 0.5: every press counts, so a cut scales it linearly, as for any press
+    asks = models.TimeAsks([("Warcries", 0.99)], 0.0)
+    scales, _ = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.0625}, asks=asks)
+    assert scales["Icestorm"] == pytest.approx(0.5 * 0.01 / (0.0625 * 0.8))
+
+
+def test_the_storm_reading_switched_off_is_as_before(monkeypatch):
+    monkeypatch.setattr(models, "LEDGER_STORM", False)
+    asks = models.TimeAsks([("Warcries", 0.95)], 0.0)
+    scales, _ = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.25}, asks=asks)
+    assert scales["Icestorm"] == pytest.approx(0.25)  # (the capped ratio 1 x fit 0.25)

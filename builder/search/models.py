@@ -25073,7 +25073,10 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                     "(min(1, uses x Duration); overlap shares the per-target limit, R42-3)")
         paid = ward_paid(rate)  # (MECHB101: WARD_PRESS_TIME's note: only the uses Runic Ward pays for take time)
         spent.append({"rate": rate, "ratio": ratio, "time": (real * action * time_k + walked) * paid,  # (RAMP3's real fight)
-                      "weight": max(number(rate.get("totalDPS")), 0.0), "full": full_dps(rate)})
+                      "weight": max(number(rate.get("totalDPS")), 0.0), "full": full_dps(rate),
+                      # (TIME6; the TRAIN 166 builder's note) a hit-timer storm's uses x Duration UNCAPPED: the ledger
+                      # reads its storm at the uses it grants, min(1, this x fit), not its capped ratio x fit
+                      "storm": max(real, 0.0) * number(rate.get("duration")) if linger is not None else None})
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
@@ -25369,6 +25372,35 @@ def _stack_share(rate: dict, ailment: str, share: float) -> float | None:
     return min(potential * share, 1.0) / min(potential, 1.0) if potential > 0 else None
 
 
+# (TIME6; the TRAIN 166 builder's note, 4 Dec 02:11: "a storm whose presses already keep it up still loses damage when
+# the time budget cuts its presses") A hit-timer storm's share up is min(1, uses x Duration) (press_model, hit_timer_up).
+# Granted `fit` of its asked presses, the player presses fit x uses, so it is up min(1, uses x Duration x fit). The ledger
+# scaled the CAPPED ratio by fit instead: a storm asked twice the presses it needs (0.25/s x a 8 s Duration = 2.0),
+# granted half, read up 50% where it stays up 100% (an UNDERCOUNT). And its pay a second: the presses past keeping it up
+# add none of its damage, so they pay only the models' adds and give way first (its asked time is two pieces).
+LEDGER_STORM = os.environ.get("POE2_LEDGER_STORM", "1") != "0"  # (=0: a storm's capped ratio x fit, one piece, as before)
+
+
+def granted_ratio(g: dict) -> float:
+    """A pressed group's Full DPS scale at the ledger's granted share g["fit"] of its asked uses (above)."""
+    storm = g.get("storm")
+    if storm is not None and LEDGER_STORM:
+        return min(1.0, max(number(storm), 0.0) * g["fit"])
+    return g["ratio"] * g["fit"]
+
+
+def _time_pieces(g: dict) -> list[dict]:
+    """A damage group's asked time as the pieces the ledger fills by pay (above): one piece, or a storm's two (the time
+    that keeps it up, paying its damage; the spare presses, paying only the models' adds)."""
+    storm, time = g.get("storm"), g["time"]
+    add_pay = g["add"] / time if time > 0 else 0.0
+    if storm is None or not LEDGER_STORM or number(storm) <= 1.0 + 1e-9 or time <= 0:
+        return [{"of": g, "time": time, "pay": g["pay"]}]
+    need = time / number(storm)
+    return [{"of": g, "time": need, "pay": g.get("full", g["weight"]) / need + add_pay},
+            {"of": g, "time": time - need, "pay": add_pay}]
+
+
 def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
                        notes: list[dict], asks: TimeAsks) -> tuple[dict[str, float], list[dict]]:
     """(TIME1, the ledger's note above) press_model's scales and notes with the presses and the main skill held to the
@@ -25429,12 +25461,19 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     if asked > room + 1e-12:
         left, main_share = room, 0.0
         main_done = triggered_main or main is None or free_main
-        for g in sorted(damage + live, key=lambda g: -g["pay"]):
+        taken = {id(g): 0.0 for g in damage}
+        # (TIME6: granted_ratio's note) a storm's asked time comes in two pieces, the time that keeps it up first
+        for g in sorted([p for g in damage for p in _time_pieces(g)] + live, key=lambda g: -g["pay"]):
             if not main_done and main_pay > g["pay"]:
                 main_share, left, main_done = left, 0.0, True
             take = min(g["time"], left)
-            g["fit"] = take / g["time"] if g["time"] > 0 else 1.0
+            if "of" in g:
+                taken[id(g["of"])] += take
+            else:
+                g["fit"] = take / g["time"] if g["time"] > 0 else 1.0
             left -= take
+        for g in damage:
+            g["fit"] = taken[id(g)] / g["time"] if g["time"] > 0 else 1.0
         if not main_done:
             main_share = left
     else:
@@ -25450,14 +25489,18 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         by_name.setdefault(g["rate"]["name"], []).append(g)
     for name, parts in by_name.items():
         weight = sum(g["weight"] for g in parts)
-        scales[name] = (sum(g["ratio"] * g["fit"] * g["weight"] for g in parts) / weight if weight > 0
-                        else sum(g["ratio"] * g["fit"] for g in parts) / len(parts))
+        scales[name] = (sum(granted_ratio(g) * g["weight"] for g in parts) / weight if weight > 0
+                        else sum(granted_ratio(g) for g in parts) / len(parts))
         ask = (sum(g["ratio"] * g["weight"] for g in parts) / weight if weight > 0
                else sum(g["ratio"] for g in parts) / len(parts))
-        scales[PRESS_FIT + name] = scales[name] / ask if ask > 1e-12 else 1.0  # (TIME3: for press_add, a round behind)
+        # (TIME3: for press_add, a round behind: the share of the asked USES granted, so a storm's adds per press follow
+        # its presses, not its uptime: TIME6) the ratio-weighted fit, as before
+        uses = (sum(g["ratio"] * g["fit"] * g["weight"] for g in parts) / weight if weight > 0
+                else sum(g["ratio"] * g["fit"] for g in parts) / len(parts))
+        scales[PRESS_FIT + name] = uses / ask if ask > 1e-12 else 1.0
         for g in parts:
             for entry, ailment in PRESS_AILMENTS.items():
-                share = _stack_share(g["rate"], ailment, g["ratio"] * g["fit"])
+                share = _stack_share(g["rate"], ailment, granted_ratio(g))
                 if share is not None:
                     scales[press_key(entry, name)] = share
     if not (spent or asks.cuts or objective > 0 or asked > room + 1e-12):
