@@ -318,10 +318,33 @@ def model_order(relevant: list[Relevance], own: dict[str, float], core: set[str]
 # 0.2.0 "Exploit Weakness now causes Supported Skills to Consume Enemy Fully Broken Armour to deal 40% more Damage"
 # (grep_notes --history, the newest entry); PoB applies both as plain "while ArmourFullyBroken" mods (sup_str.lua 3267,
 # act_str.lua 8229). A GAP for the mechanics lane that owns the Full Break cycle.
+# (SYNERGY4, 4 Dec: CLOSED on main since TRAIN 166 (MECH131, conditions.FBA_CONSUME_SKILLS / FBA_CONSUME_SUPPORTS under
+# POE2_FBA_CONSUME, ON): each hit of Leap Slam or of a skill supported by Exploit Weakness on the Fully Broken boss ends
+# the Full Break in the Armour Broken cycle (conditions._battershout_cycle with Conditions.fba_consumer_uses: the main's
+# hits, each other group's use rate), so these two are modelled consumes now and no longer block a keep; the table stays
+# for the switch's OFF arm and for any carrier conditions doesn't list. (checked: conditions.py FBA_CONSUME_* and
+# fba_consumer_uses on 2e28ed3c; MECH132's report 4 Dec 03:21 reads Leap Slam's +500% only vs Fully Broken)
 UNMODELLED_CONSUMES = {
     "support_gem_consume_enemy_fully_broken_armour_to_gain_damage_+%_final": "Armour Break",  # Exploit Weakness
     "active_skill_consume_enemy_fully_broken_armour_to_gain_hit_damage_stun_multiplier_+%": "Armour Break",  # Leap Slam
 }
+CONSUME_CARRIERS = {  # (SYNERGY4) the gem carrying each consume, as conditions names its modelled consumers
+    "support_gem_consume_enemy_fully_broken_armour_to_gain_damage_+%_final": "Exploit Weakness",
+    "active_skill_consume_enemy_fully_broken_armour_to_gain_hit_damage_stun_multiplier_+%": "Leap Slam",
+}
+
+
+def modelled_consumers() -> frozenset[str]:
+    """(SYNERGY4) The gems whose Full Break consume the Armour Broken cycle ends (conditions.FBA_CONSUME_SKILLS /
+    FBA_CONSUME_SUPPORTS while conditions.FBA_CONSUME_ON); empty when that model is off or absent."""
+    try:
+        from builder.search import conditions
+    except ImportError:
+        return frozenset()
+    if not getattr(conditions, "FBA_CONSUME_ON", False):
+        return frozenset()
+    return frozenset(getattr(conditions, "FBA_CONSUME_SKILLS", ())) | frozenset(
+        getattr(conditions, "FBA_CONSUME_SUPPORTS", ()))
 
 
 def main_builds(gems: list[dict]) -> dict[str, tuple[int, str]]:
@@ -357,8 +380,11 @@ def payoff_reads(gem: dict) -> dict[str, tuple[int, str]]:
 
 
 def unmodelled_consumes(stat_ids) -> dict[str, str]:
-    """{stat id: state} of the stats in `stat_ids` that consume a state our models never end (UNMODELLED_CONSUMES)."""
-    return {s: UNMODELLED_CONSUMES[s] for s in stat_ids if s in UNMODELLED_CONSUMES}
+    """{stat id: state} of the stats in `stat_ids` that consume a state our models never end (UNMODELLED_CONSUMES, less
+    those whose carrier the Armour Broken cycle ends: modelled_consumers)."""
+    modelled = modelled_consumers()
+    return {s: UNMODELLED_CONSUMES[s] for s in stat_ids
+            if s in UNMODELLED_CONSUMES and CONSUME_CARRIERS.get(s) not in modelled}
 
 
 def payoff_relevance(candidates: dict[str, dict], built: dict[str, tuple[int, str]]) -> list[Relevance]:

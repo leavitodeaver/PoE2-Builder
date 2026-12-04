@@ -333,8 +333,8 @@ COMPLEMENT_REREAD = os.environ.get("POE2_SEARCH_COMPLEMENT_REREAD", "1") != "0"
 # main's group BUILDS (complements.payoff_relevance: game data), read through OUR models pressed beside the main exactly as
 # the complement ranking reads a setup (the whole build settled: the main's buildup on the boss, the payoff's presses
 # from the player-time ledger, the consumes the models end and re-time), the best PAYOFF_TRIALS trialled with their
-# supports by score. A pair resting on a consume the models don't end (complements.UNMODELLED_CONSUMES: Exploit Weakness,
-# Leap Slam's Full Break consume) is never kept (an OVERCOUNT: the state read as up its whole duration). OFF until tested
+# supports by score. A pair resting on a consume the models don't end (complements.unmodelled_consumes; since TRAIN 166 MECH131 ends
+# Exploit Weakness's and Leap Slam's, SYNERGY4) is never kept (an OVERCOUNT: the state read as up its whole duration). OFF until tested
 # thoroughly (THE USER: "it needs to be tested thoroughly"): POE2_SEARCH_SETUP_PAYOFF=1
 SETUP_PAYOFF = os.environ.get("POE2_SEARCH_SETUP_PAYOFF", "0") == "1"
 PAYOFF_TRIALS = 2  # (a search-effort setting, LOW)
@@ -370,6 +370,24 @@ SWAP_SLOTS = ("Weapon 1 Swap", "Weapon 2 Swap")
 SWAP_BOOST_TYPES = 2  # (a search-effort setting, LOW)
 SWAP_BOOST_LINES = {"Curse": r"\bcurse", "Mark": r"\bmarks?\b", "Exposure": r"\bexposure\b",
                     "Armour Break": r"\bbreaks? (?:\w+ )?armour|\barmour break"}
+# (SYNERGY4; MECH132's POE2T10722 via the manager 4 Dec 04:07: THE USER's "leap slam to prime an enemy for stun, boneshatter
+# uses the primed stun" needs a THIRD piece: Leap Slam's big stun (+500% more Heavy Stun buildup) applies only while the
+# boss's armour is FULLY BROKEN and Leap Slam can't break armour, so alone it Heavy Stuns the boss ~4% of the fight, under
+# the 5% cutoff: read 0) A TWO-STEP SETUP: a first-step candidate X (a complement or payoff the rankings read) that itself
+# READS a state the build doesn't hold all fight (complements.payoff_reads on X's own gem, minus what X builds itself:
+# Leap Slam reads Fully Broken Armour; Boneshatter reads Heavy Stun) is trialled TOGETHER with a builder Y of that state
+# (Armour Breaker / Sunder for Leap Slam; Leap Slam for Boneshatter): both groups added, both press rates chosen by the
+# press round from the main's time, supports by score for each, read as the kept pair is re-applied. Cost guard: X in the
+# rankings' score order, CHAIN_FIRST of them; Y ranked by RELEVANCE from the game data only (its stats / types building
+# X's open state: EXPLICIT builders first, then PoB's own what-if Full DPS), CHAIN_SECOND a first step, CHAIN_TRIALS
+# pairs a step; each row carries its seconds and evaluations. Kept only if the pair scores above the start AND above the
+# step's best single trial, both buttons within the request's cap and both used > 0 a second. OFF until gated:
+# POE2_SEARCH_SETUP_CHAIN=1 (with COMPLEMENTS or SETUP_PAYOFF on: it chains their rankings)
+SETUP_CHAIN = os.environ.get("POE2_SEARCH_SETUP_CHAIN", "0") == "1"
+CHAIN_FIRST = 2  # (a search-effort setting, LOW)
+CHAIN_SECOND = 2  # (a search-effort setting, LOW)
+CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
+CHAIN_LABEL = "auto: setup chain"
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2470,7 +2488,7 @@ class Search:
             out = {k: v for k, v in out.items() if (held.get(v) or 0.0) > 0.0}
         return out
 
-    def _complement_group(self, name: str, level: int, states) -> dict:
+    def _complement_group(self, name: str, level: int, states, label: str = COMPLEMENT_LABEL) -> dict:
         """(SYNERGY1, probe POE2T11108) Add a complement candidate as a pressed Full DPS group WITH the supports that build
         the states it is there for (complements.builds on each support PoB lets the group take, Gems.candidates: allowed,
         priced, copy limits; EXPLICIT builders first, by name; up to SUPPORT_SLOTS). Why: a bare Leap Slam beside a
@@ -2480,7 +2498,7 @@ class Search:
         the group as set_group gives it."""
         build = self.build
         gem = {"name": name, "level": level, "quality": GEM_QUALITY}
-        added = build.set_group(gems=[gem], label=COMPLEMENT_LABEL, fullDPS=True)
+        added = build.set_group(gems=[gem], label=label, fullDPS=True)
         index = (added or {}).get("index")
         if index is None or not states:
             return added
@@ -2504,7 +2522,7 @@ class Search:
             return added
         level_of = {n: self.gems.usable_level(n) or GEM_LEVEL for n in names}
         return build.set_group(index=index, gems=[gem] + [{"name": n, "level": level_of[n], "quality": 0}
-                                                         for n in names], label=COMPLEMENT_LABEL, fullDPS=True)
+                                                         for n in names], label=label, fullDPS=True)
 
     def _complement_supports(self, index: int | None, deadline: float) -> tuple[int, list[dict] | None]:
         """(SYNERGY2, COMPLEMENT_SUPPORTS) The trial group `index`'s supports improved by the build's real score:
@@ -2562,6 +2580,195 @@ class Search:
             return 0.0, "no useRates row"
         uses, how, _ = press_use_rate(rows[0], press_choices(self.build).get(name))
         return uses, how
+
+    def chain_candidates(self, deadline: float, firsts: list[tuple[str, str, dict]]) -> list[dict]:
+        """(SYNERGY4, SETUP_CHAIN) The two-step setups to trial, in order: for each first-step candidate in `firsts` ((name,
+        label, states) in the rankings' score order; CHAIN_FIRST of those that qualify), the states its OWN gem reads
+        explicitly (complements.payoff_reads: its stat ids / skill types name the state) that it doesn't build itself and
+        the build doesn't hold all fight (complements.filled < FULL_FILL: unpublished counts as open); then the pool's
+        builders of those states (complements.relevance), EXPLICIT builders only when any exist, ordered by
+        complements.model_order (PoB's own what-if Full DPS breaking ties). Relevance from the game data only: no settle
+        here. Each pair: {first, first_label, first_states, open, second, second_states, relevance}; the trial loop takes
+        CHAIN_SECOND usable ones a first step and CHAIN_TRIALS in all, so a few spares are listed."""
+        found = self._side_pool()
+        if not found or not found[0] or clock.now() > deadline:
+            return []
+        pool = found[0]
+        known = self.ctx.any_gems
+        full = complements.filled(self.build)
+        pairs: list[dict] = []
+        qualified = 0
+        for name, label, states in firsts:
+            if qualified >= CHAIN_FIRST:
+                break
+            gem = known.get(name) or {}
+            reads = {s: why for s, (w, why) in complements.payoff_reads(gem).items() if w == complements.EXPLICIT}
+            own = complements.builds(gem, set(reads))
+            open_ = {s: why for s, why in reads.items() if s not in own and full.get(s, 0.0) < complements.FULL_FILL}
+            if not open_:
+                continue
+            relevant = complements.relevance({n: g for n, g in pool.items() if n != name}, open_, full)
+            explicit = [r for r in relevant if any(w == complements.EXPLICIT for w, _ in r.states.values())]
+            relevant = explicit or relevant
+            if not relevant:
+                continue
+            qualified += 1
+            dps = self._own_full_dps([r.name for r in relevant])
+            for rel in complements.model_order(relevant, dps, set(open_), CHAIN_SECOND * 3):
+                pairs.append({"first": name, "first_label": label, "first_states": states,
+                              "open": {s: f"{name} reads it ({why}); the build holds it "
+                                          f"{full.get(s, 0.0):.1%} of the fight" for s, why in open_.items()},
+                              "second": rel.name, "second_states": dict(rel.states), "relevance": rel.score})
+        return pairs
+
+    def _group_gems(self, index: int | None) -> list[dict]:
+        """(SYNERGY4) The group's gems as set_group takes them ([] if it isn't there)."""
+        group = next((g for g in self.build.groups() if g["index"] == index), None) if index is not None else None
+        return [{k: g[k] for k in ("name", "level", "quality") if g.get(k) is not None} for g in (group or {}).get("gems") or []]
+
+    def _press_pair_from(self, names: set[str], pre: dict) -> None:
+        """(SYNERGY4) _press_from for several skills at once: the press round's chosen rates, pressed again together from
+        `pre` (the state before the press round), then the kept-up casts."""
+        build = self.build
+        rates = {n: press_choices(build).get(n, 0.0) for n in names}
+        build.restore(pre)
+        choices = press_choices(build)
+        for n, rate in rates.items():
+            if rate > 0:
+                choices[n] = rate
+            else:
+                choices.pop(n, None)
+        setattr(build.objective, PRESS_CHOICES, choices)
+        self.settle()
+        build.score = build.objective.score(build.stats)
+        self.upkeep_round()
+
+    def _chain_add(self, pair: dict, gems_first: list[dict] | None = None,
+                   gems_second: list[dict] | None = None) -> tuple[int | None, int | None]:
+        """(SYNERGY4) Both groups of a two-step setup added: the first as its ranking adds it (a complement with the
+        supports that build its states, a payoff bare), the second with the supports that build the first one's open
+        state (CHAIN_LABEL); or, given, the groups as a trial's supports round left them. (index, index)."""
+        build, gems = self.build, self.gems
+        first, second = pair["first"], pair["second"]
+        if gems_first:
+            one = build.set_group(gems=gems_first, label=pair["first_label"], fullDPS=True)
+        elif pair["first_label"] == COMPLEMENT_LABEL:
+            one = self._complement_group(first, gems.usable_level(first), pair["first_states"])
+        else:
+            one = build.set_group(gems=[{"name": first, "level": gems.usable_level(first), "quality": GEM_QUALITY}],
+                                  label=pair["first_label"], fullDPS=True)
+        if gems_second:
+            two = build.set_group(gems=gems_second, label=CHAIN_LABEL, fullDPS=True)
+        else:
+            two = self._complement_group(second, gems.usable_level(second), pair["second_states"], label=CHAIN_LABEL)
+        return (one or {}).get("index"), (two or {}).get("index")
+
+    def _chain_press(self, names: set[str], deadline: float) -> None:
+        """(SYNERGY4) Settle, then both rates by the press round from one start (_press_pair_from)."""
+        build = self.build
+        self.settle()
+        build.score = build.objective.score(build.stats)
+        pre = build.snapshot()
+        self.press_round(deadline, only=names)
+        self._press_pair_from(names, pre)
+
+    def _chain_trial(self, pair: dict, deadline: float, snap: dict) -> tuple[dict, tuple | None]:
+        """(SYNERGY4, SETUP_CHAIN) One two-step setup trialled for real from `snap`: both groups added (_chain_add), both
+        usable with set 1 (PoB gives each a use speed) and within the button cap, both rates chosen by the press round from
+        the main's time, each group's other supports by the build's real score (_complement_supports), and, if those
+        changed, read again added whole from `snap` (as COMPLEMENT_REREAD reads a single trial). (row, (score, pair,
+        first's gems, second's gems) or None when it can't be kept). Leaves the build in the trial's state."""
+        build, gems = self.build, self.gems
+        started, evals = clock.now(), build.evals
+        first, second = pair["first"], pair["second"]
+        names = {first, second}
+        row = {"first": first, "first_ranking": pair["first_label"], "second": second, "open": pair["open"],
+               "second_builds": {s: why for s, (_, why) in pair["second_states"].items()}, "relevance": pair["relevance"]}
+
+        def done(why: str | None = None) -> tuple[dict, None]:
+            row.update({"seconds": round(clock.now() - started, 1), "evaluations": build.evals - evals})
+            if why:
+                row["skipped"] = why
+            return row, None
+        if gems.usable_level(first) is None or gems.usable_level(second) is None:
+            return done("no usable gem level")
+        one, two = self._chain_add(pair)
+        if one is None or two is None:
+            return done("no skill slot for both groups")
+        if not (self._usable_group(one) and self._usable_group(two)):
+            return done("PoB gives one of them no use speed in this build (its weapon / its requirements)")
+        cap = self.ctx.request.max_buttons
+        if cap is not None and len(gems.buttons()) > cap:
+            return done(f"over the request's button cap ({cap})")
+        self._chain_press(names, deadline)
+        changed = 0
+        for index in (one, two):
+            got, _ = self._complement_supports(index, deadline)
+            changed += got
+        if changed:
+            if COMPLEMENT_REREAD:
+                final = (self._group_gems(one), self._group_gems(two))
+                build.restore(snap)
+                one, two = self._chain_add(pair, *final)
+            self._chain_press(names, deadline)
+        gems_first, gems_second = self._group_gems(one), self._group_gems(two)
+        uses = {first: self._side_use(first, one), second: self._side_use(second, two)}
+        unmodelled = self._unmodelled_in([g["name"] for g in gems_first + gems_second], held=complements.filled(build))
+        row.update({"gems": {first: [g["name"] for g in gems_first], second: [g["name"] for g in gems_second]},
+                    "score": build.score, "dps": build.objective.dps(build.stats),
+                    "rates": {n: press_choices(build).get(n, 0.0) for n in names},
+                    "uses": {n: u[0] for n, u in uses.items()}, "uses_how": {n: u[1] for n, u in uses.items()},
+                    "support_changes": changed, "unmodelled": unmodelled, "filled": complements.filled(build)})
+        row, _ = done()
+        if unmodelled or not all(u[0] > 0 for u in uses.values()):
+            return row, None
+        return row, (build.score, pair, gems_first, gems_second)
+
+    def _chain_round(self, deadline: float, before: float, snap: dict, bar: float) -> bool | None:
+        """(SYNERGY4, SETUP_CHAIN) The two-step setups after the single trials, from the same snapshot: CHAIN_TRIALS of
+        chain_candidates trialled (_chain_trial; at most CHAIN_SECOND usable ones a first step), the best kept only if it
+        scores above `bar` (the start or the step's best single trial, whichever is higher) and still does re-applied.
+        Rows in self.chain_rows. None: no pair kept (the build back at `snap`); True: a pair kept."""
+        build = self.build
+        self.chain_rows = []
+        firsts: dict[str, tuple[float, str, dict]] = {}
+        sources = ([(getattr(self, "complement_rows", []), COMPLEMENT_LABEL, getattr(self, "complement_states", {}))]
+                   if COMPLEMENTS else []) + ([(getattr(self, "payoff_rows", []), PAYOFF_LABEL,
+                                                getattr(self, "payoff_states", {}))] if SETUP_PAYOFF else [])
+        for rows, label, states in sources:
+            for r in rows:
+                if r.get("ranked_score") is None or "skipped" in r:
+                    continue
+                if r["name"] not in firsts or r["ranked_score"] > firsts[r["name"]][0]:
+                    firsts[r["name"]] = (r["ranked_score"], label, (states or {}).get(r["name"]) or {})
+        order = [(n, label, st) for n, (_, label, st) in sorted(firsts.items(), key=lambda kv: (-kv[1][0], kv[0]))]
+        pairs = self.chain_candidates(deadline, order)
+        best = None
+        tried: dict[str, int] = {}
+        for pair in pairs:
+            if clock.now() > deadline or sum(tried.values()) >= CHAIN_TRIALS:
+                break
+            if tried.get(pair["first"], 0) >= CHAIN_SECOND:
+                continue
+            row, got = self._chain_trial(pair, deadline, snap)
+            self.chain_rows.append(row)
+            build.restore(snap)
+            if "skipped" in row:
+                continue
+            tried[pair["first"]] = tried.get(pair["first"], 0) + 1
+            if got is not None and got[0] > bar + EPSILON and (best is None or got[0] > best[0]):
+                best = got
+        if best is None:
+            return None
+        _, pair, gems_first, gems_second = best
+        self._chain_add(pair, gems_first, gems_second)
+        self._chain_press({pair["first"], pair["second"]}, deadline)
+        if build.score <= bar + EPSILON or build.score <= before + EPSILON:  # (the re-applied state must hold the gain)
+            build.restore(snap)
+            return None
+        self.chain_kept = {"first": pair["first"], "second": pair["second"], "open": pair["open"],
+                           "score": build.score, "dps": build.objective.dps(build.stats)}
+        return True
 
     def side_press_round(self, deadline: float) -> bool:
         """The side presses step: the set-2 boost trials (SYNERGY3, SWAP_COMPLEMENTS: swap_boost_round), then the side
@@ -2820,6 +3027,9 @@ class Search:
             if name in swap_hands:
                 self._swap_close()
         self.side_press_rows = rows
+        if SETUP_CHAIN and (COMPLEMENTS or SETUP_PAYOFF):  # (SYNERGY4: two-step setups, kept over the best single)
+            if self._chain_round(deadline, before, snap, max(before, best[0]) if best else before):
+                return True
         if best is None:
             return False
         name = best[1]

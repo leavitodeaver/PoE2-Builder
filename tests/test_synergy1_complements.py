@@ -340,13 +340,117 @@ def test_a_setup_main_finds_the_payoffs_that_read_its_state(gems):
     assert "Armour Break" not in complements.main_builds([gems["Leap Slam"]])  # (cannot_break_armour)
 
 
-def test_the_unmodelled_consumes_are_named_by_stat(gems):
-    """(SYNERGY2) Exploit Weakness and Leap Slam consume Fully Broken Armour (game stats; patch 0.2.0), and no model ends
-    the Full Break for them: named, so no pair rests on them; Battershout's consume is modelled (_battershout_cycle)."""
+def test_the_unmodelled_consumes_are_named_by_stat(gems, monkeypatch):
+    """(SYNERGY2) Exploit Weakness and Leap Slam consume Fully Broken Armour (game stats; patch 0.2.0). (SYNERGY4) Since
+    TRAIN 166 the Armour Broken cycle ends the Full Break for both (MECH131: conditions.FBA_CONSUME_*, ON): modelled, so
+    they no longer block a keep; with that model switched off they are named again. Battershout's is always modelled."""
+    from builder.search import conditions
     ids = lambda n: complements.effect_stat_ids(gems[n]["grantedEffectId"])
+    monkeypatch.setattr(conditions, "FBA_CONSUME_ON", True)
+    assert complements.unmodelled_consumes(ids("Exploit Weakness")) == {}
+    assert complements.unmodelled_consumes(ids("Leap Slam")) == {}
+    monkeypatch.setattr(conditions, "FBA_CONSUME_ON", False)
     assert set(complements.unmodelled_consumes(ids("Exploit Weakness")).values()) == {"Armour Break"}
     assert set(complements.unmodelled_consumes(ids("Leap Slam")).values()) == {"Armour Break"}
     assert complements.unmodelled_consumes(ids("Battershout")) == {}
+
+
+def test_a_chain_pairs_a_setup_with_the_builder_of_the_state_it_reads(gems):
+    """(SYNERGY4; MECH132: Leap Slam's stun bonus needs Fully Broken Armour and it can't break armour) A first-step
+    candidate that reads an open state gets that state's builders as its second step, explicit ones first; a state the
+    build already holds all fight gets none; a first step that reads nothing open gets none."""
+    pool = {n: gems[n] for n in ("Armour Breaker", "Sunder", "Fireball", "Leap Slam", "Boneshatter")}
+    build = SimpleNamespace(enemy_shares={"HeavyStunned": 0.0}, full_break_up=(0.0, ""))
+    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(any_gems=gems), _side_pool=lambda: (pool, []),
+                           _own_full_dps=lambda names: {n: 0.0 for n in names})
+    firsts = [("Leap Slam", inner.COMPLEMENT_LABEL, {"Heavy Stun": (2, "stun")}),
+              ("Boneshatter", inner.PAYOFF_LABEL, {"Heavy Stun": (2, "crushing_blow")})]
+    pairs = inner.Search.chain_candidates(fake, float("inf"), firsts)
+    leap = [p["second"] for p in pairs if p["first"] == "Leap Slam"]
+    assert "Armour Breaker" in leap and "Fireball" not in leap and "Leap Slam" not in leap
+    assert all("Armour Break" in p["open"] for p in pairs if p["first"] == "Leap Slam")
+    bone = [p["second"] for p in pairs if p["first"] == "Boneshatter"]
+    assert "Leap Slam" in bone  # (Boneshatter reads Heavy Stun; Leap Slam builds it explicitly)
+    build.full_break_up = (0.999, "")
+    pairs = inner.Search.chain_candidates(fake, float("inf"), firsts[:1])
+    assert pairs == []  # (Fully Broken all fight: nothing to add for Leap Slam)
+
+
+def _chain_fake(build, trials, bar_rows=()):
+    """A Search stand-in for _chain_round: chain_candidates gives the pairs, _chain_trial scores them from `trials`."""
+    added = []
+
+    def chain_trial(pair, deadline, snap):
+        got = trials[pair["second"]]
+        row = {"first": pair["first"], "second": pair["second"], **({"skipped": got} if isinstance(got, str) else
+                                                                     {"score": got})}
+        return row, (None if isinstance(got, str) else (got, pair, [{"name": pair["first"]}], [{"name": pair["second"]}]))
+
+    def chain_press(names, deadline):
+        build.score = trials[added[-1]]
+
+    def chain_add(pair, gems_first=None, gems_second=None):
+        added.append(pair["second"])
+        return 1, 2
+
+    pairs = [{"first": "Leap Slam", "first_label": inner.COMPLEMENT_LABEL, "first_states": {}, "open": {},
+              "second": n, "second_states": {}, "relevance": 2} for n in trials]
+    return SimpleNamespace(build=build, complement_rows=list(bar_rows), complement_states={},
+                           chain_candidates=lambda deadline, firsts: pairs, _chain_trial=chain_trial,
+                           _chain_add=chain_add, _chain_press=chain_press), added
+
+
+def test_the_chain_round_keeps_the_best_pair_only_above_the_bar(monkeypatch):
+    """(SYNERGY4) Pairs trialled from one snapshot, CHAIN_TRIALS of the usable ones; the best kept only above the bar (the
+    start or the best single trial) and still above it re-applied; a skipped pair takes no trial."""
+    monkeypatch.setattr(inner, "COMPLEMENTS", True)
+    monkeypatch.setattr(inner, "SETUP_PAYOFF", False)
+    calls = []
+    build = _step_build(calls)
+    fake, added = _chain_fake(build, {"Sunder": "over the request's button cap (3)", "Armour Breaker": 2.5,
+                                      "Fireball": 1.2})
+    assert inner.Search._chain_round(fake, float("inf"), 1.0, {"score": 1.0}, 2.0) is True
+    assert [r["second"] for r in fake.chain_rows] == ["Sunder", "Armour Breaker", "Fireball"]
+    assert added[-1] == "Armour Breaker" and build.score == 2.5 and fake.chain_kept["second"] == "Armour Breaker"
+    # below the best single trial: nothing kept, the build back at the snapshot
+    fake, added = _chain_fake(build, {"Armour Breaker": 1.8})
+    build.score = 1.0
+    assert inner.Search._chain_round(fake, float("inf"), 1.0, {"score": 1.0}, 2.0) is None and build.score == 1.0
+
+
+def test_a_kept_chain_wins_the_step_over_the_best_single(monkeypatch):
+    """(SYNERGY4) With SETUP_CHAIN on, the step's single trials run first and the chain round gets their best as its bar;
+    a pair kept there ends the step (no single re-applied)."""
+    monkeypatch.setattr(inner, "SIDE_PRESS", False)
+    monkeypatch.setattr(inner, "COMPLEMENTS", True)
+    monkeypatch.setattr(inner, "SETUP_PAYOFF", False)
+    monkeypatch.setattr(inner, "SETUP_CHAIN", True)
+    calls, bars = [], []
+    build = _step_build(calls)
+
+    def press_round(deadline, only=None):
+        build.score = 2.0
+
+    def chain_round(deadline, before, snap, bar):
+        bars.append((before, bar))
+        build.score = 3.0
+        return True
+
+    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                           gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                           complement_candidates=lambda deadline, skip=frozenset(): ["Leap Slam"],
+                           settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
+                           _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
+                                                                              label=inner.COMPLEMENT_LABEL),
+                           _complement_supports=lambda index, deadline: (0, None),
+                           _unmodelled_in=lambda names, held=None: {}, _press_from=lambda name, pre: None,
+                           _chain_round=chain_round)
+    assert inner.Search.side_press_round(fake, float("inf")) is True
+    assert bars == [(1.0, 2.0)] and build.score == 3.0
+    monkeypatch.setattr(inner, "SETUP_CHAIN", False)  # (off: the single is kept, no chain round)
+    bars.clear()
+    build.score = 1.0
+    assert inner.Search.side_press_round(fake, float("inf")) is True and bars == [] and build.score == 2.0
 
 
 def test_a_payoff_resting_on_an_unmodelled_consume_is_never_kept(monkeypatch):
