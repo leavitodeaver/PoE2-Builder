@@ -142,17 +142,19 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
     monkeypatch.setattr(gate4, "make_payload", lambda request: {})
     monkeypatch.setattr(gate4, "Context", lambda payload: None)
     monkeypatch.setattr(gate4, "credit_extra_points", lambda search, request: 0)  # (SEARCH46: its own tests)
+    monkeypatch.setattr(gate4, "tick_reference_main", lambda build: calls.append("tick main") or True)  # (SEARCH58)
     request = types.SimpleNamespace(main_skill="Explosive Spear", boss=None)
     fair = gate4.fair_reference(None, "<xml/>", request)
     floor_stats = fair.pop("floor_stats")
     assert fair.pop("credited_points") == 0
+    assert fair.pop("main_ticked") is True  # (SEARCH58: the main group counted in Full DPS; test_search58_ref_main_tick)
     assert set(fair.pop("skill_slots")) == {"groups", "slots", "granted"}  # (SEARCH51: shown, never a hard limit)
     assert fair.pop("gem_counts") == ["Comet's saved count 5 held to 1 (one instance)"]  # (SEARCH52)
     assert fair.pop("finish_passes") == 1 and fair.pop("finish_at_rest") is False and len(fair.pop("finish_readings")) == 1 and fair.pop("finish_note") is None  # (SEARCH27: the floors' stats, read as the deficits read them)
     assert fair.pop("uptime_drift")["flagged"] is False  # (SEARCH55: inner.uptime_drift; a stand-in with no snapshot)
     assert fair == {"dps": 621.0, "short": ["Spirit"], "conditions": ["EnemyFrozen"]}
     assert set(floor_stats) == set(gate4.FLOOR_STATS)
-    assert calls == ["loadXml", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "full dps", "press", "settle", "settle", "settle", "conditions", "play",
+    assert calls == ["loadXml", "tick main", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "full dps", "press", "settle", "settle", "settle", "conditions", "play",
                      "resolve", "press", "life", "uptimes", "choices", "infused", "stats"]
 
 

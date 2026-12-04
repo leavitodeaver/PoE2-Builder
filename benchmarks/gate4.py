@@ -182,6 +182,7 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     build.call("loadXml", xml=xml)
     if main_group is not None:  # (SEARCH46, Q3: the damage group found for a paste whose saved main deals nothing)
         build.call("setGroup", index=main_group, main=True)
+    main_ticked = tick_reference_main(build)
     build.call("resetConfig", **boss_config(request))
     build.boss_stats = boss_stats(request)
     build.refresh()
@@ -196,13 +197,33 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
            "conditions": sorted(search.conditions.active), "floor_stats": fair_floor_stats(build),
            "credited_points": credited, "finish_passes": getattr(search, "finish_passes", 1), "finish_at_rest": getattr(search, "finish_at_rest", True),
            "finish_readings": getattr(search, "finish_readings", []), "finish_note": getattr(search, "finish_note", None),
-           "skill_slots": skill_slot_reading(build), "gem_counts": gem_counts}
+           "skill_slots": skill_slot_reading(build), "gem_counts": gem_counts, "main_ticked": main_ticked}
     # (SEARCH55; the manager 1 Dec 22:01) does the reading hold when its part-time uptimes are weighed again at rest?
     # (inner.uptime_drift: the reference's UNSETTLED check, as reapply_drift is the searched build's; restores the build)
     out["uptime_drift"] = uptime_drift(search)
     if legal:
         out["legal"] = legal_reference(search)
     return out
+
+
+# (SEARCH58; TIME5's finding via the manager 3 Dec ~03:30, an UNDERCOUNT of the gate's targets) a reference keeps its
+# author's Full DPS ticks, and Search.include_in_full_dps skips the main group: where the author ticked side groups but
+# not the main, Objective.dps reads FullDPS without the main's damage (and still takes the main's busy share off it).
+# The search's own builds always tick their main (inner.py's code_skeleton / adopt_granted_skill: main=True,
+# fullDPS=True), so the reference's main group is ticked the same way. ON; POE2_GATE_REF_MAIN_FULL=0 = the author's tick.
+REF_MAIN_FULL = os.environ.get("POE2_GATE_REF_MAIN_FULL", "1") != "0"
+
+
+def tick_reference_main(build) -> bool:
+    """The reference's main group counted in Full DPS as the search's builds' (REF_MAIN_FULL). True if it was ticked
+    here (the author had left it out), else False."""
+    if not REF_MAIN_FULL:
+        return False
+    main = build.main_group()
+    if main is None or main.get("fullDPS") or main.get("enabled") is False:
+        return False
+    build.call("setGroup", index=main["index"], fullDPS=True, fields=[])
+    return True
 
 
 def skill_slot_reading(build) -> dict:
