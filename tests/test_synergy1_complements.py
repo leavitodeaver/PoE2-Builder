@@ -129,7 +129,7 @@ def test_complement_trials_join_the_own_damage_ones_from_one_snapshot(monkeypatc
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
                                                                               label=inner.COMPLEMENT_LABEL),
-                           _complement_supports=lambda index, deadline: (0, None),
+                           _pressed_for_supports=lambda n, i: False, _complement_supports=lambda index, deadline: (0, None),
                            _unmodelled_in=lambda names, held=None: {},
                            _press_from=lambda name, pre: None)
     assert inner.Search.side_press_round(fake, float("inf")) is True
@@ -174,7 +174,7 @@ def test_an_unused_side_press_is_never_kept(monkeypatch):
                            complement_candidates=lambda deadline, skip=frozenset(): ["Cull The Weak"],
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.0, "0 times"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}]),
-                           _complement_supports=lambda index, deadline: (0, None),
+                           _pressed_for_supports=lambda n, i: False, _complement_supports=lambda index, deadline: (0, None),
                            _unmodelled_in=lambda names, held=None: {},
                            _press_from=lambda name, pre: None)
     assert inner.Search.side_press_round(fake, float("inf")) is False and build.score == 1.0
@@ -274,7 +274,7 @@ def test_a_complement_trial_gets_its_supports_by_score_and_keeps_them(monkeypatc
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}, {"name": "Stun II"}],
                                                                               label=inner.COMPLEMENT_LABEL),
-                           _complement_supports=supports, _unmodelled_in=lambda names, held=None: {},
+                           _pressed_for_supports=lambda n, i: False, _complement_supports=supports, _unmodelled_in=lambda names, held=None: {},
                            _press_from=lambda name, pre: None)
     assert inner.Search.side_press_round(fake, float("inf")) is True
     assert calls[:3] == [(["Leap Slam", "Stun II"], inner.COMPLEMENT_LABEL), ("supports", 9), "restore"]
@@ -517,7 +517,7 @@ def test_a_kept_chain_wins_the_step_over_the_best_single(monkeypatch):
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
                                                                               label=inner.COMPLEMENT_LABEL),
-                           _complement_supports=lambda index, deadline: (0, None),
+                           _pressed_for_supports=lambda n, i: False, _complement_supports=lambda index, deadline: (0, None),
                            _unmodelled_in=lambda names, held=None: {}, _press_from=lambda name, pre: None,
                            _chain_round=chain_round)
     assert inner.Search.side_press_round(fake, float("inf")) is True
@@ -545,7 +545,7 @@ def test_a_payoff_resting_on_an_unmodelled_consume_is_never_kept(monkeypatch):
                            gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
                            payoff_candidates=lambda deadline, skip=frozenset(): ["Sunder", "Boneshatter"],
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "chosen"),
-                           _complement_supports=lambda index, deadline: (1, [{"name": calls[-1][0][0]},
+                           _pressed_for_supports=lambda n, i: False, _complement_supports=lambda index, deadline: (1, [{"name": calls[-1][0][0]},
                                                                             {"name": "Exploit Weakness"}]),
                            _unmodelled_in=lambda names, held=None: (
                                {"support_gem_consume_enemy_fully_broken_armour_to_gain_damage_+%_final": "Armour Break"}
@@ -686,7 +686,7 @@ def test_a_trial_whose_supports_changed_is_read_as_it_would_be_kept(monkeypatch)
                            settle=lambda: None, press_round=press_round, _side_use=lambda n, i: (0.5, "cooldown"),
                            _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
                                                                               label=inner.COMPLEMENT_LABEL),
-                           _complement_supports=supports, _unmodelled_in=lambda names, held=None: {},
+                           _pressed_for_supports=lambda n, i: False, _complement_supports=supports, _unmodelled_in=lambda names, held=None: {},
                            _press_from=lambda name, pre: None)
     assert inner.Search.side_press_round(fake, float("inf")) is False
     at = calls.index(("supports", 9))
@@ -728,7 +728,7 @@ def test_a_candidate_set_one_cannot_use_is_trialled_from_weapon_set_two(monkeypa
                                _side_use=lambda n, i: (0.3, "chosen"),
                                _complement_group=lambda n, lv, st: build.set_group(gems=[{"name": n}],
                                                                                   label=inner.COMPLEMENT_LABEL),
-                               _complement_supports=lambda index, deadline: (0, None),
+                               _pressed_for_supports=lambda n, i: False, _complement_supports=lambda index, deadline: (0, None),
                                _unmodelled_in=lambda names, held=None: {}, _press_from=lambda name, pre: None,
                                _swap_open=lambda hands: calls.append(("open", hands)),
                                _swap_close=lambda: calls.append("close"), _swap_seed=seed,
@@ -842,3 +842,16 @@ def test_a_level_line_for_the_debuffs_own_types_counts_as_a_boost():
                            gear=SimpleNamespace(pools=SimpleNamespace(pool=lambda base: pools[base])))
     assert inner.Search._boost_relevance(fake, "Curse", ("Wand", None, None), ["Spell", "Cold", "AppliesCurse"])[0] == 1
     assert inner.Search._boost_relevance(fake, "Curse", ("Wand", None, None), ())[0] == 0
+
+
+def test_an_unused_trial_skill_gets_its_supports_while_pressed(monkeypatch):
+    """(SYNERGY4, POE2T11172: Armour Breaker's supports round at 0 presses dropped Armour Break III for Culling Strike I)
+    A trial skill the press round left unused is pressed at its ranking's rate before its supports round; a used one isn't."""
+    monkeypatch.setattr(inner, "SUPPORTS_PRESSED", True)
+    pressed = []
+    fake = SimpleNamespace(_side_use=lambda n, i: (0.0, "0 times"), _press=lambda n, r: pressed.append((n, r)),
+                           ranked_rates={"Armour Breaker": 1.0})
+    assert inner.Search._pressed_for_supports(fake, "Armour Breaker", 9) is True
+    assert pressed == [("Armour Breaker", 1.0)] and fake.supports_pressed == {"Armour Breaker": 1.0}
+    fake._side_use = lambda n, i: (0.5, "chosen")
+    assert inner.Search._pressed_for_supports(fake, "Armour Breaker", 9) is False and len(pressed) == 1

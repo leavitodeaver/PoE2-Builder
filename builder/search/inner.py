@@ -332,6 +332,9 @@ COMPLEMENT_REREAD = os.environ.get("POE2_SEARCH_COMPLEMENT_REREAD", "1") != "0"
 # (Search._press_from) and keeps the higher: the press round can settle into a low answer (Armour Breaker: 0 presses where
 # the ranking read +27% Full DPS at 1/s). =0: the press round's pick only
 RANKED_REPLAY = os.environ.get("POE2_SEARCH_RANKED_REPLAY", "1") != "0"
+# (SYNERGY4, probe POE2T11172) a trial skill left unused by the press round gets its supports round while pressed at its
+# ranking's rate (Search._pressed_for_supports). =0: the supports round at whatever rate the press round left
+SUPPORTS_PRESSED = os.environ.get("POE2_SEARCH_SUPPORTS_PRESSED", "1") != "0"
 # (SYNERGY2, PHASE 2; THE USER, 2 Dec ~20:10: "the "main" skill [needn't] be the highest damage source. say 'armour breaker'
 # is chosen as the primary skill ... a side skill can be used to consume fully broken armour and do a ton more damage")
 # The side presses step's THIRD ranking: a PAYOFF beside a SETUP main: candidates whose own gem reads or consumes a state the
@@ -2594,6 +2597,20 @@ class Search:
             return
         build.restore(kept)
 
+    def _pressed_for_supports(self, name: str, index: int | None) -> bool:
+        """(SYNERGY4, SUPPORTS_PRESSED; probe POE2T11172) A trial skill the press round left UNUSED (0 uses a second) is
+        pressed at its ranking's rate (else CHAIN_GRID's middle rate) before its supports round, so its supports are chosen
+        for the skill as it would be played, not for a group nobody presses. Why: beside a Boneshatter main, Armour
+        Breaker's supports round at 0 presses dropped Armour Break III and took Culling Strike I (a 0-press group's Cull
+        moves Full DPS: the gap MECH132's f93595e6 closes), after which no rate could Fully Break the boss: its ranking had
+        read +27% Full DPS at 1/s. The rate is chosen again after the supports round (the caller). True if pressed."""
+        if not SUPPORTS_PRESSED or index is None or self._side_use(name, index)[0] > 0:
+            return False
+        rate = (getattr(self, "ranked_rates", None) or {}).get(name) or CHAIN_GRID[len(CHAIN_GRID) // 2]
+        self._press(name, rate)
+        self.supports_pressed = {**(getattr(self, "supports_pressed", None) or {}), name: rate}
+        return True
+
     def _side_use(self, name: str, index: int | None) -> tuple[float, str]:
         """(SYNERGY1) (uses a second, how) of a side group as the models count it (models.press_use_rate: its cooldown,
         its duration, else the press round's chosen rate), for the step's rows: press_choices alone reads 0 for a cooldown
@@ -2784,10 +2801,12 @@ class Search:
             return done(f"over the request's button cap ({cap})")
         self._chain_press(names, deadline)
         changed = 0
-        for index in (one, two):
+        forced = False
+        for name_, index in ((first, one), (second, two)):
+            forced = self._pressed_for_supports(name_, index) or forced
             got, _ = self._complement_supports(index, deadline)
             changed += got
-        if changed:
+        if changed or forced:
             if COMPLEMENT_REREAD:
                 final = (self._group_gems(one), self._group_gems(two))
                 build.restore(snap)
@@ -3085,8 +3104,9 @@ class Search:
                         swap_items[name] = self._swap_upgrade(deadline)
                     # (SYNERGY2) its other supports by the build's real score at the chosen rate, then the rate chosen
                     # again for the group as it now stands
+                    forced = self._pressed_for_supports(name, (added or {}).get("index"))
                     changed, trial_gems[name] = self._complement_supports((added or {}).get("index"), deadline)
-                    if changed:
+                    if changed or forced:  # (SYNERGY4: a press forced for the supports round is chosen again too)
                         if COMPLEMENT_REREAD and trial_gems[name]:  # (SYNERGY3: read as the kept skill is re-applied)
                             build.restore(snap)
                             added = build.set_group(gems=trial_gems[name], label=labels[name], fullDPS=True)
