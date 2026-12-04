@@ -110,6 +110,44 @@ MIN_PROBE = 15.0
 MAX_PROBE = 60.0
 SHORTLIST_SKILLS = 4
 SCREEN_CHUNK = 6
+# (SEARCH59; SEARCHD10's find via the manager 3 Dec 16:35) under the gates' work / CPU clock the run's clock only moves
+# after the skill screen ends (elapsed() is the time handed out), so the screen was never cut at its SCREEN_SHARE and the
+# screen ORDER (POE2_SCREEN_RELEVANCE) could not matter in a gate (2b75b s1 182,611.07 and 2b75e s1 980,490.99 both arms).
+# With POE2_SEARCH_SCREEN_WORK_CUT=1 a cpu_clock run keeps the setups IN SCREEN ORDER while their summed own work stays
+# within workers x SCREEN_SHARE x seconds (what a real-time run's workers screen in their wall share), and stops the
+# screen once the finished in-order prefix is past it: deterministic (each setup's work is its own clock's, the cut
+# follows the order, not which chunk finished first). OFF by default: open-request gate series under way keep their clock.
+SCREEN_WORK_CUT = os.environ.get("POE2_SEARCH_SCREEN_WORK_CUT", "0") == "1"
+
+
+def screen_cut(chunks: list, budget: float) -> tuple[list, bool]:
+    """(SEARCH59) The screen chunks' results kept in order while their entries' summed "work" stays within `budget`
+    (the first entry always kept); (the kept chunks, each a list, None for a chunk not reached; True once the finished
+    in-order prefix is past the budget, so the rest can be cancelled). A chunk not finished (None) ends the prefix:
+    nothing after it is decided yet; a failed chunk (a WorkerError) counts as finished with nothing screened."""
+    kept: list = []
+    used, past, open_, count = 0.0, False, False, 0
+    for chunk in chunks:
+        if past or open_:
+            kept.append(None)
+            continue
+        if chunk is None:
+            kept.append(None)
+            open_ = True  # (undecided: an unfinished chunk ends the prefix)
+            continue
+        if not isinstance(chunk, list):  # (a chunk whose task failed: finished, nothing screened, as the real-time path)
+            kept.append(None)
+            continue
+        part = []
+        for entry in chunk:
+            work = max(number(entry.get("work")), 0.0)
+            if count and used + work > budget:
+                past = True
+                break
+            used, count = used + work, count + 1
+            part.append(entry)
+        kept.append(part or None)
+    return kept, past
 SCREEN_SHARE = 0.25  # most of the run the main-skill screen may take
 # Balanced mode: every BOSS_EVERY-th search of a skeleton maximizes boss DPS instead, so the
 # hard-hitting builds a balanced search walks away from (attack and movement speed pay twice
@@ -482,10 +520,21 @@ class Run:
                               "the draw.")
         chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds
+        work_cut = SCREEN_WORK_CUT and self.cpu_clock  # (SEARCH59: the gates' clock cuts the screen by its own work)
+        done: list = [None] * len(chunks)
+        budget = self.workers * SCREEN_SHARE * self.seconds
+
+        def finished(index: int, result: Any) -> None:
+            done[index] = result
+
         results = pool.run_tasks([("builder.search.inner:screen_task",
                                    {"payload": self.payload, "skeletons": [s.as_dict() for s in chunk]})
                                   for chunk in chunks],
-                                 should_cancel=lambda: self.should_cancel() or self.elapsed() > deadline)
+                                 **({"on_result": finished} if work_cut else {}),  # (OFF: the call as before)
+                                 should_cancel=lambda: self.should_cancel() or (
+                                     screen_cut(done, budget)[1] if work_cut else self.elapsed() > deadline))
+        if work_cut:
+            results, _ = screen_cut(results, budget)
         if self.cpu_clock:  # (each chunk's screen takes its seconds_each per setup; the share is what the plan gave it)
             self.handed_out += SCREEN_SHARE * self.seconds
         screened = sum(len(chunk) for chunk in results if isinstance(chunk, list))

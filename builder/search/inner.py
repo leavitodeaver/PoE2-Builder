@@ -4051,6 +4051,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
 
     results = []
     for skeleton in skeletons:
+        started = clock.now()  # (SEARCH59: each entry's own clock seconds, "work": run.screen_cut's in-order share)
         search = Search(engine, report, payload, skeleton, 0)
         try:
             main = search.skeleton.main_skill
@@ -4065,16 +4066,17 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                 blocked = [b for b in blocked if "glory" not in b.lower()]
             if blocked:  # PoB would calculate it at will; only a request that names it gets it anyway
                 results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"),
-                                "error": "can't be used at will: " + "; ".join(blocked)})
+                                "error": "can't be used at will: " + "; ".join(blocked), "work": clock.now() - started})
                 continue
             search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
             build = search.build
             results.append({"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),
-                            "score": build.score})
+                            "score": build.score, "work": clock.now() - started})
         except Cancelled:
             break
         except Exception as error:  # a skill PoB can't set up is simply not shortlisted
-            results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"), "error": str(error)[:300]})
+            results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"), "error": str(error)[:300],
+                            "work": clock.now() - started})
     return results
 
 
