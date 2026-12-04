@@ -438,6 +438,58 @@ def test_the_chain_trials_go_round_the_first_steps(monkeypatch):
     assert seen == ["a1", "b1"]  # (CHAIN_TRIALS 2: A's best, then B's best; A's second never)
 
 
+def test_a_pair_needs_two_free_skill_groups(monkeypatch):
+    """(SYNERGY4, POE2T11166: a pair added to a build with one slot left read the over-limit penalty) Skipped, untouched."""
+    monkeypatch.setattr(inner, "gem_group_limit", lambda build: 9)
+    build = _step_build([])
+    build.evals = 0
+    build.groups = lambda: [{"fromItem": False}] * 8
+    fake = SimpleNamespace(build=build, gems=SimpleNamespace(usable_level=lambda n: 20),
+                           _chain_add=lambda pair: (_ for _ in ()).throw(AssertionError("added")))
+    pair = {"first": "Leap Slam", "first_label": inner.COMPLEMENT_LABEL, "first_states": {}, "open": {},
+            "second": "Armour Breaker", "second_states": {}, "relevance": 2}
+    row, got = inner.Search._chain_trial(fake, pair, float("inf"), {"score": 1.0})
+    assert got is None and row["skipped"].startswith("no room for two skill groups (8 of 9")
+
+
+def test_a_pair_is_also_pressed_from_a_joint_start(monkeypatch):
+    """(SYNERGY4, POE2T11166: the press round rated the breaker while Leap Slam wasn't pressed: 0 presses) The pair's rates
+    come from the plain press round AND from a start with both pressed; the higher score is kept."""
+    monkeypatch.setattr(inner, "CHAIN_JOINT", True)
+    build = _step_build([])
+    choices = {}
+    monkeypatch.setattr(inner, "press_choices", lambda b: choices)
+    monkeypatch.setattr(inner, "PRESS_CHOICES", "_choices")
+    build.objective = SimpleNamespace(score=lambda stats: build.score, dps=lambda stats: 0.0)
+    build.snapshot = lambda: {"score": build.score, "choices": dict(choices)}
+
+    def restore(snap):
+        build.score = snap["score"]
+        choices.clear()
+        choices.update(snap["choices"])
+    build.restore = restore
+    rounds = []
+
+    def press_round(deadline, only=None):
+        rounds.append(dict(choices))
+        if choices.get("Armour Breaker", 0) > 0:  # (from the joint start: both stay pressed, the pair pays)
+            choices.update({"Armour Breaker": 1.0, "Leap Slam": 1.0})
+        else:
+            choices.pop("Leap Slam", None)
+        build.score = 3.0 if choices.get("Armour Breaker") and choices.get("Leap Slam") else 1.0
+
+    def press_pair_from(names, pre):
+        kept = {n: choices.get(n, 0.0) for n in names}
+        restore(pre)
+        choices.update({n: r for n, r in kept.items() if r > 0})
+        build.score = 3.0 if choices.get("Armour Breaker") and choices.get("Leap Slam") else 1.0
+    fake = SimpleNamespace(build=build, settle=lambda: None, press_round=press_round, _press_pair_from=press_pair_from,
+                           press_candidates=lambda: {"Armour Breaker": {}, "Leap Slam": {}}, press_rows={})
+    inner.Search._chain_press(fake, {"Armour Breaker", "Leap Slam"}, float("inf"))
+    assert rounds[0] == {} and rounds[1] == {"Armour Breaker": inner.CHAIN_SEED_RATE, "Leap Slam": inner.CHAIN_SEED_RATE}
+    assert build.score == 3.0 and fake.chain_press_how["kept"] == "joint" and fake.chain_press_how["plain"] == 1.0
+
+
 def test_a_kept_chain_wins_the_step_over_the_best_single(monkeypatch):
     """(SYNERGY4) With SETUP_CHAIN on, the step's single trials run first and the chain round gets their best as its bar;
     a pair kept there ends the step (no single re-applied)."""

@@ -388,6 +388,10 @@ CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
 CHAIN_LABEL = "auto: setup chain"
+# (SYNERGY4, probe POE2T11166) a pair's rates are also chosen from a JOINT start, both pressed at CHAIN_SEED_RATE, then
+# the press round twice (Search._chain_press); the higher of that and the plain press round is kept. =0: plain only
+CHAIN_JOINT = os.environ.get("POE2_SEARCH_CHAIN_JOINT", "1") != "0"
+CHAIN_SEED_RATE = 0.5  # (a search start, LOW: the press round then moves each rate to its best)
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
@@ -2664,13 +2668,45 @@ class Search:
         return (one or {}).get("index"), (two or {}).get("index")
 
     def _chain_press(self, names: set[str], deadline: float) -> None:
-        """(SYNERGY4) Settle, then both rates by the press round from one start (_press_pair_from)."""
+        """(SYNERGY4) Settle, then both rates by the press round from one start (_press_pair_from); and (CHAIN_JOINT) the
+        same from a JOINT start: every pressable one of `names` seeded at CHAIN_SEED_RATE, then the press round twice, its
+        rates re-pressed from the same start; the higher score kept. Why (probe POE2T11166, 2b75d with Boneshatter as
+        main): the press round picks one skill's rate at a time, so the breaker was rated while Leap Slam wasn't pressed
+        (breaking armour alone paid nothing: 0 presses) and the pair's joint gain (the Full Break feeding Leap Slam's stun)
+        was never read. self.chain_press_how says which start won and both scores."""
         build = self.build
         self.settle()
         build.score = build.objective.score(build.stats)
         pre = build.snapshot()
         self.press_round(deadline, only=names)
         self._press_pair_from(names, pre)
+        plain = build.score
+        self.chain_press_how = {"plain": plain}
+        if not CHAIN_JOINT or clock.now() > deadline:
+            return
+        found = self.press_candidates()
+        seeded = sorted(n for n in names if n in found)
+        if not seeded:
+            return
+        kept = build.snapshot()
+        build.restore(pre)
+        self.press_rows = {**self.press_rows, **{n: {**self.press_rows.get(n, {}), "row": found[n]} for n in seeded}}
+        choices = press_choices(build)
+        for n in seeded:
+            choices[n] = CHAIN_SEED_RATE
+        setattr(build.objective, PRESS_CHOICES, choices)
+        self.settle()
+        build.score = build.objective.score(build.stats)
+        self.press_round(deadline, only=names)
+        self.press_round(deadline, only=names)
+        self._press_pair_from(names, pre)
+        self.chain_press_how.update({"joint": build.score, "seeded": seeded,
+                                     "rates": {n: press_choices(build).get(n, 0.0) for n in names}})
+        if build.score > plain + EPSILON:
+            self.chain_press_how["kept"] = "joint"
+            return
+        self.chain_press_how["kept"] = "plain"
+        build.restore(kept)
 
     def _chain_trial(self, pair: dict, deadline: float, snap: dict) -> tuple[dict, tuple | None]:
         """(SYNERGY4, SETUP_CHAIN) One two-step setup trialled for real from `snap`: both groups added (_chain_add), both
@@ -2692,6 +2728,11 @@ class Search:
             return row, None
         if gems.usable_level(first) is None or gems.usable_level(second) is None:
             return done("no usable gem level")
+        # (probe POE2T11166: two groups added to a build with one slot left read -21.8 against -6.9, the over-limit
+        # penalty, not the pair: a pair needs two free skill groups)
+        used, limit = len([g for g in build.groups() if not g.get("fromItem")]), gem_group_limit(build)
+        if used + 2 > limit:
+            return done(f"no room for two skill groups ({used} of {limit} used)")
         one, two = self._chain_add(pair)
         if one is None or two is None:
             return done("no skill slot for both groups")
@@ -2718,7 +2759,8 @@ class Search:
                     "score": build.score, "dps": build.objective.dps(build.stats),
                     "rates": {n: press_choices(build).get(n, 0.0) for n in names},
                     "uses": {n: u[0] for n, u in uses.items()}, "uses_how": {n: u[1] for n, u in uses.items()},
-                    "support_changes": changed, "unmodelled": unmodelled, "filled": complements.filled(build)})
+                    "support_changes": changed, "unmodelled": unmodelled, "filled": complements.filled(build),
+                    "press_how": dict(getattr(self, "chain_press_how", None) or {})})
         row, _ = done()
         if unmodelled or not all(u[0] > 0 for u in uses.values()):
             return row, None
