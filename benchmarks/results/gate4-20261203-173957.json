@@ -1,0 +1,529 @@
+{
+ "seconds": 505.0,
+ "cpu_clock": true,
+ "work_clock": true,
+ "seed_base": 2,
+ "hash_seed": "2",
+ "commit": "217cadca",
+ "boss": "Pinnacle (worst case): {'enemyFireResist': 45, 'enemyColdResist': 45, 'enemyLightningResist': 45, 'enemyChaosResist': 25, 'enemySpeed': 510, 'cullingStrikeUniqueThreshold': 4.6086, 'enemyPhysicalDamage': 1074, 'enemyFireDamage': 1282, 'enemyColdDamage': 0, 'enemyLightningDamage': 0, 'enemyChaosDamage': 0, 'enemyArmour': 9675, 'enemyEvasion': 1317, 'enemyLightningPen': 0, 'enemyColdPen': 0, 'enemyFirePen': 0}",
+ "verdict": "fair",
+ "priced_on": "Forbidden Rites",
+ "price_warnings": [],
+ "rows": [
+  {
+   "name": "2b75e",
+   "skeleton": "Blood Mage \u00b7 Ice Nova \u00b7 Staff",
+   "dps": 58403.33339679809,
+   "reference_dps": 195206.39736569097,
+   "ratio": 0.2991875993048931,
+   "verdict": "fair",
+   "passed": false,
+   "reference_dps_toggled": 88308.10331796222,
+   "ratio_toggled": 0.6613587111763799,
+   "feasible": true,
+   "failing": [],
+   "request": {
+    "schema_version": 1,
+    "name": "gate 4: 2b75e",
+    "notes": "",
+    "league": null,
+    "hardcore": false,
+    "level": 96,
+    "extra_passive_points": 1,
+    "extra_weapon_set_points": 0,
+    "class_name": "Witch",
+    "ascendancies": [
+     "Blood Mage"
+    ],
+    "main_skill": "Ice Nova",
+    "max_buttons": null,
+    "require": {
+     "skills": [],
+     "supports": [],
+     "passives": [
+      "Eldritch Battery",
+      "Elemental Equilibrium",
+      "Mind Over Matter"
+     ],
+     "uniques": [],
+     "item_classes": [],
+     "augments": [],
+     "mechanics": []
+    },
+    "forbid": {
+     "skills": [],
+     "supports": [],
+     "passives": [],
+     "uniques": [],
+     "item_classes": [],
+     "augments": [],
+     "mechanics": []
+    },
+    "weapon_type": "Staff",
+    "weapon_unique": null,
+    "owned_uniques": [],
+    "owned_items": [],
+    "offhand": "none",
+    "weapon_swap": "may",
+    "defence": "any",
+    "floors": {
+     "life": 1997,
+     "energy_shield": 49,
+     "life_es": null,
+     "mana": null,
+     "ward": null,
+     "max_hit": {
+      "physical": 5273
+     },
+     "resists": {
+      "fire": 72,
+      "cold": 75,
+      "lightning": 72,
+      "chaos": 41
+     },
+     "block": null,
+     "evade": null,
+     "spare_spirit": null,
+     "recovery": null,
+     "movement_speed": 25,
+     "survive_boss_hits": true
+    },
+    "budget": {
+     "divines": null,
+     "gear_tier": "endgame",
+     "ssf": false
+    },
+    "objective": "boss",
+    "boss": null,
+    "dps_gate": null,
+    "preview_1_0": false,
+    "allow_exploits": true,
+    "forbid_ledger_entries": [],
+    "seed_code": null,
+    "effort_minutes": 10,
+    "focus": null,
+    "origin": null
+   },
+   "code": "eNrtXetz27ay_3z0V3B859xpJ7LNt8jcpGf8TNzasWs5r37J0BIksaZEhQ_byhn_7_e3AN8iJcp270172mZkCdhdAIvFYrGLx6t_3U896ZYFoevPXm8pO_KWxGYDf-jOxq-33l8db1tb__qp8-rCiSbno_3Y9ShH_anzj1f8h-SEAzYbHnhOGL5zpuz11r7n-0PpzBmzLWkwcQJnELHglN0yby-O_DN_CJiR44WUnWN9dKPBZEvyCO71lm1uSVPHnfX9wQ2L3gR-PEfdtqTICcYs-pDWVv6CtFuX3QmqV5dHR1uoGarGnDA68KdzZwZAyR2-3jpjkTN0Imf3zJ-FqFG4-3bBZk7yS_w4YLPIiYP-nDnBvh-GZy6hf9na5UQvPGfBgn7kRFKIj9dbe2AbmvnWjVALx4tRBdswjR1N0W1FkXvGGsT9OAijQ2fKWZUQUHRN7-3YPVUzTVNRmyigimyYIclAMHTT6DXCXwTsaDRig8i9ZQeBGx1MnNkgL1UzdpQm1EeAn8Ve5M49lwUZirpj9ppQ3i4VoMhyE_CVHzne4UU_p6walryj6IqsW4phrsbz865qLAGiONn3wN9HlEK4J-OZG7FHIl_4bujPntC-ImpjEw9iz8MwbgV7yUIW3DqRW65WM21_eu3OHsW9PnO8A9_3hv7dLMddBX3m3K8HvHKnDIAEH2bQeuPgDJhzPhKj5dIZunEI1RGwsCDKjbhnDpSIH-ZCplvmKtgLFkB7RiUUeQ1Cnw18KNwiiqr1dmTNUkzbblNcPZHGck_dESsXpyqrYDdqVIJQUx8o0J2eZdmmKpstituwUUf9tnAbE35chT46wQaQG_E4QdikNpeYk9pB9v3YawkZFaYDW2vWN1-LkM0D6JDlY19TV5BrB3gyK0i41VtBrwipGL3m-t36pDXXc-YqcK_jiLUAJCV_9PaiYG_ohtoIfjFZhO6Aa0l3Gk8xz145NyyvkKkpVvPQGk-iGSaJJmRV10y7CfvYDdijEA-g_R-HOHH8sBFTM3uNOuvQCW5mLAzbToWY2lpj9Odu4EZt7BoB-X4WJGXkndQWI9EJ6xFJaxZYYxgrrMzBS4I-mQ0KEr-Kbk0DVpVAKJfQS2QQX3usNU5zq1ewWBQ2ZrOkxEWOZK3COWVsMHmD5cil02aQ0kybN8RQ7JXsJegie61VZOu4u6KAMsoGnCLEek5ZWrPpT1gb8upoxoLxoj9xmZc3SetZbeDTuh048zaonNtF_CLXVaVlkXU8adW6DRlDc3YGZZjqKrj6WqlWc0_R9L5pW26dsDiZKcpqRgvwkmSvoj1klSVgs2wyrM02wrgI_N9p6etthoZ2eN7mGI8s7ZCNPELzSUAw7bbGaFvAXjD146CoYVf3oIAvdmBPW2doCGfGJRvGg5LlozSumDKvBNxGg5u2bcmwOMc3Qt2LImdwc-gPx5t160YY5fr14_kcSpjGQ1sCZD_B2nALdnWzOykHPsdYLqlDdZWd1bqAHLhaQLNiyuzH1qVUMKpFKdpK0699Y3LopSLUtR16BnU5xSzKHXBwO-a4O6rduBQoYX2cQDe8D9HQ_o3reQUvnq7J1goPXgjHLKt1STQOr2M4ekqOGK2nwr2oKYqhy5a1Eq3iS9qRZe696ZmaLttaZk8nRfC2SCF9XjgBaGxJIfTHgPFvYoU1YNI7_9ZZ4xZqT5AgpcSXJRUrq6CCO4Zq6FByZqa2mgj345kEB_ZM6g-cWzYbs-ClxH3A0tUk8O-Wy808y4Bbws1nbX1HNXXFssW_1q1bQ11UYZ-FkSQ8jVKrbloWKP8O0j8hj3qLhUwRuuh0axyUxwGbfVu0pl8Cb1XA0WwYB6RNW5dRxagrZj8ejULpGp-nUBC8XuwbidcZ1nyIWMC56UQiC7_gwGfixxWbzv3AgThOYOOFXamMKIiTI9LDRHCIOIQ0TNwDH5zAdWaRwgMclUSVJ4YQxcEkLTT_dex43jUmMyE8FCk5dj0EMw6RR81MWfFql4dq6NuB4w1CXpeT2TyOpBkPvkzdcPCF2kxxFJKwgEd_jo6Pjw6uTj4cJdUvonDJ_TKLp9ckk-IvVVZA9oUlA3Z5njMP2TAL-VAohst-n5HxgsLi61BAv976gFAOzzxEsMaFs7YNNSz20xhKkRank-e1oQRbehC4JElFQkfoWMg-G5IktasSDzMsVUbUhMxtkoN2nBJhniIpYb8cIL7FFxJtqBxwF0SRCKW0a8oJdJFXYW2S1rqrrxZzJpi3zJQIeSHMTXfkDtozuBAxKvFmgBHpDBataPAQTxlfJLVBFmGaMnaS1oqrXHFXuCrSWskXGziLMrZIaoOcLUTLBLJkf0YBzTaUjjy253pk11R69h1CRSTs0CIZQBuCZ9BDwtKqEDyPJixIc9pQwigRPtVwafSk6a14xT1lJTZRSqu2cC9QEZWntBv17tKITdJadUvJp1JSZcWclhqxQuIynrkDntwGPzXKSxR4WstuTNaspS4Uaa04kfosSkxIElsNNK6y9259d7isbaqZTybI17HPUC9aqT4Dmcwh0YrWMfZy3FRGW5LWiB4F8Qrs9_ChuNHiaURovD6NAg3bp1Egc3PaCvtyyYy5XGm85JiZEVwteMzCR-NnBvOjKQiz_tHofNXReuqAxNIKuW7uyLKeRqsfxbNDsGT1qMgbtaZWLXRHe1piot2ooWL8J6GyZdUmMp5OCGbA27b2ZiOlzAPzFts4aJ-M7z2NYDVW2KILGmmRGz3Gon2YUjvfxMpv5p4fhSDKV2-H5K4Pn1RLTP_TRYHOq910OfjqwJ-N3LHkiA1i_EefRbSg4-VlKbwA2ojnRh7jc4SDvV4cKF0fXqNnmDNLaySWi7TzwKVa7DNG9iUYBmH1Es3QDpUWLY_B483eh49omBr3G-Ad0BJ_c7T-hNbjG-G9hYdn2UArr7ozYE5fDIl89a3Jm5THl1-P5el7MIUTqEfOoCE1tJHy2Bmw_cDnEpnWNvX3VXCENw87QNwbRHndrzGDE46FE5-M2RRX3zFlqxafEfdTszEFt83UHVwDzP3BqQchc2ToqeOsCSM1bVMMdUUJqHu1AF027JUIF0VeyStBq1XRm6uSuoYK9W5mY2Y-Z1zRlF4jNEUhqq207HSfTwNCy1YWwyEtWplFEqr10XRbXo_VslJLEY4WNSsHyoryZjZzNvECZQNHaRrnyZwiUN3ZIZv6s2M_mNZRxsAKo71BJOlv4UYMpfMRvN3wJTNn-G6M2k3i_3bmfvg_oXTF-BIucQq-MP4pRb5EPSKJhucGTOsSrpzQ8Vy_qQQqAJusEDpzx-wx1O8mvrOy-lnftWkDVSXw4iGT1F9dcKaPTeoz6QLazwnCJdKojQTPCBljcAfn5MM6-qE7dr3zEbdz4f7iBnAmeTuabvVU27BlC5vJ9RQffu0BI33IgoTKwYQcquQXDJd8sXXw_YEPF_ImCDTdbACfz9l-EMRzimcfBItqA3M5XqYwTGV3qdQVSLXK35JNbQ1K7RSg5RPMKrTq4F9XvbrJwDaNFlgltaS1QKhWzVhbt8JW_wypBc4S69oURGrwI3P4RrpqJ6vrCCQbDWD-XjqzYtG9tZjLM-A6lOV5UOmtY0vdbLi-m5emRK0FwsbdzA_jFAaIug6-aTpd36D6OVVri7Vx05rm1_U1rUyyPXlFUdPsfAuWB_BwRGWXa66qWtE4dGHHE5W96dSnDh220rE1BN7gA1uOHkODPBs4tJGZ85th88jZghYFjyXgkg-Dx9gQ3PJjbJVg3qhAZEX3rZpDs8IP4jDyp4hvItDEAu5pxTk32nOarZ3r1rT_4Mi7Ndh8XbybLYzFcpr_oq8nFA2OJHZPfyjAv8isszhkbyBxcCKx4UnEplfsPkqqwBfllBYmK3H6nqzDJSyB7ihClvY2LIq05iApNvdDn86xsiMMUZqI24IKX7hrFO7mgWW-nSb9sedFfO8Lb_El0qLFS-n9u5Nf3x919sYUzo6kiGyrZNtzhzwb26fY9C8dug7m6WEniVe_lPicWLB6Cjnos9oMMValvVAg12YAty6dJL0uPVMgeWbFYC1kUKAejUvcetI5dltA9nKAdJdFM8BsgDNDEH6JvM116eRDztPLUHWmaJ5bxoTPagWHeW4TlymzkQeUuboeyeZh2Nf3MIYhIctZRYt9ORcremxgiSZ5DjcqV7BVhLw6YqMAmJhlKFrnrRNKENs8jQZCDlrKUtQOn_FwcuOlJHfEBiqQn8JS75y6U5cwIh-AHQxbzx3AV0mA_06Gx0ulq1oP_w7I0Hgp7xgPHFO6wNlVDFGJu0FCyZ1JgjIWAKEvjQEeSS9-ULe1H_myYKnbMvLqk8jrCflKv2fUtQr1dzhCAq3Xij6Fg6WkDH-Uji-w_ug-CpykSSI1L1D_AwukRlbLM_648vh4qZZn_nHl5UOwWmjvOWSkOvwz6tajqf-gb5sgHtCOX4yiqi7Fv4Uf5wXZz1VQVSdXC1JkKmkDLlnEoKkICQgFndNSnkKLK_CclroZLeWfSE9nkYbqac8hG7XaPy9Df4ZqVzjBx-0mg-eFwmuaxG1WKFTFfCrpJmWq9J5IuXEIKtYTKa_pQPsJWiuZxPIezY2AfBKTn7OAkimRl6E8ZxmZQZLTV59LPQnTZtikndSnTMovfrC2FfVH6vvEQqIlCtYm3BOSBug4bfIhZgunEoS6FkJbC6GvhTDWQphrIXprIay1EPZaCHgV14Ks56qynq3Ker4q6xmrrOessp61ynreKuuZq6znrrqeu2oLmV3PXbWGu692af1bXgjr5bXu5d7lUeccbuqp-w1uhZ_ZHfM6fWc-n9D6kmPxFcRLyTJLa4nSesGUi-pFBGfJysPJjZF7z8KOqpf0Dx0NSg29clYePkiyNbVuQhVeJ0m4nTpqqfjUw5ramPv-LA7_VJqirt-sWh9FnyZVMLqPLUTDsINoyJTmQThLRiN0lzOOGTkH7mYERI6Mt_AvdX6NHY9TUeVCn6pGsVOVTqakLVvvPbwhDRwK9fxSyIT0g7Ktyj9KffJC8e4mP1SnoNx_sGQobPnHxs4vwirydgWUtnpL3DtZBHzxg7GtyD-ujjhVZIKbCMmM0uE1CKUR8U6XnKGI1wA_P79YBiqk08TkSAM3GHhstUwR1_5sE1Cd4JkrFcYbD7v6ww72xrKRj11scEAMJ9wji9NJOE_SETGpl5JpdkqDFhJmd_iWWon21OKnqVT1Tb2cWhXl80JvDmx2XuBCqqX1zQtF1ZcWKi80jRsWqW2klxSPaIaELUkV3fOijr4gVTLl_tMslTpRgqmxSpb2fWz6KooSAqfIHEAixrSTLhemnrJGmFT9kcKkGcVeTw8vJkro8cJUJxGKtSNzEhI_j84Si3kOToTcpf0Xk5k6iTAKbvl6L_xROMGCK9vSQJfxdS5L7m0YGRIK2ZELDncRm6pxoKodcbEeOvvnghjoFTH47MfSwKHliwcZ4xhSahUJI4nPBNHExV80Zs1EJtpEU6QIcYwQ5sGchohN-NJJz2U8lOY4QSSd4_LDG4Wl1EPDpMhX2qSpKov5kMvW0dfYnc9ppUmdcIfok-TU6k4pDfoU1tIPFZIS2h_PHG7wgeT1QqI7xOD5xnQa4TzZdyTCtQpJWamQSM4gMRc4dujxH50DHF_0FiG56N1rF8dToywp0y8kS012s6ZWbCwuAgOHLmL8EpKS6YofXf7jwWoyh9bglY3qBsTumE0fXih87uT2HOSThE1YaGIhXi5pyK22bvJHJD5odrN5x5FZaqBV8LP0LjbzDh-0shVfdHgX6zBIzPu0wenvB9WoXQVgy60kdnZg2AWifmHrmpH9V6lZ0TX-96wulv55bLUcWlWLP9ViGBa_taXVaKLz6QbVa7pLtZMchJH2mYeRRodJpL7n09hRs-UNGQwhye6eB7dTIbrIxjgQyTOmLMLuiKgub5_249XnuOE0Lkbt8qyl2G-e9aYUry2kg5WYKeqyfsbGhbr0X2MXW4NcDxvq67Iv4-tFXXq2eq_La6TWj9zrpgr2Y28-qWftlT93vtUFKjeKU6pVaOnqzl-BIbK1ZSzsl2Yr8QSA3tnzPP8OQRTSxdiOkAKECXKusY3SqlgtTvRUOpbA2o9SLpl83Qm-8MNQUnrHkIQuwV4P8u7SvIlNIkU6qAu_NDi1cTh3MXlKE-yLh_fW2DbK5gQTDhaazYdZC5YoLMjzymkUJ_CaUVGwKJbGRR5MfVgeGXng82F5bORRyofK6MjjiQ_L4yOP-z1URkges3uoHyN5rO2hMkoKwbGHmoFSiHc9LI2VQgDroWa4FIJRD8sjphBGeqgOmr9913_7rp_Ld107L2v_L65ecXN4orxeKPI6P92jPcMVG7dgL_7Zfb3q3x335-y4Xq05-wEHKeDzEdte0n2EcPhc43J_bPDDPUuzzLNl2MuuLdNosnUxSbPcioIbKca5DJq6WTULeFO-XsIaMLOMyjBYjV4jAVZAEVqq1lQAKQ_V9KJ_LfOx9Lk7D_sBhz5fXh6NcWCkIKNm1bqCZwxrtQiuDeA9IHSDk4tEsuyLhYuBiGUyzI8qhlVsOo5IZhSZQRwCjyjcMMksxfNr4hAGuV7KFlej-7fkglHlbU34bFLHH8coef3SbdqSWGpKo8Cf0hqVdnrOUieP2DXnCrsQZgYdwCFKySYjfio2nnfSBro8yB5I6UVpkoMVanLss0NHg_b9oTOYYGTHFMMpwX7nDkJljcd4uEj6pug3PmaO2FMNx5tLuqc6pHpw-5ZjD_Iqd3EuzuL_RKix5xyGd8AHF0khBim2ZocTd_5_AdDkw9aaBlFZv-vr9HuFSorNh5AuFjmZLOe7-Zb28VnF7X6uwJ8JqSdPuXRNncYSV3oSyaluQlKU8txVDsDYZtH9XsnU5ObMcoSnirjssFe1Rnha6fFbHCS6mqqTnP1iw78N9HbD3F4bB_iMI9RiZUVnAMgXy1_bweEEjIw9HKdgUXPAuxIrUHeUdrGCfIwpVp3j1oPUlr3wmrytiymgvGWRg5Mzkfs6u146TJac_oqxLrLdihZmMZqLVtphKwjl_oIiTTG_5Xu98j2oo2RbajfZ_8WjD3wCQ24yTbUprxTTSJj5-PJqW5FOmlyRpVGTqkHAXcWM5syca8k1IxLd2yaRj2NcLIFPqumVX1QLCN-0IVhTrgJ6Sn2OOqgNdfgP91E3X92x5vAQ7hqBQ4-H906EOqSvF9fvL0_p2klxAktgStlhqxKKvBJF6t_hAt6N8dRHoDQX1avFe8sgQ1EtglKLUDDEarHMWiyxeaS-GLmhHD-qR7Br4cXEUItg1CLwkF99b-orEMSiPI0U1-MrSjOBTTqVI2j1Raj1XEP0ZIMChDdb2RhD3RhD2wBDeNSVjTE2qdXehu3e27DVcAFvRJ_gc_pcuE6GgKiDFRLYs02QmuEyWz666dcm6KpiW3qOL35uQsBULK1AQPxMCNAihjeaFhTi7UNcl0m3viHxXUHxiOXOfykbIBYU0LNgqxtgCzX2qGKhzcp4YvISp2pxa3KA5V6f33r8kZG1FIrLq_guEvqG3fOMX2pMqemPV_zULVlGd3vDWzIar3BNSpgdw4XnEO9WZj-H5J6aOckVk564W-xVsg9fHMZNri2Okoua-fT5hk1PxZOVM9xVkb20VMxP1tBcuukMr4iAICOvCz_ai0cCcFYY6XRdLvL2Tk_pWmeeFO4vcMl3ety3lHhMK6_yq3viirCktkUHgkisnnuGyUWXm5zMkqvJ03TPuaaGiZc493IW8PZX0vhFYsll1XSVdVJRRuFu_l2cpn6FauPSMr4uTPgmb6UJhVvRBnQCnJMTdYVwXTteRreYqJYTs1aNhUrJnv3k0rJLbNvlNcY33EcvrqNPXh2lbeo0jOn5i-Jt9V_THiQAfvE1UU6wxS3j4lp2sPsEboZ7SIPrlZMSBvH0xFYtEEnYgw4qoIjzHmwoPHxLBbqipHSo5ci8qMdQeEXs-X46ajcfEpfOjYu88Nij6_iT7lKKvZVApLFfAfi1OPTSfkuoFklmfUgwwsdDN4fewsbIXDmP7eFiOUnRGb-_j9GQcfn9DNdIhZN6BmeZq5iaAD1tTCREvnNmwVFN59r5NQ7pRXx1fCvCcaf9ag4WwQn6jxTNalnfOcfFe0yDiV_PaBF8E_mrOJyReZqUZmS-c65lbpNjfxCH9azLXSsJ0Cr-lQk-jYllWmVOvhLz9EaGS8LbZ7VcsndZrmjXlKVj_8L3NEcmtswef4YdZu5CvHI4nTn8Wv5a0ybZb5_C1PZ2kczTOrmhao_v5ZJ56sR0dcecnoRHrJaeN_yrmqv9GPdDzfjT9lm_GuWpZuXDQfVmbIFq7VyT1egMgS9E4cLdtwvUPfklfhzQGI4D_mYSXfcqcL-UKCUsfy5ySdfqy4lJQfqjFXuBzbvfpTV8ULwjF5tAGwyP5F0sASadnKwxPIpEhSRw0o80LYrUkhKI3PfJ0PcT7FQYhudTuqSu1vjlAOniQsCttIM5PME90RTO6Dz33CjU5jWcg3OERxZ_Xa25nzexdi4s5NcryAzgaV2Zl7P7PbIpfb9MPF_WwKvKI2dNHCvTehrbKvV6XvGf8jfd_qqS_9H3cClizO86re3ONLO-F3P0WruAssX3unlZaZyXlcdKQqE5u9-hAZ6-9yfeCUz4bRfZXXlKsJ7rRTJPGzmlCq0fN-l7FEsDh9N9rhVV6vCG978QNs6WWMTWl9bL8oUOXal0o8P3aZsX7iDNTQir5J8oXRDRZD8U6DzRP1Gs0Xfqm9gLcLwY5mEwZvV2lwCQEohVFleB1BNXqzmhRpsr-Zpe-yqiRPSVXARptIg3IHk_hX5gYyCtg7EqC8MTsb3EyVbG_Ip5HBfmis6NBhPkDlJIJf1eAOLDjpZMi-RZPB6DRMARXwzD6iq6pnXxyC-uQsMzuF0N-6e7mmH2uvTwRFdXZa2rGz18s1QLHzoy8Cpw11RtvdvDpR1dipp2ydvRtQzT7loWcm3ZkLu2bhld2zRBXlZAS5E1S-0qimaa-DRlvYvLTnqogWZoPdRDplxdR01wcYCGXMPq4bth94yu0sMjxF3FlnWk26ou41MDTVWRLVz2pWga6g8SuH6OgrBoS4-uu9NkG7majtqouo3WqoasAtIwDFzQZvR03C0H-oAxZZM-FRnppmYBl5eiybjCG59AwKcNPmiKqln47BGf8FovYBS7BxiNStQMyza7mqkRpGWpPfo0kGIbYBA-ibGKrIKfionS8WnSd6tH6ZZlguM9jT4tFbmaZYP9mm3qXV1XbUDqPXSXjuv-FXQLSOMTbwZ3dVMGx3QT5ePTMOh7T1e7eJ0ENcenifSeDX7iyV-bOtIwFP4JGHAV6baKq9l0Wwe8IeOhZfq0VXzquIXMwN34lG7hyjwD7zDTZ09XuoaqohWGisrh07Tpew8iY2g25WokGwb6tIdPA9eyoVSZPk3Ux4AIAN5UTJRiqkSzhx7Dp04pPQP8NHoWYVky5YIZyLU1yrUN9IJhW7iKzZQVfEcHghsmZEDr8jg6RNQEV00VskniCqlAG_DkRnJfhBMs9soDjY9wrKPYB3ISke0if0l8eK8QvBeqcRJF8_Dl7u7d3d3OHBun_RG7x1U3O3jwd3cubmXb5jpnmyjt7uG__fHRwXjvJN7_7ebNwfj388Nj-V3v7sv10ZvwUr8_HRzF1tWv9-7Ht3fh6M3B4ejk0407Wrxzfv5V9m4X7PaXEz38zVXeny4g4FeDg_M3uvnhd_3oYjo8uDua3_QXk9OZ8vNv75XJ1ez40_jjqeecKbHz-ZMxuZtefPjt52NvoH5699somh1qJ_rQ-aB91G7wwNNv1vGnRX90Pj0MP9_pv0_iT1-N0cnUi53fzf1j_6vq3jvnH3zDnFq_DH_-qn0Mbn-RT4NAvb3sndmhYn6Tg_cfo-FX1QvG3-Kjg55zev_m1mH219Ptj3dHV_un1rl-v394ZFufTu_9wxMV-9G-7X86-zbQPn0bfulHw9MT5WL26WLoyWqsXX-O4s-a3hsP44O5PtRc__zzwsAV0jdx8LX3q3arfnnzi_3uk8JGn0-2D2_A3devhdJNeyjZeREmM1myySjb86PV7vdYglPrt3UswWkNuzd2i7V4Ra98Be6QpZXKLqhIM7AN4P6dUMpkWkXJdzE00-HIB6IYdsnAEkOqOJjEMOKDpjBQSoODhgV_jCQphM8AubbnWpzr7lRhc1UtFHOihkk1pgqVq9JEWTaoSaEUuSJMlR9XeELVCZUmlNmyGiupLqirjMElnoLfmDn5JEtTazrF0jvRyTvY8DDx56-bL0f_5vvpHg1N_PrELQj69jl5r-PVLl2pcj7iZ0pgaao_df4XNmrL3g==",
+   "play_guide": [
+    {
+     "var": "enemyDistance",
+     "label": "Boss at 2.6 m (at 5 m instead)",
+     "kind": "player",
+     "counted": true,
+     "play": "stay within 2.6 m of the boss",
+     "dps_with": 58401.521905815556,
+     "dps_without": 79.00756638989573,
+     "change": -0.9986471659673987,
+     "confidence": "modelled"
+    },
+    {
+     "var": "conditionEnemyShocked",
+     "label": "Shocked (up 43% of the fight)",
+     "kind": "build",
+     "counted": true,
+     "uptime": 0.43125094606242786,
+     "dps_share": 0.05321915586115186,
+     "play": "kept up by the build's own rates 43% of the fight, counted at that share (62,501 DPS were it always up)",
+     "dps_with": 58401.521905815556,
+     "dps_without": 55293.44220898148,
+     "change": 0.05621063859773986,
+     "confidence": "theory"
+    },
+    {
+     "var": "",
+     "label": "(restore check)",
+     "kind": "build",
+     "counted": false,
+     "play": "",
+     "dps_with": 58401.521905815556,
+     "dps_without": 58403.33339679809,
+     "change": 3.101787288098783e-05,
+     "confidence": "the build's DPS read 58,403 after the trials, 58,402 before"
+    },
+    {
+     "var": "upkeep:Sigil of Power",
+     "label": "Sigil of Power: not cast*",
+     "kind": "player",
+     "counted": true,
+     "play": "don't cast Sigil of Power: kept up once per its 11.81 s duration (its 10.03 s cooldown is shorter), to keep it up its casts would take 3.6% of the fight from the main skill, for less than they give: 56,863 DPS without it, 56,208 with it (its group is switched off)",
+     "dps_with": 56862.76859586478,
+     "dps_without": 56207.85959337342,
+     "change": 0.011651555622811338,
+     "confidence": "modelled"
+    },
+    {
+     "var": "filler:Amulet",
+     "label": "Amulet: Yoke of Suffering is a filler",
+     "kind": "build",
+     "counted": false,
+     "play": "Yoke of Suffering (0.07125 divine) raised the score in a slot the search had left empty. No rare was tried here on the finished build: this slot may have room for a better item",
+     "dps_with": 58355.83791751657,
+     "dps_without": 56523.83275416306,
+     "change": 0.0324111984996025,
+     "confidence": "theory"
+    },
+    {
+     "var": "open_sockets:2",
+     "label": "Life Remnants: 5 empty support sockets (WARNING)",
+     "kind": "build",
+     "counted": false,
+     "play": "left empty because no legal support helps: tried Armour Demolisher I +0.0%, Armour Demolisher II +0.0% DPS (each scored lower than empty). Any support you own that the search couldn't price or offer is worth trying here",
+     "dps_with": 58403.33339679809,
+     "dps_without": 58403.33339679809,
+     "change": 0.0,
+     "confidence": "theory"
+    },
+    {
+     "var": "open_sockets:3",
+     "label": "Tamed Companion: 3 empty support sockets (WARNING)",
+     "kind": "build",
+     "counted": false,
+     "play": "left empty because no legal support helps: tried Concussive Runes -0.0%, Fiery Death -1.0% DPS (each scored lower than empty). Any support you own that the search couldn't price or offer is worth trying here",
+     "dps_with": 58403.33339679809,
+     "dps_without": 58403.33339679809,
+     "change": 0.0,
+     "confidence": "theory"
+    },
+    {
+     "var": "open_sockets:4",
+     "label": "Blasphemy: 4 empty support sockets (WARNING)",
+     "kind": "build",
+     "counted": false,
+     "play": "left empty because no legal support helps: tried Armour Demolisher I +0.0%, Armour Demolisher II +0.0% DPS (each scored lower than empty). Any support you own that the search couldn't price or offer is worth trying here",
+     "dps_with": 58403.33339679809,
+     "dps_without": 58403.33339679809,
+     "change": 0.0,
+     "confidence": "theory"
+    },
+    {
+     "var": "open_sockets:5",
+     "label": "Pounce: 4 empty support sockets (WARNING)",
+     "kind": "build",
+     "counted": false,
+     "play": "left empty because no legal support helps: tried Admixture +0.0%, Aftershock I +0.0% DPS (each scored lower than empty). Any support you own that the search couldn't price or offer is worth trying here",
+     "dps_with": 58403.33339679809,
+     "dps_without": 58403.33339679809,
+     "change": 0.0,
+     "confidence": "theory"
+    }
+   ],
+   "evaluations": 66542,
+   "wall_seconds": 2139.8,
+   "workers": 3,
+   "checks": [
+    {
+     "label": "Class",
+     "requested": "Witch",
+     "delivered": "Witch",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Ascendancy",
+     "requested": "Blood Mage",
+     "delivered": "Blood Mage",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Main skill",
+     "requested": "Ice Nova",
+     "delivered": "Ice Nova",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Required passives",
+     "requested": "all of: Eldritch Battery, Elemental Equilibrium, Mind Over Matter",
+     "delivered": "Eldritch Battery, Elemental Equilibrium, Mind Over Matter",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Weapon type",
+     "requested": "Staff",
+     "delivered": "Staff",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Offhand",
+     "requested": "none",
+     "delivered": "none",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Life",
+     "requested": "\u2265 1,997",
+     "delivered": "2,355",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Energy shield",
+     "requested": "\u2265 49",
+     "delivered": "378",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Fire resistance",
+     "requested": "\u2265 72",
+     "delivered": "75",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Cold resistance",
+     "requested": "\u2265 75",
+     "delivered": "75",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Lightning resistance",
+     "requested": "\u2265 72",
+     "delivered": "75",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Chaos resistance",
+     "requested": "\u2265 41",
+     "delivered": "75",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Physical max hit",
+     "requested": "\u2265 5,273",
+     "delivered": "5,724 with part-time effects off (6,318 with them on)",
+     "ok": true,
+     "note": "floors count an effect only at full uptime: checked with the effects the build keeps up for part of the fight off",
+     "warning": ""
+    },
+    {
+     "label": "Movement speed (% increased)",
+     "requested": "\u2265 25",
+     "delivered": "44",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Survives the boss's Fire hit",
+     "requested": "\u2265 8,993 (strived for)",
+     "delivered": "24,369",
+     "ok": true,
+     "note": "A default the search strives for, not a requirement (the request's survive_boss_hits; off = glass cannon; an explicit max-hit floor is a hard one): a build that can't meet it is still delivered, with this warning.",
+     "warning": ""
+    },
+    {
+     "label": "Survives the boss's Cold hit",
+     "requested": "\u2265 7,494 (strived for)",
+     "delivered": "24,369",
+     "ok": true,
+     "note": "A default the search strives for, not a requirement (the request's survive_boss_hits; off = glass cannon; an explicit max-hit floor is a hard one): a build that can't meet it is still delivered, with this warning.",
+     "warning": ""
+    },
+    {
+     "label": "Survives the boss's Lightning hit",
+     "requested": "\u2265 7,494 (strived for)",
+     "delivered": "24,369",
+     "ok": true,
+     "note": "A default the search strives for, not a requirement (the request's survive_boss_hits; off = glass cannon; an explicit max-hit floor is a hard one): a build that can't meet it is still delivered, with this warning.",
+     "warning": ""
+    },
+    {
+     "label": "Survives the boss's Chaos hit",
+     "requested": "\u2265 2,511 (strived for)",
+     "delivered": "23,671",
+     "ok": true,
+     "note": "A default the search strives for, not a requirement (the request's survive_boss_hits; off = glass cannon; an explicit max-hit floor is a hard one): a build that can't meet it is still delivered, with this warning.",
+     "warning": ""
+    },
+    {
+     "label": "Attribute requirements",
+     "requested": "met",
+     "delivered": "met",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "Spirit",
+     "requested": "not over-reserved",
+     "delivered": "6 spare",
+     "ok": true,
+     "note": "",
+     "warning": ""
+    },
+    {
+     "label": "PoB warnings",
+     "requested": "none",
+     "delivered": "none",
+     "ok": true,
+     "note": "PoB flags things the game wouldn't allow, e.g. too many gem groups",
+     "warning": ""
+    },
+    {
+     "label": "Survives the boss's hits",
+     "requested": "one hit of each type: Physical 2,248, Fire 8,993, Cold 7,494, Lightning 7,494, Chaos 2,511",
+     "delivered": "max hit Physical 6,318, Fire 24,369, Cold 24,369, Lightning 24,369, Chaos 23,671: survives every reading; row, the biggest hit critting (5% of the boss's attacks, +30%): survived)",
+     "ok": true,
+     "note": "A default the search strives for, not a requirement (the request's survive_boss_hits; off = glass cannon; an explicit max-hit floor is a hard one): a build that can't meet it is still delivered, with this warning. Pinnacle (worst case): each type's biggest ordinary hit, from the real preset that hits hardest with it: Physical Xesht, We That Are One's GSBreachBossHandClapBlast, Fire Xesht, We That Are One's GSBreachBossHeadFireballImpact, Cold The Raven Trickster's GSTangmazuFrostComet, Lightning Arbiter of Divinity's GSAoDP1_ExtendoSpearComboVolatileExplode, Chaos The Raven Trickster's TBTangmazuRefractionBeamBounceChaos; level 82; spells by their own effectiveness, attacks 353.67 x the boss's multiplier x the skill's own; x unique 0.65 x the level's more (Elemental x4, Chaos x2); red-flash nukes, made to be walked out of, not in the row above: Fire 74,946 (Arbiter of Ash's GSDemonClawBossBulletHellDamageHigh; 18,736 at the low bound): survived only at the low bound; Physical 18,736 (Atziri, the Fell Serpent's GSAtziriFleshBubbleExplosion; 18,736 at the low bound): kills; raw HIGH (each skill's own size from the game files: spells by their own effectiveness, which reproduces poe2db's printed damage; attacks by the level's damage x the boss's multiplier x the skill's own BaseMultiplier; RESEARCH26 boss-damage-scale-r26.md); variety MEDIUM (the boss's damage multiplier on attacks only, not spells: PoB's boss exporter and poe2db); unique MEDIUM-HIGH (MonsterUnique5; no second source that pinnacles get it); level MEDIUM (hidden *_from_monster_level stats with no wording; all elemental vs converted-only unsettled: the low bound gives base elemental spells none); biggest LOW-MEDIUM (the biggest ordinary hit of each type the boss deals; red-flash nukes made to be walked out of have their own row; a hit of two types counts each part as its type's hit); mix LOW (each type's share of hits = its share of the boss's damaging skills; no use rates)",
+     "warning": ""
+    },
+    {
+     "label": "Skill costs sustained",
+     "requested": "\u2265 10% by recovery",
+     "delivered": "35% of Mana",
+     "ok": true,
+     "note": "regeneration, leech, on-hit recovery, flasks (at the rate charge generation refills them in a boss fight), Recoup of the boss's hits and gains on Block, Life / Mana from kills, Remnants, charms and events at the build's own rates, against the per-second cost. Not counted yet (so the share may be low): recovery on Life when you lose a Spirit Charge, Life when your Trap is triggered, Life / Mana per Remnant's Rage (Sanguine Revelry), all Mana when a flask is Used; Life Recharge (Eternal Youth, Tetzlapokal's Desire: counted in the recovery floor, objective.life_recharge, not here: paying a Life cost likely resets its delay, \"Further loss of Life resets this delay\", so a Life cost paid more often than about every 4 s leaves it little to pay with; MEDIUM-LOW); recovery-rate modifiers on those per-event amounts; and Energy Shield paying a cost (Runic Ward: Assumptions.ward_paid holds Ward-cost skills to what Ward recovery, Remnants of Kalguur's included, pays for)"
+    },
+    {
+     "label": "Recovery vs boss damage %",
+     "requested": "not required",
+     "delivered": "0% (12/s of 3,309/s; Life 12/s, Energy Shield recharge 0/s); Energy Shield recharge runs 0% of the fight; every hit at its type's biggest ordinary hit (a harsh bound; the headline uses the average hit):0%",
+     "ok": null,
+     "note": "Life, Energy Shield and Mana regeneration, leech, on-hit recovery, flasks (at the rate a boss fight refills them), recoup and gains on Block, Life / Mana from kills, Remnants, charms and events (at the build's own rates), less skill costs, against the boss's damage per second after mitigation (PoB's boss preset: its hits that land, after evade and block, which red-flash hits ignore; less Deflection, LOW against red-flash hits). Mana counts only for damage Mind over Matter sends to it; Energy Shield recharge at the share of the fight it runs between the boss's landed hits (each restarts its delay, as does the damage over time a hit leaves and the build's own damage: its steady damage over time stops it, Heartbound Loop's damage on each minion death restarts it; MEDIUM); Life recharge (Eternal Youth, Tetzlapokal's Desire) at the same share"
+    }
+   ],
+   "reapply_drift": {
+    "delivered": 58415.05111614714,
+    "after": [
+     58403.357698865235,
+     58403.33342649387
+    ],
+    "fresh": 58378.08563584879,
+    "worst": 0.0006328074630089775,
+    "flagged": false
+   },
+   "open_sockets": [
+    {
+     "group": 2,
+     "kind": "side",
+     "skill": "Life Remnants",
+     "supports": [],
+     "open": 5,
+     "reasons": [
+      "no legal support helps: tried Armour Demolisher I +0.0%, Armour Demolisher II +0.0% DPS (each scored lower than empty)"
+     ]
+    },
+    {
+     "group": 3,
+     "kind": "side",
+     "skill": "Tamed Companion",
+     "supports": [
+      "Culling Strike II",
+      "Uhtred's Omen"
+     ],
+     "open": 3,
+     "reasons": [
+      "no legal support helps: tried Concussive Runes -0.0%, Fiery Death -1.0% DPS (each scored lower than empty)"
+     ]
+    },
+    {
+     "group": 4,
+     "kind": "side",
+     "skill": "Blasphemy",
+     "supports": [],
+     "open": 4,
+     "reasons": [
+      "no legal support helps: tried Armour Demolisher I +0.0%, Armour Demolisher II +0.0% DPS (each scored lower than empty)"
+     ]
+    },
+    {
+     "group": 5,
+     "kind": "side",
+     "skill": "Pounce",
+     "supports": [],
+     "open": 4,
+     "reasons": [
+      "no legal support helps: tried Admixture +0.0%, Aftershock I +0.0% DPS (each scored lower than empty)"
+     ]
+    }
+   ],
+   "final_regrow": [],
+   "illegal_rares": 0,
+   "rare_findings": [],
+   "reference_dps_fair": 195206.39736569097,
+   "ratio_fair": 0.2991875993048931,
+   "reference_fair_short": [
+    "Movement speed (% increased)",
+    "Spirit"
+   ],
+   "reference_fair_conditions": [
+    "conditionBeenHitRecently",
+    "conditionChilledEnemyRecently",
+    "conditionCritRecently",
+    "conditionEnemyChilled",
+    "conditionEnemyIgnited",
+    "conditionEnemyShocked",
+    "conditionHaveEnergyShield",
+    "conditionHitRecently",
+    "conditionIgnitedEnemyRecently",
+    "conditionInfusionConsumedRecently",
+    "conditionShockedEnemyRecently",
+    "conditionSkillCritRecently",
+    "conditionUsedSkillRecently",
+    "enemyDistance"
+   ],
+   "floors_from": "fair",
+   "reference_pob_floors": {
+    "life": 1997,
+    "energy_shield": 49,
+    "max_hit": {
+     "physical": 4738
+    },
+    "resists": {
+     "fire": 72,
+     "cold": 75,
+     "lightning": 72,
+     "chaos": 41
+    },
+    "movement_speed": 25,
+    "survive_boss_hits": true
+   },
+   "reference_default_floors": {
+    "met": false,
+    "missed": [
+     "Movement speed (% increased)"
+    ],
+    "note": "the reference misses Movement speed (% increased) while the search's build is held to them: the ratio understates the search's build by whatever those floors cost it"
+   },
+   "reference_credited_points": 0,
+   "reference_main": {
+    "skill": "Ice Nova",
+    "saved": "Ice Nova",
+    "group": null
+   },
+   "reference_dps_legal": 178131.61063877866,
+   "ratio_legal": 0.32786619504176806,
+   "reference_legal_broken": [
+    "Spirit"
+   ],
+   "reference_legal_changes": [
+    "Cast on Elemental Ailment switched off (Spirit)",
+    "Mana Remnants switched off (Spirit)"
+   ],
+   "reference_legal_short": [
+    "Movement speed (% increased)"
+   ]
+  }
+ ]
+}
