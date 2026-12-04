@@ -2743,6 +2743,13 @@ class Search:
                     firsts[r["name"]] = (r["ranked_score"], label, (states or {}).get(r["name"]) or {})
         order = [(n, label, st) for n, (_, label, st) in sorted(firsts.items(), key=lambda kv: (-kv[1][0], kv[0]))]
         pairs = self.chain_candidates(deadline, order)
+        # (round-robin over the first steps: each first step's best builder before any first step's second, so one
+        # well-ranked first step can't take every trial)
+        place: dict[str, int] = {}
+        for pair in pairs:
+            pair["_place"] = place[pair["first"]] = place.get(pair["first"], -1) + 1
+        firsts_order = {n: i for i, (n, _, _) in enumerate(order)}
+        pairs.sort(key=lambda p: (p["_place"], firsts_order.get(p["first"], 99)))
         best = None
         tried: dict[str, int] = {}
         for pair in pairs:

@@ -418,6 +418,26 @@ def test_the_chain_round_keeps_the_best_pair_only_above_the_bar(monkeypatch):
     assert inner.Search._chain_round(fake, float("inf"), 1.0, {"score": 1.0}, 2.0) is None and build.score == 1.0
 
 
+def test_the_chain_trials_go_round_the_first_steps(monkeypatch):
+    """(SYNERGY4) With two first steps, each one's best builder is trialled before either one's second builder."""
+    monkeypatch.setattr(inner, "COMPLEMENTS", True)
+    monkeypatch.setattr(inner, "SETUP_PAYOFF", False)
+    build = _step_build([])
+    seen = []
+    pairs = [{"first": f, "first_label": inner.COMPLEMENT_LABEL, "first_states": {}, "open": {}, "second": n,
+              "second_states": {}, "relevance": 2} for f, n in (("A", "a1"), ("A", "a2"), ("B", "b1"))]
+
+    def chain_trial(pair, deadline, snap):
+        seen.append(pair["second"])
+        return {"first": pair["first"], "second": pair["second"], "score": 0.5}, None
+
+    fake = SimpleNamespace(build=build, complement_states={},
+                           complement_rows=[{"name": "A", "ranked_score": 2.0}, {"name": "B", "ranked_score": 1.0}],
+                           chain_candidates=lambda deadline, firsts: [dict(p) for p in pairs], _chain_trial=chain_trial)
+    assert inner.Search._chain_round(fake, float("inf"), 1.0, {"score": 1.0}, 1.0) is None
+    assert seen == ["a1", "b1"]  # (CHAIN_TRIALS 2: A's best, then B's best; A's second never)
+
+
 def test_a_kept_chain_wins_the_step_over_the_best_single(monkeypatch):
     """(SYNERGY4) With SETUP_CHAIN on, the step's single trials run first and the chain round gets their best as its bar;
     a pair kept there ends the step (no single re-applied)."""
