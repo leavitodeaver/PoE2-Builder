@@ -1335,6 +1335,29 @@ def models_meta_invocation(name: str) -> bool:
     return bool(models.META_GEMS.get(name, {}).get("invocation"))
 
 
+TRIGGER_UNBUSY = os.environ.get("POE2_TRIGGER_UNBUSY", "1") != "0"  # (=0: the busy share cut a triggered main too)
+CHANNEL_TRIGGERS = ("Cast While Channelling",)  # (a trigger fed by the player's own channel: the busy share applies)
+
+
+def main_triggered(build) -> tuple[bool, str]:
+    """(RAMP10) (whether the main skill is triggered, not pressed: a meta gem's trigger (main_meta) or PoB's useRates row
+    `triggered` for its group; False where its group holds a CHANNEL_TRIGGERS gem, words)."""
+    try:
+        group = build.main_group() or {}
+    except Exception:  # (a test double)
+        return False, ""
+    names = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)}
+    if names & set(CHANNEL_TRIGGERS):
+        return False, "fed by your own channel"
+    if main_meta(build) is not None:
+        return True, "triggered by its meta gem"
+    try:
+        row = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), None) or {}
+    except Exception:  # (a test double)
+        row = {}
+    return (True, "triggered (PoB)") if row.get("triggered") else (False, "")
+
+
 def invocation_rounds(bank: dict) -> int:
     """(RAMP10) the whole rounds a full Invocation store releases on one press (at once, or under Ritual Cadence one
     each `cadence` s): floor(store / a round's Energy) (models.invocation_release's whole rounds)."""
@@ -1344,6 +1367,16 @@ def invocation_rounds(bank: dict) -> int:
     return int(math.floor(float(bank.get("store") or 0.0) / spent + 1e-9))
 
 
+# (RAMP10; the manager's 4 Dec 05:16 ruling on question 2) A side Invocation NOT in Full DPS gets no damage opener (its
+# damage isn't in the headline, by design). What it triggers that is NOT damage gets the full bank like any carrier. Found
+# (checked: every Invocation / Spellslinger group of NINJA1's 305 cached codes, all decoded, 4 Dec): Despair (a curse:
+# Spellslinger, f372f4ce68): curse_fight's Invocation path (the bank at the delay; 'nothing carried' a row) since
+# f5f6875d; Blind II (9cbace2f01), Shock / Lasting Shock (2757eb475c), Armour Demolisher II (4f4fed5f2c), Creeping
+# Chill's ground (c4d2a585af), all Spellslinger-triggered at a steady rate: family 1's ailments and family 8's Break read
+# those side applications at their steady rate from t = 0 (no first-trigger wait, so above the 'nothing carried'
+# reading); the bank's extra applications at t = 0 aren't added (a small UNDERCOUNT, a labelled gap) and their 'nothing
+# carried' rows aren't written (open). Blind has no real-fight reader (steady). A rate-0 Invocation curse (a bank only:
+# Reaper's on a lone boss) isn't read (curse_fight keeps a 0 share): none in the cache (checked as above).
 def invocation_opener(build, scale: float) -> tuple[Callable[[float], float] | None, float, str]:
     """(RAMP10) (the damage dealt by t from the SIDE Invocations' full banks pressed at the boss's first targetable moment,
     that damage in all, words); (None, 0, "") with nothing to read. Per Invocation counted in Full DPS (its group's
@@ -1476,10 +1509,25 @@ def main_uses_scale(build) -> list[dict]:
                        f"{gap_how}), opening in step" + (f", the first wave {place_delay:.2f} s late (placing past the "
                                                         "gap)" if place_delay > 0 else ""))
     busy = objective.busy() if hasattr(objective, "busy") else 0.0
-    speed = get("Speed") * (1.0 - busy)
+    # (RAMP10; the manager's ruling of 4 Dec 05:16 on RAMP10's question 1) a TRIGGERED main's uses come from its
+    # trigger's events, not from the player's presses: the busy share isn't taken off them (37c4038d1c's settle read 100%
+    # busy and its Comet at 0 uses, so no real-fight reading at all). Its damage weight (`main`, below) keeps the
+    # headline's own (1 - busy), so nothing is cut twice here; the trigger's rate is its source's (PoB's, the energy
+    # model's: energy_feed already takes the Warcries' share off its feeders). A trigger fed by the player's own channel
+    # (Cast While Channelling) stays cut; a press main stays cut (busy 100%: 0 uses).
+    trig, trig_how = (main_triggered(build) if TRIGGER_UNBUSY and busy > 0 and not minion and totems <= 0
+                      else (False, ""))
+    speed = get("Speed") * (1.0 if trig else 1.0 - busy)
     combined = get("CombinedDPS")
     scale = (objective.life_factor * objective.uptime_factor * objective.whole()) if hasattr(objective, "whole") else 1.0
     main = main_dps(build.stats) * (1.0 - busy) * scale
+    if trig and main <= 0 < main_dps(build.stats) and busy >= 1.0:
+        # (RAMP10: the headline itself counts none of a triggered main's damage at 100% busy: the objective's busy
+        # reading (TIME's), not this one's; said, so it isn't silent)
+        return [{"label": "The real fight counted in whole uses of the main skill*", "value": "not read",
+                 "basis": (f"the main skill is {trig_how}, so its uses don't wait on your presses, but the headline counts "
+                           "none of its damage (the player's time reads 100% busy: Objective.busy, TIME's), so there is "
+                           "nothing of it to place in the real fight"), "confidence": "MEDIUM"}]
     if speed <= 0 or combined <= 0 or main <= 0:
         return []
     share = min(main / steady, 1.0)
@@ -1595,7 +1643,10 @@ def main_uses_scale(build) -> list[dict]:
         "basis": (f"{name}'s {pool:,.0f} Life and Energy Shield at {steady:,.0f} DPS is {plain:,.2f} s at a steady "
                   f"rate; in uses: the main skill{' (its minions, together)' if minion else ''} ({share:.0%} of the damage, {hit_share:.0%} of it hits) lands its "
                   f"first use {times[0]:.2f} s in ({speed:.2f} uses a second"
-                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "") + f"){store}{lead_words}{meta_words}{opener_words}{instant}{seals}{totem_words}, the kill on a whole use (half a use "
+                  + (f", a {fuse:.2f} s fuse" if fuse > 0 else "")
+                  + (f"; {trig_how}: its uses at its trigger's rate, the {busy:.0%} of your time spent elsewhere not taken "
+                     "off them (its damage keeps the headline's share)" if trig and busy > 0 else "")
+                  + f"){store}{lead_words}{meta_words}{opener_words}{instant}{seals}{totem_words}, the kill on a whole use (half a use "
                   f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),
         "confidence": "MEDIUM-LOW" if meta_words or opener_words else "MEDIUM",
         "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "

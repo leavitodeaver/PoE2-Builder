@@ -126,3 +126,24 @@ def test_a_side_invocation_bank_under_ritual_cadence_spreads_its_rounds(pool):
     # 12 rounds, one each 2 s (0 .. 22 s); the DoT held 0 .. 26 s
     assert "12 rounds" in words and "Ritual Cadence: 22 s to the last" in words
     assert dealt(1.0) == pytest.approx(100.0 + 50.0) and total == pytest.approx(12 * 100.0 + 50.0 * 26.0, rel=1e-6)
+
+
+def test_a_triggered_main_keeps_its_trigger_rate_when_the_player_is_busy(pool, monkeypatch):
+    # (the manager's 4 Dec 05:16 ruling) half the player's time elsewhere: a press main's uses halve, a triggered one's don't
+    b = _Build(100.0, {"Speed": 0.1, "CombinedDPS": 100.0, "TotalDPS": 100.0})
+    monkeypatch.setattr(b.objective, "busy", lambda: 0.5)
+    note = fr.main_uses_scale(b)[0]
+    assert "0.10 uses a second" in note["basis"] and "50% of your time spent elsewhere not taken off" in note["basis"]
+    # Cast While Channelling: fed by the player's own channel, still cut
+    b2 = _Build(100.0, {"Speed": 0.1, "CombinedDPS": 100.0, "TotalDPS": 100.0})
+    b2._main["gems"].append({"name": "Cast While Channelling", "support": False, "enabled": True})
+    monkeypatch.setattr(b2.objective, "busy", lambda: 0.5)
+    assert "0.05 uses a second" in fr.main_uses_scale(b2)[0]["basis"]
+
+
+def test_a_triggered_main_at_full_busy_says_why_it_isnt_read(pool, monkeypatch):
+    b = _Build(100.0, {"Speed": 0.1, "CombinedDPS": 100.0, "TotalDPS": 100.0})
+    b.stats = {"CombinedDPS": 100.0}
+    monkeypatch.setattr(b.objective, "busy", lambda: 1.0)
+    note = fr.main_uses_scale(b)[0]
+    assert note["value"] == "not read" and "100% busy" in note["basis"]
