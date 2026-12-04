@@ -20282,6 +20282,22 @@ def repeat_every(t: float, times: float, window: float) -> float:
     return times * t if times * t <= window else window + (1 - window / (times * t)) * t
 
 
+def repeat_decayed(fill: float, loss: float, times: float, window: float) -> float:
+    """repeat_every with the boss's Poise decay (bosses.poise_decay, MECHD13): `fill` bars a second at the plain
+    threshold, `loss` of the bar lost a second; the bar fills at fill / times - loss inside the window, fill - loss after.
+    math.inf when it never fills. With no loss, exactly repeat_every(1 / fill, ...)."""
+    if loss <= 0:
+        return repeat_every(1 / fill, times, window)
+    plain = fill - loss
+    if plain <= 0:
+        return math.inf
+    high = fill / times - loss
+    if high > 0 and 1 / high <= window:
+        return 1 / high
+    done = window * high if high > 0 else 0.0
+    return window + (1 - done) / plain
+
+
 # Brink I / II (MECH97; PLANS6's re-check, plans/kw-stun.md, an OVERCOUNT): game files 26650308, stat
 # cannot_cause_stun_but_allow_stun_buildup on SupportBrinkPlayer / SupportBrinkPlayerTwo, gem_stat_descriptions "[Stun]
 # buildup caused by Supported Skills cannot reach 100%" (the gems: "Supported Skills build up (Heavy) Stun more quickly,
@@ -20376,7 +20392,12 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
     # next fill starts after the stun: each cycle = the stun + the refill at x6 for what's left of the 16.5 s after it)
     d, _ = bosses.heavy_stun_seconds(stats)  # (MECHD11: x the build's Stun Duration lines, the manager's ruling (a))
     times, window = HEAVY_STUN_REPEAT
-    refill = repeat_every(t, times, max(window - d, 0.0))
+    # (MECHD13: the boss's Poise decay across gaps of 8 s+ between the main skill's hits, bosses.poise_decay)
+    loss, decay_how = bosses.poise_decay(hits if per_hit > 0 else 0.0, thorns > 0 or blood > 0 or others > 0,
+                                         fill)
+    refill = repeat_decayed(fill, loss, times, max(window - d, 0.0))
+    if refill == math.inf:
+        return 0.0, (f"the bar fills {fill:.2%} a second and decays faster{decay_how}: no Heavy Stuns")
     crushing, crush_how = crushing_blows(stats)  # (MECH85: a Crushing Blow Heavy Stuns the boss once Primed)
     if brink:  # (MECH97: a Crushing Blow from a Brink skill's own hit is a Heavy Stun it can't cause)
         crushing = 0
@@ -20413,7 +20434,7 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
              + (f" + the build's other skills {others:.2%} of the bar a second "
                 f"({(stats.get('_buildup_others') or {}).get('how', '')})" if others > 0 else "") + ": "
              f"full in {t:.1f} s; the bar doesn't fill during the {d:g} s stun (RESEARCH26, MEDIUM), then +500% threshold "
-             f"for the rest of the 16.5 s after it"
+             f"for the rest of the 16.5 s after it" + decay_how
              + ("; Brink: the main skill can't finish the bar itself, the other sources do (the wait for their next "
                 "hit not counted, LOW)" if brink else "")
              + (f"; {crush_how}: Heavy Stunned once Primed at {PRIMED_UNIQUE:.0%} of the bar, by the hit that Primes it "
@@ -20728,7 +20749,10 @@ def immobilise_period(stats: dict, ailment: str) -> float:
         return 0.0
     d = immobilise_duration(stats, ailment)
     times, window = AILMENT_REPEAT[ailment]
-    refill = repeat_every(1 / fill, times, max(window - d, 0.0))
+    loss = immobilise_decay(stats, ailment)[0]  # (MECHD13: the boss's Poise decay, bosses.poise_decay)
+    refill = repeat_decayed(fill, loss, times, max(window - d, 0.0))
+    if refill == math.inf:
+        return 0.0
     if ailment == "Freeze" and (primed := stats.get("_primed_freeze")):
         refill = primed_refill(refill, number(primed[0]))
     if ailment == "Pin" and pins_primed(stats):  # (MECH85: Constricting Command Pins the boss once Primed)
@@ -20736,6 +20760,15 @@ def immobilise_period(stats: dict, ailment: str) -> float:
     if ailment == "Electrocute" and electrocute_primed(stats):  # (MECH100: Neural Overload / Voltaic Mark)
         refill = primed_hit_refill(refill, hits_per_second(stats))
     return d + refill
+
+
+def immobilise_decay(stats: dict, ailment: str) -> tuple[float, str]:
+    """(MECHD13) bosses.poise_decay for the Freeze / Electrocute / Pin bar: its events the main skill's hits when they
+    build it (at its share of the fight), fed by Thorns / the other groups when they fill it."""
+    stats = at_main_share(stats)
+    main = hits_per_second(stats) if number(stats.get(f"{ailment}BuildupAvg")) > 0 else 0.0
+    fill = main * number(stats.get(f"{ailment}BuildupAvg")) / 100 * ailment_scale(stats, ailment)
+    return bosses.poise_decay(main, thorns_fill(stats, ailment) > 0 or others_fill(stats, ailment) > 0, fill)
 
 
 def immobilise_duration(stats: dict, ailment: str) -> float:
@@ -20803,8 +20836,9 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # so the refill starts after the immunity, with what's left of the x6 window
         last = min(d, 1 / hits)
         times = AILMENT_REPEAT[ailment][0]
-        period = last + CONSUME_IMMUNE + repeat_every(1 / fill, times, max(window - last - CONSUME_IMMUNE, 0.0))
-        kept = last + max(CONSUME_IMMUNE, repeat_every(1 / fill, times, max(window - last, 0.0)))
+        loss = immobilise_decay(stats, ailment)[0]  # (MECHD13: Poise decay)
+        period = last + CONSUME_IMMUNE + repeat_decayed(fill, loss, times, max(window - last - CONSUME_IMMUNE, 0.0))
+        kept = last + max(CONSUME_IMMUNE, repeat_decayed(fill, loss, times, max(window - last, 0.0)))
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits:.2f} hits/s, {bosses.of(stats).name}'s threshold); "
                        f"consumed by {stats['_consumes'][ailment]} on the next hit ({last:.2f} s), then immune "
@@ -20820,7 +20854,8 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         last = (1 - math.exp(-rate * d)) / rate
         times = AILMENT_REPEAT[ailment][0]
         kept = last + max(CONSUME_IMMUNE, period - d)
-        period = last + CONSUME_IMMUNE + repeat_every(1 / fill, times, max(window - last - CONSUME_IMMUNE, 0.0))
+        loss = immobilise_decay(stats, ailment)[0]  # (MECHD13: Poise decay)
+        period = last + CONSUME_IMMUNE + repeat_decayed(fill, loss, times, max(window - last - CONSUME_IMMUNE, 0.0))
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits_per_second(stats):.2f} hits/s, "
                        f"{bosses.of(stats).name}'s threshold); consumed by {side[1]} ({side[2]}): each lasts "
@@ -20828,8 +20863,12 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
                        f"and the bar refills after it: one every {period:.2f} s: {share:.0%} (buildup during the immunity "
                        f"taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every {kept:.2f} s, "
                        f"{min(1.0, last / kept):.0%})")
+    if period <= 0:  # (MECHD13: the bar decays faster than it fills)
+        return 0.0, (f"{fill * 100:.1f}% of the bar per s, {bosses.of(stats).name}'s threshold"
+                     f"{immobilise_decay(stats, ailment)[1]}: the bar never fills, no {ailment}")
     share = min(1.0, d / period)
     longer = f" ({pin_duration_scale(stats)[1]})" if ailment == "Pin" and pin_duration_scale(stats)[1] else ""
+    longer += immobilise_decay(stats, ailment)[1]  # (MECHD13: Poise decay, '' with hits within 8 s)
     if ailment == "Freeze" and (primed := stats.get("_primed_freeze")):
         longer += (f" (your Primed-Freeze skills Freeze the boss once Primed at {PRIMED_FREEZE_UNIQUE:.0%} buildup: "
                    f"{primed[1]}; "

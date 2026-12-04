@@ -53,3 +53,35 @@ def test_the_probe_switch_makes_the_row_the_headline(monkeypatch):
     monkeypatch.setenv(bosses.POISE_X6_ENV, "1")
     share, how = models.immobilised_share(s, "Freeze")
     assert share == pytest.approx(alt) and "a probe arm" in how
+
+
+# Poise decay (MECHD13; R88-10 item 3; bosses.poise_decay): 5% of the bar a second after 8 s without new buildup.
+def test_decay_needs_a_gap_past_8_s_not_a_slow_fill():
+    assert bosses.poise_decay(2.0) == (0.0, "")
+    assert bosses.poise_decay(1 / 8) == (0.0, "")
+    loss, how = bosses.poise_decay(0.1)  # a hit every 10 s: 2 s of decay a gap, 10% of the bar in 10 s
+    assert loss == pytest.approx(0.01) and "10% of the bar a gap" in how
+    assert bosses.poise_decay(0.1, fed=True)[0] == 0.0  # (another source fills it: taken as fed, labelled)
+    assert bosses.poise_decay(0.1, fill=0.1)[0] == 0.0  # (one hit fills the whole bar)
+
+
+def test_repeat_decayed_is_repeat_every_without_loss_and_never_fills_past_it():
+    assert models.repeat_decayed(0.5, 0.0, 6, 10) == pytest.approx(models.repeat_every(2, 6, 10))
+    assert models.repeat_decayed(0.5, 0.01, 6, 10) > models.repeat_every(2, 6, 10)
+    assert models.repeat_decayed(0.01, 0.02, 6, 10) == float("inf")
+
+
+def test_a_slow_hitting_main_freezes_and_stuns_less_and_a_fast_one_not_at_all(monkeypatch):
+    monkeypatch.delenv(bosses.POISE_X6_ENV, raising=False)
+    fast = {"Speed": 2, "HitChance": 100, "FreezeBuildupAvg": 30, "HeavyStunBuildupAvg": 30, "_boss": "Arbiter of Ash"}
+    assert "decays" not in models.immobilised_share(fast, "Freeze")[1]
+    slow = {**fast, "Speed": 0.1}  # one hit every 10 s, 22.8% of the bar a hit: 2.28% a second, less 1% decay
+    share, how = models.immobilised_share(slow, "Freeze")
+    d, fill, loss = 4.0, 0.1 * 0.30 * 938 / 1235, 0.01
+    assert share == pytest.approx(d / (d + models.repeat_decayed(fill, loss, 6, 14 - d)))
+    assert "the bar decays 5% a second" in how
+    assert models.heavy_stunned_share(slow)[0] < models.heavy_stunned_share(
+        {**slow, "_buildup_others": {"HeavyStun": 1e-9}, "_thorns_fill": {"HeavyStun": 1e-9}})[0] + 1e-6
+    never = {**fast, "Speed": 0.05}  # a hit every 20 s, 22.8% a hit, 60% decay a gap: never fills
+    assert models.immobilised_share(never, "Freeze")[0] == 0.0 and models.buildup_rate(never, "Freeze") == 0.0
+    assert models.heavy_stun_rate(never)[0] == 0.0

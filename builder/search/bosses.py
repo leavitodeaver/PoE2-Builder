@@ -1032,6 +1032,45 @@ def poise_x6_only(stats: dict | None = None) -> bool:
     return bool((stats or {}).get(POISE_X6_ONLY)) or os.environ.get(POISE_X6_ENV) == "1"
 
 
+# Poise decay (MECHD13; RESEARCH88 R88-10 item 3; the manager's brief 4 Dec). Monster.ot (the base every monster file
+# extends, build 26650308): poise_decay_delay_ms 8000, poise_decay_%_per_second 5 (Character.ot, the player's: 2000 / 50).
+# So a boss's bar that has had NO new buildup for 8 s loses 5% a second until the next buildup. That it is the same bar
+# Freeze / Electrocute / Pin fill (one shared Poise bar, R88-10 item 1) is MEDIUM; that the 5% is of the full bar (not of
+# what is built: a smaller loss) is MEDIUM-LOW. The bar decays only across a gap of more than 8 s between buildup events,
+# so the build decides it by how often its sources land, never by how long the bar takes to fill: with the bar's events
+# at e a second (spread evenly, MEDIUM: the main skill at its share of the fight, at_main_share), each gap g = 1 / e
+# loses 5% x (g - 8) of the bar, on average L = 5% x max(0, 1 - 8 e) a second (a gap's loss taken in full, even past
+# what is built: the larger loss, LOW). Events read: the main skill's hits when they build the bar. NOT read (a GAP,
+# labelled): the other groups' and Thorns' hits and the Mark's Blood Loss publish bars a second, not events a second;
+# while any of them fills the bar it is taken as fed (no decay: the upper reading). Carriers of a different decay
+# (checked: Stats with poise_decay in 26650308 and their Mods / skill uses): Monster.ot and Character.ot only; no item,
+# passive or support changes a monster's (MEDIUM: the .ot export's 200 files and Mods; poe2db not checked).
+POISE_DECAY_DELAY = 8.0  # Monster.ot poise_decay_delay_ms 8000
+POISE_DECAY_PER_S = 0.05  # Monster.ot poise_decay_%_per_second 5
+
+
+def poise_decay(events: float, fed: bool = False, fill: float = 0.0) -> tuple[float, str]:
+    """(the share of the bar lost a second on average, how) for a bar whose buildup lands `events` times a second;
+    `fed`: another source with no event rate also fills it (taken as fed: no decay). 0 when events come within 8 s, or
+    when one event fills the whole bar at the plain threshold (`fill`, bars a second: fill / events >= 1; the +500%
+    window after each one is then still read without decay, an upper reading)."""
+    if events <= 0 or 1 / events <= POISE_DECAY_DELAY:
+        return 0.0, ""
+    gap = 1 / events
+    if fill / events >= 1:
+        return 0.0, (f"; one hit every {gap:.1f} s fills the bar by itself: the boss's {POISE_DECAY_DELAY:g} s Poise "
+                     "decay takes nothing from it")
+    if fed:
+        return 0.0, (f"; the main skill's hits come every {gap:.1f} s, past the boss's {POISE_DECAY_DELAY:g} s Poise decay "
+                     "delay, but the build's other sources also fill the bar (their hits a second not read: taken as "
+                     "feeding it, no decay, an upper reading; Monster.ot, R88-10)")
+    loss = POISE_DECAY_PER_S * (gap - POISE_DECAY_DELAY) / gap
+    return loss, (f"; the bar decays {POISE_DECAY_PER_S:.0%} a second after {POISE_DECAY_DELAY:g} s without buildup "
+                  f"(Monster.ot; the same bar MEDIUM, % of the full bar MEDIUM-LOW): a hit every {gap:.1f} s loses "
+                  f"{POISE_DECAY_PER_S * (gap - POISE_DECAY_DELAY):.0%} of the bar a gap, {loss:.2%} a second "
+                  "(without the decay: none)")
+
+
 def poise_row(stats: dict | None, share_of) -> str:
     """'; <the row>: N%' for an uptime: `share_of(stats)` (the share alone) under the 'Poise x6 only' reading, beside the
     headline the caller already wrote; '' when the readings can't differ (a boss whose column is 100) or the row is
