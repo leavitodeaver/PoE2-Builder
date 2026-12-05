@@ -34,3 +34,20 @@ def test_trail_of_caltrops_reads_the_quality_limit(engine):  # noqa: F811
     dps, _, notes = assumptions.trail_of_caltrops(build, build.call("stats", fields=["FullDPS"]))
     print("TRAIL", dps, notes)
     assert dps >= 0
+
+
+def test_mortar_cannon_grenades_are_marked_by_totem(engine):  # noqa: F811
+    """(COVP3 batch 2) `to: totem` needs the bridge's byTotem on the grenades in Mortar Cannon's group."""
+    import pytest
+
+    try:
+        search = _search(engine, "Mortar Cannon")
+    except Exception as e:  # (no skeleton for it as a main skill: say so)
+        pytest.skip(f"no Mortar Cannon skeleton: {e}")
+    rows = search.build.call("activeSkills")["skills"]
+    cannon = [r for r in rows if r["name"] == "Mortar Cannon"]
+    print("MORTAR", [(r["name"], r.get("group"), r.get("byTotem"), r.get("triggered")) for r in rows])
+    if not cannon:
+        pytest.skip("no Mortar Cannon in the skeleton")
+    mates = [r for r in rows if r.get("group") == cannon[0].get("group") and r["name"] != "Mortar Cannon"]
+    assert not mates or any(r.get("byTotem") for r in mates)
