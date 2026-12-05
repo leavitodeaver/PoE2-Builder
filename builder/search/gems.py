@@ -78,6 +78,62 @@ CURSE_DAMAGE = re.compile(r"^Supports Curse.*\b(trigger|spawns?|damag\w*|erupt\w
 # (Search.note_curse_reach). The models' cap still decides every score.
 CURSE_REACH = os.environ.get("POE2_SEARCH_CURSE_REACH", "0") == "1"
 
+# (SEARCH63; the manager 5 Dec 15:09, item 3 of SEARCH62's 2b75d seed spread) a PAIR of supports that pay only together:
+# one whose text reads an enemy state ("more powerful Poisons against Bleeding Enemies", "more Damage against enemies with
+# Broken Armour") and one that SETS it ("causing it to inflict Bleeding"). The one-move sweep sees each alone, where the
+# reader reads nothing (no state) and the setter adds only its own lines, so from a group holding neither it may take
+# neither (2b75d seed 1's lines: no Bleed III + Poison III; seed 2's best line 119,036 held both, UNVERIFIED as the cause
+# until the skills swap POE2T11287 reads). With PAIR_SEED, when a full sweep's single moves keep nothing, up to PAIR_TRIALS
+# such pairs go in together (free sockets first, then the weakest slots) and stay only on a real gain. OFF by default.
+PAIR_SEED = os.environ.get("POE2_SEARCH_PAIR_SEED", "0") == "1"
+PAIR_TRIALS = 3
+# state: (a reader's words, a setter's words). Read from the gems' own descriptions (the game's text); a support whose
+# state shows only in its stats isn't paired (a gap, said in the commit).
+PAIR_STATES: dict[str, tuple[re.Pattern, re.Pattern]] = {
+    state: (re.compile(reader, re.I), re.compile(setter, re.I)) for state, reader, setter in (
+        ("Bleeding", r"\bBleeding (?:enem|target)", r"\binflicts? Bleeding|chance to (?:inflict |cause )?Bleed"),
+        ("Poisoned", r"\bPoisoned (?:enem|target)", r"\binflicts? Poison|chance to Poison"),
+        ("Ignited", r"\bIgnited (?:enem|target)|\bboth Ignited\b",
+         r"more likely to Ignite|chance to Ignite|\binflicts? Ignite|causing (?:it|them) (?:and [^.]*)?to Ignite|\bIgnite\b[^.]*\benemies near"),
+        ("Shocked", r"\bShocked (?:enem|target)", r"more likely to Shock|chance to Shock|\binflicts? Shock|create Shocked Ground"),
+        ("Chilled", r"\bChilled (?:enem|target)", r"\binflicts? Chill|chance to Chill|Chilled Ground|leaving them Chilled"),
+        ("Frozen", r"\bFrozen (?:enem|target)", r"more effective at Freezing|Contribute to Freeze|Freeze build ?up"),
+        ("Blinded", r"\bBlinded (?:enem|target)", r"\bBlind on Hit|\bBlinding enemies|be Blinded"),
+        ("Pinned", r"\bPinned (?:enem|target)", r"\bto Pin enemies"),
+        ("Broken Armour", r"(?:with|against) (?:enemies with )?(?:Fully )?Broken Armour|Fully Armour Broken",
+         r"\bBreaks? (?:the )?Armour|Break their Armour|Breaking Armour"),
+    )}
+# a setter's own text that rules it out ("preventing them from Breaking Armour themselves", "unable to Ignite enemies
+# themselves", "cannot inflict Shock"): its matches inside such a clause don't count
+PAIR_NOT_SETTER = re.compile(r"(?:prevent\w*|cannot|unable)[^.]*", re.I)
+
+
+def pair_states(text: str) -> tuple[set[str], set[str]]:
+    """(the states a support's description READS, the states it SETS) by PAIR_STATES; a setter phrase inside a
+    'preventing ... / cannot ...' clause doesn't count."""
+    reads = {state for state, (reader, _) in PAIR_STATES.items() if reader.search(text)}
+    blocked = " ".join(m.group(0) for m in PAIR_NOT_SETTER.finditer(text))
+    sets = {state for state, (_, setter) in PAIR_STATES.items() if len(setter.findall(text)) > len(setter.findall(blocked))}
+    return reads, sets
+
+
+def state_pairs(texts: dict[str, str], present: set[str], scores: dict[str, float] | None = None) -> list[tuple[str, str, str]]:
+    """(reader, setter, state) for every support in `texts` (name -> description) that reads a state paired with one that
+    sets it, neither in `present` (a pair with one half already in is a single move the sweep already scores) and not
+    the same gem; best first by the two gems' what-if scores (`scores`; else by name)."""
+    states = {name: pair_states(text or "") for name, text in texts.items()}
+    found = []
+    for reader, (reads, _) in states.items():
+        if reader in present:
+            continue
+        for setter, (_, sets) in states.items():
+            if setter == reader or setter in present:
+                continue
+            for state in sorted(reads & sets):
+                found.append((reader, setter, state))
+    scores = scores or {}
+    return sorted(found, key=lambda p: (-(scores.get(p[0], 0.0) + scores.get(p[1], 0.0)), p))
+
 
 def curse_cap(levels: list[dict], level: int | None) -> float:
     """(SEARCH62) The curse level cap at gem `level` from gemRequirements' rows (curseCap; 0 = none or no cap stat)."""
@@ -938,6 +994,60 @@ class Gems:
                 self.take_back(index, names, group, before, snap)
         if tries:
             self._set_shortlist(meta, granted, None)
+        if PAIR_SEED and not meta and (full_sweep or shortlist is None):
+            best: dict[str, float] = {}
+            for score, (_, name) in options:
+                best[name] = max(best.get(name, -math.inf), score)
+            return self.pair_round(index, names, group, [i + first + 1 for i, n in enumerate(supports) if n not in required],
+                                   SUPPORT_SLOTS - used, candidates, best)
+        return False
+
+    def pair_round(self, index: int, names: list[str], group: dict | None, replaceable: list[int], free: int,
+                   candidates: list[str], scores: dict[str, float]) -> bool:
+        """(PAIR_SEED) After a full sweep kept no single move: up to PAIR_TRIALS reader + setter pairs (state_pairs, from
+        the gems' descriptions) put in together, into free sockets first and then the weakest replaceable slots; a pair
+        stays only if the build (at rest with SUPPORT_REST) scores more than before. True if one stayed."""
+        build = self.build
+        texts = {c: (self.ctx.gems.get(c) or {}).get("description") or "" for c in candidates}
+        pairs = state_pairs(texts, set(names), scores)
+        tally = self.__dict__.setdefault("pair_tally", {"rounds": 0, "trials": 0, "kept": 0, "last": None})
+        tally["rounds"] += 1
+        if not pairs:
+            return False
+        appended = max(0, min(free, 2))
+        if len(replaceable) < 2 - appended:
+            return False
+        out: list[int] = []
+        slots = list(replaceable)
+        for _ in range(2 - appended):  # the weakest slots, read once for every pair
+            slot = self.weakest_slot(index, slots)
+            out.append(slot)
+            slots.remove(slot)
+        left = self.budget_left() + sum(self.gem_cost(names[s - 1]) for s in out)
+        kept_others = [n for i, n in enumerate(names) if i + 1 not in out]
+        before, snap, base = build.score, None, None
+        for reader, setter, state in pairs[:PAIR_TRIALS]:
+            taken = set().union(*(self.families(n) for n in kept_others)) if kept_others else set()
+            if (self.families(reader) | self.families(setter)) & taken or self.families(reader) & self.families(setter):
+                continue
+            if self.gem_cost(reader) + self.gem_cost(setter) > left + EPSILON:
+                continue
+            new = list(names)
+            for slot, gem in zip(out, (reader, setter)):
+                new[slot - 1] = gem
+            new += [reader, setter][len(out):]
+            tally["trials"] += 1
+            if base is None:
+                base = self.trial_score("support base") if self.resting() else before
+            snap = snap or build.snapshot()
+            self.commit(index, new, group)
+            if self.resting():
+                self.trial_score("support pair")
+            tally["last"] = {"pair": [reader, setter], "state": state, "base": round(base, 4), "score": round(build.score, 4)}
+            if build.score > base + EPSILON:
+                tally["kept"] += 1
+                return True
+            self.take_back(index, names, group, before, snap)
         return False
 
     def _no_repeat_memory(self, index: int, key: tuple, score: float) -> dict:
