@@ -139,3 +139,25 @@
   sources: ["builder/search/models.py (COMMAND_RECENT_REGEN, command_recent_share, command_recent_regen_model)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua:8891"]
   status: proposed
+
+- id: model-covu2-es-clock-starts
+  title: 'Jiquani''s Thesis (gloves) "Energy Shield Recharge starts after spending a total of" / "2000 Mana, no more than once every 2 seconds" and Quipolatl''s Thesis (gloves) "Your Energy Shield Recharge starts when your Minions are Reformed": read by flasks.start_wait in objective.recharge_share'
+  kind: pob_gap
+  model: recovery
+  match: '^\s*(?:Energy Shield Recharge starts after spending a total of|(\d+(?:\.\d+)?) Mana, no more than once every (\d+(?:\.\d+)?) seconds|Your Energy Shield Recharge starts when your Minions are Reformed)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    COVU2: energy_shield_recharge_starts_after_spending_2000_mana_every_2_seconds (PoB's ModRunes 1302-1303 splits it over
+    two lines; neither parses) and energy_shield_recharge_start_when_minions_reform, each on its one Soul Core row
+    (checked: the Stats ids holding energy_shield_recharge with start / begin, game 26650308, MECHC23's list, and their
+    users). Recharge starts on their own clock (not held for a reset as MECHC23's flask / charm starts): after each reset
+    the wait is min(delay, the next start). Jiquani's: evenly spaced, every max(2000 / the main skill's Mana spent a second
+    (PoB's ManaPerSecondCost; other skills' costs not added: the lower reading), 2 s); Quipolatl's: at the build's Reviving
+    minions' death rate (models.minion_deaths; each death reforms once), random in time (MEDIUM). Published as
+    flasks.ES_PERIODIC_START_FIELD / ES_RANDOM_START_FIELD in build.recovery_sources (Assumptions.es_clock_starts);
+    objective.recharge_share's waits use flasks.start_wait. No Mana spent / no minion deaths: 0, said in the notes.
+  sources: ["builder/search/flasks.py (ES_START_SPEND, ES_START_REFORM, es_spend_start_period, start_wait)",
+            "builder/search/objective.py (recharge_share, es_recharge)", "builder/search/assumptions.py (es_clock_starts)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua:1300-1325"]
+  status: proposed

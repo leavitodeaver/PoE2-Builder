@@ -96,3 +96,35 @@ def test_command_recently_regeneration_follows_the_builds_own_commands():
     mods, notes = models.command_recent_regen_model([line], [])
     assert mods == [] and "no Command" in notes[0]["basis"]
     assert models.command_recent_regen_model(["+10 to Strength"], [reaver]) == ([], [])
+
+
+def _wait_numeric(L, T, survive, n=20000):
+    """E[e^(-L W)], W = min(T, X) with P(X > w) = survive(w): 1 - L * int_0^T e^(-L w) P(W > w) dw."""
+    import math
+    h = T / n
+    return 1 - L * sum(math.exp(-L * (i + 0.5) * h) * survive((i + 0.5) * h) for i in range(n)) * h
+
+
+def test_clock_starts_cut_the_recharge_wait():
+    import math
+    from builder.search import flasks, objective
+    L, T = 0.6, 4.0
+    for P in (1.5, 4.0, 9.0):  # evenly spaced starts, phase uniform: P(X > w) = 1 - w / P
+        assert flasks.start_wait(L, T, period=P) == pytest.approx(_wait_numeric(L, T, lambda w: max(0.0, 1 - w / P)),
+                                                                  abs=1e-6)
+    r = 0.3  # random starts
+    assert flasks.start_wait(L, T, rate=r) == pytest.approx(_wait_numeric(L, T, lambda w: math.exp(-r * w)), abs=1e-6)
+    assert flasks.start_wait(L, T) == pytest.approx(math.exp(-L * T))
+    held = flasks.start_wait(L, T, held=0.3, rate=r)
+    assert held == pytest.approx(0.5 + 0.5 * flasks.start_wait(L, T, rate=r))  # (a held start on half the gaps)
+    # Jiquani's: 2000 Mana at 500 Mana/s -> every 4 s; at 2000 / s the 2 s floor; none spent: 0
+    lines = ["Energy Shield Recharge starts after spending a total of", " 2000 Mana, no more than once every 2 seconds"]
+    assert flasks.es_spend_start_period(lines, 500.0)[0] == pytest.approx(4.0)
+    assert flasks.es_spend_start_period(lines, 2000.0)[0] == pytest.approx(2.0)
+    assert flasks.es_spend_start_period(lines, 0.0)[0] == 0.0 and flasks.es_spend_start_period([], 500.0)[0] == 0.0
+    stats = {"EnergyShieldRecharge": 100.0, "EnergyShieldRechargeDelay": T}
+    plain = objective.es_recharge(stats, L)[1]
+    assert objective.es_recharge({**stats, flasks.ES_PERIODIC_START_FIELD: 4.0}, L)[1] > plain
+    assert objective.es_recharge({**stats, flasks.ES_RANDOM_START_FIELD: r}, L)[1] > plain
+    for line in (*lines, "Your Energy Shield Recharge starts when your Minions are Reformed"):
+        assert model_entry(line) is not None, line

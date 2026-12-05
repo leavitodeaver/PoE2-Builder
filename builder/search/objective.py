@@ -496,7 +496,7 @@ def life_cost_events(stats: dict) -> float:
 
 
 def recharge_share(stats: dict, hits: float, delay: float, steady: float = 0.0, events: float = 0.0,
-                   starts: float = 0.0) -> float:
+                   starts: float = 0.0, period: float = 0.0, random_rate: float = 0.0) -> float:
     """The share of the fight a recharge with this `delay` runs: the boss's landed hits (`hits` per second, a Poisson
     stream; a share p of them leave damage over time on you for D seconds, boss_hits.es_dot) and the build's own damage
     events (own_events, r per second, another Poisson stream) each reset it. With L = hits + r, after each event it runs
@@ -506,7 +506,8 @@ def recharge_share(stats: dict, hits: float, delay: float, steady: float = 0.0, 
     own loss on the pool (own_loss). `events`: more of the build's own resets per second, counted with r (Life costs,
     life_cost_events; inf: steady). `starts`: uses a second that start the recharge at once after a reset (Energy Shield
     only: flasks.ES_STARTS_FIELD, MECHC23's Bitterbloom / Nascent Hope), so each e^(-L x) wait term is
-    flasks.recharge_start_wait(L, x, starts) (plain e^(-L x) with none)."""
+    flasks.recharge_start_wait(L, x, starts) (plain e^(-L x) with none). (COVU2) `period` / `random_rate`: Energy Shield
+    Recharge starts on their own clock (Jiquani's evenly spaced, Quipolatl's random), each wait then flasks.start_wait."""
     if steady > 0 or events == float("inf"):
         return 0.0
     rate = own_events(stats) + max(events, 0.0)
@@ -516,6 +517,8 @@ def recharge_share(stats: dict, hits: float, delay: float, steady: float = 0.0, 
     dots = boss_hits.es_dot(stats, land=hits) if hits > 0 else []
     plain = max(1.0 - sum(p for p, _, _ in dots), 0.0)
     def wait(x: float) -> float:
+        if period > 0 or random_rate > 0:  # (COVU2: starts on their own clock, flasks.start_wait)
+            return flasks.start_wait(total, x, starts, period, random_rate)
         return flasks.recharge_start_wait(total, x, starts) if starts > 0 else math.exp(-total * x)
 
     boss = plain * wait(delay) + sum(p * wait(delay + d) for p, d, _ in dots)
@@ -535,7 +538,9 @@ def es_recharge(stats: dict, hits: float) -> tuple[float, float]:
         return 0.0, 0.0
     delay = max(number(stats.get("EnergyShieldRechargeDelay")) or 4.0, 0.0)
     starts = number(stats.get(flasks.ES_STARTS_FIELD))
-    share = recharge_share(stats, hits, delay, own_loss(stats)["EnergyShield"], starts=starts)
+    share = recharge_share(stats, hits, delay, own_loss(stats)["EnergyShield"], starts=starts,
+                           period=number(stats.get(flasks.ES_PERIODIC_START_FIELD)),
+                           random_rate=number(stats.get(flasks.ES_RANDOM_START_FIELD)))  # (COVU2: Jiquani's / Quipolatl's)
     if (window := number(stats.get(flasks.ES_UNBROKEN_FIELD))) > 0:  # (COVU2: Prayers for Rain, flasks.ES_UNBROKEN)
         share = flasks.recharge_unbroken_share(share, hits + own_events(stats), window)
     return recharge * share, share

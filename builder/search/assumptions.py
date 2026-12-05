@@ -13743,10 +13743,39 @@ class Assumptions:
             recovery.rift_income(income, seen, rift[0], rift[1])
         if recovery.overflow_kinds(texts):  # (MECHC49: the Overflow carriers' rows, plans/kw-overflow.md)
             guard_rows += self.overflow_rows(texts, income)
+        clock_every, clock_rate = self.es_clock_starts(skills, main, texts, income)  # (COVU2: Jiquani's / Quipolatl's)
         build.recovery_sources = {**income.rates, flasks.ES_STARTS_FIELD: starts,
-                                  flasks.ES_UNBROKEN_FIELD: flasks.es_unbroken_window(texts)}  # (COVU2: Prayers for Rain)
+                                  flasks.ES_UNBROKEN_FIELD: flasks.es_unbroken_window(texts),  # (COVU2: Prayers for Rain)
+                                  flasks.ES_PERIODIC_START_FIELD: clock_every, flasks.ES_RANDOM_START_FIELD: clock_rate}
         build.recovery_main_hits = dict(income.main_hit)  # (MECHC74: recovery.MAIN_HIT_TAGS, for MECH-B's cost cap)
         return recovery.note(income) + leech + guard_rows
+
+    def es_clock_starts(self, skills: list[dict], main: str | None, texts: list[str], income) -> tuple[float, float]:
+        """(COVU2; flasks.ES_START_SPEND's note) (seconds between Jiquani's Mana-spending recharge starts, Quipolatl's
+        reform starts a second), each 0 without its line; the reading goes in the recovery notes."""
+        from builder.search import flasks
+
+        build = self.build
+        lines = [(t or "").strip() for t in texts]
+        every = rate = 0.0
+        if any(flasks.ES_START_SPEND.match(t) for t in lines):
+            spent = number(build.call("stats", fields=["ManaPerSecondCost"]).get("ManaPerSecondCost"))
+            every, how = flasks.es_spend_start_period(lines, spent)
+            income.parts.append(how + " (each cuts the wait after a reset: flasks.start_wait, MEDIUM)")
+        if any(flasks.ES_START_REFORM.match(t) for t in lines):
+            present = {s["name"]: s for s in skills if not s.get("disabled")}
+            found = [models.Skill.of(s) for s in present.values()]
+            group = build.main_group()
+            reform_main = next((s for s in found if group and s.group == group["index"] and s.name == main), None)
+            rate, how = models.minion_deaths(found, reform_main, {
+                **build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
+                "_minion_regens": getattr(build, "minion_regens", {}),
+                models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
+                models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)})
+            rate = max(number(rate), 0.0)
+            income.parts.append(f"Energy Shield Recharge starts when your Minions are Reformed: {rate:.3f}/s (each death "
+                                f"reforms once: {how}; random in time, MEDIUM)")
+        return every, rate
 
     def overflow_rows(self, texts: list[str], income) -> list[dict]:
         """(MECHC49) recovery.overflow_row for each Overflow carrier the build has (recovery.OVERFLOW_LINES), each source

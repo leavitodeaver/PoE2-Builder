@@ -1894,6 +1894,59 @@ def es_unbroken_window(texts: list[str]) -> float:
     return RECENTLY_SECONDS if any(ES_UNBROKEN.match((t or "").strip()) for t in texts) else 0.0
 
 
+# Energy Shield Recharge starts that come on their own clock, not held for a reset (COVU2, 5 Dec 2026; the ranking's
+# open rows 6.0 x 3): Jiquani's Thesis in gloves, "Energy Shield Recharge starts after spending a total of" / "2000
+# Mana, no more than once every 2 seconds" (PoB splits the one stat energy_shield_recharge_starts_after_spending_2000_
+# mana_every_2_seconds over two lines and parses neither) and Quipolatl's Thesis in gloves, "Your Energy Shield Recharge
+# starts when your Minions are Reformed" (energy_shield_recharge_start_when_minions_reform; KeywordPopups Reform: a
+# Persistent minion reforms at the end of its Minion Reforming timer after it dies). (checked: the Stats ids holding
+# energy_shield_recharge with start / begin above (MECHC23's list) and their Soul Core / Mods users: each stat on its one
+# Soul Core row.) Both are gloves Soul Cores, so a build has at most one. After each reset the recharge waits the delay
+# T or until the next start, whichever comes first: W = min(T, X). The spending starts are evenly spaced (period P =
+# max(2000 / Mana spent a second, 2 s), the main skill's Mana cost a second, PoB's ManaPerSecondCost: the lower reading,
+# other skills' costs not added), phase uniform: E[e^(-L W)] = (1 - e^(-L min(P, T))) / (L P) + max(0, 1 - T / P)
+# e^(-L T). The reforms come at the build's own Reviving minions' death rate (models.minion_deaths: each death reforms
+# once, the steady rate), taken as random in time (Poisson r): E = r / (r + L) (1 - e^(-(r + L) T)) + e^(-(r + L) T).
+# A held start (ES_STARTS_FIELD) still starts a share f of the gaps at once: f + (1 - f) E (start_wait).
+ES_START_SPEND = re.compile(r"^(\d+(?:\.\d+)?) Mana, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
+ES_START_SPEND_HEAD = re.compile(r"^Energy Shield Recharge starts after spending a total of$", re.I)
+ES_START_REFORM = re.compile(r"^Your Energy Shield Recharge starts when your Minions are Reformed$", re.I)
+ES_PERIODIC_START_FIELD = "EnergyShieldRechargeStartEvery"  # seconds between spending starts (0: none); objective
+ES_RANDOM_START_FIELD = "EnergyShieldRechargeStartRandom"  # reform starts a second (0: none); objective
+
+
+def es_spend_start_period(texts: list[str], mana_spent: float) -> tuple[float, str]:
+    """(COVU2) (seconds between Jiquani's spending starts, how): 0 without the line or with no Mana spent."""
+    lines = [(t or "").strip() for t in texts]
+    m = next((m for t in lines if (m := ES_START_SPEND.match(t))), None)
+    if m is None:
+        return 0.0, ""
+    if mana_spent <= 0:
+        return 0.0, "Energy Shield Recharge starts after spending Mana: the main skill spends none (0)"
+    total, floor = float(m.group(1)), float(m.group(2))
+    period = max(total / mana_spent, floor)
+    return period, (f"Energy Shield Recharge starts every {period:.2f} s ({total:g} Mana at {mana_spent:.1f} Mana/s spent "
+                    f"by the main skill, at most once every {floor:g} s)")
+
+
+def start_wait(total: float, delay: float, held: float = 0.0, period: float = 0.0, rate: float = 0.0) -> float:
+    """(COVU2) E[e^(-L W)] after a reset with L = `total` resets a second (the note above): `period` evenly spaced starts
+    every so many s, `rate` random ones a second, `held` held ones a second (recharge_start_wait's share)."""
+    if total <= 0:
+        return 1.0
+    plain = math.exp(-total * delay)
+    if period > 0:
+        cut = min(period, delay)
+        free = (1 - math.exp(-total * cut)) / (total * period) + max(0.0, 1 - delay / period) * plain
+    elif rate > 0:
+        both = rate + total
+        free = rate / both * (1 - math.exp(-both * delay)) + math.exp(-both * delay)
+    else:
+        free = plain
+    share = min(held / total, 1.0) if held > 0 else 0.0
+    return share + (1 - share) * free
+
+
 def recharge_unbroken_share(share: float, resets: float, window: float) -> float:
     """(COVU2) A recharge share `share` (objective.recharge_share) with resets at `resets` a second, when each begun
     recharge runs at least `window` s whatever lands (the note above)."""
