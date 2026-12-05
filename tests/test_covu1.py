@@ -83,3 +83,17 @@ def test_unholy_might_magnitude_adds_its_share_of_the_chaos_gain():
     assert mods == [] and notes[0]["value"] == 0
     assert models.unholy_might_magnitude_model(["You have Unholy Might"]) == ([], [])
     assert model_entry("(28-56)% increased Magnitude of Unholy Might buffs you grant").id == "model-covu1-unholy-might-magnitude"
+
+
+def test_batch5_unreachable_and_crafting_lines():
+    from builder.ledger import translate
+    for line, entry in {
+        "Melee Attacks fire an additional Projectile": "unreachable-covu1-handwraps-melee-projectiles",
+        "Melee Attacks fire 2 additional Projectiles": "unreachable-covu1-handwraps-melee-projectiles",
+        "Can roll Marksman modifiers": "no-effect-covu1-influence-rune-can-roll",
+        "Can roll Soul modifiers": "no-effect-covu1-influence-rune-can-roll",
+        "On Corruption, Item gains two Enchantments": "no-effect-covu1-essence-corrupt-two-enchantments",
+    }.items():
+        found, lines = translate(line)
+        assert found.id == entry and not lines, line
+    assert translate("Can roll Ring Modifiers")[0].id != "no-effect-covu1-influence-rune-can-roll"

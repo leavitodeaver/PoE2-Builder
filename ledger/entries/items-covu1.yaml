@@ -220,3 +220,50 @@
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua:659-662", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:4277",
             "https://poe2db.tw/us/The_Unborn_Lich (5 Dec 2026)"]
   status: proposed
+
+- id: unreachable-covu1-handwraps-melee-projectiles
+  title: '"Melee Attacks fire an additional Projectile / N additional Projectiles": only on the HandWraps mod set, which no item rolls'
+  kind: pob_gap
+  match: '^Melee Attacks fire (?:an additional Projectile|(?:\(\d+-\d+\)|\d+) additional Projectiles)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    No league character can carry it, so nothing is counted. Checked (game 26650308): the stat
+    melee_attacks_number_of_additional_projectiles is on three Mods only, HandWrapsMarksmanInfluenceProjectileDamage1-3,
+    and on no passive, Soul Core / rune or skill stat set (every Stats id holding melee + projectile, and their users);
+    all 598 HandWraps* Mods have spawn weight 0 (tag 'default' 0 or none) and no base is called Hand Wraps (AUDIT32
+    A32-10's set). The LIVE Marksman influence affixes are the MarksmanInfluence* rows (spawn tag 'marksman' 1, rolled
+    after Kolr's Hunt is socketed in gloves), whose stats differ (Projectile Damage / Speed, Surpassing additional
+    Projectile, Fork, Pierce, Mark lines, Projectile skill levels). Second source: poe2db Kolrs_Hunt (5 Dec 2026) lists
+    those 28 Marksman modifiers and none about Melee Attacks. Recheck at 1.0.
+  sources: ["data/game-26650308/tables Mods HandWrapsMarksmanInfluenceProjectileDamage1-3 / MarksmanInfluence*",
+            "https://poe2db.tw/us/Kolrs_Hunt (5 Dec 2026)", "RULE_AUDIT A32-10"]
+  status: proposed
+
+- id: no-effect-covu1-influence-rune-can-roll
+  title: 'The influence runes'' "Can roll <Berserking / Chronomancy / Decay / Destruction / Marksman / Soul> modifiers": a crafting rule with no stat of its own'
+  kind: pob_gap
+  match: '^Can roll (?:Berserking|Chronomancy|Decay|Destruction|Marksman|Soul) modifiers$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    The line adds an item tag (warping_rune_add_item_tag_N) that lets the influence affixes spawn (influence.py's note,
+    RESEARCH32 R-b, HIGH); it changes no number itself. Each affix rolled that way is its own line on the item, which PoB
+    reads like any affix (e.g. "(11-20)% increased Projectile Damage"), so an imported item is counted whole. Whether the
+    SEARCH offers these affixes is a search-strength switch (influence.py, POE2_SEARCH_INFLUENCE, OFF by default until
+    gated: SEARCH30), not this line.
+  sources: ["builder/search/influence.py (module note)", "https://poe2db.tw/us/Kolrs_Hunt (5 Dec 2026)"]
+  status: proposed
+
+- id: no-effect-covu1-essence-corrupt-two-enchantments
+  title: 'Essence modifier "On Corruption, Item gains two Enchantments": a crafting rule, no stat effect'
+  kind: pob_gap
+  match: '^On Corruption, Item gains two Enchantments$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Mods EssenceCorruptForTwoEnchantments1 (stat local_force_corruption_outcome_two_enchants, game 26650308): what it changes is the outcome of a later Vaal Orb (two enchantments instead
+    of the usual outcome); the enchantments gained are their own lines on the corrupted item, which PoB reads. The line
+    itself moves no number (no stat applies to the character). Whether the search plans that craft is a search item.
+  sources: ["data/game-26650308/tables Mods EssenceCorruptForTwoEnchantments1"]
+  status: proposed
