@@ -111,3 +111,21 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua:1946-1951", "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua:2550-2580",
             "vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:5351", "builder/data/stonefist_uniques.json (Jarngreipr)"]
   status: pending_hook
+
+# (pending_hook: not ACTIVE until MECH-C's one-line hook in life_mana_income; see notes)
+- id: model-covu3-snakebite-life-per-poison-on-kill
+  title: 'Snakebite''s cultivated "Recover N% of maximum Life per Poison affecting Enemies you Kill" (models.poison_kill_life / poisons_per_kill)'
+  kind: pob_gap
+  model: recovery
+  match: '^Recover (\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% of maximum Life per Poison affecting Enemies you Kill$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU3 (claims rule 5). UniqueMutatedVaalRecoverLifeOnKillingPoisonedEnemyPerPoison (PoB ModItemExclusive 4906;
+    unparsed). Per kill of a preset add: N% of maximum Life x the Poisons on it at death = its hits to die
+    (ceil(add Life / AverageHit), bosses.add_life) x PoisonChancePerHit, at most PoisonStacksMax; x the preset's kills a
+    second. Upper side (the Poisons' own damage kills sooner); a lone boss: 0. WAITS MECH-C's one-line hook in
+    Assumptions.life_mana_income (named in models.POISON_KILL_LIFE's note); until then pending_hook (the line stays open).
+  sources: ["builder/search/models.py (POISON_KILL_LIFE, poisons_per_kill, poison_kill_life)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:4906"]
+  status: pending_hook

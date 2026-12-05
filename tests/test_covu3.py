@@ -175,3 +175,16 @@ def test_flesh_crucible_keystone_index_rows_are_closed():
     assert set(coverage.KEYSTONE_INDEX_MODS) == {"UniqueRandomKeystoneFromTable1", "UniqueMutatedVaalRandomKeystoneFromTable"}
     assert coverage.KEYSTONE_INDEX_MODS["UniqueRandomKeystoneFromTable1"][0] == "pob"
     assert len(cultivated.KEYSTONE_TABLE) == 33 and cultivated.KEYSTONE_OUTCOMES == {"UniqueMutatedVaalRandomKeystoneFromTable"}
+
+
+def test_life_per_poison_on_kill():
+    line = "Recover 1% of maximum Life per Poison affecting Enemies you Kill"
+    assert models.POISON_KILL_LIFE.match(line)
+    count, _ = models.poisons_per_kill(10000, 3000, 50)
+    assert count == pytest.approx(4 * 0.5)  # (ceil(10000 / 3000) = 4 hits, half of them Poison)
+    assert models.poisons_per_kill(10000, 3000, 100, cap=3)[0] == 3
+    assert models.poisons_per_kill(0, 3000, 50)[0] == 0
+    life, how = models.poison_kill_life([line], 5000, 0.5, (2.0, "x"))
+    assert life == pytest.approx(0.01 * 5000 * 2 * 0.5)
+    assert models.poison_kill_life([line], 5000, 0.0, (2.0, "x"))[0] == 0
+    assert models.poison_kill_life([], 5000, 0.5, (2.0, "x")) == (0.0, "")

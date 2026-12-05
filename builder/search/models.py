@@ -47912,3 +47912,41 @@ def dex_satisfied_requirements(texts: list[str], stats: dict, sources: list[tupl
     return out, ("Jarngreipr (Way of the Stonefist): " + "; ".join(parts) if parts else
                  "Jarngreipr (Way of the Stonefist): no melee source's Str / Int need is above the rest, or Dexterity "
                  "is below it: nothing lowered")
+
+
+# (COVU3, 5 Dec 2026; claims rule 5: a new function in my section) Snakebite's Vaal Cultivation outcome "Recover
+# (0.5-1)% of maximum Life per Poison affecting Enemies you Kill" (UniqueMutatedVaalRecoverLifeOnKillingPoisonedEnemyPer
+# Poison; PoB ModItemExclusive 4906, unparsed: ModCache leftover). Per kill: N% of maximum Life x the Poisons on that
+# enemy when it dies. The build's own numbers: the main skill's hits needed to kill one of the preset's adds,
+# ceil(add Life / PoB's AverageHit) (bosses.add_life), each Poisoning at PoB's PoisonChancePerHit, held below PoB's
+# PoisonStacksMax when it gives one; kills a second from the preset (models.kill_rate). The Poisons' own damage kills
+# sooner (fewer hits: the count is the UPPER side, MEDIUM-LOW), and a Poison from the killing hit counts (UNVERIFIED);
+# a lone boss: no kills, 0. WAITS a one-line hook in MECH-C's Assumptions.life_mana_income (claims rule 5): add
+# `income.add("LifeOnKillRecovery", *models.poison_kill_life(texts, stats["Life"], enemies, poisons_per_kill(...))[:2])`.
+POISON_KILL_LIFE = re.compile(r"^Recover (\d+(?:\.\d+)?)% of maximum Life per Poison affecting Enemies you Kill$", re.I)
+
+
+def poisons_per_kill(add_life: float, hit: float, chance: float, cap: float = 0.0) -> tuple[float, str]:
+    """(COVU3, above) (the Poisons on an add when it dies, how): its hits to die x the Poison chance (0-100), at most
+    `cap` (PoB's PoisonStacksMax) when above 0."""
+    if add_life <= 0 or hit <= 0 or chance <= 0:
+        return 0.0, "no add Life, no hit or no Poison chance: no Poisons on a dying add"
+    hits = math.ceil(add_life / hit)
+    count = hits * min(chance, 100.0) / 100
+    if cap > 0:
+        count = min(count, cap)
+    return count, (f"{hits:g} hits of {hit:,.0f} to kill an add of {add_life:,.0f} Life x {min(chance, 100.0):g}% "
+                   f"Poison chance" + (f", at most {cap:g}" if cap > 0 else "") + " (its Poisons' own damage not read: "
+                   "the upper side, MEDIUM-LOW)")
+
+
+def poison_kill_life(texts: list[str], life: float, kills: float, poisons: tuple[float, str]
+                     ) -> tuple[float, str]:
+    """(COVU3, above) (Life a second, how) from the line at `kills` a second, `poisons` from poisons_per_kill."""
+    pct = sum(float(m.group(1)) for t in texts if (m := POISON_KILL_LIFE.match((t or "").strip())))
+    if pct <= 0:
+        return 0.0, ""
+    rate = pct / 100 * max(life, 0.0) * max(poisons[0], 0.0) * max(kills, 0.0)
+    return rate, (f"{pct:g}% of maximum Life ({life:,.0f}) per Poison x {poisons[0]:.2f} Poisons a kill ({poisons[1]}) "
+                  f"x {kills:.3f} kills/s" if kills > 0 else f"{pct:g}% of maximum Life per Poison on a kill: no kills "
+                  "against this boss (0)")
