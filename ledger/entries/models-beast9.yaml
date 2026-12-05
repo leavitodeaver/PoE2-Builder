@@ -89,3 +89,26 @@
     Cull of their own; 0 NINJA1 carriers (MECH136, 15:12).
   sources: ["builder/search/models.py (mist_raven_cull_gain)", "builder/search/assumptions.py (mist_raven_cull)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SummonMistRavenPlayer)", "engine/bridge.lua (cullSplitOf; the Mist Raven, MECHB44)", "tests/test_beast9_coverage.py"]
   status: proposed
+
+- id: gem-stat-beast9-undermine-unobtainable
+  title: "Undermine's two stats (consume_maim_on_hit_to_break_%_armour 35, cannot_inflict_maim): a drop-disabled gem with no source in a new league; the search never offers it"
+  kind: gem_stat
+  match: '^(consume_maim_on_hit_to_break_%_armour|cannot_inflict_maim)$'
+  replace: []
+  stats: ["consume_maim_on_hit_to_break_%_armour", "cannot_inflict_maim"]
+  skill: [Undermine]
+  confidence: MEDIUM (two sources agree; poe2db shows no mark, as it shows none on deprecated entries)
+  notes: >-
+    BEAST9 (MECH136 dropped both at 14:12 for want of a Maim rate). No player-reachable source in a new league
+    (checked: game 26650308 SkillGems row 929 (BaseItemTypes 4718 Metadata/Items/Gem/SupportGemUndermine) has
+    CraftingTypes [], CraftingLevel 0, Tier 0, the pattern AUDIT30 A30-2 found on every gone gem (Murderous Intent and
+    Untouchable read the same; live Maim [2] / 2, Brutality I [6] / 1); every table scanned for its GrantedEffect 1027,
+    its BaseItemType 4718 or "ndermine": only its own GemEffects / SupportGemFamily / SupportGems rows, no Mod,
+    passive, quest or vendor source; second source PoB's own legacy flag on SupportUnderminePlayer (sup_str.lua) and
+    PoB issue #2253 naming it drop-disabled, as context.py records; poe2db shows no mark, which proves nothing (it keeps
+    deprecated entries unmarked)). So the search never offers it (Context.gems leaves PoB-legacy gems out), and no
+    model is written. An old-league copy still works (UNVERIFIED): a PoB code holding one gets PoB's 0 for both stats
+    (the skill's own Maim stays on; no Armour Break from consumed Maim): an OVERCOUNT of the Maim and an UNDERCOUNT of
+    the Break, on imports only. Moves no build the search makes.
+  sources: ["data/game-26650308/tables/SkillGems.json (929)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (SupportUnderminePlayer, legacy)", "builder/search/context.py (the legacy gems note)"]
+  status: proposed

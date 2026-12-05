@@ -82,3 +82,9 @@ def test_rate_presses_adds_the_raven_cull_after_cull_window():
     from pathlib import Path
     src = (Path(models.__file__).parent / "assumptions.py").read_text(encoding="utf-8")
     assert src.count("self.cull_window()") == src.count("self.cull_window() + self.mist_raven_cull()") == 3
+
+
+def test_undermine_stats_are_covered_as_unobtainable():
+    covered = stat_entries()
+    for stat in ("consume_maim_on_hit_to_break_%_armour", "cannot_inflict_maim"):
+        assert stat_covered(covered, stat, "Undermine") == ("ledger", "gem-stat-beast9-undermine-unobtainable"), stat
