@@ -989,6 +989,8 @@ class Run:
         for reason in dict.fromkeys(left_out.values()):
             names = sorted(name for name, why in left_out.items() if why == reason)
             self.notes.append(f"Not proposed: {', '.join(names)}. {reason[0].upper()}{reason[1:]}.")
+        for row in final.get("gem_levels") or []:  # (GEM65: what held a gem under its usable level / a curse off the boss)
+            self.notes.append(f"Gem level: {row}.")
         if final.get("excluded_dps"):
             self.notes.append(f"PoB's Full DPS ({final['pob_full_dps']:,.0f}) also counts {final['excluded_dps']:,.0f} from "
                               f"effects that need enemies to die ({', '.join(final['excluded_from'])}); a single boss "

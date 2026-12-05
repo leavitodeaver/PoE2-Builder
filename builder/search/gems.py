@@ -149,6 +149,23 @@ RELEVEL_ALL = os.environ.get("POE2_SEARCH_RELEVEL_ALL", "0") == "1"
 # a pool can't pay (cost_short), the cost sustain floor, an attribute requirement, a reservation past its pool, Spirit
 RELEVEL_PAY_LABELS = ("Skill costs", "Skill cost sustain", "Str requirement", "Dex requirement", "Int requirement",
                       "Spirit", "Life reserv", "Mana reserv", "unreserved")
+# (GEM65; MECHB101 via the manager, 4 Dec 17:18) A curse's level has a THRESHOLD value: under the level whose cap
+# (skill_curses_cannot_apply_to_targets_above_level, models.CURSE_LEVEL_STAT) reaches the boss's level it lands nothing on
+# the boss (models.curse_level_capped), from it the whole curse. _relevel_paid reads the cap PoB gives each level it tries
+# (assumptions.curse_level_caps, the build's +levels in it): a payable raise that still can't reach is not kept (it would
+# cost for nothing), and a curse left under its reach says so in plain words for the play guide (the level it needs, and
+# the attribute / character level / cost that stops it). The level that lifts the cap when no tried level showed it: the
+# gemRequirements rows' curseCap where the bridge gives it (SEARCH62's s62-curse), else CURSE_FREE_LEVEL, the game's data:
+# cap 0 (none) from gem level 18 on all six capped player curses (Despair, Elemental Weakness, Enfeeble, Repulsion,
+# Temporal Chains, Vulnerability; GrantedEffectStatSetsPerLevel 26650308, MECH100; checked: models.py's CURSE_LEVEL_STAT
+# comment, the stat's every stat-set row)
+CURSE_FREE_LEVEL = 18
+
+
+def cap_reaches(cap: float | None, boss_level: float) -> bool:
+    """(SEARCH62 / GEM65: ONE reach rule for the curse reach check and the relevel step) A curse with level cap `cap`
+    (0 or None = none) lands on a boss of `boss_level` (no boss level read: it lands)."""
+    return not cap or cap <= 0 or boss_level <= 0 or boss_level <= cap
 # (SEARCH57; SEARCHB17's find via the manager) build.score is log1p(DPS) - the floors' penalty (objective.score), so "the
 # score moves 5%" is a move of log(1.05) in score units (DPS x1.05, or the same weight of penalty). The old test took 5% of
 # the ABSOLUTE score: at a plain 12.0 (DPS ~160k) a side group was swept again only after DPS moved x1.82; at a penalised
@@ -2089,14 +2106,24 @@ class Gems:
             name, have = gem["name"], gem["level"]
             top = self.usable_level(name) if name in self.ctx.gems else None
             if not top or top <= have:
+                row = self._curse_row(name, have, top or have, {})
+                if row:  # (GEM65) a curse its attributes / level hold under the boss's reach
+                    self.relevel_notes.append({"group": index, "gem": name, "from": have, "usable": top or have,
+                                               "kept": have, "why": "at its usable level", "row": row})
                 continue
             old = [{"name": g["name"], "level": g["level"], "quality": g["quality"], "enabled": g["enabled"]}
                    for g in current["gems"]]
             before, spirit_before = build.score, build.stats.get("SpiritUnreserved")
             known = {label: amount for label, amount, _ in build.objective.deficits(build.stats)}
+            tried: dict[int, tuple[str, str, float | None]] = {have: ("paid", "", self._curse_cap(name))}
 
             def trial(level: int) -> tuple[str, str]:
                 """Commit `level`; ("paid" | "unpaid" | "worse", why). Left committed."""
+                state, why = judge(level)
+                tried[level] = (state, why, self._curse_cap(name))
+                return state, why
+
+            def judge(level: int) -> tuple[str, str]:
                 new = [dict(g) for g in old]
                 new[i]["level"] = level
                 build.set_group(index=index, gems=new)
@@ -2146,11 +2173,96 @@ class Gems:
                         self.resolve()
             elif state == "worse":
                 put_back()
-            self.relevel_notes.append({"group": index, "gem": name, "from": have, "usable": top, "kept": kept or have,
-                                       "why": "; ".join(whys)})
+            boss = self._curse_boss_level()
+            if kept is not None and not cap_reaches(tried.get(kept, ("", "", None))[2], boss):
+                # (GEM65) a raise that still can't curse the boss lands nothing on it: not kept
+                put_back()
+                whys.append(f"level {kept} still can't curse the boss (level {boss}): not kept")
+                kept = None
+            note = {"group": index, "gem": name, "from": have, "usable": top, "kept": kept or have,
+                    "why": "; ".join(whys)}
+            row = self._curse_row(name, kept or have, top, tried)
+            if not row and (kept or have) < top:  # (GEM65; ruling 2) a gem left lower says what stopped it
+                state, why = next(((s[0], s[1]) for lv, s in sorted(tried.items())
+                                   if lv > (kept or have) and s[0] != "paid"), ("", ""))
+                row = (f"{name} at gem level {kept or have}, not {top}: level {(kept or have) + 1}+ "
+                       + ("can't be paid" if state == "unpaid" else "scores lower") + (f" ({why})" if why else ""))
+            if row:
+                note["row"] = row
+            self.relevel_notes.append(note)
             if kept is not None:
                 improved = improved or build.score > before + EPSILON
         return improved
+
+    def _curse_cap(self, name: str) -> float | None:
+        """(GEM65) The level cap PoB's levelStats give curse `name` at its level in the build now (build.curse_level_caps,
+        read with each score by assumptions.curse_level_caps: the build's +levels in it); None for a gem with no cap stat."""
+        caps = getattr(self.build, "curse_level_caps", None) or {}
+        cap = caps.get(name)
+        return float(cap) if isinstance(cap, (int, float)) else None
+
+    def _curse_boss_level(self) -> int:
+        """(GEM65) The boss level the curse cap is judged against (build.curse_boss_level: assumptions.enemy_level, read
+        while any curse carries a cap; 0 = none read, which caps nothing)."""
+        level = getattr(self.build, "curse_boss_level", 0)
+        return int(level) if isinstance(level, (int, float)) else 0
+
+    def _curse_row(self, name: str, level: int, top: int, tried: dict) -> str:
+        """(GEM65) For a curse whose gem `level` can't curse the boss: a plain play-guide row naming the level it needs and
+        what stops it (the attribute / character level short at that level, or the cost a tried level couldn't pay); ""
+        when `name` isn't capped or reaches."""
+        boss = self._curse_boss_level()
+        cap = tried[level][2] if level in tried else self._curse_cap(name)
+        if cap is None or cap_reaches(cap, boss):
+            return ""
+        # The lowest level known to reach: a tried one PoB showed reaching, or the data's (the bridge's curseCap rows,
+        # else CURSE_FREE_LEVEL) when it lies above every tried level PoB showed capped (the build's +levels can move it)
+        reach = [lv for lv, s in tried.items() if s[2] is not None and cap_reaches(s[2], boss)]
+        capped = max([lv for lv, s in tried.items() if s[2] is not None and not cap_reaches(s[2], boss)] + [level])
+        rows = self._requirements.get(name) or []
+        data, source = next((r["level"] for r in sorted(rows, key=lambda r: r.get("level") or 0)
+                             if r.get("curseCap") is not None and cap_reaches(r["curseCap"], boss)), None), ""
+        if data is None:
+            data, source = CURSE_FREE_LEVEL, " (the gem data lifts the cap at 18)"
+        needs = min(reach + ([data] if data > capped else []), default=None)
+        if needs is None:
+            needs, source = capped + 1, ""
+        elif needs != data:
+            source = ""
+        if needs > top:
+            short = self._level_short(name, needs)
+        else:
+            stop = next((s[1] for lv, s in sorted(tried.items()) if lv >= needs and s[0] != "paid"), "")
+            short = f"level {needs}+ can't be paid ({stop})" if stop else f"level {needs} not tried"
+        return (f"{name} can't curse the boss (level {boss}): at gem level {level} it can't curse enemies above level "
+                f"{cap:g}. It needs gem level {needs}{source}: {short}")
+
+    def _level_short(self, name: str, level: int) -> str:
+        """(GEM65) What the build lacks to use gem `name` at `level` (gemRequirements: character level, Str / Dex / Int)."""
+        row = next((r for r in self._requirements.get(name) or [] if r.get("level") == level), None)
+        if row is None:
+            return f"gem level {level} is past the levels offered"
+        stats, parts = self.build.stats, []
+        if (row.get("levelRequirement") or 0) > self.ctx.level:
+            parts.append(f"character level {self.ctx.level} of {row['levelRequirement']}")
+        for key, field in ATTRIBUTES.items():
+            have, need = float(stats.get(field) or 0.0), float(row.get(key) or 0.0)
+            if need > have:
+                parts.append(f"{field} short by {need - have:g} ({have:g} of {need:g})")
+        return ", ".join(parts) or "its requirements are met"
+
+    def level_rows(self) -> list[str]:
+        """(GEM65; the manager's 13:19 ruling 2) The relevel step's plain rows for the build as delivered: each skill gem
+        it left under its usable level, with the cost / line that stopped it, and each curse that can't reach the boss.
+        The newest note per gem, kept only while that gem still sits in its group at that level."""
+        now = {(g["index"], x["name"]): x["level"] for g in self.build.groups() for x in g["gems"]}
+        rows: dict[tuple, str] = {}
+        for note in self.relevel_notes:
+            key = (note["group"], note["gem"])
+            rows.pop(key, None)
+            if note.get("row") and now.get(key) == note["kept"]:
+                rows[key] = note["row"]
+        return list(dict.fromkeys(rows.values()))
 
     def soul_crystal_option(self, groups: list[dict]) -> float | None:
         """(BEAST4, on loan from SEARCH; the manager's 2 Dec 08:38 job) With POE2_SEARCH_COMPANIONS on, a build that
