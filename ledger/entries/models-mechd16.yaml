@@ -20,3 +20,19 @@
   sources: ["builder/search/models.py bell_crush_rate, add_primed_stun", "builder/search/conditions.py _bell_crush",
             "ActiveSkills HollowFocusPlayer description", "KeywordPopups CrushingBlow"]
   status: approved
+
+- id: model-mechd16-shapeshift-use-time
+  title: Maul / Furious Slam take longer on a use that has to Shapeshift you
+  kind: model
+  model: shapeshift_use_time
+  stats: ["use_time_+_ms_if_shapeshift_required"]
+  skill: [Maul, Furious Slam]
+  confidence: datamined
+  notes: "models.shapeshift_use_mods from Assumptions.models (MECHD16 block): the main skill's uses after each shift
+    back to Human form (Assumptions.shift_rate: conditions.human_shifts over the build's presses) take +X s
+    (300 / 400 ms), x 1 / (1 + min(shifts, Speed) x X) as less Attack Speed on it (MEDIUM). Carriers (checked: the
+    Stats ids holding shapeshift with time / speed over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills):
+    BearMaulPlayer, FuriousSlamPlayer only. PoB maps none. Gap: a Human-form main pressing Maul / Furious Slam beside it."
+  sources: ["builder/search/models.py shapeshift_use_mods", "builder/search/assumptions.py Assumptions.models",
+            "skill_stat_descriptions.csd '+{0} seconds to base use time when Shapeshifting'", "KeywordPopups Shapeshift"]
+  status: approved

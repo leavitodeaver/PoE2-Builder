@@ -22965,6 +22965,43 @@ def bell_crush_rate(level_stats: dict, cooldown_recovery: float, hits: float, di
                   + f", each broken by one of your {hits:.2f} Hits/s; crushing_blow)")
 
 
+# Maul / Furious Slam's extra use time when a use has to Shapeshift you (MECHD16; the coverage template
+# use_time_+_ms_if_shapeshift_required, 7.5; an OVERCOUNT PoB can't see). skill_stat_descriptions.csd: "+{0} seconds to
+# base use time when Shapeshifting" (table "Additional base use time when Shapeshifting"); BearMaulPlayer 300 ms,
+# FuriousSlamPlayer 400 ms (checked: the Stats ids holding shapeshift with time / speed over GrantedEffectStatSets / PerLevel,
+# Mods, PassiveSkills: only these two carry it; the others are Skill Speed while Shapeshifted lines (PoB reads) and
+# Rampage's channel time; PoB maps none: no SkillStatMap entry, act_str.lua 6385 / other.lua 10895 constants only).
+# KeywordPopups Shapeshift: a skill not compatible with your form "will automatically Shapeshift you back to human form",
+# so a Bear main skill pays the extra time on its first use after each shift back to Human form: Assumptions.shift_rate
+# (conditions.human_shifts over the build's presses, each at its group's rate / the search's press choice, else 0) r a
+# second, at most one a main use. Each such use takes 1 / S + X instead of 1 / S (S PoB's Speed): the main skill's uses
+# x 1 / (1 + min(r, S) x X), as less Attack Speed on it (MEDIUM: the extra time read as base use time spent, not scaled
+# by Skill Speed, the higher-cost reading; scaled by Speed, the cost would be x 1 / (1 + min(r, S) x X / speed-mult)).
+# A build that never leaves Bear form pays it once (the opener): 0. Gap: a Human-form main with Maul / Furious Slam
+# pressed beside it pays X on every press (the press's own time is the time budget's, not read here: named).
+# Caveats checked: the shifts (every pressed skill not usable in Bear form, read), the main's speed (read), a channelled
+# or triggered shift (not a press: 0, as human_shifts).
+SHIFT_USE_STAT = "use_time_+_ms_if_shapeshift_required"
+SHIFT_USE_SKILLS = ("Maul", "Furious Slam")
+
+
+def shapeshift_use_mods(name: str, extra: float, shifts: float, speed: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `name`'s uses slowed by `extra` seconds on each use after one of `shifts` shifts back to Human form
+    a second (the note above); `speed` PoB's uses a second of it."""
+    label = f"{name}: +{extra:g} s use time when it Shapeshifts you*"
+    if extra <= 0 or speed <= 0 or shifts <= 0:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM",
+                     "basis": f"no use has to Shapeshift you after the opener ({how or 'no shift back read'})"}]
+    paid = min(shifts, speed)
+    factor = 1 / (1 + paid * extra)
+    return [line("1% more Attack Speed", 100 * (factor - 1), skill=name)], [{
+        "label": label, "value": f"x{factor:.3f} uses", "confidence": "MEDIUM",
+        "basis": (f"{paid:.2f} uses a second follow a shift back to Human form ({how}) and each takes +{extra:g} s "
+                  f"(use_time_+_ms_if_shapeshift_required; PoB reads none): 1 / (1 + {paid:.2f} x {extra:g}) = "
+                  f"x{factor:.3f}. Row: never leaving Bear form, x1"),
+        "play": f"{name}: every press of a skill you can't use in Bear form costs {extra:g} s on {name}'s next use"}]
+
+
 def add_primed_stun(primed: tuple[float, str] | None, rate: float, how: str) -> tuple[float, str] | None:
     """conditions' stats["_primed_stun"] (uses a second of Crushing Blows beside the main, how) with `rate` more."""
     if rate <= 0:

@@ -6852,6 +6852,16 @@ class Assumptions:
             k_mods, k_notes = models.khatal_mods(khatal_rate, "; ".join(khatal_used) or (
                 f"{', '.join(sorted(khatal_names))}: not a Remnant source the tool reads"))
             hand_mods, hand_notes = hand_mods + k_mods, hand_notes + k_notes
+        # (MECHD16) Maul / Furious Slam's extra use time when a use has to Shapeshift you (models.shapeshift_use_mods)
+        if main is not None and main.name in models.SHIFT_USE_SKILLS:
+            shift_level = next((s.get("levelStats") or {} for s in build.call(
+                "activeSkills", levelStats=[main.name])["skills"] if s.get("name") == main.name), {})
+            if models.number(shift_level.get(models.SHIFT_USE_STAT)) > 0:
+                shift_each, shift_how = self.shift_rate(main.name)
+                s_mods, s_notes = models.shapeshift_use_mods(
+                    main.name, models.number(shift_level[models.SHIFT_USE_STAT]) / 1000,
+                    shift_each, number(build.call("stats", fields=["Speed"]).get("Speed")), shift_how)
+                hand_mods, hand_notes = hand_mods + s_mods, hand_notes + s_notes
         # (MECHC50; RESEARCH42 R42-12, MEDIUM-HIGH: "exerted" in a stat id is the text's "Empowered", e.g.
         # warcry_grant_damage_+%_to_exerted_attacks "Empowered Attacks deal {0}% increased Damage") Righteous Descent's
         # Empowered set (RighteousDescentPlayerBoosted, the only set with base_skill_exerted_itself: other.lua 14417) IS an

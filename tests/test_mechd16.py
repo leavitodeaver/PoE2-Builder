@@ -33,6 +33,8 @@ def test_add_primed_stun_joins_the_side_crushing_blows():
 
 @pytest.mark.parametrize("stat, skill", [
     ("crushing_blow", "Hollow Focus"),
+    ("use_time_+_ms_if_shapeshift_required", "Maul"),
+    ("use_time_+_ms_if_shapeshift_required", "Furious Slam"),
 ])
 def test_mechd16_model_entries_cover_their_stats(stat, skill):
     found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
@@ -65,3 +67,17 @@ def test_conditions_reads_hollow_focus_bells_from_the_build():
     eaten = _Build([models.HOLLOW_FOCUS], [skill], {"Devour": (0.2, "x"), "Killing Palm": (0.1, "y")})
     assert _bell_crush(eaten, {"Speed": 2.0})[0] == pytest.approx(1.25 / 2.05 - 0.2)  # Killing Palm's strike is a Hit
     assert _bell_crush(_Build(["Boneshatter"], [skill]), {"Speed": 2.0}) == (0.0, "")
+
+
+def test_shapeshift_use_time_slows_the_uses_after_each_shift_back():
+    mods, notes = models.shapeshift_use_mods("Maul", 0.3, 0.5, 2.0, "Fireball 0.5/s")
+    factor = 1 / (1 + 0.5 * 0.3)
+    assert mods == [models.line("1% more Attack Speed", 100 * (factor - 1), skill="Maul")]
+    assert f"x{factor:.3f}" in notes[0]["value"]
+    mods, _ = models.shapeshift_use_mods("Furious Slam", 0.4, 5.0, 1.0, "x")  # at most one shift a use
+    assert mods[0]["scale"] == pytest.approx(100 * (1 / 1.4 - 1), abs=1e-3)
+
+
+def test_shapeshift_use_time_none_without_shifts():
+    mods, notes = models.shapeshift_use_mods("Maul", 0.3, 0.0, 2.0, "no presses")
+    assert mods == [] and notes[0]["value"] == "0"
