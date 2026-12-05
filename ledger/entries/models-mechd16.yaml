@@ -36,3 +36,19 @@
   sources: ["builder/search/models.py shapeshift_use_mods", "builder/search/assumptions.py Assumptions.models",
             "skill_stat_descriptions.csd '+{0} seconds to base use time when Shapeshifting'", "KeywordPopups Shapeshift"]
   status: approved
+
+- id: model-mechd16-vanguard-stun-guard
+  title: Vanguard I / II's Guard when you Stun (Light Stuns too), read by MECHC44's Vanguard block
+  kind: model
+  model: guard
+  stats: ["gain_X_guard_on_stun_per_10_strength"]
+  skill: [Vanguard I, Vanguard II]
+  confidence: MEDIUM
+  notes: "Already read since MECHC44's 1e4bcbd8 (Assumptions' Vanguard block, assumptions.py ~11037-11060; MECHC40's
+    ledger entry still said it was left out): 'Gain {1} Guard per ten Strength when you Stun an Enemy / Gain an
+    additional {0} Guard ... if Heavily Stunning' (gem_stat_descriptions.csd): a Light Stun grants the Stun amount
+    (models.light_stun_rate on the supported main skill), a Heavy Stun both (heavy_stun_rate), into recovery.event_guard.
+    Gap (named, MECHD16): a Vanguard-supported Raise Shield's always-Light-Stun bashes (models.bash_light_stuns) are not
+    among those Light Stuns when it isn't the main skill (a side skill isn't rated: 0, said in the row)."
+  sources: ["builder/search/assumptions.py Vanguard block (MECHC44)", "builder/search/recovery.py VANGUARD, event_guard"]
+  status: approved

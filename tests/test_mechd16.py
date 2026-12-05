@@ -35,6 +35,8 @@ def test_add_primed_stun_joins_the_side_crushing_blows():
     ("crushing_blow", "Hollow Focus"),
     ("use_time_+_ms_if_shapeshift_required", "Maul"),
     ("use_time_+_ms_if_shapeshift_required", "Furious Slam"),
+    ("gain_X_guard_on_stun_per_10_strength", "Vanguard I"),
+    ("gain_X_guard_on_stun_per_10_strength", "Vanguard II"),
 ])
 def test_mechd16_model_entries_cover_their_stats(stat, skill):
     found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
