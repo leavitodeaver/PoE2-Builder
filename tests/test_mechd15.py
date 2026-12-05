@@ -139,3 +139,18 @@ def test_untouchable_reaches_gem_stat_model():
 def test_remnant_delay_entry_adds_nothing():
     entry = coverage.gem_stat_pattern_entry("remnant_delay_X_ms", "Remnant Potency II")
     assert entry is not None and not entry.replace
+
+
+def test_khatal_stacks_from_collected_remnants():
+    mods, notes = models.khatal_mods(0.3, "Frost Bomb")
+    assert mods[0]["line"] == "1% increased Cooldown Recovery Rate" and mods[0]["scale"] == pytest.approx(15.0)
+    mods, _ = models.khatal_mods(2.0, "x")
+    assert mods[0]["scale"] == pytest.approx(40.0)  # capped at 8 stacks
+    mods, notes = models.khatal_mods(0.0, "")
+    assert mods == [] and notes[0]["value"] == "0"
+
+
+def test_khatal_entry_covers_its_stat():
+    found = coverage.stat_covered(coverage.stat_entries(), "support_lineage_remnants_grant_cdr_buff_on_collection",
+                                  "Khatal's Rejuvenation")
+    assert found is not None and found[0] == "model"

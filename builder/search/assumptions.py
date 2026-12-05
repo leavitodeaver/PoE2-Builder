@@ -6841,6 +6841,17 @@ class Assumptions:
         if dread is not None:
             dread_mods, dread_notes = models.dread_banner_mods(dread.get("levelStats") or {})
             hand_mods, hand_notes = hand_mods + dread_mods, hand_notes + dread_notes
+        # (MECHD15) Khatal's Rejuvenation: Cooldown Recovery from the supported skills' collected Remnants
+        # (models.khatal_mods' note; the supply is remnant_supply over the supported sources only)
+        khatal_rows = build.call("activeSkills", levelStats=[KALGUUR], supportStats=[models.KHATAL_STAT])["skills"]
+        khatal_names = {s["name"] for s in khatal_rows if not s.get("disabled")
+                        and models.number((s.get("supportStats") or {}).get(models.KHATAL_STAT)) > 0}
+        if khatal_names:
+            khatal_rate, khatal_used = self.remnant_supply(
+                khatal_rows, skip=tuple(n for n in REMNANT_SOURCES if n not in khatal_names))
+            k_mods, k_notes = models.khatal_mods(khatal_rate, "; ".join(khatal_used) or (
+                f"{', '.join(sorted(khatal_names))}: not a Remnant source the tool reads"))
+            hand_mods, hand_notes = hand_mods + k_mods, hand_notes + k_notes
         # (MECHC50; RESEARCH42 R42-12, MEDIUM-HIGH: "exerted" in a stat id is the text's "Empowered", e.g.
         # warcry_grant_damage_+%_to_exerted_attacks "Empowered Attacks deal {0}% increased Damage") Righteous Descent's
         # Empowered set (RighteousDescentPlayerBoosted, the only set with base_skill_exerted_itself: other.lua 14417) IS an

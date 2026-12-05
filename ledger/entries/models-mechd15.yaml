@@ -152,3 +152,18 @@
   sources: ["gem_stat_descriptions.csd remnant_delay_X_ms", "PoB Data/Skills/sup_str.lua 6204-6260"]
   test_in_game: "Not needed for the steady rate."
   status: proposed
+
+- id: model-mechd15-khatals-rejuvenation
+  title: Khatal's Rejuvenation, Cooldown Recovery Rate per collected Remnant of the supported skills
+  kind: model
+  model: remnants
+  stats: ["support_lineage_remnants_grant_cdr_buff_on_collection"]
+  skill: [Khatal's Rejuvenation]
+  confidence: datamined
+  notes: "models.khatal_mods via Assumptions.models: Remnants a second collected from the supported skills
+    (Assumptions.remnant_supply over those sources only: their own rates, chances, collection) x 10 s a stack, at most
+    8 stacks, 5% increased Cooldown Recovery Rate each (KeywordPopups KhatalsRejuvenation). Supported skills that aren't
+    a Remnant source the tool reads add none (said). (checked: the Stats id over GrantedEffectStatSets / PerLevel, Mods,
+    PassiveSkills, game 26650308: SupportKhatalsRejuvenationPlayer only; PoB maps none, sup_int.lua 6163.)"
+  sources: ["builder/search/models.py khatal_mods", "KeywordPopups KhatalsRejuvenation"]
+  status: approved

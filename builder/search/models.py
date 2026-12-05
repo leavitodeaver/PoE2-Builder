@@ -22897,6 +22897,34 @@ def dread_banner_mods(level_stats: dict) -> tuple[list[dict], list[dict]]:
         "play": "Dread Banner: fight inside the placed banner for its Maximum Resistances and Ailment Threshold"}]
 
 
+# Khatal's Rejuvenation (MECHD15; the coverage template support_lineage_remnants_grant_cdr_buff_on_collection, 5.0; an
+# UNDERCOUNT of cooldown builds' uses). SupportKhatalsRejuvenationPlayer implicit (gem_stat_descriptions "Remnants created
+# by Supported Skills grant Khatal's Rejuvenation when collected"); KeywordPopups KhatalsRejuvenation: "stacks up to 8
+# times and grants 5% increased Cooldown Recovery Rate per stack. Each stack ... lasts for 10 seconds" (checked: the
+# Stats id over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: that support only; PoB maps none, sup_int.lua
+# 6163). Remnants a second the build COLLECTS from its supported skills (Assumptions.remnant_supply over those sources:
+# each source's own rate, chances and collection) r; each stack its own 10 s: r x 10 stacks on average, at most 8
+# (MEDIUM: independent stacks, the mean capped; the cap's effect on the mean ignored, a small overcount near 8).
+KHATAL_STAT = "support_lineage_remnants_grant_cdr_buff_on_collection"
+KHATAL_STACKS, KHATAL_PER, KHATAL_SECONDS = 8, 5.0, 10.0
+
+
+def khatal_mods(rate: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Khatal's Rejuvenation's Cooldown Recovery Rate at `rate` collected Remnants a second."""
+    label = "Khatal's Rejuvenation: Cooldown Recovery from collected Remnants*"
+    if rate <= 0:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM",
+                     "basis": f"no Remnants collected from its supported skills ({how or 'none made on the boss'})"}]
+    stacks = min(float(KHATAL_STACKS), rate * KHATAL_SECONDS)
+    value = KHATAL_PER * stacks
+    return [line("1% increased Cooldown Recovery Rate", value)], [{
+        "label": label, "value": f"{stacks:.2f} stacks, +{value:.3g}% Cooldown Recovery Rate", "confidence": "MEDIUM",
+        "basis": (f"{rate:.3f} Remnants a second collected from its supported skills ({how}); each stack lasts "
+                  f"{KHATAL_SECONDS:g} s, so {stacks:.2f} on average (at most {KHATAL_STACKS}), {KHATAL_PER:g}% each "
+                  "(KeywordPopups KhatalsRejuvenation; PoB reads none)"),
+        "play": "Collect the supported skill's Remnants: each grants a stack of Khatal's Rejuvenation (more Cooldown Recovery)"}]
+
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 
