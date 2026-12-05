@@ -19157,6 +19157,45 @@ def mist_raven_model(dive: dict, player_dps: float, raven_dps: float, drive_spee
     return dps, mods, drive + notes
 
 
+# (BEAST9; MECH136's dropped claim, rule 5) The Mist Raven's Culling Strike at your threshold. SummonMistRavenPlayer's
+# "Minion Info" set (PoB other.lua 11727; game 26650308 GrantedEffectStatSets) carries kill_enemy_on_hit_if_under_10%_life
+# (PoB's SkillStatMap: flag CanCull, "none of the skills with this stat say anything about a 10% threshold") and
+# use_owners_culling_threshold_instead_of_your_own: the raven's hits Cull at YOUR Culling Strike threshold (the
+# rarity's base, KeywordPopups CullingStrike: 5% on a Unique, here bosses.cull_threshold's share of the pool, x your
+# increased Culling Strike Threshold: the bridge's cullSplit inc on your main skill). PoB counts no raven Cull: the stats
+# sit on the summoning skill, and the bridge's raven skills (MistRavenDriveByAttack / MistRavenCommandDiveBomb,
+# engine/bridge.lua MECHB44) carry no CanCull. Counted: the Cull lands at the raven's first drive-by under the threshold
+# (its hits evenly spaced at its PoB Speed, one pass per 1.5 s base: MECHB44 / R35-5, MEDIUM), the saving as Murderous
+# Intent's (conditions.empowered_cull_saving), on the last Life bar (MECHC31), in objective.whole_scales where it beats
+# the build's own counted Cull gains (the hit Cull's and the other whole-scale Culls': the larger saving counts, as
+# empowered_cull / cull_on_block). Mirror Breaker's dives not added (a lower reading). MEDIUM (the drive-by spacing
+# R35-5's; the owner's INC read off your main skill: a minion main skill's own INC there, LOW). Moves Auspex / Mist
+# Raven builds with no Cull of their own (0 NINJA1 carriers at MECH136's 15:12 check).
+MIST_RAVEN_CULL_KEY = "Mist Raven's Culling Strike"
+
+
+def mist_raven_cull_gain(threshold: float, bars: float, pool: float, base: float, rate: float,
+                         existing: float, boss: str = "the boss") -> tuple[float, dict]:
+    """(BEAST9) (the whole-scale factor to add, note) for the Mist Raven's Cull: `threshold` your Cull threshold (share
+    of the pool), `bars` the boss's Life bars, `pool` its Life + ES, `base` the build's DPS before any Cull, `rate` the
+    raven's hits a second, `existing` the build's Cull gain already counted (over base). 1.0 where it adds nothing."""
+    from builder.search import conditions
+    share, how = conditions.empowered_cull_saving(threshold / max(bars, 1.0), pool, base, rate)
+    how = how.replace("Empowered use", "raven hit")
+    gain = share / (1.0 - share) if 0 < share < 1.0 else 0.0
+    label = f"The Mist Raven Culls {boss} at your Culling Strike threshold*"
+    play = "Keep the Mist Raven out: its hit under your threshold Culls the boss."
+    basis = (f"{how}; threshold {threshold:.2%} of Life + ES (your increased Culling Strike Threshold, "
+             "use_owners_culling_threshold_instead_of_your_own); PoB gives the raven no Cull")
+    if gain <= existing:
+        return 1.0, {"label": label, "value": "+0%", "confidence": "MEDIUM" if share > 0 else "LOW", "play": play,
+                     "basis": basis + ("; the build's own Cull saves as much or more, so this adds nothing"
+                                       if share > 0 else "")}
+    return (1.0 + gain) / (1.0 + max(existing, 0.0)), {
+        "label": label, "value": f"+{gain:.2%} DPS", "confidence": "MEDIUM", "play": play,
+        "basis": basis + "; counted on all of the build's damage, main-skill scoring too"}
+
+
 def _mirror_breaker(dive: dict, player_dps: float, raven_dps: float, drive_speed: float = 0.0
                     ) -> tuple[float, list[dict], list[dict]]:
     hit = number(dive.get("AverageDamage")) or number(dive.get("AverageHit"))

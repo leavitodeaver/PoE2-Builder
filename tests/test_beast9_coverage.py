@@ -56,3 +56,29 @@ def test_arctic_howl_quality_raises_the_minions_freeze_buildup_at_the_buffs_upti
 def test_bone_cage_ring_cap_is_covered():
     assert stat_covered(stat_entries(), "ring_of_bone_maximum_number_of_rings", "Bone Cage") == (
         "ledger", "gem-stat-beast9-bone-cage-one-ring")
+
+
+def test_mist_raven_culls_at_your_threshold_where_nothing_else_does():
+    from builder.search import conditions
+    # a 100 s fight (pool 1e6, 1e4 DPS), threshold 5%: a 5 s window, a raven hit every 1.5 s saves 5 - 0.75 s
+    factor, note = models.mist_raven_cull_gain(0.05, 1.0, 1e6, 1e4, 1 / 1.5, 0.0)
+    saved = (5 - 0.75) / 100
+    assert factor == pytest.approx(1 / (1 - saved)) and note["value"] == f"+{saved / (1 - saved):.2%} DPS"
+    assert conditions.empowered_cull_saving(0.05, 1e6, 1e4, 1 / 1.5)[0] == pytest.approx(saved)
+    # the build's own Cull already gains more: nothing added
+    factor, note = models.mist_raven_cull_gain(0.05, 1.0, 1e6, 1e4, 1 / 1.5, 0.06)
+    assert factor == 1.0 and note["value"] == "+0%" and "adds nothing" in note["basis"]
+    # a smaller own gain: only the difference
+    factor, _ = models.mist_raven_cull_gain(0.05, 1.0, 1e6, 1e4, 1 / 1.5, 0.02)
+    assert factor == pytest.approx((1 + saved / (1 - saved)) / 1.02)
+    # two Life bars: the window is half
+    factor, _ = models.mist_raven_cull_gain(0.05, 2.0, 1e6, 1e4, 1 / 1.5, 0.0)
+    assert factor == pytest.approx(1 / (1 - (2.5 - 0.75) / 100))
+    assert stat_covered(stat_entries(), "use_owners_culling_threshold_instead_of_your_own", "Mist Raven") == (
+        "model", "model-beast9-mist-raven-cull")
+
+
+def test_rate_presses_adds_the_raven_cull_after_cull_window():
+    from pathlib import Path
+    src = (Path(models.__file__).parent / "assumptions.py").read_text(encoding="utf-8")
+    assert src.count("self.cull_window()") == src.count("self.cull_window() + self.mist_raven_cull()") == 3

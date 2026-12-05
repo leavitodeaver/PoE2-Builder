@@ -67,3 +67,25 @@
     for server-side data): if one appears, it moves Bone Cage (more spikes on the ring) and needs a model.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (BoneCagePlayer)", "scratch/beast9/statscan.py", "builder/search/conditions.py (nova_reach_of)"]
   status: proposed
+
+- id: model-beast9-mist-raven-cull
+  title: "The Mist Raven's Culling Strike at your threshold (use_owners_culling_threshold_instead_of_your_own; models.mist_raven_cull_gain, Assumptions.mist_raven_cull)"
+  kind: model
+  model: mist_raven_cull_gain
+  stats: ["use_owners_culling_threshold_instead_of_your_own", "kill_enemy_on_hit_if_under_10%_life"]
+  skill: [Mist Raven]
+  confidence: MEDIUM
+  notes: >-
+    BEAST9 (MECH136 dropped it at 15:15: the Cull model counts no minion as a culler; rule 5). PoB other.lua 11727
+    SummonMistRavenPlayer "Minion Info": kill_enemy_on_hit_if_under_10%_life (SkillStatMap: CanCull) and
+    use_owners_culling_threshold_instead_of_your_own, both on the summoning skill; the bridge's raven skills (MECHB44)
+    carry no CanCull, so PoB counts no raven Cull (an UNDERCOUNT for builds with no Cull of their own). The raven's
+    drive-by hits (bridge minionSkillHit Speed x HitChance, else one per 1.5 s, R35-5) Cull at your threshold:
+    bosses.cull_threshold x your increased Culling Strike Threshold (the bridge's cullSplit inc on your main skill),
+    on the last Life bar; the saving as conditions.empowered_cull_saving (evenly spaced hits), counted in
+    objective.whole_scales over the Culls already counted (cull_window's hit Cull x the other whole scales: the larger
+    saving counts). Mirror Breaker's dives not added (lower reading). The hook: Assumptions.rate_presses' three
+    returns now add self.mist_raven_cull() after self.cull_window() (one call each). Moves Mist Raven builds without a
+    Cull of their own; 0 NINJA1 carriers (MECH136, 15:12).
+  sources: ["builder/search/models.py (mist_raven_cull_gain)", "builder/search/assumptions.py (mist_raven_cull)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SummonMistRavenPlayer)", "engine/bridge.lua (cullSplitOf; the Mist Raven, MECHB44)", "tests/test_beast9_coverage.py"]
+  status: proposed

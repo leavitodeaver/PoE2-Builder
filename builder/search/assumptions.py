@@ -10910,7 +10910,7 @@ class Assumptions:
         build.press_actives = {}  # (MECHB87: {group: the active skill rated below}, rated_rows)
         if not pressed:
             build.objective.press_scales, ledger = self.main_time_only(main, None)
-            return ledger + self.consume_ignite(groups, []) + self.cull_window()
+            return ledger + self.consume_ignite(groups, []) + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
         indices = sorted(pressed | {main})
         # (GEM46) a pressed group whose selected skill is on a stat set that deals no damage (bridge noDamageSets: Plague
         # Bearer's buff beside its nova, Iron Ward's) is rated by its first damaging active skill, the one Full DPS counts
@@ -10993,7 +10993,7 @@ class Assumptions:
         if not pressed:
             build.objective.press_scales, ledger = self.main_time_only(main, rates)
             self.keep_time_shares(ledger)  # (MECHB100: the ledger's shares for feed_other_busy, a round behind)
-            return ledger + self.consume_ignite(groups, rates) + self.cull_window()
+            return ledger + self.consume_ignite(groups, rates) + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
         paced = {g["index"]: models.CADENCE_PACE for g in groups["groups"] if g["index"] in pressed
                  and any(x["enabled"] and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}
         self.untether_side_feed = (0.0, "")
@@ -11040,7 +11040,7 @@ class Assumptions:
                 "MECH-B's side-Orb cycle, models.orbs_per_second: each Orb ends at its maximum hits, fed by the Spells "
                 "cast near it, or its duration, and is recast at once"))}
         self.keep_time_shares(notes)  # (MECHB100: the ledger's shares for feed_other_busy, a round behind)
-        return notes + self.consume_ignite(groups, rates) + self.cull_window()
+        return notes + self.consume_ignite(groups, rates) + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
 
     def keep_time_shares(self, notes: list[dict]) -> None:
         """(MECHB100) Keep the player-time ledger's shares (its note's "shares": lines, objective, main, deducted, charged,
@@ -11360,6 +11360,40 @@ class Assumptions:
         build.objective.whole_scales[models.MURDEROUS_INTENT] = (1.0 + gain) / (1.0 + max(hit_gain, 0.0))
         return [{"label": label, "value": f"+{gain:.2%} DPS", "basis": basis + "; counted on all of the build's damage, "
                  "main-skill scoring too", "confidence": "MEDIUM", "play": play}]
+
+    def mist_raven_cull(self) -> list[dict]:
+        """(BEAST9) The Mist Raven's Culling Strike at your threshold (models.mist_raven_cull_gain's note): its drive-by
+        hits a second (the bridge's minionSkillHit Speed, else one per 1.5 s), counted in objective.whole_scales where
+        it beats the Culls already counted (cull_window's, run just before). Returns the notes."""
+        from builder.search import bosses
+        build = self.build
+        group, n = next(((g, k) for g in build.groups() if g.get("enabled") is not False
+                         for k, s in enumerate(g["skills"], 1)
+                         if s["name"] == models.MIST_RAVEN and (g["index"], s["name"]) not in pob_disabled(build)),
+                        (None, 0))
+        if group is None:
+            return []
+        boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        drive = build.call("minionSkillHit", index=group["index"], active=n, skill=models.MIST_RAVEN_DRIVE_BY)
+        drive = drive if isinstance(drive, dict) else {}
+        rate = number(drive.get("Speed")) or 1.0 / models.MIST_RAVEN_DRIVE
+        rate *= min(number(drive.get("HitChance")) or 100.0, 100.0) / 100.0
+        stats = build.call("stats", fields=list(conditions_mod.CULL_WINDOW_FIELDS))
+        full = number((build.stats or {}).get("FullDPS")) or number(stats.get("FullDPS")) or per_second(stats)
+        entry = next((e for e in (build.stats or {}).get("SkillDPS") or [] if e.get("name") == "Full Culling DPS"), None)
+        culled = number(entry.get("dps")) if entry is not None else 0.0
+        base = max(full - culled, 0.0)
+        hit_gain = (culled / base) * build.objective.cull_scale if base > 0 else 0.0
+        if entry is None and (unticked := self.unticked_cull()) is not None:  # (the main skill's own, not in Full DPS)
+            hit_gain = (unticked[0] - 1.0) * build.objective.cull_scale
+        existing = (1.0 + hit_gain) * build.objective.whole() - 1.0
+        inc = number((build.call("cullSplit") or {}).get("inc")) or 1.0
+        factor, note = models.mist_raven_cull_gain(bosses.cull_threshold(boss) / 100.0 * inc,
+                                                   conditions_mod.life_bars(boss), conditions_mod.boss_pool(boss),
+                                                   base, rate, existing, boss)
+        if factor > 1.0:
+            build.objective.whole_scales[models.MIST_RAVEN_CULL_KEY] = factor
+        return [note]
 
     def unticked_cull(self) -> tuple[float, dict] | None:
         """(MECH132, cull_window's note) (the main skill's own CullMultiplier m, {dps: its DPS with PoB's Cull, hits: its
