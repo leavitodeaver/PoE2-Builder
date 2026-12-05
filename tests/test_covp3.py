@@ -56,3 +56,41 @@ def test_covp3_records():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, "maximum_caltrops_allowed", "Caltrops")
     assert coverage.stat_covered(covered, "rune_hazard_base_number_of_runes_allowed", "Conductive Runes")
+
+
+def test_trinity_sparse_type_decays_over_its_gap_not_to_zero():
+    from builder.search import conditions
+
+    # 1 hit a second, the type highest on 5% of hits: one gain every 20 s; +10, then -3 x 0.95 a second
+    got = conditions.affinity_sparse(0.05, 1.0, 10)
+    drain = 3 * 0.95
+    t = 10 / drain  # empties before the 8 s wait
+    assert math.isclose(got, 10 * t / 2 / 20, rel_tol=1e-9)
+    # few other hits: the 10 a second decay ends it after 8 s
+    slow = conditions.affinity_sparse(0.05, 0.1, 40)  # gap 200 s, drain 0.285 a second
+    left = 40 - 0.285 * 8
+    expect = ((40 + left) / 2 * 8 + left / 2 * (left / 10.285)) / 200
+    assert math.isclose(slow, expect, rel_tol=1e-9)
+    assert conditions.affinity_sparse(0.0, 1.0, 10) == 0.0
+    total, _ = conditions.trinity_affinity({"Fire": 0.95, "Cold": 0.05, "Lightning": 0.0}, 1.0, 10)
+    assert total > conditions.affinity_steady(0.95, 10)
+
+
+def test_mortar_cannon_quality_area_reaches_the_totems_grenades():
+    cannon = Skill("Mortar Cannon", group=3, level_stats={"totem_skill_area_of_effect_+%": 20})
+    grenade = Skill("Explosive Grenade", group=3, attack=True, by_totem=True)
+    other = Skill("Explosive Grenade", group=5, attack=True)
+    mods, _ = models.gem_stat_model([cannon, grenade, other])
+    got = [m for m in mods if m.get("line") == "1% increased Area of Effect"]
+    assert got == [{"kind": "Line", "line": "1% increased Area of Effect", "scale": 20.0, "skill": "Explosive Grenade",
+                    **({"group": 3} if "group" in got[0] else {})}]
+    # no totem skill in its group: nothing
+    assert not [m for m in models.gem_stat_model([cannon, other])[0] if m.get("line") == "1% increased Area of Effect"]
+
+
+def test_covp3_batch2_records():
+    from builder.ledger import coverage
+
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "trinity_resonance_loss_per_second", "Trinity")
+    assert coverage.stat_covered(covered, "skill_cannot_be_frozen", "Explosive Demise")

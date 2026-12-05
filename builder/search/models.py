@@ -6367,6 +6367,13 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                 targets = [main.name]
                 if main.name != name and shared_names(skills, main.group, {main.name}):
                     target_group = {main.name: main.group}
+            if entry.raw.get("to") == "totem":  # (COVP3: a totem meta gem's stat on the skills its totem uses: Mortar
+                # Cannon's grenades, its group's skills used by a totem, the bridge's byTotem)
+                targets = [s.name for s in skills if s is not skill and s.group is not None and s.group == skill.group
+                           and s.by_totem]
+                if not targets:
+                    continue
+                target_group = {t: skill.group for t in shared_names(skills, skill.group, set(targets))}
             if entry.raw.get("to") == "triggered":  # (the skills the supported skill triggers: its group's triggered ones)
                 targets = [s.name for s in skills if s is not skill and s.group is not None and s.group == skill.group
                            and s.triggered]

@@ -5504,6 +5504,35 @@ def affinity_steady(share: float, grant: int, loss: int = TRINITY_LOSS, top: int
     return sum(a * w for a, w in enumerate(dist))
 
 
+# (COVP3; trinity_resonance_loss_per_second 10, TrinityPlayer's constant, KeywordPopups Affinity "You lose 10 Affinity
+# per second of specific types if you haven't gained Affinity of that type in the past 8 seconds") A type gaining under
+# once per 8 s was taken to decay to 0 at once. Read now: after each gain (+grant) it loses `loss` a hit of the other
+# types (hits x (1 - share) a second), and from 8 s after the gain 10 a second more, until 0 or the next gain (gains
+# evenly spaced, 1 / (share x hits) apart: MEDIUM); its average over that gap. Small (it only matters at low hit rates;
+# PoB counts whole 30s), an UNDERCOUNT fixed. The stat's carriers: TrinityPlayer only (checked: Stats ids holding
+# "resonance" / "affinity" over GrantedEffectStatSets / QualityStats, Mods, PassiveSkills, SoulCoreStats, game 26650308;
+# second source the KeywordPopups text above).
+AFFINITY_DECAY_RATE = 10.0  # Affinity a second (trinity_resonance_loss_per_second 10)
+
+
+def affinity_sparse(share: float, hits: float, grant: float, loss: float = TRINITY_LOSS,
+                    decay: float = AFFINITY_DECAY_RATE, wait: float = AFFINITY_DECAY_WAIT) -> float:
+    """The average Affinity of a type gaining `grant` at `share` of `hits` a second, rarer than once per `wait` s (see
+    above): one gain, then -loss a hit of the others and from `wait` s also -decay a second, over the gap to the next."""
+    if share <= 0 or hits <= 0 or grant <= 0:
+        return 0.0
+    gap = 1.0 / (share * hits)
+    drain = loss * hits * (1 - share)
+    top = min(float(grant), float(AFFINITY_MAX))
+    first = min(gap, wait, top / drain if drain > 0 else math.inf)
+    area = (top + (top - drain * first)) / 2 * first
+    left = top - drain * first
+    if left > 1e-9 and gap > first:
+        rest = min(gap - first, left / (drain + decay))
+        area += (left + (left - (drain + decay) * rest)) / 2 * rest
+    return area / gap
+
+
 def highest_element_shares(reads: list[dict]) -> dict[str, float]:
     """{element: share of hits whose highest Elemental type it is}, from PoB's per-type hit averages under each random
     element mode (one read without random elements; ties go to the first of Fire, Cold, Lightning)."""
@@ -5523,7 +5552,8 @@ def trinity_affinity(shares: dict[str, float], hits: float, grant: int) -> tuple
     total, parts = 0.0, []
     for e in ELEMENTS:
         share = shares[e]
-        held = affinity_steady(round(share, 3), grant) if share * hits * AFFINITY_DECAY_WAIT >= 1 else 0.0
+        held = (affinity_steady(round(share, 3), grant) if share * hits * AFFINITY_DECAY_WAIT >= 1
+                else affinity_sparse(share, hits, grant))  # (COVP3: the 10 a second decay, not straight to 0)
         total += held
         if share > 0:
             parts.append(f"{e} highest on {share:.0%} of hits: {held:.0f}")

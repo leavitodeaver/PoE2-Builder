@@ -80,3 +80,59 @@
   sources: ["builder/search/models.py (HAZARD_LAYOUTS, hazards_on_boss)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ConductiveRunesPlayer)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-covp3-trinity-affinity-decay
+  title: "Trinity: a type gaining Affinity rarer than once per 8 s decays at 10 a second (conditions.affinity_sparse), not straight to 0"
+  kind: model
+  model: conditions
+  stats: ["trinity_resonance_loss_per_second"]
+  skill: [Trinity]
+  confidence: MEDIUM
+  notes: >-
+    KeywordPopups Affinity: "You lose 10 Affinity per second of specific types if you haven't gained Affinity of that type
+    in the past 8 seconds" (TrinityPlayer trinity_resonance_loss_per_second 10). conditions.trinity_affinity took such a
+    type to 0; affinity_sparse now averages one gain's sawtooth over the gap to the next (gains evenly spaced, MEDIUM): -3
+    a hit of the other types, and -10 a second more from 8 s after the gain. Small: it matters only at low hit rates, and
+    PoB counts whole 30s. Carriers (checked: Stats ids holding "resonance" / "affinity" over GrantedEffectStatSets /
+    QualityStats, Mods, PassiveSkills, SoulCoreStats, game 26650308: TrinityPlayer's constant; second source the
+    KeywordPopups text). Moves Trinity builds with a rarely-highest element: up, slightly.
+  sources: ["builder/search/conditions.py (AFFINITY_DECAY_RATE, affinity_sparse, trinity_affinity)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-covp3-mortar-cannon-totem-area
+  title: "Mortar Cannon's quality: N% increased Area of Effect on the grenades its totem fires (gem_stat to: totem)"
+  kind: gem_stat
+  to: totem
+  skill: Mortar Cannon
+  match: '^totem_skill_area_of_effect_\+%$'
+  replace: ['1% increased Area of Effect']
+  confidence: theory
+  notes: >-
+    MetaMortarCannonPlayer's quality row (GrantedEffectQualityStats, 1000 per mille: +1% a 1%) totem_skill_area_of_effect_+%;
+    PoB maps it nowhere (act_str.lua 14121, the quality row only; no stat description in PoB). The same stat on the
+    passives oracle_totems5 / oracle_totems8 reads "increased Area of Effect for Skills used by Totems" (PoB ModCache
+    1520 / 2799: AreaOfEffect INC, keyword Totem), so on the gem it is read as that, on the skills this totem uses: its
+    group's skills the bridge marks byTotem (the new `to: totem` in models.gem_stat_model). Moves Mortar Cannon builds
+    where area reaches a number (grenade blasts covering the boss: models' area reads): up.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (MetaMortarCannonPlayer)", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 1520, 2799"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-covp3-minion-skill-cannot-be-frozen
+  title: "skill_cannot_be_frozen on Skeleton / Daemon minion skills moves nothing counted (the tool never Freezes your minions)"
+  kind: gem_stat
+  match: '^skill_cannot_be_frozen$'
+  replace: []
+  stats: ["skill_cannot_be_frozen"]
+  confidence: theory
+  notes: >-
+    An implicit stat on minion skills (Explosive Demise, Gas Shot, Enrage, Death Storm, Ice Bomb, Great Hunt, Death from
+    Above; PoB minion.lua x8) and some monster skills (game 26650308 GrantedEffectStatSets); no stat description (PoB, game
+    files), read as the minion can't be Frozen while using the skill (UNVERIFIED). The tool never Freezes your minions:
+    boss Freeze reaches the player only (boss_hits' Freeze note: "minions and totems act on"; checked: grep of minion /
+    Frozen over builder/search: no minion Freeze model). So no number moves. GAP (named): boss Freeze on your minions
+    (if ever modelled, this stat exempts these skills).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua", "builder/search/boss_hits.py (the Freeze note ~2116)"]
+  test_in_game: "Not needed."
+  status: proposed

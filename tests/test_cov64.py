@@ -43,8 +43,8 @@ def test_cov64_gem_studded_header_is_no_effect():
 
 
 def test_cov64_the_unread_stay_open():
-    for line in ("+20% to Maximum Quality", "+25% to Maximum Quality"):
-        assert coverage.ignored_line_status(line, True)[0] != "model", line
+    for line in ("+20% to Maximum Quality", "+25% to Maximum Quality"):  # (COVP2's ad5cfcb3: read by rares.catalyst_quality)
+        assert coverage.ignored_line_status(line, True)[:2] == ("model", "model-read-covp2-breach-ring-max-quality"), line
     # (COV66: Surging Beast's second half is read since MECHC73's conditions SHIFT_AT_LEAST, TRAIN 160)
     assert coverage.ignored_line_status("being Shapeshifted for at least 8 seconds", True)[:2] == (
         "model", "model-read-cov66-surging-beast")
@@ -68,7 +68,9 @@ def test_cov64_gem52_readers_are_marked():
             assert coverage.stat_covered(covered, stat, skill) == ("model", entry), (stat, skill)
     # (the stats left open: Skyfall's fall time, no fall model reads it; Trinity's 10 a second, not used)
     assert coverage.stat_covered(covered, "comet_fall_time_ms", "Skyfall") is None
-    assert coverage.stat_covered(covered, "trinity_resonance_loss_per_second", "Trinity") is None
+    # (COVP3: Trinity's 10 a second is read now, conditions.affinity_sparse)
+    assert coverage.stat_covered(covered, "trinity_resonance_loss_per_second", "Trinity") == (
+        "model", "model-covp3-trinity-affinity-decay")
 
 
 def test_cov64_gem52_readers_hold_the_game_values():
