@@ -409,20 +409,48 @@ def landed_hits(read: dict, cadence: str = "use") -> tuple[float, str]:
     return hits, f"{boss_hits.boss_name(read) or 'the boss'}: {hits * 60:.1f} landed hits a minute"
 
 
+# (COV70; the coverage ranking's gem-stat "damage" slice: active_block_light_stun_threshold_+%_final "PoB never reads
+# this stat", Raise Shield in 52 of NINJA1's 305 saved builds) Raise Shield's "50% more Light Stun Threshold while
+# actively Blocking" (ShieldBlockPlayer constant 50, every level; the same stat on the [DNT] Kinetic Bash crossbow skill,
+# not live). While the shield is raised the build's Light Stun Threshold is x1.5, so the Light Stuns of that share of the
+# fight are read at it: rate = (1 - r) x rate(T) + r x rate(1.5 T), r the raised share (Raise Shield taps a second x
+# RAISED_TAP_SECONDS, the build's own taps from models.raised_plan, a round behind; 0 without taps: no change). Not
+# counted (labelled): the hits Blocked while raised (every Blockable one) are still read as landing at PoB's passive
+# Block chance, so the raised window's Light Stuns stay an overcount there either way (whether a Blocked hit can Light
+# Stun you: UNVERIFIED). Resonating Shield's held channel carries no such stat (checked: the stat sits on
+# ShieldBlockPlayer, HazardousHoldoutPlayer ([DNT]) and a Rogue Exile copy only, 26650308; no Mod or passive).
+RAISED_LIGHT_STUN_MORE = 0.5  # active_block_light_stun_threshold_+%_final 50
+
+
+def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
+    """(COV70) _light_stuns blended over the raised share `read["_raised_share"]` at RAISED_LIGHT_STUN_MORE's
+    threshold (the note above)."""
+    rate, how = _light_stuns(read, cadence)
+    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0)
+    threshold = _num(read.get("StunThreshold"))
+    if raised <= 0 or threshold <= 0 or rate <= 0:
+        return rate, how
+    up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE)}, cadence)[0]
+    blended = (1 - raised) * rate + raised * up
+    return blended, how + (f"; the {raised:.0%} of the fight with Raise Shield raised at 50% more Light Stun Threshold "
+                           f"({up * 60:.1f} a minute there; {rate * 60:.1f} without)")
+
+
 def light_stun_lost(stats: dict) -> tuple[float, list[dict]]:
-    """(the share of the fight lost to Light Stuns, rows): the note above. `stats`: LIGHT_STUN_FIELDS and "_boss"."""
+    """(the share of the fight lost to Light Stuns, rows): the note above. `stats`: LIGHT_STUN_FIELDS and "_boss"
+    (and "_raised_share": the share of the fight Raise Shield is raised, COV70)."""
     from builder.search import boss_hits
 
     worst = boss_hits._worst()
     if worst is not None and boss_hits.boss_name(stats) == worst:
-        picks = sorted(((*_light_stuns(read), name) for name, read in boss_hits.real_readings(stats)),
+        picks = sorted(((*_light_stuns_raised(read), name) for name, read in boss_hits.real_readings(stats)),
                        key=lambda r: -r[0])
         rate, how, _ = picks[0]
         others = ", ".join(f"{n}: {r * 60:.1f}" for r, _, n in picks[1:] if r > 0)
         how = f"the worst real preset ({how})" + (f"; the others a minute: {others}" if others else "")
     else:
-        rate, how = _light_stuns(stats)
-    upper = _light_stuns(stats, "defence")[0]
+        rate, how = _light_stuns_raised(stats)
+    upper = _light_stuns_raised(stats, "defence")[0]
     seconds = _num(stats.get("StunDuration")) or LIGHT_STUN_BASE
     if rate <= 0 and upper <= 0:
         return 0.0, []
@@ -1987,7 +2015,14 @@ RAISED_DOUBLE = re.compile(r"^double stun threshold while shield is raised$", re
 PARRY_THRESHOLD_INC = re.compile(rf"^{NUM}% increased stun threshold while parrying$", re.I)
 UNBREAKABLE_HEAVY = "support_stability_heavy_stun_threshold_+%_final_while_performing_action"
 STEADFAST_CHANNEL = "support_steadfast_stun_threshold_+%_final_while_channelling"
-HEAVY_STUN_SUPPORT_STATS = (UNBREAKABLE_HEAVY, STEADFAST_CHANNEL)
+# (COV70; the coverage ranking's gem-stat "damage" slice, "PoB never reads this stat") Styrn's Mountain (SupportStyrnsMountain,
+# requireSkillTypes ActiveBlock: Raise Shield, Resonating Shield): "{0}% more Stun Threshold for Heavy Stuns while using
+# Supported Skills" (constant 50), the same wording as Unbreakable's, so read the same way: x(1 + 50%) on the Heavy Stun
+# threshold of the supported action (Raise Shield taps: raised_tap_stun_of; a Resonating Shield channel: channel_stun_of).
+# PoB maps it nowhere (other.lua 17829 group only; no SkillStatMap entry). Its other line (more melee damage after a
+# Block) is a separate stat, not read here.
+KNIGHTS_LEGACY_HEAVY = "support_knights_legacy_heavy_stun_threshold_+%_final_while_performing_action"
+HEAVY_STUN_SUPPORT_STATS = (UNBREAKABLE_HEAVY, STEADFAST_CHANNEL, KNIGHTS_LEGACY_HEAVY)
 ACTIVE_BLOCK_CHANNELS = frozenset({"Resonating Shield"})  # a main skill that holds the shield raised all fight
 HEAVY_STUN_FIELDS = (*(f"{t}TakenHit" for t in ("Physical", "Fire", "Cold", "Lightning", "Chaos")), "StunThreshold",
                      "EvadeChance", "enemySkillTime",
@@ -2094,6 +2129,9 @@ def heavy_stun_scale(texts: list[str], support: dict | None, parry: bool = False
     if (u := _num(support.get(UNBREAKABLE_HEAVY))) > 0:
         scale *= 1 + u / 100
         what.append(f"x{1 + u / 100:.2f} Unbreakable")
+    if (k := _num(support.get(KNIGHTS_LEGACY_HEAVY))) > 0:  # (COV70: Styrn's Mountain, KNIGHTS_LEGACY_HEAVY's note)
+        scale *= 1 + k / 100
+        what.append(f"x{1 + k / 100:.2f} Styrn's Mountain")
     if channel and (s := _num(support.get(STEADFAST_CHANNEL))) > 0:
         scale *= 1 + s / 100
         what.append(f"x{1 + s / 100:.2f} Steadfast while channelling")

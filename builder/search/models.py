@@ -32437,6 +32437,64 @@ def concussive_runes_model(stuns: float, stun_how: str, groups: list[tuple]) -> 
     return mods, notes
 
 
+# Smash to Smithereens at the boss's Heavy Stuns (COV70; the coverage ranking's gem-stat "damage" slice: trigger_on_
+# heavy_stun_% "PoB never reads this stat"; an UNDERCOUNT: 0 before). The skill is granted by the unique gloves Facebreaker
+# ("Grants Skill: Level 1 Smash to Smithereens", once Way of the Stonefist transforms them: patch 0.5.2's note; 5 of
+# NINJA1's 305 saved builds wear them) and nothing else grants it (checked, 26650308: the one Mod of ModType
+# SmashToSmithereens is Facebreaker's HandWrapsUniqueStunDamageIncrease1; its gem base SkillGemSmashToSmithereens has
+# CraftingTypes [] / CraftingLevel 0, not a drop; trigger_on_heavy_stun_% sits on SmashToSmithereensPlayer's stat set
+# only, on no Mod or passive; PoB's other.lua 16473 is the stat's only PoB use; patch notes: 0.5.0 "New Unique item:
+# Facebreaker", 0.5.2 the no-sockets line, no other grant). The game (PoB other.lua SmashToSmithereensPlayer, the
+# game's rows): "Blows strong enough to Heavy Stun an enemy reverberate in an area around the enemy and heavily Break
+# Armour"; Attack / Area / Triggered / InbuiltTrigger / Cooldown (0.5 s, 1 stored use), trigger_on_heavy_stun_% 100
+# ("Triggers when you Heavy Stun an enemy"), 1.6 m radius, all Physical converted to Fire, 200% of its Fire damage dealt
+# as Armour Break. PoB gives it no trigger: without a rate its group scores 0 (or, put in Full DPS by hand, at its
+# Cooldown-capped attack rate as though pressed: an overcount). Now: one Smash per Heavy Stun of the boss, the boss's
+# Heavy Stuns a second from heavy_stun_rate (every source's fill: the main skill's hits, the other groups', Thorns',
+# Blood Loss', Dazed / Primed's, against the boss's threshold), capped at 1 / its Cooldown (PoB's, with the build's
+# Cooldown Recovery). The stunned boss is the area's centre, so the Smash hits it (HIGH by the text). Its group goes
+# into Full DPS at that rate (a side group; as the main skill its own rate). No Heavy Stun: 0, said (CLAUDE.md: no
+# source). Not counted: Heavy Stuns of the preset's adds (they Trigger a Smash too, but its area is centred on the
+# add, 1.6 m: reaching the boss UNVERIFIED; an undercount, said); a minion's Heavy Stun ("when YOU Heavy Stun": a
+# minion's hit is the minion's, the reading we take, UNVERIFIED). Its Armour Break rides conditions' other-group Break
+# (MECH89, its useRates row now 'triggered' at this rate).
+SMASH_SKILL = "Smash to Smithereens"
+SMASH_COOLDOWN = 0.5  # s, SmashToSmithereensPlayer's own (PoB's row first)
+SMASH_CHANCE = 1.0  # trigger_on_heavy_stun_% 100, every level
+
+
+def smash_smithereens_model(stuns: float, stun_how: str, groups: list[tuple], main_group: int | None
+                            ) -> tuple[list[dict], list[dict], dict[int, None]]:
+    """(COV70, the note above) `stuns` the boss's Heavy Stuns a second (heavy_stun_rate, `stun_how`); `groups`
+    [(group index, Cooldown s or None)] each holding Smash to Smithereens -> (a group-scoped trigger rate each, notes,
+    {side group: None} for Full DPS where the rate is above 0)."""
+    mods, notes, full = [], [], {}
+    for index, cooldown in groups:
+        wait = number(cooldown) if cooldown and number(cooldown) > 0 else SMASH_COOLDOWN
+        rate = min(max(0.0, number(stuns)) * SMASH_CHANCE, 1.0 / wait)
+        mods += in_group(trigger_rate(SMASH_SKILL, rate), index, {SMASH_SKILL})
+        label = "Facebreaker: Smash to Smithereens a second*"
+        if rate <= 0:
+            notes.append({"label": label, "value": 0, "confidence": "HIGH",
+                          "basis": (f"the boss is never Heavy Stunned ({stun_how}): \"Triggers when you Heavy Stun an "
+                                    "enemy\", so no Smash (0, CLAUDE.md: no source)"),
+                          "play": "Nothing in the build Heavy Stuns the boss: Facebreaker's Smash to Smithereens adds "
+                                  "nothing"})
+            continue
+        if index != main_group:
+            full[index] = None
+        capped = " (its Cooldown's cap)" if rate >= 1.0 / wait - 1e-9 else ""
+        notes.append({"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
+                      "basis": (f"one Smash a Heavy Stun of the boss: {stuns:.3f} Heavy Stuns a second ({stun_how}), "
+                                f"at most one per {wait:.2f} s Cooldown{capped}: \"Triggers when you Heavy Stun an "
+                                "enemy\" (trigger_on_heavy_stun_% 100, SmashToSmithereensPlayer), centred on the "
+                                "stunned boss. PoB gives it no trigger (0 before). The adds' Heavy Stuns not counted "
+                                "(an undercount); a minion's Heavy Stun taken not to Trigger it (UNVERIFIED)"),
+                      "play": (f"Heavy Stun the boss: each Heavy Stun Triggers Facebreaker's Smash to Smithereens on "
+                               f"it. Without Heavy Stuns +0; with them {rate:.2f} Smashes a second")})
+    return mods, notes, full
+
+
 # Rain of Blades' Falling Blades at the rate the build's Projectile Attacks feed them (MECHB80; MECHB78's ranked list:
 # triggered_rain_of_blades_% "PoB never reads this stat", Rain of Blades in 4 of NINJA1's 305 saved builds; scratch/
 # mechb80/open_check.md row 40). The game (PoB other.lua RainOfBladesPlayer / RainOfBladesTriggeredPlayer, the game's

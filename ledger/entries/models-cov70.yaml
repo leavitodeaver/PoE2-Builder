@@ -1,0 +1,95 @@
+# COV70 (5 Dec 2026; the manager's COV70 brief: the coverage ranking's gem-stat "damage" slice, coverage_claims.md).
+# Each entry: a gem stat the audit ranked open (PoB never reads it), now read by a model (new or existing) by its value
+# or by the behaviour it switches on. Every reader below was read in the code on 38c86486 or later.
+
+# --- (b) new readers ----------------------------------------------------------------------------------------------------
+- id: model-cov70-smash-smithereens-trigger
+  title: "Facebreaker's Smash to Smithereens Triggers on the boss's Heavy Stuns (models.smash_smithereens_model)"
+  kind: model
+  model: smash_smithereens
+  stats: ["trigger_on_heavy_stun_%"]
+  skill: [Smash to Smithereens]
+  confidence: MEDIUM
+  notes: >-
+    trigger_on_heavy_stun_% 100 ("Triggers when you Heavy Stun an enemy") on SmashToSmithereensPlayer, the skill
+    Facebreaker grants once Way of the Stonefist transforms it (patch 0.5.2). PoB reads the stat nowhere (other.lua 16473
+    lists it; no SkillStatMap / Module entry): the skill had no trigger, so its group scored 0 (or, put in Full DPS by
+    hand, its Cooldown-capped attack rate as though pressed). Now one Smash a Heavy Stun of the boss (models.
+    heavy_stun_rate: every source's fill against the boss's threshold) capped at 1 / its Cooldown (PoB's useRates
+    cooldown, 0.5 s base), as a group-scoped trigger rate; a side group goes into Full DPS. Moves the Facebreaker builds
+    (5 of NINJA1's 305 saved builds wear it; the Stonefist transform decides whether PoB makes the group) that Heavy
+    Stun the boss; 0 where nothing Heavy Stuns it. Caveats checked: every Heavy Stun source heavy_stun_rate reads (the
+    main skill, other groups, Thorns, Blood Loss, Dazed / Primed); the adds' Heavy Stuns are a labelled gap (the area is
+    centred on the add; an undercount); a minion's Heavy Stun taken not to Trigger it ("when you Heavy Stun", UNVERIFIED).
+    Only source (checked: Mods of ModType SmashToSmithereens = HandWrapsUniqueStunDamageIncrease1 only; the gem base's
+    SkillGems row CraftingTypes [] / CraftingLevel 0; the stat on no other stat set / Mod / passive; patch notes 0.5.0 /
+    0.5.2).
+  sources: ["builder/search/models.py (SMASH_SKILL, smash_smithereens_model)",
+            "builder/search/assumptions.py (Assumptions.smash_smithereens)"]
+  test_in_game: "With Facebreaker transformed, Heavy Stun a boss: does one Smash fire per Heavy Stun, centred on the boss?"
+  status: proposed
+
+- id: model-cov70-raise-shield-light-stun-threshold
+  title: "Raise Shield's 50% more Light Stun Threshold while raised, at its taps' share of the fight (recovery.light_stun_lost)"
+  kind: model
+  model: light_stun_lost
+  stats: ["active_block_light_stun_threshold_+%_final"]
+  skill: [Raise Shield]
+  confidence: MEDIUM-LOW
+  notes: >-
+    active_block_light_stun_threshold_+%_final 50 (ShieldBlockPlayer, every level; "more Light Stun Threshold while
+    actively Blocking" by its id: the stat has no text line, checked in PoB's StatDescriptions) is read nowhere by PoB
+    (other.lua 13559 lists it). MECHC49's time lost to Light Stuns (recovery.light_stun_lost) now reads the share of the
+    fight the shield is raised, r = Raise Shield taps a second x 0.55 s (models.raised_plan's taps, the build's own, a
+    round behind), at 1.5 x the Stun Threshold: rate = (1 - r) x rate(T) + r x rate(1.5 T) (recovery._light_stuns_raised);
+    no taps: unchanged. Moves the builds that tap Raise Shield (52 of NINJA1's 305 socket it) by a fraction of their
+    Light Stun time (a small DPS rise). Caveats checked: the stat's other carriers (HazardousHoldoutPlayer, the [DNT]
+    Kinetic Bash; a Rogue Exile copy; no Mod or passive, 26650308); Resonating Shield's held channel carries no such stat;
+    hits Blocked while raised are still read at PoB's passive Block chance (whether a Blocked hit can Light Stun you:
+    UNVERIFIED; an overcount of the raised window's stuns either way, labelled).
+  sources: ["builder/search/recovery.py (RAISED_LIGHT_STUN_MORE, _light_stuns_raised, light_stun_lost)",
+            "builder/search/assumptions.py (the Light Stun block: _raised_share)"]
+  test_in_game: "Tap Raise Shield into a boss's medium hits: are fewer of them Light Stunning you while it's raised?"
+  status: proposed
+
+- id: model-cov70-styrns-mountain-heavy-stun-threshold
+  title: "Styrn's Mountain's 50% more Heavy Stun threshold while using the shield skill it supports (recovery.heavy_stun_scale)"
+  kind: model
+  model: heavy_stun_scale
+  stats: ["support_knights_legacy_heavy_stun_threshold_+%_final_while_performing_action"]
+  skill: [Styrn's Mountain]
+  confidence: MEDIUM
+  notes: >-
+    "{0}% more Stun Threshold for Heavy Stuns while using Supported Skills" (SupportStyrnsMountain, constant 50;
+    requireSkillTypes ActiveBlock, so it supports Raise Shield and Resonating Shield only). PoB maps it nowhere. The
+    same wording as Unbreakable's support_stability_heavy_stun_threshold_+%_final_while_performing_action, which
+    recovery.heavy_stun_scale already reads x(1 + N%) for the supported action; this stat now beside it
+    (KNIGHTS_LEGACY_HEAVY, read from the action skill's support stats by _heavy_stun_reads): Raise Shield taps'
+    Heavy Stuns on you (raised_tap_stun_of) and a Resonating Shield channel's (channel_stun_of). Moves the builds
+    that put Styrn's Mountain on their shield skill: less time Heavily Stunned, more time on the main skill.
+  sources: ["builder/search/recovery.py (KNIGHTS_LEGACY_HEAVY, HEAVY_STUN_SUPPORT_STATS, heavy_stun_scale)"]
+  test_in_game: "Not needed (the same rule as Unbreakable's)."
+  status: proposed
+
+# --- (d) no effect on a number we score -----------------------------------------------------------------------------------
+- id: gem-cov70-storm-lance-detonated-volley
+  title: "Storm Lance's 0.2 s detonated volley: the 16 bolts' spread in time, not their count (no damage effect)"
+  kind: gem_stat
+  match: '^overcharged_spear_detonated_duration_ms$'
+  replace: []
+  stats: ["overcharged_spear_detonated_duration_ms"]
+  skill: [Storm Lance]
+  confidence: LOW
+  notes: >-
+    overcharged_spear_detonated_duration_ms 200 is a constant on every StormLancePlayer stat set (and the Rogue Exile
+    Huntress copy) with no text (checked: the game's storm_lance statset_0-3.csd and PoB's StatDescriptions carry no line
+    for it; no Mod or passive holds it). The skill's text: "If the Spear is Detonated by another Skill, it immediately
+    unleashes a volley of bolts and expires"; the volley's size is overcharged_spear_detonate_number_of_beams 16 (GEM17's
+    model-gem17-storm-lance-detonation, which counts PoB's Detonation set once a detonation, models.DETONATED_SETS). Read
+    as the time the 16 bolts take to leave the spear after a Detonation (0.2 s): it moves when within the volley a bolt
+    lands, not how many land, so no DPS, Shock or ground number changes (LOW, UNVERIFIED: a reading of a hidden stat's
+    name; if Skill Effect Duration stretched it, the count stays 16). No effect on any number we score.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (StormLancePlayer stat sets)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/storm_lance/"]
+  test_in_game: "Not needed."
+  status: proposed

@@ -7200,6 +7200,9 @@ class Assumptions:
         wave_mods, wave_notes = wave_mods + blade_mods, wave_notes + blade_notes
         storm_mods, storm_notes = storm_mods + bell_mods + wave_mods, storm_notes + bell_notes + wave_notes
         storm_groups = {**storm_groups, **{g: None for g in bell_groups}}
+        smash_mods, smash_notes, smash_groups = self.smash_smithereens(stats, found, main)  # (COV70: Facebreaker)
+        storm_mods, storm_notes = storm_mods + smash_mods, storm_notes + smash_notes
+        storm_groups = {**storm_groups, **smash_groups}
         cannon_mods, cannon_notes = self.cannons_ready(texts, found)  # (MECHB37: Cannons, Ready!'s totems act on your shots)
         # (MECHB38: Valako's Charge at the rate the boss's Lightning hits fill it; its side group in Full DPS)
         valako_mods, valako_notes, valako_groups = self.valakos_charge(stats, found, main)
@@ -7528,7 +7531,11 @@ class Assumptions:
                      "(tanks it): none lost, but the full hit lands" if moves > 0 else "")}]
         # (MECHC50; R40-4, the manager's call in MECHC50's brief, item 3d: LAND it) time lost to Light Stuns on you
         # (recovery.light_stun_lost), the same switch
-        light_read = {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen, "_texts": texts}
+        # (COV70: Raise Shield's 50% more Light Stun Threshold while raised, at its taps' share: last pass's presses)
+        shield_taps = (getattr(build, models.ITEM_PRESSES, None) or {}).get(models.RAISE_SHIELD)
+        light_read = {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen, "_texts": texts,
+                      "_raised_share": min(1.0, models.number(shield_taps[0]) * recovery_mod.RAISED_TAP_SECONDS)
+                      if shield_taps else 0.0}
         stunned, stun_rows = recovery_mod.light_stun_lost(light_read)
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
         action_raise, action_immune = 0.0, False
@@ -20750,6 +20757,22 @@ class Assumptions:
             rows.append((index, skill.name, share, f"its share of the bar's fill: {hits:.2f} hits a second at {used} x "
                                                    f"{each:.1%} of the bar a hit; MEDIUM-LOW"))
         return models.concussive_runes_model(stuns, stun_how, rows)
+
+    def smash_smithereens(self, stats: dict, found: list[models.Skill], main: models.Skill | None
+                          ) -> tuple[list[dict], list[dict], dict[int, None]]:
+        """(COV70) Facebreaker's Smash to Smithereens at the boss's Heavy Stuns (models.smash_smithereens_model), each
+        group holding it with its own Cooldown from PoB's useRates row."""
+        smash_at = sorted({s.group for s in found if s.name == models.SMASH_SKILL and s.group is not None})
+        if not smash_at:
+            return [], [], {}
+        stuns, stun_how = models.heavy_stun_rate(stats)
+        smash_rows = []
+        for index in smash_at:
+            spot = self.skill_spot(index, models.SMASH_SKILL)
+            row = (next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
+                   if spot else {})
+            smash_rows.append((index, row.get("cooldown")))
+        return models.smash_smithereens_model(stuns, stun_how, smash_rows, main.group if main is not None else None)
 
     def projectile_attack_hits(self, stats: dict, main: models.Skill | None,
                                skip: frozenset[str] = frozenset()) -> tuple[float, str]:
