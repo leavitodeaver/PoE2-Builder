@@ -65,3 +65,20 @@
   sources: ["builder/search/models.py (ALT_KEEP_GLORY, glory_keeps, glory_cost_kept)",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcTools.lua:161-176", "https://poe2db.tw/us/Advanced_Thaumaturgy (5 Dec 2026)"]
   status: pending_hook
+
+- id: gem-covu4-tempest-flurry-alt-quality-extra-targets
+  title: 'Tempest Flurry, alternate quality (Advanced Thaumaturgy) "Final Strike targets N additional nearby enemies": no other target on a boss'
+  kind: gem_stat
+  skill: Tempest Flurry
+  match: '^final_strike_number_of_spirit_strikes$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    COVU4 (coverage family 2). TempestFlurryPlayer's alternate quality, 0.1 a quality point (PoB act_int.lua 21404
+    altQualityStats, mapped to nothing; text "Final Strike targets {0} additional nearby enemies", skill stat
+    descriptions). Extra targets are OTHER enemies (the text's "additional nearby enemy"), so the boss takes no more
+    hits: the same reading as Mana Tempest's split (gem-mana-tempest-split). Damage to a preset's adds is not scored.
+    UNVERIFIED in play whether a spirit strike may pick the same enemy twice (no source says so).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua:21404", "https://poe2db.tw/us/Tempest_Flurry"]
+  test_in_game: "Not needed for boss damage."
+  status: proposed

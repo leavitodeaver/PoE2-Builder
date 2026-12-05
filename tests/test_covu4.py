@@ -68,3 +68,9 @@ def test_alternate_quality_build_readers():
     assert models.glory_keeps(g, ["Hammer of the Gods", "Spark"]) == {"Hammer of the Gods": 0.5}
     assert g.asked[-1][1] == {"levelStats": ["Hammer of the Gods"]}
     assert models.glory_keeps(g, ["Spark"]) == {}
+
+
+def test_tempest_flurry_alt_quality_marked():
+    from builder.ledger import coverage
+    found = coverage.gem_stat_pattern_entry("final_strike_number_of_spirit_strikes", "Tempest Flurry")
+    assert found is not None and found.id == "gem-covu4-tempest-flurry-alt-quality-extra-targets" and not found.replace
