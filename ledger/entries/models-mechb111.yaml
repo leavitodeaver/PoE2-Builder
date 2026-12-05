@@ -50,3 +50,23 @@
   sources: ["builder/search/models.py (FONT_OF_BLOOD_STAT's note, font_leech, in_font, MINION_NO_FONT, FONT_STACKED)",
             "builder/search/assumptions.py (font_leech_stats, called by minion_boss_kill_rates)"]
   status: proposed
+
+- id: gem-stat-mechb111-interface-only
+  title: "Skill-interface stats that move no number: range indicators, skill indicators off, an animation flag, a minion-type label, a projectile-count label, a stat set marked as dealing no hit damage, and the empty 'display nothing' stat"
+  kind: gem_stat
+  match: '^(active_skill_show_cull_range|active_skill_show_freeze_range|disable_all_skill_indicators|play_commanded_additive_animation|display_minion_monster_type|show_number_of_projectiles|display_statset_no_hit_damage|dummy_stat_display_nothing)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Each stat only shapes what the game's interface shows (checked: scratch/mechb110/evid.py over every 26650308 table,
+    5 Dec: each sits on GrantedEffectStatSets / PerLevel rows as a marker; no PoB code outside its Data files reads any
+    of them; dummy_stat_display_nothing also fills empty quality / Legion passive / mod slots and has no text in any
+    .csd file; the show_* stats draw the cull / freeze range on the target, the culling and Freeze themselves being
+    other stats the models and PoB read (Culling Strike lines, Freeze buildup); show_number_of_projectiles and
+    display_minion_monster_type label the gem; display_statset_no_hit_damage marks a stat set with no damage stats,
+    which PoB already scores at no hit damage; disable_all_skill_indicators / play_commanded_additive_animation are
+    interface / animation flags). None changes a hit, a rate, a duration or a defence against one boss. Second source:
+    PoB's own SkillStatMap has no map for them (it maps every stat it reads); no patch note names them (grep_notes.py,
+    no hit: not proof of absence).
+  test_in_game: "Not needed."
+  status: proposed
