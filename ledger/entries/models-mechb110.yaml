@@ -50,3 +50,25 @@
   sources: ["builder/search/models.py (ON_KILL_TWICE_STAT, TEAR_STAT, on_kill_twice, on_kill_effects; energy_gain / melee_kill_feed)",
             "builder/search/assumptions.py (on_kill_twice, kalguur_kill_rate's twice)"]
   status: proposed
+
+- id: model-mechb110-command-skills-flag
+  title: "A skill that is a Command (skill_is_command): its uses feed 'whenever you use a Command Skill' lines through models.command_uses (Mist Raven's Mirror Breaker now counted; other unmapped Commands a labelled GAP)"
+  kind: model
+  model: command_uses
+  stats: ["skill_is_command"]
+  confidence: MEDIUM
+  notes: >-
+    skill_is_command is a type flag with no description text, set on 25 player stat sets, every one a Command
+    (CommandSkeletalReavers / Sniper / FrostMage / StormMage / Arsonist / Brutes, CommandPackleader, CommandMistRaven,
+    CommandMadFlight, eleven djinn Commands, CommandCorpseBeetleExplode, CommandCompanion, CommandUnloadAmmo,
+    CommandDeathFromAbove, GenericMinionCommand) (checked: scratch/mechb110/evid.py over every 26650308 table: those
+    GrantedEffectStatSets rows only; no PoB code names it). Its meaning, "this skill is a Command", is what the game's
+    Command lines read: Puppet Master's stacks, Replenishing Horde's revives, Archon of Undeath's on-Command gain
+    (models.command_uses, every mapped Command pressed on its cooldown over the minion's Cooldown Recovery, its cast a
+    floor; a chosen press rate wins). The player's Command skills carry no cooldown (GrantedEffectsPerLevel Cooldown 0);
+    the cooldown is the minion's own skill's. COMMANDS maps the Skeletal Reaver, Sniper, Storm / Frost Mage, Arsonist,
+    Brute, the Azmerian Wolf and (MECHB110) the Mist Raven's Mirror Breaker (12 s, cast 1 s). GAP, labelled in
+    puppet_master_model's note: the djinns' Commands (MECH-A's skills), Mad Flight, Death From Above, Packleader, Corpse
+    Beetle, Unload Ammo and a Companion's Command aren't counted (an UNDERCOUNT for Command-use lines on those builds).
+  sources: ["builder/search/models.py (COMMANDS, command_uses, command_every, puppet_master_model)"]
+  status: proposed

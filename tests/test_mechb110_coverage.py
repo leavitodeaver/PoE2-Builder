@@ -81,3 +81,11 @@ def test_kalguur_on_kill_remnants_count_the_doubled_effects():
     assert assumptions.kalguur_kill_rate(0.0, "", level, kills)[0] == pytest.approx(0.2)
     rate, how = assumptions.kalguur_kill_rate(0.0, "", level, kills, (0.5, "Tear"))
     assert rate == pytest.approx(0.3) and "x1.5" in how
+
+
+def test_the_mist_ravens_mirror_breaker_counts_as_a_command_use():
+    raven = Skill("Mist Raven", group=4, summon={"limit": 1, "persistent": True})
+    uses, parts = models.command_uses([raven])
+    assert uses == pytest.approx(1 / 12.0) and parts == ["Mirror Breaker every 12 s"]
+    fast = Skill("Mist Raven", group=4, cooldown_recovery=2.0, summon={"limit": 1, "persistent": True})
+    assert models.command_uses([fast])[0] == pytest.approx(1 / 6.0)

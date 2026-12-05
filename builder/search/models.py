@@ -1973,6 +1973,13 @@ COMMANDS = {  # minion skill (a substring of its name): [(Command, cooldown s, c
     "Skeletal Frost Mage": [("Ice Bomb", 8.0, 1.25), ("Ice Armour", 12.0, 1.0)],
     SKELETAL_BRUTE: [("Shattering Roar", SHATTERING_ROAR_COOLDOWN, SHATTERING_ROAR_CAST)],
     "Azmerian Wolf": [("Eternal Hunt", 15.0, 4.0)],
+    # (MECHB110, coverage template skill_is_command) the Mist Raven's Command Mirror Breaker: MistRavenCommandDiveBomb
+    # cooldown 12 s (MIRROR_BREAKER_COOLDOWN, GrantedEffectsPerLevel 21453), the player's Command cast 1 s
+    # (CommandMistRavenPlayer CastTime 1000, 26650308). Not mapped (a GAP, labelled in puppet_master_model's note): the
+    # djinns' Commands (MECH-A's), Mad Flight, Death From Above, Packleader, Corpse Beetle, Unload Ammo and a Companion's
+    # Command: the player's Command skills (skill_is_command on 25 stat sets, checked: every 26650308 GrantedEffectStatSets
+    # row) carry no cooldown of their own (GrantedEffectsPerLevel Cooldown 0); theirs sit on each minion's own skill.
+    "Mist Raven": [("Mirror Breaker", 12.0, 1.0)],
 }
 PUPPET_CHANCE = re.compile(r"(\d+(?:\.\d+)?)% surpassing chance to gain a puppet master stack whenever you use a command "
                            r"skill", re.I)
@@ -2182,7 +2189,8 @@ def puppet_master_model(skills: list[Skill], texts: list[str]) -> tuple[list[dic
     if uses <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{chance:g}% Surpassing Chance a Command, but no minion here has a Command this model "
-                              "maps (djinns, Mirror Breaker, Mad Flight, Death From Above aren't mapped): 0, not a flat guess"}]
+                              "maps (djinns, Mad Flight, Death From Above, Packleader, Corpse Beetle, a Companion's Command aren't mapped: "
+                              "a GAP): 0, not a flat guess"}]
     most = PUPPET_STACKS + _summed(PUPPET_MAX, texts)
     duration = PUPPET_SECONDS * max(0.0, 1 + _summed(PUPPET_DURATION, texts, True) / 100)
     effect = max(0.0, 1 + _summed(PUPPET_EFFECT, texts, True) / 100)
