@@ -9480,6 +9480,21 @@ class Assumptions:
             number(stats.get("IgniteDPS"))) if getattr(build, "ground_life_ignite", None) else (0.0, []))
         hand_mods += [models.added_input("IgnitedGroundIgnite", burn)] if burn > 0 else []
         hand_notes += burn_notes
+        if any(s.name == models.HERALD_OF_ASH and s.group is not None for s in found) and main is not None:
+            # (COV69: Herald of Ash's Ignite from the adds the main Attack Overkills; PoB scores the explosion 0)
+            hoa_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[
+                models.HERALD_OF_ASH])["skills"] if r.get("name") == models.HERALD_OF_ASH and r.get("levelStats")), {})
+            hoa_hit = build.call("stats", fields=["AverageHit", "MainHandAverageHit"])
+            hoa_dps, hoa_notes = models.herald_of_ash_model(
+                number(stats.get(bosses.KILLS_STAT)),
+                number(hoa_hit.get("AverageHit")) or number(hoa_hit.get("MainHandAverageHit")),
+                number(stats.get(bosses.ADD_LIFE_STAT)), bool(main.attack),
+                number(hoa_level.get(models.HOA_BURN_STAT)) or models.HOA_BURN,
+                number(hoa_level.get(models.HOA_THRESHOLD_STAT)) or models.HOA_THRESHOLD,
+                number(build.call("getConfig")["input"].get("enemyFireResist")), number(stats.get("IgniteDPS")),
+                forbidden=forbidden)
+            hand_mods += [models.added_input("HeraldOfAsh", hoa_dps)] if hoa_dps > 0 else []
+            hand_notes += hoa_notes
         if main is not None and any(models.PRESENCE_LOWEST.match(e["text"].strip()) for e in source_lines):
             low_mods, low_notes = models.presence_lowest_ignite(  # (MECH116, POBR1: PoB applies it to hits only)
                 [e["text"] for e in source_lines], build.call("enemyResists"),

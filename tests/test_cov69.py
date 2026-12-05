@@ -1,6 +1,8 @@
 """COV69 (5 Dec 2026; the coverage ranking's gem-stat "damage" slice): engine-free checks of the audit's readings and of
 the new reader (models.flame_breath_empowered_rage)."""
 
+import math
+
 import pytest
 
 from builder.ledger import coverage
@@ -33,6 +35,8 @@ LINKS = (
      "model-read-cov69-area-on-the-one-target"),
     ("midnight_star_gain_ice_seeds_equal_to_enemy_power_on_kill_with_critical_hit", "Midnight Zenith",
      "model-cov69-midnight-zenith-kill-petals"),
+    ("herald_of_ash_overkill_threshold_%", "Herald of Ash", "model-cov69-herald-of-ash-overkill"),
+    ("herald_of_ash_burning_%_overkill_damage_per_minute", "Herald of Ash", "model-cov69-herald-of-ash-overkill"),
     # (COV68's link, which test_cov60b pinned open before: moved here)
     ("unleash_static_field_time_till_final_strike_ms", "Crash Lightning", "model-read-cov68-crash-lightning-final"),
 )
@@ -93,3 +97,28 @@ def test_midnight_zenith_takes_petals_from_crit_kills_of_adds_only():
     both = models.midnight_zenith_model(0.5, "c", 0.0, 0.0, 1.0, "b", 1000.0, level, 10.0, 100.0,
                                         kill_petals=2.0, kill_how="adds")[1][0]["value"]
     assert both > one
+
+
+def test_herald_of_ash_overkill_share():
+    assert models.hoa_overkill(10_000.0, 1_000.0)[:2] == (1.0, 9_000.0)  # one-shot from full
+    assert models.hoa_overkill(1_100.0, 1_000.0)[:2] == (0.0, 0.0)  # 100 Overkill < 20% of 1,000
+    share, over, _ = models.hoa_overkill(500.0, 1_000.0)  # several hits: the last one's Overkill uniform on (0, 500)
+    assert share == pytest.approx(1 - 200 / 500) and over == pytest.approx(350.0)
+    assert models.hoa_overkill(0.0, 1_000.0)[0] == 0.0 and models.hoa_overkill(500.0, 0.0)[0] == 0.0
+
+
+def test_herald_of_ash_ignites_the_boss_only_from_add_kills_and_only_past_the_builds_own_ignite():
+    lone = models.herald_of_ash_model(0.0, 10_000.0, 1_000.0, True, 1380.0, 20.0, 0.0, 0.0)
+    assert lone[0] == 0.0 and "no killable adds" in lone[1][0]["basis"]
+    spell = models.herald_of_ash_model(0.1, 10_000.0, 1_000.0, False, 1380.0, 20.0, 0.0, 0.0)
+    assert spell[0] == 0.0 and "isn't an Attack" in spell[1][0]["basis"]
+    gain, notes = models.herald_of_ash_model(0.1, 10_000.0, 1_000.0, True, 1380.0, 20.0, 0.0, 0.0)
+    ignite = 9_000.0 * 1380 / 60 / 100  # 2,070 a second
+    assert gain == pytest.approx(ignite * (1 - math.exp(-0.1 * 3.0)))
+    assert notes[0]["entry"] == models.HOA_ENTRY
+    # the boss's Fire resistance and a stronger own Ignite cut it
+    resisted = models.herald_of_ash_model(0.1, 10_000.0, 1_000.0, True, 1380.0, 20.0, 50.0, 0.0)[0]
+    assert resisted == pytest.approx(gain / 2)
+    assert models.herald_of_ash_model(0.1, 10_000.0, 1_000.0, True, 1380.0, 20.0, 0.0, 5_000.0)[0] == 0.0
+    assert models.herald_of_ash_model(0.1, 10_000.0, 1_000.0, True, 1380.0, 20.0, 0.0, 0.0,
+                                      forbidden={models.HOA_ENTRY}) == (0.0, [])

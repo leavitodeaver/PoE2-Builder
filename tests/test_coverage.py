@@ -1614,7 +1614,10 @@ def test_cov48_mech93_readers_are_model_read_and_the_spell_magnitude_stand_in_is
             ("triggered_by_primary_skill", "Repulsion Wave", "model-mech93-repulsion-use"),
             ("base_deal_no_damage", "Repulsion", "model-mech93-repulsion-use")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", entry_id), (stat, skill)
-    for stat, skill in (("support_creeping_chill_cold_damage_equal_to_%_ice_crystal_maximum_life", "Creeping Chill"),):
+    # (COV69: the crystal-Life stat is MECH94's _creeping_chill_magnitude's, model-read-cov69-creeping-chill-magnitude)
+    assert coverage.stat_covered(covered, "support_creeping_chill_cold_damage_equal_to_%_ice_crystal_maximum_life",
+                                 "Creeping Chill") == ("model", "model-read-cov69-creeping-chill-magnitude")
+    for stat, skill in ():  # (TRAIN 170 merge: Repulsion's Fragility closed by MECHC93, Creeping Chill's by COV69)
         assert coverage.stat_covered(covered, stat, skill) is None, stat
     # (MECHC93: MECH123's conditions.repulsion_fragility reads Repulsion's Fragility since; gems-mechc93.yaml links it)
     assert coverage.stat_covered(covered, "curse_repulsion_applies_X_fragility", "Repulsion") == (

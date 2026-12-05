@@ -229,3 +229,34 @@
   sources: ["builder/search/models.py (midnight_kill_petals, midnight_zenith_model)", "builder/search/assumptions.py (Assumptions.midnight_zenith)", "builder/search/bosses.py (kill_stats)"]
   test_in_game: "Kill white monsters with crits while Midnight Zenith is active: one Arctic Petal per kill?"
   status: proposed
+
+- id: model-cov69-herald-of-ash-overkill
+  title: "Herald of Ash's Ignite on the boss from the adds the main Attack Overkills (models.herald_of_ash_model; PLANS kw-overkill item 2)"
+  kind: model
+  model: herald_of_ash
+  stats: ["herald_of_ash_overkill_threshold_%", "herald_of_ash_burning_%_overkill_damage_per_minute"]
+  skill: [Herald of Ash]
+  confidence: LOW
+  notes: >-
+    PoB reads Herald of Ash's Overkill only from its hoaOverkill box (ConfigOptions 446-447: a SkillData key no Module
+    reads; checked: grep hoaOverkill over PoB's src), so the Explosion set scores 0. The game (26650308): "enemies you
+    sufficiently Overkill with non-Herald Attacks will cause an explosion that Ignites nearby enemies based on the
+    Overkill damage dealt"; threshold 20% of the enemy's maximum Life; "Base Ignite damage is {0}% of Overkill damage"
+    from herald_of_ash_burning_%_overkill_damage_per_minute (1000 at gem 1, 1380 at 20, +15 a quality point; per minute,
+    so 23% a second at 20); the Explosion set's radius 1.2 m and 3 s. Read from the build: the boss preset's add kills a
+    second and one add's Life (bosses.kill_stats; a lone boss: 0, its own death ends the fight), the main skill's
+    AverageHit when it is an Attack (else 0), the Overkill (a hit >= the add's Life kills from full, H - L; a smaller
+    hit's last Overkill uniform on (0, H)), the boss's Fire resistance, PoB's own IgniteDPS (only the strongest Ignite
+    deals damage: the Herald adds what it beats it by), held 1 - exp(-passing kills x 3 s) of the fight. Added as its
+    own source (added_input HeraldOfAsh). LOW: the add taken to die within 1.2 m of the boss, the boss-side hit standing
+    in for the add-side one, no Ignite Magnitude modifiers (UNVERIFIED, lower), and the explosion taken to Ignite
+    outright (whether it needs 50% Flammability like a no-Hit Ignite: UNVERIFIED, a research question). Moves Herald of
+    Ash builds with an Attack main (40 of NINJA1's 305 builds socket the Herald) against the presets with adds (the King
+    in the Mists, Atziri); the default worst case (a lone boss): +0. Caveats checked: other Overkill readers (stat ids
+    holding overkill over 26650308's stat sets / Mods / PassiveSkills: Trampletoe's overkill_damage_%_as_physical_to_
+    nearby_enemies, the Frozen Vortex [DNT-UNUSED] stats; none feeds this); the Herald's alt quality
+    herald_of_ash_fire_damage_+% is PoB's (FireDamage INC).
+  sources: ["builder/search/models.py (hoa_overkill, herald_of_ash_model)", "builder/search/assumptions.py (Herald of Ash hook)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/plans/kw-overkill.md"]
+  test_in_game: "Kill a white monster beside a boss with a big Attack hit while Herald of Ash is up: is the boss Ignited, and for how long?"
+  status: proposed

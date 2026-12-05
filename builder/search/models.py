@@ -19760,6 +19760,98 @@ def ground_life_ignite_model(found: list | None, fire_resist: float, own_ignite:
     return added, notes
 
 
+# Herald of Ash's Ignite from adds you Overkill (COV69; PLANS kw-overkill.md item 2, written "not built" when no preset
+# had adds; the King in the Mists' and Atziri's presets have them now; an UNDERCOUNT: PoB reads the skill's overkill only
+# from its hoaOverkill box, ConfigOptions 446-447, whose SkillData key no Module reads, so the Explosion set scores 0).
+# The game (26650308): ActiveSkills herald_of_ash "While active, enemies you sufficiently [Overkill] with non-[Herald]
+# [Attack|Attacks] will cause an explosion that [Ignite|Ignites] nearby enemies based on the [Overkill] damage dealt";
+# HeraldOfAshPlayer herald_of_ash_overkill_threshold_% 20 ("Ignite surrounding enemies if Overkill damage is at least
+# {0}% of enemy's maximum Life"); its Explosion set (HeraldOfAshOnKillPlayer, radius 1.2 m, base_skill_effect_duration
+# 3000) herald_of_ash_burning_%_overkill_damage_per_minute 1000 at gem level 1, 1380 at 20, +15 a quality point ("Base
+# Ignite damage is {0}% of Overkill damage", per_minute_to_per_second: 23% a second at 20); KeywordPopups Overkill "any
+# damage from a [Hit] in excess of the enemy's remaining Life when it is killed". The boss's own death ends the fight,
+# so only the preset's killable adds give it (bosses.kill_stats: AddKillsPerSecond, every add killed, the on-kill
+# readers' premise; AddLife, one add's Life, MECHC46; 0 against a lone boss: no source, 0). Counted, from the build:
+# - the killing blow: the main skill's hit when it is an Attack (a non-Herald Attack; PoB's AverageHit, which carries the
+#   BOSS's mitigation, as the add's stand-in: LOW); not an Attack: 0, said (another attack's kills not read: lower);
+# - overkill: a hit H at least the add's Life L kills it from full, Overkill H - L, past the threshold when H - L >= 20%
+#   of L; a smaller hit kills on a later hit whose Overkill is taken as uniform on (0, H): a share max(0, 1 - 0.2 L / H)
+#   of kills pass, with mean Overkill (H + 0.2 L) / 2 (LOW: other hits on the add not read);
+# - each passing kill Ignites the boss when the add dies within 1.2 m of it (taken as yes, LOW: Herald of Blood's
+#   premise; the presets hold no data on where adds die), base = Overkill x the set's % a second, through the boss's
+#   Fire resistance; the build's Ignite Magnitude modifiers not applied (UNVERIFIED, the lower reading, as
+#   ground_life_ignite_model); for the set's 3 s (the Ignite's 4 s default a row);
+# - only the strongest Ignite deals damage: it adds what it beats the build's own (PoB's IgniteDPS) by, for the share the
+#   boss holds it, 1 - exp(-passing kills a second x the duration).
+# UNVERIFIED (named in the note): whether the explosion's Ignite is a no-Hit Ignite needing 50% Flammability on the boss
+# (KeywordPopups Flammability: "Effects which do not Hit targets, but Ignite as if they had ... only Ignite once the
+# total Flammability on the target reaches 50%"); its text Ignites outright, so the headline does too.
+HERALD_OF_ASH = "Herald of Ash"
+HOA_THRESHOLD_STAT = "herald_of_ash_overkill_threshold_%"
+HOA_BURN_STAT = "herald_of_ash_burning_%_overkill_damage_per_minute"
+HOA_THRESHOLD, HOA_BURN = 20.0, 1380.0  # (HeraldOfAshPlayer's constant; the Explosion set's value at gem level 20)
+HOA_SECONDS, HOA_IGNITE_DEFAULT = 3.0, 4.0  # (the Explosion set's base_skill_effect_duration; KeywordPopups Ignite)
+HOA_ENTRY = "model-cov69-herald-of-ash-overkill"
+
+
+def hoa_overkill(hit: float, life: float, threshold: float = HOA_THRESHOLD) -> tuple[float, float, str]:
+    """(share of add kills whose Overkill passes `threshold`% of the add's Life, their mean Overkill, how) for a killing
+    hit `hit` on an add of Life `life` (the note above)."""
+    if hit <= 0 or life <= 0:
+        return 0.0, 0.0, "no hit or no add Life"
+    need = threshold / 100 * life
+    if hit >= life:
+        over = hit - life
+        if over >= need:
+            return 1.0, over, f"one {hit:,.0f} hit kills a {life:,.0f}-Life add from full: {over:,.0f} Overkill"
+        return 0.0, 0.0, (f"one {hit:,.0f} hit kills a {life:,.0f}-Life add with {over:,.0f} Overkill, under the "
+                          f"{threshold:g}% ({need:,.0f}) it needs")
+    share = max(0.0, 1 - need / hit)
+    return share, (hit + need) / 2, (f"a {hit:,.0f} hit takes several to kill a {life:,.0f}-Life add; the last one's "
+                                     f"Overkill taken as uniform on (0, {hit:,.0f}): {share:.0%} pass {need:,.0f}, "
+                                     f"{(hit + need) / 2:,.0f} on average")
+
+
+def herald_of_ash_model(kills: float, hit: float, life: float, attack: bool, per_minute: float, threshold: float,
+                        fire_resist: float, own_ignite: float, seconds: float = HOA_SECONDS,
+                        forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes): Herald of Ash's Ignite on the boss from the preset's adds the main Attack Overkills (the note
+    above). `kills` add kills a second, `hit` the main skill's hit, `life` an add's Life, `attack` the main skill is an
+    Attack, `per_minute` the Explosion set's % of Overkill a minute, `own_ignite` PoB's IgniteDPS."""
+    if HOA_ENTRY in forbidden:
+        return 0.0, []
+    label = f"{HERALD_OF_ASH}: Ignites from adds you Overkill*"
+    if kills <= 0:
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "entry": HOA_ENTRY,
+                      "basis": "Overkill needs a kill: this boss has no killable adds (AddKillsPerSecond 0), and its own "
+                               "death ends the fight"}]
+    if not attack:
+        return 0.0, [{"label": label, "value": "+0", "confidence": "LOW", "entry": HOA_ENTRY,
+                      "basis": "the explosion needs an Overkill by a non-Herald Attack; the main skill isn't an Attack "
+                               "(another skill's kills not read)"}]
+    share, over, how = hoa_overkill(hit, life, threshold)
+    pct = max(per_minute, 0.0) / 60
+    ignite = over * pct / 100 * (1 - fire_resist / 100)
+    beat = max(0.0, ignite - max(own_ignite, 0.0))
+
+    def held(duration: float) -> float:
+        return 1 - math.exp(-kills * share * duration)
+    gain = held(seconds) * beat
+    basis = (f"{kills:.3f} add kills a second ({life:,.0f} Life each); {how}; each explosion Ignites the boss for "
+             f"{pct:.1f}% of the Overkill a second ({over * pct / 100:,.0f}) through its {fire_resist:g}% Fire resistance "
+             f"= {ignite:,.0f} DPS (no Ignite Magnitude modifiers: UNVERIFIED, the lower reading), only the strongest "
+             f"Ignite counting: +{beat:,.0f} over the build's own {own_ignite:,.0f}, held {held(seconds):.0%} of the fight "
+             f"({seconds:g} s an Ignite). LOW: the add dies within the explosion's 1.2 m of the boss (no data on where adds "
+             f"die), the main skill's hit on the boss stands in for its hit on an add. Rows: a {HOA_IGNITE_DEFAULT:g} s "
+             f"Ignite +{held(HOA_IGNITE_DEFAULT) * beat:,.1f} DPS; adds dying away from the boss +0; if the explosion's "
+             "Ignite needs 50% Flammability on the boss like Ignited Ground (UNVERIFIED) it is cut by the share the "
+             "boss holds that")
+    return gain, [{"label": label, "value": f"+{gain:,.1f} DPS", "confidence": "LOW", "entry": HOA_ENTRY,
+                   "basis": basis,
+                   "play": (f"Kill the boss's adds beside it with {HERALD_OF_ASH} up: each big Overkill Ignites the boss. "
+                            f"Without adds +0; with this fight's adds +{gain:,.1f} DPS.")}]
+
+
 # Lycosidae's Poison on Block (MECH90; the catalog's damaging-ailments unique row, an UNDERCOUNT: PoB leaves "Blocking
 # Damage Poisons the Enemy as though dealing N Base Chaos Damage" unparsed (ModCache: nil, never applied), so it scored
 # 0). KeywordPopups Poison (26650308): "lasts 2 seconds by default ... The base Magnitude of Poison is Chaos damage per
