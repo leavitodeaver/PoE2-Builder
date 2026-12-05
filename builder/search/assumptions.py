@@ -6778,6 +6778,18 @@ class Assumptions:
                 bool(conditions_mod.boss_in_presence(build).get("_boss_in_presence")), covp2_minions, covp2_ruled,
                 forbidden)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
+        if main is not None and main.name == models.ROLLING_MAGMA:  # (COVP2: models.ROLLING_MAGMA's note)
+            from builder.search import bosses as covp2_bosses
+
+            covp2_level = next((r.get("levelStats") or {} for r in build.call(
+                "activeSkills", levelStats=[models.ROLLING_MAGMA])["skills"]
+                if r.get("name") == models.ROLLING_MAGMA and not r.get("disabled") and r.get("levelStats")), {})
+            covp2_seen = build.call("stats", fields=["ChainMax", "AreaOfEffectRadius"])
+            covp2_mods, covp2_notes = models.rolling_magma_model(
+                main, number(covp2_seen.get("ChainMax")) or number(covp2_level.get("number_of_chains")) or 3,
+                number(covp2_level.get(models.MAGMA_CHAINED_MORE)), number(covp2_seen.get("AreaOfEffectRadius")) / 10,
+                covp2_bosses.hit_radius({**stats, "_boss": boss})[0], forbidden)
+            hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.ECHOED_AREA.match(t.strip()) for t in texts):  # (COVP2: models.ECHOED_AREA's note)
             covp2_mods, covp2_notes = models.echoed_area_model(texts, main, forbidden)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes

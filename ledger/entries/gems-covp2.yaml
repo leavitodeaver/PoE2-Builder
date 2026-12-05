@@ -1,0 +1,21 @@
+# COVP2 (5 Dec 2026; the gem-stat "behaviour" slice, shared with GEM67 / RAMP13 through the claims file): gem stats PoB
+# never reads, closed with a model or a recorded reading with its evidence.
+
+- id: model-covp2-rolling-magma-bounces
+  title: "Rolling Magma: its ground bounces land on the boss again, each chained one more damage (models.rolling_magma_model)"
+  kind: model
+  model: rolling_magma
+  stats: ["active_skill_damage_+%_final_per_time_chained", "magma_orb_base_bounce_range", "display_projectiles_chain_when_impacting_ground"]
+  skill: [Rolling Magma]
+  confidence: theory
+  notes: >-
+    PoB (act_str.lua RollingMagmaPlayer) maps number_of_chains to ChainCountMax and scores one impact; the bounce range
+    (10 = 1 m), the "chains on impacting the ground" flag and the quality's "N% more Damage with Hits for each time this
+    Skill has Chained" map to nothing. The gem's text: "The skill Chains, bouncing forward to deal damage multiple
+    times". Its chains are ground bounces, so the one-target Chain rule (KeywordPopups Chain) doesn't stop them: impacts
+    within the boss's hit radius + the impact radius of the first land on it (first aimed at the centre, MEDIUM-LOW),
+    each k-th one at (1 + k x more%), as a hit-only MORE. Moves Rolling Magma builds' DPS (up); bounce-distance
+    modifiers not read (LOW).
+  sources: ["builder/search/models.py (ROLLING_MAGMA, rolling_magma_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (RollingMagmaPlayer)"]
+  test_in_game: "Count the impacts of one lob on a large boss."
+  status: proposed

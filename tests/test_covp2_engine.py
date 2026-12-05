@@ -21,3 +21,11 @@ def test_blade_catcher_and_mending_deflection_reach_pob(engine):  # noqa: F811
     print("PART_HITS", before, after, found)
     assert found and "crit" in found[0]["basis"]
     assert models.number(after.get("RawArmourDefense")) > models.number(before.get("RawArmourDefense"))
+
+
+def test_rolling_magma_bounces_raise_its_hits_a_use(engine):  # noqa: F811
+    search = _search(engine, "Rolling Magma")
+    _, notes = search.assumptions.wanted()
+    found = [n for n in notes if n.get("entry") == models.MAGMA_ENTRY]
+    print("MAGMA", found, search.build.call("stats", fields=["FullDPS", "ChainMax", "AreaOfEffectRadius"]))
+    assert found and float(found[0]["value"].split("x")[1].split()[0]) > 1.0

@@ -47524,3 +47524,41 @@ def command_life_loss(texts: Iterable[str], tribute: float, presses: dict, lives
             out[key] = (loss, f"Ambivalent Command: {pct:g}% of its Life ({number(tribute):g} Tribute) on each of "
                               f"{rate:.2f} Commands a second: -{loss:,.1f} Life a second")
     return out
+
+
+# Rolling Magma's bounces (COVP2; the open gem-stat rows active_skill_damage_+%_final_per_time_chained 4.5,
+# magma_orb_base_bounce_range 7.5, display_projectiles_chain_when_impacting_ground 0.3; an UNDERCOUNT). PoB's
+# RollingMagmaPlayer (act_str.lua): "lob a ball of magma that deals area damage as it hits the ground. The skill Chains,
+# bouncing forward to deal damage multiple times"; number_of_chains 3 (ChainCountMax in PoB, which scores one impact),
+# magma_orb_base_bounce_range 10 (1 m a bounce), active_skill_base_area_of_effect_radius 14, and its quality's "N% more
+# Damage with Hits for each time this Skill has Chained" (0.5 a quality point; PoB maps nothing to it). Its chains are
+# ground impacts (display_projectiles_chain_when_impacting_ground), not enemy-to-enemy Chains, so the one-target rule
+# (KeywordPopups Chain) doesn't stop them: an impact k bounces forward lands k x 1 m from the first and hits the boss
+# when k x 1 m <= the boss's hit radius + the impact's radius (PoB's AreaOfEffectRadius; the first impact aimed at the
+# boss's centre, bounces straight on: MEDIUM-LOW). Hits a use = sum over those impacts of (1 + k x more%), as a hit-only
+# MORE on the skill. Not read (LOW): bounce-distance modifiers; chains added by supports beyond the gem's own (PoB's
+# ChainCountMax read when it gives one).
+ROLLING_MAGMA = "Rolling Magma"
+MAGMA_CHAINED_MORE = "active_skill_damage_+%_final_per_time_chained"
+MAGMA_BOUNCE_METRES = 1.0  # magma_orb_base_bounce_range 10
+MAGMA_ENTRY = "model-covp2-rolling-magma-bounces"
+
+
+def rolling_magma_model(main: "Skill | None", chains: float, more: float, area: float, boss_radius: float,
+                        forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(ROLLING_MAGMA's note) `chains` its bounces (ChainCountMax / number_of_chains), `more` the % more a chain
+    (MAGMA_CHAINED_MORE), `area` the impact radius in metres, `boss_radius` the boss's hit radius in metres."""
+    if main is None or main.name != ROLLING_MAGMA or MAGMA_ENTRY in forbidden:
+        return [], []
+    reach = max(0.0, number(area)) + max(0.0, number(boss_radius))
+    landed = [k for k in range(int(max(0.0, number(chains))) + 1) if k * MAGMA_BOUNCE_METRES <= reach + 1e-9]
+    hits = sum(1 + k * number(more) / 100 for k in landed)
+    note = {"label": "Rolling Magma: its bounces on the boss*", "value": f"x{hits:.2f} hits a use",
+            "confidence": "MEDIUM-LOW", "entry": MAGMA_ENTRY,
+            "basis": (f"{int(number(chains))} bounces {MAGMA_BOUNCE_METRES:g} m apart; {len(landed)} impacts within "
+                      f"{reach:.1f} m (the boss's {number(boss_radius):.1f} m hit radius + the {number(area):.1f} m impact) "
+                      f"land on it, each chained one {number(more):g}% more a chain: x{hits:.2f} over PoB's one impact"),
+            "play": "Lob Rolling Magma at the boss's centre so its bounces roll on through it"}
+    if hits <= 1.0 + 1e-9:
+        return [], [note]
+    return [raw_mod("Damage", "MORE", 100.0 * (hits - 1), skill=main.name, tag=MAGMA_ENTRY, hit_only=True)], [note]
