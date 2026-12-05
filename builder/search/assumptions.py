@@ -1261,7 +1261,8 @@ def infusion_found(supply: float, uses: float, keep: float = 0.0, cap: int = INF
 def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[str] | dict[str, float],
                     siphon: tuple[float, str] = (0.0, ""), bomb: tuple[float, str] = (0.0, ""),
                     orb: tuple[float, str] = (0.0, ""), far: bool = False,
-                    verisium: tuple[float, str] = (0.0, "")) -> tuple[dict[str, float], list[str]]:
+                    verisium: tuple[float, str] = (0.0, ""),
+                    extraction: tuple[float, str] = (0.0, "")) -> tuple[dict[str, float], list[str]]:
     """Elemental Infusions per second by element ("Any": Verisium Infusions, usable as any element), and what makes them.
     `present`: the build's enabled skills by name; `lines`: its modifier lines; `ailments`: the resolver's active
     condition vars (which ailment Snap consumes), a set (each always up) or each var's share of the fight; `siphon`: Siphon Elements' Cold Remnants per second and how
@@ -1369,6 +1370,9 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
         supply["_verisium"] = (verisium[0], verisium[2] if len(verisium) > 2 else 0.0)  # (MECHC63: infusion_pool_seconds)
         used.append(f"{VERISIUM} {verisium[0]:.2f}/s Verisium ({verisium[1]})" if verisium[1]
                     else f"{VERISIUM} 0/s (not used: no use rate)")
+    if extraction[0] > 0:  # (MECHC93: EXTRACTION_STAT's note; an add's Verisium Infusion Remnant, not self-driven)
+        supply["Any"] += extraction[0] * remnants * gain
+        used.append(f"Runic Extraction {extraction[0] * remnants * gain:.3f}/s Verisium ({extraction[1]})")
     if remnants != 1.0:
         used.append(f"x{remnants:g} Infusion Remnants (additional ones, collected twice, or pickups counting twice)")
     if gain != 1.0:
@@ -1378,6 +1382,32 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
     if own > 0:
         supply["_self"] = own  # (RAMP5: conditions.infusion_recent_events' self-driven share)
     return supply, used
+
+
+# (MECHC93; the coverage slice's open row create_verisium_remmant_on_kill_enemy_%, an UNDERCOUNT on the two presets with
+# adds) Runic Extraction (SupportRunicExtractionPlayer, PoB other.lua 14884: 35): "Supported Skills have {0}% chance create a
+# Verisium Infusion Remnant on kill" (gem_stat_descriptions.csd). On a lone boss no enemy dies before the fight ends, so 0
+# (REMNANT_SOURCES' note); with the request's boss preset's adds (models.kill_rate's enemies a second, MECH-D's presets):
+# chance x enemies killed a second, every add taken as killed by the supported skill (LOW: the build's other skills
+# may land the killing blow) and its Remnant collected (MEDIUM-LOW: it drops where the add dies; the build walks to it,
+# as REMNANT_SOURCES' boss-spot sources), each a Verisium Infusion (any element), with the build's additional / twice-
+# counted Infusion Remnant and additional Infusion lines as for every Infusion Remnant. Caveats checked (by meaning: every
+# Stats id holding verisium and remnant / remmant, game 26650308: this stat on the support only; the Verisium sources
+# already read: Powered by Verisium, 'Every N seconds, gain a Verisium Infusion'): own minions' deaths aren't enemies
+# (models.kill_rate's first value only).
+EXTRACTION_STAT = "create_verisium_remmant_on_kill_enemy_%"
+
+
+def extraction_remnants(present: dict[str, dict], enemies: float, how: str) -> tuple[float, str]:
+    """(Verisium Infusion Remnants a second, how) from Runic Extraction (EXTRACTION_STAT's note): the best supported
+    skill's chance x the enemies killed a second."""
+    chance = max((number((s.get("supportStats") or {}).get(EXTRACTION_STAT)) / 100.0 for s in present.values()),
+                 default=0.0)
+    enemies = max(number(enemies), 0.0)
+    if chance <= 0 or enemies <= 0:
+        return 0.0, ""
+    return chance * enemies, (f"{chance:.0%} a kill x {enemies:.3f} enemies killed/s ({how}; every add taken as killed by "
+                              "the supported skill, LOW; its Remnant collected, MEDIUM-LOW)")
 
 
 ADDITIONAL_REMNANT = re.compile(r"(\d+(?:\.\d+)?)% chance to create an additional Remnant", re.I)

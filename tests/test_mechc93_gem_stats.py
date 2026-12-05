@@ -225,3 +225,17 @@ def test_devour_regenerates_its_value_per_target():
     assert recovery.devour_life(337, 0.0, "no targets") == (0.0, "")
     assert recovery.devour_life(0, 1.0, "") == (0.0, "")
     assert recovery.DEVOUR_LIFE_STAT == "wyvern_devour_life_restoration"  # (a level stat: 337 at level 20)
+
+
+def test_runic_extraction_makes_verisium_infusions_from_kills_only():
+    from builder.search import assumptions as A
+
+    present = {"Skyfall": {"name": "Skyfall", "supportStats": {A.EXTRACTION_STAT: 35}}}
+    rate, how = A.extraction_remnants(present, 0.04, "the King's totems")
+    assert abs(rate - 0.014) < 1e-12 and "LOW" in how
+    assert A.extraction_remnants(present, 0.0, "a lone boss") == (0.0, "")
+    supply, used = A.infusion_supply({}, [], set(), extraction=(rate, how))
+    assert abs(supply["Any"] - 0.014) < 1e-12 and any("Runic Extraction" in u for u in used)
+    supply, _ = A.infusion_supply({}, [], set())
+    assert supply["Any"] == 0.0
+    assert _pob_value(A.EXTRACTION_STAT) == {35.0}

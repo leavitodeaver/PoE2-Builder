@@ -645,3 +645,19 @@
   sources: ["builder/search/recovery.py (DEVOUR, devour_life)", "builder/search/assumptions.py (devour_life)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (WyvernDevourPlayer)"]
   status: proposed
+
+- id: model-mechc93-runic-extraction
+  title: "Runic Extraction: a Verisium Infusion Remnant on 35% of kills (the presets' adds; 0 on a lone boss)"
+  kind: model
+  model: infusions
+  stats: ["create_verisium_remmant_on_kill_enemy_%"]
+  skill: [Runic Extraction]
+  confidence: LOW
+  notes: >-
+    assumptions.extraction_remnants (MECHC93; EXTRACTION_STAT's note) into infusion_supply's "Any" (Verisium) supply:
+    the support's chance x the enemies killed a second (models.kill_rate: the boss preset's adds; 0 on a lone boss), every
+    add taken as killed by the supported skill (LOW) and its Remnant collected (MEDIUM-LOW). An UNDERCOUNT on the King in
+    the Mists' and Atziri's presets before.
+  sources: ["builder/search/assumptions.py (EXTRACTION_STAT, extraction_remnants, infusion_supply)",
+            "builder/search/conditions.py (_infusion_supply)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SupportRunicExtractionPlayer)"]
+  status: proposed

@@ -14898,9 +14898,11 @@ class Conditions:
         (with Living Bomb's when `bomb`, as Assumptions.infusion_share counts them)."""
         from builder.search.assumptions import (LIVING_BOMB, LIVING_BOMB_FIELDS, ORB_OF_STORMS, SIPHON, infusion_supply,
                                                 living_bomb_rate, orb_remnants, siphon_rates, still_far,
-                                                VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT)
+                                                VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
+                                                extraction_remnants)
 
-        raw = self.build.call("activeSkills", supportStats=[EXTRA_REMNANT_STAT], levelStats=["Snap"])["skills"]  # (MECHC60; MECHC69: Snap's quality)
+        raw = self.build.call("activeSkills", supportStats=[EXTRA_REMNANT_STAT, EXTRACTION_STAT],  # (MECHC93: Runic Extraction)
+                              levelStats=["Snap"])["skills"]  # (MECHC60; MECHC69: Snap's quality)
         groups = getattr(self.build, "groups", None)  # (MECHC50: SELFLESS_REMNANTS' note; none on a stand-in build)
         selfless = selfless_skills(groups()) if callable(groups) else set()
         present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
@@ -14911,7 +14913,10 @@ class Conditions:
                   if bomb and LIVING_BOMB in present else (0.0, ""))
         return infusion_supply(present, [line["text"] for line in lines], self.found_uptimes, siphon, living, orb,
                                far=still_far(self.build.call("getConfig")),
-                               verisium=verisium_infusions(self.build) if VERISIUM in present else (0.0, ""))
+                               verisium=verisium_infusions(self.build) if VERISIUM in present else (0.0, ""),
+                               extraction=(extraction_remnants(present, self._kills()[0], self._kills()[2])
+                                           if any((s.get("supportStats") or {}).get(EXTRACTION_STAT) for s in present.values())
+                                           else (0.0, "")))
 
     def _open_weakness(self, texts: list[str]) -> tuple[float, str]:
         """(share of the fight's time the boss has an Open Weakness, how): open_weakness_share of PoB's Full DPS with
