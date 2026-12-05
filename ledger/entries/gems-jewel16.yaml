@@ -51,3 +51,28 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua:7586-7620"]
   test_in_game: "Herald of Blood + a Bleeding main skill: kill a Bleeding add next to a boss: are the boss's Bleeds Aggravated?"
   status: proposed
+
+- id: no-effect-jewel16-electromagnetism-trigger-needs-three-shocked
+  title: "Electromagnetism's trigger (3 Shocked enemies within 4 m): at most one trigger in ~15 minutes on any preset (the King's two-totem waves), so no number moves"
+  kind: gem_stat
+  match: '^(try_consuming_shock_to_trigger_shocking_rift_in_radius_on_shocking_enemy|consume_shock_of_X_enemies_to_trigger_shocking_rift)$'
+  replace: []
+  stats: ["try_consuming_shock_to_trigger_shocking_rift_in_radius_on_shocking_enemy", "consume_shock_of_X_enemies_to_trigger_shocking_rift"]
+  skill: [Electromagnetism]
+  confidence: MEDIUM
+  notes: >-
+    Text (gem_stat_descriptions, 40 / 3): "On Shocking an enemy where there are at least 3 Shocked enemies within 4
+    metres that are not already in a Shocking Rift, Supported Skills Consume Shock of all enemies within 4 metres to
+    trigger Shocking Rift"; both stats sit on SupportShockingRiftPlayer alone (checked: every 26650308 table naming
+    them; PoB maps neither: only sup_int.lua and the description file). GEM4's entry (gems-gem4.yaml) read the presets'
+    adds as one at a time; the King's summon now makes TWO totems (bosses.py wave 2, R74-1), so the bound is worked out
+    from the presets' own data: models.shocking_rift_trigger_bound (each wave's adds within 4 m of the boss with the
+    Kills row's `near` share, independently; all of them Shocked and alive together: the UPPER reading). The King:
+    0.43 / 25 s x 0.25^2 = 0.00108 triggers a second (one in ~930 s); Atziri's acolytes (1 a wave) can't make 3 with
+    the boss; every other preset has no add with a known rate (no source: 0, said). So neither the rift's damage nor
+    the boss's Shock it Consumes moves a number (conditions.CONSUME_STATS keeps them out, MECH69 / GEM4). The test pins
+    the bound under 1 / 600 s on every preset: a preset with closer or bigger waves fails it and reopens this.
+  sources: ["builder/search/models.py (shocking_rift_trigger_bound)", "builder/search/bosses.py (Kills: wave, near)",
+            "ledger/entries/gems-gem4.yaml", "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/gem_stat_descriptions.lua:32130-32140"]
+  test_in_game: "Not needed against a lone boss; the King's totems: how close to the King do they stand?"
+  status: proposed

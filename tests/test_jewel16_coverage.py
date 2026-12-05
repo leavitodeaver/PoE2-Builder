@@ -50,3 +50,20 @@ def test_herald_aggravate_stat_fed_to_the_model():
     got = coverage.stat_covered(coverage.stat_entries(), "skill_herald_of_blood_explosion_aggravate_bleeding_chance_%",
                                 "Herald of Blood")
     assert got is not None and got[0] == "model" and got[1] == "model-jewel16-herald-of-blood-aggravate", got
+
+
+def test_shocking_rift_trigger_bound_is_tiny_on_every_preset():
+    from builder.search import bosses, models
+    for boss in bosses.PRESETS:
+        rate, how = models.shocking_rift_trigger_bound(boss)
+        assert rate < 1 / 600, (boss, rate, how)  # (closer or bigger add waves: reopen the entry)
+    king, _ = models.shocking_rift_trigger_bound("The King in the Mists")
+    k = bosses.PRESETS["The King in the Mists"].kills[0]
+    assert abs(king - k.share / k.every * 0.25 ** 2) < 1e-12
+
+
+def test_shocking_rift_consume_stats_marked():
+    for stat in ("try_consuming_shock_to_trigger_shocking_rift_in_radius_on_shocking_enemy",
+                 "consume_shock_of_X_enemies_to_trigger_shocking_rift"):
+        got = coverage.stat_covered(coverage.stat_entries(), stat, "Electromagnetism")
+        assert got is not None and "jewel16" in got[1], got

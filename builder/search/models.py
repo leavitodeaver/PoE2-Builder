@@ -41321,3 +41321,40 @@ def herald_aggravate_notes(notes: list[dict], why: str) -> list[dict]:
                      + f"; without it (adds killed away from the boss, or none): 0, +0% Bleeding damage.")
         out.append(n)
     return out
+
+
+# Electromagnetism's trigger (JEWEL16; the coverage rows try_consuming_shock_to_trigger_shocking_rift_in_radius_on_shocking_
+# enemy 40 / consume_shock_of_X_enemies_to_trigger_shocking_rift 3, SupportShockingRiftPlayer): "On Shocking an enemy where
+# there are at least {1} Shocked enemies within {0} metres that are not already in a Shocking Rift, Supported Skills Consume
+# Shock of all enemies within {0} metres to trigger Shocking Rift" (gem_stat_descriptions). GEM4's entry read the presets'
+# adds as one at a time; since R74-1 the King's summon makes TWO totems (bosses.Kills wave 2), so the boss and a wave can be
+# three. The trigger rate from the preset's own data (no flat rate): each Kills row whose wave + the boss reaches the count,
+# one chance a wave, with the wave's adds each within the radius of the boss with the row's `near` share (read as
+# bosses.adds_near: the largest point within the radius; no data = 0), independently; every one of them taken to be Shocked
+# and alive together when the boss is Shocked (the UPPER reading: the bound). Today that bound is tiny on every preset
+# (the King: 0.43 / 25 s x 0.25^2, about one trigger in 15 minutes), so neither the rift's damage nor the boss's Shock it
+# Consumes moves a number; a test pins the bound so a preset with closer or bigger waves reopens it.
+SHOCKING_RIFT_METRES, SHOCKING_RIFT_ENEMIES = 4.0, 3
+
+
+def shocking_rift_trigger_bound(boss: str, metres: float = SHOCKING_RIFT_METRES,
+                                enemies: int = SHOCKING_RIFT_ENEMIES) -> tuple[float, str]:
+    """(JEWEL16) (an upper bound on Electromagnetism's triggers a second against `boss`, how) (see above)."""
+    b = bosses.PRESETS.get(boss)
+    if b is None:
+        return 0.0, f"no preset {boss}"
+    rate, parts = 0.0, []
+    for k in b.kills:
+        need = enemies - 1  # (the boss is one of them)
+        inside = [s for m, s in k.near if m <= metres]
+        p = max(inside) if inside else 0.0
+        n = max(k.wave, 1)
+        chance = sum(math.comb(n, j) * p ** j * (1 - p) ** (n - j) for j in range(need, n + 1)) if n >= need else 0.0
+        rate += k.share / k.every * chance
+        what = k.what.split(" (")[0]
+        parts.append(f"{what}: {n} a wave" + (f", each within {metres:g} m {p:.0%} of the time, {need} of them "
+                                              f"{chance:.2%} a wave" if n >= need else f": under {enemies} with the boss"))
+    if not parts:
+        return 0.0, (f"no killable adds with a known rate against {boss} (some presets have adds at no known rate: "
+                     "no source, 0)")
+    return rate, "; ".join(parts) + f": at most {rate:.5f} triggers a second"
