@@ -1,0 +1,238 @@
+# RAMP12 (5 Dec 2026, the manager's coverage job: GEM66's gem-stat "behaviour" slice, RAMP's home ground: stacks,
+# charges, buffs over time, durations, cooldowns, use rates). Each entry says what reads the stat, or why nothing has to.
+
+- id: model-ramp12-deadly-resolve-stages
+  title: "Deadly Resolve's stage cap, slash cooldown and trigger chance, read by the deadly_resolve model"
+  kind: model
+  model: deadly_resolve
+  stats: ["maximum_dangerous_resolve_stacks", "dangerous_resolve_explosion_cooldown_ms",
+          "dangerous_resolve_explosion_on_receive_hit_chance_%"]
+  skill: [Deadly Resolve]
+  confidence: datamined
+  notes: >-
+    The game (GrantedEffectStatSets 26650308; PoB sup_str.lua 2203-2206 / 2287 agree): SupportDeadlyResolvePlayer
+    maximum_dangerous_resolve_stacks 3 ("{0} maximum stages"), dangerous_resolve_explosion_cooldown_ms 300 ("Can
+    Trigger Deadly Resolve once every 0.3 seconds"); TriggeredDeadlyResolvePlayer
+    dangerous_resolve_explosion_on_receive_hit_chance_% 100 (a stage expended on every Hit that finds one). PoB reads
+    none of the three (checked: SkillStatMap.lua, Modules/*.lua, ModCache: the ids only in its stat-description data):
+    it scores the slash at its own use rate. models.deadly_resolve_model reads them as DEADLY_RESOLVE_COOLDOWN 0.3 and
+    one slash per landed Hit (the 100%): rate = min(a stage a second, the boss's Hits, 1 / 0.3 s). The 3-stage cap moves
+    no MEAN rate (stages come at 1 a second; with Hits under 1 a second the bank sits full and every Hit finds a stage,
+    so the rate is the Hits'; with Hits over 1 a second the bank is empty and the rate is the stages'; any cap of 1 or
+    more gives the same min), so the model needs no term for it; it would only shape a burst after a quiet spell. No
+    other source changes the three (checked: their stat indexes 24427-24429 in every table's stat columns: only the two
+    stat sets above; Mods, PassiveSkills, SoulCoreStats: none).
+  sources: ["builder/search/models.py (deadly_resolve_model, DEADLY_RESOLVE_COOLDOWN)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (SupportDeadlyResolvePlayer, TriggeredDeadlyResolvePlayer)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd"]
+  test_in_game: "Channel the supported skill 5 s with nothing hitting you, then take three quick hits: three slashes, then one a second."
+  status: proposed
+
+- id: model-ramp12-sigil-limit
+  title: "Sigil of Power / Rite of Restoration share one Sigil (base_number_of_sigil_of_power_allowed 1), read as SIGIL_SHARED"
+  kind: model
+  model: sigil_of_power_stages
+  stats: ["base_number_of_sigil_of_power_allowed"]
+  skill: [Sigil of Power, Rite of Restoration]
+  confidence: MEDIUM
+  notes: >-
+    The game (GrantedEffectStatSets 26650308): base_number_of_sigil_of_power_allowed 1 on SigilOfPowerPlayer and
+    SacredGroundPlayer (Rite of Restoration), its only two users (checked: stat index 19070 in every table's stat
+    columns; PoB act_int.lua 17674 / other.lua 14531, read nowhere else in PoB: SkillStatMap, Modules, ModCache);
+    KeywordPopups Limit: "If a new effect is created while at the maximum number of effects, the oldest effect will
+    dissapear". With one of either, the limit is the models' one Sigil recast as it ends (conditions.sigil_stages,
+    models' Rite model: a 10 s cooldown no longer than its duration). With both, placing one ends the other: each
+    stands SIGIL_SHARED (0.5) of the time (MECHC79, RESEARCH73 R73-8, LOW-MEDIUM), the row both up. No source raises
+    the limit (checked as above: no Mods / passive / support row holds it).
+  sources: ["builder/search/models.py (SIGIL_SHARED, the Rite model)", "builder/search/conditions.py (sigil_stages)",
+            "data/game-26650308/tables/KeywordPopups.json (Limit)"]
+  test_in_game: "Place Sigil of Power, then Rite of Restoration: the Sigil of Power should vanish."
+  status: proposed
+
+- id: model-ramp12-rite-of-restoration
+  title: "Rite of Restoration's per-stage Life Regeneration and defence bonus, read by its stage model (RITE_REGEN / RITE_DEFENCE)"
+  kind: model
+  model: rite_of_restoration
+  stats: ["sacred_ground_life_regeneration_for_allies_per_minute_per_stage",
+          "sacred_ground_armour_evasion_energy_shield_+%_final_per_stage"]
+  skill: [Rite of Restoration]
+  confidence: MEDIUM
+  notes: >-
+    models.rite_of_restoration (MECHC76 / MECHC79) reads both from the gem's level stats (RITE_REGEN, RITE_DEFENCE:
+    level_stats.get) and scales them by the average stages (rite_stages: the Mana spend's stage gaps, the 75% standing
+    share, SIGIL_SHARED with Sigil of Power): the regeneration per minute / 60 x stages, the Armour / Evasion / Energy
+    Shield final bonus as one MORE of per stage x stages. Its code names RITE_ENTRY "model-mechc76-rite-of-restoration",
+    which no ledger file held, so the audit counted neither stat as read. PoB reads neither (checked: grep
+    "sacred_ground" over SkillStatMap.lua, Modules/*.lua, ModCache: none). Only SacredGroundPlayer carries them
+    (checked: GrantedEffectStatSets and every other table's stat columns, 26650308).
+  sources: ["builder/search/models.py (rite_of_restoration, RITE_REGEN, RITE_DEFENCE)",
+            "builder/search/assumptions.py (rite_of_restoration)"]
+  test_in_game: "Stand in Rite of Restoration while spending Mana: the regeneration and defences should grow with each stage."
+  status: proposed
+
+- id: model-ramp12-instance-limit-presses
+  title: "A pressed duration skill's Limit (number_of_X_allowed / base_number_of_X_allowed) caps its presses: the bridge's instanceLimit, models.duration_press_rate"
+  kind: model
+  model: duration_press_rate
+  stats: ["number_of_lightning_rods_allowed", "number_of_tornados_allowed", "base_number_of_awakened_forests_allowed",
+          "base_number_of_bone_offerings_allowed", "base_number_of_pain_offerings_allowed",
+          "base_number_of_power_offerings_allowed", "base_number_of_grim_pillars_allowed",
+          "base_number_of_ice_volcanos_allowed", "number_of_vine_arrow_pod_allowed", "number_of_poison_cloud_allowed"]
+  skill: [Lightning Rod, Shockchain Arrow, Tornado, Thrashing Vines, Bone Offering, Pain Offering, Soul Offering,
+          Grim Pillars, Fragments of the Past, Vine Arrow, Decompose]
+  confidence: MEDIUM
+  notes: >-
+    engine/bridge.lua's useRates (MECHB39) sets instanceLimit from every number_of_.+_allowed / base_number_of_.+_allowed
+    stat of the skill's scored stat set (calcLib.buildSkillInstanceStats: constant and per-level stats, quality
+    included), plus PoB's AdditionalCooldownUses (the supports' base_limit_+, the "+N to Limit" lines);
+    models.press_use_rate / duration_press_rate read it: a duration skill with no cooldown, pressed faster than once
+    per its duration, holds min(chosen presses, Limit / duration) a second (KeywordPopups Limit: "If a new effect is
+    created while at the maximum number of effects, the oldest effect will dissapear"). Each stat here sits in the
+    scored set (checked: PoB Data/Skills, statSets[1] of LightningRodPlayer 10, ShockchainArrowPlayer 10, TornadoPlayer
+    1 (+0.1 a quality, its second quality), ThrashingVinesPlayer 1, BoneOfferingPlayer 1, PainOfferingPlayer 1,
+    SoulOfferingPlayer 1, GrimPillarsPlayer 20, FragmentsOfThePastPlayer 1, VineArrowPlayer (by level), CorpseCloudPlayer
+    6) and none of these skills has a cooldown (checked: no cooldown in their PoB level tables). Not covered by this
+    reader: where the skill is the MAIN skill, PoB's one-use scoring stands (several instances of a main hitting one boss
+    at once: per skill, e.g. a main Tornado with its second quality's extra Tornados: UNVERIFIED whether two Tornados'
+    damage over time both apply to one boss, not added). Elemental Storm's number_of_tornados_allowed 50: its own entry.
+  sources: ["engine/bridge.lua (useRates: instanceLimit)", "builder/search/models.py (duration_press_rate, press_use_rate)",
+            "data/game-26650308/tables/KeywordPopups.json (Limit)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/*.lua"]
+  test_in_game: "Press Lightning Rod 12 times quickly: only 10 rods stay."
+  status: proposed
+
+- id: no-effect-ramp12-elemental-storm-limit
+  title: "Elemental Storm's Limit of 50 storms never binds: a 3 s cooldown and a 5 s storm keep about 2 up"
+  kind: gem_stat
+  match: '^number_of_tornados_allowed$'
+  replace: []
+  stats: ["number_of_tornados_allowed"]
+  skill: [Elemental Storm]
+  confidence: MEDIUM
+  notes: >-
+    ElementalStormPlayer (PoB other.lua 5109-5346, all four sets; game GrantedEffectStatSets): number_of_tornados_allowed
+    50, base_skill_effect_duration 5000, Cooldown 3 s with 1 stored use (MECHB37's note at STORM_COOLDOWN). Storms up at
+    once = storms a second x duration <= (1 / 3 s) x (1 + cooldown recovery) x 5 s x (1 + duration increase): reaching
+    50 takes cooldown recovery x duration factors of 30 together, e.g. +400% cooldown recovery with +500% duration
+    (arithmetic; no build in the saved sets comes near: UNVERIFIED for every stacking). models' storm_rate_entry (up =
+    rate x duration) therefore needs no cap; were one reached, min(up, 50) is the reading.
+  sources: ["builder/search/models.py (STORM_COOLDOWN, STORM_DURATION, storm_rate_entry)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ElementalStormPlayer)"]
+  test_in_game: "Not needed (arithmetic)."
+  status: proposed
+
+- id: model-ramp12-tempest-bell-limit
+  title: "Tempest Bell's Bell Limit, read by the tempest_bell model's every-Bell row"
+  kind: model
+  model: tempest_bell
+  stats: ["base_number_of_tempest_bells_allowed"]
+  skill: [Tempest Bell]
+  confidence: MEDIUM
+  notes: >-
+    Assumptions' Tempest Bell call passes allowed = the gem's base_number_of_tempest_bells_allowed (level stats; 1 if
+    missing) to models.tempest_bell_model, which counts the Bells alive as max(1, min(allowed, Bells a second x
+    duration)) for the one-Strike-hits-every-Bell row (MECHB61 / MECHB79). PoB reads it nowhere (checked: SkillStatMap,
+    Modules, ModCache). Its shockwave cooldown (bell_shockwave_cooldown_ms 300) is read as BELL_WAVE_EVERY for Tempest
+    Bell; the same stat on Hollow Focus is not read here (left open).
+  sources: ["builder/search/assumptions.py (tempest_bell_model call: allowed)", "builder/search/models.py (tempest_bell_model)"]
+  test_in_game: "Drop two Tempest Bells: the first should vanish at the Limit of 1."
+  status: proposed
+
+- id: model-ramp12-storm-orb-limits
+  title: "Firestorm's, Galvanic Field's and Icestorm's Limits: read with the build's Limit sources for their overlap rows (the headline one storm / Orb)"
+  kind: model
+  model: storm_limit_row
+  play_row: true
+  stats: ["firestorm_max_number_of_storms", "galvanic_field_maximum_number_of_spheres", "icestorm_max_number_of_storms"]
+  skill: [Firestorm, Galvanic Field, Icestorm]
+  confidence: LOW
+  notes: >-
+    Assumptions.stat_limit (GEM40 / GEM41) reads each stat from the gem's level stats plus Overabundance's base_limit_+,
+    its doubling and the "+N to Limit" lines (models.STORM_LIMIT_STATS, ICESTORM_LIMIT_STAT). The headline stays one
+    storm / one Orb: Firestorm's and Icestorm's bolts share the boss's 0.15 s per-target hit limit (RESEARCH57 R57-7,
+    RESEARCH42 R42-3, UNVERIFIED), Galvanic Field one Orb per Shock (R57-13, UNVERIFIED); storm_limit_row /
+    icestorm_overlap_note give min(Limit, casts x duration) as a LOW row. So the stats move a row, not the headline.
+  sources: ["builder/search/models.py (STORM_LIMIT_STATS, storm_limit_row, ICESTORM_LIMIT_STAT, icestorm_overlap_note)",
+            "builder/search/assumptions.py (stat_limit)"]
+  test_in_game: "Cast Firestorm twice on a dummy within its duration with +1 Limit: does the dummy take bolts from both?"
+  status: proposed
+
+- id: model-ramp12-tangmazu-ravens
+  title: "Spiraling Conspiracy's Raven every 2 s with a Rare or Unique in Presence, and its Command's 10-Raven cost, read by the raven model"
+  kind: model
+  model: tangmazu_ravens
+  stats: ["tangmazu_raven_added_to_your_flock_every_x_msec_a_rare_or_unique_enemy_is_in_your_presence",
+          "command_skill_consumes_x_stacks_of_tangmazu_raven_to_use"]
+  skill: [Spiraling Conspiracy, Command]
+  confidence: MEDIUM
+  notes: >-
+    Assumptions reads the join interval from the gem's level stats (models.RAVEN_INTERVAL_STAT: 2000 ms at its level,
+    the boss a Unique in Presence) and models charges each Mad Flight Command RAVEN_COMMAND_COST 10 Ravens
+    (command_skill_consumes_x_stacks_of_tangmazu_raven_to_use 10, CommandMadFlightPlayer, constant at every level:
+    checked PoB's level table): the flock gains joins a second less 10 a Command press (the search's chosen rate).
+    PoB reads neither stat (checked: SkillStatMap, Modules, ModCache).
+  sources: ["builder/search/models.py (RAVEN_INTERVAL_STAT, RAVEN_COMMAND_COST)", "builder/search/assumptions.py (raven interval)"]
+  test_in_game: "Stand by a boss 20 s: about 10 Ravens join; one Mad Flight Command takes 10."
+  status: proposed
+
+- id: model-ramp12-runic-tempering-backlash
+  title: "Runic Tempering's backlash at most once per 0.4 s, read by its plate cycle (RUNIC_BACKLASH_EVERY)"
+  kind: model
+  model: runic_tempering
+  stats: ["runic_tempering_backlash_cooldown_ms"]
+  skill: [Runic Tempering]
+  confidence: MEDIUM
+  notes: >-
+    RunicTemperingPlayer runic_tempering_backlash_cooldown_ms 400 (game 26650308; MECHB44's note).
+    models.runic_tempering_model: backlashes = plated hits x min(1, 1 / (0.4 s x hits landed a second)). No other
+    source carries the stat (checked: its stat index in every table's stat columns: the RunicTempering stat set only). PoB
+    reads it nowhere.
+  sources: ["builder/search/models.py (RUNIC_BACKLASH_EVERY, runic_tempering_model)"]
+  test_in_game: "Take two hits 0.2 s apart with plates up: one backlash."
+  status: proposed
+
+- id: model-ramp12-solaris-pulses
+  title: "Spear of Solaris's 20 pulses 0.2 s apart: its 4 s instance for the Glory plan (GLORY_INSTANCE)"
+  kind: model
+  model: glory_plan
+  stats: ["solaris_spear_number_of_pulses"]
+  skill: [Spear of Solaris]
+  confidence: MEDIUM
+  notes: >-
+    SpearOfSolarisPulsePlayer solaris_spear_number_of_pulses 20, solaris_spear_pulse_delay_ms 200 (poe2db "pulses every
+    0.2 seconds, up to 20 times"); models.GLORY_INSTANCE["Spear of Solaris"] = 4.0 s (20 x 0.2), the active instance the
+    Glory plan and the skybeam ground uptime read (MECHC5, conditions' skybeam note). PoB reads neither stat.
+  sources: ["builder/search/models.py (GLORY_INSTANCE)", "builder/search/conditions.py (skybeam's 4 s)"]
+  test_in_game: "Count the skybeam's pulses: 20 over 4 s."
+  status: proposed
+
+- id: model-ramp12-cursed-ground-limit
+  title: "Cursed Ground's Limit of 2 cursed areas, read with the build's Limit sources (curse_area_limits)"
+  kind: model
+  model: curse_areas
+  stats: ["maximum_curse_zones_allowed"]
+  skill: [Cursed Ground]
+  confidence: MEDIUM
+  notes: >-
+    Assumptions.curse_area_limits (GEM43) reads SupportCursedGroundPlayer's maximum_curse_zones_allowed (2) through
+    stat_limit (+ Overabundance, "+N to Limit") for models.curse_areas. Doedre's Undoing's same stat stays OPEN on
+    purpose (MECH81's held undercount: its second area isn't counted; models-mech81.yaml).
+  sources: ["builder/search/assumptions.py (curse_area_limits)", "builder/search/models.py (curse_areas)"]
+  test_in_game: "Cast a Cursed Ground curse three times: the first area ends."
+  status: proposed
+
+- id: no-effect-ramp12-static-shocks-limit
+  title: "Static Shocks' Limit of 5 never binds on a lone boss: one Static Shock attaches to a target at a time"
+  kind: gem_stat
+  match: '^maximum_grounding_shocks_allowed$'
+  replace: []
+  stats: ["maximum_grounding_shocks_allowed"]
+  skill: [Static Shocks]
+  confidence: MEDIUM
+  notes: >-
+    TriggeredStaticShocksPlayer maximum_grounding_shocks_allowed 5; the skill's text (ActiveSkills, 26650308):
+    "Targets can have a maximum of one Static Shock attached to them". The boss model fights one target, so one Static
+    Shock is up at a time (models' Static Shocks note, MECHB: one attached, the next on the next Shock); the Limit of 5
+    counts Shocks on different enemies (adds), which the boss fight doesn't score. Raising it moves no boss number.
+  sources: ["builder/search/models.py (the Static Shocks note)", "data/game-26650308/tables/ActiveSkills.json (static shocks)"]
+  test_in_game: "Not needed (the skill's own text)."
+  status: proposed
