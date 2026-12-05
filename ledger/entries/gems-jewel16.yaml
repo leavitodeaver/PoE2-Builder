@@ -1,0 +1,53 @@
+# (JEWEL16, 5 Dec 2026) Coverage: gem stats from the gem-stat 'behaviour' slice (claims in
+# scratch/manager/coverage_claims.md). Each stat was looked up in every 26650308 table (scratch/jewel16/cov/statinfo.py:
+# Stats, GrantedEffectStatSets / PerLevel with their owners, every other table naming it, PoB's src, our code).
+
+- id: no-effect-jewel16-hollow-focus-shockwave-cooldown
+  title: "Hollow Focus: a bell's shockwave cooldown (100 ms) never binds, since one Hit destroys the bell"
+  kind: gem_stat
+  match: '^bell_shockwave_cooldown_ms$'
+  replace: []
+  stats: ["bell_shockwave_cooldown_ms"]
+  skill: [Hollow Focus]
+  confidence: MEDIUM
+  notes: >-
+    bell_shockwave_cooldown_ms 100 on both of HollowFocusPlayer's sets (Bells, Shockwave), beside bell_hit_limit 1 on
+    both (GrantedEffectStatSets 26650308; PoB Data/Skills/other.lua 8690-8700 / 8755-8760). The game's description
+    (ActiveSkills hollow_focus): "Your Hits immediately destroy the bells, creating a shockwave". One Hit destroys a
+    bell and makes its one shockwave, so a per-bell shockwave cooldown has nothing to space out. Nothing raises Hollow
+    Focus's hit limit (checked: every 26650308 table naming bell_hit_limit / bell_shockwave_cooldown_ms is Stats.json
+    and the two skills' stat sets only, no Mod, passive or support carries either; PoB's only other bell_hit_limit line
+    is Tempest Bell's quality, act_int.lua 21128; second source: PoB's own stat descriptions for hollow_focus print no
+    hit-limit line; poe2db not checked: UNVERIFIED there). The shockwave rate is
+    gems-gem30's repeat_interval_model (one shockwave per bell, at most 1 / the repeat interval). Tempest Bell's own
+    300 ms value is items-cov55's model link (BELL_WAVE_EVERY). Hollow Resonance's rings carry their own cooldown and
+    not this stat. PoB: no reader.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua:8697", "ledger/entries/gems-gem30.yaml (model-gem30-repeat-interval-skills)",
+            "ledger/entries/items-cov55.yaml (model-read-cov55-tempest-bell-constants)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-jewel16-herald-of-blood-aggravate
+  title: "Herald of Blood's explosion Aggravates the boss's Bleeding when an add dies near it (an UNDERCOUNT before: nothing read it)"
+  kind: model
+  model: herald_aggravate_cycle
+  stats: ["skill_herald_of_blood_explosion_aggravate_bleeding_chance_%"]
+  skill: [Herald of Blood]
+  confidence: LOW
+  notes: >-
+    The Explosion set (HeraldOfBloodPlayer; PoB act_str.lua 7586 on) carries the stat (40 at gem level 1; text "{0}%
+    chance to Aggravate Bleeding on Hit", herald_of_blood.lua) and a 1.5 m radius; an enemy with Blood Loss you kill
+    explodes. KeywordPopups Aggravate: it Aggravates "all Bleeding Debuffs currently on that target". PoB: no reader
+    (checked: the stat id appears only in Data/Skills/act_str.lua and the stat description file). The rate is the boss
+    preset's own adds (no flat rate): waves of bosses.Kills, each add taken to carry Blood Loss (LOW), its explosion
+    reaching the boss only when it dies within 1.5 m + the boss's hit radius of the centre (bosses.Kills.near; no data =
+    0). models.herald_aggravate_cycle -> aggravate_model's cycle form (each event Aggravates every live Bleed of the MAIN
+    skill), hook in Assumptions.models after the Aggravate block. Moves: today NO preset (checked: every bosses.PRESETS
+    row: the King's totems die 3 m+ from the boss, Atziri's acolytes have no placement data, the rest have no killable
+    adds; the test pins it), so 0 with a note; it goes live when a preset gains placement data. Beside the build's other
+    Aggravate sources it is a 0 row (their model's cycles don't take it yet: routed to MECH-A). Main Herald of Blood
+    (its Explosion set) stays herald_of_blood_model's.
+  sources: ["builder/search/models.py (herald_aggravate_cycle, herald_aggravate_notes)", "builder/search/bosses.py (Kills, PRESETS)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua:7586-7620"]
+  test_in_game: "Herald of Blood + a Bleeding main skill: kill a Bleeding add next to a boss: are the boss's Bleeds Aggravated?"
+  status: proposed

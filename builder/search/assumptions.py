@@ -6790,6 +6790,33 @@ class Assumptions:
                     f for f in models.TYPED_FIELDS if "Physical" in f)])}, agg_types,  # (MECH122: + the hands')
                 moving, empowered, entries, agg_cycles, agg_jagged)  # (MECH80: Bleeds a second, R26-14)
             hand_mods, hand_notes = hand_mods + agg_mods, hand_notes + agg_notes
+        if main is not None and main.name not in models.HERALD_EXPLOSIONS and any(
+                s.name == models.HERALD_OF_BLOOD for s in found):  # (JEWEL16: its explosions near the boss Aggravate)
+            from builder.search import bosses as hba_bosses
+            hba_boss = hba_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}).name
+            hba_levels = next((x.get("levelStats") or {} for x in build.call(
+                "activeSkills", levelStats=[models.HERALD_OF_BLOOD])["skills"] if x["name"] == models.HERALD_OF_BLOOD), {})
+            hba_cycle, hba_how = models.herald_aggravate_cycle(
+                hba_boss, number(hba_levels.get(models.HERALD_AGGRAVATE_STAT)),
+                models.HERALD_EXPLOSION_METRES + hba_bosses.hit_radius({"_boss": hba_boss})[0], forbidden)
+            hba_other = bool(agg_supports) or any(p.match(t.strip()) for t in texts for p in (
+                models.AGGRAVATE_HIT, models.AGGRAVATE_CRIT, models.AGGRAVATE_OLDER, models.AGGRAVATE_EMPOWERED,
+                models.BEETLEBITE, models.PERFORATION))
+            if hba_cycle is None or hba_other:
+                hand_notes = hand_notes + [{
+                    "label": "Aggravated Bleeding from Herald of Blood's explosions*", "value": 0, "confidence": "LOW",
+                    "entry": models.HERALD_AGGRAVATE_ENTRY,
+                    "basis": hba_how + ("; not counted beside the build's other Aggravate sources (their model's cycles "
+                                        "don't take this one yet: an undercount, routed)" if hba_cycle else "")}]
+            else:
+                hba_types = set(skill_types_of(build.ctx, name)) if name else set()
+                hba_extra = build.call("bleedExtra")
+                hba_mods, hba_notes = models.aggravate_model(
+                    [], {**stats, **build.call("stats", fields=["BleedDuration", "BleedChancePerHit", *(
+                        f for f in models.TYPED_FIELDS if "Physical" in f)])}, hba_types,
+                    bool(hba_extra.get("aggravated") or hba_extra.get("blocked")), None, None, [hba_cycle], None)
+                hand_mods = hand_mods + hba_mods
+                hand_notes = hand_notes + models.herald_aggravate_notes(hba_notes, hba_how)
         passive_mods, passive_notes = passive_models.build_models(build, inputs, texts, found, main, supports)  # (COV-B)
         hand_mods, hand_notes = hand_mods + passive_mods, hand_notes + passive_notes
         if main is not None and main.group is not None and models.MOMENTUM in supports.get(main.group, []):

@@ -41256,3 +41256,68 @@ def cross_slash_gouges_model(main: Skill | None, scored: str | None,
                   f"takes both: x{hits:g}. Row: the boss off the centre, one gouge (x1, PoB's)"),
         "play": (f"Aim {main.name}'s cross at the boss so both gouges hit it: x{hits:g} (one gouge if it's off the "
                  "centre: x1).")}]
+
+
+# ---- (JEWEL16, coverage of the gem-stat 'behaviour' slice; the manager's 5 Dec brief) -----------------------------------------
+# Herald of Blood's explosion Aggravates the boss's Bleeding (an UNDERCOUNT: nothing read it). The game (26650308): the
+# Explosion set (HeraldOfBloodPlayer, PoB act_str.lua 7586 on) carries skill_herald_of_blood_explosion_aggravate_bleeding_
+# chance_% (40 at gem level 1, stat text "{0}% chance to Aggravate Bleeding on Hit", herald_of_blood.lua), "is_area_damage"
+# and a 1.5 m radius (active_skill_base_area_of_effect_radius 15); an enemy with Blood Loss you kill explodes
+# (herald_of_blood_model's note). KeywordPopups Aggravate: an Aggravating effect Aggravates "all Bleeding Debuffs currently
+# on that target", so an explosion that Hits the boss Aggravates every live Bleed on it. The rate is the build's fight, not a
+# flat one (CLAUDE.md): the boss preset's killable adds (bosses.PRESETS kills: one wave of `wave` adds every `every` s for
+# `share` of the fight), each add taken to carry Blood Loss when it dies (LOW, as herald_of_blood_model: a build with
+# Herald of Blood plays to kill them Bleeding) and its explosion to reach the boss only when it dies within 1.5 m + the
+# boss's hit radius of the boss's centre (bosses.Kills.near, read as bosses.adds_near does: the largest point within the
+# reach, no data = 0). A wave Aggravates with chance 1 - (1 - chance x near)^wave; events a second = the waves' rate x that,
+# spread evenly (one cycle event every 1 / rate s, aggravate_cycle_shares' Rusted Spikes form: each event Aggravates all
+# live Bleeds; the even spread is close for a summon on a fixed cooldown, LOW). Fed to aggravate_model for the MAIN skill's
+# Bleeds (other groups' Bleeds: not read, an undercount). Explosion radius modifiers not read (the lower reading). With no
+# killable add near the boss (most pinnacle presets): 0, said. A main Herald of Blood (its Explosion set) is herald_of_
+# blood_model's, not this (its explosion can't Bleed: cannot_cause_bleeding).
+HERALD_OF_BLOOD = "Herald of Blood"
+HERALD_AGGRAVATE_STAT = "skill_herald_of_blood_explosion_aggravate_bleeding_chance_%"
+HERALD_AGGRAVATE_ENTRY = "model-jewel16-herald-of-blood-aggravate"
+HERALD_EXPLOSION_METRES = 1.5  # (Explosion set: active_skill_base_area_of_effect_radius 15)
+
+
+def herald_aggravate_cycle(boss: str, chance_pct: float, reach: float,
+                           forbidden: set[str] = frozenset()) -> tuple[tuple | None, str]:
+    """(JEWEL16) (an aggravate_model cycle (name, period, 0, 0, at_start, why) for Herald of Blood's explosions on add kills
+    near the boss, or None; how) (see above). `reach`: metres from the boss's centre an add's explosion still Hits it."""
+    if HERALD_AGGRAVATE_ENTRY in forbidden:
+        return None, "Herald of Blood's Aggravate: forbidden by the request"
+    chance = min(max(chance_pct, 0.0), 100.0) / 100.0
+    b = bosses.PRESETS.get(boss)
+    if b is None or chance <= 0:
+        return None, f"Herald of Blood's explosion: no Aggravate chance read ({chance_pct:g}%)"
+    rate, parts = 0.0, []
+    for k in b.kills:
+        inside = [s for m, s in k.near if m <= reach]
+        near = max(inside) if inside else 0.0
+        per_wave = 1 - (1 - chance * near) ** max(k.wave, 1)
+        rate += k.share / k.every * per_wave
+        what = k.what.split(" (")[0]
+        parts.append(f"{what}: {k.wave} a wave every {k.every:g} s for {k.share:.0%} of the fight, {near:.0%} dying "
+                     f"within {reach:.1f} m" + (f" ({k.near_how})" if k.near else " (no data on where they die: 0)")
+                     + f", a wave Aggravates with {per_wave:.0%}")
+    if rate <= 0:
+        return None, (f"Herald of Blood's explosion ({chance_pct:g}% to Aggravate Bleeding on Hit) never reaches {boss}: "
+                      + ("; ".join(parts) if parts else "no killable adds with a known rate") + ": 0")
+    why = (f"{chance_pct:g}% chance on each explosion that Hits the boss; each slain add taken to carry Blood Loss (LOW); "
+           + "; ".join(parts) + f": one Aggravate event every {1 / rate:.0f} s on average (spread evenly, LOW)")
+    return (HERALD_OF_BLOOD, 1 / rate, 0.0, 0.0, True, why), why
+
+
+def herald_aggravate_notes(notes: list[dict], why: str) -> list[dict]:
+    """(JEWEL16) aggravate_model's notes for Herald of Blood's cycle, its entry and play said (its own play text names
+    Rupture / Rusted Spikes)."""
+    out = []
+    for n in notes:
+        n = {**n, "label": "Aggravated Bleeding from Herald of Blood's explosions*", "entry": HERALD_AGGRAVATE_ENTRY,
+             "confidence": "LOW"}
+        n["play"] = ("Kill the boss's adds beside it with Blood Loss on them (any Physical damage over time): each "
+                     "explosion that reaches the boss may Aggravate its Bleeds. With that play: " + why
+                     + f"; without it (adds killed away from the boss, or none): 0, +0% Bleeding damage.")
+        out.append(n)
+    return out
