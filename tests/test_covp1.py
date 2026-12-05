@@ -151,3 +151,13 @@ def test_per_tribute_lines_become_their_base_forms_per_whole_step():
     for t in texts:
         assert model_entry(t).id == models.TRIBUTE_ENTRY, t
     assert models.tribute_lines_model(["Inherent loss of Rage is 2% slower per 10 Tribute"], 50.0) == ([], [])
+
+
+def test_navira_commands_are_rows_with_their_level_values():
+    rows = models.navira_rows(["Grants Skill: Navira's Well", "Grants Skill: Navira's Oasis"], 100.0, (0.5, "Frost Wall"))
+    assert len(rows) == 2 and "109%" in rows[0]["value"] and "50%" in rows[0]["value"]
+    assert "80% / 50%" in rows[1]["value"] and "50% of the fight" in rows[1]["value"]
+    assert "0 without Chilled Ground" in models.navira_rows(["Grants Skill: Navira's Oasis"], 1.0)[0]["value"]
+    assert play_row_entry("Grants Skill: Navira's Well").id == play_row_entry("Grants Skill: Navira's Oasis").id \
+        == models.NAVIRA_ENTRY
+    assert model_entry("Grants Skill: Navira's Well") is None  # (a row: the search doesn't re-score for it)

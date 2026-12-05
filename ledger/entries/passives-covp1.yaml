@@ -336,3 +336,19 @@
     would (not modelled).
   sources: ["builder/search/models.py (the MECHB1 returning-projectiles note)", "game 26650308 KeywordPopups Fork / Chain / Pierce"]
   status: proposed
+
+- id: model-covp1-navira-rows
+  title: '"Grants Skill: Navira''s Well" / "Grants Skill: Navira''s Oasis" (Disciple of Varashta; models.navira_rows: play rows, COVP1)'
+  kind: pob_gap
+  model: navira
+  play_row: true
+  match: "^Grants Skill: Navira's (Well|Oasis)$"
+  replace: []
+  confidence: theory
+  notes: >-
+    Neither Command deals damage (base_deal_no_damage on both minion skills); the Well raises ES Recharge Rate (10-109% by
+    the djinn's level) for 6 s every 12 s, the Oasis gives Flask charges and Recoup on Chilled Ground. Each is a press the
+    search doesn't choose, so a play row with its "with it" values, 0 in the headline (the djinn's level taken as yours,
+    LOW). If a model ever presses them in the headline, `play_row` must go.
+  sources: ["builder/search/models.py (NAVIRA_*, navira_rows)", "vendor PoB Data/Skills/minion.lua 1703 / 1742"]
+  status: proposed

@@ -6710,6 +6710,10 @@ class Assumptions:
             covp1_mods, covp1_notes = models.tribute_lines_model(
                 texts, number(build.call("stats", fields=["Tribute"]).get("Tribute")), forbidden)
             hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
+        if any(models.NAVIRA_WELL.match(t.strip()) or models.NAVIRA_OASIS.match(t.strip()) for t in texts):
+            # (COVP1: models.NAVIRA_WELL's note: play rows only)
+            covp1_level = number(getattr(getattr(build.ctx, "request", None), "level", None)) or 90.0
+            hand_notes = hand_notes + models.navira_rows(texts, covp1_level, stats.get("_chilled_ground"), forbidden)
         if any(models.EMBRACE_LINE.match(t.strip()) for t in texts):  # (COVP1: models.EMBRACE_LINE's note)
             covp1_mods, covp1_notes = models.embrace_model(
                 texts, any(r.get("name") == models.EMBRACE_SKILL and not r.get("disabled") for r in skills), forbidden)

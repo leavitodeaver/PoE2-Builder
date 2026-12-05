@@ -46991,3 +46991,66 @@ def tribute_lines_model(texts: Iterable[str], tribute: float, forbidden: set | f
     return mods, [{"label": "Per-Tribute Timeless passives PoB doesn't parse*", "value": f"{len(mods)} applied",
                    "basis": f"PoB's Tribute {number(tribute):g}: " + "; ".join(parts),
                    "confidence": "HIGH (the reading)", "entry": TRIBUTE_ENTRY}]
+
+
+# Navira's Well and Navira's Oasis (COVP1; the coverage audit's open ascendancy rows 20.0 + 20.0: "Grants Skill: Navira's
+# Well / Oasis", Disciple of Varashta; PoB parses both to nothing, ModCache {nil, nil}, and MECH83's djinn_commands model
+# scores only the damaging Commands). Neither deals damage (ESRechargeForceRestartWaterDjinn /
+# ChilledGroundOasisConvertWaterDjinn: base_deal_no_damage; PoB minion.lua 1703 / 1742, game 26650308 the same):
+# - Well (cooldown 12 s, 6 s): "causing [your ES] to begin Recharging immediately and granting you increased Energy Shield
+#   Recharge Rate for a duration": djinn_granted_energy_shield_recharge_rate_+% 10 at the djinn's level 1 to 109 at 100
+#   (linear, PoB's statInterpolation 1); only usable with Energy Shield missing (command_skill_unusable_without_missing_es).
+# - Oasis (cooldown 8 s, 15 s, 8 m): turns Chilled Ground near Navira into an Oasis that gives you, standing in it, 30
+#   Life and Mana Flask charges a minute and damage Recouped as Life / Mana (30 / 20 % at level 1 to 80 / 50 % at 100);
+#   Plants in it Overgrow. Needs Chilled Ground under you.
+# Both are presses the search doesn't choose (a Command costs the main skill its cast, MECH83's R29-3 reading, and a
+# button), so they are PLAY ROWS: 0 in the headline, the "with it" values shown (the user's "without it / with it" rows).
+# The djinn's level is taken as the character's (LOW: Navira is a granted minion; no file gives its level rule).
+# Oasis's ground: the build's own Chilled Ground share (stats["_chilled_ground"], MECH-A's) where the resolver has it,
+# else "none read" (0). Gaps, said: the Well's immediate recharge start (it skips one recharge delay a press: not
+# valued), the Oasis's Overgrowth (MECHC's plant model doesn't read Navira's Oasis: 0 there, its own note).
+NAVIRA_WELL = re.compile(r"^Grants Skill: Navira's Well$", re.I)
+NAVIRA_OASIS = re.compile(r"^Grants Skill: Navira's Oasis$", re.I)
+NAVIRA_WELL_CD, NAVIRA_WELL_SECONDS, NAVIRA_WELL_RATE = 12.0, 6.0, (10.0, 109.0)
+NAVIRA_OASIS_CD, NAVIRA_OASIS_SECONDS, NAVIRA_OASIS_CHARGES = 8.0, 15.0, 30.0
+NAVIRA_OASIS_RECOUP = ((30.0, 80.0), (20.0, 50.0))  # (Life, Mana) at djinn level 1 and 100
+NAVIRA_ENTRY = "model-covp1-navira-rows"
+
+
+def _djinn_level_value(low_high: tuple[float, float], level: float) -> float:
+    low, high = low_high
+    level = min(max(number(level), 1.0), 100.0)
+    return low + (high - low) * (level - 1) / 99
+
+
+def navira_rows(texts: Iterable[str], level: float, chilled: tuple[float, str] | None = None,
+                forbidden: set | frozenset = frozenset()) -> list[dict]:
+    """(NAVIRA_WELL's note) play-guide rows for Navira's Well / Oasis; no mods (0 in the headline)."""
+    if NAVIRA_ENTRY in forbidden:
+        return []
+    lines = [t.strip() for t in texts]
+    notes = []
+    if any(NAVIRA_WELL.match(t) for t in lines):
+        rate = _djinn_level_value(NAVIRA_WELL_RATE, level)
+        share = NAVIRA_WELL_SECONDS / NAVIRA_WELL_CD
+        notes.append({"label": "Navira's Well (a press, not in the headline)*",
+                      "value": f"with it: {rate:.0f}% increased Energy Shield Recharge Rate {share:.0%} of the fight",
+                      "basis": (f"one Command every {NAVIRA_WELL_CD:g} s (its cooldown), {NAVIRA_WELL_SECONDS:g} s each; "
+                                f"{rate:.0f}% at the djinn's level {number(level):g} (taken as yours, LOW); only with "
+                                "Energy Shield missing; its immediate recharge start not valued"),
+                      "play": "Command Navira's Well after a hit takes Energy Shield, on its cooldown.",
+                      "confidence": "LOW", "entry": NAVIRA_ENTRY})
+    if any(NAVIRA_OASIS.match(t) for t in lines):
+        ground, how = chilled or (0.0, "no Chilled Ground of the build's read")
+        life, mana = (_djinn_level_value(v, level) for v in NAVIRA_OASIS_RECOUP)
+        notes.append({"label": "Navira's Oasis (a press, not in the headline)*",
+                      "value": (f"with it, standing in it: {NAVIRA_OASIS_CHARGES:g} Life and Mana Flask charges a minute, "
+                                f"{life:.0f}% / {mana:.0f}% of damage taken Recouped as Life / Mana"
+                                + (f"; Chilled Ground under you {number(ground):.0%} of the fight ({how})" if number(ground) > 0
+                                   else f"; 0 without Chilled Ground ({how})")),
+                      "basis": (f"one Command every {NAVIRA_OASIS_CD:g} s keeps its {NAVIRA_OASIS_SECONDS:g} s Oasis up "
+                                f"where there is Chilled Ground; values at the djinn's level {number(level):g} (taken as "
+                                "yours, LOW); its Plant Overgrowth not counted (the plant model's own note)"),
+                      "play": "Lay Chilled Ground at your feet and Command Navira's Oasis on it; stand in it.",
+                      "confidence": "LOW", "entry": NAVIRA_ENTRY})
+    return notes
