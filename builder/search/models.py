@@ -32066,6 +32066,16 @@ def stun_rate(stats: dict, melee: bool = False) -> tuple[float, str]:
 # PoB scores one ("Projectile" or "Explosion"). The "spikes only" reading is the row. With Pierce, Chain or Fork on the
 # skill (bonestorm_flight_moves on its sets) the spike flies on and explodes at the end of its flight (R60-1: forum
 # 3617828), so the headline is spikes only (MEDIUM-LOW) and the explosion on the struck boss the row (MULTI_SET_MOVED).
+# (MECHB104; TIME8's proposal, 5 Dec) A SIDE group on a stat set that deals no damage (base_deal_no_damage on the set's
+# own stats) while its skill has damaging sets is scored on its damaging set (Assumptions.damage_sets): the game's use
+# performs the damaging set(s); scored on the no-damage one it counted 0 and the ledger paid it first as an effect-only
+# press (c050647a8a's side Rolling Slam). The effects whose first set carries the flag and a later one doesn't (checked:
+# game 26650308 GrantedEffects + GrantedEffectStatSets, every non-support effect): Rolling Slam, Tempest Bell,
+# Spearfield, Crackling Palm, Gelid Palm, Dark Tempest, Elemental Sundering, Frostflame Nova, Frozen Locus, Conductive
+# Runes, Hollow Focus, Toxic Domain, Poison Spores' pustule, Galvanic Field's buff and the Heralds. A skill PoB reserves
+# Spirit for (the Heralds) is left as it is: its damage set is set off by hits / kills, not by a use. Whether each of the
+# others reserves Spirit is read from PoB, not assumed. POE2_SIDE_DAMAGE_SET=0: the old reading.
+SIDE_DAMAGE_SET = os.environ.get("POE2_SIDE_DAMAGE_SET", "1") != "0"
 MULTI_SET_SKILLS = {"Rolling Slam": ("First Slam", "Second Slam"), "Bonestorm": ("Projectile", "Explosion"),
                     "Stampede": ("Slam", "Footsteps", "Explosion")}  # (MECHB80: stampede_counts below)
 MULTI_SET_WHY = {

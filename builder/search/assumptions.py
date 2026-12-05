@@ -4995,6 +4995,7 @@ class Assumptions:
         self.monster_picked: set[str] = set()
         self.monster_short: dict[tuple, list[str]] = {}
         self.monster_notes: list[dict] = []
+        self.damage_set_notes: list[dict] = []  # (MECHB104: damage_sets' rows)
         self.monster_seen = False
         # (BEAST1) each Tamed Companion group's kept monster modifiers: {group index: {"key", "mid", "skill", "mods",
         # "lines", "ranking", "runners", "scored", "how", "pool", "near", ...}} (choose_beast_mods)
@@ -18603,16 +18604,63 @@ class Assumptions:
                           "model to come)")})
         return changed
 
+    def damage_sets(self) -> bool:
+        """(MECHB104; TIME8's proposal, the manager's held note 5 Dec 03:13; models.SIDE_DAMAGE_SET) A side group whose
+        calculated skill sits on a stat set that deals no damage (the bridge's noDamageSets: base_deal_no_damage on the
+        set's own stats) while the skill has damaging sets is moved to its damaging set with the most PoB TotalDPS (a
+        MULTI_SET_SKILLS skill then takes multi_set_side's sum of the sets one use performs). True if any changed; rows
+        in self.damage_set_notes. Left as they are: the main group (gems.choose_active_skill already keeps it off such a
+        set), minion skills (the bridge never marks theirs), a skill PoB reserves Spirit for (the Heralds: their damage set
+        is set off by kills / hits, not by a use, so it is not the use's damage), a group a model
+        already chose a set for (extra_groups), and a skill every set of which deals no damage."""
+        self.damage_set_notes = []
+        if not models.SIDE_DAMAGE_SET:
+            return False
+        build = self.build
+        changed = False
+        for sd_group in build.groups():
+            if sd_group.get("main") or not sd_group.get("enabled") or sd_group["index"] in self.extra_groups:
+                continue
+            sd_skills = sd_group.get("skills") or []
+            sd_own = sd_group.get("mainActiveSkill") or 1
+            if not 0 < sd_own <= len(sd_skills):
+                continue
+            sd_skill = sd_skills[sd_own - 1]
+            sd_labels = sd_skill.get("statSets") or []
+            sd_none = set(sd_skill.get("noDamageSets") or [])
+            sd_now = sd_skill.get("statSet") or 1
+            sd_damaging = [n for n in range(1, len(sd_labels) + 1) if n not in sd_none]
+            if sd_now not in sd_none or not sd_damaging or models.number(sd_skill.get("spiritReserved")) > 0:
+                continue
+            sd_rates = build.call("setRates", index=sd_group["index"], active=sd_own).get("sets") or []
+            sd_dps = {r.get("label"): models.number(r.get("TotalDPS")) for r in sd_rates}
+            sd_pick = max(sd_damaging, key=lambda n: (sd_dps.get(sd_labels[n - 1], 0.0), -n))
+            build.set_group(index=sd_group["index"], statSet=sd_pick)
+            changed = True
+            sd_name, sd_label = sd_skill.get("name"), sd_labels[sd_pick - 1]
+            self.damage_set_notes.append({
+                "label": f"{sd_name}: scored on its damaging set ({sd_label})*", "value": sd_label,
+                "kind": "side_damage_set", "confidence": "HIGH (game files)",
+                "basis": (f"{sd_name}'s group was calculated on its '{sd_labels[sd_now - 1]}' set, whose own stats carry "
+                          "base_deal_no_damage (game GrantedEffectStatSets): that set deals no damage in the game, so the "
+                          "group counted 0 damage and the time ledger read it as an effect-only press, paid first. A use "
+                          f"of it performs its damaging set(s) ({', '.join(sd_labels[n - 1] for n in sd_damaging)}): "
+                          f"scored on {sd_label} ({sd_dps.get(sd_label, 0.0):,.0f} DPS used nonstop, PoB's), the set "
+                          "with the most damage; it then competes for time as a damage press. Row, the old reading: "
+                          "the no-damage set, no damage counted (POE2_SIDE_DAMAGE_SET=0)")})
+        return changed
+
     @fight_ramp.scored  # (RAMP4, family 12: the real fight's per-build context for conditions.skill_use_rate)
     def apply(self) -> bool:
         """Match PoB's assumed modifiers to the build. True if they changed."""
         unticked = self.untick_imported()  # (MECHB50, R40-13: before the models read PoB's numbers)
+        unticked = self.damage_sets() or unticked  # (MECHB104: a side group off a no-damage stat set, before the models)
         monster_changed = self.choose_monsters()  # (MECHB51, Spectre step 3: before the models read PoB's numbers)
         mods, notes = self.wanted()
         if self.demise.get("due"):  # (MECHB68: Explosive Demise's press rate, chosen by the build's DPS)
             self.choose_demise()
             mods, notes = self.wanted()
-        self.active = notes + self.untick_notes + self.monster_notes
+        self.active = notes + self.untick_notes + self.damage_set_notes + self.monster_notes
         build = self.build
         flagged = unticked or monster_changed
         # (scored on Full DPS once there are extra groups: the main skill's group must count in it too, which a loaded
