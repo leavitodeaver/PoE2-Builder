@@ -81,3 +81,72 @@ def test_elemental_invocation_presses_are_held_to_its_cooldown():
     x = {k: 0.0 for k in ("MetaEnergy", "MetaEnergyCrit", "MetaEnergyMore", "EnergyRefund", "InvocationLess", "InvocationHalfCost")}
     most, presses, how = models.invocation_release(meta, x, 100.0, 300.0)
     assert presses == pytest.approx(5.0) and most == pytest.approx(15.0) and "0.20 s cooldown" in how
+
+
+# --- (MECHB111) your Guard on your minions: Arbiter's Reach and Hollow Shell (models.MINION_GUARD_ENTRY) ---
+
+def test_guard_segments_keep_the_larger_guard_while_both_are_up_and_cap_at_twice_the_minions_life():
+    segs = models.minion_guard_segments((300.0, 4 / 6), (500.0, 1.0))
+    assert segs == [(500.0, pytest.approx(4 / 6)), (500.0, pytest.approx(1 / 3))]
+    assert models.minion_guard_segments((300.0, 4 / 6), None) == [(300.0, pytest.approx(4 / 6))]
+    assert models.minion_guard_segments((3000.0, 1.0), None, life=1000.0) == [(2000.0, 1.0)]  # (200% of its Life)
+    assert models.minion_guard_segments(None, None) == []
+
+
+def test_guarded_rate_weights_the_guarded_walks_by_their_share():
+    rate = models.guarded_rate(1.0, [(100.0, 0.5)], lambda amount: 0.2)
+    assert rate == pytest.approx(0.6)
+    assert models.guarded_rate(1.0, [], lambda amount: 0.0) == 1.0
+    assert models.with_guard({"EnergyShield": 50.0, "Armour": 3}, 100.0) == {"EnergyShield": 150.0, "Armour": 3}
+
+
+def test_presence_holds_melee_minions_at_the_boss_and_ranged_ones_by_their_pack():
+    melee = {"melee": True, "range": 12.0}
+    assert models.minion_in_presence(melee, "Skeletal Warrior Minion", 3.0, 4.0)  # (1.8 m from you)
+    assert not models.minion_in_presence(melee, "Skeletal Warrior Minion", 8.0, 4.0)  # (6.8 m: outside 4 m)
+    assert not models.minion_in_presence(melee, "x", 3.0, 0.0)
+
+
+class _GuardBuild:
+    """a fake bridge: one melee Reviving minion copy beside you, an Arbiter's Reach on a Persistent Buff."""
+    ROW = {"minionLife": 2000.0, "minionLifeRegen": 0.0, "minionDefence": {}, "minionMelee": True, "minionRange": 12.0}
+
+    def __init__(self, arbiter=True):
+        self.arbiter = arbiter
+
+    def groups(self):
+        return [{"index": 1, "enabled": True, "gems": [{"name": "Skeletal Warrior", "level": 20, "quality": 0}],
+                 "skills": [{"name": "Skeletal Warrior Minion"}]}]
+
+    def call(self, method, **kw):
+        if method == "sourceLines":
+            return {"lines": []}
+        if method == "getConfig":
+            return {"input": {"enemyDistance": 30}}
+        if method == "stats":
+            return {"Life": 5000.0, "enemySkillTime": 0.0, "Ward": 0.0, "PresenceRadius": 40.0}
+        if method == "activeSkills":
+            skills = [{"name": "Skeletal Warrior Minion", "group": 1}]
+            if self.arbiter:
+                skills.append({"name": "Herald of Ash", "group": 2,
+                               "supportStats": {models.ARBITERS_REACH_STAT: 4000}})
+            return {"skills": skills}
+        assert method == "useRates", method
+        return {"rates": [{"index": i, "active": a, **self.ROW} for i, a in zip(kw["indices"], kw["actives"])]}
+
+
+def test_arbiters_reach_lowers_a_minions_boss_deaths_with_a_row_without_it():
+    from builder.search.assumptions import Assumptions, minion_boss_kill_rates
+    name = "Skeletal Warrior Minion"
+    found = [Skill(name, group=1, summon={"limit": 2, "duration": 0, "persistent": True, "melee": True})]
+    out = {}
+    for arbiter in (True, False):
+        build = _GuardBuild(arbiter)
+        rows = Assumptions(build).minion_rows(found)
+        out[arbiter] = minion_boss_kill_rates(build, found, rows, None)
+    with_rate, how, at = out[True][(name, 1)]
+    without_rate = out[False][(name, 1)][0]
+    assert 0 < with_rate < without_rate
+    assert at[models.MINION_NO_GUARD] == pytest.approx(without_rate)
+    assert "Arbiter's Reach: 500 Guard" in how and "4 s of every 6 s" in how
+    assert models.MINION_NO_GUARD not in out[False][(name, 1)][2]

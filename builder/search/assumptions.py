@@ -2458,6 +2458,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     routed_at = companion_routed(build, wanted, name)  # (MECHB104: models.COMPANION_ROUTED)
     shield_from = bone_offering_stats(build, found)  # (MECHB109: Bone Offering's shield, models.BONE_OFFERING's note)
     gasp = last_gasp_stats(build, wanted)  # (MECHB109: Last Gasp / Tecrod's Revenge, models.LAST_GASP_STAT's note)
+    guards = minion_guard_stats(build, found, wanted, rows, lives, player)  # (MECHB111: models.MINION_GUARD_ENTRY)
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -2475,26 +2476,32 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         shield = models.bone_offering_shield(shield_from[0], lives[copy], shield_from[1]) if shield_from else None
         if shield is not None:  # (MECHB109: in the headline and every row but its own "without" row)
             rk["shield"] = shield
-        rate, how = boss_kills(*args, player=player, split=split, **rk)
+        segs, guard_how = guards.get(copy, ([], ""))
+        kill_with_guard = guarded_kills(boss_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
+        rate, how = kill_with_guard(*args, player=player, split=split, **rk)
+        if segs:
+            how += guard_how
         if heal > 0:
             how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
         keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE, *models.MINION_PACK_ROWS) if ranged
                                                      else ()) + models.MINION_AREA_ROWS  # (MECHB91: R82-2's rows)
         keys += models.boss_area_band_rows(name)  # (MECHB92: R83-7's Storm band rows)
-        at = {c: boss_kills(*args, catch=c, player=player, split=split, **rk)[0]
-              if isinstance(c, str) else boss_kills(*args, catch=c, **rk)[0] for c in keys}
+        at = {c: kill_with_guard(*args, catch=c, player=player, split=split, **rk)[0]
+              if isinstance(c, str) else kill_with_guard(*args, catch=c, **rk)[0] for c in keys}
         if heals:
-            at[models.MINION_NO_HEAL] = boss_kills(*args[:2], regens[copy], *args[3:], player=player,
+            at[models.MINION_NO_HEAL] = kill_with_guard(*args[:2], regens[copy], *args[3:], player=player,
                                                                  split=split, **rk)[0] if heal > 0 else rate
         for mode, other in cleric_rows.items():
-            at[mode] = boss_kills(*args[:2], regens[copy] + other.get(copy, (0.0, ""))[0], *args[3:], player=player,
+            at[mode] = kill_with_guard(*args[:2], regens[copy] + other.get(copy, (0.0, ""))[0], *args[3:], player=player,
                                   split=split, **rk)[0]
         if routed:
-            at[models.MINION_NO_ROUTED] = boss_kills(*args, player=player, split=split,
+            at[models.MINION_NO_ROUTED] = kill_with_guard(*args, player=player, split=split,
                                                      **({"shield": shield} if shield else {}))[0]
         if shield is not None:
-            at[models.MINION_NO_SHIELD] = boss_kills(*args, player=player, split=split,
+            at[models.MINION_NO_SHIELD] = kill_with_guard(*args, player=player, split=split,
                                                      **({"routed": routed} if routed else {}))[0]
+        if segs:
+            at[models.MINION_NO_GUARD] = boss_kills(*args, player=player, split=split, **rk)[0]
         if copy in gasp:  # (MECHB109: each death Last Gasp's seconds later, in the headline and every row)
             rate, how = models.last_gasp_rate(rate, how, *gasp[copy])
             at = {c: models.last_gasp_rate(v, "", *gasp[copy])[0] for c, v in at.items()}
@@ -2527,6 +2534,68 @@ def cleric_immunity(build: Build, found: list[models.Skill], out: dict) -> dict:
         new_at = {k: models.cleric_immune_rate(v, "", seconds, share)[0] for k, v in at.items()}
         new_at[models.MINION_NO_IMMUNE] = rate
         out[c] = (*models.cleric_immune_rate(rate, how, seconds, share), new_at)
+    return out
+
+
+def guarded_kills(kills, segments: list[tuple[float, float]]):
+    """(MECHB111, models.MINION_GUARD_ENTRY) `kills` (boss_kills: defence first) weighted over your Guard `segments`
+    (models.minion_guard_segments); `kills` itself with none."""
+    if not segments:
+        return kills
+
+    def guarded(defence, *rest, **kw) -> tuple[float, str]:
+        rate, how = kills(defence, *rest, **kw)
+        return models.guarded_rate(rate, segments,
+                                   lambda amount: kills(models.with_guard(defence, amount), *rest, **kw)[0]), how
+    return guarded
+
+
+def minion_guard_stats(build: Build, found: list[models.Skill], wanted: list[tuple], rows: dict, lives: dict,
+                       player: float | None) -> dict[tuple, tuple[list, str]]:
+    """(MECHB111, models.MINION_GUARD_ENTRY's note) {minion copy: (Guard segments, note part)} from an enabled Arbiter's
+    Reach on a Persistent Buff skill (activeSkills supportStats) and an enabled Hollow Shell (levelStats, the Ward plan
+    build.ward_sustain, PoB's Ward), for the copies standing in your Presence (PoB's PresenceRadius); {} without."""
+    raw = build.call("activeSkills", supportStats=[models.ARBITERS_REACH_STAT],
+                     levelStats=[models.HOLLOW_SHELL])["skills"]
+    arbiter_ms = max((models.number((r.get("supportStats") or {}).get(models.ARBITERS_REACH_STAT)) for r in raw
+                      if not r.get("disabled")), default=0.0)
+    hollow_pct = max((models.number((r.get("levelStats") or {}).get(models.HOLLOW_SHELL_STAT)) for r in raw
+                      if r.get("name") == models.HOLLOW_SHELL and not r.get("disabled")), default=0.0)
+    if arbiter_ms <= 0 and hollow_pct <= 0:
+        return {}
+    seen = build.call("stats", fields=["Life", "Ward", "PresenceRadius"])
+    presence = models.number(seen.get("PresenceRadius")) / 10
+    arbiter = hollow = None
+    parts = []
+    if arbiter_ms > 0:
+        amount = models.ARBITERS_REACH_LIFE * models.number(seen.get("Life"))
+        up = min(arbiter_ms / 1000, models.ARBITERS_REACH_EVERY) / models.ARBITERS_REACH_EVERY
+        arbiter = (amount, up)
+        parts.append(f"{models.ARBITERS_REACH}: {amount:,.0f} Guard (10% of your Life) {arbiter_ms / 1000:g} s of every "
+                     f"{models.ARBITERS_REACH_EVERY:g} s")
+    if hollow_pct > 0:
+        sustain = getattr(build, "ward_sustain", None) or {}
+        income = models.number(sustain.get("WardRecoveryPerSecond")) if isinstance(sustain, dict) else 0.0
+        spent = sum(models.number(v[1]) * models.number(v[2]) for k, v in sustain.items()
+                    if isinstance(v, tuple) and k != models.HOLLOW_SHELL) if isinstance(sustain, dict) else 0.0
+        ward = min(max(income - spent, 0.0) * models.HOLLOW_SHELL_SECONDS, models.number(seen.get("Ward")))
+        amount = hollow_pct / 100 * ward
+        hollow = (amount, 1.0) if amount > 0 else None
+        parts.append(f"{models.HOLLOW_SHELL}: {amount:,.0f} Guard ({hollow_pct:g}% of the {ward:,.0f} Runic Ward a press "
+                     f"spends, pressed every {models.HOLLOW_SHELL_SECONDS:g} s to keep it up, MEDIUM-LOW; its cast time "
+                     "not charged: a GAP)")
+    out = {}
+    apart = models.number(player) if player is not None and models.number(player) > 0 else models.MINION_STANDOFF / 10
+    for copy in wanted:
+        row = copy_row(rows, copy)
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        if not models.minion_in_presence(place, copy[0], apart, presence):
+            continue
+        segs = models.minion_guard_segments(arbiter, hollow, lives.get(copy))
+        if segs:
+            out[copy] = (segs, f"; your Guard on it (in your {presence:g} m Presence): " + "; ".join(parts)
+                         + " (one Guard at a time, the larger kept; at most 200% of its Life; a buffer hit first, "
+                           "not refilled within a life: the lower reading; MEDIUM-LOW)")
     return out
 
 

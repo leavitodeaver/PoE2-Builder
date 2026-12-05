@@ -42044,6 +42044,82 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
     return 1.0, max(1.0 + taken / 100.0, 0.0), threshold / 100.0 * life, duration
 
 
+# Guard your minions get from you (MECHB111; the manager's held notes 5 Dec 16:11 / 16:23 / 16:42 / 16:44 / 16:50, from
+# MECHD17 / MECH137 / COV70 / MECHC95 / MECHD18: minion_boss_kills' GAPS; an UNDERCOUNT of minions alive, so of minion
+# damage and an OVERCOUNT of minion deaths for on-death readers). Guard (KeywordPopups 343): "a Buff that provides a
+# buffer against damage from Hits, taking the damage before your Life or Energy Shield until the buff expires or is
+# depleted. You can only have a single Guard buff at a time ... whichever buff has the higher magnitude will be kept".
+# Allies (KeywordPopups 130): "... Minions ... You do not count as your own Ally"; "Your maximum amount of Guard is equal
+# to 200% of your maximum Life" (Guard's popup: held to twice the MINION's Life here). Sources searched (every 26650308
+# stat id holding "guard"; ActiveSkills descriptions naming Guard; scratch/mechb110/evid.py: PoB maps neither stat below):
+# two name ALLIES and are read here; the self-Guard ones are MECH-C's (recovery.py). NOT read, a GAP (UNVERIFIED who they
+# reach): Fortifying Cry's "Grants {0} Guard for every 5 enemy Power" (fortifying_cry.csd: no target named) and the
+# ActiveSkills row steelskin_ally (an ally Steelskin; its owner not found). RESEARCH question (MECHB111's report).
+# - ARBITER'S REACH (support ArbitersReachWardPlayer, lineage; internal "mothers_ward"; supports Persistent Buff skills,
+#   30 Spirit): "Allies in your Presence gain Guard equal to 10% of your maximum Life for {0} seconds, every 6 seconds
+#   while a Supported Skill is active" (gem_stat_descriptions.csd; {0} = 4000 ms, ArbitersReachPlayer's constant stat;
+#   PoB other.lua 1472 agrees): up 4 s of every 6 while the supported buff is enabled (persistent: always), at 10% of
+#   PoB's player Life (the base duration; the buff's Duration modifiers aren't read: the lower reading).
+# - HOLLOW SHELL (HollowShellPlayer, a Spell / Buff / Nova, cast 0.6 s): "Pulse spends 100% of your Runic Ward to grant
+#   Allies Guard equal to {0}% of Runic Ward spent" (hollow_shell.csd; 30% at gem 1 to 40% at 20, quality +more),
+#   base_skill_effect_duration 6000, one per target a second. Read as pressed once each Guard duration (a player who
+#   takes it plays to keep its Guard up: MEDIUM-LOW; its 0.6 s cast isn't charged to the player-time ledger here: a
+#   GAP, said), each press spending the Runic Ward the build's income leaves over that time after its Ward-cost skills
+#   (build.ward_sustain, as Wardbound Minions reads it), at most PoB's Ward pool.
+# Both reach a minion only in your Presence (PoB's PresenceRadius; the minion where minion_boss_kills stands it: a melee
+# minion at the boss within its attack range, a ranged one minion_pack_offset toward the boss). Read as a buffer hit
+# first and not refilled within a minion's life walk (life_walk_deaths' shield: the lower reading, since it comes back
+# every cycle), weighted by the share of the fight it is up; with both, the larger one while both are up (the game's
+# one-Guard rule), the two taken as independent in time. Row MINION_NO_GUARD: without it (PoB's).
+ARBITERS_REACH = "Arbiter's Reach"
+ARBITERS_REACH_STAT = "support_mothers_ward_base_duration_ms"
+ARBITERS_REACH_EVERY = 6.0
+ARBITERS_REACH_LIFE = 0.10
+HOLLOW_SHELL = "Hollow Shell"
+HOLLOW_SHELL_STAT = "skill_hollow_shell_spent_ward_%_to_grant_as_guard"
+HOLLOW_SHELL_SECONDS = 6.0  # (base_skill_effect_duration 6000, HollowShellPlayer's constant stats)
+MINION_GUARD_ENTRY = "model-mechb111-minion-guard"
+MINION_NO_GUARD = "without your Guard to minions (PoB's)"
+
+
+def minion_in_presence(place: dict | None, name: str, apart: float, presence: float) -> bool:
+    """(MECHB111, the note above) whether minion skill `name`'s minions stand in your Presence (`presence` m) where
+    minion_boss_kills stands them, you `apart` m from the boss; `place` its {"melee", "range"} (useRates)."""
+    if presence <= 0:
+        return False
+    rng = number((place or {}).get("range")) / 10
+    if place and not place.get("melee") and rng > 0:
+        return minion_pack_offset(name, apart)[0] <= presence + 1e-9
+    return max(apart - min(rng, apart), 0.0) <= presence + 1e-9
+
+
+def minion_guard_segments(arbiter: tuple[float, float] | None, hollow: tuple[float, float] | None,
+                          life: float | None = None) -> list[tuple[float, float]]:
+    """(MECHB111) [(Guard amount, share of the fight)] from Arbiter's Reach `arbiter` and Hollow Shell `hollow`, each
+    (amount, share up) or None: one Guard at a time, the larger kept while both are up (independent in time); each
+    amount held to 200% of the minion's `life` (Guard's popup) when given."""
+    cap = 2.0 * number(life) if life is not None and number(life) > 0 else float("inf")
+    got = [(min(max(number(a), 0.0), cap), min(max(number(u), 0.0), 1.0)) for a, u in (arbiter or (0, 0), hollow or (0, 0))]
+    (a, ua), (h, uh) = got
+    segs = [(max(a, h), ua * uh), (a, ua * (1 - uh)), (h, uh * (1 - ua))]
+    return [(amount, share) for amount, share in segs if amount > 0 and share > 0]
+
+
+def guarded_rate(plain: float, segments: list[tuple[float, float]], kills) -> float:
+    """(MECHB111) deaths a second weighted over `segments` (minion_guard_segments): `kills(amount)` the rate with that
+    Guard in front of the minion's Life, `plain` without."""
+    up = sum(share for _, share in segments)
+    return max(plain * max(1.0 - up, 0.0) + sum(share * kills(amount) for amount, share in segments), 0.0)
+
+
+def with_guard(defence: dict | None, amount: float) -> dict:
+    """(MECHB111) a minion's useRates minionDefence with `amount` Guard taken as a buffer hit first, before its Life
+    (life_walk_deaths' shield: Energy Shield's place in the walk; not refilled within a life, the lower reading)."""
+    out = dict(defence or {})
+    out["EnergyShield"] = number(out.get("EnergyShield")) + max(number(amount), 0.0)
+    return out
+
+
 def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | None, name: str, boss: str | None,
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
                       split: float = 0.5, routed: tuple[float, float] | None = None,

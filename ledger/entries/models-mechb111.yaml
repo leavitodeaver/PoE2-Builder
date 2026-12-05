@@ -1,0 +1,30 @@
+# MECHB111 (5 Dec 2026): MECH-B minion defence. Stat uses from scratch/mechb110/evid.py over every 26650308 table; texts
+# from the .csd files (scratch/mechb110/csd.py) and KeywordPopups (Guard 343, Allies 130, Presence 154).
+
+- id: model-mechb111-minion-guard
+  title: "Your Guard on your minions: Arbiter's Reach (10% of your Life, 4 s of every 6 s) and Hollow Shell (N% of the Runic Ward spent) shield minions in your Presence from the boss's hits (assumptions.minion_guard_stats into minion_boss_kill_rates; PoB applies neither)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["support_mothers_ward_base_duration_ms", "skill_hollow_shell_spent_ward_%_to_grant_as_guard"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (26650308): Arbiter's Reach (support ArbitersReachWardPlayer, Persistent Buff skills, 30 Spirit),
+    gem_stat_descriptions.csd "Allies in your [Presence] gain [Guard] equal to 10% of your maximum Life for {0} seconds,
+    every 6 seconds while a Supported Skill is active" ({0} 4000 ms, the stat set's constant; PoB other.lua 1472 lists
+    it with no stat map); Hollow Shell (HollowShellPlayer) hollow_shell.csd "Pulse spends 100% of your [Ward|Runic Ward]
+    to grant [Allies] [Guard] equal to {0}% of [Ward|Runic Ward] spent" (30-40% by level), base_skill_effect_duration
+    6000. KeywordPopups Allies: "You do not count as your own Ally" (minions only); Guard: a buffer against Hits taken
+    before Life / Energy Shield, one Guard buff at a time (the larger kept), at most 200% of maximum Life. Each stat
+    sits on its one skill / support row (checked: evid.py: GrantedEffectStatSets ArbitersReachPlayer; HollowShellPlayer's
+    per-level and quality rows; no PoB code reads either). Read: for each Reviving minion copy standing in your Presence
+    (PoB's PresenceRadius; melee minions at the boss within their attack range, ranged ones by their pack offset), the
+    Guard taken as a buffer hit first and not refilled within a minion's life (the lower reading), weighted by the share
+    of the fight it is up; Hollow Shell pressed once per its 6 s Guard (MEDIUM-LOW, its cast time not charged: a GAP),
+    spending the Runic Ward the build's income leaves after its Ward-cost skills over those 6 s (build.ward_sustain), at
+    most PoB's Ward. Row "without your Guard to minions (PoB's)". GAP, UNVERIFIED who they reach: Fortifying Cry's
+    "Grants {0} Guard for every 5 enemy Power" and the ActiveSkills row steelskin_ally (a research question). Builds it
+    moves: Reviving-minion builds with Arbiter's Reach or Hollow Shell (fewer minion deaths to the boss: more minion
+    damage, fewer deaths for on-death readers).
+  sources: ["builder/search/models.py (MINION_GUARD_ENTRY's note, minion_in_presence, minion_guard_segments, guarded_rate, with_guard, MINION_NO_GUARD)",
+            "builder/search/assumptions.py (guarded_kills, minion_guard_stats, called by minion_boss_kill_rates)"]
+  status: proposed

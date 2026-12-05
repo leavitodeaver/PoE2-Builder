@@ -87,6 +87,8 @@ class _TwoCopies:
             return {"input": {}}
         if method == "stats":
             return {"Life": 3000.0, "enemySkillTime": 0.0}
+        if method == "activeSkills":  # (MECHB111: Last Gasp's and the minion Guard's reads: none here)
+            return {"skills": []}
         assert method == "useRates"
         self.uses += 1
         return {"rates": [{"index": i, "active": a, **self.ROWS[i]} for i, a in zip(kw["indices"], kw["actives"])]}
