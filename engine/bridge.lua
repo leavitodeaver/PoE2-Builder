@@ -3987,6 +3987,10 @@ function bridge.heartOfIce()
 				more = jsonNumber(mods:More(cfg, "Damage", "ColdDamage", "ElementalDamage")),
 				chillInc = jsonNumber(mods:Sum("INC", cfg, "EnemyChillMagnitude", "AilmentMagnitude")),
 				chillMore = jsonNumber(mods:More(cfg, "EnemyChillMagnitude")),
+				-- (MECH137, RESEARCH92 R92-6) its skill_chill_magnitude_is_aura_magnitude flag: "increased Aura
+				-- Magnitudes" (PoB AuraEffect) scale the Chill too; PoB maps the flag to nothing
+				auraInc = jsonNumber(mods:Sum("INC", cfg, "AuraEffect")),
+				auraMore = jsonNumber(mods:More(cfg, "AuraEffect")),
 				resist = jsonNumber(math.max(math.min(resist, data.misc.EnemyMaxResist), data.misc.ResistFloor)) }
 		end
 	end

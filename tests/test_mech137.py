@@ -22,3 +22,29 @@ def test_bursting_plague_and_conductive_readers_still_say_what_the_entries_lean_
     assert "0 on a lone boss" in inspect.getsource(models.death_spread_notes)
     # Conductive Runes' explosion carries no early-hazard stat, so hazard_early_model never cuts it (bridge EARLY_HAZARD)
     assert "Conductive Runes" in models.HAZARD_SKILLS
+
+
+def test_heart_of_ice_aura_magnitude_raises_its_chill():
+    """(R92-6) "increased Aura Magnitudes" scale Heart of Ice's Chill (its skill_chill_magnitude_is_aura_magnitude flag)."""
+    from builder.search.conditions import heart_of_ice
+    read = {"found": True, "level": 27, "min": 2346, "max": 3519, "inc": 390, "more": 1, "chillInc": 0, "chillMore": 1,
+            "resist": 15}
+    stats = {"EnemyAilmentThreshold": 71303, "PresenceRadius": 40, "_distance_choice": (4.0, "test")}
+    assert heart_of_ice(read, [], stats)[0] == 0.0  # under the 30% floor
+    share, how = heart_of_ice({**read, "auraInc": 50, "auraMore": 1}, [], stats)
+    assert share == 1.0 and "Aura Magnitudes" in how and "R92-6" in how
+    # added to the Chill-magnitude increases (one pool), not multiplied
+    _, both = heart_of_ice({**read, "inc": 690, "chillInc": 20, "auraInc": 30}, [], stats)
+    _, plain = heart_of_ice({**read, "inc": 690, "chillInc": 50}, [], stats)
+    assert "x1.50 Chill Magnitude" in both and "x1.50 Chill Magnitude" in plain and "48.7% Chill" in both
+    # an old bridge (no aura fields) reads as before
+    assert heart_of_ice({**read, "inc": 690}, [], stats)[1] == heart_of_ice({**read, "inc": 690, "auraInc": 0}, [], stats)[1]
+
+
+def test_bridge_reads_aura_effect_for_heart_of_ice():
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1].joinpath("engine", "bridge.lua").read_text(encoding="utf-8")
+    body = src[src.index("function bridge.heartOfIce()"):]
+    body = body[:body.index("\nend\n")]
+    assert 'auraInc = jsonNumber(mods:Sum("INC", cfg, "AuraEffect"))' in body
+    assert 'auraMore = jsonNumber(mods:More(cfg, "AuraEffect"))' in body

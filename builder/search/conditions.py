@@ -6489,7 +6489,10 @@ def consume_chill_share(stats: dict) -> tuple[float, str]:
 # Labelled readings: the boss's Cold resistance doesn't cut it (UNVERIFIED, R55-1; RESEARCH58 R58-2 (b): keep it the headline;
 # the note gives the figure with the resistance PoB reads for the boss, and the staff's own Elemental Exposure lowers that
 # resistance after the first hit, so the cut reading is a little STRONGER, not weaker, once Exposure is on); aura-magnitude
-# lines aren't added (skill_chill_magnitude_is_aura_magnitude's effect is UNVERIFIED). After a consume (MECH106, R58-2 (a),
+# lines: (MECH137; RESEARCH92 R92-6, MEDIUM) its flag skill_chill_magnitude_is_aura_magnitude (no text; the skill typed
+# Aura) makes "increased Aura Magnitudes" (PoB AuraEffect, the bridge's auraInc / auraMore) scale its Chill: added to the
+# Chill-magnitude increases (one pool, the lower reading; multiplying them is the upper, UNVERIFIED), the Chill-magnitude
+# lines kept (LOW-MEDIUM, R92-6's headline: both apply); the note shows the Aura-lines-only factor as the row. After a consume (MECH106, R58-2 (a),
 # MEDIUM-HIGH): KeywordPopups Consume "causes the enemy to be immune to that [Debuff] for 1 seconds" (26650308; patch 0.3.0:
 # only on a successful consume), and the standing aura Chills the boss again when the immunity ends (the exact re-apply
 # tick UNVERIFIED): consume_ready gives the share of a consumer's casts that find a Chill.
@@ -6522,12 +6525,21 @@ def heart_of_ice(read: dict | None, texts: list[str], stats: dict) -> tuple[floa
     base = (number(read.get("min")) + number(read.get("max"))) / 2
     damage = base * (1 + number(read.get("inc")) / 100) * (number(read.get("more")) or 1.0)
     chill = (1 + number(read.get("chillInc")) / 100) * (number(read.get("chillMore")) or 1.0)
+    aura_inc, aura_more = number(read.get("auraInc")), number(read.get("auraMore")) or 1.0
+    aura_row = ""
+    if aura_inc or aura_more != 1.0:  # (MECH137, R92-6) see the header note
+        alone = (1 + aura_inc / 100) * aura_more
+        chill = (1 + (number(read.get("chillInc")) + aura_inc) / 100) * (number(read.get("chillMore")) or 1.0) * aura_more
+        aura_row = (f"; with the build's {aura_inc:g}% increased Aura Magnitudes" + (f" x{aura_more:.2f} more" if
+                    aura_more != 1.0 else "") + " (its skill_chill_magnitude_is_aura_magnitude flag, R92-6 MEDIUM; added "
+                    "to the Chill Magnitude lines, the lower reading; row: Aura lines only, x" + f"{alone:.2f} "
+                    "(Chill-magnitude lines LOW-MEDIUM))")
     if threshold <= 0 or damage <= 0:
         return 0.0, f"{HEART_OF_ICE}: no Chilling damage or boss threshold read: 0"
     magnitude = 100.0 * damage / threshold * chill
     resisted = magnitude * (1 - number(read.get("resist")) / 100)
     sized = (f"{HEART_OF_ICE} (level {number(read.get('level')):g}): {base:,.0f} base x the build's Spell / Cold damage = "
-             f"{damage:,.0f} x{chill:.2f} Chill Magnitude against the boss's {threshold:,.0f} threshold: a {magnitude:.1f}% "
+             f"{damage:,.0f} x{chill:.2f} Chill Magnitude{aura_row} against the boss's {threshold:,.0f} threshold: a {magnitude:.1f}% "
              f"Chill; with the boss's {number(read.get('resist')):g}% Cold resistance (UNVERIFIED) {resisted:.1f}%"
              + ("" if resisted >= CHILL_FLOOR or magnitude < CHILL_FLOOR else ", under the 30% floor: no Chill on that reading"))
     if magnitude < CHILL_FLOOR:
