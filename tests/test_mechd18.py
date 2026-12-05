@@ -41,3 +41,24 @@ def test_bitter_dead_without_corpses_is_a_said_zero():
 def test_bitter_dead_rune_stat_is_marked():
     assert coverage.stat_covered(coverage.stat_entries(), models.BITTER_RUNE_STAT, models.BITTER_DEAD) == (
         "model", models.BITTER_RUNE_ENTRY)
+
+
+def _crossbow(**over):
+    return {"EffectiveBoltCount": 4.0, "FiringRate": 4.0, "EffectiveReloadTime": 0.8, "ChanceToNotConsumeAmmo": 0,
+            models.ADD_KILLS_STAT: 0.4, **over}
+
+
+def test_arjuns_medal_saves_reload_time_from_the_adds_it_kills():
+    medal = models.Skill("Galvanic Shards", 2, support_stats={"chance_to_load_a_bolt_on_killing_an_enemy_%": 25})
+    main = models.Skill("Galvanic Shards", 2)
+    factor, why, _ = models.kill_reload_share(medal, _crossbow(), main)
+    # 0.4 kills x 25% = 0.1 bolts/s, each saving 0.8 / 4 s: 2% more; as a factor of the 25
+    assert abs(factor * 25 - 2.0) < 1e-9 and "add kills" in why
+    assert models.kill_reload_share(medal, _crossbow(**{models.ADD_KILLS_STAT: 0}), main)[0] == 0
+    assert models.kill_reload_share(medal, _crossbow(ChanceToNotConsumeAmmo=100), main)[0] == 0
+    assert models.kill_reload_share(medal, _crossbow(), models.Skill("Other", 3))[0] == 0
+
+
+def test_arjuns_medal_is_marked():
+    entry = coverage.gem_stat_pattern_entry("chance_to_load_a_bolt_on_killing_an_enemy_%", "Arjun's Medal")
+    assert entry is not None and entry.id == "support-mechd18-kill-reload"

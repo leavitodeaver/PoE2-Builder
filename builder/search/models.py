@@ -7567,6 +7567,47 @@ def heavy_stun_reload_share(skill: Skill, stats: dict, main: Skill | None = None
     return more, why, play + f" Without Heavy Stuns: PoB's speed; with them: {more:.3g}% more Attack Speed."
 
 
+# `share: kill_reload` (MECHD18; the coverage template chance_to_load_a_bolt_on_killing_an_enemy_%, 3.0; an UNDERCOUNT
+# PoB can't see: it parses the item line as text only, ModCache 2225 / 2784, and maps the gem stat nowhere). Arjun's
+# Medal (SupportAmmoConservationPlayerFour constant 25; gem_stat_descriptions: "{0}% chance to load a bolt into all
+# [Crossbow] skills on dealing a Killing Blow with Supported Skill"). Carriers (checked: the Stats id over
+# GrantedEffectStatSets / PerLevel, Mods, PassiveSkills, game 26650308): that support and the unique mod
+# UniqueLoadCrossbowBoltOnKillPercent1 ("N% chance to load a bolt into all Crossbow skills on Kill": COV-U's item
+# category, not read here: an undercount, named). Kills on a boss fight are the preset's adds (ADD_KILLS_STAT, the build
+# taken to kill them with the MAIN skill, LOW; a lone boss: 0, its one Killing Blow ends the fight). Over PoB's crossbow
+# cycle (a clip of B = EffectiveBoltCount at FiringRate F, then EffectiveReloadTime R), b = kills x chance bolts a second
+# loaded for free, each fired in 1 / F: bolts a second (B + b T) / T with T = (B / F + R) / (1 - b / F), i.e. b x R / B
+# more (each loaded bolt saves its R / B share of a reload), at most all the reload (R F / B). Read as more Attack Speed
+# (attack speed scales the firing and the reload alike). Non-main supported skills: 0, said (their kills aren't
+# traced). Unlimited Ammunition: no reload to save. Row: a lone boss / no adds, 0.
+KILL_RELOAD_STAT, KILL_RELOAD_CHANCE = "chance_to_load_a_bolt_on_killing_an_enemy_%", 25.0  # (its constant 25)
+
+
+def kill_reload_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
+    """The more Attack Speed from bolts loaded on kill, as a factor of the stat's own value (its % chance), and how
+    (see above)."""
+    play = "Kill the boss's adds with the supported crossbow skill: each kill may load a bolt, skipping reload time."
+    chance = (number(skill.support_stats.get(KILL_RELOAD_STAT)) or number(skill.level_stats.get(KILL_RELOAD_STAT))
+              or KILL_RELOAD_CHANCE)
+    if main is None or main.name != skill.name or main.group != skill.group:
+        return 0.0, "not the main skill: its kills aren't traced (0; an undercount if it kills adds)", play
+    if number(stats.get("ChanceToNotConsumeAmmo")) >= 100:
+        return 0.0, "no Ammunition consumed: no reload to skip", play
+    reload = max(number(stats.get("EffectiveReloadTime")), 0.0)
+    firing, bolts = number(stats.get("FiringRate")), number(stats.get("EffectiveBoltCount")) or number(stats.get("BoltCount"))
+    if reload <= 0 or firing <= 0 or bolts <= 0:
+        return 0.0, "PoB gives the main skill no crossbow reload (no ReloadTime / BoltCount): nothing to skip", play
+    kills = max(number(stats.get(ADD_KILLS_STAT)), 0.0)
+    if kills <= 0:
+        return 0.0, "no adds killed in this fight (a lone boss): no bolt loaded on kill", play
+    loaded = min(kills * chance / 100, firing)
+    more = min(loaded * reload / bolts, reload * firing / bolts) * 100
+    why = (f"{kills:.3f} add kills a second (the boss preset's, by the main skill, LOW) x {chance:g}%: {loaded:.3f} bolts "
+           f"a second loaded, each saving its share of a {reload:.3g} s reload of a {bolts:.3g}-bolt clip: {more:.3g}% "
+           "more Attack Speed")
+    return more / chance, why, play + f" Without adds: PoB's speed; with them: {more:.3g}% more Attack Speed."
+
+
 # `share: kelari_beetles` (GEM10; an OVERCOUNT on a lone boss, an undercount with many corpses): Kelari's Malediction
 # (CorpseBeetlesPlayer). corpse_beetles.csd (game 26476662): skill_specific_stat_description_mode "Summons {0} Beetles per
 # Corpse consumed" (2), "{0} second duration between Corpse consumptions" (base_secondary_skill_effect_duration: 1.5 s
@@ -11064,6 +11105,7 @@ SHARES = {"alignment": alignment_match_share, "cadence": cadence_share, "heavy_s
           "vruun_combo": vruun_combo_share, "rain_landing": rain_landing_share,
           "emergency_reload": emergency_reload_share, "kelari_beetles": kelari_beetles_share,
           "heavy_stun_reload": heavy_stun_reload_share, "untouchable": untouchable_share,
+          "kill_reload": kill_reload_share,
           "descent_fragments": descent_fragments_share,
           "cooldown_skills": cooldown_skills_share}
 MODEL_FIELDS.extend(f for f in ("ProjectileSpeedMod",) if f not in MODEL_FIELDS)  # (rain_landing_share)

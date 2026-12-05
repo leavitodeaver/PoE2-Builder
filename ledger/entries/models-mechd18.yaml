@@ -63,3 +63,28 @@
   sources: ["builder/search/models.py bitter_rune_slow_mods", "scratch/research91/gf2/tables/BuffDefinitions.json bitter_rune",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua BitterDeadPlayer statSets[4]", "engine/bridge.lua installBossSlow"]
   status: proposed
+
+- id: support-mechd18-kill-reload
+  title: Arjun's Medal, a bolt loaded into all Crossbow skills on a Killing Blow (the adds' kills as skipped reload time)
+  kind: gem_stat
+  support: true
+  skill: [Arjun's Medal]
+  support_stats: ['chance_to_load_a_bolt_on_killing_an_enemy_%']
+  match: '^chance_to_load_a_bolt_on_killing_an_enemy_%$'
+  replace: ['1% more Attack Speed']
+  share: kill_reload
+  confidence: theory
+  notes: >-
+    models.kill_reload_share: the boss preset's add kills a second (by the supported MAIN skill, LOW) x the 25% chance
+    load b bolts a second for free; over PoB's crossbow cycle (EffectiveBoltCount / FiringRate + EffectiveReloadTime)
+    that is b x R / B more bolts a second (each loaded bolt saves its R / B share of a reload), at most all the reload;
+    read as more Attack Speed. A lone boss: 0 (its own Killing Blow ends the fight), said. Game text "{0}% chance to load
+    a bolt into all [Crossbow] skills on dealing a Killing Blow with Supported Skill" (gem_stat_descriptions.csd).
+    Carriers (checked: Stats id over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills, game 26650308):
+    SupportAmmoConservationPlayerFour and the unique mod UniqueLoadCrossbowBoltOnKillPercent1 (an item line, COV-U's
+    category: not read here, an undercount named). PoB maps the gem stat nowhere and parses the item line as text only
+    (ModCache 2225 / 2784).
+  sources: ["builder/search/models.py kill_reload_share", "PoB Modules/CalcOffence.lua 3020-3035 (the crossbow cycle)",
+            "gem_stat_descriptions.csd chance_to_load_a_bolt_on_killing_an_enemy_%"]
+  test_in_game: "Kill a pack with a supported crossbow skill mid-clip: some kills add a bolt to the clip."
+  status: proposed
