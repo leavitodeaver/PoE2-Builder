@@ -150,3 +150,7 @@ def test_timing_and_reach_stats_close_with_no_number():
         entry = coverage.gem_stat_pattern_entry(stat, skill)
         assert entry is not None and entry.id in ("gem-mech136-timing-reach-no-number",
                                                   "gem-mech136-warcry-knockback-wall-length") and not entry.replace
+
+
+def test_rite_stage_constants_equal_their_stats():
+    assert models.RITE_STAGES == 4 and models.RITE_GAP == 1.0  # circle_of_power_max_stages 4, ..._ms 1000

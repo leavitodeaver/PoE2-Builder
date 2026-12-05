@@ -189,3 +189,22 @@
             "ledger/entries/gems-gem30.yaml"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-mech136-rite-stage-cap-and-gap
+  title: "Rite of Restoration: its stage cap (4) and the 1 s minimum between stages (models.RITE_STAGES / RITE_GAP, MECHC76)"
+  kind: model
+  model: rite_of_restoration
+  stats: ["circle_of_power_max_stages", "circle_of_power_minimum_time_between_stage_increases_ms"]
+  skill: [Rite of Restoration]
+  confidence: MEDIUM
+  notes: >-
+    SacredGroundPlayer's circle_of_power_max_stages 4 ("Maximum {0} Stages", sigil_of_life.csd 179) and
+    circle_of_power_minimum_time_between_stage_increases_ms 1000 (GrantedEffectStatSets, 26650308; PoB other.lua lists
+    them, maps neither). MECHC76's Rite model reads both by meaning: RITE_STAGES = 4 and RITE_GAP = 1.0 s (stage k at k x
+    max(1 s, Mana a stage / spend) after placing, averaged over the Sigil's duration), as Sigil of Power's SIGIL_STAGES /
+    SIGIL_GAP (MECHC29 / MECHC81). Both stats sit only on SigilOfPowerPlayer / SacredGroundPlayer (checked by MECHC81:
+    every table's stat columns, 26650308), so no item, tree or support changes them; the constants equal the stats
+    (tests/test_mech136 pins them). Its effect is defence / recovery (Life Regeneration, Armour / Evasion / ES final).
+  sources: ["builder/search/models.py (RITE_STAGES, RITE_GAP, RITE's note)", "builder/search/conditions.py (SIGIL's note)"]
+  test_in_game: "Not needed."
+  status: proposed
