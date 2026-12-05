@@ -43348,6 +43348,10 @@ PRIMAL_ENTRY = "model-mechb52-primal-bounty"
 PRIMAL_FEATHER = re.compile(r"^gain a primal owl feather every (\d+(?:\.\d+)?) seconds", re.I)
 PRIMAL_FASTER = re.compile(r"^gain owl feathers (\d+(?:\.\d+)?)% faster$", re.I)
 PRIMAL_EXTRA = 2
+# (BEAST8) PrimalBountyPlayer's hidden owl_feather_buff_timer_ms 8000 (no text in any .csd; poe2db lists it hidden), read
+# as the Empowerment's lifetime (UNVERIFIED): the play spends a feather on a dodge just before a Projectile use, so it
+# never waits 8 s and none lapses (said in the note; ledger model-beast8-owl-feather-timer).
+PRIMAL_TIMER = 8.0
 
 
 def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[str], uses: float, projectiles: float,
@@ -43380,7 +43384,9 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
                   f"each +{PRIMAL_EXTRA} Projectiles on its {count:g}. "
                   + (f"Its fragments Merge at point-blank (as its shotgun count): x{head:.3f}" if shotgun else
                      f"On a lone boss only one projectile a use hits: 0 counted. Row: every projectile hitting, "
-                     f"x{1 + gain:.3f}")),
+                     f"x{1 + gain:.3f}")
+                  + f". The Empowerment waits up to {PRIMAL_TIMER:g} s for its use (owl_feather_buff_timer_ms, its "
+                  "meaning UNVERIFIED): spent on a dodge just before a use, none lapses"),
         "play": f"Dodge as each Owl Feather comes so {main.name}'s next use is Empowered."}]
 
 

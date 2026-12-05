@@ -1,0 +1,83 @@
+# BEAST8's coverage entries (5 Dec 2026): lines and gem stats in BEAST's ground that a model already reads, linked so the
+# coverage audit counts them (each one's evidence in its notes).
+
+- id: model-read-beast8-greust
+  title: "Idol of Greust's Sceptre line \"Companions deal N% more Damage for each different type of dead Companion you have\" (models.companion_dead_type_model)"
+  kind: model
+  model: companion_dead_type
+  match: '^Companions deal (\(\d+-\d+\)|\d+(?:\.\d+)?)% more Damage for each different type of dead Companion you have$'
+  replace: []
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    BEAST7's 2c950c4d (COV66 / MECHB98 / MECHB100's routing; an UNDERCOUNT). Game 26650308 SoulCoreStats 274-276 (Idol
+    of Greust, SoulCore 114 = BaseItemTypes 712), stat companion_damage_+%_final_from_idol_per_different_dead_companion;
+    poe2db Idol_of_Greust (read 4 Dec 22:00) the same line, not marked deprecated. PoB parses "Companions deal 10% more
+    Damage" and leaves the rest over, so it never applies it. models.GREUST_LINE / companion_dead_type_model,
+    Assumptions.companions: each kept Companion type's dead share from MECH-B's minion_alive_model (per copy), types
+    independent (MEDIUM), a Companion's own type never counts for it; the row "every other kept type dead". Moves:
+    no NINJA1 carrier has it in a sceptre (all 10 in shields / bucklers); THE USER's Spirit Walker with one in its
+    Sylvan's Effigy F x1.057 (POE2T11319 / 11320).
+  sources: ["builder/search/models.py (GREUST_LINE, companion_dead_type_model)", "builder/search/assumptions.py (Assumptions.companions)", "tests/test_beast7_greust.py"]
+  status: proposed
+
+- id: model-beast8-hyena-cackle-count
+  title: "Cackling Companions' hyena count (skill_hyena_cackle_size -> PoB's HyenaLimit, read by the bridge's summon.limit; models.minion_alive_count)"
+  kind: model
+  model: minion_counts
+  stats: ["skill_hyena_cackle_size"]
+  skill: [Cackling Companions]
+  confidence: "HIGH (all in reach: MEDIUM)"
+  notes: >-
+    BEAST8. The gem stat "Summons {0} Hyenas" (skill_stat_descriptions.csd 59979; GrantedEffectStatSetsPerLevel set 287:
+    6 at levels 1-6 rising one every 6 levels to 12 at 37-40). PoB maps it to HyenaLimit (SkillStatMap 2618) and gives
+    HyenaMinion `limit = "HyenaLimit"` (Data/Minions.lua 894), but PoB's own calculations score one minion. The tool's
+    bridge reads the minion's limit stat (engine/bridge.lua ~8029: calcLib.val(list, minionData.limit) +
+    ActiveMinionLimit) into summon.limit, and Assumptions.minion_counts / models.minion_alive_count (MECHB50 / MECHB97)
+    multiply the copy's Full DPS hits by it. Shown on a real run (COV51's probe POE2T5212 had found no hyena minion to
+    read it on): THE USER's Spirit Walker, POE2T11321 / 11324 (BEAST7), "Cackling Companions: 9 minions dealing
+    damage* x7.947 / x7.952 ... its minion limit 9 (PoB's, with the build's +maximum lines)" (the gem's 9 at its level),
+    and the group-17 copy outside Full DPS "x1 (no entry)". So the count is counted; this entry only records it.
+    The cackle is one Companion for counting / limiting effects (its own text) - a separate reading the Companion
+    models keep. Moves no build (status only).
+  sources: ["engine/bridge.lua (summon.limit)", "builder/search/assumptions.py (minion_counts)", "builder/search/models.py (minion_alive_count)", "scratch/beast7/POE2T11321.log", "scratch/beast7/POE2T11324.log"]
+  status: proposed
+
+- id: model-beast8-stolen-rare-mods
+  title: "Behead I / II and Einhar's Beastrite's stolen Rare Modifiers (support_executioner_gain_one / two_rare_monster_mod_on_kill_ms; models.behead_note: a labelled 0 with rows)"
+  kind: model
+  model: behead_note
+  stats: ["support_executioner_gain_one_rare_monster_mod_on_kill_ms", "support_executioner_gain_two_rare_monster_mod_on_kill_ms"]
+  skill: ["Behead I", "Behead II", "Einhar's Beastrite"]
+  confidence: LOW (the labelled assumption below)
+  notes: >-
+    BEAST8 (the model is MECHB51's: RESEARCH42 R42-18 / R42-21). gem_stat_descriptions.csd 40121: "Killing Blows from
+    Supported Strike Skills against Rare monsters grant two of their Modifiers for {0} seconds"; GrantedEffectStatSets:
+    Behead I 20000 (one), Behead II 20000 (two), Einhar's Beastrite 300000 (two, with can_only_damage_low_life_enemies,
+    COV-E's support-einhars-beastrite-low-life-only). PoB has no statMap for either stat. models.behead_note gives the
+    main skill a LABELLED 0 in the fight: no Rare adds are known in the boss presets' fights (R42-21, MEDIUM-LOW,
+    UNVERIFIED: none of their summon skills sets a rarity), with rows: Behead's 20 s carried in from a Rare killed just
+    before the boss against each preset's load + arrival gap (BANK2, A45-42), Beastrite's 5 minutes carried in
+    (UNVERIFIED); the Modifiers are random, so not scored. Moves no build's headline (0 by the labelled assumption).
+  sources: ["builder/search/models.py (BEHEAD_SUPPORTS, behead_carried_row, behead_note)", "builder/search/assumptions.py (~6713)"]
+  status: proposed
+
+- id: model-beast8-owl-feather-timer
+  title: "Primal Bounty's owl_feather_buff_timer_ms (8 s; hidden): read by models.primal_bounty_model as the Empowerment's wait, which never lapses under the play"
+  kind: model
+  model: primal_bounty
+  stats: ["owl_feather_buff_timer_ms"]
+  skill: [Primal Bounty]
+  confidence: MEDIUM-LOW (the stat's meaning UNVERIFIED)
+  notes: >-
+    BEAST8. PrimalBountyPlayer's ConstantStats (game 26650308): feathered_ground_evasion_rating_+% 30,
+    feathered_ground_damage_on_full_life_+% 40, owl_feather_buff_timer_ms 8000; no stat description in any .csd (hidden);
+    poe2db Primal_Bounty (read 5 Dec 15:40) lists "owl feather buff timer ms [8000]" among the hidden stats with no text.
+    Not the Soaring Ground trail (that's Sacred Unity's own multishot_empowered_central_projectile_drops_feathered_ground_
+    for_duration_ms 6000, conditions.sacred_unity_onslaught) nor the feather gain (4 s, the passive's text). Read as the
+    Empowerment buff's lifetime: the next Projectile skill must be used within 8 s of the dodge (UNVERIFIED reading). The
+    model's play (MECHB52) spends a feather on a dodge as each comes, at most one per main-skill use, and the feathers
+    are held (up to 3) until a dodge: a player dodges just before a use, so an Empowerment never waits 8 s and none
+    lapses (x1.000; said in the model's note). It would bind only for a player who dodges with no Projectile use
+    within 8 s - not the play. Moves no build.
+  sources: ["builder/search/models.py (PRIMAL_TIMER, primal_bounty_model)", "builder/search/conditions.py (sacred_unity_onslaught)"]
+  status: proposed
