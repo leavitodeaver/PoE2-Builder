@@ -4921,9 +4921,12 @@ def energy_overflow_row(fed: float, crits: float, rate: float) -> str:
             f"{fed:.3f} (x{hits / whole:.3f} lost)")
 
 
-def hit_events(kind: str, stats: dict) -> float:
+def hit_events(kind: str, stats: dict, summed: bool = False) -> float:
     """(MECHB103, R90-1) the main skill's own hits a second that each give a `kind` meta gem Energy (energy_gain's
-    reading): its crits; its melee hits; its Shocks, Ignites and Freezes. 0 for a kind not gained a hit at a time."""
+    reading): its crits; its melee hits; its Shocks, Ignites and Freezes. 0 for a kind not gained a hit at a time.
+    (MECHB111, R92-7) `summed`: the row reading of an "ailment" hit's gains, added together before one fill check: the
+    hits a second that Shock OR Ignite (1 - (1 - shock)(1 - ignite) of the hits, the two chances independent), plus the
+    Freezes (a buildup reached on its own hit, kept as its own event)."""
     if kind == "crit":
         return crits_per_second(stats)
     if kind == "melee hit":
@@ -4932,13 +4935,23 @@ def hit_events(kind: str, stats: dict) -> float:
         crit = number(stats.get("CritChance")) / 100
         shock = (number(stats.get("ShockChanceOnHit")) * (1 - crit) + number(stats.get("ShockChanceOnCrit")) * crit) / 100
         ignite = (number(stats.get("IgniteChanceOnHit")) * (1 - crit) + number(stats.get("IgniteChanceOnCrit")) * crit) / 100
+        if summed:
+            return hits_per_second(stats) * ailment_any(shock, ignite) + buildup_rate(stats, "Freeze")
         return hits_per_second(stats) * (min(shock, 1.0) + min(ignite, 1.0)) + buildup_rate(stats, "Freeze")
     return 0.0
 
 
-def feed_events(kind: str, f: dict) -> float:
+def ailment_any(shock: float, ignite: float) -> float:
+    """(MECHB111, R92-7's row) the share of hits that Shock or Ignite (or both) from each one's chance a hit (0-1),
+    the two taken as independent rolls."""
+    shock, ignite = min(max(shock, 0.0), 1.0), min(max(ignite, 0.0), 1.0)
+    return 1.0 - (1.0 - shock) * (1.0 - ignite)
+
+
+def feed_events(kind: str, f: dict, summed: bool = False) -> float:
     """(MECHB103, R90-1) the hits a use of feeder `f` makes that each give a `kind` meta gem Energy (feed_hit's
-    reading, its FEED_BESIDE hit too): crits; melee hits (a melee attack's); Shocks and Ignites."""
+    reading, its FEED_BESIDE hit too): crits; melee hits (a melee attack's); Shocks and Ignites. (MECHB111, R92-7)
+    `summed`: an "ailment" hit's Shock and Ignite gains as one event (hit_events' row reading)."""
     total = 0.0
     for row in [f["row"]] + list(f.get("beside") or ()):
         hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
@@ -4946,6 +4959,9 @@ def feed_events(kind: str, f: dict) -> float:
             total += hit * min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
         elif kind == "melee hit":
             total += hit if f.get("melee") else 0.0
+        elif kind == "ailment" and summed:
+            total += hit * ailment_any(number(row.get("ShockChancePerHit")) / 100.0,
+                                       number(row.get("IgniteChancePerHit")) / 100.0)
         elif kind == "ailment":
             total += hit * (min(number(row.get("ShockChancePerHit")), 100.0) + min(number(row.get("IgniteChancePerHit")),
                                                                                       100.0)) / 100.0
@@ -5004,6 +5020,28 @@ def energy_hit_limit(sources: list[tuple[float, float]], most: float) -> tuple[f
         else:
             gain += energy
     return gain, events, raw
+
+
+# (MECHB111; RESEARCH92 R92-7, research/cast-on-ailment-two-gains-one-hit-r92.md; the manager's ruling 5 Dec 16:47) One
+# hit that Shocks AND Ignites gives Cast on Elemental Ailment two Energy gains (cast_on_shock_gain_X_centienergy_per_
+# monster_power_on_shock and cast_on_ignite_gain_..._on_ignite, separate stats on separate events, MetaCastOnElemental
+# AilmentPlayer set 317). Whether the game checks the fill between them is UNVERIFIED (no source settles it: the stat
+# set, KeywordPopups Energy / Meta / Trigger, patch notes, poe2db, web; R92-7). HEADLINE (LOW-MEDIUM), as the code read
+# it since MECHB103: SEQUENTIAL checks: each ailment's gain is its own event (hit_events / feed_events), held to one fill
+# (energy_hit_limit), the second gain carried into the next round after a fill (energy_lost's whole events a round).
+# ROW: SUMMED: a hit's gains added together, one check, at most one fill a hit and the overshoot lost (the events are
+# the hits that Shock OR Ignite: hit_events(summed=True) / feed_events(summed=True)). Shown in the triggers' note.
+# Elemental Invocation (one trigger per hit, 200 ms cooldown, HIGH: GrantedEffectsPerLevel 9060, 1 stored use) is an
+# Invocation: its presses are already held to its cooldown (invocation_release, from PoB's cooldown) and its per-hit
+# Energy to its store (energy_hit_limit's top): no row (R92-7 settles it).
+def ailment_summed_row(rate: float, row_rate: float) -> str:
+    """(MECHB111, the note above) the triggers' note part for R92-7's summed row; '' when the two readings agree."""
+    if abs(row_rate - rate) <= 1e-6 * max(rate, 1e-9):
+        return ""
+    return (f"; one hit's Shock and Ignite gains are checked for a fill one after the other (RESEARCH92 R92-7, "
+            f"LOW-MEDIUM, UNVERIFIED: the headline); row, summed into one check a hit (the overshoot lost): "
+            f"{row_rate:.3f} triggers a second (x{row_rate / rate:.3f})" if rate > 0 else
+            f"; row, one hit's Shock and Ignite gains summed into one check (RESEARCH92 R92-7): {row_rate:.3f}")
 
 
 # (MECHB64; the manager 07:43 / 10:26, MECHB64's own find; RESEARCH60 R60-4, HIGH) The most of its cost resource a build
@@ -5654,12 +5692,16 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         if feeding is not None:
             hit_sources = [(number(f.get("used")) * feed_use(side_kind, f, hit_power, hit_threshold)[0],
                             number(f.get("used")) * feed_events(side_kind, f)) for f in feeders[meta.group]]
+            summed_events = [number(f.get("used")) * feed_events(side_kind, f, True) for f in feeders[meta.group]]
         elif own_source is not None:
             hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107: events, META_ENERGY_EVENT_LIMIT)
         elif side_kind in EVENT_LIMIT_KINDS:
             hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107)
         else:
             hit_sources = [(gain, hit_events(side_kind, stats) if gain > 0 else 0.0)]
+        if feeding is None:  # (MECHB111: R92-7's row, the ailment kind's hits with their gains summed; others as is)
+            summed_events = ([hit_events(side_kind, stats, True) if gain > 0 else 0.0]
+                             if side_kind == "ailment" and own_source is None else [h for _, h in hit_sources])
         if (feeding is None and SIDE_META_FEED and side_kind in side_feed_kinds() and main.group != meta.group):
             # (MECHB101, SIDE_META_FEED's note) a side meta: every skill you use feeds it, a triggered main none
             # (MECHB102, META_OWN_SOURCE's (1): Spellslinger's casts and the melee kinds too)
@@ -5667,7 +5709,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             if main.triggered and side_kind in TRIGGERED_GUARD_KINDS:
                 gain, gain_basis = 0.0, (f"{main.name} is Triggered: its hits give no Energy (KeywordPopups Energy: "
                                          "\"Energy cannot be gained from direct effects of Triggered Skills\")")
-                hit_sources = []
+                hit_sources, summed_events = [], []
             # (the feeders' uses from the fed main's own feeding only where the main IS that meta's triggered spell: its
             # feeders' time split is then the player's time; a bare meta gem as the main (5b81ee7c0b) triggers nothing,
             # so the ledger's granted presses stand)
@@ -5680,10 +5722,12 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                     if gain > 0:
                         gain_basis += f"; the other skills you use: {kill_how}"
                         hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107)
+                        summed_events = [h for _, h in hit_sources]
             elif pool:
                 more, more_crits, more_how = side_feed(META_GEMS[meta.name]["gain"], pool, stats)
                 hit_sources += [(max(number(f.get("uses")), 0.0) * feed_use(side_kind, f, hit_power, hit_threshold)[0],
                                  max(number(f.get("uses")), 0.0) * feed_events(side_kind, f)) for f in pool]
+                summed_events += [max(number(f.get("uses")), 0.0) * feed_events(side_kind, f, True) for f in pool]
                 gain += more
                 crits_recently = crits_recently or more_crits * RECENTLY >= 1
                 gain_basis += (f"; the other skills you use feed it too ({more:.2f} Energy a second: {more_how}; "
@@ -5742,6 +5786,13 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         fed = energy_rate(meta.name, x, limited(x), cost, crits_recently, doubled, meta.level)
         most, presses, release_how = released(x)
         rate = combined(fed, most)
+        if side_kind == "ailment" and hit_limit and not invocation and len(summed_events) == len(hit_sources):
+            # (MECHB111, R92-7 ROW, AILMENT_GAINS_SUMMED_ROW's note) one hit's Shock and Ignite gains summed, one check
+            row_sources = [(e, h) for (e, _), h in zip(hit_sources, summed_events)]
+            row_limited = limited(x, hit_sources=row_sources)
+            row_rate = combined(energy_rate(meta.name, x, row_limited, cost, crits_recently, doubled, meta.level), most,
+                                lost_crits=sum(row_events for row_events in summed_events))
+            gain_basis += ailment_summed_row(rate, row_rate)
         if rate > 0:  # (a group whose spells never trigger adds no damage, and mustn't change how the build is scored)
             groups.add(meta.group)
 
