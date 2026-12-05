@@ -217,3 +217,25 @@
   sources: ["builder/search/models.py (magma_aim, rolling_magma_model)", "builder/search/assumptions.py (COVP2's Rolling Magma block)"]
   test_in_game: "Stand 7 m from a boss and count the Rolling Magma impacts on it."
   status: proposed
+
+- id: gem-covp3-orb-of-storms-placement-range
+  title: "Orb of Storms' placement range (25% / 75%) moves nothing counted: wherever it lands between you and the boss, its 5.6 m bolt reach covers the boss at the tool's distances"
+  kind: gem_stat
+  match: '^orb_of_storms_(minimum|maximum)_placement_range_%$'
+  replace: []
+  stats: ["orb_of_storms_minimum_placement_range_%", "orb_of_storms_maximum_placement_range_%"]
+  skill: [Orb of Storms]
+  confidence: theory
+  notes: >-
+    OrbOfStormsPlayer constants orb_of_storms_minimum_placement_range_% 25 / _maximum_ 75 (no stat description in PoB or
+    the game files; PoB reads neither; the stats' only carrier: checked over the game tables 26650308). Read as the Orb
+    landing between 25% and 75% of the way to its target (UNVERIFIED; the other reading, a share of the skill's cast
+    range, lands it at least as near the boss). The Orb "fires Chaining Lightning bolts at nearby enemies" within its
+    5.6 m (models.ORB_REACH, radius 56); at 75% of the way it sits 0.25 d from the boss, inside 5.6 m for every d up to
+    22 m: the tool plays at conditions.MELEE_DISTANCE 2 m / RANGED_DISTANCE 5 m, the Presence edge, or a distance
+    line's N + 0.5 m (distance_candidates; a candidate past 22 m would need such a line, none read so: UNVERIFIED for
+    every line, a GAP if one appears). Its bolt reach and the boss walking off are read by
+    Assumptions.orb_stay / models.orb_cycle. So no number moves.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (OrbOfStormsPlayer)", "builder/search/models.py (ORB_REACH)", "builder/search/conditions.py (MELEE_DISTANCE, RANGED_DISTANCE)"]
+  test_in_game: "Not needed."
+  status: proposed
