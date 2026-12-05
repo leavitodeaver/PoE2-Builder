@@ -25137,7 +25137,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                       # (TIME6; the TRAIN 166 builder's note) a hit-timer storm's uses x Duration UNCAPPED: the ledger
                       # reads its storm at the uses it grants, min(1, this x fit), not its capped ratio x fit
                       "storm": max(real, 0.0) * number(rate.get("duration")) if linger is not None else None,
-                      "uses": max(real, 0.0)})  # (TIME7: its asked uses a second, for TIME_USES)
+                      "uses": max(real, 0.0) * paid})  # (TIME7: its asked uses a second Runic Ward pays for, TIME_USES)
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
