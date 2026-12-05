@@ -1,0 +1,77 @@
+# MECH135 (5 Dec 2026): coverage of gem stats in MECH-A's home ground (ailments, grounds, Stun, Armour Break,
+# conditions), the manager's 12:40 standing job (COV68's 'damage' slice, shared through coverage_claims.md).
+
+- id: model-mech135-jagged-ground-supports
+  title: "Jagged Ground I / II: the ground they make (on consuming an Endurance Charge / from Aftershocks), 4 s each, read by conditions.jagged_ground"
+  kind: model
+  model: jagged_ground
+  stats: ["support_jagged_ground_base_duration_ms", "aftershocks_create_jagged_ground",
+          "support_create_jagged_ground_if_consumed_endurance_charge"]
+  skill: [Jagged Ground I, Jagged Ground II]
+  confidence: MEDIUM
+  notes: >-
+    The game (26650308 gem_stat_descriptions.csd 43097 / 10572 / 37920): "Jagged Ground lasts {0} seconds" (4000 ms on
+    both supports: GrantedEffectStatSets SupportJaggedGroundPlayer / ...PlayerTwo; PoB sup_str.lua 4769 / 4801),
+    "Aftershocks caused by Supported Skills create Jagged Ground" (Jagged Ground II), "Supported Skills create Jagged
+    Ground when consuming an Endurance Charge" (Jagged Ground I). PoB maps none of the three (checked: SkillStatMap.lua
+    and Modules/*.lua name none of them). conditions.jagged_ground (MECH51 / MECH68 / MECH105) already models them by
+    meaning: Jagged Ground I's patches at the Endurance Charges the main skill consumes (Assumptions.jagged_ground_share:
+    conditions._charge_rate of the build's own Endurance sources), Jagged Ground II's at its Aftershock chance
+    (models.aftershock_chance), each patch JAGGED_GROUND_SECONDS = 4.0 s, the stat's value (x the build's
+    "increased Jagged Ground Duration" / Persistent Ground lines), feeding the boss's Jagged Ground share
+    (share:JaggedGround ledger lines: Enemies in your Jagged Ground take increased damage, Aggravated Bleeds,
+    Perforation). The duration is held as the named constant equal to the stat, not read from the gem (a data change
+    to the stat would need the constant changed: tests/test_mech135 pins it).
+  sources: ["builder/search/conditions.py (jagged_ground, JAGGED_GROUND_SECONDS)", "builder/search/assumptions.py (jagged_ground_share)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "https://poe2db.tw/us/Jagged_Ground_I"]
+  test_in_game: "Not needed for the duration (the gem shows it)."
+  status: proposed
+
+- id: support-mech135-stun-bar-stun-multiplier
+  title: "Spar / Retaliate II: Hits Stun as though dealing more damage equal to your Stun Bar's fill (0 until the player's Stun Bar is modelled)"
+  kind: gem_stat
+  support: true
+  share: stun_bar
+  skill: [Spar, Retaliate II]
+  support_stats: ['support_hit_damage_stun_multiplier_+%_final_from_current_poise']
+  match: '^support_hit_damage_stun_multiplier_\+%_final_from_current_poise$'
+  replace: ['1% more Stun Buildup']
+  confidence: theory
+  notes: >-
+    The game (26650308 gem_stat_descriptions.csd 42100): at 100, "Hits from Supported Skills Stun Enemies as though
+    dealing more Damage equivalent to the current percentage of your Stun Bar" (SupportSparPlayer,
+    SupportRetaliatePlayerTwo: 100; PoB sup_str.lua 6348 / 6872 maps neither: no statMap, and SkillStatMap.lua /
+    Modules/*.lua name no from_current_poise stat). Stun buildup from a hit scales with the damage it counts (PoB:
+    EnemyHeavyStunBuildup, the target of every *_hit_damage_stun_multiplier_+%_final stat, SkillStatMap 1673-1678), so
+    the line is "N% more Stun Buildup" with N = 100 x your Stun Bar's fill: share stun_bar (models.stun_bar_share, the
+    same reader as Retaliate's 'up to 40% more Attack Damage', support-retaliate-stun-bar-damage), which reads
+    models.STUN_BAR_STAT from MECH-C's player Stun-bar model and is 0 with its note while that is missing (no flat
+    guess: the player's own Heavy Stun buildup comes from the boss's hits, which the build decides through its Stun
+    Threshold, blocks and dodges). Linear in the fill (the text's "equivalent to the current percentage"; HIGH).
+  sources: ["SupportSparPlayer, SupportRetaliatePlayerTwo, GrantedEffectStatSets (build 26650308)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "https://poe2db.tw/us/Spar"]
+  test_in_game: "Not needed until the player's Stun Bar is modelled."
+  status: proposed
+
+- id: support-mech135-enduring-impact-non-unique
+  title: "Enduring Impact I / II: an Endurance Charge on Heavy Stunning a non-Unique enemy: never from the boss (Unique)"
+  kind: gem_stat
+  skill: [Enduring Impact I, Enduring Impact II]
+  match: '^chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    The game (26650308 gem_stat_descriptions.csd 16924): "{0}% chance to gain an Endurance Charge when Heavily Stunning
+    a non-Unique Enemy with Supported Skills" (SupportHeavyStunEndurancePlayerOne / Two: 30; PoB sup_str.lua 2942 / 2973,
+    unmapped). Every boss preset is a Unique monster, so in the boss fight it gives nothing (checked: the stat's own text
+    names non-Unique; bosses.py's docstring: the 12 presets are pinnacle bosses at the x29 Unique-rarity Life, and the
+    default WORST is built from them; the Unique-only 50% less Slow / curse effect read there too). Its twin for
+    Rare / Unique enemies is a different stat on a passive (gain_endurance_charge_on_heavy_stunning_rare_or_unique_enemy,
+    PassiveSkills stun15), not this one. GAP (labelled, for MECH-C's charges): Heavy Stunning Normal / Magic ADDS in a
+    preset that has them, and charges gained while mapping and carried into the fight (R75-6's carried-in reading),
+    are not counted from this support (an UNDERCOUNT at most; charge duration decides the carry).
+  sources: ["SupportHeavyStunEndurancePlayerOne / Two, GrantedEffectStatSets (build 26650308)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "builder/search/bosses.py",
+            "https://poe2db.tw/us/Enduring_Impact_I"]
+  test_in_game: "Not needed for the boss (the text says non-Unique)."
+  status: proposed
