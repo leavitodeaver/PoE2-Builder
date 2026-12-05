@@ -6012,6 +6012,8 @@ class Assumptions:
                                      "play": ("The Devouring Diadem eats a nearby corpse every 3 s, even at full Life: "
                                               "with your corpse skills using every corpse it takes "
                                               f"{take:.3f}/s from them; without the Diadem they keep them all.")}
+        if any(flasks_mod.ES_START_REFORM.search(t) for t in line_texts):  # (MECHC94: the Reform rune's starts)
+            build.minion_reforms = models.minion_deaths(found, main, stats)
         if any(s.name == models.UNEARTH for s in found):  # (MECHB21, A28-5: Unearth's Bone Constructs from any dead
             # Reviving minion, with or without Sacrifice: models.reviving_extra / unearth_constructs)
             stats = {**stats, models.REVIVING_DEATHS_STAT: models.minion_deaths(found, main, stats)}
@@ -12794,7 +12796,7 @@ class Assumptions:
             chaos_uses, chaos_how = chaos_skill_uses(build, main, number(stats.get("Speed")) * main_share)
             recovery.chaos_use_loss_income(income, texts, number(stats.get("Life")),
                                            number(stats.get("EnergyShield")), chaos_uses, chaos_how)
-        starts = self.es_flask_income(income, texts, lowered)
+        starts = self.es_flask_income(income, texts, lowered, main_share)
         self.cross_flask_income(income, lowered)  # (MECHC79: flasks.CROSS_FLASK's note, Azmeri Brew)
         # (MECHC94) other lanes' sources through build.extra_income (recovery.extra_income's note; empty by default)
         income.parts += [f"not counted: {why}" for why in
@@ -13606,7 +13608,7 @@ class Assumptions:
             else:
                 income.parts.append(f"{how}: 0, {option.name}'s charges allow no use against the boss")
 
-    def es_flask_income(self, income, texts: list[str], lowered: list[str]) -> float:
+    def es_flask_income(self, income, texts: list[str], lowered: list[str], main_share: float = 1.0) -> float:
         """(MECHC23; AUDIT33 A33-1, an UNDERCOUNT for Energy Shield builds) Energy Shield from the Life flask under "Life
         Recovery from Flasks also applies to Energy Shield" (flasks.es_recovery_per_second, at the flask's own use rate,
         into recovery's EnergyShieldFlaskRecovery), and the Energy Shield Recharge starts a second from Bitterbloom's
@@ -13620,7 +13622,10 @@ class Assumptions:
         on_mana = any(flasks.ES_START_MANA_FLASK.search(t) for t in lowered)
         on_charm = [o for slot in flasks.CHARM_SLOTS if (o := equipped.get(slot)) is not None
                     and flasks.ES_START_ON_USE.search(o.raw)]
-        if not (to_es or on_mana or on_charm):
+        # (MECHC94: flasks.ES_START_SPENT / ES_START_REFORM's note: the runes' spent-Mana and minion-Reform starts)
+        on_spent = bool(flasks.ES_START_SPENT.search(" ".join(t.strip() for t in lowered)))
+        on_reform = any(flasks.ES_START_REFORM.search(t) for t in lowered)
+        if not (to_es or on_mana or on_charm or on_spent or on_reform):
             return 0.0
         gain = flasks.Charges.of(build)
 
@@ -13652,9 +13657,17 @@ class Assumptions:
         for option in on_charm:
             info = build.call("flaskData", raws=[option.raw])["results"][0]
             charms.append((option.name, option.raw, flasks.uses_per_second(info or {}, gain, option.raw, None)[0]))
-        if not (on_mana or on_charm):
+        if not (on_mana or on_charm or on_spent or on_reform):
             return 0.0
-        starts, how = flasks.es_recharge_starts(texts, charms, mana_uses)
+        spent = (0.0, "")
+        if on_spent:
+            own = number(build.call("stats", fields=["ManaPerSecondCost"]).get("ManaPerSecondCost"))
+            share = main_share
+            side, side_how = side_mana_spend(build, models.press_choices(build))
+            spent = (own * share + side, f"the main skill {own:,.1f}/s at its {share:.0%} share of the fight"
+                     + (f" + {side_how}" if side_how else ""))
+        reforms = getattr(build, "minion_reforms", None) or (0.0, "") if on_reform else (0.0, "")
+        starts, how = flasks.es_recharge_starts(lowered, charms, mana_uses, spent, reforms)
         income.parts.append(f"Energy Shield Recharge starts {starts:.3f}/s ({how or 'no use'}; each held until a boss "
                             f"hit resets the recharge, MEDIUM-LOW; field {flasks.ES_STARTS_FIELD})")
         return starts

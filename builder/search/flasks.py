@@ -1775,10 +1775,47 @@ ES_STARTS_UNREAD = {
 }
 
 
-def es_recharge_starts(texts: list[str], charms: list[tuple[str, str, float]], mana_uses: float) -> tuple[float, str]:
-    """(Energy Shield Recharge starts a second, how): `mana_uses` (the Mana flask's uses a second, uses_per_second) with
-    Bitterbloom's line, plus each charm (name, raw text, uses a second) carrying "Energy Shield Recharge starts on use"."""
+# (MECHC94; the coverage ranking's open rune rows 6.0 x 3: Jiquani's Thesis "Energy Shield Recharge starts after spending a
+# total of / 2000 Mana, no more than once every 2 seconds" and Quipolatl's Thesis "Your Energy Shield Recharge starts when
+# your Minions are Reformed", PoB ModRunes.lua; PoB ignores both) Two more start sources, each at the build's own rate (no
+# flat rate): the Mana the build spends a second (PoB's ManaPerSecondCost for the main skill at its share of the fight +
+# assumptions.side_mana_spend's other groups) / the line's 2000, held to once per its 2 s; and the build's Persistent
+# Reviving minions' deaths a second (models.minion_deaths, each death a Reform after its revival; 0 with none). Both lines
+# come as two text lines or one: matched over the build's lines joined. Caveats checked (by meaning: Stats ids holding
+# energy_shield_recharge with start / begin, game 26650308, MECHC23's list above; these two are their rune stats; poe2db
+# not checked).
+ES_START_SPENT = re.compile(r"energy shield recharge starts after spending a total of\s*(\d+(?:\.\d+)?) mana, no more than "
+                            r"once every (\d+(?:\.\d+)?) seconds?", re.I)
+ES_START_REFORM = re.compile(r"your energy shield recharge starts when your minions are reformed", re.I)
+
+
+def es_spent_starts(texts: list[str], spent: float) -> tuple[float, str]:
+    """(starts a second, how) from the "after spending a total of N Mana, no more than once every S seconds" line(s) at
+    `spent` Mana a second."""
+    joined = " ".join(t.strip() for t in texts)
     total, parts = 0.0, []
+    for m in ES_START_SPENT.finditer(joined):
+        every, gap = float(m.group(1)), float(m.group(2))
+        if every <= 0 or spent <= 0:
+            continue
+        rate = min(spent / every, 1 / gap if gap > 0 else spent / every)
+        total += rate
+        parts.append(f"{spent:,.1f} Mana spent/s / {every:g} a start, at most one every {gap:g} s: {rate:.3f}/s")
+    return total, "; ".join(parts)
+
+
+def es_recharge_starts(texts: list[str], charms: list[tuple[str, str, float]], mana_uses: float,
+                       spent: tuple[float, str] = (0.0, ""), reforms: tuple[float, str] = (0.0, "")) -> tuple[float, str]:
+    """(Energy Shield Recharge starts a second, how): `mana_uses` (the Mana flask's uses a second, uses_per_second) with
+    Bitterbloom's line, plus each charm (name, raw text, uses a second) carrying "Energy Shield Recharge starts on use";
+    (MECHC94) `spent` (Mana a second, how) for the spent-Mana line, `reforms` (Reforms a second, how) for the Reform line."""
+    total, parts = 0.0, []
+    if spent[0] > 0 and (got := es_spent_starts(texts, spent[0]))[0] > 0:
+        total += got[0]
+        parts.append(f"Mana spent ({spent[1]}): {got[1]} (Energy Shield Recharge starts after spending Mana)")
+    if reforms[0] > 0 and any(ES_START_REFORM.search(t) for t in texts):
+        total += reforms[0]
+        parts.append(f"your minions Reformed {reforms[0]:.3f}/s ({reforms[1]}; Energy Shield Recharge starts on each)")
     if any(ES_START_MANA_FLASK.search(t) for t in texts):
         total += max(mana_uses, 0.0)
         parts.append(f"Mana Flask uses {max(mana_uses, 0.0):.3f}/s (Energy Shield Recharge starts when you use a Mana "
