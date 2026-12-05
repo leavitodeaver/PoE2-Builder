@@ -41,3 +41,19 @@ def test_pob_legacy_gems_the_game_removed_are_gone_but_unverified_ones_are_not()
         assert name in gone, name
     assert "Undermine" not in gone
     assert "Reverberate" in gone  # context.GONE_GEMS' own rows stay
+
+
+
+def test_batch_2_entries():
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "blood_boil_application_interval_ms", "Blood Boil")[0] == "model"
+    for stat in ("ancestral_cry_empowered_attacks_strike_X_additional_enemies",
+                 "skill_empower_limitation_specifier_for_stat_description"):
+        assert coverage.gem_stat_pattern_entry(stat, "Ancestral Cry").id == "gem-stat-cov68-other-enemies-only"
+    for skill, kind in (("Killing Palm", "power"), ("Cull the Weak", "frenzy")):
+        for rarity in ("rare", "unique"):
+            entry = coverage.gem_stat_pattern_entry(f"skill_grant_X_{kind}_charges_against_{rarity}_monsters", skill)
+            assert entry.id == "gem-stat-cov68-rare-unique-kill-grants" and not entry.replace
+    # the Normal / Magic grant stays open (the charge readers' kills)
+    assert coverage.gem_stat_pattern_entry("skill_grant_X_frenzy_charges_against_normal_and_magic_monsters",
+                                           "Cull the Weak") is None

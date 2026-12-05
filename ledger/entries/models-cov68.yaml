@@ -195,3 +195,61 @@
     death_spread_notes' row). PoB scores Contagion's own DoT unspread and Plague Burst at 0, so neither is an overcount.
   sources: ["builder/search/models.py (DEATH_SPREAD_ENTRY, death_spread_notes)", "builder/search/assumptions.py (~7523)"]
   status: proposed
+
+- id: model-read-cov68-blood-boil-interval
+  title: "Blood Boil applies its boils to non-Unique enemies only (models.on_death_rows; MECHB84)"
+  kind: model
+  model: on_death_rows
+  stats: ["blood_boil_application_interval_ms"]
+  skill: [Blood Boil]
+  confidence: HIGH (lone boss)
+  notes: >-
+    The stat's own text (skill_stat_descriptions): "Blood Boil applies to non-Unique enemies in your Presence every {0}
+    seconds": a pinnacle boss is Unique, so it never carries a boil, and the boils pop only when an enemy dies
+    (objective.ON_DEATH takes Blood Boil out of Full DPS: "a single boss never triggers it"; on_death_rows' row: 0 on a
+    lone boss, with a preset's adds not added, an UNDERCOUNT said there). The ledger's no-effect-blood-boils entry
+    (RESEARCH13 #18ak; poe2db Blood_Boil agrees) reads the same text for the "more Damage against Enemies affected by
+    Blood Boils" line. A link only.
+  sources: ["builder/search/models.py (ON_DEATH_ROWS, on_death_rows)", "ledger/entries/pob-gaps-boss.yaml (no-effect-blood-boils)"]
+  status: proposed
+
+# --- (c) no effect on the boss's damage taken ---------------------------------------------------------------------------
+- id: gem-stat-cov68-other-enemies-only
+  title: "Ancestral Cry: its Exerted Strikes target 2 additional enemies (no more damage to the boss), and its wording-only specifier"
+  kind: gem_stat
+  skill: [Ancestral Cry]
+  match: '^(?:ancestral_cry_empowered_attacks_strike_X_additional_enemies|skill_empower_limitation_specifier_for_stat_description)$'
+  replace: []
+  confidence: datamined (the stats' own texts)
+  notes: >-
+    Each stat's own text (PoB StatDescriptions, 26650308 export): ancestral_cry_empowered_attacks_strike_X_additional_
+    enemies "Exerted Strikes target {0} additional Enemies" (2): more targets, the same hit on the boss (the extra
+    strikes land on other enemies: damage to adds isn't the boss DPS the score measures; kills it may add for on-kill
+    lines not counted, an UNDERCOUNT on add presets, LOW). skill_empower_limitation_specifier_for_stat_description (1)
+    only picks the wording "Empowers the next Melee Attack you perform" (its "_for_stat_description" name; PoB lists it,
+    reads nothing). (checked: each stat over every 26650308 stat-set / quality / Mods / passive row: AncestralCryPlayer's
+    own set only; PoB src: listed in the skill's stats, no statMap; poe2db NOT checked)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions (skill_stat_descriptions, fulmination, wrath_aura)",
+            "data/game-26650308/tables (GrantedEffectStatSets, Mods, PassiveSkills)"]
+  test_in_game: "Optional: Fulmination against a lone boss shows no extra hit."
+  status: proposed
+
+- id: gem-stat-cov68-rare-unique-kill-grants
+  title: "Charges granted for culling a Rare or Unique monster (Killing Palm, Cull the Weak): no Rare add in any boss preset, and the Unique boss's death ends the fight"
+  kind: gem_stat
+  skill: [Killing Palm, Cull the Weak]
+  match: '^skill_grant_X_(?:power|frenzy)_charges_against_(?:rare|unique)_monsters$'
+  replace: []
+  confidence: MEDIUM (the presets' adds' rarity)
+  notes: >-
+    The stats' text (killing_palm / skill_stat_descriptions): "Normal and Magic monsters grant {0} Power / Frenzy
+    Charge(s), Rare monsters grant {1}, Unique monsters grant {2}" on culling. Against a pinnacle boss: the Unique is the
+    boss, whose cull ends the fight (no fight left to spend the charges in: 0); the presets' killable adds are Normal
+    (bosses.Kills: the adds carry only MonsterNoDropsOrExperience, Normal rarity, MEDIUM; no preset summons a Rare). The
+    Normal / Magic stat stays open (the charge readers' kills, conditions.py ~1328, MECH-C's). If a preset gains Rare
+    adds the Rare stats matter: recheck at the 1.0 boss data (11 Dec). (checked: each stat over every 26650308 stat-set
+    / quality / Mods / passive row: only KillingPalmPlayer / CullTheWeakPlayer; bosses.py's Kills notes; poe2db NOT
+    checked)
+  sources: ["builder/search/bosses.py (Kills, kill_stats)", "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/killing_palm.lua"]
+  test_in_game: "Not needed against a lone boss."
+  status: proposed
