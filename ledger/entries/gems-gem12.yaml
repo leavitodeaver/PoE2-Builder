@@ -68,8 +68,8 @@
     6 at +50%, of which (2 x 1.5 m boss radius + 1.8 m wave width) / 1.6 m volley spacing = 3 reach the boss (LOW: the
     spacing read as side by side; along one line all 6), each at PoB's Spirits set per-use hit. volley_delay (150 ms
     between spirits of a volley) moves timing within a combo, not hits a combo. Not counted: the first two attacks'
-    Shock refresh (MECH-A's Shock uptime), area modifiers widening the wave (primal_strikes_stag_is_scaled_with_area_
-    of_effect; an undercount).
+    Shock refresh (MECH-A's Shock uptime). (BEAST8: area modifiers widening the wave are counted now:
+    model-beast8-primal-stags-area.)
   sources: ["data/game-26476662/tables/GrantedEffectStatSets.json (530-532, 7931)", "ActiveSkills primal_strikes (description)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (PrimalStrikesPlayer)"]
   test_in_game: "Shock a dummy with another skill, then run Primal Strikes' three-hit combo: each of the first two hits should send one spirit, the third a stampede."

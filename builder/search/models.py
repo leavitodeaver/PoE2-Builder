@@ -10298,7 +10298,9 @@ def combo_sequence_model(main: str | None, scored: str | None, sets: list[dict],
     seconds = sum(1 / rows[label][1] for label in steps)
     spirits_how = ""
     if main == "Primal Strikes":
-        extra, spirits_how = primal_spirits(rows, shocked, shock_how, radius)
+        wave = next((s for s in sets if s.get("label") == PRIMAL_SPIRITS_SET), {})
+        width = number(wave.get("AreaOfEffectRadiusSecondary")) / 10  # (BEAST8: the build's area lines, PoB's units)
+        extra, spirits_how = primal_spirits(rows, shocked, shock_how, radius, width or None)
         damage += extra
     average = damage / seconds
     factor = average / rows[scored][0]
@@ -10323,20 +10325,28 @@ def combo_sequence_model(main: str | None, scored: str | None, sets: list[dict],
 
 
 def primal_spirits(rows: dict, shocked: float | None, how: str = "",
-                   radius: float = DEFAULT_BOSS_RADIUS) -> tuple[float, str]:
-    """(Primal Strikes' spirits' damage a combo, how): see COMBO_SEQUENCES' comment."""
+                   radius: float = DEFAULT_BOSS_RADIUS, width: float | None = None) -> tuple[float, str]:
+    """(Primal Strikes' spirits' damage a combo, how): see COMBO_SEQUENCES' comment. `width`: the wave's width, metres,
+    with the build's area lines (BEAST8: primal_strikes_stag_is_scaled_with_area_of_effect, on both of PoB's damaging
+    sets: the spirits grow with Area of Effect, so the Spirits set's AreaOfEffectRadiusSecondary from setRates, base 18
+    = 1.8 m; GEM12 had left area modifiers out, an UNDERCOUNT); None: the base 1.8 m."""
     total, speed = rows.get(PRIMAL_SPIRITS_SET, (0.0, 0.0))
     if shocked is None or total <= 0 or speed <= 0:
         why = "the boss's Shock share isn't known" if shocked is None else "PoB gives its Spirits set no damage"
         return 0.0, f"; its spirits not counted ({why})"
     hit = total / speed
-    reach = min(PRIMAL_STAMPEDE, (2 * radius + PRIMAL_WIDTH) / PRIMAL_SPACING)
+    wide = width if width and width > 0 else PRIMAL_WIDTH
+    reach = min(PRIMAL_STAMPEDE, (2 * radius + wide) / PRIMAL_SPACING)
+    base_reach = min(PRIMAL_STAMPEDE, (2 * radius + PRIMAL_WIDTH) / PRIMAL_SPACING)
     per = shocked * (2 * PRIMAL_SPIRITS_EACH + reach * (1 + PRIMAL_STAMPEDE_MORE / 100))
     return per * hit, (f"; plus its spirits on a Shocked boss ({shocked:.0%} of the time{': ' + how if how else ''}; "
                        f"Primal Strikes never Shocks itself): {2 * PRIMAL_SPIRITS_EACH} spirits and the stampede's "
                        f"{reach:.1f} of {PRIMAL_STAMPEDE} that reach a {radius:g} m boss (LOW, the boss's hit radius MEDIUM; all "
                        f"{PRIMAL_STAMPEDE} if they fly in one line) at +{PRIMAL_STAMPEDE_MORE:g}%, {hit:,.0f} a spirit "
-                       f"(PoB's Spirits set): {per * hit:,.0f} a combo")
+                       f"(PoB's Spirits set): {per * hit:,.0f} a combo"
+                       + (f"; the wave {wide:.2f} m wide with the build's area lines (base {PRIMAL_WIDTH:g} m: "
+                          f"{base_reach:.1f} reach; the spirits scale with Area of Effect, their own stat)"
+                          if abs(wide - PRIMAL_WIDTH) > 1e-9 else ""))
 
 
 # Olroth's Conviction's extra Empowered skill uses (GEM11 turn 2; PATCH_CHECK H1-10, an UNDERCOUNT). Olroth's Conviction

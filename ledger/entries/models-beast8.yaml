@@ -81,3 +81,24 @@
     within 8 s - not the play. Moves no build.
   sources: ["builder/search/models.py (PRIMAL_TIMER, primal_bounty_model)", "builder/search/conditions.py (sacred_unity_onslaught)"]
   status: proposed
+
+- id: model-beast8-primal-stags-area
+  title: "Primal Strikes' Wildwood spirits grow with Area of Effect (primal_strikes_stag_is_scaled_with_area_of_effect): the stampede's width from the build's area lines (models.primal_spirits)"
+  kind: model
+  model: combo_sequence
+  stats: ["primal_strikes_stag_is_scaled_with_area_of_effect"]
+  skill: [Primal Strikes]
+  confidence: LOW (the stampede's spacing reading is GEM12's LOW; the scaling itself MEDIUM)
+  notes: >-
+    BEAST8 (an UNDERCOUNT GEM12's model-gem12-primal-strikes-spirits named and left out). The flag sits in both of
+    PoB's damaging stat sets ("Normal Strikes" and "Spirits", act_dex.lua PrimalStrikesPlayer; game 26650308
+    GrantedEffectStatSets), with no stat description (hidden) and no PoB statMap: by its id the charging Wildwood
+    spirits scale with Area of Effect. The Spirits set's wave is active_skill_base_secondary_area_of_effect_radius 18
+    (1.8 m) wide; bridge.setRates gives each set's AreaOfEffectRadiusSecondary with the build's area lines, and
+    models.primal_spirits now takes the stampede's width from it: the spirits that reach the boss = min(6, (2 x the
+    boss's hit radius + the width) / 1.6 m spacing) (GEM12's side-by-side reading, LOW; all 6 if in one line, its row).
+    E.g. +50% Area (radius x1.225): 2.20 m, 1.75 spirits of the stampede on the default 0.3 m boss instead of 1.5 (the
+    stampede's damage x1.17). No AreaOfEffectRadiusSecondary from PoB: the base 1.8 m (as before). Moves Primal Strikes
+    main skills with area modifiers on a Shocked boss; the first two attacks' single spirits are unchanged.
+  sources: ["builder/search/models.py (primal_spirits, combo_sequence_model)", "engine/bridge.lua (setRates: AreaOfEffectRadiusSecondary)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (PrimalStrikesPlayer)"]
+  status: proposed

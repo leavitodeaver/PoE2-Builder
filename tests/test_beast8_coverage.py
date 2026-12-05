@@ -38,3 +38,24 @@ def test_primal_bounty_says_the_empowerment_never_lapses_and_moves_nothing():
     mods, notes = models.primal_bounty_model(main, {"Projectile"}, texts, uses=3.0, projectiles=1.0)
     assert mods == [] and notes and "8 s" in notes[0]["basis"] and "none lapses" in notes[0]["basis"]
     assert models.PRIMAL_TIMER == 8.0
+
+
+def test_primal_strikes_stampede_widens_with_the_builds_area():
+    rows = {"Spirits": (1000.0, 2.0)}
+    base, how0 = models.primal_spirits(rows, 1.0, radius=0.3)
+    wide, how = models.primal_spirits(rows, 1.0, radius=0.3, width=2.2)
+    assert base == models.primal_spirits(rows, 1.0, radius=0.3, width=1.8)[0]
+    # (2 x 0.3 + 1.8) / 1.6 = 1.5 -> (0.6 + 2.2) / 1.6 = 1.75 of the stampede, at +50%
+    assert round(base / 500, 6) == 2 + 1.5 * 1.5 and round(wide / 500, 6) == 2 + 1.75 * 1.5
+    assert "2.20 m wide" in how and "wide" not in how0
+
+
+def test_the_combo_model_reads_the_spirits_set_area():
+    sets = [{"label": "Normal Strikes", "TotalDPS": 1000, "Speed": 2},
+            {"label": "Spirits", "TotalDPS": 1000, "Speed": 2, "AreaOfEffectRadiusSecondary": 22},
+            {"label": "Final Strike", "TotalDPS": 1000, "Speed": 2}]
+    plain = [dict(s) for s in sets]
+    plain[1].pop("AreaOfEffectRadiusSecondary")
+    wide = models.combo_sequence_model("Primal Strikes", "Normal Strikes", sets, shocked=1.0, radius=0.3)[1][0]
+    base = models.combo_sequence_model("Primal Strikes", "Normal Strikes", plain, shocked=1.0, radius=0.3)[1][0]
+    assert float(wide["value"][1:]) > float(base["value"][1:]) and "2.20 m wide" in wide["basis"]
