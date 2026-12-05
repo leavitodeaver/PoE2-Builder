@@ -163,7 +163,7 @@
   status: proposed
 
 - id: no-effect-covu2-abyssal-timeless-unstable
-  title: 'The Abyssals' Timeless jewel (Amanamu seed), "Desecration makes this item unstable": a crafting rule; the conquest itself comes from the seed line'
+  title: 'The Abyssals'' Timeless jewel (Amanamu seed), "Desecration makes this item unstable": a crafting rule; the conquest itself comes from the seed line'
   kind: pob_gap
   match: '^Desecration makes this item unstable$'
   replace: []
@@ -177,4 +177,23 @@
     and the bridge's TIMELESS1 block: see no-effect-covu1-timeless-conquered-line).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:4658", "vendor/PathOfBuilding-PoE2/src/Data/ModScalability.lua:9853",
             "ledger/entries/items-covu1.yaml (no-effect-covu1-timeless-conquered-line)"]
+  status: proposed
+
+- id: unreachable-covu2-merit-of-service-ally-block
+  title: 'Merit of Service, "Allies in your Presence have Block Chance equal to yours": carried by no league-obtainable item (the shield is drop-disabled)'
+  kind: pob_gap
+  match: '^Allies in your Presence have Block Chance equal to yours$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    COVU2: the stat override_block_chance_for_allies_in_your_presence is on one Mod, UniqueBlockChanceToAllies1, the
+    Merit of Service shield's (checked: every Stats id holding block with allies / minion / your / equal, game 26650308,
+    and their Mods / PassiveSkills users; builder/data's cultivated / stonefist lists don't carry the text). The shield
+    can't drop: Words.json "Merit of Service" SpawnWeight 0 (game 26650308); PoB's shield.lua 339 "Source: No longer
+    obtainable"; poe2db Merit_of_Service (5 Dec 2026): "Drop disabled", no drop source. League-obtainable only (the user,
+    13 Nov), so nothing is counted. Patch notes: 0.3.0 / 0.3.0b changed and fixed it, no note of its removal (no hit
+    isn't proof). If an imported build wears an old copy, the line is unread (minions' Block from yours: an undercount
+    there, said).
+  sources: ["data/game-26650308/tables Words.json (Merit of Service), Mods UniqueBlockChanceToAllies1",
+            "vendor/PathOfBuilding-PoE2/src/Data/Uniques/shield.lua:337-348", "https://poe2db.tw/us/Merit_of_Service (5 Dec 2026)"]
   status: proposed

@@ -133,3 +133,8 @@ def test_clock_starts_cut_the_recharge_wait():
 def test_abyssal_timeless_unstable_line_is_a_crafting_rule():
     entry, lines = translate("Desecration makes this item unstable")
     assert entry.id == "no-effect-covu2-abyssal-timeless-unstable" and lines == []
+
+
+def test_merit_of_service_ally_block_is_unreachable():
+    entry, lines = translate("Allies in your Presence have Block Chance equal to yours")
+    assert entry.id == "unreachable-covu2-merit-of-service-ally-block" and lines == []
