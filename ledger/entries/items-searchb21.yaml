@@ -1,0 +1,48 @@
+# SEARCHB21 (SEARCH-B's coverage share: COVU3's unique half, uniques the gear search offers; the manager, 5 Dec).
+
+- id: no-effect-searchb21-banners-max-valour
+  title: 'The Fallen Formation (body armour), "Banners always have maximum Valour": Banners have no Valour since 0.3.0'
+  kind: pob_gap
+  match: '^Banners always have maximum Valour$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    The line's stat banners_always_have_max_valour (Stats row 19834) is carried by one mod, UniqueValourAlwaysMaximum1
+    (Mods row 4363, The Fallen Formation), and read by nothing: no skill stat set, passive, rune or other Mods row holds
+    it (checked: every extracted table's stat columns for row 19834, game 26650308: Mods 4363 alone; every Stats id
+    holding valour: this one and three Tempered Valour support stats that are Armour / Deflection / Exposure numbers,
+    not Valour). 0.3.0 patch notes: "Banners no longer gain Valour (or have any other Valour related stats), but instead
+    generate Glory ... All sources of Banner Valour Gained have been replaced with Banner Glory Generated" (grep_notes
+    'Valour': the newest entry; MECHC29 / PATCH_CHECK K2-12's earlier reading, conditions.py's bannerValour note). PoB
+    parses no form of it and our Banner models read Glory, not Valour. So it moves no number. KeywordPopups still
+    holds the pre-0.3.0 Valour definition: the game text and the patch note disagree; the note and the stat sets win
+    (both written here). Recheck at the 1.0 patch notes.
+  sources: ["data/game-26650308/tables Stats row 19834, Mods row 4363", "scratch/manager/research/patchnotes (0.3.0)",
+            "builder/search/conditions.py (bannerValour note, MECHC29)"]
+  status: proposed
+
+- id: model-searchb21-ailment-explode-on-kill
+  title: '"Bleeding / Shocked Enemies you Kill Explode, dealing N% of their (Maximum) Life as Physical / Lightning Damage" (both halves of each two-line description; models.ailment_explode_model)'
+  kind: pob_gap
+  model: ailment_explode_model
+  match: '^(?:(?:Bleeding|Shocked) Enemies you Kill Explode, dealing (\(\d+-\d+\)|\d+(?:\.\d+)?)% of(?: their (?:Maximum )?Life as (?:Physical|Lightning) Damage(?: which cannot Shock)?)?|their Maximum Life as Physical Damage|their Life as Lightning Damage which cannot Shock)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB parses the joined sentences (ModParser 2325 Inpulsa's / 2328 Haemophilia: ExplodeMod, read only by its own
+    "On Kill Monster Explosion" skill, never scored here) and the split two-line export not at all: 0 before.
+    models.ailment_explode_model, as SEARCHB20's burning_explode_model: the boss preset's adds killed a second, those
+    within EXPLODE_REACH (2 m, LOW) + the boss's hit radius (bosses.adds_near), each Bleeding / Shocked at the main
+    skill's chance to inflict it on a hit (the lower reading), always exploding, N% of an add's Life less the boss's
+    Lightning resistance, or for Physical the boss's Armour against the hit and its Physical damage reduction. The build's
+    modifiers are not applied (UNVERIFIED: a row). Carriers: Mods BleedingEnemiesExplodeUnique__1 (row 10076, stat
+    bleeding_enemies_explode_for_%_life_as_physical_damage) and ShockedEnemiesExplodeUnique__1_ (row 10771, stat
+    shocked_enemies_explode_for_%_life_as_lightning_damage), Domain 1, GenerationType 3 (unique); no PoB-PoE2 unique
+    carries them and no other table links them (checked: every extracted table's stat and mod columns, game 26650308;
+    the GrantedEffects 'StatSet' hits are row-index coincidences of another column). Whether a current PoE2 item
+    carries either is UNVERIFIED (patch notes: no hit, not evidence of absence; poe2db's search rendered no results to a
+    fetcher and its unique index was read only in part, 5 Dec 2026): so modelled, never zeroed.
+  sources: ["builder/search/models.py (AILMENT_EXPLODE, ailment_explode_model)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2325-2330",
+            "data/game-26650308/tables Mods rows 10076 / 10771"]
+  test_in_game: "Against a boss with adds, kill Bleeding (or Shocked) adds beside it and compare the boss's Life loss with and without the line."
+  status: proposed

@@ -8985,6 +8985,21 @@ class Assumptions:
                 bx_bosses.add_life(bx_boss.name)[0],
                 models.number(bx_resists.get("Fire")) if bx_resists.get("found") else 0.0)
             hand_mods, hand_notes = hand_mods + bx_mods, hand_notes + bx_notes
+        if any(models.AILMENT_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB21: Bleeding / Shocked adds explode)
+            from builder.search import bosses as ax_bosses
+
+            ax_boss = ax_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or ax_bosses.DEFAULT})
+            ax_reach = models.EXPLODE_REACH + ax_bosses.hit_radius({"_boss": ax_boss.name})[0]
+            ax_close, ax_share, ax_how = ax_bosses.adds_near(ax_boss.name, ax_reach)
+            ax_resists = build.call("enemyResists")
+            ax_config = build.call("getConfig")["input"]
+            ax_mods, ax_notes = models.ailment_explode_model(
+                texts, stats, (ax_close, ax_share, f"within {ax_reach:.1f} m of {ax_boss.name}'s centre: {ax_how}"),
+                ax_bosses.add_life(ax_boss.name)[0],
+                models.number(ax_resists.get("Lightning")) if ax_resists.get("found") else 0.0,
+                models.number(ax_bosses.defence_vars(ax_boss.name)["enemyArmour"]),
+                models.number(ax_config.get("enemyPhysicalReduction")))
+            hand_mods, hand_notes = hand_mods + ax_mods, hand_notes + ax_notes
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)

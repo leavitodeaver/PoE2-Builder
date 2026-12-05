@@ -130,3 +130,43 @@ def test_grasping_mail_base_data_carries_the_catalyst_implicit():
     assert bases and all(rares.catalysable(b) for b in bases)
     assert not any(rares.catalysable(b) for b in GameData().bases
                    if b["type"] not in rares.CATALYST_TYPES and not b["name"].endswith("Grasping Mail"))
+
+
+# (SEARCHB21) ---------------------------------------------------------------------------------------------------------
+
+def test_ailment_explode_counts_bleeding_and_shocked_adds_near_the_boss():
+    """models.ailment_explode_model: 0.5 add kills/s, 0.2/s within reach, add Life 10,000. Shocked 5%: 40% Shock, boss
+    Lightning 50%: 0.2 x 0.4 x 250 = 20 DPS. Bleeding 5%: 50% Bleed, Armour 5,000 vs a 500 hit (cut 0.5), 0% reduction:
+    0.2 x 0.5 x 250 = 25 DPS. No adds / no ailment: 0 with a reason."""
+    stats = {"AddKillsPerSecond": 0.5, "ShockChanceOnHit": 40, "ShockChanceOnCrit": 40, "BleedChanceOnHit": 50,
+             "BleedChanceOnCrit": 50, "CritChance": 0}
+    shock = ["Shocked Enemies you Kill Explode, dealing 5% of", "their Life as Lightning Damage which cannot Shock"]
+    mods, notes = models.ailment_explode_model(shock, stats, (0.2, 0.4, "test"), 10_000.0, 50.0, 5_000.0, 0.0)
+    assert len(mods) == 1 and notes[0]["value"] == "20.0 DPS" and "50.0 DPS" in notes[0]["basis"]
+    bleed = ["Bleeding Enemies you Kill Explode, dealing 5% of their Maximum Life as Physical Damage"]
+    mods, notes = models.ailment_explode_model(bleed, stats, (0.2, 0.4, "test"), 10_000.0, 50.0, 5_000.0, 0.0)
+    assert notes[0]["value"] == "25.0 DPS"
+    both, _ = models.ailment_explode_model(shock + bleed, stats, (0.2, 0.4, ""), 10_000.0, 50.0, 5_000.0, 0.0)
+    assert len(both) == 1
+    none = models.ailment_explode_model(bleed, {**stats, "AddKillsPerSecond": 0}, (0, 0, ""), 10_000.0, 50.0, 0.0, 0.0)
+    assert none[0] == [] and "no enemy dies" in none[1][0]["basis"]
+    no_bleed = models.ailment_explode_model(bleed, {**stats, "BleedChanceOnHit": 0, "BleedChanceOnCrit": 0},
+                                            (0.2, 0.4, ""), 10_000.0, 50.0, 0.0, 0.0)
+    assert no_bleed[0] == [] and "doesn't Bleed" in no_bleed[1][0]["basis"]
+    assert models.ailment_explode_model(["Burning Enemies you kill have a 5% chance to Explode, dealing a"], stats,
+                                        (0.2, 0.4, ""), 10_000.0, 50.0, 0.0, 0.0) == ([], [])
+
+
+def test_ailment_explode_lines_are_model_read():
+    for line in ("Bleeding Enemies you Kill Explode, dealing 5% of", "their Maximum Life as Physical Damage",
+                 "Shocked Enemies you Kill Explode, dealing 5% of", "their Life as Lightning Damage which cannot Shock",
+                 "Shocked Enemies you Kill Explode, dealing 5% of their Life as Lightning Damage which cannot Shock"):
+        entry = model_entry(line)
+        assert entry is not None and entry.id == "model-searchb21-ailment-explode-on-kill", line
+        assert translate(line)[1] == []
+
+
+def test_fallen_formation_valour_line_is_no_effect():
+    line = "Banners always have maximum Valour"
+    out = translate(line)
+    assert out[1] == [] and model_entry(line) is None

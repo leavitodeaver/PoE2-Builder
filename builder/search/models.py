@@ -52042,3 +52042,74 @@ def heart_ward_regen_mods(texts: list[str], paid: float, per_hit: float, pool: f
                   f"lost from Hits Recently (steady rate) -> {more:.1f}% more (read a round behind). Ward taking "
                   f"otherwise-fatal damage not counted (lower)"),
         "play": ""}]
+
+
+# (SEARCHB21, coverage) "Bleeding Enemies you Kill Explode, dealing N% of their Maximum Life as Physical Damage" (stat
+# bleeding_enemies_explode_for_%_life_as_physical_damage, Mods BleedingEnemiesExplodeUnique__1) and "Shocked Enemies you
+# Kill Explode, dealing N% of their Life as Lightning Damage which cannot Shock" (shocked_enemies_explode_for_%_life_as_
+# lightning_damage, ShockedEnemiesExplodeUnique__1_). Both are unique-exclusive mods that no PoB-PoE2 unique carries and
+# no table links to an item (checked: every extracted table's stat / mod columns, game 26650308: Mods rows 10076 / 10771
+# alone; patch notes: no hit; poe2db search: no rendered result, partial index read): whether a current item drops with
+# them is UNVERIFIED, so they are modelled, not zeroed. PoB parses the joined sentences (ModParser 2325 / 2328: ExplodeMod,
+# read only by its own "On Kill Monster Explosion" skill, never scored here), and its split two-line export not at all:
+# 0 before. The model is burning_explode_model's (SEARCHB20): the boss dies once, so only the preset's adds explode, those
+# dying within EXPLODE_REACH (LOW) + the boss's hit radius reach it (bosses.adds_near), each Bleeding / Shocked when it
+# dies at the main skill's chance to inflict it on a hit (the lower reading: one hit), always exploding (no chance roll),
+# N% of an add's Life (bosses.add_life), less the boss's Lightning resistance, or for Physical its Armour against that
+# hit (PoB's armour / (armour + 10 x hit)) and Physical damage reduction. The build's modifiers not applied (UNVERIFIED).
+AILMENT_EXPLODE = re.compile(r"^(Bleeding|Shocked) Enemies you Kill Explode, dealing (\(\d+-\d+\)|\d+(?:\.\d+)?)% of"
+                             r"(?: their (?:Maximum )?Life as (?:Physical|Lightning) Damage(?: which cannot Shock)?)?$", re.I)
+AILMENT_EXPLODE_TAIL = re.compile(r"^their (?:Maximum Life as Physical Damage|Life as Lightning Damage which cannot Shock)$",
+                                  re.I)
+AILMENT_EXPLODE_ENTRY = "model-searchb21-ailment-explode-on-kill"
+AILMENT_EXPLODE_KIND = {"bleeding": ("Bleed", "Physical", "Bleeding"), "shocked": ("Shock", "Lightning", "Shocked")}
+
+
+def ailment_explode_model(texts: list[str], stats: dict, near: tuple[float, float, str], add_life: float,
+                          lightning_resist: float, armour: float, phys_reduction: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the boss's adds exploding when killed Bleeding / Shocked (see above). `near`: bosses.adds_near(boss,
+    reach); `add_life`: bosses.add_life's headline; resistances in %, `armour` the boss's Armour."""
+    pcts: dict[str, float] = {}
+    for t in texts:
+        if m := AILMENT_EXPLODE.match(str(t).strip()):
+            pcts[m.group(1).lower()] = pcts.get(m.group(1).lower(), 0.0) + _upper_roll(m.group(2))
+    if not pcts:
+        return [], []
+    kills = max(number(stats.get("AddKillsPerSecond")), 0.0)
+    crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
+    close, share, near_how = near
+    mods, notes, total = [], [], 0.0
+    for word, pct in sorted(pcts.items()):
+        stat, element, adjective = AILMENT_EXPLODE_KIND[word]
+        chance = min(max((number(stats.get(f"{stat}ChanceOnHit")) * (1 - crit)
+                          + number(stats.get(f"{stat}ChanceOnCrit")) * crit) / 100, 0.0), 1.0)
+        raw = pct / 100 * max(add_life, 0.0)
+        if element == "Physical":
+            cut = armour / (armour + 10 * raw) if armour > 0 and raw > 0 else 0.0
+            hit = raw * (1 - cut) * (1 - min(phys_reduction, 100.0) / 100)
+            less = f"the boss's {armour:,.0f} Armour against it and {phys_reduction:g}% Physical damage reduction"
+        else:
+            hit = raw * (1 - min(lightning_resist, 100.0) / 100)
+            less = f"the boss's {lightning_resist:g}% Lightning resistance"
+        label = f"{adjective} adds explode on kill ({pct:g}% of their Life as {element})*"
+        if kills <= 0 or add_life <= 0 or chance <= 0:
+            why = ("no enemy dies in this fight but the boss (no killable adds with a rate)" if kills <= 0 else
+                   "the preset holds no add Life" if add_life <= 0 else f"the main skill doesn't {stat} (no {adjective} adds)")
+            notes.append({"label": label, "value": "0 DPS", "confidence": "LOW", "entry": AILMENT_EXPLODE_ENTRY,
+                          "basis": f"{why}, so nothing explodes on the boss", "play": ""})
+            continue
+        dps, every = close * chance * hit, kills * chance * hit
+        total += dps
+        notes.append({
+            "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": AILMENT_EXPLODE_ENTRY,
+            "basis": (f"PoB scores none of it. {kills:.3f} add kills/s (the boss preset's), {close:.3f}/s of them within "
+                      f"reach of the boss ({share:.0%}; {near_how}; the reach LOW: the explosion's radius UNVERIFIED) x "
+                      f"{chance:.0%} {adjective} (your main skill's chance to {stat} a hit, the lower reading) x {pct:g}% "
+                      f"of an add's {add_life:,.0f} Life less {less} = {hit:,.0f} a hit. Rows: every exploding add beside "
+                      f"the boss {every:,.1f} DPS; none in reach 0; your {element} damage modifiers scaling it (UNVERIFIED) "
+                      f"not read. Whether a current item carries the line is UNVERIFIED"),
+            "play": (f"Kill the boss's adds while {adjective.lower()} and beside it (without it: 0; at your reading "
+                     f"{dps:,.1f} DPS, all beside it {every:,.1f})")})
+    if total > 0:
+        mods.append(added_input("AilmentExplode", total))
+    return mods, notes
