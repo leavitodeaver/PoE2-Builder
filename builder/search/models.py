@@ -42112,6 +42112,64 @@ def guarded_rate(plain: float, segments: list[tuple[float, float]], kills) -> fl
     return max(plain * max(1.0 - up, 0.0) + sum(share * kills(amount) for amount, share in segments), 0.0)
 
 
+# Font of Blood's Leech for your minions (MECHB111; the manager's held note 5 Dec 16:42 from COV70: minion_boss_kills'
+# GAP; MECHB110 claimed and dropped it at 16:22 for want of the one-instance rule; an UNDERCOUNT of minions alive). The
+# game (26650308, gem_stat_descriptions.csd; SupportBloodFountainPlayer): "Totems created by Supported Skills create a
+# Blood Font with a radius of {1} metres. Allies in Blood Fonts Leech Life equal to {0}% of Physical Damage dealt by
+# Supported Totem" (allies_in_font_of_blood_radius_leech_%_of_my_physical_damage_as_life 12, font_of_blood_radius 40 =
+# 4 m; PoB sup_str.lua 3966 maps only the Font's regeneration, not the Leech: checked, no PoB code names the stat).
+# KeywordPopups: Allies exclude you (minions only); LifeLeech "recover ... a percentage of the damage dealt, over a
+# period of one second. Hits that deal more than 40,000 total damage are treated as though they only dealt 40,000 ...
+# Monsters have Leech Resistance ... You can only recover from a single instance of Life Leech at a time, and all Life
+# Leech is removed when Life is filled" (Leech: "Only one instance of Leech for each resource can provide recovery at a
+# time"). Read: the supported totem's Physical hit (PoB's useRates PhysicalHit / CritAverage at its crit chance, at most
+# 40,000), x its hit chance, x 12%, less the boss's Leech resistance (recovery.leech_resistance at its level): one
+# instance's Life over 1 s; its hits a second (PoB's speed, ONE totem: the lower reading); one instance at a time, so a
+# minion regains min(hits a second, 1) x one instance a second (HEADLINE, the one-instance rule, as MECH-C's
+# recovery.leech_single_share reads the player's: MEDIUM), row FONT_STACKED every hit's Leech in full (hits x one).
+# Where: the totem dropped at the boss (a player who takes Font of Blood drops it where the minions fight: R26-43's
+# "drop the totems directly on what you want to kill"; MEDIUM-LOW): a minion is in the Font when where minion_boss_
+# kills stands it is within the Font's radius of the boss (melee minions at their attack range; ranged ones apart less
+# their pack offset). Leech taken as Life regained a second before each boss use (minion_boss_kills' regen; removed at
+# full Life, as regeneration is). Font of MANA (allies_in_font_of_mana_radius_leech_%_of_my_physical_damage_as_mana): a
+# minion's Mana; whether any minion number reads it is UNVERIFIED (not modelled: a GAP, said).
+FONT_OF_BLOOD_STAT = "allies_in_font_of_blood_radius_leech_%_of_my_physical_damage_as_life"
+FONT_OF_BLOOD_RADIUS_STAT = "font_of_blood_radius"
+FONT_LEECH_CAP = 40000.0
+FONT_ENTRY = "model-mechb111-font-of-blood"
+MINION_NO_FONT = "without Font of Blood's Leech (PoB's)"
+FONT_STACKED = "Font of Blood: every hit's Leech in full (no one-instance limit)"
+
+
+def font_leech(row: dict, percent: float, resist: float, stacked: bool = False) -> tuple[float, str]:
+    """(MECHB111, the note above) (Life a second a minion in the Font regains, how) from the supported totem skill's
+    useRates `row`, the support's `percent` and the boss's Leech `resist` (0-1)."""
+    crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100
+    hit = (1 - crit) * number(row.get("PhysicalHitAverage")) + crit * (number(row.get("PhysicalCritAverage"))
+                                                                      or number(row.get("PhysicalHitAverage")))
+    hit = min(max(hit, 0.0), FONT_LEECH_CAP) * min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+    one = hit * percent / 100 * max(1.0 - resist, 0.0)
+    speed = max(number(row.get("speed")), 0.0)
+    if one <= 0 or speed <= 0:
+        return 0.0, ""
+    rate = one * (speed if stacked else min(speed, 1.0))
+    return rate, (f"Font of Blood: {percent:g}% of the totem's {hit:,.0f} Physical hit, less the boss's {resist:.0%} "
+                  f"Leech resistance = {one:,.0f} Life over 1 s an instance, {speed:.2f} hits a second (one totem), "
+                  + ("every hit's in full (a row)" if stacked else
+                     "one instance at a time (KeywordPopups Leech, MEDIUM)") + f": {rate:,.0f} Life a second")
+
+
+def in_font(place: dict | None, name: str, apart: float, radius: float) -> bool:
+    """(MECHB111, FONT_OF_BLOOD_STAT's note) whether minion skill `name`'s minions stand within `radius` m of the boss
+    (the Font's totem dropped there), you `apart` m from it."""
+    if radius <= 0:
+        return False
+    rng = number((place or {}).get("range")) / 10
+    if place and not place.get("melee") and rng > 0:
+        return max(apart - minion_pack_offset(name, apart)[0], 0.0) <= radius + 1e-9
+    return min(rng, apart) <= radius + 1e-9
+
+
 def with_guard(defence: dict | None, amount: float) -> dict:
     """(MECHB111) a minion's useRates minionDefence with `amount` Guard taken as a buffer hit first, before its Life
     (life_walk_deaths' shield: Energy Shield's place in the walk; not refilled within a life, the lower reading)."""

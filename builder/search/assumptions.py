@@ -2459,6 +2459,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     shield_from = bone_offering_stats(build, found)  # (MECHB109: Bone Offering's shield, models.BONE_OFFERING's note)
     gasp = last_gasp_stats(build, wanted)  # (MECHB109: Last Gasp / Tecrod's Revenge, models.LAST_GASP_STAT's note)
     guards = minion_guard_stats(build, found, wanted, rows, lives, player)  # (MECHB111: models.MINION_GUARD_ENTRY)
+    fonts = font_leech_stats(build, wanted, rows, player)  # (MECHB111: models.FONT_ENTRY)
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -2470,7 +2471,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         row = copy_row(rows, copy)
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
         heal, heal_how = heals.get(copy, (0.0, ""))
-        args = (row.get("minionDefence") or {}, lives[copy], regens[copy] + heal, place, skill, name, slow)
+        font, font_how, font_all = fonts.get(copy, (0.0, "", 0.0))  # (MECHB111: Font of Blood's Leech, with the heals)
+        args = (row.get("minionDefence") or {}, lives[copy], regens[copy] + heal + font, place, skill, name, slow)
         routed = routed_at.get(copy)
         rk = {"routed": routed} if routed else {}  # (MECHB104: in the headline and every row)
         shield = models.bone_offering_shield(shield_from[0], lives[copy], shield_from[1]) if shield_from else None
@@ -2481,6 +2483,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
         if segs:
             how += guard_how
+        if font > 0:
+            how += f"; {font_how}"
         if heal > 0:
             how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
         keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE, *models.MINION_PACK_ROWS) if ranged
@@ -2492,7 +2496,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             at[models.MINION_NO_HEAL] = kill_with_guard(*args[:2], regens[copy], *args[3:], player=player,
                                                                  split=split, **rk)[0] if heal > 0 else rate
         for mode, other in cleric_rows.items():
-            at[mode] = kill_with_guard(*args[:2], regens[copy] + other.get(copy, (0.0, ""))[0], *args[3:], player=player,
+            at[mode] = kill_with_guard(*args[:2], regens[copy] + font + other.get(copy, (0.0, ""))[0], *args[3:], player=player,
                                   split=split, **rk)[0]
         if routed:
             at[models.MINION_NO_ROUTED] = kill_with_guard(*args, player=player, split=split,
@@ -2502,6 +2506,11 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
                                                      **({"routed": routed} if routed else {}))[0]
         if segs:
             at[models.MINION_NO_GUARD] = boss_kills(*args, player=player, split=split, **rk)[0]
+        if font > 0:
+            at[models.MINION_NO_FONT] = kill_with_guard(*args[:2], regens[copy] + heal, *args[3:], player=player,
+                                                        split=split, **rk)[0]
+            at[models.FONT_STACKED] = kill_with_guard(*args[:2], regens[copy] + heal + font_all, *args[3:],
+                                                      player=player, split=split, **rk)[0]
         if copy in gasp:  # (MECHB109: each death Last Gasp's seconds later, in the headline and every row)
             rate, how = models.last_gasp_rate(rate, how, *gasp[copy])
             at = {c: models.last_gasp_rate(v, "", *gasp[copy])[0] for c, v in at.items()}
@@ -2596,6 +2605,35 @@ def minion_guard_stats(build: Build, found: list[models.Skill], wanted: list[tup
             out[copy] = (segs, f"; your Guard on it (in your {presence:g} m Presence): " + "; ".join(parts)
                          + " (one Guard at a time, the larger kept; at most 200% of its Life; a buffer hit first, "
                            "not refilled within a life: the lower reading; MEDIUM-LOW)")
+    return out
+
+
+def font_leech_stats(build: Build, wanted: list[tuple], rows: dict, player: float | None
+                     ) -> dict[tuple, tuple[float, str, float]]:
+    """(MECHB111, models.FONT_ENTRY's note) {minion copy: (Life a second Font of Blood's Leech gives it, how, the
+    stacked row's)} from the best enabled totem group a Font of Blood supports (activeSkills supportStats; its useRates
+    row), for the copies standing in the Font at the boss; {} without one."""
+    raw = build.call("activeSkills", supportStats=[models.FONT_OF_BLOOD_STAT, models.FONT_OF_BLOOD_RADIUS_STAT])["skills"]
+    fonts = [(r.get("group"), models.number((r.get("supportStats") or {}).get(models.FONT_OF_BLOOD_STAT)),
+              models.number((r.get("supportStats") or {}).get(models.FONT_OF_BLOOD_RADIUS_STAT)) / 10)
+             for r in raw if not r.get("disabled") and r.get("group") is not None
+             and models.number((r.get("supportStats") or {}).get(models.FONT_OF_BLOOD_STAT)) > 0]
+    if not fonts:
+        return {}
+    by = {r.get("index"): r for r in build.call("useRates", indices=sorted({g for g, _, _ in fonts}))["rates"]}
+    resist = recovery_mod.leech_resistance(enemy_level(build))
+    best = max(((models.font_leech(by.get(g) or {}, pct, resist), models.font_leech(by.get(g) or {}, pct, resist, True),
+                 radius or 4.0) for g, pct, radius in fonts), key=lambda t: t[0][0])
+    (rate, how), (stacked, _), radius = best
+    if rate <= 0:
+        return {}
+    apart = models.number(player) if player is not None and models.number(player) > 0 else models.MINION_STANDOFF / 10
+    out = {}
+    for copy in wanted:
+        row = copy_row(rows, copy)
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        if models.in_font(place, copy[0], apart, radius):
+            out[copy] = (rate, f"{how} (in its {radius:g} m Font, the totem dropped at the boss, MEDIUM-LOW)", stacked)
     return out
 
 

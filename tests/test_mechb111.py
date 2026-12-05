@@ -111,8 +111,11 @@ class _GuardBuild:
     """a fake bridge: one melee Reviving minion copy beside you, an Arbiter's Reach on a Persistent Buff."""
     ROW = {"minionLife": 2000.0, "minionLifeRegen": 0.0, "minionDefence": {}, "minionMelee": True, "minionRange": 12.0}
 
-    def __init__(self, arbiter=True):
-        self.arbiter = arbiter
+    TOTEM = {"index": 5, "name": "Ancestral Warrior Totem", "speed": 2.0, "HitChance": 100.0, "CritChance": 0.0,
+             "PhysicalHitAverage": 5000.0}
+
+    def __init__(self, arbiter=True, font=False):
+        self.arbiter, self.font = arbiter, font
 
     def groups(self):
         return [{"index": 1, "enabled": True, "gems": [{"name": "Skeletal Warrior", "level": 20, "quality": 0}],
@@ -123,6 +126,8 @@ class _GuardBuild:
             return {"lines": []}
         if method == "getConfig":
             return {"input": {"enemyDistance": 30}}
+        if method == "summary":
+            return {"level": 90}
         if method == "stats":
             return {"Life": 5000.0, "enemySkillTime": 0.0, "Ward": 0.0, "PresenceRadius": 40.0}
         if method == "activeSkills":
@@ -130,8 +135,13 @@ class _GuardBuild:
             if self.arbiter:
                 skills.append({"name": "Herald of Ash", "group": 2,
                                "supportStats": {models.ARBITERS_REACH_STAT: 4000}})
+            if self.font:
+                skills.append({"name": "Ancestral Warrior Totem", "group": 5,
+                               "supportStats": {models.FONT_OF_BLOOD_STAT: 12, models.FONT_OF_BLOOD_RADIUS_STAT: 40}})
             return {"skills": skills}
         assert method == "useRates", method
+        if "actives" not in kw:
+            return {"rates": [self.TOTEM for i in kw["indices"] if i == 5]}
         return {"rates": [{"index": i, "active": a, **self.ROW} for i, a in zip(kw["indices"], kw["actives"])]}
 
 
@@ -150,3 +160,34 @@ def test_arbiters_reach_lowers_a_minions_boss_deaths_with_a_row_without_it():
     assert at[models.MINION_NO_GUARD] == pytest.approx(without_rate)
     assert "Arbiter's Reach: 500 Guard" in how and "4 s of every 6 s" in how
     assert models.MINION_NO_GUARD not in out[False][(name, 1)][2]
+
+
+# --- (MECHB111) Font of Blood's Leech for your minions (models.FONT_ENTRY) ---
+
+def test_font_leech_is_one_instance_a_second_with_a_stacked_row():
+    row = {"speed": 2.0, "HitChance": 100.0, "CritChance": 0.0, "PhysicalHitAverage": 5000.0}
+    one, how = models.font_leech(row, 12.0, 0.5)
+    assert one == pytest.approx(300.0) and "one instance at a time" in how  # (5,000 x 12% x 50%, one a second)
+    assert models.font_leech(row, 12.0, 0.5, stacked=True)[0] == pytest.approx(600.0)
+    big = {**row, "PhysicalHitAverage": 100000.0, "speed": 0.5}
+    assert models.font_leech(big, 10.0, 0.0)[0] == pytest.approx(2000.0)  # (40,000 cap x 10%, half a second)
+    assert models.font_leech({}, 12.0, 0.0) == (0.0, "")
+
+
+def test_a_minion_is_in_the_font_when_it_stands_within_its_radius_of_the_boss():
+    assert models.in_font({"melee": True, "range": 12.0}, "x", 3.0, 4.0)
+    assert not models.in_font({"melee": True, "range": 12.0}, "x", 3.0, 0.0)
+
+
+def test_font_of_blood_lowers_a_minions_boss_deaths_with_rows():
+    from builder.search.assumptions import Assumptions, minion_boss_kill_rates
+    name = "Skeletal Warrior Minion"
+    found = [Skill(name, group=1, summon={"limit": 2, "duration": 0, "persistent": True, "melee": True})]
+    out = {}
+    for font in (True, False):
+        build = _GuardBuild(arbiter=False, font=font)
+        out[font] = minion_boss_kill_rates(build, found, Assumptions(build).minion_rows(found), None)
+    rate, how, at = out[True][(name, 1)]
+    assert 0 < rate < out[False][(name, 1)][0] and "Font of Blood" in how
+    assert at[models.MINION_NO_FONT] == pytest.approx(out[False][(name, 1)][0])
+    assert at[models.FONT_STACKED] <= rate + 1e-12

@@ -28,3 +28,25 @@
   sources: ["builder/search/models.py (MINION_GUARD_ENTRY's note, minion_in_presence, minion_guard_segments, guarded_rate, with_guard, MINION_NO_GUARD)",
             "builder/search/assumptions.py (guarded_kills, minion_guard_stats, called by minion_boss_kill_rates)"]
   status: proposed
+
+- id: model-mechb111-font-of-blood
+  title: "Font of Blood: your minions in the Font Leech Life from the supported totem's Physical damage, one instance at a time (assumptions.font_leech_stats into minion_boss_kill_rates; PoB applies none of it)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["allies_in_font_of_blood_radius_leech_%_of_my_physical_damage_as_life"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (26650308, gem_stat_descriptions.csd; SupportBloodFountainPlayer constant stats 12 and radius 40): "Totems
+    created by Supported Skills create a Blood Font with a radius of {1} metres. Allies in Blood Fonts Leech Life equal
+    to {0}% of Physical Damage dealt by Supported Totem". KeywordPopups: Allies exclude you; LifeLeech over one second,
+    hits held to 40,000, monster Leech resistance, one instance at a time, removed at full Life. The stat sits on that
+    support alone (checked: scratch/mechb110/evid.py over every 26650308 table; PoB sup_str.lua 3966 maps only the
+    Font's regeneration aura, no code reads this stat). Read: the supported totem group's Physical hit (useRates), its
+    hit chance, 12%, less the boss's Leech resistance at its level; one instance a second at most (headline, MEDIUM;
+    row every hit's Leech in full); one totem's hits (lower); the totem dropped at the boss (MEDIUM-LOW, a play choice),
+    so minions standing within the Font's radius of the boss regain it as Life a second before each boss use. Row
+    "without Font of Blood's Leech (PoB's)". Font of Mana (minion Mana) is a GAP: whether any minion number reads a
+    minion's Mana is UNVERIFIED. Builds it moves: Reviving-minion builds with a Font of Blood totem.
+  sources: ["builder/search/models.py (FONT_OF_BLOOD_STAT's note, font_leech, in_font, MINION_NO_FONT, FONT_STACKED)",
+            "builder/search/assumptions.py (font_leech_stats, called by minion_boss_kill_rates)"]
+  status: proposed
