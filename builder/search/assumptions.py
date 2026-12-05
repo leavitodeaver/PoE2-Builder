@@ -12995,11 +12995,18 @@ class Assumptions:
         pressed = {g["index"] for g in build.groups() if g["index"] != main_index
                    and pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None))}  # (SEARCH25: A36-14)
         busy, parts = 0.0, []
+        # (MECHC91; MECH133 / MECHC90, the manager's held note 4 Dec 15:30) a source a TOTEM uses costs the player no press
+        # either: the bridge's byTotem (PoB's totem flag or UsedByTotem), or a group holding a totem meta
+        # (models.TOTEM_METAS: Spell Totem casts its socketed spells over and over while it stands). The totem's own
+        # placing is the totem models' (totem_model / main_totem_placing), not charged here.
+        totem_groups = {s.get("group") for s in skills if s["name"] in models.TOTEM_METAS and not s["disabled"]}
         for skill in skills:
             name = skill["name"]
             if (skill["disabled"] or name not in PRESSED_SOURCES or name == main or skill.get("group") == main_index
-                    or skill.get("group") in pressed or skill.get("triggered")):
-                continue  # (MECHB100, on loan: a TRIGGERED source (a meta gem's Living Bomb) costs the player no press)
+                    or skill.get("group") in pressed or skill.get("triggered") or skill.get("byTotem")
+                    or (skill.get("group") is not None and skill.get("group") in totem_groups)):
+                continue  # (MECHB100, on loan: a TRIGGERED source (a meta gem's Living Bomb) costs the player no press;
+                # MECHC91: nor a totem-used one)
             rate = REMNANT_SOURCES[name][0] * (skill.get("cooldownRecovery") or 1.0)
             if name == LIVING_BOMB:
                 rate = living_bomb_rate(build.call("stats", fields=list(LIVING_BOMB_FIELDS)), skill.get("castTime") or 0.0)[0]
