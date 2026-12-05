@@ -1,0 +1,64 @@
+# GEM69 (5 Dec 2026): gem stats PoB never reads by id, settled one by one (the coverage ranking's behaviour slice).
+
+- id: gem69-ancestral-call-pob
+  title: "Ancestral Call's 'Strikes are Ancestrally Boosted': PoB reads it through the support's interval stat (one boosted Strike per 5 s / 3 s; a Strike's boost adds no damage on a lone boss)"
+  kind: gem_stat
+  match: '^support_ancestral_call_strike_is_ancestral_boosted$'
+  replace: []
+  stats: ["support_ancestral_call_strike_is_ancestral_boosted"]
+  skill: [Ancestral Call I, Ancestral Call II]
+  confidence: MEDIUM
+  notes: >-
+    A flag with no text of its own on SupportAncestralCallPlayer / PlayerTwo (game 26650308 GrantedEffectStatSets;
+    gem_stat_descriptions has text only for its partner ancestral_call_spirit_strike_interval_ms: "Supported Skills are
+    Ancestrally Boosted once every {0} seconds", 5000 / 3000 ms). The support itself only supports Strikes
+    (requireSkillTypes MeleeSingleTarget, or SpecialAncestralBoost: Tempest Bell). PoB reads the support through the
+    interval stat (SkillStatMap: AncestralCallCooldown + Condition:AncestrallyBoosted) and CalcOffence 3714-3720
+    calcAncestralBoost("Ancestral Call"): one boosted attack per interval, uptime = min(attack time / interval, 1).
+    What a boost does (KeywordPopups AncestralBoost): "An Ancestrally Boosted Slam has 30% more damage and 25% increased
+    area of effect, and an Ancestrally Boosted Strike will target 2 additional Enemies ... Ancestrally Boosted Attacks
+    count as being Empowered". PoB gives the 30% more / 25% area to Slams only and +2 Strike targets to non-Slams
+    (CalcSetup 1020-1024), so a boosted Strike's damage effect is x1 (2 more targets: nothing on a lone boss), and its
+    Empowered share feeds "Empowered Attacks deal N% increased Damage" (EmpoweredIncrease, ModCache 7254-7263) at that
+    uptime (CalcOffence's ExertedAttackUptimeRatio, the max of AncestralCallUptimeRatio and the other boost / warcry
+    uptimes). PoB's parse is checked (not taken on trust) by tests/test_gem69_engine.py (uptime = attack time /
+    interval, damage effect x1 for a Strike). Not modelled (labelled, small): the boost is ready "once every N s" and
+    taken by the NEXT attack, so the period is the interval plus up to one attack (PoB's min(T / N, 1) reads the
+    boosted share a little high: about T / (2N) of a boost, at most ~10% of the boost's own share at T = N / 5); the
+    Empowered line's gain is uptime x its increase, so this moves at most a fraction of a percent. Whether cooldown
+    recovery speeds the interval is UNVERIFIED (the stat is an interval, not a cooldown; PoB reads it as fixed).
+  sources: ["vendor PoB src/Data/SkillStatMap.lua (ancestral_call_spirit_strike_interval_ms)",
+            "vendor PoB src/Modules/CalcOffence.lua 3351-3384, 3714-3760", "vendor PoB src/Modules/CalcSetup.lua 1020-1024",
+            "game 26650308 KeywordPopups AncestralBoost; gem_stat_descriptions"]
+  test_in_game: "Not needed for a lone boss."
+  status: proposed
+
+- id: model-gem69-frostflame-freeze
+  title: "Frostflame Nova's Volatile Ice: 10% more Freeze buildup per 1% of the boss's Ailment Threshold its Ignite deals a second (PoB: never read; an UNDERCOUNT of the ice's Freeze)"
+  kind: model
+  model: frostflame_freeze_more
+  stats: ["active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_#%_of_target_ailment_threshold_being_dealt_by_ignite_per_second",
+          "active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_being_dealt_by_ignite_per_second"]
+  skill: [Frostflame Nova]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.frostflame_freeze_more / assumptions.frostflame_freeze (GEM69). FrostflameNovaPlayer's Volatile Ice set
+    carries the stat at 1000 at every level (vendor PoB Data/Skills/other.lua 7377; game 26650308); its text
+    (frostflame_nova.csd): "{0}% more Freeze Buildup for each 1% of enemy's Ailment Threshold dealt by the affected
+    Ignite per second" (permyriad: 10% per 1%). PoB never reads it (grep over vendor Modules: no hit; only Data/Skills
+    and StatDescriptions). The ice "latches onto Ignited enemies, refreshing the duration of their active Ignite and
+    rapidly Freezing them" (ActiveSkills frostflame_nova), so each ice hit lands on a burning boss. Model: the boss's
+    Ignite is the strongest PoB IgniteDPS among the main / Full DPS groups that Ignite it (useRates rows with an Ignite
+    stack potential x press scale > 0, as models.ignite_share counts them), as a share of PoB's EnemyAilmentThreshold a
+    second; x10% "more", as an EnemyFreezeBuildup MORE tagged to Frostflame Nova (PoB's FreezeBuildupAvg multiplies by
+    it, CalcOffence 5575), so models.buildup_rate (main) and conditions.buildup_others (a side group) read the ice's
+    Freeze with it. Only the ice deals Cold hits (the Wave set has base_deal_no_damage), so the skill-wide tag moves only
+    the ice. No Ignite on the boss: 0. Which Ignite the ice latches onto when the build has several is UNVERIFIED: the
+    strongest (the upper reading, the one a player keeps up) is taken and the others are named. Moves builds that use
+    Frostflame Nova with an Igniting skill and read the boss's Freeze (Freeze uptime, Shatter, 'against Frozen' lines).
+    Not read: Ignites from triggered item skills whose rows carry no IgniteDPS.
+  sources: ["builder/search/models.py (frostflame_freeze_more, FROSTFLAME_FREEZE_*)",
+            "builder/search/assumptions.py (frostflame_freeze)", "vendor PoB src/Modules/CalcOffence.lua 5568-5586",
+            "vendor PoB src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/frostflame_nova.lua"]
+  test_in_game: "Frostflame Nova on a dummy Ignited by a strong vs a weak Fire skill: does the ice Freeze it sooner with the strong Ignite?"
+  status: proposed

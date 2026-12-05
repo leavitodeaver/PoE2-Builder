@@ -6185,6 +6185,28 @@ def gelid_palm(build: Build) -> tuple[float, list[dict]]:
 GELID_PALM, GELID_PALM_SET = "Gelid Palm", "Ice Burst"
 
 
+def frostflame_freeze(build: Build) -> tuple[list[dict], list[dict]]:
+    """(GEM69, models.frostflame_freeze_more) Frostflame Nova's Volatile Ice: more Freeze buildup per 1% of the boss's
+    Ailment Threshold its Ignite deals a second. Only while an enabled main / Full DPS group holds Frostflame Nova (as
+    Assumptions.frostflame finds its groups). The Ignite: each such group's useRates IgniteDPS where it Ignites the boss
+    (its Ignite stack potential x its press scale > 0, as models.ignite_share counts it), the strongest taken; the
+    threshold: PoB's EnemyAilmentThreshold."""
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group is not None else None
+    groups = [g for g in build.groups() if g["enabled"] and (g.get("fullDPS") or g["index"] == main_index)]
+    if not any(s["name"] == models.FROSTFLAME and not s.get("disabled") for g in groups for s in g["skills"]):
+        return [], []
+    rates = build.call("useRates", indices=sorted({g["index"] for g in groups}))["rates"]
+    scales = getattr(build.objective, "press_scales", None) or {}
+    ignites = []
+    for r in rates:
+        scale = 1.0 if r.get("index") == main_index else scales.get(r.get("name"), 1.0)
+        if number((r.get("stackPotential") or {}).get("Ignite")) * scale > 0:
+            ignites.append((str(r.get("name")), number(r.get("IgniteDPS"))))
+    threshold = number(build.call("stats", fields=["EnemyAilmentThreshold"]).get("EnemyAilmentThreshold"))
+    return models.frostflame_freeze_more(ignites, threshold)
+
+
 def thorns(build: Build, main: models.Skill | None, stats: dict, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the build's Thorns hits on the boss (models.thorns_model, MECHB22): PoB's own Thorns
     group's hit (useRates), which no PoB DPS counts."""
@@ -12448,6 +12470,8 @@ class Assumptions:
         mods, notes = mods + frost_mods, notes + frost_notes
         evade_mods, evade_notes = full_life_cannot_evade(self.build, main, texts)  # (COV73: main is the skill name here)
         mods, notes = mods + evade_mods, notes + evade_notes
+        frostice_mods, frostice_notes = frostflame_freeze(self.build)  # (GEM69: the ice's Freeze buildup from the Ignite)
+        mods, notes = mods + frostice_mods, notes + frostice_notes
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses

@@ -17885,6 +17885,55 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
         "play": play}]
 
 
+# Frostflame Nova's Volatile Ice: more Freeze buildup the harder the boss's Ignite burns (GEM69; an UNDERCOUNT of the
+# ice's Freeze: PoB never reads the stat). FrostflameNovaPlayer's Volatile Ice set carries
+# active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_being_dealt_by_ignite_
+# per_second 1000 at every level (vendor PoB Data/Skills/other.lua, game 26650308 GrantedEffectStatSets; frostflame_nova
+# .csd: "{0}% more Freeze Buildup for each 1% of enemy's Ailment Threshold dealt by the affected Ignite per second",
+# 1000 permyriad = 10%). The ice "latches onto Ignited enemies, refreshing the duration of their active Ignite ... until
+# the Ignite expires" (ActiveSkills frostflame_nova), so every ice hit lands on a burning boss and its Ignite is the
+# "affected Ignite". Model: the boss's Ignite = the strongest IgniteDPS among the build's groups that Ignite it (PoB's
+# per-Ignite DPS on the boss; MEDIUM-LOW: whether a weaker Ignite from another skill can be the one the ice latches
+# onto is UNVERIFIED, and the strongest is the upper reading, the one a player keeps on the boss); its share of PoB's
+# EnemyAilmentThreshold a second, x10% "more" per 1%, as an EnemyFreezeBuildup MORE on Frostflame Nova (SkillName), so
+# every Freeze reader (models.buildup_rate for the main skill, conditions.buildup_others for a side group) takes PoB's
+# Freeze buildup with it. Only the ice deals Cold hits (the Wave set: base_deal_no_damage), so a skill-wide tag moves
+# only the ice. No Ignite on the boss: 0 (the ice never hits). Caveats checked (sources that change the Ignite's DPS
+# or the threshold): every Ignite source of the build is a group row PoB scores (useRates IgniteDPS: main, side, minion
+# groups' own rows), the boss's threshold is PoB's (bosses' presets via resetConfig); Ignite magnitude / damage-over-time
+# lines are in PoB's IgniteDPS. Not read (labelled): Ignites from triggered item skills PoB rows carry no IgniteDPS for.
+FROSTFLAME_FREEZE_STAT = ("active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_"
+                          "being_dealt_by_ignite_per_second")
+FROSTFLAME_FREEZE_PER = 10.0  # % more Freeze buildup per 1% of the Ailment Threshold a second (1000 permyriad)
+FROSTFLAME_FREEZE_ENTRY = "model-gem69-frostflame-freeze"
+
+
+def frostflame_freeze_more(ignites: list[tuple[str, float]], threshold: float,
+                           per: float = FROSTFLAME_FREEZE_PER) -> tuple[list[dict], list[dict]]:
+    """(GEM69) Frostflame Nova's Volatile Ice: `per`% more Freeze buildup for each 1% of the boss's Ailment Threshold
+    (`threshold`, PoB's EnemyAilmentThreshold) its Ignite deals a second; the Ignite is the strongest of `ignites`
+    ((group name, PoB IgniteDPS) for each group that Ignites the boss). ([EnemyFreezeBuildup MORE on Frostflame Nova],
+    notes); nothing without an Ignite or a threshold."""
+    burning = [(name, dps) for name, dps in ignites if dps > 0]
+    label = "Frostflame Nova: Volatile Ice's Freeze buildup from the boss's Ignite*"
+    if not burning or threshold <= 0:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM-LOW", "entry": FROSTFLAME_FREEZE_ENTRY,
+                     "basis": "no group of the build Ignites the boss, so the ice never latches on (it hits only "
+                              "Ignited enemies) and its Freeze bonus is 0"}]
+    name, dps = max(burning, key=lambda x: x[1])
+    share = 100.0 * dps / threshold  # % of the threshold a second
+    more = per * share
+    others = [f"{n} {d:,.0f}/s" for n, d in burning if (n, d) != (name, dps)]
+    return [raw_mod("EnemyFreezeBuildup", "MORE", more, skill=FROSTFLAME)], [{
+        "label": label, "value": f"{more:.1f}% more", "confidence": "MEDIUM-LOW", "entry": FROSTFLAME_FREEZE_ENTRY,
+        "basis": (f"{per:g}% more Freeze Buildup for each 1% of the enemy's Ailment Threshold dealt by the affected Ignite "
+                  f"per second (FrostflameNovaPlayer's Volatile Ice; PoB never reads it): the boss's Ignite from {name} "
+                  f"deals {dps:,.0f} a second = {share:.2f}% of its Ailment Threshold {threshold:,.0f} (PoB's)"
+                  + (f"; the build's other Ignites ({', '.join(others)}) are weaker: the strongest is taken (the one a "
+                     "player keeps on the boss; UNVERIFIED which Ignite the ice latches onto)" if others else "")
+                  + ". Moves the ice's Freeze buildup wherever the build reads the boss's Freeze")}]
+
+
 # Crushing Fear's Shockwave from adds killed beside the boss (GEM47; AUDIT40 A40-53, the manager 26 Nov 07:06: a row, the
 # headline stays 0). GEM46's gem-gem46-crushing-fear-shockwave-on-kill makes the Shockwave set 100% less: "When this skill
 # kills an enemy you draw out their final fears, crushing them to create a shockwave" (ActiveSkills crushing_fear,
