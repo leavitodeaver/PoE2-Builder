@@ -1,0 +1,113 @@
+"""MECHC93: gem stats of the coverage slice "unclassified" closed by a ledger entry (ledger/entries/gems-mechc93.yaml).
+Pure: the audit's stat lookup and the models' constants, no PoB."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from builder.ledger import coverage
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = ROOT / "vendor/PathOfBuilding-PoE2/src/Data/Skills"
+
+# (stat, skill as the audit names it, the entry that closes it)
+BATCH1 = [
+    ("curse_repulsion_applies_X_fragility", "Repulsion", "model-read-mechc93-repulsion-fragility"),
+    ("base_skill_exerted_itself", "Righteous Descent", "model-read-mechc93-descent-empowered"),
+    ("mantra_of_illusions_cloned_skill_mana_cost_%", "Hollow Form", "model-read-mechc93-hollow-form-cost"),
+    ("forge_hammer_maximum_hammers", "Forge Hammer", "model-read-mechc93-forge-hammer-count"),
+    ("runic_tempering_max_runes", "Runic Tempering", "model-read-mechc93-runic-tempering-plates"),
+    ("runic_tempering_hit_per_rune", "Runic Tempering", "model-read-mechc93-runic-tempering-plates"),
+    ("spear_wall_cm_per_spear", "Spearfield", "model-read-mechc93-spearfield-spears"),
+    ("spear_wall_maximum_active_spears", "Spearfield", "model-read-mechc93-spearfield-spears"),
+    ("active_skill_can_overload", "Neural Overload", "model-read-mechc93-neural-overload"),
+    ("curses_reflected_to_self", "Atziri's Allure", "model-read-mechc93-atziris-allure-reflect"),
+    ("skill_leylines_respawn_time_ms", "Leylines", "model-read-mechc93-leylines-respawn"),
+    ("voltaic_barrier_active_actions_limit", "Voltaic Barrier", "model-read-mechc93-voltaic-one-wall"),
+    ("temporal_rift_snapshot_interval", "Temporal Rift", "model-read-mechc93-temporal-rift-snapshots"),
+    ("temporal_rift_maximum_snapshots", "Temporal Rift", "model-read-mechc93-temporal-rift-snapshots"),
+    ("toxic_domain_mana_cost_+%", "Toxic Domain", "model-read-mechc93-toxic-domain-cost"),
+    ("spark_pathing_width_bounds", "Spark", "model-read-mechc93-spark-lane"),
+    ("daze_on_hit_vs_enemies_at_full_life", "Opening Move", "model-read-mechc93-opening-move-daze"),
+    ("gain_dangerous_resolve_stack_per_X_ms_channeling", "Deadly Resolve", "model-read-mechc93-deadly-resolve-stages"),
+    ("minion_on_death_heal_nearby_minions_for_%_of_life_and_remove_ailments", "Deathmarch",
+     "model-read-mechc93-deathmarch-heal"),
+    ("base_circle_of_power_mana_%_spend_per_upgrade", "Rite of Restoration", "model-read-mechc93-rite-mana-share"),
+]
+
+
+@pytest.mark.parametrize("stat, skill, entry", BATCH1)
+def test_batch1_stats_are_credited_to_their_model_for_their_skill_only(stat, skill, entry):
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, stat, skill) == ("model", entry)
+    if stat == "spark_pathing_width_bounds":  # (Empowered Sparks' copy stays open: the model reads Spark only)
+        assert coverage.stat_covered(covered, stat, "Empowered Sparks") is None
+
+
+def _pob_value(stat: str) -> set[float]:
+    pattern = re.compile(r'\{ "' + re.escape(stat) + r'", (-?[\d.]+) \}')
+    return {float(v) for f in SKILLS.glob("*.lua") for v in pattern.findall(f.read_text(encoding="utf8", errors="ignore"))}
+
+
+def test_the_models_constants_are_the_skills_stat_values():
+    from builder.search import assumptions, conditions, models
+
+    assert _pob_value("curse_repulsion_applies_X_fragility") == {conditions.REPULSION_FRAGILITY}
+    assert _pob_value("mantra_of_illusions_cloned_skill_mana_cost_%") == {models.HOLLOW_COST_PCT}
+    assert _pob_value("runic_tempering_max_runes") == {models.RUNIC_PLATES}
+    assert _pob_value("runic_tempering_hit_per_rune") == {models.RUNIC_HITS_PER_PLATE}
+    per_metre, _, cap, *_ = models.HAZARD_LAYOUTS["Spearfield"]
+    assert _pob_value("spear_wall_cm_per_spear") == {100 / per_metre}
+    assert _pob_value("spear_wall_maximum_active_spears") == {cap}
+    assert _pob_value("skill_leylines_respawn_time_ms") == {conditions.LEYLINE_RESPAWN * 1000}
+    assert _pob_value("temporal_rift_snapshot_interval") == {250}
+    assert _pob_value("temporal_rift_maximum_snapshots") == {16}
+    assert 16 * 0.25 == assumptions.PHASED_DELAY
+    assert _pob_value("toxic_domain_mana_cost_+%") == {assumptions.TOXIC_COST_PCT}
+    assert _pob_value("gain_dangerous_resolve_stack_per_X_ms_channeling") == {models.DEADLY_RESOLVE_STAGE_EVERY * 1000}
+    assert {35.0} <= _pob_value("base_circle_of_power_mana_%_spend_per_upgrade")
+    assert models.RITE_MANA_SHARE == 0.35
+    assert _pob_value("forge_hammer_maximum_hammers") == {1}
+    assert _pob_value("voltaic_barrier_active_actions_limit") == {1}
+
+
+# Batch 2: aim / pathing / marker / interface / PvP / visual flags marked as moving no number, and two model links
+BATCH2 = [
+    ("projectiles_normal_distribution_height_mean", "Galvanic Shards", "gem-stat-mechc93-projectile-launch-height"),
+    ("projectiles_normal_distribution_height_standard_deviation", "Permafrost Bolts",
+     "gem-stat-mechc93-projectile-launch-height"),
+    ("pvp_skill_dot_attack_time_override_ms", "Contagion", "gem-stat-mechc93-pvp-time-overrides"),
+    ("skill_override_pvp_scaling_time_ms", "Herald of Blood", "gem-stat-mechc93-pvp-time-overrides"),
+    ("active_skill_ignore_setting_aim_stance", "Barrage", "gem-stat-mechc93-aim-and-targeting"),
+    ("dynamic_target_updating_prioritises_movement_vector", "Black Powder Blitz", "gem-stat-mechc93-aim-and-targeting"),
+    ("ice_fragment_auto_aim_roll_fudge", "Ice Fragments", "gem-stat-mechc93-aim-and-targeting"),
+    ("active_skill_enable_movement_cancelling", "Spiral Volley", "gem-stat-mechc93-aim-and-targeting"),
+    ("skill_does_not_pathfind", "Align Fate", "gem-stat-mechc93-no-pathfind"),
+    ("command_skill_no_command_marker", "Command", "gem-stat-mechc93-command-markers"),
+    ("command_location_placement_variance", "Command", "gem-stat-mechc93-command-markers"),
+    ("command_minion_does_not_interrupt", "Command", "model-read-mechc93-djinn-one-command"),
+    ("crossbow_ammo_skill_does_not_transition", "Compose Requiem", "gem-stat-mechc93-crossbow-ammo-ui"),
+    ("fixed_projectile_height", "Elemental Expression", "gem-stat-mechc93-visual-projectiles"),
+    ("terrain_arrow_attachment_chance_reduction_+%", "Fork", "gem-stat-mechc93-visual-projectiles"),
+    ("skill_can_see_monster_categories", "Tame Beast", "gem-stat-mechc93-see-monster-categories"),
+    ("random_projectile_direction", "Frost Darts", "model-read-mechc93-frost-darts-chunks"),
+]
+
+
+@pytest.mark.parametrize("stat, skill, entry", BATCH2)
+def test_batch2_stats_are_closed_for_their_skills(stat, skill, entry):
+    covered = coverage.stat_entries()
+    status = "model" if entry.startswith("model-") else "ledger"
+    assert coverage.stat_covered(covered, stat, skill) == (status, entry)
+
+
+def test_a_no_effect_entry_adds_no_modifier():
+    from builder.ledger import entries
+
+    marks = [e for e in entries() if e.id.startswith("gem-stat-mechc93-")]
+    assert marks and all(e.kind == "gem_stat" and e.raw["replace"] == [] for e in marks)
+    for e in marks:  # (each entry's pattern matches exactly its own stats)
+        assert all(e.pattern.search(s) for s in e.raw["stats"])

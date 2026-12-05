@@ -1,0 +1,398 @@
+# MECHC93 (5 Dec 2026): gem stats with coverage mechanic "unclassified" (the MECHC93 slice of
+# scratch/manager/coverage_claims.md). Batch 1: stats a model of ours ALREADY reads (each checked in the code on mech3
+# ec160f4c, and each constant against PoB's skill data, vendor/PathOfBuilding-PoE2/src/Data/Skills; tests/
+# test_mechc93_gem_stats.py holds the constants to those values). These entries add no number: they link the audit's
+# open row to the model that counts the stat, scoped to the skill whose stat it is (the same stat on any other skill
+# stays open).
+
+- id: model-read-mechc93-repulsion-fragility
+  title: "Repulsion's Fragility (curse_repulsion_applies_X_fragility 20) is the Fragility model's base"
+  kind: model
+  model: debuff_uptimes
+  stats: ["curse_repulsion_applies_X_fragility"]
+  skill: [Repulsion]
+  confidence: MEDIUM
+  notes: >-
+    conditions.REPULSION_FRAGILITY = 20 (MECH123 / MECH124, R75-4): the Fragility Repulsion leaves on the boss is 20 x the
+    curse's effect on the boss (bridge.curseEffect), whole stacks, conditions.repulsion_fragility. The stat is 20 at every
+    level (CurseOfRepulsionPlayer, PoB act_int.lua; repulsion.csd "[Curse] applies {0} Fragility").
+  sources: ["builder/search/conditions.py (REPULSION_FRAGILITY and its readers)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/repulsion.csd"]
+  status: proposed
+
+- id: model-read-mechc93-descent-empowered
+  title: "Righteous Descent's Empowered set (base_skill_exerted_itself) is an Empowered Attack in Assumptions"
+  kind: model
+  model: skill_models
+  stats: ["base_skill_exerted_itself"]
+  skill: [Righteous Descent]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    assumptions.py (MECHC50; RESEARCH42 R42-12): while the Empowered set is the one scored, Condition:Empowered and
+    MaxEmpoweredUptimeRatio are set on Righteous Descent so "Empowered Attacks ..." lines apply ("exerted" in stat ids is
+    the text's Empowered). PoB maps the flag to nothing.
+  sources: ["builder/search/assumptions.py (the DescentEmpowered block)"]
+  status: proposed
+
+- id: model-read-mechc93-hollow-form-cost
+  title: "Hollow Form's images each spend 80% of the socketed skill's cost (mantra_of_illusions_cloned_skill_mana_cost_%)"
+  kind: model
+  model: usage
+  stats: ["mantra_of_illusions_cloned_skill_mana_cost_%"]
+  skill: [Hollow Form]
+  confidence: MEDIUM
+  notes: >-
+    models.HOLLOW_COST_PCT = 80 (MECHC50; PLANS7 gs-meta-copy-costs item 1): the socketed Attack's cost a use is 0.8 x
+    (1 + 2 x the charged share) of PoB's single full cost. MetaHollowFormPlayer's stat is 80 (PoB act_int.lua;
+    hollow_form.csd "Creating an Image spends {0}% of Socketed Skill's Cost").
+  sources: ["builder/search/models.py (HOLLOW_COST_PCT, in_hollow_form)"]
+  status: proposed
+
+- id: model-read-mechc93-forge-hammer-count
+  title: "Forge Hammer's one hammer (forge_hammer_maximum_hammers 1) is the Warcry-shatter model's count"
+  kind: model
+  model: skill_models
+  stats: ["forge_hammer_maximum_hammers"]
+  skill: [Forge Hammer]
+  confidence: MEDIUM
+  notes: >-
+    models.py's Forge Hammer row (MECHB48) and LIMIT_SET's note (GEM39): one hammer lies at a time (the stat is 1 and
+    carries no Limit tag; the [Limit] is the Fissures', forge_hammer/statset_1.csd), so a Warcry shatters one hammer's
+    spiral; the Fissures reaching the boss are fissure_count_model's.
+  sources: ["builder/search/models.py (the Forge Hammer row, LIMIT_SET)"]
+  status: proposed
+
+- id: model-read-mechc93-runic-tempering-plates
+  title: "Runic Tempering's 4 plates and 5 backlashes a plate are the Runic Plates cycle model's"
+  kind: model
+  model: skill_models
+  stats: ["runic_tempering_max_runes", "runic_tempering_hit_per_rune"]
+  skill: [Runic Tempering]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.RUNIC_PLATES = 4 and RUNIC_HITS_PER_PLATE = 5 (MECHB44): the channel / spend cycle of the plates against the
+    boss's landed hits, a backlash a plated hit at most once per 0.4 s. RunicTemperingPlayer: runic_tempering_max_runes 4,
+    runic_tempering_hit_per_rune 5 (PoB other.lua; runic_tempering.csd).
+  sources: ["builder/search/models.py (RUNIC_TEMPERING and its constants)"]
+  status: proposed
+
+- id: model-read-mechc93-spearfield-spears
+  title: "Spearfield's spears per metre and 70-spear cap are the hazard layout model's"
+  kind: model
+  model: skill_models
+  stats: ["spear_wall_cm_per_spear", "spear_wall_maximum_active_spears"]
+  skill: [Spearfield]
+  confidence: LOW
+  notes: >-
+    models.HAZARD_LAYOUTS["Spearfield"] = (1 / 0.2 a metre of radius, max 70 active) (MECHB33): the spears under the
+    boss's footprint set off per use (hazards_on_boss). SpearfieldPlayer: spear_wall_cm_per_spear 20,
+    spear_wall_maximum_active_spears 70 (PoB act_dex.lua). The cone's angle is the model's LOW stand-in, said there.
+  sources: ["builder/search/models.py (HAZARD_LAYOUTS, hazards_on_boss)"]
+  status: proposed
+
+- id: model-read-mechc93-neural-overload
+  title: "Neural Overload's Electrocute on Primed hits (active_skill_can_overload) is the Primed-Electrocute model's"
+  kind: model
+  model: debuff_uptimes
+  stats: ["active_skill_can_overload"]
+  skill: [Neural Overload]
+  confidence: MEDIUM
+  notes: >-
+    models.NEURAL_OVERLOAD (MECH100; plans/gs-neural-overload.md): with the support on the main skill the boss
+    Electrocutes on the first main-skill hit past 70% buildup (primed_hit_refill). The model's own search of the
+    mechanic (every Stats id holding overload / primed, game 26650308) is in its comment.
+  sources: ["builder/search/models.py (NEURAL_OVERLOAD's note)"]
+  status: proposed
+
+- id: model-read-mechc93-atziris-allure-reflect
+  title: "Atziri's Allure reflects your curses onto you (curses_reflected_to_self): the curse-reflection model"
+  kind: model
+  model: debuff_uptimes
+  stats: ["curses_reflected_to_self"]
+  skill: ["Atziri's Allure"]
+  confidence: MEDIUM
+  notes: >-
+    conditions.CURSE_REFLECT / ATZIRIS_ALLURE (MECH84): each player curse the support covers goes on you through PoB's
+    "You are Cursed with" path at your own curse effect (the lower row: your "effect of Curses on you" only).
+  sources: ["builder/search/conditions.py (MECH84's curse-reflection block)"]
+  status: proposed
+
+- id: model-read-mechc93-leylines-respawn
+  title: "Leylines reappear 8 s after dissipating (skill_leylines_respawn_time_ms): the Leyline Ward cycle"
+  kind: model
+  model: recovery
+  stats: ["skill_leylines_respawn_time_ms"]
+  skill: [Leylines]
+  confidence: MEDIUM
+  notes: >-
+    conditions.LEYLINE_RESPAWN = 8.0 (MECHC51; RESEARCH42 R42-17): the on / off cycle of standing on a Leyline as the
+    Ward drain empties it. LeylinesPlayer: skill_leylines_respawn_time_ms 8000 (PoB other.lua 10134; leylines.csd).
+  sources: ["builder/search/conditions.py (LEYLINE_RESPAWN and its note)"]
+  status: proposed
+
+- id: model-read-mechc93-voltaic-one-wall
+  title: "Voltaic Barrier's one wall at a time (voltaic_barrier_active_actions_limit 1): the wall model's replacement rule"
+  kind: model
+  model: voltaic_wall
+  stats: ["voltaic_barrier_active_actions_limit"]
+  skill: [Voltaic Barrier]
+  confidence: MEDIUM
+  notes: >-
+    models.voltaic_wall_model (GEM58) and the beams model (GEM27): a wall stands for its duration or until the next use
+    replaces it (one active at a time). VoltaicBarrierPlayer: voltaic_barrier_active_actions_limit 1 (PoB other.lua).
+  sources: ["builder/search/models.py (the Voltaic Barrier notes at VOLTAIC_BARRIER / VOLTAIC_WALL_ENTRY)"]
+  status: proposed
+
+- id: model-read-mechc93-temporal-rift-snapshots
+  title: "Temporal Rift's 16 snapshots x 250 ms (4 s back) are the reset model's delay"
+  kind: model
+  model: recovery
+  stats: ["temporal_rift_snapshot_interval", "temporal_rift_maximum_snapshots"]
+  skill: [Temporal Rift]
+  confidence: MEDIUM
+  notes: >-
+    recovery.py's Temporal Rift reset (MECHC29) at assumptions.PHASED_DELAY = 4.0 s = 16 x 250 ms: each use gives back
+    min(1, 4 s x uses a second) of a pool's net drain. TemporalRiftPlayer: temporal_rift_maximum_snapshots 16,
+    temporal_rift_snapshot_interval 250 (PoB other.lua; temporal_rift.csd).
+  sources: ["builder/search/recovery.py (Temporal Rift's reset)", "builder/search/assumptions.py (PHASED_DELAY)"]
+  status: proposed
+
+- id: model-read-mechc93-toxic-domain-cost
+  title: "Toxic Domain's 25% increased Skill costs in the Bloom (toxic_domain_mana_cost_+%)"
+  kind: model
+  model: usage
+  stats: ["toxic_domain_mana_cost_+%"]
+  skill: [Toxic Domain]
+  confidence: MEDIUM
+  notes: >-
+    assumptions.TOXIC_COST_PCT = 25 (RESEARCH43 R43-10): +25% Skill costs x the share of the fight in the Bloom; the
+    row: Mana costs only. ToxicDomainPlayer: toxic_domain_mana_cost_+% 25 (PoB act_dex.lua).
+  sources: ["builder/search/assumptions.py (TOXIC_COST_PCT and its notes)"]
+  status: proposed
+
+- id: model-read-mechc93-spark-lane
+  title: "Spark's ~2 m lane (spark_pathing_width_bounds 20) is the one-hit-a-cast reading's geometry"
+  kind: model
+  model: skill_models
+  stats: ["spark_pathing_width_bounds"]
+  skill: [Spark]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.SPARK_HEADLINE_HITS (MECHB49; RESEARCH38 R38-13): a point-blank cast's sparks keep to a ~2 m lane and all
+    reach the boss within ~0.1 s, so one hit a cast; rows 2 (off a wall) and the rehit cap. SparkPlayer:
+    spark_pathing_width_bounds 20. Empowered Sparks' copy of the stat stays open (that model reads Spark only).
+  sources: ["builder/search/models.py (SPARK_HEADLINE_HITS and its note)"]
+  status: proposed
+
+- id: model-read-mechc93-opening-move-daze
+  title: "Opening Move's Daze on hitting a full-Life enemy (daze_on_hit_vs_enemies_at_full_life) in the Daze model"
+  kind: model
+  model: debuff_uptimes
+  stats: ["daze_on_hit_vs_enemies_at_full_life"]
+  skill: [Opening Move]
+  confidence: MEDIUM
+  notes: >-
+    conditions.DAZE_SKILL_STATS reads it from the main skill's stats (stats["_daze"]["opening"]); the Daze model counts
+    only the fight's opening hit for it (the boss is at full Life only then). Gem text: "Supported Skills Daze when
+    Hitting enemies that are on full life".
+  sources: ["builder/search/conditions.py (DAZE_SKILL_STATS, the _daze stats)"]
+  status: proposed
+
+- id: model-read-mechc93-deadly-resolve-stages
+  title: "Deadly Resolve's stage a second of channelling is the deadly_resolve model's rate cap"
+  kind: model
+  model: deadly_resolve
+  stats: ["gain_dangerous_resolve_stack_per_X_ms_channeling"]
+  skill: [Deadly Resolve]
+  confidence: MEDIUM
+  notes: >-
+    models.DEADLY_RESOLVE_STAGE_EVERY = 1.0 s: slashes a second = min(1 / 1 s, the boss's landed hits, 1 / 0.3 s)
+    (custom-models.yaml deadly-resolve-rate). SupportDeadlyResolvePlayer: gain_dangerous_resolve_stack_per_X_ms_channeling
+    1000 (PoB sup_dex.lua).
+  sources: ["builder/search/models.py (deadly_resolve_model)"]
+  status: proposed
+
+- id: model-read-mechc93-deathmarch-heal
+  title: "Deathmarch's heal on a minion's death (25% of its Life) is the minion heal model's share"
+  kind: model
+  model: recovery
+  stats: ["minion_on_death_heal_nearby_minions_for_%_of_life_and_remove_ailments"]
+  skill: [Deathmarch]
+  confidence: MEDIUM
+  notes: >-
+    assumptions.py (MECHB94) reads models.DEATHMARCH_STAT from the supporting group's stats (its share / 100) for the
+    allied minions' heals; engine/bridge.lua hands the stat on. SupportDeathmarchPlayer: 25 (PoB sup_int.lua).
+  sources: ["builder/search/assumptions.py (Deathmarch's share)", "engine/bridge.lua (the stat list)"]
+  status: proposed
+
+- id: model-read-mechc93-rite-mana-share
+  title: "Rite of Restoration gains a stage per 35% of maximum Mana spent in it: the Rite model's stage rate"
+  kind: model
+  model: recovery
+  stats: ["base_circle_of_power_mana_%_spend_per_upgrade"]
+  skill: [Rite of Restoration]
+  confidence: LOW
+  notes: >-
+    models.RITE_MANA_SHARE = 0.35 (MECHC76): stage k at k x max(1 s, Mana a stage / spend), averaged over the Sigil.
+    SacredGroundPlayer: base_circle_of_power_mana_%_spend_per_upgrade 35 (Sigil of Power's 50 is gems-gem53.yaml's).
+  sources: ["builder/search/models.py (RITE_* and rite_of_restoration)"]
+  status: proposed
+
+# Batch 2: stats that only steer aim, pathing, markers, the controls or how a projectile looks, or that act only in PvP.
+# Each moves none of the tool's numbers (a boss's DPS, EHP, recovery or speed) on the skills named; checked for each: the
+# stat's text in every game stat description file (26650308, data/game-26650308/files/data/statdescriptions, *.csd), every
+# reader in PoB's src outside its skill data (none unless said), our code (builder/, engine/: none unless said), and the
+# skills whose stat sets carry it (coverage.json). Second source: the stat's own id; poe2db not checked (said per entry).
+
+- id: gem-stat-mechc93-projectile-launch-height
+  title: "A crossbow / bow shot's launch-height spread (projectiles_normal_distribution_height_*): visual"
+  kind: gem_stat
+  match: '^projectiles_normal_distribution_height_(mean|standard_deviation)$'
+  replace: []
+  stats: ["projectiles_normal_distribution_height_mean", "projectiles_normal_distribution_height_standard_deviation"]
+  skill: [Galvanic Shards, Incendiary Shot, Permafrost Bolts, Fragmentation Rounds]
+  confidence: MEDIUM
+  notes: >-
+    The mean and spread of the height the shot's projectiles fly at. No stat description shows them (checked: every
+    *.csd of 26650308: none); PoB: no reader; our code: none. The hits a use (projectile count, spread on the boss) are
+    PoB's ProjectileCount and the shotgun models' (MECHB45); a height spread changes none of them (MEDIUM: that height
+    plays no part in a hit is the stat's id and its lack of any text; poe2db not checked).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (the four skills' constant stats)"]
+  status: proposed
+
+- id: gem-stat-mechc93-pvp-time-overrides
+  title: "PvP-only time overrides (pvp_skill_dot_attack_time_override_ms, skill_override_pvp_scaling_time_ms)"
+  kind: gem_stat
+  match: '^(pvp_skill_dot_attack_time_override_ms|skill_override_pvp_scaling_time_ms)$'
+  replace: []
+  stats: ["pvp_skill_dot_attack_time_override_ms", "skill_override_pvp_scaling_time_ms"]
+  skill: [Contagion, Essence Drain, Exsanguinate, Soulrend, Elemental Storm, Herald of Blood, Herald of the Royal Queen]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    The time PvP damage scaling takes for these skills' damage over time / hits (the game scales damage dealt to other
+    players by the skill's time). No stat description shows them (checked: every *.csd: none); PoB: no reader (it has no
+    PvP calculation); our code: none. The tool scores a boss fight (a monster), where PvP scaling never applies
+    (MEDIUM-HIGH: from the ids; poe2db not checked).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (the skills' constant stats)"]
+  status: proposed
+
+- id: gem-stat-mechc93-aim-and-targeting
+  title: "Aim, auto-aim and target-update flags: controls only"
+  kind: gem_stat
+  match: '^(active_skill_ignore_setting_aim_stance|dynamic_target_updating_prioritises_movement_vector|ice_fragment_auto_aim_roll_fudge|active_skill_enable_movement_cancelling)$'
+  replace: []
+  stats: ["active_skill_ignore_setting_aim_stance", "dynamic_target_updating_prioritises_movement_vector",
+          "ice_fragment_auto_aim_roll_fudge", "active_skill_enable_movement_cancelling"]
+  skill: [Barrage, Twister, Black Powder Blitz, Ice Fragments, Spiral Volley]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    active_skill_ignore_setting_aim_stance (Barrage, Twister): the skill ignores the player's "aim stance" game setting;
+    dynamic_target_updating_prioritises_movement_vector (Black Powder Blitz's Explosion): which target the explosion
+    follows while you move; ice_fragment_auto_aim_roll_fudge (Frozen Spite's Ice Fragments): auto-aim tolerance after a
+    dodge roll; active_skill_enable_movement_cancelling (Spiral Volley): the skill can be cancelled by moving. None has a
+    stat description (checked: every *.csd: none); PoB: no reader; our code: none. Against one boss the target is the
+    boss; uses, hits and timing are PoB's and the models'. (poe2db not checked.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's stats)"]
+  status: proposed
+
+- id: gem-stat-mechc93-no-pathfind
+  title: "skill_does_not_pathfind: movement pathing only"
+  kind: gem_stat
+  match: '^skill_does_not_pathfind$'
+  replace: []
+  stats: ["skill_does_not_pathfind"]
+  skill: [Align Fate, Shield Wall, SupportFeralInvocationPlayer]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    The skill doesn't walk the player (or minion) around obstacles to reach its target. No stat description (checked:
+    every *.csd: none); PoB: no reader; our code: none. The fight's distance is the boss model's (choose_distance), not a
+    path. The djinn copies are minion skills PoB doesn't score as ours (they stay as they are). (poe2db not checked.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's level stats)"]
+  status: proposed
+
+- id: gem-stat-mechc93-command-markers
+  title: "Command markers and placement spread: interface only"
+  kind: gem_stat
+  match: '^(command_minion_marker_additional_time_ms|command_skill_no_command_marker|command_location_placement_variance)$'
+  replace: []
+  stats: ["command_minion_marker_additional_time_ms", "command_skill_no_command_marker", "command_location_placement_variance"]
+  skill: [Command]
+  confidence: MEDIUM
+  notes: >-
+    How long a Command's ground marker shows, whether one is drawn, and a random spread of where Kelari's Malediction's
+    beetles are sent around the target. No stat description (checked: every *.csd: none); PoB: no reader; our code: none.
+    The Commands' rates and hits are the minion / djinn models' (MECH104 and MECH-B's). The placement spread could move
+    a beetle off a small boss: not read, the boss taken as covered (MEDIUM; poe2db not checked).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua and other.lua (the Command skills)"]
+  status: proposed
+
+- id: model-read-mechc93-djinn-one-command
+  title: "A djinn performs one Command at a time (command_minion_does_not_interrupt): the djinn time model"
+  kind: model
+  model: skill_models
+  stats: ["command_minion_does_not_interrupt"]
+  skill: [Command]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.py's djinn-time cap (MECH104 / MECH105; RESEARCH55 R55-3: the stat is on the 11 djinn Commands and no other):
+    a djinn's Commands share its time, the overlapping reading a row.
+  sources: ["builder/search/models.py (A djinn's own time, MECH104)"]
+  status: proposed
+
+- id: gem-stat-mechc93-crossbow-ammo-ui
+  title: "Crossbow ammo skill bar flags (does_not_transition, binds_default_attack): interface only"
+  kind: gem_stat
+  match: '^(crossbow_ammo_skill_does_not_transition|crossbow_ammo_skill_binds_default_attack)$'
+  replace: []
+  stats: ["crossbow_ammo_skill_does_not_transition", "crossbow_ammo_skill_binds_default_attack"]
+  skill: [Basic Bolt, Compose Requiem]
+  confidence: MEDIUM
+  notes: >-
+    Whether loading the ammo swaps the skill bar to the firing skill, and whether Crossbow Shot's ammo binds the default
+    attack. No stat description (checked: every *.csd: none); PoB: no reader; our code: none. Reloads and bolts a second
+    are PoB's crossbow block (CalcOffence) and the ammo models (gems-active-batch8.yaml for Requiem). (poe2db not checked.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (UnloadAmmoPlayer, CrossbowRequiemAmmoPlayer)"]
+  status: proposed
+
+- id: gem-stat-mechc93-visual-projectiles
+  title: "Projectile looks: fixed height (Elemental Expression's Icy Wave), arrows sticking in terrain (Multishot, Fork)"
+  kind: gem_stat
+  match: '^(fixed_projectile_height|terrain_arrow_attachment_chance_reduction_\+%)$'
+  replace: []
+  stats: ["fixed_projectile_height", "terrain_arrow_attachment_chance_reduction_+%"]
+  skill: [Elemental Expression, Fork, Multishot I, Multishot II]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    fixed_projectile_height: the wave flies at a set height; terrain_arrow_attachment_chance_reduction_+%: fewer spent
+    arrows stay stuck in the ground. No stat description (checked: every *.csd: none); PoB: no reader; our code: none.
+    (poe2db not checked.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's constant stats)"]
+  status: proposed
+
+- id: gem-stat-mechc93-see-monster-categories
+  title: "Tame Beast lets you see Monster Categories on enemies: interface only"
+  kind: gem_stat
+  match: '^skill_can_see_monster_categories$'
+  replace: []
+  stats: ["skill_can_see_monster_categories"]
+  skill: [Tame Beast]
+  confidence: HIGH
+  notes: >-
+    stat_descriptions.csd: "While this Gem is Socketed you can view Monster Categories on Enemies". Information only;
+    PoB: no reader; our code: none. The boss's category is the boss model's own (bosses.py).
+  sources: ["data/game-26650308/files/data/statdescriptions/stat_descriptions.csd"]
+  status: proposed
+
+- id: model-read-mechc93-frost-darts-chunks
+  title: "Frost Darts' Ice Chunks fly in random directions (random_projectile_direction): the chunk share q"
+  kind: model
+  model: skill_models
+  stats: ["random_projectile_direction"]
+  skill: [Frost Darts]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.py's Frost Darts block (MECHB35): the Ice Chunk set's chunks land 0.5-1.7 m from the hit in a random direction,
+    and only the share q landing under the boss hits it: h x (Projectile + chilled x 2 x q x Chunk + infused x
+    (Explosion + 3 x q x Chunk)).
+  sources: ["builder/search/models.py (Frost Darts over one cast, MECHB35)"]
+  status: proposed
