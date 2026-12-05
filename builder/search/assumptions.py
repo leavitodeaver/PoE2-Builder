@@ -6792,7 +6792,9 @@ class Assumptions:
             covp2_mods, covp2_notes = models.rolling_magma_model(
                 main, number(covp2_seen.get("ChainMax")) or number(covp2_level.get("number_of_chains")) or 3,
                 number(covp2_level.get(models.MAGMA_CHAINED_MORE)), number(covp2_seen.get("AreaOfEffectRadius")) / 10,
-                covp2_bosses.hit_radius({**stats, "_boss": boss})[0], forbidden)
+                covp2_bosses.hit_radius({**stats, "_boss": boss})[0], forbidden,
+                (number(build.call("getConfig")["input"].get("enemyDistance")) / 10) or None,  # (COVP3: magma_aim)
+                covp2_level)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.ECHOED_AREA.match(t.strip()) for t in texts):  # (COVP2: models.ECHOED_AREA's note)
             covp2_mods, covp2_notes = models.echoed_area_model(texts, main, forbidden)

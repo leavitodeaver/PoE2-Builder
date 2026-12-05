@@ -108,3 +108,16 @@ def test_covp3_batch3_records():
     assert coverage.stat_covered(covered, "minion_on_death_heal_radius", "Deathmarch")
     assert coverage.stat_covered(covered, "support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius",
                                  "Cirel's Cultivation")
+
+
+def test_rolling_magma_lob_held_between_its_distances():
+    magma = Skill("Rolling Magma", attack=True)
+    base = models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5)[0]
+    assert models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5, distance=3.0)[0] == base  # inside 0.8-5 m
+    # boss at 8 m: the first impact at 5 m (3 m short), reach 2.9 m: impacts k=1..3 at -2, -1, 0 m land
+    far = models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5, distance=8.0)
+    assert math.isclose(far[0][0]["value"], 100 * (1.1 + 1.2 + 1.3 - 1), abs_tol=1e-3)
+    assert "short of" in far[1][0]["basis"]
+    assert models.magma_aim(0.5, {})[0] > 0  # held at 0.8 m: beyond the centre
+    gone = models.rolling_magma_model(magma, 1, 0.0, 0.2, 0.3, distance=12.0)  # no impact reaches a boss at 12 m
+    assert gone[0][0]["value"] == -100.0 and "x0.00" in gone[1][0]["value"]

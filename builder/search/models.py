@@ -47565,21 +47565,27 @@ MAGMA_ENTRY = "model-covp2-rolling-magma-bounces"
 
 
 def rolling_magma_model(main: "Skill | None", chains: float, more: float, area: float, boss_radius: float,
-                        forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+                        forbidden: set | frozenset = frozenset(), distance: float | None = None,
+                        level: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(ROLLING_MAGMA's note) `chains` its bounces (ChainCountMax / number_of_chains), `more` the % more a chain
-    (MAGMA_CHAINED_MORE), `area` the impact radius in metres, `boss_radius` the boss's hit radius in metres."""
+    (MAGMA_CHAINED_MORE), `area` the impact radius in metres, `boss_radius` the boss's hit radius in metres;
+    `distance` (COVP3) the boss's distance in metres (None: the lob lands on its centre), `level` its level stats (the
+    lob's target-distance limits, MAGMA_AIM's note)."""
     if main is None or main.name != ROLLING_MAGMA or MAGMA_ENTRY in forbidden:
         return [], []
     reach = max(0.0, number(area)) + max(0.0, number(boss_radius))
-    landed = [k for k in range(int(max(0.0, number(chains))) + 1) if k * MAGMA_BOUNCE_METRES <= reach + 1e-9]
+    aim, aim_how = magma_aim(distance, level or {})
+    landed = [k for k in range(int(max(0.0, number(chains))) + 1)
+              if abs(aim + k * MAGMA_BOUNCE_METRES) <= reach + 1e-9]
     hits = sum(1 + k * number(more) / 100 for k in landed)
     note = {"label": "Rolling Magma: its bounces on the boss*", "value": f"x{hits:.2f} hits a use",
             "confidence": "MEDIUM-LOW", "entry": MAGMA_ENTRY,
             "basis": (f"{int(number(chains))} bounces {MAGMA_BOUNCE_METRES:g} m apart; {len(landed)} impacts within "
                       f"{reach:.1f} m (the boss's {number(boss_radius):.1f} m hit radius + the {number(area):.1f} m impact) "
-                      f"land on it, each chained one {number(more):g}% more a chain: x{hits:.2f} over PoB's one impact"),
+                      f"land on it, each chained one {number(more):g}% more a chain: x{hits:.2f} over PoB's one impact"
+                      + (f"; {aim_how}" if aim_how else "")),
             "play": "Lob Rolling Magma at the boss's centre so its bounces roll on through it"}
-    if hits <= 1.0 + 1e-9:
+    if abs(hits - 1.0) <= 1e-9:  # (COVP3: below one when the lob lands out of reach of a far boss, magma_aim)
         return [], [note]
     return [raw_mod("Damage", "MORE", 100.0 * (hits - 1), skill=main.name, tag=MAGMA_ENTRY, hit_only=True)], [note]
 
@@ -47657,3 +47663,31 @@ def fuse_limit_model(main: "Skill | None", speed: float, fuse: float, limit: flo
                   f"most, x{factor:.3f}. Row: a removed bomb detonating as it goes (UNVERIFIED) x1.00"),
         "play": (f"Cast {main.name} no faster than once per {1 / most:.2f} s so every bomb detonates; more Limit (quality, "
                  f"Overabundance) or a shorter fuse lifts it")}]
+
+
+# Rolling Magma's lob distance (COVP3; the open gem-stat rows magma_orb_target_distance_absolute_minimum /
+# _absolute_maximum, 7.5 each): RollingMagmaPlayer's constants magma_orb_target_distance_absolute_minimum 8 and
+# _absolute_maximum 50 (0.8 m and 5 m: the lob lands at the aimed spot held between them; PoB reads neither: act_str.lua,
+# constants only). rolling_magma_model took the first impact on the boss's centre; with the boss's distance d (PoB's
+# enemyDistance, the play-style distance) the first impact lands at clamp(d, 0.8, 5) and the bounces roll on away from
+# you 1 m apart, so impact k lands (clamp - d) + k metres from the boss's centre: a boss beyond 5 m is reached only by
+# the bounces that roll that far (MEDIUM-LOW, the 1 m bounce reading as before). magma_orb_base_projectile_range 25 and
+# magma_orb_minimum_action_distance 25 (2.5 m) aren't read (UNVERIFIED what they hold: the untargeted lob's range and
+# the distance below which the skill steps back are the likely readings; neither moves a lob aimed at the boss inside
+# 0.8-5 m by this reading). Carriers: RollingMagmaPlayer only (checked: Stats ids holding "magma_orb" over
+# GrantedEffectStatSets / QualityStats, Mods, PassiveSkills, SoulCoreStats, game 26650308; PoB act_str.lua the same).
+MAGMA_AIM_MIN, MAGMA_AIM_MAX = "magma_orb_target_distance_absolute_minimum", "magma_orb_target_distance_absolute_maximum"
+
+
+def magma_aim(distance: float | None, level: dict) -> tuple[float, str]:
+    """(the first impact's offset from the boss's centre in metres, along the throw: negative short of it; how)."""
+    if distance is None or number(distance) <= 0:
+        return 0.0, ""
+    low = (number(level.get(MAGMA_AIM_MIN)) or 8.0) / 10
+    high = (number(level.get(MAGMA_AIM_MAX)) or 50.0) / 10
+    d = number(distance)
+    at = min(max(d, low), high)
+    if abs(at - d) < 1e-9:
+        return 0.0, f"the boss at {d:.1f} m, inside the lob's {low:g}-{high:g} m: the first impact on its centre"
+    return at - d, (f"the boss at {d:.1f} m, outside the lob's {low:g}-{high:g} m: the first impact lands {abs(at - d):.1f} m "
+                    + ("short of" if at < d else "beyond") + " its centre, the bounces rolling on away from you")

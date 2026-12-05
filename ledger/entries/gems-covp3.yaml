@@ -198,3 +198,22 @@
   sources: ["builder/search/models.py (totem_deaths' note)", "https://poe2db.tw/us/Cirels_Cultivation"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-covp3-rolling-magma-lob-distance
+  title: "Rolling Magma: the lob lands between 0.8 m and 5 m (its absolute target distances), so a farther boss is reached only by the bounces (models.magma_aim)"
+  kind: model
+  model: rolling_magma
+  stats: ["magma_orb_target_distance_absolute_minimum", "magma_orb_target_distance_absolute_maximum"]
+  skill: [Rolling Magma]
+  confidence: theory
+  notes: >-
+    RollingMagmaPlayer constants 8 / 50 (0.8 m / 5 m; PoB reads neither). rolling_magma_model aimed the first impact at
+    the boss's centre; it now reads the boss's distance (PoB's enemyDistance, the play-style distance): the first impact
+    at clamp(d, 0.8, 5), the bounces rolling on 1 m apart away from you, each landing if within the boss's hit radius +
+    the impact radius. A boss beyond 5 m gets fewer impacts (x0 when none reaches: an OVERCOUNT fixed where the tool
+    stands farther than 5 m). magma_orb_base_projectile_range / magma_orb_minimum_action_distance (2.5 m) not read
+    (UNVERIFIED meaning; left open). Carriers (checked: Stats ids holding "magma_orb" over the game tables 26650308:
+    RollingMagmaPlayer only; PoB act_str.lua the same).
+  sources: ["builder/search/models.py (magma_aim, rolling_magma_model)", "builder/search/assumptions.py (COVP2's Rolling Magma block)"]
+  test_in_game: "Stand 7 m from a boss and count the Rolling Magma impacts on it."
+  status: proposed
