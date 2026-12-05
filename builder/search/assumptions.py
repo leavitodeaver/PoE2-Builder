@@ -16962,15 +16962,21 @@ class Assumptions:
         split = round(1.0 / (1.0 + limit), 4)
         defence = dict(row.get("minionDefence") or {})
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
-        plain, plain_how = boss_kills(defence, life, number(row.get("minionLifeRegen")), place, skill.name, boss_name,
-                                      slow, player=player, split=split)
+        # (MECHB111) your Guard (Arbiter's Reach, Hollow Shell) and Font of Blood's Leech reach zombies as every minion
+        copy = (skill.name, skill.group)
+        segs, guard_how = minion_guard_stats(build, [skill], [copy], {copy: row}, {copy: life}, player).get(copy, ([], ""))
+        font, font_how, _ = font_leech_stats(build, [copy], {copy: row}, player).get(copy, (0.0, "", 0.0))
+        kill = guarded_kills(boss_kills, segs)
+        regen = number(row.get("minionLifeRegen")) + font
+        plain, plain_how = kill(defence, life, regen, place, skill.name, boss_name, slow, player=player, split=split)
         cut = min(max(number(level.get(models.ZOMBIE_EMPOWERED_TAKEN)), 0.0), 100.0) / 100
         tougher = {**defence, **{f"{t}Taken": (number(defence.get(f"{t}Taken")) if defence.get(f"{t}Taken") is not None
                                                else 1.0) * (1 - cut) for t in models.DAMAGE_TYPES}}
-        empowered = boss_kills(tougher, life, number(row.get("minionLifeRegen")), place, skill.name, boss_name, slow,
-                               player=player, split=split)[0] if cut > 0 else plain
+        empowered = kill(tougher, life, regen, place, skill.name, boss_name, slow,
+                         player=player, split=split)[0] if cut > 0 else plain
         return (plain, empowered), (f"the boss kills a zombie at {plain:.4f} a second, an Empowered one ({cut:.0%} less "
-                                    f"damage taken) at {empowered:.4f}: {plain_how}")
+                                    f"damage taken) at {empowered:.4f}: {plain_how}" + (guard_how if segs else "")
+                                    + (f"; {font_how}" if font > 0 else ""))
 
     def skyfall_minions(self, found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
         """(MECHB62, models.skyfall_minion_model) Skyfall's Comet-Spawn alive from its casts a second (its Glory,

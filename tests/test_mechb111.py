@@ -191,3 +191,21 @@ def test_font_of_blood_lowers_a_minions_boss_deaths_with_rows():
     assert 0 < rate < out[False][(name, 1)][0] and "Font of Blood" in how
     assert at[models.MINION_NO_FONT] == pytest.approx(out[False][(name, 1)][0])
     assert at[models.FONT_STACKED] <= rate + 1e-12
+
+
+def test_raised_zombies_get_your_guard_and_the_fonts_leech_too():
+    from builder.search.assumptions import Assumptions
+    zombie = Skill(models.RAISE_ZOMBIE, group=1, summon={"limit": 6, "duration": 16, "persistent": False})
+    row = dict(_GuardBuild.ROW)
+    level = {models.ZOMBIE_EMPOWERED_TAKEN: 30}
+    got = {}
+    for arbiter, font in ((False, False), (True, False), (False, True)):
+        build = _GuardBuild(arbiter=arbiter, font=font)
+        build.ctx = None
+        got[(arbiter, font)] = Assumptions(build).zombie_boss_kills(zombie, row, level)
+    (plain, emp), _ = got[(False, False)]
+    assert 0 < emp < plain
+    (g_plain, g_emp), g_how = got[(True, False)]
+    assert g_plain < plain and g_emp < emp and "Arbiter's Reach" in g_how
+    (f_plain, _), f_how = got[(False, True)]
+    assert f_plain < plain and "Font of Blood" in f_how
