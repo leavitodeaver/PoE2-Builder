@@ -2959,8 +2959,8 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
         found = [dataclasses.replace(s, level_stats=levels[s.name]) if s.name == models.ALCHEMISTS_BOON and s.name in levels else s
                  for s in found]
     equipped = getattr(build, "equipped", None) or {}
-    option = next((equipped.get(slot) for slot, pool in flasks.FLASK_SLOTS.items()
-                   if pool == "Life" and equipped.get(slot) is not None), None)
+    option = next((equipped.get(slot) for slot in flasks.pool_slots(equipped, "Life")  # (MECHC96: by base)
+                   if equipped.get(slot) is not None), None)
     # (the Life flask's own "Grants N% of Life Recovery to Minions", once, whether or not the source lines hold flasks)
     raw = [t.strip() for t in re.sub(r"\{[^}]*\}", "", option.raw).splitlines()] if option is not None else []
     texts = [t for t in texts if not models.FLASK_TO_MINIONS.match(t or "")] + [
@@ -3152,7 +3152,7 @@ def mana_flask_uses(build: Build) -> float:
     """The equipped Mana flask's uses a second (flasks.uses_per_second), 0 with none (MECHB40: models.forced_revives)."""
     from builder.search import flasks
     equipped = getattr(build, "equipped", None) or {}
-    flask = next((equipped.get(slot) for slot, pool in flasks.FLASK_SLOTS.items() if pool == "Mana"), None)
+    flask = equipped.get(flasks.pool_slot(equipped, "Mana"))  # (MECHC96: the flask's base's pool)
     if flask is None:
         return 0.0
     info = build.call("flaskData", raws=[flask.raw])["results"][0] or {}
@@ -3251,7 +3251,7 @@ def minion_deathless(build: Build) -> tuple[float, str]:
     raws = [o.raw or "" for o in equipped.values() if o is not None]
     if not any(models.MINION_DEATHLESS.search(r) for r in raws):
         return 0.0, ""
-    life = next((equipped.get(slot) for slot, pool in flasks.FLASK_SLOTS.items() if pool == "Life"), None)
+    life = equipped.get(flasks.pool_slot(equipped, "Life"))  # (MECHC96: the flask's base's pool)
     up = None
     if life is not None:
         info = build.call("flaskData", raws=[life.raw])["results"][0] or {}
@@ -10852,7 +10852,7 @@ class Assumptions:
         from builder.search.flasks import FLASK_SLOTS, THROW_CHARGES, THROW_POOL, Charges, charge_use_rate
 
         gain = Charges.of(self.build)
-        slot = next(k for k, v in FLASK_SLOTS.items() if v == THROW_POOL)
+        slot = flasks_mod.pool_slot(self.build.equipped, THROW_POOL)  # (MECHC96: the flask's base's pool)
         raw = self.build.equipped[slot].raw if self.build.equipped.get(slot) is not None else None
         flask = self.build.call("flaskData", raws=[raw])["results"][0] if raw else None
         rate, how = charge_use_rate(flask, gain, THROW_POOL, THROW_CHARGES[name])
@@ -12427,7 +12427,7 @@ class Assumptions:
             out.update(charm_uses=total, charm_how="; ".join(how))
         if has(models.WARD_FROM_FLASK):
             pct = models.ward_flask_percent(texts)
-            slot = next(k for k, v in flasks.FLASK_SLOTS.items() if v == "Life")
+            slot = flasks.pool_slot(equipped, "Life")  # (MECHC96: the flask's base's pool)
             option = equipped.get(slot)
             info = build.call("flaskData", raws=[option.raw])["results"][0] if option is not None else None
             out["flask_life"] = flasks.recovery_per_second(info, gain, "Life", option.raw, own=True) if info else 0.0
@@ -13765,7 +13765,7 @@ class Assumptions:
         equipped = getattr(build, "equipped", {}) or {}
         gain = flasks.Charges.of(build)
         for src, dst in wanted:
-            slot = next(k for k, v in flasks.FLASK_SLOTS.items() if v == src)
+            slot = flasks.pool_slot(equipped, src)  # (MECHC96: the flask's base's pool)
             option = equipped.get(slot)
             how = f"{src} Flasks also recover {dst} (Azmeri Brew; the same amount, MEDIUM-LOW)"
             if option is None:
@@ -13801,7 +13801,7 @@ class Assumptions:
         gain = flasks.Charges.of(build)
 
         def flask(pool: str):
-            slot = next(k for k, v in flasks.FLASK_SLOTS.items() if v == pool)
+            slot = flasks.pool_slot(equipped, pool)  # (MECHC96: the flask's base's pool)
             option = equipped.get(slot)
             return option, (build.call("flaskData", raws=[option.raw])["results"][0] if option is not None else None)
 
@@ -13916,8 +13916,9 @@ class Assumptions:
         # each at its own uptime; the boss's damage taken a second over every pool
         equipped = getattr(build, "equipped", None) or {}
         recoups = []
-        for slot, pool in flasks.FLASK_SLOTS.items():
+        for slot in flasks.FLASK_SLOTS:
             option = equipped.get(slot)
+            pool = flasks.slot_pool(slot, getattr(option, "raw", None))  # (MECHC96: the flask's base's pool)
             lines = [m for t in str(getattr(option, "raw", "") or "").split("\n")
                      if (m := recovery.FLASK_RECOUP.match(t.strip()))] if option is not None else []
             if not lines:
@@ -14486,7 +14487,7 @@ class Assumptions:
         """The equipped Life Flask's maximum charges (Sanguine Tides' cap), 0 with none."""
         from builder.search.flasks import FLASK_SLOTS
 
-        slot = next(k for k, v in FLASK_SLOTS.items() if v == "Life")
+        slot = flasks_mod.pool_slot(self.build.equipped, "Life")  # (MECHC96: the flask's base's pool)
         option = self.build.equipped.get(slot)
         if option is None:
             return 0.0
@@ -14507,7 +14508,7 @@ class Assumptions:
         index = (self.build.main_group() or {}).get("index") if len(named) > 1 else None
         info = next((s for s in named if s.get("group") == index), named[0])  # (MECHC85: the main group's copy first)
         gain = Charges.of(self.build)
-        slot = next(k for k, v in FLASK_SLOTS.items() if v == THROW_POOL)
+        slot = flasks_mod.pool_slot(self.build.equipped, THROW_POOL)  # (MECHC96: the flask's base's pool)
         raw = self.build.equipped[slot].raw if self.build.equipped.get(slot) is not None else None
         flask = self.build.call("flaskData", raws=[raw])["results"][0] if raw else None
         per_use, changed = throw_cost(gain, THROW_CHARGES[main])
@@ -15406,7 +15407,7 @@ class Assumptions:
 
         if not main or "Bow" not in main_types or "Attack" not in main_types:
             return 0.0, f"{main or 'no main skill'} is not a Bow Attack: its added damage counts 0"
-        slot = next(k for k, v in FLASK_SLOTS.items() if v == "Life")
+        slot = flasks_mod.pool_slot(self.build.equipped, "Life")  # (MECHC96: the flask's base's pool)
         item = self.build.equipped.get(slot)
         if item is None:
             return 0.0, "no Life Flask: nothing to consume, 0"
