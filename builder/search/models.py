@@ -52113,3 +52113,50 @@ def ailment_explode_model(texts: list[str], stats: dict, near: tuple[float, floa
     if total > 0:
         mods.append(added_input("AilmentExplode", total))
     return mods, notes
+
+
+# (SEARCHB21, coverage; an UNDERCOUNT before, labelled since MECHB50: "a block-rate model to come") Bloodbarrier's
+# "Inflict Corrupted Blood for N seconds on Block, dealing M% of your maximum Life as Physical damage per second" (Mods
+# UniqueApplyCorruptedBloodOnBlock1: unique_blood_barrier_applies_x_stacks_of_corrupted_blood_on_block 1, its duration and
+# %-of-Life stats; no other carrier: checked every extracted table's stat-id columns for the four unique_blood_barrier_*
+# stats, game 26650308). PoB grants it as an extra skill (ModParser: ExtraSkill BloodbarrierPlayer), which the search never
+# puts in Full DPS and an import's tick is taken off (Assumptions.untick_imported: PoB counted it all fight). Here: the
+# boss's blockable hits you Block a second (boss_hits.block_share over bosses.benefit_skill_time, as Lycosidae's
+# block_poison_model; the play: raise your shield into them), one Corrupted Blood debuff a Block for N s, up to 10 on the
+# boss (KeywordPopups CorruptedBlood) + Anaemia's extra (anaemia_cap), stacking as cry_stacks counts Twisted Pact's (the
+# headline: a new one refreshes all, MEDIUM-LOW, RESEARCH26 R26-15; each on its own timer a row), each M% of your maximum
+# Life a second less the boss's Physical damage reduction (the lower reading). Not read (rows / gaps): the build's own
+# Physical / damage-over-time modifiers on it (UNVERIFIED whether they apply: lower), adds' hits blocked, and the shared
+# 10-debuff limit with Twisted Pact's warcry stacks on one boss (a build with both: named in the note).
+BLOODBARRIER = re.compile(r"^Inflict Corrupted Blood for (\(\d+-\d+\)|\d+(?:\.\d+)?) seconds on Block, dealing "
+                          r"(\(\d+-\d+\)|\d+(?:\.\d+)?)% of(?: your maximum Life as Physical damage per second)?$", re.I)
+BLOODBARRIER_ENTRY = "model-searchb21-bloodbarrier-corrupted-blood"
+
+
+def bloodbarrier_model(texts: list[str], blocks: float, life: float, phys_reduction: float, fight: float | None,
+                       cap: float = 10.0, cap_how: str = "") -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Bloodbarrier's Corrupted Blood on the boss at your Blocks a second (see above)."""
+    found = [m for t in texts if (m := BLOODBARRIER.match(str(t).strip()))]
+    if not found:
+        return [], []
+    seconds = max(_upper_roll(m.group(1)) for m in found)
+    pct = max(_upper_roll(m.group(2)) for m in found)
+    label = "Bloodbarrier: Corrupted Blood on the boss from your Blocks*"
+    one = pct / 100 * max(life, 0.0) * (1 - min(max(phys_reduction, 0.0), 100.0) / 100)
+    if blocks <= 0 or one <= 0:
+        why = "you Block none of the boss's hits (no Block chance, or no blockable hits)" if blocks <= 0 else "no Life"
+        return [], [{"label": label, "value": "0 DPS", "confidence": "MEDIUM-LOW", "entry": BLOODBARRIER_ENTRY,
+                     "basis": f"{why}: no Corrupted Blood on the boss", "play": ""}]
+    refresh, own = cry_stacks(blocks, fight, seconds, cap)
+    dps = refresh * one
+    return [added_input("Bloodbarrier", dps)], [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": BLOODBARRIER_ENTRY,
+        "basis": (f"PoB grants the skill but counts it nowhere the search scores. {blocks:.3f} Blocks a second (the "
+                  f"boss's blockable hits at its benefit cadence x your Block chance), one Corrupted Blood a Block for "
+                  f"{seconds:g} s, up to {cap:g} on the boss{(' (' + cap_how + ')') if cap_how else ''}: {refresh:.2f} on "
+                  f"average (a new one refreshing all, MEDIUM-LOW; each on its own timer {own:.2f}: {own * one:,.1f} DPS), "
+                  f"each {pct:g}% of your {life:,.0f} maximum Life a second less the boss's {phys_reduction:g}% Physical "
+                  f"reduction = {one:,.1f}. Your Physical / damage-over-time modifiers on it not read (UNVERIFIED, the "
+                  f"lower reading); Twisted Pact's warcry stacks share the same limit (not split here)"),
+        "play": (f"Raise your shield into the boss's hits: each Block adds a Corrupted Blood (without blocks 0; at "
+                 f"{blocks:.2f} a second {dps:,.1f} DPS)")}]

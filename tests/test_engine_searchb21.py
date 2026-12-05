@@ -49,3 +49,24 @@ def test_pob_applies_yoke_of_sufferings_joined_ailment_line(engine):
     assert plain > 0
     assert yoke == pytest.approx(plain, rel=1e-6)  # (no ailment on the boss: nothing)
     assert yoke_shocked > plain_shocked * 1.02  # (Shocked: +20% damage taken, among the boss's other increases)
+
+
+WAVESHAPER = ["Rarity: Unique", "Waveshaper", "Tideseer Mantle", "Implicits: 0", "+150 to maximum Energy Shield",
+              "+30 to Spirit", "60% increased Mana Regeneration Rate"]
+WAVE_LINES = ["Increases and Reductions to Mana Regeneration Rate also", "apply to Energy Shield Recharge Rate"]
+
+
+def test_pob_applies_waveshapers_joined_mana_regen_to_recharge_line(engine):
+    """Waveshaper's two-line "Increases and Reductions to Mana Regeneration Rate also / apply to Energy Shield Recharge
+    Rate": PoB joins it (ManaRegenAppliesToEnergyShieldRecharge, CalcDefence 1123), so the Exclusive row needs no
+    reading of ours: with the lines the item's 60% increased Mana Regeneration raises Energy Shield recharge."""
+    row = json.loads(ET.read_text(encoding="utf-8"))["rows"][0]
+    engine.call("loadXml", xml=codes.decode(row["code"]))
+
+    def recharge(lines: list[str]) -> float:
+        engine.call("equip", slot="Body Armour", raw="\n".join(WAVESHAPER + lines))
+        return float(engine.call("stats", fields=["EnergyShieldRecharge"]).get("EnergyShieldRecharge") or 0)
+
+    plain, wave = recharge([]), recharge(WAVE_LINES)
+    print("Energy Shield recharge without the lines", plain, "with", wave)
+    assert plain > 0 and wave > plain * 1.2

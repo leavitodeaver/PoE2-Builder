@@ -65,3 +65,25 @@
   sources: ["builder/search/conditions.py (RAGE_FILL_ON_HIT and its note)", "tests/test_mechc75.py", "tests/test_mechc79_rage_topup.py"]
   test_in_game: "Not needed for the link (the reader's own tests stand)."
   status: proposed
+
+- id: model-searchb21-bloodbarrier-corrupted-blood
+  title: 'Bloodbarrier, "Inflict Corrupted Blood for N seconds on Block, dealing M% of your maximum Life as Physical damage per second" at your Blocks a second (models.bloodbarrier_model; an UNDERCOUNT before)'
+  kind: model
+  model: bloodbarrier_model
+  match: '^Inflict Corrupted Blood for (\(\d+-\d+\)|\d+(?:\.\d+)?) seconds on Block, dealing (\(\d+-\d+\)|\d+(?:\.\d+)?)% of(?: your maximum Life as Physical damage per second)?$'
+  replace: []
+  confidence: theory
+  notes: >-
+    kind model (not pob_gap) so translate() keeps uniques-bloodbarrier-corrupted-blood's join. PoB grants the skill
+    (ExtraSkill BloodbarrierPlayer) but the search never puts it in Full DPS and an import's tick is taken off
+    (Assumptions.untick_imported, MECHB50: "a block-rate model to come"). models.bloodbarrier_model: Blocks a second
+    (boss_hits.block_share / bosses.benefit_skill_time, as Lycosidae's), one Corrupted Blood a Block for N s, up to 10
+    (KeywordPopups CorruptedBlood) + Anaemia (anaemia_cap), refresh-all stacking (cry_stacks, RESEARCH26 R26-15,
+    MEDIUM-LOW; own timers a row), each M% of maximum Life a second less the boss's Physical reduction. Not read: the
+    build's damage modifiers on it (UNVERIFIED, lower), adds' hits blocked, the 10-debuff limit shared with Twisted Pact.
+    Carrier: Mods UniqueApplyCorruptedBloodOnBlock1 alone (checked: every extracted table's stat-id columns for the four
+    unique_blood_barrier_* stats, game 26650308: Mods row 4416 and its ModType row only).
+  sources: ["builder/search/models.py (BLOODBARRIER, bloodbarrier_model)", "builder/search/assumptions.py (untick_imported)",
+            "data/game-26650308/tables Mods row 4416, KeywordPopups CorruptedBlood"]
+  test_in_game: "Block a boss's hits with Bloodbarrier and count the Corrupted Blood debuffs on it."
+  status: proposed

@@ -180,3 +180,26 @@ def test_rage_fill_line_is_linked_to_the_rage_climb_reader():
         entry = model_entry(line)
         assert entry is not None and entry.id == "model-searchb21-rage-fill-on-hit-link" and entry.raw["model"] == "conditions"
         assert conditions.RAGE_FILL_ON_HIT.match(line)
+
+
+def test_bloodbarrier_corrupted_blood_at_the_block_rate():
+    """models.bloodbarrier_model: 0.5 Blocks/s, 5 s each -> refresh-all climbs to the cap of 10 (a long fight); 50% of
+    5,000 Life = 2,500 a stack: ~25,000 DPS at the cap; own timers min(10, 2.5) = 2.5 stacks. No Block: 0, said."""
+    lines = ["Inflict Corrupted Blood for 5 seconds on Block, dealing 50% of",
+             "your maximum Life as Physical damage per second"]
+    mods, notes = models.bloodbarrier_model(lines, 0.5, 5_000.0, 0.0, 600.0)
+    assert len(mods) == 1 and mods[0]["name"] == "AddedBloodbarrier"
+    refresh, own = models.cry_stacks(0.5, 600.0, 5.0, 10.0)
+    assert notes[0]["value"] == f"{refresh * 2_500:,.1f} DPS" and refresh > 9.5 and own == pytest.approx(2.5)
+    halved, _ = models.bloodbarrier_model(lines[:1], 0.5, 5_000.0, 50.0, 600.0)
+    assert halved[0]["value"] == pytest.approx(mods[0]["value"] / 2)
+    none = models.bloodbarrier_model(lines, 0.0, 5_000.0, 0.0, 600.0)
+    assert none[0] == [] and "Block none" in none[1][0]["basis"]
+    assert models.bloodbarrier_model(["+20% to Fire Resistance"], 0.5, 5_000.0, 0.0, 600.0) == ([], [])
+
+
+def test_bloodbarrier_line_is_model_read_and_keeps_its_join():
+    line = "Inflict Corrupted Blood for 5 seconds on Block, dealing 50% of"
+    entry = model_entry(line)
+    assert entry is not None and entry.id == "model-searchb21-bloodbarrier-corrupted-blood"
+    assert translate(line)[0].id == "uniques-bloodbarrier-corrupted-blood"  # (the join stays)

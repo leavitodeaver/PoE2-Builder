@@ -9000,6 +9000,19 @@ class Assumptions:
                 models.number(ax_bosses.defence_vars(ax_boss.name)["enemyArmour"]),
                 models.number(ax_config.get("enemyPhysicalReduction")))
             hand_mods, hand_notes = hand_mods + ax_mods, hand_notes + ax_notes
+        if any(models.BLOODBARRIER.match(t.strip()) for t in texts):  # (SEARCHB21: Bloodbarrier's Corrupted Blood on Block)
+            from builder.search import boss_hits as bb_hits, bosses as bb_bosses
+
+            bb_every = bb_bosses.benefit_skill_time(stats)
+            bb_blocks = bb_hits.block_share(stats) / bb_every if bb_every > 0 else 0.0
+            bb_full = number(stats.get("FullDPS"))
+            bb_fight = conditions_mod.boss_pool(bb_bosses.of(stats).name) / bb_full if bb_full > 0 else None
+            bb_extra, bb_how = models.anaemia_cap(texts, stats)
+            bb_mods, bb_notes = models.bloodbarrier_model(
+                texts, bb_blocks, number(stats.get("Life")),
+                number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), bb_fight,
+                models.CRY_MAX + bb_extra, bb_how)
+            hand_mods, hand_notes = hand_mods + bb_mods, hand_notes + bb_notes
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)
