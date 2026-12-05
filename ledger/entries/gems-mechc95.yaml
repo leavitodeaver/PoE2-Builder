@@ -1,0 +1,36 @@
+# MECHC95 (5 Dec 2026): MECH-C's gem-stat coverage templates (claims in scratch/manager/coverage_claims.md).
+
+- id: model-mechc95-sanguine-revelry
+  title: "Sanguine Revelry: kill-made Hateful Remnants on Bleeding adds, and Life per Rage a pickup (assumptions.sanguine_kill_remnants, MECHC88's pickup Life)"
+  kind: model
+  model: recovery
+  stats: ["sanguine_revelry_%_change_to_create_remnant_on_killing_bleeding_enemy",
+          "sanguine_revelry_remnant_restore_%_permyriad_of_max_life_per_5_current_rage"]
+  skill: [Sanguine Revelry]
+  confidence: MEDIUM-LOW
+  notes: >-
+    Kill-made Remnants (MECHC95; assumptions.SANGUINE_KILL_STAT's note): the stat's chance (100) x the enemies killed a
+    second (build.kills[0]: the boss preset's adds; 0 on a lone boss) x the main skill's Bleed chance per hit (one hit a
+    kill, the lower reading), added in Assumptions.remnant_supply to its hit-made ones, so the Rage model
+    (sanguine_pickups) and every "when you collect a Remnant" reader take them. Life a pickup (MECHC88): the permyriad of
+    maximum Life per 5 current Rage at the Rage held, x the Hateful Remnants collected a second (Assumptions' Sanguine
+    Life block, into the recovery income). PoB maps neither stat (checked: SkillStatMap / Modules; PoB's statMap for
+    SanguineRevelryPlayer holds only the Rage stat's CanGainRage flag). poe2db not checked.
+  sources: ["builder/search/assumptions.py (SANGUINE_KILL_STAT, sanguine_kill_remnants, remnant_supply, sanguine_pickups, SANGUINE_LIFE_STAT)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SanguineRevelryPlayer)"]
+  status: proposed
+
+- id: model-mechc95-spite-elemental-leech
+  title: "Shattering Spite: its Leech also recovers on its elemental damage (life_leech_also_recovers_based_on_elemental_damage_types; models.spite_leech_mods)"
+  kind: model
+  model: recovery
+  stats: ["life_leech_also_recovers_based_on_elemental_damage_types"]
+  skill: [Shattering Spite]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.spite_leech_mods (MECHC94) gives PoB DamageLifeLeech BASE on the skill, which Leeches on ALL of its hit
+    damage: its Physical and the Fire / Lightning it converts, which is what this flag makes the game do (0.5.0's Spite;
+    the model's note). So the flag is read through that model (an Attack with added Chaos would over-leech: rare, said in
+    the model's note). PoB maps the flag nowhere (checked: SkillStatMap / Modules). poe2db not checked.
+  sources: ["builder/search/models.py (SPITE_LEECH_STAT, spite_leech_mods)"]
+  status: proposed

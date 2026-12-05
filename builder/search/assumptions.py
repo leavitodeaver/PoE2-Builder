@@ -455,6 +455,32 @@ def on_kill_twice(build: Build, main: models.Skill | None) -> tuple[float, str]:
     return models.on_kill_twice(texts, tear, bleed)
 
 
+# (MECHC95; the coverage audit's open gem-stat row 12.0, sanguine_revelry_%_change_to_create_remnant_on_killing_bleeding_
+# enemy 100 (the game's own spelling "change"; SanguineRevelryPlayer's constant stat); an UNDERCOUNT of its Rage and Life
+# where the boss preset has adds) "Bleeding enemies you kill have a chance to spawn a Hateful Remnant" (its description):
+# the chance x the enemies the build kills a second (build.kills[0], models.kill_rate: the boss preset's adds; 0 on a lone
+# boss, own minions aren't enemies) x the share of them Bleeding when they die: the main skill's Bleed chance per hit
+# (BleedChancePerHit; one hit a kill, the lower reading: an add taking several hits is likelier Bleeding; MEDIUM-LOW).
+# Collected like its hit-made ones (TARGET_REMNANTS' walk: they spawn where the add dies, near the boss). PoB reads none.
+SANGUINE_KILL_STAT = "sanguine_revelry_%_change_to_create_remnant_on_killing_bleeding_enemy"
+
+
+def sanguine_kill_remnants(rate: float, condition: str, build, hit_fields: dict) -> tuple[float, str]:
+    """(SANGUINE_KILL_STAT's note) Sanguine Revelry's Remnants a second with its kill-made ones added, and how."""
+    kills = getattr(build, "kills", None)
+    enemies = models.number(kills[0]) if kills else 0.0
+    if enemies <= 0:
+        return rate, condition + "; its kill-made ones: no enemy dies before the boss (0)"
+    level = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=["Sanguine Revelry"])["skills"]
+                  if s.get("name") == "Sanguine Revelry" and not s.get("disabled")), {})
+    chance = min(max(models.number(level.get(SANGUINE_KILL_STAT)), 0.0), 100.0) / 100
+    bleeding = min(max(models.number(hit_fields.get("BleedChancePerHit")), 0.0), 100.0) / 100
+    added = chance * enemies * bleeding
+    return rate + added, condition + (
+        f"; kill-made: {chance:.0%} a Bleeding enemy killed x {enemies:.3f} kills/s x {bleeding:.0%} Bleeding (the main "
+        f"skill's Bleed chance per hit, one hit a kill) = {added:.3f}/s")
+
+
 def siphon_freezes(stats: dict, chances: dict[str, float] | None = None) -> tuple[float, str, dict[str, float]]:
     """Siphon Elements' Remnants per second (total, how, {element: rate}): Cold, the boss's Freezes (models.buildup_rate)
     x the chance per Freeze (5% per Power, 20 Power: 100%); Fire and Lightning (MECHC58, SIPHON_NON_AILED's note), the
@@ -10900,9 +10926,11 @@ class Assumptions:
                 rate, condition = solved
                 solved_here = True
             elif name in HIT_REMNANTS:
+                hit_fields = self.build.call("stats", fields=list(HIT_REMNANT_FIELDS))
                 rate, condition = hit_remnant_rate(name, with_main_share(  # (MECHC45)
-                    self.build, self.build.call("stats", fields=list(HIT_REMNANT_FIELDS)),
-                    SimpleNamespace(name=self.main_skill()) if self.main_skill() else None))
+                    self.build, hit_fields, SimpleNamespace(name=self.main_skill()) if self.main_skill() else None))
+                if name == SANGUINE_REVELRY:  # (MECHC95: SANGUINE_KILL_STAT's note) and its kill-made Remnants
+                    rate, condition = sanguine_kill_remnants(rate, condition, self.build, hit_fields)
             elif name == "Snap":  # (MECH46: it needs an ailment on the boss to Consume)
                 found, how = snap_found(snap_stats(self.build), rate)  # (MECHB105: SNAP_OWN_CUT, its own interval)
                 rate *= found
@@ -13443,7 +13471,7 @@ class Assumptions:
                 "; ".join(used) + (f" x{times:.3g} ({times_how})" if times != 1.0 else "")
                 + "; Remnant Potency on its Rage not counted (R87-1 UNVERIFIED); whether minion / totem hits make "
                   "Remnants is R87-1 UNVERIFIED (the main skill's hits read as hit_remnant_rate has them); kill-made "
-                  "ones on Bleeding adds not read (0 on a lone boss)")
+                  "ones on Bleeding adds at the preset's kills (sanguine_kill_remnants; 0 on a lone boss)")
 
     def target_collection(self, skills: list[dict]) -> dict | None:
         """(MECHC67: TARGET_REMNANTS' note) How the build collects the Remnants its hits make at the boss: {"share"

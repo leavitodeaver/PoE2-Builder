@@ -3934,8 +3934,8 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 # double pickups, MEDIUM); 0 under Selfless Remnants (they go to allies). Each gain no more than Maximum Rage, each pauses
 # the loss (the sparse-gain box, as the roar). (checked: R87-1 HIGH by meaning: KeywordPopups Remnant / Rage, the 358
 # Stats ids holding "rage", Mods / passives / skill stat sets: no other pickup grants Rage; poe2db's Sanguine Revelry.)
-# Not read: its kill-made Remnants (sanguine_revelry_%_chance_to_create_remnant_on_killing_bleeding_enemy 100) on a
-# preset's Bleeding adds (a GAP, 0 on the lone-boss presets: which adds Bleed isn't read); whether minion / totem hits
+# Its kill-made Remnants (sanguine_revelry_%_change_to_create_remnant_on_killing_bleeding_enemy 100) on a preset's
+# Bleeding adds: read since MECHC95 (assumptions.sanguine_kill_remnants; 0 on the lone-boss presets). Not read: whether minion / totem hits
 # make Remnants (R87-1 UNVERIFIED: hit_remnant_rate reads the main skill's hits whoever uses it, as before; a minion
 # side skill's hits aren't read); Remnant Potency / "Remnant effect" scaling the Rage (R87-1 UNVERIFIED, not
 # counted: the lower reading). During a main skill that "Cannot gain Rage while using this Skill", only the pickups

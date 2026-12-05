@@ -30,3 +30,23 @@ def test_charm_slow_potency_scales_by_the_recent_share():
     assert out == ["10% reduced Slowing Potency of Debuffs on You", "other"]
     assert recovery.SLOW_POTENCY.match(out[0])
     assert recovery.charm_slow_potency([line], 0.0) == []
+
+
+class _SanguineBuild:
+    def __init__(self, kills):
+        self.kills = kills
+
+    def call(self, name, **kwargs):
+        assert name == "activeSkills"
+        return {"skills": [{"name": "Sanguine Revelry", "levelStats": {
+            "sanguine_revelry_%_change_to_create_remnant_on_killing_bleeding_enemy": 100}}]}
+
+
+def test_sanguine_kill_remnants_from_bleeding_adds():
+    from builder.search import assumptions
+
+    rate, how = assumptions.sanguine_kill_remnants(0.2, "hits", _SanguineBuild((0.5, 0.5, "adds")),
+                                                   {"BleedChancePerHit": 40})
+    assert abs(rate - (0.2 + 1.0 * 0.5 * 0.4)) < 1e-9 and "kill-made" in how
+    rate, how = assumptions.sanguine_kill_remnants(0.2, "hits", _SanguineBuild((0.0, 0.0, "")), {"BleedChancePerHit": 40})
+    assert rate == 0.2 and "no enemy dies" in how
