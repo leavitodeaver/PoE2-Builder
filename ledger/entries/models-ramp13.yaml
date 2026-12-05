@@ -183,3 +183,28 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (TornadoPlayer)", "builder/search/models.py (GALVANIC_FIELD)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-ramp13-dauntless
+  title: "Dauntless: the main skill usable only after 1.5 s stationary (reset by every move), its bonus averaged over the still moments (models.dauntless_model)"
+  kind: model
+  model: dauntless_model
+  stats: ["skill_cannot_be_used_unless_stationary_for_X_ms"]
+  skill: [Dauntless]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (gem_stat_descriptions.csd 26650308): "Supported Skills cannot be used unless you have been stationary for
+    {0} second(s) / This timer resets when you move" (SupportDauntlessPlayer 1500, its only carrier: checked, the stat's
+    index over every table's stat columns), beside 3% more Damage with Hits per 250 ms stationary, cap 45 (PoB maps the
+    bonus to Multiplier:StationarySeconds under Condition:Stationary, its config box; it never reads the wait: checked
+    SkillStatMap, Modules, ModCache). Before: the wait was never applied (an OVERCOUNT of uses) and the bonus read PoB's
+    box (1 s = 12% when the build stands still, else 0). models.dauntless_model (RAMP13) on the MAIN skill: the fight's
+    moves a second (Assumptions' fight_moves: the boss's forced moves + its dodged uses, the build's own rolls; taken as
+    random arrivals, LOW-MEDIUM) each with the build's roll time restart the wait: usable e^(-m (roll + wait)) of the
+    fight (DPS MORE); at a usable moment you've stood wait + X (X exponential), so the bonus averages min(cap, 3 x floor
+    of the 0.25 s steps) (Damage MORE with Hits, KeywordFlag Hit as PoB's "with Hits"), PoB's own bonus divided out. A
+    side skill supported by Dauntless: not modelled (said). Rows: never moving (all uses, the cap) and PoB's reading.
+    The bridge's modelSupportStats now carries the three Dauntless stats.
+  sources: ["builder/search/models.py (dauntless_model, dauntless_bonus)", "builder/search/assumptions.py (fight_moves; the Dauntless call)",
+            "engine/bridge.lua (modelSupportStats)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (SupportDauntlessPlayer)"]
+  test_in_game: "With Dauntless, dodge every 2 s against a dummy: the skill should refuse to fire for 1.5 s after each roll."
+  status: proposed

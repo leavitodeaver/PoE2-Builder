@@ -2877,6 +2877,60 @@ def roar_break(skill: Skill, enemy_armour: float, duration: float = FULL_BREAK_D
         "each roar assumed to land)")
 
 
+# Dauntless (RAMP13, coverage: an OVERCOUNT of uses and a wrong bonus before). The game (gem_stat_descriptions.csd 26650308;
+# PoB sup_str.lua SupportDauntlessPlayer): "Supported Skills cannot be used unless you have been stationary for {0}
+# second(s). This timer resets when you move" (skill_cannot_be_used_unless_stationary_for_X_ms 1500) and more Damage
+# with Hits per 250 ms stationary (support_unmoving_damage_+%_final_per_250_ms_stationary 3, cap
+# support_unmoving_damage_multiplier_cap 45). PoB reads the bonus from its "Time spent stationary" box
+# (Multiplier:StationarySeconds under Condition:Stationary, the resolver's conditionStationary: 1 s when the build
+# stands still, else off) and never the wait. Here, with the fight's moves (Assumptions' fight_moves: the boss's forced
+# moves + its dodged uses, or the build's own rolls; taken as random arrivals, m a second) each move and its roll
+# (`roll` s) restart the wait: the main skill can be used e^(-m (roll + wait)) of the fight; the time since the last
+# move at a usable moment is wait + X (X exponential, memoryless), so the bonus averages min(cap, per x floor((wait + X) /
+# 0.25)). PoB's own bonus (12% at its 1 s, 0 without the box) is divided out. On the MAIN skill only (a side skill
+# supported by it: not modelled, said). Rows: never moving (the cap, all uses), and PoB's reading.
+DAUNTLESS_WAIT_STAT = "skill_cannot_be_used_unless_stationary_for_X_ms"
+DAUNTLESS_PER_STAT, DAUNTLESS_CAP_STAT = ("support_unmoving_damage_+%_final_per_250_ms_stationary",
+                                          "support_unmoving_damage_multiplier_cap")
+DAUNTLESS_ENTRY = "model-ramp13-dauntless"
+
+
+def dauntless_bonus(moves: float, wait: float, per: float, cap: float) -> float:
+    """The mean more-Damage percent over the usable moments (above): min(cap, per x floor((wait + X) / 0.25))."""
+    base = per * math.floor(wait / 0.25 + 1e-9)
+    steps = int(max(0.0, (cap - base) / per)) if per > 0 else 0
+    if moves <= 0:
+        return min(cap, base + per * steps)
+    return min(cap, base + per * sum(math.exp(-moves * j / 4) for j in range(1, steps + 1)))
+
+
+def dauntless_model(main: Skill | None, moves: float, roll: float, stationary_on: bool,
+                    moves_how: str = "") -> tuple[list[dict], list[dict]]:
+    """Dauntless on the main skill: its usable share of the fight and its stationary bonus, against PoB's (above)."""
+    stats = (main.support_stats if main is not None else {}) or {}
+    wait = number(stats.get(DAUNTLESS_WAIT_STAT)) / 1000
+    if wait <= 0:
+        return [], []
+    per, cap = number(stats.get(DAUNTLESS_PER_STAT)) or 3.0, number(stats.get(DAUNTLESS_CAP_STAT)) or 45.0
+    usable = math.exp(-max(moves, 0.0) * (wait + max(roll, 0.0)))
+    bonus = dauntless_bonus(moves, wait, per, cap)
+    pob = min(cap, per * 4) if stationary_on else 0.0  # (PoB's box: 1 s stationary = 4 steps)
+    hit = (1 + bonus / 100) / (1 + pob / 100)
+    mods = [raw_mod("DPS", "MORE", 100 * (usable - 1), main.name)] if usable < 1 else []
+    if abs(hit - 1) > 1e-6:
+        mods.append(raw_mod("Damage", "MORE", 100 * (hit - 1), main.name, keywords=["Hit"]))
+    return mods, [{
+        "label": f"Dauntless on {main.name}: usable while stationary {wait:g} s*", "value": f"x{usable:.3f} uses, "
+                 f"+{bonus:.0f}% more Hit damage", "entry": DAUNTLESS_ENTRY, "confidence": "MEDIUM-LOW",
+        "basis": (f"the skill can't be used until you've stood still {wait:g} s, and every move resets it: {moves:.3g} "
+                  f"moves a second ({moves_how or 'the fight'}) each with a {roll:.2g} s roll, taken as random arrivals: "
+                  f"usable e^(-{moves:.3g} x {wait + roll:.2g}) = {usable:.0%} of the fight; when usable you've stood "
+                  f"{wait:g} s or more, so its {per:g}% more a 0.25 s (cap {cap:g}%) averages {bonus:.1f}% (PoB counted "
+                  f"{pob:g}%). Rows: never moving x1 uses, +{cap:g}%; PoB's reading x1, +{pob:g}%"),
+        "play": (f"Stand still: {main.name} only fires after {wait:g} s without moving and hits harder the longer you "
+                 "stay; each dodge restarts it. Without moving at all it would be at its cap")}]
+
+
 # Corpses ---------------------------------------------------------------------------------------
 # A skill the game types TargetsDestructibleCorpses, TargetsDestructibleRareCorpses or CanTargetUnusableCorpse (game files,
 # build 26476662: Detonate Dead, Volatile Dead, Bitter Dead, Decompose, Profane Ritual, Feast of Flesh, Devour, Kelari's

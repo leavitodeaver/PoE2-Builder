@@ -61,3 +61,14 @@ def test_hexblast_level_stats_carry_its_quality_bonus(engine):
     stats = rows[0]["levelStats"]
     assert stats.get(models.HEXBLAST_REMAINING_STAT) == pytest.approx(10)
     assert stats.get(models.HEXBLAST_MAX_STAT) == pytest.approx(10)
+
+
+def test_dauntless_reaches_the_skills_support_stats(engine):
+    from builder.search import models
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Spark 20/0 1\nDauntless 1/0 1", main=True)
+    spark = next(models.Skill.of(s) for s in engine.call("activeSkills")["skills"] if s["name"] == "Spark")
+    assert spark.support_stats.get(models.DAUNTLESS_WAIT_STAT) == pytest.approx(1500)
+    assert spark.support_stats.get(models.DAUNTLESS_CAP_STAT) == pytest.approx(45)

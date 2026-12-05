@@ -127,3 +127,28 @@ def test_ramp13_batch4_covered(stat, skill, status):
 def test_ramp13_retarget_and_pull_marked(stat, skill):
     got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
     assert got is not None and got[0] == "ledger" and "ramp13" in got[1], got
+
+
+DAUNT = {models.DAUNTLESS_WAIT_STAT: 1500, models.DAUNTLESS_PER_STAT: 3, models.DAUNTLESS_CAP_STAT: 45}
+
+
+def test_dauntless_holds_the_main_skill_to_its_still_moments():
+    """(RAMP13) Dauntless: usable e^(-m (roll + 1.5 s)) of the fight; the bonus from 18% at 1.5 s up to the 45% cap,
+    PoB's own (12% with the stationary box) divided out."""
+    import math
+
+    main = models.Skill("Boneshatter", 1, attack=True, support_stats=DAUNT)
+    mods, notes = models.dauntless_model(main, 0.2, 0.5, True)
+    dps = next(m["value"] for m in mods if m["name"] == "DPS")
+    hit = next(m["value"] for m in mods if m["name"] == "Damage")
+    assert dps == pytest.approx(100 * (math.exp(-0.2 * 2.0) - 1), abs=1e-3)
+    bonus = models.dauntless_bonus(0.2, 1.5, 3, 45)
+    assert 18 < bonus < 45 and hit == pytest.approx(100 * ((1 + bonus / 100) / 1.12 - 1), abs=1e-3)
+    assert models.dauntless_bonus(0.0, 1.5, 3, 45) == 45 and models.dauntless_bonus(100.0, 1.5, 3, 45) == pytest.approx(18)
+    assert models.dauntless_model(models.Skill("Boneshatter", 1), 0.2, 0.5, True) == ([], [])
+    assert next(m for m in mods if m["name"] == "Damage")["keywordFlags"] == ["Hit"]
+
+
+def test_dauntless_covered():
+    got = coverage.stat_covered(coverage.stat_entries(), "skill_cannot_be_used_unless_stationary_for_X_ms", "Dauntless")
+    assert got is not None and got[0] == "model" and "ramp13" in got[1], got

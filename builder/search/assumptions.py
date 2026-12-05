@@ -7700,6 +7700,11 @@ class Assumptions:
             hex_stats = next((x["levelStats"] for x in rows if x.get("group") == main.group), rows[0]["levelStats"] if rows else {})
         hex_mods, hex_notes = models.hexblast_model(found, curses, stats, main, hex_stats)  # (GEM10: L2-2, the curse cycle)
         hand_mods, hand_notes = hand_mods + hex_mods, hand_notes + hex_notes
+        if main is not None and models.number(main.support_stats.get(models.DAUNTLESS_WAIT_STAT)) > 0:  # (RAMP13)
+            d_moves, d_roll, _, d_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
+            d_on = bool(build.call("getConfig")["input"].get("conditionStationary"))
+            d_mods, d_notes = models.dauntless_model(main, d_moves, number(d_roll.get("seconds")), d_on, d_how)
+            hand_mods, hand_notes = hand_mods + d_mods, hand_notes + d_notes
         doom_mods, doom_notes, doom_groups = models.doom_blast_model(found, curses, models.press_choices(build))  # (MECHB12: Impending Doom's expiries)
         item_stats = stats
         if main is not None and main.attack and main.group is not None and any(
