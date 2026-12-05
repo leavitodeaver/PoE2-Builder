@@ -1,0 +1,52 @@
+# MECHB110 (5 Dec 2026): MECH-B coverage. Stat uses from scratch/mechb108/statuse.py over every 26650308 table; texts
+# from the .csd files (scratch/mechb110/csd.py); second sources from the patch-notes archive (grep_notes.py).
+
+- id: model-mechb110-cleric-revive-immunity
+  title: "Skeletal Cleric's quality: Skeletons it revives are immune to damage for N s (models.cleric_immune_rate into the minions' boss deaths; PoB applies none of it)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["skeletal_cleric_revived_skeletons_immune_for_X_ms"]
+  confidence: MEDIUM
+  notes: >-
+    The game (26650308, skill_stat_descriptions.csd): "Revived Skeletons are immune to Damage for {0} second after being
+    Revived". The stat is the Skeletal Cleric gem's quality stat alone (checked: scratch/mechb108/statuse.py over every
+    26650308 table: GrantedEffectQualityStats row 62 only, no Mods, passive or other skill row; PoB act_int.lua
+    SummonSkeletalClericsPlayer qualityStats 150 a quality with no stat map, and no PoB code reads it, so PoB applies
+    none; second source: patch 0.3.0 "Skeletal Cleric: Quality now provides Revived Skeletons are immune to damage for
+    0-3 seconds after being revived"). Read (assumptions.cleric_immunity after minion_boss_kill_rates): the Cleric gem's
+    stat at its level and quality (activeSkills levelStats); the Clerics' revives a second (cleric_revives: one a Cleric
+    per 5 s, other Persistent Skeletons only, R33-15) over the Skeletons' boss deaths a second (at most 1) is the share
+    of deaths followed by T s of immunity, so a Skeleton's deaths a second go from r to r / (1 + r T share) in the
+    headline and every row (MEDIUM: deaths spread evenly over the Skeletons; the Clerics' own cooldown recovery not
+    read). Row "without the Skeletal Clerics' immunity after a revive" (PoB's). Builds it moves: a Skeletal Cleric with
+    quality beside other Persistent Skeletons the boss kills.
+  sources: ["builder/search/models.py (CLERIC_IMMUNE_STAT, cleric_immune_share, cleric_immune_rate, MINION_NO_IMMUNE)",
+            "builder/search/assumptions.py (cleric_immunity, called by minion_boss_kill_rates)"]
+  status: proposed
+
+- id: model-mechb110-tear-on-kill-twice
+  title: "Tear: on-kill effects of the main's killing blows on Bleeding adds occur twice at its chance (models.on_kill_twice into the melee-kill Energy feed and Kalguur's on-kill Remnants; PoB applies none of it)"
+  kind: model
+  model: on_kill_twice
+  stats: ["on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (26650308): TearSupport "Supports [Melee] [Attack|Attacks] you use or [Trigger] yourself. On-Kill effects
+    caused by [KillingBlow|Killing Blows] with Supported Skills on [Bleeding] enemies have a chance to occur twice"
+    (GemEffects); gem_stat_descriptions.csd "{0}% Chance for On-Kill Effects caused by killing blows on [Bleeding] Enemies
+    with Supported Skills to occur twice" (50 at every level); KeywordPopups KillingBlow "Damage over time cannot cause
+    Killing Blows". The stat sits on SupportTearPlayer alone; its twin on_kill_effects_occur_twice on the unique Mods rows
+    UniqueDoubleOnKillEffects1 / HandWrapsUniqueDoubleOnKillEffects1 ("On-Kill Effects happen twice": read by the same
+    model, all kills) (checked: scratch/mechb108/statuse.py over every 26650308 table for occur_twice; PoB sup_str.lua
+    Tear with no stat map, ModCache leaves the unique line unparsed: PoB applies none). Read: on-kill effects a second =
+    the build's add kills (models.kill_rate, the boss preset's adds; 0 on a lone boss) x (1 + e), e = Tear's chance on the
+    main's group x the main's Bleed chance a hit (BleedChancePerHit, at most 1: the add Bleeding from an earlier hit at
+    its killing blow, MEDIUM-LOW; an add killed by one hit isn't Bleeding: e = 0, the lower reading), the main taken to
+    deal the killing blows (the melee-kill Energy reading's own assumption). Readers: Reaper's Invocation's melee-kill
+    Energy (energy_gain's melee kill, melee_kill_feed) and Remnants of Kalguur's on-kill Remnants (kalguur_kill_rate).
+    GAP (routed to MECH-C): the plain on-Kill readers in conditions.py / flasks.py (Rage, Onslaught, charges, flask /
+    charm charges) don't read it yet. "Killed Recently" lines and corpses aren't on-kill effects: not doubled. Builds it
+    moves: a Tear-supported (or Killjoy) build with an on-kill reader against a preset with adds.
+  sources: ["builder/search/models.py (ON_KILL_TWICE_STAT, TEAR_STAT, on_kill_twice, on_kill_effects; energy_gain / melee_kill_feed)",
+            "builder/search/assumptions.py (on_kill_twice, kalguur_kill_rate's twice)"]
+  status: proposed

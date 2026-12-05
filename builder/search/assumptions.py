@@ -427,15 +427,32 @@ def kalguur_rate(stuns: float) -> float:
 KALGUUR_KILL_STAT = "ward_remnants_chance_to_spawn_orb_on_killing_enemy_%"
 
 
-def kalguur_kill_rate(rate: float, condition: str, level_stats: dict, kills) -> tuple[float, str]:
+def kalguur_kill_rate(rate: float, condition: str, level_stats: dict, kills, twice=None) -> tuple[float, str]:
     """Remnants of Kalguur's Stun rate plus its on-kill Remnants (MECHB16): the gem's chance per enemy killed at the
-    enemies the build kills a second (`kills`: models.kill_rate's (enemies/s, all/s, how); the boss preset's adds)."""
+    enemies the build kills a second (`kills`: models.kill_rate's (enemies/s, all/s, how); the boss preset's adds);
+    `twice` (MECHB110) models.on_kill_twice's (extra share, how): an on-kill effect occurring twice."""
     chance = models.number(level_stats.get(KALGUUR_KILL_STAT)) / 100
     enemies = models.number(kills[0]) if kills else 0.0
     how = kills[2] if kills and len(kills) > 2 and kills[2] else "no enemy dies before the boss"
     if chance <= 0:
         return rate, condition
-    return rate + chance * enemies, condition + f"; {chance:.0%} a kill at {enemies:.3f} kills/s ({how})"
+    enemies, more = models.on_kill_effects({models.ON_KILL_TWICE_STAT: twice} if twice else {}, enemies)
+    return rate + chance * enemies, condition + f"; {chance:.0%} a kill at {enemies:.3f} kills/s ({how}{more})"
+
+
+def on_kill_twice(build: Build, main: models.Skill | None) -> tuple[float, str]:
+    """(MECHB110, models.ON_KILL_TWICE_STAT's note) (the extra share of kills whose on-kill effects occur twice, how)
+    from the build's lines and Tear on the main skill's group with the main's Bleed chance."""
+    texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+    tear = 0.0
+    if main is not None:
+        raw = (build.call("activeSkills", supportStats=[models.TEAR_STAT]) or {}).get("skills") or []
+        tear = max((models.number((r.get("supportStats") or {}).get(models.TEAR_STAT)) for r in raw
+                    if r.get("name") == main.name and r.get("group") == main.group), default=0.0)
+    if tear <= 0 and not any(models.ON_KILL_TWICE.match((t or "").strip()) for t in texts):
+        return 0.0, ""
+    bleed = models.number(build.call("stats", fields=["BleedChancePerHit"]).get("BleedChancePerHit"))
+    return models.on_kill_twice(texts, tear, bleed)
 
 
 def siphon_freezes(stats: dict, chances: dict[str, float] | None = None) -> tuple[float, str, dict[str, float]]:
@@ -2482,6 +2499,34 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             rate, how = models.last_gasp_rate(rate, how, *gasp[copy])
             at = {c: models.last_gasp_rate(v, "", *gasp[copy])[0] for c, v in at.items()}
         out[copy] = (rate, how, at)
+    return cleric_immunity(build, found, out)
+
+
+def cleric_immunity(build: Build, found: list[models.Skill], out: dict) -> dict:
+    """(MECHB110, models.CLERIC_IMMUNE_STAT's note) minion_boss_kill_rates' `out` with the Skeletal Clerics' immunity
+    after a revive on the other Persistent Skeletons (headline and every row; row MINION_NO_IMMUNE PoB's); `out`
+    unchanged without a Cleric whose quality gives the immunity."""
+    clerics = [s.name for s in found if models.CLERIC in s.name and s.group is not None]
+    if not clerics or not out:
+        return out
+    level = [r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=clerics)["skills"]
+             if r.get("name") in clerics and not r.get("disabled")]
+    seconds = max((models.number(x.get(models.CLERIC_IMMUNE_STAT)) for x in level), default=0.0) / 1000
+    by_name = {s.name: s for s in found}
+    skel = [c for c in out if c[0] in by_name and models.is_skeleton(by_name[c[0]]) and models.CLERIC not in c[0]]
+    if seconds <= 0 or not skel:
+        return out
+    count = {c: max(sum(models.number(s.summon.get("limit")) for s in found if s.summon and s.name == c[0]
+                        and (c[1] is None or s.group == c[1])), 1.0) for c in skel}
+    deaths = sum(out[c][0] * count[c] for c in skel)
+    share = models.cleric_immune_share(models.cleric_revives(found), deaths)
+    if share <= 0:
+        return out
+    for c in skel:
+        rate, how, at = out[c]
+        new_at = {k: models.cleric_immune_rate(v, "", seconds, share)[0] for k, v in at.items()}
+        new_at[models.MINION_NO_IMMUNE] = rate
+        out[c] = (*models.cleric_immune_rate(rate, how, seconds, share), new_at)
     return out
 
 
@@ -5428,6 +5473,8 @@ class Assumptions:
         from builder.search import bosses  # (MECH-D: the request's boss, its add kills / Culls per second, for the models)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         stats = {**stats, **bosses.kill_stats(boss)}
+        build.on_kill_twice = on_kill_twice(build, main)  # (MECHB110: Tear / Killjoy, models.ON_KILL_TWICE_STAT)
+        stats[models.ON_KILL_TWICE_STAT] = build.on_kill_twice
         build.minion_lives = minion_lives(build, found, rows)  # (MECHB12, A25-2: Minion Pact's Kills read the minions'
         # Life; MECHB68: from the cached rows)
         build.minion_regens = minion_regens(build, found, rows, build.minion_lives)  # (MECHB82: regeneration between
@@ -10244,7 +10291,8 @@ class Assumptions:
                 # level 20; no cooldown stat on it) at the enemies the build kills: the request's boss preset's adds
                 # (build.kills[0], models.kill_rate; 0 on the default lone boss). Own minions aren't enemies.
                 rate, condition = kalguur_kill_rate(rate, condition, skill.get("levelStats") or {},
-                                                    getattr(self.build, "kills", None))
+                                                    getattr(self.build, "kills", None),
+                                                    getattr(self.build, "on_kill_twice", None))  # (MECHB110)
             elif name == ORB_OF_STORMS:
                 rate, condition = self.orb_remnants(skill)
             elif name == SIPHON:

@@ -4570,6 +4570,8 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
             return 0.0, f"{main} is not a Melee Attack: it kills nothing for this (\"kill an enemy with a Melee Attack\")"
         if kills <= 0:
             return 0.0, f"{how}: no Energy"
+        kills, twice = on_kill_effects(stats, kills)  # (MECHB110: Tear / Killjoy, ON_KILL_TWICE_STAT's note)
+        how += twice
         return kills * per * ADD_POWER, (f"{how}, each killed by {main} (the build plays to kill them) for {per:g} Energy per "
                                          f"Power, an add's Power {ADD_POWER:g} assumed (LOW)")
     if kind == "charm":
@@ -5473,6 +5475,8 @@ def melee_kill_feed(stats: dict, feeders, at_will: bool) -> tuple[float, str]:
     kills, _, how = kill_rate(stats)
     if kills <= 0:
         return 0.0, f"{how}: no Energy"
+    kills, twice = on_kill_effects(stats, kills)  # (MECHB110: Tear / Killjoy, ON_KILL_TWICE_STAT's note)
+    how += twice
     per = META_GEMS["Reaper's Invocation"]["per"]
     return kills * per * ADD_POWER, (f"{how}, each killed with {', '.join(dict.fromkeys(users))} (the build plays to kill "
                                      f"them; that time isn't charged, MEDIUM-LOW) for {per:g} Energy per Power, an add's "
@@ -32597,6 +32601,56 @@ def kills_note(kills: tuple[float, float, str]) -> list[dict]:
     return [note]
 
 
+
+# On-Kill effects that occur twice (MECHB110; coverage template on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies,
+# and Killjoy's "On-Kill Effects happen twice"; an UNDERCOUNT where the boss preset has adds to kill). The game
+# (26650308): the Tear support (SupportTearPlayer, on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies 50, every
+# level): "Supports [Melee] [Attack|Attacks] you use or [Trigger] yourself. On-Kill effects caused by [KillingBlow|Killing
+# Blows] with Supported Skills on [Bleeding] enemies have a chance to occur twice" (GemEffects), "{0}% Chance for On-Kill
+# Effects caused by killing blows on [Bleeding] Enemies with Supported Skills to occur twice" (gem_stat_descriptions.csd);
+# KeywordPopups KillingBlow: "any [Hit|Hit Damage] which successfully reduces a target to zero Life ... Damage over time
+# cannot cause Killing Blows". Its twin on_kill_effects_occur_twice sits on two unique Mods rows (UniqueDoubleOnKillEffects1,
+# HandWrapsUniqueDoubleOnKillEffects1: "On-Kill Effects happen twice", Killjoy) (checked: scratch/mechb108/statuse.py over
+# every 26650308 table for occur_twice: those three rows and a ModType row only; PoB: Tear's stat has no stat map
+# (sup_str.lua), ModCache leaves "On-Kill Effects happen twice" unparsed; COV-A's uniques-batch2 entry still reads it as
+# "twice 0" against a lone boss, stale since the presets' adds). Read: the share of kills whose on-kill effects occur
+# twice, e = 1 with the unique's line, else Tear's chance on the main skill's group x the share of adds Bleeding at the
+# killing blow, read as the main's Bleed chance a hit (BleedChancePerHit, at most 1: an add hit before its killing blow;
+# MEDIUM-LOW, row: an add killed by one hit isn't Bleeding yet, 0). The main is taken to deal the killing blows (as the
+# melee-kill Energy reading). Readers that count it (on_kill_effects): the melee-kill Energy feed (Reaper's Invocation:
+# "gain Energy when you kill"), Remnants of Kalguur's on-kill Remnants. Not counted (a GAP routed to MECH-C): the plain
+# on-Kill readers in conditions.py / flasks.py (Rage, Onslaught, charges, flask and charm charges). "Killed Recently"
+# lines and corpses aren't on-kill effects (a count, a body): not doubled.
+ON_KILL_TWICE_STAT = "_on_kill_twice"  # stats key: (extra share e of kills whose on-kill effects occur twice, how)
+TEAR_STAT = "on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies"
+ON_KILL_TWICE = re.compile(r"^On-Kill Effects happen twice$", re.I)
+MODEL_FIELDS.extend(f for f in ("BleedChancePerHit",) if f not in MODEL_FIELDS)  # (on_kill_twice)
+
+
+def on_kill_twice(texts: list[str], tear: float, bleed: float) -> tuple[float, str]:
+    """(the extra share of kills whose on-kill effects occur twice, how): `tear` Tear's % chance on the main's group,
+    `bleed` the main's % chance to Bleed a hit."""
+    if any(ON_KILL_TWICE.match((t or "").strip()) for t in texts):
+        return 1.0, "On-Kill Effects happen twice (the build's line): every kill's on-kill effects twice"
+    tear, bleed = min(max(number(tear), 0.0), 100.0) / 100, min(max(number(bleed), 0.0), 100.0) / 100
+    if tear <= 0:
+        return 0.0, ""
+    if bleed <= 0:
+        return 0.0, (f"Tear's {tear:.0%} chance for on-kill effects to occur twice needs a Bleeding enemy: the main skill "
+                     "doesn't Bleed, so none")
+    return tear * bleed, (f"Tear: {tear:.0%} chance for on-kill effects to occur twice on Bleeding enemies, the adds "
+                          f"Bleeding at the killing blow at the main's {bleed:.0%} Bleed chance a hit (MEDIUM-LOW; an add "
+                          f"killed by one hit isn't Bleeding yet: 0, the lower row): +{tear * bleed:.0%} on-kill effects")
+
+
+def on_kill_effects(stats: dict, kills: float) -> tuple[float, str]:
+    """(on-kill effects a second from `kills` a second, how): x (1 + e) with the stats' ON_KILL_TWICE_STAT."""
+    extra, how = (stats or {}).get(ON_KILL_TWICE_STAT) or (0.0, "")
+    extra = min(max(number(extra), 0.0), 1.0)
+    if extra <= 0 or kills <= 0:
+        return kills, ""
+    return kills * (1.0 + extra), f"; on-kill effects x{1.0 + extra:.3g} ({how})"
+
 # Heartbound Loop (MECHB9; FIX_QUEUE, COVE10's row): "300 Physical Damage taken on Minion Death" (1000 on the Loreweave
 # version; ModCache also holds 250 / 350 / 501 rolls). PoB parses it (HeartboundLoopSelfDamage) but applies it only per
 # cast of Summon Skeletons, as damage per summoned minion (CalcOffence selfHitHandlers), never at the rate minions die.
@@ -41377,11 +41431,13 @@ MINION_CATCH_ROWS = (0.0, 0.5, 1.0)  # (never: PoB's; half of uses; every use; t
 MINION_NO_HEAL = "noheal"  # the row key: none of the build's heals (MECHB90: the minions' own regeneration only)
 MINION_NO_ROUTED = "norouted"  # the row key (MECHB104): none of the damage the build moves from you to a Companion
 MINION_NO_SHIELD = "noshield"  # the row key (MECHB109): without Bone Offering's shield (PoB's)
+MINION_NO_IMMUNE = "noimmune"  # the row key (MECHB110): without the Clerics' revive immunity (PoB's)
 MINION_CATCH_RANGE = "range"  # the row key: a ranged minion at its attack range round the boss (R80-9's other reading)
 MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0: "every use",
                       MINION_NO_HEAL: "without the heals (Clerics, flasks, Deathmarch; their own regeneration only)",
                       MINION_NO_ROUTED: "without the damage your build moves from you to the Companion (the old reading)",
                       MINION_NO_SHIELD: "without Bone Offering's shield (PoB's: none of it applied)",
+                      MINION_NO_IMMUNE: "without the Skeletal Clerics' immunity after a revive (PoB's: not applied)",
                       "clericstack": "two Skeletal Clerics' Heals on one minion add up (R83-5's upper row)",
                       "clericone": "each Skeletal Cleric heals one minion at a time (R83-5's lower row)",
                       "pack_r82": "ranged minions in R82-1's 3 m disc 2 m from you toward the boss",
@@ -41818,6 +41874,39 @@ def last_gasp_rate(rate: float, how: str, seconds: float, speed: float = 0.0) ->
                 f"time: about +{late * seconds * number(speed):.1f}% of its damage, not added (a GAP)"
                 if number(speed) > 0 else ""))
     return late, how + extra
+
+
+# Skeletal Cleric's revive immunity (MECHB110; coverage template skeletal_cleric_revived_skeletons_immune_for_X_ms; an
+# UNDERCOUNT of Skeletons alive under the boss, PoB applies none of it). The stat is the Skeletal Cleric gem's QUALITY
+# stat alone (checked: scratch/mechb108/statuse.py over every 26650308 table: GrantedEffectQualityStats row 62 only, no
+# Mods / passive / other skill row; PoB act_int.lua 18308 SummonSkeletalClericsPlayer qualityStats 150 a quality, no
+# statMap and no code reads it). Its text (skill_stat_descriptions.csd): "Revived Skeletons are immune to Damage for
+# {0} second after being Revived". So a Skeleton the Clerics' Revive brings back (ResurrectSkeletonClericMinion, "Revive
+# a fallen Skeleton"; cleric_revives: one a Cleric per 5 s, Skeletons other than Clerics: R33-15) takes no damage for
+# T s: its life after such a revive is T s longer, as Last Gasp's (rate / (1 + rate x T), last_gasp_rate's form), on the
+# share of its deaths the Clerics revive (their revives over the Skeletons' boss deaths, at most 1: MEDIUM, spread
+# evenly over the Skeletons). Read: the Cleric gem's quality stat at its level and quality (activeSkills levelStats:
+# PoB's buildSkillInstanceStats with the gem's quality). Row MINION_NO_IMMUNE: PoB's (none). Builds it moves: a Skeletal
+# Cleric with quality beside other Persistent Skeletons that the boss kills (minion_boss_kills > 0).
+CLERIC_IMMUNE_STAT = "skeletal_cleric_revived_skeletons_immune_for_X_ms"
+
+
+def cleric_immune_share(revives: float, deaths: float) -> float:
+    """The share of the Skeletons' boss deaths (`deaths` a second, all of them) that the Clerics' `revives` a second
+    bring back (at most 1; 0 with no deaths or no revives)."""
+    revives, deaths = max(number(revives), 0.0), max(number(deaths), 0.0)
+    return min(1.0, revives / deaths) if revives > 0 and deaths > 0 else 0.0
+
+
+def cleric_immune_rate(rate: float, how: str, seconds: float, share: float) -> tuple[float, str]:
+    """(one Skeleton's boss deaths a second with the Clerics' `seconds` of immunity after the `share` of its deaths
+    they revive, how) from minion_boss_kills' (rate, how)."""
+    rate, seconds, share = max(number(rate), 0.0), max(number(seconds), 0.0), min(max(number(share), 0.0), 1.0)
+    if rate <= 0 or seconds <= 0 or share <= 0:
+        return rate, how
+    late = rate / (1.0 + rate * seconds * share)
+    return late, how + (f"; {share:.0%} of its deaths revived by your Skeletal Clerics, each then immune to damage for "
+                        f"{seconds:g} s (the Cleric gem's quality): {late:.4f} deaths/s (was {rate:.4f}; MEDIUM)")
 
 
 # Bone Offering's shield on your minions (MECHB109; coverage templates bone_offering_damage_taken_+%_final,
