@@ -4980,6 +4980,11 @@ REGULATION_TAG = "ChargeRegulationShare"
 REGULATION_BUFF_EFFECT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) effect of Buffs on you$", re.I)
 
 
+
+# (MECHB105; POE2T12161 / 12164) Assumptions.rate_presses keeps RAMP's real-fight whole-build scales through a lone call
+# (a search press round): rate_presses' note. POE2_PRESS_KEEP_FIGHT=0: the old reading (dropped until the next settle).
+PRESS_KEEP_FIGHT = os.environ.get("POE2_PRESS_KEEP_FIGHT", "1") != "0"
+
 class Assumptions:
     def __init__(self, build: Build) -> None:
         self.build = build
@@ -8279,7 +8284,7 @@ class Assumptions:
             notes.append(note)
         # (TIME3: press_add's records of this pass, for the ledger's pay from here on)
         build.press_adds = build.__dict__.pop("press_adds_next", None) or {}
-        notes += self.rate_presses()
+        notes += self.rate_presses(keep_fight=False)  # (MECHB105: the fight scales are set again just below)
         notes += fight_ramp.main_uses_scale(build)
         notes += fight_ramp.warcry_fight_scale(build)  # (RAMP3, family 11: A45-40's warcries ready at the start)
         notes += fight_ramp.gap_plan_note(build)  # (RAMP7: the arrival gap's one budget, each play's share)
@@ -8483,16 +8488,26 @@ class Assumptions:
         from builder.search import bosses
         return models.orb_stand_share(models.dodge_roll(texts, stats), metres, bosses.moving_ceiling(stats))
 
-    def rate_presses(self) -> list[dict]:
+    def rate_presses(self, keep_fight: bool = True) -> list[dict]:
         """Pressed non-main skills in Full DPS count at their real use, the main skill at the time they leave it
-        (models.press_model; objective.Objective.press_scales). Returns the notes."""
+        (models.press_model; objective.Objective.press_scales). Returns the notes. `keep_fight` (MECHB105, below): keep
+        the real-fight whole-build scales RAMP sets after this in Assumptions.wanted (False there, which sets them)."""
         build = self.build
         groups = build.call("groups")
         main = groups["mainSocketGroup"]
         pressed = {g["index"] for g in groups["groups"] if g["index"] != main
                    and pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None))}  # (SEARCH25: A36-14)
         # (MECH62: the Cull models' scales, reset beside press_scales and set again by cull_window)
-        build.objective.whole_scales, build.objective.cull_scale = {}, 1.0
+        # (MECHB105; POE2T12161 / 12164, an OVERCOUNT of 0.9% on THE USER's Spirit Walker's final headline: the search's
+        # press rounds (inner.py: include_in_full_dps, press_round, the upkeep trials) call this alone, after the models;
+        # the reset then dropped the scales fight_ramp.main_uses_scale / warcry_fight_scale set in wanted after this
+        # call, so the final score read whole 1.000 where its own note said "The real fight counted in whole uses of the
+        # main skill x0.991"; one more settle put it back. Those two keys are kept through a lone call (a round behind,
+        # as every press input); the Cull keys are set again below by cull_window either way.)
+        kept_fight = ({key: value for key, value in (getattr(build.objective, "whole_scales", None) or {}).items()
+                       if key in (fight_ramp.USES_KEY, fight_ramp.WARCRY_KEY)} if keep_fight and PRESS_KEEP_FIGHT
+                      else {})
+        build.objective.whole_scales, build.objective.cull_scale = kept_fight, 1.0
         build.orb_presses = {}  # (MECHB29, for MECH-C's orb_remnants: {skill: (Orbs a second, how)}, set below)
         build.press_fight_moved = False  # (RAMP3, fight_ramp family 10: set below where a press's real-fight rate moved)
         if not getattr(build, "press_fight_hold", False):  # (RAMP5: the steady row's pass keeps the real context for the pass after it)
