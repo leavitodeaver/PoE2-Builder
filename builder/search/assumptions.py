@@ -8616,6 +8616,7 @@ class Assumptions:
                 caps = self.press_caps(groups["groups"], pressed)
                 build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                          models.press_choices(build), near, walk, fight, asks)
+        self.ward_hold_presses()  # (MECHB104: the Ward plan's hold, kept through every press round)
         # (MECHB29, the manager 21:40: MECH-C's orb_remnants reads it) a pressed side Orb's Orbs a second, as press_model
         # scores it: each Orb ends at its maximum hits or its duration and is recast at once (models.orbs_per_second)
         orbs = models.orbs_per_second(rates, main, pressed, paced, caps, models.press_choices(build), near)
@@ -10655,6 +10656,10 @@ class Assumptions:
                 # (MECHB79: by group too, as in_group scopes it: Concussive Runes in two groups, two rates)
                 triggered[(mod["skill"], mod.get("group"))] = number(mod.get("value"))
         scales = getattr(build.objective, "press_scales", None) or {}
+        # (MECHB104) the scales ward_hold_presses already held in this dict: read each use's ASKED rate back (the plan's
+        # input; reading the held rate made the plan find Ward enough, return before holding and drop the hold next round)
+        held_dict, ward_keys = getattr(build, "ward_held", None) or (None, {})
+        ward_keys = ward_keys if held_dict is scales else {}
         uses, skipped, press_rows = [], [], {}
         for s, group, position in pairs:
             rate = by_pair.get((group["index"], position)) or {}
@@ -10673,7 +10678,8 @@ class Assumptions:
                         held *= 1 + number(mod.get("value")) / 100
                 uses.append(models.WardUse(name, "main", speed * held, cost, group["index"]))
             elif rate.get("name") in scales and group.get("fullDPS"):
-                uses.append(models.WardUse(rate["name"], "pressed", speed * scales[rate["name"]], cost, group["index"]))
+                uses.append(models.WardUse(rate["name"], "pressed", speed * scales[rate["name"]]
+                                           / (ward_keys.get(rate["name"]) or 1.0), cost, group["index"]))
                 press_rows[rate["name"]] = rate
             elif group.get("fullDPS") and group.get("enabled", True):
                 uses.append(models.WardUse(name, "full", speed, cost, group["index"]))
@@ -10700,6 +10706,10 @@ class Assumptions:
                                   "Ward cost a use (a support's cost multiplier moves it; the other uses' spend and the "
                                   "Ward income held at the build's: MECHB73)")
         if share >= 1.0:
+            for key, was in ward_keys.items():  # (MECHB104: Ward pays for every asked use now: the hold comes off)
+                scales[key] /= was
+            if ward_keys:
+                build.ward_held = (scales, {})
             return mods, notes
         out = []
         for mod in mods:
@@ -10714,7 +10724,9 @@ class Assumptions:
                 out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name))
             elif u.kind == "pressed":  # (its Full DPS entry and its ailments' entries, a lower bound for the stacks)
                 for key in [k for k in scales if k == u.name or k.endswith(f" from {u.name}")]:
-                    scales[key] *= share
+                    scales[key] *= share / (ward_keys.pop(key, None) or 1.0)  # (MECHB104: not held twice)
+                    ward_keys[key] = share
+                build.ward_held = (scales, ward_keys)
         notes += self.ward_freed_time(uses, share, press_rows, main, main_index, scales)
         return out, notes
 
@@ -10846,6 +10858,28 @@ class Assumptions:
             r[models.WARD_PAID] = max(share, 0.0)
             told[str(r["name"])] = max(share, 0.0)
         build.ward_paid_told = told
+
+    def ward_hold_presses(self) -> None:
+        """(MECHB104; POE2T12128, an OVERCOUNT on THE USER's Spirit Walker: its final score read Wardbound Minions'
+        press scale 1.0, not the Ward plan's 0.047-0.088) Hold each pressed Ward-cost skill's press scales (its entry and
+        its ailments' "<x> from <name>" entries, as ward_paid) to the share ward_paid_rows told the ledger, right after
+        press_model wrote them. ward_paid held them only when IT ran, and the search's press rounds (include_in_full_dps,
+        press_round) call rate_presses again afterwards: since the ledger charges only the paid share (WARD_PRESS_TIME),
+        its own scale is 1.0, so the hold was lost whenever a press round came last. build.ward_held = (the press_scales
+        dict held, {key: share}) lets ward_paid read the asked rate back and re-hold at its own share without holding
+        twice. Off (WARD_PRESS_TIME) or nothing told: nothing held."""
+        build = self.build
+        scales = getattr(build.objective, "press_scales", None)
+        told = getattr(build, "ward_paid_told", None) or {}
+        held: dict[str, float] = {}
+        if models.WARD_PRESS_TIME and isinstance(scales, dict):
+            for name, share in told.items():
+                if share >= 1.0:
+                    continue
+                for key in [k for k in scales if k == name or k.endswith(f" from {name}")]:
+                    scales[key] *= share
+                    held[key] = share
+        build.ward_held = (scales, held)
 
     def ward_freed_time(self, uses: list, share: float, press_rows: dict, main: str | None, main_index: int | None,
                         scales: dict) -> list[dict]:
