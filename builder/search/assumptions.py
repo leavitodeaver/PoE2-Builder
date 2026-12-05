@@ -10134,6 +10134,17 @@ class Assumptions:
         # (models.live_beast_entries) from the next settle on
         self.companion_dropped = self.build.companion_dropped = set(dropped)
         mods, notes = models.companion_per_type_model(texts, len(kept))
+        if any(models.GREUST_LINE.match(t.strip()) for t in texts):  # (BEAST7: Idol of Greust in a Sceptre)
+            alive_table = getattr(self.build, "minion_alive", None)
+            greust_kept = []
+            for index in kept:
+                greust_names = groups[index][1]
+                greust_alive = next((models.copy_get(alive_table, n, index) for n in greust_names
+                                     if models.copy_get(alive_table, n, index) is not None), None)
+                greust_kept.append((index, groups[index][0], greust_names,
+                                    1.0 if greust_alive is None else number(greust_alive)))
+            greust_mods, greust_notes = models.companion_dead_type_model(texts, greust_kept)
+            mods, notes = mods + greust_mods, notes + greust_notes
         if dropped:
             for index in dropped:
                 # (BEAST4: for that group only, never every skill of the name: PoB's Tamed Companions share one)

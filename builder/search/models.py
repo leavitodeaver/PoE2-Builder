@@ -17838,6 +17838,66 @@ def companion_per_type_model(texts: list[str], kinds: int) -> tuple[list[dict], 
     return ([line("1% increased Damage", value)] if value else []), [note]
 
 
+# (BEAST7; COV66 / MECHB98 / MECHB100's routing, an UNDERCOUNT) IDOL OF GREUST in a Sceptre: "Companions deal 10% more
+# Damage for each different type of dead Companion you have" (SoulCoreStats 276 = SoulCore 114 / BaseItemTypes 712, stat
+# companion_damage_+%_final_from_idol_per_different_dead_companion 10, its count number_of_dead_companion_types; PoB
+# ModRunes "Idol of Greust" sceptre, stat_descriptions 5740). In a Shield / Buckler the Idol gives other lines (Armour to
+# Elemental, Deflection from Evasion), which PoB reads. PoB parses "Companions deal 10% more Damage" and leaves "for each
+# different type of dead Companion you have" over, so it never applies the line (Item.lua `not modLine.extra`): 0 before.
+# By meaning:
+#   - WHICH DEATHS: a Companion is a Reviving Minion (KeywordPopups Companion / Reviving: "automatically revive after a
+#     short delay when killed"), so a type counts "dead" while its Companion lies dead between a death and its revival.
+#     Its dead share is MECH-B's minion_alive_model (Build.minion_alive by copy: the boss preset's hits through its own
+#     Life and defences, the build's OWN kills (Sacrifice, Minion Pact, Explosive Demise: minion_deaths), forced revives,
+#     revive_seconds), never a flat rate. A player who socketed it plays to feed it with those same sources.
+#   - TYPE: the Companion limit's type (companions(): a Tame Beast's monster, else the Companion skill's name); only the
+#     groups the limit keeps (a dropped one isn't summoned, so it isn't dead).
+#   - HOW IT ADDS: one final stat, 10 x the dead-type count, so its mean is 10 x the expected count (linear: exact under
+#     independent deaths). Companion j hits only while alive, so its own type never counts for it: value_j = 10 x
+#     sum over the other kept types of their dead share. Several Idols / lines add.
+# GAPs (labelled): deaths taken as independent across types (one boss slam catching two at once correlates them:
+# MEDIUM); a multi-minion Companion (Wolf Pack, Cackling Companions: "one Companion" for counting effects) reads its
+# copy's MEAN dead share (UNVERIFIED whether one dead wolf makes the type dead: between "any" and "all"); damage the
+# build routes into its Companions ("N% of Damage from (Deflected) Hits is taken from your Damageable Companion's Life
+# before you": PoB TakenFromCompanionBeforeYou) isn't in the death model (fewer deaths read: an UNDERCOUNT here, MECH-B's).
+GREUST_LINE = re.compile(r"^Companions deal (\d+(?:\.\d+)?)% more Damage for each different type of dead Companion you "
+                         r"have$", re.I)
+
+
+def companion_dead_type_model(texts: list[str], kept: list[tuple[int, str, list[str], float]]
+                              ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Idol of Greust's "N% more Damage for each different type of dead Companion" (see above) from
+    `kept`: (socket group, Companion type, its skill names, the share of the fight it is alive) for each kept Companion
+    group (one per type)."""
+    per = sum(float(m.group(1)) for t in texts if (m := GREUST_LINE.match(t.strip())))
+    if per <= 0:
+        return [], []
+    dead = {index: max(0.0, min(1.0, 1.0 - alive)) for index, _, _, alive in kept}
+    mods: list[dict] = []
+    parts = []
+    for index, kind, names, alive in kept:
+        others = sum(d for i, d in dead.items() if i != index)
+        value = per * others
+        parts.append(f"{kind}: dead {dead[index]:.0%}, +{value:.3g}% more from the others")
+        if value > 1e-6:
+            mods += in_group([line("Minions deal 1% more Damage", value, skill=name) for name in names],
+                             index, set(names))
+    expected = sum(dead.values())
+    note = {"label": "Idol of Greust: more Damage per type of dead Companion*",
+            "value": f"{per * expected:.3g}% (mean, before each one's own type)",
+            "basis": (f"{per:g}% more for each different type of dead Companion (the Idol in a Sceptre; PoB leaves the "
+                      f"line unread: 0 before) x the types dead on average, {expected:.2f} of {len(kept)} kept "
+                      "(each type's dead share is MECH-B's minion_alive_model: the boss's hits through its own Life, the "
+                      "build's own kills, its revival; independent across types, MEDIUM); a Companion's own type never "
+                      "counts for it (it hits only while alive): " + ("; ".join(parts) or "no Companion kept: 0")
+                      + ". Row, every other kept type dead: " + f"+{per * max(len(kept) - 1, 0):g}%"),
+            "play": ("Your Companions hit harder while others of theirs lie dead: Idol of Greust pays more with several "
+                     "Companion types (Sylvan's Effigy) and with whatever the build already does that gets them killed"
+                     if len(kept) > 1 else "Idol of Greust needs a second Companion type to pay (a limit raiser)"),
+            "confidence": "MEDIUM-LOW (the dead shares are MECH-B's MEDIUM-LOW reading)"}
+    return mods, [note]
+
+
 # Faerie Fire (MECHB31, PATCH_CHECK MB-11, an UNDERCOUNT): Periphery grants Azmerian Swarms (PoB other.lua 1786): "summons
 # short-lived Azmerian Swarms when you ... hit Rare or Unique enemies affected by Elemental Ailments", constants
 # max_azmerian_swarms 8, base_skill_effect_duration 10 s, skill_grants_%_chance_to_summon_azmerian_swarm_on_hitting_unique_
