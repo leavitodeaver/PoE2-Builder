@@ -93,6 +93,8 @@ def test_only_an_accepting_server_with_room_takes_a_probe(tmp_path, monkeypatch)
     beat()
     assert client._server_can_take(spool, 12) == "X"  # standing: no end
     beat(state="held: MEASURING.lock is held")
+    assert client._server_can_take(spool, 12) == "X"  # (PERF27) held: the probe waits there (the queue holds it too)
+    beat(state="draining")
     assert client._server_can_take(spool, 12) is None
     beat(waiting=client.BUSY_WAITING)
     assert client._server_can_take(spool, 12) is None  # busy: a booking is likely sooner
@@ -104,7 +106,7 @@ def test_only_an_accepting_server_with_room_takes_a_probe(tmp_path, monkeypatch)
 
 def test_the_client_says_why_it_books_the_queue(tmp_path, monkeypatch, capsys):
     """(PERF27; MECH133 read 'no probe server is taking probes now' as 'down' while the server was up and full) the
-    client names the reason: none running, held, busy with its count, stopping."""
+    client names the reason: none running, busy with its count, stopping; a HELD server takes the probe and says so."""
     spool = tmp_path / "s"
     (spool / "servers").mkdir(parents=True)
     monkeypatch.setattr(client, "QUEUE_LINE", tmp_path / "no-line.json")
@@ -114,19 +116,20 @@ def test_the_client_says_why_it_books_the_queue(tmp_path, monkeypatch, capsys):
                                                       "state": "accepting", "stop_at": None, "waiting": 0, **fields})
     assert client._server_choice(tmp_path / "none", 5) == (None, "no probe server is running")
     beat(state="held: a measuring window is open")
-    assert client._server_choice(spool, 5) == (None, "the probe server is held: a measuring window is open")
+    assert client._server_choice(spool, 5) == ("X", "the probe server is held: a measuring window is open: waiting there, "
+                                                    "as the queue would hold the probe too (0 waiting before it)")
     beat(state="draining")
     assert client._server_choice(spool, 5)[1] == "the probe server is stopping (draining)"
     beat(waiting=client.BUSY_WAITING + 1)
     assert client._server_choice(spool, 5)[1].startswith(f"the probe server is busy ({client.BUSY_WAITING + 1} waiting")
     beat(stop_at=time.time() + 5 * 60)
     assert "stops in" in client._server_choice(spool, 12)[1]
-    beat(state="held: a measuring window is open")
+    beat(state="draining")
     monkeypatch.setenv("POE2_PROBE_NO_BOOKING", "1")
     result = client.probe([sys.executable, "-c", "print(1)"], job="POE2T0", spool=spool)
     assert result.via.startswith("booking refused")
     said = capsys.readouterr().err
-    assert "not sent to the probe server: the probe server is held: a measuring window is open: booking it normally" in said
+    assert "not sent to the probe server: the probe server is stopping (draining): booking it normally" in said
     assert "no probe server is taking probes now" not in said
 
 
@@ -166,6 +169,124 @@ def test_a_busy_server_takes_the_probe_while_it_is_sooner_than_the_queue(tmp_pat
     assert client._server_choice(spool, 10)[0] is None  # unreadable line: the old fixed count
 
 
+# (PERF27, the manager's OK 4 Dec 23:07) a probe that finds the server HELD waits there: pure tests on a fake heartbeat
+class _FakeServer:
+    """A heartbeat in a spool, refreshed by a thread (so it never goes stale), whose state a test sets."""
+
+    def __init__(self, spool: Path, state: str):
+        import threading
+
+        self.spool, self.state, self.stop = spool, state, False
+        for folder in ("servers", "inbox", "claimed", "out", "cancel"):
+            (spool / folder).mkdir(parents=True, exist_ok=True)
+        self._beat()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _beat(self):
+        ps._write_json(self.spool / "servers" / "F.json", {
+            "job": "F", "pid": os.getpid(), "beat": time.time(), "started": 0, "state": self.state, "stop_at": None,
+            "waiting": len(list((self.spool / "inbox").glob("*.json"))), "running": []})
+
+    def _loop(self):
+        while not self.stop:
+            self._beat()
+            time.sleep(0.3)
+
+    def inbox(self):
+        return list((self.spool / "inbox").glob("*.json"))
+
+    def claim_and_answer(self, path: Path, output: str = "answered\n"):
+        """What the server does once a hold lifts: claim it (atomic move), run it, answer."""
+        request = json.loads(path.read_text(encoding="utf-8"))
+        os.replace(path, self.spool / "claimed" / path.name)
+        ps._write_json(self.spool / "claimed" / path.name, {**request, "claimed_by": os.getpid(), "server": "F"})
+        (self.spool / "out" / f"{request['id']}.log").write_text(output, encoding="utf-8")
+        ps._write_json(self.spool / "out" / f"{request['id']}.json", {
+            "id": request["id"], "code": 0, "server": "F", "asked": request["asked"], "started": time.time(),
+            "ended": time.time(), "label": request["label"]})
+
+
+@pytest.fixture
+def held(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2_PROBE_NO_BOOKING", "1")
+    line = tmp_path / "pc_queue.json"
+    line.write_text(json.dumps([{"project": "poe2", "job": f"W{i}"} for i in range(30)]), encoding="utf-8")
+    monkeypatch.setattr(client, "QUEUE_LINE", line)
+    fake = _FakeServer(tmp_path / "spool", "held: a measuring window is open")
+    yield fake
+    fake.stop = True
+    fake.thread.join(5)
+
+
+def test_a_probe_on_a_held_server_waits_in_its_inbox_and_is_answered_there_after_the_hold(held, tmp_path):
+    worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert _wait(lambda: len(held.inbox()) == 1, 15)
+    time.sleep(3)  # the old client took it back after two polls (~1 s)
+    assert worker.is_alive() and len(held.inbox()) == 1  # still waiting, never booked
+    held.state = "accepting"  # the hold lifts: the server claims it in asked order
+    held.claim_and_answer(held.inbox()[0])
+    worker.join(30)
+    assert box["r"].via == "server F" and box["r"].code == 0 and "answered" in box["r"].output
+
+
+def test_a_server_that_starts_draining_during_the_hold_sends_the_probe_to_the_queue_once(held, tmp_path, capsys):
+    worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert _wait(lambda: len(held.inbox()) == 1, 15)
+    held.state = "draining"
+    worker.join(30)
+    assert box["r"].via.startswith("booking refused") and not held.inbox()  # taken back, then booked (refused here)
+    said = capsys.readouterr().err
+    assert said.count("booking it normally") == 1 and "stopping or gone" in said
+
+
+def test_a_take_back_that_loses_the_race_to_the_servers_claim_is_never_booked(held, tmp_path, monkeypatch):
+    """The run-twice guard (PERF23), unchanged: the client books only if ITS os.remove of the inbox file succeeds; if
+    the server claimed it first, the remove fails and the client waits for the server's answer."""
+    real_remove = os.remove
+    raced = {"n": 0}
+
+    def remove(path, *args, **kwargs):
+        path = Path(path)
+        if path.parent.name == "inbox" and path.parent.parent == held.spool:
+            raced["n"] += 1
+            held.claim_and_answer(path)  # the server's claim got there first
+            raise FileNotFoundError(path)
+        return real_remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(client.os, "remove", remove)
+    worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert _wait(lambda: len(held.inbox()) == 1, 15)
+    held.state = "draining"  # the client tries to take it back ...
+    worker.join(30)
+    assert raced["n"] == 1 and box["r"].via == "server F" and box["r"].code == 0  # ... but the server's answer wins
+
+
+def test_a_hold_past_the_backstop_takes_the_probe_back_and_books_it(held, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(client, "HOLD_GIVE_UP_SECONDS", 2.0)
+    started = time.time()
+    result = client.probe([sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert result.via.startswith("booking refused") and not held.inbox()
+    assert 2.0 <= time.time() - started < 30
+    said = capsys.readouterr().err
+    assert "waiting there, as the queue would hold the probe too" in said and "backstop): booking it normally" in said
+
+
+def test_the_backstop_is_ninety_minutes():
+    assert client.HOLD_GIVE_UP_SECONDS == 90 * 60
+
+
+def test_a_held_server_is_chosen_only_while_its_expected_wait_beats_the_queues(held):
+    assert client._server_choice(held.spool, 10)[0] == "F"  # 0 waiting vs 30 in the queue
+    held.state = "held: a measuring window is open"
+    for i in range(10):  # 10 waiting x 8.5 = 85 min against 2 x 10.8 = 22 min in the queue: the queue
+        ps._write_json(held.spool / "inbox" / f"r{i}.json", {"id": f"r{i}", "asked": time.time()})
+    client.QUEUE_LINE.write_text(json.dumps([{"project": "poe2", "job": "W0"}, {"project": "poe2", "job": "W1"}]), encoding="utf-8")
+    held._beat()
+    server, why = client._server_choice(held.spool, 10)
+    assert server is None and why.startswith("the probe server is busy (10 waiting")
+
+
 def test_a_probe_past_its_minutes_is_stopped(server, queue_dir, tmp_path):
     """(PERF26, 3 Dec) the server stops a probe past its declared minutes x SERVER_SLOWDOWN, and the client books it
     normally: before PERF26 the stop said "the probe's own minutes ran out", no client fell back on it, and the work was
@@ -195,7 +316,7 @@ def test_every_server_stop_that_books_normally_matches_the_clients_fallbacks():
     assert not re.search(r"error = .*own minutes ran out", text)  # (the old text survives only in a comment)
 
 
-def test_a_measure_holds_the_server_pauses_its_probes_and_sends_new_ones_to_a_booking(server, queue_dir, tmp_path):
+def test_a_measure_holds_the_server_pauses_its_probes_and_new_ones_wait_there(server, queue_dir, tmp_path):
     import threading
 
     box = {}
@@ -210,11 +331,17 @@ def test_a_measure_holds_the_server_pauses_its_probes_and_sends_new_ones_to_a_bo
     before = logs()[0].read_text()
     time.sleep(2.5)
     assert logs()[0].read_text() == before  # suspended: not one tick while held
-    held_new = client.probe([sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=server)
-    assert held_new.via.startswith("booking refused")  # a new probe goes to a normal booking
+    # (PERF27) a NEW probe during the hold waits on the server (the queue would hold it too), unclaimed, never booked
+    new_worker, new_box = _in_thread(argv=[sys.executable, "-c", "print('after the hold')"], job="POE2T0", minutes=0.1,
+                                     cwd=tmp_path, spool=server)  # (short: the test server stops at 4 min)
+    assert _wait(lambda: len(list((server / "inbox").glob("*.json"))) == 1, 15)
+    time.sleep(3)  # well past the old two-poll take-back
+    assert new_worker.is_alive() and len(list((server / "inbox").glob("*.json"))) == 1
     (queue_dir / "MEASURING.lock").unlink()
     worker.join(60)
+    new_worker.join(60)
     assert box["r"].code == 0 and "done" in box["r"].output and box["r"].via.startswith("server")
+    assert new_box["r"].via.startswith("server") and new_box["r"].code == 0 and "after the hold" in new_box["r"].output
     text = (server / "server.log").read_text(encoding="utf-8")
     assert "HELD (MEASURING.lock is held)" in text and "hold over" in text
 

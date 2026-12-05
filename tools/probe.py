@@ -13,13 +13,15 @@ From Python:
     result.code, result.output, result.via   ("server standing-1234" or "booking POE2T6599")
 
 Falls back to a normal booking (`tools/pc_queue.py run <job> test <minutes> ...`) when: no server is up; the server is
-HELD (a measuring window, MEASURING.lock, HOLD_poe2, the user in VR: the queue would hold it too) or stopping; it is
-busy: its waiting probes are expected to take longer than PoE2's waiting queue runs (PERF27; BUSY_WAITING = 6 only
-when the queue's line can't be read) (the client says which of these it was); `gate=True` / --gate (a probe that needs
-8 GB or 6 engines); the server stopped the probe (it ended, or the probe passed 2 GB or its own running minutes); or the probe ran short of the server's
-engines or memory (PoolFull / MemoryError, the server's 4 GB and 6 slots being shared by 2 probes). A probe already
+stopping; it is busy: its waiting probes are expected to take longer than PoE2's waiting queue runs (PERF27;
+BUSY_WAITING = 6 only when the queue's line can't be read) (the client says which of these it was); `gate=True` /
+--gate (a probe that needs 8 GB or 6 engines); the server stopped the probe (it ended, or the probe passed 2 GB or its
+own running minutes); or the probe ran short of the server's engines or memory (PoolFull / MemoryError, the server's 4 GB and 6 slots being shared by 2 probes). A probe already
 running when a hold starts is paused with the server and goes on after it, as a booked run would: the client waits
-however long the hold lasts and never books it meanwhile (PERF23; a paused probe's minutes don't run).
+however long the hold lasts and never books it meanwhile (PERF23; a paused probe's minutes don't run). A probe that
+finds the server HELD (a measuring window, MEASURING.lock, HOLD_poe2, the user in VR) waits there too, since the queue
+would hold it as well (PERF27): it is booked normally only if the server stops or ends, or the hold passes
+HOLD_GIVE_UP_SECONDS (90 min) while the probe is still unclaimed.
 
 NEVER TWICE (PERF23): once the server has taken the probe, this client books the queue only after the server's answer
 says it ended the probe, or once the server's PROCESS that took it is gone (checked GONE_SECONDS apart; its job object
@@ -102,9 +104,27 @@ def _queue_waiting(line: Path | None = None) -> int | None:
     return sum(1 for e in entries if isinstance(e, dict) and e.get("project") == "poe2" and not e.get("started"))
 
 
+# (PERF27, the manager's OK 4 Dec 23:07) A HELD SERVER STILL TAKES THE PROBE. A hold (measuring window, MEASURING.lock,
+# HOLD_poe2, the user's game / SteamVR) holds PoE2's queue runs too, so a probe booked during one waits for the same hold
+# AND then the queue's line. Measured (scratch\perf27\holds.py / holds.txt, the server's server.log, 28 Nov - 4 Dec):
+# 102 holds in 7 days, median 13.4 min, p90 29.1, longest 67.6; of 15 queue bookings made during a hold whose label also
+# ran on the server, 13 would have started sooner waiting on the server (median 106 min saved, 33.4 h in all; the other
+# two lost 0.2 h). So a held server counts as taking probes in the expected-wait comparison (the hold is common to
+# both sides), and a waiting probe is not taken back for a hold; only a server that is stopping, gone or whose heartbeat
+# stays stale / unreadable sends it to the queue. HOLD_GIVE_UP_SECONDS is the backstop for a hold that never lifts.
+HOLD_GIVE_UP_SECONDS = 90 * 60  # above the longest hold seen in 7 days (67.6 min)
+
+
+def _taking(state: str) -> bool:
+    """A server state in which a request left in its inbox will be claimed: accepting now, or held (claimed in asked
+    order once the hold lifts: tools/probe_server.py _claim / serve)."""
+    return state == "accepting" or state.startswith("held")
+
+
 def _server_choice(spool: Path, minutes: float, line: Path | None = None) -> tuple[str | None, str]:
-    """(the server's job, "") when a server takes probes now and is expected to start this one no later than a booking
-    would; else (None, why, in words: busy with its counts, held, stopping, stopping too soon, or none running)."""
+    """(the server's job, note) when a server takes probes (accepting, or held: see HOLD_GIVE_UP_SECONDS) and is expected
+    to start this one no later than a booking would; the note is "" or says the server is held and the probe waits
+    there. Else (None, why, in words: busy with its counts, stopping, stopping too soon, or none running)."""
     beats = ps.servers(spool)
     if not beats or all(b.get("state") == "gone" for b in beats):
         return None, "no probe server is running"
@@ -112,7 +132,7 @@ def _server_choice(spool: Path, minutes: float, line: Path | None = None) -> tup
     why = []
     for beat in beats:
         state = str(beat.get("state", ""))
-        if state != "accepting":
+        if not _taking(state):
             why.append({"draining": "the probe server is stopping (draining)",
                         "gone": "a probe server has ended",
                         "stuck": "the probe server's heartbeat is stale",
@@ -134,12 +154,15 @@ def _server_choice(spool: Path, minutes: float, line: Path | None = None) -> tup
             why.append(f"the probe server stops in {(float(stop_at) - ps._now()) / 60:.0f} min: too soon for "
                        f"{waiting} waiting and this probe's {minutes:g} min")
             continue
+        if state.startswith("held"):
+            return beat["job"], (f"the probe server is {state}: waiting there, as the queue would hold the probe too "
+                                  f"({waiting} waiting before it)")
         return beat["job"], ""
     return None, "; ".join(why) or "no probe server is accepting probes"
 
 
 def _server_can_take(spool: Path, minutes: float, line: Path | None = None) -> str | None:
-    """A server taking probes now (not held, not stopping, not slower than the queue), with time left for the probe, else None."""
+    """A server taking probes (accepting or held; not stopping, not slower than the queue), with time left for the probe, else None."""
     return _server_choice(spool, minutes, line)[0]
 
 
@@ -203,6 +226,8 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
     if server is None:
         _say(f"not sent to the probe server: {why}: booking it normally")
         return _booking(argv, job, minutes, what, gate, cwd)
+    if why:
+        _say(why)
     rid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
     asked = time.time()
     request = {"id": rid, "argv": list(argv), "cwd": str(cwd), "env": _forwarded(), "minutes": minutes,
@@ -211,7 +236,8 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
     answer_path, log_path = spool / "out" / f"{rid}.json", spool / "out" / f"{rid}.log"
     watched = {int(b["pid"]) for b in ps.servers(spool) if b.get("state") not in ("gone", "unreadable") and b.get("pid")}
     said: set[str] = set()
-    not_taking = 0  # polls in a row on which no readable server was accepting (an unclaimed probe)
+    not_taking = 0  # polls in a row on which no readable server was accepting or held (an unclaimed probe)
+    held_since: float | None = None  # (PERF27) when this unclaimed probe first found every taking server held
     gone_since: float | None = None
     holder: int | None = None
     cancelled = False
@@ -239,11 +265,19 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
                     holder, mine = int(beat["pid"]), {**job_info, "state": beat.get("state", "")}
         if (spool / "inbox" / f"{rid}.json").exists():  # not claimed yet
             readable = [b for b in beats if b.get("state") != "unreadable"]
-            taking = any(b.get("state") == "accepting" for b in readable)
+            taking = any(_taking(str(b.get("state", ""))) for b in readable)  # (PERF27) a hold is not "not taking"
             not_taking = 0 if taking or len(readable) < len(beats) else not_taking + 1
-            if not_taking >= 2:  # (PERF23) seen on two polls in a row, every heartbeat read: never one failed read
-                why = next((b["state"] for b in beats if b.get("state", "").startswith("held")), "stopping or gone")
-                try:
+            accepting = any(b.get("state") == "accepting" for b in readable)
+            held = taking and not accepting
+            held_since = (held_since or time.time()) if held else None
+            give_up = held_since is not None and time.time() - held_since >= HOLD_GIVE_UP_SECONDS
+            if not_taking >= 2 or give_up:  # (PERF23) seen on two polls in a row, every heartbeat read: never one failed read
+                if give_up:
+                    why = (f"held for {(time.time() - held_since) / 60:.0f} min, past this client's "
+                           f"{HOLD_GIVE_UP_SECONDS / 60:.0f}-minute backstop")
+                else:
+                    why = "stopping or gone"
+                try:  # the run-twice guard (PERF23, unchanged): booked only if THIS client removes the request
                     os.remove(spool / "inbox" / f"{rid}.json")  # take it back (a server may just have claimed it)
                 except OSError:
                     time.sleep(0.5)
