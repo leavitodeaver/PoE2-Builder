@@ -8135,6 +8135,14 @@ class Assumptions:
                          or (0.0, "")}
             t_mods, t_notes = models.tornado_ground_model(main, t_level, t_grounds, forbidden)
             hand_mods, hand_notes = hand_mods + t_mods, hand_notes + t_notes
+        if any(s.name in (models.TORNADO, models.CHAYULAS_WILL) for s in found):  # (MECHD18: R92-4, its Slow on the boss)
+            ts_main = main.name if main is not None and main.name in (models.TORNADO, models.CHAYULAS_WILL) else None
+            ts_name = ts_main or next(s.name for s in found if s.name in (models.TORNADO, models.CHAYULAS_WILL))
+            ts_row = (main_row(build.call("activeSkills", levelStats=[ts_name])["skills"], ts_name,
+                               main.group if ts_main else None) or {}).get("levelStats") or {}
+            ts_mods, ts_notes = models.tornado_slow_mods(ts_main, number(ts_row.get(models.TORNADO_SLOW_STAT)),
+                                                         side=ts_main is None)
+            hand_mods, hand_notes = hand_mods + ts_mods, hand_notes + ts_notes
         catalysing_groups: set[int] = set()
         if any(s.name == models.CATALYSING_DISCHARGE and s.group is not None for s in found):
             # (GEM51: models.catalysing_discharge_model; the bridge gives it damage, so every copy gets a rate)

@@ -1,0 +1,44 @@
+# Gem stats the models read, a model MECHD18 adds, or stats that move no number (MECHD18, 5 Dec 2026; the coverage
+# audit's gem-stat slices, the manager's 5 Dec brief). Kind `model` with `stats`: nothing is applied from here; the
+# coverage audit counts the listed stats of the listed skills as "fed to a custom model". Game files 26650308.
+
+- id: model-mechd18-tornado-slow
+  title: The Tornado Slows the boss's movement, so 'against Slowed Enemies' lines count (Tornado or Chayula's Will the main)
+  kind: model
+  model: skill_models
+  stats: ["tornado_slow_%_at_max_range"]
+  skill: [Tornado, "Chayula's Will"]
+  confidence: MEDIUM
+  notes: "models.tornado_slow_mods via Assumptions.models (beside tornado_ground_model): an enemy MovementSpeed INC
+    of -(30 x 50%) with the Tornado / Chayula's Will as the MAIN skill, so PoB's own Condition:Slowed (CalcPerform
+    847-856: any negative MovementSpeed / ActionSpeed INC on the enemy) switches on. RESEARCH92 R92-4 (HIGH): buff
+    tornado_slow, DistanceScaledAura on enemies, its one stat movement_speed_+%_final_from_tornado; 30% at the edge,
+    more closer in (centre UNVERIFIED), 50% less on a Unique (KeywordPopups Slow). Movement only: no attack / cast speed,
+    no damage taken. Readers of 'Slowed' (checked: Stats ids holding slow with vs / against / enemies / if / while, and
+    PoB ModCache 'Slowed Enem', game 26650308): poison_duration_+%_against_slowed_enemies (PassiveSkills poison41, '40%
+    increased Duration of Poisons you inflict against Slowed Enemies'), which PoB reads as ActorCondition Slowed. As a
+    side skill: not counted (its time on the boss isn't traced; the lower reading, a labelled note). The boss's
+    movement itself isn't read (bosses.py's relocation tallies: a named gap)."
+  sources: ["scratch/manager/research/tornado-slow-snipe-slowdown-r92.md", "builder/search/models.py tornado_slow_mods",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 847-856", "PoB Data/ModCache.lua 4157"]
+  status: proposed
+
+- id: gem-stat-mechd18-snipe-moving-start
+  title: Snipe's skill_moving_start_slowdown (the player's own walking when Snipe starts on the move; no number)
+  kind: gem_stat
+  skill: [Snipe]
+  match: '^skill_moving_start_slowdown$'
+  replace: []
+  stats: ["skill_moving_start_slowdown"]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH92 R92-4 (MEDIUM): a flag with no value and no text (checked: every 26650308 .csd, every language block;
+    PoB maps it nowhere outside Data/Skills act_dex.lua SnipePlayer's constant stats), among Snipe's channel and
+    animation-timing stats; its twins skill_moving_start_slowdown_duration_ms and
+    skill_ignore_moving_slowdown_on_shift_attack are player-movement stats. It slows the PLAYER's walking for a moment
+    when Snipe starts on the move. Snipe is a channel held standing (channel-hold ruling, 21 Nov), and the walking-time
+    models (forced moves, relocations) price moves by distance and the player's movement speed, not this: no damage,
+    hit rate or defence number moves. Also on the monster SnipeRogueExileRanger1.
+  sources: ["scratch/manager/research/tornado-slow-snipe-slowdown-r92.md",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (SnipePlayer)"]
+  status: proposed

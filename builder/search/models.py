@@ -23267,6 +23267,47 @@ def navira_calming_mods(value: float, presses: dict) -> tuple[list[dict], list[d
         "play": "Stay near Navira when you Command it: each Command grants Navira's Calming for 4 s."}]
 
 
+# The Tornado's Slow on the boss (MECHD18; RESEARCH92 R92-4, research/tornado-slow-snipe-slowdown-r92.md, HIGH).
+# tornado_slow_%_at_max_range (30 on TornadoPlayer and ArchonOfChayulaTornadoPlayer; no .csd text) feeds the buff
+# tornado_slow (BuffDefinitions: DistanceScaledAura, a debuff on enemies in range: "Your Movement Speed is reduced ... The
+# Movement Speed reduction is stronger the closer you are"), whose only stat is movement_speed_+%_final_from_tornado: a
+# MOVEMENT Slow, 30% at the edge, more inside (centre UNVERIFIED), 50% less on a Unique (KeywordPopups Slow). Its boss-DPS
+# effect is only through lines keyed on a Slowed enemy. PoB sets the enemy's Condition:Slowed from ANY negative
+# MovementSpeed / ActionSpeed INC on it (CalcPerform 847-856; Maim and Hinder count the same way, CalcSetup 70-72), so the
+# Slow is entered as an enemy MovementSpeed INC of -(value x 50%) (the edge, a Unique: the smallest it is in range) and
+# PoB's own Slowed condition does the rest. Readers (checked: Stats ids holding "slow" with vs / against / enemies / if /
+# while, and ModCache's "Slowed Enem" lines, game 26650308: poison_duration_+%_against_slowed_enemies, the passive
+# poison41 "40% increased Duration of Poisons you inflict against Slowed Enemies", is the one player line; PoB's
+# ModParser "against slowed enemies" tag reads the same condition). Counted only with the Tornado (or Chayula's Will) as
+# the MAIN skill: it is then out on the boss all fight (tornado_ground_model's placement, LOW: the boss inside its
+# radius). As a side skill not counted (its uptime on the boss isn't traced: the lower reading, labelled). No boss hit
+# moves: the boss's movement isn't read by the relocation tallies (bosses.py's named gap).
+TORNADO_SLOW_STAT = "tornado_slow_%_at_max_range"
+TORNADO_SLOW_UNIQUE = 0.5  # KeywordPopups Slow: 50% less effect on Unique monsters
+TORNADO_SLOW_ENTRY = "model-mechd18-tornado-slow"
+
+
+def tornado_slow_mods(main: str | None, value: float, side: bool = False) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Tornado's / Chayula's Will's movement Slow on the boss as PoB's enemy Slowed condition (see
+    above). `main`: the main skill's name; `value`: its tornado_slow_%_at_max_range; `side`: a Tornado is in the build but
+    isn't the main skill."""
+    label = "Tornado: the boss Slowed (movement)*"
+    if main in (TORNADO, CHAYULAS_WILL) and value > 0:
+        slow = value * TORNADO_SLOW_UNIQUE
+        return [raw_mod("MovementSpeed", "INC", -slow, tag="TornadoSlow", enemy=True)], [{
+            "label": label, "value": f"-{slow:g}% movement speed", "confidence": "MEDIUM", "entry": TORNADO_SLOW_ENTRY,
+            "basis": (f"{main} Slows enemies in its area: {value:g}% less Movement Speed at its edge, more closer in "
+                      f"(RESEARCH92 R92-4); on the Unique boss {slow:g}% at least (Slow: 50% less on Unique). The boss "
+                      "counts as Slowed for 'against Slowed Enemies' lines (PoB's own Slowed check); no damage or "
+                      "boss hit moves otherwise"), "play": ""}]
+    if side and value > 0:
+        return [], [{"label": label, "value": "not counted", "confidence": "LOW", "entry": TORNADO_SLOW_ENTRY,
+                     "basis": (f"a Tornado Slows the boss's movement ({value:g}% at its edge) while the boss is in it; "
+                               "as a side skill its time on the boss isn't traced, so 'against Slowed Enemies' lines "
+                               "don't count it (the lower reading)"), "play": ""}]
+    return [], []
+
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 
