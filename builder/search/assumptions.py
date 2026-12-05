@@ -3952,6 +3952,38 @@ def infernal_legion(build: Build, stats: dict) -> tuple[float, list[dict]]:
     build.legion_gate = note.get("gate")  # (MECHB69: for MECH-A's Ignited share, models.infernal_legion_ignited's gate)
     return added, [note]
 
+def fluke_refunds(build: Build, main: str | None, main_rate: float) -> list:
+    """(MECHC94, recovery.FLUKES' note) ExtraIncome rows for each group whose meta carries Fluke / Ixchel's Torment: its
+    triggered skills' Mana cost (useRates' manaCost) at their triggers a second (the main skill at `main_rate`)."""
+    groups = getattr(build, "groups", None)
+    if not callable(groups):
+        return []
+    picks = []
+    for group in groups():
+        if group.get("enabled") is False or not any(g.get("name") in recovery_mod.FLUKES and g.get("support")
+                                                    and g.get("enabled", True) for g in group.get("gems") or []):
+            continue
+        for i, name in enumerate(s["name"] for s in group.get("skills") or []):
+            if name not in recovery_mod.FLUKES:
+                picks.append((group["index"], i + 1, name))
+    if not picks:
+        return []
+    rows = build.call("useRates", indices=[p[0] for p in picks], actives=[p[1] for p in picks])["rates"]
+    choices = models.press_choices(build)
+    triggered = []
+    for (index, _active, name), row in zip(picks, rows):
+        cost = number((row or {}).get("manaCost"))
+        if cost <= 0:
+            continue
+        if name == main:
+            rate, how = main_rate, "the main skill's uses at its share of the fight"
+        else:
+            rate, how, low = conditions_mod.skill_use_rate(row or {}, choices)
+            how += "; LOW" if low else ""
+        triggered.append((name, cost, rate, how))
+    return recovery_mod.fluke_refund(triggered)
+
+
 def rip_regeneration(build: Build) -> tuple[list[dict], list[dict]]:
     """(MECHC94, recovery.RIP's note) (mods, notes) for Rip: its Blood Remnants' Life Regeneration rate from the adds the
     build kills (build.kills) and the supported skill's Bleed chance (useRates' BleedChancePerHit); the best group."""
@@ -12767,6 +12799,8 @@ class Assumptions:
         # (MECHC94) other lanes' sources through build.extra_income (recovery.extra_income's note; empty by default)
         income.parts += [f"not counted: {why}" for why in
                          recovery.extra_income(income, getattr(build, "extra_income", None) or ())]
+        # (MECHC94: Fluke / Ixchel's Torment's cost back on the skills a meta triggers, recovery.FLUKES' note)
+        recovery.extra_income(income, fluke_refunds(build, main, number(stats.get("Speed")) * main_share))
         recovery.restrict(income, texts)
         income.unread = recovery.unread(texts) + [name for name, pattern in flasks.ES_STARTS_UNREAD.items()
                                                   if any(pattern.search(t) for t in lowered)]

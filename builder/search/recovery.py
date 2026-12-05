@@ -4168,3 +4168,32 @@ def rip_regen(kills: float, kills_how: str, bleed: float, stats: dict) -> tuple[
     return inc, (f"Rip: {remnants:.3f} Blood Remnants a second ({kills:.3f} enemies killed/s, {kills_how}; {bleed:.0%} "
                  f"Bleed a hit; every add taken as killed by the supported skill, LOW; each collected, MEDIUM-LOW), each "
                  f"{each:g}% increased Life Regeneration rate for {seconds:g} s: {inc:.0f}% on average (at most 100%)")
+
+
+# Fluke / Ixchel's Torment's cost recovery (MECHC94; the coverage ranking's two open support_randomise_*_recover_%_cost_on_use
+# stats, MECHD15's question "do meta-triggered skills have a cost to recover?"). SupportFlukePlayer / ...PlayerTwo (PoB
+# sup_int.lua; gem_stat_descriptions, game 26650308): "Supports Skills which Trigger other Skills. Skills Triggered by
+# Supported Skills ... recovering a random amount of their cost when Triggered"; "Skills Triggered by Supported Skills
+# recover between {0}% and {20}% of cost on use". A skill a Meta gem triggers PAYS its own Mana cost (RESEARCH70 R70-12,
+# MEDIUM-HIGH: assumptions.SIDE_MANA's note), so the recovery is real Mana income. Read as the middle of the range (the
+# manager's ruling of 12 Nov for Fluke's damage roll, supports-translated.yaml: an even spread, LOW: the game rolls it):
+# 10% of each triggered skill's Mana cost a trigger, at its triggers a second (the main skill at PoB's Speed x its share
+# of the fight; a side one at conditions.skill_use_rate's reading, 0 where that has no source: an UNDERCOUNT, said).
+# Life / other costs of triggered skills: not read (Mana only; said). Fed through build-side ExtraIncome into
+# ManaExtraIncome (plain recovery: Indigon's line stops it). PoB maps neither stat (checked: SkillStatMap / Modules, no
+# "support_randomise"). Caveats checked (by meaning: Stats ids holding recover with cost / cost_on_use, game 26650308: the
+# two Fluke stats on SupportFlukePlayer / ...PlayerTwo; the item / passive "N% chance to recover ... cost" lines are
+# other stats PoB parses; poe2db not checked).
+FLUKES = ("Fluke", "Ixchel's Torment")
+FLUKE_RECOVER = ("support_randomise_lower_recover_%_cost_on_use", "support_randomise_higher_recover_%_cost_on_use")
+FLUKE_RECOVER_RANGE = (0.0, 20.0)  # (both gems' constants, PoB sup_int.lua; the stats when the bridge gives none)
+
+
+def fluke_refund(triggered: list[tuple[str, float, float, str]], low: float = FLUKE_RECOVER_RANGE[0],
+                 high: float = FLUKE_RECOVER_RANGE[1]) -> list[ExtraIncome]:
+    """ExtraIncome rows (Mana) from (name, Mana cost a trigger, triggers a second, how) of each skill a Fluke-supported
+    meta triggers (see above)."""
+    share = max((low + high) / 2, 0.0) / 100
+    return [ExtraIncome("Mana", cost * rate * share, 1.0, f"Fluke: {share:.0%} of {name}'s {cost:,.1f} Mana cost back a "
+                        f"trigger (the middle of {low:g}-{high:g}%, LOW) x {rate:.3g}/s ({how})")
+            for name, cost, rate, how in triggered if cost > 0 and rate > 0 and share > 0]

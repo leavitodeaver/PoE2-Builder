@@ -175,3 +175,20 @@ def test_rip_hook_runs_before_fiery_death():
 
     src = inspect.getsource(assumptions.Assumptions.models)
     assert src.index("rip_regeneration(build)") < src.index("fiery_death(build)")
+
+
+def test_fluke_gives_back_ten_percent_of_each_triggered_cost():
+    rows = recovery.fluke_refund([("Fireball", 40.0, 2.0, "main"), ("Spark", 0.0, 3.0, "free"), ("Frostbolt", 20.0, 0.0, "none")])
+    assert len(rows) == 1 and rows[0].pool == "Mana" and rows[0].per_second == pytest.approx(8.0)
+    income = Income()
+    recovery.extra_income(income, rows)
+    assert income.rates["ManaExtraIncome"] == pytest.approx(8.0) and "Fluke" in income.parts[0]
+
+
+def test_fluke_hook_sits_in_life_mana_income():
+    import inspect
+
+    from builder.search import assumptions
+
+    src = inspect.getsource(assumptions.Assumptions.life_mana_income)
+    assert "fluke_refunds(build, main" in src and src.index("fluke_refunds(") < src.index("recovery.restrict(income, texts)")

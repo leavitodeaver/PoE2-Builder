@@ -83,3 +83,23 @@
             "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd"]
   test_in_game: "Kill a Bleeding enemy with a Rip-supported melee attack and pick up the Blood Remnant: Life Regeneration 10% faster for 5 s."
   status: proposed
+
+- id: model-mechc94-fluke-cost-back
+  title: "Fluke / Ixchel's Torment: triggered skills recover 0-20% of their cost a trigger (the middle, 10%, as Mana income)"
+  kind: model
+  model: recovery
+  stats: ["support_randomise_lower_recover_%_cost_on_use", "support_randomise_higher_recover_%_cost_on_use"]
+  skill: [Fluke, Ixchel's Torment]
+  confidence: LOW
+  notes: >-
+    Assumptions.fluke_refunds + recovery.fluke_refund (MECHC94; recovery.FLUKES' note) into ManaExtraIncome (build-side
+    extra income, recovery.extra_income): 10% (the middle of 0-20%, the manager's 12 Nov even-spread ruling for Fluke's
+    rolls, LOW) of each triggered skill's Mana cost (useRates' manaCost; meta-triggered skills pay their cost: RESEARCH70
+    R70-12) at its triggers a second (the main skill at PoB's Speed x its share; a side one at conditions.skill_use_rate,
+    0 without a source: an UNDERCOUNT there). Life costs not read. An UNDERCOUNT of Mana income before. (checked: PoB maps
+    neither stat; Stats ids holding recover ... cost_on_use: these two on the two Fluke gems; poe2db not checked.)
+  sources: ["builder/search/recovery.py (FLUKES, fluke_refund)", "builder/search/assumptions.py (fluke_refunds)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportFlukePlayer, SupportFlukePlayerTwo)",
+            "scratch/manager/research/meta-triggered-mana-cost-r70.md"]
+  test_in_game: "Trigger a 40-Mana spell many times through a Fluke-supported meta at 0 Mana regeneration: about 4 Mana back a trigger on average."
+  status: proposed
