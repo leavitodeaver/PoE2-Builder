@@ -161,3 +161,13 @@ def test_navira_commands_are_rows_with_their_level_values():
     assert play_row_entry("Grants Skill: Navira's Well").id == play_row_entry("Grants Skill: Navira's Oasis").id \
         == models.NAVIRA_ENTRY
     assert model_entry("Grants Skill: Navira's Well") is None  # (a row: the search doesn't re-score for it)
+
+
+def test_towering_shield_holds_its_block_increase_at_the_raised_blocks_share():
+    line = "25% increased Chance to Block if you've Blocked with a raised Shield Recently"
+    mods, notes = models.towering_shield_model([line], 1.0, 2.0)
+    import math
+    assert mods[0]["line"] == "1% increased Chance to Block"
+    assert abs(mods[0]["scale"] - 25 * (1 - math.exp(-2.0))) < 0.01
+    assert models.towering_shield_model([line], 0.0, 2.0)[0] == []
+    assert model_entry(line).id == models.TOWERING_ENTRY

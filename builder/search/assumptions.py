@@ -6714,6 +6714,18 @@ class Assumptions:
             # (COVP1: models.NAVIRA_WELL's note: play rows only)
             covp1_level = number(getattr(getattr(build.ctx, "request", None), "level", None)) or 90.0
             hand_notes = hand_notes + models.navira_rows(texts, covp1_level, stats.get("_chilled_ground"), forbidden)
+        if any(models.TOWERING_LINE.match(t.strip()) for t in texts):  # (COVP1: models.TOWERING_LINE's note)
+            from builder.search import bosses as covp1_bosses
+
+            covp1_presses = getattr(build, models.ITEM_PRESSES, None) or {}
+            covp1_raised = (1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
+                            min(1.0, number(covp1_presses[models.RAISE_SHIELD][0]) * recovery_mod.RAISED_TAP_SECONDS)
+                            if models.RAISE_SHIELD in covp1_presses else 0.0)
+            covp1_mods, covp1_notes = models.towering_shield_model(
+                texts, covp1_raised, covp1_bosses.benefit_skill_time(
+                    {**build.call("stats", fields=["enemySkillTime"]), "_boss": boss}),
+                forbidden)
+            hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
         if any(models.EMBRACE_LINE.match(t.strip()) for t in texts):  # (COVP1: models.EMBRACE_LINE's note)
             covp1_mods, covp1_notes = models.embrace_model(
                 texts, any(r.get("name") == models.EMBRACE_SKILL and not r.get("disabled") for r in skills), forbidden)

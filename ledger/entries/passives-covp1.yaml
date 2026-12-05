@@ -352,3 +352,17 @@
     LOW). If a model ever presses them in the headline, `play_row` must go.
   sources: ["builder/search/models.py (NAVIRA_*, navira_rows)", "vendor PoB Data/Skills/minion.lua 1703 / 1742"]
   status: proposed
+
+- id: model-covp1-towering-shield
+  title: 'Towering Shield, "N% increased Chance to Block if you''ve Blocked with a raised Shield Recently" (models.towering_shield_model, COVP1)'
+  kind: pob_gap
+  model: towering_shield
+  match: '^\d+(?:\.\d+)?% increased Chance to Block if you''ve Blocked with a raised Shield Recently$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Raised-shield Blocks a second = the boss's uses x the share the shield is raised (as Magma Barrier / Dazing Blocks
+    read it); held 1 - e^(-4 x blocks) of the fight (Recently = 4 s), counted as that share of the increase (MEDIUM-LOW).
+    No raised shield: 0. PoB leaves the line unparsed.
+  sources: ["builder/search/models.py (TOWERING_LINE, towering_shield_model)", "builder/search/assumptions.py (COVP1 hook)"]
+  status: proposed

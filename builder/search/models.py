@@ -47054,3 +47054,33 @@ def navira_rows(texts: Iterable[str], level: float, chilled: tuple[float, str] |
                       "play": "Lay Chilled Ground at your feet and Command Navira's Oasis on it; stand in it.",
                       "confidence": "LOW", "entry": NAVIRA_ENTRY})
     return notes
+
+
+# Towering Shield (COVP1; the open passive row 9.0): "N% increased Chance to Block if you've Blocked with a raised Shield
+# Recently" (PoB leaves it unparsed). Recently = the past 4 s (KeywordPopups Recently). Raised-shield Blocks a second =
+# the boss's uses a second (bosses.benefit_skill_time, the "when hit" pace) x the share of the fight the shield is raised
+# (1 for a main skill held raised all fight, recovery.ACTIVE_BLOCK_CHANNELS; else Raise Shield's taps a second x 0.55 s,
+# recovery.RAISED_TAP_SECONDS; else 0), every Blockable hit Blocked while raised (as Magma Barrier and Dazing Blocks read
+# it; MEDIUM). Blocks at random (Poisson): the line holds 1 - e^(-4 x blocks) of the fight, counted as that share of the
+# increase (a time average of a Block chance: the defence floors read one number, MEDIUM-LOW). No raised shield: 0, said.
+TOWERING_LINE = re.compile(r"^(\d+(?:\.\d+)?)% increased Chance to Block if you've Blocked with a raised Shield Recently$",
+                           re.I)
+TOWERING_ENTRY = "model-covp1-towering-shield"
+
+
+def towering_shield_model(texts: Iterable[str], raised: float, boss_every: float,
+                          forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(TOWERING_LINE's note) `raised` the share of the fight the shield is raised, `boss_every` the boss's seconds a use."""
+    pct = sum(float(m.group(1)) for t in texts if (m := TOWERING_LINE.match(t.strip())))
+    if pct <= 0 or TOWERING_ENTRY in forbidden:
+        return [], []
+    blocks = min(max(number(raised), 0.0), 1.0) / boss_every if boss_every > 0 else 0.0
+    share = 1 - math.exp(-RECENTLY_SECONDS * blocks)
+    note = {"label": f"{pct:g}% increased Chance to Block after a raised-shield Block*",
+            "value": f"{pct * share:.1f}% on average ({share:.0%} of the fight)",
+            "basis": (f"{blocks:.2f} raised-shield Blocks a second (the boss's uses x the shield raised "
+                      f"{number(raised):.0%} of the fight), at random: one in the past {RECENTLY_SECONDS:g} s "
+                      f"{share:.0%} of the time (MEDIUM-LOW)" if blocks > 0 else
+                      "0: the build never raises its shield (raise it to feed the line)"),
+            "confidence": "MEDIUM-LOW", "entry": TOWERING_ENTRY}
+    return ([line("1% increased Chance to Block", pct * share, tag=TOWERING_ENTRY)] if share > 0 else []), [note]
