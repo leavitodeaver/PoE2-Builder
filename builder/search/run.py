@@ -96,6 +96,23 @@ FINAL_REGROW = os.environ.get("POE2_SEARCH_FINAL_REGROW", "0") == "1"
 FINAL_REGROW_SHARE = 0.25
 FINAL_REGROW_MAX = 240.0
 FINAL_REGROW_MIN = 30.0  # (under this, a cleared tree can't grow back: a run under 120 s gets no regrow)
+# (SYNERGY6, inner.COMPLEMENTS_AT_FINISH, the manager's 5 Dec 15:43 order) the complement / payoff / chain step once on the
+# finished build gets its own time, taken from the search as the final regrow's is: COMPLEMENT_FINISH_SHARE of the run,
+# at most COMPLEMENT_FINISH_MAX; none under COMPLEMENT_FINISH_MIN. LOW, a time budget (a 610 s gate: 122 s); its gate pair
+# measures it. The final regrow's lesson applies (FINAL_REGROW's note: finalize runs on ONE worker while the others
+# wait), so the share is kept under the regrow's; POE2T11197 / 11198 (the step uncut on two finished builds) size it
+COMPLEMENT_FINISH_SHARE = 0.2
+COMPLEMENT_FINISH_MAX = 240.0
+COMPLEMENT_FINISH_MIN = 30.0
+
+
+def complement_finish_seconds(seconds: float) -> float:
+    """(SYNERGY6) finalize's complement-step time for a run of `seconds`: 0 unless POE2_SEARCH_COMPLEMENTS_AT_FINISH is
+    on, or when the share is under COMPLEMENT_FINISH_MIN (a short run)."""
+    from builder.search.inner import COMPLEMENTS_AT_FINISH
+
+    share = min(COMPLEMENT_FINISH_MAX, COMPLEMENT_FINISH_SHARE * seconds)
+    return share if COMPLEMENTS_AT_FINISH and share >= COMPLEMENT_FINISH_MIN else 0.0
 
 
 def joint_regrow_on() -> bool:
@@ -241,6 +258,7 @@ def assumption_notes(assumptions: list) -> list[str]:
 
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
+    complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
 
     def __init__(self, request: BuildRequest, prices: Any = None, workers: int | None = None,
                  seconds: float | None = None, on_event: Callable[[dict], None] | None = None,
@@ -601,6 +619,8 @@ class Run:
         regrow = min(FINAL_REGROW_MAX, FINAL_REGROW_SHARE * self.seconds)
         self.regrow_seconds = steps * regrow if regrow >= FINAL_REGROW_MIN else 0.0  # (a short run: no regrow)
         finalize += self.regrow_seconds  # (finalize's polish, then the final tree regrow: finalize_task's `regrow`)
+        self.complement_seconds = complement_finish_seconds(self.seconds)  # (SYNERGY6: finalize_task's `complement`)
+        finalize += self.complement_seconds
         search = max(self.remaining() - finalize, 10.0)
         waves = math.ceil(count / self.workers)
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
@@ -736,13 +756,15 @@ class Run:
             floor = self.floor_task() if attempt_floor(self) else None
             finalize_started = clock.now()
             for attempt in range(2):  # a worker the watchdog replaced gets one retry
-                base = finalize - self.regrow_seconds  # (the polish's own share: plan)
+                base = finalize - self.regrow_seconds - self.complement_seconds  # (the polish's own share: plan)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
-                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow) - FINALIZE_WRAP)
+                complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
+                              min(self.complement_seconds, max(0.0, self.remaining() - base - regrow)))
+                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement) - FINALIZE_WRAP)
                 final_task = ("builder.search.inner:finalize_task", {
                     "payload": self.payload, "skeleton": best["skeleton"], "state": best["state"], "seconds": polish,
-                    "regrow": regrow})
+                    "regrow": regrow, **({"complement": complement} if complement > 0 else {})})
                 if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                     final_task = coarse.wrap(final_task)
                 floor_run = coarse.wrap(floor, []) if coarse_on and floor else floor
@@ -752,7 +774,7 @@ class Run:
                 if len(finals) > 1:
                     seed_final = finals[1]
                 if self.cpu_clock:
-                    self.handed_out += polish + regrow
+                    self.handed_out += polish + regrow + complement
                 if not isinstance(final, WorkerError):
                     break
                 self.notes.append(f"finalizing failed once: {str(final).strip().splitlines()[-1][:200]}")

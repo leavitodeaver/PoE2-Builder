@@ -10,7 +10,9 @@ Worker tasks (called through EnginePool.run_tasks):
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import functools
 import itertools
 import math
 import os
@@ -396,6 +398,14 @@ SWAP_BOOST_LINES = {"Curse": r"\bcurse", "Mark": r"\bmarks?\b", "Exposure": r"\b
 # step's best single trial, both buttons within the request's cap and both used > 0 a second. OFF until gated:
 # POE2_SEARCH_SETUP_CHAIN=1 (with COMPLEMENTS or SETUP_PAYOFF on: it chains their rankings)
 SETUP_CHAIN = os.environ.get("POE2_SEARCH_SETUP_CHAIN", "0") == "1"
+# (SYNERGY6; the manager's 5 Dec 15:43 order, from SYNERGY5's tip gates POE2T11180-11188) The complement / payoff / chain
+# step run ONCE on the FINISHED build, in finalize (Search.complement_finish), with its own time share of the run
+# (run.py COMPLEMENT_FINISH_SHARE), instead of inside every search round. Inside the rounds it ran on half-made builds
+# (2b75d seed 0: best 216 DPS after round 1), finished in 0 of 12 line tasks, kept nothing and took the gear / regrow
+# steps' time: ON x0.06 / x0.38 / x0.36 of OFF; on a finished build (5f4e2f03ca, POE2T11194) it found Stampede +53.5%.
+# The per-round step stays behind its own switches (COMPLEMENTS / SETUP_PAYOFF / SETUP_CHAIN, OFF). OFF:
+# POE2_SEARCH_COMPLEMENTS_AT_FINISH=1 turns it on
+COMPLEMENTS_AT_FINISH = os.environ.get("POE2_SEARCH_COMPLEMENTS_AT_FINISH", "0") == "1"
 CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
@@ -569,6 +579,20 @@ RESULT_FIELDS = sorted(set(FACT_FIELDS) | set(SUSTAIN_FIELDS) | set(MODEL_FIELDS
 FLASK_NEED_FIELDS = tuple(sorted(set(SUSTAIN_FIELDS) | set(RECOVERY_INPUTS)))
 FLASK_OWN_RECOVERY = {"Life": (flasks.RECOVERY_FIELDS["Life"], "EnergyShieldFlaskRecovery"),
                       "Mana": (flasks.RECOVERY_FIELDS["Mana"],)}
+
+
+@contextlib.contextmanager
+def _finish_rankings():
+    """(SYNERGY6, COMPLEMENTS_AT_FINISH) The complement, setup-payoff and setup-chain rankings ON for one finalize call
+    (Search.complement_finish), the module's switches put back after it, whatever happens: the per-round step keeps its
+    own switches (a worker process runs one task at a time)."""
+    global COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN
+    saved = COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN
+    COMPLEMENTS = SETUP_PAYOFF = SETUP_CHAIN = True
+    try:
+        yield
+    finally:
+        COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN = saved
 
 
 class Search:
@@ -2899,6 +2923,32 @@ class Search:
                            "score": build.score, "dps": build.objective.dps(build.stats)}
         return True
 
+    def complement_finish(self, deadline: float) -> bool:
+        """(SYNERGY6, COMPLEMENTS_AT_FINISH) The complement, setup-payoff and setup-chain trials ONCE on the finished build
+        (finalize_task, before its finishing passes), up to `deadline`: _side_press_trials with the three rankings on for
+        this call only (the per-round switches are read where the trials run: _finish_rankings), SEARCH56's own-damage
+        ranking (SIDE_PRESS) and set 2 (SWAP_COMPLEMENTS) as their own switches say. A trial cut by the deadline is put
+        back from its snapshot, as in the rounds; the best kept only if the score rises (and holds re-applied). Its row
+        (seconds, evaluations, what each trial read, what was kept) in self.complement_finish_row. True if kept."""
+        self.complement_finish_row = {}
+        if not COMPLEMENTS_AT_FINISH or clock.now() > deadline or self.build.main_group() is None:
+            return False
+        build = self.build
+        started, evals, before = clock.now(), build.evals, build.score
+        before_dps = build.objective.dps(build.stats)
+        self.complement_rows, self.payoff_rows, self.side_press_rows, self.chain_rows = [], [], [], []
+        self.chain_kept = None
+        with _finish_rankings():
+            kept = Search._side_press_trials(self, deadline)
+        groups = {r["name"]: r for r in self.side_press_rows}
+        self.complement_finish_row = {
+            "kept": kept, "seconds": round(clock.now() - started, 1), "evaluations": build.evals - evals,
+            "before_dps": before_dps, "dps": build.objective.dps(build.stats), "before": before, "score": build.score,
+            "trials": [{k: r.get(k) for k in ("name", "ranking", "dps", "rate", "uses", "gems", "keep")}
+                       for r in groups.values()],
+            "chain_kept": self.chain_kept, "cut": clock.now() > deadline}
+        return kept
+
     def side_press_round(self, deadline: float) -> bool:
         """The side presses step: the set-2 boost trials (SYNERGY3, SWAP_COMPLEMENTS: swap_boost_round), then the side
         press / complement / payoff trials (_side_press_trials). True if either raised the score."""
@@ -4100,7 +4150,9 @@ class Search:
             ("marks", self.gems.mark_round, (deadline,)),
             ("mirages", self.gems.mirage_round, (deadline,)),
             ("roar", self.gems.roar_round, (deadline,)),
-            ("side presses", self.side_press_round, (deadline,)),  # (SEARCH56: OFF unless SIDE_PRESS)
+            # (SEARCH56: OFF unless SIDE_PRESS; SYNERGY6: called through the class, so a stand-in search without the
+            # method (test_search35) runs it switched off, as every other step)
+            ("side presses", functools.partial(Search.side_press_round, self), (deadline,)),
             ("prune and regrow", self.tree.swap_round, (deadline,)),
         ]
         if FILL_IN_SEARCH:  # (SEARCH35: after the supports step; off, the steps are as before)
@@ -5634,7 +5686,7 @@ def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
 
 
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
-                  regrow: float = 0.0) -> dict:
+                  regrow: float = 0.0, complement: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -5748,6 +5800,21 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace.append(["resolve", round(build.score, 4)])
     if search.feeder_round(clock.now() + FEEDER_SECONDS):  # (SEARCH40: a Twister build's Whirlwind feeder press)
         trace.append(["feeder press", round(build.score, 4)])
+    if complement > 0:  # (SYNERGY6, COMPLEMENTS_AT_FINISH: its own share of the run, run.py's plan; the passes below rest it)
+        try:
+            search.complement_finish(clock.now() + complement)
+        except Cancelled:
+            pass
+        row = getattr(search, "complement_finish_row", None) or {}
+        if row:
+            trials = ", ".join(f"{t['name']} {number(t.get('dps')):,.0f}" for t in row["trials"])
+            trace.append([f"complements at finish ({row['seconds']:.0f} s, {row['evaluations']} evaluations"
+                          + (", cut" if row.get("cut") else "") + "; kept "
+                          + (", ".join(g["gems"][0]["name"] for g in build.groups() if (g.get("label") or "")
+                                       in (COMPLEMENT_LABEL, PAYOFF_LABEL, CHAIN_LABEL, SIDE_PRESS_LABEL) and g["gems"])
+                             if row["kept"] else "nothing")
+                          + f"; from {number(row['before_dps']):,.0f}; trials: {trials or 'none'})",
+                          round(build.score, 4)])
     search.press_round(float("inf"))  # (the finished build's rates and their play guide rows)
     trace.append(["press rates", round(build.score, 4)])
     if search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)

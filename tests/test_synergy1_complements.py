@@ -982,3 +982,71 @@ def test_the_boost_round_holds_the_users_bar(monkeypatch, rise, kept):
     assert ("kept" in calls) is kept
     expected = "kept (Full DPS +3.0%)" if kept else "not kept (under THE USER's +3% bar: Full DPS +2.9%)"
     assert fake.swap_boost_rows[0]["keep"] == expected
+
+
+def test_the_finish_step_is_off_by_default_and_touches_nothing(monkeypatch):
+    """(SYNERGY6) Search.complement_finish does nothing unless POE2_SEARCH_COMPLEMENTS_AT_FINISH is on."""
+    monkeypatch.setattr(inner, "COMPLEMENTS_AT_FINISH", False)
+
+    class _Boom:
+        def __getattr__(self, name):
+            raise AssertionError(f"touched {name}")
+
+    fake = _fake(build=_Boom(), gems=_Boom(), ctx=_Boom())
+    assert inner.Search.complement_finish(fake, float("inf")) is False and fake.complement_finish_row == {}
+
+
+def test_the_finish_step_runs_the_three_rankings_once_and_puts_the_switches_back(monkeypatch):
+    """(SYNERGY6; the manager 5 Dec 15:43) On the finished build the complement, payoff and chain rankings are ON for the
+    one call (whatever the per-round switches say), the module's switches are put back after it (also when it raises),
+    and its row says what it read and kept."""
+    monkeypatch.setattr(inner, "COMPLEMENTS_AT_FINISH", True)
+    monkeypatch.setattr(inner, "COMPLEMENTS", False)
+    monkeypatch.setattr(inner, "SETUP_PAYOFF", False)
+    monkeypatch.setattr(inner, "SETUP_CHAIN", False)
+    seen = []
+    build = SimpleNamespace(score=1.0, stats={}, evals=0, main_group=lambda: {"index": 1})
+    build.objective = SimpleNamespace(dps=lambda stats: 100.0 * build.score)
+
+    def trials(self, deadline):
+        seen.append((inner.COMPLEMENTS, inner.SETUP_PAYOFF, inner.SETUP_CHAIN))
+        self.side_press_rows = [{"name": "Stampede", "ranking": inner.COMPLEMENT_LABEL, "dps": 153.5, "rate": 2.0,
+                                 "uses": 2.0, "gems": ["Stampede"]}]
+        build.score, build.evals = 1.535, 40
+        return True
+
+    monkeypatch.setattr(inner.Search, "_side_press_trials", trials)
+    fake = _fake(build=build)
+    assert inner.Search.complement_finish(fake, float("inf")) is True
+    assert seen == [(True, True, True)] and (inner.COMPLEMENTS, inner.SETUP_PAYOFF, inner.SETUP_CHAIN) == (False,) * 3
+    row = fake.complement_finish_row
+    assert row["kept"] is True and row["evaluations"] == 40 and row["before_dps"] == 100.0 and row["dps"] == 153.5
+    assert [t["name"] for t in row["trials"]] == ["Stampede"]
+
+    def boom(self, deadline):
+        raise RuntimeError("cut")
+
+    monkeypatch.setattr(inner.Search, "_side_press_trials", boom)
+    with pytest.raises(RuntimeError):
+        inner.Search.complement_finish(fake, float("inf"))
+    assert (inner.COMPLEMENTS, inner.SETUP_PAYOFF, inner.SETUP_CHAIN) == (False,) * 3
+
+
+def test_the_finish_step_takes_its_own_share_of_the_run(monkeypatch):
+    """(SYNERGY6) run.complement_finish_seconds: none while the switch is off; on, COMPLEMENT_FINISH_SHARE of the run (a
+    610 s gate: 122 s), at most COMPLEMENT_FINISH_MAX, none under COMPLEMENT_FINISH_MIN."""
+    from builder.search import run
+
+    monkeypatch.setattr(inner, "COMPLEMENTS_AT_FINISH", False)
+    assert run.complement_finish_seconds(610) == 0.0
+    monkeypatch.setattr(inner, "COMPLEMENTS_AT_FINISH", True)
+    assert run.complement_finish_seconds(610) == pytest.approx(122.0)
+    assert run.complement_finish_seconds(5000) == run.COMPLEMENT_FINISH_MAX
+    assert run.complement_finish_seconds(100) == 0.0  # (20 s: under the minimum)
+
+
+def test_finalize_takes_the_finish_steps_time():
+    """(SYNERGY6) finalize_task takes the complement share as its `complement` argument (run.py passes it only when > 0)."""
+    import inspect
+
+    assert inspect.signature(inner.finalize_task).parameters["complement"].default == 0.0
