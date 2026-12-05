@@ -1,0 +1,33 @@
+# MECH136 (5 Dec 2026): coverage of gem stats in MECH-A's home ground (ailments, grounds, Stun, Armour Break,
+# conditions), the manager's standing job (COV68's 'damage' slice, shared through coverage_claims.md).
+
+- id: model-mech136-syzygy
+  title: "Syzygy: Crushing Blows and a permanent Intimidate against an Ignited, Fully Armour Broken boss (models.SYZYGY, Conditions._syzygy)"
+  kind: model
+  model: syzygy
+  stats: ["crushing_blow_vs_ignited_and_fully_armour_broken", "intimidate_on_heavy_stun_vs_ignited_and_fully_armour_broken"]
+  skill: [Syzygy]
+  confidence: MEDIUM
+  notes: >-
+    The game (26650308 gem_stat_descriptions.csd 19246 / 25166): "Hits from Supported Skills are considered Crushing
+    Blows against Ignited and Fully Armour Broken Enemies"; "Heavily Stunning Enemies which are Ignited and Fully Armour
+    Broken with Supported Skills will permanently Intimidate them" (SupportSyzygyPlayer's only two effect stats; Slam
+    skills you use yourself, not Triggered / Persistent / UsedByProxy). Second source: poe2db Syzygy (same two lines,
+    "Allow Type: Slam; Excluded Type: UsedByProxy, Triggered, Persistent", not marked removed); patch notes: no hit (not
+    evidence of absence). PoB maps neither (checked: SkillStatMap.lua and Modules/*.lua name neither; sup_str.lua
+    7289-7290 lists them with no statMap), so before this both counted 0 (MECH85 / MECH114 named the undercount).
+    Model: with Syzygy in the main group and a Slam main skill, share = the boss Ignited (ailment_uptime) x Fully Armour
+    Broken (the Armour Break box's uptime), taken as independent (MEDIUM). Crushing Blows (KeywordPopups CrushingBlow:
+    "cause a Heavy Stun on enemies that are Primed for Stun"): heavy_stun_rate's refill blends the Crushing reading
+    (stun at 70% of the bar, R30-8 4b) with the plain one by the share (models.syzygy_refill; the state at the Primed
+    moment taken to hold to the full bar: the lower reading). Intimidate (KeywordPopups: 10% increased damage taken):
+    permanent from the first Heavy Stun landed while Ignited and Fully Broken, those at the Heavy Stun rate x share
+    (Poisson, MEDIUM), so over the fight (the boss's pool / Full DPS) the boss is Intimidated 1 - (1 - e^-n) / n of it,
+    n = rate x share x fight (models.syzygy_intimidated), merged into the Intimidated box with the other sources. No
+    Ignite, no Full Break, no Heavy Stun or a non-Slam main: 0, said. Moves Slam builds with Ignite and a Full Break that
+    socket Syzygy (checked: none of NINJA1's 305 sample build codes, C:/PROJECTS/PoE2-Builder-ninja/scratch/ninja1/cache, holds Syzygy; the search can now pick it for them).
+  sources: ["builder/search/models.py (SYZYGY, syzygy_refill, syzygy_intimidated, heavy_stun_rate)",
+            "builder/search/conditions.py (Conditions._syzygy)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "https://poe2db.tw/us/Syzygy"]
+  test_in_game: "Whether a Crushing Blow needs both states at the Primed hit only (the blend reads it so); LOW priority."
+  status: proposed

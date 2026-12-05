@@ -18700,7 +18700,8 @@ def dazed_stats(build) -> dict:
             "_crushing": tuple(getattr(build, "crushing", None) or (False, "")),
             "_pin_primed": bool(getattr(build, "pin_primed", False)),
             "_electrocute_primed": str(getattr(build, "electrocute_primed", "") or ""),  # (MECH100)
-            "_primed_stun": getattr(build, "primed_stun", None)}  # (MECH114: A40-1, a side Crushing Blow skill)
+            "_primed_stun": getattr(build, "primed_stun", None),  # (MECH114: A40-1, a side Crushing Blow skill)
+            "_syzygy": getattr(build, "syzygy", None)}  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
 
 
 # His Winnowing Flame's Grisly Pyres (MECH71; GEM5's verdict 14 Nov: The Unborn Lich is league-obtainable, an Abyss core
@@ -20969,6 +20970,12 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
         side_how = (f"; {side_primed[1]}: Heavy Stunned at the first use after the bar reaches {PRIMED_UNIQUE:.0%} "
                     f"(KeywordPopups PrimedStun; uses spread evenly, MEDIUM; their own Stun buildup not added): the refill "
                     f"{before:.1f} -> {refill:.1f} s")
+    syz = stats.get("_syzygy") or None  # (MECH136: Syzygy's Crushing Blows on an Ignited, Fully Broken boss)
+    if syz and number(syz[0]) > 0 and not crushing and not brink:
+        before = refill
+        refill = syzygy_refill(refill, primed_hit_refill(refill, hits, same_hit=True), number(syz[0]))
+        side_how += (f"; Syzygy: Crushing Blows while the boss is Ignited and Fully Armour Broken ({syz[1]}): the "
+                     f"refill {before:.1f} -> {refill:.1f} s (without it: {before:.1f} s)")
     every = d + refill
     basis = (f"{per_hit:.2%} of the boss's Stun bar per hit (PoB){f', {1 - uncold:.0%} of it Cold, which builds none' if uncold < 1 else ''}, "
              f"x{scale:.2f} for {bosses.of(stats).name}'s threshold ({bosses.of(stats).poise}%, the game files; PoB's is 938%), "
@@ -21023,6 +21030,42 @@ def crushing_source(texts, main: str) -> tuple[bool, str]:
     if main in CRUSHING_BLOW_SKILLS:
         return True, f"{main}'s hits are Crushing Blows (the game's crushing_blow)"
     return False, ""
+
+
+# Syzygy (MECH136; coverage templates crushing_blow_vs_ignited_and_fully_armour_broken and
+# intimidate_on_heavy_stun_vs_ignited_and_fully_armour_broken, UNDERCOUNTS named by MECH85 / MECH114 and left at 0 till
+# now). The game (26650308 gem_stat_descriptions.csd 19246 / 25166): "Hits from Supported Skills are considered Crushing
+# Blows against Ignited and Fully Armour Broken Enemies"; "Heavily Stunning Enemies which are Ignited and Fully Armour
+# Broken with Supported Skills will permanently Intimidate them" (SupportSyzygyPlayer, both stats value-less flags; the
+# support: Slam skills you use yourself, not Triggered / Persistent / UsedByProxy: PoB sup_str.lua 7268-7276). PoB maps
+# neither (checked: SkillStatMap.lua and Modules/*.lua name neither stat; sup_str lists them with no statMap). Read here:
+# with Syzygy supporting a Slam main skill, `share` = the boss Ignited x the boss Fully Armour Broken (each the build's
+# own uptime: ailment_uptime / _armour_broken; taken as independent, MEDIUM). (1) Crushing Blows: the refill to the next
+# Heavy Stun blends the Crushing reading (stun when the bar reaches 70%, R30-8 4b) with the plain one by `share` (the
+# state at the Primed moment taken to hold to the full bar, MEDIUM; a lower reading than 'each hit after Primed rolls the
+# state again'). (2) Intimidate (KeywordPopups: 10% increased damage taken): permanent from the first Heavy Stun landed
+# while Ignited and Fully Broken; those stuns come at the Heavy Stun rate x `share` (Poisson, MEDIUM), so over a fight of
+# T s the boss is Intimidated 1 - (1 - e^(-rT)) / (rT) of it (the expected time after the first such stun). No Ignite, no
+# Full Break or no Heavy Stun: 0 (said).
+SYZYGY = "Syzygy"
+SYZYGY_TYPE = "Slam"
+
+
+def syzygy_refill(refill: float, crushed: float, share: float) -> float:
+    """The refill to the next Heavy Stun with Syzygy's Crushing Blows `share` of the time (`crushed`: the refill when
+    every hit is a Crushing Blow)."""
+    share = min(max(share, 0.0), 1.0)
+    return (1 - share) * refill + share * min(refill, crushed)
+
+
+def syzygy_intimidated(stun_rate: float, share: float, fight_s: float) -> float:
+    """Share of a `fight_s`-second fight the boss is permanently Intimidated by Syzygy: from the first Heavy Stun (at
+    `stun_rate` a second) that lands while it is Ignited and Fully Broken (`share` of the time)."""
+    rate = max(stun_rate, 0.0) * min(max(share, 0.0), 1.0)
+    if rate <= 0 or fight_s <= 0:
+        return 0.0
+    n = rate * fight_s
+    return max(0.0, 1.0 - (1.0 - math.exp(-n)) / n)
 
 
 def crushing_blows(stats: dict) -> tuple[bool, str]:
@@ -21111,7 +21154,7 @@ def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
     rate, how = heavy_stun_rate(stats)
     if rate <= 0:
         return 0.0, how
-    plain_rate, _ = heavy_stun_rate({**stats, "_crushing": (False, ""), "_primed_stun": None})
+    plain_rate, _ = heavy_stun_rate({**stats, "_crushing": (False, ""), "_primed_stun": None, "_syzygy": None})
     d, _ = bosses.heavy_stun_seconds(stats)  # (MECHD11: the same length heavy_stun_rate's cycle used)
     every = 1.0 / rate
     refill = max(0.0, every - d)

@@ -15339,6 +15339,35 @@ class Conditions:
             return None
         return rates, f"{' + '.join(said)} (Crushing Blows), each taken to reach the boss (MEDIUM)"
 
+    def _syzygy(self, stats: dict, broken) -> tuple[float, str]:
+        """(MECH136, models.SYZYGY's note) (share of the main skill's hits landing on an Ignited, Fully Armour Broken
+        boss, how) with Syzygy in the main group; its permanent Intimidate merged into stats["_debuff_extra"]. 0 when
+        the main skill isn't a Slam (the support's own scope) or either state is missing."""
+        if models.SYZYGY_TYPE not in (stats.get("_main_types") or set()):
+            return 0.0, f"Syzygy supports Slam skills only, and {self.main_skill} isn't one: 0"
+        ignited = ailment_uptime(stats, "Ignite")
+        fully = number(broken[2]) if broken else 0.0
+        share = ignited * fully
+        how = (f"the boss Ignited {ignited:.0%} x Fully Armour Broken {fully:.0%} of the fight, taken as independent "
+               f"(MEDIUM): {share:.0%}")
+        if share <= 0:
+            return 0.0, how + " (no Crushing Blows, no Intimidate)"
+        stuns, _ = models.heavy_stun_rate({**stats, "_syzygy": (share, how)})
+        boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        pool = boss_pool(boss)
+        dps = probe_dps(self.build.call("stats", fields=PROBE_DPS_FIELDS))
+        fight = pool / dps if pool > 0 and dps > 0 else 0.0
+        up = models.syzygy_intimidated(stuns, share, fight)
+        if up > 0:
+            extra = stats.setdefault("_debuff_extra", {})
+            old = extra.get("conditionEnemyIntimidated")
+            said = (f"Syzygy: permanently Intimidated from the first Heavy Stun ({stuns:.3f}/s) landed while Ignited "
+                    f"and Fully Broken ({share:.0%}), over a {fight:.0f} s fight (the boss's {pool:,.0f} Life + ES at "
+                    f"{dps:,.0f} Full DPS): {up:.0%} (without Syzygy: 0)")
+            extra["conditionEnemyIntimidated"] = (
+                (1 - (1 - min(max(number(old[0]), 0.0), 1.0)) * (1 - up), f"{old[1]}; {said}") if old else (up, said))
+        return share, how
+
     def _uruk_taken(self, rate: float) -> tuple[float, str]:
         """(the fight-average % increased Physical Damage taken, how) from Uruk's Smelting on the main skill (MECH80,
         uruk_taken): its stat at the gem's level, the Full Break rate, the fight's length from the boss's pool over the
@@ -16655,6 +16684,9 @@ class Conditions:
                                              or up / models.full_break_duration(texts))
         if URUK in main_gems and number(stats.get("_full_break_rate")) > 0:  # (MECH80, G2-4: models.uruk_mods)
             stats["_uruk"] = self._uruk_taken(number(stats["_full_break_rate"]))
+        if models.SYZYGY in main_gems:  # (MECH136: Syzygy's Crushing Blows and Intimidate, models.SYZYGY's note)
+            stats["_syzygy"] = self._syzygy(stats, broken)
+            self.build.syzygy = stats["_syzygy"]
         stats["_flammability_scale"] = flammability_ignite_scale(stats)  # (MECH81: models.flammability_mods)
         if STORMFIRE in main_gems and number(stats.get("IgniteChancePerHit")) > 0:  # (MECH81, G2-2: models.stormfire_mods)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[STORMFIRE_STAT])
