@@ -93,3 +93,11 @@ def test_kulemaks_dominion_needs_a_cascadable_spell_and_skeletons():
 def test_kulemaks_dominion_is_marked():
     assert coverage.stat_covered(coverage.stat_entries(), models.KULEMAK_STAT, models.KULEMAK) == (
         "model", models.KULEMAK_ENTRY)
+
+
+def test_blood_of_rage_is_a_rage_source_at_the_flask_uses():
+    from builder.search import conditions
+
+    line = "Gain 8 Rage when you use a Life Flask"
+    assert conditions._rage_gain(line, {"_events": {"LifeFlask": (0.25, "x")}}, True)[0] == 2.0
+    assert conditions._rage_gain(line, {}, True)[0] == 0.0

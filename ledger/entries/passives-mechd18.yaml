@@ -1,0 +1,16 @@
+# Passive lines a model already reads (MECHD18, 5 Dec 2026; the coverage ranking's unclaimed passive templates).
+
+- id: passives-mechd18-blood-of-rage
+  title: Blood of Rage, Rage gained on each Life Flask use (read by MECH-C's Rage climb at the build's flask uses)
+  kind: model
+  model: rage
+  match: '^Gain (\d+) Rage when you use a Life Flask$'
+  confidence: MEDIUM
+  notes: >-
+    conditions._rage_gain reads it as a Rage source (RAGE_SOURCE; its event FLASK_EVENT -> stats["_events"]["LifeFlask"],
+    the build's Life Flask uses a second from flasks.uses_per_second, Conditions.evidence's events table), capped like
+    every gain at one every 0.5 s: 8 Rage x the flask's uses. Checked by calling the reader: with LifeFlask 0.25 uses/s,
+    2.0 Rage/s; without a flask, 0 with its note (no flat rate). PoB parses it with leftover text (ModCache: Life BASE 8
+    plus " Rage when you use a  Flask "), so it applies nothing (Item.lua's `not modLine.extra`): no PoB overcount.
+  sources: ["builder/search/conditions.py _rage_gain, _named_event, FLASK_EVENT", "PoB Data/ModCache.lua 'Gain 8 Rage when you use a Life Flask'"]
+  status: proposed
