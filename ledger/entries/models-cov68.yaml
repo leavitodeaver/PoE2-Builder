@@ -253,3 +253,82 @@
   sources: ["builder/search/bosses.py (Kills, kill_stats)", "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/killing_palm.lua"]
   test_in_game: "Not needed against a lone boss."
   status: proposed
+
+- id: model-read-cov68-frost-darts-cold-infusion
+  title: "Frost Darts consumes a Cold Infusion: a consumer found by its own stat (Assumptions.infusion_share; MECHC53)"
+  kind: model
+  model: infusions
+  stats: ["active_skill_consumes_a_cold_infusion"]
+  skill: [Frost Darts]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    assumptions.py ~13055-13070 (MECHC53, GEM34's find): a skill whose own stat sets carry
+    active_skill_consumes_a_<element>_infusion is a consumer that shares the build's Infusions of that element by uses
+    (Frost Darts is named there among the stat-only consumers). A link only; the same stat on other skills is already
+    linked by GEM34 / GEM16 / GEM53 entries or read the same way.
+  sources: ["builder/search/assumptions.py (infusion_share, the consumer test)"]
+  status: proposed
+
+- id: model-read-cov68-ball-lightning-ground-interval
+  title: "An Infused Ball Lightning lays Ignited Ground every 0.35 s: the patch at the boss (conditions.IGNITED_GROUND_TRAIL; MECH126)"
+  kind: model
+  model: ignited_ground
+  stats: ["ball_lightning_infused_burning_ground_interval_ms"]
+  skill: [Ball Lightning]
+  confidence: LOW (the model's note)
+  notes: >-
+    conditions.py ~10645-10660 (MECH79 / MECH126): the infused ball lays a new 0.9 m patch every 350 ms as it travels;
+    the ground model takes the patch it lays as it crosses the boss (Ignited Ground's Flammability on the boss); the
+    patches before / after it along the path are not counted (an UNDERCOUNT, LOW: the ball's speed isn't in the exported
+    tables, so the spacing can't be read). A link only.
+  sources: ["builder/search/conditions.py (IGNITED_GROUND_TRAIL, IGNITED_GROUND_MAKERS)"]
+  status: proposed
+
+- id: model-read-cov68-magma-barrier-endurance
+  title: "Magma Barrier's Endurance Charge on the lava-expending Block (conditions.magma_barrier_rate; MECHC36)"
+  kind: model
+  model: charges
+  stats: ["igneous_shield_gain_endurance_charge_on_block"]
+  skill: [Magma Barrier]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    The flag stat is the skill's "your next Block with your Shield raised will expend the lava to Trigger the Magma
+    Spray skill and grant you an Endurance Charge" (ActiveSkills magma_barrier); the charge readers (conditions.py
+    ~1370-1373) rate it at magma_barrier_rate: a Block with the shield RAISED after the lava's 8 s charge-up, capped
+    (MECHC36; an OVERCOUNT before, every Block counted). A link only.
+  sources: ["builder/search/conditions.py (magma_barrier_rate, the charge event reader)"]
+  status: proposed
+
+- id: model-read-cov68-tempest-bell-own-hits
+  title: "Tempest Bell's own impact and shockwave can't hit the Bell (cannot_damage_bell): the Bell model counts only the builder's Strikes on it"
+  kind: model
+  model: tempest_bell
+  stats: ["cannot_damage_bell"]
+  skill: [Tempest Bell]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    The flag stands on all three of TempestBellPlayer's sets (PoB act_int.lua ~21196 / 21264 / 21338, beside
+    skill_cannot_be_stunned): the Bell's own hits never ring it, so its shockwaves can't feed themselves. models.py's
+    Tempest Bell note (~7836-7860) counts shockwaves from the builder's Strikes that hit the Bell only (min(those hits,
+    bells x min(hit limit, duration / 0.3 s))), which is that reading. A link only.
+  sources: ["builder/search/models.py (the Tempest Bell note)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua"]
+  status: proposed
+
+- id: gem-stat-cov68-hvr-consume-orientation
+  title: "High Velocity Rounds' Fully Broken Armour consume orientation: the skill no longer consumes it (0.3.0)"
+  kind: gem_stat
+  skill: [High Velocity Rounds]
+  match: '^full_armour_break_consume_uses_projectile_orientation$'
+  replace: []
+  confidence: datamined + patch notes
+  notes: >-
+    A flag for the direction of a Fully Broken Armour CONSUME. Patch 0.3.0 (grep_notes.py --history "High Velocity
+    Rounds", the newest entry): "No longer consumes Fully Broken Armour. Instead, hitting a Fully Armour Broken enemy will
+    apply a Debuff ... additional Physical damage" (Riven Armour, the skill's current text: "applies Riven Armour to
+    enemies with Fully Broken Armour"). With no consume, the flag acts on nothing (a 0.2 leftover on the stat set).
+    conditions.py's FBA consumer note (~7490-7500) already leaves High Velocity Rounds out of the consumers on the same
+    evidence. (checked: the stat over every 26650308 stat-set / Mods / passive row: HighVelocityRoundsPlayer only; PoB
+    src: listed in its stats, no statMap)
+  sources: ["scratch/manager/research/patchnotes (0.3.0)", "builder/search/conditions.py (the FBA consumer note)"]
+  test_in_game: "Not needed."
+  status: proposed

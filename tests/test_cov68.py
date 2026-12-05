@@ -57,3 +57,15 @@ def test_batch_2_entries():
     # the Normal / Magic grant stays open (the charge readers' kills)
     assert coverage.gem_stat_pattern_entry("skill_grant_X_frenzy_charges_against_normal_and_magic_monsters",
                                            "Cull the Weak") is None
+
+
+def test_batch_3_entries():
+    covered = coverage.stat_entries()
+    for stat, skill in (("active_skill_consumes_a_cold_infusion", "Frost Darts"),
+                        ("ball_lightning_infused_burning_ground_interval_ms", "Ball Lightning"),
+                        ("igneous_shield_gain_endurance_charge_on_block", "Magma Barrier"),
+                        ("cannot_damage_bell", "Tempest Bell")):
+        assert coverage.stat_covered(covered, stat, skill)[0] == "model", stat
+    assert coverage.stat_covered(covered, "cannot_damage_bell", "Hollow Focus") is None
+    entry = coverage.gem_stat_pattern_entry("full_armour_break_consume_uses_projectile_orientation", "High Velocity Rounds")
+    assert entry.id == "gem-stat-cov68-hvr-consume-orientation" and not entry.replace
