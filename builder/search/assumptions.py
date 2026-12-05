@@ -10392,6 +10392,7 @@ class Assumptions:
                           EXTRA_REMNANT_STAT, "remnant_pickup_range_+%"])["skills"]  # (MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT)
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
+        self.build.vivid_note = conditions_mod.vivid_note(notes)  # (MECH139: Vivid Stampede's landings, conditions' reader)
         if models.companions_on():  # (BEAST4: a Tamed Companion group the search added counts in Full DPS)
             groups_now = self.build.groups()
             for index in models.added_companion_groups(groups_now):

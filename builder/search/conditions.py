@@ -8314,14 +8314,17 @@ def refreshed_absent_factor(chance: float, refresh: float, n: float) -> float:
     return min(1.0, (1 / p) / (on + 1 / p) / (1 - p) ** n)
 
 
-def ignite_events(others: list[tuple[str, float, float, float]]) -> list[tuple[float, float, float]]:
+def ignite_events(others: list[tuple[str, float, float, float]], vivid: dict | None = None
+                  ) -> list[tuple[float, float, float]]:
     """[(applications a second, chance each, duration)] for the other groups' Ignites: a hit each, but one burst a Stag
-    for Vivid Stampede (models.stag_burst)."""
+    for Vivid Stampede (models.stag_burst's reading; MECH139: over the landings that reach, `vivid` the round's note,
+    vivid_reach)."""
     out = []
     for name, h, c, d in others:
         if name == models.VIVID_STAMPEDE:
-            stags, each, spread = models.stag_burst(h, c)
-            out.append((stags, each, d + spread))
+            stags, count, _, _ = vivid_stags(h, vivid)
+            c = min(max(c, 0.0), 1.0)
+            out.append((stags, 1.0 - (1.0 - c) ** count if count > 0 else 0.0, d + stag_shock_spread(c, count)))
         else:
             out.append((h, c, d))
     return out
@@ -8347,7 +8350,7 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
         return 0.0
     landed = sum(h * c for _, h, c, _ in others)  # (each landing hit's Flammability counts: stacked_ignite_chance below)
     # (MECHB59: a Stag's landings come together, so it Ignites once: models.stag_burst's note)
-    extra = sum(h * c for h, c, _ in ignite_events(others)) if ailment == "Ignite" else landed
+    extra = sum(h * c for h, c, _ in ignite_events(others, stats.get("_vivid"))) if ailment == "Ignite" else landed
     if ailment in (stats.get("_consumes") or {}):
         return consumed_share(hits, chance, ground, extra=extra, kept=consume_reapply(stats, ailment))
     if ailment == "Ignite" and ailment not in (stats.get("_side_consumes") or {}):
@@ -8357,12 +8360,12 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
         # (MECH112: over the roll's points, each hit's own Flammability before the cap: ignite_roll_chance)
         chance = ignite_roll_chance(stats, live, together, fallback=min(1.0, chance + live)) if own else chance
         others = [(n, h, min(1.0, c + live), d) for n, h, c, d in others]
-        extra = sum(h * c for h, c, _ in ignite_events(others))
+        extra = sum(h * c for h, c, _ in ignite_events(others, stats.get("_vivid")))
     absent = (periodic_absent(chance, hits * duration) if own else 1.0) * (1.0 - ground)  # (MECH99: periodic_absent)
     if ailment == "Ignite" and own and number(stats.get("_ignite_refresh")) > 0:  # (MECH136: Eternal Flame III)
         absent *= refreshed_absent_factor(chance, min(number(stats.get("CritChance")), 100) / 100
                                           * number(stats["_ignite_refresh"]) / 100, hits * duration)
-    for h, c, d in (ignite_events(others) if ailment == "Ignite" else [o[1:] for o in others]):
+    for h, c, d in (ignite_events(others, stats.get("_vivid")) if ailment == "Ignite" else [o[1:] for o in others]):
         absent *= periodic_absent(c, h * d)
     # (side_consumed's wait to reapply, 1 / (hits x chance), over every source's applications)
     return side_consumed(1.0 - absent, stats, ailment, hits * chance + extra, 1.0, ground)
@@ -8803,16 +8806,53 @@ STAG_SHOCK_LEAP = re.compile(r"^Stags have (\d+)% more Shock Magnitude per leap$
 VIVID_LEAP_GAP = 0.5  # s between a Stag's landings (RESEARCH45 R45-10: "about 0.5 s apart", MEDIUM-LOW)
 
 
-def stag_landing_odds(chance: float) -> list[float]:
-    """[P(a Stag's highest-index Shocking landing is k), k = 0..3]: landing k Shocks and none after it."""
-    c, n = min(max(chance, 0.0), 1.0), models.VIVID_LANDINGS
+# (MECH139; MECHB110's 1d738e54, RESEARCH92 R92-8: Vivid Stampede's trigger rate is now Stags x the landings that REACH
+# the boss at the build's own distance, fewer than 4 at range, and its note carries "stags" and "landings") Every Stag
+# reader here took its rate as 4 landings a Stag (models.VIVID_LANDINGS): with fewer counted it read too few Stags (Shock
+# applications a Stag, Ignite applications, the Shocked Ground at the path's end) and too many landings a Stag. Now the
+# last assumptions round's Stampede note (vivid_note, on the build as build.vivid_note; stats["_vivid"]) gives the
+# landings a Stag counts: Stags a second = the rate / those landings (= the note's "stags"), a Stag's chance over
+# those landings only. Which leaps reach (for The Mórrigan's per-leap Shock magnitude): the note's "reach" (leap numbers
+# from 1) when it carries them, else the FIRST N leaps (LOW: at range the far leaps reach, which Shock harder, so the
+# lower reading; ROUTED to MECH-B: add "reach" to the note). No note, or the old note without "landings": all 4, the
+# old reading.
+def vivid_note(notes: list[dict]) -> dict | None:
+    """The rated Vivid Stampede note of an assumptions round (models.vivid_stampede_model's), or None."""
+    return next((n for n in notes or () if isinstance(n, dict) and n.get("entry") == models.VIVID_ENTRY
+                 and str(n.get("label", "")).startswith(f"{models.VIVID_STAMPEDE}:")), None)
+
+
+def vivid_reach(note: dict | None) -> tuple[int, list[int], str]:
+    """(landings counted a Stag, their leap indices from 0, how) from a Vivid Stampede note (see above)."""
+    n = models.VIVID_LANDINGS
+    if not isinstance(note, dict) or note.get("landings") is None:
+        return n, list(range(n)), ""
+    reach = sorted({int(number(k)) - 1 for k in note.get("reach") or () if 1 <= int(number(k)) <= n})
+    if reach:
+        return len(reach), reach, f"leaps {', '.join(str(k + 1) for k in reach)} of {n} reach the boss (the note)"
+    count = max(0, min(int(number(note.get("landings"))), n))
+    return count, list(range(count)), (f"{count} of a Stag's {n} landings reach the boss (the note; which leaps not "
+                                       f"said: the first {count}, the lower Shock magnitude, LOW)")
+
+
+def vivid_stags(uses: float, note: dict | None) -> tuple[float, int, list[int], str]:
+    """(Stags a second, landings a Stag, their leap indices, how) for Vivid Stampede's rate `uses` (landings a
+    second, its trigger rate) and the round's note (vivid_reach)."""
+    count, ks, how = vivid_reach(note)
+    return (max(uses, 0.0) / count if count > 0 else 0.0), count, ks, how
+
+
+def stag_landing_odds(chance: float, n: int | None = None) -> list[float]:
+    """[P(a Stag's highest-index Shocking landing is k), k = 0..n-1]: landing k Shocks and none after it (`n` the
+    landings a Stag counts, vivid_reach; 4 by default)."""
+    c, n = min(max(chance, 0.0), 1.0), models.VIVID_LANDINGS if n is None else n
     return [c * (1.0 - c) ** (n - 1 - k) for k in range(n)]
 
 
-def stag_shock_spread(chance: float) -> float:
+def stag_shock_spread(chance: float, n: int | None = None) -> float:
     """Expected seconds from a Stag's first Shocking landing to its last, given one Shocks (landings VIVID_LEAP_GAP
-    apart, each Shocking at `chance`)."""
-    c, n = min(max(chance, 0.0), 1.0), models.VIVID_LANDINGS
+    apart, each Shocking at `chance`; `n` the landings a Stag counts, 4 by default)."""
+    c, n = min(max(chance, 0.0), 1.0), models.VIVID_LANDINGS if n is None else n
     if c <= 0:
         return 0.0
     total = weight = 0.0
@@ -8824,7 +8864,8 @@ def stag_shock_spread(chance: float) -> float:
     return total / weight if weight > 0 else 0.0
 
 
-def stag_shock_scale(texts: list[str], chance: float = 1.0, stags: float = 0.0) -> tuple[float, str]:
+def stag_shock_scale(texts: list[str], chance: float = 1.0, stags: float = 0.0,
+                     leaps: list[int] | None = None) -> tuple[float, str]:
     """(x on Vivid Stampede's Shock magnitude while it Shocks the boss, how) from The Mórrigan's Guidance's line (see
     above); (1.0, "") without it. `chance` a landing's Shock chance (0-1); `stags` the Stags landing within one
     Shock's duration. The boss holds the strongest live Shock: over the Stags alive (periodic_absent, as the uptime),
@@ -8832,9 +8873,12 @@ def stag_shock_scale(texts: list[str], chance: float = 1.0, stags: float = 0.0) 
     pct = max((float(m.group(1)) for t in texts if (m := STAG_SHOCK_LEAP.match(t.strip()))), default=0.0)
     if pct <= 0:
         return 1.0, ""
-    n = models.VIVID_LANDINGS
-    scale = [1 + pct / 100 * k for k in range(n)]
-    odds = stag_landing_odds(chance)
+    leaps = list(range(models.VIVID_LANDINGS)) if leaps is None else sorted(leaps)  # (MECH139: those that reach)
+    n = len(leaps)
+    if n <= 0:
+        return 1.0, ""
+    scale = [1 + pct / 100 * k for k in leaps]
+    odds = stag_landing_odds(chance, n)
     window = max(stags, 0.0)
     if window < 1e-9 or sum(odds) <= 0:  # (one Stag at a time: R51-2's E)
         best = odds
@@ -8852,7 +8896,7 @@ def stag_shock_scale(texts: list[str], chance: float = 1.0, stags: float = 0.0) 
                    f"MEDIUM-HIGH); the boss holds the strongest live Shock, the highest landing that Shocked: "
                    f"x{value:.2f} at a {min(max(chance, 0.0), 1.0):.0%} chance a landing with {window:.2f} Stags a "
                    f"Shock (the landings' mean x{mean:.2f}, MECH102's reading: the lower row; the first landing as leap "
-                   f"1: up to x{1 + pct / 100 * n:.1f})")
+                   f"1: up to x{1 + pct / 100 * (leaps[-1] + 1):.1f})")
 
 
 # (MECH119; MECH117's low list item 4, an UNDERCOUNT: probe POE2T6806, b02's side Storm Lance thrown once per its 6 s,
@@ -8905,12 +8949,13 @@ def lodged_zap_source(row: dict, zap_row: dict, stay: float, stay_how: str, uses
 
 def shock_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
                  choices: dict[str, float] | None = None, top: float = 100.0, texts: list[str] | None = None,
-                 lodged: dict | None = None
+                 lodged: dict | None = None, vivid: dict | None = None
                  ) -> tuple[list[tuple[str, float, float, float]], dict[str, float], str]:
     """([(name, hits per second, chance per hit, Shock duration in s)], {name: its Shock's magnitude %}, how) for the
     build's other groups that Shock the boss (see the note above). `rows` as ignite_others; `top` the Shock maximum;
     `texts` the build's lines (stag_shock_scale); `lodged` (MECH119) {group index: (its Lodged Spear set's row, stay
-    share, how)} for a side Storm Lance's bolts (lodged_zap_source)."""
+    share, how)} for a side Storm Lance's bolts (lodged_zap_source); `vivid` (MECH139) the round's Vivid Stampede note
+    (vivid_reach)."""
     names ={g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
              for g in groups if g.get("enabled") is not False}
     out, mags, parts = [], {}, []
@@ -8936,15 +8981,16 @@ def shock_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
         leap, stag_how = 1.0, ""
         if name == models.VIVID_STAMPEDE:  # (MECH103: one application a Stag, its landings together; see the note)
             landing = chance * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
-            stags = uses / models.VIVID_LANDINGS  # (its trigger rate is landings a second: models.vivid_stampede_model)
+            # (its trigger rate is landings a second: models.vivid_stampede_model; MECH139: those that reach, the note's)
+            stags, count, leaps, reach_how = vivid_stags(uses, vivid)
             hits = stags
-            chance = 1.0 - (1.0 - landing) ** models.VIVID_LANDINGS
-            spread = stag_shock_spread(landing)
-            leap, stag_how = stag_shock_scale(texts or [], landing, stags * duration)
+            chance = 1.0 - (1.0 - landing) ** count
+            spread = stag_shock_spread(landing, count)
+            leap, stag_how = stag_shock_scale(texts or [], landing, stags * duration, leaps)
             stag_how = "; ".join(filter(None, [
-                f"one application a Stag ({stags:.3f} Stags/s: {models.VIVID_LANDINGS} landings at {landing:.2%} each "
+                f"one application a Stag ({stags:.3f} Stags/s: {count} landings at {landing:.2%} each "
                 f"= {chance:.2%} a Stag, lasting {duration:.1f} s + {spread:.2f} s from its first Shocking landing to "
-                f"its last, {VIVID_LEAP_GAP:g} s apart, R45-10 MEDIUM-LOW)", stag_how]))
+                f"its last, {VIVID_LEAP_GAP:g} s apart, R45-10 MEDIUM-LOW)", reach_how, stag_how]))
             duration += spread
         mag = max(0.0, min(top, SHOCK_BASE_MAGNITUDE * (number(effect) if effect is not None else 1.0) * leap))
         out.append((name, hits, chance, duration))
@@ -11683,11 +11729,13 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             else:
                 # (MECH103: Vivid Stampede's rate is its landings, 4 a Stag; the ground comes once a Stag, at its path's
                 # end: an OVERCOUNT x4 in grounds made before)
-                each = uses / models.VIVID_LANDINGS if name == models.VIVID_STAMPEDE else uses
+                # (MECH139: its landings that reach the boss, the round's note: vivid_reach)
+                each, count, _, reach_how = (vivid_stags(uses, stats.get("_vivid")) if name == models.VIVID_STAMPEDE
+                                             else (uses, 0, [], ""))
                 up0 = _covered(each, 1.0, ms / 1000)
                 up = walk(up0, radius, ms / 1000, each)
-                where = (f"; once a Stag ({models.VIVID_LANDINGS} landings), at the end of its full path, taken to be "
-                         "at the boss, LOW" if name == models.VIVID_STAMPEDE else "")
+                where = (f"; once a Stag ({count} landings counted{': ' + reach_how if reach_how else ''}), at the end "
+                         "of its full path, taken to be at the boss, LOW" if name == models.VIVID_STAMPEDE else "")
                 parts.append(f"{name}'s own ground on each use ({ms / 1000:g} s, {uses:.2f} uses/s, {radius:g} m{where}): "
                              f"{up:.0%}")
             off *= 1 - up
@@ -15730,6 +15778,7 @@ class Conditions:
             self.build.channelling_share = (0.0, "no line of the build names channelling: not read")
         stats["_you_bleeding"] = getattr(self.build, "you_bleeding", None)  # (MECHC46: CHARGE_WHILE_BLEEDING's note)
         stats["_bell_charges"] = getattr(self.build, "bell_charges", None)  # (MECHC54: assumptions.BELL_EATERS' note)
+        stats["_vivid"] = getattr(self.build, "vivid_note", None)  # (MECH139: Vivid Stampede's landings, vivid_reach)
         gem_types = {}
         for line in lines:
             if line["source"].startswith("gem:"):
@@ -16560,7 +16609,7 @@ class Conditions:
                                                           groups_all.get("mainSocketGroup"),
                                                           models.press_choices(self.build), top, texts,
                                                           self._lodged_zaps(group_rows, groups_all.get(
-                                                              "mainSocketGroup"), stats))
+                                                              "mainSocketGroup"), stats), vivid=stats.get("_vivid"))
         # (MECH122) Repulsion Wave's own Shocks at the curse's detonations (repulsion_wave_shock; PoB rates it nowhere)
         if self.main_skill != REPULSION_WAVE and (wave := self._repulsion_wave_shock(stats, shocks)):
             shocks = [*shocks, wave[:4]]
