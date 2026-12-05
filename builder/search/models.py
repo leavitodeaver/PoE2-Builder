@@ -23002,6 +23002,41 @@ def shapeshift_use_mods(name: str, extra: float, shifts: float, speed: float, ho
         "play": f"{name}: every press of a skill you can't use in Bear form costs {extra:g} s on {name}'s next use"}]
 
 
+# Apocalypse's Meteor lands 2 s after its trigger (MECHD16; the coverage template unleash_meteor_time_till_impact_ms,
+# 4.5; an OVERCOUNT on a moving boss). ApocalypseFirePlayer (PoB other.lua "Meteor", an Apocalypse sub-skill):
+# unleash_meteor_time_till_impact_ms 2000, apocalypse_fire.csd "Meteor lands after {0} seconds"; "Targets an area or an
+# enemy, calling down a massive meteor to strike an area" (its 1.6 m base radius) (checked: the Stats ids holding meteor
+# over GrantedEffectStatSets, Mods, PassiveSkills: only ApocalypseFirePlayer carries this one; Walking Calamity's meteor
+# stats are its own timers). models.apocalypse_model counts each Meteor trigger as 1 hit on the boss; it lands only if
+# the boss is still in its area 2 s later: bosses.still_there(stats, the area's radius (PoB's for Meteor's group, else
+# the base 1.6 m), the fall) (MECHB70's delayed-landing reading for Comet / Siege Cascade, the manager's reader rule
+# 26 Nov), so its trigger rate x that chance (a missed Meteor hits and ignites nothing). Rows: the boss standing still
+# x1 (as before); every move its mean length.
+# Caveats checked: the boss's moves (the preset's relocations, harm reading) and the build's hold on it (held_share,
+# HELD_INPUT), the area's radius (PoB's, with the build's area modifiers), the fall (the gem's value). Gap: whether a
+# Meteor that "targets an enemy" follows it (UNVERIFIED: read as landing where it was aimed; following would be x1).
+METEOR = "Meteor"
+METEOR_FALL_STAT = "unleash_meteor_time_till_impact_ms"
+METEOR_FALL, METEOR_RADIUS = 2.0, 1.6  # s, m (ApocalypseFirePlayer's constants: when PoB's numbers aren't read)
+
+
+def meteor_landing(mods: list[dict], stats: dict, fall: float, radius: float) -> tuple[list[dict], list[dict]]:
+    """(apocalypse_model's mods with Meteor's trigger rate x the chance the boss is still under it, notes)."""
+    still, how = bosses.still_there(stats, radius, fall)
+    if still >= 1.0 - 1e-9:
+        return mods, []
+    fixed = bosses.still_there(stats, radius, fall, moves="fixed")[0]
+    out = [{**m, "value": _round(number(m["value"]) * still)}
+           if m.get("skill") == METEOR and m.get("key") == "triggerRate" else m for m in mods]
+    return out, [{
+        "label": "Apocalypse's Meteor: the boss still under it when it lands*", "value": f"x{still:.3f}",
+        "confidence": "MEDIUM-LOW (the fall HIGH, game data; the boss's moves LOW)",
+        "basis": (f"Meteor lands {fall:g} s after its trigger (unleash_meteor_time_till_impact_ms; PoB and the Apocalypse "
+                  f"model count it as landing); its {radius:.2f} m area finds the boss there with {how}: x{still:.3f}. "
+                  f"Rows: the boss standing still x1; every move its mean length x{fixed:.3f}; a Meteor that follows "
+                  "its target (UNVERIFIED) x1")}]
+
+
 def add_primed_stun(primed: tuple[float, str] | None, rate: float, how: str) -> tuple[float, str] | None:
     """conditions' stats["_primed_stun"] (uses a second of Crushing Blows beside the main, how) with `rate` more."""
     if rate <= 0:

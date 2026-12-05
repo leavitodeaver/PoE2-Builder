@@ -37,6 +37,7 @@ def test_add_primed_stun_joins_the_side_crushing_blows():
     ("use_time_+_ms_if_shapeshift_required", "Furious Slam"),
     ("gain_X_guard_on_stun_per_10_strength", "Vanguard I"),
     ("gain_X_guard_on_stun_per_10_strength", "Vanguard II"),
+    ("unleash_meteor_time_till_impact_ms", "Meteor"),
 ])
 def test_mechd16_model_entries_cover_their_stats(stat, skill):
     found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
@@ -83,3 +84,18 @@ def test_shapeshift_use_time_slows_the_uses_after_each_shift_back():
 def test_shapeshift_use_time_none_without_shifts():
     mods, notes = models.shapeshift_use_mods("Maul", 0.3, 0.0, 2.0, "no presses")
     assert mods == [] and notes[0]["value"] == "0"
+
+
+def test_meteor_trigger_rate_x_the_boss_still_under_it():
+    from builder.search import bosses
+
+    stats = {"_boss": bosses.DEFAULT}
+    mods = models.apocalypse_model(1.0, "toy")[0]
+    out, notes = models.meteor_landing(mods, stats, 2.0, 1.6)
+    still = bosses.still_there(stats, 1.6, 2.0)[0]
+    assert 0 < still < 1 and notes and f"x{still:.3f}" == notes[0]["value"]
+    rate = {(m["skill"], m["key"]): m["value"] for m in mods}
+    got = {(m["skill"], m["key"]): m["value"] for m in out}
+    assert got[("Meteor", "triggerRate")] == pytest.approx(rate[("Meteor", "triggerRate")] * still, abs=1e-3)
+    assert got[("Hailstorm", "triggerRate")] == rate[("Hailstorm", "triggerRate")]
+    assert models.meteor_landing(mods, stats, 0.0, 1.6) == (mods, [])  # no fall, nothing changes

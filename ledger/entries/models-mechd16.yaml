@@ -52,3 +52,19 @@
     among those Light Stuns when it isn't the main skill (a side skill isn't rated: 0, said in the row)."
   sources: ["builder/search/assumptions.py Vanguard block (MECHC44)", "builder/search/recovery.py VANGUARD, event_guard"]
   status: approved
+
+- id: model-mechd16-meteor-landing
+  title: Apocalypse's Meteor lands 2 s after its trigger (the boss still under it)
+  kind: model
+  model: skill_models
+  stats: ["unleash_meteor_time_till_impact_ms"]
+  skill: [Meteor]
+  confidence: MEDIUM-LOW
+  notes: "models.meteor_landing via Assumptions.meteor_landing (a hook after models.apocalypse_model): Meteor's trigger
+    rate x bosses.still_there(the area's radius (PoB's setRates for its group, else 1.6 m), the fall from its level
+    stats, else 2 s) on the scored boss with the build's hold (HELD_INPUT); MECHB70's delayed-landing reading. Rows: the
+    boss standing still x1; every move its mean length; a Meteor that follows its target (UNVERIFIED) x1. Carriers
+    (checked: Stats ids holding meteor over GrantedEffectStatSets, Mods, PassiveSkills): ApocalypseFirePlayer only."
+  sources: ["builder/search/models.py meteor_landing", "builder/search/assumptions.py Assumptions.meteor_landing",
+            "apocalypse_fire.csd 'Meteor lands after {0} seconds'"]
+  status: approved

@@ -14789,6 +14789,9 @@ class Assumptions:
         crash_boss = {"_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None) or crash_bosses.DEFAULT,
                       crash_bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}
         mods, notes = models.apocalypse_model(found[0], found[1], frequency, present, crash, crash_boss)
+        if models.METEOR in present:  # (MECHD16: Meteor lands 2 s later on a moving boss, models.meteor_landing)
+            mods, meteor_notes = self.meteor_landing(skills, mods)
+            notes = notes + meteor_notes
         # The disasters count through Full DPS (MECHB8's engine probe POE2T1012: they sit in Apocalypse's own group, the
         # granted skill's, which PoB leaves out of Full DPS, so their rates alone moved nothing)
         groups = {s["group"] for s in skills if s["name"] in present and not s["disabled"] and s.get("group")}
@@ -14796,6 +14799,27 @@ class Assumptions:
             for group in groups:
                 self.extra_groups.setdefault(group, None)
         return mods, notes
+
+    def meteor_landing(self, skills: list[dict], mods: list[dict]) -> tuple[list[dict], list[dict]]:
+        """(MECHD16) models.meteor_landing for Apocalypse's Meteor: its fall from its level stats (else the gem's 2 s), its
+        area's radius from PoB's setRates for its group (else the base 1.6 m), the scored boss and the build's hold."""
+        from builder.search import bosses
+
+        build = self.build
+        meteor = next((s for s in build.call("activeSkills", levelStats=[models.METEOR])["skills"]
+                       if s.get("name") == models.METEOR and not s.get("disabled")), None)
+        if meteor is None:
+            return mods, []
+        fall = number((meteor.get("levelStats") or {}).get(models.METEOR_FALL_STAT)) / 1000 or models.METEOR_FALL
+        radius = 0.0
+        where = next((i for g in build.groups() if g["index"] == meteor.get("group")
+                      for i, x in enumerate(g.get("skills") or [], 1) if x["name"] == models.METEOR), 0)
+        if where:
+            sets = build.call("setRates", index=meteor["group"], active=where).get("sets") or []
+            radius = max((number(s.get("AreaOfEffectRadius")) for s in sets), default=0.0) / 10
+        boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        return models.meteor_landing(mods, {"_boss": boss, bosses.HELD_INPUT: getattr(build, "boss_held", None)},
+                                     fall, radius or models.METEOR_RADIUS)
 
     def life_flask_charges(self) -> float:
         """The equipped Life Flask's maximum charges (Sanguine Tides' cap), 0 with none."""
