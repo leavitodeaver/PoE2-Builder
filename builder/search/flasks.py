@@ -61,7 +61,6 @@ class Charges:
     charm_gain_inc: float = 0.0
     flask_duration_inc: float = 0.0
     charm_duration_inc: float = 0.0
-    corrupted_charm_duration_inc: float = 0.0  # (MECHC95: CORRUPTED_CHARM_DURATION's note) for a charm flaskData marks corrupted
     life_recovery_inc: float = 0.0
     mana_recovery_inc: float = 0.0
     charm_limit: int = 0
@@ -188,6 +187,9 @@ class Charges:
     # (MECHC88: OWN_OFF's note) ((item text, Charges read with that charm's own slot off), ...) for each switched-on charm
     # whose trigger is the boss's Stuns, ailments, Slows or hits on you; trigger_rate reads its event from that reading
     own_off: tuple = ()
+
+    # (MECHC95, kept LAST: from_bridge fills the fields by position)
+    corrupted_charm_duration_inc: float = 0.0  # (MECHC95: CORRUPTED_CHARM_DURATION's note) for a charm flaskData marks corrupted
 
     @classmethod
     def of(cls, build) -> Charges:
