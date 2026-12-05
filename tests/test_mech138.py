@@ -72,3 +72,13 @@ def test_djinn_commands_count_as_command_uses():
     assert models.djinn_granted_command_uses([kelari, ruzhan], [])[0] == 0.0
     # a djinn not summoned: nothing
     assert models.djinn_granted_command_uses([], texts)[0] == 0.0
+
+
+def test_spectre_no_number_entries_load():
+    from builder.ledger.coverage import gem_stat_pattern_entry
+    for stat, eid in (("monster_penalty_against_minions_damage_+%_final_vs_player_minions",
+                       "gem-mech138-monster-damage-vs-player-minions"),
+                      ("skill_can_fire_wand_projectiles", "gem-mech138-skill-can-fire-wand-projectiles"),
+                      ("damage_hit_effect_index", "gem-mech138-damage-hit-effect-index")):
+        entry = gem_stat_pattern_entry(stat, "Tail Whip")
+        assert entry is not None and entry.id == eid

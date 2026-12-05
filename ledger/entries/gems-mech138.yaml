@@ -1,0 +1,55 @@
+# MECH138 (5 Dec 2026): spectre skills' stats (COVU4's blind-spot survey: the ranking never counted Spectres.lua's 256
+# monster skills; the manager 17:34 gave MECH-A the spectre stats). Each closed with evidence; DPS first.
+
+- id: gem-mech138-monster-damage-vs-player-minions
+  title: "Monster skills' damage penalty / bonus versus PLAYER minions (no number moves on a spectre's damage to the boss)"
+  kind: gem_stat
+  match: '^monster_penalty_against_minions_damage_\+%_final_vs_player_minions$'
+  replace: []
+  confidence: MEDIUM-HIGH
+  notes: >-
+    The stat (26650308 Stats row 2628; no player-facing description in any .csd) sits on 412 monster stat sets
+    (GrantedEffectStatSets: MeleeAtAnimationSpeedUnique 100, MAASExecutionerBoss 40, MAASGiantSnakeBossSweep* 200, 16
+    Spectres.lua skills among them: SerpentClanTailWhip, CGEAbyssCocoon3FlameGeyser, ...) and on the monster mods
+    MonsterDamageVersusPlayerMinions20-40; its id scopes it to hits AGAINST the player's minions. A bound spectre using
+    such a skill is itself the player's minion hitting ENEMIES, so the clause never applies to its damage on the boss:
+    nothing to count (PoB maps it to nothing: checked, no SkillStatMap key and no Module / Class names it). The OTHER side
+    is real: boss skills carrying it hit the player's minions (spectres, companions, skeletons) for more: minion survival
+    under boss hits (LANE_RULES 'BOSS HITS ON MINIONS'), a GAP for MECH-B / MECH-D's boss-hits-on-minions reader, not a
+    DPS number. Second source: poe2db shows the raw stat only (UNVERIFIED, not read).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "data/game-26650308/tables/Mods.json",
+            "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-mech138-skill-can-fire-wand-projectiles
+  title: "Monster attacks' 'can fire wand projectiles' flag (a monster weapon-animation flag; no number moves)"
+  kind: gem_stat
+  match: '^skill_can_fire_wand_projectiles$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    A flag (no description in any 26650308 .csd) on 341 monster stat sets (Basic Attack MAS*/MeleeAtAnimationSpeed*,
+    boss attacks such as GemlingBossGemBlastCombo), 21 of them skills Spectres.lua lists (Bind Spectre): it lets a
+    monster's generic attack fire its wand's projectile when the monster wields one. A spectre's damage in PoB comes from
+    Spectres.lua's own skill data (its damage, its projectile / melee flags, its rate) and the player wields nothing for
+    it, so the flag changes no number PoB or our models compute; no Mods row or player skill carries it (checked: every
+    26650308 Mods row, GrantedEffectStatSets of every *Player set). PoB maps it to nothing (checked: SkillStatMap.lua,
+    Modules, Classes). Second source: poe2db (raw stat only, UNVERIFIED).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-mech138-damage-hit-effect-index
+  title: "damage_hit_effect_index: which hit visual a skill plays (flavour)"
+  kind: gem_stat
+  match: '^damage_hit_effect_index$'
+  replace: []
+  confidence: HIGH
+  notes: >-
+    A visual index (SparkPlayer 1009, WindSerpentsFurySnakePlayer 1019, Hellscape boss impacts 103; the one Mod carrying it
+    is HellscapeYellowLightningOverride, a colour override): no description in any 26650308 .csd, no damage term. PoB maps
+    it to nothing (checked: SkillStatMap.lua, Modules, Classes). Flavour.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "data/game-26650308/tables/Mods.json"]
+  test_in_game: "Not needed."
+  status: proposed
