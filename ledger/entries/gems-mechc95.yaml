@@ -50,3 +50,19 @@
   sources: ["builder/search/recovery.py (CHARGED_SHOTS, charged_shots_refund)", "builder/search/assumptions.py (charged_shots_refunds)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua (SupportChargedShotsPlayer)"]
   status: proposed
+
+- id: model-mechc95-barkskin-armour
+  title: "Barkskin: Armour from Energy Shield lost to Hits, stacking over its 6 s, capped at the armour items' Item Armour (recovery.barkskin_armour)"
+  kind: model
+  model: recovery
+  stats: ["barkskin_armour_to_gain_as_%_of_energy_shield_lost_to_enemy_hits"]
+  skill: [Barkskin]
+  confidence: MEDIUM-LOW
+  notes: >-
+    recovery.barkskin_armour from Assumptions.models (MECHC95; recovery.BARKSKIN's note): N% x the Energy Shield the
+    boss's landed hits take a second (recovery.es_hit_loss: objective.boss_taken less each type's Energy Shield bypass) x
+    its base duration (6 s), capped at PoB's ArmourOnAllArmourItems, as Armour BASE. Its duration increases aren't read
+    (the lower reading). PoB maps the stat nowhere. poe2db not checked.
+  sources: ["builder/search/recovery.py (BARKSKIN, es_hit_loss, barkskin_armour)", "builder/search/assumptions.py (the Barkskin block)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (BarkskinPlayer)"]
+  status: proposed

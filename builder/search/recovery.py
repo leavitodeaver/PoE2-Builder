@@ -1534,6 +1534,18 @@ def life_flows(stats: dict) -> tuple[float, float, float, float, list[str]]:
     return back, hit_life, cost, steady, parts
 
 
+def es_hit_loss(stats: dict) -> float:
+    """(MECHC95: BARKSKIN's note) the Energy Shield the boss's landed hits take a second (life_flows' Energy Shield part:
+    each type's landed damage less its Energy Shield bypass), 0 without Energy Shield."""
+    from builder.search import objective
+
+    if _num(stats.get("EnergyShield")) <= 0:
+        return 0.0
+    taken, _, _ = objective.boss_taken(stats)
+    return sum(value * (1 - min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100)
+               for t, value in taken.items())
+
+
 def full_life_share(stats: dict) -> tuple[float, str]:
     """(share of the fight on Full Life, how). `stats`: PoB's outputs objective.RECOVERY_INPUTS names, Life,
     LifePerSecondCost, ChaosInoculation, with the search's added recovery fields."""
@@ -4228,6 +4240,48 @@ def fluke_refund(triggered: list[tuple[str, float, float, str]], low: float = FL
     return [ExtraIncome("Mana", cost * rate * share, 1.0, f"Fluke: {share:.0%} of {name}'s {cost:,.1f} Mana cost back a "
                         f"trigger (the middle of {low:g}-{high:g}%, LOW) x {rate:.3g}/s ({how})")
             for name, cost, rate, how in triggered if cost > 0 and rate > 0 and share > 0]
+
+
+# Barkskin (MECHC95; the coverage audit's open gem-stat row 12.0, barkskin_armour_to_gain_as_%_of_energy_shield_lost_to_
+# enemy_hits, 43-62% by level (+0.25% a quality point); an UNDERCOUNT of Armour for a build with Energy Shield and it):
+# "While active, taking Hit damage from enemies to your Energy Shield causes you to gain Armour for a short duration.
+# Armour gained from multiple Hits can stack. The total Armour gained from this Skill cannot exceed the Item Armour on your
+# Equipped Armour Items" (its description; base_skill_effect_duration 6000). So the Armour held on average is N% x the
+# Energy Shield the boss's landed hits take a second (es_hit_loss) x the duration (steady hits, MEDIUM-LOW, as Guatelitzi's
+# Thesis above), capped at PoB's ArmourOnAllArmourItems (the equipped armour items' own Armour), into PoB as Armour BASE.
+# The skill's duration increases aren't read (its base 6 s: the lower reading, said). PoB maps the stat nowhere (BarkskinPlayer's
+# statSets carry no statMap). (checked: Stats ids holding barkskin, game 26650308: this one on BarkskinPlayer; poe2db not
+# checked.) Read from the Energy Shield lost before this Armour (its own mitigation lowers the loss: a little high).
+BARKSKIN = "Barkskin"
+BARKSKIN_STAT = "barkskin_armour_to_gain_as_%_of_energy_shield_lost_to_enemy_hits"
+BARKSKIN_DURATION_STAT = "base_skill_effect_duration"
+BARKSKIN_FIELDS = ("ArmourOnAllArmourItems",)
+
+
+def barkskin_armour(pct: float, seconds: float, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Barkskin (BARKSKIN's note): `pct` its stat, `seconds` its duration, `stats` as life_flows reads
+    them with ArmourOnAllArmourItems."""
+    from builder.search import models
+
+    if pct <= 0:
+        return [], []
+    label = "Barkskin: Armour from Energy Shield lost to Hits*"
+    lost = es_hit_loss(stats)
+    cap = max(_num(stats.get("ArmourOnAllArmourItems")), 0.0)
+    raw = pct / 100 * lost * seconds
+    armour = min(raw, cap)
+    if armour <= 0:
+        why = ("no Energy Shield, or no boss hit reaches it" if lost <= 0 else
+               "no Item Armour on your equipped armour items, the cap")
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "basis": f"{why}: no Armour from it; PoB "
+                     "applies none of the skill's stat"}]
+    return [models.raw_mod("Armour", "BASE", armour)], [{
+        "label": label, "value": f"+{armour:,.0f} Armour on average", "confidence": "MEDIUM-LOW",
+        "basis": (f"{lost:,.1f} Energy Shield a second lost to the boss's landed hits x {pct:g}% x {seconds:g} s "
+                  f"= {raw:,.0f}" + (f", capped at your armour items' {cap:,.0f} Item Armour" if raw > cap else
+                                     f" (under the {cap:,.0f} Item Armour cap)")
+                  + "; steady hits, from the loss before this Armour; PoB applies none of it"),
+        "play": "Barkskin's Armour grows with the Energy Shield the boss's hits take"}]
 
 
 # Charged Shots I (MECHC95; the coverage audit's open gem-stat row 8.0, support_charged_shots_recover_%_mana_cost_on_use;

@@ -6551,6 +6551,21 @@ class Assumptions:
             la_mods, la_notes = recovery_mod.life_lost_armour(texts, lost_read,
                                                              set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + la_mods, hand_notes + la_notes
+        bark_row = next((s for s in build.call("activeSkills", levelStats=[recovery_mod.BARKSKIN])["skills"]
+                         if s.get("name") == recovery_mod.BARKSKIN and not s.get("disabled")), None) if any(
+            s.name == recovery_mod.BARKSKIN for s in found) else None
+        if bark_row is not None:  # (MECHC95: recovery.BARKSKIN's note)
+            from builder.search import objective as bark_objective
+
+            bark_level = bark_row.get("levelStats") or {}
+            bark_added = getattr(build, "added_stats", None)
+            bark_read = {**build.call("stats", fields=sorted(set(bark_objective.RECOVERY_INPUTS)
+                                                             | set(recovery_mod.BARKSKIN_FIELDS))),
+                         **(bark_added() if callable(bark_added) else {})}
+            bark_mods, bark_notes = recovery_mod.barkskin_armour(
+                models.number(bark_level.get(recovery_mod.BARKSKIN_STAT)),
+                (models.number(bark_level.get(recovery_mod.BARKSKIN_DURATION_STAT)) or 6000) / 1000, bark_read)
+            hand_mods, hand_notes = hand_mods + bark_mods, hand_notes + bark_notes
         if any(models.ZERPHI_COST.match(t.strip()) for t in texts):  # (MECHC76: models.ZERPHI_COST's note)
             z_mods, z_notes = models.corrupted_cost_efficiency(texts, set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + z_mods, hand_notes + z_notes

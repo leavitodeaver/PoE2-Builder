@@ -59,3 +59,16 @@ def test_charged_shots_refund_every_third_shot():
     assert len(rows) == 1 and rows[0].pool == "Mana"
     assert abs(rows[0].per_second - 30.0 * 2.4 / 3) < 1e-9
     assert recovery.charged_shots_refund([("x", 30.0, 2.4, "")], every=0) == []
+
+
+def test_barkskin_armour_from_es_lost_capped_by_item_armour(monkeypatch):
+    from builder.search import recovery
+
+    monkeypatch.setattr(recovery, "es_hit_loss", lambda stats: 200.0)
+    mods, notes = recovery.barkskin_armour(50, 6.0, {"ArmourOnAllArmourItems": 10000})
+    assert mods[0]["name"] == "Armour" and abs(mods[0]["value"] - 600.0) < 1e-9
+    mods, notes = recovery.barkskin_armour(50, 6.0, {"ArmourOnAllArmourItems": 400})
+    assert abs(mods[0]["value"] - 400.0) < 1e-9 and "capped" in notes[0]["basis"]
+    assert recovery.barkskin_armour(50, 6.0, {"ArmourOnAllArmourItems": 0})[0] == []
+    monkeypatch.setattr(recovery, "es_hit_loss", lambda stats: 0.0)
+    assert recovery.barkskin_armour(50, 6.0, {"ArmourOnAllArmourItems": 1000})[0] == []
