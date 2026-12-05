@@ -71,6 +71,27 @@
   test_in_game: "Not needed (the same rule as Unbreakable's)."
   status: proposed
 
+- id: model-cov70-seraphs-heart-resistances
+  title: "Seraph's Heart: 20% of enemy hits treat your resistances as 90% (models.seraphs_heart_model)"
+  kind: model
+  model: seraphs_heart
+  stats: ["support_seraphs_heart_enemy_hits_%_chance_to_treat_all_resistances_as_90%"]
+  skill: [Seraph's Heart]
+  confidence: MEDIUM
+  notes: >-
+    SupportSeraphsHeartPlayer (Persistent + Buff skills), constant 20: "Enemy Hits have {0}% chance to treat all your
+    Resistances as being 90% while a Supported Skill is active". PoB maps it nowhere (other.lua 15616 only). Now an
+    expected hit of each type x(0.8 + 0.2 x 10% / (1 - r)), r PoB's final resistance (no change at 90% or more), as
+    <Type>DamageTakenWhenHit MORE (hits only), for Fire, Cold, Lightning and Chaos ("all your Resistances": Chaos
+    counted, MEDIUM). Moves the 12 of NINJA1's 305 builds that socket it: less damage taken from the boss's hits, so
+    EHP and the defence floors and the recovery readers; no DPS line. Two supported buffs taken as two independent rolls
+    (UNVERIFIED). Caveats checked: the stat's carriers (this support only; no Mod / passive); a "treat resistances as"
+    line elsewhere (ModParser's are about the player's hits on enemies, not hits taken); the largest-hit one-shot check
+    is better read without it (a row in the note).
+  sources: ["builder/search/models.py (SERAPH_STAT, seraphs_heart_model)", "builder/search/assumptions.py (Seraph's Heart hook)"]
+  test_in_game: "Not needed."
+  status: proposed
+
 # --- (d) no effect on a number we score -----------------------------------------------------------------------------------
 - id: gem-cov70-storm-lance-detonated-volley
   title: "Storm Lance's 0.2 s detonated volley: the 16 bolts' spread in time, not their count (no damage effect)"

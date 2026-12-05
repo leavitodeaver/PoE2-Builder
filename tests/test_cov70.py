@@ -12,6 +12,8 @@ LINKS = (
     ("active_block_light_stun_threshold_+%_final", "Raise Shield", "model-cov70-raise-shield-light-stun-threshold"),
     ("support_knights_legacy_heavy_stun_threshold_+%_final_while_performing_action", "Styrn's Mountain",
      "model-cov70-styrns-mountain-heavy-stun-threshold"),
+    ("support_seraphs_heart_enemy_hits_%_chance_to_treat_all_resistances_as_90%", "Seraph's Heart",
+     "model-cov70-seraphs-heart-resistances"),
 )
 NO_EFFECT = (
     ("overcharged_spear_detonated_duration_ms", "Storm Lance", "gem-cov70-storm-lance-detonated-volley"),
@@ -88,3 +90,15 @@ def test_styrns_mountain_raises_the_supported_shield_skills_heavy_stun_threshold
     assert plain == 1.0 and scale == pytest.approx(1.5) and any("Styrn" in w for w in what)
     both, _ = recovery.heavy_stun_scale([], {recovery.KNIGHTS_LEGACY_HEAVY: 50, recovery.UNBREAKABLE_HEAVY: 30})
     assert both == pytest.approx(1.5 * 1.3)  # (two "more" multipliers)
+
+
+def test_seraphs_heart_lowers_each_hit_type_by_the_expected_90_percent_roll():
+    mods, notes = models.seraphs_heart_model([20.0], {"Fire": 75, "Cold": 75, "Lightning": 90, "Chaos": 0})
+    by = {m["name"]: m["value"] for m in mods}
+    assert by["FireDamageTakenWhenHit"] == pytest.approx((0.8 + 0.2 * 0.1 / 0.25 - 1) * 100, abs=0.01)  # x0.88
+    assert by["ChaosDamageTakenWhenHit"] == pytest.approx((0.8 + 0.2 * 0.1 - 1) * 100, abs=0.01)  # x0.82
+    assert "LightningDamageTakenWhenHit" not in by  # (already at 90%: no change)
+    assert all(m["type"] == "MORE" for m in mods) and notes
+    assert models.seraphs_heart_model([], {"Fire": 75}) == ([], [])
+    two, _ = models.seraphs_heart_model([20.0, 20.0], {"Fire": 0, "Cold": 0, "Lightning": 0, "Chaos": 0})
+    assert two[0]["value"] == pytest.approx((1 - 0.36 + 0.36 * 0.1 - 1) * 100, abs=0.01)  # (1 - 0.8^2)

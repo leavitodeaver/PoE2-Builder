@@ -7558,6 +7558,14 @@ class Assumptions:
         if stunned > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * stunned, tag="LightStunned")]
         hand_notes = hand_notes + stun_rows
+        # (COV70: Seraph's Heart on a Persistent Buff, models.seraphs_heart_model)
+        seraph_chances = [number((x.get("supportStats") or {}).get(models.SERAPH_STAT)) for x in build.call(
+            "activeSkills", supportStats=[models.SERAPH_STAT])["skills"] if not x.get("disabled")]
+        if any(c > 0 for c in seraph_chances):
+            seraph_res = build.call("stats", fields=[f"{t}Resist" for t in models.SERAPH_TYPES])
+            seraph_mods, seraph_notes = models.seraphs_heart_model(
+                [c for c in seraph_chances if c > 0], {t: number(seraph_res.get(f"{t}Resist")) for t in models.SERAPH_TYPES})
+            hand_mods, hand_notes = hand_mods + seraph_mods, hand_notes + seraph_notes
         if any(p.match(t.strip()) for t in texts for p in (recovery_mod.FROZEN_ARMOUR, recovery_mod.BLEEDING_ARMOUR,
                                                              recovery_mod.FROZEN_REGEN)):
             # (MECHC42, MECH89's never-on rows: Armour while Frozen / Bleeding as rows, Life Regeneration while Frozen at

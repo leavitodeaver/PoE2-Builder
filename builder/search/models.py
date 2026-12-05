@@ -32495,6 +32495,47 @@ def smash_smithereens_model(stuns: float, stun_how: str, groups: list[tuple], ma
     return mods, notes, full
 
 
+# Seraph's Heart (COV70; the coverage ranking's gem-stat "damage" slice: support_seraphs_heart_enemy_hits_%_chance_to_treat_
+# all_resistances_as_90% "PoB never reads this stat"; 12 of NINJA1's 305 builds socket it). The support (game 26650308,
+# SupportSeraphsHeartPlayer, requireSkillTypes Persistent + Buff, constant 20): "Enemy Hits have {0}% chance to treat all
+# your Resistances as being 90% while a Supported Skill is active". A Persistent Buff is up all fight, so 20% of the
+# boss's hits read each resistance r as 90%: an expected hit of that type x (0.8 + 0.2 x (1 - 0.9) / (1 - r)) (r PoB's
+# final resistance, capped; r at or above 90% changes nothing, taken as no worse). Applied to PoB as <Type>DamageTakenWhenHit
+# MORE (CalcDefence 2476-2480: hits only, so damage over time is untouched, as the text's "Enemy Hits"), so EHP, the
+# floors and every boss-hit reader see it. "all your Resistances" read as Fire, Cold, Lightning AND Chaos (PoE2's four;
+# MEDIUM: the text doesn't say "Elemental"). Two supported buffs: two independent 20% rolls, 1 - 0.8^2 (UNVERIFIED; one
+# support of a kind per buff). The expected value stands for a per-hit gamble: a one-shot check (the largest hit) is
+# better read without it (a row). No Seraph's Heart on an enabled Persistent Buff: no line.
+SERAPH_STAT = "support_seraphs_heart_enemy_hits_%_chance_to_treat_all_resistances_as_90%"
+SERAPH_RESIST = 90.0
+SERAPH_TYPES = ("Fire", "Cold", "Lightning", "Chaos")
+
+
+def seraphs_heart_model(chances: list[float], resists: dict[str, float]) -> tuple[list[dict], list[dict]]:
+    """(COV70, the note above) `chances` each supported buff's chance (0-100), `resists` {type: PoB's final resistance %}
+    -> (<Type>DamageTakenWhenHit MORE mods, a note)."""
+    chance = 1.0 - math.prod(1.0 - min(max(number(c), 0.0), 100.0) / 100 for c in chances)
+    if chance <= 0:
+        return [], []
+    mods, parts = [], []
+    for t in SERAPH_TYPES:
+        r = min(number(resists.get(t)), SERAPH_RESIST)
+        factor = (1 - chance) + chance * (1 - SERAPH_RESIST / 100) / (1 - r / 100)
+        if factor < 1:
+            mods.append(raw_mod(f"{t}DamageTakenWhenHit", "MORE", (factor - 1) * 100, tag="SeraphsHeart"))
+            parts.append(f"{t} {r:g}% -> x{factor:.3f}")
+    if not mods:
+        return [], []
+    return mods, [{"label": "Seraph's Heart: less damage taken from hits*", "value": ", ".join(parts),
+                   "confidence": "MEDIUM",
+                   "basis": (f"{chance:.0%} of enemy hits treat your resistances as 90% (\"Enemy Hits have 20% chance to "
+                             "treat all your Resistances as being 90% while a Supported Skill is active\", a Persistent "
+                             "Buff: all fight), so a hit of each type is x(1 - c + c x 10% / (1 - your resistance)) on "
+                             "average; Chaos counted (\"all your Resistances\", MEDIUM); hits only"),
+                   "play": "Keep the supported Persistent Buff up. Row: the largest single hit reads no Seraph's Heart "
+                           "(an 80% chance it doesn't roll)"}]
+
+
 # Rain of Blades' Falling Blades at the rate the build's Projectile Attacks feed them (MECHB80; MECHB78's ranked list:
 # triggered_rain_of_blades_% "PoB never reads this stat", Rain of Blades in 4 of NINJA1's 305 saved builds; scratch/
 # mechb80/open_check.md row 40). The game (PoB other.lua RainOfBladesPlayer / RainOfBladesTriggeredPlayer, the game's
