@@ -11803,6 +11803,8 @@ class Assumptions:
         self.full_guard_mods = []  # (MECHC38: Guard up all fight, set by life_mana_income: the manager's ruling (ii))
         self.leech_lift_mods = []  # (MECHC84: PoB's PoE1 per-hit Leech cap lifted, set by life_mana_income; R78-5)
         self.mechd_extra_income(main)  # (MECHD17: build.extra_income's Mana Drain / Feast of Flesh, read by life_mana_income)
+        calm_mods, calm_notes = self.navira_calming()  # (MECHD17: Navira's Calming at its Commands' uptime)
+        mods, notes = mods + calm_mods, notes + calm_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         if self.full_guard_mods and any(m.get("tag") == "JadeHeritage" for m in mods):
@@ -14837,6 +14839,17 @@ class Assumptions:
             if each > uses or not uses:
                 uses, how = each, why + ("; LOW" if low else "")
         return uses, how
+
+    def navira_calming(self) -> tuple[list[dict], list[dict]]:
+        """(MECHD17; models.navira_calming_mods) Navira's Calming from the djinn's level stat and the djinn model's
+        Command presses (build.item_presses, set by djinn_commands in this settle's models pass)."""
+        build = self.build
+        navira = next((s for s in build.call("activeSkills", levelStats=[models.DJINNS["Navira"]])["skills"]
+                       if s.get("name") == models.DJINNS["Navira"] and not s.get("disabled")), None)
+        if navira is None:
+            return [], []
+        return models.navira_calming_mods(number((navira.get("levelStats") or {}).get(models.NAVIRA_CALMING_STAT)),
+                                          getattr(build, models.ITEM_PRESSES, None) or {})
 
     def mechd_extra_income(self, main: str | None) -> list[dict]:
         """(MECHD17) build.extra_income (recovery.extra_income, MECHC94) with MECH-D's sources: Mana Drain's Mana Leech

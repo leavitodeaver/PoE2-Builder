@@ -72,3 +72,18 @@
   sources: ["builder/search/models.py descent_fragment_income, descent_fragment_rate",
             "builder/search/assumptions.py mechd_extra_income", "statset_1.csd (Righteous Descent's Empowered set)"]
   status: approved
+
+- id: model-mechd17-navira-calming
+  title: Navira's Calming raises your Mana Regeneration for 4 s after each Command
+  kind: model
+  model: skill_models
+  stats: ["water_djinn_mana_wave_mana_regeneration_rate_+%"]
+  skill: ["Navira, the Last Mirage"]
+  confidence: MEDIUM
+  notes: "models.navira_calming_mods via Assumptions.navira_calming (wanted(), after the models pass): 'Triggers
+    Navira's Calming when Commanded to use a Skill, granting nearby Allies {0}% increased Mana Regeneration for 4
+    seconds' x min(1, Navira's Commands a second (the djinn model's build.item_presses) x 4 s), as PoB's ManaRegen INC
+    (linear: the mean is exact). No Command pressed: 0, said. Gap: pressing Navira only for the Mana (not a play the
+    search chooses yet)."
+  sources: ["builder/search/models.py navira_calming_mods", "summon_water_djinn.csd", "PoB minion.lua PassiveTriggeredManaWaveWaterDjinn"]
+  status: approved

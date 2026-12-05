@@ -161,3 +161,19 @@ def test_assumptions_descent_reads_the_builds_fragment_line():
 def test_descent_recover_stats_are_marked(stat):
     assert coverage.stat_covered(coverage.stat_entries(), stat, "Righteous Descent") == (
         "model", "model-mechd17-descent-fragment-recovery")
+
+
+def test_navira_calming_raises_mana_regeneration_at_its_commands_uptime():
+    mods, notes = models.navira_calming_mods(67, {"Navira's Fracturing": (0.1, "its cooldown")})
+    assert mods[0]["name"] == "ManaRegen" and mods[0]["type"] == "INC"
+    assert mods[0]["value"] == pytest.approx(67 * 0.4)
+    full = models.navira_calming_mods(67, {"Navira's Fracturing": (0.5, "x")})[0]
+    assert full[0]["value"] == pytest.approx(67)  # held up all fight
+    none_mods, none_notes = models.navira_calming_mods(67, {"Kelari's Brutality": (0.2, "x")})
+    assert none_mods == [] and "0" in none_notes[0]["value"]
+    assert models.navira_calming_mods(0, {}) == ([], [])
+
+
+def test_navira_calming_stat_is_marked():
+    assert coverage.stat_covered(coverage.stat_entries(), models.NAVIRA_CALMING_STAT, "Navira, the Last Mirage") == (
+        "model", models.NAVIRA_CALMING_ENTRY)

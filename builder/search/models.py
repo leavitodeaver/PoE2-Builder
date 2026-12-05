@@ -23204,6 +23204,44 @@ def descent_fragment_income(pct: dict[str, float], maxima: dict[str, float], fra
     return [e for e in entries if e["per_second"] > 0], how
 
 
+# Navira's Calming (MECHD17; the coverage template water_djinn_mana_wave_mana_regeneration_rate_+%, 7.5, recovery; an
+# UNDERCOUNT of Mana Regeneration: PoB lists the stat on SummonWaterDjinnPlayer with no statMap, and its triggered
+# PassiveTriggeredManaWaveWaterDjinn scores nothing). summon_water_djinn.csd: "Triggers Navira's Calming when Commanded
+# to use a Skill, granting nearby Allies {0}% increased Mana Regeneration for 4 seconds" (10 at gem 1, +3 a level: 67 at
+# 20, 127 at 40; its quality +1 a 1%). Commands a second: Navira's Commands the djinn model presses (build.item_presses,
+# Assumptions' djinn_commands: each pressed only where it pays for its cast; MECH83), so its uptime = min(1, commands x
+# 4 s) and the build's Mana Regeneration gets X% x uptime increased (PoB's ManaRegen INC: regeneration is linear in it,
+# so the mean is exact). No Command pressed: 0, said (pressing Navira only for the Mana is a play the search doesn't
+# choose yet: a GAP, named). The player is taken to stand near Navira ("nearby Allies", MEDIUM: the djinn follows you).
+# Caveats checked (by meaning: Stats ids holding water_djinn / mana_wave / navira, their Mods / PassiveSkills / stat-set
+# users: SummonWaterDjinnPlayer, PassiveTriggeredManaWaveWaterDjinn, its quality row 381): the Command rate (read, the
+# djinn model's presses), the level value (read), the duration (the text's 4 s; no duration stat on the triggered set).
+NAVIRA_CALMING_STAT, NAVIRA_CALMING_SECONDS = "water_djinn_mana_wave_mana_regeneration_rate_+%", 4.0
+NAVIRA_CALMING_ENTRY = "model-mechd17-navira-calming"
+
+
+def navira_calming_mods(value: float, presses: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Navira's Calming's increased Mana Regeneration at its uptime from Navira's Commands' presses
+    ({command name: (presses a second, how)}, the djinn model's) (see above)."""
+    navira = [c.name for c in DJINN_COMMANDS if c.djinn == DJINNS["Navira"] and c.pressed]
+    rate = sum(number((presses or {}).get(n, (0.0, ""))[0]) for n in navira)
+    if value <= 0:
+        return [], []
+    up = min(1.0, rate * NAVIRA_CALMING_SECONDS)
+    basis = (f"Navira's Calming: {value:g}% increased Mana Regeneration for {NAVIRA_CALMING_SECONDS:g} s each time "
+             f"Navira is Commanded; {rate:.3f} Commands a second ({', '.join(navira)}: the djinn model's presses): "
+             f"{up:.0%} of the fight")
+    if up <= 0:
+        return [], [{"label": "Navira's Calming: no Commands pressed*", "value": "0", "confidence": "MEDIUM",
+                     "entry": NAVIRA_CALMING_ENTRY, "basis": basis + " (no Command pays for its cast here: 0)",
+                     "play": ""}]
+    return [raw_mod("ManaRegen", "INC", value * up, tag="NaviraCalming")], [{
+        "label": "Navira's Calming: increased Mana Regeneration*", "value": f"+{value * up:.1f}%",
+        "confidence": "MEDIUM", "entry": NAVIRA_CALMING_ENTRY,
+        "basis": basis + f": +{value * up:.1f}% on average (nearby: you stay near the djinn, MEDIUM)",
+        "play": "Stay near Navira when you Command it: each Command grants Navira's Calming for 4 s."}]
+
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 
