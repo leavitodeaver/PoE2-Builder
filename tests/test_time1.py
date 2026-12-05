@@ -864,3 +864,31 @@ def test_the_ledger_writes_each_pressed_skills_granted_uses_for_energy_feed(monk
     monkeypatch.setattr(models, "LEDGER_USES", False)
     scales, _ = models.press_model(_storm_rows(), 1, {6}, choices={"Icestorm": 0.25}, asks=asks)
     assert not any(k.startswith(models.TIME_USES) for k in scales)
+
+
+def _effect_hold_ledger(ask: float):
+    # (TIME8; THE USER's Spirit Walker, POE2T11085 / 11086) a free main (persistent minions), a Command charged 6.7% of
+    # the fight paying 1M a second, and Wardbound Minions pressed for an effect (no damage of its own) asking `ask`
+    rows = [{"index": 1, "name": "Morvak", "speed": 1.0, "castRate": 1.0, "totalDPS": 1000.0},
+            {"index": 13, "name": "Wardbound Minions", "speed": 1.0, "castRate": 1.0, "totalDPS": 0.0}]
+    spent = [{"rate": rows[1], "ratio": 1.0, "time": ask, "weight": 0.0}]
+    asks = models.TimeAsks([], 0.0, [], [("Eternal Hunt's Command", 0.067)], {"Eternal Hunt's Command": 67000.0},
+                           free="Morvak's minions act on their own")
+    return models.player_time_ledger(rows, rows[0], spent, {}, [], asks)
+
+
+def test_a_no_damage_press_taking_the_whole_fight_is_flagged(monkeypatch):
+    label = "A press with no damage of its own takes the whole fight*"
+    scales, notes = _effect_hold_ledger(1.0)
+    assert scales[models.TIME_FIT + "Eternal Hunt's Command"] == 0.0  # (the ledger itself unchanged: paid first)
+    row = next(n for n in notes if n["label"] == label)
+    assert "Wardbound Minions 100.0%" in row["basis"] and "Eternal Hunt's Command" in row["basis"]
+    # the paid Ward share (MECHB101's fix: ~8.8%): room for the Command, no row
+    scales, notes = _effect_hold_ledger(0.088)
+    assert scales[models.TIME_FIT + "Eternal Hunt's Command"] == 1.0
+    assert not any(n["label"] == label for n in notes)
+    # switched off: no row, the same scales
+    monkeypatch.setattr(models, "EFFECT_FLAG", False)
+    off, notes = _effect_hold_ledger(1.0)
+    assert not any(n["label"] == label for n in notes)
+    assert off == _effect_hold_ledger(1.0)[0]

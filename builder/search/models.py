@@ -25393,6 +25393,9 @@ LEDGER_USES = os.environ.get("POE2_LEDGER_USES", "1") != "0"  # (=0: no TIME_USE
 
 
 FREE_AILMENTS = os.environ.get("POE2_LEDGER_FREE_AILMENTS", "1") != "0"  # (TIME6: =0, a free main's ailments as before)
+# (TIME8) a row when the presses made for an effect (no damage of their own: paid first) take the whole room the main's
+# lines and the objective leave: player_time_ledger's note. A warning only: no score change. =0: no row.
+EFFECT_FLAG = os.environ.get("POE2_LEDGER_EFFECT_FLAG", "1") != "0"
 
 
 def granted_ratio(g: dict) -> float:
@@ -25432,6 +25435,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         g["add"] = max(number(asks.adds.get(g["rate"].get("index"), 0.0)), 0.0)
     effects = [g for g in spent if g.get("full", g["weight"]) <= 0 and g["add"] <= 0]
     spent_effect = sum(g["time"] for g in effects)
+    room_before_effects = room  # (TIME8: EFFECT_FLAG's row)
     for g in effects:
         g["pay"], g["fit"] = 0.0, (min(1.0, room / spent_effect) if spent_effect > room else 1.0)
     room = max(0.0, room - spent_effect)
@@ -25601,6 +25605,27 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                    "charged": {what: granted[what] for what, _ in asks.charged},
                    "presses": {f"{g['rate']['name']} (group {g['rate'].get('index')})": g["time"] * g["fit"]
                                for g in spent}}})
+    if EFFECT_FLAG and effects and room_before_effects > 1e-9 and spent_effect >= room_before_effects - 1e-9:
+        # (TIME8; the manager's ruling 4 Dec 16:36 on TIME7's proposal) presses for an effect are paid first at the time
+        # they ask; where that is the whole room, every damage press and Command after them gets 0, with no comparison
+        # (THE USER's Spirit Walker: Wardbound Minions asked 1.0 at its nonstop PoB speed, Eternal Hunt's Command got 0,
+        # POE2T11085 / 11086). The fix belongs to each ask (MECH-B's press models: MECHB101's Ward-paid time for
+        # Wardbound); this row only shows the next one. No score change.
+        waiting = ([g["rate"]["name"] for g in damage if g["time"] > 0]
+                   + [c["what"] for c in cmds if c["time"] > 0]
+                   + ([who] if main is not None and not free_main and not triggered_main else []))
+        notes.append({
+            "label": "A press with no damage of its own takes the whole fight*",
+            "value": f"{spent_effect:.1%} asked of {room_before_effects:.1%}",
+            "basis": ("pressed for an effect, paid first at the time it asks: "
+                      + ", ".join(f"{g['rate']['name']} {g['time']:.1%}" for g in effects)
+                      + f" where {room_before_effects:.1%} of the fight was left after {who}'s own lines and the other "
+                      "presses; nothing is left for "
+                      + (", ".join(waiting) if waiting else "anything else")
+                      + ". Such an ask usually means a press read at its nonstop speed where something else (a cost, a "
+                      "cooldown, a duration) holds how often it can really be pressed: check that press's model"),
+            "confidence": "LOW (a warning: the ask itself is suspect)",
+        })
     return scales, notes
 
 
