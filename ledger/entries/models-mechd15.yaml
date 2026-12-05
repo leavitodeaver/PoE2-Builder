@@ -1,0 +1,44 @@
+# Gem stats the models read, or a model MECHD15 adds (MECHD15, 5 Dec 2026; the coverage audit's gem-stat slice
+# "defence / recovery / speed", the manager's 5 Dec brief). Kind `model` with `stats`: nothing is applied from here; the
+# coverage audit counts the listed stats of the listed skills as "fed to a custom model". Kind `gem_stat`: a support stat
+# translated into a line at a share the build's own numbers give (models.SHARES). Game files 26650308.
+
+- id: model-mechd15-bash-light-stun
+  title: Shield Bash and Parry's sweep always Light Stun the boss (the boss's stops)
+  kind: model
+  model: boss_stops
+  stats: ["always_light_stun"]
+  skill: [Raise Shield, Parry, Kinetic Bash]
+  confidence: datamined
+  notes: "models.bash_light_stuns via the conditions resolver (bosses.BASH_STUN_INPUT -> bosses._stop_parts' Light Stun
+    part -> act_stops (the bridge's boss action speed: fewer boss uses, forced moves and hits) and held_share): one
+    telegraphed boss hit blocked / parried every PARRY_EVERY 5 s (the user's cadence, MEDIUM), each bash / sweep a 0.5 s
+    Light Stun x the build's Stun Duration lines. Raise Shield / Kinetic Bash need the boss within the bash's reach
+    (shield_bash_reach); Parry needs an Attack main skill (parry_plan's gate). Carriers (checked: the Stats ids holding
+    light_stun over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills): ShieldBlockPlayer, ParryPlayer,
+    HazardousHoldoutPlayer implicit; no Mod or passive. PoB reads none (no statMap) and has no boss stop."
+  sources: ["builder/search/models.py bash_light_stuns", "builder/search/bosses.py _stop_parts, BASH_STUN_INPUT",
+            "shield_block.csd 'Shield Bash always Light Stuns'", "KeywordPopups LightStun"]
+  status: approved
+
+- id: support-mechd15-heavy-stun-reload
+  title: Auto Reload / Double Barrel III, reload on Heavy Stunning the boss (skipped reloads as more Attack Speed)
+  kind: gem_stat
+  support: true
+  skill: [Auto Reload, Double Barrel III]
+  support_stats: ['crossbow_reload_on_heavy_stun']
+  match: '^crossbow_reload_on_heavy_stun$'
+  replace: ['1% more Attack Speed']
+  share: heavy_stun_reload
+  confidence: theory
+  notes: >-
+    models.heavy_stun_reload_share: each Heavy Stun of the boss the supported main skill lands (heavy_stun_rate x its
+    own share of the bar's fill) refills the clip, saving half a reload on average (MEDIUM-LOW), capped at all the
+    reload time; read as more Attack Speed over PoB's crossbow cycle (EffectiveBoltCount / FiringRate +
+    EffectiveReloadTime). Game text "Supported Skills reload automatically when Heavy Stunning an enemy with them"
+    (gem_stat_descriptions.csd). Carriers (checked: Stats id over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills):
+    SupportAutoReloadPlayer, SupportDoubleBarrelPlayerThree only. PoB maps none.
+  sources: ["builder/search/models.py heavy_stun_reload_share", "PoB Modules/CalcOffence.lua 3020-3035 (the crossbow cycle)",
+            "gem_stat_descriptions.csd crossbow_reload_on_heavy_stun"]
+  test_in_game: "Heavy Stun a dummy with a supported crossbow skill mid-clip: the clip refills at once."
+  status: proposed

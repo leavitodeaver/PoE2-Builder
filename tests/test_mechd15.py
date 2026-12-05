@@ -1,0 +1,97 @@
+"""MECHD15: the coverage slice "defence / recovery / speed" gem stats (pure: no PoB engine)."""
+import pytest
+
+from builder.ledger import coverage
+from builder.search import bosses, models
+
+
+def test_raise_shield_bash_light_stuns_one_telegraphed_hit_in_reach():
+    rate, how = models.bash_light_stuns({"Raise Shield"}, [], False, 15.0)
+    assert rate == pytest.approx(1 / models.PARRY_EVERY) and "always Light Stuns" in how
+
+
+def test_raise_shield_out_of_reach_and_granted_by_text():
+    rate, how = models.bash_light_stuns(set(), ["Grants Skill: Level 20 Raise Shield"], True, 50.0)
+    assert rate == 0.0 and "beyond its bash" in how
+    rate, _ = models.bash_light_stuns(set(), ["Grants Skill: Level 20 Raise Shield", "+3 metres to Melee Strike Range"],
+                                      True, 50.0)
+    assert rate == pytest.approx(0.2)
+
+
+def test_parry_needs_an_attack_main_and_one_bash_per_hit_whatever_the_carriers():
+    assert models.bash_light_stuns({"Parry"}, [], False, 15.0)[0] == 0.0
+    assert models.bash_light_stuns({"Parry", "Raise Shield"}, [], True, 15.0)[0] == pytest.approx(0.2)
+
+
+def test_cannot_stun_and_no_carrier_give_none():
+    assert models.bash_light_stuns({"Parry"}, [], True, 15.0, cannot_stun=True)[0] == 0.0
+    assert models.bash_light_stuns({"Fireball"}, [], True, 15.0) == (0.0, "")
+
+
+def test_bash_stuns_join_the_boss_light_stun_stop():
+    stats = {"Speed": 1.0, "PhysicalHitAverage": 0.0, "HitChance": 100.0}
+    before = bosses._stop_parts(stats, ("Light Stun",))
+    after = bosses._stop_parts({**stats, bosses.BASH_STUN_INPUT: (0.2, "Raise Shield")}, ("Light Stun",))
+    assert before == []
+    assert after and after[0][0] == "Light Stun"
+    assert after[0][1] == pytest.approx(0.2 * bosses.light_stun_seconds(stats)[0])
+    assert "from Raise Shield" in after[0][2]
+
+
+def _reload_skill():
+    return models.Skill(name="Galvanic Shards", group=1)
+
+
+@pytest.fixture
+def stunning(monkeypatch):
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.1, "toy"))
+    monkeypatch.setattr(models, "own_stun_per_hit", lambda s: 1.0)
+    monkeypatch.setattr(models, "stun_uncold", lambda s: 1.0)
+    monkeypatch.setattr(models, "hits_per_second", lambda s: 1.0)
+    monkeypatch.setattr(models, "thorns_fill", lambda s, a: 0.0)
+    monkeypatch.setattr(models, "others_fill", lambda s, a: 1.0)  # half the bar from other groups
+
+
+def test_heavy_stun_reload_saves_half_a_reload_per_own_heavy_stun(stunning):
+    skill = _reload_skill()
+    stats = {"Speed": 2.0, "FiringRate": 4.0, "EffectiveBoltCount": 4.0, "EffectiveReloadTime": 1.0}
+    more, why, play = models.heavy_stun_reload_share(skill, stats, skill)
+    saved = 0.1 * 0.5 * 1.0 / 2  # 0.1 Heavy Stuns/s, half of them the main skill's, half a 1 s reload each
+    assert more == pytest.approx((1 / (1 - saved) - 1) * 100)
+    assert "50% of the bar" in why
+
+
+def test_heavy_stun_reload_none_off_main_or_without_ammo(stunning):
+    skill = _reload_skill()
+    other = models.Skill(name="Fireball", group=2)
+    stats = {"Speed": 2.0, "FiringRate": 4.0, "EffectiveBoltCount": 4.0, "EffectiveReloadTime": 1.0}
+    assert models.heavy_stun_reload_share(skill, stats, other)[0] == 0.0
+    assert models.heavy_stun_reload_share(skill, {**stats, "ChanceToNotConsumeAmmo": 100}, skill)[0] == 0.0
+    assert models.heavy_stun_reload_share(skill, {**stats, "EffectiveReloadTime": 0}, skill)[0] == 0.0
+
+
+def test_heavy_stun_reload_registered():
+    assert models.SHARES["heavy_stun_reload"] is models.heavy_stun_reload_share
+
+
+@pytest.mark.parametrize("stat, skill", [
+    ("always_light_stun", "Raise Shield"),
+    ("always_light_stun", "Parry"),
+])
+def test_mechd15_model_entries_cover_their_stats(stat, skill):
+    found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert found is not None and found[0] == "model"
+
+
+def test_heavy_stun_reload_entry_is_a_share_gem_stat():
+    entry = coverage.gem_stat_pattern_entry("crossbow_reload_on_heavy_stun", "Auto Reload")
+    assert entry is not None and entry.raw["share"] == "heavy_stun_reload"
+
+
+def test_heavy_stun_reload_reaches_gem_stat_model(stunning):
+    skill = models.Skill(name="Galvanic Shards", group=1, support_stats={"crossbow_reload_on_heavy_stun": 1.0})
+    stats = {"Speed": 2.0, "FiringRate": 4.0, "EffectiveBoltCount": 4.0, "EffectiveReloadTime": 1.0}
+    mods, notes = models.gem_stat_model([skill], stats=stats, main=skill)
+    mine = [m for m in mods if m.get("entry") == "support-mechd15-heavy-stun-reload"]
+    assert mine and mine[0]["skill"] == "Galvanic Shards"
+    assert any("more Attack Speed" in n["basis"] for n in notes if n.get("entry") == "support-mechd15-heavy-stun-reload")

@@ -7492,6 +7492,54 @@ def emergency_reload_clip(skill: Skill, stats: dict, main: Skill | None = None) 
     return more, how, play + f" Without it: PoB's damage; with it: {more:.3g}% more on {main.name}."
 
 
+# `share: heavy_stun_reload` (MECHD15; the coverage template crossbow_reload_on_heavy_stun, 10.0; an UNDERCOUNT PoB can't
+# see). Auto Reload and Double Barrel III (game files 26650308: SupportAutoReloadPlayer / SupportDoubleBarrelPlayerThree
+# implicit crossbow_reload_on_heavy_stun; gem_stat_descriptions "Supported Skills reload automatically when Heavy Stunning
+# an enemy with them") (checked: the Stats id over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: those two
+# supports only; PoB maps it nowhere: sup_str.lua lists it with no statMap, CalcOffence's crossbow cycle has no reader).
+# PoB's crossbow cycle (CalcOffence 3020-3035): a clip of EffectiveBoltCount fired at FiringRate, then
+# EffectiveReloadTime. Each Heavy Stun of the boss the supported MAIN skill lands (heavy_stun_rate x the main skill's
+# share of the bar's fill: its own hits' buildup over all the buildup, Thorns / Blood Loss / other groups' finish the bar
+# for no reload) refills the clip at a random point of the cycle: on average half a reload saved (the clip half spent,
+# or half the reload left; MEDIUM-LOW), never more than all the reload time. The saved share f of the cycle is read as
+# 1 / (1 - f) - 1 more Attack Speed (attack speed scales both the firing and the reload: PoB's Speed and ReloadSpeed
+# both read "Speed"). A supported skill that isn't the main skill: 0, said (its Heavy Stuns aren't worked out here, an
+# undercount if it stuns). Unlimited Ammunition (ChanceToNotConsumeAmmo >= 100): no reload to save. Row: no Heavy Stuns, 0.
+# Caveats checked: what moves it: the Heavy Stun rate (every reader of heavy_stun_rate: the boss's threshold, the x6
+# repeat, Daze, Brink, "cannot Stun", Stun Duration), the reload's length and the instant-reload chance (PoB's
+# EffectiveReloadTime), the clip (EffectiveBoltCount); the line's own speed (prev) taken back out of the hits it reads.
+def heavy_stun_reload_share(skill: Skill, stats: dict, main: Skill | None = None,
+                            prev: float = 0.0) -> tuple[float, str, str]:
+    play = ("Heavy Stun the boss with the supported crossbow skill: each Heavy Stun reloads its clip, skipping the reload.")
+    if main is None or main.name != skill.name or main.group != skill.group:
+        return 0.0, ("not the main skill: its own Heavy Stuns of the boss aren't worked out (0; an undercount if it "
+                     "stuns)"), play
+    if number(stats.get("ChanceToNotConsumeAmmo")) >= 100:
+        return 0.0, "no Ammunition consumed: no reload to skip", play
+    reload = max(number(stats.get("EffectiveReloadTime")), 0.0)
+    firing, bolts = number(stats.get("FiringRate")), number(stats.get("EffectiveBoltCount")) or number(stats.get("BoltCount"))
+    if reload <= 0 or firing <= 0 or bolts <= 0:
+        return 0.0, "PoB gives the main skill no crossbow reload (no ReloadTime / BoltCount): nothing to skip", play
+    scale = 1 + max(number(prev), 0.0) / 100  # (its own last line, in the Speed the hits read)
+    base = {**stats, "Speed": number(stats.get("Speed")) / scale}
+    rate, how = heavy_stun_rate(base)
+    if rate <= 0:
+        return 0.0, f"no Heavy Stuns: {how}", play
+    at = at_main_share(base)
+    own = own_stun_per_hit(at) * stun_uncold(at) * hits_per_second(at)
+    total = own + thorns_fill(at, "HeavyStun") + max(0.0, number(at.get("_blood_loss_fill"))) + others_fill(at, "HeavyStun")
+    mine = own / total if total > 0 else 0.0
+    if mine <= 0:
+        return 0.0, f"the main skill's own hits build none of the Heavy Stun bar ({how})", play
+    cycle = bolts / firing + reload
+    saved = min(rate * mine * reload / 2, reload / cycle)
+    more = (1 / (1 - saved) - 1) * 100 if saved < 1 else 0.0
+    why = (f"{rate * mine:.3f} Heavy Stuns a second by the main skill ({how}; its own hits {mine:.0%} of the bar's fill), "
+           f"each skipping half a {reload:.3g} s reload on average (MEDIUM-LOW) of a {cycle:.3g} s clip cycle: {saved:.1%} "
+           f"of the time saved, {more:.3g}% more Attack Speed")
+    return more, why, play + f" Without Heavy Stuns: PoB's speed; with them: {more:.3g}% more Attack Speed."
+
+
 # `share: kelari_beetles` (GEM10; an OVERCOUNT on a lone boss, an undercount with many corpses): Kelari's Malediction
 # (CorpseBeetlesPlayer). corpse_beetles.csd (game 26476662): skill_specific_stat_description_mode "Summons {0} Beetles per
 # Corpse consumed" (2), "{0} second duration between Corpse consumptions" (base_secondary_skill_effect_duration: 1.5 s
@@ -10988,6 +11036,7 @@ SHARES = {"alignment": alignment_match_share, "cadence": cadence_share, "heavy_s
           "shotgun_fragment_count": shotgun_fragment_count_share,
           "vruun_combo": vruun_combo_share, "rain_landing": rain_landing_share,
           "emergency_reload": emergency_reload_share, "kelari_beetles": kelari_beetles_share,
+          "heavy_stun_reload": heavy_stun_reload_share,
           "descent_fragments": descent_fragments_share,
           "cooldown_skills": cooldown_skills_share}
 MODEL_FIELDS.extend(f for f in ("ProjectileSpeedMod",) if f not in MODEL_FIELDS)  # (rain_landing_share)
@@ -22734,6 +22783,59 @@ def action_light_stun_lost(stats: dict, raise_pct: float, share: float, lost_of:
     return lost, (f"{what}, for its {share:.0%} of the fight: {plain:.1%} -> {lost:.1%} of the fight lost to Light "
                   "Stuns"), [("without the main skill's while-using line (as before)", plain),
                              ("the while-using reading all fight", raised)]
+
+
+# Shield Bash and Parry's sweep "always Light Stun" (MECHD15; the coverage template always_light_stun, 15.0). Game files
+# 26650308: always_light_stun is an implicit stat of ShieldBlockPlayer (Raise Shield: "Release immediately after Blocking
+# when an enemy is close to perform a Shield Bash, damaging and Stunning enemies"; shield_block.csd "Shield Bash always
+# Light Stuns"), ParryPlayer (Parry: "Block the Hit and retaliate with a quick sweep") and HazardousHoldoutPlayer
+# (Kinetic Bash, "[DNT]" in its ActiveSkills description: maybe unreleased, UNVERIFIED, so read like Raise Shield when a
+# build has it) (checked: Stats ids holding light_stun (15) over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills:
+# no Mod or passive grants always_light_stun; PoB reads none: no statMap for it). PoB has no boss stop at all; ours
+# (bosses.act_stops / held_share) counted only the MAIN skill's Light Stuns (light_stun_rate) and the Pins'. So a build
+# with one of these blocks or parries the boss's telegraphed hits at the cadence the user called fair (PARRY_EVERY, one
+# every 5 s, MEDIUM; the same cadence challenge_share's Shield Bash and parry_plan read), one bash / sweep each, each a
+# Light Stun of the boss (bosses.light_stun_seconds). One per telegraphed hit whatever the number of carriers (a hit
+# is blocked once). Raise Shield / Kinetic Bash need the boss within the bash's reach (shield_bash_reach, R26-63);
+# Parry only with an Attack main skill (parry_plan's own gate: a Spell build gains nothing from parrying, so it doesn't;
+# parry_plan's later pay-off test isn't re-run here, the upper reading, LOW). "Your Hits cannot Stun" (Flag:CannotStun)
+# is read as winning over "always" (the lower reading, UNVERIFIED). Row: never blocked / parried (0).
+# Caveats checked (LANE_RULES 'ASSUMPTION CAVEATS'): what changes the rate: the boss's telegraphed hits (PARRY_EVERY, the
+# user's cadence), the bash's reach (the build's Melee Strike Range lines, read), the Light Stun's length (Stun Duration
+# lines, read in light_stun_seconds), "cannot Stun" (read), the boss's own Light Stun immunity (no preset carries one:
+# bosses.py reads none for Light Stuns, as light_stun_rate). Gaps: the Shield Bash / sweep's own damage (PoB's, not this).
+BASH_STUN_SKILLS = ("Raise Shield", "Kinetic Bash", "Parry")
+BASH_STUN_GRANT = re.compile(r"Grants Skill:[^.;]*\b(Raise Shield|Parry|Kinetic Bash)\b", re.I)
+
+
+def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance: float | None,
+                     cannot_stun: bool = False) -> tuple[float, str]:
+    """(Light Stuns of the boss a second from Shield Bash / Parry's sweep, how); (0, why) when none apply. `skill_names`:
+    the build's enabled active skills; `texts`: its lines ("Grants Skill: ..." and Melee Strike Range); `distance` in
+    units (None: POWER_FALLBACK_DISTANCE). The notes above."""
+    names = {n for n in skill_names or () if n in BASH_STUN_SKILLS}
+    names |= {m.group(1).title() for t in texts or () if (m := BASH_STUN_GRANT.search(str(t)))}
+    if not names:
+        return 0.0, ""
+    if cannot_stun:
+        return 0.0, f"{', '.join(sorted(names))}: \"Your Hits cannot Stun enemies\" read as winning over \"always Light Stuns\" (UNVERIFIED)"
+    far = POWER_FALLBACK_DISTANCE if not distance else distance
+    reach = shield_bash_reach(list(texts or ()))
+    used, why = [], []
+    for name in sorted(names):
+        if name == "Parry":
+            (used if attack_main else why).append(
+                "Parry" if attack_main else "Parry (the main skill isn't an Attack: it doesn't parry, as parry_plan)")
+        elif far <= reach:
+            used.append(name)
+        else:
+            why.append(f"{name} (the boss {far / 10:g} m away, beyond its bash's {reach / 10:g} m reach)")
+    if not used:
+        return 0.0, "no bash / sweep reaches the boss: " + "; ".join(why)
+    rate = 1 / PARRY_EVERY
+    return rate, (f"{' / '.join(used)} always Light Stuns: one telegraphed boss hit blocked / parried every "
+                  f"{PARRY_EVERY:g} s (the user's cadence, MEDIUM), {rate:.2f} Light Stuns a second (always_light_stun, PoB "
+                  "reads none)" + (f"; not: {'; '.join(why)}" if why else "") + "; row: never blocked / parried, 0")
 
 
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)

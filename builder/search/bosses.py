@@ -666,6 +666,7 @@ HELD_HOW = ("Frozen / Electrocuted / Heavy Stunned / Pinned / Light Stunned by y
             "joined as independent, LOW-MEDIUM; the tallies' high end taken as the unheld boss; if the videos' players "
             "held it as much as you, the tally unchanged")
 HELD_SKIP = "_held_skip"  # stats key: ailments a reader already holds the boss for itself (conditions.ground_stay's Freeze)
+BASH_STUN_INPUT = "_bash_stuns"  # stats key: (Light Stuns a second, how) from Shield Bash / Parry (models.bash_light_stuns; MECHD15)
 HELD_INPUT = "_held"  # stats key: a (share, how) the conditions resolver worked out (Build.boss_held), for bare boss stats
 _BUILD_FIELDS = ("FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg", "HeavyStunBuildupAvg",
                  "PhysicalHitAverage", "_buildup_others")
@@ -690,15 +691,20 @@ def _stop_parts(stats: dict, kinds: tuple[str, ...]) -> list[tuple[str, float, s
             out.append(("Heavy Stun", share, how))
     if "Light Stun" in kinds and "Light Stun" not in skip:
         light, light_how = models.light_stun_rate(stats, "Melee" in (stats.get("_main_types") or set()))
+        # (MECHD15) Shield Bash / Parry's sweep always Light Stun (models.bash_light_stuns, worked out by the conditions
+        # resolver: BASH_STUN_INPUT)
+        bash, bash_how = stats.get(BASH_STUN_INPUT) or (0.0, "")
         pin_period = models.immobilise_period(stats, "Pin")
         # (a Pin's own Light Stun sits inside the Pin: where the Pin itself is counted (held_share; act_stops with
         # "Pinned enemies cannot perform actions") it isn't counted again)
         pins = 1 / pin_period if pin_period > 0 and "Pin" not in kinds else 0.0
         each, each_how = light_stun_seconds(stats)
-        share = min(1.0, (light + pins) * each)
+        bash = max(float(bash or 0.0), 0.0)
+        share = min(1.0, (light + pins + bash) * each)
         if share > 0:
             out.append(("Light Stun", share, f"{light:.3f} Light Stuns a second from hits ({light_how})"
-                        + (f" + {pins:.3f} from Pins" if pins > 0 else "") + f", {each:.3g} s each ({each_how})"))
+                        + (f" + {pins:.3f} from Pins" if pins > 0 else "")
+                        + (f" + {bash:.3f} from {bash_how}" if bash > 0 else "") + f", {each:.3g} s each ({each_how})"))
     if "Time Freeze" in kinds and "Time Freeze" not in skip and (frozen := stats.get(TIME_FREEZE_INPUT)):
         if float(frozen[0]) > 0:
             out.append(("Time Freeze", min(1.0, float(frozen[0])), str(frozen[1])))

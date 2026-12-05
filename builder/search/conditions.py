@@ -6453,6 +6453,9 @@ EVIDENCE_FIELDS.extend(f for f in ("AreaOfEffectMod",) if f not in EVIDENCE_FIEL
 EVIDENCE_FIELDS.extend(f for f in ("PoisonDPS",) if f not in EVIDENCE_FIELDS)  # (MECH89: Corrosion's Poison Armour Break)
 EVIDENCE_FIELDS.extend(f for f in ("HitSpeed", "HitTime", "Duration") if f not in EVIDENCE_FIELDS)  # (MECH127 / MECH131: timed_hits_per_use)
 EVIDENCE_FIELDS.extend(f for f in ("DualWieldDoubleHits",) if f not in EVIDENCE_FIELDS)  # (MECH120: dual_wield_hits_per_use)
+# (MECHD15) "Your Hits cannot Stun enemies" for the boss stops (bosses._stop_parts: light_stun_rate and
+# models.bash_light_stuns; before, the evidence pass never fetched it, so act_stops counted a cannot-Stun build's Light Stuns)
+EVIDENCE_FIELDS.extend(f for f in ("Flag:CannotStun",) if f not in EVIDENCE_FIELDS)
 # (MECH122, an UNDERCOUNT: Charged Mark's ground at a Bloodhound's Mark's Activations, charged_mark -> models.
 # mark_activations -> bloodhound_fill, read no Blood Loss for ANY main skill: these fields weren't fetched here)
 EVIDENCE_FIELDS.extend(f for f in ("BleedDPS", "HeavyStunPerDamage", "HeavyStunHitMult") if f not in EVIDENCE_FIELDS)
@@ -17267,6 +17270,12 @@ class Conditions:
         self.build.time_freeze = self._time_freeze(groups_now)
         if self.build.time_freeze:
             stop_stats[bosses.TIME_FREEZE_INPUT] = (self.build.time_freeze[0], self.build.time_freeze[3])
+        # (MECHD15) Shield Bash / Parry's sweep always Light Stun the boss (models.bash_light_stuns' note)
+        bash_names = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
+                      if not n.get("support") and n.get("enabled", True)}
+        stop_stats[bosses.BASH_STUN_INPUT] = models.bash_light_stuns(
+            bash_names, stop_stats["_texts"], "Attack" in self.main_types,
+            _boss_distance(stop_stats["_texts"], stats)[0], bool(stats.get("Flag:CannotStun")))
         self.stop_share = round(min(bosses.act_stops(stop_stats)[0], 1.0), 2)
         self.build.boss_held = bosses.held_share(stop_stats)
         # (MECHB88, R79-2) each stop's kind and share, for readers that need the held windows' lengths (assumptions.
