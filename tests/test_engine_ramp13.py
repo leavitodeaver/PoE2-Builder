@@ -46,3 +46,18 @@ def test_named_limit_stats_set_the_instance_limit(engine, gem, limit):
 def test_overabundance_raises_a_named_limit(engine):
     """Before RAMP13 the bridge read no Limit for Thunderstorm, so Overabundance's +1 never reached the press model."""
     assert _limit(engine, "Thunderstorm 20/0 1\nOverabundance I 20/0 1", "Thunderstorm") == pytest.approx(2)
+
+
+def test_hexblast_level_stats_carry_its_quality_bonus(engine):
+    """models.hexblast_model reads Hexblast's levelStats (Assumptions.models): the quality stat at 0.5 a quality and the
+    explosions a cast."""
+    from builder.search import models
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Hexblast 20/20 1", main=True)
+    rows = [x for x in engine.call("activeSkills", levelStats=[models.HEXBLAST])["skills"]
+            if x.get("name") == models.HEXBLAST and x.get("levelStats")]
+    stats = rows[0]["levelStats"]
+    assert stats.get(models.HEXBLAST_REMAINING_STAT) == pytest.approx(10)
+    assert stats.get(models.HEXBLAST_MAX_STAT) == pytest.approx(10)

@@ -13,6 +13,8 @@ BATCH1 = [
     ("toxic_pustule_burst_1%_more_damage_per_x_stored_poison", "Toxic Growth", "model"),
     ("toxic_pustule_burst_1%_more_damage_per_x_stored_poison", "Poison Spores", "model"),
     ("toxic_pustule_burst_1%_more_damage_per_x_stored_poison", "Toxic Domain", "model"),
+    ("hexblast_damage_+%_final_per_second_remaining_curse_duration", "Hexblast", "model"),
+    ("hexblast_maximum_number_of_explosions", "Hexblast", "model"),
 ]
 
 
@@ -38,3 +40,35 @@ def test_the_stored_poison_per_percent_moves_the_burst():
     low = models.pustule_stored([{"storedPoisonPerPercent": 969, "storedPoisonMaxMore": 300}], 10.0, 15.0)[0]
     high = models.pustule_stored([{"storedPoisonPerPercent": 2, "storedPoisonMaxMore": 300}], 10.0, 15.0)[0]
     assert low == pytest.approx(150 / 969) and high == pytest.approx(75.0)
+
+
+HEX = {models.HEXBLAST_REMAINING_STAT: 10.0, models.HEXBLAST_MAX_STAT: 10.0}  # (quality 20: 0.5 a quality)
+
+
+def test_hexblast_counts_the_duration_left_on_the_curse_it_removes():
+    """(RAMP13, an UNDERCOUNT before) Hexblast's quality: 10% more a second left on the removed curse. Waiting for the
+    curse (its cycle longer than the cast interval) detonates it at half its duration left."""
+    hexblast, despair = models.Skill("Hexblast", 1, spell=True), models.Skill("Despair", 2, spell=True, cast_time=0.6)
+    uses = [models.CurseUse("Despair", 1.0, "cast by hand", True, 7.4)]
+    mods, notes = models.hexblast_model([hexblast, despair], uses, {"Speed": 1.0}, hexblast, HEX)
+    assert [m["scale"] for m in mods if m["line"] == "1% more Damage"] == [pytest.approx(37.0)]
+    plain, _ = models.hexblast_model([hexblast, despair], uses, {"Speed": 1.0}, hexblast)
+    assert not [m for m in plain if m["line"] == "1% more Damage"]  # (no quality read: as before)
+
+
+def test_hexblast_casting_slower_finds_less_duration_left():
+    hexblast = models.Skill("Hexblast", 1, spell=True)
+    uses = [models.CurseUse("Despair", 1.0, "an Aura (Blasphemy)", False, 2.0)]  # found 1/0.3 - 1.5 s after landing
+    mods, notes = models.hexblast_model([hexblast], uses, {"Speed": 0.3}, hexblast, HEX)
+    assert [m["scale"] for m in mods if m["line"] == "1% more Damage"] == [pytest.approx(10 * (2.0 - (1 / 0.3 - 1.5)), abs=1e-3)]
+    assert "x1.0" in notes[0]["value"]
+
+
+def test_hexblast_explosions_a_cast_cap_the_curses_counted():
+    hexblast = models.Skill("Hexblast", 1, spell=True)
+    uses = [models.CurseUse(f"Curse {i}", 1.0, "an Aura", False, 8.0) for i in range(3)]
+    capped = {**HEX, models.HEXBLAST_MAX_STAT: 2.0}
+    many = models.hexblast_model([hexblast], uses, {"Speed": 5.0}, hexblast, HEX)[0]
+    two = models.hexblast_model([hexblast], uses, {"Speed": 5.0}, hexblast, capped)[0]
+    less = lambda mods: next(m["scale"] for m in mods if m["line"] == "1% less Damage")  # noqa: E731
+    assert less(two) > less(many)

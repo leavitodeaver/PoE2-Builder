@@ -7750,15 +7750,30 @@ def cry_stage_floor(mods: list[dict], forbidden: set[str] = frozenset()) -> list
 # (Blasphemy's aura, a meta's trigger, Curse on Hit): 1.5 s + d / 2 (ASSUMPTION, LOW: the aura / trigger / hit puts it
 # back at once; a meta's own trigger interval isn't added); "infinite Duration": never (0). Hexblast is scored at
 # min(PoB's Speed, the detonations a second over all its curses) as "less Damage" by the shortfall. Not counted
-# (labelled): the quality bonus per second of remaining duration (an undercount: hexblast_damage_+%_final_per_second_
-# remaining_curse_duration), the casting time of the by-hand recasts (curse_model already takes it from the main skill).
+# (labelled): the casting time of the by-hand recasts (curse_model already takes it from the main skill).
 # The main skill only.
+# (RAMP13, coverage: an UNDERCOUNT before) Its quality bonus: "{0}% more Damage per 1 second of remaining duration on
+# removed Curse" (skill_stat_descriptions.csd; hexblast_damage_+%_final_per_second_remaining_curse_duration, a quality stat
+# 0.5 a quality: 10 at 20%, PoB act_int.lua HexblastPlayer qualityStats; PoB reads it nowhere: checked SkillStatMap.lua,
+# Modules, ModCache). A curse can be detonated once half its duration has run, so each detonation has at most d / 2
+# left: the player who waits for the curse (the curses' cycle longer than Hexblast's cast interval 1 / Speed) detonates
+# at d / 2 left; one whose casts come slower detonates the curse the cast finds, (1 / Speed - cast - delay) after it
+# landed (put back at once after each detonation, as the cycle above), so d less that, at least 0. The bonus is the mean
+# over the detonations (each curse weighted by its detonations a second), "1% more Damage" on Hexblast, read from its
+# levelStats at the gem's quality (Assumptions: activeSkills levelStats; 0 at quality 0). Rows: every detonation at d / 2
+# left (the most), and none (the old reading). "Maximum {0} Explosions per cast" (hexblast_maximum_number_of_explosions
+# 10): the curses one cast can find on the boss; read as a cap on the curses counted a cast (the same levelStats), binding
+# only past 10 curses on one boss (Atziri's Allure's curse_ignores_curse_limit allows more than the curse limit).
 HEXBLAST = "Hexblast"
 HEXBLAST_ENTRY = "model-gem10-hexblast-curse-cycle"
+HEXBLAST_REMAINING_STAT, HEXBLAST_MAX_STAT = ("hexblast_damage_+%_final_per_second_remaining_curse_duration",
+                                              "hexblast_maximum_number_of_explosions")
 
 
-def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | None) -> tuple[list[dict], list[dict]]:
-    """Hexblast's "less Damage" line for the detonations its curses allow (see above), and its note."""
+def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | None,
+                   level_stats: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """Hexblast's "less Damage" line for the detonations its curses allow, and its quality's "more Damage" for the
+    duration left on the curses it removes (`level_stats`: Hexblast's own stats at its level and quality; see above)."""
     if main is None or main.name != HEXBLAST:
         return [], []
     speed = number(stats.get("Speed"))
@@ -7768,7 +7783,11 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
     label = "Hexblast: detonations its curses allow"
     play = ("Hexblast can only detonate a curse at least half expired, and removes it: re-curse the boss, wait half the "
             "curse's duration, then Hexblast.")
-    rate, parts = 0.0, []
+    level_stats = level_stats or {}
+    per_second = number(level_stats.get(HEXBLAST_REMAINING_STAT))
+    most = number(level_stats.get(HEXBLAST_MAX_STAT)) or 10.0
+    rate, parts, weighted, top, shares = 0.0, [], 0.0, 0.0, 0.0
+    counted = 0
     for use in uses:
         if use.share <= 0:
             parts.append(f"{use.name}: not on the boss ({use.how})")
@@ -7776,22 +7795,39 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
         if "infinite Duration" in use.how:
             parts.append(f"{use.name}: infinite duration, so never detonated (0.2.0)")
             continue
+        if counted >= most:  # (RAMP13: "Maximum {0} Explosions per cast")
+            parts.append(f"{use.name}: past the {most:g} explosions a cast")
+            continue
+        counted += 1
         cast = (by_name[use.name].cast_time or 0.7) if use.by_hand and use.name in by_name else 0.0
         cycle = cast + use.delay + use.duration / 2  # (MECH86: the curse's own delay, PoB's)
         rate += use.share / cycle
+        # (RAMP13) the duration left when it's detonated: d / 2 when Hexblast waits for it, less when casts come slower
+        found_at = max(use.duration / 2, 1.0 / speed - cast - use.delay)
+        left = max(0.0, use.duration - found_at)
+        each = use.share / max(cycle, 1.0 / speed)
+        weighted, top, shares = weighted + each * left, top + each * use.duration / 2, shares + each
         parts.append(f"{use.name}: one detonation per {cycle:.3g} s (" + (f"{cast:.2g} s cast + " if cast else "")
-                     + f"{use.delay:.3g} s delay + half of {use.duration:.3g} s)")
+                     + f"{use.delay:.3g} s delay + half of {use.duration:.3g} s), {left:.3g} s left on it")
     if not uses:
         parts.append("no curse in the build")
     ratio = min(1.0, rate / speed)
     less = (1.0 - ratio) * 100
+    mean_left = weighted / shares if shares > 0 else 0.0
+    more = per_second * mean_left
+    more_top = per_second * (top / shares) if shares > 0 else 0.0
+    more_how = (f"; its quality's {per_second:g}% more Damage a second left on the removed curse x {mean_left:.3g} s "
+                f"left on average = {more:.3g}% more (RAMP13; rows: every detonation at half left {more_top:.3g}% more, "
+                "none 0)") if per_second > 0 else "; its quality's per-second-left bonus: 0 (no quality)"
     how = (f"{rate:.3g} detonations/s against PoB's {speed:.3g} casts/s: {'; '.join(parts)} (LOW: each curse put back at "
-           "once; the per-second-remaining quality bonus not counted)")
+           "once)" + more_how)
+    mods = [line("1% more Damage", more, skill=HEXBLAST)] if more > 0 else []
     if less <= 0.05:
-        return [], [{"label": label, "value": "as PoB", "basis": how, "confidence": "theory", "entry": HEXBLAST_ENTRY,
-                     "play": play}]
-    return [line("1% less Damage", less, skill=HEXBLAST)], [{
-        "label": label, "value": f"{less:.3g}% less", "basis": how, "confidence": "theory", "entry": HEXBLAST_ENTRY,
+        return mods, [{"label": label, "value": "as PoB" if not mods else f"x{1 + more / 100:.3f}", "basis": how,
+                       "confidence": "theory", "entry": HEXBLAST_ENTRY, "play": play}]
+    return [line("1% less Damage", less, skill=HEXBLAST)] + mods, [{
+        "label": label, "value": f"{less:.3g}% less" + (f", x{1 + more / 100:.3f} from the duration left" if mods else ""),
+        "basis": how, "confidence": "theory", "entry": HEXBLAST_ENTRY,
         "play": play + f" Without curses to detonate: 0; with this build's: {rate:.3g} a second."}]
 
 

@@ -6149,7 +6149,12 @@ class Assumptions:
         areas = self.curse_area_limits(curses, [e["text"] for e in source_lines])  # (GEM43: Cursed Ground's Limit)
         toad_mods, toad_notes, toad_groups, toads = models.toad_model(found, curses, areas)
         hand_mods, hand_notes = hand_mods + toad_mods, hand_notes + toad_notes
-        hex_mods, hex_notes = models.hexblast_model(found, curses, stats, main)  # (GEM10: L2-2, the curse cycle)
+        hex_stats: dict = {}
+        if main is not None and main.name == models.HEXBLAST:  # (RAMP13: its quality's bonus, its explosions a cast)
+            rows = [x for x in build.call("activeSkills", levelStats=[models.HEXBLAST])["skills"]
+                    if x.get("name") == models.HEXBLAST and x.get("levelStats")]
+            hex_stats = next((x["levelStats"] for x in rows if x.get("group") == main.group), rows[0]["levelStats"] if rows else {})
+        hex_mods, hex_notes = models.hexblast_model(found, curses, stats, main, hex_stats)  # (GEM10: L2-2, the curse cycle)
         hand_mods, hand_notes = hand_mods + hex_mods, hand_notes + hex_notes
         doom_mods, doom_notes, doom_groups = models.doom_blast_model(found, curses, models.press_choices(build))  # (MECHB12: Impending Doom's expiries)
         item_stats = stats
