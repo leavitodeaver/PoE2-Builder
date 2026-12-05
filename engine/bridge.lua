@@ -9555,6 +9555,7 @@ function bridge.flaskData(args)
 		if data then
 			entry.kind = item.base.flask and "Flask" or "Charm"
 			entry.unique = item.rarity == "UNIQUE"
+			entry.corrupted = item.corrupted and true or false -- (MECHC95: flasks.CORRUPTED_CHARM_DURATION, Zerphi's Genesis)
 			for _, key in ipairs(keys) do
 				entry[key] = data[key]
 			end

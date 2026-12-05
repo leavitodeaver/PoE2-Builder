@@ -61,6 +61,7 @@ class Charges:
     charm_gain_inc: float = 0.0
     flask_duration_inc: float = 0.0
     charm_duration_inc: float = 0.0
+    corrupted_charm_duration_inc: float = 0.0  # (MECHC95: CORRUPTED_CHARM_DURATION's note) for a charm flaskData marks corrupted
     life_recovery_inc: float = 0.0
     mana_recovery_inc: float = 0.0
     charm_limit: int = 0
@@ -223,7 +224,8 @@ class Charges:
             from dataclasses import replace
 
             gain = replace(gain, charm_not_consume=charm_not_consume(texts),
-                           charms_free=any(CHARMS_FREE.search(t) for t in texts))
+                           charms_free=any(CHARMS_FREE.search(t) for t in texts),
+                           corrupted_charm_duration_inc=corrupted_charm_duration(texts))
             if mind := max((float(m.group(1)) for t in texts if (m := MIND_MANA.search(t))), default=0.0):
                 # (MECHC61: MIND_MANA's note)
                 gain = replace(gain, mind_pct=mind,
@@ -1320,8 +1322,29 @@ def charges_per_use(info: dict, gain: Charges) -> float:
     return used
 
 
+# (MECHC95; the coverage audit's open unique row 10.8 + its affix twin, Zerphi's Genesis (UniqueCorruptedCharmDuration1,
+# stat corrupted_charms_have_+%_duration, (25-50)%); an UNDERCOUNT of a corrupted charm's uptime) "(25-50)% increased
+# Corrupted Charms effect duration": PoB parses it only in part (ModCache 4004 / 4516: LocalEffect INC with " Corrupted
+# Charms  duration " left over), so it applies none of it (Item.lua's `not modLine.extra`): its charm durations miss it. Read here as one more "increased" term in the charm's duration sum (as the build's CharmDuration INC: the game's
+# wording "increased ... effect duration" is the same INC the charm's own and the global charm duration lines use;
+# MEDIUM), for each charm flaskData marks corrupted (PoB's item.corrupted: its "Corrupted" line). Charms can be corrupted
+# (checked: Mods' CorruptionUpgradeCharmIncreasedDuration (local_charm_duration_+%) and CorruptionUpgradeCharmChargesGained
+# rows, game 26650308; the 0.5.0 patch note that added the line: "25-50% increased Corrupted Charms Effect Duration").
+# The stat's carriers: that mod alone (checked: Mods rows with Stat1-8 = corrupted_charms_have_+%_duration, game
+# 26650308; no PassiveSkills / other table row names it). A charm the build doesn't corrupt: none (the play guide's row).
+CORRUPTED_CHARM_DURATION = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Corrupted Charms effect duration$", re.I)
+
+
+def corrupted_charm_duration(texts: list[str] | None) -> float:
+    """(CORRUPTED_CHARM_DURATION's note) the INC sum of the build's "increased Corrupted Charms effect duration" lines."""
+    return sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+               for t in texts or [] if (m := CORRUPTED_CHARM_DURATION.match(t.strip())))
+
+
 def duration(info: dict, gain: Charges) -> float:
     inc = gain.charm_duration_inc if info.get("kind") == "Charm" else gain.flask_duration_inc
+    if info.get("kind") == "Charm" and info.get("corrupted"):  # (MECHC95: CORRUPTED_CHARM_DURATION's note)
+        inc += gain.corrupted_charm_duration_inc
     return max(0.0, info.get("duration", 0) * (1 + inc / 100))
 
 

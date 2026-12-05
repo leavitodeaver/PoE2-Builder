@@ -1,0 +1,19 @@
+# MECHC95 (5 Dec 2026; MECH-C lane): coverage templates closed by MECH-C's models (the COV rule: the model's own code
+# reads the line and its result reaches a number).
+
+- id: model-mechc95-corrupted-charm-duration
+  title: "Zerphi's Genesis: N% increased Corrupted Charms effect duration (flasks.CORRUPTED_CHARM_DURATION)"
+  kind: pob_gap
+  model: flasks
+  match: '^\d+(\.\d+)?% (increased|reduced) Corrupted Charms effect duration$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    flasks.duration adds the line's INC (Charges.corrupted_charm_duration_inc, read from the build's lines in
+    Charges.of) to a charm's duration sum when bridge.flaskData marks the charm corrupted (PoB's item.corrupted), so every
+    charm uptime / use reader takes it. PoB parses the line only in part (ModCache 4004 / 4516: LocalEffect INC with
+    "Corrupted Charms duration" left over) and applies none of it. Charms can be corrupted (Mods'
+    CorruptionUpgradeCharm* rows, game 26650308). An uncorrupted charm: none.
+  sources: ["builder/search/flasks.py (CORRUPTED_CHARM_DURATION, corrupted_charm_duration, duration)",
+            "engine/bridge.lua (bridge.flaskData's corrupted)"]
+  status: proposed
