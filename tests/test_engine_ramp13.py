@@ -97,6 +97,6 @@ def test_assumptions_run_the_hexblast_quality_read(engine):
 
 def test_usage_rules_mark_the_combo_weapon_only_skills(engine):
     got = engine.call("usageRules")
-    rules = got.get("rules", got) if isinstance(got, dict) else {}
+    rules = got["gems"]
     assert rules["Tempest Bell"].get("comboWeaponOnly") and rules["Mantra of Destruction"].get("comboWeaponOnly")
     assert not (rules.get("Combo Finisher II") or {}).get("comboWeaponOnly")
