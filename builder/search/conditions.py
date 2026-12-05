@@ -11979,6 +11979,24 @@ def shock_share(stats: dict) -> float:
     return 1.0 - (1.0 - ailment_uptime(raised, "Shock")) * (1.0 - ground)
 
 
+# (MECH135, MECHB105's request via the manager 5 Dec 04:15: a pressed Snap's find chance, assumptions.snap_stats, fetched
+# the main skill's stats afresh and had to call side_consumes itself, missing the Shocked Ground that reapplies a
+# consumed Shock: a LOWER reading than the truth) The stats keys the consume resolver (Conditions.evidence: main_consumes,
+# side_consumes, consume_reapply_chances, Biting Frost's Chill) and the grounds that refill a consumed ailment
+# (shock_share's _ground_shocked: your Shocked Ground, a Whirlwind's Shock, a tamed beast's ground; the Chilled /
+# Ignited Ground readers) worked out, published on the build as build.consume_stats (a dict of those keys, {} before
+# evidence() has run): a reader merges it into its fresh stats ({**stats, **build.consume_stats}) and gets the same
+# consumed shares Conditions.evidence used.
+CONSUME_STAT_KEYS = ("_consumes", "_side_consumes", "_consume_reapply", FREEZE_CONSUME_CHILL, CHILL_CONSUMES,
+                     "_shocked_ground", "_whirlwind_shock", "_beast_ground", "_chilled_ground", "_chilled_ground_chills",
+                     "_ignited_ground")
+
+
+def consume_stats(stats: dict) -> dict:
+    """The consume resolver's results and the grounds' refills in `stats` (CONSUME_STAT_KEYS; the keys set there only)."""
+    return {key: stats[key] for key in CONSUME_STAT_KEYS if stats.get(key) is not None}
+
+
 # Two Shocks / two Chills at once (MECH83; RESEARCH28 R28-11 CD-12 / CD-13, the manager 16:11: an UNDERCOUNT of up to
 # x2 Shock, and the second Chill). Strike Twice (passive; can_apply_additional_shock: "Targets can be affected by two of
 # your Shocks at the same time") and Heavy Snows / the hand-wrap unique (can_apply_additional_chill, "... two of your
@@ -16613,6 +16631,7 @@ class Conditions:
         # (MECH75: the other groups' Ignites, for readers that fetch the main skill's stats afresh: assumptions.snap_stats)
         self.build.ailment_others = dict(stats.get("_ailment_others") or {})
         self.build.ailment_ground = dict(stats.get("_ailment_ground") or {})  # (MECH75: Radiant Grief's aura)
+        self.build.consume_stats = consume_stats(stats)  # (MECH135: the consumes and their grounds, for snap_stats)
         # (MECH76, for COV-A: "Enemies standing on Chilled Ground take ..."; (share, how), (0.0, "") without a source)
         self.build.chilled_ground_up = beast_ground_with(stats.get("_chilled_ground"), stats, "Chilled")  # (MECH129)
         self.build.heart_of_ice_up = stats.get("_heart_of_ice") or (0.0, "")  # (MECH105: Icestorm's improved bolts)
