@@ -2703,8 +2703,7 @@ class Search:
             else:
                 choices.pop(n, None)
         setattr(build.objective, PRESS_CHOICES, choices)
-        self.settle()
-        build.score = build.objective.score(build.stats)
+        self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
         self.upkeep_round()
 
     def _chain_add(self, pair: dict, gems_first: list[dict] | None = None,
@@ -2737,8 +2736,7 @@ class Search:
         Broken) from every start it walked from, while the ranking's direct read at 1/s found +27% Full DPS.
         self.chain_press_how says which won and its rates."""
         build = self.build
-        self.settle()
-        build.score = build.objective.score(build.stats)
+        self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
         pre = build.snapshot()
         self.press_round(deadline, only=names)
         self._press_pair_from(names, pre)
@@ -2765,8 +2763,7 @@ class Search:
             for n, rate in zip(seeded, rates):
                 choices[n] = rate
             setattr(build.objective, PRESS_CHOICES, choices)
-            self.settle()
-            build.score = build.objective.score(build.stats)
+            self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
             reads[rates] = build.score
             if best is None or build.score > best[0] + EPSILON:
                 best = (build.score, rates)
@@ -2782,8 +2779,7 @@ class Search:
         for n, rate in zip(seeded, best[1]):
             choices[n] = rate
         setattr(build.objective, PRESS_CHOICES, choices)
-        self.settle()
-        build.score = build.objective.score(build.stats)
+        self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
         self.upkeep_round()
         self.chain_press_how.update({"kept": "joint", "rates": dict(zip(seeded, best[1])), "score": build.score})
         if build.score <= plain + EPSILON:  # (the re-read must hold it)
@@ -3005,6 +3001,7 @@ class Search:
                     plans.append((score, group["index"], name, kind, hands, examples))
         plans.sort(key=lambda p: (-p[0], p[2], tuple(h or "" for h in p[4])))
         before, snap = build.score, build.snapshot()
+        before_dps = build.objective.dps(build.stats)  # (SYNERGY6: THE USER's +3% set-2 bar reads Full DPS)
         best = None
         for relevance, index, name, kind, hands, examples in plans[:SWAP_BOOST_TYPES]:
             if clock.now() > deadline:
@@ -3013,15 +3010,16 @@ class Search:
             self._swap_open(hands)
             self._swap_seed(index)
             items = self._swap_upgrade(deadline)
-            self.settle()
-            build.score = build.objective.score(build.stats)
+            self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
             score = build.score
+            dps = build.objective.dps(build.stats)
+            keep, why = complements.set2_keep(score, before, dps, before_dps, EPSILON)  # (SYNERGY6: SET2_KEEP_BAR)
             self.swap_boost_rows.append({
                 "group": name, "debuff": kind, "hands": "/".join(h for h in hands if h), "relevance": relevance,
                 "lines": examples, "items": {s: getattr(o, "name", None) for s, o in items.items()},
-                "score": score, "before": before, "dps": build.objective.dps(build.stats),
+                "score": score, "before": before, "dps": dps, "before_dps": before_dps, "keep": why,
                 "seconds": round(clock.now() - started, 1), "evaluations": build.evals - evals})
-            if score > before + EPSILON and (best is None or score > best[0]):
+            if keep and (best is None or score > best[0]):
                 best = (score, index, name, hands, items)
             build.restore(snap)
             self._swap_close()
@@ -3030,9 +3028,10 @@ class Search:
         _, index, name, hands, items = best
         self._swap_open(hands)
         self._swap_put(index, items)
-        self.settle()
-        build.score = build.objective.score(build.stats)
-        if build.score <= before + EPSILON:
+        self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
+        keep, why = complements.set2_keep(build.score, before, build.objective.dps(build.stats), before_dps, EPSILON)
+        self.swap_boost_kept = why  # (SYNERGY6: the re-applied state must clear THE USER's +3% bar too)
+        if not keep:
             build.restore(snap)
             self._swap_close()
             return False
@@ -3055,8 +3054,7 @@ class Search:
         # (SIDE_PRESS alone), which compared against the unsettled start: gcascade's Falling Thunder +0.0356 read beside
         # that drift, POE2T11102)
         start = build.score
-        self.settle()
-        build.score = build.objective.score(build.stats)
+        self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
         self.side_press_drift = build.score - start
         ranked = self.side_press_candidates()[:SIDE_PRESS_TRIALS] if SIDE_PRESS else []
         labels = {name: SIDE_PRESS_LABEL for name in ranked}
@@ -3091,6 +3089,7 @@ class Search:
             return False
         cap = self.ctx.request.max_buttons
         before = build.score
+        before_dps = build.objective.dps(build.stats)  # (SYNERGY6: THE USER's +3% set-2 bar reads Full DPS)
         snap = build.snapshot()
         best: tuple[float, str] | None = None
         rows = []
@@ -3114,8 +3113,7 @@ class Search:
                                         label=labels[name], fullDPS=True)
             if name in swap_hands:  # (SYNERGY3: on set 2 alone, holding the cheapest usable set-2 hands for now)
                 swap_items[name] = self._swap_seed((added or {}).get("index"))
-            self.settle()
-            build.score = build.objective.score(build.stats)
+            self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
             fits = cap is None or len(gems.buttons()) <= cap
             changed = 0
             if fits:
@@ -3136,8 +3134,7 @@ class Search:
                             added = build.set_group(gems=trial_gems[name], label=labels[name], fullDPS=True)
                             if name in swap_hands:
                                 self._swap_put((added or {}).get("index"), swap_items.get(name) or {})
-                            self.settle()
-                            build.score = build.objective.score(build.stats)
+                            self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
                         pre = build.snapshot()
                         self.press_round(deadline, only={name})
                         self._press_from(name, pre)
@@ -3160,7 +3157,10 @@ class Search:
             # that isn't its own (Detonate Dead at the start's exact score; Cull The Weak +0.13 score while Full DPS fell
             # 2%): with COMPLEMENTS a side press is kept only if it is used)
             used = uses[0] is None or uses[0] > 0
-            if (score is not None and used and not unmodelled and score > before + EPSILON
+            rises = score is not None and score > before + EPSILON
+            if name in swap_hands and score is not None:  # (SYNERGY6: a set-2 candidate: THE USER's +3% bar)
+                rises, rows[-1]["keep"] = complements.set2_keep(score, before, rows[-1]["dps"], before_dps, EPSILON)
+            if (rises and used and not unmodelled
                     and (best is None or score > best[0])):
                 best = (score, name)
             build.restore(snap)
@@ -3185,13 +3185,17 @@ class Search:
                                    label=labels[name], fullDPS=True)
         if name in swap_hands:  # (SYNERGY3: set 2's hands as its trial chose them)
             self._swap_put((kept or {}).get("index"), swap_items.get(name) or {})
-        self.settle()
-        build.score = build.objective.score(build.stats)
+        self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
         pre = build.snapshot() if labels[name] in (COMPLEMENT_LABEL, PAYOFF_LABEL) else None
         self.press_round(deadline, only={name})
         if pre is not None:  # (SYNERGY2: from the same start as its trial, _press_from)
             self._press_from(name, pre)
-        if build.score <= before + EPSILON:  # (the re-applied state must hold the trial's gain)
+        held = build.score > before + EPSILON  # (the re-applied state must hold the trial's gain)
+        if name in swap_hands:  # (SYNERGY6: and a set-2 one THE USER's +3% bar)
+            held, self.swap_complement_kept = complements.set2_keep(build.score, before,
+                                                                    build.objective.dps(build.stats), before_dps,
+                                                                    EPSILON)
+        if not held:
             build.restore(snap)
             if name in swap_hands:
                 self._swap_close()

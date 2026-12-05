@@ -397,3 +397,23 @@ def payoff_relevance(candidates: dict[str, dict], built: dict[str, tuple[int, st
         if got:
             out.append(Relevance(name, sum(w for w, _ in got.values()), got))
     return sorted(out, key=lambda r: (-r.score, r.name))
+
+
+# THE USER, 4 Dec 2026 ~10:14 (card, set-2 keep bar): a weapon-set-2 change (a weapon to buy and a swap in the play
+# guide) is KEPT only at "At least +3%" Full DPS (the manager had recommended +1%; THE USER chose higher). The keep test
+# of every set-2 step (the set-2 complements / payoffs and the swap boost): it replaces EPSILON there. A switch-free
+# rule, not a tuning default.
+SET2_KEEP_BAR = 0.03
+
+
+def set2_keep(score: float, before: float, dps: float, before_dps: float, epsilon: float = 1e-6) -> tuple[bool, str]:
+    """(SYNERGY6) Whether a set-2 change is kept, and why: the build's score must rise (by over `epsilon`, as every keep
+    test) AND its Full DPS by at least SET2_KEEP_BAR of the build without it. A rise under the bar is 'not kept (under
+    THE USER's +3% bar)' with its size."""
+    rise = dps / before_dps - 1.0 if before_dps > 0 else (float("inf") if dps > 0 else 0.0)
+    size = f"Full DPS {rise:+.1%}" if rise != float("inf") else "Full DPS from 0"
+    if not score > before + epsilon:
+        return False, f"not kept (score not higher; {size})"
+    if rise < SET2_KEEP_BAR - 1e-9:  # (a float's rounding at exactly +3.0% is kept)
+        return False, f"not kept (under THE USER's +{SET2_KEEP_BAR:.0%} bar: {size})"
+    return True, f"kept ({size})"

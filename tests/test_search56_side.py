@@ -13,10 +13,20 @@ class _Boom:
         raise AssertionError(f"the step touched the build ({name}) while switched off")
 
 
+
+def _fake(**kw):
+    """A Search stand-in; its _rescore is Search's own (SEARCH61: the trials and re-applies call it) on the stand-in's
+    settle and objective, unless the test gives one."""
+    ns = SimpleNamespace(**kw)
+    if "_rescore" not in kw:
+        ns._rescore = lambda: inner.Search._rescore(ns)
+    return ns
+
+
 def test_off_by_default_and_touches_nothing(monkeypatch):
     monkeypatch.delenv("POE2_SEARCH_SIDE_PRESS", raising=False)
     monkeypatch.setattr(inner, "SIDE_PRESS", False)
-    fake = SimpleNamespace(build=_Boom(), gems=_Boom(), ctx=_Boom())
+    fake = _fake(build=_Boom(), gems=_Boom(), ctx=_Boom())
     assert inner.Search.side_press_round(fake, float("inf")) is False
 
 
@@ -55,9 +65,9 @@ def test_a_kept_skill_with_no_gain_is_put_back(monkeypatch):
     def press_round(deadline, only=None):
         build.score = next(trial_scores)
 
-    fake = SimpleNamespace(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
-                           gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
-                           side_press_candidates=lambda: ["Leap Slam"], settle=lambda: None, press_round=press_round)
+    fake = _fake(build=build, ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+                 gems=SimpleNamespace(usable_level=lambda n: 20, buttons=lambda: []),
+                 side_press_candidates=lambda: ["Leap Slam"], settle=lambda: None, press_round=press_round)
     assert inner.Search.side_press_round(fake, float("inf")) is False
     assert calls == [("add", "Leap Slam"), "restore", ("add", "Leap Slam"), "restore"]
     assert build.score == 1.0
