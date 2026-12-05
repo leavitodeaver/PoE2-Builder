@@ -63,3 +63,21 @@
     ids holding armour with life_lost: the rune's only; poe2db not checked.)
   sources: ["builder/search/recovery.py (LIFE_LOST_ARMOUR, life_lost_armour)", "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua (Guatelitzi's Thesis)"]
   status: proposed
+
+- id: items-mechc94-mana-cost-efficiency-if-dodge-rolled
+  title: "Kurgal's Gaze: N% increased Mana Cost Efficiency if you have Dodge Rolled Recently (PoB's DodgeRolledRecently box)"
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?)% increased Mana Cost Efficiency if you have Dodge Rolled Recently$'
+  replace: ['{1}% increased Mana Cost Efficiency if you''ve Dodge Rolled Recently']
+  confidence: theory
+  notes: >-
+    (MECHC94; the coverage ranking's open affix row 4.5, Desecrated AbyssModBootsKurgalSuffixManaCostEfficiencyDodge.)
+    PoB ignores the "if you have" wording, but its ModParser reads "if you've dodge rolled recently" (ModParser 2078:
+    Condition DodgeRolledRecently) and "increased Mana Cost Efficiency" (ManaCostEfficiency INC), so the line is handed
+    to PoB in that wording. conditions.dodge_rolled_recently sets the box (conditionDodgeRolledRecently) from the same
+    line (DODGE_RECENTLY_LINE reads both wordings) at the share of the fight a roll was made in the past 4 s: a roll every
+    2 s for a build that relies on rolling (this line counts: ROLL_RELIANT), else every 5 s (LOW, the roll cadence).
+    The twin "if you haven't" line is items-cov43's.
+  sources: ["builder/search/conditions.py (DODGE_RECENTLY_LINE, dodge_rolled_recently)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (2078)"]
+  status: proposed

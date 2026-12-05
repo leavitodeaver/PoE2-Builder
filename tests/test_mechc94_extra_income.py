@@ -218,3 +218,19 @@ def test_armour_from_life_lost_is_the_window_of_hit_life():
     assert hit_life > 0 and mods[0]["name"] == "Armour" and mods[0]["value"] == pytest.approx(0.35 * hit_life * 8, abs=0.01)
     assert recovery.life_lost_armour([line], stats, {recovery.LIFE_LOST_ARMOUR_ENTRY}) == ([], [])
     assert recovery.life_lost_armour(["other"], stats) == ([], [])
+
+
+def test_dodge_rolled_mana_efficiency_line_is_handed_to_pob_in_its_wording():
+    import re
+
+    import yaml
+
+    entries = yaml.safe_load(open("ledger/entries/items-mechc94.yaml", encoding="utf-8"))
+    entry = next(e for e in entries if e["id"] == "items-mechc94-mana-cost-efficiency-if-dodge-rolled")
+    line = "12% increased Mana Cost Efficiency if you have Dodge Rolled Recently"
+    m = re.match(entry["match"], line)
+    assert m and entry["replace"][0].replace("{1}", m.group(1)) == (
+        "12% increased Mana Cost Efficiency if you've Dodge Rolled Recently")
+    from builder.search import conditions
+
+    assert conditions.DODGE_RECENTLY_LINE.search(line)
