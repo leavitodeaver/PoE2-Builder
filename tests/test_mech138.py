@@ -55,3 +55,20 @@ def test_barred_types_are_pob_skill_types():
     src = (Path(__file__).resolve().parents[1] / "vendor/PathOfBuilding-PoE2/src/Data/Global.lua").read_text(encoding="utf-8")
     for kind in models.ANIMUS_BARRED_TYPES:
         assert f"\t{kind} = " in src, kind
+
+
+def test_djinn_commands_count_as_command_uses():
+    kelari = models.Skill(name=models.DJINNS["Kelari"], summon={"limit": 1, "persistent": True})
+    ruzhan = models.Skill(name=models.DJINNS["Ruzhan"], summon={"limit": 1, "persistent": True}, cooldown_recovery=1.25)
+    # the djinn's own pressed Command with a cooldown: Kelari's Brutality, 5 s (KnifeThrowSandDjinn 5000 ms)
+    assert models.COMMANDS[models.DJINNS["Kelari"]] == [("Kelari's Brutality", 5.0, models.DJINN_COMMAND_CAST)]
+    assert models.DJINNS["Ruzhan"] not in models.COMMANDS  # Brand: no cooldown; Zealotry: not pressed
+    assert models.command_uses([kelari]) == (pytest.approx(0.2), ["Kelari's Brutality every 5 s"])
+    # the granted ones need the notable's line
+    texts = ["Grants Skill: Ruzhan's Reckoning", "Grants Skill: Kelari's Judgment", "Grants Skill: Ruzhan's Trap"]
+    uses, parts = models.djinn_granted_command_uses([kelari, ruzhan], texts)
+    assert uses == pytest.approx(1 / 12 + 1.25 / 12 + 1.25 / 8)
+    assert sorted(p.split(" every")[0] for p in parts) == ["Kelari's Judgment", "Ruzhan's Reckoning", "Ruzhan's Trap"]
+    assert models.djinn_granted_command_uses([kelari, ruzhan], [])[0] == 0.0
+    # a djinn not summoned: nothing
+    assert models.djinn_granted_command_uses([], texts)[0] == 0.0

@@ -20531,6 +20531,49 @@ def djinn_commands_available(djinns: set[str], texts: list[str]) -> list[DjinnCo
     return [c for c in DJINN_COMMANDS if c.djinn in djinns and (not c.granted or c.name in granted)]
 
 
+# The djinns' Commands as Command USES (MECH138; MECHB110's GAP, the manager 5 Dec 16:51: Puppet Master, Replenishing
+# Horde and Archon of Undeath count Command uses through COMMANDS / command_uses, which mapped no djinn: 0 for them). The
+# player's Command skills carry no cooldown of their own (skill_is_command; MECHB110's check); each djinn Command's sits on
+# the djinn's own skill: GrantedEffectsPerLevel 26650308 KnifeThrowSandDjinn 5000 ms (2 stored), ExplosiveTeleportSandDjinn
+# 5000 (3), HandSlamSandDjinn 12000, FireRuneFireDjinn 8000, MeteorFireDjinn 12000, MassFusilladeFireDjinn 7000,
+# FlameSliceFireDjinn 4000, ChilledGroundBurstWaterDjinn 5000, LivingBombFireDjinn 0 (checked by MECH138, equal to
+# DJINN_COMMANDS' cooldowns); the player's Command cast 0.4 s (DJINN_COMMAND_CAST). A djinn is a Persistent minion (PoB
+# other.lua: limit 1), so command_uses reads its summon skill. Into COMMANDS go the Commands each djinn always has, pressed,
+# with a cooldown: Kelari's Brutality. The ones a notable grants ("Grants Skill: <name>") need the build's lines, which
+# command_uses doesn't take: djinn_granted_command_uses reads them (the one-line hook in command_uses' callers is
+# MECH-B's, routed). Not counted (labelled): Ruzhan's Brand (no cooldown: its uses are the presses, as Sandblast),
+# Ruzhan's Zealotry (the djinn's own, not a Command you press). Pressed on cooldown over the summon's Cooldown Recovery,
+# a chosen press rate winning (command_every, as every mapped Command); the djinn model's own fitted press rate
+# (djinn_commands_model, build.item_presses) can be lower: an overcount bound, as for the other minions' Commands.
+DJINN_OWN_COMMANDS = {djinn: [(c.name, c.cooldown, DJINN_COMMAND_CAST) for c in DJINN_COMMANDS
+                              if c.djinn == djinn and not c.granted and c.pressed and c.cooldown > 0]
+                      for djinn in DJINNS.values()}
+COMMANDS.update({djinn: rows for djinn, rows in DJINN_OWN_COMMANDS.items() if rows})
+
+
+def djinn_granted_command_uses(skills: list[Skill], texts: list[str]) -> tuple[float, list[str]]:
+    """(Command uses a second, parts) from the djinn Commands the build's notables grant (the note above), each djinn
+    summoned (a summon skill of its name), pressed on its cooldown (command_every)."""
+    total, parts, seen = 0.0, [], set()
+    for skill in skills:
+        if not skill.summon or not number(skill.summon.get("limit")):
+            continue
+        for djinn in DJINNS.values():
+            if djinn not in skill.name or djinn in seen:
+                continue
+            seen.add(djinn)
+            for command in djinn_commands_available({djinn}, texts):
+                if not command.granted or not command.pressed or command.cooldown <= 0:
+                    continue
+                every = command_every(skill, command.cooldown, DJINN_COMMAND_CAST)
+                if every == math.inf:
+                    parts.append(f"{command.name} not pressed")
+                    continue
+                total += 1.0 / every
+                parts.append(f"{command.name} every {every:.3g} s")
+    return total, parts
+
+
 def blades_on_boss(radius: float) -> float:
     """Kelari's Brutality's erupting blades that reach a boss of hit radius `radius` (m): 12 spread evenly over the 3 m
     circle, each 1 m, so those within 1 + r of its centre (RESEARCH29 R29-3)."""
