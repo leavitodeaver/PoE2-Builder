@@ -54,3 +54,30 @@ def test_volcanic_fissure_with_a_pressed_earthquake_adds_aftershocks(engine):
     assert added > 0 and notes[0]["entry"] == models.MOLTEN_ENTRY
     # 1 slam a second x the Fissures under the boss (at most the Limit, 8) x one Fissure hit
     assert added <= 8.0 * hit * 1.0001
+
+
+def test_gelid_palms_ice_bursts_count_at_the_unarmed_hits_rate(engine):
+    """Gelid Palm: PoB works out the Ice Burst's hit but scores it 0 (Persistent, as Crackling Palm's bolts). Killing
+    Palm unarmed with Hollow Palm Technique hits with Unarmed Melee damage, so the bursts count at min(its hits a
+    second, 10) x the Ice Burst's average damage (assumptions.gelid_palm)."""
+    from builder.search import assumptions
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Killing Palm", ascendancies=["Invoker"]))
+    skeleton = enumerate_skeletons(Context(payload), ["Killing Palm"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    assert assumptions.gelid_palm(build) == (0.0, [])  # (no Gelid Palm)
+    for slot in ("Weapon 1", "Weapon 2"):
+        build.call("equip", slot=slot, fields=[])
+    build.call("allocate", add=[64601], remove=[], attribute=1, fields=[])  # Hollow Palm Technique
+    build.call("addSkillGroup", text="Gelid Palm 20/0 1")
+    stats = build.call("stats", fields=["Speed", "HitChance", "LedgerUnarmedMelee"])
+    assert stats["LedgerUnarmedMelee"] == 1
+    dps, notes = assumptions.gelid_palm(build)
+    rate = min(stats["Speed"] * stats["HitChance"] / 100, 10.0)
+    print("GELID", dps, rate, notes)
+    assert dps > 0 and "bursts/s" in notes[0]["basis"]

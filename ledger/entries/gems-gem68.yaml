@@ -33,3 +33,23 @@
             "data/game-26650308/tables/ActiveSkills.json"]
   test_in_game: "Volcanic Fissure three times at a training dummy, then Earthquake on it: count the Aftershock numbers (one per Fissure under it)."
   status: proposed
+
+- id: model-gem68-gelid-palm-read
+  title: "Gelid Palm: an Ice Burst on Unarmed Melee hits, at most 5 every 0.5 s (PoB: 0, a Persistent skill)"
+  kind: model
+  model: gelid_palm
+  stats: ["thunderfist_number_of_bolts_delays", "thunderfist_bolt_delay_ms"]
+  skill: [Gelid Palm]
+  confidence: MEDIUM
+  notes: >-
+    assumptions.gelid_palm (GEM68), Crackling Palm's rule (MECH76 / MECH77, conditions.crackling_palm_rate): one Ice
+    Burst per Unarmed Melee hit of the main skill, at most 5 every 0.5 s (GelidPalmBoltPlayer's
+    thunderfist_number_of_bolts_delays 5, thunderfist_bolt_delay_ms 500, game 26650308; the stat's text "Maximum Bolts per
+    {1} seconds@{0}"), each PoB's Ice Burst AverageDamage, added as its own damage source (PoB's GelidPalmPlayer is
+    Persistent: Speed 0, no DPS; an UNDERCOUNT before). ActiveSkills gelid_palm: "When you Hit with Unarmed Melee
+    Attacks, projects icy wind which deal Unarmed Attack damage to all surrounding enemies". Another group's unarmed hits
+    aren't read (an UNDERCOUNT, as Crackling Palm's).
+  sources: ["builder/search/assumptions.py (gelid_palm, GELID_PALM_SET)", "builder/search/conditions.py (crackling_palm_rate)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (GelidPalmPlayer: Persistent; set Ice Burst)"]
+  test_in_game: "Not needed beyond Crackling Palm's: the same stat pair and rule."
+  status: proposed

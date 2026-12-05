@@ -255,7 +255,7 @@
   confidence: MEDIUM
   notes: >-
     conditions.CRACKLING_PALM_CAP 5 / 0.5 (MECH76): bolts at the main skill's Unarmed Melee hits a second, capped at 10.
-    Gelid Palm's same two stats stay open (nothing reads them for it).
+    Gelid Palm's same two stats: model-gem68-gelid-palm-read (GEM68).
   sources: ["builder/search/conditions.py (CRACKLING_PALM, CRACKLING_PALM_CAP, crackling_palm_rate)"]
   test_in_game: "Not needed here: MECH76's tests cover it."
   status: proposed

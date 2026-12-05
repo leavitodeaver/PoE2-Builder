@@ -6151,6 +6151,40 @@ def crackling_palm(build: Build) -> tuple[float, list[dict]]:
                            f"it 0); each bolt taken to hit the boss (MEDIUM)", "confidence": "MEDIUM"}]
 
 
+def gelid_palm(build: Build) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Gelid Palm's Ice Bursts (GEM68; an UNDERCOUNT, PoB scores them 0 as it did Crackling
+    Palm's bolts before MECH77). ActiveSkills gelid_palm (26650308): "When you Hit with Unarmed Melee Attacks, projects
+    icy wind which deal Unarmed Attack damage to all surrounding enemies and destroy Ice Crystals"; its Ice Burst set
+    (GelidPalmBoltPlayer) carries the same thunderfist_number_of_bolts_delays 5 / thunderfist_bolt_delay_ms 500 as
+    Crackling Palm's Bolt set ("no more than 5 times every 0.5 seconds"), and PoB's GelidPalmPlayer is Persistent (Speed 0:
+    no DPS). So the same rule as crackling_palm: one burst per Unarmed Melee hit of the main skill, at most 10 a second
+    (conditions.crackling_palm_rate), each PoB's Ice Burst AverageDamage (hit chance in), each taken to hit the boss (all
+    surrounding enemies: melee range, MEDIUM). Another group's unarmed hits aren't read (an UNDERCOUNT, as Crackling
+    Palm's)."""
+    from builder.search.conditions import crackling_palm_rate
+
+    spot = next(((g["index"], position) for g in build.groups() if g["enabled"]
+                 for position, skill in enumerate(g["skills"], start=1) if skill["name"] == GELID_PALM), None)
+    if spot is None:
+        return 0.0, []
+    stats = build.call("stats", fields=["Speed", "HitChance", "LedgerUnarmedMelee"])
+    rate, how = crackling_palm_rate(stats, stats)
+    if rate <= 0:
+        return 0.0, [{"label": "Gelid Palm Ice Bursts*", "value": "0", "basis": how, "confidence": "MEDIUM"}]
+    sets = build.call("setRates", index=spot[0], active=spot[1]).get("sets") or []
+    burst = next((s for s in sets if s.get("label") == GELID_PALM_SET), None)
+    if burst is None or number(burst.get("TotalDPS")) > 0:  # (none, or PoB scores it itself: nothing to add)
+        return 0.0, []
+    hit = number(burst.get("AverageDamage"))
+    dps = rate * hit
+    return dps, [{"label": "Gelid Palm Ice Bursts*", "value": f"{dps:,.0f}",
+                  "basis": f"{rate:.2f} bursts/s ({how}) x {hit:,.1f} a burst (PoB's {GELID_PALM_SET} set, hit chance "
+                           f"in; PoB scores it 0); each taken to hit the boss (MEDIUM)", "confidence": "MEDIUM"}]
+
+
+GELID_PALM, GELID_PALM_SET = "Gelid Palm", "Ice Burst"
+
+
 def thorns(build: Build, main: models.Skill | None, stats: dict, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the build's Thorns hits on the boss (models.thorns_model, MECHB22): PoB's own Thorns
     group's hit (useRates), which no PoB DPS counts."""
@@ -9819,6 +9853,9 @@ class Assumptions:
         palm, palm_notes = crackling_palm(build)  # (MECH77: Crackling Palm's bolts, PoB scores them 0)
         hand_mods += [models.added_input("CracklingPalm", palm)] if palm > 0 else []
         hand_notes += palm_notes
+        gelid, gelid_notes = gelid_palm(build)  # (GEM68: Gelid Palm's Ice Bursts, PoB scores them 0)
+        hand_mods += [models.added_input("GelidPalm", gelid)] if gelid > 0 else []
+        hand_notes += gelid_notes
         blood, blood_notes = blood_hunt(build, main, [e["text"] for e in source_lines])  # (MECH75: Blood Loss explosions)
         hand_mods += [models.added_input("BloodHunt", blood)] if blood > 0 else []
         hand_notes += blood_notes
@@ -10151,7 +10188,7 @@ class Assumptions:
         build.objective.set_added({"Melting Maelstrom": pulse, "Eternal Hunt": hunt, "Mirror Breaker": raven,
                                    "Runic Tempering": tempering, "Thorns": thorn, "Riven Armour": riven,
                                    "Elemental Discharge": discharge, "Broken Stance": stance, "Grisly Pyre": pyre,
-                                   "Battershout": shout, "Crackling Palm": palm, "Blood Hunt": blood, "Ancestral Spirits": spirits,
+                                   "Battershout": shout, "Crackling Palm": palm, "Gelid Palm": gelid, "Blood Hunt": blood, "Ancestral Spirits": spirits,
                                    "Inevitable Agony": agony, "Melee reflect": reflect, "Impale": impaled + impaled_others, "Infernal Legion": legion,
                                    "Briarpatch": briar, "Ice-Tipped Fragments": frost, "Oil Ground": oil,
                                    "Ignited Ground's Ignite": burn, "Djinn Commands": djinn,
