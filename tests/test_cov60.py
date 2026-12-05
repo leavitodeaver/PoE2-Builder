@@ -35,6 +35,6 @@ def test_cov60_entangle_expiry_decided_and_the_unread_stay_open():
     assert entry is not None and entry.id == "gem-cov60-entangle-slower-expiry"
     covered = coverage.stat_entries()
     # (Seismic Cry's aftershock stat got its reader in TRAIN 151, GEM44: marked in items-cov60b.yaml / test_cov60b)
-    for stat, skill in (("wyvern_devour_empowered_flame_breath_rage_consumption_+%", "Flame Breath"),):
-        assert coverage.stat_covered(covered, stat, skill) is None, stat
-        assert coverage.gem_stat_pattern_entry(stat, skill) is None, stat
+    # (COV69: Flame Breath's Empowered Rage spend got its reader, flame_breath_empowered_rage: test_cov69)
+    assert coverage.stat_covered(covered, "wyvern_devour_empowered_flame_breath_rage_consumption_+%", "Flame Breath") == (
+        "model", "model-cov69-flame-breath-empowered-rage")

@@ -16851,8 +16851,8 @@ def set_flag_model(main: str | None, scored: str | None, sets: list[dict]) -> tu
 # Applied as PoB's own DamageGainAsLightning BASE 50 x share on the skill, so PoB scales the Lightning with the build's
 # modifiers (a gain's share is linear in the average hit). MEDIUM. Not counted (named): the Power Charges held when the
 # fight starts (a short-fight undercount); other skills spending Power Charges (an OVERCOUNT where the build has one:
-# the spenders are listed in the note); the Empowered breath's slower Rage spend
-# (wyvern_devour_empowered_flame_breath_rage_consumption_+% -50: a longer channel, an UNDERCOUNT).
+# the spenders are listed in the note). (COV69) The Empowered breath's slower Rage spend
+# (wyvern_devour_empowered_flame_breath_rage_consumption_+% -50: a longer channel) is flame_breath_empowered_rage's.
 FLAME_BREATH_GAIN_STAT = "wyvern_devour_empowered_flame_breath_base_all_damage_%_to_gain_as_lightning"
 FLAME_BREATH_GAIN = 50.0  # the stat's value (PoB act_str.lua WyvernFlameBreathPlayer constantStats)
 FLAME_BREATH_EMPOWER_ENTRY = "model-gem44-flame-breath-empowered"
@@ -16873,7 +16873,8 @@ def flame_breath_empower_model(main: Skill | None, cycle: float, gains: float, g
              f"gains {gain:g}% of damage as Lightning (PoB maps neither). One breath every {cycle:.1f} s; Power Charges "
              f"{gains:.3f} a second ({gains_how or 'no source in the build'}): {share:.0%} of breaths Empowered, "
              f"+{gain * share:.1f}% of damage gained as Lightning through PoB" + others + ". Not counted: the charges "
-             "held at the fight's start, the Empowered breath's slower Rage spend (a longer channel). Rows: no Power "
+             "held at the fight's start (the slower Rage spend of an Empowered breath: flame_breath_empowered_rage, COV69). "
+             "Rows: no Power "
              f"Charge +0%; every breath Empowered +{gain:g}%")
     if share <= 0:
         return [], [{"label": label, "value": "+0%", "confidence": "MEDIUM", "entry": FLAME_BREATH_EMPOWER_ENTRY,
@@ -16883,6 +16884,34 @@ def flame_breath_empower_model(main: Skill | None, cycle: float, gains: float, g
         "entry": FLAME_BREATH_EMPOWER_ENTRY, "basis": basis,
         "play": (f"Keep Power Charges for {main.name}: each Empowered breath gains {gain:g}% of its damage as Lightning. "
                  f"Without a Power Charge source: +0%; with this build's: +{gain * share:.1f}%.")}]
+
+
+# (COV69; GEM44's "Not counted" above, an UNDERCOUNT) The Empowered breath's slower Rage spend. The game (26650308):
+# wyvern_devour_empowered_flame_breath_rage_consumption_+% -50 on WyvernFlameBreathPlayer at every level, "Empowered Flame
+# Breath costs {0}% less Rage per second" (wyvern_flame_breath.csd; PoB maps it to nothing: act_str.lua lists it only).
+# flame_breath_model's channel is the Rage-free window plus the share of the Rage asked that the build pays (MECH-C's
+# build.rage_paid: paid / asked over all the Rage spenders). With a share e of breaths Empowered
+# (flame_breath_empower_model's: Power Charges gained a second x the cycle, at most 1), the Rage asked a second is
+# x(1 + c / 100 x e), c the stat (-50), so the paid share is min(1, share / that). The whole asked Rage is taken as
+# Flame Breath's (LOW: another Rage spender's Rage isn't cut, so a build with one reads a little high; said in the how).
+# No Rage income (share 0) or no Empowered breath: unchanged. Rows: the flame_breath_model note's "no Rage" / "Rage
+# paying all" rows still bound it.
+FLAME_BREATH_RAGE_STAT = "wyvern_devour_empowered_flame_breath_rage_consumption_+%"
+FLAME_BREATH_RAGE = -50.0  # the stat's value (every level; the fallback when PoB's levelStats lack it)
+
+
+def flame_breath_empowered_rage(share: float, how: str, empowered: float, consumption: float = FLAME_BREATH_RAGE
+                                ) -> tuple[float, str]:
+    """(the paid share of Flame Breath's Rage, how) once its Empowered breaths (`empowered`, a share of breaths) spend
+    `consumption`% Rage a second (see above), from fissure_rage_paid's (`share`, `how`)."""
+    empowered = min(1.0, max(0.0, empowered))
+    factor = 1.0 + consumption / 100.0 * empowered
+    if share <= 0 or empowered <= 0 or factor >= 1.0 or share >= 1.0:
+        return share, how
+    paid = min(1.0, share / max(factor, 1e-9))
+    return paid, (f"{how}; Empowered breaths ({empowered:.0%} of them) cost {abs(consumption):g}% "
+                  f"{'less' if consumption < 0 else 'more'} Rage a second: the Rage asked x{factor:.3f} (all of it taken "
+                  f"as Flame Breath's, LOW), {paid:.0%} paid")
 
 
 # Triskelion Cascade (GEM44's frame; GEM45 puts it in the score from RESEARCH61 R61-10 / R61-16 and RESEARCH62 R62-1 /

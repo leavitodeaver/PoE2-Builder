@@ -1,0 +1,148 @@
+# COV69 (5 Dec 2026; the manager's COV69 brief: the coverage ranking's gem-stat "damage" slice, coverage_claims.md).
+# Each entry: a gem stat the audit ranked open (PoB never reads it) that a model already in builder/ reads by its value,
+# by a constant taken from it, or by the behaviour the stat switches on, with no ledger entry naming the stat for that
+# skill. Every reader below was re-read in the code on d3cafc4e (the function and its caller).
+
+# --- (b) read by an existing model --------------------------------------------------------------------------------------
+- id: model-read-cov69-repulsion-fragility
+  title: "Repulsion Wave's more Stun buildup per Fragility (conditions.REPULSION_STUN_PER_FRAGILITY; MECH121 / MECH123)"
+  kind: model
+  model: repulsion_wave_fill
+  stats: ["curse_repulsion_shockwave_hit_damage_stun_multiplier_+%_final_per_fragility_on_special_object"]
+  skill: [Repulsion Wave, Repulsion]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    The stat (CurseOfRepulsionShockwavePlayer constant 10, every level: "{0}% more Stun buildup on Hit per Fragility on
+    the target", repulsion_shockwave.csd) is conditions.REPULSION_STUN_PER_FRAGILITY 10.0, read by repulsion_wave_fill
+    (the wave's Heavy Stun buildup on the boss x(1 + 10% x the Fragility the curse leaves, repulsion_fragility: 20 x the
+    curse's effect, whole stacks; MECH123, R73-7 / R75-4); under Pin I-III it goes to the wave's Pin buildup instead).
+    PoB maps neither stat (the model's note: no SkillStatMap / Modules / ModCache entry names curse_repulsion or
+    Fragility). A link only: the reader and its readings are MECH-A's.
+  sources: ["builder/search/conditions.py (REPULSION_STUN_PER_FRAGILITY, repulsion_fragility, repulsion_wave_fill, Conditions._repulsion_wave_fill)"]
+  status: proposed
+
+- id: model-read-cov69-arctic-howl-on-freeze
+  title: "Arctic Howl's buff only when the boss is Frozen (wolf_warcry_apply_effect_on_freeze; models.arctic_howl_buff, MECHB42)"
+  kind: model
+  model: arctic_howl_buff
+  stats: ["wolf_warcry_apply_effect_on_freeze"]
+  skill: [Arctic Howl]
+  confidence: LOW (the model's note)
+  notes: >-
+    The stat is an implicit flag on WolfArcticHowlPlayer (no value, no text of its own: PoB lists it in act_str.lua 744
+    only); the skill's description gives its meaning: "If an enemy is Frozen or a Frozen enemy is Hit, this Skill ...
+    grants your Allies added Cold damage". models.arctic_howl_buff applies the buff only at the share of the fight the
+    boss is Frozen (assumptions: models.immobilised_share(..., "Freeze"), 0 with nothing that Freezes the boss), and
+    arctic_howl_cold's Empowered attacks follow the same Howl-when-Frozen play. A link only: MECH-B's model.
+  sources: ["builder/search/models.py (arctic_howl_buff, arctic_howl_cold)", "builder/search/assumptions.py (the Arctic Howl block)"]
+  status: proposed
+
+- id: model-read-cov69-briarpatch-store
+  title: "Briarpatch's 1% of Physical Attack damage stored and its one patch (models.briarpatch_model; MECHB31)"
+  kind: model
+  model: briarpatch
+  stats: ["briarpatch_stores_permyriad_of_physical_damage_dealt", "base_briarpatch_ground_limit"]
+  skill: [Briarpatch]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    briarpatch_stores_permyriad_of_physical_damage_dealt 100 (= 1%, "Stores {0}% of Physical Attack damage dealt, up to
+    {1}") is models.BRIAR_STORE 0.01; base_briarpatch_ground_limit 1 ("Limit {0} patch of Thorny Ground") is the model's
+    one patch per 8 s (briarpatch_ground_creation_delay_ms, already linked by GEM14's entry). Both are constants at every
+    level on BriarpatchPlayer (26650308 GrantedEffectStatSets). The Thorns-modifiers flag
+    (thorns_damage_modifiers_apply_to_spell_damage) stays open: the model names Thorns / Spell modifiers on the stored
+    base as not counted. A link only: MECH-B's model.
+  sources: ["builder/search/models.py (BRIAR_STORE, briarpatch_model)"]
+  status: proposed
+
+- id: model-read-cov69-creeping-chill-magnitude
+  title: "Creeping Chill's ground Chills as though dealing 100% of the Ice Crystal's Life (Conditions._creeping_chill_magnitude; MECH94)"
+  kind: model
+  model: creeping_chill
+  stats: ["support_creeping_chill_cold_damage_equal_to_%_ice_crystal_maximum_life"]
+  skill: [Creeping Chill]
+  confidence: HIGH for the rule (R36-4), the model's note
+  notes: >-
+    The stat (TriggeredCreepingChillPlayer constant 100 at every level: "Created Chilled Ground Chills as though dealing
+    damage equal to {0}% of the Ice Crystal's maximum Life") is the x1 of Conditions._creeping_chill_magnitude: the Chill
+    magnitude = 100 x the crystal's Life (PoB's IceCrystalLife for the crystal skill) / the boss's EnemyAilmentThreshold
+    x ChillEffectMod, and a ground under the 30% Chill floor doesn't Chill (MECH94, RESEARCH36 R36-4). COV48's
+    model-mech93-creeping-chill left it open before MECH94's reader. No other source carries the stat (checked: 26650308
+    GrantedEffectStatSets / PerLevel / QualityStats, Mods, PassiveSkills: the triggered skill's constant only). A link
+    only: MECH-A's reader.
+  sources: ["builder/search/conditions.py (Conditions._creeping_chill_magnitude, chilled ground)"]
+  status: proposed
+
+- id: model-read-cov69-crushing-fear-area
+  title: "Crushing Fear's more Shockwave area per Power of the killed target (in models.crushing_fear_adds_row's reading)"
+  kind: model
+  model: crushing_fear_adds_row
+  stats: ["crushing_fear_area_of_effect_+%_final_per_power_of_culled_enemy"]
+  skill: [Crushing Fear]
+  confidence: LOW (the row's note)
+  notes: >-
+    "{0}% more Area of Effect per Power of killed target" (5, the Shockwave set's constant). The Shockwave comes only when
+    Crushing Fear kills (GEM46's 100% less on the boss: its own death ends the fight); GEM47's row for adds killed beside
+    the boss takes every Shockwave to reach the boss (the presets hold no data on where adds die), so the area per Power
+    (a Normal add's Power 1: +5%) can only widen a hit the row already counts: it moves no number there. Headline 0
+    (a lone boss). A link only.
+  sources: ["builder/search/models.py (crushing_fear_adds_row, CRUSHING_FEAR_ADD_POWER)"]
+  status: proposed
+
+- id: model-read-cov69-valako-charge-buff
+  title: "Valako's Charge's charge buff from Lightning damage taken (should_have_cast_when_damage_taken_charge_buff; MECHB38)"
+  kind: model
+  model: valako_model
+  stats: ["should_have_cast_when_damage_taken_charge_buff"]
+  skill: [Valako's Charge]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    An implicit flag on ValakosChargePlayer (no value or text: PoB lists it at act_str.lua 19918 only); the skill's text
+    gives its meaning: "While active, taking Lightning damage builds up charge on you. Reaching full charge expends all
+    charge to Trigger this skill". models.valako_model / valako_rate (MECHB38) builds exactly that charge: the boss's
+    landed hits taken as Lightning after the build's shifts and mitigation, ceil(threshold / that hit) hits a trigger,
+    at most one a Cooldown. A link only: MECH-B's model.
+  sources: ["builder/search/models.py (VALAKO_SKILL, valako_rate, valako_model)"]
+  status: proposed
+
+- id: model-read-cov69-soaring-ground
+  title: "Soaring Ground's 30% Evasion and 40% damage on Full Life (Primal Bounty's feathered_ground_* stats; models.soaring_ground_mods, MECH98)"
+  kind: model
+  model: soaring_ground_mods
+  stats: ["feathered_ground_damage_on_full_life_+%", "feathered_ground_evasion_rating_+%"]
+  skill: [Primal Bounty]
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    PrimalBountyPlayer's constants feathered_ground_damage_on_full_life_+% 40 and feathered_ground_evasion_rating_+% 30
+    (26650308 GrantedEffectStatSets; PoB other.lua 12937, mapped to nothing) are the Soaring Ground the Owl-Feather
+    Empowerment's trail makes (KeywordPopups SoaringGround: "30% increased Evasion Rating, 40% increased damage while on
+    Full Life, and Onslaught ... These effects Linger for 1 second"). models.SOARING_EVASION 30 / SOARING_FULL_LIFE 40,
+    read by soaring_ground_mods at conditions.sacred_unity_onslaught's trail share (one empowered Projectile use per Owl
+    Feather, 6 s + 1 s Linger; 0 without Sacred Unity's trail or a Projectile main skill), the damage under PoB's own
+    Full Life condition. A link only: MECH-A's / MECH-C's readers (COV51's model-read-cov51-sacred-unity-soaring-ground
+    names the Sacred Unity line, before MECH98 read these two).
+  sources: ["builder/search/models.py (SOARING_EVASION, SOARING_FULL_LIFE, soaring_ground_mods)", "builder/search/conditions.py (sacred_unity_onslaught)"]
+  status: proposed
+
+# --- (b) a new reader ---------------------------------------------------------------------------------------------------
+- id: model-cov69-flame-breath-empowered-rage
+  title: "Flame Breath's Empowered breaths cost 50% less Rage a second: more of the channel paid (models.flame_breath_empowered_rage)"
+  kind: model
+  model: flame_breath_empowered_rage
+  stats: ["wyvern_devour_empowered_flame_breath_rage_consumption_+%"]
+  skill: [Flame Breath]
+  confidence: LOW
+  notes: >-
+    The stat (WyvernFlameBreathPlayer -50 at every level, 26650308; "Empowered Flame Breath costs {0}% less Rage per
+    second", wyvern_flame_breath.csd; PoB maps it to nothing) was GEM44's named "Not counted". flame_breath_model's
+    channel = the 4 s Rage-free window + the paid share of the Rage asked (MECH-C's build.rage_paid) x the rest of the
+    cooldown. With e = the share of breaths Empowered (flame_breath_empower_model's min(1, Power Charges gained a second
+    x the cycle), 0 with no Power Charge source), the Rage asked is x(1 - 0.5 e) and the paid share min(1, share / that).
+    LOW: the whole asked Rage taken as Flame Breath's (another Rage spender's Rage isn't cut: a little high with one,
+    said in the note). Moves only Flame Breath mains with both a Rage income short of the ask and a Power Charge source;
+    no Rage income (share 0), every breath paid (share 1) or no Power Charge: unchanged. Caveats checked: the stat on
+    WyvernFlameBreathPlayer only (Stats id 'flame_breath' / 'rage_consumption': GrantedEffectStatSets / PerLevel /
+    QualityStats, Mods, PassiveSkills of 26650308: no other carrier); other Rage-cost modifiers are MECH-C's
+    build.rage_paid inputs already.
+  sources: ["builder/search/models.py (flame_breath_empowered_rage, FLAME_BREATH_RAGE_STAT)", "builder/search/assumptions.py (Flame Breath hook)"]
+  test_in_game: "Flame Breath with a Power Charge and short Rage: does the Empowered channel last longer than an un-Empowered one?"
+  status: proposed

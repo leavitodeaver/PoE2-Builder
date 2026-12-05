@@ -8129,11 +8129,6 @@ class Assumptions:
                                         main.group) or {}).get("levelStats") or {}).get(
                 conditions_mod.FLAME_BREATH_FREE_STAT)) / 1000  # (MECHB89: the main group's copy first)
             fb_share, fb_how = models.fissure_rage_paid(main.name, getattr(build, "rage_paid", None))
-            fb_mods, fb_notes = models.flame_breath_model(main, number(fb_stats.get("Speed")),
-                                                          number(fb_stats.get("Cooldown")), fb_free, fb_share, fb_how,
-                                                          forbidden)
-            hand_mods, hand_notes = hand_mods + fb_mods, hand_notes + fb_notes
-            build.main_hit_cut = models.hit_cut_of(fb_mods, getattr(build, "main_hit_cut", None))
             # (GEM44: an Empowered breath per Power Charge the build gains, its 50% gained as Lightning)
             fb_speed = number(fb_stats.get("Speed"))
             fb_cycle = max(models.FLAME_BREATH_WINDUP / fb_speed + (fb_free or models.FLAME_BREATH_FREE),
@@ -8143,6 +8138,17 @@ class Assumptions:
             fb_lines = [e["text"] for e in source_lines]
             fb_rates = [(r[0], t) for t in fb_lines
                         if (r := conditions_mod._charge_rate(t, "Power", dict(fb_charge_stats))) is not None and r[0] > 0]
+            # (COV69: the Empowered breaths' slower Rage spend lengthens the paid channel; flame_breath_empowered_rage)
+            fb_level = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
+                                 main.group) or {}).get("levelStats") or {}
+            fb_share, fb_how = models.flame_breath_empowered_rage(
+                fb_share, fb_how, min(1.0, sum(r for r, _ in fb_rates) * fb_cycle),
+                number(fb_level.get(models.FLAME_BREATH_RAGE_STAT)) or models.FLAME_BREATH_RAGE)
+            fb_mods, fb_notes = models.flame_breath_model(main, number(fb_stats.get("Speed")),
+                                                          number(fb_stats.get("Cooldown")), fb_free, fb_share, fb_how,
+                                                          forbidden)
+            hand_mods, hand_notes = hand_mods + fb_mods, hand_notes + fb_notes
+            build.main_hit_cut = models.hit_cut_of(fb_mods, getattr(build, "main_hit_cut", None))
             fb_spenders = sorted({x["name"] for g in build.groups() if g.get("enabled", True)
                                   for x in g.get("gems") or [] if x.get("enabled", True) and not x.get("support")
                                   and x["name"] != main.name
