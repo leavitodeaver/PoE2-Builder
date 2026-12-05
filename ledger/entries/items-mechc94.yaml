@@ -1,0 +1,50 @@
+# MECHC94 (5 Dec 2026): ledger links for lines MECH-C's models already read (MECHC77 / MECHC79 built the models but wrote no
+# ledger entry, so the coverage ranking kept them open). Each model reads the line and its result reaches a number (the
+# COV rule): checked in the code on mech3 (732cbacb).
+
+- id: model-mechc77-deflection-per-missing-es
+  title: "Forgotten Warden: +N to Deflection Rating per 50 missing Energy Shield (recovery.warden_deflection)"
+  kind: pob_gap
+  model: defence
+  match: '^\+\d+(\.\d+)? to Deflection Rating per \d+(\.\d+)? missing Energy Shield$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    recovery.warden_deflection (MECHC77 / MECHC79; WARDEN_DEFLECTION's note), called from Assumptions.models: PoB's
+    DeflectionRating BASE at the average whole chunks of 50 missing Energy Shield below Full Energy Shield (full_es_share),
+    rows for all missing / none. PoB parses the line only in part (ModCache 259 / 1227: "per 50 missing Energy Shield" left
+    over), so it applies none of it. This id is the model's own WARDEN_ENTRY: forbid it to switch the model off.
+  sources: ["builder/search/recovery.py (WARDEN_DEFLECTION, warden_chunks, warden_deflection)",
+            "builder/search/assumptions.py (the Forgotten Warden block in Assumptions.models)"]
+  status: proposed
+
+- id: model-read-mechc77-deflected-no-light-stun
+  title: "Atziri's Step: Cannot be Light Stunned by Deflected Hits (recovery.deflect_stun_split)"
+  kind: pob_gap
+  model: defence
+  match: '^Cannot be Light Stunned by Deflected Hits$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    recovery.deflect_stun_split (MECHC77; DEFLECTED_NO_LIGHT_STUN's note) inside boss_stuns: only the hits not Deflected
+    can Light Stun you, at full size. It feeds every reader of the boss's Light Stuns on you (the "when Stunned" recovery
+    lines, charms "Used when you become Stunned", the time lost to Light Stuns, light_stun_lost). PoB parses the line to
+    nothing that its own stun chance reads (its SelfStunChance is a different model).
+  sources: ["builder/search/recovery.py (DEFLECTED_NO_LIGHT_STUN, deflect_stun_split, boss_stuns)"]
+  status: proposed
+
+- id: model-read-mechc79-cross-flask
+  title: "Life Flasks also recover Mana / Mana Flasks also recover Life (Assumptions.cross_flask_income)"
+  kind: pob_gap
+  model: recovery
+  match: '^(Life Flasks also recover Mana|Mana Flasks also recover Life)$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    Assumptions.cross_flask_income (MECHC79; flasks.CROSS_FLASK's note): the flask's own recovery a second
+    (flasks.recovery_per_second, own=True: its charges, one use a dip, the gradual part one effect per duration) also
+    recovered to the other pool, into ManaOnEventRecovery / LifeOnEventRecovery (the sustain and recovery floors). The
+    amount isn't stated in the game text: the same amount (MEDIUM-LOW, UNVERIFIED). PoB parses neither line (ModCache
+    8467 / 8468 / 8550 leave the text over).
+  sources: ["builder/search/flasks.py (CROSS_FLASK)", "builder/search/assumptions.py (cross_flask_income)"]
+  status: proposed
