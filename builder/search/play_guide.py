@@ -394,10 +394,11 @@ def kept_flask_rows(search: Any, headline: float) -> list[dict]:
         return []
     gain = flasks.Charges.of(build)
     rows = []
-    for slot, pool in flasks.FLASK_SLOTS.items():
+    for slot in flasks.FLASK_SLOTS:
         option = equipped.get(slot)
         if option is None:
             continue
+        pool = flasks.slot_pool(slot, option.raw)  # (MECHC96: the flask's base's pool, Waistgate)
         info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
         up = flasks.uptime(info, gain, pool)
         if not SWITCH_ON <= up < FULL_UPTIME:

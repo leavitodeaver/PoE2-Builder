@@ -210,7 +210,7 @@ class Charges:
             gain = bloom_remnants(build, gain, texts if texts is not None else _texts(build))
         if gain.add_kills > 0:  # (MECHC62: CORPSE_CHARGES' note; a lone boss leaves no corpses: no bridge call)
             gain = corpse_flask_charges(build, gain)
-        life_slot = next((k for k, v in FLASK_SLOTS.items() if v == "Life"), None)
+        life_slot = pool_slot(getattr(build, "equipped", None), "Life")  # (MECHC96: by the flask's base)
         drunk = (getattr(build, "equipped", None) or {}).get(life_slot) is not None
         texts_now = (texts if texts is not None else _texts(build)) if drunk else []
         lethal = [line for line in texts_now if LETHAL_DRAW.search(line)]
@@ -944,7 +944,7 @@ def spent_life_charges(build, texts: list[str], data: dict) -> tuple[float, floa
     made = per_pct * spent / life * 100 if life > 0 and spent > 0 else 0.0
     share = max((float(m.group(1)) for t in texts if (m := SPENT_LIFE_CONSUMED.search(t))), default=0.0) / 100
     seconds = max((float(m.group(1)) for t in texts if (m := SPENT_LIFE_BUFF.search(t))), default=0.0)
-    life_slot = next((k for k, v in FLASK_SLOTS.items() if v == "Life"), None)
+    life_slot = pool_slot(getattr(build, "equipped", None), "Life")  # (MECHC96: by the flask's base)
     option = (getattr(build, "equipped", None) or {}).get(life_slot)
     most = float(((build.call("flaskData", raws=[option.raw])["results"] or [{}])[0] or {}).get("chargesMax") or 0.0)         if option is not None and share > 0 else 0.0
     need = share * most / seconds if seconds > 0 else 0.0
@@ -1064,7 +1064,7 @@ def stock_note(build, gain: Charges) -> list[dict]:
         if info.get("constant"):  # (MECHC86) Lavianga's Spirits: never used, so its charges move nothing (MECHC80)
             parts.append(f"{option.name}: applies its effect constantly, never used (its charges move nothing)")
             continue
-        made = charges_per_second(info, empty, slot_pool(slot))
+        made = charges_per_second(info, empty, slot_pool(slot, option.raw))
         per = charges_per_use(info, gain)
         uses = stock_uses(info, gain)
         # (MECHC86; was "(none: starting empty, never used)", read as the item never being used: 2b75d's Blood of the
@@ -1710,7 +1710,7 @@ def pob_part_time_share(build, gain: Charges, field: str = "LifeRegenRecovery", 
     PoB's whole flask (no charge limit) while our Flask{pool}RecoveryRate adds its charge-limited average, so a reader
     that sums both takes this off (MECHC25, AUDIT35 A35-20). Measured: one what-if with the slot off (bridge.itemDeltas'
     `active`). 0 when the flask counts whole (ours is 0 then), isn't kept at full or isn't on."""
-    slot = next(s for s, p in FLASK_SLOTS.items() if p == pool)
+    slot = pool_slot(getattr(build, "equipped", None), pool)  # (MECHC96: by the flask's base)
     option = (getattr(build, "equipped", None) or {}).get(slot)
     if option is None:
         return 0.0, ""
@@ -1931,8 +1931,50 @@ def thrown(gain: Charges, pool: str | None) -> bool:
     return pool == THROW_POOL and gain.main_skill in THROW_CHARGES
 
 
-def slot_pool(slot: str) -> str | None:
+# (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot": with it a
+# Mana flask may sit in Flask 1 (two Life or two Mana flasks), so a flask's pool is its BASE's (PoB's base subType Life /
+# Mana; bridge.flaskData's `pool`), read here from the item text's header (its name / base lines), and FLASK_SLOTS' pool
+# only for a slot with no flask or a text without one. Without the line PoB lets only a Life flask into Flask 1 and a Mana
+# flask into Flask 2 (ItemsTab 2677-2682; bridge.lua's either-slot override keeps that), so every reader's answer is the
+# same as before on such a build (tests/test_mechc96_coverage.py).
+FLASK_BASE_POOL = re.compile(r"\b(Life|Mana) Flask\b")
+
+
+def flask_pool(raw: str | None) -> str | None:
+    """'Life' / 'Mana' from a flask's item text (the base named in its first name / base lines, before any property or mod
+    line), or None (no text, a charm, a text without a flask base)."""
+    if not raw:
+        return None
+    head = [line.strip() for line in raw.strip().splitlines() if line.strip()]
+    if head and head[0].lower().startswith("rarity:"):
+        head = head[1:]
+    for line in head[:2]:
+        if ":" in line or line.startswith("-"):
+            break
+        if m := FLASK_BASE_POOL.search(line):
+            return m.group(1)
+    return None
+
+
+def slot_pool(slot: str, raw: str | None = None) -> str | None:
+    """The pool of the flask in `slot`: its base's (flask_pool) when `raw` is given and names one, else the slot's."""
+    if slot in FLASK_SLOTS and (pool := flask_pool(raw)):
+        return pool
     return FLASK_SLOTS.get(slot)
+
+
+def pool_slots(equipped: dict | None, pool: str) -> list[str]:
+    """Flask slots holding a `pool` flask by its base (both with Waistgate's two of a kind); the slot FLASK_SLOTS gives the
+    pool when none does (an empty slot: the same answer as before)."""
+    equipped = equipped or {}
+    found = [s for s in FLASK_SLOTS if (o := equipped.get(s)) is not None
+             and slot_pool(s, getattr(o, "raw", None)) == pool]
+    return found or [s for s, p in FLASK_SLOTS.items() if p == pool]
+
+
+def pool_slot(equipped: dict | None, pool: str) -> str | None:
+    """The first slot pool_slots gives (readers that take one flask of a pool), or None."""
+    return next(iter(pool_slots(equipped, pool)), None)
 
 
 def is_flask_slot(slot: str) -> bool:
@@ -2001,7 +2043,7 @@ def flask_life_drain(build, gain: Charges, life: float, ward: float) -> tuple[fl
     """(Life lost a second, how) from equipped flasks' "Lose N% Life per second while you have no Runic Ward during
     Effect", at each flask's uptime; (0, "") with none."""
     total, parts = 0.0, []
-    for slot, pool in FLASK_SLOTS.items():
+    for slot in FLASK_SLOTS:
         option = (getattr(build, "equipped", None) or {}).get(slot)
         if option is None:
             continue
@@ -2009,7 +2051,7 @@ def flask_life_drain(build, gain: Charges, life: float, ward: float) -> tuple[fl
         if not found:
             continue
         info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
-        up = uptime(info, gain, pool)
+        up = uptime(info, gain, slot_pool(slot, option.raw))  # (MECHC96: the flask's base's pool)
         if ward > 0:
             parts.append(f"{option.name}: none (the build has {ward:,.0f} Runic Ward, taken as kept above 0 during the "
                          "effect, LOW)")
@@ -2063,10 +2105,11 @@ def flask_cross_cost(build, gain: Charges) -> tuple[dict[str, float], str]:
     (the note above); ({}, "") with none."""
     out: dict[str, float] = {}
     parts = []
-    for slot, pool in FLASK_SLOTS.items():
+    for slot in FLASK_SLOTS:
         option = (getattr(build, "equipped", None) or {}).get(slot)
         if option is None:
             continue
+        pool = slot_pool(slot, option.raw)  # (MECHC96: the flask's base's pool)
         found = [(float(m.group(1)), m.group(2).title(), m.group(3).title())
                  for line in (option.raw or "").splitlines() if (m := CROSS_COST.match(line.strip()))]
         found = [(pct, other) for pct, own, other in found if own == pool and other != pool]
@@ -2115,7 +2158,7 @@ FLASKLESS_PLAY = "No Life Flask equipped*"
 
 def no_life_uses_share(build, gain: Charges | None = None) -> tuple[float, str]:
     """(share of the fight with no Life Flask use left, how) (the note above)."""
-    option = (getattr(build, "equipped", None) or {}).get(next(s for s, p in FLASK_SLOTS.items() if p == "Life"))
+    option = (getattr(build, "equipped", None) or {}).get(pool_slot(getattr(build, "equipped", None), "Life"))
     if option is None:
         if getattr(getattr(build, "objective", None), FLASKLESS_READING, True) is False:
             return 0.0, "no Life Flask equipped, read as needing one (the play guide's \"without it\" trial)"
@@ -2144,7 +2187,7 @@ def no_life_uses_model(build, texts: list[str], gain: Charges | None = None) -> 
         return [], []
     share, how = no_life_uses_share(build, gain)
     mods = [models.line("1% increased Attack Damage", value * share)] if share > 0 else []
-    flaskless = (getattr(build, "equipped", None) or {}).get(next(s for s, p in FLASK_SLOTS.items() if p == "Life")) is None
+    flaskless = (getattr(build, "equipped", None) or {}).get(pool_slot(getattr(build, "equipped", None), "Life")) is None
     rows = [{
         "label": f"{value:g}% increased Attack Damage while you have no Life Flask uses left*",
         "value": f"{value * share:g}% ({share:.0%} of the fight)",
@@ -2331,7 +2374,7 @@ def damage_flasks(slots: dict[str, tuple[str, str, dict]], texts: list[str], gai
     measured, added = measured or {}, added or {}
     out = []
     for slot in sorted(slots):
-        pool = slot_pool(slot)
+        pool = slot_pool(slot, slots[slot][1])  # (MECHC96: the flask's base's pool)
         if pool is None:
             continue
         name, raw, info = slots[slot]

@@ -62,3 +62,56 @@ def test_aegis_taken_lowers_only_elements():
 def test_aegis_taken_ceremonial_ablution_covers_all():
     out = recovery.aegis_taken({"sharedAegis": 2000}, _taken(), 1.0)
     assert out["Physical"] < 100 and out["Chaos"] < 50
+
+
+# --- Waistgate "either slot" (flasks.flask_pool / slot_pool / pool_slots / pool_slot) ---
+
+from types import SimpleNamespace  # noqa: E402
+
+from builder.search import flasks  # noqa: E402
+
+LIFE = "Rarity: MAGIC\nConcentrated Life Flask of the Opportunist\n--------\nRecovers 10% of Life Flask charges"
+MANA = "Rarity: UNIQUE\nLavianga's Spirits\nUltimate Mana Flask\n--------\nRecovery from your Life Flasks is doubled"
+PLAIN_LIFE = "Rarity: NORMAL\nUltimate Life Flask"
+CHARM = "Rarity: MAGIC\nRuby Charm of the Wild\n--------\nUsed when you take Fire damage from a Hit"
+
+
+def test_flask_pool_reads_the_base_not_mod_lines():
+    assert flasks.flask_pool(LIFE) == "Life"
+    assert flasks.flask_pool(MANA) == "Mana"  # (its mod line names Life Flasks: not the base)
+    assert flasks.flask_pool(PLAIN_LIFE) == "Life"
+    assert flasks.flask_pool(CHARM) is None and flasks.flask_pool(None) is None and flasks.flask_pool("") is None
+
+
+def _old_slot_pool(slot):
+    return flasks.FLASK_SLOTS.get(slot)
+
+
+def _old_pool_slot(pool):
+    return next((k for k, v in flasks.FLASK_SLOTS.items() if v == pool), None)
+
+
+@pytest.mark.parametrize("equipped", [
+    {},
+    {"Flask 1": SimpleNamespace(name="L", raw=LIFE)},
+    {"Flask 2": SimpleNamespace(name="M", raw=MANA)},
+    {"Flask 1": SimpleNamespace(name="L", raw=PLAIN_LIFE), "Flask 2": SimpleNamespace(name="M", raw=MANA),
+     "Charm 1": SimpleNamespace(name="C", raw=CHARM)},
+])
+def test_without_waistgate_every_reader_gets_the_old_answer(equipped):
+    # PoB lets only a Life flask into Flask 1 and a Mana flask into Flask 2: the base always agrees with the slot
+    for slot in [*flasks.FLASK_SLOTS, *flasks.CHARM_SLOTS, "Belt"]:
+        raw = getattr(equipped.get(slot), "raw", None)
+        assert flasks.slot_pool(slot, raw) == _old_slot_pool(slot) == flasks.slot_pool(slot)
+    for pool in ("Life", "Mana"):
+        assert flasks.pool_slot(equipped, pool) == _old_pool_slot(pool)
+        assert flasks.pool_slots(equipped, pool) == [_old_pool_slot(pool)]
+
+
+def test_with_waistgate_two_life_flasks_and_a_mana_flask_in_flask_1():
+    two_life = {"Flask 1": SimpleNamespace(name="A", raw=LIFE), "Flask 2": SimpleNamespace(name="B", raw=PLAIN_LIFE)}
+    assert flasks.slot_pool("Flask 2", PLAIN_LIFE) == "Life"
+    assert flasks.pool_slots(two_life, "Life") == ["Flask 1", "Flask 2"]
+    assert flasks.pool_slots(two_life, "Mana") == ["Flask 2"]  # (no Mana flask: the default slot, which holds none of it)
+    swapped = {"Flask 1": SimpleNamespace(name="M", raw=MANA), "Flask 2": SimpleNamespace(name="L", raw=LIFE)}
+    assert flasks.pool_slot(swapped, "Mana") == "Flask 1" and flasks.pool_slot(swapped, "Life") == "Flask 2"

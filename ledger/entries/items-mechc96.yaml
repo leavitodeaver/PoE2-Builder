@@ -1,0 +1,23 @@
+# MECHC96 (5 Dec 2026; MECH-C lane): coverage templates closed by MECH-C's models (the COV rule: the model's own code
+# reads the line and its result reaches a number).
+
+- id: model-mechc96-either-flask-slot
+  title: "Waistgate: Life and Mana Flasks can be equipped in either slot (bridge either-slot override; flasks.flask_pool / pool_slots)"
+  kind: pob_gap
+  model: flasks
+  match: '^Life and Mana Flasks can be equipped in either slot$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    (MECHC96; the manager's ruling 2, 5 Dec) PoB leaves the line unparsed (ModCache 8498) and its
+    ItemsTab:IsItemValidForSlot (2677-2682) lets only a Life flask into Flask 1 and a Mana flask into Flask 2, so a
+    build code with two Life (or two Mana) flasks lost one on load. bridge.lua wraps IsItemValidForSlot: while an equipped
+    item carries the line, a Life or Mana flask is valid in either flask slot (CalcPerform's mergeFlasks already scores
+    either base in either slot). Our flask readers (flasks.py, conditions' flask uses, the play guide) now take a flask's
+    pool from its BASE (flasks.flask_pool; bridge.flaskData's `pool`) instead of the slot's, with the same answer on every
+    build without the line (tests/test_mechc96_coverage.py). The search's gear offer of a second Life / Mana flask is
+    SEARCH-B's (gear.py), and assumptions.py / gear.py / inner.py / passive_models.py readers that still take "the Life
+    slot" read the first such flask only (an UNDERCOUNT of a second one, named in MECHC96's report).
+  sources: ["engine/bridge.lua (installDerived: ItemsTab.ledgerEitherFlaskSlot; bridge.flaskData's pool)",
+            "builder/search/flasks.py (FLASK_BASE_POOL, flask_pool, slot_pool, pool_slots, pool_slot)"]
+  status: proposed

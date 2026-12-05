@@ -15647,7 +15647,7 @@ class Conditions:
                 out[text] = (0.0, f"{slot} not in use: 0")
                 continue
             info = self.build.call("flaskData", raws=[option.raw])["results"][0]
-            out[text] = uses_per_second(info, gain, option.raw, slot_pool(slot))
+            out[text] = uses_per_second(info, gain, option.raw, slot_pool(slot, option.raw))  # (MECHC96: by base)
         return out
 
     def _item_uses(self, lines: list[dict], events: dict) -> dict[str, tuple[float, str]]:
@@ -15659,9 +15659,10 @@ class Conditions:
         slots = [s for s in (*FLASK_SLOTS, *CHARM_SLOTS[:gain.charm_limit]) if self.build.equipped.get(s) is not None]
         raws = [self.build.equipped[s].raw for s in slots]
         infos = self.build.call("flaskData", raws=raws)["results"] if raws else []
-        per_slot = {s: uses_per_second(info, gain, raw, slot_pool(s)) for s, raw, info in zip(slots, raws, infos)}
+        per_slot = {s: uses_per_second(info, gain, raw, slot_pool(s, raw)) for s, raw, info in zip(slots, raws, infos)}
         for kind, pools in (("Flask", ("Life", "Mana")), ("LifeFlask", ("Life",)), ("ManaFlask", ("Mana",))):
-            used = [(s, per_slot[s]) for s in FLASK_SLOTS if s in per_slot and slot_pool(s) in pools]
+            used = [(s, per_slot[s]) for s in FLASK_SLOTS if s in per_slot  # (MECHC96: the flask's base's pool)
+                    and slot_pool(s, self.build.equipped[s].raw) in pools]
             events[kind] = (sum(u for _, (u, _) in used), "; ".join(f"{s} {u:.3f}/s ({h})" for s, (u, h) in used)
                             or "no flask equipped: 0")
         found: dict[str, list] = {}

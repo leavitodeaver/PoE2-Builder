@@ -3690,6 +3690,39 @@ local function installDerived()
 	installGrantedLevel()
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	installConcoctionsNotUnarmed()
+	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
+	-- life_and_mana_flasks_can_be_equipped_in_either_slot; PoB's ModCache leaves it unparsed): PoB's
+	-- ItemsTab:IsItemValidForSlot (2677-2682) lets only a Life flask into Flask 1 and a Mana flask into Flask 2, so a build
+	-- holding two Life (or two Mana) flasks loses one on load (ItemSlotControl:Populate empties an invalid slot) and
+	-- validForSlot refuses it, while CalcPerform's mergeFlasks scores either base in either slot. While any equipped item
+	-- carries the line, a Life or Mana flask is valid in either flask slot; without it PoB's own rule stands. Kept inside
+	-- this function (200-locals rule).
+	do
+		local class = common and common.classes and common.classes["ItemsTab"]
+		local valid = class and class.IsItemValidForSlot
+		if valid and not class.ledgerEitherFlaskSlot then
+			class.ledgerEitherFlaskSlot = true
+			class.IsItemValidForSlot = function(self, item, slotName, itemSet, ...)
+				if item and item.type == "Flask" and item.base and (item.base.subType == "Life" or item.base.subType == "Mana")
+						and (slotName == "Flask 1" or slotName == "Flask 2") then
+					for name, slot in pairs(itemSet or self.activeItemSet or { }) do
+						local other = type(slot) == "table" and slot.selItemId and slot.selItemId > 0
+							and not tostring(name):match("^Flask") and self.items[slot.selItemId]
+						if other then
+							for _, kind in ipairs({ "explicitModLines", "implicitModLines", "enchantModLines", "runeModLines" }) do
+								for _, modLine in ipairs(other[kind] or { }) do
+									if tostring(modLine.line or ""):lower():find("flasks can be equipped in either slot", 1, true) then
+										return true
+									end
+								end
+							end
+						end
+					end
+				end
+				return valid(self, item, slotName, itemSet, ...)
+			end
+		end
+	end
 	-- (COV65, an UNDERCOUNT; NINJA1's Megalomaniac list) An item's "Allocates X" (an anoint, Megalomaniac) never granted a
 	-- notable whose tree name has a stray space: PassiveSpec:ResolveGrantedPassiveNodes trims the line's name
 	-- (normalisePassiveName) but looks it up in tree.notableMap, keyed on the untrimmed name (PassiveTree.lua 260). In
@@ -9556,6 +9589,7 @@ function bridge.flaskData(args)
 			entry.kind = item.base.flask and "Flask" or "Charm"
 			entry.unique = item.rarity == "UNIQUE"
 			entry.corrupted = item.corrupted and true or false -- (MECHC95: flasks.CORRUPTED_CHARM_DURATION, Zerphi's Genesis)
+			entry.pool = item.base.flask and item.base.subType or nil -- (MECHC96: flasks.flask_pool, Waistgate's either slot)
 			for _, key in ipairs(keys) do
 				entry[key] = data[key]
 			end
