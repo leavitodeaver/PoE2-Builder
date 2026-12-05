@@ -137,6 +137,18 @@ SIDE_RESWEEP = 0.05
 # reverted on a -1.5e-4 path difference that a fresh resolve didn't repeat (GEM61's POE2T10818 / 10819). ON;
 # POE2_SEARCH_RELEVEL_NOISE=0 keeps the old EPSILON check
 RELEVEL_TOLERANCE = None if os.environ.get("POE2_SEARCH_RELEVEL_NOISE", "1") == "0" else SETTLE_NOISE
+# (GEM64; THE USER 4 Dec ~12:20: "why is it picking level 3 skills? it should use the highest skill level that can be paid
+# for, whether that cost is in mana, attributes, rage, whatever") relevel_added raises EVERY skill gem (not supports) in
+# every player group, the imported / requested main and side skills and the spells in meta groups too, not only the
+# groups the search added: each to the highest level the character level and Str / Dex / Int allow (usable_level), kept
+# if it can be PAID (no new cost, sustain, attribute, reservation or Spirit deficit: the objective's own deficits, read
+# from the build's pools and recovery) and scores no worse (RELEVEL_TOLERANCE); a level that can't be paid steps down
+# (bisection) to the highest one that can. OFF until gated: POE2_SEARCH_RELEVEL_ALL=1
+RELEVEL_ALL = os.environ.get("POE2_SEARCH_RELEVEL_ALL", "0") == "1"
+# The objective's deficit labels that mean "this level can't be paid" (objective.Objective._deficits / deficits): a cost
+# a pool can't pay (cost_short), the cost sustain floor, an attribute requirement, a reservation past its pool, Spirit
+RELEVEL_PAY_LABELS = ("Skill costs", "Skill cost sustain", "Str requirement", "Dex requirement", "Int requirement",
+                      "Spirit", "Life reserv", "Mana reserv", "unreserved")
 # (SEARCH57; SEARCHB17's find via the manager) build.score is log1p(DPS) - the floors' penalty (objective.score), so "the
 # score moves 5%" is a move of log(1.05) in score units (DPS x1.05, or the same weight of penalty). The old test took 5% of
 # the ABSOLUTE score: at a plain 12.0 (DPS ~160k) a side group was swept again only after DPS moved x1.82; at a penalised
@@ -495,6 +507,7 @@ class Gems:
         self.settle = None  # the same without choosing the calculated skill again (choose_active_skill)
         self.choice_settles = 1  # (SEARCH49) settles per stat-set / part option: inner.DISTANCE_SETTLES where final
         self._requirements: dict[str, list[dict]] = {}  # gem -> requirements per level (gemRequirements)
+        self.relevel_notes: list[dict] = []  # (GEM64, RELEVEL_ALL) each skill gem relevel_added tried: levels, kept, why
         self.usage = None  # usage requirements (builder/search/usage.py), set by the search
         self.left_out: dict[str, str] = {}  # meta gem -> why the search doesn't propose it (said in the result)
         self.fill_log: dict[tuple, dict] = {}  # (SEARCH34) (group, its gems after the fill) -> what fill_open tried
@@ -2024,11 +2037,14 @@ class Gems:
                                            or group["gems"][0]["name"] in models.META_GEMS)):
                     continue
                 raise_ = [i for i, g in enumerate(group["gems"]) if i and not g["support"]]  # (not the granted gem)
-            elif group["label"] in ADDED_LABELS:
+            elif group["label"] in ADDED_LABELS or RELEVEL_ALL:
                 raise_ = [i for i, g in enumerate(group["gems"]) if not g["support"]]
             elif group["main"]:
                 raise_ = [i for i, g in enumerate(group["gems"]) if g["name"] in models.TOTEM_METAS]
             else:
+                continue
+            if RELEVEL_ALL:  # (GEM64) one gem at a time, at the highest level the build can pay for
+                improved = self._relevel_paid(group, raise_, spare_floor) or improved
                 continue
             old = [{"name": g["name"], "level": g["level"], "quality": g["quality"], "enabled": g["enabled"]}
                    for g in group["gems"]]
@@ -2052,6 +2068,88 @@ class Gems:
                     self.resolve()
                 continue
             improved = improved or build.score > before + EPSILON
+        return improved
+
+    def _relevel_paid(self, group: dict, raise_: list[int], spare_floor: float) -> bool:
+        """(GEM64, RELEVEL_ALL) Each skill gem of `group` (indices `raise_`) at the highest level the build can PAY for:
+        usable_level's (character level, Str / Dex / Int) first; if that level brings a deficit in RELEVEL_PAY_LABELS
+        (a cost a pool can't pay, the sustain floor, an attribute, a reservation) or takes spare Spirit under the floor,
+        the highest payable level between the gem's own and it (bisection, each tried for real); a payable level that
+        scores worse (past RELEVEL_TOLERANCE) is not taken. Every decision is noted in self.relevel_notes (gem, levels,
+        kept or why not). True if the score rose."""
+        build = self.build
+        improved = False
+        index = group["index"]
+        for i in raise_:
+            gems = build.groups()
+            current = next((g for g in gems if g["index"] == index), None)
+            if current is None or i >= len(current["gems"]):
+                return improved
+            gem = current["gems"][i]
+            name, have = gem["name"], gem["level"]
+            top = self.usable_level(name) if name in self.ctx.gems else None
+            if not top or top <= have:
+                continue
+            old = [{"name": g["name"], "level": g["level"], "quality": g["quality"], "enabled": g["enabled"]}
+                   for g in current["gems"]]
+            before, spirit_before = build.score, build.stats.get("SpiritUnreserved")
+            known = {label: amount for label, amount, _ in build.objective.deficits(build.stats)}
+
+            def trial(level: int) -> tuple[str, str]:
+                """Commit `level`; ("paid" | "unpaid" | "worse", why). Left committed."""
+                new = [dict(g) for g in old]
+                new[i]["level"] = level
+                build.set_group(index=index, gems=new)
+                if self.resolve is not None:
+                    self.resolve()
+                spirit = build.stats.get("SpiritUnreserved")
+                if (isinstance(spirit, (int, float)) and isinstance(spirit_before, (int, float))
+                        and spirit < spare_floor and spirit < spirit_before):
+                    return "unpaid", f"spare Spirit {spirit:g} under the floor {spare_floor:g}"
+                fresh = [(label, amount) for label, amount, _ in build.objective.deficits(build.stats)
+                         if amount > known.get(label, 0.0) + 1e-9]
+                unpaid = [label for label, _ in fresh if label.startswith(RELEVEL_PAY_LABELS)]
+                if unpaid:
+                    return "unpaid", ", ".join(unpaid)
+                if build.worse(before, tolerance=RELEVEL_TOLERANCE):
+                    return "worse", (", ".join(label for label, _ in fresh) or "no new deficit: the score itself fell") \
+                        + f" ({before:.5f} -> {build.score:.5f})"
+                return "paid", ""
+
+            def put_back() -> None:
+                build.set_group(index=index, gems=old)
+                if self.resolve is not None:
+                    self.resolve()
+
+            state, why = trial(top)
+            kept, low, high = (top if state == "paid" else None), have, top
+            whys = [f"level {top}: {state}{': ' + why if why else ''}"]
+            if state == "unpaid":
+                put_back()
+                high = top - 1
+                while low < high:  # the highest payable level in (have, top)
+                    mid = (low + high + 1) // 2
+                    state, why = trial(mid)
+                    whys.append(f"level {mid}: {state}{': ' + why if why else ''}")
+                    if state == "paid":
+                        kept, low = mid, mid
+                    else:
+                        put_back()
+                        high = mid - 1
+                        if state == "worse":
+                            break  # (paid but worse: lower levels are not tried further)
+                if kept is not None and kept != mid:
+                    new = [dict(g) for g in old]
+                    new[i]["level"] = kept
+                    build.set_group(index=index, gems=new)
+                    if self.resolve is not None:
+                        self.resolve()
+            elif state == "worse":
+                put_back()
+            self.relevel_notes.append({"group": index, "gem": name, "from": have, "usable": top, "kept": kept or have,
+                                       "why": "; ".join(whys)})
+            if kept is not None:
+                improved = improved or build.score > before + EPSILON
         return improved
 
     def soul_crystal_option(self, groups: list[dict]) -> float | None:
