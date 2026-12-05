@@ -34402,6 +34402,15 @@ LEAP_ADDED_TIME = {"Leap Slam": 0.5, "Molten Crash": 0.3, "Devour": 0.5}
 LEAP_FULL_METRES = 3.0
 LEAP_BESIDE_METRES, LEAP_BESIDE_ROWS = 0.5, (0.0, 1.0)
 LEAP_ENTRY = "model-mechb51-leap-time"
+# (MECHB105; TIME8's check 2 on c050647a8a, MECHB104's reading 5 Dec 03:47, an OVERCOUNT) The added time was applied to a
+# MAIN leap skill only, so a SIDE Leap Slam / Molten Crash (pressed or in Full DPS beside another main) took PoB's use
+# time without it: its pay per second of the player's time read high (~+12% at a 0.65 s use beside the boss, more from
+# range). The same TotalAttackTime BASE now goes on each other enabled group's leap skill, at the build's distance (the
+# main's: the boss's distance the build keeps, or the main's natural one), tagged to its own name (PoB's SkillName: its
+# useRates row's speed, the press model's use time, read it). Devour is left to devour_target_model, which already
+# charges a side Devour's near / far use (and its leap) itself. A triggered leap: none (as for a main). POE2_LEAP_SIDE=0:
+# the old reading (main only), a row.
+LEAP_SIDE = os.environ.get("POE2_LEAP_SIDE", "1") != "0"
 
 
 def leap_time_model(main: Skill | None, metres: float, melee_metres: float, speed: float = 0.0,
@@ -34433,6 +34442,19 @@ def leap_time_model(main: Skill | None, metres: float, melee_metres: float, spee
                   + f": +{head:.3f} s a use ({kept(leap)} at PoB's {speed:.2f} uses/s); rows: "
                   + "; ".join(f"{d:g} m {kept(d)}" for d in rows)),
         "play": f"Leap from close by: each metre leapt adds {full / LEAP_FULL_METRES:.2f} s to {main.name}."}]
+
+
+def leap_side_skills(found: list[Skill], main: Skill | None) -> list[Skill]:
+    """(MECHB105, LEAP_SIDE) the leap skills (LEAP_ADDED_TIME less Devour) of enabled groups other than the main skill's
+    name, one per name (the mod is tagged to the name, so every group of that name takes it), none triggered."""
+    if not LEAP_SIDE:
+        return []
+    out: list[Skill] = []
+    for skill in found:
+        if (skill.name in LEAP_ADDED_TIME and skill.name != DEVOUR and skill.group is not None and not skill.triggered
+                and (main is None or skill.name != main.name) and all(s.name != skill.name for s in out)):
+            out.append(skill)
+    return out
 
 
 

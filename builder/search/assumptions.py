@@ -6893,6 +6893,21 @@ class Assumptions:
             leap_mods, leap_notes = models.leap_time_model(main, leap_metres, melee_metres,
                                                            number(stats.get("Speed")), forbidden)
             hand_mods, hand_notes = hand_mods + leap_mods, hand_notes + leap_notes
+        side_leaps = models.leap_side_skills(found, main)  # (MECHB105, LEAP_SIDE: a side leap skill's distance time)
+        if side_leaps:
+            side_leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                                or conditions_mod.natural_distance(
+                                    ({"Melee"} if main.melee else set()) if main is not None else {"Melee"},
+                                    main.name if main is not None else side_leaps[0].name))
+            for side_leap in side_leaps:
+                side_leap_row = next((r for r in build.call("useRates", indices=[side_leap.group])["rates"]
+                                      if r.get("name") == side_leap.name), {})
+                side_leap_mods, side_leap_notes = models.leap_time_model(
+                    side_leap, side_leap_metres, conditions_mod.MELEE_DISTANCE, number(side_leap_row.get("speed")),
+                    forbidden)
+                for side_leap_note in side_leap_notes:
+                    side_leap_note["label"] += " (a side skill)"
+                hand_mods, hand_notes = hand_mods + side_leap_mods, hand_notes + side_leap_notes
         if main is not None and main.name == models.ORB_OF_STORMS and main.group is not None:  # (MECH-B: its recast
             # bolt, labelled; MECHB29: its bolts, frequency and duration from its own useRates row)
             orb_rows = build.call("useRates", indices=[main.group])["rates"]
