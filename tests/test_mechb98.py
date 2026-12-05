@@ -67,7 +67,7 @@ def test_snap_is_pressed_only_as_often_as_it_finds_an_ailment(monkeypatch):
         {"skills": calls["skills"]} if what == "activeSkills" else
         {"rates": [{"name": "Snap", "speed": 2.0, "cooldown": 4.0, "repeats": 1}]}))
     monkeypatch.setattr(assumptions, "snap_stats", lambda b: {})
-    monkeypatch.setattr(assumptions, "snap_found", lambda stats: (0.4, "Ignited 40%"))
+    monkeypatch.setattr(assumptions, "snap_found", lambda stats, uses=0.0: (0.4, "Ignited 40%"))  # (MECHB106: its uses)
     me = SimpleNamespace(build=build)
     cap = assumptions.Assumptions.consume_cap(me, 3, "Snap")
     assert cap.uses == pytest.approx(0.25 * 0.4) and "40%" in cap.how  # (its cooldown's 0.25/s x the 40% found)

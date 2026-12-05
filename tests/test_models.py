@@ -2134,7 +2134,11 @@ def test_snap_needs_an_ailment_and_its_presses_cost_the_main_skill_time():
     assert mods[0]["scale"] == pytest.approx(-100 * busy, rel=1e-4) and "Frost Bomb" in notes[0]["basis"]
     a = Assumptions(Build({"Speed": 2.0, "HitChance": 100, "IgniteChancePerHit": 100, "IgniteDuration": 4}))
     mods, _ = a.remnant_presses(skills, "Transmutation Explosion")
-    assert mods[0]["scale"] == pytest.approx(-100 * (busy + REMNANT_SOURCES["Snap"][0] * 0.5), rel=1e-4)
+    # (MECHB105, SNAP_OWN_CUT: Snap's own last consumption, 1 s immune then 2 Ignites a second: found 99.8%, not 100%)
+    ignited = {"Speed": 2.0, "HitChance": 100, "IgniteChancePerHit": 100, "IgniteDuration": 4}
+    snap_share = snap_found(ignited, REMNANT_SOURCES["Snap"][0])[0]
+    assert 0.99 < snap_share < 1.0
+    assert mods[0]["scale"] == pytest.approx(-100 * (busy + REMNANT_SOURCES["Snap"][0] * 0.5 * snap_share), rel=1e-4)
     assert a.remnant_presses(skills[:1], "Snap") == ([], [])  # Snap as the main skill: no press cost of its own
 
 

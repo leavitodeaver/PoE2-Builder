@@ -288,16 +288,86 @@ def remnant_chain(other: float, sources: list[tuple[float, object, float]], chan
     return high
 
 
-def snap_found(stats: dict) -> tuple[float, str]:
+# (MECHB105; GEM65's held note 4 Dec 23:44, MECHB103's reading 5 Dec 02:08) snap_found read the boss's ailments with NO
+# consume cut (snap_stats fetches the main skill's stats afresh): 100% on 2b75e's Snap arms where the resolver's
+# cut uptimes read 53%. Neither is right for Snap: the resolver's cut holds Snap's OWN consumption (side_consumes counts a
+# pressed Snap), which is circular for "does the NEXT Snap find one"; no cut at all overcounts where the main skill or
+# another skill consumes it too. Now (POE2_SNAP_OWN_CUT, 0 = the old uncut reading, a row):
+# - the uptimes carry every OTHER consumer's cut: the main skill's (conditions.main_consumes: consumed_share) and the
+#   skills beside it but Snap (conditions.side_consumes called with Snap as the excluded name; caps={}: their own press
+#   rates, Assumptions.press_caps not re-entered: that is where Snap's own cap reads this function), as the resolver;
+# - Snap's own consumption: each cast takes one ailment (snap_second's note: at random among those present, an Echo
+#   another); a consumed one leaves the boss immune 1 s (models.CONSUME_IMMUNE) and comes back at the build's own
+#   application rate a (its hits x chance + the other groups' and an aura's; Freeze: the buildup's Freezes a second),
+#   so at the next cast, T = 1 / (Snap's casts a second) later, it is back with chance 1 - exp(-a x (T - 1 s)) (Poisson
+#   applications, MEDIUM-LOW) x its share up (the others' cut). Snap's casts a second = its uses x the chance a cast finds
+#   one (a fixed point); with no rate given, only the others' cut. A Shocked / Ignite GROUND (Shocked Ground, an aura)
+#   that reapplies at once is counted for Ignite's aura only (_ailment_ground); Shocked Ground's refill is read into the
+#   uptimes through MECH-A's build.consume_stats where it is published (MECHB106, snap_stats), a GAP where it isn't (a
+#   lower reading for a build that stands in its own Shocked Ground).
+SNAP_OWN_CUT = os.environ.get("POE2_SNAP_OWN_CUT", "1") != "0"
+SNAP = "Snap"
+SNAP_OWN_KEYS = ("_consumes", "_side_consumes")  # (MECHB106: build.consume_stats' keys snap_stats sets itself)
+
+
+def snap_reapply_rates(stats: dict) -> dict[str, float]:
+    """(MECHB105) Ignite / Shock / Freeze applications a second on the boss from the main skill (at its share of the
+    fight) and the other groups (stats["_ailment_others"]); Freeze: models.buildup_rate's Freezes a second."""
+    main = models.at_main_share(stats)
+    hits = number(main.get("Speed")) * (number(main.get("HitChance")) or 100.0) / 100.0
+    out = {}
+    for ailment, key in (("Ignite", "Ignited"), ("Shock", "Shocked")):
+        own = hits * min(number(main.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
+        others = sum(number(o[1]) * number(o[2]) for o in (stats.get("_ailment_others") or {}).get(ailment) or ()
+                     if len(o) > 2)
+        out[key] = max(own + others, 0.0)
+    out["Frozen"] = max(models.buildup_rate(stats, "Freeze"), 0.0)
+    return out
+
+
+def snap_found(stats: dict, snap_uses: float = 0.0) -> tuple[float, str]:
     """The chance a Snap cast finds an Ignite, Shock or Freeze on the boss to Consume (its ActiveSkills description:
-    "Consume the elemental energy from a Frozen, Shocked or Ignited enemy"), each at its uptime from the main skill's own
-    hits, taken as independent."""
-    ups = {"Ignited": ailment_uptime(stats, "Ignite"), "Shocked": shock_share(stats),
-           "Frozen": models.immobilised_share(stats, "Freeze")[0]}
-    absent = 1.0
-    for up in ups.values():
-        absent *= 1.0 - min(1.0, max(0.0, up))
-    named = ", ".join(f"{k} {v:.0%}" for k, v in ups.items() if v > 0) or "no Ignite, Shock or Freeze on the boss"
+    "Consume the elemental energy from a Frozen, Shocked or Ignited enemy"), each at its uptime from the build's hits,
+    taken as independent. (MECHB105, SNAP_OWN_CUT, above) after every other consumer's cut, and, with `snap_uses` (its
+    uses a second before this chance), the chance each is back after Snap's own last consumption."""
+    plain = {key: v for key, v in stats.items() if key not in ("_consumes", "_side_consumes")}
+    cut = stats if SNAP_OWN_CUT else plain
+    ups = {"Ignited": ailment_uptime(cut, "Ignite"), "Shocked": shock_share(cut),
+           "Frozen": models.immobilised_share(cut, "Freeze")[0]}
+    ups = {k: min(1.0, max(0.0, v)) for k, v in ups.items()}
+    found = ups
+    own = ""
+    if SNAP_OWN_CUT and snap_uses > 0 and any(v > 0 for v in ups.values()):
+        rates = snap_reapply_rates(stats)
+        ground = min(1.0, max(0.0, number(((stats.get("_ailment_ground") or {}).get("Ignite") or (0.0,))[0])))
+        found, any_found = dict(ups), 1.0 - math.prod(1.0 - v for v in ups.values())
+        for _ in range(200):  # (fixed point: Snap's casts a second = its uses x the chance a cast finds one; damped)
+            casts = snap_uses * any_found
+            gap = max(1.0 / casts - models.CONSUME_IMMUNE, 0.0) if casts > 0 else float("inf")
+            total = sum(found.values())
+            new = {}
+            for key, up in ups.items():
+                a = rates.get(key, 0.0)
+                back = 1.0 - math.exp(-a * gap) if math.isfinite(gap) else 1.0
+                if key == "Ignited":
+                    back = 1.0 - (1.0 - ground) * (1.0 - back)
+                took = found[key] / total * any_found if total > 0 else 0.0  # (one at random among those present)
+                new[key] = up * (1.0 - took * (1.0 - back))
+            moved = max(abs(new[k] - found[k]) for k in new)
+            found = {k: (found[k] + new[k]) / 2 for k in new}
+            any_found = 1.0 - math.prod(1.0 - v for v in found.values())
+            if moved < 1e-9:
+                break
+        own = (f"; Snap's own last consumption: {snap_uses * any_found:.2f} casts/s, each consumed one back after "
+               f"{models.CONSUME_IMMUNE:g} s immune at the build's applications a second ("
+               + ", ".join(f"{k} {rates.get(k, 0.0):.2f}/s" for k in ups if ups[k] > 0) + "; Poisson, MEDIUM-LOW)")
+    absent = math.prod(1.0 - v for v in found.values())
+    named = ", ".join(f"{k} {v:.0%}" for k, v in found.items() if v > 0) or "no Ignite, Shock or Freeze on the boss"
+    if SNAP_OWN_CUT:
+        bare = 1.0 - math.prod(1.0 - min(1.0, max(0.0, v)) for v in (
+            ailment_uptime(plain, "Ignite"), shock_share(plain), models.immobilised_share(plain, "Freeze")[0]))
+        named += (f" (after the other consumers' cuts{own}; row, no cut (the old reading): {bare:.0%})"
+                  if abs(bare - (1.0 - absent)) > 1e-9 else "")
     return 1.0 - absent, named
 
 
@@ -329,6 +399,22 @@ def snap_stats(build) -> dict:
         stats = {**stats, "_ailment_others": others}
     if ground := getattr(build, "ailment_ground", None):  # (Radiant Grief's Presence Ignite)
         stats = {**stats, "_ailment_ground": ground}
+    if SNAP_OWN_CUT and (published := getattr(build, "consume_stats", None)):
+        # (MECHB106; MECH-A's build.consume_stats, 5681d0b1, the manager's note 5 Dec 05:49: the grounds that refill a
+        # consumed ailment (your Shocked Ground, a Whirlwind's Shock, a beast's ground, Chilled / Ignited Ground) and the
+        # resolver's other results, as Conditions.evidence read them. Its _consumes / _side_consumes are NOT taken: they
+        # hold Snap's own consumption (circular for "does the NEXT Snap find one"); the cuts without Snap are set below.
+        # Absent (before evidence() has run, or a tree without 5681d0b1): the Shocked Ground's refill is a GAP, as before.)
+        stats = {**stats, **{key: value for key, value in published.items() if key not in SNAP_OWN_KEYS}}
+    if SNAP_OWN_CUT and group and group.get("skills") and getattr(build, "ctx", None) is not None:
+        # (MECHB105, SNAP_OWN_CUT's note: every consumer but Snap; MECHB106: a build with no game context, as a bare
+        # stand-in, takes no cut: the resolver reads the gems through build.ctx)
+        main_gems = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)} | {name}
+        # (a MAIN Snap: its own consumption is the one this reading leaves to snap_found's interval, so no main cut)
+        if name != SNAP and (consumes := conditions_mod.main_consumes(build, name, main_gems)):
+            stats = {**stats, "_consumes": consumes}
+        if side := conditions_mod.side_consumes(build, SNAP, caps={}):  # (the main group is never a side consumer)
+            stats = {**stats, "_side_consumes": side}
     return stats
 
 
@@ -9338,12 +9424,12 @@ class Assumptions:
         1 - found). A build with an enabled Frostbolt can cast Snap on the Frostbolt instead ("Can also be cast on a
         Frostbolt to create a larger cold blast": its ActiveSkills description): no cap there (MEDIUM-LOW: a Frostbolt
         out whenever Snap is pressed)."""
-        found, how = snap_found(snap_stats(self.build))
         bolt = any(s.get("name") == models.FROSTBOLT and not s.get("disabled")
                    for s in self.build.call("activeSkills")["skills"])
         rows = self.build.call("useRates", indices=[index])["rates"]
         row = next((r for r in rows if str(r.get("name") or "").startswith(name)), rows[0] if rows else {})
         uses = models.press_use_rate(row, models.press_choice(row, models.press_choices(self.build)))[0] if row else 0.0
+        found, how = snap_found(snap_stats(self.build), uses)  # (MECHB105: SNAP_OWN_CUT, its own interval)
         if bolt:
             return models.PressCap(uses, f"{name}: cast on the build's Frostbolt when no ailment is there (no cap, "
                                          f"MEDIUM-LOW; an ailment {found:.0%} of casts: {how})", 0.0, "MEDIUM")
@@ -9675,7 +9761,7 @@ class Assumptions:
                     self.build, self.build.call("stats", fields=list(HIT_REMNANT_FIELDS)),
                     SimpleNamespace(name=self.main_skill()) if self.main_skill() else None))
             elif name == "Snap":  # (MECH46: it needs an ailment on the boss to Consume)
-                found, how = snap_found(snap_stats(self.build))
+                found, how = snap_found(snap_stats(self.build), rate)  # (MECHB105: SNAP_OWN_CUT, its own interval)
                 rate *= found
                 condition = f"on its cooldown, when it finds an ailment to Consume ({found:.0%}: {how})"
                 if SNAP_EXTRA and (extra := snap_extra_chance(self.build)) > 0:  # (MECHC69: SNAP_EXTRA_STAT's note)
@@ -12745,7 +12831,7 @@ class Assumptions:
             if name == LIVING_BOMB:
                 rate = living_bomb_rate(build.call("stats", fields=list(LIVING_BOMB_FIELDS)), skill.get("castTime") or 0.0)[0]
             if name == "Snap":
-                rate *= snap_found(snap_stats(build))[0]
+                rate *= snap_found(snap_stats(build), rate)[0]  # (MECHB105: SNAP_OWN_CUT, its own interval)
             took = rate * (skill.get("castTime") or 0.0)
             if took > 0:
                 busy += took
