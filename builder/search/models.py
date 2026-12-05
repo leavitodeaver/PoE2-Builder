@@ -35427,10 +35427,16 @@ BEAST_BUBBLE_READ = ("PoB stretches your skill debuffs' and Ailments' durations 
                      "limit; Shock / Chill uptimes read PoB's own durations, once); Stuns, Pin and Knockback untouched "
                      "(UNVERIFIED in the game); curse / Mark / Exposure seconds our models hold themselves don't read it "
                      "(GAP: an UNDERCOUNT, Hexblast's detonations an OVERCOUNT)")
-BEAST_ENEMY_GAPS = {"action_speed_-%": "slows the boss 25%, 12.5% on a Unique (KeywordPopups Slow: 50% less; survival, "
-                                       "not scored)",
-                    "base_cooldown_speed_+%": "its cooldowns recover 60% slower (survival, not scored)",
-                    "cannot_be_damaged_by_things_outside_radius": "0 on the twin"}
+BEAST_ENEMY_GAPS = {"action_speed_-%": "slows the boss {v:g}%, {half:g}% on a Unique (KeywordPopups Slow: 50% less; "
+                                       "survival, not scored)",
+                    "base_cooldown_speed_+%": "its cooldowns recover {a:g}% slower (survival, not scored)",
+                    "cannot_be_damaged_by_things_outside_radius": "0 on the twin"}  # (BEAST7: from the row's value; was
+# a fixed 25% / 12.5% / 60%, the plain player row's, before R90-3's Minion row (12% / 6% / 20%))
+
+
+def beast_enemy_gap(stat: str, value: float) -> str:
+    """(BEAST7) BEAST_ENEMY_GAPS' words for `stat` at `value`."""
+    return BEAST_ENEMY_GAPS.get(stat, "GAP").format(v=value, half=value / 2, a=abs(value))
 BEAST_COUNT_READING = ("a map set up for Rare beasts (below: the tablets and atlas passives that fill every Rare to its maximum; "
                        "THE USER, 1 Dec 2026: \"you can easily force a map to ... make sure all creatures have 4 mods (or "
                        "more)\"; how much chance fills them is server-side, UNVERIFIED); one mod per ModFamily, so one "
@@ -35872,9 +35878,14 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                            "on a Unique cuts it, R82-9); " + BEAST_BUBBLE_READ
                            + "; row, always shown: no effect on the boss (the mod's own DPS taken off)")
             else:
-                how.append(f"{stat} {value:g}: {BEAST_ENEMY_GAPS.get(stat, 'GAP')}")
+                how.append(f"{stat} {value:g}: {beast_enemy_gap(stat, value)}")
     elif kind == "reported":
         how.append(f"{m['basis']}; its effect is an object file's: 0, not read (object file)")
+    if m.get("player_twin_stats") and kind in ("ally_aura", "enemy_aura"):  # (BEAST7, R90-3, the manager 4 Dec 22:13)
+        how.append(f"the tamed beast's MINION row {m.get('twin')} read (R90-3, MEDIUM: the third row, the keyword text and "
+                   "the guides agree); row, the plain player row " + str(m.get("player_twin")) + ": "
+                   + ", ".join(f"{k} {v:g}" for k, v in m["player_twin_stats"].items())
+                   + " (the STOLEN copy's, Headhunter / Behead, by R90-3's reading)")
     else:
         how.append(f"not read (object file): {m['basis']}; 0")
     return mods, how

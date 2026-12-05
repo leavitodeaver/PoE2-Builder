@@ -1753,7 +1753,7 @@
   },
   "MonsterEnergyShieldAura1": {
    "affix": "prefix",
-   "basis": "buff MonsterAuraEnergyShield1: \"Allies have Energy Shield\" (radius 50)",
+   "basis": "buff PlayerMonsterAuraEnergyShield1: \"Allies have Energy Shield\" (radius 50); the MINION row PlayerMonsterEnergyShieldAuraMinion1 (R90-3, MEDIUM; the plain PlayerMonsterEnergyShieldAura1 base_maximum_life_%_to_gain_as_total_energy_shield 30 a row)",
    "buff": {
     "definition": "monster_aura_energy_shield",
     "name": "Energy Shield Aura",
@@ -1761,7 +1761,7 @@
     "stats": [
      "base_maximum_life_%_to_gain_as_total_energy_shield"
     ],
-    "template": "MonsterAuraEnergyShield1",
+    "template": "PlayerMonsterAuraEnergyShield1",
     "text": "Allies have Energy Shield"
    },
    "daemon": [],
@@ -1777,6 +1777,10 @@
    "name": "TBD",
    "object": "",
    "plate": "Energy Shield Aura",
+   "player_twin": "PlayerMonsterEnergyShieldAura1",
+   "player_twin_stats": {
+    "base_maximum_life_%_to_gain_as_total_energy_shield": 30
+   },
    "spawn": [
     [
      "magic",
@@ -1790,10 +1794,10 @@
    "stats": {
     "base_maximum_life_%_to_gain_as_total_energy_shield": 30
    },
-   "twin": "PlayerMonsterEnergyShieldAura1",
+   "twin": "PlayerMonsterEnergyShieldAuraMinion1",
    "twin_object": "",
    "twin_stats": {
-    "base_maximum_life_%_to_gain_as_total_energy_shield": 30
+    "base_maximum_life_%_to_gain_as_total_energy_shield": 20
    }
   },
   "MonsterExtraArmour1": {
@@ -2607,7 +2611,7 @@
   },
   "MonsterIncreasedSpeedAura1": {
    "affix": "prefix",
-   "basis": "buff MonsterAuraSpeed1: \"Allies Move and Attack Faster\" (radius 50)",
+   "basis": "buff PlayerMonsterAuraSpeed1: \"Allies Move and Attack Faster\" (radius 50); the MINION row PlayerMonsterIncreasedSpeedAuraMinion1 (R90-3, MEDIUM; the plain PlayerMonsterIncreasedSpeedAura1 attack_and_cast_speed_+% 25, base_movement_velocity_+% 25 a row)",
    "buff": {
     "definition": "monster_mod_speed",
     "name": "Speed Aura",
@@ -2616,7 +2620,7 @@
      "attack_and_cast_speed_+%",
      "base_movement_velocity_+%"
     ],
-    "template": "MonsterAuraSpeed1",
+    "template": "PlayerMonsterAuraSpeed1",
     "text": "Allies Move and Attack Faster"
    },
    "daemon": [],
@@ -2632,6 +2636,11 @@
    "name": "TBD",
    "object": "",
    "plate": "Haste Aura",
+   "player_twin": "PlayerMonsterIncreasedSpeedAura1",
+   "player_twin_stats": {
+    "attack_and_cast_speed_+%": 25,
+    "base_movement_velocity_+%": 25
+   },
    "spawn": [
     [
      "fast_movement",
@@ -2650,11 +2659,11 @@
     "attack_and_cast_speed_+%": 25,
     "base_movement_velocity_+%": 25
    },
-   "twin": "PlayerMonsterIncreasedSpeedAura1",
+   "twin": "PlayerMonsterIncreasedSpeedAuraMinion1",
    "twin_object": "",
    "twin_stats": {
-    "attack_and_cast_speed_+%": 25,
-    "base_movement_velocity_+%": 25
+    "attack_and_cast_speed_+%": 20,
+    "base_movement_velocity_+%": 10
    }
   },
   "MonsterIsHexproof1": {
@@ -3322,7 +3331,7 @@
   },
   "MonsterPeriodicEnrage2": {
    "affix": "prefix",
-   "basis": "KeywordPopups: \"Monster is Enraged; gaining 30% increased Damage, 25% increased [SkillSpeed|Skill] and Movement Speed and 33% less damage taken.\"",
+   "basis": "KeywordPopups: \"Monster is Enraged; gaining 30% increased Damage, 25% increased [SkillSpeed|Skill] and Movement Speed and 33% less damage taken.\"; the MINION row PlayerMonsterPeriodicEnrageMinion2 (R90-3) holds no stats: its effect lives in its own object file Metadata/Monsters/MonsterMods/Player/PeriodicEnrageMinion2, unread, so the keyword text's numbers are kept (UNVERIFIED for the Minion row)",
    "buff": null,
    "daemon": [],
    "families": [
@@ -3337,6 +3346,8 @@
    "name": "Berserking",
    "object": "Metadata/Monsters/MonsterMods/PeriodicEnrage2",
    "plate": "Enraged",
+   "player_twin": "PlayerMonsterPeriodicEnrage2",
+   "player_twin_stats": {},
    "spawn": [
     [
      "magic",
@@ -3353,8 +3364,8 @@
     "attack_and_cast_speed_+%": 25.0,
     "damage_+%": 30.0
    },
-   "twin": "PlayerMonsterPeriodicEnrage2",
-   "twin_object": "Metadata/Monsters/MonsterMods/Player/PeriodicEnrage2",
+   "twin": "PlayerMonsterPeriodicEnrageMinion2",
+   "twin_object": "Metadata/Monsters/MonsterMods/Player/PeriodicEnrageMinion2",
    "twin_stats": {}
   },
   "MonsterPhysicalDamageAura1": {
@@ -4098,7 +4109,7 @@
   },
   "MonsterTemporalAura1": {
    "affix": "prefix",
-   "basis": "buff MonsterTemporalAura1 on Enemies (radius 32); KeywordPopups: \"Monster creates an [Aura] that [Debuff|Debuffs] Enemies within 3.2 metres; [Slow|Slowing] by 25%, making effects expire 40% slower and reducing [CooldownRecovery|Cooldown Recovery Rate] by 60%.\"",
+   "basis": "buff PlayerMonsterTemporalAura1 on Enemies (radius 32); KeywordPopups: \"Monster creates an [Aura] that [Debuff|Debuffs] Enemies within 3.2 metres; [Slow|Slowing] by 25%, making effects expire 40% slower and reducing [CooldownRecovery|Cooldown Recovery Rate] by 60%.\"; the MINION row PlayerMonsterTemporalAuraMinion1 (R90-3, MEDIUM; the plain PlayerMonsterTemporalAura1 action_speed_-% 25, debuff_time_passed_+% -40, base_cooldown_speed_+% -60, cannot_be_damaged_by_things_outside_radius 0 a row)",
    "buff": {
     "definition": "archnemesis_time_bubble",
     "name": "Temporal Bubble",
@@ -4108,7 +4119,7 @@
      "debuff_time_passed_+%",
      "base_cooldown_speed_+%"
     ],
-    "template": "MonsterTemporalAura1",
+    "template": "PlayerMonsterTemporalAura1",
     "text": "You have severely lowered action speed and your cooldowns take longer to recover. Negative effects on you take longer to expire"
    },
    "daemon": [],
@@ -4124,6 +4135,13 @@
    "name": "TBD",
    "object": "",
    "plate": "Temporal Bubble",
+   "player_twin": "PlayerMonsterTemporalAura1",
+   "player_twin_stats": {
+    "action_speed_-%": 25,
+    "base_cooldown_speed_+%": -60,
+    "cannot_be_damaged_by_things_outside_radius": 0,
+    "debuff_time_passed_+%": -40
+   },
    "spawn": [
     [
      "magic",
@@ -4140,11 +4158,11 @@
     "cannot_be_damaged_by_things_outside_radius": 0,
     "debuff_time_passed_+%": -40
    },
-   "twin": "PlayerMonsterTemporalAura1",
+   "twin": "PlayerMonsterTemporalAuraMinion1",
    "twin_object": "",
    "twin_stats": {
-    "action_speed_-%": 25,
-    "base_cooldown_speed_+%": -60,
+    "action_speed_-%": 12,
+    "base_cooldown_speed_+%": -20,
     "cannot_be_damaged_by_things_outside_radius": 0,
     "debuff_time_passed_+%": -40
    }

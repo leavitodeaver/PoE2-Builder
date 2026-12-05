@@ -30,3 +30,22 @@ def test_one_companion_never_pays_and_lines_add():
 def test_shield_text_is_not_matched():
     assert not models.GREUST_LINE.match("+25% of Armour also applies to Elemental Damage")
     assert models.GREUST_LINE.match(LINE)
+
+
+def test_tamed_beast_reads_the_minion_rows_r90_3():
+    """RESEARCH90 R90-3 (the manager's ruling, 4 Dec 22:13): a tamed beast carries PlayerMonster<x>Minion<n> where it exists;
+    the plain player row's values are a row."""
+    mods = models.beast_catalog()["mods"]
+    haste, es, bubble = mods["MonsterIncreasedSpeedAura1"], mods["MonsterEnergyShieldAura1"], mods["MonsterTemporalAura1"]
+    assert haste["twin"] == "PlayerMonsterIncreasedSpeedAuraMinion1"
+    assert haste["twin_stats"] == {"attack_and_cast_speed_+%": 20, "base_movement_velocity_+%": 10}
+    assert haste["player_twin_stats"] == {"attack_and_cast_speed_+%": 25, "base_movement_velocity_+%": 25}
+    assert es["twin_stats"] == {"base_maximum_life_%_to_gain_as_total_energy_shield": 20}
+    assert bubble["twin_stats"]["action_speed_-%"] == 12 and bubble["twin_stats"]["base_cooldown_speed_+%"] == -20
+    assert bubble["twin_stats"]["debuff_time_passed_+%"] == -40
+    lines, how = models.beast_mod_lines("MonsterIncreasedSpeedAura1", "C", 3, {("C", 3): True}, True)
+    assert any(m.get("line") == "Minions have 1% increased Attack and Cast Speed" and m["scale"] == 20 for m in lines)
+    assert any("plain player row" in h and "25" in h for h in how)
+    _, how = models.beast_mod_lines("MonsterTemporalAura1", "C", 3, reach=(2.1, True))
+    assert any("slows the boss 12%, 6% on a Unique" in h for h in how)
+    assert any("recover 20% slower" in h for h in how)

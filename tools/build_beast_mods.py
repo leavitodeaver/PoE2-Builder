@@ -276,6 +276,18 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
             unkept.append({"id": m["Id"], **entry,
                            "why": "no PlayerMonster twin: not kept or does nothing (R79-3 (b), UNVERIFIED)"})
             continue
+        # (BEAST7; RESEARCH90 R90-3, the manager's ruling of 4 Dec 22:13) where the game has a third row
+        # PlayerMonster<x>Minion<n> (the player's MINION copy: Tame Beast, His Grave Command; the plain PlayerMonster<x>
+        # row is the STOLEN copy, Headhunter / Behead / Executioner), a tamed beast carries the Minion row: its stats
+        # and buff are the headline (MEDIUM: no file says which row Tame Beast picks), the plain twin's stats a row
+        # ("player_twin_stats"). Haste Aura 20 / 10 (not 25 / 25), Energy Shield Aura 20 (not 30), Temporal Bubble
+        # 12% slow / -20% cooldown speed (not 25 / -60). (checked: every Mods id starting PlayerMonster and holding
+        # "Minion" in 26650308: these three, PeriodicEnrageMinion2 (no stats, its own object file: below) and four
+        # with no plain Monster mod of the pattern (StrongerMinions1, RevivesMinions1 / 2, MinionsTakeLifeInstead1).)
+        minion = by_id.get(re.sub(r"(\d+)$", r"Minion\1", "Player" + m["Id"]))
+        player_twin = None
+        if minion is not None and minion is not twin:
+            player_twin, twin = twin, minion
         own = _stats(twin, stats)
         aura = buff(twin)
         obj = twin.get("MonsterMetadata") or ""
@@ -321,6 +333,15 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                 basis += f"; buff {aura['template']} \"{aura['text'] or aura['name']}\" (whom it reaches: UNVERIFIED)"
         else:
             kind, basis = "stat", "the twin's stats act on the beast itself"
+        if player_twin is not None:  # (BEAST7, R90-3: the Minion row read; the plain player row a row)
+            extra["player_twin"] = player_twin["Id"]
+            extra["player_twin_stats"] = _stats(player_twin, stats)
+            if extra["player_twin_stats"] or own:
+                basis += (f"; the MINION row {twin['Id']} (R90-3, MEDIUM; the plain {player_twin['Id']} "
+                          + ", ".join(f"{k} {v:g}" for k, v in extra["player_twin_stats"].items()) + " a row)")
+            else:  # (PeriodicEnrageMinion2: no stats on either row, the effect in each one's own object file)
+                basis += (f"; the MINION row {twin['Id']} (R90-3) holds no stats: its effect lives in its own object "
+                          f"file {obj}, unread, so the keyword text's numbers are kept (UNVERIFIED for the Minion row)")
         catalog[m["Id"]] = {**entry, "twin": twin["Id"], "twin_stats": own, "buff": aura, "twin_object": obj,
                             "kind": kind, "basis": basis, "daemon": skills, **extra}
 
