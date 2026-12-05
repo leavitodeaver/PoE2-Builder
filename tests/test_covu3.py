@@ -158,3 +158,12 @@ def test_dex_requirement_sources_reads_gems_and_supports():
     assert not any(what == "Spark" for _, _, what in found)  # (its group is disabled)
     from builder.ledger import entries
     assert all(e.id != "model-covu3-jarngreipr-dexterity-satisfies-melee" for e in entries())  # (pending_hook)
+
+
+def test_warcries_damage_is_their_granted_skills_models():
+    from builder.ledger import coverage, entries
+    ids = {e.id for e in entries()}
+    for cry, entry in (("Infernal Cry", "model-mechb46-warcry-side-triggers"),
+                       ("Fortifying Cry", "model-mechb46-fortifying-cry-shield-wave")):
+        assert coverage.MODELED_SKILLS[cry] == entry and entry in ids
+    assert models.SIDE_TRIGGERS["Combust"] == "Infernal Cry" and callable(models.shield_wave_model)

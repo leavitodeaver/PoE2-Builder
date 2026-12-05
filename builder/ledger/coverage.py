@@ -1983,6 +1983,13 @@ def record_order(record: dict) -> tuple[str, ...]:
 
 # Skills our own models give damage, or an assumption gives a trigger rate (builder/search/models.py, assumptions.py)
 MODELED_SKILLS = {"Iron Ward": "iron-ward-store", "Elemental Expression": "elemental-expression-trigger",
+                  # (COVU3, 5 Dec 2026) the two Warcries' own stat sets carry display_statset_no_hit_damage
+                  # (InfernalCryPlayer, FortifyingCryPlayer; game 26650308 GrantedEffectStatSets): their damage is the
+                  # granted Combust (InfernalCryCorpseExplosionPlayer: MECHB46 / MECHB79's side_trigger_keep, at the
+                  # preset's adds dying within reach) and Shield Wave (FortifyingCryShockwavePlayer: MECHB46's
+                  # shield_wave_model, from the main Shield Attack's hits and the boss's Power)
+                  "Infernal Cry": "model-mechb46-warcry-side-triggers",
+                  "Fortifying Cry": "model-mechb46-fortifying-cry-shield-wave",
                   "Transmutation Explosion": "assumption:remnants",
                   # (COV66; MECHB80 row 49 and MECHC76) no hit of their own: their Buffs are rated by a model (Sigil of
                   # Power's spell-damage stages, conditions.sigil_stages, MECHC29 / 64; Rite of Restoration's per-stage
