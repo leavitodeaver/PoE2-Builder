@@ -451,7 +451,10 @@ def box_only_vars(src: Path = POB_SRC) -> dict[tuple[str, str], tuple[str, ...]]
     ours = _our_sources()
     found = {}
     for (kind, var), names in boxes.items():
-        setters = (rf'"{kind}:{var}"', rf'(?:conditions|multipliers)\["{var}"\]\s*=', rf'(?:conditions|multipliers)\.{var}\s*=')
+        setters = (rf'"{kind}:{var}"', rf'(?:conditions|multipliers)\["{var}"\]\s*=', rf'(?:conditions|multipliers)\.{var}\s*=',
+                   # (COV68) CalcPerform / CalcDefence name modDB.conditions `condList` (CalcPerform 270 / 589):
+                   # CalcPerform 527 sets condList["Surrounded"] itself (SurroundedMinimum 1 and the enemy in the radius)
+                   *((rf'condList\["{var}"\]\s*=',) if kind == "Condition" else ()))
         if (kind, var) in by_default or any(re.search(p, pob) for p in setters):
             continue
         # (bridge.lua installBridgeConditions: a config input "bridgeCondition<Name>" sets Condition:<Name> alone)
@@ -1080,7 +1083,23 @@ def gone_gems() -> dict[str, str]:
     one of GONE_GEM_REASONS."""
     from builder.search.context import GONE_GEMS
 
-    return {name: why for name, why in GONE_GEMS.items() if why.startswith(GONE_GEM_REASONS)}
+    return {**{name: why for name, why in GONE_GEMS.items() if why.startswith(GONE_GEM_REASONS)}, **LEGACY_GONE_GEMS}
+
+
+# (COV68) Gems PoB marks legacy (left out of its gem list, so out of context.GONE_GEMS: the search never offers them), whose
+# rows the audit still ranked open (Overextend's daze_self_on_critical_hit_for_X_ms, Shock Conduction II's
+# always_shock_wet_enemies). Each with two sources that agree, from context.py's PoB-legacy note (COV23 / COV24): the patch
+# notes (grep_notes.py --history, the newest entry: 0.5.0 2026-05-29 "Can no longer be obtained" for the first three) and
+# poe2db's version history / poe2wiki / PoB's PRs #1935 / #2281 and issue #2253 (the drop-disabled four, which also can't be
+# engraved since 0.3.0). NOT Undermine: its drop-disabled claim has one source (PoB issue #2253): UNVERIFIED, its rows stay
+# open (CLAUDE.md: never exclude on an unverified claim).
+LEGACY_GONE_GEMS = {
+    **{name: "removed in 0.5.0 (\"Can no longer be obtained\": patch notes 0.5.0, poe2db's version history; PoB legacy)"
+       for name in ("Overextend", "Shock Conduction II", "Infernal Legion III")},
+    **{name: ("drop-disabled and can't be engraved since 0.3.0 (poe2wiki, PoB PR #2281 / issue #2253, forum threads "
+              "3876247 / 3978747; PoB legacy)")
+       for name in ("Murderous Intent", "Bloodlust", "Commandment", "Lasting Ground")},
+}
 
 
 NOT_OBTAINABLE = {

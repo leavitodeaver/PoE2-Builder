@@ -74,7 +74,9 @@ def test_box_only_vars_are_computed_from_pob():
     assert ("Condition", "WhirlwindBuffCold") not in computed  # the bridge's bridgeConditionWhirlwindBuff
     boxed = coverage.gem_stat_box_conditions()
     assert "support_innervate_buff_grant_%_added_lightning_attack_damage" in boxed
-    assert "attack_damage_is_lucky_if_surrounded" in boxed
+    # (COV68) PoB sets Condition:Surrounded itself (CalcPerform 527: condList["Surrounded"], SurroundedMinimum 1 and the
+    # enemy in the radius; test_engine_mech97 proves it moves DPS), so Defy's stat is not box-only
+    assert "attack_damage_is_lucky_if_surrounded" not in boxed and ("Condition", "Surrounded") not in computed
     assert "support_momnetum_damage_+%_final_with_momentum" in boxed
     assert "flock_damage_over_time_+%_final_per_tangmazu_raven_in_owners_flock" not in boxed
 

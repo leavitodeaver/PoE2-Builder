@@ -1,0 +1,197 @@
+# COV68 (5 Dec 2026; the manager's COV68 brief: the coverage ranking's gem-stat "damage" slice, coverage_claims.md).
+# Each entry: a gem stat the audit ranked open (PoB never reads it) that (a) the game holds at 0 everywhere a player can
+# get it, or (b) a model already in builder/search reads by its value or by a constant taken from it, with no ledger entry
+# naming the stat for that skill. Every reader below was re-read in the code on 8107e00d (the function and its caller).
+
+# --- (a) held at 0 ------------------------------------------------------------------------------------------------------
+- id: gem-stat-cov68-zero-value
+  title: "Gem stats the game holds at 0 on every player skill that carries them (no effect)"
+  kind: gem_stat
+  skill: [Shield Charge, Stampede, Magma Barrier]
+  match: '^(?:shield_charge_acceleration_duration_ms|igneous_shield_charge_up_time_\+%)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    shield_charge_acceleration_duration_ms is a constant 0 on ShieldChargePlayer and StampedePlayer (and the monster
+    StampedeRogueExileWarrior2); igneous_shield_charge_up_time_+% a constant 0 on MagmaBarrierPlayer (the charge-up time
+    itself is igneous_shield_charge_up_time_ms 8000, which conditions.py reads). No other source raises either: (checked:
+    every 26650308 table row holding stat 18366 / 23176: GrantedEffectStatSets constants (0), GrantedEffectStatSetsPerLevel
+    additional / float stats (none), GrantedEffectQualityStats (none), Mods Stat1-8 (none), PassiveSkills (none);
+    PoB src: only the skills' own `{ stat, 0 }` rows, act_str.lua 17098 / 17190 / 18423 / 18493 / 18564 / 13525;
+    poe2db NOT checked: UNVERIFIED there). If a source appears (a patch), the row reopens by itself: this entry names
+    the three skills only.
+  sources: ["data/game-26650308/tables (GrantedEffectStatSets, GrantedEffectStatSetsPerLevel, GrantedEffectQualityStats, Mods, PassiveSkills)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua"]
+  test_in_game: "Not needed: the game shows no line for a 0 stat."
+  status: proposed
+
+# --- (b) read by an existing model --------------------------------------------------------------------------------------
+- id: model-read-cov68-ice-shards-armed
+  title: "Ice Shards' 400% more damage 2 s after arming (models.ice_shards_note; MECHB51 / MECHB67)"
+  kind: model
+  model: ice_shards
+  stats: ["permafrost_shard_damage_+%_final_after_1_second"]
+  skill: [Ice Shards]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    models.ICE_SHARDS_MORE 400 (the stat, IceShardsShardPlayer constant 400; PoB maps it to nothing: act_str.lua 10856)
+    in ice_shards_note (assumptions.py ~6709): the build's shards are fired at the boss and go off as they arm, so the
+    headline gives no bonus (R61-11, MEDIUM-HIGH), with rows for shards laid ahead of the boss (1 s, 2 s) and the boss's
+    movement. A link only: the reader and its readings are MECH-B's.
+  sources: ["builder/search/models.py (ICE_SHARDS_MORE, ice_shards_note)", "scratch/manager/research/ice-shards-armed-bonus-r61.md"]
+  status: proposed
+
+- id: model-read-cov68-purple-flames
+  title: "Mantra of Destruction's Purple Flame gain (7% as Chaos a stack) read by models.purple_flames"
+  kind: model
+  model: purple_flames
+  stats: ["mantra_of_destruction_purple_flame_all_damage_%_gained_as_chaos"]
+  skill: [Mantra of Destruction]
+  confidence: theory (the model's note)
+  notes: >-
+    models.MANTRA_FLAME 7.0 is this stat (MantraOfDestructionPlayer constant 7; PoB src names it once, its constant).
+    MECHB51's entry model-mechb51-purple-flames names "purple_flame_all_damage_%_gained_as_chaos", which is no game stat
+    id (checked: 26650308 Stats ids holding purple_flame: the mantra_of_destruction_ one, purple_flame_on_kill_ /
+    duration_ / magnitude_from_mantra_of_destruction, maximum_number_of_purple_flames, virtual_..., can_only_spawn_...):
+    so the audit never matched it. Kills from the boss preset's adds only (0 on a lone boss, no flat rate). A link only;
+    MECH-B may fix its entry's stat name.
+  sources: ["builder/search/models.py (MANTRA_FLAME, purple_flames)", "builder/search/assumptions.py (empowered_presses)"]
+  status: proposed
+
+- id: model-read-cov68-snap-extra-remnant
+  title: "Snap's quality chance of an additional Infusion Remnant (assumptions.snap_extra_chance; MECHC69)"
+  kind: model
+  model: infusion_remnants
+  stats: ["chance_%_to_spawn_another_infusion_remnant"]
+  skill: [Snap]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    assumptions.SNAP_EXTRA_STAT read from Snap's own levelStats (quality 0.5% a point) into the additional-Remnant chance
+    (assumptions.py ~1173 / ~9634; POE2_SNAP_EXTRA=0 is the old reading). A link only.
+  sources: ["builder/search/assumptions.py (SNAP_EXTRA_STAT, snap_extra_chance)"]
+  status: proposed
+
+- id: model-read-cov68-ball-lightning-infused
+  title: "An Infused Ball Lightning slows (ball_lightning_infused_acceleration -25; MECHB87)"
+  kind: model
+  model: ball_lightning
+  stats: ["ball_lightning_infused_acceleration"]
+  skill: [Ball Lightning]
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    models.BALL_LIGHTNING_INFUSED_SLOW 0.25 (the stat's -25, read by its Frostbolt twin's "per second" wording,
+    UNVERIFIED for this stat) in the ball's time-in-reach model, the share of casts that find a Fire Infusion from
+    Assumptions.infusion_share (assumptions.py ~5961). A link only.
+  sources: ["builder/search/models.py (BALL_LIGHTNING_INFUSED_SLOW)", "builder/search/assumptions.py"]
+  status: proposed
+
+- id: model-read-cov68-volcano-fragments
+  title: "Fragments of the Past's volcano fires Ice Fragments every 0.5 s (models.VOLCANO_EVERY; MECHB83)"
+  kind: model
+  model: salvo_fragments
+  stats: ["ice_volcano_fires_projectiles_every_x_ms"]
+  skill: [Fragments of the Past]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    models.VOLCANO_EVERY 0.5 s (the stat's 500, R74-10): fragments a volcano = its duration / 0.5 s + 2 on the eruption
+    (assumptions.py ~16365-16370, the salvo fragments' maker count). A link only.
+  sources: ["builder/search/models.py (VOLCANO_EVERY, SALVO_FRAGMENT_ENTRY)", "builder/search/assumptions.py"]
+  status: proposed
+
+- id: model-read-cov68-zombie-empower-effect
+  title: "Raise Zombie's quality: increased Empowerment effect (models.ZOMBIE_EMPOWER_EFFECT_STAT)"
+  kind: model
+  model: zombie_empowered
+  stats: ["raise_zombie_empowerment_effect_+%"]
+  skill: [Raise Zombie]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    Read from Raise Zombie's levelStats (assumptions.py ~15816) and applied as (1 + effect / 100) on the empowerment's
+    more (models.py ~33465). A link only (COV53's model-read-cov53-zombie-empowered names the model).
+  sources: ["builder/search/models.py (ZOMBIE_EMPOWER_EFFECT_STAT)", "builder/search/assumptions.py"]
+  status: proposed
+
+- id: model-read-cov68-winnowing-flame-pillars
+  title: "His Winnowing Flame: 3 more pillars on consuming an Aggravated Ignite (models.GRISLY_PYRE_AGGRAVATED_EXTRA; MECH118)"
+  kind: model
+  model: grisly_pyre
+  stats: ["unique_pillar_of_flame_X_additional_pillars_on_consuming_aggravated_ignite"]
+  skill: [His Winnowing Flame]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    models.GRISLY_PYRE_AGGRAVATED_EXTRA 3 is HisWinnowingFlamePlayer's constant 3; assumptions.py ~4759-4761 adds it to
+    the pillars a consume when the skill is His Winnowing Flame. (Flame Pillar's support copy of the stat is 0: the
+    supports-zero-value entry.) A link only.
+  sources: ["builder/search/models.py (GRISLY_PYRE_AGGRAVATED_EXTRA)", "builder/search/assumptions.py"]
+  status: proposed
+
+- id: model-read-cov68-crash-lightning-final
+  title: "Crash Lightning's Final Strike 3 s after the pulses (Apocalypse's sub-skill; MECHB67)"
+  kind: model
+  model: apocalypse
+  stats: ["unleash_static_field_time_till_final_strike_ms"]
+  skill: [Crash Lightning]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    models.crash_lightning_hits counts each trigger's 3 pulses and its Final Strike on the boss; the 3 s wait
+    (this stat, 3000) is read as no loss while the boss stays in the 1.6 m area (MEDIUM), a row where it leaves before
+    the Final Strike (models.py ~29760-29800). A link only.
+  sources: ["builder/search/models.py (CRASH_PULSES, CRASH_FINAL, crash_lightning_hits)"]
+  status: proposed
+
+- id: model-read-cov68-grim-pillars-damage-taken
+  title: "Grim Pillars' spears take +832% damage from enemies: every covering boss hit breaks one (models.GRIM_PILLARS; MECHB89)"
+  kind: model
+  model: grim_pillars
+  stats: ["frost_wall_damage_taken_+%_final_from_enemies"]
+  skill: [Grim Pillars]
+  confidence: MEDIUM-LOW (the model's note)
+  notes: >-
+    The stat makes a 1,023 enemy hit break a 9,536-Life spear at gem 20; grim_pillars_model reads it as "every covering
+    boss hit breaks the spear" (models.py ~39114-39125, MEDIUM: a pinnacle hit is far above 1,023). A link only.
+  sources: ["builder/search/models.py (GRIM_PILLARS_ENTRY, grim_pillars_model)"]
+  status: proposed
+
+- id: model-read-cov68-refutation-ward
+  title: "Refutation: 5% more Stun Threshold per 10 Runic Ward spent (recovery.REFUTATION_PER_10_WARD; MECHC30)"
+  kind: model
+  model: recovery
+  stats: ["runic_fortress_stun_threshold_+%_final_per_10_ward_spent"]
+  skill: [Refutation]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    recovery.refutation_heavy_stun: threshold x0.5 x (1 + 0.05 x Ward / 10), the Ward spent being PoB's Ward
+    (recovery.py ~2112-2198). A defence reading (DPS-neutral). A link only.
+  sources: ["builder/search/recovery.py (REFUTATION_PER_10_WARD, refutation_heavy_stun)"]
+  status: proposed
+
+- id: model-read-cov68-encase-in-jade
+  title: "Encase in Jade: Guard of 6% of maximum Life a Jade consumed (recovery.ENCASE_PER_JADE; Jade Heritage's row)"
+  kind: model
+  model: recovery
+  stats: ["maximum_life_%_damage_absorbed_per_jade_consumed"]
+  skill: [Encase in Jade]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    recovery.ENCASE_PER_JADE 6.0 (+0.05 a quality point) in jade_heritage (recovery.py ~2943-2953). A defence reading
+    (DPS-neutral). A link only.
+  sources: ["builder/search/recovery.py (ENCASE_PER_JADE, jade_heritage)"]
+  status: proposed
+
+- id: model-read-cov68-death-spreads
+  title: "Contagion's spread magnitude and Plague Burst's stored burst: 0 on a lone boss (models.death_spread_notes; MECH112)"
+  kind: model
+  model: death_spread
+  stats: ["contagion_spread_magnitude_+%_final", "contagion_maximum_spread_magnitude_+%_final",
+          "plague_burst_%_stored_value_to_deal_as_physical_damage", "plague_burst_area_+%_final_maximum",
+          "support_bursting_plague_store_%_poison_applied_magnitude_towards_burst"]
+  skill: [Contagion, Plague Burst, Bursting Plague]
+  confidence: MEDIUM (the model's note)
+  notes: >-
+    The same reasoned reading COV66's model-read-cov66-plague-burst links: each acts only when an enemy other than the
+    boss dies near it (Contagion: "Debuff deals 100% more Damage for each time it has spread, up to 300%"; Plague Burst:
+    the stored Poison when the Poisoned enemy dies). Against a lone boss none does (0, HIGH); on a preset with adds
+    the row says they die at AddKillsPerSecond but where isn't in the presets: not added (an UNDERCOUNT there, said in
+    death_spread_notes' row). PoB scores Contagion's own DoT unspread and Plague Burst at 0, so neither is an overcount.
+  sources: ["builder/search/models.py (DEATH_SPREAD_ENTRY, death_spread_notes)", "builder/search/assumptions.py (~7523)"]
+  status: proposed
