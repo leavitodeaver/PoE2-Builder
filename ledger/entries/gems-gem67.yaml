@@ -75,6 +75,97 @@
   test_in_game: "Not needed (the text is plain)."
   status: proposed
 
+- id: gem67-combo-weapon-restriction
+  title: "Combo only from Hits with the skill's weapon restriction (Tempest Bell, Mantra of Destruction): our Combo builders already follow it"
+  kind: gem_stat
+  match: '^combo_only_stacks_from_hits_with_weapon_restriction$'
+  replace: []
+  stats: ["combo_only_stacks_from_hits_with_weapon_restriction"]
+  skill: [Tempest Bell, Mantra of Destruction]
+  confidence: MEDIUM-LOW
+  notes: >-
+    An implicit stat of TempestBellPlayer and MantraOfDestructionPlayer only (checked: game 26650308
+    GrantedEffectStatSets; no Mod or passive; no text; PoB reads it nowhere). Both need a Quarterstaff. Our Combo
+    builders (usage.combo_builders) are Melee Attack Strikes in a group sharing the skill's weapon set, i.e. Strikes made
+    with that Quarterstaff, and Mantra's model counts only a main Quarterstaff Strike: the restriction already holds.
+    The one widening, Martial Master (AscendancyMonk1Notable2: can_gain_combo_from_any_attack_hit and
+    share_combo_across_weapon_sets_and_weapon_types, "Skills can build and retain Combo regardless of Weapon Set"), is
+    read as lifting it (its stat id names weapon types: MEDIUM-LOW; UNVERIFIED in game). Moves no number beyond what
+    combo_builders gives.
+  sources: ["builder/search/usage.py (combo_builders)", "builder/search/models.py (Mantra of Destruction)"]
+  test_in_game: "Invoker with Martial Master: does a Spear Strike on weapon set 2 build Tempest Bell's Combo?"
+  status: proposed
+
+- id: gem67-corpse-placement-settled
+  title: "Corpse reach and count per use: settled by the corpse supply model (corpses at the boss, one corpse a use)"
+  kind: gem_stat
+  match: '^(?:skill_consume_corpse_within_X_units_on_use|volatile_dead_base_number_of_corpses_to_consume)$'
+  replace: []
+  stats: ["skill_consume_corpse_within_X_units_on_use", "volatile_dead_base_number_of_corpses_to_consume"]
+  skill: [Profanity I, Profanity II, Volatile Dead, Bitter Dead]
+  confidence: LOW
+  notes: >-
+    skill_consume_corpse_within_X_units_on_use (SupportProfanityPlayer 50: "consume a Corpse within 5 metres on use, if
+    possible"): the build's corpses come from the boss preset's adds killed at the boss and Sacrifice's minions beside
+    the player (models.corpse_supply; its play line: "kill them near the boss"), so a corpse within 5 m is the model's
+    reading, and corpse_share counts Profanity's bonus at min(1, supply / uses). volatile_dead_base_number_of_corpses_to_
+    consume (Volatile Dead 1; Bitter Dead 1-14 by level: "Consumes up to N corpses"): on a boss the corpse skills are
+    supply-limited, and corpse_model counts one corpse a use at PoB's per-use (one core's) damage, so the damage a
+    second is the corpses a second x a core's, whatever N (N only groups the same corpses into fewer casts). Neither
+    stat is read by PoB (grep over vendor src outside Data/Skills: no hit) nor carried by a Mod or passive (checked:
+    Mods, PassiveSkills, game 26650308).
+  sources: ["builder/search/models.py (corpse_supply, corpse_model, corpse_share)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-gem67-fiery-reclamation-settled
+  title: "Fiery Reclamation's corpse explosion: its 6% of the corpse's Life and its corpses per landing are the corpse model's"
+  kind: model
+  model: corpse_explosion_mods
+  stats: ["corpse_explosion_monster_life_permillage_fire", "detonate_on_landing_maximum_number_of_corpses_to_detonate"]
+  skill: [Fiery Reclamation]
+  confidence: LOW
+  notes: >-
+    TriggeredXibaquasRendingPlayer: corpse_explosion_monster_life_permillage_fire 60 ("Explosion deals base Fire Damage
+    equal to 6% of the Corpse's Maximum Life"): models.CORPSE_EXPLOSIONS {"Fiery Reclamation": (0.06, "Fire")} gives
+    PoB its corpseExplosionLifeMultiplier 0.06 and Fire (MECHB26), so PoB computes the explosion from it.
+    detonate_on_landing_maximum_number_of_corpses_to_detonate (up to N corpses a landing): on a boss its corpses are
+    supply-limited, and corpse_model rates the skill at one corpse a use (each explosion one corpse), so the explosions a
+    second are the corpses a second whatever N (N only groups them).
+  sources: ["builder/search/models.py (CORPSE_EXPLOSIONS, corpse_explosion_mods, corpse_model)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+# Batch C (GEM67, 5 Dec).
+
+- id: model-gem67-settled-geometry-and-rates
+  title: "Glacial Cascade's wave, Vivid Stampede's stag spacing, the Pustules' attach chances, Entangle's vine interval: settled by their skills' models"
+  kind: model
+  model: skill_models_settled
+  stats: ["cascade_attack_base_total_distance", "cascade_attack_starting_distance_offset", "vivid_stag_spacing",
+          "toxic_domain_pustule_chance_%", "triggered_pustule_from_poison_spores_on_hit_chance_%",
+          "trigger_poison_spore_pustule", "entangle_apply_vines_every_X_ms"]
+  skill: [Glacial Cascade, Vivid Stampede, Toxic Domain, Poison Spores, Entangle]
+  confidence: LOW
+  notes: >-
+    Each checked against the model's code path and the game value (GrantedEffectStatSets, game 26650308):
+    cascade_attack_base_total_distance 48 / cascade_attack_starting_distance_offset 6 (GlacialCascadePlayer): models.
+    FISSURE_ALONG's "8 bursts along a 4.8 m wave from 0.6 m ... 6 of 8 (5-7) reach a boss beside you" (MECHB51, R42-5)
+    is these two numbers (Storm Blade's 36 sits on StormBladePlayer, not a template example here). vivid_stag_spacing
+    10 (VividStampedePlayer): MECHB52's "each Stag lands 4 times ... 1 m apart, a 2 m shockwave: all 4 reach a boss in
+    its path" (VIVID_LANDINGS, R42-5). toxic_domain_pustule_chance_% 100 ("Projectile Hits attach a Pustule"),
+    triggered_pustule_from_poison_spores_on_hit_chance_% 100 (TriggeredPoisonSporesPustule) and trigger_poison_spore_
+    pustule (SupportPoisonSpores: "Supported Skills Trigger Toxic Pustule on Hit"): pustule_cap holds the explosions to
+    one per fuse on the boss (min(1, (1 / fuse) / PoB's rate), MECHB10 / GEM66's sooner fuse): at a 100% chance any hit
+    rate of one or more per fuse attaches the next Pustule at once, so the chance moves nothing (a chance under 100%
+    would only matter for a build hitting less than once per fuse). entangle_apply_vines_every_X_ms 100 (EntanglePlayer,
+    a vine every 0.1 s): MECHB51 / MECHB65's vine cap (3 vines on an enemy, 1 s each: 3 vine hits a second) binds first
+    (10 a second offered). None of these is read by PoB (grep over vendor src outside Data/Skills: no hit) or carried
+    by a Mod or passive (checked: Mods, PassiveSkills, game 26650308).
+  sources: ["builder/search/models.py (FISSURE_ALONG, VIVID_LANDINGS, pustule_cap, Entangle's vine cap)"]
+  test_in_game: "Not needed."
+  status: proposed
+
 - id: model-gem67-disengage-second-shockwave
   title: "Disengage's quality: a chance for an additional Shockwave on each Parried consume (PoB: read nowhere)"
   kind: model
@@ -90,6 +181,48 @@
     carries the stat (checked: its sets and quality rows; Mods / PassiveSkills: none).
   sources: ["builder/search/models.py (DISENGAGE_SECOND, shock_set_model)"]
   test_in_game: "Not needed (the text is plain)."
+  status: proposed
+
+- id: model-gem67-settled-totem-triskelion-explosion
+  title: "Spell Totem's per-charge more damage / duration, Triskelion Cascade's cascades an arm, Armour Explosion's trigger: settled by their models"
+  kind: model
+  model: skill_models_settled
+  stats: ["spell_totem_damage_+%_final_per_power_charge_consumed", "spell_totem_totem_duration_+%_final_per_endurance_charge_consumed",
+          "number_of_triskelion_cascades_for_next_skill", "support_armour_explosion"]
+  skill: [Spell Totem, Triskelion Cascade, Armour Explosion]
+  confidence: LOW
+  notes: >-
+    Game 26650308 values against the code: SummonMetaTotemSpellTotemPlayer spell_totem_damage_+%_final_per_power_charge_
+    consumed 10 and spell_totem_totem_duration_+%_final_per_endurance_charge_consumed 20 = models.SPELL_TOTEM_DAMAGE_PER_
+    POWER 10.0 and SPELL_TOTEM_DURATION_PER_ENDURANCE 0.20, used in the Spell Totem model (models.py ~2345-2382: the
+    totem's duration and its spells' more damage from the 3 charges consumed). TriskelionCascadePlayer number_of_
+    triskelion_cascades_for_next_skill 2: GEM45's layout (RESEARCH62 R62-1, measured on video) is three arms of TWO
+    areas each (inner at TRISKELION_STEP, outer one more step) around the centre: this number. SupportArmourExplosionPlayer
+    support_armour_explosion (implicit: "Supported Skills trigger an Explosion when they Fully Break an enemy's Armour"):
+    GEM27's event_trigger_model (EVENT_TRIGGER_SUPPORTS "Armour Explosion") rates the explosion at the boss's Full Breaks
+    a second. PoB reads none of the four (grep over vendor src outside Data/Skills: no hit); no Mod or passive carries
+    them (checked: Mods, PassiveSkills).
+  sources: ["builder/search/models.py (SPELL_TOTEM_*, TRISKELION_*, EVENT_TRIGGER_SUPPORTS)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-gem67-ballista-bolt-reach
+  title: "Ballista Bolt's minimum and maximum reach: the ballistae placed within them of the boss (GEM5 / MECHB8's reading, for the bolt's own set)"
+  kind: model
+  model: totems
+  stats: ["projectile_minimum_range", "main_hand_base_maximum_attack_distance"]
+  skill: [Ballista Bolt]
+  confidence: MEDIUM
+  notes: >-
+    ArtilleryBallistaProjectilePlayer / SiegeBallistaProjectilePlayer (game 26650308): projectile_minimum_range 16 and
+    main_hand_base_maximum_attack_distance 90: a ballista fires at a target 1.6-9 m away. GEM5's model-gem5 entry reads
+    them for the Artillery skill: models.totem_count_model (MECHB8) counts every ballista up "in reach of the boss
+    (MEDIUM: the player places them at the boss)"; that reading is the bolt's too (Ballista Bolt is the clone's
+    projectile). The play line places the ballistae within that band. main_hand_base_maximum_attack_distance also sits
+    on three MONSTER mods (StanceVilentaEnrage / Map, StanceThaneEnrage: domain 3, bosses' own reach), not a player
+    source (checked: Mods, PassiveSkills, game 26650308). PoB reads neither (grep outside Data/Skills: no hit).
+  sources: ["ledger/entries/gems-gem5.yaml", "builder/search/models.py (totem_count_model)"]
+  test_in_game: "Not needed."
   status: proposed
 
 - id: model-gem67-greatwood-allied-totems
