@@ -22682,8 +22682,48 @@ def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
                    + bosses.poise_row(stats, lambda s: stunned_or_primed_share(s)[0]))  # (MECHD13, R88-10's row)
 
 
+# Your Stun Threshold while you use the main skill (MECHD14; the coverage audit's open gem-stat template
+# active_skill_stun_threshold_+%_while_performing_action, 23.1, "PoB never reads this stat"). Game 26650308: stat text
+# skill_stat_descriptions.csd "{0}% increased [StunThreshold|Stun Threshold] while using Skill" (table: "Stun Threshold
+# increase while in use"). Carriers (checked: the Stats id over GrantedEffectStatSets constant / implicit,
+# GrantedEffectStatSetsPerLevel, GrantedEffectQualityStats (PoB's qualityStats), Mods and PassiveSkills): Black Powder
+# Blitz 100 (constant), Runic Reprieve 5 -> 100 by level (+2 a quality), Furious Slam (+2 a quality) and Rolling Slam
+# (+5 a quality) through quality only; no Mod or passive carries it; PoB lists it in those skills' data with no statMap
+# (Data/Skills act_str.lua 1752 / 6319 / 16121, other.lua 14946 / 15012: nothing reads it). So while the main skill is
+# used, the hits that would Light Stun you need that much more damage: recovery.light_stun_lost (MECH-C's: the share of
+# the fight lost to Light Stuns on you, x the main skill's Speed) is read twice, with PoB's StunThreshold x (1 + N%) for
+# the main skill's share of the fight (assumptions.main_time_share: you are using it then, MEDIUM: the gaps between
+# uses inside that share taken as "using", the upper reading) and as it is for the rest. x (1 + N%) is the upper
+# reading: in the game the N% adds to your other increased Stun Threshold (as recovery's "increased while Parrying",
+# MEDIUM). Rows: the main skill's whole share at your plain threshold (as before, 0 gained) and the whole fight at the
+# raised one. Runic Reprieve's channel (recovery.reprieve_stun_of, a Heavy Stun reading) is MECH-C's: not read here.
+# Caveats checked (LANE_RULES 'ASSUMPTION CAVEATS'): what changes the Light Stun time it acts on: your Stun Threshold
+# (PoB's, every increase / "more" line and keystone), the boss's hits (recovery.light_stun_lost's own reads: its uses,
+# dodges, avoidance, Deflection lines, Stun Recovery), the main skill's share (press and busy choices); other skills'
+# own while-using lines (Parry, Raise Shield) are the Heavy Stun readers'.
+ACTION_STUN_STAT = "active_skill_stun_threshold_+%_while_performing_action"
 
-AILMENT_BOSS = HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
+
+def action_light_stun_lost(stats: dict, raise_pct: float, share: float,
+                           lost_of: Callable[[dict], float]) -> tuple[float, str, list[tuple[str, float]]]:
+    """(share of the fight lost to Light Stuns on you, how, rows) with the main skill's own "N% increased Stun Threshold
+    while using Skill" (`raise_pct`) over its `share` of the fight; `lost_of(stats)` is the plain reading
+    (recovery.light_stun_lost's share). The note above."""
+    plain = lost_of(stats)
+    share = min(max(share, 0.0), 1.0)
+    if raise_pct <= 0 or share <= 0 or plain <= 0:
+        return plain, "", []
+    scale = 1 + raise_pct / 100
+    raised = lost_of({**stats, "StunThreshold": number(stats.get("StunThreshold")) * scale})
+    lost = share * raised + (1 - share) * plain
+    return lost, (f"the main skill's {raise_pct:g}% increased Stun Threshold while using it (its own stat, PoB reads "
+                  f"none): x{scale:.2f} for its {share:.0%} of the fight (the upper reading: in the game it adds to "
+                  f"your other increases, MEDIUM): {plain:.1%} -> {lost:.1%} of the fight lost to Light Stuns"), [
+        ("without the main skill's while-using Stun Threshold (as before)", plain),
+        ("the raised threshold all fight", raised)]
+
+
+AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 
 def ailment_scale(stats: dict, ailment: str) -> float:

@@ -1,0 +1,108 @@
+# Gem stats the models already read, or a model MECHD14 adds (MECHD14, 5 Dec 2026; the coverage audit's gem-stat slice
+# "defence / recovery / speed", the manager's 5 Dec brief). Kind `model` with `stats`: nothing is applied from here; the
+# coverage audit counts the listed stats of the listed skills as "fed to a custom model". Each entry names its reader and
+# the evidence that it reads the stat (or its value as a constant equal to every carrier's). Game files 26650308.
+
+- id: model-mechd14-heavy-stun-on-you-actions
+  title: The actions whose Heavy Stun bar never decays while you perform them, and the 2 s wait after (Heavy Stun on you)
+  kind: model
+  model: heavy_stun_on_you
+  stats: ["active_skill_does_not_decay_heavy_stun_during_action", "active_skill_heavy_stun_decay_after_action_delay_ms"]
+  skill: [Parry, Raise Shield, Resonating Shield, Runic Reprieve]
+  confidence: datamined
+  notes: "Read by recovery.py's Heavy Stun on you (MECHC30-35): channel_heavy_stun (Resonating Shield as the main skill:
+    'the bar never decays during the channel', every blocked boss hit adds to it), parry_heavy_stun (Parry),
+    raised_tap_heavy_stun (Raise Shield taps) and reprieve_heavy_stun (Runic Reprieve's channel: 'no Heavy Stun decay
+    during it'); between actions the bar empties after HEAVY_DECAY_DELAY 2.0 s at 50% a second. The delay is read as that
+    constant, which equals every carrier's value (checked: GrantedEffectStatSets ShieldBlockPlayer, ResonatingShieldPlayer,
+    ParryPlayer, RunicReprievePlayer constant 2000; HazardousHoldoutPlayer (Kinetic Bash) 2000 too, not a source of this
+    template; QueensProcessionReservationPlayer 4000 is a different reading ('Lose all Swarm's Advance {0} seconds after
+    you finish sprinting'), not covered here). PoB reads neither stat (no statMap; its characterConstants hold the
+    2000 / 50 decay)."
+  sources: ["builder/search/recovery.py channel_heavy_stun, parry_heavy_stun, raised_tap_heavy_stun, reprieve_heavy_stun",
+            "GrantedEffectStatSets (26650308)", "KeywordPopups HeavyStunPlayer"]
+  status: approved
+
+- id: model-mechd14-action-stun-threshold
+  title: The main skill's increased Stun Threshold while you use it (Light Stuns on you)
+  kind: model
+  model: light_stun_on_you
+  stats: ["active_skill_stun_threshold_+%_while_performing_action"]
+  skill: [Black Powder Blitz, Furious Slam, Rolling Slam]
+  confidence: datamined
+  notes: "models.action_light_stun_lost via Assumptions (the Light Stun time-lost reading, recovery.light_stun_lost):
+    the main skill's own value (the bridge's levelStats: level and quality) raises PoB's StunThreshold x(1 + N%) for the
+    main skill's share of the fight (main_time_share), the upper reading (in the game the N% adds to your other
+    increases, MEDIUM); rows: as before, and all fight. Carriers (checked: Stats id over GrantedEffectStatSets,
+    PerLevel, quality (PoB qualityStats), Mods, PassiveSkills): Black Powder Blitz 100 (constant), Furious Slam +2 a
+    quality, Rolling Slam +5 a quality, Runic Reprieve 5-100 by level +2 a quality. Runic Reprieve is left out here: its
+    channel is a Heavy Stun reading (recovery.reprieve_stun_of, MECH-C's), which doesn't read the stat yet (routed)."
+  sources: ["builder/search/models.py action_light_stun_lost, ACTION_STUN_STAT", "skill_stat_descriptions.csd
+            active_skill_stun_threshold_+%_while_performing_action", "PoB Data/Skills act_str.lua 1752 / 6319 / 16121"]
+  status: approved
+
+- id: model-mechd14-brink
+  title: Brink's buildup that cannot reach 100% (Heavy Stun on the boss)
+  kind: model
+  model: heavy_stun
+  stats: ["cannot_cause_stun_but_allow_stun_buildup"]
+  skill: [Brink I, Brink II]
+  confidence: datamined
+  notes: "MECH97: models.brink_mods tags the Brink-supported skills (MECH_BRINK); models.heavy_stun_rate lets their hits
+    fill the bar but needs another source to finish it (no other source: no Heavy Stuns); a Crushing Blow from the
+    skill's own hit doesn't count. Stat text: '[Stun] buildup caused by Supported Skills cannot reach 100%'
+    (gem_stat_descriptions.csd). PoB reads only Brink's more-buildup stat."
+  sources: ["builder/search/models.py brink_mods, heavy_stun_rate (MECH97)", "gem_stat_descriptions.csd"]
+  status: approved
+
+- id: model-mechd14-sunder-duration
+  title: Sunder's skill duration is the Sundered Armour's duration
+  kind: model
+  model: armour_break
+  stats: ["skill_effect_duration_is_sundered_armour_duration"]
+  skill: [Sunder]
+  confidence: datamined
+  notes: "MECH133: conditions.sundered_share / SUNDER_DURATION (models.SUNDER_SECONDS 6 s = SunderPlayer's
+    base_skill_effect_duration 6000, which this flag makes the Sundered Armour's duration; x the Armour Break Duration
+    lines), inside each Fully Broken stint ('Sundered Armour has {0} second duration, or until Fully Broken Armour is
+    removed', new_sunder statset_0.csd)."
+  sources: ["builder/search/conditions.py sundered_share, SUNDER_DURATION (MECH133)"]
+  status: approved
+
+- id: model-mechd14-lingering-illusion-remnants
+  title: Lingering Illusion's own chance to create an additional Remnant
+  kind: model
+  model: remnants
+  stats: ["chance_%_to_create_additional_remnant"]
+  skill: [Lingering Illusion]
+  confidence: datamined
+  notes: "assumptions.LINGERING_OWN_CHANCE 0.76 (its level-20 value, in REMNANT_SOURCES' 1.76 Remnants a copy) and
+    support_remnant_scale's (1.76 + g + s) / (1.76 + g) for a support's chance on top (MECHC60). Other levels read as
+    level 20's (an overcount at lower levels, LOW). The same stat on Harmonic Remnants II is read from the support's
+    stats (EXTRA_REMNANT_STAT)."
+  sources: ["builder/search/assumptions.py LINGERING_OWN_CHANCE, EXTRA_REMNANT_STAT (MECHC60)"]
+  status: approved
+
+- id: model-mechd14-alchemists-boon
+  title: Alchemist's Boon's flask recovery granted to allies in your Presence
+  kind: model
+  model: minion_recovery
+  stats: ["recovery_from_flasks_applies_to_allies_in_presence_%"]
+  skill: [Alchemist's Boon]
+  confidence: datamined
+  notes: "models.FLASK_TO_ALLIES_STAT: the skill's level value (Assumptions reads Alchemist's Boon's levelStats) is
+    the share of your flasks' Life recovery your minions get (models.py near CLERIC_HEAL)."
+  sources: ["builder/search/models.py FLASK_TO_ALLIES_STAT", "builder/search/assumptions.py (Alchemist's Boon levelStats)"]
+  status: approved
+
+- id: model-mechd14-selfless-remnants
+  title: Selfless Remnants' Remnants affect allies instead of you
+  kind: model
+  model: remnants
+  stats: ["remnants_affect_allies_in_presence_instead"]
+  skill: [Selfless Remnants]
+  confidence: datamined
+  notes: "MECHC50: conditions.SELFLESS_REMNANTS / selfless_of: the supported skills' Remnants give you nothing (no
+    Infusion, Life / Mana / Power Charge / Ward Remnant). (checked there: the one carrier of the stat.)"
+  sources: ["builder/search/conditions.py SELFLESS_REMNANTS (MECHC50)"]
+  status: approved

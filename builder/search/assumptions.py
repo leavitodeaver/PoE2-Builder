@@ -7457,8 +7457,23 @@ class Assumptions:
                      "(tanks it): none lost, but the full hit lands" if moves > 0 else "")}]
         # (MECHC50; R40-4, the manager's call in MECHC50's brief, item 3d: LAND it) time lost to Light Stuns on you
         # (recovery.light_stun_lost), the same switch
-        stunned, stun_rows = recovery_mod.light_stun_lost(
-            {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen, "_texts": texts})
+        light_read = {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen, "_texts": texts}
+        stunned, stun_rows = recovery_mod.light_stun_lost(light_read)
+        # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
+        action_raise = 0.0
+        if main is not None and stunned > 0:
+            action_raise = models.number(next(
+                (s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[main.name])["skills"]
+                 if s.get("name") == main.name and not s.get("disabled")), {}).get(models.ACTION_STUN_STAT))
+        if action_raise > 0:
+            action_lost, action_how, action_rows = models.action_light_stun_lost(
+                light_read, action_raise, main_time_share(build, main, hits=False),
+                lambda r: recovery_mod.light_stun_lost(r)[0])
+            stunned = action_lost
+            for light_row in stun_rows:
+                light_row["value"] = f"{action_lost:.1%} of the fight (Speed x{1 - action_lost:.3f}); " + light_row["value"]
+                light_row["basis"] += "; " + action_how + "; rows: " + "; ".join(
+                    f"{label}: {v:.1%}" for label, v in action_rows)
         if stunned > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * stunned, tag="LightStunned")]
         hand_notes = hand_notes + stun_rows
