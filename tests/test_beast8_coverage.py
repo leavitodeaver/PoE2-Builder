@@ -59,3 +59,9 @@ def test_the_combo_model_reads_the_spirits_set_area():
     wide = models.combo_sequence_model("Primal Strikes", "Normal Strikes", sets, shocked=1.0, radius=0.3)[1][0]
     base = models.combo_sequence_model("Primal Strikes", "Normal Strikes", plain, shocked=1.0, radius=0.3)[1][0]
     assert float(wide["value"][1:]) > float(base["value"][1:]) and "2.20 m wide" in wide["basis"]
+
+
+def test_rite_of_passage_random_spirit_is_its_charm_entry():
+    for line in ("Possessed by a random Spirit for 20 seconds on use", "Possessed by Spirit Of The Owl for 20 seconds on use"):
+        status, entry, _ = ignored_line_status(line, False)
+        assert (status, entry) == ("ledger", "uniques-rite-of-passage"), line

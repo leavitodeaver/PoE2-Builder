@@ -172,13 +172,20 @@
 - id: uniques-rite-of-passage
   title: Rite of Passage, a charm used when you kill a Rare or Unique enemy, and its Possessed by Spirit effects
   kind: pob_gap
-  match: '^(?:Used when you kill a Rare or Unique enemy|Possessed by Spirit Of The \w+ for (?:\(\d+-\d+\)|\d+) seconds on use)$'
+  match: '^(?:Used when you kill a Rare or Unique enemy|Possessed by (?:Spirit Of The \w+|a random Spirit) for (?:\(\d+-\d+\)|\d+) seconds on use)$'
   replace: []
   absorbed_by: "flasks.py KILL_TRIGGER: a charm used on killing a Rare or Unique counts no uptime in a boss fight"
   confidence: theory
   notes: >-
     flasks.uptime returns 0 for a charm whose text says "used when you kill", so its on-use Possession never counts.
     "Possessed by Spirit Of The ..." appears on no other unique in PoB's export (checked: uniques.json text search).
+    (BEAST8, 5 Dec 2026) The tenth variant "Possessed by a random Spirit for 20 seconds on use" (UniqueCharmRandomPossess1,
+    Mods 4500; poe2db's current Rite of Passage modifier list, MEDIUM: coverage.py R32_3 / COV48) is the same charm and
+    trigger, so the same 0 in the fight; PoB's Rite of Passage lacks it, so the search can't offer it. Not counted for
+    any of the ten (UNVERIFIED, a possible UNDERCOUNT): a Possession carried into the fight from a Rare killed just before
+    the boss's area (20 s less the load and arrival gap, as Behead's row), and the Possession buffs themselves
+    (KeywordPopups SpiritOfThe*PossessedPlayer: e.g. Owl 80% increased Damage and 20% of Damage as extra Cold) - no
+    model reads them yet (a charm model: MECH-C per COV48).
   sources: ["https://poe2db.tw/us/Rite_of_Passage", "builder/search/flasks.py (KILL_TRIGGER)"]
   test_in_game: "None needed for a lone boss: the charm fires as the boss dies."
   status: proposed
