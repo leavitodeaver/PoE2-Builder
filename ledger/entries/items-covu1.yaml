@@ -11,8 +11,9 @@
   notes: >-
     COVU1: the two shrines' hits on the boss as fixed added sources (added_input "GuidedTempest" / "GuidedFreezing"),
     from the game files (build 26650308): Tempest's bolt GSShrineLightningPlayer (stat set 3944: BaseEffectiveness 10,
-    0.10 / 0.04, Lightning 0.5-1.5), ~2 bolts a second around the player (RESEARCH40 R40-21, one video, MEDIUM-LOW), the
-    boss hit by those within (1 m bolt + its hit radius) of its centre in a ~4 m zone (LOW; rows 3 / 6 m); Freezing's
+    0.10 / 0.04, Lightning 0.5-1.5), about 1 bolt a second ON the boss (COVU3, 5 Dec: RESEARCH92 R92-1's direct count
+    from two clips, LOW-MEDIUM; rows 0.5 / 2 a second; COVU1's disc model, ~2 bolts a second in a ~4 m zone with a 1 m
+    bolt, replaced: it stays a labelled cross-check at R92-1's ~4.5 / s, ~8 m, ~0.65 m); Freezing's
     shard MPSShrineColdPlayer (stat set 2352: BaseEffectiveness 0.6, 0.10 / 0.04, Cold 0.8-1.2), one cast per 2.5 s and
     one shard on the boss a cast (both LOW: untimed, no count in the files, R40-1; rows 1 s / 0.5 s). Not scaled by the
     player's modifiers (MEDIUM-LOW, as the meteors), at the boss's resistance. Not counted: Tempest's Shock and Freezing's
@@ -23,6 +24,7 @@
   sources: ["data/game-26650308/tables GrantedEffects 2171 / 3821 / 6286 / 6293, GrantedEffectStatSets 2352 / 3944, GrantedEffectStatSetsPerLevel",
             "C:/PROJECTS/PoE2 Builder/scratch/manager/research/guided-shrines-video-r40.md (R40-21)",
             "C:/PROJECTS/PoE2 Builder/scratch/manager/research/guided-shrines-rate-r40.md (R40-1)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/guided-shrines-geometry-r92.md (R92-1)",
             "builder/search/models.py (guided_tempest_freezing_model)"]
   test_in_game: "Stand by a training dummy with Guiding Palm of the Mind for 10 s and count the bolts that hit it."
   status: proposed

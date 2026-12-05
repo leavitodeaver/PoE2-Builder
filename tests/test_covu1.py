@@ -6,17 +6,20 @@ from builder.search import models
 
 
 def test_guided_tempest_and_freezing_shrines_are_added_sources():
-    """The Tempest bolts (GSShrineLightningPlayer: effectiveness 10, ~2 bolts/s in a ~4 m zone) and the Freezing shards
+    """The Tempest bolts (GSShrineLightningPlayer: effectiveness 10, ~1 on the boss a second, R92-1) and the Freezing shards
     (MPSShrineColdPlayer: 0.6, one shard per 2.5 s) as fixed added sources at the boss's resistance."""
     tempest = ["Grants effect of Guided Tempest Shrine"]
     mods, notes = models.guided_tempest_freezing_model(tempest, 90, {"Lightning": 30.0}, (1.0, "x"))
     hit = models.shrine_hit(models.TEMPEST_EFFECTIVENESS, 90)
     # half a meteor's effectiveness (10 vs 20) at the same level
     assert hit == pytest.approx(models.meteor_hit(90) / 2)
-    rate = 2.0 * (1.0 + 1.0) ** 2 / 4.0 ** 2  # 0.5 hits a second
+    rate = 1.0  # (COVU3: RESEARCH92 R92-1's direct count on the boss, 1 bolt a second; was COVU1's 4 m / 1 m disc)
     assert models.added_total(mods) == pytest.approx(hit * 0.7 * rate, abs=0.01)
-    assert len(notes) == 1 and notes[0]["confidence"] == "LOW" and "R40-21" in notes[0]["basis"]
-    # a wider zone hits less; a huge boss is capped at every bolt
+    assert len(notes) == 1 and notes[0]["confidence"] == "LOW" and "R92-1" in notes[0]["basis"]
+    assert "0.5 a second" in notes[0]["basis"] and "2 a second" in notes[0]["basis"]
+    # the boss's hit radius no longer moves the headline (the disc model is a cross-check only)
+    assert models.added_total(models.guided_tempest_freezing_model(tempest, 90, {"Lightning": 30.0}, (5.0, "x"))[0])         == pytest.approx(models.added_total(mods))
+    # the cross-check: a wider zone hits less; a huge boss is capped at every bolt
     assert models.tempest_hits_per_second(1.0, 6.0) < models.tempest_hits_per_second(1.0, 3.0)
     assert models.tempest_hits_per_second(10.0) == pytest.approx(models.TEMPEST_BOLTS)
 

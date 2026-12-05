@@ -31340,10 +31340,18 @@ def guided_shrine_notes(texts: list[str]) -> list[dict]:
 # resistances). Builds moved: only those wielding Guiding Palm of the Mind / of the Eye (UniqueLightningShrine1 /
 # UniqueColdShrine1). The rates are game-decided (the shrine daemon's, server-side): the flat LOW numbers are named to
 # the manager (CLAUDE.md's last-resort rule).
-TEMPEST_BOLTS = 2.0          # bolts a second around the player (R40-21, MEDIUM-LOW)
-TEMPEST_ZONE = 4.0           # the strike zone's radius, m (R40-21's 3-6 m, LOW)
-TEMPEST_ZONE_ROWS = (3.0, 6.0)
-TEMPEST_BOLT_RADIUS = 1.0    # m (LOW: no radius stat in GSShrineLightningPlayer's set)
+# (COVU3, 5 Dec 2026: RESEARCH92 R92-1, research/guided-shrines-geometry-r92.md, the manager's ruling) The Tempest's
+# hits ON the boss are now the clips' DIRECT count: about 1 bolt a second (LOW-MEDIUM; 1.5-2/s on Zekoa in melee, 0.5-0.8/s
+# on the Trialmaster 3-5 m away, PolakZ's two clips at 8 fps), rows 0.5 (a man-sized or distant boss) and 2 (a big boss
+# in melee). The disc model above (bolts x (b + r)^2 / Z^2) predicted about a third of the measured hits (the bolts most
+# likely favour spots near enemies), so it stays only as a labelled cross-check at R92-1's numbers: ~4.5 bolts a second
+# (2-6.5), a zone of ~8 m (6-10), a bolt ~0.65 m (the visible flash). The boss's hit radius no longer moves the headline.
+TEMPEST_ON_BOSS = 1.0        # bolts a second hitting the boss (R92-1, measured, LOW-MEDIUM)
+TEMPEST_ON_BOSS_ROWS = (0.5, 2.0)
+TEMPEST_BOLTS = 4.5          # bolts a second around the player (R92-1: 4-5, range 2-6.5; R40-21 had 2): cross-check only
+TEMPEST_ZONE = 8.0           # the strike zone's radius, m (R92-1: 6-10; was 4): cross-check only
+TEMPEST_ZONE_ROWS = (6.0, 10.0)
+TEMPEST_BOLT_RADIUS = 0.65   # m (R92-1's visible flash, 0.5-0.8; LOW: no radius stat in GSShrineLightningPlayer's set)
 TEMPEST_EFFECTIVENESS = (10.0, 0.10, 0.04)
 FREEZING_EFFECTIVENESS = (0.6, 0.10, 0.04)
 FREEZING_INTERVAL = 2.5      # s a cast (LOW, as GUIDED_SHRINE_RATES["Freezing"])
@@ -31377,20 +31385,23 @@ def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict 
     if "Tempest" in kinds:
         resist = number((resists or {}).get("Lightning", 0))
         hit = shrine_hit(TEMPEST_EFFECTIVENESS, level) * (1 - resist / 100)
-        rate = tempest_hits_per_second(r)
+        rate = TEMPEST_ON_BOSS
         dps = hit * rate
-        rows = ", ".join(f"{z:g} m zone {hit * tempest_hits_per_second(r, z):,.1f}" for z in TEMPEST_ZONE_ROWS)
+        rows = ", ".join(f"{b:g} a second {hit * b:,.1f}" for b in TEMPEST_ON_BOSS_ROWS)
+        disc = tempest_hits_per_second(r)
         mods.append(added_input("GuidedTempest", dps))
         notes.append({"label": "Guided Tempest Shrine's bolts on the boss*", "value": round(dps, 1), "confidence": "LOW",
-                      "basis": (f"~{TEMPEST_BOLTS:g} bolts a second at random spots within ~{TEMPEST_ZONE:g} m of you "
-                                f"(RESEARCH40 R40-21: one video, MEDIUM-LOW; the zone LOW), each hitting the boss if it "
-                                f"lands within {TEMPEST_BOLT_RADIUS:g} m (LOW) + its {r:g} m hit radius ({r_how}): "
-                                f"{rate:.2f} hits a second, {shrine_hit(TEMPEST_EFFECTIVENESS, level):,.0f} Lightning a "
+                      "basis": (f"~{rate:g} bolt a second hitting the boss (RESEARCH92 R92-1: counted on the boss in "
+                                f"two clips, 1.5-2/s on a big boss in melee, 0.5-0.8/s on a man-sized one 3-5 m away; "
+                                f"LOW-MEDIUM), {shrine_hit(TEMPEST_EFFECTIVENESS, level):,.0f} Lightning a "
                                 f"bolt at character level {level:g} (the game files' effectiveness, GSShrineLightningPlayer; "
                                 f"not scaled by your modifiers, MEDIUM-LOW) at the boss's {resist:g}% Lightning resistance"
-                                + ("" if resists else " (not read: 0 taken)") + f": {dps:,.1f} DPS. Rows: {rows}; "
-                                f"{dps / 2:,.1f} at one bolt a second. Not counted: its Shock (+1000% chance), the boss's "
-                                "damage-taken modifiers (undercounts). PoB has no skill for it (0 before)"),
+                                + ("" if resists else " (not read: 0 taken)") + f": {dps:,.1f} DPS. Rows: {rows}. "
+                                f"Cross-check (not used): ~{TEMPEST_BOLTS:g} bolts a second evenly over a ~{TEMPEST_ZONE:g} m "
+                                f"zone, a {TEMPEST_BOLT_RADIUS:g} m bolt and the boss's {r:g} m hit radius ({r_how}) "
+                                f"predict {disc:.2f} hits a second (R92-1: the clips hit ~3x that). Not counted: its "
+                                "Shock (+1000% chance), the boss's damage-taken modifiers (undercounts). PoB has no skill "
+                                "for it (0 before)"),
                       "play": "Fight near the boss: the bolts strike around you while enemies are in range"})
     if "Freezing" in kinds:
         resist = number((resists or {}).get("Cold", 0))
