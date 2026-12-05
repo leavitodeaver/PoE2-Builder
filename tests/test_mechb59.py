@@ -5,6 +5,15 @@ from builder.search import conditions as C
 from builder.search import models as M
 
 
+@pytest.fixture(autouse=True)
+def _old_energy_reading(monkeypatch):
+    """(MECHB107) these tests check other readings on stand-in stats: the meta-gem Energy factor k, the base threshold
+    and the pre-mitigation damage held at the old reading (tests/test_mechb107_energy_k.py tests them)."""
+    monkeypatch.setattr(M, "META_ENERGY_K", "1")
+    monkeypatch.setattr(M, "META_ENERGY_BASE_THRESHOLD", False)
+    monkeypatch.setattr(M, "META_ENERGY_PREMIT", False)
+
+
 def _uptime(others):
     return C.ailment_uptime({"Speed": 0, "HitChance": 100, "IgniteChancePerHit": 0, "IgniteDuration": 4,
                              "_ailment_others": {"Ignite": others}}, "Ignite")

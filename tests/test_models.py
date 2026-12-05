@@ -12,6 +12,15 @@ from builder.search import boss_hits, models
 from builder.search.models import Inputs, Skill
 
 
+@pytest.fixture(autouse=True)
+def _old_energy_reading(monkeypatch):
+    """(MECHB107) the meta-gem Energy tests here use stand-in stats: the hidden factor k, the base threshold and the
+    pre-mitigation damage held at the old reading (tests/test_mechb107_energy_k.py tests them)."""
+    monkeypatch.setattr(models, "META_ENERGY_K", "1")
+    monkeypatch.setattr(models, "META_ENERGY_BASE_THRESHOLD", False)
+    monkeypatch.setattr(models, "META_ENERGY_PREMIT", False)
+
+
 # (arbiter_default: tests/conftest.py's, MECHD5's; MECHC13 dropped this file's identical copy)
 
 

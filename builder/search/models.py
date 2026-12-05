@@ -4246,6 +4246,176 @@ def share_words() -> str:
                   if META_ENERGY_FILL_LIMIT else "")
 
 
+# (MECHB107; RESEARCH91 R91-1 / R91-5, research\meta-energy-crit-damage-share-r91.md and meta-energy-hidden-k-by-level-
+# r91.md; the manager's rulings 5 Dec 11:28 / 11:32) Cast on Critical's measured Energy runs ABOVE the game text's formula
+# (Power x the crit's damage / the Ailment Threshold x (1 + increased Energy)): mwExile's boss tests x1.95-1.96 at
+# Doryani (monster level 45), x2.04 at Tavakai (53); YCL1010 ~2.5 at a level-82 boss; Kulemak (82) ~3.2 by a loose
+# counter; Pattoman / YCL1010's formula names a "Hidden ... Scaling (a constant value based on monster level)". A hidden
+# factor k on the Energy of a threshold-share hit, a game constant from measurement (not a build rate):
+#   - HEADLINE k(level) = min(H2(level), K_CAP 2.5) (MEDIUM-LOW): H2 = 1.5 x AilmentThreshold(level) / MonsterLife(level)
+#     (RESEARCH91's fit from DefaultMonsterStats; PoB's monsterAilmentThresholdTable and monsterLifeTable carry the same
+#     values: 71,303 / 32,956 at 82, checked against R91-5's table) fits 45 / 53 within 1%, gives 3.25 at 82; the cap
+#     stops at the lower of the two level-82 readings (YCL1010's 2.5), so past what's measured it can only undercount.
+#     k reads the level PoB scores the boss at (the bridge's LedgerEnemyLevel; else the level whose base threshold PoB's
+#     EnemyAilmentThreshold equals; else 82, PoB's Guardian / Pinnacle default, said);
+#   - ROWS: H2 uncapped, k = 2.0 (R91-1's constant), k = 1 (the text alone). POE2_META_ENERGY_K = headline (default) /
+#     h2 / 2 / 1 (or any number) picks the reading;
+#   - which gems: Cast on Critical ("crit") and Fire / Lightning Spell on Hit (Thundergod's Wrath, Heat of the Forge:
+#     "melee hit"): the same k (R91-5: their fits at the CoC gem's +42% give 2.04 / 2.33, MEDIUM-LOW), k = 1 a row. The
+#     Ignite metas (Cast on Elemental Ailment, Elemental Invocation: "ailment") keep their reading (the ruling: check
+#     against Pattoman's formula, rows where it differs: ignite_energy_share's rows);
+#   - the DAMAGE (POE2_META_ENERGY_PREMIT, default ON; 0 = PoB's post-mitigation averages, the old reading): the crit's
+#     (or hit's) own damage with its crit bonus, BEFORE the boss's mitigation (PoB's <Type>StoredCritAvg / StoredHitAvg,
+#     CalcOffence 4271-4282: stored after the crit multiplier, before resistances / armour / damage taken), the basis k
+#     was fitted on (Pattoman / YCL1010 / pobr; MEDIUM-LOW); post-mitigation (mwExile's Elemental Weakness test, 54% ->
+#     69%) a row: the sources disagree, both written;
+#   - the THRESHOLD (POE2_META_ENERGY_BASE_THRESHOLD, default ON; 0 = PoB's EnemyAilmentThreshold, the old reading): the
+#     BASE Ailment Threshold at the boss's level (PoB's table). PoB's EnemyAilmentThreshold is that table times the enemy's
+#     EnemyAilmentThreshold mods, whose only player source PoB maps is Overwhelming Presence's
+#     skill_overwhelming_pressure_aura_enemy_ailment_threshold_+% (checked: SkillStatMap 1266-1268; ModCache.lua and
+#     ModParser.lua hold no EnemyAilmentThreshold line; the bridge's Tempest Bell MORE is scoped to that one call).
+#     mwExile measured Overwhelming Presence moving nothing (35% of the bar both ways): no change the HEADLINE, its -30%
+#     threshold (Pattoman: "effectively a 42% more") a row. Whether a pinnacle boss's own threshold modifiers apply is
+#     UNVERIFIED (R91-1 6): none is in PoB's table or our presets.
+META_ENERGY_K = os.environ.get("POE2_META_ENERGY_K", "headline").strip().lower() or "headline"
+META_ENERGY_PREMIT = os.environ.get("POE2_META_ENERGY_PREMIT", "1") != "0"
+META_ENERGY_BASE_THRESHOLD = os.environ.get("POE2_META_ENERGY_BASE_THRESHOLD", "1") != "0"
+K_KINDS = ("crit", "melee hit")
+K_CAP = 2.5  # (the lower of the two level-82 readings, YCL1010's; the manager's ruling 11:32)
+K_H2_SCALE = 1.5  # (RESEARCH91 R91-5's fit: 1.5 x AilmentThreshold / MonsterLife)
+K_LEVEL_DEFAULT = 82  # (PoB's Guardian / Pinnacle boss level, assumptions.enemy_level's note; when no level is read)
+_POB_MISC: dict[str, list[float]] = {}
+
+
+def pob_misc_table(name: str) -> list[float]:
+    """(MECHB107) a level table from vendor PoB's Data/Misc.lua (data.<name> = { ... }; [] when not read)."""
+    if name not in _POB_MISC:
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Misc.lua"
+        values: list[float] = []
+        try:
+            m = re.search(r"data\." + re.escape(name) + r" = \{([^}]*)\}", path.read_text(encoding="utf-8",
+                                                                                        errors="replace"))
+            values = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", m.group(1))] if m else []
+        except OSError:
+            pass
+        _POB_MISC[name] = values
+    return _POB_MISC[name]
+
+
+def table_at(name: str, level: int) -> float:
+    """(MECHB107) PoB's level table `name` at `level` (clamped to the table; 0 when not read)."""
+    table = pob_misc_table(name)
+    return table[min(max(int(level), 1), len(table)) - 1] if table and level >= 1 else 0.0
+
+
+def energy_level(stats: dict) -> tuple[int, str]:
+    """(MECHB107) the monster level k and the base threshold read: PoB's scored enemy level (LedgerEnemyLevel), else the
+    level whose base Ailment Threshold equals PoB's EnemyAilmentThreshold, else K_LEVEL_DEFAULT (said)."""
+    level = int(number(stats.get("LedgerEnemyLevel")))
+    if level > 0:
+        return level, f"the boss at level {level} (PoB's scored enemy level)"
+    threshold = number(stats.get("EnemyAilmentThreshold"))
+    table = pob_misc_table("monsterAilmentThresholdTable")
+    if threshold > 0 and table:
+        for i, value in enumerate(table):
+            if abs(value - threshold) < 0.5:
+                return i + 1, f"the boss at level {i + 1} (its Ailment Threshold {threshold:,.0f} is that level's base)"
+    return K_LEVEL_DEFAULT, f"the boss's level wasn't read: {K_LEVEL_DEFAULT} assumed (PoB's Pinnacle default, LOW)"
+
+
+def energy_k_h2(level: int) -> float:
+    """(MECHB107) RESEARCH91's H2 fit at `level`: 1.5 x base Ailment Threshold / base monster Life (1.0 if not read)."""
+    threshold, life = table_at("monsterAilmentThresholdTable", level), table_at("monsterLifeTable", level)
+    return K_H2_SCALE * threshold / life if threshold > 0 and life > 0 else 1.0
+
+
+def energy_k_reading(level: int, reading: str | None = None) -> float:
+    """(MECHB107) k under `reading` (POE2_META_ENERGY_K's values: headline / h2 / a number; default the switch's)."""
+    reading = (reading or META_ENERGY_K).strip().lower()
+    if reading == "headline":
+        return min(energy_k_h2(level), K_CAP)
+    if reading == "h2":
+        return energy_k_h2(level)
+    try:
+        return max(float(reading), 0.0)
+    except ValueError:
+        return min(energy_k_h2(level), K_CAP)
+
+
+def energy_k(kind: str, stats: dict) -> tuple[float, str]:
+    """(MECHB107, META_ENERGY_K's note) (k, words with its rows) for a `kind` meta gem's Energy a hit; 1 for kinds
+    outside K_KINDS."""
+    if kind not in K_KINDS:
+        return 1.0, ""
+    level, where = energy_level(stats)
+    k = energy_k_reading(level)
+    h2 = energy_k_h2(level)
+    rows = [f"{name} x{value / k:.3f}" for name, value in (("H2 uncapped", h2), ("k = 2.0", 2.0), ("k = 1, the text "
+            "alone", 1.0), ("the headline", min(h2, K_CAP))) if k > 0 and abs(value - k) > 1e-9]
+    label = ("min(H2, 2.5)" if META_ENERGY_K == "headline" else f"POE2_META_ENERGY_K={META_ENERGY_K}")
+    return k, (f"x{k:.2f} the hidden Energy factor k ({label}: {where}; H2 = 1.5 x base Ailment Threshold / base monster "
+               f"Life = {h2:.2f}; measured x1.95-2.04 at levels 45-53, ~2.5 / ~3.2 at 82; RESEARCH91 R91-1 / R91-5, "
+               f"MEDIUM-LOW; rows: {', '.join(rows) or 'none'})")
+
+
+def energy_threshold(kind: str, stats: dict) -> tuple[float, str]:
+    """(MECHB107, META_ENERGY_BASE_THRESHOLD) (the threshold a `kind` meta gem's hit is measured against, words): for
+    K_KINDS the base Ailment Threshold at the boss's level (Overwhelming Presence's -30% a row), else PoB's
+    EnemyAilmentThreshold as before."""
+    pob = number(stats.get("EnemyAilmentThreshold"))
+    if kind not in K_KINDS or not META_ENERGY_BASE_THRESHOLD:
+        return pob, ""
+    level, _ = energy_level(stats)
+    base = table_at("monsterAilmentThresholdTable", level)
+    if base <= 0:
+        return pob, ""
+    row = (f"; row, PoB's {pob:,.0f} (your threshold lines, Overwhelming Presence's, counted: Pattoman's reading): Energy "
+           f"x{base / pob:.3f}" if pob > 0 and abs(pob - base) > 0.5 else "")
+    return base, (f"the base Ailment Threshold {base:,.0f} at level {level} (Overwhelming Presence measured to move "
+                  f"nothing, R91-1){row}")
+
+
+def energy_power(kind: str, stats: dict) -> tuple[float, float]:
+    """(MECHB107) (Power x k, threshold) a `kind` meta gem's hits are read at (k and the threshold: energy_k /
+    energy_threshold; Power alone and PoB's threshold outside K_KINDS)."""
+    return power_of(stats) * energy_k(kind, stats)[0], energy_threshold(kind, stats)[0]
+
+
+def premit_averages(stats: dict) -> tuple[dict[str, tuple[float, float]], bool]:
+    """(MECHB107, META_ENERGY_PREMIT) ({type: (hit, crit average)} BEFORE the boss's mitigation, whether read): PoB's
+    <Type>StoredHitAvg / StoredCritAvg (a weapon attack's per hand, as typed_averages), else typed_averages' post-
+    mitigation averages (False)."""
+    if META_ENERGY_PREMIT:
+        top = {t: (number(stats.get(f"{t}StoredHitAvg")), number(stats.get(f"{t}StoredCritAvg"))) for t in DAMAGE_TYPES}
+        if any(h > 0 or c > 0 for h, c in top.values()):
+            return {t: (h, c or h) for t, (h, c) in top.items()}, True
+        hands = [h for h in ("MainHand", "OffHand")
+                 if any(number(stats.get(f"{h}.{t}StoredHitAvg")) > 0 for t in DAMAGE_TYPES)]
+        if hands:
+            return {t: (sum(number(stats.get(f"{h}.{t}StoredHitAvg")) for h in hands) / len(hands),
+                        sum(number(stats.get(f"{h}.{t}StoredCritAvg")) or number(stats.get(f"{h}.{t}StoredHitAvg"))
+                            for h in hands) / len(hands)) for t in DAMAGE_TYPES}, True
+    return typed_averages(stats), False
+
+
+# (MECHB107) the fields premit_averages and energy_level read (the main skill's stats call; useRates rows carry the same
+# names from the bridge's group fields)
+STORED_FIELDS = [f"{h}{t}Stored{k}Avg" for h in ("", "MainHand.", "OffHand.") for t in DAMAGE_TYPES for k in ("Hit", "Crit")]
+MODEL_FIELDS.extend(f for f in [*STORED_FIELDS, "LedgerEnemyLevel", "IgniteEffMult"] if f not in MODEL_FIELDS)
+
+
+def energy_damage_words(premit: bool, share: float, post: float) -> str:
+    """(MECHB107) the damage basis of a threshold share, with the post-mitigation row (`post`: that share on PoB's
+    after-mitigation averages)."""
+    if not premit:
+        return ("; the damage after the boss's mitigation (PoB's averages: "
+                + ("POE2_META_ENERGY_PREMIT=0" if not META_ENERGY_PREMIT else "the pre-mitigation damage wasn't read")
+                + ")")
+    row = f"; row, after the boss's mitigation (mwExile's reading): Energy x{post / share:.3f}" if share > 0 else ""
+    return f"; the damage before the boss's mitigation, its crit bonus in (Pattoman / YCL1010 / pobr, MEDIUM-LOW){row}"
+
+
 def ignite_energy_share(stats: dict) -> tuple[float, str]:
     """(the share of the boss's Power an Ignite gives, how)."""
     total = number(stats.get("IgniteDPS")) * number(stats.get("IgniteDuration"))
@@ -4257,7 +4427,31 @@ def ignite_energy_share(stats: dict) -> tuple[float, str]:
            else "")
     return share, (f"Power x {share:.0%}: an Ignite dealing {total:,.0f} against the boss's {threshold:,.0f} Ailment "
                    "Threshold, the game's 'modified by the percentage of the enemy's Ailment Threshold the Ignite will "
-                   f"deal'; {share_words()}{row}")
+                   f"deal'; {share_words()}{row}{pattoman_ignite_row(stats, share)}")
+
+
+IGNITE_PER_SECOND = 0.2  # (PoB Data.lua 274: IgniteHitDamagePercentPerMinute 1200 / 60 / 100; game constants)
+
+
+def pattoman_ignite_row(stats: dict, share: float) -> str:
+    """(MECHB107; the manager's ruling 5 Dec 11:28 5 / 11:32: the Ignite metas checked against Pattoman's formula, rows
+    where it differs) Pattoman / YCL1010's Cast on Elemental Ailment formula (forum 3973497, R91-1 8): Power x (the
+    pre-mitigation hit damage contributing to the Ignite / the threshold) x (1 + Ignite magnitude) x (1 + faster) x a
+    hidden constant by monster level. An Ignite's DPS is 20% a second of that hit x (1 + magnitude) x (1 + faster) (PoB's
+    IgnitePercentBase), so the hit x those terms = PoB's IgniteDPS before mitigation (/ IgniteEffMult) / 0.2. Ours reads
+    the whole Ignite (IgniteDPS x IgniteDuration, after mitigation) over PoB's threshold: base 4 s gives 0.8 x the hit,
+    so the two part by 1.25 x k (more with resistances, less with longer Ignites). A row, the headline unchanged."""
+    dps, threshold = number(stats.get("IgniteDPS")), number(stats.get("EnemyAilmentThreshold"))
+    if dps <= 0 or share <= 0 or threshold <= 0:
+        return ""
+    eff = min(max(number(stats.get("IgniteEffMult")) or 1.0, 1e-6), 10.0)
+    level, _ = energy_level(stats)
+    base = table_at("monsterAilmentThresholdTable", level) or threshold
+    k = energy_k_reading(level)
+    theirs = dps / eff / IGNITE_PER_SECOND / base
+    return (f"; rows, Pattoman / YCL1010's formula (the pre-mitigation hit x its Ignite magnitude and faster terms over "
+            f"the base {base:,.0f} threshold, MEDIUM-LOW): with its hidden constant (k {k:.2f} as Cast on Critical's) "
+            f"Energy x{theirs * k / share:.2f}, without it x{theirs / share:.2f}")
 
 
 MAIN_CRIT_HANDS = os.environ.get("POE2_MAIN_CRIT_HANDS", "1") != "0"  # (RAMP12: energy_gain's crit hit from the hands that hit)
@@ -4345,12 +4539,17 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         if skill is not None and not skill.melee:
             return 0.0, f"{main} is not a melee attack: no Energy"
         hits = hits_per_second(stats)
-        share, share_how = melee_hit_share(typed_averages(stats), number(stats.get("CritChance")) / 100,
-                                           number(stats.get("EnemyAilmentThreshold")))  # (MECHB102)
+        # (MECHB107: the hidden k, the hit's pre-mitigation damage, the base threshold: META_ENERGY_K's note)
+        k, k_how = energy_k(kind, stats)
+        threshold, threshold_how = energy_threshold(kind, stats)
+        typed, premit = premit_averages(stats)
+        share, share_how = melee_hit_share(typed, number(stats.get("CritChance")) / 100, threshold)  # (MECHB102)
         if share_how:
-            return hits * per * power * share, (f"{main} hits {hits:.2f} times per second for {per * power * share:.2f} "
-                                                f"Energy each ({per:g} per Power x {share_how}; row, every hit at its "
-                                                f"full Power, the old reading: {hits * per * power:.2f} Energy a second)")
+            post = melee_hit_share(typed_averages(stats), number(stats.get("CritChance")) / 100, threshold)[0]
+            return hits * per * power * share * k, (
+                f"{main} hits {hits:.2f} times per second for {per * power * share * k:.2f} Energy each ({per:g} per "
+                f"Power x {share_how}{energy_damage_words(premit, share, post)}{'; ' + threshold_how if threshold_how else ''}"
+                f"; {k_how}; row, every hit at its full Power, the old reading: {hits * per * power:.2f} Energy a second)")
         return hits * per * power, f"{main} hits {hits:.2f} times per second for {per * power:g} Energy each ({per:g} per Power)"
     if kind == "cast":
         if skill is not None and not skill.spell:
@@ -4371,12 +4570,20 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         # Resonating Shield crit for "a 0 critical hit" here. typed_averages reads the hands that hit, as feed_hit does
         # for a side feeder; MAIN_CRIT_HANDS=0 (POE2_MAIN_CRIT_HANDS=0) = the old top level, then MainHand. reading)
         # (typed_averages picks a hand by its HIT average; a row giving a hand's crit average alone keeps the old read)
+        # (TRAIN 169 merge, MECHB110's part 2 / the manager 13:03: MECHB107's pre-mitigation premit_averages is the
+        # HEADLINE; RAMP12's hands read under MAIN_CRIT_HANDS is the post-mitigation hit: the after-mitigation row and the
+        # fallback when the pre-mitigation damage isn't read)
         old = (sum(number(stats.get(f"{t}CritAverage")) for t in DAMAGE_TYPES)
                or sum(number(stats.get(f"MainHand.{t}CritAverage")) for t in DAMAGE_TYPES))
-        crit_hit = (sum(c for _, c in typed_averages(stats).values()) or old) if MAIN_CRIT_HANDS else old
-        threshold = number(stats.get("EnemyAilmentThreshold"))
+        post_hit = (sum(c for _, c in typed_averages(stats).values()) or old) if MAIN_CRIT_HANDS else old
+        # (MECHB107: the hidden k, the crit's pre-mitigation damage, the base threshold: META_ENERGY_K's note)
+        k, k_how = energy_k(kind, stats)
+        threshold, threshold_how = energy_threshold(kind, stats)
+        typed, premit = premit_averages(stats)
+        crit_hit = (sum(typed[t][1] for t in DAMAGE_TYPES) or post_hit) if premit else post_hit
         share = threshold_share(crit_hit, threshold)  # (MECHB103, R90-1: uncapped; was min(1, ...))
-        per = power * share
+        per = power * share * k
+        power = power * k  # (MECHB107: the rows below read Power x k)
         # (MECHB71; POBR1's pobr study, the manager 27 Nov 03:10: pobr has no cap) the game's text, skill_stat_descriptions
         # cast_on_crit_gain_X_centienergy_per_monster_power_on_crit: "Gains {0} Energy per Power of enemies you Critically
         # Hit with Skills, modified by the percentage of the enemy's Ailment Threshold the Critical Hit will deal": no cap
@@ -4390,9 +4597,11 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         else:
             row = (f"; row, uncapped (the text states no cap; pobr's reading, UNVERIFIED): {crits * power * uncapped:.2f} "
                    f"Energy a second (x{uncapped:.2f})" if uncapped > 1.0 + 1e-9 else "")
-        return crits * per, (f"{main} crits {crits:.2f} times per second (one hit per use) for {per:.2f} Energy each (Power {power:g}"
+        return crits * per, (f"{main} crits {crits:.2f} times per second (one hit per use) for {per:.2f} Energy each (Power {power / k if k > 0 else 0:g}"
                              f" × {share:.0%}: a {crit_hit:,.0f} critical hit against the boss's {threshold:,.0f} "
-                             f"Ailment Threshold, {share_words()})" + row)
+                             f"Ailment Threshold, {share_words()}"
+                             f"{energy_damage_words(premit, share, threshold_share(post_hit, threshold))}"
+                             f"{'; ' + threshold_how if threshold_how else ''}; {k_how})" + row)
     shock = (number(stats.get("ShockChanceOnHit")) * (1 - crit) + number(stats.get("ShockChanceOnCrit")) * crit) / 100
     ignite = (number(stats.get("IgniteChanceOnHit")) * (1 - crit) + number(stats.get("IgniteChanceOnCrit")) * crit) / 100
     hits = hits_per_second(stats)
@@ -4929,12 +5138,12 @@ def feed_hit(kind: str, row: dict, f: dict, power: float, threshold: float) -> t
     if kind == "melee hit":  # (MECHB102: "enemies you Hit with Melee Attacks", each hit over the Ailment Threshold)
         if not f.get("melee"):
             return 0.0, hit * crit
-        share, _ = melee_hit_share(typed_averages(row), crit, threshold)
+        share, _ = melee_hit_share(premit_averages(row)[0], crit, threshold)  # (MECHB107: pre-mitigation, META_ENERGY_PREMIT)
         return hit * KIND_PER["melee hit"] * power * share * scale, hit * crit
     if kind == "crit":
         # (MECHB83, MECH123's note: a weapon attack's row leaves the top-level <Type>CritAverage empty, so its crits
         # fed no Energy; typed_averages reads its hands, a hand's hit average where its crit isn't given)
-        typed = typed_averages(row)
+        typed = premit_averages(row)[0]  # (MECHB107: pre-mitigation where read, META_ENERGY_PREMIT)
         crit_hit = sum(typed[t][1] for t in DAMAGE_TYPES)
         share = threshold_share(crit_hit, threshold)  # (MECHB103, R90-1)
         return hit * crit * power * share * scale, hit * crit
@@ -4957,7 +5166,7 @@ def feed_use(kind: str, f: dict, power: float, threshold: float) -> tuple[float,
 def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, float, str]:
     """(Energy a second, crits a second, how) the build's self-used skills give a `kind` meta gem (see the note above).
     `feeders`: [{name, uses (0: at will), speed, why, row, final}]."""
-    power, threshold = power_of(stats), number(stats.get("EnemyAilmentThreshold"))
+    power, threshold = energy_power(kind, stats)  # (MECHB107: Power x k and the base threshold for K_KINDS)
 
     def each(f: dict) -> tuple[float, float]:  # (Energy a use, crits a use: its own hit, plus FEED_BESIDE's)
         return feed_use(kind, f, power, threshold)
@@ -5020,8 +5229,11 @@ def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, flo
         if abs(old - gain) > 1e-9:
             parts.append(f"row, the old reading (every timed feeder at its asked rate, only the Warcries' time taken "
                          f"off): {old:.2f} Energy a second, here {gain:.2f}")
+    k, k_how = energy_k(kind, stats)  # (MECHB107)
     how = ("fed by the skills you use (a Triggered Skill's own effects give no Energy, KeywordPopups Energy): "
-           + "; ".join(parts) + f"; the boss's Power {power:g} (MEDIUM)") if parts else ""
+           + "; ".join(parts) + f"; the boss's Power {power / k if k > 0 else power:g} (MEDIUM)"
+           + (f"; {k_how}; {energy_threshold(kind, stats)[1] or 'PoB threshold'}; the hits' damage before the boss's "
+              f"mitigation where read" if k_how else "")) if parts else ""
     return gain, crits, how
 
 
@@ -5145,7 +5357,7 @@ def melee_kill_feed(stats: dict, feeders, at_will: bool) -> tuple[float, str]:
 def side_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, float, str]:
     """(MECHB101, SIDE_META_FEED's note) (Energy a second, crits a second, how) the skills you use other than the main
     give a side `kind` meta gem, each at its `uses` (the rate the build already uses it: no hold here)."""
-    power, threshold = power_of(stats), number(stats.get("EnemyAilmentThreshold"))
+    power, threshold = energy_power(kind, stats)  # (MECHB107: Power x k and the base threshold for K_KINDS)
     gain = crits = 0.0
     parts, idle = [], []
     for f in feeders:
@@ -5301,7 +5513,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                                      "(its base_skill_cannot_generate_energy, game files): no Energy from its use")
         side_kind = META_GEMS[meta.name]["gain"]
         # (MECHB103, R90-1) each source's (Energy a second, Energy-giving hits a second), for the per-hit limit
-        hit_power, hit_threshold = power_of(stats), number(stats.get("EnemyAilmentThreshold"))
+        hit_power, hit_threshold = energy_power(side_kind, stats)  # (MECHB107: Power x k, the base threshold)
         if feeding is not None:
             hit_sources = [(number(f.get("used")) * feed_use(side_kind, f, hit_power, hit_threshold)[0],
                             number(f.get("used")) * feed_events(side_kind, f)) for f in feeders[meta.group]]

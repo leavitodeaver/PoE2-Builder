@@ -8,6 +8,15 @@ from builder.search import models
 from builder.search.assumptions import Assumptions
 from builder.search.models import Inputs, Skill
 
+
+@pytest.fixture(autouse=True)
+def _old_energy_reading(monkeypatch):
+    """(MECHB107) these tests check other readings on stand-in stats: the meta-gem Energy factor k, the base threshold
+    and the pre-mitigation damage held at the old reading (tests/test_mechb107_energy_k.py tests them)."""
+    monkeypatch.setattr(models, "META_ENERGY_K", "1")
+    monkeypatch.setattr(models, "META_ENERGY_BASE_THRESHOLD", False)
+    monkeypatch.setattr(models, "META_ENERGY_PREMIT", False)
+
 STATS = {"EnemyAilmentThreshold": 1000.0, "_boss_power": (20.0, ""), "Speed": 2.0, "HitChance": 100.0,
          "CritChance": 0.0}
 

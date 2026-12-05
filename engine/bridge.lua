@@ -6894,6 +6894,12 @@ function bridge.useRates(args)
 					"PhysicalHitAverage", "PhysicalCritAverage", "FireHitAverage", "FireCritAverage", "ColdHitAverage",
 					"ColdCritAverage", "LightningHitAverage", "LightningCritAverage", "ChaosHitAverage",
 					"ChaosCritAverage",
+					-- (MECHB107: each group's hit and crit BEFORE the boss's mitigation, PoB's <Type>StoredHitAvg /
+					-- StoredCritAvg (CalcOffence 4271-4282: after the crit multiplier, before resistances / armour / damage
+					-- taken), the damage meta-gem Energy reads: models.premit_averages)
+					"FireStoredHitAvg", "ColdStoredHitAvg", "LightningStoredHitAvg", "ChaosStoredHitAvg",
+					"PhysicalStoredCritAvg", "FireStoredCritAvg", "ColdStoredCritAvg", "LightningStoredCritAvg",
+					"ChaosStoredCritAvg",
 					-- (MECH102: each group's own Shock magnitude multiplier and duration, PoB's ShockEffectMod / ShockDuration
 					-- (CalcOffence 5729-5731: Enemy/SelfShockMagnitude, the group's own supports included), for its Shocks
 					-- on the boss beside the main skill's: conditions.shock_others, the strongest live Shock applying)
@@ -6929,6 +6935,13 @@ function bridge.useRates(args)
 						local v = output[hand][t .. "HitAverage"]
 						if type(v) == "number" and v > 0 then
 							entry[hand .. "." .. t .. "HitAverage"] = jsonNumber(v)
+						end
+						-- (MECHB107: the hand's hit and crit before the boss's mitigation, models.premit_averages)
+						for _, k in ipairs({ "StoredHitAvg", "StoredCritAvg" }) do
+							local w = output[hand][t .. k]
+							if type(w) == "number" and w > 0 then
+								entry[hand .. "." .. t .. k] = jsonNumber(w)
+							end
 						end
 					end
 				end
