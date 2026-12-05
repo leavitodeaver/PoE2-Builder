@@ -101,6 +101,33 @@ def test_only_an_accepting_server_with_room_takes_a_probe(tmp_path):
     assert ps.servers(spool)[0]["state"] == "stuck"
 
 
+def test_the_client_says_why_it_books_the_queue(tmp_path, monkeypatch, capsys):
+    """(PERF27; MECH133 read 'no probe server is taking probes now' as 'down' while the server was up and full) the
+    client names the reason: none running, held, busy with its count, stopping."""
+    spool = tmp_path / "s"
+    (spool / "servers").mkdir(parents=True)
+
+    def beat(**fields):
+        ps._write_json(spool / "servers" / "X.json", {"job": "X", "pid": os.getpid(), "beat": time.time(), "started": 0,
+                                                      "state": "accepting", "stop_at": None, "waiting": 0, **fields})
+    assert client._server_choice(tmp_path / "none", 5) == (None, "no probe server is running")
+    beat(state="held: a measuring window is open")
+    assert client._server_choice(spool, 5) == (None, "the probe server is held: a measuring window is open")
+    beat(state="draining")
+    assert client._server_choice(spool, 5)[1] == "the probe server is stopping (draining)"
+    beat(waiting=client.BUSY_WAITING + 1)
+    assert client._server_choice(spool, 5)[1].startswith(f"the probe server is busy ({client.BUSY_WAITING + 1} waiting")
+    beat(stop_at=time.time() + 5 * 60)
+    assert "stops in" in client._server_choice(spool, 12)[1]
+    beat(state="held: a measuring window is open")
+    monkeypatch.setenv("POE2_PROBE_NO_BOOKING", "1")
+    result = client.probe([sys.executable, "-c", "print(1)"], job="POE2T0", spool=spool)
+    assert result.via.startswith("booking refused")
+    said = capsys.readouterr().err
+    assert "not sent to the probe server: the probe server is held: a measuring window is open: booking it normally" in said
+    assert "no probe server is taking probes now" not in said
+
+
 def test_a_probe_past_its_minutes_is_stopped(server, queue_dir, tmp_path):
     """(PERF26, 3 Dec) the server stops a probe past its declared minutes x SERVER_SLOWDOWN, and the client books it
     normally: before PERF26 the stop said "the probe's own minutes ran out", no client fell back on it, and the work was

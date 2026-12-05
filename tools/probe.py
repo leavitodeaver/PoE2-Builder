@@ -14,8 +14,8 @@ From Python:
 
 Falls back to a normal booking (`tools/pc_queue.py run <job> test <minutes> ...`) when: no server is up; the server is
 HELD (a measuring window, MEASURING.lock, HOLD_poe2, the user in VR: the queue would hold it too) or stopping; it is
-busy (BUSY_WAITING probes already waiting); `gate=True` / --gate (a probe that needs 8 GB or 6 engines); the server
-stopped the probe (it ended, or the probe passed 2 GB or its own running minutes); or the probe ran short of the server's
+busy (BUSY_WAITING probes already waiting) (the client says which of these it was: PERF27); `gate=True` / --gate (a
+probe that needs 8 GB or 6 engines); the server stopped the probe (it ended, or the probe passed 2 GB or its own running minutes); or the probe ran short of the server's
 engines or memory (PoolFull / MemoryError, the server's 4 GB and 6 slots being shared by 2 probes). A probe already
 running when a hold starts is paused with the server and goes on after it, as a booked run would: the client waits
 however long the hold lasts and never books it meanwhile (PERF23; a paused probe's minutes don't run).
@@ -73,17 +73,43 @@ def _forwarded() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper().startswith(ps.FORWARDED)}
 
 
-BUSY_WAITING = 6  # probes already waiting for the server: at this many, a normal booking is likely sooner
+# (PERF27, 4 Dec 2026) the client says WHY it books the queue: until PERF27 it said "no probe server is taking probes
+# now" for a busy, a held and an absent server alike (MECH133, 4 Dec 05:42 / 06:30, read it as "down" while the server
+# was up and full; its four probes then waited ~3.5 h in a ~35-deep queue).
+BUSY_WAITING = 6  # probes already waiting for the server: at this many, a normal booking is taken to be sooner
+
+
+def _server_choice(spool: Path, minutes: float) -> tuple[str | None, str]:
+    """(the server's job, "") when a server takes probes now (not held, not stopping, not busy) with time left for the
+    probe; else (None, why, in words: busy with its count, held, stopping, stopping too soon, or none running)."""
+    beats = ps.servers(spool)
+    if not beats or all(b.get("state") == "gone" for b in beats):
+        return None, "no probe server is running"
+    why = []
+    for beat in beats:
+        state = str(beat.get("state", ""))
+        if state != "accepting":
+            why.append({"draining": "the probe server is stopping (draining)",
+                        "gone": "a probe server has ended",
+                        "stuck": "the probe server's heartbeat is stale",
+                        "unreadable": "the probe server's heartbeat can't be read"}.get(state, f"the probe server is {state}"))
+            continue
+        waiting = int(beat.get("waiting", 0))
+        if waiting >= BUSY_WAITING:
+            why.append(f"the probe server is busy ({waiting} waiting; at {BUSY_WAITING} a booking is taken to be sooner)")
+            continue
+        stop_at = beat.get("stop_at")
+        if stop_at is not None and float(stop_at) - ps._now() <= minutes * 60 + 60:
+            why.append(f"the probe server stops in {(float(stop_at) - ps._now()) / 60:.0f} min: too soon for this "
+                       f"probe's {minutes:g} min")
+            continue
+        return beat["job"], ""
+    return None, "; ".join(why) or "no probe server is accepting probes"
 
 
 def _server_can_take(spool: Path, minutes: float) -> str | None:
     """A server taking probes now (not held, not stopping, not busy), with time left for the probe, else None."""
-    for beat in ps.servers(spool):
-        stop_at = beat.get("stop_at")
-        room = stop_at is None or float(stop_at) - ps._now() > minutes * 60 + 60
-        if beat.get("state") == "accepting" and room and int(beat.get("waiting", 0)) < BUSY_WAITING:
-            return beat["job"]
-    return None
+    return _server_choice(spool, minutes)[0]
 
 
 # (PERF26) "stopped: past" covers the server's memory stop and its time stop for a probe or a test run ("stopped: past
@@ -142,9 +168,9 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
     if refused:
         _say(f"not for the probe server: {refused}: booking it normally")
         return _booking(argv, job, minutes, what, gate, cwd)
-    server = _server_can_take(spool, minutes)
+    server, why = _server_choice(spool, minutes)
     if server is None:
-        _say("no probe server is taking probes now: booking it normally")
+        _say(f"not sent to the probe server: {why}: booking it normally")
         return _booking(argv, job, minutes, what, gate, cwd)
     rid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
     asked = time.time()
