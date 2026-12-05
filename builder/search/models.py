@@ -47950,3 +47950,37 @@ def poison_kill_life(texts: list[str], life: float, kills: float, poisons: tuple
     return rate, (f"{pct:g}% of maximum Life ({life:,.0f}) per Poison x {poisons[0]:.2f} Poisons a kill ({poisons[1]}) "
                   f"x {kills:.3f} kills/s" if kills > 0 else f"{pct:g}% of maximum Life per Poison on a kill: no kills "
                   "against this boss (0)")
+
+
+# (COVU4, 5 Dec 2026; the coverage ranking's open rows "#% Surpassing chance per enemy Power to gain" 1.2, "Mountain's
+# Teachings on Immobilising an enemy if" 0.9, and "you have the Way of the Mountain Ascendancy Passive Skill" 1.2)
+# Sine Aequo's Stonefist line (HandWrapsUniqueImmobiliseIncreasedDamageTaken1, stat chance_%_to_gain_one_stone_skin_
+# stack_on_immobilising) is ONE stat whose description text holds two line breaks (stat_descriptions.lua 118520:
+# "{0}% Surpassing chance per enemy Power to gain\nMountain's Teachings on Immobilising an enemy if\nyou have the Way of
+# the Mountain Ascendancy Passive Skill"), so PoB holds it as THREE item lines (ModItemExclusive 5415, statOrder 5399 /
+# 5399.1 / 5399.2; builder/data/stonefist_uniques.json 356-358, the third with the tree markup "[AscendancyMonk1Notable6|
+# Way of the Mountain]") and bridge.sourceLines lists them one by one, in the item's order. models.MOUNTAIN_GAIN (COV66 /
+# MECHC73, TRAIN 168) matches only the joined line, so a Martial Artist wearing it never had its +(25-35)% per Power read
+# (an UNDERCOUNT of Way of the Mountain's Teachings; PoB parses none of it, joined or not: ModCache 3598 -> {}).
+# join_split_lines gives the texts with each such run of fragments ALSO as its joined line (the fragments stay, so no
+# other reader loses a line; no reader matches a fragment alone). Hook (routed; claims rule 5): in Assumptions, where
+# Way of the Mountain's texts are built (assumptions.py ~5651 on TRAIN 168), `texts = models.join_split_lines([e["text"]
+# for e in source_lines])`, so both the MOUNTAIN_GAIN gate there and models.mountain_chance see the joined line.
+SPLIT_LINES = (  # (each fragment's pattern, in order); the joined line is the fragments joined by single spaces
+    (r"\d+(?:\.\d+)?% Surpassing chance per enemy Power to gain", r"Mountain's Teachings on Immobilising an enemy if",
+     r"you have the Way of the Mountain Ascendancy Passive Skill"),
+)
+_SPLIT_LINES = tuple(tuple(re.compile(f"^{p}$", re.I) for p in run) for run in SPLIT_LINES)
+_TREE_MARKUP = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")
+
+
+def join_split_lines(texts: list[str]) -> list[str]:
+    """(COVU4, above) `texts` plus, for each run of consecutive lines matching one SPLIT_LINES entry in order, that run
+    joined into the one line the game's stat description prints (tree markup "[Id|Name]" read as Name)."""
+    clean = [_TREE_MARKUP.sub(r"\1", (t or "").strip()) for t in texts]
+    joined = []
+    for run in _SPLIT_LINES:
+        for i in range(len(clean) - len(run) + 1):
+            if all(p.match(clean[i + k]) for k, p in enumerate(run)):
+                joined.append(" ".join(clean[i:i + len(run)]))
+    return list(texts) + joined
