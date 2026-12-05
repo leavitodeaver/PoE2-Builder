@@ -1,0 +1,43 @@
+# RAMP14 (5 Dec 2026, the manager's coverage job: the gem-stat "behaviour" slice shared, RAMP's home ground first:
+# stacks, charges, buffs over time, durations, cooldowns, use rates, limits). Each entry says what reads the stat, or
+# why nothing has to.
+
+- id: model-ramp14-pustule-growth
+  title: "Pustules' Overgrown growth, sooner burst and stored-Poison radius, read by models.pustule_growth_model"
+  kind: model
+  model: pustules
+  stats: ["pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet",
+          "toxic_pustule_duration_expires_1%_faster_per_x_stored_poison_damage_multiplied_by_sixty",
+          "toxic_pustule_burst_base_radius_+1_per_x_stored_poison", "toxic_pustule_max_additional_burst_base_radius_+"]
+  skill: [Poison Spores, Toxic Domain, Toxic Growth]
+  confidence: LOW-MEDIUM
+  notes: >-
+    The game (26650308; PoB act_dex.lua ToxicGrowthPlayer sets 1-2 / ToxicDomainPlayer set 2, sup_dex.lua
+    TriggeredPoisonSporesPustule sets 1-2, the same values): by gem level (1 / 20) the grow stat 25 / 11650 a minute
+    ("[Plant|Overgrown] Pustules grow as though dealt {0} [Poison] damage per second", gem_stat_descriptions.csd,
+    per_minute_to_per_second: 194 /s at 20), the expiry stat 1 / 466 (no text in any statdescriptions .csd; poe2db shows
+    the id only), the radius stat 17 / 9691 ("Stored [Poison] adds up to {1} metres to base explosion radius",
+    skill_stat_descriptions.csd, divide_by_ten) with its maximum 15 (1.5 m). PoB reads none (checked: grep of
+    "toxic_pustule" / "pustules_grow" over SkillStatMap.lua, Modules/*.lua and ModCache: none; only the skill data).
+    All three skills carry SkillType.Plant (PoB's skillTypes), so the build's Overgrow sources (models.overgrown_share:
+    Thunderstorm over the boss, Boundless Growth, Idol of Yeena; GEM15 / GEM16's search) make that share of their
+    Pustules Overgrown. engine/bridge.lua (RAMP14) gives the four on useRates (pustuleGrowPerMinute, pustuleExpirePer,
+    pustuleRadiusPer, pustuleRadiusMax) beside MECHB15's storedPoisonPerPercent. models.pustule_growth_model, beside
+    pustule_cap (which counts the stored "more" over the full fuse): stored a second = the build's Poison DPS on the boss
+    (Poison Spores / Toxic Domain: pustule_cap's own R26-79 reading) or none (Toxic Growth's ground Pustules, R26-79),
+    + the growth while Overgrown; the fuse runs 1% faster per X x 60 stored (the cautious reading of "multiplied by
+    sixty", UNVERIFIED; row: 1% per X / 60 stored, 60x stronger), so it bursts at t (t + R t^2 / (200 E) = F), holding
+    R t; where PoB's rate is above the one-a-fuse cap the sooner burst is more bursts. The radius: an attached Pustule
+    sits on the boss, so no effect on a lone boss (one per enemy: model-gem1 / MECHB10's checked text); Toxic Growth's
+    ground Pustules reach the boss more often (pustules_on_boss with the wider burst), in whole 0.1 m steps (cautious,
+    UNVERIFIED; row unfloored). Sizes (pure tests): Toxic Growth at a 50% Overgrown share x1.015 (all Overgrown x1.031;
+    the other expiry unit x1.49); Poison Spores at 20,000 Poison DPS x1.037 from the sooner burst. Moves: every build
+    whose Pustule skill PoB calculates at its explosion set (pustule_groups); a Toxic Growth PoB calculates at its
+    Pustules set (MECHB71's added Explosion) isn't scaled (a hook in pustule_explosion_added is needed; said).
+  sources: ["engine/bridge.lua (useRates: pustuleGrowPerMinute / pustuleExpirePer / pustuleRadiusPer / pustuleRadiusMax)",
+            "builder/search/models.py (pustule_growth_model, pustule_fuse_with_store)",
+            "builder/search/assumptions.py (Assumptions.pustule_growth)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (ToxicGrowthPlayer)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd"]
+  test_in_game: "Fire Toxic Growth inside a Thunderstorm and time a Pustule's burst against one outside it."
+  status: proposed

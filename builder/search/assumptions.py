@@ -7939,6 +7939,8 @@ class Assumptions:
             hit_cut(build, bell_mods, name)
         spore_mods, spore_notes = self.pustule_cap(found)  # (MECH-B: Poison Spores' one Pustule a fuse, MECHB10)
         hand_mods, hand_notes = hand_mods + spore_mods, hand_notes + spore_notes
+        grow_mods, grow_notes = self.pustule_growth(found, [e["text"] for e in source_lines])  # (RAMP14)
+        hand_mods, hand_notes = hand_mods + grow_mods, hand_notes + grow_notes
         tornado_mods, tornado_notes = self.tornado_copies(found, main, stats)  # (MECH-B, MECHB17: Tornado Shot's copies)
         hand_mods, hand_notes = hand_mods + tornado_mods, hand_notes + tornado_notes
         if main is not None and main.name == models.FREEZING_SALVO:  # (MECH-B, MECHB18: its Seals and extra projectiles)
@@ -9702,6 +9704,35 @@ class Assumptions:
             added, why = models.pustule_explosion_added(rates, explosion, bosses.hit_radius(boss)[0], boss, poison)
             if added > 0:
                 mods, notes = mods + [models.added_input("ToxicGrowthExplosion", added)], notes + why
+        return mods, notes
+
+    def pustule_growth(self, found: list["models.Skill"], texts: list[str]) -> tuple[list[dict], list[dict]]:
+        """(RAMP14, coverage) The Pustules' Overgrown growth, sooner burst and wider burst (models.pustule_growth_model)
+        on each Pustule skill PoB calculates at its explosion set: useRates with that active skill, PoB's Poison DPS on
+        the boss, the build's Overgrown share (models.overgrown_share: its Thunderstorms' rates as the search pressed
+        them, its Overgrow lines)."""
+        mods, notes, by_index, poison, share = [], [], None, None, None
+        for name in models.PUSTULE_SKILLS:
+            indices = models.pustule_groups(found, name)
+            if not indices:
+                continue
+            by_index = by_index or {g["index"]: g for g in self.build.groups()}
+            actives = [next((i for i, s in enumerate(by_index[n]["skills"], start=1) if s["name"] == name), 0)
+                       if n in by_index else 0 for n in indices]
+            rates = self.build.call("useRates", indices=indices, actives=actives)["rates"]
+            if poison is None:
+                poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
+            if share is None:
+                storms = sorted({s.group for s in found if s.name in models.OVERGROW_SKILLS and s.group is not None})
+                press = getattr(getattr(self.build, "objective", None), "press_scales", None) or {}
+                groups = {r["index"]: {**r, "_press": press.get(r["name"])}
+                          for r in self.build.call("useRates", indices=storms)["rates"]} if storms else {}
+                share, parts, _ = models.overgrown_share(found, groups, texts)
+                how = "; ".join(parts)
+            from builder.search import bosses
+            boss = {"_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None)}
+            more, why = models.pustule_growth_model(rates, name, poison, share, bosses.hit_radius(boss)[0], how)
+            mods, notes = mods + more, notes + why
         return mods, notes
 
     def tornado_copies(self, found: list["models.Skill"], main: "models.Skill | None",

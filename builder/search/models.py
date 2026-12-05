@@ -32267,6 +32267,113 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
         "confidence": "MEDIUM (game files and poe2db agree on one Pustule and the 15 s fuse)"}] + stored
 
 
+# Pustules growing, bursting sooner and wider (RAMP14, coverage; an UNDERCOUNT before: PoB reads none of these stats, and
+# pustule_cap counts the stored-Poison "more" alone, over the full fuse). The game (26650308; PoB's act_dex.lua
+# ToxicGrowthPlayer / ToxicDomainPlayer and sup_dex.lua TriggeredPoisonSporesPustule carry the same four, by gem level):
+# - pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet: "[Plant|Overgrown] Pustules grow as though dealt
+#   {0} [Poison] damage per second" (gem_stat_descriptions.csd, per_minute_to_per_second: 11650 / min = 194 /s at gem
+#   level 20, 25 at 1). All three skills are Plant skills (their PoB skillTypes), so the build's Overgrow sources
+#   (overgrown_share: Thunderstorm, Boundless Growth, Idol of Yeena) make their Pustules Overgrown for that share.
+# - toxic_pustule_duration_expires_1%_faster_per_x_stored_poison_damage_multiplied_by_sixty (466 at 20): no game text
+#   (checked: every statdescriptions .csd; poe2db shows only the id). Read as "1% faster per X x 60 stored" (27,960 at
+#   20: the CAUTIOUS reading, headline, UNVERIFIED); row: "the stored damage x 60 per X" (1% per X / 60 stored, 60x
+#   stronger). Stored grows as R t, so the fuse runs at 1 + R t / (100 E) and bursts at t with t + R t^2 / (200 E) = F.
+#   Where PoB's rate is above the one-a-fuse cap (pustule_cap), a sooner burst is more bursts; each holds R t, not R F.
+# - toxic_pustule_burst_base_radius_+1_per_x_stored_poison (9691 at 20) up to toxic_pustule_max_additional_burst_base_
+#   radius_+ 15: "Stored Poison adds up to 1.5 metres to base explosion radius" (skill_stat_descriptions.csd,
+#   divide_by_ten). Poison Spores' and Toxic Domain's Pustule sits on the boss ("Each enemy can have up to 1 Pustule
+#   attached"): its radius moves nothing on a lone boss (adds out of scope). Toxic Growth's ground Pustules: more of them
+#   reach the boss (pustules_on_boss with the wider burst); headline in whole 0.1 m steps (the "+1 per X": cautious,
+#   UNVERIFIED), row unfloored.
+# What reaches each Pustule: Poison Spores / Toxic Domain the build's Poison DPS on the boss (pustule_cap's own reading,
+# R26-79, LOW-MEDIUM) plus the Overgrown growth; Toxic Growth's ground Pustules the growth alone (R26-79). Counted on
+# the groups PoB calculates at the explosion set (pustule_groups); a Toxic Growth calculated at its Pustules set (its
+# Explosion added by pustule_explosion_added) isn't scaled here (said in a row; needs a hook there). Not counted: the
+# boss's movement over the shorter fuse (still_there is read over the full fuse: a small undercount).
+PUSTULE_EXPIRE_SCALE = 60.0  # ("multiplied by sixty": the cautious reading, X x 60 per 1%)
+
+
+def pustule_fuse_with_store(rate: float, fuse: float, expire_per: float) -> float:
+    """The time a Pustule bursts at when it stores `rate` damage a second and its fuse runs 1% faster per `expire_per`
+    stored (see above): t + rate t^2 / (200 expire_per) = fuse."""
+    if rate <= 0 or expire_per <= 0 or fuse <= 0:
+        return fuse
+    a = rate / (100 * expire_per)
+    return (-1 + math.sqrt(1 + 2 * a * fuse)) / a
+
+
+def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgrown: float, radius: float,
+                         overgrown_how: str = "") -> tuple[list[dict], list[dict]]:
+    """Pustules' Overgrown growth, sooner burst and wider burst (see above), as a DPS MORE on `name` beside pustule_cap:
+    (mods, notes). `rates`: bridge useRates for the groups PoB calculates at the explosion set; `overgrown`: the share of
+    its Pustules Overgrown (overgrown_share)."""
+    rows = [r for r in rates if number(r.get("storedPoisonPerPercent")) > 0]
+    speed = sum(number(r.get("speed")) * (number(r.get("repeats")) or 1.0) for r in rates)
+    if not rows or speed <= 0:
+        return [], []
+    row = rows[0]
+    per = number(row.get("storedPoisonPerPercent"))
+    top = number(row.get("storedPoisonMaxMore")) or 300.0
+    grow = number(row.get("pustuleGrowPerMinute")) / 60
+    expire = number(row.get("pustuleExpirePer"))
+    rad_per, rad_max = number(row.get("pustuleRadiusPer")), number(row.get("pustuleRadiusMax"))
+    fuses = [number(r.get("detonationTime")) for r in rates if number(r.get("detonationTime")) > 0]
+    fuse = min(fuses) if fuses else PUSTULE_FUSE
+    ground = name in PUSTULE_LIMIT
+    poison = 0.0 if ground else max(poison_dps, 0.0)
+    limits = [number(r.get("pustuleLimit")) for r in rates if number(r.get("pustuleLimit")) > 0]
+    limit = (max(limits) if limits else float(PUSTULE_LIMIT[name])) if ground else 1.0
+    overgrown = min(max(overgrown, 0.0), 1.0)
+
+    def more(stored: float) -> float:
+        return min(top, stored / per)
+
+    def reach(stored: float, floored: bool) -> float:
+        if not ground:
+            return 1.0
+        steps = stored / rad_per if rad_per > 0 else 0.0
+        add = min(rad_max, math.floor(steps) if floored else steps) / 10
+        return pustules_on_boss(limit, radius, TOXIC_BURST + add)
+
+    base = min(1.0, reach(0.0, True) / fuse / speed) * (1 + more(poison * fuse) / 100)  # (what pustule_cap counted)
+
+    def factor(rate: float, scale: float, floored: bool) -> float:
+        t = pustule_fuse_with_store(rate, fuse, expire * scale) if scale > 0 else fuse
+        stored = rate * t
+        return min(1.0, reach(stored, floored) / t / speed) * (1 + more(stored) / 100) / base
+
+    def expected(scale: float = PUSTULE_EXPIRE_SCALE, floored: bool = True, share: float = overgrown) -> float:
+        return share * factor(poison + grow, scale, floored) + (1 - share) * factor(poison, scale, floored)
+
+    head = expected()
+    if abs(head - 1) < 1e-4 and grow <= 0:
+        return [], []
+    t_head = pustule_fuse_with_store(poison + grow * overgrown, fuse, expire * PUSTULE_EXPIRE_SCALE)
+    rows_text = (f"rows: the stat's other unit (1% faster per X / 60 stored) x{expected(1 / PUSTULE_EXPIRE_SCALE):.3f}; "
+                 f"no sooner burst x{expected(0.0):.3f}; "
+                 + (f"radius unfloored x{expected(floored=False):.3f}; " if ground else "")
+                 + f"no Overgrown Pustules x{expected(share=0.0):.3f}; every Pustule Overgrown x{expected(share=1.0):.3f}")
+    note = {
+        "label": f"{name}: its Pustules growing, bursting sooner and wider*", "value": f"x{head:.3f}",
+        "basis": (f"PoB reads none of the Pustule's stored-Poison stats. Stored a second: "
+                  + (f"{poison:,.0f} (your Poison on the boss, pustule_cap's reading) " if not ground else
+                     "none of your Poison (ground Pustules, R26-79) ")
+                  + f"+ {grow:,.0f} while Overgrown ({overgrown:.0%} of them"
+                  + (f": {overgrown_how}" if overgrown_how else "") + f"); "
+                  f"the fuse runs 1% faster per {expire * PUSTULE_EXPIRE_SCALE:,.0f} stored (\"x sixty\" read as X x 60, "
+                  f"UNVERIFIED), so it bursts at ~{t_head:.1f} s, not {fuse:.1f} s, with up to {top:g}% more at 1% per "
+                  f"{per:,.0f} stored"
+                  + (f" and up to +{rad_max / 10:g} m burst at 0.1 m per {rad_per:,.0f} (whole steps)" if ground else
+                     " (its radius: the Pustule sits on the boss, no effect on a lone boss)")
+                  + f"; over what pustule_cap counts: x{head:.3f}. " + rows_text
+                  + (". A Toxic Growth PoB calculates at its Pustules set isn't scaled here" if ground else "")),
+        "play": (f"Overgrow its Pustules (Thunderstorm over the boss, Boundless Growth, Idol of Yeena): without it "
+                 f"x{expected(share=0.0):.3f}, with every Pustule Overgrown x{expected(share=1.0):.3f}"),
+        "confidence": "LOW-MEDIUM (game files give the stats by level; the expiry stat's units and whole radius steps "
+                      "are UNVERIFIED readings, each a row)"}
+    return [raw_mod("DPS", "MORE", 100 * (head - 1), name)], [note]
+
+
 # Runic Ward pays for Ward-cost skills (MECHB13; SEARCH7's Explosive Transmutation finding, an OVERCOUNT) ------------
 # KeywordPopups Ward: "Runic Ward constantly regenerates at a default rate of 5% per second" (PoB: the game constant
 # BaseWardRegenerationPercentPerMinute 300, as WardRegenPercent; WardRegenRecovery adds the build's regeneration and

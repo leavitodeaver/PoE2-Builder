@@ -1,0 +1,63 @@
+"""RAMP14 (coverage, the gem-stat "behaviour" slice shared): each stat the RAMP14 entries close is covered for its
+skills, and each model moves its number. Engine-free (the bridge half: test_engine_ramp14.py)."""
+import pytest
+
+from builder.ledger import coverage
+from builder.search import models
+
+PUSTULE_STATS = ["pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet",
+                 "toxic_pustule_duration_expires_1%_faster_per_x_stored_poison_damage_multiplied_by_sixty",
+                 "toxic_pustule_burst_base_radius_+1_per_x_stored_poison",
+                 "toxic_pustule_max_additional_burst_base_radius_+"]
+BATCH1 = [(s, k, "model") for s in PUSTULE_STATS for k in ("Toxic Growth", "Poison Spores", "Toxic Domain")]
+
+
+@pytest.mark.parametrize("stat, skill, status", BATCH1)
+def test_ramp14_batch1_covered(stat, skill, status):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and got[0] == status and "ramp14" in got[1], got
+
+
+L20 = {"speed": 1.2, "detonationTime": 15.0, "storedPoisonPerPercent": 969, "storedPoisonMaxMore": 300,
+       "pustuleGrowPerMinute": 11650, "pustuleExpirePer": 466, "pustuleRadiusPer": 9691, "pustuleRadiusMax": 15,
+       "pustuleLimit": 5}
+
+
+def head(name, poison, share, rates=(L20,)):
+    mods, notes = models.pustule_growth_model(list(rates), name, poison, share, 1.0)
+    return (1 + mods[0]["value"] / 100) if mods else 1.0, notes
+
+
+def test_the_fuse_runs_faster_as_poison_is_stored():
+    assert models.pustule_fuse_with_store(0.0, 15.0, 27960) == 15.0
+    t = models.pustule_fuse_with_store(20000.0, 15.0, 27960)
+    assert t == pytest.approx(14.3, abs=0.05)
+    assert t + 20000.0 * t * t / (200 * 27960) == pytest.approx(15.0)
+
+
+def test_overgrown_growth_moves_toxic_growth():
+    none, _ = head("Toxic Growth", 50000.0, 0.0)  # (ground Pustules: the boss's Poison doesn't reach them, R26-79)
+    half, notes = head("Toxic Growth", 0.0, 0.5)
+    full, _ = head("Toxic Growth", 0.0, 1.0)
+    assert none == pytest.approx(1.0)
+    assert half == pytest.approx(1.015, abs=0.002) and full == pytest.approx(1.031, abs=0.002)
+    assert "UNVERIFIED" in notes[0]["basis"] and "x1.49" in notes[0]["basis"]  # (the other expiry unit's row)
+
+
+def test_the_sooner_burst_moves_poison_spores_at_the_cap():
+    spores, notes = head("Poison Spores", 20000.0, 0.0)
+    assert spores == pytest.approx(1.037, abs=0.002)
+    slow, _ = head("Poison Spores", 20000.0, 0.0, ({**L20, "speed": 0.05},))  # (under the one-a-fuse cap: no more bursts)
+    assert slow < 1.0  # (each burst holds less stored, none added)
+    assert "no effect on a lone boss" in notes[0]["basis"]
+
+
+def test_the_wider_burst_reaches_the_boss_in_whole_steps():
+    rows = {**L20, "pustuleRadiusPer": 100}  # (a cheap step: the growth alone reaches the 1.5 m maximum)
+    wide, _ = head("Toxic Growth", 0.0, 1.0, (rows,))
+    narrow, _ = head("Toxic Growth", 0.0, 1.0)
+    assert wide > narrow * 1.5
+
+
+def test_no_rates_no_model():
+    assert models.pustule_growth_model([], "Toxic Growth", 0.0, 1.0, 1.0) == ([], [])

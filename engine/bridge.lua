@@ -6846,6 +6846,15 @@ function bridge.useRates(args)
 					entry.storedPoisonPerPercent = jsonNumber(per)
 					entry.storedPoisonMaxMore = jsonNumber(stats["toxic_pustule_max_burst_damage_+%_final_from_stored_poison"] or 0)
 				end
+				-- (RAMP14, coverage: models.pustule_growth_model) the set's other stored-Poison stats, by gem level: Overgrown
+				-- growth "as though dealt X Poison damage per minute", "expires 1% faster per X stored ... multiplied by
+				-- sixty", "+1 (0.1 m) base explosion radius per X stored" and its maximum (15 = 1.5 m); PoB reads none
+				if per and per > 0 then
+					entry.pustuleGrowPerMinute = jsonNumber(stats["pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet"] or 0)
+					entry.pustuleExpirePer = jsonNumber(stats["toxic_pustule_duration_expires_1%_faster_per_x_stored_poison_damage_multiplied_by_sixty"] or 0)
+					entry.pustuleRadiusPer = jsonNumber(stats["toxic_pustule_burst_base_radius_+1_per_x_stored_poison"] or 0)
+					entry.pustuleRadiusMax = jsonNumber(stats["toxic_pustule_max_additional_burst_base_radius_+"] or 0)
+				end
 			end
 			-- (MECHB13: Runic Ward pays for Ward-cost skills, models.ward_plan) one use's Runic Ward cost, PoB's WardCost
 			if type(output.WardCost) == "number" and output.WardCost > 0 then
