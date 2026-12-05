@@ -1,0 +1,21 @@
+# MECHC96 (5 Dec 2026): MECH-C's gem-stat coverage templates (claims in scratch/manager/coverage_claims.md).
+
+- id: model-mechc96-sorcery-ward
+  title: "Sorcery Ward: the barrier's sustained absorption of the boss's elemental hits, refilled after its delay (recovery.aegis_taken)"
+  kind: model
+  model: recovery
+  stats: ["aegis_recharge_delay_ms"]
+  skill: [Sorcery Ward]
+  confidence: MEDIUM-LOW
+  notes: >-
+    recovery.aegis_absorbed_share / aegis_taken (MECHC96; the manager's ruling 1, 5 Dec): the barrier (PoB's
+    sharedElementalAegis: 30% of Armour + Evasion, max 32,000; sharedAegis covers every type with Ceremonial Ablution)
+    absorbs the boss preset's landed elemental hits and refills to full aegis_recharge_delay_ms after its last hit or its
+    depletion (poe2db: "instantly recharges to its full value a short time after it stops taking damage or is fully
+    depleted"); a renewal over Poisson hits, rows 'refills on schedule' (even hits) and 'never refills in the fight'. PoB
+    counts the barrier only in its max-hit pool (CalcDefence 3644), never against sustained hits: an OVERCOUNT of the
+    elemental damage taken. Reaches boss_taken through SEARCH's one-line hook (named in MECHC96's report: objective.py
+    is SEARCH's) and AEGIS_FIELDS in objective.RECOVERY_INPUTS; until then the function is unread there.
+  sources: ["builder/search/recovery.py (AEGIS_FIELDS, aegis_delay, aegis_absorbed_share, aegis_taken)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SorceryWardPlayer)", "https://poe2db.tw/us/Sorcery_Ward"]
+  status: proposed

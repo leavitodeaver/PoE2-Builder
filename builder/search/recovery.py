@@ -4343,3 +4343,94 @@ def life_lost_armour(texts: list[str], stats: dict, forbidden: set | frozenset =
                   + ", from the Life lost before this Armour (its own mitigation lowers the loss: a little high); the "
                   "average, not one big hit's spike. PoB applies none of the line"),
         "play": "Its Armour grows with the Life the boss's hits take from you"}]
+
+
+# Sorcery Ward's barrier against the boss's elemental hits (MECHC96; the manager's ruling 1, 5 Dec; the coverage ranking's
+# gem-stat row aegis_recharge_delay_ms, 12.0). The gem (game 26650308 stat descriptions sorcery_ward; poe2db Sorcery_Ward,
+# checked 5 Dec): "Elemental Damage from Hits is taken from the Barrier before your Life, Mana or Energy Shield"; "Barrier
+# can take Elemental Damage equal to 30% of your Armour and Evasion Rating, up to a maximum of 32,000" (PoB's
+# ElementalAegisValue, output sharedElementalAegis; with Ceremonial Ablution it covers every type instead: AegisValue,
+# output sharedAegis, poe2db 0.4.0 "Sorcery Ward also protects against Physical and Chaos Damage"); "Barrier recharges after
+# {aegis_recharge_delay_ms} seconds" (8 s at level 1 down to 6.1 at 20 and 4.6 at 40); poe2db's description:
+# "The barrier instantly recharges to its full value a short time after it stops taking damage or is fully depleted".
+# PoB counts the barrier only in its max-hit pool (CalcDefence 3644), never against the sustained hits recovery reads: an
+# OVERCOUNT of the elemental damage a Sorcery Ward build takes over a fight (its sustain share, Energy Shield recharge).
+# The sustained model (a renewal over refills, Poisson hits, the boss preset's elemental hits at boss_taken's landed pace):
+# a cycle starts full; each landed elemental hit (mean size x after mitigation) takes from the barrier; a gap of D seconds
+# with no hit refills it (a cycle that absorbed j < K hits); the K-th hit (K = ceil(B / x)) depletes it and it refills D
+# seconds later whatever lands meanwhile (the depleted barrier takes no damage, so nothing restarts its timer: the
+# description's "or is fully depleted"). Absorbed share = E[absorbed a cycle] / E[cycle length] / (rate x size).
+# Rows: 'refills on schedule' (evenly spaced hits, the same cycle without Poisson clumping) and 'never refills in the fight'
+# (one barrier over the fight). Caveats checked (by meaning: Stats ids holding aegis, game 26650308: aegis_recharge_delay_ms,
+# aegis_unique_shield_max_value_from_%_armour_evasion, the display stats; Mods: Ceremonial Ablution's
+# (TriggeredElementalAegisSkillUnique__1_ is unreachable, ledger unreachable_unique_mods.json); PoB ModParser: none adds to
+# the delay): the delay is read from the gem's level where the caller gives it, else level 20's 6.1 s (MEDIUM: higher
+# levels refill sooner, lower later); the barrier's quality and Armour / Evasion come in through PoB's value. A hit bigger
+# than the whole barrier loses only the barrier (the rest goes on to Life / ES), as the description says.
+AEGIS_FIELDS = ("sharedElementalAegis", "sharedAegis")
+AEGIS_ELEMENTS = ("Fire", "Cold", "Lightning")
+AEGIS_ALL = ("Physical", "Fire", "Cold", "Lightning", "Chaos")
+AEGIS_DELAY_LEVEL_20 = 6.1
+AEGIS_ENTRY = "model-mechc96-sorcery-ward"
+
+
+def aegis_delay(level: int | float | None = None) -> float:
+    """Sorcery Ward's "Barrier recharges after N seconds" at gem `level` (PoB's level table, poe2db's: 8000 ms at 1, 100 ms
+    less a level to 5100 at 30, then 50 ms a level to 4600 at 40); level 20's 6.1 s with no level."""
+    if not level:
+        return AEGIS_DELAY_LEVEL_20
+    level = min(max(int(level), 1), 40)
+    return 8.0 - 0.1 * (min(level, 30) - 1) - 0.05 * max(level - 30, 0)
+
+
+def aegis_absorbed_share(barrier: float, delay: float, rate: float, size: float, schedule: str = "random",
+                         fight: float = 60.0) -> float:
+    """The share of the covered hits' damage a barrier of `barrier` absorbs, refilled `delay` s after its last hit or its
+    depletion, against hits of mean `size` landing `rate` a second. `schedule`: 'random' (Poisson, the headline),
+    'even' (evenly spaced hits: 'refills on schedule'), 'never' (one barrier over a `fight` of s seconds)."""
+    if barrier <= 0 or rate <= 0 or size <= 0:
+        return 0.0
+    incoming = rate * size
+    if schedule == "never":
+        return min(barrier / (incoming * max(fight, 1e-9)), 1.0)
+    k = max(math.ceil(barrier / size - 1e-9), 1)  # the hit that depletes it
+    if schedule == "even":
+        gap = 1 / rate
+        if gap >= delay:  # it refills before every hit
+            return min(barrier, size) / size
+        # k hits drain it (k-1 gaps), then the refill lands `delay` after the depleting hit; the next hit at the next slot
+        cycle = (k - 1) * gap + math.ceil(delay / gap) * gap
+        return min(barrier / (cycle * incoming), 1.0)
+    q = 1 - math.exp(-rate * delay)  # a gap shorter than the delay: no refill between two hits
+    short_gap = (1 / rate - delay * math.exp(-rate * delay) / q) if q > 1e-12 else 0.0  # E[gap | gap < delay]
+    absorbed = time = 0.0
+    for j in range(1, k):  # refilled by a long gap after j hits (j < k): probability q^(j-1)(1-q)
+        p = q ** (j - 1) * (1 - q)
+        absorbed += p * j * size
+        time += p * (1 / rate + (j - 1) * short_gap + delay)
+    p = q ** (k - 1)  # depleted by the k-th hit
+    absorbed += p * barrier
+    time += p * (1 / rate + (k - 1) * short_gap + delay)
+    return min(absorbed / time / incoming, 1.0) if time > 0 else 0.0
+
+
+def aegis_taken(stats: dict, taken: dict[str, float], hits: float, level: int | float | None = None,
+                schedule: str = "random") -> dict[str, float]:
+    """objective.boss_taken's `taken` (per type, per second) after Sorcery Ward's barrier (see above): the covered types'
+    damage less the share the barrier absorbs; `hits` is boss_taken's landed hits a second. Unchanged without a barrier
+    (PoB's sharedElementalAegis / sharedAegis 0 or missing). The covered hits are the types' shares of `hits` (each type's
+    `taken` is its full hit size x its share x `hits`)."""
+    shared = _num(stats.get("sharedAegis"))
+    barrier, kinds = (shared, AEGIS_ALL) if shared > 0 else (_num(stats.get("sharedElementalAegis")), AEGIS_ELEMENTS)
+    covered = sum(max(taken.get(t, 0.0), 0.0) for t in kinds)
+    if barrier <= 0 or hits <= 0 or covered <= 0:
+        return taken
+    from builder.search import boss_hits
+
+    weights = boss_hits.type_shares(boss_hits.boss_name(stats))
+    share_of_hits = sum(weights.get(t, 0.0) for t in kinds)
+    if share_of_hits <= 0:
+        return taken
+    rate = hits * share_of_hits
+    keep = 1 - aegis_absorbed_share(barrier, aegis_delay(level), rate, covered / rate, schedule)
+    return {t: (v * keep if t in kinds else v) for t, v in taken.items()}
