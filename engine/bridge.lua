@@ -6851,18 +6851,31 @@ function bridge.useRates(args)
 				-- its instances can be up at once: its own "number_of_X_allowed" / "base_number_of_X_allowed" stat
 				-- (Lightning Rod's number_of_lightning_rods_allowed 10), plus "+N to Limit" lines (AdditionalCooldownUses, as
 				-- the Pustules above). Totems and minions have their own limits (totemLimit, summon.limit): left out here.
-				local most
+				-- (RAMP13, coverage: an UNDERCOUNT of "+N to Limit" lines before) Limit stats named otherwise, each the
+				-- skill's own instance cap: Thunderstorm's "[Limit] {0} Thunderstorm", Solar Orb's, Profane Ritual's
+				-- "[Limit] {0} active rituals"; Flame Wall's number_of_allowed_firewalls 3 is a cap with no text and no Limit
+				-- type, so no "+N to Limit" line reaches it (Overabundance: "Only applies to restrictions that use the word
+				-- Limit"): taken as is ("hidden")
+				local namedLimits = { lightning_storm_max_number_of_storms = true, solar_orb_base_maximum_number_of_orbs = true,
+					ritual_of_power_maximum_number_of_rituals = true, number_of_allowed_firewalls = "hidden" }
+				local most, hidden
 				for id, value in pairs(okStats and stats or {}) do
 					if type(value) == "number" and value > 0 and (id:match("^number_of_.+_allowed$")
-						or id:match("^base_number_of_.+_allowed$")) then
+						or id:match("^base_number_of_.+_allowed$") or namedLimits[id]) then
 						if not id:match("totem") and not id:match("minion") and not id:match("skeleton")
 							and not id:match("zombie") and not id:match("spectre") and not id:match("golem") then
-							most = math.max(most or 0, value)
+							if namedLimits[id] == "hidden" then
+								hidden = math.max(hidden or 0, value)
+							else
+								most = math.max(most or 0, value)
+							end
 						end
 					end
 				end
 				if most then
 					entry.instanceLimit = jsonNumber(most + skill.skillModList:Sum("BASE", skill.skillCfg, "AdditionalCooldownUses"))
+				elseif hidden then
+					entry.instanceLimit = jsonNumber(hidden)
 				end
 				-- (MECHB15, AUDIT25 A25-8: the Pustules' stored Poison, models.pustule_stored) the set's own 1% more per X
 				-- stored Poison damage (by gem level) and its maximum (300); PoB reads neither

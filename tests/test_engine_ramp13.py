@@ -1,0 +1,48 @@
+"""RAMP13 (real PoB; coverage, GEM66's behaviour slice shared): the bridge's useRates instanceLimit reads the Limit stats
+named otherwise than "number_of_X_allowed" (Thunderstorm, Solar Orb, Profane Ritual, Flame Wall), so the press model's
+cap (models.duration_press_rate) and the "+N to Limit" lines (Overabundance: AdditionalCooldownUses) reach them. Needs
+the game-data dump."""
+from __future__ import annotations
+
+import faulthandler
+
+import pytest
+
+
+@pytest.fixture(scope="module")
+def engine():
+    from builder.data import GameData
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+def _limit(engine, text: str, gem: str) -> float | None:
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+    engine.call("addSkillGroup", text=text)
+    groups = engine.call("groups")["groups"]
+    side = next(g for g in groups if any(n.get("name") == gem for n in g.get("gems") or []))
+    rate = engine.call("useRates", indices=[side["index"]], actives=[1])["rates"][0]
+    return rate.get("instanceLimit")
+
+
+@pytest.mark.parametrize("gem, limit", [("Thunderstorm", 1), ("Solar Orb", 1), ("Profane Ritual", 5),
+                                        ("Flame Wall", 3)])
+def test_named_limit_stats_set_the_instance_limit(engine, gem, limit):
+    assert _limit(engine, f"{gem} 20/0 1", gem) == pytest.approx(limit)
+
+
+def test_overabundance_raises_a_named_limit(engine):
+    """Before RAMP13 the bridge read no Limit for Thunderstorm, so Overabundance's +1 never reached the press model."""
+    assert _limit(engine, "Thunderstorm 20/0 1\nOverabundance I 20/0 1", "Thunderstorm") == pytest.approx(2)

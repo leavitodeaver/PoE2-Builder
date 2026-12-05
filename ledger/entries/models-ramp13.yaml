@@ -1,0 +1,56 @@
+# RAMP13 (5 Dec 2026, the manager's coverage job: GEM66's gem-stat "behaviour" slice shared, RAMP's home ground: stacks,
+# charges, buffs over time, durations, cooldowns, use rates, limits). Each entry says what reads the stat, or why nothing
+# has to.
+
+- id: model-ramp13-named-limits
+  title: "Limit stats named otherwise (Thunderstorm, Solar Orb, Profane Ritual, Flame Wall) set the bridge's instanceLimit, read by models.duration_press_rate"
+  kind: model
+  model: duration_press_rate
+  stats: ["lightning_storm_max_number_of_storms", "solar_orb_base_maximum_number_of_orbs",
+          "ritual_of_power_maximum_number_of_rituals", "number_of_allowed_firewalls"]
+  skill: [Thunderstorm, Solar Orb, Profane Ritual, Flame Wall]
+  confidence: MEDIUM
+  notes: >-
+    The game (GrantedEffectStatSets 26650308; PoB act_int.lua / act_dex.lua the same): ThunderstormPlayer
+    lightning_storm_max_number_of_storms 1 ("[Limit] {0} Thunderstorm", thunderstorm.csd; base_skill_effect_duration
+    12000), SolarOrbPlayer solar_orb_base_maximum_number_of_orbs 1 (its Pulse set; 10 s), ProfaneRitualPlayer
+    ritual_of_power_maximum_number_of_rituals 5 ("[Limit] {0} active rituals"; 2 s), FlameWallPlayer
+    number_of_allowed_firewalls 3 (both sets; no description text: a hidden cap, and Flame Wall has no Limit skill type).
+    Each sits on its own skill alone (checked: stat indexes 17643 / 18295 / 18609 / 11659 over every table's stat columns: those skills and their Rogue Exile twins only, no Mods / PassiveSkills / SoulCoreStats row). PoB reads none of the four (checked: grep over SkillStatMap.lua, Modules/*.lua, ModCache: only its stat-description
+    data). The bridge's useRates read only "number_of_X_allowed" / "base_number_of_X_allowed" for instanceLimit, so these
+    four skills had no Limit: a pressed side Thunderstorm with Overabundance (base_limit_+ 1; it needs SkillType.Limit,
+    which Thunderstorm, Solar Orb and Profane Ritual carry) or "Skills have +1 to Limit" stayed at one storm.
+    engine/bridge.lua (RAMP13) now reads them by name: the Limit-worded three plus "+N to Limit" (AdditionalCooldownUses,
+    as the others), Flame Wall's as is (Overabundance's own text: "Only applies to restrictions that use the word
+    Limit"; Flame Wall's cap has no text, so no Limit line is taken to reach it: UNVERIFIED in game, the cautious side).
+    models.press_use_rate / duration_press_rate read it: a duration skill with no cooldown pressed faster than once per
+    its duration holds min(chosen presses, Limit / duration). Moves: a build that presses one of the four as a side skill
+    with a Limit over one (Flame Wall always: 3 walls of its duration; the others with a "+N to Limit" source). Not
+    counted here: where the skill is the MAIN skill PoB's one-use scoring stands (RAMP12's Limit entry's note).
+  sources: ["engine/bridge.lua (useRates: instanceLimit, namedLimits)", "builder/search/models.py (duration_press_rate)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua (Overabundance I: base_limit_+, requireSkillTypes Limit)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/thunderstorm.csd"]
+  test_in_game: "Socket Overabundance I with Thunderstorm and cast it twice: two storms should stand."
+  status: proposed
+
+- id: model-ramp13-pustule-stored-per-percent
+  title: "Pustules' 1% more explosion damage per X stored Poison, read by models.pustule_stored (bridge storedPoisonPerPercent)"
+  kind: model
+  model: pustules
+  stats: ["toxic_pustule_burst_1%_more_damage_per_x_stored_poison"]
+  skill: [Poison Spores, Toxic Domain, Toxic Growth]
+  confidence: MEDIUM
+  notes: >-
+    The game (GrantedEffectStatSetsPerLevel 26650308; PoB sup_dex.lua TriggeredPoisonSporesPustule set 2, act_dex.lua
+    ToxicDomainPlayer set 2, ToxicGrowthPlayer sets 1-2): toxic_pustule_burst_1%_more_damage_per_x_stored_poison by gem
+    level (2 at level 1, 969 at 20), beside toxic_pustule_max_burst_damage_+%_final_from_stored_poison 300 (model-gem1-
+    toxic-pustules). PoB reads neither (checked: grep "toxic_pustule" over SkillStatMap.lua, Modules/*.lua, ModCache:
+    none). engine/bridge.lua's useRates gives it as storedPoisonPerPercent (MECHB15, AUDIT25 A25-8) and
+    models.pustule_stored makes the "more" min(300, the build's Poison DPS x the fuse / X), scored for the Pustules on
+    the boss (Poison Spores, Toxic Domain; MECHB34, R26-79) and a row for Toxic Growth's ground Pustules. MECHB15's code
+    named no ledger entry holding the stat, so the audit counted it unread. Only these three skills carry it (checked:
+    its stat index 18300 over every table's stat columns: per-level rows of the four stat sets above only, no Mods / PassiveSkills /
+    SoulCoreStats row).
+  sources: ["engine/bridge.lua (useRates: storedPoisonPerPercent)", "builder/search/models.py (pustule_stored, pustule_cap)"]
+  test_in_game: "Poison a boss carrying a Pustule, then let it burst: the explosion should be larger than an unpoisoned one's."
+  status: proposed
