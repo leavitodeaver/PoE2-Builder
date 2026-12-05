@@ -171,3 +171,12 @@ def test_towering_shield_holds_its_block_increase_at_the_raised_blocks_share():
     assert abs(mods[0]["scale"] - 25 * (1 - math.exp(-2.0))) < 0.01
     assert models.towering_shield_model([line], 0.0, 2.0)[0] == []
     assert model_entry(line).id == models.TOWERING_ENTRY
+
+
+def test_magnum_opus_counts_the_empty_charm_slots():
+    line = "Charms applied to you have 100% increased Effect per empty Charm slot"
+    mods, notes = models.magnum_opus_model([line], 3, 1)
+    assert mods[0]["line"] == "Charms applied to you have 1% increased Effect" and mods[0]["scale"] == 200.0
+    assert models.magnum_opus_model([line], 3, 0)[0] == [] and "no charm" in models.magnum_opus_model([line], 3, 0)[1][0]["basis"]
+    assert models.magnum_opus_model([line], 1, 1)[0] == []
+    assert model_entry(line).id == models.MAGNUM_ENTRY

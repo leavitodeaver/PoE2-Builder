@@ -6726,6 +6726,11 @@ class Assumptions:
                     {**build.call("stats", fields=["enemySkillTime"]), "_boss": boss}),
                 forbidden)
             hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
+        if any(models.MAGNUM_LINE.match(t.strip()) for t in texts):  # (COVP1: models.MAGNUM_LINE's note)
+            covp1_limit = int(number(build.call("chargeGain").get("charmLimit")))
+            covp1_equipped = getattr(build, "equipped", None) or {}
+            covp1_mods, covp1_notes = models.magnum_opus_model(texts, covp1_limit, sum(1 for covp1_slot in flasks_mod.CHARM_SLOTS[:covp1_limit] if covp1_equipped.get(covp1_slot) is not None), forbidden)
+            hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
         if any(models.EMBRACE_LINE.match(t.strip()) for t in texts):  # (COVP1: models.EMBRACE_LINE's note)
             covp1_mods, covp1_notes = models.embrace_model(
                 texts, any(r.get("name") == models.EMBRACE_SKILL and not r.get("disabled") for r in skills), forbidden)

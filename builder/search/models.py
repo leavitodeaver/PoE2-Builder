@@ -47084,3 +47084,28 @@ def towering_shield_model(texts: Iterable[str], raised: float, boss_every: float
                       "0: the build never raises its shield (raise it to feed the line)"),
             "confidence": "MEDIUM-LOW", "entry": TOWERING_ENTRY}
     return ([line("1% increased Chance to Block", pct * share, tag=TOWERING_ENTRY)] if share > 0 else []), [note]
+
+
+# Magnum Opus (COVP1; the open passive row 7.5): "Charms applied to you have N% increased Effect per empty Charm slot"
+# (PoB leaves it unparsed). Empty slots = the build's Charm slots (PoB's CharmLimit, at most 3: the bridge's chargeGain
+# charmLimit) less the charms it has equipped in them (build.equipped, CHARM_SLOTS up to the limit). Handed to PoB as
+# "Charms applied to you have N% increased Effect" x empty (CharmEffect INC, ModCache 6934), which PoB's charm buffs and
+# the flask model's charm readings then scale. An all-empty build gains nothing (no charm to scale), said by the numbers.
+MAGNUM_LINE = re.compile(r"^Charms applied to you have (\d+(?:\.\d+)?)% increased Effect per empty Charm slot$", re.I)
+MAGNUM_ENTRY = "model-covp1-magnum-opus"
+
+
+def magnum_opus_model(texts: Iterable[str], limit: int, equipped: int,
+                      forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MAGNUM_LINE's note) `limit` the Charm slots, `equipped` the charms in them."""
+    pct = sum(float(m.group(1)) for t in texts if (m := MAGNUM_LINE.match(t.strip())))
+    if pct <= 0 or MAGNUM_ENTRY in forbidden:
+        return [], []
+    empty = max(0, int(limit) - int(equipped))
+    note = {"label": f"{pct:g}% increased Charm effect per empty Charm slot*",
+            "value": f"{pct * empty:g}% ({empty} empty of {int(limit)})",
+            "basis": f"{int(equipped)} charm(s) equipped in {int(limit)} Charm slot(s)"
+                     + ("" if equipped else ": no charm to scale"),
+            "confidence": "HIGH", "entry": MAGNUM_ENTRY}
+    return ([line("Charms applied to you have 1% increased Effect", pct * empty, tag=MAGNUM_ENTRY)]
+            if empty and equipped else []), [note]

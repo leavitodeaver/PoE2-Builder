@@ -366,3 +366,17 @@
     No raised shield: 0. PoB leaves the line unparsed.
   sources: ["builder/search/models.py (TOWERING_LINE, towering_shield_model)", "builder/search/assumptions.py (COVP1 hook)"]
   status: proposed
+
+- id: model-covp1-magnum-opus
+  title: 'Magnum Opus, "Charms applied to you have N% increased Effect per empty Charm slot" (models.magnum_opus_model, COVP1)'
+  kind: pob_gap
+  model: magnum_opus
+  match: '^Charms applied to you have \d+(?:\.\d+)?% increased Effect per empty Charm slot$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Empty slots = PoB's CharmLimit (at most 3; the bridge's chargeGain charmLimit) less the charms equipped in them;
+    handed to PoB as "Charms applied to you have N% increased Effect" x empty (CharmEffect INC), which PoB's charm buffs
+    and the flask model's charm readings scale. No charm equipped: nothing to scale (0). PoB leaves the line unparsed.
+  sources: ["builder/search/models.py (MAGNUM_LINE, magnum_opus_model)", "builder/search/assumptions.py (COVP1 hook)"]
+  status: proposed
