@@ -9664,6 +9664,9 @@ class Assumptions:
             if isinstance(held, dict):  # (each extra Command a press: the button cap counts it)
                 held.update(v_presses)
         briar, briar_notes = briarpatch(build, main, found)  # (MECHB31: Briarpatch's creation hit, PoB 0)
+        briar_thorns, briar_thorns_notes = models.briarpatch_thorns_model(  # (COV71: its Thorns modifiers)
+            briar, [e["text"] for e in source_lines])
+        briar, briar_notes = briar + briar_thorns, briar_notes + briar_thorns_notes
         hand_mods += [models.added_input("Briarpatch", briar)] if briar > 0 else []
         hand_notes += briar_notes
         tail_mods, tail_notes = models.tailwind_model(  # (MECHB30, MB-3; MECHB45: at the main's share, side uses added)

@@ -32702,6 +32702,57 @@ def feral_invocation_model(groups: list[dict], spend: float, spend_how: str, x: 
     return mods, notes, full
 
 
+# Briarpatch's Thorns modifiers (COV71; the coverage ranking's gem-stat "damage" slice: thorns_damage_modifiers_apply_to_
+# spell_damage on BriarpatchPlayer, "PoB never reads this stat"; 16 of NINJA1's 305 saved builds socket Briarpatch). The
+# stat (an implicit flag on BriarpatchPlayer alone, game 26650308; skill_stat_descriptions "Modifiers to Thorns damage apply
+# to this Skill's Spell damage") makes the build's Thorns modifiers scale Thorny Ground's creation hit, which MECHB31's
+# briarpatch_model prices as its stored base with no modifier at all (its note: "Thorns / Spell modifiers on that base"
+# an undercount). Counted here, as an added DPS on top of that model's: its hit x (1 + the build's unconditional Thorns
+# "increased / reduced" lines / 100) x the product of its "more / less Thorns damage" lines - its hit. The lines read:
+# "N% increased Thorns damage" (passives, items, jewels: PoB parses them as Damage INC with the Thorns flag, ModCache) and
+# "Body Armour grants N% increased Thorns damage" (the same, from the body armour). Not counted (labelled, the lower
+# reading): conditional lines ("if you've Blocked Recently", "if you've consumed an Endurance Charge Recently", "per N
+# Tribute"); the Spell / generic damage modifiers that apply anyway (MECHB31's own gap, not this stat's); the boss's armour
+# (MECHB31's overcount, unchanged). Only carrier (checked: the stat on BriarpatchPlayer's stat set alone, no Mod or passive,
+# 26650308's tables, scratch/cov71/look.py; patch notes --history "Briarpatch", newest 0.5.2: no entry names the line,
+# which is no proof it never changed).
+BRIAR_THORNS_STAT = "thorns_damage_modifiers_apply_to_spell_damage"
+THORNS_INCREASED = re.compile(r"^(?:Body Armour grants )?(\d+(?:\.\d+)?)% (increased|reduced) Thorns damage$", re.I)
+THORNS_MORE = re.compile(r"^(\d+(?:\.\d+)?)% (more|less) Thorns damage$", re.I)
+THORNS_CONDITIONAL = re.compile(r"\d+(?:\.\d+)?% (?:increased|reduced|more|less) Thorns damage (?:if|while|per|when)\b", re.I)
+
+
+def briarpatch_thorns_model(hit_dps: float, texts: list[str]) -> tuple[float, list[dict]]:
+    """(added DPS on top of briarpatch_model's, notes): Briarpatch's creation hit scaled by the build's Thorns modifiers
+    (the note above). `hit_dps`: briarpatch_model's DPS; `texts`: the build's lines."""
+    if number(hit_dps) <= 0:
+        return 0.0, []
+    inc, more, used, left = 0.0, 1.0, [], []
+    for raw in texts:
+        t = raw.strip()
+        if m := THORNS_INCREASED.match(t):
+            inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+            used.append(t)
+        elif m := THORNS_MORE.match(t):
+            more *= 1 + float(m.group(1)) / 100 * (1 if m.group(2).lower() == "more" else -1)
+            used.append(t)
+        elif THORNS_CONDITIONAL.search(t):
+            left.append(t)
+    scale = max(0.0, 1 + inc / 100) * max(0.0, more)
+    added = number(hit_dps) * (scale - 1)
+    if not used and not left:
+        return 0.0, []
+    basis = (f"\"Modifiers to Thorns damage apply to this Skill's Spell damage\": the creation hit's {hit_dps:,.1f} DPS x"
+             f"{scale:.3f} ({inc:+g}% increased Thorns damage" + (f", x{more:.3f} more" if abs(more - 1) > 1e-9 else "")
+             + f": {'; '.join(used) or 'no unconditional line'})"
+             + (f"; not counted (conditional, the lower reading): {'; '.join(left)}" if left else "")
+             + "; Spell / generic damage modifiers still not counted (MECHB31's gap)")
+    return added, [{"label": "Briarpatch: Thorns modifiers on its hit*", "value": round(added, 1), "basis": basis,
+                    "confidence": "MEDIUM",
+                    "play": (f"Thorns damage modifiers raise Briarpatch's Thorny Ground: without them +0, with them "
+                             f"{added:+,.1f} DPS")}]
+
+
 # Rain of Blades' Falling Blades at the rate the build's Projectile Attacks feed them (MECHB80; MECHB78's ranked list:
 # triggered_rain_of_blades_% "PoB never reads this stat", Rain of Blades in 4 of NINJA1's 305 saved builds; scratch/
 # mechb80/open_check.md row 40). The game (PoB other.lua RainOfBladesPlayer / RainOfBladesTriggeredPlayer, the game's

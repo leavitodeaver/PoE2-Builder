@@ -15,6 +15,7 @@ LINKS = (
      "model-cov71-feral-invocation-visages"),
     ("skill_grant_X_frenzy_charges_against_normal_and_magic_monsters", "Cull the Weak",
      "model-read-cov71-cull-the-weak-frenzy-charges"),
+    ("thorns_damage_modifiers_apply_to_spell_damage", "Briarpatch", "model-cov71-briarpatch-thorns-modifiers"),
 )
 
 
@@ -91,3 +92,13 @@ def test_cull_the_weak_frenzy_charge_a_kill_is_read_at_the_adds_kills():
 
     assert _charge_rate(CULL_THE_WEAK, "Frenzy", {"_kills": (0.5, 0.6, "adds"), "Speed": 2.0})[0] == pytest.approx(0.5)
     assert _charge_rate(CULL_THE_WEAK, "Frenzy", {"_kills": (0.0, 0.0, "a lone boss"), "Speed": 2.0})[0] == 0
+
+
+def test_briarpatch_hit_takes_the_builds_unconditional_thorns_modifiers():
+    lines = ["40% increased Thorns damage", "Body Armour grants 60% increased Thorns damage", "10% reduced Thorns damage",
+             "20% more Thorns damage", "100% increased Thorns damage if you've Blocked Recently", "+10 to Strength"]
+    added, notes = models.briarpatch_thorns_model(32.0, lines)
+    assert added == pytest.approx(32.0 * (1.9 * 1.2 - 1))
+    assert "Blocked Recently" in notes[0]["basis"]  # (a conditional line: named, not counted)
+    assert models.briarpatch_thorns_model(0.0, lines) == (0.0, [])  # (no Briarpatch hit: nothing)
+    assert models.briarpatch_thorns_model(32.0, ["+10 to Strength"]) == (0.0, [])

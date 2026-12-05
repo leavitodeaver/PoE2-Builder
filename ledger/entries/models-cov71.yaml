@@ -57,3 +57,25 @@
     kills several). A link only, as Killing Palm's (model-read-cov58c-killing-palm-power-charges).
   sources: ["builder/search/conditions.py (_charge_rate's kill branch, kill_events)"]
   status: proposed
+
+- id: model-cov71-briarpatch-thorns-modifiers
+  title: "Briarpatch's Thorny Ground hit scaled by the build's Thorns modifiers (models.briarpatch_thorns_model)"
+  kind: model
+  model: briarpatch_thorns
+  stats: ["thorns_damage_modifiers_apply_to_spell_damage"]
+  skill: [Briarpatch]
+  confidence: MEDIUM
+  notes: >-
+    An implicit flag on BriarpatchPlayer alone (game 26650308; "Modifiers to Thorns damage apply to this Skill's Spell
+    damage"); PoB reads it nowhere (and scores Briarpatch 0). MECHB31's briarpatch_model prices Thorny Ground's creation
+    hit as its stored base with no modifier (its note named "Thorns / Spell modifiers on that base" an undercount). Now
+    an added DPS on top: that hit x ((1 + the build's unconditional "N% increased / reduced Thorns damage" lines, "Body
+    Armour grants N% increased Thorns damage" included) x the "more / less Thorns damage" lines - 1). Moves the
+    Briarpatch builds with Thorns modifiers (16 of NINJA1's 305 socket Briarpatch) up by that share of a small hit (the
+    hit is capped at 256 a patch every 8 s at level 20). Caveats checked: conditional Thorns lines (Blocked Recently,
+    consumed an Endurance Charge, per Tribute) not counted (the lower reading, listed in the note); Spell / generic damage
+    modifiers still not counted (MECHB31's gap, not this stat's); the boss's armour unchanged (MECHB31's overcount).
+  sources: ["builder/search/models.py (BRIAR_THORNS_STAT, briarpatch_thorns_model)",
+            "builder/search/assumptions.py (the hook beside MECHB31's briarpatch call)"]
+  test_in_game: "Briarpatch with and without a 100% increased Thorns damage line: does the Thorny Ground's creation hit double?"
+  status: proposed
