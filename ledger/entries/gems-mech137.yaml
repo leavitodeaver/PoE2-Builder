@@ -91,3 +91,26 @@
             "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/hollow_shell.csd"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-mech137-rip-blood-remnants
+  title: "Rip: Blood Remnants on killing Bleeding adds raise Life Regeneration rate (models.rip_remnant_mods; 0 on a lone boss)"
+  kind: model
+  model: rip_remnants
+  stats: ["create_life_remnant_on_melee_kill_bleeding_enemy_%", "rip_support_life_regeneration_rate_+%",
+          "rip_support_buff_base_duration", "rip_support_life_remnant_creation_radius"]
+  skill: [Rip]
+  confidence: LOW
+  notes: >-
+    The game (26650308 gem_stat_descriptions.csd 18750; SupportRipPlayer 100 / 10 / 5000 / 15, its only stat set; poe2db
+    Rip not read, UNVERIFIED second source): "Supported Skills create a Blood Remnant when dealing a killing blow to a
+    Bleeding Enemy. Remnants created this way increase Life regeneration rate by 10% for 5 seconds when collected, up to
+    a maximum of 100%"; "Remnants are created within a 1.5 metre radius of the slain Enemy". PoB lists all four stats
+    and maps none (checked: SkillStatMap.lua, Modules/*.lua). Model: the boss preset's add kills a second (kill_rate,
+    build.kills; a lone boss 0), taken as the main skill's killing blows when Rip supports it (0 for a side skill, said),
+    x the main skill's Bleed chance on Hit (the add Bleeding at the kill, LOW), each Remnant collected (the melee play),
+    each its own +10% for 5 s up to 100%: mean 10% x rate x 5 s, capped. "LifeRegen" INC to PoB. Recovery only (Life
+    sustain readers, the recovery floors), no damage number. 0 of 284 decoded NINJA1 sample builds socket Rip.
+  sources: ["builder/search/models.py (RIP_SUPPORT, rip_remnant_mods, kill_rate)",
+            "builder/search/assumptions.py (the MECH137 Rip hook before volatility_support)"]
+  test_in_game: "Not needed (LOW, recovery only)."
+  status: proposed

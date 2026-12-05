@@ -8320,6 +8320,13 @@ class Assumptions:
         moon_mods, moon_notes = models.frozen_count_duration_mods(  # (MECH117: Blessing of the Moon; PoB applies none)
             turmoil_texts, getattr(build, "freeze_rate", None))
         hand_mods, hand_notes = hand_mods + moon_mods, hand_notes + moon_notes
+        if models.RIP_SUPPORT in main_gems or any(  # (MECH137: Rip's Blood Remnants, models.rip_remnant_mods)
+                gem_.get("name") == models.RIP_SUPPORT and gem_.get("enabled", True) for grp_ in build.groups()
+                if grp_.get("enabled") is not False for gem_ in grp_.get("gems") or []):
+            rip_mods, rip_notes = models.rip_remnant_mods(getattr(build, "kills", None),
+                                                          number(stats.get("BleedChanceOnHit")),
+                                                          models.RIP_SUPPORT in main_gems)
+            hand_mods, hand_notes = hand_mods + rip_mods, hand_notes + rip_notes
         volatility_crit =volatility_support(build, main)  # (MECH91: the Volatility support's chance on crit)
         if volatility_crit > 0 or any(models.INNER_TURMOIL.match(t.strip())
                                       or models.VOLATILITY_ON_CRIT.match(t.strip())

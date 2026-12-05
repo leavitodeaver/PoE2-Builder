@@ -48,3 +48,21 @@ def test_bridge_reads_aura_effect_for_heart_of_ice():
     body = body[:body.index("\nend\n")]
     assert 'auraInc = jsonNumber(mods:Sum("INC", cfg, "AuraEffect"))' in body
     assert 'auraMore = jsonNumber(mods:More(cfg, "AuraEffect"))' in body
+
+
+def test_rip_blood_remnants_raise_life_regeneration_from_bleeding_add_kills():
+    import inspect
+    import pytest
+    from builder.search import assumptions, models
+    assert (models.RIP_REGEN, models.RIP_SECONDS, models.RIP_CAP) == (10.0, 5.0, 100.0)  # SupportRipPlayer's stats
+    kills = (0.4, 0.4, "adds")
+    mods, notes = models.rip_remnant_mods(kills, 50.0, True)
+    # 0.4 kills/s x 50% Bleeding = 0.2 Remnants/s, each 10% for 5 s: +10% on average
+    assert mods == [models.raw_mod("LifeRegen", "INC", 10.0)] and "Recovery only" in notes[0]["basis"]
+    assert models.rip_remnant_mods(kills, 100.0, True)[0][0]["value"] == pytest.approx(20.0)
+    assert models.rip_remnant_mods((10.0, 10.0, "x"), 100.0, True)[0][0]["value"] == 100.0  # the cap
+    assert models.rip_remnant_mods((0.0, 0.0, "lone boss"), 100.0, True)[0] == []  # no adds: nothing
+    side_mods, side_notes = models.rip_remnant_mods(kills, 100.0, False)
+    assert side_mods == [] and "side skill" in side_notes[0]["basis"]
+    assert models.rip_remnant_mods(None, 100.0, True)[0] == []
+    assert "models.rip_remnant_mods(getattr(build, \"kills\", None)" in inspect.getsource(assumptions)
