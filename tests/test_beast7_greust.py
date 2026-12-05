@@ -49,3 +49,12 @@ def test_tamed_beast_reads_the_minion_rows_r90_3():
     _, how = models.beast_mod_lines("MonsterTemporalAura1", "C", 3, reach=(2.1, True))
     assert any("slows the boss 12%, 6% on a Unique" in h for h in how)
     assert any("recover 20% slower" in h for h in how)
+
+
+def test_enrage_minion_row_always_on_with_periodic_row_r91_3():
+    m = models.beast_catalog()["mods"]["MonsterPeriodicEnrage2"]
+    assert m["twin"] == "PlayerMonsterPeriodicEnrageMinion2" and m["text_share"] == 1.0
+    assert "ALWAYS ON" in m["basis"] and "5 s of every 10 s" in m["basis"]
+    lines, how = models.beast_mod_lines("MonsterPeriodicEnrage2", "C", 3)
+    assert any(x.get("line") == "Minions deal 1% increased Damage" and x["scale"] == 30 for x in lines)
+    assert any("periodic 5 s of every 10 s" in h for h in how)

@@ -3331,7 +3331,7 @@
   },
   "MonsterPeriodicEnrage2": {
    "affix": "prefix",
-   "basis": "KeywordPopups: \"Monster is Enraged; gaining 30% increased Damage, 25% increased [SkillSpeed|Skill] and Movement Speed and 33% less damage taken.\"; the MINION row PlayerMonsterPeriodicEnrageMinion2 (R90-3) holds no stats: its effect lives in its own object file Metadata/Monsters/MonsterMods/Player/PeriodicEnrageMinion2, unread, so the keyword text's numbers are kept (UNVERIFIED for the Minion row)",
+   "basis": "KeywordPopups: \"Monster is Enraged; gaining 30% increased Damage, 25% increased [SkillSpeed|Skill] and Movement Speed and 33% less damage taken.\"; the MINION row PlayerMonsterPeriodicEnrageMinion2 (R90-3) holds no stats: RESEARCH91 R91-3 (the manager's ruling of 5 Dec 11:47) reads it as the Berserking tier-2 Minion row, ALWAYS ON (MEDIUM-LOW; the numbers from the keyword text only, UNVERIFIED: no table holds them); row, periodic 5 s of every 10 s (tier 1's pattern; the Minion object file lacks tier 2's permanent-visual preload)",
    "buff": null,
    "daemon": [],
    "families": [

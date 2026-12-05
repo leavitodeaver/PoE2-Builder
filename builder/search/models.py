@@ -42298,7 +42298,10 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                    + " (kept on a tamed beast, MEDIUM: R83-3, the player twin's daemon files match the monster's line for "
                    "line, the Enraged buff visual included, and guides list it as a mod to look for; its object file holds "
                    "no stat, so the numbers are the game text's; row: if it does nothing on"
-                   " a companion, 0)")
+                   " a companion, 0)"
+                   + ("; the tamed beast's MINION row " + str(m.get("twin")) + " (R91-3, the manager 5 Dec 11:47): always "
+                      "on as above (MEDIUM-LOW), row periodic 5 s of every 10 s (half the numbers above)"
+                      if m.get("player_twin") and share >= 1 else ""))
     elif kind == "enemy_aura":
         radius = number((m.get("buff") or {}).get("radius")) / 10
         close = beast_at_boss(reach, radius, size)

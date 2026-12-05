@@ -340,8 +340,10 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                 basis += (f"; the MINION row {twin['Id']} (R90-3, MEDIUM; the plain {player_twin['Id']} "
                           + ", ".join(f"{k} {v:g}" for k, v in extra["player_twin_stats"].items()) + " a row)")
             else:  # (PeriodicEnrageMinion2: no stats on either row, the effect in each one's own object file)
-                basis += (f"; the MINION row {twin['Id']} (R90-3) holds no stats: its effect lives in its own object "
-                          f"file {obj}, unread, so the keyword text's numbers are kept (UNVERIFIED for the Minion row)")
+                basis += (f"; the MINION row {twin['Id']} (R90-3) holds no stats: RESEARCH91 R91-3 (the manager's ruling "
+                          "of 5 Dec 11:47) reads it as the Berserking tier-2 Minion row, ALWAYS ON (MEDIUM-LOW; the "
+                          "numbers from the keyword text only, UNVERIFIED: no table holds them); row, periodic 5 s of "
+                          "every 10 s (tier 1's pattern; the Minion object file lacks tier 2's permanent-visual preload)")
         catalog[m["Id"]] = {**entry, "twin": twin["Id"], "twin_stats": own, "buff": aura, "twin_object": obj,
                             "kind": kind, "basis": basis, "daemon": skills, **extra}
 
