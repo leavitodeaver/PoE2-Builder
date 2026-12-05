@@ -2551,6 +2551,12 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     # (models.minion_heal_rates' heal is the same for every copy of one name: given to each copy)
     by_name = models.minion_heal_rates(found, rows, texts, flask, alive, mode)
     heals = {k: by_name[k[0]] for k in wanted if k[0] in by_name}
+    if any(models.ALLY_LEECH.match(t or "") for t in texts):  # (COVU1: Corona of the Red Sun's leech, shared)
+        leech, leech_how = models.ally_leech_heal(
+            texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")))
+        for k in wanted:
+            heal, how = heals.get(k, (0.0, ""))
+            heals[k] = (heal + leech, (how + "; " if how else "") + leech_how)
     # (MECHB94) Deathmarch is a support in ONE group: its share and limits per copy (by name, one copy's support stood
     # for every same-named copy)
     share = {(s.name, s.group): models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}

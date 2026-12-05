@@ -97,3 +97,12 @@ def test_batch5_unreachable_and_crafting_lines():
         found, lines = translate(line)
         assert found.id == entry and not lines, line
     assert translate("Can roll Ring Modifiers")[0].id != "no-effect-covu1-influence-rune-can-roll"
+
+
+def test_corona_leech_heals_each_minion_by_your_leech_rate():
+    line = "Leeching Life from your Hits causes Allies in your Presence to also Leech the same amount of Life"
+    assert models.ally_leech_heal([line], 412.5)[0] == pytest.approx(412.5)
+    assert models.ally_leech_heal([line], 0)[0] == 0 and "leeches none" in models.ally_leech_heal([line], 0)[1]
+    assert models.ally_leech_heal(["+10 to Strength"], 400) == (0.0, "")
+    assert model_entry(line).id == "model-covu1-ally-leech-corona"
+    assert model_entry("Can have 3 additional Instilled Modifiers").id == "model-read-covu1-strugglescream-instilled"

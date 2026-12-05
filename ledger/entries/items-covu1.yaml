@@ -267,3 +267,35 @@
     itself moves no number (no stat applies to the character). Whether the search plans that craft is a search item.
   sources: ["data/game-26650308/tables Mods EssenceCorruptForTwoEnchantments1"]
   status: proposed
+
+- id: model-covu1-ally-leech-corona
+  title: 'Corona of the Red Sun, "Leeching Life from your Hits causes Allies in your Presence to also Leech the same amount of Life" (models.ally_leech_heal)'
+  kind: pob_gap
+  model: minions
+  match: '^Leeching Life from your Hits causes Allies in your Presence to also Leech the same amount of Life$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU1 (one of MECHB90's labelled GAPS in minion_heal_rates' note). Each Reviving minion heals the Life a second you
+    leech from Hits (PoB's LifeLeechRate), added in assumptions.minion_heals, so it cuts the minions' deaths to the boss
+    (and what those deaths feed). The ally's own leech cap and Life Recovery rate not read. Carrier (checked: every
+    Stats id holding leech with ally / allies / presence / minion / companion and their Mods / PassiveSkills /
+    SoulCoreStats / stat-set users, game 26650308): the one Mod UniqueLifeLeechToAllies1. Left as GAPS (labelled in the
+    model's note): Thirsting Ally's companion-only twin, the Font of Blood / Mana supports' leech in the font.
+  sources: ["builder/search/models.py (ALLY_LEECH, ally_leech_heal)", "builder/search/assumptions.py (minion_heals)",
+            "data/game-26650308/tables Mods UniqueLifeLeechToAllies1"]
+  status: proposed
+
+- id: model-read-covu1-strugglescream-instilled
+  title: 'Strugglescream, "Can have 3 additional Instilled Modifiers" (anoints.capacity)'
+  kind: pob_gap
+  model: anoints
+  match: '^Can have (\(\d+-\d+\)|\d+) additional Instilled Modifiers?$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Bookkeeping (no number moves): anoints.capacity reads it (ADDITIONAL: 1 + N anoints on the amulet; Mods
+    UniqueMultipleAnointments1, local_item_can_have_x_additional_enchantments 3, the anoint lane's check); each anoint is
+    an "Allocates <notable>" line PoB applies, so an imported Strugglescream is counted whole.
+  sources: ["builder/search/anoints.py (ADDITIONAL, capacity)"]
+  status: proposed

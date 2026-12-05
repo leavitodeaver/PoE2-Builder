@@ -40269,6 +40269,30 @@ def cleric_heal_share(clerics: float, others: float, revives: bool, alive: float
     return share if mode == CLERIC_STACK else min(1.0, share)
 
 
+# (COVU1, 5 Dec 2026; one of MECHB90's labelled GAPS above) Corona of the Red Sun's "Leeching Life from your Hits causes
+# Allies in your Presence to also Leech the same amount of Life" (life_leeched_from_hits_also_leeches_same_amount_to_
+# allies_in_presence; checked: game 26650308, every Stats id holding leech with ally / allies / presence / minion and
+# their Mods / PassiveSkills / SoulCoreStats / stat-set users: this one Mod, UniqueLifeLeechToAllies1, and Thirsting
+# Ally's companion-only life_leeched_from_hits_also_leeches_same_amount_to_companions and the Font of Blood / Mana
+# supports' allies_in_font_of_*_radius_leech_% (allies in the font leech a share of YOUR Physical damage), which stay GAPS,
+# undercounts for those minion builds): each Reviving minion (taken to be in your Presence, MEDIUM as the
+# other ally lines) leeches the Life a second you leech from Hits, PoB's LifeLeechRate (instant + over-time, after your
+# own leech cap). The ally's own leech cap and its Life Recovery rate modifiers aren't read (MEDIUM-LOW: the same amount,
+# as the line says). PoB ignores the line.
+ALLY_LEECH = re.compile(r"(?i)^\s*Leeching Life from your Hits causes Allies in your Presence to also Leech the same "
+                        r"amount of Life$")
+
+
+def ally_leech_heal(texts: list[str], leech_rate: float) -> tuple[float, str]:
+    """(COVU1, above) (Life a second each Reviving minion leeches from your Hits, how); (0, "") without the line."""
+    if not any(ALLY_LEECH.match(t or "") for t in texts):
+        return 0.0, ""
+    rate = max(number(leech_rate), 0.0)
+    return rate, (f"Corona of the Red Sun: your Life leech {rate:,.1f}/s from Hits, leeched by the minion too (the same "
+                  "amount; its own leech cap not read, MEDIUM-LOW)" if rate > 0 else
+                  "Corona of the Red Sun: you leech no Life from Hits, so the minion leeches none (0)")
+
+
 def minion_heal_rates(skills: list[Skill], rows: dict, texts: list[str], flask: tuple[float, str] = (0.0, ""),
                       cleric_alive: float = 1.0, mode: str = "") -> dict[str, tuple[float, str]]:
     """(MECHB90, above) {Reviving minion skill: (Life a second the build's heals give one of its minions, how)}, Deathmarch
