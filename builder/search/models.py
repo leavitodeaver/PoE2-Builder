@@ -35855,6 +35855,9 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
     excess, excess_how = cleric_excess(skills, reviving, rate)  # (MECHB42, R33-15: Clerics revive Skeletons only)
     forced = max(0.0, number(forced) - excess)
     forced_parts = list(forced_parts) + ([excess_how] if excess_how else [])
+    grim, grim_how = grim_feast_revives(skills, rate)  # (COVP3: GRIM_STORED's note)
+    if grim > 0:
+        forced, forced_parts = forced + grim, forced_parts + [grim_how]
     pooled_dead = min(max(0.0, rate - forced) * revive / count, 1.0)  # (MECHB96: the pooled reading, now a row)
     copies = minion_alive_copies(skills, main, stats, reviving, forced)
     alive = (sum(a * n for a, n, _ in copies.values()) / sum(n for _, n, _ in copies.values())
@@ -47691,3 +47694,31 @@ def magma_aim(distance: float | None, level: dict) -> tuple[float, str]:
         return 0.0, f"the boss at {d:.1f} m, inside the lob's {low:g}-{high:g} m: the first impact on its centre"
     return at - d, (f"the boss at {d:.1f} m, outside the lob's {low:g}-{high:g} m: the first impact lands {abs(at - d):.1f} m "
                     + ("short of" if at < d else "beyond") + " its centre, the bounces rolling on away from you")
+
+
+# Grim Feast's stored Life (COVP3; the open gem-stat rows grim_remnant_health_stored_in_globe_% and
+# grim_remnant_max_health_stored, 7.5 each). GrimFeastPlayer (game 26650308; PoB act_int.lua 11195-11232): "While active,
+# your Reviving Minions store a percentage of their maximum Life in a collectible Grim Remnant on death" (35%, a constant
+# at every level), up to grim_remnant_max_health_stored (47 at level 1 .. 66,124 at 20); "Grim Resurrection: Consume
+# stored Minion Life to Revive your Minions ... as many as possible with total maximum Life equal to or less than the
+# Life stored" (ActiveSkills grim_remnant_resummon). PoB reads neither stat. So each death stores 0.35 of a minion's
+# Life, and Grim Resurrection brings back 0.35 of a minion a death at once: forced revives of GRIM_STORED x the deaths a
+# second, into minion_alive_model's forced revives (minions of one kind taken as alike in Life: MEDIUM; Remnants taken as
+# collected, they drop where your minions die at the boss in your Presence, as the REMNANT_SOURCES row reads them). The
+# cap: one press holds at most the level's stored Life; pressed whenever a minion's worth is stored it never binds at
+# level 1+... except a minion whose Life exceeds it (then none revives: UNVERIFIED per build, not read: an OVERCOUNT for
+# a minion with more Life than the cap, at low gem levels). Not charged (named): Grim Resurrection's own presses
+# (one a revive at most) taken from the main skill's time; an overcount, small. Without Grim Feast: 0.
+GRIM_FEAST, GRIM_STORED = "Grim Feast", 0.35  # grim_remnant_health_stored_in_globe_% 35
+GRIM_FEAST_ENTRY = "model-covp3-grim-feast-stored-life"
+
+
+def grim_feast_revives(skills: list["Skill"], deaths: float) -> tuple[float, str]:
+    """(forced revives a second, how) from Grim Feast's stored Life (see above); (0, "") without it."""
+    if deaths <= 0 or not any(s.name == GRIM_FEAST for s in skills):
+        return 0.0, ""
+    feast = next(s for s in skills if s.name == GRIM_FEAST)
+    share = number((feast.level_stats or {}).get("grim_remnant_health_stored_in_globe_%")) / 100 or GRIM_STORED
+    return share * deaths, (f"Grim Feast stores {share:.0%} of each dead minion's Life and Grim Resurrection revives "
+                            f"that much at once: {share * deaths:.3f}/s (minions alike in Life, MEDIUM; its presses "
+                            "not charged)")

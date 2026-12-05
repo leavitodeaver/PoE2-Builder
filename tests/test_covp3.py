@@ -121,3 +121,18 @@ def test_rolling_magma_lob_held_between_its_distances():
     assert models.magma_aim(0.5, {})[0] > 0  # held at 0.8 m: beyond the centre
     gone = models.rolling_magma_model(magma, 1, 0.0, 0.2, 0.3, distance=12.0)  # no impact reaches a boss at 12 m
     assert gone[0][0]["value"] == -100.0 and "x0.00" in gone[1][0]["value"]
+
+
+def test_grim_feast_revives_a_share_of_the_deaths():
+    feast = Skill("Grim Feast", group=4)
+    assert models.grim_feast_revives([feast], 0.5)[0] == 0.5 * 0.35
+    assert models.grim_feast_revives([Skill("Raise Zombie")], 0.5) == (0.0, "")
+    warriors = Skill("Summon Skeletal Warriors", group=3, summon={"limit": 4, "persistent": True, "duration": 0,
+                                                              "reviveBase": 7.5})
+    main = Skill("Spark", group=1, spell=True)
+    stats = {"Speed": 1.0, models.MINION_BOSS_KILLS_STAT: {("Summon Skeletal Warriors", 3): (0.05, "melee")}}
+    plain = models.minion_alive_model([warriors, main], main, stats)
+    fed = models.minion_alive_model([warriors, main, feast], main, stats)
+    alive = lambda r: float(r[1][0]["value"].split("%")[0])
+    print(plain[1][0]["value"], fed[1][0]["value"])
+    assert alive(fed) > alive(plain) and "Grim Feast" in fed[1][0]["basis"]

@@ -239,3 +239,23 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (OrbOfStormsPlayer)", "builder/search/models.py (ORB_REACH)", "builder/search/conditions.py (MELEE_DISTANCE, RANGED_DISTANCE)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-covp3-grim-feast-stored-life
+  title: "Grim Feast: 35% of each dead Reviving minion's Life stored, revived at once by Grim Resurrection (models.grim_feast_revives into minion_alive_model's forced revives)"
+  kind: model
+  model: minion_alive
+  stats: ["grim_remnant_health_stored_in_globe_%", "grim_remnant_max_health_stored"]
+  skill: [Grim Feast]
+  confidence: theory
+  notes: >-
+    GrimFeastPlayer: grim_remnant_health_stored_in_globe_% 35, grim_remnant_max_health_stored 47 .. 66,124 by level; Grim
+    Resurrection (grim_remnant_resummon): "Revives as many Minions as possible with total maximum Life equal to or less
+    than the Life stored by Grim Feast". PoB reads neither stat. Forced revives = 0.35 x the minions' deaths a second
+    (minions alike in Life, MEDIUM; Remnants collected at the boss in your Presence), lowering their dead share. The cap
+    taken as not binding (a minion with more Life than it, at low gem levels, can't be revived: UNVERIFIED, an overcount
+    there); Grim Resurrection's presses not charged (named). Carriers: GrimFeastPlayer only (checked: Stats ids holding
+    "grim_remnant" over the game tables 26650308; PoB act_int.lua the same). Moves Reviving minion builds with Grim Feast:
+    up.
+  sources: ["builder/search/models.py (GRIM_STORED, grim_feast_revives, minion_alive_model)"]
+  test_in_game: "Not needed."
+  status: proposed
