@@ -4152,17 +4152,54 @@ RECENTLY = 4.0  # seconds
 # Hits from Skills, modified by the percentage of the enemy's Ailment Threshold the Ignite will deal" (0.1.0d made Ignite
 # Energy "dependent on the strength of the ignite"; no later note undid it). The Shock and Freeze texts carry no such
 # clause. The damage an Ignite will deal: PoB's IgniteDPS (one Ignite, crits weighted in) x IgniteDuration, against
-# PoB's EnemyAilmentThreshold. Capped at 100% as the Cast on Critical branch is (the text states no cap: UNVERIFIED).
+# PoB's EnemyAilmentThreshold. (MECHB103, R90-1: uncapped, threshold_share; capped at 100% the row.)
+# (MECHB103; RESEARCH90 R90-1, research\meta-energy-ailment-threshold-cap-r90.md; the manager's ruling 4 Dec 21:08) The
+# meta gems whose Energy is "modified by the percentage of the enemy's Ailment Threshold the [Critical Hit / Hit / Ignite]
+# will deal" (skill_stat_descriptions, game 26650308: cast_on_crit_gain_X_centienergy_per_monster_power_on_crit,
+# cast_fire_spell_on_hit_... / cast_lightning_spell_on_hit_..._on_hit, cast_on_ignite_..., elemental_invocation_..._on_
+# ignite). No source states a cap on that percentage (checked by RESEARCH90: those five clauses, all 52 Stats ids holding
+# "energy", KeywordPopups Energy / Power / AilmentThreshold, every patch note on Energy / Ailment Threshold / Cast on Crit
+# / Spell on Hit, poe2db Cast_on_Critical; HIGH that none states one; PoB computes no Energy). The limit the game DOES
+# state: "Triggers all Socketed Spells and loses all Energy on reaching maximum Energy" (generic_ongoing_trigger_triggers_
+# at_maximum_energy; HIGH): one hit triggers the spells at most once and the Energy it gives past the maximum is lost.
+# So, POE2_META_ENERGY_UNCAPPED (0 = the old reading: capped at 1, the per-hit limit on a fed Cast on Critical only):
+#   - the share is the hit's (or the Ignite's) damage over the boss's Ailment Threshold, UNCAPPED (MEDIUM-LOW: the
+#     game's other threshold-share formulas are linear and name their limits on the result); capped at 1 a row;
+#   - every source's Energy a hit is held to the gem's maximum Energy (a Cast-on-X gem's: its round's cost, 10 per 0.1 s
+#     of its spells' cast time; an Invocation's: its store), after the build's Energy modifiers (energy_hit_limit), and
+#     a round takes whole hits, the rest lost (energy_lost; equal hits within a source, MEDIUM), for every crit /
+#     ailment / melee-hit source: the main's own hits and every other skill you use, not only a fed Cast on Critical's.
+META_ENERGY_UNCAPPED = os.environ.get("POE2_META_ENERGY_UNCAPPED", "1") != "0"
+THRESHOLD_KINDS = ("crit", "ailment", "melee hit")
+
+
+def threshold_share(dealt: float, threshold: float) -> float:
+    """(MECHB103, R90-1) the share of its Power a hit / Ignite dealing `dealt` gives against the boss's Ailment Threshold:
+    uncapped (META_ENERGY_UNCAPPED), else capped at 1; the whole Power when the threshold wasn't read."""
+    if threshold <= 0:
+        return 1.0
+    share = max(dealt, 0.0) / threshold
+    return share if META_ENERGY_UNCAPPED else min(1.0, share)
+
+
+def share_words() -> str:
+    """(MECHB103) how the share's cap reads in a note."""
+    return ("uncapped: no source states a cap (RESEARCH90 R90-1, MEDIUM-LOW); one hit triggers at most once, the "
+            "Energy past the gem's maximum lost (HIGH)" if META_ENERGY_UNCAPPED else "capped at its Power: UNVERIFIED")
+
+
 def ignite_energy_share(stats: dict) -> tuple[float, str]:
     """(the share of the boss's Power an Ignite gives, how)."""
     total = number(stats.get("IgniteDPS")) * number(stats.get("IgniteDuration"))
     threshold = number(stats.get("EnemyAilmentThreshold"))
     if threshold <= 0:
         return 1.0, "the boss's Ailment Threshold wasn't read: the whole Power (labelled)"
-    share = min(1.0, total / threshold)
+    share = threshold_share(total, threshold)
+    row = (f"; row, capped at 100%: Power x {min(1.0, share):.0%}" if META_ENERGY_UNCAPPED and share > 1.0 + 1e-9
+           else "")
     return share, (f"Power x {share:.0%}: an Ignite dealing {total:,.0f} against the boss's {threshold:,.0f} Ailment "
                    "Threshold, the game's 'modified by the percentage of the enemy's Ailment Threshold the Ignite will "
-                   "deal'; capped at 100%, UNVERIFIED")
+                   f"deal'; {share_words()}{row}")
 
 
 def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -> tuple[float, str]:
@@ -4270,20 +4307,24 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         # (a spell's per-type averages are PoB's top-level output; an attack's are its main hand's)
         crit_hit = sum(number(stats.get(f"{t}CritAverage")) for t in DAMAGE_TYPES)             or sum(number(stats.get(f"MainHand.{t}CritAverage")) for t in DAMAGE_TYPES)
         threshold = number(stats.get("EnemyAilmentThreshold"))
-        share = min(1.0, crit_hit / threshold) if threshold > 0 else 1.0
+        share = threshold_share(crit_hit, threshold)  # (MECHB103, R90-1: uncapped; was min(1, ...))
         per = power * share
         # (MECHB71; POBR1's pobr study, the manager 27 Nov 03:10: pobr has no cap) the game's text, skill_stat_descriptions
         # cast_on_crit_gain_X_centienergy_per_monster_power_on_crit: "Gains {0} Energy per Power of enemies you Critically
         # Hit with Skills, modified by the percentage of the enemy's Ailment Threshold the Critical Hit will deal": no cap
         # stated (checked: that line, ActiveSkills cast_on_critical_strike, the patch notes' Cast on Crit / Energy +
         # Ailment Threshold lines: 0.1.0d's "now also cares about the Damage of the hit" only). Whether a hit past the
-        # threshold gives more than its Power is UNVERIFIED: the lower (capped at 1) stays the headline, uncapped a row
+        # threshold gives more than its Power is UNVERIFIED: the lower (capped at 1) was the headline; since MECHB103 (R90-1) uncapped is, capped the row
         uncapped = crit_hit / threshold if threshold > 0 else 1.0
-        row = (f"; row, uncapped (the text states no cap; pobr's reading, UNVERIFIED): {crits * power * uncapped:.2f} "
-               f"Energy a second (x{uncapped:.2f})" if uncapped > 1.0 + 1e-9 else "")
+        if META_ENERGY_UNCAPPED:  # (MECHB103, R90-1: the headline uncapped, capped at 1 the row)
+            row = (f"; row, capped at its Power (the old reading): {crits * power * min(1.0, uncapped):.2f} Energy a "
+                   f"second" if uncapped > 1.0 + 1e-9 else "")
+        else:
+            row = (f"; row, uncapped (the text states no cap; pobr's reading, UNVERIFIED): {crits * power * uncapped:.2f} "
+                   f"Energy a second (x{uncapped:.2f})" if uncapped > 1.0 + 1e-9 else "")
         return crits * per, (f"{main} crits {crits:.2f} times per second (one hit per use) for {per:.2f} Energy each (Power {power:g}"
                              f" × {share:.0%}: a {crit_hit:,.0f} critical hit against the boss's {threshold:,.0f} "
-                             "Ailment Threshold, capped at its Power: UNVERIFIED)" + row)
+                             f"Ailment Threshold, {share_words()})" + row)
     shock = (number(stats.get("ShockChanceOnHit")) * (1 - crit) + number(stats.get("ShockChanceOnCrit")) * crit) / 100
     ignite = (number(stats.get("IgniteChanceOnHit")) * (1 - crit) + number(stats.get("IgniteChanceOnCrit")) * crit) / 100
     hits = hits_per_second(stats)
@@ -4332,11 +4373,16 @@ def full_mana_energy(texts: list[str], stats: dict, side: float = 0.0, side_how:
 def energy_rate(meta: str, x: dict, gain: float, cost: float, crits_recently: bool, doubled: bool,
                 level: int | None = None) -> float:
     """Triggers per second: Energy gained per second over the Energy one round of triggers costs."""
-    info = META_GEMS[meta]
-    increased = gem_energy(meta, level) + x["MetaEnergy"] + (x["MetaEnergyCrit"] if crits_recently else 0.0)
-    multiplier = max(0.0, 1 + increased / 100) * max(0.0, 1 + x["MetaEnergyMore"] / 100) * (2.0 if doubled else 1.0)
+    multiplier = energy_multiplier(meta, x, crits_recently, doubled, level)
     spent = round_energy(meta, x, cost)
     return gain * multiplier / spent if spent > 0 else 0.0
+
+
+def energy_multiplier(meta: str, x: dict, crits_recently: bool, doubled: bool, level: int | None = None) -> float:
+    """The build's Energy modifiers on a meta gem's gains: its increased (the gem's own, MetaEnergy, MetaEnergyCrit while
+    it crit recently), more, and doubled (lifted out of energy_rate, MECHB103)."""
+    increased = gem_energy(meta, level) + x["MetaEnergy"] + (x["MetaEnergyCrit"] if crits_recently else 0.0)
+    return max(0.0, 1 + increased / 100) * max(0.0, 1 + x["MetaEnergyMore"] / 100) * (2.0 if doubled else 1.0)
 
 
 def round_energy(meta: str, x: dict, cost: float) -> float:
@@ -4496,8 +4542,56 @@ def energy_overflow_row(fed: float, crits: float, rate: float) -> str:
     if whole <= hits + 1e-9:
         return ""
     return (f"; Energy past the maximum is lost (RESEARCH60 R60-5, HIGH: \"loses all Energy on reaching maximum\"): "
-            f"{whole} of your Critical Hits a round, not {hits:.2f}, {rate:.3f} triggers a second; row, carried: "
+            f"{whole} of your {'Energy-giving hits' if META_ENERGY_UNCAPPED else 'Critical Hits'} a round, not "
+            f"{hits:.2f}, {rate:.3f} triggers a second; row, carried: "
             f"{fed:.3f} (x{hits / whole:.3f} lost)")
+
+
+def hit_events(kind: str, stats: dict) -> float:
+    """(MECHB103, R90-1) the main skill's own hits a second that each give a `kind` meta gem Energy (energy_gain's
+    reading): its crits; its melee hits; its Shocks, Ignites and Freezes. 0 for a kind not gained a hit at a time."""
+    if kind == "crit":
+        return crits_per_second(stats)
+    if kind == "melee hit":
+        return hits_per_second(stats)
+    if kind == "ailment":
+        crit = number(stats.get("CritChance")) / 100
+        shock = (number(stats.get("ShockChanceOnHit")) * (1 - crit) + number(stats.get("ShockChanceOnCrit")) * crit) / 100
+        ignite = (number(stats.get("IgniteChanceOnHit")) * (1 - crit) + number(stats.get("IgniteChanceOnCrit")) * crit) / 100
+        return hits_per_second(stats) * (min(shock, 1.0) + min(ignite, 1.0)) + buildup_rate(stats, "Freeze")
+    return 0.0
+
+
+def feed_events(kind: str, f: dict) -> float:
+    """(MECHB103, R90-1) the hits a use of feeder `f` makes that each give a `kind` meta gem Energy (feed_hit's
+    reading, its FEED_BESIDE hit too): crits; melee hits (a melee attack's); Shocks and Ignites."""
+    total = 0.0
+    for row in [f["row"]] + list(f.get("beside") or ()):
+        hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+        if kind == "crit":
+            total += hit * min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
+        elif kind == "melee hit":
+            total += hit if f.get("melee") else 0.0
+        elif kind == "ailment":
+            total += hit * (min(number(row.get("ShockChancePerHit")), 100.0) + min(number(row.get("IgniteChancePerHit")),
+                                                                                      100.0)) / 100.0
+    return total
+
+
+def energy_hit_limit(sources: list[tuple[float, float]], most: float) -> tuple[float, float, float]:
+    """(MECHB103, R90-1: "Triggers all Socketed Spells and loses all Energy on reaching maximum Energy", HIGH) (Energy a
+    second, Energy-giving hits a second, Energy a second before the limit) of `sources` [(Energy a second, hits a
+    second)], each hit held to `most` (the gem's maximum Energy over the build's Energy modifiers, in gain units): one
+    hit fills the gem at most once. A source with no hits counted keeps its Energy whole."""
+    gain = raw = events = 0.0
+    for energy, hits in sources:
+        raw += energy
+        if hits > 0:
+            events += hits
+            gain += min(energy, hits * most) if most > 0 else energy
+        else:
+            gain += energy
+    return gain, events, raw
 
 
 # (MECHB64; the manager 07:43 / 10:26, MECHB64's own find; RESEARCH60 R60-4, HIGH) The most of its cost resource a build
@@ -4774,12 +4868,12 @@ def feed_hit(kind: str, row: dict, f: dict, power: float, threshold: float) -> t
         # fed no Energy; typed_averages reads its hands, a hand's hit average where its crit isn't given)
         typed = typed_averages(row)
         crit_hit = sum(typed[t][1] for t in DAMAGE_TYPES)
-        share = min(1.0, crit_hit / threshold) if threshold > 0 else 1.0
+        share = threshold_share(crit_hit, threshold)  # (MECHB103, R90-1)
         return hit * crit * power * share * scale, hit * crit
     shock = min(number(row.get("ShockChancePerHit")), 100.0) / 100.0
     ignite = min(number(row.get("IgniteChancePerHit")), 100.0) / 100.0
     burn = number(row.get("IgniteDPS")) * number(row.get("IgniteDuration"))
-    share = min(1.0, burn / threshold) if threshold > 0 else 1.0
+    share = threshold_share(burn, threshold)  # (MECHB103, R90-1)
     return hit * (shock + ignite * share) * power * scale, hit * crit
 
 
@@ -4944,22 +5038,24 @@ def feeder_fits(kind: str, melee_attack: bool, spell: bool, hitter: bool) -> boo
 # cast_lightning_spell_on_hit_gain_X_centienergy_per_monster_power_on_hit and cast_fire_spell_on_hit_..., game 26650308;
 # the same words in 26476662): energy_gain counted every melee hit at its full Power, an OVERCOUNT wherever a hit deals
 # less than the boss's Ailment Threshold. Now as Cast on Critical's: each hit's damage over the threshold, capped at 1
-# (UNVERIFIED cap, the crit reading's), non-crit and crit hits each at their own average. POE2_MELEE_HIT_THRESHOLD=0: old.
+# (UNVERIFIED cap, the crit reading's; MECHB103: uncapped since R90-1, META_ENERGY_UNCAPPED), non-crit and crit hits each at their own average. POE2_MELEE_HIT_THRESHOLD=0: old.
 MELEE_HIT_THRESHOLD = os.environ.get("POE2_MELEE_HIT_THRESHOLD", "1") != "0"
 
 
 def melee_hit_share(typed: dict[str, tuple[float, float]], crit: float, threshold: float) -> tuple[float, str]:
     """(MECHB102, MELEE_HIT_THRESHOLD) (the share of its Power a melee hit gives, words): non-crit hits at their average,
-    crits at theirs, each over the boss's Ailment Threshold, capped at 1."""
+    crits at theirs, each over the boss's Ailment Threshold (threshold_share: uncapped since R90-1)."""
     if not MELEE_HIT_THRESHOLD or threshold <= 0:
         return 1.0, ""
     hit = sum(typed[t][0] for t in DAMAGE_TYPES)
     crit_hit = sum(typed[t][1] for t in DAMAGE_TYPES) or hit
     crit = min(max(crit, 0.0), 1.0)
-    share = (1 - crit) * min(1.0, hit / threshold) + crit * min(1.0, crit_hit / threshold)
+    share = (1 - crit) * threshold_share(hit, threshold) + crit * threshold_share(crit_hit, threshold)  # (R90-1)
+    capped = (1 - crit) * min(1.0, hit / threshold) + crit * min(1.0, crit_hit / threshold)
+    row = (f"; row, capped at its Power: {capped:.0%}" if META_ENERGY_UNCAPPED and share > capped + 1e-9 else "")
     return share, (f"a {hit:,.0f} hit ({crit_hit:,.0f} on a crit, {crit:.0%} of them) against the boss's {threshold:,.0f} "
                    f"Ailment Threshold: {share:.0%} of its Power (\"modified by the percentage of the enemy's Ailment "
-                   "Threshold the Hit will deal\", game files; capped at its Power: UNVERIFIED)")
+                   f"Threshold the Hit will deal\", game files; {share_words()}){row}")
 
 
 def melee_kill_feed(stats: dict, feeders, at_will: bool) -> tuple[float, str]:
@@ -5136,6 +5232,15 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             gain, gain_basis = 0.0, (f"{main.name} \"cannot cause Meta Skills to generate Energy\" "
                                      "(its base_skill_cannot_generate_energy, game files): no Energy from its use")
         side_kind = META_GEMS[meta.name]["gain"]
+        # (MECHB103, R90-1) each source's (Energy a second, Energy-giving hits a second), for the per-hit limit
+        hit_power, hit_threshold = power_of(stats), number(stats.get("EnemyAilmentThreshold"))
+        if feeding is not None:
+            hit_sources = [(number(f.get("used")) * feed_use(side_kind, f, hit_power, hit_threshold)[0],
+                            number(f.get("used")) * feed_events(side_kind, f)) for f in feeders[meta.group]]
+        elif own_source is not None:
+            hit_sources = []
+        else:
+            hit_sources = [(gain, hit_events(side_kind, stats) if gain > 0 else 0.0)]
         if (feeding is None and SIDE_META_FEED and side_kind in side_feed_kinds() and main.group != meta.group):
             # (MECHB101, SIDE_META_FEED's note) a side meta: every skill you use feeds it, a triggered main none
             # (MECHB102, META_OWN_SOURCE's (1): Spellslinger's casts and the melee kinds too)
@@ -5143,6 +5248,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             if main.triggered and side_kind in TRIGGERED_GUARD_KINDS:
                 gain, gain_basis = 0.0, (f"{main.name} is Triggered: its hits give no Energy (KeywordPopups Energy: "
                                          "\"Energy cannot be gained from direct effects of Triggered Skills\")")
+                hit_sources = []
             # (the feeders' uses from the fed main's own feeding only where the main IS that meta's triggered spell: its
             # feeders' time split is then the player's time; a bare meta gem as the main (5b81ee7c0b) triggers nothing,
             # so the ledger's granted presses stand)
@@ -5156,6 +5262,8 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                         gain_basis += f"; the other skills you use: {kill_how}"
             elif pool:
                 more, more_crits, more_how = side_feed(META_GEMS[meta.name]["gain"], pool, stats)
+                hit_sources += [(max(number(f.get("uses")), 0.0) * feed_use(side_kind, f, hit_power, hit_threshold)[0],
+                                 max(number(f.get("uses")), 0.0) * feed_events(side_kind, f)) for f in pool]
                 gain += more
                 crits_recently = crits_recently or more_crits * RECENTLY >= 1
                 gain_basis += (f"; the other skills you use feed it too ({more:.2f} Energy a second: {more_how}; "
@@ -5182,6 +5290,25 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         # feeders' crit hits (energy_lost), counted where the feeders' crits are known (a crit meta fed by your skills)
         lost_crits = (feeding[1] if feeding is not None and META_GEMS[meta.name]["gain"] == "crit" and not invocation
                       else 0.0)
+        # (MECHB103, R90-1: META_ENERGY_UNCAPPED's note) every crit / ailment / melee-hit source's hits held to the gem's
+        # maximum Energy (an Invocation's store), and a round takes whole hits of them all
+        hit_limit = (META_ENERGY_UNCAPPED and side_kind in THRESHOLD_KINDS and any(h > 0 for _, h in hit_sources))
+        if hit_limit and not invocation:
+            lost_crits = sum(h for _, h in hit_sources)
+
+        def limited(x: dict, gain: float = gain, hit_sources: list = hit_sources, hit_limit: bool = hit_limit,
+                    top: float = cap if invocation else cost, meta_name: str = meta.name,
+                    level: int | None = meta.level, crits_recently: bool = crits_recently) -> float:
+            if not hit_limit:
+                return gain
+            mult = energy_multiplier(meta_name, x, crits_recently, doubled, level)
+            got, _, raw = energy_hit_limit(hit_sources, top / mult if mult > 0 else 0.0)
+            return max(0.0, gain - raw + got)
+
+        if hit_limit and limited(x) < gain - 1e-9:
+            gain_basis += (f"; one hit fills {meta.name} at most once (\"Triggers all Socketed Spells and loses all "
+                           f"Energy on reaching maximum Energy\", game files, HIGH): its {(cap if invocation else cost):.0f}"
+                           f" maximum Energy keeps {limited(x):.2f} of these {gain:.2f} Energy a second (RESEARCH90 R90-1)")
 
         def combined(fed: float, most: float, cadence: float = cadence, no_gain: bool = no_gain,
                      lost_crits: float = lost_crits) -> float:
@@ -5190,7 +5317,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                 return cadence_rate(fed, cadence, no_gain) if most > 0 else 0.0
             return min(fed, most)
 
-        fed = energy_rate(meta.name, x, gain, cost, crits_recently, doubled, meta.level)
+        fed = energy_rate(meta.name, x, limited(x), cost, crits_recently, doubled, meta.level)
         most, presses, release_how = released(x)
         rate = combined(fed, most)
         if rate > 0:  # (a group whose spells never trigger adds no damage, and mustn't change how the build is scored)
@@ -5198,8 +5325,8 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
 
         def relative(x: dict, meta_name: str = meta.name, gain: float = gain, cost: float = cost,
                      base: float = rate, level: int | None = meta.level, released=released,
-                     combined=combined) -> float:
-            fed = energy_rate(meta_name, x, gain, cost, crits_recently, doubled, level)
+                     combined=combined, limited=limited) -> float:
+            fed = energy_rate(meta_name, x, limited(x), cost, crits_recently, doubled, level)
             return 100 * (combined(fed, released(x)[0]) / base - 1) if base else 0.0
 
         keys = tuple(k for k in ENERGY_INPUTS if k != "MetaEnergyCrit" or crits_recently)

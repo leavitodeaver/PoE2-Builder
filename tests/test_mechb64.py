@@ -60,7 +60,7 @@ def test_energy_past_the_maximum_is_lost_in_the_headline():
     assert models.energy_lost(10.0, 30.0) == pytest.approx(10.0)  # (a whole 3 hits a round: nothing lost)
     assert models.energy_lost(5.0, 0.0) == 5.0  # (no crits counted one by one: unchanged)
     row = models.energy_overflow_row(11.038, 35.15, 35.15 / 4)
-    assert "R60-5" in row and "4 of your Critical Hits a round" in row and "carried: 11.038" in row and "x0.796" in row
+    assert "R60-5" in row and "4 of your Energy-giving hits a round" in row and "carried: 11.038" in row and "x0.796" in row
     assert models.energy_overflow_row(10.0, 30.0, 10.0) == ""
     assert models.energy_overflow_row(0.0, 30.0, 0.0) == ""
 
