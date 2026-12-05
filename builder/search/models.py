@@ -4580,7 +4580,8 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         old = (sum(number(stats.get(f"{t}CritAverage")) for t in DAMAGE_TYPES)
                or sum(number(stats.get(f"MainHand.{t}CritAverage")) for t in DAMAGE_TYPES))
         post_hit = (sum(c for _, c in typed_averages(stats).values()) or old) if MAIN_CRIT_HANDS else old
-        # (MECHB107: the hidden k, the crit's pre-mitigation damage, the base threshold: META_ENERGY_K's note)
+        # (MECHB107: the hidden k, the crit's pre-mitigation damage, the base threshold: META_ENERGY_K's note;
+        # premit_averages reads the hands that hit as typed_averages does)
         k, k_how = energy_k(kind, stats)
         threshold, threshold_how = energy_threshold(kind, stats)
         typed, premit = premit_averages(stats)
