@@ -16716,6 +16716,7 @@ class Conditions:
                                              or up / models.full_break_duration(texts))
         if URUK in main_gems and number(stats.get("_full_break_rate")) > 0:  # (MECH80, G2-4: models.uruk_mods)
             stats["_uruk"] = self._uruk_taken(number(stats["_full_break_rate"]))
+        self.build.syzygy = None  # (MECH136: reset each pass, so a main without Syzygy never reads a stale share)
         if models.SYZYGY in main_gems:  # (MECH136: Syzygy's Crushing Blows and Intimidate, models.SYZYGY's note)
             stats["_syzygy"] = self._syzygy(stats, broken)
             self.build.syzygy = stats["_syzygy"]

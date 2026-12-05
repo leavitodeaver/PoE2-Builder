@@ -52,6 +52,8 @@ def test_syzygy_intimidated_is_the_time_after_the_first_qualifying_stun():
 def test_syzygy_is_wired_in_evidence_and_the_fresh_readers():
     src = inspect.getsource(conditions.Conditions.evidence)
     assert 'stats["_syzygy"] = self._syzygy(stats, broken)' in src
+    # reset every pass before the check, so a stale share never outlives a main change
+    assert src.index("self.build.syzygy = None") < src.index('stats["_syzygy"] = self._syzygy(stats, broken)')
     assert "_syzygy" in inspect.getsource(models.dazed_stats)
     body = inspect.getsource(conditions.Conditions._syzygy)
     assert "SYZYGY_TYPE" in body and 'ailment_uptime(stats, "Ignite")' in body and "conditionEnemyIntimidated" in body
