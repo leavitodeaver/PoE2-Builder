@@ -356,3 +356,23 @@
   sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/patchnotes (0.5.1 Bug Fixes; 0.4.0)",
             "vendor/PathOfBuilding-PoE2/src/Data/Uniques/flask.lua:16-27"]
   status: proposed
+
+- id: unreachable-covu1-removed-unique-lines
+  title: 'Removed unique lines whose Exclusive Mod rows stay in the data: Prized Pain''s "Deal your Thorns Damage to Enemies you Stun with Melee Attacks" (0.5.0), Melting Maelstrom''s "Recover all Mana when Used" (0.2.0)'
+  kind: pob_gap
+  match: '^(?:Deal your Thorns Damage to Enemies you Stun with Melee Attacks|Recover all Mana when Used)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    No new league item carries them. Patch notes (--history, the newest entries): 0.5.0 "The Prized Pain Unique Ring no
+    longer has Deal your Thorns Damage to Enemies you Stun with Melee Attacks. It now has 15-25% chance to deal your
+    Thorns damage to enemies you Hit with Melee Attacks. Existing items are not affected"; 0.2.0 "The Melting Maelstrom
+    Unique Flask no longer has the property of "Recover all Mana when Used". This change does not affect existing
+    versions of the item" (no later note re-adds it; 0.5.0's Melting Maelstrom entry is a hit fix). Checked by meaning
+    (game 26650308): every Stats id holding thorns + stun (deal_thorns_damage_on_stun alone) and recover + all_mana
+    (local_unique_flask_recover_all_mana_on_use alone); each is on its one Exclusive Mod (UniqueThornsDamageOnStun1,
+    UniqueFlaskRecoverAllMana1) and no passive, Soul Core or stat set. recovery.py's "all Mana when a flask is Used"
+    reader stays for imported old items.
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/patchnotes (0.5.0, 0.2.0 Unique Item Changes)",
+            "data/game-26650308/tables Mods UniqueThornsDamageOnStun1 / UniqueFlaskRecoverAllMana1"]
+  status: proposed

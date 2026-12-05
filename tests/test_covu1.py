@@ -150,3 +150,10 @@ def test_legacy_versions_count_like_legacy_variants(tmp_path):
     assert ("Olroth's Resolve", "Instant Recovery") in got
     assert got[("Olroth's Resolve", "Excess Life Recovery added as Guard for # seconds")] == ["Pre 0.5.0"]
     assert not any(k[1].startswith(("Gain Guard", "#% increased Charges")) for k in got)
+
+
+def test_removed_unique_lines_are_unreachable():
+    from builder.ledger import translate
+    for line in ("Deal your Thorns Damage to Enemies you Stun with Melee Attacks", "Recover all Mana when Used"):
+        found, lines = translate(line)
+        assert found.id == "unreachable-covu1-removed-unique-lines" and not lines
