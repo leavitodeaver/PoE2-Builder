@@ -62,7 +62,9 @@ class _DrainBuild:
         if what == "useRates":
             return {"rates": self._rates}
         if what == "stats":
-            return {"Speed": 1.0, "ManaLeechRate": 0.0, "LedgerEnemyLevel": 82}
+            return {"Speed": 1.0, "ManaLeechRate": 0.0, "LedgerEnemyLevel": 82, "Life": 3000.0, "Mana": 1000.0}
+        if what == "sourceLines":
+            return {"lines": [{"text": t} for t in getattr(self, "lines", ())]}
         raise KeyError(what)
 
 
@@ -131,3 +133,31 @@ def test_assumptions_feast_of_flesh_reads_the_preset_adds_and_gives_nothing_on_a
 def test_feast_of_flesh_stats_are_marked(stat):
     assert coverage.stat_covered(coverage.stat_entries(), stat, "Feast of Flesh") == (
         "model", "model-mechd17-feast-of-flesh")
+
+
+def test_descent_fragments_recover_ten_percent_each_at_the_fragment_rate():
+    pct, maxima = {"Life": 10.0, "Mana": 10.0}, {"Life": 3000.0, "Mana": 1000.0}
+    entries, how = models.descent_fragment_income(pct, maxima, 0.25, "every 4 s", None, "")
+    assert [e["per_second"] for e in entries] == pytest.approx([0.25 * 300, 0.25 * 100]) and "LOW" in how
+    side = models.descent_fragment_income(pct, maxima, 0.25, "every 4 s", 0.1, "its cooldown")[0]
+    assert side[0]["per_second"] == pytest.approx(0.1 * 300)  # a side skill: at most its own uses
+    assert models.descent_fragment_income(pct, maxima, 0.0, "no line", None, "")[0] == []
+
+
+def test_assumptions_descent_reads_the_builds_fragment_line():
+    from builder.search.assumptions import Assumptions
+
+    skill = {"name": models.DESCENT, "group": 1, "levelStats": {}}
+    build = _DrainBuild([skill], [], {})
+    build.lines = ["Create a Fragment of Divinity in your Presence every 4 seconds"]
+    got = Assumptions.mechd_extra_income(_me(build), models.DESCENT)
+    assert [e["pool"] for e in got] == ["Life", "Mana"]
+    assert got[0]["per_second"] == pytest.approx(0.25 * 0.1 * 3000)
+    build.lines = []
+    assert Assumptions.mechd_extra_income(_me(build), models.DESCENT) == []
+
+
+@pytest.mark.parametrize("stat", list(models.DESCENT_RECOVER_STATS.values()))
+def test_descent_recover_stats_are_marked(stat):
+    assert coverage.stat_covered(coverage.stat_entries(), stat, "Righteous Descent") == (
+        "model", "model-mechd17-descent-fragment-recovery")

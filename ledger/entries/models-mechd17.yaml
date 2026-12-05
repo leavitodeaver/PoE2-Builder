@@ -56,3 +56,19 @@
   sources: ["builder/search/models.py feast_of_flesh_income", "builder/search/assumptions.py mechd_extra_income",
             "feast_of_flesh.csd", "PoB act_int.lua FeastOfFleshPlayer"]
   status: approved
+
+- id: model-mechd17-descent-fragment-recovery
+  title: Righteous Descent's Empowered leap recovers 10% of maximum Life and Mana for each Fragment of Divinity it consumes
+  kind: model
+  model: recovery
+  stats: ["recover_%_of_life_over_2_seconds_when_consuming_a_divine_fragment",
+          "recover_%_of_mana_over_2_seconds_when_consuming_a_divine_fragment"]
+  skill: [Righteous Descent]
+  confidence: MEDIUM-LOW
+  notes: "models.descent_fragment_income via Assumptions.mechd_extra_income into build.extra_income (MECHC94's
+    reader, d6a1d674: counted once on main): RighteousDescentPlayerBoosted 'Recover {0}% of maximum Life / Mana over 2
+    seconds' (10 / 10) x the fragments the build's own lines create (models.descent_fragment_rate; none: 0), every one
+    as the main skill (GEM10 / GEM28's play: leap to each, LOW), at most its own uses a second as a side skill."
+  sources: ["builder/search/models.py descent_fragment_income, descent_fragment_rate",
+            "builder/search/assumptions.py mechd_extra_income", "statset_1.csd (Righteous Descent's Empowered set)"]
+  status: approved

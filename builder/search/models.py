@@ -23169,6 +23169,41 @@ def feast_of_flesh_income(life: float, mana: float, corpses: float, seconds: flo
              "owner": FEAST_OWNER} for pool, amount in (("Life", life), ("Mana", mana)) if amount > 0], how
 
 
+# Righteous Descent's consumed Fragments of Divinity (MECHD17; the coverage templates recover_%_of_life_ / _mana_over_#_
+# seconds_when_consuming_a_divine_fragment, 7.5 each, recovery; an UNDERCOUNT: GEM10's note above left "the 10% Life /
+# Mana recovered on each consume" to recovery, and nothing read it). RighteousDescentPlayerBoosted (the Empowered set):
+# statset_1.csd "Recover {0}% of maximum Life over 2 seconds" / "... Mana ...", 10 / 10 (game 26650308). Consumes a
+# second: the fragments the build's own lines create (descent_fragment_rate: "Create a Fragment of Divinity in your
+# Presence every N seconds"; none: 0, said), each taken by one Empowered leap: as the main skill every one (GEM10 /
+# GEM28's play: leap to each, LOW), as a side skill at most its own uses a second (the search's press choice or its
+# cooldown, conditions.skill_use_rate: the lower reading). Life / Mana a second = consumes x 10% x the maximum (PoB's
+# Life / Mana); the 2 s only spreads it. Caveats checked (by meaning: Stats ids holding divine_fragment / fragment_of_
+# divinity, their Mods / PassiveSkills / stat-set users: RighteousDescentPlayerBoosted's two recover stats and
+# UniqueDivineFragments1's maker line only): the fragment rate (read from the build's lines), the uses (read), the
+# maxima (read). Gap: the Recovery-rate lines not applied (as Feast's).
+DESCENT_RECOVER_STATS = {"Life": "recover_%_of_life_over_2_seconds_when_consuming_a_divine_fragment",
+                         "Mana": "recover_%_of_mana_over_2_seconds_when_consuming_a_divine_fragment"}
+DESCENT_RECOVER_PCT = 10.0  # (RighteousDescentPlayerBoosted's constant, when the level stats don't carry it)
+DESCENT_OWNER = "MECHD17 Righteous Descent"
+
+
+def descent_fragment_income(pct: dict[str, float], maxima: dict[str, float], fragments: float, fragments_how: str,
+                            uses: float | None, uses_how: str) -> tuple[list[dict], str]:
+    """(build.extra_income entries, how) for Righteous Descent's consumed fragments (see above): `pct` {pool: %},
+    `maxima` {pool: maximum}, `fragments` a second, `uses` the side skill's uses a second (None: the main skill, every
+    fragment)."""
+    eaten = fragments if uses is None else min(fragments, max(uses, 0.0))
+    how = (f"{DESCENT}: {eaten:.3f} Fragments of Divinity consumed a second ({fragments_how}"
+           + (f"; at most its {uses:.3f} uses a second, {uses_how}" if uses is not None else
+              "; the main skill leaps to each, LOW") + ")")
+    if eaten <= 0:
+        return [], how + ": nothing"
+    entries = [{"pool": pool, "per_second": eaten * pct.get(pool, 0.0) / 100 * maxima.get(pool, 0.0), "uptime": 1.0,
+                "label": how + f", each recovering {pct.get(pool, 0.0):g}% of maximum {pool} over 2 s", "kind": "",
+                "owner": DESCENT_OWNER} for pool in ("Life", "Mana")]
+    return [e for e in entries if e["per_second"] > 0], how
+
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 

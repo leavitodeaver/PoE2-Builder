@@ -14840,15 +14840,17 @@ class Assumptions:
 
     def mechd_extra_income(self, main: str | None) -> list[dict]:
         """(MECHD17) build.extra_income (recovery.extra_income, MECHC94) with MECH-D's sources: Mana Drain's Mana Leech
-        (models.mana_drain_income) and Feast of Flesh's Life / Mana per Corpse (models.feast_of_flesh_income). Its own
+        (models.mana_drain_income), Feast of Flesh's Life / Mana per Corpse (models.feast_of_flesh_income) and Righteous
+        Descent's consumed fragments (models.descent_fragment_income). Its own
         entries are replaced every settle; other lanes' entries are kept."""
         from builder.search import bosses as bosses_mod
 
         build = self.build
-        mine = (models.MANA_DRAIN_OWNER, models.FEAST_OWNER)
+        mine = (models.MANA_DRAIN_OWNER, models.FEAST_OWNER, models.DESCENT_OWNER)
         kept = [x for x in getattr(build, "extra_income", None) or ()
                 if (x.get("owner") if isinstance(x, dict) else None) not in mine]
-        raw = [s for s in build.call("activeSkills", levelStats=[models.MANA_DRAIN, models.FEAST_OF_FLESH])["skills"]
+        raw = [s for s in build.call("activeSkills", levelStats=[models.MANA_DRAIN, models.FEAST_OF_FLESH,
+                                                                 models.DESCENT])["skills"]
                if not s.get("disabled")]
         added: list[dict] = []
         drain = next((s for s in raw if s.get("name") == models.MANA_DRAIN), None)
@@ -14874,6 +14876,19 @@ class Assumptions:
                 number(own.get(models.FEAST_DURATION_STAT)) / 1000 or 3.0,
                 *self.side_uses(models.FEAST_OF_FLESH, feast.get("group"), main),
                 models.corpse_supply({n for n in names if n}, stats), max(users, 1), models.add_corpses_note(stats))
+            added += entries
+        descent = next((s for s in raw if s.get("name") == models.DESCENT), None)
+        if descent is not None:  # (Righteous Descent's consumed fragments, models.descent_fragment_income)
+            own = descent.get("levelStats") or {}
+            texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+            fragments, fragments_how = models.descent_fragment_rate(texts)
+            side = None if main == models.DESCENT else self.side_uses(models.DESCENT, descent.get("group"), main)
+            maxima = build.call("stats", fields=["Life", "Mana"])
+            entries, _ = models.descent_fragment_income(
+                {pool: number(own.get(stat)) or models.DESCENT_RECOVER_PCT
+                 for pool, stat in models.DESCENT_RECOVER_STATS.items()},
+                {pool: number(maxima.get(pool)) for pool in ("Life", "Mana")}, fragments, fragments_how,
+                None if side is None else side[0], "" if side is None else side[1])
             added += entries
         build.extra_income = kept + added
         return build.extra_income
