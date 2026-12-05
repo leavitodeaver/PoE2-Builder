@@ -1439,14 +1439,34 @@ def pact_uses_per_kill(reviving: list[Skill], pact: float, stats: dict) -> tuple
 # re-read: UNVERIFIED there.) The minions taken to be in your Presence (Minion Pact's "nearby" minion; MEDIUM).
 ALLY_REGEN_THEIR = re.compile(r"(?i)^\s*Allies in your Presence Regenerate ([\d.]+)% of their Maximum Life per second")
 ALLY_REGEN_YOUR = re.compile(r"(?i)^\s*Allies in your Presence Regenerate ([\d.]+)% of your Maximum Life per second")
+# (MECHB108) Guiding Palm's "N% of your Base Life Regeneration is granted to Allies in your Presence"
+# (total_base_life_regeneration_rate_per_minute_%_granted_to_allies_in_your_presence: one Mods row,
+# UniqueBaseLifeRegenToAllies1, on the four Guiding Palm uniques; checked: scratch/mechb108/statuse.py over every 26650308
+# table for the stat and every life_regen ... grant / allies id; PoB Uniques sceptre.lua: the 4 Guiding Palm forms only). PoB's ModCache
+# leaves " your Base  is granted to " unparsed, so PoB never applies it (no PoB number to take back). "Base" read as
+# PoB's baseRegen (CalcDefence 1733: flat LifeRegen BASE + Life x LifeRegenPercent, before increases and more), taken
+# from your LifeRegen / (1 + LifeRegenInc / 100) (your MORE multipliers on regeneration not undone: rare, LOW), added
+# to each minion in your Presence (MEDIUM, as the lines above).
+ALLY_REGEN_BASE = re.compile(r"(?i)^\s*([\d.]+)% of your Base Life Regeneration is granted to Allies in your Presence")
 
 
-def minion_regen(pob_regen: float, life: float, own_life: float, texts: list[str]) -> tuple[float, str]:
+def own_base_regen(stats: dict) -> float:
+    """(MECHB108, ALLY_REGEN_BASE) your base Life regeneration a second: PoB's LifeRegen over (1 + LifeRegenInc %)."""
+    return max(0.0, number(stats.get("LifeRegen"))) / max(1.0 + number(stats.get("LifeRegenInc")) / 100.0, 1e-9)
+
+
+def minion_regen(pob_regen: float, life: float, own_life: float, texts: list[str],
+                 own_base: float = 0.0) -> tuple[float, str]:
     """(MECHB82, above) (the minion's Life regenerated a second, how): PoB's `pob_regen` for a minion of `life`, your
-    `own_life`, with the build's line `texts`."""
+    `own_life`, with the build's line `texts`; `own_base` your base Life regeneration a second (own_base_regen)."""
     their = sum(float(m.group(1)) for t in texts for m in [ALLY_REGEN_THEIR.match(t or "")] if m)
     your = sum(float(m.group(1)) for t in texts for m in [ALLY_REGEN_YOUR.match(t or "")] if m)
+    granted = sum(float(m.group(1)) for t in texts for m in [ALLY_REGEN_BASE.match(t or "")] if m)
     regen, parts = max(0.0, number(pob_regen)), [f"PoB's {max(0.0, number(pob_regen)):,.1f}"]
+    if granted > 0 and own_base > 0:
+        regen += granted / 100 * own_base
+        parts.append(f"+{granted:g}% of your base Life regeneration {own_base:,.1f} a second (\"granted to Allies in "
+                     "your Presence\": PoB never applies the line)")
     if their > 0 and life > 0:
         regen += their / 100 * life
         parts.append(f"+{their:g}% of its {life:,.0f} Life (\"of their Maximum Life\": PoB never applies the line)")
@@ -11010,6 +11030,61 @@ def bone_shrapnel_model(kills: float, add_life: float | None, pinned: float | No
     return dps, [{"label": label, "value": f"{dps:,.0f} DPS", "basis": basis, "confidence": conf, "play": play}]
 
 
+# Frozen Spite (MECHB108; an UNDERCOUNT where a fight has adds: PoB has no kill events, so its Ice Fragments score 0).
+# The game (26650308): the support (FrozenSpiteSupport; SupportFrozenSpitePlayer's trigger_ballistic_ice_chunks_on_
+# killing_frozen_enemy): "Supported Skills trigger Ice Fragments on killing [Frozen] Enemies" ("Cannot Support Totem
+# Skills and does not modify Skills used by Minions"); the triggered skill (ActiveSkills triggered_support_frozen_spite_
+# ice_fragment, TriggeredSupportFrozenSpiteIceFragmentPlayer): "Explodes to deal Cold Damage in an area after a short
+# delay, based on the life of the slain frozen Enemy": support_frozen_spite_%_enemy_maximum_life_dealt_as_cold_damage 10,
+# 3 projectiles (base_number_of_projectiles) thrown 0.1-3.5 m in any direction (ice_fragment_min / max_chunk_distance
+# 1 / 35, ballistic_ice_chunk_cone_angle 360), radius 1.5 m, Detonating after 1.5 s (base_skill_detonation_time 1500).
+# KeywordPopups IceFragment: "If a Skill creates multiple Ice Fragments at the same time, only one of them can damage a
+# single enemy": ONE hit on the boss a kill, 10% of the slain add's maximum Life. Each stat sits on these two stat sets
+# alone (checked: scratch/mechb108/statuse.py over every 26650308 table for frozen_spite / ballistic_ice_chunk /
+# ice_fragment stat ids; PoB sup_int.lua lists them with no stat map; patch notes: no Frozen Spite hit, not proof).
+# On-kill: the boss dies once, at the end, so only the preset's adds count (bosses.kill_stats: AddKillsPerSecond, AddLife;
+# bosses.adds_near: the kills within 1.5 m of the boss, the lower reading of where 3 fragments thrown up to 3.5 m land).
+# The kill must be by a supported skill on a FROZEN add: no lane publishes a Freeze share on the adds (MECH-A's Freeze is
+# the boss's), so the HEADLINE is 0 with that reason (CLAUDE.md: no source, 0), and a LOW row gives the upper reading
+# (every near add Frozen and killed by the supported skill), before the build's Cold modifiers and the boss's Cold
+# resistance (neither read here: the row's own words).
+FROZEN_SPITE = "Frozen Spite"
+FROZEN_SPITE_ENTRY = "model-mechb108-frozen-spite"
+FROZEN_SPITE_PERCENT = 10.0  # (support_frozen_spite_%_enemy_maximum_life_dealt_as_cold_damage)
+FROZEN_SPITE_REACH = 1.5  # m (active_skill_base_area_of_effect_radius 15): the kills counted near the boss
+
+
+def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None, how: str = "") -> list[dict]:
+    """Notes for Frozen Spite's Ice Fragments on the boss (above): `near_kills` adds killed a second within
+    FROZEN_SPITE_REACH of the boss (bosses.adds_near), `add_life` one add's maximum Life (bosses.add_life), `frozen` the
+    share of those kills Frozen and made by the supported skill (None: not published). The headline adds nothing."""
+    label = "Frozen Spite: Ice Fragments from Frozen adds slain next to the boss*"
+    hit = FROZEN_SPITE_PERCENT / 100 * max(number(add_life), 0.0)
+    upper = max(number(near_kills), 0.0) * hit
+    if near_kills <= 0 or add_life <= 0:
+        why = ("no killable adds near the boss in this fight (the boss itself dies once)" if near_kills <= 0
+               else "the boss preset has no add Life")
+        return [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": FROZEN_SPITE_ENTRY,
+                 "basis": f"{FROZEN_SPITE}'s fragments need kills of Frozen enemies: {why}" + (f"; {how}" if how else ""),
+                 "play": f"{FROZEN_SPITE} adds nothing against this boss alone."}]
+    share = None if frozen is None else min(max(number(frozen), 0.0), 1.0)
+    value = 0.0 if share is None else upper * share
+    basis = (f"{near_kills:.3f} adds killed a second within {FROZEN_SPITE_REACH:g} m of the boss x one fragment hit a kill "
+             f"(only one fragment of a group damages an enemy) x {FROZEN_SPITE_PERCENT:g}% of an add's {add_life:,.0f} "
+             f"Life = {upper:,.1f} DPS if every one were Frozen and killed by the supported skill"
+             + (f"; {how}" if how else ""))
+    return [{"label": label, "value": f"{value:,.1f} DPS", "confidence": "LOW", "entry": FROZEN_SPITE_ENTRY,
+             "basis": basis + ("; no Freeze share on the adds is published, so the headline counts 0 (CLAUDE.md: no "
+                               "source, 0)" if share is None else f"; {share:.0%} of them Frozen"),
+             "play": (f"Freeze the adds and kill them next to the boss with the supported skill: without it 0; if every "
+                      f"near add is Frozen when it dies, up to {upper:,.1f} DPS before your Cold modifiers and the boss's "
+                      f"Cold resistance.")},
+            {"label": "Frozen Spite: if every add slain near the boss were Frozen (upper reading)*",
+             "value": f"{upper:,.1f} DPS", "confidence": "LOW", "entry": FROZEN_SPITE_ENTRY,
+             "basis": basis + "; the build's Cold modifiers and the boss's Cold resistance not applied",
+             "play": "The same play, every near add Frozen."}]
+
+
 # Broken Stance (GEM5; GEM1's design, corrected by MECH70 and checked here). Game files 26476662: KeywordPopups
 # BrokenStance "a [Debuff] inflicted by [Hit|Hits], which stores 10% of the Pre-mitigation Physical Hit damage of the Hit
 # that inflicts it as its Magnitude. The inflicter's subsequent Hits against the target will gain additional unscaleable
@@ -14256,6 +14331,63 @@ def death_spread_notes(found: list[Skill], gems: set[str], stats: dict,
             "play": ("Cast Thunderstorm on the boss: while it's Drenched, the supported skill always Shocks it."
                      + ("" if storm else " Without Thunderstorm: 0."))})
     return rows
+
+
+# Plague Burst from the preset's adds (MECHB108; an UNDERCOUNT where a fight has adds: death_spread_notes' "not added").
+# The game (26650308): Bursting Plague (SupportBurstingPlaguePlayer) stores support_bursting_plague_store_%_poison_applied_
+# magnitude_towards_burst 100% of the Poison magnitude the supported skill applies to an enemy, up to support_bursting_
+# plague_max_value_%_of_max_life 20% of its maximum Life; Plague Burst (PlagueBurstPlayer, plague_burst_triggered_by_
+# bursting_plague_death: "Triggered when an enemy Poisoned by a supported skill dies") deals plague_burst_%_stored_value_
+# to_deal_as_physical_damage 100% of it as Physical damage in 1.8 m around the dying enemy (active_skill_base_area_of_
+# effect_radius 18; plague_burst_area_+%_final_maximum 100: up to double the area as the store fills, not read: the lower
+# reading). Each stat on these two stat sets alone (checked: scratch/mechb108/statuse.py over every 26650308 table for
+# plague_burst / bursting_plague stat ids; PoB other.lua / sup_dex.lua with no stat map: PoB gives the burst no damage;
+# patch notes: no Bursting Plague / Plague Burst hit, not proof). The boss's own death ends the fight, so only the
+# preset's adds count. Read here, each the lower reading (as Herald of Plague's): the add kills a second within 1.8 m of
+# the boss (bosses.adds_near; MECHD9's video placements), each Poisoned at the supported MAIN skill's chance a hit
+# (PoisonChancePerHit; a side group's chance isn't published: 0, said), storing ONE Poison's whole damage (the main's
+# Poison DPS a stack x its duration), held to 20% of the add's Life (bosses.add_life); the burst unscaled by the build's
+# modifiers and before the boss's Armour (LOW both ways). Rows: every add killed beside the boss (the play), and the
+# store full (20% of the add's Life).
+PLAGUE_BURST = "Bursting Plague"
+PLAGUE_BURST_ENTRY = "model-mechb108-plague-burst"
+PLAGUE_BURST_REACH = 1.8  # m (PlagueBurstPlayer's active_skill_base_area_of_effect_radius 18)
+PLAGUE_BURST_CAP = 20.0  # % of the add's maximum Life (support_bursting_plague_max_value_%_of_max_life)
+
+
+def plague_burst_model(near_kills: float, all_kills: float, add_life: float, stats: dict | None, how: str = "",
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Plague Burst on the boss (above). `stats` the supported main skill's (PoisonChancePerHit,
+    PoisonDPS, PoisonStackPotential, PoisonStacksMax, PoisonDuration), None when Bursting Plague supports a side group."""
+    if PLAGUE_BURST_ENTRY in forbidden:
+        return [], []
+    label = "Plague Burst: Poisoned adds bursting beside the boss*"
+    cap = PLAGUE_BURST_CAP / 100 * max(number(add_life), 0.0)
+    if stats is None or all_kills <= 0 or cap <= 0:
+        why = ("no killable adds in this fight (the boss itself dies once)" if all_kills <= 0 else
+               "the boss preset has no add Life" if cap <= 0 else
+               "Bursting Plague supports a side group, whose Poison chance the bridge doesn't publish (an UNDERCOUNT)")
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": PLAGUE_BURST_ENTRY,
+                     "basis": f"Plague Burst needs a Poisoned enemy to die beside the boss: {why}" + (f"; {how}" if how else ""),
+                     "play": "Plague Burst adds nothing here."}]
+    chance = min(max(number(stats.get("PoisonChancePerHit")), 0.0), 100.0) / 100.0
+    limit = number(stats.get("PoisonStacksMax")) or 1.0
+    stacks = max(number(stats.get("PoisonStackPotential")) * limit, 1.0)
+    one = number(stats.get("PoisonDPS")) / stacks * max(number(stats.get("PoisonDuration")), 0.0)
+    stored = min(cap, max(one, 0.0))
+    dps = max(near_kills, 0.0) * chance * stored
+    beside = max(all_kills, 0.0) * chance * stored
+    full = max(near_kills, 0.0) * chance * cap
+    mods = [added_input("PlagueBurst", dps)] if dps > 0 else []
+    return mods, [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": PLAGUE_BURST_ENTRY,
+        "basis": (f"{near_kills:.3f} add kills a second within {PLAGUE_BURST_REACH:g} m of the boss x {chance:.0%} Poisoned "
+                  f"(the main skill's chance a hit, the lower reading) x one Poison's whole damage {one:,.0f} (its "
+                  f"Poison DPS a stack x its duration) held to {PLAGUE_BURST_CAP:g}% of an add's {add_life:,.0f} Life = "
+                  f"{stored:,.0f} a burst, unscaled and before the boss's Armour (LOW)" + (f"; {how}" if how else "")
+                  + f". Rows: every add killed beside the boss {beside:,.1f} DPS; the store full {full:,.1f} DPS"),
+        "play": (f"Poison the boss's adds with the supported skill and kill them beside it: +{dps:,.1f} DPS as the adds "
+                 f"die where they do; killing every one beside it +{beside:,.1f}; without adds 0.")}]
 
 
 def set_dps_unscaled(sets: list[dict]) -> dict[str, float]:
@@ -31838,6 +31970,47 @@ def coursing_current_note(skills: list[Skill]) -> list[dict]:
                       "files): with no second Drenched enemy it has no target. PoB scores it 0 as well (its player trigger "
                       "calculation is off). It would hit adds (not counted). In-game test held for the user",
              "confidence": "MEDIUM"}]
+
+
+# Coursing Current's ORIGIN row (MECHB108; RESEARCH60 R60-8: "Add a labelled LOW row, 'hits its origin once a trigger, if
+# the boss is Drenched'"; the headline stays 0, as above). Its projectile can only collide with Drenched targets
+# (projectile_only_collide_with_wet_targets), so the boss must be Drenched for this reading: Drenched is applied by
+# Thunderstorm's wet debuff alone (checked: every 26650308 table's stat columns for stat ids holding wet / drench,
+# scratch/mechb108/statuse.py: thunderstorm_wet_debuff_* on ThunderstormPlayer; the other wet stats are plants' own
+# wetness, Shock Conduction II reading it, or this projectile's collide rule; KeywordPopups Drenched "a Debuff that causes
+# enemies to be easier to Shock and Freeze"; BuffDefinitions isn't in the extract; patch notes: no Drenched / Wet hit,
+# which isn't proof). The row: one Coursing Current hit on the boss for every Shock a supported skill lands (the support's
+# support_%_chance_to_trigger_deadly_current_on_shock 100: "Trigger Coursing Current when a Hit from Supported Skills
+# Shocks"), Shocks a second = the group's other actives' hits a second on the boss x their Shock chance a hit (as Static
+# Shocks reads them), each at PoB's AverageHit for Coursing Current, x the share of the fight the boss is Drenched
+# (drenched_model's uptime; PoB's always-on where no Thunderstorm use rate is read; 0 without Thunderstorm). Its chains
+# (number_of_chains 6) go to other Drenched enemies: none on a lone boss.
+COURSING_ORIGIN_ENTRY = "model-mechb108-coursing-current"
+
+
+def coursing_current_origin_row(parts: list[dict], drenched: float, drench_how: str) -> list[dict]:
+    """The LOW row (R60-8, above): `parts`, one per group holding Coursing Current: {"group", "sources": [(skill, hits a
+    second on the boss, Shock chance a hit 0-1)], "hit": its AverageHit}; `drenched` the boss's Drenched share 0-1."""
+    if not parts:
+        return []
+    drenched = min(max(number(drenched), 0.0), 1.0)
+    total, rows = 0.0, []
+    for part in parts:
+        sources = [(name, max(number(h), 0.0), min(max(number(c), 0.0), 1.0)) for name, h, c in part.get("sources") or ()]
+        shocks = sum(h * c for _, h, c in sources)
+        hit = max(number(part.get("hit")), 0.0)
+        total += shocks * hit * drenched
+        made = ", ".join(f"{name} {h:.2f} hits/s x {c:.1%} Shock" for name, h, c in sources) or "no supported hits"
+        rows.append(f"{part.get('group') or 'its group'}: {made} = {shocks:.3f} Shocks a second x {hit:,.0f} a hit")
+    return [{
+        "label": "Coursing Current: if its projectile hits the Drenched boss it starts from (0 in the headline)*",
+        "value": f"{total:,.1f} DPS", "confidence": "LOW", "entry": COURSING_ORIGIN_ENTRY,
+        "basis": ("RESEARCH60 R60-8: whether the projectile can hit the Shocked enemy it starts from is UNVERIFIED (the "
+                  "text sends it towards ANOTHER nearby Drenched enemy, so the headline keeps 0). This row: one hit on "
+                  "the boss a Shock, only while the boss is Drenched (its projectile collides with Drenched targets "
+                  f"only): {'; '.join(rows)}; Drenched {drenched:.0%} of the fight ({drench_how})"),
+        "play": ("Shock the boss with the supported skill inside your Thunderstorm. If the projectile can hit the boss "
+                 f"it starts from: {total:,.1f} DPS; without Thunderstorm (no Drenched): 0.")}]
 
 
 # Apocalypse's disasters (MECHB7; plans/kw-unleash.md item 1, RESEARCH20 #114, RESEARCH #103). ApocalypsePlayer (PoB

@@ -1,0 +1,278 @@
+# MECHB108 (5 Dec 2026): MECH-B coverage, batch 1. Triggered skills on Shock: Static Shocks (MECH112's model) and
+# Coursing Current (MECHB6's lone-boss note + MECHB108's R60-8 origin row). Stat values from game 26650308
+# GrantedEffectStatSets (scratch/mechb107/statval.py); every use of each stat from scratch/mechb108/statuse.py.
+
+- id: model-mech112-static-shocks
+  title: "Static Shocks: its trigger flag, pulse delay and targets per pulse, read by MECH112's pulse model"
+  kind: model
+  model: static_shocks
+  stats: ["triggered_by_grounding_shocks_support_on_shock_%", "grounding_shocks_pulse_delay_ms",
+          "grounding_shocks_maximum_targets_per_aoe"]
+  confidence: MEDIUM
+  notes: >-
+    All three sit on TriggeredStaticShocksPlayer alone (checked: every 26650308 table's stat columns for the 6 stat ids
+    holding grounding_shock / static_shock, statuse.py: the support's grounding_shocks_chance_%_to_create_orb_on_shocking_
+    enemy 100 on SupportStaticShocksPlayer, the rest on the triggered skill; no Mods, passive or other stat set; PoB's
+    sup_int.lua lists them with no stat map; patch notes 0.5.0: "Static Shocks: Updated description to clarify that it
+    Triggers from Shocking Hits", nothing on its numbers). triggered_by_grounding_shocks_support_on_shock_% 100: the
+    trigger, which models.static_shocks_model gives its rate (one Static Shock attached at a time, re-attached by the next
+    Shock from the group's other skills: their hits a second x Shock chance, assumptions.static_shocks).
+    grounding_shocks_pulse_delay_ms 650: models.STATIC_SHOCKS_PULSE (pulses = floor(duration / 0.65 s)); no carrier
+    changes it (above). grounding_shocks_maximum_targets_per_aoe 6: each pulse hits at most 6 targets; on a lone boss
+    the boss is one of them, so it changes nothing there (adds pulsed nearby are not counted, the model's note).
+  sources: ["builder/search/models.py (STATIC_SHOCKS, static_shocks_model)", "builder/search/assumptions.py (static_shocks)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  status: proposed
+
+- id: model-mechb108-coursing-current
+  title: "Coursing Current: its support's trigger on Shock and its triggered flag (0 on a lone boss; R60-8's LOW origin row)"
+  kind: model
+  model: coursing_current
+  stats: ["triggered_by_deadly_current_support", "support_%_chance_to_trigger_deadly_current_on_shock"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    support_%_chance_to_trigger_deadly_current_on_shock 100 (SupportDeadlyCurrentPlayer) and triggered_by_deadly_current_
+    support (TriggeredDeadlyCurrentPlayer's implicit flag) are the trigger: a Coursing Current each time a hit from the
+    supported skills Shocks. Each sits on its one stat set (checked: statuse.py over every 26650308 table; PoB
+    sup_int.lua 2264 / 2342 with no stat map; patch notes: no Coursing Current / Deadly Current hit, not proof). The
+    projectile goes FROM the Shocked enemy towards another nearby Drenched enemy (cannot_chain_to_previous_targets,
+    projectile_only_collide_with_wet_targets): 0 hits on a lone boss in the headline (MECHB6's models.coursing_current_note,
+    RESEARCH22 #129 MEDIUM); RESEARCH60 R60-8 (UNVERIFIED whether it can hit its origin) asked for a LOW row, now
+    models.coursing_current_origin_row: one hit a Shock on the boss x its Drenched share (Thunderstorm's, the one Drenched
+    source: checked in the model's comment), 0 in the headline. PoB scores the triggered skill 0 (no trigger rate).
+  sources: ["builder/search/models.py (COURSING_CURRENT, coursing_current_note, coursing_current_origin_row)",
+            "builder/search/assumptions.py (coursing_current_origin)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/coursing-current-origin-hit-r60.md"]
+  status: proposed
+
+- id: model-mechb108-frozen-spite
+  title: "Frozen Spite: Ice Fragments on killing Frozen enemies (the preset's adds near the boss; 0 in the headline until a Freeze share on the adds is published, the upper reading a LOW row)"
+  kind: model
+  model: frozen_spite
+  stats: ["triggered_by_frozen_spite_support_%", "support_frozen_spite_%_enemy_maximum_life_dealt_as_cold_damage",
+          "trigger_ballistic_ice_chunks_on_killing_frozen_enemy"]
+  confidence: LOW
+  notes: >-
+    The support's implicit trigger_ballistic_ice_chunks_on_killing_frozen_enemy ("Supported Skills trigger Ice Fragments
+    on killing Frozen Enemies") and the triggered skill's flag (100) and 10% of the slain enemy's maximum Life as Cold
+    damage; each on these two stat sets alone (checked: scratch/mechb108/statuse.py over every 26650308 table for
+    frozen_spite / ballistic_ice_chunk / ice_fragment stat ids; PoB sup_int.lua with no stat map; patch notes: no Frozen
+    Spite hit, not proof). KeywordPopups IceFragment: only one fragment of a group damages an enemy, so one hit a kill.
+    models.frozen_spite_model: the preset's add kills within 1.5 m of the boss (bosses.adds_near) x 10% of an add's Life
+    (bosses.add_life); a kill must be of a FROZEN add by the supported skill, and no lane publishes a Freeze share on the
+    adds, so the headline is 0 with that reason (CLAUDE.md) and the every-add-Frozen reading is a LOW row (before the
+    build's Cold modifiers and the boss's Cold resistance).
+  sources: ["builder/search/models.py (FROZEN_SPITE, frozen_spite_model)", "builder/search/assumptions.py (its call beside
+            bone_shrapnel_model)", "builder/search/bosses.py (adds_near, add_life)"]
+  status: proposed
+
+- id: model-mechb108-plague-burst
+  title: "Plague Burst: triggered when an enemy Poisoned by the supported skill dies (the preset's adds beside the boss; Bursting Plague's store)"
+  kind: model
+  model: plague_burst
+  stats: ["plague_burst_triggered_by_bursting_plague_death"]
+  confidence: LOW
+  notes: >-
+    PlagueBurstPlayer's implicit flag ("Triggered when an enemy Poisoned by a supported skill dies"); on this stat set
+    alone (checked: scratch/mechb108/statuse.py over every 26650308 table for plague_burst / bursting_plague stat ids;
+    PoB with no stat map, so PoB gives the burst no damage; patch notes: no Bursting Plague / Plague Burst hit, not
+    proof). models.plague_burst_model (beside MECH112's death_spread_notes, which said "not added" with adds): the
+    preset's add kills within 1.8 m of the boss (bosses.adds_near) x the supported MAIN skill's Poison chance a hit x one
+    Poison's whole damage held to 20% of an add's Life (bosses.add_life), unscaled and before the boss's Armour; rows:
+    every add killed beside the boss, the store full. A side group's Poison chance isn't published by the bridge: 0, said.
+  sources: ["builder/search/models.py (PLAGUE_BURST, plague_burst_model)", "builder/search/assumptions.py (its call after
+            death_spread_notes)", "builder/search/bosses.py (adds_near, add_life)"]
+  status: proposed
+
+- id: gem-mechb108-wind-wave
+  title: "Wind Wave: a damage-less Knockback blast when you are Stunned while using the supported skill (no effect on DPS)"
+  kind: gem_stat
+  match: '^(trigger_on_stunned_while_performing_supported_skill|support_knockback_wave_on_stunned)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    KnockbackWaveSupport: "Supports any skill that you can use, triggering a blast of wind that Knocks Back enemies if you
+    are Stunned while using it" (GemEffects, 26650308). Its triggered skill KnockbackWavePlayer carries
+    base_deal_no_damage (and knockback stats only: base_knockback_distance 1200, radius 2 m); the two stats sit on
+    SupportKnockbackWavePlayer / KnockbackWavePlayer alone (checked: scratch/mechb108/statuse.py over every 26650308
+    table; PoB Gems.lua "Wind Wave" with no stat map). It deals nothing, so nothing to add to DPS. Whether a Knock Back
+    moves a pinnacle boss (and so the melee uptime after you are Stunned) is UNVERIFIED and not modelled (it fires only
+    when the boss Stuns you; the boss-hit model doesn't read Knock Back): a labelled gap, not a zero by claim.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "data/game-26650308/tables/GemEffects.json"]
+  status: proposed
+
+- id: model-read-umbilicus-flask-on-minions
+  title: '"Your Life Flask also applies to your Minions" (Umbilicus Immortalis; read with its "cannot Die" line by models.minion_deathless / flasks.minion_uptime)'
+  kind: pob_gap
+  model: minion_deathless
+  match: '^Your Life Flask also applies to your Minions$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    The stat your_life_flasks_also_apply_to_your_minions is on one Mods row, UniqueLifeFlasksApplyToMinions1, and its
+    twin minions_cannot_die_while_affected_by_life_flask on MinionsCannotDieWhileAffectedByYourLifeFlasks1; both sit on
+    Umbilicus Immortalis together (checked: scratch/mechb108/statuse.py over every 26650308 table: the two Mods rows and
+    their ModType rows only; PoB Uniques belt.lua: Umbilicus Immortalis carries both, no other unique either; PoB's
+    ModCache leaves both lines unparsed). This line is what puts the flask on the minions: flasks.minion_uptime (MECHC49:
+    the Life flask's uptime on the minions, none under Reverie) is the share of the fight they carry it, and
+    minion_deathless / minion_deaths stop every boss and Minion Pact Kill in that share (MECHB39's entry). The flask's
+    Life recovery on the minions isn't added to their heals (minion_heals): while it runs they can't die anyway, so it
+    moves only the Life they keep after it ends (an UNDERCOUNT of their survival, LOW; the belt's two lines are never
+    apart, so the recovery alone moves nothing else).
+  sources: [builder/search/models.py (MINION_DEATHLESS, minion_deathless), builder/search/flasks.py (minion_uptime), builder/search/assumptions.py (minion_deathless)]
+  status: proposed
+
+- id: model-read-guiding-palm-ally-regen
+  title: '"N% of your Base Life Regeneration is granted to Allies in your Presence" (Guiding Palm; models.minion_regen for your minions)'
+  kind: pob_gap
+  model: minion_regen
+  match: '^[\d.]+% of your Base Life Regeneration is granted to Allies in your Presence$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    total_base_life_regeneration_rate_per_minute_%_granted_to_allies_in_your_presence: one Mods row,
+    UniqueBaseLifeRegenToAllies1 (checked: scratch/mechb108/statuse.py over every 26650308 table; PoB Uniques
+    sceptre.lua: the four Guiding Palm forms only). PoB's ModCache parses it with leftover text, so PoB never applies it.
+    models.minion_regen adds N% of your base Life regeneration (PoB's LifeRegen / (1 + LifeRegenInc %): CalcDefence's
+    baseRegen, your MORE on regeneration not undone, LOW) to each minion in your Presence; the minion death model
+    (minion_boss_kills via minion_heals, Minion Pact's uses per kill) reads it. Other allies (none modelled) aren't.
+  sources: [builder/search/models.py (ALLY_REGEN_BASE, own_base_regen, minion_regen), builder/search/assumptions.py (minion_heals, the Pact regen reader)]
+  status: proposed
+
+- id: model-mechb108-reverberate-aftershock-time
+  title: "Reverberate's increased Aftershock chance per quarter second of Attack time (read by MECHB5 / MECHB7's aftershock_model)"
+  kind: model
+  model: aftershock
+  stats: ["chance_to_aftershock_+%_per_250_ms_attack_time"]
+  skill: [Reverberate, Aftershock III]
+  confidence: MEDIUM
+  notes: >-
+    chance_to_aftershock_+%_per_250_ms_attack_time 15 on SupportReveberatePlayer and SupportAftershockChancePlayerThree
+    only (checked: scratch/mechb108/statuse.py over every 26650308 table; MECHB7's same check incl. PoB Data/Skills and
+    ModCache). models.AFTERSHOCK_PER_QUARTER reads it: the slam's summed Aftershock chance x (1 + 15% x attack time /
+    0.25 s), the attack time PoB's 1 / Speed of the main slam (whether the game uses the base time: UNVERIFIED, MEDIUM;
+    the model's own note). Reverberate is live (Aftershock III supports Slams you use yourself only).
+  sources: ["builder/search/models.py (AFTERSHOCK_PER_QUARTER, aftershock_model)"]
+  status: proposed
+
+- id: gem-mechb108-cascade-placement-furious-slam
+  title: "Furious Slam / Shockwave Totem's cascade Aftershock placement stats: they place only cascade Aftershocks, none of which moves a counted number"
+  kind: gem_stat
+  match: '^(cascade_aftershock_spacing_area_%_override|cascade_aftershock_angle_offset_override)$'
+  replace: []
+  stats: ["cascade_aftershock_spacing_area_%_override", "cascade_aftershock_angle_offset_override"]
+  skill: [Furious Slam, Shockwave Totem]
+  confidence: MEDIUM
+  notes: >-
+    FuriousSlamPlayer: cascade_aftershock_spacing_area_%_override 100 (the default spacing) and _angle_offset_override 20;
+    Shockwave Totem's angle offset. They place CASCADE Aftershocks only, whose two sources are Tectonic Slams
+    (number_of_dual_cascade_aftershocks: an uncounted support part, supports-parts.yaml part:tectonic_aftershock) and
+    Titan's Mountain Splitter (counted as a LOW one-of-three on the boss for a Slam you use yourself, which no
+    placement data narrows) (checked: GEM41's and MECHB80's search of every "cascade_aftershock" stat in every
+    26650308 table; re-run with scratch/mechb108/statuse.py: no new carrier). So, as for Stampede's copies (MECHB80),
+    no number moves; the delayed plain Aftershock of Furious Slam (aftershock_delay_ms 500) is MECHB71's
+    AFTERSHOCK_DELAY reading, a different stat. UNVERIFIED: whether Mountain Splitter's angle on a big boss changes
+    its one-of-three (RESEARCH's in-game test #29, GEM41's entry).
+  sources: ["ledger/entries/gems-gem41.yaml", "ledger/entries/models-mechb80.yaml", "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  status: proposed
+
+- id: model-mechb84-lifelong-friend
+  title: '"Minions Revive N% faster if all your Minions are Companions" (Lifelong Friend; MECHB84 / MECHB87''s models.lifelong_friend)'
+  kind: pob_gap
+  model: lifelong_friend
+  match: '^Minions Revive (\d+(?:\.\d+)?)% faster if all your Minions are Companions$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    PoB's ModCache leaves the line unparsed (" Revive 35% faster if all your Minions are Companions "), so PoB never
+    applies it. models.lifelong_friend (the id its notes already name) reads it from the build's lines: every enabled
+    minion-making skill a Companion (the game's Companion / CreatesCompanion types), a Temporary non-Companion breaking it
+    only while out (exp(-mean out), MECHB87), then each minion skill's revival speed gains the % as increased, read by
+    revive_seconds -> minion_deaths / minion_alive_model. No ledger entry named it before, so the coverage audit showed
+    it open.
+  sources: [builder/search/models.py (LIFELONG_LINE, lifelong_friend), builder/search/assumptions.py (its call)]
+  status: proposed
+
+- id: model-read-mechb59-melee-projectiles
+  title: '"Melee Attacks fire N additional Projectiles" (Stonefist-style Hand Wraps; MECHB59''s models.melee_projectiles_note: none on a lone boss in the headline, rows)'
+  kind: pob_gap
+  model: melee_projectiles
+  match: '^Melee Attacks fire (an|\d+|\(\d+-\d+\)) additional Projectiles?$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    melee_attacks_number_of_additional_projectiles: Mods HandWrapsMarksmanInfluenceProjectileDamage1-3 only (checked:
+    scratch/mechb108/statuse.py over every 26650308 table; COVU1's 14:28 note: reachable through the Hand Wraps map, so
+    not unreachable). PoB parses nothing. models.melee_projectiles_note (MECHB59 / MECHB69 / MECHB71; RESEARCH56 R56-1,
+    RESEARCH68 R68-3) reads it from the build's lines: Falling Thunder (typed Melee + Projectile) gains it only on a use
+    that consumes a Power Charge, and its bolts fire together, so one hits a lone boss (KeywordPopups' group rule) and
+    PoB's Projectile set already counts that hit: x1.000 in the headline; a melee skill with no projectile of its own
+    gains none (R68-3, MEDIUM); rows: every projectile hitting, and "fires N projectiles dealing its own hit" x2 (LOW).
+    COV55 left it open as "a note only"; it is a researched reading with rows (CLAUDE.md: not zeroed by claim), so linked.
+  sources: [builder/search/models.py (MELEE_PROJECTILES, melee_projectiles_note), builder/search/assumptions.py (its call)]
+  status: proposed
+
+- id: model-mechb108-reapers-invocation-cost
+  title: "Reaper's Invocation's support: a triggered spell's Energy cost (the Energy model's, as for every other meta gem)"
+  kind: model
+  model: energy
+  stats: ["generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time"]
+  skill: [SupportReapersInvocationPlayer]
+  confidence: datamined
+  notes: >-
+    SupportReapersInvocationPlayer carries generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time 10 (game
+    26650308), the same cost stat model-stats-energy-cost lists for the other meta supports; that entry's skill list
+    misses this support (its blank display name shows the id). models.energy_model prices each socketed spell 10 Energy
+    per 0.1 s of base cast time for Reaper's Invocation too (META_GEMS "Reaper's Invocation": 30 Energy per Power a melee
+    kill; the event limit's "melee kill" kind).
+  sources: ["ledger/entries/gem-stats-energy.yaml (model-stats-energy-cost)", "builder/search/models.py (META_GEMS, energy_model)"]
+  status: proposed
+
+- id: model-mechb108-grim-feast-orb
+  title: "Grim Feast's Grim Remnant on a minion's death in your Presence (REMNANT_SOURCES' 'Grim Feast' row at models.minion_deaths' rate)"
+  kind: model
+  model: remnants
+  stats: ["grim_remnant_chance_to_spawn_orb_on_minion_death_in_presence_%"]
+  skill: [Grim Feast]
+  confidence: MEDIUM
+  notes: >-
+    GrimFeastPlayer's grim_remnant_chance_to_spawn_orb_on_minion_death_in_presence_% 100 (game 26650308; on this stat set
+    alone: scratch/mechb108/statuse.py). assumptions.REMNANT_SOURCES' "Grim Feast" row takes it as 100% (its words: "a
+    Grim Remnant when one of your Reviving minions dies in your Presence (100%, game files)") at the build's own minion
+    Kills (models.minion_deaths, NEEDS_MINIONS: Sacrifice, Minion Pact, the boss's hits since MECHB87; no flat rate, the
+    user 11 Nov); the Remnants' recovery is models-recovery.yaml's (MECH-C). Its minions taken to die in your Presence
+    (MEDIUM, as the other ally lines).
+  sources: ["builder/search/assumptions.py (REMNANT_SOURCES, NEEDS_MINIONS)", "builder/search/models.py (minion_deaths)"]
+  status: proposed
+
+- id: model-mechb108-lingering-illusion-copy-life
+  title: "Lingering Illusion's copy has 1% of your maximum Life: any boss hit destroys it (REMNANT_SOURCES' 'Lingering Illusion' row)"
+  kind: model
+  model: remnants
+  stats: ["lingering_illusion_clone_base_maximum_life_%_of_owner_maximum_life"]
+  confidence: MEDIUM
+  notes: >-
+    LingeringIllusionSpawnPlayer (and a Rogue Exile's twin): the copy's maximum Life is 1% of yours, so any hit the boss
+    lands on it destroys it. Its Remnants come when a copy is destroyed: REMNANT_SOURCES' "Lingering Illusion" row, the
+    boss destroying one copy every 5 s (THE USER's rate, 9 Nov), 1.76 Remnants each at level 20 (chance_%_to_create_
+    additional_remnant). The copy's Life only confirms "one hit destroys it"; nothing in the build raises it enough to
+    matter (checked: the stat's carriers, scratch/mechb108/statuse.py: these two stat sets only).
+  sources: ["builder/search/assumptions.py (REMNANT_SOURCES 'Lingering Illusion')", "ledger/entries/models-mechb107.yaml"]
+  status: proposed
+
+- id: model-mechb108-cathas-brilliance-radius
+  title: "Catha's Brilliance's aura radius around your minions (2 m): read as the reach of its Ignite (MECHB36's Infernal Legion model); its Blind on the boss is routed to MECH-A"
+  kind: model
+  model: infernal_legion
+  stats: ["minion_cathas_brilliance_blind_aura_radius"]
+  skill: ["Catha's Brilliance"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    SupportCathasBrilliance (game 26650308; the stat on this stat set alone: scratch/mechb108/statuse.py):
+    minion_cathas_brilliance_blind_aura_radius 20 beside infernal_legion_minion_burning_effect_radius 20, "causing enemies
+    near them to be Blinded and Ignited" (PoB other.lua). models.LEGION_RADIUS["Catha's Brilliance"] = 20 is the reach
+    the Ignite model reads (a minion within 2 m of the boss; MECHB36), the same 2 m aura. Its Blind on the boss (less
+    boss accuracy: a defence line) isn't counted here: MECH-A's Blind sources (conditions.py's Blind list) don't read a
+    minion aura yet (routed in MECHB36's note; a GAP, defence only, not DPS).
+  sources: ["builder/search/models.py (INFERNAL_LEGION, LEGION_RADIUS)"]
+  status: proposed

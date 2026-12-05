@@ -1,0 +1,63 @@
+# MECHB107 (5 Dec 2026): trigger flags on triggered skills whose rate an existing MECH-B / GEM model already gives
+# (links; no number moves). Each stat's value is 100 on its carrier (GrantedEffectStatSets ConstantStats, game
+# 26650308, read with scratch/mechb107/statval.py): a "triggered by its support / skill" flag, not a chance below 1.
+
+- id: model-mechb107-trigger-flags
+  title: "Trigger flags held by the models that give the triggered skill its rate (MECHB107; links, no number moves)"
+  kind: model
+  model: skill_models
+  stats: ["triggered_by_flame_pillar_support_%", "triggered_by_bone_shrapnel_support_%",
+          "triggered_by_support_hatching_elementals_%", "triggered_by_escape_shot_%", "triggered_by_lingering_illusion"]
+  confidence: MEDIUM
+  notes: >-
+    Each flag sits on its triggered skill only (checked: the coverage report's sources for each stat, 1-2 carriers each,
+    the ones named here; game 26650308 GrantedEffectStatSets ConstantStats / ImplicitStats), each at 100.
+    Flame Pillar (TriggeredFlamePillarPlayer, triggered_by_flame_pillar_support_% 100): GEM46's models.FLAME_PILLAR /
+    grisly_pyre_model at the supported skill's uses and the boss's Ignited share (ledger gems-gem46.yaml reads its 25%).
+    Bone Shrapnel Explosion (TriggeredBoneShrapnelPlayer, 100): GEM5's models.bone_shrapnel_model (the preset's slain
+    Pinned adds; assumptions.py calls it). Skittering Stone (TriggeredSkitteringStonePlayer / Two, 100): MECHB52's
+    models.skittering_stone_note (a hatch after 5 deaths in 4 m, 1 / 2 a hatch, 10 / 20 s, at most 8 / 12: the stones the
+    preset's add kills keep; PoB makes no minion for it, so its damage stays 0 with that note: an UNDERCOUNT only where a
+    fight has many adds; the support's own support_chance_to_trigger_hatching_elementals_% 100 is RAMP12's claim).
+    Escape Shot's Ice Fragments (EscapeShotIceFragmentPlayer, 100: 7 fragments, 2.5 s Detonation): PoB scores the
+    fragment set at Escape Shot's use (the press model's rate), one hit a group on the boss (MECHB83's KeywordPopups
+    IceFragment guard, RESEARCH74 R74-7), and Freezing Salvo's maker model counts its fragments (models.py, "Escape Shot's
+    fragments a use"). Lingering Illusion's copy (LingeringIllusionSpawnPlayer, triggered_by_lingering_illusion an
+    implicit flag; base_deal_no_damage): its Remnants are assumptions.REMNANT_SOURCES' "Lingering Illusion" row (the
+    user's one destroyed copy every 5 s, 9 Nov; chance_%_to_create_additional_remnant at its level); it deals no damage.
+  sources: ["builder/search/models.py (FLAME_PILLAR, bone_shrapnel_model, skittering_stone_note, the Ice Fragments and
+            Freezing Salvo comments)", "builder/search/assumptions.py (REMNANT_SOURCES, bone_shrapnel_model's call)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  status: proposed
+
+- id: model-mechb107-voltaic-beam-flag
+  title: "Voltaic Barrier's beam flag on its unnamed triggered skill (MECHB107; GEM27's entry names the skill 'Voltaic Barrier', but the stat's carrier has a blank name)"
+  kind: model
+  model: voltaic_beams
+  stats: ["triggered_on_voltaic_barrier_boosted_projectile_collision"]
+  skill: [""]  # (the carrier's blank name in the data; GEM27's entry keeps [Voltaic Barrier])
+  confidence: MEDIUM-LOW
+  notes: >-
+    The stat's one carrier is VoltaicBarrierTriggeredChainLightningPlayer, whose skill name is blank in the data (checked:
+    the coverage report's sources for the stat: 1, that id), so GEM27's model-gem27-voltaic-barrier-beams entry (skill:
+    [Voltaic Barrier]) never matched it. The same model reads it: GEM27's voltaic beams (models.py, "Voltaic Barrier's
+    chaining beams": beams go to up to 3 other enemies within 2 m, none to the boss; RESEARCH36 R36-14). Limited here to the
+    blank name, so it doesn't overlap GEM27's entry (tests/test_ledger.py's two-readers guard).
+  sources: ["ledger/entries/gems-gem27.yaml", "builder/search/models.py (Voltaic Barrier's chaining beams)"]
+  status: proposed
+
+- id: gem-mechb107-summons-totems-flag
+  title: "base_skill_summons_totems: the game's flag stat for the SummonsTotem skill type, which PoB reads from the skill's types (no effect on what's calculated)"
+  kind: gem_stat
+  match: '^base_skill_summons_totems$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    ActiveSkillType row 24 'SummonsTotem' has FlagStat 9976 = base_skill_summons_totems (game 26650308; the stat's only
+    other use is 9 GrantedEffectStatSets ImplicitStats rows: checked by every table's Stat columns,
+    scratch/mechb107 search). PoB makes a skill a totem from SkillType.SummonsTotem (CalcActiveSkill.lua 361,
+    getTotemBaseStats; Global.lua SummonsTotem = 25), which each carrier's PoB skillTypes holds (checked:
+    AncestralWarriorTotemPlayer, MetaMortarCannonPlayer, SummonMetaTotemSpellTotemPlayer, ArtilleryBallistaPlayer,
+    SiegeBallistaPlayer in vendor Data/Skills). So the stat repeats the type PoB already reads: nothing to apply.
+  sources: ["data/game-26650308/tables/ActiveSkillType.json", "vendor/PathOfBuilding-PoE2/src/Modules/CalcActiveSkill.lua 361"]
+  status: proposed

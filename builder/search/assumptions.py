@@ -2385,8 +2385,10 @@ def minion_regens(build: Build, found: list[models.Skill], rows: dict | None, li
                     rows[key] = next(iter(build.call("useRates", indices=[group_at["index"]],
                                                      actives=[n])["rates"]), None) or {}
     texts = [e["text"] for e in build.call("sourceLines")["lines"]]
-    own = models.number(build.call("stats", fields=["Life"]).get("Life"))
-    return {key: models.minion_regen(models.number(copy_row(rows, key).get("minionLifeRegen")), life, own, texts)[0]
+    own_stats = build.call("stats", fields=["Life", "LifeRegen", "LifeRegenInc"])  # (MECHB108: Guiding Palm's base)
+    own, own_base = models.number(own_stats.get("Life")), models.own_base_regen(own_stats)
+    return {key: models.minion_regen(models.number(copy_row(rows, key).get("minionLifeRegen")), life, own, texts,
+                                     own_base)[0]
             for key, life in lives.items()}
 
 
@@ -2511,8 +2513,10 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     # (MECHB94) `wanted`: (skill, socket group) copies (minion_boss_kill_rates'), each by its own row
     lives = {k: models.number(copy_row(rows, k).get("minionLife")) for k in wanted}
     texts = [e["text"] for e in build.call("sourceLines")["lines"]]
-    own = models.number(build.call("stats", fields=["Life"]).get("Life"))
-    regens = {k: models.minion_regen(models.number(copy_row(rows, k).get("minionLifeRegen")), lives[k], own, texts)[0]
+    own_stats = build.call("stats", fields=["Life", "LifeRegen", "LifeRegenInc"])  # (MECHB108: Guiding Palm's base)
+    own, own_base = models.number(own_stats.get("Life")), models.own_base_regen(own_stats)
+    regens = {k: models.minion_regen(models.number(copy_row(rows, k).get("minionLifeRegen")), lives[k], own, texts,
+                                     own_base)[0]
               for k in wanted}
 
     def deaths(copy: tuple, heal: float) -> float:
@@ -4548,6 +4552,46 @@ def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[
                       "duration": models.number(row.get("duration")),
                       "pulse": models.number(row.get("AverageHit")), "pob": pob})
     return models.static_shocks_model(parts)
+
+
+def coursing_current_origin(build: Build, found: list, stat_notes: list[dict]) -> list[dict]:
+    """(MECHB108, R60-8) models.coursing_current_origin_row's inputs: in each enabled group holding Coursing Current,
+    every other active skill's hits a second on the boss (_skill_hits, as static_shocks) and its Shock chance a hit, the
+    triggered skill's AverageHit (its useRates row); the boss's Drenched share from drenched_model's note in
+    `stat_notes` (its "N% uptime" / "none"), PoB's always-on with Thunderstorm but no note, 0 without Thunderstorm."""
+    press = getattr(build.objective, "press_scales", None) or {}
+    parts = []
+    for group in build.groups():
+        if not group["enabled"]:
+            continue
+        skills = group.get("skills") or []
+        n = next((i for i, x in enumerate(skills, 1) if x["name"] == models.COURSING_CURRENT), 0)
+        if not n:
+            continue
+        sources = []
+        for i, x in enumerate(skills, 1):
+            if i == n or x.get("disabled"):
+                continue
+            hits, row = _skill_hits(build, group, i, press)
+            chance = min(models.number(row.get("ShockChancePerHit")), 100.0) / 100
+            if hits > 0 and chance > 0:
+                sources.append((row.get("name") or x["name"], hits, chance))
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+        parts.append({"group": skills[0]["name"] if skills else "", "sources": sources,
+                      "hit": models.number(row.get("AverageHit"))})
+    if not parts:
+        return []
+    note = next((x for x in stat_notes if x.get("entry") == models.DRENCH_ENTRY), None)
+    if note is not None:
+        value = str(note.get("value"))
+        got = re.match(r"\s*([\d.]+)%", value)
+        drenched = float(got.group(1)) / 100 if got else 0.0
+        how = f"Thunderstorm's own row: {value}"
+    elif any(s.name == models.DRENCH_SKILL for s in found):
+        drenched, how = 1.0, "Thunderstorm with no use rate read: PoB's always-on"
+    else:
+        drenched, how = 0.0, "no Thunderstorm, the one Drenched source"
+    return models.coursing_current_origin_row(parts, drenched, how)
 
 
 def support_dots(build: Build, found: list[models.Skill], curses: list[models.CurseUse], stats: dict,
@@ -7200,6 +7244,13 @@ class Assumptions:
             # reason until the presets carry add Life and a Pin share on the adds, never a flat guess)
             hand_notes = hand_notes + models.bone_shrapnel_model(
                 models.number(stats.get(bosses.KILLS_STAT)), None, None, None, 1.0)[1]
+        if any(models.FROZEN_SPITE in names for names in supports.values()):  # (MECHB108: 0 in the headline until a
+            # Freeze share on the adds is published; the upper reading a row)
+            spite_boss = stats.get("_boss") or bosses.DEFAULT
+            spite_adds = bosses.adds_near(spite_boss, models.FROZEN_SPITE_REACH)
+            spite_life = bosses.add_life(spite_boss)
+            hand_notes = hand_notes + models.frozen_spite_model(spite_adds[0], spite_life[0], None,
+                                                                f"{spite_adds[2]}; {spite_life[1]}")
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)
@@ -7864,6 +7915,15 @@ class Assumptions:
         spread_gems = {g["name"] for grp in build.groups() if grp["enabled"] for g in grp.get("gems") or []
                        if g.get("enabled", True)}  # (MECH112: Contagion / Bursting Plague / Shock Conduction II rows)
         hand_notes += models.death_spread_notes(found, spread_gems, stats, forbidden)
+        if models.PLAGUE_BURST in spread_gems:  # (MECHB108: Plague Burst from the preset's Poisoned adds beside the boss)
+            plague_boss = stats.get("_boss") or bosses.DEFAULT
+            plague_near = bosses.adds_near(plague_boss, models.PLAGUE_BURST_REACH)
+            plague_life = bosses.add_life(plague_boss)
+            plague_main = main is not None and models.PLAGUE_BURST in (supports.get(main.group) or ())
+            plague_mods, plague_notes = models.plague_burst_model(
+                plague_near[0], models.number(stats.get(bosses.KILLS_STAT)), plague_life[0],
+                stats if plague_main else None, f"{plague_near[2]}; {plague_life[1]}", forbidden)
+            hand_mods, hand_notes = hand_mods + plague_mods, hand_notes + plague_notes
         hand_notes += lifelong_notes  # (MECHB84)
         hand_notes += models.on_death_rows(spread_gems | {x.name for x in found},  # (MECHB84, A49-10)
                                            set(getattr(build.objective, "on_death", None) or ()), stats)
@@ -8225,6 +8285,7 @@ class Assumptions:
         static, static_notes = static_shocks(build, main)  # (MECH112: pulses from the Static Shock on the boss)
         hand_mods += [models.added_input("StaticShocks", static)] if static > 0 else []
         hand_notes += static_notes
+        hand_notes += coursing_current_origin(build, found, stat_notes)  # (MECHB108, R60-8: its LOW origin row, 0 in the headline)
         for note in static_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         growth, growth_notes = accelerated_growth(build, found, [e["text"] for e in source_lines], stats,
