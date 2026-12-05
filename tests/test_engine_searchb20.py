@@ -85,3 +85,22 @@ def test_rune_line_hooks_run_in_a_real_search(engine):
     assert heart["value"] == "0" and "no Runic Reprieve" in heart["basis"]
     proj = next(n for k, n in notes.items() if "Projectile Hits" in k)
     assert "reduced Damage taken on average" in proj["value"]
+
+
+def test_grasping_mail_catalyst_scales_its_ring_mod_on_real_pob(engine):
+    """SEARCHB20 before / after on a stripped build: a rare Grasping Mail with a ring Mana mod, plain (Quality 20) vs
+    Neural Catalyst 20% (defence quality off, the lower reading): maximum Mana +20 of the mod's 100; Armour falls by its
+    20% quality."""
+    row = json.loads(ET.read_text(encoding="utf-8"))["rows"][0]
+    engine.call("loadXml", xml=codes.decode(row["code"]))
+    head = ["Rarity: Rare", "Test Mail", "Grasping Mail", "Item Level: 82"]
+    tail = ["Implicits: 2", "Can roll Ring Modifiers", "Catalysts can be applied to this item"]
+    plain = "\n".join(head + ["Quality: 20"] + tail + ["+100 to maximum Mana"])
+    catalysed = "\n".join(head + ["Quality: 0", "Catalyst: Neural", "CatalystQuality: 20"] + tail
+                          + ["{tags:mana}+100 to maximum Mana"])
+    fields = ["Mana", "Armour"]
+    got = engine.call("itemDeltas", cases=[{"slot": "Body Armour", "raw": plain}, {"slot": "Body Armour", "raw": catalysed}],
+                      fields=fields)["results"]
+    print("PROBE grasping mail plain", got[0], "catalysed", got[1])
+    assert 19 <= got[1]["Mana"] - got[0]["Mana"] <= 40  # (+20 base, x the build's increased Mana)
+    assert got[1]["Armour"] < got[0]["Armour"]

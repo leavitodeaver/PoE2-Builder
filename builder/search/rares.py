@@ -827,6 +827,26 @@ def catalyst_matches(catalyst: str, affix: Affix, tags_by_id: dict[str, tuple[st
 MAXIMUM_QUALITY = re.compile(r"^\+(\d+)% to Maximum Quality$")
 
 
+# (SEARCHB20; the manager's 15:10 lead from COVP2, an UNDERCOUNT) A base whose implicit says "Catalysts can be applied to
+# this item" takes catalyst quality like a Ring / Amulet: Grasping Mail's four rows (PoB Bases/body.lua 3627-3680; the
+# only base implicit of its kind in PoB's bases: checked every base's implicit text for "Catalyst"). Behind
+# gear.SWITCH_CATALYST_BODY (OFF). An item holds one quality: on a catalysed body armour the catalyst quality is taken to
+# REPLACE its defence quality (the lower reading: catalysed_body_text writes Quality: 0; whether both apply is
+# UNVERIFIED: a row in the craft note).
+CATALYST_IMPLICIT = "Catalysts can be applied to this item"
+
+
+def catalysable(base: dict) -> bool:
+    """A Ring / Amulet, or a base with the CATALYST_IMPLICIT line."""
+    return base.get("type") in CATALYST_TYPES or any(
+        line.strip() == CATALYST_IMPLICIT for line in (base.get("implicit") or "").splitlines())
+
+
+def catalysed_body_text(text: str) -> str:
+    """A catalysed item text with its defence quality off (CATALYST_IMPLICIT's note): "Quality: N" -> "Quality: 0"."""
+    return re.sub(r"^Quality: \d+$", "Quality: 0", text, count=1, flags=re.M)
+
+
 def catalyst_quality(base: dict) -> int:
     """(SEARCHC3; the manager's ruling, 23 Nov 16:36) The catalyst quality this ring or amulet reaches: the usual 20 plus
     its own "+N% to Maximum Quality" implicit (game stat local_maximum_quality_+: Breach Ring 20, Refined Breach Ring 25),

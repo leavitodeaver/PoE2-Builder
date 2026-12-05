@@ -102,3 +102,31 @@ def test_heart_ward_regen_from_reprieve_blocked_hits():
     none, notes = models.heart_ward_regen_mods([line], 0.0, 200.0, 1000.0)
     assert none == [] and "no Runic Reprieve" in notes[0]["basis"]
     assert model_entry(line).id == "model-searchb20-heart-ward-regen"
+
+
+def test_grasping_mail_is_catalysable_behind_an_off_switch(monkeypatch):
+    """(SEARCHB20; the manager's 15:10 lead) rares.catalysable: Rings / Amulets and a base with "Catalysts can be applied
+    to this item" (Grasping Mail); gear.SWITCH_CATALYST_BODY OFF by default; catalysed_body_text drops the defence
+    quality (the lower reading)."""
+    from builder.search import gear, rares
+
+    mail = {"name": "Grasping Mail", "type": "Body Armour",
+            "implicit": "Can roll Ring Modifiers\nCatalysts can be applied to this item"}
+    assert rares.catalysable(mail) and rares.catalysable({"type": "Ring"})
+    assert not rares.catalysable({"name": "Hexer's Robe", "type": "Body Armour", "implicit": ""})
+    monkeypatch.delenv(gear.SWITCH_CATALYST_BODY, raising=False)
+    assert not gear.catalyst_body_enabled()
+    monkeypatch.setenv(gear.SWITCH_CATALYST_BODY, "1")
+    assert gear.catalyst_body_enabled()
+    text = "Rarity: Rare\nX\nGrasping Mail\nItem Level: 82\nQuality: 20\nCatalyst: Neural\nCatalystQuality: 20"
+    assert "Quality: 0\n" in rares.catalysed_body_text(text) and "CatalystQuality: 20" in rares.catalysed_body_text(text)
+
+
+def test_grasping_mail_base_data_carries_the_catalyst_implicit():
+    from builder.data import GameData
+    from builder.search import rares
+
+    bases = [b for b in GameData().bases if b["name"].endswith("Grasping Mail")]
+    assert bases and all(rares.catalysable(b) for b in bases)
+    assert not any(rares.catalysable(b) for b in GameData().bases
+                   if b["type"] not in rares.CATALYST_TYPES and not b["name"].endswith("Grasping Mail"))

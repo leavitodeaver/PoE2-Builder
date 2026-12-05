@@ -36,7 +36,7 @@ from builder.search.flasks import (
 from builder.search.rares import (
     MAGIC_LIMIT, RUNE_KEEP, SCREEN_KEEP, Affix, AffixPools, RuneCatalog, magic_price, magic_text, rare_price, rare_text,
     NOT_IN_SEALED, exclusion_group, is_elemental_resistance, socket_count, unique_text, with_runes, FLUX_NAMES, fluxed,
-    ALDUR_RUNES, AldurConverter, aldur_weapon, CATALYSTS, CATALYST_TYPES, CATALYSTS_PER_20, CATALYST_QUALITY,
+    ALDUR_RUNES, AldurConverter, aldur_weapon, CATALYSTS, CATALYST_TYPES, catalysable, catalysed_body_text, CATALYSTS_PER_20, CATALYST_QUALITY,
     catalyst_matches, catalysed_text, catalyst_quality, implicit_tags, aldur_implicit_row, mod_lines, roll,
     INHERENT_SKILL,
 )
@@ -314,6 +314,16 @@ SWITCH_CATALYST = "POE2_SEARCH_CATALYST"
 
 def catalyst_enabled() -> bool:
     return os.environ.get(SWITCH_CATALYST, "1") != "0"
+
+
+# (SEARCHB20) Catalyst quality on a non-jewellery base that allows it (rares.catalysable: Grasping Mail), OFF until
+# measured; "1" turns it on. The trial is the Ring / Amulet one without the Essence of the Breach route (poe2db: that
+# Essence works on Rings and Amulets), and the body armour's defence quality goes to 0 when catalysed (the lower reading).
+SWITCH_CATALYST_BODY = "POE2_SEARCH_CATALYST_BODY"
+
+
+def catalyst_body_enabled() -> bool:
+    return os.environ.get(SWITCH_CATALYST_BODY, "0") == "1"
 
 
 # (SEARCHC3; R55-12) The Breach Ring quality route: game mod EssenceBreach, local_maximum_quality_+ 20, a Level 1 prefix
@@ -1143,7 +1153,8 @@ class Gear:
             return augmented[max(range(len(augmented)), key=lambda i: (self.adjusted(scored[i][0], augmented[i]), -i))]
         if augmented:
             return augmented[0]
-        if not magic and catalyst_enabled() and base["type"] in CATALYST_TYPES:  # (SEARCHC2: catalyst quality)
+        if not magic and catalyst_enabled() and (base["type"] in CATALYST_TYPES or (
+                catalyst_body_enabled() and catalysable(base))):  # (SEARCHC2: catalyst quality; SEARCHB20: Grasping Mail)
             catalysed = self.catalyst_trial(slot, base, base_option, level, chosen, current, left, deadline)
             if catalysed is not None:
                 return catalysed
@@ -1311,7 +1322,8 @@ class Gear:
         extra = (self.ctx.payload.get("breach_quality_prices") or {}).get(BREACH_ESSENCE)
         annul = self.ctx.influence_prices.get(influence.ANNUL)
         routes = [(top, 0.0)]
-        if self.ctx.ssf or (extra is not None and annul is not None):
+        jewellery = base["type"] in CATALYST_TYPES  # (SEARCHB20: the Essence route is the Ring / Amulet one)
+        if jewellery and (self.ctx.ssf or (extra is not None and annul is not None)):
             routes.append((top + BREACH_ESSENCE_QUALITY, 0.0 if self.ctx.ssf else extra + BREACH_ANNULS * annul))
         cases = []
         for name in names:
@@ -1321,7 +1333,10 @@ class Gear:
                     cases.append((name, cost, quality))
         if not cases:
             return None
-        scored = self.deltas(slot, [catalysed_text(plain_text, chosen, tags, n, q, own) for n, _, q in cases])
+        texts = [catalysed_text(plain_text, chosen, tags, n, q, own) for n, _, q in cases]
+        if not jewellery:  # (SEARCHB20: one quality on the item: the defence quality goes, the lower reading)
+            texts = [catalysed_body_text(t) for t in texts]
+        scored = self.deltas(slot, texts)
         plain = current - self.lam * rare_price(slot, chosen)
         # (ties go to the cheaper case: quality no line feels never wins on a tie)
         value, _, name, cost, quality = max(((s - self.lam * (rare_price(slot, chosen) + c), -c, n, c, q)
@@ -1351,9 +1366,13 @@ class Gear:
             if quality == 65 and infuser is not None:
                 rows += (f"Row, NOT counted: 75% with {BREACH_INFUSER} ({infuser:.3g} div each) while the Essence's line "
                          f"is still on; its step per use and its chance to corrupt the ring are UNVERIFIED",)
+        if not jewellery:
+            rows += (f"Row (UNVERIFIED): its defence quality kept beside the catalyst's (scored with it off: the lower "
+                     f"reading)",)
         price = None if self.ctx.ssf else rare_price(slot, chosen) + cost
+        final = catalysed_text(plain_text, chosen, tags, name, quality, own)
         return ItemOption(f"Rare {base['type']}", base["name"], base["type"], base.get("subType"),
-                          catalysed_text(plain_text, chosen, tags, name, quality, own), False, price,
+                          final if jewellery else catalysed_body_text(final), False, price,
                           "ssf" if self.ctx.ssf else "estimate (craft route: catalysts)", base_option.level, rare=True,
                           affixes=tuple(line for a in chosen for line in a.lines), craft_route=(note, *rows))
 
