@@ -815,6 +815,42 @@ def cached_templates(src: Path = POB_SRC) -> dict[str, bool]:
     return found
 
 
+# (COVU3, 5 Dec 2026) The uniques the tool adds where PoB's list has none (builder/data/tool_uniques.json: The Master's
+# Reach; GEM59's "replaces" copies of PoB's own uniques are left to PoB's rows) have no rows in PoB's dumped gaps.json, so context.corrected_raw added no ledger
+# stand-in for their lines PoB ignores: The Master's Reach's "(80-100)% of damage taken from enemies with an Open Weakness
+# Recouped as Life" (COV33's items-recoup-life-open-weakness) was never applied (PoB part-parses it, ModCache 5278:
+# leftover text, so nothing). Their ignored lines: each line whose template (at its top roll, and as written) PoB's
+# ModCache doesn't parse whole, or doesn't hold, and that Item.lua doesn't read itself (ITEM_TEXT_READS). A line PoB
+# never cached but would parse can only gain a stand-in if a ledger entry translates it, and every such entry is a
+# pob_gap (PoB ignores the line), so nothing is counted twice.
+RANGE_ROLL = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")
+TOOL_UNIQUE_SKIP = re.compile(r"^(?:Implicits: \d+|Requires .*|Quality: .*|Variant: .*|Selected Variant: .*|"
+                              r"League: .*|Source: .*|Has Alt Variant.*|Item Level: .*|Sockets: .*|Rune: .*|LevelReq: .*|"
+                              r"(?:Selected )?Base Variant: .*)$")
+
+
+@lru_cache(maxsize=1)
+def tool_unique_gaps() -> dict[str, frozenset[str]]:
+    """(COVU3, above) {tool unique name: its lines (variant tags stripped) PoB ignores}."""
+    from builder.data import tool_uniques
+
+    cached = cached_templates()
+    tag = re.compile(r"\{[^}]*\}")
+    out: dict[str, set[str]] = {}
+    for unique in tool_uniques():
+        if unique.get("replaces"):  # (GEM59's newer copies of PoB's own uniques: PoB's gaps rows hold those)
+            continue
+        for line in unique["raw"].splitlines()[2:]:
+            text = tag.sub("", line).strip()
+            if not text or TOOL_UNIQUE_SKIP.match(text) or any(rx.match(text) for rx, _ in ITEM_TEXT_READS):
+                continue
+            rolled = RANGE_ROLL.sub(lambda m: m.group(2), text)
+            if cached.get(template(rolled)) or cached.get(template(text)):
+                continue
+            out.setdefault(unique["name"], set()).add(text)
+    return {name: frozenset(lines) for name, lines in out.items()}
+
+
 # Lines ModParser ignores but PoB's Classes/Item.lua reads from the item text itself (COV36), each with its probe:
 # - "This item gains bonuses from Socketed Items as though it was <type>" (Darkness Enthroned's five variants, The Bringer
 #   of Rain, Grasping Ring): Item.lua 1279 captures <type> into socketedAugmentTypeOverride and GetSocketedAugmentTypes
@@ -1527,7 +1563,8 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
 
     if raw:
         # (COV72, SEARCHB21's find) and two split lines of one unique joined, as the game's Exclusive row holds them
-        unique_templates = frozenset(template(gap["line"]) for gap in gaps["uniques"]) | joined_unique_templates(gaps)
+        unique_templates = frozenset(template(gap["line"]) for gap in gaps["uniques"]) | joined_unique_templates(gaps) | frozenset(
+            template(line) for lines in tool_unique_gaps().values() for line in lines)  # (COVU3: tool uniques' text)
         # b. affixes, runes, jewel mods
         for affix in raw["affixes"]:
             kind = POOLS.get(affix["pool"], "affix")

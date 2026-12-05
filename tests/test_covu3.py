@@ -87,3 +87,28 @@ def test_remove_bleed_on_life_flask_shortens_self_bleed(monkeypatch):
     assert cut < plain and "Remove Bleeding" in notes[0]["basis"]
     # no flask uses: the full 5 s
     assert boss_hits.self_bleed(texts + [line], stats, (0.0, "none"))[0] == pytest.approx(plain)
+
+
+def test_tool_uniques_get_their_ledger_stand_ins():
+    """The Master's Reach comes from tool_uniques.json (PoB has no copy), so PoB's gaps.json has no row for its lines:
+    coverage.tool_unique_gaps gives its ignored ones, and the Open Weakness recoup's stand-in now applies."""
+    from builder.ledger import item_lines, translate
+    from builder.ledger.coverage import tool_unique_gaps
+    line = "(80-100)% of damage taken from enemies with an Open Weakness Recouped as Life"
+    gaps = tool_unique_gaps()
+    assert line in gaps["The Master's Reach"]
+    # lines PoB parses stay out; GEM59's "replaces" copies are left to PoB's own gap rows
+    assert "+(75-125) to maximum Life" not in gaps["The Master's Reach"]
+    assert set(gaps) == {"The Master's Reach"} or all(n != "Nightfall" for n in gaps)
+    entry, lines = translate(line)
+    assert entry.id == "items-recoup-life-open-weakness" and entry.on_items
+    assert item_lines(lines) and "Recouped as Life" in item_lines(lines)[0]
+
+
+def test_master_s_reach_option_carries_the_recoup_stand_in():
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    ctx = Context(make_payload(BuildRequest(main_skill="Sunder")))
+    reach = next(u for u in ctx.data.uniques if u["name"] == "The Master's Reach")
+    lines = ctx.corrected_raw(reach["name"], reach["raw"]).split("\n")
+    assert any(t.startswith("LedgerShare:OpenWeakness") and "Recouped as Life" in t for t in lines), lines

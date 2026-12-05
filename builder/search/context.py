@@ -590,6 +590,11 @@ class Context:
         found: dict[str, set[str]] = {}
         for gap in self.gaps.get("uniques", []):
             found.setdefault(gap["unique"], set()).add(gap["line"])
+        # (COVU3) the uniques the tool adds (tool_uniques.json) have no rows in PoB's gaps: their ignored lines from PoB's
+        # ModCache (coverage.tool_unique_gaps), so their ledger stand-ins apply (The Master's Reach's Open Weakness recoup)
+        from builder.ledger.coverage import tool_unique_gaps
+        for name, lines in tool_unique_gaps().items():
+            found.setdefault(name, set()).update(lines)
         return found
 
     def corrected_raw(self, name: str, raw: str) -> str:
