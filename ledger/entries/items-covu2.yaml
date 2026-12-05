@@ -45,3 +45,22 @@
   sources: ["builder/search/models.py (CORPSE_KEEP, corpse_keep_factor, corpse_model)", "builder/search/assumptions.py (corpse_keep)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua:2234 (Corpse Conservation constant 25)"]
   status: proposed
+
+- id: model-covu2-gloomform-smoke-cloud
+  title: 'Gloomform, "You have a Smoke Cloud around you while stationary" read by conditions.smoke_cloud_blind (the Blinded box)'
+  kind: pob_gap
+  model: conditions
+  match: '^You have a Smoke Cloud around you while stationary$'
+  replace: []
+  confidence: theory
+  notes: >-
+    COVU2: UniqueSmokeCloudWhenStationary1 (smoke_cloud_while_stationary_radius 20 = 2 m; checked: every Stats id holding
+    smoke, game 26650308, and their Mods / PassiveSkills users: this is its one carrier; poe2db Gloomform, 5 Dec 2026).
+    "Enemies standing in Smoke Clouds are Blinded" (KeywordPopups SmokeCloud). PoB ignores the line. Now a source for
+    PoB's conditionEnemyBlinded (debuff_uptime): Blinded all fight but the dodge rolls while the build stands still
+    (_standing_still) and fights within 2 m of the boss (_boss_metres, centre to centre: the lower reading, the boss's
+    body edge UNVERIFIED); 0 when it walks while using skills or stands further. Moves Gloomform builds with "against
+    Blinded" lines or that rely on Blind's own effect.
+  sources: ["builder/search/conditions.py (SMOKE_STATIONARY, smoke_cloud_blind, debuff_uptime)",
+            "data/game-26650308/tables KeywordPopups SmokeCloud, Mods UniqueSmokeCloudWhenStationary1"]
+  status: proposed

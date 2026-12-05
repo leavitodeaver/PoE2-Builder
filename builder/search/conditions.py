@@ -7361,6 +7361,9 @@ def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
         if extra := (stats.get("_debuff_extra") or {}).get(var):  # (MECH76: a skill's own debuff, e.g. Shattering Roar)
             down *= 1 - min(max(extra[0], 0.0), 1.0)
             how.append(extra[1])
+        if var == "conditionEnemyBlinded" and (smoke := smoke_cloud_blind(lines, stats)):  # (COVU2: SMOKE_STATIONARY)
+            down *= 1 - min(max(smoke[0], 0.0), 1.0)
+            how.append(smoke[1])
         if not how:
             return 0.0, ""
         up = 1 - down
@@ -17850,3 +17853,33 @@ class Conditions:
     def quests(self) -> dict[str, str]:
         config = self.build.call("getConfig")["input"]
         return {q["label"]: config.get(q["var"]) or "None" for q in self.build.call("questOptions")["quests"]}
+
+
+# Gloomform's "You have a Smoke Cloud around you while stationary" (COVU2, 5 Dec 2026; the coverage ranking's open row
+# 13.4 unique + 0.9 affix). The Mod UniqueSmokeCloudWhenStationary1 (smoke_cloud_while_stationary_radius 20: 2 m) is
+# the one carrier of this stat (checked: every Stats id holding smoke, game 26650308, and their Mods / PassiveSkills
+# users: the others are a flask's, a quiver's when-Hit, gloves' on-Rampage and a trap trigger, each its own stat; poe2db
+# Gloomform, 5 Dec 2026). Smoke Clouds: "Enemies standing in Smoke Clouds are Blinded" (KeywordPopups SmokeCloud). PoB
+# parses nothing of it (ModCache: no entry; the line is ignored), so the Blinded box never saw it: an UNDERCOUNT of the
+# "against Blinded" lines and of Blind's own effect for a Gloomform build that fights within 2 m. Read: Blinded while the
+# build stands still (_standing_still: the line itself makes standing still the build's play unless moving scores
+# better) and the boss is within the cloud (the distance the build fights from, _boss_metres, against 2 m: centre to
+# centre as the Presence reading does; whether the game counts the boss's body edge is UNVERIFIED, the lower reading),
+# all fight but the dodge rolls (moving: no cloud).
+SMOKE_STATIONARY = re.compile(r"^You have a Smoke Cloud around you while stationary$", re.I)
+SMOKE_STATIONARY_RADIUS = 2.0  # metres (the Mod's 20; KeywordPopups SmokeCloud's default 2 m)
+
+
+def smoke_cloud_blind(lines: list[str], stats: dict) -> tuple[float, str] | None:
+    """(COVU2) (share of the fight the boss stands Blinded in Gloomform's cloud, how), or None without the line."""
+    if not any(SMOKE_STATIONARY.match((t or "").strip()) for t in lines):
+        return None
+    standing, _ = _standing_still(lines, stats)
+    if not standing:
+        return 0.0, "Gloomform's Smoke Cloud: the build moves while using skills, so no cloud (0)"
+    metres = _boss_metres(stats)
+    if metres > SMOKE_STATIONARY_RADIUS:
+        return 0.0, f"Gloomform's Smoke Cloud: the boss {metres:g} m away, outside the cloud's {SMOKE_STATIONARY_RADIUS:g} m (0)"
+    rolling = min(max(number(stats.get("_rolling")), 0.0), 1.0)
+    return 1.0 - rolling, (f"Gloomform's Smoke Cloud while you stand still: the boss {metres:g} m away, inside its "
+                           f"{SMOKE_STATIONARY_RADIUS:g} m" + (f", but not during dodge rolls ({rolling:.0%})" if rolling else ""))

@@ -37,3 +37,18 @@ def test_corpses_not_destroyed_serve_more_uses():
     # no supply: still nothing (0 x anything), and no reuse note
     after, notes = models.corpse_model([detonate], [], {models.CORPSE_KEEP_STAT: {"all": 40.0}})
     assert rate(after) == 0 and not any("reused" in n["label"] for n in notes)
+
+
+def test_gloomform_smoke_cloud_blinds_a_boss_within_two_metres_while_standing():
+    from builder.search import conditions
+    line = "You have a Smoke Cloud around you while stationary"
+    blinded = conditions.debuff_uptime("conditionEnemyBlinded")
+    near = {"_distance_choice": (1.5, "melee"), "_rolling": 0.1}
+    assert conditions.smoke_cloud_blind([line], near)[0] == pytest.approx(0.9)  # all fight but the dodge rolls
+    value, basis = blinded([line], near)[:2]
+    assert value and "Smoke Cloud" in basis
+    far = {"_distance_choice": (6.0, "ranged")}
+    assert conditions.smoke_cloud_blind([line], far)[0] == 0.0
+    moving = {"_distance_choice": (1.5, "melee"), "_moving": True}
+    assert conditions.smoke_cloud_blind([line], moving)[0] == 0.0
+    assert conditions.smoke_cloud_blind(["+10 to Dexterity"], near) is None
