@@ -7757,6 +7757,8 @@ class Assumptions:
         valako_mods, valako_notes, valako_groups = self.valakos_charge(stats, found, main)
         hit_cut(build, dusk_mods + valako_mods, main.name if main else None)  # (MECHB52: the pause; Valako's charge)
         defiler_mods, defiler_notes = models.dark_defiler_model(texts, found, main, stats)  # (MECHB38)
+        loyal_mods, loyal_notes = models.sacrifice_of_loyalty_model(texts, found, main, stats)  # (JEWEL16)
+        defiler_mods, defiler_notes = defiler_mods + loyal_mods, defiler_notes + loyal_notes
         giant_mods, giant_notes = models.gigantic_revived_model(texts, found, main, stats)  # (MECHB39)
         squall_mods, squall_notes = models.lord_squall_model(texts, found, main, stats)  # (MECHB74, R70-4)
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)

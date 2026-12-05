@@ -99,3 +99,26 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua:7377", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua:5573-5576"]
   test_in_game: "Frostflame Nova on a boss Ignited hard vs barely: how much faster does the Freeze bar fill?"
   status: proposed
+
+- id: model-jewel16-sacrifice-of-loyalty
+  title: '"You deal N% more Damage per M total Power of your Undead Minions" (Sacrifice of Loyalty, the Abyssal Timeless keystone; models.sacrifice_of_loyalty_model)'
+  kind: pob_gap
+  model: sacrifice_of_loyalty
+  match: '^You deal (\d+(?:\.\d+)?)% more Damage per (\d+) total Power of your Undead Minions$'
+  replace: []
+  confidence: LOW
+  notes: >-
+    PoB's ModCache reads the line as nil (ModCache.lua 9914-9915): 0 before. Sacrifice of Loyalty is the Abyssal
+    Timeless jewel's keystone (builder/data/timeless.json abyss_keystone_2; its other line, "Undead Minions have 25%
+    less maximum Life", PoB parses). The model: N% more Damage on you per whole M of total Power, the Power being the
+    build's Persistent undead minions alive on average (dark_defiler_model's count: CreatesUndeadMinion summons at
+    their limit less the share dead; temporary ones not counted, an UNDERCOUNT) x each minion's Power. Each minion's
+    Power: UNVERIFIED (checked: no Power column in MonsterVarieties (research80's 26650308 export) or MonsterTypes
+    (its first unnamed column is 100 on 1,524 of 1,571 rows, bosses included); PoB carries none), so the game's own
+    definition (KeywordPopups Power: "An average monster has a Power of 1", Normal x1) as a LOW stand-in, rows at 0.5
+    and 3 (the definition's range). Moves: builds with the keystone and Persistent undead minions (+1% per 2 alive
+    at Power 1). Research question in JEWEL16's report: a player minion's Power.
+  sources: ["builder/search/models.py (SACRIFICE_OF_LOYALTY, sacrifice_of_loyalty_model, undead_alive)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9914-9915", "data/game-26650308/tables/KeywordPopups.json (Power)"]
+  test_in_game: "Sacrifice of Loyalty with 10 Skeletal Warriors out: does your damage read +5% (Power 1 each)?"
+  status: proposed

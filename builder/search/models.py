@@ -50493,3 +50493,66 @@ def frostflame_freeze_model(permyriad: float, ignites: list[tuple[str, float]], 
                   f"MORE of the count; compounding per 1%: +{compound:,.0f}%, a row)"),
         "play": (f"Keep the boss Ignited with {name} before Frostflame Nova: its ice Freezes faster the harder that "
                  f"Ignite burns (+{more:,.0f}% buildup now; without an Ignite: no ice at all).")}]
+
+
+# Sacrifice of Loyalty (JEWEL16; the Abyssal Timeless keystone, builder/data/timeless.json abyss_keystone_2; coverage row
+# "You deal #% more Damage per # total Power of your Undead Minions", an UNDERCOUNT: PoB's ModCache reads the line as nil,
+# so 0 before). "You deal 1% more Damage per 2 total Power of your Undead Minions" (its companion line "Undead Minions have
+# 25% less maximum Life" PoB parses). Undead: PoB's CreatesUndeadMinion skills (as dark_defiler_model, MEDIUM); alive on
+# average as dark_defiler_model counts them (Persistent ones at their limit less the share dead from the build's own minion
+# deaths; temporary ones not counted: an UNDERCOUNT, said). Each minion's POWER: no game table we hold gives a player
+# minion's Power (checked: MonsterVarieties (research80 gf1 export) has no Power column; MonsterTypes' first unnamed column
+# is 100 on 1,524 of 1,571 rows, bosses included, so not Power; PoB carries none). The game's own definition (KeywordPopups
+# Power): "An average monster has a Power of 1 ... This value is then multiplied according to the monster's Rarity: Normal:
+# 1"; a summoned minion taken as average and Normal: 1 each (LOW: a labelled stand-in, rows at 0.5 and 3, the definition's
+# range; a Rare Undead from His Grave Command would count x5: not read). "per 2" read with whole steps (floor), as the game's
+# "per N" lines. As a "X% more Damage" line on you (PoB's Damage MORE; not your minions': "You deal").
+SACRIFICE_OF_LOYALTY = re.compile(r"^You deal (\d+(?:\.\d+)?)% more Damage per (\d+) total Power of your Undead Minions$",
+                                  re.I)
+UNDEAD_MINION_POWER = 1.0  # (KeywordPopups Power: "An average monster has a Power of 1", Normal x1: LOW)
+UNDEAD_POWER_ROWS = (0.5, 3.0)
+
+
+def undead_alive(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[float, str]:
+    """(JEWEL16) (the build's Persistent undead minions alive on average, how): dark_defiler_model's count."""
+    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    undead = [s for s in reviving if s.summon.get("undead")]
+    total = sum(number(s.summon.get("limit")) for s in reviving)
+    count = sum(number(s.summon.get("limit")) for s in undead)
+    dead, how = 0.0, "nothing in the build kills them: all alive"
+    if count > 0:
+        deaths, death_how = minion_deaths(skills, main, stats)
+        if deaths > 0:
+            revive, _ = revive_seconds(reviving)
+            dead = min(count, deaths * count / total * revive)
+            how = f"{dead:.2f} down on average ({death_how}; {revive:.3g} s to revive)"
+    names = ", ".join(f"{s.name} {number(s.summon.get('limit')):g}" for s in undead) or "none"
+    temporary = sorted({s.name for s in skills if s.summon and s.summon.get("undead") and number(s.summon.get("duration"))})
+    return max(count - dead, 0.0), (f"{count:g} Persistent undead minions at their limit ({names}); {how}"
+                                    + (f"; temporary undead not counted ({', '.join(temporary)}: an UNDERCOUNT)"
+                                       if temporary else ""))
+
+
+def sacrifice_of_loyalty_model(texts: list[str], skills: list[Skill], main: Skill | None, stats: dict
+                               ) -> tuple[list[dict], list[dict]]:
+    """(JEWEL16) Sacrifice of Loyalty's more Damage per total Power of your undead minions (see above)."""
+    found = [(float(m.group(1)), int(m.group(2))) for t in texts if (m := SACRIFICE_OF_LOYALTY.match(t.strip()))]
+    if not found:
+        return [], []
+    pct, per = found[0]
+    alive, how = undead_alive(skills, main, stats)
+
+    def more(power: float) -> float:
+        return pct * math.floor(alive * power / per + 1e-9) if per > 0 else 0.0
+
+    value = more(UNDEAD_MINION_POWER)
+    note = {"label": "Sacrifice of Loyalty: more Damage per Power of your Undead Minions*", "value": f"+{value:g}%",
+            "confidence": "LOW",
+            "basis": (f"{pct:g}% more Damage per {per} total Power; {alive:.2f} undead minions alive ({how}), each Power "
+                      f"{UNDEAD_MINION_POWER:g} (KeywordPopups Power's average monster, Normal x1: no table gives a minion's "
+                      f"Power, LOW): +{value:g}%. Rows: Power {UNDEAD_POWER_ROWS[0]:g} each +{more(UNDEAD_POWER_ROWS[0]):g}%, "
+                      f"Power {UNDEAD_POWER_ROWS[1]:g} each +{more(UNDEAD_POWER_ROWS[1]):g}%. PoB reads the line as nil (0 "
+                      "before)"),
+            "play": (f"Keep your undead minions alive: +{value:g}% damage with them, +0% without"
+                     if value > 0 else "No Persistent undead minions for Sacrifice of Loyalty: +0%")}
+    return ([raw_mod("Damage", "MORE", value, tag="jewel16-sacrifice-of-loyalty")] if value > 0 else []), [note]

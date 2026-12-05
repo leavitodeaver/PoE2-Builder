@@ -94,3 +94,32 @@ def test_frostflame_freeze_stat_fed_to_the_model():
 def models_stat():
     from builder.search import models
     return models.FROSTFLAME_FREEZE_STAT
+
+
+def _undead(limit, persistent=True, duration=0.0):
+    from builder.search import models
+    return models.Skill("Skeletal Warrior", 1, summon={"persistent": persistent, "undead": True, "limit": limit,
+                                                       "duration": duration})
+
+
+def test_sacrifice_of_loyalty_more_per_two_power():
+    from builder.search import models
+    line = "You deal 1% more Damage per 2 total Power of your Undead Minions"
+    mods, notes = models.sacrifice_of_loyalty_model([line], [_undead(7)], None, {})
+    # (7 alive x Power 1 = 7: three whole steps of 2 = +3%)
+    assert mods and mods[0]["name"] == "Damage" and mods[0]["type"] == "MORE" and mods[0]["value"] == 3
+    assert "Power 3 each +10%" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
+
+
+def test_sacrifice_of_loyalty_nothing_without_undead_or_the_line():
+    from builder.search import models
+    line = "You deal 1% more Damage per 2 total Power of your Undead Minions"
+    assert models.sacrifice_of_loyalty_model([], [_undead(7)], None, {}) == ([], [])
+    mods, notes = models.sacrifice_of_loyalty_model([line], [_undead(5, persistent=False, duration=8.0)], None, {})
+    assert mods == [] and "temporary undead not counted" in notes[0]["basis"]
+
+
+def test_sacrifice_of_loyalty_line_is_the_models():
+    from builder.ledger import model_entry
+    got = model_entry("You deal 1% more Damage per 2 total Power of your Undead Minions")
+    assert got is not None and got.raw["id"] == "model-jewel16-sacrifice-of-loyalty"
