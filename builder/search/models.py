@@ -3221,7 +3221,7 @@ def corpse_model(skills: list[Skill], mods: list[dict], stats: dict | None = Non
               "confidence": "datamined"} for name in optional if name != UNEARTH]
     if unearth is not None:
         extra, extra_how = reviving_extra(stats)
-        own = supply / sharers + extra
+        own = supply / sharers * corpse_keep_factor(stats, UNEARTH)[0] + extra  # (COVU2: corpses not destroyed)
         how = (f"{supply / sharers:.3g}/s, its share of {supply:.3g} corpses/s split among {sharers} corpse "
                f"user{'s' if sharers != 1 else ''} ({add_corpses_note(stats)}"
                + (f"; {sacrifice_note(stats)}" if SACRIFICE in present else "") + f"), + {extra:.3g}/s dead Reviving "
@@ -3241,7 +3241,13 @@ def corpse_model(skills: list[Skill], mods: list[dict], stats: dict | None = Non
     for name in users:  # (a main skill is never used faster than PoB's own Speed for it: MECHB19)
         main_user = main is not None and main.name == name and speed > 0
         extra, _ = ((stats or {}).get(CORPSE_EXTRA_TARGETS_STAT) or {}).get(name, (0.0, ""))  # (MECHC54)
-        mods += trigger_rate(name, (min(each, speed) if main_user else each) + max(number(extra), 0.0))
+        reuse, kept = corpse_keep_factor(stats, name)  # (COVU2: a corpse not destroyed serves 1 / (1 - p) uses)
+        if kept > 0 and each > 0:
+            notes.append({"label": f"{name}: corpses reused*", "value": f"x{reuse:.3g}", "confidence": "MEDIUM",
+                          "basis": (f"{kept:.0%} chance to not destroy a corpse it consumes (items / passives / "
+                                    "supports; PoB reads none of it), so each corpse serves 1 / (1 - p) uses on "
+                                    "average; the skill's own quality chance isn't read (a small undercount)")})
+        mods += trigger_rate(name, (min(each * reuse, speed) if main_user else each * reuse) + max(number(extra), 0.0))
     for name, (extra, extra_how) in ((stats or {}).get(CORPSE_EXTRA_TARGETS_STAT) or {}).items():
         if name in users and number(extra) > 0:
             notes.append({"label": f"{name}: other targets a second (not corpses)*", "value": round(number(extra), 4),
@@ -31443,6 +31449,38 @@ def unholy_might_magnitude_model(texts: list[str]) -> tuple[list[dict], list[dic
         "basis": (f"Unholy Might grants {UNHOLY_MIGHT_GAIN:g}% of all damage as extra Chaos (KeywordPopups); "
                   f"{pct:g}% increased magnitude adds {gain:g}% (PoB reads nothing of the line). On you only: the same "
                   "increase on Unholy Might you grant minions isn't counted (a GAP, an undercount)")}]
+
+
+# "N% chance to not destroy Corpses when Consuming Corpses" (COVU2, 5 Dec 2026; the coverage ranking's open rows 6.5
+# unique + 0.5 affix + 5.0 passive). The stat base_chance_to_not_consume_corpse_% is on: the Mod
+# UniqueChanceToNotConsumeCorpse1 (Enezun's Charge, 25%), the passives corpses7 / corpses8 ("Corpses", 5% each) and
+# corpses10 (Meat Recycling, 15%), the support Corpse Conservation (constant 25) and the quality of Volatile Dead /
+# Profane Ritual / one other corpse spell (0.5% per quality) (checked: every Stats id holding corpse with destroy /
+# consume, game 26650308, and their Mods / PassiveSkills users; PoB's skill data for the gem stat sets; second source
+# poe2db Enezun's_Charge and Corpse_Conservation, 5 Dec 2026). PoB parses none of it (ModCache 2226 / 3219 / 4359:
+# leftover, an empty mod list) and corpse_model counted one use per corpse: an UNDERCOUNT of every corpse skill's uses
+# where corpses come from the build's own Sacrifice or the boss preset's adds. A corpse not destroyed stays for the next
+# use, so with chance p each corpse serves 1 / (1 - p) uses on average (geometric). Read: the item / passive lines (all
+# the build's corpse skills) and the supports' constant stat on the skill it supports (supportStats); NOT read: the
+# skills' own quality stat (a small undercount, labelled; GEM's gem-stat row). p is held below 1 (CORPSE_KEEP_MAX:
+# the known sources sum to at most ~85%; at 100% the skill would use one corpse for ever, its own speed the limit).
+CORPSE_KEEP = re.compile(r"^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming Corpses$", re.I)
+CORPSE_KEEP_SUPPORT_STAT = "base_chance_to_not_consume_corpse_%"
+CORPSE_KEEP_STAT = "_corpse_keep"  # stats key: {"all": % from item / passive lines, "skills": {name: % from supports}}
+CORPSE_KEEP_MAX = 0.95
+
+
+def corpse_keep_texts(texts: list[str]) -> float:
+    """The build's item / passive "N% chance to not destroy Corpses when Consuming Corpses", summed (%)."""
+    return sum(float(m.group(1)) for t in texts if (m := CORPSE_KEEP.match((t or "").strip())))
+
+
+def corpse_keep_factor(stats: dict | None, name: str) -> tuple[float, float]:
+    """(uses per corpse, chance 0-1) for corpse skill `name` from stats[CORPSE_KEEP_STAT] (1.0, 0.0 without one)."""
+    keep = (stats or {}).get(CORPSE_KEEP_STAT) or {}
+    pct = number(keep.get("all")) + number((keep.get("skills") or {}).get(name))
+    chance = min(max(pct, 0.0) / 100, CORPSE_KEEP_MAX)
+    return 1.0 / (1.0 - chance), chance
 
 
 def cooldown_trigger_rate(uses: float, chance: float, cooldown: float) -> float:

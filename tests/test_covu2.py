@@ -1,0 +1,39 @@
+"""COVU2 (the affix / unique coverage lane after COVU1, 5 Dec 2026): pure tests for its models and ledger entries (no PoB)."""
+import pytest
+
+from builder.ledger import model_entry, translate
+from builder.search import models
+
+
+def test_vertex_equipment_line_zeroes_pobs_item_requirement_multiplier():
+    entry, lines = translate("Equipment has no Attribute Requirements")
+    assert entry.id == "covu2-vertex-equipment-no-attribute-requirements"
+    assert lines == ["mod:GlobalItemAttributeRequirements MORE -100"]
+    # the Skill Gems variant and the old 50% line are PoB's own parses, not this entry's
+    assert translate("Skill Gems have no Attribute Requirements") is None or \
+        translate("Skill Gems have no Attribute Requirements")[0].id != entry.id
+
+
+def test_corpses_not_destroyed_serve_more_uses():
+    texts = ["25% chance to not destroy Corpses when Consuming Corpses", "15% chance to not destroy Corpses when "
+             "Consuming Corpses", "+10 to Intelligence"]
+    assert models.corpse_keep_texts(texts) == 40.0
+    assert model_entry(texts[0]).id == "model-covu2-corpse-not-destroyed"
+    stats = {models.ADD_KILLS_STAT: 1.0, models.CORPSE_KEEP_STAT: {"all": 40.0, "skills": {"Detonate Dead": 25.0}}}
+    assert models.corpse_keep_factor(stats, "Detonate Dead") == (pytest.approx(1 / 0.35), pytest.approx(0.65))
+    assert models.corpse_keep_factor(stats, "Bitter Dead")[0] == pytest.approx(1 / 0.6)
+    assert models.corpse_keep_factor({}, "Detonate Dead") == (1.0, 0.0)
+    # held below 1 (a corpse never destroyed would be used for ever)
+    capped = {models.CORPSE_KEEP_STAT: {"all": 150.0}}
+    assert models.corpse_keep_factor(capped, "x")[0] == pytest.approx(1 / (1 - models.CORPSE_KEEP_MAX))
+
+    detonate = models.Skill("Detonate Dead", group=2, spell=True, triggered=True, corpses=True)
+    base = {models.ADD_KILLS_STAT: 1.0}
+    rate = lambda mods: next(m["value"] for m in mods if m.get("key") == "triggerRate" and m["skill"] == "Detonate Dead")
+    before, _ = models.corpse_model([detonate], [], base)
+    after, notes = models.corpse_model([detonate], [], stats)
+    assert rate(after) == pytest.approx(rate(before) / 0.35, abs=1e-3)
+    assert any(n["label"] == "Detonate Dead: corpses reused*" for n in notes)
+    # no supply: still nothing (0 x anything), and no reuse note
+    after, notes = models.corpse_model([detonate], [], {models.CORPSE_KEEP_STAT: {"all": 40.0}})
+    assert rate(after) == 0 and not any("reused" in n["label"] for n in notes)

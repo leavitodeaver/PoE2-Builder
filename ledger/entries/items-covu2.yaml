@@ -1,0 +1,47 @@
+# COVU2 (the affix / unique coverage lane after COVU1, 5 Dec 2026; THE USER ~12:35: "we're supposed to be constantly
+# adding in the mechanics PoB can't/won't"). Each entry: the template it closes, how, and its evidence.
+
+- id: covu2-vertex-equipment-no-attribute-requirements
+  title: 'The Vertex, "Equipment has no Attribute Requirements" -> PoB''s item requirement multiplier at 0 (GlobalItemAttributeRequirements MORE -100)'
+  kind: pob_gap
+  match: '^Equipment has no Attribute Requirements$'
+  replace: ['mod:GlobalItemAttributeRequirements MORE -100']
+  confidence: datamined
+  notes: >-
+    The Mod UniqueGlobalEquipmentAttributeRequirements1 (stat global_equipment_no_attribute_requirements; The Vertex's
+    "Equipment" variant; also a Vaal Cultivation outcome, cultivated.json). PoB leaves the line unparsed (ModCache 7396:
+    leftover), so its ReqStr / ReqDex / ReqInt keep every item's requirement and the search (objective's hard
+    "<attr> requirement" deficits, tree.fit_requirements, inner.fit_seed_limits) spends passives on attributes the game
+    doesn't ask for: an UNDERCOUNT for every build wearing it. CalcPerform 1897-1938 multiplies each item's requirement
+    by calcLib.mod(GlobalAttributeRequirements, GlobalItemAttributeRequirements) (armour and jewellery) and the weapon
+    multiplier, which reads GlobalItemAttributeRequirements too, so MORE -100 sets both to 0 and leaves gems' alone
+    (their GlobalGemAttributeRequirements; the "Skill Gems" variant is PoB's own parse, ModParser 5761). "Equipment" read
+    as every equipped item, weapons included (KeywordPopups "Attributes": "meet requirements to use Equipment and Gems",
+    the same word for all gear; MEDIUM-HIGH).
+  sources: ["data/game-26650308/tables Mods UniqueGlobalEquipmentAttributeRequirements1",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua:1897-1938",
+            "vendor/PathOfBuilding-PoE2/src/Data/Uniques/helmet.lua:551-562 (The Vertex: Variant Equipment / Skill Gems)",
+            "https://poe2db.tw/us/The_Vertex (5 Dec 2026)"]
+  status: proposed
+
+- id: model-covu2-corpse-not-destroyed
+  title: '"N% chance to not destroy Corpses when Consuming Corpses" (Enezun''s Charge; the Corpses / Meat Recycling passives) read by models.corpse_keep_factor in corpse_model'
+  kind: pob_gap
+  model: skill_models
+  match: '^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming Corpses$'
+  replace: []
+  confidence: theory
+  notes: >-
+    COVU2: base_chance_to_not_consume_corpse_% (checked: every Stats id holding corpse with destroy / consume, game
+    26650308, and their Mods / PassiveSkills users: Enezun's Charge's UniqueChanceToNotConsumeCorpse1 25%, passives
+    corpses7 / corpses8 5% and corpses10 Meat Recycling 15%, Corpse Conservation's constant 25, three corpse spells'
+    quality; poe2db Enezun's_Charge, 5 Dec 2026). PoB reads none of it (ModCache 2226 / 3219 / 4359 leftover).
+    corpse_model gave each corpse skill one use per corpse of its share of the build's supply (Sacrifice's minions, the
+    boss preset's adds); a corpse not destroyed stays, so with chance p each corpse serves 1 / (1 - p) uses on average
+    (geometric; p held at most 0.95). Read: these lines (every corpse skill) plus each skill's supports' stat
+    (assumptions.corpse_keep). Not read: the skills' own quality chance (GEM's gem-stat row, a small undercount). Moves
+    corpse-skill builds with a corpse supply (Sacrifice, the King in the Mists / Atziri presets' adds); on a lone boss
+    with no supply nothing changes (0 x anything).
+  sources: ["builder/search/models.py (CORPSE_KEEP, corpse_keep_factor, corpse_model)", "builder/search/assumptions.py (corpse_keep)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua:2234 (Corpse Conservation constant 25)"]
+  status: proposed
