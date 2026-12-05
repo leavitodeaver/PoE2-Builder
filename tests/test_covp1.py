@@ -1,0 +1,78 @@
+"""COVP1: the coverage lane's passive-line models and ledger entries (engine-free)."""
+
+from builder.ledger import coverage, model_entry, play_row_entry, translate
+from builder.search import models
+from builder.search.models import Skill
+
+PIN = "Attacks gain increased Accuracy Rating equal to their Critical Hit Chance"
+MHACHA = "Dodging can expend up to 2 Owl Feathers, granting Primal Bounty 100% more"
+MHACHA_TAIL = "Empowerment effect per additional Feather expended"
+FEATHER = "Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3"
+CULL = "Culling Strike against Beasts while your Companion is in your Presence"
+
+
+def test_pinpoint_adds_the_attack_crit_chance_as_increased_accuracy():
+    bow = Skill("Lightning Arrow", group=1, attack=True)
+    mods, notes = models.pinpoint_accuracy_model([PIN], bow, 37.5, 88.0)
+    assert mods == [models.raw_mod("Accuracy", "INC", 37.5, tag=models.PINPOINT_ENTRY)]
+    assert notes[0]["entry"] == models.PINPOINT_ENTRY
+    # capped at 100% crit chance; a spell main skill gets nothing (spells always hit); no line, nothing
+    assert models.pinpoint_accuracy_model([PIN], bow, 140.0, 50.0)[0][0]["value"] == 100.0
+    assert models.pinpoint_accuracy_model([PIN], Skill("Spark", spell=True), 50.0, 100.0)[0] == []
+    assert models.pinpoint_accuracy_model(["10% increased Accuracy Rating"], bow, 50.0, 80.0) == ([], [])
+    assert models.pinpoint_accuracy_model([PIN], bow, 50.0, 80.0, {models.PINPOINT_ENTRY}) == ([], [])
+
+
+def test_mhacha_pairs_are_a_row_only_and_add_nothing_when_feathers_come_slower_than_uses():
+    gun = Skill("Galvanic Shards", group=1, attack=True)
+    mods, notes = models.mhacha_pairs_model([FEATHER, MHACHA, MHACHA_TAIL], gun, {"Projectile"}, 2.0, 8.0)
+    assert mods == [] and "pairs add nothing" in notes[0]["basis"]
+    # feathers faster than uses (a slow skill): the pairs row shows a gain, the headline stays x1.000
+    _, notes = models.mhacha_pairs_model([FEATHER, MHACHA, MHACHA_TAIL], gun, {"Projectile"}, 0.1, 8.0)
+    assert "Row, pairs" in notes[0]["basis"] and notes[0]["value"].startswith("x1.000")
+    # the whole line in one piece matches too; no Primal Bounty: 0
+    assert models.MHACHA_LINE.match(MHACHA + " " + MHACHA_TAIL)
+    assert "no Primal Bounty" in models.mhacha_pairs_model([MHACHA], gun, {"Projectile"}, 2.0, 8.0)[1][0]["basis"]
+
+
+def test_beast_cull_only_on_a_whole_fight_beast_with_a_companion():
+    mods, notes = models.beast_cull_model([CULL], "Arbiter of Ash", True)
+    assert mods == [] and "not a Beast" in notes[0]["basis"]
+    from builder.search import passive_models
+
+    real = passive_models.boss_categories
+    try:
+        passive_models.boss_categories = lambda name: ({"Beast": 1.0}, "test")
+        assert models.beast_cull_model([CULL], "X", True)[0] == [models.raw_mod("CanCull", "FLAG", 1,
+                                                                                tag=models.BEAST_CULL_ENTRY)]
+        assert models.beast_cull_model([CULL], "X", False)[0] == []
+        passive_models.boss_categories = lambda name: ({"Beast": 0.5, "Demon": 0.5}, "test")
+        assert models.beast_cull_model([CULL], "X", True)[0] == []
+    finally:
+        passive_models.boss_categories = real
+
+
+def test_the_ledger_closes_each_line_as_its_entry_says():
+    assert model_entry(PIN).id == "model-covp1-pinpoint-shot-accuracy"
+    assert model_entry(CULL).id == "model-covp1-hunting-companion-cull"
+    assert model_entry("Used when you become Cursed").id == "model-read-covp1-charm-become-cursed"
+    assert play_row_entry(MHACHA).id == play_row_entry(MHACHA_TAIL).id == "model-covp1-mhacha-feather-pairs"
+    for text, entry in (("Remove a Curse when you use a Mana Flask", "no-effect-covp1-curse-removal"),
+                        ("Remove a Curse after Channelling for 2 seconds", "no-effect-covp1-curse-removal"),
+                        ("You cannot be Electrocuted", "no-effect-covp1-cannot-be-electrocuted"),
+                        ("Shocking Hits have a 50% chance to also Shock enemies in a 1.5 metre radius",
+                         "no-effect-covp1-spreading-shocks"),
+                        ("Chance is doubled against Undead and Demons", "no-effect-covp1-zealous-inquisition-doubled"),
+                        ("Walk the Paths Not Taken", "no-effect-covp1-walk-the-paths-not-taken"),
+                        ("Life Flask Effects do not Queue", "no-effect-covp1-life-flask-no-queue")):
+        found = translate(text)
+        assert found is not None and found[0].id == entry and found[1] == [], text
+        assert coverage.ignored_line_status(text, True)[0] == "ledger", text
+    assert coverage.ignored_line_status(PIN, True)[:2] == ("model", "model-covp1-pinpoint-shot-accuracy")
+    assert model_entry("Pinned enemies cannot perform actions").id == "model-read-covp1-pin-stops-actions"
+    assert model_entry("Sacrificing Energy Shield does not interrupt Recharge").id == "model-read-covp1-eldritch-no-interrupt"
+    # the readers those links name really read the lines
+    from builder.search import bosses
+
+    assert bosses.pin_stops_actions({"_texts": ["Pinned enemies cannot perform actions"]})
+    assert models.EMPOWERMENT_LINE.search("Sacrifice 5% of maximum Energy Shield when you Cast a Spell")

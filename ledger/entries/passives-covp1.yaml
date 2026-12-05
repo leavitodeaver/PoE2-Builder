@@ -1,0 +1,197 @@
+# COVP1 (5 Dec 2026; the coverage lane for passives / Timeless / skill-zero / never-on / base implicits): open rows of the
+# coverage ranking closed with a model, a model link, or a recorded "no effect" with its evidence (CLAUDE.md's rule).
+
+# --- models (builder/search/models.py, the COVP1 section; hooked in Assumptions.models) ---------------------------------
+
+- id: model-covp1-pinpoint-shot-accuracy
+  title: 'Pinpoint Shot, "Attacks gain increased Accuracy Rating equal to their Critical Hit Chance" (models.pinpoint_accuracy_model, COVP1)'
+  kind: pob_gap
+  model: pinpoint_accuracy
+  match: '^Attacks gain increased Accuracy Rating equal to their Critical Hit Chance$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache 6642 leaves the line as text (never applied): an UNDERCOUNT of hit chance for an Attack main skill
+    under 100%. The model adds the main skill's own Critical Hit Chance (PoB's CritChance, at most 100) as INC Accuracy
+    (Accuracy only matters for Attacks: spells always hit); Accuracy doesn't feed crit chance, so one read is exact.
+    Other Attack skills take the main skill's crit chance (LOW). Carriers (checked: Stats ids holding accuracy + crit,
+    game 26650308: accuracy_rating_+%_equal_to_%_attack_critical_strike_chance; PassiveSkills accuracy35 alone; no Mods
+    or SoulCoreStats row; patch notes no hit, not evidence; poe2db not read).
+  sources: ["builder/search/models.py (PINPOINT_LINE, pinpoint_accuracy_model)", "builder/search/assumptions.py (COVP1 hook)"]
+  status: proposed
+
+- id: model-covp1-mhacha-feather-pairs
+  title: "The Mhacha's Gift, \"Dodging can expend up to 2 Owl Feathers, granting Primal Bounty 100% more Empowerment effect per additional Feather expended\" (models.mhacha_pairs_model: a play row, COVP1)"
+  kind: pob_gap
+  model: primal_bounty
+  play_row: true
+  match: '^(Dodging can expend up to \d+ Owl Feathers, granting Primal Bounty \d+(?:\.\d+)?% more( Empowerment effect per additional Feather expended)?|Empowerment effect per additional Feather expended)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Both halves (PoB's ModCache 7221 / 7266: unparsed). Game stats consume_all_owl_feathers_on_dodge 1 and
+    owl_feather_max_bonus_to_stack 2 (AscendancyHuntress2Notable6). The headline is MECHB52's primal_bounty_model (one
+    feather a dodge, dodging as each comes: a player then holds one at a time); pairs matter only when feathers come
+    faster than the main skill's uses, and whether "Empowerment effect" doubles Primal Bounty's +2 projectiles is
+    UNVERIFIED, so the pairs are a row (mhacha_pairs_model), 0 in the headline. If a model ever counts the pairs in the
+    headline, `play_row` must go.
+  sources: ["builder/search/models.py (MHACHA_LINE, mhacha_pairs_model; primal_bounty_model's note)"]
+  status: proposed
+
+- id: model-covp1-hunting-companion-cull
+  title: 'Hunting Companion, "Culling Strike against Beasts while your Companion is in your Presence" (models.beast_cull_model, COVP1)'
+  kind: pob_gap
+  model: beast_cull
+  match: '^Culling Strike against Beasts while your Companion is in your Presence$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache 7048 leaves it as text. The model sets PoB's CanCull flag when the boss preset is a Beast for the whole
+    fight (passive_models.boss_categories) and the build has an enabled Companion skill (kept in your Presence, MEDIUM).
+    No preset is a Beast today (bosses.PRESETS: Demon, Humanoid, Construct, Undead; the King's Humanoid / Demon split),
+    so it reads 0 with that note; a Beast preset turns it on.
+  sources: ["builder/search/models.py (BEAST_CULL_LINE, beast_cull_model)", "builder/search/passive_models.py (boss_categories)"]
+  status: proposed
+
+# --- lines an existing model already reads -------------------------------------------------------------------------
+
+- id: model-read-covp1-charm-become-cursed
+  title: 'A charm''s "Used when you become Cursed" (Cleansing Charm''s implicit) read by flasks.trigger_rate (MECHC48)'
+  kind: pob_gap
+  model: flasks
+  match: '^Used when you become Cursed$'
+  replace: []
+  confidence: theory
+  notes: >-
+    flasks.trigger_rate (MECHC48) rates this trigger at 0 events a second on a pinnacle boss: no preset curses you
+    (RESEARCH39 R39-1, HIGH on boss skills: all 53 monster rows of the 13 presets; the King in the Mists' "Hex" is a
+    debuff, not a Curse: R65-19, MEDIUM-HIGH); your own reflected Curses (Shackles of the Wretched) are an UNDERCOUNT
+    named there. A link only.
+  sources: ["builder/search/flasks.py (trigger_rate, 'used when you become cursed')"]
+  status: proposed
+
+# --- no effect on what's calculated (each with its evidence) --------------------------------------------------------
+
+- id: no-effect-covp1-curse-removal
+  title: 'Removing a Curse from yourself ("Remove a Curse when you use a Mana Flask", Warding Potions; "Remove a Curse after Channelling for N seconds", Draiocht Cleansing)'
+  kind: pob_gap
+  match: '^Remove a Curse (when you use a Mana Flask|after Channelling for \d+(?:\.\d+)? seconds)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    No boss preset curses you (checked: RESEARCH39 R39-1, HIGH on boss skills: all 53 MonsterVarieties rows of the 13
+    presets, every GrantedEffect stat set and AppliesCurse type, the rows' mods; web: no guide names a boss curse;
+    R65-19: the King in the Mists' "Hex" skills are debuffs, buff category 2, not Curses), so there is nothing to remove
+    in the fight. Gaps, said: a build's own reflected Curses (Shackles of the Wretched, "Curses you inflict are reflected
+    back to you") are not modelled on you (flasks.trigger_rate names it an UNDERCOUNT); Waystone / Trial "Players are
+    periodically Cursed" mods are UNVERIFIED for pinnacle arenas. A map boss with such a mod would make these lines
+    matter: not modelled.
+  sources: ["scratch/manager/research/boss-curses-on-player-r39.md (R39-1)", "builder/search/flasks.py (trigger_rate)"]
+  status: proposed
+
+- id: no-effect-covp1-cannot-be-electrocuted
+  title: '"You cannot be Electrocuted" (Morgana, the Storm Seer)'
+  kind: pob_gap
+  match: '^You cannot be Electrocuted$'
+  replace: []
+  confidence: theory
+  notes: >-
+    No pinnacle preset Electrocutes you (checked: MECHD7's scan, boss_hits.py ON_YOU_AILMENTS' note: 695 skills for
+    electrocut / ailment stats and the 13 presets' Mods / Mods2, every Monster* / Pinnacle* Mods row; KeywordPopups
+    Electrocute: "Only Lightning damage from Hits with specific skills or effects Contributes to Electrocution Buildup";
+    patch notes: no hit; MEDIUM-HIGH), so immunity changes nothing the tool counts. A preset that Electrocutes would make
+    it matter (boss_hits reads Electrocute on you at 0 today).
+  sources: ["builder/search/boss_hits.py (ON_YOU_AILMENTS, the Electrocute note)"]
+  status: proposed
+
+- id: no-effect-covp1-spreading-shocks
+  title: '"Shocking Hits have a N% chance to also Shock enemies in a N metre radius" (Spreading Shocks)'
+  kind: pob_gap
+  match: '^Shocking Hits have a \d+(?:\.\d+)?% chance to also Shock enemies in a \d+(?:\.\d+)? metre radius$'
+  replace: []
+  confidence: theory
+  notes: >-
+    It spreads a Shock to OTHER enemies around the one the Hit Shocks ("also"); the Hit's target is already Shocked by
+    that Hit. The tool scores one boss with no adds (bosses.WORST_SOURCES "adds": none), so no other enemy is in the
+    radius: nothing it counts moves. A fight with adds would make it matter (not modelled: the boss's adds are out of
+    the score). PoB's ModCache leaves it as text.
+  sources: ["builder/search/bosses.py (WORST_SOURCES adds)"]
+  status: proposed
+
+- id: no-effect-covp1-zealous-inquisition-doubled
+  title: 'Zealous Inquisition''s "Chance is doubled against Undead and Demons" (its on-kill explosion chance)'
+  kind: pob_gap
+  match: '^Chance is doubled against Undead and Demons$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The second half of "10% chance for Enemies you Kill to Explode, dealing 100% ..." (PoB parses that half as
+    ExplodeMod / CanExplode; ModCache 6909 leaves this half as text). An explosion on a KILL deals damage to enemies
+    around the corpse; on a lone boss the only kill is the boss's own death, after which nothing is left to damage
+    (bosses.WORST_SOURCES "adds": none). So doubling its chance moves nothing the tool counts.
+  sources: ["vendor PoB ModCache.lua 6909", "builder/search/bosses.py (WORST_SOURCES adds)"]
+  status: proposed
+
+- id: no-effect-covp1-walk-the-paths-not-taken
+  title: 'The Unseen Path''s "Walk the Paths Not Taken" (Oracle): its effect is which passives can be allocated, which PoB and the tree search handle'
+  kind: pob_gap
+  match: '^Walk the Paths Not Taken$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The line itself is no number: it lets the Oracle allocate the 197 Oracle-only nodes that hang on The Unseen Path
+    (PoB's unlockConstraint: Classes/PassiveSpec.lua 931-941 / 1420-1441 allow them when the node is allocated; the
+    nodes' own lines are then calculated as any passive's). ModCache 9763 gives the line itself {{}, nil} (no mod). The
+    tree search offers that allocation through tree.unlock_trial (UNLOCK_LINE, SEARCH37; ON by default since SEARCH41,
+    gate median x2.20 with it on). So nothing the tool counts is left out by the line being "ignored".
+  sources: ["vendor PoB Classes/PassiveSpec.lua (unlockConstraint)", "builder/search/tree.py (UNLOCK_LINE, unlock_trial)"]
+  status: proposed
+
+- id: model-read-covp1-pin-stops-actions
+  title: 'Right Where We Want Them, "Pinned enemies cannot perform actions" read by bosses.act_stops (MECHD10)'
+  kind: pob_gap
+  model: bosses
+  match: '^Pinned enemies cannot perform actions$'
+  replace: []
+  confidence: theory
+  notes: >-
+    bosses.pin_stops_actions (MECHD10; PIN_STOPS_LINE) reads the line from the build's texts: with it, act_stops counts
+    the Pin share of the fight as the boss not ACTING (its hits stop), not only not moving. Game stat pin_stops_enemies,
+    carried by AscendancyMercenary1Notable5 alone (checked: PassiveSkills, Mods and GrantedEffectStatSets rows holding
+    it, game 26650308). PoB's ModCache 8937 leaves it unparsed. A link only.
+  sources: ["builder/search/bosses.py (PIN_STOPS_LINE, pin_stops_actions, act_stops)"]
+  status: proposed
+
+- id: model-read-covp1-eldritch-no-interrupt
+  title: 'Eldritch Empowerment''s "Sacrificing Energy Shield does not interrupt Recharge" read by models.eldritch_empowerment_model (MECHB30) and recovery.sacrifice_income (MECHC27)'
+  kind: pob_gap
+  model: eldritch_empowerment
+  match: '^Sacrificing Energy Shield does not interrupt Recharge$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Both models count Energy Shield Recharge between the boss's landed hits through the 5% sacrifices ("the sacrifice
+    doesn't interrupt it", models ~17506): that is this line's effect. Its stat
+    (sacrificing_energy_shield_does_not_interrupt_recharge) and the sacrifice's (spells_sacrifice_%_of_your_energy_shield)
+    sit on the same notable, AscendancyWitch3Notable8, and nowhere else (checked: PassiveSkills, Mods and
+    GrantedEffectStatSets rows holding either, game 26650308), so the sacrifice is never read without it. A link only.
+  sources: ["builder/search/models.py (eldritch_empowerment_model)", "builder/search/recovery.py (sacrifice_income)"]
+  status: proposed
+
+- id: no-effect-covp1-life-flask-no-queue
+  title: 'Enduring Elixirs'' second text line, "Life Flask Effects do not Queue" (the tool already counts every Life flask use''s whole recovery)'
+  kind: pob_gap
+  match: '^Life Flask Effects do not Queue$'
+  replace: []
+  confidence: theory
+  notes: >-
+    One stat, life_flask_effects_are_not_removed_at_full_life (AscendancyRanger3Notable6 alone: checked PassiveSkills,
+    Mods, GrantedEffectStatSets, game 26650308), shows two text lines (stat_descriptions.csd): "Life Flask Effects are not
+    removed when Unreserved Life is Filled" (PoB's LifeFlaskEffectNotRemoved, ModCache 8465; flasks.KEPT_AT_FULL) and
+    this one. The tool's flask recovery counts each Life flask use's whole recovery at the charges' pace, never capped by
+    the flask's duration (flasks.py ~1479-1496: Life / Mana uses are not capped by the duration, RESEARCH A5-6), which is
+    the not-queued reading for every build; so the line adds nothing to what is counted. The same reading for builds
+    WITHOUT the line (queued effects would cap throughput at one effect per duration) is routed to MECH-C as a question
+    (COVP1 report), not changed here.
+  sources: ["builder/search/flasks.py (KEPT_AT_FULL; the Life / Mana duration cap note ~1479)", "data/game-26650308 stat_descriptions.csd"]
+  status: proposed

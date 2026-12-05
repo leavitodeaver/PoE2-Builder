@@ -6691,6 +6691,21 @@ class Assumptions:
             boon_mods, boon_notes = models.beast_boon_model(texts, main, getattr(build, "beast_stays", None),
                                                             stats.get("_buff_expiry"))  # (MECHC82)
             hand_mods, hand_notes = hand_mods + boon_mods, hand_notes + boon_notes
+        if any(models.PINPOINT_LINE.match(t.strip()) for t in texts):  # (COVP1: models.PINPOINT_LINE's note)
+            covp1_pin = build.call("stats", fields=["CritChance", "HitChance"])
+            covp1_mods, covp1_notes = models.pinpoint_accuracy_model(
+                texts, main, number(covp1_pin.get("CritChance")), number(covp1_pin.get("HitChance")), forbidden)
+            hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
+        if main is not None and any(models.MHACHA_LINE.match(t.strip()) for t in texts):  # (COVP1: MHACHA_LINE's note)
+            covp1_pb = build.call("stats", fields=["Speed", "ProjectileCount"])
+            _, covp1_notes = models.mhacha_pairs_model(
+                texts, main, set(skill_types_of(build.ctx, main.name)), number(covp1_pb.get("Speed")),
+                number(covp1_pb.get("ProjectileCount")), forbidden)
+            hand_notes = hand_notes + covp1_notes
+        if any(models.BEAST_CULL_LINE.match(t.strip()) for t in texts):  # (COVP1: models.BEAST_CULL_LINE's note)
+            covp1_mods, covp1_notes = models.beast_cull_model(
+                texts, boss, any(r.get("companion") and not r.get("disabled") for r in skills), forbidden)
+            hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
         if any(models.UNBOUND_LINE.match(t.strip()) for t in texts):  # (MECHC77: models.UNBOUND_LINE's note)
             unbound_share = main_time_share(build, main) if main is not None and getattr(build, "objective", None)                 is not None else 1.0
             unbound_mods, unbound_notes = models.unbound_potential_model(

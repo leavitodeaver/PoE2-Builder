@@ -46776,3 +46776,129 @@ def mini_flask_model(hit_dps: float, ignited: float, how: str) -> tuple[float, l
                       "misses the boss +0; extra projectiles add none (R95, headline)"),
             "play": "Keep the boss Ignited (the flask's own Ignite does it): each throw then sends a Mini Flask at it"}
     return added, [note]
+
+
+# ================================================================================================================
+# COVP1 (the coverage lane for passives / Timeless / skill-zero / never-on / base implicits; 5 Dec 2026): tree lines PoB
+# ignores, each read here at the build's own numbers. Each function returns (mods, notes) for Assumptions.models.
+# ================================================================================================================
+
+# Pinpoint Shot (tree notable 16816; the coverage audit's open passive row 12.0): "Attacks gain increased Accuracy Rating
+# equal to their Critical Hit Chance". PoB's ModCache leaves the whole line as text ({nil, ...}), so it adds nothing: an
+# UNDERCOUNT of hit chance (so DPS) for an Attack main skill short of 100% hit chance. Read: the main skill's own Critical
+# Hit Chance (PoB's CritChance output, a % up to 100) as that much INCREASED Accuracy Rating, added to the build's other
+# increases (Accuracy is an attack-only number in PoE2: spells always hit, KeywordPopups Accuracy; so the global INC
+# reaches only attacks). Accuracy doesn't feed Critical Hit Chance, so one read is exact (no loop). Other Attack skills'
+# own crit chances: not read (each gets the main skill's: LOW, said). (checked: Stats ids holding accuracy with crit,
+# game 26650308: four, of which accuracy_rating_+%_equal_to_%_attack_critical_strike_chance is this line's; its users
+# in PassiveSkills (accuracy35, Pinpoint Shot, alone), Mods (none) and SoulCoreStats (none); PoB v0.23.1 ModCache 6642:
+# leftover text, so never applied; patch notes: no hit for Pinpoint Shot (not evidence); poe2db not read)
+PINPOINT_LINE = re.compile(r"^Attacks gain increased Accuracy Rating equal to their Critical Hit Chance$", re.I)
+PINPOINT_ENTRY = "model-covp1-pinpoint-shot-accuracy"
+
+
+def pinpoint_accuracy_model(texts: Iterable[str], main: Skill | None, crit_chance: float, hit_chance: float,
+                            forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(PINPOINT_LINE's note) `crit_chance` the main skill's Critical Hit Chance % (PoB's CritChance), `hit_chance` its
+    hit chance % before this (PoB's HitChance, for the note)."""
+    if PINPOINT_ENTRY in forbidden or not any(PINPOINT_LINE.match(t.strip()) for t in texts):
+        return [], []
+    label = "Pinpoint Shot: increased Accuracy equal to the attack's Critical Hit Chance*"
+    if main is None or not main.attack:
+        return [], [{"label": label, "value": "0", "basis": "the main skill isn't an Attack (spells always hit)",
+                     "confidence": "HIGH", "entry": PINPOINT_ENTRY}]
+    inc = max(0.0, min(100.0, crit_chance))
+    note = {"label": label, "value": f"{inc:.1f}% increased Accuracy Rating",
+            "basis": (f"{main.name}'s Critical Hit Chance {inc:.1f}% (PoB's) as increased Accuracy (PoB reads none of the "
+                      f"line); hit chance before it {hit_chance:.1f}%" + ("; already 100%: no change" if hit_chance >= 100
+                                                                          else "")
+                      + "; other Attack skills take the main skill's crit chance (LOW)"),
+            "confidence": "HIGH (the reading); the number is PoB's", "entry": PINPOINT_ENTRY}
+    return ([raw_mod("Accuracy", "INC", inc, tag=PINPOINT_ENTRY)] if inc > 0 else []), [note]
+
+
+# The Mhacha's Gift's feather pairs (Spirit Walker AscendancyHuntress2Notable6; the open passive rows 20.0 / 7.5, its two
+# halves "Dodging can expend up to 2 Owl Feathers, granting Primal Bounty 100% more" / "Empowerment effect per additional
+# Feather expended"): its stats consume_all_owl_feathers_on_dodge 1 and owl_feather_max_bonus_to_stack 2 (Primal Bounty's
+# own is 1; game 26650308 PassiveSkills; checked: every Stats id holding owl / feather, its users in PassiveSkills
+# (Primal Bounty, The Mhacha's Gift, Sacred Unity: MECHC49's same check) and PrimalBountyPlayer's stat set; PoB v0.23.1
+# ModCache 7221 / 7266: both halves unparsed; patch notes: no hit for Mhacha (not evidence)). A dodge spends ALL feathers held, up to 2, and a 2-feather
+# Empowerment is 100% more effective. MECHB52's primal_bounty_model counts one feather a dodge (dodging as each comes):
+# that is the HEADLINE here too, since a player who dodges as each feather comes holds one at a time. The pairs matter
+# only when feathers come faster than the main skill's uses (more feathers than uses to Empower): then holding two for
+# one doubled use spends the surplus. Whether "Empowerment effect" doubles Primal Bounty's extra projectiles (+2 -> +4)
+# is UNVERIFIED (no game text says what the effect scales), so the pairs are a ROW, x(1 + 2 x extra / P x their share);
+# on a lone boss only shotgun skills gain at all (MECHB52's reading). No Primal Bounty: 0.
+MHACHA_LINE = re.compile(r"^Dodging can expend up to (\d+) Owl Feathers, granting Primal Bounty (\d+(?:\.\d+)?)% more"
+                         r"(?: Empowerment effect per additional Feather expended)?$", re.I)
+MHACHA_TAIL = re.compile(r"^Empowerment effect per additional Feather expended$", re.I)
+MHACHA_ENTRY = "model-covp1-mhacha-feather-pairs"
+
+
+def mhacha_pairs_model(texts: Iterable[str], main: Skill | None, main_types: set[str], uses: float, projectiles: float,
+                       forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MHACHA_LINE's note) a row only: no mods. `uses` the main skill's uses a second, `projectiles` PoB's
+    ProjectileCount."""
+    lines = [t.strip() for t in texts]
+    m = next((m for t in lines if (m := MHACHA_LINE.match(t))), None)
+    if m is None or MHACHA_ENTRY in forbidden:
+        return [], []
+    label = "The Mhacha's Gift: two Owl Feathers a dodge*"
+    every = next((float(f.group(1)) for t in lines if (f := PRIMAL_FEATHER.match(t))), None)
+    if every is None:
+        return [], [{"label": label, "value": "0", "basis": "no Primal Bounty: no feathers to spend",
+                     "confidence": "HIGH", "entry": MHACHA_ENTRY}]
+    if main is None or "Projectile" not in main_types or uses <= 0:
+        return [], [{"label": label, "value": "0", "basis": "the main skill isn't a Projectile skill to Empower",
+                     "confidence": "MEDIUM", "entry": MHACHA_ENTRY}]
+    stack, more = int(m.group(1)), float(m.group(2))
+    faster = sum(float(f.group(1)) for t in lines if (f := PRIMAL_FASTER.match(t)))
+    feathers = (1 + faster / 100) / every
+    count = max(1.0, projectiles)
+    single = min(1.0, feathers / uses) * PRIMAL_EXTRA / count
+    paired = min(1.0, feathers / stack / uses) * PRIMAL_EXTRA * (1 + more * (stack - 1) / 100) / count
+    shotgun = main.name in SHOTGUN_SKILLS and main.name != "Ice Fragments"
+    best = max(single, paired)
+    basis = (f"{feathers:.3f} feathers a second against {uses:.2f} uses: one a dodge Empowers {min(1.0, feathers / uses):.0%} "
+             f"of uses (the headline, MECHB52's), {stack} a dodge {min(1.0, feathers / stack / uses):.0%} at "
+             f"{100 + more * (stack - 1):g}% effect. "
+             + ("Feathers come slower than uses, so pairs add nothing: x1.000" if paired <= single + 1e-12 else
+                f"Row, pairs if the effect doubles the extra projectiles (UNVERIFIED): x{1 + best:.3f} vs x{1 + single:.3f}")
+             + ("" if shotgun else "; on a lone boss only one projectile a use hits: 0 either way"))
+    return [], [{"label": label, "value": "x1.000 (headline)", "basis": basis, "confidence": "LOW (the row)",
+                 "entry": MHACHA_ENTRY, "play": "Dodge as each Owl Feather comes (one at a time)."}]
+
+
+# Hunting Companion (tree notable 32655; the open passive row 12.0): "Culling Strike against Beasts while your Companion
+# is in your Presence". PoB's ModCache 7048 leaves it as text. Culling Strike (KeywordPopups CullingStrike) is all or
+# nothing in PoB (the CanCull flag), so it is set only when the boss is a Beast for the WHOLE fight (passive_models.
+# boss_categories: the preset's Monster Category) and the build has an enabled Companion skill (its Companion taken as
+# kept in your Presence: it follows you, MEDIUM). A boss that is a Beast for part of the fight: not set (a note; PoB has
+# no part-time cull). No preset is a Beast today (bosses.PRESETS' categories: Demon, Humanoid, Construct, Undead, the
+# King's Humanoid / Demon split; from MonsterVarieties' Monster Category, MECHD2 / RESEARCH23 #138), so it reads 0 there,
+# said in the note, not assumed: a Beast preset turns it on.
+BEAST_CULL_LINE = re.compile(r"^Culling Strike against Beasts while your Companion is in your Presence$", re.I)
+BEAST_CULL_ENTRY = "model-covp1-hunting-companion-cull"
+
+
+def beast_cull_model(texts: Iterable[str], boss: str, companion: bool,
+                     forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(BEAST_CULL_LINE's note) `companion`: the build has an enabled Companion skill."""
+    if BEAST_CULL_ENTRY in forbidden or not any(BEAST_CULL_LINE.match(t.strip()) for t in texts):
+        return [], []
+    from builder.search import passive_models
+
+    shares, source = passive_models.boss_categories(boss)
+    beast = shares.get("Beast", 0.0)
+    label = "Hunting Companion: Culling Strike against Beasts*"
+    what = ", ".join(f"{c} ({s:.0%})" for c, s in shares.items()) or "of no known category"
+    if beast <= 0:
+        why, on = f"{boss} is {what} ({source}), not a Beast", False
+    elif not companion:
+        why, on = "no enabled Companion skill", False
+    elif beast < 1:
+        why, on = f"{boss} is a Beast only {beast:.0%} of the fight; PoB's cull is all or nothing: not set (a row)", False
+    else:
+        why, on = f"{boss} is a Beast ({source}) and your Companion follows you (in your Presence, MEDIUM)", True
+    return ([raw_mod("CanCull", "FLAG", 1, tag=BEAST_CULL_ENTRY)] if on else []), [{
+        "label": label, "value": "on" if on else "off", "basis": why, "confidence": "MEDIUM", "entry": BEAST_CULL_ENTRY}]
