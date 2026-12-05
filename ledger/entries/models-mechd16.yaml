@@ -83,3 +83,19 @@
     holding wall with life over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills): ShieldWallPlayer per level."
   sources: ["builder/search/models.py wall_boss_breaks, boss_use_damage", "shield_wall.csd 'Wall Segment has {0} maximum Life'"]
   status: approved
+
+- id: model-mechd16-skill-hinder
+  title: Elemental Storm's storms and Briarpatch's quality Hinder the boss (the Hindered box)
+  kind: model
+  model: conditions
+  stats: ["tornado_hinder", "spells_chance_to_hinder_on_hit_%"]
+  skill: [Elemental Storm, Briarpatch]
+  confidence: MEDIUM-LOW
+  notes: "conditions.Conditions._skill_hinder -> stats['_debuff_extra']['conditionEnemyHindered'] (debuff_uptime joins
+    it with the text lines' Hinder): the storm Hinders the boss while it stands inside, min(1, its pulses on the boss a
+    second x the 0.25 s pulse interval) (no 4 s linger read: the lower reading); Briarpatch at its quality chance a hit x
+    its hits a second, 4 s x the Hinder Duration lines. PoB maps neither stat and sets no Hindered box from a skill.
+    (checked: the 47 Stats ids holding hinder over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills.)"
+  sources: ["builder/search/conditions.py _skill_hinder, HINDER_STORM's note", "elemental_storm.csd 'Enemies inside the storm are Hindered'",
+            "KeywordPopups Hinder"]
+  status: approved

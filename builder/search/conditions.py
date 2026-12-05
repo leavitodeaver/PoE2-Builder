@@ -912,6 +912,27 @@ BLIND_HIT_STATS = ("global_chance_to_blind_on_hit_%", "attacks_chance_to_blind_o
 # target", PoB other.lua, hits the boss once a detonation; no side row reads it, so its rate comes from the curse's model;
 # MECH111: that the wave hits the Cursed target itself is MEDIUM-HIGH, RESEARCH60 R60-18: "Other targets are Knocked
 # back" sets the Cursed one apart, and its stun multiplier per Fragility "on special object" needs it hit)
+# (MECHD16; the coverage templates tornado_hinder, 4.5, and spells_chance_to_hinder_on_hit_%, 4.5; an UNDERCOUNT of the
+# "against Hindered Enemies" lines (PoB's ActorCondition Hindered: "100% / 30% / 25% increased Damage with Hits against
+# Hindered Enemies", "Enemies Hindered by you take 6% increased <type> Damage")). PoB maps neither stat and sets no Hindered
+# box from a skill (checked: SkillStatMap and Modules/ hold neither id; the Hindered box comes from text lines only,
+# debuff_uptime). The game (26650308): tornado_hinder on ElementalStormPlayer, elemental_storm.csd "Enemies inside the
+# storm are Hindered" (its storms pulse every tornado_base_damage_interval_ms, 250 ms); spells_chance_to_hinder_on_hit_%
+# on Briarpatch's quality (0.25% a point; skill_stat_descriptions "Hinder enemies on Hit"), its Thorny Ground's Spell
+# hits; KeywordPopups Hinder: "a Debuff that Slows movement speed by 30% unless otherwise specified ... a duration of 4
+# seconds" (checked: the 47 Stats ids holding hinder over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills,
+# scratch/mechd14/carriers.py: on player skills these two, plus Herald of Plague's hinder_chance_%_on_spreading_poioson,
+# Electromagnetism's shocking_rift_hinder_ms, the Hinder support's support_hinder_dots_also_apply_hinder and Tame Beast's
+# (other templates, not read here); the passives' / corruption's spells_chance_to_hinder_on_hit_% and the uniques' lines
+# are text lines debuff_uptime already reads; Tornado / Chayula's Will carry no hinder stat; monster rows aside). Readings: the storm Hinders the boss while it stands inside: each pulse that hits
+# the boss stands for one interval inside, min(1, its pulses on the boss a second x 0.25 s) (the side row's hits, the
+# storms' rate and the boss staying already in them; leaving lingers no 4 s: the lower reading, LOW-MEDIUM); Briarpatch
+# at its quality chance a hit x its hits a second, 4 s x the "increased Hinder Duration" lines (as _skill_blind).
+# Combined as independent with the text lines' Hinder (debuff_uptime's _debuff_extra).
+HINDER_STORM, HINDER_STORM_STAT = "Elemental Storm", "tornado_hinder"
+HINDER_STORM_INTERVAL = "tornado_base_damage_interval_ms"
+HINDER_HIT_STAT = "spells_chance_to_hinder_on_hit_%"
+HINDER_SKILLS = (HINDER_STORM, "Briarpatch")  # (the skills carrying either stat: the check above)
 REPULSION_WAVE = "Repulsion Wave"
 
 
@@ -14600,6 +14621,46 @@ class Conditions:
                     "(MECH109: Twister's / Flash Grenade's / Staggering Palm's Projectile's attacks_chance_to_blind_on_"
                     "hit_%, the Blind supports' global_chance_to_blind_on_hit_%; minions' own Blind not read)")
 
+    def _skill_hinder(self, stats: dict, main_types: set[str], texts: list[str],
+                      side_rows: list[dict] | None = None) -> tuple[float, str] | None:
+        """(MECHD16; HINDER_STORM's note) (share of the fight the boss is Hindered by Elemental Storm's storms and the
+        skills whose own stats Hinder on Hit, how), or None with neither."""
+        if not self.main_skill:
+            return None
+        names = sorted({s["name"] for s in self.build.call("activeSkills")["skills"] if not s.get("disabled")}
+                       & set(HINDER_SKILLS))
+        if not names:
+            return None
+        main_index = self.build.call("groups").get("mainSocketGroup")
+        raw = self.build.call("activeSkills", levelStats=names, supportStats=[HINDER_HIT_STAT])["skills"]
+        found, storms, parts = [], [], []
+        for s in raw:
+            if s.get("disabled"):
+                continue
+            own, sup = s.get("levelStats") or {}, s.get("supportStats") or {}
+            chance = number(own.get(HINDER_HIT_STAT)) + number(sup.get(HINDER_HIT_STAT))
+            if chance > 0:
+                found.append((s["name"], s.get("group"), min(chance, 100.0) / 100.0))
+            if number(own.get(HINDER_STORM_STAT)) > 0:
+                storms.append((s["name"], s.get("group"), number(own.get(HINDER_STORM_INTERVAL)) / 1000 or 0.25))
+        inside = 0.0
+        for name, group, interval in storms:
+            got = self._on_hit_events([(name, group, 1.0)], stats, main_types, side_rows, main_index, attacks_only=False)
+            if got:
+                share = min(1.0, got[0][0][1] * interval)
+                inside = 1 - (1 - inside) * (1 - share)
+                parts.append(f"{got[1][0]} pulses on the boss x {interval:g} s inside each: {share:.0%} inside a storm")
+        duration = DEBUFF_DURATION * models.duration_scale(list(texts), "hinder")
+        hit_up = 0.0
+        if found and (got := self._on_hit_events(found, stats, main_types, side_rows, main_index, attacks_only=False)):
+            hit_up = 1.0 - math.prod(periodic_absent(1.0 - miss, hits * duration) for miss, hits in got[0])
+            parts.append(f"Hinder on Hit: {'; '.join(got[1])}; {duration:g} s each: {hit_up:.0%}")
+        if not parts:
+            return None
+        up = 1 - (1 - inside) * (1 - hit_up)
+        return up, (f"Hindered by the skills' own stats {up:.0%} of the fight: " + "; ".join(parts)
+                    + " (MECHD16: tornado_hinder while inside, Briarpatch's spells_chance_to_hinder_on_hit_%)")
+
     def _repulsion_waves(self, stats: dict) -> tuple[float, str] | None:
         """(MECH111's reading, shared since MECH121 with _repulsion_wave_fill) (Repulsion Waves a second on the boss, how):
         each Hit on the boss while Repulsion curses it detonates the curse (models.repulsion_use's hold), so waves a
@@ -16973,6 +17034,8 @@ class Conditions:
             stats["_debuff_extra"]["conditionEnemyHindered"] = (
                 (1 - (1 - min(max(number(old[0]), 0.0), 1.0)) * (1 - hindered[0]), f"{old[1]}; {hindered[1]}")
                 if old else hindered)
+        if hindered := self._skill_hinder(stats, main_types, texts, stats["_side_rows"]):  # (MECHD16: HINDER_STORM)
+            stats["_debuff_extra"]["conditionEnemyHindered"] = hindered
         side = side_hits(own_rows, own_groups, hitters, groups_all.get("mainSocketGroup"), models.press_choices(self.build))
         stats["_side_hits"] = side if side[0] > 0 else None
         stats["_gem_line_texts"] = {line["text"] for line in lines if str(line.get("source") or "").startswith("gem:")}

@@ -39,6 +39,8 @@ def test_add_primed_stun_joins_the_side_crushing_blows():
     ("gain_X_guard_on_stun_per_10_strength", "Vanguard II"),
     ("unleash_meteor_time_till_impact_ms", "Meteor"),
     ("shield_wall_maximum_life", "Shield Wall"),
+    ("tornado_hinder", "Elemental Storm"),
+    ("spells_chance_to_hinder_on_hit_%", "Briarpatch"),
 ])
 def test_mechd16_model_entries_cover_their_stats(stat, skill):
     found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
@@ -116,3 +118,41 @@ def test_boss_use_damage_per_preset_and_worst_case():
     assert all(v > 0 for v in real.values())
     worst, whose = models.boss_use_damage(bosses.WORST)
     assert worst == max(real.values()) and "hardest-hitting" in whose
+
+
+class _HinderBuild:
+    def __init__(self, skills):
+        self._skills = skills
+
+    def call(self, what, **kw):
+        if what == "groups":
+            return {"mainSocketGroup": 1, "groups": []}
+        assert what == "activeSkills"
+        return {"skills": self._skills}
+
+
+def _hinder(skills, side_rows, main="Fireball"):
+    from builder.search import conditions
+
+    me = conditions.Conditions.__new__(conditions.Conditions)
+    me.build, me.main_skill = _HinderBuild(skills), main
+    return conditions.Conditions._skill_hinder(me, {"Speed": 1.0}, {"Spell"}, [], side_rows)
+
+
+def test_elemental_storm_hinders_the_boss_while_inside():
+    from builder.search import conditions
+
+    storm = {"name": "Elemental Storm", "group": 3,
+             "levelStats": {conditions.HINDER_STORM_STAT: 1, conditions.HINDER_STORM_INTERVAL: 250}}
+    up, how = _hinder([storm], [{"index": 3, "name": "Elemental Storm", "hits": 2.0, "how": "toy"}])
+    assert up == pytest.approx(0.5) and "inside a storm" in how
+    assert _hinder([storm], []) is None  # no pulses read on the boss: none
+
+
+def test_briarpatch_quality_hinders_on_hit_and_others_carry_none():
+    from builder.search import conditions
+
+    briar = {"name": "Briarpatch", "group": 2, "levelStats": {conditions.HINDER_HIT_STAT: 5.0}}
+    up, how = _hinder([briar], [{"index": 2, "name": "Briarpatch", "hits": 1.0, "how": "toy"}])
+    assert up == pytest.approx(1 - conditions.periodic_absent(0.05, 4.0)) and "Hinder on Hit" in how
+    assert _hinder([{"name": "Fireball", "group": 1, "levelStats": {}}], []) is None
