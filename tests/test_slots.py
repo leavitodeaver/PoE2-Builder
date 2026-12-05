@@ -35,6 +35,7 @@ def fresh(monkeypatch):
 
 def test_nothing_is_limited_outside_the_queue(monkeypatch, fresh):
     monkeypatch.delenv("PC_QUEUE_KIND", raising=False)
+    monkeypatch.delenv(slots.GUARD_VARIABLE, raising=False)  # (a local run's guard, PERF27: this test boots no engine)
     assert slots.free() is None
     slots.take()
     assert slots._held is None

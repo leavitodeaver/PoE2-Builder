@@ -155,6 +155,7 @@ class EnginePool:
                  memory_limit: int = WORKER_MEMORY_LIMIT, silence_limit: float = TASK_SILENCE_LIMIT) -> None:
         """`pob_dir` selects a PoB checkout other than the pinned one (e.g. a release to compare).
         The limits are the task watchdog's (see WORKER_MEMORY_LIMIT)."""
+        slots.refuse_outside_queue()  # a pytest run outside the queue / probe server: refused before any worker starts (PERF27)
         self.memory_limit = memory_limit
         self.silence_limit = silence_limit
         self.size = workers or default_workers()

@@ -29,6 +29,14 @@ call history are exactly what a serial run gives it. Three things here only act 
 - each worker's replay summary line is printed by the controller, "[gw0] ...".
 The pool turn also acts in a test run the probe server started (POE2_POOL_TURN, tools/probe_server.py): its test runs
 share one set of 6 LuaJIT slots, so two of them open pools one at a time.
+
+NO REAL PoB OUTSIDE THE QUEUE (PERF27, 4 Dec 2026; the manager's held note of 3 Dec): a pytest run the PC queue or the
+probe server didn't start (neither set PC_QUEUE_KIND) may not boot a real PoB engine: builder/pob/slots.py
+refuse_outside_queue() raises RealPobRefused, naming the test, at the first step of every PoB boot (this process, a
+pool's workers, any script a test starts: they inherit POE2_PYTEST_OUTSIDE_QUEUE, set here to the running test's id).
+Four lanes' local runs had booted real PoB for 1-3 minutes each, reading POE2_REAL_POB=0 as an off switch (it isn't).
+Engine-free tests, and replayed answers a recording holds (POE2_REPLAY_POB=1), still run locally. PERF's own runs by
+hand (the user, 13 Nov: PERF runs outside the queue with its protections) set POE2_PERF_OUTSIDE_QUEUE=<why>.
 """
 
 from __future__ import annotations
@@ -220,8 +228,44 @@ def pytest_collection_modifyitems(session, config, items):
     items.sort(key=lambda item: -float(seconds.get(item.path.name, middle)))
 
 
+def _guard_real_engines() -> bool:
+    """Outside the queue and the probe server (and not PERF's run by hand): mark the run, so booting a real PoB engine
+    is refused (builder/pob/slots.py refuse_outside_queue). Returns whether the guard is on."""
+    import os
+
+    from builder.pob import slots
+
+    if slots.in_queue() or os.environ.get(slots.PERF_OVERRIDE_VARIABLE, "").strip():
+        os.environ.pop(slots.GUARD_VARIABLE, None)  # (a value inherited from an outer guarded run means nothing here)
+        return False
+    os.environ[slots.GUARD_VARIABLE] = "collection (no test running yet)"
+    return True
+
+
+def _guard_names(item) -> None:
+    """The guard's message names the test that tried to boot an engine; children started during it inherit the name."""
+    import os
+
+    from builder.pob import slots
+
+    if os.environ.get(slots.GUARD_VARIABLE):
+        os.environ[slots.GUARD_VARIABLE] = item.nodeid if item is not None else "a fixture's teardown"
+
+
+def pytest_report_header(config):
+    import os
+
+    from builder.pob import slots
+
+    if os.environ.get(slots.GUARD_VARIABLE):
+        return ("PoE2 guard: this run was not started by the PC queue or the probe server, so booting a real PoB engine is "
+                "refused (tests/conftest.py); engine-free tests run as usual")
+    return None
+
+
 def pytest_configure(config):
     import os
+    _guard_real_engines()
     if _xdist_worker(config):
         _pools_take_turns(str(config.workerinput.get("testrunuid", "x")))
     elif os.environ.get("POE2_POOL_TURN"):  # a test run the probe server started: its runs open PoB pools one at a time
@@ -241,6 +285,11 @@ def pytest_configure(config):
 
 
 def pytest_unconfigure(config):
+    import os
+
+    from builder.pob import slots
+
+    os.environ.pop(slots.GUARD_VARIABLE, None)
     engine_module.PobEngine = _RealEngine
     replay.trace = None
 
@@ -280,6 +329,7 @@ def pytest_runtest_protocol(item, nextitem):
         _forget_pob_answers_kept_for_the_process()
     _current["item"] = item
     _current["forked"] = None
+    _guard_names(item)
     turn = _pool_turn if _pool_turn is not None and item.get_closest_marker("spawns_processes") else None
     if turn is not None:
         turn.take()

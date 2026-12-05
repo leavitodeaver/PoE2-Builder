@@ -101,10 +101,38 @@ def _try(kernel32, index: int):
     return None
 
 
+GUARD_VARIABLE = "POE2_PYTEST_OUTSIDE_QUEUE"  # tests/conftest.py sets it (to the running test's id) in a pytest run outside the queue
+PERF_OVERRIDE_VARIABLE = "POE2_PERF_OUTSIDE_QUEUE"  # PERF's own runs by hand (the user, 13 Nov 2026), with the queue's protections
+
+
+class RealPobRefused(RuntimeError):
+    """A pytest run the PC queue / probe server didn't start tried to boot a real PoB engine (PERF27)."""
+
+
+def refuse_outside_queue() -> None:
+    """In a pytest run the PC queue or the probe server didn't start (tests/conftest.py marks it with GUARD_VARIABLE, and
+    every child process inherits it), booting a real PoB engine raises RealPobRefused, before any PoB is loaded. Why
+    (the manager, 3-4 Dec 2026): four lanes' local pytest runs booted real PoB outside the queue for 1-3 minutes each,
+    believing POE2_REAL_POB=0 switched it off (it doesn't: builder/pob/replay.py real_pob()). Inside the queue or the
+    probe server (both set PC_QUEUE_KIND for the run) nothing changes; outside pytest nothing changes either."""
+    test = os.environ.get(GUARD_VARIABLE)
+    if not test or in_queue():
+        return
+    raise RealPobRefused(
+        f"PoE2 guard (tests/conftest.py): refused to boot a real PoB engine for {test}: this pytest run was not started "
+        "by the PC queue or the probe server (no PC_QUEUE_KIND). Locally, run only engine-free test files "
+        "(POE2_REAL_POB=0 is NOT a switch; POE2_REPLAY_POB=1 replays recorded answers, but an answer the recording lacks "
+        "still needs a real engine). Run a file that boots PoB through the probe server "
+        "(python tools/probe.py POE2T<n> <minutes> \"<LANE>: <JOB> targeted\" --tests <files>) or the queue "
+        "(python tools/pc_queue.py run POE2T<n> test <minutes> \"PoE2 <LANE>: ...\" -- uv run python -m pytest ...).")
+
+
 def take() -> None:
     """Before booting a PoB engine in this process: inside the queue, own one of the POOL_MAX slots for the life of the process (once per process),
-    or raise PoolFull. Call it on the thread that lives as long as the engine (the process's main thread): Windows ties a mutex to its thread."""
+    or raise PoolFull. Call it on the thread that lives as long as the engine (the process's main thread): Windows ties a mutex to its thread.
+    In a pytest run outside the queue and the probe server, raise RealPobRefused instead (refuse_outside_queue)."""
     global _held, _held_index
+    refuse_outside_queue()
     if _held is not None or not in_queue() or os.name != "nt":
         return
     kernel32 = _kernel32()
