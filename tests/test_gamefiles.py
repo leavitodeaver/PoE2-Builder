@@ -76,3 +76,20 @@ def test_liveness_rules_on_the_rest(live):
     check = live["crosscheck"]
     assert check["passive_nodes_in_pob_not_in_graph"] == 0  # every node PoB knows is in the current graph
     assert "Svalinn" in live["uniques"]["live"]
+
+
+def test_a_gem_whose_own_text_ggg_tags_dnt_is_never_live(live):
+    """(COV67; GEM64's find, the manager 4 Dec 10:07) Three lineage supports with plain names but placeholder texts
+    ("[DNT] Description", "[DNT-UNUSED] Ezomyte Four", ...) were 'live' by IsLineage alone. A [DNT] / [UNUSED] tag in the
+    gem's own text marks it as a tagged name does (deprecated, no source). Recheck at the 1.0 patch (11 Dec)."""
+    gems = live["gems"]
+    tagged = {n for n, e in gems.items() if e.get("dead_text")}
+    if "Styrn's Anthem" not in gems:
+        pytest.skip("an export without the 0.5 lineage placeholders")
+    for name in ("Atziri's Call", "Dreamer's Knell", "Styrn's Anthem"):
+        assert name in tagged and gems[name]["status"] == "deprecated" and not gems[name]["sources"], name
+        assert any(t.startswith("GemEffects.") for t in gems[name]["dead_text"]), name
+    for name in tagged:  # the rule only ever takes sources away from the tagged rows themselves
+        assert not any(s.startswith("lineage support") for s in gems[name]["sources"]), name
+    # a real lineage support beside them stays live
+    assert gems["Styrn's Ferocity"]["status"] == "live" and "Styrn's Ferocity" not in tagged

@@ -21,8 +21,10 @@ GEMS      live if any of these reaches it (SkillGems, named by BaseItemTypes.Nam
             part not from the game files);
           - crafted: an Expedition Runeshape recipe (Expedition2Recipes.Reward, 0.5's Kalguuran skills and supports
             "crafted from Remnants", poe2db's version history; read from the next export on, COVC3 12 Nov 2026).
-          Names tagged [DNT] / [UNUSED] (GGG's "do not translate" and unused markers) and placeholder gems (base ids
-          ...GemUnknownN, named "Coming Soon") are never live. The files also hold content not released yet, so a
+          Names tagged [DNT] / [UNUSED] (GGG's "do not translate" and unused markers), gems whose own text is so
+          tagged (a GemEffects / GrantedEffects text field, e.g. SupportText "[DNT] Description": the lineage
+          placeholders Atziri's Call, Dreamer's Knell, Styrn's Anthem and the supports Fusillade, Nadir, Greatwood II
+          in 26650308) and placeholder gems (base ids ...GemUnknownN, named "Coming Soon") are never live. The files also hold content not released yet, so a
           gem live only by the support weight is "live (inferred)", and the cross-check lists those PoB lacks.
           - another live skill: GemEffects.AdditionalGrantedEffects (Shred grants Ice Fragments).
           Nothing is removed on the files' word alone (a rule that misses a source would drop a real skill). A gem none
@@ -201,7 +203,10 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
             if effect.get("ActiveSkill") is not None and meta_type in as_list(active[effect["ActiveSkill"]]["ActiveSkillTypes"]):
                 entry["meta"] = True
         sources = entry["sources"]
-        if DEAD_TAG.search(name) or PLACEHOLDER.search(entry["ids"][-1]):
+        tagged = dead_text(g, effects, granted)  # (COV67: this row's sources are skipped, as a tagged name's are)
+        if tagged:
+            entry.setdefault("dead_text", {}).update(tagged)
+        if DEAD_TAG.search(name) or PLACEHOLDER.search(entry["ids"][-1]) or tagged:
             continue
         if (g.get("CraftingLevel") or 0) > 0:
             sources.append(f"drops (uncut gem tier {g['CraftingLevel']})")
@@ -239,7 +244,7 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
     for name, entry in out_gems.items():
         entry["sources"] = list(dict.fromkeys(entry["sources"]))
         firm = [x for x in entry["sources"] if not x.startswith(INFERRED)]
-        marked = bool(DEAD_TAG.search(name)) or bool(PLACEHOLDER.search(entry["ids"][-1]))
+        marked = bool(DEAD_TAG.search(name)) or bool(PLACEHOLDER.search(entry["ids"][-1])) or bool(entry.get("dead_text"))
         entry["status"] = ("live" if firm else "live (inferred)" if entry["sources"] else "deprecated" if marked or name in GONE
                            else "unresolved" if plain(name) in pob_carries else "dead in files")
         if name in GONE and not entry["sources"]:
@@ -261,6 +266,28 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
     if pob is not None:
         result["crosscheck"] = crosscheck(result, pob, nodes)
     return result
+
+
+def dead_text(gem: dict, effects: list[dict], granted: list[dict]) -> dict[str, str]:
+    """(COV67; GEM64's find, the manager 4 Dec 10:07) The gem's own texts that carry GGG's [DNT] / [UNUSED] tag: its
+    SkillGems row's, its GemEffects rows' and their GrantedEffects rows' string fields, as {"Table.Field": text}. In game
+    26650308 six gems are tagged this way though their names are plain (all six by GemEffects.SupportText): the lineage
+    placeholders Atziri's Call ("[DNT-UNUSED] Supports [Spell|Spells] ..."), Dreamer's Knell ("[DNT-UNUSED] Ezomyte
+    Four") and Styrn's Anthem ("[DNT] Description"), and the weight-only supports Fusillade, Nadir ("[DNT-UNUSED] ...")
+    and Greatwood II ("[DNT] ..."). Second sources (checked 4 Dec 2026): poe2db shows Fusillade's and Nadir's pages with
+    the same [DNT-UNUSED] text and no uncut tier or drop source, and has no Atziri's Call page (404); GEM64 found no drop
+    source on poe2db for the three lineage ones; the patch notes: 0.4.0 "Disabled the Greatwood II support", no hit for
+    the other five (no hit is not absence); none of the six is in PoB's gem export. Recheck at the 1.0 patch (11 Dec)."""
+    out: dict[str, str] = {}
+    rows = [("SkillGems", gem)]
+    for e in as_list(gem.get("GemEffects")):
+        rows.append(("GemEffects", effects[e]))
+        rows.append(("GrantedEffects", granted[effects[e]["GrantedEffect"]]))
+    for table, row in rows:
+        for key, value in row.items():
+            if isinstance(value, str) and DEAD_TAG.search(value):
+                out[f"{table}.{key}"] = value
+    return out
 
 
 def crosscheck(result: dict, pob: Path, nodes: set[int]) -> dict:
@@ -293,7 +320,9 @@ def crosscheck(result: dict, pob: Path, nodes: set[int]) -> dict:
 
 
 def write(out: Path) -> dict:
-    pobs = sorted((out.parent).glob("pob-*"), key=lambda p: p.stat().st_mtime)
+    # (COV67) a PoB export folder is one holding gems.json: data\pob-recordings (PERF's replay answers) matched "pob-*"
+    # and, being the newest, crashed the crosscheck (as the tests' fixture picks: pob-*/gems.json)
+    pobs = sorted((p.parent for p in out.parent.glob("pob-*/gems.json")), key=lambda p: p.stat().st_mtime)
     result = analyse(out, pobs[-1] if pobs else None)
     (out / "live.json").write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
     gems = result["gems"]
