@@ -480,6 +480,44 @@ def late_fill_on() -> bool:
     return os.environ.get(SWITCH_LATE_FILL, "1").strip() != "0"
 
 
+# (SEARCHB21; the manager 5 Dec 17:02) EITHER-SLOT FLASKS, POE2_SEARCH_EITHER_SLOT_FLASKS (OFF until MECHC96's flask pool
+# read by BASE lands and a gate set measures it). Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
+# on the unique belt, Mods UniqueLifeManaFlaskAnySlot1; PoB's Data/Uniques/belt.lua; its ItemsTab only lets a Life Flask
+# into Flask 1 and a Mana Flask into Flask 2, but CalcPerform's mergeFlasks reads each flask by its base, not its slot,
+# and keeps one buff per base) lets a build carry two Life or two Mana flasks: Lavianga's Spirits (constant Mana flask
+# effect) beside Melting Maelstrom (a damage Mana flask) is the DPS pair it opens. With the switch on and the line on an
+# equipped item, each flask slot's offer is BOTH pools (the slot's own candidates first, then the other slot's, one copy
+# of each item text), so a full round can try either flask in either slot. Our own flask code read the pool from the
+# slot (flasks.FLASK_SLOTS) until MECHC96: with the switch off nothing changes.
+SWITCH_EITHER_SLOT_FLASKS = "POE2_SEARCH_EITHER_SLOT_FLASKS"
+EITHER_SLOT_LINE = re.compile(r"^Life and Mana Flasks can be equipped in either slot$", re.I | re.M)
+
+
+def either_slot_flasks_on() -> bool:
+    """POE2_SEARCH_EITHER_SLOT_FLASKS (OFF by default; read at call time)."""
+    return os.environ.get(SWITCH_EITHER_SLOT_FLASKS, "0").strip() == "1"
+
+
+def either_slot_flasks(equipped: dict) -> bool:
+    """Whether a flask slot takes either pool: the switch on and an equipped item (Waistgate) carries the line."""
+    if not either_slot_flasks_on():
+        return False
+    return any(option is not None and slot not in FLASK_SLOTS and EITHER_SLOT_LINE.search(getattr(option, "raw", "") or "")
+               for slot, option in (equipped or {}).items())
+
+
+def either_slot_options(slot: str, pools: list[list]) -> list:
+    """`slot`'s offer when either pool fits: its own pool's candidates first, then the other's, each item text once.
+    `pools`: each flask slot's own candidates, in FLASK_SLOTS order."""
+    own = list(FLASK_SLOTS).index(slot)
+    out, seen = [], set()
+    for option in [*pools[own], *(o for i, pool in enumerate(pools) if i != own for o in pool)]:
+        if option.raw not in seen:
+            seen.add(option.raw)
+            out.append(option)
+    return out
+
+
 def extra_sockets_enabled() -> bool:
     return os.environ.get(SWITCH_EXTRA_SOCKETS, "1") != "0"
 
@@ -621,6 +659,12 @@ class Gear:
     # Options ---------------------------------------------------------------------------------
 
     def options(self, slot: str) -> list[ItemOption]:
+        if slot in FLASK_SLOTS and either_slot_flasks(self.build.equipped):  # (SEARCHB21: Waistgate; switch, OFF)
+            return either_slot_options(slot, [self.options_by_pool(s) for s in FLASK_SLOTS])
+        return self.options_by_pool(slot)
+
+    def options_by_pool(self, slot: str) -> list[ItemOption]:
+        """The slot's own candidates (a flask slot: its own pool, Life in Flask 1 and Mana in Flask 2)."""
         if slot not in self._options:
             spec = self.slots[slot]
             options = [o for t in spec.types for o in self.ctx.item_options.get(t, [])]
