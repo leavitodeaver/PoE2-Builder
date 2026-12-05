@@ -152,3 +152,10 @@ def test_dauntless_holds_the_main_skill_to_its_still_moments():
 def test_dauntless_covered():
     got = coverage.stat_covered(coverage.stat_entries(), "skill_cannot_be_used_unless_stationary_for_X_ms", "Dauntless")
     assert got is not None and got[0] == "model" and "ramp13" in got[1], got
+
+
+@pytest.mark.parametrize("stat, skill", [("frozen_claws_dash_cooldown_ms", "Shred"),
+                                         ("wither_channeled_move_targeting_area_X_units_per_second", "Wither")])
+def test_ramp13_movement_targeting_marked(stat, skill):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and got[0] == "ledger" and "ramp13" in got[1], got

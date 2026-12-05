@@ -208,3 +208,26 @@
             "engine/bridge.lua (modelSupportStats)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (SupportDauntlessPlayer)"]
   test_in_game: "With Dauntless, dodge every 2 s against a dummy: the skill should refuse to fire for 1.5 s after each roll."
   status: proposed
+
+- id: no-effect-ramp13-movement-targeting
+  title: "Shred's (Frozen Claws) dash cooldown and Wither's moving target area: movement and aim, no damage on a lone boss"
+  kind: gem_stat
+  match: '^(frozen_claws_dash_cooldown_ms|wither_channeled_move_targeting_area_X_units_per_second)$'
+  replace: []
+  stats: ["frozen_claws_dash_cooldown_ms", "wither_channeled_move_targeting_area_X_units_per_second"]
+  skill: [Shred, Wither]
+  confidence: MEDIUM
+  notes: >-
+    No description text for either (checked: every 26650308 .csd); read from the ids and the skills' texts (UNVERIFIED
+    wording). frozen_claws_dash_cooldown_ms 1500 (WolfShredPlayer, all three sets, PoB other.lua): "The first Attack can
+    dash to faraway enemies" (its description): the dash is movement to a far target, at most once per 1.5 s; the
+    attack lands with or without it, and against a boss the build stands at its melee distance (conditions' boss
+    distance), so no hit is gained or lost. wither_channeled_move_targeting_area_X_units_per_second 18 (WitherPlayer,
+    "Channel a debilitating hex that Withers enemies in the area"): the channelled area follows your aim at 1.8 m a
+    second; the models place the boss in the area while you channel (the boss's own moves end a channel: the channel
+    model's dodge rule, MECHB / GEM55), so the area's speed moves no number. Each sits on its skill alone (checked: stat
+    indexes over every table's stat columns).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (WolfShredPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (WitherPlayer)"]
+  test_in_game: "Not needed."
+  status: proposed
