@@ -9390,11 +9390,20 @@ function bridge.facts(args)
 				tags = gem.gemData and keyList(gem.gemData.tags) or { },
 			}
 		end
+		-- (SEARCH61; RAMP11 / the manager 4 Dec 12:33: a group holding a meta gem names the meta first, but the skill PoB
+		-- computes the group on is the author's pick, mainActiveSkill in its displaySkillList, e.g. Skyfall in Cast on
+		-- Critical's group) that pick's own skill name and the gem it comes from
+		local picked = group.displaySkillList and group.displaySkillList[group.mainActiveSkill or 1]
+		local pickedGem = picked and picked.activeEffect and picked.activeEffect.srcInstance
 		skillGroups[#skillGroups + 1] = {
 			index = index, label = group.label or "", enabled = group.enabled ~= false, slot = group.slot,  -- (SEARCH49: never nil)
 			fromItem = group.source ~= nil or group.sourceItem ~= nil, main = index == build.mainSocketGroup,
 			fullDPS = group.includeInFullDPS and true or false, gems = gems,
 			set1 = group.set1 ~= false, set2 = group.set2 ~= false,
+			mainActiveSkill = group.mainActiveSkill or 1,
+			mainActiveName = picked and picked.activeEffect and picked.activeEffect.grantedEffect.name or nil,
+			mainActiveGem = pickedGem and ((pickedGem.gemData and pickedGem.gemData.name)
+				or (pickedGem.nameSpec ~= "" and pickedGem.nameSpec) or nil) or nil,
 		}
 	end
 	local passives = { }

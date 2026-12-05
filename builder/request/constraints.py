@@ -10,6 +10,7 @@ Unknown or misspelled names are errors with suggestions; nothing is silently dro
 from __future__ import annotations
 
 import difflib
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -151,12 +152,25 @@ def soft_check(penalty: Penalty, have: float) -> CheckResult:
     return CheckResult(penalty.label, requested, f"{fmt(have)}: {warning}", None, SOFT_NOTE, warning)
 
 
+# (SEARCH61; RAMP11's question, the manager's 12:33 4 Dec ruling) a build's main skill is the AUTHOR'S OWN PICK: the
+# skill PoB computes the main group on (its mainActiveSkill), not the group's first active gem. 34 of NINJA1's 284 codes
+# put a meta gem first in the main group (Cast on Critical, Spell Totem, Hollow Form, Ancestral Warrior Totem, ...); PoB's
+# pick there is the skill it carries in 26 of them (5b81ee7c0b: Skyfall), the meta itself in 8 (POE2T11258). The first
+# gem named the meta in all 34. 1 = the author's pick; OFF (0) until checked on the 34 and gated
+AUTHOR_PICK = os.environ.get("POE2_MAIN_AUTHOR_PICK", "0") == "1"
+
+
 def main_skill(facts: dict) -> str | None:
+    """The build's main skill: the main group's first enabled active gem; with AUTHOR_PICK, the gem of the skill the
+    author picked in that group (the facts' mainActiveGem, the bridge's displaySkillList entry), when it is an enabled
+    active gem of the group (else the first, as before: an item- or tree-granted pick, or facts from an older bridge)."""
     for group in facts["skillGroups"]:
         if group["main"]:
-            for gem in group["gems"]:
-                if gem["enabled"] and not gem["support"]:
-                    return gem["name"]
+            active = [gem["name"] for gem in group["gems"] if gem["enabled"] and not gem["support"]]
+            pick = group.get("mainActiveGem")
+            if AUTHOR_PICK and pick and pick in active:
+                return pick
+            return active[0] if active else None
     return None
 
 
