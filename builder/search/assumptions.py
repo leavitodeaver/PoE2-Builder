@@ -4116,8 +4116,11 @@ def rip_kill_remnants(build: Build) -> tuple[float, str]:
     skill's Bleed chance a hit (useRates' BleedChancePerHit) x create_life_remnant_on_melee_kill_bleeding_enemy_% (100),
     the best group (rip_regeneration's reading, recovery.RIP's note; every add taken as killed by the supported skill,
     LOW; collected as the other kill Remnants, MEDIUM-LOW). (0, why) without Rip, adds or Bleed."""
-    if recovery_mod.RIP_ENTRY in set(build.ctx.request.forbid_ledger_entries):
+    request = getattr(getattr(build, "ctx", None), "request", None)
+    if recovery_mod.RIP_ENTRY in set(getattr(request, "forbid_ledger_entries", None) or ()):
         return 0.0, "Rip's ledger entry forbidden"
+    if not callable(getattr(build, "groups", None)):
+        return 0.0, "no gem groups read"
     picks = []
     for group in build.groups():
         if not group["enabled"] or not any(g["name"] == recovery_mod.RIP and g.get("support") and g.get("enabled", True)
