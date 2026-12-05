@@ -89,3 +89,14 @@ def test_enemy_count_caps_and_the_zero_grenade_stat_are_covered():
             ("grenade_indirect_explosion_damage_+%_final", "Explosive Shot", "gem-stat-beast8-grenade-indirect-zero")):
         assert stat_covered(covered, stat, skill) == ("ledger", entry), stat
     assert len(models.SUNDERING_SETS) == 3  # one boss carries at most these three ailments: under the cap of 20
+
+
+def test_other_target_stats_are_covered():
+    covered = stat_entries()
+    for stat, skill in (("hinder_chance_%_on_spreading_poioson", "Herald of Plague"),
+                        ("lightning_spear_additional_number_to_split_when_charged", "Lightning Spear"),
+                        ("projectiles_can_split_from_terrain", "Lightning Spear"),
+                        ("modifiers_to_number_of_projectiles_instead_apply_to_number_of_targets_projectile_pierces",
+                         "Soaring Midnight")):
+        assert stat_covered(covered, stat, skill) == ("ledger", "gem-stat-beast8-other-targets-only"), stat
+    assert "Soaring Midnight" not in models.SHOTGUN_SKILLS and "Soaring Midnight" not in models.SEQUENCE_SKILLS

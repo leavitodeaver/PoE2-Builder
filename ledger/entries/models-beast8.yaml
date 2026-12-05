@@ -162,3 +162,32 @@
     timing), not this stat's.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (ExplosiveShotPlayer, Explosion set)", "https://poe2db.tw/us/Explosive_Shot", "data/game-26650308/tables (Stats, Mods, PassiveSkills, GrantedEffectStatSets)"]
   status: proposed
+
+- id: gem-stat-beast8-other-targets-only
+  title: "Behaviour stats that act only on OTHER enemies or terrain, never on one boss: Herald of Plague's Hinder on spreading Poison, Lightning Spear's split copies in its Lightning Bolts set and its terrain splits, Soaring Midnight's projectile modifiers turned into Pierce"
+  kind: gem_stat
+  match: '^(hinder_chance_%_on_spreading_poioson|lightning_spear_additional_number_to_split_when_charged|projectiles_can_split_from_terrain|modifiers_to_number_of_projectiles_instead_apply_to_number_of_targets_projectile_pierces)$'
+  replace: []
+  stats: ["hinder_chance_%_on_spreading_poioson", "lightning_spear_additional_number_to_split_when_charged",
+          "projectiles_can_split_from_terrain",
+          "modifiers_to_number_of_projectiles_instead_apply_to_number_of_targets_projectile_pierces"]
+  skill: [Herald of Plague, Lightning Spear, Soaring Midnight]
+  confidence: MEDIUM
+  notes: >-
+    BEAST8 (all four hidden or without a calculation; PoB act_dex.lua / other.lua).
+    hinder_chance_%_on_spreading_poioson (Herald of Plague quality, 1 a point): Hinder (a slow) on enemies the Poison
+    spreads to; Herald of Plague spreads on a death, which a lone boss never gives, and a slowed boss moves no number the
+    tool scores (as ledger uniques-slow-magnitude). On add presets the adds' Hinder still moves nothing.
+    lightning_spear_additional_number_to_split_when_charged (3): PoB reads it in the Spear set (SplitCount with a Frenzy
+    Charge consumed: act_dex.lua 4560); the open row is its copy in the "Lightning Bolts" set, where it acts on nothing:
+    the gem's text, "Consumes a Frenzy Charge ... to cause the main spear to split into multiple copies on impact, each
+    of which then bursts", and the bolts fire "at multiple other enemies": split copies and their bolts go to OTHER
+    enemies, so one boss takes the spear and its own burst only (models.py ~7450's reading of the bolts).
+    projectiles_can_split_from_terrain (Spear set): a spear that hits a wall splits; one aimed at the boss hits the boss.
+    modifiers_to_number_of_projectiles_instead_apply_to_number_of_targets_projectile_pierces (Soaring Midnight,
+    Nightfall's shield throw): "+N Projectiles" lines raise its Pierce target count instead; it already Pierces 3 targets
+    (models.py ~25938, return_model), and one boss is pierced once (KeywordPopups Pierce / Chain: a target once), so no
+    number moves; PoB counts one boss hit however many projectiles, and no model in models.py multiplies Soaring
+    Midnight's hits by ProjectileCount (checked: SHOTGUN_SKILLS / SEQUENCE_SKILLS don't hold it).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (HeraldOfPlaguePlayer, LightningSpearPlayer)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (NightfallSoaringMidnightPlayer)", "builder/search/models.py (return_model, SOARING_MIDNIGHT)"]
+  status: proposed
