@@ -195,3 +195,64 @@
     (COVP1 report), not changed here.
   sources: ["builder/search/flasks.py (KEPT_AT_FULL; the Life / Mana duration cap note ~1479)", "data/game-26650308 stat_descriptions.csd"]
   status: proposed
+
+# --- batch 2 ---------------------------------------------------------------------------------------------------------
+
+- id: model-read-covp1-flask-to-companions
+  title: 'Nurturing Guardian, "Life Recovery from your Flasks also applies to your Companions" read by models.minion_heal_rates (MECHB90)'
+  kind: pob_gap
+  model: minion_heal
+  match: '^Life Recovery from your Flasks also applies to your Companions$'
+  replace: []
+  confidence: theory
+  notes: >-
+    models.minion_heal_rates (FLASK_TO_COMPANIONS) gives each Companion skill's minions your Life flask's recovery a
+    second (use amount x uses a second), which feeds the minion death model (their Life walk) and so their DPS uptime.
+    A link only.
+  sources: ["builder/search/models.py (FLASK_TO_COMPANIONS, minion_heal_rates)"]
+  status: proposed
+
+- id: no-effect-covp1-boss-cannot-regenerate
+  title: '"Enemies you Fully Armour Break / inflict Bleeding on cannot Regenerate Life" (Punctured Lung, Haemorrhaging Cuts): no preset boss regenerates Life'
+  kind: pob_gap
+  match: '^Enemies you (Fully Armour Break|inflict Bleeding on) cannot Regenerate Life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    No boss preset has Life regeneration (checked: RESEARCH39 R39-9, all 53 boss MonsterVarieties rows' Mods / Mods2 /
+    Special_Mods and every stat set of their skills, for energy_shield, recharge, regenerat, heal and recover: none;
+    MEDIUM-HIGH; boss-es-recharge-and-double-damage-dot-r39.md), so stopping it moves nothing the tool counts (the
+    boss's Life pool is PoB's whole). A boss that regenerates would make these lines matter (not modelled).
+  sources: ["scratch/manager/research/boss-es-recharge-and-double-damage-dot-r39.md (R39-9)"]
+  status: proposed
+
+- id: no-effect-covp1-offering-survival
+  title: 'Offerings'' own survival ("Offerings cannot be damaged if they have been created Recently", Utmost Offering; "Offerings have N% reduced Maximum Life"): the tool counts every Offering for its whole duration'
+  kind: pob_gap
+  match: '^Offerings (cannot be damaged if they have been created Recently|have \d+(?:\.\d+)?% reduced Maximum Life)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The Offering models (models.offering_casts / OFFERING_SECONDS, the Archon of Undeath and the Offerings' own buffs)
+    count each Offering standing for its whole duration: whether the boss's hits destroy an Offering is UNVERIFIED and
+    not counted (models ~1229). So neither line moves what the tool calculates today. That reading is the upper bound for
+    a build whose Offerings the boss would kill (an OVERCOUNT gap of every Offering build, the reduced-Life line's
+    downside unread with it): routed to MECH-B (COVP1 report), per THE USER's 1 Dec "Aims at you, areas catch" rule for
+    boss hits on minions.
+  sources: ["builder/search/models.py (offering_casts, OFFERING_SECONDS; the ~1229 note)"]
+  status: proposed
+
+- id: no-effect-covp1-totem-life
+  title: 'Totems'' own Life ("Totems Regenerate N% of maximum Life per second", Ancestral Mending; "Recoup N% of damage taken by your Totems as Life", Watchtowers): the tool never has the boss damage a totem'
+  kind: pob_gap
+  match: '^(Totems Regenerate \d+(?:\.\d+)?% of maximum Life per second|Recoup \d+(?:\.\d+)?% of damage taken by your Totems as Life)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The totem models end a totem only at its duration or when the boss walks out of its reach (models.totem_deaths,
+    totem_reach_model, MECHB99): no totem takes boss damage in the tool, so a totem's regeneration changes nothing and
+    "damage taken by your Totems" is 0 (the Recoup gives 0 Life). That is the upper bound for totem builds (an OVERCOUNT
+    gap where the boss's areas would kill a totem, and the Recoup then an UNDERCOUNT of your Life recovery): routed to
+    MECH-B (COVP1 report), as THE USER's 1 Dec boss-hits-on-minions rule would read it for totems.
+  sources: ["builder/search/models.py (totem_deaths, totem_reach_model)"]
+  status: proposed

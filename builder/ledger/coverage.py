@@ -2025,6 +2025,20 @@ NO_OWN_DAMAGE_SKILLS.update({
     "Navira, the Last Mirage": ("restorative spells on Command: "
                                 + _NO_DAMAGE_SET.format("display_statset_no_hit_damage", "SummonWaterDjinnPlayer")),
 })
+# (COVP1) No damage stat in any stat set of the player effect, and the game's own words say what it does instead (checked:
+# game 26650308 GrantedEffects -> GrantedEffectStatSets of StaffConsecratePlayer / WitherPlayer, implicit and constant
+# stats; PoB Data/Skills act_str.lua StaffConsecratePlayer and act_int.lua WitherPlayer: their constant stats, stats and
+# level rows hold no damage stat). What they do for the build is read elsewhere: Wither's Withered debuff by conditions'
+# WITHER_ON_HIT_SKILLS (as the main skill) and SIDE_WITHER (MECH110, from another group); Consecrated Ground's life
+# regeneration is a recovery source (MECH-C's).
+NO_OWN_DAMAGE_SKILLS.update({
+    "Consecrate": ("its stat set holds only consecrated_ground_effect_+%, its duration, radius and movement stats "
+                   "(StaffConsecratePlayer); ActiveSkills: \"Create an area of Consecrated Ground around you\" "
+                   "(life regeneration and less curse effect)"),
+    "Wither": ("a hex: its stat set holds chaos_damage_taken_+% (6, the Withered debuff a stack) and movement / area "
+               "stats (WitherPlayer), no damage of its own; its Withered is read by conditions (WITHER_ON_HIT_SKILLS, "
+               "SIDE_WITHER)"),
+})
 DAMAGE_STATS = ("CombinedDPS", "TotalDPS", "TotalDotDPS", "FullDPS", "AverageDamage")
 
 

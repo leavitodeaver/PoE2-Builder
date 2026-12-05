@@ -76,3 +76,27 @@ def test_the_ledger_closes_each_line_as_its_entry_says():
 
     assert bosses.pin_stops_actions({"_texts": ["Pinned enemies cannot perform actions"]})
     assert models.EMPOWERMENT_LINE.search("Sacrifice 5% of maximum Energy Shield when you Cast a Spell")
+
+
+def test_batch2_links_and_no_damage_skills():
+    assert model_entry("Life Recovery from your Flasks also applies to your Companions").id == \
+        "model-read-covp1-flask-to-companions"
+    assert models.FLASK_TO_COMPANIONS.match("Life Recovery from your Flasks also applies to your Companions")
+    for text in ("Enemies you Fully Armour Break cannot Regenerate Life", "Enemies you inflict Bleeding on cannot Regenerate Life"):
+        found = translate(text)
+        assert found and found[0].id == "no-effect-covp1-boss-cannot-regenerate" and found[1] == [], text
+    for name in ("Consecrate", "Wither"):
+        assert "no damage" in coverage.NO_OWN_DAMAGE_SKILLS[name] or "Consecrated Ground" in coverage.NO_OWN_DAMAGE_SKILLS[name]
+
+
+def test_offering_and_totem_life_lines_are_recorded_with_their_gap():
+    for text, entry in (("Offerings cannot be damaged if they have been created Recently", "no-effect-covp1-offering-survival"),
+                        ("Offerings have 30% reduced Maximum Life", "no-effect-covp1-offering-survival"),
+                        ("Totems Regenerate 3% of maximum Life per second", "no-effect-covp1-totem-life"),
+                        ("Recoup 5% of damage taken by your Totems as Life", "no-effect-covp1-totem-life")):
+        found = translate(text)
+        assert found and found[0].id == entry and found[1] == [], text
+        assert "OVERCOUNT gap" in found[0].notes
+    # "increased" Offering Life (PoB parses it) is not swallowed
+    assert translate("Offerings have 30% increased Maximum Life") is None or \
+        translate("Offerings have 30% increased Maximum Life")[0].id != "no-effect-covp1-offering-survival"
