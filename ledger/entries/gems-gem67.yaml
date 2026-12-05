@@ -118,6 +118,90 @@
   test_in_game: "Not needed."
   status: proposed
 
+- id: gem67-no-effect-reach-targeting-timing
+  title: "Chain / targeting radii, cast range, recall distance, flying collision, wall timing, splinter area: no number the tool calculates on a lone boss"
+  kind: gem_stat
+  match: '^(?:arc_chain_distance|projectiles_should_collide_with_flying_monsters|bell_distance_limit_for_recall|blazing_cluster_subsequent_targeting_radius|spell_maximum_action_distance_\+%|wall_expand_delay_ms|support_splinter_totem_area_of_effect_\+%_final_each_splinter)$'
+  replace: []
+  stats: ["arc_chain_distance", "projectiles_should_collide_with_flying_monsters", "bell_distance_limit_for_recall",
+          "blazing_cluster_subsequent_targeting_radius", "spell_maximum_action_distance_+%", "wall_expand_delay_ms",
+          "support_splinter_totem_area_of_effect_+%_final_each_splinter"]
+  skill: [Orb of Storms, Storm Lance, Valako's Charge, Spark, Empowered Sparks, Falling Thunder, Tempest Bell, Hollow Focus,
+          Ember Fusillade, Scattering Calamity, His Scattering Calamity, Frost Bomb, Bind Spectre, Tame Beast, Frost Wall, Shield Wall, Splinter Totem I, Splinter Totem II]
+  confidence: theory
+  notes: >-
+    Game 26650308 GrantedEffectStatSets (player sets; the rest are monsters'): arc_chain_distance (Orb of Storms 35,
+    Storm Lance's beam 30, Valako's Charge 40: how far a bolt reaches from the orb / the lodged spear / you to its first
+    target; the orb is cast at the boss and the spear lodges where it hits it, so the boss is within it); projectiles_
+    should_collide_with_flying_monsters (Spark, Falling Thunder, Empowered Spark, Sparknado: a collision flag; no boss
+    preset is flying, checked: grep -i fly over builder/search/bosses.py, and PoB has no flying concept);
+    bell_distance_limit_for_recall (Tempest Bell's shockwave, Hollow Focus 90: the Bell is recalled past 9 m; the Bell
+    lies at the boss and these Quarterstaff builds fight at melee range); blazing_cluster_subsequent_targeting_radius
+    (Ember Fusillade 30, Scattering Calamity 90, Dusk Vigil's: later embers pick targets near the first: on a lone boss
+    the first and only target); spell_maximum_action_distance_+% (Frost Bomb +400, Bind Spectre / Tame Beast / Primal
+    Avatar / Grave Command -82: how far away the spell may be cast or its target picked; no model limits a cast by range);
+    wall_expand_delay_ms (Frost Wall 150, Shield Wall and the Aegis supports 40: the segments appear in sequence, the
+    whole wall up in under a second; the wall models count walls a cast, not their build-up);
+    support_splinter_totem_area_of_effect_+%_final_each_splinter (Splinter Totem I -20, II -15: each splinter's area;
+    totems stand at the boss (totem_model), so their areas still cover it; no model reads a totem's area). None has a
+    player Mod, passive or per-level carrier (checked: Mods, PassiveSkills, game 26650308); spell_maximum_action_
+    distance_+% sits on 7 MONSTER mods (domain 3: MonsterSpellActionDistanceVariation10 / 20, TempestDaemonSpellMaximum
+    ActionDistance, ...), which a tamed beast can carry (our beast_mods.json): a range for the beast's spells, still no
+    number the tool calculates. PoB reads none (grep over vendor src outside Data/Skills and StatDescriptions: no hit).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src (no reader)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+# Batch B (GEM67, 5 Dec).
+
+- id: gem67-lone-boss-other-targets
+  title: "Chains, forks, pierces, extra beam targets and mark counts that need other enemies: no number on the lone boss the tool scores"
+  kind: gem_stat
+  match: '^(?:always_chain_from_cursed_enemies|always_chain_from_shocked_enemies|always_pierce_non_shocked_enemies_if_targeting_shocked_enemy|chaining_range_\+%|contagion_number_of_additional_targets|deadeye_meta_marks_number_of_enemies_to_mark|lightning_arrow_maximum_number_of_extra_targets|voltaic_barrier_trigger_maximum_number_of_extra_targets|chance_to_fork_from_frozen_enemy_%|projectile_randomly_fork_chain_or_pierce|shockchain_arrow_X_additional_chains_on_first_hitting_shocked_or_electrocuted_enemy)$'
+  replace: []
+  stats: ["always_chain_from_cursed_enemies", "always_chain_from_shocked_enemies",
+          "always_pierce_non_shocked_enemies_if_targeting_shocked_enemy", "chaining_range_+%",
+          "contagion_number_of_additional_targets", "deadeye_meta_marks_number_of_enemies_to_mark",
+          "lightning_arrow_maximum_number_of_extra_targets", "voltaic_barrier_trigger_maximum_number_of_extra_targets",
+          "chance_to_fork_from_frozen_enemy_%", "projectile_randomly_fork_chain_or_pierce",
+          "shockchain_arrow_X_additional_chains_on_first_hitting_shocked_or_electrocuted_enemy"]
+  skill: [Coiling Bolts, Stormchain, Shockchain Arrow, Contagion, Called Shots, Lightning Arrow, Freezefork, Gambleshot, ""]
+  confidence: datamined
+  notes: >-
+    Game 26650308 (player sets): Coiling Bolts (always_chain_from_cursed_enemies, chaining_range_+% 50), Stormchain
+    (always_chain_from_shocked_enemies), Shockchain Arrow (pierce through non-Shocked enemies when aiming at a Shocked one;
+    +3 Chains on first hitting a Shocked / Electrocuted enemy), Contagion's quality (more targets when cast), Called
+    Shots (Marks 1 enemy every 5 s), Lightning Arrow's beams "at up to N additional Enemies near the target" (2-5),
+    Voltaic Barrier's chain lightning (3 more), Freezefork (Fork on hitting a Frozen enemy), Gambleshot (Fork, Chain or
+    Pierce at random). Every one acts on OTHER enemies: KeywordPopups Chain: "Enemies cannot be targeted more than once
+    in the same Chain" (so a Chain, from terrain or an add, never returns to the boss it left); Pierce: the projectile
+    "pass[es] through a target", on to the next; a Fork's two projectiles leave the target they forked from; the beams
+    and Contagion's targets are additional ENEMIES; a Mark on 1 enemy is the boss. The tool scores damage on the boss
+    only, and the preset's adds die at the preset's rate (bosses.kills_per_second / kill_stats), not by the build's
+    damage spread, so none moves a number (checked: these stats' sets, game 26650308; no Mod, passive or per-level row
+    elsewhere; PoB reads none outside Data/Skills; KeywordPopups Chain / Pierce). Called Shots' bands and Lightning
+    Arrow's beam damage on the boss are other stats.
+  sources: ["data/game-26650308/tables/KeywordPopups.json (Chain, Pierce)", "builder/search/bosses.py (kill_stats)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem67-no-effect-travel
+  title: "Movement distances (Black Powder Blitz, Blink): no number the tool calculates"
+  kind: gem_stat
+  match: '^(?:black_powder_blitz_travel_distance|blink_travel_distance)$'
+  replace: []
+  stats: ["black_powder_blitz_travel_distance", "blink_travel_distance"]
+  skill: [Black Powder Blitz, Blink]
+  confidence: theory
+  notes: >-
+    BlackPowderBlitzPlayer 75 (7.5 m), BlinkPlayer / BlinkSandPlayer 4.0-5.5 m by level, + quality ("Teleports N
+    metres"). How far the dodge / teleport moves the player; the fight's distance is the search's choice
+    (conditions.choose_distance), and the boss-hit model's dodges count their time, not their length. No Mod or passive
+    carries them (checked: Mods, PassiveSkills, game 26650308); PoB reads neither.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed."
+  status: proposed
+
 - id: model-gem67-fiery-reclamation-settled
   title: "Fiery Reclamation's corpse explosion: its 6% of the corpse's Life and its corpses per landing are the corpse model's"
   kind: model
@@ -166,6 +250,29 @@
   test_in_game: "Not needed."
   status: proposed
 
+- id: gem67-no-effect-delays-weapon
+  title: "Hit delays (Falling Blade, Starborn Onslaught's star explosions) and Summon Wolf's any-weapon flag: no number the tool calculates"
+  kind: gem_stat
+  match: '^(?:rain_of_blades_fall_delay_ms|empyrean_descent_secondary_explosions_delay_ms|empyrean_descent_secondary_explosions_initial_delay_ms|any_weapon_type_allowed)$'
+  replace: []
+  stats: ["rain_of_blades_fall_delay_ms", "empyrean_descent_secondary_explosions_delay_ms",
+          "empyrean_descent_secondary_explosions_initial_delay_ms", "any_weapon_type_allowed"]
+  skill: [Falling Blade, Starborn Onslaught, Summon Wolf]
+  confidence: theory
+  notes: >-
+    rain_of_blades_fall_delay_ms 300 (RainOfBladesTriggeredPlayer), empyrean_descent_secondary_explosions_delay_ms /
+    _initial_delay_ms 300 / 300 (StarbornOnslaughtPlayer): how long after the trigger / impact a blade falls or the next
+    star explodes. A steady fight's damage a second doesn't change when each hit arrives 0.3 s later (the boss stands
+    for the fight; a hit's delay only shifts it), and the Falling Blade rate is MECHB80's (cooldown 0.3 s, Runic Ward
+    paid). any_weapon_type_allowed (WolfPounceSummonWolfPlayer, implicit): Summon Wolf's pounce isn't held to a weapon
+    type; PoB gives the skill no weaponTypes (vendor Data/Skills: none), so it already scores it with any weapon. No Mod
+    or passive carries any of the four (checked: Mods, PassiveSkills, game 26650308); PoB reads none.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "builder/search/models.py (Rain of Blades, MECHB80)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+# Batch D (GEM67, 5 Dec).
+
 - id: model-gem67-disengage-second-shockwave
   title: "Disengage's quality: a chance for an additional Shockwave on each Parried consume (PoB: read nowhere)"
   kind: model
@@ -206,6 +313,24 @@
   test_in_game: "Not needed."
   status: proposed
 
+- id: gem67-no-effect-disengage-cone
+  title: "Disengage's cone radius: the boss in front of you is in it"
+  kind: gem_stat
+  match: '^disengage_cone_radius$'
+  replace: []
+  stats: ["disengage_cone_radius"]
+  skill: [Disengage]
+  confidence: theory
+  notes: >-
+    DisengagePlayer disengage_cone_radius 163 (16.3 m): the spearpoint rupture's cone in front as you jump back; a
+    melee-range boss in front is inside it. No Mod or passive carries it (checked: Mods, PassiveSkills, game
+    26650308); PoB reads it nowhere.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed."
+  status: proposed
+
+# Batch E (GEM67, 5 Dec).
+
 - id: model-gem67-ballista-bolt-reach
   title: "Ballista Bolt's minimum and maximum reach: the ballistae placed within them of the boss (GEM5 / MECHB8's reading, for the bolt's own set)"
   kind: model
@@ -224,6 +349,32 @@
   sources: ["ledger/entries/gems-gem5.yaml", "builder/search/models.py (totem_count_model)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: gem67-no-effect-placement
+  title: "Placement offsets and action ranges (Explosive Spear, a totem's Rolling Slam, Feral Invocation's visages, Whirlwind Lance's swipe): no number the tool calculates"
+  kind: gem_stat
+  match: '^(?:remote_spear_mine_minimum_target_distance|totemified_rolling_slam_attack_maximum_action_distance_\+|feral_invocation_distance_from_target|feral_invocation_clone_spawn_delay_ms|extra_distance_from_target_when_feral_invocated|sandstorm_swipe_nova_radius_\+)$'
+  replace: []
+  stats: ["remote_spear_mine_minimum_target_distance", "totemified_rolling_slam_attack_maximum_action_distance_+",
+          "feral_invocation_distance_from_target", "feral_invocation_clone_spawn_delay_ms",
+          "extra_distance_from_target_when_feral_invocated", "sandstorm_swipe_nova_radius_+"]
+  skill: [Explosive Spear, Rolling Slam, Feral Invocation, Rolling Magma, Whirlwind Lance]
+  confidence: theory
+  notes: >-
+    Game 26650308 (player sets): ExplosiveSpearPlayer remote_spear_mine_minimum_target_distance 10 (the spear lands at
+    least 1 m from you); RollingSlamPlayer totemified_rolling_slam_attack_maximum_action_distance_+ 36 (a totem's Rolling
+    Slam may start 3.6 m from its target: totems stand at the boss, totem_model); MetaFeralInvocationPlayer
+    feral_invocation_distance_from_target 20 and feral_invocation_clone_spawn_delay_ms 400 (a visage appears 2 m from the
+    target, 0.4 s after the use; "attack once with a socketed Shapeshifting Attack": its hit is the socketed skill's,
+    which reaches from there), RollingMagmaPlayer extra_distance_from_target_when_feral_invocated 40 (that visage stands
+    4 m off for the lob); WhirlwindLanceStormPlayer sandstorm_swipe_nova_radius_+ 3 (+0.3 m to the swipe the collapse
+    makes around the whirlwind thrown at the boss). A spot or a delay before one hit moves no rate or damage the tool
+    calculates. No Mod or passive carries any (checked: Mods, PassiveSkills); PoB reads none.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "data/game-26650308/tables/ActiveSkills.json"]
+  test_in_game: "Not needed."
+  status: proposed
+
+# Batch F (GEM67, 5 Dec).
 
 - id: model-gem67-greatwood-allied-totems
   title: "Cirel's Cultivation / Greatwood II: more damage and area per allied Totem near the supported one (PoB: read nowhere)"
@@ -247,6 +398,46 @@
     PassiveSkills: none).
   sources: ["builder/search/models.py (greatwood_model, GREATWOOD_*)", "engine/bridge.lua (modelSupportStats)"]
   test_in_game: "Not needed (the text is plain)."
+  status: proposed
+
+- id: gem67-no-effect-mantra-illusion
+  title: "Hollow Form's is_mantra_illusion_skill: an identity flag for its images"
+  kind: gem_stat
+  match: '^is_mantra_illusion_skill$'
+  replace: []
+  stats: ["is_mantra_illusion_skill"]
+  skill: [SupportHollowFormPlayer, Hollow Form]
+  confidence: theory
+  notes: >-
+    An implicit stat of SupportHollowFormPlayer (game 26650308), no text; it marks the skill an image uses as an
+    illusion's. The images' count, damage (-15%) and speed (-30%) are hollow_model's (MECH-B / GEM, models.py ~31978:
+    their own stats read); this flag sets no number. No Mod or passive carries it (checked: Mods, PassiveSkills);
+    PoB reads it nowhere.
+  sources: ["builder/search/models.py (hollow_model)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+# Batch G (GEM67, 5 Dec).
+
+- id: gem67-no-effect-pillar-placement
+  title: "Flame Pillar / Grisly Pyre's creation radius: the pillar's area always covers the consumed boss"
+  kind: gem_stat
+  match: '^(?:pillar_of_flame_creation_radius|unique_pillar_of_flame_creation_radius)$'
+  replace: []
+  stats: ["pillar_of_flame_creation_radius", "unique_pillar_of_flame_creation_radius"]
+  skill: [Flame Pillar, Grisly Pyre]
+  confidence: datamined
+  notes: >-
+    Game 26650308: TriggeredFlamePillarPlayer pillar_of_flame_creation_radius 10 with active_skill_base_area_of_effect_
+    radius 15; TriggeredHisWinnowingFlamePillarPlayer unique_pillar_of_flame_creation_radius 10 with radius 20: a pillar
+    appears within 1 m of the enemy whose Ignite was consumed and hits in 1.5 m / 2.0 m, so its area always reaches that
+    enemy (with the 0.3 m default boss's hit radius the pillar misses only if the build cuts its area below
+    (0.7 / 1.5)^2 = 22% / (0.7 / 2.0)^2 = 12% of base: UNVERIFIED that no build
+    does). The pillars' damage is grisly_pyre_model's (MECH71 /
+    GEM46: 25% / 30% of the remaining Ignite). No Mod or passive carries the two stats (checked: Mods, PassiveSkills);
+    PoB reads neither (grep outside Data/Skills: no hit).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "builder/search/models.py (FLAME_PILLAR, grisly_pyre_model)"]
+  test_in_game: "Not needed."
   status: proposed
 
 - id: model-gem67-spite-presence-reach
@@ -286,6 +477,43 @@
   test_in_game: "Not needed (the text is plain)."
   status: proposed
 
+- id: gem67-no-effect-ice-shard-detection
+  title: "Ice Shards' trigger radius: the shard fired at the boss lies under it"
+  kind: gem_stat
+  match: '^permafrost_shard_detection_base_area_of_effect_radius$'
+  replace: []
+  stats: ["permafrost_shard_detection_base_area_of_effect_radius"]
+  skill: [Ice Shards]
+  confidence: theory
+  notes: >-
+    IceShardsShardPlayer permafrost_shard_detection_base_area_of_effect_radius 8 (0.8 m): an armed shard explodes when
+    an enemy comes within it. MECHB33's hazard model fires each bolt's shard at the ground under the boss (one a use,
+    PoB's count, hazards_on_boss): the boss stands on it, within 0.8 m + its hit radius, so the radius moves nothing.
+    No Mod or passive carries it (checked: Mods, PassiveSkills); PoB reads it nowhere.
+  sources: ["builder/search/models.py (HAZARD_SKILLS, hazards_on_boss)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+# Batch H (GEM67, 5 Dec).
+
+- id: gem67-no-effect-called-shots-bands
+  title: "Called Shots' distance bands: which enemy gets the Mark first, one candidate on a lone boss"
+  kind: gem_stat
+  match: '^(?:deadeye_meta_marks_close_band_is_%_of_primary_radius|deadeye_meta_marks_middle_band_is_%_of_primary_radius)$'
+  replace: []
+  stats: ["deadeye_meta_marks_close_band_is_%_of_primary_radius", "deadeye_meta_marks_middle_band_is_%_of_primary_radius"]
+  skill: [Called Shots]
+  confidence: theory
+  notes: >-
+    MetaDeadeyeMarksPlayer (game 26650308): active_skill_base_area_of_effect_radius 100 (10 m), the close band 30% and
+    the middle band 50% of it, 1 enemy marked (ActiveSkills meta_deadeye_marks: "Applies a socketed Mark Skill to a
+    nearby unmarked Enemy every few seconds"). The bands order the nearby enemies for the pick; with the boss the one
+    candidate it is marked wherever it stands in the 10 m (the Mark's rate is models.MARK_TRIGGER_EVERY's 5 s, MECH63).
+    No Mod or passive carries the two (checked: Mods, PassiveSkills); PoB reads neither.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "builder/search/models.py (MARK_TRIGGER_EVERY)"]
+  test_in_game: "Not needed."
+  status: proposed
+
 - id: model-gem67-harbinger-kill-path
   title: "Harbinger of Madness's kill path: apparitions from adds killed in melee beside the boss (a row, never the headline)"
   kind: model
@@ -306,3 +534,51 @@
   test_in_game: "Not needed."
   status: proposed
 
+- id: gem67-unreachable-ancestral-aid
+  title: "Ancestral Aid's blocks-before-use gate: the support can't be obtained (removed in 0.3.0)"
+  kind: gem_stat
+  match: '^ancestral_aid_required_count_of_recent_blocks$'
+  replace: []
+  stats: ["ancestral_aid_required_count_of_recent_blocks"]
+  skill: [Ancestral Aid]
+  confidence: datamined
+  notes: >-
+    SupportAncestralAidPlayer ancestral_aid_required_count_of_recent_blocks 3 ("Supported Skills cannot be used until you
+    have Blocked 3 Hits"). The gem is unobtainable in a new league (memory league-obtainable-only): context.py's
+    removed-gems list ("removed in 0.3.0": COV26 from AUDIT30 A30-28 / AUDIT31 A31-1, A31-20); re-checked here: game
+    26650308 SkillGems row 870 (Metadata/Items/Gem/SupportGemAncestralAid) has CraftingTypes [] and Tier 0 (no Gemcutting
+    row), no Mod / passive / quest grants it; the wiki's item data marks it removed in 0.3.0. Patch notes (grep_notes
+    --history "Ancestral Aid"): the last mention is 0.2.1's bug fix; no later note (not proof of no change). So the gate
+    applies to no build the search makes (checked: SkillGems / SupportGems / GemEffects rows 870 / 442 / 849; context.py;
+    the patch-notes archive). MECHD15 routed it (held note, 5 Dec).
+  sources: ["builder/search/context.py (removed gems)", "data/game-26650308/tables/SkillGems.json"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem67-blood-explosion-area-molten-blast
+  title: "Blood Explosion's area from buildup, Molten Blast's target range and its dual-wield projectiles: no number beyond what PoB / our models give"
+  kind: gem_stat
+  match: '^(?:hunters_mark_explosion_area_of_effect_\+%_final_from_buildup|double_number_of_projectiles_from_dual_wielding|molten_blast_target_range)$'
+  replace: []
+  stats: ["hunters_mark_explosion_area_of_effect_+%_final_from_buildup", "double_number_of_projectiles_from_dual_wielding",
+          "molten_blast_target_range"]
+  skill: [Blood Explosion, Molten Blast]
+  confidence: MEDIUM-LOW
+  notes: >-
+    BloodhoundsMarkExplosionPlayer hunters_mark_explosion_area_of_effect_+%_final_from_buildup 100: the Mark's explosion
+    grows with the marked enemy's Heavy Stun buildup; it explodes on the marked boss, so a larger area still hits the
+    one target (its damage part is COV49's model-read entry: BLOOD_EXPLOSION_FULL_BAR). MoltenBlastPlayer
+    molten_blast_target_range 60 (6 m) = its projectile_maximum_range_override 60, which conditions.SKILL_RANGE_OVERRIDE
+    already reads as the skill's reach (GEM66's model-gem66-own-projectile-range); MoltenBlastSecondaryPlayer's 48 is the
+    shrapnel's, which flies on behind the struck boss. double_number_of_projectiles_from_dual_wielding (Molten Blast,
+    implicit; with active_skill_attack_speed_+%_final_while_dual_wielding -15, which PoB maps): the doubled projectiles
+    leave together, and KeywordPopups 74 (Projectile): "When a group of multiple Projectiles is fired from the same source
+    at the same time, only one Projectile in the group can hit each target unless otherwise specified": one hits the
+    boss, PoB's count (no model of ours multiplies Molten Blast by its projectiles: it is in neither SHOTGUN_SKILLS nor
+    SEQUENCE_SKILLS). UNVERIFIED: whether the two hands' projectiles count as one group (if both hit, an UNDERCOUNT up to
+    x2: a research question). None of the three has a Mod or passive carrier (checked: Mods, PassiveSkills); PoB reads
+    none of them (grep outside Data/Skills: no hit).
+  sources: ["data/game-26650308/tables/KeywordPopups.json (Projectile, 74)", "builder/search/conditions.py (SKILL_RANGE_OVERRIDE)",
+            "ledger/entries/items-cov49.yaml"]
+  test_in_game: "Molten Blast while dual wielding at a single dummy: one explosion a use or two?"
+  status: proposed

@@ -91,10 +91,13 @@ def test_build_blind_spots_list_noops_and_unread_gem_stats():
     found = coverage.build_blind_spots(
         [{"source": "item:Gloves", "text": "10% reduced Trap Duration"},
          {"source": "item:Ring 1", "text": "+30 to maximum Life"}],
-        ["Mana Tempest", "Ember Fusillade"])
+        ["Mana Tempest", "Ember Fusillade", "Volcanic Fissure"])
     kinds = {(b["kind"], b["line"]) for b in found}
     assert ("no-op", "10% reduced Trap Duration") in kinds
-    assert ("gem stat", "blazing_cluster_subsequent_targeting_radius") in kinds
+    # (GEM67 settled Ember Fusillade's blazing_cluster_subsequent_targeting_radius as no effect on a lone boss
+    #  (ledger gems-gem67.yaml); an unread Volcanic Fissure stat stands in for "an unread gem stat is listed")
+    assert ("gem stat", "blazing_cluster_subsequent_targeting_radius") not in kinds
+    assert ("gem stat", "volcanic_fissure_base_maximum_number_of_fissures") in kinds
     assert not any(b["source"] == "gem: Mana Tempest" for b in found)  # its stats are counted now
     assert not any("maximum Life" in b["line"] for b in found)
 
@@ -1721,8 +1724,10 @@ def test_cov49_train104_readers_are_model_read():
                         ("hunters_mark_buildup_%_as_explosion_damage_+%_final", "Blood Explosion"),
                         ("chance_to_trigger_hunters_mark_explosion_%", "Blood Explosion")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", "model-mech94-bloodhounds-mark"), stat
-    for stat, skill in (("hunters_mark_explosion_area_of_effect_+%_final_from_buildup", "Blood Explosion"),):
-        assert coverage.stat_covered(covered, stat, skill) is None, stat  # (Repulsion's Fragility: MECHC93, read since MECH123)
+    # (GEM67 settled the explosion's area as no effect on a lone boss: ledger gem67-blood-explosion-area-molten-blast;
+    # Repulsion's Fragility is read since MECH123, MECHC93)
+    assert coverage.stat_covered(covered, "hunters_mark_explosion_area_of_effect_+%_final_from_buildup",
+                                 "Blood Explosion") == ("ledger", "gem67-blood-explosion-area-molten-blast")
 
 
 def test_cov49_research37_orb_of_sacrifice_upgrades_unobtainable_and_unblockable_no_effect():
