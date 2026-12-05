@@ -207,3 +207,14 @@ def test_es_recharge_starts_from_mana_spent_and_minion_reforms():
     reform, how = flasks.es_recharge_starts(["Your Energy Shield Recharge starts when your Minions are Reformed"], [], 0.0,
                                             reforms=(0.3, "deaths"))
     assert reform == pytest.approx(0.3) and "Reformed" in how
+
+
+def test_armour_from_life_lost_is_the_window_of_hit_life():
+    stats = {"enemySkillTime": 1.0, "EvadeChance": 0, "EffectiveBlockChance": 0, "PhysicalTakenHit": 200, "Life": 2000,
+             "LifeRegenRecovery": 300.0}
+    line = "Gain Armour equal to 35% of Life Lost from Hits in the past 8 seconds"
+    hit_life = recovery.life_flows(stats)[1]
+    mods, notes = recovery.life_lost_armour([line], stats)
+    assert hit_life > 0 and mods[0]["name"] == "Armour" and mods[0]["value"] == pytest.approx(0.35 * hit_life * 8, abs=0.01)
+    assert recovery.life_lost_armour([line], stats, {recovery.LIFE_LOST_ARMOUR_ENTRY}) == ([], [])
+    assert recovery.life_lost_armour(["other"], stats) == ([], [])

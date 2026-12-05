@@ -6453,6 +6453,17 @@ class Assumptions:
             wild_mods, wild_notes = recovery_mod.wildwood_persistence(texts, wild_read,
                                                                       set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + wild_mods, hand_notes + wild_notes
+        if any(recovery_mod.LIFE_LOST_ARMOUR.match(t.strip()) for t in texts):  # (MECHC94: Guatelitzi's Thesis)
+            from builder.search import objective as lost_objective
+
+            lost_added = getattr(build, "added_stats", None)
+            lost_read = {**build.call("stats", fields=sorted(set(lost_objective.RECOVERY_INPUTS)
+                                                             | set(conditions_mod.PLAYER_FULL_LIFE_FIELDS)
+                                                             | set(recovery_mod.WILDWOOD_FIELDS))),
+                         **(lost_added() if callable(lost_added) else {})}
+            la_mods, la_notes = recovery_mod.life_lost_armour(texts, lost_read,
+                                                             set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + la_mods, hand_notes + la_notes
         if any(models.ZERPHI_COST.match(t.strip()) for t in texts):  # (MECHC76: models.ZERPHI_COST's note)
             z_mods, z_notes = models.corrupted_cost_efficiency(texts, set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + z_mods, hand_notes + z_notes

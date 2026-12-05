@@ -4197,3 +4197,39 @@ def fluke_refund(triggered: list[tuple[str, float, float, str]], low: float = FL
     return [ExtraIncome("Mana", cost * rate * share, 1.0, f"Fluke: {share:.0%} of {name}'s {cost:,.1f} Mana cost back a "
                         f"trigger (the middle of {low:g}-{high:g}%, LOW) x {rate:.3g}/s ({how})")
             for name, cost, rate, how in triggered if cost > 0 and rate > 0 and share > 0]
+
+
+# Guatelitzi's Thesis (MECHC94; the coverage ranking's open rune row 6.0, PoB ModRunes.lua: "Gain Armour equal to 35% of
+# Life Lost from Hits in the past 8 seconds"; PoB ignores the line). The Life the boss's landed hits take a second
+# (life_flows: after Energy Shield's refill and Mind over Matter) x the window = the Life lost in the past N s on average
+# (steady hits, MEDIUM-LOW), x N% as Armour (PoB's Armour BASE, which its own mitigation then reads). Read from the Life
+# lost before this Armour; its own mitigation lowers that loss, so a little high (said), and a lone big hit's spike isn't
+# followed (the average). Caveats checked (by meaning: Stats ids holding armour with life_lost / life_loss, game 26650308:
+# the rune's stat only; poe2db not checked). Defence only.
+LIFE_LOST_ARMOUR = re.compile(r"^Gain Armour equal to (\d+(?:\.\d+)?)% of Life Lost from Hits in the past (\d+(?:\.\d+)?) "
+                              r"seconds$", re.I)
+LIFE_LOST_ARMOUR_ENTRY = "model-mechc94-armour-from-life-lost"
+
+
+def life_lost_armour(texts: list[str], stats: dict, forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the "Gain Armour equal to N% of Life Lost from Hits in the past S seconds" lines (see above);
+    `stats` as life_flows reads them."""
+    from builder.search import models
+
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts if (m := LIFE_LOST_ARMOUR.match(t.strip()))]
+    if not found or LIFE_LOST_ARMOUR_ENTRY in forbidden:
+        return [], []
+    label = "Armour from Life Lost to Hits Recently (Guatelitzi's Thesis)*"
+    hit_life = max(life_flows(stats)[1], 0.0)
+    armour = sum(pct / 100 * hit_life * seconds for pct, seconds in found)
+    if armour <= 0:
+        return [], [{"label": label, "value": "0", "entry": LIFE_LOST_ARMOUR_ENTRY, "confidence": "MEDIUM",
+                     "basis": "no boss hit reaches your Life on average: no Armour from it; PoB applies none of the line"}]
+    return [models.raw_mod("Armour", "BASE", armour)], [{
+        "label": label, "value": f"+{armour:,.0f} Armour on average", "entry": LIFE_LOST_ARMOUR_ENTRY,
+        "confidence": "MEDIUM-LOW",
+        "basis": (f"{hit_life:,.1f} Life a second lost to the boss's landed hits x "
+                  + " + ".join(f"{pct:g}% over {seconds:g} s" for pct, seconds in found)
+                  + ", from the Life lost before this Armour (its own mitigation lowers the loss: a little high); the "
+                  "average, not one big hit's spike. PoB applies none of the line"),
+        "play": "Its Armour grows with the Life the boss's hits take from you"}]

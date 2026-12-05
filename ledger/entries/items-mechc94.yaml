@@ -48,3 +48,18 @@
     8467 / 8468 / 8550 leave the text over).
   sources: ["builder/search/flasks.py (CROSS_FLASK)", "builder/search/assumptions.py (cross_flask_income)"]
   status: proposed
+
+- id: model-mechc94-armour-from-life-lost
+  title: "Guatelitzi's Thesis: Gain Armour equal to 35% of Life Lost from Hits in the past 8 seconds (recovery.life_lost_armour)"
+  kind: pob_gap
+  model: defence
+  match: '^Gain Armour equal to \d+(\.\d+)?% of Life Lost from Hits in the past \d+(\.\d+)? seconds$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    recovery.life_lost_armour (MECHC94; LIFE_LOST_ARMOUR's note), from Assumptions.models: the Life the boss's landed
+    hits take a second (life_flows) x the window x N% as PoB's Armour BASE, from the loss before this Armour (a little
+    high, said). PoB ignores the line. An UNDERCOUNT of Armour before. Forbid this entry to switch it off. (checked: Stats
+    ids holding armour with life_lost: the rune's only; poe2db not checked.)
+  sources: ["builder/search/recovery.py (LIFE_LOST_ARMOUR, life_lost_armour)", "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua (Guatelitzi's Thesis)"]
+  status: proposed
