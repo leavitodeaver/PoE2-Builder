@@ -27870,6 +27870,14 @@ METEOR_COOLDOWN = 2.5
 METEOR_DELAY = 2.5
 METEOR_DELAY_ROWS = (2.0, 3.0)
 METEOR_RADIUS = 1.5
+# (MECHB106; MECH-A's note 5 Dec 05:49 via the manager) A GLOBAL item line "Hits have N% chance to treat Enemy Monster
+# Elemental Resistance values as inverted" (the cultivated mutated Vaal unique, UniqueMutatedVaalTreatResistsAsInvertedChance,
+# builder/data/cultivated.json; PoB ModParser's HitsInvertEleResChance) could reach the meteor too: it is a hit you own.
+# Whether it does is UNVERIFIED: RESEARCH70 R70-5 reads the meteor as NOT scaled by your modifiers (MEDIUM-LOW), and the
+# line is one of your modifiers, so the headline keeps the boss's resistance as it is and the inverted reading is a ROW
+# (expected factor (1 - c) (1 - r) + c (1 + r) over (1 - r), c the summed chance capped at 100%). A skill's own inverting
+# support (Rakiata's Flow, skill-local) never reaches it. Research question in MECHB106's report.
+METEOR_INVERT = re.compile(r"(?i)^\s*Hits have ([\d.]+)% chance to treat Enemy Monster Elemental Resistance values as inverted")
 
 
 def meteor_hit(level: float) -> float:
@@ -27904,6 +27912,12 @@ def guided_meteor_model(texts: list[str], level: float, fire_resist: float | Non
                       f"Rows: 0 if the boss leaves every circle; {2 * dps:,.1f} with two meteors on it. PoB has no "
                       "skill for it (0 before)"),
             "play": "Stay near the boss: the meteors rain around you while enemies are in range"}
+    invert = min(sum(float(m.group(1)) for t in texts for m in [METEOR_INVERT.match(t or "")] if m), 100.0) / 100
+    if invert > 0 and resist != 0 and resist < 100:  # (MECHB106: METEOR_INVERT's note, a row)
+        factor = ((1 - invert) * (1 - resist / 100) + invert * (1 + resist / 100)) / (1 - resist / 100)
+        note["basis"] += (f" Row (UNVERIFIED whether your 'Hits have {invert:.0%} chance to treat Enemy Monster Elemental "
+                          f"Resistance values as inverted' reaches the meteor; R70-5 reads it unscaled by your "
+                          f"modifiers, so not in the headline): {dps * factor:,.1f} DPS (x{factor:.3f}).")
     return [added_input("GuidedMeteor", dps)], [note]
 
 
