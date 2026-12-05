@@ -273,3 +273,21 @@
     its own deaths not read here (a small OVERCOUNT, labelled).
   sources: ["builder/search/models.py (EMBRACE_LINE, embrace_model)", "builder/search/assumptions.py (COVP1 hook)"]
   status: proposed
+
+# --- batch 4 ---------------------------------------------------------------------------------------------------------
+
+- id: model-covp1-dazing-blocks
+  title: 'Dazing Blocks, "N% chance to Daze Enemies whose Hits you Block with a raised Shield" (conditions.dazing_blocks into the Dazed box, COVP1)'
+  kind: pob_gap
+  model: conditions
+  match: '^\d+(?:\.\d+)?% chance to Daze Enemies whose Hits you Block with a raised Shield$'
+  replace: []
+  confidence: theory
+  notes: >-
+    MECH70's Dazed box listed it as not counted (raised-shield blocks weren't rated). Now its Dazes join the box's other
+    sources: the boss's uses a second (bosses.benefit_skill_time) x the share of the fight the shield is raised
+    (stats["_raised_share"], as Magma Barrier reads it), every Blockable hit Blocked while raised (MEDIUM); 8 s each.
+    No raised shield: 0 (said). Daze is DPS where the build has "against Dazed" lines and for the stun model's 50% more
+    buildup. PoB leaves the line unparsed.
+  sources: ["builder/search/conditions.py (DAZING_BLOCKS, dazing_blocks, _dazed; the resolver's _raised_share)"]
+  status: proposed

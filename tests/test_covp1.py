@@ -119,3 +119,15 @@ def test_skill_zero_rows_closed_by_their_models():
         assert coverage.MODELED_SKILLS[name] == entry
     for name in ("Fortifying Cry", "Infernal Cry"):  # (COV47: left open on purpose)
         assert name not in coverage.MODELED_SKILLS and name not in coverage.NO_OWN_DAMAGE_SKILLS
+
+
+def test_dazing_blocks_daze_the_boss_at_the_raised_shield_blocks():
+    from builder.search import conditions
+
+    line = "100% chance to Daze Enemies whose Hits you Block with a raised Shield"
+    stats = {"enemySkillTime": 2.0, "_raised_share": 1.0}
+    found = conditions.dazing_blocks([line], stats)
+    assert found and found[0][1][0] == 1.0 and found[0][1][1] > 0
+    assert conditions.dazing_blocks([line], {"enemySkillTime": 2.0, "_raised_share": 0.0})[0][1][1] == 0.0
+    assert conditions.dazing_blocks(["Dazes on Hit"], stats) == []
+    assert model_entry(line).id == "model-covp1-dazing-blocks"

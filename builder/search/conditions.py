@@ -7399,7 +7399,7 @@ def her_declaration(groups: list[dict], gems: dict, texts: list[str], stats: dic
 # Concussive Spells on a Spell main skill ("Daze on Critically Hitting enemies with Physical damage": its crits while it
 # deals Physical damage). Each as the debuffs' 1 - (1 - chance)^(events x duration), combined as independent, 8 s x the
 # "Daze Duration" lines (Seeing Stars). A main skill with cannot_daze (Vaulting Impact's sets) applies none.
-# Not counted (0, labelled, an UNDERCOUNT): Dazing Blocks (raised-shield blocks aren't rated here), Thorns' and a Tower Shield's Shield Bash Daze
+# Not counted (0, labelled, an UNDERCOUNT): Dazing Blocks (rated since COVP1: dazing_blocks, below), Thorns' and a Tower Shield's Shield Bash Daze
 # (0.2.0 notes), other skills' hits. Daze Magnitude isn't read (UNVERIFIED that it scales the 50%; the buildup bonus is
 # the stun model's, MECH-D). The boss can be Dazed: cannot_be_dazed has no Mod, passive or stat-set user (checked:
 # Stats ids holding daze / dazing / dazed, 49, and every Mods / PassiveSkills / GrantedEffectStatSets user of each,
@@ -7440,6 +7440,28 @@ DAZE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to (?:inflict )?daze(?: ene
 DAZE_SKILL_STATS = ("base_chance_to_daze_%", "cannot_daze", "spell_daze_on_critical_hit_dealing_physical_damage",
                     "daze_on_hit_vs_enemies_at_full_life")
 DAZE_WORD = re.compile(r"\bdaz(?:e|es|ed|ing)\b", re.I)
+# (COVP1; the coverage audit's open passive row 9.0, "Not counted ... Dazing Blocks" above) Dazing Blocks: "N% chance to
+# Daze Enemies whose Hits you Block with a raised Shield" (PoB leaves it unparsed). Its events: the boss's uses a second
+# (bosses.benefit_skill_time, the "when hit" pace Magma Barrier reads) x the share of the fight the shield is raised
+# (stats["_raised_share"]: 1 for a main skill that holds it raised all fight, else Raise Shield taps x 0.55 s, else 0),
+# every Blockable hit Blocked while raised (as recovery.raised_block_taken and magma_barrier_rate read it; MEDIUM). Not the
+# main skill's hits, so cannot_daze doesn't stop it. No raised shield: 0 (a play row: raise it to feed the Daze).
+DAZING_BLOCKS = re.compile(r"^(\d+(?:\.\d+)?)% chance to Daze Enemies whose Hits you Block with a raised Shield$", re.I)
+
+
+def dazing_blocks(lines: list[str], stats: dict) -> list[tuple[str, tuple[float, float, str]]]:
+    """(COVP1, DAZING_BLOCKS' note) [(text, (chance, raised-shield Blocks a second, what))] for _dazed."""
+    chance = sum(float(m.group(1)) for t in lines if (m := DAZING_BLOCKS.match(t.strip())))
+    if chance <= 0:
+        return []
+    from builder.search import bosses
+
+    raised = min(max(number(stats.get("_raised_share")), 0.0), 1.0)
+    every = bosses.benefit_skill_time(stats)
+    blocks = raised / every if every > 0 else 0.0
+    return [(f"Dazing Blocks: {chance:g}% chance on Blocks with your shield raised",
+             (min(chance, 100.0) / 100, blocks, "raised-shield Blocks" if blocks > 0 else
+              "raised-shield Blocks: 0, the build never raises its shield (raise it to feed the Daze)"))]
 # (MECH71; MECH73, AUDIT35 A35-2) A skill beside the main one whose uses hit the boss, for _daze_others: decided by the
 # skill's own hit, the bridge's hitsOnUse on each of the gem's active effects (PoB's hit rule, CalcActiveSkill 179:
 # baseFlags.hit or the Attack / Damage / Projectile type; not a Persistent buff, a minion maker, a Wall, a damage-over-
@@ -7563,7 +7585,7 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         found.append(("Concussive Spells: Daze on spell crits with Physical damage",
                       (1.0, models.crits_per_second(stats) if physical and spell else 0.0,
                        "crits with Physical damage" if physical else "crits, and it deals no Physical damage")))
-    others = _daze_others(lines, stats)
+    others = _daze_others(lines, stats) + dazing_blocks(lines, stats)  # (COVP1: Dazing Blocks, not the main's hits)
     duration = DAZE_SECONDS * models.duration_scale(lines, "Daze")
     # (MECH142) Opening Move on the main skill (its hits) or on a side skill the build uses (opening_move_dazed's note)
     openers = ([stats.get("_main_skill") or "the main skill"] if own.get("opening") and models.hits_per_second(stats) > 0
@@ -16379,7 +16401,8 @@ class Conditions:
                                          if any(models.UNBOUND_LINE.match(t.strip()) for t in texts) else None)
         if any(BUFF_EXPIRY.search(t) for t in texts):  # (MECHC35: "Buffs on you expire N% slower", buff_expiry)
             stats["_buff_expiry"] = buff_expiry(texts)
-        if any("with your shield raised" in t.lower() and "lava" in t.lower() for t in texts):
+        if any("with your shield raised" in t.lower() and "lava" in t.lower() for t in texts) or any(
+                DAZING_BLOCKS.match(t.strip()) for t in texts):  # (COVP1: Dazing Blocks reads it too)
             # (MECHC36, K2-6: Magma Barrier's charge needs a Block with the shield raised: the share it's up)
             from builder.search import recovery
 
