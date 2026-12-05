@@ -277,3 +277,23 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ArbitersReachWardPlayer)", "ledger/entries/gems-covp2.yaml (gem-covp2-hollow-shell-per-target-cooldown)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: gem-covp3-ritual-sacrifice-self-stab
+  title: "Ritual Sacrifice's self-stab Life cost (head_hunt_%_life_to_remove_on_self_stab 20%) moves nothing counted: the random Modifier it buys isn't counted, so the self-stab isn't played"
+  kind: gem_stat
+  match: '^head_hunt_%_life_to_remove_on_self_stab$'
+  replace: []
+  stats: ["head_hunt_%_life_to_remove_on_self_stab"]
+  skill: [Ritual Sacrifice]
+  confidence: theory
+  notes: >-
+    RitualSacrificePlayer: "Sacrifice the Corpse of a Rare Monster to grant you its Modifiers for a duration, or gain a
+    single random Modifier at the cost of your own life force" (20% of maximum Life; its only carrier: checked over the
+    game tables 26650308). models.CORPSE_OPTIONAL holds the reading: "used on yourself it takes 20% of maximum Life for
+    one random Monster Modifier ...; random, so its buff isn't counted". With no buff counted the self-stab gains nothing
+    in the score, so the tool doesn't play it and its Life cost isn't paid either: the two stay together. GAP (named): the
+    random Modifier's average value (a pool of monster mods: no table gives the player-side pool, UNVERIFIED), and with it
+    this cost.
+  sources: ["builder/search/models.py (CORPSE_OPTIONAL)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (RitualSacrificePlayer)"]
+  test_in_game: "Not needed."
+  status: proposed
