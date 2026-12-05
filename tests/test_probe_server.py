@@ -177,6 +177,7 @@ class _FakeServer:
         import threading
 
         self.spool, self.state, self.stop = spool, state, False
+        self.late = 0.0  # (PERF28) seconds the heartbeat's time lags: over ps.STALE_SECONDS, its state reads 'stuck'
         for folder in ("servers", "inbox", "claimed", "out", "cancel"):
             (spool / folder).mkdir(parents=True, exist_ok=True)
         self._beat()
@@ -185,7 +186,7 @@ class _FakeServer:
 
     def _beat(self):
         ps._write_json(self.spool / "servers" / "F.json", {
-            "job": "F", "pid": os.getpid(), "beat": time.time(), "started": 0, "state": self.state, "stop_at": None,
+            "job": "F", "pid": os.getpid(), "beat": time.time() - self.late, "started": 0, "state": self.state, "stop_at": None,
             "waiting": len(list((self.spool / "inbox").glob("*.json"))), "running": []})
 
     def _loop(self):
@@ -285,6 +286,58 @@ def test_a_held_server_is_chosen_only_while_its_expected_wait_beats_the_queues(h
     held._beat()
     server, why = client._server_choice(held.spool, 10)
     assert server is None and why.startswith("the probe server is busy (10 waiting")
+
+
+def test_a_late_heartbeat_keeps_the_waiting_probe_and_the_server_answers_it(held, tmp_path, capsys):
+    """(PERF28, 5 Dec 13:52) six waiting probes of five lanes were booked into the queue at once while the server lived:
+    its Below Normal heartbeat thread starved on a PC at 95-97 % CPU. A stuck server whose process lives keeps them."""
+    held.state = "accepting"
+    worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert _wait(lambda: len(held.inbox()) == 1, 15)
+    held.late = ps.STALE_SECONDS + 40  # the heartbeat goes stale; the process (this one) lives
+    assert _wait(lambda: ps.servers(held.spool)[0]["state"] == "stuck", 5)
+    time.sleep(3)  # the old client took it back after two polls (~1 s)
+    assert worker.is_alive() and len(held.inbox()) == 1  # still waiting, never booked
+    held.late = 0.0  # the server's loop runs again and claims it
+    held.claim_and_answer(held.inbox()[0])
+    worker.join(30)
+    assert box["r"].via == "server F" and box["r"].code == 0 and "answered" in box["r"].output
+    said = capsys.readouterr().err
+    assert "heartbeat is late" in said and "booking it normally" not in said
+
+
+def test_a_server_found_stuck_still_takes_a_new_probe():
+    """(PERF28) the choice: a late heartbeat with its process alive takes the probe (it waits there), saying so; a
+    stopping server or an ended process still books at once."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as folder:
+        spool = Path(folder) / "s"
+        (spool / "servers").mkdir(parents=True)
+        beat = {"job": "X", "pid": os.getpid(), "beat": time.time() - 60, "started": 0, "state": "accepting",
+                "stop_at": None, "waiting": 0}
+        ps._write_json(spool / "servers" / "X.json", beat)
+        server, why = client._server_choice(spool, 5, Path(folder) / "no-line.json")
+        assert server == "X" and why.startswith("the probe server's heartbeat is late (")
+        ps._write_json(spool / "servers" / "X.json", {**beat, "state": "draining"})
+        assert client._server_choice(spool, 5, Path(folder) / "no-line.json")[0] is None
+        ps._write_json(spool / "servers" / "X.json", {**beat, "beat": time.time(), "pid": 2 ** 31 - 7})  # no such process
+        assert client._server_choice(spool, 5, Path(folder) / "no-line.json") == (None, "no probe server is running")
+
+
+def test_a_heartbeat_stale_past_the_backstop_takes_the_probe_back_and_books_it_once(held, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(client, "STUCK_GIVE_UP_SECONDS", 2.0)
+    held.state, held.late = "accepting", ps.STALE_SECONDS + 40
+    started = time.time()
+    result = client.probe([sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert result.via.startswith("booking refused") and not held.inbox()
+    assert 2.0 <= time.time() - started < 30
+    said = capsys.readouterr().err
+    assert said.count("booking it normally") == 1 and "10-minute backstop" not in said and "backstop): booking" in said
+
+
+def test_the_stuck_backstop_is_ten_minutes():
+    assert client.STUCK_GIVE_UP_SECONDS == 10 * 60
 
 
 def test_a_probe_past_its_minutes_is_stopped(server, queue_dir, tmp_path):

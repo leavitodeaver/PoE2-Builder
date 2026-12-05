@@ -366,6 +366,7 @@ def servers(spool: Path = SPOOL) -> list[dict]:
         if not _alive(int(beat.get("pid", 0))):
             beat["state"] = "gone"
         elif _now() - float(beat.get("beat", 0)) > STALE_SECONDS:
+            beat["written_state"] = beat.get("state")  # (PERF28) the server's own last state: a late 'draining' stays one
             beat["state"] = "stuck"
         found.append(beat)
     return found
