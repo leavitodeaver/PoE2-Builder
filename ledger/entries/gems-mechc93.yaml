@@ -534,7 +534,7 @@
           "skill_has_spectral_arrows", "flame_pillar_unique_maximum_pillars_per_skill_use",
           "flame_pillar_support_maximum_pillars_per_skill_use", "chance_to_cast_on_bear_warcry_%",
           "mark_supported_by_deadeye_meta_gem", "ring_of_bone_spike_break_chance_%",
-          "shattering_spite_area_+%_per_lance_with_at_least_#_lances"]
+          "shattering_spite_area_+%_per_lance_with_at_least_5_lances"]
   skill: [Alignment I, Alignment II, Alignment III, Stoicism I, Stoicism II, Blood Hunt, Spectral Volley,
           His Winnowing Flame, Flame Pillar, SupportFerociousRoarPlayer, SupportMetaDeadeyeMarksPlayer, Bone Cage,
           Shattering Spite]
@@ -660,4 +660,20 @@
     the Mists' and Atziri's presets before.
   sources: ["builder/search/assumptions.py (EXTRACTION_STAT, extraction_remnants, infusion_supply)",
             "builder/search/conditions.py (_infusion_supply)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SupportRunicExtractionPlayer)"]
+  status: proposed
+
+- id: gem-stat-mechc93-leylines-density
+  title: "Leylines' line density: the share of the fight on a Leyline is the user's 75% ruling (or the Ward cycle), not the density"
+  kind: gem_stat
+  match: '^skill_leylines_density_per_myriad$'
+  replace: []
+  stats: ["skill_leylines_density_per_myriad"]
+  skill: [Leylines]
+  confidence: MEDIUM
+  notes: >-
+    skill_leylines_density_per_myriad (60, no stat text: checked, every 26650308 *.csd) sets how many Leylines cover the
+    ground. The time on a Leyline is conditions.LEYLINE_UPTIME (THE USER, 15 Nov: "a player who takes Leylines stands in
+    them", 75%, inside / outside rows) or leyline_cycle's Ward cycle, whichever is lower: neither reads the density, by
+    the user's ruling. PoB: no reader.
+  sources: ["builder/search/conditions.py (LEYLINE_UPTIME, leyline_cycle)"]
   status: proposed

@@ -239,3 +239,11 @@ def test_runic_extraction_makes_verisium_infusions_from_kills_only():
     supply, _ = A.infusion_supply({}, [], set())
     assert supply["Any"] == 0.0
     assert _pob_value(A.EXTRACTION_STAT) == {35.0}
+
+
+@pytest.mark.parametrize("stat, skill, entry", [
+    ("shattering_spite_area_+%_per_lance_with_at_least_5_lances", "Shattering Spite", "model-read-mechc93-b4-links"),
+    ("skill_leylines_density_per_myriad", "Leylines", "gem-stat-mechc93-leylines-density")])
+def test_the_real_stat_ids_are_closed(stat, skill, entry):
+    status = "model" if entry.startswith("model-") else "ledger"
+    assert coverage.stat_covered(coverage.stat_entries(), stat, skill) == (status, entry)
