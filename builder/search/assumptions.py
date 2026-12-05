@@ -4109,6 +4109,44 @@ def rip_regeneration(build: Build) -> tuple[list[dict], list[dict]]:
     return ([models.line("1% increased Life Regeneration rate", inc)] if inc > 0 else []), [note]
 
 
+def rip_kill_remnants(build: Build) -> tuple[float, str]:
+    """(MECHC96; COV70's note via the manager, 5 Dec 16:42: REMNANT_SOURCES' kill-only sources read 0 against presets with
+    adds) (Blood Remnants a second, how) from Rip for Assumptions.remnant_supply, so every "when you collect a Remnant"
+    reader takes them as it does Sanguine Revelry's kill-made ones: the adds the build kills (build.kills) x the supported
+    skill's Bleed chance a hit (useRates' BleedChancePerHit) x create_life_remnant_on_melee_kill_bleeding_enemy_% (100),
+    the best group (rip_regeneration's reading, recovery.RIP's note; every add taken as killed by the supported skill,
+    LOW; collected as the other kill Remnants, MEDIUM-LOW). (0, why) without Rip, adds or Bleed."""
+    if recovery_mod.RIP_ENTRY in set(build.ctx.request.forbid_ledger_entries):
+        return 0.0, "Rip's ledger entry forbidden"
+    picks = []
+    for group in build.groups():
+        if not group["enabled"] or not any(g["name"] == recovery_mod.RIP and g.get("support") and g.get("enabled", True)
+                                           for g in group["gems"]):
+            continue
+        names = [s["name"] for s in group["skills"]]
+        if names:
+            picks.append((group["index"], 1 + next((i for i, n in enumerate(names) if n != recovery_mod.RIP), 0)))
+    if not picks:
+        return 0.0, "no Rip"
+    kills = getattr(build, "kills", None) or (0.0, 0.0, "")
+    enemies = max(number(kills[0]), 0.0)
+    if enemies <= 0:
+        return 0.0, f"Rip: no enemy killed ({kills[2] or 'a lone boss'}): no Blood Remnant"
+    support = {}
+    for s in build.call("activeSkills", supportStats=list(recovery_mod.RIP_STATS))["skills"]:
+        if not s.get("disabled") and number((s.get("supportStats") or {}).get(recovery_mod.RIP_STATS[1])) > 0:
+            support = dict(s["supportStats"])
+            break
+    chance = min(max(number(support.get(recovery_mod.RIP_STATS[0])) or 100.0, 0.0), 100.0) / 100
+    bleed = 0.0
+    for index, active in picks:
+        row = next(iter(build.call("useRates", indices=[index], actives=[active])["rates"]), {}) or {}
+        bleed = max(bleed, min(max(number(row.get("BleedChancePerHit")), 0.0), 100.0) / 100)
+    rate = enemies * bleed * chance
+    return rate, (f"Rip's Blood Remnants: {enemies:.3f} kills/s ({kills[2]}) x {bleed:.0%} Bleed a hit x {chance:.0%} "
+                  "(every add taken as killed by the supported skill, LOW)")
+
+
 def fiery_death(build: Build) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Fiery Death (models.fiery_death_model, MECHB65): for each enabled group with the support,
     the adds killed a second (build.kills, kill_rate), the supported skill's IgniteChancePerHit and PoB's Fiery Death
@@ -11015,6 +11053,11 @@ class Assumptions:
                     condition = f"{condition}; its supports' +{support:.0%} additional Remnants"
             supply += rate
             used.append(f"{name} {rate:.2f}/s ({condition})")
+        if recovery_mod.RIP not in skip:  # (MECHC96: rip_kill_remnants' note; a support, so no REMNANT_SOURCES row)
+            rip_rate, rip_how = rip_kill_remnants(self.build)
+            if rip_rate > 0:
+                supply += rip_rate
+                used.append(f"{recovery_mod.RIP} {rip_rate:.2f}/s ({rip_how})")
         return supply, used
 
     def main_group_other_hits(self, skip: str) -> tuple[float, str]:

@@ -150,3 +150,34 @@ def test_meditate_held_all_fight_when_nothing_drains_it():
 def test_meditate_line_matches_the_tree_grant():
     assert recovery.MEDITATE_LINE.match("Grants Skill: Meditate")
     assert not recovery.MEDITATE_LINE.match("Grants Skill: Meditate Harder")
+
+
+# --- Rip's Blood Remnants in the Remnant supply (assumptions.rip_kill_remnants) ---
+
+class _RipBuild:
+    def __init__(self, kills=0.5, bleed=40.0, rip=True):
+        self.kills = (kills, 0.0, "the preset's adds")
+        self.ctx = SimpleNamespace(request=SimpleNamespace(forbid_ledger_entries=[]))
+        self._rip, self._bleed = rip, bleed
+
+    def groups(self):
+        gems = [{"name": "Ground Slam", "support": False}] + ([{"name": "Rip", "support": True}] if self._rip else [])
+        return [{"enabled": True, "index": 1, "gems": gems, "skills": [{"name": "Ground Slam"}]}]
+
+    def call(self, method, **kw):
+        if method == "activeSkills":
+            return {"skills": [{"name": "Ground Slam", "supportStats": {
+                "create_life_remnant_on_melee_kill_bleeding_enemy_%": 100, "rip_support_life_regeneration_rate_+%": 10}}]}
+        if method == "useRates":
+            return {"rates": [{"BleedChancePerHit": self._bleed}]}
+        raise AssertionError(method)
+
+
+def test_rip_kill_remnants_from_adds():
+    from builder.search import assumptions
+
+    rate, how = assumptions.rip_kill_remnants(_RipBuild())
+    assert rate == pytest.approx(0.5 * 0.4) and "Blood Remnants" in how
+    assert assumptions.rip_kill_remnants(_RipBuild(kills=0.0))[0] == 0.0
+    assert assumptions.rip_kill_remnants(_RipBuild(rip=False))[0] == 0.0
+    assert assumptions.rip_kill_remnants(_RipBuild(bleed=0.0))[0] == 0.0
