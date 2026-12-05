@@ -25,3 +25,11 @@ def test_frostflame_freeze_stat_is_the_gem_stat():
     assert models.FROSTFLAME_FREEZE_STAT == ("active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_"
                                              "target_ailment_threshold_being_dealt_by_ignite_per_second")
     assert models.FROSTFLAME_FREEZE_PER == pytest.approx(1000 / 100)
+
+
+def test_full_life_always_hit_more_is_the_share_times_the_misses():
+    # on Full Life 10% of the fight, 80% hit chance otherwise: x(1 + 0.1 x (1/0.8 - 1)) = x1.025
+    assert models.full_life_always_hit_more(0.10, 80.0) == pytest.approx(2.5)
+    assert models.full_life_always_hit_more(0.10, 100.0) == 0.0  # (already always hits)
+    assert models.full_life_always_hit_more(0.0, 50.0) == 0.0  # (never on Full Life)
+    assert models.full_life_always_hit_more(1.5, 50.0) == pytest.approx(100.0)  # (share capped at 1)

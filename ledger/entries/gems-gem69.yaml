@@ -62,3 +62,26 @@
             "vendor PoB src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/frostflame_nova.lua"]
   test_in_game: "Frostflame Nova on a dummy Ignited by a strong vs a weak Fire skill: does the ice Freeze it sooner with the strong Ignite?"
   status: proposed
+
+- id: model-gem69-full-life-always-hit
+  title: "Heightened Accuracy II: the supported group Always Hits the boss while it is on Full Life (its shield stripped first): x(1 + share x misses) (PoB: never read; an UNDERCOUNT for a skill that can miss)"
+  kind: model
+  model: full_life_always_hit_more
+  stats: ["cannot_miss_against_full_life_enemies"]
+  skill: [Heightened Accuracy II]
+  confidence: MEDIUM
+  notes: >-
+    models.full_life_always_hit_more / assumptions.full_life_always_hit (GEM69). SupportHeightenedAccuracyPlayerTwo's
+    "Supported Skills Always Hit Enemies on full Life" (gem_stat_descriptions). PoB maps the stat nowhere (checked: grep
+    over vendor PoB SkillStatMap / ModParser / ModCache / Modules: only Data/Skills sup_dex.lua carries it; GEM67's drop
+    note). The boss's share of the fight on Full Life is MECH97's (conditions.enemy_full_life_up: its Energy Shield's
+    share of its pool, the build's DPS with the Full Life box on / off, Chaos stripping it twice as fast, a first Bleed /
+    Poison ending it; its reader gate already names this support). In that share every hit of the supported group lands:
+    a Damage MORE on that group's skills alone (the bridge's BridgeGroup tag) of 100 x share x (1 / PoB's hit chance -
+    1); x1 at 100% hit chance or with no shield. Not counted: the shield stripped slightly faster by those hits (second
+    order). The same stat on an item Mod ("Enemies which are on Full Life cannot Evade your Hits", stat_descriptions;
+    PoB leaves it unparsed) reaches every skill: COV-A's affix lane, not this reader.
+  sources: ["builder/search/models.py (full_life_always_hit_more)", "builder/search/assumptions.py (full_life_always_hit)",
+            "builder/search/conditions.py (enemy_full_life_up, MECH97)"]
+  test_in_game: "Not needed (the game text is plain)."
+  status: proposed

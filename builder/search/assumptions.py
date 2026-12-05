@@ -6207,6 +6207,40 @@ def frostflame_freeze(build: Build) -> tuple[list[dict], list[dict]]:
     return models.frostflame_freeze_more(ignites, threshold)
 
 
+def full_life_always_hit(build: Build) -> tuple[list[dict], list[dict]]:
+    """(GEM69, models.full_life_always_hit_more) Each enabled group holding Heightened Accuracy II: a Damage MORE on its
+    skills (that group alone) of the boss's Full Life share (conditions.enemy_full_life_up, MECH97's) x its misses."""
+    from builder.search.conditions import enemy_full_life_up
+
+    held = [g for g in build.groups() if g["enabled"]
+            and any(x["name"] == models.FULL_LIFE_HIT_SUPPORT and x.get("enabled", True) for x in g.get("gems") or [])]
+    if not held:
+        return [], []
+    share, how = enemy_full_life_up(build)
+    label = "Heightened Accuracy II: Always Hit the boss on Full Life*"
+    if share <= 0:
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": models.FULL_LIFE_HIT_ENTRY,
+                     "basis": f"the boss is on Full Life for none of the fight ({how})"}]
+    rows = {r.get("index"): r for r in build.call("useRates", indices=[g["index"] for g in held])["rates"]}
+    mods, parts = [], []
+    for group in held:
+        row = rows.get(group["index"]) or {}
+        chance = number(row.get("HitChance")) or 100.0
+        more = models.full_life_always_hit_more(share, chance)
+        skills = [x["name"] for x in group.get("gems") or [] if not x.get("support") and x.get("enabled", True)]
+        parts.append(f"{', '.join(skills) or 'its skill'} at {chance:.1f}% hit chance: {more:.2f}% more")
+        if more <= 0:
+            continue
+        for name in skills:
+            mod = models.raw_mod("Damage", "MORE", more, skill=name)
+            mod["group"] = group["index"]
+            mods.append(mod)
+    return mods, [{"label": label, "value": "; ".join(parts), "confidence": "MEDIUM", "entry": models.FULL_LIFE_HIT_ENTRY,
+                   "basis": (f"\"Supported Skills Always Hit Enemies on full Life\" (PoB maps it nowhere): the boss on "
+                             f"Full Life {share:.2%} of the fight ({how}); there every hit lands, so the group's damage "
+                             "is x(1 + that share x (1 / hit chance - 1))")}]
+
+
 def thorns(build: Build, main: models.Skill | None, stats: dict, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the build's Thorns hits on the boss (models.thorns_model, MECHB22): PoB's own Thorns
     group's hit (useRates), which no PoB DPS counts."""
@@ -12472,6 +12506,8 @@ class Assumptions:
         mods, notes = mods + evade_mods, notes + evade_notes
         frostice_mods, frostice_notes = frostflame_freeze(self.build)  # (GEM69: the ice's Freeze buildup from the Ignite)
         mods, notes = mods + frostice_mods, notes + frostice_notes
+        alwayshit_mods, alwayshit_notes = full_life_always_hit(self.build)  # (GEM69: Heightened Accuracy II on Full Life)
+        mods, notes = mods + alwayshit_mods, notes + alwayshit_notes
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses

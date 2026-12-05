@@ -87,3 +87,34 @@ def test_frostflame_freeze_reads_the_builds_ignites_and_the_bosss_threshold(engi
 
 def number_ignites(row: dict) -> bool:
     return float((row.get("stackPotential") or {}).get("Ignite") or 0) > 0
+
+
+def test_heightened_accuracy_two_always_hits_the_boss_on_full_life(engine):
+    """assumptions.full_life_always_hit: a Boneshatter group with Heightened Accuracy II gets a Damage MORE (that group
+    alone) of the Full Life share x (1 / its PoB hit chance - 1); none without the support."""
+    from builder.search import assumptions, models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Boneshatter", level=90, budget={"gear_tier": "endgame"},
+                                        objective="boss"))
+    skeleton = enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 1)
+    search.setup()
+    build = search.build
+    group = build.call("setGroup", gems=[{"name": "Boneshatter"}], main=True, fullDPS=True, fields=["HitChance"])
+    index = group["group"]["index"]
+    assert assumptions.full_life_always_hit(build) == ([], [])
+    build.call("setGroup", index=index, gems=[{"name": "Boneshatter"}, {"name": models.FULL_LIFE_HIT_SUPPORT}],
+               fields=["HitChance"])
+    build.enemy_full_life_up = (0.10, "test")
+    mods, notes = assumptions.full_life_always_hit(build)
+    chance = build.call("useRates", indices=[index])["rates"][0]["HitChance"]
+    print("hit chance", chance, mods, notes)
+    expected = models.full_life_always_hit_more(0.10, chance)
+    if expected > 0:
+        assert mods and all(m["name"] == "Damage" and m["group"] == index for m in mods)
+        assert mods[0]["value"] == pytest.approx(expected, rel=1e-3)
+    else:
+        assert mods == []

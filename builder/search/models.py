@@ -17934,6 +17934,33 @@ def frostflame_freeze_more(ignites: list[tuple[str, float]], threshold: float,
                   + ". Moves the ice's Freeze buildup wherever the build reads the boss's Freeze")}]
 
 
+# Heightened Accuracy II: "Supported Skills Always Hit Enemies on full Life" (GEM69; an UNDERCOUNT for a supported skill
+# that can miss: PoB maps cannot_miss_against_full_life_enemies nowhere, checked: grep over vendor SkillStatMap /
+# ModParser / ModCache / Modules: only Data/Skills sup_dex.lua carries it; GEM67's drop note). The boss is on Full Life
+# while its Energy Shield is stripped (MECH97: conditions.enemy_full_life_up, the share of the fight's time, from the
+# boss's shield share, the build's Full DPS with the box on / off, Chaos and Bleed / Poison cutting it). In that share the
+# supported group's hits all land: its hits (and their ailments and on-hit effects) rise by 1 / its hit chance, so over
+# the fight its damage is x(1 + share x (1 / hit chance - 1)): a Damage MORE on that group's skills (BridgeGroup tag).
+# Caveats checked (what changes the share or the hit chance): the share is MECH97's (its readers' gate already names
+# SupportHeightenedAccuracyPlayerTwo, so it is worked out for such a build), the hit chance is PoB's for that group
+# (accuracy, the boss's Evasion from the preset, CannotBeEvaded lines: already 100% means x1). Not counted (labelled):
+# the shield stripped a little faster by the extra hits (second order: under the share itself). The item form, "Enemies
+# which are on Full Life cannot Evade your Hits" (stat_descriptions, the same stat on a Mod), is not this reader's: it
+# reaches every skill (COV-A's affix lane; PoB leaves the line unparsed).
+FULL_LIFE_HIT_SUPPORT = "Heightened Accuracy II"
+FULL_LIFE_HIT_ENTRY = "model-gem69-full-life-always-hit"
+
+
+def full_life_always_hit_more(share: float, hit_chance: float) -> float:
+    """(GEM69) The % MORE a group that Always Hits a boss on Full Life gains over the fight: `share` of the time on Full
+    Life, `hit_chance` its hit chance (0-100) otherwise. 0 at 100% or with no share."""
+    h = min(max(hit_chance, 0.0), 100.0) / 100.0
+    s = min(max(share, 0.0), 1.0)
+    if h <= 0 or h >= 1 or s <= 0:
+        return 0.0
+    return 100.0 * s * (1.0 / h - 1.0)
+
+
 # Crushing Fear's Shockwave from adds killed beside the boss (GEM47; AUDIT40 A40-53, the manager 26 Nov 07:06: a row, the
 # headline stays 0). GEM46's gem-gem46-crushing-fear-shockwave-on-kill makes the Shockwave set 100% less: "When this skill
 # kills an enemy you draw out their final fears, crushing them to create a shockwave" (ActiveSkills crushing_fear,
