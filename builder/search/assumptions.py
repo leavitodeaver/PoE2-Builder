@@ -12312,6 +12312,9 @@ class Assumptions:
         if any(s.get("name") == models.VINE_ARROW and not s.get("disabled") for s in skills):
             vine_mods, vine_notes = self.vine_plant(main)  # (GEM46, R63-2: the Poisoned plant's vines, PoB 0)
             mods, notes = mods + vine_mods, notes + vine_notes
+        if any(s.get("name") in models.MOLTEN_MAKERS and not s.get("disabled") for s in skills):
+            mol_mods, mol_notes = self.molten_aftershock(main, [e["text"] for e in self.build.call("sourceLines")["lines"]])
+            mods, notes = mods + mol_mods, notes + mol_notes  # (GEM68: Molten Fissure Aftershocks, PoB 0)
         boost_mods, boost_notes = self.kalguur_boost(skills, main)  # (MECHC51: FIST_OF_KALGUUR's note)
         mods, notes = mods + boost_mods, notes + boost_notes
         r_mods, r_notes = self.kalguur_rune(boost_mods, main, skills)  # (MECHB53: its runes' Aftershock, always rated)
@@ -12692,6 +12695,62 @@ class Assumptions:
         return models.vine_plant_model(number(stats.get(models.VINE_STORED)), number(stats.get(models.VINE_LIMIT)) or 1.0,
                                        plants, plant_seconds, clouds, poison_limit=poison_limit,
                                        forbidden=set(build.ctx.request.forbid_ledger_entries))
+
+    def molten_aftershock(self, main: str | None, texts: list[str]) -> tuple[list[dict], list[dict]]:
+        """(GEM68) Molten Fissure Aftershocks (models.molten_aftershock_model): each Molten Fissure maker's uses (its
+        Speed as the main skill, else the search's chosen presses or its press scale), Fissures a use, duration
+        (useRates) and Limit (stat_limit), its Fissure set's hit (setRates AverageDamage) and the share of a lying
+        Fissure the boss stands on (bosses.stay_share); and the build's other Slam skills' uses a second."""
+        from builder.search import bosses as bosses_mod
+        build = self.build
+        groups = [g for g in build.groups() if g.get("enabled", True)]
+        main_group = build.main_group() or {}
+        choices = models.press_choices(build)
+        boss_stats = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses_mod.DEFAULT}
+        boss_radius = bosses_mod.hit_radius(boss_stats)[0]
+
+        def molten_uses(group: dict, name: str) -> tuple[float, dict, int]:
+            position = next((i for i, k in enumerate(group["skills"], start=1) if k["name"] == name), 1)
+            row = (build.call("useRates", indices=[group["index"]], actives=[position])["rates"] or [{}])[0]
+            if group["index"] == main_group.get("index") and name == main:
+                return number(build.call("stats", fields=["Speed"]).get("Speed")), row, position
+            chosen = models.press_choice(row, choices)
+            if chosen is not None:
+                return number(chosen), row, position
+            scale = (getattr(build.objective, "press_scales", None) or {}).get(name)
+            return ((number(scale) * number(row.get("speed")) if group.get("fullDPS") and scale is not None else 0.0),
+                    row, position)
+        makers, slams, seen = [], [], set()
+        for group in groups:
+            totem = any(k["name"] in models.TOTEM_METAS for k in group["skills"])
+            for k in group["skills"]:
+                name = k["name"]
+                if (group["index"], name) in seen or k.get("disabled"):
+                    continue
+                seen.add((group["index"], name))
+                types = set(skill_types_of(build.ctx, name))
+                if name in models.MOLTEN_MAKERS:
+                    rate, row, position = molten_uses(group, name)
+                    got = main_row(build.call("activeSkills", levelStats=[name], supportStats=[
+                        models.FISSURE_EXTRA_STAT])["skills"], name, group["index"]) or {}
+                    count = models.molten_fissures_a_use(name, got.get("levelStats") or {}, got.get("supportStats") or {},
+                                                         texts, boss_radius)
+                    stat, base = models.MOLTEN_MAKERS[name]
+                    limit = self.stat_limit(name, stat, base, texts, group["index"])
+                    seconds = number(row.get("duration"))
+                    sets = build.call("setRates", index=group["index"], active=position)["sets"]
+                    label = models.FISSURE_SETS[name][0][0]
+                    hit = number(next((s for s in sets if s.get("label") == label), sets[0] if sets else {})
+                                 .get("AverageDamage"))
+                    _, lies = models.molten_live(rate, count, seconds, limit)
+                    stay = bosses_mod.stay_share(boss_stats, models.FISSURE_HALF_WIDTH, lies)[0] if lies > 0 else 1.0
+                    makers.append((name, rate, count, seconds, limit, hit, stay))
+                elif "Slam" in types and "Triggered" not in types and not totem:
+                    rate, _, _ = molten_uses(group, name)
+                    slams.append((name, rate))
+        if not makers:
+            return [], []
+        return models.molten_aftershock_model(makers, slams, set(build.ctx.request.forbid_ledger_entries))
 
     def harbinger(self, found: list[models.Skill], main: models.Skill | None, main_types, stats: dict,
                   forbidden: set[str]) -> tuple[list[dict], list[dict]]:

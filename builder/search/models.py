@@ -17789,6 +17789,102 @@ def harbinger_model(per_hit: float, hits: float, how: str,
                  f"with this build's {hits:.2f} a second +{dps:,.0f} DPS.")}]
 
 
+# Molten Fissure Aftershocks (GEM68; an UNDERCOUNT: PoB prices no Aftershock anywhere, checked: grep -i aftershock over
+# PoB's Modules/*.lua, no hit; PLANS1's kw-aftershocks). KeywordPopups MoltenFissure (26650308): "Molten Fissures are
+# long-lasting fissures created by some Slams that can themselves be Slammed to create Aftershocks. Hitting a Molten
+# Fissure with a Slam other than another Molten Fissure causes an Aftershock to propagate along its length, dealing the
+# Fissure's damage again to enemies standing on it. This Aftershock will also spread to other intersecting Molten
+# Fissures. Each Molten Fissure can Aftershock no more than once every 0.2 seconds." The makers (MOLTEN_MAKERS; checked:
+# ActiveSkills descriptions naming [MoltenFissure] in 26650308: Volcanic Fissure ("Using a different Slam on a Molten
+# Fissure creates a spreading Aftershock"), Molten Crash, Fury of the Mountain; Stats ids holding "fissure" with molten /
+# volcanic / fury: only those three skills' limits and counts; no Mod or passive makes one; second source not run:
+# UNVERIFIED beyond the game files). Each maker's Fissures last its duration (Volcanic Fissure 12 s, Molten Crash 8 s:
+# base_skill_effect_duration; the build's duration through PoB's useRates) up to its Limit (volcanic_fissure_base_
+# maximum_number_of_fissures 8, molten_crash_max_number_of_fissures 8, fury_of_the_mountain_base_maximum_number_of_
+# fissures 12, with the build's Limit sources: Assumptions.stat_limit). How often: the build's own rates (CLAUDE.md, no
+# flat rate): the maker's uses (its Speed as the main skill, else the search's chosen presses) x its Fissures a use
+# (base_number_of_fissures + the supports' + the "additional Fissure" chance lines, as fissure_count_model reads them;
+# Molten Crash's Rage Fissure not added: the lower reading) make n = rate x count fissures a second, each lying
+# T = min(its duration, Limit / n) s; the boss stands on a share of them (bosses.stay_share over T, the Fissure's 1 m
+# half-width: the boss moves off older ones, MECHD9's reader rule; LOW) and, in melee, every one laid at it (a line passes
+# through it: fissure_count_model's melee reading; Fury of the Mountain's random arc: fissure_arc_share). Live Fissures
+# under the boss: L = n T x stay. Every Slam use of ANOTHER skill (the build's Slam skills that make no Molten Fissure:
+# the main skill at its Speed, side groups at the search's chosen presses; triggered and totem slams not counted: named)
+# hits them and each one Aftershocks, at most once per 0.2 s: min(slams a second, 5) x L Aftershocks a second, each the
+# Fissure's own hit (PoB's AverageDamage for the maker's Fissure set, the boss's resistances in). Added as its own damage
+# source (models.added_input, fixed at the resolve). Not counted (named): the Aftershock's ailments, a maker's own slam
+# on another maker's Fissures (read as "another Molten Fissure": the lower reading), branches (number_of_branching_
+# fissures: they leave the line away from the boss, R37-16, 0 at the boss), Aftershock-chance supports on these hits.
+# Rows: the boss standing still (stay 1); none (PoB's).
+MOLTEN_MAKERS = {"Volcanic Fissure": ("volcanic_fissure_base_maximum_number_of_fissures", 8.0),
+                 "Molten Crash": ("molten_crash_max_number_of_fissures", 8.0),
+                 "Fury of the Mountain": ("fury_of_the_mountain_base_maximum_number_of_fissures", 12.0)}
+MOLTEN_AFTERSHOCK_GAP = 0.2  # s: "no more than once every 0.2 seconds" (KeywordPopups MoltenFissure)
+MOLTEN_ENTRY = "model-gem68-molten-fissure-aftershock"
+
+
+def molten_fissures_a_use(name: str, level_stats: dict, support_stats: dict, texts: list[str],
+                          boss_radius: float) -> float:
+    """A Molten Fissure maker's Fissures a use that pass through the boss in melee (fissure_count_model's base + the
+    supports' + the chance lines; Fury of the Mountain's arc share; Molten Crash's Rage Fissure not added)."""
+    base = number(level_stats.get(FISSURE_BASE_STAT)) or 1.0
+    extra = number(support_stats.get(FISSURE_EXTRA_STAT))
+    lines = [float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
+    chance = min(1.0, (sum(lines) + number(level_stats.get(FISSURE_CHANCE_STAT))) / 100.0)
+    count = base + extra + chance
+    if FISSURE_SETS.get(name, ((), ""))[1] == "arc":
+        count *= fissure_arc_share(boss_radius, FISSURE_MELEE_METRES)
+    return count
+
+
+def molten_live(rate: float, count: float, seconds: float, limit: float) -> tuple[float, float]:
+    """(Fissures lying at once, how long each lies) for `rate` uses a second of `count` Fissures each, lasting
+    `seconds`, at most `limit` at once (the oldest replaced)."""
+    made = max(rate, 0.0) * max(count, 0.0)
+    if made <= 0 or seconds <= 0:
+        return 0.0, 0.0
+    lies = min(seconds, max(limit, 1.0) / made)
+    return made * lies, lies
+
+
+def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, float, float]],
+                            slams: list[tuple[str, float]], forbidden: set[str] = frozenset()
+                            ) -> tuple[list[dict], list[dict]]:
+    """Molten Fissure Aftershocks (see above). `makers` [(skill, uses a second, Fissures a use at the boss, duration s,
+    Limit, the Fissure's hit, the share of a lying Fissure the boss stands on)]; `slams` [(skill, Slam uses a second)]
+    for the build's Slams that make no Molten Fissure."""
+    label = "Molten Fissure Aftershocks*"
+    if MOLTEN_ENTRY in forbidden or not makers:
+        return [], []
+    slam_rate = sum(max(r, 0.0) for _, r in slams)
+    each = min(slam_rate, 1.0 / MOLTEN_AFTERSHOCK_GAP)
+    total, still, parts = 0.0, 0.0, []
+    for name, rate, count, seconds, limit, hit, stay in makers:
+        live, lies = molten_live(rate, count, seconds, limit)
+        under = live * min(max(stay, 0.0), 1.0)
+        total += each * under * max(hit, 0.0)
+        still += each * live * max(hit, 0.0)
+        parts.append(f"{name}: {rate:.3g} uses/s x {count:.2f} Fissures = {live:.2f} lying ({lies:.1f} s each, Limit "
+                     f"{limit:g}, {seconds:g} s), {under:.2f} under the boss ({stay:.0%}: it moves off older ones, "
+                     f"LOW), each Aftershock {hit:,.0f} (its Fissure's hit)")
+    play = ("Lay Molten Fissures at the boss, then Slam them with another Slam skill: every Fissure under it "
+            "Aftershocks for the Fissure's damage again.")
+    if total <= 0:
+        why = ("no other Slam skill used (a maker's own Slam doesn't set its Fissures off; triggered and totem Slams "
+               "not read): no Aftershock" if slam_rate <= 0 else "no Molten Fissure lies at the boss (no uses chosen)")
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM-LOW", "entry": MOLTEN_ENTRY,
+                     "basis": f"{why}. " + "; ".join(parts), "play": play}]
+    slam_how = ", ".join(f"{n} {r:.3g}/s" for n, r in slams if r > 0)
+    return [added_input("MoltenAftershock", total)], [{
+        "label": label, "value": f"+{total:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": MOLTEN_ENTRY,
+        "basis": (f"PoB prices no Aftershock. A Slam other than a Molten Fissure hitting one makes it Aftershock, the "
+                  f"Fissure's damage again, spreading to intersecting ones, each at most every 0.2 s (KeywordPopups "
+                  f"MoltenFissure): Slams {slam_how} ({each:.3g} Aftershocks a Fissure a second). " + "; ".join(parts)
+                  + f". Rows: the boss standing still +{still:,.0f}; none (PoB's) +0. Not counted: the Aftershocks' "
+                  "ailments, branches (R37-16: away from the boss), triggered / totem Slams"),
+        "play": play}]
+
+
 # Crushing Fear's Shockwave from adds killed beside the boss (GEM47; AUDIT40 A40-53, the manager 26 Nov 07:06: a row, the
 # headline stays 0). GEM46's gem-gem46-crushing-fear-shockwave-on-kill makes the Shockwave set 100% less: "When this skill
 # kills an enemy you draw out their final fears, crushing them to create a shockwave" (ActiveSkills crushing_fear,

@@ -1,0 +1,35 @@
+# GEM68 (5 Dec 2026): gem stats from the coverage ranking's gem-stat "behaviour" slice (coverage_claims.md), each with
+# its evidence: a model of ours that reads it, or settled as moving nothing the tool calculates.
+
+- id: model-gem68-molten-fissure-aftershock
+  title: "Molten Fissure Aftershocks: another Slam on lying Volcanic Fissure / Molten Crash / Fury of the Mountain Fissures deals each Fissure's hit again (PoB: none)"
+  kind: model
+  model: molten_aftershock_model
+  stats: ["volcanic_fissure_base_maximum_number_of_fissures", "fury_of_the_mountain_base_maximum_number_of_fissures"]
+  skill: [Volcanic Fissure, Fury of the Mountain, Starborn Onslaught]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.molten_aftershock_model / Assumptions.molten_aftershock (GEM68). KeywordPopups MoltenFissure (26650308):
+    "Hitting a Molten Fissure with a Slam other than another Molten Fissure causes an Aftershock to propagate along its
+    length, dealing the Fissure's damage again to enemies standing on it. This Aftershock will also spread to other
+    intersecting Molten Fissures. Each Molten Fissure can Aftershock no more than once every 0.2 seconds." PoB prices no
+    Aftershock (checked: grep -i aftershock over PoB's Modules/*.lua: no hit; the two Limit stats appear only in
+    Data/Skills and StatDescriptions). The Limits now bound the Fissures lying at once: min(Limit, uses x Fissures a use
+    x duration) (Volcanic Fissure 8 for 12 s, Fury of the Mountain 12, Molten Crash's molten_crash_max_number_of_fissures
+    8 as before, each with the build's Limit sources, Assumptions.stat_limit), the boss on the share bosses.stay_share
+    gives (LOW), and every Slam use of another skill (the main skill's Speed, side groups at the search's chosen presses)
+    Aftershocks each, at most 5 a second each, for the Fissure's own hit (PoB's AverageDamage of the maker's Fissure set).
+    Added as its own damage source (added_input). The Molten Fissure makers are Volcanic Fissure, Molten Crash and Fury of
+    the Mountain (checked: ActiveSkills descriptions naming [MoltenFissure] and Stats ids holding fissure with molten /
+    volcanic / fury, 26650308; Mods / PassiveSkills: no maker; second source not run: UNVERIFIED beyond the game files).
+    Starborn Onslaught also carries volcanic_fissure_base_maximum_number_of_fissures 8: its Fissures are not Molten (its
+    description names none) and a lying non-Molten Fissure deals nothing after it travels (no KeywordPopups entry for a
+    plain Fissure; checked: every KeywordPopups term holding "issure": MoltenFissure, ContainsAbyss, AbyssCrack), while a
+    use makes 3 (+ the supports': under 8), so there the Limit moves nothing. Not counted (named in the note): the
+    Aftershocks' ailments, branches (R37-16: away from the boss), triggered / totem Slams, a maker's own Slam on another
+    maker's Fissures (read as "another Molten Fissure": the lower reading).
+  sources: ["builder/search/models.py (molten_aftershock_model, molten_live, molten_fissures_a_use, MOLTEN_MAKERS)",
+            "builder/search/assumptions.py (Assumptions.molten_aftershock)", "data/game-26650308/tables/KeywordPopups.json",
+            "data/game-26650308/tables/ActiveSkills.json"]
+  test_in_game: "Volcanic Fissure three times at a training dummy, then Earthquake on it: count the Aftershock numbers (one per Fissure under it)."
+  status: proposed
