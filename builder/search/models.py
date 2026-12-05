@@ -22648,6 +22648,12 @@ PROJECTILE_SHARE: dict[str, float] = {
     "Atziri, the Red Queen": 0.23, "Atziri, the Fell Serpent": 0.12,
 }
 PARRY_PROJECTILE_METRES = 1.5  # Parry's base_maximum_active_block_distance_for_projectiles 15 (R31-12, HIGH)
+# (COVU1, 5 Dec 2026) Calgyra's Arc's "Infinite Parry Range" (UniqueProjectileParryInfiniteDistance1:
+# infinite_active_block_distance, the Mod's one live stat beside an art variation; checked: game 26650308 Stats ids
+# holding active_block_distance and their users: Parry's own base_maximum_active_block_distance_for_projectiles /
+# _for_non_projectiles and this Mod alone) lifts both of Parry's distance limits, so Counterstancing's parried
+# Projectiles count at the build's own distance, not only within 1.5 m. (The parry plan itself reads no distance.)
+INFINITE_PARRY = re.compile(r"^Infinite Parry Range$", re.I)
 
 
 def projectile_share(stats: dict | None = None) -> tuple[float, str]:
@@ -22700,7 +22706,7 @@ def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[l
                 metres = stats.get("_distance")
                 metres = number(metres) if metres is not None else (MELEE_DISTANCE if main.melee else 5.0)
                 proj, proj_how = projectile_share(stats)
-                close = metres <= MELEE_DISTANCE
+                close = metres <= MELEE_DISTANCE or any(INFINITE_PARRY.match(t) for t in texts)  # (COVU1)
                 rate = plan.parries * proj if close else 0.0
                 share = min(1.0, rate / speed) if speed > 0 else 0.0
                 if share > 0:

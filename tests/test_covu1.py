@@ -106,3 +106,22 @@ def test_corona_leech_heals_each_minion_by_your_leech_rate():
     assert models.ally_leech_heal(["+10 to Strength"], 400) == (0.0, "")
     assert model_entry(line).id == "model-covu1-ally-leech-corona"
     assert model_entry("Can have 3 additional Instilled Modifiers").id == "model-read-covu1-strugglescream-instilled"
+
+
+def test_infinite_parry_range_entry_and_pattern():
+    assert models.INFINITE_PARRY.match("Infinite Parry Range")
+    assert model_entry("Infinite Parry Range").id == "model-covu1-infinite-parry-range"
+
+
+def test_infinite_parry_range_counts_counterstancing_projectile_parries_at_range():
+    from builder.search import models as m
+    melee_line = "Successfully Parrying a Projectile Hit grants 40% increased Damage to your next Melee Attack"
+    mace = m.Skill("Mace Strike", attack=True, melee=True)
+    parry = m.Skill("Parry", attack=True)
+    base = {"enemySkillTime": 0.7, "Speed": 2.0, "HitChance": 100, "_main_types": {"Attack", "Melee"},
+            "_boss": "Xesht, We That Are One", "_distance": 5.0}
+    far = m.parry_model([parry, mace], {**base, "_texts": [melee_line]}, mace)
+    assert not any(x.get("line") == "1% increased Damage" for x in far[0])
+    infinite = m.parry_model([parry, mace], {**base, "_texts": [melee_line, "Infinite Parry Range"]}, mace)
+    inc = next(x for x in infinite[0] if x.get("line") == "1% increased Damage")
+    assert inc["scale"] == pytest.approx(40 * min(1.0, (1 / m.PARRY_EVERY) * 0.50 / 2.0))

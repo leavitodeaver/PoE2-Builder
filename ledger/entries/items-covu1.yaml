@@ -299,3 +299,21 @@
     an "Allocates <notable>" line PoB applies, so an imported Strugglescream is counted whole.
   sources: ["builder/search/anoints.py (ADDITIONAL, capacity)"]
   status: proposed
+
+- id: model-covu1-infinite-parry-range
+  title: 'Calgyra''s Arc, "Infinite Parry Range" (models.parry_model''s Counterstancing Projectile half, INFINITE_PARRY)'
+  kind: pob_gap
+  model: parry
+  match: '^Infinite Parry Range$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    COVU1. UniqueProjectileParryInfiniteDistance1's live stat is infinite_active_block_distance (beside an art
+    variation stat): it lifts Parry's two distance limits (base_maximum_active_block_distance_for_projectiles 15 = 1.5 m,
+    _for_non_projectiles 10 = 1 m; checked: game 26650308, every Stats id holding block_distance and its users: Parry's
+    stat set and this one Mod). The only reader of a parry distance in our code is Counterstancing's Projectile half
+    (MECH88, R31-12: counted only at close range); with the line it counts at the build's own distance. The parry plan
+    reads no distance (so a ranged build's parries were already counted; with this line that reading is right).
+    Moves only builds with Calgyra's Arc and Counterstancing's Projectile notable.
+  sources: ["builder/search/models.py (INFINITE_PARRY, parry_model)", "data/game-26650308/tables Mods UniqueProjectileParryInfiniteDistance1"]
+  status: proposed
