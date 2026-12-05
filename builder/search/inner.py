@@ -1533,8 +1533,7 @@ class Search:
 
     def correct_passives(self) -> None:
         """Ledger corrections for passive lines PoB ignores (once per engine; the tree is shared)."""
-        if self.ctx.passive_corrections:
-            self.build.call("applyPassiveCorrections", nodes=self.ctx.passive_corrections)
+        apply_passive_corrections(self.build, self.ctx)
 
     def adopt_granted_skill(self, source: str) -> None:
         """Make the group of a skill a passive or unique grants the main group."""
@@ -5463,6 +5462,18 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     return {**summary, "state": search.state()}
 
 
+def apply_passive_corrections(build: Any, ctx: Any) -> dict | None:
+    """The ledger's corrections for passive lines PoB ignores (translated lines, Ledger flags / multipliers, drops), put
+    on the engine's tree (bridge applyPassiveCorrections: once per tree and node|entry, so a repeat call adds nothing).
+    Every path that loads a build and scores it calls this (SEARCH63: gate4's references, own_config_dps, fresh_score
+    and the baseline missed it, so they read none of the corrections a searched build gets). The bridge's answer
+    ({applied, failed}) or None when the ledger has none."""
+    nodes = ctx.passive_corrections
+    if not nodes:
+        return None
+    return build.call("applyPassiveCorrections", nodes=nodes)
+
+
 def boss_config(request: Any) -> dict:
     """resetConfig's `boss` argument when the request names a boss (MECH50's presets, builder/search/bosses.py): {} for
     none, and while bosses.py isn't in this tree, so the bridge writes its own default (the Arbiter of Ash once 95eceb1
@@ -5776,6 +5787,9 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     fresh.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option settled to rest too)
     build = fresh.build
     build.call("loadXml", xml=xml)
+    # (SEARCH63; MECHB106's find via the manager 5 Dec 12:24) the ledger's passive corrections, as setup / setup_seed /
+    # load give every searched build: without them a reference read none of the corrected tree lines the models count
+    fresh.correct_passives()
     build.call("resetConfig", **boss_config(fresh.ctx.request))
     build.boss_stats = boss_stats(fresh.ctx.request)
     build.refresh()

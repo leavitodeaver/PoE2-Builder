@@ -120,9 +120,15 @@ def reference_request(name: str, facts: dict, keystones: list[str], stats: dict 
 
 
 def own_config_dps(engine: PobEngine, request: BuildRequest) -> float:
-    """A reference's DPS with its own PoB config, measured as the optimizer measures its builds (assumptions included)."""
+    """A reference's DPS with its own PoB config, measured as the optimizer measures its builds (assumptions and the
+    ledger's passive corrections included)."""
+    from builder.search.inner import apply_passive_corrections
+
     ctx = Context(make_payload(request))
     reference = Build(engine, ctx, Objective(ctx, full=True))
+    # (SEARCH63; MECHB106's find via the manager 5 Dec 12:24) the ledger's passive corrections, as setup / setup_seed /
+    # load give every searched build: without them a reference read none of the corrected tree lines the models count
+    apply_passive_corrections(reference, ctx)
     reference.refresh()
     Assumptions(reference).apply()
     return reference.objective.dps(reference.stats)
@@ -180,6 +186,9 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     build.objective.groups_enforced = False  # (a reference is scored as it stands: SEARCH38)
     build.objective.slots_hard = False  # (SEARCH51: and never hard-failed on the skill-slot count; its count is in `out`)
     build.call("loadXml", xml=xml)
+    # (SEARCH63; MECHB106's find via the manager 5 Dec 12:24) the ledger's passive corrections, as setup / setup_seed /
+    # load give every searched build: without them a reference read none of the corrected tree lines the models count
+    search.correct_passives()
     if main_group is not None:  # (SEARCH46, Q3: the damage group found for a paste whose saved main deals nothing)
         build.call("setGroup", index=main_group, main=True)
     main_ticked = tick_reference_main(build)
@@ -458,6 +467,8 @@ def main() -> None:
     print(f"priced on: {prices.league}" + "".join(f"; {w}" for w in prices.warnings))
     print(f"builder from {code_root()}; commit {commit()}", flush=True)  # (SEARCH59; AUDIT56 A56-6 (a))
     files = sorted(p for p in REFERENCE_DIR.glob("*.txt") if not args.names or any(f in p.stem for f in args.names))
+    from builder.search.inner import apply_passive_corrections
+
     references = []
     engine = PobEngine()
     fair_engine = None
@@ -473,6 +484,12 @@ def main() -> None:
         tree_keystones = set(GameData().keystones)  # an item-granted keystone can't be required
         keystones = sorted(p["name"] for p in facts["passives"] if p["type"] == "Keystone" and p["name"] in tree_keystones)
         request = reference_request(path.stem, facts, keystones)
+        # (SEARCH63) the ledger's passive corrections on this engine's tree before anything is read from it: they stay
+        # on the tree once put there (the bridge's applyPassiveCorrections), so without this the first reference of a
+        # tree version read its facts / floors without them and every later one with them
+        if (corrected := apply_passive_corrections(engine, Context(make_payload(request)))) and corrected.get("applied"):
+            facts = engine.call("facts", fields=FACT_FIELDS + ["FullDPS", "SkillDPS"])
+            request = reference_request(path.stem, facts, keystones)
         # The reference is measured exactly as the optimizer measures its own builds, assumptions included
         reference_dps = own_config_dps(engine, request)
         main_group, saved_main = None, main_skill(facts)
