@@ -21944,3 +21944,51 @@ def finality_share_of(build: Build, lines: list[dict] | None = None) -> tuple[fl
     vruun = "; Vruun's Inevitability's Combo not summed (LOW)" if any(
         "Vruun" in str(g.get("name")) for grp in build.groups() for g in grp.get("gems") or []) else ""
     return share, f"{how} ({', '.join(where)}){'; ' + '; '.join(p for p in parts if 'no skill' in p) if any('no skill' in p for p in parts) else ''}{vruun}"
+
+
+def dex_requirement_sources(build: Build, gems: list[dict]) -> list[tuple[dict, bool, str]]:
+    """(COVU3; models.dex_satisfied_requirements' sources) each enabled skill gem's requirement at its level
+    (bridge.gemRequirements, x PoB's GlobalGemAttributeRequirements multiplier; melee: its Melee tag, `gems` the game's
+    gem list), each equipped item's (PoB's <attr>RequirementsOn<slot>; melee: a weapon of a melee type,
+    models.MELEE_WEAPON_TYPES) and each group's support gems as PoB counts them (CalcSetup 2550-2580: 5 a red / green /
+    blue support in the group, one non-melee source; a support's colour read as its largest attribute requirement in
+    the gem list, MEDIUM)."""
+    tags = {g["name"]: set(g.get("tags") or []) for g in gems}
+    colour = {g["name"]: max(("Str", "Dex", "Int"), key=lambda a: number(g.get(f"req{a}"))) for g in gems
+              if g.get("support")}
+    levels: dict[str, int] = {}
+    out = []
+    for index, group in enumerate(build.groups(), start=1):
+        if group.get("enabled") is False:
+            continue
+        counts = {"Str": 0, "Dex": 0, "Int": 0}
+        for gem in group.get("gems") or []:
+            name = gem.get("name")
+            if not gem.get("enabled", True) or name not in tags:
+                continue
+            if name in colour:
+                counts[colour[name]] += 1
+            else:
+                levels[name] = max(levels.get(name, 0), int(number(gem.get("level")) or 1))
+        if any(counts.values()):
+            out.append(({a: 5.0 * n for a, n in counts.items()}, False, f"group {group.get('index', index)}'s supports"))
+    if levels:
+        mult = number(build.call("stats", fields=["GlobalGemAttributeRequirements"]).get(
+            "GlobalGemAttributeRequirements") or 1.0)
+        found = build.call("gemRequirements", names=sorted(levels), maxLevel=max(levels.values()))["gems"]
+        for name, level in levels.items():
+            row = next((r for r in found.get(name) or [] if r.get("level") == level), None)
+            if row:
+                out.append(({a: math.floor(number(row.get(a.lower())) * mult) for a in ("Str", "Dex", "Int")},
+                            "melee" in tags[name], name))
+    equipped = getattr(build, "equipped", None) or {}
+    fields = [f"{a}RequirementsOn{slot}" for slot in equipped for a in ("Str", "Dex", "Int")]
+    got = build.call("stats", fields=fields) if fields else {}
+    for slot, option in equipped.items():
+        if option is None:
+            continue
+        req = {a: number(got.get(f"{a}RequirementsOn{slot}")) for a in ("Str", "Dex", "Int")}
+        if any(req.values()):
+            melee = slot.startswith("Weapon") and bool({option.type, option.sub_type} & models.MELEE_WEAPON_TYPES)
+            out.append((req, melee, f"{option.name} ({slot})"))
+    return out

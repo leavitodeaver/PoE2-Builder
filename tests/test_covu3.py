@@ -112,3 +112,49 @@ def test_master_s_reach_option_carries_the_recoup_stand_in():
     reach = next(u for u in ctx.data.uniques if u["name"] == "The Master's Reach")
     lines = ctx.corrected_raw(reach["name"], reach["raw"]).split("\n")
     assert any(t.startswith("LedgerShare:OpenWeakness") and "Recouped as Life" in t for t in lines), lines
+
+
+def test_dexterity_meets_melee_sources_requirements():
+    line = "Dexterity can satisfy other Attribute Requirements of Melee Weapons and Melee Skills"
+    sources = [({"Str": 0, "Dex": 50, "Int": 120}, True, "Falling Thunder"),
+               ({"Str": 90, "Dex": 0, "Int": 0}, True, "Quarterstaff (Weapon 1)"),
+               ({"Str": 0, "Dex": 0, "Int": 60}, False, "Spark"),
+               ({"Str": 10, "Dex": 5, "Int": 0}, False, "group 1's supports")]
+    stats = {"Dex": 130, "ReqStr": 90, "ReqInt": 120}
+    assert models.dex_satisfied_requirements([], stats, sources) == ({}, "")
+    out, how = models.dex_satisfied_requirements([line], stats, sources)
+    assert out == {"ReqStr": 10, "ReqInt": 60} and "Falling Thunder" in how
+    # Dexterity below a melee need: that one stays
+    out, _ = models.dex_satisfied_requirements([line], {**stats, "Dex": 100}, sources)
+    assert out == {"ReqStr": 10}
+    # the rebuild doesn't match PoB's number: PoB's kept
+    out, how = models.dex_satisfied_requirements([line], {**stats, "ReqInt": 150}, sources)
+    assert "ReqInt" not in out and "PoB's kept" in how
+
+
+class _ReqBuild:
+    equipped = {}
+
+    def groups(self):
+        return [{"index": 1, "gems": [{"name": "Falling Thunder", "level": 20}, {"name": "Martial Tempo", "level": 1}]},
+                {"index": 2, "enabled": False, "gems": [{"name": "Spark", "level": 20}]}]
+
+    def call(self, name, **kw):
+        if name == "stats":
+            return {"GlobalGemAttributeRequirements": 1.0}
+        if name == "gemRequirements":
+            return {"gems": {"Falling Thunder": [{"level": 20, "str": 0, "dex": 98, "int": 98}]}}
+        raise KeyError(name)
+
+
+def test_dex_requirement_sources_reads_gems_and_supports():
+    from builder.search import assumptions
+    gems = [{"name": "Falling Thunder", "tags": ["melee", "attack"], "support": False},
+            {"name": "Martial Tempo", "tags": ["support"], "support": True, "reqStr": 0, "reqDex": 100, "reqInt": 0},
+            {"name": "Spark", "tags": ["spell"], "support": False}]
+    found = assumptions.dex_requirement_sources(_ReqBuild(), gems)
+    assert ({"Str": 0, "Dex": 98, "Int": 98}, True, "Falling Thunder") in found
+    assert ({"Str": 0.0, "Dex": 5.0, "Int": 0.0}, False, "group 1's supports") in found
+    assert not any(what == "Spark" for _, _, what in found)  # (its group is disabled)
+    from builder.ledger import entries
+    assert all(e.id != "model-covu3-jarngreipr-dexterity-satisfies-melee" for e in entries())  # (pending_hook)

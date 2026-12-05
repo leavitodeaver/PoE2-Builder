@@ -86,3 +86,28 @@
   sources: ["builder/search/boss_hits.py (REMOVE_BLEED_ON_FLASK, bleed_length, self_bleed)", "builder/search/assumptions.py (self-Bleed block)",
             "data/game-26650308/tables Mods UniqueMutatedVaalRemoveBleedOnLifeFlaskUse"]
   status: proposed
+
+# (pending_hook: not ACTIVE, so the line stays open until SEARCH wires the two one-line hooks named in its notes)
+- id: model-covu3-jarngreipr-dexterity-satisfies-melee
+  title: 'Jarngreipr as Way of the Stonefist transforms it, "Dexterity can satisfy other Attribute Requirements of Melee Weapons and Melee Skills" (models.dex_satisfied_requirements)'
+  kind: pob_gap
+  model: attribute_requirements
+  match: '^Dexterity can satisfy other Attribute Requirements of Melee Weapons and Melee Skills$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    COVU3 (claims rule 5: a new function in my section). PoB parses only the Strength form (ModParser 5763 ->
+    StrengthSatisfiesMeleeWeaponsAndSkills, CalcPerform 1946-1951); this Dex form is unparsed (ModCache 7215), so ReqStr /
+    ReqInt keep the melee sources' needs (an UNDERCOUNT: passives spent on Str / Int a Martial Artist wearing it doesn't
+    need). models.dex_satisfied_requirements rebuilds each requirement from its sources
+    (assumptions.dex_requirement_sources: skill gems at their level x GlobalGemAttributeRequirements, melee by their
+    Melee tag; equipped items' <attr>RequirementsOn<slot>, melee weapons by PoB's weaponTypeInfo; each group's supports,
+    5 a support of the colour, as CalcSetup 2550-2580) and lowers ReqStr / ReqInt to the largest need Dexterity doesn't
+    meet; where its rebuild doesn't match PoB's own number it keeps PoB's. WAITS two one-line hooks in SEARCH's code
+    (claims rule 5): (1) where Assumptions runs each pass, `build.dex_req = models.dex_satisfied_requirements(texts,
+    stats, dex_requirement_sources(build, ctx.data.gems))[0]`; (2) Build.added_stats: `own.update(getattr(self,
+    "dex_req", None) or {})`, so objective._deficits, tree.fit_requirements and inner.fit_seed_limits read the lowered
+    ReqStr / ReqInt. Until then: pending_hook (the line stays open).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua:1946-1951", "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua:2550-2580",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:5351", "builder/data/stonefist_uniques.json (Jarngreipr)"]
+  status: pending_hook

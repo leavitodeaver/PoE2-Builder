@@ -47868,3 +47868,47 @@ def grim_feast_revives(skills: list["Skill"], deaths: float) -> tuple[float, str
     return share * deaths, (f"Grim Feast stores {share:.0%} of each dead minion's Life and Grim Resurrection revives "
                             f"that much at once: {share * deaths:.3f}/s (minions alike in Life, MEDIUM; its presses "
                             "not charged)")
+
+
+# (COVU3, 5 Dec 2026; the manager's claims rule 5: a new function in my section) Jarngreipr as Way of the Stonefist
+# transforms it: "Dexterity can satisfy other Attribute Requirements of Melee Weapons and Melee Skills"
+# (HandWrapsUniqueStrengthSatisfiesAllWeaponRequirements1, stat group DexteritySatisfiesAllWeaponRequirements; PoB
+# ModItemExclusive 5351; poe2db's transformed text, builder/data/stonefist_uniques.json). PoB parses only the Strength
+# form (ModParser 5763 StrengthSatisfiesMeleeWeaponsAndSkills, read in CalcPerform 1946-1951: a melee weapon's or a
+# melee skill gem's Dex / Int requirement is met when Strength reaches it); the Dex form is left unparsed (ModCache 7215),
+# so PoB's ReqStr / ReqInt keep the melee sources' Str / Int needs and the search spends passives meeting them (an
+# UNDERCOUNT for a Martial Artist wearing it). The twin rule: a melee source's Str or Int requirement counts as met when
+# Dexterity reaches it. dex_satisfied_requirements rebuilds each requirement from its sources and returns the lowered
+# ReqStr / ReqInt; only when the rebuild without the line matches PoB's own number (else PoB's stands, said in the how).
+DEX_SATISFIES_MELEE = re.compile(r"^Dexterity can satisfy other Attribute Requirements of Melee Weapons and Melee "
+                                 r"Skills$", re.I)
+MELEE_WEAPON_TYPES = frozenset({"None", "Claw", "Dagger", "Spear", "Flail", "Staff", "Warstaff", "One Hand Axe",
+                                "One Hand Mace", "One Hand Sword", "Thrusting One Hand Sword", "Fishing Rod",
+                                "Two Hand Axe", "Two Hand Mace", "Two Hand Sword", "Talisman"})  # (PoB Data.lua weaponTypeInfo)
+
+
+def dex_satisfied_requirements(texts: list[str], stats: dict, sources: list[tuple[dict, bool, str]]
+                               ) -> tuple[dict[str, float], str]:
+    """(COVU3, above) ({"ReqStr" / "ReqInt": the requirement left once Dexterity meets the melee sources'}, how); ({}, "")
+    without the line. `stats`: PoB's Dex, ReqStr, ReqInt; `sources`: ({"Str", "Dex", "Int": requirement}, melee?, what)
+    per gem and item, after PoB's requirement multipliers."""
+    if not any(DEX_SATISFIES_MELEE.match((t or "").strip()) for t in texts):
+        return {}, ""
+    dex = number(stats.get("Dex"))
+    out, parts = {}, []
+    for attr in ("Str", "Int"):
+        pob = number(stats.get(f"Req{attr}"))
+        full = max((number(req.get(attr)) for req, _, _ in sources), default=0.0)
+        if abs(full - pob) > 0.5:
+            parts.append(f"{attr}: the sources read give {full:g}, PoB {pob:g}: PoB's kept")
+            continue
+        kept = max((number(req.get(attr)) for req, melee, _ in sources
+                    if not (melee and dex >= number(req.get(attr)))), default=0.0)
+        if kept < pob:
+            out[f"Req{attr}"] = kept
+            met = [what for req, melee, what in sources if melee and number(req.get(attr)) > kept
+                   and dex >= number(req.get(attr))]
+            parts.append(f"{attr} {pob:g} -> {kept:g} (Dexterity {dex:g} meets {', '.join(met)})")
+    return out, ("Jarngreipr (Way of the Stonefist): " + "; ".join(parts) if parts else
+                 "Jarngreipr (Way of the Stonefist): no melee source's Str / Int need is above the rest, or Dexterity "
+                 "is below it: nothing lowered")
