@@ -6748,6 +6748,17 @@ class Assumptions:
                             or natural_distance(main_types, main.name if main is not None else ""))
             covp2_mods, covp2_notes = models.part_hits_defence_model(texts, covp2_seen, covp2_metres, forbidden)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
+        if any(models.BANNER_RES.match(t.strip()) for t in texts):  # (COVP2: models.BANNER_RES's note)
+            covp2_mods, covp2_notes = models.banner_res_model(texts, any(
+                r.get("name") in conditions_mod.BANNERS and not r.get("disabled") for r in skills), forbidden)
+            hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
+        if any(models.SIGHT_HEAD.match(t.strip()) for t in texts):  # (COVP2: models.SIGHT_LINES' note)
+            hand_notes = hand_notes + models.sacrifice_sight_model(
+                texts, main, main is not None and (main.projectile_attack or bool(
+                    {"Projectile", "CrossbowAmmoSkill"} & set(main_types))), forbidden)
+        if any(models.CIRCULAR_NO_DEX.match(t.strip()) for t in texts):  # (COVP2: models.CIRCULAR_NO_DEX's note)
+            covp2_mods, covp2_notes = models.circular_teachings_model(texts, forbidden)
+            hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.ECHOED_AREA.match(t.strip()) for t in texts):  # (COVP2: models.ECHOED_AREA's note)
             covp2_mods, covp2_notes = models.echoed_area_model(texts, main, forbidden)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes

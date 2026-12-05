@@ -15207,7 +15207,10 @@ class Conditions:
             uses, how = models.glory_uses([name], stats, main, found, texts)
             duration = number((rates.get(where.get(name)) or {}).get("duration")) or BANNER_SECONDS
             stay, stay_how = banner_stay(self.main_types, boss_of, duration)  # (MECHC101: BANNER_METRES' note)
-            shares.append((min(1.0, uses * duration * stay), f"{how}; it stands {duration:.1f} s" + stay_how))
+            linger, linger_how = models.banner_linger(texts)  # (COVP2: models.BANNER_LINGER's note)
+            # (TRAIN 170 merge of MECHC101 x COVP2: the time in the area, then the linger once a banner, LOW; MECH-C to confirm)
+            shares.append((min(1.0, uses * (duration * stay + linger)),
+                           f"{how}; it stands {duration:.1f} s" + stay_how + linger_how))
         up, how = min(shares)
         limit, limit_how = banner_limit(texts)
         if len(banners) > limit:  # (MECHC27, K2-4: PoB's one BannerPlanted box puts every banner's buff on at once)

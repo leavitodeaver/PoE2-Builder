@@ -97,3 +97,36 @@ def test_batch2_ledger_entries():
                  "20% chance to Knock Enemies Back with Hits at Close Range"):
         found = translate(text)
         assert found is not None and found[0].id == "no-effect-covp2-knockback-chance" and found[1] == [], text
+
+
+def test_banner_lines_sight_and_circular_teachings():
+    res = "Banners also grant +25% to all Elemental Resistances affected targets"
+    mods, notes = models.banner_res_model([res], True)
+    assert mods == [models.line("+1% to all Elemental Resistances", 25.0, when=[{"pob": "BannerPlanted"}],
+                                tag=models.BANNER_RES_ENTRY)]
+    assert models.banner_res_model([res], False)[0] == [] and "no Banner skill" in models.banner_res_model([res], False)[1][0]["basis"]
+    assert models.banner_linger(["Banner Buffs linger on you for 2 seconds after you leave the Area"])[0] == 2.0
+    assert models.banner_linger(["10% increased Area of Effect"]) == (0.0, "")
+    from builder.search.models import Skill
+
+    sight = ["Projectiles do one of the following at random:", "Fork an additional time", "Cannot collide with targets"]
+    row = models.sacrifice_sight_model(sight, Skill("Lightning Arrow", attack=True), True)
+    assert "x0.75" in row[0]["value"] and row[0]["entry"] == models.SIGHT_ENTRY
+    assert models.sacrifice_sight_model(["Fork an additional time"], None, True) == []
+    assert models.circular_teachings_model(["Gain no inherent bonus from Dexterity"])[0] == [
+        models.raw_mod("NoDexterityAttributeBonuses", "FLAG", 1, tag=models.CIRCULAR_ENTRY)]
+    for text, entry in ((res, "model-covp2-banner-lines"),
+                        ("Banner Buffs linger on you for 2 seconds after you leave the Area", "model-covp2-banner-lines"),
+                        ("Chain from Terrain an additional time", "model-covp2-sacrifice-of-sight"),
+                        ("Projectiles do one of the following at random:", "model-covp2-sacrifice-of-sight"),
+                        ("Gain no inherent bonus from Dexterity", "model-covp2-circular-teachings")):
+        assert model_entry(text).id == entry, text
+
+
+def test_batch3_records():
+    found = translate("Your Heavy Stun buildup empties 1% faster per 10 Tribute")
+    assert found is not None and found[0].id == "no-effect-covp2-heavy-stun-empties-per-tribute" and found[1] == []
+    assert model_entry("+20% to Maximum Quality").id == "model-read-covp2-breach-ring-max-quality"
+    from builder.search import rares
+
+    assert rares.catalyst_quality({"implicit": "+20% to Maximum Quality"}) == 40

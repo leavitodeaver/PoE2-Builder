@@ -47339,3 +47339,107 @@ def echoed_area_model(texts: Iterable[str], main: "Skill | None", forbidden: set
         "entry": ECHOED_AREA_ENTRY,
         "basis": ("PoB's RepeatAreaOfEffect (the stat's own SkillStatMap form), averaged over the cast's repeats when it "
                   "repeats (Spell Echo, Zarokh's Refrain); chance Echoes not read (an UNDERCOUNT for the area readers)")}]
+
+
+# Banner lines (COVP2; the open passive rows 9.0 + 9.0; PoB's ModCache leaves both as text). Carriers (checked: Stats ids
+# holding "banner", game 26650308, over Mods Stat1-8, PassiveSkills and GrantedEffectStatSets: banner_buff_lingers_for_X_
+# seconds_after_leaving_area on Bannerman (banners9) alone, base_banner_resist_all_elements_%_to_apply on Inspiring
+# Leader (banners10) alone; the text read, so any other carrier counts too).
+# - "Banners also grant +N% to all Elemental Resistances [to] affected targets": the placed banner's buff, so PoB's
+#   "+1% to all Elemental Resistances" x N under its BannerPlanted condition, the same box (and share: Conditions.
+#   _banner_share, MECHC7) as the banner's own buff and War Banner's speed. Aura effect not read (the lower reading, as
+#   War Banner's speed). No banner skill: 0 with a note.
+# - "Banner Buffs linger on you for N seconds after you leave the Area": the tool already keeps you inside the placed
+#   banner's area (a play note, MECHC7), so leaving it is the banner's own end; the buff is taken to linger N s past it
+#   (each placement's buff lasts duration + N s: banner_linger, added in _banner_share). Whether a banner EXPIRING counts
+#   as leaving its area is UNVERIFIED (no game text either way): if it doesn't, the line adds only when you step out
+#   (repositions, not modelled), and the share is the duration alone (the row in the note).
+BANNER_LINGER = re.compile(r"^Banner Buffs linger on you for (\d+(?:\.\d+)?) seconds? after you leave the Area$", re.I)
+BANNER_RES = re.compile(r"^Banners also grant \+?(\d+(?:\.\d+)?)% to all Elemental Resistances(?: to)? affected targets$",
+                        re.I)
+BANNER_RES_ENTRY = "model-covp2-banner-lines"
+
+
+def banner_linger(texts: Iterable[str]) -> tuple[float, str]:
+    """(seconds a placed banner's buff lingers past the banner, how) from BANNER_LINGER (its note)."""
+    seconds = sum(float(m.group(1)) for t in texts if (m := BANNER_LINGER.match(str(t).strip())))
+    if seconds <= 0:
+        return 0.0, ""
+    return seconds, (f"; its buff lingers {seconds:g} s after (Banner Buffs linger: taken to count when the banner ends, "
+                     "UNVERIFIED; without that, the duration alone)")
+
+
+def banner_res_model(texts: Iterable[str], has_banner: bool, forbidden: set | frozenset = frozenset()
+                     ) -> tuple[list[dict], list[dict]]:
+    """(BANNER_RES's note) "+N% to all Elemental Resistances" under PoB's BannerPlanted box."""
+    pct = sum(float(m.group(1)) for t in texts if (m := BANNER_RES.match(str(t).strip())))
+    if pct <= 0 or BANNER_RES_ENTRY in forbidden:
+        return [], []
+    note = {"label": f"Banners also grant +{pct:g}% to all Elemental Resistances*", "entry": BANNER_RES_ENTRY,
+            "confidence": "MEDIUM (the banner share's)",
+            "value": f"+{pct:g}% while a placed banner stands" if has_banner else "0 (no Banner skill)",
+            "basis": ("under PoB's Banner placed box, at the share of the fight a placed banner stands (one box for the "
+                      "banner's own buff); aura effect not read (the lower reading)" if has_banner else
+                      "the build has no Banner skill, so no banner buff to carry it")}
+    if not has_banner:
+        return [], [note]
+    return [line("+1% to all Elemental Resistances", pct, when=[{"pob": "BannerPlanted"}], tag=BANNER_RES_ENTRY)], [note]
+
+
+# Sacrifice of Sight (COVP2; the Abyss Timeless keystone keystone_ulamans_vision, abyss_keystone_5; the open timeless rows
+# 6.0 x4 + 2.25): "Projectiles do one of the following at random: Fork an additional time / Chain an additional time /
+# Chain from Terrain an additional time / Cannot collide with targets" (PoB's ModCache leaves every line as text; poe2db
+# Sacrifice_of_Sight gives the same text and no notes). Against the one boss the tool scores:
+# - Fork / Chain an additional time: no second hit on the boss (KeywordPopups Chain: "Enemies cannot be targeted more
+#   than once in the same Chain"; Fork: the projectile "split[s] into two the first time [it] collide[s]" and the halves
+#   fly on past it); hits on the King's adds aren't scored. 0.
+# - Chain from Terrain an additional time: a projectile that meets terrain before the boss is redirected; the tool
+#   already lands every projectile it counts on the boss, so nothing more. 0.
+# - "Cannot collide with targets": UNVERIFIED whether such a projectile still damages what it passes (Pierce-like) or
+#   nothing (RESEARCH question routed; poe2db and the wiki give no answer, the wiki refused the fetch). The headline
+#   leaves PoB's hits whole (the line moves nothing on that reading); a ROW shows the other reading: each projectile rolls
+#   one of the four at random (taken as even and per projectile: UNVERIFIED), so 1 in 4 deals nothing, x0.75 on the
+#   main skill's projectile hits. Not a flat cut on an unverified claim (CLAUDE.md rule 5): the row says so.
+SIGHT_LINES = re.compile(r"^(Projectiles do one of the following at random:|Fork an additional time|Chain an additional "
+                         r"time|Chain from Terrain an additional time|Cannot collide with targets)$", re.I)
+SIGHT_HEAD = re.compile(r"^Projectiles do one of the following at random:$", re.I)
+SIGHT_ENTRY = "model-covp2-sacrifice-of-sight"
+
+
+def sacrifice_sight_model(texts: Iterable[str], main: "Skill | None", projectile: bool,
+                          forbidden: set | frozenset = frozenset()) -> list[dict]:
+    """(SIGHT_LINES' note) The keystone's note: nothing in the headline, a row for the no-damage reading of "Cannot
+    collide with targets". `projectile`: the main skill fires Projectiles."""
+    if SIGHT_ENTRY in forbidden or not any(SIGHT_HEAD.match(str(t).strip()) for t in texts):
+        return []
+    who = main.name if main is not None else "the main skill"
+    return [{"label": "Sacrifice of Sight (Projectiles: Fork / Chain / Chain from Terrain / Cannot collide)*",
+             "value": "x1.00 headline" + (" (row: x0.75 on its projectile hits)" if projectile else ""),
+             "confidence": "LOW (UNVERIFIED: what a non-colliding projectile does)", "entry": SIGHT_ENTRY,
+             "basis": ("on the one boss, an extra Fork or Chain gives no second hit (a Chain can't target an enemy twice: "
+                       "KeywordPopups Chain) and Chain from Terrain adds nothing to projectiles already counted on the "
+                       "boss; " + (f"{who} fires Projectiles: if 'Cannot collide with targets' projectiles deal no damage "
+                                   "(UNVERIFIED; each projectile taken to roll one of the four, evenly), 1 in 4 misses, "
+                                   "x0.75 on its projectile hits (the row); if they pass through dealing damage, nothing "
+                                   "changes (the headline, PoB's)" if projectile else
+                                   f"{who} fires no Projectiles: nothing"))}]
+
+
+# Circular Teachings (COVP2; the Kalguuran Timeless keystone kalguur_keystone_2, LegionPassives.lua 8401; the open
+# timeless row 2.25): "Gain no inherent bonus from Dexterity". COV51's ledger entry gives PoB's own flag for the plural
+# wording (NoDexterityAttributeBonuses, ModParser 2535; CalcPerform 510-514 then adds no Accuracy from Dexterity) but
+# the search's passive corrections never reach a legion keystone (items-cov51.yaml's note). The model reads the line
+# from the build's lines (the conquered node's text, as TRIBUTE_FORMS read the other Timeless lines) and sets the flag.
+CIRCULAR_NO_DEX = re.compile(r"^Gain no inherent bonus from Dexterity$", re.I)
+CIRCULAR_ENTRY = "model-covp2-circular-teachings"
+
+
+def circular_teachings_model(texts: Iterable[str], forbidden: set | frozenset = frozenset()
+                             ) -> tuple[list[dict], list[dict]]:
+    """(CIRCULAR_NO_DEX's note) PoB's NoDexterityAttributeBonuses flag when the build holds the line."""
+    if CIRCULAR_ENTRY in forbidden or not any(CIRCULAR_NO_DEX.match(str(t).strip()) for t in texts):
+        return [], []
+    return [raw_mod("NoDexterityAttributeBonuses", "FLAG", 1, tag=CIRCULAR_ENTRY)], [{
+        "label": "Circular Teachings: no inherent bonus from Dexterity*", "value": "Dexterity's Accuracy off",
+        "confidence": "HIGH", "entry": CIRCULAR_ENTRY,
+        "basis": "PoB's own flag for the plural wording (ModParser 2535 / CalcPerform 510-514); PoB parses this wording to nothing"}]

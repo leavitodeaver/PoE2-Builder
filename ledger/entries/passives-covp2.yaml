@@ -111,3 +111,84 @@
     counted (the base push distance UNVERIFIED, R42-26).
   sources: ["builder/search/models.py (knockback_note)", "builder/search/bosses.py (the placed-effects knockback GAP)"]
   status: proposed
+
+- id: model-covp2-banner-lines
+  title: 'Banner lines: "Banners also grant +N% to all Elemental Resistances [to] affected targets" (Inspiring Leader, models.banner_res_model) and "Banner Buffs linger on you for N seconds after you leave the Area" (Bannerman, models.banner_linger in Conditions._banner_share)'
+  kind: pob_gap
+  model: banner
+  match: '^(Banners also grant \+?\d+(?:\.\d+)?% to all Elemental Resistances(?: to)? affected targets|Banner Buffs linger on you for \d+(?:\.\d+)? seconds? after you leave the Area)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache leaves both as text. The resistance goes to PoB as "+1% to all Elemental Resistances" x N under its
+    BannerPlanted box, the same box (and share: Conditions._banner_share, MECHC7) as the banner's own buff; aura effect
+    not read (lower). No Banner skill: 0 with a note. The linger adds N s to each placement's buff in the banner share
+    (the player is kept inside the area, so leaving it is the banner's end): whether a banner EXPIRING counts as leaving
+    the area is UNVERIFIED (said in the share's text). Carriers (checked: Stats ids holding "banner", game 26650308, over
+    Mods Stat1-8, PassiveSkills and GrantedEffectStatSets: banners9 Bannerman, banners10 Inspiring Leader only).
+  sources: ["builder/search/models.py (BANNER_LINGER, BANNER_RES, banner_linger, banner_res_model)", "builder/search/conditions.py (_banner_share)"]
+  status: proposed
+
+- id: model-covp2-sacrifice-of-sight
+  title: 'Sacrifice of Sight (Abyss Timeless keystone): "Projectiles do one of the following at random: Fork / Chain / Chain from Terrain an additional time / Cannot collide with targets" (models.sacrifice_sight_model, COVP2: a note with a row)'
+  kind: pob_gap
+  model: sacrifice_sight
+  match: '^(Projectiles do one of the following at random:|Fork an additional time|Chain an additional time|Chain from Terrain an additional time|Cannot collide with targets)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache leaves every line as text. On the one scored boss an extra Fork or Chain gives no second hit
+    (KeywordPopups Chain: "Enemies cannot be targeted more than once in the same Chain"; Fork splits on the first
+    collision and the halves fly past) and Chain from Terrain adds nothing to projectiles already counted on the boss.
+    "Cannot collide with targets": UNVERIFIED whether such a projectile damages what it passes (poe2db's page has the
+    text, no notes; the wiki refused the fetch; RESEARCH question routed). The headline keeps PoB's hits (no change); the
+    note's ROW gives the no-damage reading: 1 in 4 projectiles (each rolling one of four, evenly: UNVERIFIED) deals
+    nothing, x0.75 on the main skill's projectile hits. If research settles the no-damage reading, the row becomes the
+    headline (a MORE -25% on projectile hits). Fork / Chain also matter against adds, which the score leaves out.
+  sources: ["builder/search/models.py (SIGHT_LINES, sacrifice_sight_model)", "https://poe2db.tw/us/Sacrifice_of_Sight"]
+  status: proposed
+
+- id: model-covp2-circular-teachings
+  title: 'Circular Teachings, "Gain no inherent bonus from Dexterity" on the conquered node (models.circular_teachings_model: PoB''s NoDexterityAttributeBonuses)'
+  kind: pob_gap
+  model: circular_teachings
+  match: '^Gain no inherent bonus from Dexterity$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    COV51's entry (items-cov51-circular-teachings-no-dex-bonus) names PoB's flag but notes the passive corrections never
+    reach a legion keystone. The model reads the line from the build's lines and sets the flag (ModParser 2535's plural
+    form; CalcPerform 510-514 then drops Dexterity's Accuracy). Imported builds only (the search proposes no Timeless
+    jewels).
+  sources: ["builder/search/models.py (CIRCULAR_NO_DEX, circular_teachings_model)", "ledger/entries/items-cov51.yaml"]
+  status: proposed
+
+- id: no-effect-covp2-heavy-stun-empties-per-tribute
+  title: '"Your Heavy Stun buildup empties N% faster per M Tribute" (Dreadful Fortitude, Abyss Timeless)'
+  kind: pob_gap
+  match: '^Your Heavy Stun buildup empties \d+(?:\.\d+)?% faster per \d+ Tribute$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache 9967 leaves it as text. The per-Tribute form of "Your Heavy Stun buildup empties N% faster", which
+    passives-no-effect-stun-on-you records as no effect. The tool's only readings of the boss Heavy Stunning you are
+    MECH-C's (recovery.py MECHC30): a parry's stun (the bar empties between parries 5 s apart at the base rate) and a
+    channel (the bar never decays while channelling); its note says decay modifiers change nothing there (checked:
+    HEAVY_DECAY_DELAY / HEAVY_DECAY_PER_SECOND have no reader, `grep -rn` over builder). GAP (MECH-C's): stuns from the
+    boss's ordinary hits between your actions aren't modelled; if they were, this line would slow the bar's fill.
+  sources: ["builder/search/recovery.py (MECHC30's note)", "ledger/entries/passives-batch2.yaml (passives-no-effect-stun-on-you)"]
+  status: proposed
+
+- id: model-read-covp2-breach-ring-max-quality
+  title: 'A Breach Ring''s "+N% to Maximum Quality" implicit, read by rares.catalyst_quality (SEARCHC3): the catalyst quality the search gives the ring'
+  kind: pob_gap
+  model: catalyst_quality
+  match: '^\+\d+% to Maximum Quality$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    PoB's ModCache leaves the line as text (it is a crafting limit, not a stat). The search's catalyst trial
+    (gear.Gear.catalyst_trial, on by default since SEARCHC7) reads it through rares.catalyst_quality: 20 + N (Breach Ring
+    40, Refined Breach Ring 45) of catalyst quality on the ring, which PoB then applies (getCatalystScalar). A link only.
+  sources: ["builder/search/rares.py (MAXIMUM_QUALITY, catalyst_quality)", "builder/search/gear.py (catalyst_trial)"]
+  status: proposed
