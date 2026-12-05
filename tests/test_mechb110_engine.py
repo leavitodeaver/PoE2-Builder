@@ -46,7 +46,7 @@ def test_the_clerics_quality_immunity_is_read_and_lowers_the_warriors_deaths(eng
     assert max(models.number(x.get(models.CLERIC_IMMUNE_STAT)) for x in level) == pytest.approx(3000)
     rows = search.assumptions.minion_rows(found)
     out = assumptions.minion_boss_kill_rates(build, found, rows, None)
-    warrior = next(k for k in out if k[0] == "Skeletal Warrior")
+    warrior = next(k for k in out if k[0].startswith("Skeletal Warrior"))  # (PoB: "Skeletal Warrior Minion")
     rate, how, at = out[warrior]
     if at.get(models.MINION_NO_IMMUNE, 0) > 0:
         assert rate < at[models.MINION_NO_IMMUNE] and "Skeletal Clerics" in how
