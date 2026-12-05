@@ -42,3 +42,24 @@
   sources: ["scratch/manager/research/tornado-slow-snipe-slowdown-r92.md",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (SnipePlayer)"]
   status: proposed
+
+- id: model-mechd18-bitter-dead-rune-slow
+  title: Bitter Dead's rune Slows the boss 20% (a Unique 10%) for its share of the fight, from its casts and Corpses
+  kind: model
+  model: skill_models
+  stats: ["bitter_dead_action_speed_+%_final_for_rune"]
+  skill: [Bitter Dead]
+  confidence: MEDIUM-LOW
+  notes: "models.bitter_rune_slow_mods via Assumptions.bitter_rune_slow (wanted(), beside navira_calming): an enemy
+    ActionSpeed INC of -20 x the rune's share of the fight, which the bridge's installBossSlow multiplies with the other
+    Slows and the boss's potency (Unique 50% less), and which switches on PoB's Slowed condition. The buff bitter_rune
+    ('Slow Aura', '[Slow|Slowed].', a debuff; stats action_speed_+%_final_from_bitter_rune, base_cold_damage_taken_per_minute;
+    RESEARCH91's export scratch/research91/gf2 BuffDefinitions 3155). Share: min(1, runes a second x 10 s), runes a second
+    = min(casts x Corpses a cast, its share of corpse_supply over the build's corpse skills) (the play: recast as a rune
+    runs out; the boss in the rune its core made, LOW). No Corpse or no cast: 0, said. Carriers (checked: Stats id over
+    GrantedEffectStatSets / PerLevel, Mods, PassiveSkills, game 26650308: BitterDeadRuneAuraPlayer only; PoB maps it
+    nowhere). Moves the boss's hits (defence) and 'against Slowed Enemies' lines (poison41); Duration modifiers on the
+    rune not applied (the lower reading)."
+  sources: ["builder/search/models.py bitter_rune_slow_mods", "scratch/research91/gf2/tables/BuffDefinitions.json bitter_rune",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua BitterDeadPlayer statSets[4]", "engine/bridge.lua installBossSlow"]
+  status: proposed

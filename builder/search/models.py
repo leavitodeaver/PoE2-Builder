@@ -23308,6 +23308,58 @@ def tornado_slow_mods(main: str | None, value: float, side: bool = False) -> tup
     return [], []
 
 
+# Bitter Dead's rune Slows the boss (MECHD18). BitterDeadRuneAuraPlayer (the 'Rune' stat set: 10 s, 1.5 m, Cold damage
+# over time) carries bitter_dead_action_speed_+%_final_for_rune -20, which feeds the buff bitter_rune ("Slow Aura",
+# description "[Slow|Slowed].", a debuff: BuffCategory 2) whose stats are action_speed_+%_final_from_bitter_rune and
+# base_cold_damage_taken_per_minute (RESEARCH91's read-only export of the live game's BuffDefinitions, scratch/research91/
+# gf2; the stat set's own .csd has no text for it): enemies standing in a rune act 20% slower (a Slow: 50% less on a
+# Unique, applied by the bridge's installBossSlow from the boss's own SlowEffectOnSelf). PoB maps the stat nowhere
+# (checked: grep outside Data/Skills), so before this the boss was never slowed by it. Carriers (checked: Stats id over
+# GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: BitterDeadRuneAuraPlayer only).
+# How often the rune is up (no flat rate): each Corpse a cast transforms makes a core that seeks an enemy and explodes
+# into a rune at the end of its 5 s; a rune lasts 10 s (BitterDeadRuneAuraPlayer base_skill_effect_duration 10000;
+# Duration modifiers not applied: the lower reading). Runes a second r = min(the skill's uses a second x the corpses
+# it transforms a use, its share of the corpses the fight has (corpse_supply over the build's corpse skills, as Feast of
+# Flesh's)); the rune's share of the fight u = min(1, r x 10 s) (the play: recast as a rune runs out, MEDIUM-LOW; the
+# boss taken to stand in the rune its core made, LOW: the cores seek enemies). Entered as an enemy ActionSpeed INC of
+# -20 x u (the bridge multiplies it with the other Slows and the Unique's potency: the fight's average speed). It moves
+# the boss's hits (survival, 'when Hit' sources) and switches on PoB's Slowed condition for 'against Slowed Enemies'
+# lines (poison41's Poison duration) whenever u > 0 (PoB's condition is on or off: an OVERCOUNT of those lines while
+# u < 1, said in the note).
+BITTER_DEAD = "Bitter Dead"
+BITTER_RUNE_STAT = "bitter_dead_action_speed_+%_final_for_rune"
+BITTER_CORPSES_STAT = "volatile_dead_base_number_of_corpses_to_consume"
+BITTER_RUNE_SECONDS = 10.0  # BitterDeadRuneAuraPlayer base_skill_effect_duration 10000
+BITTER_RUNE_ENTRY = "model-mechd18-bitter-dead-rune-slow"
+
+
+def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,
+                          corpse_note: str = "") -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Bitter Dead's rune Slow on the boss at its share of the fight (the note above). `value`: the
+    stat (-20); `per_use`: Corpses a cast transforms; `uses`: casts a second; `corpses`: Corpses a second the fight
+    has; `users`: the build's corpse skills sharing them."""
+    if value >= 0:
+        return [], []
+    share = corpses / max(users, 1)
+    runes = min(uses * max(per_use, 1.0), share)
+    up = min(1.0, runes * BITTER_RUNE_SECONDS)
+    label = "Bitter Dead's rune Slows the boss*"
+    basis = (f"Bitter Dead's runes Slow enemies in them {-value:g}% ({BITTER_RUNE_SECONDS:g} s each, one per Corpse "
+             f"transformed): {uses:.3f} casts a second ({uses_how}) x up to {per_use:g} Corpses, its share of "
+             f"{corpses:.3f} Corpses a second over {max(users, 1)} corpse skill(s){' (' + corpse_note + ')' if corpse_note else ''}"
+             f" = {runes:.3f} runes a second: up {up:.0%} of the fight (recast as one runs out; the boss in it, LOW)")
+    if up <= 0:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM-LOW", "entry": BITTER_RUNE_ENTRY,
+                     "basis": basis + ": no Corpse or no cast, no rune", "play": ""}]
+    return [raw_mod("ActionSpeed", "INC", value * up, tag="BitterRune", enemy=True)], [{
+        "label": label, "value": f"{value * up:+.1f}% action speed", "confidence": "MEDIUM-LOW",
+        "entry": BITTER_RUNE_ENTRY,
+        "basis": basis + ("; before the Unique boss's 50% less Slow. It slows the boss's hits; PoB then counts the boss "
+                          "as Slowed for 'against Slowed Enemies' lines" + (" all fight (an overcount of those while the "
+                                                                            "rune is down)" if up < 1 else "")),
+        "play": "Recast Bitter Dead on Corpses near the boss as its rune runs out (10 s): the rune Slows the boss."}]
+
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 

@@ -22,3 +22,22 @@ def test_mechd18_ledger_marks_its_stats():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, models.TORNADO_SLOW_STAT, "Tornado") == ("model", models.TORNADO_SLOW_ENTRY)
     assert coverage.stat_covered(covered, "skill_moving_start_slowdown", "Snipe")[0] is not None
+
+
+def test_bitter_dead_rune_slows_the_boss_at_its_corpse_limited_share():
+    # 0.05 casts/s x 3 corpses = 0.15 runes/s, but only 0.04 corpses/s each of 2 skills: 0.02 runes/s -> 20% up
+    mods, notes = models.bitter_rune_slow_mods(-20, 3, 0.05, "x", 0.04, 2)
+    assert mods == [models.raw_mod("ActionSpeed", "INC", -4.0, tag="BitterRune", enemy=True)]
+    assert notes[0]["entry"] == models.BITTER_RUNE_ENTRY and "overcount" in notes[0]["basis"]
+    full = models.bitter_rune_slow_mods(-20, 3, 0.5, "x", 5.0, 1)[0]
+    assert full[0]["value"] == -20  # one rune every 10 s or more: up all fight
+
+
+def test_bitter_dead_without_corpses_is_a_said_zero():
+    mods, notes = models.bitter_rune_slow_mods(-20, 3, 0.5, "x", 0.0, 1)
+    assert mods == [] and notes[0]["value"] == "0"
+
+
+def test_bitter_dead_rune_stat_is_marked():
+    assert coverage.stat_covered(coverage.stat_entries(), models.BITTER_RUNE_STAT, models.BITTER_DEAD) == (
+        "model", models.BITTER_RUNE_ENTRY)

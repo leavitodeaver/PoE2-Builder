@@ -11816,6 +11816,8 @@ class Assumptions:
         self.mechd_extra_income(main)  # (MECHD17: build.extra_income's Mana Drain / Feast of Flesh, read by life_mana_income)
         calm_mods, calm_notes = self.navira_calming()  # (MECHD17: Navira's Calming at its Commands' uptime)
         mods, notes = mods + calm_mods, notes + calm_notes
+        bitter_mods, bitter_notes = self.bitter_rune_slow(main)  # (MECHD18: Bitter Dead's rune Slow on the boss)
+        mods, notes = mods + bitter_mods, notes + bitter_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         if self.full_guard_mods and any(m.get("tag") == "JadeHeritage" for m in mods):
@@ -14861,6 +14863,27 @@ class Assumptions:
             return [], []
         return models.navira_calming_mods(number((navira.get("levelStats") or {}).get(models.NAVIRA_CALMING_STAT)),
                                           getattr(build, models.ITEM_PRESSES, None) or {})
+
+    def bitter_rune_slow(self, main: str | None) -> tuple[list[dict], list[dict]]:
+        """(MECHD18; models.bitter_rune_slow_mods) Bitter Dead's rune Slow from its casts and its share of the fight's
+        Corpses (corpse_supply over the build's corpse skills, as Feast of Flesh's in mechd_extra_income)."""
+        from builder.search import bosses as bosses_mod
+
+        build = self.build
+        bitter = next((s for s in build.call("activeSkills", levelStats=[models.BITTER_DEAD])["skills"]
+                       if s.get("name") == models.BITTER_DEAD and not s.get("disabled")), None)
+        if bitter is None:
+            return [], []
+        own = bitter.get("levelStats") or {}
+        boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses_mod.DEFAULT
+        kill = bosses_mod.kill_stats(boss)
+        names = {s.get("name") for s in build.call("activeSkills")["skills"] if not s.get("disabled")} - {None}
+        users = sum(1 for n in names if set(models.CORPSE_TYPES) & set(skill_types_of(build.ctx, n)))
+        return models.bitter_rune_slow_mods(number(own.get(models.BITTER_RUNE_STAT)),
+                                            number(own.get(models.BITTER_CORPSES_STAT)),
+                                            *self.side_uses(models.BITTER_DEAD, bitter.get("group"), main),
+                                            models.corpse_supply(names, kill), max(users, 1),
+                                            models.add_corpses_note(kill))
 
     def mechd_extra_income(self, main: str | None) -> list[dict]:
         """(MECHD17) build.extra_income (recovery.extra_income, MECHC94) with MECH-D's sources: Mana Drain's Mana Leech
