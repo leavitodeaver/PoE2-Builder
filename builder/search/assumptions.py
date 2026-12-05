@@ -552,6 +552,9 @@ def duplicate_pickups(texts: list[str]) -> float:
 # Runic Reprieve (ActiveSkills runic_reprieve; RunicReprievePlayer channel_start_duration_as_%_of_cast_time 200, as
 # models.CHANNEL_WINDUP) for "your Runic Ward has been damaged Recently" (Assumptions.ward_damaged_share; MECHC15)
 RUNIC_REPRIEVE, CHANNEL_START_REPRIEVE = "Runic Reprieve", 2.0
+# (MECHC95: Assumptions.ward_damaged_share) the share of a Blocked Hit's damage you (and your Runic Ward) take while
+# channelling it; its level 20 value where the bridge gives none (PoB other.lua RunicReprievePlayer)
+REPRIEVE_TAKEN_STAT, REPRIEVE_TAKEN_DEFAULT = "rune_ward_block_%_damage_taken", 21.0
 ROUGHLY_RECENTLY = 4.0  # "Recently": the last 4 seconds (KeywordPopups Recently)
 
 
@@ -18767,6 +18770,16 @@ class Assumptions:
         every = objective.benefit_every(hit)
         taken, landed, _ = objective.boss_taken(hit, every)
         per_hit = sum(taken.values()) / landed if landed > 0 else 0.0
+        # (MECHC95; the coverage audit's open gem-stat row 12.0) rune_ward_block_%_damage_taken (25 at level 1, 21 at 20,
+        # -0.1 a quality point): runic_reprieve.csd "You take {0}% of damage from Blocked Hits", and that damage is what
+        # Runic Ward loses (non_ward_damage_taken_from_blocked_hits_is_taken_to_ward_as_well): a blocked hit takes that
+        # share of the hit's damage, not the whole of it (an UNDERCOUNT of the channels Ward regeneration pays before)
+        reprieve_level = reprieve.get("levelStats") or next(
+            (sk.get("levelStats") or {} for sk in self.build.call("activeSkills", levelStats=[RUNIC_REPRIEVE])["skills"]
+             if sk.get("name") == RUNIC_REPRIEVE and not sk.get("disabled")), {})
+        blocked_taken = (number(reprieve_level[REPRIEVE_TAKEN_STAT]) if REPRIEVE_TAKEN_STAT in reprieve_level
+                         else REPRIEVE_TAKEN_DEFAULT)
+        per_hit *= min(max(blocked_taken, 0.0), 100.0) / 100
         uses = 1.0 / every if every > 0 else 0.0
         regen = number(hit.get("WardRegenRecovery"))
         paid = min(uses, regen / per_hit) if per_hit > 0 else uses
@@ -18776,7 +18789,8 @@ class Assumptions:
         windup = number(reprieve.get("castTime")) * CHANNEL_START_REPRIEVE
         self.build.reprieve_paid = (paid, windup)  # (MECHC35: models() takes the channels' time and Heavy Stuns off)
         return share, (f"Runic Reprieve channelled into {paid:.2f} of the boss's {uses:.2f} damaging uses a second, as "
-                       f"Runic Ward regeneration {regen:,.0f}/s pays for {per_hit:,.0f} Ward a blocked hit (PoB's "
+                       f"Runic Ward regeneration {regen:,.0f}/s pays for {per_hit:,.0f} Ward a blocked hit ({blocked_taken:g}% "
+                       "of the hit, its 'You take N% of damage from Blocked Hits'; PoB's "
                        "WardRegenRecovery; other Ward sources and Ward-cost skills' spending not counted here; the "
                        "20% of maximum Ward Reprieve needs to start not checked), within 4 s of one "
                        f"{share:.0%} of the fight (Poisson, LOW). Each channel's {windup:.2f} s wind-up "

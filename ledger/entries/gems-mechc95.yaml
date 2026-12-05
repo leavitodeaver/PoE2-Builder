@@ -82,3 +82,21 @@
     the kills unread: 0). PoB maps the stat nowhere for this skill. poe2db not checked.
   sources: ["builder/search/conditions.py (RAVEN_EXTRA_STAT, KILL_LINE, _charge_rate_uncapped, Conditions.evidence)"]
   status: proposed
+
+- id: model-mechc95-reprieve-blocked-taken
+  title: "Runic Reprieve: you take N% of damage from Blocked Hits, which is what Runic Ward loses (Assumptions.ward_damaged_share)"
+  kind: model
+  model: recovery
+  stats: ["rune_ward_block_%_damage_taken"]
+  skill: [Runic Reprieve]
+  confidence: MEDIUM
+  notes: >-
+    Assumptions.ward_damaged_share (MECHC15's play: Reprieve channelled into the boss's hits as far as Ward
+    regeneration pays, for "Runic Ward has been damaged Recently" lines) now charges each blocked hit only its
+    rune_ward_block_%_damage_taken share (runic_reprieve.csd: "You take {0}% of damage from Blocked Hits"; 25% at level
+    1, 21% at 20; the skill's levelStats), so more channels are paid (an UNDERCOUNT of the share before). Not read: the
+    lower Life loss while channelling (Reprieve is played here only for the Ward line, its time cost counted). PoB maps
+    the stat nowhere. poe2db not checked.
+  sources: ["builder/search/assumptions.py (REPRIEVE_TAKEN_STAT, ward_damaged_share)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/runic_reprieve.csd"]
+  status: proposed

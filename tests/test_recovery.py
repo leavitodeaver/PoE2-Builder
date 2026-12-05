@@ -467,12 +467,13 @@ def test_ward_damaged_recently_share_needs_runic_reprieve_and_ward_to_pay():
     hook.build = Stand(5.0)
     none, how = hook.ward_damaged_share([{"name": "Spark"}])
     assert none == 0.0 and "no Runic Reprieve" in how
-    skills = [{"name": RUNIC_REPRIEVE, "castTime": 0.5}]
+    # (MECHC95) a Blocked Hit costs Ward only its rune_ward_block_%_damage_taken share of the hit
+    skills = [{"name": RUNIC_REPRIEVE, "castTime": 0.5, "levelStats": {"rune_ward_block_%_damage_taken": 21}}]
     low, how = hook.ward_damaged_share(skills)
     stats = hook.build.call("stats")
     every = objective.benefit_every(stats)
     taken, landed, _ = objective.boss_taken(stats, every)
-    per_hit = sum(taken.values()) / landed
+    per_hit = sum(taken.values()) / landed * 0.21
     paid = min(1 / every, 5.0 / per_hit)
     assert low == pytest.approx(1 - math.exp(-4 * paid)) and 0 < low < 1
     hook.build = Stand(1e6)
