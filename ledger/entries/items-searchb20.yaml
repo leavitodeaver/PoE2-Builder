@@ -89,3 +89,58 @@
     GAPS for the search lanes, named in SEARCHB20's report.
   sources: ["data/game-26650308/tables SoulCores rows 176 / 242, SoulCoreStats", "scratch/manager/research/patchnotes (0.5.4, 0.5.4b)"]
   status: proposed
+
+- id: model-searchb20-banner-life-regen
+  title: 'Emergent Protection (gloves), "Banners also grant N% of Life Regenerated per second to affected targets" under PoB''s Banner placed box (models.banner_regen_mods)'
+  kind: pob_gap
+  model: banner_regen_mods
+  match: '^Banners also grant (\(\d+-\d+\)|\d+(?:\.\d+)?)% of Life Regenerated per second to affected targets$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB ignores the line (0 before). With a Banner skill in the build (conditions.BANNERS), "Regenerate N% of maximum
+    Life per second" under PoB's BannerPlanted condition, whose box Conditions sets at the share of the fight a placed
+    banner stands (its Glory; MECHC55's one reader, as War Banner's Attack Speed). No Banner: 0, said. Aura effect not
+    read (lower). Recovery only. Carrier: SoulCoreStats row 365 alone, stat
+    base_banner_life_regeneration_rate_per_minute_%_to_apply 120 (checked: every Stats id holding banner with regen /
+    life, and every extracted table's stat columns, game 26650308).
+  sources: ["builder/search/models.py (BANNER_REGEN, banner_regen_mods)", "data/game-26650308/tables SoulCoreStats row 365"]
+  test_in_game: "Stand in a placed banner and compare Life regeneration on the character sheet with and without the rune."
+  status: proposed
+
+- id: no-effect-searchb20-crit-enemy-life-regen
+  title: 'Carved Tenacity (gloves), "Enemies you Critically Hit get N% reduced Life Regeneration Rate for N seconds": no boss preset regenerates Life'
+  kind: pob_gap
+  match: '^Enemies you Critically Hit get (\(\d+-\d+\)|\d+(?:\.\d+)?)% reduced Life Regeneration Rate for (\d+(?:\.\d+)?) seconds$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Its only effect is on the hit enemy's Life regeneration, and no boss preset regenerates Life (checked: RESEARCH39,
+    boss-es-recharge-and-double-damage-dot-r39.md: all 53 boss MonsterVarieties rows' Mods / Mods2 / Special_Mods and
+    every stat set of their skills, for regenerat / heal / recover: none; bosses.py models no boss regeneration). So it
+    moves no number against the presets. A map boss with a "regenerates Life" map mod (e.g. MonsterLifeRegeneration
+    RatePercentage1, of the Hydra, boss weight 0 per the research INDEX row) is not a preset. Carrier: SoulCoreStats row
+    380 alone, stat critical_hits_apply_life_regeneration_rate_+%_for_4_seconds (checked: every Stats id holding life
+    regeneration with enemies / apply, every extracted table's stat columns, game 26650308). Recheck if a preset gains
+    Life regeneration.
+  sources: ["scratch/manager/research/boss-es-recharge-and-double-damage-dot-r39.md", "data/game-26650308/tables SoulCoreStats row 380"]
+  status: proposed
+
+- id: model-searchb20-heart-ward-regen
+  title: 'Warding Rune of Heart (Bonded), "N% more Runic Ward Regeneration rate per M% of maximum Runic Ward lost from Hits Recently, up to K% more" from Runic Reprieve''s blocked hits (models.heart_ward_regen_mods)'
+  kind: pob_gap
+  model: heart_ward_regen_mods
+  match: '^(\d+(?:\.\d+)?)% more Runic Ward Regeneration rate per (\d+(?:\.\d+)?)% of maximum Runic Ward lost from Hits Recently, up to (\d+(?:\.\d+)?)% more$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB ignores the line (0 before). Ward is lost to Hits only when it absorbs otherwise-fatal damage (KeywordPopups
+    Ward; not modelled) and while Runic Reprieve is channelled into the boss's hits (Assumptions.ward_damaged_share,
+    MECHC15: its paid channels a second). Lost in 4 s = paid x the Ward a blocked hit takes (objective.boss_taken) x 4,
+    as a share of maximum Runic Ward -> N% more per M%, capped at K% (WardRegen MORE), read a round behind. No Reprieve: 0,
+    said. Carrier: SoulCoreStats row 399 (Bonded) alone (checked: every Stats id holding ward_regeneration with lost,
+    every extracted table's stat columns, game 26650308).
+  sources: ["builder/search/models.py (HEART_WARD_REGEN, heart_ward_regen_mods)", "builder/search/assumptions.py (ward_damaged_share)",
+            "data/game-26650308/tables SoulCoreStats row 399"]
+  test_in_game: "Channel Runic Reprieve into hits and compare Runic Ward regeneration with and without the Bonded line."
+  status: proposed

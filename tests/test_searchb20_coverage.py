@@ -74,3 +74,31 @@ def test_crafting_runes_close_as_no_effect():
     for line in ("Can have 1 additional Crafted Modifier", "Upgrades a socketed Rune"):
         entry, out = translate(line)
         assert entry.id == "no-effect-searchb20-crafting-runes" and out == [], line
+
+
+def test_banner_regen_counts_under_banner_placed_only_with_a_banner():
+    line = "Banners also grant 2% of Life Regenerated per second to affected targets"
+    mods, notes = models.banner_regen_mods([line], ["War Banner"])
+    assert mods[0]["line"] == "Regenerate 1% of maximum Life per second" and mods[0]["scale"] == 2
+    assert mods[0]["when"] == [{"pob": "BannerPlanted"}]
+    none_mods, none_notes = models.banner_regen_mods([line], [])
+    assert none_mods == [] and "places no Banner" in none_notes[0]["basis"]
+    assert model_entry(line).id == "model-searchb20-banner-life-regen"
+
+
+def test_crit_enemy_regen_is_no_effect_against_the_presets():
+    entry, out = translate("Enemies you Critically Hit get 100% reduced Life Regeneration Rate for 4 seconds")
+    assert entry.id == "no-effect-searchb20-crit-enemy-life-regen" and out == []
+
+
+def test_heart_ward_regen_from_reprieve_blocked_hits():
+    """models.heart_ward_regen_mods: 0.25 channels/s x 200 Ward x 4 s = 200 of 1,000 (20%) -> 1% per 2%: 10% more;
+    capped at 100%; no Reprieve: 0."""
+    line = "1% more Runic Ward Regeneration rate per 2% of maximum Runic Ward lost from Hits Recently, up to 100% more"
+    mods, _ = models.heart_ward_regen_mods([line], 0.25, 200.0, 1000.0)
+    assert mods[0]["name"] == "WardRegen" and mods[0]["type"] == "MORE" and mods[0]["value"] == pytest.approx(10.0)
+    capped, _ = models.heart_ward_regen_mods([line], 10.0, 1000.0, 1000.0)
+    assert capped[0]["value"] == pytest.approx(50.0)  # (all of the pool lost: 100% / 2 = 50%, under the 100% cap)
+    none, notes = models.heart_ward_regen_mods([line], 0.0, 200.0, 1000.0)
+    assert none == [] and "no Runic Reprieve" in notes[0]["basis"]
+    assert model_entry(line).id == "model-searchb20-heart-ward-regen"

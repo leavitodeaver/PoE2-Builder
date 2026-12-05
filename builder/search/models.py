@@ -51971,3 +51971,74 @@ def projectile_taken_mods(texts: list[str], stats: dict) -> tuple[list[dict], li
                       f"{word} Damage taken from every hit. Rows: no Projectile hits 0; all Projectile {abs(pct):g}%"),
             "play": ""}
     return ([raw_mod("DamageTaken", "INC", value, tag="ProjectileTaken")] if value else []), [note]
+
+
+# (SEARCHB20, coverage) Emergent Protection (glove rune): "Banners also grant N% of Life Regenerated per second to affected
+# targets" (base_banner_life_regeneration_rate_per_minute_%_to_apply 120 = 2% a second; SoulCoreStats row 365 the only
+# carrier: checked every Stats id holding banner with regen / life, and every extracted table's stat columns, game
+# 26650308). PoB ignores it (0 before). The build's own placed Banner's aura grants it to you while you stand in it: PoB's
+# BannerPlanted box (Conditions' bannerPlanted: the share a placed banner stands, from its Glory) gates "Regenerate N% of
+# maximum Life per second", as War Banner's Attack Speed (MECHC55's one reader). No Banner skill: nothing (said). Aura
+# effect on it not read (the lower reading). Recovery only: moves no DPS.
+BANNER_REGEN = re.compile(r"^Banners also grant (\(\d+-\d+\)|\d+(?:\.\d+)?)% of Life Regenerated per second to affected targets$",
+                          re.I)
+BANNER_REGEN_ENTRY = "model-searchb20-banner-life-regen"
+
+
+def banner_regen_mods(texts: list[str], banners: list[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Emergent Protection's Banner Life regeneration (see above); `banners`: the build's enabled
+    Banner skills."""
+    pct = sum(_upper_roll(m.group(1)) for t in texts if (m := BANNER_REGEN.match(str(t).strip())))
+    if pct <= 0:
+        return [], []
+    label = f"Banners grant {pct:g}% of Life Regenerated per second"
+    if not banners:
+        return [], [{"label": label, "value": "0", "confidence": "HIGH", "entry": BANNER_REGEN_ENTRY,
+                     "basis": "the build places no Banner (War / Defiance / Dread Banner), so nothing grants it", "play": ""}]
+    return [line("Regenerate 1% of maximum Life per second", pct, when=[{"pob": "BannerPlanted"}])], [{
+        "label": label, "value": f"+{pct:g}% of maximum Life a second while a placed banner stands", "confidence": "MEDIUM",
+        "entry": BANNER_REGEN_ENTRY,
+        "basis": (f"PoB ignores the line (0 before). {', '.join(banners)}: counted under PoB's Banner placed box, at the "
+                  f"share of the fight a placed banner stands (its Glory; the same share as the banner's own buff); aura "
+                  f"effect not read on it"),
+        "play": f"Fight inside your placed banner for +{pct:g}% Life regeneration a second"}]
+
+
+# (SEARCHB20, coverage) Warding Rune of Heart's Bonded line (body armour): "N% more Runic Ward Regeneration rate per M% of
+# maximum Runic Ward lost from Hits Recently, up to K% more" (ward_regeneration_rate_+1%_final_per_x%_ward_lost_from_hits_
+# up_to_100%, SoulCoreStats row 399 alone: checked every Stats id holding ward_regeneration with lost, every extracted
+# table's stat columns, game 26650308). PoB ignores it (0 before). Runic Ward loses Ward to Hits only when it absorbs
+# otherwise-fatal damage (KeywordPopups Ward; not modelled: a build that survives rarely takes it) and while Runic
+# Reprieve is channelled into the boss's hits (its blocked hits' damage also comes off Ward: Assumptions.ward_damaged_share,
+# MECHC15). So the Ward lost from Hits in the last 4 s = Reprieve's paid channels a second x the Ward each blocked hit
+# takes x 4 s (a steady rate, MEDIUM-LOW), as a share of maximum Runic Ward, gives N% more per M% of it, capped at K%. It
+# raises the regeneration that pays for the channels, read a round behind (the search's settle). No Reprieve: 0, said.
+HEART_WARD_REGEN = re.compile(r"^(\d+(?:\.\d+)?)% more Runic Ward Regeneration rate per (\d+(?:\.\d+)?)% of maximum Runic "
+                              r"Ward lost from Hits Recently, up to (\d+(?:\.\d+)?)% more$", re.I)
+HEART_WARD_REGEN_ENTRY = "model-searchb20-heart-ward-regen"
+
+
+def heart_ward_regen_mods(texts: list[str], paid: float, per_hit: float, pool: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Warding Rune of Heart's Bonded line (see above): `paid` Reprieve channels a second, `per_hit` the
+    Ward a blocked hit takes, `pool` maximum Runic Ward."""
+    found = [(float(m.group(1)), float(m.group(2)), float(m.group(3))) for t in texts
+             if (m := HEART_WARD_REGEN.match(str(t).strip()))]
+    if not found:
+        return [], []
+    lost = min(max(paid, 0.0) * max(per_hit, 0.0) * 4.0, max(pool, 0.0)) if pool > 0 else 0.0
+    share = 100 * lost / pool if pool > 0 else 0.0
+    more = min(sum(each * share / per for each, per, _ in found), sum(cap for _, _, cap in found))
+    label = "Runic Ward Regeneration more per Ward lost from Hits Recently (Warding Rune of Heart)"
+    if more <= 0:
+        why = ("no Runic Reprieve channelled into the boss's hits, and Ward taking otherwise-fatal damage isn't "
+               "modelled: no Ward lost from Hits" if paid <= 0 else "no maximum Runic Ward")
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM-LOW", "entry": HEART_WARD_REGEN_ENTRY,
+                     "basis": f"PoB ignores the line; {why}", "play": ""}]
+    return [raw_mod("WardRegen", "MORE", more, tag="HeartWardRegen")], [{
+        "label": label, "value": f"{more:.1f}% more Runic Ward Regeneration", "confidence": "MEDIUM-LOW",
+        "entry": HEART_WARD_REGEN_ENTRY,
+        "basis": (f"PoB ignores the line (0 before). Runic Reprieve channelled into {paid:.2f} blocked hits a second, "
+                  f"{per_hit:,.0f} Ward each, over 4 s: {lost:,.0f} of your {pool:,.0f} maximum Runic Ward ({share:.0f}%) "
+                  f"lost from Hits Recently (steady rate) -> {more:.1f}% more (read a round behind). Ward taking "
+                  f"otherwise-fatal damage not counted (lower)"),
+        "play": ""}]

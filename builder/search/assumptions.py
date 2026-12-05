@@ -8200,6 +8200,24 @@ class Assumptions:
                 if vigour > 0:
                     hand_mods = hand_mods + [models.raw_mod("EnergyShield", "BASE", vigour, tag="EmergentVigour")]
                 hand_notes = hand_notes + [vigour_row]
+        if any(models.HEART_WARD_REGEN.match(t.strip()) for t in texts):  # (SEARCHB20: Warding Rune of Heart)
+            hw_paid, hw_hit, hw_pool = 0.0, 0.0, 0.0
+            if any(s.name == RUNIC_REPRIEVE for s in found):
+                from builder.search import objective as hw_objective
+
+                self.ward_damaged_share(skills)
+                hw_paid = getattr(build, "reprieve_paid", (0.0, 0.0))[0]
+                hw_stats = build.call("stats", fields=list(dict.fromkeys([*hw_objective.RECOVERY_INPUTS, "Ward"])))
+                hw_taken, hw_landed, _ = hw_objective.boss_taken(hw_stats, hw_objective.benefit_every(hw_stats))
+                hw_hit = sum(hw_taken.values()) / hw_landed if hw_landed > 0 else 0.0
+                hw_pool = number(hw_stats.get("Ward"))
+            hw_mods, hw_rows = models.heart_ward_regen_mods(texts, hw_paid, hw_hit, hw_pool)
+            hand_mods, hand_notes = hand_mods + hw_mods, hand_notes + hw_rows
+        if any(models.BANNER_REGEN.match(t.strip()) for t in texts):  # (SEARCHB20: Emergent Protection)
+            br_banners = sorted({n.get("name") for g in build.groups() if g.get("enabled", True) for n in g.get("gems") or []
+                                 if n.get("enabled", True) and n.get("name") in conditions_mod.BANNERS})
+            br_mods, br_rows = models.banner_regen_mods(texts, br_banners)
+            hand_mods, hand_notes = hand_mods + br_mods, hand_notes + br_rows
         if any(models.PROJECTILE_TAKEN.match(t.strip()) for t in texts):  # (SEARCHB20: Legacy of Legionstride)
             pt_mods, pt_rows = models.projectile_taken_mods(texts, stats)
             hand_mods, hand_notes = hand_mods + pt_mods, hand_notes + pt_rows

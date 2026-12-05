@@ -50,3 +50,38 @@ def test_weapon_ward_reads_the_armature_rune_and_its_ward_reaches_the_pool(engin
     after = float(engine.call("setAssumptions", mods=mods, fields=["Ward"])["stats"].get("Ward") or 0)
     print("Ward", before, "->", after, notes[0]["basis"])
     assert after == pytest.approx(before + mods[0]["value"] * float(read.get("scale") or 1), rel=0.02, abs=1.0)
+
+
+def test_rune_line_hooks_run_in_a_real_search(engine):
+    """SEARCHB20 batch 3: the Banner regeneration, Heart Ward regeneration and Projectile-hit lines reach their
+    Assumptions.models hooks on a real search (Spark Stormweaver, no Banner, no Runic Reprieve): each says why it adds
+    nothing here, and the Projectile line counts at the default boss's share."""
+    from builder.request.schema import BuildRequest, Choices
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"],
+                                        require=Choices(skills=["Mana Tempest"])))
+    skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    gloves = "\n".join(["Rarity: Rare", "Test Gloves", "Stocky Mitts", "Item Level: 82", "Implicits: 0",
+                        "Banners also grant 2% of Life Regenerated per second to affected targets",
+                        "Enemies you Critically Hit get 100% reduced Life Regeneration Rate for 4 seconds"])
+    robe = "\n".join(["Rarity: Rare", "Test Robe", "Hexer's Robe", "Item Level: 82", "Implicits: 0",
+                      "1% more Runic Ward Regeneration rate per 2% of maximum Runic Ward lost from Hits Recently, up to "
+                      "100% more", "10% reduced Damage taken from Projectile Hits"])
+    build.call("equip", slot="Gloves", raw=gloves, fields=[])
+    build.call("equip", slot="Body Armour", raw=robe, fields=[])
+    search.settle()
+    notes = {n["label"]: n for n in search.assumptions.active}
+    print("PROBE notes", {k: (v.get("value"), v.get("basis")) for k, v in notes.items()
+                          if "Banner" in k or "Heart" in k or "Projectile" in k})
+    banner = next(n for k, n in notes.items() if k.startswith("Banners grant 2%"))
+    assert "places no Banner" in banner["basis"]
+    heart = next(n for k, n in notes.items() if "Warding Rune of Heart" in k)
+    assert heart["value"] == "0" and "no Runic Reprieve" in heart["basis"]
+    proj = next(n for k, n in notes.items() if "Projectile Hits" in k)
+    assert "reduced Damage taken on average" in proj["value"]
