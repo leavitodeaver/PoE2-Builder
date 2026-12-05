@@ -1,0 +1,48 @@
+# BEAST9's coverage entries (5 Dec 2026): templates closed in BEAST's ground and the shared slices (each one's evidence
+# in its notes).
+
+- id: model-beast9-oil-barrage-hidden-stats
+  title: "Oil Barrage's two hidden stats: the charge clock pausing while it fires, and the cap of 10 secondary explosions (models.oil_barrage_hidden_rows: rows, no headline)"
+  kind: model
+  model: oil_barrage_hidden_rows
+  stats: ["skill_do_not_elapse_channel_time_while_barraging", "electric_spit_maximum_secondary_explosions"]
+  skill: [Oil Barrage]
+  confidence: "MEDIUM-LOW (the clock); UNVERIFIED (the explosions)"
+  notes: >-
+    BEAST9, at RESEARCH92's R92-9 (scratch/manager/research/oil-barrage-hidden-stats-r92.md; the manager 5 Dec 16:47).
+    Game 26650308 OilBarragePlayer (internal Electric Spit): both stats on the Base set 570 only, applied to the
+    projectiles (the Oil Ground set 571 lists both in its IgnoredStats; the Empowered set 572 doesn't). Neither has .csd
+    text; PoB maps neither (checked by R92-9: every .csd, SkillStatMap / Modules; poe2db lists both hidden with no text,
+    BEAST8 16:10). (1) skill_do_not_elapse_channel_time_while_barraging: the channel clock that spends "a Power Charge
+    every 1.5 seconds to continue Channelling" stops while a group fires, so a charge lasts 1.5 / (1 - f) s, f the
+    share of channel time spent firing (UNVERIFIED, not in the files). Headline: GEM17's 1.5 s kept
+    (models.oil_barrage_share; a possible UNDERCOUNT of the Empowered share); row f = 0.5: 3 s a charge, priced through
+    gated_set_model x oil_barrage_volley_model at the row's share. (2) electric_spit_maximum_secondary_explosions 10:
+    a cap on extra explosions with no source in the client data (checked by R92-9: the three stat sets, the gem text
+    and its .csd files, KeywordPopups Oil / Oil Ground / Detonator, patch notes "Oil Barrage|electric spit|electrified
+    oil"; possibly the server-side WyvernOilBarrage.ais); so none counted (CLAUDE.md: no source, no rate), NOT closed
+    as no effect: a caveat row names it (UNVERIFIED; possible UNDERCOUNT; R92-9 offers a clip check). Moves no build's
+    headline (rows only); the row moves Oil Barrage builds with a Power Charge source under a full Empowered share.
+  sources: ["builder/search/models.py (oil_barrage_hidden_rows)", "builder/search/assumptions.py (the Oil Barrage hand block)", "tests/test_beast9_coverage.py"]
+  status: proposed
+
+- id: model-beast9-arctic-howl-ally-freeze
+  title: "Arctic Howl's quality: its buff's increased Freeze buildup for Allies (models.arctic_howl_ally_freeze: Minions have N% increased Freeze Buildup at the buff's uptime)"
+  kind: model
+  model: arctic_howl_ally_freeze
+  stats: ["wolf_warcry_buff_freeze_buildup_+%"]
+  skill: [Arctic Howl]
+  confidence: LOW (the buff's Frozen gate, MECHB42's lower reading)
+  notes: >-
+    BEAST9 (COV69 dropped it at 15:03 for want of a minion-buildup reader; rule 5). arctic_howl.csd "Buff grants Allies
+    {0}% increased Freeze buildup"; PoB act_str.lua WolfArcticHowlPlayer qualityStats 1 a quality (20 at 20%); PoB
+    maps it to nothing (checked: its only mentions in vendor PoB src are that quality list and the stat description).
+    Allies are your minions, not you (KeywordPopups Allies). The buff and its uptime are MECHB42's arctic_howl_buff:
+    min(1, uses/s x buff duration) x the boss's Frozen share. Minions' Freeze buildup already reaches the boss's bar
+    (MECH124's side-minion rows in conditions.buildup_others, or the main skill's own when it is a minion skill), both
+    from PoB's minion FreezeBuildupAvg, so the quality is given to PoB as "Minions have 1% increased Freeze Buildup"
+    x (quality x uptime) (ModParser: "freeze buildup" -> EnemyFreezeBuildup INC; "minions have" -> MinionModifier). The
+    bar's mean fill is linear in the buildup, so the average is exact for it. Moves Arctic Howl builds with quality and
+    minions that build Freeze; nothing without minions.
+  sources: ["builder/search/models.py (arctic_howl_ally_freeze)", "builder/search/assumptions.py (the Arctic Howl block)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (WolfArcticHowlPlayer)", "tests/test_beast9_coverage.py"]
+  status: proposed

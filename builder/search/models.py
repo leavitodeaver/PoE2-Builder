@@ -32006,7 +32006,7 @@ def arctic_howl_cold(howl: Skill, main: Skill, uses: float, empowered: float, ho
 # Duration with the build's modifiers) x the share of the fight the boss is Frozen (the same lower reading as its
 # Empowers, warcry_empowers: a use also buffs when the boss is Frozen later in its window; LOW). The id says "per 5 Power
 # up to cap", the text a flat range: the text taken (the lower reading, as its Empowered attacks'), UNVERIFIED (RESEARCH).
-# Not counted: the quality's increased Freeze buildup for Allies (wolf_warcry_buff_freeze_buildup_+%; MECH-A's buildup);
+# Not counted here: the quality's increased Freeze buildup for Allies (wolf_warcry_buff_freeze_buildup_+%; BEAST9's arctic_howl_ally_freeze);
 # the Endurance-Charge cooldown bypass (more uses: an undercount where uptime is under 1).
 ARCTIC_HOWL_BUFF = ("wolf_warcry_buff_cold_damage_min_per_5_power_up_to_cap",
                     "wolf_warcry_buff_cold_damage_max_per_5_power_up_to_cap")
@@ -32035,6 +32035,47 @@ def arctic_howl_buff(howl: Skill, uses: float, duration: float, frozen: float, f
     if up <= 0:
         return [], [note]
     return [line(f"Minions' Attacks deal {lo:g} to {hi:g} additional Cold Damage", up)], [note]
+
+
+# (BEAST9; COV69 / MECH135's dropped claim, rule 5) Arctic Howl's quality, wolf_warcry_buff_freeze_buildup_+% ("Buff
+# grants Allies {0}% increased Freeze buildup", arctic_howl.csd; PoB act_str.lua WolfArcticHowlPlayer qualityStats 1 a
+# quality, so 20 at 20%; game 26650308 GrantedEffectQualityStats), an UNDERCOUNT for minion builds: PoB maps the stat to
+# nothing (its only mentions in vendor PoB src: the act_str.lua quality list and arctic_howl's stat description), so the
+# minions' Freeze buildup never had it. The buff is MECHB42's (arctic_howl_buff: Allies are your minions, "You do not
+# count as your own Ally", KeywordPopups Allies; granted while the boss is Frozen or a Frozen boss is Hit), so its uptime
+# is that model's: min(1, the Howl's uses/s x its buff duration) x the boss's Frozen share (the same lower reading). The
+# minions' Freeze buildup reaches the boss's bar through MECH124's side-minion rows (conditions.buildup_others) or as the
+# main skill's own, both from PoB's minion FreezeBuildupAvg; so it is given to PoB as "Minions have N% increased Freeze
+# Buildup" (ModParser "freeze buildup" -> EnemyFreezeBuildup INC, "minions have" -> MinionModifier) at N = the quality's
+# value x the uptime: the fill rate is linear in the buildup, so the average is exact for the bar's mean fill (the
+# Frozen share then raised from it feeds the next pass's uptime: the same pass-to-pass loop as arctic_howl_buff). LOW
+# (the buff's Frozen gate is MECHB42's lower reading). Moves builds with minions that build Freeze and Arctic Howl
+# with quality; none without minions (the buff grants Allies only).
+ARCTIC_HOWL_ALLY_FREEZE = "wolf_warcry_buff_freeze_buildup_+%"
+ARCTIC_HOWL_ALLY_FREEZE_ENTRY = "model-beast9-arctic-howl-ally-freeze"
+
+
+def arctic_howl_ally_freeze(howl: Skill, uses: float, duration: float, frozen: float, frozen_how: str,
+                            minions: list[str]) -> tuple[list[dict], list[dict]]:
+    """(BEAST9; mods, notes) Arctic Howl's quality: its buff's increased Freeze buildup for the build's `minions`, at the
+    buff's uptime (`uses` a second x `duration` s, at most 1, x the boss's Frozen share `frozen`), as arctic_howl_buff."""
+    q = number(howl.level_stats.get(ARCTIC_HOWL_ALLY_FREEZE))
+    if not minions or q <= 0:
+        return [], []
+    cover = min(1.0, max(0.0, uses) * max(0.0, duration))
+    up = cover * min(1.0, max(0.0, frozen))
+    n = q * up
+    note = {"label": "Arctic Howl: its buff's increased Freeze buildup for your minions*", "value": f"+{n:.1f}%",
+            "confidence": "LOW", "entry": ARCTIC_HOWL_ALLY_FREEZE_ENTRY,
+            "basis": (f"Arctic Howl's quality: its buff grants Allies (your minions: {', '.join(minions)}) {q:g}% increased "
+                      f"Freeze buildup; PoB reads none of it. The buff is up {up:.0%} of the fight ({uses:.3f} uses/s x "
+                      f"{duration:g} s covers {cover:.0%}, x the boss Frozen {frozen:.0%}: {frozen_how}; MECHB42's lower "
+                      f"reading), so +{n:.1f}% on average to the minions' Freeze buildup on the boss."),
+            "play": (f"Howl while the boss is Frozen: your minions Freeze it faster ({q:g}% increased Freeze buildup "
+                     f"while the buff lasts; without the Howl +0%).")}
+    if n <= 0:
+        return [], [note]
+    return [line("Minions have 1% increased Freeze Buildup", n)], [note]  # (scaled by the bridge)
 
 
 # Living Lightning (MECHB42, an OVERCOUNT where its group is in Full DPS; probe POE2T4627: Lightning Arrow 61 DPS, PoB's
@@ -39164,6 +39205,60 @@ def oil_barrage_volley_model(main: Skill | None, stats: dict, sets: list[dict], 
                   f"end x{ended:.3f}; Empowered firing a group of {n:g} every attack time x{n:g} on its share"),
         "play": (f"Each plain {main.name} fires its {n:g} projectiles after a long wind-up: x{k:.3f} on PoB's rate "
                  f"(PoB counts one projectile and no wind-up).")}]
+
+
+# (BEAST9; RESEARCH92 R92-9, research/oil-barrage-hidden-stats-r92.md, the manager 5 Dec 16:47) Oil Barrage's two hidden
+# stats, both on its Base set 570 only and applied to the projectiles (the Oil Ground set 571 lists both in its
+# IgnoredStats; the Empowered set 572 doesn't ignore them; HIGH, data). Neither has text in any .csd and PoB maps neither
+# (checked by R92-9: every .csd, SkillStatMap / Modules; poe2db lists both hidden with no text, read by BEAST8 16:10).
+# - skill_do_not_elapse_channel_time_while_barraging: the channel clock (which drives "Consumes a Power Charge every 1.5
+#   seconds to continue Channelling") pauses while a group fires, so a Power Charge buys 1.5 s of NON-firing channel
+#   time: 1.5 / (1 - f) real seconds, f the share of channel time spent firing (not in the files: UNVERIFIED). Headline:
+#   GEM17's 1.5 s a charge kept (oil_barrage_share; the cautious side, a possible UNDERCOUNT of the Empowered share),
+#   row f = 0.5: 3 s a charge, the share min(1, 2 x the headline's). MEDIUM-LOW.
+# - electric_spit_maximum_secondary_explosions 10: a CAP on extra explosions whose source isn't in the client data
+#   (checked by R92-9: the three stat sets, the gem text and its .csd files, KeywordPopups Oil / Oil Ground / Detonator,
+#   patch notes; maybe the server-side AI script WyvernOilBarrage.ais): no source, so no rate (CLAUDE.md); modelled as
+#   none and NOT closed as no effect: a caveat row naming the cap (UNVERIFIED; possible UNDERCOUNT).
+# Notes only: moves no headline (both rows are rows). Read beside MECHB46's oil_barrage_volley_model and GEM17's
+# gated_set_model, which it calls at the row's share to price the row.
+OIL_HIDDEN_ENTRY = "model-beast9-oil-barrage-hidden-stats"
+OIL_FIRING_SHARE_ROW = 0.5  # f in the row (R92-9: "f = 0.5 -> 3 s per charge"; UNVERIFIED)
+OIL_SECONDARY_CAP = 10  # electric_spit_maximum_secondary_explosions
+
+
+def oil_barrage_hidden_rows(main: Skill | None, stats: dict, sets: list[dict], share: float,
+                            forbidden: set[str] = frozenset(),
+                            previous: list[dict] | None = None) -> list[dict]:
+    """(BEAST9) Notes for Oil Barrage's two hidden stats (see above): `stats` with ProjectileCount, `sets` the bridge's
+    setRates for its group, `share` GEM17's Empowered share at 1.5 s a charge. No mods."""
+    if main is None or main.name != OIL_BARRAGE or OIL_HIDDEN_ENTRY in forbidden:
+        return []
+    s = min(1.0, max(0.0, number(share)))
+    row = min(1.0, s / (1 - OIL_FIRING_SHARE_ROW))
+
+    def priced(x: float) -> float:
+        g = gated_set_model(main, main.stat_set, sets, x, "", previous=previous)[1]
+        v = oil_barrage_volley_model(main, stats, sets, x, previous=previous)[1]
+        return ((float(g[0]["value"][1:]) if g else 1.0) * (float(v[0]["value"][1:]) if v else 1.0))
+
+    now, then = priced(s), priced(row)
+    ratio = then / now if now > 0 else 1.0
+    clock = (f"the Empowered share {s:.0%} at 1.5 s a Power Charge kept (a possible UNDERCOUNT); row (UNVERIFIED, f = "
+             f"{OIL_FIRING_SHARE_ROW:g} of the channel spent firing): 3 s a charge, {row:.0%} of the time, x{ratio:.3f}"
+             if s > 0 else "no Power Charge source, so no Empowered barrage: the paused clock moves nothing")
+    return [{
+        "label": f"{main.name}: its charge clock pauses while it fires; secondary explosions capped at "
+                 f"{OIL_SECONDARY_CAP}*", "value": "x1.000", "confidence": "MEDIUM-LOW", "entry": OIL_HIDDEN_ENTRY,
+        "basis": ("Two hidden stats on its projectiles, no text, PoB reads neither (RESEARCH92 R92-9). "
+                  "skill_do_not_elapse_channel_time_while_barraging: the channel's clock stops while a group fires, so "
+                  "a Power Charge buys 1.5 s of channel time not spent firing (MEDIUM-LOW): " + clock
+                  + f". electric_spit_maximum_secondary_explosions {OIL_SECONDARY_CAP}: a cap on extra explosions "
+                  "whose source isn't in the game's client files (maybe the server's script): none counted "
+                  "(UNVERIFIED; a possible UNDERCOUNT)."),
+        "play": (f"Feed Power Charges to keep the Empowered barrage up: each lasts at least 1.5 s of channelling "
+                 f"(longer if firing pauses the clock: x{ratio:.3f} at 3 s a charge)." if s > 0 else
+                 f"{main.name} has no Power Charge source here: plain uses only.")}]
 
 
 # Fortifying Cry's Shield Waves (MECHB46; COV47's routing, an UNDERCOUNT: PoB gives the hidden granted Shield Wave no

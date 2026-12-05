@@ -9096,6 +9096,10 @@ class Assumptions:
                     frozen_how or "nothing in the build makes the boss Frozen", howl_minions,
                     models.number(howl_row.get("warcryPower")))
                 hand_mods, hand_notes = hand_mods + buff_mods, hand_notes + buff_notes
+                ally_mods, ally_notes = models.arctic_howl_ally_freeze(  # (BEAST9: its quality's ally Freeze buildup)
+                    howl, models.number(howl_row.get("speed")), models.number(howl_row.get("duration")), frozen,
+                    frozen_how or "nothing in the build makes the boss Frozen", howl_minions)
+                hand_mods, hand_notes = hand_mods + ally_mods, hand_notes + ally_notes
             if echoed:  # (MECHB40: Echoing Cry's less Power for the Warcry it supports; PoB counts the boss's full Power)
                 rows = build.call("useRates", indices=[s.group for s in echoed])["rates"]
                 power_mods, power_notes = models.echoing_power_model(echoed, {r["name"]: r for r in rows},
@@ -9472,6 +9476,9 @@ class Assumptions:
                     main, build.call("stats", fields=["ProjectileCount"]), sets, gate_share, forbidden,
                     previous=self.mods)
                 hand_mods, hand_notes = hand_mods + oil_mods, hand_notes + oil_notes
+                hand_notes = hand_notes + models.oil_barrage_hidden_rows(  # (BEAST9: R92-9's two hidden stats, rows)
+                    main, build.call("stats", fields=["ProjectileCount"]), sets, gate_share, forbidden,
+                    previous=self.mods)
         if main is not None and group and main.name in models.AILMENT_SETS:  # (GEM17: Snipe / Sundering consume ailments)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.AILMENT_SETS[main.name]))["sets"]
