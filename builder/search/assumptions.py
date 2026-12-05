@@ -12688,6 +12688,9 @@ class Assumptions:
                                            number(stats.get("EnergyShield")), chaos_uses, chaos_how)
         starts = self.es_flask_income(income, texts, lowered)
         self.cross_flask_income(income, lowered)  # (MECHC79: flasks.CROSS_FLASK's note, Azmeri Brew)
+        # (MECHC94) other lanes' sources through build.extra_income (recovery.extra_income's note; empty by default)
+        income.parts += [f"not counted: {why}" for why in
+                         recovery.extra_income(income, getattr(build, "extra_income", None) or ())]
         recovery.restrict(income, texts)
         income.unread = recovery.unread(texts) + [name for name, pattern in flasks.ES_STARTS_UNREAD.items()
                                                   if any(pattern.search(t) for t in lowered)]

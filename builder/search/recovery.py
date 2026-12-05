@@ -67,11 +67,13 @@ FIELDS = {
              "LifeOnConsumeRecovery", "LifePreventedRecoup", "LifeFlameLeechRecovery",
              "LifeFlaskDrain",  # (MECHC26: Uhtred's Chalice's Life loss, NEGATIVE: flasks.flask_life_drain)
              "LifeSacrificed",  # (MECHC41: Citaqualotl's Thesis' Life sacrificed per roll, NEGATIVE: life_sacrifice_income)
-             "LifeRiftRecovery"),  # (MECHC29: Temporal Rift's reset to 4 s ago, rift_income)
+             "LifeRiftRecovery",  # (MECHC29: Temporal Rift's reset to 4 s ago, rift_income)
+             "LifeExtraIncome"),  # (MECHC94: other lanes' sources through build.extra_income, extra_income below)
     "Mana": ("ManaOnKillRecovery", "ManaRemnantRecovery", "CharmManaRecoveryRate", "ManaOnEventRecovery",
              "ManaOnConsumeRecovery", "ManaFlameLeechRecovery", "ManaRiftRecovery",
              "ManaFlaskDrain",  # (MECHC38: a Life flask's "Removes N% of Life Recovered from Mana", NEGATIVE)
-             "ManaLostOnKill"),  # (MECHC42: Arvil's Wheel's "Lose 1% of maximum Mana on Kill", NEGATIVE: kill_loss_income)
+             "ManaLostOnKill",  # (MECHC42: Arvil's Wheel's "Lose 1% of maximum Mana on Kill", NEGATIVE: kill_loss_income)
+             "ManaExtraIncome"),  # (MECHC94: build.extra_income, extra_income below)
     # (MECHC17) Energy Shield on events: "Regenerate N% of maximum Energy Shield over 1 second when Stunned" (hit_income).
     # For SEARCH: objective.RECOVERY_POOLS["EnergyShield"] doesn't read it yet
     "EnergyShield": ("EnergyShieldOnEventRecovery", "EnergyShieldPreventedRecoup",  # (MECHC21: Scarred Faith's)
@@ -81,7 +83,8 @@ FIELDS = {
                      "EnergyShieldGhostDanceRegen",  # (MECHC27: Ghost Dance's regeneration, ghost_dance_income)
                      "EnergyShieldSacrificed",  # (MECHC27, NEGATIVE: Eldritch Empowerment's sacrifice, sacrifice_income)
                      "EnergyShieldRiftRecovery",  # (MECHC29: Temporal Rift, rift_income)
-                     "EnergyShieldLeechExcess"),  # (MECHC49: Soul Tether's excess Life Leech, leech_excess_income)
+                     "EnergyShieldLeechExcess",  # (MECHC49: Soul Tether's excess Life Leech, leech_excess_income)
+                     "EnergyShieldExtraIncome"),  # (MECHC94: build.extra_income, extra_income below)
 }
 # The boss's Leech resistance (MECHC26; PATCH_CHECK H2-1, an OVERCOUNT before: neither PoB nor we applied any), a
 # NEGATIVE field per pool: what PoB's {pool}LeechRate holds that the boss resists (leech_resisted). In FIELDS, so the
@@ -456,6 +459,9 @@ class Income:
     # as fixed income though the capped main skill's OWN hits make them, so it should fall with the capped pace) {field:
     # the part of its amount a second the main skill's own hits make} (MAIN_HIT_TAGS' note); build.recovery_main_hits
     main_hit: dict[str, float] = field(default_factory=dict)
+    # (MECHC94) {pool: amount a second} of build.extra_income's sources a restricting line allows (extra_income's note:
+    # Mana "regeneration" under Indigon's line, Life "leech" under Vaal Pact's): restrict keeps them
+    extra_kept: dict[str, float] = field(default_factory=dict)
 
     def add(self, name: str, amount: float, how: str, main: float = 0.0) -> None:
         """`main`: the share of `amount` the main skill's own hits make (0: none, or not tagged; MAIN_HIT_TAGS)."""
@@ -874,6 +880,10 @@ def restrict(income: Income, texts: list[str]) -> None:
             for name in FIELDS[pool]:
                 income.rates[name] = 0.0
             kept = income.mana_regen if pool == "Mana" else 0.0
+            if income.extra_kept.get(pool, 0.0) > 0:  # (MECHC94: extra_income's sources the line allows)
+                income.rates[f"{pool}ExtraIncome"] = income.extra_kept[pool]
+                income.parts.append(f"kept under that line: {income.extra_kept[pool]:,.1f} {pool}/s of the extra sources "
+                                    f"({'Regeneration' if pool == 'Mana' else 'Leech'}, which it allows)")
             if kept > 0:  # (MECHC16, AUDIT28 A28-4: the corpse line regenerates, and Indigon allows Regeneration)
                 income.rates["ManaOnConsumeRecovery"] = kept
             income.parts.append(f"none of the {pool} above counts: the build has '{pattern.pattern}'"
@@ -3939,3 +3949,48 @@ def devour_life(value: float, uses: float, uses_how: str) -> tuple[float, str]:
         return 0.0, ""
     return value * uses, (f"Devour regenerates {value:,.0f} Life a target over 1 s x {uses:.3f} targets/s ({uses_how}; "
                           "one a use: its extra nearby Corpses not counted)")
+
+
+# Extra income from other lanes' models (MECHC94; the manager's held note of 5 Dec 14:18, from MECHD15: recovery templates
+# with no reader (Mana Drain, Feast of Flesh, Righteous Descent's fragments, Navira, Mother's Ward, Essence Harvest's Mana
+# on minion death, Healing Runes) had nowhere to plug in). ONE input to the sustain and pool checks: build.extra_income, a
+# list of ExtraIncome (or dicts with the same keys), EMPTY by default (no number moves until a model fills it). Each source
+# is Life, Mana or EnergyShield a second WHILE it runs, times its own uptime (0-1), with a label for the note. Its amount
+# goes into the pool's {pool}ExtraIncome field (FIELDS above), so the note, Income.pool, the search's sustain and recovery
+# floors (objective.ADDED_RECOVERY reads every FIELDS entry) and the restricting lines (restrict) all see it.
+# kind: "" (plain recovery), "regeneration" (kept under Indigon's "Mana Recovery other than Regeneration cannot Recover
+# Mana") or "leech" (kept under Vaal Pact's "Cannot Recover Life other than from Leech"); anything else counts as plain.
+# A model that fills it sets build.extra_income BEFORE Assumptions.life_mana_income runs (it rebuilds recovery_sources each
+# settle); a negative amount or uptime counts 0 (losses keep their own NEGATIVE_FIELDS).
+EXTRA_POOLS = ("Life", "Mana", "EnergyShield")
+EXTRA_KEPT = {"Mana": "regeneration", "Life": "leech"}
+
+
+@dataclass
+class ExtraIncome:
+    pool: str  # "Life", "Mana" or "EnergyShield"
+    per_second: float  # while the source runs
+    uptime: float = 1.0  # its share of the fight (0-1)
+    label: str = ""  # what the note says it is (the model, its rate's source)
+    kind: str = ""  # "", "regeneration" or "leech" (see above)
+    main: float = 0.0  # the share the main skill's own hits make (Income.add's `main`)
+
+
+def extra_income(income: Income, sources) -> list[str]:
+    """Add build.extra_income's sources (see above) to `income`; returns the sources it skipped and why."""
+    skipped = []
+    for source in sources or ():
+        get = source.get if isinstance(source, dict) else (lambda k, d=None, s=source: getattr(s, k, d))
+        pool, label = str(get("pool", "") or ""), str(get("label", "") or "an extra source")
+        if pool not in EXTRA_POOLS:
+            skipped.append(f"{label}: pool {pool!r} is not one of {', '.join(EXTRA_POOLS)}")
+            continue
+        rate, uptime = max(_num(get("per_second", 0.0)), 0.0), min(max(_num(get("uptime", 1.0)), 0.0), 1.0)
+        amount = rate * uptime
+        if amount <= 0:
+            continue
+        income.add(f"{pool}ExtraIncome", amount, f"{label} ({rate:,.1f}/s x {uptime:.0%} uptime)",
+                   main=_num(get("main", 0.0)))
+        if EXTRA_KEPT.get(pool) == str(get("kind", "") or "").lower():
+            income.extra_kept[pool] = income.extra_kept.get(pool, 0.0) + amount
+    return skipped
