@@ -3994,3 +3994,98 @@ def extra_income(income: Income, sources) -> list[str]:
         if EXTRA_KEPT.get(pool) == str(get("kind", "") or "").lower():
             income.extra_kept[pool] = income.extra_kept.get(pool, 0.0) + amount
     return skipped
+
+
+# The player's Stun Bar through the fight (MECHC94; MECH135's routed item via the manager 5 Dec 13:39: models.STUN_BAR_STAT
+# was never set, so Retaliate I / II's "up to 40% more Attack Damage, scaling up as your Stun Bar increases" read 0).
+# KeywordPopups HeavyStunPlayer (above, MECHC30): a player's bar fills ONLY while taking the actions that mention it
+# (raising a Shield, Parrying, Resonating Shield's channel, Refutation's buff, Runic Reprieve, Hazardous Holdout); after
+# one it waits 2 s, then empties 50% of the bar a second; a full bar Heavy Stuns you and starts over. So the bar's
+# average fill comes from the build's own actions, each at its own rate (no flat rate; caveats checked below):
+# - Parry: one parried boss hit every PARRY_EVERY s (models.PARRY_EVERY, the user's cadence of telegraphed hits) less
+#   the parries that Heavy Stun you (parry_heavy_stun); that hit adds b of the bar (heavy_buildups at Parry's x0.6
+#   threshold and the build's lines, by the boss's hit types; Evasion's equal chance to avoid the buildup), held 2 s,
+#   then gone after 2b s more: 2b + b^2 bar-seconds a parry (b < 1; a hit that fills the bar Heavy Stuns and counts 0).
+#   5 s apart, a parry's bar is always gone before the next (b < 1 empties within 4 s), so the shares simply add.
+# - Refutation (cast on its cooldown when the build has Runic Ward): its buff blocks every Blockable boss hit for 4 s
+#   (refutation_heavy_stun's rate and threshold), the bar climbing to B (or to full at the stun, which ends the buff),
+#   then held 2 s and emptied: B x 4 / 2 + 2B + B^2 bar-seconds a cycle of cooldown + 4 s.
+# The supported attack's uses are taken as spread evenly over the fight, so it sees the time-average (MEDIUM-LOW: a
+# player who attacks most right after a parry sees more; the attack's hits aren't timed here). A player who takes
+# Retaliate plays to feed it (CLAUDE.md's play-strategy rule), so the headline parries / casts Refutation as above; the
+# row "without parrying or Refutation" is 0. Caveats checked (by meaning: KeywordPopups HeavyStunPlayer; Stats ids holding
+# poise / heavy_stun with player, decay, action; GrantedEffectStatSets' active_skill_does_not_decay_heavy_stun_during_action
+# (ShieldBlockPlayer, ResonatingShieldPlayer, ParryPlayer, HazardousHoldoutPlayer, RunicReprievePlayer), game 26650308):
+# NOT counted, each a labelled GAP (an undercount): Raise Shield held or tapped on purpose (Bastion of Light's taps are
+# MECHC34's raised_plan, not read here), Resonating Shield as the main channel (the supported attack isn't used while
+# channelling), Runic Reprieve and Hazardous Holdout channels, and the faster-decay lines (they lower it: Defender's
+# Resolve, the Amanamu suffix, Resolute Reprisal; their carriers would read lower: an OVERCOUNT for those, rare).
+def _bar_seconds(buildups: list[tuple[float, float]], avoid: float) -> float:
+    """Expected bar-seconds one blocked or parried hit leaves (held 2 s, then 50% a second), below a full bar."""
+    held = HEAVY_DECAY_DELAY
+    return sum(w * (1 - avoid) * (b * held + b * b / (2 * HEAVY_DECAY_PER_SECOND)) for w, b in buildups if b < 1)
+
+
+def stun_bar_fill(stats: dict, *, parries: float = 0.0, parry_scale: float = PARRY_STUN_THRESHOLD,
+                  refutation_period: float = 0.0, refutation_scale: float = 0.0,
+                  refutation_buff: float = REFUTATION_BUFF_SECONDS) -> tuple[float, str]:
+    """(the bar's average fill 0-1, how) from `parries` a second and Refutation cast every `refutation_period` s (see
+    above); stats as heavy_buildups / refutation_heavy_stun read them."""
+    from builder.search import boss_hits
+
+    fill, parts = 0.0, []
+    evade, _ = boss_hits.evade_block(stats)
+    if parries > 0:
+        buildups, how = heavy_buildups(stats, parry_scale)
+        each = _bar_seconds(buildups, evade)
+        if each > 0:
+            fill += parries * each
+            parts.append(f"Parry: {parries:.3f} parries/s, each leaving {each:.2f} bar-seconds ({how}; held 2 s, then 50% "
+                         "a second" + (f"; {evade:.0%} Evasion's chance to avoid the buildup" if evade > 0 else "") + ")")
+    if refutation_period > 0 and refutation_scale > 0:
+        at, how = refutation_heavy_stun(stats, refutation_scale, refutation_buff)
+        buildups, _ = heavy_buildups(stats, refutation_scale)
+        unavoidable, evadable = boss_hits.shares(stats)
+        every = _num(stats.get("enemySkillTime")) or 0.7
+        blocked = max(1 - unavoidable - evadable, 0.0) * (1 - evade) / every
+        mean = sum(w * b for w, b in buildups)
+        if at > 0:  # climbs to full and Heavy Stuns you: the buff ends, the bar starts over
+            area = at / 2
+        else:
+            top = min(mean * blocked * refutation_buff, 1.0)
+            area = top * refutation_buff / 2 + top * HEAVY_DECAY_DELAY + top * top / (2 * HEAVY_DECAY_PER_SECOND)
+        if area > 0:
+            fill += area / refutation_period
+            parts.append(f"Refutation every {refutation_period:.1f} s: {area:.2f} bar-seconds a cast ({how})")
+    fill = min(fill, 1.0)
+    return fill, ("; ".join(parts) or "no action that fills your Stun Bar (Parry, Refutation)") + (
+        f": your Stun Bar averages {fill:.0%} through the fight (the supported attack's uses spread evenly, MEDIUM-LOW; "
+        "not counted: Raise Shield held on purpose, Resonating Shield / Runic Reprieve / Hazardous Holdout channels; row "
+        "without them: 0)" if fill > 0 else "")
+
+
+def stun_bar_of(build, found, main=None) -> tuple[float, str]:
+    """(the player's Stun Bar's average fill, how) for models.STUN_BAR_STAT, from the build's Parry / Refutation."""
+    from builder.search import models
+
+    names = {s.name: s for s in found}
+    if main is not None and main.name in ACTIVE_BLOCK_CHANNELS:
+        return 0.0, f"the main skill {main.name} channels all fight, so the supported attack isn't used while the bar fills"
+    parries, parry_scale, stats = 0.0, PARRY_STUN_THRESHOLD, None
+    if "Parry" in names:
+        stats, support, texts = _heavy_stun_reads(build, "Parry")
+        parry_scale, _ = heavy_stun_scale(texts, support, parry=True)
+        stunned, _ = parry_heavy_stun(stats, parry_scale)
+        parries = (1 - min(max(stunned, 0.0), 1.0)) / models.PARRY_EVERY
+    period, scale = 0.0, 0.0
+    if (ref := names.get("Refutation")) is not None and _num(ref.cooldown) > 0:
+        ward = max(_num(build.call("stats", fields=["Ward"]).get("Ward")), 0.0)
+        if ward > 0:
+            if stats is None:
+                stats, _, _ = _heavy_stun_reads(build, "Refutation")
+            period = _num(ref.cooldown) / (ref.cooldown_recovery or 1.0) + REFUTATION_BUFF_SECONDS
+            scale = REFUTATION_THRESHOLD * (1 + REFUTATION_PER_10_WARD * ward / 10)
+    if stats is None:
+        return 0.0, "no action that fills your Stun Bar (Parry, Refutation)"
+    return stun_bar_fill(stats, parries=parries, parry_scale=parry_scale, refutation_period=period,
+                         refutation_scale=scale)

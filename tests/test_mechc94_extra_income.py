@@ -92,3 +92,34 @@ def test_queued_flask_effects_deliver_at_most_one_per_duration():
     # the instant part comes at every use
     inst, _ = flasks.delivered_per_second(info, gain, "Life", "50% of Recovery applied Instantly", 1.0)
     assert inst == pytest.approx(1000 * (0.5 * 1.0 + 0.5 / 4.0))
+
+
+STUN_STATS = {"StunThreshold": 4000.0, "PhysicalTakenHit": 1500.0, "FireTakenHit": 1200.0, "ColdTakenHit": 1200.0,
+              "LightningTakenHit": 1200.0, "ChaosTakenHit": 900.0, "enemySkillTime": 0.7, "EvadeChance": 0.0}
+
+
+def test_stun_bar_from_parries_is_two_b_plus_b_squared_each():
+    buildups, _ = recovery.heavy_buildups(STUN_STATS, recovery.PARRY_STUN_THRESHOLD)
+    assert buildups and any(b >= 1 for _, b in buildups)  # (a hit that fills the bar Heavy Stuns: counted 0)
+    each = sum(w * (2 * b + b * b) for w, b in buildups if b < 1)
+    fill, how = recovery.stun_bar_fill(STUN_STATS, parries=0.2)
+    assert fill == pytest.approx(0.2 * each) and "Parry" in how and 0 < fill < 1
+    evading, _ = recovery.stun_bar_fill({**STUN_STATS, "EvadeChance": 50.0}, parries=0.2)
+    assert evading == pytest.approx(fill / 2)
+
+
+def test_stun_bar_is_zero_without_an_action_and_from_refutation_climbs():
+    none, how = recovery.stun_bar_fill(STUN_STATS)
+    assert none == 0.0 and "no action" in how
+    ref, how = recovery.stun_bar_fill(STUN_STATS, refutation_period=12.0, refutation_scale=1.5)
+    assert 0 < ref < 1 and "Refutation" in how
+
+
+def test_retaliate_reads_the_fill_and_says_so():
+    from builder.search import models
+
+    skill = models.Skill(name="Strike")
+    share, how, play = models.stun_bar_share(skill, {models.STUN_BAR_STAT: 0.3, models.STUN_BAR_HOW: "Parry: x"})
+    assert share == pytest.approx(0.3) and "Parry: x" in how and "Parry" in play
+    zero, how, _ = models.stun_bar_share(skill, {})
+    assert zero == 0.0 and "nothing in the build fills it" in how

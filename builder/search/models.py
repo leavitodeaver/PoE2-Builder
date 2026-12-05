@@ -7045,17 +7045,23 @@ def corpses_per_use_share(skill: Skill, stats: dict, main: Skill | None = None, 
 # (linear in the fill assumed: "scaling up"), read from the stats as STUN_BAR_STAT, a 0-1 share MECH-C's player Stun-bar
 # model will give from the boss's hits; 0 with a note while it's missing (no flat guess).
 STUN_BAR_STAT = "PlayerStunBarAverage"
+STUN_BAR_HOW = "_stun_bar_how"  # (MECHC94: Assumptions sets both from recovery.stun_bar_of)
+STUN_BAR_READERS = ("support_max_attack_damage_+%_final_from_current_poise",)  # (MECHC94: who needs the fill)
 
 
 def stun_bar_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
     fill = number(stats.get(STUN_BAR_STAT))
-    play = ("Take the boss's hits without being Heavily Stunned: the fuller your Stun Bar, the more damage (Stun Threshold "
-            "lets it fill further before you're Heavily Stunned).")
+    play = ("Parry the boss's telegraphed hits (or block them with Refutation's buff) and keep attacking: your Stun Bar "
+            "fills only during those actions, holds 2 s, then empties, and the fuller it is the more damage (without "
+            "them: 0).")
     if fill <= 0:
-        return 0.0, ("0: it scales with how full your Stun Bar is, and the tool doesn't model the player's Stun Bar against "
-                     "the boss's hits yet (MECH-C; UNVERIFIED fill)"), play
+        how = stats.get(STUN_BAR_HOW)  # (MECHC94: recovery.stun_bar_of)
+        return 0.0, ("0: it scales with how full your Stun Bar is, and " + (how or "nothing in the build fills it (Parry, "
+                     "Refutation)")), play
     fill = min(1.0, fill)
-    return fill, f"at {fill:.0%}, your Stun Bar's average fill through the fight (linear in the fill assumed)", play
+    how = stats.get(STUN_BAR_HOW)  # (MECHC94: recovery.stun_bar_of's sources)
+    return fill, (f"at {fill:.0%}, your Stun Bar's average fill through the fight (linear in the fill assumed)"
+                  + (f": {how}" if how else "")), play
 
 
 # `share: seal_echo` (COVE11; COVB6's open question): Tul's Avalanche, "Supported Spells Echo 1 time per Seal broken"

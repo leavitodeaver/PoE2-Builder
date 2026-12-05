@@ -4205,6 +4205,17 @@ def _same_mod(a: dict, b: dict, rel: float = 1e-6) -> bool:
     return True
 
 
+def stun_bar_stats(build: Build, found: list[models.Skill], main: models.Skill | None) -> dict:
+    """(MECHC94) {models.STUN_BAR_STAT: the player's Stun Bar's average fill, models.STUN_BAR_HOW: how} when a skill's
+    supports read it (models.STUN_BAR_READERS: Retaliate I / II); {} otherwise (recovery.stun_bar_of's note)."""
+    from builder.search import recovery
+
+    if not any(models.number(s.support_stats.get(stat)) for s in found for stat in models.STUN_BAR_READERS):
+        return {}
+    fill, how = recovery.stun_bar_of(build, found, main)
+    return {models.STUN_BAR_STAT: fill, models.STUN_BAR_HOW: how}
+
+
 def main_time_share(build: Build, main: models.Skill | None, hits: bool = True) -> float:
     """The main skill's share of the fight as objective.dps scores it (GEM22): its press-model scale (objective.
     press_scales: the time the pressed side skills leave it in Full DPS) x (1 - objective.busy()) (the search's chosen
@@ -6194,6 +6205,7 @@ class Assumptions:
                       models.BURGEON_LEVELS: burgeon_levels(build, found),
                       models.VOLT_WALK: volt_walk(build, found, main),  # (GEM55: walking while using the main skill)
                       models.PRESS_CHOICES_KEY: models.press_choices(build),  # (GEM55: Retreat's melee presses)
+                      **stun_bar_stats(build, found, main),  # (MECHC94: the player's Stun Bar, recovery.stun_bar_of)
                       "_fight": fight_ramp.recent_fight(build)}  # (RAMP4: cooldown_skills_share's real fight; RAMP5: none under the steady row's hold)
         stat_mods, stat_notes = models.gem_stat_model(found, set(build.ctx.request.forbid_ledger_entries), stat_stats, main,
                                                       self.mods, build.call("getConfig")["input"], side_groups,
