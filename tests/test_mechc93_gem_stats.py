@@ -173,3 +173,30 @@ def test_batch4_constants():
     assert _pob_value("unleash_blizzard_maximum_bolt_frequency_ms") == {300}
     assert _pob_value("zombie_base_decay_rate_permyriad") == {0}
     assert _pob_value("ring_of_bone_spike_break_chance_%") == {100}
+
+
+def _main(name, stat_set, group=1):
+    from builder.search.models import Skill
+    return Skill(name=name, group=group, attack=True, stat_set=stat_set)
+
+
+def test_perfection_stacks_scale_with_perfect_releases_and_tasalio_holds_five():
+    from builder.search import models
+
+    mods, notes = models.perfection_model(_main("Gathering Storm", "Perfect Dash"), ["Perfection"], 0.25)
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("Damage", "MORE", 12.5)]  # min(4, 2.5) x 5%
+    assert "skill" not in mods[0] or not mods[0].get("skill")  # all your damage
+    mods, _ = models.perfection_model(_main("Snipe", "Arrow"), ["Perfection", "Tasalio's Rhythm"], 1.0)
+    assert sorted((m["value"], bool(m.get("skill"))) for m in mods) == [(20.0, False), (50.0, True)]
+    assert coverage.stat_covered(coverage.stat_entries(), "gain_X_tasalios_perfection_on_perfect_timing",
+                                 "Tasalio's Rhythm") == ("model", models.PERFECTION_ENTRY)
+
+
+def test_an_imperfect_release_builds_no_stacks_and_the_switch_turns_it_off():
+    from builder.search import models
+
+    mods, notes = models.perfection_model(_main("Gathering Storm", "Normal Dash"), ["Tasalio's Rhythm"], 1.0)
+    assert mods == [] and notes and notes[0]["value"] == "0 stacks"
+    assert models.perfection_model(_main("Perfect Strike", "Perfect Strike"), ["Perfection"], 1.0,
+                                   {models.PERFECTION_ENTRY}) == ([], [])
+    assert models.perfection_model(_main("Perfect Strike", "Perfect Strike"), ["Fork"], 1.0) == ([], [])

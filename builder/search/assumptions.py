@@ -6936,6 +6936,11 @@ class Assumptions:
                     max(number((r.get("supportStats") or {}).get(models.CRACKLING_BARRIER_STAT)) for r in cb_rows),
                     cb_given[0], cb_on, cb_given[1], cb_names, cb_channels)
                 hand_mods, hand_notes = hand_mods + cb_mods, hand_notes + cb_notes
+        if main is not None and main.group is not None and any(  # (MECHC93: models.PERFECTION's note)
+                g in supports.get(main.group, []) for g in (models.PERFECTION, models.TASALIO)):
+            perfection_mods, perfection_notes = models.perfection_model(
+                main, supports.get(main.group, []), number(build.call("stats", fields=["Speed"]).get("Speed")), forbidden)
+            hand_mods, hand_notes = hand_mods + perfection_mods, hand_notes + perfection_notes
         if main is not None and main.attack and main.group is not None and models.SPECTRAL_VOLLEY in supports.get(
                 main.group, []):  # (MECHB51: R41-15, its volleys every 3 s)
             sv_stats = build.call("stats", fields=["Speed", "TotalDPS", "ProjectileCount"])

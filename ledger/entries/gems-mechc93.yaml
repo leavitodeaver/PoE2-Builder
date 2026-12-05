@@ -602,3 +602,24 @@
     Strike's only effect is two extra targets (models.py's Ancestral Boost note), nothing on one boss.
   sources: ["builder/search/context.py (removed supports)", "data/game-26650308/files/data/statdescriptions/active_skill_gem_stat_descriptions.csd"]
   status: proposed
+
+# Batch 5: a new model.
+
+- id: model-mechc93-perfection-stacks
+  title: "Perfection and Tasalio's Rhythm: Damage stacks from the main skill's Perfectly Timed releases (PoB: none)"
+  kind: model
+  model: skill_models
+  stats: ["gain_X_perfection_on_successful_perfect_timing", "gain_X_tasalios_perfection_on_perfect_timing"]
+  skill: [Perfection, "Tasalio's Rhythm"]
+  confidence: MEDIUM
+  notes: >-
+    models.perfection_model (MECHC93; models.PERFECTION's note), called from Assumptions.models for the main skill's
+    group. Perfection: 5% more Damage a stack on all your damage, min(4, perfect releases a second x 10 s) stacks (each
+    stack its own 10 s: the lower reading; row: refreshed, 4); Tasalio's Rhythm: 10% more Damage a stack on the supported
+    skill, 5 stacks held while every release is perfect. Only when the scored set is the perfect release (or Snipe);
+    a plain set scored: 0, said. An UNDERCOUNT before (PoB reads neither). Forbid this entry to switch it off.
+  sources: ["builder/search/models.py (PERFECTION, perfection_model)",
+            "data/game-26650308/tables/KeywordPopups.json (PerfectionBuff)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd (gain_X_tasalios_perfection_on_perfect_timing)"]
+  test_in_game: "Hit a dummy with Gathering Storm's perfect dash supported by Tasalio's Rhythm: the 6th dash should hit for 1.5x the first."
+  status: proposed

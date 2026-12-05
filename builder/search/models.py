@@ -40866,3 +40866,83 @@ def rage_fraction(read: dict, path: tuple | None, regen: float = 0.0) -> tuple[l
         "confidence": "HIGH for linear lines given whole-number Rage (MEDIUM); MEDIUM for step lines (the path's model)",
         "play": ""}]
     return mods, notes
+
+
+# Perfection and Tasalio's Rhythm (MECHC93; the coverage slice's open rows gain_X_perfection_on_successful_perfect_timing /
+# gain_X_tasalios_perfection_on_perfect_timing, an UNDERCOUNT: PoB reads neither (checked: no "perfection" / "tasalio" in
+# its Modules or SkillStatMap), and no model of ours did (checked: builder/ and engine/ for perfection, tasalio, rhythm)).
+# The game (26650308): KeywordPopups PerfectionBuff "Perfection lasts for 10 seconds and can stack up to 4 times, granting
+# 5% more Damage per stack. This Damage bonus is not limited to Skills Supported by Perfection Support. Failing to
+# successfully execute any Perfect Timing will remove all Perfection stacks on you"; SupportPerfectionPlayer
+# gain_X_perfection_on_successful_perfect_timing 1. Tasalio's Rhythm (gem_stat_descriptions.csd): "Successfully executing
+# Perfect Timing with Supported Skills grants a stack of Tasalio's Rhythm / All Tasalio's Rhythm is lost on failing to
+# execute any Perfect Timing / Supported Skills deal 10% more Damage for each stack / ... 30% shorter Perfect Timing window
+# for each stack / Tasalio's Rhythm stacks up to 5 times" (gain 1, and perfect_timing_window_ms_+% 100 on the gem). Both
+# need the supported skill's releases Perfectly Timed: the build plays them so exactly when the scored set is the perfect
+# release (PERFECT_SETS' perfect sets; Snipe's model takes every release as perfect: PERFECT_ALWAYS), the play choice
+# perfect_timing_note names (MEDIUM); a plain set scored: no stacks (each miss clears them). Caveats checked (sources of
+# Perfection / Rhythm stacks, by meaning: every Stats id holding perfection / tasalio / perfect_timing, game 26650308:
+# the two gems' gain stats and the window stats perfect_timing_window_ms_+% only; PoB ModCache: no "Perfection" line): the
+# stacks come only from the supported skill's perfect releases; read here from the MAIN skill's group (a supported side
+# skill isn't read: an UNDERCOUNT, said). Stack count: Rhythm keeps its stacks while every release is perfect (no duration
+# in its text): the full 5 once 5 releases are done (the first 5 releases of a fight ramp up: not counted, a small
+# OVERCOUNT, said). Perfection: each stack lasts 10 s; whether a new stack refreshes the others is UNVERIFIED, so the
+# headline takes each stack its own 10 s (min(4, releases a second x 10), the lower reading) with the refreshed
+# reading (4 once a release comes inside every 10 s) a row. Perfection's MORE is on all your damage (its text); Rhythm's on
+# the supported skill.
+PERFECTION, TASALIO = "Perfection", "Tasalio's Rhythm"
+PERFECTION_MORE, PERFECTION_STACKS, PERFECTION_SECONDS = 5.0, 4, 10.0
+TASALIO_MORE, TASALIO_STACKS = 10.0, 5
+PERFECT_ALWAYS = {"Snipe"}
+PERFECTION_ENTRY = "model-mechc93-perfection-stacks"
+
+
+def perfect_releases(main: Skill | None) -> bool:
+    """Whether the build releases the main skill with Perfect Timing every use (see above)."""
+    if main is None:
+        return False
+    if main.name in PERFECT_ALWAYS:
+        return True
+    return main.name in PERFECT_SETS and main.stat_set in PERFECT_SETS[main.name][0]
+
+
+def perfection_model(main: Skill | None, supports: list[str], speed: float,
+                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """Perfection's and Tasalio's Rhythm's stacks on the main skill's group (see above); `speed` the main skill's uses a
+    second. Returns (mods, notes)."""
+    have = [s for s in (PERFECTION, TASALIO) if s in (supports or [])]
+    if main is None or not have or PERFECTION_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    if not perfect_releases(main):
+        return [], [{"label": f"{main.name}: {' / '.join(have)} gain nothing*", "value": "0 stacks", "confidence": "MEDIUM",
+                     "entry": PERFECTION_ENTRY,
+                     "basis": (f"the scored set ({main.stat_set or 'its plain release'}) is the imperfect release, and a "
+                               "missed Perfect Timing clears the stacks"),
+                     "play": f"Release {main.name} inside its Perfect Timing window to build {' / '.join(have)}."}]
+    speed = max(number(speed), 0.0)
+    if PERFECTION in have and speed > 0:
+        own = min(float(PERFECTION_STACKS), speed * PERFECTION_SECONDS)
+        refreshed = float(PERFECTION_STACKS) if speed * PERFECTION_SECONDS >= 1 else own
+        mods.append(raw_mod("Damage", "MORE", PERFECTION_MORE * own, tag=PERFECTION_ENTRY))
+        notes.append({"label": f"Perfection: {own:.2f} stacks from {main.name}'s perfect releases*",
+                      "value": f"{PERFECTION_MORE * own:.1f}% more Damage (all your damage)", "confidence": "MEDIUM",
+                      "entry": PERFECTION_ENTRY,
+                      "basis": (f"{speed:.2f} perfect releases a second x {PERFECTION_SECONDS:g} s a stack, at most "
+                                f"{PERFECTION_STACKS} (KeywordPopups PerfectionBuff), each stack its own 10 s (UNVERIFIED, "
+                                f"the lower reading); row, a new stack refreshing the others: {refreshed:.0f} stacks, "
+                                f"{PERFECTION_MORE * refreshed:.0f}% more; without it 0"),
+                      "play": f"Release {main.name} with Perfect Timing every use: a miss clears every Perfection stack."})
+    if TASALIO in have:
+        more = TASALIO_MORE * TASALIO_STACKS
+        mods.append(raw_mod("Damage", "MORE", more, main.name, tag=PERFECTION_ENTRY))
+        notes.append({"label": f"{main.name}: Tasalio's Rhythm at {TASALIO_STACKS} stacks*",
+                      "value": f"{more:.0f}% more Damage", "confidence": "MEDIUM",
+                      "entry": PERFECTION_ENTRY,
+                      "basis": (f"{TASALIO_MORE:g}% more a stack, up to {TASALIO_STACKS}, kept while every release is "
+                                "Perfectly Timed (gem_stat_descriptions.csd); the first 5 releases' ramp not counted (a "
+                                "small OVERCOUNT); its window 30% shorter a stack (a harder play, not a number); without "
+                                "it 0"),
+                      "play": (f"Release {main.name} with Perfect Timing every use: each stack shortens the window by 30%, "
+                               "and one miss clears all five.")})
+    return mods, notes
