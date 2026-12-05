@@ -1,0 +1,67 @@
+"""MECHD16: coverage templates of MECH-D's slices (pure: no PoB engine)."""
+import pytest
+
+from builder.ledger import coverage
+from builder.search import models
+
+BELLS = {models.REPEAT_STAT: 2050}
+
+
+def test_bell_shockwaves_at_the_bell_rate_capped_by_your_hits():
+    rate, how = models.bell_crush_rate(BELLS, 1.0, 3.0, 15.0, 1.0)
+    assert rate == pytest.approx(1 / 2.05) and "crushing_blow" in how
+    assert models.bell_crush_rate(BELLS, 1.5, 3.0, 15.0, 1.0)[0] == pytest.approx(1.5 / 2.05)  # Cooldown Recovery
+    assert models.bell_crush_rate(BELLS, 1.0, 0.2, 15.0, 1.0)[0] == pytest.approx(0.2)  # too few Hits
+
+
+def test_bell_shockwaves_less_devoured_out_of_reach_or_no_hits():
+    assert models.bell_crush_rate(BELLS, 1.0, 3.0, 15.0, 1.0, eaten=0.3)[0] == pytest.approx(1 / 2.05 - 0.3)
+    rate, how = models.bell_crush_rate(BELLS, 1.0, 3.0, 80.0, 1.0)
+    assert rate == 0.0 and "beyond" in how
+    assert models.bell_crush_rate(BELLS, 1.0, 0.0, 15.0, 1.0)[0] == 0.0
+    assert models.bell_crush_rate({}, 1.0, 3.0, 15.0, 1.0) == (0.0, "")
+
+
+def test_add_primed_stun_joins_the_side_crushing_blows():
+    assert models.add_primed_stun(None, 0.0, "") is None
+    assert models.add_primed_stun((0.2, "Boneshatter"), 0.0, "") == (0.2, "Boneshatter")
+    rate, how = models.add_primed_stun(None, 0.4, "Hollow Focus x")
+    assert rate == 0.4 and "Crushing Blows" in how
+    rate, how = models.add_primed_stun((0.2, "Boneshatter 0.2 uses/s"), 0.4, "Hollow Focus x")
+    assert rate == pytest.approx(0.6) and how.startswith("Hollow Focus x + Boneshatter")
+
+
+@pytest.mark.parametrize("stat, skill", [
+    ("crushing_blow", "Hollow Focus"),
+])
+def test_mechd16_model_entries_cover_their_stats(stat, skill):
+    found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert found is not None and found[0] == "model"
+
+
+class _Build:
+    def __init__(self, gems, skills, bell_charges=None):
+        self._gems, self._skills = gems, skills
+        self.bell_charges = bell_charges or {}
+
+    def call(self, what, **kw):
+        if what == "groups":
+            return {"groups": [{"index": 1, "enabled": True, "gems": [{"name": n} for n in self._gems]}]}
+        assert what == "activeSkills" and kw.get("levelStats") == [models.HOLLOW_FOCUS]
+        return {"skills": self._skills}
+
+
+def _bell_crush(build, stats):
+    from builder.search import conditions
+
+    me = type("C", (), {"build": build})()
+    return conditions.Conditions._bell_crush(me, {"_main_types": {"Melee"}, **stats}, [])
+
+
+def test_conditions_reads_hollow_focus_bells_from_the_build():
+    skill = {"name": models.HOLLOW_FOCUS, "levelStats": BELLS, "cooldownRecovery": 1.25}
+    rate, how = _bell_crush(_Build([models.HOLLOW_FOCUS, "Boneshatter"], [skill]), {"Speed": 2.0, "HitChance": 90.0})
+    assert rate == pytest.approx(1.25 / 2.05) and "Hollow Focus" in how
+    eaten = _Build([models.HOLLOW_FOCUS], [skill], {"Devour": (0.2, "x"), "Killing Palm": (0.1, "y")})
+    assert _bell_crush(eaten, {"Speed": 2.0})[0] == pytest.approx(1.25 / 2.05 - 0.2)  # Killing Palm's strike is a Hit
+    assert _bell_crush(_Build(["Boneshatter"], [skill]), {"Speed": 2.0}) == (0.0, "")

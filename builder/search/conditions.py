@@ -11493,6 +11493,7 @@ def ground_ignite(pieces: list, stats: dict) -> tuple[float, str]:
 # an UNDERCOUNT of the 50% reach); a lit ground re-lighting the next grenade's oil; the boss moving out (the play guide's
 # boss-moving row). The Oil's Exposure is PoB's own (SkillStatMap 1775, a Debuff of the skill applied while the gem is in
 # an enabled group): a grenade every 4 s keeps 6 s of Oil up, so its always-on figure holds for a pressed Oil Grenade.
+BELL_NO_WAVE = ("Devour",)  # (MECHD16: assumptions.BELL_EATER_NO_WAVE: a Devoured bell makes no shockwave)
 ARCTIC_HOWL = "Arctic Howl"  # (MECH82: it Freezes a Primed boss, models.primed_refill)
 # (MECH83, RESEARCH28 R28-12, oil-ground-ignite.md, the manager 16:11) the Ignite's base: the Oil Ground set's own Fire
 # PLUS the added unscalable 150% / 100% ("adds", 0.4.0): 250% / 200% (MEDIUM; MECH82 took 150% / 100% alone, an
@@ -15757,7 +15758,7 @@ class Conditions:
         """(MECH114; AUDIT40 A40-1) (the uses a second of the build's OTHER skills whose hits are Crushing Blows, how), for
         models.heavy_stun_rate's primed_refill: each of models.CRUSHING_BLOW_SKILLS (checked: every GrantedEffectStatSets
         row holding crushing_blow, game 26650308: SeismicCryPlayer, BoneshatterPlayer, StaggeringPalmPlayer,
-        WingBlastPlayer, HollowFocusNovaPlayer (no PoB skill: not read), and monster / minion rows; Syzygy's conditional
+        WingBlastPlayer, HollowFocusNovaPlayer (PoB's Hollow Focus: its bells, read by _bell_crush, MECHD16), and monster / minion rows; Syzygy's conditional
         crushing_blow_vs_ignited_and_fully_armour_broken not counted, as MECH85) in an enabled group, other than the main
         skill (its own Crushing Blows are crushing_source's), at its group's rate, else the search's chosen rate (no rate:
         0, CLAUDE.md), summed (uses spread evenly, MEDIUM); each use taken to reach the boss (Seismic Cry's warcry area
@@ -15820,6 +15821,25 @@ class Conditions:
             extra["conditionEnemyIntimidated"] = (
                 (1 - (1 - min(max(number(old[0]), 0.0), 1.0)) * (1 - up), f"{old[1]}; {said}") if old else (up, said))
         return share, how
+
+    def _bell_crush(self, stats: dict, texts: list[str]) -> tuple[float, str]:
+        """(MECHD16) (Hollow Focus shockwaves a second reaching the boss, how) for models.add_primed_stun: its bell
+        interval and Cooldown Recovery from the bridge, your Hits a second (the main's Speed + the side hitting rows),
+        Devour's eaten bells (build.bell_charges), the fight distance; (0, "") without an enabled Hollow Focus."""
+        groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
+        if not any(n.get("name") == models.HOLLOW_FOCUS and n.get("enabled", True)
+                   for g in groups for n in g.get("gems") or []):
+            return 0.0, ""
+        skill = next((s for s in self.build.call("activeSkills", levelStats=[models.HOLLOW_FOCUS])["skills"]
+                      if s.get("name") == models.HOLLOW_FOCUS and not s.get("disabled")), None)
+        if skill is None:
+            return 0.0, ""
+        hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) / 100 if stats.get("HitChance") else 1.0)
+        hits += sum(number(r.get("hits")) for r in stats.get("_side_rows") or () if r.get("name") != models.HOLLOW_FOCUS)
+        eaten = sum(number(v[0]) for n, v in (getattr(self.build, "bell_charges", None) or {}).items()
+                    if n in BELL_NO_WAVE)
+        return models.bell_crush_rate(skill.get("levelStats") or {}, number(skill.get("cooldownRecovery")) or 1.0,
+                                      hits, _boss_distance(texts, stats)[0], bosses.hit_radius(stats)[0], eaten)
 
     def _uruk_taken(self, rate: float) -> tuple[float, str]:
         """(the fight-average % increased Physical Damage taken, how) from Uruk's Smelting on the main skill (MECH80,
@@ -17112,6 +17132,8 @@ class Conditions:
         # (MECH114, AUDIT40 A40-1: a side Crushing Blow skill Heavy Stuns the Primed boss at its own uses, heavy_stun_rate)
         stats["_primed_stun"] = self._primed_stun(  # (MECH117, A41-34: Crushing Impacts' every hit)
             stats, any(models.CRUSHING_BLOW_LINE.match(t.strip()) for t in texts))
+        stats["_primed_stun"] = models.add_primed_stun(  # (MECHD16: Hollow Focus's shockwaves, models.bell_crush_rate)
+            stats["_primed_stun"], *self._bell_crush(stats, texts))
         self.build.primed_stun = stats["_primed_stun"]
         main_group = self.build.main_group()  # (MECH100: Neural Overload / Voltaic Mark Electrocute the Primed boss)
         stats["_electrocute_primed"] = models.electrocute_primer(

@@ -1,0 +1,22 @@
+# Gem stats the models read, or a model MECHD16 adds (MECHD16, 5 Dec 2026; the coverage audit's gem-stat slices
+# "defence / recovery / speed" and the boss / stun part of "unclassified", the manager's 5 Dec brief). Kind `model` with
+# `stats`: nothing is applied from here; the coverage audit counts the listed stats of the listed skills as "fed to a
+# custom model". Game files 26650308.
+
+- id: model-mechd16-hollow-focus-crushing-blow
+  title: Hollow Focus's bell shockwaves are Crushing Blows (Heavy Stun a Primed boss)
+  kind: model
+  model: heavy_stun_rate
+  stats: ["crushing_blow"]
+  skill: [Hollow Focus]
+  confidence: datamined
+  notes: "models.bell_crush_rate via conditions._bell_crush -> models.add_primed_stun -> stats['_primed_stun'] (the side
+    Crushing Blows heavy_stun_rate's primed_refill reads): a bell every base_cooldown_modifiable_repeat_interval_ms /
+    Cooldown Recovery (GEM30, R39-13), each broken by one of your Hits (min(bells, your Hits a second)), less Devour's
+    eaten bells, reaching the boss within 3 m + 2.3 m + its radius (LOW). Carriers (checked: Stats ids holding
+    crushing_blow over GrantedEffectStatSets, Mods, PassiveSkills): HollowFocusNovaPlayer (PoB's Hollow Focus's
+    Shockwave set) beside Seismic Cry / Boneshatter / Staggering Palm / Wing Blast (models.CRUSHING_BLOW_SKILLS) and
+    Crushing Impacts; before, conditions._primed_stun skipped Hollow Focus."
+  sources: ["builder/search/models.py bell_crush_rate, add_primed_stun", "builder/search/conditions.py _bell_crush",
+            "ActiveSkills HollowFocusPlayer description", "KeywordPopups CrushingBlow"]
+  status: approved

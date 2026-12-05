@@ -22925,6 +22925,55 @@ def khatal_mods(rate: float, how: str) -> tuple[list[dict], list[dict]]:
         "play": "Collect the supported skill's Remnants: each grants a stack of Khatal's Rejuvenation (more Cooldown Recovery)"}]
 
 
+# Hollow Focus's bell shockwaves are Crushing Blows (MECHD16; the coverage template crushing_blow, 4.5; an UNDERCOUNT of
+# the boss's Heavy Stuns). Game files 26650308: crushing_blow is an implicit stat of HollowFocusNovaPlayer, Hollow Focus's
+# "Shockwave" set (PoB other.lua HollowFocusPlayer's second statSet lists it too); ActiveSkills: "Your Hits immediately
+# destroy the bells, creating a shockwave that damages nearby enemies and causes a Heavy Stun on enemies that are Primed
+# for Stun"; KeywordPopups CrushingBlow "Crushing Blows cause a Heavy Stun on enemies that are Primed for Stun" (checked:
+# Stats ids holding crushing_blow (crushing_blow, crushing_blow_vs_ignited_and_fully_armour_broken) over
+# GrantedEffectStatSets: SeismicCry / Boneshatter / StaggeringPalm / WingBlast / HollowFocusNova Player rows + Syzygy's
+# conditional + monster / minion rows; Mods: none; PassiveSkills: Crushing Impacts alone). conditions._primed_stun read
+# models.CRUSHING_BLOW_SKILLS only (its note: "HollowFocusNovaPlayer (no PoB skill: not read)": but PoB's "Hollow Focus"
+# gem IS that skill), so a Hollow Focus build's shockwaves never Heavy Stunned a Primed boss in heavy_stun_rate.
+# Rate: a bell every I = base_cooldown_modifiable_repeat_interval_ms / the skill's Cooldown Recovery (GEM30's reading,
+# R39-13; 2.05 s at gem 20), each broken by one of your Hits: min(1 / I, your Hits a second), less the bells Devour eats
+# (Devour isn't a Hit: no shockwave, assumptions.BELL_EATERS' note, build.bell_charges, a round behind), x the share
+# reaching the boss (bells within 3 m of you, the wave 2.3 m: GEM30's 1 / 0 by the fight distance, LOW). Uses spread
+# evenly, as the other side Crushing Blows (MEDIUM). Row: none (as before).
+# Caveats checked: the bell interval (Cooldown Recovery read, as GEM30), the Hits that break bells (the main's Speed plus
+# the side hitting rows), Devour eating bells (read), the fight distance (read), the boss's Primed window and Heavy Stun
+# immunity (heavy_stun_rate's own). Gap: the 3-bell limit binds only when nothing hits them (not counted: hits come).
+def bell_crush_rate(level_stats: dict, cooldown_recovery: float, hits: float, distance: float | None, radius: float,
+                    eaten: float = 0.0) -> tuple[float, str]:
+    """(Hollow Focus shockwaves a second reaching the boss, how): each a Crushing Blow (the note above); `hits` your Hits a
+    second, `distance` in units (None: POWER_FALLBACK_DISTANCE), `radius` the boss's in metres, `eaten` the bells a
+    second Devour eats."""
+    base = number((level_stats or {}).get(REPEAT_STAT)) / 1000
+    if base <= 0:
+        return 0.0, ""
+    interval = base / (cooldown_recovery or 1.0)
+    bells = max(0.0, 1 / interval - max(0.0, eaten))
+    if hits <= 0:
+        return 0.0, f"{HOLLOW_FOCUS}: no Hits of yours to break its bells"
+    metres = (distance or POWER_FALLBACK_DISTANCE) / 10
+    if metres > BELL_SPAWN_METRES + BELL_WAVE_METRES + radius:
+        return 0.0, (f"{HOLLOW_FOCUS}: the boss {metres:g} m away, beyond the bells' {BELL_SPAWN_METRES:g} m + the "
+                     f"shockwave's {BELL_WAVE_METRES:g} m + its {radius:g} m (LOW)")
+    rate = min(bells, hits)
+    return rate, (f"{HOLLOW_FOCUS} {rate:.3f} shockwaves/s (a bell every {base:g} s / {cooldown_recovery or 1.0:.2f} "
+                  f"Cooldown Recovery" + (f", less {eaten:.2f}/s Devoured" if eaten > 0 else "")
+                  + f", each broken by one of your {hits:.2f} Hits/s; crushing_blow)")
+
+
+def add_primed_stun(primed: tuple[float, str] | None, rate: float, how: str) -> tuple[float, str] | None:
+    """conditions' stats["_primed_stun"] (uses a second of Crushing Blows beside the main, how) with `rate` more."""
+    if rate <= 0:
+        return primed
+    if not primed:
+        return rate, f"{how} (Crushing Blows), each taken to reach the boss (MEDIUM)"
+    return primed[0] + rate, f"{how} + {primed[1]}"
+
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 
