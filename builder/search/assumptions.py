@@ -5495,6 +5495,31 @@ def event_triggers(build: Build, texts: list[str], cut=None) -> tuple[float, lis
     return total, notes
 
 
+def mortar_landing(build: Build, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(GEM67, models.mortar_landed_model) In each enabled group, each mortar skill (models.MORTAR_SKILLS, by granted
+    effect id): its projectiles that land on the boss a use, from PoB's ProjectileCount and AreaOfEffectRadius for it
+    (bridge useRates) and the boss's hit radius, as a DPS "more" on that skill in that group only."""
+    from builder.search import bosses as bosses_mod
+
+    mods, notes = [], []
+    radius, how = None, ""
+    for group in build.groups():
+        if not group.get("enabled", True):
+            continue
+        for position, skill in enumerate(group.get("skills") or [], start=1):
+            span = models.MORTAR_SKILLS.get(skill.get("skillId") or "")
+            if span is None or skill.get("disabled"):
+                continue
+            row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
+            if radius is None:
+                radius, how = bosses_mod.hit_radius(stats)
+            these, said = models.mortar_landed_model(skill["name"], row.get("projectileCount"), row.get("areaRadius"),
+                                                     span[0], span[1], radius, how)
+            mods += models.in_group(these, group["index"], {skill["name"]})
+            notes += said
+    return mods, notes
+
+
 def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Fan the Flames (GEM23's models.fan_the_flames_model): in each enabled group holding the
     triggered explosion, the supported skill's hits a second (_skill_hits), the explosion's row (cooldown, damage a use),
@@ -6391,6 +6416,7 @@ class Assumptions:
         lifelong_notes = lifelong_notes + umbral_gone_notes
         # (MECHB50: "Enemies killed by your Hits are destroyed": the adds the build kills leave no corpse)
         stats[models.KILLS_DESTROYED_STAT] = any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts)
+        stats[models.CORPSE_KEEP_STAT] = models.corpse_keep_chance(line_texts)  # (GEM67: corpses not destroyed)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
         # (MECHB40: the build's forced revives, for minion_deaths' revival cap and minion_alive_model)
         forced = models.forced_revives(found, line_texts, mana_flask_uses(build) if any(
@@ -8920,7 +8946,9 @@ class Assumptions:
             up, up_how = models.ailment_up_of(build)  # (GEM12: Primal Strikes' spirits need a Shocked boss)
             combo_mods, combo_notes = models.combo_sequence_model(main.name, main.stat_set, sets, forbidden,
                                                                   up.get("Shock") if up else None, up_how,
-                                                                  bosses.hit_radius(stats)[0])  # (MECHB35, R28-1)
+                                                                  bosses.hit_radius(stats)[0],  # (MECHB35, R28-1)
+                                                                  bool(models.number((main.support_stats or {}).get(
+                                                                      models.CRESCENDO_STAT))))  # (GEM67: Crescendo)
             hand_mods, hand_notes = hand_mods + combo_mods, hand_notes + combo_notes
             hit_cut(build, combo_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
             fin_share, fin_how = (finality_share_of(build, source_lines) if models.FINALITY_ENTRY not in forbidden
@@ -9489,9 +9517,14 @@ class Assumptions:
             hits, hits_how = self.spear_hits(group["index"]) if cap > 0 else (0.0, "no Bloodstone Lance line")
             got = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
                    or {}).get("levelStats") or {}  # (GEM60: the main group's copy first, MECH-B's main_row)
+            spite_at, spite_where = self.fight_metres()  # (GEM67: the boss within Spite's share of your Presence)
+            spite_pct = number(got.get(models.SPITE_PRESENCE_STAT)) or 200.0
+            spite_reach = models.spite_reach(number(stats.get("PresenceRadius")) / 10, spite_pct,
+                                             bosses.hit_radius(stats)[0])
             sp_mods, sp_notes = models.shattering_spite_model(
                 main, number(stats.get("Speed")), hits, cap, number(got.get(models.SPITE_STAT)) or 20.0, hits_how,
-                forbidden)
+                forbidden, (spite_at, spite_reach, f"{spite_pct:g}% of your Presence area + the boss's hit radius; "
+                                                    f"{spite_where}"))
             hand_mods, hand_notes = hand_mods + sp_mods, hand_notes + sp_notes
             # (MECHC94: its Leech at 10 lances, models.SPITE_LEECH_STAT's note)
             sl_mods, sl_notes = models.spite_leech_mods(
@@ -9719,6 +9752,8 @@ class Assumptions:
         events, event_notes = event_triggers(build, [e["text"] for e in source_lines], self.cut_entries)  # (GEM27:
         hand_mods += [models.added_input("EventTriggers", events)] if events > 0 else []  # on Ignite / Full Break)
         hand_notes += event_notes
+        mortar_mods, mortar_notes = mortar_landing(build, stats)  # (GEM67: a mortar skill's projectiles on the boss)
+        hand_mods, hand_notes = hand_mods + mortar_mods, hand_notes + mortar_notes
         sparks, spark_notes = empowered_sparks(build, main, found, stats, self.cut_entries)  # (GEM27: on Power Charges)
         hand_mods += [models.added_input("EmpoweredSparks", sparks)] if sparks > 0 else []
         hand_notes += spark_notes
@@ -11517,6 +11552,9 @@ class Assumptions:
         speed = number(rates[0].get("speed")) if rates else 0.0
         if rates and number(rates[0].get("duration")) > 0:  # (MECHB83, A47-18: the build's duration, Overabundance's cut)
             level = {**level, models.TORNADO_DURATION_STAT: number(rates[0]["duration"]) * 1000}
+        lasts = number(tornado.support_stats.get(models.DURABILITY_STAT))  # (GEM67: Durability's extra Hits a Tornado)
+        if lasts > 0 and number(level.get(models.TORNADO_HITS_STAT)) > 0:
+            level = {**level, models.TORNADO_HITS_STAT: number(level[models.TORNADO_HITS_STAT]) + lasts}
         gem = self.build.ctx.gems.get(main.name) or {}
         types = set(gem.get("skillTypes") or [])
         sets: list[dict] = []  # (MECHB61: the fired set's count when PoB scores a set made on hit, models.tornado_fired_count)
@@ -11578,8 +11616,10 @@ class Assumptions:
         own = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), None) or {}
         at_will = number(own.get("speed"))
         bells = min(cap.uses, at_will) if cap is not None else at_will
-        level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[name])["skills"]
-                      if x["name"] == name), {})  # (MECHB59: the all-Bells row, R55-2; MECHB67: the Ailments' stats)
+        bell_rows = [x for x in build.call("activeSkills", levelStats=[name])["skills"] if x["name"] == name]
+        level = next((x.get("levelStats") or {} for x in bell_rows), {})  # (MECHB59: the all-Bells row, R55-2; MECHB67:
+        # the Ailments' stats) (GEM67: Durability's extra Hits a Bell, from the Bell's supports)
+        bell_lasts = max((number((x.get("supportStats") or {}).get(models.DURABILITY_STAT)) for x in bell_rows), default=0.0)
         per = number(level.get(models.BELL_AILMENT_STAT))
         threshold = number(level.get(models.BELL_THRESHOLD_STAT))
         gain = {"label": "Shockwave", "percent": per, "types": list(models.BELL_AILMENT_TYPES)} if per > 0 else None
@@ -11611,6 +11651,8 @@ class Assumptions:
                                 "extra": {t: max(0.0, number((shock_set.get("gainAs") or {}).get(t)) - wave)
                                           for t in models.BELL_AILMENT_TYPES}}
         return models.tempest_bell_model(bells, at_will, builder, impact, wave, duration, texts,
+                                         limit=(number(level.get(models.BELL_LIMIT_STAT)) or models.BELL_LIMIT_BASE)
+                                         + bell_lasts,
                                          allowed=number(level.get("base_number_of_tempest_bells_allowed")) or 1.0,
                                          ramp=number(level.get(models.BELL_RAMP_STAT)),  # (MECHB61: quality's ramp)
                                          ailments=ailments,
@@ -12694,7 +12736,8 @@ class Assumptions:
         how = "; ".join(parts) if parts else (
             f"no melee Attack in the build is used on the boss (the main skill {main.name if main else '(none)'} "
             "isn't one, and no other melee Attack is in Full DPS or pressed)")
-        return models.harbinger_model(per_hit, hits, how, forbidden)
+        return models.harbinger_model(per_hit, hits, how, forbidden,  # (GEM67: the kill path's row)
+                                      (number(stats.get("AddKillsPerSecond")), number(stats.get("AddLife"))))
 
     def crushing_fear_adds(self, found: list[models.Skill], main: models.Skill | None, stats: dict,
                            forbidden: set[str]) -> list[dict]:

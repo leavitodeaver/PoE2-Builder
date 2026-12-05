@@ -2935,13 +2935,59 @@ def add_corpse_rate(stats: dict | None) -> float:
 def corpse_supply(present: set[str], stats: dict | None = None) -> float:
     """Corpses per second on a boss: the build's own sources (Sacrifice's undead Reviving minions, stats
     SACRIFICE_CORPSES_STAT from sacrifice_corpses, when Sacrifice is present) plus the boss preset's killed adds (one
-    corpse each, LOW; see above; none when the build's Hits destroy them)."""
+    corpse each, LOW; see above; none when the build's Hits destroy them), each consumed 1 / (1 - p) times on average
+    while the build's lines give a chance p not to destroy a consumed corpse (GEM67, CORPSE_KEEP_STAT)."""
     own = number((sacrifice_rate(stats))) if SACRIFICE in present else 0.0
     supply = add_corpse_rate(stats) + max(own, 0.0)
     race = (stats or {}).get(DIADEM_RACE_STAT)  # (MECHC54: DIADEM_RACE_STAT's note)
     if race:
         supply -= diadem_take(supply, number(race[1]), number(race[0]))[0]
-    return max(supply, 0.0)
+    return max(supply, 0.0) * corpse_keep_factor(stats)
+
+
+# (GEM67) Corpses consumed but not destroyed. Game 26650308: base_chance_to_not_consume_corpse_% on the support Corpse
+# Conservation (SupportCorpseConservationPlayer 25: "Corpses consumed by Supported Skills have 25% chance to not be
+# destroyed"), the unique Mod UniqueChanceToNotConsumeCorpse1 (25) and the passives corpses7 / corpses8 / corpses10
+# ("N% chance to not destroy Corpses when Consuming Corpses"; 100: "Don't destroy Corpses when Consuming Corpses").
+# PoB parses the line to nothing (ModCache 2226 / 3219 / 4359: {{}, leftover}) and reads the stat nowhere (grep over
+# vendor src outside Data/Skills and StatDescriptions: no hit): an UNDERCOUNT of every supply-limited corpse skill. A
+# corpse left on the ground is there for the next use, so each one serves 1 / (1 - p) uses on average (geometric; the
+# chances add, held to 99%: at 100% one corpse would serve every use, said). The build's lines (any skill) go in
+# corpse_supply for every corpse user; the support's chance only for the skills it supports (corpse_model's rates,
+# corpse_share), on top. MEDIUM (the text is plain; that the corpse stays usable by the SAME skill is the reading).
+CORPSE_KEEP_STAT = "_corpse_keep"  # stats key: the build's lines' chance (%), set by Assumptions.models
+CORPSE_KEEP_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming Corpses$", re.I)
+CORPSE_KEEP_ALL = re.compile(r"^Don't destroy Corpses when Consuming Corpses$", re.I)
+CORPSE_KEEP_SUPPORT = "base_chance_to_not_consume_corpse_%"
+# (the same stat as a QUALITY stat, 0.5 a point, 10% at 20: GrantedEffectQualityStats 53 / 146, game 26650308; PoB
+# act_int.lua qualityStats of ProfaneRitualPlayer and VolatileDeadPlayer; read from their level stats, gem_stat_skills)
+CORPSE_KEEP_SKILLS = ("Profane Ritual", "Volatile Dead")
+CORPSE_KEEP_MAX = 99.0
+
+
+def corpse_keep_chance(texts: list[str]) -> float:
+    """The build's lines' chance (%) to not destroy a consumed corpse (see above), summed, at most 100."""
+    total = 0.0
+    for t in texts:
+        if CORPSE_KEEP_ALL.match(t.strip()):
+            return 100.0
+        m = CORPSE_KEEP_LINE.match(t.strip())
+        total += float(m.group(1)) if m else 0.0
+    return min(total, 100.0)
+
+
+def corpse_keep_factor(stats: dict | None, support: float = 0.0) -> float:
+    """Uses a corpse serves (1 / (1 - p)): p the build's lines' chance, plus `support` (a supported skill's own)."""
+    p = min(number((stats or {}).get(CORPSE_KEEP_STAT)) + max(number(support), 0.0), CORPSE_KEEP_MAX)
+    return 1.0 / (1.0 - p / 100.0)
+
+
+def corpse_keep_support(stats: dict | None, skill: "Skill | None") -> float:
+    """The extra factor a skill supported by Corpse Conservation, or with its own quality chance (CORPSE_KEEP_SKILLS),
+    gets on top of corpse_supply's (which holds the lines')."""
+    own = (number((getattr(skill, "support_stats", None) or {}).get(CORPSE_KEEP_SUPPORT))
+           + number((getattr(skill, "level_stats", None) or {}).get(CORPSE_KEEP_SUPPORT)))
+    return corpse_keep_factor(stats, own) / corpse_keep_factor(stats) if own > 0 else 1.0
 
 
 # (MECHC54; RESEARCH48 R48-3, LOW-MEDIUM; the manager 16:35 22 Nov; a small OVERCOUNT of corpse-skill DPS before) The
@@ -3241,7 +3287,8 @@ def corpse_model(skills: list[Skill], mods: list[dict], stats: dict | None = Non
     for name in users:  # (a main skill is never used faster than PoB's own Speed for it: MECHB19)
         main_user = main is not None and main.name == name and speed > 0
         extra, _ = ((stats or {}).get(CORPSE_EXTRA_TARGETS_STAT) or {}).get(name, (0.0, ""))  # (MECHC54)
-        mods += trigger_rate(name, (min(each, speed) if main_user else each) + max(number(extra), 0.0))
+        kept = corpse_keep_support(stats, next((s for s in skills if s.name == name and s.corpses), None))  # (GEM67)
+        mods += trigger_rate(name, (min(each * kept, speed) if main_user else each * kept) + max(number(extra), 0.0))
     for name, (extra, extra_how) in ((stats or {}).get(CORPSE_EXTRA_TARGETS_STAT) or {}).items():
         if name in users and number(extra) > 0:
             notes.append({"label": f"{name}: other targets a second (not corpses)*", "value": round(number(extra), 4),
@@ -3253,6 +3300,10 @@ def corpse_model(skills: list[Skill], mods: list[dict], stats: dict | None = Non
                     + (f" ({sacrifice_note(stats)})" if SACRIFICE in present else "") if sources
                     else "the build has no corpse source of its own")
                  + ("; Unearth takes an even share of them too" if unearth is not None and supply > 0 else "")
+                 + (f"; each corpse serves x{corpse_keep_factor(stats):.2f} uses (your {number((stats or {}).get(CORPSE_KEEP_STAT)):g}% "
+                    "chance to not destroy a consumed corpse; GEM67)" if corpse_keep_factor(stats) > 1 else "")
+                 + "".join(f"; {s.name}'s Corpse Conservation x{corpse_keep_support(stats, s):.2f} more" for s in skills
+                           if s.name in users and s.corpses and corpse_keep_support(stats, s) > 1)
                  + (f", so they're counted {each:.3g} uses per second each" if supply > 0
                     else ", so they're counted 0 uses per second"),
         "confidence": "LOW (the adds' / Sacrifice's corpses assumed)" if supply > 0
@@ -6283,7 +6334,9 @@ def gem_stat_skills() -> list[str]:
     from builder.ledger import gem_stat_entries
 
     return sorted({name for e in gem_stat_entries() if not e.raw.get("support") for name in _skill_names(e)}
-                  | {LIGHTNING_CONDUIT, RAVENOUS_SWARM, HOLLOW_FOCUS, MIRROR_OF_REFRACTION})  # (GEM30: lightning_conduit_model /
+                  | {LIGHTNING_CONDUIT, RAVENOUS_SWARM, HOLLOW_FOCUS, MIRROR_OF_REFRACTION}
+                  | set(CORPSE_KEEP_SKILLS) | {DISENGAGE})  # (GEM67: their quality chance to keep a corpse; Disengage's
+    # second Shockwave) (GEM30: lightning_conduit_model /
     # repeat_interval_model read their level stats; GEM31: mirror_of_refraction_model)
 
 
@@ -7032,6 +7085,7 @@ def corpse_share(skill: Skill, stats: dict, main: Skill | None, per_use: bool) -
     if uses <= 0:
         return 0.0, f"0: {supply:.3g} corpses/s, but the skill's use rate is unknown", play
     cap = number(skill.support_stats.get("skill_consume_up_to_X_corpses_on_use")) or 1.0
+    supply *= corpse_keep_support(stats, skill)  # (GEM67: Corpse Conservation on this skill)
     share = min(cap if per_use else 1.0, supply / uses)
     return share, (f"{share:.3g} {'corpses per use' if per_use else 'of its uses consume a corpse'}: {supply:.3g} "
                    f"corpses/s over {uses:.3g} uses/s (other corpse users not split off; "
@@ -8947,6 +9001,13 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
 #   row), so the shockwaves average 1 + r x (n - 1) / 2 of their damage.
 TEMPEST_BELL = "Tempest Bell"
 BELL_LIMIT_STAT = "bell_hit_limit"
+# (GEM67) Durability (SupportDurabilityPlayer, requireSkillTypes ObjectDurability: Tempest Bell, Tornado Shot, Lightning
+# Rod, Shockchain Arrow in PoB's data): "Objects created by Supported Skills can be Hit +2 times"
+# (support_number_of_additional_uses_before_expiry 2, game 26650308; PoB reads it nowhere). Added to the Bell's
+# bell_hit_limit (tempest_bell_model's `limit`) and the Tornado's tornado_shot_number_of_hits_allowed
+# (tornado_copy_model's H) when it supports them (bridge modelSupportStats). Lightning Rod / Shockchain Arrow's rods:
+# their chain-to limit has no model yet (not counted). Nothing else carries the stat (checked: Mods / PassiveSkills: none).
+DURABILITY_STAT = "support_number_of_additional_uses_before_expiry"
 BELL_LIMIT_BASE = 10.0  # (TempestBellPlayer's bell_hit_limit)
 BELL_WAVE_EVERY = 0.3  # s (bell_shockwave_cooldown_ms 300)
 # (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; an OVERCOUNT) The Bell lies where it was dropped (at the
@@ -10092,6 +10153,14 @@ PRIMAL_STAMPEDE = 6  # primal_strikes_number_of_stags on the Final Strike
 PRIMAL_STAMPEDE_MORE = 50.0  # primal_strikes_stag_stampede_damage_+%_final
 PRIMAL_SPACING, PRIMAL_WIDTH = 1.6, 1.8  # metres: primal_strikes_stag_volley_spacing 16; the wave's secondary radius 18
 COMBO_ENTRY = "model-gem11-combo-strike-sequence"
+# (GEM67) Crescendo I / II (SupportCrescendoPlayer / Two, requireSkillTypes PerformsFinalStrike): "Final Strike of
+# Supported Skills can be performed twice in succession" (gem_stat_descriptions; repeat_last_step_of_combo_attack, an
+# implicit stat). PoB carries the stat on the support and maps it to nothing (SkillStatMap.lua: no entry; Modules: no
+# reader); Crescendo II's "Non-Final Strike Attacks faster" IS PoB's (sup_int.lua: Speed MORE unless FinalStrike, so it
+# is in each step set's Speed). combo_sequence_model then runs the combo with its last step twice (the player uses it,
+# since it is why the support is socketed: the headline; PoB's sequence without it a row in the play line). Nothing else
+# carries the stat (checked: game 26650308 GrantedEffectStatSets: the two Crescendo sets only; Mods / PassiveSkills: none).
+CRESCENDO_STAT = "repeat_last_step_of_combo_attack"
 # Steps that Strike more than once in one use, by the skills' own descriptions (ActiveSkills, build 26476662): Tempest
 # Flurry "the third use [Strike|Strikes] three times"; Shred "the final [Attack] [Strike|Strikes] twice". PoB's sets carry
 # no stat for it (checked: the two sets' constant stats and flags in act_int.lua / other.lua), so the set's per-use
@@ -10117,14 +10186,17 @@ def hits_a_use(main: str | None, steps: tuple[str, ...]) -> float:
 
 def combo_sequence_model(main: str | None, scored: str | None, sets: list[dict],
                          forbidden: set[str] = frozenset(), shocked: float | None = None,
-                         shock_how: str = "", radius: float = DEFAULT_BOSS_RADIUS) -> tuple[list[dict], list[dict]]:
+                         shock_how: str = "", radius: float = DEFAULT_BOSS_RADIUS,
+                         repeat_final: bool = False) -> tuple[list[dict], list[dict]]:
     """A combo skill's average DPS over its whole combo (COMBO_SEQUENCES) against the one stat set PoB scores. `sets`:
     the bridge's setRates for the main group's skill (label, TotalDPS, Speed per set). `shocked`: the boss's Shock share
     (Primal Strikes' spirits; None: not known, the spirits count 0); `radius`: the boss's hit radius, metres
-    (bosses.hit_radius)."""
+    (bosses.hit_radius); `repeat_final`: Crescendo supports it (CRESCENDO_STAT): the Final Strike twice a combo."""
     steps = COMBO_SEQUENCES.get(main or "")
     if not steps or COMBO_ENTRY in forbidden:
         return [], []
+    if repeat_final:  # (GEM67: Crescendo I / II, the last step, the Final Strike, performed twice in succession)
+        steps = steps + steps[-1:]
     rows = {s.get("label"): (number(s.get("TotalDPS")), number(s.get("Speed"))) for s in sets}
     if scored not in rows or rows[scored][0] <= 0 or any(rows.get(label, (0, 0))[1] <= 0 for label in steps):
         return [], [{"label": f"{main}: its combo's stat sets", "value": "not counted", "confidence": "theory",
@@ -10144,7 +10216,10 @@ def combo_sequence_model(main: str | None, scored: str | None, sets: list[dict],
     note = {"label": f"{main}: the whole combo, not one stat set*", "value": f"x{factor:.3f}", "confidence": "LOW",
             "entry": COMBO_ENTRY,
             "basis": (f"one combo is {parts}: {average:,.0f} DPS against PoB's {scored} set alone "
-                      f"({rows[scored][0]:,.0f}){spirits_how}. LOW: the combo taken as never broken; a step's extra Strikes "
+                      f"({rows[scored][0]:,.0f}){spirits_how}"
+                      + (" (Crescendo: the Final Strike performed twice in succession, every combo; PoB reads "
+                         "repeat_last_step_of_combo_attack nowhere; GEM67, MEDIUM)" if repeat_final else "")
+                      + ". LOW: the combo taken as never broken; a step's extra Strikes "
                       "(game "
                       "text) taken at the set's per-use damage each (UNVERIFIED)"),
             "play": (f"Keep using {main} so its combo runs to the end. PoB's {scored} set alone: x1.000; the full "
@@ -14189,6 +14264,11 @@ SHOCK_SETS = {
 # shockwave): where that payoff would make parrying worth it, an UNDERCOUNT, labelled (MECH-A's item; MECH87: the plan
 # now weighs it, parried_payoff, so parrying is used when the payoff pays for its time). Disengage's Frenzy
 # Charge on a consume not counted here (MECH-C's charges). MEDIUM.
+# (GEM67) Disengage's quality: "{0}% chance for an additional Shockwave" (disengage_%_chance_for_additional_shockwave, a
+# GrantedEffectQualityStats row, game 26650308; PoB's DisengagePlayer qualityStats; read nowhere by PoB): each Parried
+# consume releases 1 + chance Shockwaves on average, the Shockwave set's hit each (read from its level stats,
+# gem_stat_skills). Nothing else carries the stat (checked: the stat's sets and quality rows; Mods / PassiveSkills: none).
+DISENGAGE, DISENGAGE_SECOND = "Disengage", "disengage_%_chance_for_additional_shockwave"
 PARRIED_SETS = {
     "Fangs of Frost": ("Stab", "Explosion", True, "model-gem19-fangs-of-frost-parried"),
     "Disengage": ("Initial Strike", "Shockwave", True, "model-gem19-disengage-parried"),
@@ -14224,6 +14304,9 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     if plain <= 0 or dps.get(scored, 0.0) <= 0:
         return [], []
     share = min(1.0, max(0.0, share))
+    second = (number((getattr(main, "level_stats", None) or {}).get(DISENGAGE_SECOND)) / 100
+              if main.name == DISENGAGE else 0.0)  # (GEM67: Disengage's quality, a second Shockwave's chance)
+    extra *= 1 + min(max(second, 0.0), 1.0)
     total = plain + extra * share
     factor = total / dps[scored]
     steer = scored == extra_label and share <= 0
@@ -14238,7 +14321,9 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
             "set_damage": set_damage(mods, main.name),  # (GEM42: strongest_ailment_model divides it out)
             "set_shares": {plain_label: 1.0, extra_label: share},  # (GEM22: strongest_ailment_model)
             "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; {plain_label} {plain:,.0f}, "
-                      f"{extra_label} {extra:,.0f}) as if every hit made one. The game makes it only when the hit "
+                      f"{extra_label} {extra:,.0f}"
+                      + (f", x{1 + second:.2f} for its {second:.0%} chance of a second Shockwave (quality; GEM67)"
+                         if second > 0 else "") + ") as if every hit made one. The game makes it only when the hit "
                       f"Consumes Parried on the boss: {share:.1%} of its hits ({how}; the parry plan weighs Parried's 50% "
                       f"more Attack damage taken, not this {extra_label}: an UNDERCOUNT where it would make parrying "
                       f"worth it), so {plain_label} + {extra_label} x {share:.1%} = {total:,.0f} DPS"
@@ -15471,6 +15556,12 @@ def enervating_nova_model(main: Skill | None, inner: float, outer: float, more: 
 SHATTERING_SPITE = "Shattering Spite"
 SHATTERING_SPITE_ENTRY = "model-gem20-shattering-spite-lances"
 SPITE_STAT = "damage_per_bloodstone_lance_+%_final"
+# (GEM67) "Bloodstone Lances are shattered based on {0}% of your Presence area" (shattering_spite_%_of_presence_radius 200,
+# ShatteringSpitePlayer, game 26650308; the stat id says radius, the text says area: area read, radius x sqrt 2, the
+# lower reach; a radius reading (x2) a row in the note). Only a boss within it has its lances shattered ("destroying all
+# Bloodstone Lances on each enemy in your Presence"): at a fight distance beyond it, no explosion (the distance chooser
+# then prefers a nearer one). PoB reads the stat nowhere. Nothing else carries it (checked: Mods / PassiveSkills: none).
+SPITE_PRESENCE_STAT = "shattering_spite_%_of_presence_radius"
 SPITE_LANCE_LINE = re.compile(r"^Spear Skills inflict a Bloodstone Lance on Hit, up to a maximum of (\d+) on each target$",
                               re.I)
 SPITE_LANCE_TYPE = "Spear"  # (PoB's SkillType.Spear: the "Spear Skills" the line names)
@@ -15484,13 +15575,27 @@ def spite_lances(hits: float, uses: float, cap: float) -> float:
     return min(cap, hits / uses)
 
 
+def spite_reach(presence: float, percent: float, boss_radius: float = 0.0) -> float:
+    """(GEM67) metres from you within which Shattering Spite shatters a boss's lances: its share of your Presence AREA
+    (SPITE_PRESENCE_STAT, 200: radius x sqrt 2) of PoB's PresenceRadius (metres), + the boss's hit radius."""
+    if presence <= 0:
+        return 0.0
+    return presence * math.sqrt(max(percent, 0.0) / 100.0) + max(boss_radius, 0.0)
+
+
 def shattering_spite_model(main: Skill | None, uses: float, hits: float, cap: float, per_lance: float, how: str,
-                           forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                           forbidden: set[str] = frozenset(),
+                           reach: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """Shattering Spite at the lances the build's Spear skills leave (see above): `hits` their hits a second, `cap` the
-    line's maximum (0: no lance line), `per_lance` the stat's %."""
+    line's maximum (0: no lance line), `per_lance` the stat's %; `reach` (GEM67): (the fight's metres, spite_reach,
+    how), the boss beyond it shatters nothing."""
     if main is None or main.name != SHATTERING_SPITE or SHATTERING_SPITE_ENTRY in forbidden or uses <= 0:
         return [], []
     lances = spite_lances(hits, uses, cap)
+    if reach is not None and reach[1] > 0 and number(reach[0]) > reach[1]:  # (GEM67: the boss outside its share of
+        how += (f"; but the boss stands {number(reach[0]):g} m away, beyond Spite's {reach[1]:.1f} m ({reach[2]}): no "
+                "lance shattered")  # Presence: nothing to shatter)
+        lances = 0.0
     factor = max((1.0 + per_lance / 100.0 * lances) if lances > 0 else 0.0, AILMENT_FLOOR)
     mods = [raw_mod("Damage", "MORE", 100 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
     full = 1.0 + per_lance / 100.0 * cap if cap > 0 else 0.0
@@ -16822,6 +16927,75 @@ def event_trigger_model(name: str, events: float, cap: float, blast: float, how:
                  f"this build {dps:,.1f} DPS; without it: 0.")}]
 
 
+# (GEM67) Mortar skills: their projectiles "land nearby" (not on) the struck target. Game 26650308 GrantedEffectStatSets:
+# - TriggeredVolcanicEruptionPlayer (the Volcanic Eruption support's skill): "Fire molten Projectiles from the struck
+#   target, which will land nearby dealing Attack damage in an area" (ActiveSkills); base_number_of_projectiles 4,
+#   active_skill_base_area_of_effect_radius 10, skill_mortar_minimum / maximum_projectile_distance 5 / 15;
+# - TriggeredMoltenShowerPlayer (Brutus' Lead Sprinkler): "Fires molten Projectiles from the enemy hit, which will explode
+#   when they land nearby"; 4 projectiles (per level, 1-40), radius 10, distance 5-15;
+# - AncestralCryProjectilePlayer (Ancestral Cry's Volcanic Eruption): "Fire molten Projectiles from the struck enemy, which
+#   will land nearby"; 3 projectiles, radius 8, distance 5-15.
+# PoB scores each as ONE area hit a use (no dpsMultiplier in their data; CalcOffence has no mortar or projectile-count
+# term outside dpsMultiplier, checked: grep ProjectileNoCollision / GroundTargetedProjectile / mortar over Modules: no hit):
+# an UNDERCOUNT where several land on the boss, an OVERCOUNT where fewer than one does. Here a use is N x q hits, N =
+# PoB's ProjectileCount for the skill (the build's added projectiles in it), q = the chance one lands within its area
+# radius (PoB's AreaOfEffectRadius, the build's area in it) + the boss's hit radius of the boss's centre, landing a
+# distance uniform in [min, max] from the struck target's centre in a random direction (HEADLINE, LOW: the game's draw
+# isn't in the exported tables; none of these sets carries projectile_uses_contact_position, so the origin is the
+# target's position, not its edge). Rows: landing spots uniform over the ring's AREA (RESEARCH28 R28-8's other reading
+# for Frost Darts' chunks); from the boss's EDGE (Frost Darts' origin); PoB's one. Frost Darts' Ice Chunks (the 4th
+# carrier, 5-17) keep MECH-B's frost_darts_model. Nothing else carries these two stats (checked: game 26650308
+# GrantedEffectStatSets, both ids: the 4 player sets above + Frost Darts' chunk; no Mod or passive carries them).
+MORTAR_SKILLS = {"TriggeredVolcanicEruptionPlayer": (5.0, 15.0), "TriggeredMoltenShowerPlayer": (5.0, 15.0),
+                 "AncestralCryProjectilePlayer": (5.0, 15.0)}  # granted effect: (min, max) landing distance, units
+MORTAR_ENTRY = "model-gem67-mortar-landing"
+
+
+def mortar_share(reach: float, near: float, far: float, offset: float = 0.0, area: bool = False,
+                 steps: int = 90) -> float:
+    """The chance a mortar landing `near`-`far` from a point `offset` from the boss's centre (any direction; uniform in
+    distance, or over the ring's area with `area`) falls within `reach` (its area radius + the boss's hit radius) of the
+    centre: a grid over distance and direction (as frost_chunk_chance)."""
+    if reach <= 0 or far <= 0:
+        return 0.0
+    near, far = max(near, 0.0), max(far, near)
+    hit = 0
+    for i in range(steps):
+        u = (i + 0.5) / steps
+        d = math.sqrt(near ** 2 + u * (far ** 2 - near ** 2)) if area else near + (far - near) * u
+        for j in range(2 * steps):
+            a = math.pi * (j + 0.5) / steps
+            x, y = offset + d * math.cos(a), d * math.sin(a)
+            hit += x * x + y * y <= reach * reach
+    return hit / (2 * steps * steps)
+
+
+def mortar_landed_model(name: str, count: float, radius: float, near: float, far: float, boss_radius: float,
+                        boss_how: str = "") -> tuple[list[dict], list[dict]]:
+    """(GEM67, see above) (DPS "more" lines for the skill `name`, notes): `count` PoB's ProjectileCount, `radius` its
+    AreaOfEffectRadius, `near` / `far` the landing distances (all in game units, 10 a metre), `boss_radius` metres."""
+    count, radius = number(count), number(radius)
+    if count <= 0 or radius <= 0:
+        return [], []
+    reach, lo, hi = radius / 10 + boss_radius, near / 10, far / 10
+    share = mortar_share(reach, lo, hi)
+    landed = count * share
+    if landed <= 0:
+        return [], []
+    rows = {"over the ring's area": count * mortar_share(reach, lo, hi, area=True),
+            "from the boss's edge": count * mortar_share(reach, lo, hi, offset=boss_radius),
+            "PoB's one": 1.0}
+    return [raw_mod("DPS", "MORE", 100 * (landed - 1), name)], [{
+        "label": f"{name}: its mortars that land on the boss*", "value": f"x{landed:.3f}",
+        "confidence": "LOW", "entry": MORTAR_ENTRY,
+        "basis": (f"PoB scores one hit a use; the game fires {count:g} projectiles from the struck target that land "
+                  f"{lo:g}-{hi:g} m away, each an area of {radius / 10:.2f} m: one hits the boss ({boss_radius:g} m"
+                  f"{'; ' + boss_how if boss_how else ''}) when it lands within {reach:.2f} m of its centre, {share:.0%} "
+                  f"(landing distance uniform, from the target's centre: LOW): {landed:.2f} hits a use. Rows: "
+                  + "; ".join(f"{k} x{v:.3f}" for k, v in rows.items())),
+        "play": f"{name}'s mortars land around the boss: larger area puts more of them on it (x{landed:.2f} now)."}]
+
+
 # (GEM43; RESEARCH59 R59-3, research/shockwave-totem-melee-limit-r59.md, MEDIUM) A stat set given a flag PoB's data lacks
 # (engine/bridge.lua SET_FLAG_READINGS): Shockwave Totem's "Jagged Ground Eruption" (Shockwave Slam's set 2) as Melee, so
 # "Melee Damage" lines reach it (PoB's baseFlags had no melee; the game's set inherits the Slam's attack_is_melee_override,
@@ -17560,10 +17734,38 @@ HARBINGER_ENTRY = "model-gem47-harbinger-of-madness-apparitions"
 HARBINGER_LIMIT_ROW = 1.0  # (apparitions a second in the hidden-limit row: R65-6's suggested row, UNVERIFIED)
 
 
+# (GEM67; MECHD15's routed template) The KILL path, skill_grants_spawn_harbinger_of_madness_orb_on_melee_kill_once_per_
+# timer_ms 50 ("Draws out an Unstable Apparition from enemies you kill with Melee Hits, no more than once every 0.05
+# seconds"): against a preset WITH adds (bosses.kill_stats' AddKillsPerSecond, AddLife), an add killed beside the boss
+# by a melee hit gives an apparition that charges the nearest enemy, the boss. As Crushing Fear's on-kill Shockwave
+# (AUDIT40 A40-53, the manager: the presets hold no data on where adds die) it is a labelled ROW, never the headline:
+# min(add kills a second, 1 / 0.05 s) apparitions (every add killed by a melee hit: UNVERIFIED), each at PoB's hit with
+# the add's Power (KeywordPopups: a Normal monster 1; harbinger_of_madness_damage_+%_final_per_power_of_source_enemy 5)
+# instead of the boss's 20, plus 8% of the add's Life (harbinger_of_madness_additional_damage_from_%_source_enemy_life;
+# its "unscalable" damage taken at face value, LOW).
+HARBINGER_KILL_EVERY = 0.05  # s (the stat's 50 ms)
+HARBINGER_POWER_MORE, HARBINGER_BOSS_POWER, HARBINGER_ADD_POWER, HARBINGER_LIFE_SHARE = 5.0, 20.0, 1.0, 0.08
+
+
+def harbinger_kill_row(per_hit: float, kills: float, add_life: float) -> tuple[float, str]:
+    """(GEM67, above) (the add-kill row's DPS, how): apparitions from adds the build kills in melee beside the boss."""
+    kills, add_life = max(number(kills), 0.0), max(number(add_life), 0.0)
+    if kills <= 0 or per_hit <= 0:
+        return 0.0, "no adds in this preset: no kill apparitions"
+    rate = min(kills, 1 / HARBINGER_KILL_EVERY)
+    each = (per_hit / (1 + HARBINGER_POWER_MORE * HARBINGER_BOSS_POWER / 100)
+            * (1 + HARBINGER_POWER_MORE * HARBINGER_ADD_POWER / 100) + HARBINGER_LIFE_SHARE * add_life)
+    return rate * each, (f"{rate:.2f} add kills a second in melee beside the boss (the preset's; at most one apparition "
+                         f"per {HARBINGER_KILL_EVERY:g} s) x {each:,.0f} (the hit at the add's Power 1, + 8% of its "
+                         f"{add_life:,.0f} Life)")
+
+
 def harbinger_model(per_hit: float, hits: float, how: str,
-                    forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                    forbidden: set[str] = frozenset(), adds: tuple[float, float] = (0.0, 0.0)
+                    ) -> tuple[list[dict], list[dict]]:
     """Harbinger of Madness's apparitions drawn from the boss (see above): `per_hit` PoB's AverageDamage for the skill,
-    `hits` the build's melee hits a second on the boss, `how` where they come from."""
+    `hits` the build's melee hits a second on the boss, `how` where they come from; `adds` (GEM67): the preset's (add
+    kills a second, an add's Life) for the kill-path row."""
     if HARBINGER_ENTRY in forbidden:
         return [], []
     label = f"{HARBINGER}: an apparition per melee hit on the boss*"
@@ -17574,12 +17776,15 @@ def harbinger_model(per_hit: float, hits: float, how: str,
                      "play": "Harbinger of Madness needs melee hits on the boss: each draws out an apparition."}]
     dps = hits * per_hit
     capped = min(hits, HARBINGER_LIMIT_ROW) * per_hit
+    kill_dps, kill_how = harbinger_kill_row(per_hit, adds[0], adds[1])  # (GEM67: a row only)
     return [added_input("Harbinger", dps)], [{
         "label": label, "value": f"+{dps:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": HARBINGER_ENTRY,
         "basis": (f"{hits:.2f} melee hits a second on the boss ({how}) x one apparition each (R65-6, MEDIUM-LOW: no "
                   f"cooldown or cap found) x {per_hit:,.1f} a hit (PoB's, x2.0 from the boss's 20 Power; PoB rates the "
                   f"skill at 0 uses, so it scores none); the 8% of Life part needs a slain enemy, never the boss. Row: "
-                  f"a hidden limit of {HARBINGER_LIMIT_ROW:g} a second (UNVERIFIED) +{capped:,.0f}"),
+                  f"a hidden limit of {HARBINGER_LIMIT_ROW:g} a second (UNVERIFIED) +{capped:,.0f}; adds killed beside "
+                  f"the boss (a row, never the headline: where adds die isn't in the presets): +{kill_dps:,.0f} more "
+                  f"({kill_how})"),
         "play": (f"Hit the boss in melee: each hit draws out an apparition that explodes on it. Without melee hits +0; "
                  f"with this build's {hits:.2f} a second +{dps:,.0f} DPS.")}]
 
@@ -35363,6 +35568,49 @@ def splinter_life_stages(support: dict) -> list[tuple[float, float]]:
 TOTEM_OWN_MODEL = {"Spell Totem", "Ancestral Warrior Totem"}
 
 
+# (GEM67) Cirel's Cultivation and Greatwood II (SupportCirelsCultivationPlayer / SupportGreatwoodPlayerTwo, game
+# 26650308; both also one-totem supports, TOTEM_ONE_STAT): "Totems created by Supported Skills deal {0}% more damage per
+# allied Totem in effect radius" (damage_+%_final_per_totem_in_radius_from_support_greatwood 10 / 6) and "{0}% increased
+# area of effect per allied Totem" (5 / 6), "up to {0} Totems" (support_greatwood_maximum_number_of_active_totems_in_
+# radius_for_effects 5 / 6), counted in a 4 m radius (support_greatwood_number_of_active_totems_in_base_radius_to_track
+# 40). PoB reads none (SkillStatMap / Modules: no hit). Allied Totems near the supported one: the build's OTHER totem
+# skills' totems, each taken to keep one placed (totem_count_model's reading of the shared Totem Limit), all at the boss
+# and so within 4 m of each other (MEDIUM: the play line places them together); held to the cap. "N% more per" adds:
+# x(1 + N% n) damage, + N% n area, on the supported skill. Row: no other totem placed beside it (x1, PoB's). The
+# Life regeneration per Totem (support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius) moves no
+# number: the tool doesn't model totems dying. Nothing else carries the stats (checked: the stats' sets, the two
+# supports only; Mods / PassiveSkills: none).
+GREATWOOD_DAMAGE = "damage_+%_final_per_totem_in_radius_from_support_greatwood"
+GREATWOOD_AREA = "area_of_effect_+%_per_totem_in_radius_from_support_greatwood"
+GREATWOOD_CAP = "support_greatwood_maximum_number_of_active_totems_in_radius_for_effects"
+GREATWOOD_ENTRY = "model-gem67-greatwood-allied-totems"
+
+
+def greatwood_model(main: Skill, group: list[Skill], skills: list[Skill]) -> tuple[list[dict], list[dict]]:
+    """(GEM67, see above) Cirel's Cultivation / Greatwood II's more damage and area per allied Totem near the supported one."""
+    per = max((number(s.support_stats.get(GREATWOOD_DAMAGE)) for s in group), default=0.0)
+    if per <= 0:
+        return [], []
+    area = max((number(s.support_stats.get(GREATWOOD_AREA)) for s in group), default=0.0)
+    cap = max((number(s.support_stats.get(GREATWOOD_CAP)) for s in group), default=0.0) or 1.0
+    others = sorted({s.name for s in skills if s.totem_limit > 0 and s.group != main.group})
+    n = min(float(len(others)), cap)
+    if n <= 0:
+        return [], [{"label": f"{main.name}: allied Totems nearby (Cirel's Cultivation / Greatwood II)", "value": 0,
+                     "confidence": "MEDIUM", "entry": GREATWOOD_ENTRY,
+                     "basis": "the build has no other totem skill, so no allied Totem stands beside it: no bonus",
+                     "play": "Place another totem skill's totem beside it for its per-Totem bonus."}]
+    mods = [raw_mod("Damage", "MORE", per * n, main.name)] + ([raw_mod("AreaOfEffect", "INC", area * n, main.name)]
+                                                               if area > 0 else [])
+    return mods, [{
+        "label": f"{main.name}: more damage per allied Totem nearby (Cirel's Cultivation / Greatwood II)*",
+        "value": f"x{1 + per * n / 100:.3f}", "confidence": "MEDIUM", "entry": GREATWOOD_ENTRY,
+        "basis": (f"{per:g}% more damage and {area:g}% increased area per allied Totem in its 4 m, up to {cap:g}: "
+                  f"{n:g} from {', '.join(others)} (one each kept placed, all at the boss); PoB reads neither"),
+        "play": (f"Place {', '.join(others)} beside {main.name}'s totem at the boss: without them x1.000; with "
+                 f"them x{1 + per * n / 100:.3f}.")}]
+
+
 def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[str] = (),
                       stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """More totems than one for the main skill's totem (see above): a speed line on the main skill and its note."""
@@ -35372,7 +35620,8 @@ def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[s
     if any(number(s.support_stats.get(TOTEM_ONE_STAT)) > 0 for s in group):
         mods, notes = one_totem_ailments(main, group)  # ("Supported Skills can only have one active Totem": no extra speed)
         more, more_notes = splinter_model(main, group, stats or {})
-        return mods + more, notes + more_notes
+        grove, grove_notes = greatwood_model(main, group, skills)  # (GEM67: Cirel's Cultivation / Greatwood II)
+        return mods + more + grove, notes + more_notes + grove_notes
     if any(s.name in TOTEM_OWN_MODEL for s in group):
         return [], []
     summoner = next((s for s in group if s.totem_limit > 0), None)

@@ -6720,6 +6720,10 @@ function bridge.useRates(args)
 				rageCost = type(output.RageCost) == "number" and jsonNumber(output.RageCost) or nil,
 				esPerSecond = type(output.ESPerSecondCost) == "number" and jsonNumber(output.ESPerSecondCost) or nil,  -- (MECHB66)
 				repeats = jsonNumber(output.Repeats or 1),
+				-- (GEM67, models.mortar_landed: a mortar skill's projectiles that land on the boss) PoB's ProjectileCount
+				-- and AreaOfEffectRadius (units) for the skill as calculated
+				projectileCount = type(output.ProjectileCount) == "number" and jsonNumber(output.ProjectileCount) or nil,
+				areaRadius = type(output.AreaOfEffectRadius) == "number" and jsonNumber(output.AreaOfEffectRadius) or nil,
 				-- (MECHB86, models.granted_main_model: "Hits with this Weapon" per weapon; RESEARCH78 R78-3) which weapon an
 				-- Attack hits with: "both" when dual wielding and each use hits with both (PoB's doubleHitsWhenDualWielding /
 				-- combinesHitsWhenDualWielding, CalcOffence 3200-3215), "alternate" when dual wielding otherwise (PoB's default
@@ -7822,6 +7826,15 @@ local modelSupportStats = {
 	["support_minions_ignite_for_%_max_life"] = true,
 	-- (MECHB65) and its burning radius (Infernal Legion I 15, II 20, Catha's Brilliance 20)
 	["infernal_legion_minion_burning_effect_radius"] = true,
+	-- (GEM67) Crescendo's Final Strike twice (models.CRESCENDO_STAT); Corpse Conservation (models.CORPSE_KEEP_SUPPORT)
+	["repeat_last_step_of_combo_attack"] = true,
+	["base_chance_to_not_consume_corpse_%"] = true,
+	-- (GEM67) Cirel's Cultivation / Greatwood II per allied Totem (models.greatwood_model)
+	["damage_+%_final_per_totem_in_radius_from_support_greatwood"] = true,
+	["area_of_effect_+%_per_totem_in_radius_from_support_greatwood"] = true,
+	["support_greatwood_maximum_number_of_active_totems_in_radius_for_effects"] = true,
+	-- (GEM67) Durability's extra Hits an object (models.DURABILITY_STAT: Tempest Bell, Tornado Shot)
+	["support_number_of_additional_uses_before_expiry"] = true,
 }
 
 -- (MECHB30, M1-2) PoB's computed cooldown of a skill with a base cooldown (calcSkillCooldown, global in CalcOffence),

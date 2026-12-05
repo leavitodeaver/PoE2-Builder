@@ -1,0 +1,175 @@
+# GEM67 (5 Dec 2026): gem stats from the coverage ranking's gem-stat "behaviour" slice (coverage_claims.md), each with
+# its evidence: a model of ours that reads it, or settled as moving nothing the tool calculates.
+
+# Batch A (GEM67, 5 Dec).
+
+- id: model-gem67-mortar-landing
+  title: "Mortar skills (Volcanic Eruption, Molten Shower, Ancestral Cry's eruption): their projectiles that land on the boss (PoB: one hit a use)"
+  kind: model
+  model: mortar_landed_model
+  stats: ["skill_mortar_minimum_projectile_distance", "skill_mortar_maximum_projectile_distance"]
+  skill: [Volcanic Eruption, Molten Shower, Ancestral Cry]
+  confidence: LOW
+  notes: >-
+    models.mortar_landed_model / assumptions.mortar_landing (GEM67): game 26650308 GrantedEffectStatSets
+    TriggeredVolcanicEruptionPlayer (4 projectiles, radius 10, landing 5-15 units), TriggeredMoltenShowerPlayer (4 per
+    level 1-40, radius 10, 5-15), AncestralCryProjectilePlayer (3, radius 8, 5-15); ActiveSkills: "Fire molten Projectiles
+    from the struck target, which will land nearby dealing Attack damage in an area". PoB scores each as one area hit a
+    use (no dpsMultiplier in their data; checked: grep ProjectileNoCollision / GroundTargetedProjectile / mortar over
+    PoB's Modules: no hit; output.DpsMultiplier is skillData.dpsMultiplier x DPS mods, CalcOffence 4065). A use is now
+    N x q hits: N = PoB's ProjectileCount for the skill (bridge useRates projectileCount), q = the share of landings
+    within the area radius (PoB's AreaOfEffectRadius, bridge useRates areaRadius) + the boss's hit radius
+    (bosses.hit_radius) of its centre, the landing distance uniform in [min, max] from the target's centre (LOW: the
+    game's draw isn't exported; none of these sets carries projectile_uses_contact_position). 0.3 m boss, no area
+    modifiers: Volcanic Eruption 4 x 80% = x3.2, Ancestral Cry's 3 x 60% = x1.8. Rows: uniform over the ring's area,
+    from the boss's edge, PoB's one. Frost Darts' Ice Chunks (FrostDartsIceMortarPlayer, 5-17) keep MECH-B's
+    frost_darts_model. Nothing else carries the two stats (checked: game 26650308 GrantedEffectStatSets, both ids: those
+    5 player sets; Mods and PassiveSkills: none; PoB reads neither outside Data/Skills).
+  sources: ["builder/search/models.py (mortar_share, mortar_landed_model, MORTAR_SKILLS)",
+            "builder/search/assumptions.py (mortar_landing)", "engine/bridge.lua (useRates projectileCount / areaRadius)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Volcanic Eruption on an Ignited training dummy: count the eruption damage numbers per trigger (about 3 of 4)."
+  status: proposed
+
+- id: model-gem67-corpse-keep
+  title: "Chance to not destroy a consumed Corpse (Corpse Conservation, the unique, the corpse passives): each corpse serves 1 / (1 - p) uses"
+  kind: model
+  model: corpse_keep_factor
+  stats: ["base_chance_to_not_consume_corpse_%"]
+  skill: [Corpse Conservation, Profane Ritual, Volatile Dead]
+  confidence: MEDIUM
+  notes: >-
+    Game 26650308: SupportCorpseConservationPlayer 25 ("Corpses consumed by Supported Skills have 25% chance to not be
+    destroyed"), Mods UniqueChanceToNotConsumeCorpse1 25, PassiveSkills corpses7 / corpses8 / corpses10 ("N% chance to
+    not destroy Corpses when Consuming Corpses"; 100: "Don't destroy Corpses when Consuming Corpses"). PoB parses the
+    line to nothing (ModCache 2226 / 3219 / 4359: {{}, leftover}) and maps the stat nowhere (no SkillStatMap / Modules
+    reader). models.corpse_supply now multiplies the build's corpse supply by 1 / (1 - p) for the lines (CORPSE_KEEP_STAT,
+    Assumptions.models from the build's lines), and corpse_model / corpse_share by the support's own chance on top for
+    the skills it supports (bridge modelSupportStats); chances add, held to 99%. A corpse not destroyed stays for the
+    next use (the reading, MEDIUM: the text is plain). Moves every supply-limited corpse skill (Detonate Dead, Volatile
+    Dead, Bitter Dead, Decompose, Profanity, Unearth) where the build has a corpse source; none: still 0. The same stat
+    is a QUALITY stat of Profane Ritual and Volatile Dead (0.5 a point, 10% at 20: GrantedEffectQualityStats 53 / 146;
+    PoB act_int.lua qualityStats), read from their level stats (gem_stat_skills) as their own chance.
+  sources: ["builder/search/models.py (corpse_keep_chance, corpse_keep_factor, corpse_keep_support, corpse_supply)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 2226, 3219, 4359"]
+  test_in_game: "Not needed (the text is plain)."
+  status: proposed
+
+- id: model-gem67-crescendo
+  title: "Crescendo I / II: the Final Strike performed twice in succession (PoB: the stat read nowhere)"
+  kind: model
+  model: combo_sequence_model
+  stats: ["repeat_last_step_of_combo_attack"]
+  skill: [Crescendo I, Crescendo II]
+  confidence: MEDIUM
+  notes: >-
+    SupportCrescendoPlayer / Two (requireSkillTypes PerformsFinalStrike), implicit repeat_last_step_of_combo_attack:
+    "Final Strike of Supported Skills can be performed twice in succession" (gem_stat_descriptions). PoB maps it nowhere
+    (SkillStatMap.lua: no entry; Modules: no reader); Crescendo II's faster non-Final Strikes are PoB's (sup_int.lua
+    Speed MORE unless Condition FinalStrike, in each step set's Speed). models.combo_sequence_model(repeat_final=True)
+    runs the combo (COMBO_SEQUENCES: Ice Strike, Tempest Flurry, Shred, Primal Strikes) with its last step twice, the
+    support read from the main skill's supports (bridge modelSupportStats). The player uses the repeat (why the support
+    is socketed: the headline). Nothing else carries the stat (checked: game 26650308 GrantedEffectStatSets, the two
+    Crescendo sets only; Mods / PassiveSkills: none).
+  sources: ["builder/search/models.py (CRESCENDO_STAT, combo_sequence_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportCrescendoPlayer)"]
+  test_in_game: "Not needed (the text is plain)."
+  status: proposed
+
+- id: model-gem67-disengage-second-shockwave
+  title: "Disengage's quality: a chance for an additional Shockwave on each Parried consume (PoB: read nowhere)"
+  kind: model
+  model: shock_set_model
+  stats: ["disengage_%_chance_for_additional_shockwave"]
+  skill: [Disengage]
+  confidence: MEDIUM
+  notes: >-
+    GrantedEffectQualityStats (game 26650308) and PoB's DisengagePlayer qualityStats: 1% a quality point ("{0}% chance
+    for an additional Shockwave"), 20% at 20. PoB maps it nowhere (SkillStatMap / Modules: no reader). GEM19's
+    Parried model (models.shock_set_model, PARRIED_SETS Disengage: the Shockwave only on hits that Consume Parried) now
+    counts 1 + chance Shockwaves a consume, the chance read from Disengage's level stats (gem_stat_skills). Nothing else
+    carries the stat (checked: its sets and quality rows; Mods / PassiveSkills: none).
+  sources: ["builder/search/models.py (DISENGAGE_SECOND, shock_set_model)"]
+  test_in_game: "Not needed (the text is plain)."
+  status: proposed
+
+- id: model-gem67-greatwood-allied-totems
+  title: "Cirel's Cultivation / Greatwood II: more damage and area per allied Totem near the supported one (PoB: read nowhere)"
+  kind: model
+  model: greatwood_model
+  stats: ["damage_+%_final_per_totem_in_radius_from_support_greatwood", "area_of_effect_+%_per_totem_in_radius_from_support_greatwood",
+          "support_greatwood_maximum_number_of_active_totems_in_radius_for_effects",
+          "support_greatwood_number_of_active_totems_in_base_radius_to_track"]
+  skill: [Cirel's Cultivation, Greatwood II]
+  confidence: MEDIUM
+  notes: >-
+    SupportCirelsCultivationPlayer (10% more damage, 5% increased area, up to 5) and SupportGreatwoodPlayerTwo (6 / 6 /
+    6), Totems counted in 4 m (both 40) (game 26650308; gem_stat_descriptions "deal {0}% more damage per allied Totem in
+    effect radius"). PoB maps none (SkillStatMap / Modules: no hit). models.greatwood_model, in totem_count_model's
+    one-totem branch (both supports are one-totem supports): allied Totems = the build's other totem skills, one each
+    kept placed (the count model's shared-Limit reading), all at the boss so within 4 m (MEDIUM: placed together, the
+    play line), held to the cap; x(1 + N% n) damage and + N% n area on the supported skill; row x1 with none placed
+    beside it. Support stats summed by the bridge (modelSupportStats). Not counted: the per-Totem Life regeneration
+    (support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius), since the tool doesn't model totems
+    dying (left open). Nothing else carries the four (checked: the stats' sets, these two supports only; Mods /
+    PassiveSkills: none).
+  sources: ["builder/search/models.py (greatwood_model, GREATWOOD_*)", "engine/bridge.lua (modelSupportStats)"]
+  test_in_game: "Not needed (the text is plain)."
+  status: proposed
+
+- id: model-gem67-spite-presence-reach
+  title: "Shattering Spite shatters lances only on a boss within its share of your Presence (an OVERCOUNT at range before)"
+  kind: model
+  model: shattering_spite_model
+  stats: ["shattering_spite_%_of_presence_radius"]
+  skill: [Shattering Spite]
+  confidence: MEDIUM-LOW
+  notes: >-
+    ShatteringSpitePlayer shattering_spite_%_of_presence_radius 200 ("Bloodstone Lances are shattered based on 200% of
+    your Presence area"; ActiveSkills: "destroying all Bloodstone Lances on each enemy in your Presence"). PoB reads it
+    nowhere. models.spite_reach: PoB's PresenceRadius x sqrt(200%) (the text's AREA; the id's "radius" would be x2, the
+    upper row, said) + the boss's hit radius; shattering_spite_model (GEM20) now shatters no lance (held at the floor)
+    when the fight distance (Assumptions.fight_metres: PoB's enemyDistance, the conditions' choice) is beyond it, so the
+    distance chooser keeps such a build close. Nothing else carries the stat (checked: Mods / PassiveSkills: none).
+  sources: ["builder/search/models.py (spite_reach, shattering_spite_model)", "builder/search/assumptions.py (fight_metres)"]
+  test_in_game: "Shattering Spite with lances on a target 7 m away: does it explode?"
+  status: proposed
+
+- id: model-gem67-durability-extra-hits
+  title: "Durability: objects take +2 Hits before they're destroyed (Tempest Bell's shockwaves, Tornado Shot's copies)"
+  kind: model
+  model: tempest_bell_model
+  stats: ["support_number_of_additional_uses_before_expiry"]
+  skill: [Durability]
+  confidence: MEDIUM
+  notes: >-
+    SupportDurabilityPlayer support_number_of_additional_uses_before_expiry 2 ("Objects created by Supported Skills can
+    be Hit +2 times"; requireSkillTypes ObjectDurability: Tempest Bell, Tornado Shot, Lightning Rod, Shockchain Arrow in
+    PoB's data). PoB reads it nowhere. Read from the supported skill's supports (bridge modelSupportStats) and added to
+    the Bell's bell_hit_limit (Assumptions.tempest_bell_shockwaves -> tempest_bell_model's limit: shockwaves a Bell are
+    min(limit, duration / 0.3 s)) and the Tornado's tornado_shot_number_of_hits_allowed (Assumptions.tornado_copies ->
+    tornado_copy_model's H). Not counted: Lightning Rod / Shockchain Arrow's rods (their chained-to limit has no model).
+    Nothing else carries the stat (checked: its sets, Durability only; Mods / PassiveSkills: none).
+  sources: ["builder/search/models.py (DURABILITY_STAT)", "builder/search/assumptions.py (tempest_bell_shockwaves, tornado_copies)"]
+  test_in_game: "Not needed (the text is plain)."
+  status: proposed
+
+- id: model-gem67-harbinger-kill-path
+  title: "Harbinger of Madness's kill path: apparitions from adds killed in melee beside the boss (a row, never the headline)"
+  kind: model
+  model: harbinger_model
+  stats: ["skill_grants_spawn_harbinger_of_madness_orb_on_melee_kill_once_per_timer_ms"]
+  skill: [Harbinger of Madness]
+  confidence: LOW
+  notes: >-
+    HarbingerOfMadnessPlayer skill_grants_spawn_harbinger_of_madness_orb_on_melee_kill_once_per_timer_ms 50 ("Draws out an
+    Unstable Apparition from enemies you kill with Melee Hits, no more than once every 0.05 seconds"; game 26650308).
+    PoB reads it nowhere. GEM47's harbinger_model counts the hit path (one apparition per melee hit on the boss); the
+    kill path now gives a ROW (models.harbinger_kill_row): with a preset that has adds (bosses.kill_stats'
+    AddKillsPerSecond / AddLife), min(add kills a second, 20) apparitions, each PoB's hit re-weighted from the boss's
+    Power 20 to a Normal add's 1 (harbinger_of_madness_damage_+%_final_per_power_of_source_enemy 5) + 8% of the add's
+    Life. Never the headline, as Crushing Fear's on-kill Shockwave (AUDIT40 A40-53, the manager: where adds die is in no
+    preset). Nothing else carries the stat (checked: Mods / PassiveSkills: none). MECHD15 routed it (held note, 5 Dec).
+  sources: ["builder/search/models.py (harbinger_kill_row, harbinger_model)", "builder/search/bosses.py (kill_stats)"]
+  test_in_game: "Not needed."
+  status: proposed
+
