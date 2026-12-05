@@ -130,7 +130,7 @@
   status: proposed
 
 - id: model-covp2-sacrifice-of-sight
-  title: 'Sacrifice of Sight (Abyss Timeless keystone): "Projectiles do one of the following at random: Fork / Chain / Chain from Terrain an additional time / Cannot collide with targets" (models.sacrifice_sight_model, COVP2: a note with a row)'
+  title: 'Sacrifice of Sight (Abyss Timeless keystone): "Projectiles do one of the following at random: Fork / Chain / Chain from Terrain an additional time / Cannot collide with targets" (models.sacrifice_sight_model: x0.75 on projectile damage, R92-3)'
   kind: pob_gap
   model: sacrifice_sight
   match: '^(Projectiles do one of the following at random:|Fork an additional time|Chain an additional time|Chain from Terrain an additional time|Cannot collide with targets)$'
@@ -140,11 +140,12 @@
     PoB's ModCache leaves every line as text. On the one scored boss an extra Fork or Chain gives no second hit
     (KeywordPopups Chain: "Enemies cannot be targeted more than once in the same Chain"; Fork splits on the first
     collision and the halves fly past) and Chain from Terrain adds nothing to projectiles already counted on the boss.
-    "Cannot collide with targets": UNVERIFIED whether such a projectile damages what it passes (poe2db's page has the
-    text, no notes; the wiki refused the fetch; RESEARCH question routed). The headline keeps PoB's hits (no change); the
-    note's ROW gives the no-damage reading: 1 in 4 projectiles (each rolling one of four, evenly: UNVERIFIED) deals
-    nothing, x0.75 on the main skill's projectile hits. If research settles the no-damage reading, the row becomes the
-    headline (a MORE -25% on projectile hits). Fork / Chain also matter against adds, which the score leaves out.
+    "Cannot collide with targets" (COVP3, RESEARCH92 R92-3, research/sacrifice-of-sight-collide-terrain-r92.md): such a
+    projectile deals no hit of its own (MEDIUM), so with each projectile rolling one of four, evenly (UNVERIFIED), 1 in 4
+    deals nothing: the HEADLINE is x0.75 on a projectile main skill's damage (a Damage MORE -25%; an OVERCOUNT fixed: the
+    headline kept PoB's hits whole before), a ROW x1.00 if such a projectile still damages what it passes. Chain from
+    Terrain can't bring a projectile back onto the boss it hit (R92-3, MEDIUM). Fork / Chain also matter against adds,
+    which the score leaves out.
   sources: ["builder/search/models.py (SIGHT_LINES, sacrifice_sight_model)", "https://poe2db.tw/us/Sacrifice_of_Sight"]
   status: proposed
 

@@ -110,9 +110,11 @@ def test_banner_lines_sight_and_circular_teachings():
     from builder.search.models import Skill
 
     sight = ["Projectiles do one of the following at random:", "Fork an additional time", "Cannot collide with targets"]
-    row = models.sacrifice_sight_model(sight, Skill("Lightning Arrow", attack=True), True)
+    mods, row = models.sacrifice_sight_model(sight, Skill("Lightning Arrow", attack=True), True)  # (COVP3: R92-3)
     assert "x0.75" in row[0]["value"] and row[0]["entry"] == models.SIGHT_ENTRY
-    assert models.sacrifice_sight_model(["Fork an additional time"], None, True) == []
+    assert mods == [models.raw_mod("Damage", "MORE", -25.0, "Lightning Arrow", tag=models.SIGHT_ENTRY)]
+    assert models.sacrifice_sight_model(sight, Skill("Boneshatter", attack=True), False)[0] == []
+    assert models.sacrifice_sight_model(["Fork an additional time"], None, True) == ([], [])
     assert models.circular_teachings_model(["Gain no inherent bonus from Dexterity"])[0] == [
         models.raw_mod("NoDexterityAttributeBonuses", "FLAG", 1, tag=models.CIRCULAR_ENTRY)]
     for text, entry in ((res, "model-covp2-banner-lines"),

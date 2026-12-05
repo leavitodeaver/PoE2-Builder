@@ -47408,11 +47408,13 @@ def banner_res_model(texts: Iterable[str], has_banner: bool, forbidden: set | fr
 #   fly on past it); hits on the King's adds aren't scored. 0.
 # - Chain from Terrain an additional time: a projectile that meets terrain before the boss is redirected; the tool
 #   already lands every projectile it counts on the boss, so nothing more. 0.
-# - "Cannot collide with targets": UNVERIFIED whether such a projectile still damages what it passes (Pierce-like) or
-#   nothing (RESEARCH question routed; poe2db and the wiki give no answer, the wiki refused the fetch). The headline
-#   leaves PoB's hits whole (the line moves nothing on that reading); a ROW shows the other reading: each projectile rolls
-#   one of the four at random (taken as even and per projectile: UNVERIFIED), so 1 in 4 deals nothing, x0.75 on the
-#   main skill's projectile hits. Not a flat cut on an unverified claim (CLAUDE.md rule 5): the row says so.
+# - "Cannot collide with targets" (COVP3, RESEARCH92 R92-3, research/sacrifice-of-sight-collide-terrain-r92.md: an
+#   OVERCOUNT before, when the headline left PoB's hits whole): such a projectile deals no hit of its own (MEDIUM: KeywordPopups
+#   Projectile "impacts with targets when it hits them", Pierce is what lets one pass and still damage; Ball Lightning's
+#   "The Projectile itself does not Hit enemies"), so with each projectile rolling one of the four at random, evenly
+#   (UNVERIFIED: no weights in any table, poe2db or patch note), 1 in 4 deals nothing: the headline x0.75 on the main
+#   skill's projectile damage (a Damage MORE, so the ailments its hits would make go too). A ROW: x1.00 if such a
+#   projectile still damages what it passes. Terrain chain: no re-hit of the boss already hit (R92-3, MEDIUM).
 SIGHT_LINES = re.compile(r"^(Projectiles do one of the following at random:|Fork an additional time|Chain an additional "
                          r"time|Chain from Terrain an additional time|Cannot collide with targets)$", re.I)
 SIGHT_HEAD = re.compile(r"^Projectiles do one of the following at random:$", re.I)
@@ -47420,22 +47422,27 @@ SIGHT_ENTRY = "model-covp2-sacrifice-of-sight"
 
 
 def sacrifice_sight_model(texts: Iterable[str], main: "Skill | None", projectile: bool,
-                          forbidden: set | frozenset = frozenset()) -> list[dict]:
-    """(SIGHT_LINES' note) The keystone's note: nothing in the headline, a row for the no-damage reading of "Cannot
-    collide with targets". `projectile`: the main skill fires Projectiles."""
+                          forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(SIGHT_LINES' note) (mods, notes): x0.75 on a projectile main skill's damage (R92-3; a x1.00 row), else a note.
+    `projectile`: the main skill fires Projectiles."""
     if SIGHT_ENTRY in forbidden or not any(SIGHT_HEAD.match(str(t).strip()) for t in texts):
-        return []
+        return [], []
     who = main.name if main is not None else "the main skill"
-    return [{"label": "Sacrifice of Sight (Projectiles: Fork / Chain / Chain from Terrain / Cannot collide)*",
-             "value": "x1.00 headline" + (" (row: x0.75 on its projectile hits)" if projectile else ""),
-             "confidence": "LOW (UNVERIFIED: what a non-colliding projectile does)", "entry": SIGHT_ENTRY,
-             "basis": ("on the one boss, an extra Fork or Chain gives no second hit (a Chain can't target an enemy twice: "
-                       "KeywordPopups Chain) and Chain from Terrain adds nothing to projectiles already counted on the "
-                       "boss; " + (f"{who} fires Projectiles: if 'Cannot collide with targets' projectiles deal no damage "
-                                   "(UNVERIFIED; each projectile taken to roll one of the four, evenly), 1 in 4 misses, "
-                                   "x0.75 on its projectile hits (the row); if they pass through dealing damage, nothing "
-                                   "changes (the headline, PoB's)" if projectile else
-                                   f"{who} fires no Projectiles: nothing"))}]
+    cut = projectile and main is not None
+    note = {"label": "Sacrifice of Sight (Projectiles: Fork / Chain / Chain from Terrain / Cannot collide)*",
+            "value": "x0.75 on its projectile damage" if cut else "x1.00",
+            "confidence": "MEDIUM-LOW (R92-3: no hit when not colliding MEDIUM; even odds UNVERIFIED)",
+            "entry": SIGHT_ENTRY,
+            "basis": ("on the one boss, an extra Fork or Chain gives no second hit (a Chain can't target an enemy twice: "
+                      "KeywordPopups Chain) and Chain from Terrain can't bring a projectile back onto the boss it hit "
+                      "(R92-3, MEDIUM); " + (f"{who} fires Projectiles: 'Cannot collide with targets' projectiles deal no "
+                                             "hit (RESEARCH92 R92-3, MEDIUM), and each projectile rolls one of the four "
+                                             "(taken as even: UNVERIFIED), so 1 in 4 deals nothing: x0.75 on its "
+                                             "projectile damage. Row: if such a projectile still damages what it passes, "
+                                             "x1.00" if cut else f"{who} fires no Projectiles: nothing"))}
+    if not cut:
+        return [], [note]
+    return [raw_mod("Damage", "MORE", -25.0, main.name, tag=SIGHT_ENTRY)], [note]
 
 
 # Circular Teachings (COVP2; the Kalguuran Timeless keystone kalguur_keystone_2, LegionPassives.lua 8401; the open

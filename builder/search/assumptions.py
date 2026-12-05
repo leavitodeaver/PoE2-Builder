@@ -6765,9 +6765,10 @@ class Assumptions:
                 r.get("name") in conditions_mod.BANNERS and not r.get("disabled") for r in skills), forbidden)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.SIGHT_HEAD.match(t.strip()) for t in texts):  # (COVP2: models.SIGHT_LINES' note)
-            hand_notes = hand_notes + models.sacrifice_sight_model(
+            covp2_mods, covp2_notes = models.sacrifice_sight_model(  # (COVP3: R92-3's x0.75 in the headline)
                 texts, main, main is not None and (main.projectile_attack or bool(
                     {"Projectile", "CrossbowAmmoSkill"} & set(main_types))), forbidden)
+            hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.CIRCULAR_NO_DEX.match(t.strip()) for t in texts):  # (COVP2: models.CIRCULAR_NO_DEX's note)
             covp2_mods, covp2_notes = models.circular_teachings_model(texts, forbidden)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
