@@ -2791,7 +2791,25 @@ class Search:
         changed = self.choose_curse_lapse() or changed
         changed = self.choose_remnant_walk() or changed
         self.weigh_life()
+        self.note_curse_reach()
         return changed
+
+    def note_curse_reach(self) -> None:
+        """(SEARCH62, gems.CURSE_REACH) The play guide's note for curses the search skipped because their usable gem level
+        can't curse the boss (Gems.curse_short: the cap, the boss's level, what the gem level that lifts it needs), so a
+        player who wants one knows what's short. Only curses the build doesn't hold (a held one is the models' to read)."""
+        self.play_notes.pop("curse_reach", None)
+        short = getattr(self.gems, "curse_short", None) or {}
+        if not short:
+            return
+        held = {g["name"] for group in self.build.groups() for g in group["gems"]}
+        lines = [text for name, text in sorted(short.items()) if name not in held]
+        if lines:
+            self.play_notes["curse_reach"] = {
+                "label": "Curses left out: their gem level can't curse the boss",
+                "value": f"{len(lines)} curse(s)",
+                "basis": "; ".join(lines),
+                "confidence": "game data (the curse gems' level cap per gem level, read at PoB's level for this build)"}
 
     def choose_remnant_walk(self) -> bool:
         """(MECHC67, the manager 26 Nov 11:47; assumptions.TARGET_REMNANTS' note) For a moving build beyond reach of the

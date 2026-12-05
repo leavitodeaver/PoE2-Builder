@@ -5652,6 +5652,28 @@ end
 -- Character level and attributes each level of each gem needs, as PoB computes them: lets the
 -- search use a gem at the highest level the build can actually equip
 function bridge.gemRequirements(args)
+	-- (SEARCH62; MECHB101 via the manager, 4 Dec 17:18) A granted effect's stat value at a gem level, from its stat sets'
+	-- per-level rows (the value's place in `stats`) or constantStats; nil when no set carries the stat. gemRequirements hands
+	-- curse gems' level cap (skill_curses_cannot_apply_to_targets_above_level: 0 = none) on per level, so the search knows the
+	-- lowest level whose curse reaches the boss (gems.curse_reach_level).
+	local function gemLevelStat(grantedEffect, level, statName)
+		for _, statSet in ipairs(grantedEffect and grantedEffect.statSets or { }) do
+			for index, name in ipairs(statSet.stats or { }) do
+				if name == statName then
+					local row = statSet.levels and statSet.levels[level]
+					if row and row[index] ~= nil then
+						return row[index]
+					end
+				end
+			end
+			for _, pair in ipairs(statSet.constantStats or { }) do
+				if pair[1] == statName then
+					return pair[2]
+				end
+			end
+		end
+		return nil
+	end
 	local results = setmetatable({ }, { __jsontype = "object" })
 	for _, name in ipairs(args.names) do
 		local gemData = gemByName(name)
@@ -5663,7 +5685,8 @@ function bridge.gemRequirements(args)
 			end
 			setGemRequirements(instance)
 			levels[#levels + 1] = { level = level, levelRequirement = instance.reqLevel,
-				str = instance.reqStr, dex = instance.reqDex, int = instance.reqInt }
+				str = instance.reqStr, dex = instance.reqDex, int = instance.reqInt,
+				curseCap = gemLevelStat(gemData.grantedEffect, level, "skill_curses_cannot_apply_to_targets_above_level") }
 		end
 		results[name] = levels
 	end
@@ -6005,8 +6028,10 @@ function bridge.gemDeltas(args)
 		local ok, output
 		if case.newGroup then
 			local group = { label = "", enabled = true, gemList = { }, includeInFullDPS = case.fullDPS or nil }
-			for _, name in ipairs(case.newGroup) do
-				group.gemList[#group.gemList + 1] = gemInstance(gemByName(name), case.level, case.quality)
+			for index, name in ipairs(case.newGroup) do
+				-- (SEARCH62) case.levels: each gem's own level (a Blasphemy screen with each curse at its usable level)
+				local level = case.levels and case.levels[index] or case.level
+				group.gemList[#group.gemList + 1] = gemInstance(gemByName(name), level, case.quality)
 			end
 			list[#list + 1] = group
 			ok, output = pcall(derivedCalc, run, args.fields)

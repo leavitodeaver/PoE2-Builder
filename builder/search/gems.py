@@ -56,6 +56,47 @@ CURSE_SEEDS = curse_seeds_on()
 CURSE_SECONDS = 45.0
 CURSE_SCREEN_KEEP = 2  # curses (screened with every seed in) whose seed variants and fills are tried
 CURSE_DAMAGE = re.compile(r"^Supports Curse.*\b(trigger|spawns?|damag\w*|erupt\w*)\b", re.S | re.I)
+# (SEARCH62; MECHB101 via the manager, 4 Dec 17:18) CURSES THAT CAN'T REACH THE BOSS. A curse gem under level 18 "does not
+# apply to enemies above level N" (skill_curses_cannot_apply_to_targets_above_level, models.CURSE_LEVEL_STAT: 20 at gem
+# level 1 to 78 at 17, 0 = no cap from 18) and the bosses score at level 82 (assumptions.enemy_level). Which curses carry it
+# (checked: MECH100's search over every Stats.json id and stat-set row, models.py's curse comment; again here over every
+# skill in the vendored PoB's Data/Skills holding SkillType.AppliesCurse or the stat: the six player curse gems Despair,
+# Elemental Weakness, Enfeeble, Temporal Chains, Vulnerability and Repulsion carry it; Blasphemy, Cast Curse on Block, Hand
+# of Chayula, the curse supports and the spectres' curse skills don't; the game's other four curse skills (Conductivity,
+# Flammability, Hypothermia, Punishment: ActiveSkills 26650308) have no PoB gem the search could offer, and per MECH100
+# no cap; patch notes: no hit, not evidence of absence). The models already give such a curse no share on the boss
+# (models.curse_level_capped, MECH100 / MECH101), but the search's screens rank curses by PoB's what-if, which applies
+# the curse anyway: Blasphemy's screen could pick a capped curse, its full rescore then read nothing and the step dropped
+# Blasphemy without trying the next curse (spirit_round's SEARCH36 note); the screen also put Blasphemy and EVERY curse
+# at the lowest level any of them could be used at, so one curse the attributes held low dragged every curse under the
+# cap; the hand-cast curse trial and meta_round spent real trials on curses that land nothing. With
+# POE2_SEARCH_CURSE_REACH=1 (OFF until measured): each curse is screened at its own usable level; a curse whose usable
+# level can't reach the boss by the gem data's cap per level (the bridge's gemRequirements curseCap) is checked exactly at
+# the level PoB gives it with the build's +levels (curse_reaches: the group put in, activeSkills levelStats read, taken
+# out); one that can't reach is skipped in the Blasphemy screen, the hand-cast trial and meta_round's spell trials, and
+# what its gem level needs (character level / attributes) is kept in Gems.curse_short for the play guide's note
+# (Search.note_curse_reach). The models' cap still decides every score.
+CURSE_REACH = os.environ.get("POE2_SEARCH_CURSE_REACH", "0") == "1"
+
+
+def curse_cap(levels: list[dict], level: int | None) -> float:
+    """(SEARCH62) The curse level cap at gem `level` from gemRequirements' rows (curseCap; 0 = none or no cap stat)."""
+    row = next((r for r in levels or () if r.get("level") == level), None)
+    try:
+        return float((row or {}).get("curseCap") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def cap_reaches(cap: float, boss_level: float) -> bool:
+    """(SEARCH62) A curse with level cap `cap` (0 = none) lands on a boss of `boss_level` (no boss level read: it lands)."""
+    return cap <= 0 or boss_level <= 0 or boss_level <= cap
+
+
+def curse_reach_level(levels: list[dict], boss_level: float) -> dict | None:
+    """(SEARCH62) The lowest gemRequirements row whose curse reaches `boss_level`, or None when no row does."""
+    return next((r for r in sorted(levels or (), key=lambda r: r.get("level") or 0)
+                 if cap_reaches(curse_cap([r], r.get("level")), boss_level)), None)
 # Groups the search adds whole: their skill and meta gems are raised as the attributes grow (relevel_added)
 SWAP_TRIALS = 3  # (BEAST5) groups a companion is tried in place of per persistent round, cheapest to lose first (search time)
 ADDED_LABELS = (PERSISTENT_LABEL, BLASPHEMY_LABEL, META_LABEL, MARK_LABEL, MIRAGE_LABEL, ROAR_LABEL, CURSE_LABEL)
@@ -507,6 +548,9 @@ class Gems:
         # (SEARCH29, the manager 19 Nov 06:50) only the one task a run flags runs the trial (optimize_task's `curses`):
         # once per line (2b75b's set: lower, C 14,762 / 16,172 short) took every line's gear time
         self.curse_task = False
+        # (SEARCH62, CURSE_REACH) {curse: why it can't reach the boss and what its gem level needs}, for the play guide
+        self.curse_short: dict[str, str] = {}
+        self._boss_level: int | None = None
         self.rng = None  # the task's random.Random (set by the search): which seeds rebuild_main tries; None: the top ones
         self.meta_shortlist: list[str] | None = None  # the same for the meta group's
         self.granted_shortlists: dict[int, list[str]] = {}  # and for each item- or notable-granted meta group's
@@ -1874,6 +1918,62 @@ class Gems:
                 and self.ctx.gem_price(n) is not None and self.affordable(n, 0.0, left) and self.usable(n)
                 and self.usable_level(n)]
 
+    def boss_level(self) -> int:
+        """(SEARCH62) The level the boss is scored at (assumptions.enemy_level), read once per Gems."""
+        if self._boss_level is None:
+            from builder.search.assumptions import enemy_level
+
+            try:
+                self._boss_level = int(enemy_level(self.build) or 0)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                self._boss_level = 0
+        return self._boss_level
+
+    def curse_reaches(self, name: str, gems: list[dict] | None = None, label: str = CURSE_LABEL) -> bool:
+        """(SEARCH62, CURSE_REACH) Whether curse gem `name` at its usable level lands on the boss. A gem with no level
+        cap in its data, or whose usable level's cap already reaches, does at once; else the group `gems` (default: the
+        curse alone at its usable level) is put in, the cap read at the level PoB gives it with the build's +levels
+        (activeSkills levelStats, assumptions.curse_level_caps), and taken out, the build's stats and score as they
+        were. A curse that can't reach gets its shortfall in self.curse_short."""
+        level = self.usable_level(name)
+        rows = self._requirements.get(name) or []
+        boss = self.boss_level()
+        if level is None or not any(curse_cap([r], r.get("level")) > 0 for r in rows) or boss <= 0:
+            return True
+        if cap_reaches(curse_cap(rows, level), boss):
+            self.curse_short.pop(name, None)
+            return True
+        from builder.search.assumptions import curse_level_caps
+
+        build = self.build
+        stats, score = build.stats, build.score
+        group = build.set_group(gems=gems or [{"name": name, "level": level, "quality": GEM_QUALITY}], label=label)
+        try:
+            caps = curse_level_caps([s for s in build.call("activeSkills", levelStats=[name])["skills"]
+                                     if s.get("name") == name])
+        finally:
+            build.remove_group(group["index"])
+            build.stats, build.score = stats, score
+        cap = float(caps.get(name, 0.0) or 0.0)
+        if cap_reaches(cap, boss):
+            self.curse_short.pop(name, None)
+            return True
+        need = curse_reach_level(rows, boss)
+        have = {key: float(build.stats.get(field) or 0.0) for key, field in ATTRIBUTES.items()}
+        if need is None:
+            short = "no level of the gem the search can use reaches it"
+        else:
+            parts = [f"character level {need['levelRequirement']} (the build is {self.ctx.level})"
+                     if need["levelRequirement"] > self.ctx.level else ""]
+            parts += [f"{need[key]:g} {key.capitalize()} (the build has {have.get(key, 0.0):g})"
+                      for key in ATTRIBUTES if need.get(key, 0) > have.get(key, 0.0)]
+            short = (f"gem level {need['level']} lifts the cap, which needs "
+                     + ", ".join(p for p in parts if p)) if any(parts) else f"gem level {need['level']} lifts the cap"
+        self.curse_short[name] = (f"{name} at gem level {level} can't curse enemies above level {cap:g} "
+                                  f"(skill_curses_cannot_apply_to_targets_above_level) and the boss is level {boss}: "
+                                  f"{short}")
+        return False
+
     def curse_damage_supports(self) -> list[str]:
         """Supports whose own text says they support Curse skills and trigger or spawn something (CURSE_DAMAGE)."""
         return sorted(n for n, gem in self.ctx.gems.items() if gem.get("support")
@@ -1941,6 +2041,8 @@ class Gems:
                 cut = True
                 break
             head = {"name": curse, "level": self.usable_level(curse) or GEM_LEVEL, "quality": GEM_QUALITY}
+            if CURSE_REACH and curse not in held and not self.curse_reaches(curse, [head]):
+                continue  # (SEARCH62: its usable level can't curse the boss; a trial would land nothing)
             score, _ = trial([head] + [{"name": n} for n in seeds[:SUPPORT_SLOTS]], False)
             if score is not None:
                 screened.append((score, curse, head))
@@ -2019,14 +2121,29 @@ class Gems:
         curses = self.curse_candidates(present, left)
         if not curses:
             return None
-        level = min(self.usable_level(BLASPHEMY), *(self.usable_level(n) for n in curses))
-        scored = self.build.gem_deltas([{"newGroup": [BLASPHEMY, n], "level": level, "quality": GEM_QUALITY}
-                                        for n in curses], skip_ehp=False)
+        if CURSE_REACH:  # (SEARCH62) each gem at its own usable level, as blasphemy_gems puts them in
+            cases = [{"newGroup": [BLASPHEMY, n], "levels": [self.usable_level(BLASPHEMY), self.usable_level(n)],
+                      "level": self.usable_level(n), "quality": GEM_QUALITY} for n in curses]
+        else:
+            level = min(self.usable_level(BLASPHEMY), *(self.usable_level(n) for n in curses))
+            cases = [{"newGroup": [BLASPHEMY, n], "level": level, "quality": GEM_QUALITY} for n in curses]
+        scored = self.build.gem_deltas(cases, skip_ehp=False)
         best = None
+        ranked = []
         for (score, stats), name in zip(scored, curses):
             spirit = stats.get("SpiritUnreserved")
-            if isinstance(spirit, (int, float)) and spirit >= spare_floor and (best is None or score > best[0]):
-                best = (score, name)
+            if isinstance(spirit, (int, float)) and spirit >= spare_floor:
+                ranked.append((score, name))
+                if best is None or score > best[0]:
+                    best = (score, name)
+        if CURSE_REACH:  # (SEARCH62) the best curse that lands on the boss; one that can't reach is skipped
+            best = None
+            for score, name in sorted(ranked, key=lambda x: -x[0]):
+                if score <= self.build.score + EPSILON:
+                    break
+                if self.curse_reaches(name, self.blasphemy_gems(name), BLASPHEMY_LABEL):
+                    best = (score, name)
+                    break
         if best is not None and self.assumptions is not None and self.assumptions.relevant(best[1]):
             added = self.build.set_group(gems=self.blasphemy_gems(best[1]), label=BLASPHEMY_LABEL)
             if self.resolve is not None:
@@ -2546,6 +2663,18 @@ class Gems:
                 full += build.call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS"], fullDPS=True,
                                    skipEHP=True)["results"]
             ranked = sorted(zip((float(r.get("FullDPS") or 0) for r in full), spells), reverse=True)
+            if CURSE_REACH:  # (SEARCH62) a curse whose usable level can't reach the boss takes no trial: the next does
+                kept = []
+                for value, spell in ranked:
+                    if len(kept) >= META_TRIALS:
+                        break
+                    levels = [self.usable_level(n) for n in (meta, spell)]
+                    if ("AppliesCurse" in ((self.ctx.gems.get(spell) or {}).get("skillTypes") or ()) and None not in levels
+                            and not self.curse_reaches(spell, [{"name": n, "level": level, "quality": GEM_QUALITY}
+                                                               for n, level in zip((meta, spell), levels)], META_LABEL)):
+                        continue
+                    kept.append((value, spell))
+                ranked = kept
             for _, spell in ranked[:META_TRIALS]:
                 if clock.now() > deadline:
                     break
