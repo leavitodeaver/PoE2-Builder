@@ -20559,8 +20559,30 @@ def djinn_use_seconds(command: DjinnCommand, hits: dict) -> float:
     return seconds * (JUDGMENT_STAGES if command.skill == "HandSlamSandDjinn" else 1)
 
 
+# (RAMP13, coverage: an UNDERCOUNT before) Ruzhan's "Ruzhan deals {0}% more damage for each damaging Skill you've used
+# Recently" (summon_fire_djinn.csd; SummonFireDjinnPlayer djinn_damage_+%_final_per_number_of_damaging_skills_my_parent_
+# has_used_recently 10, with active_skill_tracks_number_of_damaging_skills_recently_for_minions; PoB reads neither:
+# checked SkillStatMap.lua, Modules, ModCache). Recently: the last 4 s (KeywordPopups Recently). Whether it counts each
+# USE or each DIFFERENT damaging skill is UNVERIFIED (the text says neither; poe2db / poe2wiki unreachable 5 Dec), and no
+# cap is stated. Headline the cautious reading, different skills: the main skill counts min(1, 4 s x its uses a
+# second) (used at least once in any 4 s), side skills not added (a floor); row: each use, 4 s x the main's uses a
+# second. On Ruzhan's Commands only (the ones scored here); PoB's own Ruzhan minion hits aren't scaled (an undercount).
+RUZHAN_RECENT_MORE, RECENTLY_SECONDS = 10.0, 4.0
+
+
+def ruzhan_recent(main_speed: float) -> tuple[float, float, str]:
+    """(damaging skills counted Recently: the headline, the each-use row, how) for Ruzhan's bonus (above)."""
+    if main_speed <= 0:
+        return 0.0, 0.0, "no damaging main skill used: 0"
+    head, uses = min(1.0, RECENTLY_SECONDS * main_speed), RECENTLY_SECONDS * main_speed
+    return head, uses, (f"the main skill at {main_speed:.3g} uses a second: {head:.2g} different damaging skill(s) used "
+                        f"in the last {RECENTLY_SECONDS:g} s (headline; side skills not added); counting each use: "
+                        f"{uses:.3g} (a row: UNVERIFIED which the game counts, no cap stated)")
+
+
 def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: float, chilled: float = 0.0,
-                         radius: tuple[float, str] = (0.3, "the worst-case 0.3 m")
+                         radius: tuple[float, str] = (0.3, "the worst-case 0.3 m"),
+                         recent: tuple[float, float, str] | None = None
                          ) -> tuple[float, list[dict], list[dict], dict]:
     """(added DPS, mods, notes, presses {Command: (uses a second, how)}) for the djinn Commands. `rows`: each Command
     the build has with {stat set: the bridge's minionSkillHit with it}; `player_dps`: the main skill's DPS a press's
@@ -20684,6 +20706,14 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
         share = shares.get(command.name, 1.0)
         dps, note, press, _ = score(command, hits, share) if share < 1 else free[command.name]
         taken += yours.get((command.name, share if share < 1 else 1.0), 0.0)
+        if recent is not None and command.djinn == DJINNS["Ruzhan"] and dps > 0:  # (RAMP13: its Recently bonus)
+            head, each_use, recent_how = recent
+            more = 1 + RUZHAN_RECENT_MORE / 100 * head
+            note = {**note, "value": round(dps * more, 1) if isinstance(note.get("value"), (int, float)) else note.get("value"),
+                    "basis": note.get("basis", "") + (f"; Ruzhan's {RUZHAN_RECENT_MORE:g}% more a damaging skill used "
+                                                      f"Recently: x{more:.2f} ({recent_how}; row x"
+                                                      f"{1 + RUZHAN_RECENT_MORE / 100 * each_use:.2f})")}
+            dps *= more
         if share < 1:
             note["basis"] += (f"; {command.djinn.split(',')[0]}'s Commands would fill "
                               f"{sum(free[c.name][3] for c, _ in rows if c.djinn == command.djinn):.0%} of its time, so "

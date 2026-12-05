@@ -135,3 +135,51 @@
             "data/game-26650308/tables/ActiveSkills.json (snap)"]
   test_in_game: "Not needed (a lone boss)."
   status: proposed
+
+- id: model-ramp13-ruzhan-recently
+  title: "Ruzhan's more damage per damaging Skill used Recently, on its Commands (models.ruzhan_recent, djinn_commands_model)"
+  kind: model
+  model: djinn_commands_model
+  stats: ["djinn_damage_+%_final_per_number_of_damaging_skills_my_parent_has_used_recently",
+          "active_skill_tracks_number_of_damaging_skills_recently_for_minions"]
+  skill: ["Ruzhan, the Blazing Sword"]
+  confidence: LOW
+  notes: >-
+    The game (summon_fire_djinn.csd 26650308): "Ruzhan deals {0}% more damage for each damaging Skill you've used
+    Recently" (SummonFireDjinnPlayer, PoB other.lua: 10, a constant; the tracker flag beside it). PoB reads neither
+    (checked: grep over SkillStatMap.lua, Modules/*.lua, ModCache: only the stat-description data), so the Commands MECH83
+    scores (djinn_commands_model, PoB's minionSkillHit) missed it: an UNDERCOUNT. Recently = 4 s. Whether each USE or
+    each DIFFERENT damaging skill counts is UNVERIFIED (the text says neither; second source tried: poe2db's page 404,
+    poe2wiki refuses automated fetches, 5 Dec), and no cap is stated. Headline the cautious reading: different skills,
+    the main skill counted min(1, 4 s x its uses a second), side skills not added (a floor): x1.10 on Ruzhan's Commands
+    for any main used at least every 4 s. Row: each use, 4 s x the main's uses a second (x1.8 at 2 uses a second).
+    Not scaled: PoB's own Ruzhan minion hits (its greatsword Strikes, if PoB scores them: an undercount, said). Only
+    SummonFireDjinnPlayer carries the two stats (checked: their stat indexes over every table's stat columns).
+  sources: ["builder/search/models.py (ruzhan_recent, RUZHAN_RECENT_MORE, djinn_commands_model)",
+            "builder/search/assumptions.py (djinn_commands: the main skill's Speed)"]
+  test_in_game: "Use Ruzhan's Reckoning after 4 s idle, then right after a few main-skill uses: compare the hits (and after two different skills vs one skill twice, to settle the reading)."
+  status: proposed
+
+- id: no-effect-ramp13-retarget-and-pull
+  title: "Galvanic Field's orb retargeting delay and Tornado's failed-pull cooldown: no damage on a lone boss"
+  kind: gem_stat
+  match: '^(galvanic_field_retargeting_delay_ms|tornado_failled_pull_cooldown_ms)$'
+  replace: []
+  stats: ["galvanic_field_retargeting_delay_ms", "tornado_failled_pull_cooldown_ms"]
+  skill: [Galvanic Field, Tornado]
+  confidence: MEDIUM
+  notes: >-
+    Neither has a description text (checked: every 26650308 .csd, galvanic_field.csd and tornado.csd included), so the
+    reading is from the ids and the skills' texts (UNVERIFIED wording). galvanic_field_retargeting_delay_ms 10
+    (GalvanicFieldBuffPlayer set 2, PoB act_int.lua): the orb "fires bolts of electricity at nearby enemies"; PoB scores
+    a bolt every base_galvanic_field_beam_delay_ms (0.6 s, hitTimeOverride; models' GALVANIC_FIELD orb model). A
+    retarget happens when the orb picks a new target: on a lone boss its target stays the boss. Even read as 10 ms added
+    to every bolt, it is 10 / 600 = 1.7% fewer bolts (the bound, not applied). tornado_failled_pull_cooldown_ms 1000
+    (TornadoPlayer set 1): Tornado "sucks in enemies": a pull that fails waits 1 s before trying again; the pull moves
+    enemies and deals no damage (Tornado's damage over time is PoB's scored set, on the boss in the area all its life:
+    the models' placement), so no number moves. Each sits on its skill alone (checked: stat indexes over every table's
+    stat columns).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (GalvanicFieldBuffPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (TornadoPlayer)", "builder/search/models.py (GALVANIC_FIELD)"]
+  test_in_game: "Not needed."
+  status: proposed

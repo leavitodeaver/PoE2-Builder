@@ -95,3 +95,35 @@ def test_infernal_crys_combust_gets_an_on_death_row():
     rows = models.on_death_rows({"Infernal Cry"}, {"Infernal Cry"}, {"AddKillsPerSecond": 0.2})
     assert len(rows) == 1 and rows[0]["value"] == "0 on a lone boss" and "UNDERCOUNT" in rows[0]["basis"]
     assert not models.on_death_rows({"Infernal Cry"}, set(), {})  # (only where the objective reads it as on-death)
+
+
+BATCH4 = [
+    ("djinn_damage_+%_final_per_number_of_damaging_skills_my_parent_has_used_recently", "Ruzhan, the Blazing Sword", "model"),
+    ("active_skill_tracks_number_of_damaging_skills_recently_for_minions", "Ruzhan, the Blazing Sword", "model"),
+]
+
+
+def test_ruzhans_commands_gain_its_recently_bonus():
+    """(RAMP13) Ruzhan's 10% more a damaging skill used Recently: the headline counts the main skill once (used in any
+    4 s), the each-use reading a row."""
+    command = next(c for c in models.DJINN_COMMANDS if c.name == "Ruzhan's Reckoning")
+    rows = [(command, {1: {"AverageDamage": 1000.0}, 2: {"AverageDamage": 500.0}})]
+    plain = models.djinn_commands_model(rows, 0.0)[0]
+    recent = models.ruzhan_recent(2.0)
+    assert recent[:2] == (1.0, 8.0)
+    more = models.djinn_commands_model(rows, 0.0, recent=recent)
+    assert plain > 0 and more[0] == pytest.approx(plain * 1.1) and "x1.10" in more[2][0]["basis"]
+    assert models.ruzhan_recent(0.1)[0] == pytest.approx(0.4) and models.ruzhan_recent(0.0)[0] == 0.0
+
+
+@pytest.mark.parametrize("stat, skill, status", BATCH4)
+def test_ramp13_batch4_covered(stat, skill, status):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and got[0] == status and "ramp13" in got[1], got
+
+
+@pytest.mark.parametrize("stat, skill", [("galvanic_field_retargeting_delay_ms", "Galvanic Field"),
+                                         ("tornado_failled_pull_cooldown_ms", "Tornado")])
+def test_ramp13_retarget_and_pull_marked(stat, skill):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and got[0] == "ledger" and "ramp13" in got[1], got
