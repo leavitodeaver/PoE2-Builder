@@ -80,6 +80,33 @@
   test_in_game: "Briarpatch with and without a 100% increased Thorns damage line: does the Thorny Ground's creation hit double?"
   status: proposed
 
+- id: model-cov71-kalisas-crescendo-pacify
+  title: "Kalisa's Crescendo Pacifies the boss for a cast curse's last 30%, then an 8 s lockout (models.kalisas_pacify_model)"
+  kind: model
+  model: kalisas_pacify
+  stats: ["curse_pacify_for_final_%_of_duration", "apply_unaffected_by_pacifying_curses_for_x_ms_on_curse_expiry"]
+  skill: [Kalisa's Crescendo]
+  confidence: MEDIUM-LOW
+  notes: >-
+    SupportKalisasCrescendoPlayer (game 26650308): "Enemies affected by Curses from Supported Skills are Pacified for the
+    final 30% of Supported Curse's duration" and "Enemies Pacified this way cannot be Pacified again for 8 seconds";
+    KeywordPopups Pacify: "Pacified Enemies cannot deal damage". PoB reads neither stat. Now: a supported curse cast and
+    recast as it ends (its duration D from PoB's useRates) Pacifies the boss 0.3 / j of the fight, j the fewest curse
+    lengths with (j - 1) D + 0.7 D >= 8 s (models.pacify_share: 0.3 from D = 11.43 s up, 0.15 for a 6 s curse), applied
+    as the boss's hits dealing that share less (DamageTakenWhenHit MORE: EHP, the floors and every boss-hit reader).
+    Moves the 3 of NINJA1's 305 builds that socket it, on defence (no DPS number). Caveats checked: no boss is immune in
+    the data (the three Stats ids holding "pacif" are these two and unaffected_by_pacifying_curses, the twin's debuff; no
+    monster stat set or Mod carries any: MECH136's 14:24 check and COV71's); an aura curse (Blasphemy) never reaches its
+    final portion (0); a curse a meta gem re-applies keeps restarting its duration (not counted, the lower reading); two
+    supported curses share one lockout (the strongest counted). Readings: Pacify applied as the final portion starts, a
+    window opening mid-lockout lost whole (UNVERIFIED; the partial reading is higher); the dodges a Pacified boss's attacks
+    don't need (a DPS gain) and its non-hit damage not counted (lower readings); the expected value, the largest single
+    hit unchanged (a row).
+  sources: ["builder/search/models.py (PACIFY_*, pacify_share, kalisas_pacify_model)",
+            "builder/search/assumptions.py (the hook beside COV70's Seraph's Heart)"]
+  test_in_game: "Curse a boss with a Kalisa's Crescendo-supported curse and let it run out: does the boss deal no damage in its last 30%, and is the next cast's window skipped when it starts within 8 s?"
+  status: proposed
+
 # --- (d) no effect on any number we score -------------------------------------------------------------------------------
 - id: gem-cov71-spearfield-maim-movement-slow
   title: "Spearfield's Maims Slow the boss's Movement Speed an additional 10%: no number we score reads the boss's movement speed"

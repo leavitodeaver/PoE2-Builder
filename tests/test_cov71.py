@@ -16,6 +16,9 @@ LINKS = (
     ("skill_grant_X_frenzy_charges_against_normal_and_magic_monsters", "Cull the Weak",
      "model-read-cov71-cull-the-weak-frenzy-charges"),
     ("thorns_damage_modifiers_apply_to_spell_damage", "Briarpatch", "model-cov71-briarpatch-thorns-modifiers"),
+    ("curse_pacify_for_final_%_of_duration", "Kalisa's Crescendo", "model-cov71-kalisas-crescendo-pacify"),
+    ("apply_unaffected_by_pacifying_curses_for_x_ms_on_curse_expiry", "Kalisa's Crescendo",
+     "model-cov71-kalisas-crescendo-pacify"),
 )
 
 
@@ -113,3 +116,22 @@ def test_briarpatch_hit_takes_the_builds_unconditional_thorns_modifiers():
     assert "Blocked Recently" in notes[0]["basis"]  # (a conditional line: named, not counted)
     assert models.briarpatch_thorns_model(0.0, lines) == (0.0, [])  # (no Briarpatch hit: nothing)
     assert models.briarpatch_thorns_model(32.0, ["+10 to Strength"]) == (0.0, [])
+
+
+def test_pacify_share_counts_the_8_second_lockout():
+    assert models.pacify_share(12.0) == (pytest.approx(0.3), 1)  # (0.7 x 12 = 8.4 s >= 8: every cast)
+    assert models.pacify_share(6.0) == (pytest.approx(0.15), 2)  # (4.2 s < 8; 6 + 4.2 >= 8: every second cast)
+    assert models.pacify_share(2.0)[1] == 5  # (4 x 2 + 1.4 = 9.4 >= 8)
+    assert models.pacify_share(0.0) == (0.0, 0)
+
+
+def test_kalisas_pacify_cuts_the_boss_hits_by_the_strongest_cast_curse_share():
+    mods, notes = models.kalisas_pacify_model([
+        {"name": "Vulnerability", "duration": 6.0, "final": 30, "lock": 8, "how": "cast"},
+        {"name": "Enfeeble", "duration": 12.0, "final": 30, "lock": 8, "how": "cast"},
+        {"name": "Despair", "duration": 12.0, "final": 30, "lock": 8, "how": "aura"}])
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("DamageTakenWhenHit", "MORE", pytest.approx(-30.0))]
+    assert notes[0]["value"] == pytest.approx(0.3) and "aura" in notes[0]["basis"]
+    mods, notes = models.kalisas_pacify_model([{"name": "Despair", "duration": 8.0, "how": "triggered"}])
+    assert mods == [] and notes[0]["value"] == 0
+    assert models.kalisas_pacify_model([]) == ([], [])

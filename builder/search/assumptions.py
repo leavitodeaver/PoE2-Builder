@@ -7561,6 +7561,24 @@ class Assumptions:
         if stunned > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * stunned, tag="LightStunned")]
         hand_notes = hand_notes + stun_rows
+        # (COV71: Kalisa's Crescendo Pacifies the boss in a cast curse's last 30%, models.kalisas_pacify_model)
+        pacify_curses = []
+        for pacify_raw in build.call("activeSkills", supportStats=[models.PACIFY_STAT, models.PACIFY_LOCK_STAT])["skills"]:
+            pacify_stats = pacify_raw.get("supportStats") or {}
+            if pacify_raw.get("disabled") or number(pacify_stats.get(models.PACIFY_STAT)) <= 0:
+                continue
+            pacify_group = next((g for g in build.groups() if g.get("index") == pacify_raw.get("group")), {})
+            pacify_aura = any(x.get("name") == "Blasphemy" and x.get("enabled", True) for x in pacify_group.get("gems") or [])
+            pacify_spot = self.skill_spot(pacify_raw.get("group"), pacify_raw["name"])
+            pacify_row = (next(iter(build.call("useRates", indices=[pacify_spot[0]], actives=[pacify_spot[1]])["rates"]),
+                               {}) if pacify_spot else {})
+            pacify_curses.append({
+                "name": pacify_raw["name"], "duration": number(pacify_row.get("duration")),
+                "final": number(pacify_stats.get(models.PACIFY_STAT)),
+                "lock": number(pacify_stats.get(models.PACIFY_LOCK_STAT)) / 1000 or models.PACIFY_LOCK_S,
+                "how": "aura" if pacify_aura else "triggered" if pacify_raw.get("triggered") else "cast"})
+        pacify_mods, pacify_notes = models.kalisas_pacify_model(pacify_curses)
+        hand_mods, hand_notes = hand_mods + pacify_mods, hand_notes + pacify_notes
         # (COV70: Seraph's Heart on a Persistent Buff, models.seraphs_heart_model)
         seraph_chances = [number((x.get("supportStats") or {}).get(models.SERAPH_STAT)) for x in build.call(
             "activeSkills", supportStats=[models.SERAPH_STAT])["skills"] if not x.get("disabled")]

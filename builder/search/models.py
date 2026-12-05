@@ -32753,6 +32753,77 @@ def briarpatch_thorns_model(hit_dps: float, texts: list[str]) -> tuple[float, li
                              f"{added:+,.1f} DPS")}]
 
 
+
+# Kalisa's Crescendo's Pacify (COV71; the coverage ranking's gem-stat "damage" slice: curse_pacify_for_final_%_of_duration
+# and its twin apply_unaffected_by_pacifying_curses_for_x_ms_on_curse_expiry on SupportKalisasCrescendoPlayer, "PoB never
+# reads this stat"; 3 of NINJA1's 305 saved builds socket it). The support (game 26650308; gem_stat_descriptions): "Enemies
+# affected by Curses from Supported Skills are Pacified for the final {30}% of Supported Curse's duration" and "Enemies
+# Pacified this way cannot be Pacified again for {8} seconds"; KeywordPopups Pacify: "Pacified Enemies cannot deal damage".
+# No boss is immune in the data (checked: the three Stats ids holding "pacif" are these two and unaffected_by_pacifying_
+# curses, which the twin applies; none sits on a monster stat set or Mod, MECH136's check of 14:24 and mine). A curse the
+# player casts and recasts as it ends (D its duration, PoB's useRates duration with the build's modifiers) Pacifies the
+# boss for its last 0.3 D; the 8 s lockout starts when that curse ends, so the next window counts only once it opens 8 s
+# or more after it: j = the fewest curse lengths with (j - 1) D + 0.7 D >= 8 s, and the boss is Pacified 0.3 / j of the
+# fight (0.3 D from D = 11.43 s up; 0.15 for a 6 s curse). Counted as the boss's hits dealing that share less damage
+# (DamageTakenWhenHit MORE: EHP, the floors and every boss-hit reader see it), the expected value; the largest single hit
+# can still land outside a window (a row). Not counted (the lower readings, said): the dodges a Pacified boss's attacks
+# don't need (a DPS gain), its non-hit damage (grounds), a window that opens mid-lockout taken as lost whole (Pacify read
+# as applied when the final portion starts; a lockout ending inside it might Pacify the rest: UNVERIFIED). A curse that
+# never ends (Blasphemy's aura) is never in its final portion: 0. A curse a meta gem re-applies keeps restarting its
+# duration: not counted (0, the lower reading; it depends on the trigger's gaps, unread).
+PACIFY_STAT = "curse_pacify_for_final_%_of_duration"
+PACIFY_LOCK_STAT = "apply_unaffected_by_pacifying_curses_for_x_ms_on_curse_expiry"
+PACIFY_FINAL, PACIFY_LOCK_S = 30.0, 8.0
+
+
+def pacify_share(duration: float, final: float = PACIFY_FINAL, lock: float = PACIFY_LOCK_S) -> tuple[float, int]:
+    """(share of the fight the boss is Pacified, curse lengths a cycle) for a curse of `duration` s recast as it ends."""
+    if duration <= 0 or final <= 0:
+        return 0.0, 0
+    tail = min(final, 100.0) / 100
+    j = 1
+    while (j - 1) * duration + (1 - tail) * duration < lock - 1e-9:
+        j += 1
+    return tail / j, j
+
+
+def kalisas_pacify_model(curses: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) (the note above): `curses` [{name, duration (s, PoB's), final (%), lock (s), how: "cast" | "aura" |
+    "triggered"}] for each enabled curse Kalisa's Crescendo supports."""
+    if not curses:
+        return [], []
+    best, rows = 0.0, []
+    for c in curses:
+        name, how = c["name"], c.get("how") or "cast"
+        if how == "aura":
+            rows.append(f"{name}: an aura curse never reaches its final portion: 0")
+            continue
+        if how == "triggered":
+            rows.append(f"{name}: re-applied by a trigger, its duration keeps restarting: not counted (the lower reading)")
+            continue
+        share, j = pacify_share(number(c.get("duration")), number(c.get("final")) or PACIFY_FINAL,
+                                number(c.get("lock")) or PACIFY_LOCK_S)
+        if share <= 0:
+            rows.append(f"{name}: no duration read: 0")
+            continue
+        rows.append(f"{name}: {number(c.get('duration')):.2f} s, the last {number(c.get('final')) or PACIFY_FINAL:g}% "
+                    f"Pacified once every {j} cast{'s' if j > 1 else ''} (the {number(c.get('lock')) or PACIFY_LOCK_S:g} s lockout): "
+                    f"{share:.1%} of the fight")
+        best = max(best, share)
+    label = "Kalisa's Crescendo: boss Pacified share*"
+    if best <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "basis": "; ".join(rows),
+                     "play": "Kalisa's Crescendo Pacifies only in a cast curse's last 30%: let it run out"}]
+    return ([raw_mod("DamageTakenWhenHit", "MORE", -100.0 * best, tag="KalisasPacify")],
+            [{"label": label, "value": round(best, 4), "confidence": "MEDIUM-LOW",
+              "basis": ("\"Pacified Enemies cannot deal damage\" for the final 30% of the curse, then 8 s it can't be "
+                        "Pacified again: " + "; ".join(rows) + f". The boss's hits deal {best:.1%} less on average (the "
+                        "strongest curse's share; two such curses taken as one lockout, the lower reading). Not counted: "
+                        "dodges its Pacified attacks don't need, its non-hit damage. Row: the largest single hit lands "
+                        "outside a window (no cut)"),
+              "play": (f"Cast the supported curse and let it run out; recast it as it ends: the boss deals no damage "
+                       f"{best:.0%} of the fight. Without it +0; with it {best:.0%} less boss hit damage taken")}])
+
 # Rain of Blades' Falling Blades at the rate the build's Projectile Attacks feed them (MECHB80; MECHB78's ranked list:
 # triggered_rain_of_blades_% "PoB never reads this stat", Rain of Blades in 4 of NINJA1's 305 saved builds; scratch/
 # mechb80/open_check.md row 40). The game (PoB other.lua RainOfBladesPlayer / RainOfBladesTriggeredPlayer, the game's
