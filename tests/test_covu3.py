@@ -167,3 +167,11 @@ def test_warcries_damage_is_their_granted_skills_models():
                        ("Fortifying Cry", "model-mechb46-fortifying-cry-shield-wave")):
         assert coverage.MODELED_SKILLS[cry] == entry and entry in ids
     assert models.SIDE_TRIGGERS["Combust"] == "Infernal Cry" and callable(models.shield_wave_model)
+
+
+def test_flesh_crucible_keystone_index_rows_are_closed():
+    from builder.ledger import coverage
+    from builder.search import cultivated
+    assert set(coverage.KEYSTONE_INDEX_MODS) == {"UniqueRandomKeystoneFromTable1", "UniqueMutatedVaalRandomKeystoneFromTable"}
+    assert coverage.KEYSTONE_INDEX_MODS["UniqueRandomKeystoneFromTable1"][0] == "pob"
+    assert len(cultivated.KEYSTONE_TABLE) == 33 and cultivated.KEYSTONE_OUTCOMES == {"UniqueMutatedVaalRandomKeystoneFromTable"}

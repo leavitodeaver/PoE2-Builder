@@ -1830,6 +1830,17 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
     # can get (the user, 13 Nov 2026) and PoB equips a unique's current variant. builder/data's unique_variant_lines
     # already leaves these variants out. Such a line is "unreachable" when every line of that unique with its template
     # is tagged only with "Pre " variants (uniques.json raw; a template any current or untagged line also holds stays).
+    # (COVU3, 5 Dec 2026) Flesh Crucible's keystone INDEX lines ("(1-33)", template "#"): the plain mod
+    # (UniqueRandomKeystoneFromTable1, local_vivisection_random_keystone_index) and its Vaal Cultivation outcome
+    # (UniqueMutatedVaalRandomKeystoneFromTable, local_additional_vivisection_random_keystone_index) only name a keystone
+    # by its row in PassiveKeystoneList: no effect of their own. PoB builds Flesh Crucible as one variant per keystone
+    # with an alt variant for the second (Data/Uniques/Special/Generated.lua 141-169: "Variant: <keystone>", "Has Alt
+    # Variant: true"), each keystone line read whole; the search offers the cultivated one as 33 outcomes
+    # (cultivated.KEYSTONE_TABLE, CULT5: the game's 33 rows and PoB's 33 versions compared, none missing either way).
+    for record in records:
+        mod_id = record["source"].split()[1] if record["source"].startswith("Exclusive ") else ""
+        if record["status"] == "none" and mod_id in KEYSTONE_INDEX_MODS:
+            record["status"], record["reason"] = KEYSTONE_INDEX_MODS[mod_id]
     legacy = legacy_variant_templates(data_dir)
     for record in records:
         if (record["status"] == "none" and record["source_kind"] == "unique"
@@ -2097,6 +2108,13 @@ NO_OWN_DAMAGE_SKILLS.update({
                "stats (WitherPlayer), no damage of its own; its Withered is read by conditions (WITHER_ON_HIT_SKILLS, "
                "SIDE_WITHER)"),
 })
+KEYSTONE_INDEX_MODS = {  # (COVU3; the audit loop's note)
+    "UniqueRandomKeystoneFromTable1": ("pob", "a keystone index, no effect of its own: PoB builds Flesh Crucible as one "
+                                       "variant per keystone (Generated.lua 141-169), each read whole"),
+    "UniqueMutatedVaalRandomKeystoneFromTable": ("model", "a keystone index, no effect of its own: the search offers "
+                                                 "the Cultivated keystone as 33 outcomes (cultivated.KEYSTONE_TABLE), "
+                                                 "each read whole, and PoB's alt variant holds the second keystone"),
+}
 DAMAGE_STATS = ("CombinedDPS", "TotalDPS", "TotalDotDPS", "FullDPS", "AverageDamage")
 
 
