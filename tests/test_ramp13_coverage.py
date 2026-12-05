@@ -72,3 +72,26 @@ def test_hexblast_explosions_a_cast_cap_the_curses_counted():
     two = models.hexblast_model([hexblast], uses, {"Speed": 5.0}, hexblast, capped)[0]
     less = lambda mods: next(m["scale"] for m in mods if m["line"] == "1% less Damage")  # noqa: E731
     assert less(two) > less(many)
+
+
+BATCH3 = [
+    ("blood_boil_explosion_delay_ms", "Blood Boil", "model"),
+    ("blood_boil_%_health_as_corrupted_blood_damage_per_minute", "Blood Boil", "model"),
+    ("blood_boil_explosion_area_+%_final_per_boil", "Blood Boil", "model"),
+    ("infernal_cry_explosion_delay_ms", "Infernal Cry", "model"),
+    ("infernal_cry_explosion_fire_damage_+%_final_per_corpse_power", "Combust", "model"),
+    ("snap_proliferation_base_delay_ms", "Snap", "ledger"),
+    ("snap_proliferation_delay_range_ms", "Snap", "ledger"),
+]
+
+
+@pytest.mark.parametrize("stat, skill, status", BATCH3)
+def test_ramp13_batch3_covered(stat, skill, status):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and got[0] == status and "ramp13" in got[1], got
+
+
+def test_infernal_crys_combust_gets_an_on_death_row():
+    rows = models.on_death_rows({"Infernal Cry"}, {"Infernal Cry"}, {"AddKillsPerSecond": 0.2})
+    assert len(rows) == 1 and rows[0]["value"] == "0 on a lone boss" and "UNDERCOUNT" in rows[0]["basis"]
+    assert not models.on_death_rows({"Infernal Cry"}, set(), {})  # (only where the objective reads it as on-death)

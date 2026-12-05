@@ -83,3 +83,55 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (HexblastPlayer)"]
   test_in_game: "Hexblast a curse at half its duration with a quality-20 gem, then one with a quality-0 gem: the first should hit about 1.3-1.6x harder."
   status: proposed
+
+- id: model-ramp13-on-death-stats
+  title: "Blood Boil's pop delay / Life share / area per boil and Infernal Cry's Combust delay / Power bonus act on a death: 0 on a lone boss (objective.ON_DEATH, models.on_death_rows)"
+  kind: model
+  model: on_death_rows
+  stats: ["blood_boil_explosion_delay_ms", "blood_boil_%_health_as_corrupted_blood_damage_per_minute",
+          "blood_boil_explosion_area_+%_final_per_boil", "infernal_cry_explosion_delay_ms",
+          "infernal_cry_explosion_fire_damage_+%_final_per_corpse_power"]
+  skill: [Blood Boil, Infernal Cry, Combust]
+  confidence: HIGH (lone boss)
+  notes: >-
+    The game: Blood Boil (ActiveSkills blood_boil) "Enemies in your Presence accumulate blood boils periodically. When
+    they die, the boils pop applying Corrupted Blood to enemies near them"; its stats (BloodBoilPlayer, PoB other.lua):
+    blood_boil_explosion_delay_ms 1000, blood_boil_%_health_as_corrupted_blood_damage_per_minute 120 ("Corrupted Blood
+    deals {0}% of slain Enemy's maximum Life as Physical damage per second"), blood_boil_explosion_area_+%_final_per_boil
+    20 ("% more Corrupted Blood infliction Area of Effect per Blood Boil on slain Enemy"). Infernal Cry (ActiveSkills
+    infernal_cry) "Enemies in the warcry's area are destabilised and will Combust on death": infernal_cry_explosion_delay_
+    ms 200 (InfernalCryPlayer) and its Combust (InfernalCryCorpseExplosionPlayer, "The enemy's Corpse violently explodes,
+    dealing Fire damage in an area around it") infernal_cry_explosion_fire_damage_+%_final_per_corpse_power 10 ("Deals
+    {0}% more Fire Damage per 1 Power of exploding Corpse"). Every one of them acts on the death of an enemy other than
+    the boss (the boss's death ends the fight): on a lone boss 0 (HIGH). objective.ON_DEATH takes the skills' Full DPS out
+    (both descriptions match it: "when they die", "combust ... on death"), on_death_rows says so in a row (Blood Boil:
+    MECHB84; Infernal Cry: RAMP13); with a preset's killable adds, where they die isn't in the presets: not added (an
+    UNDERCOUNT there, said in the row). PoB reads none of the five (checked: grep over SkillStatMap.lua, Modules/*.lua,
+    ModCache: only the stat-description data). Each sits on its own skill only (checked: their stat indexes over every
+    table's stat columns, 26650308).
+  sources: ["builder/search/models.py (ON_DEATH_ROWS, on_death_rows)", "builder/search/objective.py (ON_DEATH, excluded)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (BloodBoilPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (InfernalCryPlayer, InfernalCryCorpseExplosionPlayer)"]
+  test_in_game: "Not needed (a lone boss: nothing else dies)."
+  status: proposed
+
+- id: no-effect-ramp13-snap-spread-delays
+  title: "Snap's spread delays: its blast spreads only to OTHER enemies with the same Ailment; none on a lone boss"
+  kind: gem_stat
+  match: '^snap_proliferation_(base_delay|delay_range)_ms$'
+  replace: []
+  stats: ["snap_proliferation_base_delay_ms", "snap_proliferation_delay_range_ms"]
+  skill: [Snap]
+  confidence: HIGH (lone boss)
+  notes: >-
+    The game (ActiveSkills snap): "The blast will spread to other enemies affected by the same Ailment, but those blasts
+    cannot spread further"; SnapPlayer (all three sets, PoB act_int.lua) snap_proliferation_base_delay_ms 50 and
+    snap_proliferation_delay_range_ms 200: the delay before each spread blast (no description text: read from the ids
+    and the skill text, UNVERIFIED wording). The spread blasts go to other enemies, so on a lone boss there are none and
+    the delays move nothing; the boss's own blast is PoB's scored hit. With a preset's adds, a spread blast lands on an
+    add and its area could reach the boss: not modelled (where the adds stand isn't in the presets; the same named gap as
+    death_spread_notes). Only SnapPlayer carries them (checked: their stat indexes over every table's stat columns).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (SnapPlayer)",
+            "data/game-26650308/tables/ActiveSkills.json (snap)"]
+  test_in_game: "Not needed (a lone boss)."
+  status: proposed

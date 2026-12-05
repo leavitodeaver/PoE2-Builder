@@ -39499,7 +39499,13 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
 # for it (checked: grep "feeding.frenzy" over builder/, engine/bridge.lua and ledger/: only this note; gem descriptions come
 # from PoB's grantedEffect.description, bridge.lua 8901, which it lacks (sup_int.lua SupportFeedingFrenzyPlayerTwo), so
 # objective.on_death never holds it).
-ON_DEATH_ROWS = {"Blood Boil": "its boils pop when an enemy in your Presence dies, applying Corrupted Blood near it"}
+# (RAMP13, coverage) Infernal Cry: "Enemies in the warcry's area are destabilised and will Combust on death" (ActiveSkills
+# infernal_cry; its Combust, InfernalCryCorpseExplosionPlayer: "The enemy's Corpse violently explodes", 200 ms after the
+# death, infernal_cry_explosion_delay_ms, 10% more Fire per Power of the corpse): the objective already takes it out of
+# Full DPS (its description matches objective.ON_DEATH); this row says so. Blood Boil's own stats (its 1 s pop delay,
+# 120% of the slain enemy's Life a minute as Corrupted Blood, 20% more area a boil) all act on a death, as its row.
+ON_DEATH_ROWS = {"Blood Boil": "its boils pop when an enemy in your Presence dies, applying Corrupted Blood near it",
+                 "Infernal Cry": "enemies in its area Combust on death, their corpse exploding for Fire damage around it"}
 ON_DEATH_ENTRY = "model-mechb84-on-death-rows"
 
 
