@@ -34,3 +34,37 @@ def test_sine_aequo_entry_waits_its_hook():
     pat = re.compile(entry["match"], re.I)
     assert pat.match("(25-35)% Surpassing chance per enemy Power to gain") and pat.match(SINE_AEQUO[0])
     assert pat.match(SINE_AEQUO[1]) and not pat.match(JOINED)
+
+
+def test_alternate_quality_keep_chances():
+    rows = [{"name": "Ice Nova", "levelStats": {"chance_to_not_consume_infusion_%": 40}},
+            {"name": "Firestorm", "levelStats": {}},
+            {"name": "Hammer of the Gods", "levelStats": {"chance_to_not_consume_glory_%": 50}},
+            {"name": "Walking Calamity", "disabled": True, "levelStats": {"chance_to_not_consume_glory_%": 50}},
+            {"name": "Odd", "levelStats": {"chance_to_not_consume_glory_%": 250}}]
+    assert models.skill_keep_chances(rows, models.ALT_KEEP_INFUSION) == {"Ice Nova": 0.4}
+    assert models.skill_keep_chances(rows, models.ALT_KEEP_GLORY) == {"Hammer of the Gods": 0.5, "Odd": 1.0}
+    stats = {models.GLORY_KEEP: {"Hammer of the Gods": 0.5}}
+    assert models.glory_cost_kept("Hammer of the Gods", 20, stats) == 10  # (uses Glory pays for: x2)
+    assert models.glory_cost_kept("Walking Calamity", 50, stats) == 50  # (no alternate quality: unchanged)
+    assert models.glory_cost_kept("Hammer of the Gods", 20, {}) == 20
+    assert models.glory_cost_kept("X", 20, {models.GLORY_KEEP: {"X": 1.0}}) == 0.0
+
+
+class _Build:
+    def __init__(self, rows):
+        self.rows, self.asked = rows, []
+
+    def call(self, what, **kw):
+        self.asked.append((what, kw))
+        return {"skills": self.rows}
+
+
+def test_alternate_quality_build_readers():
+    b = _Build([{"name": "Ice Nova", "levelStats": {"chance_to_not_consume_infusion_%": 40}}])
+    assert models.own_infusion_keep(b, "Ice Nova") == 0.4 and b.asked[-1][1] == {"levelStats": ["Ice Nova"]}
+    assert models.own_infusion_keep(b, None) == 0.0 and models.own_infusion_keep(b, "Spark") == 0.0
+    g = _Build([{"name": "Hammer of the Gods", "levelStats": {"chance_to_not_consume_glory_%": 50}}])
+    assert models.glory_keeps(g, ["Hammer of the Gods", "Spark"]) == {"Hammer of the Gods": 0.5}
+    assert g.asked[-1][1] == {"levelStats": ["Hammer of the Gods"]}
+    assert models.glory_keeps(g, ["Spark"]) == {}

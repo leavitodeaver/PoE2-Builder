@@ -27,3 +27,41 @@
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/stat_descriptions.lua:118520",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:3598", "builder/data/stonefist_uniques.json (Sine Aequo)"]
   status: pending_hook
+
+# (pending_hook: the alternate-quality readers wait the hooks named in models.ALT_KEEP_INFUSION's note / HOOKS.md)
+- id: model-covu4-alt-quality-keep-infusion
+  title: 'Alternate gem quality (Advanced Thaumaturgy): Ice Nova / Firestorm "N% chance to not remove an Infusion but still count as consuming them" (models.own_infusion_keep)'
+  kind: pob_gap
+  model: infusions
+  stats: ['chance_to_not_consume_infusion_%']
+  skill: ['Ice Nova', 'Firestorm']
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    COVU4 (coverage family 2, claims rule 5). Alternate quality stat (GrantedEffectQualityStats AltStats: Firestorm 1,
+    Ice Nova 2 a quality point; PoB act_int.lua 7889 / 12813 altQualityStats, mapped to nothing). Live only through
+    Advanced Thaumaturgy (checked: see models.ALT_KEEP_INFUSION's note; poe2db Advanced_Thaumaturgy). Read from the
+    bridge's levelStats (built with the alternate quality, bridge.lua 8091) and added to assumptions.infusion_keep's chance
+    for the main skill's casts (summed, at most 100%: MEDIUM). WAITS the hook at assumptions.py ~13110 (HOOKS.md).
+  sources: ["builder/search/models.py (ALT_KEEP_INFUSION, own_infusion_keep)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcTools.lua:161-176", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:3385",
+            "https://poe2db.tw/us/Advanced_Thaumaturgy (5 Dec 2026)"]
+  status: pending_hook
+
+- id: model-covu4-alt-quality-keep-glory
+  title: 'Alternate gem quality (Advanced Thaumaturgy): Hammer of the Gods / Walking Calamity "N% chance to not consume Glory" (models.glory_keeps, glory_cost_kept)'
+  kind: pob_gap
+  model: glory
+  stats: ['chance_to_not_consume_glory_%']
+  skill: ['Hammer of the Gods', 'Walking Calamity']
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    COVU4 (coverage family 2, claims rule 5). Alternate quality stat, 2.5 a quality point (PoB act_str.lua 7144 / 20681
+    altQualityStats, mapped to nothing). A use spends cost x (1 - chance) Glory on average, so glory_plan's uses rise by
+    1 / (1 - chance); the requirement to start a use stays the full cost (upper side for fights shorter than one gap).
+    Without Advanced Thaumaturgy the stat is absent: 0. WAITS the two hook lines (Assumptions.glory_uses_capped and
+    models.glory_plan; HOOKS.md).
+  sources: ["builder/search/models.py (ALT_KEEP_GLORY, glory_keeps, glory_cost_kept)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcTools.lua:161-176", "https://poe2db.tw/us/Advanced_Thaumaturgy (5 Dec 2026)"]
+  status: pending_hook

@@ -47984,3 +47984,64 @@ def join_split_lines(texts: list[str]) -> list[str]:
             if all(p.match(clean[i + k]) for k, p in enumerate(run)):
                 joined.append(" ".join(clean[i:i + len(run)]))
     return list(texts) + joined
+
+
+# (COVU4, 5 Dec 2026; the coverage proposal's family 2, ALTERNATE GEM QUALITY, approved by the manager 17:32) A Gemling
+# Legionnaire with Advanced Thaumaturgy ("Gem Quality grants Socketed Skills an additional effect"; stat
+# ascendancy_gemling_enable_thaumaturgy_quality_stats, PoB's GemlingQuality flag, ModParser 3385) gets each gem's ALTERNATE
+# quality stats as well as its normal ones (PoB: CalcSetup 1142, CalcTools 161-176 adds both). The only grant found
+# (checked: every Stats id holding "quality" with alt / additional / gemling / grants, and that stat's users over every
+# exported table's stat columns (Mods, PassiveSkills, SoulCoreStats, GrantedEffectStatSets): PassiveSkills
+# AscendancyMercenary3Notable4 alone; PoB's data: no item or jewel line allocating it; second source poe2db
+# Advanced_Thaumaturgy, a 257-row alternate-quality table; the "dropped_..._alternate_quality" stats are rings / jewels,
+# not gems). The bridge's levelStats build each set with it (bridge.lua 8091, altGemQuality()), so a reader of a skill's
+# own stat gets the alternate value; PoB maps two of them to nothing (act_int.lua 7889 / 12813, act_str.lua 7144 / 20681):
+# - chance_to_not_consume_infusion_% (Firestorm 1 a quality point, Ice Nova 2; "{0}% chance to not remove an Infusion but
+#   still count as consuming them", skill_stat_descriptions): added to the build's Infusion keep chance
+#   (assumptions.infusion_keep, MECHC75) for that skill's casts, summed with the global lines (one chance: MEDIUM), at
+#   most 100%;
+# - chance_to_not_consume_glory_% (Hammer of the Gods, Walking Calamity, 2.5 a point: 50% at 20; "{0}% chance to not
+#   consume Glory", gem_stat_descriptions): a use then spends cost x (1 - chance) Glory on average, so the uses Glory
+#   pays for rise by 1 / (1 - chance) (glory_plan's cost; the requirement to START a use is unchanged, so a first use
+#   still needs the full cost: a slightly upper reading at fights shorter than one gap, MEDIUM).
+# Without the notable both stats are absent from levelStats: 0, nothing changes. Hooks (routed, scratch/manager/HOOKS.md):
+# (1) assumptions.py ~13110 (the main skill's Infused share): keep = min(1.0, keep + models.own_infusion_keep(build,
+# self.main_skill())); (2) Assumptions.glory_uses_capped: stats = {**stats, models.GLORY_KEEP: models.glory_keeps(build,
+# names)}, and models.glory_plan after "cost, gains = GLORY_SKILLS[name]": cost = glory_cost_kept(name, cost, stats).
+ALT_KEEP_INFUSION = "chance_to_not_consume_infusion_%"
+ALT_KEEP_GLORY = "chance_to_not_consume_glory_%"
+GLORY_KEEP = "_glory_keep"  # (stats key: {Glory skill: its own chance to not consume Glory, 0-1})
+
+
+def skill_keep_chances(rows: list[dict], stat: str) -> dict[str, float]:
+    """(COVU4, above) {skill name: chance 0-1} of `stat` in each enabled activeSkills row's levelStats."""
+    out: dict[str, float] = {}
+    for row in rows or []:
+        if row.get("disabled") or not row.get("name"):
+            continue
+        chance = min(1.0, max(0.0, number((row.get("levelStats") or {}).get(stat)) / 100))
+        if chance > 0:
+            out[row["name"]] = max(chance, out.get(row["name"], 0.0))
+    return out
+
+
+def own_infusion_keep(build, name: str | None) -> float:
+    """(COVU4, above) the skill `name`'s own chance not to remove an Infusion it consumes (alternate quality), 0-1."""
+    if not name:
+        return 0.0
+    rows = build.call("activeSkills", levelStats=[name])["skills"]
+    return skill_keep_chances([r for r in rows if r.get("name") == name], ALT_KEEP_INFUSION).get(name, 0.0)
+
+
+def glory_keeps(build, names: list[str]) -> dict[str, float]:
+    """(COVU4, above) {Glory skill: its own chance not to consume Glory}, for stats[GLORY_KEEP]."""
+    wanted = sorted({n for n in names or [] if n in GLORY_SKILLS})
+    if not wanted:
+        return {}
+    return skill_keep_chances(build.call("activeSkills", levelStats=wanted)["skills"], ALT_KEEP_GLORY)
+
+
+def glory_cost_kept(name: str, cost: float, stats: dict) -> float:
+    """(COVU4, above) the Glory a use of `name` spends on average: cost x (1 - its chance not to consume Glory)."""
+    chance = min(1.0, max(0.0, number((stats.get(GLORY_KEEP) or {}).get(name))))
+    return cost * (1.0 - chance) if chance < 1.0 else 0.0
