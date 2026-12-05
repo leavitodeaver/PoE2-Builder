@@ -23085,6 +23085,53 @@ def add_primed_stun(primed: tuple[float, str] | None, rate: float, how: str) -> 
     return primed[0] + rate, f"{how} + {primed[1]}"
 
 
+# Mana Drain's Mana Leech (MECHD17; the coverage templates mana_drain_base_mana_leech_amount and base_mana_leech_rate_+%,
+# 7.5 each, recovery; an UNDERCOUNT of Mana income: PoB lists both with no statMap and recovery.py had no source for it).
+# ActiveSkills mana_drain: "Leech Mana from an enemy over a prolonged period, as well as briefly Hindering them";
+# mana_drain.csd "Leeches {0} Mana" (ManaDrainPlayer per level: 408 at gem 20, 1,296 at 40); its constant
+# base_mana_leech_rate_+% -70 makes that Leech run 1 / (1 - 0.7) = 3.33 s (KeywordPopups ManaLeech: Leech recovers "over
+# a period of one second"; the rate stretches it). KeywordPopups Leech: "Only one instance of Leech for each resource can
+# provide recovery at a time", so a use recovers its whole amount only if no other Mana Leech is running, and presses
+# faster than one a Leech add nothing: Mana a second = amount / d while it runs, its uptime min(1, uses x d), less the
+# Mana Leech the build's hits already recover (PoB's ManaLeechRate) while both run (the larger one recovers; which one
+# the game keeps is UNVERIFIED: the lower reading). The boss's Leech resistance (recovery.leech_resistance, KeywordPopups
+# ManaLeech "Monsters have Leech Resistance ... reducing how much you recover from Leech from Hits against them"):
+# whether a skill's flat Leech is a Hit's is UNVERIFIED: the resisted amount is the headline (lower), unresisted a row.
+# Uses: Assumptions.mana_drain_income (the group's use rate, conditions.skill_use_rate: no cooldown or duration on it,
+# so the rate the search chose as a play, else 0 with its note), into recovery's build.extra_income (MECHC94's
+# d6a1d674: read once it reaches main; until then the entry is carried and nothing moves).
+# Caveats checked (by meaning: Stats ids holding mana_leech / mana_drain over GrantedEffectStatSets / PerLevel, Mods,
+# PassiveSkills): base_mana_leech_rate_+% is also on Mods IncreasedManaLeechRateUnique__1 and HandWrapsManaLeech1-5 and
+# WyvernDevourPlayer: the build's own Leech-rate lines make the Leech faster (shorter, same total), a GAP named (not
+# read: the uptime only shortens; the total per use is the amount); "Mana Leech is removed when Mana is filled": not
+# taken off (the income isn't needed while full); Mana Drain's Hinder is MECHD16's _skill_hinder's question (not read).
+MANA_DRAIN = "Mana Drain"
+MANA_DRAIN_AMOUNT_STAT, MANA_DRAIN_RATE_STAT = "mana_drain_base_mana_leech_amount", "base_mana_leech_rate_+%"
+MANA_DRAIN_OWNER = "MECHD17 Mana Drain"  # (the extra_income entry's owner key: replaced every settle)
+
+
+def mana_drain_income(amount: float, rate_inc: float, uses: float, uses_how: str, resist: float,
+                      other_leech: float = 0.0) -> tuple[dict | None, str]:
+    """(build.extra_income entry or None, how) for Mana Drain: `amount` Mana a use over 1 / (1 + rate_inc%) s, `uses`
+    a second, the boss's Leech `resist` (0-1), the build's other Mana Leech a second (see above)."""
+    if amount <= 0 or uses <= 0:
+        return None, (f"{MANA_DRAIN}: no Mana Leech ({uses_how})" if amount > 0 else "")
+    duration = 1.0 / max(1e-9, 1 + rate_inc / 100)
+    kept = amount * (1 - min(max(resist, 0.0), 1.0))
+    while_on = kept / duration
+    extra = max(0.0, while_on - max(other_leech, 0.0))
+    uptime = min(1.0, uses * duration)
+    how = (f"{MANA_DRAIN} Leeches {amount:,.0f} Mana a use over {duration:.2f} s ({rate_inc:+g}% Leech rate), "
+           f"{uses:.3f} uses a second ({uses_how}): running {uptime:.0%} of the fight, one Mana Leech at a time; "
+           f"{resist:.0%} taken off by the boss's Leech resistance (UNVERIFIED for a skill's flat Leech: the lower "
+           f"reading; row unresisted {amount / duration * uptime:,.1f}/s)"
+           + (f"; less the {other_leech:,.1f}/s your hits already Leech while both run" if other_leech > 0 else ""))
+    if extra <= 0:
+        return None, how + ": adds nothing"
+    return {"pool": "Mana", "per_second": extra, "uptime": uptime, "label": how, "kind": "leech",
+            "owner": MANA_DRAIN_OWNER}, how
+
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 

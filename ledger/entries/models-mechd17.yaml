@@ -21,3 +21,20 @@
   sources: ["builder/search/models.py DELAYED_LANDING, delayed_landing_model", "ActiveSkills skyfall description",
             "PoB other.lua SkyfallPlayer comet_fall_time_ms 470"]
   status: approved
+
+- id: model-mechd17-mana-drain-leech
+  title: Mana Drain Leeches its Mana over 3.33 s at the build's press rate (one Mana Leech at a time)
+  kind: model
+  model: recovery
+  stats: ["mana_drain_base_mana_leech_amount", "base_mana_leech_rate_+%"]
+  skill: [Mana Drain]
+  confidence: MEDIUM-LOW
+  notes: "models.mana_drain_income via Assumptions.mana_drain_income into build.extra_income (MECHC94's recovery
+    reader, d6a1d674: counted once it is on main): 'Leeches {0} Mana' (408 at gem 20) over 1 / (1 - 70%) s, uptime
+    min(1, uses x 3.33 s), uses the group's use rate (the search's press choice; no cooldown / duration: else 0, said),
+    less the build's own Mana Leech a second while both run (KeywordPopups Leech: one instance per resource at a time;
+    the lower reading), after the boss's Leech resistance (UNVERIFIED for a flat Leech: the lower reading; unresisted a
+    row). Gap: the build's own Leech-rate lines (IncreasedManaLeechRateUnique__1, HandWrapsManaLeech1-5) not read."
+  sources: ["builder/search/models.py mana_drain_income", "builder/search/assumptions.py Assumptions.mana_drain_income",
+            "mana_drain.csd 'Leeches {0} Mana'", "KeywordPopups Leech, ManaLeech"]
+  status: approved

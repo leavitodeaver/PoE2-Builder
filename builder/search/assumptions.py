@@ -11802,6 +11802,7 @@ class Assumptions:
             mods, notes = mods + rune_mods, notes + rune_notes
         self.full_guard_mods = []  # (MECHC38: Guard up all fight, set by life_mana_income: the manager's ruling (ii))
         self.leech_lift_mods = []  # (MECHC84: PoB's PoE1 per-hit Leech cap lifted, set by life_mana_income; R78-5)
+        self.mana_drain_income(main)  # (MECHD17: build.extra_income's Mana Drain entry, read by life_mana_income)
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         if self.full_guard_mods and any(m.get("tag") == "JadeHeritage" for m in mods):
@@ -14823,6 +14824,34 @@ class Assumptions:
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         return models.meteor_landing(mods, {"_boss": boss, bosses.HELD_INPUT: getattr(build, "boss_held", None)},
                                      fall, radius or models.METEOR_RADIUS)
+
+    def mana_drain_income(self, main: str | None) -> list[dict]:
+        """(MECHD17; models.mana_drain_income's note) build.extra_income with Mana Drain's Mana Leech (its owner's entry
+        replaced every settle; other lanes' entries kept). Uses: the main skill's Speed, else its group's use rate
+        (conditions.skill_use_rate with the search's press choices); the boss's Leech resistance at PoB's enemy level."""
+        build = self.build
+        kept = [x for x in getattr(build, "extra_income", None) or ()
+                if (x.get("owner") if isinstance(x, dict) else None) != models.MANA_DRAIN_OWNER]
+        drain = next((s for s in build.call("activeSkills", levelStats=[models.MANA_DRAIN])["skills"]
+                      if s.get("name") == models.MANA_DRAIN and not s.get("disabled")), None)
+        entry = None
+        if drain is not None:
+            own = drain.get("levelStats") or {}
+            if main == models.MANA_DRAIN:
+                uses, how = number(build.call("stats", fields=["Speed"]).get("Speed")), "the main skill's casts"
+            else:
+                rows = build.call("useRates", indices=[drain["group"]])["rates"] if drain.get("group") else []
+                uses, how = 0.0, "not in a group with a use rate"
+                for row in rows:
+                    each, why, low = conditions_mod.skill_use_rate(row, models.press_choices(build))
+                    if each > uses:
+                        uses, how = each, why + ("; LOW" if low else "")
+            other = number(build.call("stats", fields=["ManaLeechRate"]).get("ManaLeechRate"))
+            entry, _ = models.mana_drain_income(number(own.get(models.MANA_DRAIN_AMOUNT_STAT)),
+                                                number(own.get(models.MANA_DRAIN_RATE_STAT)), uses, how,
+                                                recovery_mod.leech_resistance(enemy_level(build)), other)
+        build.extra_income = kept + ([entry] if entry else [])
+        return build.extra_income
 
     def life_flask_charges(self) -> float:
         """The equipped Life Flask's maximum charges (Sanguine Tides' cap), 0 with none."""
