@@ -144,3 +144,32 @@ def test_opening_moves_daze_stays_open_while_its_model_counts_it_as_0():
     """(POE2T11677) conditions' Daze model lists Opening Move but counts it 0 ("only the fight's opening hit, not counted
     (an UNDERCOUNT, 8 s of the fight)"): not a reader, so the row stays open (routed to MECH-A)."""
     assert coverage.stat_covered(coverage.stat_entries(), "daze_on_hit_vs_enemies_at_full_life", "Opening Move") is None
+
+
+BATCH4 = [
+    ("throw_flask_effects_type", "Acidic Concoction", "gem-stat-mechc93-no-number-flags-b4"),
+    ("unleash_blizzard_minimum_bolt_frequency_ms", "Hailstorm", "gem-stat-mechc93-no-number-flags-b4"),
+    ("wing_blast_cone_pullback_%", "Wing Blast", "gem-stat-mechc93-no-number-flags-b4"),
+    ("tornado_pull_strength_%", "Tornado", "gem-stat-mechc93-no-number-flags-b4"),
+    ("monster_no_life_es_scaling_from_rarity", "Companion: {0}", "gem-stat-mechc93-no-number-flags-b4"),
+    ("support_called_shots_enable_directional_buff", "Alignment II", "model-read-mechc93-b4-links"),
+    ("chance_to_cast_on_bear_warcry_%", "SupportFerociousRoarPlayer", "model-read-mechc93-b4-links"),
+    ("ring_of_bone_spike_break_chance_%", "Bone Cage", "model-read-mechc93-b4-links"),
+]
+
+
+@pytest.mark.parametrize("stat, skill, entry", BATCH4)
+def test_batch4_stats_are_closed_for_their_skills(stat, skill, entry):
+    covered = coverage.stat_entries()
+    status = "model" if entry.startswith("model-") else "ledger"
+    assert coverage.stat_covered(covered, stat, skill) == (status, entry)
+
+
+def test_batch4_constants():
+    from builder.search import assumptions, models
+
+    assert _pob_value("called_shot_aiming_delay_ms") >= {models.ALIGNMENT_DELAY * 1000}
+    assert assumptions.STOICISM_CAP == 20.0
+    assert _pob_value("unleash_blizzard_maximum_bolt_frequency_ms") == {300}
+    assert _pob_value("zombie_base_decay_rate_permyriad") == {0}
+    assert _pob_value("ring_of_bone_spike_break_chance_%") == {100}

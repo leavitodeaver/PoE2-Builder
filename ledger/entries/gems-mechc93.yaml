@@ -474,3 +474,131 @@
     stand-in) and Fortress I / II (the supported wall's).
   sources: ["data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/flame_wall.csd"]
   status: proposed
+
+# Batch 4 (13:55-14:30; each row triaged by a read-only helper's search and checked by me against the code named).
+# The no-effect checks, for every stat: its text in every 26650308 *.csd (quoted, or none), PoB's src outside its skill
+# data (no reader), builder/ and engine/ (no reader unless said), the skills carrying it; poe2db not checked.
+
+- id: gem-stat-mechc93-no-number-flags-b4
+  title: "Flags and spacings that move no number in the boss fight (batch 4)"
+  kind: gem_stat
+  match: '^(throw_flask_effects_type|minion_melee_splash|bell_poise_threshold|rune_hazard_arming_time_ms|snap_maximum_proliferation_depth|unleash_blizzard_maximum_bolt_frequency_ms|unleash_blizzard_minimum_bolt_frequency_ms|volcano_delay_between_slams_ms|wing_blast_cone_pullback_%|skills_are_usable_without_mana_cost_while_surrounded|supported_by_greatwood|crossbow_ammo_has_no_ammo|base_skill_enabled_while_mounted|skill_no_cost_or_reservation|support_sacrificial_lamb|do_not_apply_area_modifiers|gathering_storm_perfect_aoe_limit|ignores_proximity_shield|monster_no_life_es_scaling_from_rarity|tame_beast_hinder_%|tornado_pull_strength_%|zombie_base_decay_rate_permyriad|support_spectral_arrows_delay_between_projectiles_ms)$'
+  replace: []
+  stats: ["throw_flask_effects_type", "minion_melee_splash", "bell_poise_threshold", "rune_hazard_arming_time_ms",
+          "snap_maximum_proliferation_depth", "unleash_blizzard_maximum_bolt_frequency_ms",
+          "unleash_blizzard_minimum_bolt_frequency_ms", "volcano_delay_between_slams_ms", "wing_blast_cone_pullback_%",
+          "skills_are_usable_without_mana_cost_while_surrounded", "supported_by_greatwood", "crossbow_ammo_has_no_ammo",
+          "base_skill_enabled_while_mounted", "skill_no_cost_or_reservation", "support_sacrificial_lamb",
+          "do_not_apply_area_modifiers", "gathering_storm_perfect_aoe_limit", "ignores_proximity_shield",
+          "monster_no_life_es_scaling_from_rarity", "tame_beast_hinder_%", "tornado_pull_strength_%",
+          "zombie_base_decay_rate_permyriad", "support_spectral_arrows_delay_between_projectiles_ms"]
+  skill: [Shattering Concoction, Acidic Concoction, Fulminating Concoction, Bleeding Concoction, Minion Splash I,
+          Minion Splash II, Tempest Bell, Conductive Runes, Snap, Hailstorm, Volcano, Wing Blast, Defy II,
+          "Cirel's Cultivation", Compose Requiem, Black Powder Blitz, Spear of Solaris, Blink, Disengage, Poison Spores,
+          Toxic Domain, Sacrificial Lamb I, Sacrificial Lamb II, Mana Tempest, Gathering Storm, Flicker Strike,
+          "Companion: {0}", Tame Beast, Tornado, Raise Zombie, Spectral Volley]
+  confidence: MEDIUM
+  notes: >-
+    Each, and why no number moves:
+    throw_flask_effects_type (no text): an internal index of which effect a Concoction throws (1-4 by skill); the
+    effects are their own stats (flasks.THROW_CHARGES and the Concoction models).
+    minion_melee_splash ("Supported Minions' Strikes have Melee Splash"): splash hits enemies around the target, never
+    the boss twice; on the two add presets it would reach adds only.
+    bell_poise_threshold (no text; 6357 at 20, = bell_ailment_threshold): sets when a hit knocks the Bell back, which
+    only grows the shockwave's area (tempest_bell_area_of_effect_+%_final_per_1_unit_of_knockback) around a boss it
+    already covers; the ailment threshold is models.BELL_THRESHOLD_STAT's.
+    rune_hazard_arming_time_ms ("Runes arm after {0} second", 0.4 s): a delay before the first hit, not a rate; Conductive
+    Runes carries no early-hit penalty stat (hazard_early_share's).
+    snap_maximum_proliferation_depth (2): how far Snap's blast spreads to OTHER ailing enemies; the boss's own blast is
+    snap_found / snap_second's.
+    unleash_blizzard_max / min_bolt_frequency_ms (300 / 50): how fast Hailstorm's 9 bolts land, not how many
+    (APOCALYPSE_SUBS counts 9 a trigger), well inside the Apocalypse window.
+    volcano_delay_between_slams_ms (30): binds only past ~33 Slams a second (volcano_channel_model caps sprays at 10).
+    wing_blast_cone_pullback_% (no text): where the cone starts behind you as you leap back.
+    skills_are_usable_without_mana_cost_while_surrounded ("Insufficient Mana doesn't prevent ... while Surrounded"): a
+    lone boss never Surrounds you (models.SURROUNDED_NEEDS 5 enemies; the add presets' adds come one at a time).
+    supported_by_greatwood (no text): the support's flag; its numbers are other stats (left to their own rows).
+    crossbow_ammo_has_no_ammo (no text): on Requiem's no-damage ammo set; the shot's free firing is
+    gems-active-batch8.yaml's, and gems.py never offers a no-damage set.
+    base_skill_enabled_while_mounted (no text): permits use while riding the Rhoa Mount; the tool never models mounting,
+    so it restricts nothing.
+    skill_no_cost_or_reservation (no text): Pustule explosions (triggered) cost nothing; nothing charges them a cost.
+    support_sacrificial_lamb (no text): which of your minions a minion-targeting skill picks first; uses unchanged.
+    do_not_apply_area_modifiers (Mana Tempest, no own text): the storm's radius ignores area modifiers; it is centred
+    on you and you are taken to stay in it (the Mana Tempest model), so its size moves nothing.
+    gathering_storm_perfect_aoe_limit (50, no text): read from its id as a cap on the Perfect dash's areas, one per
+    enemy dashed through: one against one boss (MEDIUM-LOW: no text).
+    ignores_proximity_shield: Proximity Shield is a monster modifier; no boss preset carries one (bosses.py).
+    monster_no_life_es_scaling_from_rarity: a tamed beast's Life / ES isn't scaled by its rarity; PoB and we scale none.
+    tame_beast_hinder_% (30): Tame Beast Hinders the beast being captured; not used in a boss fight.
+    tornado_pull_strength_% (12): the pull; tornado_ground_model already takes the Tornado as on the boss.
+    zombie_base_decay_rate_permyriad (0): the zombies' base decay is 0, so its increase (25% final) multiplies 0.
+    support_spectral_arrows_delay_between_projectiles_ms (100): spaces a volley's shots 0.1 s apart inside its 3 s cycle
+    (SPECTRAL_WAIT): hits a second unchanged.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's stats)", "builder/search/models.py (the readers named)",
+            "data/game-26650308/files/data/statdescriptions"]
+  status: proposed
+
+- id: model-read-mechc93-b4-links
+  title: "Stats our models already price: Alignment's direction, Stoicism, Blood Hunt's tracking, Spectral Volley, the Grisly Pyre / Flame Pillar caps, Ferocious Roar's socketed Warcry, Called Shots' Mark, Bone Cage's breaking spikes"
+  kind: model
+  model: skill_models
+  stats: ["support_called_shots_enable_directional_buff", "skill_using_no_fear", "skill_track_enemy_blood_loss",
+          "skill_has_spectral_arrows", "flame_pillar_unique_maximum_pillars_per_skill_use",
+          "flame_pillar_support_maximum_pillars_per_skill_use", "chance_to_cast_on_bear_warcry_%",
+          "mark_supported_by_deadeye_meta_gem", "ring_of_bone_spike_break_chance_%",
+          "shattering_spite_area_+%_per_lance_with_at_least_#_lances"]
+  skill: [Alignment I, Alignment II, Alignment III, Stoicism I, Stoicism II, Blood Hunt, Spectral Volley,
+          His Winnowing Flame, Flame Pillar, SupportFerociousRoarPlayer, SupportMetaDeadeyeMarksPlayer, Bone Cage,
+          Shattering Spite]
+  confidence: MEDIUM
+  notes: >-
+    Alignment I-III: models.alignment_match_share (ALIGNMENT_DELAY 1.0 s = called_shot_aiming_delay_ms 1000), the
+    directional buff at the matched share; Stoicism I / II: assumptions.stoicism (STOICISM_STAT, cap 20%, reset by
+    dodges / parries); Blood Hunt: blood_hunt_model (the tracked Blood Loss); Spectral Volley: spectral_volley_model;
+    His Winnowing Flame's 20-pillar and Flame Pillar's 10-pillar caps: grisly_pyre_model / the FLAME_PILLAR note (1 + 3
+    on an Aggravated Ignite, or 1, a use: the caps never bind on one boss); Ferocious Roar's hidden support (100%):
+    models.roar treats a socketed Warcry as triggered by every roar; Called Shots: MARK_TRIGGER_EVERY 5 s and mark_use;
+    Bone Cage's 100% spike break: ring_nova_hits counts each touched spike's hit once (BONE_CAGE_RING); Shattering
+    Spite's area per lance: shattering_spite_model's note (area isn't damage on a lone boss, each explosion centred on it).
+  sources: ["builder/search/models.py", "builder/search/assumptions.py (stoicism)"]
+  status: proposed
+
+- id: model-read-mechc93-b4-links-2
+  title: "Fist of War's one boosted slam, Fragments of the Past's 2 eruption fragments, Azmerian Swarms' 10% on hit, Commiserate's removal, Hailstorm Rounds' passive bolts"
+  kind: model
+  model: skill_models
+  stats: ["support_ancestral_slam_big_hit_max_count", "ice_volcano_eruption_additional_ice_fragment_projectiles",
+          "skill_grants_%_chance_to_summon_azmerian_swarm_on_hitting_unique_or_rare_enemy_affected_by_elemental_ailment",
+          "remove_ailment_when_applying_relevant_ailment", "crossbow_ammo_skill_has_passive_reloading"]
+  skill: [Fist of War I, Fist of War II, Fist of War III, Fragments of the Past, Azmerian Swarms, Commiserate,
+          Load Hailstorm Rounds]
+  confidence: MEDIUM
+  notes: >-
+    Fist of War I-III (support_ancestral_slam_big_hit_max_count 1): ancestral_boost_model's one boosted slam an interval
+    (ANCESTRAL_SLAM_MORE on that share), as PoB's own CalcOffence uptime formula; Fragments of the Past (2):
+    models.VOLCANO_ERUPTION 2.0 in the fragment and Freezing Salvo counts; Azmerian Swarms (10% on hitting a Rare /
+    Unique enemy with an Elemental Ailment): SWARM_CHANCE 0.10 in faerie_fire_model (its on-KILL chance stays open:
+    the add presets' kills aren't read); Commiserate (removes the ailment from you when you inflict it):
+    commiserate_model and conditions' self-ailment cut; Load Hailstorm Rounds' passive reloading: hailstorm_rounds_model
+    makes 1 bolt per reload time.
+  sources: ["builder/search/models.py (ancestral_boost_model, VOLCANO_ERUPTION, SWARM_CHANCE, commiserate_model, hailstorm_rounds_model)"]
+  status: proposed
+
+- id: gem-stat-mechc93-no-number-flags-b4-2
+  title: "Morgana's Tempest / Advancing Storm's location flag, Frozen Locus's tooltip switch, Ancestral Aid's boost (removed gem)"
+  kind: gem_stat
+  match: '^(self_targeted_storm_skills_target_a_location_instead|frozen_locus_stat_suppression|strikes_are_ancestrally_boosted)$'
+  replace: []
+  stats: ["self_targeted_storm_skills_target_a_location_instead", "frozen_locus_stat_suppression", "strikes_are_ancestrally_boosted"]
+  skill: ["Morgana's Tempest", Advancing Storm, Frozen Locus, Ancestral Aid]
+  confidence: MEDIUM
+  notes: >-
+    self_targeted_storm_skills_target_a_location_instead (no text): a self-centred Storm (Mana Tempest, the only one) is
+    placed at a target instead; you can target your own spot and stand in it, so the Mana Tempest model holds; the
+    supports' other stats are their own rows. frozen_locus_stat_suppression: the switch that hides the "Explosion deals
+    {0}% more damage per Stage" line (active_skill_gem_stat_descriptions.csd shows the line only at 0): a tooltip.
+    strikes_are_ancestrally_boosted: Ancestral Aid is removed (context.py: no Gemcutting row since 0.3.0), and a boosted
+    Strike's only effect is two extra targets (models.py's Ancestral Boost note), nothing on one boss.
+  sources: ["builder/search/context.py (removed supports)", "data/game-26650308/files/data/statdescriptions/active_skill_gem_stat_descriptions.csd"]
+  status: proposed
