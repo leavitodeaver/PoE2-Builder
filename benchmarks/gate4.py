@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime
 
 from pathlib import Path
@@ -428,6 +429,84 @@ def commit() -> str | None:
         return None
 
 
+# (SEARCH63; PERF27's (2a), the manager's OK 5 Dec 13:38) POE2T10130 waited 8 h for its place, then died of MemoryError
+# scoring its reference while another project's run grew to 29 GB beside it. Out of memory there, the gate waits until
+# the PC has MEMORY_FREE_GB free (at most MEMORY_WAIT_S) and scores that reference again ONCE, on new engines; a second
+# failure ends the run with OUT_OF_MEMORY_EXIT and an 'out of PC memory' line a chain can rebook under a new id.
+MEMORY_FREE_GB = float(os.environ.get("POE2_GATE_MEMORY_FREE_GB", "6"))
+MEMORY_WAIT_S = 600.0
+OUT_OF_MEMORY_EXIT = 75
+
+
+def out_of_memory(error: BaseException) -> bool:
+    """Did this call fail because the PC ran out of memory (Python's MemoryError, or a PoB / Lua error saying so: replay.py's
+    MEMORY_WORDS), not because of the build?"""
+    from builder.pob.replay import MEMORY_WORDS
+
+    return isinstance(error, MemoryError) or any(word in str(error) for word in MEMORY_WORDS)
+
+
+def free_memory_gb() -> float | None:
+    """The PC's free physical memory in GB (GlobalMemoryStatusEx's ullAvailPhys); None where it can't be read."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_uint32), ("dwMemoryLoad", ctypes.c_uint32),
+                    ("ullTotalPhys", ctypes.c_uint64), ("ullAvailPhys", ctypes.c_uint64),
+                    ("ullTotalPageFile", ctypes.c_uint64), ("ullAvailPageFile", ctypes.c_uint64),
+                    ("ullTotalVirtual", ctypes.c_uint64), ("ullAvailVirtual", ctypes.c_uint64),
+                    ("ullAvailExtendedVirtual", ctypes.c_uint64)]
+
+    status = MemoryStatus()
+    status.dwLength = ctypes.sizeof(MemoryStatus)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return None
+    return status.ullAvailPhys / 2**30
+
+
+def wait_for_memory(need_gb: float = MEMORY_FREE_GB, limit_s: float = MEMORY_WAIT_S, free=free_memory_gb,
+                    sleep=time.sleep, clock=time.monotonic, step_s: float = 15.0) -> tuple[bool, float | None, float]:
+    """Wait until `need_gb` is free or `limit_s` has passed: (reached, the last free reading, seconds waited). A PC whose
+    free memory can't be read is waited on for nothing (reached False after no wait)."""
+    started = clock()
+    while True:
+        now_free = free()
+        waited = clock() - started
+        if now_free is None:
+            return False, None, waited
+        if now_free >= need_gb:
+            return True, now_free, waited
+        if waited >= limit_s:
+            return False, now_free, waited
+        sleep(min(step_s, max(limit_s - waited, 0.0)))
+
+
+def retry_on_memory(score, name: str, renew, wait=wait_for_memory):
+    """score() (one reference's scoring); out of memory, wait for room (wait_for_memory), renew() the engines and score()
+    once more; out of memory again: the 'out of PC memory' line and exit OUT_OF_MEMORY_EXIT. Any other error is raised."""
+    try:
+        return score()
+    except Exception as error:  # (MemoryError is an Exception)
+        if not out_of_memory(error):
+            raise
+        first = error
+    reached, now_free, waited = wait()
+    print(f"{name}: ran out of memory scoring the reference ({str(first)[:200]!r}); waited {waited:,.0f} s for "
+          f"{MEMORY_FREE_GB:g} GB free (" + (f"{now_free:,.1f} GB free now" if now_free is not None else "free memory unreadable")
+          + ("" if reached else ", not reached") + "): scoring it once more on new engines", flush=True)
+    renew()
+    try:
+        return score()
+    except Exception as error:
+        if not out_of_memory(error):
+            raise
+        print(f"{name}: out of PC memory: the reference failed twice for memory ({str(error)[:200]!r}); the gate stops "
+              f"(exit {OUT_OF_MEMORY_EXIT}); rebook it under a new id", flush=True)
+        raise SystemExit(OUT_OF_MEMORY_EXIT) from error
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("names", nargs="*")
@@ -470,13 +549,22 @@ def main() -> None:
     from builder.search.inner import apply_passive_corrections
 
     references = []
-    engine = PobEngine()
-    fair_engine = None
-    for path in files:
-        try:
-            xml = codes.decode(path.read_text(encoding="utf-8").strip())
-        except Exception:
-            continue
+    engines: dict = {"own": None, "fair": None}
+
+    def fresh_engines() -> None:
+        """New engines (at the start, and for the one retry after running out of memory: the failed call may have left
+        PoB part-way, as replay.py's _tainted says)."""
+        for key in ("own", "fair"):
+            if engines[key] is not None:
+                try:
+                    engines[key].close()
+                except Exception:  # (an engine that ran out of memory may not close cleanly: it goes either way)
+                    pass
+        engines["own"], engines["fair"] = PobEngine(), None
+
+    def score_reference(path: Path, xml: str) -> tuple | None:
+        """One reference read and scored (its own config, then the fair way twice): its row, or None when it's skipped."""
+        engine, fair_engine = engines["own"], engines["fair"]
         engine.call("loadXml", xml=xml)
         if bosses is not None:  # (bridge resetConfig writes the same preset into every build the search makes)
             engine.call("setConfig", vars=boss_vars())
@@ -497,7 +585,7 @@ def main() -> None:
             main_group, tried = damage_main_group(engine, path.stem, keystones)
             if main_group is None:
                 print(f"{path.stem}: skipped, PoB gives its main skill ({saved_main}) no damage, nor any other group")
-                continue
+                return None
             facts = engine.call("facts", fields=FACT_FIELDS + ["FullDPS", "SkillDPS"])
             request = reference_request(path.stem, facts, keystones)
             reference_dps = own_config_dps(engine, request)
@@ -506,7 +594,7 @@ def main() -> None:
                   + ", ".join(f"{r['skill']} {r['dps']:,.0f}" for r in tried) + ")", flush=True)
         # (its own engine: the search's settle installs assumptions and play choices in the engine it scores in, which
         # must not reach the next reference's own-config score)
-        fair_engine = fair_engine or PobEngine()
+        engines["fair"] = fair_engine = engines["fair"] or PobEngine()
         fair = fair_reference(fair_engine, xml, request, main_group=main_group)
         # (the manager's 06:25 ruling, 18 Nov: the floors from the same scoring the search uses; scored again under them,
         # so the reference meets its own floors and its DPS is read with those floors' weights)
@@ -516,7 +604,7 @@ def main() -> None:
         fair["pob_floors"] = pob_floors
         if fair["dps"] <= 0 and not args.author_toggles:
             print(f"{path.stem}: skipped, its main skill scores no damage the search's way")
-            continue
+            return None
         print(f"{path.stem}: reference {reference_dps:,.0f} with its own PoB config, {fair['dps']:,.0f} scored as the "
               f"search scores its builds (x{fair['dps'] / reference_dps:.2f}); "
               + ("all floors met" if not fair["short"] else "reads short: " + ", ".join(fair["short"]))
@@ -533,8 +621,20 @@ def main() -> None:
         print(f"{path.stem}: default floors: {default_floors_note(fair['short'])['note']}", flush=True)
         print(f"{path.stem}: floors from the fair scoring {request.floors.model_dump(mode='json', exclude_none=True)}; "
               f"PoB's own (before our models) were {fair['pob_floors']}", flush=True)
-        references.append((path.stem, request, reference_dps, fair))
-    del engine, fair_engine
+        return (path.stem, request, reference_dps, fair)
+
+    fresh_engines()
+    for path in files:
+        try:
+            xml = codes.decode(path.read_text(encoding="utf-8").strip())
+        except Exception:
+            continue
+        # (SEARCH63; PERF27 (2a), the manager's OK 5 Dec 13:38) out of PC memory while scoring a reference: wait for room
+        # and score it again once, on new engines, instead of losing the place the run waited for
+        found = retry_on_memory(lambda: score_reference(path, xml), path.stem, fresh_engines)
+        if found is not None:
+            references.append(found)
+    engines.clear()
 
     rows = []
     for name, request, reference_dps, fair in references:
