@@ -2921,8 +2921,10 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
         if info:
             gain = flasks.Charges.of(build)
             uses, uses_how = flasks.uses_per_second(info, gain, option.raw, "Life")
-            flask = (flasks.use_amount(info, gain, "Life", option.raw) * models.number(uses),
-                     f"{models.number(uses):.3f} uses/s: {uses_how}")
+            # (MECHC94, the manager's 14:25 note: queued effects deliver at most one per duration, flasks'
+            # delivered_per_second; before, use_amount x uses, an OVERCOUNT past 1 / duration)
+            heal, capped = flasks.delivered_per_second(info, gain, "Life", option.raw, models.number(uses))
+            flask = (heal, f"{models.number(uses):.3f} uses/s: {uses_how}" + (f"; {capped}" if capped else ""))
     # (models.minion_heal_rates' heal is the same for every copy of one name: given to each copy)
     by_name = models.minion_heal_rates(found, rows, texts, flask, alive, mode)
     heals = {k: by_name[k[0]] for k in wanted if k[0] in by_name}

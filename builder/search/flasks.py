@@ -1613,6 +1613,25 @@ def use_amount(info: dict, gain: Charges, pool: str, raw: str = "") -> float:
     return max(total * (1 + inc / 100) * less, 0.0)
 
 
+# A flask's recovery a second delivered at `uses` a second (MECHC94; COVP1's routed possible OVERCOUNT, the manager's held
+# note 5 Dec 14:25): Life / Mana flask uses queue (RESEARCH A5-6, MEDIUM-HIGH), so every use counts for its "on use" lines,
+# but the queued effects run one after another: the recovery over time arrives at most one effect per duration, as
+# recovery_per_second has it (`capped`); only the instant part (instant_share) comes at every use. use_amount x uses (the
+# minion readers' Life flask heal, Assumptions.minion_rows' `flask`) let a build drinking faster than 1 / duration deliver
+# more. Enduring Elixirs' "Life Flask Effects do not Queue" refreshes instead of queueing: no more delivered either way.
+def delivered_per_second(info: dict, gain: Charges, pool: str, raw: str, uses: float) -> tuple[float, str]:
+    """(recovery a second, the cap's words or "") of `uses` a second of the flask (see above)."""
+    amount, uses = use_amount(info, gain, pool, raw), max(float(uses or 0.0), 0.0)
+    length = duration(info, gain)
+    instant = instant_share(gain, pool, raw)
+    if length <= 0 or uses <= 1 / length:
+        return amount * uses, ""
+    return amount * (instant * uses + (1 - instant) / length), (
+        f"its effects queue, so the recovery over time arrives at most once per its {length:.1f} s effect "
+        f"({1 / length:.3f}/s of the {uses:.3f} uses/s" + (f"; its instant {instant:.0%} at every use" if instant else "")
+        + ")")
+
+
 # Life flask recovery on Energy Shield (MECHC23; AUDIT33 A33-1, an UNDERCOUNT for Energy Shield builds): "Life Recovery
 # from Flasks also applies to Energy Shield" (Shavronne's Satchel, Mods UniqueFlaskLifeRecoveryEnergyShield1, stat
 # life_recovery_from_flasks_also_recovers_energy_shield; poe2db: current), its "during Effect" form (PoB's ModCache 8489,

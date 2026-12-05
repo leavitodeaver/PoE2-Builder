@@ -78,3 +78,17 @@ def test_life_mana_income_reads_build_extra_income():
     hook, restrict = src.index("recovery.extra_income(income, getattr(build, \"extra_income\""), src.index(
         "recovery.restrict(income, texts)")
     assert hook < restrict
+
+
+def test_queued_flask_effects_deliver_at_most_one_per_duration():
+    from builder.search import flasks
+
+    gain = flasks.Charges()
+    info = {"kind": "Flask", "lifeTotal": 1000, "duration": 4.0}
+    slow, why = flasks.delivered_per_second(info, gain, "Life", "", 0.2)
+    assert slow == pytest.approx(200.0) and why == ""
+    fast, why = flasks.delivered_per_second(info, gain, "Life", "", 1.0)
+    assert fast == pytest.approx(250.0) and "once per its 4.0 s effect" in why
+    # the instant part comes at every use
+    inst, _ = flasks.delivered_per_second(info, gain, "Life", "50% of Recovery applied Instantly", 1.0)
+    assert inst == pytest.approx(1000 * (0.5 * 1.0 + 0.5 / 4.0))
