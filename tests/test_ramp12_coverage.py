@@ -35,3 +35,19 @@ def test_ramp12_stats_covered(stat, skill, status):
 def test_doedre_curse_areas_stay_open():
     got = coverage.stat_covered(coverage.stat_entries(), "maximum_curse_zones_allowed", "Doedre's Undoing")
     assert got is None or "ramp12" not in got[1]
+
+
+BATCH2 = [
+    ("wardbound_minion_maximum_number_of_casts", "Wardbound Minions", "model"),
+    ("maximum_hatching_elementals_allowed", "Skittering Stone", "model"),
+    ("support_hatching_elementals_hatch_after_X_deaths_in_radius", "Skittering Stone I", "model"),
+    ("active_skill_ground_effect_area_of_effect_+%_final_per_second", "Gas Arrow", "ledger"),
+    ("active_skill_ground_effect_area_of_effect_+%_final_per_second_max", "Decompose", "ledger"),
+    ("windstorm_base_maximum_number_of_storms", "Whirlwind Lance", "ledger"),
+]
+
+
+@pytest.mark.parametrize("stat, skill, status", BATCH2)
+def test_ramp12_batch2_covered(stat, skill, status):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and got[0] == status and "ramp12" in got[1], got

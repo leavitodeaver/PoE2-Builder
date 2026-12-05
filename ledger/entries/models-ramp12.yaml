@@ -236,3 +236,88 @@
   sources: ["builder/search/models.py (the Static Shocks note)", "data/game-26650308/tables/ActiveSkills.json (static shocks)"]
   test_in_game: "Not needed (the skill's own text)."
   status: proposed
+
+# ---- batch 2 (5 Dec ~13:20) ----
+
+- id: model-ramp12-wardbound-casts
+  title: "Wardbound Minions' 6 casts each: a minion's life is its casts or its duration, whichever ends first (minion_count)"
+  kind: model
+  model: minion_count
+  stats: ["wardbound_minion_maximum_number_of_casts"]
+  skill: [Wardbound Minions]
+  confidence: MEDIUM
+  notes: >-
+    WardboundMinionsPlayer wardbound_minion_maximum_number_of_casts 6 (+0.1 a quality, its second quality; PoB other.lua,
+    game GrantedEffectStatSets). engine/bridge.lua's minion data reads every stat of the skill's sets matching
+    "maximum_number_of_casts$" (calcLib.buildSkillInstanceStats, quality in) as maxCasts; models.minion_count takes a
+    minion's life as min(its duration, maxCasts x its cast time / its cast speed) and the minions alive as uses a second
+    x that life, up to the Limit. PoB reads the stat nowhere else (checked: SkillStatMap, Modules, ModCache).
+  sources: ["engine/bridge.lua (maxCasts)", "builder/search/models.py (minion_count)"]
+  test_in_game: "Count a Wardbound Caster's casts before it vanishes: 6."
+  status: proposed
+
+- id: model-ramp12-skittering-stone-hatch
+  title: "Skittering Stone's hatch (5 deaths within 4 m, 1 / 2 stones, at most 8 / 12): read by its note; 0 on a lone boss"
+  kind: model
+  model: skittering_stone_note
+  play_row: true
+  stats: ["maximum_hatching_elementals_allowed", "support_hatching_elementals_number_of_elementals_per_hatch",
+          "support_hatching_elementals_hatch_after_X_deaths_in_radius", "support_hatching_elementals_base_radius",
+          "support_chance_to_trigger_hatching_elementals_%"]
+  skill: [Skittering Stone I, Skittering Stone II, Skittering Stone]
+  confidence: LOW
+  notes: >-
+    The game (PoB sup_str.lua; GrantedEffectStatSets 26650308): SupportSkitteringStonePlayer(Two)
+    support_hatching_elementals_hatch_after_X_deaths_in_radius 5, support_hatching_elementals_base_radius 40 (4 m),
+    support_chance_to_trigger_hatching_elementals_% 100; TriggeredSkitteringStonePlayer(Two)
+    support_hatching_elementals_number_of_elementals_per_hatch 1 / 2, maximum_hatching_elementals_allowed 8 / 12.
+    models.skittering_stone_note (MECHB52) reads them as SKITTERING_SUPPORTS (1, 10 s, 8) / (2, 20 s, 12) and
+    SKITTERING_DEATHS 5, every death taken inside the 4 m (the upper side, LOW) and every hatch made (the 100%): stones
+    alive = min(Limit, add kills a second / 5 x per hatch x duration). Only killed adds feed it (the boss's own death
+    ends the fight), and PoB makes no minion for it (probe POE2T4796: damage 0), so it is a 0-in-the-headline note.
+  sources: ["builder/search/models.py (SKITTERING_SUPPORTS, SKITTERING_DEATHS, skittering_stone_note)"]
+  test_in_game: "Not needed against a lone boss (no deaths around the stone's object)."
+  status: proposed
+
+- id: no-effect-ramp12-cloud-growth
+  title: "A Poison Cloud growing 20% more radius a second (to +80%) moves no boss number: the cloud models take the boss inside each cloud all its life"
+  kind: gem_stat
+  match: '^active_skill_ground_effect_area_of_effect_\+%_final_per_second(_max)?$'
+  replace: []
+  stats: ["active_skill_ground_effect_area_of_effect_+%_final_per_second",
+          "active_skill_ground_effect_area_of_effect_+%_final_per_second_max"]
+  skill: [Decompose, Gas Arrow, Gas Grenade]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game: "Gains {0}% more Radius per second, up to a maximum of {1}%" (skill_stat_descriptions.csd; 20 / 80 on the
+    cloud sets: CorpseCloudPlayer, GasArrowGasDegenPlayer, ToxicGrenadeCloudPlayer; PoB act_dex / act_int / act_str
+    hold them, read nowhere: checked SkillStatMap, Modules, ModCache). The radius decides which enemies stand in the
+    cloud, not the damage an enemy inside takes. The cloud models put the boss inside every cloud for its whole life
+    (Gas Arrow lands where it is aimed, GEM20's gas_arrow note; Gas Grenade's cloud likewise, GEM35's detonated_set;
+    Decompose, MECHB66's decompose_model, PoB's own Poison a cloud), so growth widens an area that already holds the
+    boss. Gap (UNVERIFIED, named): a cloud made OFF the boss (a Decompose corpse a few metres away, a Grenade bounced
+    past) would take the boss in sooner as it grows; the models don't place clouds off the boss at all, so that share
+    isn't modelled either way. Creeping Chill's own growth IS read (conditions.CREEPING_CHILL_GROWTH) and isn't here.
+  sources: ["builder/search/models.py (gas cloud notes, decompose_model)", "builder/search/conditions.py (CREEPING_CHILL_GROWTH)",
+            "data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd"]
+  test_in_game: "Not needed for a boss standing in the cloud."
+  status: proposed
+
+- id: no-effect-ramp12-whirlwind-limit
+  title: "Whirling Slash's / Whirlwind Lance's Whirlwind Limit moves no boss number: a new Whirlwind overlapping one moves it and adds a stage"
+  kind: gem_stat
+  match: '^windstorm_base_maximum_number_of_storms$'
+  replace: []
+  stats: ["windstorm_base_maximum_number_of_storms"]
+  skill: [Whirling Slash, Whirlwind Lance]
+  confidence: MEDIUM
+  notes: >-
+    WhirlingSlashPlayer 1, WhirlwindLancePlayer 6 (PoB act_dex.lua 10687 / 10903, their Whirlwind sets). KeywordPopups
+    Whirlwind (quoted in models' Whirlwind note, GEM12): "Trying to create a Whirlwind that would overlap with an
+    existing Whirlwind instead moves the existing Whirlwind and grants it a stage". Against one boss every Whirlwind is
+    made on it, so each new one overlaps the last: one Whirlwind with stages, as models' whirlwind model counts (k uses,
+    one collapse at stage k), whatever the Limit. A Limit above 1 only matters for Whirlwinds made apart (several
+    targets). PoB reads the stat nowhere (checked: SkillStatMap, Modules, ModCache).
+  sources: ["builder/search/models.py (the Whirlwind stages note, WHIRL_SKILLS)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua"]
+  test_in_game: "Not needed (the keyword's own text)."
+  status: proposed
