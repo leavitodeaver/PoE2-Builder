@@ -3087,6 +3087,11 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
         for covp2_key, (covp2_loss, covp2_how) in covp2_losses.items():
             covp2_heal, covp2_old = heals.get(covp2_key, (0.0, ""))
             heals[covp2_key] = (covp2_heal - covp2_loss, (covp2_old + "; " if covp2_old else "") + covp2_how)
+    remnant, remnant_how = ally_remnant_heal(build, texts)  # (COVU3: The Hollow Mask / Selfless Remnants' Life Remnants)
+    if remnant_how:
+        for k in wanted:
+            heal, how = heals.get(k, (0.0, ""))
+            heals[k] = (heal + remnant, (how + "; " if how else "") + remnant_how)
     # (MECHB94) Deathmarch is a support in ONE group: its share and limits per copy (by name, one copy's support stood
     # for every same-named copy)
     share = {(s.name, s.group): models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}
@@ -3106,6 +3111,37 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
             heals[s] = (heal + low * lives[s], (how + "; " if how else "")
                         + f"Deathmarch: the supported minions' deaths heal {low:.1%} of its Life a second")
     return heals, lives, regens
+
+
+def ally_remnant_heal(build: Build, texts: list[str]) -> tuple[float, str]:
+    """(COVU3; models.ALLY_REMNANTS' note) (Life a second each Reviving minion recovers from your Life Remnants, how) with
+    The Hollow Mask's line in `texts` or Selfless Remnants supporting Life Remnants; (0, "") with neither. The Remnants
+    a second as recovery.remnant_income counts them for you: the main skill's hits at its share of the fight
+    (main_time_share), Life Remnants' own cooldown and on-kill chance (its levelStats; REMNANT_DEFAULTS), the preset's
+    kills (build.kills), the additional-Remnant lines and its supports (remnant_multiplier, support_remnant_scale)."""
+    from builder.search import recovery
+    as_well = any(models.ALLY_REMNANTS.match(t or "") for t in texts)
+    instead = recovery.LIFE_REMNANTS in selfless_of(build)
+    if not (as_well or instead):
+        return 0.0, ""
+    raw = build.call("activeSkills", levelStats=[recovery.LIFE_REMNANTS], supportStats=[EXTRA_REMNANT_STAT])["skills"]
+    found = next((s for s in raw if s.get("name") == recovery.LIFE_REMNANTS and not s.get("disabled")), None)
+    if found is None:
+        return 0.0, (f"{'The Hollow Mask' if as_well else 'Selfless Remnants'}: no Life Remnants in the build, so no "
+                     "Life Remnant reaches the minions (0; its other Remnants on minions not counted, UNVERIFIED)")
+    level = {**recovery.REMNANT_DEFAULTS, **{k: number(v) for k, v in (found.get("levelStats") or {}).items()}}
+    stats = build.call("stats", fields=["Speed", "HitChance"])
+    try:
+        share = main_time_share(build, None)
+    except AttributeError:  # (a stand-in build without an objective)
+        share = 1.0
+    multiplier = remnant_multiplier(texts)[0]
+    scale = support_remnant_scale(raw, recovery.LIFE_REMNANTS, additional_remnant_chance(texts))[0]
+    kills = number((getattr(build, "kills", None) or (0.0,))[0])
+    return models.ally_remnant_life(number((found.get("remnantGain") or {}).get("Life")),
+                                    level[recovery.LIFE_EVERY] / 1000, models.hits_per_second(stats) * share, kills,
+                                    level[recovery.LIFE_ON_KILL] / 100, multiplier, scale, as_well=as_well,
+                                    instead=instead)
 
 
 def totem_reach(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,

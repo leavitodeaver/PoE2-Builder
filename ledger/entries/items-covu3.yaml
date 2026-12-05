@@ -1,0 +1,51 @@
+# COVU3 (the affix / unique coverage lane after COVU1 / COVU2, 5 Dec 2026; THE USER ~12:35: "we're supposed to be
+# constantly adding in the mechanics PoB can't/won't"). Each entry: the template it closes, how, and its evidence.
+
+- id: model-covu3-hollow-mask-remnants-to-allies
+  title: 'The Hollow Mask, "Remnants you create affect Allies in your Presence as well as you when collected": your Life Remnants heal the Reviving minions too (models.ally_remnant_life)'
+  kind: pob_gap
+  model: minions
+  match: '^Remnants you create affect Allies in your Presence as well as you when collected$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU3. UniqueRemnantsAffectAlliesInPresence1 (stat remnants_affect_allies_in_presence). Checked: every Stats id
+    holding remnant with ally / allies / minion / presence / companion (game 26650308): this one, Selfless Remnants'
+    remnants_affect_allies_in_presence_instead and Grim Feast's grim_remnant_chance_to_spawn_orb_on_minion_death_in_
+    presence_% (a Remnant source); their users over Mods, GrantedEffectStatSets, PassiveSkills, SoulCoreStats: the one
+    Mod (The Hollow Mask) and the one support (SupportSelflessRemnantsPlayer); second source poe2db (see sources). PoB
+    ignores the line. Now each Reviving minion heals your Life Remnants' Life a second (the same Remnants recovery.
+    remnant_income counts for you: one per cooldown after the next hit at the main skill's share of the fight, the
+    on-kill chance x the preset's kills, the additional-Remnant lines and supports; PoB's remnantGain, the same amount
+    as yours) in assumptions.minion_heals, so it cuts the minions' deaths to the boss (minion_boss_kill_rates) and what
+    those deaths cost in minion DPS. The same reader now gives Selfless Remnants on Life Remnants its ally heal (MECHC50
+    left it LOW, uncounted). NOT counted (UNVERIFIED what each does on a minion; labelled GAPS, undercounts where they
+    help): Mana, Sanguine Revelry, Power Charge, Infusion, Ward, Grim and Darkness Remnants on allies, and the
+    Mask's own granted Wildwood's Gifts' Remnants (poe2db: "Grants Skill: Level 2 Wildwood's Gifts"). Each Remnant taken
+    as collected and the minion in your Presence (MEDIUM-LOW). Without Life Remnants: 0, noted.
+  sources: ["builder/search/models.py (ALLY_REMNANTS, ally_remnant_life)",
+            "builder/search/assumptions.py (ally_remnant_heal, minion_heals)",
+            "data/game-26650308/tables Mods UniqueRemnantsAffectAlliesInPresence1; GrantedEffectStatSets SupportSelflessRemnantsPlayer",
+            "https://poe2db.tw/us/The_Hollow_Mask (5 Dec 2026)"]
+  status: proposed
+
+- id: model-read-covu3-melee-extra-projectiles
+  title: '"Melee Attacks fire N additional Projectiles" (Kolr''s gloves) read by models.melee_projectiles_note: no extra hit on a lone boss (RESEARCH92 R92-5), a row'
+  kind: pob_gap
+  model: skill_models
+  play_row: true
+  match: '^Melee Attacks fire (an|\d+) additional Projectiles?$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    COVU3, closed by the manager's ruling (COVU3 brief, 5 Dec): COV55 left the line open because MECHB59's model rates it
+    0 in the headline; RESEARCH92 R92-5 (5 Dec, research/melee-extra-projectiles-ally-base-regen-r92.md) confirms the 0
+    on a boss: melee_attacks_number_of_additional_projectiles (Mods HandWrapsMarksmanInfluenceProjectileDamage1-3, +1 /
+    +2 / +3; no passive, rune or other carrier, checked by R92-5 over every exported table) reaches Falling Thunder (the
+    one Melee player skill with a projectile stat set, checked by R92-5 over every player GrantedEffect typed Melee with
+    base_is_projectile), and its bolts fire together, so KeywordPopups "Projectile" lets one hit each target: no extra
+    boss hit (MEDIUM). Default Attack's projectile and the 0-charge case UNVERIFIED (R92-5), shown as the note's rows.
+    play_row: no headline number moves, so items carrying it aren't re-scored. PoB parses nothing (ModParser / ModCache).
+  sources: ["builder/search/models.py (MELEE_PROJECTILES, melee_projectiles_note)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/melee-extra-projectiles-ally-base-regen-r92.md (R92-5)"]
+  status: proposed

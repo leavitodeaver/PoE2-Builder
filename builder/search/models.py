@@ -44905,6 +44905,47 @@ def ally_leech_heal(texts: list[str], leech_rate: float) -> tuple[float, str]:
                   "Corona of the Red Sun: you leech no Life from Hits, so the minion leeches none (0)")
 
 
+# (COVU3, 5 Dec 2026; MECHC50's SELFLESS_REMNANTS note left "their effect on your minions isn't counted, LOW") The Hollow
+# Mask's "Remnants you create affect Allies in your Presence as well as you when collected" (UniqueRemnantsAffectAllies
+# InPresence1, stat remnants_affect_allies_in_presence) and Selfless Remnants' "... instead of you" (remnants_affect_allies_
+# in_presence_instead, SupportSelflessRemnantsPlayer). (checked: every Stats id holding remnant with ally / allies /
+# minion / presence / companion, game 26650308: these two and Grim Feast's grim_remnant_chance_to_spawn_orb_on_minion_
+# death_in_presence_% (a Remnant source, not an ally effect); their users over Mods, GrantedEffectStatSets, PassiveSkills,
+# SoulCoreStats: the one Mod and the one support; poe2db The_Hollow_Mask, 5 Dec 2026.) PoB ignores the line (ModCache:
+# nil) and has no statMap for the support. Counted here: Life Remnants' flat Life a Remnant (PoB's remnantGain, the
+# same amount as yours, your Remnant effect included: MEDIUM-LOW) heals each Reviving minion (taken to be in your
+# Presence, MEDIUM as the other ally lines) at the Remnants the build makes a second: one per cooldown after the next
+# hit, 1 / (every + 1 / hits), plus the on-kill chance x the preset's kills, x the additional-Remnant lines and supports
+# (as recovery.remnant_income), every Remnant taken as collected (MEDIUM-LOW, the pickup lines' reading). NOT counted
+# (UNVERIFIED what each does on a minion; GAPS, undercounts where they help): Mana Remnants, Sanguine Revelry, Power
+# Charge, Infusion, Ward, Grim and Darkness Remnants on allies, and the Mask's own Wildwood's Gifts' Remnants. Moves Reviving-minion builds with Life Remnants and the
+# Mask (or Selfless Remnants on Life Remnants): fewer minion deaths on the boss (minion_boss_kill_rates' heal), so more
+# minion DPS uptime; nothing without Life Remnants (0, noted).
+ALLY_REMNANTS = re.compile(r"(?i)^\s*Remnants you create affect Allies in your Presence as well as you when collected$")
+
+
+def ally_remnant_life(gain: float, every: float, hits: float, kills: float = 0.0, on_kill: float = 0.0,
+                      multiplier: float = 1.0, scale: float = 1.0, *, as_well: bool = False,
+                      instead: bool = False) -> tuple[float, str]:
+    """(COVU3, above) (Life a second each Reviving minion recovers from your Life Remnants, how). `gain` Life a Remnant,
+    `every` its cooldown (s), `hits` your hits a second, `kills` the preset's kills a second at `on_kill` (0-1) chance,
+    `multiplier` the build's additional / reappear / double-pickup lines, `scale` its supports' extra Remnants.
+    `as_well`: The Hollow Mask; `instead`: Selfless Remnants supports Life Remnants. Neither: (0, "")."""
+    if not (as_well or instead):
+        return 0.0, ""
+    who = "The Hollow Mask" if as_well else "Selfless Remnants"
+    timed = 1.0 / (every + 1.0 / hits) if hits > 0 and every > 0 else 0.0
+    rate = (timed + max(on_kill, 0.0) * max(kills, 0.0)) * max(multiplier, 0.0) * max(scale, 0.0)
+    life = rate * max(gain, 0.0)
+    if life <= 0:
+        return 0.0, f"{who}: no Life Remnant made ({hits:.2f} hits/s, {gain:,.0f} Life each), so the minions get none (0)"
+    return life, (f"{who}: your Life Remnants {rate:.3f}/s x {gain:,.0f} Life reach the minion too (one at most every "
+                  f"{every:g} s on {hits:.2f} hits/s" + (f", plus {on_kill:.0%} of {kills:.3f} kills/s" if on_kill * kills
+                                                          > 0 else "")
+                  + (f", x{multiplier * scale:.3g} extra Remnants" if multiplier * scale != 1 else "")
+                  + "; the same amount as yours, each taken as collected and the minion in your Presence, MEDIUM-LOW)")
+
+
 def minion_heal_rates(skills: list[Skill], rows: dict, texts: list[str], flask: tuple[float, str] = (0.0, ""),
                       cleric_alive: float = 1.0, mode: str = "") -> dict[str, tuple[float, str]]:
     """(MECHB90, above) {Reviving minion skill: (Life a second the build's heals give one of its minions, how)}, Deathmarch

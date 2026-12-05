@@ -30,4 +30,5 @@ def test_cov55_train135_readers_are_marked():
     assert conditions.COMBAT_FRENZY_STAT == "skill_combat_frenzy_x_ms_cooldown"
     assert coverage.stat_covered(coverage.stat_entries(), "skill_combat_frenzy_x_ms_cooldown", "Combat Frenzy") == (
         "model", "model-read-cov55-combat-frenzy-cooldown")
-    assert translate("Melee Attacks fire 2 additional Projectiles") is None
+    # (COVU3, the manager's ruling 5 Dec: closed as a play row with RESEARCH92 R92-5's evidence; was left open here)
+    assert translate("Melee Attacks fire 2 additional Projectiles")[0].id == "model-read-covu3-melee-extra-projectiles"

@@ -97,7 +97,8 @@ def test_batch5_unreachable_and_crafting_lines():
     assert translate("Can roll Ring Modifiers")[0].id != "no-effect-covu1-influence-rune-can-roll"
     # (2ee60769's "no carrier" was WRONG: Way of the Stonefist turns a glove's Marksman "increased Projectile Damage"
     # into HandWrapsMarksmanInfluenceProjectileDamage's "Melee Attacks fire N additional Projectiles": stonefist.py)
-    assert translate("Melee Attacks fire an additional Projectile") is None
+    # (COVU3, the manager's ruling 5 Dec: closed as a play row with RESEARCH92 R92-5's evidence)
+    assert translate("Melee Attacks fire an additional Projectile")[0].id == "model-read-covu3-melee-extra-projectiles"
 
 
 def test_corona_leech_heals_each_minion_by_your_leech_rate():
