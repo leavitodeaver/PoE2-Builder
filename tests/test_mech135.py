@@ -121,3 +121,13 @@ def test_batch2_entries_cover_their_stats():
         assert entry.replace == () and entry.pattern.search(stat)
     from builder.search import models
     assert models.UNBOUND_CHANCE_MORE == 80.0  # (UnboundAvatarPlayer's unbound_ailment_elemental_ailment_chance_+%_final)
+
+
+def test_time_freeze_window_is_the_stat_and_credited():
+    from builder.ledger.coverage import stat_covered, stat_entries
+    from builder.search import bosses
+    assert bosses.TIME_FREEZE_REPEAT == 30000 / 1000  # (TimeFreezePlayer's time_freeze_resistance_duration_ms)
+    assert stat_covered(stat_entries(), "time_freeze_resistance_duration_ms", "Time Freeze") == (
+        "model", "model-mech135-time-freeze-repeat-window")
+    share, presses, _, how = bosses.time_freeze_stop({"duration": 3.0, "cooldown": 20.0, "castTime": 0.5})
+    assert abs(share - 1.5 / 20.0) < 1e-9 and "halved 1x" in how  # (one earlier Freeze inside the 30 s)

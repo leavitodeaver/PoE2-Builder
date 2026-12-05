@@ -173,3 +173,21 @@
   sources: ["GrantedEffectStatSets (build 26650308)", "vendor PoB Data/Skills/minion.lua"]
   test_in_game: "Not needed."
   status: proposed
+
+# ---- batch 3
+- id: model-mech135-time-freeze-repeat-window
+  title: "Time Freeze: a Freeze within 30 s of an earlier one is halved (bosses.time_freeze_stop's TIME_FREEZE_REPEAT)"
+  kind: model
+  model: time_freeze
+  stats: ["time_freeze_resistance_duration_ms"]
+  skill: [Time Freeze]
+  confidence: MEDIUM
+  notes: >-
+    "Affected Enemies have Time Freeze duration halved for each time they've been Time Frozen in the past {0} seconds"
+    (time_freeze.csd 166; TimeFreezePlayer 30000; PoB other.lua 18960 unmapped). bosses.time_freeze_stop (MECHD10,
+    RESEARCH77 R76-9) already reads it by meaning: TIME_FREEZE_REPEAT = 30.0 s (the stat's value), each press on cooldown
+    halved once per earlier Freeze inside the 30 s (int(30 / cooldown)), the stop share feeding the boss's stopped time
+    and the press cost. The window is held as the constant equal to the stat (tests/test_mech135 pins it).
+  sources: ["builder/search/bosses.py (time_freeze_stop, TIME_FREEZE_REPEAT)", "GrantedEffectStatSets TimeFreezePlayer (build 26650308)"]
+  test_in_game: "Not needed (the gem shows it)."
+  status: proposed
