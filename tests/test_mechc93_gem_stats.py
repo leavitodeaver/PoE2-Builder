@@ -31,7 +31,6 @@ BATCH1 = [
     ("temporal_rift_maximum_snapshots", "Temporal Rift", "model-read-mechc93-temporal-rift-snapshots"),
     ("toxic_domain_mana_cost_+%", "Toxic Domain", "model-read-mechc93-toxic-domain-cost"),
     ("spark_pathing_width_bounds", "Spark", "model-read-mechc93-spark-lane"),
-    ("daze_on_hit_vs_enemies_at_full_life", "Opening Move", "model-read-mechc93-opening-move-daze"),
     ("gain_dangerous_resolve_stack_per_X_ms_channeling", "Deadly Resolve", "model-read-mechc93-deadly-resolve-stages"),
     ("minion_on_death_heal_nearby_minions_for_%_of_life_and_remove_ailments", "Deathmarch",
      "model-read-mechc93-deathmarch-heal"),
@@ -139,3 +138,9 @@ def test_batch3_stats_are_closed_for_their_skills(stat, skill, entry):
                                          ("wall_maximum_length_+%", "Fortress I")])
 def test_wall_lengths_that_may_set_a_crystal_count_stay_open(stat, skill):
     assert coverage.stat_covered(coverage.stat_entries(), stat, skill) is None
+
+
+def test_opening_moves_daze_stays_open_while_its_model_counts_it_as_0():
+    """(POE2T11677) conditions' Daze model lists Opening Move but counts it 0 ("only the fight's opening hit, not counted
+    (an UNDERCOUNT, 8 s of the fight)"): not a reader, so the row stays open (routed to MECH-A)."""
+    assert coverage.stat_covered(coverage.stat_entries(), "daze_on_hit_vs_enemies_at_full_life", "Opening Move") is None

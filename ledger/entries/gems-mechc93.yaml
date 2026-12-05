@@ -184,20 +184,6 @@
   sources: ["builder/search/models.py (SPARK_HEADLINE_HITS and its note)"]
   status: proposed
 
-- id: model-read-mechc93-opening-move-daze
-  title: "Opening Move's Daze on hitting a full-Life enemy (daze_on_hit_vs_enemies_at_full_life) in the Daze model"
-  kind: model
-  model: debuff_uptimes
-  stats: ["daze_on_hit_vs_enemies_at_full_life"]
-  skill: [Opening Move]
-  confidence: MEDIUM
-  notes: >-
-    conditions.DAZE_SKILL_STATS reads it from the main skill's stats (stats["_daze"]["opening"]); the Daze model counts
-    only the fight's opening hit for it (the boss is at full Life only then). Gem text: "Supported Skills Daze when
-    Hitting enemies that are on full life".
-  sources: ["builder/search/conditions.py (DAZE_SKILL_STATS, the _daze stats)"]
-  status: proposed
-
 - id: model-read-mechc93-deadly-resolve-stages
   title: "Deadly Resolve's stage a second of channelling is the deadly_resolve model's rate cap"
   kind: model

@@ -1614,9 +1614,11 @@ def test_cov48_mech93_readers_are_model_read_and_the_spell_magnitude_stand_in_is
             ("triggered_by_primary_skill", "Repulsion Wave", "model-mech93-repulsion-use"),
             ("base_deal_no_damage", "Repulsion", "model-mech93-repulsion-use")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", entry_id), (stat, skill)
-    for stat, skill in (("support_creeping_chill_cold_damage_equal_to_%_ice_crystal_maximum_life", "Creeping Chill"),
-                        ("curse_repulsion_applies_X_fragility", "Repulsion")):
+    for stat, skill in (("support_creeping_chill_cold_damage_equal_to_%_ice_crystal_maximum_life", "Creeping Chill"),):
         assert coverage.stat_covered(covered, stat, skill) is None, stat
+    # (MECHC93: MECH123's conditions.repulsion_fragility reads Repulsion's Fragility since; gems-mechc93.yaml links it)
+    assert coverage.stat_covered(covered, "curse_repulsion_applies_X_fragility", "Repulsion") == (
+        "model", "model-read-mechc93-repulsion-fragility")
 
 
 def test_cov48_train103_reactive_growth_reads_the_bosses_elemental_mix_and_infusion_caps_are_model_read():
@@ -1708,9 +1710,8 @@ def test_cov49_train104_readers_are_model_read():
                         ("hunters_mark_buildup_%_as_explosion_damage_+%_final", "Blood Explosion"),
                         ("chance_to_trigger_hunters_mark_explosion_%", "Blood Explosion")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", "model-mech94-bloodhounds-mark"), stat
-    for stat, skill in (("hunters_mark_explosion_area_of_effect_+%_final_from_buildup", "Blood Explosion"),
-                        ("curse_repulsion_applies_X_fragility", "Repulsion")):
-        assert coverage.stat_covered(covered, stat, skill) is None, stat
+    for stat, skill in (("hunters_mark_explosion_area_of_effect_+%_final_from_buildup", "Blood Explosion"),):
+        assert coverage.stat_covered(covered, stat, skill) is None, stat  # (Repulsion's Fragility: MECHC93, read since MECH123)
 
 
 def test_cov49_research37_orb_of_sacrifice_upgrades_unobtainable_and_unblockable_no_effect():
