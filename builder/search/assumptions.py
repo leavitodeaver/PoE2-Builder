@@ -7208,8 +7208,11 @@ class Assumptions:
             slam_hits = next((number(m.get(models.HIT_CUT_PER_USE)) for m in shock_mods
                               if m.get("name") == "DPS" and m.get(models.HIT_CUT_PER_USE)), 1.0)
         if main is not None and group and main.name in models.MULTI_SET_SKILLS:  # (MECH-B: Rolling Slam's two slams)
-            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
-            slam_mods, slam_notes = models.multi_set_model(main.name, main.stat_set, sets)
+            stampede_main = main.name == models.STAMPEDE  # (MECHB104: the run-up's inputs, Stampede only)
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                              **({"without": [models.STAMPEDE_RUNUP_TAG]} if stampede_main else {}))["sets"]
+            slam_mods, slam_notes = models.multi_set_model(main.name, main.stat_set, sets,
+                                                           *(self.stampede_run(group) if stampede_main else ()))
             hand_mods, hand_notes = hand_mods + slam_mods, hand_notes + slam_notes
         if main is not None and group and (main.name, main.stat_set) in models.SET_FLAG_WHY:  # (GEM43: R59-3's melee row)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
@@ -12701,6 +12704,14 @@ class Assumptions:
                                                                                  .get("Ignite")) > 0] or [0.0])
         return models.frostflame_plan(uses, share, how, duration)
 
+    def stampede_run(self, group: dict) -> tuple[float, bool]:
+        """(MECHB104) (the build's movement speed multiplier, whether Stampede's run-up is free) for multi_set_model:
+        free in a group holding Hollow Form (its images run, not the player: R73-2)."""
+        free = any(g.get("name") == models.HOLLOW_FORM for g in group.get("gems") or [])
+        movement = models.number(self.build.call("stats", fields=["EffectiveMovementSpeedMod"]).get(
+            "EffectiveMovementSpeedMod")) or 1.0
+        return movement, free
+
     def multi_set_side(self, main: "models.Skill | None") -> tuple[list[dict], list[dict]]:
         """MECHB16: a MULTI_SET_SKILLS skill (Rolling Slam) in an enabled Full DPS group other than the main one: PoB
         scores its group's one chosen set there too, so the same "more" (models.multi_set_model, tagged to the skill).
@@ -12718,8 +12729,11 @@ class Assumptions:
                 name = skill["name"]
                 if name not in models.MULTI_SET_SKILLS or name in done:
                     continue
-                answer = build.call("setRates", index=group["index"], active=position)
-                got_mods, got_notes = models.multi_set_model(name, answer.get("chosen"), answer.get("sets") or [])
+                stampede_side = name == models.STAMPEDE  # (MECHB104: the run-up's inputs, Stampede only)
+                answer = build.call("setRates", index=group["index"], active=position,
+                                    **({"without": [models.STAMPEDE_RUNUP_TAG]} if stampede_side else {}))
+                got_mods, got_notes = models.multi_set_model(name, answer.get("chosen"), answer.get("sets") or [],
+                                                             *(self.stampede_run(group) if stampede_side else ()))
                 if got_mods:
                     done.add(name)
                     for note in got_notes:

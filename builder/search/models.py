@@ -32146,6 +32146,24 @@ STAMPEDE_STEP = 2.33  # m between footsteps (R73-1: 7.0 m/s x 0.333 s a step), M
 STAMPEDE_STEP_ROWS = (2.0, 3.0)
 STAMPEDE_SHORT = 2.5  # m: the LOW row where the closing leap starts short of the boss (its end move ~264 units)
 STAMPEDE_BASE = {"Footsteps": 1.2, "Explosion": 1.2, "Reach": 3.2}  # m: the game's base radii, when PoB's set gives none
+# (MECHB104; TIME8's check, the manager's held note 5 Dec 02:26, an OVERCOUNT on 5f4e2f03ca: Stampede pressed 2/s at
+# 0.43 s a use beside a 14% Boneshatter) The run-up's TIME. The footsteps and patches above come from a charge that
+# runs over the last r metres before the boss's edge, but PoB times a use as castTime 1 s at attack speed (act_str.lua
+# StampedePlayer) and nothing charged the run: the game's "Once you begin your charge, the use speed of this Skill is
+# affected by movement speed instead of Attack speed" (the gem's text) times the charge by movement. So the run-up is a
+# PLAY CHOICE, chosen per build by DPS per second of the player's time: L = 0 (charge from beside the boss: the Slam
+# alone, PoB's use time) or L = the footstep / patch radius the counts above need (the expected r / s footsteps want a
+# run of r; a longer run adds no footstep under the boss), costing L / (7.0 m/s x movement speed) for the charge
+# (shield_charge_base_movement_speed 70, R73-1, MEDIUM-LOW) + L / (3.7 m/s x movement speed) to walk back out for the
+# next use (usage.BASE_RUN's base speed, MEDIUM; row: no walk back, the boss coming to you), added as a TotalAttackTime
+# BASE (plain seconds after attack speed, PoB CalcOffence 2980) on Stampede, so its use rate and DPS both carry it.
+# PoB's own use time is taken as the Slam's (the charge from beside the boss being ~0 m: LOW-MEDIUM). Not charged: a
+# Hollow Form image's run (the image runs, not the player: the caller passes free_runup). Caveats read from the build:
+# movement speed (EffectiveMovementSpeedMod: charge and walk alike), the area lines on the sets' radii (PoB's), attack
+# speed (PoB's use time). POE2_STAMPEDE_RUNUP=0: the old reading (no run-up time).
+STAMPEDE_RUNUP = os.environ.get("POE2_STAMPEDE_RUNUP", "1") != "0"
+STAMPEDE_CHARGE_SPEED, STAMPEDE_WALK_SPEED = 7.0, 3.7  # m/s at 0% increased movement speed
+STAMPEDE_RUNUP_TAG = "model-mechb104-stampede-runup"
 
 
 def stampede_hits(radius: float, step: float = STAMPEDE_STEP, short: float = 0.0) -> float:
@@ -32181,12 +32199,17 @@ def stampede_counts(sets: list[dict], step: float = STAMPEDE_STEP, short: float 
     return counts, how
 
 
-def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float]) -> tuple[list[dict], list[dict]]:
+def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float], movement: float = 1.0,
+                   free_runup: bool = True) -> tuple[list[dict], list[dict]]:
     """(MECHB80) multi_set_model's Stampede: a DPS "more" of the Slam + the footstep impacts and patch explosions that
     reach the boss (stampede_counts) over the one set PoB scored; rows for the spacing, the explosion's area, a leap
-    starting short and no run-up."""
+    starting short and no run-up. (MECHB104) With STAMPEDE_RUNUP and not `free_runup`: the run-up's time charged and the
+    run-up chosen (stampede_runup); `movement` the build's movement speed multiplier; `sets` read without the run-up's
+    own tagged line (STAMPEDE_RUNUP_TAG)."""
     if dps.get(scored or "", 0) <= 0:
         return [], []
+    if STAMPEDE_RUNUP and not free_runup:
+        return stampede_runup(scored, sets, dps, movement)
 
     def factor(counts: dict[str, float]) -> float:
         return sum(n * dps.get(label, 0.0) for label, n in counts.items()) / dps[scored]
@@ -32212,15 +32235,66 @@ def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float]) 
 
 
 
-def multi_set_model(main: str | None, scored: str | None, sets: list[dict]) -> tuple[list[dict], list[dict]]:
+def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movement: float) -> tuple[list[dict], list[dict]]:
+    """(MECHB104) Stampede with the run-up's time (see STAMPEDE_RUNUP above): the better of a run-up of the counts'
+    radius (its DPS "more" + the run's seconds as TotalAttackTime) and the Slam alone, by damage per second of time."""
+    by = {x.get("label"): x for x in sets}
+    speed = number((by.get(scored) or {}).get("Speed"))
+    move = movement if movement > 0 else 1.0
+
+    def factor(counts: dict[str, float]) -> float:
+        return sum(n * dps.get(label, 0.0) for label, n in counts.items()) / dps[scored]
+    counts, how = stampede_counts(sets)
+    foot, blast, _ = stampede_radii(sets)
+    run = max(foot, blast)
+    charge, back = run / (STAMPEDE_CHARGE_SPEED * move), run / (STAMPEDE_WALK_SPEED * move)
+    use = 1 / speed if speed > 0 else 0.0
+    with_run, slam = factor(counts), factor({"Slam": 1.0})
+    if use <= 0:
+        return [], []
+
+    def rate(more: float, added: float) -> float:  # damage per second of time, in units of the scored set's DPS
+        return more * use / (use + added)
+    ran, alone, no_back = rate(with_run, charge + back), rate(slam, 0.0), rate(with_run, charge)
+    take = ran > alone
+    more, added = (with_run, charge + back) if take else (slam, 0.0)
+    mods = ([raw_mod("DPS", "MORE", 100 * (more - 1), STAMPEDE)] if abs(more - 1) > 1e-9 else []) + (
+        [raw_mod("TotalAttackTime", "BASE", added, STAMPEDE, tag=STAMPEDE_RUNUP_TAG)] if added > 0 else [])
+    rows = [f"the Slam alone (charge from beside the boss, PoB's {use:.3f} s a use) x{alone:.3f}",
+            f"a {run:.2f} m run-up x{ran:.3f} (+{charge + back:.3f} s a use)",
+            f"the run-up with no walk back (the boss coming to you) x{no_back:.3f}",
+            f"the run-up's time not charged (the old reading) x{with_run:.3f}"]
+    rows += [f"footsteps {step:g} m apart, the run-up charged x{rate(factor(stampede_counts(sets, step)[0]), charge + back):.3f}"
+             for step in STAMPEDE_STEP_ROWS]
+    parts = " + ".join(f"{counts[k]:.2f} x {k} {dps.get(k, 0.0):,.0f}" for k in MULTI_SET_SKILLS[STAMPEDE])
+    return mods, [{
+        "label": (f"{STAMPEDE}: a {run:.2f} m run-up, its Slam, footsteps and patch explosions*" if take
+                  else f"{STAMPEDE}: charged from beside the boss, the Slam alone*"),
+        "value": f"x{(ran if take else alone):.3f} of PoB's {scored} DPS",
+        "basis": (f"PoB scores the {scored} alone ({dps[scored]:,.0f} DPS at {use:.3f} s a use). A run-up of {run:.2f} m "
+                  f"(the footstep / patch radius) puts {parts} DPS on the boss a use ({how}) and costs {charge:.3f} s of "
+                  f"charge ({STAMPEDE_CHARGE_SPEED:g} m/s, 'use speed ... affected by movement speed') + {back:.3f} s "
+                  f"walking back out ({STAMPEDE_WALK_SPEED:g} m/s) at the build's movement speed x{move:.3f}: "
+                  + ("taken (more damage per second of time than the Slam alone)" if take else
+                     "the Slam alone gives more damage per second of time, so no run-up")
+                  + ". Rows: " + "; ".join(rows)),
+        "play": ((f"Step about {run:.1f} m back from the boss and charge in (+{charge + back:.2f} s a use): x{ran:.3f}; "
+                  f"charging from beside it gives the Slam alone, x{alone:.3f}") if take else
+                 (f"Charge from beside the boss (the Slam alone): x{alone:.3f}; a {run:.1f} m run-up adds footsteps but "
+                  f"costs more time than it pays here: x{ran:.3f}")),
+        "confidence": "MEDIUM-LOW (the run's speeds and PoB's use time as the Slam's)"}]
+
+
+def multi_set_model(main: str | None, scored: str | None, sets: list[dict], movement: float = 1.0,
+                    free_runup: bool = True) -> tuple[list[dict], list[dict]]:
     """A main skill whose one use performs several damaging stat sets (MULTI_SET_SKILLS), PoB scoring one: a DPS "more"
     of their summed TotalDPS over the scored set's. `sets`: the bridge's setRates for the main group's skill."""
     want = MULTI_SET_SKILLS.get(main or "")
     if not want or scored not in want:
         return [], []
     dps = {s.get("label"): number(s.get("TotalDPS")) for s in sets}
-    if main == STAMPEDE:  # (MECHB80: the use's sets at their hits on the boss, not one each)
-        return stampede_model(scored, sets, dps)
+    if main == STAMPEDE:  # (MECHB80: the use's sets at their hits on the boss, not one each; MECHB104: the run-up's time)
+        return stampede_model(scored, sets, dps, movement, free_runup)
     if dps.get(scored, 0) <= 0 or any(dps.get(label, 0) <= 0 for label in want):
         return [], []
     more = sum(dps[label] for label in want) / dps[scored]
