@@ -139,7 +139,9 @@ def _server_choice(spool: Path, minutes: float, line: Path | None = None) -> tup
                         "unreadable": "the probe server's heartbeat can't be read"}.get(state, f"the probe server is {state}"))
             continue
         waiting = int(beat.get("waiting", 0))
-        expected = waiting * SERVER_MINUTES_PER_WAITING
+        # (PERF27, 5 Dec) the 8.5 was measured with 2 runs at once; a server running more drains its line faster
+        at_once = max(1, int(beat.get("jobs_at_once") or 2))
+        expected = waiting * SERVER_MINUTES_PER_WAITING * 2 / at_once
         if queue is None:
             sooner = waiting < BUSY_WAITING
             versus = f"the queue's line can't be read; {BUSY_WAITING} waiting is the limit then"

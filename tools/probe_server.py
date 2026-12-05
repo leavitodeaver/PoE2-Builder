@@ -16,9 +16,13 @@ sender's POE2_* / PYTHON* / UV_* settings (the server's own are removed first), 
 booking (so builder/pob/slots.py limits its engines the same way). Nothing is shared between two probes.
 
 THE OTHER PROJECTS' SAFETY (the user's condition):
-- At most JOBS_AT_ONCE (2) probes at once, all in ONE Windows job object of the server's own: 5 GB of committed memory
-  and 48 processes for the server and its 2 runs together (a run is stopped past 2 GB), a hard cap of CPU_PERCENT (25 %) of the processor,
-  Below Normal, never on the user's processors 0 and 1 (the limits a PoE2 queue run has). A server started from a
+- At most JOBS_AT_ONCE (2) probes at once by default, all in ONE Windows job object of the server's own: 5 GB of committed
+  memory and 48 processes for the server and its 2 runs together (a run is stopped past 2 GB), a hard cap of CPU_PERCENT
+  (25 %) of the processor, Below Normal, never on the user's processors 0 and 1 (the limits a PoE2 queue run has).
+  (PERF27, 5 Dec) `probe_server.py jobs N` (1-4; SPOOL\settings.json) changes how many run at once WHILE THE SERVER
+  RUNS (read every few seconds): the job's limits are per run (job_limits: 2 GB + 24 processes + 12.5 % of the processor
+  a run, + 1 GB for the server), so each run keeps the share it has at 2, and the job's limits are raised before a 3rd
+  run starts and lowered only once the runs fit. Runs 3 and 4 get a second set of 6 LuaJIT slots (two runs a set). A server started from a
   manager's session is not held back by worker_clamp.py (it leaves managers' sessions alone), so the server sets all of
   this itself; if the job can't be made, it still sets its own priority and processors, which its probes inherit.
   The job kills every probe if the server dies (no orphans).
@@ -60,10 +64,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SPOOL = Path(os.environ.get("POE2_PROBE_SPOOL") or r"C:\PROJECTS\PoE2 Builder\scratch\probe_server")
 PC_QUEUE = Path(r"C:\PROJECTS\PCQueue\pc_queue.py")
-JOBS_AT_ONCE = 2
+JOBS_AT_ONCE = 2  # the default; SPOOL\settings.json {"jobs": N} (set with `probe_server.py jobs N`) changes it live (PERF27)
+MAX_JOBS = 4  # (PERF27, 5 Dec: measured ~0.9 processor and a median 0.55 GB a probe; see job_limits)
 MEMORY_MB = 5120  # the server and its 2 runs together: above 2 x MEMORY_STOP_MB, so a run's own stop (a clean fallback) comes first
 PROCESSES = 48  # 24 a run, as the queue gives a run (test_slots alone starts ~17 processes)
 CPU_PERCENT = 25  # a hard cap on the whole job (4 of the 16 logical processors' worth)
+# (the three above are job_limits(2); job_limits(n) scales them per run)
 GRACE_SECONDS = float(os.environ.get("POE2_PROBE_HOLD_GRACE") or 30)  # the queue's GAME_GRACE_S
 BEAT_SECONDS = 2.0
 STALE_SECONDS = 20.0  # a heartbeat older than this: the server is gone or stuck
@@ -177,6 +183,24 @@ def probe_env(base: dict[str, str], wanted: dict[str, str], slot_set: str) -> di
 
 
 MEMORY_STOP_MB = int(os.environ.get("POE2_PROBE_MEMORY_STOP_MB") or 2048)  # a run past this is stopped and booked
+
+
+def job_limits(jobs: int) -> tuple[int, int, float]:
+    """The server's job limits for `jobs` runs at once: (committed memory MB, processes, CPU percent of the processor).
+    Per run what 2 runs have always had: MEMORY_STOP_MB (each run's own stop comes before the job's limit) + 24 processes +
+    12.5 % (2 of 16 logical processors; a probe measured ~0.9 of one, 5 Dec 12:45), and 1 GB for the server itself.
+    job_limits(2) == (MEMORY_MB, PROCESSES, CPU_PERCENT) exactly."""
+    jobs = max(1, int(jobs))
+    return jobs * MEMORY_STOP_MB + 1024, 24 * jobs, 12.5 * jobs
+
+
+def jobs_setting(spool: Path, default: int = JOBS_AT_ONCE) -> int:
+    """How many runs at once SPOOL/settings.json asks for (1..MAX_JOBS), or `default` without a readable setting."""
+    data = _read_json(spool / "settings.json") or {}
+    try:
+        return max(1, min(MAX_JOBS, int(data.get("jobs", default))))
+    except (TypeError, ValueError):
+        return default
 TEST_MINUTES_MAX = 10  # a test run the lane expects to take longer goes to the queue
 SERVER_SLOWDOWN = 1.6  # (the manager, 25 Nov) work on the server takes ~1.5x a booking's time (the 25 % CPU cap, two runs
 #   at once: PERF22's proof 5.5 vs 3.6 min). JEWEL4's 7.7-min set ran past its declared 10 minutes at 11:12 and was stopped
@@ -402,9 +426,37 @@ def _off_users_processors(mask: int) -> int:
     return kept or mask
 
 
-def confine_self() -> dict:
-    """Put this process (and so every probe it starts) in a job of its own with the limits above; whatever the job can't
-    do, set on the process itself. Returns what was set."""
+def _set_job_limits(kernel32, job, affinity: int, jobs: int) -> tuple[bool, bool]:
+    """The job's memory / process / processor / priority limits and its CPU hard cap for `jobs` runs (job_limits)."""
+    memory_mb, processes, cpu_percent = job_limits(jobs)
+    limits = _ExtendedLimits()
+    basic = limits.BasicLimitInformation
+    # JOB_MEMORY 0x200, ACTIVE_PROCESS 0x8, AFFINITY 0x10, PRIORITY_CLASS 0x20, KILL_ON_JOB_CLOSE 0x2000
+    basic.LimitFlags = 0x200 | 0x8 | 0x10 | 0x20 | 0x2000
+    basic.ActiveProcessLimit = processes
+    basic.Affinity = affinity
+    basic.PriorityClass = BELOW_NORMAL
+    limits.JobMemoryLimit = memory_mb * 1024 * 1024
+    ok = kernel32.SetInformationJobObject(ctypes.c_void_p(job), 9, ctypes.byref(limits), ctypes.sizeof(limits))
+    rate = _CpuRate(0x1 | 0x4, int(cpu_percent * 100))  # ENABLE | HARD_CAP, in 1/100 of a percent
+    capped = kernel32.SetInformationJobObject(ctypes.c_void_p(job), 15, ctypes.byref(rate), ctypes.sizeof(rate))
+    return bool(ok), bool(capped)
+
+
+def relimit(jobs: int) -> bool:
+    """(PERF27) Change the running server's job limits to job_limits(jobs); False if this process has no job."""
+    job = getattr(confine_self, "job", None)
+    if os.name != "nt" or not job:
+        return False
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    ok, capped = _set_job_limits(kernel32, job, confine_self.affinity, jobs)
+    return ok and capped
+
+
+def confine_self(jobs: int = JOBS_AT_ONCE) -> dict:
+    """Put this process (and so every probe it starts) in a job of its own with the limits for `jobs` runs (job_limits);
+    whatever the job can't do, set on the process itself. Returns what was set."""
     done = {"job": False, "priority": False, "processors": False}
     if os.name != "nt":
         return done
@@ -424,20 +476,11 @@ def confine_self() -> dict:
     done["priority"] = bool(kernel32.SetPriorityClass(me, BELOW_NORMAL))
     job = kernel32.CreateJobObjectW(None, None)
     if job:
-        limits = _ExtendedLimits()
-        basic = limits.BasicLimitInformation
-        # JOB_MEMORY 0x200, ACTIVE_PROCESS 0x8, AFFINITY 0x10, PRIORITY_CLASS 0x20, KILL_ON_JOB_CLOSE 0x2000
-        basic.LimitFlags = 0x200 | 0x8 | 0x10 | 0x20 | 0x2000
-        basic.ActiveProcessLimit = PROCESSES
-        basic.Affinity = affinity
-        basic.PriorityClass = BELOW_NORMAL
-        limits.JobMemoryLimit = MEMORY_MB * 1024 * 1024
-        ok = kernel32.SetInformationJobObject(ctypes.c_void_p(job), 9, ctypes.byref(limits), ctypes.sizeof(limits))
-        rate = _CpuRate(0x1 | 0x4, CPU_PERCENT * 100)  # ENABLE | HARD_CAP, in 1/100 of a percent
-        done["cpu_cap"] = bool(kernel32.SetInformationJobObject(ctypes.c_void_p(job), 15, ctypes.byref(rate), ctypes.sizeof(rate)))
+        ok, done["cpu_cap"] = _set_job_limits(kernel32, job, affinity, jobs)
         if ok and kernel32.AssignProcessToJobObject(ctypes.c_void_p(job), me):
             done["job"] = True
             confine_self.job = job  # keep the handle for the process's life (closing it would kill the probes)
+            confine_self.affinity = affinity
         else:
             done["job_error"] = ctypes.get_last_error()
     return done
@@ -493,9 +536,11 @@ def _suspend(pids: list[int], resume: bool) -> None:
 
 class Server:
     def __init__(self, name: str, spool: Path, jobs_at_once: int = JOBS_AT_ONCE, holds: Holds | None = None,
-                 minutes: float | None = None) -> None:
+                 minutes: float | None = None, live_setting: bool = False) -> None:
         self.name, self.spool = name, spool
         self.jobs_at_once = jobs_at_once
+        self.live_setting = live_setting  # (PERF27) follow SPOOL\settings.json while running (not with an explicit --jobs)
+        self.limited_for = jobs_at_once  # the runs the job's limits are set for now
         self.started = _now()
         self.end_at = self.started + minutes * 60 if minutes else None  # (tests: a server that ends by itself)
         self.running: dict[str, dict] = {}
@@ -582,10 +627,11 @@ class Server:
             log.close()
             self._finish(rid, request, None, since, f"refused: {refused} (the client books it normally)")
             return
-        env = probe_env(dict(os.environ), request.get("env", {}), self.slot_set)
+        slot_set = self._slot_set_for_a_new_run()
+        env = probe_env(dict(os.environ), request.get("env", {}), slot_set)
         test = is_test_run(argv)
         if test:
-            env["POE2_POOL_TURN"] = self.slot_set  # tests/conftest.py: the server's test runs open PoB pools one at a time
+            env["POE2_POOL_TURN"] = slot_set  # tests/conftest.py: the server's test runs open PoB pools one at a time
             if not any(a.startswith("--junitxml") for a in argv):
                 argv.append(f"--junitxml={self.spool / 'out' / (rid + '.xml')}")
         try:
@@ -598,7 +644,37 @@ class Server:
             return
         _log(self.spool, f"{'test run' if test else 'probe'} {rid} started: {request.get('label', '')!r} in {request['cwd']}")
         self.running[rid] = {"request": request, "proc": proc, "log": log, "since": since, "paused": 0.0, "paused_at": None, "suspended": [],
-                             "minutes": float(request.get("minutes", 12)), "test": test, "peak_mb": 0.0, "measured": 0.0}
+                             "minutes": float(request.get("minutes", 12)), "test": test, "peak_mb": 0.0, "measured": 0.0,
+                             "slot_set": slot_set}
+
+    def _slot_set_for_a_new_run(self) -> str:
+        """(PERF27) Two runs share a set of 6 LuaJIT slots, as the server's 2 always have: runs 3 and 4 get a second set,
+        so a run's pool never has fewer slots than at 2 at once. The first set keeps its old name."""
+        sets = [self.slot_set] + [f"{self.slot_set}-{k}" for k in range(1, (max(self.jobs_at_once, 1) + 1) // 2)]
+        used = {name: 0 for name in sets}
+        for job in self.running.values():
+            if job.get("slot_set") in used:
+                used[job["slot_set"]] += 1
+        return min(sets, key=lambda name: (used[name], sets.index(name)))
+
+    def _follow_setting(self) -> None:
+        """(PERF27) SPOOL/settings.json's runs at once, followed while running: the job's limits go UP before more runs
+        start, and DOWN only once the runs fit (never below what running probes may use)."""
+        if self.live_setting:
+            wanted = jobs_setting(self.spool, self.jobs_at_once)
+            if wanted != self.jobs_at_once:
+                _log(self.spool, f"runs at once: {self.jobs_at_once} -> {wanted} (settings.json)")
+                self.jobs_at_once = wanted
+        target = self.jobs_at_once
+        if target == self.limited_for or (target < self.limited_for and len(self.running) > target):
+            return
+        if relimit(target) or not self.confined.get("job"):
+            memory_mb, processes, cpu = job_limits(target)
+            _log(self.spool, f"job limits for {target} run(s): {memory_mb} MB, {processes} processes, {cpu:g} % of the processor")
+            self.limited_for = target
+        else:
+            _log(self.spool, f"could not change the job's limits to {target} run(s): staying at {self.limited_for}")
+            self.jobs_at_once = self.limited_for
 
     def _finish(self, rid: str, request: dict, code: int | None, since: float, error: str = "", peak_mb: float = 0.0) -> None:
         junit = self.spool / "out" / f"{rid}.xml"
@@ -703,6 +779,7 @@ class Server:
             while True:
                 if _now() >= next_hold:
                     next_hold = _now() + HOLD_POLL_SECONDS
+                    self._follow_setting()
                     try:
                         self._watch_holds()
                     except Exception as error:  # a check that fails holds the server (never runs blind)
@@ -712,7 +789,7 @@ class Server:
                             self._pause(job, resume=False)
                 self._reap()
                 if self.state() == "accepting":
-                    while len(self.running) < self.jobs_at_once:
+                    while len(self.running) < min(self.jobs_at_once, self.limited_for):
                         request = self._claim()
                         if request is None:
                             break
@@ -780,12 +857,15 @@ def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="what", required=True)
     serve = sub.add_parser("serve")
     serve.add_argument("--spool", default=str(SPOOL))
-    serve.add_argument("--jobs", type=int, default=JOBS_AT_ONCE)
+    serve.add_argument("--jobs", type=int, default=None, help="runs at once, fixed (tests); without it SPOOL\\settings.json, live")
     serve.add_argument("--minutes", type=float, default=None, help="(tests) end by itself after this long")
     serve.add_argument("--no-holds", action="store_true", help="(tests only) don't read the queue's holds")
     serve.add_argument("--no-keeper", action="store_true", help="(tests) don't start a keeper")
     for name in ("start", "keep", "stop", "status"):
         sub.add_parser(name).add_argument("--spool", default=str(SPOOL))
+    jobs = sub.add_parser("jobs", help="(PERF27) how many runs at once (1-4): the running server follows it within seconds")
+    jobs.add_argument("n", type=int, nargs="?")
+    jobs.add_argument("--spool", default=str(SPOOL))
     args = parser.parse_args(argv)
     spool = Path(args.spool)
     spool.mkdir(parents=True, exist_ok=True)
@@ -794,8 +874,10 @@ def main(argv: list[str]) -> int:
         if not only.take():
             print("probe_server: a server is already up on this spool", file=sys.stderr)
             return 0
-        server = Server(f"standing-{os.getpid()}", spool, args.jobs, None if args.no_holds else Holds(), args.minutes)
-        server.confined = confine_self()
+        jobs = args.jobs if args.jobs is not None else jobs_setting(spool)
+        server = Server(f"standing-{os.getpid()}", spool, jobs, None if args.no_holds else Holds(), args.minutes,
+                        live_setting=args.jobs is None)
+        server.confined = confine_self(jobs)
         return server.serve(keeper=not args.no_keeper)
     if args.what == "keep":
         return keep(spool)
@@ -811,6 +893,19 @@ def main(argv: list[str]) -> int:
         proc = _detached([sys.executable, str(Path(__file__).resolve()), "keep", "--spool", str(spool)], spool / "keeper.out")
         print(f"probe_server: keeper started (pid {proc.pid}); it starts the server; log {spool / 'server.log'}")
         return 0
+    if args.what == "jobs":
+        if args.n is None:
+            print(f"probe_server: runs at once: {jobs_setting(spool)} (settings.json; default {JOBS_AT_ONCE}, at most {MAX_JOBS})")
+            return 0
+        if not 1 <= args.n <= MAX_JOBS:
+            print(f"probe_server: runs at once must be 1-{MAX_JOBS}", file=sys.stderr)
+            return 2
+        data = _read_json(spool / "settings.json") or {}
+        _write_json(spool / "settings.json", {**data, "jobs": args.n, "set": time.strftime("%Y-%m-%d %H:%M:%S")})
+        memory_mb, processes, cpu = job_limits(args.n)
+        print(f"probe_server: runs at once -> {args.n} ({memory_mb} MB, {processes} processes, {cpu:g} % of the processor "
+              "for the server's job); a running server follows within seconds")
+        return 0
     if args.what == "stop":
         (spool / "STOP").write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
         print("probe_server: STOP written: no new probes; running ones finish; the server and keeper end")
@@ -824,7 +919,8 @@ def main(argv: list[str]) -> int:
                 print(f"server {beat['job']}: its heartbeat could not be read just now (try again)")
                 continue
             print(f"server {beat['job']}: {beat['state']}, pid {beat['pid']}, up {(_now() - float(beat['started'])) / 60:.0f} min, "
-                  f"{len(beat.get('running', []))} running, {beat.get('waiting', 0)} waiting, {beat.get('done', 0)} done; "
+                  f"{len(beat.get('running', []))} of {beat.get('jobs_at_once', JOBS_AT_ONCE)} running, {beat.get('waiting', 0)} waiting, "
+                  f"{beat.get('done', 0)} done; "
                   f"confined {beat.get('confined')}")
             for job in beat.get("running", []):
                 print(f"  running {job['id']} {job['label']} ({(_now() - job['since']) / 60:.1f} min, paused {job['paused_s']} s)")

@@ -662,3 +662,81 @@ def test_a_relative_program_runs_from_the_requests_folder_on_the_server(server, 
     assert _wait(lambda: (server / "out" / f"{rid}.json").exists())
     answer = ps._read_json(server / "out" / f"{rid}.json")
     assert answer["error"].startswith("program not found") and not answer["error"].startswith(client.FALLBACK_ERRORS)
+
+
+# (PERF27, 5 Dec; THE USER ~12:35: "those are pathetic benchmark numbers. can we not speed this up?") runs at once is a
+# live setting, 1-4, and the server's job limits are per run
+
+
+def test_the_job_limits_are_per_run_and_two_runs_keep_todays():
+    assert ps.job_limits(2) == (ps.MEMORY_MB, ps.PROCESSES, ps.CPU_PERCENT) == (5120, 48, 25)
+    assert ps.job_limits(3) == (7168, 72, 37.5)
+    assert ps.job_limits(4) == (9216, 96, 50)
+
+
+def test_the_runs_at_once_setting_is_read_and_bounded(tmp_path):
+    assert ps.jobs_setting(tmp_path) == ps.JOBS_AT_ONCE  # no setting: the default
+    for written, read in ((3, 3), (4, 4), (9, ps.MAX_JOBS), (0, 1)):
+        ps._write_json(tmp_path / "settings.json", {"jobs": written})
+        assert ps.jobs_setting(tmp_path) == read
+    (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
+    assert ps.jobs_setting(tmp_path) == ps.JOBS_AT_ONCE
+    tool = [sys.executable, str(ROOT / "tools" / "probe_server.py"), "jobs"]
+    run = lambda *a: subprocess.run(tool + [*a, "--spool", str(tmp_path)], capture_output=True, text=True, timeout=60,  # noqa: E731
+                                    stdin=subprocess.DEVNULL, creationflags=ps.NO_WINDOW)
+    assert run("3").returncode == 0 and ps.jobs_setting(tmp_path) == 3
+    assert run("5").returncode == 2 and ps.jobs_setting(tmp_path) == 3  # refused, unchanged
+    assert "runs at once: 3" in run().stdout
+
+
+def test_a_running_server_follows_the_setting_and_gives_runs_3_and_4_a_second_slot_set(server, tmp_path):
+    """A server running 2 at once goes to 3 within seconds of `jobs 3`, starts a 3rd run on a second set of 6 LuaJIT slots,
+    and going back to 2 stops no running probe (the job's limits come down only once the runs fit)."""
+    probe = "import os, time; print('SET', os.environ['POE2_SLOT_SET'], flush=True); time.sleep(12); print('done', flush=True)"
+    ps._write_json(server / "settings.json", {"jobs": 3})
+    assert _wait(lambda: any(b.get("jobs_at_once") == 3 for b in ps.servers(server)), 20)
+    workers = [_in_thread(argv=[sys.executable, "-c", probe], job="POE2T0", minutes=2, cwd=tmp_path, spool=server)
+               for _ in range(3)]
+    assert _wait(lambda: any(len(b.get("running") or []) == 3 for b in ps.servers(server)), 30)  # 3 at once
+    ps._write_json(server / "settings.json", {"jobs": 2})  # down again while 3 run
+    assert _wait(lambda: any(b.get("jobs_at_once") == 2 for b in ps.servers(server)), 20)
+    for worker, _ in workers:
+        worker.join(90)
+    results = [box["r"] for _, box in workers]
+    assert all(r.via.startswith("server") and r.code == 0 and "done" in r.output for r in results)  # none stopped
+    sets = sorted(next(line.split()[1] for line in r.output.splitlines() if line.startswith("SET")) for r in results)
+    assert sorted(sets.count(name) for name in set(sets)) == [1, 2]  # two share the first set, the 3rd has its own
+    log = (server / "server.log").read_text(encoding="utf-8")
+    assert "runs at once: 2 -> 3" in log and "runs at once: 3 -> 2" in log
+
+
+def test_a_confined_server_changes_its_jobs_limits_while_it_runs():
+    code = ("import sys, ctypes, json; sys.path.insert(0, sys.argv[1]); import probe_server as ps; done = ps.confine_self(2); "
+            "k = ctypes.WinDLL('kernel32'); k.QueryInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]; "
+            "read = lambda: (lambda l: (k.QueryInformationJobObject(ctypes.c_void_p(ps.confine_self.job), 9, ctypes.byref(l), ctypes.sizeof(l), None), "
+            "l.JobMemoryLimit // 1048576, l.BasicLimitInformation.ActiveProcessLimit)[1:])(ps._ExtendedLimits()); "
+            "before = read(); ok = ps.relimit(4); after = read(); ps.relimit(2); back = read(); "
+            "print(json.dumps({'job': done['job'], 'ok': ok, 'before': before, 'after': after, 'back': back}))")
+    out = subprocess.run([sys.executable, "-c", code, str(ROOT / "tools")], capture_output=True, text=True, timeout=60,
+                         stdin=subprocess.DEVNULL, creationflags=ps.NO_WINDOW)
+    info = json.loads(out.stdout.strip().splitlines()[-1])
+    assert info["job"] and info["ok"], (info, out.stderr)
+    assert info["before"] == [5120, 48] and info["after"] == [9216, 96] and info["back"] == [5120, 48]
+
+
+def test_the_clients_expected_wait_follows_the_servers_runs_at_once(tmp_path, monkeypatch):
+    spool = tmp_path / "s"
+    (spool / "servers").mkdir(parents=True)
+    line = tmp_path / "pc_queue.json"
+    line.write_text(json.dumps([{"project": "poe2", "job": f"W{i}"} for i in range(5)]), encoding="utf-8")  # 54 min
+    monkeypatch.setattr(client, "QUEUE_LINE", line)
+
+    def beat(**fields):
+        ps._write_json(spool / "servers" / "X.json", {"job": "X", "pid": os.getpid(), "beat": time.time(), "started": 0,
+                                                      "state": "accepting", "stop_at": None, "waiting": 10, **fields})
+    beat(jobs_at_once=2)  # 10 x 8.5 = 85 min: the queue
+    assert client._server_choice(spool, 10)[0] is None
+    beat(jobs_at_once=4)  # 10 x 8.5 x 2 / 4 = 42.5 min: the server
+    assert client._server_choice(spool, 10)[0] == "X"
+    beat()  # an older server's beat without the field: 2
+    assert client._server_choice(spool, 10)[0] is None
