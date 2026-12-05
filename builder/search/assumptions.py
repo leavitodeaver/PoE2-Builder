@@ -5128,7 +5128,18 @@ class Assumptions:
         if any(s.name == "Cast on Charm Use" for s in found):  # (its Energy: charm charges spent, from the flask model)
             stats = {**stats, **charm_stats(build)}
         if any(s.name == "Cast on Minion Death" for s in found):  # (its Energy: the build's minions dying)
-            stats = {**stats, "_minion_deaths": models.minion_deaths(found, main, stats)}
+            comd_deaths = models.minion_deaths(found, main, stats)
+            if models.META_OWN_SOURCE and main is not None and main.triggered:
+                # (MECHB102, models.META_OWN_SOURCE's (3)) a triggered main's own Sacrifice / Minion Pact deaths are its
+                # direct effects: no Energy (KeywordPopups Energy; RESEARCH89 R89-10 (a): kills by a triggered skill)
+                comd_own = models.minion_deaths(found, None, stats)
+                if abs(comd_own[0] - comd_deaths[0]) > 1e-9:
+                    comd_deaths = (comd_own[0], f"{comd_own[1]}; {main.name} is Triggered: the deaths its own uses cause "
+                                               "are its direct effects and give no Energy (KeywordPopups Energy; "
+                                               "RESEARCH89 R89-10 (a) / R89-11: deaths a Triggered skill causes give none, MEDIUM-LOW, untested; Persistent "
+                                               "minions Killed by a skill you use do count); row, counted (the old reading): "
+                                               f"{comd_deaths[0]:.3f} deaths a second")
+            stats = {**stats, "_minion_deaths": comd_deaths}
         if any(s.name == "Cast on Dodge" for s in found):  # (its Energy: the build's own roll distance; MECH-B, MECHB3)
             stats = {**stats, "_dodge_roll": models.dodge_roll([e["text"] for e in source_lines], stats)}
         forbidden = set(build.ctx.request.forbid_ledger_entries)
@@ -5268,7 +5279,7 @@ class Assumptions:
         # Hands' Cultivated line)
         if full_mana:
             inputs.items["MetaEnergy"] = inputs.items.get("MetaEnergy", 0.0) + full_mana
-        feeders = self.energy_feeders(found, main)
+        feeders = self.energy_feeders(found, main, stats)
         build.energy_fed = bool(feeders)  # (MECHB64: warcry_presses takes a fed main's Warcry time off its feeders)
         # (the Warcries' share warcry_presses set last round: the feeders' time starts there, energy_feed)
         stats["_warcry_busy"] = number(getattr(build, "warcry_feed_busy", 0.0)) if feeders else 0.0
@@ -15080,21 +15091,36 @@ class Assumptions:
             return [], [row]
         return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name)], [row]
 
-    def energy_feeders(self, found: list, main) -> dict[int, list[dict]]:
+    def energy_feeders(self, found: list, main, stats: dict | None = None) -> dict[int, list[dict]]:
         """(MECHB59: models.energy_feed's note) {meta group: [{name, uses, speed, why, row, final}]} for a Cast on Critical /
         Elemental Ailment group holding the main skill: the skills in other groups that you use and that hit. `uses` 0 is
-        an at-will skill (no cooldown, duration or chosen press rate)."""
+        an at-will skill (no cooldown, duration or chosen press rate). (MECHB102, models.META_OWN_SOURCE) also for a
+        Spellslinger (the spells you cast), Thundergod's Wrath / Fire Spell on Hit / Reaper's Invocation (your melee
+        attacks) and Cast on Dodge (your Dodge Roll, models.DODGE_ROLL_FEEDER, from `stats`' "_dodge_roll") group holding
+        the main skill; each feeder carries "melee" (a melee attack), "spell" and "cast_seconds" (models.energy_seconds)."""
+        kinds = models.main_feed_kinds()
         metas = [s.group for s in found if s.energy and s.group is not None and main is not None and s.group == main.group
-                 and (models.META_GEMS.get(s.name) or {}).get("gain") in models.FEED_KINDS]
+                 and (models.META_GEMS.get(s.name) or {}).get("gain") in kinds]
         if not metas:
             return {}
+        meta_kind = {s.group: models.META_GEMS[s.name]["gain"] for s in found if s.energy and s.group in metas}
+        if any(k == "dodge" for k in meta_kind.values()):  # (MECHB102: your rolls, at will in the time left)
+            roll = (stats or {}).get("_dodge_roll") or {}
+            seconds = models.number(roll.get("seconds")) or models.DODGE_ROLL_SECONDS
+            dodge_out = [{"name": models.DODGE_ROLL_FEEDER, "uses": 0.0, "speed": 1.0 / seconds, "why": "", "row": {},
+                          "final": 0.0, "metres": models.number(roll.get("metres"))}]
+            return {g: dodge_out for g, k in meta_kind.items() if k == "dodge"}
         build = self.build
         gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
         raw = {e["name"]: e for e in build.call("activeSkills")["skills"] if not e.get("disabled")}
+        hitter = {s.name: conditions_mod.daze_hitter(gems.get(s.name), [raw[s.name]] if s.name in raw else None)
+                  for s in found if s.group is not None and s.group not in metas and not s.triggered and not s.energy
+                  and not s.by_totem and s.summon is None and s.minion is None}
         can = [s for s in found if s.group is not None and s.group not in metas and not s.triggered and not s.energy
                and not s.by_totem and s.summon is None and s.minion is None
                and s.name not in models.CANNOT_GENERATE_ENERGY
-               and conditions_mod.daze_hitter(gems.get(s.name), [raw[s.name]] if s.name in raw else None)]
+               and any(models.feeder_fits(k, bool(s.melee and s.attack), bool(s.spell), hitter[s.name])
+                       for k in set(meta_kind.values()))]
         if not can:
             return {}
         rows = {r.get("index"): r for r in build.call("useRates", indices=sorted({s.group for s in can}))["rates"]}
@@ -15103,14 +15129,22 @@ class Assumptions:
             row = rows.get(s.group)
             if not row or not str(row.get("name") or "").startswith(s.name) or row.get("triggered"):
                 continue  # (a group's row is its selected active skill)
+            hits_on_use = hitter[s.name]
             if str(row.get("name") or "").startswith((models.ORB_OF_STORMS, models.GALVANIC_FIELD)):
-                continue  # (their casts aren't their hits: side_hit_rows' rule; not counted here, a lower reading)
+                if "cast" not in meta_kind.values():
+                    continue  # (their casts aren't their hits: side_hit_rows' rule; not counted here, a lower reading)
+                hits_on_use = False  # (MECHB102: still a Spell you cast, for Spellslinger)
             # (a duration doesn't limit a skill you spam to feed the meta, Spark say: only a cooldown or a chosen rate does)
             timed = models.number(row.get("cooldown")) > 0 or models.press_choice(row, choices) is not None
             uses, why, _ = conditions_mod.skill_use_rate(row, choices) if timed else (0.0, "", False)
             out.append({"name": s.name, "uses": uses, "speed": conditions_mod.use_ceiling(row),
-                        "why": why, "row": row, "final": s.energy_final, **self.feed_beside(s)})
-        return {g: out for g in metas} if out else {}
+                        "why": why, "row": row, "final": s.energy_final, **self.feed_beside(s),
+                        "melee": bool(s.melee and s.attack), "spell": bool(s.spell),
+                        "cast_seconds": models.energy_seconds(s), "hitter": hits_on_use})
+        # (MECHB102: each meta group its own kind's feeders: a melee attack for the melee kinds, a spell for "cast")
+        fits = {g: [f for f in out if models.feeder_fits(k, f["melee"], f["spell"], f["hitter"])]
+                for g, k in meta_kind.items()}
+        return {g: fs for g, fs in fits.items() if fs}
 
     def side_feeders(self, found: list, main) -> dict[int, list[dict]]:
         """(MECHB101, models.SIDE_META_FEED) {side meta group: [{name, uses, speed, why, row, final}]} for a Cast on
@@ -15120,17 +15154,23 @@ class Assumptions:
         if not models.SIDE_META_FEED or main is None:
             return {}
         sides = sorted({s.group for s in found if s.energy and s.group is not None and s.group != main.group
-                        and (models.META_GEMS.get(s.name) or {}).get("gain") in models.FEED_KINDS})
+                        and (models.META_GEMS.get(s.name) or {}).get("gain") in models.side_feed_kinds()})
         if not sides:
             return {}
         metas = {s.group for s in found if s.energy and s.group is not None}
         build = self.build
         gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
         raw = {e["name"]: e for e in build.call("activeSkills")["skills"] if not e.get("disabled")}
+        side_kind = {s.group: models.META_GEMS[s.name]["gain"] for s in found if s.energy and s.group in sides}
+        side_hitter = {s.name: conditions_mod.daze_hitter(gems.get(s.name), [raw[s.name]] if s.name in raw else None)
+                       for s in found if s.group is not None and s.group not in metas and s.group != main.group
+                       and not s.triggered and not s.energy and not s.by_totem and s.summon is None
+                       and s.minion is None}
         side_can = [s for s in found if s.group is not None and s.group not in metas and s.group != main.group
                     and not s.triggered and not s.energy and not s.by_totem and s.summon is None and s.minion is None
                     and s.name not in models.CANNOT_GENERATE_ENERGY
-                    and conditions_mod.daze_hitter(gems.get(s.name), [raw[s.name]] if s.name in raw else None)]
+                    and any(models.feeder_fits(k, bool(s.melee and s.attack), bool(s.spell), side_hitter[s.name])
+                            for k in set(side_kind.values()))]
         if not side_can:
             return {}
         side_rows = {r.get("index"): r for r in rated_rows(build, sorted({s.group for s in side_can}))}
@@ -15138,15 +15178,24 @@ class Assumptions:
         side_out = []
         for s in side_can:
             side_row = side_rows.get(s.group)
-            if (not side_row or not str(side_row.get("name") or "").startswith(s.name) or side_row.get("triggered")
-                    or str(side_row.get("name") or "").startswith((models.ORB_OF_STORMS, models.GALVANIC_FIELD))):
-                continue  # (as energy_feeders: a group's row is its rated active skill; Orb / Field casts aren't hits)
+            if not side_row or not str(side_row.get("name") or "").startswith(s.name) or side_row.get("triggered"):
+                continue  # (as energy_feeders: a group's row is its rated active skill)
+            side_hits = side_hitter[s.name]
+            if str(side_row.get("name") or "").startswith((models.ORB_OF_STORMS, models.GALVANIC_FIELD)):
+                if "cast" not in side_kind.values():
+                    continue  # (Orb / Field casts aren't hits)
+                side_hits = False  # (MECHB102: still a Spell you cast, for Spellslinger)
             share = models.number(side_press.get(side_row.get("name"), 0.0))
             speed = models.number(side_row.get("speed"))
             side_out.append({"name": s.name, "uses": max(share, 0.0) * speed, "speed": conditions_mod.use_ceiling(side_row),
                              "why": f"pressed x{share:.3f} of its {speed:.2f}/s (the ledger's grant)" if share > 0 else "",
-                             "row": side_row, "final": s.energy_final, **self.feed_beside(s)})
-        return {g: side_out for g in sides} if side_out else {}
+                             "row": side_row, "final": s.energy_final, **self.feed_beside(s),
+                             "melee": bool(s.melee and s.attack), "spell": bool(s.spell),
+                             "cast_seconds": models.energy_seconds(s), "hitter": side_hits})
+        # (MECHB102: each side meta its own kind's feeders)
+        side_fits = {g: [f for f in side_out if models.feeder_fits(k, f["melee"], f["spell"], f["hitter"])]
+                     for g, k in side_kind.items()}
+        return {g: fs for g, fs in side_fits.items() if fs}
 
     def feed_beside(self, s) -> dict:
         """(MECHB63, models.FEED_BESIDE) {"beside": [row]}: a feeder's other stat set's useRates row, the hit each use

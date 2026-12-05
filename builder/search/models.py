@@ -4247,6 +4247,12 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         if skill is not None and not skill.melee:
             return 0.0, f"{main} is not a melee attack: no Energy"
         hits = hits_per_second(stats)
+        share, share_how = melee_hit_share(typed_averages(stats), number(stats.get("CritChance")) / 100,
+                                           number(stats.get("EnemyAilmentThreshold")))  # (MECHB102)
+        if share_how:
+            return hits * per * power * share, (f"{main} hits {hits:.2f} times per second for {per * power * share:.2f} "
+                                                f"Energy each ({per:g} per Power x {share_how}; row, every hit at its "
+                                                f"full Power, the old reading: {hits * per * power:.2f} Energy a second)")
         return hits * per * power, f"{main} hits {hits:.2f} times per second for {per * power:g} Energy each ({per:g} per Power)"
     if kind == "cast":
         if skill is not None and not skill.spell:
@@ -4754,6 +4760,15 @@ def feed_hit(kind: str, row: dict, f: dict, power: float, threshold: float) -> t
     hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
     crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
     scale = max(0.0, 1.0 + number(f.get("final")) / 100.0)
+    if kind == "cast":  # (MECHB102: "Gains {0} Energy per 0.1 seconds of base cast time of Spells you cast": a use, hit or not)
+        return (KIND_PER["cast"] * 100 * number(f.get("cast_seconds")) * scale if f.get("spell") else 0.0), 0.0
+    if kind == "dodge":  # (MECHB102: Cast on Dodge's at-will rolls, energy_feeders' DODGE_ROLL_FEEDER: Energy a roll)
+        return KIND_PER["dodge"] * number(f.get("metres")), 0.0
+    if kind == "melee hit":  # (MECHB102: "enemies you Hit with Melee Attacks", each hit over the Ailment Threshold)
+        if not f.get("melee"):
+            return 0.0, hit * crit
+        share, _ = melee_hit_share(typed_averages(row), crit, threshold)
+        return hit * KIND_PER["melee hit"] * power * share * scale, hit * crit
     if kind == "crit":
         # (MECHB83, MECH123's note: a weapon attack's row leaves the top-level <Type>CritAverage empty, so its crits
         # fed no Energy; typed_averages reads its hands, a hand's hit average where its crit isn't given)
@@ -4771,7 +4786,7 @@ def feed_hit(kind: str, row: dict, f: dict, power: float, threshold: float) -> t
 def feed_use(kind: str, f: dict, power: float, threshold: float) -> tuple[float, float]:
     """(Energy a use, crits a use) of a feeder: its own hit, plus FEED_BESIDE's other stat set's hit."""
     energy, crits = feed_hit(kind, f["row"], f, power, threshold)
-    for row in f.get("beside") or ():
+    for row in (f.get("beside") or ()) if kind not in ("cast", "dodge") else ():  # (a use's second hit, not a 2nd cast)
         more, more_crits = feed_hit(kind, row, f, power, threshold)
         energy, crits = energy + more, crits + more_crits
     return energy, crits
@@ -4865,6 +4880,102 @@ def energy_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, flo
 #     granted presses (press_scales x the row's speed, a round behind); a skill neither gives is not used: 0, named.
 # POE2_SIDE_META_FEED=0: the old reading (the main skill's hits alone, a triggered main's too).
 SIDE_META_FEED = os.environ.get("POE2_SIDE_META_FEED", "1") != "0"
+# (MECHB102; THE USER, 4 Dec ~17:50: "do you have the 'meta gem abilities can't feed other meta gems energy' rules in
+# place? ... double check the rules on how that works and that the system properly accounts for it all"; AUDIT58 A58-5;
+# RESEARCH89 R89-10) The rules (game files 26650308): KeywordPopups Energy "Energy cannot be gained from direct effects of
+# Triggered Skills"; KeywordPopups Trigger "Triggering a Skill does not count as using it" (so Spellslinger's "Spells you
+# cast" gets nothing from a triggered cast); patch 0.1.1 "Skills socketed in a Meta Gem's sockets can no longer gain
+# energy". What changes with POE2_META_OWN_SOURCE (0 = the old reading):
+#   (1) a SIDE meta fed by a TRIGGERED main (an OVERCOUNT): MECHB101's guard covered Cast on Critical / Elemental Ailment
+#       only; Spellslinger's "cast" (c4d2a585af: a Cast-on-Critical Comet's casts filled its side Spellslinger) and the
+#       melee kinds (Thundergod's Wrath / Fire Spell on Hit "melee hit", Reaper's Invocation "melee kill") get it too, and
+#       the other skills you use feed those side metas as well (side_feeders, by kind: melee attacks for the melee kinds,
+#       spells you cast for "cast");
+#   (2) a main that IS the spell a non-crit / non-ailment meta triggers read 0 ("nothing else feeds its Energy"), an
+#       UNDERCOUNT (NINJA1: 69adb50413 / 32bd87638d / bc71eb57ad Thundergod's Wrath -> Arc, 9cbace2f01 / f372f4ce68 /
+#       fb7d975bac Spellslinger, 34c174978c Cast on Dodge): their Energy never comes from the triggered spell. Now each
+#       from its own source at the build's own rates: Spellslinger / Thundergod's Wrath / Fire Spell on Hit from the
+#       spells / melee attacks you use (energy_feed, MAIN_FEED_KINDS: the same time split as Cast on Critical's feeders);
+#       Cast on Dodge from your rolls, rolled at will in the time your other presses leave (the play the build makes to
+#       feed it: the user's 30 Nov ruling, "where rolling FEEDS damage the search chooses the roll rate as a play"; row:
+#       one roll every DODGE_EVERY s); Cast on Block / Barrier Invocation from the boss preset's hits, Cast on Charm Use
+#       from the charms' charges, Cast on Minion Death from the death model (EVENT_KINDS: energy_gain's own readings, no
+#       skill of yours makes them); Reaper's Invocation from the boss's adds your melee attacks kill (melee_kill_feed).
+#       Triggered skills, totems' and minions' skills feed none (energy_feeders' filter; R89-10 (b): minions none,
+#       MEDIUM-HIGH; totems none as the headline, the safe reading, UNVERIFIED (LOW); its totem-ailment row isn't built).
+#   (3) a Cast on Minion Death fed by a TRIGGERED main's own Sacrifice / Minion Pact deaths: those are the triggered
+#       skill's direct effects (R89-10 (a); R89-11: kills by a triggered skill give none, MEDIUM-LOW, untested; a Pact
+#       socketed in a meta gem gives none at all, 0.1.1, HIGH; only Persistent minions Killed count, 0.2.0, HIGH):
+#       not counted (Assumptions, a row).
+META_OWN_SOURCE = os.environ.get("POE2_META_OWN_SOURCE", "1") != "0"
+SKILL_FEED_KINDS = FEED_KINDS + ("melee hit", "cast")  # (gains a skill you use makes, a hit or a cast at a time)
+EVENT_KINDS = ("block", "energy shield lost", "charm", "minion death")  # (gains no skill of yours makes)
+TRIGGERED_GUARD_KINDS = OWN_USE_GAINS + ("melee kill",)
+# Energy a hit / cast / roll for the kinds energy_feed reads beside crit / ailment (META_GEMS' "per"; the two melee-hit
+# metas share the same stat and value: cast_lightning_spell_on_hit / cast_fire_spell_on_hit ..._per_monster_power_on_hit 300)
+KIND_PER = {"melee hit": META_GEMS["Thundergod's Wrath"]["per"], "cast": META_GEMS["Spellslinger"]["per"],
+            "dodge": META_GEMS["Cast on Dodge"]["per"]}
+DODGE_ROLL_FEEDER = "Dodge Roll"
+
+
+def main_feed_kinds() -> tuple[str, ...]:
+    """(MECHB102) the kinds whose meta gem, holding the main skill as its spell, is fed by energy_feed."""
+    return SKILL_FEED_KINDS + ("dodge", "melee kill") if META_OWN_SOURCE else FEED_KINDS
+
+
+def side_feed_kinds() -> tuple[str, ...]:
+    """(MECHB102) the kinds whose SIDE meta gem the other skills you use feed (side_feed)."""
+    return SKILL_FEED_KINDS + ("melee kill",) if META_OWN_SOURCE else FEED_KINDS
+
+
+def feeder_fits(kind: str, melee_attack: bool, spell: bool, hitter: bool) -> bool:
+    """(MECHB102) whether a skill you use can feed a `kind` meta gem: a melee attack's hits for the melee kinds ("enemies
+    you Hit with Melee Attacks", "kill with Melee Attacks"), a spell you cast for "cast" ("Spells you cast": a hit or not),
+    any skill that hits for crit / ailment."""
+    if kind in ("melee hit", "melee kill"):
+        return hitter and melee_attack
+    if kind == "cast":
+        return spell
+    return hitter
+
+
+# (MECHB102) Thundergod's Wrath / Fire Spell on Hit: "Gains {0} Energy per Power of enemies you Hit with Melee Attacks,
+# modified by the percentage of the enemy's Ailment Threshold the Hit will deal" (skill_stat_descriptions,
+# cast_lightning_spell_on_hit_gain_X_centienergy_per_monster_power_on_hit and cast_fire_spell_on_hit_..., game 26650308;
+# the same words in 26476662): energy_gain counted every melee hit at its full Power, an OVERCOUNT wherever a hit deals
+# less than the boss's Ailment Threshold. Now as Cast on Critical's: each hit's damage over the threshold, capped at 1
+# (UNVERIFIED cap, the crit reading's), non-crit and crit hits each at their own average. POE2_MELEE_HIT_THRESHOLD=0: old.
+MELEE_HIT_THRESHOLD = os.environ.get("POE2_MELEE_HIT_THRESHOLD", "1") != "0"
+
+
+def melee_hit_share(typed: dict[str, tuple[float, float]], crit: float, threshold: float) -> tuple[float, str]:
+    """(MECHB102, MELEE_HIT_THRESHOLD) (the share of its Power a melee hit gives, words): non-crit hits at their average,
+    crits at theirs, each over the boss's Ailment Threshold, capped at 1."""
+    if not MELEE_HIT_THRESHOLD or threshold <= 0:
+        return 1.0, ""
+    hit = sum(typed[t][0] for t in DAMAGE_TYPES)
+    crit_hit = sum(typed[t][1] for t in DAMAGE_TYPES) or hit
+    crit = min(max(crit, 0.0), 1.0)
+    share = (1 - crit) * min(1.0, hit / threshold) + crit * min(1.0, crit_hit / threshold)
+    return share, (f"a {hit:,.0f} hit ({crit_hit:,.0f} on a crit, {crit:.0%} of them) against the boss's {threshold:,.0f} "
+                   f"Ailment Threshold: {share:.0%} of its Power (\"modified by the percentage of the enemy's Ailment "
+                   "Threshold the Hit will deal\", game files; capped at its Power: UNVERIFIED)")
+
+
+def melee_kill_feed(stats: dict, feeders, at_will: bool) -> tuple[float, str]:
+    """(MECHB102) (Energy a second, how) Reaper's Invocation fed by the boss's adds killed with a melee attack you use
+    (`feeders` with "melee"; `at_will`: any such skill (a main the meta triggers: the player plays to kill them), else
+    only one the ledger grants presses)."""
+    users = [f["name"] for f in feeders if f.get("melee") and (at_will or number(f.get("uses")) > 0)]
+    if not users:
+        return 0.0, "no melee attack you use kills the boss's adds: no Energy (\"kill an enemy with a Melee Attack\")"
+    kills, _, how = kill_rate(stats)
+    if kills <= 0:
+        return 0.0, f"{how}: no Energy"
+    per = META_GEMS["Reaper's Invocation"]["per"]
+    return kills * per * ADD_POWER, (f"{how}, each killed with {', '.join(dict.fromkeys(users))} (the build plays to kill "
+                                     f"them; that time isn't charged, MEDIUM-LOW) for {per:g} Energy per Power, an add's "
+                                     f"Power {ADD_POWER:g} assumed (LOW)")
 
 
 def side_feed(kind: str, feeders: list[dict], stats: dict) -> tuple[float, float, str]:
@@ -4913,9 +5024,10 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
     last: tuple[int, int, set[str]] | None = None
     # (MECHB101) a fed main meta's feeding first, so its feeders' uses (energy_feed's "used") are known to the side metas
     fed_main: dict[int, tuple[float, float, str]] = {}
+    fed_kinds = tuple(k for k in main_feed_kinds() if k != "melee kill")  # (MECHB102: kills aren't a use's hits)
     if main is not None and main.group is not None and (feeders or {}).get(main.group):
         main_meta = next((s for s in skills if s.energy and s.group == main.group and s.name in META_GEMS
-                          and META_GEMS[s.name]["gain"] in FEED_KINDS), None)
+                          and META_GEMS[s.name]["gain"] in fed_kinds), None)
         if main_meta is not None:
             fed_main[main.group] = energy_feed(META_GEMS[main_meta.name]["gain"], feeders[main.group], stats)
 
@@ -4924,11 +5036,24 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             start, group, names = last
             mods[start:] = in_group(mods[start:], group, names)
 
+    first_meta: dict[int, str] = {}  # (MECHB102: the first meta gem of each group)
     for meta in (s for s in skills if s.energy and s.group is not None):
         own_group()
         last = (len(mods), meta.group, shared_names(
             skills, meta.group, {s.name for s in skills if s.group == meta.group and s.spell and s.triggered
                                  and not s.energy}))
+        if META_OWN_SOURCE and meta.group in first_meta:
+            # (MECHB102; RESEARCH89 R89-10 (e)) "Meta Gems can never be socketed into other Meta Gems" (KeywordPopups
+            # Meta, game 26650308; HIGH): an imported group holding a second meta gem can't exist in the game. Only the
+            # group's first meta triggers its spells; the second gets no Energy (it would trigger them a second time).
+            # The search never builds one (gems.meta_spells drops Meta gems; AUDIT58 A58-5: none of NINJA1's 305 builds)
+            notes.append({"label": f"{meta.name} triggers per second (not counted)", "value": 0,
+                          "basis": f"socketed in group {meta.group} beside {first_meta[meta.group]}: \"Meta Gems can "
+                                   "never be socketed into other Meta Gems\" (KeywordPopups Meta, game files; RESEARCH89 "
+                                   "R89-10 (e), HIGH), so an imported nested meta gets no Energy; the group's spells "
+                                   f"are {first_meta[meta.group]}'s", "confidence": "theory"})
+            continue
+        first_meta.setdefault(meta.group, meta.name)
         crits_recently = main_crits_recently
         spells = [s for s in skills if s.group == meta.group and s.spell and s.triggered and not s.energy]
         if not spells:
@@ -4936,11 +5061,21 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         names = ", ".join(s.name for s in spells)
         feeding = None  # (MECHB59: the main skill is the meta's own spell, so the skills you use feed it: energy_feed)
         if (meta.name in META_GEMS and main is not None and main.group == meta.group
-                and META_GEMS[meta.name]["gain"] in FEED_KINDS and (feeders or {}).get(meta.group)):
+                and META_GEMS[meta.name]["gain"] in fed_kinds and (feeders or {}).get(meta.group)):
             feeding = (fed_main.get(meta.group) or
                        energy_feed(META_GEMS[meta.name]["gain"], feeders[meta.group], stats))
             feeding = feeding if feeding[0] > 0 else None
-        if meta.name not in META_GEMS or main is None or (main.group == meta.group and feeding is None):
+        # (MECHB102, META_OWN_SOURCE's note (2)) a main the meta triggers, fed by events no skill of yours makes (the
+        # boss's hits blocked / taking Energy Shield, charm charges, minion deaths) or the adds your melee attacks kill
+        own_source: tuple[float, str] | None = None
+        if (META_OWN_SOURCE and feeding is None and meta.name in META_GEMS and main is not None
+                and main.group == meta.group):
+            if META_GEMS[meta.name]["gain"] in EVENT_KINDS:
+                own_source = energy_gain(meta.name, stats, main.name, None)
+            elif META_GEMS[meta.name]["gain"] == "melee kill":
+                own_source = melee_kill_feed(stats, (feeders or {}).get(meta.group) or (), at_will=True)
+        if meta.name not in META_GEMS or main is None or (main.group == meta.group and feeding is None
+                                                          and own_source is None):
             for spell in spells:  # PoB would count them as if cast by hand
                 mods += trigger_rate(spell.name, 0.0)
             notes.append({"label": f"{meta.name} triggers per second ({names}; not counted)", "value": 0,
@@ -4974,25 +5109,38 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         if feeding is not None:
             gain, gain_basis = feeding[0], feeding[2]
             crits_recently = feeding[1] * RECENTLY >= 1
+            if META_GEMS[meta.name]["gain"] == "dodge":  # (MECHB102: the play's row, the user's default rate)
+                metres = number((stats.get("_dodge_roll") or {}).get("metres"))
+                gain_basis += (f"; rolled at will in the time your other presses leave, the play that feeds {meta.name} "
+                               f"(the user's 30 Nov ruling: the roll rate is the build's play; your rolls are the "
+                               f"player's own, not a triggered skill's); row, one roll every {DODGE_EVERY:g} s (the "
+                               f"user's default for dodging): {metres * KIND_PER['dodge'] / DODGE_EVERY:.2f} Energy a "
+                               "second; row, the old reading: 0")
+        elif own_source is not None:
+            gain, gain_basis = own_source
+            gain_basis = (f"{main.name} is the spell it triggers, so it gives no Energy (KeywordPopups Energy): "
+                          f"{gain_basis}; row, the old reading: 0 (\"nothing else feeds its Energy\")")
         else:
             gain, gain_basis = energy_gain(meta.name, stats, main.name, main)
-        if feeding is None and gain > 0 and main.energy_final and META_GEMS[meta.name]["gain"] in OWN_USE_GAINS:
+        if feeding is None and own_source is None and gain > 0 and main.energy_final and META_GEMS[meta.name]["gain"] in OWN_USE_GAINS:
             gain *= max(0.0, 1 + main.energy_final / 100)
             gain_basis += (f"; x{max(0.0, 1 + main.energy_final / 100):g}: {main.name}'s own "
                            f"{main.energy_final:g}% final Energy generated (active_skill_energy_generated_+%_final, game "
                            "files; PoB reads nothing of it). It has no game text, so whether it reaches every way this "
                            "skill feeds Energy (hits, crits, ailments, casts) is UNVERIFIED: applied to all of them")
-        if feeding is not None:
+        if feeding is not None or own_source is not None:
             pass  # (the feeders are already the skills you use yourself: Assumptions.energy_feeders)
         elif cast_by_totem(skills, main) and META_GEMS[meta.name]["gain"] in OWN_USE_GAINS:
             gain, gain_basis = 0.0, f"{main.name} is cast by a totem, and the totem's hits and casts aren't yours (assumed)"
         elif main.name in CANNOT_GENERATE_ENERGY and META_GEMS[meta.name]["gain"] in OWN_USE_GAINS:
             gain, gain_basis = 0.0, (f"{main.name} \"cannot cause Meta Skills to generate Energy\" "
                                      "(its base_skill_cannot_generate_energy, game files): no Energy from its use")
-        if feeding is None and SIDE_META_FEED and META_GEMS[meta.name]["gain"] in FEED_KINDS and main.group != meta.group:
+        side_kind = META_GEMS[meta.name]["gain"]
+        if (feeding is None and SIDE_META_FEED and side_kind in side_feed_kinds() and main.group != meta.group):
             # (MECHB101, SIDE_META_FEED's note) a side meta: every skill you use feeds it, a triggered main none
+            # (MECHB102, META_OWN_SOURCE's (1): Spellslinger's casts and the melee kinds too)
             old_gain = gain
-            if main.triggered:
+            if main.triggered and side_kind in TRIGGERED_GUARD_KINDS:
                 gain, gain_basis = 0.0, (f"{main.name} is Triggered: its hits give no Energy (KeywordPopups Energy: "
                                          "\"Energy cannot be gained from direct effects of Triggered Skills\")")
             # (the feeders' uses from the fed main's own feeding only where the main IS that meta's triggered spell: its
@@ -5001,7 +5149,12 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             by_main = main.group in fed_main and main.triggered
             pool = ([{**f, "uses": number(f.get("used"))} for f in (feeders or {}).get(main.group) or ()]
                     if by_main else list((side_feeders or {}).get(meta.group) or ()))
-            if pool:
+            if pool and side_kind == "melee kill":  # (MECHB102: the adds die once, whichever melee attack kills them)
+                if gain <= 0:
+                    gain, kill_how = melee_kill_feed(stats, pool, at_will=False)
+                    if gain > 0:
+                        gain_basis += f"; the other skills you use: {kill_how}"
+            elif pool:
                 more, more_crits, more_how = side_feed(META_GEMS[meta.name]["gain"], pool, stats)
                 gain += more
                 crits_recently = crits_recently or more_crits * RECENTLY >= 1
@@ -5109,7 +5262,8 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                          "round": round_energy(meta.name, x, cost), "rate": rate, "cadence": cadence,
                          "no_gain": no_gain}}
                if invocation else {})})
-        if META_GEMS[meta.name]["gain"] == "dodge" and rate > 0:
+        # (MECHB102: a Cast on Dodge main rolls at will in the time left, energy_feed: the rolls' time is already theirs)
+        if META_GEMS[meta.name]["gain"] == "dodge" and rate > 0 and feeding is None:
             roll_seconds = (stats.get("_dodge_roll") or {}).get("seconds", DODGE_ROLL_SECONDS)
             busy = min(roll_seconds / DODGE_EVERY, 0.95)
             mods.append({**line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
