@@ -21978,6 +21978,17 @@ AGGRAVATE_LINE = "1% more Magnitude of Bleeding you inflict"  # (MECH103: PoB's 
 # them puts lines of its own in (whatever their wording) or names another model as its reader. A model link (model
 # "aggravate", no lines) is the model's own and doesn't stop it; a pob_wrong entry that only switches the item line off
 # (no lines) adds nothing, so it doesn't either.
+OWN_AGGRAVATE_STAT = "base_aggravate_bleeding_on_attack_hit_chance_%"
+
+
+def own_aggravate_line(raw: dict, name: str) -> str | None:
+    """(MECH135) The skill `name`'s own OWN_AGGRAVATE_STAT (bridge activeSkills levelStats) as the stat's game wording
+    ("{0}% chance to Aggravate Bleeding on targets you Hit with Attacks", stat_descriptions.csd 169359), or None."""
+    skill = next((s for s in (raw or {}).get("skills") or [] if s.get("name") == name and not s.get("disabled")), {})
+    chance = number((skill.get("levelStats") or {}).get(OWN_AGGRAVATE_STAT))
+    return f"{min(chance, 100.0):g}% chance to Aggravate Bleeding on targets you Hit with Attacks" if chance > 0 else None
+
+
 def aggravate_ledger_counts(text: str) -> bool:
     """Whether an active ledger entry other than this model's own link already counts the Aggravate line `text`."""
     from builder import ledger

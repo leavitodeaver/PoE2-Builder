@@ -26,3 +26,13 @@ def engine():
 def test_more_stun_buildup_parses_to_the_heavy_stun_buildup_more(engine):
     parsed = engine.call("parseLines", lines=["1% more Stun Buildup"])["results"][0]
     assert [(p["name"], p["type"], p["value"]) for p in parsed["parsed"]] == [("EnemyHeavyStunBuildup", "MORE", 1)]
+
+
+def test_bleeding_concoction_carries_its_own_aggravate_stat(engine):
+    from builder.search import models
+    engine.call("newBuild")
+    engine.call("setGroup", gems=[{"name": "Bleeding Concoction", "level": 20, "quality": 0}], label="mech135",
+                fullDPS=True, fields=["FullDPS"])
+    raw = engine.call("activeSkills", levelStats=["Bleeding Concoction"])
+    assert models.own_aggravate_line(raw, "Bleeding Concoction") == (
+        "100% chance to Aggravate Bleeding on targets you Hit with Attacks")

@@ -75,3 +75,101 @@
             "https://poe2db.tw/us/Enduring_Impact_I"]
   test_in_game: "Not needed for the boss (the text says non-Unique)."
   status: proposed
+
+# ---- batch 2
+- id: model-mech135-bleeding-concoction-own-aggravate
+  title: "Bleeding Concoction Aggravates the Bleeding on enemies it hits (its own stat, PoB maps none): aggravate_model at its hits"
+  kind: model
+  model: aggravate
+  stats: ["base_aggravate_bleeding_on_attack_hit_chance_%"]
+  skill: [Bleeding Concoction]
+  confidence: MEDIUM
+  notes: >-
+    The game: Bleeding Concoction "Consume charges from your Mana Flask to throw a flask that explodes, dealing Physical
+    Attack damage in an area and Aggravating Bleeding on Enemies hit" (its description; GrantedEffectStatSets
+    BleedingConcoctionPlayer: base_aggravate_bleeding_on_attack_hit_chance_% 100; bleeding_concoction.csd 85: "Aggravate
+    Bleeding on Hit"). PoB other.lua 2572 lists the stat and maps nothing (no SkillStatMap entry), so PoB never
+    Aggravates its Bleeds: an UNDERCOUNT of up to x2 on its Bleeding (KeywordPopups Aggravate: an Aggravated Bleed deals
+    100% extra). Now Assumptions.models reads the main skill's own stat by id (bridge activeSkills levelStats, gated on
+    its gem text naming Aggravation) and gives aggravate_model (MECH66) the stat's wording "100% chance to Aggravate
+    Bleeding on targets you Hit with Attacks": each Bleed Aggravated from the next hit after it lands (the hit that
+    inflicts it taken not to Aggravate it: MECH66's lower reading, UNVERIFIED) at the skill's own hits, as
+    "X% more Magnitude of Bleeding you inflict" (MECH103's mapping, probe POE2T6497). Moves builds whose MAIN skill is
+    Bleeding Concoction: none in the NINJA1 sample (checked: the 305 mains in sample_builds.json). GAP (labelled):
+    Bleeding Concoction as a side skill (aggravate_model reads the main's hits only); Rake's alternate-quality copy of
+    the stat (GrantedEffectQualityStats 260 AltStats; PoE2 has no alternate-quality gem: UNVERIFIED that it's reachable).
+  sources: ["builder/search/models.py (own_aggravate_line, aggravate_model)", "builder/search/assumptions.py (Assumptions.models)",
+            "data/game-26650308/files/data/statdescriptions/bleeding_concoction.csd", "https://poe2db.tw/us/Bleeding_Concoction"]
+  test_in_game: "Not needed: the gem's text says it Aggravates."
+  status: proposed
+
+- id: model-mech135-unbound-avatar-ailment-chance
+  title: "Unbound Avatar: 80% more chance to inflict Elemental Ailments while Unbound (Unbound model)"
+  kind: model
+  model: unbound_avatar
+  stats: ["unbound_ailment_elemental_ailment_chance_+%_final"]
+  skill: [Unbound Avatar]
+  confidence: MEDIUM
+  notes: >-
+    "{0}% more chance to inflict Elemental Ailments while Unbound" (stat_descriptions.csd 415101; UnboundAvatarPlayer
+    80; PoB other.lua 19492 maps none). models.UNBOUND_BUFF (MECHC10) already writes "1% more chance to inflict
+    Elemental Ailments" x UNBOUND_CHANCE_MORE (80) under Condition:Unbound, at the buff's uptime from the build's
+    Unbound Fury (conditions' Unbound box); PoB reads that wording as Ignite and Shock chance (ModParser 854; Chill has
+    no chance in PoE2). The sibling stats are credited in model-gem14-unbound-avatar-buff-read.
+  sources: ["builder/search/models.py (UNBOUND_BUFF, UNBOUND_CHANCE_MORE)"]
+  test_in_game: "Not needed here: MECHC10's tests cover it."
+  status: proposed
+
+- id: model-mech135-heart-of-ice-aura-magnitude-flag
+  title: "Heart of Ice's 'Chill magnitude is aura magnitude' flag: its Chill is heart_of_ice's (aura-magnitude lines not added: UNVERIFIED)"
+  kind: model
+  model: heart_of_ice
+  stats: ["skill_chill_magnitude_is_aura_magnitude"]
+  skill: [Heart of Ice]
+  confidence: MEDIUM-LOW
+  notes: >-
+    A value-less flag on HeartOfIcePlayer's implicit stats (no game text: the stat has no description line in any
+    .csd, checked; PoB act_int.lua 11676 lists it unmapped). conditions.heart_of_ice (MECH105, RESEARCH55 R55-1)
+    models the aura's Chill: its mean base at PoB's level x the build's Spell / Cold damage x its Chill Magnitude
+    against the boss's threshold, at or over the 30% floor the boss Chilled inside your Presence. The flag reads as
+    "the Chill's magnitude follows the aura's magnitude": increased aura-magnitude lines are NOT added to it (UNVERIFIED
+    either way, as heart_of_ice's comment says: an UNDERCOUNT at most where a build has aura-magnitude lines; research
+    question in MECH135's hand-back).
+  sources: ["builder/search/conditions.py (heart_of_ice)", "vendor PoB act_int.lua 11676"]
+  test_in_game: "Would settle it: Heart of Ice's Chill on a dummy with and without an increased aura magnitude line."
+  status: proposed
+
+- id: support-mech135-phantasmal-arrow-ignite-spread
+  title: "Phantasmal Arrow's explosion spreads its Ignites to OTHER enemies: nothing on a lone boss"
+  kind: gem_stat
+  skill: [Phantasmal Arrow]
+  match: '^active_skill_ignite_proliferation_radius$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    "Ignites inflicted by this Skill Spread to other enemies that stay within {0} metres for 1 second"
+    (skill_stat_descriptions.csd 17794; PhantasmalArrowExplosionPlayer 18 = 1.8 m; PoB act_dex.lua 5409 unmapped). The
+    spread reaches only OTHER enemies (KeywordPopups AilmentSpread), so the boss's own Ignites gain nothing: no effect
+    on the boss's DPS (checked: the stat's text says "to other enemies"). Adds in a preset are not scored targets.
+  sources: ["GrantedEffectStatSets PhantasmalArrowExplosionPlayer (build 26650308)",
+            "data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: support-mech135-minion-skills-cannot-be-electrocuted
+  title: "Minions' skills 'cannot be Electrocuted': no DPS effect (the boss Electrocuting minions is not modelled)"
+  kind: gem_stat
+  match: '^skill_cannot_be_electrocuted$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    A value-less flag on seven minion skills' implicit stats (EnrageSkeletonReaverMinion, GasShotSkeletonSniperMinion,
+    GreatHuntPackleaderMinion, DeathStormSkeletonStormMageMinion, DestructiveLinkSkeletonBombadierMinion,
+    IceBombSkeletonMageMinion, DeathFromAboveDaemonMinion; PoB minion.lua unmapped; no game text). It makes the minion
+    immune to Electrocute (an immobilisation inflicted ON it). The tool models the boss's ailments on the PLAYER
+    (boss_hits) and the boss's hits on minions (THE USER's 1 Dec rule), not ailments the boss inflicts on minions, so
+    the flag changes no number (labelled: if a boss's Electrocute on minions were modelled, these minions keep
+    attacking through it).
+  sources: ["GrantedEffectStatSets (build 26650308)", "vendor PoB Data/Skills/minion.lua"]
+  test_in_game: "Not needed."
+  status: proposed

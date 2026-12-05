@@ -6738,9 +6738,16 @@ class Assumptions:
         rod_mods, rod_notes = models.rod_model(found, stats, main)
         hand_mods, hand_notes = hand_mods + rod_mods, hand_notes + rod_notes
         texts = [e["text"] for e in source_lines]
+        # (MECH135, coverage: an UNDERCOUNT) the main skill's OWN base_aggravate_bleeding_on_attack_hit_chance_%
+        # (Bleeding Concoction: 100, "Aggravating Bleeding on Enemies hit"; PoB other.lua lists it, nothing maps it), read
+        # by stat id when its gem text says it Aggravates; it joins aggravate_model as that stat's own wording (its hits
+        # only: the model reads the main skill's hits, so the line stays the skill's own)
+        agg_own = models.own_aggravate_line(build.call("activeSkills", levelStats=[name]), name) if name and (
+            "Aggravat" in (gem_of(build.ctx, name).get("description") or "")) else None
+        agg_texts = texts + [agg_own] if agg_own else texts  # (its own name: `texts` is read below)
         agg_supports = set(supports.get(main.group) or ()) & {models.RUPTURE, models.RUSTED_SPIKES} if (
             main is not None and main.group is not None) else set()  # (MECH103: Rupture / Rusted Spikes on the main)
-        if agg_supports or any(p.match(t.strip()) for t in texts for p in (
+        if agg_supports or any(p.match(t.strip()) for t in agg_texts for p in (
                 models.AGGRAVATE_HIT, models.AGGRAVATE_CRIT, models.AGGRAVATE_OLDER, models.AGGRAVATE_EMPOWERED,
                 models.BEETLEBITE, models.PERFORATION)):
             # (MECH66: Aggravated Bleeding at the main skill's own hits, crits and Bleed duration)
@@ -6766,7 +6773,7 @@ class Assumptions:
             if any(models.PERFORATION.match(t.strip()) for t in texts):
                 agg_jagged = self.jagged_ground_share(name, agg_types, build.main_group())
             agg_mods, agg_notes = models.aggravate_model(
-                texts, {**stats, **build.call("stats", fields=["BleedDuration", "BleedChancePerHit", *(
+                agg_texts, {**stats, **build.call("stats", fields=["BleedDuration", "BleedChancePerHit", *(
                     f for f in models.TYPED_FIELDS if "Physical" in f)])}, agg_types,  # (MECH122: + the hands')
                 moving, empowered, entries, agg_cycles, agg_jagged)  # (MECH80: Bleeds a second, R26-14)
             hand_mods, hand_notes = hand_mods + agg_mods, hand_notes + agg_notes

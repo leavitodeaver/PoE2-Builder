@@ -90,3 +90,34 @@ def test_enduring_impact_gives_nothing_on_the_unique_boss():
     entry = _entry("support-mech135-enduring-impact-non-unique")
     assert entry.kind == "gem_stat" and entry.replace == ()
     assert entry.pattern.search("chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%")
+
+
+def test_own_aggravate_line_reads_the_skills_own_stat():
+    from builder.search import models
+    raw = {"skills": [{"name": "Bleeding Concoction", "levelStats": {models.OWN_AGGRAVATE_STAT: 100}},
+                      {"name": "Rake", "levelStats": {}}]}
+    line_ = models.own_aggravate_line(raw, "Bleeding Concoction")
+    assert line_ == "100% chance to Aggravate Bleeding on targets you Hit with Attacks"
+    assert models.AGGRAVATE_HIT.match(line_)
+    assert models.own_aggravate_line(raw, "Rake") is None
+    assert models.own_aggravate_line({"skills": [{"name": "Bleeding Concoction", "disabled": True,
+                                                  "levelStats": {models.OWN_AGGRAVATE_STAT: 100}}]},
+                                     "Bleeding Concoction") is None
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert "agg_texts, {**stats" in src and "models.own_aggravate_line(" in src
+
+
+def test_batch2_entries_cover_their_stats():
+    from builder.ledger.coverage import stat_covered, stat_entries
+    covered = stat_entries()
+    assert stat_covered(covered, "base_aggravate_bleeding_on_attack_hit_chance_%", "Bleeding Concoction") == (
+        "model", "model-mech135-bleeding-concoction-own-aggravate")
+    assert stat_covered(covered, "unbound_ailment_elemental_ailment_chance_+%_final", "Unbound Avatar")[0] == "model"
+    assert stat_covered(covered, "skill_chill_magnitude_is_aura_magnitude", "Heart of Ice")[0] == "model"
+    for entry_id, stat in (("support-mech135-phantasmal-arrow-ignite-spread", "active_skill_ignite_proliferation_radius"),
+                           ("support-mech135-minion-skills-cannot-be-electrocuted", "skill_cannot_be_electrocuted")):
+        entry = _entry(entry_id)
+        assert entry.replace == () and entry.pattern.search(stat)
+    from builder.search import models
+    assert models.UNBOUND_CHANCE_MORE == 80.0  # (UnboundAvatarPlayer's unbound_ailment_elemental_ailment_chance_+%_final)
