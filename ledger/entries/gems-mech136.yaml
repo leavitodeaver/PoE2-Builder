@@ -138,8 +138,8 @@
 - id: gem-mech136-timing-reach-no-number
   title: "Fall time, projectile travel time, Tornado's pull interval and Falling Thunder's Empowered reach: no damage number moves against one boss"
   kind: gem_stat
-  skill: [Hailstorm Rounds, Stormblast Bolts, Siege Cascade, Artillery Ballista, Molten Blast, Tornado, Falling Thunder]
-  match: '^(siege_cascade_fall_time_ms|molten_blast_projectile_speed_as_%_of_attack_time|tornado_pull_interval_ms|lightning_strike_maximum_action_distance_\+_when_empowered)$'
+  skill: [Hailstorm Rounds, Stormblast Bolts, Siege Cascade, Artillery Ballista, Molten Blast, Tornado, Falling Thunder, Primal Bounty]
+  match: '^(siege_cascade_fall_time_ms|molten_blast_projectile_speed_as_%_of_attack_time|tornado_pull_interval_ms|lightning_strike_maximum_action_distance_\+_when_empowered|multishot_empowered_projectile_speed_\+%)$'
   replace: []
   confidence: MEDIUM
   notes: >-
@@ -159,7 +159,33 @@
     usage.py's note: on attacks that don't move the player it's reach); a longer standoff would change only the boss-hit
     / distance readings (defence, secondary; not taken, labelled). NINJA1 carriers: Tornado 29, Falling Thunder 24,
     Molten Blast 23, Stormblast Bolts 19, Hailstorm Rounds 16 of 305 (their damage is PoB's / their own models').
+    multishot_empowered_projectile_speed_+% (Primal Bounty, by level and quality: "Empowered Skills have {0}% increased
+    Projectile speed", skill_stat_descriptions.csd 51530): travel speed, as GEM30's rain_of_arrows_arrow_speed_+%.
   sources: ["ledger/entries/gems-gem30.yaml (gem-gem30-no-effect-flags-and-geometry)", "builder/search/usage.py (OWN_TRAVEL's note)",
             "GrantedEffectStatSets (build 26650308)"]
   test_in_game: "Whether a pinnacle boss is pulled by Tornado (LOW priority)."
+  status: proposed
+
+- id: gem-mech136-warcry-knockback-wall-length
+  title: "Ancestral Cry's knockback and Glacial Bolt's wall length: no damage number moves against one boss (MECHB51's knockback ruling; geometry)"
+  kind: gem_stat
+  skill: [Ancestral Cry, Glacial Bolt]
+  match: '^(warcries_knock_back_enemies|freezing_bolt_wall_maximum_length)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    warcries_knock_back_enemies ("Knocks back and Interrupts Enemies in a smaller Area", skill_stat_descriptions.csd
+    75968; AncestralCryPlayer's implicit; also the unique mod WarcryKnockbackUnique__1, an item line, not this gem
+    template): one push per Warcry use, not per hit. MECHB51's knockback reading (models.knockback_note; RESEARCH42
+    R42-26, MEDIUM-HIGH, the manager 08:07): pinnacle bosses are pushed 75% less far (MonsterUnique12), the base push is
+    UNVERIFIED, no overcount is proven, so PoB's hits stay the headline; its LOW row is for a melee main knocking back on
+    EVERY hit, which a Warcry's once-a-use push is not (a step back in after the cry, the same play). The Interrupt is the
+    boss's side (defence). freezing_bolt_wall_maximum_length (GlacialBoltWallPlayer 231, no text): the length of the
+    Ice Crystal walls; against one boss the walls' length moves nothing our models read (GEM36's Verglas reading counts
+    walls broken, one segment each; conditions' ground placement takes the walls at the target): geometry, as GEM30's
+    gem-gem30-no-effect-flags-and-geometry. (checked: each stat's GrantedEffectStatSets / Mods / PassiveSkills rows,
+    26650308; PoB lists both, maps neither)
+  sources: ["builder/search/models.py (knockback_note)", "builder/search/assumptions.py (Glacial Bolt walls, GEM36)",
+            "ledger/entries/gems-gem30.yaml"]
+  test_in_game: "Not needed."
   status: proposed
