@@ -291,3 +291,48 @@
     buildup. PoB leaves the line unparsed.
   sources: ["builder/search/conditions.py (DAZING_BLOCKS, dazing_blocks, _dazed; the resolver's _raised_share)"]
   status: proposed
+
+- id: no-effect-covp1-vivid-stags-home-in
+  title: 'Sacred Unity''s "Vivid Stags leap towards enemies" (the Vivid Stampede model already lands every Stag on the boss)'
+  kind: pob_gap
+  match: '^Vivid Stags leap towards enemies$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stat ascendancy_vivid_stag_home_in_on_enemies_within_X_angle_in_front 120 (AscendancyHuntress2Notable9 alone:
+    checked PassiveSkills, Mods, GrantedEffectStatSets rows, game 26650308). MECHB52's vivid_stampede_model lands all 4
+    leaps of every Stag on the boss ("all 4 reach a boss in its path", R42-5 MEDIUM-LOW) for every build: the homed
+    reading. So the line adds nothing to what is counted. For builds WITHOUT Sacred Unity that same reading may be an
+    OVERCOUNT (Stags leap straight ahead of you; whether the boss is in that path is not read): routed to MECH-B (COVP1
+    report), not changed here.
+  sources: ["builder/search/models.py (vivid_stampede_model's note, R42-5)"]
+  status: proposed
+
+- id: model-covp1-per-tribute-lines
+  title: 'Per-Tribute Timeless passives PoB fails to parse (Charm effect, Deflection from Evasion, Life / Mana on Kill, Empowered Attack damage, Remnant effect; models.tribute_lines_model, COVP1)'
+  kind: pob_gap
+  model: tribute
+  match: '^(Charms applied to you have \d+(?:\.\d+)?% increased Effect|Gain Deflection Rating equal to \d+(?:\.\d+)?% of Evasion Rating|Recover \d+(?:\.\d+)?% of maximum (Life|Mana) on Kill|Empowered Attacks deal \d+(?:\.\d+)?% increased damage|Remnants you create have \d+(?:\.\d+)?% increased effect) per \d+ Tribute$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Each is handed to PoB as its base form (which PoB parses: ModCache CharmEffect, EvasionGainAsDeflection, LifeOnKill /
+    ManaOnKill, EmpoweredIncrease under Condition:Empowered, RemnantEffect) x floor(PoB's output Tribute / N), so the
+    existing readers count it. An UNDERCOUNT before (PoB applied none). No Tribute: 0.
+  sources: ["builder/search/models.py (TRIBUTE_FORMS, tribute_lines_model)", "builder/search/assumptions.py (COVP1 hook)"]
+  status: proposed
+
+- id: no-effect-covp1-fork-extra-projectile
+  title: 'Boneshedder, "Projectiles have N% chance for an additional Projectile when Forking per N Tribute" (no extra hit on a lone boss)'
+  kind: pob_gap
+  match: '^Projectiles have \d+(?:\.\d+)?% chance for an additional Projectile when Forking per \d+ Tribute$'
+  replace: []
+  confidence: theory
+  notes: >-
+    A Fork happens when the projectile collides with an enemy (KeywordPopups Fork: "split into two the first time they
+    collide with an enemy"), and the forked copies can't hit the target already hit (the tool's lone-boss rule for
+    Fork / Chain / Pierce: models' MECHB1 note, checked there against KeywordPopups Pierce / Chain and poe2wiki via the
+    FIX_QUEUE research). One more forked projectile therefore adds no hit on the one boss the tool scores. With adds it
+    would (not modelled).
+  sources: ["builder/search/models.py (the MECHB1 returning-projectiles note)", "game 26650308 KeywordPopups Fork / Chain / Pierce"]
+  status: proposed

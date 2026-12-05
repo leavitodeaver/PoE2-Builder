@@ -46940,3 +46940,54 @@ def embrace_model(texts: Iterable[str], bear: bool, forbidden: set | frozenset =
               "basis": "you stand in your Bear Spirit's Presence all fight (it follows you, MEDIUM); its own deaths not "
                        "read here (a small OVERCOUNT while it revives)",
               "confidence": "MEDIUM", "entry": EMBRACE_ENTRY}])
+
+
+# Per-Tribute Timeless (Abyss) passives PoB leaves whole (COVP1; the coverage audit's open timeless rows 6.0 / 4.5 / 3.75).
+# Tribute is a character stat PoB keeps (output.Tribute from "+N to Tribute" lines, CalcPerform 493; ModParser 1656 reads
+# "per N Tribute" as a PerStat tag), but these five wordings fail its parse as a whole, so none was applied: an
+# UNDERCOUNT. Each base form PoB DOES parse (ModCache: "Charms applied to you have N% increased Effect" CharmEffect,
+# "Gain Deflection Rating equal to N% of Evasion Rating" EvasionGainAsDeflection, "Recover N% of maximum Life / Mana on
+# Kill" LifeOnKill / ManaOnKill, "Empowered Attacks deal N% increased Damage" under Condition:Empowered, "Remnants you
+# create have N% increased effect" RemnantEffect), so the line is handed to PoB as that base form x floor(Tribute / N)
+# (a whole step per N, as "per N" lines count; PoB's output Tribute, read once a resolve: it moves only with the tree).
+# The readers downstream are the existing ones (charm / Remnant / recovery / Empowered models read PoB's numbers). No
+# Tribute: 0, said. (checked: the 431 Timeless passives in coverage.json "legion" with "Tribute": these five forms are the
+# unparsed per-Tribute ones that have a PoB base form; the rest of the unparsed ones (Rage loss, Heavy Stun buildup,
+# Minion Life lost on Commands, Fork chance, a Charge chance) are not read here.)
+TRIBUTE_FORMS = (
+    (re.compile(r"^Charms applied to you have (\d+(?:\.\d+)?)% increased Effect per (\d+) Tribute$", re.I),
+     "Charms applied to you have 1% increased Effect"),
+    (re.compile(r"^Gain Deflection Rating equal to (\d+(?:\.\d+)?)% of Evasion Rating per (\d+) Tribute$", re.I),
+     "Gain Deflection Rating equal to 1% of Evasion Rating"),
+    (re.compile(r"^Recover (\d+(?:\.\d+)?)% of maximum Life on Kill per (\d+) Tribute$", re.I),
+     "Recover 1% of maximum Life on Kill"),
+    (re.compile(r"^Recover (\d+(?:\.\d+)?)% of maximum Mana on Kill per (\d+) Tribute$", re.I),
+     "Recover 1% of maximum Mana on Kill"),
+    (re.compile(r"^Empowered Attacks deal (\d+(?:\.\d+)?)% increased damage per (\d+) Tribute$", re.I),
+     "Empowered Attacks deal 1% increased Damage"),
+    (re.compile(r"^Remnants you create have (\d+(?:\.\d+)?)% increased effect per (\d+) Tribute$", re.I),
+     "Remnants you create have 1% increased effect"),
+)
+TRIBUTE_ENTRY = "model-covp1-per-tribute-lines"
+
+
+def tribute_lines_model(texts: Iterable[str], tribute: float, forbidden: set | frozenset = frozenset()
+                        ) -> tuple[list[dict], list[dict]]:
+    """(TRIBUTE_FORMS' note) `tribute` PoB's output Tribute."""
+    if TRIBUTE_ENTRY in forbidden:
+        return [], []
+    mods, parts = [], []
+    for t in texts:
+        for rx, base in TRIBUTE_FORMS:
+            if m := rx.match(t.strip()):
+                steps = math.floor(max(0.0, number(tribute)) / float(m.group(2)))
+                value = float(m.group(1)) * steps
+                if value > 0:
+                    mods.append(line(base, value, tag=TRIBUTE_ENTRY))
+                parts.append(f"'{t.strip()}': {value:g} ({steps} x {m.group(2)} Tribute)")
+                break
+    if not parts:
+        return [], []
+    return mods, [{"label": "Per-Tribute Timeless passives PoB doesn't parse*", "value": f"{len(mods)} applied",
+                   "basis": f"PoB's Tribute {number(tribute):g}: " + "; ".join(parts),
+                   "confidence": "HIGH (the reading)", "entry": TRIBUTE_ENTRY}]

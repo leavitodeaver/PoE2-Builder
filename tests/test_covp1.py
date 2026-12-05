@@ -64,7 +64,10 @@ def test_the_ledger_closes_each_line_as_its_entry_says():
                          "no-effect-covp1-spreading-shocks"),
                         ("Chance is doubled against Undead and Demons", "no-effect-covp1-zealous-inquisition-doubled"),
                         ("Walk the Paths Not Taken", "no-effect-covp1-walk-the-paths-not-taken"),
-                        ("Life Flask Effects do not Queue", "no-effect-covp1-life-flask-no-queue")):
+                        ("Life Flask Effects do not Queue", "no-effect-covp1-life-flask-no-queue"),
+                        ("Vivid Stags leap towards enemies", "no-effect-covp1-vivid-stags-home-in"),
+                        ("Projectiles have 10% chance for an additional Projectile when Forking per 10 Tribute",
+                         "no-effect-covp1-fork-extra-projectile")):
         found = translate(text)
         assert found is not None and found[0].id == entry and found[1] == [], text
         assert coverage.ignored_line_status(text, True)[0] == "ledger", text
@@ -131,3 +134,20 @@ def test_dazing_blocks_daze_the_boss_at_the_raised_shield_blocks():
     assert conditions.dazing_blocks([line], {"enemySkillTime": 2.0, "_raised_share": 0.0})[0][1][1] == 0.0
     assert conditions.dazing_blocks(["Dazes on Hit"], stats) == []
     assert model_entry(line).id == "model-covp1-dazing-blocks"
+
+
+def test_per_tribute_lines_become_their_base_forms_per_whole_step():
+    texts = ["Charms applied to you have 1% increased Effect per 10 Tribute",
+             "Recover 1% of maximum Life on Kill per 50 Tribute",
+             "Empowered Attacks deal 2% increased damage per 10 Tribute",
+             "Remnants you create have 2% increased effect per 10 Tribute",
+             "Gain Deflection Rating equal to 2% of Evasion Rating per 25 Tribute"]
+    mods, notes = models.tribute_lines_model(texts, 57.0)
+    got = {m["line"]: m["scale"] for m in mods}
+    assert got == {"Charms applied to you have 1% increased Effect": 5.0, "Recover 1% of maximum Life on Kill": 1.0,
+                   "Empowered Attacks deal 1% increased Damage": 10.0, "Remnants you create have 1% increased effect": 10.0,
+                   "Gain Deflection Rating equal to 1% of Evasion Rating": 4.0}
+    assert models.tribute_lines_model(texts, 0.0)[0] == []
+    for t in texts:
+        assert model_entry(t).id == models.TRIBUTE_ENTRY, t
+    assert models.tribute_lines_model(["Inherent loss of Rage is 2% slower per 10 Tribute"], 50.0) == ([], [])

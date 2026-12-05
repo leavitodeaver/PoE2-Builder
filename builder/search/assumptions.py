@@ -6706,6 +6706,10 @@ class Assumptions:
             covp1_mods, covp1_notes = models.beast_cull_model(
                 texts, boss, any(r.get("companion") and not r.get("disabled") for r in skills), forbidden)
             hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
+        if any(rx.match(t.strip()) for t in texts for rx, _ in models.TRIBUTE_FORMS):  # (COVP1: TRIBUTE_FORMS' note)
+            covp1_mods, covp1_notes = models.tribute_lines_model(
+                texts, number(build.call("stats", fields=["Tribute"]).get("Tribute")), forbidden)
+            hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
         if any(models.EMBRACE_LINE.match(t.strip()) for t in texts):  # (COVP1: models.EMBRACE_LINE's note)
             covp1_mods, covp1_notes = models.embrace_model(
                 texts, any(r.get("name") == models.EMBRACE_SKILL and not r.get("disabled") for r in skills), forbidden)
