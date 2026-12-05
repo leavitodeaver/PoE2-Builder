@@ -72,3 +72,24 @@ def test_dauntless_reaches_the_skills_support_stats(engine):
     spark = next(models.Skill.of(s) for s in engine.call("activeSkills")["skills"] if s["name"] == "Spark")
     assert spark.support_stats.get(models.DAUNTLESS_WAIT_STAT) == pytest.approx(1500)
     assert spark.support_stats.get(models.DAUNTLESS_CAP_STAT) == pytest.approx(45)
+
+
+def _searched(engine, main: str):
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill=main, level=90))
+    skeleton = enumerate_skeletons(Context(payload), [main])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    search.assumptions.apply()
+    return search
+
+
+def test_assumptions_run_the_hexblast_quality_read(engine):
+    """Assumptions.models end to end with Hexblast the main skill (RAMP13's levelStats read; no crash, a note)."""
+    search = _searched(engine, "Hexblast")
+    labels = [str(n.get("label")) for n in search.assumptions.active]
+    assert any("Hexblast: detonations" in x for x in labels), labels
