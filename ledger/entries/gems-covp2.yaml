@@ -19,3 +19,39 @@
   sources: ["builder/search/models.py (ROLLING_MAGMA, rolling_magma_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (RollingMagmaPlayer)"]
   test_in_game: "Count the impacts of one lob on a large boss."
   status: proposed
+
+- id: gem-covp2-hollow-shell-per-target-cooldown
+  title: "Hollow Shell: 'Cannot affect the same target more than once every N seconds' moves nothing counted (its Guard goes to your Allies, not modelled)"
+  kind: gem_stat
+  match: '^hollow_shell_per_target_cooldown_ms$'
+  replace: []
+  stats: ["hollow_shell_per_target_cooldown_ms"]
+  skill: [Hollow Shell]
+  confidence: datamined
+  notes: >-
+    hollow_shell.lua (PoB's copy of the game's description): "Cannot affect the same target more than once every {0}
+    seconds". Hollow Shell's pulse "grants nearby Allies Guard"; you aren't your own Ally (KeywordPopups Allies), so its
+    only effect is your minions' Guard, a minion defence the tool doesn't model (recovery.py's Hollow Shell note, MECH-C:
+    checked against hollow_shell.csd and ActiveSkills hollow_shell). The per-target limit only caps that Guard, so nothing
+    the tool counts moves. GAP (MECH-B's, minion defences): if minion Guard is ever modelled, this limit caps it.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/hollow_shell.lua", "builder/search/recovery.py (the Hollow Shell note)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-covp2-parry-raise-shield-strike-reach
+  title: "Parry: melee_strike_bonus_attack_distance (its retaliation's extra reach, 1.4 m) moves nothing counted"
+  kind: gem_stat
+  match: '^melee_strike_bonus_attack_distance$'
+  replace: []
+  stats: ["melee_strike_bonus_attack_distance"]
+  skill: [Parry]
+  confidence: theory
+  notes: >-
+    The stat (14 = 1.4 m, PoB other.lua ParryPlayer / ShieldBlockPlayer constantStats; no stat description) lengthens
+    the skill's own melee strike's reach. On Parry: the tool never scores the retaliation as damage (models.parry_plan:
+    "the retaliation's own damage ... aren't counted"), so its reach changes no number. Raise Shield's copy is read by
+    model-read-cov58-raise-shield-bash-reach (its Shield Bash), left to that entry. GAP (named): the retaliation's damage itself (an UNDERCOUNT, the parry
+    plan's own note).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ParryPlayer, ShieldBlockPlayer)", "builder/search/models.py (parry_plan)"]
+  test_in_game: "Not needed."
+  status: proposed

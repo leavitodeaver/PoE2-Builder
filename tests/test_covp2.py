@@ -162,3 +162,11 @@ def test_rolling_magma_bounces_land_on_the_boss_within_reach():
     assert math.isclose(mods[0]["value"], 100 * (1 + 1.1 + 1.2 - 1), abs_tol=1e-3) and mods[0]["name"] == "Damage"
     assert models.rolling_magma_model(magma, 3, 0.0, 0.2, 0.5)[0] == []  # only the first impact reaches
     assert models.rolling_magma_model(Skill("Spark", spell=True), 3, 10.0, 1.4, 1.5) == ([], [])
+
+
+def test_gem_stat_records():
+    from builder.ledger import entries
+
+    ids = {e.id for e in entries()}
+    assert {"gem-covp2-hollow-shell-per-target-cooldown", "gem-covp2-parry-raise-shield-strike-reach",
+            "model-covp2-rolling-magma-bounces"} <= ids
