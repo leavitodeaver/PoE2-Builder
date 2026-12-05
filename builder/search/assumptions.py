@@ -9510,6 +9510,22 @@ class Assumptions:
                 forbidden=forbidden)
             hand_mods += [models.added_input("HeraldOfAsh", hoa_dps)] if hoa_dps > 0 else []
             hand_notes += hoa_notes
+        if any(s.name == models.FULMINATION and s.group is not None for s in found) and main is not None:
+            # (COV70: Fulmination's extra hits on the Shocked boss from Shocked adds; PoB scores the aura 0)
+            fulm_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[
+                models.FULMINATION])["skills"] if r.get("name") == models.FULMINATION and r.get("levelStats")), {})
+            fulm_hit = build.call("stats", fields=["AverageHit", "MainHandAverageHit", "ShockChancePerHit",
+                                                   "ShockDuration"])
+            fulm_less = fulm_level.get(models.FULMINATION_STAT)
+            fulm_dps, fulm_notes = models.fulmination_model(
+                number(stats.get(bosses.KILLS_STAT)), number(stats.get(bosses.ADD_LIFE_STAT)),
+                number(fulm_hit.get("AverageHit")) or number(fulm_hit.get("MainHandAverageHit")),
+                number(fulm_hit.get("ShockChancePerHit")), conditions_mod.shock_share(
+                    {**stats, "ShockChancePerHit": fulm_hit.get("ShockChancePerHit"),
+                     "ShockDuration": fulm_hit.get("ShockDuration")}),
+                number(fulm_less) if fulm_less is not None else models.FULMINATION_LESS, forbidden=forbidden)
+            hand_mods += [models.added_input("Fulmination", fulm_dps)] if fulm_dps > 0 else []
+            hand_notes += fulm_notes
         if main is not None and any(models.PRESENCE_LOWEST.match(e["text"].strip()) for e in source_lines):
             low_mods, low_notes = models.presence_lowest_ignite(  # (MECH116, POBR1: PoB applies it to hits only)
                 [e["text"] for e in source_lines], build.call("enemyResists"),

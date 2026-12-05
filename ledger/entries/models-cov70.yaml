@@ -92,6 +92,31 @@
   test_in_game: "Not needed."
   status: proposed
 
+- id: model-cov70-fulmination-shared-hits
+  title: "Fulmination's extra hits on the Shocked boss when your hits first land on Shocked adds (models.fulmination_model)"
+  kind: model
+  model: fulmination
+  stats: ["skill_wrath_aura_shared_damage_+%_to_other_shocked_enemies_in_presence"]
+  skill: [Fulmination]
+  confidence: LOW
+  notes: >-
+    The sceptre implicit "Grants Skill: Level (1-20) Fulmination" (PoB Bases/sceptre.lua 121): "While active, the first
+    time any Skill Hits a Shocked enemy in your Presence, that Skill also Hits other Shocked enemies in your Presence, up
+    to a maximum"; "Additional Hits deal {0}% less damage" (-90 at level 1, -71 at 20). PoB maps the stat nowhere: the
+    aura scored 0. A lone boss gains nothing (it is never another Shocked enemy of its own first hit). With the preset's
+    killable adds: kills a second x q x the boss's Shocked share (conditions.shock_share) extra hits on the boss, q =
+    1 - (1 - c)^(n - 1) (c the main skill's Shock chance a hit, n the hits an add takes at the main hit; a one-hit kill
+    gives none), each the main hit x (1 - the less); an added source (added_input Fulmination). Moves the builds that
+    hold a Wrath Sceptre (0 of NINJA1's 305: checked by the base name in every cache code; the search may offer it)
+    against presets with adds; +0 on the default lone boss. LOW: adds and boss both in your
+    Presence, "the first time" once per add, only the main skill's hits read (another skill's count in game: the lower
+    reading), its Shock chance on the boss standing in for an add's. Caveats checked: the stat's carriers (FulminationPlayer
+    only; no Mod / passive, 26650308); its quality (+0.25 a point) is in PoB's level stats when read; never_shock
+    (its extra hits add no Shock) is not counted as a Shock source anywhere.
+  sources: ["builder/search/models.py (FULMINATION, fulmination_model)", "builder/search/assumptions.py (Fulmination hook beside Herald of Ash)"]
+  test_in_game: "Hit a Shocked add beside a Shocked boss with Fulmination up: does the boss take one extra hit?"
+  status: proposed
+
 # --- outside the slice: the whole ranking's unclaimed rows ---------------------------------------------------------------
 - id: model-read-cov70-his-grave-command
   title: 'The Unborn Lich, "Grants Skill: His Grave Command": its Bound Undead (BEAST4: gems.soul_crystal_option, models.soul_crystal_*)'

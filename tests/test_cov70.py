@@ -14,6 +14,8 @@ LINKS = (
      "model-cov70-styrns-mountain-heavy-stun-threshold"),
     ("support_seraphs_heart_enemy_hits_%_chance_to_treat_all_resistances_as_90%", "Seraph's Heart",
      "model-cov70-seraphs-heart-resistances"),
+    ("skill_wrath_aura_shared_damage_+%_to_other_shocked_enemies_in_presence", "Fulmination",
+     "model-cov70-fulmination-shared-hits"),
 )
 NO_EFFECT = (
     ("overcharged_spear_detonated_duration_ms", "Storm Lance", "gem-cov70-storm-lance-detonated-volley"),
@@ -110,3 +112,13 @@ def test_his_grave_command_line_is_read_by_the_bound_undead_model():
         assert coverage.ignored_line_status(line, on_passive=False)[:2] == ("model", "model-read-cov70-his-grave-command")
     lines = [{"source": "item:Weapon 1", "text": "Grants Skill: Level 20 His Grave Command"}]
     assert models.has_grave_command(lines)
+
+
+def test_fulmination_hits_the_shocked_boss_only_from_adds_hit_again_after_a_shock():
+    lone, notes = models.fulmination_model(0.0, 0.0, 1000.0, 50.0, 1.0, -71.0)
+    assert lone == 0 and "lone boss" in notes[0]["basis"]
+    one_shot, _ = models.fulmination_model(1.0, 900.0, 1000.0, 50.0, 1.0, -71.0)
+    assert one_shot == 0  # (one hit kills the add: no later hit on it while Shocked)
+    gain, _ = models.fulmination_model(0.5, 2500.0, 1000.0, 50.0, 0.4, -71.0)  # (3 hits an add: q = 1 - 0.5^2)
+    assert gain == pytest.approx(0.5 * 0.75 * 0.4 * 1000.0 * 0.29)
+    assert models.fulmination_model(0.5, 2500.0, 1000.0, 50.0, 0.4, -71.0, forbidden={models.FULMINATION_ENTRY}) == (0.0, [])

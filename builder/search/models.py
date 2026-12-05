@@ -19852,6 +19852,59 @@ def herald_of_ash_model(kills: float, hit: float, life: float, attack: bool, per
                             f"Without adds +0; with this fight's adds +{gain:,.1f} DPS.")}]
 
 
+# Fulmination's extra hits on the boss from your hits on Shocked adds (COV70; the coverage ranking's gem-stat "damage"
+# slice: skill_wrath_aura_shared_damage_+%_to_other_shocked_enemies_in_presence "PoB never reads this stat"; 0 of NINJA1's
+# 305 builds hold a Wrath Sceptre: checked by the base name in every cache code). The skill is a sceptre base's implicit ("Grants Skill: Level (1-20) Fulmination", PoB Bases/
+# sceptre.lua 121; FulminationPlayer: Buff / Aura / Persistent / AffectsPresence). The game's text: "While active, the
+# first time any Skill Hits a Shocked enemy in your Presence, that Skill also Hits other Shocked enemies in your Presence,
+# up to a maximum"; "Additional Hits deal {0}% less damage" (the stat, -90 at level 1 to -71 at 20 and -56 at 40, +0.25 a
+# quality point; never_shock: those hits don't Shock). PoB maps the stat nowhere, so the aura scored 0. Against one boss
+# the boss is never "another" Shocked enemy of its own first hit, so a lone boss gains nothing (0, said); with the
+# preset's killable adds (bosses.kill_stats: AddKillsPerSecond, AddLife) each add the main skill hits again after Shocking
+# it gives one extra hit on the boss when the boss is Shocked: rate = kills a second x q x (the boss's Shocked share),
+# q = 1 - (1 - c)^(n - 1), c the main skill's Shock chance a hit (PoB's ShockChancePerHit, against the boss: LOW for an
+# add's lower threshold, the lower reading), n = ceil(add Life / the main hit) hits an add takes (one hit that kills it
+# leaves no later hit: q 0); each extra hit the main hit x (1 - the stat's less). Added as its own source. LOW: the add
+# and the boss both in your Presence (no data on where adds stand), "the first time" read as once per add (not once per
+# Shock), the main skill's hit on the boss standing in for its hit on the add; only the main skill's hits read (another
+# skill's first hit on a Shocked add counts in game: a lower reading). "up to a maximum": the boss is the one other target
+# counted, so the maximum never binds here.
+FULMINATION = "Fulmination"
+FULMINATION_STAT = "skill_wrath_aura_shared_damage_+%_to_other_shocked_enemies_in_presence"
+FULMINATION_LESS = -71.0  # (level 20's value, used when PoB gives the level's none)
+FULMINATION_ENTRY = "model-cov70-fulmination-shared-hits"
+
+
+def fulmination_model(kills: float, life: float, hit: float, shock: float, shocked: float, less: float,
+                      forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes) (the note above): `kills` add kills a second, `life` an add's Life, `hit` the main skill's hit,
+    `shock` its Shock chance a hit (0-100), `shocked` the boss's Shocked share (0-1), `less` the stat's value (negative)."""
+    if FULMINATION_ENTRY in forbidden:
+        return 0.0, []
+    label = f"{FULMINATION}: extra hits on the Shocked boss from Shocked adds*"
+    if kills <= 0 or life <= 0:
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "entry": FULMINATION_ENTRY,
+                      "basis": "a lone boss is never another Shocked enemy of its own first hit: the extra hits need "
+                               "killable adds (AddKillsPerSecond 0 here)"}]
+    c = min(max(number(shock), 0.0), 100.0) / 100
+    n = math.ceil(life / hit) if hit > 0 else 0
+    q = 1 - (1 - c) ** (n - 1) if n >= 2 else 0.0
+    up = min(max(number(shocked), 0.0), 1.0)
+    each = max(hit, 0.0) * max(1 + number(less) / 100, 0.0)
+    rate = kills * q * up
+    gain = rate * each
+    basis = (f"{kills:.3f} add kills a second ({life:,.0f} Life each, {n} hits of {hit:,.0f} to kill: "
+             + (f"a later hit lands after a Shock {q:.0%} of the time at {c:.0%} a hit" if n >= 2 else
+                "one hit kills it, so no later hit on a Shocked add") +
+             f") x the boss Shocked {up:.0%} = {rate:.3f} extra hits a second on the boss, each {each:,.0f} "
+             f"({number(less):g}% less). LOW: adds and boss both in your Presence, \"the first time\" once per add, "
+             "only the main skill's hits read (the lower reading)")
+    return gain, [{"label": label, "value": f"+{gain:,.1f} DPS", "confidence": "LOW", "entry": FULMINATION_ENTRY,
+                   "basis": basis,
+                   "play": (f"Keep {FULMINATION} up and Shock the adds beside the Shocked boss: each add's next hit "
+                            f"also hits the boss. Without adds +0; with this fight's adds +{gain:,.1f} DPS.")}]
+
+
 # Lycosidae's Poison on Block (MECH90; the catalog's damaging-ailments unique row, an UNDERCOUNT: PoB leaves "Blocking
 # Damage Poisons the Enemy as though dealing N Base Chaos Damage" unparsed (ModCache: nil, never applied), so it scored
 # 0). KeywordPopups Poison (26650308): "lasts 2 seconds by default ... The base Magnitude of Poison is Chaos damage per
