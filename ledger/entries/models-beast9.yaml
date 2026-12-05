@@ -46,3 +46,24 @@
     minions that build Freeze; nothing without minions.
   sources: ["builder/search/models.py (arctic_howl_ally_freeze)", "builder/search/assumptions.py (the Arctic Howl block)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (WolfArcticHowlPlayer)", "tests/test_beast9_coverage.py"]
   status: proposed
+
+- id: gem-stat-beast9-bone-cage-one-ring
+  title: "Bone Cage's ring cap (ring_of_bone_maximum_number_of_rings 1): a new ring replaces the last, as PoB's one hit a cast already counts"
+  kind: gem_stat
+  match: '^ring_of_bone_maximum_number_of_rings$'
+  replace: []
+  stats: ["ring_of_bone_maximum_number_of_rings"]
+  skill: [Bone Cage]
+  confidence: MEDIUM
+  notes: >-
+    BEAST9 (reclaimed from GEM66, rule 4). PoB act_int.lua BoneCagePlayer constantStats ring_of_bone_maximum_number_of_rings
+    1; its description "Raising a new ring of spikes destroys the previous one". PoB scores one hit a cast (the Nova
+    reach / ring touch is conditions.nova_reach_of's, R61-3); a cap of 1 keeps it at one live ring, so no number moves.
+    Nothing raises the cap (checked: Stats.json ids holding ring_of_bone / bone_cage (also additional_bone_cage_layers,
+    extra_bone_cage_layer_radius, bone_cage_additional_ring_delay_ms); every table's Stat columns in game 26650308
+    reference 18245 only from GrantedEffectStatSets BoneCagePlayer and the monster BoneCageRogueExileRanger1, and the
+    three layer stats from none (scratch/beast9/statscan.py); PoB ModCache holds only "+3 to Level of all Bone Cage
+    Skills"; SkillStatMap / Modules map none of them). The extra-layer stats have no carrier in our tables (UNVERIFIED
+    for server-side data): if one appears, it moves Bone Cage (more spikes on the ring) and needs a model.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (BoneCagePlayer)", "scratch/beast9/statscan.py", "builder/search/conditions.py (nova_reach_of)"]
+  status: proposed

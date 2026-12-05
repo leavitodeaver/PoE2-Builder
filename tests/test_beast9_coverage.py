@@ -51,3 +51,8 @@ def test_arctic_howl_quality_raises_the_minions_freeze_buildup_at_the_buffs_upti
     assert models.arctic_howl_ally_freeze(Skill("Arctic Howl", group=3), 0.125, 8.0, 0.4, "x", ["W"]) == ([], [])
     assert stat_covered(stat_entries(), "wolf_warcry_buff_freeze_buildup_+%", "Arctic Howl") == (
         "model", "model-beast9-arctic-howl-ally-freeze")
+
+
+def test_bone_cage_ring_cap_is_covered():
+    assert stat_covered(stat_entries(), "ring_of_bone_maximum_number_of_rings", "Bone Cage") == (
+        "ledger", "gem-stat-beast9-bone-cage-one-ring")
