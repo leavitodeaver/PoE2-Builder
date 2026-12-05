@@ -62,3 +62,30 @@ def test_arjuns_medal_saves_reload_time_from_the_adds_it_kills():
 def test_arjuns_medal_is_marked():
     entry = coverage.gem_stat_pattern_entry("chance_to_load_a_bolt_on_killing_an_enemy_%", "Arjun's Medal")
     assert entry is not None and entry.id == "support-mechd18-kill-reload"
+
+
+def _kulemak_build(skeletons=4):
+    offering = models.Skill("Pain Offering", 3)
+    skel = models.Skill("Skeletal Warrior", 4, summon={"persistent": True, "duration": 0, "limit": skeletons})
+    return [offering, skel] if skeletons else [offering], {3: [models.KULEMAK]}
+
+
+def test_kulemaks_dominion_adds_a_half_hit_per_cast_at_the_offerings_uptime():
+    skills, supports = _kulemak_build()
+    main = models.Skill("Fireball", 1, spell=True)
+    mods, notes = models.kulemak_dominion_model(main, {"Cascadable", "Spell"}, skills, supports)
+    assert mods[0]["name"] == "DPS" and 0 < mods[0]["value"] <= 50 and notes[0]["entry"] == models.KULEMAK_ENTRY
+
+
+def test_kulemaks_dominion_needs_a_cascadable_spell_and_skeletons():
+    skills, supports = _kulemak_build()
+    assert models.kulemak_dominion_model(models.Skill("Boneshatter", 1), set(), skills, supports)[0] == []
+    skills, supports = _kulemak_build(0)
+    main = models.Skill("Fireball", 1, spell=True)
+    assert models.kulemak_dominion_model(main, {"Cascadable"}, skills, supports)[0] == []
+    assert models.kulemak_dominion_model(main, {"Cascadable"}, skills, {})[0:2] == ([], [])
+
+
+def test_kulemaks_dominion_is_marked():
+    assert coverage.stat_covered(coverage.stat_entries(), models.KULEMAK_STAT, models.KULEMAK) == (
+        "model", models.KULEMAK_ENTRY)

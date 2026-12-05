@@ -23402,6 +23402,71 @@ def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: s
         "play": "Recast Bitter Dead on Corpses near the boss as its rune runs out (10 s): the rune Slows the boss."}]
 
 
+
+# Kulemak's Dominion (MECHD18; the coverage template cascadeable_spells_occur_from_offering, 3.0; an UNDERCOUNT: PoB maps
+# neither stat, sup_int.lua SupportKulemaksDominionPlayer lists them with no statMap). gem_stat_descriptions.csd: "Spells
+# you cast which affect an area around you or a targeted location also affect an area around Supported Offerings / Spells
+# deal {1}% less damage when affecting areas around Offerings this way" (cascadeable_offering_support_offering_casted_
+# spell_damage_+%_final -50); the gem's description: "causing your Cascadable Spells to Cascade to the locations of
+# Supported Offerings" (checked: the Stats ids over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills, game 26650308:
+# that support only). So each cast of a Cascadable Spell also hits around every Supported Offering's spike; areas of one
+# cast hit an enemy each (as Spell Cascade's, MECHB36). On a boss: the extra area reaches it when the spike stands within
+# the spell's area of it: the play is to skewer a Skeleton next to the boss (LOW; the spike then stands in the boss's
+# areas, where its early deaths aren't counted: OFFERING_PLACEMENT). The rate is the build's own: each supported Offering
+# is up for its share of the fight, kept up by recasting it as its spike ends (OFFERING_SECONDS, base durations), each
+# cast skewering one Persistent Skeleton, which revives (revive_seconds): with N Skeletons, up N D of every
+# max(N D, (N - 1) D + T) s (danse_share's cycle at one Skeleton a cast); no Skeleton: 0, said. Counted on the MAIN skill
+# when it is a Cascadable Spell: (1 + the supported Offerings' summed share) hits a cast, the extra ones 50% less:
+# DPS x (1 + 0.5 x share). Not counted (labelled): two supported Offerings sharing one Skeleton pool (each takes its
+# own share: an overcount where Skeletons bind), Duration modifiers on the spike (the base: the lower reading), side
+# Spells cast near the Offering. Row: the spike away from the boss, x1.
+KULEMAK = "Kulemak's Dominion"
+KULEMAK_STAT = "cascadeable_spells_occur_from_offering"
+KULEMAK_LESS = 50.0  # cascadeable_offering_support_offering_casted_spell_damage_+%_final -50
+KULEMAK_ENTRY = "model-mechd18-kulemaks-dominion"
+
+
+def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: list[Skill],
+                           supports: dict[int, list[str]] | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main Cascadable Spell's extra areas around Kulemak's Dominion's Offerings (see above)."""
+    offerings = {s.name: s for s in skills if s.name in OFFERING_SECONDS and s.group is not None
+                 and KULEMAK in (supports or {}).get(s.group, [])}
+    if not offerings:
+        return [], []
+    label = "Kulemak's Dominion: your Spells also hit around your Offerings*"
+    if main is None or not main.spell or "Cascadable" not in main_types:
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": KULEMAK_ENTRY,
+                     "basis": (f"the main skill ({main.name if main else 'none'}) isn't a Cascadable Spell, so it "
+                               "doesn't also hit around the supported Offerings"), "play": ""}]
+    skeletons = [s for s in skills if s.summon and s.summon.get("persistent") and is_skeleton(s)
+                 and not number(s.summon.get("duration"))]
+    count = int(sum(number(s.summon.get("limit")) for s in skeletons))
+    revive, revive_how = revive_seconds(skeletons) if skeletons else (RESUMMON_SECONDS, "no skeletons")
+    total, parts = 0.0, []
+    for name in offerings:
+        every = OFFERING_SECONDS[name]
+        if count <= 0:
+            share, why = 0.0, "no Persistent Skeleton to skewer"
+        else:
+            cycle = max(count * every, (count - 1) * every + revive)
+            share = count * every / cycle
+            why = (f"{count} Skeleton{'s' if count != 1 else ''}, one skewered every {every:g} s, reviving in "
+                   f"{revive:.3g} s ({revive_how}): up {share:.0%}")
+        total += share
+        parts.append(f"{name}: {why}")
+    if total <= 0:
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": KULEMAK_ENTRY,
+                     "basis": "; ".join(parts) + ": no supported Offering stands, so no extra area", "play": ""}]
+    more = KULEMAK_LESS / 100 * total
+    return [with_hits_per_use(raw_mod("DPS", "MORE", 100 * more, main.name), 1 + total)], [{
+        "label": label, "value": f"x{1 + more:.3f}", "confidence": "LOW", "entry": KULEMAK_ENTRY,
+        "basis": (f"each {main.name} cast also hits around every supported Offering at {KULEMAK_LESS:g}% less damage "
+                  f"(the gem's text): {'; '.join(parts)}; {1 + total:.3g} hits a cast, x{1 + more:.3f} damage. The "
+                  "spikes taken to stand at the boss (LOW: the play; they then stand in its areas, early deaths not "
+                  "counted). Spikes away from the boss: x1"),
+        "play": ("Skewer a Skeleton next to the boss with each Offering Kulemak's Dominion supports, and recast it as "
+                 f"its spike ends: your {main.name} then also hits around it.")}]
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 

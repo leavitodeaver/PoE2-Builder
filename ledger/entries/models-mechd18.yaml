@@ -88,3 +88,22 @@
             "gem_stat_descriptions.csd chance_to_load_a_bolt_on_killing_an_enemy_%"]
   test_in_game: "Kill a pack with a supported crossbow skill mid-clip: some kills add a bolt to the clip."
   status: proposed
+
+- id: model-mechd18-kulemaks-dominion
+  title: Kulemak's Dominion, the main Cascadable Spell also hits around each supported Offering (50% less), at its uptime
+  kind: model
+  model: skill_models
+  stats: ["cascadeable_spells_occur_from_offering", "cascadeable_offering_support_offering_casted_spell_damage_+%_final"]
+  skill: [Kulemak's Dominion]
+  confidence: LOW
+  notes: "models.kulemak_dominion_model via Assumptions.models (after spell_cascade_model): DPS x (1 + 0.5 x the
+    supported Offerings' summed uptime) on the main skill when it is a Cascadable Spell, with its hits a use (1 + the
+    uptime). Uptime: each Offering recast as its spike ends (OFFERING_SECONDS), one Persistent Skeleton skewered a cast,
+    reviving (revive_seconds): N D of every max(N D, (N - 1) D + T) s; no Skeleton 0. The spike taken to stand at the
+    boss (LOW, the play; row: away, x1). gem_stat_descriptions: 'Spells you cast which affect an area around you or a
+    targeted location also affect an area around Supported Offerings / Spells deal {1}% less damage when affecting areas
+    around Offerings this way'. Carriers (checked: Stats ids over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills,
+    game 26650308): SupportKulemaksDominionPlayer only; PoB maps neither stat."
+  sources: ["builder/search/models.py kulemak_dominion_model", "gem_stat_descriptions.csd cascadeable_spells_occur_from_offering",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua SupportKulemaksDominionPlayer"]
+  status: proposed

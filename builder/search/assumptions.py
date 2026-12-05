@@ -7897,6 +7897,12 @@ class Assumptions:
             main, stats, *bosses.hit_radius(stats), **self.cascade_nova(found, main, texts))
         hand_mods, hand_notes = hand_mods + cascade_mods, hand_notes + cascade_notes
         hit_cut(build, cascade_mods, main.name if main else None)  # (MECHB54: its hits a use, models.with_hits_per_use)
+        if any(models.KULEMAK in supports.get(s.group, []) for s in found
+               if s.name in models.OFFERING_SECONDS and s.group is not None):  # (MECHD18: Kulemak's Dominion)
+            kd_types = set(skill_types_of(build.ctx, main.name)) if main is not None else set()
+            kd_mods, kd_notes = models.kulemak_dominion_model(main, kd_types, found, supports)
+            hand_mods, hand_notes = hand_mods + kd_mods, hand_notes + kd_notes
+            hit_cut(build, kd_mods, main.name if main else None)
         if main is not None and main.spell:  # (MECHB58: Spell Echo's Echoes as hits; Mystic Avalanche's side areas)
             echo_types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
             echo_supports = set(supports.get(main.group, [])) if main.group is not None else set()
