@@ -6399,6 +6399,9 @@ class Assumptions:
             mods, notes = mods + cry_mods, notes + cry_notes
         supports = {g["index"]: [x["name"] for x in g["gems"] if x["support"] and x.get("enabled", True)]
                     for g in build.groups()}
+        self.harvest_deaths = None  # (MECHD17: Essence Harvest's Recoup; read by mechd_extra_income)
+        if any(models.ESSENCE_HARVEST in names for names in supports.values()):
+            self.harvest_deaths = (list(found), models.minion_deaths(found, main, stats), dict(supports))
         qualities = {g["index"]: models.number(x.get("quality")) for g in build.groups() for x in g["gems"]
                      if not x["support"] and x["name"] in models.QUALITY_MAX_ENERGY}  # (an Invocation's store, MECHB26)
         full_side, full_side_how = (0.0, "")
@@ -14859,7 +14862,7 @@ class Assumptions:
         from builder.search import bosses as bosses_mod
 
         build = self.build
-        mine = (models.MANA_DRAIN_OWNER, models.FEAST_OWNER, models.DESCENT_OWNER)
+        mine = (models.MANA_DRAIN_OWNER, models.FEAST_OWNER, models.DESCENT_OWNER, models.ESSENCE_HARVEST_OWNER)
         kept = [x for x in getattr(build, "extra_income", None) or ()
                 if (x.get("owner") if isinstance(x, dict) else None) not in mine]
         raw = [s for s in build.call("activeSkills", levelStats=[models.MANA_DRAIN, models.FEAST_OF_FLESH,
@@ -14903,6 +14906,21 @@ class Assumptions:
                 {pool: number(maxima.get(pool)) for pool in ("Life", "Mana")}, fragments, fragments_how,
                 None if side is None else side[0], "" if side is None else side[1])
             added += entries
+        harvest, self.harvest_deaths = getattr(self, "harvest_deaths", None), None  # (read once: never a stale settle's)
+        if harvest:  # (Essence Harvest's Recoup on its supported minions' deaths, models.essence_harvest_income)
+            harvest_found, (deaths, deaths_how), harvest_groups = harvest
+            on = {i for i, names in harvest_groups.items() if models.ESSENCE_HARVEST in names}
+            reviving = [s for s in harvest_found if s.summon and s.summon.get("persistent")
+                        and not number(s.summon.get("duration"))]
+            total = sum(number(s.summon.get("limit")) for s in reviving)
+            ours = sum(number(s.summon.get("limit")) for s in reviving if s.group in on)
+            pct = max((number((s.get("supportStats") or {}).get(models.ESSENCE_HARVEST_STAT))
+                       for s in build.call("activeSkills", supportStats=[models.ESSENCE_HARVEST_STAT])["skills"]
+                       if s.get("group") in on), default=0.0) or models.ESSENCE_HARVEST_PCT
+            entry, _ = models.essence_harvest_income(
+                pct, number(build.call("stats", fields=["Mana"]).get("Mana")), deaths, deaths_how,
+                ours / total if total > 0 else 0.0, f"its {ours:g} of your {total:g} Persistent Reviving minions")
+            added += [entry] if entry else []
         build.extra_income = kept + added
         return build.extra_income
 

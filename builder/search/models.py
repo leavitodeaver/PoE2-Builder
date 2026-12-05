@@ -23216,6 +23216,31 @@ def descent_fragment_income(pct: dict[str, float], maxima: dict[str, float], fra
 # Caveats checked (by meaning: Stats ids holding water_djinn / mana_wave / navira, their Mods / PassiveSkills / stat-set
 # users: SummonWaterDjinnPlayer, PassiveTriggeredManaWaveWaterDjinn, its quality row 381): the Command rate (read, the
 # djinn model's presses), the level value (read), the duration (the text's 4 s; no duration stat on the triggered set).
+# Essence Harvest (MECHD17; the coverage template recoup_mana_%_on_minion_death, 5.0, recovery; an UNDERCOUNT of Mana
+# income: PoB maps nothing for it). gem_stat_descriptions.csd: "Recoup {0}% of your maximum Mana when a Persistent
+# Reviving Minion created by Supported Skill dies" (SupportEssenceHarvestPlayer 8); KeywordPopups Recoup: recovered "over
+# 8 seconds" (the mean rate unchanged). Deaths: models.minion_deaths (MECH-B's: the build's own sources killing its
+# Persistent Reviving minions, capped by their revival; none: 0, said), the supported skills' share of them by their
+# minion limits (deaths spread evenly over the minions: LOW-MEDIUM). Caveats checked (by meaning: Stats ids holding
+# recoup with minion / death, their Mods / PassiveSkills / stat-set users: SupportEssenceHarvestPlayer alone): the deaths
+# (read), the supported skills (read, by group), the maximum Mana (read), the percentage (read from the support's stats,
+# else the gem's constant 8). Gap: the Recovery-rate lines (as above).
+ESSENCE_HARVEST, ESSENCE_HARVEST_STAT, ESSENCE_HARVEST_PCT = "Essence Harvest", "recoup_mana_%_on_minion_death", 8.0
+ESSENCE_HARVEST_OWNER = "MECHD17 Essence Harvest"
+
+
+def essence_harvest_income(pct: float, mana: float, deaths: float, deaths_how: str, share: float,
+                           share_how: str) -> tuple[dict | None, str]:
+    """(build.extra_income entry or None, how): `pct`% of maximum `mana` recouped per supported minion death."""
+    eaten = max(deaths, 0.0) * min(max(share, 0.0), 1.0)
+    how = (f"{ESSENCE_HARVEST}: {eaten:.3f} supported minion deaths a second ({share:.0%} of {deaths:.3f}: "
+           f"{share_how}; {deaths_how}), each recouping {pct:g}% of {mana:,.0f} maximum Mana over 8 s")
+    if eaten <= 0 or pct <= 0 or mana <= 0:
+        return None, how + ": nothing"
+    return {"pool": "Mana", "per_second": eaten * pct / 100 * mana, "uptime": 1.0, "label": how, "kind": "",
+            "owner": ESSENCE_HARVEST_OWNER}, how
+
+
 NAVIRA_CALMING_STAT, NAVIRA_CALMING_SECONDS = "water_djinn_mana_wave_mana_regeneration_rate_+%", 4.0
 NAVIRA_CALMING_ENTRY = "model-mechd17-navira-calming"
 

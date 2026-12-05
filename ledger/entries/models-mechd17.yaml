@@ -87,3 +87,18 @@
     search chooses yet)."
   sources: ["builder/search/models.py navira_calming_mods", "summon_water_djinn.csd", "PoB minion.lua PassiveTriggeredManaWaveWaterDjinn"]
   status: approved
+
+- id: model-mechd17-essence-harvest
+  title: Essence Harvest Recoups 8% of maximum Mana when a supported Persistent Reviving minion dies
+  kind: model
+  model: recovery
+  stats: ["recoup_mana_%_on_minion_death"]
+  skill: [Essence Harvest]
+  confidence: MEDIUM-LOW
+  notes: "models.essence_harvest_income via Assumptions.mechd_extra_income (the deaths stashed by Assumptions.models:
+    models.minion_deaths, MECH-B's build-own death sources capped by revival; none: 0) into build.extra_income
+    (MECHC94's reader, d6a1d674: counted once on main): the supported groups' share of the Persistent Reviving minions
+    by their limits (deaths spread evenly, LOW-MEDIUM) x 8% of maximum Mana per death (Recoup: over 8 s, the mean
+    unchanged)."
+  sources: ["builder/search/models.py essence_harvest_income", "gem_stat_descriptions.csd", "KeywordPopups Recoup"]
+  status: approved

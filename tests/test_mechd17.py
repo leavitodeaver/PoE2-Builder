@@ -177,3 +177,28 @@ def test_navira_calming_raises_mana_regeneration_at_its_commands_uptime():
 def test_navira_calming_stat_is_marked():
     assert coverage.stat_covered(coverage.stat_entries(), models.NAVIRA_CALMING_STAT, "Navira, the Last Mirage") == (
         "model", models.NAVIRA_CALMING_ENTRY)
+
+
+def test_essence_harvest_recoups_mana_on_its_share_of_the_deaths():
+    entry, how = models.essence_harvest_income(8, 1000, 0.5, "x", 0.5, "half the minions")
+    assert entry["pool"] == "Mana" and entry["per_second"] == pytest.approx(0.25 * 80)
+    assert models.essence_harvest_income(8, 1000, 0.0, "nothing kills them", 1.0, "all")[0] is None
+
+
+def test_assumptions_essence_harvest_reads_the_deaths_the_models_pass_left():
+    from builder.search.assumptions import Assumptions
+
+    zombies = models.Skill("Raise Zombie", 2, summon={"persistent": True, "duration": 0, "limit": 6})
+    skel = models.Skill("Skeletal Warrior", 3, summon={"persistent": True, "duration": 0, "limit": 2})
+    build = _DrainBuild([{"name": "Raise Zombie", "group": 2,
+                          "supportStats": {models.ESSENCE_HARVEST_STAT: 8}}], [], {})
+    me = _me(build)
+    me.harvest_deaths = ([zombies, skel], (0.4, "Dark Pact"), {2: [models.ESSENCE_HARVEST], 3: []})
+    got = Assumptions.mechd_extra_income(me, "Raise Zombie")
+    assert got[0]["per_second"] == pytest.approx(0.4 * 6 / 8 * 0.08 * 1000)
+    assert me.harvest_deaths is None and Assumptions.mechd_extra_income(me, "Raise Zombie") == []  # read once
+
+
+def test_essence_harvest_stat_is_marked():
+    assert coverage.stat_covered(coverage.stat_entries(), models.ESSENCE_HARVEST_STAT, models.ESSENCE_HARVEST) == (
+        "model", "model-mechd17-essence-harvest")
