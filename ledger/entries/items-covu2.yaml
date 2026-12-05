@@ -103,3 +103,22 @@
     not a boss number). PoB ignores the line.
   sources: ["builder/search/models.py (dodge_roll, presence_reentries)", "builder/search/boss_hits.py (ON_YOU_DODGE)"]
   status: proposed
+
+- id: model-covu2-prayers-for-rain-unbroken-recharge
+  title: 'Prayers for Rain, "Energy Shield Recharge is not interrupted by Damage if Recharge began Recently" read by objective.es_recharge (flasks.recharge_unbroken_share)'
+  kind: pob_gap
+  model: recovery
+  match: '^Energy Shield Recharge is not interrupted by Damage if Recharge began Recently$'
+  replace: []
+  confidence: theory
+  notes: >-
+    COVU2: energy_shield_recharge_is_not_interrupted_if_recharge_begaen_recently, on UniqueRechargeNotInterruptedRecently1
+    only (checked: every Stats id holding recharge with interrupt / recently, game 26650308, over Mods / PassiveSkills /
+    stat sets / Soul Cores). Recently = 4 s (KeywordPopups). PoB ignores the line. The recharge share against the boss
+    (objective.recharge_share: Poisson resets from landed hits and own damage) becomes (w L + 1) s0 / (1 + w L s0): each
+    begun recharge runs its first 4 s whatever lands (renewal reading, MEDIUM). Published by assumptions as
+    flasks.ES_UNBROKEN_FIELD in build.recovery_sources (beside ES_STARTS_FIELD). Moves Energy Shield builds wearing
+    Prayers for Rain (their recovery, sustain floors); no DPS line.
+  sources: ["builder/search/flasks.py (ES_UNBROKEN, recharge_unbroken_share)", "builder/search/objective.py (es_recharge)",
+            "builder/search/assumptions.py (recovery_sources)"]
+  status: proposed

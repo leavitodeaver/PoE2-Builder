@@ -13741,7 +13741,8 @@ class Assumptions:
             recovery.rift_income(income, seen, rift[0], rift[1])
         if recovery.overflow_kinds(texts):  # (MECHC49: the Overflow carriers' rows, plans/kw-overflow.md)
             guard_rows += self.overflow_rows(texts, income)
-        build.recovery_sources = {**income.rates, flasks.ES_STARTS_FIELD: starts}
+        build.recovery_sources = {**income.rates, flasks.ES_STARTS_FIELD: starts,
+                                  flasks.ES_UNBROKEN_FIELD: flasks.es_unbroken_window(texts)}  # (COVU2: Prayers for Rain)
         build.recovery_main_hits = dict(income.main_hit)  # (MECHC74: recovery.MAIN_HIT_TAGS, for MECH-B's cost cap)
         return recovery.note(income) + leech + guard_rows
 

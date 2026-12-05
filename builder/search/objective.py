@@ -536,6 +536,8 @@ def es_recharge(stats: dict, hits: float) -> tuple[float, float]:
     delay = max(number(stats.get("EnergyShieldRechargeDelay")) or 4.0, 0.0)
     starts = number(stats.get(flasks.ES_STARTS_FIELD))
     share = recharge_share(stats, hits, delay, own_loss(stats)["EnergyShield"], starts=starts)
+    if (window := number(stats.get(flasks.ES_UNBROKEN_FIELD))) > 0:  # (COVU2: Prayers for Rain, flasks.ES_UNBROKEN)
+        share = flasks.recharge_unbroken_share(share, hits + own_events(stats), window)
     return recharge * share, share
 
 

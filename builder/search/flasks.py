@@ -1872,6 +1872,37 @@ def es_recharge_starts(texts: list[str], charms: list[tuple[str, str, float]], m
     return total, "; ".join(parts)
 
 
+# Prayers for Rain's "Energy Shield Recharge is not interrupted by Damage if Recharge began Recently" (COVU2, 5 Dec 2026;
+# the coverage ranking's open row 13.2 unique + 0.9 affix). Stat energy_shield_recharge_is_not_interrupted_if_recharge_
+# begaen_recently on the Mod UniqueRechargeNotInterruptedRecently1 only (checked: every Stats id holding recharge with
+# interrupt / recently, game 26650308, and their Mods / PassiveSkills / stat-set / Soul Core users; the others are
+# spending / sacrificing Energy Shield's own lines and two "if recharge started recently" conditions); PoB ignores the
+# line. Recently is the past 4 s (KeywordPopups Recently). So once a recharge begins, the boss's hits and the build's own
+# damage can't stop it for 4 s; after that the next one does, as before. objective.recharge_share is a renewal reading
+# of Poisson resets at L a second: each recharge runs 1 / L on average and the share s0 = U / (W + U). With the window
+# w the run is w + 1 / L, the wait W unchanged, so s = (w L + 1) s0 / (1 + w L s0) (recharge_unbroken_share; at s0 =
+# e^(-L T) it is (w L + 1) / (e^(L T) + w L)). Read by objective.es_recharge from the build's published
+# ES_UNBROKEN_FIELD (assumptions, from the line). Not modelled: a hit's damage during the window still lands (the
+# recharge only keeps running: boss_recovery caps recharge at the incoming damage as before).
+ES_UNBROKEN = re.compile(r"^Energy Shield Recharge is not interrupted by Damage if Recharge began Recently$", re.I)
+ES_UNBROKEN_FIELD = "EnergyShieldRechargeUnbroken"  # seconds (4: Recently) or 0; for SEARCH: objective.es_recharge
+RECENTLY_SECONDS = 4.0
+
+
+def es_unbroken_window(texts: list[str]) -> float:
+    """(COVU2) The seconds a begun Energy Shield Recharge can't be interrupted by damage (Prayers for Rain), 0 without."""
+    return RECENTLY_SECONDS if any(ES_UNBROKEN.match((t or "").strip()) for t in texts) else 0.0
+
+
+def recharge_unbroken_share(share: float, resets: float, window: float) -> float:
+    """(COVU2) A recharge share `share` (objective.recharge_share) with resets at `resets` a second, when each begun
+    recharge runs at least `window` s whatever lands (the note above)."""
+    if window <= 0 or resets <= 0 or share <= 0 or share >= 1:
+        return share
+    run = window * resets
+    return (run + 1) * share / (1 + run * share)
+
+
 def recharge_start_wait(total: float, delay: float, starts: float) -> float:
     """E[e^(-L W)] for the wait W before recharge after a reset, with L = `total` resets a second and `starts` uses a
     second that start it at once (the play above: one a gap, right after the reset): a share f = min(starts / L, 1) of

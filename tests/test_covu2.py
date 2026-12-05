@@ -61,3 +61,21 @@ def test_batch3_entries_match_their_lines():
     assert play_row_entry(line).id == "play-row-covu2-sprint-unaffected-by-slows"
     entry, lines = translate("Dodge Roll passes through Enemies")
     assert entry.id == "no-effect-covu2-ghostmarch-roll-phasing" and lines == []
+
+
+def test_prayers_for_rain_recharge_runs_its_first_four_seconds_whatever_lands():
+    import math
+    from builder.search import flasks, objective
+    line = "Energy Shield Recharge is not interrupted by Damage if Recharge began Recently"
+    assert flasks.es_unbroken_window([line]) == 4.0 and flasks.es_unbroken_window(["+10 to Intelligence"]) == 0.0
+    # the closed form at s0 = e^(-L T): (w L + 1) / (e^(L T) + w L)
+    L, T, w = 0.5, 4.0, 4.0
+    s0 = math.exp(-L * T)
+    assert flasks.recharge_unbroken_share(s0, L, w) == pytest.approx((w * L + 1) / (math.exp(L * T) + w * L))
+    assert flasks.recharge_unbroken_share(s0, L, 0.0) == s0 and flasks.recharge_unbroken_share(1.0, L, w) == 1.0
+    stats = {"EnergyShieldRecharge": 100.0, "EnergyShieldRechargeDelay": 4.0}
+    before = objective.es_recharge(stats, L)
+    after = objective.es_recharge({**stats, flasks.ES_UNBROKEN_FIELD: 4.0}, L)
+    # (the default boss's hits leave damage over time too: before is below e^(-L T); the window applies to it as it is)
+    assert after[1] == pytest.approx(flasks.recharge_unbroken_share(before[1], L + objective.own_events(stats), w))
+    assert after[0] > before[0]
