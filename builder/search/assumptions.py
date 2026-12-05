@@ -2378,6 +2378,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     config = config.get("input", config) if isinstance(config, dict) else {}
     player = models.number(config.get("enemyDistance")) / 10 or None
     heals, lives, regens = minion_heals(build, found, rows, wanted, name, slow, player, split)  # (MECHB90)
+    routed_at = companion_routed(build, wanted, name)  # (MECHB104: models.COMPANION_ROUTED)
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -2390,22 +2391,55 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
         heal, heal_how = heals.get(copy, (0.0, ""))
         args = (row.get("minionDefence") or {}, lives[copy], regens[copy] + heal, place, skill, name, slow)
-        rate, how = boss_kills(*args, player=player, split=split)
+        routed = routed_at.get(copy)
+        rk = {"routed": routed} if routed else {}  # (MECHB104: in the headline and every row)
+        rate, how = boss_kills(*args, player=player, split=split, **rk)
         if heal > 0:
             how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
         keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE, *models.MINION_PACK_ROWS) if ranged
                                                      else ()) + models.MINION_AREA_ROWS  # (MECHB91: R82-2's rows)
         keys += models.boss_area_band_rows(name)  # (MECHB92: R83-7's Storm band rows)
-        at = {c: boss_kills(*args, catch=c, player=player, split=split)[0]
-              if isinstance(c, str) else boss_kills(*args, catch=c)[0] for c in keys}
+        at = {c: boss_kills(*args, catch=c, player=player, split=split, **rk)[0]
+              if isinstance(c, str) else boss_kills(*args, catch=c, **rk)[0] for c in keys}
         if heals:
             at[models.MINION_NO_HEAL] = boss_kills(*args[:2], regens[copy], *args[3:], player=player,
-                                                                 split=split)[0] if heal > 0 else rate
+                                                                 split=split, **rk)[0] if heal > 0 else rate
         for mode, other in cleric_rows.items():
             at[mode] = boss_kills(*args[:2], regens[copy] + other.get(copy, (0.0, ""))[0], *args[3:], player=player,
-                                  split=split)[0]
+                                  split=split, **rk)[0]
+        if routed:
+            at[models.MINION_NO_ROUTED] = boss_kills(*args, player=player, split=split)[0]
         out[copy] = (rate, how, at)
     return out
+
+
+def companion_routed(build: Build, wanted: list[tuple], boss: str | None = None) -> dict[tuple, tuple[float, float]]:
+    """(MECHB104, models.COMPANION_ROUTED's note) {(skill, group) copy of a Companion: (the share of the boss's uses that
+    land on you, the damage each such use moves from you to its Life)}: PoB's CompanionAllyDamageMitigation of your
+    landed hit after your mitigation (each type's {Type}TakenHit at the boss's type shares, x Deflection's expected
+    share: objective.boss_taken's), split evenly over the Companion copies. {} with the switch off, no such share, or no
+    Companion among `wanted`."""
+    from builder.search import boss_hits, objective
+    if not models.COMPANION_ROUTED or not wanted:
+        return {}
+    hit = build.call("stats", fields=list(dict.fromkeys([*objective.RECOVERY_INPUTS, "CompanionAllyDamageMitigation",
+                                                         "DeflectChance", "DeflectEffect", "enemySkillTime"])))
+    if boss:
+        hit = {**hit, "_boss": boss}  # (the request's boss: its type shares and unavoidable hits)
+    share = models.number(hit.get("CompanionAllyDamageMitigation")) / 100
+    if share <= 0:
+        return {}
+    names = {str(r.get("name")) for r in build.call("activeSkills")["skills"] if r.get("companion")}
+    mine = [k for k in wanted if k[0] in names]
+    if not mine:
+        return {}
+    _, _, deflect = objective.boss_taken(hit)
+    weights = boss_hits.type_shares(boss_hits.boss_name(hit))
+    landed_hit = sum(max(models.number(hit.get(f"{t}TakenHit")), 0.0) * weights[t]
+                     for t in objective.RECOVERY_DAMAGE_TYPES) * deflect
+    land = boss_hits.land_share(hit)
+    each = share * landed_hit / len(mine)
+    return {k: (land, each) for k in mine} if land > 0 and each > 0 else {}
 
 
 def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: list[str], boss: str, slow: float,

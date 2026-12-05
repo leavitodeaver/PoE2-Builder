@@ -39232,9 +39232,11 @@ def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict]
 MINION_CATCH = None  # THE USER's rule (aims at you, areas catch); a number (a row) sets the share of uses that reach it
 MINION_CATCH_ROWS = (0.0, 0.5, 1.0)  # (never: PoB's; half of uses; every use; the one-target row is 1 / (N + 1))
 MINION_NO_HEAL = "noheal"  # the row key: none of the build's heals (MECHB90: the minions' own regeneration only)
+MINION_NO_ROUTED = "norouted"  # the row key (MECHB104): none of the damage the build moves from you to a Companion
 MINION_CATCH_RANGE = "range"  # the row key: a ranged minion at its attack range round the boss (R80-9's other reading)
 MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0: "every use",
                       MINION_NO_HEAL: "without the heals (Clerics, flasks, Deathmarch; their own regeneration only)",
+                      MINION_NO_ROUTED: "without the damage your build moves from you to the Companion (the old reading)",
                       "clericstack": "two Skeletal Clerics' Heals on one minion add up (R83-5's upper row)",
                       "clericone": "each Skeletal Cleric heals one minion at a time (R83-5's lower row)",
                       "pack_r82": "ranged minions in R82-1's 3 m disc 2 m from you toward the boss",
@@ -39288,6 +39290,22 @@ def minion_pack_offset(name: str, apart: float) -> tuple[float, str]:
 MINION_AREA_BONE_AT_BOSS = "bone0"  # the row key: a bone's area read at the boss (bosses.area_centre "at the boss")
 MINION_AREA_AT_YOU = "areas_at_you"  # the row key: every circle / ring at you (MECHB89's reading, no area_centre)
 MINION_AREA_ROWS = (MINION_AREA_BONE_AT_BOSS, MINION_AREA_AT_YOU)
+# (MECHB104; BEAST7's held note 4 Dec 22:06, an UNDERCOUNT of Companion deaths) Damage the BUILD routes from you into a
+# Companion's Life: "N% of Damage from Hits is taken from your Damageable Companion's Life before you"
+# (companion_takes_%_damage_before_you: the unique Mod UniqueDamageRemovedFromCompanion1, the passives Captivating
+# Companionship and Trusted Partner; _from_support: Loyalty, Romira's Requital; ascendancy_bear_...: Sacred Unity) and
+# Forgotten Warden's "(10-15)% of Damage from Deflected Hits is taken from Damageable Companion's Life before you"
+# (companion_takes_%_damage_from_deflected_hits_before_you) (checked: every game 26650308 Stats id holding
+# "before_you" / "instead_of_you", their carriers in Mods, PassiveSkills and GrantedEffectStatSets;
+# from_aura_bear_companion_takes_% has no carrier there: a per-level stat, UNVERIFIED where). PoB sums them as
+# CompanionAllyDamageMitigation = the plain % + the deflected % x DeflectChance (CalcDefence 3154-3156; ModParser
+# 5441-5442; a deflected hit's own smaller size not applied: a small OVERCOUNT of the routed part, LOW) and moves that
+# share of your hits to the Companion in its EHP only. The minion death model read none of it. Now each boss use that
+# lands on you (boss_hits.land_share) also takes that share of your landed hit (PoB's {Type}TakenHit, your mitigation,
+# at the boss's type shares, x Deflection's expected share: objective.boss_taken's) from the Companion's Life, split
+# evenly over your Companions (which one "your Damageable Companion" is: UNVERIFIED, MEDIUM-LOW), as an event
+# independent of the boss's areas catching it (minion_boss_kills' `routed`). POE2_COMPANION_ROUTED=0: the old reading.
+COMPANION_ROUTED = os.environ.get("POE2_COMPANION_ROUTED", "1") != "0"
 MINION_BOSS_KILLS_STAT = "_minion_boss_kills"  # stats key: {minion skill: (deaths a second per minion, how)}
 _BOSS_AREAS: dict | None = None
 
@@ -39601,14 +39619,15 @@ def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float]
 
 def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | None, name: str, boss: str | None,
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
-                      split: float = 0.5) -> tuple[float, str]:
+                      split: float = 0.5, routed: tuple[float, float] | None = None) -> tuple[float, str]:
     """(one minion's deaths a second to the boss's hits, how) for minion skill `name` (see MINION_CATCH's note).
     `defence`: the bridge's useRates minionDefence; `life` / `regen`: its minionLife / minionLifeRegen; `place`: {"melee",
     "range"} (useRates minionMelee / minionRange); `boss`: the preset's name; `slow`: the boss's action time over its
     unslowed cadence (the build's Slows, >= 1); `catch`: None for THE USER's rule, MINION_CATCH_RANGE for the rule with a
     ranged minion at its attack range, MINION_PACK_ROWS' / MINION_AREA_ROWS' keys, or a row's flat share of uses;
     `player`: your distance from the boss in metres
-    (None: not read); `split`: 1 / (N + 1), N your Reviving minions."""
+    (None: not read); `split`: 1 / (N + 1), N your Reviving minions; `routed` (MECHB104, COMPANION_ROUTED): (the share of
+    the boss's uses that land on you, the damage each such use moves from you to this minion's Life)."""
     pool = number(life) + number((defence or {}).get("EnergyShield"))
     flat = catch if isinstance(catch, (int, float)) else None
     if pool <= 0 or (flat is not None and flat <= 0):
@@ -39679,6 +39698,22 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         else:
             reach_how = f"{flat:g} of uses (a row)"
         every = bosses.USE_EVERY.get(preset, bosses.USE_EVERY[bosses.DEFAULT]) * max(number(slow), 1.0)
+        routed_how = ""
+        if routed and number(routed[0]) > 0 and number(routed[1]) > 0:  # (MECHB104: COMPANION_ROUTED's note)
+            land_you, moved = min(number(routed[0]), 1.0), number(routed[1]) / pool
+            caught = min(sum(walk.values()), 1.0)
+            joint: dict[float, float] = {}
+
+            def put(size: float, chance: float) -> None:
+                size = 1.0 if size >= 1.0 else min(max(round(size * 50), 1) / 50, 0.98)
+                joint[size] = joint.get(size, 0.0) + chance
+            for size, chance in walk.items():
+                put(size, chance * (1 - land_you))
+                put(size + moved, chance * land_you)
+            put(moved, (1 - caught) * land_you)
+            walk = joint
+            routed_how = (f"; it also takes {number(routed[1]):,.0f} of your hit on the {land_you:.0%} of uses that land "
+                          "on you (damage your build moves to it before you)")
         # (MECHB90: one minion's Life walked hit by hit, healed between; before: the one-hit kills plus the mean chip less
         # the regeneration over its pool, which counted overkill and never let a chipped minion die to a smaller hit)
         part = round(number(life) / pool, 3)
@@ -39692,6 +39727,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                         f"{chip / reach if reach else 0:,.0f} a reaching use; one use every {every:.2f} s x {reach_how}: "
                         f"{rate:.3f} deaths/s"
                         + (f" with {number(regen):,.0f} Life/s regained" if number(regen) > 0 else "")
+                        + routed_how
                         + ("" if len(presets) == 1 else " (the worst case: the real preset with the most deaths)"))
     return max(best, 0.0), best_how
 
