@@ -31331,10 +31331,10 @@ def guided_shrine_notes(texts: list[str]) -> list[dict]:
 #   strike zone's radius (~3-6 m from the frames: 4 m headline, LOW) and b the bolt's radius (not in the files: 1 m, LOW).
 # - Freezing: the trigger GTShrineColdPlayer (6293: Cooldown 0, 1,000 ms) and its shards MPSShrineColdPlayer (2171, stat
 #   set 2352): Cold projectiles in a spiral (distribute_projectiles_over_contact_points; no count stat: R40-1),
-#   BaseEffectiveness 0.6, 0.10 / 0.04, spell base Cold 0.8-1.2 (mean 1.0), hit_damage_freeze_multiplier_+% 1375 (its
-#   Freeze buildup: not counted here, an UNDERCOUNT for MECH-A's Freeze). ~760 a shard at level 90. Untimed in every
-#   source (R40-1: no footage): one cast per 2.5 s ASSUMED like the Meteoric (LOW, GUIDED_SHRINE_RATES), one shard on
-#   the boss a cast (LOW: the spiral's count isn't in the files); rows: a cast a second (the files' ceiling), 2 a second.
+#   BaseEffectiveness 0.6, 0.10 / 0.04, spell base Cold 0.8-1.2 (mean 1.0), hit_damage_freeze_multiplier_+% 350
+#   (COVU3: the 1375 beside it is monster_projectile_variation; its Freeze buildup: not counted here, an UNDERCOUNT for
+#   MECH-A's Freeze). ~760 a shard at level 90. Its rate on the boss: FREEZING_ON_BOSS below (COVU3, the manager's ruling
+#   on R92-1 (b)); COVU1's one cast per 2.5 s with one shard on the boss is replaced.
 # Both are fixed added sources, not scaled by the player's modifiers (the same MEDIUM-LOW reading as the meteors:
 # "does not scale with character modifiers", poe2wiki via R26-39), at the boss's resistance to the element (PoB's enemy
 # resistances). Builds moved: only those wielding Guiding Palm of the Mind / of the Eye (UniqueLightningShrine1 /
@@ -31354,9 +31354,16 @@ TEMPEST_ZONE_ROWS = (6.0, 10.0)
 TEMPEST_BOLT_RADIUS = 0.65   # m (R92-1's visible flash, 0.5-0.8; LOW: no radius stat in GSShrineLightningPlayer's set)
 TEMPEST_EFFECTIVENESS = (10.0, 0.10, 0.04)
 FREEZING_EFFECTIVENESS = (0.6, 0.10, 0.04)
-FREEZING_INTERVAL = 2.5      # s a cast (LOW, as GUIDED_SHRINE_RATES["Freezing"])
-FREEZING_INTERVAL_ROWS = (1.0, 0.5)
-FREEZING_SHARDS_ON_BOSS = 1  # shards a cast that hit the boss (LOW: no count in the files)
+# (COVU3, 5 Dec 2026: the manager's ruling 16:23 on RESEARCH92 R92-1 (b), research/guided-shrines-geometry-r92.md) The
+# Freezing Shrine is now MEASURED from one video (Gebald 3a7f6PMOtU4, after 0.2.1's sceptre change): ~10 shards a turn
+# (THE USER's 18 not ruled out), a turn about every 0.5 s, 15-25 shards a second in all, straight out at 15-20 m/s,
+# reaching at least 6 m. The game files give one 0.45 s "Flurry" cast per contact point (at most ~2.2 a second): a 6-10x
+# disagreement, both written. RULED (LOW): headline 2 shards a second on the boss at melee range; rows 1 a second at
+# 3-5 m, 3 a second on a big boss in melee, 0.45 a second (the files' one-shard-per-cast reading). Each shard is one
+# MPSShrineColdPlayer hit. Replaces COVU1's one cast per 2.5 s with 1 shard on the boss.
+FREEZING_ON_BOSS = 2.0       # shards a second hitting the boss at melee range (RULED, LOW)
+FREEZING_ON_BOSS_ROWS = ((1.0, "at 3-5 m"), (3.0, "a big boss in melee"),
+                         (0.45, "the files' one shard a 0.45 s cast"))
 
 
 def shrine_hit(effectiveness: tuple[float, float, float], level: float) -> float:
@@ -31406,17 +31413,17 @@ def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict 
     if "Freezing" in kinds:
         resist = number((resists or {}).get("Cold", 0))
         hit = shrine_hit(FREEZING_EFFECTIVENESS, level) * (1 - resist / 100)
-        dps = hit * FREEZING_SHARDS_ON_BOSS / FREEZING_INTERVAL
-        rows = ", ".join(f"a cast every {t:g} s {hit * FREEZING_SHARDS_ON_BOSS / t:,.1f}" for t in FREEZING_INTERVAL_ROWS)
+        dps = hit * FREEZING_ON_BOSS
+        rows = ", ".join(f"{b:g} a second ({why}) {hit * b:,.1f}" for b, why in FREEZING_ON_BOSS_ROWS)
         mods.append(added_input("GuidedFreezing", dps))
         notes.append({"label": "Guided Freezing Shrine's shards on the boss*", "value": round(dps, 1), "confidence": "LOW",
-                      "basis": (f"one cast per {FREEZING_INTERVAL:g} s ASSUMED like the Meteoric (LOW: untimed in every "
-                                f"source, RESEARCH40 R40-1; Cooldown 0 and a 1 s cast in the files), "
-                                f"{FREEZING_SHARDS_ON_BOSS} shard of its spiral on the boss a cast (LOW: no count in the "
-                                f"files), {shrine_hit(FREEZING_EFFECTIVENESS, level):,.0f} Cold a shard at character level "
+                      "basis": (f"~{FREEZING_ON_BOSS:g} shards a second hitting the boss at melee range (the manager's "
+                                f"ruling on RESEARCH92 R92-1 (b), LOW: one video, ~10 shards a turn every ~0.5 s, 15-25 "
+                                f"a second in all; the game files' one 0.45 s cast per contact allow ~2.2 a second at "
+                                f"most: both written), {shrine_hit(FREEZING_EFFECTIVENESS, level):,.0f} Cold a shard at character level "
                                 f"{level:g} (MPSShrineColdPlayer's effectiveness; not scaled by your modifiers, MEDIUM-LOW) "
                                 f"at the boss's {resist:g}% Cold resistance" + ("" if resists else " (not read: 0 taken)")
-                                + f": {dps:,.1f} DPS. Rows: {rows}. Not counted: its Freeze buildup (+1375% Freeze "
+                                + f": {dps:,.1f} DPS. Rows: {rows}. Not counted: its Freeze buildup (+350% Freeze "
                                 "multiplier), the boss's damage-taken modifiers (undercounts). PoB has no skill for it "
                                 "(0 before)"),
                       "play": "Fight near the boss: the shards spiral out from you while enemies are in range"})

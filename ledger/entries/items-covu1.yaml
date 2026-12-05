@@ -14,10 +14,12 @@
     0.10 / 0.04, Lightning 0.5-1.5), about 1 bolt a second ON the boss (COVU3, 5 Dec: RESEARCH92 R92-1's direct count
     from two clips, LOW-MEDIUM; rows 0.5 / 2 a second; COVU1's disc model, ~2 bolts a second in a ~4 m zone with a 1 m
     bolt, replaced: it stays a labelled cross-check at R92-1's ~4.5 / s, ~8 m, ~0.65 m); Freezing's
-    shard MPSShrineColdPlayer (stat set 2352: BaseEffectiveness 0.6, 0.10 / 0.04, Cold 0.8-1.2), one cast per 2.5 s and
-    one shard on the boss a cast (both LOW: untimed, no count in the files, R40-1; rows 1 s / 0.5 s). Not scaled by the
+    shard MPSShrineColdPlayer (stat set 2352: BaseEffectiveness 0.6, 0.10 / 0.04, Cold 0.8-1.2), ~2 shards a second
+    on the boss at melee range (COVU3, the manager's ruling 5 Dec 16:23 on RESEARCH92 R92-1 (b): one video, ~10 shards
+    a turn every ~0.5 s; the files' one 0.45 s cast per contact allows ~2.2 a second at most; LOW), rows 1 a second at
+    3-5 m, 3 on a big boss in melee, 0.45 (the files' one shard a cast); COVU1's one cast per 2.5 s and 1 shard replaced. Not scaled by the
     player's modifiers (MEDIUM-LOW, as the meteors), at the boss's resistance. Not counted: Tempest's Shock and Freezing's
-    Freeze buildup (+1375% multiplier) (undercounts, MECH-A's ailments). PoB has no skill for either (sceptre.lua carries
+    Freeze buildup (+350% multiplier, hit_damage_freeze_multiplier_+%; the 1375 beside it is monster_projectile_variation) (undercounts, MECH-A's ailments). PoB has no skill for either (sceptre.lua carries
     the lines; no Data/Skills entry for a shrine skill: R26-39, checked by MECHB36). Before: a labelled 0
     (guided_shrine_notes). Moves only builds wielding Guiding Palm of the Mind (UniqueLightningShrine1) or of the Eye
     (UniqueColdShrine1).
