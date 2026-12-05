@@ -317,3 +317,42 @@
     Moves only builds with Calgyra's Arc and Counterstancing's Projectile notable.
   sources: ["builder/search/models.py (INFINITE_PARRY, parry_model)", "data/game-26650308/tables Mods UniqueProjectileParryInfiniteDistance1"]
   status: proposed
+
+- id: unreachable-covu1-resistance-unaffected-by-area-penalties
+  title: '"<Fire / Cold / Lightning> Resistance is unaffected by Area Penalties": removed from the three rings in 0.5.0 (existing items only)'
+  kind: pob_gap
+  match: '^(?:Fire|Cold|Lightning) Resistance is unaffected by Area Penalties$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    No new league item carries it (league-obtainable only, the user 13 Nov; COV40's legacy-variant rule). Checked: the
+    stats fire / cold / lightning_resist_unaffected_by_area_penalties (every Stats id holding resist + penalt, game
+    26650308) sit only on the exclusive unique Mods UniqueFire / Cold / LightningResistanceNoPenalty1, on no passive,
+    Soul Core or stat set. Patch notes 0.5.0 (the newest entries; --history: no later re-add): "The Eshtera's Path Unique
+    Ring no longer has Cold Resistance is unaffected by Area Penalties ... Existing items are not affected", the same for
+    Safrin's Resolve and Zaida's Longevity (both printed as "Lightning"; PoB's ring.lua gives one of them the Fire line);
+    PoB tags these lines {variant:1} "Pre 0.5.0". An imported pre-0.5.0 ring keeps the line, and PoB ignores it there: an
+    UNDERCOUNT of that one resistance for such an import (by the endgame -60% penalty, ConfigOptions resistancePenalty),
+    named here, not modelled (not league-obtainable).
+  sources: ["data/game-26650308/tables Mods UniqueColdResistanceNoPenalty1 / Fire / Lightning",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/patchnotes (0.5.0 Unique Item Changes)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Uniques/ring.lua:166-174 / 304-306"]
+  status: proposed
+
+- id: unreachable-covu1-olroths-resolve-excess-guard
+  title: 'Olroth''s Resolve''s old "Excess Life Recovery added as Guard for N seconds": removed in 0.5.0 (patch note 0.5.1)'
+  kind: pob_gap
+  match: '^Excess Life Recovery added as Guard for (\d+) seconds$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    No new league item carries it. Patch notes, --history "Olroth's Resolve" (the newest entry, 0.5.1 Bug Fixes): "It no
+    longer has Instant Recovery or Excess Life Recovery added as Guard for 20 seconds, instead now providing Regenerate
+    2.5-5% of maximum Runic Ward per second during Effect, and Gain Guard equal to current Runic Ward for 10 seconds when
+    effect ends. These changes were included with the 0.5.0 patch". PoB's flask.lua tags the line {version:1} / {version:2}
+    ("Pre 0.4.0" / "Pre 0.5.0"), which COVU1's change to coverage.legacy_variant_templates now reads (the unique's
+    row); this entry closes its Exclusive Mod row (UniqueFlaskOverhealToGuard1). Checked by meaning: the line's stat
+    (Mods UniqueFlaskOverhealToGuard1) is on that one unique Mod (game 26650308; no passive, Soul Core or stat-set user).
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/patchnotes (0.5.1 Bug Fixes; 0.4.0)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Uniques/flask.lua:16-27"]
+  status: proposed

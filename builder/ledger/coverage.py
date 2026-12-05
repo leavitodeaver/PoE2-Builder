@@ -1252,6 +1252,10 @@ def legacy_variant_templates(data_dir: Path) -> dict[tuple[str, str], list[str]]
     for item in json.loads(path.read_text(encoding="utf-8"))["uniques"]:
         lines = item["raw"].splitlines()
         variants = [line[9:] for line in lines if line.startswith("Variant: ")]
+        # (COVU1) PoB tags some uniques' patch history as "Version: Pre 0.x" / {version:N} instead of variants (Olroth's
+        # Resolve, Idol of Uldurn, Wulfsbane, Controlled Metamorphosis, which has both): a line whose version tag names
+        # only "Pre " versions is legacy the same way
+        versions = [line[9:] for line in lines if line.startswith("Version: ")]
         for raw_line in lines:
             m = re.match(r"^((?:\{[^}]*\})*)(.*)$", raw_line)
             text = m.group(2).strip()
@@ -1260,6 +1264,11 @@ def legacy_variant_templates(data_dir: Path) -> dict[tuple[str, str], list[str]]
             tag = re.search(r"\{variant:([\d,]+)\}", m.group(1))
             names = ([variants[int(v) - 1] if 0 < int(v) <= len(variants) else "?" for v in tag.group(1).split(",")]
                      if tag else None)
+            vtag = re.search(r"\{version:([\d,]+)\}", m.group(1))
+            vnames = ([versions[int(v) - 1] if 0 < int(v) <= len(versions) else "?" for v in vtag.group(1).split(",")]
+                      if vtag else None)
+            if vnames and all(n.startswith("Pre ") for n in vnames):
+                names = vnames  # (a Pre-only version tag makes the line legacy whatever its variant tag)
             tagged.setdefault((item["name"], template(text)), []).append(names)
     return {key: sorted({n for names in seen for n in names}) for key, seen in tagged.items()
             if all(names and all(n.startswith("Pre ") for n in names) for names in seen)}

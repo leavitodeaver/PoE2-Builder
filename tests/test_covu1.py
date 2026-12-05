@@ -125,3 +125,28 @@ def test_infinite_parry_range_counts_counterstancing_projectile_parries_at_range
     infinite = m.parry_model([parry, mace], {**base, "_texts": [melee_line, "Infinite Parry Range"]}, mace)
     inc = next(x for x in infinite[0] if x.get("line") == "1% increased Damage")
     assert inc["scale"] == pytest.approx(40 * min(1.0, (1 / m.PARRY_EVERY) * 0.50 / 2.0))
+
+
+def test_legacy_resistance_penalty_lines_are_unreachable():
+    from builder.ledger import translate
+    for e in ("Fire", "Cold", "Lightning"):
+        found, lines = translate(f"{e} Resistance is unaffected by Area Penalties")
+        assert found.id == "unreachable-covu1-resistance-unaffected-by-area-penalties" and not lines
+
+
+def test_legacy_versions_count_like_legacy_variants(tmp_path):
+    """coverage.legacy_variant_templates reads PoB's "Version: Pre 0.x" / {version:N} tags (Olroth's Resolve) as it
+    reads "Variant: Pre 0.x" ones; a line with a Current version or no tag stays."""
+    import json
+
+    from builder.ledger.coverage import legacy_variant_templates
+    raw = "\n".join(["Olroth's Resolve", "Ultimate Life Flask", "Version: Pre 0.4.0", "Version: Pre 0.5.0",
+                     "Version: Current", "{version:1,2}Instant Recovery", "(100-150)% increased Charges per use",
+                     "{version:3}Gain Guard equal to Current Runic Ward for 10 seconds when Effect ends",
+                     "{version:2}Excess Life Recovery added as Guard for 20 seconds"])
+    (tmp_path / "uniques.json").write_text(json.dumps({"uniques": [{"name": "Olroth's Resolve", "raw": raw}]}),
+                                           encoding="utf-8")
+    got = legacy_variant_templates(tmp_path)
+    assert ("Olroth's Resolve", "Instant Recovery") in got
+    assert got[("Olroth's Resolve", "Excess Life Recovery added as Guard for # seconds")] == ["Pre 0.5.0"]
+    assert not any(k[1].startswith(("Gain Guard", "#% increased Charges")) for k in got)
