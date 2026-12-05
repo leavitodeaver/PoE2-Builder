@@ -623,3 +623,22 @@
             "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd (gain_X_tasalios_perfection_on_perfect_timing)"]
   test_in_game: "Hit a dummy with Gathering Storm's perfect dash supported by Tasalio's Rhythm: the 6th dash should hit for 1.5x the first."
   status: proposed
+
+- id: model-mechc93-animus-exchange-ward
+  title: "Animus Exchange: Runic Ward from the Life it sacrifices on its cooldown (PoB: none)"
+  kind: model
+  model: recovery
+  stats: ["animus_exchange_spend_up_to_X_life", "animus_exchange_gain_%_maximum_life_spent_as_ward"]
+  skill: [Animus Exchange]
+  confidence: MEDIUM
+  notes: >-
+    models.animus_exchange_ward (MECHC93; models.ANIMUS_EXCHANGE's note) added to Assumptions._ward_income: 70% of
+    min(800 at level 20, maximum Life) a use, on its 4 s cooldown (with the build's cooldown recovery), held to the Life a
+    second the build recovers. Feeds every Ward reader (ward_paid's Ward-cost skills, Leylines' cycle). An UNDERCOUNT of
+    Ward income before. The Energy Shield variant's stats sit on no PoB skill set: not read, said. Forbid this entry to
+    switch it off.
+  sources: ["builder/search/models.py (ANIMUS_EXCHANGE, animus_exchange_ward)", "builder/search/assumptions.py (animus_exchange_ward)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (AnimusExchangePlayer)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/animus_exchange.csd"]
+  test_in_game: "With 1,000 Life and 0 Runic Ward, use Animus Exchange at level 20: about 560 Runic Ward, 800 Life gone."
+  status: proposed

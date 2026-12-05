@@ -200,3 +200,18 @@ def test_an_imperfect_release_builds_no_stacks_and_the_switch_turns_it_off():
     assert models.perfection_model(_main("Perfect Strike", "Perfect Strike"), ["Perfection"], 1.0,
                                    {models.PERFECTION_ENTRY}) == ([], [])
     assert models.perfection_model(_main("Perfect Strike", "Perfect Strike"), ["Fork"], 1.0) == ([], [])
+
+
+def test_animus_exchange_turns_recovered_life_into_ward():
+    from builder.search import models
+
+    level = {models.ANIMUS_LIFE_STAT: 800, models.ANIMUS_WARD_STAT: 70}
+    ward, how = models.animus_exchange_ward(level, 4.0, 2000.0, 1000.0)
+    assert abs(ward - 0.7 * 800 / 4) < 1e-9 and "Ward/s" in how  # 140 Ward/s
+    ward, how = models.animus_exchange_ward(level, 4.0, 500.0, 1000.0)  # Life below the cap: it takes what there is
+    assert abs(ward - 0.7 * 500 / 4) < 1e-9
+    ward, how = models.animus_exchange_ward(level, 4.0, 2000.0, 50.0)  # held to the Life recovered
+    assert abs(ward - 0.7 * 50) < 1e-9 and "held to" in how
+    assert models.animus_exchange_ward(level, 4.0, 2000.0, 1000.0, {models.ANIMUS_ENTRY}) == (0.0, "")
+    assert models.animus_exchange_ward({}, 4.0, 2000.0, 1000.0) == (0.0, "")
+    assert _pob_value(models.ANIMUS_WARD_STAT) == {models.ANIMUS_WARD_PCT}

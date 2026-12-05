@@ -11155,6 +11155,9 @@ class Assumptions:
             block=number(pools.get("EffectiveBlockChance")), every=bosses.benefit_skill_time(pools),  # (a "when hit" benefit, MECHD4)
             rage_reaches=getattr(build, "rage_max_reaches", None),  # (MECHB48: MECHC47's reaches of Maximum Rage)
             **feeds)
+        animus_ward, animus_how = self.animus_exchange_ward(skills)  # (MECHC93: models.ANIMUS_EXCHANGE's note)
+        if animus_ward > 0:
+            income, parts = income + animus_ward, parts + [animus_how]
         return income, parts, unread, pool
 
     def ward_paid_rows(self, rates: list[dict], main: int | None, pressed: set[int]) -> None:
@@ -11196,6 +11199,28 @@ class Assumptions:
                     scales[key] *= share
                     held[key] = share
         build.ward_held = (scales, held)
+
+    def animus_exchange_ward(self, skills: list[dict]) -> tuple[float, str]:
+        """(MECHC93, models.ANIMUS_EXCHANGE's note) Animus Exchange's Runic Ward a second: its level stats and cooldown
+        (activeSkills), maximum Life and the Life the build recovers a second (as ward_feeds reads it)."""
+        if not any(s.get("name") == models.ANIMUS_EXCHANGE and not s.get("disabled") for s in skills):
+            return 0.0, ""
+        build = self.build
+        from builder.search import flasks
+        found = [s for s in build.call("activeSkills", levelStats=[models.ANIMUS_EXCHANGE])["skills"]
+                 if s.get("name") == models.ANIMUS_EXCHANGE and not s.get("disabled")]
+        if not found:
+            return 0.0, ""
+        animus = found[0]
+        cooldown = (number(animus.get("cooldown")) or models.ANIMUS_COOLDOWN) / (number(animus.get("cooldownRecovery")) or 1.0)
+        stats = build.call("stats", fields=["Life", "LifeRegenRecovery", "LifeLeechRate", "LifeOnHitRate"])
+        extra = getattr(build, "extra_stats", None) or {}
+        recovery = (sum(number(stats.get(k)) for k in ("LifeRegenRecovery", "LifeLeechRate", "LifeOnHitRate"))
+                    + number(extra.get(flasks.RECOVERY_FIELDS["Life"]))
+                    - flasks.pob_part_time_share(build, flasks.Charges.of(build))[0]
+                    - resisted_leech(build).get("Life", 0.0))  # (ward_feeds' Life recovery, read the same way)
+        return models.animus_exchange_ward(animus.get("levelStats") or {}, cooldown, number(stats.get("Life")), recovery,
+                                           set(build.ctx.request.forbid_ledger_entries))
 
     def ward_freed_time(self, uses: list, share: float, press_rows: dict, main: str | None, main_index: int | None,
                         scales: dict) -> list[dict]:

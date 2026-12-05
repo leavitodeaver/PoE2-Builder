@@ -40946,3 +40946,45 @@ def perfection_model(main: Skill | None, supports: list[str], speed: float,
                       "play": (f"Release {main.name} with Perfect Timing every use: each stack shortens the window by 30%, "
                                "and one miss clears all five.")})
     return mods, notes
+
+
+# Animus Exchange (MECHC93; the coverage slice's open row animus_exchange_spend_up_to_X_life, an UNDERCOUNT of Runic Ward
+# income: PoB reads none of its stats (checked: SkillStatMap and Modules, no "animus"), and models.ward_income had no
+# source for it). The game (ActiveSkills / PoB other.lua AnimusExchangePlayer): "Sacrifice a portion of your Life to
+# recover Runic Ward. Runic Ward recovered by this Skill can Overflow"; animus_exchange.csd: "Sacrifices up to {0} Life"
+# (animus_exchange_spend_up_to_X_life: 25 at level 1 to 800 at 20, 1,020 at 30) and "Gain Runic Ward equal to {0}% of
+# Sacrificed Life" (animus_exchange_gain_%_maximum_life_spent_as_ward 70, +0.25 a quality % on its alternate quality);
+# a Spell with a 4 s cooldown (1 stored use), cast 0.6 s. Read: used on its cooldown (the press model's own rate for a
+# cooldown skill, models.press_use_rate, which also charges its cast time to the main skill), each use sacrificing
+# min(the cap, your maximum Life); the Life it takes must come back, so a second it spends at most the Life the build
+# recovers (the same recovery ward_feeds reads for "Sacrifice ... when you attack"; a build with both shares it: not split,
+# said). Caveats checked (by meaning: every Stats id holding animus_exchange, game 26650308): the Energy Shield variant
+# (animus_exchange_spend_%_maximum_energy_shield, ..._gain_%_maximum_energy_shield_spent_as_ward,
+# animus_exchange_additional_%_spend_per_animus_exchange_stack) is in the stat description and the Stats table but on no
+# PoB skill set (a source for it UNVERIFIED: not read, said); cooldown recovery read from the skill (activeSkills
+# cooldownRecovery). The Life spent isn't charged against the Life floors (held to what is recovered, so it never
+# outruns them: MEDIUM). Overflow only lets the Ward pass its maximum: not a rate.
+ANIMUS_EXCHANGE = "Animus Exchange"
+ANIMUS_LIFE_STAT = "animus_exchange_spend_up_to_X_life"
+ANIMUS_WARD_STAT = "animus_exchange_gain_%_maximum_life_spent_as_ward"
+ANIMUS_WARD_PCT, ANIMUS_COOLDOWN = 70.0, 4.0
+ANIMUS_ENTRY = "model-mechc93-animus-exchange-ward"
+
+
+def animus_exchange_ward(level_stats: dict, cooldown: float, life: float, life_recovery: float,
+                         forbidden: set[str] = frozenset()) -> tuple[float, str]:
+    """(Runic Ward a second, how) from Animus Exchange used on its cooldown (see above). `cooldown`: seconds between uses
+    after the build's cooldown recovery; `life`: maximum Life; `life_recovery`: Life a second the build recovers."""
+    cap = number((level_stats or {}).get(ANIMUS_LIFE_STAT))
+    if ANIMUS_ENTRY in forbidden or cap <= 0 or life <= 0:
+        return 0.0, ""
+    pct = number((level_stats or {}).get(ANIMUS_WARD_STAT)) or ANIMUS_WARD_PCT
+    cooldown = number(cooldown) or ANIMUS_COOLDOWN
+    each = min(cap, life)
+    spent = each / cooldown
+    paid = min(spent, max(number(life_recovery), 0.0))
+    ward = pct / 100 * paid
+    how = (f"Animus Exchange {pct:g}% of the Life it sacrifices ({each:,.0f} a use, its cap {cap:,.0f}, every "
+           f"{cooldown:.2f} s = {spent:,.0f} Life/s" + (f", held to the {paid:,.0f} Life/s the build recovers" if paid < spent
+                                                       else "") + f"): {ward:,.1f} Ward/s; MEDIUM")
+    return ward, how
