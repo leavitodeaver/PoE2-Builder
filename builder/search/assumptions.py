@@ -4811,7 +4811,8 @@ def volatility_support(build, main) -> float:
     if not any(g.get("name") == "Volatility" and g.get("enabled", True) for g in (group or {}).get("gems") or []):
         return 0.0
     raw = build.call("activeSkills", supportStats=[models.VOLATILITY_SUPPORT_STAT])
-    got = next((s for s in raw["skills"] if s["name"] == main.name and not s.get("disabled")), {})
+    got = main_row([s for s in raw["skills"] if not s.get("disabled")], main.name,
+                   getattr(main, "group", None)) or {}  # (GEM60: main_row)
     return models.number((got.get("supportStats") or {}).get(models.VOLATILITY_SUPPORT_STAT))
 
 
@@ -4822,7 +4823,8 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
     if main is None or not names & set(STOICISM) or "Attack" not in main_types:
         return [], []
     raw = build.call("activeSkills", supportStats=[STOICISM_STAT])
-    got = next((s for s in raw["skills"] if s["name"] == main.name and not s.get("disabled")), {})
+    got = main_row([s for s in raw["skills"] if not s.get("disabled")], main.name,
+                   getattr(main, "group", None)) or {}  # (GEM60: main_row)
     per_second = models.number((got.get("supportStats") or {}).get(STOICISM_STAT))
     every_gem = {g["name"] for grp in build.groups() if grp.get("enabled") is not False for g in grp["gems"]
                  if g.get("enabled", True)}
@@ -7043,6 +7045,7 @@ class Assumptions:
                 x.get("name") == models.ESH_PROWESS and x.get("enabled", True) for x in g.get("gems") or [])
                 for g in build.groups()):  # (GEM51: Esh's Prowess's Lucky Lightning rolls, models.esh_lucky_model)
             e_mods, e_notes = models.esh_lucky_model(main, build.call("stats", fields=models.ESH_FIELDS), forbidden)
+            e_mods = models.main_group_only(e_mods, main)  # (GEM60, A50-35: the support sits in the main group only)
             hand_mods, hand_notes = hand_mods + e_mods, hand_notes + e_notes
         if main is not None and main.name == models.ICESTORM:  # (MECHB52: R42-3, an UNVERIFIED row only)
             ice_stats = build.call("stats", fields=["Speed", "Duration"])
@@ -7051,7 +7054,7 @@ class Assumptions:
                                                                    self.stat_limit(  # (GEM41: the build's own Limit)
                                                                        main.name, models.ICESTORM_LIMIT_STAT,
                                                                        models.ICESTORM_STORMS,
-                                                                       [e["text"] for e in source_lines]))
+                                                                       [e["text"] for e in source_lines], main.group))
         if main is not None and main.name in models.HIT_TIMER_SKILLS:  # (MECHB94, A53-4: hit_timer_up's note)
             linger_stats = build.call("stats", fields=["Speed", "HitTime", "Duration"])
             linger_mods, linger_notes = models.lingering_main_model(main, linger_stats,
@@ -7454,7 +7457,7 @@ class Assumptions:
                 duration)  # (GEM50 turn 2: the boss walking out of the storm over its Duration, the reader rule)
             storm_notes = storm_notes + models.storm_limit_row(  # (GEM40: a raised Limit, a row)
                 main.name, self.stat_limit(main.name, models.STORM_LIMIT_STATS[main.name], 1.0,
-                                           [e["text"] for e in source_lines]),
+                                           [e["text"] for e in source_lines], main.group),
                 number((build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0].get("castRate")), duration)
             hand_mods, hand_notes = hand_mods + storm_mods, hand_notes + storm_notes
             hit_cut(build, storm_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
@@ -7589,8 +7592,8 @@ class Assumptions:
                 det_rate, det_how = self.detonator_rate(group["index"])
             per_spike, det_limit, det_seconds = 0.0, None, None
             if main.name == "Earthshatter":  # (GEM20, R30-5 (2): its quality's more Damage for each Spike standing)
-                got = next((x.get("levelStats") or {} for x in build.call(
-                    "activeSkills", levelStats=[main.name])["skills"] if x["name"] == main.name), {})
+                got = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
+                       or {}).get("levelStats") or {}  # (GEM60: the main group's copy first, MECH-B's main_row)
                 per_spike = number(got.get(models.EARTHSHATTER_SPIKE_STAT))
                 det_limit, det_seconds = self.earthshatter_limit(group, texts)
             elif main.name in models.LIMIT_SET:  # (GEM39: the build's own Limit and duration, COV55's fixed-Limit list)
@@ -7764,6 +7767,7 @@ class Assumptions:
             time_share = main_time_share(build, main)
             gas_mods, gas_notes = models.gas_arrow_model(main, main.stat_set, sets, gas, gas_how, forbidden, gas_poisons,
                                                          time_share)
+            gas_mods = models.main_group_only(gas_mods, main)  # (GEM60, A50-35: the main group's copy only)
             hand_mods, hand_notes = hand_mods + gas_mods, hand_notes + gas_notes
         spread_gems = {g["name"] for grp in build.groups() if grp["enabled"] for g in grp.get("gems") or []
                        if g.get("enabled", True)}  # (MECH112: Contagion / Bursting Plague / Shock Conduction II rows)
@@ -7878,8 +7882,8 @@ class Assumptions:
         if main is not None and group and main.name == models.SHATTERING_SPITE:  # (GEM20: its lances, 20% more each)
             cap = max((float(m.group(1)) for t in texts if (m := models.SPITE_LANCE_LINE.match(t.strip()))), default=0.0)
             hits, hits_how = self.spear_hits(group["index"]) if cap > 0 else (0.0, "no Bloodstone Lance line")
-            got = next((x.get("levelStats") or {} for x in build.call(
-                "activeSkills", levelStats=[main.name])["skills"] if x["name"] == main.name), {})
+            got = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
+                   or {}).get("levelStats") or {}  # (GEM60: the main group's copy first, MECH-B's main_row)
             sp_mods, sp_notes = models.shattering_spite_model(
                 main, number(stats.get("Speed")), hits, cap, number(got.get(models.SPITE_STAT)) or 20.0, hits_how,
                 forbidden)
@@ -7888,9 +7892,10 @@ class Assumptions:
             shocks, shocks_how = self.other_shocks(group["index"])
             gf_mods, gf_notes = models.galvanic_field_model(main, main.stat_set, number(stats.get("Speed")), shocks,
                                                             shocks_how, forbidden)
+            gf_mods = models.main_group_only(gf_mods, main)  # (GEM60, A50-35: the main group's copy only)
             gf_notes = gf_notes + models.storm_limit_row(  # (GEM40: a raised Limit, a row)
                 main.name, self.stat_limit(main.name, models.STORM_LIMIT_STATS[main.name], 1.0,
-                                           [e["text"] for e in source_lines]), 0.0, 0.0)
+                                           [e["text"] for e in source_lines], main.group), 0.0, 0.0)
             hand_mods, hand_notes = hand_mods + gf_mods, hand_notes + gf_notes
             hit_cut(build, gf_mods, main.name)  # (GEM33: its Orb's hits a second)
         if main is not None and group and main.name in models.HERALD_EXPLOSIONS:  # (GEM20 / GEM25: an explosion only on a kill)
@@ -16022,20 +16027,19 @@ class Assumptions:
         Limit" lines that reach it ("Skills" and, as it creates Fissures, "Fissure Skills") (checked: Stats ids holding
         "limit" over GrantedEffectStatSets and Mods; ModCache's Limit lines; the elemental / orb / storm / plant / minion
         ones don't match its types)."""
-        got = next((x for x in self.build.call("activeSkills", levelStats=["Earthshatter"],
-                                               supportStats=["base_limit_+"])["skills"]
-                    if x["name"] == "Earthshatter"), {})
+        got = main_row(self.build.call("activeSkills", levelStats=["Earthshatter"], supportStats=["base_limit_+"])[
+            "skills"], "Earthshatter", group.get("index")) or {}  # (GEM60: this group's copy first, main_row)
         base = number((got.get("levelStats") or {}).get("spike_slam_max_spikes")) or 6.0
         added = number((got.get("supportStats") or {}).get("base_limit_+"))
         added += sum(int(m.group(1)) for t in texts if (m := LIMIT_LINE.match(t.strip())))
         _, seconds = self.limit_and_duration(group, base, 6.0)
         return base + added, seconds
 
-    def stat_limit(self, name: str, stat: str, base: float, texts: list[str]) -> float:
+    def stat_limit(self, name: str, stat: str, base: float, texts: list[str], group: int | None = None) -> float:
         """(GEM40, models.storm_limit_row) a skill's Limit from a stat the bridge's instanceLimit misses: the stat, its
         supports' base_limit_+ and the "+N to Limit" lines, as earthshatter_limit."""
-        got = next((x for x in self.build.call("activeSkills", levelStats=[name], supportStats=[
-            *LIMIT_SUPPORT_STATS, LIMIT_DOUBLE_STAT])["skills"] if x["name"] == name), {})
+        got = main_row(self.build.call("activeSkills", levelStats=[name], supportStats=[
+            *LIMIT_SUPPORT_STATS, LIMIT_DOUBLE_STAT])["skills"], name, group) or {}  # (GEM60: `group`'s copy first)
         ctx = self.build.ctx  # (item-granted skills such as Icestorm are only in all_gems: SEARCH40's skill_types reads both)
         types = set((ctx.gems.get(name) or getattr(ctx, "all_gems", {}).get(name) or {}).get("skillTypes") or ())
         support = got.get("supportStats") or {}

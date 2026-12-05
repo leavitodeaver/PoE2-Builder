@@ -163,3 +163,43 @@ def test_rows_read_without_the_models_own_line_are_not_divided_again():
     clean = [{"label": "A", "TotalDPS": 20.0, "without": ["e"]}, {"label": "B", "TotalDPS": 70.0, "without": ["e"]}]
     assert models.unscale_own(clean, line, "e") == {"A": 20.0, "B": 70.0}
     assert models.unscale_own([{"label": "A", "TotalDPS": 10.0, "without": ["other"]}], line, "e") == {"A": 20.0}
+
+
+class _Rows:
+    """A build whose activeSkills hold two copies of one name: a gem copy in group 2 (first) and the main's in group 9."""
+
+    def __init__(self, rows, main_group):
+        self.rows, self.ctx = rows, None
+        self._main = {"index": main_group, "gems": [{"name": "Volatility"}, {"name": "Stoicism I"}]}
+
+    def main_group(self):
+        return self._main
+
+    def groups(self):
+        return [self._main]
+
+    def call(self, method, **kw):
+        if method == "stats":
+            return {"Speed": 1.0}
+        return {"skills": self.rows}
+
+
+def test_the_mains_own_row_is_read_from_its_own_group_first():
+    """d6269bcf's by-name list, GEM's side (A50-35): Volatility's, Stoicism's and a Limit's support stats are read from
+    the MAIN group's copy (assumptions.main_row), not the first same-name row (a gem copy elsewhere)."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, models
+    from builder.search.models import Skill
+
+    vol, stoic = models.VOLATILITY_SUPPORT_STAT, assumptions.STOICISM_STAT
+    rows = [{"name": "Lightning Bolt", "group": 2, "supportStats": {vol: 10, stoic: 2, "base_limit_+": 1}},
+            {"name": "Lightning Bolt", "group": 9, "supportStats": {vol: 25, stoic: 6, "base_limit_+": 3}}]
+    main = Skill("Lightning Bolt", 9, spell=True)
+    build = _Rows(rows, 9)
+    assert assumptions.volatility_support(build, main) == 25
+    _, notes = assumptions.stoicism(build, main, {"Attack"}, [])
+    assert notes and notes[0]["basis"].startswith("6% more a second")
+    owner = SimpleNamespace(build=SimpleNamespace(call=build.call, ctx=SimpleNamespace(gems={}, all_gems={})))
+    limit = assumptions.Assumptions.stat_limit
+    assert limit(owner, "Lightning Bolt", "x", 1.0, [], 9) == 4.0 and limit(owner, "Lightning Bolt", "x", 1.0, []) == 2.0
