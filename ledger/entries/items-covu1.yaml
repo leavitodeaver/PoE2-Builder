@@ -87,3 +87,78 @@
     Carried by model-read-covu1-deflect-rested-first-half: recovery.deflect_rested_row joins the two halves.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua:10049", "builder/search/recovery.py (deflect_rested_row)"]
   status: proposed
+
+- id: covu1-cat-o-nine-tails-thorns-from-life
+  title: 'Cat O'' Nine Tails, "Gain Physical Thorns damage equal to 8% - 12% of maximum Life" as PoB''s own form at its mean, 10%'
+  kind: pob_gap
+  match: '^Gain Physical Thorns damage equal to 8% - 12% of maximum Life$'
+  replace: ['Gain Physical Thorns damage equal to 10% of maximum Life']
+  confidence: datamined
+  notes: >-
+    The Mod UniqueGainPercentLifeAsThorns1 (game 26650308): gain_minimum_physical_thorns_damage_equal_to_x%_of_maximum_life
+    8 and gain_maximum_..._of_maximum_life 12: a Thorns hit of 8% to 12% of maximum Life. PoB's ModCache 7794 parses the
+    text with leftover (" equal to 8% - 12% of  "), so PoB never applies it (Item.lua: not modLine.extra): an UNDERCOUNT
+    of Thorns for every build wearing the belt. PoB parses "Gain Physical Thorns damage equal to N% of maximum Life" whole
+    (ModCache 7795's "while Shapeshifted" form: PhysicalMin and PhysicalMax BASE, PercentStat Life, flags Thorns), so the
+    stand-in is that line at the roll's mean (min and max both 10%): the same average Thorns hit. Lost: the 8-12 spread,
+    which only Emergent Instinct's Lucky Thorns would use (models.thorns_lucky_factor's THORNS_FLAT reads the original
+    line and the stand-in alike as flat bases, so with both it counts the flat base twice and the Lucky gain lower: the
+    lower reading, for that rare pair only). Only Physical Thorns from maximum Life: other "% of maximum Life" Thorns stats are the
+    Shapeshifted pair PoB already parses (checked: every Stats id holding thorns with life / mana / armour, game
+    26650308, and their Mods / PassiveSkills users: this min / max pair is on this one Mod).
+  sources: ["data/game-26650308/tables Mods UniqueGainPercentLifeAsThorns1", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:7794-7795",
+            "vendor/PathOfBuilding-PoE2/src/Data/Uniques/belt.lua:53"]
+  test_in_game: "Wear Cat O' Nine Tails: the character sheet's Thorns damage should read about 8-12% of maximum Life."
+  status: proposed
+
+- id: model-read-covu1-flask-life-recovery-to-minions
+  title: 'Life flask affix "Grants N% of Life Recovery to Minions" (models.minion_heal_rates, FLASK_TO_MINIONS)'
+  kind: pob_gap
+  model: minions
+  match: '^Grants (\(\d+-\d+\)|\d+(?:\.\d+)?)% of Life Recovery to Minions$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Bookkeeping (no number moves): read since MECHB90-92 by models.minion_heal_rates (FLASK_TO_MINIONS: that share of the
+    equipped Life flask's recovery at its uses a second, flasks.uses_per_second, as Life healed to each Reviving
+    minion), which assumptions.minion_heals feeds to the minions' deaths between the build's own kills (local_flask_
+    minion_heal_%: the Flask affixes FlaskHealsMinions1-5). PoB ignores the line.
+  sources: ["builder/search/models.py (FLASK_TO_MINIONS, minion_heal_rates)", "builder/search/assumptions.py (minion_heals)"]
+  status: proposed
+
+- id: model-read-covu1-lucky-thorns-fully-broken
+  title: 'Emergent Instinct (body armour), "Thorns Damage is Lucky against targets with Fully Broken Armour" (models.thorns_lucky_factor)'
+  kind: pob_gap
+  model: thorns
+  match: '^Thorns Damage is Lucky against (?:targets|enemies) with Fully Broken Armour$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Bookkeeping (no number moves): read since MECH118 by models.thorns_lucky_factor (LUCKY_THORNS), called by the Thorns
+    model: the "N to M" Thorns ranges roll twice and take the higher (x(1 + (max - min) / (3 (min + max))) on their share
+    of the Thorns base, flat "equal to P%" bases gaining nothing), for the share of the fight the boss's Armour is Fully
+    Broken (build.full_break_up); RESEARCH71 R71-7, MEDIUM. PoB ignores the line (its one carrier: SoulCoreStats row 369,
+    MECH118's check).
+  sources: ["builder/search/models.py (LUCKY_THORNS, thorns_lucky_factor)"]
+  status: proposed
+
+- id: unreachable-covu1-his-dark-horizon
+  title: 'The Unborn Lich, "Grants Skill: Level (1-20) His Dark Horizon": no league item carries it (its Desecrated mod never rolls; the skill is GGG-marked [DNT-UNUSED])'
+  kind: pob_gap
+  match: '^Grants Skill: Level (\(\d+-\d+\)|\d+) His Dark Horizon$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Not "no effect" in the game sense: no character can carry it (league-obtainable only, the user 13 Nov), so nothing
+    is counted. Evidence (checked: game 26650308 Mods, every UniqueKulemak* row, The Unborn Lich's Desecrated pool):
+    UniqueKulemakHisDarkHorizon_1 has NO stat (no grant at all) and spawn weight 0 (tag 'default' 0 only), while its five
+    siblings His Winnowing Flame / Foul Emergence / Vile Intrusion / Scattering Calamity / Grave Command carry
+    kulemak_abyss_prefix 1; the skill's own text (ActiveSkills dark_tempest, "His Dark Horizon") starts "[DNT-UNUSED]"
+    (GEM64's rule: GGG-tagged DNT / UNUSED text is never live). Second source: poe2db The_Unborn_Lich (5 Dec 2026)
+    lists the five other His skills and not this one; poe2db His_Dark_Horizon shows the [DNT-UNUSED] text and no granting
+    item. Patch notes (--history "Unborn Lich"; grep "Dark Horizon": no hit, which is not proof alone): every change names
+    the other His skills only. PoB's staff.lua still carries the line (a data leftover). Recheck at the 1.0 patch
+    (11 Dec).
+  sources: ["data/game-26650308/tables Mods UniqueKulemakHisDarkHorizon_1 / ActiveSkills dark_tempest",
+            "https://poe2db.tw/us/The_Unborn_Lich (5 Dec 2026)", "https://poe2db.tw/us/His_Dark_Horizon (5 Dec 2026)"]
+  status: proposed

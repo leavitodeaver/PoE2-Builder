@@ -35,3 +35,27 @@ def test_guided_shrine_lines_have_the_covu1_model_entry():
     for line in ("Grants effect of Guided Freezing Shrine", "Grants effect of Guided Tempest Shrine"):
         assert model_entry(line).id == "model-covu1-guided-tempest-freezing-shrines"
     assert model_entry("Grants effect of Guided Meteoric Shrine").id != "model-covu1-guided-tempest-freezing-shrines"
+
+
+def test_batch2_entries_match_their_lines():
+    from builder.ledger import translate
+    cases = {
+        "Grants (51-56)% of Life Recovery to Minions": "model-read-covu1-flask-life-recovery-to-minions",
+        "Thorns Damage is Lucky against targets with Fully Broken Armour": "model-read-covu1-lucky-thorns-fully-broken",
+        "Allies in your Presence Regenerate (2-3)% of their Maximum Life per second": "model-read-covu1-sacred-flame-ally-regen",
+        "Every 3 seconds, Consume a nearby Corpse to Recover 20% of maximum Life": "model-read-covu1-devouring-diadem-corpse",
+    }
+    for line, entry in cases.items():
+        assert model_entry(line).id == entry, line
+    assert models.FLASK_TO_MINIONS.match("Grants 54% of Life Recovery to Minions")  # (a rolled flask)
+    assert models.LUCKY_THORNS.match("Thorns Damage is Lucky against targets with Fully Broken Armour")
+    # the split Deflect line: play rows (left out of model_entry, so no item re-score)
+    from builder.ledger import play_row_entry
+    assert model_entry("Deflected no Hits Recently") is None
+    assert play_row_entry("Deflected no Hits Recently").id == "model-read-covu1-deflect-rested-second-half"
+    assert play_row_entry("Prevent +5% of Damage from Deflected Hits if you've").id == "model-read-covu1-deflect-rested-first-half"
+    # Cat O' Nine Tails: PoB's own form at the mean; His Dark Horizon: no effect (no league carrier)
+    assert translate("Gain Physical Thorns damage equal to 8% - 12% of maximum Life")[1] == [
+        "Gain Physical Thorns damage equal to 10% of maximum Life"]
+    entry, lines = translate("Grants Skill: Level (1-20) His Dark Horizon")
+    assert entry.id == "unreachable-covu1-his-dark-horizon" and not lines
