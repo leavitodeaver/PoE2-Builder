@@ -79,3 +79,27 @@
             "builder/search/assumptions.py (the hook beside MECHB31's briarpatch call)"]
   test_in_game: "Briarpatch with and without a 100% increased Thorns damage line: does the Thorny Ground's creation hit double?"
   status: proposed
+
+# --- (d) no effect on any number we score -------------------------------------------------------------------------------
+- id: gem-cov71-spearfield-maim-movement-slow
+  title: "Spearfield's Maims Slow the boss's Movement Speed an additional 10%: no number we score reads the boss's movement speed"
+  kind: gem_stat
+  match: '^spearfield_maim_slows_an_additional_%$'
+  replace: []
+  stats: ["spearfield_maim_slows_an_additional_%"]
+  skill: [Spearfield]
+  confidence: MEDIUM
+  notes: >-
+    spearfield_maim_slows_an_additional_% 10 on SpearfieldPlayer (and a Rogue Exile copy; no Mod or passive, game
+    26650308): "Maims from this Skill Slow an additional {0}%". Maim (KeywordPopups Maim): "Maimed enemies suffer from 30%
+    Slower Movement Speed and 15% reduced Evasion Rating"; a typed Slow applies to that stat only (KeywordPopups Slow:
+    "Slows can apply to a specific stat (such as attack speed or movement speed)"), so this deepens the boss's MOVEMENT
+    Slow only; the Evasion part isn't touched. Nothing the tool scores reads the boss's movement speed: its hit timing
+    (boss_hits) reads its skills' use times, and its movement is bosses.relocations' fight-video COUNTS of moves (not
+    their speed); MECH98's hazard_slow_mods already reads Maim (Caltrops, Brambles, Spearfield) as moving no boss hit.
+    So no DPS, defence or ground number changes (MEDIUM: a slower boss might stand in your grounds a little longer, a
+    second-order effect the tool doesn't model for any Slow). MECH135's 13:32 claim line called it defence (boss Slow
+    taken): it isn't, since it slows no action of the boss.
+  sources: ["data/game-26650308/tables/KeywordPopups.json (Maim, Slow)",
+            "builder/search/models.py (hazard_slow_mods' note: Maim moves no boss hit; boss_moves / bosses.relocations)"]
+  status: proposed

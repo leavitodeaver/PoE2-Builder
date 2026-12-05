@@ -30,6 +30,17 @@ def _rates(mods):
     return {m["skill"]: m["value"] for m in mods if m.get("key") == "triggerRate"}
 
 
+NO_EFFECT = (
+    ("spearfield_maim_slows_an_additional_%", "Spearfield", "gem-cov71-spearfield-maim-movement-slow"),
+)
+
+
+@pytest.mark.parametrize("stat, skill, entry", NO_EFFECT)
+def test_cov71_no_effect_entries_cover_their_stat_for_their_skill(stat, skill, entry):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and got[1] == entry
+
+
 X0 = {k: 0.0 for k in models.ENERGY_INPUTS}
 
 
