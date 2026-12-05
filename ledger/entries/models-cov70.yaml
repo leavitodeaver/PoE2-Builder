@@ -92,6 +92,30 @@
   test_in_game: "Not needed."
   status: proposed
 
+# --- outside the slice: the whole ranking's unclaimed rows ---------------------------------------------------------------
+- id: model-read-cov70-his-grave-command
+  title: 'The Unborn Lich, "Grants Skill: His Grave Command": its Bound Undead (BEAST4: gems.soul_crystal_option, models.soul_crystal_*)'
+  kind: pob_gap
+  model: soul_crystal
+  match: '^Grants Skill: (?:Level \S+ )?His Grave Command$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    PoB has no skill for His Grave Command (ModCache 8081 {nil, nil}; no Data/Skills entry). The game (26650308,
+    ActiveSkills grave_command): "Conjure Abyssal spirits to Hinder a Rare Undead for a duration. If you defeat the Undead
+    while it is Hindered, it will be captured and stored into a Soul Crystal Skill Gem. The Soul Crystal will allow a
+    wielder of great Abyssal power to summon the bound Undead as a Reviving Companion." Its effect on a boss fight is that
+    Companion (its Hinder lands on a Rare Undead before the fight, not on the boss). Read by BEAST4's model: models.
+    has_grave_command finds the equipped line in the bridge's sourceLines; gems.soul_crystal_option offers a Soul Crystal
+    group (PoB's Tamed Companion frame, no Spirit, its kept monster mods chosen as a tamed beast's, THE USER's 1 Dec
+    rule) tried for real; Assumptions puts it in Full DPS (models.soul_crystal_groups / soul_crystal_lines) with the
+    "Bound Undead (His Grave Command)" note. Behind POE2_SEARCH_COMPANIONS (OFF by default, SEARCH's switch): off, the
+    line scores 0 and Assumptions.unbuilt_grants says so (an undercount, labelled, never silent). This entry only says
+    which model reads the line.
+  sources: ["builder/search/models.py (has_grave_command, SOUL_CRYSTAL_NOTE, soul_crystal_groups, soul_crystal_lines)",
+            "builder/search/gems.py (soul_crystal_option)", "builder/search/assumptions.py (unbuilt_grants; the Bound Undead note)"]
+  status: proposed
+
 # --- (d) no effect on a number we score -----------------------------------------------------------------------------------
 - id: gem-cov70-storm-lance-detonated-volley
   title: "Storm Lance's 0.2 s detonated volley: the 16 bolts' spread in time, not their count (no damage effect)"

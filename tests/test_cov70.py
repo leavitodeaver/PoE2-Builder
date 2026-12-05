@@ -102,3 +102,11 @@ def test_seraphs_heart_lowers_each_hit_type_by_the_expected_90_percent_roll():
     assert models.seraphs_heart_model([], {"Fire": 75}) == ([], [])
     two, _ = models.seraphs_heart_model([20.0, 20.0], {"Fire": 0, "Cold": 0, "Lightning": 0, "Chaos": 0})
     assert two[0]["value"] == pytest.approx((1 - 0.36 + 0.36 * 0.1 - 1) * 100, abs=0.01)  # (1 - 0.8^2)
+
+
+def test_his_grave_command_line_is_read_by_the_bound_undead_model():
+    for line in ("Grants Skill: Level 20 His Grave Command", "Grants Skill: Level 7 His Grave Command",
+                 "Grants Skill: His Grave Command"):
+        assert coverage.ignored_line_status(line, on_passive=False)[:2] == ("model", "model-read-cov70-his-grave-command")
+    lines = [{"source": "item:Weapon 1", "text": "Grants Skill: Level 20 His Grave Command"}]
+    assert models.has_grave_command(lines)
