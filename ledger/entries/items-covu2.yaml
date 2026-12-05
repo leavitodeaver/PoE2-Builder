@@ -64,3 +64,42 @@
   sources: ["builder/search/conditions.py (SMOKE_STATIONARY, smoke_cloud_blind, debuff_uptime)",
             "data/game-26650308/tables KeywordPopups SmokeCloud, Mods UniqueSmokeCloudWhenStationary1"]
   status: proposed
+
+- id: play-row-covu2-sprint-unaffected-by-slows
+  title: 'Ab Aeterno / Carved Tenacity (boots), "Your speed is Unaffected by Slows while Sprinting": read by recovery.sprint_row (a play row; its sprint speed carries no Slow)'
+  kind: pob_gap
+  model: recovery
+  play_row: true
+  match: '^Your speed is Unaffected by Slows while Sprinting$'
+  replace: []
+  confidence: theory
+  notes: >-
+    COVU2: slows_have_no_potency_on_you_while_sprinting (Mods UniqueUnaffectedBySlowsWhileSprinting1, Ab Aeterno; the
+    Carved Tenacity boots rune, ModRunes; checked: every Stats id holding sprint with slow, game 26650308: this one).
+    Sprinting is only the play guide's sprint row (MECHC34, recovery.sprint_row: 0 time sprinting in the headline,
+    RESEARCH26 R26-22), which already names this line ("Slows don't slow the sprint", SPRINT_NAMED). Its sprint speed is
+    3.7 m/s x (PoB's MovementSpeedMod + the sprint increases), and MovementSpeedMod carries no Slow: PoB keeps Slows in
+    ActionSpeedMod (CalcDefence 1926-1930: EffectiveMovementSpeedMod = MovementSpeedMod x ActionSpeedMod; the boss's Chill
+    on you and Ab Aeterno's own Overencumbrance enter as ActionSpeed, recovery.overencumbrance_slow). So the row's speed is
+    the unslowed one this line gives: right for its wearer as it stands. A GAP for every OTHER sprinter (their row
+    ignores the Slows on them, a small overcount of the row's sprint share, MECH-C's row), said here, not changed.
+  sources: ["builder/search/recovery.py (SPRINT_NAMED, sprint_row, overencumbrance_slow)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua:1926-1930"]
+  status: proposed
+
+- id: no-effect-covu2-ghostmarch-roll-phasing
+  title: 'Ghostmarch, "Dodge Roll passes through Enemies": no number we calculate has enemy collision for it to remove'
+  kind: pob_gap
+  match: '^Dodge Roll passes through Enemies$'
+  replace: []
+  confidence: theory
+  notes: >-
+    COVU2: dodge_roll_phasing_without_visual (Mods UniqueDodgeRollPhasing1, Ghostmarch; checked: every Stats id holding
+    dodge_roll, game 26650308: no other phasing stat, and none for a "when you Dodge Roll through an enemy" effect to
+    feed; game files only, no second source: UNVERIFIED beyond them). The line lets a roll pass through bodies. Our dodge roll (models.dodge_roll: distance and time; rolling share;
+    presence_reentries: rolling out of Presence and back) and the boss-hit model (2/3 of dodgeable hits dodged by
+    movement, the user's 21 Nov rate) never block a roll on the boss's body, so every build already rolls as if through
+    it: nothing to add (an existing reading for all builds, a small overcount for those without it in a crowded fight,
+    not a boss number). PoB ignores the line.
+  sources: ["builder/search/models.py (dodge_roll, presence_reentries)", "builder/search/boss_hits.py (ON_YOU_DODGE)"]
+  status: proposed

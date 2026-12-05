@@ -52,3 +52,12 @@ def test_gloomform_smoke_cloud_blinds_a_boss_within_two_metres_while_standing():
     moving = {"_distance_choice": (1.5, "melee"), "_moving": True}
     assert conditions.smoke_cloud_blind([line], moving)[0] == 0.0
     assert conditions.smoke_cloud_blind(["+10 to Dexterity"], near) is None
+
+
+def test_batch3_entries_match_their_lines():
+    from builder.ledger import play_row_entry
+    line = "Your speed is Unaffected by Slows while Sprinting"
+    assert model_entry(line) is None  # (a play row: no item re-score)
+    assert play_row_entry(line).id == "play-row-covu2-sprint-unaffected-by-slows"
+    entry, lines = translate("Dodge Roll passes through Enemies")
+    assert entry.id == "no-effect-covu2-ghostmarch-roll-phasing" and lines == []
