@@ -76,3 +76,26 @@
             "ledger/entries/gems-gem4.yaml", "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/gem_stat_descriptions.lua:32130-32140"]
   test_in_game: "Not needed against a lone boss; the King's totems: how close to the King do they stand?"
   status: proposed
+
+- id: model-jewel16-frostflame-freeze-from-ignite
+  title: "Frostflame Nova's Volatile Ice: 10% more Freeze buildup for each 1% of the boss's Ailment Threshold its Ignite deals a second (an UNDERCOUNT before: PoB maps it nowhere)"
+  kind: model
+  model: frostflame_freeze_model
+  stats: ["active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_being_dealt_by_ignite_per_second"]
+  skill: [Frostflame Nova]
+  confidence: MEDIUM-LOW
+  notes: >-
+    Stat text (frostflame_nova.csd, 1000 permyriad): "{0}% more Freeze Buildup for each 1% of enemy's Ailment Threshold
+    dealt by the affected Ignite per second", on the Volatile Ice set (FrostflameNovaColdHitPlayer) alone (checked:
+    every 26650308 table naming it; PoB: only Data/Skills/other.lua 7377 and the description, no statMap). The ice
+    latches onto an Ignited enemy and refreshes its Ignite (ActiveSkills frostflame_nova), so its hits land while the
+    Ignite burns. models.frostflame_freeze_model: an EnemyFreezeBuildup MORE tagged to Frostflame Nova (PoB's buildup
+    reads it, CalcOffence.lua 5574) of 10% x (the strongest igniting group's PoB IgniteDPS / PoB's
+    EnemyAilmentThreshold, in %), from assumptions.frostflame_freeze (every enabled group, bridge useRates).
+    Readings: the strongest Ignite taken as the boss's (upper where a weaker group's is the one on it); "more for each"
+    as one MORE of the count (the compounding reading a row). 0 with no Ignite. Moves: Frostflame Nova builds with an
+    Ignite source, through the Freeze model (immobilise_period / others_fill) and everything it feeds.
+  sources: ["builder/search/models.py (frostflame_freeze_model)", "builder/search/assumptions.py (frostflame_freeze)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua:7377", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua:5573-5576"]
+  test_in_game: "Frostflame Nova on a boss Ignited hard vs barely: how much faster does the Freeze bar fill?"
+  status: proposed
