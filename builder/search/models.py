@@ -2220,8 +2220,9 @@ OTHER_METAS = {
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
-                        "3SlotAnimusSplinters1 / 6SlotLevel20AnimusSplinters1; 0.5.0 notes; core since 0.5.5). Not priced: the "
-                        "search doesn't propose it (Runic Ward spending isn't modelled)",
+                        "3SlotAnimusSplinters1 / 6SlotLevel20AnimusSplinters1; 0.5.0 notes; core since 0.5.5). Priced when the build "
+                        "has it (MECH138's animus_splinters_model: presses from its cooldown and the free Runic Ward); the "
+                        "search doesn't propose it yet",
 }
 
 
@@ -20069,6 +20070,80 @@ def hazard_slow_mods(texts: list[str], main: str | None, gems: set[str]) -> tupl
                   "text: 0 before); held at the Chill's maximum, before the Unique boss's 50% less Slow and the 25% "
                   "floor; the strongest Chill taken to be the Hazard's (its other hits Chill too). It slows the boss's "
                   "hits (survival, 'when Hit' sources), no damage")}]
+
+
+# Animus Splinters (MECH138; coverage templates meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_skills and
+# base_skill_cost_efficiency_+%; PoB scores the copy at 0: its socketed skill sits in a group the real builds keep out of
+# Full DPS (3 of 284 decoded NINJA1 sample builds: Whirlwind Lance, Entangle, Supercharged Slam, each the ONLY active skill
+# socketed, includeInFullDPS false), and PoB has no code for the copy (SkillType.UsedByClone is read nowhere in its Modules
+# or Classes; checked: grep vendor/PathOfBuilding-PoE2/src/Modules, Classes). The game (26650308 ActiveSkills
+# animus_splinters): "Expend a large amount of Runic Ward to instantly create a short-lived copy of yourself that uses a
+# Socketed Skill once, then vanishes. This Skill's cost is equal to the total cost of Socketed Skills. The copy cannot
+# perform Channelled, Remote, Cooldown or Conditional Skills, or summon Minions." Its stat set (PoB other.lua
+# MetaAnimusSplintersPlayer = the game's GrantedEffectStatSetsPerLevel): meta_skill_base_costs_equals_% 200 at level 1
+# down to 103 at 40 (200 - floor(2.5 x (level - 1)), pinned by a test), base_skill_ward_cost_as_%_of_life_and_mana_cost 100,
+# cooldown 8 s with 1 stored use, quality base_skill_cost_efficiency_+% 1 per 1%; Instant (no time of yours).
+# Model: presses a second = min(1 / the meta's cooldown (PoB's, with the build's cooldown recovery), the Runic Ward the
+# build has free a second (its income, ward_paid's, less what the Ward-cost skills and the Annihilation rune spend) / one
+# press's Ward); one press's Ward = level% x the socketed skills' total cost (PoB's ManaCost of each: the build's own cost
+# modifiers already in it, MEDIUM-LOW, the 'base cost' read as the paid one; a row shows the cost before them is unread) /
+# (1 + cost efficiency / 100). One use's damage = the socketed skill's PoB TotalDPS / its uses a second (hits; its
+# ailments' share not counted: an undercount, said); the copy taken to deal your damage ("a copy of yourself", MEDIUM).
+# With several eligible socketed skills the copy is taken to use the best one each press (UNVERIFIED which skill the game
+# picks; the mean is a row). No Ward income: 0 a second (the opening Ward pool's presses are a row, not the headline).
+ANIMUS_SPLINTERS, ANIMUS_COOLDOWN = "Animus Splinters", 8.0
+# The skill types the copy can't use (the text's Channelled / Remote / Cooldown / Conditional / Minion; PoB's
+# SupportAnimusSplintersPlayer excludeSkillTypes HasUsageCondition / Cooldown / Meta / Triggered / Persistent; "Remote" is
+# PoB's RemoteMined, the only Remote type in Global.lua's SkillType list). Supercharged Slam (a sample build's pick) is
+# Channel: its copy does nothing.
+ANIMUS_BARRED_TYPES = {"Channel": "Channelled", "RemoteMined": "Remote", "Cooldown": "a Cooldown skill",
+                       "HasUsageCondition": "Conditional", "CreatesMinion": "it summons Minions",
+                       "Triggered": "a triggered skill", "Persistent": "Persistent", "Meta": "a Meta skill"}
+
+
+def animus_cost_percent(level: int) -> float:
+    """meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_skills at a gem level (1-40, the stat set's
+    table: 200 at 1, 153 at 20, 103 at 40)."""
+    level = min(max(int(level or 1), 1), 40)
+    return 200.0 - math.floor(2.5 * (level - 1))
+
+
+def animus_splinters_model(level: int, quality: float, cooldown: float | None, socketed: list[dict], income: float,
+                           spent: float, pool: float, how: str = "") -> tuple[float, list[dict]]:
+    """(added DPS, notes) for one Animus Splinters group (the note above). `socketed`: each active skill in its group but
+    the meta, {name, totalDPS, speed, manaCost, eligible (bool), why (str, when not eligible)}; `income` the build's Runic
+    Ward a second, `spent` the part other Ward users take, `pool` its maximum Ward; `how` where income came from."""
+    label = "Animus Splinters: its copy uses a socketed skill once a press*"
+    cost_pct = animus_cost_percent(level)
+    efficiency = max(number(quality), 0.0)
+    total_cost = sum(max(number(s.get("manaCost")), 0.0) for s in socketed)
+    ward = cost_pct / 100 * total_cost / (1 + efficiency / 100)
+    every = number(cooldown) if number(cooldown) > 0 else ANIMUS_COOLDOWN
+    free = max(number(income) - max(number(spent), 0.0), 0.0)
+    by_ward = free / ward if ward > 0 else math.inf
+    presses = min(1 / every, by_ward)
+    uses = [(number(s.get("totalDPS")) / number(s.get("speed")), s["name"]) for s in socketed
+            if s.get("eligible") and number(s.get("speed")) > 0 and number(s.get("totalDPS")) > 0]
+    shut = "; ".join(f"{s['name']} ({s.get('why') or 'not usable by the copy'})" for s in socketed if not s.get("eligible"))
+    if not uses:
+        return 0.0, [{"label": label, "value": "+0 DPS", "confidence": "MEDIUM", "basis": (
+            "no socketed skill the copy can use deals damage" + (f": {shut}" if shut else "") + " (PoB: 0 too)")}]
+    best, name = max(uses)
+    mean = sum(u for u, _ in uses) / len(uses)
+    added = presses * best
+    bound = f"its {every:g} s cooldown" if 1 / every <= by_ward else f"Runic Ward ({free:,.1f} free a second / {ward:,.0f} a press)"
+    rows = [f"several socketed skills, the copy's pick averaged: {presses * mean:,.0f} DPS" if len(uses) > 1 else "",
+            (f"the opening Ward pool ({pool:,.0f}) pays {int(pool // ward)} press(es) at the start of the fight on top"
+             if ward > 0 and pool >= ward else ""),
+            "the 'base cost' read before the build's cost modifiers: unread (the paid cost is used)",
+            "the copy's ailments (Ignite / Bleed / Poison from its hit) not counted: an undercount"]
+    return added, [{"label": label, "value": f"+{added:,.0f} DPS", "confidence": "MEDIUM-LOW", "basis": (
+        f"{presses:.3f} presses a second (bound by {bound}; Runic Ward {number(income):,.1f} a second{how}, "
+        f"{max(number(spent), 0.0):,.1f} spent by other Ward users); a press costs {cost_pct:g}% x {total_cost:,.0f} "
+        f"(the socketed skills' costs) / {1 + efficiency / 100:.2f} (cost efficiency, quality) = {ward:,.0f} Runic Ward; "
+        f"the copy uses {name} once: {best:,.0f} damage a use (its TotalDPS / uses a second, hits only). PoB: 0 (the "
+        "group is out of Full DPS, no copy code)" + (f". Not usable by the copy: {shut}" if shut else "")),
+        "rows": [r for r in rows if r]}]
 
 
 # Freeze buildup from ailment Magnitude (MECH94; the manager 14:20, RESEARCH36 R36-9, research/ailment-magnitude-vs-

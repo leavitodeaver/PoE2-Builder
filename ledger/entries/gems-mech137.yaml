@@ -97,3 +97,34 @@
 # MECH138 removed it (the manager, 5 Dec 16:54: Remnants / Life recovery is MECH-C's, and theirs came first). The ledger entry
 # for them is MECH-C's model-mechc94-rip-regeneration (ledger/entries/gems-mechc94.yaml, recovery.rip_regen /
 # Assumptions.rip_regeneration; branch mech3 fac5b121, on main with TRAIN 169).
+
+# MECH138 (5 Dec 2026), MECH137's successor in the MECH-A lane.
+- id: model-mech138-animus-splinters
+  title: "Animus Splinters: its copy's damage at the presses its cooldown and the build's free Runic Ward allow (models.animus_splinters_model; PoB: 0)"
+  kind: model
+  model: animus_splinters
+  stats: ["meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_skills", "base_skill_cost_efficiency_+%"]
+  skill: [Animus Splinters]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (26650308 ActiveSkills animus_splinters): "Expend a large amount of Runic Ward to instantly create a
+    short-lived copy of yourself that uses a Socketed Skill once, then vanishes. This Skill's cost is equal to the total
+    cost of Socketed Skills. The copy cannot perform Channelled, Remote, Cooldown or Conditional Skills, or summon
+    Minions"; skill_stat_descriptions.csd 50 "This Skill's base cost is equal to {0}% of the base costs of Socketed
+    Skills" (200 at level 1 to 103 at 40); quality base_skill_cost_efficiency_+% (meta_gem_stat_descriptions.csd 491:
+    "Socketed Skills have {0}% increased Cost Efficiency"); cooldown 8 s, 1 stored use, Instant. PoB maps neither stat
+    (checked: SkillStatMap.lua has no entry for either; SkillType.UsedByClone is declared in Global.lua and read by no
+    Module or Class), and the 3 of 284 decoded NINJA1 sample builds that socket it keep the group out of Full DPS: 0
+    before. Model: presses a second = min(1 / PoB's cooldown of the meta, (the build's Runic Ward income less what the
+    Ward-cost skills and the Annihilation rune take) / one press's Ward); a press's Ward = level% x the socketed skills'
+    PoB ManaCost / (1 + quality efficiency) (UNVERIFIED readings: 'base cost' read as the paid cost; the quality's
+    efficiency taken to lower the press, else it does nothing: a row); added DPS = presses x the best usable socketed
+    skill's TotalDPS / its uses a second (hits only: the copy's ailments an undercount, said). Skills the copy can't use
+    (models.ANIMUS_BARRED_TYPES; Supercharged Slam is Channelled) add nothing. A group the build puts in Full DPS or makes
+    its main is left to PoB with an OVERCOUNT note (a GAP). The search doesn't propose the meta yet (models.OTHER_METAS).
+    Second source: poe2db not read (UNVERIFIED).
+  sources: ["builder/search/models.py (ANIMUS_SPLINTERS, animus_splinters_model)",
+            "builder/search/assumptions.py (Assumptions.animus_splinters, after ward_spend_added in wanted)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (MetaAnimusSplintersPlayer)"]
+  test_in_game: "Socket one Spell in Animus Splinters, press it with enough Runic Ward: the copy casts it once; time the presses against the Ward."
+  status: proposed

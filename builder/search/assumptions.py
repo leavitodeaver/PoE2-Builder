@@ -9340,6 +9340,65 @@ class Assumptions:
                 best = (held, every, lasts)
         return best[1:] if best else None
 
+    def animus_splinters(self, skills: list[dict], mods: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
+        """(MECH138, models.ANIMUS_SPLINTERS' note) Each enabled Animus Splinters group outside Full DPS: its copy's damage
+        at the presses the meta's cooldown and the build's free Runic Ward allow, as an added source (LedgerAddedDPS).
+        Runs after ward_paid / ward_spend_added (build.ward_sustain, build.ward_spend_need: the Ward they take)."""
+        build = self.build
+        animus_groups = [g for g in build.groups() if g.get("enabled") is not False and any(
+            x.get("name") == models.ANIMUS_SPLINTERS and x.get("enabled", True) for x in g.get("gems") or [])]
+        if not animus_groups:
+            return [], []
+        sustain = getattr(build, "ward_sustain", None) or {}
+        income = sustain.get("WardRecoveryPerSecond")
+        pool = number(build.call("stats", fields=["Ward"]).get("Ward"))
+        if income is None:
+            income = self._ward_income(skills, mods, main, [])[0]
+        spent = sum(number(v[1]) * number(v[2]) for k, v in sustain.items()
+                    if isinstance(v, tuple) and len(v) == 3 and not str(k).startswith("_"))
+        spent += number(getattr(build, "ward_spend_need", 0.0))
+        added_mods, added_notes, total = [], [], 0.0
+        for animus_group in animus_groups:
+            gem = next(x for x in animus_group["gems"] if x.get("name") == models.ANIMUS_SPLINTERS)
+            if animus_group.get("fullDPS") or animus_group.get("main"):
+                added_notes.append({"label": "Animus Splinters: its copy uses a socketed skill once a press*",
+                                    "value": "not added", "confidence": "LOW", "basis": (
+                    f"group {animus_group['index']} is {'the main group' if animus_group.get('main') else 'in Full DPS'}: "
+                    "PoB scores its socketed skill as if you used it nonstop (no copy code in PoB), an OVERCOUNT this "
+                    "model doesn't correct (a GAP, said)")})
+                continue
+            names = [s.get("name") for s in animus_group.get("skills") or []]
+            positions = [(i, n) for i, n in enumerate(names, start=1) if n and n != models.ANIMUS_SPLINTERS]
+            meta_at = next((i for i, n in enumerate(names, start=1) if n == models.ANIMUS_SPLINTERS), None)
+            indices = [animus_group["index"]] * (len(positions) + (1 if meta_at else 0))
+            actives = [p for p, _ in positions] + ([meta_at] if meta_at else [])
+            rates = build.call("useRates", indices=indices, actives=actives)["rates"] if indices else []
+            by_active = {r.get("active"): r for r in rates}
+            facts = {s["name"]: s for s in skills if s.get("group") == animus_group["index"]}
+            socketed = []
+            for position, name in positions:
+                row, fact = by_active.get(position) or {}, facts.get(name) or {}
+                kinds = set(skill_types_of(build.ctx, name))
+                barred = sorted(kinds & set(models.ANIMUS_BARRED_TYPES))
+                why = (f"{models.ANIMUS_BARRED_TYPES[barred[0]]}" if barred else
+                       "a Cooldown skill" if fact.get("cooldown") or row.get("cooldown") else
+                       "a triggered skill" if fact.get("triggered") else "it summons Minions" if fact.get("minions")
+                       else "disabled" if fact.get("disabled") else "")
+                socketed.append({"name": name, "totalDPS": row.get("totalDPS"), "speed": row.get("speed"),
+                                 "manaCost": row.get("manaCost"), "eligible": not why, "why": why})
+            cooldown = (by_active.get(meta_at) or {}).get("cooldown") if meta_at else None
+            if not number(cooldown):
+                cooldown = (facts.get(models.ANIMUS_SPLINTERS) or {}).get("computedCooldown")
+            added, notes_ = models.animus_splinters_model(
+                int(gem.get("level") or 1), number(gem.get("quality")), cooldown, socketed, number(income), spent, pool,
+                " (ward_paid's income)" if sustain.get("WardRecoveryPerSecond") is not None else "")
+            total += added
+            added_notes += notes_
+        if total > 0:
+            added_mods.append(models.added_input("AnimusSplinters", total))
+            build.objective.set_added({**(getattr(build.objective, "added_parts", None) or {}), "Animus Splinters": total})
+        return added_mods, added_notes
+
     def empowered_uses(self, stats: dict, support: str | None = "Murderous Intent",
                        only: str | None = None) -> tuple[float, str]:
         # (support: models.MURDEROUS_INTENT by default; spelled out: in this class body `models` is the method)
@@ -10526,6 +10585,8 @@ class Assumptions:
         notes += ward_notes
         spend_mods, spend_notes = self.ward_spend_added(skills, mods, main)  # (MECHC76: models.WARD_SPEND_ADDED)
         mods, notes = mods + spend_mods, notes + spend_notes
+        animus_mods, animus_notes = self.animus_splinters(skills, mods, main)  # (MECH138: models.ANIMUS_SPLINTERS)
+        mods, notes = mods + animus_mods, notes + animus_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes
         if any(s.get("name") == models.PLAGUE_BEARER and not s.get("disabled") for s in skills):
