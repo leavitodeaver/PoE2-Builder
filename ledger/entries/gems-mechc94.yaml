@@ -22,3 +22,42 @@
             "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd"]
   test_in_game: "With 1,000 maximum Runic Ward and no Ward regeneration, socket Healing Runes in a Persistent Buff: about 100 Ward lost every 5 s while a minion is hurt."
   status: proposed
+
+- id: model-mechc94-shattering-spite-leech
+  title: "Shattering Spite: Leech 10% of its damage as Life when its explosions shatter at least 10 Bloodstone Lances (PoB: none)"
+  kind: model
+  model: recovery
+  stats: ["shattering_spite_life_leech_%_with_10_lances", "shattering_spite_life_leech_%_with_#_lances"]
+  skill: [Shattering Spite]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.spite_leech_mods (MECHC94; models.SPITE_LEECH_STAT's note), called beside GEM20's shattering_spite_model with
+    the same lances a use (spite_lances): at 10 or more, PoB's DamageLifeLeech BASE 10 on the skill (its Physical and,
+    with life_leech_also_recovers_based_on_elemental_damage_types, the converted Fire / Lightning); under 10, none. PoB
+    then caps the Leech rate and recovery.leech_resisted takes the boss's Leech resistance. An UNDERCOUNT of Life recovery
+    before. Forbid this entry to switch it off. (checked: PoB maps neither stat; Stats ids holding shattering_spite: the
+    leech stat on ShatteringSpitePlayer only; poe2db not checked.)
+  sources: ["builder/search/models.py (SPITE_LEECH_STAT, spite_leech_mods)", "builder/search/assumptions.py (the Shattering Spite block)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (ShatteringSpitePlayer)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/shattering_spite.csd"]
+  test_in_game: "With 10+ Bloodstone Lances on a dummy, Shattering Spite's explosion Leeches Life (watch the Life globe while below full)."
+  status: proposed
+
+- id: gem-stat-mechc94-future-past-clone
+  title: "Future-Past's Hinekora clone timer (foresight_clone_duration_ms 2000): visual"
+  kind: gem_stat
+  match: '^foresight_clone_duration_ms$'
+  replace: []
+  stats: ["foresight_clone_duration_ms"]
+  skill: [Future-Past]
+  confidence: MEDIUM
+  notes: >-
+    FuturePastPlayer (PoB other.lua, from Hinekora's Sight): Hindsight lasts base_skill_effect_duration (20 s), Foresight
+    "lasts until immediately before you are Hit while Dodge Rolling", Sight Beyond Sight lasts
+    base_secondary_skill_effect_duration (4-6.5 s) (future_past.csd describes those three; foresight_clone_duration_ms has
+    NO description: checked every *.csd of 26650308, and no PoB reader outside the skill data). So the 2 s is the clone
+    Hinekora shows, not a phase: it moves no number (MEDIUM; poe2db not checked). Future-Past itself (cannot die for its
+    Sight Beyond Sight after a hit while Dodge Rolling, once a 20 s Hindsight) isn't modelled: a defence GAP, said here.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (FuturePastPlayer)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/future_past.csd"]
+  status: proposed

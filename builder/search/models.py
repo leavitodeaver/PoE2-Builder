@@ -44317,3 +44317,34 @@ def primal_bounty_speed_mods(main: Skill | None, main_types: set[str], texts: li
                   "mod (Bow attacks) or Projectile Acceleration III; without one, only the speed moves. Without Primal "
                   f"Bounty: +0%; with it: +{value:.1f}%"),
         "play": f"Dodge as each Owl Feather comes so {main.name}'s next use is Empowered and flies faster."}]
+
+# Shattering Spite's Life Leech at 10 lances (MECHC94; the coverage ranking's open shattering_spite_life_leech_%_with_#_lances,
+# an UNDERCOUNT of Life recovery). ShatteringSpitePlayer (PoB act_dex.lua): shattering_spite_life_leech_%_with_10_lances 10
+# and the flag life_leech_also_recovers_based_on_elemental_damage_types; shattering_spite.csd: "Leech {0}% of Physical
+# Attack Damage as Life from Explosions with at least 10 Bloodstone Lances" (the flag: the Physical leech recovers on the
+# Fire / Lightning the skill converts too, 0.5.0's Spite change). PoB maps neither (checked: SkillStatMap / Modules, no
+# "shattering_spite"). Read: when the lances a use (spite_lances, GEM20's count from the build's Spear hits) reach 10, the
+# explosions Leech 10% of their whole hit damage (PoB's DamageLifeLeech BASE on the skill: Physical and the converted
+# elements; Chaos the skill doesn't deal, an OVERCOUNT only with added Chaos, rare); below 10, none. The average lances a
+# use decide it (MEDIUM-LOW: a use below the average gets none). PoB then applies Leech's own rate cap and the boss's
+# Leech resistance (recovery.leech_resisted). Caveats checked (by meaning: Stats ids holding shattering_spite / bloodstone,
+# game 26650308: the leech stat on ShatteringSpitePlayer only; poe2db not checked).
+SPITE_LEECH_STAT, SPITE_LEECH_LANCES = "shattering_spite_life_leech_%_with_10_lances", 10.0
+SPITE_LEECH_ENTRY = "model-mechc94-shattering-spite-leech"
+
+
+def spite_leech_mods(main: Skill | None, lances: float, value: float,
+                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Shattering Spite's Leech at 10 lances (see above)."""
+    if main is None or main.name != SHATTERING_SPITE or SPITE_LEECH_ENTRY in forbidden or value <= 0:
+        return [], []
+    on = lances >= SPITE_LEECH_LANCES
+    return ([raw_mod("DamageLifeLeech", "BASE", value, main.name)] if on else []), [{
+        "label": f"{main.name}: Leech {value:g}% of its damage as Life with at least 10 lances*",
+        "value": f"{value:g}%" if on else "0",
+        "basis": (f"{lances:.1f} Bloodstone Lances a use on average (from the build's Spear hits), "
+                  + ("at least 10: every explosion Leeches " if on else "under 10: no explosion Leeches ")
+                  + f"{value:g}% of its Physical and converted elemental damage as Life (PoB reads none of it; its Leech "
+                  "cap and the boss's Leech resistance still apply). MEDIUM-LOW: the average lances decide it"),
+        "play": "Stack 10 or more Bloodstone Lances on the boss with your Spear skills before each Spite to Leech Life",
+        "confidence": "MEDIUM-LOW"}]

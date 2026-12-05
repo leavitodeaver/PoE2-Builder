@@ -8648,6 +8648,11 @@ class Assumptions:
                 main, number(stats.get("Speed")), hits, cap, number(got.get(models.SPITE_STAT)) or 20.0, hits_how,
                 forbidden)
             hand_mods, hand_notes = hand_mods + sp_mods, hand_notes + sp_notes
+            # (MECHC94: its Leech at 10 lances, models.SPITE_LEECH_STAT's note)
+            sl_mods, sl_notes = models.spite_leech_mods(
+                main, models.spite_lances(hits, number(stats.get("Speed")), cap),
+                number(got.get(models.SPITE_LEECH_STAT)), forbidden)
+            hand_mods, hand_notes = hand_mods + sl_mods, hand_notes + sl_notes
         if main is not None and group and main.name == models.GALVANIC_FIELD:  # (GEM20: its Orb after your Shock)
             shocks, shocks_how = self.other_shocks(group["index"])
             gf_mods, gf_notes = models.galvanic_field_model(main, main.stat_set, number(stats.get("Speed")), shocks,

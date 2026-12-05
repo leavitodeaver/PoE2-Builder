@@ -144,3 +144,15 @@ def test_ward_income_takes_healing_runes_off():
 
     src = inspect.getsource(assumptions.Assumptions._ward_income)
     assert "self.healing_runes_ward(pool, income)" in src and "max(income - runes_lost, 0.0)" in src
+
+
+def test_shattering_spite_leeches_only_at_ten_lances():
+    from builder.search import models
+
+    spite = models.Skill(name=models.SHATTERING_SPITE)
+    mods, notes = models.spite_leech_mods(spite, 12.0, 10.0)
+    assert mods and mods[0]["name"] == "DamageLifeLeech" and mods[0]["value"] == 10.0 and notes[0]["value"] == "10%"
+    none, notes = models.spite_leech_mods(spite, 9.5, 10.0)
+    assert none == [] and notes[0]["value"] == "0"
+    assert models.spite_leech_mods(spite, 12.0, 10.0, {models.SPITE_LEECH_ENTRY}) == ([], [])
+    assert models.spite_leech_mods(models.Skill(name="Rapid Assault"), 12.0, 10.0) == ([], [])
