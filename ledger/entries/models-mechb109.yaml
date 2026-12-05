@@ -1,0 +1,183 @@
+# MECHB109 (5 Dec 2026): Bone Offering's minion shield into the minions' boss deaths (an UNDERCOUNT of minions alive),
+# and the boss destroying your totems (COVP1's lead: an OVERCOUNT, the re-placing time; an UNDERCOUNT for totem-death
+# readers).
+
+- id: model-mechb109-bone-offering-shield
+  title: "Bone Offering's shield: minions take less from hits and the first big hit a shield is absorbed (models.minion_boss_kills' shield; PoB applies none of it)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["bone_offering_damage_taken_+%_final", "bone_offering_hit_threshold_%_of_maximum_life",
+          "bone_offering_damage_taken_+%_final_after_shield_loss"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (26650308): bone_offering.csd "[Minion|Minions] take {0}% reduced damage from [Hit|Hits] while shielded",
+    "Absorbs first [Hit] dealing over {0}% of [Minion|Minion's] maximum life" (25); skill_stat_descriptions.csd
+    "Shielded [Minion|Minions] take {0}% more Damage for 1 second after Shield is lost" (the quality stat, -1.5 a
+    quality: less). Each stat on Bone Offering's own rows alone (checked: scratch/mechb108/statuse.py over every 26650308
+    table for ^bone_offering stat ids: BoneOfferingPlayer's stat sets / per-level / quality rows and the ActiveSkills
+    input list; PoB act_int.lua BoneOfferingPlayer lists them with no stat map, so PoB applies none; second source: patch
+    0.3.0 "Minions take 20-25% reduced Damage from Hits while shielded, and also now has Absorbs first Hit dealing over
+    25% of Minion's Maximum Life. Quality now provides Shielded Minions take 0-30% less Damage for 1 second after Shield is
+    lost"). Read (assumptions.bone_offering_stats + models.bone_offering_shield): the gem-level reduction multiplies each
+    boss hit on a minion while shielded (the whole fight: PoB keeps the spike up; the spike's own deaths not read, a GAP);
+    of hits over 25% of the minion's Life (after its defences) arriving at b a second, the first in each shield's life
+    (one a cast, the spike's duration T) is absorbed: the share (1 - e^(-bT)) / (bT). The 1 s after a shield is lost is
+    not read (a GAP, an UNDERCOUNT of at most 1 s a shield). Rows: "without Bone Offering's shield" (PoB's).
+  sources: ["builder/search/models.py (BONE_OFFERING, bone_offering_shield, _shielded_kills, minion_boss_kills' shield)",
+            "builder/search/assumptions.py (bone_offering_stats; minion_boss_kill_rates passes it)"]
+  status: proposed
+
+- id: model-mechb109-totem-boss-kills
+  title: "The boss's hits destroy your totems (models.TOTEM_BOSS_KILLS: totem_deaths re-places them; COVP1's OVERCOUNT lead)"
+  kind: model
+  model: totem_deaths
+  stats: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    KeywordPopups Totem (26650308): "Totems are [Allies|allied] constructs which use skills for you. Totems are not
+    [Minion|Minions] and their skills benefit from your stats, though they have their own defensive stats and can be
+    damaged or killed". totem_deaths had no rate for it; MECHB88's minion_boss_kills (THE USER's 1 Dec "aims at you,
+    areas catch": each preset skill's own area and hit) now gives one from PoB's TotemLife (useRates totemLife),
+    TotemEnergyShield / TotemArmour / TotemBlockChance (the main's) and Totem<Type>Resist; a Melee totem round the boss at
+    1 m, any other in a 3 m disc round you (MEDIUM-LOW). Each totem lasts its duration or until destroyed, re-placed at
+    once (totem_placings), so main_totem_placing charges the re-placing time and Soul Mantle / Tawhoa's Vengeance read
+    the deaths. POE2_TOTEM_BOSS_KILLS=0: never destroyed (PoB's). GAPS: the destroyed totem's damage until it's back; the
+    leaving and destroying rates added apart.
+  sources: ["builder/search/models.py (TOTEM_BOSS_KILLS, totem_deaths' killed)",
+            "builder/search/assumptions.py (totem_boss_kills, totem_deaths)"]
+  status: proposed
+
+- id: model-mechb109-zombie-boss-kills
+  title: "Raise Zombie's zombies killed by the boss's hits (the Empowered one takes 30% less: power_charged_zombie_damage_taken_-%_final)"
+  kind: model
+  model: zombie_alive_count
+  stats: ["power_charged_zombie_damage_taken_-%_final"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    raise_zombie.csd (26650308): "[Empowered|Empowered] Zombies take {0}% less damage" (30, RaiseZombiePlayer's constant
+    stats; the stat on that set alone: checked, scratch/mechb108/statuse.py over every 26650308 table for zombie stat
+    ids; PoB act_int.lua lists it with no stat map, so PoB applies none). zombie_alive_count had every zombie live its
+    whole 20 s duration (an OVERCOUNT where the boss's areas reach them). Now each lives its duration or until the boss
+    kills it (minion_boss_kills from its useRates minionLife / minionDefence / stance, THE USER's 1 Dec "aims at you,
+    areas catch"; single-target uses split over you and the Limit's zombies): an expected (1 - e^(-kD)) / k s; the
+    Empowered one at its own lower k (its hits taken x 0.7). Row: never killed (PoB's). POE2_ZOMBIE_BOSS_KILLS=0: the old
+    reading.
+  sources: ["builder/search/models.py (ZOMBIE_BOSS_KILLS, zombie_life_span, zombie_alive_count's killed)",
+            "builder/search/assumptions.py (Assumptions.zombie_boss_kills, zombies_alive)"]
+  status: proposed
+
+- id: model-mechb109-last-gasp
+  title: "Last Gasp / Tecrod's Revenge: a supported minion dies N s after its Life reaches 0 (its boss deaths k / (1 + kN))"
+  kind: model
+  model: minion_boss_kills
+  stats: ["support_last_gasp_duration_ms", "support_last_gasp_attack_and_cast_speed_+%_while_undying",
+          "support_last_gasp_minion_soul_eater_while_undying"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    gem_stat_descriptions.csd (26650308): "[Minion|Minions] from Supported Skills die {0} seconds after their Life is
+    reduced to 0"; Tecrod's Revenge also "gain {0}% increased [Attack] and Cast Speed when their Life is reduced to 0" and
+    "gain [SoulEater|Soul Eater] when their Life is reduced to 0". The stats sit on SupportLastGaspPlayer /
+    SupportTecrodsRevengePlayer alone (checked: scratch/mechb108/statuse.py over every 26650308 table for last_gasp /
+    undying stat ids; PoB: no stat map). Patch 0.5.0: such minions "can no longer die during the effect from taking
+    further damage exceeding their Maximum Life". Read (assumptions.last_gasp_stats from the group's supportStats ->
+    minion_boss_kill_rates -> models.last_gasp_rate): each boss death comes N s later, k / (1 + kN) a second, in the
+    headline and every targeting row, so the alive share and every death reader move. GAPS (said in the how): the speed
+    while undying (its share of the minion's time x the speed, shown, not added) and Soul Eater while undying (not read);
+    the build's own Kills (Minion Pact) not delayed (UNVERIFIED that a Kill reduces Life to 0).
+  sources: ["builder/search/models.py (LAST_GASP_STAT, last_gasp_rate)",
+            "builder/search/assumptions.py (last_gasp_stats; minion_boss_kill_rates)"]
+  status: proposed
+
+- id: model-mechb109-wardbound-extra
+  title: "Wardbound Minions: one more minion a use for each X Runic Ward it spends beyond its cost (the Ward the build's income leaves)"
+  kind: model
+  model: energy_model
+  stats: ["wardbound_minions_summon_minion_for_every_X_runic_ward_spent"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    wardbound_minions.csd (26650308): "Summon one Wardbound [Minion] on Skill use and an additional [Minion] for each
+    additional {0} [Ward|Runic Ward] spent" (11 at gem 1, 59 at 20; GrantedEffectStatSetsPerLevel); ActiveSkills "Spend
+    all your Runic Ward". The stat sits on WardboundMinionsPlayer alone (checked: scratch/mechb108/statuse.py over every
+    26650308 table for wardbound stat ids; PoB lists it with no stat map). minion_count made one minion a use ("the Runic
+    Ward a use spends for more isn't counted"): an UNDERCOUNT where Ward is left over. Read (models.wardbound_extra via
+    Assumptions.wardbound_extra, a round behind): the income (build.ward_sustain's WardRecoveryPerSecond) less every
+    Ward-cost skill's paid uses x cost, over Wardbound's paid uses, at most PoB's Ward pool less its cost, floor(/ X) more
+    minions a use (whole minions, the lower reading); letting the Ward build up between uses is the play (MEDIUM-LOW).
+    Short Ward (ward_plan's share < 1, as THE USER's Spirit Walker at POE2T12128): nothing left, one a use (as before).
+  sources: ["builder/search/models.py (WARDBOUND, wardbound_extra, minion_count's per_use)",
+            "builder/search/assumptions.py (Assumptions.wardbound_extra; its stats key before energy_model)"]
+  status: proposed
+
+- id: model-mechb109-trigger-links
+  title: "Trigger flags whose rate an existing MECH-B model already gives (links; no number moves)"
+  kind: model
+  model: skill_models
+  stats: ["triggered_by_chaos_frog_explosion_chance_%", "skill_triggered_when_summoning_totem",
+          "trigger_vicious_hex_explosion_when_curse_ends", "trigger_bone_shrapnel_explosion_on_killing_pinned_enemy"]
+  confidence: MEDIUM
+  notes: >-
+    Values read from game 26650308 GrantedEffectStatSets (each stat on the one set named, checked over every stat set's
+    ConstantStats / ImplicitStats): triggered_by_chaos_frog_explosion_chance_% 100 on ChaosFrogExplosionPlayer (Dark
+    Consequences: models.DARK_CONSEQUENCES' toad model, MECHB28 / MECHB52, at the Witchtoads' explosions a second);
+    skill_triggered_when_summoning_totem, an implicit flag on AncestralSpiritsPlayer (models.ancestral_spirits_model,
+    MECHB29: one spirit per totem kept up; "If the Totem dies then the Ancestral Spirit triggered by it's summoning will die
+    too": totems are re-placed at once in totem_deaths, MECHB109, so the spirits kept stay the limit);
+    trigger_vicious_hex_explosion_when_curse_ends, an implicit flag on ViciousHexSupportPlayer (Impending Doom's Doom Blast,
+    MECHB12's model at the curse's ends); trigger_bone_shrapnel_explosion_on_killing_pinned_enemy, an implicit flag on
+    SupportBoneShrapnelPlayer (models.bone_shrapnel_model, GEM5: the preset's slain Pinned adds; the triggered skill's
+    flag was MECHB107's link).
+  sources: ["builder/search/models.py (DARK_CONSEQUENCES, ancestral_spirits_model, the Doom Blast model, bone_shrapnel_model)"]
+  status: proposed
+
+- id: model-mechb109-spell-totem-life
+  title: "Spell Totem: 20% more totem Life per Endurance Charge consumed (read where totem Life matters: the boss destroying totems)"
+  kind: model
+  model: totem_deaths
+  stats: ["spell_totem_maximum_life_+%_final_per_endurance_charge_consumed"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    summon_meta_totem_spell.csd (26650308): "{0}% more [Totem] life per [Charges|Endurance Charge] Consumed" (20, on
+    SummonMetaTotemSpellTotemPlayer alone: checked over its stat sets; PoB act_str.lua lists it with no stat map, so PoB's
+    TotemLife lacks it; patch 0.5.1: "Fixed a bug with Spell Totem where the modifier for more Totem life per Endurance
+    Charge Consumed applied twice"). Read in assumptions.totem_boss_kills: totem Life x(1 + 0.2 x 3 x the Endurance share
+    of the charges spent, models.spell_totem_endurance_share: totem_model's charge mix). Inhibitor not read (LOW).
+  sources: ["builder/search/models.py (SPELL_TOTEM_LIFE_PER_ENDURANCE, spell_totem_endurance_share)",
+            "builder/search/assumptions.py (totem_boss_kills)"]
+  status: proposed
+
+- id: model-mechb109-raging-spirits
+  title: "Raging Spirits alive from the build's Fire Spell casts (a spirit per 1.5 m of a Fire Area Spell's radius, one on a Fire projectile's hit, at most 2 a cast; limit 10, 5 s)"
+  kind: model
+  model: minion_alive_count
+  stats: ["skill_raging_spirit_per_x_radius", "skill_raging_spirits_max_per_action"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    active_skill_gem_stat_descriptions.csd (26650308): "[Fire] Area [Spell|Spells] summon a Spirit per {0} metres of
+    radius / [Projectile|Projectiles] from [Fire] [Spell|Spells] summon a Spirit on hit" (15 = 1.5 m), "Maximum {0}
+    Spirits summoned per [Spell] cast" (2); RagingSpiritsPlayer: limit 10, duration 5 s. The stats sit on
+    RagingSpiritsPlayer and a rogue exile's copy (RagingSpiritsRogueExileSorceress1) alone (checked: every 26650308
+    GrantedEffectStatSets row; PoB lists them with no stat map). minion_alive_count kept PoB's ONE spirit for these
+    Temporary minions (an UNDERCOUNT). Read (Assumptions.raging_spirits_alive -> models.raging_spirits_per_cast /
+    raging_spirits_count): every enabled group's Fire Spell (context.skill_types_of: Fire + Spell), the main at PoB's
+    Speed, others at conditions.skill_use_rate, each cast floor(its useRates AreaOfEffectRadius / 1.5 m) if Area + 1 if
+    Projectile, at most 2; alive = min(limit, made x duration). No Fire Spell: PoB's one kept. GAP: a totem's / minion's
+    Fire spells not read; every spirit taken to reach the boss.
+  sources: ["builder/search/models.py (RAGING_SPIRITS, raging_spirits_per_cast, raging_spirits_count)",
+            "builder/search/assumptions.py (Assumptions.raging_spirits_alive, minion_counts)"]
+  status: proposed
+
+- id: model-mechb109-raven-flock-kills
+  title: "Spiraling Conspiracy: a raven for every N total Power of enemies slain (the boss's adds), beside the Presence timer"
+  kind: model
+  model: raven_flock_model
+  stats: ["tangmazu_raven_added_to_your_flock_every_x_power_of_enemies_killed"]
+  confidence: LOW
+  notes: >-
+    ActiveSkills summon_spiraling_conspiracy (26650308): "... for every {0} total Power of enemies slain by you or your
+    Minions" (1, SummonSpiralingConspiracyPlayer; the stat on that set alone: checked, every 26650308 stat set; PoB maps
+    none). MECHB83's raven_flock_model left adds' kills out ("an undercount where the boss has adds"). Now the preset's add
+    kills a second (bosses.kill_stats AddKillsPerSecond) x ADD_POWER (1: "An average monster has a Power of 1", LOW) / X
+    join beside the Presence timer, up to the cap; a lone boss with no adds: unchanged.
+  sources: ["builder/search/models.py (RAVEN_POWER_STAT, raven_flock_model's kills)",
+            "builder/search/assumptions.py (raven_flock)"]
+  status: proposed

@@ -2439,6 +2439,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     player = models.number(config.get("enemyDistance")) / 10 or None
     heals, lives, regens = minion_heals(build, found, rows, wanted, name, slow, player, split)  # (MECHB90)
     routed_at = companion_routed(build, wanted, name)  # (MECHB104: models.COMPANION_ROUTED)
+    shield_from = bone_offering_stats(build, found)  # (MECHB109: Bone Offering's shield, models.BONE_OFFERING's note)
+    gasp = last_gasp_stats(build, wanted)  # (MECHB109: Last Gasp / Tecrod's Revenge, models.LAST_GASP_STAT's note)
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -2453,6 +2455,9 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         args = (row.get("minionDefence") or {}, lives[copy], regens[copy] + heal, place, skill, name, slow)
         routed = routed_at.get(copy)
         rk = {"routed": routed} if routed else {}  # (MECHB104: in the headline and every row)
+        shield = models.bone_offering_shield(shield_from[0], lives[copy], shield_from[1]) if shield_from else None
+        if shield is not None:  # (MECHB109: in the headline and every row but its own "without" row)
+            rk["shield"] = shield
         rate, how = boss_kills(*args, player=player, split=split, **rk)
         if heal > 0:
             how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
@@ -2468,9 +2473,44 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             at[mode] = boss_kills(*args[:2], regens[copy] + other.get(copy, (0.0, ""))[0], *args[3:], player=player,
                                   split=split, **rk)[0]
         if routed:
-            at[models.MINION_NO_ROUTED] = boss_kills(*args, player=player, split=split)[0]
+            at[models.MINION_NO_ROUTED] = boss_kills(*args, player=player, split=split,
+                                                     **({"shield": shield} if shield else {}))[0]
+        if shield is not None:
+            at[models.MINION_NO_SHIELD] = boss_kills(*args, player=player, split=split,
+                                                     **({"routed": routed} if routed else {}))[0]
+        if copy in gasp:  # (MECHB109: each death Last Gasp's seconds later, in the headline and every row)
+            rate, how = models.last_gasp_rate(rate, how, *gasp[copy])
+            at = {c: models.last_gasp_rate(v, "", *gasp[copy])[0] for c, v in at.items()}
         out[copy] = (rate, how, at)
     return out
+
+
+def last_gasp_stats(build: Build, wanted: list[tuple]) -> dict[tuple, tuple[float, float]]:
+    """(MECHB109) {(minion skill, group) copy: (Last Gasp's seconds of fighting on, Tecrod's Revenge's % speed while
+    undying)} from its supports (activeSkills supportStats), for copies whose group carries one; {} otherwise."""
+    raw = build.call("activeSkills", supportStats=[models.LAST_GASP_STAT, models.LAST_GASP_SPEED_STAT])["skills"]
+    out = {}
+    for copy in wanted:
+        row = next((r for r in raw if r.get("name") == copy[0] and (copy[1] is None or r.get("group") == copy[1])), None)
+        got = (row or {}).get("supportStats") or {}
+        seconds = models.number(got.get(models.LAST_GASP_STAT)) / 1000
+        if seconds > 0:
+            out[copy] = (seconds, models.number(got.get(models.LAST_GASP_SPEED_STAT)))
+    return out
+
+
+def bone_offering_stats(build: Build, found: list[models.Skill]) -> tuple[dict, float] | None:
+    """(MECHB109) (Bone Offering's stats at its level, its spike's duration) when the build has an enabled Bone
+    Offering (activeSkills levelStats; its group's useRates duration, the base 8 s where none is read), else None."""
+    bone = next((s for s in found if s.name == models.BONE_OFFERING and s.group is not None), None)
+    if bone is None:
+        return None
+    level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[models.BONE_OFFERING])["skills"]
+                  if r.get("name") == models.BONE_OFFERING and not r.get("disabled")), {})
+    rows = build.call("useRates", indices=[bone.group])["rates"]
+    lasts = next((models.number(r.get("duration")) for r in rows if r.get("name") == models.BONE_OFFERING
+                  and models.number(r.get("duration")) > 0), 0.0) or models.OFFERING_SECONDS[models.BONE_OFFERING]
+    return level, lasts
 
 
 def companion_routed(build: Build, wanted: list[tuple], boss: str | None = None) -> dict[tuple, tuple[float, float]]:
@@ -2620,6 +2660,58 @@ def totem_reach(build: Build, found: list[models.Skill], main: models.Skill | No
     return mods, out, ({summoner.name: k} if k > 0 else {})
 
 
+def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill | None, rates: dict[str, dict],
+                     stats: dict, texts: list[str] = ()) -> dict[str, tuple[float, str]]:
+    """(MECHB109, models.TOTEM_BOSS_KILLS' note) {totem skill: (one of its totems' deaths a second to the boss's hits,
+    how)} by models.minion_boss_kills: each summoner's useRates totemLife (`rates`), the main skill's TotemEnergyShield /
+    TotemArmour / TotemBlockChance where the main is a totem skill (else none), the global Totem<Type>Resist; a Melee
+    totem round the boss at TOTEM_MELEE_REACH, any other in TOTEM_NEAR_YOU's disc round you; the boss's Slow (PoB's
+    enemySkillTime) and your distance (enemyDistance) as minion_boss_kill_rates reads them. {} with no totem Life read."""
+    from builder.search import bosses
+    lives = {n: models.number((r or {}).get("totemLife")) for n, r in rates.items()}
+    if not any(v > 0 for v in lives.values()):
+        return {}
+    fields = ["enemySkillTime", "TotemEnergyShield", "TotemArmour", "TotemBlockChance",
+              *[f"Totem{t}Resist" for t in models.DAMAGE_TYPES]]
+    got = build.call("stats", fields=fields)
+    name = (stats or {}).get("_boss") or getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
+    every = models.number(got.get("enemySkillTime"))
+    slow = max(1.0, every / bosses.defence_hit_every(name)) if every > 0 else 1.0
+    config = build.call("getConfig") or {}
+    config = config.get("input", config) if isinstance(config, dict) else {}
+    player = models.number(config.get("enemyDistance")) / 10 or None
+    main_totem = main is not None and any(s.totem_limit > 0 and s.group == main.group for s in found)
+    defence = {f"{t}Resist": models.number(got.get(f"Totem{t}Resist")) for t in models.DAMAGE_TYPES}
+    if main_totem:
+        defence.update(EnergyShield=models.number(got.get("TotemEnergyShield")),
+                       Armour=models.number(got.get("TotemArmour")),
+                       BlockChance=models.number(got.get("TotemBlockChance")))
+    up = sum(max(s.totem_limit, 1) for s in found if s.totem_limit > 0 and s.group is not None) or 1
+    split = round(1.0 / (1.0 + up), 4)
+    out = {}
+    for skill_name, life in lives.items():
+        if life <= 0:
+            continue
+        life_how = ""
+        if skill_name == "Spell Totem":  # (MECHB109: its more Life per Endurance Charge consumed, PoB's TotemLife lacks)
+            share = models.spell_totem_endurance_share(stats, list(texts))
+            more = 1 + models.SPELL_TOTEM_LIFE_PER_ENDURANCE * models.SPELL_TOTEM_CHARGES * share
+            life, life_how = life * more, f" (x{more:.2f}: 20% more Life per Endurance Charge consumed, {share:.0%} of them)"
+        skill = next((s for s in found if s.name == skill_name and s.totem_limit > 0), None)
+        group = [s for s in found if skill is not None and s.group == skill.group and s is not skill and not s.summon]
+        melee = any(s.melee for s in group) or bool(skill is not None and skill.melee)
+        place = {"melee": melee, "range": models.TOTEM_MELEE_REACH if melee else 30.0}
+        catch = None if melee else models.TOTEM_NEAR_YOU
+        rate, how = boss_kills(defence, life, 0.0, place, skill_name, name, slow, catch=catch, player=player,
+                               split=split)
+        where = ("a Melee totem round the boss at its reach" if melee else
+                 "placed beside you (a 3 m disc round you, MEDIUM-LOW)")
+        out[skill_name] = (rate, f"{life:,.0f} Life{life_how}, {where}, " + ("its main-skill defences" if main_totem else
+                                                                    "no Armour / Energy Shield / Block read (LOW)")
+                           + f": {how}")
+    return out
+
+
 def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,
                  texts: list[str], out: dict | None = None) -> tuple[float, str]:
     """(your totems dying a second, how): models.totem_deaths (MECHB39; the shared rate for Soul Mantle and the other
@@ -2646,8 +2738,9 @@ def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | N
             up["Spell Totem"] = models.number(notes[0]["value"])
     each: dict[str, float] = {}
     away: dict[str, float] = {}
+    killed = totem_boss_kills(build, found, main, rates, stats, texts) if models.TOTEM_BOSS_KILLS else {}  # (MECHB109)
     result = models.totem_deaths(found, main, rates, up, models.press_choices(build), texts, each,
-                                 getattr(build, "totem_leave", None), away)  # (MECHB99: A55-4's re-placements)
+                                 getattr(build, "totem_leave", None), away, killed)  # (MECHB99: A55-4's re-placements)
     if out is not None:
         out.update(rows=rates, each=each, away=away)
     return result
@@ -2928,9 +3021,13 @@ def raven_flock(build: Build) -> tuple[list[dict], list[dict]]:
     if flights:
         for row in build.call("useRates", indices=sorted(flights))["rates"]:
             commands += number(row.get("speed")) * number(press.get(row.get("name"), 0.0))
+    from builder.search import bosses as bosses_raven
+    kills = number(bosses_raven.kill_stats(getattr(getattr(build.ctx, "request", None), "boss", None)
+                                           or bosses_raven.DEFAULT).get(bosses_raven.KILLS_STAT))  # (MECHB109)
     return models.raven_flock_model(interval, bool(presence.get("_boss_in_presence")),
                                     presence.get("_boss_presence_how", ""), seconds, seconds_how, commands,
-                                    os.environ.get("POE2_BANK_CARRY_IN", "0") == "1")
+                                    os.environ.get("POE2_BANK_CARRY_IN", "0") == "1", kills,
+                                    number(level.get(models.RAVEN_POWER_STAT)))
 
 
 def mist_raven(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
@@ -5558,6 +5655,8 @@ class Assumptions:
                 1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
                 min(1.0, number(raised_presses[models.RAISE_SHIELD][0]) * recovery_mod.RAISED_TAP_SECONDS)
                 if models.RAISE_SHIELD in raised_presses else 0.0)
+        if any(s.name == models.WARDBOUND and s.minion is not None for s in found):  # (MECHB109: a round behind)
+            stats[models.WARDBOUND_EXTRA] = self.wardbound_extra()
         energy_mods, energy_notes, energy_groups = models.energy_model(inputs, stats, found, main, supports, qualities,
                                                                        models.press_choices(build), feeders,
                                                                        getattr(self, "undeath_limit", None),
@@ -11388,6 +11487,16 @@ class Assumptions:
             income, parts = income + animus_ward, parts + [animus_how]
         return income, parts, unread, pool
 
+    def wardbound_extra(self) -> tuple[float, str]:
+        """(MECHB109, models.wardbound_extra) Wardbound Minions' extra minions a use from the last Ward plan
+        (build.ward_sustain), PoB's Ward pool and the gem's X (activeSkills levelStats)."""
+        build = self.build
+        level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[models.WARDBOUND])["skills"]
+                      if r.get("name") == models.WARDBOUND and not r.get("disabled")), {})
+        pool = number(build.call("stats", fields=["Ward"]).get("Ward"))
+        return models.wardbound_extra(getattr(build, "ward_sustain", None) or {}, pool,
+                                      number(level.get(models.WARDBOUND_EXTRA_STAT)))
+
     def ward_paid_rows(self, rates: list[dict], main: int | None, pressed: set[int]) -> None:
         """(MECHB101, models.WARD_PRESS_TIME) Each pressed side row of a Ward-cost skill the last round's Ward plan held
         (build.ward_sustain: {name: (uses, paid uses, cost)} and its "_share") gets WARD_PAID = that share, so
@@ -16650,9 +16759,15 @@ class Assumptions:
         supply = models.corpse_supply(present, stats)
         level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[skill.name])["skills"]
                       if x["name"] == skill.name and x.get("group") == skill.group), {})
+        killed, killed_how = self.zombie_boss_kills(skill, row or {}, level)  # (MECHB109: the boss kills zombies too)
         count, how, confidence = models.zombie_alive_count(presses, charges, supply / sharers,
                                                            number(summon.get("limit")), number(summon.get("duration")),
-                                                           models.zombie_empowered_more(level))  # (MECHB82: quality)
+                                                           models.zombie_empowered_more(level),  # (MECHB82: quality)
+                                                           killed)
+        if killed_how:
+            never = models.zombie_alive_count(presses, charges, supply / sharers, number(summon.get("limit")),
+                                              number(summon.get("duration")), models.zombie_empowered_more(level))[0]
+            how += f" ({killed_how}; row, never killed (PoB's): {never:.2f})"
         effect = number(level.get(models.ZOMBIE_EMPOWER_EFFECT_STAT))
         if effect and number(level.get(models.ZOMBIE_EMPOWERED_STAT)) and charges > 0:
             how += (f" (the Empowered one's {number(level.get(models.ZOMBIE_EMPOWERED_STAT)):g}% more with the gem's "
@@ -16661,13 +16776,42 @@ class Assumptions:
         # its value from the last apply, a round behind)
         mixed, mix_how = models.undeath_limit_mix(
             lambda lim: models.zombie_alive_count(presses, charges, supply / sharers, lim, number(summon.get("duration")),
-                                                  models.zombie_empowered_more(level))[0],
+                                                  models.zombie_empowered_more(level), killed)[0],
             number(summon.get("limit")) or 10.0, getattr(self, "undeath_limit", None))
         if mix_how:
             count, how = mixed, f"{how}; {mix_how}"
         return count, (f"{how} [presses: {why}; Power Charges: {charge_how}; corpses: {supply / sharers:.3g}/s of "
                        f"{supply:.3g}/s shared by {sharers} corpse user{'s' if sharers != 1 else ''}, "
                        f"{models.add_corpses_note(stats)}]"), confidence
+
+    def zombie_boss_kills(self, skill: models.Skill, row: dict, level: dict) -> tuple[tuple[float, float] | None, str]:
+        """(MECHB109, models.zombie_life_span's note) ((a plain zombie's boss deaths a second, an Empowered one's), how)
+        by minion_boss_kills from its useRates row (minionLife, minionDefence, minionMelee / minionRange), the Empowered
+        one's hits x (1 - power_charged_zombie_damage_taken_-%_final); (None, "") with no minion Life read."""
+        from builder.search import bosses
+        build = self.build
+        life = number(row.get("minionLife"))
+        if life <= 0 or not models.ZOMBIE_BOSS_KILLS:
+            return None, ""
+        boss_name = getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
+        every = number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
+        slow = max(1.0, every / bosses.defence_hit_every(boss_name)) if every > 0 else 1.0
+        config = build.call("getConfig") or {}
+        config = config.get("input", config) if isinstance(config, dict) else {}
+        player = number(config.get("enemyDistance")) / 10 or None
+        limit = number((skill.summon or {}).get("limit")) or 10.0
+        split = round(1.0 / (1.0 + limit), 4)
+        defence = dict(row.get("minionDefence") or {})
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        plain, plain_how = boss_kills(defence, life, number(row.get("minionLifeRegen")), place, skill.name, boss_name,
+                                      slow, player=player, split=split)
+        cut = min(max(number(level.get(models.ZOMBIE_EMPOWERED_TAKEN)), 0.0), 100.0) / 100
+        tougher = {**defence, **{f"{t}Taken": (number(defence.get(f"{t}Taken")) if defence.get(f"{t}Taken") is not None
+                                               else 1.0) * (1 - cut) for t in models.DAMAGE_TYPES}}
+        empowered = boss_kills(tougher, life, number(row.get("minionLifeRegen")), place, skill.name, boss_name, slow,
+                               player=player, split=split)[0] if cut > 0 else plain
+        return (plain, empowered), (f"the boss kills a zombie at {plain:.4f} a second, an Empowered one ({cut:.0%} less "
+                                    f"damage taken) at {empowered:.4f}: {plain_how}")
 
     def skyfall_minions(self, found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
         """(MECHB62, models.skyfall_minion_model) Skyfall's Comet-Spawn alive from its casts a second (its Glory,
@@ -16796,6 +16940,42 @@ class Assumptions:
             return [], notes
         return models.warcry_press_model(presses, main.name)
 
+    def raging_spirits_alive(self, skill: models.Skill) -> tuple[float, str]:
+        """(MECHB109, models.raging_spirits_count) Raging Spirits alive from every enabled group's Fire Spells: the main
+        group's at PoB's Speed, another's at its use rate (conditions.skill_use_rate: its cooldown / duration / the
+        search's press choice, else 0), each making models.raging_spirits_per_cast a cast (its types, its useRates
+        AreaOfEffectRadius); the gem's level stats and the summon's limit / duration."""
+        from builder.search.context import skill_types_of
+        build = self.build
+        main = build.main_group() or {}
+        level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[skill.name])["skills"]
+                      if x["name"] == skill.name and x.get("group") == skill.group), {})
+        speed = number(build.call("stats", fields=["Speed"]).get("Speed"))
+        choices = models.press_choices(build)
+        made, parts = 0.0, []
+        for group in build.groups():
+            if not group.get("enabled"):
+                continue
+            for n, active in enumerate(group.get("skills") or [], 1):
+                if active.get("disabled") or active["name"] == skill.name:
+                    continue
+                types = skill_types_of(build.ctx, active["name"])
+                if not {"Fire", "Spell"} <= set(types or ()):
+                    continue
+                row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+                per, per_how = models.raging_spirits_per_cast(types, number(row.get("AreaOfEffectRadius")) / 10, level)
+                if group["index"] == main.get("index") and n == 1:
+                    uses, why = speed, "the main skill at PoB's speed"
+                else:
+                    uses, why = conditions_mod.skill_use_rate(row, choices)[:2]
+                if per > 0 and uses > 0:
+                    made += uses * per
+                    parts.append(f"{active['name']} {uses:.2f}/s x {per:g} ({per_how}; {why})")
+        summon = skill.summon or {}
+        return models.raging_spirits_count(made, 1.0, number(summon.get("limit")) or 10.0,
+                                           number(summon.get("duration")) or 5.0,
+                                           "; ".join(parts) or "no Fire Spell used")
+
     def minion_counts(self, found: list[models.Skill], stats: dict | None = None) -> list[dict]:
         """(MECHB50, models.minion_alive_count) Each minion skill's Full DPS entry x the minions it keeps alive (PoB
         scores one): its hits x the count, its damage over time once (Objective.entry_scales); notes.
@@ -16831,6 +17011,9 @@ class Assumptions:
             count, how, confidence = models.minion_alive_count(s, pack)
             if s.name == models.RAISE_ZOMBIE:  # (MECHB53: R44-7, from its Power Charge / corpse supply)
                 count, how, confidence = self.zombies_alive(s, found, stats)
+            if s.name == models.RAGING_SPIRITS:  # (MECHB109: spirits from the main Fire spell's casts)
+                count, how = self.raging_spirits_alive(s)
+                confidence = "MEDIUM-LOW"
             if confidence == "-":
                 continue
             outside = full is not None and s.group not in full

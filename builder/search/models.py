@@ -2365,6 +2365,30 @@ def spell_totem_start(stats: dict, allowed: int, up: float, duration: float) -> 
                  f"{up:.2f})")
 
 
+# (MECHB109; coverage template spell_totem_maximum_life_+%_final_per_endurance_charge_consumed) "{0}% more [Totem] life
+# per [Charges|Endurance Charge] Consumed" (summon_meta_totem_spell.csd, 26650308: 20 on SummonMetaTotemSpellTotemPlayer,
+# the stat on that set alone: checked, its stat sets' rows; PoB act_str.lua lists it with no stat map, so PoB's TotemLife
+# lacks it; patch 0.5.1 fixed it applying twice in the game). Read where a totem's Life matters (totem_boss_kills: the
+# boss destroying totems): x(1 + 20% x 3 x the Endurance share of the charges spent), the same charge mix totem_model
+# reads for the duration. Inhibitor's "cannot consume Charges" not read here (the higher Life: LOW).
+SPELL_TOTEM_LIFE_PER_ENDURANCE = 0.20
+
+
+def spell_totem_endurance_share(stats: dict, texts: list[str]) -> float:
+    """(MECHB109) the Endurance share of the charges Spell Totem consumes, as totem_model reads them (your timed /
+    block / hit charge gains, not the totem's hits); 0 with none made."""
+    from builder.search.conditions import _charge_rate, _extra_charges
+
+    yours = dict(stats, Speed=0.0)
+    rates = {}
+    for kind in ("Power", "Endurance"):
+        found = [r for r in (_charge_rate(t, kind, yours) for t in texts) if r is not None]
+        rates[kind] = (sum(r[0] for r in found) * (1 + _extra_charges(texts, kind)[0])
+                       if number(stats.get(f"{kind}ChargesMax")) > 0 else 0.0)
+    made = rates["Power"] + rates["Endurance"]
+    return rates["Endurance"] / made if made > 0 else 0.0
+
+
 def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict[str, int],
                 main: Skill | None, inhibited: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Spell Totem with the main spell socketed: how many totems are up, from the Power and Endurance Charges the build
@@ -4769,7 +4793,44 @@ def invocation_release(meta: Skill, x: dict, cost: float, store: float,
                                        f"({store:.0f} Energy stored / {spent:.0f} a round, whole rounds only)")
 
 
-def minion_count(spell: Skill, rate: float, limit: float | None = None) -> tuple[float, str]:
+# Wardbound Minions' extra minions from the Runic Ward it spends (MECHB109; coverage template wardbound_minions_summon_
+# minion_for_every_X_runic_ward_spent; an UNDERCOUNT: minion_count made one minion a use, "the Runic Ward each use spends
+# for more isn't counted (assumed none)"). The game (26650308, wardbound_minions.csd): "Summon one Wardbound [Minion] on
+# Skill use and an additional [Minion] for each additional {0} [Ward|Runic Ward] spent" (X: 11 at gem 1 to 59 at 20, 184
+# at 40, GrantedEffectStatSetsPerLevel; the stat on WardboundMinionsPlayer alone: checked, scratch/mechb108/statuse.py
+# over every 26650308 table for wardbound stat ids; PoB lists it with no stat map); ActiveSkills: "Spend all your Runic
+# Ward". Read: the Runic Ward the build's income leaves after every Ward-cost skill's paid uses (build.ward_sustain: its
+# WardRecoveryPerSecond less paid x cost; none when Ward is short, ward_plan's share < 1) is what Wardbound spends beyond
+# its cost: a play choice to let it build up (MEDIUM-LOW), each use (its paid uses a second) getting leftover / uses, at
+# most the pool (PoB's Ward) less its cost, so floor(that / X) more minions a use (whole minions: the lower reading).
+WARDBOUND = "Wardbound Minions"
+WARDBOUND_EXTRA_STAT = "wardbound_minions_summon_minion_for_every_X_runic_ward_spent"
+WARDBOUND_EXTRA = "_wardbound_extra"  # stats key: (minions a use beyond the first, how)
+
+
+def wardbound_extra(sustain: dict, pool: float, every: float) -> tuple[float, str]:
+    """(minions a Wardbound use makes beyond its first, how) from build.ward_sustain `sustain`, the Ward pool `pool`
+    and the gem's X `every` (WARDBOUND's note). (0, why) when Ward is short or nothing is read."""
+    row = (sustain or {}).get(WARDBOUND)
+    if not isinstance(row, tuple) or every <= 0:
+        return 0.0, ""
+    paid, cost = number(row[1]), number(row[2])
+    income = number(sustain.get("WardRecoveryPerSecond"))
+    spent = sum(number(v[1]) * number(v[2]) for k, v in sustain.items() if isinstance(v, tuple))
+    left = max(income - spent, 0.0)
+    if paid <= 0 or left <= 0:
+        return 0.0, (f"no Runic Ward left beyond the Ward-cost skills' paid uses ({income:,.1f}/s income, {spent:,.1f}/s "
+                     f"spent): one minion a use")
+    each = min(left / paid, max(number(pool) - cost, 0.0))
+    extra = math.floor(each / every + 1e-9)
+    return float(extra), (f"{left:,.1f} Runic Ward a second left after the Ward-cost skills ({income:,.1f} income, "
+                          f"{spent:,.1f} spent) over its {paid:.3f} uses a second = {each:,.0f} more Ward a use (at most "
+                          f"the {number(pool):,.0f} pool less its {cost:g} cost): +{extra:g} minion(s) a use (one per "
+                          f"{every:g}, whole minions)")
+
+
+def minion_count(spell: Skill, rate: float, limit: float | None = None, per_use: float = 1.0,
+                 per_use_how: str = "") -> tuple[float, str]:
     """A triggered spell summoning Temporary minions (Wardbound Minions: "Spend all your Runic Ward to summon Temporary
     Wardbound Casters", 15 s, at most 6 casts each, game files and PoB's data): PoB counts one minion casting nonstop
     whatever the trigger rate. The minions alive on average are the rate times each one's life (its duration, or its
@@ -4787,11 +4848,12 @@ def minion_count(spell: Skill, rate: float, limit: float | None = None) -> tuple
                f"modifiers' cast speed)")
     if life <= 0:
         return 1.0, "its minions' life isn't known: PoB's one minion casting nonstop is kept (assumed)"
-    count = min(rate * life, limit)
-    return count, (f"{rate:.3f} uses per second x {life:.2f} s each minion lives ({how})"
+    per_use = max(number(per_use), 1.0)
+    count = min(rate * per_use * life, limit)
+    return count, (f"{rate:.3f} uses per second x {per_use:g} minion(s) a use x {life:.2f} s each minion lives ({how})"
                    + (f", capped at the limit of {limit:g}" if count >= limit else "")
-                   + "; one minion per use (the Runic Ward a use spends for more isn't counted); PoB counts one "
-                     "minion casting nonstop")
+                   + (f"; {per_use_how}" if per_use_how else "; one minion per use")
+                   + "; PoB counts one minion casting nonstop")
 
 
 # Cast on Critical / Cast on Elemental Ailment fed by ANOTHER skill (MECHB59; the manager 09:50 23 Nov from COV52's
@@ -5681,10 +5743,12 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         for spell in spells:
             mods += trigger_rate(spell.name, rate)
             if rate > 0 and spell.minion is not None:
-                count, basis = minion_count(spell, rate)
+                extra, extra_how = (stats.get(WARDBOUND_EXTRA) or (0.0, "")) if spell.name == WARDBOUND else (0.0, "")
+                count, basis = minion_count(spell, rate, None, 1.0 + number(extra), extra_how)  # (MECHB109)
                 limit = spell.minion.get("limit") or 0.0
                 if undeath and limit:  # (MECHB61: Archon of Undeath doubles a Temporary minion limit while it's up)
-                    mixed, mix_how = undeath_limit_mix(lambda lim: minion_count(spell, rate, lim)[0], limit, undeath)
+                    mixed, mix_how = undeath_limit_mix(lambda lim: minion_count(spell, rate, lim, 1.0 + number(extra))[0],
+                                                       limit, undeath)
                     if mix_how:
                         count, basis = mixed, f"{basis}; {mix_how}"
                 mods.append(line("Minions deal 1% more Damage", 100 * (count - 1), skill=spell.name))
@@ -32836,6 +32900,27 @@ def totem_reach_model(main: Skill | None, summoner: Skill | None, up: float, sta
     return mods, notes, extra if replace_k >= stay else 0.0
 
 
+# The boss destroying your totems (MECHB109; COVP1's lead via the manager 5 Dec 14:25, by THE USER's 1 Dec rule "Aims at
+# you, areas catch"; an OVERCOUNT: totem_deaths never had the boss kill a totem, "no source gives a rate", so a totem
+# build paid no re-placing time for totems the boss destroys, and Soul Mantle / Tawhoa's Vengeance / every totem-death
+# reader missed those deaths, an UNDERCOUNT there). The game: KeywordPopups Totem (26650308) "Totems are [Allies|allied]
+# constructs which use skills for you. Totems are not [Minion|Minions] and their skills benefit from your stats, though
+# they have their own defensive stats and can be damaged or killed". The rate is now read from the boss's own hits with
+# MECHB88's minion_boss_kills (each preset skill's area and hit, the totem's Life / Energy Shield / Armour / Block and
+# resistances): PoB's TotemLife (the bridge's useRates totemLife on each summoning skill), TotemEnergyShield /
+# TotemArmour / TotemBlockChance (CalcOffence 1946-1948, the main skill's: a side totem skill reads the main's where the
+# main is a totem, else none: more deaths, LOW) and Totem<Type>Resist (CalcDefence 972, global). Where a totem stands:
+# a totem whose skill is Melee at the boss (round it at 1 m, its own reach); any other beside you (MINION_PACK_ROWS'
+# "pack3", a 3 m disc round you: placed near you, MEDIUM-LOW; R89-3: a totem can't move). A single-target boss use picks
+# one of you and your totems up (1 / (N + 1)). Each totem lasts its duration or until destroyed, re-placed at once
+# (totem_placings: k / (1 - e^(-k T))); the re-placing time is charged by main_totem_placing. GAPS (said): a destroyed
+# totem's damage lost until it's back (about its placement time) isn't taken off; the boss leaving and destroying are
+# added apart (a small overcount of re-placements when both happen). POE2_TOTEM_BOSS_KILLS=0: never destroyed (PoB's).
+TOTEM_BOSS_KILLS = os.environ.get("POE2_TOTEM_BOSS_KILLS", "1") != "0"
+TOTEM_MELEE_REACH = 10.0  # (tenths of a metre, as attackRange) a Melee totem's place round the boss
+TOTEM_NEAR_YOU = "pack3"  # (MINION_PACK_ROWS' key) a non-Melee totem's place: a 3 m disc round you
+
+
 # Your totems dying a second (MECHB39; the shared rate the manager asked for, 05:40 / 17:55 18 Nov, for MECH-C's Soul
 # Mantle and MECH-B's totem-death readers: Unnamed Heartwood, Tawhoa's Vengeance). RESEARCH31 R31-2 (MEDIUM): a totem
 # expiring or being replaced counts as dying (PoE2 forum 3751378, a PoE1 GGG statement). From the build (CLAUDE.md, no
@@ -32850,8 +32935,10 @@ def totem_reach_model(main: Skill | None, summoner: Skill | None, up: float, sta
 def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict],
                  up: dict[str, float] | None = None, choices: dict[str, float] | None = None,
                  texts: Iterable[str] = (), each: dict[str, float] | None = None,
-                 leave: dict[str, float] | None = None, away: dict[str, float] | None = None) -> tuple[float, str]:
+                 leave: dict[str, float] | None = None, away: dict[str, float] | None = None,
+                 killed: dict[str, tuple[float, str]] | None = None) -> tuple[float, str]:
     """(your totems dying a second, how) from each totem skill's totems kept up over its own duration (see above).
+    `killed` (MECHB109, TOTEM_BOSS_KILLS): {skill name: (one of its totems' deaths a second to the boss's hits, how)}.
     `rates`: {skill name: its bridge useRates row}; `up`: {skill name: totems up} where a model knows better; `each`,
     if given, is filled with {skill name: its own totems' deaths a second} (MECHB40: Tawhoa's Vengeance reads one skill's).
     `leave` (MECHB99, A55-4: totem_reach_model): {skill name: the re-placements a second the boss walking out of its
@@ -32880,6 +32967,12 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
             continue
         expiry = kept / lasts
         deaths, how = expiry, f"{kept:g} up, each lasting {lasts:.2f} s, re-placed as it expires: {expiry:.3f}/s"
+        kill, kill_how = (killed or {}).get(name) or (0.0, "")
+        if TOTEM_BOSS_KILLS and number(kill) > 0:  # (MECHB109: the boss's hits end a totem early, re-placed at once)
+            expiry = kept * totem_placings(number(kill), lasts)
+            deaths, how = expiry, (f"{kept:g} up, each lasting {lasts:.2f} s or until the boss's hits destroy it "
+                                   f"({number(kill):.4f} a second each: {kill_how}), re-placed at once: {expiry:.3f}/s "
+                                   f"(never destroyed, PoB's: {kept / lasts:.3f}/s)")
         gone = number((leave or {}).get(name))
         if gone > 0:  # (MECHB99, A55-4) re-placed at the boss when it walks out of reach, too
             expiry += gone
@@ -32898,8 +32991,10 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
             each[name] = deaths
         parts.append(f"{name}: {how}")
     return total, (f"{total:.3f} totems die a second: " + "; ".join(parts)
-                   + " (RESEARCH31 R31-2: expiring or being replaced counts as dying, MEDIUM; the boss killing totems "
-                     "isn't counted: no source gives a rate, a LOW row at 0)")
+                   + " (RESEARCH31 R31-2: expiring or being replaced counts as dying, MEDIUM; "
+                   + ("the boss's hits destroying totems counted where a totem's Life is read: TOTEM_BOSS_KILLS, "
+                      "MEDIUM-LOW)" if TOTEM_BOSS_KILLS and killed else
+                      "the boss destroying totems not counted here: no totem Life read, or POE2_TOTEM_BOSS_KILLS=0)"))
 
 
 # Unnamed Heartwood (MECHB39; the Druid's ascendancy notable AscendancyDruid1Notable6: "+1 to maximum number of Summoned
@@ -32916,11 +33011,12 @@ def last_tremor_notes(texts: list[str]) -> list[dict]:
     if seconds <= 0:
         return []
     return [{"label": f"Totems die {seconds:g} s after their Life reaches 0 (Unnamed Heartwood)*", "value": "no change",
-             "basis": (f"it acts only when something brings a totem's Life to 0: the boss killing your totems, which isn't "
-                       "counted (no source gives a rate: RESEARCH31 R31-2, a LOW row at 0), so no number moves. If the "
-                       f"boss kills totems, each keeps acting {seconds:g} s more before it dies (its death, and Soul "
-                       f"Mantle's curse, {seconds:g} s later). Totems expiring or replaced (models.totem_deaths) aren't "
-                       "brought to 0 Life"),
+             "basis": (f"it acts only when something brings a totem's Life to 0: the boss destroying your totems "
+                       "(totem_deaths counts those deaths from the boss's hits since MECHB109, TOTEM_BOSS_KILLS, but not "
+                       "this extra time: an UNDERCOUNT, a GAP), so no number moves. When the boss destroys a totem, it "
+                       f"keeps acting {seconds:g} s more before it dies (its death, and Soul "
+                       f"Mantle's curse, {seconds:g} s later). Totems expiring or replaced (models.totem_deaths; they "
+                       "count as dying: RESEARCH31 R31-2, MEDIUM) aren't brought to 0 Life"),
              "play": "Unnamed Heartwood's second line matters only when the boss kills your totems; place them out of its "
                      "attacks either way.",
              "confidence": "LOW"}]
@@ -35923,6 +36019,49 @@ def temporary_minion_limit(texts: list[str], base: float) -> tuple[float, float,
     return base + temp + skills, base + temp, f"Limit {base:g} {' '.join(parts)} (RESEARCH59 R59-11)"
 
 
+# Raging Spirits alive (MECHB109; coverage templates skill_raging_spirit_per_x_radius, skill_raging_spirits_max_per_
+# action; an UNDERCOUNT: minion_alive_count kept PoB's one spirit for these Temporary minions). The game (26650308,
+# active_skill_gem_stat_descriptions.csd): "[Fire] Area [Spell|Spells] summon a Spirit per {0} metres of radius /
+# [Projectile|Projectiles] from [Fire] [Spell|Spells] summon a Spirit on hit" (skill_raging_spirit_per_x_radius 15: 1.5
+# m), "Maximum {0} Spirits summoned per [Spell] cast" (skill_raging_spirits_max_per_action 2); RagingSpiritsPlayer:
+# base_number_of_raging_spirits_allowed 10, base_skill_effect_duration 5000 (each stat on RagingSpiritsPlayer and a
+# rogue exile's copy alone: checked, every 26650308 stat set; PoB lists them with no stat map). Read from the build: the
+# MAIN skill's casts a second (PoB's Speed) when it's a Fire Spell: an Area one makes min(max, floor(its radius /
+# 1.5 m)) spirits a cast (PoB's AreaOfEffectRadius), a Projectile one 1 more (one projectile hits a lone boss), at most
+# the max a cast; alive = min(limit, casts x spirits a cast x duration) (the summon's limit / duration with the build's lines).
+# Every enabled group's Fire Spells count: the main at PoB's Speed, others at their use rates (Assumptions.raging_
+# spirits_alive). No Fire Spell used: PoB's one kept (UNVERIFIED). Spirits from a totem's / minion's Fire spells: not read.
+RAGING_SPIRITS = "Raging Spirits"
+RAGING_PER_RADIUS = "skill_raging_spirit_per_x_radius"
+RAGING_MAX_PER_CAST = "skill_raging_spirits_max_per_action"
+
+
+def raging_spirits_per_cast(types: Iterable[str], radius_m: float, level_stats: dict) -> tuple[float, str]:
+    """(spirits a cast, how) of a main skill of `types` with an area radius `radius_m` (see above); 0 for no Fire Spell."""
+    kinds = set(types or ())
+    per = number(level_stats.get(RAGING_PER_RADIUS)) / 10 or 1.5
+    most = number(level_stats.get(RAGING_MAX_PER_CAST)) or 2.0
+    if not {"Fire", "Spell"} <= kinds:
+        return 0.0, "the main skill isn't a Fire Spell"
+    area = math.floor(radius_m / per + 1e-9) if "Area" in kinds and radius_m > 0 else 0
+    shot = 1 if "Projectile" in kinds else 0
+    if area + shot <= 0:
+        return 0.0, "a Fire Spell with no area radius or projectile read"
+    n = min(most, area + shot)
+    return float(n), ", ".join(([f"its {radius_m:.1f} m radius: {area} (one a {per:g} m)"] if area else [])
+                               + (["its projectile's hit on the boss: 1"] if shot else [])) + f", at most {most:g} a cast"
+
+
+def raging_spirits_count(casts: float, per_cast: float, limit: float, duration: float, how: str) -> tuple[float, str]:
+    """(spirits alive, how): min(limit, casts x per_cast x duration); at least PoB's one where nothing summons."""
+    made = max(number(casts), 0.0) * max(number(per_cast), 0.0)
+    if made <= 0:
+        return 1.0, f"no spirits summoned by the main skill ({how}): PoB's one kept (UNVERIFIED)"
+    alive = min(max(number(limit), 1.0), made * max(number(duration), 0.0))
+    return max(alive, 0.0), (f"{made:.2f} spirits summoned a second ({how}) x {duration:g} s = "
+                             f"{made * duration:.2f}, at most {limit:g}: {alive:.2f} spirits")
+
+
 def minion_alive_count(skill: Skill, pack: float = 0.0) -> tuple[float, str, str]:
     """(minions alive dealing damage, how, confidence) for a minion skill (see above); 1 = PoB's own."""
     summon = skill.summon or {}
@@ -35966,6 +36105,7 @@ def minion_alive_count(skill: Skill, pack: float = 0.0) -> tuple[float, str, str
 # a corpse") has no carrier (checked: Mods, PassiveSkills, GrantedEffectStatSets / PerLevel, GrantedEffectQualityStats,
 # SoulCoreStats by stat row, 26650308; poe2db not checked: UNVERIFIED there), so it isn't read.
 RAISE_ZOMBIE = "Raise Zombie"
+ZOMBIE_EMPOWERED_TAKEN = "power_charged_zombie_damage_taken_-%_final"  # (MECHB109: Empowered Zombies take N% less)
 ZOMBIES_PER_CHARGE = 3  # (the Empowered one + two more: its text)
 ZOMBIE_EMPOWERED_STAT = "power_charged_zombie_hit_damage_+%_final"
 # (MECHB82, open_check row 21) Raise Zombie's quality stat, "{0}% increased effect of Empowerment on Raised Zombies"
@@ -35985,20 +36125,41 @@ def zombie_empowered_more(level_stats: dict) -> float:
     return more * max(0.0, 1 + number((level_stats or {}).get(ZOMBIE_EMPOWER_EFFECT_STAT)) / 100)
 
 
+# (MECHB109; coverage template power_charged_zombie_damage_taken_-%_final; an OVERCOUNT: the zombies lived their whole
+# duration whatever the boss did) The boss's hits kill zombies too (THE USER's 1 Dec "aims at you, areas catch":
+# minion_boss_kills, as every Reviving minion's): each zombie lives its duration or until killed at k a second, an
+# expected (1 - e^(-kD)) / k s; the Empowered one with "[Empowered|Empowered] Zombies take {0}% less damage"
+# (power_charged_zombie_damage_taken_-%_final 30, RaiseZombiePlayer's constant stats, raise_zombie.csd; PoB no stat map)
+# at its own, lower k. `killed`: (a plain zombie's k, an Empowered one's k); None: never killed (PoB's, the old reading).
+ZOMBIE_BOSS_KILLS = os.environ.get("POE2_ZOMBIE_BOSS_KILLS", "1") != "0"  # (=0: never killed, the old reading)
+
+
+def zombie_life_span(k: float, duration: float) -> float:
+    """(MECHB109) a zombie's expected life: its `duration`, cut by the boss's kills at `k` a second."""
+    k, duration = max(number(k), 0.0), max(number(duration), 0.0)
+    return duration if k <= 1e-12 else (1.0 - math.exp(-k * duration)) / k
+
+
 def zombie_alive_count(presses: float, charges: float, corpses: float, limit: float, duration: float,
-                       empowered_more: float = 0.0) -> tuple[float, str, str]:
+                       empowered_more: float = 0.0, killed: tuple[float, float] | None = None) -> tuple[float, str, str]:
     """(zombies alive, hit-weighted; how; confidence) for Raise Zombie (see above): `presses` its uses a second,
     `charges` the Power Charges a second reaching it, `corpses` its corpses a second, `limit` / `duration` PoB's (the
-    build's lines in), `empowered_more` the Empowered zombie's % more hit damage (power_charged_zombie_hit_damage_+%_final)."""
+    build's lines in), `empowered_more` the Empowered zombie's % more hit damage (power_charged_zombie_hit_damage_+%_final),
+    `killed` (MECHB109, above) the boss's kill rates on a plain and an Empowered zombie."""
     presses, charges, corpses = max(number(presses), 0.0), max(number(charges), 0.0), max(number(corpses), 0.0)
     limit, duration = max(number(limit), 0.0) or 10.0, max(number(duration), 0.0)
 
     more = max(number(empowered_more), 0.0) / 100
+    span_plain = zombie_life_span(killed[0], duration) if killed else duration
+    span_emp = zombie_life_span(killed[1], duration) if killed else duration
 
     def alive(paid_charge: float, paid_corpse: float) -> tuple[float, float]:
         made = ZOMBIES_PER_CHARGE * paid_charge + paid_corpse
-        weight = (made + more * paid_charge) / made if made > 0 else 1.0  # (the Empowered one's hits x(1 + more))
-        return min(limit, made * duration) * weight, made
+        plain = ((ZOMBIES_PER_CHARGE - 1) * paid_charge + paid_corpse) * span_plain
+        emp = paid_charge * span_emp
+        if plain + emp <= 0:
+            return 0.0, made
+        return (plain + emp * (1 + more)) * min(1.0, limit / (plain + emp)), made  # (the Empowered one's hits x(1 + more))
     c = min(charges, presses)
     k = min(corpses, presses - c)
     head, made = alive(c, k)
@@ -36008,6 +36169,9 @@ def zombie_alive_count(presses: float, charges: float, corpses: float, limit: fl
            f"+ 2) and {k:.3f} by a corpse (1 each): {made:.3f} zombies/s x {duration:g} s, at most {limit:g}"
            + (f", the Empowered ones' hits x{1 + more:g} (power_charged_zombie_hit_damage_+%_final, PoB 0)" if more and c
               else "")
+           + (f", each living {span_plain:.2f} s of its {duration:g} s (the Empowered one {span_emp:.2f} s) as the "
+              f"boss's hits kill them ({killed[0]:.4f} / {killed[1]:.4f} a second: minion_boss_kills)"
+              if killed and (killed[0] > 0 or killed[1] > 0) else "")
            + f" = {head:.2f} zombies' hits (a Power Charge spent first whenever held: R44-7, LOW); row, a corpse first: "
            f"{row:.2f}")
     if presses <= 0:
@@ -40636,13 +40800,23 @@ def raven_mean(start: float, gain: float, cap: float, seconds: float) -> float:
     return ((start + bound) / 2 * reach + bound * (seconds - reach)) / seconds
 
 
+# (MECHB109; coverage template tangmazu_raven_added_to_your_flock_every_x_power_of_enemies_killed, an UNDERCOUNT where
+# the boss has adds) "for every {0} total Power of enemies slain by you or your Minions" (1 on SummonSpiralingConspiracy
+# Player; the stat on that set alone: checked, every 26650308 stat set): the preset's add kills a second
+# (bosses.kill_stats' AddKillsPerSecond) x ADD_POWER (1, LOW) / X ravens join besides the Presence timer.
+RAVEN_POWER_STAT = "tangmazu_raven_added_to_your_flock_every_x_power_of_enemies_killed"
+
+
 def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds: float, seconds_how: str,
-                      commands: float = 0.0, carry_in: bool = False) -> tuple[list[dict], list[dict]]:
+                      commands: float = 0.0, carry_in: bool = False, kills: float = 0.0,
+                      per_power: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Spiraling Conspiracy's flock (the comment above): Multiplier:MistRavenCount at the mean ravens
-    over the real fight. `commands`: Mad Flight presses a second."""
+    over the real fight. `commands`: Mad Flight presses a second; `kills` the boss's adds slain a second, `per_power`
+    the Power a raven takes (MECHB109, RAVEN_POWER_STAT)."""
     if interval_ms <= 0:
         return [], []
-    joins = 1000 / interval_ms if inside else 0.0
+    slain = max(number(kills), 0.0) * ADD_POWER / number(per_power) if number(per_power) > 0 else 0.0
+    joins = (1000 / interval_ms if inside else 0.0) + slain
     gain = joins - RAVEN_COMMAND_COST * max(0.0, commands)
     full = raven_mean(RAVEN_CAP, gain, RAVEN_CAP, seconds)
     fresh = raven_mean(0.0, gain, RAVEN_CAP, seconds)
@@ -40650,6 +40824,8 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
     mean = full if carry_in else fresh
     label = "Spiraling Conspiracy: ravens in the flock over the fight*"
     basis = (f"a raven joins every {interval_ms / 1000:g} s while a Rare or Unique enemy is in your Presence ({inside_how})"
+             + (f", + {slain:.3g} a second from the boss's adds slain ({number(kills):.3g} a second x Power "
+                f"{ADD_POWER:g} / {number(per_power):g}, LOW)" if slain > 0 else "")
              + (f", less {RAVEN_COMMAND_COST:g} a Command: Mad Flight press ({commands:.3g} a second)" if commands > 0
                 else "")
              + f": {gain:+.3g} a second, at most {RAVEN_CAP:g} (PoB's box; UNVERIFIED in the game tables); over the real "
@@ -40657,7 +40833,7 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
              "(BANK1's rule: nothing carried in from the map, RESEARCH75 R75-6 MEDIUM-LOW; no Rare or Unique on the "
              "walk-in). 5% more damage over time and area a raven (PoB's MistRavenCount, which nothing set: 0 before). "
              f"Rows: carried in full {full:.1f}; from 0 {fresh:.1f}; the sustained fight {sustained:.1f}. Not counted: "
-             "kills of the boss's adds (an undercount there); off-field phases taken as on-field (a small overcount)")
+             "off-field phases taken as on-field (a small overcount)")
     note = {"label": label, "value": f"{mean:.1f} ravens on average (x{1 + 0.05 * mean:.2f} damage over time)",
             "basis": basis, "confidence": "MEDIUM-LOW", "entry": RAVEN_ENTRY,
             "play": (f"Keep the boss in your Presence: a raven joins every {interval_ms / 1000:g} s. Without it: 0 "
@@ -41200,10 +41376,12 @@ MINION_CATCH = None  # THE USER's rule (aims at you, areas catch); a number (a r
 MINION_CATCH_ROWS = (0.0, 0.5, 1.0)  # (never: PoB's; half of uses; every use; the one-target row is 1 / (N + 1))
 MINION_NO_HEAL = "noheal"  # the row key: none of the build's heals (MECHB90: the minions' own regeneration only)
 MINION_NO_ROUTED = "norouted"  # the row key (MECHB104): none of the damage the build moves from you to a Companion
+MINION_NO_SHIELD = "noshield"  # the row key (MECHB109): without Bone Offering's shield (PoB's)
 MINION_CATCH_RANGE = "range"  # the row key: a ranged minion at its attack range round the boss (R80-9's other reading)
 MINION_CATCH_WORDS = {0.0: "never (PoB's: all alive)", 0.5: "half of uses", 1.0: "every use",
                       MINION_NO_HEAL: "without the heals (Clerics, flasks, Deathmarch; their own regeneration only)",
                       MINION_NO_ROUTED: "without the damage your build moves from you to the Companion (the old reading)",
+                      MINION_NO_SHIELD: "without Bone Offering's shield (PoB's: none of it applied)",
                       "clericstack": "two Skeletal Clerics' Heals on one minion add up (R83-5's upper row)",
                       "clericone": "each Skeletal Cleric heals one minion at a time (R83-5's lower row)",
                       "pack_r82": "ranged minions in R82-1's 3 m disc 2 m from you toward the boss",
@@ -41608,10 +41786,91 @@ def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float]
     return 1 / uses if uses > 0 else 0.0
 
 
+# Last Gasp / Tecrod's Revenge on your minions (MECHB109; coverage templates support_last_gasp_duration_ms,
+# support_last_gasp_attack_and_cast_speed_+%_while_undying, support_last_gasp_minion_soul_eater_while_undying; MECHD15's
+# routed note; an UNDERCOUNT of minions alive: PoB never reads these stats). The game (26650308, gem_stat_descriptions.
+# csd): "[Minion|Minions] from Supported Skills die {0} seconds after their Life is reduced to 0" (support_last_gasp_
+# duration_ms, SupportLastGaspPlayer / SupportTecrodsRevengePlayer), "... gain {0}% increased [Attack] and Cast Speed when
+# their Life is reduced to 0" (Tecrod's Revenge), "... gain [SoulEater|Soul Eater] when their Life is reduced to 0"
+# (Tecrod's Revenge; is_undying_from_last_gasp the state). Patch 0.5.0: "Minions affected by Last Gasp Support or
+# Tecrod's Revenge Lineage Support ... can no longer die during the effect from taking further damage exceeding their
+# Maximum Life". (checked: scratch/mechb108/statuse.py over every 26650308 table for last_gasp / undying stat ids: the two
+# supports' stat sets alone; PoB has no stat map for them.) Read: a supported minion the boss brings to 0 Life fights N s
+# more, so its deaths come at k / (1 + kN) a second, not k (each death N s later; the boss's hits can't end it early):
+# every reader of the boss's kill rate (alive share, Cast on Minion Death, on-death effects) takes that. The speed while
+# undying: its share of the minion's time (k' N) x the speed, shown in the how, not added (a GAP, an UNDERCOUNT);
+# Soul Eater while undying: not read (a GAP). The build's own kills (Minion Pact's sacrifice) aren't delayed here (the
+# Kill isn't Life reduced to 0: UNVERIFIED).
+LAST_GASP_STAT = "support_last_gasp_duration_ms"
+LAST_GASP_SPEED_STAT = "support_last_gasp_attack_and_cast_speed_+%_while_undying"
+LAST_GASP_ENTRY = "model-mechb109-last-gasp"
+
+
+def last_gasp_rate(rate: float, how: str, seconds: float, speed: float = 0.0) -> tuple[float, str]:
+    """(one minion's boss deaths a second with Last Gasp's `seconds` of fighting on, how) from minion_boss_kills'
+    (rate, how); `speed` Tecrod's Revenge's % increased Attack and Cast Speed while undying (shown, not added)."""
+    rate, seconds = max(number(rate), 0.0), max(number(seconds), 0.0)
+    if rate <= 0 or seconds <= 0:
+        return rate, how
+    late = rate / (1.0 + rate * seconds)
+    extra = (f"; each dies {seconds:g} s after its Life reaches 0 (Last Gasp): {late:.4f} deaths/s (was {rate:.4f})"
+             + (f"; +{number(speed):g}% Attack and Cast Speed for those {seconds:g} s, {late * seconds:.1%} of its "
+                f"time: about +{late * seconds * number(speed):.1f}% of its damage, not added (a GAP)"
+                if number(speed) > 0 else ""))
+    return late, how + extra
+
+
+# Bone Offering's shield on your minions (MECHB109; coverage templates bone_offering_damage_taken_+%_final,
+# bone_offering_hit_threshold_%_of_maximum_life, bone_offering_damage_taken_+%_final_after_shield_loss; MECHD15's routed
+# note: an UNDERCOUNT of minions alive, PoB applies none of it: no statMap for these stats in PoB's act_int.lua
+# BoneOfferingPlayer). The game (26650308, bone_offering.csd / skill_stat_descriptions.csd; PoB's copy of the gem text):
+# "Impale a Skeleton on a bone spike to shield your Minions while the spike remains, reducing the amount of damage taken
+# from Hits. Taking a Hit that deals damage above a certain threshold will cause that Minion's shield to absorb all
+# damage from that Hit, then explode. The bone spike is itself a Minion, and shields itself. If it dies, shields on your
+# other Minions disappear": "[Minion|Minions] take {0}% reduced damage from [Hit|Hits] while shielded"
+# (bone_offering_damage_taken_+%_final, by gem level), "Absorbs first [Hit] dealing over {0}% of [Minion|Minion's]
+# maximum life" (bone_offering_hit_threshold_%_of_maximum_life 25), "Shielded [Minion|Minions] take {0}% more Damage for 1
+# second after Shield is lost" (the quality stat, -1.5 a quality: less damage). Read: while the spike stands (PoB keeps
+# it up: the share 1, the spike's own deaths not read here, said), a minion's hits from the boss are multiplied by the
+# reduction, and the first hit over the threshold (after its defences, the lower reading of "dealing") in each shield's
+# life (one shield a cast, lasting the spike's duration: the cast's re-shield, LOW-MEDIUM) is absorbed: of big hits
+# arriving at b a second, the share (1 - e^(-bT)) / (bT) is absorbed. GAP (said): the 1 s after a shield is lost
+# (quality's less damage) isn't read: an UNDERCOUNT of at most 1 s a shield.
+BONE_OFFERING = "Bone Offering"
+BONE_OFFERING_ENTRY = "model-mechb109-bone-offering-shield"
+BONE_OFFERING_TAKEN = "bone_offering_damage_taken_+%_final"
+BONE_OFFERING_THRESHOLD = "bone_offering_hit_threshold_%_of_maximum_life"
+_SHIELD_NOW = [1.0, 0.0, 0.0]  # (the walk's state while one shielded call runs: taken multiplier, threshold, seconds)
+
+
+def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed, shield):
+    """minion_boss_kills with Bone Offering's shield on (BONE_OFFERING's note): hits x shield[1], hits over shield[2]
+    absorbed once a shield[3] s."""
+    _SHIELD_NOW[:] = [max(number(shield[1]), 0.0), max(number(shield[2]), 0.0), max(number(shield[3]), 1e-6)]
+    try:
+        return minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed)
+    finally:
+        _SHIELD_NOW[:] = [1.0, 0.0, 0.0]
+
+
+def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tuple[float, float, float, float] | None:
+    """(share shielded, hit multiplier, absorb threshold in Life, seconds a shield) for minion_boss_kills' `shield`
+    from Bone Offering's stats at its level (activeSkills levelStats), a minion's `life` and the spike's `duration`."""
+    if duration <= 0 or life <= 0:
+        return None
+    taken = number(level_stats.get(BONE_OFFERING_TAKEN))
+    threshold = number(level_stats.get(BONE_OFFERING_THRESHOLD)) or 25.0
+    return 1.0, max(1.0 + taken / 100.0, 0.0), threshold / 100.0 * life, duration
+
+
 def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | None, name: str, boss: str | None,
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
-                      split: float = 0.5, routed: tuple[float, float] | None = None) -> tuple[float, str]:
+                      split: float = 0.5, routed: tuple[float, float] | None = None,
+                      shield: tuple[float, float, float, float] | None = None) -> tuple[float, str]:
     """(one minion's deaths a second to the boss's hits, how) for minion skill `name` (see MINION_CATCH's note).
+    `shield` (MECHB109, BONE_OFFERING_SHIELD's note): (the share of the fight it is shielded, the multiplier on its hit
+    damage taken while shielded, the hit size in its Life above which the first hit a shield is absorbed, the seconds a
+    shield lasts): the rate is the shielded and unshielded walks weighted by that share.
     `defence`: the bridge's useRates minionDefence; `life` / `regen`: its minionLife / minionLifeRegen; `place`: {"melee",
     "range"} (useRates minionMelee / minionRange); `boss`: the preset's name; `slow`: the boss's action time over its
     unslowed cadence (the build's Slows, >= 1); `catch`: None for THE USER's rule, MINION_CATCH_RANGE for the rule with a
@@ -41621,6 +41880,15 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     the boss's uses that land on you, the damage each such use moves from you to this minion's Life)."""
     pool = number(life) + number((defence or {}).get("EnergyShield"))
     flat = catch if isinstance(catch, (int, float)) else None
+    if shield is not None and pool > 0 and min(number(shield[0]), 1.0) > 0:  # (MECHB109: Bone Offering's shield)
+        up = min(number(shield[0]), 1.0)
+        plain, plain_how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed)
+        guarded, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
+                                     shield)
+        rate = up * guarded + (1 - up) * plain
+        return rate, (f"{plain_how}; shielded {up:.0%} of the fight by Bone Offering (hits x{number(shield[1]):.2f}, the "
+                      f"first hit over {number(shield[2]):,.0f} a shield absorbed, a shield every {number(shield[3]):g} s): "
+                      f"{guarded:.3f} deaths/s shielded, {rate:.3f} over the fight")
     if pool <= 0 or (flat is not None and flat <= 0):
         return 0.0, (f"{name}: no Life read for its minion (0)" if pool <= 0 else
                      f"{name}: no boss use reaches it (never: all alive)")
@@ -41657,6 +41925,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                   for r in rows if (areas.get(r["id"]) or {}).get("kind") == "area"}  # (MECHB92: R83-7's bands)
         mean = sum(covers.values()) / len(covers) if covers else 0.0
         lethal, chip, reach, kinds, walk = 0.0, 0.0, 0.0, {}, {}
+        big: dict[float, float] = {}  # (MECHB109: hits over Bone Offering's threshold while shielded)
         for row in rows:
             hit = sum(_minion_hit_taken(defence, kind, raw * boss_hits.part_factor(kind, origin))
                       for kind, (raw, origin) in row["hit"].items())
@@ -41671,6 +41940,10 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
             kinds[what] = kinds.get(what, 0) + 1
             reach += share
             chance = land * share / len(rows)
+            hit *= _SHIELD_NOW[0]  # (MECHB109: Bone Offering's taken multiplier while shielded; 1 otherwise)
+            if _SHIELD_NOW[1] > 0 and hit > _SHIELD_NOW[1] and chance > 0:  # (its absorbed big hits, thinned below)
+                big[hit] = big.get(hit, 0.0) + chance
+                continue
             if chance > 0 and hit > 0:  # (rounded to 2% of the pool: the walk's size and cache)
                 size = 1.0 if hit >= pool else min(max(round(hit / pool * 50), 1) / 50, 0.98)
                 walk[size] = walk.get(size, 0.0) + chance
@@ -41678,6 +41951,15 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                 lethal += land * share
             else:
                 chip += land * share * hit
+        if big:  # (MECHB109) the first big hit a shield absorbed: shields every T s, big hits at b a use-time
+            per_s = sum(big.values()) / (bosses.USE_EVERY.get(preset, bosses.USE_EVERY[bosses.DEFAULT])
+                                         * max(number(slow), 1.0))
+            kept = 1.0 - ((1.0 - math.exp(-per_s * _SHIELD_NOW[2])) / (per_s * _SHIELD_NOW[2]) if per_s > 0 else 1.0)
+            for hit_big, chance_big in big.items():
+                size = 1.0 if hit_big >= pool else min(max(round(hit_big / pool * 50), 1) / 50, 0.98)
+                walk[size] = walk.get(size, 0.0) + chance_big * kept
+                if hit_big >= pool:
+                    lethal += chance_big * kept * len(rows)
         lethal, chip, reach = lethal / len(rows), chip / len(rows), reach / len(rows)
         if flat is None:
             reach_how = (f"{reach:.3f} of uses reach it (THE USER's 'aims at you, areas catch'; {apart_how}; it stands "
