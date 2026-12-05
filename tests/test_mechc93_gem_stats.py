@@ -215,3 +215,13 @@ def test_animus_exchange_turns_recovered_life_into_ward():
     assert models.animus_exchange_ward(level, 4.0, 2000.0, 1000.0, {models.ANIMUS_ENTRY}) == (0.0, "")
     assert models.animus_exchange_ward({}, 4.0, 2000.0, 1000.0) == (0.0, "")
     assert _pob_value(models.ANIMUS_WARD_STAT) == {models.ANIMUS_WARD_PCT}
+
+
+def test_devour_regenerates_its_value_per_target():
+    from builder.search import recovery
+
+    rate, how = recovery.devour_life(337, 0.5, "the main skill")
+    assert rate == 168.5 and "targets/s" in how
+    assert recovery.devour_life(337, 0.0, "no targets") == (0.0, "")
+    assert recovery.devour_life(0, 1.0, "") == (0.0, "")
+    assert recovery.DEVOUR_LIFE_STAT == "wyvern_devour_life_restoration"  # (a level stat: 337 at level 20)

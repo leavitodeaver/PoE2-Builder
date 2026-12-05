@@ -642,3 +642,19 @@
             "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/animus_exchange.csd"]
   test_in_game: "With 1,000 Life and 0 Runic Ward, use Animus Exchange at level 20: about 560 Runic Ward, 800 Life gone."
   status: proposed
+
+- id: model-mechc93-devour-life
+  title: "Devour regenerates Life for each corpse or Cullable enemy it devours (PoB: none)"
+  kind: model
+  model: recovery
+  stats: ["wyvern_devour_life_restoration"]
+  skill: [Devour]
+  confidence: MEDIUM
+  notes: >-
+    recovery.devour_life (MECHC93; recovery.DEVOUR's note), added to the Life income in Assumptions' recovery block: the
+    level value (337 at 20) x Devour's targets a second (its uses: the main skill at its share of the fight, a side group
+    at its use rate; corpse_model / the Hollow Focus bells hold the uses to its targets). One target a use (its extra
+    nearby Corpses not counted, the lower reading). An UNDERCOUNT of Life recovery before.
+  sources: ["builder/search/recovery.py (DEVOUR, devour_life)", "builder/search/assumptions.py (devour_life)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (WyvernDevourPlayer)"]
+  status: proposed

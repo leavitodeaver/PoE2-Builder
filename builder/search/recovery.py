@@ -3916,3 +3916,26 @@ def wildwood_persistence(texts: list[str], stats: dict,
                   f"Rows: the whole-fight average {bonus * below:.1f}% (lower); hits stacking before a refill not "
                   f"followed (lower). PoB parses the line only in part and applies none of it"),
         "play": "Its recovery grows as you lose Life: it counts while you're below Full Life"}]
+
+
+# Devour's Life (MECHC93; the coverage slice's open row wyvern_devour_life_restoration, an UNDERCOUNT of Life recovery:
+# PoB reads it nowhere (checked: SkillStatMap / Modules, no "wyvern_devour"), nor did recovery.py). The game (PoB act_str.lua
+# WyvernDevourPlayer = ActiveSkills: "devour a Corpse or Cullable enemy, and additional nearby Corpses. For each enemy or
+# corpse devoured, you regenerate life and gain a Power Charge"; wyvern_devour.csd "Regenerates {0} life per enemy or
+# Corpse consumed over 1 second": 10 at level 1, 337 at 20, 391 at 22). Read: one target a use (a corpse, or a Hollow Focus
+# bell, assumptions' BELL_EATERS; its extra nearby Corpses only where corpses lie together: not counted, the lower
+# reading, said), at Devour's own uses a second (the main skill at its share of the fight; a side group at its use rate,
+# conditions.skill_use_rate), which corpse_model already holds to its targets (0 with none: needs_a_target_note). The Life
+# comes over 1 s: as a rate, the value x uses a second. Caveats checked (by meaning: every Stats id holding devour,
+# game 26650308: wyvern_devour_life_restoration and wyvern_devour_flask_charm_charge_gain_chance_% (its quality, a
+# charge chance) on WyvernDevourPlayer only; poe2db not checked).
+DEVOUR, DEVOUR_LIFE_STAT = "Devour", "wyvern_devour_life_restoration"
+
+
+def devour_life(value: float, uses: float, uses_how: str) -> tuple[float, str]:
+    """(Life a second, how) from Devour's regeneration per target (see above)."""
+    value, uses = max(_num(value), 0.0), max(_num(uses), 0.0)
+    if value <= 0 or uses <= 0:
+        return 0.0, ""
+    return value * uses, (f"Devour regenerates {value:,.0f} Life a target over 1 s x {uses:.3f} targets/s ({uses_how}; "
+                          "one a use: its extra nearby Corpses not counted)")

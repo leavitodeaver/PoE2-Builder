@@ -11250,6 +11250,27 @@ class Assumptions:
                     held[key] = share
         build.ward_held = (scales, held)
 
+    def devour_life(self, main: str | None, main_uses: float) -> tuple[float, str]:
+        """(MECHC93, recovery.DEVOUR's note) Devour's Life a second: its level value and its uses a second (the main skill
+        at `main_uses`, its share of the fight; a side group at its use rate)."""
+        build = self.build
+        found = [s for s in build.call("activeSkills", levelStats=[recovery_mod.DEVOUR])["skills"]
+                 if s.get("name") == recovery_mod.DEVOUR and not s.get("disabled")]
+        if not found:
+            return 0.0, ""
+        value = number((found[0].get("levelStats") or {}).get(recovery_mod.DEVOUR_LIFE_STAT))
+        if main == recovery_mod.DEVOUR:
+            return recovery_mod.devour_life(value, main_uses, "the main skill at its share of the fight")
+        result = build.call("groups")
+        where = [g["index"] for g in result["groups"] if g.get("enabled") is not False
+                 and any(n["name"] == recovery_mod.DEVOUR and n.get("enabled", True) for n in g.get("gems") or [])]
+        best = (0.0, "")
+        for row in build.call("useRates", indices=sorted(where))["rates"] if where else []:
+            each, why, low = conditions_mod.skill_use_rate(row, models.press_choices(build))
+            if each > best[0]:
+                best = (each, why + ("; LOW" if low else ""))
+        return recovery_mod.devour_life(value, *best)
+
     def animus_exchange_ward(self, skills: list[dict]) -> tuple[float, str]:
         """(MECHC93, models.ANIMUS_EXCHANGE's note) Animus Exchange's Runic Ward a second: its level stats and cooldown
         (activeSkills), maximum Life and the Life the build recovers a second (as ward_feeds reads it)."""
@@ -11840,6 +11861,9 @@ class Assumptions:
                                                      number(stats.get("Speed")) * main_share)  # (MECHC45)
             if life_s > 0:
                 income.add("LifeOnEventRecovery", life_s, wind_how)
+        devour_rate, devour_how = self.devour_life(main, number(stats.get("Speed")) * main_share)  # (MECHC93)
+        if devour_rate > 0:
+            income.add("LifeOnConsumeRecovery", devour_rate, devour_how)
         if recovery.GHOST_DANCE in present:  # (MECHC27) Ghost Dance's ES regeneration while a Shroud was lost recently
             from builder.search import boss_hits
 
