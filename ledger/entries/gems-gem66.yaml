@@ -1,0 +1,273 @@
+# GEM66 (5 Dec 2026): gem stats from the coverage ranking's gem-stat "behaviour" slice (coverage_claims.md), each with
+# its evidence: read by a model of ours, or settled as moving nothing the tool calculates.
+
+- id: model-gem66-shotgun-spread
+  title: "Merging crossbow bolts: the fragments' spread decides how many reach the boss at point-blank (an OVERCOUNT before: all taken to hit)"
+  kind: model
+  model: shotgun_fragments_share
+  stats: ["projectiles_normal_distribution_spread_standard_deviation", "projectile_distance_variance"]
+  skill: [Incendiary Shot, Fragmentation Rounds, Permafrost Bolts, Galvanic Shards]
+  confidence: LOW
+  notes: >-
+    models._shotgun_count (GEM66): of a use's N fragments (PoB's ProjectileCount), N x erf(asin(r / d) / (sd sqrt 2))
+    reach a boss of hit radius r (bosses.hit_radius, the headline ObjectSize / 10) at point-blank d (conditions.
+    MELEE_DISTANCE 2 m, as GEM29's Nova cut), sd = projectiles_normal_distribution_spread_standard_deviation (game
+    26650308 GrantedEffectStatSets: Incendiary Shot 9, Fragmentation Rounds 8, Permafrost Bolts 14, Galvanic Shards 14;
+    spread mean 0) read as DEGREES (MEDIUM-LOW, MEDIUM for Galvanic Shards by video: no stat text states the unit; the game's other spread stats are degrees:
+    total_projectile_spread_angle_override 80 / 300, minimum_per_projectile_spread_angle_degrees 30; RESEARCH51 read 8 the
+    same way; VIDEO, GEM66's helper: youtube 37EmOqhu-Yo (Galvanic Shards, 0.4) at 20-28 s / 22.5-26.5 s, a single
+    volley's dense core ~25 degrees across with tails to ~35-40, a 14-degree SD fits, radians or a narrow line ruled
+    out: MEDIUM for Galvanic; the other three not seen on video). Those fragments still Merge into one hit (the GEM2 entry's LOW). Rows: the boss's upper size, from 1 m,
+    every fragment (the reading before), PoB's one. projectile_distance_variance 10 (each fragment's range +-10%) moves
+    nothing at point-blank: these sets carry no range override, so the fragments fly far past the boss. Nothing else
+    changes the spread (checked: the 26 Stats ids holding "spread" against Mods, PassiveSkills and every player skill /
+    support stat set, game 26650308: no player mod or passive; the crossbow recoil buff on Incendiary Shot widens it per
+    back-to-back shot, NOT counted: an OVERCOUNT left, its per-stack value not in the exported tables). PoB reads none of
+    these (grep over vendor/PathOfBuilding-PoE2/src outside Data/Skills: no hit). The vertical spread
+    (projectiles_normal_distribution_height_*) is left to MECHC93's slice (taken to stay on a standing boss's body).
+  sources: ["builder/search/models.py (_shotgun_count, shotgun_spread_share, SHOTGUN_SPREAD_SD)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json (IncendiaryShotPlayer, FragmentationRoundsPlayer, PermafrostBoltsPlayer, GalvanicShardsPlayer)",
+            "scratch/manager/research/frostwall-breakers-frag-gelid-embrace-r51.md (R51: the 8 read as degrees)"]
+  test_in_game: "Fire Galvanic Shards at a training dummy from 2 m and count the fragments that hit (about 3.7 of 8 at a 14-degree spread on a 0.3 m body)."
+  status: proposed
+
+# Batch 1 (GEM66, 5 Dec): slice stats a model of ours already reads, or whose effect a model of that skill settles. Each
+# checked by reading the model's code path (a read-only helper's per-stat report, spot-checked: assumptions.py's
+# ICESTORM_LIMIT_STAT call, models HAZARD_LAYOUTS "Conductive Runes", SKITTERING_DEATHS, VINE_LIMIT); the skill list is
+# only the skills the audit left open, and only where the model covers that skill.
+
+- id: model-gem66-read-limits-and-counts
+  title: "Counts, limits and intervals our skill models already read or encode (Grim Pillars, Ice Fragments, Hailstorm, Conductive Runes, Spear of Solaris' kin, Bone Cage, Starborn Onslaught, Glacial Cascade, Fortress)"
+  kind: model
+  model: skill_count_models
+  stats: ["grim_pillars_number_of_pillars_to_create", "ice_fragment_auto_aim_radius", "active_skill_cannot_manually_reload",
+          "rune_hazard_number_of_runes_to_create", "ring_of_bone_maximum_number_of_rings", "fissures_nova",
+          "upheaval_number_of_spikes", "wall_is_created_in_a_circle_instead"]
+  skill: [Grim Pillars, Ice Fragments, Load Hailstorm Rounds, Conductive Runes, Bone Cage, Starborn Onslaught,
+          Glacial Cascade, Fortress I, Fortress II]
+  confidence: LOW
+  notes: >-
+    Grim Pillars: grim_pillars_number_of_pillars_to_create read from levelStats (Assumptions.grim_pillars /
+    side_grim_pillars; GRIM_PILLARS_MADE 8 the fallback) into grim_pillars_model / pillar_explosions (made x speed).
+    Ice Fragments (Escape Shot's and Fragments of the Past's): ice_fragment_auto_aim_radius 2 enters the reach in
+    Assumptions.fragment_child_cut as FRAGMENT_AUTO_AIM 0.2 m (headline, the 0.1 m unit) with a 2 m row (both
+    UNVERIFIED). Load Hailstorm Rounds: active_skill_cannot_manually_reload read by hailstorm_rounds_model as "only the
+    build's own reloads count" (the reload_up share). Conductive Runes: rune_hazard_number_of_runes_to_create 10 in
+    HAZARD_LAYOUTS (hazard_count_model / hazards_on_boss, made = min(cap, 10 ...)). Bone Cage: one ring of spikes
+    (BONE_CAGE_RING in spell_cascade_model / spell_echo_model: its area a single ring Nova), the value 1.
+    Starborn Onslaught: fissures_nova as the "nova" layout in fissure_count_model (a ring out from the impact: all at
+    the boss, MEDIUM). Glacial Cascade: upheaval_number_of_spikes 8 enters FISSURE_ALONG (6 of 8 at the boss, rows 5 /
+    7; R42-5's geometry) in fissure_count_model. Fortress I / II: wall_is_created_in_a_circle_instead read as a ring on
+    Flame Wall (Conditions._flame_wall: FLAME_WALL_RING, the plain uptime instead of the line's); on Voltaic Barrier the
+    same reading is said UNVERIFIED in its note; other walls take no reading from it (their wall hits a boss inside it
+    either way).
+  sources: ["builder/search/models.py (grim_pillars_model, FRAGMENT_AUTO_AIM, hailstorm_rounds_model, HAZARD_LAYOUTS, BONE_CAGE_RING, fissure_count_model, FISSURE_ALONG)",
+            "builder/search/assumptions.py (grim_pillars, fragment_child_cut)", "builder/search/conditions.py (_flame_wall, FLAME_WALL_RING)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed beyond each model's own test_in_game."
+  status: proposed
+
+- id: model-gem66-settled-by-skill-models
+  title: "Stats whose effect the model of that skill builds in (petals, lances, crystal reach, Ahn's Citadel's wall, Escape Shot's landing)"
+  kind: model
+  model: skill_models_settled
+  stats: ["base_skill_cannot_generate_midnight_star_petals", "unique_nattblom_crystal_radius", "cannot_inflict_bloodstone_lance",
+          "wall_is_created_along_a_fissure_instead", "projectile_distance_override"]
+  skill: [Midnight Zenith, Shattering Spite, Ahn's Citadel, Escape Shot]
+  confidence: LOW
+  notes: >-
+    Each skill's model takes the stat's effect as its own reading (COV43's rule kept: the stats a model only counts as 0
+    on a lone boss, or names without using, stay OPEN: number_of_branching_fissures, Coursing Current's
+    cannot_chain_to_previous_targets / projectile_only_collide_with_wet_targets, skill_is_not_considered_a_skill,
+    tornado_shot_projectile_range): base_skill_cannot_generate_midnight_star_petals (midnight_zenith_model: petals only
+    from the main skill's crits, the crystals' own give none, HIGH); unique_nattblom_crystal_radius (midnight_explosions:
+    every crystal blast reaches the boss, a 2.2 m blast 0.8 m from it, MEDIUM); cannot_inflict_bloodstone_lance
+    (shattering_spite_model: lances come only from the build's other Spear skills' hits, Assumptions.spear_hits);
+    wall_is_created_along_a_fissure_instead (shield_wall_model: Ahn's Citadel reshapes and lengthens the same wall, no
+    extra hit, R52-1 MEDIUM-HIGH); projectile_distance_override 20 (Escape Shot: its arrow lands where you leapt FROM,
+    at your fight distance from the boss: escape_arrow_hits / Assumptions.escape_misses, MEDIUM-HIGH with a clip).
+  sources: ["builder/search/models.py (midnight_zenith_model, midnight_explosions, shattering_spite_model, shield_wall_model, escape_arrow_hits)",
+            "builder/search/assumptions.py (spear_hits, escape_misses)"]
+  test_in_game: "Not needed beyond each model's own test_in_game."
+  status: proposed
+
+- id: gem66-melee-dash-placement
+  title: "Unarmed / Rake dash placement offset: where the dash ends next to its target (no number the tool calculates)"
+  kind: gem_stat
+  match: '^melee_dash_placement_added_range$'
+  replace: []
+  stats: ["melee_dash_placement_added_range"]
+  skill: [Crushing Fear, Killing Palm, Rake, Staggering Palm]
+  confidence: theory
+  notes: >-
+    Game 26650308 GrantedEffectStatSets: -3 (Killing Palm, Crushing Fear, Staggering Palm), -7 (Rake), -8 (Elemental
+    Siphon): the dash's landing point 0.3-0.8 m short of / into its target. No stat text (the game's .csd and PoB's
+    descriptions have no line for it); PoB reads it nowhere (grep over vendor src outside Data/Skills: no hit); no Mod
+    or passive carries it (Mods 26650308). Our fight distance for a melee build is the melee standoff
+    (conditions.MELEE_DISTANCE) whatever the dash's end point, and no model reads where a dash lands (checked: grep
+    -i dash over builder/search: only Tempest Bell's Perfectly Timed dash). Moves no number (theory: it only places
+    the character).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "builder/search/conditions.py (MELEE_DISTANCE)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+# Batch 2 (GEM66, 5 Dec).
+
+- id: gem66-pob-totem-identity
+  title: "Totem identity stats: PoB makes these skills totems from their skill types / baseFlags / the support's addFlags"
+  kind: gem_stat
+  match: '^(?:is_ranged_attack_totem|is_spell_totem|supported_by_spell_totem|totem_has_ancestral_warrior_spirit)$'
+  replace: []
+  stats: ["is_ranged_attack_totem", "is_spell_totem", "supported_by_spell_totem", "totem_has_ancestral_warrior_spirit"]
+  skill: [Artillery Ballista, Mortar Cannon, Siege Ballista, Dark Effigy, Spell Totem, SupportMetaTotemSpellTotemPlayer,
+          Ancestral Warrior Totem]
+  confidence: datamined
+  notes: >-
+    Game 26650308 GrantedEffectStatSets: is_ranged_attack_totem on Siege Ballista, Artillery Ballista, Mortar Cannon
+    (and the meta Ballista); is_spell_totem on Spell Totem's summon and Dark Effigy; supported_by_spell_totem on Spell
+    Totem's support; totem_has_ancestral_warrior_spirit on Ancestral Warrior Totem. None has a stat text (game .csd and
+    PoB descriptions) and no Mod, passive, Soul Core or per-level row carries any (checked: Mods, PassiveSkills,
+    SoulCores, GrantedEffectsPerLevel stat columns). PoB counts these skills as totems another way: baseFlags totem =
+    true on ArtilleryBallistaPlayer, SiegeBallistaPlayer, MetaMortarCannonPlayer, DarkEffigyPlayer,
+    AncestralWarriorTotemPlayer (Data/Skills act_str / act_int), skillTypes SummonsTotem / SummonsAttackTotem /
+    TotemsAreBallistae, and Spell Totem's support adds UsedByTotem / SupportedBySpellTotem with addFlags totem = true
+    to the spells it supports (CalcActiveSkill.lua 224-227 applies addFlags; 356-392 the totem base; 649 the Totem
+    keyword flag). Spell Totem's own summon carries no damage. So the totem status these stats name is already PoB's.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcActiveSkill.lua 224-227, 356-392, 649",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (SupportMetaTotemSpellTotemPlayer addFlags)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem66-no-effect-aim-placement-identity
+  title: "Aiming, placement, input and entity-identity stats: no number the tool calculates"
+  kind: gem_stat
+  match: '^(?:is_spectral_bell_shockwave|is_cluster_grenade_bomblet|is_player_earthquake|is_shield_barricade_segment|is_feral_invocation|skill_cannot_be_knocked_back|projectiles_move_with_precise_movement|use_scaled_contact_offset|blink_valid_placement_search_radius|spectre_warp_start_distance|spectre_warp_end_distance|command_target_rarity_prioritisation_radius|minion_aggro_radius_\+%|leap_maximum_allowed_path_distance|skill_can_be_queued_on_cooldown)$'
+  replace: []
+  stats: ["is_spectral_bell_shockwave", "is_cluster_grenade_bomblet", "is_player_earthquake", "is_shield_barricade_segment",
+          "is_feral_invocation", "skill_cannot_be_knocked_back", "projectiles_move_with_precise_movement",
+          "use_scaled_contact_offset", "blink_valid_placement_search_radius", "spectre_warp_start_distance",
+          "spectre_warp_end_distance", "command_target_rarity_prioritisation_radius", "minion_aggro_radius_+%",
+          "leap_maximum_allowed_path_distance", "skill_can_be_queued_on_cooldown"]
+  skill: [Hollow Focus, Hollow Resonance, Cluster Grenade, Earthquake, Shield Wall, SupportFeralInvocationPlayer,
+          Black Powder Blitz, Explosive Demise, Explosive Spear, Storm Lance, Glacial Lance, Blink, "Spectre: {0} ",
+          Command, Unearth, Disengage, Flame Breath]
+  confidence: theory
+  notes: >-
+    Each sits only in its skills' own stat sets (game 26650308 GrantedEffectStatSets: HollowFocusNovaPlayer /
+    HollowResonancePlayer, ClusterGrenadeMiniPlayer, EarthquakePlayer, ShieldWallPlayer, SupportFeralInvocationPlayer,
+    BlackPowderBlitzPlayer / DodgeRollPlayer, ExplosiveSpearPlayer / StormLancePlayer, GlacialLancePlayer, BlinkPlayer /
+    BlinkSandPlayer, SummonSpectrePlayer, CommandCorpseBeetleExplodePlayer, UnearthPlayer, DisengagePlayer,
+    WyvernFlameBreathPlayer; the other rows are monsters'). None has a stat text in the game's .csd files or PoB's
+    descriptions, no Mod, passive, Soul Core or per-level row carries any (checked: Mods, PassiveSkills, SoulCores,
+    GrantedEffectsPerLevel stat columns), PoB reads none (grep over vendor src outside Data/Skills and StatDescriptions:
+    no hit) and nothing in builder/ or engine/ does. What the ids say: is_* flags name the entity the game spawns (the
+    Bell's shockwave, a mini grenade, the player's Earthquake, a Shield Wall segment, the Feral Invocation clone): the
+    skills' damage is scored through their own stat sets either way; the player not knocked back while using the skill;
+    a projectile's path precision and contact offset; Blink's landing search; where Spectres teleport to follow you;
+    which enemy Command / Unearth's minions prefer (a lone boss is the only target); Disengage's leap path; queueing
+    Flame Breath during its cooldown (input). Readings of the ids (theory): none sets a damage, rate, area, chance or
+    duration the tool uses.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "data/game-26650308/files/data/statdescriptions (no line)",
+            "vendor/PathOfBuilding-PoE2/src (no reader)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-gem66-pustule-sooner-burst
+  title: "Poison Spores / Toxic Domain: stored Poison speeds the attached Pustule's fuse (an UNDERCOUNT of bursts before; the stored 'more' was taken over the whole 15 s)"
+  kind: model
+  model: pustule_cap
+  stats: ["toxic_pustule_duration_expires_1%_faster_per_x_stored_poison_damage_multiplied_by_sixty",
+          "toxic_pustule_burst_base_radius_+1_per_x_stored_poison", "toxic_pustule_max_additional_burst_base_radius_+"]
+  skill: [Poison Spores, Toxic Domain, Toxic Growth]
+  confidence: LOW
+  notes: >-
+    models.pustule_sooner_fuse / pustule_cap (GEM66). The expiry stat (no game text; TriggeredPoisonSporesExplosion,
+    ToxicDomainPustuleExplosion, ToxicGrowthPlayer, game 26650308) is 0.48 x the 1%-more stat at every gem level 15-40
+    (0.5 at 1-10; GrantedEffectStatSetsPerLevel), so the bridge's storedPoisonPerPercent gives it. Headline: 1% faster
+    per X = 0.48 x per stored (the value as it stands, MEDIUM-LOW: "multiplied by sixty" leaves the unit UNVERIFIED; rows
+    X / 60 and X x 60, and no speed-up, the reading before). Stored Poison grows at the build's Poison DPS P
+    (pustule_stored's reading, the boss's Poisons reaching its Pustule: R26-79, LOW-MEDIUM), so the fuse ends at T with
+    T + P T^2 / (200 X) = 15 s: a burst every T with P T stored (e.g. 50,000 Poison DPS at gem 20: 4.4 s, +229% more,
+    instead of 15 s and +300%). Toxic Growth's ground Pustules don't store the boss's Poison (R26-79): no speed-up.
+    The stored burst radius (+0.1 m per X, up to +1.5 m: "Stored Poison adds up to 1.5 metre to base explosion radius",
+    skill_stat_descriptions.csd) changes nothing on the boss an attached Pustule rides on (it bursts at its centre);
+    Toxic Growth's ground Pustules take the +1.5 m as pustule_cap's row (TOXIC_STORED_BURST). Not counted, OPEN:
+    pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet (12 x per a minute when Wet: ~+3% more, ~3%
+    sooner over a fuse; the build's Wet source not read).
+  sources: ["builder/search/models.py (pustule_sooner_fuse, PUSTULE_EXPIRY_PER_MORE, pustule_cap, pustule_stored)",
+            "engine/bridge.lua (useRates storedPoisonPerPercent)",
+            "data/game-26650308/tables/GrantedEffectStatSetsPerLevel.json (TriggeredPoisonSporesExplosion)",
+            "data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd"]
+  test_in_game: "Attach a Poison Spores Pustule to a training dummy and Poison it heavily: it should burst well before 15 s."
+  status: proposed
+
+- id: model-gem66-own-projectile-range
+  title: "Firebolt / Fireball / Molten Blast's own projectile range caps the search's distance trial (Molten Blast 6 m)"
+  kind: model
+  model: projectile_reach
+  stats: ["projectile_maximum_range_override"]
+  skill: [Fireball, Firebolt, Molten Blast]
+  confidence: datamined
+  notes: >-
+    conditions.projectile_reach / distance_candidates (GEM66): SKILL_RANGE_OVERRIDE (game 26650308 GrantedEffectStatSets:
+    FireboltPlayer 100, FireballPlayer 120, MoltenBlastPlayer 60, i.e. 10 / 12 / 6 m; every player set carrying it) is the
+    main skill's reach in place of the 12 m base (RESEARCH29 R29-2), scaled by Projectile Range lines (UNVERIFIED whether
+    they scale an override, R30-8 (3)). So the "just beyond a 'further than N m' line" trial is not offered past it
+    (Molten Blast at 6.5 m: an OVERCOUNT prevented; Firebolt / Fireball reach past every trial distance). The secondary
+    sets' -60 / -30 (FireballSecondaryProjectilePlayer, MoltenBlastSecondaryPlayer) start at the impact on the boss and
+    move nothing here. PoB reads none of it (grep over vendor src outside Data/Skills: no hit).
+  sources: ["builder/search/conditions.py (SKILL_RANGE_OVERRIDE, projectile_reach, distance_candidates)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed (game data)."
+  status: proposed
+
+- id: model-gem66-cannot-return
+  title: "Lightning Spear / Glacial Lance: projectiles that can't return get no returned hit (an OVERCOUNT before with Breachlord's Amalgam)"
+  kind: model
+  model: return_model
+  stats: ["projectiles_cannot_return"]
+  skill: [Glacial Lance, Lightning Spear]
+  confidence: datamined
+  notes: >-
+    models.return_model (GEM66): CANNOT_RETURN, the skills whose stat set carries projectiles_cannot_return (implicit on
+    LightningSpearPlayer and GlacialLancePlayer only; checked every GrantedEffectStatSets row and the Mods / PassiveSkills
+    stat columns, game 26650308; no stat text; PoB reads it nowhere), get no returned hit whatever makes projectiles
+    return (Breachlord's Amalgam would, for Cold / Lightning projectile skills: both are).
+  sources: ["builder/search/models.py (CANNOT_RETURN, return_model)", "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed (game data)."
+  status: proposed
+
+- id: gem66-pob-instant-skill
+  title: "base_skill_is_instant: PoB has these skills as Instant (SkillType.Instant, castTime 0)"
+  kind: gem_stat
+  match: '^base_skill_is_instant$'
+  replace: []
+  stats: ["base_skill_is_instant"]
+  skill: [Eternal March, Pinnacle of Power]
+  confidence: datamined
+  notes: >-
+    PoB's data gives both skills SkillType.Instant and castTime = 0 (Data/Skills/other.lua EternalMarchPlayer,
+    PinnacleOfPowerPlayer), the stat's meaning ("is instant": no use time); so the instant use is already PoB's.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (EternalMarchPlayer, PinnacleOfPowerPlayer)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem66-bridge-projectile-flag
+  title: "base_is_projectile on four sets PoB leaves unflagged: the bridge gives them PoB's projectile flag (an UNDERCOUNT before)"
+  kind: gem_stat
+  match: '^base_is_projectile$'
+  replace: []
+  stats: ["base_is_projectile"]
+  skill: [Acidic Concoction, Coursing Current, Mirror of Refraction, Runeforged Blades]
+  confidence: datamined
+  notes: >-
+    engine/bridge.lua installAreaDamageFlag (GEM66): every PoB stat set carrying base_is_projectile gets baseFlags.projectile,
+    PoB's only source of the projectile ModFlag (CalcActiveSkill 170-179). Without it these sets missed "increased
+    Projectile Damage" and the other projectile lines: Acidic Concoction's Acidic Burst set, Coursing Current,
+    Mirror of Refraction, Runeforged Blades (PoB's Data/Skills other.lua / sup_int.lua / act_int.lua: baseFlags without
+    projectile). Test: tests/test_gem66_engine.py (Acidic Burst with 100% increased Projectile Damage).
+  sources: ["engine/bridge.lua (installAreaDamageFlag)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcActiveSkill.lua 170-179",
+            "tests/test_gem66_engine.py"]
+  test_in_game: "Not needed (game data)."
+  status: proposed

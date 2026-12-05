@@ -1796,7 +1796,7 @@ def distance_candidates(lines: list[str], main_types: set[str], presence_radius:
     Presence answer of 11 Nov, the player moves so the boss is in or out of the Presence as needed)."""
     natural = natural_distance(main_types, skill)
     found = [natural]
-    reach = projectile_reach(lines, main_types)[0]
+    reach = projectile_reach(lines, main_types, skill)[0]
     for text in lines:
         if m := DISTANCE_LINE.search(text):
             found.append(MELEE_DISTANCE)
@@ -1841,16 +1841,32 @@ PROJECTILE_BASE_RANGE = 12.0  # m (RESEARCH29 R29-2: about 12-15 m, MEDIUM-LOW; 
 PROJECTILE_RANGE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Projectile Range$", re.I)
 
 
-def projectile_reach(lines: list[str], main_types: set[str]) -> tuple[float | None, str]:
-    """(metres the main skill's projectiles reach, how), or (None, "") when no Projectile Range line changes it or the main
-    skill isn't a Projectile skill (the note above)."""
+# (GEM66; the coverage ranking's projectile_maximum_range_override) A skill's own range: Firebolt 10 m, Fireball 12 m,
+# Molten Blast 6 m (projectile_maximum_range_override 100 / 120 / 60, game 26650308 GrantedEffectStatSets FireboltPlayer,
+# FireballPlayer, MoltenBlastPlayer; checked: every player set carrying it; their secondary projectiles' -60 / -30 start at
+# the impact, on the boss, so they move nothing here). It replaces the base range for that main skill (HIGH: the game's own
+# value), so the "further than N m" trial isn't offered past it (Molten Blast at 6.5 m for a "further than 6m" line would
+# score hits that can't land). Whether Projectile Range lines scale an override is UNVERIFIED (R30-8 (3)): taken to scale
+# it, as the base. PoB reads none of it (grep over vendor src outside Data/Skills: no hit).
+SKILL_RANGE_OVERRIDE = {"Firebolt": 10.0, "Fireball": 12.0, "Molten Blast": 6.0}  # metres
+
+
+def projectile_reach(lines: list[str], main_types: set[str], skill: str = "") -> tuple[float | None, str]:
+    """(metres the main skill's projectiles reach, how), or (None, "") when no Projectile Range line changes it, the main
+    skill has no range of its own (SKILL_RANGE_OVERRIDE) or it isn't a Projectile skill (the note above)."""
     if "Projectile" not in (main_types or set()):
         return None, ""
     inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in lines if (m := PROJECTILE_RANGE_LINE.match(str(t).strip())))
-    if inc == 0:
+    own = SKILL_RANGE_OVERRIDE.get(skill)
+    if inc == 0 and own is None:
         return None, ""
-    reach = PROJECTILE_BASE_RANGE * max(1 + inc / 100, 0.0)
+    base = own if own is not None else PROJECTILE_BASE_RANGE
+    reach = base * max(1 + inc / 100, 0.0)
+    if own is not None:
+        return reach, (f"{skill}'s projectiles reach {reach:g} m (its own range {own:g} m, "
+                       f"projectile_maximum_range_override" + (f", {inc:+g}% Projectile Range, taken to scale it: UNVERIFIED"
+                                                               if inc else "") + ")")
     return reach, (f"your projectiles reach about {reach:g} m ({inc:+g}% Projectile Range on a base of "
                    f"{PROJECTILE_BASE_RANGE:g} m, RESEARCH29 R29-2, MEDIUM-LOW: the base is about 12-15 m, so "
                    f"{PROJECTILE_BASE_RANGE * 1.25 * max(1 + inc / 100, 0.0):g} m at its upper end)")

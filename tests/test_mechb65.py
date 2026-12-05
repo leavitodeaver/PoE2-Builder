@@ -125,8 +125,9 @@ def test_merging_fragments_get_one_returned_fragment_not_all_of_them():
     types = {"Attack", "Projectile", "Lightning"}
     gems = [{"name": "Galvanic Shards"}, {"name": "Breachlord's Amalgam"}]
     mods, notes = models.return_model([], {"PierceCount": 1, "ProjectileCount": 8}, shards, types, gems, {"Crossbow"})
-    assert mods[0]["scale"] == pytest.approx(100.0 / 8)
-    assert "one returned fragment for the 8" in notes[0]["basis"] and "+100.0%" in notes[0]["basis"]
+    frags = models._shotgun_count(shards, {"ProjectileCount": 8}, shards)[0]  # (GEM66: those the spread lands)
+    assert mods[0]["scale"] == pytest.approx(100.0 / frags, abs=1e-3)
+    assert f"one returned fragment for the {frags:g}" in notes[0]["basis"] and "+100.0%" in notes[0]["basis"]
     frost = models.Skill("Frostbolt", group=1, spell=True)
     mods, _ = models.return_model([], {"PierceCount": 1, "ProjectileCount": 8}, frost, {"Spell", "Projectile", "Cold"},
                                   [{"name": "Frostbolt"}, {"name": "Breachlord's Amalgam"}], set())

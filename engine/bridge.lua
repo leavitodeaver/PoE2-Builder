@@ -3011,6 +3011,21 @@ local function installAreaDamageFlag()
 				set.baseFlags = set.baseFlags or { }
 				set.baseFlags.area = true
 			end
+			-- (GEM66; the coverage ranking's base_is_projectile) the same for the game's projectile marking: PoB's
+			-- projectile ModFlag comes from baseFlags.projectile only (CalcActiveSkill 170-179), and four player sets
+			-- carry base_is_projectile without it (Acidic Concoction's Acidic Burst, Coursing Current, Mirror of
+			-- Refraction, Runeforged Blades; COVC1's flagcheck found every other carrier flagged): "increased Projectile
+			-- Damage" and the other projectile lines missed them (an UNDERCOUNT)
+			local projectile = false
+			for _, stat in ipairs(set.stats or { }) do
+				if stat == "base_is_projectile" then
+					projectile = true
+				end
+			end
+			if projectile and not (set.baseFlags and set.baseFlags.projectile) then
+				set.baseFlags = set.baseFlags or { }
+				set.baseFlags.projectile = true
+			end
 		end
 	end
 end

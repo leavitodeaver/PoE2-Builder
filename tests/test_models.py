@@ -3469,13 +3469,17 @@ def test_pustule_stored_poison_is_scored_for_a_carried_pustule():
     assert models.pustule_stored([rate], 1_000_000, 15)[0] == 300
     assert models.pustule_stored([rate], 0, 15) == (0.0, "")
     assert models.pustule_stored([{"speed": 1.2}], 10_000, 15) == (0.0, "")
+    # (GEM66) the stored Poison also speeds the attached Pustule's fuse: it bursts every T s with 10,000 x T stored
+    sooner = models.pustule_sooner_fuse(10_000, 15, 969)
+    assert 7.5 < sooner < 8.5
     mods, notes = models.pustule_cap([rate], "Poison Spores", 10_000)
-    scored, _ = models.pustule_cap([rate], "Poison Spores")
-    assert mods[:1] == scored and mods[1] == models.line("1% more Damage", 150_000 / 969, skill="Poison Spores")
-    assert len(notes) == 2 and notes[1]["value"] == "x2.55 (without it: x1)" and "R26-79" in notes[1]["basis"]
+    assert mods[0]["value"] == pytest.approx(100 * (1 / sooner / 1.2 - 1), abs=1e-3)
+    assert mods[1] == models.line("1% more Damage", 10_000 * sooner / 969, skill="Poison Spores")
+    assert len(notes) == 2 and notes[1]["value"] == f"x{1 + 10_000 * sooner / 969 / 100:.2f} (without it: x1)"
+    assert "R26-79" in notes[1]["basis"] and "no speed-up (15.0 s" in notes[1]["basis"]
     assert notes[1]["confidence"] == "LOW-MEDIUM" and "Without it: x1" in notes[1]["play"]
-    mods, notes = models.pustule_cap([{**rate, "speed": 0.05}], "Poison Spores", 10_000)  # (under 1 / 15 a second)
-    assert mods == [models.line("1% more Damage", 150_000 / 969, skill="Poison Spores")] and len(notes) == 1
+    mods, notes = models.pustule_cap([{**rate, "speed": 0.05}], "Poison Spores", 10_000)  # (under 1 / T a second)
+    assert mods == [models.line("1% more Damage", 10_000 * sooner / 969, skill="Poison Spores")] and len(notes) == 1
     mods, notes = models.pustule_cap([{**rate, "pustuleLimit": 6}], "Toxic Growth", 10_000)  # (ground: not scored)
     assert not [m for m in mods if m.get("line") == "1% more Damage"] and "with it: x2.55" in notes[-1]["value"]
 

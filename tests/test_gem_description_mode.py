@@ -1761,7 +1761,8 @@ def test_nova_projectiles_send_one_of_a_circle_at_the_boss():
     assert models._shotgun_count(shards, {"ProjectileCount": 10}, shards)[0] == 1
     assert models.shotgun_fragments_share(shards, {"ProjectileCount": 10}, shards)[0] == 0.0
     plain = Skill(name="Galvanic Shards")
-    assert models.shotgun_fragments_share(plain, {"ProjectileCount": 10}, plain)[0] == 900
+    hits = 10 * models.shotgun_spread_share(models.SHOTGUN_SPREAD_SD["Galvanic Shards"], 0.3, 2.0)  # (GEM66: the spread)
+    assert models.shotgun_fragments_share(plain, {"ProjectileCount": 10}, plain)[0] == pytest.approx(100 * (hits - 1))
     hvr = Skill(name="High Velocity Rounds", support_stats=nova)
     mods, notes = models.nova_projectiles_model(hvr, {"ProjectileCount": 7}, {})
     assert mods[0]["value"] == pytest.approx(100 * (1 / 7 - 1), abs=1e-3) and notes[0]["confidence"] == "LOW"

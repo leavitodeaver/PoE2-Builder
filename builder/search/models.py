@@ -7158,7 +7158,52 @@ def _shotgun_count(skill: Skill, stats: dict, main: Skill | None) -> tuple[float
                       f"m), not all {count:g} (an OVERCOUNT before; rows: {unaimed:.2f} if the circle ignores the aim "
                       f"(R39-12, N x 2 asin(r / d) / 360 degrees); all {count:g} if the circle doesn't apply, "
                       "UNVERIFIED)")
+    sd = SHOTGUN_SPREAD_SD.get(skill.name)
+    if sd:  # (GEM66: the fragments' spread, an OVERCOUNT before: every fragment was taken to hit)
+        from builder.search.conditions import MELEE_DISTANCE
+
+        radius = bosses.hit_radius(stats)[0]
+        upper = bosses.hit_radius(stats, "upper")[0]
+        share = shotgun_spread_share(sd, radius, MELEE_DISTANCE)
+        hits = count * share
+        return hits, (f"{count:g} fragments a use, spread round the aim (projectiles_normal_distribution_spread_standard_"
+                      f"deviation {sd:g}, read as degrees: MEDIUM-LOW, the unit isn't stated): {hits:.2f} reach a boss "
+                      f"{radius:g} m in radius at point-blank ({MELEE_DISTANCE:g} m; {100 * share:.0f}%), all assumed to "
+                      f"land together and Merge into one hit (LOW). Rows: {count * shotgun_spread_share(sd, upper, MELEE_DISTANCE):.2f} "
+                      f"at the boss's upper size ({upper:g} m); {count * shotgun_spread_share(sd, radius, SHOTGUN_CLOSE):.2f} "
+                      f"from {SHOTGUN_CLOSE:g} m; all {count:g} if every fragment lands (the reading before); "
+                      "Without it: x1, PoB's one fragment")
     return count, ""
+
+
+# (GEM66; the coverage ranking's projectile_distance_variance / projectiles_normal_distribution_spread_standard_deviation)
+# The Merging crossbow skills' fragments fly out round the aim with a normal spread (game 26650308 GrantedEffectStatSets:
+# projectiles_normal_distribution_spread_standard_deviation 9 Incendiary Shot, 8 Fragmentation Rounds, 14 Permafrost Bolts,
+# 14 Galvanic Shards; spread mean 0). The unit isn't stated (no stat text: PoB's and the game's descriptions have none); read
+# as DEGREES, the game's unit for every other spread angle it states (total_projectile_spread_angle_override 80 / 300,
+# minimum_per_projectile_spread_angle_degrees 30, fixed_projectile_spread 30; RESEARCH51 R51 read Fragmentation Rounds'
+# 8 the same way): MEDIUM-LOW. A fragment reaches a boss of hit radius r from d metres when its angle is within asin(r / d)
+# (all of them when d <= r): the share erf(asin(r / d) / (sd sqrt 2)). Point-blank is conditions.MELEE_DISTANCE, as the
+# Nova cut above (GEM29). Nothing in the game changes the spread for these skills (checked: every Stats id holding
+# "spread" (26 ids) against Mods, PassiveSkills and the player skill / support stat sets: none of Mods / passives carries
+# a projectile-spread stat; the only skill-set ones are other skills' fixed arcs; game 26650308) except the crossbow
+# recoil buff on Incendiary Shot (crossbow_barrage_recoil_per_shot 1, up to 8 stacks over 0.3 s: BuffDefinitions
+# crossbow_barrage_recoil carries the spread / height deviation stats; R38): back-to-back shots spread wider, NOT counted
+# (an OVERCOUNT left, UNVERIFIED by how much: its per-stack value isn't in the exported tables). The vertical spread
+# (projectiles_normal_distribution_height_*: mean 3, deviation 20) is taken to stay on a standing boss's body (not cut:
+# MECHC93's slice). projectile_distance_variance 10 (each fragment's range varies by 10%) moves nothing here: their range
+# is far past point-blank (these sets carry no range override). PoB reads none of these stats (checked: grep over
+# vendor/PathOfBuilding-PoE2/src outside Data/Skills: no hit).
+SHOTGUN_SPREAD_SD = {"Incendiary Shot": 9.0, "Fragmentation Rounds": 8.0, "Permafrost Bolts": 14.0, "Galvanic Shards": 14.0}
+SHOTGUN_CLOSE = 1.0  # m: the "standing in its body" row
+
+
+def shotgun_spread_share(sd_degrees: float, radius: float, metres: float) -> float:
+    """The share of normally spread fragments (sd in degrees round the aim) that reach a boss of `radius` m `metres` away."""
+    if sd_degrees <= 0 or metres <= radius:
+        return 1.0
+    half = math.degrees(math.asin(radius / metres))
+    return math.erf(half / (sd_degrees * math.sqrt(2.0)))
 
 
 def shotgun_fragments_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
@@ -29765,6 +29810,13 @@ def return_share(texts: list[str], main: Skill | None, main_types: set[str], gro
 # mirror_return_model below (RESEARCH64 R64-3 / R64-10).
 
 
+# (GEM66; the coverage ranking's projectiles_cannot_return) The skills whose projectiles never return: the game's
+# projectiles_cannot_return, implicit on LightningSpearPlayer and GlacialLancePlayer only (checked: every
+# GrantedEffectStatSets row, Mods and PassiveSkills stat columns, game 26650308; no stat text; PoB reads it nowhere).
+# Both are Cold / Lightning projectile skills Breachlord's Amalgam would otherwise make return (an OVERCOUNT before).
+CANNOT_RETURN = frozenset({"Lightning Spear", "Glacial Lance"})
+
+
 def return_model(texts: list[str], stats: dict, main: Skill | None, main_types: set[str], group_gems: list[dict],
                  weapon_types: set[str], mirror: bool = False) -> tuple[list[dict], list[dict]]:
     """Returning projectiles' second boss hit (the rule above): `1% more Damage` on the main skill for the share of its
@@ -29773,6 +29825,10 @@ def return_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
     LOW row on its copies' returns)."""
     if main is None or "Projectile" not in main_types:
         return [], []
+    if main.name in CANNOT_RETURN:  # (GEM66: an OVERCOUNT before, Breachlord's Amalgam's return on these)
+        return [], [{"label": f"{main.name}'s projectiles can't return", "value": 0, "confidence": "HIGH",
+                     "basis": "its stat set carries projectiles_cannot_return (game 26650308): no returned hit, whatever "
+                              "makes projectiles return"}]
     names = {g.get("name") for g in group_gems if g.get("enabled", True)}
     arrows = main.attack and "Bow" in weapon_types
     pierce = min(1.0, max(0.0, number(stats.get("PierceCount"))))
@@ -36213,6 +36269,34 @@ def pustules_on_boss(n: float, radius: float, burst: float = TOXIC_BURST) -> flo
     return min(n, max(1.0, n * ((radius + burst) / TOXIC_SPREAD) ** 2))
 
 
+# (GEM66; the coverage ranking's toxic_pustule_* templates) The attached Pustule's fuse runs faster as it stores Poison:
+# "expires 1% faster per x stored poison damage multiplied by sixty" (toxic_pustule_duration_expires_1%_faster_per_x_
+# stored_poison_damage_multiplied_by_sixty; no game text; on TriggeredPoisonSporesExplosion, ToxicDomainPustuleExplosion,
+# ToxicGrowthPlayer, game 26650308). Its value per gem level is 0.48 x the 1%-more stat's (0.5 at levels 1-10; checked
+# every level of GrantedEffectStatSetsPerLevel: 466 / 969 at 20, 2178 / 4540 at 40), so the bridge's
+# storedPoisonPerPercent gives it. Headline: the value read as it stands, X = 0.48 x per (MEDIUM-LOW: the same scale as
+# the more, as a pair of matched effects would be); "multiplied by sixty" makes the unit UNVERIFIED either way, so rows
+# take X / 60 and X x 60. With stored Poison growing at the build's Poison DPS P (pustule_stored's reading), the fuse runs
+# at 1 + P t / (100 X): it ends at T with T + P T^2 / (200 X) = F (the base 15 s fuse), so a Pustule bursts every T with
+# P T stored. Only Poison Spores' and Toxic Domain's Pustules (attached to the boss): Toxic Growth's ground Pustules don't
+# store the boss's Poison (R26-79). Not counted (sized): Overgrown Pustules growing "as though dealt" 12 x per a minute
+# when Wet (pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet, 12.0-12.5 x the 1%-more value at every
+# level): 0.2 x per a second, at most +3% more and ~3% sooner over a 15 s fuse; the stored burst radius
+# (toxic_pustule_burst_base_radius_+1_per_x_stored_poison, up to +1.5 m, toxic_pustule_max_additional_burst_base_radius_+)
+# changes nothing on the boss its Pustule rides on (Toxic Growth's ground Pustules: pustule_cap's +1.5 m row).
+PUSTULE_EXPIRY_PER_MORE = 0.48
+
+
+def pustule_sooner_fuse(poison_dps: float, fuse: float, per: float, unit: float = 1.0) -> float:
+    """The attached Pustule's fuse with stored Poison speeding it (see above): T with T + P T^2 / (200 X) = fuse,
+    X = PUSTULE_EXPIRY_PER_MORE x per x unit. The fuse itself with no Poison or no stat."""
+    x = PUSTULE_EXPIRY_PER_MORE * per * unit
+    if poison_dps <= 0 or fuse <= 0 or x <= 0:
+        return fuse
+    a = poison_dps / (200.0 * x)
+    return (-1.0 + math.sqrt(1.0 + 4.0 * a * fuse)) / (2.0 * a)
+
+
 def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float = 0.0,
                 radius: float = 0.3, stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The Pustule Explosion held to one a fuse (Poison Spores, Toxic Domain: one per enemy) or to its Limit a fuse
@@ -36225,8 +36309,21 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
         return [], []
     fuses = [number(r.get("detonationTime")) for r in rates if number(r.get("detonationTime")) > 0]
     fuse = min(fuses) if fuses else PUSTULE_FUSE
-    stored_more, stored_how = pustule_stored(rates, poison_dps, fuse)
     ground = name in PUSTULE_LIMIT
+    sooner_rows = ""
+    if not ground:  # (GEM66: stored Poison makes the attached Pustule expire sooner; see pustule_sooner_fuse)
+        per = min((number(r.get("storedPoisonPerPercent")) for r in rates if number(r.get("storedPoisonPerPercent")) > 0),
+                  default=0.0)
+        sooner = pustule_sooner_fuse(poison_dps, fuse, per)
+        if sooner < fuse:
+            sooner_rows = (f"; it bursts after {sooner:.2f} s, not {fuse:.1f} s: stored Poison speeds its fuse (1% faster per "
+                           f"{PUSTULE_EXPIRY_PER_MORE:g} x the 1%-more amount, the stat's value read as it stands: MEDIUM-LOW). "
+                           f"Rows: the value / 60 ({pustule_sooner_fuse(poison_dps, fuse, per, 1 / 60):.2f} s), x 60 "
+                           f"({pustule_sooner_fuse(poison_dps, fuse, per, 60.0):.2f} s), no speed-up ({fuse:.1f} s, the "
+                           "reading before)")
+            fuse = sooner
+    stored_more, stored_how = pustule_stored(rates, poison_dps, fuse)
+    stored_how += sooner_rows
     stored_mods: list[dict] = []
     if stored_more > 0 and not ground:  # (MECHB34, R26-79: scored; Toxic Growth's ground Pustules aren't carried)
         stored_mods = [line("1% more Damage", stored_more, skill=name)]
@@ -36236,8 +36333,7 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
                      "harder; the Poisons you inflict on the boss are taken to reach the Pustule attached to it (ASSUMED, "
                      "LOW-MEDIUM, RESEARCH26 R26-79: Toxic Domain's own text, its Pustules \"can be Poisoned\" and are "
                      "only ever on enemies; Poison Spores \"can also be Poisoned\"; patch 0.4.0's shared rule): "
-                     f"{stored_how}. Its sooner burst isn't sized (the stat's units are UNVERIFIED): bursting sooner "
-                     "stores less per burst but bursts more often, not counted either way",
+                     f"{stored_how}",
             "play": f"Poison the boss while its Pustule waits. Without it: x1; with it: the explosion x"
                     f"{1 + stored_more / 100:.2f}, sooner too",
             "confidence": "LOW-MEDIUM"}]
@@ -36262,7 +36358,8 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
     if share >= 1.0 and still >= 1.0:
         return stored_mods, stored
     share *= still
-    fuse_text = f"{fuse:.1f} s fuse{'' if fuses else ' (base; PoB gave no Detonation Time)'}"
+    fuse_text = (f"{fuse:.2f} s fuse (stored Poison speeding it)" if sooner_rows else
+                 f"{fuse:.1f} s fuse{'' if fuses else ' (base; PoB gave no Detonation Time)'}")
     if ground:
         return [raw_mod("DPS", "MORE", 100 * (share - 1), name)] + stored_mods, [{
             "label": f"{name}: at most its Pustule Limit bursts a fuse*", "value": f"x{share:.3f}",
@@ -36287,9 +36384,9 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
     return [raw_mod("DPS", "MORE", 100 * (share - 1), name)] + stored_mods, [{
         "label": f"{name}: one Pustule on the boss at a time*", "value": f"x{share:.3f}",
         "basis": f"PoB counts {speed:.2f} Pustule Explosions/s; the game allows one Pustule per enemy, bursting after its "
-                 f"{fuse_text}: {1 / fuse:.3f}/s. Not "
-                 "counted (undercount side): stored Poison making it burst sooner (its harder burst: the stored-Poison "
-                 "row), and Pustules on adds",
+                 f"{fuse_text}: {1 / fuse:.3f}/s" + (" (stored Poison speeding its fuse: GEM66, the stored-Poison note)"
+                                                    if sooner_rows else "") + ". Not "
+                 "counted (undercount side): Pustules on adds",
         "confidence": "MEDIUM (game files and poe2db agree on one Pustule and the 15 s fuse)"}] + stored
 
 
