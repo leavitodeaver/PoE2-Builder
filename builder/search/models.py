@@ -20071,42 +20071,6 @@ def hazard_slow_mods(texts: list[str], main: str | None, gems: set[str]) -> tupl
                   "hits (survival, 'when Hit' sources), no damage")}]
 
 
-# Rip (MECH137; coverage template create_life_remnant_on_melee_kill_bleeding_enemy_%: PoB maps it to nothing, so its
-# Remnants gave nothing). The game (26650308 gem_stat_descriptions.csd 18750; SupportRipPlayer constant stats 100 / 10 /
-# 5000, rip_support_life_remnant_creation_radius 15): "Supported Skills create a Blood Remnant when dealing a killing blow
-# to a Bleeding Enemy. Remnants created this way increase Life regeneration rate by 10% for 5 seconds when collected, up
-# to a maximum of 100%". Kills come only from the boss preset's adds (kill_rate's enemies a second, build.kills; a lone
-# boss: 0, its own death ends the fight). Those taken as the supported skill's killing blows when Rip supports the MAIN
-# skill (the build's damage; LOW, every add taken as killed by it, as kill_rate's own reading), none when it supports a
-# side skill (its share of the killing blows isn't read: 0, said). The add Bleeding at the kill: the main skill's Bleed
-# chance on Hit (PoB's BleedChanceOnHit, LOW: earlier hits' Bleeds on the add read as one roll). Each Remnant is made
-# within 1.5 m of the add and taken as collected (the melee play: you stand at the kill; MEDIUM-LOW). Each collected one
-# is its own 10% for 5 s, up to 100% (the text): the mean is 10% x Remnants a second x 5 s, capped at 100% (the cap on the
-# mean, LOW). Handed to PoB as "LifeRegen" INC (ModParser 180 "life regeneration rate"). Recovery only: no damage.
-RIP_SUPPORT, RIP_REGEN, RIP_SECONDS, RIP_CAP = "Rip", 10.0, 5.0, 100.0
-
-
-def rip_remnant_mods(kills: tuple | None, bleed_chance: float, in_main: bool) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for Rip (the note above): `kills` build.kills (enemies/s, all/s, how), `bleed_chance` the main
-    skill's Bleed chance on Hit (%), `in_main` Rip supports the main skill."""
-    label = "Rip: Blood Remnants from killing Bleeding enemies (Life Regeneration rate)*"
-    adds, how = ((max(number(kills[0]), 0.0), str(kills[2])) if kills and len(kills) >= 3 else
-                 (0.0, "the build's kills weren't read"))
-    if not in_main:
-        return [], [{"label": label, "value": "+0%", "confidence": "LOW",
-                     "basis": "Rip supports a side skill: its share of the killing blows isn't read, so 0 (an undercount "
-                              "where that skill kills the adds)"}]
-    bleed = min(max(bleed_chance, 0.0), 100.0) / 100
-    rate = adds * bleed
-    value = min(RIP_CAP, RIP_REGEN * rate * RIP_SECONDS)
-    return ([raw_mod("LifeRegen", "INC", value)] if value > 0 else []), [{
-        "label": label, "value": f"+{value:.1f}%", "confidence": "LOW",
-        "basis": (f"{how}; each a killing blow of the main skill on an add Bleeding {bleed:.0%} of the time (its Bleed chance "
-                  f"on Hit): {rate:.3f} Blood Remnants a second, each collected (the melee play) for +{RIP_REGEN:g}% Life "
-                  f"Regeneration rate for {RIP_SECONDS:g} s, up to {RIP_CAP:g}%: +{value:.1f}% on average (PoB maps Rip "
-                  "to nothing: 0 before). Recovery only, no damage")}]
-
-
 # Freeze buildup from ailment Magnitude (MECH94; the manager 14:20, RESEARCH36 R36-9, research/ailment-magnitude-vs-
 # freeze-electrocute-buildup.md, MEDIUM-HIGH: an OVERCOUNT). "N% increased Magnitude of Non-Damaging Ailments you inflict"
 # (the Thane Grannell rune, the Breaking Point notable, ...) raises Chill and Shock Magnitude; Freeze has no Magnitude

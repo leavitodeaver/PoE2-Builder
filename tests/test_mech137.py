@@ -50,19 +50,15 @@ def test_bridge_reads_aura_effect_for_heart_of_ice():
     assert 'auraMore = jsonNumber(mods:More(cfg, "AuraEffect"))' in body
 
 
-def test_rip_blood_remnants_raise_life_regeneration_from_bleeding_add_kills():
+def test_mech_a_section_does_not_read_rips_stats():
+    """Rip's Blood Remnants are MECH-C's (model-mechc94-rip-regeneration: recovery.rip_regen / Assumptions.rip_regeneration).
+    MECH137's duplicate (models.rip_remnant_mods + its hook) was removed by MECH138: merged with MECH-C's it counted twice."""
     import inspect
-    import pytest
-    from builder.search import assumptions, models
-    assert (models.RIP_REGEN, models.RIP_SECONDS, models.RIP_CAP) == (10.0, 5.0, 100.0)  # SupportRipPlayer's stats
-    kills = (0.4, 0.4, "adds")
-    mods, notes = models.rip_remnant_mods(kills, 50.0, True)
-    # 0.4 kills/s x 50% Bleeding = 0.2 Remnants/s, each 10% for 5 s: +10% on average
-    assert mods == [models.raw_mod("LifeRegen", "INC", 10.0)] and "Recovery only" in notes[0]["basis"]
-    assert models.rip_remnant_mods(kills, 100.0, True)[0][0]["value"] == pytest.approx(20.0)
-    assert models.rip_remnant_mods((10.0, 10.0, "x"), 100.0, True)[0][0]["value"] == 100.0  # the cap
-    assert models.rip_remnant_mods((0.0, 0.0, "lone boss"), 100.0, True)[0] == []  # no adds: nothing
-    side_mods, side_notes = models.rip_remnant_mods(kills, 100.0, False)
-    assert side_mods == [] and "side skill" in side_notes[0]["basis"]
-    assert models.rip_remnant_mods(None, 100.0, True)[0] == []
-    assert "models.rip_remnant_mods(getattr(build, \"kills\", None)" in inspect.getsource(assumptions)
+    from builder.search import assumptions, conditions, models
+    assert not hasattr(models, "rip_remnant_mods") and not hasattr(models, "RIP_SUPPORT")
+    rip_stats = ("create_life_remnant_on_melee_kill_bleeding_enemy_%", "rip_support_life_regeneration_rate_+%",
+                 "rip_support_buff_base_duration", "rip_support_life_remnant_creation_radius")
+    for module in (models, conditions):
+        src = inspect.getsource(module)
+        assert not any(stat in src for stat in rip_stats), module.__name__
+    assert "models.rip_" not in inspect.getsource(assumptions)
