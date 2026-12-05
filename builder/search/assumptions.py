@@ -1675,6 +1675,28 @@ def charm_stats(build: Build) -> dict:
     return {"_charm_charges": spent, "_charm_basis": basis}
 
 
+def charm_slow_texts(build: Build, texts: list[str]) -> tuple[list[str], str]:
+    """(MECHC95: recovery.CHARM_SLOW_POTENCY's note) (the build's lines with "... Slowing Potency of Debuffs on You if you've
+    used a Charm Recently" scaled by the share of the fight with a charm used in the past 4 s, how); unchanged without
+    such a line."""
+    from builder.search import flasks
+
+    if not any(recovery_mod.CHARM_SLOW_POTENCY.match(t.strip()) for t in texts):
+        return texts, ""
+    gain = flasks.Charges.of(build)
+    equipped = getattr(build, "equipped", {}) or {}
+    uses = 0.0
+    for slot in flasks.CHARM_SLOTS[:gain.charm_limit]:
+        if (option := equipped.get(slot)) is not None:
+            info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
+            uses += flasks.uses_per_second(info, gain, option.raw, None)[0]
+    share, row = recovery_mod.charm_recent_share(uses)
+    return recovery_mod.charm_slow_potency(texts, share), (
+        f"Slowing Potency 'if you've used a Charm Recently': {uses:.3f} charm uses a second, a use in the past 4 s "
+        f"{share:.0%} of the fight (random times; evenly spaced {row:.0%}, a row)" if uses > 0 else
+        "Slowing Potency 'if you've used a Charm Recently': no charm used, so none")
+
+
 def saitha_supports(build: Build, main: models.Skill | None) -> dict:
     """(MECH124, A45-20) The main skill's support stats Saitha's Spear reads (models.SAITHA_SUPPORT_STATS: Rupture, Rusted
     Spikes), {} without a main skill."""
@@ -6669,7 +6691,7 @@ class Assumptions:
         if any(recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts):  # (MECHC35: Ab Aeterno's own Slow)
             reliant = any(s.name == "Cast on Dodge" for s in found) or any(
                 ROLL_RELIANT.search(t) and not recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts)
-            slow, slow_how = recovery_mod.overencumbrance_slow(texts, reliant)
+            slow, slow_how = recovery_mod.overencumbrance_slow(charm_slow_texts(build, texts)[0], reliant)  # (MECHC95)
             if slow > 0:
                 hand_mods = hand_mods + [models.raw_mod("ActionSpeed", "INC", -slow, tag="Overencumbrance")]
             hand_notes = hand_notes + [{
@@ -7146,13 +7168,18 @@ class Assumptions:
                          if m.get("tag") == "BossShock" and m.get("name") == "DamageTaken")
         own = sum(number(m.get("value")) for m in self.mods or []
                   if m.get("tag") == "BossChill" and m.get("name") == "ActionSpeed")
+        chill_texts, charm_slow_how = charm_slow_texts(build, texts)  # (MECHC95: recovery.CHARM_SLOW_POTENCY)
         inc, frozen, chill_rows = boss_hits.chill_and_freeze_on_you(
-            chill_seen, freeze_seen, texts,
+            chill_seen, freeze_seen, chill_texts,
             bool(config_in.get("conditionChilled") or config_in.get("conditionOnChilledGround")),
             bool(config_in.get("conditionFrozen")), (1 + shock_taken / 100) / (1 + last_shock / 100), own)
         if inc:
             hand_mods = hand_mods + [models.raw_mod("ActionSpeed", "INC", inc, tag="BossChill")]
-        hand_notes = hand_notes + chill_rows
+        hand_notes = hand_notes + chill_rows + ([{
+            "label": "Slowing Potency on you after a charm use*", "value": charm_slow_how.split(": ", 1)[-1],
+            "basis": charm_slow_how + " (recovery.CHARM_SLOW_POTENCY; PoB parses none of the line)",
+            "confidence": "MEDIUM-LOW", "play": "Keep using your charms: the line holds only for 4 s after a use"}]
+            if charm_slow_how else [])
         # (MECHC50; THE USER'S RULING 21 Nov 04:32 "Avoided, time cost counted"; the manager 05:15 / 07:25 / 08:22, R41-2)
         # the time spent moving out of the boss's red-flash attacks comes off your attacking: boss_hits.red_flash_time_share
         # (MECH-D's: its red-flash USES a second x 0.75 s, LOW) as Speed MORE -share (every skill's use rate; not

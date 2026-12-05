@@ -17,3 +17,16 @@ def test_corrupted_charm_duration_only_lengthens_corrupted_charms():
     assert abs(flasks.duration({**charm, "corrupted": True}, gain) - 4.0 * 1.58) < 1e-9
     # a corrupted FLASK isn't a charm: the line doesn't touch it
     assert flasks.duration({"kind": "Flask", "duration": 4.0, "corrupted": True}, gain) == 4.0
+
+
+def test_charm_slow_potency_scales_by_the_recent_share():
+    from builder.search import recovery
+
+    share, row = recovery.charm_recent_share(0.25)
+    assert abs(share - (1 - 2.718281828459045 ** -1)) < 1e-9 and row == 1.0
+    assert recovery.charm_recent_share(0.0) == (0.0, 0.0)
+    line = "20% reduced Slowing Potency of Debuffs on You if you've used a Charm Recently"
+    out = recovery.charm_slow_potency([line, "other"], 0.5)
+    assert out == ["10% reduced Slowing Potency of Debuffs on You", "other"]
+    assert recovery.SLOW_POTENCY.match(out[0])
+    assert recovery.charm_slow_potency([line], 0.0) == []

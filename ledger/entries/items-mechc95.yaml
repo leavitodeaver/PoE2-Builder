@@ -17,3 +17,38 @@
   sources: ["builder/search/flasks.py (CORRUPTED_CHARM_DURATION, corrupted_charm_duration, duration)",
             "engine/bridge.lua (bridge.flaskData's corrupted)"]
   status: proposed
+
+- id: no-effect-mechc95-dodge-roll-avoids-all-hits
+  title: "Ab Aeterno: Dodge Roll avoids all Hits (dodge_roll_can_avoid_all_damage): no headline number moves"
+  kind: pob_gap
+  match: '^Dodge Roll avoids all Hits$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    The game's Dodge Roll already avoids the boss's Hits except the red-flash skills that carry
+    base_skill_cannot_be_avoided_by_dodge_roll(_or_evaded)_or_blocked (boss_hits' docstring, RESEARCH15; KeywordPopups
+    Bulwark "Dodge Roll cannot Avoid Damage" names the default it removes). This line (UniqueDodgeRollAvoidAllDamage1
+    alone, checked: Mods rows naming dodge_roll_can_avoid_all_damage, game 26650308) lets a roll pass through those too.
+    Our headline already AVOIDS every red-flash hit by moving out at one roll's time (THE USER, 21 Nov 04:32 "Avoided,
+    time cost counted": boss_hits.red_flash_time_share, red_flash_avoid_seconds at the build's own roll time), so rolling
+    through instead of out costs the same roll and saves no hit (MECHD10's note at red_flash_avoid_seconds); the other
+    hits' dodge share is THE USER's 2 in 3 by movement (ON_YOU_DODGE), which the line doesn't change. Only the "tanks"
+    row (red-flash hits land in full) would differ: a row, not the headline. (poe2db not checked.)
+  sources: ["builder/search/boss_hits.py (red_flash_time_share, red_flash_avoid_seconds, ON_YOU_DODGE)"]
+  status: proposed
+
+- id: model-mechc95-charm-slow-potency
+  title: "N% reduced Slowing Potency of Debuffs on You if you've used a Charm Recently (recovery.CHARM_SLOW_POTENCY)"
+  kind: pob_gap
+  model: recovery
+  match: '^\d+(\.\d+)?% (increased|reduced) Slowing Potency of Debuffs on You if you''ve used a Charm Recently$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    Assumptions' charm_slow_texts: the build's charm uses a second u (flasks.uses_per_second over its equipped charms) ->
+    a use in the past 4 s 1 - e^(-4u) of the fight (row min(1, 4u)); the line becomes the plain "Slowing Potency of
+    Debuffs on You" line at that share, read by the boss's Chill on you (boss_hits.boss_chill_on_you) and
+    Overencumbrance (recovery.overencumbrance_slow). PoB parses none of it (ModCache 3112). No charm: 0.
+  sources: ["builder/search/recovery.py (CHARM_SLOW_POTENCY, charm_recent_share, charm_slow_potency)",
+            "builder/search/assumptions.py (charm_slow_texts and its two callers)"]
+  status: proposed

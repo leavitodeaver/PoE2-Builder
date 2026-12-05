@@ -2463,6 +2463,37 @@ OVERENCUMBRANCE = re.compile(r"^Gain Overencumbrance for (\d+(?:\.\d+)?) seconds
 OVERENCUMBERED_SLOW = 10.0  # % a stack (KeywordPopups Overencumbered: "Slows by 10%")
 SLOW_POTENCY = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Slowing Potency of Debuffs on You$", re.I)
 NO_SLOW_POTENCY = re.compile(r"^Your speed is unaffected by Slows$", re.I)  # (slows_have_no_potency_on_you)
+# (MECHC95; the coverage audit's open affix row 4.5, the Ulaman belt suffix AbyssModBeltUlamanSuffixReducedSlowPotency
+# SelfIfCharmedRecently, (17-25)%; an UNDERCOUNT of Slow resistance for a charm user) "N% reduced Slowing Potency of
+# Debuffs on You if you've used a Charm Recently": PoB parses none of it (ModCache 3112: the whole text left over). Read
+# as the plain SLOW_POTENCY line x the share of the fight with a charm used in the past 4 s ("Recently"), from the
+# build's charm uses a second u (flasks.uses_per_second over its equipped charms): 1 - e^(-4u), uses at random times (a
+# charm fires on its own event; MEDIUM-LOW), row min(1, 4u) (evenly spaced). Its readers: SLOW_POTENCY's (the boss's
+# Chill on you, Overencumbrance). No charm: 0.
+CHARM_SLOW_POTENCY = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Slowing Potency of Debuffs on You if you've used "
+                                r"a Charm Recently$", re.I)
+RECENTLY_SECONDS = 4.0
+
+
+def charm_recent_share(uses: float) -> tuple[float, float]:
+    """(CHARM_SLOW_POTENCY's note) (the share of the fight with a charm used in the past 4 s at `uses` a second, at random
+    times; the row with them evenly spaced)."""
+    if uses <= 0:
+        return 0.0, 0.0
+    return 1 - math.exp(-RECENTLY_SECONDS * uses), min(1.0, RECENTLY_SECONDS * uses)
+
+
+def charm_slow_potency(texts: list[str], share: float) -> list[str]:
+    """(CHARM_SLOW_POTENCY's note) the build's lines with each charm-conditioned Slowing Potency line turned into the plain
+    SLOW_POTENCY line at `share` of its value (dropped at 0)."""
+    out = []
+    for t in texts:
+        if m := CHARM_SLOW_POTENCY.match(t.strip()):
+            if share > 0:
+                out.append(f"{float(m.group(1)) * share:g}% {m.group(2)} Slowing Potency of Debuffs on You")
+            continue
+        out.append(t)
+    return out
 
 
 def overencumbrance_slow(texts: list[str], reliant: bool) -> tuple[float, str]:
