@@ -4131,3 +4131,40 @@ def healing_runes(pulses: list[dict], pool: float, income: float) -> tuple[float
                         f"build regains) to heal allies {heal:,.1f} Life a second (split between hurt minions; not fed to "
                         "their Life yet). Rows: it loses Ward only while an ally is below full Life (UNVERIFIED): 0 lost "
                         "without minions")
+
+
+# Rip (MECHC94; the coverage ranking's three open Rip stats, MECHD15's route; an UNDERCOUNT of Life recovery on the boss
+# presets with adds). SupportRipPlayer (PoB sup_str.lua; gem_stat_descriptions, game 26650308): "Supports Melee Attack
+# Skills you use or Trigger yourself. Killing Blows with Supported Skills on Bleeding enemies create a Blood Remnant";
+# create_life_remnant_on_melee_kill_bleeding_enemy_% 100, base_remnant_duration_ms 8000, "Remnants created this way
+# increase Life regeneration rate by {10}% for {5} seconds when collected, up to a maximum of 100%"
+# (rip_support_life_regeneration_rate_+% 10, rip_support_buff_base_duration 5000), "created within a {1.5} metre radius
+# of the slain Enemy" (rip_support_life_remnant_creation_radius 15: assumptions.TARGET_SPREAD's reading of where kill
+# Remnants appear, so collected as the other kill Remnants are). PoB maps none of them (checked: no statMap in sup_str.lua's
+# entry, none of the ids in SkillStatMap / Modules). Read: the Remnants a second = the enemies the build kills a second
+# (build.kills: the boss preset's adds; 0 on a lone boss: no source, 0) x the supported skill's Bleed chance a hit (PoB's
+# BleedChancePerHit, held to 1: a kill counts when the add Bleeds, LOW: every add taken as killed by the supported skill,
+# as Runic Extraction's) x the support's chance; each buff runs 5 s, so the average increase = min(100%, 10% x Remnants a
+# second x 5 s) (each buff its own timer: MEDIUM-LOW; collected: MEDIUM-LOW, the kill Remnants' reading). It goes to PoB as
+# "N% increased Life Regeneration rate" (LifeRegen INC). Caveats checked (by meaning: Stats ids holding rip_support /
+# blood remnant / life_remnant_on ... kill, game 26650308: the five above on SupportRipPlayer only; poe2db not checked).
+RIP, RIP_ENTRY = "Rip", "model-mechc94-rip-regeneration"
+RIP_STATS = ("create_life_remnant_on_melee_kill_bleeding_enemy_%", "rip_support_life_regeneration_rate_+%",
+             "rip_support_buff_base_duration")
+RIP_CAP = 100.0
+
+
+def rip_regen(kills: float, kills_how: str, bleed: float, stats: dict) -> tuple[float, str]:
+    """(average % increased Life Regeneration rate, how) from Rip (see above)."""
+    chance = min(max(_num(stats.get(RIP_STATS[0])) or 100.0, 0.0), 100.0) / 100
+    each, seconds = _num(stats.get(RIP_STATS[1])) or 10.0, (_num(stats.get(RIP_STATS[2])) or 5000.0) / 1000
+    bleed, kills = min(max(_num(bleed), 0.0), 1.0), max(_num(kills), 0.0)
+    if kills <= 0:
+        return 0.0, f"Rip: no enemy killed ({kills_how or 'a lone boss'}): no Blood Remnant"
+    if bleed <= 0:
+        return 0.0, "Rip: the supported skill doesn't Bleed, so its kills make no Blood Remnant"
+    remnants = kills * bleed * chance
+    inc = min(RIP_CAP, each * remnants * seconds)
+    return inc, (f"Rip: {remnants:.3f} Blood Remnants a second ({kills:.3f} enemies killed/s, {kills_how}; {bleed:.0%} "
+                 f"Bleed a hit; every add taken as killed by the supported skill, LOW; each collected, MEDIUM-LOW), each "
+                 f"{each:g}% increased Life Regeneration rate for {seconds:g} s: {inc:.0f}% on average (at most 100%)")

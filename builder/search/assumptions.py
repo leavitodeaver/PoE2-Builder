@@ -3952,6 +3952,41 @@ def infernal_legion(build: Build, stats: dict) -> tuple[float, list[dict]]:
     build.legion_gate = note.get("gate")  # (MECHB69: for MECH-A's Ignited share, models.infernal_legion_ignited's gate)
     return added, [note]
 
+def rip_regeneration(build: Build) -> tuple[list[dict], list[dict]]:
+    """(MECHC94, recovery.RIP's note) (mods, notes) for Rip: its Blood Remnants' Life Regeneration rate from the adds the
+    build kills (build.kills) and the supported skill's Bleed chance (useRates' BleedChancePerHit); the best group."""
+    if recovery_mod.RIP_ENTRY in set(build.ctx.request.forbid_ledger_entries):
+        return [], []
+    picks = []
+    for group in build.groups():
+        if not group["enabled"] or not any(g["name"] == recovery_mod.RIP and g.get("support") and g.get("enabled", True)
+                                           for g in group["gems"]):
+            continue
+        names = [s["name"] for s in group["skills"]]
+        if names:
+            picks.append((group["index"], 1 + next((i for i, n in enumerate(names) if n != recovery_mod.RIP), 0)))
+    if not picks:
+        return [], []
+    kills = getattr(build, "kills", None) or (0.0, 0.0, "")
+    support = {}
+    for s in build.call("activeSkills", supportStats=list(recovery_mod.RIP_STATS))["skills"]:
+        if not s.get("disabled") and number((s.get("supportStats") or {}).get(recovery_mod.RIP_STATS[1])) > 0:
+            support = dict(s["supportStats"])
+            break
+    best = (0.0, "")
+    for index, active in picks:
+        row = next(iter(build.call("useRates", indices=[index], actives=[active])["rates"]), {}) or {}
+        bleed = min(max(number(row.get("BleedChancePerHit")), 0.0), 100.0) / 100  # (PoB's percent, as fiery_death's)
+        got = recovery_mod.rip_regen(number(kills[0]), kills[2], bleed, support)
+        if got[0] > best[0] or not best[1]:
+            best = got
+    inc, how = best
+    note = {"label": "Rip: Blood Remnants raise your Life Regeneration rate*", "value": f"{inc:.0f}% increased",
+            "basis": how + ". PoB reads none of Rip", "entry": recovery_mod.RIP_ENTRY, "confidence": "LOW",
+            "play": "Kill Bleeding adds with the supported skill and walk over each Blood Remnant (without adds: 0)"}
+    return ([models.line("1% increased Life Regeneration rate", inc)] if inc > 0 else []), [note]
+
+
 def fiery_death(build: Build) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Fiery Death (models.fiery_death_model, MECHB65): for each enabled group with the support,
     the adds killed a second (build.kills, kill_rate), the supported skill's IgniteChancePerHit and PoB's Fiery Death
@@ -8970,6 +9005,8 @@ class Assumptions:
         legion, legion_notes = infernal_legion(build, stats)  # (MECHB30, H1-7: PoB rates no boss Ignite from it)
         hand_mods += [models.added_input("InfernalLegion", legion)] if legion > 0 else []
         hand_notes += legion_notes
+        rip_mods, rip_notes = rip_regeneration(build)  # (MECHC94: Rip's Blood Remnants, recovery.RIP's note)
+        hand_mods, hand_notes = hand_mods + rip_mods, hand_notes + rip_notes
         fiery, fiery_notes = fiery_death(build)  # (MECHB65: PoB's own entry is left out of Full DPS as on-death damage)
         hand_mods += [models.added_input("FieryDeath", fiery)] if fiery > 0 else []
         hand_notes += fiery_notes

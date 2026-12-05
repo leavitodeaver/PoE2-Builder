@@ -61,3 +61,25 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (FuturePastPlayer)",
             "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/future_past.csd"]
   status: proposed
+
+- id: model-mechc94-rip-regeneration
+  title: "Rip: Blood Remnants from killing Bleeding adds raise your Life Regeneration rate 10% each for 5 s, up to 100% (PoB: none)"
+  kind: model
+  model: recovery
+  stats: ["rip_support_buff_base_duration", "rip_support_life_regeneration_rate_+%", "rip_support_life_remnant_creation_radius",
+          "create_life_remnant_on_melee_kill_bleeding_enemy_%"]
+  skill: [Rip]
+  confidence: LOW
+  notes: >-
+    Assumptions.rip_regeneration + recovery.rip_regen (MECHC94; recovery.RIP's note): Remnants a second = the adds killed a
+    second (build.kills: the boss preset's adds; 0 on a lone boss) x the supported skill's Bleed chance a hit (PoB's
+    BleedChancePerHit) x 100%; the average increase min(100%, 10% x Remnants/s x 5 s), as "N% increased Life Regeneration
+    rate" to PoB. The 1.5 m creation radius is the spread assumptions.TARGET_SPREAD already reads for kill Remnants (each
+    collected, MEDIUM-LOW). Every add taken as killed by the supported skill (LOW, the upper reading). An UNDERCOUNT of
+    Life recovery on the presets with adds before. Forbid this entry to switch it off. (checked: PoB maps none of Rip's
+    stats; Stats ids holding rip_support: these on SupportRipPlayer only; poe2db not checked.)
+  sources: ["builder/search/recovery.py (RIP, rip_regen)", "builder/search/assumptions.py (rip_regeneration)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (SupportRipPlayer)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd"]
+  test_in_game: "Kill a Bleeding enemy with a Rip-supported melee attack and pick up the Blood Remnant: Life Regeneration 10% faster for 5 s."
+  status: proposed

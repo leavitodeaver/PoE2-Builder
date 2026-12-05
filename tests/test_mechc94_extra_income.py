@@ -156,3 +156,22 @@ def test_shattering_spite_leeches_only_at_ten_lances():
     assert none == [] and notes[0]["value"] == "0"
     assert models.spite_leech_mods(spite, 12.0, 10.0, {models.SPITE_LEECH_ENTRY}) == ([], [])
     assert models.spite_leech_mods(models.Skill(name="Rapid Assault"), 12.0, 10.0) == ([], [])
+
+
+def test_rip_regeneration_from_bleeding_add_kills():
+    stats = {"create_life_remnant_on_melee_kill_bleeding_enemy_%": 100, "rip_support_life_regeneration_rate_+%": 10,
+             "rip_support_buff_base_duration": 5000}
+    inc, how = recovery.rip_regen(0.5, "adds", 0.8, stats)
+    assert inc == pytest.approx(10 * 0.5 * 0.8 * 5) and "Blood Remnants" in how
+    assert recovery.rip_regen(10.0, "adds", 1.0, stats)[0] == pytest.approx(100.0)  # (capped)
+    assert recovery.rip_regen(0.0, "", 1.0, stats)[0] == 0.0
+    assert recovery.rip_regen(1.0, "adds", 0.0, stats)[0] == 0.0
+
+
+def test_rip_hook_runs_before_fiery_death():
+    import inspect
+
+    from builder.search import assumptions
+
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert src.index("rip_regeneration(build)") < src.index("fiery_death(build)")
