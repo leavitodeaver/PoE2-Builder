@@ -33,6 +33,7 @@ def test_action_stun_threshold_no_stat_or_no_use_changes_nothing(raise_pct, shar
     ("chance_%_to_create_additional_remnant", "Lingering Illusion"),
     ("recovery_from_flasks_applies_to_allies_in_presence_%", "Alchemist's Boon"),
     ("remnants_affect_allies_in_presence_instead", "Selfless Remnants"),
+    ("skill_cannot_be_stunned", "Tempest Bell"),
 ])
 def test_mechd14_ledger_entries_cover_their_stats(stat, skill):
     found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
@@ -42,3 +43,9 @@ def test_mechd14_ledger_entries_cover_their_stats(stat, skill):
 def test_runic_reprieve_stun_threshold_left_open_for_its_heavy_stun_reader():
     found = coverage.stat_covered(coverage.stat_entries(), models.ACTION_STUN_STAT, "Runic Reprieve")
     assert found is None
+
+
+def test_unstunnable_main_skill_loses_no_light_stun_time_in_its_share():
+    lost, how, rows = models.action_light_stun_lost({"StunThreshold": 500.0}, 0.0, 0.75, lambda s: 0.04, immune=True)
+    assert lost == pytest.approx(0.25 * 0.04)
+    assert "can't be Stunned" in how and rows[1][1] == 0.0

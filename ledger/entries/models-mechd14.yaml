@@ -106,3 +106,20 @@
     Infusion, Life / Mana / Power Charge / Ward Remnant). (checked there: the one carrier of the stat.)"
   sources: ["builder/search/conditions.py SELFLESS_REMNANTS (MECHC50)"]
   status: approved
+
+- id: model-mechd14-unstunnable-skills
+  title: Skills you can't be Stunned out of while using them (Light Stuns on you)
+  kind: model
+  model: light_stun_on_you
+  stats: ["skill_cannot_be_stunned"]
+  skill: [Tempest Bell, Temporal Rift, Explosive Demise]
+  confidence: datamined
+  notes: "models.action_light_stun_lost(immune=True) via Assumptions: as the MAIN skill, no Light Stun time lost for its
+    share of the fight (MEDIUM: the stat has no text in any .csd; read by its carriers' meaning, ~60 monster charges and
+    suicide explosions, actions a monster finishes whatever hits it). As a side press (Tempest Bell, Temporal Rift) the
+    Light Stun loss is read on the main skill's Speed (recovery.light_stun_lost), so the press's own immunity has nothing
+    to act on (0); on Explosive Demise (a minion's skill) the boss's stuns on your minions aren't read by any model
+    (checked: grep of builder/search for Light / Heavy Stun readers taking minions: none)."
+  sources: ["builder/search/models.py UNSTUNNABLE_STAT, action_light_stun_lost", "GrantedEffectStatSets (26650308)",
+            "PoB Data/Skills act_int.lua 21197 / 21265 / 21339, minion.lua 193"]
+  status: approved

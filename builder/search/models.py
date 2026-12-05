@@ -22702,25 +22702,38 @@ def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
 # dodges, avoidance, Deflection lines, Stun Recovery), the main skill's share (press and busy choices); other skills'
 # own while-using lines (Parry, Raise Shield) are the Heavy Stun readers'.
 ACTION_STUN_STAT = "active_skill_stun_threshold_+%_while_performing_action"
+# (MECHD14, the template skill_cannot_be_stunned, 19.5) A skill whose use can't be interrupted by a Stun: no stat text
+# (checked: no .csd line holds it); its carriers (GrantedEffectStatSets implicit) are, besides Tempest Bell's sets (and
+# Temporal Rift / Explosive Demise in PoB's dump), ~60 MONSTER charges and suicide explosions (Table Charge,
+# suicide_explosion, geometry_spell rows), the actions a monster finishes whatever hits it: read by that meaning, MEDIUM.
+# As the main skill: no Light Stun time lost for its share of the fight (the raised reading with no stun at all). As a
+# side press (Tempest Bell, Temporal Rift are pressed, not held): the Light Stun loss is read on the main skill's Speed
+# (recovery.light_stun_lost), so a press's own immunity has nothing to act on (0, said); on a minion's skill (Explosive
+# Demise): the boss's stuns on your minions aren't read anywhere (checked: no Light / Heavy Stun reader takes minions).
+UNSTUNNABLE_STAT = "skill_cannot_be_stunned"
 
 
-def action_light_stun_lost(stats: dict, raise_pct: float, share: float,
-                           lost_of: Callable[[dict], float]) -> tuple[float, str, list[tuple[str, float]]]:
+def action_light_stun_lost(stats: dict, raise_pct: float, share: float, lost_of: Callable[[dict], float],
+                           immune: bool = False) -> tuple[float, str, list[tuple[str, float]]]:
     """(share of the fight lost to Light Stuns on you, how, rows) with the main skill's own "N% increased Stun Threshold
-    while using Skill" (`raise_pct`) over its `share` of the fight; `lost_of(stats)` is the plain reading
-    (recovery.light_stun_lost's share). The note above."""
+    while using Skill" (`raise_pct`), or `immune` (UNSTUNNABLE_STAT: no Light Stun while using it), over its `share` of
+    the fight; `lost_of(stats)` is the plain reading (recovery.light_stun_lost's share). The notes above."""
     plain = lost_of(stats)
     share = min(max(share, 0.0), 1.0)
-    if raise_pct <= 0 or share <= 0 or plain <= 0:
+    if (raise_pct <= 0 and not immune) or share <= 0 or plain <= 0:
         return plain, "", []
-    scale = 1 + raise_pct / 100
-    raised = lost_of({**stats, "StunThreshold": number(stats.get("StunThreshold")) * scale})
+    if immune:
+        raised, what = 0.0, ("the main skill can't be Stunned while you use it (skill_cannot_be_stunned, PoB reads none; "
+                             "MEDIUM: the stat has no text, read by its monster carriers' meaning)")
+    else:
+        scale = 1 + raise_pct / 100
+        raised = lost_of({**stats, "StunThreshold": number(stats.get("StunThreshold")) * scale})
+        what = (f"the main skill's {raise_pct:g}% increased Stun Threshold while using it (its own stat, PoB reads none): "
+                f"x{scale:.2f}, the upper reading (in the game it adds to your other increases, MEDIUM)")
     lost = share * raised + (1 - share) * plain
-    return lost, (f"the main skill's {raise_pct:g}% increased Stun Threshold while using it (its own stat, PoB reads "
-                  f"none): x{scale:.2f} for its {share:.0%} of the fight (the upper reading: in the game it adds to "
-                  f"your other increases, MEDIUM): {plain:.1%} -> {lost:.1%} of the fight lost to Light Stuns"), [
-        ("without the main skill's while-using Stun Threshold (as before)", plain),
-        ("the raised threshold all fight", raised)]
+    return lost, (f"{what}, for its {share:.0%} of the fight: {plain:.1%} -> {lost:.1%} of the fight lost to Light "
+                  "Stuns"), [("without the main skill's while-using line (as before)", plain),
+                             ("the while-using reading all fight", raised)]
 
 
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
