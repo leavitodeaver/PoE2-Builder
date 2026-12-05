@@ -4370,10 +4370,10 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         # 515: skillFlags.shieldAttack sets weapon2Attack alone, so its crits are OffHand.<Type>CritAverage): 2b75d's main
         # Resonating Shield crit for "a 0 critical hit" here. typed_averages reads the hands that hit, as feed_hit does
         # for a side feeder; MAIN_CRIT_HANDS=0 (POE2_MAIN_CRIT_HANDS=0) = the old top level, then MainHand. reading)
-        if MAIN_CRIT_HANDS:
-            crit_hit = sum(c for _, c in typed_averages(stats).values())
-        else:
-            crit_hit = sum(number(stats.get(f"{t}CritAverage")) for t in DAMAGE_TYPES)                 or sum(number(stats.get(f"MainHand.{t}CritAverage")) for t in DAMAGE_TYPES)
+        # (typed_averages picks a hand by its HIT average; a row giving a hand's crit average alone keeps the old read)
+        old = (sum(number(stats.get(f"{t}CritAverage")) for t in DAMAGE_TYPES)
+               or sum(number(stats.get(f"MainHand.{t}CritAverage")) for t in DAMAGE_TYPES))
+        crit_hit = (sum(c for _, c in typed_averages(stats).values()) or old) if MAIN_CRIT_HANDS else old
         threshold = number(stats.get("EnemyAilmentThreshold"))
         share = threshold_share(crit_hit, threshold)  # (MECHB103, R90-1: uncapped; was min(1, ...))
         per = power * share
