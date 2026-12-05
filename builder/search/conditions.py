@@ -14148,7 +14148,8 @@ class Conditions:
                              "_minion_lives": getattr(self.build, "minion_lives", {}),
                              "_minion_regens": getattr(self.build, "minion_regens", {}),  # (MECHB82)
                              models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None),
-                             models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None)}  # (MECHB87)
+                             models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None),  # (MECHB87)
+                             models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None)}  # (MECHB106)
 
     def _minion_deaths(self) -> tuple[float, str]:
         """Your minions Killed per second against a boss and how (models.minion_deaths, from the build's skills; MECHC7)."""

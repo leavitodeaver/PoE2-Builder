@@ -1294,6 +1294,20 @@ def demise_most(arsonist: Skill) -> float:
 SACRIFICE = "Sacrifice"
 ARSONIST = "Skeletal Arsonist Minion"
 MINION_PACT_STAT = "support_minion_pact_user_life_%_removed_from_nearby_minion"
+# (MECHB106; MECHB103's lead from RESEARCH89 R89-11: Persistent minions Killed by a skill YOU use count for Cast on Minion
+# Death, MEDIUM-HIGH; an UNDERCOUNT before) minion_deaths read Minion Pact on the MAIN skill only, so a Minion Pact
+# socketed with a SIDE skill you press (Orb of Storms, Lightning Warp, a Quarterstaff Strike: NINJA e8a8f74c60,
+# ae51f722eb, 5544f9bf9b) killed nothing. Now each enabled, non-triggered group other than the main's whose skill carries
+# the stat (Minion Pact I / II: SupportMinionPactPlayer / PlayerTwo; checked: game 26650308 Stats ids with minion + life +
+# remove / sacrifice / minion_pact, their users in GrantedEffectStatSets, Mods and PassiveSkills by stat index: only those
+# two stat sets; PoB sup_int.lua the same two supports) Kills at its own uses a second: the player-time ledger's
+# granted presses (press_scales x its useRates speed, a round behind, as side_feeders), one Kill per pact_uses_per_kill
+# uses (its own regeneration between ITS uses). A side skill the ledger doesn't press: 0 (said). A TRIGGERED side skill:
+# not counted (a GAP: its deaths give Cast on Minion Death no Energy (R89-10 (a)), but they would still be Kills for
+# on-Kill lines: an undercount there, LOW exposure). Its "damage when no minion is left" (pact_model) stays the main's
+# only (a GAP for the side skill's own damage). POE2_SIDE_PACT=0: the old reading (main only).
+SIDE_PACT = os.environ.get("POE2_SIDE_PACT", "1") != "0"
+SIDE_PACT_STAT = "_side_pact"  # stats key: [(skill, group, uses a second, Life removed %, how)] (Assumptions.side_pacts)
 
 # Umbilicus Immortalis (MECHB39; an OVERCOUNT before: the build's own minion Kills counted while its minions couldn't
 # die). The belt's lines: "Your Life Flask also applies to your Minions" (your_life_flasks_also_apply_to_your_minions,
@@ -1537,6 +1551,25 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
         parts.append(f"Minion Pact: each use of {main.name} removes {pact:g}% of your maximum Life from a nearby minion "
                      f"({uses:.2f} uses/s; KeywordPopups Sacrifice / MinionDeath: a minion its summoner brings to 0 Life is "
                      f"Killed): {how}{guarded}. Without it: {without:.2f} deaths/s from the other sources before revival")
+    for side_name, _, side_uses, side_pact, side_how in (stats.get(SIDE_PACT_STAT) or ()) if SIDE_PACT else ():
+        # (MECHB106: SIDE_PACT's note) a Minion Pact with a side skill you press, at its own uses
+        if side_uses <= 0 or side_pact <= 0 or (main is not None and side_name == main.name):
+            continue
+        side_per, side_per_how = pact_uses_per_kill(reviving, side_pact, {**stats, "Speed": side_uses})
+        if side_per <= 0:
+            parts.append(f"Minion Pact with {side_name} (a side skill you press, {side_uses:.2f} uses/s, {side_how}): "
+                         f"{side_per_how}")
+            continue
+        side_kills = side_uses / side_per
+        side_guard, side_guard_how = stats.get(MINION_DEATHLESS_STAT) or (0.0, "")
+        side_guarded = ""
+        if side_guard > 0:  # (MECHB39's line, as the main's)
+            side_guarded = f"; {side_guard_how}: x{1 - side_guard:.2f}"
+            side_kills *= 1 - side_guard
+        kills += side_kills
+        parts.append(f"Minion Pact with {side_name} (a side skill you press, {side_uses:.2f} uses/s, {side_how}; "
+                     f"RESEARCH89 R89-11: a minion a skill you use Kills counts, MEDIUM-HIGH): {side_per_how}: "
+                     f"{side_kills:.3f} Kills/s{side_guarded} (without it, the old reading: none from this skill)")
     arsonist = next((s for s in skills if s.name == ARSONIST), None)
     held = ""
     if arsonist is not None and count > number(arsonist.summon.get("limit")):
