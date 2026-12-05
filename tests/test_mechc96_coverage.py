@@ -192,3 +192,13 @@ def test_full_es_meditated_only_with_the_grant(monkeypatch):
     monkeypatch.setattr(flasks, "fight_length", lambda build, boss=None: (60.0, ""))
     got = assumptions.full_es_meditated(SimpleNamespace(), stats, ["Grants Skill: Meditate"])
     assert got == recovery.meditate_full_es(stats, *base, 60.0) and got[0] > base[0]
+
+
+def test_sprint_row_reads_slows_unless_unaffected():
+    texts = ["30% increased Evasion Rating while Sprinting"]
+    base = recovery.sprint_row(texts, {"MovementSpeedMod": 1.0, "ActionSpeedMod": 1.0}, "Arbiter of Ash")
+    slow = recovery.sprint_row(texts, {"MovementSpeedMod": 1.0, "ActionSpeedMod": 0.7}, "Arbiter of Ash")
+    free = recovery.sprint_row(texts + ["Your speed is Unaffected by Slows while Sprinting"],
+                               {"MovementSpeedMod": 1.0, "ActionSpeedMod": 0.7}, "Arbiter of Ash")
+    assert "slow the sprint" in slow["basis"] and "don't slow the sprint" in free["basis"]
+    assert base["value"] == free["value"] != slow["value"]

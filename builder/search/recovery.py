@@ -2420,9 +2420,20 @@ def sprint_row(texts: list[str], stats: dict, boss: str) -> dict | None:
     who = boss if boss in SPRINT_REPOSITIONS else f"{boss} (the Arbiter of Ash's row, the highest)"
     inc = SPRINT_OWN_INC + sum(float(m.group(1)) for t in lines if (m := SPRINT_SPEED.match(t)))
     speed = SPRINT_BASE_SPEED * ((_num(stats.get("MovementSpeedMod")) or 1.0) + inc / 100)
+    # (MECHC96; COVU2's note via the manager: the row ignored every Slow on you) PoB's EffectiveMovementSpeedMod is
+    # MovementSpeedMod x ActionSpeedMod (CalcDefence 1930), and ActionSpeedMod carries the boss's Chill on you
+    # (boss_hits.chill_and_freeze_on_you's BossChill ActionSpeed) and the build's own Slows; "Your speed is Unaffected by
+    # Slows while Sprinting" keeps only the action speed above 1 (a Slow is what takes it below)
+    action = _num(stats.get("ActionSpeedMod")) or 1.0
+    unslowed = any("unaffected by slows while sprinting" in t.lower() for t in lines)
+    speed *= max(action, 1.0) if unslowed else action
     each = SPRINT_GAP / speed
     share = min(1.0, reps * each)
     gains, costs = [], [f"{share:.1%} of the fight off your main skill (sprinting ends on any skill use)"]
+    if action < 1.0:  # (MECHC96: the Slows on you, above)
+        (gains if unslowed else costs).append(
+            f"Slows on you (action speed x{action:.2f}: the boss's Chill and your own) "
+            + ("don't slow the sprint (Unaffected by Slows while Sprinting)" if unslowed else "slow the sprint"))
     evasion = sum(float(m.group(1)) for t in lines if (m := SPRINT_EVASION.match(t)))
     if evasion:
         gains.append(f"{evasion:g}% increased Evasion Rating on the boss hits landing in that {share:.1%}")

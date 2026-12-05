@@ -6829,7 +6829,7 @@ class Assumptions:
                 lambda s: recovery_mod.twister_hits(s, radius, {"_boss": boss})[0], forbidden)
             hand_mods, hand_notes = hand_mods + x_mods, hand_notes + x_notes
         if any(recovery_mod.SPRINT_LINE.search(t) for t in texts):  # (MECHC34, R26-22: the headline sprints 0; a row)
-            sprint = recovery_mod.sprint_row(texts, {**build.call("stats", fields=["MovementSpeedMod"]),
+            sprint = recovery_mod.sprint_row(texts, {**build.call("stats", fields=["MovementSpeedMod", "ActionSpeedMod"]),
                                                      "_buff_expiry": stats.get("_buff_expiry")}, boss)
             hand_notes = hand_notes + ([sprint] if sprint else [])
         if any(recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts):  # (MECHC35: Ab Aeterno's own Slow)
