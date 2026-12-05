@@ -21,8 +21,8 @@ def test_the_catalog_holds_the_91_keepable_mods_and_their_kinds():
     for m in cat["mods"].values():
         kinds[m["kind"]] = kinds.get(m["kind"], 0) + 1
         assert m["twin"] and m["affix"] in ("prefix", "suffix")
-    assert kinds == {"stat": 32, "ally_aura": 4, "object": 37, "reported": 6, "ground": 6, "enemy_aura": 1,
-                     "self_buff": 2, "burst": 3}  # (BEAST2; BEAST3: Frosted / Heated / the trails, the Beacons)
+    assert kinds == {"stat": 32, "ally_aura": 4, "object": 33, "reported": 6, "ground": 6, "enemy_aura": 1,
+                     "self_buff": 2, "burst": 7}  # (BEAST2; BEAST3: Frosted / Heated / the trails, the Beacons; BEAST9: 4 object hits)
     assert {k for k, m in cat["mods"].items() if m["kind"] == "ally_aura"} == {
         "MonsterPhysicalDamageAura1", "MonsterIncreasedSpeedAura1", "MonsterEnergyShieldAura1", "MonsterResistanceAura1"}
     assert {m["id"] for m in cat["not_kept"]} == {"MonsterImmuneAuraMinion2", "MonsterAbyssLeechAura",

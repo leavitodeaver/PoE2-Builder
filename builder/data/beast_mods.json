@@ -665,8 +665,21 @@
   },
   "MonsterAbyssalCrystalMineWall1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/AbyssalCrystalWaller",
+   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/AbyssalCrystalWaller) places a hit (GSPlayerMonsterModAbyssCrystalMine) every 15 s (its trigger skill's cooldown; the plate: \"Crystalline Barrier\"), at the target (GeometryAttack origin 4, R82-2's decode, MEDIUM), landing 0.099 s later in 1.9 m: 218-327 Physical; one hit a trigger (how many it places isn't in the exported tables: the lower reading, UNVERIFIED)",
    "buff": null,
+   "burst": {
+    "delay": 0.099,
+    "every": 15.0,
+    "hit": {
+     "Physical": [
+      218,
+      327
+     ]
+    },
+    "origin": 4,
+    "radius": 1.9,
+    "skill": "GSPlayerMonsterModAbyssCrystalMine"
+   },
    "daemon": [
     {
      "cooldown": 15.0,
@@ -699,7 +712,7 @@
    "families": [
     "MonsterAbyssalCrystalMineWall"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Abyssal Crystal Mine Wall",
    "level": [
     1,
@@ -943,8 +956,21 @@
   },
   "MonsterBombardier1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/Daemon/Archnemesis/Player/BombardierDaemon",
+   "basis": "its player twin's daemon (Metadata/Monsters/Daemon/Archnemesis/Player/BombardierDaemon) places a hit (MPSPlayerMonsterModBombardier / GSPlayerMonsterModBombardierProjImpact) every 6 s (its trigger skill's cooldown; the plate: \"Bombardier\"), at the target (GeometryAttack origin 4, R82-2's decode, MEDIUM), landing 0.099 s later in 1.2 m: 6-9 Fire; one hit a trigger (how many it places isn't in the exported tables: the lower reading, UNVERIFIED)",
    "buff": null,
+   "burst": {
+    "delay": 0.099,
+    "every": 6.0,
+    "hit": {
+     "Fire": [
+      6,
+      9
+     ]
+    },
+    "origin": 4,
+    "radius": 1.2,
+    "skill": "MPSPlayerMonsterModBombardier / GSPlayerMonsterModBombardierProjImpact"
+   },
    "daemon": [
     {
      "cooldown": 0.0,
@@ -991,7 +1017,7 @@
    "families": [
     "MonsterModFireMortar"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Fire Mortar",
    "level": [
     1,
@@ -1657,8 +1683,21 @@
   },
   "MonsterElementalWaller1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/ElementalWaller1",
+   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/ElementalWaller1) places a hit (GSPlayerMonsterModLightningStorm) every 10 s (its trigger skill's cooldown; the plate: \"Conjures Elemental Hazards\"), at the target (GeometryAttack origin 4, R82-2's decode, MEDIUM), landing 0.175 s later in 1 m: 170-510 Lightning; one hit a trigger (how many it places isn't in the exported tables: the lower reading, UNVERIFIED)",
    "buff": null,
+   "burst": {
+    "delay": 0.175,
+    "every": 10.0,
+    "hit": {
+     "Lightning": [
+      170,
+      510
+     ]
+    },
+    "origin": 4,
+    "radius": 1.0,
+    "skill": "GSPlayerMonsterModLightningStorm"
+   },
    "daemon": [
     {
      "cooldown": 0.0,
@@ -1731,7 +1770,7 @@
    "families": [
     "MonsterModElementalWaller"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Elemental Waller",
    "level": [
     1,
@@ -2991,8 +3030,21 @@
   },
   "MonsterLightningStorms1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/LightningStorms",
+   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/LightningStorms) places a hit (GSPlayerMonsterModLightningStorm) every 3.25 s (its trigger skill's cooldown; the plate: \"Conjures Lightning Storms\"), at the target (GeometryAttack origin 4, R82-2's decode, MEDIUM), landing 0.175 s later in 1 m: 170-510 Lightning; one hit a trigger (how many it places isn't in the exported tables: the lower reading, UNVERIFIED)",
    "buff": null,
+   "burst": {
+    "delay": 0.175,
+    "every": 3.25,
+    "hit": {
+     "Lightning": [
+      170,
+      510
+     ]
+    },
+    "origin": 4,
+    "radius": 1.0,
+    "skill": "GSPlayerMonsterModLightningStorm"
+   },
    "daemon": [
     {
      "cooldown": 0.0,
@@ -3022,7 +3074,7 @@
    "families": [
     "MonsterModStormHerald"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Storm Herald",
    "level": [
     16,

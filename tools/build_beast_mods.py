@@ -76,6 +76,19 @@ TRIGGER_CONFIDENCE = {"MonsterBurningGroundOnDeath1": (
 # (BEAST3; R82-8: "R80-3's 0 for Beacons is wrong") families whose twin's daemon places a delayed explosion off its own
 # cooldown: "Periodic <element> Explosions" on the twin's plate.
 BURST_FAMILIES = ("MonsterModMinionBeacon",)
+# (BEAST9; COVU4's blind-spot survey, family 3, the manager 5 Dec 17:32: "object" mods that HIT THE BOSS read 0) the
+# object families whose twin's daemon also places a hit off its own trigger skill's cooldown, at the target (origin 4):
+# Storm Herald's Lightning Storms (GTPlayerMonsterModLightningStorm 3.25 s -> GSPlayerMonsterModLightningStorm, 1 m),
+# Elemental Waller's storm part (the same two skills; its Glacial Prison / Flamewaller parts hold no hit), the Crystalline
+# Barrier's mines (GTPlayerMonsterModAbyssalCrystalMines 15 s -> GSPlayerMonsterModAbyssCrystalMine, 1.9 m) and
+# Bombardier's shells (GTPlayerMonsterModBombardment* 6 s -> MPSPlayerMonsterModBombardier's hit landing in
+# GSPlayerMonsterModBombardierProjImpact's 1.2 m). Elemental Waller: burst_of's longest trigger cooldown (10 s, its
+# Glacial Prison / Flamewaller triggers) rather than the storm's own 3.25 s: the lower reading, whether its hazards share
+# one clock UNVERIFIED. One hit a trigger (how many storms / mines / shells a trigger places is
+# not in the tables we export: the lower reading, UNVERIFIED). A family member with no cooldown in its daemon (Eruption
+# of Souls, Meteoric Demise) stays an object (no rate: 0).
+BURST_OBJECT_FAMILIES = ("MonsterModStormHerald", "MonsterModElementalWaller", "MonsterAbyssalCrystalMineWall",
+                         "MonsterModFireMortar")
 
 # Monster categories (MonsterCategories, R79-3 (d)): 4 = Beast. Undead's index is read from the table by its Id.
 # poe2db's Monster Modifiers page (BEAST2, saved 1 Dec 2026): each mod's plate text, where KeywordPopups has no entry.
@@ -244,6 +257,11 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         delay, origin and the hit."""
         every = max((s["cooldown"] for s in skills), default=0.0)
         boom = next((s for s in skills if s.get("hit") and s.get("geometry")), None)
+        if boom is None:  # (BEAST9: Bombardier: a projectile's hit, landing in an impact skill's area with no hit)
+            shell = next((s for s in skills if s.get("hit") and not s.get("geometry")), None)
+            impact = next((s for s in skills if s.get("geometry") and not s.get("hit")), None)
+            if shell is not None and impact is not None:
+                boom = {**impact, "hit": shell["hit"], "skill": f"{shell['skill']} / {impact['skill']}"}
         if every <= 0 or boom is None:
             return None
         g = boom["geometry"]
@@ -310,6 +328,13 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                         + (f"; {ground['trigger_why']}, {ground['trigger_confidence']}" if ground.get("trigger_why")
                            else "") + ")"
                         if ground["trigger"] == "periodic" else f"as it moves (\"{text or plate}\")"))
+        elif set(entry["families"]) & set(BURST_OBJECT_FAMILIES) and (burst := burst_of(skills)):
+            kind, extra = "burst", {"burst": burst}  # (BEAST9: an object family's hit at the target, BURST_OBJECT_FAMILIES)
+            basis = (f"its player twin's daemon ({obj}) places a hit ({burst['skill']}) every {burst['every']:g} s (its "
+                     f"trigger skill's cooldown; the plate: \"{plate}\"), {'at the target' if burst['origin'] == 4 else 'on the beast'} "
+                     f"(GeometryAttack origin {burst['origin']}, R82-2's decode, MEDIUM), landing {burst['delay']:g} s later in "
+                     f"{burst['radius']:g} m: " + ", ".join(f"{lo:g}-{hi:g} {el}" for el, (lo, hi) in burst["hit"].items())
+                     + "; one hit a trigger (how many it places isn't in the exported tables: the lower reading, UNVERIFIED)")
         elif set(entry["families"]) & set(BURST_FAMILIES) and (burst := burst_of(skills)):
             kind, extra = "burst", {"burst": burst}
             basis = (f"its player twin's helper monster ({obj}) places an explosion ({burst['skill']}) every "

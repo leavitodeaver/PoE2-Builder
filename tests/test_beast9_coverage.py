@@ -1,6 +1,7 @@
 """BEAST9 (5 Dec 2026): coverage closures in BEAST's ground and the shared slices (ledger/entries/models-beast9.yaml).
 Engine-free."""
 import pytest
+from pathlib import Path
 
 from builder.ledger.coverage import stat_covered, stat_entries
 from builder.search import models
@@ -88,3 +89,27 @@ def test_undermine_stats_are_covered_as_unobtainable():
     covered = stat_entries()
     for stat in ("consume_maim_on_hit_to_break_%_armour", "cannot_inflict_maim"):
         assert stat_covered(covered, stat, "Undermine") == ("ledger", "gem-stat-beast9-undermine-unobtainable"), stat
+
+
+def test_object_beast_mods_that_hit_the_boss_are_bursts():
+    # (BEAST9; COVU4's family 3) the object families whose daemon places a hit off a cooldown at the target
+    import json
+    from builder.search import bosses, conditions
+    mods = json.loads((Path(models.__file__).parents[1] / "data" / "beast_mods.json").read_text(encoding="utf-8"))["mods"]
+    want = {"MonsterLightningStorms1": (3.25, {"Lightning": [170, 510]}, 1.0),
+            "MonsterElementalWaller1": (10.0, {"Lightning": [170, 510]}, 1.0),
+            "MonsterAbyssalCrystalMineWall1": (15.0, {"Physical": [218, 327]}, 1.9),
+            "MonsterBombardier1": (6.0, {"Fire": [6, 9]}, 1.2)}
+    for mid, (every, hit, radius) in want.items():
+        m = mods[mid]
+        assert m["kind"] == "burst" and m["burst"]["every"] == every and m["burst"]["hit"] == hit, mid
+        assert m["burst"]["radius"] == radius and m["burst"]["origin"] == 4 and "lower reading" in m["basis"], mid
+    for mid in ("MonsterAbyssSoulcano1", "MonsterAbyssMeteor"):  # no cooldown in their daemons: no rate, still 0
+        assert mods[mid]["kind"] == "object", mid
+    # the reader adds Storm Herald's hit: mean 340 x (1 - the preset's Lightning resistance) x the boss there / 3.25 s
+    g = {**mods["MonsterLightningStorms1"]["burst"], "type": "burst", "beast": "B", "label": "Storm Herald"}
+    stats = {"_boss": bosses.DEFAULT}
+    dps, parts = conditions.beast_ground_damage(stats, [g])
+    there = bosses.still_there(stats, 1.0, 0.175)[0]
+    res = getattr(bosses.of(stats), "lightning", 0)
+    assert dps == pytest.approx(340 * (1 - res / 100) * there / 3.25) and dps > 0 and "Storm Herald" in parts[0]
