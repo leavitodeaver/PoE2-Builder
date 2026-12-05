@@ -41223,3 +41223,36 @@ def animus_exchange_ward(level_stats: dict, cooldown: float, life: float, life_r
            f"{cooldown:.2f} s = {spent:,.0f} Life/s" + (f", held to the {paid:,.0f} Life/s the build recovers" if paid < spent
                                                        else "") + f"): {ward:,.1f} Ward/s; MEDIUM")
     return ward, how
+
+# ---- (JEWEL15, coverage of the gem-stat 'behaviour' slice; the manager's 5 Dec 15:54 brief) ---------------------------------
+# Cross Slash's two gouges both hit a boss at the centre of the cross (an UNDERCOUNT: PoB scores one hit a use). The game
+# (26650308): ActiveSkills wolf_cross_slash "leap backwards as you gouge the ground with both claws. Enemies can be Hit
+# separately by both gouges"; patch 0.4.0c (18 Dec 2025, the archive's grep_notes "Cross Slash"): "Updated Cross Slash's
+# description to clarify that it hits enemies in the centre of the cross twice". Its "Cross Slash" set (WolfCrossSlashPlayer,
+# PoB act_str.lua 3252 on) carries wolf_cross_slash_angle 75 and wolf_cross_slash_offset 14 (the gouges' angle and where they
+# cross; no stat text: checked, every 26650308 .csd), active_skill_base_area_of_effect_radius 47 and the secondary 16; PoB
+# reads none of the four for hits (its statMap, CalcOffence: no second hit). A player aims the cross at the boss (the
+# skill's own play), so a use hits the boss twice: a "DPS" MORE x2 on the gouges' set, its hits a use 2 for the hit readers
+# (with_per_use). Row: the boss off the centre, one gouge (x1, PoB). The Shockwave set (a Marked enemy hit by both gouges)
+# is its own set (PoB scores it when chosen); not this model. Main skill only; a side Cross Slash keeps PoB's one hit
+# (labelled). MEDIUM (the text and the patch note; that each gouge deals the set's full hit is read from "Hit separately").
+CROSS_SLASH = "Cross Slash"
+CROSS_SLASH_GOUGES = ("Cross Slash", 2.0)  # (the set PoB labels the gouges, its hits on a boss at the centre)
+CROSS_SLASH_ENTRY = "model-jewel15-cross-slash-gouges"
+
+
+def cross_slash_gouges_model(main: Skill | None, scored: str | None,
+                             forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(JEWEL15) Cross Slash's two gouges on a boss at the centre of the cross (see above): x2 on the gouges' set."""
+    label, hits = CROSS_SLASH_GOUGES
+    if main is None or main.name != CROSS_SLASH or CROSS_SLASH_ENTRY in forbidden or scored != label:
+        return [], []
+    mod = with_per_use(raw_mod("DPS", "MORE", 100 * (hits - 1), main.name, tag=CROSS_SLASH_ENTRY), hits)
+    return [mod], [{
+        "label": f"{main.name}: both gouges hit the boss at the centre of the cross*", "value": f"x{hits:g}",
+        "confidence": "MEDIUM", "entry": CROSS_SLASH_ENTRY,
+        "basis": ("PoB scores one hit a use; the skill's text says 'Enemies can be Hit separately by both gouges' and patch "
+                  "0.4.0c clarified 'it hits enemies in the centre of the cross twice', so a boss you aim the cross at "
+                  f"takes both: x{hits:g}. Row: the boss off the centre, one gouge (x1, PoB's)"),
+        "play": (f"Aim {main.name}'s cross at the boss so both gouges hit it: x{hits:g} (one gouge if it's off the "
+                 "centre: x1).")}]

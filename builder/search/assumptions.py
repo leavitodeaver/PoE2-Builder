@@ -7541,6 +7541,10 @@ class Assumptions:
             both_mods, both_notes = models.both_parts_model(main, main.stat_set, sets, forbidden, previous=self.mods)
             hand_mods, hand_notes = hand_mods + both_mods, hand_notes + both_notes
             hit_cut(build, both_mods, main.name)  # (GEM33: Shield Charge's two parts a use, hit_cut_per_use)
+        if main is not None and main.name == models.CROSS_SLASH:  # (JEWEL15: both gouges at the centre of the cross)
+            jw15_gouge_mods, jw15_gouge_notes = models.cross_slash_gouges_model(main, main.stat_set, forbidden)
+            hand_mods, hand_notes = hand_mods + jw15_gouge_mods, hand_notes + jw15_gouge_notes
+            hit_cut(build, jw15_gouge_mods, main.name)  # (two hits a use for the hit readers, hit_cut_per_use)
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]

@@ -88,3 +88,26 @@
             "builder/search/bosses.py (HIT_RADIUS, HIT_RADIUS_UPPER)"]
   test_in_game: "Toxic Growth at a large boss: does more than one Pustule's impact hit it a use?"
   status: proposed
+
+- id: model-jewel15-cross-slash-gouges
+  title: "Cross Slash's two gouges both hit a boss at the centre of the cross (an UNDERCOUNT before: PoB scores one hit a use)"
+  kind: model
+  model: cross_slash_gouges_model
+  stats: ["wolf_cross_slash_offset", "wolf_cross_slash_angle"]
+  skill: [Cross Slash]
+  confidence: MEDIUM
+  notes: >-
+    The game (26650308): ActiveSkills wolf_cross_slash "leap backwards as you gouge the ground with both claws. Enemies
+    can be Hit separately by both gouges"; patch 0.4.0c (18 Dec 2025): "Updated Cross Slash's description to clarify
+    that it hits enemies in the centre of the cross twice" (second source). wolf_cross_slash_angle 75 and
+    wolf_cross_slash_offset 14 (WolfCrossSlashPlayer's two sets only; no other table names them; no stat text:
+    checked, every 26650308 .csd) place the gouges and their crossing; PoB reads neither and scores one hit a use (no
+    second hit in its statMap or CalcOffence). The player aims the cross at the boss, so a use hits it twice:
+    models.cross_slash_gouges_model, a DPS MORE x2 on the gouges' set ("Cross Slash"), two hits a use for the hit readers.
+    Row: the boss off the centre, one gouge (x1). The Shockwave set (both gouges on a Marked enemy) is its own set; a side
+    Cross Slash keeps PoB's one hit (labelled). Moves: builds whose main skill is Cross Slash on its gouge set (x2).
+  sources: ["builder/search/models.py (CROSS_SLASH_GOUGES, cross_slash_gouges_model)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua:3252-3400",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/patchnotes (0.4.0c, grep_notes 'Cross Slash')"]
+  test_in_game: "Cross Slash a lone dummy at the centre of the cross: two damage numbers a use?"
+  status: proposed
