@@ -6681,9 +6681,9 @@ def test_commanding_rage_gives_minions_speed_and_damage_at_the_builds_rage():
     """MECHB41 (an UNDERCOUNT: PoB leaves both lines unparsed): per the build's RageEffect; 0 Rage: notes, no lines."""
     texts = ["Every five Rage also grants you 2% increased Minion Attack Speed", "Every Rage also grants you 1% increased Minion Damage"]
     mods, notes = models.commanding_rage(texts, 30.0)
-    assert {m["line"]: m["scale"] for m in mods} == {"Minions have 1% increased Attack Speed": 12.0,
-                                                     "Minions deal 1% increased Damage": 30.0}
-    assert "LOW" in notes[0]["basis"] and "LOW" not in notes[1]["basis"]
+    # (MECHB104, POE2T12133: PoB parses and counts the Damage line itself; only the Attack Speed line is the tool's)
+    assert {m["line"]: m["scale"] for m in mods} == {"Minions have 1% increased Attack Speed": 12.0}
+    assert "LOW" in notes[0]["basis"] and "PoB parses and counts" in notes[1]["basis"]
     mods, notes = models.commanding_rage(texts, 0.0)
     assert mods == [] and len(notes) == 2
 
@@ -7070,3 +7070,10 @@ def test_reveries_constant_life_flask_never_reaches_your_minions():
     assert uptime(info, reverie, "Life") == 1.0 and minion_uptime(info, reverie) == 0.0
     plain = Charges(flask=1.0)
     assert minion_uptime(info, plain) == pytest.approx(uptime(info, plain, "Life"))
+
+
+def test_commanding_rage_old_reading_counts_the_damage_line_again(monkeypatch):
+    """MECHB104: POE2_COMMANDING_RAGE_POB=0 (the row): the tool adds the Damage line PoB already counts (the double count)."""
+    monkeypatch.setattr(models, "COMMANDING_RAGE_POB", set())
+    mods, _ = models.commanding_rage(["Every Rage also grants you 1% increased Minion Damage"], 30.0)
+    assert {m["line"]: m["scale"] for m in mods} == {"Minions deal 1% increased Damage": 30.0}

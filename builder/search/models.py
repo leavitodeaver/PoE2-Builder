@@ -27592,7 +27592,8 @@ def empower_keep_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
 
 # Commanding Rage (MECHB41, an UNDERCOUNT; the coverage audit's notable minion_attack5): "Every five Rage also grants you 2%
 # increased Minion Attack Speed" (minion_attack_speed_+%_per_five_rage) and "Every Rage also grants you 1% increased Minion
-# Damage" (minion_damage_+%_per_rage); PoB leaves both unparsed (ModCache 7427-7428: nil). The only carrier of either stat
+# Damage" (minion_damage_+%_per_rage); PoB leaves the Attack Speed line unparsed (ModCache 7427: nil; 7428, the two lines
+# joined, nil too) but parses the Damage line alone (ModCache 7425: MECHB104 below). The only carrier of either stat
 # (checked: Stats ids holding minion and rage, their carriers in game 26650308 GrantedEffectStatSets / PerLevel, Mods,
 # PassiveSkills, SoulCoreStats: minion_attack5 alone; minion_attack_speed_+%_per_rage, _from_rage and
 # minion_damage_+%_from_rage have none). PoB's own "Every N Rage also grants" lines read its RageEffect (ModCache 7415:
@@ -27603,6 +27604,17 @@ def empower_keep_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # five": counted per Rage / 5, not floored to whole fives (at most 1.6% Attack Speed high between multiples of 5; LOW).
 COMMANDING_RAGE = re.compile(r"^every (five |\d+ )?rage also grants you (\d+(?:\.\d+)?)% (increased|reduced) minion "
                              r"(attack speed|damage)$", re.I)
+# (MECHB104; MECHC92's held note 5 Dec 02:44, an OVERCOUNT) PoB DOES parse the Damage line on its own: ModCache 7425
+# "Every Rage also grants you 1% increased Minion Damage" = MinionModifier Damage INC 1 per the player's
+# Multiplier:RageEffect (a tag read when the minion's damage is summed, after RageEffect is set: the comment above about
+# a tag reading 0 holds for OUR line, not for PoB's), and the tree hands it to PoB as its own line (TreeData 0_5 tree.lua
+# minion_attack5: two stats lines). Probe POE2T12133 (THE USER's Spirit Walker, raw PoB, 20 Rage): minion TotalDPS
+# 67,397 -> 69,362 with PoB's own line (x1.029) -> 71,326 with ours added too; ours alone 69,362: so the model added it a
+# second time. Lines in COMMANDING_RAGE_POB are left to PoB (a note, no line); the Attack Speed line stays ours (PoB
+# can't parse it: ModCache 7427 nil, and the bridge refuses it: POE2T12133 arm D). POE2_COMMANDING_RAGE_POB=0: the old
+# reading (both lines ours: the double count), a row.
+COMMANDING_RAGE_POB = {"every rage also grants you 1% increased minion damage"} \
+    if os.environ.get("POE2_COMMANDING_RAGE_POB", "1") != "0" else set()
 
 
 def commanding_rage(texts: list[str], rage: float) -> tuple[list[dict], list[dict]]:
@@ -27615,6 +27627,14 @@ def commanding_rage(texts: list[str], rage: float) -> tuple[list[dict], list[dic
         every = 1.0 if not m.group(1) else (5.0 if m.group(1).strip().lower() == "five" else float(m.group(1)))
         pct = float(m.group(2)) * (1 if m.group(3).lower() == "increased" else -1)
         text = "Minions have 1% increased Attack Speed" if m.group(4).lower() == "attack speed" else "Minions deal 1% increased Damage"
+        if t.strip().lower() in COMMANDING_RAGE_POB:  # (MECHB104: PoB counts it itself, POE2T12133)
+            notes.append({"label": f"Rage grants Minion {m.group(4).title()}*", "value": f"{pct / every * rage:+.3g}% (PoB's)",
+                          "basis": (f"\"{t.strip()}\" at the build's {rage:g} Rage: PoB parses and counts this line itself "
+                                    "(ModCache 7425; probe POE2T12133: x1.029 minion damage at 20 Rage on THE USER's "
+                                    "Spirit Walker), so the tool adds nothing. Row, the old reading (counted again by the "
+                                    "tool): twice that"),
+                          "confidence": "HIGH (probe)"})
+            continue
         if rage > 0:
             mods.append(line(text, pct / every * rage))
         notes.append({"label": f"Rage grants Minion {m.group(4).title()}*", "value": f"{pct / every * rage:+.3g}%",
