@@ -23132,6 +23132,43 @@ def mana_drain_income(amount: float, rate_inc: float, uses: float, uses_how: str
             "owner": MANA_DRAIN_OWNER}, how
 
 
+# Feast of Flesh's Life and Mana per Corpse (MECHD17; the coverage templates feast_of_flesh_recovery_duration (7.5,
+# recovery) and its three behaviour twins feast_of_flesh_number_of_corpses / _recover_X_life_ / _recover_X_mana_
+# per_corpse_consumed (4.5 each); an UNDERCOUNT of Life / Mana income where corpses exist: PoB gives the skill no
+# recovery at all). ActiveSkills feast_of_flesh: "Consume Corpses near you to recover Life and Mana over a short time per
+# Corpse Consumed"; feast_of_flesh.csd "Recover {0} Life and {1} Mana over {2} second per Corpse Consumed" (211 / 211 at
+# gem 20, over 3 s), up to feast_of_flesh_number_of_corpses 5 a cast (+0.15 a quality). Corpses a second = min(uses x
+# that many, its share of the corpse supply: models.corpse_supply, the boss preset's killed adds and Sacrifice's,
+# split evenly among the build's corpse skills as corpse_model splits it); Life / Mana a second = that x each amount (the
+# 3 s only spreads each corpse's recovery: the mean rate is the same; recovery over time, not Regeneration). Against
+# a lone boss: no corpses, 0, said. Uses: the main skill's casts, else its group's use rate (the search's press choice,
+# else 0, said). Caveats checked (by meaning: Stats ids holding feast_of_flesh / corpse with recover; their Mods /
+# PassiveSkills / stat-set users: FeastOfFleshPlayer alone; Corpse Conservation-type "not destroyed" chances multiply the
+# supply: corpse_supply's own reading, not repeated here): the corpse supply (read), the other corpse users' share (read,
+# even split), its corpses a cast (read, its level / quality value). Gap: the build's "increased Life / Mana Recovery
+# rate" lines aren't applied to this income (PoB's RecoveryRateMod not read here: a small undercount).
+FEAST_OF_FLESH = "Feast of Flesh"
+FEAST_LIFE_STAT = "feast_of_flesh_recover_X_life_per_corpse_consumed"
+FEAST_MANA_STAT = "feast_of_flesh_recover_X_mana_per_corpse_consumed"
+FEAST_CORPSES_STAT, FEAST_DURATION_STAT = "feast_of_flesh_number_of_corpses", "feast_of_flesh_recovery_duration"
+FEAST_OWNER = "MECHD17 Feast of Flesh"
+
+
+def feast_of_flesh_income(life: float, mana: float, corpses: float, seconds: float, uses: float, uses_how: str,
+                          supply: float, users: int, supply_how: str) -> tuple[list[dict], str]:
+    """(build.extra_income entries (Life, Mana), how) for Feast of Flesh (see above): `corpses` a cast, `uses` a
+    second, the corpse `supply` a second shared by `users` corpse skills."""
+    share = max(supply, 0.0) / max(users, 1)
+    eaten = min(max(uses, 0.0) * max(corpses, 0.0), share)
+    how = (f"{FEAST_OF_FLESH}: {eaten:.3f} corpses a second (min of {uses:.3f} casts a second ({uses_how}) x "
+           f"{corpses:g} a cast and its share of {supply:.3f} corpses/s among {max(users, 1)} corpse skill(s): "
+           f"{supply_how}), each recovering {life:g} Life and {mana:g} Mana over {seconds:g} s")
+    if eaten <= 0:
+        return [], how + ": nothing"
+    return [{"pool": pool, "per_second": eaten * amount, "uptime": 1.0, "label": how, "kind": "",
+             "owner": FEAST_OWNER} for pool, amount in (("Life", life), ("Mana", mana)) if amount > 0], how
+
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 

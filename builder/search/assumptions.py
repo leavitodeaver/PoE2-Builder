@@ -11802,7 +11802,7 @@ class Assumptions:
             mods, notes = mods + rune_mods, notes + rune_notes
         self.full_guard_mods = []  # (MECHC38: Guard up all fight, set by life_mana_income: the manager's ruling (ii))
         self.leech_lift_mods = []  # (MECHC84: PoB's PoE1 per-hit Leech cap lifted, set by life_mana_income; R78-5)
-        self.mana_drain_income(main)  # (MECHD17: build.extra_income's Mana Drain entry, read by life_mana_income)
+        self.mechd_extra_income(main)  # (MECHD17: build.extra_income's Mana Drain / Feast of Flesh, read by life_mana_income)
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         if self.full_guard_mods and any(m.get("tag") == "JadeHeritage" for m in mods):
@@ -14825,32 +14825,57 @@ class Assumptions:
         return models.meteor_landing(mods, {"_boss": boss, bosses.HELD_INPUT: getattr(build, "boss_held", None)},
                                      fall, radius or models.METEOR_RADIUS)
 
-    def mana_drain_income(self, main: str | None) -> list[dict]:
-        """(MECHD17; models.mana_drain_income's note) build.extra_income with Mana Drain's Mana Leech (its owner's entry
-        replaced every settle; other lanes' entries kept). Uses: the main skill's Speed, else its group's use rate
-        (conditions.skill_use_rate with the search's press choices); the boss's Leech resistance at PoB's enemy level."""
+    def side_uses(self, name: str, group: int | None, main: str | None) -> tuple[float, str]:
+        """(MECHD17) (uses a second, how) of a skill: the main skill's Speed, else its group's use rate
+        (conditions.skill_use_rate with the search's press choices: a cooldown, a duration, the chosen rate, else 0)."""
         build = self.build
+        if main == name:
+            return number(build.call("stats", fields=["Speed"]).get("Speed")), "the main skill's uses"
+        uses, how = 0.0, "not in a group with a use rate"
+        for row in build.call("useRates", indices=[group])["rates"] if group else []:
+            each, why, low = conditions_mod.skill_use_rate(row, models.press_choices(build))
+            if each > uses or not uses:
+                uses, how = each, why + ("; LOW" if low else "")
+        return uses, how
+
+    def mechd_extra_income(self, main: str | None) -> list[dict]:
+        """(MECHD17) build.extra_income (recovery.extra_income, MECHC94) with MECH-D's sources: Mana Drain's Mana Leech
+        (models.mana_drain_income) and Feast of Flesh's Life / Mana per Corpse (models.feast_of_flesh_income). Its own
+        entries are replaced every settle; other lanes' entries are kept."""
+        from builder.search import bosses as bosses_mod
+
+        build = self.build
+        mine = (models.MANA_DRAIN_OWNER, models.FEAST_OWNER)
         kept = [x for x in getattr(build, "extra_income", None) or ()
-                if (x.get("owner") if isinstance(x, dict) else None) != models.MANA_DRAIN_OWNER]
-        drain = next((s for s in build.call("activeSkills", levelStats=[models.MANA_DRAIN])["skills"]
-                      if s.get("name") == models.MANA_DRAIN and not s.get("disabled")), None)
-        entry = None
+                if (x.get("owner") if isinstance(x, dict) else None) not in mine]
+        raw = [s for s in build.call("activeSkills", levelStats=[models.MANA_DRAIN, models.FEAST_OF_FLESH])["skills"]
+               if not s.get("disabled")]
+        added: list[dict] = []
+        drain = next((s for s in raw if s.get("name") == models.MANA_DRAIN), None)
         if drain is not None:
             own = drain.get("levelStats") or {}
-            if main == models.MANA_DRAIN:
-                uses, how = number(build.call("stats", fields=["Speed"]).get("Speed")), "the main skill's casts"
-            else:
-                rows = build.call("useRates", indices=[drain["group"]])["rates"] if drain.get("group") else []
-                uses, how = 0.0, "not in a group with a use rate"
-                for row in rows:
-                    each, why, low = conditions_mod.skill_use_rate(row, models.press_choices(build))
-                    if each > uses:
-                        uses, how = each, why + ("; LOW" if low else "")
             other = number(build.call("stats", fields=["ManaLeechRate"]).get("ManaLeechRate"))
             entry, _ = models.mana_drain_income(number(own.get(models.MANA_DRAIN_AMOUNT_STAT)),
-                                                number(own.get(models.MANA_DRAIN_RATE_STAT)), uses, how,
+                                                number(own.get(models.MANA_DRAIN_RATE_STAT)),
+                                                *self.side_uses(models.MANA_DRAIN, drain.get("group"), main),
                                                 recovery_mod.leech_resistance(enemy_level(build)), other)
-        build.extra_income = kept + ([entry] if entry else [])
+            added += [entry] if entry else []
+        feast = next((s for s in raw if s.get("name") == models.FEAST_OF_FLESH), None)
+        if feast is not None:
+            own = feast.get("levelStats") or {}
+            boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses_mod.DEFAULT
+            stats = bosses_mod.kill_stats(boss)
+            names = {s.get("name") for s in raw} | {s.get("name") for s in build.call("activeSkills")["skills"]
+                                                    if not s.get("disabled")}
+            users = sum(1 for n in names if n and set(models.CORPSE_TYPES) & set(skill_types_of(build.ctx, n)))
+            entries, _ = models.feast_of_flesh_income(
+                number(own.get(models.FEAST_LIFE_STAT)), number(own.get(models.FEAST_MANA_STAT)),
+                number(own.get(models.FEAST_CORPSES_STAT)) or 5.0,
+                number(own.get(models.FEAST_DURATION_STAT)) / 1000 or 3.0,
+                *self.side_uses(models.FEAST_OF_FLESH, feast.get("group"), main),
+                models.corpse_supply({n for n in names if n}, stats), max(users, 1), models.add_corpses_note(stats))
+            added += entries
+        build.extra_income = kept + added
         return build.extra_income
 
     def life_flask_charges(self) -> float:

@@ -43,6 +43,12 @@ def test_mana_drain_adds_only_over_the_leech_your_hits_already_run_and_nothing_u
     assert models.mana_drain_income(0, -70, 1.0, "x", 0.0) == (None, "")
 
 
+def _me(build):
+    from builder.search.assumptions import Assumptions
+
+    return type("A", (), {"build": build, "side_uses": Assumptions.side_uses})()
+
+
 class _DrainBuild:
     def __init__(self, skills, rates, choices=None, extra=None):
         self._skills, self._rates = skills, rates
@@ -60,6 +66,18 @@ class _DrainBuild:
         raise KeyError(what)
 
 
+def _feast_build(boss, choices):
+    from builder.search import bosses
+
+    feast = {"name": models.FEAST_OF_FLESH, "group": 2, "levelStats": {
+        models.FEAST_LIFE_STAT: 211, models.FEAST_MANA_STAT: 211, models.FEAST_CORPSES_STAT: 5,
+        models.FEAST_DURATION_STAT: 3000}}
+    build = _DrainBuild([feast], [{"name": models.FEAST_OF_FLESH}], choices)
+    build.ctx = type("X", (), {"request": type("R", (), {"boss": boss})(), "gems": {
+        models.FEAST_OF_FLESH: {"skillTypes": ["Spell", "TargetsDestructibleCorpses"]}}})()
+    return build
+
+
 def test_assumptions_puts_mana_drain_into_extra_income_and_keeps_other_lanes_entries():
     from builder.search import recovery
     from builder.search.assumptions import Assumptions
@@ -68,17 +86,48 @@ def test_assumptions_puts_mana_drain_into_extra_income_and_keeps_other_lanes_ent
              "levelStats": {models.MANA_DRAIN_AMOUNT_STAT: 408, models.MANA_DRAIN_RATE_STAT: -70}}
     other = {"pool": "Life", "per_second": 5.0, "owner": "someone"}
     build = _DrainBuild([skill], [{"name": models.MANA_DRAIN}], {models.MANA_DRAIN: 0.25}, [other])
-    me = type("A", (), {"build": build})()
-    got = Assumptions.mana_drain_income(me, "Fireball")
+    me = _me(build)
+    got = Assumptions.mechd_extra_income(me, "Fireball")
     assert got[0] is other and len(got) == 2
     resist = recovery.leech_resistance(82)
     assert got[1]["per_second"] * got[1]["uptime"] == pytest.approx(408 * (1 - resist) * 0.25)
-    Assumptions.mana_drain_income(me, "Fireball")  # a second settle replaces its own entry
+    Assumptions.mechd_extra_income(me, "Fireball")  # a second settle replaces its own entry
     assert len(build.extra_income) == 2
     unpressed = _DrainBuild([skill], [{"name": models.MANA_DRAIN}], {})
-    assert Assumptions.mana_drain_income(type("A", (), {"build": unpressed})(), "Fireball") == []
+    assert Assumptions.mechd_extra_income(_me(unpressed), "Fireball") == []
 
 
 @pytest.mark.parametrize("stat", ["mana_drain_base_mana_leech_amount", "base_mana_leech_rate_+%"])
 def test_mana_drain_stats_are_marked(stat):
     assert coverage.stat_covered(coverage.stat_entries(), stat, "Mana Drain") == ("model", "model-mechd17-mana-drain-leech")
+
+
+def test_feast_of_flesh_eats_its_share_of_the_corpses_and_recovers_per_corpse():
+    entries, how = models.feast_of_flesh_income(211, 211, 5, 3.0, 0.5, "x", 0.4, 2, "adds")
+    assert [e["pool"] for e in entries] == ["Life", "Mana"]
+    assert entries[0]["per_second"] == pytest.approx(0.2 * 211)  # its half of 0.4 corpses/s
+    few = models.feast_of_flesh_income(211, 105, 5, 3.0, 0.02, "x", 5.0, 1, "adds")[0]
+    assert few[0]["per_second"] == pytest.approx(0.1 * 211) and few[1]["per_second"] == pytest.approx(0.1 * 105)
+    assert models.feast_of_flesh_income(211, 211, 5, 3.0, 0.5, "x", 0.0, 1, "nothing dies")[0] == []
+
+
+def test_assumptions_feast_of_flesh_reads_the_preset_adds_and_gives_nothing_on_a_lone_boss():
+    from builder.search import bosses
+    from builder.search.assumptions import Assumptions
+
+    with_adds = next(n for n in bosses.REAL if models.number(bosses.kill_stats(n).get(models.ADD_KILLS_STAT)) > 0)
+    lone = next(n for n in bosses.REAL if models.number(bosses.kill_stats(n).get(models.ADD_KILLS_STAT)) <= 0)
+    got = Assumptions.mechd_extra_income(_me(_feast_build(with_adds, {models.FEAST_OF_FLESH: 1.0})),
+                                        "Fireball")
+    supply = models.corpse_supply({models.FEAST_OF_FLESH}, bosses.kill_stats(with_adds))
+    assert [e["pool"] for e in got] == ["Life", "Mana"]
+    assert got[0]["per_second"] == pytest.approx(min(5.0, supply) * 211)
+    assert Assumptions.mechd_extra_income(_me(_feast_build(lone, {models.FEAST_OF_FLESH: 1.0})),
+                                         "Fireball") == []
+
+
+@pytest.mark.parametrize("stat", [models.FEAST_LIFE_STAT, models.FEAST_MANA_STAT, models.FEAST_CORPSES_STAT,
+                                  models.FEAST_DURATION_STAT])
+def test_feast_of_flesh_stats_are_marked(stat):
+    assert coverage.stat_covered(coverage.stat_entries(), stat, "Feast of Flesh") == (
+        "model", "model-mechd17-feast-of-flesh")

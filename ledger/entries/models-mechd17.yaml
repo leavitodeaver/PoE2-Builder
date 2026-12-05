@@ -38,3 +38,21 @@
   sources: ["builder/search/models.py mana_drain_income", "builder/search/assumptions.py Assumptions.mana_drain_income",
             "mana_drain.csd 'Leeches {0} Mana'", "KeywordPopups Leech, ManaLeech"]
   status: approved
+
+- id: model-mechd17-feast-of-flesh
+  title: Feast of Flesh recovers Life and Mana per Corpse it Consumes (its share of the corpses there are)
+  kind: model
+  model: recovery
+  stats: ["feast_of_flesh_recover_X_life_per_corpse_consumed", "feast_of_flesh_recover_X_mana_per_corpse_consumed",
+          "feast_of_flesh_number_of_corpses", "feast_of_flesh_recovery_duration"]
+  skill: [Feast of Flesh]
+  confidence: MEDIUM-LOW
+  notes: "models.feast_of_flesh_income via Assumptions.mechd_extra_income into build.extra_income (MECHC94's
+    recovery reader, d6a1d674: counted once it is on main): 'Recover {0} Life and {1} Mana over {2} second per Corpse
+    Consumed' (211 / 211 over 3 s at gem 20), up to 5 corpses a cast; corpses a second = min(casts x 5, its even share
+    of models.corpse_supply: the boss preset's killed adds (LOW: one corpse each) and Sacrifice's); a lone boss: 0,
+    said. Casts: the main skill's, else the group's use rate (the search's press choice, else 0). The 3 s spreads each
+    corpse's recovery (the mean rate unchanged). Gap: the build's Recovery-rate lines not applied to it."
+  sources: ["builder/search/models.py feast_of_flesh_income", "builder/search/assumptions.py mechd_extra_income",
+            "feast_of_flesh.csd", "PoB act_int.lua FeastOfFleshPlayer"]
+  status: approved
