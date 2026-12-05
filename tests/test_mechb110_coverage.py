@@ -96,10 +96,10 @@ def test_vivid_stampede_landings_reach_the_boss_by_r92_8s_formula():
     assert models.vivid_landings(8.0, 0.5) == [3, 4]
     assert models.vivid_landings(10.0, 0.5) == [4]
     assert models.vivid_landings(12.0, 0.5) == []
-    assert models.vivid_landings(2.0, 0.5) == [1, 2]
+    assert models.vivid_landings(2.0, 0.5) == [1]
     assert models.vivid_landings(8.0, 2.0) == [2, 3, 4]
     assert models.vivid_landings(None, 0.5) == [1, 2, 3, 4]
-    assert models.vivid_landings(4.0, 0.5, models.VIVID_LEAP_ROW) == [2, 3, 4]
+    assert models.vivid_landings(4.0, 0.5, models.VIVID_LEAP_ROW) == [1, 2, 3, 4]
 
 
 def test_vivid_stampede_counts_only_the_landings_that_reach():

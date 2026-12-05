@@ -38824,15 +38824,21 @@ VIVID_LANDING_GAP = 0.5  # s (RESEARCH45 R45-10, MEDIUM-LOW)
 # spacing 10 read as 1 m between landings, R42-5) and all 4 (the old reading). Homing (Sacred Unity) changes the
 # direction only, toward the boss you attack (MECHB109).
 VIVID_LEAP, VIVID_LEAP_ROW, VIVID_SHOCKWAVE = 2.0, 1.0, 2.0  # metres (R92-8, LOW)
+# (MECHB111; RESEARCH93 R93-5, vivid-stampede-reach-r93.md, LOW-MEDIUM from a second clip set; the manager 5 Dec 17:29)
+# the first landing is ~2.75 m out (2.5-3.2 m), then a leap each: the clips' landings ~2.5, 4.5-5, 6.5-7, 8.5-9 m and
+# R93's headline 0 landings at 12 m fit 2.0 m leaps (2.75 / 4.75 / 6.75 / 8.75 m; the manager's ~2.25 m would put the
+# 4th at 9.5 m, reaching a 12 m boss at the edge). Was k x 2 m (R92-8).
+VIVID_FIRST = 2.75
 
 
 def vivid_landings(distance: float | None, radius: float, leap: float = VIVID_LEAP) -> list[int]:
-    """(R92-8) The landings k (1..4) of a Stag that reach a boss `distance` m away (its centre) of hit `radius` m; all
-    4 when no distance is read."""
+    """(R92-8, R93-5) The landings k (1..4) of a Stag, the first VIVID_FIRST m out and each next `leap` m further, that
+    reach a boss `distance` m away (its centre) of hit `radius` m; all 4 when no distance is read."""
     if distance is None:
         return list(range(1, VIVID_LANDINGS + 1))
     reach = VIVID_SHOCKWAVE + max(number(radius), 0.0)
-    return [k for k in range(1, VIVID_LANDINGS + 1) if abs(k * leap - max(number(distance), 0.0)) <= reach]
+    return [k for k in range(1, VIVID_LANDINGS + 1)
+            if abs(VIVID_FIRST + (k - 1) * leap - max(number(distance), 0.0)) <= reach]
 
 
 def stag_burst(landings: float, chance: float) -> tuple[float, float, float]:
@@ -38875,7 +38881,7 @@ def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list
     hits = vivid_landings(distance, radius)  # (MECHB110, R92-8: the landings that reach the boss)
     count = len(hits)
     reach_words = ("" if distance is None else
-                   f"; of each Stag's 4 landings ~{VIVID_LEAP:g} m apart, {count} reach the boss {number(distance):g} m "
+                   f"; of each Stag's 4 landings (the first ~{VIVID_FIRST:g} m out, then ~{VIVID_LEAP:g} m apart: R93-5), {count} reach the boss {number(distance):g} m "
                    f"away (radius {number(radius):g} m, a {VIVID_SHOCKWAVE:g} m shockwave: R92-8, LOW, the manager's ruling "
                    f"5 Dec); rows: leaps {VIVID_LEAP_ROW:g} m apart {len(vivid_landings(distance, radius, VIVID_LEAP_ROW))}"
                    f" landings, all 4 (the old reading)")
