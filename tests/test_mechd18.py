@@ -28,7 +28,11 @@ def test_bitter_dead_rune_slows_the_boss_at_its_corpse_limited_share():
     # 0.05 casts/s x 3 corpses = 0.15 runes/s, but only 0.04 corpses/s each of 2 skills: 0.02 runes/s -> 20% up
     mods, notes = models.bitter_rune_slow_mods(-20, 3, 0.05, "x", 0.04, 2)
     assert mods == [models.raw_mod("ActionSpeed", "INC", -4.0, tag="BitterRune", enemy=True)]
-    assert notes[0]["entry"] == models.BITTER_RUNE_ENTRY and "overcount" in notes[0]["basis"]
+    assert notes[0]["entry"] == models.BITTER_RUNE_ENTRY
+    line = "40% increased Duration of Poisons you inflict against Slowed Enemies"
+    mods, notes = models.bitter_rune_slow_mods(-20, 3, 0.05, "x", 0.04, 2, texts=[line])
+    assert mods[1] == models.raw_mod("EnemyPoisonDuration", "INC", -32.0, tag="BitterRune")  # 40 x (1 - 20%)
+    assert "+8.0%" in notes[0]["basis"]
     full = models.bitter_rune_slow_mods(-20, 3, 0.5, "x", 5.0, 1)[0]
     assert full[0]["value"] == -20  # one rune every 10 s or more: up all fight
 

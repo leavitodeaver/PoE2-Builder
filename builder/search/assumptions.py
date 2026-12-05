@@ -14889,7 +14889,8 @@ class Assumptions:
                                             number(own.get(models.BITTER_CORPSES_STAT)),
                                             *self.side_uses(models.BITTER_DEAD, bitter.get("group"), main),
                                             models.corpse_supply(names, kill), max(users, 1),
-                                            models.add_corpses_note(kill))
+                                            models.add_corpses_note(kill),
+                                            [e["text"] for e in build.call("sourceLines")["lines"]])
 
     def mechd_extra_income(self, main: str | None) -> list[dict]:
         """(MECHD17) build.extra_income (recovery.extra_income, MECHC94) with MECH-D's sources: Mana Drain's Mana Leech

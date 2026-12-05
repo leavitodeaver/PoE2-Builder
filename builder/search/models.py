@@ -23375,8 +23375,16 @@ BITTER_RUNE_SECONDS = 10.0  # BitterDeadRuneAuraPlayer base_skill_effect_duratio
 BITTER_RUNE_ENTRY = "model-mechd18-bitter-dead-rune-slow"
 
 
+# (MECHD18, the manager 16:50: weight it, never leave a known overcount) PoB's Slowed condition is on or off, so while the
+# rune is up u < 1 of the fight, the one 'against Slowed Enemies' line (POISON_VS_SLOWED, poison41; checked above) is
+# taken back to its share: an EnemyPoisonDuration INC of -N x (1 - u) beside PoB's +N (which applies, since the rune's
+# own mod makes the boss Slowed). The lower reading: if another Slow (a Chill, Temporal Chains, Maim) already keeps the
+# boss Slowed all fight, the take-back is an undercount (said; the row 'Slowed all fight' is PoB's +N).
+POISON_VS_SLOWED = re.compile(r"^(\d+(?:\.\d+)?)% increased Duration of Poisons you inflict against Slowed Enemies$", re.I)
+
+
 def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,
-                          corpse_note: str = "") -> tuple[list[dict], list[dict]]:
+                          corpse_note: str = "", texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Bitter Dead's rune Slow on the boss at its share of the fight (the note above). `value`: the
     stat (-20); `per_use`: Corpses a cast transforms; `uses`: casts a second; `corpses`: Corpses a second the fight
     has; `users`: the build's corpse skills sharing them."""
@@ -23393,12 +23401,18 @@ def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: s
     if up <= 0:
         return [], [{"label": label, "value": "0", "confidence": "MEDIUM-LOW", "entry": BITTER_RUNE_ENTRY,
                      "basis": basis + ": no Corpse or no cast, no rune", "play": ""}]
-    return [raw_mod("ActionSpeed", "INC", value * up, tag="BitterRune", enemy=True)], [{
+    mods = [raw_mod("ActionSpeed", "INC", value * up, tag="BitterRune", enemy=True)]
+    vs_slowed = sum(float(m.group(1)) for t in texts or () if (m := POISON_VS_SLOWED.match(t.strip())))
+    weighted = ""
+    if vs_slowed > 0 and up < 1:
+        mods.append(raw_mod("EnemyPoisonDuration", "INC", -vs_slowed * (1 - up), tag="BitterRune"))
+        weighted = (f"; 'against Slowed Enemies' Poison duration (+{vs_slowed:g}%) taken at the rune's {up:.0%}: "
+                    f"+{vs_slowed * up:.1f}% (row, the boss Slowed all fight by another Slow: +{vs_slowed:g}%)")
+    return mods, [{
         "label": label, "value": f"{value * up:+.1f}% action speed", "confidence": "MEDIUM-LOW",
         "entry": BITTER_RUNE_ENTRY,
-        "basis": basis + ("; before the Unique boss's 50% less Slow. It slows the boss's hits; PoB then counts the boss "
-                          "as Slowed for 'against Slowed Enemies' lines" + (" all fight (an overcount of those while the "
-                                                                            "rune is down)" if up < 1 else "")),
+        "basis": basis + ("; before the Unique boss's 50% less Slow. It slows the boss's hits and makes the boss Slowed "
+                          "for 'against Slowed Enemies' lines" + weighted),
         "play": "Recast Bitter Dead on Corpses near the boss as its rune runs out (10 s): the rune Slows the boss."}]
 
 
