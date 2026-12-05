@@ -48045,3 +48045,36 @@ def glory_cost_kept(name: str, cost: float, stats: dict) -> float:
     """(COVU4, above) the Glory a use of `name` spends on average: cost x (1 - its chance not to consume Glory)."""
     chance = min(1.0, max(0.0, number((stats.get(GLORY_KEEP) or {}).get(name))))
     return cost * (1.0 - chance) if chance < 1.0 else 0.0
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Ancestral Cry's alternate quality (Advanced Thaumaturgy,
+# see COVU4's note above): gem_quality_ancestral_cry_global_fire_damage_granted_+%_final, 0.5 a quality point (10 at 20;
+# PoB act_str.lua 36 altQualityStats; GrantedEffectQualityStats row 309 AltStats), text "Grants {0}% more Fire damage"
+# (skill_stat_descriptions.lua 23105). PoB maps it to nothing (checked: no SkillStatMap / Data/Skills entry beyond the
+# altQualityStats line; nor its buff-side twin ancestral_cry_fire_damage_+%_final_from_gem_quality, Stats 25320, which no
+# exported table's stat column uses). poe2db Ancestral_Cry (5 Dec 2026): "Grants (0-10)% more Fire damage" under
+# Advanced Thaumaturgy, and the hidden buff-side stat listed in the "Ancestral Cry" buff block ("You have embodied
+# Kaom"): so the more Fire damage is the embodiment buff's, on the player while embodying Kaom (MEDIUM: the page doesn't
+# say it in words). Read: the main skill's Fire damage x (1 + M x the embodied share) on the mean, M the cry's own
+# levelStats value (alternate-aware; 0 without the notable), the share MECHB29's kaom_uptime (the uses its Glory pays
+# for x its duration x the Endurance Charges' +50% each). The more Fire is global (any skill's Fire, not only a boosted
+# Strike / Slam), so a main that isn't boosted gets the same uptime computed alike (assumptions.kaom_fire_quality). No
+# Glory: uptime 0, nothing (no flat rate). Builds moved: a Gemling Legionnaire with Advanced Thaumaturgy and Ancestral
+# Cry whose main deals Fire damage (Kaom's own 100% conversion makes a boosted main's Physical Fire too).
+KAOM_ALT_FIRE = "gem_quality_ancestral_cry_global_fire_damage_granted_+%_final"
+
+
+def kaom_fire_more(more: float, embodied: float, how: str, main: str) -> tuple[list[dict], list[dict]]:
+    """(COVU5, above) the alternate quality's more Fire damage at the embodied share: (mods on `main`, notes)."""
+    up = min(1.0, max(0.0, number(embodied)))
+    if not more or not main:
+        return [], []
+    if up <= 0:
+        return [], [{"label": "Ancestral Cry's alternate quality: more Fire damage while embodying Kaom",
+                     "value": "0", "basis": f"{more:g}% more Fire damage while embodying Kaom, embodied 0% of the fight "
+                     f"({how or 'no Glory to use it with'}): without uses 0, with uptime u {more:g} x u %", "confidence": "MEDIUM"}]
+    value = more * up
+    return ([line("1% more Fire Damage", value, skill=main)],
+            [{"label": "Ancestral Cry's alternate quality: more Fire damage while embodying Kaom*", "value": f"{value:.2f}%",
+              "basis": f"Advanced Thaumaturgy: \"Grants {more:g}% more Fire damage\" (the embodiment buff's; PoB reads "
+                       f"none of it) x the embodied share {up:.0%} ({how}) on the mean", "confidence": "MEDIUM"}])

@@ -1819,6 +1819,30 @@ def corpse_keep(build: Build, texts: list[str]) -> dict:
     return {"all": models.corpse_keep_texts(texts), "skills": skills}
 
 
+def kaom_fire_quality(assume, found: list, main, embodiment: tuple[float, str]) -> tuple[list[dict], list[dict]]:
+    """(COVU5; models.KAOM_ALT_FIRE's note) Ancestral Cry's alternate-quality more Fire damage on the main skill at the
+    Kaom embodiment's share: MECHB29's `embodiment` where it was computed (a boosted Strike / Slam main), else the same
+    kaom_uptime from the cry's Glory uses, duration and Endurance Charges (the casts' time is charged elsewhere)."""
+    kcry = next((s for s in found if s.name == models.ANCESTRAL_CRY and s.group is not None), None)
+    if kcry is None or main is None:
+        return [], []
+    kbuild = assume.build
+    krows = [r for r in kbuild.call("activeSkills", levelStats=[kcry.name])["skills"] or []
+             if r.get("name") == kcry.name and not r.get("disabled")]
+    kmore = max((number((r.get("levelStats") or {}).get(models.KAOM_ALT_FIRE)) for r in krows), default=0.0)
+    if not kmore:
+        return [], []
+    kup, khow = embodiment
+    if kup <= 0:
+        kuses, kuses_how = assume.glory_caps().get(models.ANCESTRAL_CRY, (0.0, "its Glory wasn't read"))
+        krate = (kbuild.call("useRates", indices=[kcry.group])["rates"] or [{}])[0]
+        kcharges = 0.0 if kcry.name in assume.inhibited() else number(
+            kbuild.call("stats", fields=["RemovableEnduranceCharges"]).get("RemovableEnduranceCharges"))
+        kup, _, khow = models.kaom_uptime(kuses, number(krate.get("duration")),
+                                          number(krate.get("castTime")) or kcry.cast_time, kuses_how, kcharges)
+    return models.kaom_fire_more(kmore, kup, khow, main.name)
+
+
 def curse_level_caps(skills: list[dict]) -> dict[str, float]:
     """(MECH100) {curse: its level cap} from the bridge's activeSkills levelStats (models.CURSE_LEVEL_STAT; 0 = none, gem
     level 18+). A curse used twice keeps the higher reach (0 if either instance has no cap)."""
@@ -8793,6 +8817,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + um_mods, hand_notes + um_notes
         cmdr_mods, cmdr_notes = models.command_recent_regen_model(texts, found)  # (COVU2: Emergent Instinct's gloves line)
         hand_mods, hand_notes = hand_mods + cmdr_mods, hand_notes + cmdr_notes
+        kfire_mods, kfire_notes = kaom_fire_quality(self, found, main, embodiment)  # (COVU5: Ancestral Cry's alt quality)
+        hand_mods, hand_notes = hand_mods + kfire_mods, hand_notes + kfire_notes
         # (MECHB36's labelled 0 for the Freezing / Tempest shrines is replaced by COVU1's guided_tempest_freezing_model)
         if any(models.GUIDED_SHRINE.search(t.strip()) for t in texts):  # (MECHB74, R70-5: the Meteoric one's meteors)
             resists = build.call("enemyResists")

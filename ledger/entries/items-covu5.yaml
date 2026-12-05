@@ -1,0 +1,22 @@
+# COVU5 (the affix / unique coverage lane after COVU4, 5 Dec 2026): coverage family 2, ALTERNATE GEM QUALITY.
+
+- id: model-covu5-ancestral-cry-alt-quality-fire-more
+  title: "Ancestral Cry, alternate quality (Advanced Thaumaturgy) \"Grants N% more Fire damage\" while embodying Kaom (models.kaom_fire_more, assumptions.kaom_fire_quality)"
+  kind: model
+  model: skill_models
+  stats: ["gem_quality_ancestral_cry_global_fire_damage_granted_+%_final"]
+  skill: ["Ancestral Cry"]
+  confidence: MEDIUM
+  notes: >-
+    COVU5 (coverage family 2). 0.5 a quality point (10% at 20; PoB act_str.lua 36 altQualityStats, mapped to nothing;
+    GrantedEffectQualityStats row 309). Text "Grants {0}% more Fire damage" (skill_stat_descriptions.lua 23105); poe2db
+    Ancestral_Cry (5 Dec 2026) lists the line under Advanced Thaumaturgy and its hidden buff-side stat
+    ancestral_cry_fire_damage_+%_final_from_gem_quality in the "Ancestral Cry" buff block ("You have embodied Kaom"): the
+    more is the embodiment buff's (MEDIUM). Read from the cry's levelStats (alternate-aware; absent without the notable)
+    x MECHB29's embodied share (kaom_uptime: Glory uses x duration x the Endurance Charges' +50%), on the main skill's
+    Fire damage, any main (the more is global). No Glory: 0.
+  sources: ["builder/search/models.py (KAOM_ALT_FIRE, kaom_fire_more)", "builder/search/assumptions.py (kaom_fire_quality)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua:36",
+            "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/skill_stat_descriptions.lua:23105",
+            "https://poe2db.tw/us/Ancestral_Cry (5 Dec 2026)"]
+  status: proposed

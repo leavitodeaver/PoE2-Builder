@@ -1,0 +1,64 @@
+"""COVU5 (the affix / unique coverage lane after COVU4, 5 Dec 2026): pure tests for its models and ledger entries (no PoB)."""
+from builder.search import assumptions, models
+
+
+def test_kaom_fire_more():
+    mods, notes = models.kaom_fire_more(10.0, 0.5, "x", "Boneshatter")
+    assert mods == [models.line("1% more Fire Damage", 5.0, skill="Boneshatter")] and "5.00%" in notes[0]["value"]
+    assert models.kaom_fire_more(10.0, 2.0, "x", "B")[0][0]["scale"] == 10.0  # (the share at most 1)
+    mods, notes = models.kaom_fire_more(10.0, 0.0, "no Glory", "B")
+    assert mods == [] and notes[0]["value"] == "0"  # (no uses: 0, said)
+    assert models.kaom_fire_more(0.0, 0.5, "x", "B") == ([], [])  # (no Advanced Thaumaturgy: nothing)
+
+
+class _S:
+    def __init__(self, name, group, cast_time=0.8):
+        self.name, self.group, self.cast_time, self.triggered = name, group, cast_time, False
+
+
+class _Build:
+    def __init__(self, level):
+        self.level = level
+
+    def call(self, what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Ancestral Cry", "levelStats": self.level}]}
+        if what == "useRates":
+            return {"rates": [{"duration": 8.0, "castTime": 0.8}]}
+        if what == "stats":
+            return {"RemovableEnduranceCharges": 2}
+        raise AssertionError(what)
+
+
+class _Assume:
+    def __init__(self, level, uses=0.05):
+        self.build, self.uses = _Build(level), uses
+
+    def glory_caps(self):
+        return {models.ANCESTRAL_CRY: (self.uses, "Glory")}
+
+    def inhibited(self):
+        return set()
+
+
+def test_kaom_fire_quality_reader():
+    cry, main = _S("Ancestral Cry", 1), _S("Fireball", 2)
+    alt = {models.KAOM_ALT_FIRE: 10}
+    # a non-boosted main: the uptime is computed here (0.05 uses/s x 8 s x (1 + 0.5 x 2) = 0.8)
+    mods, _ = assumptions.kaom_fire_quality(_Assume(alt), [cry, main], main, (0.0, ""))
+    assert mods == [models.line("1% more Fire Damage", 8.0, skill="Fireball")]
+    # MECHB29's embodiment taken as it is where computed
+    mods, _ = assumptions.kaom_fire_quality(_Assume(alt), [cry, main], main, (0.25, "y"))
+    assert mods[0]["scale"] == 2.5
+    assert assumptions.kaom_fire_quality(_Assume({}), [cry, main], main, (0.5, "y")) == ([], [])  # (no notable)
+    assert assumptions.kaom_fire_quality(_Assume(alt), [main], main, (0.0, "")) == ([], [])  # (no cry)
+    mods, notes = assumptions.kaom_fire_quality(_Assume(alt, uses=0.0), [cry, main], main, (0.0, ""))
+    assert mods == [] and notes[0]["value"] == "0"
+
+
+def test_kaom_fire_entry_matches():
+    from builder.ledger import coverage
+    found = coverage.gem_stat_pattern_entry(models.KAOM_ALT_FIRE, "Ancestral Cry")
+    assert found is None or found.id == "model-covu5-ancestral-cry-alt-quality-fire-more"
+    from builder.ledger import entries
+    assert any(e.id == "model-covu5-ancestral-cry-alt-quality-fire-more" for e in entries())
