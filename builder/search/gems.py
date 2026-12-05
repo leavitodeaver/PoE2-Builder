@@ -70,13 +70,14 @@ CURSE_DAMAGE = re.compile(r"^Supports Curse.*\b(trigger|spawns?|damag\w*|erupt\w
 # Blasphemy without trying the next curse (spirit_round's SEARCH36 note); the screen also put Blasphemy and EVERY curse
 # at the lowest level any of them could be used at, so one curse the attributes held low dragged every curse under the
 # cap; the hand-cast curse trial and meta_round spent real trials on curses that land nothing. With
-# POE2_SEARCH_CURSE_REACH=1 (OFF until measured): each curse is screened at its own usable level; a curse whose usable
+# CURSE_REACH (ON by default since SEARCH63, the manager's 16:24 5 Dec ruling: a correctness fix, a curse gem below the
+# level that can curse the level-82 boss is a dead slot; POE2_SEARCH_CURSE_REACH=0 = the old screens): each curse is screened at its own usable level; a curse whose usable
 # level can't reach the boss by the gem data's cap per level (the bridge's gemRequirements curseCap) is checked exactly at
 # the level PoB gives it with the build's +levels (curse_reaches: the group put in, activeSkills levelStats read, taken
 # out); one that can't reach is skipped in the Blasphemy screen, the hand-cast trial and meta_round's spell trials, and
 # what its gem level needs (character level / attributes) is kept in Gems.curse_short for the play guide's note
 # (Search.note_curse_reach). The models' cap still decides every score.
-CURSE_REACH = os.environ.get("POE2_SEARCH_CURSE_REACH", "0") == "1"
+CURSE_REACH = os.environ.get("POE2_SEARCH_CURSE_REACH", "1") != "0"
 
 # (SEARCH63; the manager 5 Dec 15:09, item 3 of SEARCH62's 2b75d seed spread) a PAIR of supports that pay only together:
 # one whose text reads an enemy state ("more powerful Poisons against Bleeding Enemies", "more Damage against enemies with
