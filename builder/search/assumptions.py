@@ -5215,6 +5215,8 @@ class Assumptions:
             main, models.number(stats.get("Speed")))
         sunder_mods_, sunder_notes = models.sundered_mods(sunder_share, sunder_how)
         mods, notes = mods + sunder_mods_, notes + sunder_notes
+        over_mods, over_notes = models.overbreak_mods(getattr(build, "overbreak", None))  # (MECH134: below 0)
+        mods, notes = mods + over_mods, notes + over_notes
         brink_mods_, brink_notes = models.brink_mods(build.groups())  # (MECH97: Brink can't finish a Heavy Stun)
         mods, notes = mods + brink_mods_, notes + brink_notes
         if any(models.CRYSTAL_LIFE_PER_RES.match(t.strip()) for t in texts):  # (MECH96: Eventide Petals)

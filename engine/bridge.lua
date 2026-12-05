@@ -6290,8 +6290,12 @@ local function installAssumptions()
 						-- adds to env.enemy's modDB; the player's and the minions' hits both read that enemy (CalcActiveSkill
 						-- 964-967: a non-hostile minion's enemy is env.enemy), e.g. Critical Weakness's SelfCritChance BASE,
 						-- CalcOffence 3881)
+						-- (MECH134: mod.enemyCondition, only under that condition of the enemy's own (e.g. the Armour Broken
+						-- box's ArmourFullyBroken); mod.hitOnly, ModFlag.Hit, only Hits, as PoB's own Fully Broken mod)
+						local inner = mod.enemyCondition and { type = "Condition", var = mod.enemyCondition } or nil
 						self.modList:NewMod("EnemyModifier", "LIST",
-							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source) }, source, unpack(tags))
+							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source, mod.hitOnly and ModFlag.Hit or 0, 0, inner) },
+							source, unpack(tags))
 					elseif mod.minion then  -- (BEAST2: models.raw_mod's minion, a mod ON THE MINIONS, as PoB's own "Minions ..."
 						-- lines (ModParser's MinionModifier LIST); with a group tag, on that group's minion alone)
 						self.modList:NewMod("MinionModifier", "LIST",

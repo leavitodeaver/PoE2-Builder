@@ -120,17 +120,24 @@ def derived(name: str, fn: str, value: float, **args) -> dict:
 
 def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: str | None = None,
             condition: str | None = None, not_condition: str | None = None, slots: list[str] | None = None,
-            keywords: list[str] | None = None, enemy: bool = False, minion: bool = False) -> dict:
+            keywords: list[str] | None = None, enemy: bool = False, minion: bool = False,
+            enemy_condition: str | None = None, hit_only: bool = False) -> dict:
     """A PoB modifier by its internal name (no text to parse): `kind` "INC" / "MORE" / "BASE" / "FLAG", tagged to
     `skill` if given (SkillName). For what PoB has no parseable line for, such as one skill's DebuffEffect MORE.
     `tag`: its source becomes "Assumption:<tag>", which a bridge read can leave out (TOTEM_ONE_TAG). `condition`: PoB
     applies it only under that player condition (MECH75: "Shocked"); `not_condition` only while it's off (MECHC32);
     `slots`: only on those items' own defences (PoB's SlotName tag, e.g. ["Helmet", "Boots", "Gloves"]; MECHC32).
     `enemy`: the mod goes ON THE ENEMY (the bridge carries it as an EnemyModifier, as PoB's config boxes put theirs in
-    enemyModList), so the minions' hits read it too (MECH107: Critical Weakness's SelfCritChance)."""
+    enemyModList), so the minions' hits read it too (MECH107: Critical Weakness's SelfCritChance). With `enemy`:
+    `enemy_condition` applies it only under that condition of the ENEMY's (MECH134: "ArmourFullyBroken", the box's), and
+    `hit_only` only to Hits (PoB's ModFlag.Hit, as its own Fully Broken mod: not to damage over time)."""
     mod: dict = {"kind": "Raw", "name": name, "type": kind, "value": _round(value)}
     if enemy:
         mod["enemy"] = True
+        if enemy_condition:
+            mod["enemyCondition"] = enemy_condition
+        if hit_only:
+            mod["hitOnly"] = True
     if minion:  # (BEAST2: a mod on the minions, as PoB's MinionModifier lines; for what no "Minions ..." line parses)
         mod["minion"] = True
     if keywords:  # (GEM22: PoB KeywordFlag names, e.g. ["Ignite"]: the mod applies only where its cfg carries one)
@@ -20379,6 +20386,21 @@ def sundered_mods(share: float, how: str) -> tuple[list[dict], list[dict]]:
               "basis": (f"while the boss is Fully Broken, Sunder's hits Sunder it {share:.0%} of that time ({how}): "
                         "a further 20% increased Physical damage taken from Hits on top of Fully Broken's 20% (PoB's "
                         "Fully Broken effect raised, its elemental variants with it); counted only while Fully Broken")}])
+
+
+def overbreak_mods(over: tuple[float, str] | None) -> tuple[list[dict], list[dict]]:
+    """(MECH134) (mods, notes) for Armour Broken below 0 (conditions' OVERBREAK note): PoB's deepest overbreak scaled to
+    the build's own depth over the Fully Broken time, on the boss's Physical damage taken from Hits while its Armour is
+    Fully Broken (the box's ON arm only)."""
+    if not over:
+        return [], []
+    factor, how = over
+    notes = [{"label": "Armour Broken below 0 (Imploding Impacts)*", "value": f"Physical Hits x{factor:.3f} while Fully Broken",
+              "confidence": "MEDIUM (R89-9; the node working today UNVERIFIED)", "basis": how}]
+    if factor >= 1.0 - 1e-6:
+        return [], notes
+    return ([raw_mod("PhysicalDamageTaken", "MORE", 100 * (factor - 1), enemy=True, enemy_condition="ArmourFullyBroken",
+                     hit_only=True)], notes)
 
 
 def brink_mods(groups: list[dict]) -> tuple[list[dict], list[dict]]:

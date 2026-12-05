@@ -7407,6 +7407,9 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
                       f"(each Consume is one; the other groups' hits read the same share, their time share being "
                       f"{time_up:.1%}: MEDIUM)")
         how.insert(0, shout)
+    if over := _overbreak(lines, stats, rate, armour, to_break, held):
+        stats["_overbreak"] = over  # (MECH134: the ON arm's Physical hit scale; Assumptions -> models.overbreak_mods)
+        how.append(over[1])
     return up, (f"Armour Fully Broken {up:.0%} of the fight ({shared(up)}): {rate:,.0f} Armour broken/s against "
                 f"the boss's {armour:,.0f} (PoB), {held:g} s each Full Break: " + "; ".join(how[:5]))
 
@@ -7574,6 +7577,102 @@ def sundered_share(uses: float, held: float, gap: float, duration: float, renewe
             covered += on
             total += stint
     return min(1.0, covered / total) if total > 0 else 0.0
+
+
+# Armour Broken below 0 (MECH134; R89-5's exception, MECH133's 14:40 find). Warbringer's Imploding Impacts: "You can Break
+# Enemy Armour to below 0" (warbringer_overbreak_armour). KeywordPopups ArmourOverbreak (26650308): "Enemies with Armour
+# Broken below 0 have negative Armour. This means they take more Physical damage from Hits. Armour broken below 0 is capped
+# by the enemy's base Armour." PoB reads the line (ModParser 3346, Condition:CanArmourBreakBelowZero) and, whenever the
+# Armour Broken box is on, sets the boss's Armour to MINUS its whole base Armour (CalcOffence 4295-4298 with the box's
+# ArmourBrokenBelowZeroMax, ConfigOptions 1689): the deepest overbreak for every second of the Full Break, so an OVERCOUNT
+# of Physical hit damage while the box is on (CalcDefence armourReductionF: armour -A gives -A / (A + 10 x raw) damage
+# reduction, i.e. that much more damage). In the game the Armour reaches 0 at the Full Break and goes below it only as the
+# build keeps Breaking: depth min(rate x t, A) t seconds into the stint, at the build's own Armour broken a second (the
+# same rate the cycle reads). So the ON arm's Physical hits are scaled by mean(1 + d / (d + k)) / (1 + A / (A + k)) over
+# the Fully Broken time (k = 10 x the main skill's Physical hit, non-crit and crit passes weighted by their Physical
+# damage: MEDIUM, one hit size for every skill in Full DPS), each stint as the cycle has it (its whole length, or ended
+# by a Consume: the gap's random phase, as sundered_share), and the depth FROZEN from the first hit in the stint of
+# Sunder or High Velocity Rounds (KeywordPopups SunderedArmour and RivenArmour: "cannot get their Armour Broken
+# further", HIGH; RESEARCH89 R89-9; their hits periodic, random phase, the earlier of the two, MEDIUM-LOW). RESEARCH89
+# R89-9 (via the manager 4 Dec 16:36): the negative Armour grows only with further Breaks (MEDIUM), capped at minus the
+# base Armour (HIGH), lasts until the Full Break ends or is consumed, then the Armour returns whole (MEDIUM-LOW: no
+# recovery / decay stat), and raises PHYSICAL hit damage only (0.4.0's 'all Damage Taken' line is the Fully Broken 20%,
+# which PoB reads separately). R89-5b: a below-0 Break does NOT renew the Full Break (MEDIUM-LOW): renewal is an upper
+# row only. Whether Imploding Impacts works in the game today is UNVERIFIED (Dec 2024 posts said not; a May 2026 player
+# describes it working; no patch note): labelled in the note, read as working (the game text). Not read (labelled): the
+# Ferocious Roar path (PoB's deepest reading stays there). Carriers (checked: Stats.json ids holding overbreak / below_0 / negative_armour: armour_overbreak
+# and warbringer_overbreak_armour; every table row whose stat fields carry either: only PassiveSkills
+# AscendancyWarrior2Notable2 (Imploding Impacts, with fully_broken_armour_and_sundered_armour_you_inflict_applies_to_all_damage,
+# which PoB reads as FullyBrokenArmourIncreasesAllDamageFromHits); armour_overbreak has no carrier and no description;
+# no Mods row; second source poe2db Warbringer (verbatim the same two lines) and Armour Break pages (no other below-0
+# source listed); patch 0.4.0 "Imploding Impacts now also grants Fully Broken Armour you inflict increases all Damage
+# Taken from Hits instead").
+OVERBREAK_LINE = re.compile(r"\bbreak enemy armour to below 0\b", re.I)
+OVERBREAK_ON = os.environ.get("POE2_OVERBREAK", "1") != "0"  # (=0: PoB's deepest overbreak all Full Break, as before)
+OVERBREAK_GRID = 48
+ARMOUR_RATIO = 10.0  # (PoB Data.lua misc.ArmourRatio)
+
+
+def _overbreak_mult(depth: float, raw: float) -> float:
+    """Physical hit damage multiplier against Armour `depth` below 0 for a hit of `raw` (armourReductionF, inverted)."""
+    return 1.0 + depth / (depth + raw * ARMOUR_RATIO) if depth > 0 else 1.0
+
+
+def overbreak_factor(rate: float, armour: float, held: float, gap: float, sunder_uses: float,
+                     hits: list[tuple[float, float]], riven_uses: float = 0.0) -> float:
+    """The ON arm's Physical hit scale (the note above): Armour broken `rate` a second below 0, capped at `armour`, each
+    Fully Broken stint `held` s or ended by a Consume `gap` s apart (0 = none), the depth frozen at the first hit of
+    Sunder (`sunder_uses` a second) or High Velocity Rounds (`riven_uses`; 0 = none), over `hits` [(weight, raw Physical
+    hit)] (weight = chance x raw)."""
+    if rate <= 0 or armour <= 0 or held <= 0 or not hits or sum(w for w, _ in hits) <= 0:
+        return 1.0
+    n = OVERBREAK_GRID
+    lengths = [min(held, gap * (i + 0.5) / n) for i in range(n)] if gap > 0 else [held]
+    blockers = [u for u in (sunder_uses, riven_uses) if u > 0]
+    m = n if len(blockers) < 2 else 16  # (two random phases: a coarser grid each)
+    phases = [[(j + 0.5) / m / u for j in range(m)] for u in blockers]
+    freezes = ([float("inf")] if not phases else phases[0] if len(phases) == 1
+               else [min(a, b) for a in phases[0] for b in phases[1]])
+    game = pob = 0.0
+    for weight, raw in hits:
+        total = 0.0
+        for stint in lengths:
+            for freeze in freezes:
+                total += stint * sum(_overbreak_mult(min(rate * min(stint * (k + 0.5) / n, freeze), armour), raw)
+                                     for k in range(n)) / n
+        game += weight * total / (len(freezes) * sum(lengths))
+        pob += weight * _overbreak_mult(armour, raw)
+    return game / pob if pob > 0 else 1.0
+
+
+def _overbreak(lines: list[str], stats: dict, rate: float, armour: float, to_break: float, held: float
+               ) -> tuple[float, str] | None:
+    """(the ON arm's Physical hit scale, how) for a build that Breaks Armour below 0, or None (the note above)."""
+    if not any(OVERBREAK_LINE.search(t) for t in lines) or armour <= 0:
+        return None
+    typed = _typed_averages(models.at_main_share(stats, raise_hits=True))
+    crit = min(number(stats.get("CritChance")), 100) / 100
+    hit, crit_hit = typed["Physical"]
+    hits = [(w * raw, raw) for w, raw in ((1 - crit, hit), (crit, crit_hit or hit)) if w > 0 and raw > 0]
+    held_, gap = stats.get("_broken_stint") or (held, 0.0)
+    sunder = number(stats.get("_sunder_uses")) if SUNDER_STINT_ON else 0.0
+    riven = number(stats.get("_riven_uses"))
+    if not OVERBREAK_ON:
+        return 1.0, "Armour Broken below 0: PoB's deepest reading (switch POE2_OVERBREAK=0)"
+    if not hits:
+        return 1.0, "Armour Broken below 0: the main skill's hits deal no Physical damage, so nothing to scale"
+    factor = overbreak_factor(rate, armour, held_, gap, sunder, hits, riven)
+    reach = armour / rate if rate > 0 else float("inf")
+    renewed = 1.0 if to_break < float("inf") else 0.0  # (each below-0 Break renewing it: Broken from the first Full Break on)
+    return factor, (
+        f"Armour Broken below 0 (Imploding Impacts): {rate:,.0f} Armour broken/s takes {reach:.2f} s of each "
+        f"{held_:g} s Full Break to reach the cap (minus the boss's {armour:,.0f} base Armour)"
+        + (f", stints ended by a Consume every {gap:.2f} s" if gap > 0 else "")
+        + (f", the depth frozen at {models.SUNDER}'s first hit ({sunder:.2f}/s)" if sunder > 0 else "")
+        + (f", the depth frozen at {RIVEN_SKILL}'s first hit (Riven Armour, {riven:.2f}/s)" if riven > 0 else "")
+        + f": Physical hits x{factor:.3f} of PoB's deepest reading while Fully Broken (MEDIUM, R89-9; Imploding Impacts "
+        "working in the game today UNVERIFIED, read as working; not renewed by below-0 Breaks, R89-5b MEDIUM-LOW: upper "
+        f"row, each renewing it, Fully Broken ~{renewed:.0%} after the first Full Break with the depth at the cap)")
 
 
 def armour_broken_share(lines: list[str], stats: dict) -> float:
@@ -16282,6 +16381,7 @@ class Conditions:
         self.build.daze_magnitude = stats["_daze_magnitude"]
         broken = None  # Armour Broken first: Exposure on a Full Break reads its rate
         self.build.broken_stint = None  # (MECH133: set below with the Full Break cycle; Assumptions.sunder_share)
+        self.build.overbreak = None  # (MECH134: set below; Assumptions -> models.overbreak_mods)
         self.riven_share = 0.0  # (share of the fight Riven Armour is up: _riven_cycle)
         self.battershout = (0.0, 0.0, "")  # (MECH72: explosions/s, the boss's Armour, basis: _battershout_cycle)
         self.riven_how = ""
@@ -16317,6 +16417,7 @@ class Conditions:
             self.build.armour_break_state = (number(raw.get("enemyArmour")), number(armour_stats.get("_break_rate_all")),
                                              models.full_break_duration(texts), up >= SWITCH_ON)
             self.build.broken_stint = armour_stats.get("_broken_stint")  # (MECH133: Assumptions.sunder_share reads it)
+            self.build.overbreak = armour_stats.get("_overbreak")  # (MECH134: Armour Broken below 0)
             for key in ("_break_rate_all", "_break_side_scale", "_break_cycle"):  # (MECHC59; RAMP2's family 8)
                 if key in armour_stats:
                     stats[key] = armour_stats[key]
