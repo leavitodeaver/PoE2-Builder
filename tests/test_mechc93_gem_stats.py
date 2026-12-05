@@ -111,3 +111,31 @@ def test_a_no_effect_entry_adds_no_modifier():
     assert marks and all(e.kind == "gem_stat" and e.raw["replace"] == [] for e in marks)
     for e in marks:  # (each entry's pattern matches exactly its own stats)
         assert all(e.pattern.search(s) for s in e.raw["stats"])
+
+
+BATCH3 = [
+    ("skill_disabled_unless_cloned", "Ballista Bolt", "model-read-mechc93-clone-only-skills"),
+    ("skill_disabled_unless_cloned", "SupportMirageArcherPlayer", "model-read-mechc93-clone-only-skills"),
+    ("skill_disabled_unless_cloned", "Artillery", "model-gem5-artillery-totem"),  # (GEM5's, unchanged)
+    ("ignore_skill_weapon_restrictions", "Deadly Resolve", "gem-stat-mechc93-no-weapon-or-form-check"),
+    ("shapeshift_ignore_form_check", "SupportFeralInvocationPlayer", "gem-stat-mechc93-no-weapon-or-form-check"),
+    ("skill_can_flicker", "Killing Palm", "gem-stat-mechc93-extra-targets-lone-boss"),
+    ("blood_tendrils_beam_count", "Exsanguinate", "gem-stat-mechc93-extra-targets-lone-boss"),
+    ("transfer_hexes_to_X_nearby_enemies_on_kill", "Hex Bloom", "gem-stat-mechc93-extra-targets-lone-boss"),
+    ("wall_maximum_length", "Shield Wall", "model-read-mechc93-shield-wall-length"),
+    ("wall_maximum_length_+%", "Ahn's Citadel", "model-read-mechc93-shield-wall-length"),
+    ("wall_maximum_length", "Flame Wall", "gem-stat-mechc93-flame-wall-length"),
+]
+
+
+@pytest.mark.parametrize("stat, skill, entry", BATCH3)
+def test_batch3_stats_are_closed_for_their_skills(stat, skill, entry):
+    covered = coverage.stat_entries()
+    status = "model" if entry.startswith("model-") else "ledger"
+    assert coverage.stat_covered(covered, stat, skill) == (status, entry)
+
+
+@pytest.mark.parametrize("stat, skill", [("wall_maximum_length", "Frost Wall"), ("wall_maximum_length", "Glacial Bolt"),
+                                         ("wall_maximum_length_+%", "Fortress I")])
+def test_wall_lengths_that_may_set_a_crystal_count_stay_open(stat, skill):
+    assert coverage.stat_covered(coverage.stat_entries(), stat, skill) is None

@@ -396,3 +396,95 @@
     (Explosion + 3 x q x Chunk)).
   sources: ["builder/search/models.py (Frost Darts over one cast, MECHB35)"]
   status: proposed
+
+# Batch 3.
+
+- id: model-read-mechc93-clone-only-skills
+  title: "skill_disabled_unless_cloned: the skill / support part only a totem, mirage, effigy or clone uses, counted by those models"
+  kind: model
+  model: totems
+  stats: ["skill_disabled_unless_cloned"]
+  skill: [Ballista Bolt, Shockwave Slam, Vile Effusion, "Tawhoa's Vengeance", SupportAncestralWarriorTotemPlayer,
+          SupportFeralInvocationPlayer, SupportMetaTotemSpellTotemPlayer, SupportMirageArcherPlayer,
+          SupportMirageDeadeyePlayer, SupportMortarCannonPlayer]
+  confidence: MEDIUM
+  notes: >-
+    The stat marks a skill (or a meta support's own part) that the player never uses: only its clone does (no stat
+    description: checked, every *.csd of 26650308). Each is scored as its clone's in our models (checked in models.py):
+    Ballista Bolt (Artillery Ballista) and Shockwave Slam (Shockwave Totem) as totem skills by the totem count model
+    (MECHB8; Shockwave Totem's slam GEM43); Vile Effusion by Dark Effigy's projectile model (MECHB43); Tawhoa's Vengeance
+    by the totem-death readers (MECHB40); Mirage Archer / Mirage Deadeye by the Mirage rounds (MIRAGE_BASE_MS); Ancestral
+    Warrior Totem, Spell Totem, Mortar Cannon and Feral Invocation by the meta-gem notes (models.py's meta table near
+    "a totem whose spirit warriors use socketed Attacks") and their usage rows. Siege Ballista's Artillery is
+    gems-gem5.yaml's. PoB never offers a support's own part as a skill the player presses.
+  sources: ["builder/search/models.py (the meta / totem / Mirage / Dark Effigy / Tawhoa blocks)", "ledger/entries/gems-gem5.yaml"]
+  status: proposed
+
+- id: gem-stat-mechc93-no-weapon-or-form-check
+  title: "Deadly Resolve's slash and Feral Invocation ignore weapon and form restrictions: PoB applies none to them"
+  kind: gem_stat
+  match: '^(ignore_skill_weapon_restrictions|shapeshift_ignore_form_check)$'
+  replace: []
+  stats: ["ignore_skill_weapon_restrictions", "shapeshift_ignore_form_check"]
+  skill: [Deadly Resolve, SupportFeralInvocationPlayer]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    The flags let the skill be used with any weapon and in any shapeshifted form. PoB gives these skills no weapon or
+    form requirement to fail (TriggeredDeadlyResolvePlayer, sup_str.lua 2216: a NonWeaponAttack with no weaponTypes;
+    SupportFeralInvocationPlayer is a support part with none either; Misc.lua's "ignore_skill_weapon_restrictions" = 1
+    is a character constant table PoB's calculations don't read). So PoB already scores them as usable: nothing to add.
+    No stat description (checked: every *.csd: none); our code: none. (poe2db not checked.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (TriggeredDeadlyResolvePlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (SupportFeralInvocationPlayer)"]
+  status: proposed
+
+- id: gem-stat-mechc93-extra-targets-lone-boss
+  title: "Extra targets on a lone boss: Flicker's additional targets, Exsanguinate's tendril targets, Hex Bloom's spread"
+  kind: gem_stat
+  match: '^(skill_can_flicker|blood_tendrils_beam_count|transfer_hexes_to_X_nearby_enemies_on_kill)$'
+  replace: []
+  stats: ["skill_can_flicker", "blood_tendrils_beam_count", "transfer_hexes_to_X_nearby_enemies_on_kill"]
+  skill: [Staggering Palm, Killing Palm, Exsanguinate, Hex Bloom]
+  confidence: MEDIUM
+  notes: >-
+    skill_can_flicker: "Dashes and Strikes additional valid targets" (skill_stat_descriptions.csd); blood_tendrils_beam_count:
+    "Fires tendrils at up to {0} Targets"; transfer_hexes_to_X_nearby_enemies_on_kill: "Curses from Supported Skills spread
+    to enemies within 3 metres when a Cursed enemy dies". Each adds targets OTHER than the first. The tool scores one
+    boss: the first target is the boss (PoB's own single-target hit, unchanged), and the boss already carries the curse
+    a spread would give. The adds two presets have (bosses.py kills: the King's totems, Atziri's acolytes) would take
+    the extra strikes / tendrils, which deal no damage to the boss: a labelled reading (MEDIUM; no boss number moves).
+    PoB: no reader; our code: none.
+  sources: ["data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "builder/search/bosses.py (kills)"]
+  status: proposed
+
+- id: model-read-mechc93-shield-wall-length
+  title: "Shield Wall's 7 m wall and Ahn's Citadel's longer one: one hit per enemy a wall (the shatter model)"
+  kind: model
+  model: skill_models
+  stats: ["wall_maximum_length", "wall_maximum_length_+%"]
+  skill: [Shield Wall, "Ahn's Citadel"]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    models.py's Shield Wall shatter (GEM20 / GEM37; RESEARCH52 R52-1, MEDIUM-HIGH): one hit per enemy a wall, so the wall's
+    length (wall_maximum_length 70) and Ahn's Citadel's wall_maximum_length_+% 65 add no hit on a boss; SHIELD_WALL_LIMIT
+    walls a shatter.
+  sources: ["builder/search/models.py (SHIELD_WALL and its note)"]
+  status: proposed
+
+- id: gem-stat-mechc93-flame-wall-length
+  title: "Flame Wall's length: the wall is put through the boss, so its length adds nothing"
+  kind: gem_stat
+  match: '^wall_maximum_length$'
+  replace: []
+  stats: ["wall_maximum_length"]
+  skill: [Flame Wall]
+  confidence: MEDIUM-LOW
+  notes: >-
+    flame_wall.csd: "Wall length is {0} metres" (6.3-7.8 m, PoB act_int.lua). The wall is placed on the boss
+    (conditions._enemy_burning; GEM58's Voltaic Barrier note reads the same targeting) and burns what stands in it; a
+    longer wall covers no more of one boss. Projectiles passing through it are PoB's own Flame Wall set. Left OPEN: Frost
+    Wall's and Glacial Bolt's lengths (their Ice Crystal count may follow the length: the crystal models take a LOW
+    stand-in) and Fortress I / II (the supported wall's).
+  sources: ["data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/flame_wall.csd"]
+  status: proposed
