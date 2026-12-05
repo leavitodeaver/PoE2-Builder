@@ -138,3 +138,12 @@ def test_eternal_flame_refresh_raises_the_ignite_uptime():
     src = inspect.getsource(conditions.Conditions.evidence)
     assert 'stats["_ignite_refresh"]' in src and "IGNITE_REFRESH_STAT" in src
 
+
+
+def test_timing_and_reach_stats_close_with_no_number():
+    from builder.ledger import coverage
+    for stat, skill in (("siege_cascade_fall_time_ms", "Hailstorm Rounds"), ("tornado_pull_interval_ms", "Tornado"),
+                        ("molten_blast_projectile_speed_as_%_of_attack_time", "Molten Blast"),
+                        ("lightning_strike_maximum_action_distance_+_when_empowered", "Falling Thunder")):
+        entry = coverage.gem_stat_pattern_entry(stat, skill)
+        assert entry is not None and entry.id == "gem-mech136-timing-reach-no-number" and not entry.replace

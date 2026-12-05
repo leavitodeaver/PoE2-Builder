@@ -134,3 +134,32 @@
   sources: ["builder/search/conditions.py (jagged_ground)", "builder/search/assumptions.py (jagged_ground_share)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: gem-mech136-timing-reach-no-number
+  title: "Fall time, projectile travel time, Tornado's pull interval and Falling Thunder's Empowered reach: no damage number moves against one boss"
+  kind: gem_stat
+  skill: [Hailstorm Rounds, Stormblast Bolts, Siege Cascade, Artillery Ballista, Molten Blast, Tornado, Falling Thunder]
+  match: '^(siege_cascade_fall_time_ms|molten_blast_projectile_speed_as_%_of_attack_time|tornado_pull_interval_ms|lightning_strike_maximum_action_distance_\+_when_empowered)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    None of the four has a description in the game's stat files or PoB's (checked: 26650308 statdescriptions and PoB's
+    StatDescriptions); each sits only on its skills' constant stats (checked: every GrantedEffectStatSets / Mods /
+    PassiveSkills row holding them: SiegeCascadePlayer / SiegeBallistaProjectilePlayer / HailstormRoundsPlayer /
+    StormblastBoltsPlayer 150-800 ms, MoltenBlastPlayer 150, TornadoPlayer 50 ms, FallingThunderPlayer 120, plus rogue
+    exile / Ngamahu monster copies; PoB lists them and maps none). As GEM30's gem-gem30-no-effect-flags-and-geometry
+    (firestorm_fall_time_ms, travel speeds): siege_cascade_fall_time_ms is the delay before a falling bolt lands and
+    molten_blast_projectile_speed_as_%_of_attack_time its projectile's flight time: a delay a use, not a rate (the
+    steady hits a second are PoB's; the boss moving out during a 0.15-0.8 s fall is not modelled, an overcount bound
+    LOW, labelled). tornado_pull_interval_ms: the tornado pulls enemies toward it every 50 ms; PoB already counts every
+    Tornado hit on the boss and no model of ours cuts Tornado for the boss leaving it, so the pull moves no number
+    (whether a pinnacle boss is pulled at all: UNVERIFIED; if it isn't, PoB's full count would be the overcount, not
+    this stat). lightning_strike_maximum_action_distance_+_when_empowered: Falling Thunder reaches 12 m further when
+    Empowered (Power Charges, GEM16's falling_thunder model reads its charges and projectiles): reach, not damage (as
+    usage.py's note: on attacks that don't move the player it's reach); a longer standoff would change only the boss-hit
+    / distance readings (defence, secondary; not taken, labelled). NINJA1 carriers: Tornado 29, Falling Thunder 24,
+    Molten Blast 23, Stormblast Bolts 19, Hailstorm Rounds 16 of 305 (their damage is PoB's / their own models').
+  sources: ["ledger/entries/gems-gem30.yaml (gem-gem30-no-effect-flags-and-geometry)", "builder/search/usage.py (OWN_TRAVEL's note)",
+            "GrantedEffectStatSets (build 26650308)"]
+  test_in_game: "Whether a pinnacle boss is pulled by Tornado (LOW priority)."
+  status: proposed
