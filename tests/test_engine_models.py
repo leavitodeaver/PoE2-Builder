@@ -765,7 +765,36 @@ def test_ascendancy_round_takes_a_meta_granting_notable_with_its_group_filled(en
     assert "Sniper's Mark" not in search.gems.buttons()
 
 
-def test_heat_of_the_forge_fills_fire_spell_on_hit_and_prices_it_at_its_level(engine):
+# (TRAIN 168, MECH-B 7638115e's MELEE_HIT_THRESHOLD: Thundergod's Wrath / Fire Spell on Hit gain Energy "modified by the
+# percentage of the enemy's Ailment Threshold the Hit will deal") A bare Boneshatter hits for a few hundred against the
+# boss's ~71,303 threshold: under 1% of its Power, so its granted spell group can't pay (POE2T11910 / 11913-11915). The two
+# meta-fill tests below give the build hits past the threshold (a custom Added Physical line, ~218,000 a hit: POE2T11918)
+# so they test the fill, and each checks the threshold reading itself on the bare build first.
+PAST_THRESHOLD = "Adds 60000 to 80000 Physical Damage to Attacks"
+MELEE_ENERGY_FIELDS = (["Speed", "HitChance", "CritChance", "EnemyAilmentThreshold"]
+                       + [f"{h}.{t}{k}Average" for h in ("MainHand", "OffHand") for t in models.DAMAGE_TYPES
+                          for k in ("Hit", "Crit")]
+                       + [f"{t}{k}Average" for t in models.DAMAGE_TYPES for k in ("Hit", "Crit")])
+
+
+def melee_energy(build, monkeypatch, meta: str) -> dict[bool, float]:
+    """{MELEE_HIT_THRESHOLD on / off: the Energy a second `meta` gains from the build's Boneshatter hits}."""
+    stats = build.call("stats", fields=MELEE_ENERGY_FIELDS)
+    stats = stats.get("stats", stats)
+    out = {}
+    for flag in (True, False):
+        monkeypatch.setattr(models, "MELEE_HIT_THRESHOLD", flag)
+        out[flag] = models.energy_gain(meta, stats, "Boneshatter")[0]
+    monkeypatch.setattr(models, "MELEE_HIT_THRESHOLD", True)
+    return out
+
+
+def hits_past_the_threshold(search) -> None:
+    search.build.call("setConfig", vars={"customMods": PAST_THRESHOLD}, fields=[])
+    search.gems.resolve()
+
+
+def test_heat_of_the_forge_fills_fire_spell_on_hit_and_prices_it_at_its_level(engine, monkeypatch):
     """Slice 8 (MECH10): Smith of Kitava's Heat of the Forge grants Fire Spell on Hit (PoB: Fire Spell on Melee Hit), priced
     as Thundergod's Wrath (game files). The notable's trial fills its group with a spell through the granted-meta round
     (gems.fill_granted), and the trigger rate reads the meta's own level from the bridge (models.gem_energy)."""
@@ -774,16 +803,23 @@ def test_heat_of_the_forge_fills_fire_spell_on_hit_and_prices_it_at_its_level(en
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup()
     build = search.build
-    heat = next(i for i, n in search.ctx.nodes.items() if n.get("name") == "Heat of the Forge" and n.get("ascendancy"))
-    build.allocate(add=[heat])
-    search.gems.resolve()
-    assert search.gems.fill_granted("Fire Spell on Hit")
-    group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Fire Spell on Hit")  # (the skill is Fire Spell on Melee Hit)
-    assert group["fromItem"] and not group["gems"][1]["support"]
-    meta = next(s for s in build.call("activeSkills")["skills"] if s["name"] == "Fire Spell on Melee Hit")
-    assert meta["level"] >= 1
-    note = next(n for n in search.assumptions.active if n["label"].startswith("Fire Spell on Melee Hit triggers"))
-    assert f"at level {meta['level']}" in note["basis"] and note["value"] > 0
+    bare = melee_energy(build, monkeypatch, "Fire Spell on Melee Hit")  # (TRAIN 168: the threshold reading, bare)
+    assert 0 < bare[True] < bare[False] * 0.05
+    hits_past_the_threshold(search)
+    try:
+        heat = next(i for i, n in search.ctx.nodes.items() if n.get("name") == "Heat of the Forge" and n.get("ascendancy"))
+        build.allocate(add=[heat])
+        search.gems.resolve()
+        assert search.gems.fill_granted("Fire Spell on Hit")
+        group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Fire Spell on Hit")  # (the skill is Fire Spell on Melee Hit)
+        assert group["fromItem"] and not group["gems"][1]["support"]
+        meta = next(s for s in build.call("activeSkills")["skills"] if s["name"] == "Fire Spell on Melee Hit")
+        assert meta["level"] >= 1
+        note = next(n for n in search.assumptions.active if n["label"].startswith("Fire Spell on Melee Hit triggers"))
+        assert f"at level {meta['level']}" in note["basis"] and note["value"] > 0
+        assert "Ailment Threshold" in note["basis"]  # (TRAIN 168: priced by its hits' share of the threshold)
+    finally:
+        build.call("setConfig", vars={"customMods": "nil"}, fields=[])
 
 
 def test_a_variant_base_gets_one_variant_per_rare(engine):
@@ -869,7 +905,7 @@ def test_the_reverse_meta_trial_takes_a_meta_granting_item_off_when_the_build_do
     assert not GRANTS_META.search(build.equipped["Amulet"].raw) and build.score > before
 
 
-def test_an_item_granted_meta_gets_a_spell_and_a_unique_granting_one_is_tried(engine):
+def test_an_item_granted_meta_gets_a_spell_and_a_unique_granting_one_is_tried(engine, monkeypatch):
     """Slice 8 (MECH8): Mjolner's Thundergod's Wrath triggers nothing until a spell is socketed in it, so the granted metas
     step fills it (gems.granted_meta_round: PoB's what-if ranks spells only once the group counts in Full DPS). The gear
     round tries each meta-granting unique for real with its group filled, supports included (gear.granted_meta_trials); on a bare
@@ -879,12 +915,20 @@ def test_an_item_granted_meta_gets_a_spell_and_a_unique_granting_one_is_tried(en
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup()
     build = search.build
-    before = build.score
-    assert search.gems.granted_meta_round(float("inf"))
-    group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Thundergod's Wrath")
-    assert build.score > before and len([g for g in group["gems"] if not g["support"]]) == 2 and group["fullDPS"]
-    assert any(g["support"] for g in group["gems"])  # its spell's supports chosen too (fill_granted_supports)
-    assert not search.gems.granted_meta_groups() and search.gems.filled_granted_groups() == [group]
+    bare = melee_energy(build, monkeypatch, "Thundergod's Wrath")  # (TRAIN 168: the threshold reading, bare)
+    assert 0 < bare[True] < bare[False] * 0.05
+    hits_past_the_threshold(search)
+    try:
+        past = melee_energy(build, monkeypatch, "Thundergod's Wrath")
+        assert past[True] > bare[True] * 100  # (past the threshold: its hits give their Power)
+        before = build.score
+        assert search.gems.granted_meta_round(float("inf"))
+        group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Thundergod's Wrath")
+        assert build.score > before and len([g for g in group["gems"] if not g["support"]]) == 2 and group["fullDPS"]
+        assert any(g["support"] for g in group["gems"])  # its spell's supports chosen too (fill_granted_supports)
+        assert not search.gems.granted_meta_groups() and search.gems.filled_granted_groups() == [group]
+    finally:
+        build.call("setConfig", vars={"customMods": "nil"}, fields=[])
 
     payload = make_payload(BuildRequest(main_skill="Boneshatter"))
     payload["unique_prices"] = {"Svalinn": [2.0, 50]}
