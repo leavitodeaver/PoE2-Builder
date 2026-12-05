@@ -66,3 +66,19 @@
   sources: ["builder/search/recovery.py (BARKSKIN, es_hit_loss, barkskin_armour)", "builder/search/assumptions.py (the Barkskin block)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (BarkskinPlayer)"]
   status: proposed
+
+- id: model-mechc95-mist-raven-extra-frenzy
+  title: "Mist Raven's quality: chance to gain an additional Frenzy Charge, on the raven's Cull gains (conditions' Culls branch)"
+  kind: model
+  model: charges
+  stats: ["chance_to_gain_1_more_frenzy_charge_%"]
+  skill: [Mist Raven]
+  confidence: LOW
+  notes: >-
+    conditions._charge_rate_uncapped's Culls branch (MECHC54's raven Frenzy per Cull, at the build's kills: the boss
+    preset's adds, 0 on a lone boss) x (1 + the quality's chance) from stats["_raven_extra"] (Conditions.evidence, the
+    raven gem's levelStats). Read on the raven's own gains only (the lower reading; whether the skill's quality stat
+    reaches the build's other Frenzy gains is UNVERIFIED). Also widened KILL_LINE to "Culls" (the raven's line alone left
+    the kills unread: 0). PoB maps the stat nowhere for this skill. poe2db not checked.
+  sources: ["builder/search/conditions.py (RAVEN_EXTRA_STAT, KILL_LINE, _charge_rate_uncapped, Conditions.evidence)"]
+  status: proposed

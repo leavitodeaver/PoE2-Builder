@@ -72,3 +72,13 @@ def test_barkskin_armour_from_es_lost_capped_by_item_armour(monkeypatch):
     assert recovery.barkskin_armour(50, 6.0, {"ArmourOnAllArmourItems": 0})[0] == []
     monkeypatch.setattr(recovery, "es_hit_loss", lambda stats: 0.0)
     assert recovery.barkskin_armour(50, 6.0, {"ArmourOnAllArmourItems": 1000})[0] == []
+
+
+def test_mist_raven_culls_read_the_kills_and_the_quality_extra():
+    from builder.search import conditions
+
+    line = "The raven grants you a Frenzy Charge for each enemy it Culls"
+    assert conditions.KILL_LINE.search(line)  # (the gate that reads the build's kills)
+    base = conditions._charge_rate_uncapped(line, "Frenzy", {"_kills": (0.5, 0.5, "adds")})[0]
+    more = conditions._charge_rate_uncapped(line, "Frenzy", {"_kills": (0.5, 0.5, "adds"), "_raven_extra": 20})[0]
+    assert abs(base - 0.5) < 1e-9 and abs(more - 0.6) < 1e-9

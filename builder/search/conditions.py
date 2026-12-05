@@ -706,8 +706,12 @@ def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main
 # The adds come in waves (bosses.Kills: one per `every` s for `share` of the fight); their rate here is averaged over the
 # whole fight (LOW: a small overcount for charges and buffs, as a gain held 4-15 s counts for less in a wave than spread
 # out over the fight).
-KILL_LINE = re.compile(r"\bkill|culling strike", re.I)
+# (MECHC95: "Culls" too: Mist Raven's "a Frenzy Charge for each enemy it Culls" read 0 kills without another kill line)
+KILL_LINE = re.compile(r"\bkill|culling strike|\bculls?\b", re.I)
 KILL_WEAPONS = r"axes?|maces?|swords?|spears?|flails?|quarterstaff|quarterstaves|daggers?|claws?|crossbows?|bows?|staff|staves"
+
+
+RAVEN_EXTRA_STAT = "chance_to_gain_1_more_frenzy_charge_%"  # (MECHC95: Mist Raven's quality, the Culls branch below)
 
 
 def kill_events(when: str, stats: dict) -> tuple[float, str]:
@@ -1388,7 +1392,13 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         # (MECHC54, was the flat fallback) Mist Raven's "grants you a Frenzy Charge for each enemy it Culls": the
         # build's kills of enemies (the boss preset's adds; 0 on a lone boss, whose death ends the fight)
         rate, how = kill_events(when, stats)
-        return chance * rate, f"{chance:.0%} x {how} (each such kill taken as one the raven Culls, LOW: the upper reading)"
+        # (MECHC95) the raven gem's quality: chance_to_gain_1_more_frenzy_charge_% ("% chance when you gain a Frenzy Charge
+        # to gain an additional Frenzy Charge"), read on the raven's own Cull gains (the lower reading: whether it reaches
+        # the build's other Frenzy gains is UNVERIFIED; at most 1 extra a gain, as _extra_charges counts it)
+        extra = min(max(number(stats.get("_raven_extra")), 0.0), 100.0) / 100
+        return chance * rate * (1 + extra), (f"{chance:.0%} x {how} (each such kill taken as one the raven Culls, LOW: the "
+                                             "upper reading)" + (f"; x{1 + extra:.2f} for the raven's {extra:.0%} chance "
+                                                                 "of an additional Frenzy Charge" if extra else ""))
     if "block" in full:
         block = boss_hits.block_share(stats, evaded_first=False)
         return chance * boss * block, f"{chance:.0%} x {boss * block:.2f} blocks/s"
@@ -16114,6 +16124,11 @@ class Conditions:
             stats["_full_es"] = self._full_life(es=True)
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
+            if any(n.get("name") == models.MIST_RAVEN and n.get("enabled", True) for g in self.build.call("groups")["groups"]
+                   if g.get("enabled") is not False for n in g.get("gems") or []):  # (MECHC95: its quality's extra charge)
+                stats["_raven_extra"] = next((number((s.get("levelStats") or {}).get(RAVEN_EXTRA_STAT)) for s in
+                                              self.build.call("activeSkills", levelStats=[models.MIST_RAVEN])["skills"]
+                                              if s.get("name") == models.MIST_RAVEN and not s.get("disabled")), 0.0)
         if any(SOCKETED_PAIR.search(t) for t in texts):  # (MECH92: "while you have a <X> and a <Y> socketed in your tree")
             stats["_tree_jewels"] = self._tree_jewels()
             stats["_sinister_jewels"] = self._sinister_jewels()
