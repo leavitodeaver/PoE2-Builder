@@ -196,8 +196,10 @@ def test_model_stats_entries_cover_a_stat_for_their_skills_only():
     assert coverage.stat_covered(covered, "energy_generated_+%", "Feral Invocation") is None
     assert coverage.stat_covered(covered, "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time",
                                  "SupportMetaCastOnCritPlayer")[0] == "model"
+    # (COV67; MECHB98 via the manager 4 Dec 03:20) Reaper's Invocation's trigger COST is the same one constant the Energy
+    # model applies to every meta (models.META_GEMS since MECHB9; energy_cost): read, no longer pinned as open
     assert coverage.stat_covered(covered, "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time",
-                                 "SupportReapersInvocationPlayer") is None
+                                 "SupportReapersInvocationPlayer")[0] == "model"
     from builder.search import models
 
     named = {n for e in ("model-stats-energy-gain", "model-stats-energy-sources")

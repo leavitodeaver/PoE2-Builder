@@ -6,7 +6,7 @@
 # stat on another skill stays open.
 #
 # Left open on purpose (not read, or read only for some skills): Feral Invocation (models.NOT_MODELED_YET), Reaper's
-# Invocation (models.NO_ENERGY_ON_A_BOSS: Energy on kills, none counted on a boss), Curse on Block, Cast on Melee
+# Invocation's Energy GAIN (Energy on kills; its trigger COST is read since MECHB9: model-stats-energy-cost), Curse on Block, Cast on Melee
 # Stun and Cast on Melee Kill (models.DEPRECATED, MECH's evidence there),
 # generic_ongoing_trigger_does_not_use_energy (Trail of Caltrops), base_skill_cannot_generate_energy (Midnight Zenith),
 # Savage Fury's wild_beast_* (another Energy). Listed for the mechanics lane in COV2's report.
@@ -39,14 +39,16 @@
           "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills",
           "generic_ongoing_trigger_triggers_at_maximum_energy"]
   skill: [Cast on Block, Cast on Charm Use, Cast on Critical, Cast on Dodge, Cast on Elemental Ailment, Cast on Minion Death,
-          Fire Spell on Melee Hit, "Thundergod's Wrath",
+          Fire Spell on Melee Hit, "Thundergod's Wrath", "Reaper's Invocation",
           SupportBarrierInvocationPlayer, SupportElementalInvocationPlayer, SupportMetaCastFireSpellOnHitPlayer,
           SupportMetaCastLightningSpellOnHitPlayer, SupportMetaCastOnBlockPlayer, SupportMetaCastOnCharmUsePlayer,
           SupportMetaCastOnCritPlayer, SupportMetaCastOnDodgePlayer, SupportMetaCastOnElementalAilmentPlayer,
-          SupportMetaCastOnMinionDeathPlayer, SupportSpellslingerPlayer]
+          SupportMetaCastOnMinionDeathPlayer, SupportReapersInvocationPlayer, SupportSpellslingerPlayer]
   confidence: datamined
   notes: "models.energy_model: one round of triggers costs the sum over the socketed spells of 100 x base cast time
-    (10 Energy per 0.1 s), and the rate is Energy gained per second over that sum."
+    (10 Energy per 0.1 s), and the rate is Energy gained per second over that sum. (COV67; MECHB98 via the manager 4 Dec
+    03:20) Reaper's Invocation too: it is in models.META_GEMS since MECHB9 and energy_model / energy_cost price its
+    triggers and its 500 store (models.invocation_max_energy) with the same one constant as the other metas."
   sources: ["builder/search/models.py energy_model (cost = sum(100 * cast_time)), energy_rate"]
   status: approved
 

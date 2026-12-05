@@ -386,8 +386,7 @@ BUFF_MAKING_STATS = {
 # CanPerformSkillWhileMoving); HitProjectileRecently only by ConfigOptions 1146-1147 (conditionHitProjectileRecently) and
 # the ModParser tag for item lines (which models.projectile_hit_recently_model reads by their text, not by the condition).
 # NOT listed: conditions a model sets or replaces (Elemental Discharge's Freeze / Ignite / ShockConsumed boxes,
-# models.DISCHARGE_BOXES; the Whirlwind buff, bridgeConditionWhirlwindBuff; (COV66: Innervate's KilledShockedLast3Seconds
-# was listed here as replaced by a crit-uptime model: wrong, see below)), enemy-side ones the generic check misreads (Enfeeble's Unique) and skill-part
+# models.DISCHARGE_BOXES; the Whirlwind buff, bridgeConditionWhirlwindBuff), enemy-side ones the generic check misreads (Enfeeble's Unique) and skill-part
 # ones (ReturningProjectile): scratch/cov56/gemcond.py lists the 25 candidates.
 GEM_BOX_CONDITIONS = {
     "Moved2m": "Momentum's \"Moved 2m during Skill use?\" box (ConfigOptions 499-502)",
@@ -411,9 +410,13 @@ GEM_BOX_CONDITIONS = {
 # (scratch/audit47/gem_box_only.txt): Moved2m and HitProjectileRecently stay listed; MistRavenCount (models.py's Spiraling
 # Conspiracy flock sets it) and Rising Tempest (GEM54's model) are read now. Audit on 0293736a (scratch/cov66): 4 rows
 # pob -> none, open 2,744 / 7,758.1 -> 2,748 / 7,766.1: Crackling Barrier's channelling retaliation (Condition:Channelling),
-# Defy I / II's Lucky attacks while Surrounded, Innervate's added Lightning (Condition:KilledShockedLast3Seconds: the note
-# above that a crit-uptime model replaces it was WRONG: that model is Blazing Critical's, CritRecently; nothing of ours
-# sets KilledShockedLast3Seconds, checked: grep of builder / engine / ledger).
+# Defy I / II's Lucky attacks while Surrounded, Innervate's added Lightning (Condition:KilledShockedLast3Seconds, set only
+# by ConfigOptions' box; an old note here said a crit-uptime model replaced it: that model is Blazing Critical's,
+# CritRecently). (COV67, GEM63's find, the manager 4 Dec 04:51) GEM63 modelled Innervate (models.innervate_model: the
+# boss preset's add kills x the boss's Shock uptime, 0 against a lone boss), NOT on main at 10e73bef (checked: git grep
+# -i innervate over builder / engine / ledger at origin/main; GEM's patch scratch/gem63/snap_innervate.patch): until it
+# lands nothing of ours sets the condition and the row stays open; once it lands its ledger entry closes the row (the
+# ledger check runs before this one), so this list needs no change then.
 _ELEMENT_TAIL = re.compile(r"(Cold|Fire|Lightning|Chaos|Physical)$")
 
 
@@ -1067,6 +1070,19 @@ def gem_stat_pattern_entry(stat: str, skill: str | None = None):
 # its evidence (COV40; memory poe1-leftovers.md: check that a PoE2 source carries a line before counting it as work).
 # Not a rule for every "...Essence1" mod: a mod id is listed only after research (Way of the Stonefist's HandWraps twins
 # of Essence mods, e.g., have no EssenceMods row of their own yet are obtainable, RESEARCH30 R30-3).
+# (COV67) context.GONE_GEMS reasons that mean no league character can get the gem (its gem stats' open rows go
+# "unreachable"): removed, drop-disabled, or no longer engraved. Checked against all 29 GONE_GEMS reasons on 10e73bef.
+GONE_GEM_REASONS = ("removed in", "drop-disabled", "can't be engraved")
+
+
+def gone_gems() -> dict[str, str]:
+    """(COV67) The gems no league character can get, with the search's reason: context.GONE_GEMS's rows whose reason is
+    one of GONE_GEM_REASONS."""
+    from builder.search.context import GONE_GEMS
+
+    return {name: why for name, why in GONE_GEMS.items() if why.startswith(GONE_GEM_REASONS)}
+
+
 NOT_OBTAINABLE = {
     # (COV49, the manager 16:18: RESEARCH37 R37-1, MEDIUM-HIGH, research/orb-of-sacrifice-blank-upgrades.md) the Orb of
     # Sacrifice "Corrupted Upgrade" mods with no item-class weight: the orb only upgrades a Corrupted Enchantment an
@@ -1488,6 +1504,19 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
                 and (why := NOT_OBTAINABLE.get(record["source"].split()[1]))):
             record["status"] = "unreachable"
             record["reason"] = f"not league-obtainable: {why}; was: " + record["reason"]
+    # Gem stats of gems no league character can get (COV67; the manager 3 Dec 18:53 from RESEARCH88 R88-5: Reverberate
+    # removed since 0.3.0, MEDIUM-HIGH, research\reverberate-live-r88.md). The search's own list, context.GONE_GEMS, by its
+    # reasons: removed, drop-disabled or no longer engraved (a gem kept only in Early Access Standard); NOT its "X's own
+    # skill, not a gem" or "never obtainable" rows, whose skills an item may still grant (Solar Orb's Pyrophyte Staff).
+    # Only open rows ("none"); a row read by PoB, the ledger or a model keeps its status (an imported build is still scored).
+    gone = gone_gems()
+    for record in records:
+        if (record["status"] == "none" and record["category"] == "gem-stat" and record.get("gems")
+                and all(g in gone for g in record["gems"])):
+            record["status"] = "unreachable"
+            record["reason"] = (f"not league-obtainable: {', '.join(record['gems'])} "
+                                f"{'; '.join(dict.fromkeys(gone[g] for g in record['gems']))} (context.GONE_GEMS); "
+                                "was: " + record["reason"])
     # Recovery lines no rate reads yet (recovery.EVENT_UNREAD, MECH-C's list; AUDIT27 A27-32, COV20): named as routed
     # undercounts, so no recovery line is dropped silently (the user's every-recovery-source rule)
     for record in records:
