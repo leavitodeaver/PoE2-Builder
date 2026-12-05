@@ -8599,6 +8599,7 @@ class Assumptions:
         fight = fight_ramp.press_fight(build, rates, main, pressed)
         self.minion_main_row(rates, main)  # (TIME3: a minion main's pay from its minions' damage)
         asks = self.time_asks(next((r["name"] for r in rates if r["index"] == main), None), main)  # (TIME1: the ledger)
+        self.ward_paid_rows(rates, main, pressed)  # (MECHB101: models.WARD_PRESS_TIME)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight,
                                                                  asks)
@@ -10828,6 +10829,24 @@ class Assumptions:
             **feeds)
         return income, parts, unread, pool
 
+    def ward_paid_rows(self, rates: list[dict], main: int | None, pressed: set[int]) -> None:
+        """(MECHB101, models.WARD_PRESS_TIME) Each pressed side row of a Ward-cost skill the last round's Ward plan held
+        (build.ward_sustain: {name: (uses, paid uses, cost)} and its "_share") gets WARD_PAID = that share, so
+        press_model charges the player-time ledger only the uses Runic Ward pays for; build.ward_paid_told records it
+        for ward_freed_time. Off, or no such row: nothing set."""
+        build = self.build
+        told: dict[str, float] = {}
+        sustain = getattr(build, "ward_sustain", None) or {}
+        share = models.number(sustain.get("_share", 1.0)) if isinstance(sustain, dict) else 1.0
+        for r in rates:
+            r.pop(models.WARD_PAID, None)
+            if (not models.WARD_PRESS_TIME or share >= 1.0 or r.get("index") == main or r.get("index") not in pressed
+                    or not isinstance(sustain.get(r.get("name")), tuple)):
+                continue
+            r[models.WARD_PAID] = max(share, 0.0)
+            told[str(r["name"])] = max(share, 0.0)
+        build.ward_paid_told = told
+
     def ward_freed_time(self, uses: list, share: float, press_rows: dict, main: str | None, main_index: int | None,
                         scales: dict) -> list[dict]:
         """(MECHB47; GEM27's probe POE2T5715, an UNDERCOUNT) The press model charges the main skill for each pressed
@@ -10838,7 +10857,9 @@ class Assumptions:
         between uses (a PressCap's moving) isn't given back: a small undercount where a press needs it."""
         if main is None or share >= 1.0 or main not in scales:
             return []
-        freed = sum(u.rate * (1 - share) * models.press_action(press_rows[u.name])
+        # (MECHB101) the ledger was charged only the share ward_paid_rows told press_model (1 before): give back the rest
+        told = getattr(self.build, "ward_paid_told", None) or {}
+        freed = sum(u.rate * max(told.get(u.name, 1.0) - share, 0.0) * models.press_action(press_rows[u.name])
                     for u in uses if u.kind == "pressed" and u.name in press_rows)
         old = number(scales[main])
         if freed <= 0 or old >= 1.0:

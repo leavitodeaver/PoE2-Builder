@@ -24783,6 +24783,27 @@ def orbs_per_second(rates: list[dict], main_index: int | None, pressed: set[int]
             side_orbs(rates, main_index, pressed, paced, caps, choices, near).items()}
 
 
+# (MECHB101; AUDIT58 A58-1, the manager 4 Dec 09:37, an UNDERCOUNT on THE USER's Spirit Walker: Eternal Hunt read 0, ~14%)
+# A pressed Ward-cost skill is held to the uses Runic Ward recovery pays for (the Ward plan, ward_plan / MECHB13) only
+# AFTER the player-time ledger shared out the fight, so the ledger charged its ASKED uses: THE USER's Wardbound Minions
+# (no damage of its own, so paid first) asked 100% of the fight at its nonstop rate while Ward paid for 8.8% of it
+# (POE2T11460), and Eternal Hunt's Command (paying ~1.0M DPS a second of time) got none. Only the main skill got the
+# unpaid time back (ward_freed_time, MECHB47), and a free main (persistent minions) takes none. Now press_model charges
+# the ledger only the share of a pressed Ward-cost group's uses the last round's Ward plan paid (WARD_PAID on its
+# useRates row: Assumptions.ward_paid_rows, a round behind, as every press input). Its press scale and the Ward plan are
+# unchanged (the plan still reads the asked uses and holds the scale after the ledger), so the share can't ratchet down;
+# ward_freed_time gives back only what the ledger was charged beyond this round's share. POE2_WARD_PRESS_TIME=0: off.
+WARD_PRESS_TIME = os.environ.get("POE2_WARD_PRESS_TIME", "1") != "0"
+WARD_PAID = "wardPaid"
+
+
+def ward_paid(rate: dict) -> float:
+    """(MECHB101) The share of a pressed row's uses Runic Ward paid for last round (WARD_PAID; 1 without it or off)."""
+    if not WARD_PRESS_TIME or WARD_PAID not in rate:
+        return 1.0
+    return min(max(number(rate[WARD_PAID]), 0.0), 1.0)
+
+
 def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                 paced: dict[int, float] | None = None, caps: dict[int, "PressCap"] | None = None,
                 choices: dict[str, float] | None = None, near: bool = True,
@@ -24854,7 +24875,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             how += (f"; PoB scores it on its {number(rate.get('time')):.2f} s hit timer, one always on the boss: each "
                     f"lasts {number(rate.get('duration')):.2f} s, so one is up {linger:.0%} of the fight "
                     "(min(1, uses x Duration); overlap shares the per-target limit, R42-3)")
-        spent.append({"rate": rate, "ratio": ratio, "time": real * action * time_k + walked,  # (RAMP3's real fight)
+        paid = ward_paid(rate)  # (MECHB101: WARD_PRESS_TIME's note: only the uses Runic Ward pays for take time)
+        spent.append({"rate": rate, "ratio": ratio, "time": (real * action * time_k + walked) * paid,  # (RAMP3's real fight)
                       "weight": max(number(rate.get("totalDPS")), 0.0), "full": full_dps(rate)})
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
@@ -24882,6 +24904,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             "label": f"{rate['name']}: pressed beside the main skill*", "value": f"x{ratio:.3f}",
             "basis": f"PoB's Full DPS counts it used nonstop ({speed:.2f}/s); it's pressed {how}, {real:.2f} uses/s, "
                      f"each taking {action:.2f} s from the main skill"
+                     + (f"; the player's time counts only the {paid:.1%} of those uses Runic Ward pays for (the last "
+                        "round's Ward plan: the rest are never pressed)" if paid < 1.0 else "")
                      + (f". Its ailments, where it's their best source in Full DPS, at the stacks those presses keep "
                         f"up (PoB's chance x duration x rate, capped at the most that count): {'; '.join(ailing)}"
                         if ailing else ""),
