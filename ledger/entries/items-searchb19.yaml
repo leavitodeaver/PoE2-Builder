@@ -1,0 +1,40 @@
+# SEARCHB19 (SEARCH-B's coverage share: affixes the gear search rolls / offers; the manager, 5 Dec 13:57).
+
+- id: model-read-searchb19-remove-ailment-on-command
+  title: 'Amanamu''s Gaze (helmet rune), "Remove a Damaging Ailment when you use a Command Skill" (boss_hits Ignite removals)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^Remove a Damaging Ailment when you use a Command Skill$'
+  replace: []
+  confidence: theory
+  notes: >-
+    assumptions.ignite_removals (SEARCHB19): the build's Command uses a second (models.command_uses, each mapped Command
+    pressed on its cooldown; no Command, 0) end the boss's Ignite on you that often, beside Extinguishing Exhalation's
+    Warcries (boss_hits.removed_length, MECHC53's periodic reading). Carrier: SoulCoreStats row 334 alone, stat
+    remove_damaging_ailment_on_using_command_skill (checked: every Stats id holding command with remove / ailment /
+    cleanse, and their users in Mods, PassiveSkills, SoulCoreStats, GrantedEffectStatSets, game 26650308; PoB carries the
+    line in ModRunes.lua with no ModCache / ModParser form). Labelled in boss_hits: own reflected Poison / self Bleed not
+    split out (a little high), unmapped Commands not counted (a little low). Defence only: moves no DPS.
+  sources: ["builder/search/boss_hits.py (REMOVE_AILMENT_ON_COMMAND)", "builder/search/assumptions.py (ignite_removals)",
+            "data/game-26650308/tables SoulCoreStats row 334"]
+  status: proposed
+
+- id: unreachable-searchb19-flask-burning-bleed-suffixes
+  title: 'Flask suffixes "of the Urchin" ("Removes Burning on use"), "of Damping" ("Removes all Burning when used") and "of Sealing" ("Grants Immunity to Corrupted Blood ... if used while affected by Corrupted Blood"): spawn weight 0, no item rolls them'
+  kind: pob_gap
+  match: '^(?:Removes Burning on use|Removes all Burning when used|Grants Immunity to Corrupted Blood for (\(\d+-\d+\)|\d+(?:\.\d+)?) seconds if used while affected by Corrupted Blood)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    No league flask can carry them, so nothing is counted. Checked (game 26650308): Mods FlaskIgniteImmunityDuringEffect_,
+    FlaskIgniteImmunity1 and FlaskBleedCorruptingBloodImmunity1 have SpawnWeight_Values [0], and their stats
+    (local_flask_dispels_burning_and_ignite_immunity_during_effect, local_flask_ignite_immunity_if_ignited_and_remove_burning_s,
+    local_flask_bleeding_immunity_if_bleeding_and_remove_corrupted_blood_s) are on no other Mods row and named in no other
+    extracted table. PoB's ModFlask.lua gives the three weightVal { 0 } (MECHC53 already called "of Damping" / "of Sealing"
+    PoE1 leftovers: boss_hits' removal note). Patch notes: no hit for these names / lines (not evidence of absence).
+    poe2db's Life_Flasks / Mana_Flasks pages render no affix rows (fetched 5 Dec 2026), so poe2db neither confirms nor
+    denies them: that second source is UNVERIFIED. Recheck at 1.0. The siblings with weight (of the Antitoxin / Earthing /
+    Convection, immunity lines) are their own templates.
+  sources: ["data/game-26650308/tables Mods (the three rows)", "vendor/PathOfBuilding-PoE2/src/Data/ModFlask.lua",
+            "builder/search/boss_hits.py (MECHC53's removal survey)"]
+  status: proposed

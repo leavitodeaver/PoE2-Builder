@@ -1308,6 +1308,17 @@ def own_shock_chance(stats: dict, name: str | None = None) -> float:
 # Ignite of length L starting at a uniform point between two, it lasts min(L, U) on average, U uniform on (0, T):
 # T / 2 when L >= T, else L - L^2 / (2T). Row: without the line.
 REMOVE_IGNITE_ON_WARCRY = re.compile(r"^Remove Ignite when you Warcry$", re.I)
+# (SEARCHB19, coverage: the survey above read Mods and PassiveSkills, not runes) Amanamu's Gaze (helmet rune), "Remove a
+# Damaging Ailment when you use a Command Skill": stat remove_damaging_ailment_on_using_command_skill, carried by
+# SoulCoreStats row 334 alone (checked: every Stats id holding command with remove / ailment / cleanse: this one; its users
+# in Mods, PassiveSkills, SoulCoreStats, GrantedEffectStatSets, game 26650308; PoB: ModRunes.lua carries the line, no
+# ModCache / ModParser form, so PoB applies nothing). Each Command use ends one Damaging Ailment on you; the boss's Ignite
+# is the one this model counts on you (no pinnacle boss Bleeds or Poisons you: research #60 / #67), so the build's Command
+# uses a second (models.command_uses: every mapped Command pressed on its cooldown, the play the line asks for; no
+# Command, 0) join the Ignite removals beside the Warcry's. Labelled: your own reflected Poison / self Bleed would take
+# some removals first (not split: a little high on the Ignite cut); Commands models.COMMANDS doesn't map (djinns, ...)
+# not counted (a little low). Row: without the line.
+REMOVE_AILMENT_ON_COMMAND = re.compile(r"^Remove a Damaging Ailment when you use a Command Skill$", re.I)
 
 
 def removed_length(length: float, rate: float) -> float:
@@ -1355,6 +1366,8 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
         rate = land * fire * chance * kept
         ignite_immune = immune_after(texts, "Ignited")
         removal, removal_how = (removals or {}).get("Ignite", (0.0, ""))
+        if not str(removal_how).startswith("your next"):  # (SEARCHB20: a bare rate's how is MECHC53's Warcry one)
+            removal_how = f"your next Warcry (Extinguishing Exhalation; {removal_how})"
         deter = any(DETERIORATION.match(str(t).strip()) for t in (texts or ()))  # (MECHC82: DETERIORATION's note)
         unremoved = up(rate, length, max(ignite_immune, length if deter else 0.0))
         free = up(rate, length, ignite_immune) if deter else 0.0
@@ -1386,11 +1399,11 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
                          f"{up(rate, length):.0%})" if ignite_immune else "")
                       + (f"; Deterioration: no new Ignite lands while one burns (each blocks for its own length; "
                          f"without it: Ignited {free:.0%})" if deter else "")
-                      + (f"; each removed at your next Warcry (Extinguishing Exhalation; {removal_how}): "
-                         f"{length:.2f} s on average (without it: Ignited {unremoved:.0%})" if removal > 0 else "")
-                      + (f"; and the boss's Ignited Ground under you {g_ignite:.0%} of the fight ({g_ignite_how}; "
-                         f"the hits and the ground independent in time, LOW; you step out of it (the old reading): "
-                         f"Ignited {stepped_ignited:.0%})" if g_ignite > 0 and kept > 0 else "") + ": "
+                       + (f"; each removed by {removal_how}: "
+                          f"{length:.2f} s on average (without it: Ignited {unremoved:.0%})" if removal > 0 else "")
+                       + (f"; and the boss's Ignited Ground under you {g_ignite:.0%} of the fight ({g_ignite_how}; "
+                          f"the hits and the ground independent in time, LOW; you step out of it (the old reading): "
+                          f"Ignited {stepped_ignited:.0%})" if g_ignite > 0 and kept > 0 else "") + ": "
                       f"Ignited {ignited:.0%} of the fight; an Ignite burns {IGNITE_SHARE_PER_SECOND:.0%} of the Igniting "
                       f"hit's Fire damage a second (KeywordPopups Ignite), the boss's average Fire hit {hit:,.0f} before "
                       f"your mitigation (the lower reading: bigger hits Ignite more and only the strongest burns) = "

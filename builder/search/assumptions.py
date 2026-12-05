@@ -5951,6 +5951,26 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
             else []), [note]
 
 
+def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str]) -> dict | None:
+    """(MECHC53; SEARCHB19) {"Ignite": (removal events a second, how)} for boss_hits.boss_ailments_on_you, or None: each
+    Warcry with Extinguishing Exhalation (boss_hits.REMOVE_IGNITE_ON_WARCRY), each Command use with Amanamu's Gaze
+    (boss_hits.REMOVE_AILMENT_ON_COMMAND; models.command_uses). `warcry_uses` is called only when its line is there."""
+    from builder.search import boss_hits
+
+    lines = [t.strip() for t in texts]
+    rate, parts = 0.0, []
+    if any(boss_hits.REMOVE_IGNITE_ON_WARCRY.match(t) for t in lines):
+        each, how = warcry_uses()
+        rate += each
+        parts.append(f"your next Warcry (Extinguishing Exhalation; {how})")
+    if any(boss_hits.REMOVE_AILMENT_ON_COMMAND.match(t) for t in lines):
+        each, how = models.command_uses(skills)
+        rate += each
+        parts.append(f"your next Command skill (Amanamu's Gaze; {each:.3g} Command uses a second: "
+                     + (", ".join(how) if how else "no Command this model maps, 0") + ")")
+    return {"Ignite": (rate, " or ".join(parts))} if parts else None
+
+
 def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Blood Hunt's explosions as the main skill (MECH75; models.blood_hunt_model's note): its
     level stats' explosion %, the other skills' Bleed PoB counts (Best Bleed DPS among the Full DPS skills: Blood Hunt
@@ -8007,8 +8027,7 @@ class Assumptions:
                 texts, build.call("stats", fields=list(recovery_mod.PER_POISON_FIELDS)))
             hand_mods, hand_notes = hand_mods + poison_mods, hand_notes + poison_rows
         config_in = build.call("getConfig")["input"]  # (PoB's Shocked box ticked: its Shock already counts all fight)
-        removals = ({"Ignite": self.warcry_uses()}  # (MECHC53: boss_hits.REMOVE_IGNITE_ON_WARCRY's note)
-                    if any(boss_hits.REMOVE_IGNITE_ON_WARCRY.match(t.strip()) for t in texts) else None)
+        removals = ignite_removals(self.warcry_uses, found, texts)  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
         on_you = boss_hits.boss_ailments_on_you(seen, bool(config_in.get("conditionShocked")
                                                            or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
