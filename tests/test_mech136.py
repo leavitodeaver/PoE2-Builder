@@ -100,3 +100,39 @@ def test_syzygy_evidence_scope_and_intimidate_merge():
     slow = dict(SLAM)
     _cond(dps=20_000.0)._syzygy(slow, broken)
     assert slow["_debuff_extra"]["conditionEnemyIntimidated"][0] > mine
+
+
+def test_ground_constants_equal_their_gem_stats():
+    from builder.search import assumptions
+    # Frost Nexus: chilling_ice_freezing_area_base_radius 30 (3 m); Holy Descent: 4 s on landing (the stand share
+    # stands for its 2.2 m radius)
+    assert conditions.FROST_NEXUS_RADIUS == 3.0
+    assert assumptions.CONSECRATED_SECONDS[assumptions.HOLY_DESCENT] == 4.0
+
+
+def test_refreshed_absent_factor_is_the_run_length_reading():
+    f = conditions.refreshed_absent_factor
+    assert f(0.3, 0.0, 8.0) == 1.0 and f(0.0, 0.5, 8.0) == 1.0 and f(1.0, 0.5, 8.0) == 1.0
+    p, r, n = 0.3, 0.2, 8.0
+    q = (1 - p) * (1 - r)
+    on = (1 - q ** n) / ((1 - q) * q ** n)
+    assert f(p, r, n) == pytest.approx((1 / p) / (on + 1 / p) / (1 - p) ** n)
+    assert 0 < f(p, r, n) < 1 and f(p, 0.4, n) < f(p, r, n)
+    # the plain reading's (1 - p)^n is the r = 0 case of the same formula
+    q0 = 1 - p
+    on0 = (1 - q0 ** n) / ((1 - q0) * q0 ** n)
+    assert (1 / p) / (on0 + 1 / p) == pytest.approx((1 - p) ** n)
+
+
+def test_eternal_flame_refresh_raises_the_ignite_uptime():
+    base = {"Speed": 0.5, "HitChance": 100.0, "IgniteChancePerHit": 10.0, "IgniteDuration": 4.0, "CritChance": 50.0}
+    plain = conditions.ailment_uptime(base, "Ignite")
+    refreshed = conditions.ailment_uptime({**base, "_ignite_refresh": 20.0}, "Ignite")
+    assert 0 < plain < refreshed < 1
+    # no crits: nothing to refresh on
+    nocrit = {**base, "CritChance": 0.0}
+    assert conditions.ailment_uptime({**nocrit, "_ignite_refresh": 20.0}, "Ignite") == conditions.ailment_uptime(
+        nocrit, "Ignite")
+    src = inspect.getsource(conditions.Conditions.evidence)
+    assert 'stats["_ignite_refresh"]' in src and "IGNITE_REFRESH_STAT" in src
+

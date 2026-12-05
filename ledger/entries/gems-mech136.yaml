@@ -31,3 +31,106 @@
             "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "https://poe2db.tw/us/Syzygy"]
   test_in_game: "Whether a Crushing Blow needs both states at the Primed hit only (the blend reads it so); LOW priority."
   status: proposed
+
+- id: model-mech136-holy-descent-consecrated-ground
+  title: "Holy Descent: Consecrated Ground on landing, 2.2 m (MECH-C's Assumptions.consecrated_ground: Life regeneration and reduced Curse effect on you; no effect on the boss)"
+  kind: model
+  model: consecrated_ground
+  stats: ["support_holy_descent_consecrated_ground_on_landing", "support_holy_descent_consecrated_ground_on_landing_radius"]
+  skill: [Holy Descent]
+  confidence: MEDIUM
+  notes: >-
+    The game (26650308): SupportHolyDescentPlayer's flag support_holy_descent_consecrated_ground_on_landing and
+    "Supported Skills create Consecrated Ground in an area of {0} metres" (gem_stat_descriptions.csd 42181; 22 = 2.2 m;
+    PoB sup_str.lua 4386-4400, unmapped). KeywordPopups ConsecratedGround: "You and Allies standing on your Consecrated
+    Ground Regenerate 5% of their maximum Life per second, and Curses have 50% reduced effect on them": recovery, not
+    damage. MECHC30's Assumptions.consecrated_ground already reads Holy Descent by meaning (CONSECRATED_SECONDS[Holy
+    Descent] 4 s = support_holy_descent_consecrated_ground_base_duration_ms, at its group's use rate, x
+    CONSECRATED_STAND 0.75 for standing in it, LOW, the user's Leylines reasoning): the ground is made where you land,
+    so the 2.2 m radius is what the stand share stands for (not read as a number). No effect on the boss's damage taken
+    (checked, game 26650308: the 78 Stats ids holding "consecrat"; the enemy-damage-taken / crit-vs-enemies-on / your-
+    ground-grants-damage lines sit only on monster skill rows (GSCorruptionProcessorChaosPreSlam, SOProwlingShade...,
+    GAMudBurrowerBloodProj, ...) and on Mods Flask*ConsecratedGround*Unique__1 / Zealotry* (PoE1 leftovers on no
+    current unique: PoB's Uniques name only Sanguis Heroum and Gifts from Above with Consecrated Ground); MECH-C's
+    note at assumptions.CONSECRATED_SECONDS checked the same on 26476662). Second source: poe2db Holy Descent. NINJA1:
+    17 of 305 sample builds socket Holy Descent (their recovery, already counted).
+  sources: ["builder/search/assumptions.py (consecrated_ground, CONSECRATED_SECONDS, CONSECRATED_STAND)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "https://poe2db.tw/us/Holy_Descent"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-mech136-frost-nexus-radius
+  title: "Frost Nexus: its Chilled Ground patch radius 3 m (conditions.FROST_NEXUS_RADIUS, MECH126)"
+  kind: model
+  model: chilled_ground
+  stats: ["chilling_ice_freezing_area_base_radius"]
+  skill: [Frost Nexus]
+  confidence: MEDIUM
+  notes: >-
+    SupportChillingIcePlayer chilling_ice_freezing_area_base_radius 30 (3 m; GrantedEffectStatSets, game 26650308; PoB
+    sup_int.lua 5145, unmapped; no description text in the game or PoB), the support's only radius stat. MECH126 reads
+    it as the Chilled Ground patch's radius (conditions.FROST_NEXUS_RADIUS = 3.0, MEDIUM: no text names it), which the
+    boss's stay in the patch after each Freeze uses (ground_stay). Held as the named constant equal to the stat
+    (tests/test_mech136 pins it). NINJA1: 11 of 305 sample builds socket Frost Nexus.
+  sources: ["builder/search/conditions.py (FROST_NEXUS_RADIUS)", "GrantedEffectStatSets SupportChillingIcePlayer (build 26650308)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-mech136-eternal-flame-refresh
+  title: "Eternal Flame III: 20% chance to refresh Ignite duration on Critical Hit (conditions.ailment_uptime's run-length reading)"
+  kind: model
+  model: ignite_uptime
+  stats: ["refresh_ignite_duration_on_critical_strike_chance_%"]
+  skill: [Eternal Flame III]
+  confidence: MEDIUM
+  notes: >-
+    The game (26650308 gem_stat_descriptions.csd 30973): "Supported Skills have {0}% chance to refresh Ignite duration on
+    Critical Hit" (SupportIgniteDurationPlayerThree 20; PoB sup_str.lua 3130, unmapped: checked SkillStatMap.lua and
+    Modules/*.lua). Its only player source (checked: Stats ids holding refresh + ignite: the other two are Raging
+    Spirits' refresh on kill (a monster set and a Raging-Spirits mod) and 'Refresh Duration of Ignite, Chill and Shock on
+    Enemies you Curse' (no stat-set, Mods or PassiveSkills row); second source poe2db Eternal_Flame_III, the same line,
+    not marked removed). Read in conditions.ailment_uptime (IGNITE_REFRESH_STAT's note): a refresh renews a live Ignite
+    only, so the boss's un-Ignited share follows the run-length formula with p = the Ignite chance and r = crit chance x
+    20% per main-skill hit, entering as its ratio over the plain (1 - p)^n (refreshed_absent_factor; exact at r = 0).
+    Feeds every Ignited reader (the Ignited box, 'against Ignited' lines). The Ignite's magnitude isn't changed by a
+    refresh (duration only). NINJA1: 1 of 305 sample builds sockets Eternal Flame III.
+  sources: ["builder/search/conditions.py (IGNITE_REFRESH_STAT, refreshed_absent_factor, ailment_uptime)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "https://poe2db.tw/us/Eternal_Flame_III"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-mech136-shocking-leap-flag
+  title: "Shocking Leap: its 'create Shocked Ground on leap' flag (the Shocked Ground model already reads the support by its duration and radius)"
+  kind: model
+  model: shocked_ground
+  stats: ["support_shocking_leap_create_shocked_ground_on_leap"]
+  skill: [Shocking Leap]
+  confidence: MEDIUM
+  notes: >-
+    SupportShockingLeapPlayer's flag (ImplicitStats; PoB sup_dex.lua 5223, unmapped) beside its duration 4000 and radius
+    20 ("Supported Skills create Shocked Ground for {0} seconds when they Critically Hit, no more than once per Skill
+    use", gem_stat_descriptions.csd 48470; poe2db Shocking_Leap the same, 0.2.0's fix for its supports noted). The
+    Shocked Ground model (conditions SHOCKED_GROUND_SUPPORT / SHOCKED_GROUND_SUPPORT_STATS, MECH43; radius
+    SHOCKED_GROUND_RADII 2.0 m, MECH58) already makes the ground from the supported skill's first crit a use; the flag
+    adds nothing beyond that. NINJA1: 4 of 305 sample builds socket Shocking Leap.
+  sources: ["builder/search/conditions.py (SHOCKED_GROUND_SUPPORT, SHOCKED_GROUND_RADII)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+
+- id: model-mech136-jagged-ground-i-consume
+  title: "Jagged Ground I: consumes an Endurance Charge on use (conditions.jagged_ground: a patch per charge consumed, at most one a use)"
+  kind: model
+  model: jagged_ground
+  stats: ["support_consume_X_endurance_charges_on_use"]
+  skill: [Jagged Ground I]
+  confidence: MEDIUM
+  notes: >-
+    "Supported Skills consume an Endurance Charge on Use" (gem_stat_descriptions.csd 37620; SupportJaggedGroundPlayer 1,
+    its only row; PoB sup_str.lua 4768, unmapped). conditions.jagged_ground (MECH51 / MECH68 / MECH105) reads it by
+    meaning: Jagged Ground I's patches come at min(the main skill's uses, the Endurance Charges the build gains a second)
+    (one consumed per use, the stat's 1; Assumptions.jagged_ground_share's gains from conditions._charge_rate), with the
+    note 'the build gains none' at 0. NINJA1: 1 of 305 sample builds sockets a Jagged Ground support.
+  sources: ["builder/search/conditions.py (jagged_ground)", "builder/search/assumptions.py (jagged_ground_share)"]
+  test_in_game: "Not needed."
+  status: proposed

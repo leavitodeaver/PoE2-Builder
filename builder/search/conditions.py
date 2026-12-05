@@ -8277,6 +8277,31 @@ def periodic_absent(chance: float, n: float) -> float:
     return (1.0 - frac) * miss ** k + frac * miss ** (k + 1)
 
 
+# Eternal Flame III (MECH136; coverage template refresh_ignite_duration_on_critical_strike_chance_%, an UNDERCOUNT before:
+# PoB maps it to nothing, checked SkillStatMap.lua / Modules/*.lua). The game (26650308 gem_stat_descriptions.csd 30973):
+# "Supported Skills have {0}% chance to refresh Ignite duration on Critical Hit" (SupportIgniteDurationPlayerThree 20; the
+# stat's only player source, checked: Stats ids holding refresh + ignite and their GrantedEffectStatSets / Mods /
+# PassiveSkills rows: the other two, Raging Spirits' refresh and 'refresh on Curse', sit on a monster set / a mod on
+# Raging Spirits only / no row; second source poe2db Eternal_Flame_III, the same line). A refresh renews a LIVE Ignite only,
+# so the boss's un-Ignited share is the run-length reading: per main-skill hit, p = the Ignite chance, r = crit chance x
+# the refresh chance; an Ignite lasts until n = hits x duration hits in a row neither re-Ignite nor refresh (q = (1-p)(1-r)
+# each), (1 - q^n) / ((1 - q) q^n) hits on average; the boss then waits 1 / p hits for the next Ignite. With r = 0 this is
+# periodic_absent's (1 - p)^n exactly, so the refresh enters as the ratio of the two (refreshed_absent_factor), on the main
+# skill's own term only (stats["_ignite_refresh"], Conditions.evidence: the main group's stat). MEDIUM (hits taken as
+# independent, as periodic_absent).
+IGNITE_REFRESH_STAT = "refresh_ignite_duration_on_critical_strike_chance_%"
+
+
+def refreshed_absent_factor(chance: float, refresh: float, n: float) -> float:
+    """The un-Ignited share with a `refresh` chance per hit (renewing a live Ignite) over the plain (1 - chance)^n."""
+    p, r, n = min(max(chance, 0.0), 1.0), min(max(refresh, 0.0), 1.0), max(n, 0.0)
+    if p <= 0 or p >= 1 or r <= 0 or n <= 0:
+        return 1.0
+    q = (1 - p) * (1 - r)
+    on = (1 - q ** n) / ((1 - q) * q ** n)
+    return min(1.0, (1 / p) / (on + 1 / p) / (1 - p) ** n)
+
+
 def ignite_events(others: list[tuple[str, float, float, float]]) -> list[tuple[float, float, float]]:
     """[(applications a second, chance each, duration)] for the other groups' Ignites: a hit each, but one burst a Stag
     for Vivid Stampede (models.stag_burst)."""
@@ -8322,6 +8347,9 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
         others = [(n, h, min(1.0, c + live), d) for n, h, c, d in others]
         extra = sum(h * c for h, c, _ in ignite_events(others))
     absent = (periodic_absent(chance, hits * duration) if own else 1.0) * (1.0 - ground)  # (MECH99: periodic_absent)
+    if ailment == "Ignite" and own and number(stats.get("_ignite_refresh")) > 0:  # (MECH136: Eternal Flame III)
+        absent *= refreshed_absent_factor(chance, min(number(stats.get("CritChance")), 100) / 100
+                                          * number(stats["_ignite_refresh"]) / 100, hits * duration)
     for h, c, d in (ignite_events(others) if ailment == "Ignite" else [o[1:] for o in others]):
         absent *= periodic_absent(c, h * d)
     # (side_consumed's wait to reapply, 1 / (hits x chance), over every source's applications)
@@ -16617,6 +16645,10 @@ class Conditions:
                                        "limit": number((stance.get("levelStats") or {}).get("broken_stance_hit_limit"))}
         stats["_thorns_fill"] = self._thorns_fill(texts, stats)  # (MECH84: Thorns hits' buildup, models.thorns_fills)
         self.build.thorns_fill = dict(stats["_thorns_fill"])
+        if any(g.startswith("Eternal Flame") for g in main_gems):  # (MECH136: IGNITE_REFRESH_STAT's note)
+            raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[IGNITE_REFRESH_STAT])
+            ef = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            stats["_ignite_refresh"] = number((ef.get("supportStats") or {}).get(IGNITE_REFRESH_STAT))
         stats["_crushing"] = models.crushing_source(texts, self.main_skill)  # (MECH85: Crushing Blows, heavy_stun_rate)
         stats["_pin_primed"] = any(models.PIN_PRIMED_LINE.match(t.strip()) for t in texts)  # (MECH85: Primed Pins)
         self.build.crushing, self.build.pin_primed = stats["_crushing"], stats["_pin_primed"]
