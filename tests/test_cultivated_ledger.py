@@ -52,8 +52,13 @@ def test_hateforges_glory_rage_stands_in_as_a_share_of_maximum_rage_from_its_own
     condition = next(e.raw for e in entries() if e.id == "GloryBuff20s")
     assert condition["glory_window"] == 20 and not condition.get("glory_count")
     assert condition["usage_stat"] == "active_skill_requires_X_glory"
-    # (the other Hateforge outcome, the Rage-on-Hit fill, has no reader yet: still not offered)
-    assert outcome("Hateforge", "MaxRageFromRageOnHitChance") not in cultivated.outcomes("Hateforge")
+    # (COV67, MECH-C's MECHC91 ruling: the other Hateforge outcome, the Rage-on-Hit fill, IS read: conditions'
+    # RAGE_FILL_ON_HIT tops the Rage climb up at the line's chance on the build's own Rage-on-Hit gains, 0 without
+    # one; its ledger entry model-read-cov66-rage-fill-on-hit makes the search offer it: Hateforge's offers 2 -> 3)
+    fill = outcome("Hateforge", "MaxRageFromRageOnHitChance")
+    assert fill in cultivated.outcomes("Hateforge")
+    assert cultivated.outcome_lines(fill) == fill["lines"]
+    assert len(cultivated.outcomes("Hateforge")) == 3
 
 
 def test_a_negative_reduced_energy_roll_is_an_increase_for_the_energy_model():
