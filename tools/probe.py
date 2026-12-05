@@ -14,8 +14,9 @@ From Python:
 
 Falls back to a normal booking (`tools/pc_queue.py run <job> test <minutes> ...`) when: no server is up; the server is
 HELD (a measuring window, MEASURING.lock, HOLD_poe2, the user in VR: the queue would hold it too) or stopping; it is
-busy (BUSY_WAITING probes already waiting) (the client says which of these it was: PERF27); `gate=True` / --gate (a
-probe that needs 8 GB or 6 engines); the server stopped the probe (it ended, or the probe passed 2 GB or its own running minutes); or the probe ran short of the server's
+busy: its waiting probes are expected to take longer than PoE2's waiting queue runs (PERF27; BUSY_WAITING = 6 only
+when the queue's line can't be read) (the client says which of these it was); `gate=True` / --gate (a probe that needs
+8 GB or 6 engines); the server stopped the probe (it ended, or the probe passed 2 GB or its own running minutes); or the probe ran short of the server's
 engines or memory (PoolFull / MemoryError, the server's 4 GB and 6 slots being shared by 2 probes). A probe already
 running when a hold starts is paused with the server and goes on after it, as a booked run would: the client waits
 however long the hold lasts and never books it meanwhile (PERF23; a paused probe's minutes don't run).
@@ -73,18 +74,41 @@ def _forwarded() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper().startswith(ps.FORWARDED)}
 
 
-# (PERF27, 4 Dec 2026) the client says WHY it books the queue: until PERF27 it said "no probe server is taking probes
-# now" for a busy, a held and an absent server alike (MECH133, 4 Dec 05:42 / 06:30, read it as "down" while the server
-# was up and full; its four probes then waited ~3.5 h in a ~35-deep queue).
-BUSY_WAITING = 6  # probes already waiting for the server: at this many, a normal booking is taken to be sooner
+# (PERF27, 4 Dec 2026) WHEN A BUSY SERVER IS STILL SOONER THAN THE QUEUE. Until PERF27 the client booked the queue once
+# BUSY_WAITING (6) probes waited on the server, and said "no probe server is taking probes now" for a busy, a held and an
+# absent server alike (MECH133, 4 Dec 05:42 / 06:30, read it as "down"; its four probes then waited ~3.5 h in a ~35-deep
+# queue). Measured (scratch\perf27\waits.py over the server's out\*.json answers and the queue's run_record.jsonl,
+# 2-4 Dec): a probe that found 6-8 waiting started after a median 46 min (p90 60); a PoE2 queue run that found 21-35
+# waiting started after a median 4.0 h, 36-60 waiting 8.8 h. So the client now compares EXPECTED waits: the server's
+# waiting probes x SERVER_MINUTES_PER_WAITING against PoE2's waiting queue runs x QUEUE_MINUTES_PER_WAITING, and goes
+# where it is sooner. Both are medians of (wait / runs ahead) over the 2 days to 4 Dec 21:30 (server 8.5, p75 13.5;
+# queue 10.8, p75 16.0; over 7 days 3.9 and 7.8): MEASURED, MEDIUM (load changes them; rerun waits.py to refresh).
+SERVER_MINUTES_PER_WAITING = 8.5
+QUEUE_MINUTES_PER_WAITING = 10.8
+BUSY_WAITING = 6  # only when the queue's line can't be read: at this many waiting, a booking was taken to be sooner
+QUEUE_LINE = Path(r"C:\PROJECTS\PCQueue\pc_queue.json")
 
 
-def _server_choice(spool: Path, minutes: float) -> tuple[str | None, str]:
-    """(the server's job, "") when a server takes probes now (not held, not stopping, not busy) with time left for the
-    probe; else (None, why, in words: busy with its count, held, stopping, stopping too soon, or none running)."""
+def _queue_waiting(line: Path | None = None) -> int | None:
+    """PoE2 runs waiting in the shared queue now (booked, not started), or None if its line can't be read."""
+    import json
+
+    try:
+        entries = json.loads(Path(line or QUEUE_LINE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(entries, list):
+        return None
+    return sum(1 for e in entries if isinstance(e, dict) and e.get("project") == "poe2" and not e.get("started"))
+
+
+def _server_choice(spool: Path, minutes: float, line: Path | None = None) -> tuple[str | None, str]:
+    """(the server's job, "") when a server takes probes now and is expected to start this one no later than a booking
+    would; else (None, why, in words: busy with its counts, held, stopping, stopping too soon, or none running)."""
     beats = ps.servers(spool)
     if not beats or all(b.get("state") == "gone" for b in beats):
         return None, "no probe server is running"
+    queue = _queue_waiting(line)
     why = []
     for beat in beats:
         state = str(beat.get("state", ""))
@@ -95,21 +119,28 @@ def _server_choice(spool: Path, minutes: float) -> tuple[str | None, str]:
                         "unreadable": "the probe server's heartbeat can't be read"}.get(state, f"the probe server is {state}"))
             continue
         waiting = int(beat.get("waiting", 0))
-        if waiting >= BUSY_WAITING:
-            why.append(f"the probe server is busy ({waiting} waiting; at {BUSY_WAITING} a booking is taken to be sooner)")
+        expected = waiting * SERVER_MINUTES_PER_WAITING
+        if queue is None:
+            sooner = waiting < BUSY_WAITING
+            versus = f"the queue's line can't be read; {BUSY_WAITING} waiting is the limit then"
+        else:
+            sooner = expected <= queue * QUEUE_MINUTES_PER_WAITING
+            versus = f"the queue looks sooner: {queue} PoE2 run(s) waiting there, about {queue * QUEUE_MINUTES_PER_WAITING:.0f} min"
+        if not sooner:
+            why.append(f"the probe server is busy ({waiting} waiting, about {expected:.0f} min) and {versus}")
             continue
         stop_at = beat.get("stop_at")
-        if stop_at is not None and float(stop_at) - ps._now() <= minutes * 60 + 60:
-            why.append(f"the probe server stops in {(float(stop_at) - ps._now()) / 60:.0f} min: too soon for this "
-                       f"probe's {minutes:g} min")
+        if stop_at is not None and float(stop_at) - ps._now() <= (expected + minutes) * 60 + 60:
+            why.append(f"the probe server stops in {(float(stop_at) - ps._now()) / 60:.0f} min: too soon for "
+                       f"{waiting} waiting and this probe's {minutes:g} min")
             continue
         return beat["job"], ""
     return None, "; ".join(why) or "no probe server is accepting probes"
 
 
-def _server_can_take(spool: Path, minutes: float) -> str | None:
-    """A server taking probes now (not held, not stopping, not busy), with time left for the probe, else None."""
-    return _server_choice(spool, minutes)[0]
+def _server_can_take(spool: Path, minutes: float, line: Path | None = None) -> str | None:
+    """A server taking probes now (not held, not stopping, not slower than the queue), with time left for the probe, else None."""
+    return _server_choice(spool, minutes, line)[0]
 
 
 # (PERF26) "stopped: past" covers the server's memory stop and its time stop for a probe or a test run ("stopped: past

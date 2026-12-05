@@ -82,9 +82,10 @@ def test_no_server_means_a_normal_booking(tmp_path, monkeypatch):
     assert result.via.startswith("booking refused")
 
 
-def test_only_an_accepting_server_with_room_takes_a_probe(tmp_path):
+def test_only_an_accepting_server_with_room_takes_a_probe(tmp_path, monkeypatch):
     spool = tmp_path / "s"
     (spool / "servers").mkdir(parents=True)
+    monkeypatch.setattr(client, "QUEUE_LINE", tmp_path / "no-line.json")  # (PERF27) unreadable: the fixed count of 6 decides
 
     def beat(**fields):
         ps._write_json(spool / "servers" / "X.json", {"job": "X", "pid": os.getpid(), "beat": time.time(), "started": 0,
@@ -106,6 +107,7 @@ def test_the_client_says_why_it_books_the_queue(tmp_path, monkeypatch, capsys):
     client names the reason: none running, held, busy with its count, stopping."""
     spool = tmp_path / "s"
     (spool / "servers").mkdir(parents=True)
+    monkeypatch.setattr(client, "QUEUE_LINE", tmp_path / "no-line.json")
 
     def beat(**fields):
         ps._write_json(spool / "servers" / "X.json", {"job": "X", "pid": os.getpid(), "beat": time.time(), "started": 0,
@@ -126,6 +128,42 @@ def test_the_client_says_why_it_books_the_queue(tmp_path, monkeypatch, capsys):
     said = capsys.readouterr().err
     assert "not sent to the probe server: the probe server is held: a measuring window is open: booking it normally" in said
     assert "no probe server is taking probes now" not in said
+
+
+def test_a_busy_server_takes_the_probe_while_it_is_sooner_than_the_queue(tmp_path, monkeypatch):
+    """(PERF27, measured from the server's answers and the queue's record, 2-4 Dec: 6-8 waiting on the server started
+    after a median 46 min, 21-35 waiting in the queue after 4 h) the client compares expected waits, not a fixed count."""
+    spool = tmp_path / "s"
+    (spool / "servers").mkdir(parents=True)
+    line = tmp_path / "pc_queue.json"
+    monkeypatch.setattr(client, "QUEUE_LINE", line)
+
+    def beat(**fields):
+        ps._write_json(spool / "servers" / "X.json", {"job": "X", "pid": os.getpid(), "beat": time.time(), "started": 0,
+                                                      "state": "accepting", "stop_at": None, "waiting": 0, **fields})
+
+    def queue(waiting, running=3):
+        rows = [{"project": "poe2", "job": f"W{i}"} for i in range(waiting)]
+        rows += [{"project": "poe2", "job": f"R{i}", "started": "now"} for i in range(running)]
+        rows += [{"project": "beastking", "job": f"B{i}"} for i in range(50)]  # another project's line: not PoE2's wait
+        line.write_text(json.dumps(rows), encoding="utf-8")
+
+    assert client._queue_waiting(line) is None  # no line file yet
+    queue(35)
+    assert client._queue_waiting() == 35
+    beat(waiting=12)  # 12 x 8.5 = 102 min against 35 x 10.8 = 378 min: the server
+    assert client._server_choice(spool, 10) == ("X", "")
+    queue(2)  # 2 x 10.8 = 22 min: the queue is sooner
+    server, why = client._server_choice(spool, 10)
+    assert server is None and why.startswith("the probe server is busy (12 waiting, about 102 min) and the queue looks sooner: 2 PoE2 run(s)")
+    beat(waiting=0)
+    assert client._server_choice(spool, 10) == ("X", "")  # an idle server always: 0 <= anything
+    beat(waiting=12, stop_at=time.time() + 60 * 60)  # 102 min of waiting won't fit before the server's own stop
+    queue(35)
+    assert "stops in" in client._server_choice(spool, 10)[1]
+    line.write_text("{not json", encoding="utf-8")
+    beat(waiting=client.BUSY_WAITING)
+    assert client._server_choice(spool, 10)[0] is None  # unreadable line: the old fixed count
 
 
 def test_a_probe_past_its_minutes_is_stopped(server, queue_dir, tmp_path):
