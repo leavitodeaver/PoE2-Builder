@@ -47488,3 +47488,39 @@ def warlord_ally_rage_model(texts: Iterable[str], held: float, inside: bool, min
     return mods, [{"label": f"Allies regenerate {regen:g} Rage a second (Warlord Berserker)*", "entry": WARLORD_ENTRY,
                    "value": f"{rage:.1f} Rage on your minions", "confidence": "LOW",
                    "basis": why + (f"; left at their own Rage reading: {', '.join(left)}" if left else "")}]
+
+
+# "Minions lose N% Life per M Tribute you have when following Commands" (Ambivalent Command, Abyss Timeless; the open
+# timeless row 6.0). PoB's ModCache 8767 reads it as a flat -N minion Life per M Tribute with "% ... when following
+# Commands" left over, so PoB doesn't apply it (a leftover line is unsupported). The game's reading: each time a minion
+# follows a Command it loses N% of its Life per M Tribute (taken of its maximum Life: UNVERIFIED whether of current;
+# the higher cost). The build's Commands are its presses "Command: <minion>" (ITEM_PRESSES: the Mist Raven, Skeletal
+# Sniper and Skeletal Arsonist commands, each at its own rate); each minion of that skill follows each Command (LOW: a
+# Command that sends only some of them would cost less). So its minions lose rate x N% x floor(Tribute / M) of their
+# Life a second, taken off the heals the minion death model walks (assumptions.minion_heals: a negative heal). No
+# Command pressed or no Tribute: 0.
+COMMAND_LIFE_LOSS = re.compile(r"^Minions lose (\d+(?:\.\d+)?)% Life per (\d+) Tribute you have when following Commands$",
+                               re.I)
+COMMAND_LOSS_ENTRY = "model-covp2-command-life-loss"
+
+
+def command_life_loss(texts: Iterable[str], tribute: float, presses: dict, lives: dict
+                      ) -> dict[tuple[str, int | None], tuple[float, str]]:
+    """(COMMAND_LIFE_LOSS's note) {minion key (skill, group): (Life a second each of its minions loses, how)} for the
+    keys of `lives` ({key: the minion's Life}) whose skill the build Commands (`presses`: {"Command: X": (rate, play)})."""
+    pct = 0.0
+    for t in texts:
+        if m := COMMAND_LIFE_LOSS.match(str(t).strip()):
+            pct += float(m.group(1)) * math.floor(max(0.0, number(tribute)) / float(m.group(2)))
+    if pct <= 0:
+        return {}
+    out = {}
+    for key, life in lives.items():
+        name = key[0] if isinstance(key, tuple) else key
+        rate = sum(number(v[0]) for k, v in (presses or {}).items()
+                   if k.startswith("Command: ") and k[len("Command: "):].strip() in str(name))
+        if rate > 0 and number(life) > 0:
+            loss = rate * pct / 100 * number(life)
+            out[key] = (loss, f"Ambivalent Command: {pct:g}% of its Life ({number(tribute):g} Tribute) on each of "
+                              f"{rate:.2f} Commands a second: -{loss:,.1f} Life a second")
+    return out

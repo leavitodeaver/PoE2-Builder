@@ -210,3 +210,19 @@
     or the boss outside your Presence: 0 with a note.
   sources: ["builder/search/models.py (WARLORD_RAGE, warlord_ally_rage_model)", "builder/search/conditions.py (boss_in_presence)"]
   status: proposed
+
+- id: model-covp2-command-life-loss
+  title: 'Ambivalent Command, "Minions lose N% Life per M Tribute you have when following Commands" (models.command_life_loss: a Life cost in the minion death model)'
+  kind: pob_gap
+  model: command_life_loss
+  match: '^Minions lose \d+(?:\.\d+)?% Life per \d+ Tribute you have when following Commands$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache 8767 parses a flat -N minion Life per M Tribute with "% ... when following Commands" left over (not
+    applied: a leftover line). The model: each Command the build presses ("Command: <minion>" in its presses, at its
+    rate) costs each of that skill's minions N% x floor(Tribute / M) of its maximum Life (of maximum vs current
+    UNVERIFIED: the higher cost; every minion of the skill taken to follow each Command, LOW), a Life loss a second taken
+    off the heals assumptions.minion_heals gives the minion death model's Life walk. No Command pressed or no Tribute: 0.
+  sources: ["builder/search/models.py (COMMAND_LIFE_LOSS, command_life_loss)", "builder/search/assumptions.py (minion_heals)"]
+  status: proposed

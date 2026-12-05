@@ -2656,6 +2656,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             how += f"; {font_how}"
         if heal > 0:
             how += f" (of it healed {heal:,.0f}: {heal_how}; minion_heal_rates, MEDIUM-LOW)"
+        elif heal < 0:  # (COVP2: a Life cost the minions pay, models.COMMAND_LIFE_LOSS)
+            how += f" (losing {-heal:,.0f} Life a second: {heal_how})"
         keys = (*models.MINION_CATCH_ROWS, split) + ((models.MINION_CATCH_RANGE, *models.MINION_PACK_ROWS) if ranged
                                                      else ()) + models.MINION_AREA_ROWS  # (MECHB91: R82-2's rows)
         keys += models.boss_area_band_rows(name)  # (MECHB92: R83-7's Storm band rows)
@@ -3066,6 +3068,13 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
             if "Companion" in covp1_key[0]:
                 covp1_heal, covp1_how = heals.get(covp1_key, (0.0, ""))
                 heals[covp1_key] = (covp1_heal + covp1_leech[0], (covp1_how + "; " if covp1_how else "") + covp1_leech[1])
+    if any(models.COMMAND_LIFE_LOSS.match(t.strip()) for t in texts if t):  # (COVP2: models.COMMAND_LIFE_LOSS's note)
+        covp2_losses = models.command_life_loss(
+            texts, models.number(build.call("stats", fields=["Tribute"]).get("Tribute")),
+            getattr(build, models.ITEM_PRESSES, None) or {}, {k: lives[k] for k in wanted})
+        for covp2_key, (covp2_loss, covp2_how) in covp2_losses.items():
+            covp2_heal, covp2_old = heals.get(covp2_key, (0.0, ""))
+            heals[covp2_key] = (covp2_heal - covp2_loss, (covp2_old + "; " if covp2_old else "") + covp2_how)
     # (MECHB94) Deathmarch is a support in ONE group: its share and limits per copy (by name, one copy's support stood
     # for every same-named copy)
     share = {(s.name, s.group): models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}

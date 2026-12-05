@@ -142,3 +142,13 @@ def test_warlord_berserker_gives_minions_rage_while_you_hold_rage_and_the_boss_i
     assert models.warlord_ally_rage_model([line], 0.0, True, minions, set())[0] == []
     assert models.warlord_ally_rage_model([line], 12.0, False, minions, set())[0] == []
     assert model_entry(line).id == "model-covp2-warlord-ally-rage"
+
+
+def test_command_life_loss_costs_the_commanded_minions():
+    line = "Minions lose 2% Life per 10 Tribute you have when following Commands"
+    lives = {("Skeletal Sniper", 2): 1000.0, ("Raise Zombie", 3): 2000.0}
+    out = models.command_life_loss([line], 25.0, {"Command: Skeletal Sniper": (0.5, "press it")}, lives)
+    assert set(out) == {("Skeletal Sniper", 2)} and math.isclose(out[("Skeletal Sniper", 2)][0], 0.5 * 4 / 100 * 1000)
+    assert models.command_life_loss([line], 5.0, {"Command: Skeletal Sniper": (0.5, "")}, lives) == {}
+    assert models.command_life_loss([line], 25.0, {}, lives) == {}
+    assert model_entry(line).id == "model-covp2-command-life-loss"
