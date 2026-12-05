@@ -54,3 +54,39 @@ def test_molten_aftershocks_need_another_slam_and_a_maker():
 def test_molten_makers_are_the_three_molten_fissure_skills():
     assert set(models.MOLTEN_MAKERS) == {"Volcanic Fissure", "Molten Crash", "Fury of the Mountain"}
     assert all(name in models.FISSURE_SETS for name in models.MOLTEN_MAKERS)
+
+
+def test_overgrown_ground_pustules_grow_on_their_own():
+    per, fuse = 969.0, 15.0
+    per_minute = 12.0 * per  # (the stat at gem level 20 is ~12 x the 1%-more amount, a minute)
+    grow = per_minute / 60
+    more, mean, how = models.pustule_overgrown_growth(per, 300.0, per_minute, 1.0, fuse)
+    t = models.pustule_sooner_fuse(grow, fuse, per)
+    assert t < fuse and mean == pytest.approx(t)
+    assert more == pytest.approx(grow * t / per)  # (about +2.9%)
+    assert 2.5 < more < 3.1 and "Overgrown" in how
+    # half of them Overgrown: half the more, the fuses mixed by rate
+    half, mean_half, _ = models.pustule_overgrown_growth(per, 300.0, per_minute, 0.5, fuse)
+    assert half == pytest.approx(more / 2)
+    assert mean_half == pytest.approx(1 / (0.5 / t + 0.5 / fuse))
+    assert models.pustule_overgrown_growth(per, 300.0, per_minute, 0.0, fuse) == (0.0, fuse, "")
+    assert models.pustule_overgrown_growth(0.0, 300.0, per_minute, 1.0, fuse) == (0.0, fuse, "")
+
+
+def test_pustule_cap_counts_overgrown_growth_on_ground_and_attached_pustules():
+    per = 969.0
+    rate = {"speed": 1.0, "storedPoisonPerPercent": per, "storedPoisonMaxMore": 300, "pustuleLimit": 5}
+    plain_mods, _ = models.pustule_cap([rate], "Toxic Growth")
+    mods, notes = models.pustule_cap([rate], "Toxic Growth", overgrown=(1.0, 12.0 * per, "a storm over them"))
+    grew = [m for m in mods if m.get("skill") == "Toxic Growth" and m not in plain_mods]
+    assert grew, mods
+    assert any("grow on their own" in n["label"] for n in notes)
+    # none Overgrown: nothing changes
+    assert models.pustule_cap([rate], "Toxic Growth", overgrown=(0.0, 12.0 * per, ""))[0] == plain_mods
+    # Poison Spores' attached Pustules: the growth is added to the Poison they store (a harder, sooner burst)
+    spores = {k: v for k, v in rate.items() if k != "pustuleLimit"}
+    plain = models.pustule_cap([spores], "Poison Spores", 50_000)
+    grown, notes = models.pustule_cap([spores], "Poison Spores", 50_000, overgrown=(1.0, 12.0 * per, "x"))
+    assert grown[1]["scale"] > plain[0][1]["scale"]  # (the stored more)
+    assert grown[0]["value"] > plain[0][0]["value"]  # (sooner bursts)
+    assert any("Overgrown" in str(n.get("basis")) for n in notes)
