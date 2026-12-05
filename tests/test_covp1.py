@@ -100,3 +100,22 @@ def test_offering_and_totem_life_lines_are_recorded_with_their_gap():
     # "increased" Offering Life (PoB parses it) is not swallowed
     assert translate("Offerings have 30% increased Maximum Life") is None or \
         translate("Offerings have 30% increased Maximum Life")[0].id != "no-effect-covp1-offering-survival"
+
+
+def test_embrace_of_the_wild_needs_the_bear_and_gives_regen_and_hits_to_it():
+    line = "Bear Spirit gains Embrace of the Wild"
+    mods, notes = models.embrace_model([line], True)
+    assert [m["line"] for m in mods] == ["Regenerate 1% of maximum Life per second",
+                                         "1% of Damage from Hits is taken from your Damageable Companion's Life before you"]
+    assert [m["scale"] for m in mods] == [2.0, 8.0]
+    assert models.embrace_model([line], False)[0] == [] and "Wild Protector" in models.embrace_model([line], False)[1][0]["basis"]
+    assert models.embrace_model(["Wild Protector"], True) == ([], [])
+    assert model_entry(line).id == models.EMBRACE_ENTRY
+
+
+def test_skill_zero_rows_closed_by_their_models():
+    for name, entry in (("Summon Spectre", "model-mechb50-monster-choice"), ("Tamed Companion", "model-mechb50-monster-choice"),
+                        ("Bitter Dead", "model:corpse"), ("Volatile Dead", "model:corpse")):
+        assert coverage.MODELED_SKILLS[name] == entry
+    for name in ("Fortifying Cry", "Infernal Cry"):  # (COV47: left open on purpose)
+        assert name not in coverage.MODELED_SKILLS and name not in coverage.NO_OWN_DAMAGE_SKILLS

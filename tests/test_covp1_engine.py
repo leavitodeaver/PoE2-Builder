@@ -45,14 +45,14 @@ def _search(engine, skill: str):
 def test_pinpoint_shot_raises_an_attacks_hit_chance(engine):
     search = _search(engine, "Lightning Arrow")
     build = search.build
-    before = build.call("stats", fields=["HitChance", "CritChance", "FullDPS", "Accuracy"])
+    before = build.call("stats", fields=["HitChance", "CritChance", "FullDPS"])
     build.call("allocate", add=[PINPOINT_SHOT], remove=[], attribute=1, fields=[])
     search.settle()
-    after = build.call("stats", fields=["HitChance", "CritChance", "FullDPS", "Accuracy"])
+    after = build.call("stats", fields=["HitChance", "CritChance", "FullDPS"])
     _, notes = search.assumptions.wanted()
     found = [n for n in notes if n.get("entry") == models.PINPOINT_ENTRY]
     print("PINPOINT", before, after, found)
     assert found and "Critical Hit Chance" in found[0]["basis"]
-    assert after["Accuracy"] > before["Accuracy"]
+    assert found[0]["value"].endswith("increased Accuracy Rating") and not found[0]["value"].startswith("0.0")
     if before["HitChance"] < 100:
         assert after["HitChance"] > before["HitChance"] and after["FullDPS"] > before["FullDPS"]

@@ -6706,6 +6706,10 @@ class Assumptions:
             covp1_mods, covp1_notes = models.beast_cull_model(
                 texts, boss, any(r.get("companion") and not r.get("disabled") for r in skills), forbidden)
             hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
+        if any(models.EMBRACE_LINE.match(t.strip()) for t in texts):  # (COVP1: models.EMBRACE_LINE's note)
+            covp1_mods, covp1_notes = models.embrace_model(
+                texts, any(r.get("name") == models.EMBRACE_SKILL and not r.get("disabled") for r in skills), forbidden)
+            hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
         if any(models.UNBOUND_LINE.match(t.strip()) for t in texts):  # (MECHC77: models.UNBOUND_LINE's note)
             unbound_share = main_time_share(build, main) if main is not None and getattr(build, "objective", None)                 is not None else 1.0
             unbound_mods, unbound_notes = models.unbound_potential_model(

@@ -1986,7 +1986,21 @@ MODELED_SKILLS = {"Iron Ward": "iron-ward-store", "Elemental Expression": "eleme
                   "Dark Effigy": "model-mechb43-dark-effigy-volley",
                   # bridge.lua installSpiritVessel: its companion uses copies of the socketed Bear / Werewolf / Wyvern
                   # skills (0 with none socketed, as the sweep has it); the search fills its group (gems.granted_meta_round)
-                  "Spirit Vessel": "bridge:spirit-vessel"}
+                  "Spirit Vessel": "bridge:spirit-vessel",
+                  # (COVP1) the sweep's plain character holds no monster for them (PoB scores 0, probe POE2T4728); the
+                  # search gives each group a monster (Assumptions.choose_monsters, MECHB50 / MECHB51: the best of
+                  # models.monster_candidates by PoB's minion DPS; tests/test_mechb51_engine.py asserts Full DPS rises)
+                  "Summon Spectre": "model-mechb50-monster-choice",
+                  "Tamed Companion": "model-mechb50-monster-choice",
+                  # (COVP1) the sweep scores their first stat set (the corpse consumption, no damage); their damage is in
+                  # their other sets (BitterDeadExplosionPlayer / ...ChillAuraPlayer / ...RuneAuraPlayer,
+                  # VolatileDeadExplosionPlayer / ...IgniteAuraPlayer: game 26650308 GrantedEffects.AdditionalStatSets;
+                  # PoB Data/Skills the same), which PoB scores in the search (probe POE2T12504: Bitter Dead 121.75 DoT
+                  # DPS from its Rune set, Volatile Dead 5.30 average damage from its Core set, at the search's start),
+                  # and models.corpse_model rates their uses at the build's corpse supply (0 on a lone boss with no corpse
+                  # source: said in the result, "nothing to target")
+                  "Bitter Dead": "model:corpse",
+                  "Volatile Dead": "model:corpse"}
 # Skills whose 0 in PoB is right: they deal no damage of their own (COV46, from MECHB44 23:28). (checked: game 26650308
 # GrantedEffectStatSets: SacrificePlayer and EternalMarchPlayer carry base_deal_no_damage; SummonSkeletalClericsPlayer
 # carries display_statset_no_hit_damage and its minion's skills are HealSkeletonClericMinion /

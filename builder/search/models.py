@@ -46902,3 +46902,41 @@ def beast_cull_model(texts: Iterable[str], boss: str, companion: bool,
         why, on = f"{boss} is a Beast ({source}) and your Companion follows you (in your Presence, MEDIUM)", True
     return ([raw_mod("CanCull", "FLAG", 1, tag=BEAST_CULL_ENTRY)] if on else []), [{
         "label": label, "value": "on" if on else "off", "basis": why, "confidence": "MEDIUM", "entry": BEAST_CULL_ENTRY}]
+
+
+# Sacred Unity's Embrace of the Wild (Spirit Walker AscendancyHuntress2Notable9; the open passive row 15.0): "Bear Spirit
+# gains Embrace of the Wild", KeywordPopups Embrace of the Wild: "Protects the Bear Spirit's Allies while they are in its
+# Presence, granting them 2% of maximum Life regenerated per second and causing 8% of the damage they would take to be
+# taken by the Bear Spirit instead" (the notable's own stats: ascendancy_bear_companion_life_regeneration_rate_per_minute_%
+# 120 = 2% a second, ascendancy_bear_companion_takes_%_damage_before_you 8; game 26650308). PoB parses the line to
+# nothing, so neither reached the build (an UNDERCOUNT of Life recovery and of the hits the Bear Spirit takes for you).
+# Read: with the line AND an enabled Wild Protector skill (the Bear Spirit's summon), you (an Ally of the Bear Spirit)
+# regenerate 2% of maximum Life a second and 8% of damage from hits goes to the Bear Spirit's Life first, as PoB's own
+# "N% of Damage from Hits is taken from your Damageable Companion's Life before you" (TakenFromCompanionBeforeYou, which
+# MECHB104's companion-death model also reads). You are taken as inside its Presence all fight (it follows you: MEDIUM);
+# its own deaths cut both while it revives (not read here: the minion models' alive share, a small OVERCOUNT, labelled).
+# (checked: Stats ids holding bear_companion / embrace (game 26650308): these two on AscendancyHuntress2Notable9 alone
+# (PassiveSkills; no Mods / GrantedEffectStatSets row; from_aura_bear_companion_takes_%_damage_before_you has no carrier,
+# MECHB104's note); ModCache leaves the line unparsed.)
+EMBRACE_LINE = re.compile(r"^Bear Spirit gains Embrace of the Wild$", re.I)
+EMBRACE_REGEN, EMBRACE_TAKEN = 2.0, 8.0
+EMBRACE_SKILL = "Wild Protector"
+EMBRACE_ENTRY = "model-covp1-embrace-of-the-wild"
+
+
+def embrace_model(texts: Iterable[str], bear: bool, forbidden: set | frozenset = frozenset()
+                  ) -> tuple[list[dict], list[dict]]:
+    """(EMBRACE_LINE's note) `bear`: the build has an enabled Wild Protector skill."""
+    if EMBRACE_ENTRY in forbidden or not any(EMBRACE_LINE.match(t.strip()) for t in texts):
+        return [], []
+    label = "Sacred Unity: Embrace of the Wild*"
+    if not bear:
+        return [], [{"label": label, "value": "0", "basis": f"no enabled {EMBRACE_SKILL} (no Bear Spirit)",
+                     "confidence": "HIGH", "entry": EMBRACE_ENTRY}]
+    return ([line("Regenerate 1% of maximum Life per second", EMBRACE_REGEN, tag=EMBRACE_ENTRY),
+             line("1% of Damage from Hits is taken from your Damageable Companion's Life before you", EMBRACE_TAKEN,
+                  tag=EMBRACE_ENTRY)],
+            [{"label": label, "value": f"{EMBRACE_REGEN:g}% of maximum Life a second; {EMBRACE_TAKEN:g}% of hits to the Bear",
+              "basis": "you stand in your Bear Spirit's Presence all fight (it follows you, MEDIUM); its own deaths not "
+                       "read here (a small OVERCOUNT while it revives)",
+              "confidence": "MEDIUM", "entry": EMBRACE_ENTRY}])

@@ -256,3 +256,20 @@
     MECH-B (COVP1 report), as THE USER's 1 Dec boss-hits-on-minions rule would read it for totems.
   sources: ["builder/search/models.py (totem_deaths, totem_reach_model)"]
   status: proposed
+
+- id: model-covp1-embrace-of-the-wild
+  title: 'Sacred Unity, "Bear Spirit gains Embrace of the Wild" (models.embrace_model, COVP1)'
+  kind: pob_gap
+  model: embrace
+  match: '^Bear Spirit gains Embrace of the Wild$'
+  replace: []
+  confidence: theory
+  notes: >-
+    KeywordPopups Embrace of the Wild: the Bear Spirit's Allies in its Presence regenerate 2% of maximum Life a second and
+    8% of the damage they would take goes to the Bear Spirit (the notable's stats: 120 per minute, 8). PoB parses the line
+    to nothing. With an enabled Wild Protector skill the model adds both to you ("Regenerate 2% of maximum Life per
+    second"; "8% of Damage from Hits is taken from your Damageable Companion's Life before you", PoB's
+    TakenFromCompanionBeforeYou, which MECHB104's Companion-death model reads too). In its Presence all fight (MEDIUM);
+    its own deaths not read here (a small OVERCOUNT, labelled).
+  sources: ["builder/search/models.py (EMBRACE_LINE, embrace_model)", "builder/search/assumptions.py (COVP1 hook)"]
+  status: proposed
