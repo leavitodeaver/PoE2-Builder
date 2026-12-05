@@ -94,3 +94,17 @@ def test_covp3_batch2_records():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, "trinity_resonance_loss_per_second", "Trinity")
     assert coverage.stat_covered(covered, "skill_cannot_be_frozen", "Explosive Demise")
+
+
+def test_covp3_batch3_records():
+    from builder.ledger import coverage
+
+    o = Skill("Bone Offering", group=2,
+              support_stats={"recover_%_life_and_mana_per_minute_for_supported_offering_lifetime": 300})
+    mods, _ = models.gem_stat_model([o])
+    got = {m["line"]: m["scale"] for m in mods if "Regenerate" in m.get("line", "")}
+    assert got == {"Regenerate 1% of maximum Life per second": 5.0, "Regenerate 1% of maximum Mana per second": 5.0}
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "minion_on_death_heal_radius", "Deathmarch")
+    assert coverage.stat_covered(covered, "support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius",
+                                 "Cirel's Cultivation")

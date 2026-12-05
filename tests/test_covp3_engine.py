@@ -51,3 +51,11 @@ def test_mortar_cannon_grenades_are_marked_by_totem(engine):  # noqa: F811
         pytest.skip("no Mortar Cannon in the skeleton")
     mates = [r for r in rows if r.get("group") == cannon[0].get("group") and r["name"] != "Mortar Cannon"]
     assert not mates or any(r.get("byTotem") for r in mates)
+
+
+def test_guatelitzi_regen_lines_parse_in_pob(engine):  # noqa: F811
+    lines = ["Regenerate 1% of maximum Life per second", "Regenerate 1% of maximum Mana per second"]
+    results = engine.call("parseLines", lines=lines)["results"]
+    print("PARSE", results)
+    assert all(r.get("parsed") for r in results)
+    assert "ManaRegenPercent" in str(results[1]) and "LifeRegenPercent" in str(results[0])
