@@ -28519,6 +28519,45 @@ def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict 
     return mods, notes
 
 
+# The Unborn Lich's Desecrated "(28-56)% increased Magnitude of Unholy Might buffs you grant" (COVU1, 5 Dec 2026; the
+# coverage ranking's open row 7.5 + 2.2). The stat base_unholy_might_granted_magnitude_+% is on one Mod only,
+# UniqueKulemakUnholyMightAndMagnitude_1, which ALSO carries have_unholy_might ("You have Unholy Might"; checked: every
+# Stats id holding unholy_might, game 26650308, and their Mods / PassiveSkills / SoulCoreStats / stat-set users: the
+# others are Necromantic Conduit's and Blackened Heart's ascendancy lines, Kurgal's Leash's support stats and three
+# unique "have Unholy Might" mods; second source: poe2db The_Unborn_Lich, 5 Dec 2026, lists the two lines as one
+# modifier). So a build with the line always has Unholy Might itself. Unholy Might: "a Buff that grants 30% of all
+# damage as extra Chaos Damage" (KeywordPopups UnholyMight); PoB applies it as DamageGainAsChaos 0.3 x the multiplier
+# UnholyMightMagnitude (CalcPerform 659-662, base 100) but parses nothing of this line (ModCache 4277 / 4728: leftover
+# " Magnitude of  buffs you grant "), an UNDERCOUNT. N% increased magnitude adds 0.3 x N% of Damage gained as Chaos,
+# applied as that line (the same DamageGainAsChaos BASE PoB's buff gives, so other magnitude increases add to it as PoB
+# adds them: none on the player today, Blackened Heart's per-Mana one is an aura for allies). On the player only: the
+# same increase on the Unholy Might you grant minions (Necromantic Conduit's allies, Kurgal's Leash's minion) is a GAP,
+# said in the note (an undercount for those minion builds). Without the paired "You have Unholy Might" line (a hand-made
+# item) nothing is added: the build's other Unholy Might sources are part-time models (MECH-C's uptime), not read here.
+UNHOLY_MAGNITUDE = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Unholy Might buffs you grant$", re.I)
+UNHOLY_MIGHT_SELF = re.compile(r"^You have Unholy Might$", re.I)
+UNHOLY_MIGHT_GAIN = 30.0  # % of damage gained as Chaos (KeywordPopups UnholyMight)
+
+
+def unholy_might_magnitude_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(COVU1) The Unborn Lich's increased Unholy Might magnitude on its own always-on Unholy Might (see above)."""
+    pct = sum(float(m.group(1)) for t in texts if (m := UNHOLY_MAGNITUDE.match(t.strip())))
+    if pct <= 0:
+        return [], []
+    if not any(UNHOLY_MIGHT_SELF.match(t.strip()) for t in texts):
+        return [], [{"label": "Increased Unholy Might magnitude (not counted)*", "value": 0, "confidence": "MEDIUM",
+                     "basis": (f"{pct:g}% increased Magnitude of Unholy Might buffs you grant, but no \"You have Unholy "
+                               "Might\" line beside it (the game pairs them on one mod): the build's part-time Unholy "
+                               "Might sources aren't read here (a GAP), so +0")}]
+    gain = UNHOLY_MIGHT_GAIN * pct / 100
+    return [line("Gain 1% of Damage as Extra Chaos Damage", gain)], [{
+        "label": "Unholy Might's increased magnitude (The Unborn Lich)*", "value": f"+{gain:g}% as Chaos",
+        "confidence": "MEDIUM",
+        "basis": (f"Unholy Might grants {UNHOLY_MIGHT_GAIN:g}% of all damage as extra Chaos (KeywordPopups); "
+                  f"{pct:g}% increased magnitude adds {gain:g}% (PoB reads nothing of the line). On you only: the same "
+                  "increase on Unholy Might you grant minions isn't counted (a GAP, an undercount)")}]
+
+
 def cooldown_trigger_rate(uses: float, chance: float, cooldown: float) -> float:
     """Triggers a second from `uses` a second each triggering with `chance` (0-1), at most one per `cooldown` s (MECHB37):
     after a trigger the next use past the Cooldown, then the uses until one triggers: uses / (ceil(cooldown x uses) +

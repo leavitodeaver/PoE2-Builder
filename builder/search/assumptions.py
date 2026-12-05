@@ -7305,6 +7305,8 @@ class Assumptions:
             heat, heat_how = self.heat_made(found, main)
             spend_mods, spend_notes = models.heat_consumed_model(main, stats, heat, heat_how)
             hand_mods, hand_notes = hand_mods + spend_mods, hand_notes + spend_notes
+        um_mods, um_notes = models.unholy_might_magnitude_model(texts)  # (COVU1: The Unborn Lich's magnitude line)
+        hand_mods, hand_notes = hand_mods + um_mods, hand_notes + um_notes
         # (MECHB36's labelled 0 for the Freezing / Tempest shrines is replaced by COVU1's guided_tempest_freezing_model)
         if any(models.GUIDED_SHRINE.search(t.strip()) for t in texts):  # (MECHB74, R70-5: the Meteoric one's meteors)
             resists = build.call("enemyResists")

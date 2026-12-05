@@ -72,3 +72,14 @@ def test_timeless_conquest_lines():
         assert translate(line)[0].id == "unreachable-covu1-poe1-timeless-jewels", line
     # the live seed lines stay PoB's (they carry the conquest)
     assert translate("Glorifying the defilement of (79-30977) souls in tribute to Amanamu") is None
+
+
+def test_unholy_might_magnitude_adds_its_share_of_the_chaos_gain():
+    lich = ["42% increased Magnitude of Unholy Might buffs you grant", "You have Unholy Might"]
+    mods, notes = models.unholy_might_magnitude_model(lich)
+    assert mods == [models.line("Gain 1% of Damage as Extra Chaos Damage", 30 * 0.42)]
+    assert "+12.6% as Chaos" == notes[0]["value"]
+    mods, notes = models.unholy_might_magnitude_model(lich[:1])
+    assert mods == [] and notes[0]["value"] == 0
+    assert models.unholy_might_magnitude_model(["You have Unholy Might"]) == ([], [])
+    assert model_entry("(28-56)% increased Magnitude of Unholy Might buffs you grant").id == "model-covu1-unholy-might-magnitude"

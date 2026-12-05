@@ -198,3 +198,25 @@
     TIMELESS1's timeless.py / bridge carry only those two conquerors (CONQUERORS kalguur / abyss). Recheck at 1.0.
   sources: ["data/game-26650308/tables UniqueStashLayout, Mods UniqueJewelAlternateTreeInRadius*", "https://poe2db.tw/us/Timeless_Jewel (5 Dec 2026)"]
   status: proposed
+
+- id: model-covu1-unholy-might-magnitude
+  title: 'The Unborn Lich, "(28-56)% increased Magnitude of Unholy Might buffs you grant" (models.unholy_might_magnitude_model)'
+  kind: pob_gap
+  model: unholy_might
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% increased Magnitude of Unholy Might buffs you grant$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    COVU1. The stat base_unholy_might_granted_magnitude_+% is on one Mod, UniqueKulemakUnholyMightAndMagnitude_1, paired
+    with have_unholy_might ("You have Unholy Might"), so the wearer always has the buff (checked: every Stats id holding
+    unholy_might in game 26650308 and its Mods / PassiveSkills / SoulCoreStats / stat-set users; poe2db The_Unborn_Lich,
+    5 Dec 2026, shows the two lines as one modifier). Unholy Might grants 30% of all damage as extra Chaos
+    (KeywordPopups); PoB applies that (CalcSetup 94, CalcPerform 659-662) but parses nothing of this line (ModCache 4277 /
+    4728 leftover): an UNDERCOUNT. The model adds 0.3 x N% "Gain ... as Extra Chaos Damage" (PoB's own DamageGainAsChaos
+    path) when the pair is present; without "You have Unholy Might" a labelled 0. GAP (labelled): the same increase on
+    Unholy Might granted to minions (Necromantic Conduit, Kurgal's Leash). Moves builds wielding The Unborn Lich with
+    this Desecrated modifier.
+  sources: ["data/game-26650308/tables Mods UniqueKulemakUnholyMightAndMagnitude_1, KeywordPopups UnholyMight",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua:659-662", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:4277",
+            "https://poe2db.tw/us/The_Unborn_Lich (5 Dec 2026)"]
+  status: proposed
