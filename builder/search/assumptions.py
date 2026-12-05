@@ -2131,7 +2131,11 @@ def faerie_fire(build: Build, found: list[models.Skill]) -> tuple[list[dict], li
     stats = build.call("stats", fields=[*HIT_REMNANT_FIELDS, "Dex"])
     share, named = elemental_ailment_share(stats)
     hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
-    return models.faerie_fire_model(hits, share, number(stats.get("Dex")), named)
+    from builder.search import bosses  # (BEAST8: the on-kill swarms, at the preset's add kills)
+
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    kills, kills_how = bosses.kills_per_second(boss)
+    return models.faerie_fire_model(hits, share, number(stats.get("Dex")), named, kills, kills_how)
 
 
 def ward_low_shares(sustain: dict, pool: float, overflow: float = 1.0) -> tuple[float, float, str]:

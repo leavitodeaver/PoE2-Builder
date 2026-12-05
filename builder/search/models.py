@@ -20186,20 +20186,35 @@ def companion_dead_type_model(texts: list[str], kept: list[tuple[int, str, list[
 # and the Dexterity bonus's other sources not counted; evenly spread, MEDIUM). Handed to PoB as "Gain N% of Damage as
 # Extra Damage of a random Element" at 2% x the mean stacks (gain-as is linear in it), not as PoB's Multiplier, which it
 # floors.
+# (BEAST8) skill_grants_%_chance_to_summon_azmerian_swarm_on_kill_affected_by_elemental_ailment 100 (the same set; its
+# description "when you kill enemies affected by Elemental Ailments"): a swarm for each kill of an ailing enemy, at the
+# boss preset's killable adds a second (bosses.kills_per_second: 0 on a lone boss, no flat rate), each add taken to carry
+# an Elemental Ailment the same share of the fight as the boss (the build's own ailments; MEDIUM-LOW), the swarms
+# pursuing the boss (they "pursue nearby enemies": some may go for adds, an OVERCOUNT where they do; MEDIUM-LOW). Row:
+# every killed add ailing.
 AZMERIAN_SWARMS = "Azmerian Swarms"
 SWARM_CHANCE, SWARM_LIFE, SWARM_LIMIT, SWARM_ATTACK = 0.10, 10.0, 8, 1.0
+SWARM_KILL_CHANCE = 1.0
 FAERIE_PER, FAERIE_SECONDS, FAERIE_MAX = 2.0, 8.0, 10
 
 
-def faerie_fire_model(hits: float, ailment_share: float, dex: float, ailments: str = "") -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Azmerian Swarms' mean Faerie Fire stacks on the boss (see above)."""
-    summons = hits * SWARM_CHANCE * max(0.0, min(1.0, ailment_share))
+def faerie_fire_model(hits: float, ailment_share: float, dex: float, ailments: str = "", kills: float = 0.0,
+                      kills_how: str = "") -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Azmerian Swarms' mean Faerie Fire stacks on the boss (see above). `kills`: the boss preset's
+    killable adds a second (BEAST8: the on-kill swarms)."""
+    share = max(0.0, min(1.0, ailment_share))
+    on_kill = max(0.0, kills) * SWARM_KILL_CHANCE * share
+    summons = hits * SWARM_CHANCE * share + on_kill
     alive = min(float(SWARM_LIMIT), summons * SWARM_LIFE)
     swarm_hits = alive * SWARM_ATTACK * (1 + dex / 5 / 100)
     stacks = min(float(FAERIE_MAX), swarm_hits * FAERIE_SECONDS)
     value = FAERIE_PER * stacks
     basis = (f"{hits:.2f} hits/s on the boss, an Elemental Ailment on it {ailment_share:.0%} of the fight "
-             f"({ailments or 'none'}): {summons:.3f} swarms/s at 10%, {alive:.2f} alive (10 s, at most 8), "
+             f"({ailments or 'none'}): {summons - on_kill:.3f} swarms/s at 10% of hits"
+             + (f" + {on_kill:.3f}/s from kills of ailing adds ({kills:.3f} adds/s: {kills_how}; each ailing the boss's "
+                f"share, MEDIUM-LOW; row every one ailing: {max(0.0, kills) * SWARM_KILL_CHANCE:.3f}/s)" if kills > 0 else
+                f" + 0 from kills (100% on killing an ailing enemy; {kills_how or 'no killable adds'})")
+             + f", {alive:.2f} alive (10 s, at most 8), "
              f"{swarm_hits:.2f} swarm hits/s (1 attack/s, +1% per 5 of your {dex:g} Dexterity): {stacks:.2f} Faerie Fire "
              f"stacks (8 s each, at most 10) = {value:.3g}% of damage as a random element (MEDIUM; PoB's count box is "
              "never set: 0 before)")

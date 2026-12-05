@@ -102,3 +102,22 @@
     main skills with area modifiers on a Shocked boss; the first two attacks' single spirits are unchanged.
   sources: ["builder/search/models.py (primal_spirits, combo_sequence_model)", "engine/bridge.lua (setRates: AreaOfEffectRadiusSecondary)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (PrimalStrikesPlayer)"]
   status: proposed
+
+- id: model-beast8-azmerian-swarm-on-kill
+  title: "Azmerian Swarms' 100% chance on killing an enemy affected by an Elemental Ailment (skill_grants_%_chance_to_summon_azmerian_swarm_on_kill_affected_by_elemental_ailment; models.faerie_fire_model)"
+  kind: model
+  model: faerie_fire
+  stats: ["skill_grants_%_chance_to_summon_azmerian_swarm_on_kill_affected_by_elemental_ailment"]
+  skill: [Azmerian Swarms]
+  confidence: MEDIUM-LOW
+  notes: >-
+    BEAST8 (MECHC93 left it open: "the add presets' kills aren't read"). Periphery's Azmerian Swarms (PoB other.lua
+    1786, constantStats: on kill 100, on hitting a Rare / Unique 10; "summons short-lived Azmerian Swarms when you kill
+    enemies affected by Elemental Ailments or hit Rare or Unique enemies affected by Elemental Ailments"). PoB reads
+    neither (no statMap). faerie_fire_model now adds a swarm per kill of an ailing add at bosses.kills_per_second (the
+    preset's own adds: 0 on a lone boss, The King in the Mists 0.034/s, Atziri 0.022/s; no flat rate), each add ailing
+    the boss's Elemental Ailment share (the build's own ailments, MEDIUM-LOW; row: every add ailing), the swarms taken
+    to attack the boss (they pursue nearby enemies: an OVERCOUNT where they go for adds; MEDIUM-LOW). Moves Periphery
+    builds against presets with killable adds only, slightly (0.03 swarms/s beside the hits' ~0.1 x hits/s).
+  sources: ["builder/search/models.py (SWARM_KILL_CHANCE, faerie_fire_model)", "builder/search/assumptions.py (faerie_fire)", "builder/search/bosses.py (kills_per_second)"]
+  status: proposed

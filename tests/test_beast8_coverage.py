@@ -65,3 +65,16 @@ def test_rite_of_passage_random_spirit_is_its_charm_entry():
     for line in ("Possessed by a random Spirit for 20 seconds on use", "Possessed by Spirit Of The Owl for 20 seconds on use"):
         status, entry, _ = ignored_line_status(line, False)
         assert (status, entry) == ("ledger", "uniques-rite-of-passage"), line
+
+
+def test_azmerian_swarms_from_killed_ailing_adds():
+    base = models.faerie_fire_model(1.0, 0.5, 0.0, "Ignited 50%")
+    more = models.faerie_fire_model(1.0, 0.5, 0.0, "Ignited 50%", kills=0.2, kills_how="adds")
+    assert more[1][0]["value"] > base[1][0]["value"]
+    # 1 hit/s x 10% x 50% + 0.2 kills/s x 100% x 50% = 0.15 swarms/s
+    assert "0.050 swarms/s at 10% of hits + 0.100/s from kills" in more[1][0]["basis"]
+    assert "+ 0 from kills" in base[1][0]["basis"]
+    assert models.faerie_fire_model(0.0, 0.0, 0.0, kills=1.0)[0] == []  # no ailing enemies: no swarms
+    covered = stat_entries()
+    assert stat_covered(covered, "skill_grants_%_chance_to_summon_azmerian_swarm_on_kill_affected_by_elemental_ailment",
+                        "Azmerian Swarms") == ("model", "model-beast8-azmerian-swarm-on-kill")
