@@ -141,12 +141,14 @@ def test_rage_sawtooth_holds_half_the_spend_not_zero():
 def test_rage_held_reads_the_sawtooth_with_per_use_spenders_only():
     """rage_held: Eternal Rage's 5/s (PoB's RageRegenRecovery) against Rageforged II asking 12.2/s: the sawtooth's average
     (was 0, 'spent as fast as it comes'); with gains above the spend, the sawtooth below the maximum (was the maximum)."""
-    from builder.search.conditions import rage_held, rage_sawtooth
+    from builder.search.conditions import RAGE_AVERAGE, rage_held, rage_sawtooth
 
     base = {"Speed": 2.0, "HitChance": 100, "CritChance": 0, "MaximumRage": 30, "enemySkillTime": 0.7,
             "EvadeChance": 100, "_main_types": {"Attack", "Projectile"}, "RageRegenRecovery": 5.0}
     held, basis = rage_held([], {**base, "_rage_spend": {"Rageforged II": 12.2}})
-    assert held == int(rage_sawtooth(5.0, {"Rageforged II": 12.2}, 30)[0]) and held > 5  # (whole Rage, as PoB's)
+    saw = rage_sawtooth(5.0, {"Rageforged II": 12.2}, 30)[0]
+    # (MECHC92, R90-2: the average unfloored under conditions.RAGE_AVERAGE; whole Rage under POE2_RAGE_EDGE=hold / 0)
+    assert held == (pytest.approx(saw, abs=1e-9) if RAGE_AVERAGE else int(saw)) and held > 5
     assert "row, spent as fast as it comes" in basis
     high, basis = rage_held([], {**base, "RageRegenRecovery": 12.0, "_rage_spend": {"Rageforged II": 3.0}})
     assert 25 <= high < 30 and "row, the maximum all fight" in basis

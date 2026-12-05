@@ -4436,7 +4436,9 @@ def test_rage_lost_on_crit_or_at_the_maximum_lowers_the_rage_held():
     assert full == 30  # 6 Rage/s (2 gains/s): the loss paused, the maximum
     held, how = conditions.rage_held(lines, {**stats, "_main_rage_lost_on_crit": 100})
     expected = (6 / 1.0) * (1 - math.exp(-1.0 * 30 / 6))  # 1 crit/s
-    assert held == float(int(expected)) and "Prototype Seventeen" in how
+    # (MECHC92, R90-2: the average unfloored under conditions.RAGE_AVERAGE; whole Rage under POE2_RAGE_EDGE=hold / 0)
+    whole = float(int(expected))
+    assert held == (pytest.approx(expected, abs=1e-9) if conditions.RAGE_AVERAGE else whole) and "Prototype Seventeen" in how
     assert conditions.rage_held(lines, {**stats, "CritChance": 0, "_main_rage_lost_on_crit": 100})[0] == 30  # no crits
     reset, how = conditions.rage_held([*lines, "Lose all Rage on reaching Maximum Rage"], stats)
     assert reset == 15 and "drops back" in how
