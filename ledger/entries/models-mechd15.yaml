@@ -77,3 +77,36 @@
   sources: ["builder/search/models.py dread_banner_mods", "specific_skill_stat_descriptions/dread_banner.csd",
             "PoB Data/Skills/act_str.lua 3929-4000"]
   status: approved
+
+- id: model-mechd15-raise-shield-retaliation-window
+  title: Raise Shield's 1 s window after a Block to release into a Shield Bash
+  kind: model
+  model: boss_stops
+  stats: ["raise_shield_base_retaliation_duration_ms"]
+  skill: [Raise Shield, Kinetic Bash]
+  confidence: datamined
+  notes: "The window behind 'Release immediately after Blocking when an enemy is close to perform a Shield Bash'
+    (ShieldBlockPlayer / HazardousHoldoutPlayer constant 1000 ms: every carrier's value; checked: the Stats id over
+    GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: those two only; no Mod or passive changes it). Read by the
+    models that count one Shield Bash per blocked telegraphed hit (models.bash_light_stuns: the bash's Light Stun of the
+    boss; models.challenge_share: Runefather's Challenge from the bash): 1 s is ample to release after the block, so
+    every blocked telegraphed hit yields its bash (MEDIUM). PoB reads none (no statMap)."
+  sources: ["builder/search/models.py bash_light_stuns, challenge_share", "ActiveSkills shield_block"]
+  status: approved
+
+- id: model-mechd15-chayula-tornado-chase
+  title: Chayula's Will's tornado slows down as it reaches its target (it chases and stays on the boss)
+  kind: model
+  model: chayulas_will
+  stats: ["storm_begin_slowing_down_when_at_X_units_from_target", "storm_end_slowing_down_when_at_X_units_from_target",
+          "storm_min_slow_down_%_when_close_to_target"]
+  skill: [Chayula's Will]
+  confidence: datamined
+  notes: "ArchonOfChayulaTornadoPlayer constants 25 / 10 units and 20% (no stat text; ActiveSkills archon_of_chayula_tornado
+    'Conjure a Chaos tornado that chases down and Slows enemies'): the tornado's own movement slows from 2.5 m to 1 m from
+    its target, so it settles on the target it chases. models.chayulas_will_model reads exactly that: each tornado
+    attacking the boss every 0.2 s for its whole Duration ('it chases the boss, so taken to stay on it: MEDIUM').
+    (checked: the three Stats ids over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: that set only.) PoB
+    reads none."
+  sources: ["builder/search/models.py chayulas_will_model (MECHB42)", "GrantedEffectStatSets ArchonOfChayulaTornadoPlayer"]
+  status: approved
