@@ -41,3 +41,19 @@
             "builder/search/conditions.py (Conditions._full_life)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (MeditatePlayer)"]
   status: proposed
+
+- id: model-mechc96-reprieve-life
+  title: "Runic Reprieve: Life / Energy Shield take N% of each channelled Blocked hit, Ward loses the same on top (assumptions.REPRIEVE_LIFE)"
+  kind: model
+  model: recovery
+  stats: []  # (the stat is GEM14's entry and rune_ward_block_% MECHC95's: this extends their reading)
+  skill: [Runic Reprieve]
+  confidence: MEDIUM
+  notes: >-
+    (MECHC96; RESEARCH92 R92-16) Assumptions.ward_damaged_share's channels a second x rune_ward_block_%_damage_taken of
+    each blocked hit's damage after mitigation go to PoB as a steady Physical build degen (over PhysicalTakenDotMult), so
+    the recovery / sustain share and Energy Shield Recharge read the Life / ES the channels cost; Ward's loss is MECHC95's.
+    Row: the bubble buff's "taken from Runic Ward before Life" (0 Life while Ward lasts). PoB maps neither stat.
+  sources: ["builder/search/assumptions.py (REPRIEVE_LIFE, ward_damaged_share, the Reprieve block in models)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/runic-reprieve-life-side-r92.md"]
+  status: proposed

@@ -556,6 +556,15 @@ RUNIC_REPRIEVE, CHANNEL_START_REPRIEVE = "Runic Reprieve", 2.0
 # channelling it; its level 20 value where the bridge gives none (PoB other.lua RunicReprievePlayer)
 REPRIEVE_TAKEN_STAT, REPRIEVE_TAKEN_DEFAULT = "rune_ward_block_%_damage_taken", 21.0
 ROUGHLY_RECENTLY = 4.0  # "Recently": the last 4 seconds (KeywordPopups Recently)
+# (MECHC96; RESEARCH92 R92-16, MEDIUM) Runic Reprieve's Blocked hits: "You take {0}% of damage from Blocked Hits" (25 at
+# level 1, 21 at 20) is damage your Life / Energy Shield TAKE, and Runic Ward loses the same ON TOP (the implicit
+# non_ward_damage_taken_from_blocked_hits_is_taken_to_ward_as_well; ActiveSkills: "also removed from Runic Ward"). PoB maps
+# neither, so before this the channelled blocked hits cost Life nothing: an OVERCOUNT of Life / ES sustain for a build
+# feeding "Runic Ward damaged Recently" with Reprieve. Read: ward_damaged_share's channels a second x that share of the
+# hit's damage after mitigation, as a steady Physical build degen (divided by PoB's PhysicalTakenDotMult so the degen PoB
+# adds equals it). Row (the bubble buff's "Damage is taken from Runic Ward before Life"): 0 Life while Ward lasts.
+REPRIEVE_LIFE = os.environ.get("POE2_MECHC96_REPRIEVE_LIFE", "1") != "0"
+REPRIEVE_LIFE_ENTRY = "model-mechc96-reprieve-life"
 
 
 def remnant_multiplier(texts: list[str]) -> tuple[float, str]:
@@ -7538,6 +7547,20 @@ class Assumptions:
             # each channel's wind-up and its Heavy Stuns from the main skill: an OVERCOUNT of DPS before)
             self.ward_damaged_share(skills)
             paid, windup = getattr(build, "reprieve_paid", (0.0, 0.0))
+            lost, lost_pct = getattr(build, "reprieve_life", (0.0, 0.0))
+            if lost > 0 and REPRIEVE_LIFE:  # (MECHC96: REPRIEVE_LIFE's note) the blocked hits' damage on Life / ES too
+                dot = number(build.call("stats", fields=["PhysicalTakenDotMult"]).get("PhysicalTakenDotMult")) or 1.0
+                hand_mods = hand_mods + [models.raw_mod("PhysicalDegen", "BASE", lost / dot)]
+                hand_notes = hand_notes + [{
+                    "label": "Runic Reprieve: the Blocked hits' damage you take*", "value": f"{lost:,.1f} Life / ES a second",
+                    "basis": (f"{paid:.2f} channelled blocked hits a second x {lost_pct:g}% of each hit's damage after "
+                              "mitigation ('You take N% of damage from Blocked Hits'), taken by Life / Energy Shield and "
+                              "removed from Runic Ward as well (RESEARCH92 R92-16, MEDIUM: the stat id "
+                              "non_ward_damage_taken_from_blocked_hits_is_taken_to_ward_as_well and the skill text "
+                              "'also removed from Runic Ward'); a steady loss (PoB's build degen, so recovery and Energy "
+                              "Shield Recharge read it). Row: the buff text's 'taken from Runic Ward before Life': 0 Life "
+                              "while Ward lasts"),
+                    "confidence": "MEDIUM", "entry": REPRIEVE_LIFE_ENTRY}]
             stun, stun_how = recovery_mod.reprieve_stun_of(build, paid)
             busy = min(paid * windup + stun, 0.95)
             if main is not None and main.name != RUNIC_REPRIEVE and busy > 0:
@@ -18835,6 +18858,7 @@ class Assumptions:
         share = 1.0 - math.exp(-ROUGHLY_RECENTLY * paid)
         windup = number(reprieve.get("castTime")) * CHANNEL_START_REPRIEVE
         self.build.reprieve_paid = (paid, windup)  # (MECHC35: models() takes the channels' time and Heavy Stuns off)
+        self.build.reprieve_life = (paid * per_hit, blocked_taken)  # (MECHC96: R92-16, REPRIEVE_LIFE's note)
         return share, (f"Runic Reprieve channelled into {paid:.2f} of the boss's {uses:.2f} damaging uses a second, as "
                        f"Runic Ward regeneration {regen:,.0f}/s pays for {per_hit:,.0f} Ward a blocked hit ({blocked_taken:g}% "
                        "of the hit, its 'You take N% of damage from Blocked Hits'; PoB's "
