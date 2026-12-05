@@ -1,0 +1,90 @@
+# (JEWEL15, 5 Dec 2026) Coverage: gem stats from the gem-stat 'behaviour' slice (the manager's 5 Dec 15:54 brief; claims in
+# scratch/manager/coverage_claims.md). Every stat below was looked up in every 26650308 table (scratch/jewel15/cov/statinfo.py:
+# Stats, GrantedEffectStatSets / PerLevel with their owners, every other table naming it, PoB's src, our code) and in every
+# .csd under files/data/statdescriptions (none of these five has a description).
+
+- id: no-effect-jewel15-leylines-reveal-radius
+  title: "Leylines: how far away the Leylines are revealed"
+  kind: gem_stat
+  match: '^skill_leylines_reveal_radius$'
+  replace: []
+  stats: ["skill_leylines_reveal_radius"]
+  skill: [Leylines]
+  confidence: MEDIUM
+  notes: >-
+    skill_leylines_reveal_radius 150 (LeylinesPlayer's only set; no other table row names it; no stat text: checked,
+    every 26650308 .csd). Leylines: "While active, areas of intense runic energy are revealed to you" (ActiveSkills):
+    the radius is how far around you the lines show. The time on a Leyline is conditions.LEYLINE_UPTIME (THE USER, 15
+    Nov: "assume you're trying to stand in them if you take the ability", 75%, inside / outside rows) or leyline_cycle's
+    Ward cycle, whichever is lower; finding a line is inside the user's share, so the radius moves no number (as
+    skill_leylines_density_per_myriad, MECHC93's 47f7611d). PoB: no reader (only Data/Skills/other.lua's stat list).
+  sources: ["builder/search/conditions.py (LEYLINE_UPTIME, leyline_cycle)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua:10137"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: no-effect-jewel15-bonestorm-target-rectangle
+  title: "Bonestorm: the length of the area its spikes pick targets in"
+  kind: gem_stat
+  match: '^bone_spear_target_rectangle_length$'
+  replace: []
+  stats: ["bone_spear_target_rectangle_length"]
+  skill: [Bonestorm]
+  confidence: MEDIUM-LOW
+  notes: >-
+    bone_spear_target_rectangle_length 40 (BonestormPlayer and a rogue exile's copy, BonestormRogueExileWitch1; no other
+    table names it; no stat text: checked, every 26650308 .csd, so the wording is read from the id: UNVERIFIED). Read as
+    the length of the rectangle ahead of you in which the released spikes pick their targets ("release to fire them at
+    enemies", ActiveSkills bonestorm). Against a lone boss the build aims at the boss and stands at its chosen distance
+    (conditions' boss distance); the spikes' flight, explosion and Impale are scored by PoB and models.bonestorm_* /
+    bonestorm_flight_moves on the boss, so where else the spikes could aim moves no number. If the boss stood beyond the
+    rectangle the spikes would still be fired (a release fires every spike) toward it: no hit counted is gained or lost
+    by this stat. PoB: no reader.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua:1890", "builder/search/models.py (Bonestorm)"]
+  test_in_game: "Release Bonestorm at a boss 6 m away: do the spikes still fly to it?"
+  status: proposed
+
+- id: no-effect-jewel15-oil-barrage-minimum-target-distance
+  title: "Oil Barrage: the shortest distance its spit is aimed at"
+  kind: gem_stat
+  match: '^minimum_projectile_target_distance_\+$'
+  replace: []
+  stats: ["minimum_projectile_target_distance_+"]
+  skill: [Oil Barrage]
+  confidence: MEDIUM-LOW
+  notes: >-
+    minimum_projectile_target_distance_+ 40 (OilBarragePlayer's set only; no other table names it; no stat text: checked,
+    every 26650308 .csd: read from the id, UNVERIFIED). Read as: the spit is aimed at a point at least 4 m away. The
+    spit is a Projectile ("spit Oil at enemies ... Projectiles are fired in sequence, allowing multiple Projectiles to
+    Hit the same target", ActiveSkills oil_barrage), and a Projectile hits what it meets on its way (KeywordPopups
+    Projectile, UNVERIFIED for this spit: the game's popup text isn't in our extract), so a boss nearer than 4 m is hit
+    on the way out; oil_barrage_volley_model counts the group's hits on the target either way. The Oil Ground is made
+    where a spit lands, which for a spit that hits the boss is at the boss: conditions' lit-Oil-Ground reader (MECH82,
+    conditions.py "Lit Oil Ground under the boss") already takes Oil Barrage's ground under the boss; the minimum
+    distance would move it only for a spit that hits nothing (UNVERIFIED either way; the boss at the build's chosen
+    distance). PoB: no reader.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua:14456", "builder/search/models.py (oil_barrage_volley_model)"]
+  test_in_game: "Oil Barrage at a boss 2 m away: does the spit hit it, or fly over it to land 4 m out?"
+  status: proposed
+
+- id: no-effect-jewel15-toxic-growth-spread
+  title: "Toxic Growth: the spread of its five Pustules (PoB counts one impact a use, which stands)"
+  kind: gem_stat
+  match: '^fixed_projectile_spread$'
+  replace: []
+  stats: ["fixed_projectile_spread"]
+  skill: [Toxic Growth]
+  confidence: MEDIUM-LOW
+  notes: >-
+    fixed_projectile_spread 100 on ToxicGrowthPlayer's Pustules set (and its rogue exile copy); the grenades' copies are
+    read by models.grenade_count_model (gems-gem35.yaml). No stat text (checked, every 26650308 .csd). PoB counts one
+    Pustule impact a use (number_of_projectiles_override 1; the set fires base_number_of_projectiles 5). How many of the
+    5 land on the boss is the spread's question; GEM25's landing reading (models.pustules_reaching, R35-4: landing
+    uniform over the rain's 4.5 m, active_skill_base_secondary_area_of_effect_radius 45) gives, for the impacts' own
+    0.8 m areas (active_skill_base_area_of_effect_radius 8), 5 x ((r + 0.8) / 4.5)^2 impacts on a boss of hit radius r:
+    0.80 on the largest preset (the Fell Serpent, 1.0 m), 0.89 at its upper reading (1.1 m), so never above the one a use
+    PoB counts (the player aims a use at the boss). The spread read as an angle (as the grenades', degrees) gives a wider
+    landing, fewer still. So PoB's one impact a use stands; the Accelerated Growth explosions are pustules_reaching's.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua:9628", "builder/search/models.py (pustules_reaching, TOXIC_SPREAD)",
+            "builder/search/bosses.py (HIT_RADIUS, HIT_RADIUS_UPPER)"]
+  test_in_game: "Toxic Growth at a large boss: does more than one Pustule's impact hit it a use?"
+  status: proposed
