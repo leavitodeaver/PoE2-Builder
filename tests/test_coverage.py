@@ -880,8 +880,9 @@ def test_r32_3_settled_unique_only_rows():
     assert rows["UniqueJewelSpecificSkillLevelBonus2"]["status"] == "pob"
     for mod in ("UniqueTriggerGasCloudOnMainHandHit1", "UniqueTriggerDetonationOnOffHandHit1"):
         assert rows[mod]["status"] == "unreachable" and "DNT-UNUSED" in rows[mod]["reason"]
-    rite = rows["UniqueCharmRandomPossess1"]  # (COV48: a carrier found, Rite of Passage on poe2db; still open: a model)
-    assert rite["status"] == "none" and "a real carrier: Rite of Passage" in rite["reason"]
+    rite = rows["UniqueCharmRandomPossess1"]  # (COV48: a carrier found, Rite of Passage on poe2db)
+    # (BEAST8, 997d4153) the same kill-triggered charm as the nine named Spirits: their entry, 0 on a lone boss
+    assert (rite["status"], rite["entry"]) == ("ledger", "uniques-rite-of-passage")
     assert "a PoE1 leftover" not in rite["reason"]
     assert rows["DemigodsVirtue1"]["status"] == "ledger"
 
