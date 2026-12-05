@@ -4032,6 +4032,45 @@ def fluke_refunds(build: Build, main: str | None, main_rate: float) -> list:
     return recovery_mod.fluke_refund(triggered)
 
 
+def charged_shots_refunds(build: Build, main: str | None, main_rate: float) -> list:
+    """(MECHC95, recovery.CHARGED_SHOTS' note) ExtraIncome rows for each group carrying Charged Shots I: its supported
+    skills' Mana cost (useRates' manaCost) at their uses a second (the main skill at `main_rate`), the support's own
+    stats where the bridge gives them."""
+    groups = getattr(build, "groups", None)
+    if not callable(groups):
+        return []
+    picks = []
+    for group in groups():
+        if group.get("enabled") is False or not any(g.get("name") == recovery_mod.CHARGED_SHOTS and g.get("support")
+                                                    and g.get("enabled", True) for g in group.get("gems") or []):
+            continue
+        for i, name in enumerate(s["name"] for s in group.get("skills") or []):
+            picks.append((group["index"], i + 1, name))
+    if not picks:
+        return []
+    own = dict(recovery_mod.CHARGED_SHOTS_DEFAULTS)
+    for s in build.call("activeSkills", supportStats=list(recovery_mod.CHARGED_SHOTS_DEFAULTS))["skills"]:
+        got = s.get("supportStats") or {}
+        if not s.get("disabled") and number(got.get(recovery_mod.CHARGED_SHOTS_BACK)) > 0:
+            own.update({k: number(v) for k, v in got.items() if k in own and number(v) > 0})
+            break
+    rows = build.call("useRates", indices=[p[0] for p in picks], actives=[p[1] for p in picks])["rates"]
+    choices = models.press_choices(build)
+    supported = []
+    for (_index, _active, name), row in zip(picks, rows):
+        cost = number((row or {}).get("manaCost"))
+        if cost <= 0:
+            continue
+        if name == main:
+            rate, how = main_rate, "the main skill's uses at its share of the fight"
+        else:
+            rate, how, low = conditions_mod.skill_use_rate(row or {}, choices)
+            how += "; LOW" if low else ""
+        supported.append((name, cost, rate, how))
+    return recovery_mod.charged_shots_refund(supported, own[recovery_mod.CHARGED_SHOTS_EVERY],
+                                             own[recovery_mod.CHARGED_SHOTS_BACK])
+
+
 def rip_regeneration(build: Build) -> tuple[list[dict], list[dict]]:
     """(MECHC94, recovery.RIP's note) (mods, notes) for Rip: its Blood Remnants' Life Regeneration rate from the adds the
     build kills (build.kills) and the supported skill's Bleed chance (useRates' BleedChancePerHit); the best group."""
@@ -12869,6 +12908,8 @@ class Assumptions:
                          recovery.extra_income(income, getattr(build, "extra_income", None) or ())]
         # (MECHC94: Fluke / Ixchel's Torment's cost back on the skills a meta triggers, recovery.FLUKES' note)
         recovery.extra_income(income, fluke_refunds(build, main, number(stats.get("Speed")) * main_share))
+        # (MECHC95: Charged Shots I's Mana cost back every third shot, recovery.CHARGED_SHOTS' note)
+        recovery.extra_income(income, charged_shots_refunds(build, main, number(stats.get("Speed")) * main_share))
         recovery.restrict(income, texts)
         income.unread = recovery.unread(texts) + [name for name, pattern in flasks.ES_STARTS_UNREAD.items()
                                                   if any(pattern.search(t) for t in lowered)]

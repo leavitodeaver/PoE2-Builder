@@ -34,3 +34,19 @@
     the model's note). PoB maps the flag nowhere (checked: SkillStatMap / Modules). poe2db not checked.
   sources: ["builder/search/models.py (SPITE_LEECH_STAT, spite_leech_mods)"]
   status: proposed
+
+- id: model-mechc95-charged-shots-mana-back
+  title: "Charged Shots I: every third shot restores 100% of its Mana cost (recovery.charged_shots_refund, ExtraIncome)"
+  kind: model
+  model: recovery
+  stats: ["support_charged_shots_recover_%_mana_cost_on_use"]
+  skill: [Charged Shots I]
+  confidence: MEDIUM
+  notes: >-
+    Assumptions.charged_shots_refunds (MECHC95; recovery.CHARGED_SHOTS' note): each supported skill's Mana cost a use
+    (useRates' manaCost) x its uses a second (the main at its share of the fight; others at their press rate) / 3 (the
+    support's every-X-shots) x 100% back, as ManaExtraIncome (sustain and recovery floors, the note). PoB maps the stat
+    nowhere (its statMap holds only the Lightning gain). poe2db not checked.
+  sources: ["builder/search/recovery.py (CHARGED_SHOTS, charged_shots_refund)", "builder/search/assumptions.py (charged_shots_refunds)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua (SupportChargedShotsPlayer)"]
+  status: proposed

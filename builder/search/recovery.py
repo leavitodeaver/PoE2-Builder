@@ -4230,6 +4230,31 @@ def fluke_refund(triggered: list[tuple[str, float, float, str]], low: float = FL
             for name, cost, rate, how in triggered if cost > 0 and rate > 0 and share > 0]
 
 
+# Charged Shots I (MECHC95; the coverage audit's open gem-stat row 8.0, support_charged_shots_recover_%_mana_cost_on_use;
+# an UNDERCOUNT of Mana income for a Bow build with it): "Every third shot with Supported Skills restores a portion of its
+# Mana cost" (its description); SupportChargedShotsPlayer's constants (PoB sup_dex.lua): support_charged_shots_applies_
+# every_X_shots 3, support_charged_shots_recover_%_mana_cost_on_use 100. So the supported Bow Attack gets 100% of its Mana
+# cost back every third use: cost x uses a second / 3 x 100%, as Mana income (ExtraIncome; the cost is useRates' manaCost,
+# what a use pays). PoB maps neither stat (its statMap holds only the Lightning gain, div 3). Charged Shots II restores
+# nothing (its description). (checked: Stats ids holding charged_shots, game 26650308: the three on Charged Shots I, the
+# Lightning gain and its X-shots on II; poe2db not checked.)
+CHARGED_SHOTS = "Charged Shots I"
+CHARGED_SHOTS_EVERY, CHARGED_SHOTS_BACK = "support_charged_shots_applies_every_X_shots", "support_charged_shots_recover_%_mana_cost_on_use"
+CHARGED_SHOTS_DEFAULTS = {CHARGED_SHOTS_EVERY: 3.0, CHARGED_SHOTS_BACK: 100.0}
+
+
+def charged_shots_refund(supported: list[tuple[str, float, float, str]], every: float = 3.0,
+                         back: float = 100.0) -> list[ExtraIncome]:
+    """(Charged Shots I's note) ExtraIncome rows (Mana) from (name, Mana cost a use, uses a second, how) of each Bow
+    Attack it supports: `back`% of the cost on every `every`-th use."""
+    if every <= 0 or back <= 0:
+        return []
+    return [ExtraIncome("Mana", cost * rate / every * back / 100, 1.0,
+                        f"Charged Shots I: {back:g}% of {name}'s {cost:,.1f} Mana cost back every {every:g}th shot x "
+                        f"{rate:.3g} uses/s ({how})")
+            for name, cost, rate, how in supported if cost > 0 and rate > 0]
+
+
 # Guatelitzi's Thesis (MECHC94; the coverage ranking's open rune row 6.0, PoB ModRunes.lua: "Gain Armour equal to 35% of
 # Life Lost from Hits in the past 8 seconds"; PoB ignores the line). The Life the boss's landed hits take a second
 # (life_flows: after Energy Shield's refill and Mind over Matter) x the window = the Life lost in the past N s on average

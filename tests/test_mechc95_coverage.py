@@ -50,3 +50,12 @@ def test_sanguine_kill_remnants_from_bleeding_adds():
     assert abs(rate - (0.2 + 1.0 * 0.5 * 0.4)) < 1e-9 and "kill-made" in how
     rate, how = assumptions.sanguine_kill_remnants(0.2, "hits", _SanguineBuild((0.0, 0.0, "")), {"BleedChancePerHit": 40})
     assert rate == 0.2 and "no enemy dies" in how
+
+
+def test_charged_shots_refund_every_third_shot():
+    from builder.search import recovery
+
+    rows = recovery.charged_shots_refund([("Lightning Arrow", 30.0, 2.4, "main"), ("Free", 0.0, 1.0, "")])
+    assert len(rows) == 1 and rows[0].pool == "Mana"
+    assert abs(rows[0].per_second - 30.0 * 2.4 / 3) < 1e-9
+    assert recovery.charged_shots_refund([("x", 30.0, 2.4, "")], every=0) == []
