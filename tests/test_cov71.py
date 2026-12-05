@@ -1,0 +1,79 @@
+"""COV71 (5 Dec 2026; the coverage ranking's gem-stat "damage" slice): engine-free checks of the audit's readings and of
+the new readers (models.feral_invocation_model, ...)."""
+
+import pytest
+
+from builder.ledger import coverage
+from builder.search import models
+
+
+LINKS = (
+    ("energy_generated_+%", "Feral Invocation", "model-cov71-feral-invocation-visages"),
+    ("feral_invocation_gain_1_energy_per_X_mana_spent", "Feral Invocation", "model-cov71-feral-invocation-visages"),
+    ("generic_ongoing_trigger_maximum_energy", "Feral Invocation", "model-cov71-feral-invocation-visages"),
+    ("feral_invocation_energy_cost_per_X_ms_of_base_attack_time", "SupportFeralInvocationPlayer",
+     "model-cov71-feral-invocation-visages"),
+)
+
+
+@pytest.mark.parametrize("stat, skill, entry", LINKS)
+def test_cov71_entries_cover_their_stat_for_their_skill_only(stat, skill, entry):
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, stat, skill) == ("model", entry)
+    assert coverage.stat_covered(covered, stat, "Some Other Skill") is None
+
+
+def _rates(mods):
+    return {m["skill"]: m["value"] for m in mods if m.get("key") == "triggerRate"}
+
+
+X0 = {k: 0.0 for k in models.ENERGY_INPUTS}
+
+
+def _group(**kw):
+    row = {"index": 4, "level": 20, "quality": 0, "supports": [], "cap": 500.0, "cap_how": "",
+           "attacks": [("Rampage", 1.0, None)]}
+    row.update(kw)
+    return row
+
+
+def test_feral_visages_are_energy_from_mana_spent_over_100_energy_a_second_of_base_time():
+    # 40 Mana a second / 20 = 2 Energy, x1.57 (level 20: 57%) = 3.14 Energy a second; a 1.0 s attack costs 100
+    mods, notes, full = models.feral_invocation_model([_group()], 40.0, "test", X0, False, main_group=1)
+    assert _rates(mods)["Rampage"] == pytest.approx(3.14 / 100, rel=1e-4)
+    assert all(m.get("group") == 4 for m in mods)  # (group-scoped)
+    assert full == {4: None}
+    # quality 20 and Boundless Energy II: 57 + 20 + 45 = 122% increased; a 0.8 s attack costs 80
+    mods, _n, _f = models.feral_invocation_model(
+        [_group(quality=20, supports=["Boundless Energy II"], attacks=[("Rampage", 0.8, None)])], 40.0, "t", X0, False, 1)
+    assert _rates(mods)["Rampage"] == pytest.approx(2 * 2.22 / 80, rel=1e-4)
+    # the build's Meta-skill Energy, more, doubled
+    x = dict(X0, MetaEnergy=43.0, MetaEnergyMore=50.0)
+    mods, _n, _f = models.feral_invocation_model([_group()], 40.0, "t", x, True, 1)
+    assert _rates(mods)["Rampage"] == pytest.approx(2 * 2.0 * 1.5 * 2 / 100, rel=1e-4)
+
+
+def test_feral_no_mana_spent_or_a_visage_past_the_store_or_no_base_time_gives_nothing():
+    mods, notes, full = models.feral_invocation_model([_group()], 0.0, "", X0, False, 1)
+    assert _rates(mods)["Rampage"] == 0 and full == {} and notes[0]["value"] == 0
+    mods, notes, full = models.feral_invocation_model([_group(attacks=[("Rampage", 6.0, None)])], 50.0, "t", X0, False, 1)
+    assert _rates(mods)["Rampage"] == 0 and full == {}  # (600 Energy > the 500 store: never made)
+    assert "more than the 500" in notes[0]["basis"]
+    mods, notes, full = models.feral_invocation_model([_group(attacks=[("Rampage", None, None)])], 50.0, "t", X0, False, 1)
+    assert _rates(mods)["Rampage"] == 0 and full == {}
+    mods, notes, full = models.feral_invocation_model([_group(attacks=[])], 50.0, "t", X0, False, 1)
+    assert mods == [] and full == {} and notes[0]["value"] == 0
+
+
+def test_feral_visages_wait_out_a_cooldown_attack_and_the_main_group_is_not_added_twice():
+    # 2000 Mana a second: 157 Energy a second / 100 = 1.57 visages, capped at one a 2 s Cooldown (patch 0.5.0)
+    mods, notes, full = models.feral_invocation_model([_group(attacks=[("Rampage", 1.0, 2.0)])], 2000.0, "t", X0, False, 1)
+    assert _rates(mods)["Rampage"] == pytest.approx(0.5, rel=1e-4)
+    assert "Cooldown" in notes[0]["basis"]
+    mods, notes, full = models.feral_invocation_model([_group(index=1)], 40.0, "t", X0, False, main_group=1)
+    assert _rates(mods)["Rampage"] > 0 and full == {}
+
+
+def test_feral_refund_support_halves_the_cost_at_its_chance():
+    mods, _n, _f = models.feral_invocation_model([_group(supports=["Energy Retention"])], 40.0, "t", X0, False, 1)
+    assert _rates(mods)["Rampage"] == pytest.approx(3.14 / (100 * (1 - 0.35 / 2)), rel=1e-4)

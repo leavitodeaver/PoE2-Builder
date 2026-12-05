@@ -190,10 +190,13 @@ def test_the_tools_own_engine_reads_count_as_reads():
 
 def test_model_stats_entries_cover_a_stat_for_their_skills_only():
     """`model` entries with `stats` (ledger/entries/gem-stats-energy.yaml): the Energy model reads energy_generated_+% for the
-    meta skills it prices, not for Feral Invocation (models.NOT_MODELED_YET), so that one stays open."""
+    meta skills it prices; Feral Invocation's is read by COV71's feral_invocation_model (its own entry); another skill's
+    stays open."""
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, "energy_generated_+%", "Cast on Critical") == ("model", "model-stats-energy-gain")
-    assert coverage.stat_covered(covered, "energy_generated_+%", "Feral Invocation") is None
+    assert coverage.stat_covered(covered, "energy_generated_+%", "Feral Invocation") == (
+        "model", "model-cov71-feral-invocation-visages")
+    assert coverage.stat_covered(covered, "energy_generated_+%", "Some Other Skill") is None
     assert coverage.stat_covered(covered, "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time",
                                  "SupportMetaCastOnCritPlayer")[0] == "model"
     # (COV67; MECHB98 via the manager 4 Dec 03:20) Reaper's Invocation's trigger COST is the same one constant the Energy
@@ -1986,6 +1989,7 @@ def test_cov52_cov53_readers_are_model_read():
     # (MECH142: Opening Move's Daze is read since model-mech142-opening-move-daze: test_mech142 asserts it)
     for stat, skill in (("number_of_branching_fissures", "Volcanic Fissure"),
                         # (COV58: Biting Frost II's consumed-Freeze Chill is read since TRAIN 148, MECH108's
-                        # consume_chill_share: test_cov58b asserts it)
-                        ("generic_ongoing_trigger_maximum_energy", "Feral Invocation")):
+                        # consume_chill_share: test_cov58b asserts it; COV71: Feral Invocation's store is read by
+                        # feral_invocation_model, test_cov71 asserts it)
+                        ):
         assert coverage.stat_covered(covered, stat, skill) is None, stat

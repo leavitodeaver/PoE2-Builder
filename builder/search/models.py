@@ -32589,6 +32589,119 @@ def seraphs_heart_model(chances: list[float], resists: dict[str, float]) -> tupl
                            "(an 80% chance it doesn't roll)"}]
 
 
+# Feral Invocation (COV71; the coverage ranking's gem-stat "damage" slice: energy_generated_+%, feral_invocation_gain_1_
+# energy_per_X_mana_spent, generic_ongoing_trigger_maximum_energy and feral_invocation_energy_cost_per_X_ms_of_base_attack_
+# time on MetaFeralInvocationPlayer / SupportFeralInvocationPlayer, "PoB never reads this stat"; it was NOT_MODELED_YET).
+# The game (PoB act_str.lua 5077-5290 = the game's rows, build 26650308): "While active, gains Energy when you spend Mana.
+# Using the Invocation once sufficient Energy is gathered will consume the Energy to create visages which attack once with
+# a socketed Shapeshifting Attack, creating multiple visages if it has enough Energy." Its stats: "Gains 1 Energy per {20}
+# Mana spent" (skill_stat_descriptions 960), "Maximum Energy is 500", energy_generated_+% 3 a level above 1 (57% at 20)
+# and 1% a quality point; the support it gives the socketed Attack: "Socketed Attacks consume 10 Energy per {0.10}
+# seconds of Base Skill Attack Time to create a visage" (meta_gem_stat_descriptions 17: 10 ms / 100, two decimals), so a
+# visage costs 100 Energy a second of the Attack's base time, plus skill_disabled_unless_cloned: you never use it by hand.
+# Every Invocation has a 0.2 s Cooldown and one stored use. So in steady state visages a second = Energy a second / one
+# visage's cost: pressing it whenever a visage's worth is banked (or less often, at most one store a press: 500 / gain s
+# apart) loses nothing. Energy a second = the Mana you spend a second (the main skill's ManaPerSecondCost unless the main
+# IS the visage attack, + every other enabled group's at its use rate: Assumptions.side_mana_spend; the Feral group
+# itself spends none) / 20 x (1 + (its level's + quality's + the build's Meta-skill increased Energy + Boundless Energy
+# on it) / 100) x (1 + more) x (2 if doubled), the other Energy models' sum. The visage attack is given that rate as a
+# group-scoped trigger rate (PoB then prices one attack a visage, every hit of a use) and its group goes into Full DPS.
+# READINGS (labelled): the visages' hits count as yours (as Mirages', Hollow Form's images'); the visages spend none of
+# your Mana (they're clones; UNVERIFIED); "Base Skill Attack Time" read as PoB's base time = speedMod / castRate (the
+# attack's time before your speed modifiers; action speed taken as 1, MEDIUM); a visage whose cost passes the store can
+# never be made (0, said). Mana from flasks / leech doesn't matter: Energy counts Mana SPENT. Its own two stats are Feral
+# Invocation's alone (checked: feral_invocation_gain_1_energy_per_X_mana_spent only on MetaFeralInvocationPlayer and
+# feral_invocation_energy_cost_per_X_ms_of_base_attack_time only on SupportFeralInvocationPlayer, no Mod or passive, in
+# 26650308's tables: scratch/cov71/look.py); the patch notes' history (grep_notes --history "Feral Invocation": 0.4.0b "the
+# attacks are not triggered", 0.5.0 "No longer bypasses the cooldown of socketed skills", 0.5.0's "Skills you use
+# yourself" supports no longer applying to its clones), the newest 0.5.0). The 0.5.0 Cooldown line: a visage use waits
+# out the Attack's own Cooldown (PoB's useRates cooldown), so a cooldown Attack's visages are capped at one a Cooldown.
+FERAL_INVOCATION = "Feral Invocation"
+FERAL_MANA_PER_ENERGY = 20.0  # feral_invocation_gain_1_energy_per_X_mana_spent
+FERAL_ENERGY_PER_SECOND_OF_BASE_TIME = 100.0  # 10 Energy per 0.10 s (feral_invocation_energy_cost_per_X_ms_..._time 10)
+FERAL_PER_LEVEL = 3.0  # energy_generated_+% a level above 1 (0 at 1, 57 at 20, 117 at 40)
+FERAL_PER_QUALITY = 1.0  # qualityStats energy_generated_+% 1
+
+
+def feral_invocation_model(groups: list[dict], spend: float, spend_how: str, x: dict, doubled: bool,
+                           main_group: int | None) -> tuple[list[dict], list[dict], dict[int, None]]:
+    """(COV71, the note above) `groups` [{index, level, quality, supports [names], cap (its store, invocation_max_
+    energy), cap_how, attacks [(name, base seconds or None, Cooldown s or None)]}] for each enabled group holding Feral Invocation; `spend`
+    the Mana you spend a second outside those groups (`spend_how` its parts); `x` the build's Energy inputs (ENERGY_
+    INPUTS' totals: MetaEnergy, MetaEnergyMore, EnergyRefund); `doubled` the build's Energy doubled -> (a group-scoped
+    trigger rate for each visage attack, notes, {side group: None} for Full DPS where a rate is above 0)."""
+    mods, notes, full = [], [], {}
+    for g in groups:
+        attacks = g.get("attacks") or []
+        if not attacks:
+            notes.append({"label": "Feral Invocation: visages a second*", "value": 0, "confidence": "HIGH",
+                          "basis": "no Shapeshifting Attack socketed in it: it makes no visage (0)",
+                          "play": "Socket a Shapeshifting Attack in Feral Invocation, or it does nothing"})
+            continue
+        level = int(number(g.get("level")) or META_LEVEL_ASSUMED)
+        own = float(int(FERAL_PER_LEVEL * (max(level, 1) - 1) + 0.5)) + FERAL_PER_QUALITY * max(number(g.get("quality")), 0)
+        boundless = sum(META_SUPPORTS[n][1] for n in g.get("supports") or [] if META_SUPPORTS.get(n, ("",))[0] == "MetaEnergy")
+        refund = sum(META_SUPPORTS[n][1] for n in g.get("supports") or [] if META_SUPPORTS.get(n, ("",))[0] == "EnergyRefund")
+        refund += number(x.get("EnergyRefund"))
+        increased = own + boundless + number(x.get("MetaEnergy"))
+        multiplier = (max(0.0, 1 + increased / 100) * max(0.0, 1 + number(x.get("MetaEnergyMore")) / 100)
+                      * (2.0 if doubled else 1.0))
+        gain = max(number(spend), 0.0) / FERAL_MANA_PER_ENERGY * multiplier
+        cap = number(g.get("cap")) or float(INVOCATION_MAX_ENERGY)
+        costs = [(a[0], FERAL_ENERGY_PER_SECOND_OF_BASE_TIME * number(a[1]) if a[1] and number(a[1]) > 0 else None)
+                 for a in attacks]
+        waits = {a[0]: number(a[2]) for a in attacks if len(a) > 2 and a[2] and number(a[2]) > 0}
+        known = [c for _n, c in costs if c is not None]
+        # every socketed Attack makes a visage per use (each its own cost); a round makes one of each
+        round_cost = sum(known) * (1 - min(refund, 100.0) / 200)
+        rate = gain / round_cost if round_cost > 0 and all(c <= cap for c in known) else 0.0
+        names = ", ".join(a[0] for a in attacks)
+        capped = []
+        for name, cost in costs:
+            each = rate if cost is not None else 0.0
+            if name in waits and each > 1.0 / waits[name]:  # (patch 0.5.0: "No longer bypasses the cooldown of socketed
+                each = 1.0 / waits[name]                       # skills": a visage use waits out the Attack's Cooldown)
+                capped.append(f"{name} capped at one a {waits[name]:.2f} s Cooldown")
+            mods += in_group(trigger_rate(name, each), g["index"], {name})
+        if rate > 0 and g["index"] != main_group:
+            full[g["index"]] = None
+        cost_txt = ", ".join(f"{n} {c:.0f} Energy" if c is not None else f"{n} (no base time read: 0)" for n, c in costs)
+        if gain <= 0:
+            why = "you spend no Mana a second (nothing feeds it): 0 (CLAUDE.md: no source, no rate)"
+        elif any(c is not None and c > cap for c in known):
+            why = f"a visage costs more than the {cap:.0f} Energy it can hold{g.get('cap_how') or ''}: never made (0)"
+        elif round_cost <= 0:
+            why = "no base attack time read for its Attack: 0 (a gap, said)"
+        else:
+            why = ""
+        notes.append({
+            "label": f"Feral Invocation: visages a second ({names})*", "value": round(rate, 4),
+            "confidence": "MEDIUM" if rate > 0 else "HIGH",
+            "basis": (f"{spend:,.1f} Mana spent a second ({spend_how or 'the main skill'}) / 20 = 1 Energy each, x"
+                      f"{multiplier:.2f} ({increased:.0f}% increased: level {level} {own:.0f}% with quality"
+                      + (f", Boundless Energy {boundless:g}%" if boundless else "")
+                      + (f", the build's {number(x.get('MetaEnergy')):g}%" if number(x.get("MetaEnergy")) else "")
+                      + (f"; {number(x.get('MetaEnergyMore')):g}% more" if number(x.get("MetaEnergyMore")) else "")
+                      + ("; doubled" if doubled else "")
+                      + f") = {gain:.2f} Energy a second; a visage costs 100 Energy a second of the Attack's base time "
+                      f"({cost_txt}"
+                      + (f", {refund:g}% chance to refund half" if refund else "")
+                      + f"; store {cap:.0f}{g.get('cap_how') or ''}): "
+                      + (why or f"{rate:.4f} visages a second, each attacking once (PoB prices the hit)"
+                         + (f" ({'; '.join(capped)}: patch 0.5.0, Feral Invocation 'No longer bypasses the cooldown of "
+                            "socketed skills')" if capped else "")
+                         + ". Readings: the visages' hits count as yours, they spend none of your Mana (UNVERIFIED), "
+                         "base time = PoB's base time before your speed modifiers (MEDIUM); two socketed Attacks: a "
+                         "visage of each a round (UNVERIFIED); supports for 'Skills you use yourself' don't apply to "
+                         "the visages (patch 0.5.0) but PoB may still apply them to the group (a possible overcount, "
+                         "not removed)")),
+            "play": (f"Press Feral Invocation whenever a visage's Energy is banked (at least once every "
+                     f"{cap / gain:.0f} s so none is lost to the {cap:.0f} cap); spend Mana to feed it. Without it +0; "
+                     f"with it {rate:.3f} visage attacks a second" if rate > 0 else
+                     "Feral Invocation adds nothing here: " + why)})
+    return mods, notes, full
+
+
 # Rain of Blades' Falling Blades at the rate the build's Projectile Attacks feed them (MECHB80; MECHB78's ranked list:
 # triggered_rain_of_blades_% "PoB never reads this stat", Rain of Blades in 4 of NINJA1's 305 saved builds; scratch/
 # mechb80/open_check.md row 40). The game (PoB other.lua RainOfBladesPlayer / RainOfBladesTriggeredPlayer, the game's

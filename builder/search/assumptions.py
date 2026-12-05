@@ -7203,6 +7203,9 @@ class Assumptions:
         smash_mods, smash_notes, smash_groups = self.smash_smithereens(stats, found, main)  # (COV70: Facebreaker)
         storm_mods, storm_notes = storm_mods + smash_mods, storm_notes + smash_notes
         storm_groups = {**storm_groups, **smash_groups}
+        feral_mods, feral_notes, feral_groups = self.feral_invocation(stats, found, main, inputs)  # (COV71)
+        storm_mods, storm_notes = storm_mods + feral_mods, storm_notes + feral_notes
+        storm_groups = {**storm_groups, **feral_groups}
         cannon_mods, cannon_notes = self.cannons_ready(texts, found)  # (MECHB37: Cannons, Ready!'s totems act on your shots)
         # (MECHB38: Valako's Charge at the rate the boss's Lightning hits fill it; its side group in Full DPS)
         valako_mods, valako_notes, valako_groups = self.valakos_charge(stats, found, main)
@@ -20797,6 +20800,46 @@ class Assumptions:
                    if spot else {})
             smash_rows.append((index, row.get("cooldown")))
         return models.smash_smithereens_model(stuns, stun_how, smash_rows, main.group if main is not None else None)
+
+    def feral_invocation(self, stats: dict, found: list[models.Skill], main: models.Skill | None,
+                         inputs: models.Inputs) -> tuple[list[dict], list[dict], dict[int, None]]:
+        """(COV71) Feral Invocation's visages at the Energy your Mana spending gives (models.feral_invocation_model): each
+        enabled group holding it, its socketed Attacks' base time (PoB's useRates speedMod / castRate) and Cooldown."""
+        build = self.build
+        holders = [g for g in build.groups() if g.get("enabled") is not False and any(
+            n.get("name") == models.FERAL_INVOCATION and not n.get("support") and n.get("enabled", True)
+            for n in g.get("gems") or [])]
+        if not holders:
+            return [], [], {}
+        rows = []
+        for grp in holders:
+            meta = next(n for n in grp["gems"] if n.get("name") == models.FERAL_INVOCATION and not n.get("support"))
+            supports = [n["name"] for n in grp["gems"] if n.get("support") and n.get("enabled", True)]
+            attacks = []
+            for skill in (s_ for s_ in found if s_.group == grp["index"] and s_.attack
+                          and s_.name != models.FERAL_INVOCATION):
+                spot = self.skill_spot(grp["index"], skill.name)
+                rate = (next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
+                        if spot else {})
+                cast, speed_mod = number(rate.get("castRate")), number(rate.get("speedMod"))
+                attacks.append((skill.name, speed_mod / cast if cast > 0 and speed_mod > 0 else None,
+                                rate.get("cooldown")))
+            cap, cap_how = models.invocation_max_energy(inputs, supports, models.FERAL_INVOCATION,
+                                                        number(meta.get("quality")))
+            rows.append({"index": grp["index"], "level": meta.get("level"), "quality": meta.get("quality"),
+                         "supports": supports, "cap": cap, "cap_how": cap_how, "attacks": attacks})
+        main_in = main is not None and any(main.group == r["index"] for r in rows)
+        try:
+            side, side_how = side_mana_spend(build, models.press_choices(build), (models.FERAL_INVOCATION,))
+        except (AttributeError, KeyError, TypeError):
+            side, side_how = 0.0, ""
+        own = 0.0 if main_in else number(stats.get("ManaPerSecondCost"))  # (the visages spend none of yours)
+        spend = own + max(number(side), 0.0)
+        how = ((f"the main skill {own:,.1f}/s" if own > 0 else "")
+               + (f"{'; ' if own > 0 else ''}the other skills {side:,.1f}/s ({side_how})" if side > 0 else ""))
+        x = {k: inputs.total(k) for k in models.ENERGY_INPUTS}
+        return models.feral_invocation_model(rows, spend, how, x, inputs.has("EnergyDoubled"),
+                                             main.group if main is not None else None)
 
     def projectile_attack_hits(self, stats: dict, main: models.Skill | None,
                                skip: frozenset[str] = frozenset()) -> tuple[float, str]:
