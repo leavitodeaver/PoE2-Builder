@@ -22760,6 +22760,13 @@ ACTION_STUN_STAT = "active_skill_stun_threshold_+%_while_performing_action"
 # (recovery.light_stun_lost), so a press's own immunity has nothing to act on (0, said); on a minion's skill (Explosive
 # Demise): the boss's stuns on your minions aren't read anywhere (checked: no Light / Heavy Stun reader takes minions).
 UNSTUNNABLE_STAT = "skill_cannot_be_stunned"
+# (MECHD15, the template active_block_cannot_be_stunned, 9.0) Shield Charge (ShieldChargePlayer implicit; no stat text in
+# any .csd): its ActiveSkills text "While charging, your Shield is raised and you will Block all incoming Blockable hits",
+# so the stat reads "can't be Stunned while charging (actively Blocking)": as the main skill, read like UNSTUNNABLE_STAT
+# for its share of the fight (MEDIUM-LOW: by its id and the skill's text). (checked: the Stats ids holding
+# active_block over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: ShieldChargePlayer's implicit only; PoB maps
+# none.) Shield Charge isn't in recovery.ACTIVE_BLOCK_CHANNELS, so no Heavy Stun from its blocks is read to undo.
+ACTIVE_BLOCK_UNSTUNNABLE_STAT = "active_block_cannot_be_stunned"
 
 
 def action_light_stun_lost(stats: dict, raise_pct: float, share: float, lost_of: Callable[[dict], float],
@@ -22836,6 +22843,31 @@ def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance:
     return rate, (f"{' / '.join(used)} always Light Stuns: one telegraphed boss hit blocked / parried every "
                   f"{PARRY_EVERY:g} s (the user's cadence, MEDIUM), {rate:.2f} Light Stuns a second (always_light_stun, PoB "
                   "reads none)" + (f"; not: {'; '.join(why)}" if why else "") + "; row: never blocked / parried, 0")
+
+
+# Dread Banner's aura lines PoB never applies (MECHD15; Assumptions.models' note): maximum elemental resistances and more
+# Elemental Ailment Threshold, under PoB's BannerPlanted box (the placed-banner share).
+DREAD_MAX_RES_STAT = "base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply"
+DREAD_AILMENT_STAT = "base_skill_buff_ailment_threshold_+%_final_to_apply"
+
+
+def dread_banner_mods(level_stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Dread Banner's two aura lines at its own values, each under BannerPlanted."""
+    res, ailment = number(level_stats.get(DREAD_MAX_RES_STAT)), number(level_stats.get(DREAD_AILMENT_STAT))
+    when = [{"pob": "BannerPlanted"}]
+    mods = ([line("+1% to all Maximum Elemental Resistances", res, when=when)] if res else []) + (
+        [line("1% more Elemental Ailment Threshold", ailment, when=when)] if ailment else [])
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Dread Banner: its aura's Maximum Resistances and Ailment Threshold*",
+        "value": f"{res:+g}% to all Maximum Elemental Resistances, {ailment:g}% more Elemental Ailment Threshold while a "
+                 "placed banner stands",
+        "basis": ("counted under PoB's Banner placed box, at the share of the fight its Glory gives (one share for the "
+                  "banner's lines); PoB's statMap maps only an old stat id no game row carries, so it applied neither "
+                  "(an UNDERCOUNT of your defences before); aura effect not read on them"),
+        "confidence": "MEDIUM (the banner share's)",
+        "play": "Dread Banner: fight inside the placed banner for its Maximum Resistances and Ailment Threshold"}]
 
 
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)

@@ -714,6 +714,7 @@ BOSS_TIME_CUTS = True
 # (uses = 1 / (N / (gain x speed) + 1 / own)), one hit a Strike. Read by the banners' Glory (models.OTHER_ATTACK_HITS),
 # as the side rows don't rate a builder the search never chose a press for.
 COMBO_FEED = re.compile(r"^Combo: [\d.]+ (.+) Strikes a use$")
+DREAD_BANNER = "Dread Banner"  # (MECHD15: models.dread_banner_mods)
 WAR_BANNER, WAR_BANNER_SPEED = "War Banner", 25.0  # (MECHC50: gs-war-banner-speed, Assumptions.models)
 BLAZING_CRITICAL = "Blazing Critical"
 BLAZING_GAIN_STAT = "support_blazing_crits_gain_%_fire_damage_with_attacks_on_critical_hit"
@@ -6824,6 +6825,22 @@ class Assumptions:
                           "read on it"),
                 "confidence": "MEDIUM (the banner share's)",
                 "play": "War Banner: fight inside the placed banner for +25% Attack Speed"}]
+        # (MECHD15; the coverage templates base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply and
+        # base_skill_buff_ailment_threshold_+%_final_to_apply, an UNDERCOUNT) Dread Banner's aura: "Aura grants {0:+d}% to
+        # all Maximum Elemental Resistances" and "Aura grants {0}% more Elemental Ailment Threshold" (dread_banner.csd;
+        # DreadBannerPlayer per level, 4 / 60 at level 1, game 26650308). PoB's statMap maps only an OLD stat
+        # base_skill_buff_stun_and_ailment_threshold_+%_final_to_apply that no game row carries (checked: the three Stats
+        # ids over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: only DreadBannerPlayer carries the two current
+        # ones; act_str.lua 3982-3989, SkillStatMap.lua and Modules/ hold neither current id), so it applies neither. Now
+        # both at the skill's own values under PoB's BannerPlanted box (the placed-banner share, as War Banner's speed
+        # above, ONE reader); aura effect not read on them (the lower reading).
+        dread = next((s for s in build.call("activeSkills", levelStats=[DREAD_BANNER])["skills"]
+                      if s.get("name") == DREAD_BANNER and not s.get("disabled")), None) if any(
+            n.get("name") == DREAD_BANNER and n.get("enabled", True)
+            for g in build.groups() if g.get("enabled", True) for n in g.get("gems") or []) else None
+        if dread is not None:
+            dread_mods, dread_notes = models.dread_banner_mods(dread.get("levelStats") or {})
+            hand_mods, hand_notes = hand_mods + dread_mods, hand_notes + dread_notes
         # (MECHC50; RESEARCH42 R42-12, MEDIUM-HIGH: "exerted" in a stat id is the text's "Empowered", e.g.
         # warcry_grant_damage_+%_to_exerted_attacks "Empowered Attacks deal {0}% increased Damage") Righteous Descent's
         # Empowered set (RighteousDescentPlayerBoosted, the only set with base_skill_exerted_itself: other.lua 14417) IS an
@@ -7466,7 +7483,8 @@ class Assumptions:
                 (s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[main.name])["skills"]
                  if s.get("name") == main.name and not s.get("disabled")), {})
             action_raise = models.number(action_level.get(models.ACTION_STUN_STAT))
-            action_immune = models.number(action_level.get(models.UNSTUNNABLE_STAT)) > 0
+            action_immune = (models.number(action_level.get(models.UNSTUNNABLE_STAT)) > 0
+                             or models.number(action_level.get(models.ACTIVE_BLOCK_UNSTUNNABLE_STAT)) > 0)  # (MECHD15)
         if action_raise > 0 or action_immune:
             action_lost, action_how, action_rows = models.action_light_stun_lost(
                 light_read, action_raise, main_time_share(build, main, hits=False),

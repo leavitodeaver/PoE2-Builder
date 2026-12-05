@@ -42,3 +42,38 @@
             "gem_stat_descriptions.csd crossbow_reload_on_heavy_stun"]
   test_in_game: "Heavy Stun a dummy with a supported crossbow skill mid-clip: the clip refills at once."
   status: proposed
+
+- id: model-mechd15-shield-charge-unstunnable
+  title: Shield Charge can't be Stunned while charging (Light Stuns on you)
+  kind: model
+  model: light_stun_on_you
+  stats: ["active_block_cannot_be_stunned"]
+  skill: [Shield Charge]
+  confidence: datamined
+  notes: "models.action_light_stun_lost(immune=True) via Assumptions (models.ACTIVE_BLOCK_UNSTUNNABLE_STAT): as the
+    MAIN skill, no Light Stun time lost for its share of the fight. No stat text in any .csd; read by its id and Shield
+    Charge's ActiveSkills text ('While charging, your Shield is raised and you will Block all incoming Blockable hits'),
+    MEDIUM-LOW. (checked: the Stats ids holding active_block over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills:
+    ShieldChargePlayer's implicit only; PoB maps none.) As a side press nothing to act on (the Light Stun loss is read on
+    the main skill's Speed)."
+  sources: ["builder/search/models.py ACTIVE_BLOCK_UNSTUNNABLE_STAT, action_light_stun_lost",
+            "builder/search/assumptions.py (the Light Stun block)", "ActiveSkills channel_shield_charge"]
+  status: approved
+
+- id: model-mechd15-dread-banner-aura
+  title: Dread Banner's aura, Maximum Elemental Resistances and more Elemental Ailment Threshold (PoB maps an old id)
+  kind: model
+  model: banner
+  stats: ["base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply",
+          "base_skill_buff_ailment_threshold_+%_final_to_apply"]
+  skill: [Dread Banner]
+  confidence: datamined
+  notes: "models.dread_banner_mods via Assumptions.models: '+N% to all Maximum Elemental Resistances' and 'N% more
+    Elemental Ailment Threshold' at the skill's own level values, each under PoB's BannerPlanted box (the placed-banner
+    share, Conditions._banner_share; one reader with War Banner's speed). PoB's statMap (act_str.lua 3982-3989) maps
+    only base_skill_buff_stun_and_ailment_threshold_+%_final_to_apply, which no game row carries (checked: the three
+    Stats ids over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills, game 26650308; SkillStatMap.lua and Modules/
+    hold neither current id), so it applied neither. Aura effect not read on them (the lower reading)."
+  sources: ["builder/search/models.py dread_banner_mods", "specific_skill_stat_descriptions/dread_banner.csd",
+            "PoB Data/Skills/act_str.lua 3929-4000"]
+  status: approved

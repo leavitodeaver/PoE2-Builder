@@ -77,6 +77,9 @@ def test_heavy_stun_reload_registered():
 @pytest.mark.parametrize("stat, skill", [
     ("always_light_stun", "Raise Shield"),
     ("always_light_stun", "Parry"),
+    ("active_block_cannot_be_stunned", "Shield Charge"),
+    ("base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply", "Dread Banner"),
+    ("base_skill_buff_ailment_threshold_+%_final_to_apply", "Dread Banner"),
 ])
 def test_mechd15_model_entries_cover_their_stats(stat, skill):
     found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
@@ -95,3 +98,17 @@ def test_heavy_stun_reload_reaches_gem_stat_model(stunning):
     mine = [m for m in mods if m.get("entry") == "support-mechd15-heavy-stun-reload"]
     assert mine and mine[0]["skill"] == "Galvanic Shards"
     assert any("more Attack Speed" in n["basis"] for n in notes if n.get("entry") == "support-mechd15-heavy-stun-reload")
+
+
+def test_shield_charge_reads_as_unstunnable():
+    assert models.ACTIVE_BLOCK_UNSTUNNABLE_STAT == "active_block_cannot_be_stunned"
+    lost, how, rows = models.action_light_stun_lost({"StunThreshold": 1.0}, 0.0, 0.5, lambda s: 0.1, immune=True)
+    assert lost == 0.05 and "can't be Stunned" in how
+
+
+def test_dread_banner_aura_lines_under_banner_planted():
+    mods, notes = models.dread_banner_mods({models.DREAD_MAX_RES_STAT: 4, models.DREAD_AILMENT_STAT: 60})
+    assert [m["line"] for m in mods] == ["+1% to all Maximum Elemental Resistances", "1% more Elemental Ailment Threshold"]
+    assert [m["scale"] for m in mods] == [4, 60]
+    assert all(m["when"] == [{"pob": "BannerPlanted"}] for m in mods) and notes
+    assert models.dread_banner_mods({}) == ([], [])
