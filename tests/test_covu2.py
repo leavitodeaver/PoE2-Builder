@@ -128,3 +128,8 @@ def test_clock_starts_cut_the_recharge_wait():
     assert objective.es_recharge({**stats, flasks.ES_RANDOM_START_FIELD: r}, L)[1] > plain
     for line in (*lines, "Your Energy Shield Recharge starts when your Minions are Reformed"):
         assert model_entry(line) is not None, line
+
+
+def test_abyssal_timeless_unstable_line_is_a_crafting_rule():
+    entry, lines = translate("Desecration makes this item unstable")
+    assert entry.id == "no-effect-covu2-abyssal-timeless-unstable" and lines == []

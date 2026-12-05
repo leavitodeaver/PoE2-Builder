@@ -161,3 +161,20 @@
             "builder/search/objective.py (recharge_share, es_recharge)", "builder/search/assumptions.py (es_clock_starts)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua:1300-1325"]
   status: proposed
+
+- id: no-effect-covu2-abyssal-timeless-unstable
+  title: 'The Abyssals' Timeless jewel (Amanamu seed), "Desecration makes this item unstable": a crafting rule; the conquest itself comes from the seed line'
+  kind: pob_gap
+  match: '^Desecration makes this item unstable$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    COVU2: the third line of the jewel's one seed stat description (PoB ModItemExclusive 4658
+    UniqueJewelAlternateTreeInRadiusAbyssal: "Glorifying the defilement of N souls in tribute to Amanamu" / "Passives in
+    radius are Conquered by the Abyssals" / "Desecration makes this item unstable", one trade hash; ModScalability 9853
+    the same three as one text). It names what Desecrating the item does (a crafting outcome), not a stat on the
+    character: no number to apply. The conquest is applied from the seed line (PoB's JewelData conqueredBy, ModCache 7873,
+    and the bridge's TIMELESS1 block: see no-effect-covu1-timeless-conquered-line).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:4658", "vendor/PathOfBuilding-PoE2/src/Data/ModScalability.lua:9853",
+            "ledger/entries/items-covu1.yaml (no-effect-covu1-timeless-conquered-line)"]
+  status: proposed
