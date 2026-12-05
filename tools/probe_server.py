@@ -555,8 +555,32 @@ class Server:
         for folder in ("inbox", "claimed", "out", "servers", "cancel"):
             (spool / folder).mkdir(parents=True, exist_ok=True)
 
+    def _handover_stop(self) -> bool:
+        """(PERF27) SPOOL/STOP written by `handover` for THIS server ("handover <name>"): it drains the OLD server (and
+        ends the old keeper) while this one, started beside it, goes on accepting. A plain `stop` overwrites it."""
+        try:
+            return (self.spool / "STOP").read_text(encoding="utf-8").strip() == f"handover {self.name}"
+        except OSError:
+            return False
+
+    def _stopping(self) -> bool:
+        return (self.spool / "STOP").exists() and not self._handover_stop()
+
+    def _end_handover(self) -> None:
+        """(PERF27) Once no other server's process is up, the handover is over: remove its STOP, so this server's keeper
+        check starts a keeper again and later stops work as before."""
+        if not self._handover_stop():
+            return
+        others = [b for b in servers(self.spool) if b.get("job") != self.name and b.get("state") not in ("gone",)]
+        if not others:
+            try:
+                (self.spool / "STOP").unlink()
+                _log(self.spool, f"handover done: the old server has ended; {self.name} serves alone")
+            except OSError:
+                pass
+
     def state(self) -> str:
-        if (self.spool / "STOP").exists() or (self.end_at and _now() >= self.end_at):
+        if self._stopping() or (self.end_at and _now() >= self.end_at):
             return "draining"
         if self.held or self.no_start:
             return f"held: {self.held or self.no_start}"
@@ -780,6 +804,7 @@ class Server:
                 if _now() >= next_hold:
                     next_hold = _now() + HOLD_POLL_SECONDS
                     self._follow_setting()
+                    self._end_handover()
                     try:
                         self._watch_holds()
                     except Exception as error:  # a check that fails holds the server (never runs blind)
@@ -818,6 +843,38 @@ class Server:
                 pass
             _log(self.spool, f"server {self.name} down")
         return 0
+
+
+def handover(spool: Path, wait_seconds: float = 90.0) -> int:
+    """(PERF27) Replace the running server with this folder's code WITHOUT a gap: start a new server beside it (its own
+    lock), and once that one is ACCEPTING, write STOP "handover <new name>": the old server drains (its running probes
+    finish there; it claims nothing new), the old keeper ends, and the new server ignores that STOP. Clients waiting in
+    the inbox see an accepting server the whole time, so none takes its probe back to the queue; the new server claims
+    them. When the old server's process has ended, the new one removes STOP and starts its own keeper."""
+    before = {b["job"] for b in servers(spool) if b.get("state") not in ("gone", "unreadable")}
+    if not before:
+        print("probe_server: no server is up: use `start`", file=sys.stderr)
+        return 2
+    for name in ("server-beside.lock",):
+        holder = _OneOnly(spool / name)
+        if not holder.take():
+            print(f"probe_server: a server already holds {name} (a handover is under way?)", file=sys.stderr)
+            return 2
+        holder.handle.close()
+    _detached([sys.executable, str(Path(__file__).resolve()), "serve", "--spool", str(spool), "--beside"], spool / "server.out")
+    end = _now() + wait_seconds
+    new = None
+    while _now() < end and new is None:
+        time.sleep(1)
+        new = next((b["job"] for b in servers(spool) if b["job"] not in before and b.get("state") == "accepting"), None)
+    if new is None:
+        print("probe_server: the new server did not come up accepting: NOTHING was stopped (check server.out; the old server "
+              "goes on)", file=sys.stderr)
+        return 1
+    (spool / "STOP").write_text(f"handover {new}", encoding="utf-8")
+    _log(spool, f"handover: {new} accepting; the old server(s) {sorted(before)} drain (their running probes finish)")
+    print(f"probe_server: {new} is accepting; {sorted(before)} drain(s) and end when their running probes do")
+    return 0
 
 
 def keep(spool: Path) -> int:
@@ -861,7 +918,8 @@ def main(argv: list[str]) -> int:
     serve.add_argument("--minutes", type=float, default=None, help="(tests) end by itself after this long")
     serve.add_argument("--no-holds", action="store_true", help="(tests only) don't read the queue's holds")
     serve.add_argument("--no-keeper", action="store_true", help="(tests) don't start a keeper")
-    for name in ("start", "keep", "stop", "status"):
+    serve.add_argument("--beside", action="store_true", help="(handover) a lock of its own, beside a draining old server")
+    for name in ("start", "keep", "stop", "status", "handover"):
         sub.add_parser(name).add_argument("--spool", default=str(SPOOL))
     jobs = sub.add_parser("jobs", help="(PERF27) how many runs at once (1-4): the running server follows it within seconds")
     jobs.add_argument("n", type=int, nargs="?")
@@ -870,7 +928,7 @@ def main(argv: list[str]) -> int:
     spool = Path(args.spool)
     spool.mkdir(parents=True, exist_ok=True)
     if args.what == "serve":
-        only = _OneOnly(spool / "server.lock")
+        only = _OneOnly(spool / ("server-beside.lock" if args.beside else "server.lock"))
         if not only.take():
             print("probe_server: a server is already up on this spool", file=sys.stderr)
             return 0
@@ -893,6 +951,8 @@ def main(argv: list[str]) -> int:
         proc = _detached([sys.executable, str(Path(__file__).resolve()), "keep", "--spool", str(spool)], spool / "keeper.out")
         print(f"probe_server: keeper started (pid {proc.pid}); it starts the server; log {spool / 'server.log'}")
         return 0
+    if args.what == "handover":
+        return handover(spool)
     if args.what == "jobs":
         if args.n is None:
             print(f"probe_server: runs at once: {jobs_setting(spool)} (settings.json; default {JOBS_AT_ONCE}, at most {MAX_JOBS})")

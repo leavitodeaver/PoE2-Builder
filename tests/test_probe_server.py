@@ -740,3 +740,45 @@ def test_the_clients_expected_wait_follows_the_servers_runs_at_once(tmp_path, mo
     assert client._server_choice(spool, 10)[0] == "X"
     beat()  # an older server's beat without the field: 2
     assert client._server_choice(spool, 10)[0] is None
+
+
+def test_a_handover_replaces_the_server_with_no_gap_and_loses_no_probe(tmp_path, queue_dir, monkeypatch):
+    """(PERF27) `handover`: a new server starts beside the old one; once it accepts, the old one drains: its RUNNING probes
+    finish there, a WAITING probe is never taken back to the queue (an accepting server is always up) and the new server
+    answers it; when the old server has ended, the new one removes STOP and starts a keeper."""
+    monkeypatch.setenv("POE2_PROBE_NO_BOOKING", "1")
+    spool = tmp_path / "spool"
+    env = {**os.environ, "PC_QUEUE_DIR": str(queue_dir), "POE2_PROBE_NO_BREAKAWAY": "1", "POE2_PROBE_HOLD_GRACE": "1"}
+    tool = [sys.executable, str(ROOT / "tools" / "probe_server.py")]
+    run = lambda *a: subprocess.run(tool + [*a, "--spool", str(spool)], env=env, capture_output=True, text=True,  # noqa: E731
+                                    timeout=180, stdin=subprocess.DEVNULL, creationflags=ps.NO_WINDOW)
+    run("start")
+    try:
+        assert _wait(lambda: any(b.get("state") == "accepting" for b in ps.servers(spool)), 60)
+        old = next(b["job"] for b in ps.servers(spool) if b.get("state") == "accepting")
+        long_ones = [_in_thread(argv=[sys.executable, "-c", TICKER, "30"], job="POE2T0", minutes=2, cwd=tmp_path, spool=spool)
+                     for _ in range(2)]
+        assert _wait(lambda: any(len(b.get("running") or []) == 2 for b in ps.servers(spool)), 30)
+        waiting = _in_thread(argv=[sys.executable, "-c", "print('claimed by the new server')"], job="POE2T0", minutes=2,
+                             cwd=tmp_path, spool=spool)
+        assert _wait(lambda: len(list((spool / "inbox").glob("*.json"))) == 1, 15)
+        out = run("handover")
+        assert out.returncode == 0, out.stderr
+        new = next(b["job"] for b in ps.servers(spool) if b["job"] != old)
+        for worker, _ in long_ones:
+            worker.join(120)
+        waiting[0].join(120)
+        for _, box in long_ones:
+            assert box["r"].via == f"server {old}" and box["r"].code == 0 and "done" in box["r"].output  # finished there
+        assert waiting[1]["r"].via == f"server {new}" and "claimed by the new server" in waiting[1]["r"].output
+        assert _wait(lambda: not (spool / "STOP").exists(), 60)  # the old server ended: the handover is over
+        assert _wait(lambda: [b["job"] for b in ps.servers(spool) if b.get("state") == "accepting"] == [new], 30)
+        keeper = lambda: ps._read_json(spool / "keeper.json")  # noqa: E731
+        assert _wait(lambda: keeper() and ps._alive(int(keeper()["pid"])), 60)  # a keeper again
+        log = (spool / "server.log").read_text(encoding="utf-8")
+        assert "handover: " in log and "handover done" in log and "keeper down (STOP)" in log
+    finally:
+        run("stop")
+        assert _wait(lambda: not any(b.get("state") != "gone" for b in ps.servers(spool)), 90)
+        info = ps._read_json(spool / "keeper.json")
+        assert _wait(lambda: not info or not ps._alive(int(info["pid"])), 30)
