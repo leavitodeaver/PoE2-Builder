@@ -83,3 +83,16 @@ def test_the_rod_bursts_are_added_for_a_beam_maker_only():
     assert models.added_total(mods) == pytest.approx(20000.0) and "8 times" in notes[0]["basis"]
     assert models.rod_burst_model(rod, 3.0, 3, 2, 0.5, 5000.0, "test") == ([], [])
     assert models.rod_burst_model(la, 3.0, 3, 2, 0.0, 5000.0, "test") == ([], [])
+
+
+BATCH3 = [("cannot_chain_to_previous_targets", "Coursing Current"),
+          ("projectile_only_collide_with_wet_targets", "Coursing Current"),
+          ("spread_contagion_base_radius_when_using_corpse", "Detonate Dead"),
+          ("spread_contagion_base_radius_when_using_corpse", "Decompose"),
+          ("skill_is_not_considered_a_skill", "Abyssal Apparition")]
+
+
+@pytest.mark.parametrize("stat, skill", BATCH3)
+def test_ramp14_batch3_marked(stat, skill):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and "ramp14" in got[1], got

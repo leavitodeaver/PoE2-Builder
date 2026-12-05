@@ -71,3 +71,79 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (LightningRodPlayer, LightningArrowPlayer)"]
   test_in_game: "Fire 1 Lightning Rod at a boss and Lightning Arrow it: count the Rod's bursts before it disappears (8)."
   status: proposed
+
+- id: no-effect-ramp14-coursing-current-targets
+  title: "Coursing Current can't chain back to the Shocked enemy it starts from and collides only with Drenched targets: no hit on a lone boss (models.coursing_current_note)"
+  kind: gem_stat
+  match: '^(cannot_chain_to_previous_targets|projectile_only_collide_with_wet_targets)$'
+  replace: []
+  stats: ["cannot_chain_to_previous_targets", "projectile_only_collide_with_wet_targets"]
+  skill: [Coursing Current]
+  confidence: MEDIUM (lone boss)
+  notes: >-
+    The game (ActiveSkills triggered_deadly_current 26650308): "Sends a Chaining Lightning Projectile from the Shocked
+    enemy towards a nearby Drenched enemy"; skill_stat_descriptions.csd "Projectiles can only collide with Drenched
+    targets"; cannot_chain_to_previous_targets has no text (read from the id). Both sit on TriggeredDeadlyCurrentPlayer
+    alone (checked: PoB's skill data, every Data/Skills/*.lua; the game's stat sets). These two stats are what keep the
+    projectile off the boss it starts from: on a lone boss there's no other Drenched enemy, so Coursing Current hits
+    nothing (RESEARCH22 #129, MEDIUM; models.coursing_current_note says so in a 0 row), and with adds it goes from the
+    boss to them and can't chain back. PoB scores it 0 too (its player trigger calculation is off: CalcPerform.lua,
+    CalcOffence.lua), so PoB and the game agree on the boss: the stats move no number on the boss. Against adds it would
+    hit them (out of the boss scope, said in the row). Second source (poe2db Coursing_Current, 5 Dec): "Projectiles can
+    only collide with Drenched targets", "cannot chain to previous targets [1]", "Chains 6 times"; it doesn't say
+    whether the start enemy can be hit (the reading above, MEDIUM).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportDeadlyCurrentPlayer, TriggeredDeadlyCurrentPlayer)",
+            "data/game-26650308/tables/ActiveSkills.json (triggered_deadly_current)",
+            "builder/search/models.py (coursing_current_note)"]
+  test_in_game: "Not needed (a lone boss): the projectile has no second Drenched target."
+  status: proposed
+
+- id: no-effect-ramp14-contagion-corpse-spread
+  title: "Detonate Dead's / Decompose's Contagion spread radius from a Contagion-carrying corpse: no such corpse beside a lone boss (death_spread_notes)"
+  kind: gem_stat
+  match: '^spread_contagion_base_radius_when_using_corpse$'
+  replace: []
+  stats: ["spread_contagion_base_radius_when_using_corpse"]
+  skill: [Detonate Dead, Decompose]
+  confidence: MEDIUM (lone boss)
+  notes: >-
+    The game: DetonateDeadPlayer 26, CorpseCloudPlayer (Decompose) 28 (both sets) (PoB act_int.lua; no description text:
+    read from the id with Contagion's own text). Contagion (ActiveSkills contagion): "Reanimating or detonating a corpse
+    affected by Contagion will cause the Minion or explosion to spread Contagion" (the stat: that spread's radius). A
+    corpse carries Contagion only if its enemy died while affected (Contagion afflicts "a single enemy"; nothing puts it
+    on a corpse). Against a lone boss no enemy dies beside it (the boss's own death ends the fight), so there's no such
+    corpse: the spread moves nothing (MECH112's death_spread_notes, the same reading for Contagion's death spread). With
+    a preset's adds, an add that dies with Contagion already spreads it on death (its death-spread row; where the adds
+    die isn't in the presets: not added, an UNDERCOUNT there, said); the corpse's second spread only refreshes
+    Contagion on enemies near it, the boss's Contagion kept up by the build's own casts in any case. Second source
+    (poe2db Detonate_Dead / Decompose / Contagion, 5 Dec): "spread contagion base radius when using corpse [26]" / [28]
+    with no text; Contagion's "Reanimating or detonating a corpse affected by Contagion will cause the Minion or
+    explosion to spread Contagion on hit".
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (CorpseCloudPlayer, DetonateDeadPlayer)",
+            "data/game-26650308/tables/ActiveSkills.json (contagion)", "builder/search/models.py (death_spread_notes)"]
+  test_in_game: "Not needed (a lone boss)."
+  status: proposed
+
+- id: no-effect-ramp14-apparition-not-a-skill
+  title: "Abyssal Apparition 'is not considered a skill': no skill use, no 'all skills' levels: abyssal_apparition_model already reads it so"
+  kind: gem_stat
+  match: '^skill_is_not_considered_a_skill$'
+  replace: []
+  stats: ["skill_is_not_considered_a_skill"]
+  skill: [Abyssal Apparition]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game: TriggeredAbyssalApparitionPlayer carries skill_is_not_considered_a_skill (PoB other.lua; no description
+    text in any statdescriptions .csd: its meaning read from the id, UNVERIFIED). Read as: the Apparition's trigger is
+    not a skill of yours, so it isn't a skill use (no on-use effects, no "skills used Recently") and gains no "+N to Level
+    of all Skills". models.abyssal_apparition_model (GEM29 / GEM30) already counts it so: its level from the character
+    level alone (APPARITION_LEVEL_REQ, R40-7), the clone's cast as a DPS MORE on the main skill with no use of its own
+    (checked: grep of builder/ for Apparition: abyssal_apparition_model and MECHC38's charge note only, no use-rate or
+    on-use reader counts it). So the stat moves no number beside that model. If the stat meant otherwise (the clone's
+    cast not counted as the spell's use for its own on-use effects), the model's DPS MORE copies the spell's hits only,
+    so that reading changes nothing either. Second source (poe2db Abyssal_Apparition, 5 Dec): "skill is not considered
+    a skill [1]", no text or explanation.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (TriggeredAbyssalApparitionPlayer)",
+            "builder/search/models.py (abyssal_apparition_model, APPARITION_LEVEL_REQ)"]
+  test_in_game: "Not needed."
+  status: proposed
