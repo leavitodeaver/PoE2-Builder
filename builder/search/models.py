@@ -16165,8 +16165,10 @@ CALTROPS_A_ROLL, CALTROPS_MAX, CALTROPS_SECONDS = 3.0, 20.0, 8.0
 
 def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, moving_how: str = "",
                             every: float = DODGE_EVERY, main_dps: float = 0.0, roll_seconds: float = DODGE_ROLL_SECONDS,
-                            charged: bool = False, main: str = "") -> tuple[float, list[dict], list[dict]]:
+                            charged: bool = False, main: str = "",
+                            allowed: float = CALTROPS_MAX) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Trail of Caltrops (see above): `hit` one Caltrop's damage on the boss (PoB's),
+    `allowed` the build's active Caltrops (COVP3: caltrops_allowed, the gem's quality line on top of the 20),
     `projectiles` its projectile count, `moving` the most of the fight the boss moves (bosses.moving_ceiling); the rolls'
     time comes off `main` (the user, 7 Nov: a build that relies on rolling loses the time its rolls take; `charged`: another
     model already charges it), and the player rolls for them only when the Caltrops beat that lost time."""
@@ -16174,7 +16176,8 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
     if hit <= 0:
         return 0.0, [], []
     per = CALTROPS_A_ROLL * max(number(projectiles), 1.0)
-    laid = min(per / every, CALTROPS_MAX / CALTROPS_SECONDS)
+    allowed = max(number(allowed), 1.0)
+    laid = min(per / every, allowed / CALTROPS_SECONDS)
     dps = laid * hit
     moving = min(max(number(moving), 0.0), 1.0)
     busy = 0.0 if charged else min(roll_seconds / every, 0.95)
@@ -16195,7 +16198,7 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
         "confidence": "LOW", "entry": TRAIL_CALTROPS_ENTRY,
         "basis": (f"PoB gives the Caltrops no rate (0 DPS). The game: {per:g} Caltrops a dodge roll (3 x {max(number(projectiles), 1.0):g} "
                   f"projectiles), one roll every {every:g} s (the user's default against a boss), at most "
-                  f"{CALTROPS_MAX:g} active for {CALTROPS_SECONDS:g} s: {laid:.2f} a second, each set off by the boss where "
+                  f"{allowed:g} active for {CALTROPS_SECONDS:g} s: {laid:.2f} a second, each set off by the boss where "
                   f"it stood (RESEARCH35 R35-23: they hit a boss that stands still, MEDIUM-LOW), at {hit:,.1f} each"),
         "play": (f"Roll past a boss that's standing still: your Caltrops land where it was. Boss standing still: {dps:,.1f} "
                  f"DPS; moving as much as it can ({moving_how or f'{moving:.0%} of the fight'}): {dps * (1 - moving):,.1f}; "
@@ -39323,8 +39326,10 @@ def volcano_spray_hits(sets: list[dict], boss_radius: float, speed_mod: float = 
 def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dict],
                           forbidden: set[str] = frozenset(), dodges: float = 0.0, cast_rate: float = 0.0,
                           slams: tuple[float, str] = (0.0, ""), lifetime: float = 0.0, boss_radius: float = 0.5,
-                          speed_mod: float = 1.0, boss: dict | None = None) -> tuple[list[dict], list[dict]]:
-    """Volcano's eruption channelled to its best stage count against PoB's one hit a cast time (see above). `dodges` the
+                          speed_mod: float = 1.0, boss: dict | None = None, limit: float = 1.0
+                          ) -> tuple[list[dict], list[dict]]:
+    """Volcano's eruption channelled to its best stage count against PoB's one hit a cast time (see above). `limit` the
+    Volcanoes allowed at once (COVP3: volcano_base_number_of_geysers_allowed + the build's Limit sources). `dodges` the
     dodge rolls a second the build makes anyway, `cast_rate` its casts a second (R42-25's row); `slams` (the build's
     Slams a second, which), `lifetime` the Volcano's duration (s; 0: its base 8 s) for the sprays (MECHB60; in the
     headline since MECHB61, R57-5), `boss_radius` (m) and `speed_mod` (its projectile speed modifier) for their hits."""
@@ -39348,7 +39353,8 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
         if cast_rate > 0:  # (MECHB60's rows; MECHB61: the headline, R57-5)
             life = lifetime if lifetime > 0 else VOLCANO_SECONDS
             casts = cast_rate / (2 + best)  # (eruptions a second: each recast removes the old Volcano)
-            up = min(life, 1 / casts) if casts > 0 else life
+            limit = max(number(limit), 1.0)  # (COVP3: VOLCANO_LIMIT_STAT's note)
+            up = min(life, limit / casts) if casts > 0 else life
             timed = casts * up / VOLCANO_SPRAY_EVERY
             slammed = min(max(slams[0], 0.0) * min(1.0, casts * up), VOLCANO_SLAM_LIMIT * casts)
             per = projectile / (eruption * cast_rate)
@@ -39363,8 +39369,8 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
                 spray_gain *= v_stay
                 hits_how += f"; the boss within its {v_reach:.2f} m disc {v_how} (MECHB116, the one rule)"
             spray_how = (f"; its sprays (\"Fires Projectiles every {VOLCANO_SPRAY_EVERY:g} seconds, or when Slammed\"): "
-                         f"each Volcano lives {up:.2f} s (its {life:g} s, or until the next eruption's recast removes it: "
-                         f"Limit 1, HIGH), {timed:.2f} timed sprays a second"
+                         f"each Volcano lives {up:.2f} s (its {life:g} s, or until a recast past its Limit removes it: "
+                         f"Limit {limit:g}, HIGH), {timed:.2f} timed sprays a second"
                          + (f" + {slammed:.2f} from {slams[1]}'s Slams (at most {VOLCANO_SLAM_LIMIT:g} a Volcano)"
                             if slammed > 0 else " (no Slam skill to Slam it)")
                          + f"; {hits_how}: +{spray_gain:.3f} on the eruptions' x{factor:.3f}")
@@ -47562,3 +47568,78 @@ def rolling_magma_model(main: "Skill | None", chains: float, more: float, area: 
     if hits <= 1.0 + 1e-9:
         return [], [note]
     return [raw_mod("Damage", "MORE", 100.0 * (hits - 1), skill=main.name, tag=MAGMA_ENTRY, hit_only=True)], [note]
+
+
+# COVP3 (the coverage lane, gem-stat "behaviour" slice after COVP2; 5 Dec 2026). Skill Limits PoB never reads, each read
+# from the build (THE USER's rule: the rate is the build's). KeywordPopups Limit (game 26650308): "If a new effect is
+# created while at the maximum number of effects, the oldest effect will dissapear. Certain support gems and items can
+# modify skill effect limits." The bridge's useRates instanceLimit reads only "number_of_X_allowed" ids, so these three
+# were read nowhere (checked: grep of the ids over builder/ and engine/bridge.lua: none; PoB: only the skill data).
+#
+# Caltrops (maximum_caltrops_allowed): the gem's text "a maximum of 20 Caltrops can be active at once" is the base (no
+# stat carries the 20: TriggeredTrailOfCaltropsPlayer's stat sets hold none); its quality line "+0.25 to Limit per 1%
+# quality" (GrantedEffectQualityStats TriggeredTrailOfCaltropsPlayer, maximum_caltrops_allowed 250 per mille) adds to it:
+# 25 at 20% quality. The only carrier (checked: Stats ids holding "caltrop" (8) over Mods, PassiveSkills,
+# GrantedEffectStatSets / QualityStats, SoulCoreStats, ActiveSkills: that quality row alone; PoB grep: act_dex.lua 9906
+# only). The skill isn't typed Limit (PoB skillTypes), so Overabundance and "+N to Limit" lines don't reach it.
+# trail_of_caltrops_model's cap of laid Caltrops (allowed / 8 s) reads it. Moves Trail of Caltrops builds whose rolls lay
+# more than 2.5 a second (several projectiles): up.
+CALTROPS_LIMIT_STAT = "maximum_caltrops_allowed"
+CALTROPS_LIMIT_ENTRY = "model-covp3-caltrops-limit"
+
+
+def caltrops_allowed(level_stats: dict) -> float:
+    """Active Caltrops allowed: the gem's 20 + its quality's maximum_caltrops_allowed (see above)."""
+    return CALTROPS_MAX + max(number((level_stats or {}).get(CALTROPS_LIMIT_STAT)), 0.0)
+
+
+# Volcano (volcano_base_number_of_geysers_allowed 1, VolcanoPlayer's constant; "+N to Limit" reaches it: it is typed
+# Limit): volcano_channel_model's sprays took Limit 1 (each recast removes the old Volcano). With Limit L each Volcano
+# lives min(its duration, L / eruptions a second): more timed sprays. Read as Assumptions.stat_limit (the stat,
+# Overabundance's base_limit_+ / double Limit, the build's "+N to Limit" lines by type). Carriers of the base stat
+# (checked: Stats ids holding "geyser" / "volcano" over GrantedEffectStatSets, QualityStats, Mods, PassiveSkills,
+# SoulCoreStats: VolcanoPlayer's constant (its Projectile / Slam sets list it as ignored) only). Moves Volcano builds with
+# a Limit source (Overabundance, Idol of Uldurn, the Elemental Alloy, Stormweaver's notable): up, through the sprays.
+VOLCANO_LIMIT_STAT = "volcano_base_number_of_geysers_allowed"
+VOLCANO_LIMIT_ENTRY = "model-covp3-volcano-limit"
+
+
+# Frost Bomb (base_maximum_number_of_frost_bombs 1, its alt quality +0.15 a 1%: 4 at 20% Quality). A bomb deals its
+# damage when it Detonates at the end of its fuse (FROST_BOMB_DETONATION 4 s; PoB's DetonationTime: Long Fuse lengthens,
+# Short Fuse shortens it; "not affected by duration modifiers"). A new bomb past the Limit makes "the oldest effect ...
+# dissapear" (KeywordPopups Limit): read as gone WITHOUT detonating (UNVERIFIED: a row, x1.00, if it detonates as it
+# goes). So at most L / fuse bombs detonate a second whatever the cast rate; PoB scores every cast (its Speed, capped by
+# the 6 s cooldown only). Binds when cast faster than that: cooldown recovery past +50% at the base fuse, Long Fuse II's
+# 6.8 s fuse against the 6 s cooldown, a Cast on X / totem trigger. The player then casts no faster than L / fuse (the
+# freed time not given to another skill here: the lower reading). Applied to the main skill (a DPS MORE, its hit part
+# too: "hit_cut"); a side Frost Bomb (the Exposure use) keeps its rate (its pulses apply before it goes: GAP, its
+# damage, not counted here). Carriers (checked: Stats ids holding "frost_bomb" over Mods, PassiveSkills,
+# GrantedEffectStatSets / QualityStats, SoulCoreStats: FrostBombPlayer's constant and alt quality; the frost_bomb_*
+# Enchantment ModTypes are PoE1 leftovers with no Mods row; PoB: act_int.lua only). Typed Limit and Orb: Overabundance
+# and the Limit / Orb Limit lines reach it (stat_limit).
+FROST_BOMB_LIMIT_STAT = "base_maximum_number_of_frost_bombs"
+FROST_BOMB_LIMIT_ENTRY = "model-covp3-frost-bomb-limit"
+
+
+def fuse_limit_model(main: "Skill | None", speed: float, fuse: float, limit: float,
+                     forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Frost Bomb as the main skill held to `limit` bombs detonating per `fuse` seconds (see above);
+    `speed` PoB's casts a second."""
+    if main is None or main.name != FROST_BOMB or FROST_BOMB_LIMIT_ENTRY in forbidden:
+        return [], []
+    speed, fuse, limit = max(number(speed), 0.0), number(fuse) or FROST_BOMB_DETONATION, max(number(limit), 1.0)
+    most = limit / fuse
+    if speed <= most + 1e-9:
+        return [], []
+    factor = most / speed
+    mod = raw_mod("DPS", "MORE", 100.0 * (factor - 1), main.name, tag=FROST_BOMB_LIMIT_ENTRY)
+    mod["hit_cut"] = factor
+    return [mod], [{
+        "label": f"{main.name}: at most {limit:g} bomb(s) per {fuse:.2f} s fuse detonate*", "value": f"x{factor:.3f}",
+        "confidence": "MEDIUM-LOW", "entry": FROST_BOMB_LIMIT_ENTRY,
+        "basis": (f"PoB casts it {speed:.3f} times a second; its Limit is {limit:g} (base_maximum_number_of_frost_bombs with "
+                  f"the build's Limit sources) and each bomb detonates {fuse:.2f} s after the cast, so a cast past the "
+                  f"Limit removes the oldest before it detonates (KeywordPopups Limit): {most:.3f} detonations a second at "
+                  f"most, x{factor:.3f}. Row: a removed bomb detonating as it goes (UNVERIFIED) x1.00"),
+        "play": (f"Cast {main.name} no faster than once per {1 / most:.2f} s so every bomb detonates; more Limit (quality, "
+                 f"Overabundance) or a shorter fuse lifts it")}]

@@ -4928,8 +4928,11 @@ def trail_of_caltrops(build: Build, stats: dict, main: models.Skill | None = Non
     moving, how = bosses.moving_ceiling(stats)
     roll = (stats.get("_dodge_roll") or {}).get("seconds", models.DODGE_ROLL_SECONDS)
     main_dps = models.number(build.call("stats", fields=["CombinedDPS"]).get("CombinedDPS"))
+    level = (main_row(build.call("activeSkills", levelStats=[models.CALTROPS])["skills"], models.CALTROPS,
+                      group["index"]) or {}).get("levelStats") or {}  # (COVP3: the gem's quality Limit)
     return models.trail_of_caltrops_model(hit, projectiles, moving, how, main_dps=main_dps, roll_seconds=roll,
-                                          charged=charged, main=main.name if main is not None else "")
+                                          charged=charged, main=main.name if main is not None else "",
+                                          allowed=models.caltrops_allowed(level))
 
 
 def _child_left(build: Build, group: dict) -> float:
@@ -8209,9 +8212,19 @@ class Assumptions:
                 number((next(iter(build.call("useRates", indices=[group["index"]])["rates"]), None) or {}).get("duration")),
                 bosses_mod.hit_radius({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)})[0],
                 number(build.call("stats", fields=["ProjectileSpeedMod"]).get("ProjectileSpeedMod")) or 1.0,  # (MECHB61)
-                stats)  # (MECHB116: the boss leaving the sprays' disc)
+                stats,  # (MECHB116: the boss leaving the sprays' disc)
+                limit=self.stat_limit(models.VOLCANO, models.VOLCANO_LIMIT_STAT, 1.0, [e["text"] for e in source_lines],
+                                      main.group))  # (COVP3: the build's Volcano Limit)
             hand_mods, hand_notes = hand_mods + volcano_mods, hand_notes + volcano_notes
             hit_cut(build, volcano_mods, main.name)  # (MECHB52: its eruptions, 1 / (2 + k) of PoB's casts)
+        if main is not None and group and main.name == models.FROST_BOMB:  # (COVP3: bombs past its Limit, fuse_limit_model)
+            fb_row = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), None) or {}
+            fb_mods, fb_notes = models.fuse_limit_model(
+                main, number(build.call("stats", fields=["Speed"]).get("Speed")), number(fb_row.get("detonationTime")),
+                self.stat_limit(models.FROST_BOMB, models.FROST_BOMB_LIMIT_STAT, 1.0, [e["text"] for e in source_lines],
+                                main.group), forbidden)
+            hand_mods, hand_notes = hand_mods + fb_mods, hand_notes + fb_notes
+            hit_cut(build, fb_mods, main.name)
         hand_notes = hand_notes + models.skittering_stone_note(  # (MECHB52: GEM32's, add kills only; 0 on a lone boss)
             supports, number(stats.get(bosses.KILLS_STAT)), str(stats.get("_boss") or ""))
         if main is not None and main.name in models.CHANNEL_RELEASE:  # (MECHB52: R44-1, the channel plus the end)

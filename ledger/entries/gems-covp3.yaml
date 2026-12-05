@@ -1,0 +1,82 @@
+# COVP3 (5 Dec 2026; the gem-stat "behaviour" slice after COVP2, shared with GEM67 / RAMP13 through the claims file): gem
+# stats PoB never reads, closed with a model or a recorded reading with its evidence.
+
+- id: model-covp3-caltrops-limit
+  title: "Caltrops: the gem's quality Limit (+0.25 a 1%) on top of its 20 active Caltrops caps the laid rate (models.caltrops_allowed)"
+  kind: model
+  model: trail_of_caltrops
+  stats: ["maximum_caltrops_allowed"]
+  skill: [Caltrops]
+  confidence: datamined
+  notes: >-
+    TriggeredTrailOfCaltropsPlayer's text: "a maximum of 20 Caltrops can be active at once"; its quality row
+    (GrantedEffectQualityStats, 250 per mille) adds +0.25 a 1% (25 at 20%). PoB reads it nowhere (act_dex.lua 9906, the
+    quality row only). trail_of_caltrops_model held the laid rate to 20 / 8 s; it now reads 20 + the stat at the gem's
+    level and quality (the bridge's levelStats). The skill isn't typed Limit, so "+N to Limit" lines don't reach it.
+    Carriers (checked: the 8 Stats ids holding "caltrop" over Mods, PassiveSkills, GrantedEffectStatSets / QualityStats,
+    SoulCoreStats, ActiveSkills, game 26650308: this quality row alone; second source PoB's skill data (the same game
+    files); poe2db not read). Moves Trail of Caltrops builds laying more than 2.5 Caltrops a second: up.
+  sources: ["builder/search/models.py (caltrops_allowed, trail_of_caltrops_model)", "builder/search/assumptions.py (trail_of_caltrops)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (TriggeredTrailOfCaltropsPlayer)"]
+  test_in_game: "With a 20% quality Trail of Caltrops, roll repeatedly and count the Caltrops on the ground (25 expected)."
+  status: proposed
+
+- id: model-covp3-volcano-limit
+  title: "Volcano: its Limit (volcano_base_number_of_geysers_allowed + the build's Limit sources) sets how long each Volcano sprays"
+  kind: model
+  model: volcano_channel
+  stats: ["volcano_base_number_of_geysers_allowed"]
+  skill: [Volcano]
+  confidence: theory
+  notes: >-
+    volcano_channel_model took Limit 1: each eruption's recast removes the old Volcano (KeywordPopups Limit: "the oldest
+    effect will dissapear"). It now reads the build's Limit (Assumptions.stat_limit: the stat, Overabundance's
+    base_limit_+ and double Limit, "+N to Limit" lines reaching a Fire / Limit skill): each Volcano lives min(its duration,
+    Limit / eruptions a second), spraying every 0.5 s. Carriers of the base stat (checked: Stats ids holding "geyser" /
+    "volcano" over GrantedEffectStatSets / QualityStats, Mods, PassiveSkills, SoulCoreStats, game 26650308: VolcanoPlayer's
+    constant only, listed as ignored on its Projectile / Slam sets; second source PoB act_str.lua). Moves Volcano builds
+    with a Limit source: up (more sprays).
+  sources: ["builder/search/models.py (VOLCANO_LIMIT_STAT, volcano_channel_model)", "builder/search/assumptions.py (the Volcano block)"]
+  test_in_game: "With +1 to Limit, channel two Volcanoes in a row and check the first keeps spraying."
+  status: proposed
+
+- id: model-covp3-frost-bomb-limit
+  title: "Frost Bomb as the main skill: at most Limit bombs per fuse detonate (a cast past the Limit removes the oldest), models.fuse_limit_model"
+  kind: model
+  model: fuse_limit
+  stats: ["base_maximum_number_of_frost_bombs"]
+  skill: [Frost Bomb]
+  confidence: theory
+  notes: >-
+    base_maximum_number_of_frost_bombs 1 (+0.15 a 1% alt quality: 4 at 20%). A bomb deals its damage when it Detonates,
+    PoB's DetonationTime after the cast (4 s base; Long / Short Fuse); a cast past the Limit makes the oldest disappear
+    (KeywordPopups Limit), read as gone without detonating (UNVERIFIED: the row x1.00). So detonations a second are at most
+    Limit / fuse; PoB scores every cast (its Speed, the 6 s cooldown's cap only). Binds with cooldown recovery past +50%,
+    Long Fuse II (6.8 s against the 6 s cooldown) or a trigger. A DPS MORE (and hit cut) on the main Frost Bomb; a side
+    bomb's rate untouched (GAP). Limit from Assumptions.stat_limit (Overabundance, Limit / Orb Limit lines). Carriers
+    (checked: Stats ids holding "frost_bomb" over Mods, PassiveSkills, GrantedEffectStatSets / QualityStats, SoulCoreStats,
+    game 26650308: FrostBombPlayer's constant and alt quality; the frost_bomb_* Enchantment ModTypes have no Mods row;
+    second source PoB act_int.lua). Moves main Frost Bomb builds that cast faster than Limit / fuse: down.
+  sources: ["builder/search/models.py (FROST_BOMB_LIMIT_STAT, fuse_limit_model)", "builder/search/assumptions.py (the Frost Bomb block after Volcano's)"]
+  test_in_game: "With Long Fuse II and cooldown recovery, recast Frost Bomb before the first detonates: does the first detonate or vanish?"
+  status: proposed
+
+- id: gem-covp3-conductive-runes-limit
+  title: "Conductive Runes: its 20-rune Limit caps nothing counted (10 runes a use; the ones under the boss go off at once)"
+  kind: gem_stat
+  match: '^rune_hazard_base_number_of_runes_allowed$'
+  replace: []
+  stats: ["rune_hazard_base_number_of_runes_allowed"]
+  skill: [Conductive Runes]
+  confidence: theory
+  notes: >-
+    ConductiveRunesPlayer: rune_hazard_number_of_runes_to_create 10, rune_hazard_base_number_of_runes_allowed 20. The
+    runes the boss sets off a use are models.hazards_on_boss's count (HAZARD_LAYOUTS: min(the Limit, the 10 made) under
+    its footprint, at most 10); runes under a standing boss go off once armed (0.4 s), so runes from earlier uses never
+    pile up under it, and a recast past 20 removes only the oldest runes, which lie away from the boss. So the Limit
+    (above one use's 10) changes no count. Nothing lowers it or raises the runes a use (checked: Stats ids holding
+    "rune_hazard" over Mods, PassiveSkills, GrantedEffectStatSets / QualityStats, SoulCoreStats, game 26650308:
+    ConductiveRunesPlayer's own constants; its quality moves the arming / detonate times only; Limit lines only add).
+    GAP (named, models.hazards_on_boss's own note): runes the boss walks into later as it moves.
+  sources: ["builder/search/models.py (HAZARD_LAYOUTS, hazards_on_boss)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ConductiveRunesPlayer)"]
+  test_in_game: "Not needed."
+  status: proposed
