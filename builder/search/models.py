@@ -4533,7 +4533,10 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
             return 0.0, "no charm is used against a boss (none equipped, or none makes the charges it needs): no Energy"
         return spent * per, (f"charms spend {spent:.2f} charges per second, each used as soon as its generated charges allow "
                              f"and not again while its effect lasts (the flask model: {stats.get('_charm_basis', '')}), for "
-                             f"{per:g} Energy per charge (game files)")
+                             f"{per:g} Energy per charge (game files); a charm use spends many charges at once, so one "
+                             "use may give more than the gem's maximum, the rest lost (\"loses all Energy on reaching "
+                             "maximum Energy\"): charm uses a second aren't read, so that limit isn't applied (a GAP, "
+                             "MECHB107: an OVERCOUNT where a use gives more than one fill)")
     power = power_of(stats)  # (the boss's Power: 20, or more with the build's Power lines; boss_power, MECH67)
     if kind == "melee hit":
         if skill is not None and not skill.melee:
@@ -4852,7 +4855,45 @@ def feed_events(kind: str, f: dict) -> float:
         elif kind == "ailment":
             total += hit * (min(number(row.get("ShockChancePerHit")), 100.0) + min(number(row.get("IgniteChancePerHit")),
                                                                                       100.0)) / 100.0
+    if kind == "dodge" and META_ENERGY_EVENT_LIMIT:  # (MECHB107: one roll a use of the at-will roll feeder)
+        total = 1.0
     return total
+
+
+# (MECHB107; RESEARCH90 R90-1's event kinds, MECHB106's next step (4); LOW priority) The game's limit, "Triggers all
+# Socketed Spells and loses all Energy on reaching maximum Energy" (generic_ongoing_trigger_triggers_at_maximum_energy,
+# HIGH), holds for EVERY Energy event, not only a hit: one block (Cast on Block, 25 Energy), one minion death (Cast on
+# Minion Death, 50 x the minion's Power), one add killed (Reaper's Invocation, 30 x its Power), one dodge roll (Cast on
+# Dodge, 2 a metre) or one hit taking Energy Shield (Barrier Invocation, 1 per 10 lost) fills the gem at most once, the
+# rest lost. The fill limit (energy_hit_limit) read only crit / ailment / melee-hit sources, so a big event (a boss hit
+# taking 5,000 Energy Shield: 500 Energy; a costly-round gem's cheap round) kept Energy past one fill: an OVERCOUNT where
+# an event gives more than the gem's maximum. Each kind's events a second (event_hits) come from energy_gain's own
+# readings (its Energy a second over its Energy an event: block 25, minion death 50, melee kill 30 x ADD_POWER; a roll
+# every DODGE_EVERY s, or one a feeder use for the at-will rolls (feed_events); the preset boss's landed hits a second for
+# Energy Shield lost: gain_floor's worst-case boss may differ, LOW). GAP: Cast on Charm Use (2 Energy a charge; a use
+# spends many charges, so an event is a use): only charges a second are read, not uses: its Energy stays whole (named in
+# its note). POE2_META_ENERGY_EVENT_LIMIT=0: the old reading (no limit on these kinds).
+META_ENERGY_EVENT_LIMIT = os.environ.get("POE2_META_ENERGY_EVENT_LIMIT", "1") != "0"
+EVENT_LIMIT_KINDS = ("block", "minion death", "melee kill", "dodge", "energy shield lost")
+EVENT_WORDS = {"block": "block", "minion death": "minion death", "melee kill": "kill", "dodge": "dodge roll",
+               "energy shield lost": "hit taking Energy Shield"}
+
+
+def event_hits(kind: str, stats: dict, gain: float) -> float:
+    """(MECHB107, META_ENERGY_EVENT_LIMIT's note) the Energy events a second behind `gain` (energy_gain's / melee_kill_
+    feed's Energy a second) of an event `kind` meta gem; 0 (no limit) for a kind outside EVENT_LIMIT_KINDS or no gain."""
+    if not META_ENERGY_EVENT_LIMIT or gain <= 0 or kind not in EVENT_LIMIT_KINDS:
+        return 0.0
+    if kind == "block":
+        return gain / META_GEMS["Cast on Block"]["per"]
+    if kind == "minion death":
+        return gain / META_GEMS["Cast on Minion Death"]["per"]
+    if kind == "melee kill":
+        return gain / (META_GEMS["Reaper's Invocation"]["per"] * ADD_POWER)
+    if kind == "dodge":
+        return 1.0 / DODGE_EVERY
+    every = bosses.benefit_skill_time(stats)  # (energy shield lost: the preset boss's landed hits a second, LOW)
+    return boss_hits.land_share(stats) / every if every > 0 else 0.0
 
 
 def energy_hit_limit(sources: list[tuple[float, float]], most: float) -> tuple[float, float, float]:
@@ -5518,7 +5559,9 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             hit_sources = [(number(f.get("used")) * feed_use(side_kind, f, hit_power, hit_threshold)[0],
                             number(f.get("used")) * feed_events(side_kind, f)) for f in feeders[meta.group]]
         elif own_source is not None:
-            hit_sources = []
+            hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107: events, META_ENERGY_EVENT_LIMIT)
+        elif side_kind in EVENT_LIMIT_KINDS:
+            hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107)
         else:
             hit_sources = [(gain, hit_events(side_kind, stats) if gain > 0 else 0.0)]
         if (feeding is None and SIDE_META_FEED and side_kind in side_feed_kinds() and main.group != meta.group):
@@ -5540,6 +5583,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                     gain, kill_how = melee_kill_feed(stats, pool, at_will=False)
                     if gain > 0:
                         gain_basis += f"; the other skills you use: {kill_how}"
+                        hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107)
             elif pool:
                 more, more_crits, more_how = side_feed(META_GEMS[meta.name]["gain"], pool, stats)
                 hit_sources += [(max(number(f.get("uses")), 0.0) * feed_use(side_kind, f, hit_power, hit_threshold)[0],
@@ -5573,7 +5617,8 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         # (MECHB103, R90-1: META_ENERGY_FILL_LIMIT's note; MECHB105: its own switch, whatever the share's cap) every
         # crit / ailment / melee-hit source's hits held to the gem's maximum Energy (an Invocation's store), and a round
         # takes whole hits of them all
-        hit_limit = (META_ENERGY_FILL_LIMIT and side_kind in THRESHOLD_KINDS and any(h > 0 for _, h in hit_sources))
+        hit_limit = (META_ENERGY_FILL_LIMIT and (side_kind in THRESHOLD_KINDS or (META_ENERGY_EVENT_LIMIT and side_kind
+                     in EVENT_LIMIT_KINDS)) and any(h > 0 for _, h in hit_sources))  # (MECHB107: the event kinds)
         if hit_limit and not invocation:
             lost_crits = sum(h for _, h in hit_sources)
 
@@ -5587,7 +5632,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             return max(0.0, gain - raw + got)
 
         if hit_limit and limited(x) < gain - 1e-9:
-            gain_basis += (f"; one hit fills {meta.name} at most once (\"Triggers all Socketed Spells and loses all "
+            gain_basis += (f"; one {EVENT_WORDS.get(side_kind, 'hit')} fills {meta.name} at most once (\"Triggers all Socketed Spells and loses all "
                            f"Energy on reaching maximum Energy\", game files, HIGH): its {(cap if invocation else cost):.0f}"
                            f" maximum Energy keeps {limited(x):.2f} of these {gain:.2f} Energy a second (RESEARCH90 R90-1)")
 
