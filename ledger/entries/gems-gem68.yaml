@@ -53,3 +53,28 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (GelidPalmPlayer: Persistent; set Ice Burst)"]
   test_in_game: "Not needed beyond Crackling Palm's: the same stat pair and rule."
   status: proposed
+
+- id: gem68-tornado-shot-limit-and-copy-range
+  title: "Tornado Shot: its Tornado Limit and the copies' 6 m range (settled against tornado_copy_model: no number moves)"
+  kind: gem_stat
+  match: '^(?:base_number_of_tornado_shots_allowed|tornado_shot_projectile_range)$'
+  replace: []
+  stats: ["base_number_of_tornado_shots_allowed", "tornado_shot_projectile_range"]
+  skill: [Tornado Shot]
+  confidence: MEDIUM-LOW
+  notes: >-
+    Game 26650308: TornadoShotPlayer base_number_of_tornado_shots_allowed 1 ("Limit {0} Tornado", quality "+{0} to Limit
+    of Tornadoes"), TornadoShotNovaPlayer tornado_shot_projectile_range 60 ("Copied Projectiles have a maximum travel
+    distance of {0} metres": 6 m). models.tornado_copy_model (MECHB17 / MECHB61 / MECHB83) prices the main projectile
+    attack fired through ONE Tornado placed on the boss: each Tornado takes H arrows or lasts its duration, whichever ends
+    first, and costs one Tornado Shot use, so the factor is per Tornado. (1) The Limit: more Tornadoes lying at once
+    don't change that per-Tornado trade ("Arrows ... fired at the Tornado are sucked into it", ActiveSkills tornado_shot:
+    each arrow is sucked into one Tornado and gone, so two Tornadoes at the boss give no second ring per arrow; each
+    still costs its own use), and the model already re-places a Tornado only when the last one ends (U = min(H / N,
+    duration x uses/s)), so the Limit 1 costs nothing there. (2) The copies' range: they are spat out from the Tornado,
+    which stands on the boss (the model's reading (a)), so the boss is within its own hit radius of where they start,
+    far inside 6 m. No Mod or passive carries either stat (checked: GEM67's brief.py over Mods / PassiveSkills /
+    stat sets, 26650308: only the two Tornado Shot sets and their Rogue Exile copies). PoB reads neither (grep over vendor src outside Data/Skills and StatDescriptions: no hit).
+  sources: ["builder/search/models.py (tornado_copy_model's note)", "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed: the boss stands in the Tornado."
+  status: proposed
