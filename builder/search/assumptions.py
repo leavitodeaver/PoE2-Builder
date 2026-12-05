@@ -16698,10 +16698,13 @@ class Assumptions:
         cold = number(build.call("stats", fields=["ColdResist"]).get("ColdResist"))
         life, life_how = models.midnight_crystal_life(
             number(crystal.get("IceCrystalLife")) or number(row.get("iceCrystalLife")), base_life, list(texts), cold)
+        from builder.search import bosses as bosses_mod  # (COV69: the preset's add kills, crit kills give petals)
+
+        kill_petals, kill_how = models.midnight_kill_petals(number(stats.get(bosses_mod.KILLS_STAT)), crit)
         mods, notes = models.midnight_zenith_model(
             hits * crit, f"{main.name}'s {hits:.3f} hits a second x {crit:.0%} crit chance", hits if area else 0.0, hit,
             breakers, breakers_how, number(crystal.get("AverageDamage")), level, number(crystal.get("Duration")),
-            life, set(build.ctx.request.forbid_ledger_entries), life_how)
+            life, set(build.ctx.request.forbid_ledger_entries), life_how, kill_petals, kill_how)
         return mods, notes
 
     def charge_surges(self, found: list[models.Skill], main: models.Skill | None, texts: list[str],

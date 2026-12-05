@@ -21,6 +21,20 @@ LINKS = (
     ("feathered_ground_damage_on_full_life_+%", "Primal Bounty", "model-read-cov69-soaring-ground"),
     ("feathered_ground_evasion_rating_+%", "Primal Bounty", "model-read-cov69-soaring-ground"),
     ("wyvern_devour_empowered_flame_breath_rage_consumption_+%", "Flame Breath", "model-cov69-flame-breath-empowered-rage"),
+    ("support_relentless_rage_gain_X_rage_on_skill_use_if_enough_was_spent", "Relentless Rage",
+     "model-read-cov69-relentless-rage-gain"),
+    ("chance_to_gain_endurance_charge_on_perfect_timing_hit_%", "Perfected Endurance",
+     "model-read-cov69-perfected-endurance"),
+    ("tempest_bell_area_of_effect_+%_final_per_1_unit_of_knockback", "Tempest Bell",
+     "model-read-cov69-area-on-the-one-target"),
+    ("blood_hunt_skill_area_of_effect_+%_final_per_X_blood_loss_consumed_up_to_500%", "Blood Hunt",
+     "model-read-cov69-area-on-the-one-target"),
+    ("blood_hunt_X_blood_loss_consumed_for_skill_area_of_effect_+%_final", "Blood Hunt",
+     "model-read-cov69-area-on-the-one-target"),
+    ("midnight_star_gain_ice_seeds_equal_to_enemy_power_on_kill_with_critical_hit", "Midnight Zenith",
+     "model-cov69-midnight-zenith-kill-petals"),
+    # (COV68's link, which test_cov60b pinned open before: moved here)
+    ("unleash_static_field_time_till_final_strike_ms", "Crash Lightning", "model-read-cov68-crash-lightning-final"),
 )
 
 
@@ -37,6 +51,7 @@ def test_the_constants_the_links_name_are_the_game_values():
     assert models.BRIAR_STORE == 0.01  # 100 permyriad
     assert (models.SOARING_EVASION, models.SOARING_FULL_LIFE) == (30.0, 40.0)
     assert models.FLAME_BREATH_RAGE == -50.0
+    assert conditions.RELENTLESS_GAIN == 10.0
 
 
 def test_flame_breath_empowered_breaths_stretch_the_paid_rage():
@@ -60,3 +75,21 @@ def test_a_longer_paid_channel_raises_flame_breaths_share():
     paid, how = models.flame_breath_empowered_rage(0.5, "h", 1.0)
     after = models.flame_breath_model(fb, 2.0, 10.0, 4.0, paid, how)[0][0]["value"]
     assert after > before
+
+
+def test_midnight_zenith_takes_petals_from_crit_kills_of_adds_only():
+    assert models.midnight_kill_petals(0.0, 0.5)[0] == 0.0  # a lone boss
+    petals, how = models.midnight_kill_petals(0.08, 0.5)
+    assert petals == pytest.approx(0.04) and "Power" in how
+    assert models.midnight_kill_petals(0.08, 1.7)[0] == pytest.approx(0.08)  # the chance is clamped
+    level = {}
+    args = (0.0, "no crits", 0.0, 0.0, 1.0, "a breaker", 1000.0, level, 10.0, 100.0)
+    none = models.midnight_zenith_model(*args)
+    assert none[0] == [] and "no crit kill" in none[1][0]["basis"]
+    mods, notes = models.midnight_zenith_model(*args, kill_petals=2.0, kill_how="adds")
+    assert mods and notes[0]["value"] > 0 and "killed with Critical Hits" in notes[0]["basis"]
+    # the boss-crit petals and the kill petals add
+    one = models.midnight_zenith_model(0.5, "c", 0.0, 0.0, 1.0, "b", 1000.0, level, 10.0, 100.0)[1][0]["value"]
+    both = models.midnight_zenith_model(0.5, "c", 0.0, 0.0, 1.0, "b", 1000.0, level, 10.0, 100.0,
+                                        kill_petals=2.0, kill_how="adds")[1][0]["value"]
+    assert both > one

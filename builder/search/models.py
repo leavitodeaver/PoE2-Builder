@@ -41741,26 +41741,55 @@ def midnight_explosions(made: float, hit_time: float | None, breakers: float, se
     return made * explode
 
 
+# (COV69; an UNDERCOUNT against a preset with adds) Midnight Zenith's other petal source, MidnightStarPlayer's
+# midnight_star_gain_ice_seeds_equal_to_enemy_power_on_kill_with_critical_hit (an implicit flag): "+1 Arctic Petal per
+# Power of targets Killed with Critical Hits" (midnight_star statset_0, 26650308; PoB maps it to nothing, act_int.lua's
+# stat list only). The boss's own death ends the fight, so only the preset's killable adds give it (bosses.kill_stats'
+# AddKillsPerSecond: every add killed, the on-kill readers' premise; 0 against a lone boss: no source, 0). Each kill a
+# Critical Hit at the main skill's crit chance (the killing blow taken as the main skill's hit: LOW, the lower reading
+# where another skill crits more), each add's Power 1 (KeywordPopups Power: "An average monster has a Power of 1"; the
+# presets' adds are Normal: MEDIUM-LOW, CRUSHING_FEAR_ADD_POWER's reading). Zenith's own crystals' crits give none
+# (base_skill_cannot_generate_midnight_star_petals).
+MIDNIGHT_KILL_STAT = "midnight_star_gain_ice_seeds_equal_to_enemy_power_on_kill_with_critical_hit"
+MIDNIGHT_ADD_POWER = 1.0
+
+
+def midnight_kill_petals(kills: float, crit: float, power: float = MIDNIGHT_ADD_POWER) -> tuple[float, str]:
+    """(Arctic Petals a second from adds killed with Critical Hits, how): `kills` the preset's add kills a second, `crit`
+    the killing hit's crit chance (0-1)."""
+    if kills <= 0:
+        return 0.0, "no killable adds against this boss (a lone boss's only kill ends the fight): 0"
+    chance = min(max(crit, 0.0), 1.0)
+    petals = kills * chance * power
+    return petals, (f"{kills:.3f} add kills a second x {chance:.0%} crit chance (the main skill's, LOW) x {power:g} "
+                    f"Power an add (Normal, MEDIUM-LOW): {petals:.3f} petals a second")
+
+
 def midnight_zenith_model(crits: float, crits_how: str, area_hits: float, hit: float, breakers: float, breakers_how: str,
                           crystal_hit: float, level: dict, seconds: float, life: float,
-                          forbidden: set[str] = frozenset(), life_how: str = "") -> tuple[list[dict], list[dict]]:
+                          forbidden: set[str] = frozenset(), life_how: str = "", kill_petals: float = 0.0,
+                          kill_how: str = "") -> tuple[list[dict], list[dict]]:
     """Midnight Zenith's crystal explosions on the boss (see above) as an added source: `crits` the main skill's crits on
     the boss a second, `area_hits` its Area hits a second (0 for a non-Area skill), `hit` its hit on the boss, `breakers`
     the build's other breaker uses a second, `crystal_hit` PoB's Crystal-set hit, `level` the gem's level stats,
-    `seconds` a crystal's duration, `life` its Life (0: the level's)."""
+    `seconds` a crystal's duration, `life` its Life (0: the level's). (COV69) `kill_petals`: Arctic Petals a second from
+    adds killed with Critical Hits (midnight_kill_petals; `kill_how` says how)."""
     if MIDNIGHT_ENTRY in forbidden:
         return [], []
     get = lambda k: number(level.get(k)) or MIDNIGHT_DEFAULTS[k]
     gain, need, per, limit = get(MIDNIGHT_PETALS_STAT), get(MIDNIGHT_NEED_STAT), get(MIDNIGHT_PER_STAT), get(MIDNIGHT_LIMIT_STAT)
     life = life if life > 0 else get(MIDNIGHT_LIFE_STAT)
     seconds = seconds if seconds > 0 else MIDNIGHT_SECONDS
-    made = max(crits, 0.0) * gain / need * per
+    made = (max(crits, 0.0) * gain + max(kill_petals, 0.0)) / need * per
     k = math.ceil(life / hit) if hit > 0 else 0
     hit_time = k / area_hits if area_hits > 0 and k > 0 else None  # (a crystal's k Area hits, s after it is made)
     rate = midnight_explosions(made, hit_time, max(breakers, 0.0), seconds, limit)
     dps = rate * max(crystal_hit, 0.0)
     label = f"{MIDNIGHT_ZENITH}: Ice Crystals from your crits, broken on the boss*"
-    base = (f"{crits:.3f} crits a second on the boss ({crits_how}) x {gain:g} Arctic Petals, {need:g} petals make {per:g} "
+    base = (f"{crits:.3f} crits a second on the boss ({crits_how}) x {gain:g} Arctic Petals"
+            + (f" + {kill_petals:.3f} petals a second from adds killed with Critical Hits ({kill_how})"
+               if kill_petals > 0 else (f" (adds killed with Critical Hits: {kill_how})" if kill_how else ""))
+            + f", {need:g} petals make {per:g} "
             f"Ice Crystals: {made:.3f} crystals a second (at most {limit:g} alive, {seconds:g} s each; its own crystals "
             "give no petals: no self-feeding on a lone boss). Breaks: "
             + (f"your Area hits, {area_hits:.3f} a second at {hit:,.0f} a hit (PoB's hit on the boss: on a crystal "
@@ -41772,7 +41801,7 @@ def midnight_zenith_model(crits: float, crits_how: str, area_hits: float, hit: f
                "read)")
             + f"; {breakers_how} ({breakers:.3f} a second)")
     if dps <= 0:
-        why = ("no crit on the boss" if made <= 0 else "nothing breaks them before they expire (no explosion)"
+        why = ("no crit on the boss and no crit kill" if made <= 0 else "nothing breaks them before they expire (no explosion)"
                if rate <= 0 else "PoB gave the Crystal set no hit")
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": MIDNIGHT_ENTRY,
                      "basis": base + f": {why}, +0"}]
