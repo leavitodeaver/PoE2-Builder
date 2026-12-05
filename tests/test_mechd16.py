@@ -38,6 +38,7 @@ def test_add_primed_stun_joins_the_side_crushing_blows():
     ("gain_X_guard_on_stun_per_10_strength", "Vanguard I"),
     ("gain_X_guard_on_stun_per_10_strength", "Vanguard II"),
     ("unleash_meteor_time_till_impact_ms", "Meteor"),
+    ("shield_wall_maximum_life", "Shield Wall"),
 ])
 def test_mechd16_model_entries_cover_their_stats(stat, skill):
     found = coverage.stat_covered(coverage.stat_entries(), stat, skill)
@@ -99,3 +100,19 @@ def test_meteor_trigger_rate_x_the_boss_still_under_it():
     assert got[("Meteor", "triggerRate")] == pytest.approx(rate[("Meteor", "triggerRate")] * still, abs=1e-3)
     assert got[("Hailstorm", "triggerRate")] == rate[("Hailstorm", "triggerRate")]
     assert models.meteor_landing(mods, stats, 0.0, 1.6) == (mods, [])  # no fall, nothing changes
+
+
+def test_shield_wall_segment_life_takes_several_boss_uses():
+    rate, how = models.wall_boss_breaks(0.5, "uses", 12714, 3000, "x")
+    assert rate == pytest.approx(0.5 / 5) and "5 use(s)" in how
+    assert models.wall_boss_breaks(0.5, "uses", 1000, 3000)[0] == 0.5  # one use breaks it
+    assert models.wall_boss_breaks(0.5, "uses", 0, 3000) == (0.5, "uses")  # unread: as before
+
+
+def test_boss_use_damage_per_preset_and_worst_case():
+    from builder.search import bosses
+
+    real = {n: models.boss_use_damage(n)[0] for n in bosses.REAL}
+    assert all(v > 0 for v in real.values())
+    worst, whose = models.boss_use_damage(bosses.WORST)
+    assert worst == max(real.values()) and "hardest-hitting" in whose

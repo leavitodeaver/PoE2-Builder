@@ -68,3 +68,18 @@
   sources: ["builder/search/models.py meteor_landing", "builder/search/assumptions.py Assumptions.meteor_landing",
             "apocalypse_fire.csd 'Meteor lands after {0} seconds'"]
   status: approved
+
+- id: model-mechd16-shield-wall-segment-life
+  title: Shield Wall's segment Life against the boss's uses (how many uses break a wall)
+  kind: model
+  model: skill_models
+  stats: ["shield_wall_maximum_life"]
+  skill: [Shield Wall]
+  confidence: MEDIUM-LOW
+  notes: "models.wall_boss_breaks / boss_use_damage via the Shield Wall block of Assumptions.models (before GEM20's
+    shield_wall_model): the boss's damaging uses a second / ceil(segment Life / the preset's mean damaging use's raw
+    damage) (boss_hits.skill_hits x part_factor, non-nuke skills each once; the worst case the hardest-hitting real
+    preset). No resistance on a segment (UNVERIFIED). Row: every use breaks one (as before). Carriers (checked: Stats ids
+    holding wall with life over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills): ShieldWallPlayer per level."
+  sources: ["builder/search/models.py wall_boss_breaks, boss_use_damage", "shield_wall.csd 'Wall Segment has {0} maximum Life'"]
+  status: approved

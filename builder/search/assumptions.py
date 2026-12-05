@@ -9012,6 +9012,9 @@ class Assumptions:
                 if x["name"] == models.SHIELD_WALL), {})
             got = sw_got.get("levelStats") or {}
             more = number(got.get(models.SHIELD_WALL_STAT)) or 100.0
+            boss, boss_how = models.wall_boss_breaks(  # (MECHD16: a segment's Life against the boss's uses)
+                boss, boss_how, number(got.get(models.SHIELD_WALL_LIFE_STAT)),
+                *models.boss_use_damage(getattr(getattr(build.ctx, "request", None), "boss", None) or models.bosses.DEFAULT))
             sw_limit, sw_seconds = self.limit_and_duration(group, models.SHIELD_WALL_LIMIT, models.SHIELD_WALL_SECONDS)
             sw_mods, sw_notes = models.shield_wall_model(  # (GEM37, R52-1: the extra Fissures a row only)
                 main, main.stat_set, sets, number(stats.get("Speed")), own, boss, more, f"{own_how}; {boss_how}",

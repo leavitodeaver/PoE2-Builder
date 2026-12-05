@@ -23037,6 +23037,45 @@ def meteor_landing(mods: list[dict], stats: dict, fall: float, radius: float) ->
                   "its target (UNVERIFIED) x1")}]
 
 
+# Shield Wall's segments take several boss uses to break (MECHD16; the coverage template shield_wall_maximum_life, 9.0).
+# shield_wall.csd "Wall Segment has {0} maximum Life" (ShieldWallPlayer per level: 12,714 at gem 20, 45,597 at 40)
+# (checked: the Stats ids holding wall with life over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: Shield Wall's
+# and Frost Wall's own; no Mod or passive raises it; PoB maps none). GEM20's shield_wall_model read every damaging boss
+# use (Assumptions.boss_hit_rate) as breaking a wall; the game gives each segment that Life, so a use breaks it only once
+# the uses' damage reaches it: n = ceil(Life / the boss's mean damaging use), the boss's breaks x 1 / n. The use's damage:
+# the mean over the preset's non-nuke damaging skills of each skill's raw hit summed over its types (boss_hits.skill_hits
+# x part_factor, the numbers PoB's boss hits come from); the worst case reads the hardest-hitting real preset (the most
+# breaks: the reading closest to before). Taken as the wall's Life against the raw hit (no resistance or armour on a
+# wall segment: UNVERIFIED, MEDIUM-LOW); hits don't carry over between walls (each wall's own segments). Rows: every use
+# breaks one (as before).
+# Caveats checked: the segment's Life (the gem's level, read from its level stats), the boss's damage (the preset's own
+# skills), the build's hold on the boss (already in boss_hit_rate's uses). Gap: area hits striking several segments at
+# once are one break (as before).
+SHIELD_WALL_LIFE_STAT = "shield_wall_maximum_life"
+
+
+def boss_use_damage(name: str | None) -> tuple[float, str]:
+    """(the preset's mean damaging use's raw damage, which preset), its non-nuke skills each counted once."""
+    if name == bosses.WORST:
+        best = max(bosses.REAL, key=lambda n: boss_use_damage(n)[0])
+        return boss_use_damage(best)[0], f"the hardest-hitting real preset, {best}"
+    uses = [sum(raw * boss_hits.part_factor(kind, origin) for kind, (raw, origin) in row["hit"].items())
+            for row in boss_hits.skill_hits(name) if not row.get("nuke")]
+    return (sum(uses) / len(uses) if uses else 0.0), (name or bosses.DEFAULT)
+
+
+def wall_boss_breaks(rate: float, how: str, life: float, damage: float, whose: str = "") -> tuple[float, str]:
+    """(boss breaks of a Shield Wall a second, how) from the boss's damaging uses a second (`rate`) and each segment's
+    `life` against the boss's mean use `damage` (the note above); unchanged when either is unread."""
+    if rate <= 0 or life <= 0 or damage <= 0:
+        return rate, how
+    n = max(1, math.ceil(life / damage))
+    return rate / n, (f"{how}; each Wall Segment has {life:,.0f} Life and the boss's mean damaging use deals "
+                      f"{damage:,.0f} ({whose}: its non-nuke skills' raw hits), so {n} use(s) break a wall: "
+                      f"{rate / n:.3f}/s (MEDIUM-LOW: no resistance on a segment, UNVERIFIED; row: every use breaks one, "
+                      f"{rate:.3f}/s)")
+
+
 def add_primed_stun(primed: tuple[float, str] | None, rate: float, how: str) -> tuple[float, str] | None:
     """conditions' stats["_primed_stun"] (uses a second of Crushing Blows beside the main, how) with `rate` more."""
     if rate <= 0:
