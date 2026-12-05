@@ -1,0 +1,76 @@
+"""SEARCHB20 coverage (SEARCH-B's affix share): pure tests, no PoB engine."""
+import pytest
+
+from builder.ledger import model_entry, translate
+from builder.search import models
+
+
+def test_armature_rune_adds_pct_of_the_weapons_summed_maximum_damage_as_ward_base():
+    """Warding Rune of Armature (models.weapon_ward_mods): 15% of (120 Physical + 40 Fire) max = +24 Ward BASE; rows
+    Physical only (18) and unscaled; no weapon holding it, nothing."""
+    read = {"scale": 1.5, "weapons": [{"slot": "Weapon 1", "name": "Test Mace", "pct": 15,
+                                         "max": {"Physical": 120, "Fire": 40, "Cold": 0, "Lightning": 0, "Chaos": 0}}]}
+    mods, notes = models.weapon_ward_mods(read)
+    assert len(mods) == 1 and mods[0]["name"] == "Ward" and mods[0]["type"] == "BASE"
+    assert mods[0]["value"] == pytest.approx(24.0)
+    basis = notes[0]["basis"]
+    assert "Physical maximum only +18" in basis and "x1.50: 36 in the pool" in basis
+    assert models.weapon_ward_mods({"weapons": [], "scale": 1}) == ([], [])
+    assert models.weapon_ward_mods({"weapons": {}, "scale": 1}) == ([], [])  # (an empty Lua table may come as {})
+
+
+def test_armature_rune_two_weapons_sum():
+    read = {"scale": 1, "weapons": [
+        {"slot": "Weapon 1", "pct": 15, "max": {"Physical": 100}},
+        {"slot": "Weapon 2", "pct": 15, "max": {"Physical": 60, "Cold": 40}}]}
+    mods, _ = models.weapon_ward_mods(read)
+    assert mods[0]["value"] == pytest.approx(30.0)
+
+
+def test_armature_line_is_model_read_and_matches():
+    line = "Gain maximum Runic Ward equal to 15% of this Weapon's maximum damage"
+    assert models.WEAPON_WARD.match(line)
+    entry = model_entry(line)
+    assert entry is not None and entry.id == "weapon-max-damage-as-maximum-ward" and entry.raw["model"] == "weapon_ward_mods"
+    assert translate(line)[1] == []
+
+
+def test_burning_explode_counts_burning_adds_dying_near_the_boss():
+    """models.burning_explode_model: 0.5 add kills/s, 0.2/s within reach, 50% Ignite, 20% chance, add Life 10,000,
+    boss Fire resist 50%: 0.2 x 0.5 x 0.2 x 500 = 10 DPS; every add beside: 25; no adds or no Ignite: 0, said."""
+    line = "Burning Enemies you kill have a (10-20)% chance to Explode, dealing a"
+    stats = {"AddKillsPerSecond": 0.5, "IgniteChanceOnHit": 50, "IgniteChanceOnCrit": 50, "CritChance": 0}
+    mods, notes = models.burning_explode_model([line, "tenth of their maximum Life as Fire Damage"], stats,
+                                               (0.2, 0.4, "test"), 10_000.0, 50.0)
+    assert len(mods) == 1 and notes[0]["value"] == "10.0 DPS" and "25.0 DPS" in notes[0]["basis"]
+    assert models.burning_explode_model([line], {**stats, "AddKillsPerSecond": 0}, (0, 0, ""), 10_000.0, 50.0)[0] == []
+    none = models.burning_explode_model([line], {**stats, "IgniteChanceOnHit": 0, "IgniteChanceOnCrit": 0},
+                                        (0.2, 0.4, ""), 10_000.0, 50.0)
+    assert none[0] == [] and "doesn't Ignite" in none[1][0]["basis"]
+    assert models.burning_explode_model(["Enemies you kill with Empowered Attacks have a 10% chance to Explode, dealing "
+                                         "a tenth of their maximum Life as Fire Damage"], stats, (0.2, 0.4, ""),
+                                        10_000.0, 50.0) == ([], [])
+
+
+def test_burning_explode_lines_are_model_read():
+    for line in ("Burning Enemies you kill have a 5% chance to Explode, dealing a",
+                 "Burning Enemies you kill have a 5% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+                 "tenth of their maximum Life as Fire Damage"):
+        entry = model_entry(line)
+        assert entry is not None and entry.id == "model-searchb20-burning-explode-on-kill", line
+
+
+def test_projectile_hits_taken_counts_at_the_bosss_projectile_share():
+    """models.projectile_taken_mods: 10% reduced x Xesht's 50% Projectile share = DamageTaken INC -5."""
+    mods, notes = models.projectile_taken_mods(["10% reduced Damage taken from Projectile Hits"],
+                                               {"_boss": "Xesht, We That Are One"})
+    assert mods[0]["name"] == "DamageTaken" and mods[0]["type"] == "INC" and mods[0]["value"] == pytest.approx(-5.0)
+    assert "Rows: no Projectile hits 0; all Projectile 10%" in notes[0]["basis"]
+    assert models.projectile_taken_mods(["10% reduced Damage taken"], {}) == ([], [])
+    assert model_entry("10% reduced Damage taken from Projectile Hits").id == "model-searchb20-projectile-hits-taken"
+
+
+def test_crafting_runes_close_as_no_effect():
+    for line in ("Can have 1 additional Crafted Modifier", "Upgrades a socketed Rune"):
+        entry, out = translate(line)
+        assert entry.id == "no-effect-searchb20-crafting-runes" and out == [], line

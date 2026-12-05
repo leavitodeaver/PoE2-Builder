@@ -1,0 +1,91 @@
+# SEARCHB20 (SEARCH-B's coverage share: affixes the gear search rolls / offers; the manager, 5 Dec 13:57).
+
+- id: weapon-max-damage-as-maximum-ward
+  title: 'Warding Rune of Armature (Martial Weapon), "Gain maximum Runic Ward equal to N% of this Weapon''s maximum damage" (models.weapon_ward_mods)'
+  kind: pob_gap
+  model: weapon_ward_mods
+  match: '^Gain maximum Runic Ward equal to (\(\d+-\d+\)|\d+(?:\.\d+)?)% of this Weapon''s maximum damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB carries the line in ModRunes.lua / stat descriptions with no ModCache / ModParser form, so it applies nothing
+    (0 before: an undercount of the Ward pool). models.weapon_ward_mods reads bridge.weaponWard: each ACTIVE weapon
+    holding the line, its own local maximum damage per type from PoB's weaponData (base + local added, increased and
+    quality: the tooltip's numbers), and adds pct% of the summed maxima as a Ward BASE (MEDIUM-LOW), which PoB's increased
+    / more maximum Runic Ward scale, as PoB scales its own "Life as Extra maximum Runic Ward". Rows (UNVERIFIED: neither
+    the game files nor poe2db define "maximum damage"): Physical maximum only; added after the increases. It moves DPS
+    only through what reads the Ward pool (Attacks spend Ward for added Physical damage, Runically Boosted slams, Ward
+    costs) and the defence pool otherwise. Carrier: SoulCoreStats row 402 alone, stat
+    local_socketable_%_maximum_weapon_damage_to_gain_as_maximum_ward (checked: every Stats id holding "ward", and every
+    extracted table's stat columns, game 26650308: no Mods / PassiveSkills / GrantedEffectStatSets row carries it; second
+    source poe2db Warding_Rune_of_Armature, fetched 5 Dec 2026: Martial Weapon 15%, level 45, live). Patch notes: no hit
+    (not evidence of absence).
+  sources: ["builder/search/models.py (WEAPON_WARD, weapon_ward_mods)", "engine/bridge.lua (bridge.weaponWard)",
+            "data/game-26650308/tables SoulCoreStats row 402", "https://poe2db.tw/us/Warding_Rune_of_Armature"]
+  test_in_game: "Socket the rune in a weapon and compare maximum Runic Ward on the character sheet with and without it."
+  status: proposed
+
+- id: model-searchb20-burning-explode-on-kill
+  title: '"Burning Enemies you kill have a N% chance to Explode, dealing a tenth of their maximum Life as Fire Damage" (both halves of its two-line description; models.burning_explode_model)'
+  kind: pob_gap
+  model: burning_explode_model
+  match: '^(?:Burning Enemies you kill have a (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to Explode, dealing a(?: tenth of their maximum Life as Fire Damage)?|tenth of their maximum Life as Fire Damage)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB joins the two description lines and parses ExplodeMod, which only its own "On Kill Monster Explosion" skill
+    reads, never scored here (items-cov42 parse-empowered-kill-explosion's check): 0 before. models.burning_explode_model:
+    the boss preset's adds killed a second (MECH-D's; the boss dies once, at the end), those dying within
+    EXPLODE_REACH (2 m, LOW: Bone Shrapnel's on-kill explosion radius stands in; the explosion's own radius UNVERIFIED) +
+    the boss's hit radius of its centre (bosses.adds_near, MECH-D's placement data; no data 0), each Burning at the main
+    skill's chance to Ignite a hit (the lower reading), exploding at N%, each hit a tenth of an add's Life
+    (bosses.add_life) less the boss's Fire resistance; the build's damage modifiers not applied (UNVERIFIED: a row).
+    Rows: every exploding add beside the boss; none in reach. Carriers: the passive fire36; the Cultivated outcome
+    UniqueMutatedVaalBurningEnemiesExplodeChance (live since 0.5.0); HandWrapsDecayInfluenceIgniteMagnitude1 / 2
+    (SpawnWeight 0) (checked: every Stats id holding explode / explosion with burn / ignite / fire, and every extracted
+    table's stat columns, game 26650308). The continuation line "tenth of their maximum Life as Fire Damage" alone
+    carries no number: the first line's reading covers it (both are one stat).
+  sources: ["builder/search/models.py (BURNING_EXPLODE, burning_explode_model)", "builder/search/bosses.py (adds_near, add_life)",
+            "data/game-26650308/tables Mods UniqueMutatedVaalBurningEnemiesExplodeChance; PassiveSkills fire36"]
+  test_in_game: "Against a boss with adds, kill Burning adds beside it and compare the boss's Life loss with and without the line."
+  status: proposed
+
+- id: model-searchb20-projectile-hits-taken
+  title: '"N% reduced Damage taken from Projectile Hits" (Legacy of Legionstride''s Bonded line; a unique amulet) at the boss''s Projectile share (models.projectile_taken_mods)'
+  kind: pob_gap
+  model: projectile_taken_mods
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% (reduced|increased) Damage taken from Projectile Hits$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB parses only DamageTaken INC with leftover " from Projectile Hits" (ModCache 3056), so applies nothing: 0 before.
+    models.projectile_taken_mods counts it as the boss's Projectile share (models.projectile_share, RESEARCH9: MEDIUM as
+    a share of skills, LOW as a share of hits) of plain "reduced Damage taken" (a time average the defence floors see).
+    Rows: no Projectile hits 0; all Projectile hits the full N%. Defence only: moves no DPS. Carriers: SoulCoreStats row
+    486 (Bonded), Mods ReducedProjectileDamageTakenUniqueAmulet12; other users of projectile_damage_taken_+% are a
+    support's set and monster skills aimed at enemies (checked: every Stats id holding projectile with damage_taken,
+    every extracted table's stat columns, game 26650308).
+  sources: ["builder/search/models.py (PROJECTILE_TAKEN, projectile_taken_mods)", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:3056",
+            "data/game-26650308/tables SoulCoreStats row 486"]
+  test_in_game: "Compare a boss projectile's damage on you with and without the line."
+  status: proposed
+
+- id: no-effect-searchb20-crafting-runes
+  title: 'Astrid''s Creativity''s "Can have N additional Crafted Modifier" and the Masterwork Rune''s "Upgrades a socketed Rune": crafting rules with no stat of their own'
+  kind: pob_gap
+  match: '^(?:Can have (\d+|an) additional Crafted Modifiers?|Upgrades a socketed Rune)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Astrid's Creativity (SoulCores row 242, stat local_can_have_additional_crafted_mods 1) lets the item hold one more
+    crafted modifier; the Masterwork Rune (row 176, dummy_display_stat_rune_upgrade: a DISPLAY stat) upgrades another
+    socketed rune (0.5.4b: "Added support for upgrading runes using a Masterwork Rune in the Martial Artist's Runic
+    Meridians inventory"). Neither changes a number itself: the extra crafted modifier and the upgraded rune are their own
+    lines on the item, which PoB reads like any other, so an imported item is counted whole (checked: the two runes'
+    SoulCoreStats rows carry only these stats, game 26650308; patch notes 0.5.4 / 0.5.4b). What the SEARCH offers is
+    a route question, not this line: a second crafted modifier where Astrid's sits (which crafted modifiers gear can hold
+    in 0.5 is a research question: rares.py offers crafted modifiers on jewels only, alloys.py's Alloys are prefix /
+    suffix rows, GenerationType 1 / 2, not crafted ones) and a higher-tier rune bought vs upgraded (rune pricing): both
+    GAPS for the search lanes, named in SEARCHB20's report.
+  sources: ["data/game-26650308/tables SoulCores rows 176 / 242, SoulCoreStats", "scratch/manager/research/patchnotes (0.5.4, 0.5.4b)"]
+  status: proposed

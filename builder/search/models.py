@@ -51835,3 +51835,139 @@ def beast_life_share(share: float, revive: float, ghost: float = 0.0, kurgal: bo
              if ghost > 0 else [])
     return out, (f"{'; '.join(parts)}: {alive:.1f} s alive a life, {revive:.2g} s to revive: acting {share:.0%} -> "
                  f"{out:.0%} of the fight")
+
+
+# (SEARCHB20, coverage) Warding Rune of Armature (Martial Weapon rune, level 45): "Gain maximum Runic Ward equal to N% of
+# this Weapon's maximum damage" (stat local_socketable_%_maximum_weapon_damage_to_gain_as_maximum_ward; SoulCoreStats row
+# 402 the only carrier (checked: every Stats id holding "ward" and every table's stat columns, game 26650308; second
+# source poe2db Warding_Rune_of_Armature, 5 Dec: Martial Weapon 15%, live). PoB: ModRunes / stat descriptions only, no
+# ModCache / ModParser form, so it applies nothing: an UNDERCOUNT of the Ward pool, which feeds the Ward-spending damage
+# lines (ward_spend_added, Runically Boosted slams, Ward costs) and the defence pool. Read from the build
+# (bridge.weaponWard): each ACTIVE weapon holding the line, its own local maximum damage per type (PoB's weaponData: base +
+# local added, increased and quality, the tooltip's numbers). HEADLINE (MEDIUM-LOW): "maximum damage" = the sum of every
+# damage type's maximum on the weapon (the tooltip's damage lines), added as a Ward BASE, which PoB's increased / more
+# maximum Runic Ward then scale (as it scales its own "Life as Extra maximum Runic Ward", CalcDefence's GainAs). ROWS
+# (both UNVERIFIED: neither the game files nor poe2db define it): Physical maximum only; the gain added after the
+# increases (unscaled).
+WEAPON_WARD = re.compile(r"^Gain maximum Runic Ward equal to (\d+(?:\.\d+)?)% of this Weapon's maximum damage$", re.I)
+WEAPON_WARD_ENTRY = "weapon-max-damage-as-maximum-ward"
+
+
+def weapon_ward_mods(read: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the Armature line from bridge.weaponWard's answer (see above): a Ward BASE of pct% x the
+    weapon's summed maximum damage, per active weapon holding it."""
+    weapons = [w for w in (read.get("weapons") or []) if isinstance(w, dict)]
+    scale = number(read.get("scale")) or 1.0
+    total = phys = 0.0
+    parts = []
+    for w in weapons:
+        pct = number(w.get("pct"))
+        maxes = w.get("max") or {}
+        summed = sum(number(v) for v in maxes.values())
+        total += pct / 100 * summed
+        phys += pct / 100 * number(maxes.get("Physical"))
+        parts.append(f"{pct:g}% of {w.get('name') or w.get('slot')}'s {summed:,.0f} maximum damage ({w.get('slot')})")
+    if not parts:
+        return [], []
+    note = {"label": "Runic Ward from the weapon's maximum damage (Warding Rune of Armature)",
+            "value": f"+{total:,.0f} base maximum Runic Ward", "confidence": "MEDIUM-LOW", "entry": WEAPON_WARD_ENTRY,
+            "basis": (f"PoB doesn't read the line (0 before). {'; '.join(parts)}: +{total:,.0f} Ward as a base, which your "
+                      f"increased / more maximum Runic Ward scale (x{scale:.2f}: {total * scale:,.0f} in the pool). Rows "
+                      f"(UNVERIFIED readings of 'maximum damage'): Physical maximum only +{phys:,.0f} base "
+                      f"({phys * scale:,.0f} in the pool); added after the increases {total:,.0f} in the pool"),
+            "play": ""}
+    return ([raw_mod("Ward", "BASE", total, tag="WeaponWard")] if total > 0 else []), [note]
+
+
+# (SEARCHB20, coverage) "Burning Enemies you kill have a N% chance to Explode, dealing a tenth of their maximum Life as Fire
+# Damage" (stat explode_burning_enemies_for_10%_life_as_fire_on_kill_chance_%; carriers: the passive fire36, the
+# Cultivated outcome UniqueMutatedVaalBurningEnemiesExplodeChance (live since 0.5.0), the HandWraps rare mods
+# HandWrapsDecayInfluenceIgniteMagnitude1 / 2 (SpawnWeight 0: no rolled item); checked: every Stats id holding explode /
+# explosion with burn / ignite / fire, and every extracted table's stat columns, game 26650308). PoB joins the stat
+# description's two lines and parses ExplodeMod, which only its own "On Kill Monster Explosion" skill reads, never scored
+# here (items-cov42 parse-empowered-kill-explosion's check): 0 before. On a boss fight the boss dies once, at the end, so
+# only the preset's adds explode (bosses.kills_per_second: MECH-D's, every add taken as killed by the build), each
+# Burning when it dies at the main skill's chance to Ignite a hit (the lower reading: one hit; KeywordPopups Burning,
+# an Ignited enemy), exploding at N%, the explosion reaching the boss when the add dies within EXPLODE_REACH of it
+# (bosses.adds_near: MECH-D's placement data per Kills row; no data 0). EXPLODE_REACH is LOW: the explosion's radius is
+# in no extracted table read (UNVERIFIED), so Bone Shrapnel's 2 m on-kill explosion (TriggeredBoneShrapnelPlayer radius
+# 20) stands in. Each hit: a tenth of an add's Life (bosses.add_life) less the boss's Fire resistance; the build's damage
+# modifiers are NOT applied (UNVERIFIED whether they scale it: row). Rows: every exploding add beside the boss (the play),
+# none in reach (0), the build's increased / more Fire scaling it (not read: said).
+BURNING_EXPLODE = re.compile(r"^Burning Enemies you kill have a (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to Explode, dealing a"
+                             r"(?: tenth of their maximum Life as Fire Damage)?$", re.I)
+BURNING_EXPLODE_ENTRY = "model-searchb20-burning-explode-on-kill"
+EXPLODE_REACH = 2.0  # (LOW; see above)
+
+
+def _upper_roll(text: str) -> float:
+    m = re.match(r"^\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)$", text)
+    return float(m.group(2)) if m else float(text)
+
+
+def burning_explode_model(texts: list[str], stats: dict, near: tuple[float, float, str], add_life: float,
+                          fire_resist: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the boss's adds exploding when killed Burning (see above). `near`: bosses.adds_near(boss,
+    EXPLODE_REACH); `add_life`: bosses.add_life's headline; `fire_resist`: the boss's Fire resistance in %."""
+    chance = sum(_upper_roll(m.group(1)) for t in texts if (m := BURNING_EXPLODE.match(str(t).strip())))
+    if chance <= 0:
+        return [], []
+    chance = min(chance, 100.0) / 100.0
+    kills = max(number(stats.get("AddKillsPerSecond")), 0.0)
+    crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
+    ignite = min(max((number(stats.get("IgniteChanceOnHit")) * (1 - crit)
+                      + number(stats.get("IgniteChanceOnCrit")) * crit) / 100, 0.0), 1.0)
+    close, share, near_how = near
+    hit = 0.10 * max(add_life, 0.0) * (1 - min(fire_resist, 100.0) / 100)
+    dps = close * ignite * chance * hit
+    every = kills * ignite * chance * hit
+    label = "Burning adds explode on kill (a tenth of their Life as Fire)*"
+    if kills <= 0 or add_life <= 0 or ignite <= 0:
+        why = ("no enemy dies in this fight but the boss (no killable adds with a rate)" if kills <= 0 else
+               "the preset holds no add Life" if add_life <= 0 else "the main skill doesn't Ignite (no Burning adds)")
+        return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": BURNING_EXPLODE_ENTRY,
+                     "basis": f"{chance:.0%} chance on killing a Burning enemy: {why}, so nothing explodes on the boss",
+                     "play": ""}]
+    mods = [added_input("BurningExplode", dps)] if dps > 0 else []
+    return mods, [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": BURNING_EXPLODE_ENTRY,
+        "basis": (f"PoB scores none of it. {kills:.3f} add kills/s (the boss preset's), {close:.3f}/s of them within "
+                  f"{EXPLODE_REACH:g} m of the boss ({share:.0%}; {near_how}; the reach LOW: the explosion's radius "
+                  f"UNVERIFIED) x {ignite:.0%} Burning (your main skill's chance to Ignite a hit, the lower reading) x "
+                  f"{chance:.0%} to Explode x a tenth of an add's {add_life:,.0f} Life less the boss's {fire_resist:g}% "
+                  f"Fire resistance = {hit:,.0f} a hit. Rows: every exploding add beside the boss (the play) "
+                  f"{every:,.1f} DPS; none in reach 0; your Fire damage modifiers scaling the explosion (UNVERIFIED) not "
+                  f"read"),
+        "play": (f"Kill the boss's adds while they burn and beside it: their explosions hit it (without it: 0; at your "
+                 f"reading {dps:,.1f} DPS, all beside it {every:,.1f})")}]
+
+
+# (SEARCHB20, coverage) "N% reduced Damage taken from Projectile Hits" (stat projectile_damage_taken_+%: the Bonded line
+# of Legacy of Legionstride (SoulCoreStats row 486, boots) and the unique amulet mod ReducedProjectileDamageTakenUniqueAmulet12;
+# the other carriers are monster skills / a support's set aimed at enemies (checked: every Stats id holding projectile
+# with damage_taken, every extracted table's stat columns, game 26650308). PoB parses it only in part (ModCache: DamageTaken
+# INC with leftover "from Projectile Hits"), so applies nothing: 0 before. The boss's Projectile hits are its share of
+# damaging skills that are Projectiles (projectile_share: RESEARCH9, MEDIUM as a share of skills, LOW as a share of hits),
+# so the line counts as that share of a plain "reduced Damage taken" (the defence floors and EHP see the time average,
+# as the full-Runic-Ward maximum resistances do). Rows: none of the boss's hits Projectiles (0); all of them (the full N%).
+PROJECTILE_TAKEN = re.compile(r"^(\(\d+-\d+\)|\d+(?:\.\d+)?)% (reduced|increased) Damage taken from Projectile Hits$", re.I)
+PROJECTILE_TAKEN_ENTRY = "model-searchb20-projectile-hits-taken"
+
+
+def projectile_taken_mods(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for "N% reduced Damage taken from Projectile Hits" at the boss's Projectile share (see above)."""
+    pct = 0.0
+    for t in texts:
+        if m := PROJECTILE_TAKEN.match(str(t).strip()):
+            pct += _upper_roll(m.group(1)) * (-1 if m.group(2).lower() == "reduced" else 1)
+    if pct == 0:
+        return [], []
+    share, how = projectile_share(stats)
+    value = pct * share
+    word = "reduced" if pct < 0 else "increased"
+    note = {"label": f"{abs(pct):g}% {word} Damage taken from Projectile Hits", "confidence": "LOW",
+            "value": f"{abs(value):.1f}% {word} Damage taken on average", "entry": PROJECTILE_TAKEN_ENTRY,
+            "basis": (f"PoB parses only 'Damage taken' and drops the line (0 before). {how}: counted as {abs(value):.1f}% "
+                      f"{word} Damage taken from every hit. Rows: no Projectile hits 0; all Projectile {abs(pct):g}%"),
+            "play": ""}
+    return ([raw_mod("DamageTaken", "INC", value, tag="ProjectileTaken")] if value else []), [note]

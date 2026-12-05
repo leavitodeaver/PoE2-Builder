@@ -10250,6 +10250,46 @@ function bridge.equipped()
 	return { slots = slots }
 end
 
+-- (SEARCHB20, coverage) Warding Rune of Armature, "Gain maximum Runic Ward equal to N% of this Weapon's maximum damage"
+-- (local_socketable_%_maximum_weapon_damage_to_gain_as_maximum_ward), which PoB doesn't parse (no ModCache / ModParser
+-- form). For each ACTIVE weapon (CalcSetup's itemList: the swap set's items under the plain names) holding the line: the
+-- percent summed, the weapon's own local maximum damage per type (Item.lua's weaponData: base + local added, increased
+-- and quality, as on the tooltip) and PoB's scaling of a Ward BASE (increased / more maximum Runic Ward), for
+-- models.weapon_ward_mods.
+function bridge.weaponWard()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local out = { weapons = { }, scale = 1 }
+	if not (env and env.player and env.player.itemList) then
+		return out
+	end
+	if env.modDB then
+		out.scale = jsonNumber(calcLib.mod(env.modDB, nil, "Ward", "Defences"))
+	end
+	for n, slotName in ipairs({ "Weapon 1", "Weapon 2" }) do
+		local item = env.player.itemList[slotName]
+		local wd = item and item.weaponData and (item.weaponData[n] or item.weaponData[1])
+		if wd then
+			local pct = 0
+			for _, kind in ipairs({ "runeModLines", "enchantModLines", "implicitModLines", "explicitModLines" }) do
+				for _, modLine in ipairs(item[kind] or { }) do
+					local v = tostring(modLine.line or ""):match("^Gain maximum Runic Ward equal to ([%d%.]+)%% of this Weapon's maximum damage$")
+					if v then
+						pct = pct + tonumber(v)
+					end
+				end
+			end
+			if pct > 0 then
+				local max = { }
+				for _, t in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+					max[t] = jsonNumber(wd[t .. "Max"] or 0)
+				end
+				out.weapons[#out.weapons + 1] = { slot = slotName, name = item.name, pct = jsonNumber(pct), max = max }
+			end
+		end
+	end
+	return out
+end
+
 function bridge_dispatch(method, jsonArgs)
 	local fn = bridge[method]
 	if not fn then

@@ -8200,6 +8200,12 @@ class Assumptions:
                 if vigour > 0:
                     hand_mods = hand_mods + [models.raw_mod("EnergyShield", "BASE", vigour, tag="EmergentVigour")]
                 hand_notes = hand_notes + [vigour_row]
+        if any(models.PROJECTILE_TAKEN.match(t.strip()) for t in texts):  # (SEARCHB20: Legacy of Legionstride)
+            pt_mods, pt_rows = models.projectile_taken_mods(texts, stats)
+            hand_mods, hand_notes = hand_mods + pt_mods, hand_notes + pt_rows
+        if any(models.WEAPON_WARD.match(t.strip()) for t in texts):  # (SEARCHB20: Warding Rune of Armature)
+            ww_mods, ww_rows = models.weapon_ward_mods(build.call("weaponWard"))
+            hand_mods, hand_notes = hand_mods + ww_mods, hand_notes + ww_rows
         if any(recovery_mod.PER_RUNE_LINE.search(t.strip()) for t in texts):  # (MECHC40, R31-14: a row only)
             swap_row = recovery_mod.swap_runes_row(texts, build.call("equipped").get("slots") or {})
             hand_notes = hand_notes + ([swap_row] if swap_row else [])
@@ -8949,6 +8955,18 @@ class Assumptions:
             spite_life = bosses.add_life(spite_boss)
             hand_notes = hand_notes + models.frozen_spite_model(spite_adds[0], spite_life[0], None,
                                                                 f"{spite_adds[2]}; {spite_life[1]}")
+        if any(models.BURNING_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB20: burning adds explode on kill)
+            from builder.search import bosses as bx_bosses
+
+            bx_boss = bx_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bx_bosses.DEFAULT})
+            bx_reach = models.EXPLODE_REACH + bx_bosses.hit_radius({"_boss": bx_boss.name})[0]
+            bx_close, bx_share, bx_how = bx_bosses.adds_near(bx_boss.name, bx_reach)
+            bx_resists = build.call("enemyResists")
+            bx_mods, bx_notes = models.burning_explode_model(
+                texts, stats, (bx_close, bx_share, f"within {bx_reach:.1f} m of {bx_boss.name}'s centre: {bx_how}"),
+                bx_bosses.add_life(bx_boss.name)[0],
+                models.number(bx_resists.get("Fire")) if bx_resists.get("found") else 0.0)
+            hand_mods, hand_notes = hand_mods + bx_mods, hand_notes + bx_notes
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)
