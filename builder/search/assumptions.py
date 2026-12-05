@@ -9328,13 +9328,20 @@ class Assumptions:
                 zap, zap_how = bosses.stay_share(stats, reach, life)
                 zap_fixed, _ = bosses.stay_share(stats, reach, life, moves="fixed")
                 det_lodged = (zap, zap_fixed, f"its {reach:.1f} m reach over its {life:g} s: {zap_how}")
+            det_per_use = 1.0
+            if main.name == "Rapid Assault":  # (GEM69: its quality's extra spearhead chance, models.spearheads_a_use)
+                det_per_use = models.spearheads_a_use(
+                    (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
+                     or {}).get("levelStats") or {})
             det_mods, det_notes = models.detonated_set_model(main, main.stat_set, sets, number(stats.get("Speed")),
                                                              det_rate, det_how, forbidden, per_spike,
                                                              previous=self.mods, share=det_share,
                                                              limit=det_limit, seconds=det_seconds,
-                                                             aftershock=slam_hits, stay=det_stay, lodged=det_lodged)
+                                                             aftershock=slam_hits, stay=det_stay, lodged=det_lodged,
+                                                             per_use=det_per_use)
             hand_mods, hand_notes = hand_mods + det_mods, hand_notes + det_notes
-            det_split = (models.detonated_share(main.name, number(stats.get("Speed")), det_rate, det_limit, det_seconds)
+            det_split = (models.detonated_share(main.name, number(stats.get("Speed")), det_rate, det_limit, det_seconds,
+                                                det_per_use)
                          if det_share is None
                          else det_share)
             if main.name == models.FORGE_HAMMER:  # (MECHB49, R38-6: the throw-recall loop)

@@ -85,3 +85,25 @@
             "builder/search/conditions.py (enemy_full_life_up, MECH97)"]
   test_in_game: "Not needed (the game text is plain)."
   status: proposed
+
+- id: model-gem69-rapid-assault-spearheads
+  title: "Rapid Assault's quality: a chance to leave an additional spearhead a use, so its Limit fills sooner and a detonation sets off up to 1 + chance spearheads a use (PoB: never read; an UNDERCOUNT for a detonated Rapid Assault)"
+  kind: model
+  model: detonated_set_model
+  stats: ["rapid_assault_%_chance_to_attach_additional_spear"]
+  skill: [Rapid Assault]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.spearheads_a_use + detonated_share / detonated_set_model's per_use (GEM69; GEM17's detonation model, routed to
+    GEM by MECH136). Rapid Assault's quality (1% a point, GrantedEffectQualityStats) "{0}% chance to leave an additional
+    spearhead in the target" (rapid_assault.csd); PoB lists it in act_dex.lua's qualityStats only and reads it nowhere.
+    A use leaves 1 + chance spearheads on average (each stuck spearhead explodes when a Detonator hits: ActiveSkills
+    rapid_assault), so the spears lying there are min(Limit 5, uses x (1 + chance) x 30 s) and the detonated part a use
+    is min(1 + chance, detonations x lying / uses) of PoB's one-spearhead Explosion set (each taken to explode for the
+    same hit: MEDIUM-LOW). Without a Detonator nothing changes (the share stays 0). Only the gem's quality carries the
+    stat (checked by stat index, game 26650308: Mods, PassiveSkills, SoulCoreStats, GrantedEffectStatSets(PerLevel),
+    GrantedEffectQualityStats; poe2db not checked).
+  sources: ["builder/search/models.py (spearheads_a_use, detonated_share, detonated_set_model)",
+            "builder/search/assumptions.py (Assumptions.models' DETONATED_SETS block)"]
+  test_in_game: "Not needed (the text is plain); a Q20 Rapid Assault then a Detonator: count the explosions."
+  status: proposed

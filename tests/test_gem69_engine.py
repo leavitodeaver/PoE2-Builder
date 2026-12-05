@@ -118,3 +118,25 @@ def test_heightened_accuracy_two_always_hits_the_boss_on_full_life(engine):
         assert mods[0]["value"] == pytest.approx(expected, rel=1e-3)
     else:
         assert mods == []
+
+
+def test_rapid_assaults_quality_chance_reaches_the_level_stats(engine):
+    """models.spearheads_a_use reads rapid_assault_%_chance_to_attach_additional_spear from activeSkills' levelStats
+    (the gem's quality stat, as Earthshatter's quality is read): a quality-20 Rapid Assault gives 1.2 spearheads a use."""
+    from builder.search import models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Rapid Assault", level=90, budget={"gear_tier": "endgame"},
+                                        objective="boss"))
+    skeleton = enumerate_skeletons(Context(payload), ["Rapid Assault"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 1)
+    search.setup()
+    build = search.build
+    index = build.call("setGroup", gems=[{"name": "Rapid Assault", "level": 20, "quality": 20}], main=True,
+                       fullDPS=True, fields=["Speed"])["group"]["index"]
+    rows = build.call("activeSkills", levelStats=["Rapid Assault"])["skills"]
+    stats = next(r for r in rows if r["name"] == "Rapid Assault" and r.get("group") == index).get("levelStats") or {}
+    print(stats)
+    assert models.spearheads_a_use(stats) == pytest.approx(1.2)

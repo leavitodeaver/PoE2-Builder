@@ -33,3 +33,28 @@ def test_full_life_always_hit_more_is_the_share_times_the_misses():
     assert models.full_life_always_hit_more(0.10, 100.0) == 0.0  # (already always hits)
     assert models.full_life_always_hit_more(0.0, 50.0) == 0.0  # (never on Full Life)
     assert models.full_life_always_hit_more(1.5, 50.0) == pytest.approx(100.0)  # (share capped at 1)
+
+
+def test_rapid_assaults_extra_spearheads_fill_the_limit_sooner_and_detonate_more_a_use():
+    # 1.2 spearheads a use (20% quality): lying min(5, 1 x 1.2 x 30) = 5; 0.1 detonations/s x 5 / 1 use = 0.5 a use
+    assert models.detonated_share("Rapid Assault", 1.0, 0.1, per_use=1.2) == pytest.approx(0.5)
+    # 0.1 uses/s: lying min(5, 0.1 x 1.2 x 30 = 3.6); 0.05/s x 3.6 / 0.1 = 1.8, capped at the 1.2 a use leaves
+    assert models.detonated_share("Rapid Assault", 0.1, 0.05, per_use=1.2) == pytest.approx(1.2)
+    assert models.detonated_share("Rapid Assault", 0.1, 0.05) == 1.0  # (unchanged without the quality)
+    assert models.spearheads_a_use({models.RAPID_ASSAULT_SPEAR_STAT: 20}) == pytest.approx(1.2)
+    assert models.spearheads_a_use({}) == 1.0
+
+
+def test_rapid_assaults_detonation_share_past_one_spear_a_use_raises_the_explosion_part():
+    from builder.search.models import Skill
+
+    main = Skill("Rapid Assault", 1, attack=True, stat_set="Final Strike")
+    sets = [{"label": "Normal Strikes", "TotalDPS": 100.0}, {"label": "Final Strike", "TotalDPS": 200.0},
+            {"label": "Explosion", "TotalDPS": 1000.0}]
+    one, _ = models.detonated_set_model(main, "Final Strike", sets, 0.1, 0.05, "test")
+    more, notes = models.detonated_set_model(main, "Final Strike", sets, 0.1, 0.05, "test", per_use=1.2)
+    assert one and more
+    f1 = [m for m in one if m["name"] == "DPS"][0]["value"]
+    f2 = [m for m in more if m["name"] == "DPS"][0]["value"]
+    assert f2 > f1
+    assert "more spearheads a use" in notes[0]["basis"]

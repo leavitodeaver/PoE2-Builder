@@ -13636,16 +13636,34 @@ def detonated_wait(detonations: float, seconds: float) -> float:
     return min(1.0 / detonations, max(seconds, 0.0))
 
 
+# (GEM69) Rapid Assault's quality, rapid_assault_%_chance_to_attach_additional_spear (1% a quality point,
+# GrantedEffectQualityStats; rapid_assault.csd: "{0}% chance to leave an additional spearhead in the target"; PoB never
+# reads it: act_dex.lua's qualityStats only): a use leaves 1 + chance spearheads on average, so the spears lying there
+# fill min(Limit, uses x (1 + chance) x 30 s) and a detonation sets off up to 1 + chance spearheads a use
+# (detonated_share's `per_use`), each exploding for PoB's one-spearhead Explosion set. Carried by the gem's quality
+# alone (checked by stat index, game 26650308: Mods, PassiveSkills, SoulCoreStats, GrantedEffectStatSets(PerLevel),
+# GrantedEffectQualityStats: only the quality row and RapidAssaultFinalHit's own set; poe2db not checked).
+RAPID_ASSAULT_SPEAR_STAT = "rapid_assault_%_chance_to_attach_additional_spear"
+
+
+def spearheads_a_use(level_stats: dict) -> float:
+    """(GEM69) Rapid Assault's spearheads left a use: 1 + its quality's chance (capped at one extra)."""
+    return 1.0 + min(max(number(level_stats.get(RAPID_ASSAULT_SPEAR_STAT)), 0.0), 100.0) / 100.0
+
+
 def detonated_share(skill: str, uses: float, detonations: float, limit: float | None = None,
-                    seconds: float | None = None) -> float:
+                    seconds: float | None = None, per_use: float = 1.0) -> float:
     """The share of a DETONATED_SETS skill's spears another skill detonates (see above); (GEM38) `limit` / `seconds` the
-    build's, where the caller reads them (Earthshatter), else the table's."""
+    build's, where the caller reads them (Earthshatter), else the table's. (GEM69) `per_use`: the spears a use leaves
+    (Rapid Assault's extra spearhead chance, spearheads_a_use): the share is then of one use's ONE spear, up to
+    `per_use`."""
     _, _, base_limit, base_seconds, _ = DETONATED_SETS[skill]
     limit, seconds = limit or base_limit, seconds or base_seconds
+    per_use = max(number(per_use), 1.0)
     if uses <= 0 or detonations <= 0:
         return 0.0
-    lying = min(float(limit), uses * seconds)
-    return min(1.0, detonations * lying / uses)
+    lying = min(float(limit), uses * per_use * seconds)
+    return min(per_use, detonations * lying / uses)
 
 
 def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict], uses: float, detonations: float,
@@ -13654,7 +13672,8 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                         share: float | None = None, limit: float | None = None,
                         seconds: float | None = None, aftershock: float = 1.0,
                         stay: tuple[float, float, str] | None = None,
-                        lodged: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
+                        lodged: tuple[float, float, str] | None = None,
+                        per_use: float = 1.0) -> tuple[list[dict], list[dict]]:
     """(GEM48: `lodged`, Storm Lance's Lodged Spear plain set's share of its life the boss stays in its reach, the
     fixed-move row's, how: STORM_LANCE_REACH's note) (GEM47: `stay`, when given, (the headline share of the set-off parts that still find the boss, the fixed-move
     row's, how): bosses.stay_share over the parts' wait, DETONATED_STAY's note) (GEM36: `share`, when given, the share set off, in place of the Detonators-only detonated_share: Gas Grenade's
@@ -13675,8 +13694,9 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     plain, det = dps.get(plain_label, 0.0), dps.get(det_label, 0.0)
     if plain <= 0:
         return [], []
-    s = (detonated_share(main.name, number(uses), number(detonations), limit, seconds) if share is None
-         else min(1.0, max(0.0, share)))
+    per_use = max(number(per_use), 1.0)  # (GEM69: Rapid Assault's spearheads a use, spearheads_a_use)
+    s = (detonated_share(main.name, number(uses), number(detonations), limit, seconds, per_use) if share is None
+         else min(per_use, max(0.0, share)))
     word = DETONATED_WORD.get(main.name, "spears")
     standing = spike_standing(main.name, number(uses), number(detonations), limit, seconds) if per_spike > 0 else 0.0
     spikes_more = 1.0 + per_spike / 100.0 * standing
@@ -13714,6 +13734,8 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                      if stays else "")
                   + (f"; with none, the {det_label} set is kept 10% under the {plain_label} so the search keeps it"
                      if steer else "")
+                  + (f"; its quality leaves {per_use - 1:.0%} more spearheads a use (GEM69: {per_use:.2f} a use, the "
+                     "Limit filled sooner; each sets off as PoB's one-spearhead Explosion)" if per_use > 1.0 else "")
                   + (f"; the slam's Aftershocks (x{shock:.2f} on every set's row) repeat the {plain_label} only, so the "
                      f"{det_label} is taken at {det_own:,.0f} (GEM40, MEDIUM: KeywordPopups Aftershock, \"the same damage "
                      f"as the initial impact, in the same area\"; the row with them on it too: "
