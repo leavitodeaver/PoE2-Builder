@@ -88,8 +88,6 @@ def test_unholy_might_magnitude_adds_its_share_of_the_chaos_gain():
 def test_batch5_unreachable_and_crafting_lines():
     from builder.ledger import translate
     for line, entry in {
-        "Melee Attacks fire an additional Projectile": "unreachable-covu1-handwraps-melee-projectiles",
-        "Melee Attacks fire 2 additional Projectiles": "unreachable-covu1-handwraps-melee-projectiles",
         "Can roll Marksman modifiers": "no-effect-covu1-influence-rune-can-roll",
         "Can roll Soul modifiers": "no-effect-covu1-influence-rune-can-roll",
         "On Corruption, Item gains two Enchantments": "no-effect-covu1-essence-corrupt-two-enchantments",
@@ -97,6 +95,9 @@ def test_batch5_unreachable_and_crafting_lines():
         found, lines = translate(line)
         assert found.id == entry and not lines, line
     assert translate("Can roll Ring Modifiers")[0].id != "no-effect-covu1-influence-rune-can-roll"
+    # (2ee60769's "no carrier" was WRONG: Way of the Stonefist turns a glove's Marksman "increased Projectile Damage"
+    # into HandWrapsMarksmanInfluenceProjectileDamage's "Melee Attacks fire N additional Projectiles": stonefist.py)
+    assert translate("Melee Attacks fire an additional Projectile") is None
 
 
 def test_corona_leech_heals_each_minion_by_your_leech_rate():

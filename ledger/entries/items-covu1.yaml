@@ -221,25 +221,6 @@
             "https://poe2db.tw/us/The_Unborn_Lich (5 Dec 2026)"]
   status: proposed
 
-- id: unreachable-covu1-handwraps-melee-projectiles
-  title: '"Melee Attacks fire an additional Projectile / N additional Projectiles": only on the HandWraps mod set, which no item rolls'
-  kind: pob_gap
-  match: '^Melee Attacks fire (?:an additional Projectile|(?:\(\d+-\d+\)|\d+) additional Projectiles)$'
-  replace: []
-  confidence: datamined
-  notes: >-
-    No league character can carry it, so nothing is counted. Checked (game 26650308): the stat
-    melee_attacks_number_of_additional_projectiles is on three Mods only, HandWrapsMarksmanInfluenceProjectileDamage1-3,
-    and on no passive, Soul Core / rune or skill stat set (every Stats id holding melee + projectile, and their users);
-    all 598 HandWraps* Mods have spawn weight 0 (tag 'default' 0 or none) and no base is called Hand Wraps (AUDIT32
-    A32-10's set). The LIVE Marksman influence affixes are the MarksmanInfluence* rows (spawn tag 'marksman' 1, rolled
-    after Kolr's Hunt is socketed in gloves), whose stats differ (Projectile Damage / Speed, Surpassing additional
-    Projectile, Fork, Pierce, Mark lines, Projectile skill levels). Second source: poe2db Kolrs_Hunt (5 Dec 2026) lists
-    those 28 Marksman modifiers and none about Melee Attacks. Recheck at 1.0.
-  sources: ["data/game-26650308/tables Mods HandWrapsMarksmanInfluenceProjectileDamage1-3 / MarksmanInfluence*",
-            "https://poe2db.tw/us/Kolrs_Hunt (5 Dec 2026)", "RULE_AUDIT A32-10"]
-  status: proposed
-
 - id: no-effect-covu1-influence-rune-can-roll
   title: 'The influence runes'' "Can roll <Berserking / Chronomancy / Decay / Destruction / Marksman / Soul> modifiers": a crafting rule with no stat of its own'
   kind: pob_gap
