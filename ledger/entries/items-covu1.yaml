@@ -162,3 +162,39 @@
   sources: ["data/game-26650308/tables Mods UniqueKulemakHisDarkHorizon_1 / ActiveSkills dark_tempest",
             "https://poe2db.tw/us/The_Unborn_Lich (5 Dec 2026)", "https://poe2db.tw/us/His_Dark_Horizon (5 Dec 2026)"]
   status: proposed
+
+- id: no-effect-covu1-timeless-conquered-line
+  title: 'Heroic Tragedy / Undying Hate, "Passives in radius are Conquered by the Kalguur / Abyssals": the conquest is applied from the seed line, not this one'
+  kind: pob_gap
+  match: '^Passives in radius are Conquered by the (?:Kalguur|Abyssals)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    PoB's ModParser maps this line to nothing on purpose (ModParser.lua 6300: ["passives in radius are conquered by the
+    (%D+)"] = { }); the jewel's other line, its seed ("Remembrancing N songworthy deeds by the line of <keystone>" /
+    "Glorifying the defilement of N souls in tribute to <keystone>", ModParser 6293-6299), sets JewelData conqueredBy,
+    which PassiveSpec.lua 1543 gives every allocated node in radius (keystones, small and attribute passives: PoB's own
+    handling), and the bridge's TIMELESS1 block (bridge.lua 4059 on: on unless POE2_TIMELESS_ORIGINAL=1) replaces each
+    conquered notable with its expected outcome (builder/search/timeless.py; LOW, labelled there). So the conquest IS
+    counted for an equipped jewel; this line adds nothing beyond it. (Offering timeless jewels in the search is SEARCH's
+    POE2_SEARCH_TIMELESS switch, jewels.py: a search-strength item, not this line.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:6293-6300", "vendor/PathOfBuilding-PoE2/src/Classes/PassiveSpec.lua:1543",
+            "engine/bridge.lua (TIMELESS1 block)", "builder/search/timeless.py"]
+  status: proposed
+
+- id: unreachable-covu1-poe1-timeless-jewels
+  title: 'The PoE1 timeless jewels'' lines (Conquered by the Eternal Empire / Karui / Maraketh / Templars / Vaal, and their seed lines): no PoE2 item carries them'
+  kind: pob_gap
+  match: '^(?:Passives in radius are Conquered by the (?:Eternal Empire|Karui|Maraketh|Templars|Vaal)|Bathed in the blood of (?:\(\d+-\d+\)|\d+) sacrificed in the name of .+|Carved to glorify (?:\(\d+-\d+\)|\d+) new faithful converted by High Templar .+|Commanded leadership over (?:\(\d+-\d+\)|\d+) warriors under .+|Commissioned (?:\(\d+-\d+\)|\d+) coins to commemorate .+|Denoted service of (?:\(\d+-\d+\)|\d+) dekhara in the akhara of .+)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    No league character can carry them, so nothing is counted (the user's league-obtainable rule, 13 Nov). Checked:
+    the game's UniqueStashLayout (build 26650308; the in-game list of every unique) holds Heroic Tragedy and Undying
+    Hate as its only timeless jewels (Glorious Vanity, Lethal Pride, Brutal Restraint, Militant Faith and Elegant Hubris
+    are in Words, a shared name table, but have no stash row); their Mods UniqueJewelAlternateTreeInRadius{Vaal, Karui,
+    Maraketh, Templar, Eternal} are exclusive rows with no spawn weight, as the two live ones are (uniques drop by
+    their own table). Second source: poe2db Timeless_Jewel (5 Dec 2026) lists only Heroic Tragedy and Undying Hate.
+    TIMELESS1's timeless.py / bridge carry only those two conquerors (CONQUERORS kalguur / abyss). Recheck at 1.0.
+  sources: ["data/game-26650308/tables UniqueStashLayout, Mods UniqueJewelAlternateTreeInRadius*", "https://poe2db.tw/us/Timeless_Jewel (5 Dec 2026)"]
+  status: proposed

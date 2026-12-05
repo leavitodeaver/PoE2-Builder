@@ -59,3 +59,16 @@ def test_batch2_entries_match_their_lines():
         "Gain Physical Thorns damage equal to 10% of maximum Life"]
     entry, lines = translate("Grants Skill: Level (1-20) His Dark Horizon")
     assert entry.id == "unreachable-covu1-his-dark-horizon" and not lines
+
+
+def test_timeless_conquest_lines():
+    from builder.ledger import translate
+    for line in ("Passives in radius are Conquered by the Abyssals", "Passives in radius are Conquered by the Kalguur"):
+        entry, lines = translate(line)
+        assert entry.id == "no-effect-covu1-timeless-conquered-line" and not lines
+    for line in ("Passives in radius are Conquered by the Vaal", "Passives in radius are Conquered by the Eternal Empire",
+                 "Bathed in the blood of (100-8000) sacrificed in the name of Xibaqua",
+                 "Denoted service of (500-8000) dekhara in the akhara of Balbala"):
+        assert translate(line)[0].id == "unreachable-covu1-poe1-timeless-jewels", line
+    # the live seed lines stay PoB's (they carry the conquest)
+    assert translate("Glorifying the defilement of (79-30977) souls in tribute to Amanamu") is None
