@@ -54,7 +54,7 @@ def test_batch_2_entries():
         for rarity in ("rare", "unique"):
             entry = coverage.gem_stat_pattern_entry(f"skill_grant_X_{kind}_charges_against_{rarity}_monsters", skill)
             assert entry.id == "gem-stat-cov68-rare-unique-kill-grants" and not entry.replace
-    # the Normal / Magic grant stays open (the charge readers' kills)
+    # the Normal / Magic grant: COV71 links it to the charge readers' kills (test_cov71)
     assert coverage.gem_stat_pattern_entry("skill_grant_X_frenzy_charges_against_normal_and_magic_monsters",
                                            "Cull the Weak") is None
 

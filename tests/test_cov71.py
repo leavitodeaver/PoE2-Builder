@@ -13,6 +13,8 @@ LINKS = (
     ("generic_ongoing_trigger_maximum_energy", "Feral Invocation", "model-cov71-feral-invocation-visages"),
     ("feral_invocation_energy_cost_per_X_ms_of_base_attack_time", "SupportFeralInvocationPlayer",
      "model-cov71-feral-invocation-visages"),
+    ("skill_grant_X_frenzy_charges_against_normal_and_magic_monsters", "Cull the Weak",
+     "model-read-cov71-cull-the-weak-frenzy-charges"),
 )
 
 
@@ -77,3 +79,15 @@ def test_feral_visages_wait_out_a_cooldown_attack_and_the_main_group_is_not_adde
 def test_feral_refund_support_halves_the_cost_at_its_chance():
     mods, _n, _f = models.feral_invocation_model([_group(supports=["Energy Retention"])], 40.0, "t", X0, False, 1)
     assert _rates(mods)["Rampage"] == pytest.approx(3.14 / (100 * (1 - 0.35 / 2)), rel=1e-4)
+
+
+CULL_THE_WEAK = ("Dash to an enemy and run them through, Culling enemies if their life is low enough. If this Attack kills "
+                 "at least one enemy, it grants you a Frenzy Charge, with higher Rarity monsters granting additional "
+                 "Charges. Enemies around you that can be Culled will be highlighted.")
+
+
+def test_cull_the_weak_frenzy_charge_a_kill_is_read_at_the_adds_kills():
+    from builder.search.conditions import _charge_rate
+
+    assert _charge_rate(CULL_THE_WEAK, "Frenzy", {"_kills": (0.5, 0.6, "adds"), "Speed": 2.0})[0] == pytest.approx(0.5)
+    assert _charge_rate(CULL_THE_WEAK, "Frenzy", {"_kills": (0.0, 0.0, "a lone boss"), "Speed": 2.0})[0] == 0

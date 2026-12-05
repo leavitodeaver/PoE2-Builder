@@ -36,3 +36,24 @@
             "builder/search/assumptions.py (Assumptions.feral_invocation)"]
   test_in_game: "Spend a known amount of Mana with Feral Invocation active (level 20, no quality): is the bar at Mana / 20 x 1.57 Energy, and does one press make floor(Energy / (100 x the Attack's base time)) visages?"
   status: proposed
+
+# --- (b) links to an existing reader ------------------------------------------------------------------------------------
+- id: model-read-cov71-cull-the-weak-frenzy-charges
+  title: "Cull the Weak's Frenzy Charge a kill (Normal / Magic) read from its description at the adds' kills (conditions, MECHC27)"
+  kind: model
+  model: charges
+  stats: ["skill_grant_X_frenzy_charges_against_normal_and_magic_monsters"]
+  skill: [Cull the Weak]
+  confidence: LOW
+  notes: >-
+    1 at every level (CullTheWeakPlayer, game 26650308; "Normal and Magic monsters grant {0} Frenzy Charge"). conditions'
+    description-event charge reader (_charge_rate, MECHC27) reads the skill's description "If this Attack kills at least
+    one enemy, it grants you a Frenzy Charge, with higher Rarity monsters granting additional Charges" at the boss
+    preset's add kills (kill_events: 0 on a lone boss), the adds taken as Normal (RESEARCH26 R26-55, ASSUMED MEDIUM), so
+    1 a kill = this stat (checked by calling it, 5 Dec: 0.5 kills/s -> 0.5 Frenzy Charges/s; a lone boss -> 0). The
+    Rare / Unique grants are COV68's no-effect entry (gem-stat-cov68-rare-unique-kill-grants). Readings, the reader's
+    own (LOW, labelled in its note): every add kill taken as Cull the Weak's, and one charge a kill where the text gives
+    one a use that kills "at least one" (both upper readings: an overcount where other skills do the killing or one use
+    kills several). A link only, as Killing Palm's (model-read-cov58c-killing-palm-power-charges).
+  sources: ["builder/search/conditions.py (_charge_rate's kill branch, kill_events)"]
+  status: proposed
