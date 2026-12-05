@@ -47109,3 +47109,23 @@ def magnum_opus_model(texts: Iterable[str], limit: int, equipped: int,
             "confidence": "HIGH", "entry": MAGNUM_ENTRY}
     return ([line("Charms applied to you have 1% increased Effect", pct * empty, tag=MAGNUM_ENTRY)]
             if empty and equipped else []), [note]
+
+
+# Thirsting Ally (COVP1; the open passive row 7.5, MECHB104's labelled GAP "leech shared to ... Companions (Thirsting Ally:
+# 0)"): "Leeching Life from your Hits causes your Companion to also Leech the same amount of Life" (PoB leaves it
+# unparsed). Read: your Life leeched a second (PoB's LifeLeechRate output, the main skill's hits) heals each Companion
+# minion that much a second, added to minion_heal_rates' heals (assumptions.minion_heals), so the minion death model's Life
+# walk keeps them up longer. Their own leech cap isn't read (UNVERIFIED; the higher reading where your leech is fast).
+# No leech: 0. "your Companion": each Companion skill's minions take it (two Companions: both, LOW).
+THIRSTING_LINE = re.compile(r"^Leeching Life from your Hits causes your Companion to also Leech the same amount of Life$",
+                            re.I)
+THIRSTING_ENTRY = "model-covp1-thirsting-ally"
+
+
+def companion_leech_heal(texts: Iterable[str], leech_rate: float) -> tuple[float, str] | None:
+    """(THIRSTING_LINE's note) (Life a second each Companion minion gains, how), or None without the line."""
+    if not any(THIRSTING_LINE.match(t.strip()) for t in texts):
+        return None
+    rate = max(0.0, number(leech_rate))
+    return rate, (f"Thirsting Ally: your Life leech {rate:,.0f}/s (PoB's LifeLeechRate), leeched by your Companion too"
+                  if rate > 0 else "Thirsting Ally: 0, you leech no Life")

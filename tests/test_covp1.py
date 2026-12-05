@@ -180,3 +180,11 @@ def test_magnum_opus_counts_the_empty_charm_slots():
     assert models.magnum_opus_model([line], 3, 0)[0] == [] and "no charm" in models.magnum_opus_model([line], 3, 0)[1][0]["basis"]
     assert models.magnum_opus_model([line], 1, 1)[0] == []
     assert model_entry(line).id == models.MAGNUM_ENTRY
+
+
+def test_thirsting_ally_gives_companions_your_leech():
+    line = "Leeching Life from your Hits causes your Companion to also Leech the same amount of Life"
+    assert models.companion_leech_heal([line], 350.0)[0] == 350.0
+    assert models.companion_leech_heal([line], 0.0)[0] == 0.0
+    assert models.companion_leech_heal(["Leech 5% of Physical Attack Damage as Life"], 350.0) is None
+    assert model_entry(line).id == models.THIRSTING_ENTRY

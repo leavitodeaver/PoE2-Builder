@@ -3061,6 +3061,11 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
         for k in wanted:
             heal, how = heals.get(k, (0.0, ""))
             heals[k] = (heal + leech, (how + "; " if how else "") + leech_how)
+    if (covp1_leech := models.companion_leech_heal(texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")))) and covp1_leech[0] > 0:
+        for covp1_key in wanted:  # (COVP1: models.THIRSTING_LINE's note: each Companion minion leeches your Life leech)
+            if "Companion" in covp1_key[0]:
+                covp1_heal, covp1_how = heals.get(covp1_key, (0.0, ""))
+                heals[covp1_key] = (covp1_heal + covp1_leech[0], (covp1_how + "; " if covp1_how else "") + covp1_leech[1])
     # (MECHB94) Deathmarch is a support in ONE group: its share and limits per copy (by name, one copy's support stood
     # for every same-named copy)
     share = {(s.name, s.group): models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}

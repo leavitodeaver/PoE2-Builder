@@ -380,3 +380,17 @@
     and the flask model's charm readings scale. No charm equipped: nothing to scale (0). PoB leaves the line unparsed.
   sources: ["builder/search/models.py (MAGNUM_LINE, magnum_opus_model)", "builder/search/assumptions.py (COVP1 hook)"]
   status: proposed
+
+- id: model-covp1-thirsting-ally
+  title: 'Thirsting Ally, "Leeching Life from your Hits causes your Companion to also Leech the same amount of Life" (models.companion_leech_heal in assumptions.minion_heals, COVP1)'
+  kind: pob_gap
+  model: minion_heal
+  match: '^Leeching Life from your Hits causes your Companion to also Leech the same amount of Life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    MECHB104 listed it as a labelled GAP (0). Now your Life leeched a second (PoB's LifeLeechRate) heals each Companion
+    minion that much a second, added to the minion heals the death model's Life walk reads. The Companion's own leech cap
+    isn't read (UNVERIFIED, the higher reading). No leech: 0. PoB leaves the line unparsed.
+  sources: ["builder/search/models.py (THIRSTING_LINE, companion_leech_heal)", "builder/search/assumptions.py (minion_heals)"]
+  status: proposed
