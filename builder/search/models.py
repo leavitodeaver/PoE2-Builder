@@ -36334,6 +36334,18 @@ DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3,
 # corpse lies beside the boss, not at its centre (the area taken as placed on the boss: LOW, the higher reading).
 # Fiery Reclamation / Voltaic Fulmination (Eonyr's Thunder) / Xibaqua's Rending carry the same 400 ms on triggered sets
 # whose entry names aren't read here (routed, still open in gem-cov59).
+# (MECHD17; the coverage template comet_fall_time_ms, 4.5, claimed 5 Dec 15:17) Skyfall lands the same way, so it joins
+# both of MECHB70's readers (the main skill's delayed_landing_model, a side group's Assumptions.side_delayed_landing):
+# "you may call down a mass of Verisium from the sky, dealing high damage at the targeted location ... Targeting close
+# to you will cause you to jump back as you cast" (ActiveSkills skyfall, 26650308; PoB other.lua SkyfallPlayer): the
+# jump back is the player's, the Verisium lands at the aimed spot, so the note above ("the player's own leap") misread
+# it. SkyfallPlayer comet_fall_time_ms 470, its area active_skill_base_area_of_effect_radius 30 (3 m) (checked: every
+# GrantedEffectStatSets / PerLevel row holding comet_fall_time_ms: CometPlayer 550, SkyfallPlayer 470 and two monster
+# sets (MastodonNecroMeteor, CometRogueExileMonk2); no Mods, PassiveSkills or BaseItemTypes row holds it, so nothing
+# changes it for players; His Foul Emergence carries comet_fall_time_uses_animation_length instead, its own template;
+# second source: R65-8's search, MECHB70's note above). The minion it summons isn't touched (the reading scales the
+# Skyfall entry's own hit only).
+DELAYED_LANDING["Skyfall"] = 0.47
 
 
 # (MECHB115; AUDIT62 A62-28 via the manager 5 Dec 23:56, MECH142's c07a2cd1 routed "a fall= override" to MECH-B; an

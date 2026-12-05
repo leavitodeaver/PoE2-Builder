@@ -1,0 +1,23 @@
+# Gem stats the models read, or a model MECHD17 adds (MECHD17, 5 Dec 2026; the coverage audit's gem-stat slices
+# "defence / recovery / speed" and the boss / stun part of "unclassified", the manager's 5 Dec brief). Kind `model` with
+# `stats`: nothing is applied from here; the coverage audit counts the listed stats of the listed skills as "fed to a
+# custom model". Game files 26650308.
+
+- id: model-mechd17-skyfall-delayed-landing
+  title: Skyfall's Verisium lands 0.47 s after the cast (the boss still under it)
+  kind: model
+  model: skill_models
+  stats: ["comet_fall_time_ms"]
+  skill: [Skyfall]
+  confidence: MEDIUM-LOW
+  notes: "models.DELAYED_LANDING['Skyfall'] = 0.47 (SkyfallPlayer comet_fall_time_ms 470), read by MECHB70's
+    delayed_landing_model (the main skill) and Assumptions.side_delayed_landing (a Full DPS side group): x
+    bosses.still_there(its area radius, 0.47 s) (the boss's moves LOW; rows: standing still x1, every move its mean
+    length). ActiveSkills skyfall: 'call down a mass of Verisium from the sky, dealing high damage at the targeted
+    location ... Targeting close to you will cause you to jump back': the jump is the player's, the landing is at the
+    aimed spot (MECHB70's note had called it the player's own leap). Carriers (checked: GrantedEffectStatSets /
+    PerLevel rows holding comet_fall_time_ms: CometPlayer, SkyfallPlayer and two monster sets; no Mods, PassiveSkills
+    or BaseItemTypes row; R65-8's search)."
+  sources: ["builder/search/models.py DELAYED_LANDING, delayed_landing_model", "ActiveSkills skyfall description",
+            "PoB other.lua SkyfallPlayer comet_fall_time_ms 470"]
+  status: approved
