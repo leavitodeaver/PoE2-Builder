@@ -89,3 +89,26 @@ def test_the_mist_ravens_mirror_breaker_counts_as_a_command_use():
     assert uses == pytest.approx(1 / 12.0) and parts == ["Mirror Breaker every 12 s"]
     fast = Skill("Mist Raven", group=4, cooldown_recovery=2.0, summon={"limit": 1, "persistent": True})
     assert models.command_uses([fast])[0] == pytest.approx(1 / 6.0)
+
+
+def test_vivid_stampede_landings_reach_the_boss_by_r92_8s_formula():
+    """R92-8 (the manager's ruling 5 Dec 16:47): |k L - d| <= 2 m + r, L 2 m (row 1 m); no distance: all 4."""
+    assert models.vivid_landings(8.0, 0.5) == [3, 4]
+    assert models.vivid_landings(10.0, 0.5) == [4]
+    assert models.vivid_landings(12.0, 0.5) == []
+    assert models.vivid_landings(2.0, 0.5) == [1, 2]
+    assert models.vivid_landings(8.0, 2.0) == [2, 3, 4]
+    assert models.vivid_landings(None, 0.5) == [1, 2, 3, 4]
+    assert models.vivid_landings(4.0, 0.5, models.VIVID_LEAP_ROW) == [2, 3, 4]
+
+
+def test_vivid_stampede_counts_only_the_landings_that_reach():
+    main = Skill("Twister", 1, attack=True)
+    vs = Skill(models.VIVID_STAMPEDE, 2)
+    near = models.vivid_stampede_model(main, vs, [], 0.3, 2.0)
+    far = models.vivid_stampede_model(main, vs, [], 0.3, 2.0, distance=10.0, radius=0.5)
+    rate = lambda m: next(x["value"] for x in m[0] if x.get("key") == "triggerRate")
+    assert rate(far) == pytest.approx(rate(near) / 4)
+    assert "1 reach the boss 10 m away" in far[1][0]["basis"]
+    none = models.vivid_stampede_model(main, vs, [], 0.3, 2.0, distance=12.0, radius=0.5)
+    assert none[0] == [] and "none reach" in none[1][0]["label"]

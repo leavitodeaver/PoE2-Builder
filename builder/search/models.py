@@ -38765,6 +38765,23 @@ MORRIGAN = re.compile(r"^Gain a Vivid Wisp when Vivid Stampede ends$", re.I)
 # instance of Flammability has its own independent duration" (KeywordPopups Flammability, 26650308), and each landing is
 # a Hit, so conditions.flammability_sources and the live Flammability keep all 4.
 VIVID_LANDING_GAP = 0.5  # s (RESEARCH45 R45-10, MEDIUM-LOW)
+# (MECHB110; RESEARCH92 R92-8, research/vivid-stampede-reach-r92.md, LOW from clips; the manager's ruling 5 Dec 16:47: an
+# OVERCOUNT, "all 4 landings at any distance") A Stag leaps about 2 m a landing (1.7-2.5 m), its shockwave about 2 m;
+# landing centres sit at k x L (k = 1..4) from you toward the boss. A landing reaches the boss when |k L - d| <= 2 m + r,
+# d your distance to the boss's centre (the build's own fight distance: PoB's enemyDistance, else the play style's
+# natural distance), r the boss preset's hit radius (bosses.hit_radius). Headline L = 2 m; rows L = 1 m (vivid_stag_
+# spacing 10 read as 1 m between landings, R42-5) and all 4 (the old reading). Homing (Sacred Unity) changes the
+# direction only, toward the boss you attack (MECHB109).
+VIVID_LEAP, VIVID_LEAP_ROW, VIVID_SHOCKWAVE = 2.0, 1.0, 2.0  # metres (R92-8, LOW)
+
+
+def vivid_landings(distance: float | None, radius: float, leap: float = VIVID_LEAP) -> list[int]:
+    """(R92-8) The landings k (1..4) of a Stag that reach a boss `distance` m away (its centre) of hit `radius` m; all
+    4 when no distance is read."""
+    if distance is None:
+        return list(range(1, VIVID_LANDINGS + 1))
+    reach = VIVID_SHOCKWAVE + max(number(radius), 0.0)
+    return [k for k in range(1, VIVID_LANDINGS + 1) if abs(k * leap - max(number(distance), 0.0)) <= reach]
 
 
 def stag_burst(landings: float, chance: float) -> tuple[float, float, float]:
@@ -38780,10 +38797,13 @@ def stag_burst(landings: float, chance: float) -> tuple[float, float, float]:
 
 
 def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list[str], rolls: float, attack_rate: float,
-                         forbidden: set[str] = frozenset(), forced: float = 0.0) -> tuple[list[dict], list[dict]]:
+                         forbidden: set[str] = frozenset(), forced: float = 0.0, distance: float | None = None,
+                         radius: float = 0.0) -> tuple[list[dict], list[dict]]:
     """Vivid Stampede's Stags a second (see above) as its trigger rate (landings a second) and the per-leap more.
     `rolls` the dodge rolls a second the build makes anyway, `attack_rate` the main skill's uses a second, `forced`
-    (MECHB55) the dodge rolls a second out of the boss's forced moves not already among `rolls`."""
+    (MECHB55) the dodge rolls a second out of the boss's forced moves not already among `rolls`; `distance` / `radius`
+    (MECHB110, R92-8) your distance to the boss's centre and its hit radius in metres: the landings that reach it
+    (vivid_landings; None: all 4, the old reading)."""
     if stampede is None or stampede.group is None or VIVID_ENTRY in forbidden:
         return [], []
     if main is None or not main.attack or attack_rate <= 0:
@@ -38801,17 +38821,30 @@ def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list
         return [], [{"label": f"{VIVID_STAMPEDE}: no Stags (no Wisps)*", "value": "0", "confidence": "LOW",
                      "entry": VIVID_ENTRY,
                      "basis": "no movement the tool counts (no dodge rolls) and no Wisp on its end: 0 counted"}]
-    leap = sum(1 + VIVID_PER_LEAP * i for i in range(VIVID_LANDINGS)) / VIVID_LANDINGS if node else 1.0
-    compound = sum((1 + VIVID_PER_LEAP) ** i for i in range(VIVID_LANDINGS)) / VIVID_LANDINGS
-    mods = trigger_rate(VIVID_STAMPEDE, head * VIVID_LANDINGS)
+    hits = vivid_landings(distance, radius)  # (MECHB110, R92-8: the landings that reach the boss)
+    count = len(hits)
+    reach_words = ("" if distance is None else
+                   f"; of each Stag's 4 landings ~{VIVID_LEAP:g} m apart, {count} reach the boss {number(distance):g} m "
+                   f"away (radius {number(radius):g} m, a {VIVID_SHOCKWAVE:g} m shockwave: R92-8, LOW, the manager's ruling "
+                   f"5 Dec); rows: leaps {VIVID_LEAP_ROW:g} m apart {len(vivid_landings(distance, radius, VIVID_LEAP_ROW))}"
+                   f" landings, all 4 (the old reading)")
+    if count <= 0:
+        return [], [{"label": f"{VIVID_STAMPEDE}: {head:.3f} Stags a second, none reach the boss*", "value": "0",
+                     "confidence": "LOW", "entry": VIVID_ENTRY,
+                     "basis": f"no landing reaches the boss{reach_words}",
+                     "play": "Stand within about 8 m of the boss for the Stags' landings to reach it."}]
+    leap = sum(1 + VIVID_PER_LEAP * (k - 1) for k in hits) / count if node else 1.0
+    compound = sum((1 + VIVID_PER_LEAP) ** (k - 1) for k in hits) / count
+    mods = trigger_rate(VIVID_STAMPEDE, head * count)
     if node:
         mods.append(raw_mod("Damage", "MORE", 100 * (leap - 1), VIVID_STAMPEDE, tag=VIVID_ENTRY))
     rows = (f"; a Stampede's end {VIVID_END_ROWS[0]:g} s: {stags(VIVID_END_ROWS[0]):.3f} Stags a second; "
             f"{VIVID_END_ROWS[1]:g} s: {stags(VIVID_END_ROWS[1]):.3f}; the per-leap more compounding: x{compound:.3f}"
-            if node else "")
+            if node else "") + reach_words
     return mods, [{
-        "label": f"{VIVID_STAMPEDE}: {head:.3f} Stags a second, {VIVID_LANDINGS} landings each*",
-        "value": f"{head * VIVID_LANDINGS:.3f} hits/s", "confidence": "LOW", "entry": VIVID_ENTRY,
+        "label": f"{VIVID_STAMPEDE}: {head:.3f} Stags a second, {count} landings each on the boss*",
+        "value": f"{head * count:.3f} hits/s", "confidence": "LOW", "entry": VIVID_ENTRY,
+        "stags": head, "landings": count,  # (MECHB110: the trigger rate is Stags x the landings that reach, not x4)
         "basis": (f"Wisps from movement: {rolls:.3f} dodge rolls a second made anyway (the user's rate)"
                   + (f" + {forced:.3f} out of the boss's forced moves (one roll each, those the dodge rate doesn't "
                      f"already roll for, MECHB55)" if forced > 0 else "")
@@ -38819,9 +38852,9 @@ def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list
                   "counted)"
                   + (f"; The Mórrigan's Guidance: a Wisp each time a Stampede ends, one every max({VIVID_COOLDOWN:g} s, "
                      f"{VIVID_END:g} s to end (MEDIUM-LOW: RESEARCH45 R45-10, timed on video; no game number) + {1 / attack_rate:.2f} s to the next "
-                     f"attack), and 20% more a leap, x{leap:.2f} over the 4 landings (additive, the lower reading)"
+                     f"attack), and 20% more a leap, x{leap:.2f} over the landings that reach (additive, the lower reading)"
                      if node else "")
-                  + f". Each Stag lands {VIVID_LANDINGS} times on a boss in its path (R42-5, MEDIUM-LOW); PoB scores one "
+                  + f". Each Stag lands {VIVID_LANDINGS} times along its path; PoB scores one "
                   f"landing and none of the rate{rows}"),
         "play": ("Keep attacking right after each Stampede ends to chain the next one" if node else
                  "Vivid Stampede fires on your next Attack after you move 10 m (a dodge roll is 4.6 m)")

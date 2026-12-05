@@ -7342,7 +7342,11 @@ class Assumptions:
             vs_forced = boss_hits.red_flash_rate(vs_stats)[0] * (1.0 - dodge_share()[0])
             vs_mods, vs_notes = models.vivid_stampede_model(
                 main, stampede, [e["text"] for e in source_lines], dodge_share()[0] / vs_every if vs_every > 0 else 0.0,
-                number(stats.get("Speed")), forbidden, forced=vs_forced)
+                number(stats.get("Speed")), forbidden, forced=vs_forced,
+                distance=(models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                          or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
+                                              main.name if main is not None else "")),
+                radius=bosses_mod.hit_radius(vs_stats)[0])  # (MECHB110, R92-8: the landings at your fight distance)
             hand_mods, hand_notes = hand_mods + vs_mods, hand_notes + vs_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in vs_mods):
                 stampede_groups.add(stampede.group)
