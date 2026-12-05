@@ -12010,6 +12010,9 @@ class Assumptions:
         animus_ward, animus_how = self.animus_exchange_ward(skills)  # (MECHC93: models.ANIMUS_EXCHANGE's note)
         if animus_ward > 0:
             income, parts = income + animus_ward, parts + [animus_how]
+        runes_lost, runes_how = self.healing_runes_ward(pool, income)  # (MECHC94: recovery.HEALING_RUNES' note)
+        if runes_lost > 0:
+            income, parts = max(income - runes_lost, 0.0), parts + [runes_how]
         return income, parts, unread, pool
 
     def wardbound_extra(self) -> tuple[float, str]:
@@ -12061,6 +12064,23 @@ class Assumptions:
                     scales[key] *= share
                     held[key] = share
         build.ward_held = (scales, held)
+
+    def healing_runes_ward(self, pool: float, income: float) -> tuple[float, str]:
+        """(MECHC94, recovery.HEALING_RUNES' note) (Runic Ward a second Healing Runes takes, how); (0, "") without it."""
+        build = self.build
+        groups = getattr(build, "groups", None)
+        if not callable(groups) or not any(x.get("name", "").lower() == recovery_mod.HEALING_RUNES.lower()
+                                           and x.get("enabled", True) for g in groups() for x in g.get("gems") or []):
+            return 0.0, ""
+        if recovery_mod.HEALING_RUNES_ENTRY in set(getattr(getattr(getattr(build, "ctx", None), "request", None),
+                                                           "forbid_ledger_entries", None) or ()):
+            return 0.0, ""
+        raw = build.call("activeSkills", supportStats=list(recovery_mod.HEALING_RUNES_STATS))["skills"]
+        pulses = [dict(s.get("supportStats") or {}) for s in raw if not s.get("disabled")
+                  and number((s.get("supportStats") or {}).get(recovery_mod.HEALING_RUNES_STATS[0])) > 0]
+        lost, heal, how = recovery_mod.healing_runes(pulses, pool, income)
+        build.healing_runes_heal = heal  # (for MECH-B's minion heal readers: routed, not read yet)
+        return lost, how
 
     def devour_life(self, main: str | None, main_uses: float) -> tuple[float, str]:
         """(MECHC93, recovery.DEVOUR's note) Devour's Life a second: its level value and its uses a second (the main skill

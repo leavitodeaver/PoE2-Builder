@@ -123,3 +123,24 @@ def test_retaliate_reads_the_fill_and_says_so():
     assert share == pytest.approx(0.3) and "Parry: x" in how and "Parry" in play
     zero, how, _ = models.stun_bar_share(skill, {})
     assert zero == 0.0 and "nothing in the build fills it" in how
+
+
+def test_healing_runes_takes_ten_percent_of_maximum_ward_every_five_seconds_held_to_the_income():
+    stats = {"support_healing_runes_maximum_ward_spent_per_pulse_%": 10,
+             "support_healing_runes_healing_pulse_interval_ms": 5000, "support_healing_runes_healing_per_ward_spent_%": 200}
+    lost, heal, how = recovery.healing_runes([stats], 1000.0, 100.0)
+    assert lost == pytest.approx(20.0) and heal == pytest.approx(40.0) and "Healing Runes" in how
+    starved, _, _ = recovery.healing_runes([stats], 1000.0, 5.0)
+    assert starved == pytest.approx(5.0)
+    two, _, _ = recovery.healing_runes([stats, stats], 1000.0, 100.0)
+    assert two == pytest.approx(40.0)
+    assert recovery.healing_runes([], 1000.0, 100.0) == (0.0, 0.0, "")
+
+
+def test_ward_income_takes_healing_runes_off():
+    import inspect
+
+    from builder.search import assumptions
+
+    src = inspect.getsource(assumptions.Assumptions._ward_income)
+    assert "self.healing_runes_ward(pool, income)" in src and "max(income - runes_lost, 0.0)" in src

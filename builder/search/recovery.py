@@ -4089,3 +4089,45 @@ def stun_bar_of(build, found, main=None) -> tuple[float, str]:
         return 0.0, "no action that fills your Stun Bar (Parry, Refutation)"
     return stun_bar_fill(stats, parries=parries, parry_scale=parry_scale, refutation_period=period,
                          refutation_scale=scale)
+
+
+# Healing Runes (MECHC94; the coverage ranking's three open support stats, MECHC81's named Ward GAP: an OVERCOUNT of Ward
+# where carried). SupportHealingRunesPlayer (PoB other.lua; game 26650308 gem_stat_descriptions): "Supports Persistent Buff
+# Skills, causing you to lose Runic Ward and heal nearby allies based on the Ward lost. Healing done is split between
+# allies who are not on full Life"; "Lose up to {10}% of your maximum Runic Ward every {5} seconds to heal nearby allies
+# for a total of {200}% of the amount of Ward lost" (support_healing_runes_maximum_ward_spent_per_pulse_% 10,
+# _healing_pulse_interval_ms 5000, _healing_per_ward_spent_% 200; constant at every level). PoB maps none of them
+# (checked: SkillStatMap / Modules, no "healing_runes"). Read: each supported Persistent Buff pulses on its own (two
+# carriers, two pulses: MEDIUM), losing min(10% of the maximum, what is there): over the fight the Ward a second it takes is
+# min(10% x maximum / 5 s, the Ward income), taken off the Ward income every Ward reader uses (Assumptions._ward_income)
+# and floored at 0. Headline: it loses Ward at every pulse (the defence-cautious reading); row: only when an ally is below
+# full Life (UNVERIFIED: the text splits the healing between hurt allies and doesn't say what happens with none: a
+# RESEARCH question). Its heal on allies (200% of the Ward lost a second, split between hurt minions) is returned for the
+# minion heal readers (MECH-B's models.minion_heal_rates; not fed yet: routed, an UNDERCOUNT of minion Life there).
+# Caveats checked (by meaning: Stats ids holding healing_runes, game 26650308: the three above only; carriers: the
+# support's own stat set only; poe2db not checked).
+HEALING_RUNES, HEALING_RUNES_ENTRY = "Healing Runes", "model-mechc94-healing-runes-ward"
+HEALING_RUNES_STATS = ("support_healing_runes_maximum_ward_spent_per_pulse_%", "support_healing_runes_healing_pulse_interval_ms",
+                       "support_healing_runes_healing_per_ward_spent_%")
+
+
+def healing_runes(pulses: list[dict], pool: float, income: float) -> tuple[float, float, str]:
+    """(Ward a second lost, ally healing a second, how) from each supported buff's support stats (`pulses`), the maximum
+    Runic Ward `pool` and the Ward income a second before it (see above)."""
+    pool, income = max(_num(pool), 0.0), max(_num(income), 0.0)
+    asked, heal_pct = 0.0, 0.0
+    for stats in pulses:
+        pct, every = _num(stats.get(HEALING_RUNES_STATS[0])), _num(stats.get(HEALING_RUNES_STATS[1])) / 1000
+        if pct > 0 and every > 0:
+            asked += pct / 100 * pool / every
+            heal_pct = max(heal_pct, _num(stats.get(HEALING_RUNES_STATS[2])))
+    if asked <= 0:
+        return 0.0, 0.0, ""
+    lost = min(asked, income) if income > 0 else 0.0
+    # (with no income the pool is lost once and stays empty: no Ward a second over the fight)
+    heal = lost * heal_pct / 100
+    return lost, heal, (f"Healing Runes takes {lost:,.1f} Runic Ward a second ({len(pulses)} pulse(s) of up to "
+                        f"{asked:,.1f}/s: 10% of your {pool:,.0f} maximum every 5 s, held to the {income:,.1f}/s the "
+                        f"build regains) to heal allies {heal:,.1f} Life a second (split between hurt minions; not fed to "
+                        "their Life yet). Rows: it loses Ward only while an ally is below full Life (UNVERIFIED): 0 lost "
+                        "without minions")

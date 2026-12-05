@@ -1,0 +1,24 @@
+# MECHC94 (5 Dec 2026): MECH-C's coverage templates (claims in scratch/manager/coverage_claims.md).
+
+- id: model-mechc94-healing-runes-ward
+  title: "Healing Runes: loses up to 10% of maximum Runic Ward every 5 s (held to the Ward income) to heal allies (PoB: none)"
+  kind: model
+  model: recovery
+  stats: ["support_healing_runes_maximum_ward_spent_per_pulse_%", "support_healing_runes_healing_pulse_interval_ms",
+          "support_healing_runes_healing_per_ward_spent_%"]
+  skill: [Healing Runes]
+  confidence: MEDIUM-LOW
+  notes: >-
+    recovery.healing_runes via Assumptions.healing_runes_ward (MECHC94; recovery.HEALING_RUNES' note), taken off
+    Assumptions._ward_income, which every Ward reader uses (ward_paid's Ward-cost skills, Leylines' cycle, Fist of
+    Kalguur's boosts): one pulse per supported Persistent Buff, min(10% of the maximum / 5 s, the Ward income) a second,
+    floored at 0. An OVERCOUNT of Ward income before (MECHC81's named GAP). Headline: Ward lost at every pulse; row: only
+    while an ally is below full Life (UNVERIFIED, a RESEARCH question). Its ally healing (200% of the Ward lost) is set on
+    build.healing_runes_heal for MECH-B's minion heal readers (routed; not read yet: an UNDERCOUNT of minion Life there).
+    Ward as a defence pool (PoB's Ward EHP) isn't lowered by it (said). PoB maps none of the three stats (checked:
+    SkillStatMap / Modules, no "healing_runes"); poe2db not checked. Forbid this entry to switch it off.
+  sources: ["builder/search/recovery.py (HEALING_RUNES, healing_runes)", "builder/search/assumptions.py (healing_runes_ward)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SupportHealingRunesPlayer)",
+            "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd"]
+  test_in_game: "With 1,000 maximum Runic Ward and no Ward regeneration, socket Healing Runes in a Persistent Buff: about 100 Ward lost every 5 s while a minion is hurt."
+  status: proposed
