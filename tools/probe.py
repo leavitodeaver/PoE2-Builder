@@ -114,11 +114,36 @@ def _queue_waiting(line: Path | None = None) -> int | None:
 # stays stale / unreadable sends it to the queue. HOLD_GIVE_UP_SECONDS is the backstop for a hold that never lifts.
 HOLD_GIVE_UP_SECONDS = 90 * 60  # above the longest hold seen in 7 days (67.6 min)
 
+# (PERF28, 5 Dec) A LATE HEARTBEAT IS NOT A STOPPED SERVER. ps.servers() calls a server 'stuck' when its heartbeat is over
+# STALE_SECONDS (20 s) old while its PROCESS lives (a dead process is 'gone'). The server runs Below Normal, and with the
+# PC at 95-97 % CPU (measured 5 Dec 14:03, GetSystemTimes every 2 s) its heartbeat thread starves: a heartbeat 7.4 s late
+# at 14:01:51 (scratch/perf28/beatwatch.py in the main folder), and at 13:52:10-15 six waiting probes of five lanes
+# (MECHD15, COVU1 x2, MECHC93, PERF28 x2) were all taken back at once and booked the queue (a ~5 h line) while the
+# server lived and went on accepting (a stale heartbeat is the likely cause: not caught in the act, the watch began
+# after it); caught at 14:04:06 (24.1 s late: MECHC93 x2, PERF28 x2 booked) and 14:20:22 (21.3 s: MECHB108 x2,
+# MECHC93 x2, GEM66 booked, while two clients with this change kept theirs). Before this, two 0.5 s polls of 'stuck' took
+# a probe back. Now a stuck server whose process lives keeps its waiting probes (it claims them once its loop runs again)
+# and still takes new ones; STUCK_GIVE_UP_SECONDS is the backstop for a server that hangs for good. 'draining' and
+# 'gone' book at once as before (a late heartbeat whose server last wrote 'draining' stays draining: written_state);
+# the run-twice guard is unchanged.
+STUCK_GIVE_UP_SECONDS = 10 * 60
+
 
 def _taking(state: str) -> bool:
-    """A server state in which a request left in its inbox will be claimed: accepting now, or held (claimed in asked
-    order once the hold lifts: tools/probe_server.py _claim / serve)."""
-    return state == "accepting" or state.startswith("held")
+    """A server state in which a request left in its inbox will be claimed: accepting now, held (claimed in asked
+    order once the hold lifts: tools/probe_server.py _claim / serve), or stuck (a late heartbeat, its process alive:
+    claimed once its loop runs again; PERF28)."""
+    return state == "accepting" or state.startswith("held") or state == "stuck"
+
+
+def _state(beat: dict) -> str:
+    """A heartbeat's state for taking probes: ps.servers()'s, except that a late heartbeat ('stuck') whose server last
+    wrote a state that takes no probes ('draining') stays that state (PERF28)."""
+    state = str(beat.get("state", ""))
+    written = str(beat.get("written_state") or "")
+    if state == "stuck" and written and not _taking(written):
+        return written
+    return state
 
 
 def _server_choice(spool: Path, minutes: float, line: Path | None = None) -> tuple[str | None, str]:
@@ -131,7 +156,7 @@ def _server_choice(spool: Path, minutes: float, line: Path | None = None) -> tup
     queue = _queue_waiting(line)
     why = []
     for beat in beats:
-        state = str(beat.get("state", ""))
+        state = _state(beat)
         if not _taking(state):
             why.append({"draining": "the probe server is stopping (draining)",
                         "gone": "a probe server has ended",
@@ -159,6 +184,9 @@ def _server_choice(spool: Path, minutes: float, line: Path | None = None) -> tup
         if state.startswith("held"):
             return beat["job"], (f"the probe server is {state}: waiting there, as the queue would hold the probe too "
                                   f"({waiting} waiting before it)")
+        if state == "stuck":  # (PERF28) a late heartbeat, its process alive (STUCK_GIVE_UP_SECONDS)
+            return beat["job"], (f"the probe server's heartbeat is late ({ps._now() - float(beat.get('beat', 0)):.0f} s; "
+                                  f"its process lives): waiting there ({waiting} waiting before it)")
         return beat["job"], ""
     return None, "; ".join(why) or "no probe server is accepting probes"
 
@@ -240,6 +268,7 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
     said: set[str] = set()
     not_taking = 0  # polls in a row on which no readable server was accepting or held (an unclaimed probe)
     held_since: float | None = None  # (PERF27) when this unclaimed probe first found every taking server held
+    stuck_since: float | None = None  # (PERF28) when it first found no server accepting or held, only stuck ones
     gone_since: float | None = None
     holder: int | None = None
     cancelled = False
@@ -267,16 +296,25 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
                     holder, mine = int(beat["pid"]), {**job_info, "state": beat.get("state", "")}
         if (spool / "inbox" / f"{rid}.json").exists():  # not claimed yet
             readable = [b for b in beats if b.get("state") != "unreadable"]
-            taking = any(_taking(str(b.get("state", ""))) for b in readable)  # (PERF27) a hold is not "not taking"
+            taking = any(_taking(_state(b)) for b in readable)  # (PERF27) a hold is not "not taking"
             not_taking = 0 if taking or len(readable) < len(beats) else not_taking + 1
             accepting = any(b.get("state") == "accepting" for b in readable)
-            held = taking and not accepting
+            held = any(_state(b).startswith("held") for b in readable) and not accepting
+            stuck = taking and not accepting and not held  # (PERF28) only late heartbeats, their processes alive
             held_since = (held_since or time.time()) if held else None
+            stuck_since = (stuck_since or time.time()) if stuck else None
             give_up = held_since is not None and time.time() - held_since >= HOLD_GIVE_UP_SECONDS
-            if not_taking >= 2 or give_up:  # (PERF23) seen on two polls in a row, every heartbeat read: never one failed read
+            stuck_out = stuck_since is not None and time.time() - stuck_since >= STUCK_GIVE_UP_SECONDS
+            if stuck:
+                say_once("stuck", "the probe server's heartbeat is late (its process lives; the PC is busy): "
+                                  "the probe waits there")
+            if not_taking >= 2 or give_up or stuck_out:  # (PERF23) two polls in a row, every heartbeat read
                 if give_up:
                     why = (f"held for {(time.time() - held_since) / 60:.0f} min, past this client's "
                            f"{HOLD_GIVE_UP_SECONDS / 60:.0f}-minute backstop")
+                elif stuck_out:
+                    why = (f"its heartbeat stale for {(time.time() - stuck_since) / 60:.0f} min, past this client's "
+                           f"{STUCK_GIVE_UP_SECONDS / 60:.0f}-minute backstop")
                 else:
                     why = "stopping or gone"
                 try:  # the run-twice guard (PERF23, unchanged): booked only if THIS client removes the request
