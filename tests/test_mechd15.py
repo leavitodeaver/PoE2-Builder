@@ -134,3 +134,8 @@ def test_untouchable_reaches_gem_stat_model():
     mods, notes = models.gem_stat_model([skill], stats={"Speed": 1.0, "_main_share": 1.0}, main=skill)
     mine = [m for m in mods if m.get("entry") == "support-mechd15-untouchable-evasion"]
     assert mine and mine[0]["scale"] == pytest.approx(100.0) and mine[0].get("skill") is None
+
+
+def test_remnant_delay_entry_adds_nothing():
+    entry = coverage.gem_stat_pattern_entry("remnant_delay_X_ms", "Remnant Potency II")
+    assert entry is not None and not entry.replace
