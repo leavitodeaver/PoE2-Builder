@@ -170,3 +170,13 @@ def test_fallen_formation_valour_line_is_no_effect():
     line = "Banners always have maximum Valour"
     out = translate(line)
     assert out[1] == [] and model_entry(line) is None
+
+
+def test_rage_fill_line_is_linked_to_the_rage_climb_reader():
+    from builder.search import conditions
+
+    for line in ("4% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage",
+                 "14% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage"):
+        entry = model_entry(line)
+        assert entry is not None and entry.id == "model-searchb21-rage-fill-on-hit-link" and entry.raw["model"] == "conditions"
+        assert conditions.RAGE_FILL_ON_HIT.match(line)

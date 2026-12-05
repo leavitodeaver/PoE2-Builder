@@ -46,3 +46,22 @@
             "data/game-26650308/tables Mods rows 10076 / 10771"]
   test_in_game: "Against a boss with adds, kill Bleeding (or Shocked) adds beside it and compare the boss's Life loss with and without the line."
   status: proposed
+
+- id: model-searchb21-rage-fill-on-hit-link
+  title: '"N% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage" (Sudden Infuriation; the Vaal Cultivated outcome) is read by the Rage climb (conditions.RAGE_FILL_ON_HIT, MECHC75 / 79 / 81)'
+  kind: model
+  model: conditions
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% chance that if you would gain Rage on Hit, you instead gain up to your maximum Rage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB leaves the line unparsed (ModCache); conditions.py reads it (RAGE_FILL_ON_HIT -> stats _rage_fill_on_hit; the
+    top-up in the Rage gain branch: a fill adds max(0, maximum - held - the gain) at the rolls the build's own Rage-on-Hit
+    gains make, at most 2 a second; MECHC75 / MECHC79 / MECHC81, RESEARCH73 R73-3 and RESEARCH75 R75-2). This entry only
+    links the line to that reader so the audit sees it read; nothing new is computed. Carriers: the notable Sudden
+    Infuriation (PassiveSkills rage19, 4%) and the Vaal Cultivated outcome UniqueMutatedVaalMaxRageFromRageOnHitChance
+    (12-16%, builder/data/cultivated.json), one stat gain_max_rage_on_rage_gain_from_hit_%_chance (conditions.py's
+    checked note). A rolled item shows one number, which RAGE_FILL_ON_HIT matches; the range form here is the template.
+  sources: ["builder/search/conditions.py (RAGE_FILL_ON_HIT and its note)", "tests/test_mechc75.py", "tests/test_mechc79_rage_topup.py"]
+  test_in_game: "Not needed for the link (the reader's own tests stand)."
+  status: proposed
