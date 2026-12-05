@@ -4434,3 +4434,62 @@ def aegis_taken(stats: dict, taken: dict[str, float], hits: float, level: int | 
     rate = hits * share_of_hits
     keep = 1 - aegis_absorbed_share(barrier, aegis_delay(level), rate, covered / rate, schedule)
     return {t: (v * keep if t in kinds else v) for t, v in taken.items()}
+
+
+# Meditate (MECHC96; the manager's ruling 3, 5 Dec; the coverage ranking's gem-stat row
+# meditate_energy_shield_recharge_rate_+%_final, 12.0). The skill (Invoker's "Grants Skill: Meditate"; PoB other.lua
+# MeditatePlayer): "Channel to Recharge Energy Shield and allow that Recharge to Overflow. Channelling ends when you take
+# damage or your Energy Shield is fully Overflowed"; KeywordPopups Overflow (game 26650308): "Recovery which Overflows its
+# maximum can be recovered up to 1.5 times that maximum"; its stat meditate_energy_shield_recharge_rate_+%_final is 24% more
+# Recharge at level 1 .. 100% at 20 (+0.5% a quality); cooldown 7 s at 1 .. 5.1 at 20. PoB maps the stat nowhere and
+# models no Overflow. The ruling: channelled BEFORE the pull it costs no fight time, so the fight starts with Energy Shield
+# at 1.5x its maximum; while above the maximum you are on Full Energy Shield, and only the boss's landed hits on Energy
+# Shield and your own steady loss take it down (recovery adds nothing above the maximum), so "while on Full Energy Shield"
+# lines (Mysticism, the full_es_share readers) hold for the first 0.5 x ES / loss seconds before the steady share takes
+# over. Rows: 'not channelled before the fight' (the steady share) and 'channelled mid-fight' (its channel seconds at
+# Recharge x (1 + the stat), the odds no landed hit breaks it, and the attack time it costs a cooldown). Caveats checked
+# (by meaning: Stats ids holding meditate (the one stat above) and overflow (KeywordPopups Overflow; Stats ids with
+# "overflow": energy shield / life / mana recovery overflow lines on other sources, read where those models are); Mods:
+# no item grants Meditate (checked: game 26650308 Mods.json holds no Meditate; GrantedEffects MeditatePlayer; PoB's
+# ModCache 8122 "Grants Skill: Meditate" is the tree node's (TreeData 0_5 skill 12876); Uniques: none; poe2db not checked)): the build's own losses and the boss preset's hits set the hold (no flat rate); the
+# overflow ABOVE 100% isn't read by the current-Energy-Shield box (named in conditions' CURRENT_ES note).
+MEDITATE_LINE = re.compile(r"^Grants Skill: Meditate$", re.I)
+OVERFLOW_MAX = 1.5  # (KeywordPopups Overflow)
+# (the tree grants it at level 1 in PoB: ModCache 8122 ExtraSkill level=1; the game's granted level UNVERIFIED)
+MEDITATE_MORE, MEDITATE_COOLDOWN = 24.0, 7.0
+MEDITATE_ENTRY = "model-mechc96-meditate"
+
+
+def meditate_full_es(stats: dict, share: float, how: str, fight: float, mode: str = "pre") -> tuple[float, str]:
+    """(share of the fight on Full Energy Shield, how) with Meditate (see above), from full_es_share's (`share`, `how`) on
+    the same `stats` over a `fight` of s seconds. `mode`: 'pre' (channelled before the pull: the headline), 'none'
+    (not channelled: unchanged)."""
+    es = _num(stats.get("EnergyShield"))
+    if mode == "none" or es <= 0 or fight <= 0 or _num(stats.get(EVERLASTING_FIELD)) > 0:
+        return share, how
+    dips, back, recharged, steady = _es_flows(stats)
+    loss = dips + steady
+    extra = (OVERFLOW_MAX - 1) * es
+    held = extra / loss if loss > 0 else math.inf
+    new = 1.0 if held >= fight else (held + (fight - held) * share) / fight
+    rate, hits = _num(stats.get("EnergyShieldRecharge")), 0.0
+    try:
+        from builder.search import objective
+
+        hits = objective.boss_taken(stats)[1]
+    except Exception:  # (a stats dict without the boss fields: no mid-fight odds)
+        hits = 0.0
+    channel = extra / (rate * (1 + MEDITATE_MORE / 100)) if rate > 0 else math.inf
+    if math.isfinite(channel):
+        unbroken = math.exp(-hits * channel)
+        cycle = max(MEDITATE_COOLDOWN, channel + min(held, fight))
+        mid = (f"channelled mid-fight: {channel:.1f} s of channel (no attacks) from full to 1.5x at Recharge "
+               f"{rate:,.0f}/s x {1 + MEDITATE_MORE / 100:g} (level 1, PoB's grant; UNVERIFIED), unbroken by a landed hit {unbroken:.0%} "
+               f"of tries, {channel / cycle:.0%} of attack time a {cycle:.1f} s cycle")
+    else:
+        mid = "channelled mid-fight: no Energy Shield Recharge read, so it can't Overflow"
+    hold = "all fight" if held >= fight else f"{held:.1f} s of the {fight:.0f} s fight"
+    return new, (f"Meditate channelled before the pull (no fight time): Energy Shield starts at 1.5x ({extra:,.0f} over "
+                 f"its {es:,.0f} maximum, KeywordPopups Overflow), held on Full Energy Shield {hold} against "
+                 f"{loss:,.1f}/s of landed hits and own loss, then the steady {share:.0%}: {new:.0%} of the fight "
+                 f"(MEDIUM). Rows: not channelled before the fight {share:.0%} ({how}); {mid}")

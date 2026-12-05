@@ -15792,16 +15792,22 @@ class Conditions:
         rates = {n: uses.get(n, self._chosen_use(n)) for n in sorted(names)}
         return sum(rates.values()), ", ".join(f"{n} Commanded {r:.3f}/s" for n, r in rates.items())
 
-    def _full_life(self, es: bool = False) -> tuple[float, str]:
+    def _full_life(self, es: bool = False, texts: list[str] | None = None) -> tuple[float, str]:
         """(MECHC27) recovery.full_life_share (full_es_share with `es`) on PoB's recovery outputs and the search's added
-        recovery stats."""
+        recovery stats; with `es` and Meditate among `texts`, its pre-fight Overflow (recovery.meditate_full_es, MECHC96)."""
         from builder.search import objective, recovery
 
         fields = sorted(set(objective.RECOVERY_INPUTS) | set(PLAYER_FULL_LIFE_FIELDS))
         added = getattr(self.build, "added_stats", None)
         share = recovery.full_es_share if es else recovery.full_life_share
-        return share({**self.build.call("stats", fields=fields),
-                      **(added() if callable(added) else {})})
+        read = {**self.build.call("stats", fields=fields), **(added() if callable(added) else {})}
+        got = share(read)
+        if es and texts and any(recovery.MEDITATE_LINE.match(t.strip()) for t in texts):
+            from builder.search import flasks
+
+            boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
+            got = recovery.meditate_full_es(read, *got, flasks.fight_length(self.build, boss)[0])
+        return got
 
     def _leeching(self, texts: list[str], gems: set[str]) -> dict[str, tuple[float, str]]:
         """(MECHC31) leeching_shares on PoB's recovery outputs, its Leech rates and the search's added recovery stats."""
@@ -16122,7 +16128,7 @@ class Conditions:
             stats["_leeching"] = self._leeching(texts, set(gem_types))
         if (any(FULL_ES_LINE.search(t) or CURRENT_ES_LINE.search(t) for t in texts)  # (MECHC33: current ES lines)
                 or any(m in gem_types for m in MYSTICISM)):  # (MECHC27, MC-5)
-            stats["_full_es"] = self._full_life(es=True)
+            stats["_full_es"] = self._full_life(es=True, texts=texts)
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
             if any(n.get("name") == models.MIST_RAVEN and n.get("enabled", True) for g in self.build.call("groups")["groups"]

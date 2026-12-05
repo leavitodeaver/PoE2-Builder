@@ -115,3 +115,38 @@ def test_with_waistgate_two_life_flasks_and_a_mana_flask_in_flask_1():
     assert flasks.pool_slots(two_life, "Mana") == ["Flask 2"]  # (no Mana flask: the default slot, which holds none of it)
     swapped = {"Flask 1": SimpleNamespace(name="M", raw=MANA), "Flask 2": SimpleNamespace(name="L", raw=LIFE)}
     assert flasks.pool_slot(swapped, "Mana") == "Flask 1" and flasks.pool_slot(swapped, "Life") == "Flask 2"
+
+
+# --- Meditate (recovery.meditate_full_es) ---
+
+def _es_stats(es=4000.0, hit=600.0, recharge=800.0):
+    return {"EnergyShield": es, "EnergyShieldRecharge": recharge, "EnergyShieldRechargeDelay": 2.0, "Life": 2000,
+            "enemySkillTime": 2.0, **{f"{t}TakenHit": hit for t in ("Physical", "Fire", "Cold", "Lightning", "Chaos")}}
+
+
+def test_meditate_pre_fight_overflow_holds_full_es_at_the_start():
+    stats = _es_stats()
+    share, how = recovery.full_es_share(stats)
+    dips, _, _, steady = recovery._es_flows(stats)
+    held = 0.5 * 4000 / (dips + steady)
+    new, text = recovery.meditate_full_es(stats, share, how, 60.0)
+    assert new == pytest.approx((min(held, 60) + max(60 - held, 0) * share) / 60)
+    assert new > share and "not channelled before the fight" in text and "channelled mid-fight" in text
+
+
+def test_meditate_not_channelled_row_and_no_es():
+    stats = _es_stats()
+    share, how = recovery.full_es_share(stats)
+    assert recovery.meditate_full_es(stats, share, how, 60.0, mode="none") == (share, how)
+    assert recovery.meditate_full_es(_es_stats(es=0.0), 0.0, "x", 60.0) == (0.0, "x")
+
+
+def test_meditate_held_all_fight_when_nothing_drains_it():
+    stats = {"EnergyShield": 4000.0, "EnergyShieldRecharge": 800.0, "enemySkillTime": 2.0}
+    new, _ = recovery.meditate_full_es(stats, 1.0, "", 60.0)
+    assert new == 1.0
+
+
+def test_meditate_line_matches_the_tree_grant():
+    assert recovery.MEDITATE_LINE.match("Grants Skill: Meditate")
+    assert not recovery.MEDITATE_LINE.match("Grants Skill: Meditate Harder")

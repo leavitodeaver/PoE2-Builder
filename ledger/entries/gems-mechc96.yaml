@@ -19,3 +19,25 @@
   sources: ["builder/search/recovery.py (AEGIS_FIELDS, aegis_delay, aegis_absorbed_share, aegis_taken)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SorceryWardPlayer)", "https://poe2db.tw/us/Sorcery_Ward"]
   status: proposed
+
+- id: model-mechc96-meditate
+  title: "Meditate: channelled before the pull, Energy Shield starts Overflowed to 1.5x and holds Full Energy Shield until the boss's hits take the extra (recovery.meditate_full_es)"
+  kind: model
+  model: recovery
+  stats: ["meditate_energy_shield_recharge_rate_+%_final"]
+  skill: [Meditate]
+  confidence: MEDIUM
+  notes: >-
+    recovery.meditate_full_es (MECHC96; the manager's ruling 3, 5 Dec): with "Grants Skill: Meditate" among the build's
+    lines, conditions' Full Energy Shield share (Conditions._full_life, read by Mysticism and every "while on Full Energy
+    Shield" line, and the current-Energy-Shield box) adds the pre-fight Overflow: 0.5 x maximum ES (KeywordPopups
+    Overflow: up to 1.5x) drained only by the boss preset's landed hits on ES and the build's own steady loss, over the
+    fight's length (flasks.fight_length). Rows: not channelled before the fight (the steady share); channelled mid-fight
+    (channel seconds at Recharge x (1 + this stat), the odds no landed hit breaks it, the attack time a cooldown cycle;
+    PoB grants the tree's Meditate at level 1: 24% more, 7 s cooldown, UNVERIFIED in game). PoB maps the stat nowhere and
+    models no Overflow. Other full_es_share readers (Warden, boss_hits' ES pool, assumptions 11514) still read the steady
+    share: named in MECHC96's report.
+  sources: ["builder/search/recovery.py (MEDITATE_LINE, OVERFLOW_MAX, meditate_full_es)",
+            "builder/search/conditions.py (Conditions._full_life)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (MeditatePlayer)"]
+  status: proposed
