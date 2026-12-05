@@ -159,3 +159,34 @@ def test_dauntless_covered():
 def test_ramp13_movement_targeting_marked(stat, skill):
     got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
     assert got is not None and got[0] == "ledger" and "ramp13" in got[1], got
+
+
+def test_tempest_bells_combo_only_from_its_own_weapon_set_even_with_martial_master(monkeypatch):
+    """(RAMP13) combo_only_stacks_from_hits_with_weapon_restriction (usageRules comboWeaponOnly): Martial Master no longer
+    lets a Strike on the other weapon set build Tempest Bell's Combo; a Combo Finisher still takes it."""
+    from builder.search.usage import Usage
+    from tests.test_usage import ComboBuild, FakeConditions, combo_group
+
+    monkeypatch.setattr("builder.search.usage._RULES", None)
+    rules = {"Tempest Bell": {"usageCondition": True, "comboWeaponOnly": True,
+                              "stats": {"active_skill_required_number_of_combo_stacks": 4}},
+             "Combo Finisher II": {"addsUsageCondition": True,
+                                   "stats": {"support_combo_finisher_required_number_of_combo_stacks": 5}}}
+    types = {"Tempest Bell": ["Attack", "Melee", "Area"], "Falling Thunder": ["Attack", "Melee", "Area"],
+             "Combo Finisher II": [], "Boneshatter": ["Attack", "Melee", "Slam"]}
+    build = ComboBuild(rules, types, [], {"Tempest Bell": 1.0, "Falling Thunder": 1.0, "Boneshatter": 3.0})
+    build.stats = {"passives": [{"name": "Martial Master"}]}
+    usage = Usage(build, FakeConditions())
+    build.group_list = [combo_group(0, "Tempest Bell", set2=False), combo_group(2, "Boneshatter", set1=False)]
+    assert usage.combo_builders("Tempest Bell") == []
+    build.group_list = [combo_group(0, "Falling Thunder", "Combo Finisher II", set2=False),
+                        combo_group(2, "Boneshatter", set1=False)]
+    assert usage.combo_builders("Combo Finisher II") == [(2, "Boneshatter")]
+    build.group_list = [combo_group(0, "Tempest Bell", set2=False), combo_group(2, "Boneshatter", set2=False)]
+    assert usage.combo_builders("Tempest Bell") == [(2, "Boneshatter")]  # (same set: Martial Master's any Attack)
+
+
+@pytest.mark.parametrize("skill", ["Tempest Bell", "Mantra of Destruction"])
+def test_combo_weapon_only_covered(skill):
+    got = coverage.stat_covered(coverage.stat_entries(), "combo_only_stacks_from_hits_with_weapon_restriction", skill)
+    assert got is not None and got[0] == "model" and "ramp13" in got[1], got

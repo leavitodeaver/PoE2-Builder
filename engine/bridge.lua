@@ -9711,6 +9711,11 @@ function bridge.usageRules()
 						elseif name == "ignore_talisman_inherent_form_restriction" or name == "ignore_shapeshift_talisman_requirement" then
 							rule.socketedFormFree = true
 							found = true
+						elseif name == "combo_only_stacks_from_hits_with_weapon_restriction" then
+							-- (RAMP13: Tempest Bell / Mantra of Destruction: Combo only from hits with the weapon its own
+							-- restriction allows, so Martial Master's any-weapon-set reading doesn't reach it; usage.py)
+							rule.comboWeaponOnly = true
+							found = true
 						end
 					end
 					for _, name in ipairs(statSet.stats or { }) do

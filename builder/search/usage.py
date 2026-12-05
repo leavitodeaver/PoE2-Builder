@@ -444,7 +444,12 @@ class Usage:
         enabled group sharing a weapon set with it (any set when `name` isn't in the build yet)."""
         mine = self.combo_groups(name)
         master = self.has_passive(MARTIAL_MASTER)  # (any Attack Hit, any weapon set)
-        sets = {s for g in mine for s in (1, 2) if g.get(f"set{s}", True)} if mine and not master else {1, 2}
+        # (RAMP13) "combo_only_stacks_from_hits_with_weapon_restriction" (Tempest Bell, Mantra of Destruction: the
+        # bridge's usageRules comboWeaponOnly): only hits with the weapon the skill's own restriction allows build its
+        # Combo, so Martial Master opens the other weapon set to it no more (its any-Attack reading stays)
+        weapon_only = bool((self.rules.get(name) or {}).get("comboWeaponOnly"))
+        sets = ({s for g in mine for s in (1, 2) if g.get(f"set{s}", True)} if mine and (not master or weapon_only)
+                else {1, 2})
         found = []
         for group in self.build.groups():
             if not group["enabled"] or group in mine or not any(group.get(f"set{s}", True) for s in sets):

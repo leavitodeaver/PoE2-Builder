@@ -93,3 +93,10 @@ def test_assumptions_run_the_hexblast_quality_read(engine):
     search = _searched(engine, "Hexblast")
     labels = [str(n.get("label")) for n in search.assumptions.active]
     assert any("Hexblast: detonations" in x for x in labels), labels
+
+
+def test_usage_rules_mark_the_combo_weapon_only_skills(engine):
+    got = engine.call("usageRules")
+    rules = got.get("rules", got) if isinstance(got, dict) else {}
+    assert rules["Tempest Bell"].get("comboWeaponOnly") and rules["Mantra of Destruction"].get("comboWeaponOnly")
+    assert not (rules.get("Combo Finisher II") or {}).get("comboWeaponOnly")

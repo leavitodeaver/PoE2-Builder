@@ -231,3 +231,24 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (WitherPlayer)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-ramp13-combo-weapon-only
+  title: "Tempest Bell / Mantra of Destruction build Combo only from hits with their own weapon: usage.combo_builders keeps the weapon set even under Martial Master"
+  kind: model
+  model: usage
+  stats: ["combo_only_stacks_from_hits_with_weapon_restriction"]
+  skill: [Tempest Bell, Mantra of Destruction]
+  confidence: MEDIUM
+  notes: >-
+    The game: TempestBellPlayer (all three sets) and MantraOfDestructionPlayer carry the flag
+    combo_only_stacks_from_hits_with_weapon_restriction (no description text: checked every 26650308 .csd; read from
+    the id: Combo only from hits made with a weapon the skill's own restriction allows). Only those two carry it
+    (checked: its stat index over every table's stat columns). PoB reads it nowhere (SkillStatMap, Modules, ModCache).
+    usage.combo_builders (COVC10 / A11-4) already took Strikes in a group sharing the Combo skill's weapon set (a Strike
+    from that set hits with the same weapon); Martial Master's "any Attack Hit, on any weapon set" (A11-4) opened the
+    other set too, which this flag forbids (the other set's weapon isn't the restricted one): the bridge's usageRules
+    now marks the two (comboWeaponOnly) and combo_builders keeps the weapon set for them, Martial Master's any-Attack
+    reading kept. An OVERCOUNT before for a Martial Master build building their Combo from the other weapon set.
+  sources: ["builder/search/usage.py (combo_builders)", "engine/bridge.lua (usageRules: comboWeaponOnly)"]
+  test_in_game: "With Martial Master, Strike with a weapon-swap mace: Tempest Bell's Combo should not grow."
+  status: proposed
