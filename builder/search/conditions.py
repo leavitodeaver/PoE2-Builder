@@ -12127,6 +12127,53 @@ def consume_stats(stats: dict) -> dict:
     return {key: stats[key] for key in CONSUME_STAT_KEYS if stats.get(key) is not None}
 
 
+# (MECH135; RESEARCH90 R90-5 via the manager 5 Dec 00:42 / 05:49) A main hit that treats the boss's Elemental
+# Resistances as inverted: the game stat treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance ("Hits with
+# Supported Skills treat Enemy Monster Elemental Resistance values as inverted", 26650308 gem_stat_descriptions.csd 53611;
+# PoB's HitsInvertEleResChance, SkillStatMap 968) on the main skill's supports, read by stat id from the bridge, and the
+# item / passive lines of the same wording (stat_descriptions.csd 412548-412549; ModParser 2659 / 3831). PoB lowers the
+# resistance (curses, Exposure) and then inverts it (CalcOffence 4362-4387), so on such a main lowering costs damage
+# (gcascade's Elemental Weakness x0.843, POE2T10702). R90-5 reads the game the same way (MEDIUM: headline); its LOW
+# reading (the game inverts the BASE resistance, so lowering still helps) is a TEXT row on the notes of what lowers the
+# boss's resistance (the Exposure boxes here, the curse notes in Assumptions), as the manager ruled (no second reading).
+INVERT_STAT = "treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance"
+INVERT_LINE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?treats? enemy monster elemental resistance values as inverted",
+                         re.IGNORECASE)
+INVERT_ROW = ("; ROW (UNVERIFIED, RESEARCH90 R90-5): your main hit treats the boss's Elemental Resistances as inverted "
+              "({chance:.0%} of hits: {how}); the headline lowers the resistance before inverting it (PoB's order, "
+              "MEDIUM), so this lowering costs that hit damage; if the game inverts the base resistance instead, "
+              "lowering would help this main")
+
+
+def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
+    """(the chance the main skill's hits treat the boss's Elemental Resistances as inverted, how): its supports' INVERT_STAT
+    (percent) plus the build's lines of that wording, at most 1."""
+    parts, chance = [], 0.0
+    if support_stat > 0:
+        chance += support_stat / 100
+        parts.append(f"its support's {support_stat:g}%")
+    for text in texts:
+        if m := INVERT_LINE.search(text or ""):
+            got = float(m.group(1)) / 100 if m.group(1) else 1.0
+            chance += got
+            parts.append(f"'{text.strip()[:70]}'")
+    return min(chance, 1.0), ", ".join(parts)
+
+
+def invert_row(inverted: tuple[float, str] | None) -> str:
+    """INVERT_ROW for a note on something that lowers the boss's resistance, or "" when the main hit doesn't invert."""
+    if not inverted or inverted[0] <= 0:
+        return ""
+    return INVERT_ROW.format(chance=inverted[0], how=inverted[1])
+
+
+def main_inverted(build, main_skill: str, texts: list[str]) -> tuple[float, str]:
+    """inverted_chance for the build's main skill (one bridge call for its supports' INVERT_STAT)."""
+    raw = build.call("activeSkills", supportStats=[INVERT_STAT])
+    skill = next((s for s in raw.get("skills") or [] if s.get("name") == main_skill and not s.get("disabled")), {})
+    return inverted_chance(number((skill.get("supportStats") or {}).get(INVERT_STAT)), texts)
+
+
 # Two Shocks / two Chills at once (MECH83; RESEARCH28 R28-11 CD-12 / CD-13, the manager 16:11: an UNDERCOUNT of up to
 # x2 Shock, and the second Chill). Strike Twice (passive; can_apply_additional_shock: "Targets can be affected by two of
 # your Shocks at the same time") and Heavy Snows / the hand-wrap unique (can_apply_additional_chill, "... two of your
@@ -16842,6 +16889,14 @@ class Conditions:
                     found[f"use{kind}Charges"] = (True, held[1])
                 else:
                     found.pop(f"override{kind}Charges")  # (no source the resolver accepts for the box itself)
+        # (MECH135, R90-5: the 'base inverted' row on the Exposure boxes of a main that inverts; build.inverted_main for
+        # the curse notes in Assumptions and for other lanes' resistance-lowering notes: (chance, how))
+        self.build.inverted_main = main_inverted(self.build, self.main_skill, [e.get("text") or "" for e in lines])
+        if row := invert_row(self.build.inverted_main):
+            for element in ("Fire", "Cold", "Lightning"):
+                var = f"conditionEnemy{element}Exposure"
+                if var in found and found[var][0] not in (False, 0, 0.0):
+                    found[var] = (found[var][0], found[var][1] + row)
         return found
 
     def roar_evidence(self) -> tuple[bool, str, float] | None:

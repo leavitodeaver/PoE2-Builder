@@ -6131,6 +6131,12 @@ class Assumptions:
         if curses or any(models.CURSED_UNSCALED.search(e["text"]) or p.search(e["text"])
                          for e in source_lines for p, _ in models.CURSED_LINES):
             curse_mods, curse_notes = models.curse_model(curses, found, main, source_lines)
+            if invert := conditions_mod.invert_row(getattr(build, "inverted_main", None)):  # (MECH135, R90-5's row)
+                for curse_note in curse_notes:  # (a curse whose gem text lowers Resistances: Elemental Weakness)
+                    cursed_name = str(curse_note.get("label") or "").split(": share of the fight")[0]
+                    if cursed_name != curse_note.get("label") and "Resistance" in (
+                            gem_of(build.ctx, cursed_name).get("description") or ""):
+                        curse_note["basis"] = str(curse_note.get("basis") or "") + invert
             hand_mods, hand_notes = hand_mods + curse_mods, hand_notes + curse_notes
         # (MECH-B, MECHB8: Doedre's Undoing's Witchtoads at their curse area's share; "when a Minion Dies" rate for the
         # conditions' readers: build.minion_died, (per second, how))
