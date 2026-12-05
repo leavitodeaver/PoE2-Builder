@@ -3895,6 +3895,59 @@ function bridge.stats(args)
 	return pickStats(build.calcsTab.mainOutput, args.fields)
 end
 
+-- (MECHC92; RESEARCH90 R90-2) Rage as PoB scores it, for models.rage_fraction: PoB floors Rage where it reads it
+-- (CalcPerform 789: RageEffect = floor(Rage x Rage effect), the inherent "1% more Attack damage per Rage"; ModStore 530:
+-- a Multiplier tag's floor(base / div + 0.0001)), so a build holding 39.97 Rage on average gets 39 tiers. Returned:
+-- the Rage PoB holds (output.Rage, unfloored: the config's average, capped), its Rage effect multiplier and floored
+-- RageEffect, whether a line of the build OVERRIDES RageEffect ("No Rage effect"), and each of the player's own
+-- modifiers (sources other than "Assumption") with a number value and exactly one Rage tag (Multiplier or
+-- MultiplierThreshold on Rage / RageEffect / RageStack; no limit, no actor): its name, type, value, flags, keyword
+-- flags, the tag's kind / var / div / threshold, its other tags (to copy) and source. found = false without a calc.
+function bridge.rageFloor()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not (env and env.player and env.player.output and env.player.modDB) then
+		return { found = false }
+	end
+	local modDB, output = env.player.modDB, env.player.output
+	local out = { found = true, rage = jsonNumber(output.Rage or 0), effect = jsonNumber(output.RageEffect or 0),
+		maximum = jsonNumber(output.MaximumRage or 0), mult = jsonNumber(calcLib.mod(modDB, nil, "RageEffect")),
+		override = false, spell = modDB:Flag(nil, "Condition:RageSpellDamage") and true or false, lines = { } }
+	for name, list in pairs(modDB.mods or { }) do
+		for _, mod in ipairs(list) do
+			local source = tostring(mod.source or "")
+			if source:sub(1, 10) ~= "Assumption" then
+				if name == "RageEffect" and mod.type == "OVERRIDE" then
+					out.override = true
+				end
+				if type(mod.value) == "number" then
+					local rageTag, others, ok = nil, { }, true
+					for _, tag in ipairs(mod) do
+						if type(tag) == "table" and (tag.type == "Multiplier" or tag.type == "MultiplierThreshold")
+							and (tag.var == "Rage" or tag.var == "RageEffect" or tag.var == "RageStack") and not tag.varList then
+							if rageTag or tag.limit or tag.limitVar or tag.actor or tag.divVar then
+								ok = false
+							end
+							rageTag = tag
+						elseif type(tag) == "table" then
+							others[#others + 1] = copyTable(tag)
+						else
+							ok = false
+						end
+					end
+					if rageTag and ok then
+						out.lines[#out.lines + 1] = { name = name, type = mod.type, value = jsonNumber(mod.value),
+							flags = mod.flags or 0, keywordFlags = mod.keywordFlags or 0, kind = rageTag.type,
+							var = rageTag.var, div = rageTag.div and jsonNumber(rageTag.div) or nil,
+							threshold = rageTag.threshold and jsonNumber(rageTag.threshold) or nil,
+							tags = others, source = source }
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
 -- (MECH104; COV54's probe POE2T8010) Whether PoB's own Aggravated / Moving bonus is on in the scored build (its
 -- AilmentMagnitude MORE 100, CalcSetup 1000: the enemy Moving or BleedAggravated, from the config boxes or a
 -- "Bleeding you inflict ... is Aggravated" line whose condition holds), and whether the build's Bleed can take no such
@@ -6314,6 +6367,11 @@ local function installAssumptions()
 					for _, parsed in ipairs(mod.parsed) do
 						self.modList:AddMod(parsed)
 					end
+				elseif mod.kind == "Twin" then  -- (MECHC92, R90-2: models.twin_mod) a copy of one of the build's own
+					-- modifiers (bridge.rageFloor's lines) at another value, with its own flags, keyword flags and tags
+					-- (the Rage tag it stood for left out), e.g. the fraction of a "per Rage" line PoB's floor drops
+					self.modList:NewMod(mod.name, mod.type, mod.value, "Assumption" .. (mod.tag and (":" .. mod.tag) or ""),
+						mod.flags or 0, mod.keywordFlags or 0, unpack(mod.tags or { }))
 				end
 			end
 			return unpack(results)

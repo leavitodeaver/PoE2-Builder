@@ -40123,3 +40123,134 @@ def side_grim_pillars_model(copies: list[dict], player: float | None, radius: fl
             "play": (f"Fight close to the boss so this {GRIM_PILLARS} copy's spears land within reach: x{at:.2f} at the "
                      f"boss, x{every_one:.2f} at your distance" if not at_boss else "")})
     return mods, notes
+
+
+# ===================================================================================================================
+# (MECHC92; RESEARCH90 R90-2, research/rage-whole-number-edge-r90.md; conditions.RAGE_AVERAGE's note) RAGE_FRACTION: what
+# PoB's floor of the Rage box drops. conditions' "Rage held" box is the fight's AVERAGE Rage (unfloored under
+# RAGE_AVERAGE), and PoB floors it wherever it reads it: the inherent "1% more Attack damage per 1 Rage" (KeywordPopups
+# Rage, 26650308) is RageEffect = floor(Rage x Rage effect) (CalcPerform 789), and every Multiplier tag on Rage /
+# RageEffect is floor(base / div + 0.0001) (ModStore 530). In the game Rage is a whole count read at its current value
+# (R90-2 point 1, MEDIUM), so:
+# - LINEAR lines (no div: the inherent bonus; "Every Rage also grants N% increased Armour / Evasion / Fire Damage / Stun
+#   Threshold / Spell Damage", ModCache 7419-7424) are worth the line x the AVERAGE (E[v R] = v E[R]; HIGH given point
+#   1): the inherent bonus goes in as a RageEffect OVERRIDE at Rage x Rage effect (PoB's own path then carries the
+#   fraction, its RageEffect readers included: models.commanding_rage), each linear line gets a twin worth
+#   v x (base - floor(base)) (a MORE twin: the ratio of the two, so the product is the line at the average).
+# - STEP lines (div > 1: "Every 10 Rage also grants 12% increased Physical Damage", "Every 2 Rage also grants 1% more
+#   Spell damage", ModCache 7405 / 7408; MultiplierThreshold "while you have at least N Rage" with a number value) are
+#   worth E[floor(R / N)] / P(R >= N) over the Rage PATH (R90-2 point 3): read from conditions' build.rage_path (the
+#   sawtooth's time at each whole Rage, where it is the reading; the start's climb left out, LOW) as a twin of the
+#   difference from PoB's step at the average; without a path (Rage steady at its maximum: PoB's step is exact there;
+#   or a decaying path: a GAP, said) PoB's step at the average is kept.
+# Not read (a GAP; said in the note only where listed below): a line whose value is a table (the minions' LIST lines:
+# "Every Rage also grants you 1% increased Minion Damage", ModCache 7425, a MinionModifier LIST on the player's
+# RageEffect: its fraction isn't added, at most 1% minion damage), FLAG lines (Cannot be Stunned /
+# Immune to Curses "while you have at least N Rage": defence flags, PoB's step at the average), lines with a limit or a
+# second Rage tag, skill-stat lines (skillModList, e.g. Berserk's leech per RageEffect: recovery), a build line that
+# OVERRIDES RageEffect ("No Rage effect": its override kept, no inherent fraction). ROW: the lower state, PoB's floor
+# (MECHC91's held reading; POE2_RAGE_EDGE=hold).
+RAGE_FRACTION_TAG = "RageFraction"
+
+
+def twin_mod(line: dict, value: float, tag: str | None = None) -> dict:
+    """(MECHC92) A copy of the build's own modifier `line` (bridge.rageFloor's: name, type, flags, keywordFlags, tags)
+    at `value`, the bridge's "Twin" kind."""
+    tags = line.get("tags") or []
+    mod = {"kind": "Twin", "name": line["name"], "type": line["type"], "value": _round(value),
+           "flags": int(number(line.get("flags"))), "keywordFlags": int(number(line.get("keywordFlags"))),
+           "tags": list(tags) if isinstance(tags, list) else []}
+    if tag:
+        mod["tag"] = tag
+    return mod
+
+
+def _floor_tier(base: float, div: float) -> float:
+    return float(math.floor(base / (div or 1.0) + 0.0001))
+
+
+def rage_fraction(read: dict, path: tuple | None) -> tuple[list[dict], list[dict]]:
+    """(MECHC92: RAGE_FRACTION's note) (mods, notes) from bridge.rageFloor's `read` and conditions' build.rage_path."""
+    if not read or not read.get("found"):
+        return [], []
+    rage = number(read.get("rage"))
+    if rage <= 0:
+        return [], []
+    mult = number(read.get("mult")) if read.get("mult") is not None else 1.0
+    own_override = bool(read.get("override"))
+    effect_true = number(read.get("effect")) if own_override else rage * mult
+    effect_pob = number(read.get("effect"))
+    hist = None
+    if path and isinstance(path[0], dict) and path[0]:
+        hist = {int(float(k)): number(v) for k, v in path[0].items()}
+        total = sum(hist.values())
+        hist = {k: v / total for k, v in hist.items()} if total > 0 else None
+    mods: list[dict] = []
+    parts: list[str] = []
+    gaps: list[str] = []
+    if not own_override and effect_true - math.floor(effect_true + 0.0001) > 1e-6:
+        mods.append(raw_mod("RageEffect", "OVERRIDE", effect_true, tag=RAGE_FRACTION_TAG))
+        parts.append(f"inherent: {effect_true:.2f}% more {'Spell' if read.get('spell') else 'Attack'} damage "
+                     f"(PoB's floor {math.floor(effect_true + 0.0001):g}%)")
+    elif own_override:
+        gaps.append("a line of the build overrides Rage's effect (its value kept)")
+    lines = read.get("lines") or []
+    if isinstance(lines, dict):
+        lines = list(lines.values())
+    for line in lines:
+        var, kind, value = line.get("var"), line.get("kind"), number(line.get("value"))
+        div = number(line.get("div")) or 1.0
+        name, typ = line.get("name"), line.get("type")
+        if typ not in ("INC", "BASE", "MORE") or value == 0:
+            continue
+        base = effect_true if var == "RageEffect" and not own_override else (
+            effect_pob if var == "RageEffect" else rage)
+        if kind == "Multiplier":
+            pob = _floor_tier(base, div)
+            if div <= 1.0:
+                true = base / div
+                how = "linear, at the average"
+            elif hist is not None:
+                true = sum(share * _floor_tier(math.floor(j * mult + 0.0001) if var == "RageEffect" else j, div)
+                           for j, share in hist.items())
+                how = f"every {div:g}, over the Rage path"
+            else:
+                gaps.append(f"{name} {typ} per {div:g} Rage: PoB's step at the average (no path)")
+                continue
+        elif kind == "MultiplierThreshold":
+            at = number(line.get("threshold"))
+            pob = 1.0 if base >= at else 0.0
+            if hist is None:
+                gaps.append(f"{name} {typ} at {at:g} Rage: PoB's step at the average (no path)")
+                continue
+            true = sum(share for j, share in hist.items()
+                       if (math.floor(j * mult + 0.0001) if var == "RageEffect" else j) >= at)
+            how = f"at least {at:g}, its share of the Rage path"
+        else:
+            continue
+        if abs(true - pob) < 1e-6:
+            continue
+        if typ == "MORE":
+            twin = 100.0 * ((1 + value * true / 100) / (1 + value * pob / 100) - 1) if 1 + value * pob / 100 > 0 else 0.0
+        else:
+            twin = value * (true - pob)
+        if abs(twin) < 1e-9:
+            continue
+        mods.append(twin_mod(line, twin, RAGE_FRACTION_TAG))
+        parts.append(f"{name} {typ} {value:g} per {var} ({how}): {true:.2f} tiers, PoB {pob:g}")
+    if not mods and not gaps:
+        return [], []
+    lower = (1 + math.floor(effect_true + 0.0001) / 100) / (1 + effect_true / 100) if not own_override else 1.0
+    notes = [{
+        "label": "Rage at its average, not PoB's floor*",
+        "value": "; ".join(parts) or "nothing to add",
+        "basis": (f"{rage:.2f} Rage held on average (Rage effect x{mult:g}): Rage is a whole count each line reads at its "
+                  "current value (R90-2, MEDIUM), so a line linear in Rage is worth the line x the average; PoB floors "
+                  "Rage before every such line (CalcPerform 789, ModStore 530), so the fraction is added back; step lines "
+                  "('every N Rage', 'at least N Rage') read the share of the Rage path"
+                  + (" (the sawtooth's time at each whole Rage; the climbs at the start left out, LOW)" if hist else
+                     " where there is one") + (f". Not read: {'; '.join(gaps)}" if gaps else "")
+                  + f". Row, PoB's floor (the lower state): x{lower:.4f} on Rage's inherent bonus"),
+        "confidence": "HIGH for linear lines given whole-number Rage (MEDIUM); MEDIUM for step lines (the path's model)",
+        "play": ""}]
+    return mods, notes

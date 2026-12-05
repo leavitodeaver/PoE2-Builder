@@ -3760,8 +3760,26 @@ def rage_sawtooth(gain: float, spend: dict, most: float, uses: int = 3000,
     (no gain, no spender, a per-second spender, no maximum). A seeded simulation of `uses` uses (after 300 to settle).
     (MECHC63) `each`: {key: Rage a use} for upfront Rage costs (RAGE_COST_LINE's note), paid only while that much is
     there; a spender spending nothing (a recast channel's 0/s) is left out. `out`, if given, gets "at_max": the share
-    of the time at the maximum, and "below": the average level while below it (RAGE_AT_MAX_LINE's note)."""
+    of the time at the maximum, and "below": the average level while below it (RAGE_AT_MAX_LINE's note); (MECHC92)
+    "hist": {whole Rage: share of the time} (RAGE_PATH_KEY's note: the climbs taken as steady, floor(level) the whole
+    Rage held)."""
     import random
+
+    hist: dict[int, float] = {}
+
+    def held_for(a: float, b: float, dt: float) -> None:
+        """(MECHC92) `dt` s climbing steadily from `a` to `b` Rage, spread over the whole Rage held on the way."""
+        if dt <= 0:
+            return
+        if b - a <= 1e-12:
+            hist[int(math.floor(a + 1e-9))] = hist.get(int(math.floor(a + 1e-9)), 0.0) + dt
+            return
+        j = int(math.floor(a + 1e-9))
+        while j < b - 1e-9:
+            lo, hi = max(a, j), min(b, j + 1)
+            if hi > lo:
+                hist[j] = hist.get(j, 0.0) + dt * (hi - lo) / (b - a)
+            j += 1
 
     each = each or {}
     spend = {n: v for n, v in spend.items() if number(v) > 0}
@@ -3779,6 +3797,7 @@ def rage_sawtooth(gain: float, spend: dict, most: float, uses: int = 3000,
     step, rng = 1.0 / total, random.Random(60)
     rise, level, area, seconds, topped, waited = gain * step, 0.0, 0.0, 0.0, 0.0, 0.0
     for n in range(uses + 300):
+        start = level
         if level + rise <= most:
             part, level, top = step * (2 * level + rise) / 2, level + rise, 0.0
         else:
@@ -3786,6 +3805,8 @@ def rage_sawtooth(gain: float, spend: dict, most: float, uses: int = 3000,
             part, level, top = reach * (level + most) / 2 + (step - reach) * most, most, step - reach
         if n >= 300:
             area, seconds, topped = area + part, seconds + step, topped + top
+            held_for(start, level, step - top)
+            held_for(most, most, top)
         who = names[0] if len(names) == 1 else rng.choices(names, weights)[0]
         cost = number(each[who]) if who in each else RAGE_SPEND_AT
         if who in each and level < cost and not RAGE_COST_FREE and cost <= most:
@@ -3793,6 +3814,7 @@ def rage_sawtooth(gain: float, spend: dict, most: float, uses: int = 3000,
             wait = (cost - level) / gain
             if n >= 300:
                 area, seconds, waited = area + wait * (level + cost) / 2, seconds + wait, waited + wait
+                held_for(level, cost, wait)
             level = cost
         if level >= cost and rng.random() >= RAGE_SKIP_CHANCE.get(rage_spender(who), 0.0):
             level -= cost
@@ -3801,6 +3823,7 @@ def rage_sawtooth(gain: float, spend: dict, most: float, uses: int = 3000,
         out["wait"] = waited / seconds
         out["at_max"] = topped / seconds
         out["below"] = (area - most * topped) / (seconds - topped) if seconds - topped > 0 else most
+        out["hist"] = {j: t / seconds for j, t in sorted(hist.items())}
     took = (f"{RAGE_SPEND_AT:g}" if not each else " / ".join(
         sorted({f"{number(each[n]) if n in each else RAGE_SPEND_AT:g}" for n in names})))
     if each and not RAGE_COST_FREE:
@@ -4230,6 +4253,47 @@ def rage_bypass(stats: dict, warcries: list, held: float, gain: float, basis: st
 TIMELESS_OUTCOME = re.compile(r"^Timeless outcome ([\d.]+)%: (.+?) \[(.+)\]$")
 
 
+# (MECHC91; MECH133's POE2T10709 on NINJA1 5f4e2f03ca, the manager's held note 4 Dec 15:30) THE RAGE EDGE. PoB's "per N
+# Rage" lines step at whole Rage (its Multiplier tag floors Rage / N), so where the Rage the build holds depends on what
+# those lines give, a reading next to a whole number can flip every settle: 5f4e2f03ca's "Gain 1 Rage when your Hit Ignites"
+# read 40.01 Rage with 39 + 3 tiers in PoB, which lowered the Ignite chance a hit (4.63% -> 4.60%) and read 39.96, which
+# raised it again (the objective 57,638 <-> 58,077, every settle). No reading between the two is a fixed point: the step
+# is the fixed point, Rage sitting on the edge, sometimes over it and sometimes under. Conditions._rage_edge_hold: once
+# two settles in a row cross the same whole-Rage edge back and forth (the value PoB holds and the new reading on either
+# side of it, each the other's last), the LOWER state is held (no overcount: the step's gain only part of the time;
+# the upper state said as the other reading), and kept while later readings stay within the flip's band; a reading
+# outside it (the build changed) is read afresh. A build that settles anywhere else is untouched. (The part of the fight
+# over the edge isn't solved: UNVERIFIED, between the two readings; the lower is the floor.) POE2_RAGE_EDGE=0: as before.
+# (MECHC92; RESEARCH90 R90-2, research/rage-whole-number-edge-r90.md; the manager's brief 5 Dec: "REWORK the Rage edge
+# per R90-2") THE AVERAGE, the headline now. In the game Rage is a whole count each line reads at its current value
+# (R90-2 point 1, MEDIUM), so a line LINEAR in Rage (the inherent 1% more Attack damage per Rage; PoB's "Every Rage also
+# grants ..." lines) is worth the line x the fight's AVERAGE Rage exactly (E[1% x R] = 1% x E[R], HIGH given point 1),
+# and the edge is PoB's: it floors Rage before every such line (CalcPerform 789, ModStore 530). Holding the lower state
+# was the reading further from the game (an UNDERCOUNT ~0.7% on 5f4e2f03ca). Now (RAGE_AVERAGE, POE2_RAGE_EDGE unset /
+# "1" / "average"): the box carries the average unfloored (_rage_held_once's whole-Rage floor dropped too) and
+# models.rage_fraction adds back what PoB's floor drops (RAGE_FRACTION's note), which makes the reading smooth in the
+# average, so the 39 <-> 40 flip has a fixed point and needs no hold. STEP lines (div > 1: "Every 10 Rage also grants
+# ..."; "at least N Rage" thresholds) are worth E[floor(R / N)] / P(R >= N) over the Rage path, not the average's: read
+# from rage_sawtooth's time at each whole Rage where the sawtooth is the reading (RAGE_PATH_KEY), else PoB's step at the
+# average, said. The hold below stays as a fallback should a flip still persist (a step line in the loop), and the
+# lower state is a ROW in rage_fraction's note. POE2_RAGE_EDGE=hold: MECHC91's reading (the floor kept, the lower state
+# held, no fraction); =0: neither (PoB's floor, flips left alone).
+RAGE_EDGE_MODE = os.environ.get("POE2_RAGE_EDGE", "1").strip().lower()
+RAGE_AVERAGE = RAGE_EDGE_MODE in ("1", "average", "avg", "on", "")
+RAGE_EDGE = RAGE_AVERAGE or RAGE_EDGE_MODE == "hold"
+RAGE_PATH_KEY = "_rage_path"  # ({whole Rage: share of the time}, how) from rage_sawtooth, where it is the reading
+RAGE_VAR = "multiplierRage"
+RAGE_EDGE_BAND = 0.5  # (a flip within half a Rage of the edge; 5f4e2f03ca's spans 0.05)
+RAGE_EDGE_TOL = 0.01
+
+
+def rage_edge_note(raw: float, lo: float, hi: float, basis: str) -> str:
+    """multiplierRage's basis with the edge hold said (RAGE_EDGE's note)."""
+    return (f"{basis}; HELD at {lo:.2f}: the settles flipped {lo:.2f} <-> {hi:.2f} across {math.floor(hi):g} Rage, where "
+            f"PoB's 'per N Rage' lines step (the Rage held moves with what they give): the lower state held, no "
+            f"overcount (this settle read {raw:.2f}; the other reading {hi:.2f}, the edge's upper side, UNVERIFIED share)")
+
+
 def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     outcomes = [m for t in lines if (m := TIMELESS_OUTCOME.match(t))]
     if not outcomes:
@@ -4256,6 +4320,7 @@ def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
              f"({with_how or 'none'})" for (p, with_held, with_how, name, n, _), gain in zip(parts, by_gain)]
     note = (f"Timeless jewel, seed effects unproven (A42-4, LOW): Rage held {avg:.2f} = without the outcome {held:.2f} "
             f"({how or 'none'}) + each outcome's chance x its change; " + "; ".join(notes))
+    stats[RAGE_PATH_KEY] = None  # (MECHC92: a mix of outcomes' paths isn't one path: PoB's steps at the average)
     readings = [(1 - sum(p for p, *_ in parts), without)] + [(p, found) for p, *_, found in parts]
     if not any(len(found) > 3 for _, found in readings):
         return avg, note
@@ -4569,6 +4634,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_own_events"] = 0.0  # (MECHC80: RAGE_RAMP's note)
     stats["_rage_steady"] = None  # (MECHC80: (net Rage/s, decay, pause, never decays?) when held at the maximum, no spend)
     stats["_rage_bank"] = None  # (BANK1: the build's sources that need no target, RAGE_BANK's note)
+    stats[RAGE_PATH_KEY] = None  # (MECHC92: RAGE_PATH_KEY's note)
     main_types = stats.get("_main_types") or set()
     spend = stats.get("_rage_spend") or {}
     own_hits = not (stats.get("_main_channel_rage") or False)
@@ -4821,8 +4887,12 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
                              models.glory_instance("Walking Calamity", stats))
         basis += (f"; Walking Calamity's buff regenerates {CALAMITY_REGEN:g} Rage/s while up ({number(calamity[0]):.0%} of "
                   f"the fight: {calamity[1]}): {before:.1f} -> {held:.1f} on average (LOW)")
-    held = float(int(held))
-    text = f"{basis} = {held:.0f} held, at most {most:g}: " + "; ".join(how[:3])
+    if saw is not None and saw_out.get("hist") and abs(held - saw[0]) < 1e-9:  # (MECHC92: RAGE_PATH_KEY's note)
+        stats[RAGE_PATH_KEY] = (saw_out["hist"], saw[1])
+    if not RAGE_AVERAGE:  # (MECHC92: RAGE_AVERAGE's note: the average unfloored; POE2_RAGE_EDGE=hold / 0 keep the floor)
+        held = float(int(held))
+    text = f"{basis} = {held:.0f}" if held == int(held) else f"{basis} = {held:.2f}"
+    text += f" held, at most {most:g}: " + "; ".join(how[:3])
     if weigh is not None and held >= most:  # (MECHC63: weighed by Search.weigh_uptimes, RAGE_AT_MAX_LINE's note)
         return held, text, weigh[0], weigh[1]
     return held, text
@@ -16651,6 +16721,8 @@ class Conditions:
         self.build.rage_paid = stats.get("_rage_paid")
         # (MECHC87, for models.roar_model: (Rage held, how) with the roar a source, ROAR_RAGE's note; a round behind)
         self.build.rage_held = found.get("multiplierRage") if stats.get("_roar_rage") else None
+        # (MECHC92, for models.rage_fraction: ({whole Rage: share of the time}, how) where the sawtooth is the reading)
+        self.build.rage_path = stats.get(RAGE_PATH_KEY)
         # (MECHC47, for MECH-B's models.WARD_UNREAD "Runic Ward on reaching Maximum Rage": (reaches of the maximum a
         # second, how) where the build climbs to it and loses all ("Lose all Rage on reaching Maximum Rage"), else None)
         self.build.rage_max_reaches = stats.get("_rage_max_reaches")
@@ -16823,9 +16895,44 @@ class Conditions:
         return repr((group.get("index"), group.get("mainActiveSkill"),
                      *((k.get("name"), k.get("part"), k.get("statSet")) for k in group.get("skills") or [])))
 
+    def _rage_edge_hold(self, found: dict) -> dict:
+        """(MECHC91: RAGE_EDGE's note) `found` with multiplierRage held at the lower of a two-state flip across a whole-
+        Rage edge, once the settles have flipped across it."""
+        if not RAGE_EDGE or RAGE_VAR not in found or isinstance(found[RAGE_VAR][0], bool):
+            self.__dict__.pop("rage_edge", None)
+            self.__dict__.pop("rage_edge_last", None)
+            return found
+        raw, basis = float(found[RAGE_VAR][0]), found[RAGE_VAR][1]
+        have = (self.active.get(RAGE_VAR) or {}).get("value")
+        r_in = float(have) if isinstance(have, (int, float)) and not isinstance(have, bool) else None
+        edge = self.__dict__.get("rage_edge")
+        if edge is not None:
+            lo, hi = edge
+            tol = max(hi - lo, RAGE_EDGE_TOL)
+            if lo - tol <= raw <= hi + tol:
+                held = rage_edge_note(raw, lo, hi, basis)
+                found = {**found, RAGE_VAR: (lo, held)}
+                if getattr(self.build, "rage_held", None) is not None:
+                    self.build.rage_held = (lo, held)
+                return found
+            self.__dict__.pop("rage_edge", None)  # (the reading left the band: the build changed; read it afresh)
+        last = self.__dict__.get("rage_edge_last")
+        self.rage_edge_last = (r_in, raw)
+        if (r_in is not None and last is not None and last[0] is not None
+                and math.floor(raw) != math.floor(r_in) and abs(raw - r_in) < RAGE_EDGE_BAND
+                and math.floor(last[0]) == math.floor(raw) and math.floor(last[1]) == math.floor(r_in)
+                and abs(last[1] - r_in) < 1e-9):
+            lo, hi = min(raw, r_in), max(raw, r_in)
+            self.rage_edge = (lo, hi)
+            held = rage_edge_note(raw, lo, hi, basis)
+            found = {**found, RAGE_VAR: (lo, held)}
+            if getattr(self.build, "rage_held", None) is not None:
+                self.build.rage_held = (lo, held)
+        return found
+
     def resolve(self) -> bool:
         """Match the config to the evidence. Returns True if anything changed."""
-        found = self.evidence()
+        found = self._rage_edge_hold(self.evidence())  # (MECHC91: RAGE_EDGE's note)
         # (MECH118; SEARCH45's POE2T9390 / my POE2T6783, 2b75e's finish cycling: the 5-7% hold-down below kept a box on for
         # a stat set that never reached 7% itself. Gems.choose_active_skill settles each of the main group's options in
         # turn on one Conditions: Ice Nova's Frozen box went on at >= 7% for one option and stayed on, at 5.5%, for the

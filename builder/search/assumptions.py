@@ -10464,6 +10464,8 @@ class Assumptions:
         notes += forged_notes
         wait_mods, wait_notes = self.rage_cost_wait()  # (MECH-C: Rage-cost uses waiting for Rage, MECHC64 / R61-4)
         mods, notes = mods + wait_mods, notes + wait_notes
+        frac_mods, frac_notes = self.rage_fraction()  # (MECH-C: Rage at its average, not PoB's floor, MECHC92 / R90-2)
+        mods, notes = mods + frac_mods, notes + frac_notes
         demon_mods, demon_notes = self.demon_form(skills, main)  # (MECH-C: Demon Form's Demonflame and time, MECHC28)
         mods += demon_mods
         notes += demon_notes
@@ -12183,6 +12185,20 @@ class Assumptions:
                                    "line for it would reach both copies: PoB's all-or-nothing reading on its Rage box kept",
                           "play": "", "confidence": "LOW (an OVERCOUNT where its gains fall short with the box at 10+)"})
         return mods, notes
+
+    def rage_fraction(self) -> tuple[list[dict], list[dict]]:
+        """(MECHC92; models.RAGE_FRACTION's note, R90-2) What PoB's floor of the Rage box drops: the inherent bonus and the
+        build's linear "per Rage" lines at the average Rage, its step lines at the Rage path's share. Only under
+        conditions.RAGE_AVERAGE (POE2_RAGE_EDGE=hold / 0: PoB's floor, the old reading) and where the build can hold
+        Rage (PoB's Rage above 0)."""
+        if not conditions_mod.RAGE_AVERAGE:
+            return [], []
+        build = self.build
+        try:
+            read = build.call("rageFloor")
+        except Exception:  # (an engine without the read: PoB's floor kept)
+            return [], []
+        return models.rage_fraction(read, getattr(build, "rage_path", None))
 
     def rage_cost_wait(self) -> tuple[list[dict], list[dict]]:
         """(MECHC64; conditions.RAGE_COST_FREE's note, R61-4) Where the skills' Rage costs ask more than comes, a cost use
