@@ -7508,6 +7508,33 @@ def emergency_reload_clip(skill: Skill, stats: dict, main: Skill | None = None) 
 # Caveats checked: what moves it: the Heavy Stun rate (every reader of heavy_stun_rate: the boss's threshold, the x6
 # repeat, Daze, Brink, "cannot Stun", Stun Duration), the reload's length and the instant-reload chance (PoB's
 # EffectiveReloadTime), the clip (EffectiveBoltCount); the line's own speed (prev) taken back out of the hits it reads.
+# `share: untouchable` (MECHD15; the coverage template evasion_+%_while_performing_action_per_#_ms_attack_time, 6.0; an
+# UNDERCOUNT of Evasion PoB can't see). Untouchable (SupportUntouchablePlayer constant 25; gem_stat_descriptions "{0}%
+# increased Evasion Rating while using Supported Skills per quarter second of Attack time of Supported Skill") (checked:
+# the Stats id over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills: that support only; PoB lists it in
+# constantStats with no statMap, sup_dex.lua 5676). On the MAIN skill: N% x (its attack time / 0.25 s) for the share
+# of the fight it is used (stats["_main_share"]; absent: all fight, the upper reading, said). Attack time = 1 / PoB's
+# Speed (uses a second while using it); "per quarter second" read as whole quarters (floor, MEDIUM-LOW: the game's
+# usual "per N" rounding; the exact ratio the row). Off the main skill: 0, said (its use share isn't worked out here).
+def untouchable_share(skill: Skill, stats: dict, main: Skill | None = None,
+                      prev: float = 0.0) -> tuple[float, str, str]:
+    play = "Untouchable: more Evasion while you attack with the supported skill (slower attacks give more)."
+    if main is None or main.name != skill.name or main.group != skill.group:
+        return 0.0, "not the main skill: its time in use isn't worked out (0; an undercount)", play
+    speed = number(stats.get("Speed"))
+    if speed <= 0:
+        return 0.0, "PoB gives the main skill no uses a second", play
+    quarters = math.floor(1 / speed / 0.25 + 1e-9)
+    raw_share = stats.get("_main_share")
+    share = 1.0 if raw_share is None else min(max(number(raw_share), 0.0), 1.0)
+    factor = quarters * share
+    why = (f"{1 / speed:.3g} s attack time = {quarters} whole quarter seconds (exact {4 / speed:.2f}: the row), while "
+           f"using it {share:.0%} of the fight" + (" (its share not given: all fight, the upper reading)"
+                                                     if raw_share is None else "")
+           + " (the Evasion read as the fight's average)")
+    return factor, why, play + f" Headline: x{factor:.2f} of the per-quarter value."
+
+
 def heavy_stun_reload_share(skill: Skill, stats: dict, main: Skill | None = None,
                             prev: float = 0.0) -> tuple[float, str, str]:
     play = ("Heavy Stun the boss with the supported crossbow skill: each Heavy Stun reloads its clip, skipping the reload.")
@@ -11036,7 +11063,7 @@ SHARES = {"alignment": alignment_match_share, "cadence": cadence_share, "heavy_s
           "shotgun_fragment_count": shotgun_fragment_count_share,
           "vruun_combo": vruun_combo_share, "rain_landing": rain_landing_share,
           "emergency_reload": emergency_reload_share, "kelari_beetles": kelari_beetles_share,
-          "heavy_stun_reload": heavy_stun_reload_share,
+          "heavy_stun_reload": heavy_stun_reload_share, "untouchable": untouchable_share,
           "descent_fragments": descent_fragments_share,
           "cooldown_skills": cooldown_skills_share}
 MODEL_FIELDS.extend(f for f in ("ProjectileSpeedMod",) if f not in MODEL_FIELDS)  # (rain_landing_share)

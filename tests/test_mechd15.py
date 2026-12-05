@@ -116,3 +116,21 @@ def test_dread_banner_aura_lines_under_banner_planted():
     assert [m["scale"] for m in mods] == [4, 60]
     assert all(m["when"] == [{"pob": "BannerPlanted"}] for m in mods) and notes
     assert models.dread_banner_mods({}) == ([], [])
+
+
+def test_untouchable_quarters_of_attack_time_at_main_share():
+    skill = models.Skill(name="Rolling Slam", group=1)
+    factor, why, _ = models.untouchable_share(skill, {"Speed": 1.0, "_main_share": 0.5}, skill)
+    assert factor == pytest.approx(4 * 0.5)
+    factor, _, _ = models.untouchable_share(skill, {"Speed": 1.5}, skill)  # 0.667 s: 2 whole quarters, all fight
+    assert factor == 2
+    assert models.untouchable_share(skill, {"Speed": 1.0}, models.Skill(name="Other", group=2))[0] == 0.0
+    assert models.SHARES["untouchable"] is models.untouchable_share
+
+
+def test_untouchable_reaches_gem_stat_model():
+    skill = models.Skill(name="Rolling Slam", group=1,
+                         support_stats={"evasion_+%_while_performing_action_per_250_ms_attack_time": 25.0})
+    mods, notes = models.gem_stat_model([skill], stats={"Speed": 1.0, "_main_share": 1.0}, main=skill)
+    mine = [m for m in mods if m.get("entry") == "support-mechd15-untouchable-evasion"]
+    assert mine and mine[0]["scale"] == pytest.approx(100.0) and mine[0].get("skill") is None

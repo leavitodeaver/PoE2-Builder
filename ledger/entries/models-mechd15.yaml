@@ -110,3 +110,24 @@
     reads none."
   sources: ["builder/search/models.py chayulas_will_model (MECHB42)", "GrantedEffectStatSets ArchonOfChayulaTornadoPlayer"]
   status: approved
+
+- id: support-mechd15-untouchable-evasion
+  title: Untouchable, increased Evasion while using the supported skill per quarter second of its attack time
+  kind: gem_stat
+  support: true
+  skill: Untouchable
+  support_stats: ['evasion_+%_while_performing_action_per_250_ms_attack_time']
+  match: '^evasion_\+%_while_performing_action_per_250_ms_attack_time$'
+  replace: ['1% increased Evasion Rating']
+  applies_to: build
+  share: untouchable
+  confidence: theory
+  notes: >-
+    models.untouchable_share: on the main skill, 25% x whole quarter seconds of its attack time (1 / PoB's Speed),
+    at its share of the fight (the fight's average Evasion, MEDIUM-LOW); off the main skill 0. "{0}% increased
+    Evasion Rating while using Supported Skills per quarter second of Attack time of Supported Skill"
+    (gem_stat_descriptions.csd). Carriers (checked: Stats id over GrantedEffectStatSets / PerLevel, Mods,
+    PassiveSkills): SupportUntouchablePlayer only. PoB lists it with no statMap (sup_dex.lua 5676).
+  sources: ["builder/search/models.py untouchable_share", "gem_stat_descriptions.csd"]
+  test_in_game: "Compare Evasion on the character sheet while channelling / attacking with a slow supported attack."
+  status: proposed
