@@ -95,9 +95,11 @@ def test_build_blind_spots_list_noops_and_unread_gem_stats():
     kinds = {(b["kind"], b["line"]) for b in found}
     assert ("no-op", "10% reduced Trap Duration") in kinds
     # (GEM67 settled Ember Fusillade's blazing_cluster_subsequent_targeting_radius as no effect on a lone boss
-    #  (ledger gems-gem67.yaml); an unread Volcanic Fissure stat stands in for "an unread gem stat is listed")
+    #  (ledger gems-gem67.yaml); an unread Volcanic Fissure stat stands in for "an unread gem stat is listed": its
+    #  branches (GEM68 closed its Fissure Limit with the Molten Fissure Aftershock model, gems-gem68.yaml)
     assert ("gem stat", "blazing_cluster_subsequent_targeting_radius") not in kinds
-    assert ("gem stat", "volcanic_fissure_base_maximum_number_of_fissures") in kinds
+    assert ("gem stat", "volcanic_fissure_base_maximum_number_of_fissures") not in kinds
+    assert ("gem stat", "number_of_branching_fissures") in kinds
     assert not any(b["source"] == "gem: Mana Tempest" for b in found)  # its stats are counted now
     assert not any("maximum Life" in b["line"] for b in found)
 
