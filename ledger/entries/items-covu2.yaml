@@ -122,3 +122,20 @@
   sources: ["builder/search/flasks.py (ES_UNBROKEN, recharge_unbroken_share)", "builder/search/objective.py (es_recharge)",
             "builder/search/assumptions.py (recovery_sources)"]
   status: proposed
+
+- id: model-covu2-command-recently-regen
+  title: 'Emergent Instinct (gloves), "Regenerate N% of maximum Life per Second if you have used a Command Skill Recently" read by models.command_recent_regen_model'
+  kind: pob_gap
+  model: skill_models
+  match: '^Regenerate (\d+(?:\.\d+)?)% of maximum Life per Second if you have used a Command Skill Recently$'
+  replace: []
+  confidence: theory
+  notes: >-
+    COVU2: life_regeneration_per_minute_%_if_used_a_command_skill_recently (300 a minute), one SoulCoreStats row (checked:
+    every Stats id holding command with recently, game 26650308: no Mod or passive carries it). PoB ignores the line.
+    Counted as "Regenerate N% of maximum Life per second" x the share of the fight a Command was used in the past 4 s,
+    from the build's own Commands pressed on their cooldowns (COMMANDS / command_every, as command_uses): 1 - prod(1 -
+    min(1, 4 / period)) (MEDIUM). Djinn Commands not mapped (an undercount, said). No Command: 0, with a note.
+  sources: ["builder/search/models.py (COMMAND_RECENT_REGEN, command_recent_share, command_recent_regen_model)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua:8891"]
+  status: proposed

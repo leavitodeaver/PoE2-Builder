@@ -31483,6 +31483,55 @@ def corpse_keep_factor(stats: dict | None, name: str) -> tuple[float, float]:
     return 1.0 / (1.0 - chance), chance
 
 
+# Emergent Instinct's gloves line "Regenerate N% of maximum Life per Second if you have used a Command Skill Recently"
+# (COVU2, 5 Dec 2026; the ranking's open row 5.0). Stat life_regeneration_per_minute_%_if_used_a_command_skill_recently
+# (300 a minute = 5% a second) on one SoulCoreStats row (the rune; checked: every Stats id holding command with recently,
+# game 26650308, and their Mods / PassiveSkills / Soul Core users: none else). PoB ignores the line. The share of the
+# fight a Command was used in the past 4 s (KeywordPopups Recently), from the build's own Commands each pressed on its
+# cooldown (COMMANDS, command_every: the same reading as command_uses, a play strategy for a build that takes the line):
+# 1 - prod(1 - min(1, 4 s / its period)) (their phases taken as independent, MEDIUM). Not counted (labelled): djinn
+# Commands and others COMMANDS doesn't map (an undercount where a build relies on them). No Command: 0.
+COMMAND_RECENT_REGEN = re.compile(r"^Regenerate (\d+(?:\.\d+)?)% of maximum Life per Second if you have used a Command "
+                                  r"Skill Recently$", re.I)
+
+
+def command_recent_share(skills: list[Skill]) -> tuple[float, list[str]]:
+    """(COVU2) (share of the fight a Command was used Recently, the parts) with every mapped Command pressed on its
+    cooldown (command_uses' reading)."""
+    idle, parts, seen = 1.0, [], set()
+    for skill in skills:
+        if not skill.summon or not number(skill.summon.get("limit")):
+            continue
+        for minion, commands in COMMANDS.items():
+            if minion not in skill.name or minion in seen:
+                continue
+            seen.add(minion)
+            for name, cooldown, cast in commands:
+                every = command_every(skill, cooldown, cast)
+                if every == math.inf:
+                    continue
+                share = min(1.0, RECENTLY / every)
+                idle *= 1.0 - share
+                parts.append(f"{name} every {every:.3g} s ({share:.0%})")
+    return 1.0 - idle, parts
+
+
+def command_recent_regen_model(texts: list[str], skills: list[Skill]) -> tuple[list[dict], list[dict]]:
+    """(COVU2) The line's Life regeneration at the share of the fight a Command was used Recently (see above)."""
+    pct = sum(float(m.group(1)) for t in texts if (m := COMMAND_RECENT_REGEN.match((t or "").strip())))
+    if pct <= 0:
+        return [], []
+    share, parts = command_recent_share(skills)
+    note = {"label": "Life regeneration after a Command Skill*", "value": f"{pct * share:.3g}% a second",
+            "confidence": "MEDIUM",
+            "basis": (f"{pct:g}% of maximum Life a second while a Command was used in the past 4 s: "
+                      + (f"{share:.0%} of the fight ({'; '.join(parts)}; each Command pressed on its cooldown)" if parts
+                         else "the build has no Command it presses: 0")
+                      + "; djinn Commands not read (an undercount where used); PoB ignores the line"),
+            "play": "Press your minions' Commands on cooldown to keep this regeneration up" if parts else ""}
+    return ([line("Regenerate 1% of maximum Life per second", pct * share)] if share > 0 else []), [note]
+
+
 def cooldown_trigger_rate(uses: float, chance: float, cooldown: float) -> float:
     """Triggers a second from `uses` a second each triggering with `chance` (0-1), at most one per `cooldown` s (MECHB37):
     after a trigger the next use past the Cooldown, then the uses until one triggers: uses / (ceil(cooldown x uses) +

@@ -79,3 +79,20 @@ def test_prayers_for_rain_recharge_runs_its_first_four_seconds_whatever_lands():
     # (the default boss's hits leave damage over time too: before is below e^(-L T); the window applies to it as it is)
     assert after[1] == pytest.approx(flasks.recharge_unbroken_share(before[1], L + objective.own_events(stats), w))
     assert after[0] > before[0]
+
+
+def test_command_recently_regeneration_follows_the_builds_own_commands():
+    line = "Regenerate 5% of maximum Life per Second if you have used a Command Skill Recently"
+    assert model_entry(line).id == "model-covu2-command-recently-regen"
+    reaver = models.Skill("Summon Skeletal Reaver", group=2, summon={"persistent": True, "duration": 0, "limit": 2})
+    # Enrage: 4 s cooldown, used on it: a Command in every 4 s window -> all fight
+    mods, notes = models.command_recent_regen_model([line], [reaver])
+    assert [(m["line"], m["scale"]) for m in mods] == [("Regenerate 1% of maximum Life per second", 5.0)]
+    slower = models.Skill("Summon Skeletal Reaver", group=2, cooldown_recovery=0.5,
+                          summon={"persistent": True, "duration": 0, "limit": 2})  # (8 s between Enrages: half)
+    mods, _ = models.command_recent_regen_model([line], [slower])
+    assert mods[0]["scale"] == pytest.approx(2.5)
+    # no Command pressed: 0, said
+    mods, notes = models.command_recent_regen_model([line], [])
+    assert mods == [] and "no Command" in notes[0]["basis"]
+    assert models.command_recent_regen_model(["+10 to Strength"], [reaver]) == ([], [])
