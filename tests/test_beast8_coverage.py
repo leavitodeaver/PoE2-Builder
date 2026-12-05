@@ -78,3 +78,14 @@ def test_azmerian_swarms_from_killed_ailing_adds():
     covered = stat_entries()
     assert stat_covered(covered, "skill_grants_%_chance_to_summon_azmerian_swarm_on_kill_affected_by_elemental_ailment",
                         "Azmerian Swarms") == ("model", "model-beast8-azmerian-swarm-on-kill")
+
+
+def test_enemy_count_caps_and_the_zero_grenade_stat_are_covered():
+    covered = stat_entries()
+    for stat, skill, entry in (
+            ("elemental_sundering_number_of_explosion_allowed", "Elemental Sundering", "gem-stat-beast8-enemy-count-caps"),
+            ("explosive_concoction_number_of_secondary_projectiles", "Explosive Concoction",
+             "gem-stat-beast8-enemy-count-caps"),
+            ("grenade_indirect_explosion_damage_+%_final", "Explosive Shot", "gem-stat-beast8-grenade-indirect-zero")):
+        assert stat_covered(covered, stat, skill) == ("ledger", entry), stat
+    assert len(models.SUNDERING_SETS) == 3  # one boss carries at most these three ailments: under the cap of 20
