@@ -25423,6 +25423,8 @@ def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: 
               "basis": plan.how, "confidence": "theory"}] if plan.how else []
     line_mods, line_notes = parry_line_mods(plan, stats, main)
     notes += line_notes
+    covp2_mods, covp2_notes = parrying_defence_model(plan, stats.get("_texts") or ())  # (COVP2: PARRY_NO_CRIT's note)
+    line_mods, notes = line_mods + covp2_mods, notes + covp2_notes
     if plan.lost <= 0:
         return line_mods, notes
     return [{**line("1% more Attack and Cast Speed", -100 * plan.lost, skill=main.name),
@@ -47129,3 +47131,211 @@ def companion_leech_heal(texts: Iterable[str], leech_rate: float) -> tuple[float
     rate = max(0.0, number(leech_rate))
     return rate, (f"Thirsting Ally: your Life leech {rate:,.0f}/s (PoB's LifeLeechRate), leeched by your Companion too"
                   if rate > 0 else "Thirsting Ally: 0, you leech no Life")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# COVP2 (the coverage lane for passives / Timeless / skill-zero / never-on / base implicits, after COVP1; 5 Dec 2026)
+# ---------------------------------------------------------------------------------------------------------------------
+# "Cannot be Critically Hit while Parrying" (Consistent Intake) and "N% increased Evasion Rating while Parrying" (the
+# small "Evasion during Parry"): the coverage audit's open passive rows 12.0 / 1.5; PoB's ModCache leaves both as text
+# (boss_hits.crit_more's note named the first unread). Read from the parry plan (parry_plan, MECH-A's): Parry only
+# (Refutation isn't a Parry: R30-8, MEDIUM); you are Parrying for its PARRY_ACTION seconds at each parry, plan.parries a
+# second, so p = parries x PARRY_ACTION of the fight (the plan's own reading: one telegraphed hit every PARRY_EVERY s,
+# MEDIUM). The boss's hits are taken as even in time, so p of the hits that land find you Parrying (the higher reading:
+# whether Parry's Block also stops the other blockable hits in its window is UNVERIFIED; if it does, only the
+# unblockable ones count: lower). Into PoB: EnemyCritChance INC -100p (PoB's "hits have N% reduced Critical Hit chance
+# against you", ModParser 3847; exact while no other increase applies: PoB has none on the boss by default) and
+# Evasion INC N x p (added to the other Evasion increases as an average: MEDIUM-LOW). No parrying: 0, said.
+PARRY_NO_CRIT = re.compile(r"^Cannot be Critically Hit while Parrying$", re.I)
+PARRY_EVASION = re.compile(r"^(\d+(?:\.\d+)?)% increased Evasion Rating while Parrying$", re.I)
+PARRYING_ENTRY = "model-covp2-while-parrying"
+
+
+def parrying_defence_model(plan: "ParryPlan", texts: Iterable[str], forbidden: set | frozenset = frozenset()
+                           ) -> tuple[list[dict], list[dict]]:
+    """(PARRY_NO_CRIT's note) PoB mods and a note for the 'while Parrying' defence lines, from the parry plan."""
+    lines = [str(t).strip() for t in texts]
+    no_crit = any(PARRY_NO_CRIT.match(t) for t in lines)
+    evasion = sum(float(m.group(1)) for t in lines if (m := PARRY_EVASION.match(t)))
+    if not (no_crit or evasion) or PARRYING_ENTRY in forbidden:
+        return [], []
+    parrying = plan is not None and plan.lost > 0 and plan.how.startswith("Parry the boss")
+    share = min(1.0, max(number(plan.parries), 0.0) * PARRY_ACTION) if parrying else 0.0
+    what = [w for w, on in (("cannot be Critically Hit", no_crit), (f"{evasion:g}% increased Evasion Rating", evasion))
+            if on]
+    note = {"label": "While Parrying (" + "; ".join(what) + ")*", "value": f"{share:.1%} of the boss's landed hits",
+            "basis": (f"you parry {number(plan.parries):.2f} times a second (the parry plan: each telegraphed hit, one every "
+                      f"{PARRY_EVERY:g} s, MEDIUM), Parrying {PARRY_ACTION:g} s each, so {share:.1%} of the fight; the "
+                      "boss's hits taken as even in time (whether Parry's Block stops the other blockable hits in that "
+                      "window is UNVERIFIED: the higher reading)" if share > 0 else
+                      "the build doesn't parry with Parry (no Parry, or the parry plan finds it doesn't pay; Refutation "
+                      "isn't a Parry, R30-8): 0"),
+            "confidence": "MEDIUM-LOW", "entry": PARRYING_ENTRY}
+    if share <= 0:
+        return [], [note]
+    mods = []
+    if no_crit:
+        mods.append(raw_mod("EnemyCritChance", "INC", -100.0 * share, tag=PARRYING_ENTRY))
+    if evasion:
+        mods.append(raw_mod("Evasion", "INC", evasion * share, tag=PARRYING_ENTRY))
+    return mods, [note]
+
+
+# "Cannot be Heavy Stunned while Sprinting" (Running Assault; never-on row 15.0) and "N% increased Runic Ward
+# Regeneration Rate while Sprinting" (the boots rune Emergent Possibility; never-on row 5.0): PoB parses both under its
+# Condition:Sprinting, which the optimizer never sets. recovery.sprint_row (MECHC34) only named them. Valued in that play
+# row (0 in the headline, as every sprint line: players sprint only to reposition, R26-22), from the row's own sprint
+# time `each` and share:
+# - a hit while sprinting knocks you down (patch 0.1.0: "if you do take a hit while sprinting, you will fall to the
+#   ground"; 0.3.0: "There is now a short grace period at the start of a sprint where being hit will not heavy stun you",
+#   so the fall IS a Heavy Stun; 0.4.0: "Running Assault now also grants Cannot be Heavy Stunned while Sprinting"). A
+#   sprint is hit with chance 1 - e^(-L x each), L the boss's landed hits a second (boss_hits.landing_hits: one every
+#   enemySkillTime, past evasion and block; the movement dodge not taken off and the grace period's length UNVERIFIED:
+#   the higher reading), each fall costing recovery.PLAYER_HEAVY_STUN_SECONDS (3 s, MECHC30's) of attacking. Without
+#   the line: that cost in the row; with it: none.
+# - Runic Ward regeneration x(1 + N%) while sprinting: PoB's WardRegenRecovery x N% x the sprint share, a second (added
+#   to the other increases: N / (100 + theirs) of the regeneration, so x N% is the upper reading).
+SPRINT_NO_HEAVY_STUN = re.compile(r"^Cannot be Heavy Stunned while Sprinting$", re.I)
+SPRINT_WARD_REGEN = re.compile(r"^(\d+(?:\.\d+)?)% increased Runic Ward Regeneration Rate while Sprinting$", re.I)
+
+
+def sprint_line_values(lines: Iterable[str], each: float, share: float, reps: float, stats: dict
+                       ) -> tuple[list[str], list[str]]:
+    """(gains, costs) for recovery.sprint_row from SPRINT_NO_HEAVY_STUN's note: `each` seconds a sprint, `share` of the
+    fight sprinting, `reps` sprints a second; stats: PoB's EvadeChance / EffectiveBlockChance / enemySkillTime /
+    WardRegenRecovery and "_boss"."""
+    from builder.search import boss_hits, recovery
+
+    lines = [str(t).strip() for t in lines]
+    gains, costs = [], []
+    land = boss_hits.landing_hits(stats) if stats.get("enemySkillTime") or stats.get("_boss") else 0.0
+    hit = 1 - math.exp(-land * max(each, 0.0)) if land > 0 else 0.0
+    lost = reps * hit * recovery.PLAYER_HEAVY_STUN_SECONDS
+    fall = (f"{hit:.0%} of sprints hit ({land:.2f} landed boss hits a second, boss_hits.landing_hits; the movement dodge "
+            f"and the sprint's grace period not taken off: the higher reading), each a {recovery.PLAYER_HEAVY_STUN_SECONDS:g} s "
+            f"Heavy Stun, {min(1.0, lost):.1%} of the fight")
+    if any(SPRINT_NO_HEAVY_STUN.match(t) for t in lines):
+        gains.append(f"no fall when hit while sprinting (Cannot be Heavy Stunned while Sprinting): without it {fall}")
+    elif hit > 0:
+        costs.append(f"knocked down when hit while sprinting: {fall}")
+    ward = sum(float(m.group(1)) for t in lines if (m := SPRINT_WARD_REGEN.match(t)))
+    if ward:
+        regen = max(number(stats.get("WardRegenRecovery")), 0.0)
+        gains.append(f"{ward:g}% increased Runic Ward Regeneration Rate while sprinting: +{regen * ward / 100 * share:,.1f} "
+                     f"Ward a second on average (PoB's {regen:,.1f}/s x {ward:g}% x {share:.1%}; an upper reading: it adds "
+                     "to your other increases)" if regen > 0 else
+                     f"{ward:g}% increased Runic Ward Regeneration Rate while sprinting: 0 (no Runic Ward regeneration)")
+    return gains, costs
+
+
+# Armour and Deflection lines against a part of the boss's hits (COVP2; the open passive rows 9.0 x4 / 7.5; PoB's
+# ModCache leaves each as text). Each reads its share of the boss's hits and goes into PoB's own stat as that share's
+# average (one number for every hit, PoB's way):
+# - "Defend with N% of Armour against Critical Hits" (Blade Catcher): the share PoB's EnemyCritChance gives (the boss's
+#   5% default, bosses.BOSS_HIT_PLACEHOLDERS).
+# - "Defend with N% of Armour against Projectile Attacks" (Projectile Bulwark): the boss's Projectile ATTACK skills
+#   (PROJECTILE_ATTACK_SHARE: RESEARCH9's proj_attack_pct, boss-presets-0-5.md, a share of skills not weighted by use,
+#   LOW; a preset without a row takes 0, the cautious side as PROJECTILE_SHARE does).
+# - "Defend with N% of Armour against Hits from Enemies that are further than Dm away" (Impenetrable Shell): the boss's
+#   hits from where it stands when the build fights beyond D m (PoB's enemyDistance, else the main skill's natural
+#   distance), i.e. all but its Melee-typed and slam / slash hits (bosses.MELEE_SHARE's wide share: those reach you only
+#   when it is close; LOW); inside D m: 0.
+#   Into PoB: ArmourDefense MAX (N - 100) x share, summed over the lines (PoB's "defend with N% of armour" stat, a MAX:
+#   a build with another ArmourDefense source keeps the larger, an UNDERCOUNT named; an average of Armour over hits,
+#   not of its damage reduction: MEDIUM-LOW).
+# - "Prevent +N% of Damage from Deflected Critical Hits" (Brush Off): DeflectEffect BASE N x the crit share (PoB's
+#   "prevent +N% of damage from deflected hits", ModParser 4240; exact as an average, the prevented share is linear).
+# - "N% of Damage taken from Deflected Hits Recouped as Life" (Mending Deflection): LifeRecoup BASE N x the share of hit
+#   damage taken that comes from Deflected hits, d(1 - E) / (d(1 - E) + 1 - d) (d PoB's DeflectChance, E its
+#   DeflectEffect); no Deflection: 0.
+ARMOUR_VS_CRIT = re.compile(r"^Defend with (\d+(?:\.\d+)?)% of Armour against Critical Hits$", re.I)
+ARMOUR_VS_PROJ_ATTACK = re.compile(r"^Defend with (\d+(?:\.\d+)?)% of Armour against Projectile Attacks$", re.I)
+ARMOUR_VS_FAR = re.compile(r"^Defend with (\d+(?:\.\d+)?)% of Armour against Hits from Enemies that are further than "
+                           r"(\d+(?:\.\d+)?)m away$", re.I)
+DEFLECT_CRIT = re.compile(r"^Prevent \+?(\d+(?:\.\d+)?)% of Damage from Deflected Critical Hits$", re.I)
+DEFLECT_RECOUP = re.compile(r"^(\d+(?:\.\d+)?)% of Damage taken from Deflected Hits Recouped as Life$", re.I)
+PART_HITS_ENTRY = "model-covp2-armour-deflect-part-hits"
+PROJECTILE_ATTACK_SHARE: dict[str, float] = {  # (RESEARCH9 proj_attack_pct; the King: 0 in both forms)
+    "Arbiter of Ash": 0.0, "Arbiter of Divinity": 0.08, "Xesht, We That Are One": 0.0, "The King in the Mists": 0.0,
+    "Zarokh, the Temporal": 0.14, "The Raven Trickster": 0.0, "The Bodach": 0.05, "Olroth, Origin of the Fall": 0.19,
+    "The Aberration": 0.04, "Vessel of Kulemak": 0.0, "Atziri, the Red Queen": 0.04, "Atziri, the Fell Serpent": 0.0,
+}
+
+
+def part_hits_defence_model(texts: Iterable[str], stats: dict, distance: float,
+                            forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(ARMOUR_VS_CRIT's note) PoB mods and notes for the Armour / Deflection lines against part of the boss's hits.
+    stats: PoB's EnemyCritChance, DeflectChance, DeflectEffect and "_boss"; `distance` the build's metres to the boss."""
+    lines = [str(t).strip() for t in texts]
+    if PART_HITS_ENTRY in forbidden:
+        return [], []
+    crit = min(max(number(stats.get("EnemyCritChance", 5.0)), 0.0), 100.0) / 100
+    name = bosses.of(stats).name
+    armour, rows, mods = 0.0, [], []
+    for t in lines:
+        if m := ARMOUR_VS_CRIT.match(t):
+            armour += (float(m.group(1)) - 100) * crit
+            rows.append(f"{m.group(1)}% Armour against the {crit:.0%} of hits that crit (PoB's EnemyCritChance)")
+        elif m := ARMOUR_VS_PROJ_ATTACK.match(t):
+            share = PROJECTILE_ATTACK_SHARE.get(name, 0.0)
+            armour += (float(m.group(1)) - 100) * share
+            rows.append(f"{m.group(1)}% Armour against {name}'s Projectile Attacks, {share:.0%} of its damaging skills "
+                        "(RESEARCH9, LOW)" + ("" if name in PROJECTILE_ATTACK_SHARE else ": no row, 0 (cautious)"))
+        elif m := ARMOUR_VS_FAR.match(t):
+            reach = float(m.group(2))
+            wide = bosses.MELEE_SHARE.get(name, max(bosses.MELEE_SHARE.values(), key=lambda v: v[0]))[1]
+            share = (1 - wide) if distance > reach else 0.0
+            armour += (float(m.group(1)) - 100) * share
+            rows.append(f"{m.group(1)}% Armour against hits from beyond {reach:g} m: " + (
+                f"at {distance:g} m, the boss's non-melee hits, {share:.0%} (bosses.MELEE_SHARE's wide share off, LOW)"
+                if share else f"you fight at {distance:g} m, inside {reach:g} m: 0"))
+        elif m := DEFLECT_CRIT.match(t):
+            mods.append(raw_mod("DeflectEffect", "BASE", float(m.group(1)) * crit, tag=PART_HITS_ENTRY))
+            rows.append(f"+{m.group(1)}% prevented from Deflected hits that crit ({crit:.0%}): +{float(m.group(1)) * crit:.2f}% "
+                        "on average")
+        elif m := DEFLECT_RECOUP.match(t):
+            d = min(max(number(stats.get("DeflectChance")), 0.0), 100.0) / 100
+            e = min(max(number(stats.get("DeflectEffect")), 0.0), 100.0) / 100
+            share = d * (1 - e) / (d * (1 - e) + 1 - d) if d > 0 else 0.0
+            if share > 0:
+                mods.append(raw_mod("LifeRecoup", "BASE", float(m.group(1)) * share, tag=PART_HITS_ENTRY))
+            rows.append(f"{m.group(1)}% of Deflected hits' damage Recouped: {share:.0%} of your hit damage taken is from "
+                        f"Deflected hits ({d:.0%} Deflected, {e:.0%} of each prevented), so {float(m.group(1)) * share:.1f}% "
+                        "Recouped on average" if share > 0 else f"{m.group(1)}% of Deflected hits' damage Recouped: 0 "
+                        "(you Deflect nothing)")
+    if not rows:
+        return [], []
+    if armour:
+        mods.append(raw_mod("ArmourDefense", "MAX", armour, tag=PART_HITS_ENTRY))
+    return mods, [{"label": "Armour / Deflection against part of the boss's hits*",
+                   "value": (f"x{1 + armour / 100:.3f} Armour on average" if armour else "") or "see basis",
+                   "basis": "; ".join(rows) + ("; Armour as an average over hits (PoB's ArmourDefense, a MAX: another "
+                                               "source keeps the larger)" if armour else ""),
+                   "confidence": "MEDIUM-LOW", "entry": PART_HITS_ENTRY}]
+
+
+# "Echoed Spells have N% increased Area of Effect" (Echoing Pulse; the open passive row 12.0; PoB's ModCache leaves the
+# line as text, but its SkillStatMap maps the same stat echoed_spell_area_of_effect_+% to RepeatAreaOfEffect INC, which
+# CalcOffence 1143 averages over the cast's repeats into AreaOfEffect). So the line goes to PoB as that mod on a Spell main
+# skill: it moves the area only where a Spell repeats (Spell Echo, Zarokh's Refrain: RepeatCount), and through PoB's
+# area it reaches the area readers (models.spell_echo_model's side areas and edge-to-edge row, nova reach). Chance Echoes
+# (Now and Again, Tul's Seals) aren't PoB repeats: their Echoes' larger area isn't read (an UNDERCOUNT for those
+# readers, named). An Attack main skill's repeats aren't Echoed Spells: nothing.
+ECHOED_AREA = re.compile(r"^Echoed Spells have (\d+(?:\.\d+)?)% increased Area of Effect$", re.I)
+ECHOED_AREA_ENTRY = "model-covp2-echoed-spells-area"
+
+
+def echoed_area_model(texts: Iterable[str], main: "Skill | None", forbidden: set | frozenset = frozenset()
+                      ) -> tuple[list[dict], list[dict]]:
+    """(ECHOED_AREA's note) RepeatAreaOfEffect INC on a Spell main skill."""
+    pct = sum(float(m.group(1)) for t in texts if (m := ECHOED_AREA.match(str(t).strip())))
+    if pct <= 0 or ECHOED_AREA_ENTRY in forbidden:
+        return [], []
+    if main is None or not main.spell:
+        return [], [{"label": f"Echoed Spells have {pct:g}% increased Area*", "value": "0", "confidence": "HIGH",
+                     "entry": ECHOED_AREA_ENTRY, "basis": "the main skill isn't a Spell: no Echoed Spell"}]
+    return [raw_mod("RepeatAreaOfEffect", "INC", pct, skill=main.name, tag=ECHOED_AREA_ENTRY)], [{
+        "label": f"Echoed Spells have {pct:g}% increased Area*", "value": "PoB's repeat area", "confidence": "MEDIUM",
+        "entry": ECHOED_AREA_ENTRY,
+        "basis": ("PoB's RepeatAreaOfEffect (the stat's own SkillStatMap form), averaged over the cast's repeats when it "
+                  "repeats (Spell Echo, Zarokh's Refrain); chance Echoes not read (an UNDERCOUNT for the area readers)")}]

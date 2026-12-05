@@ -6740,6 +6740,17 @@ class Assumptions:
             covp1_mods, covp1_notes = models.embrace_model(
                 texts, any(r.get("name") == models.EMBRACE_SKILL and not r.get("disabled") for r in skills), forbidden)
             hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
+        if any(rx.match(t.strip()) for t in texts for rx in (  # (COVP2: models.ARMOUR_VS_CRIT's note)
+                models.ARMOUR_VS_CRIT, models.ARMOUR_VS_PROJ_ATTACK, models.ARMOUR_VS_FAR, models.DEFLECT_CRIT,
+                models.DEFLECT_RECOUP)):
+            covp2_seen = {**build.call("stats", fields=["EnemyCritChance", "DeflectChance", "DeflectEffect"]), "_boss": boss}
+            covp2_metres = (number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                            or natural_distance(main_types, main.name if main is not None else ""))
+            covp2_mods, covp2_notes = models.part_hits_defence_model(texts, covp2_seen, covp2_metres, forbidden)
+            hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
+        if any(models.ECHOED_AREA.match(t.strip()) for t in texts):  # (COVP2: models.ECHOED_AREA's note)
+            covp2_mods, covp2_notes = models.echoed_area_model(texts, main, forbidden)
+            hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.UNBOUND_LINE.match(t.strip()) for t in texts):  # (MECHC77: models.UNBOUND_LINE's note)
             unbound_share = main_time_share(build, main) if main is not None and getattr(build, "objective", None)                 is not None else 1.0
             unbound_mods, unbound_notes = models.unbound_potential_model(
@@ -7105,7 +7116,8 @@ class Assumptions:
                 lambda s: recovery_mod.twister_hits(s, radius, {"_boss": boss})[0], forbidden)
             hand_mods, hand_notes = hand_mods + x_mods, hand_notes + x_notes
         if any(recovery_mod.SPRINT_LINE.search(t) for t in texts):  # (MECHC34, R26-22: the headline sprints 0; a row)
-            sprint = recovery_mod.sprint_row(texts, {**build.call("stats", fields=["MovementSpeedMod", "ActionSpeedMod"]),
+            sprint = recovery_mod.sprint_row(texts, {**build.call("stats", fields=[  # (COVP2: + the sprint line values)
+                "MovementSpeedMod", "ActionSpeedMod", "EvadeChance", "EffectiveBlockChance", "enemySkillTime", "WardRegenRecovery"]),
                                                      "_buff_expiry": stats.get("_buff_expiry")}, boss)
             hand_notes = hand_notes + ([sprint] if sprint else [])
         if any(recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts):  # (MECHC35: Ab Aeterno's own Slow)

@@ -1,0 +1,113 @@
+# COVP2 (5 Dec 2026; the coverage lane for passives / Timeless / skill-zero / never-on / base implicits, after COVP1):
+# open rows of the coverage ranking closed with a model, a model link, or a recorded "no effect" with its evidence.
+
+- id: model-covp2-while-parrying
+  title: '"Cannot be Critically Hit while Parrying" (Consistent Intake) and "N% increased Evasion Rating while Parrying" (models.parrying_defence_model, COVP2)'
+  kind: pob_gap
+  model: parry
+  match: '^(Cannot be Critically Hit while Parrying|\d+(?:\.\d+)?% increased Evasion Rating while Parrying)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache leaves both as text. The parry plan (models.parry_plan, a parry each telegraphed boss hit, one every
+    5 s, MEDIUM; Parry only, Refutation isn't a Parry: R30-8) gives the share of the fight spent Parrying (its 0.75 s
+    action x parries a second); that share of the boss's landed hits (even in time; whether Parry's Block also stops the
+    other blockable hits in the window is UNVERIFIED, the higher reading) can't crit (PoB EnemyCritChance INC -100 x share,
+    ModParser 3847's form) and meets the Evasion increase (Evasion INC N x share, an average). No Parry, or a plan that
+    doesn't parry: 0 with a note.
+  sources: ["builder/search/models.py (PARRY_NO_CRIT, PARRY_EVASION, parrying_defence_model; parry_model calls it)"]
+  status: proposed
+
+- id: play-row-covp2-sprint-heavy-stun-ward
+  title: '"Cannot be Heavy Stunned while Sprinting" (Running Assault) and "N% increased Runic Ward Regeneration Rate while Sprinting" (Emergent Possibility) valued in recovery.sprint_row (models.sprint_line_values, COVP2: a play row)'
+  kind: pob_gap
+  model: sprint
+  play_row: true
+  match: '^(Cannot be Heavy Stunned while Sprinting|\d+(?:\.\d+)?% increased Runic Ward Regeneration Rate while Sprinting)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB parses both under Condition:Sprinting, never set (players sprint only to reposition: R26-22, MEDIUM; the
+    headline sprints 0, as play-row-sprint-lines). The sprint row (MECHC34) now values them from its own sprint time: a
+    hit while sprinting knocks you down (patch 0.1.0 "if you do take a hit while sprinting, you will fall to the ground";
+    0.3.0's grace period "where being hit will not heavy stun you"; 0.4.0 "Running Assault now also grants Cannot be
+    Heavy Stunned while Sprinting"), chance 1 - e^(-landed hits/s x sprint seconds) a sprint, 3 s lost each
+    (PLAYER_HEAVY_STUN_SECONDS); every sprint build now sees that cost in the row, a carrier of the line sees it removed.
+    Ward: PoB's WardRegenRecovery x N% x the sprint share (an upper reading). If a model ever counts sprinting in the
+    headline, `play_row` must go.
+  sources: ["builder/search/models.py (SPRINT_NO_HEAVY_STUN, SPRINT_WARD_REGEN, sprint_line_values)", "builder/search/recovery.py (sprint_row)"]
+  status: proposed
+
+- id: no-effect-covp2-chill-during-dodge-roll
+  title: '"Unaffected by Chill during Dodge Roll" (Slippery Ice): the tool already reads every roll unchilled'
+  kind: pob_gap
+  match: '^Unaffected by Chill during Dodge Roll$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB parses it to nothing. The tool's Chill on you (boss_hits' ground / hit Chill, PoB ActionSpeed INC "BossChill")
+    slows the main skill only; the time your rolls take off it (boss_hits.red_flash_avoid_seconds, models.dodge_roll's
+    0.75 s and its faster / slower lines; checked: neither reads Chill, Slow or ActionSpeed, `grep -n -i "chill\|slow\|
+    action"` over dodge_roll gives nothing) is already an unchilled roll, which is what this line gives its carrier. So
+    the number for its carrier is right, and nothing moves. The GAP is the other way, routed to MECH-D: a build WITHOUT
+    the line, standing in Chill, rolls slower in game (a Chill is a Slow on action speed), which the tool doesn't charge:
+    an OVERCOUNT of those builds' attacking time, small (red-flash roll share x the Chill). Fixing that would make this
+    line matter (its carriers then keep the unchilled roll). boss_hits.GROUND_CHILL_GAPS' row naming the line stays.
+  sources: ["builder/search/boss_hits.py (red_flash_avoid_seconds, GROUND_CHILL_GAPS)", "builder/search/models.py (dodge_roll)"]
+  status: proposed
+
+- id: model-covp2-armour-deflect-part-hits
+  title: 'Armour / Deflection against part of the boss''s hits: "Defend with N% of Armour against Critical Hits / Projectile Attacks / Hits from Enemies further than Dm away", "Prevent +N% of Damage from Deflected Critical Hits", "N% of Damage taken from Deflected Hits Recouped as Life" (models.part_hits_defence_model, COVP2)'
+  kind: pob_gap
+  model: part_hits_defence
+  match: '^(Defend with \d+(?:\.\d+)?% of Armour against (Critical Hits|Projectile Attacks|Hits from Enemies that are further than \d+(?:\.\d+)?m away)|Prevent \+?\d+(?:\.\d+)?% of Damage from Deflected Critical Hits|\d+(?:\.\d+)?% of Damage taken from Deflected Hits Recouped as Life)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache leaves all five as text (Blade Catcher, Projectile Bulwark, Impenetrable Shell, Brush Off, Mending
+    Deflection). Each is put into PoB's own stat at its share of the boss's hits, as an average: ArmourDefense MAX
+    (N - 100) x share (crits: PoB's EnemyCritChance, 5% by default; Projectile Attacks: RESEARCH9's proj_attack_pct by
+    preset, LOW; beyond D m: the boss's non-melee hits when the build fights beyond D m, else 0); DeflectEffect BASE N x
+    the crit share; LifeRecoup BASE N x the share of hit damage taken from Deflected hits (PoB's DeflectChance /
+    DeflectEffect). PoB's ArmourDefense is a MAX: a build with another source keeps the larger (an UNDERCOUNT, named).
+    An average of Armour over hits, not of its damage reduction (MEDIUM-LOW).
+  sources: ["builder/search/models.py (ARMOUR_VS_CRIT ... DEFLECT_RECOUP, PROJECTILE_ATTACK_SHARE, part_hits_defence_model)", "scratch/manager/research/boss-presets-0-5.md (proj_attack_pct)"]
+  status: proposed
+
+- id: model-covp2-echoed-spells-area
+  title: '"Echoed Spells have N% increased Area of Effect" (Echoing Pulse) as PoB''s RepeatAreaOfEffect (models.echoed_area_model, COVP2)'
+  kind: pob_gap
+  model: echoed_area
+  match: '^Echoed Spells have \d+(?:\.\d+)?% increased Area of Effect$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's ModCache leaves the line as text, but PoB maps its stat (echoed_spell_area_of_effect_+%, SkillStatMap 296) to
+    RepeatAreaOfEffect INC, which CalcOffence 1143 averages over a repeating cast's repeats into AreaOfEffect. The model
+    gives PoB that mod on a Spell main skill: it moves the area where the Spell repeats (Spell Echo, Zarokh's Refrain),
+    and through PoB's area the area readers (spell_echo_model's side areas, nova reach). Chance Echoes (Now and Again,
+    Tul's Seals) aren't PoB repeats: not read (an UNDERCOUNT for those readers). A lone boss inside the area takes the
+    same hits either way, so DPS moves only where an area reader reads it.
+  sources: ["builder/search/models.py (ECHOED_AREA, echoed_area_model)", "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua 296", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1143"]
+  status: proposed
+
+- id: no-effect-covp2-knockback-chance
+  title: '"N% chance to Knock Back Bleeding Enemies with Hits" (Staggering Wounds) and "N% chance to Knock Enemies Back with Hits at Close Range" (Clear Space)'
+  kind: pob_gap
+  match: '^\d+(?:\.\d+)?% chance to (Knock Back Bleeding Enemies with Hits|Knock Enemies Back with Hits at Close Range)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    A knockback moves the boss (pinnacles 75% less far, MonsterUnique12; the Aberration immune in one stance: RESEARCH42
+    R42-26); it adds no damage. The tool counts no knockback gain or cost except MECHB51's LOW row for a melee main
+    skill knocking back on every hit (models.knockback_note: "may push the boss out of reach", not counted), so these
+    chance lines move no number. What could read a knockback (checked: the 82 Stats ids holding "knock", game
+    26650308, their users over Mods Stat1-6, PassiveSkills, GrantedEffectStatSets): unique_add_power_charge_on_melee_
+    knockback_% on PowerChargeOnKnockbackUniqueStaff7 alone (no unique in PoB's PoE2 Data/Uniques carries it: `grep -i
+    knock` finds only "Knockback direction is reversed" and "Knocks Back Enemies on Hit"; poe2db not read: UNVERIFIED
+    whether it drops), Punch Through's projectile weakness per metre of knockback (its own knockback, no boss move needed:
+    MECHB51) and Knockback Wave on Stunned (its own wave); trigger_on_deal_knockback_%_chance has no user. GAP (as
+    MECHB51's): the push out of a melee skill's reach and out of placed effects, an OVERCOUNT for those builds, not
+    counted (the base push distance UNVERIFIED, R42-26).
+  sources: ["builder/search/models.py (knockback_note)", "builder/search/bosses.py (the placed-effects knockback GAP)"]
+  status: proposed

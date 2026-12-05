@@ -2425,9 +2425,9 @@ SPRINT_GUARD = re.compile(r"^When you stop Sprinting, gain Guard equal to (\d+(?
                           r"spent Sprinting, up to a maximum of (\d+(?:\.\d+)?)%, for (\d+(?:\.\d+)?) seconds$", re.I)
 GUARD_GAINED = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Guard gained$", re.I)
 SPRINT_LIFE_LOSS = re.compile(r"^Lose (\d+(?:\.\d+)?)% of maximum Life per second while Sprinting$", re.I)
-SPRINT_NAMED = (("Cannot be Heavy Stunned while Sprinting", "no Heavy Stun from hits while sprinting"),
-                ("Your speed is Unaffected by Slows while Sprinting", "Slows don't slow the sprint"),
-                ("Runic Ward Regeneration Rate while Sprinting", "faster Runic Ward regeneration while sprinting"))
+SPRINT_NAMED = (("Your speed is Unaffected by Slows while Sprinting", "Slows don't slow the sprint"),)
+# (COVP2: "Cannot be Heavy Stunned while Sprinting" and the Runic Ward regeneration line are valued by
+# models.sprint_line_values, its note)
 SPRINT_BASE_SPEED, SPRINT_OWN_INC, SPRINT_GAP = 3.7, 50.0, 6.0
 SPRINT_REPOSITIONS: dict[str, tuple[float, str]] = {  # uses a second, each skill off cooldown (a ceiling, LOW)
     "Arbiter of Ash": (0.55, "Dash Slash x3 / Jump Slam Combo 0.45 + Teleport 10 s"),
@@ -2495,6 +2495,9 @@ def sprint_row(texts: list[str], stats: dict, boss: str) -> dict | None:
                          + (f" ({expiry_how})" if expiry != 1.0 else "") + f", up {min(1.0, reps * last):.0%} of the fight")
         if m := SPRINT_LIFE_LOSS.match(t):
             costs.append(f"{float(m.group(1)) * each:.1f}% of maximum Life lost each sprint")
+    from builder.search import models  # (COVP2: models.SPRINT_NO_HEAVY_STUN's note)
+    more_gains, more_costs = models.sprint_line_values(lines, each, share, reps, {**stats, "_boss": boss})
+    gains, costs = gains + more_gains, costs + more_costs
     gains += [what for line, what in SPRINT_NAMED if any(line.lower() in t.lower() for t in lines)]
     how = (f"{head}. Row: you sprint {SPRINT_GAP:g} m (a named roam space, LOW) after each boss reposition, {reps:g} a "
            f"second against {who} ({reps_how}; each off cooldown: a ceiling, LOW), at {speed:.1f} m/s (3.7 m/s x "
