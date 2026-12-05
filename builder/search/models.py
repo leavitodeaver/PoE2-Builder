@@ -4162,14 +4162,19 @@ RECENTLY = 4.0  # seconds
 # / Spell on Hit, poe2db Cast_on_Critical; HIGH that none states one; PoB computes no Energy). The limit the game DOES
 # state: "Triggers all Socketed Spells and loses all Energy on reaching maximum Energy" (generic_ongoing_trigger_triggers_
 # at_maximum_energy; HIGH): one hit triggers the spells at most once and the Energy it gives past the maximum is lost.
-# So, POE2_META_ENERGY_UNCAPPED (0 = the old reading: capped at 1, the per-hit limit on a fed Cast on Critical only):
-#   - the share is the hit's (or the Ignite's) damage over the boss's Ailment Threshold, UNCAPPED (MEDIUM-LOW: the
-#     game's other threshold-share formulas are linear and name their limits on the result); capped at 1 a row;
-#   - every source's Energy a hit is held to the gem's maximum Energy (a Cast-on-X gem's: its round's cost, 10 per 0.1 s
+# So, two switches (MECHB105 split them, the manager's brief of 5 Dec: the fill limit is HIGH and must not hang on the
+# MEDIUM-LOW cap question THE USER is asked):
+#   - POE2_META_ENERGY_UNCAPPED (0 = capped at 1, the old share): the share is the hit's (or the Ignite's) damage over
+#     the boss's Ailment Threshold, UNCAPPED (MEDIUM-LOW: the game's other threshold-share formulas are linear and name
+#     their limits on the result); capped at 1 a row;
+#   - POE2_META_ENERGY_FILL_LIMIT (default ON; 0 = the old reading: the per-hit limit on a fed Cast on Critical only):
+#     every source's Energy a hit is held to the gem's maximum Energy (a Cast-on-X gem's: its round's cost, 10 per 0.1 s
 #     of its spells' cast time; an Invocation's: its store), after the build's Energy modifiers (energy_hit_limit), and
 #     a round takes whole hits, the rest lost (energy_lost; equal hits within a source, MEDIUM), for every crit /
 #     ailment / melee-hit source: the main's own hits and every other skill you use, not only a fed Cast on Critical's.
+#     It holds under either share reading (a capped hit can still pass a cheap round's cost).
 META_ENERGY_UNCAPPED = os.environ.get("POE2_META_ENERGY_UNCAPPED", "1") != "0"
+META_ENERGY_FILL_LIMIT = os.environ.get("POE2_META_ENERGY_FILL_LIMIT", "1") != "0"
 THRESHOLD_KINDS = ("crit", "ailment", "melee hit")
 
 
@@ -4183,9 +4188,11 @@ def threshold_share(dealt: float, threshold: float) -> float:
 
 
 def share_words() -> str:
-    """(MECHB103) how the share's cap reads in a note."""
-    return ("uncapped: no source states a cap (RESEARCH90 R90-1, MEDIUM-LOW); one hit triggers at most once, the "
-            "Energy past the gem's maximum lost (HIGH)" if META_ENERGY_UNCAPPED else "capped at its Power: UNVERIFIED")
+    """(MECHB103) how the share's cap reads in a note (MECHB105: the fill limit's words on its own switch)."""
+    cap = ("uncapped: no source states a cap (RESEARCH90 R90-1, MEDIUM-LOW)" if META_ENERGY_UNCAPPED
+           else "capped at its Power: UNVERIFIED")
+    return cap + ("; one hit triggers at most once, the Energy past the gem's maximum lost (HIGH)"
+                  if META_ENERGY_FILL_LIMIT else "")
 
 
 def ignite_energy_share(stats: dict) -> tuple[float, str]:
@@ -4542,7 +4549,7 @@ def energy_overflow_row(fed: float, crits: float, rate: float) -> str:
     if whole <= hits + 1e-9:
         return ""
     return (f"; Energy past the maximum is lost (RESEARCH60 R60-5, HIGH: \"loses all Energy on reaching maximum\"): "
-            f"{whole} of your {'Energy-giving hits' if META_ENERGY_UNCAPPED else 'Critical Hits'} a round, not "
+            f"{whole} of your {'Energy-giving hits' if META_ENERGY_FILL_LIMIT else 'Critical Hits'} a round, not "
             f"{hits:.2f}, {rate:.3f} triggers a second; row, carried: "
             f"{fed:.3f} (x{hits / whole:.3f} lost)")
 
@@ -5290,9 +5297,10 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         # feeders' crit hits (energy_lost), counted where the feeders' crits are known (a crit meta fed by your skills)
         lost_crits = (feeding[1] if feeding is not None and META_GEMS[meta.name]["gain"] == "crit" and not invocation
                       else 0.0)
-        # (MECHB103, R90-1: META_ENERGY_UNCAPPED's note) every crit / ailment / melee-hit source's hits held to the gem's
-        # maximum Energy (an Invocation's store), and a round takes whole hits of them all
-        hit_limit = (META_ENERGY_UNCAPPED and side_kind in THRESHOLD_KINDS and any(h > 0 for _, h in hit_sources))
+        # (MECHB103, R90-1: META_ENERGY_FILL_LIMIT's note; MECHB105: its own switch, whatever the share's cap) every
+        # crit / ailment / melee-hit source's hits held to the gem's maximum Energy (an Invocation's store), and a round
+        # takes whole hits of them all
+        hit_limit = (META_ENERGY_FILL_LIMIT and side_kind in THRESHOLD_KINDS and any(h > 0 for _, h in hit_sources))
         if hit_limit and not invocation:
             lost_crits = sum(h for _, h in hit_sources)
 

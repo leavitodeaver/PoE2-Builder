@@ -157,6 +157,7 @@ def test_archon_costs_spells_their_non_elemental_damage():
 
 def test_gem_energy_from_level(monkeypatch):
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (MECHB103: the old reading; R90-1 in test_mechb103)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     # game files: 3% per level above 1 (Elemental Invocation round(3.6%)); no level reported: 20, assumed
     assert models.gem_energy("Thundergod's Wrath", 11) == 30.0
     assert models.gem_energy("Thundergod's Wrath", 20) == models.gem_energy("Thundergod's Wrath", None) == 57.0
@@ -188,6 +189,7 @@ def test_energy_rate():
 
 def test_cast_on_critical_triggers_from_the_main_skills_crits(monkeypatch):
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (MECHB103: the old reading; R90-1 in test_mechb103)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     coc = Skill("Cast on Critical", group=2, energy=True)
     comet = Skill("Comet", group=2, spell=True, triggered=True, cast_time=1.2)
     stats = {"Speed": 2, "HitChance": 100, "CritChance": 50, "LightningCritAverage": 50000,
@@ -208,6 +210,7 @@ def test_spells_share_a_round_and_the_groups_energy_supports_count(monkeypatch):
     Energy II (45% increased) and Energy Retention (35% chance to refund half: the game files' stats, which PoB doesn't
     read) count for the meta group they support only."""
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (MECHB103: the old reading; R90-1 in test_mechb103)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     coc = Skill("Cast on Critical", group=2, energy=True)
     comet = Skill("Comet", group=2, spell=True, triggered=True, cast_time=1.2)
     spark = Skill("Spark", group=2, spell=True, triggered=True, cast_time=0.7)
@@ -241,6 +244,7 @@ def test_a_skills_own_final_energy_penalty_scales_what_it_feeds_a_meta_skill(mon
     """active_skill_energy_generated_+%_final (MECHB4, COVC6): Incinerate's -98 (game files) leaves 2% of the Energy its
     crits earn Cast on Critical; PoB reads nothing of it. A gain that isn't the skill's own use (Cast on Dodge) is kept."""
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (MECHB103: the old reading; R90-1 in test_mechb103)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     coc = Skill("Cast on Critical", group=2, energy=True)
     comet = Skill("Comet", group=2, spell=True, triggered=True, cast_time=1.2)
     stats = {"Speed": 2, "HitChance": 100, "CritChance": 50, "LightningCritAverage": 50000,
@@ -374,6 +378,7 @@ def test_unmodeled_metas_count_nothing_rather_than_a_self_cast():
 @pytest.mark.usefixtures("arbiter_default")  # (its numbers are the Arbiter of Ash's: MECHD5)
 def test_the_other_metas_gain_energy_from_their_own_events(pob_cadence, monkeypatch):
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (MECHB103: the old reading; R90-1 in test_mechb103)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     comet = Skill("Comet", group=2, spell=True, triggered=True, cast_time=1.2)
     stats = {"Speed": 2, "HitChance": 100, "enemySkillTime": 0.5, "EvadeChance": 20, "EffectiveBlockChance": 50,
              "PhysicalHitAverage": 1000}
@@ -1906,6 +1911,7 @@ def test_an_ignite_gives_energy_at_its_share_of_the_bosss_ailment_threshold(monk
     # (MECHB103, R90-1: uncapped, 20x the threshold; the per-hit limit is energy_model's; capped at 1 the switch's row)
     assert models.energy_gain("Cast on Elemental Ailment", big, "Fireball")[0] == pytest.approx(2.0 * 20 * models.BOSS_POWER)
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     assert models.energy_gain("Cast on Elemental Ailment", big, "Fireball")[0] == pytest.approx(2.0 * models.BOSS_POWER)
     shock = {**base, "ShockChanceOnHit": 100}
     assert models.energy_gain("Cast on Elemental Ailment", shock, "Spark")[0] == pytest.approx(2.0 * models.BOSS_POWER)
@@ -2899,6 +2905,7 @@ def test_a_triggered_spells_total_cast_time_addition_counts_double_in_its_energy
     Comet carries "+1 second to Total Cast Time" (total_cast_time_+_ms 1000, game files): base 1 s + 2 x 1 s = 300 Energy
     a trigger, not 100. A spell without one keeps 10 per 0.1 s; Spellslinger's gain from the cast spell counts it too."""
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (MECHB103: the old reading; R90-1 in test_mechb103)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     comet = Skill("Comet", group=2, spell=True, triggered=True, cast_time=1.0, total_time_added=1.0)
     assert models.energy_cost(comet) == pytest.approx(300)
     assert models.energy_cost(Skill("Spark", cast_time=0.7)) == pytest.approx(70)

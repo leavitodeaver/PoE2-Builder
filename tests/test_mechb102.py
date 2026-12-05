@@ -93,6 +93,7 @@ def test_thundergods_wrath_reads_the_hit_against_the_ailment_threshold(monkeypat
 
 def test_a_thundergods_wrath_main_is_fed_by_your_melee_attacks(monkeypatch):
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (MECHB103: the capped reading; R90-1's in test_mechb103)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     main = Skill("Arc", group=4, spell=True, triggered=True, cast_time=0.7)  # (69adb50413's shape)
     meta = Skill("Thundergod's Wrath", group=4, energy=True, level=20)
     strike = _feeder("Mace Strike", melee=True, speed=1.5, PhysicalHitAverage=2000.0)

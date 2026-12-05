@@ -49,7 +49,13 @@ def test_a_thundergods_wrath_hit_past_the_threshold_triggers_once_a_hit(monkeypa
     assert "1.50 uses/s for 120.00 Energy a use" in basis
     assert "one hit fills Thundergod's Wrath at most once" in basis
     assert _rate(mods, "Arc") == pytest.approx(1.5)
-    monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (the row: capped at 1, no per-hit limit here)
+    # (MECHB105: the cap and the fill limit on their own switches) capped at 1: 60 Energy a hit, x1.57 = 94.2, still
+    # past the 70 a round costs: the fill limit (HIGH) still holds each hit to one trigger
+    monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)
+    capped, notes, _ = models.energy_model(Inputs(), dict(STATS), [main, meta], main, feeders={4: [_melee()]})
+    assert _rate(capped, "Arc") == pytest.approx(1.5)
+    assert "one hit fills Thundergod's Wrath at most once" in _note(notes, "Thundergod's Wrath triggers per second")["basis"]
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (the old reading: capped, no per-hit limit)
     old, notes, _ = models.energy_model(Inputs(), dict(STATS), [main, meta], main, feeders={4: [_melee()]})
     assert _rate(old, "Arc") == pytest.approx(1.5 * 60 * 1.57 / 70, abs=1e-3)
 
@@ -70,11 +76,15 @@ def test_a_main_crit_past_the_threshold_gives_its_whole_share_up_to_one_trigger_
     assert "for 60.00 Energy each" in basis and "row, capped at its Power (the old reading): 20.00" in basis
     rate = _rate(mods, "Skyfall")
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)
+    capped, _, _ = models.energy_model(Inputs(), dict(stats), skills, main)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)
     old, _, _ = models.energy_model(Inputs(), dict(stats), skills, main)
-    # capped: 20 x 1.57 = 31.4 Energy a crit carried, 0.314 rounds a second (the crit kind's own hits weren't held
-    # before); uncapped: 94.2 a crit against the round's 100, so a round takes 2 crits and the rest is lost: 0.5
-    assert _rate(old, "Skyfall") == pytest.approx(0.314, abs=1e-3)
+    # uncapped: 94.2 a crit against the round's 100, so a round takes 2 crits and the rest is lost: 0.5; capped with
+    # the fill limit (MECHB105: its own switch): 31.4 a crit, a round takes 4 whole crits: 0.25; capped without it (the
+    # old reading): 31.4 carried, 0.314 rounds a second
     assert rate == pytest.approx(0.5, abs=1e-3)
+    assert _rate(capped, "Skyfall") == pytest.approx(0.25, abs=1e-3)
+    assert _rate(old, "Skyfall") == pytest.approx(0.314, abs=1e-3)
 
 
 def test_a_huge_crit_triggers_at_most_once_a_crit():
