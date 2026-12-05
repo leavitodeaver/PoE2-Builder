@@ -1267,11 +1267,11 @@ def test_train92_reads_and_play_rows():
         assert (found := play_row_entry(line)) is not None and found.id == entry, line
         assert pattern.match(line), line
     assert not models.item_read_by_models("Take 30% less Damage from Hits while Dodge Rolling", [])
-    assert model_entry("Your speed is Unaffected by Slows while Sprinting") is None
-    assert play_row_entry("Your speed is Unaffected by Slows while Sprinting") is None
     # (COVP2's dbf23aeb: these two have a play row now, recovery.sprint_row; checked in test_covp2)
     for line in ("Cannot be Heavy Stunned while Sprinting", "50% increased Runic Ward Regeneration Rate while Sprinting"):
         assert model_entry(line) is None and play_row_entry(line) is not None, line
+    # (COVU4: COVU2's play row since 5 Dec; POE2T12613's stale pin)
+    assert play_row_entry("Your speed is Unaffected by Slows while Sprinting").id == "play-row-covu2-sprint-unaffected-by-slows"
 
 
 def test_warcry_power_stat_is_read_by_its_buff_tag():
@@ -1524,8 +1524,10 @@ def test_cov47_skills_with_no_damage_of_their_own_and_newly_modelled_skills():
     assert coverage.MODELED_SKILLS["Repulsion"] == "model-gem26-repulsion-wave"
     for name in ("Frostflame Nova", "Frozen Locus", "Elemental Sundering", "Fortifying Cry", "Infernal Cry"):
         assert name not in coverage.NO_OWN_DAMAGE_SKILLS, name
-    for name in ("Fortifying Cry", "Infernal Cry"):
-        assert name not in coverage.MODELED_SKILLS, name
+    # (COVU3 e7aa3196, 5 Dec: both cries' damage is their granted skills', now linked to the models that count it:
+    # MECHB46 / MECHB79's Combust side trigger and MECHB46's shield wave; POE2T12613's stale pin)
+    assert coverage.MODELED_SKILLS["Infernal Cry"] == "model-mechb46-warcry-side-triggers"
+    assert coverage.MODELED_SKILLS["Fortifying Cry"] == "model-mechb46-fortifying-cry-shield-wave"
 
 
 def test_cov48_skills_whose_damage_another_set_or_a_model_gives():
