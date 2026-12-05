@@ -47443,3 +47443,48 @@ def circular_teachings_model(texts: Iterable[str], forbidden: set | frozenset = 
         "label": "Circular Teachings: no inherent bonus from Dexterity*", "value": "Dexterity's Accuracy off",
         "confidence": "HIGH", "entry": CIRCULAR_ENTRY,
         "basis": "PoB's own flag for the plural wording (ModParser 2535 / CalcPerform 510-514); PoB parses this wording to nothing"}]
+
+
+# Warlord Berserker (COVP2; the open passive row 7.5; PoB's ModCache leaves it as text): "Allies in your Presence
+# Regenerate N Rage per second if you have gained Rage Recently". Allies are your minions (KeywordPopups Allies: "other
+# players, Minions, and any other entity that fights alongside you"; "You do not count as your own Ally"), so its gain
+# is the minions' Rage: 1% more Attack damage per Rage (KeywordPopups Rage), as MECHB61 / MECHB74 already count a
+# minion's Rage ("Minions deal 1% more Attack Damage" on the skill; a minion follows the player's Rage rules, R57-15,
+# MEDIUM; its 30 maximum UNVERIFIED). Regenerating counts as gaining, so a minion's loss stays paused and it climbs to the
+# maximum in 30 / N s and holds it while the line holds (the climb not taken off: a small overcount, said).
+# - "gained Rage Recently" (the last 4 s): taken as on while you hold Rage (PoB's Rage box, set by the conditions
+#   resolver from the build's own Rage sources: Rage held is lost within seconds of the last gain), at min(1, held) of
+#   the fight (a build with no Rage: 0; LOW: the share of 4 s windows with a gain isn't read).
+# - "in your Presence": the minions fight at the boss, so they're inside when the boss is (conditions.boss_in_presence:
+#   PoB's enemyDistance against PresenceRadius); outside: 0 (LOW: minions between you and the boss aren't placed).
+# A minion skill already given Rage by another reader (its Rage I-III support, a Companion Rage-on-hit line) is left at
+# that reading (no double count; the higher of the two not taken: an UNDERCOUNT, said).
+WARLORD_RAGE = re.compile(r"^Allies in your Presence Regenerate (\d+(?:\.\d+)?) Rage per second if you have gained Rage "
+                          r"Recently$", re.I)
+WARLORD_ENTRY = "model-covp2-warlord-ally-rage"
+
+
+def warlord_ally_rage_model(texts: Iterable[str], held: float, inside: bool, minions: list[tuple[str, int | None]],
+                            ruled: set, forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(WARLORD_RAGE's note) `held` the player's Rage (PoB's box), `inside` the boss in your Presence, `minions` (minion
+    skill, group), `ruled` the (skill, group) keys another reader already gives Rage."""
+    regen = sum(float(m.group(1)) for t in texts if (m := WARLORD_RAGE.match(str(t).strip())))
+    if regen <= 0 or WARLORD_ENTRY in forbidden:
+        return [], []
+    up = min(1.0, max(0.0, number(held)))
+    rage = RAGE_MAXIMUM * up if inside else 0.0
+    mods, named, left = [], [], []
+    for name, group in minions:
+        if (name, group) in ruled:
+            left.append(name)
+            continue
+        named.append(name)
+        if rage > 0:
+            mods += in_group([line("Minions deal 1% more Attack Damage", rage, skill=name)], group, {name})
+    why = ("no minions" if not minions else "you hold no Rage, so you haven't gained it Recently" if up <= 0 else
+           "the boss is outside your Presence, so your minions fighting it are too" if not inside else
+           f"{rage:.1f} Rage held by {', '.join(named) or 'none'} (climbs to {RAGE_MAXIMUM:g} in {RAGE_MAXIMUM / regen:.1f} s "
+           f"at {regen:g}/s, the climb not taken off; you hold Rage {up:.0%} of the fight, LOW): 1% more Attack damage each")
+    return mods, [{"label": f"Allies regenerate {regen:g} Rage a second (Warlord Berserker)*", "entry": WARLORD_ENTRY,
+                   "value": f"{rage:.1f} Rage on your minions", "confidence": "LOW",
+                   "basis": why + (f"; left at their own Rage reading: {', '.join(left)}" if left else "")}]

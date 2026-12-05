@@ -6759,6 +6759,16 @@ class Assumptions:
         if any(models.CIRCULAR_NO_DEX.match(t.strip()) for t in texts):  # (COVP2: models.CIRCULAR_NO_DEX's note)
             covp2_mods, covp2_notes = models.circular_teachings_model(texts, forbidden)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
+        if any(models.WARLORD_RAGE.match(t.strip()) for t in texts):  # (COVP2: models.WARLORD_RAGE's note)
+            covp2_minions = [(r["name"], r.get("group")) for r in skills if r.get("summon") and not r.get("disabled")]
+            covp2_ruled = set(self.minion_rage_supports(main)) | (
+                {k for k in covp2_minions if any(r.get("companion") and r["name"] == k[0] for r in skills)}
+                if any(models.COMPANION_RAGE_ON_HIT.match(t.strip()) for t in texts) else set())
+            covp2_mods, covp2_notes = models.warlord_ally_rage_model(
+                texts, number((build.call("getConfig").get("input") or {}).get("multiplierRage")),
+                bool(conditions_mod.boss_in_presence(build).get("_boss_in_presence")), covp2_minions, covp2_ruled,
+                forbidden)
+            hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.ECHOED_AREA.match(t.strip()) for t in texts):  # (COVP2: models.ECHOED_AREA's note)
             covp2_mods, covp2_notes = models.echoed_area_model(texts, main, forbidden)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes

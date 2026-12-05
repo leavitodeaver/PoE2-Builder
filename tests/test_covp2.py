@@ -130,3 +130,15 @@ def test_batch3_records():
     from builder.search import rares
 
     assert rares.catalyst_quality({"implicit": "+20% to Maximum Quality"}) == 40
+
+
+def test_warlord_berserker_gives_minions_rage_while_you_hold_rage_and_the_boss_is_in_presence():
+    line = "Allies in your Presence Regenerate 5 Rage per second if you have gained Rage Recently"
+    minions = [("Raise Zombie", 2), ("Skeletal Warriors", 3)]
+    mods, notes = models.warlord_ally_rage_model([line], 12.0, True, minions, {("Skeletal Warriors", 3)})
+    assert mods == models.in_group([models.line("Minions deal 1% more Attack Damage", 30.0, skill="Raise Zombie")], 2,
+                                   {"Raise Zombie"})
+    assert "Skeletal Warriors" in notes[0]["basis"] and notes[0]["entry"] == models.WARLORD_ENTRY
+    assert models.warlord_ally_rage_model([line], 0.0, True, minions, set())[0] == []
+    assert models.warlord_ally_rage_model([line], 12.0, False, minions, set())[0] == []
+    assert model_entry(line).id == "model-covp2-warlord-ally-rage"
