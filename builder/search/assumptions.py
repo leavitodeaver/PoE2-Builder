@@ -7589,7 +7589,14 @@ class Assumptions:
             seen["_rolling"] = sum(float(m.group(1)) / 100 for n in hand_notes  # (Search.rolling_share's reading)
                                    if str(n.get("label", "")).startswith("Time spent dodge rolling")
                                    and (m := re.match(r"([\d.]+)%", str(n.get("value")))))
-            bleed, bleed_notes = boss_hits.self_bleed([e["text"] for e in source_lines], seen)
+            uses = None  # (COVU3: boss_hits.REMOVE_BLEED_ON_FLASK, Zerphi's Genesis: the Life flask's uses end each Bleed)
+            if any(boss_hits.REMOVE_BLEED_ON_FLASK.match(e["text"].strip()) for e in source_lines):
+                option = (getattr(build, "equipped", None) or {}).get(next(
+                    slot for slot, pool in flasks_mod.FLASK_SLOTS.items() if pool == "Life"))
+                info = build.call("flaskData", raws=[option.raw])["results"][0] if option is not None else None
+                uses = (flasks_mod.uses_per_second(info, flasks_mod.Charges.of(build), option.raw, "Life")
+                        if info else (0.0, "no Life flask equipped"))
+            bleed, bleed_notes = boss_hits.self_bleed([e["text"] for e in source_lines], seen, uses)
             # (the manager's 09:09 ruling: Life only, through Build.added_stats, objective.self_bleed_taken; not PoB's
             # Physical degen, which Energy Shield would take)
             build.self_bleed = bleed

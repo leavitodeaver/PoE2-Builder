@@ -55,3 +55,35 @@ def test_melee_extra_projectiles_closed_as_a_row():
         assert play_row_entry(line).id == "model-read-covu3-melee-extra-projectiles"
         assert model_entry(line) is None  # (no headline number: items aren't re-scored)
         assert models.MELEE_PROJECTILES.match(line)
+
+
+def test_nightscale_stonefist_line_sets_no_mana_regen():
+    from builder.ledger import translate
+    entry, lines = translate("You have no Mana Regeneration")
+    assert entry.id == "covu3-nightscale-stonefist-no-mana-regeneration" and lines == ["mod:NoManaRegen FLAG 1"]
+
+
+def test_remove_bleed_on_life_flask_shortens_self_bleed(monkeypatch):
+    import math
+    from builder.search import boss_hits
+    line = "Remove Bleeding when you use a Life Flask"
+    assert model_entry(line).id == "model-covu3-remove-bleed-on-life-flask"
+    assert boss_hits.bleed_length(0.0) == boss_hits.BLEED_SECONDS
+    assert boss_hits.bleed_length(0.5) == pytest.approx((1 - math.exp(-2.5)) / 0.5)
+    # the self-Bleed with fixed boss numbers: the flask's uses cut the Bleeding share
+    monkeypatch.setattr(boss_hits, "type_shares", lambda name: {"Physical": 1.0})
+    monkeypatch.setattr(boss_hits, "mean_hits", lambda name: {"Physical": 1000.0})
+    monkeypatch.setattr(boss_hits, "hit_sizes", lambda name: {"Physical": 2000.0})
+    monkeypatch.setattr(boss_hits, "land_share", lambda stats: 1.0)
+    stats = {"enemySkillTime": 2.0}
+    texts = ["50% chance to be inflicted with Bleeding when Hit"]
+    plain, _ = boss_hits.self_bleed(texts, stats)
+    same, _ = boss_hits.self_bleed(texts, stats, (0.5, "x"))  # (no Remove line: the uses aren't read)
+    cut, notes = boss_hits.self_bleed(texts + [line], stats, (0.5, "x"))
+    assert same == pytest.approx(plain)
+    rate = 0.5 * 0.5
+    assert plain == pytest.approx((1 - math.exp(-rate * 5)) * 0.15 * 1000)
+    assert cut == pytest.approx((1 - math.exp(-rate * boss_hits.bleed_length(0.5))) * 0.15 * 1000)
+    assert cut < plain and "Remove Bleeding" in notes[0]["basis"]
+    # no flask uses: the full 5 s
+    assert boss_hits.self_bleed(texts + [line], stats, (0.0, "none"))[0] == pytest.approx(plain)

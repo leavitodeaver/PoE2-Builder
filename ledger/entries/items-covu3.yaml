@@ -49,3 +49,40 @@
   sources: ["builder/search/models.py (MELEE_PROJECTILES, melee_projectiles_note)",
             "C:/PROJECTS/PoE2 Builder/scratch/manager/research/melee-extra-projectiles-ally-base-regen-r92.md (R92-5)"]
   status: proposed
+
+- id: covu3-nightscale-stonefist-no-mana-regeneration
+  title: 'Nightscale as Way of the Stonefist transforms it, "You have no Mana Regeneration" -> PoB''s NoManaRegen flag'
+  kind: pob_gap
+  match: '^You have no Mana Regeneration$'
+  replace: ['mod:NoManaRegen FLAG 1']
+  confidence: datamined
+  notes: >-
+    COVU3. HandWrapsUniqueNoManaRegenIfNotCritRecently1 (stat no_mana_regeneration, statOrder 2021; group
+    NoManaRegeneration): the Stonefist form of Nightscale's "Cannot Regenerate Mana if you haven't dealt a Critical Hit
+    Recently" (PoB parses that one, ModParser 5162, as NoManaRegen under not CritRecently) loses its condition (poe2db's
+    transformed text, builder/data/stonefist_uniques.json; PoB ModItemExclusive 5340 the same unconditional line). PoB
+    leaves this wording unparsed (ModCache 9939: leftover "no Mana Regeneration"), so it kept the build's Mana
+    regeneration: an OVERCOUNT of Mana sustain for a Martial Artist wearing it. The flag zeroes ManaRegen as PoB does for
+    its own lines (CalcDefence 1722).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:5340", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua:1722",
+            "builder/data/stonefist_uniques.json (Nightscale)"]
+  status: proposed
+
+- id: model-covu3-remove-bleed-on-life-flask
+  title: 'Zerphi''s Genesis''s Vaal Cultivation outcome "Remove Bleeding when you use a Life Flask" cuts the self-Bleed on you to the next Life flask use (boss_hits.self_bleed)'
+  kind: pob_gap
+  model: self_bleed
+  match: '^Remove Bleeding when you use a Life Flask$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU3. UniqueMutatedVaalRemoveBleedOnLifeFlaskUse (stat remove_bleed_on_life_flask_use). PoB parses nothing (ModCache
+    9298 leftover). Each Bleed on you (boss_hits.self_bleed: Coat of Red's "N% chance to be inflicted with Bleeding when
+    Hit") lasts until the next Life flask use or its 5 s: (1 - e^(-5u)) / u at the Life flask's uses a second
+    (flasks.uses_per_second; uses taken as evenly random, MEDIUM-LOW), so less Bleeding and less Life lost a second.
+    Nothing else Bleeds you in our numbers (checked: builder/search's readers of Bleeding on you, self_bleed and
+    bleeding_on_you, both fed by the self-Bleed lines), so without such a line it moves nothing. Not read: the "while
+    Bleeding" lines' share (a small overcount of their uptime when both are held).
+  sources: ["builder/search/boss_hits.py (REMOVE_BLEED_ON_FLASK, bleed_length, self_bleed)", "builder/search/assumptions.py (self-Bleed block)",
+            "data/game-26650308/tables Mods UniqueMutatedVaalRemoveBleedOnLifeFlaskUse"]
+  status: proposed

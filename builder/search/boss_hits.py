@@ -997,9 +997,27 @@ def life_reach(stats: dict, kind: str = "Physical") -> tuple[float, float, str]:
     return head, row, how
 
 
-def self_bleed(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
+# (COVU3, 5 Dec 2026) Zerphi's Genesis's Vaal Cultivation outcome "Remove Bleeding when you use a Life Flask"
+# (UniqueMutatedVaalRemoveBleedOnLifeFlaskUse, stat remove_bleed_on_life_flask_use; PoB parses nothing, ModCache: the
+# line's leftover; poe2db Zerphi's_Genesis, 5 Dec 2026). Each Life flask use ends the Bleed on you, so a Bleed lasts
+# until the next use or its 5 s: with uses `u` a second (flasks.uses_per_second, taken as evenly random: MEDIUM-LOW) its
+# expected length is (1 - e^(-5u)) / u. It shortens the self-Bleed above (Coat of Red's) and nothing else: no boss
+# preset's hit is modelled as Bleeding you (checked: builder/search readers of Bleeding on you: self_bleed and
+# bleeding_on_you, both fed by the self-Bleed lines), so on a build without a self-Bleed line it moves nothing.
+# Not read: the "while Bleeding" lines' share (bleeding_on_you), a small overcount of their uptime with both lines.
+REMOVE_BLEED_ON_FLASK = re.compile(r"^Remove Bleeding when you use a Life Flask$", re.I)
+
+
+def bleed_length(uses: float) -> float:
+    """(COVU3) A Bleed's expected length on you, s: its BLEED_SECONDS, cut at the next Life flask use (`uses` a second,
+    evenly random)."""
+    return (1 - math.exp(-uses * BLEED_SECONDS)) / uses if uses > 0 else BLEED_SECONDS
+
+
+def self_bleed(texts: list[str], stats: dict, flask_uses: tuple[float, str] | None = None) -> tuple[float, list[dict]]:
     """(Physical damage a second, before your damage-over-time modifiers, notes) from "N% chance to be inflicted with
-    Bleeding when Hit" lines; (0.0, []) without one."""
+    Bleeding when Hit" lines; (0.0, []) without one. `flask_uses`: (Life flask uses a second, how) when the build holds
+    REMOVE_BLEED_ON_FLASK (COVU3): each use ends the Bleed."""
     chance = min(sum(float(m.group(1)) for t in texts if (m := SELF_BLEED.match(t.strip()))), 100.0) / 100
     if chance <= 0:
         return 0.0, []
@@ -1013,8 +1031,11 @@ def self_bleed(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
     moving = min(max(number(stats.get("_rolling")), 0.0), 1.0)
     mean, big = mean_hits(name)["Physical"], hit_sizes(name)["Physical"]
 
-    def bleeding_at(r: float) -> float:
-        return 1 - math.exp(-r * BLEED_SECONDS) if r > 0 else 0.0
+    removes = flask_uses is not None and any(REMOVE_BLEED_ON_FLASK.match(t.strip()) for t in texts)
+    length = bleed_length(number(flask_uses[0])) if removes else BLEED_SECONDS
+
+    def bleeding_at(r: float, seconds: float = length) -> float:
+        return 1 - math.exp(-r * seconds) if r > 0 else 0.0
 
     def dot(hit: float, r: float = rate) -> float:
         return bleeding_at(r) * BLEED_SHARE_PER_SECOND * hit * (1 + BLEED_MOVING_MORE * moving)
@@ -1033,7 +1054,10 @@ def self_bleed(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
                  f"rate, the cautious side for a downside) x {physical:.0%} of its hits that deal Physical (none from a "
                  f"hit with no Physical damage: HIGH){kept_how}{reach_how} = "
                  f"{rate:.3f} Bleeds/s; only the strongest Bleed deals damage (MEDIUM-HIGH, RESEARCH28), "
-                 f"{BLEED_SECONDS:g} s each, so Bleeding {bleeding:.0%} of the fight; {BLEED_SHARE_PER_SECOND:.0%} of the "
+                 + (f"{length:.2f} s each (Remove Bleeding when you use a Life Flask: {number(flask_uses[0]):.3f} uses/s, "
+                    f"{flask_uses[1]}; each Bleed lasts to the next use or {BLEED_SECONDS:g} s, MEDIUM-LOW; without it "
+                    f"Bleeding {bleeding_at(rate, BLEED_SECONDS):.0%})" if removes else f"{BLEED_SECONDS:g} s each")
+                 + f", so Bleeding {bleeding:.0%} of the fight; {BLEED_SHARE_PER_SECOND:.0%} of the "
                  f"boss's average Physical hit ({mean:,.0f}) a second" + (f", x2 for the {moving:.0%} of the fight you move"
                                                                         if moving else
                                                                         " (standing while attacking; x2 while you move)")
