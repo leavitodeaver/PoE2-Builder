@@ -167,3 +167,19 @@
     PassiveSkills, game 26650308: SupportKhatalsRejuvenationPlayer only; PoB maps none, sup_int.lua 6163.)"
   sources: ["builder/search/models.py khatal_mods", "KeywordPopups KhatalsRejuvenation"]
   status: approved
+
+- id: model-mechd15-leech-at-full-life
+  title: Life Leech III, Life Leeched by the supported skills is not removed at full Life (while Leeching)
+  kind: model
+  model: leeching
+  stats: ["life_leech_from_source_not_removed_at_full_life"]
+  skill: [Life Leech III]
+  confidence: datamined
+  notes: "Read by conditions.leeching_shares (MECHC31; LEECH_AT_FULL_GEMS 'Life Leech III', with the LEECH_AT_FULL
+    lines): with it, Life Leech runs all fight, so the 'while Leeching (Life)' boxes are on all fight instead of the share
+    the Life pool is below full. Text 'Life Leeched by Supported Skills is not removed at full Life'
+    (gem_stat_descriptions.csd); SupportLifeLeechPlayerThree implicit only (checked: the Stats id over
+    GrantedEffectStatSets / PerLevel, Mods, PassiveSkills). PoB reads none (its Leech totals are unaffected; the
+    'while Leeching' boxes are ours)."
+  sources: ["builder/search/conditions.py leeching_shares, LEECH_AT_FULL_GEMS (MECHC31)"]
+  status: approved

@@ -81,6 +81,7 @@ def test_heavy_stun_reload_registered():
     ("base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply", "Dread Banner"),
     ("base_skill_buff_ailment_threshold_+%_final_to_apply", "Dread Banner"),
     ("raise_shield_base_retaliation_duration_ms", "Raise Shield"),
+    ("life_leech_from_source_not_removed_at_full_life", "Life Leech III"),
     ("storm_begin_slowing_down_when_at_X_units_from_target", "Chayula's Will"),
     ("storm_end_slowing_down_when_at_X_units_from_target", "Chayula's Will"),
     ("storm_min_slow_down_%_when_close_to_target", "Chayula's Will"),
