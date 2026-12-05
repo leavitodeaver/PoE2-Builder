@@ -320,7 +320,8 @@ def test_an_effect_switches_on_from_seven_percent_and_off_under_five():
     from builder.search.conditions import Conditions
 
     sets = []
-    conditions = SimpleNamespace(active={}, found_uptimes={}, build=SimpleNamespace(set_config=sets.append))
+    conditions = SimpleNamespace(active={}, found_uptimes={}, build=SimpleNamespace(set_config=sets.append),
+                                 _rage_edge_hold=lambda found: found)  # (408fd4e1's Rage-edge hold: no Rage here)
 
     def evidence(up):
         def run():
