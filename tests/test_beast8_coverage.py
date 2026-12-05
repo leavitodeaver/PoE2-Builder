@@ -100,3 +100,9 @@ def test_other_target_stats_are_covered():
                          "Soaring Midnight")):
         assert stat_covered(covered, stat, skill) == ("ledger", "gem-stat-beast8-other-targets-only"), stat
     assert "Soaring Midnight" not in models.SHOTGUN_SKILLS and "Soaring Midnight" not in models.SEQUENCE_SKILLS
+
+
+def test_font_radii_are_covered():
+    covered = stat_entries()
+    assert stat_covered(covered, "font_of_blood_radius", "Font of Blood") == ("ledger", "gem-stat-beast8-font-radius")
+    assert stat_covered(covered, "font_of_mana_radius", "Font of Mana") == ("ledger", "gem-stat-beast8-font-radius")

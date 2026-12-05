@@ -191,3 +191,23 @@
     Midnight's hits by ProjectileCount (checked: SHOTGUN_SKILLS / SEQUENCE_SKILLS don't hold it).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (HeraldOfPlaguePlayer, LightningSpearPlayer)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (NightfallSoaringMidnightPlayer)", "builder/search/models.py (return_model, SOARING_MIDNIGHT)"]
   status: proposed
+
+- id: gem-stat-beast8-font-radius
+  title: "Font of Blood / Font of Mana radius (4 m round the totem): PoB applies the Font to you as an Aura (you stand in it); the radius moves no number"
+  kind: gem_stat
+  match: '^(font_of_blood_radius|font_of_mana_radius)$'
+  replace: []
+  stats: ["font_of_blood_radius", "font_of_mana_radius"]
+  skill: [Font of Blood, Font of Mana]
+  confidence: MEDIUM
+  notes: >-
+    BEAST8. Font of Blood (sup_str.lua 3942: "Totems created by supported Skills generate a Font of Blood which will
+    Leech Life to Allies within it") and Font of Mana (sup_int.lua 4952), font_of_*_radius 40 (4 m). PoB maps their
+    regeneration lines as mod(..., { type = "GlobalEffect", effectType = "Aura" }) (sup_str.lua 3958, sup_int.lua 4967):
+    applied to you wherever you stand, i.e. taken as inside the Font (checked: the parse is the support's own statMap,
+    no position condition). The tool keeps that reading: a player who supports a totem with a Font stands within 4 m of
+    it (a play, said here; a totem placed at the boss puts you in melee range of it). Larger or smaller radius lines
+    would change only where you stand. Not this stat's (open rows, the recovery slice): the Fonts' leech of the totem's
+    Physical damage (allies_in_font_of_*_radius_leech_%_of_my_physical_damage_as_*), which PoB never reads.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (SupportBloodFountainPlayer)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportManaFountainPlayer)"]
+  status: proposed
