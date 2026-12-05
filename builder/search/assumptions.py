@@ -4118,6 +4118,17 @@ def rip_regeneration(build: Build) -> tuple[list[dict], list[dict]]:
     return ([models.line("1% increased Life Regeneration rate", inc)] if inc > 0 else []), [note]
 
 
+def full_es_meditated(build: Build, read: dict, texts: list[str]) -> tuple[float, str]:
+    """(MECHC96; recovery.MEDITATE_LINE's note) recovery.full_es_share on `read`, with Meditate's pre-fight Overflow when
+    the build's `texts` grant it (over the fight's length, flasks.fight_length): the same reading Conditions._full_life
+    gives the Full Energy Shield box, for the other Full-ES readers (Forgotten Warden, Decree of Flight)."""
+    got = recovery_mod.full_es_share(read)
+    if not any(recovery_mod.MEDITATE_LINE.match(t.strip()) for t in texts):
+        return got
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+    return recovery_mod.meditate_full_es(read, *got, flasks_mod.fight_length(build, boss)[0])
+
+
 def rip_kill_remnants(build: Build) -> tuple[float, str]:
     """(MECHC96; COV70's note via the manager, 5 Dec 16:42: REMNANT_SOURCES' kill-only sources read 0 against presets with
     adds) (Blood Remnants a second, how) from Rip for Assumptions.remnant_supply, so every "when you collect a Remnant"
@@ -6579,7 +6590,7 @@ class Assumptions:
             warden_added = getattr(build, "added_stats", None)
             warden_read = {**build.call("stats", fields=warden_fields),
                            **(warden_added() if callable(warden_added) else {})}
-            warden_full, warden_how = recovery_mod.full_es_share(warden_read)
+            warden_full, warden_how = full_es_meditated(build, warden_read, texts)  # (MECHC96: Meditate)
             w_mods, w_notes = recovery_mod.warden_deflection(texts, number(warden_read.get("EnergyShield")), warden_full,
                                                              warden_how, set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + w_mods, hand_notes + w_notes
@@ -12714,7 +12725,7 @@ class Assumptions:
             added = getattr(build, "added_stats", None)
             read = {**build.call("stats", fields=fields), **(added() if callable(added) else {})}
             es = number(read.get("EnergyShield"))
-            full, full_how = recovery.full_es_share(read)
+            full, full_how = full_es_meditated(build, read, texts)  # (MECHC96: Meditate's pre-fight Overflow)
             below = 1.0 - full
             pct = float(m.group(1))
             on_es = any(recovery.DECREE_CAP.match(t) for t in stripped)

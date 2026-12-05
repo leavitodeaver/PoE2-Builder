@@ -181,3 +181,14 @@ def test_rip_kill_remnants_from_adds():
     assert assumptions.rip_kill_remnants(_RipBuild(kills=0.0))[0] == 0.0
     assert assumptions.rip_kill_remnants(_RipBuild(rip=False))[0] == 0.0
     assert assumptions.rip_kill_remnants(_RipBuild(bleed=0.0))[0] == 0.0
+
+
+def test_full_es_meditated_only_with_the_grant(monkeypatch):
+    from builder.search import assumptions, flasks
+
+    stats = _es_stats()
+    base = recovery.full_es_share(stats)
+    assert assumptions.full_es_meditated(SimpleNamespace(), stats, ["+10 to Intelligence"]) == base
+    monkeypatch.setattr(flasks, "fight_length", lambda build, boss=None: (60.0, ""))
+    got = assumptions.full_es_meditated(SimpleNamespace(), stats, ["Grants Skill: Meditate"])
+    assert got == recovery.meditate_full_es(stats, *base, 60.0) and got[0] > base[0]
