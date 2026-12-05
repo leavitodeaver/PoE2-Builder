@@ -4260,6 +4260,9 @@ def ignite_energy_share(stats: dict) -> tuple[float, str]:
                    f"deal'; {share_words()}{row}")
 
 
+MAIN_CRIT_HANDS = os.environ.get("POE2_MAIN_CRIT_HANDS", "1") != "0"  # (RAMP12: energy_gain's crit hit from the hands that hit)
+
+
 def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -> tuple[float, str]:
     """Energy per second the main skill (or the boss's hits) earns a meta skill against a boss, before Energy modifiers."""
     kind, per = META_GEMS[meta]["gain"], META_GEMS[meta].get("per", 0.0)
@@ -4362,8 +4365,15 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
     crit = number(stats.get("CritChance")) / 100
     if kind == "crit":
         crits = crits_per_second(stats)
-        # (a spell's per-type averages are PoB's top-level output; an attack's are its main hand's)
-        crit_hit = sum(number(stats.get(f"{t}CritAverage")) for t in DAMAGE_TYPES)             or sum(number(stats.get(f"MainHand.{t}CritAverage")) for t in DAMAGE_TYPES)
+        # (a spell's per-type averages are PoB's top-level output; an attack's are its hands')
+        # (RAMP12, MECHB101's note, an UNDERCOUNT before: a shield attack hits with the OFF hand only (PoB CalcActiveSkill
+        # 515: skillFlags.shieldAttack sets weapon2Attack alone, so its crits are OffHand.<Type>CritAverage): 2b75d's main
+        # Resonating Shield crit for "a 0 critical hit" here. typed_averages reads the hands that hit, as feed_hit does
+        # for a side feeder; MAIN_CRIT_HANDS=0 (POE2_MAIN_CRIT_HANDS=0) = the old top level, then MainHand. reading)
+        if MAIN_CRIT_HANDS:
+            crit_hit = sum(c for _, c in typed_averages(stats).values())
+        else:
+            crit_hit = sum(number(stats.get(f"{t}CritAverage")) for t in DAMAGE_TYPES)                 or sum(number(stats.get(f"MainHand.{t}CritAverage")) for t in DAMAGE_TYPES)
         threshold = number(stats.get("EnemyAilmentThreshold"))
         share = threshold_share(crit_hit, threshold)  # (MECHB103, R90-1: uncapped; was min(1, ...))
         per = power * share
