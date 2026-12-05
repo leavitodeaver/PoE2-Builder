@@ -4282,6 +4282,14 @@ RAGE_EDGE_MODE = os.environ.get("POE2_RAGE_EDGE", "1").strip().lower()
 RAGE_AVERAGE = RAGE_EDGE_MODE in ("1", "average", "avg", "on", "")
 RAGE_EDGE = RAGE_AVERAGE or RAGE_EDGE_MODE == "hold"
 RAGE_PATH_KEY = "_rage_path"  # ({whole Rage: share of the time}, how) from rage_sawtooth, where it is the reading
+# (MECHC92; RESEARCH90 R90-7, research/rage-fractional-r90.md) Rage HOLDS fractions in the game (Eternal Rage's 0.25/s,
+# per-minute rates; MEDIUM-HIGH) but per-Rage effects READ WHOLE Rage (MEDIUM; the floor itself MEDIUM-LOW): where
+# REGENERATION feeds a Rage that climbs or falls (not pinned at the maximum) the effects lag the fractional count by ~0.5
+# Rage on average; whole-step gains (on hit / Ignite / use) and the 0.2 s loss move in whole Rage (the average stands).
+# RAGE_REGEN_SHARE_KEY: regeneration's share of the Rage gained (0 without regeneration); build.rage_regen is that share
+# where the held Rage is under the maximum (pinned there: 0), and models.rage_fraction reads the linear lines at
+# average - 0.5 x it (the plain average a row).
+RAGE_REGEN_SHARE_KEY = "_rage_regen_share"
 RAGE_VAR = "multiplierRage"
 RAGE_EDGE_BAND = 0.5  # (a flip within half a Rage of the edge; 5f4e2f03ca's spans 0.05)
 RAGE_EDGE_TOL = 0.01
@@ -4635,6 +4643,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_steady"] = None  # (MECHC80: (net Rage/s, decay, pause, never decays?) when held at the maximum, no spend)
     stats["_rage_bank"] = None  # (BANK1: the build's sources that need no target, RAGE_BANK's note)
     stats[RAGE_PATH_KEY] = None  # (MECHC92: RAGE_PATH_KEY's note)
+    stats[RAGE_REGEN_SHARE_KEY] = 0.0  # (MECHC92: RAGE_REGEN_SHARE_KEY's note)
     main_types = stats.get("_main_types") or set()
     spend = stats.get("_rage_spend") or {}
     own_hits = not (stats.get("_main_channel_rage") or False)
@@ -4887,6 +4896,8 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
                              models.glory_instance("Walking Calamity", stats))
         basis += (f"; Walking Calamity's buff regenerates {CALAMITY_REGEN:g} Rage/s while up ({number(calamity[0]):.0%} of "
                   f"the fight: {calamity[1]}): {before:.1f} -> {held:.1f} on average (LOW)")
+    if gain > 0 and regen_total > 0:  # (MECHC92: RAGE_REGEN_SHARE_KEY's note)
+        stats[RAGE_REGEN_SHARE_KEY] = min(1.0, regen_total / gain)
     if saw is not None and saw_out.get("hist") and abs(held - saw[0]) < 1e-9:  # (MECHC92: RAGE_PATH_KEY's note)
         stats[RAGE_PATH_KEY] = (saw_out["hist"], saw[1])
     if not RAGE_AVERAGE:  # (MECHC92: RAGE_AVERAGE's note: the average unfloored; POE2_RAGE_EDGE=hold / 0 keep the floor)
@@ -16723,6 +16734,11 @@ class Conditions:
         self.build.rage_held = found.get("multiplierRage") if stats.get("_roar_rage") else None
         # (MECHC92, for models.rage_fraction: ({whole Rage: share of the time}, how) where the sawtooth is the reading)
         self.build.rage_path = stats.get(RAGE_PATH_KEY)
+        # (MECHC92, R90-7: RAGE_REGEN_SHARE_KEY's note) regeneration's share of a Rage held under its maximum, else 0
+        _rage_found = found.get("multiplierRage")
+        _rage_top = number(stats.get("MaximumRage"))
+        self.build.rage_regen = (number(stats.get(RAGE_REGEN_SHARE_KEY)) if _rage_found and _rage_top > 0
+                                 and number(_rage_found[0]) < _rage_top - 1e-9 else 0.0)
         # (MECHC47, for MECH-B's models.WARD_UNREAD "Runic Ward on reaching Maximum Rage": (reaches of the maximum a
         # second, how) where the build climbs to it and loses all ("Lose all Rage on reaching Maximum Rage"), else None)
         self.build.rage_max_reaches = stats.get("_rage_max_reaches")

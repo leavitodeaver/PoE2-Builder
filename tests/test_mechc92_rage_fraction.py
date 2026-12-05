@@ -76,3 +76,42 @@ def test_the_switch_modes():
     assert conditions.RAGE_EDGE_MODE in ("1", "average", "avg", "on", "", "hold", "0")
     if conditions.RAGE_EDGE_MODE in ("1", "average", "avg", "on", ""):
         assert conditions.RAGE_AVERAGE and conditions.RAGE_EDGE
+
+
+FIRE = {"name": "PhysicalDamageGainAsFire", "type": "BASE", "value": 1, "flags": 0, "keywordFlags": 0,
+        "kind": "Multiplier", "var": "Rage", "tags": [], "source": "Item:11:Hateforge, Moulded Mitts"}
+
+
+def test_physical_as_extra_fire_per_rage_is_a_linear_line_pob_parses():
+    """R90-6's line: PoB parses it (PhysicalDamageGainAsFire BASE 1, Multiplier:Rage; POE2T11673's read): PoB counts its
+    whole Rage, the twin adds only the fraction (no reader of its own: it would double count)."""
+    mods, _ = models.rage_fraction(_read(15.5, lines=[FIRE]), None)
+    fire = [m for m in mods if m["name"] == "PhysicalDamageGainAsFire"]
+    assert fire == [models.twin_mod(FIRE, 0.5, models.RAGE_FRACTION_TAG)]
+    assert not hasattr(models, "FIRE_PER_RAGE")
+
+
+def test_regeneration_fed_rage_reads_half_a_rage_lower():
+    """R90-7: Rage climbing / falling on regeneration: whole-Rage effects lag ~0.5 (the plain average a row)."""
+    mods, notes = models.rage_fraction(_read(20.6, lines=[FIRE]), None, regen=1.0)
+    assert models.raw_mod("RageEffect", "OVERRIDE", 20.1, tag=models.RAGE_FRACTION_TAG) in mods
+    assert models.twin_mod(FIRE, 0.1, models.RAGE_FRACTION_TAG) in mods  # (20.1 against PoB's whole 20)
+    assert "R90-7" in notes[0]["value"] and "20.60" in notes[0]["value"]
+    # half the Rage from regeneration: a quarter-Rage lag
+    mods, _ = models.rage_fraction(_read(20.6), None, regen=0.5)
+    assert models.raw_mod("RageEffect", "OVERRIDE", 20.35, tag=models.RAGE_FRACTION_TAG) in mods
+    # a lag that takes the reading under PoB's whole Rage: the override and twin go below PoB's floor
+    mods, _ = models.rage_fraction(_read(20.2, lines=[FIRE]), None, regen=1.0)
+    assert models.raw_mod("RageEffect", "OVERRIDE", 19.7, tag=models.RAGE_FRACTION_TAG) in mods
+    assert models.twin_mod(FIRE, -0.3, models.RAGE_FRACTION_TAG) in mods
+
+
+def test_conditions_say_regenerations_share_of_the_rage_gained():
+    stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 0, "MaximumRage": 30, "enemySkillTime": 0.7,
+             "EvadeChance": 100, "_main_types": {"Attack", "Projectile"}, "RageRegenRecovery": 5.0,
+             "_rage_spend": {"Rageforged II": 12.2}}
+    conditions.rage_held([], stats)
+    assert stats[conditions.RAGE_REGEN_SHARE_KEY] == pytest.approx(1.0)
+    plain = {**stats, "RageRegenRecovery": 0.0}
+    conditions.rage_held(["Gain 1 Rage on Melee Hit"], plain)
+    assert plain[conditions.RAGE_REGEN_SHARE_KEY] == 0.0

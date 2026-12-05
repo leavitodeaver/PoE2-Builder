@@ -40169,13 +40169,29 @@ def _floor_tier(base: float, div: float) -> float:
     return float(math.floor(base / (div or 1.0) + 0.0001))
 
 
-def rage_fraction(read: dict, path: tuple | None) -> tuple[list[dict], list[dict]]:
-    """(MECHC92: RAGE_FRACTION's note) (mods, notes) from bridge.rageFloor's `read` and conditions' build.rage_path."""
+# (MECHC92; RESEARCH90 R90-6, research/per-rage-fire-bleed-carriers-r90.md) "Gain 1% of Physical Damage as Extra Fire
+# Damage per Rage" (non_skill_physical_damage_%_to_gain_as_fire_per_rage; its one live carrier, MEDIUM-HIGH: Hateforge's
+# Vaal-Cultivated line worn as Fists of Stone, Mods HandWrapsUniqueMutatedVaalMaxRageFromRageOnHitChance). R90-6 said PoB
+# has no parser line for it: WRONG (checked: bridge.parseLines on the line gives PhysicalDamageGainAsFire BASE 1 with a
+# Multiplier:Rage tag, supported, no leftover text: ModParser's "gain (%d+)%% of physical damage as extra fire damage" form
+# with its "per rage" tag, 1474; and POE2T11673's bridge.rageFloor read lists it from the item). So PoB counts it at its
+# whole Rage and this model's linear twins add the fraction (R90-2) like any "per Rage" line: no reader of its own (one
+# would double count). "Increased Magnitude of Bleeding per Rage while wielding an Axe": no carrier today (R90-6: the stat
+# on no Mod, passive, soul core / rune, stat set or quality row in 26650308 / 26744644; poe2db; patch notes "per rage":
+# Berserk 0.3.0, Tacati's Ire 0.4.0, Commanding Rage 0.5.0 only, no hit is not proof of absence): 0 is right.
+
+
+def rage_fraction(read: dict, path: tuple | None, regen: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(MECHC92: RAGE_FRACTION's note) (mods, notes) from bridge.rageFloor's `read`, conditions' build.rage_path and
+    build.rage_regen (R90-7, RAGE_REGEN_SHARE_KEY's note: the linear lines at average - 0.5 x it)."""
     if not read or not read.get("found"):
         return [], []
     rage = number(read.get("rage"))
     if rage <= 0:
         return [], []
+    lag = 0.5 * min(1.0, max(0.0, number(regen)))
+    plain = rage
+    rage = max(0.0, rage - lag)
     mult = number(read.get("mult")) if read.get("mult") is not None else 1.0
     own_override = bool(read.get("override"))
     effect_true = number(read.get("effect")) if own_override else rage * mult
@@ -40188,7 +40204,11 @@ def rage_fraction(read: dict, path: tuple | None) -> tuple[list[dict], list[dict
     mods: list[dict] = []
     parts: list[str] = []
     gaps: list[str] = []
-    if not own_override and effect_true - math.floor(effect_true + 0.0001) > 1e-6:
+    if lag > 0:
+        parts.append(f"regeneration feeds {lag / 0.5:.0%} of the Rage gained below the maximum: the lines read "
+                     f"{rage:.2f}, the count less {lag:.2f} (R90-7: effects read whole Rage; row, the plain average "
+                     f"{plain:.2f})")
+    if not own_override and abs(effect_true - math.floor(plain * mult + 0.0001)) > 1e-6:  # (PoB's own: floor(plain x m))
         mods.append(raw_mod("RageEffect", "OVERRIDE", effect_true, tag=RAGE_FRACTION_TAG))
         parts.append(f"inherent: {effect_true:.2f}% more {'Spell' if read.get('spell') else 'Attack'} damage "
                      f"(PoB's floor {math.floor(effect_true + 0.0001):g}%)")
@@ -40205,8 +40225,9 @@ def rage_fraction(read: dict, path: tuple | None) -> tuple[list[dict], list[dict
             continue
         base = effect_true if var == "RageEffect" and not own_override else (
             effect_pob if var == "RageEffect" else rage)
+        base_pob = base if var == "RageEffect" else plain  # (PoB's Multiplier:Rage is the box, unlagged)
         if kind == "Multiplier":
-            pob = _floor_tier(base, div)
+            pob = _floor_tier(base_pob, div)
             if div <= 1.0:
                 true = base / div
                 how = "linear, at the average"
@@ -40219,7 +40240,7 @@ def rage_fraction(read: dict, path: tuple | None) -> tuple[list[dict], list[dict
                 continue
         elif kind == "MultiplierThreshold":
             at = number(line.get("threshold"))
-            pob = 1.0 if base >= at else 0.0
+            pob = 1.0 if base_pob >= at else 0.0
             if hist is None:
                 gaps.append(f"{name} {typ} at {at:g} Rage: PoB's step at the average (no path)")
                 continue

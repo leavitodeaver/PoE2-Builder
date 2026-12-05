@@ -12187,10 +12187,10 @@ class Assumptions:
         return mods, notes
 
     def rage_fraction(self) -> tuple[list[dict], list[dict]]:
-        """(MECHC92; models.RAGE_FRACTION's note, R90-2) What PoB's floor of the Rage box drops: the inherent bonus and the
-        build's linear "per Rage" lines at the average Rage, its step lines at the Rage path's share. Only under
-        conditions.RAGE_AVERAGE (POE2_RAGE_EDGE=hold / 0: PoB's floor, the old reading) and where the build can hold
-        Rage (PoB's Rage above 0)."""
+        """(MECHC92; models.RAGE_FRACTION's note, R90-2 / R90-7) What PoB's floor of the Rage box drops: the inherent
+        bonus and the build's linear "per Rage" lines at the average Rage (less R90-7's regeneration lag), its step lines
+        at the Rage path's share. Only under conditions.RAGE_AVERAGE (POE2_RAGE_EDGE=hold / 0: PoB's floor) and where
+        the build holds Rage."""
         if not conditions_mod.RAGE_AVERAGE:
             return [], []
         build = self.build
@@ -12198,7 +12198,8 @@ class Assumptions:
             read = build.call("rageFloor")
         except Exception:  # (an engine without the read: PoB's floor kept)
             return [], []
-        return models.rage_fraction(read, getattr(build, "rage_path", None))
+        return models.rage_fraction(read, getattr(build, "rage_path", None),
+                                    number(getattr(build, "rage_regen", 0.0) or 0.0))
 
     def rage_cost_wait(self) -> tuple[list[dict], list[dict]]:
         """(MECHC64; conditions.RAGE_COST_FREE's note, R61-4) Where the skills' Rage costs ask more than comes, a cost use
