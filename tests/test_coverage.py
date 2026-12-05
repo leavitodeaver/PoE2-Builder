@@ -927,10 +927,10 @@ def test_cov43_model_read_item_lines_are_the_models_own():
         assert pattern.search(line), line
     # ("20% increased Guard gained" left this list in COV44: train 89's event_guard scales every Guard source)
     # (COV50: The Ordained's Fragment of Divinity line is model-read since GEM28, models.DESCENT_FRAGMENT_LINE)
-    # (COV65: the Meteoric Shrine is model-read since MECHB74 / TRAIN 159, models.guided_meteor_model; the other two stay a
-    # labelled 0)
+    # (COV65: the Meteoric Shrine is model-read since MECHB74 / TRAIN 159, models.guided_meteor_model; COVU1: the other
+    # two since models.guided_tempest_freezing_model)
     for line in ("Grants effect of Guided Freezing Shrine", "Grants effect of Guided Tempest Shrine"):  # (Lioneye's +2 m: read, COV45)
-        assert (found := model_entry(line)) is None or not found.id.startswith("model-read-"), line
+        assert (found := model_entry(line)) is not None and found.id == "model-covu1-guided-tempest-freezing-shrines", line
 
 
 def test_cov43_not_dodge_rolled_lines_share_the_mech88_condition():

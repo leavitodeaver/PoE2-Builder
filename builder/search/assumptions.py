@@ -7305,9 +7305,13 @@ class Assumptions:
             heat, heat_how = self.heat_made(found, main)
             spend_mods, spend_notes = models.heat_consumed_model(main, stats, heat, heat_how)
             hand_mods, hand_notes = hand_mods + spend_mods, hand_notes + spend_notes
-        hand_notes = hand_notes + models.guided_shrine_notes(texts)  # (MECHB36: Guiding Palm's shrines, a labelled 0)
+        # (MECHB36's labelled 0 for the Freezing / Tempest shrines is replaced by COVU1's guided_tempest_freezing_model)
         if any(models.GUIDED_SHRINE.search(t.strip()) for t in texts):  # (MECHB74, R70-5: the Meteoric one's meteors)
             resists = build.call("enemyResists")
+            gts_mods, gts_notes = models.guided_tempest_freezing_model(  # (COVU1: the Tempest / Freezing shrines' hits)
+                texts, number(build.call("summary").get("level")) or number(getattr(build.ctx, "level", 0)),
+                resists if resists.get("found") else None, bosses.hit_radius(stats))
+            hand_mods, hand_notes = hand_mods + gts_mods, hand_notes + gts_notes
             # (MECHB76, A42-40: the meteor lands ~3 s after its circle is drawn; the boss still inside it or not)
             there, there_how = bosses.still_there(stats, models.METEOR_RADIUS, models.METEOR_DELAY)
             there_fixed, _ = bosses.still_there(stats, models.METEOR_RADIUS, models.METEOR_DELAY, moves="fixed")

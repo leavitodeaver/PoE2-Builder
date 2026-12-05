@@ -1,0 +1,89 @@
+# COVU1 (the affix / unique coverage lane, 5 Dec 2026; THE USER ~12:35: "we're supposed to be constantly adding in the
+# mechanics PoB can't/won't"). Each entry: the template it closes, how, and its evidence.
+
+- id: model-covu1-guided-tempest-freezing-shrines
+  title: '"Grants effect of Guided Tempest / Freezing Shrine" (Guiding Palm of the Mind / Eye) read by models.guided_tempest_freezing_model'
+  kind: pob_gap
+  model: skill_models
+  match: '^Grants effect of Guided (?:Tempest|Freezing) Shrine$'
+  replace: []
+  confidence: LOW
+  notes: >-
+    COVU1: the two shrines' hits on the boss as fixed added sources (added_input "GuidedTempest" / "GuidedFreezing"),
+    from the game files (build 26650308): Tempest's bolt GSShrineLightningPlayer (stat set 3944: BaseEffectiveness 10,
+    0.10 / 0.04, Lightning 0.5-1.5), ~2 bolts a second around the player (RESEARCH40 R40-21, one video, MEDIUM-LOW), the
+    boss hit by those within (1 m bolt + its hit radius) of its centre in a ~4 m zone (LOW; rows 3 / 6 m); Freezing's
+    shard MPSShrineColdPlayer (stat set 2352: BaseEffectiveness 0.6, 0.10 / 0.04, Cold 0.8-1.2), one cast per 2.5 s and
+    one shard on the boss a cast (both LOW: untimed, no count in the files, R40-1; rows 1 s / 0.5 s). Not scaled by the
+    player's modifiers (MEDIUM-LOW, as the meteors), at the boss's resistance. Not counted: Tempest's Shock and Freezing's
+    Freeze buildup (+1375% multiplier) (undercounts, MECH-A's ailments). PoB has no skill for either (sceptre.lua carries
+    the lines; no Data/Skills entry for a shrine skill: R26-39, checked by MECHB36). Before: a labelled 0
+    (guided_shrine_notes). Moves only builds wielding Guiding Palm of the Mind (UniqueLightningShrine1) or of the Eye
+    (UniqueColdShrine1).
+  sources: ["data/game-26650308/tables GrantedEffects 2171 / 3821 / 6286 / 6293, GrantedEffectStatSets 2352 / 3944, GrantedEffectStatSetsPerLevel",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/guided-shrines-video-r40.md (R40-21)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/guided-shrines-rate-r40.md (R40-1)",
+            "builder/search/models.py (guided_tempest_freezing_model)"]
+  test_in_game: "Stand by a training dummy with Guiding Palm of the Mind for 10 s and count the bolts that hit it."
+  status: proposed
+
+- id: model-read-covu1-sacred-flame-ally-regen
+  title: 'Sacred Flame, "Allies in your Presence Regenerate (2-3)% of their Maximum Life per second" (models.minion_regen)'
+  kind: pob_gap
+  model: minions
+  match: '^Allies in your Presence Regenerate (\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% of their Maximum Life per second$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Bookkeeping (no number moves): MECHB82's models.minion_regen (ALLY_REGEN_THEIR) already adds p% of each Reviving
+    minion's maximum Life a second to PoB's minion regeneration (PoB's ModCache 5624-5626 parses the line to nothing),
+    and assumptions.minion_regens feeds it to minion_deaths / sacrifice_corpses (Life regenerated between the build's own
+    kills). The line is on the Mod UniqueNearbyAlliesPercentLifeRegeneration1 (Sacred Flame; MECHB82's search of every
+    ally regeneration stat). Minions are taken to be in your Presence (MEDIUM, MECHB82).
+  sources: ["builder/search/models.py (ALLY_REGEN_THEIR, minion_regen)", "builder/search/assumptions.py (minion_regens)"]
+  status: proposed
+
+- id: model-read-covu1-devouring-diadem-corpse
+  title: 'The Devouring Diadem, "Every 3 seconds, Consume a nearby Corpse to Recover 20% of maximum Life" (recovery.DIADEM)'
+  kind: pob_gap
+  model: recovery
+  match: '^Every (\d+(?:\.\d+)?) seconds, Consume a nearby Corpse to Recover (\(\d+-\d+\)|\d+(?:\.\d+)?)% of maximum Life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Bookkeeping (no number moves): read since MECHC53 / MECHC54 by recovery.DIADEM in the Life income (assumptions'
+    event rates: out["diadem"], one corpse every N s at most, from the corpses the build's corpse skills leave or, when
+    they use every corpse, RESEARCH48 R48-3's race, models.diadem_take, LOW-MEDIUM), and as a cut to the corpse skills'
+    corpses (models.DIADEM_RACE_STAT). PoB ignores the line.
+  sources: ["builder/search/recovery.py (DIADEM)", "builder/search/models.py (diadem_take)", "builder/search/assumptions.py (event rates, diadem)"]
+  status: proposed
+
+- id: model-read-covu1-deflect-rested-first-half
+  title: 'Carved Cunning (body armour Idol), "Prevent +5% of Damage from Deflected Hits if you''ve" (first half of a two-line mod; recovery.deflect_rested_row)'
+  kind: pob_gap
+  model: recovery
+  play_row: true
+  match: '^Prevent \+?(\d+(?:\.\d+)?)% of Damage from Deflected Hits if you''ve$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Bookkeeping (no number moves): PoB's ModRunes.lua 10048-10049 splits the Idol's one stat
+    (base_damage_%_deflected_if_you_have_not_deflected_recently) over two lines, which the coverage audit reads apart;
+    recovery.deflect_rested_row (MECHC41) joins them back ("... if you've" + "Deflected no Hits Recently") and reads the
+    whole sentence as a play row (part-time: the manager's 17 Nov ruling (b)), e^(-4 d) of Deflected Hits meeting it.
+    0 in the headline, so `play_row` (no item re-score). If a model ever counts it in the headline, `play_row` must go.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua:10048-10049", "builder/search/recovery.py (DEFLECT_RESTED, deflect_rested_row)"]
+  status: proposed
+
+- id: model-read-covu1-deflect-rested-second-half
+  title: 'Carved Cunning, "Deflected no Hits Recently" (second half of the two-line mod; recovery.deflect_rested_row)'
+  kind: pob_gap
+  model: recovery
+  play_row: true
+  match: '^\s*Deflected no Hits Recently$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Carried by model-read-covu1-deflect-rested-first-half: recovery.deflect_rested_row joins the two halves.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua:10049", "builder/search/recovery.py (deflect_rested_row)"]
+  status: proposed

@@ -28425,6 +28425,100 @@ def guided_shrine_notes(texts: list[str]) -> list[dict]:
     return out
 
 
+# The Guided Tempest and Freezing Shrines' damage (COVU1, 5 Dec 2026; the coverage ranking's "Grants effect of Guided
+# Tempest / Freezing Shrine", Guiding Palm of the Mind / Eye; until now a labelled 0 from guided_shrine_notes). Built the
+# way MECHB74 built the Meteoric one (guided_meteor_model), from the game files (build 26650308):
+# - Tempest: the trigger GTShrineLightningPlayer (GrantedEffects 6286: Cooldown 0, a 1,000 ms cast) and its bolt
+#   GSShrineLightningPlayer (GrantedEffects 3821, stat set 3944): an area Lightning hit, BaseEffectiveness 10,
+#   IncrementalEffectiveness 0.10, DamageIncrementalEffectiveness 0.04, spell base Lightning 0.5-1.5 (mean 1.0), its
+#   Shock chance +1000% final (active_skill_shock_chance_+%_final 1000; not counted here, MECH-A's Shock reads PoB's own
+#   skill). ~12,600 a bolt at level 90, half a meteor. The bolts: ~2 a second at random spots around the player
+#   (RESEARCH40 R40-21, research/guided-shrines-video-r40.md: one video, 19-22 impacts in 10 s, MEDIUM-LOW); the boss is
+#   hit by those landing within (bolt radius + its own hit radius) of its centre: 2 x (b + r)^2 / Z^2 a second, Z the
+#   strike zone's radius (~3-6 m from the frames: 4 m headline, LOW) and b the bolt's radius (not in the files: 1 m, LOW).
+# - Freezing: the trigger GTShrineColdPlayer (6293: Cooldown 0, 1,000 ms) and its shards MPSShrineColdPlayer (2171, stat
+#   set 2352): Cold projectiles in a spiral (distribute_projectiles_over_contact_points; no count stat: R40-1),
+#   BaseEffectiveness 0.6, 0.10 / 0.04, spell base Cold 0.8-1.2 (mean 1.0), hit_damage_freeze_multiplier_+% 1375 (its
+#   Freeze buildup: not counted here, an UNDERCOUNT for MECH-A's Freeze). ~760 a shard at level 90. Untimed in every
+#   source (R40-1: no footage): one cast per 2.5 s ASSUMED like the Meteoric (LOW, GUIDED_SHRINE_RATES), one shard on
+#   the boss a cast (LOW: the spiral's count isn't in the files); rows: a cast a second (the files' ceiling), 2 a second.
+# Both are fixed added sources, not scaled by the player's modifiers (the same MEDIUM-LOW reading as the meteors:
+# "does not scale with character modifiers", poe2wiki via R26-39), at the boss's resistance to the element (PoB's enemy
+# resistances). Builds moved: only those wielding Guiding Palm of the Mind / of the Eye (UniqueLightningShrine1 /
+# UniqueColdShrine1). The rates are game-decided (the shrine daemon's, server-side): the flat LOW numbers are named to
+# the manager (CLAUDE.md's last-resort rule).
+TEMPEST_BOLTS = 2.0          # bolts a second around the player (R40-21, MEDIUM-LOW)
+TEMPEST_ZONE = 4.0           # the strike zone's radius, m (R40-21's 3-6 m, LOW)
+TEMPEST_ZONE_ROWS = (3.0, 6.0)
+TEMPEST_BOLT_RADIUS = 1.0    # m (LOW: no radius stat in GSShrineLightningPlayer's set)
+TEMPEST_EFFECTIVENESS = (10.0, 0.10, 0.04)
+FREEZING_EFFECTIVENESS = (0.6, 0.10, 0.04)
+FREEZING_INTERVAL = 2.5      # s a cast (LOW, as GUIDED_SHRINE_RATES["Freezing"])
+FREEZING_INTERVAL_ROWS = (1.0, 0.5)
+FREEZING_SHARDS_ON_BOSS = 1  # shards a cast that hit the boss (LOW: no count in the files)
+
+
+def shrine_hit(effectiveness: tuple[float, float, float], level: float) -> float:
+    """(COVU1) a shrine skill's average hit at actor `level` from its stat set's (BaseEffectiveness, Incremental,
+    DamageIncremental), its base damage's mean multiplier being 1.0 for both shrines (0.5-1.5 and 0.8-1.2); the same
+    formula as meteor_hit (PoB CalcTools 189-192, R70-5)."""
+    base, inc, dmg = effectiveness
+    level = max(level, 1.0)
+    return SKILL_DAMAGE_BASE_EFFECTIVENESS * base * (1 + inc * (level - 1)) * (1 + dmg) ** (level - 1)
+
+
+def tempest_hits_per_second(boss_radius: float, zone: float = TEMPEST_ZONE, bolts: float = TEMPEST_BOLTS) -> float:
+    """(COVU1) Tempest Shrine bolts a second that hit the boss: bolts x the share of the zone within reach of its centre."""
+    reach = TEMPEST_BOLT_RADIUS + max(boss_radius, 0.0)
+    return bolts * min(1.0, reach ** 2 / zone ** 2) if zone > 0 else 0.0
+
+
+def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict | None,
+                                  boss_radius: tuple[float, str] = (1.0, "1 m (not read)")) -> tuple[list[dict], list[dict]]:
+    """(COVU1) The Guided Tempest / Freezing Shrines' hits on the boss as fixed added sources (see above). `resists`: the
+    boss's resistances by element ("Lightning", "Cold"), None if not read (0 taken); `boss_radius`: (m, how),
+    bosses.hit_radius."""
+    kinds = {m.group(1).title() for t in texts if (m := GUIDED_SHRINE.search(t.strip()))}
+    mods, notes = [], []
+    r, r_how = boss_radius
+    if "Tempest" in kinds:
+        resist = number((resists or {}).get("Lightning", 0))
+        hit = shrine_hit(TEMPEST_EFFECTIVENESS, level) * (1 - resist / 100)
+        rate = tempest_hits_per_second(r)
+        dps = hit * rate
+        rows = ", ".join(f"{z:g} m zone {hit * tempest_hits_per_second(r, z):,.1f}" for z in TEMPEST_ZONE_ROWS)
+        mods.append(added_input("GuidedTempest", dps))
+        notes.append({"label": "Guided Tempest Shrine's bolts on the boss*", "value": round(dps, 1), "confidence": "LOW",
+                      "basis": (f"~{TEMPEST_BOLTS:g} bolts a second at random spots within ~{TEMPEST_ZONE:g} m of you "
+                                f"(RESEARCH40 R40-21: one video, MEDIUM-LOW; the zone LOW), each hitting the boss if it "
+                                f"lands within {TEMPEST_BOLT_RADIUS:g} m (LOW) + its {r:g} m hit radius ({r_how}): "
+                                f"{rate:.2f} hits a second, {shrine_hit(TEMPEST_EFFECTIVENESS, level):,.0f} Lightning a "
+                                f"bolt at character level {level:g} (the game files' effectiveness, GSShrineLightningPlayer; "
+                                f"not scaled by your modifiers, MEDIUM-LOW) at the boss's {resist:g}% Lightning resistance"
+                                + ("" if resists else " (not read: 0 taken)") + f": {dps:,.1f} DPS. Rows: {rows}; "
+                                f"{dps / 2:,.1f} at one bolt a second. Not counted: its Shock (+1000% chance), the boss's "
+                                "damage-taken modifiers (undercounts). PoB has no skill for it (0 before)"),
+                      "play": "Fight near the boss: the bolts strike around you while enemies are in range"})
+    if "Freezing" in kinds:
+        resist = number((resists or {}).get("Cold", 0))
+        hit = shrine_hit(FREEZING_EFFECTIVENESS, level) * (1 - resist / 100)
+        dps = hit * FREEZING_SHARDS_ON_BOSS / FREEZING_INTERVAL
+        rows = ", ".join(f"a cast every {t:g} s {hit * FREEZING_SHARDS_ON_BOSS / t:,.1f}" for t in FREEZING_INTERVAL_ROWS)
+        mods.append(added_input("GuidedFreezing", dps))
+        notes.append({"label": "Guided Freezing Shrine's shards on the boss*", "value": round(dps, 1), "confidence": "LOW",
+                      "basis": (f"one cast per {FREEZING_INTERVAL:g} s ASSUMED like the Meteoric (LOW: untimed in every "
+                                f"source, RESEARCH40 R40-1; Cooldown 0 and a 1 s cast in the files), "
+                                f"{FREEZING_SHARDS_ON_BOSS} shard of its spiral on the boss a cast (LOW: no count in the "
+                                f"files), {shrine_hit(FREEZING_EFFECTIVENESS, level):,.0f} Cold a shard at character level "
+                                f"{level:g} (MPSShrineColdPlayer's effectiveness; not scaled by your modifiers, MEDIUM-LOW) "
+                                f"at the boss's {resist:g}% Cold resistance" + ("" if resists else " (not read: 0 taken)")
+                                + f": {dps:,.1f} DPS. Rows: {rows}. Not counted: its Freeze buildup (+1375% Freeze "
+                                "multiplier), the boss's damage-taken modifiers (undercounts). PoB has no skill for it "
+                                "(0 before)"),
+                      "play": "Fight near the boss: the shards spiral out from you while enemies are in range"})
+    return mods, notes
+
+
 def cooldown_trigger_rate(uses: float, chance: float, cooldown: float) -> float:
     """Triggers a second from `uses` a second each triggering with `chance` (0-1), at most one per `cooldown` s (MECHB37):
     after a trigger the next use past the Cooldown, then the uses until one triggers: uses / (ceil(cooldown x uses) +
