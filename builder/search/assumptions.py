@@ -9718,6 +9718,9 @@ class Assumptions:
                 gp_mods = models.in_group(gp_mods, group["index"], {models.GRIM_PILLARS})
             hand_mods, hand_notes = hand_mods + gp_mods, hand_notes + gp_notes
             hit_cut(build, gp_mods, main.name)  # (its eruptions / explosions a second)
+        if main is not None and group and main.name in models.ROD_BEAM_MAKERS:  # (RAMP14: beams chained to Rods)
+            rod_mods, rod_notes = self.rod_bursts(group, main, stats, forbidden)
+            hand_mods, hand_notes = hand_mods + rod_mods, hand_notes + rod_notes
         if main is not None and group and main.name == models.MAGNETIC_SALVO:  # (GEM20: explosions need lingering arrows)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             arrows, row_arrows, arrows_how, feeder = self.lingering_arrows(group["index"])
@@ -18725,6 +18728,33 @@ class Assumptions:
             total += hits
             parts.append(f"{row.get('name')} {hits:.2f} hits/s ({why}" + (f"; {each} hits a use" if each > 1 else "") + ")")
         return total, ("; ".join(parts) if parts else "no other Spear skill in the build")
+
+    def rod_bursts(self, group: dict, main: "models.Skill", stats: dict,
+                   forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+        """(RAMP14) Lightning Rod's chain bursts (models.rod_burst_model): the main skill's hits a second (PoB's Speed x
+        hit chance), its beams and chains (level stats), the build's Lightning Rod groups outside the main one at their
+        own use rates (_side_rows: triggered, cooldown, duration or the search's presses), their Limit / duration (the
+        bridge's useRates) and hit (average hit x hit chance)."""
+        rows = self._side_rows(group["index"], lambda g: any(
+            x.get("enabled", True) and x["name"] == models.LIGHTNING_ROD for x in g.get("gems") or []))
+        rows = [(r, u, w) for r, u, w in rows if r.get("name") == models.LIGHTNING_ROD and u > 0]
+        if not rows:
+            return [], []
+        arrows = sum(u for _, u, _ in rows)
+        hit = sum(u * number(r.get("AverageHit") or r.get("MainHand.AverageHit"))
+                  * min(number(r.get("HitChance")) or 100.0, 100.0) / 100 for r, u, _ in rows) / arrows
+        life = max((number(r.get("duration")) for r, _, _ in rows), default=0.0) or models.ROD_LIFE
+        limit = max((number(r.get("instanceLimit")) for r, _, _ in rows), default=0.0) or models.ROD_LIMIT
+        raw = self.build.call("activeSkills", levelStats=[main.name, models.LIGHTNING_ROD])["skills"]
+        level = lambda name: next((s.get("levelStats") or {} for s in raw if s["name"] == name and s.get("levelStats")), {})
+        own, rod = level(main.name), level(models.LIGHTNING_ROD)
+        beams = number(own.get(models.ROD_BEAMS_STAT)) or 1.0  # (Galvanic Shards: one beam a hit, its chains)
+        chains = number(own.get(models.ROD_CHAINS_STAT))
+        hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+        how = "; ".join(f"{r.get('name')} {u:.3f} arrows/s ({w})" for r, u, w in rows)
+        return models.rod_burst_model(main, hits, beams, chains, arrows, hit, how, life, limit,
+                                      number(rod.get("lightning_rod_number_of_chains_allowed")) or models.ROD_CHAINS,
+                                      forbidden)
 
     def lingering_arrows(self, main_index: int) -> tuple[float, float, str, float]:
         """(headline arrows a second, the MEDIUM-LOW row's arrows a second, how, the fastest headline maker's PoB speed)

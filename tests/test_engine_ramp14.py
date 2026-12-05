@@ -36,3 +36,49 @@ def test_toxic_growth_gives_its_pustule_growth_stats(engine):
     assert rate["storedPoisonPerPercent"] == 969, rate
     assert rate["pustuleGrowPerMinute"] == 11650 and rate["pustuleExpirePer"] == 466, rate
     assert rate["pustuleRadiusPer"] == 9691 and rate["pustuleRadiusMax"] == 15, rate
+
+
+def test_lightning_rod_and_arrow_give_the_rod_model_its_inputs(engine):
+    """models.rod_burst_model's inputs (Assumptions.rod_bursts): Lightning Arrow's beams and chains and Lightning Rod's
+    chain cap from levelStats; the Rod group's hit, duration and Limit from useRates."""
+    from builder.search import models
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Lightning Arrow 20/0 1", main=True)
+    engine.call("addSkillGroup", text="Lightning Rod 20/0 1")
+    raw = engine.call("activeSkills", levelStats=["Lightning Arrow", models.LIGHTNING_ROD])["skills"]
+    level = {s["name"]: s.get("levelStats") or {} for s in raw if s.get("levelStats")}
+    assert level["Lightning Arrow"][models.ROD_BEAMS_STAT] >= 3, level["Lightning Arrow"]
+    assert level["Lightning Arrow"][models.ROD_CHAINS_STAT] == 2, level["Lightning Arrow"]
+    assert level[models.LIGHTNING_ROD]["lightning_rod_number_of_chains_allowed"] == 8
+    side = next(g for g in engine.call("groups")["groups"] if any(n.get("name") == models.LIGHTNING_ROD
+                                                                    for n in g.get("gems") or []))
+    rate = engine.call("useRates", indices=[side["index"]], actives=[1])["rates"][0]
+    print("Lightning Rod rate:", rate)
+    assert rate["instanceLimit"] == 10 and abs(rate["duration"] - 20) < 1e-6, rate
+    assert models.number(rate.get("AverageHit") or rate.get("MainHand.AverageHit")) > 0, rate
+
+
+def test_assumptions_run_the_rod_bursts_on_a_lightning_arrow_build(engine):
+    """Assumptions.rod_bursts end to end: Lightning Arrow the main skill, a Lightning Rod group beside it (no crash; the
+    note when the Rod's use rate is positive, else no model, CLAUDE.md: no source, 0)."""
+    from builder.request.schema import BuildRequest
+    from builder.search import models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Lightning Arrow", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("addSkillGroup", text="Lightning Rod 20/0 1")
+    group = next(g for g in build.groups() if g["main"])
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    main = next(s for s in found if s.name == "Lightning Arrow")
+    stats = build.call("stats", fields=models.MODEL_FIELDS)
+    mods, notes = search.assumptions.rod_bursts(group, main, stats)
+    print(notes)
+    assert (mods and models.added_total(mods) > 0 and "8 times" in notes[0]["basis"]) or (mods, notes) == ([], [])

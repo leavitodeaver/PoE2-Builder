@@ -41,3 +41,33 @@
             "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd"]
   test_in_game: "Fire Toxic Growth inside a Thunderstorm and time a Pustule's burst against one outside it."
   status: proposed
+
+- id: model-ramp14-lightning-rod-chains
+  title: "Lightning Rod bursts when Lightning Arrow's / Galvanic Shards' beams chain to it, up to 8 a Rod (models.rod_burst_model)"
+  kind: model
+  model: lightning_rod_chains
+  stats: ["lightning_rod_number_of_chains_allowed"]
+  skill: [Lightning Rod]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (ActiveSkills lightning_rod 26650308): "any Chaining Lightning beams can Chain to it. When Chained to, the
+    arrows charge up for a brief period before releasing another Lightning burst. The Lightning Arrow Skill reduces this
+    delay"; lightning_rod.csd "Arrow disappears after being Chained to {0} times" (lightning_rod_number_of_chains_allowed
+    8, LightningRodPlayer and ShockchainArrowPlayer), Limit 10 (number_of_lightning_rods_allowed), 20 s. PoB reads the
+    chain stat nowhere and scores a Rod use as its drop burst (checked: grep of lightning_rod over SkillStatMap.lua,
+    Modules/*.lua, ModCache: only the skill data). The beam makers (checked: every ActiveSkills description holding
+    "beam" and "chain"): Lightning Arrow ("fire Chaining Lightning beams at nearby enemies"; its
+    skill_lightning_rod_burst_delay_ms_override_on_damaging_lightning_rod 100), Galvanic Shards and its ammo skill
+    ("releasing Chaining Lightning beams"); Ember Fusillade's Infused beams (Lightning not said: a row); vaal_arc /
+    voltaic_barrier / lightless_stalker_arc_beam: no player gem or no chaining beam. models.rod_burst_model (main skill
+    Lightning Arrow or Galvanic Shards, Lightning Rod in another group at its own use rate, Assumptions._side_rows):
+    bursts a second = min(main hits x min(Rods up, beams x (1 + chains)), Rod arrows a second x 8), each at the Rod
+    group's hit (PoB's average hit x hit chance; "another Lightning burst" taken as the drop's damage), added beside PoB.
+    Rows: one chain a Rod (the beams' first targets not Rods). Not counted: Shockchain Arrow's lodged Rods (their burst
+    damage UNVERIFIED: Shockchain Arrow's line left open), the build's added Chains. Size (pure test): 3 LA hits/s and
+    0.5 Rods/s give 4 bursts a second (the 8-chain cap binds).
+  sources: ["builder/search/models.py (rod_burst_model, rod_chain_bursts)", "builder/search/assumptions.py (Assumptions.rod_bursts)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/lightning_rod.csd",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (LightningRodPlayer, LightningArrowPlayer)"]
+  test_in_game: "Fire 1 Lightning Rod at a boss and Lightning Arrow it: count the Rod's bursts before it disappears (8)."
+  status: proposed

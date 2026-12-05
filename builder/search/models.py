@@ -12919,6 +12919,72 @@ def lone_boss_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                  f"is what counts ({hit:,.0f}; PoB's {other_label} {other:,.0f}).")}]
 
 
+# Lightning Rod's bursts when Chaining Lightning beams chain to it (RAMP14, coverage; an UNDERCOUNT before: PoB scores a
+# Lightning Rod use as its one drop burst and reads lightning_rod_number_of_chains_allowed nowhere). The game
+# (ActiveSkills lightning_rod, 26650308): "The arrow remains in the ground, and any Chaining Lightning beams can Chain to
+# it. When Chained to, the arrows charge up for a brief period before releasing another Lightning burst. The Lightning
+# Arrow Skill reduces this delay"; lightning_rod.csd: "Arrow disappears after being Chained to {0} times"
+# (lightning_rod_number_of_chains_allowed 8 on LightningRodPlayer and ShockchainArrowPlayer), "Maximum {0} active Arrows"
+# (number_of_lightning_rods_allowed 10), base_skill_effect_duration 20000. The beam makers (checked: every ActiveSkills
+# description holding "beam" with "chain": Lightning Arrow "fire Chaining Lightning beams at nearby enemies" (its
+# skill_lightning_rod_burst_delay_ms_override_on_damaging_lightning_rod 100: named by the Rod's own text, MEDIUM),
+# Galvanic Shards (+ its ammo skill) "releasing Chaining Lightning beams when they Hit enemies" (the same keyword,
+# MEDIUM-LOW); Ember Fusillade's Infused beams "Chain to enemies" (Lightning not said: not counted, a row); Vaal Arc
+# (no player gem) and voltaic_barrier / lightless_stalker (no chaining beams) don't make them). On a lone boss a beam
+# goes to nearby targets other than the struck one (R44-11, GEM32's lone_boss_set_model: no beam damage on the boss);
+# the Rods are such targets. Headline (MEDIUM-LOW): each main-skill hit on the boss sends its beams (Lightning Arrow's
+# lightning_arrow_maximum_number_of_extra_targets, 3 at gem level 20) and their chains (the Beam set's number_of_chains,
+# 2) to different Rods, k = min(Rods up, beams x (1 + chains)) chains a hit; Rods up = min(Limit, Rod arrows a second x
+# their duration) (the build's own presses: _side_rows, CLAUDE.md, no flat rate); each Rod bursts at most 8 times, so
+# bursts a second = min(main hits x k, Rod arrows a second x 8). Each burst is the Rod group's own hit (PoB's average hit
+# x hit chance: "another Lightning burst", taken as the drop burst's damage, MEDIUM-LOW), on the boss when the Rod
+# stands within its 2 m burst (the play: fire the Rods at the boss). Rows: one Rod a hit (the beams' first targets
+# can't be Rods: k = min(Rods up, chains)); the build's added Chains not read (a cautious headline). Shockchain Arrow's
+# lodged Rods: their burst damage isn't Lightning Rod's (UNVERIFIED), not counted here (a row). Moves: a build with
+# Lightning Arrow or Galvanic Shards the main skill and Lightning Rod in another group (an added source).
+LIGHTNING_ROD = "Lightning Rod"
+ROD_BEAM_MAKERS = {"Lightning Arrow": "MEDIUM: named by the Rod's own text",
+                   "Galvanic Shards": "MEDIUM-LOW: its text's 'Chaining Lightning beams'"}
+ROD_CHAINS, ROD_LIFE, ROD_LIMIT = 8.0, 20.0, 10.0  # (lightning_rod_number_of_chains_allowed, its duration, its Limit)
+ROD_BEAMS_STAT, ROD_CHAINS_STAT = "lightning_arrow_maximum_number_of_extra_targets", "number_of_chains"
+ROD_ENTRY = "model-ramp14-lightning-rod-chains"
+
+
+def rod_chain_bursts(main_hits: float, beams: float, chains: float, rod_arrows: float, rod_life: float = ROD_LIFE,
+                     rod_limit: float = ROD_LIMIT, rod_chains: float = ROD_CHAINS) -> tuple[float, float]:
+    """(bursts a second, Rods up) from Lightning Rod arrows chained to by the main skill's beams (see above)."""
+    if main_hits <= 0 or rod_arrows <= 0 or rod_chains <= 0:
+        return 0.0, 0.0
+    up = min(rod_limit if rod_limit > 0 else ROD_LIMIT, rod_arrows * (rod_life if rod_life > 0 else ROD_LIFE))
+    per_hit = min(up, max(beams, 0.0) * (1 + max(chains, 0.0)))
+    return min(main_hits * per_hit, rod_arrows * rod_chains), up
+
+
+def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: float, rod_arrows: float,
+                    rod_hit: float, rod_how: str, rod_life: float = ROD_LIFE, rod_limit: float = ROD_LIMIT,
+                    rod_chains: float = ROD_CHAINS, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """Lightning Rod's chain bursts on the boss beside PoB (see above): (an added source, notes)."""
+    if main is None or main.name not in ROD_BEAM_MAKERS or ROD_ENTRY in forbidden or rod_arrows <= 0:
+        return [], []
+    bursts, up = rod_chain_bursts(main_hits, beams, chains, rod_arrows, rod_life, rod_limit, rod_chains)
+    added = bursts * max(rod_hit, 0.0)
+    if added <= 0:
+        return [], []
+    row = min(main_hits * min(up, max(chains, 0.0)), rod_arrows * rod_chains) * rod_hit  # (only the chains reach Rods)
+    return [added_input("LightningRodChains", added)], [{
+        "label": f"{LIGHTNING_ROD}: bursts when {main.name}'s beams chain to it*", "value": f"+{added:,.1f} DPS",
+        "confidence": f"MEDIUM-LOW ({ROD_BEAM_MAKERS[main.name]}; the beams' targets and the burst's damage read)",
+        "entry": ROD_ENTRY,
+        "basis": (f"PoB scores a Rod use as its drop burst only. {main.name}'s {main_hits:.2f} hits a second on the boss "
+                  f"each send {beams:g} beams and {chains:g} chains to different Rods (none to the struck boss, R44-11): "
+                  f"{rod_how}, {up:.1f} Rods up (Limit {rod_limit:g}, {rod_life:g} s each); each Rod bursts at most "
+                  f"{rod_chains:g} times: {bursts:.2f} bursts a second x its {rod_hit:,.0f} hit = +{added:,.1f} DPS "
+                  f"added. Rows: one chain a Rod (the beams' first targets not Rods) +{row:,.1f}; the build's added "
+                  "Chains and Shockchain Arrow's lodged Rods not counted"),
+        "play": (f"Fire {LIGHTNING_ROD} at the boss (its 2 m burst must reach it), then {main.name}: its beams chain to "
+                 f"the Rods. Without Rods: +0; with them: +{added:,.1f} DPS")}]
+
+
 # The hit cut on GEM's models (GEM33; the manager 16:00 / 18:15 from MECH99's hit-cut survey, MECHB52's helper): a model
 # whose "DPS" MORE changes the main skill's HITS a second hands that factor to the ailment readers (assumptions.hit_cut,
 # models.hit_cut_of). Each GEM model's mod carries "hit_cut", its hit part: the whole factor where the factor is hits

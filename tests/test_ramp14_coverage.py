@@ -61,3 +61,25 @@ def test_the_wider_burst_reaches_the_boss_in_whole_steps():
 
 def test_no_rates_no_model():
     assert models.pustule_growth_model([], "Toxic Growth", 0.0, 1.0, 1.0) == ([], [])
+
+
+def test_ramp14_batch2_covered():
+    got = coverage.stat_covered(coverage.stat_entries(), "lightning_rod_number_of_chains_allowed", "Lightning Rod")
+    assert got is not None and got[0] == "model" and "ramp14" in got[1], got
+
+
+def test_the_eight_chains_cap_the_rod_bursts():
+    bursts, up = models.rod_chain_bursts(3.0, 3, 2, 0.5)
+    assert up == 10 and bursts == pytest.approx(4.0)  # (0.5 Rods a second x 8 chains each)
+    assert models.rod_chain_bursts(3.0, 3, 2, 0.5, rod_chains=16)[0] == pytest.approx(8.0)
+    assert models.rod_chain_bursts(0.3, 3, 2, 0.5)[0] == pytest.approx(2.7)  # (few hits: the beams bind)
+    assert models.rod_chain_bursts(3.0, 3, 2, 0.02)[0] == pytest.approx(0.16)  # (0.4 Rods up)
+    assert models.rod_chain_bursts(3.0, 3, 2, 0.0) == (0.0, 0.0)
+
+
+def test_the_rod_bursts_are_added_for_a_beam_maker_only():
+    la, rod = models.Skill(name="Lightning Arrow"), models.Skill(name="Spark")
+    mods, notes = models.rod_burst_model(la, 3.0, 3, 2, 0.5, 5000.0, "test")
+    assert models.added_total(mods) == pytest.approx(20000.0) and "8 times" in notes[0]["basis"]
+    assert models.rod_burst_model(rod, 3.0, 3, 2, 0.5, 5000.0, "test") == ([], [])
+    assert models.rod_burst_model(la, 3.0, 3, 2, 0.0, 5000.0, "test") == ([], [])
