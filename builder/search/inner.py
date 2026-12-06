@@ -406,6 +406,15 @@ SETUP_CHAIN = os.environ.get("POE2_SEARCH_SETUP_CHAIN", "0") == "1"
 # The per-round step stays behind its own switches (COMPLEMENTS / SETUP_PAYOFF / SETUP_CHAIN, OFF). OFF:
 # POE2_SEARCH_COMPLEMENTS_AT_FINISH=1 turns it on
 COMPLEMENTS_AT_FINISH = os.environ.get("POE2_SEARCH_COMPLEMENTS_AT_FINISH", "0") == "1"
+# (SYNERGY7, RANKED_FALLBACK; from POE2T13230, the step uncut on 2b75d s0's finished build: +29.8% Full DPS, but 4,894
+# evaluations, ~4x what the finish share buys) A deadline that cuts the step after its rankings and before a trial rose
+# kept NOTHING, though each ranking read is already a real settle of the WHOLE build with the candidate pressed (13230:
+# Armour Breaker's ranking read 343,879 Full DPS, +28.0%; its trial +29.1%). Now, when no trial rose, the best ranked
+# candidate not trialled whose ranking read rose (used > 0 a second) is put back as its ranking read it (its state
+# supports, its ranked rate) and kept if the score still rises, its button fits the request's cap and its group consumes
+# no state our models never end. A few settles, as the step's own re-apply of a cut trial. OFF:
+# POE2_SEARCH_COMPLEMENT_RANKED_FALLBACK=1
+RANKED_FALLBACK = os.environ.get("POE2_SEARCH_COMPLEMENT_RANKED_FALLBACK", "0") == "1"
 # (SYNERGY6; THE USER's synergy priority via the manager 5 Dec 18:19) GENERIC READS: the complement ranking also offers
 # the builders of Shock, Exposure, Withered and Fully Broken Armour where the main's OWN damage types gain from them
 # (complements.GENERIC_READS / damage_reads: the game's definitions, PoB's per-type output), though the main names none
@@ -2950,7 +2959,7 @@ class Search:
         started, evals, before = clock.now(), build.evals, build.score
         before_dps = build.objective.dps(build.stats)
         self.complement_rows, self.payoff_rows, self.side_press_rows, self.chain_rows = [], [], [], []
-        self.chain_kept = None
+        self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
         with _finish_rankings():
             kept = Search._side_press_trials(self, deadline)
         groups = {r["name"]: r for r in self.side_press_rows}
@@ -2959,7 +2968,12 @@ class Search:
             "before_dps": before_dps, "dps": build.objective.dps(build.stats), "before": before, "score": build.score,
             "trials": [{k: r.get(k) for k in ("name", "ranking", "dps", "rate", "uses", "gems", "keep")}
                        for r in groups.values()],
-            "chain_kept": self.chain_kept, "cut": clock.now() > deadline}
+            "chain_kept": self.chain_kept, "cut": clock.now() > deadline,
+            # (SYNERGY7) where its time went, what each ranking read, and the ranked fallback's row
+            "phases": dict(getattr(self, "side_phases", None) or {}),
+            "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "ranked_rate", "uses", "skipped")}
+                       for r in (self.complement_rows or []) + (self.payoff_rows or [])],
+            "ranked_fallback": self.ranked_fallback}
         return kept
 
     def side_press_round(self, deadline: float) -> bool:
@@ -3117,6 +3131,13 @@ class Search:
         # (SIDE_PRESS alone), which compared against the unsettled start: gcascade's Falling Thunder +0.0356 read beside
         # that drift, POE2T11102)
         start = build.score
+        mark = [clock.now(), getattr(build, "evals", 0)]  # (stand-ins may count none)
+        self.side_phases = {}  # (SYNERGY7) {phase: [seconds, evaluations]}: where the step's time goes
+
+        def phase(name: str) -> None:
+            now, evals = clock.now(), getattr(build, "evals", 0)
+            self.side_phases[name] = [round(now - mark[0], 1), evals - mark[1]]
+            mark[:] = [now, evals]
         self._rescore()  # (SEARCH61: as the kept build reads; to rest with PRESS_REST)
         self.side_press_drift = build.score - start
         ranked = self.side_press_candidates()[:SIDE_PRESS_TRIALS] if SIDE_PRESS else []
@@ -3148,6 +3169,7 @@ class Search:
             labels[name], swap_hands[name] = label, hands
             if label == COMPLEMENT_LABEL:
                 self.complement_states = {**getattr(self, "complement_states", {}), name: states}
+        phase("ranking")
         if not ranked:
             return False
         cap = self.ctx.request.max_buttons
@@ -3230,11 +3252,16 @@ class Search:
             if name in swap_hands:
                 self._swap_close()
         self.side_press_rows = rows
+        phase("trials")
         if SETUP_CHAIN and (COMPLEMENTS or SETUP_PAYOFF):  # (SYNERGY4: two-step setups, kept over the best single)
-            if self._chain_round(deadline, before, snap, max(before, best[0]) if best else before):
+            chained = self._chain_round(deadline, before, snap, max(before, best[0]) if best else before)
+            phase("chain")
+            if chained:
                 return True
-        if best is None:
-            return False
+        if best is None:  # (SYNERGY7: no trial rose; one the deadline cut may still have risen in its ranking)
+            kept = Search._ranked_fallback(self, {r["name"] for r in rows}, labels, swap_hands, before, snap)
+            phase("ranked fallback")
+            return kept
         name = best[1]
         if name in swap_hands:
             self._swap_open(swap_hands[name])
@@ -3266,6 +3293,57 @@ class Search:
         if name in swap_hands:
             self._swap_kept(name, swap_hands[name], swap_items.get(name) or {})
         return True
+
+    def _ranked_fallback(self, tried: set[str], labels: dict[str, str], swap_hands: dict, before: float,
+                         snap: dict) -> bool:
+        """(SYNERGY7, RANKED_FALLBACK) When no trial rose: the best complement / payoff candidate NOT trialled (`tried`;
+        a set-2 one never) whose ranking read rose above `before` with uses > 0 is put back as that read had it (the
+        complement with its state supports, a payoff bare; its ranked rate), and kept if the score still rises, the
+        button cap holds and its group consumes no state our models never end; else the build goes back to `snap`. Its
+        row in self.ranked_fallback (None when nothing was put back). True if kept."""
+        self.ranked_fallback = None
+        if not RANKED_FALLBACK:
+            return False
+        build, gems = self.build, self.gems
+        pool = []
+        for rows_, label in ((getattr(self, "complement_rows", None) or [], COMPLEMENT_LABEL),
+                             (getattr(self, "payoff_rows", None) or [], PAYOFF_LABEL)):
+            for r in rows_:
+                got = r.get("ranked_score")
+                if (got is None or r["name"] in tried or r["name"] in swap_hands or not (r.get("uses") or 0) > 0
+                        or got <= before + EPSILON):
+                    continue
+                pool.append((got, r["name"], label, r))
+        if not pool:
+            return False
+        got, name, label, r = max(pool, key=lambda x: (x[0], [-ord(c) for c in x[1]]))
+        level = gems.usable_level(name)
+        if level is None:
+            return False
+        if label == COMPLEMENT_LABEL:
+            added = self._complement_group(name, level, getattr(self, "complement_states", {}).get(name))
+        else:
+            added = build.set_group(gems=[{"name": name, "level": level, "quality": GEM_QUALITY}], label=PAYOFF_LABEL,
+                                    fullDPS=True)
+        index = (added or {}).get("index")
+        rows_before = self.press_rows
+        if (found := self.press_candidates().get(name)) is not None:
+            self.press_rows = {**rows_before, name: {"row": found}}
+        rate = r.get("ranked_rate") or 0.0
+        score, dps = self._press(name, rate)
+        cap = self.ctx.request.max_buttons
+        fits = cap is None or len(gems.buttons()) <= cap
+        uses = self._side_use(name, index)
+        group_gems = [g["name"] for g in (added or {}).get("gems") or []]
+        unmodelled = self._unmodelled_in(group_gems, held=complements.filled(build))
+        held = fits and (uses[0] or 0) > 0 and not unmodelled and score > before + EPSILON
+        self.ranked_fallback = {"name": name, "ranking": label, "ranked_score": got, "score": score, "dps": dps,
+                                "rate": rate, "uses": uses[0], "uses_how": uses[1], "gems": group_gems,
+                                "fits": fits, "unmodelled": unmodelled, "kept": held}
+        if not held:
+            self.press_rows = rows_before
+            build.restore(snap)
+        return held
 
     def _swap_kept(self, name: str, hands: tuple, items: dict) -> None:
         """(SYNERGY3, SWAP_COMPLEMENTS) A set-2 complement kept: the skeleton gets weapon set 2 with its hands (so the
@@ -5826,8 +5904,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                           + (", ".join(g["gems"][0]["name"] for g in build.groups() if (g.get("label") or "")
                                        in (COMPLEMENT_LABEL, PAYOFF_LABEL, CHAIN_LABEL, SIDE_PRESS_LABEL) and g["gems"])
                              if row["kept"] else "nothing")
-                          + f"; from {number(row['before_dps']):,.0f}; trials: {trials or 'none'})",
-                          round(build.score, 4)])
+                          + f"; from {number(row['before_dps']):,.0f}; trials: {trials or 'none'}"
+                          # (SYNERGY7: where the time went, and the ranked fallback)
+                          + "; phases: " + (", ".join(f"{k} {v[0]:.0f} s / {v[1]}" for k, v in
+                                                      (row.get("phases") or {}).items()) or "none")
+                          + (f"; ranked fallback {fb['name']} {number(fb.get('dps')):,.0f}"
+                             f" {'kept' if fb.get('kept') else 'not kept'}" if (fb := row.get("ranked_fallback")) else "")
+                          + ")", round(build.score, 4)])
     search.press_round(float("inf"))  # (the finished build's rates and their play guide rows)
     trace.append(["press rates", round(build.score, 4)])
     if search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)

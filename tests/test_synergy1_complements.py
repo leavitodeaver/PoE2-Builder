@@ -1022,6 +1022,7 @@ def test_the_finish_step_runs_the_three_rankings_once_and_puts_the_switches_back
     row = fake.complement_finish_row
     assert row["kept"] is True and row["evaluations"] == 40 and row["before_dps"] == 100.0 and row["dps"] == 153.5
     assert [t["name"] for t in row["trials"]] == ["Stampede"]
+    assert row["phases"] == {} and row["ranked"] == [] and row["ranked_fallback"] is None  # (SYNERGY7)
 
     def boom(self, deadline):
         raise RuntimeError("cut")
@@ -1138,3 +1139,85 @@ def test_a_melee_attack_main_reads_empowerment_from_warcries(monkeypatch):
     assert complements.type_reads([{"name": "Slam"}, {"name": "Lone"}]) == {}
     assert complements.type_reads([]) == {}
     assert complements.builds({"name": "Cry"}, {"Empowered"})["Empowered"][0] == complements.EXPLICIT
+
+
+def _fallback_fake(monkeypatch, after: float, rows: list[dict], payoff: list[dict] = ()):
+    """(SYNERGY7) A stand-in for Search._ranked_fallback: the build scores `after` once a group is put back."""
+    monkeypatch.setattr(inner, "RANKED_FALLBACK", True)
+    calls = []
+    build = SimpleNamespace(score=1.0, stats={}, evals=0)
+    build.restore = lambda snap: (calls.append(("restore", snap)), setattr(build, "score", 1.0))
+    build.set_group = lambda **kw: (calls.append(("set_group", kw["gems"][0]["name"], kw["label"])),
+                                    {"index": 7, "gems": kw["gems"]})[1]
+    fake = _fake(
+        build=build, press_rows={"Main": {"row": 1}}, complement_rows=list(rows), payoff_rows=list(payoff),
+        complement_states={"Armour Breaker": {"Armour Break": (2, "x")}},
+        gems=SimpleNamespace(usable_level=lambda name: 20, buttons=lambda: ["a", "b"]),
+        ctx=SimpleNamespace(request=SimpleNamespace(max_buttons=None)),
+        press_candidates=lambda: {"Armour Breaker": "row-ab", "Boneshatter": "row-bs"},
+        _complement_group=lambda name, level, states: (calls.append(("complement", name, sorted(states or {}))),
+                                                       {"index": 7, "gems": [{"name": name}, {"name": "Armour Break III"}]})[1],
+        _side_use=lambda name, index: (1.0, "1 a second"),
+        _unmodelled_in=lambda names, held=None: {})
+
+    def press(name, rate):
+        calls.append(("press", name, rate))
+        build.score = after
+        return after, 100.0 * after
+    fake._press = press
+    monkeypatch.setattr(complements, "filled", lambda b: {})
+    return fake, build, calls
+
+
+def test_the_ranked_fallback_is_off_by_default(monkeypatch):
+    """(SYNERGY7) Without POE2_SEARCH_COMPLEMENT_RANKED_FALLBACK nothing is put back."""
+    monkeypatch.setattr(inner, "RANKED_FALLBACK", False)
+
+    class _Boom:
+        def __getattr__(self, name):
+            raise AssertionError(f"touched {name}")
+
+    fake = _fake(build=_Boom(), gems=_Boom(), ctx=_Boom())
+    assert inner.Search._ranked_fallback(fake, set(), {}, {}, 1.0, {}) is False and fake.ranked_fallback is None
+
+
+def test_a_cut_step_keeps_the_best_ranked_candidate_not_trialled(monkeypatch):
+    """(SYNERGY7, POE2T13230) No trial rose (the deadline cut them): the best ranking read that rose, among candidates not
+    trialled, not set 2 and used, is put back with its state supports at its ranked rate and kept when it still rises."""
+    rows = [{"name": "Leap Slam", "ranked_score": 1.30, "ranked_rate": 0.25, "uses": 0.25},  # (trialled: not again)
+            {"name": "Armour Breaker", "ranked_score": 1.28, "ranked_rate": 1.0, "uses": 1.0},
+            {"name": "Rolling Slam", "ranked_score": 1.29, "ranked_rate": 0.25, "uses": 0.0},  # (never used)
+            {"name": "Detonate Dead", "ranked_score": 0.99, "ranked_rate": 0.25, "uses": 0.25},  # (no rise)
+            {"name": "Rake", "skipped": "PoB gives it no use speed"}]
+    payoff = [{"name": "Wind Blast", "ranked_score": 1.40, "ranked_rate": 1.0, "uses": 1.0}]  # (a set-2 one)
+    fake, build, calls = _fallback_fake(monkeypatch, 1.27, rows, payoff)
+    assert inner.Search._ranked_fallback(fake, {"Leap Slam"}, {}, {"Wind Blast": ("Bow",)}, 1.0, "snap") is True
+    assert calls == [("complement", "Armour Breaker", ["Armour Break"]), ("press", "Armour Breaker", 1.0)]
+    assert fake.press_rows == {"Main": {"row": 1}, "Armour Breaker": {"row": "row-ab"}}
+    row = fake.ranked_fallback
+    assert row["name"] == "Armour Breaker" and row["kept"] is True and row["score"] == 1.27
+    assert row["gems"] == ["Armour Breaker", "Armour Break III"]
+
+
+def test_a_payoff_is_put_back_bare_and_dropped_when_it_no_longer_rises(monkeypatch):
+    """(SYNERGY7) A payoff candidate goes back bare (as its ranking read it); if the build no longer rises it is undone:
+    the snapshot back, the press rows back."""
+    fake, build, calls = _fallback_fake(monkeypatch, 1.0, [],
+                                        [{"name": "Boneshatter", "ranked_score": 1.1, "ranked_rate": 1.0, "uses": 1.0}])
+    assert inner.Search._ranked_fallback(fake, set(), {}, {}, 1.0, "snap") is False
+    assert calls == [("set_group", "Boneshatter", inner.PAYOFF_LABEL), ("press", "Boneshatter", 1.0),
+                     ("restore", "snap")]
+    assert fake.press_rows == {"Main": {"row": 1}} and fake.ranked_fallback["kept"] is False
+
+
+def test_the_ranked_fallback_holds_the_button_cap_and_the_unmodelled_consumes(monkeypatch):
+    """(SYNERGY7) Put back over the request's button cap, or holding a consume our models never end: not kept."""
+    rows = [{"name": "Armour Breaker", "ranked_score": 1.2, "ranked_rate": 1.0, "uses": 1.0}]
+    fake, build, calls = _fallback_fake(monkeypatch, 1.2, rows)
+    fake.ctx.request.max_buttons = 1
+    assert inner.Search._ranked_fallback(fake, set(), {}, {}, 1.0, "snap") is False
+    assert fake.ranked_fallback["fits"] is False and calls[-1] == ("restore", "snap")
+    fake, build, calls = _fallback_fake(monkeypatch, 1.2, rows)
+    fake._unmodelled_in = lambda names, held=None: {"consume_x": "Armour Break"}
+    assert inner.Search._ranked_fallback(fake, set(), {}, {}, 1.0, "snap") is False
+    assert fake.ranked_fallback["unmodelled"] == {"consume_x": "Armour Break"}
