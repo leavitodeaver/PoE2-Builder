@@ -21,10 +21,14 @@ def test_hazard_lines():
 
 def test_cone_hazard_scale():
     factor, rearm, rows = models.cone_hazard_scale(PERMAFROST, HAZ, {"found": True, "cold": 100})
-    assert rearm == 20.0 and math.isclose(factor, 1.2 * (2.38 / 2.0)) and len(rows) == 3 and "x1" in rows[2]
+    # (COVU7, R95-10: rearm is 0 on the cone, an instant area never triggered; COVU6 had x1.2 for the 20% here)
+    assert rearm == 0.0 and math.isclose(factor, 2.38 / 2.0) and len(rows) == 3 and "x1" in rows[2]
+    assert "rearm 20%: 0 on the cone" in rows[1]
     factor, _, rows = models.cone_hazard_scale(PERMAFROST, HAZ, {"found": False})  # (PoB's sum not read: 0, said)
-    assert math.isclose(factor, 1.2 * 1.38) and "upper reading" in rows[0]
+    assert math.isclose(factor, 1.38) and "upper reading" in rows[0]
     assert models.cone_hazard_scale(PERMAFROST, ["50% increased Damage"], {"found": True}) == (1.0, 0.0, [])
+    rearm_only = ["Hazards have 15% chance to rearm after they are triggered"]  # (rearm alone: nothing on the cone)
+    assert models.cone_hazard_scale(PERMAFROST, rearm_only, {"found": True, "cold": 100}) == (1.0, 0.0, [])
     incendiary = models.Skill.of({"name": "Incendiary Shot", "group": 1})  # (its cone has no is_hazard)
     assert models.cone_hazard_scale(incendiary, HAZ, {"found": True, "cold": 0}) == (1.0, 0.0, [])
 
@@ -35,7 +39,7 @@ def test_cone_set_model_with_hazard():
     hz = models.cone_hazard_scale(PERMAFROST, HAZ, {"found": True, "cold": 100})
     mods, notes = models.cone_set_model(PERMAFROST, 3.0, "big", frozenset(), hz)
     assert math.isclose(mods[0]["value"], round(100 * hz[0], 4), rel_tol=1e-3)
-    assert math.isclose(mods[0][models.HIT_CUT_PER_USE], 2.2)  # (a rearmed cone hits again)
+    assert math.isclose(mods[0][models.HIT_CUT_PER_USE], 2.0)  # (COVU7, R95-10: no rearmed cone hit)
     assert "Hazard cone" in notes[0]["basis"]
     half, _ = models.cone_set_model(PERMAFROST, 1.0, "man", frozenset(), hz)
     assert math.isclose(half[0]["value"], round(50 * hz[0], 4), rel_tol=1e-3)

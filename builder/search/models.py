@@ -48363,9 +48363,14 @@ def cone_set_model(main: Skill | None, radius: float, radius_how: str = "",
 # hazards5 Hazard Rearm Chance 5; the Rearm supports' own stat, which needs a Hazard skill to link: not read here). The
 # reading (MEDIUM-LOW; UNVERIFIED whether the game keys Hazard modifiers on the set's is_hazard or the skill's type: a
 # research question): the cone, being a Hazard, takes the build's Hazard Damage beside the skill's own increased Damage
-# (bridge.mainDamageInc's Cold sum: Permafrost converts 80% to Cold) and rearms at the Hazard rearm chance (a rearmed cone
-# hits again: PoB's own reading of a rearm, CalcOffence 1647-1649, DPS x (1 + chance)). Row: Hazard lines key on the
-# skill's type, x1 on the cone (COVU5's number). Moves: Permafrost Bolts mains with Hazard tree / jewel lines.
+# (bridge.mainDamageInc's Cold sum: Permafrost converts 80% to Cold). Row: Hazard lines key on the skill's type, x1 on the
+# cone (COVU5's number). Moves: Permafrost Bolts mains with Hazard tree / jewel lines. RESEARCH95 R95-10 (5 Dec 2026,
+# research/permafrost-cone-hazard-mods-r95.md) keeps the Hazard Damage headline (MEDIUM-LOW: the game scopes Hazard lines
+# by the stat set's is_hazard flag, as Ice Shards flags only its shard set) and rules REARM 0 on the cone (MEDIUM: "rearm
+# after they are triggered" needs a Hazard an enemy triggers; the cone is an instant area, never triggered, so nothing
+# rearms), and Hazard duration 0 (the cone has no duration stat; hazard_lines never read duration). COVU7 took out the
+# x(1 + rearm) COVU6 had put on the cone (an OVERCOUNT on builds with rearm lines: x1.20 at 20%); the rearm shows as a
+# 0 row.
 HAZARD_DAMAGE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Hazard Damage$", re.I)
 HAZARD_REARM_LINE = re.compile(r"^Hazards have (\d+(?:\.\d+)?)% chance to rearm after they are triggered$", re.I)
 CONE_HAZARD_SKILLS = {"Permafrost Bolts": "cold"}  # name: bridge.mainDamageInc's sum for its main damage type
@@ -48384,21 +48389,22 @@ def hazard_lines(texts: list[str]) -> tuple[float, float]:
 
 
 def cone_hazard_scale(main: Skill | None, texts: list[str], read: dict | None) -> tuple[float, float, list[str]]:
-    """(COVU6, above) (the factor on the main's Hazard cone's damage, the rearm chance %, rows) from the build's Hazard lines: (1 + rearm) x
-    (1 + skill inc + Hazard inc) / (1 + skill inc); 1.0 when the skill's cone isn't a Hazard or the build has no line."""
+    """(COVU6, above; COVU7: R95-10) (the factor on the main's Hazard cone's damage, the rearm chance % it gets (always 0:
+    R95-10), rows) from the build's Hazard lines: (1 + skill inc + Hazard inc) / (1 + skill inc); 1.0 when the skill's
+    cone isn't a Hazard or the build has no Hazard Damage line (rearm lines alone do nothing to the cone)."""
     if main is None or main.name not in CONE_HAZARD_SKILLS:
         return 1.0, 0.0, []
     inc, rearm = hazard_lines(texts)
-    if inc == 0 and rearm == 0:
+    if inc == 0:
         return 1.0, 0.0, []
     skill_inc = number((read or {}).get(CONE_HAZARD_SKILLS[main.name])) / 100 if (read or {}).get("found") else 0.0
     damage = max(0.0, 1 + skill_inc + inc / 100) / max(0.01, 1 + skill_inc)
-    factor = (1 + rearm / 100) * damage
     rows = [f"{inc:+g}% Hazard Damage beside the skill's {100 * skill_inc:+.0f}% increased Damage: x{damage:.3f} on the "
-            f"cone" + ("" if (read or {}).get("found") else " (PoB's sum not read: taken as 0, an upper reading)"),
-            f"rearm {rearm:g}%: x{1 + rearm / 100:.2f} on the cone",
-            "Row (UNVERIFIED): if the game keys Hazard lines on the skill's Hazard type (Permafrost has none), x1"]
-    return factor, rearm, rows
+            f"cone" + ("" if (read or {}).get("found") else " (PoB's sum not read: taken as 0, an upper reading)")]
+    if rearm > 0:
+        rows.append(f"rearm {rearm:g}%: 0 on the cone (R95-10, MEDIUM: an instant area, never triggered, nothing to rearm)")
+    rows.append("Row (UNVERIFIED): if the game keys Hazard lines on the skill's Hazard type (Permafrost has none), x1")
+    return damage, 0.0, rows
 
 
 # (COVU6, 5 Dec 2026) "Enemies affected by your Hazards Recently have N% reduced Armour / Evasion Rating" (Shredding
