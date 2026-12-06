@@ -6,7 +6,9 @@
   kind: model
   model: spectre_skill_stats
   stats: ["chance_to_poison_on_hit_with_attacks_%", "voll_slam_damage_+%_final_at_centre",
-          "monster_reverse_point_blank_damage_-%_at_minimum_range", "main_hand_local_maim_on_hit_%"]
+          "monster_reverse_point_blank_damage_-%_at_minimum_range", "main_hand_local_maim_on_hit_%",
+          "main_hand_local_chance_to_bleed_on_hit_%", "non_skill_base_physical_damage_%_to_gain_as_fire",
+          "hit_damage_stun_multiplier_+%"]
   confidence: MEDIUM-LOW
   notes: >-
     PoB scores a Spectre's / Tamed Companion's chosen monster skill (srcInstance.skillMinionSkill, an index into the
@@ -26,7 +28,12 @@
     combined with the Maim support's (conditions.Conditions._spectre_maim). The chosen skill comes from the bridge's
     groups (minionSkill; unset: the first, as PoB). GAPS: the monster chooser (Assumptions.choose_monsters) rates
     candidates by PoB's DPS before these mods (it undervalues a Searot Harpooner); a spectre in the MAIN group gets no
-    Maim row. Second source: poe2db not read (UNVERIFIED).
+    Maim row. Batch 3: main_hand_local_chance_to_bleed_on_hit_% (MASKelpDregCrossbowPhys 20) -> BleedChance BASE;
+    non_skill_base_physical_damage_%_to_gain_as_fire (MPSBoneRabbleBurningArrow 30; "Gain {0}% of Physical Damage as
+    Extra Fire Damage") -> PhysicalDamageGainAsFire BASE; hit_damage_stun_multiplier_+% ("{0}% increased Stun Buildup";
+    GAGoblinArenaBeastHeadbutt 100) -> EnemyHeavyStunBuildup INC (PoB's name for the text, ModParser 881), each on that
+    group's minion; no *Player stat set carries any of the three (checked: GrantedEffectStatSets 26650308; the player's
+    Stun Buildup item lines are PoB-parsed text). Second source: poe2db not read (UNVERIFIED).
   sources: ["builder/search/models.py (SPECTRE_STATS, spectre_stat_mods)",
             "builder/search/conditions.py (spectre_maim_share, Conditions._spectre_maim)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua",
@@ -50,5 +57,21 @@
     curse area as it fights beside it (MEDIUM): nothing more to count here. (An OVERCOUNT only while the boss is out of
     that area: not modelled, said.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-mech139-projectile-bearing-orientation
+  title: "projectile_uses_bearing_as_firing_orientation: which way a monster's projectile is drawn leaving it (no number moves)"
+  kind: gem_stat
+  match: '^projectile_uses_bearing_as_firing_orientation$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    A flag (no description in any 26650308 .csd) on 29 monster stat sets (MPSSpearfisherSpearThrow,
+    MPSRaptorDefenderExplosiveShot, MPWScorpionBossPoisonSpray, ...); no *Player stat set and no Mods row carries it
+    (checked: GrantedEffectStatSets and Mods 26650308). It orients the projectile's firing along the monster's bearing:
+    no damage, rate, count or reach term, and PoB maps it to nothing (checked: SkillStatMap.lua keys, Modules / Classes
+    grep). A spectre aims at the boss either way. Second source: poe2db (raw stat only, UNVERIFIED).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
   test_in_game: "Not needed."
   status: proposed

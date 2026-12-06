@@ -20178,7 +20178,21 @@ SPECTRE_POISON_STAT = "chance_to_poison_on_hit_with_attacks_%"
 SPECTRE_VOLL_STAT = "voll_slam_damage_+%_final_at_centre"
 SPECTRE_FAR_STAT = "monster_reverse_point_blank_damage_-%_at_minimum_range"
 SPECTRE_MAIM_STAT = "main_hand_local_maim_on_hit_%"
-SPECTRE_STATS = (SPECTRE_POISON_STAT, SPECTRE_VOLL_STAT, SPECTRE_FAR_STAT, SPECTRE_MAIM_STAT)
+# (batch 3) Three more, each a plain minion mod PoB has a name for but no statMap entry reaching (checked as above):
+# main_hand_local_chance_to_bleed_on_hit_% (MASKelpDregCrossbowPhys 20, the only stat set: its Bleed DPS was 0) ->
+# BleedChance BASE; non_skill_base_physical_damage_%_to_gain_as_fire (MPSBoneRabbleBurningArrow 30, the only set;
+# stat_descriptions.csd "Gain {0}% of Physical Damage as Extra Fire Damage") -> PhysicalDamageGainAsFire BASE;
+# hit_damage_stun_multiplier_+% (stat_descriptions.csd "{0}% increased Stun Buildup"; 50 monster sets, the spectre one
+# GAGoblinArenaBeastHeadbutt 100; the player's item lines with the text PoB parses as EnemyHeavyStunBuildup, ModParser
+# 881) -> EnemyHeavyStunBuildup INC (the boss's Heavy Stun bar: conditions' minion buildup rows read PoB's
+# HeavyStunBuildupAvg). No *Player stat set carries any of the three (checked: GrantedEffectStatSets 26650308).
+SPECTRE_BLEED_STAT = "main_hand_local_chance_to_bleed_on_hit_%"
+SPECTRE_FIRE_STAT = "non_skill_base_physical_damage_%_to_gain_as_fire"
+SPECTRE_STUN_STAT = "hit_damage_stun_multiplier_+%"
+SPECTRE_PLAIN = {SPECTRE_BLEED_STAT: ("BleedChance", "BASE", "% chance to Bleed on Hit (PoB: 0, its Bleed DPS 0)"),
+                 SPECTRE_FIRE_STAT: ("PhysicalDamageGainAsFire", "BASE", "% of Physical gained as extra Fire"),
+                 SPECTRE_STUN_STAT: ("EnemyHeavyStunBuildup", "INC", "% increased Stun Buildup")}
+SPECTRE_STATS = (SPECTRE_POISON_STAT, SPECTRE_VOLL_STAT, SPECTRE_FAR_STAT, SPECTRE_MAIM_STAT, *SPECTRE_PLAIN)
 SPECTRE_ENTRY = "model-mech139-spectre-skill-stats"
 SPECTRE_FAR_RAMP = (1.0, 2.5)  # m: the full penalty at or under, none at or over (PoB's Far Shot ramp; UNVERIFIED)
 SPECTRE_VOLL_MEAN = 1.0 / 3.0  # (the row: a linear fall-off's area mean; UNVERIFIED)
@@ -20268,6 +20282,11 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset()) -> 
                          f"(PoB's Far Shot ramp, full at {SPECTRE_FAR_RAMP[0]:g} m, none from {SPECTRE_FAR_RAMP[1]:g} m: "
                          "UNVERIFIED as the game's)")
             rows.append(f"beside the boss: {v:g}% less")
+        for stat, (name, kind, words) in SPECTRE_PLAIN.items():  # (batch 3)
+            if (v := own.get(stat, 0.0)) > 0:
+                mods.append({**raw_mod(name, kind, min(v, 100.0) if kind == "BASE" and "Chance" in name else v,
+                                       tag=SPECTRE_ENTRY, minion=True), "group": index})
+                parts.append(f"{v:g}{words}")
         if (v := own.get(SPECTRE_MAIM_STAT, 0.0)) > 0:
             parts.append(f"{v:g}% chance to Maim on Hit (the boss's Maimed box: conditions' spectre Maim)")
         notes.append({"label": f"{gem}: {sid}'s own stats PoB doesn't read*", "value": f"group {index}",
