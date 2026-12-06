@@ -107,3 +107,16 @@ def test_an_area_around_you_reaches_past_a_strike():
     # a Strike's area isn't around you: its radius isn't read
     assert models.melee_catch_up(_main(), STRIKE, stats, [], boss, area=3.6)[0][0]["scale"] == plain
     assert models.melee_catch_up(_main("Resonating Shield"), STRIKE, stats, [], boss, area=1.5)[0][0]["scale"] == plain
+
+
+def test_zarokh_and_the_fell_serpent_headline_r97s_literal_shares_with_the_reanchored_row():
+    # (AUDIT62 A62-26, the manager 6 Dec 00:02)
+    stats = {"MovementSpeedMod": 1.0}
+    for name, share, row in (("Zarokh, the Temporal", 0.25, 0.15), ("Atziri, the Fell Serpent", 0.10, 0.04)):
+        assert bosses.RELOCATE_AWAY[name][0] == share and bosses.AWAY_REANCHORED[name][0] == row
+        mods, notes = models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": name})
+        lost = -mods[0]["scale"] / 100
+        assert "re-anchored to the melee fights" in notes[0]["basis"]
+        shown = float(notes[0]["basis"].split("re-anchored to the melee fights")[1].split(") ")[-1].rstrip("%")) / 100
+        assert math.isclose(shown, lost * row / share, abs_tol=0.0006) and shown < lost
+    assert "re-anchored" not in models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": bosses.WORST})[1][0]["basis"]

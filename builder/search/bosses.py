@@ -639,15 +639,11 @@ RELOCATE_AWAY: dict[str, tuple[float, float, float | None, str, str]] = {
                        "a fly-off of 8 m+, back on the player in ~5 s)"),
     "Olroth, Origin of the Fall": (0.20, 4.0, 3.0, "LOW-MEDIUM", "2 melee fights, ~25 moves: ~5 away (3-5 m), each "
                                    "dashed back in ~1-5 s"),
-    "Zarokh, the Temporal": (0.15, 5.0, 1.5, "LOW", "2 melee fights: ~10% (Shield Wall) to ~45% (a 15 s Monk read) away, "
-                             "4-7 m, the next blink back in ~1-2 s; pooled ~5.5 away in 56 s = ~5.9 a minute, taken as "
-                             "0.15 of the harm tally's 40 a minute (that 40 and the 45% come from the same atypical 15 s "
-                             "window: R97-1's literal 0.25 x 40 = 10 a minute double-counts it; MECHD20's reading)"),
-    "Atziri, the Fell Serpent": (0.04, 3.5, 3.0, "LOW-MEDIUM", "1 melee fight, ~12 moves in 41 s: ~1 own move of 3-4 m "
-                                 "(~10% of them, ~1.5 a minute), back on the player in ~3 s, taken as 0.04 of the harm "
-                                 "tally's 40 a minute (a caster's fight she circled: R97-1's literal 0.10 x 40 = 4 a minute "
-                                 "isn't what the melee fight shows; MECHD20's reading); her ~10 s scripted ascension is off "
-                                 "the floor for every build: not a melee cost"),
+    "Zarokh, the Temporal": (0.25, 5.0, 1.5, "LOW", "2 melee fights: ~10% (Shield Wall) to ~45% (a 15 s Monk read) away, "
+                             "4-7 m, the next blink back in ~1-2 s (R97-1's headline ~25%; row: AWAY_REANCHORED)"),
+    "Atziri, the Fell Serpent": (0.10, 3.5, 3.0, "LOW-MEDIUM", "1 melee fight, ~12 moves: ~1 own move of 3-4 m, back "
+                                 "on the player in ~3 s (R97-1's headline ~10%; row: AWAY_REANCHORED); her ~10 s scripted "
+                                 "ascension is off the floor for every build: not a melee cost"),
     "Vessel of Kulemak": (0.0, 8.0, None, "MEDIUM-LOW", "2 melee fights, ~9 moves: none away (its final's ~13 m teleport "
                           "went TO the player); row: Teleport Escape (+8 m, one 25 s timer with Teleport Slam) up to "
                           "half its own moves"),
@@ -666,7 +662,18 @@ RELOCATE_AWAY: dict[str, tuple[float, float, float | None, str, str]] = {
     "The Bodach": (0.10, 5.0, None, "UNVERIFIED (no usable footage)", "its Reposition is a burrow; the worst case's "
                    "headline share taken"),
 }
-AWAY_ROWS = {"Olroth-like": "Olroth, Origin of the Fall"}  # (R97-1's rows; 'every move away' and 'none' are shares)
+AWAY_ROWS = {"Olroth-like": "Olroth, Origin of the Fall"}
+# (MECHD20; the manager 6 Dec 00:02, AUDIT62 A62-26: R97-1's literal shares are the HEADLINE, the re-anchoring a ROW
+# until RESEARCH confirms the windows were atypical) A labelled row per preset: (share, the argument). Both presets'
+# harm tallies (RELOCATE_VIDEO_HIGH, 40 a minute) come from windows the melee away counts may not share: Zarokh's 40 and
+# its 45% away from the same atypical 15 s Monk read (pooled melee: ~5.5 away in 56 s = ~5.9 a minute = 0.15 of 40);
+# the Fell Serpent's 40 from a caster's fight she circled (her melee fight: ~1 away in 41 s = ~1.5 a minute = 0.04 of 40).
+AWAY_REANCHORED: dict[str, tuple[float, str]] = {
+    "Zarokh, the Temporal": (0.15, "the melee fights' ~5.9 away moves a minute over the 40-a-minute harm tally, whose 40 "
+                             "and 45% share come from the same atypical 15 s window (MECHD20's reading, UNVERIFIED)"),
+    "Atziri, the Fell Serpent": (0.04, "her melee fight's ~1.5 away moves a minute over the 40-a-minute harm tally, taken "
+                                 "from a caster's fight she circled (MECHD20's reading, UNVERIFIED)"),
+}  # (R97-1's rows; 'every move away' and 'none' are shares)
 
 
 def relocation_source(stats: dict | None = None, reading: str = "headline", gain: bool = True) -> str:

@@ -23494,9 +23494,14 @@ def melee_catch_up(main: "Skill | None", main_types: set[str], stats: dict, text
                                   roll["seconds"])[0]
     o_lost = min(o_rate * min(o_close, o_back), 0.95)
     every = min(all_rate * seconds, 0.95)
+    re_row = ""
+    if src in bosses.AWAY_REANCHORED and rate > 0:  # (A62-26: the re-anchored share a labelled ROW, R97-1's the headline)
+        re_share, re_why = bosses.AWAY_REANCHORED[src]
+        re_lost = min(rate / bosses.RELOCATE_AWAY[src][0] * re_share * seconds, 0.95)
+        re_row = f"; re-anchored to the melee fights ({re_share:.0%} away: {re_why}) {re_lost:.1%}"
     back_how = f"the boss's own return in ~{back:g} s" if back is not None else "no return of its own seen"
     rows = (f"rows: walking only (no rolls) {min(rate * walked, 0.95):.1%}; Olroth-like (its moves, 20% away) "
-            f"{o_lost:.1%}; every move away {every:.1%}; every move toward you or in place 0")
+            f"{o_lost:.1%}; every move away {every:.1%}; every move toward you or in place 0{re_row}")
     note = {"label": label, "value": f"-{lost:.1%} of the main's time", "confidence": "LOW-MEDIUM" if lost else "MEDIUM-LOW",
             "entry": MELEE_CATCH_ENTRY,
             "basis": (f"{rate * 60:.2f} away moves a minute ({how}), each moving ~{metres:g} m away: {gap:.1f} m past "
