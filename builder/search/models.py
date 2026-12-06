@@ -50587,27 +50587,179 @@ def explosive_spear_fuse(support_stats: dict | None) -> float:
         0.0, 1 + number(stats.get(FRAGMENT_FUSE_FINAL)) / 100)
 
 
+def explosive_spear_frenzy_throws(speed: float, flow: tuple | None) -> tuple[float, str]:
+    """(JEWEL17) (Explosive Spear's Frenzy-Charged throws a second, how) from build.charge_flow["Frenzy"] (Conditions'
+    _charges_held: (charges spent a second x the share of consumer uses that find one, "... S/s wanted by <names>")): the
+    spear's throws x that share, when the spear is among the named consumers; else 0."""
+    if not flow or speed <= 0 or EXPLOSIVE_SPEAR not in str(flow[1]):
+        return 0.0, "no Frenzy Charge reaches the spear (no source, or the spear not among the consumers)"
+    m = re.search(r"([\d.]+)/s wanted by", str(flow[1]))
+    wanted = float(m.group(1)) if m else 0.0
+    if wanted <= 0:
+        return 0.0, "the Frenzy consumers' uses not read"
+    share = min(1.0, number(flow[0]) / wanted)
+    return speed * share, f"{share:.0%} of its throws find a Frenzy Charge ({flow[1]})"
+
+
 def explosive_spear_limit_model(main: Skill | None, scored: str | None, speed: float, limit: float, fuse: float,
-                                forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(JEWEL16) Explosive Spear's Explosions held to Limit / Detonation Time a second (see above)."""
+                                forbidden: set[str] = frozenset(), frenzy: float = 0.0,
+                                frenzy_how: str = "") -> tuple[list[dict], list[dict]]:
+    """(JEWEL16) Explosive Spear's Explosions held to Limit / Detonation Time a second (see above). (JEWEL17) `frenzy`:
+    its Frenzy-Charged throws a second, which explode at once and never lodge (ActiveSkills explosive_spear: "Consumes a
+    Frenzy Charge if you have one to explode immediately, dealing more damage"; R93-10): counted as one Explosion each
+    (their own set's larger damage not counted: the lower reading), and only the rest lodge under the Limit."""
     if (main is None or main.name != EXPLOSIVE_SPEAR or scored != EXPLOSIVE_SPEAR_SET or EXPLOSIVE_SPEAR_ENTRY in forbidden
             or speed <= 0 or limit <= 0 or fuse <= 0):
         return [], []
     cap = limit / fuse
     label = f"{main.name}: Explosions held by its lodged-spear Limit*"
-    if speed <= cap:
+    frenzy = min(max(frenzy, 0.0), speed)
+    lodged = speed - frenzy
+    if lodged <= cap:
         return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": EXPLOSIVE_SPEAR_ENTRY,
-                     "basis": (f"{speed:.2f} throws a second, under the Limit's {limit:g} spears / {fuse:.2f} s = {cap:.2f} "
-                               "explosions a second: every spear explodes (PoB's rate)")}]
-    factor = cap / speed
+                     "basis": (f"{lodged:.2f} lodging throws a second, under the Limit's {limit:g} spears / {fuse:.2f} s = "
+                               f"{cap:.2f} explosions a second: every spear explodes (PoB's rate)"
+                               + (f"; {frenzy:.2f} Frenzy-Charged throws a second explode at once ({frenzy_how})"
+                                  if frenzy > 0 else ""))}]
+    factor = (cap + frenzy) / speed
     mod = with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=EXPLOSIVE_SPEAR_ENTRY), factor)
     return [mod], [{
         "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": EXPLOSIVE_SPEAR_ENTRY,
         "basis": (f"PoB scores an Explosion every throw ({speed:.2f} a second); a throw at the Limit of {limit:g} lodged "
                   f"spears removes the oldest unexploded (KeywordPopups Limit: 'the oldest effect will dissapear'), and each "
                   f"lodged spear explodes after its {fuse:.2f} s Detonation Time: at most {cap:.2f} explosions a second, "
-                  f"x{factor:.3f}. Rows: if an exploding spear Detonates the others lodged (UNVERIFIED), PoB's rate (x1); "
+                  f"x{factor:.3f}" + (f" (with {frenzy:.2f} Frenzy-Charged throws a second that explode at once and hold no "
+                                  f"slot, each counted as one Explosion: {frenzy_how}; row without them: "
+                                  f"x{cap / speed:.3f})" if frenzy > 0 else "") + ". Rows: if an exploding spear Detonates "
+                  "the others lodged (UNVERIFIED), PoB's rate (x1); "
                   "the build's other Detonators setting spears off early aren't counted (an undercount where it has one)"),
         "play": (f"Throw {main.name} no faster than its Limit lets spears explode ({cap:.2f} a second: raise the Limit or "
                  f"shorten the fuse with Short Fuse to use more of your {speed:.2f} throws), or set them off with a "
                  "Detonator skill.")}]
+
+
+# ---- (JEWEL17, coverage: COVU4's family 6, the class-switch passive options; the manager's 5 Dec 18:11 brief) ----------------
+# An Offering needs a target, and PoB never checks for one (an OVERCOUNT). KeywordPopups Offering (26650308): "Offering Skills
+# target an active Skeleton [Minion] to create an Offering Spike"; Pain / Soul Offering "Skewer a Skeleton", Bone Offering
+# "Impale a Skeleton" (ActiveSkills); the skewered Skeleton dies and revives (KeywordPopups Reviving: one shared delay, reset
+# on each death: revive_seconds, as danse_share reads it). PoB's Soul / Pain / Bone Offering data (act_int.lua) apply the buff
+# with no target check, and danse_macabre_model checks only Danse Macabre's second Skeleton ("the base Offering's own single
+# skeleton isn't checked here"). So for each Offering NOT supported by Danse Macabre (that model's): one Skeleton a cast, kept
+# up every D s (its spike duration, the group's useRates duration, else OFFERING_SECONDS), so with N Persistent Skeletons it is
+# up N D of every max(N D, (N - 1) D + T) s (danse_share's cycle at one a cast). Targets the build may also have:
+#  - Unwilling Offering (the Abyssal Lich's option of Blackened Heart, tree.lua node 2877 options["Abyssal Lich"]): "Your
+#    Offerings can target Enemies in Culling range" (PoB: nil, ModCache). In a boss fight: the preset's killable adds
+#    (bosses.PRESETS kills), each passing its Culling range once while you kill it (KeywordPopups CullingStrike: Normal 35%,
+#    Magic 20%, Rare 10%, Unique 5%); one Offering of D s per add, as a Poisson stream: up 1 - exp(-rate x D) (LOW: whether a
+#    build needs its own Culling Strike for a 'Culling range' is UNVERIFIED; adds taken as reachable). The boss itself in its
+#    last 5%: not counted (the Offering then culls it: "Offerings created by Culling Enemies", the fight ends).
+#  - Umbral Well (the Abyssal Lich's option of Necromantic Conduit, node 26085): "Skeletal Minions you would create instead grant
+#    you Umbral Souls": no Skeleton is ever created, so its Skeleton skills give no target (PoB's UmbralWell flag, CalcPerform
+#    1360, keeps the minions as data with DealNoDamage).
+#  - Temporary Skeleton summons (is_skeleton with a duration): taken as targets while summoned (share 1, LOW: their uptime is
+#    the summon's; never zeroed on an unread source).
+# Caveats checked (by meaning: KeywordPopups Offering / Reviving / CullingStrike; every Stats id holding "offering" read through
+# danse_macabre_model's and lust_for_sacrifice_model's notes; skill_offering_targets_an_additional_skeleton is Danse Macabre's,
+# left to it; Unwilling / Umbral Well from tree.lua's class-switch options; PoB act_int.lua's three Offering skills, ModCache's
+# two Abyssal Lich lines): no other target source found (UNVERIFIED for unexported monster data). The spike dying to the boss is
+# offering_placement_notes' (not counted there either).
+OFFERING_TARGET_ENTRY = "model-jewel17-offering-needs-a-target"
+UNWILLING_OFFERING = re.compile(r"^your offerings can target enemies in culling range$", re.I)
+UMBRAL_WELL = re.compile(r"^skeletal minions you would create instead grant you umbral souls", re.I)
+
+
+def unwilling_add_share(boss: str | None, every: float) -> tuple[float, str]:
+    """(JEWEL17) (share of the fight an Offering kept up from the boss preset's adds in Culling range, how)."""
+    b = bosses.PRESETS.get(boss or "")
+    if b is None or every <= 0:
+        return 0.0, f"no boss preset with killable adds ({boss})"
+    rate, parts = 0.0, []
+    for k in b.kills:
+        r = k.share * max(k.wave, 1) / k.every if k.every > 0 else 0.0
+        rate += r
+        parts.append(f"{k.what.split(' (')[0]}: {max(k.wave, 1)} every {k.every:g} s for {k.share:.0%} of the fight")
+    if rate <= 0:
+        return 0.0, f"{boss} has no killable adds with a known rate: no enemy in Culling range to target"
+    share = 1 - math.exp(-rate * every)
+    return share, (f"{rate:.3f} adds a second enter Culling range ({'; '.join(parts)}), each an Offering of {every:.3g} s: up "
+                   f"{share:.0%} (1 - e^-rate x duration; LOW)")
+
+
+def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | None, texts: list[str],
+                          durations: dict[str, float] | None = None, boss: str | None = None,
+                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(JEWEL17) Each Offering (not Danse Macabre's) counted only for the share of the fight it has a target (see above)."""
+    if OFFERING_TARGET_ENTRY in forbidden:
+        return [], []
+    offerings = [s for s in skills if s.name in OFFERING_SECONDS and s.group is not None
+                 and DANSE_MACABRE not in (supports or {}).get(s.group, [])]
+    if not offerings:
+        return [], []
+    lines = [t.strip() for t in texts]
+    umbral = any(UMBRAL_WELL.match(t) for t in lines)
+    unwilling = any(UNWILLING_OFFERING.match(t) for t in lines)
+    skeletal = [s for s in skills if s.summon and is_skeleton(s)]
+    persistent = [s for s in skeletal if s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    temporary = [s for s in skeletal if number(s.summon.get("duration"))]
+    count = 0 if umbral else int(sum(number(s.summon.get("limit")) for s in persistent))
+    revive, revive_how = revive_seconds(persistent) if persistent else (RESUMMON_SECONDS, "no Skeletons")
+    mods, notes = [], []
+    for offering in {s.name: s for s in offerings}.values():
+        every = number((durations or {}).get(offering.name)) or OFFERING_SECONDS[offering.name]
+        if temporary and not umbral:
+            share, why = 1.0, (f"temporary Skeletons ({', '.join(dict.fromkeys(s.name for s in temporary))}) taken as targets "
+                               "while summoned (LOW)")
+        elif count > 0:
+            cycle = max(count * every, (count - 1) * every + revive)
+            share = count * every / cycle
+            why = (f"{count} Persistent Skeleton{'s' if count != 1 else ''} "
+                   f"({', '.join(dict.fromkeys(s.name for s in persistent))}), one skewered a cast every {every:.3g} s, "
+                   f"reviving {revive:.3g} s after the last ({revive_how}): up {count * every:g} s of every {cycle:.3g} s")
+        else:
+            share = 0.0
+            why = ("Umbral Well: your Skeletal minions are never created (they grant Umbral Souls instead), so no Skeleton "
+                   "to skewer" if umbral and skeletal else "the build has no Skeleton minion to skewer")
+        if unwilling:
+            add, add_how = unwilling_add_share(boss, every)
+            share = 1 - (1 - share) * (1 - add)
+            why += f"; Unwilling Offering: enemies in Culling range too: {add_how}"
+        if share >= 1 - 1e-9:
+            continue
+        mods += [raw_mod("Damage", "MORE", -100 * (1 - share), skill=offering.name, tag=OFFERING_TARGET_ENTRY),
+                 raw_mod("BuffEffect", "MORE", -100 * (1 - share), skill=offering.name, tag=OFFERING_TARGET_ENTRY)]
+        notes.append({
+            "label": f"{offering.name}: share of the fight it has a Skeleton to skewer*", "value": f"{share:.0%}",
+            "entry": OFFERING_TARGET_ENTRY, "confidence": "MEDIUM" if not unwilling else "LOW",
+            "basis": (f"an Offering targets an active Skeleton (KeywordPopups Offering) and PoB applies its buff with none; "
+                      f"{why}. Counted as less damage and Buff effect on the Offering. Row: PoB's (always up, x1)"),
+            "play": (f"Keep Skeletons for {offering.name} to skewer (more Persistent Skeletons keep it up between "
+                     "revives)" + ("; with Unwilling Offering, an add in Culling range also serves" if unwilling else ""))})
+    return mods, notes
+
+
+# Rupture the Soul (Lich) / Rupture the Flesh (its Abyssal Lich option): "Cursed Enemies killed by you, or by Allies in your
+# Presence, have a 33% chance to explode, dealing a quarter of their maximum Life as Chaos (Physical) damage". PoB parses it to
+# ExplodeMod + CanExplode, which only PoB's own "On Kill Monster Explosion" skill reads (Data/Skills/other.lua 21150 on;
+# parse-empowered-kill-explosion's check), and our search never scores that skill: so 0 today. In a pinnacle fight only the
+# preset's killable adds can explode (the boss's own death ends the fight). An UPPER bound on what it could add, from the presets'
+# own data (bosses.Kills: rate, Life, where adds die): every add Cursed and killed, its explosion reaching the boss whenever it
+# dies within the LARGEST distance the preset records (no placement data = 0), before the boss's resistances. The bound is a
+# few DPS on the one preset with data (the King's totems, 1,318 Life), so the line moves no build (pinned by a test); it is
+# re-checked whenever a preset gains add Life / placement data.
+RUPTURE_EXPLODE = re.compile(r"^cursed enemies killed by you, or by allies in your presence, have a (\d+(?:\.\d+)?)% chance "
+                             r"to explode, dealing a quarter of their maximum life as (chaos|physical) damage$", re.I)
+RUPTURE_ENTRY = "no-effect-jewel17-rupture-cursed-kill-explosions"
+
+
+def cursed_kill_explosion_bound(boss: str, chance_pct: float = 33.0) -> tuple[float, str]:
+    """(JEWEL17) (an upper bound on Rupture's explosion DPS at the boss, how): see above."""
+    b = bosses.PRESETS.get(boss)
+    if b is None:
+        return 0.0, f"no preset {boss}"
+    total, parts = 0.0, []
+    for k in b.kills:
+        near = max((s for _, s in k.near), default=0.0)
+        dps = k.share * max(k.wave, 1) / k.every * near * chance_pct / 100 * k.life / 4 if k.every > 0 else 0.0
+        total += dps
+        parts.append(f"{k.what.split(' (')[0]}: {dps:.2f} DPS (Life {k.life:g}, {near:.0%} dying near)")
+    return total, "; ".join(parts) or "no killable adds"

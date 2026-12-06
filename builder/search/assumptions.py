@@ -8928,6 +8928,12 @@ class Assumptions:
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)
         danse_mods, danse_notes = models.danse_macabre_model(found, supports, spikes, texts)  # (MECH-B: Danse Macabre's second skeleton)
         hand_mods, hand_notes = hand_mods + danse_mods, hand_notes + danse_notes
+        if spikes or any(s.name in models.OFFERING_SECONDS for s in found):  # (JEWEL17: an Offering needs a Skeleton target)
+            from builder.search import bosses as jw17_bosses
+            jw17_boss = jw17_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}).name
+            jw17_offer_mods, jw17_offer_notes = models.offering_target_model(found, supports, texts, spikes, jw17_boss,
+                                                                             forbidden)
+            hand_mods, hand_notes = hand_mods + jw17_offer_mods, hand_notes + jw17_offer_notes
         lust_mods, lust_notes = models.lust_for_sacrifice_model(texts, found, supports, spikes,
                                                                getattr(build, "offering_spikes", None))  # (MECHB39: Lust for Sacrifice)
         hand_mods, hand_notes = hand_mods + lust_mods, hand_notes + lust_notes
@@ -9389,10 +9395,12 @@ class Assumptions:
             # (JEWEL16: a throw at the lodged-spear Limit removes the oldest unexploded: Limit / fuse explosions a second)
             jw16_spear_support = next((x.get("supportStats") or {} for x in build.call("activeSkills", supportStats=[
                 models.FRAGMENT_FUSE_FINAL, models.FRAGMENT_FUSE_INC])["skills"] if x["name"] == main.name), {})
+            jw17_spear_frenzy, jw17_spear_frenzy_how = models.explosive_spear_frenzy_throws(  # (JEWEL17: they never lodge)
+                number(stats.get("Speed")), (getattr(build, "charge_flow", None) or {}).get("Frenzy"))
             jw16_spear_mods, jw16_spear_notes = models.explosive_spear_limit_model(
                 main, main.stat_set, number(stats.get("Speed")),
                 self.stat_limit(main.name, models.EXPLOSIVE_SPEAR_LIMIT_STAT, 1.0, texts),
-                models.explosive_spear_fuse(jw16_spear_support), forbidden)
+                models.explosive_spear_fuse(jw16_spear_support), forbidden, jw17_spear_frenzy, jw17_spear_frenzy_how)
             hand_mods, hand_notes = hand_mods + jw16_spear_mods, hand_notes + jw16_spear_notes
             hit_cut(build, jw16_spear_mods, main.name)  # (an explosion for that share of throws)
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)

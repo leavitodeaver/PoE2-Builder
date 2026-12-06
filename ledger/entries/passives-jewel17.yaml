@@ -1,0 +1,112 @@
+# (JEWEL17, 5 Dec 2026) Coverage: COVU4's family 6, the class-switch passive OPTIONS (tree.lua `options=` on isSwitchable
+# nodes: 110 lines on 78 nodes; Witch / Huntress / Druid class options and the 19 Abyssal Lich ascendancy options). PoB swaps
+# each such node for the build's class, else its ascendancy (PassiveSpec.lua 1518-1524), so it scores the option the build
+# has. Survey: scratch/jewel17/options_list.txt (JEWEL17's scratch). Claims in scratch/manager/coverage_claims.md.
+
+- id: model-jewel17-offering-needs-a-target
+  title: "An Offering needs a Skeleton to skewer (or, with Unwilling Offering, an enemy in Culling range); PoB applies its buff with none (an OVERCOUNT before)"
+  kind: pob_gap
+  model: offering_target_model
+  match: '^Your Offerings can target Enemies in Culling range$'
+  replace: []
+  confidence: theory
+  notes: >-
+    KeywordPopups Offering (26650308): "Offering Skills target an active Skeleton [Minion] to create an Offering Spike";
+    Pain / Soul Offering "Skewer a Skeleton", Bone Offering "Impale a Skeleton" (ActiveSkills). PoB's three Offering
+    skills (act_int.lua) apply their buff with no target check, and danse_macabre_model checks only Danse Macabre's second
+    Skeleton. models.offering_target_model (hook beside Danse Macabre's in Assumptions.models): each Offering not supported
+    by Danse Macabre is up the share its Persistent Skeletons allow (one skewered a cast, the shared revive delay:
+    revive_seconds; N D of every max(N D, (N - 1) D + T) s), as less Damage and Buff effect on the Offering; temporary
+    Skeleton summons count as targets (LOW); Umbral Well ("Skeletal Minions you would create instead grant you Umbral
+    Souls") leaves no Skeleton. This line (Unwilling Offering, the Abyssal Lich's option of Blackened Heart, node 2877;
+    PoB: ModCache nil) adds the boss preset's killable adds as targets, one Offering per add entering Culling range
+    (KeywordPopups CullingStrike thresholds), 1 - e^(-rate x duration) (LOW: whether a 'Culling range' needs the build's
+    own Culling Strike is UNVERIFIED). The boss in its own Culling range: not counted (an Offering made by culling it
+    ends the fight). Moves: every build with an Offering and too few Skeletons (none in NINJA1's sample has an Offering
+    with Unwilling Offering: checked 284 codes, scratch/jewel17 survey).
+  sources: ["data/game-26650308/tables/KeywordPopups.json (Offering, Reviving, CullingStrike)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (SoulOfferingPlayer, PainOfferingPlayer, BoneOfferingPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/TreeData/0_5/tree.lua (node 2877 options)", "builder/search/models.py (offering_target_model, danse_macabre_model)"]
+  test_in_game: "Soul Offering with no Skeleton out: can it be cast? With Unwilling Offering, cast it on a Normal monster at 30% Life."
+  status: proposed
+
+- id: parse-jewel17-unwilling-offering-power
+  title: "Unwilling Offering: Offerings made by Culling get 1% increased effect per Power of the culled enemy: PoB reads it at its config's 0; in a boss fight at most +1% (Normal adds), so no number moves"
+  kind: parse_checked
+  match: '^Offerings created by Culling Enemies have \d+% increased Effect per Power of Culled Enemy$'
+  confidence: datamined
+  notes: >-
+    PoB parses it to the UnwillingOffering flag + BuffEffect INC per Multiplier:UnwillingOfferingPower (limit 20; ModParser
+    3203-3204), set only by its configuration box "Power of Culled Enemy?" (ConfigOptions.lua 233-235, default 0), which we
+    never set (checked: grep unwillingOfferingPower in builder/ and engine/: none). In a pinnacle fight the culled targets
+    are the preset's adds (Normal: Power 1, KeywordPopups "an average monster has a Power of 1 ... Normal 1"; bosses.Kills
+    takes them Normal); culling the boss (Power 20) ends the fight. So at most +1% Buff effect on the Offerings made from
+    adds (model-jewel17-offering-needs-a-target's add share): under 1%, labelled, not counted.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:3203", "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua:233-235"]
+  test_in_game: "n/a (read by hand)."
+  status: proposed
+
+- id: parse-jewel17-unwilling-offering-affects-you
+  title: "Unwilling Offering: \"Your Offerings affect you instead of your Minions\": PoB computes it (the Offering buffs reach the player)"
+  kind: parse_checked
+  match: '^Your Offerings affect you instead of your Minions$'
+  confidence: datamined
+  notes: >-
+    PoB ModCache: ExtraSkillMod on Bone / Pain / Soul Offering setting SkillData buffNotPlayer = false (and the minion
+    side off), so each Offering's buff applies to the player: the game's reading. Its target is
+    model-jewel17-offering-needs-a-target's.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua (Your Offerings affect you instead of your Minions)"]
+  test_in_game: "n/a (read by hand)."
+  status: proposed
+
+- id: parse-jewel17-umbral-well
+  title: "Umbral Well (Abyssal Lich): Skeletal minions become Umbral Souls: PoB computes it, its eight buffs checked against the game's"
+  kind: parse_checked
+  match: '^Skeletal Minions you would create instead grant you Umbral Souls for each Minion you would have created$'
+  confidence: datamined
+  notes: >-
+    PoB: the UmbralWell flag (ModCache), CalcPerform 1360-1393: each Skeleton skill's minions deal no damage and grant
+    skeletal_graft_buff_effect_magnitude x its count as a Buff. Values and buff kinds checked against the game's
+    KeywordPopups LichSkeletalBuff (26650308) and GrantedEffectStatSets' ConstantStats: Warriors 15% increased Attack
+    Damage, Snipers 15% Projectile Speed, Clerics 30% Energy Shield Recharge Rate, Arsonists 15% Area of Effect, Storm
+    Mages 25% Spell Damage, Frost Mages 35% maximum Energy Shield, Brutes 60% Stun buildup (PoB: EnemyHeavyStunBuildup),
+    Reavers 6% Skill Speed (PoB: Speed, WarcrySpeed, TotemPlacementSpeed, ReloadSpeed): all match. With it, no Skeleton
+    exists for an Offering (model-jewel17-offering-needs-a-target reads it).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua:1360-1393", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (skeletal_graft_buff_effect_magnitude)",
+            "data/game-26650308/tables/KeywordPopups.json (LichSkeletalBuff)"]
+  test_in_game: "n/a (read by hand)."
+  status: proposed
+
+- id: no-effect-jewel17-rupture-cursed-kill-explosions
+  title: "Rupture the Soul / Rupture the Flesh (cursed kills explode for a quarter of their Life): at most 1.9 DPS on any preset (the King's totems), so no build moves"
+  kind: pob_gap
+  match: '(?i)^Cursed Enemies killed by you, or by Allies in your Presence, have a (\(\d+-\d+\)|\d+)% chance to explode, dealing a quarter of their maximum Life as (Chaos|Physical) damage$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    PoB parses both (Lich's Chaos and the Abyssal Lich option's Physical) to ExplodeMod + CanExplode, read only by PoB's
+    own "On Kill Monster Explosion" skill, which our search never scores (parse-empowered-kill-explosion's check). In a
+    pinnacle fight only the preset's killable adds can explode near the boss. models.cursed_kill_explosion_bound, an upper
+    bound from the presets' own data (bosses.Kills rate, Life and where adds die; every add Cursed and killed, reaching the
+    boss whenever it dies within the largest recorded distance, before resistances): the King 1.87 DPS (its totems,
+    1,318 Life), every other preset 0 (no add Life / placement data); test_jewel17_coverage pins it under 5 DPS. Re-check
+    when a preset gains add data. (The match is case-insensitive: the two
+    versions differ in case.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua (Cursed Enemies Killed ...)", "builder/search/models.py (cursed_kill_explosion_bound)",
+            "builder/search/bosses.py (Kills, PRESETS)"]
+  test_in_game: "n/a (bounded from data)."
+  status: proposed
+
+- id: model-jewel17-link-steward-of-kulemak
+  title: "Steward of Kulemak's line (Abyssal Lich): read by GEM29's Abyssal Apparition model"
+  kind: pob_gap
+  model: abyssal_apparition
+  match: '^Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB: ModCache nil (never grants the skill). conditions.STEWARD_OF_KULEMAK matches this exact line (conditions.py
+    12346) and models.abyssal_apparition_model scores the clone casts (gems-gem29.yaml model-gem29-abyssal-apparition).
+    A link: it moves no build, it closes the coverage row once the class-switch options are audited.
+  sources: ["builder/search/conditions.py:12338-12347", "ledger/entries/gems-gem29.yaml (model-gem29-abyssal-apparition)"]
+  test_in_game: "n/a"
+  status: proposed

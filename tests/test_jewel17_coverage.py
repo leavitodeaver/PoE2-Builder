@@ -1,0 +1,126 @@
+"""JEWEL17 coverage (COVU4's family 6, the class-switch passive options): engine-free tests."""
+import math
+
+from builder.search import models
+from builder.search.models import Skill
+
+SOUL = "Soul Offering"
+
+
+def _skel(limit, persistent=True, duration=0.0, name="Summon Skeletal Warriors"):
+    return Skill(name, 2, summon={"persistent": persistent, "limit": limit, "duration": duration, "reviveSpeed": 1.0})
+
+
+def _offering(name=SOUL, group=1):
+    return Skill(name, group)
+
+
+def _more(mods, name):
+    return [m for m in mods if m.get("name") == name]
+
+
+def test_no_skeleton_means_no_offering():
+    mods, notes = models.offering_target_model([_offering()], {1: []}, [], {SOUL: 6.0})
+    assert notes and notes[0]["value"] == "0%"
+    assert {m["name"] for m in mods} == {"Damage", "BuffEffect"}
+    assert all(abs(m["value"] + 100) < 1e-9 for m in mods)
+
+
+def test_one_skeleton_shared_revive_cycle():
+    # one Skeleton, 6 s spike, 7.5 s revive: up 6 of every 7.5 s
+    mods, notes = models.offering_target_model([_offering(), _skel(1)], {1: []}, [], {SOUL: 6.0})
+    assert notes[0]["value"] == "80%"
+    assert abs(_more(mods, "BuffEffect")[0]["value"] + 20) < 1e-3
+
+
+def test_many_skeletons_cycle_matches_danse_form():
+    mods, notes = models.offering_target_model([_offering(), _skel(4)], {1: []}, [], {SOUL: 6.0})
+    share = 4 * 6 / max(4 * 6, 3 * 6 + 7.5)
+    assert abs(_more(mods, "BuffEffect")[0]["value"] + 100 * (1 - share)) < 1e-3
+
+
+def test_enough_time_between_casts_is_full_uptime():
+    # a 20 s spike with 2 Skeletons: max(40, 27.5) = 40, up the whole time: no mod, no note
+    mods, notes = models.offering_target_model([_offering(), _skel(2)], {1: []}, [], {SOUL: 20.0})
+    assert mods == [] and notes == []
+
+
+def test_danse_macabre_offerings_left_to_its_model():
+    mods, notes = models.offering_target_model([_offering()], {1: [models.DANSE_MACABRE]}, [], {SOUL: 6.0})
+    assert mods == [] and notes == []
+
+
+def test_umbral_well_removes_skeleton_targets():
+    texts = ["Skeletal Minions you would create instead grant you Umbral Souls for each Minion you would have created"]
+    mods, notes = models.offering_target_model([_offering(), _skel(5)], {1: []}, texts, {SOUL: 6.0})
+    assert notes[0]["value"] == "0%" and "Umbral Well" in notes[0]["basis"]
+
+
+def test_temporary_skeletons_count_as_targets():
+    mods, notes = models.offering_target_model(
+        [_offering(), _skel(3, persistent=False, duration=8.0, name="Unearth Skeleton")], {1: []}, [], {SOUL: 6.0})
+    assert mods == [] and notes == []
+
+
+def test_unwilling_offering_uses_the_boss_adds():
+    king = "The King in the Mists"
+    kills = models.bosses.PRESETS[king].kills
+    rate = sum(k.share * max(k.wave, 1) / k.every for k in kills)
+    texts = ["Your Offerings can target Enemies in Culling range"]
+    mods, notes = models.offering_target_model([_offering()], {1: []}, texts, {SOUL: 6.0}, king)
+    want = 1 - math.exp(-rate * 6.0)
+    assert 0 < want < 1
+    assert abs(_more(mods, "BuffEffect")[0]["value"] + 100 * (1 - want)) < 1e-3
+    assert notes[0]["confidence"] == "LOW"
+
+
+def test_unwilling_offering_no_adds_is_zero():
+    texts = ["Your Offerings can target Enemies in Culling range"]
+    share, how = models.unwilling_add_share("no such boss", 6.0)
+    assert share == 0.0
+    mods, notes = models.offering_target_model([_offering()], {1: []}, texts, {SOUL: 6.0}, "no such boss")
+    assert notes[0]["value"] == "0%"
+
+
+def test_forbidden_entry_turns_it_off():
+    assert models.offering_target_model([_offering()], {1: []}, [], {SOUL: 6.0},
+                                        forbidden={models.OFFERING_TARGET_ENTRY}) == ([], [])
+
+
+def test_mods_are_tagged_to_the_entry_and_skill():
+    mods, _ = models.offering_target_model([_offering()], {1: []}, [], {SOUL: 6.0})
+    assert all(m.get("tag") == models.OFFERING_TARGET_ENTRY for m in mods)
+
+
+def test_rupture_explosions_move_no_build():
+    # (the upper bound on every preset stays under 5 DPS: the no-effect entry's claim)
+    worst = max(models.cursed_kill_explosion_bound(name)[0] for name in models.bosses.PRESETS)
+    assert 0 <= worst < 5
+    assert models.RUPTURE_EXPLODE.match("Cursed Enemies Killed by you, or by Allies in your Presence, have a 33% chance to "
+                                        "Explode, dealing a quarter of their maximum Life as Physical Damage")
+    assert models.RUPTURE_EXPLODE.match("Cursed Enemies killed by you, or by Allies in your Presence, have a 33% chance to "
+                                        "explode, dealing a quarter of their maximum Life as Chaos damage")
+
+
+SPEAR = models.Skill(models.EXPLOSIVE_SPEAR, 1)
+
+
+def test_spear_frenzy_throws_from_the_charge_flow():
+    flow = (1.0, "2.00/s made, 4.00/s wanted by Explosive Spear, Tame Beast")
+    f, how = models.explosive_spear_frenzy_throws(3.0, flow)
+    assert abs(f - 3.0 * 0.25) < 1e-9 and "25%" in how
+    assert models.explosive_spear_frenzy_throws(3.0, (1.0, "2.00/s made, 4.00/s wanted by Storm Lance"))[0] == 0.0
+    assert models.explosive_spear_frenzy_throws(3.0, None)[0] == 0.0
+
+
+def test_spear_frenzy_throws_explode_and_hold_no_slot():
+    # 3 throws/s, Limit 3, 2.5 s fuse: cap 1.2/s. Without Frenzy: x0.4. With 1 Frenzy-Charged throw/s: 1.2 + 1 = 2.2 -> x0.733
+    mods0, _ = models.explosive_spear_limit_model(SPEAR, models.EXPLOSIVE_SPEAR_SET, 3.0, 3, 2.5)
+    mods1, notes1 = models.explosive_spear_limit_model(SPEAR, models.EXPLOSIVE_SPEAR_SET, 3.0, 3, 2.5, frenzy=1.0,
+                                                       frenzy_how="test")
+    assert abs(mods0[0]["value"] - 100 * (0.4 - 1)) < 1e-3
+    assert abs(mods1[0]["value"] - 100 * (2.2 / 3 - 1)) < 1e-3
+    assert "Frenzy-Charged" in notes1[0]["basis"]
+    # enough Frenzy that the rest fit under the Limit: PoB's rate
+    mods2, notes2 = models.explosive_spear_limit_model(SPEAR, models.EXPLOSIVE_SPEAR_SET, 3.0, 3, 2.5, frenzy=2.0)
+    assert mods2 == [] and notes2[0]["value"] == "x1"
