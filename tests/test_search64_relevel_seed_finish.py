@@ -64,3 +64,17 @@ def test_the_finish_pass_runs_after_the_open_socket_fill_and_before_the_play_cho
     fill, relevel, play, finish = _order(source, '"open sockets"', 'relevel_all(search, "finish")',
                                          "    search.choose_play()\n", "finish_to_rest(search, finished_pass")
     assert fill < relevel < play < finish
+
+
+def test_the_relevel_notes_go_on_with_the_lines_state_so_the_delivered_build_keeps_its_rows():
+    # (GEM70 via the manager 5 Dec 19:10: finalize's fresh Search on another worker read no notes; level_rows lost them)
+    assert '"relevel_notes": [dict(n) for n in getattr(self.gems, "relevel_notes", [])]' in inspect.getsource(
+        inner.Search.state)
+    assert 'self.gems.relevel_notes = [dict(n) for n in state.get("relevel_notes") or []]' in inspect.getsource(
+        inner.Search.load)
+    # a carried note still matching the delivered build gives its row; one whose gem moved since gives none
+    gems = gems_module.Gems.__new__(gems_module.Gems)
+    gems.build = SimpleNamespace(groups=lambda: [{"index": 1, "gems": [{"name": "Despair", "level": 13}]}])
+    gems.relevel_notes = [{"group": 1, "gem": "Despair", "kept": 13, "row": "Despair can't curse the boss"},
+                          {"group": 1, "gem": "Essence Drain", "kept": 9, "row": "gone"}]
+    assert gems.level_rows() == ["Despair can't curse the boss"]

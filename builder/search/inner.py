@@ -1598,6 +1598,9 @@ class Search:
             "infused": self.assumptions.infused, "infused_skipped": self.assumptions.infused_skipped,
             "problems": self.problems,
             "unfinished": unfinished.rows(self.build),  # (SEARCHD1 hook: what a deadline cut, carried with the line)
+            # (SEARCH64; GEM70 via the manager 5 Dec 19:10) the relevel step's notes go on with the line: finalize runs
+            # in a fresh Search on another worker, and Gems.level_rows read none there ("Gem level:" rows lost)
+            "relevel_notes": [dict(n) for n in getattr(self.gems, "relevel_notes", [])],
             # (JEWEL4, SEARCHD1's gap) the jewels left short of their slots, still equipped: a later step or finalize
             # (a fresh Search) keeps their "Not finished" notes (Jewels.unfinished_notes -> finalize's assumptions, which
             # run.unfinished_rows joins to SEARCH-D's record by (step, slot): one row per jewel, never a second copy)
@@ -1676,6 +1679,7 @@ class Search:
         self.build.equipped = dict(state["equipped"])
         self.build.locked_slots = set(state["locked"])
         unfinished.load(self.build, state.get("unfinished"))  # (SEARCHD1 hook: the line's rows go on with it)
+        self.gems.relevel_notes = [dict(n) for n in state.get("relevel_notes") or []]  # (SEARCH64; GEM70: level_rows)
         self.build.objective.multipliers = dict(state.get("multipliers") or {})
         self.escalations = state.get("escalations", 0)
         self.assumptions.mods = list(state.get("assumed_mods") or [])
