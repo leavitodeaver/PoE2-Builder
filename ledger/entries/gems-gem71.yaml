@@ -27,3 +27,23 @@
             "the manager, 5 Dec 18:54 (held_inbox GEM70.txt): 1 m LOW, close labelled"]
   test_in_game: "Not worth it (RESEARCH94): a Knockback-then-projectile hit on a pinnacle differs by under 1%."
   status: proposed
+
+- id: model-gem71-smash-to-smithereens-no-sockets
+  title: "Smash to Smithereens (Facebreaker's granted skill) Has no Sockets: no support may be socketed with it (the search offered supports to every granted side group: an OVERCOUNT)"
+  kind: model
+  model: socketless_group
+  stats: ["display_no_sockets"]
+  skill: [Smash to Smithereens]
+  confidence: HIGH
+  notes: >-
+    display_no_sockets, stat_descriptions "Has no Sockets", sits on SmashToSmithereensPlayer alone (checked by stat index
+    in game 26650308: Mods 0, PassiveSkills 0, one stat set; vendored PoB Data/Skills: other.lua only; the other "Has no
+    Sockets" text is the item stat local_has_no_sockets, rares.py's; second source poe2db Smash_to_Smithereens: "Has no
+    Sockets", granted by Facebreaker, its 0.5.2 history: the skill "now explicitly states that it has no sockets").
+    gems.side_groups / candidates offered supports to every item-granted side group, Facebreaker's included, and PoB
+    applies whatever sits in the group. models.socketless_group names the group; the hook in gems.py (SEARCH's file,
+    routed by GEM71) offers it no support. Moves Facebreaker (Way of the Stonefist) builds whose search filled the group.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua 16389-16480 (SmashToSmithereensPlayer)",
+            "https://poe2db.tw/us/Smash_to_Smithereens (5 Dec 2026)"]
+  test_in_game: "Not needed: the game shows no socket on the skill."
+  status: proposed

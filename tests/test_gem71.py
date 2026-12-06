@@ -130,3 +130,21 @@ def test_catharsis_is_a_volatility_requirement_allowed_on_the_main_group_only(mo
     monkeypatch.setattr(usage_mod, "_RULES", None)
     barred = Usage(_GroupsBuild([_group(1)], 1), None).blockers("Catharsis")
     assert barred and "nothing holds its uses" in barred[0]
+
+
+def test_socketless_skills_match_vendored_pob_data():
+    skills_dir = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Skills"
+    found = set()
+    for path in skills_dir.glob("*.lua"):
+        text = path.read_text(encoding="utf8")
+        for block in text.split("\nskills[")[1:]:
+            if f'"{models.NO_SOCKETS_STAT}"' in block:
+                found.add(re.search(r'name = "([^"]+)"', block).group(1))
+    assert found == set(models.SOCKETLESS_SKILLS)
+
+
+def test_socketless_group_names_smash_to_smithereens_groups_only():
+    smash = {"gems": [{"name": "Smash to Smithereens", "support": False}, {"name": "Brutality I", "support": True}]}
+    assert models.socketless_group(smash)
+    assert not models.socketless_group({"gems": [{"name": "Boneshatter", "support": False}]})
+    assert not models.socketless_group(None)

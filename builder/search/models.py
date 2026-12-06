@@ -10659,6 +10659,22 @@ def ember_cycle(casts: int, speed: float, wait: float, n: int, gap: float) -> fl
     return casts / speed + wait + max(n - 1, 0) * gap
 
 
+# (GEM71; an OVERCOUNT the search could make) Skills that "Have no Sockets": display_no_sockets (stat_descriptions "Has no
+# Sockets") sits on SmashToSmithereensPlayer alone (checked by stat index in game 26650308: Mods 0, PassiveSkills 0, one
+# stat set; vendored PoB Data/Skills: other.lua 16479 only; the other "Has no Sockets" text is the ITEM stat
+# local_has_no_sockets, rares.py's). Smash to Smithereens is Facebreaker's granted skill (fromItem), and gems.side_groups
+# offers supports to every granted side group, so a Facebreaker build could carry supports the game can't socket there.
+# socketless_group names such a group; the hook (gems.py, SEARCH's: routed) offers it no support.
+NO_SOCKETS_STAT = "display_no_sockets"
+SOCKETLESS_SKILLS = frozenset({"Smash to Smithereens"})  # (pinned to vendored PoB by tests/test_gem71.py)
+
+
+def socketless_group(group: dict | None) -> bool:
+    """(GEM71) True when an active skill of `group` (a build group: its "gems") has no sockets (SOCKETLESS_SKILLS)."""
+    return bool(group) and any(not g.get("support") and g.get("name") in SOCKETLESS_SKILLS
+                               for g in group.get("gems") or [])
+
+
 def ember_fusillades_a_second(main: Skill | None, stats: dict) -> tuple[float, str]:
     """(Fusillades a second, how) at ember_fusillade_model's rhythm (k casts to the cap, then the wait), for the share
     of Fusillades that consume a Lightning Infusion (GEM34; one Infusion a Fusillade, MECHC29's K2-11)."""
