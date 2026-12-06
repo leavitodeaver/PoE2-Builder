@@ -13803,6 +13803,8 @@ DETONATED_SETS = {
     "Forge Hammer": (("Impact",), "Fissures", 1, 12.0, "model-mechb48-forge-hammer-warcry-shatter"),
 }
 GAS_GRENADE_CLOUD = {"Gas Grenade": (6, 6.0)}  # (GEM36: its cloud limit / seconds, the Poison Cloud set's stats above)
+GAS_GRENADE_FUSE = 2.0  # (GEM76: s, the Impact set's base_skill_detonation_time 2000, PoB act_str.lua; the cloud is
+# born when the fuse expires, Assumptions.cloud_born; PoB's useRates detonationTime, the build's, read first)
 # (GEM73; GEM72's display-flag list, display_skill_poisons_without_hit; an OVERCOUNT) A plain set PoB scores as a Hit the
 # game never deals: Gas Grenade's "Poison Cloud" (ToxicGrenadeCloudPlayer, game 26650308: display_statset_no_hit_damage,
 # display_fake_attack_hit_poison, display_skill_poisons_without_hit; vendored PoB act_str.lua 6775-6814 gives it attack

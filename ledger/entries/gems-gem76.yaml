@@ -1,0 +1,24 @@
+- id: model-gem76-gas-grenade-cloud-fuse
+  title: "Gas Grenade's cloud is born when its fuse expires, where the boss was: its Poisons and explosions find him only if he is still there (the one rule)*"
+  kind: model
+  model: cloud_born
+  stats: ["base_skill_detonation_time"]
+  skill: ["Gas Grenade"]
+  confidence: LOW
+  notes: >-
+    The one rule (AUDIT60 A60-100 / AUDIT61 A61-6) on Gas Grenade's cloud; MECH143 routed it to GEM (master's b78775ac
+    cuts the Impact burst by its fuse and names "its fuse before the cloud is born: routed"). The grenade "causes a
+    burst of Poison gas when its fuse expires, damaging enemies and leaving behind a growing Poison cloud" (PoB
+    act_str.lua ToxicGrenadePlayer; Impact set base_skill_detonation_time 2000): the cloud forms 2 s (the build's
+    detonationTime, PoB useRates) after the grenade lands at the boss, where he WAS. Assumptions.cloud_born:
+    bosses.still_there(the Poison Cloud set's radius, the fuse); Assumptions.gas_arrow_share multiplies the share of
+    clouds exploding on the boss and the cloud's Poisons by it (GEM47's walk-out of the cloud after it forms stays).
+    A boss gone at the cloud's birth is taken to have left it (the lower reading: he may walk back in). Rows: the boss
+    standing still (x1); every move its mean length; the build's Detonator uses setting grenades off early (a row: which
+    Detonators set off a grenade is master's GRENADE_DETONATORS, not read here: a small UNDERCOUNT gap where the build
+    uses Explosive Shot / Incendiary Shot / Black Powder Blitz). Gas Arrow's cloud forms where the arrow lands: no fuse.
+  sources: ["builder/search/assumptions.py (cloud_born, gas_arrow_share, cloud_stay)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (ToxicGrenadePlayer: description, Impact set)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/held_inbox/GEM75.txt (the manager 04:42, from MECH143)"]
+  test_in_game: "Throw Gas Grenade at a boss that walks: count the clouds that form on him against the grenades thrown."
+  status: proposed

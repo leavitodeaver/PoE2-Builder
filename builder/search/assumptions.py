@@ -9475,7 +9475,10 @@ class Assumptions:
                                                              cloud=(det_limit, det_seconds),
                                                              every_use=("Impact",), burning=True,
                                                              skill=main.name,
-                                                             base_seconds=models.GAS_GRENADE_CLOUD[main.name][1])
+                                                             base_seconds=models.GAS_GRENADE_CLOUD[main.name][1],
+                                                             fuse=number((build.call("useRates", indices=[
+                                                                 group["index"]])["rates"] or [{}])[0].get(
+                                                                 "detonationTime")) or models.GAS_GRENADE_FUSE)
                 # (GEM73, models.NO_HIT_PLAIN: the cloud's Poison applications and Gas Grenade's share of the fight)
                 det_cloud = (det_poisons, main_time_share(build, main))
             det_stay = None
@@ -17064,9 +17067,45 @@ class Assumptions:
         leave = -math.log(max(bosses.still_there(boss, radius, 1.0)[0], 1e-12))
         return in_alive, in_life, in_det, f"its {radius:.1f} m cloud: {how or life_how}", leave
 
+    def cloud_born(self, main_index: int, skill: str, fuse: float, det_rate: float = 0.0) -> tuple[float, str]:
+        """(GEM76; the ONE RULE, AUDIT60 A60-100 / AUDIT61 A61-6; MECH143 routed it: master's b78775ac cuts Gas
+        Grenade's Impact only) (the share of Gas Grenade's clouds born with the boss still inside, how): the grenade
+        lands at the boss and "explodes when its fuse expires, leaving behind a growing Poison cloud" (ActiveSkills
+        toxic_grenade), so the cloud is born `fuse` s later where the boss WAS: bosses.still_there(the cloud's radius
+        (its Poison Cloud set's, else models.CLOUD_STAY_RADIUS), fuse). A boss gone by then is taken to have left the
+        cloud (the lower reading: he may walk back in). Row: the build's Detonator uses (`det_rate`, detonator_rate's)
+        setting grenades off early (the wait uniform, as master's grenade_fuse_share): which Detonators set off a
+        grenade is master's GRENADE_DETONATORS (Explosive Shot, Incendiary Shot, Black Powder Blitz), not read here,
+        so a row only (a small UNDERCOUNT gap where the build uses one)."""
+        from builder.search import bosses
+        build = self.build
+        boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+                bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+        if fuse <= 0:
+            return 1.0, ""
+        spot = self.skill_spot(main_index, skill)
+        sets = (build.call("setRates", index=spot[0], active=spot[1])["sets"] if spot else []) or []
+        radius = number(next((x for x in sets if x.get("label") == "Poison Cloud"), {}).get("AreaOfEffectRadius")) / 10
+        radius = radius if radius > 0 else models.CLOUD_STAY_RADIUS
+        born, how = bosses.still_there(boss, radius, fuse)
+        if born >= 1.0 - 1e-9:
+            return 1.0, ""
+        fixed = bosses.still_there(boss, radius, fuse, moves="fixed")[0]
+        early = det_rate * fuse
+        if det_rate <= 0:
+            row = ""
+        elif early >= 1.0:
+            row = f"; set off early by every Detonator use x{bosses.stay_share(boss, radius, 1.0 / det_rate)[0]:.3f}"
+        else:
+            row = (f"; set off early by every Detonator use "
+                   f"x{early * bosses.stay_share(boss, radius, fuse)[0] + (1 - early) * born:.3f}")
+        return born, (f"the cloud is born {fuse:.2f} s after the grenade lands (its fuse), where the boss was: "
+                      f"{how} (GEM76, the one rule; rows: the boss standing still x1, every move its mean length "
+                      f"x{fixed:.3f}{row})")
+
     def gas_arrow_share(self, main_index: int, scored: str | None, cloud: tuple[float, float] | None = None,
                         every_use: tuple[str, ...] = ("Arrow",), burning: bool = False,
-                        skill: str | None = None, base_seconds: float | None = None
+                        skill: str | None = None, base_seconds: float | None = None, fuse: float = 0.0
                         ) -> tuple[float, str, float]:
         """(share of Gas Arrow's clouds that explode, how) for models.gas_arrow_model (GEM20): a Detonator use sets off
         every cloud lying there (detonator_rate, as detonated_share); the boss Ignited at some moment of a cloud's life
@@ -17076,7 +17115,8 @@ class Assumptions:
         explosion), the Arrow set's at every use; the Poison Cloud set's fake hit taken to Ignite nothing. (GEM36, R48-5:
         Gas Grenade too) `cloud` (limit, seconds) for another skill's clouds (Gas Arrow's by default), `every_use` its
         sets that come with every use; `burning`: any Burning on the boss sets a cloud off, not only an Ignite (Gas
-        Grenade's "Burning effects": the build's Fire DoT skills, fire_dot_uptime)."""
+        Grenade's "Burning effects": the build's Fire DoT skills, fire_dot_uptime). `fuse` (GEM76): the s before a
+        cloud forms (Gas Grenade's), its clouds and Poisons x cloud_born's share."""
         build = self.build
         stats = dict(build.call("stats", fields=["Speed", "HitChance", "IgniteChancePerHit", "IgniteDuration"]))
         uses = number(stats.get("Speed"))
@@ -17140,6 +17180,9 @@ class Assumptions:
             share = det_only * in_det + max(share - det_only, 0.0) * in_life
             poisons = models.cloud_applications(life, ends, up, leave, step=step)
             fixed_n = models.cloud_applications(life, ends, up, leave)
+        born, born_how = self.cloud_born(main_index, skill, fuse, det_rate) if stay is not None else (1.0, "")
+        share, poisons, fixed_n = share * born, poisons * born, fixed_n * born  # (GEM76: the fuse before the cloud)
+        born_note = f"; {born_how}: x{born:.3f}" if born_how else ""
         step_row = (f"; re-Poisoned every {step:.2f} s (when its last Poison, {poison_seconds:.2f} s, ends: the lower "
                     f"reading, AUDIT41 A41-14), so {poisons:.2f} Poisons a cloud; every {models.GAS_POISON_STEP:g} s "
                     f"whatever the Poison duration: {fixed_n:.2f} (UNVERIFIED: R67-1's clip had the base 2.0 s, its "
@@ -17156,8 +17199,8 @@ class Assumptions:
                          + (" and Fire DoT" if burning else "") + f" {detonated:.0%})"
                          + (f"; the boss inside the cloud {stay[1]:.0%} of its life ({stay[3]}; standing still: "
                             f"{models.cloud_applications(life, step=step):.2f} Poisons a cloud)" if stay is not None
-                            else "") + step_row), (
-                models.cloud_applications(life, leave=stay[4] if stay is not None else 0.0, step=step))
+                            else "") + born_note + step_row), (
+                models.cloud_applications(life, leave=stay[4] if stay is not None else 0.0, step=step) * born)
         return share, (f"the boss Ignited {up:.1%} of the fight ({others_n} other Ignite source(s); {source}; "
                        f"{duration:.1f} s each), so at some moment of a cloud's {life:.1f} s {within:.1%}; "
                        f"Detonators" + (" and Fire DoT" if burning else "") + f" set off {detonated:.0%} ({det_how}"
@@ -17167,7 +17210,7 @@ class Assumptions:
                        + (f"; the boss walks out of it (GEM47, LOW: {stay[3]}): inside {stay[0]:.0%} of a cloud's "
                           f"{alive:.1f} s, so {poisons:.2f} Poisons a cloud; set off by a Detonator {stay[2]:.0%} / by an "
                           f"Ignite {stay[1]:.0%} still inside: {share:.1%} explode (standing still: {still[0]:.1%}, "
-                          f"{still[1]:.2f} Poisons)" if stay is not None else "") + step_row), poisons
+                          f"{still[1]:.2f} Poisons)" if stay is not None else "") + born_note + step_row), poisons
 
     def fire_dot_uptime(self, main_index: int) -> tuple[float, float, str]:
         """(GEM36, R48-5: "Enemies taking Fire damage over time are Burning", MEDIUM; GGG's Flame Wall + Gas Cloud
