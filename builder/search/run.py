@@ -240,6 +240,44 @@ def same_state_text(xml: str | None) -> str | None:
 
 SEED_STRIDE = 1_000_003  # (Run.seed_base: well past every task seed a run makes on its own)
 
+# (SEARCH64; SEARCHB21's find via the manager 5 Dec 17:35: "a search that holds a better build and delivers a worse one
+# loses DPS on every build") finalize took ONE state, the run's best by rank_key, so a line whose finish lands short
+# (2b75d s2 POE2T10165: in-search best 132,378 with no requirement short; finalized, Movement speed short in one half of
+# a two-state cycle, 76,645 delivered) was delivered though the run held other lines. With POE2_SEARCH_FINAL_LINES=N
+# (N > 1; OFF = 1 until gated) the N best DISTINCT states the run kept are finalized side by side on the workers
+# finalize leaves idle (finalize ran one task, two with a seed's floor, on a pool of 3+), and the build delivered is the
+# best of them FINISHED, by the same key as the seed's floor (Run.floor_key: requirements short first, then the goal):
+# never below the best finalist, each read by the same finishing steps
+FINAL_LINES = max(1, int(os.environ.get("POE2_SEARCH_FINAL_LINES", "1") or 1))
+
+
+def final_candidates(seen: list[dict], best: dict, count: int) -> list[dict]:
+    """(SEARCH64, FINAL_LINES) The run's best result first, then the next best by rank_key whose states differ from every
+    one taken (same_state_text), up to `count` in all."""
+    taken = [best]
+    texts = {same_state_text((best.get("state") or {}).get("xml"))}
+    for result in sorted(seen, key=rank_key):
+        if len(taken) >= count:
+            break
+        text = same_state_text((result.get("state") or {}).get("xml"))
+        if text is None or text in texts:
+            continue
+        texts.add(text)
+        taken.append(result)
+    return taken
+
+
+def pick_final(finals: list[Any], key: Callable[[dict], Any]) -> int:
+    """(SEARCH64, FINAL_LINES) The index of the finished build to deliver: the best by `key` (lowest) among those that
+    finished (not a WorkerError); ties go to the earlier (the run's own ranking). -1 when none finished."""
+    best = -1
+    for i, final in enumerate(finals):
+        if final is None or isinstance(final, WorkerError):
+            continue
+        if best < 0 or key(final) < key(finals[best]):
+            best = i
+    return best
+
 
 def assumption_notes(assumptions: list) -> list[str]:
     """The result's notes for its assumptions (Run.result). (SEARCH59; JEWEL14's POE2T0345: a plain-string entry crashed
@@ -307,6 +345,8 @@ class Run:
         self.evals_done = 0
         self.seed_start: dict | None = None  # the PoB code's own numbers under this request
         self.best: dict | None = None
+        self.seen: list[dict] = []  # (SEARCH64, FINAL_LINES: every result with a state, for final_candidates)
+        self.final_lines: list[dict] | None = None  # (SEARCH64: each finalist finished, and which one was delivered)
         # (SEARCHD1, the user 24 Nov: partial beats empty, and say what wasn't finished) the run's own stages the deadline
         # cut (builder/search/unfinished.py); the rounds' rows come in the best line's state and finalize's result
         self.unfinished: list[dict] = []
@@ -380,6 +420,8 @@ class Run:
                       restore_drift=result.get("restore_drift"), line=result.get("line"),
                       over_budget=result.get("over_budget"),  # (SEARCH8: where the tree first went over its points)
                       gear=result.get("gear"))  # (SEARCH20: empty gear slots, where the gear round resumes, spent)
+            if FINAL_LINES > 1 and result.get("state") is not None:  # (SEARCH64: the finalists' pool)
+                self.seen.append(result)
             if result.get("seed_start") and self.seed_start is None:
                 self.seed_start = result["seed_start"]
             # Ranked on the request's goal, whichever the search had; its own goal picks the state
@@ -762,17 +804,29 @@ class Run:
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
                               min(self.complement_seconds, max(0.0, self.remaining() - base - regrow)))
                 polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement) - FINALIZE_WRAP)
-                final_task = ("builder.search.inner:finalize_task", {
-                    "payload": self.payload, "skeleton": best["skeleton"], "state": best["state"], "seconds": polish,
-                    "regrow": regrow, **({"complement": complement} if complement > 0 else {})})
-                if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
-                    final_task = coarse.wrap(final_task)
+                # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
+                # first attempt only: a retry finalizes the best alone, as before)
+                spare = max(0, self.workers - 1 - (1 if floor else 0))
+                finalists = (final_candidates(self.seen, best, min(FINAL_LINES, 1 + spare))
+                             if FINAL_LINES > 1 and attempt == 0 else [best])
+                final_tasks = []
+                for chosen in finalists:
+                    final_task = ("builder.search.inner:finalize_task", {
+                        "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
+                        "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {})})
+                    if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
+                        final_task = coarse.wrap(final_task)
+                    final_tasks.append(final_task)
                 floor_run = coarse.wrap(floor, []) if coarse_on and floor else floor
-                finals = pool.run_tasks([final_task] + ([floor_run] if floor and attempt == 0 else []),
+                finals = pool.run_tasks(final_tasks + ([floor_run] if floor and attempt == 0 else []),
                     on_progress=self._progress())
-                final = finals[0]
+                if len(finals) > len(final_tasks):
+                    seed_final = finals[len(final_tasks)]
+                finals = finals[:len(final_tasks)]
+                chosen_index = pick_final(finals, self.floor_key) if len(finals) > 1 else 0
+                final = finals[max(0, chosen_index)]
                 if len(finals) > 1:
-                    seed_final = finals[1]
+                    best = self.note_final_lines(finalists, finals, max(0, chosen_index))
                 if self.cpu_clock:
                     self.handed_out += polish + regrow + complement
                 if not isinstance(final, WorkerError):
@@ -805,6 +859,32 @@ class Run:
 
     # Continue and optimize one part (SEARCHD1; the user, 24 Nov: "options to continue working on the overall build, or to
     # optimize a single item or skill or the tree") ---------------------------------------------------------------------
+
+    def note_final_lines(self, finalists: list[dict], finals: list[Any], chosen: int) -> dict:
+        """(SEARCH64, FINAL_LINES) Each finalist's searched and finished readings in self.final_lines (the result's
+        "final_lines"), and a note when the build delivered is not the run's best line finished. Returns the finalist
+        delivered (its searched result: the "best" event's searched score)."""
+        rows = []
+        for rank, (searched, final) in enumerate(zip(finalists, finals)):
+            row = {"searched_rank": rank, "searched_dps": searched.get("dps"), "searched_score": searched.get("score"),
+                   "searched_short": [d["label"] for d in searched.get("deficits") or []], "delivered": rank == chosen}
+            if final is None or isinstance(final, WorkerError):
+                row["error"] = str(final).strip().splitlines()[-1][:200] if final is not None else "no result"
+            else:
+                row.update({"dps": final["dps"], "score": final["score"],
+                            "short": [d["label"] for d in final["deficits"]], "key": list(self.floor_key(final))})
+            rows.append(row)
+        self.final_lines = rows
+        if chosen != 0 and "dps" in rows[chosen]:
+            top, row = rows[0], rows[chosen]
+            top_text = (f"{top['dps']:,.0f} DPS" + (f", short on {', '.join(top['short'])}" if top["short"] else "")
+                        if "dps" in top else f"it failed to finish ({top.get('error')})")
+            self.notes.append(
+                f"Finalized the {len(rows)} best distinct builds the search held: the one delivered was ranked "
+                f"#{chosen + 1} while searching ({row['dps']:,.0f} DPS finished"
+                + (f", short on {', '.join(row['short'])}" if row["short"] else ", every requirement met")
+                + f"); the search's #1, finished the same way, read {top_text}.")
+        return finalists[chosen]
 
     def floor_task(self) -> tuple[str, dict] | None:
         """The seed build finalized with no polish (focus.seed_finalize_task), for a run with an origin (Continue)."""
@@ -1077,6 +1157,7 @@ class Run:
             "final_regrow": final.get("final_regrow") or [],  # (SEARCH35: Tree.final_regrow's tries, what it kept)
             "unfinished": unfinished_rows,  # (SEARCHD1: the "Not finished" section, unfinished.py)
             "floor": getattr(self, "floor_check", None),  # (SEARCHD1: a Continue / focus run against its seed)
+            "final_lines": getattr(self, "final_lines", None),  # (SEARCH64: the FINAL_LINES finalists, finished)
         })
         result["shopping"] = shopping_list(result, self.ctx.data, self.report_prices(), TradeClient().stats(offline=True),
                                            self.variant)
