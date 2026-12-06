@@ -66,7 +66,7 @@ def test_ice_crystal_sets_are_the_vendored_is_ice_crystal_explosion_sets():
     from pathlib import Path
 
     found = {}
-    for path in Path("vendor/PathOfBuilding-PoE2/src/Data/Skills").glob("*.lua"):
+    for path in (Path(__file__).resolve().parents[1] / "vendor/PathOfBuilding-PoE2/src/Data/Skills").glob("*.lua"):  # (GEM72: not the cwd)
         text = path.read_text(encoding="utf-8")
         for m in re.finditer(r'skills\["(\w+)"\] = \{\s*name = "([^"]*)"', text):
             end = text.find('\nskills["', m.end())

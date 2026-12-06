@@ -37,8 +37,8 @@ def build():
 def test_lamb_supported_reads_sacrificial_lamb_two_by_its_stats(build):
     from builder.search.assumptions import lamb_supported
 
-    added = build.call("setGroup", gems=[{"name": "Skeletal Warrior Minion"}, {"name": "Sacrificial Lamb II"}])
-    other = build.call("setGroup", gems=[{"name": "Skeletal Sniper Minion"}, {"name": "Sacrificial Lamb I"}])
+    added = build.call("setGroup", gems=[{"name": "Skeletal Warrior"}, {"name": "Sacrificial Lamb II"}]  # (the gem; its skill is "Skeletal Warrior Minion": GEM72))
+    other = build.call("setGroup", gems=[{"name": "Skeletal Sniper"}, {"name": "Sacrificial Lamb I"}])
     try:
         found = lamb_supported(build)
         print(found)
