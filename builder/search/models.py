@@ -21185,6 +21185,34 @@ def djinn_granted_command_uses(skills: list[Skill], texts: list[str]) -> tuple[f
     return total, parts
 
 
+# Ruzhan's Trap (MECH141; RESEARCH95 R95-6 + its 20:06 addendum, research/ruzhans-trap-rune-tornado-r95.md; an UNDERCOUNT:
+# scored 0 before). The sword (stat set 1 "Projectile", 5 m) spreads fire_djinn_number_of_flame_runes_placed 8 runes (set 2,
+# is_hazard + base_deal_no_damage: a rune deals NOTHING, 0.8 m, 6 s); an enemy stepping on one erupts it into a Tornado
+# (set 3, PoB's scored set: one Hit each) that Hits every fire_djinn_flame_rune_tick_rate_ms (700 at level 1, 510 at level
+# 2: which level a player's Ruzhan uses is UNVERIFIED, so 0.7 s, row 0.51 s) for its 4 s (base_skill_effect_duration
+# 4000; the djinn's duration modifiers not read, labelled), 1.2 m, staying where it erupted (no travel stat: UNVERIFIED).
+# A boss of hit radius r standing at the landing point erupts the runes within r + 0.8 m of its centre, the 8 spread
+# evenly over the 5 m disc: 8 min(1, ((r + 0.8) / 5)^2) (LOW-MEDIUM: the spread's shape is UNVERIFIED), each read as
+# erupting at once (a hazard triggers on an enemy in its area: MEDIUM-LOW), so Hits a press = that x 4 / 0.7. The Limit 21
+# never binds (8 a press, 6 s life, 8 s cooldown). djinn_fire_rune_minimum_target_distance 20 is the THROW's minimum
+# range (the addendum): Ruzhan within 2 m of the boss pushes the landing 2 m out, a row "half the runes" (LOW). COVU6's
+# aa8d6040 (ruzhan_trap_factor, off master) read the runes as ticking: superseded by this reading (R95-6).
+RUZHAN_RUNES, RUZHAN_SPREAD, RUZHAN_RUNE_RADIUS = 8, 5.0, 0.8  # runes a press; the sword's spread (m); a rune's area (m)
+RUZHAN_TORNADO, RUZHAN_TICK, RUZHAN_TICK_LEVEL2 = 4.0, 0.7, 0.51  # s: a tornado's life; its Hit interval (levels 1 / 2)
+
+
+def ruzhan_trap_hits(radius: float) -> tuple[float, str, str]:
+    """(tornado Hits a press on the boss, how, rows) for Ruzhan's Trap on a boss of hit radius `radius` m (the note)."""
+    runes = RUZHAN_RUNES * min(1.0, ((max(radius, 0.0) + RUZHAN_RUNE_RADIUS) / RUZHAN_SPREAD) ** 2)
+    hits = runes * RUZHAN_TORNADO / RUZHAN_TICK
+    how = (f"{runes:.2f} of its {RUZHAN_RUNES} runes lie under the boss (spread evenly over {RUZHAN_SPREAD:g} m, each "
+           f"{RUZHAN_RUNE_RADIUS:g} m; LOW-MEDIUM), each erupting into a tornado that Hits every {RUZHAN_TICK:g} s for "
+           f"{RUZHAN_TORNADO:g} s: {hits:.2f} tornado Hits a press (R95-6; a rune itself deals nothing)")
+    rows = (f"; a tornado Hit every {RUZHAN_TICK_LEVEL2:g} s (level 2): x{RUZHAN_TICK / RUZHAN_TICK_LEVEL2:.2f}; Ruzhan "
+            "within 2 m of the boss (the throw's minimum range pushes the runes out): half the runes")
+    return hits, how, rows
+
+
 def blades_on_boss(radius: float) -> float:
     """Kelari's Brutality's erupting blades that reach a boss of hit radius `radius` (m): 12 spread evenly over the 3 m
     circle, each 1 m, so those within 1 + r of its centre (RESEARCH29 R29-3)."""
@@ -21379,13 +21407,11 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
             # the ground at your target: a row, kept in `more` so COVU6's hook (HOOKS.md: this return replaced by
             # ruzhan_trap_factor) prices the runes and still shows it)
             land = number(hits.get(1, {}).get("AverageDamage")) or number(hits.get(1, {}).get("AverageHit"))
+            factor, how, trap_rows = ruzhan_trap_hits(radius[0])  # (MECH141, R95-6: the tornadoes' Hits a press)
+            how += f" ({radius[1]})"
             more = (f"; the sword's own landing hit (stat set 1, aimed at the boss): {land:,.0f} a use, "
                     f"{land / max(cooldown, 0.1):,.1f} DPS more before the cast cost (a row, MECH141)" if land > 0 else
-                    "; the sword's own landing hit: PoB gave its set no hit (0)")
-            return 0.0, {"label": label, "value": 0, "confidence": "LOW",
-                         "basis": ("its runes erupt only when an enemy steps on one; a boss standing still at the target "
-                                   "isn't taken to walk onto them (0, labelled: a moving boss would trigger them)" + more)
-                         }, None, 0.0
+                    "; the sword's own landing hit: PoB gave its set no hit (0)") + trap_rows
         elif command.skill == "MeteorFireDjinn":
             how = "its Emergence and its Fire Wave, one hit each"
         elif command.skill == "MassFusilladeFireDjinn":

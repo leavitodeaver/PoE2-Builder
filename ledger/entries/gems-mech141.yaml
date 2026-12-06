@@ -147,3 +147,28 @@
             "data/game-26650308/tables/GrantedEffectStatSets.json", "scratch/manager/audit/AUDIT61.md (A61-6)"]
   test_in_game: "Not needed (the fall is in the data; the boss's moves are the preset's)."
   status: proposed
+
+- id: model-mech141-ruzhans-trap-tornadoes
+  title: "Ruzhan's Trap: the runes under the boss erupt into tornadoes that Hit every 0.7 s for 4 s (models.ruzhan_trap_hits in djinn_commands_model; the runes themselves deal nothing)"
+  kind: model
+  model: djinn_commands
+  stats: ["fire_djinn_flame_rune_tick_rate_ms", "fire_djinn_number_of_flame_runes_placed", "fire_djinn_maximum_flame_runes_allowed",
+          "djinn_fire_rune_minimum_target_distance"]
+  skill: ["Ruzhan's Trap"]
+  confidence: LOW
+  notes: >-
+    MECH141 (RESEARCH95 R95-6 + its addendum, research/ruzhans-trap-rune-tornado-r95.md; an UNDERCOUNT: djinn_commands_model
+    scored the Trap 0 as "a still boss never steps on a rune"). Game 26650308 FireRuneFireDjinn: the sword (set 1, 5 m)
+    spreads 8 runes (fire_djinn_number_of_flame_runes_placed); a rune (set 2: is_hazard, base_deal_no_damage) erupts into a
+    Tornado (set 3, PoB's scored set) that Hits every fire_djinn_flame_rune_tick_rate_ms (700 at level 1, 510 at level 2:
+    the player's Ruzhan level UNVERIFIED, a row) for 4 s at 1.2 m. Runes under a boss of hit radius r at the landing
+    point: 8 min(1, ((r + 0.8) / 5)^2), each erupting at once (MEDIUM-LOW); Hits a press = that x 4 / 0.7 (a 1 m boss:
+    ~1.04 runes, ~5.9 Hits). fire_djinn_maximum_flame_runes_allowed 21 never binds (8 a press, 6 s life, 8 s cooldown).
+    djinn_fire_rune_minimum_target_distance 20 is the throw's minimum range (row: half the runes with Ruzhan within 2 m).
+    The sword's own landing hit (set 1) is a row (the manager 19:34). COVU6's aa8d6040 / f4b0b760 (ruzhan_trap_factor,
+    off master) read the runes as ticking: superseded (R95-6). PoB maps none of the four (checked: minion.lua
+    FireRuneFireDjinn statMaps, SkillStatMap.lua).
+  sources: ["builder/search/models.py (ruzhan_trap_hits, djinn_commands_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (1878-2000)",
+            "scratch/manager/research/ruzhans-trap-rune-tornado-r95.md"]
+  test_in_game: "Command Ruzhan's Trap onto a still boss: count tornado hits per press (1 rune ~6 hits expected)."
+  status: proposed

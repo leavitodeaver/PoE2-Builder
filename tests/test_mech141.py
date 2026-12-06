@@ -74,14 +74,18 @@ def test_a_cooldown_pair_or_a_different_hit_gets_no_number():
     assert not info["TBX"]["damage"] and info["GSX"]["sig"] == ((), None, 0.0, 0.0)
 
 
-def test_ruzhans_trap_shows_the_swords_landing_hit_as_a_row_only():
+def test_ruzhans_trap_scores_its_tornado_hits_and_rows_the_swords_landing_hit():
     trap = next(c for c in models.DJINN_COMMANDS if c.name == "Ruzhan's Trap")
     assert trap.sets == (3,) and trap.row_sets == (1,)
-    hits = {3: {"AverageHit": 500.0}, 1: {"AverageHit": 1220.0}}
-    dps, mods, notes, presses = models.djinn_commands_model([(trap, hits)], 0.0)
-    assert dps == 0.0 and presses == {} and notes[0]["value"] == 0
+    hits, how, rows = models.ruzhan_trap_hits(1.0)
+    runes = 8 * (1.8 / 5) ** 2
+    assert hits == pytest.approx(runes * 4 / 0.7) and "level 2" in rows and "half the runes" in rows
+    assert models.ruzhan_trap_hits(10.0)[0] == pytest.approx(8 * 4 / 0.7)  # every rune under a huge boss
+    tornado = {3: {"AverageHit": 500.0, "Cooldown": 8.0}, 1: {"AverageHit": 1220.0}}
+    dps, mods, notes, presses = models.djinn_commands_model([(trap, tornado)], 0.0, radius=(1.0, "a 1 m boss"))
+    assert dps == pytest.approx(500.0 * hits / 8.0, rel=1e-3) and "Ruzhan's Trap" in presses
     assert "landing hit (stat set 1, aimed at the boss): 1,220 a use, 152.5 DPS more" in notes[0]["basis"]
-    # a row_sets hit never counts as the use's own hit (no set 3 hit: nothing to score)
+    # a row_sets hit never counts as the use's own hit (no tornado hit: nothing to score)
     dps, _, notes, _ = models.djinn_commands_model([(trap, {3: {}, 1: {"AverageHit": 1220.0}})], 0.0)
     assert dps == 0.0 and "PoB gave no hit" in notes[0]["basis"]
 
