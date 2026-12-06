@@ -125,7 +125,7 @@ def test_reverse_point_blank_follows_the_far_shot_ramp_at_the_monsters_attack_ra
     assert models.spectre_far_factor(1.75) == pytest.approx(0.5)
     mods, notes = models.spectre_stat_mods([spectre_group(1, CRAB, 2)])
     assert mods == [] and "0.0% less at its 4 m attack range" in notes[0]["basis"]  # (the crab fights from 4 m)
-    assert notes[0]["rows"] == ["beside the boss: 20% less"]
+    assert notes[0]["rows"] == ["closing to melee on the boss: 10% less (R94-5's row; the full 20% would be an UNDERCOUNT: the data gives no distance)"]  # (MECH141: R94-5)
 
 
 def test_a_spectres_own_maim_sets_the_maimed_share():

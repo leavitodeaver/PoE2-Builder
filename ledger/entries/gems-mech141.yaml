@@ -1,0 +1,33 @@
+# MECH141 (5 Dec 2026): MECH-A lane, the spectre rows (RESEARCH94) and the damage slice (coverage claims).
+
+- id: model-mech141-spectre-trigger-pairs
+  title: "A spectre's TB -> GS trigger pair: the GS fires only at its TB's casts, and each TB cast lands both hits (models.spectre_trigger_mods)"
+  kind: model
+  model: spectre_trigger_pairs
+  stats: ["generic_skill_trigger_id", "generic_skill_trigger_skills_with_id"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECH141 (MECH139's claims; RESEARCH94 R94-4, research/spectre-trigger-pairs-r94.md, MEDIUM-HIGH). A monster's TB
+    skill (generic_skill_trigger_skills_with_id k) fires that monster's skills carrying generic_skill_trigger_id k; the
+    GS doesn't act alone. PoB maps neither stat (checked: SkillStatMap.lua, spectre.lua statMaps, a grep of Modules /
+    Classes) and scores the CHOSEN skill alone, nonstop at its own cast time. The id is per monster (game 26650308
+    GrantedEffectStatSets: 66 TB and 57 GS sets use k = 1). Scoreable pairs in PoB's data (Spectres.lua skillLists x
+    spectre.lua blocks, checked against the game's GrantedEffects / PerLevel / StatSets): (1) Hellscape Pale Elite1:
+    TBHellscapePaleLightningBoltSpammableLeft (cast 1.333 s, +15% cast speed final, lightning 0.5-1.5 at effectiveness
+    0.75; it DEALS damage: no base_deal_no_damage in game or PoB) fires GSHellscapePaleEliteBoltImpact (cast 1.0 s, the
+    same damage stats, level row and incremental effectiveness at effectiveness 3). A chosen GS: x0.863 rate (Speed
+    MORE) and +25% for the TB's own bolt (Damage MORE): x1.078 (R94-4 read the TB as damage-free and expected an
+    OVERCOUNT; that reading is the row, x0.863). A chosen TB (the monster's FIRST skill, PoB's default): +400% for the
+    impact PoB misses (an UNDERCOUNT of x5). (2) Desert Bat: the game's TBDesertBatZap (not in PoB's data) has the 6 s
+    cooldown that PoB put on GSDesertBatZap, so PoB's rate is right: a note. (3) Breach Elite Pale Elite1's TB (no
+    damage) fires a GS PoB lacks: chosen, 0 in PoB and here (a GAP note). Other game pairs (Twig Monster pods, Carrion
+    Wing, Fallen God crawler, Vaal pyramid, Delirium noodle, Pitiful Fabrication) have no damaging GS in PoB's data.
+    The headline keeps PoB's convention (the chosen skill used nonstop); the AI's mix with Omega Beam / Teleport is
+    UNVERIFIED (said in the note). Second source: R94-4 (poe2db's monster pages, the stat sets).
+  sources: ["builder/search/models.py (spectre_trigger_info, spectre_trigger_mods, SPECTRE_TB_GAME)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua",
+            "data/game-26650308/tables/GrantedEffects.json", "data/game-26650308/tables/GrantedEffectsPerLevel.json",
+            "data/game-26650308/tables/GrantedEffectStatSets.json",
+            "scratch/manager/research/spectre-trigger-pairs-r94.md"]
+  test_in_game: "Bind a Hellscape Pale Elite spectre: each Lightning Bolt cast drops a bolt and its impact; count impacts a second against the bolt casts."
+  status: proposed

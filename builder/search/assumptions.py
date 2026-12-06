@@ -3130,7 +3130,7 @@ def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list
     for command in models.djinn_commands_available(set(where), texts):
         index, n = where[command.djinn]
         hits = {}
-        for stat_set in command.sets:
+        for stat_set in command.sets + command.row_sets:  # (MECH141: row_sets, a row's hit)
             got = build.call("minionSkillHit", index=index, active=n, skill=command.skill, statSet=stat_set)
             hits[stat_set] = got if isinstance(got, dict) else {}  # (an empty Lua table reaches Python as a list)
         rows.append((command, hits))

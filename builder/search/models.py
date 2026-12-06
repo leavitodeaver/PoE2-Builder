@@ -20348,7 +20348,7 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
     `curse_slots`: bridge.cursesInflicted's answer, or a callable giving it (asked only when a spectre carries a
     curse): a spectre's curse acts only where spectre_curse_blocked says nothing (MECH140)."""
     if SPECTRE_ENTRY in forbidden:
-        return [], []
+        return spectre_trigger_mods(groups, forbidden)  # (MECH141: its own entry)
     stats = spectre_skill_stats()
     mods, notes = [], []
     lists = monster_skill_lists()
@@ -20395,7 +20395,8 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
             parts.append(f"up to {v:g}% less damage at minimum range: {cut:.1f}% less at its {reach:g} m attack range "
                          f"(PoB's Far Shot ramp, full at {SPECTRE_FAR_RAMP[0]:g} m, none from {SPECTRE_FAR_RAMP[1]:g} m: "
                          "UNVERIFIED as the game's)")
-            rows.append(f"beside the boss: {v:g}% less")
+            rows.append(f"closing to melee on the boss: {v / 2:g}% less (R94-5's row; the full {v:g}% would be an "
+                        "UNDERCOUNT: the data gives no distance)")
         for stat, (name, kind, words) in SPECTRE_PLAIN.items():  # (batch 3)
             if (v := own.get(stat, 0.0)) > 0:
                 mods.append({**raw_mod(name, kind, min(v, 100.0) if kind == "BASE" and "Chance" in name else v,
@@ -20412,7 +20413,143 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                       "basis": f"{mid}'s chosen skill {sid}: " + "; ".join(parts) + " (MECH139; PoB maps none of these "
                                "spectre stats). The monster chooser rates monsters without them (a GAP)",
                       **({"rows": rows} if rows else {})})
+    trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: R94-4's TB -> GS pairs)
+    return mods + trig_mods, notes + trig_notes
+
+
+# A spectre's TB -> GS trigger pairs (MECH141; MECH139's claims generic_skill_trigger_id / generic_skill_trigger_skills_
+# with_id; RESEARCH94 R94-4, research/spectre-trigger-pairs-r94.md, MEDIUM-HIGH): a monster's "TB" skill carrying
+# generic_skill_trigger_skills_with_id k fires the skills of the SAME monster carrying generic_skill_trigger_id k (the id is
+# per monster: 66 TB and 57 GS game stat sets use k = 1); the GS doesn't act on its own. PoB maps neither stat (checked:
+# SkillStatMap.lua, spectre.lua statMaps, Modules / Classes grep) and scores the CHOSEN skill alone, nonstop at its own
+# cast time. In PoB's data (Spectres.lua skillLists x spectre.lua blocks, checked against the game's 26650308
+# GrantedEffects / PerLevel / StatSets) two pairs can be scored:
+# - Hellscape Pale Elite1: TBHellscapePaleLightningBoltSpammableLeft (/ Right, the same set, not in PoB's data; cast
+#   1.333 s, +15% cast speed final; it DEALS damage: lightning 0.5-1.5 at effectiveness 0.75, no base_deal_no_damage in
+#   game or PoB) fires GSHellscapePaleEliteBoltImpact (cast 1.0 s; the same damage stats at effectiveness 3). Each TB
+#   cast lands the TB's bolt AND the GS's impact. So a chosen GS: its rate is the TB's, x 1.15 / 1.333 = 0.863 of PoB's
+#   (Speed MORE on the group's minion), plus the TB's own bolt, 0.75 / 3 = +25% (Damage MORE): x1.078 in all, where
+#   R94-4 (reading the TB as damage-free) expected an OVERCOUNT; ROW "the TB's bolt deals nothing": x0.863. A chosen TB
+#   (Left is the monster's FIRST skill, PoB's default): PoB misses the impact, + 3 / 0.75 = +400% (Damage MORE: an
+#   UNDERCOUNT of x5). The two skills share every damage stat, level row and incremental effectiveness (checked), so
+#   their hits scale by base effectiveness alone; a pair that differs gets a note, no number.
+# - Desert Bat (MineBatDesertCaveNoEmerge): TBDesertBatZap (not in PoB's data; cast 1.0 s, cooldown 6 s in the game,
+#   base_deal_no_damage) fires GSDesertBatZap; PoB put the TB's 6 s cooldown on the GS (skill("cooldown", 6)), so PoB's
+#   rate is the game's already: a note, no mod.
+# - Breach Elite Pale Elite1's TB (in PoB, base_deal_no_damage) fires GSBreachElitePaleEliteBoltImpact, which PoB lacks:
+#   chosen, PoB scores it 0 and so do we (a GAP note: the impact's damage isn't in PoB's data).
+# Other game pairs (Twig Monster pod beams, Carrion Wing, Fallen God crawler, Vaal pyramid, Delirium noodle, Pitiful
+# Fabrication) have no damaging GS in PoB's data (checked: spectre.lua blocks), so PoB can't score them either way.
+# The headline keeps PoB's convention for every spectre (the chosen skill used nonstop: a 100% TB share); the AI
+# mixing in Omega Beam / Teleport lowers both equally (UNVERIFIED share, said).
+SPECTRE_TRIGGER_ENTRY = "model-mech141-spectre-trigger-pairs"
+SPECTRE_TB_GAME = {  # TBs PoB's spectre.lua lacks: (fires id, cast s, cooldown s, deals damage) from game 26650308
+    "TBDesertBatZap": (1, 1.0, 6.0, False),
+    "TBHellscapePaleLightningBoltSpammableRight": (1, 1.333, 0.0, True),
+    "TBBreachElitePaleLightningBoltSpammableRight": (1, 1.333, 0.0, False)}
+
+
+@functools.lru_cache(maxsize=4)
+def spectre_trigger_info(text: str | None = None) -> dict[str, dict]:
+    """{PoB spectre skill id: its trigger facts} from Data/Skills/spectre.lua (or a test's `text`) for the blocks with
+    a generic_skill_trigger stat: cast time, cooldown, cast speed final %, base effectiveness, the damage signature
+    (damage stats, level row, incremental effectivenesses), deals damage, fires (skills_with_id) / fired by (id)."""
+    if text is None:
+        from builder import POB_DIR
+
+        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+    out: dict[str, dict] = {}
+    num = lambda pat, body, d=0.0: float(m.group(1)) if (m := re.search(pat, body)) else d  # noqa: E731
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        if sid in out or "generic_skill_trigger" not in body:
+            continue
+        stats_list = re.search(r"\bstats = \{(.*?)\}", body, re.S)
+        dmg = tuple(s for s in re.findall(r'"([^"]+)"', stats_list.group(1) if stats_list else "") if "damage" in s
+                    and ("minimum" in s or "maximum" in s))
+        row = re.search(r"\blevels = \{\s*\[1\] = \{ ([-\d.]+), ([-\d.]+),", body.split("statSets", 1)[-1])
+        out[sid] = {"cast": num(r"\bcastTime = ([\d.]+)", body, 1.0),
+                    "cooldown": num(r'skill\("cooldown", ([\d.]+)\)', body),
+                    "speed": num(r'\{ "active_skill_cast_speed_\+%_final", (-?[\d.]+) \}', body),
+                    "eff": num(r"\bbaseEffectiveness = ([\d.]+)", body, 1.0),
+                    "sig": (dmg, row.groups() if row else None, num(r"\bincrementalEffectiveness = ([\d.]+)", body),
+                            num(r"\bdamageIncrementalEffectiveness = ([\d.]+)", body)),
+                    "damage": bool(dmg) and '"base_deal_no_damage"' not in body,
+                    "fires": int(num(r'\{ "generic_skill_trigger_skills_with_id", (\d+) \}', body, -1)),
+                    "fired_by": int(num(r'\{ "generic_skill_trigger_id", (\d+) \}', body, -1))}
+    return out
+
+
+def spectre_trigger_mods(groups: list[dict], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods on each group's minion, notes) for a chosen TB or GS skill of a TB -> GS pair (see the note above)."""
+    if SPECTRE_TRIGGER_ENTRY in forbidden:
+        return [], []
+    info, lists = spectre_trigger_info(), monster_skill_lists()
+    mods, notes = [], []
+    for index, gem, mid, sid, _ in spectre_groups(groups):
+        me = info.get(sid)
+        if not me:
+            continue
+        mine = lists[mid][0]
+        label = f"{gem}: {sid}, a TB -> GS trigger pair*"
+        note = {"label": label, "value": f"group {index}", "confidence": "MEDIUM-LOW", "entry": SPECTRE_TRIGGER_ENTRY}
+        if me["fired_by"] >= 0:  # a chosen GS: it fires only at its TB's casts
+            k = me["fired_by"]
+            tbs = [s for s in mine if s != sid and info.get(s, {}).get("fires") == k]
+            game = [s for s in mine if s in SPECTRE_TB_GAME and SPECTRE_TB_GAME[s][0] == k]
+            if not tbs:
+                if game:
+                    fires, cast, cool, _ = SPECTRE_TB_GAME[game[0]]
+                    same = abs(max(cast, cool) - max(me["cast"], me["cooldown"])) < 1e-6
+                    notes.append({**note, "value": "PoB's rate kept" if same else "UNVERIFIED rate",
+                                  "basis": f"{sid} fires only at {game[0]}'s casts ({cast:g} s, cooldown {cool:g} s in the "
+                                           f"game; not in PoB's data); PoB scores {sid} at cast {me['cast']:g} s, cooldown "
+                                           f"{me['cooldown']:g} s" + (": the same rate (MECH141, R94-4)" if same else
+                                                                      ": rates differ, not corrected (a GAP)")})
+                continue
+            tb = info[tbs[0]]
+            speed = me["cast"] * (1.0 + tb["speed"] / 100.0) / tb["cast"] / (1.0 + me["speed"] / 100.0)
+            if tb["cooldown"] > 0 or me["cooldown"] > 0:  # (no such pair in PoB's data today: say so, no number)
+                notes.append({**note, "value": "not corrected", "basis": f"{tbs[0]} -> {sid} with a cooldown: a GAP"})
+                continue
+            extra = tb["eff"] / me["eff"] if tb["damage"] and tb["sig"] == me["sig"] else 0.0
+            mods.append({**raw_mod("Speed", "MORE", (speed - 1.0) * 100.0, tag=SPECTRE_TRIGGER_ENTRY, minion=True),
+                         "group": index})
+            if extra:
+                mods.append({**raw_mod("Damage", "MORE", extra * 100.0, tag=SPECTRE_TRIGGER_ENTRY, minion=True),
+                             "group": index})
+            gap = "" if extra or not tb["damage"] else f"; {tbs[0]}'s own hit differs in kind: not counted (a GAP)"
+            notes.append({**note, "value": f"x{speed * (1 + extra):.3f}",
+                          "basis": f"{sid} fires only when {tbs[0]} casts (R94-4, MEDIUM-HIGH): its rate is the TB's "
+                                   f"({tb['cast']:g} s, {tb['speed']:+g}% cast speed): x{speed:.3f} of PoB's nonstop "
+                                   f"{me['cast']:g} s" + (f"; each TB cast also lands the TB's own hit, {tb['eff']:g} / "
+                                   f"{me['eff']:g} of the GS's (the same damage stats): +{extra * 100:.0f}%" if extra
+                                   else "") + gap + ". The AI's mix with its other skills: PoB's nonstop convention "
+                                   "(UNVERIFIED share)",
+                          "rows": [f"the TB's own hit deals nothing (R94-4's reading): x{speed:.3f}"]})
+        elif me["fires"] >= 0:  # a chosen TB: each cast also fires its GS(s)
+            k = me["fires"]
+            gss = [s for s in mine if s != sid and info.get(s, {}).get("fired_by") == k]
+            if not me["damage"] or not gss:
+                notes.append({**note, "value": "0 (not in PoB's data)" if not me["damage"] else "PoB's TB alone",
+                              "basis": f"{sid} fires its monster's generic_skill_trigger_id {k} skill(s) "
+                                       + (f"{', '.join(gss)}" if gss else "(none in PoB's data)")
+                                       + (" and deals no damage itself: PoB scores it 0" if not me["damage"] else "")
+                                       + ": the fired skill's damage can't be scored (a GAP; R94-4)"})
+                continue
+            extra = sum(info[s]["eff"] / me["eff"] for s in gss if info[s]["damage"] and info[s]["sig"] == me["sig"])
+            if not extra:
+                notes.append({**note, "value": "not corrected", "basis": f"{sid} fires {', '.join(gss)}, whose hit "
+                              "differs in kind: not counted (a GAP; R94-4)"})
+                continue
+            mods.append({**raw_mod("Damage", "MORE", extra * 100.0, tag=SPECTRE_TRIGGER_ENTRY, minion=True),
+                         "group": index})
+            notes.append({**note, "value": f"x{1 + extra:.3f}",
+                          "basis": f"each cast of {sid} also fires {', '.join(gss)} (R94-4, MEDIUM-HIGH), the same "
+                                   f"damage stats at {extra:g}x its effectiveness: +{extra * 100:.0f}% (PoB scored the "
+                                   "TB's own hit alone: an UNDERCOUNT)",
+                          "rows": ["PoB (the TB's hit alone): x1"]})
     return mods, notes
+
 
 # Thrashing Vines' vines on one boss (MECH140; MECH137's claim awakened_forest_spawn_vines_per_X%_cast_time; RESEARCH93
 # R93-6, research/thrashing-vines-duration-boss-rate-r93.md). PoB scores one hit a cast (Speed x AverageHit), but a cast
@@ -20937,6 +21074,7 @@ class DjinnCommand:
     granted: bool  # a "Grants Skill: <name>" notable (else it comes with the djinn)
     cooldown: float  # s, the game's (GrantedEffectsPerLevel), when PoB gives none
     pressed: bool = True  # a Command you press (Zealotry is the djinn's own)
+    row_sets: tuple[int, ...] = ()  # (MECH141) stat sets read for a row only, never summed into a use's hit
 
 
 DJINN_COMMANDS = (
@@ -20944,7 +21082,7 @@ DJINN_COMMANDS = (
     DjinnCommand("Kelari's Deception", DJINNS["Kelari"], "ExplosiveTeleportSandDjinn", (1, 2), True, 5.0),
     DjinnCommand("Kelari's Judgment", DJINNS["Kelari"], "HandSlamSandDjinn", (1,), True, 12.0),
     DjinnCommand("Ruzhan's Brand", DJINNS["Ruzhan"], "LivingBombFireDjinn", (1,), False, 0.0),
-    DjinnCommand("Ruzhan's Trap", DJINNS["Ruzhan"], "FireRuneFireDjinn", (3,), True, 8.0),
+    DjinnCommand("Ruzhan's Trap", DJINNS["Ruzhan"], "FireRuneFireDjinn", (3,), True, 8.0, row_sets=(1,)),
     DjinnCommand("Ruzhan's Reckoning", DJINNS["Ruzhan"], "MeteorFireDjinn", (1, 2), True, 12.0),
     DjinnCommand("Ruzhan's Fury", DJINNS["Ruzhan"], "MassFusilladeFireDjinn", (2,), True, 7.0),
     DjinnCommand("Ruzhan's Zealotry", DJINNS["Ruzhan"], "FlameSliceFireDjinn", (1,), False, 4.0, pressed=False),
@@ -21145,7 +21283,8 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
     def score(command: DjinnCommand, hits: dict, share: float) -> tuple[float, dict, tuple | None, float]:
         """(DPS, note, press, the share of the djinn's time it fills) at `share` of the Command's free use rate."""
         label = f"{command.name} (a djinn Command, added to the boss DPS)*"
-        each = sum(number(h.get("AverageDamage")) or number(h.get("AverageHit")) for h in hits.values())
+        each = sum(number(h.get("AverageDamage")) or number(h.get("AverageHit")) for s, h in hits.items()
+                   if s in command.sets)  # (MECH141: a row_sets hit is a row only)
         if each <= 0:
             return 0.0, {"label": label, "value": 0, "confidence": "LOW",
                          "basis": f"PoB gave no hit for the djinn with {command.name} chosen: not counted (0)"}, None, 0.0
@@ -21199,9 +21338,16 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
             how = (f"no cooldown: up to {BRAND_LIMIT} brands live, each exploding after {BRAND_DETONATION:g} s, so one "
                    f"press every {cooldown:g} s at most (LOW)")
         elif command.skill == "FireRuneFireDjinn":
+            # (MECH141, COVU6's note: the sword's own landing hit, stat set 1 "Projectile", effectiveness 1.22, fired at
+            # the ground at your target: a row, kept in `more` so COVU6's hook (HOOKS.md: this return replaced by
+            # ruzhan_trap_factor) prices the runes and still shows it)
+            land = number(hits.get(1, {}).get("AverageDamage")) or number(hits.get(1, {}).get("AverageHit"))
+            more = (f"; the sword's own landing hit (stat set 1, aimed at the boss): {land:,.0f} a use, "
+                    f"{land / max(cooldown, 0.1):,.1f} DPS more before the cast cost (a row, MECH141)" if land > 0 else
+                    "; the sword's own landing hit: PoB gave its set no hit (0)")
             return 0.0, {"label": label, "value": 0, "confidence": "LOW",
                          "basis": ("its runes erupt only when an enemy steps on one; a boss standing still at the target "
-                                   "isn't taken to walk onto them (0, labelled: a moving boss would trigger them)")
+                                   "isn't taken to walk onto them (0, labelled: a moving boss would trigger them)" + more)
                          }, None, 0.0
         elif command.skill == "MeteorFireDjinn":
             how = "its Emergence and its Fire Wave, one hit each"

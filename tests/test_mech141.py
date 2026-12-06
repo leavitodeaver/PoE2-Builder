@@ -1,0 +1,86 @@
+"""MECH141: a spectre's TB -> GS trigger pairs (RESEARCH94 R94-4): the GS fires only at its TB's casts, and each TB
+cast lands both skills' hits (models.spectre_trigger_mods)."""
+import pytest
+
+from builder.search import models
+
+PALE = "Metadata/Monsters/LeagueHellscape/PaleFaction/HellscapePaleElite1_"
+BAT = "Metadata/Monsters/MineBat/MineBatDesertCaveNoEmerge"
+BREACH = "Metadata/Monsters/Breach/BreachElitePaleElite1"
+ENTRY = models.SPECTRE_TRIGGER_ENTRY
+
+
+def spectre(index, mid, skill):
+    return {"index": index, "enabled": True,
+            "skills": [{"id": "SummonSpectrePlayer", "name": "Summon Spectre", "minion": mid, "minionSkill": skill}]}
+
+
+def at(mid, sid):
+    return models.monster_skill_lists()[mid][0].index(sid) + 1
+
+
+def test_pobs_data_carries_the_pairs_the_note_names():
+    info = models.spectre_trigger_info()
+    tb, gs = info["TBHellscapePaleLightningBoltSpammableLeft"], info["GSHellscapePaleEliteBoltImpact"]
+    assert (tb["fires"], gs["fired_by"]) == (1, 1) and tb["damage"] and gs["damage"] and tb["sig"] == gs["sig"]
+    assert (tb["cast"], tb["speed"], tb["eff"], gs["cast"], gs["eff"]) == (1.333, 15.0, 0.75, 1.0, 3.0)
+    assert info["GSDesertBatZap"]["cooldown"] == 6.0 and not info["TBBreachElitePaleLightningBoltSpammableLeft"]["damage"]
+    # the Pale Elite's FIRST skill (PoB's default) is the TB
+    assert models.monster_skill_lists()[PALE][0][0] == "TBHellscapePaleLightningBoltSpammableLeft"
+
+
+def test_a_chosen_gs_runs_at_its_tbs_rate_plus_the_tbs_own_bolt():
+    mods, notes = models.spectre_trigger_mods([spectre(2, PALE, at(PALE, "GSHellscapePaleEliteBoltImpact"))])
+    speed = 1.0 * 1.15 / 1.333
+    assert mods == [{**models.raw_mod("Speed", "MORE", (speed - 1) * 100, tag=ENTRY, minion=True), "group": 2},
+                    {**models.raw_mod("Damage", "MORE", 25.0, tag=ENTRY, minion=True), "group": 2}]
+    assert notes[0]["value"] == f"x{speed * 1.25:.3f}" and notes[0]["rows"] == [
+        f"the TB's own hit deals nothing (R94-4's reading): x{speed:.3f}"]
+
+
+def test_a_chosen_tb_adds_the_impact_pob_misses():
+    for skill in (None, at(PALE, "TBHellscapePaleLightningBoltSpammableLeft")):
+        group = spectre(1, PALE, skill)
+        if skill is None:
+            del group["skills"][0]["minionSkill"]  # PoB's default: the first skill
+        mods, notes = models.spectre_trigger_mods([group])
+        assert mods == [{**models.raw_mod("Damage", "MORE", 400.0, tag=ENTRY, minion=True), "group": 1}]
+        assert notes[0]["value"] == "x5.000"
+
+
+def test_the_bat_keeps_pobs_rate_and_the_breach_tb_is_a_gap():
+    mods, notes = models.spectre_trigger_mods([spectre(1, BAT, at(BAT, "GSDesertBatZap"))])
+    assert mods == [] and notes[0]["value"] == "PoB's rate kept" and "TBDesertBatZap" in notes[0]["basis"]
+    mods, notes = models.spectre_trigger_mods([spectre(1, BREACH, at(BREACH, "TBBreachElitePaleLightningBoltSpammableLeft"))])
+    assert mods == [] and notes[0]["value"] == "0 (not in PoB's data)"
+
+
+def test_other_skills_and_the_forbid_switch():
+    assert models.spectre_trigger_mods([spectre(1, PALE, at(PALE, "TeleportHellscapePaleElite"))]) == ([], [])
+    gs = [spectre(1, PALE, at(PALE, "GSHellscapePaleEliteBoltImpact"))]
+    assert models.spectre_trigger_mods(gs, {ENTRY}) == ([], [])
+    # spectre_stat_mods carries them, and forbidding MECH139's entry leaves this one
+    assert models.spectre_stat_mods(gs)[0] == models.spectre_trigger_mods(gs)[0]
+    assert models.spectre_stat_mods(gs, {models.SPECTRE_ENTRY})[0] == models.spectre_trigger_mods(gs)[0]
+
+
+def test_a_cooldown_pair_or_a_different_hit_gets_no_number():
+    text = ('skills["TBX"] = {\n\tcastTime = 2,\n\tbaseMods = {\n\t\tskill("cooldown", 4),\n\t},\n\tstatSets = {\n'
+            '\t\tconstantStats = {\n\t\t\t{ "generic_skill_trigger_skills_with_id", 1 },\n\t\t},\n}\n'
+            'skills["GSX"] = {\n\tcastTime = 1,\n\tstatSets = {\n\t\tconstantStats = {\n'
+            '\t\t\t{ "generic_skill_trigger_id", 1 },\n\t\t},\n}\n')
+    info = models.spectre_trigger_info(text)
+    assert info["TBX"]["cooldown"] == 4.0 and info["TBX"]["fires"] == 1 and info["GSX"]["fired_by"] == 1
+    assert not info["TBX"]["damage"] and info["GSX"]["sig"] == ((), None, 0.0, 0.0)
+
+
+def test_ruzhans_trap_shows_the_swords_landing_hit_as_a_row_only():
+    trap = next(c for c in models.DJINN_COMMANDS if c.name == "Ruzhan's Trap")
+    assert trap.sets == (3,) and trap.row_sets == (1,)
+    hits = {3: {"AverageHit": 500.0}, 1: {"AverageHit": 1220.0}}
+    dps, mods, notes, presses = models.djinn_commands_model([(trap, hits)], 0.0)
+    assert dps == 0.0 and presses == {} and notes[0]["value"] == 0
+    assert "landing hit (stat set 1, aimed at the boss): 1,220 a use, 152.5 DPS more" in notes[0]["basis"]
+    # a row_sets hit never counts as the use's own hit (no set 3 hit: nothing to score)
+    dps, _, notes, _ = models.djinn_commands_model([(trap, {3: {}, 1: {"AverageHit": 1220.0}})], 0.0)
+    assert dps == 0.0 and "PoB gave no hit" in notes[0]["basis"]
