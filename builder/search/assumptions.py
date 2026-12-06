@@ -4620,6 +4620,20 @@ def herald_of_thunder(build: Build, main: models.Skill | None) -> tuple[float, l
     return models.herald_of_thunder_model(bolt, hits, kills, up.get("Shock", 0.0), storm, how)
 
 
+def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(COV72) (added DPS, notes) for the main skill's Haemocrystals (models.haemocrystals_model): its hits a second
+    (PoB Speed x HitChance), the Bleed's duration, the strongest Bleed PoB counts (Best Bleed DPS: another skill's, the
+    support stops the main one Bleeding) and the boss's hit radius."""
+    from builder.search import bosses
+
+    got = build.call("stats", fields=["Speed", "HitChance", "BleedDuration"])
+    hits = models.number(got.get("Speed")) * (models.number(got.get("HitChance")) or 100.0) / 100.0
+    bleed = max((models.number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
+                 if e.get("name") == "Best Bleed DPS"), default=0.0)
+    duration = models.number(got.get("BleedDuration")) or conditions_mod.AILMENT_DURATION["Bleed"]
+    return models.haemocrystals_model(hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden)
+
+
 def voltaic_fulmination(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Eonyr's Thunder's Voltaic Fulmination (GEM26's models.voltaic_fulmination_model): in the
     first enabled group holding the explosion, its useRates row (AverageHit, cooldown), the boss preset's add kills
@@ -9547,6 +9561,11 @@ class Assumptions:
                 number(fulm_less) if fulm_less is not None else models.FULMINATION_LESS, forbidden=forbidden)
             hand_mods += [models.added_input("Fulmination", fulm_dps)] if fulm_dps > 0 else []
             hand_notes += fulm_notes
+        if main is not None and models.HAEMOCRYSTALS in main_gems:
+            # (COV72: Haemocrystals' crystals from another skill's Consumed Bleeding; PoB scores them 0)
+            hc_dps, hc_notes = haemocrystals_crystals(build, stats, forbidden)
+            hand_mods += [models.added_input("Haemocrystals", hc_dps)] if hc_dps > 0 else []
+            hand_notes += hc_notes
         if main is not None and any(models.PRESENCE_LOWEST.match(e["text"].strip()) for e in source_lines):
             low_mods, low_notes = models.presence_lowest_ignite(  # (MECH116, POBR1: PoB applies it to hits only)
                 [e["text"] for e in source_lines], build.call("enemyResists"),

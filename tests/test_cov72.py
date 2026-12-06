@@ -87,7 +87,7 @@ def test_new_source_rows_carry_their_weights_and_labels(report):
                and r["line"].startswith("base_skill_can_be_blocked")]
     assert flavour and all(r["mechanic"] == "flavour" and "UNVERIFIED" in r["reason"] for r in flavour)
     haemo = [r for r in records if r.get("new_source") == "stat set" and r["line"] == "chance_to_trigger_haemocrystals_%"]
-    assert haemo and haemo[0]["status"] == "none"
+    assert haemo and haemo[0]["status"] == "model"  # (open in batch 1; batch 3 closes it: model-cov72-haemocrystals-crystals)
     missing = {r["source"] for r in records if r.get("new_source") == "unique-missing"}
     assert "The Immortan" in missing and all("UNVERIFIED" in r["reason"] for r in records
                                              if r.get("new_source") == "unique-missing")
@@ -129,3 +129,51 @@ def test_seraphs_heart_two_buffs_one_roll_and_fulmination_per_use():
     assert "independent rolls, 36%" in notes[0]["play"]
     gain, _ = models.fulmination_model(0.5, 4500.0, 1000.0, 100.0, 1.0, -71.0)  # (5 hits, Shocked from the first)
     assert gain == pytest.approx(0.5 * 4 * 290.0)  # (R92-13: each later use on the Shocked add hits the boss once)
+
+
+# --- batch 3: Haemocrystals' crystals, Forge Hammer's recall link, Concoction's Mini Flask no-effect --------------------
+def test_haemocrystals_crystals_from_another_skills_consumed_bleeding():
+    from builder.search import models
+
+    zero, notes = models.haemocrystals_model(2.0, 5.0, 0.0, 0.3)
+    assert zero == 0 and "another skill" in notes[0]["basis"]
+    dps, notes = models.haemocrystals_model(2.0, 5.0, 10000.0, 0.3)
+    consumes = 1 / (0.5 + 1.0)  # (next hit 0.5 s after the Bleed lands, then the 1 s Consume immunity)
+    each = 0.08 * 10000.0 * 4.5  # (8% of the Bleed's remaining 4.5 s)
+    assert dps == pytest.approx(consumes * 4 * (1.3 / 2.5) ** 2 * each)
+    assert f"+{consumes * 4 * each:,.1f} DPS" in notes[0]["basis"]  # (row: every crystal on the boss)
+    big, _ = models.haemocrystals_model(2.0, 5.0, 10000.0, 2.0)
+    assert big == pytest.approx(consumes * 4 * each)  # (a boss wider than the scatter catches every crystal)
+    assert models.haemocrystals_model(2.0, 5.0, 10000.0, 0.3, forbidden={models.HAEMO_ENTRY}) == (0.0, [])
+
+
+def test_batch3_stats_are_read_by_their_entries():
+    found = {stat: coverage.stat_covered(coverage.stat_entries(), stat, skill) for stat, skill in (
+        ("support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_damage", "Haemocrystals"),
+        ("chance_to_trigger_haemocrystals_%", "Haemocrystals"),
+        ("supplementary_stat_container_attack_speed_+%_final", "Forge Hammer"))}
+    assert found["chance_to_trigger_haemocrystals_%"] == ("model", "model-cov72-haemocrystals-crystals")
+    assert found["supplementary_stat_container_attack_speed_+%_final"] == (
+        "model", "model-read-cov72-forge-hammer-recall-speed")
+    entry = coverage.gem_stat_pattern_entry("never_ignite", "Explosive Concoction")
+    assert entry is not None and entry.id == "gem-stat-cov72-concoction-mini-flask-never-ignites"
+    assert coverage.gem_stat_pattern_entry("never_ignite", "Fireball") is None  # (limited to the Concoction)
+
+
+def test_the_forge_hammer_recall_constant_is_the_game_value():
+    from builder.search import models
+
+    assert models.FORGE_RECALL_SPEED == pytest.approx(1 + 70 / 100)  # (ForgeHammerRecallPlayer: 70% more)
+
+
+def test_djinn_command_stage_stats_are_read_by_the_djinn_model_at_their_game_values():
+    from builder.search import models
+
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "djinn_damage_+%_final_per_teleport_in_sequence", "Kelari's Deception") == (
+        "model", "model-read-cov72-djinn-command-stages")
+    assert coverage.stat_covered(covered, "djinn_hand_slam_damage_+%_final_per_additional_stage", "Kelari's Judgment")
+    assert models.DECEPTION_PER == pytest.approx(50 / 100) and models.JUDGMENT_PER_STAGE == pytest.approx(125 / 100)
+    for stat in ("djinn_hand_slam_area_of_effect_+%_final_per_additional_stage",
+                 "djinn_hand_slam_maximum_area_of_effect_+%_final", "djinn_hand_slam_minimum_area_of_effect_+%_final"):
+        assert coverage.gem_stat_pattern_entry(stat, "Kelari's Judgment").id == "gem-stat-cov72-judgment-slam-area"

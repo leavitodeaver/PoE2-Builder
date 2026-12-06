@@ -46530,3 +46530,59 @@ def spite_leech_mods(main: Skill | None, lances: float, value: float,
                   "cap and the boss's Leech resistance still apply). MEDIUM-LOW: the average lances decide it"),
         "play": "Stack 10 or more Bloodstone Lances on the boss with your Spear skills before each Spite to Leech Life",
         "confidence": "MEDIUM-LOW"}]
+# Haemocrystals' crystals (COV72; the coverage ranking's gem-stat "damage" slice, COVU4's family 4: PoB's
+# TriggeredHaemocrystalsPlayer carries the SUPPORT's stats, not the game's set, so its damage stat was never seen). The
+# support (SupportHaemocrystalsPlayer): "Supported Skills Consume Bleeding on Hit to create explosive blood-filled
+# crystals, but cannot themselves inflict Bleeding" (consume_bleed_to_create_X_haemocrystals 4; +2 on an Aggravated
+# Bleeding; at most 20 crystals). The crystals (game 26650308 GrantedEffectStatSets TriggeredHaemocrystalsPlayer,
+# triggered_haemocrystals.csd): "Haemocrystals deal Damage equal to 8% of the highest expected remaining Damage of the
+# Consumed Bleeding" (support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_damage 8), "explode after 1.5
+# seconds" (base_skill_effect_duration 1500), radius 1 m (active_skill_base_area_of_effect_radius 10), "randomly created
+# within 2.5 metres of the Consumed Bleeding" (support_haemocrystals_crystal_creation_radius 25),
+# chance_to_trigger_haemocrystals_% 100. PoB gives them no damage (0 before). Counted, as the main skill's own source:
+# consumes a second = 1 / (the time to the next hit after the Bleed lands, min(duration, 1 / hits), + the 1 s immunity a
+# Consume leaves: KeywordPopups Consume; CONSUME_IMMUNE), the other skill's Bleed taken as back at once after the immunity
+# (an upper bound, as consume_ignite reads another skill's Bleed); each consume makes 4 crystals, each reaching the boss
+# when it lands within 1 m + the boss's hit radius of its centre: ((1 + r) / 2.5)^2 of them (uniform in the 2.5 m disc;
+# r bosses.hit_radius, MEDIUM); each deals 8% of the Bleed's remaining damage, PoB's Best Bleed DPS (another skill's: the
+# support stops the main one Bleeding) x (its duration - the time it ran). Row: every crystal reaching the boss (a large
+# boss). Not counted (labelled): the +2 crystals of an Aggravated Bleeding (lower), Area modifiers on the crystals' 1 m
+# (lower), the boss's Armour against the Physical crystal hit (upper), damage modifiers on the crystals (UNVERIFIED either
+# way: the text sets the damage from the Bleed). The 20-crystal cap never binds (at most 1 consume a second x 4 x 1.5 s).
+HAEMOCRYSTALS = "Haemocrystals"
+HAEMO_PER_CONSUME = 4.0  # consume_bleed_to_create_X_haemocrystals
+HAEMO_PCT = 8.0  # support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_damage
+HAEMO_EXPLOSION_RADIUS = 1.0  # active_skill_base_area_of_effect_radius 10 (metres x 10)
+HAEMO_SCATTER_RADIUS = 2.5  # support_haemocrystals_crystal_creation_radius 25
+HAEMO_ENTRY = "model-cov72-haemocrystals-crystals"
+
+
+def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_radius: float,
+                        forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes) (the note above): `hits` the main skill's hits a second, `duration` the Bleed's (s),
+    `bleed_dps` another skill's Bleed PoB counts (Best Bleed DPS), `boss_radius` the boss's hit radius (m)."""
+    if HAEMO_ENTRY in forbidden:
+        return 0.0, []
+    label = f"{HAEMOCRYSTALS}: crystals from the Consumed Bleeding*"
+    if hits <= 0 or bleed_dps <= 0 or duration <= 0:
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "entry": HAEMO_ENTRY,
+                      "basis": "the supported skill can't Bleed the boss itself: the crystals need another skill's "
+                               "Bleeding to Consume (none counted here) and a hit to Consume it"}]
+    last = min(duration, 1.0 / hits)
+    consumes = 1.0 / (last + CONSUME_IMMUNE)
+    remaining = max(duration - last, 0.0)
+    reach = min(1.0, ((HAEMO_EXPLOSION_RADIUS + max(boss_radius, 0.0)) / HAEMO_SCATTER_RADIUS) ** 2)
+    each = HAEMO_PCT / 100 * bleed_dps * remaining
+    dps = consumes * HAEMO_PER_CONSUME * reach * each
+    every = consumes * HAEMO_PER_CONSUME * each
+    basis = (f"{consumes:.2f} Consumes a second (the next hit {last:.2f} s after the Bleed lands, then the {CONSUME_IMMUNE:g} s "
+             f"immunity; the other skill's Bleed back at once: an upper bound) x {HAEMO_PER_CONSUME:g} crystals x "
+             f"{reach:.0%} landing within reach of the boss ({HAEMO_EXPLOSION_RADIUS:g} m + its {boss_radius:.1f} m inside "
+             f"the {HAEMO_SCATTER_RADIUS:g} m scatter) x {HAEMO_PCT:g}% of the Bleed's remaining {bleed_dps:,.0f} x "
+             f"{remaining:.2f} s = {each:,.0f} each. Row: every crystal reaching the boss, +{every:,.1f} DPS. Not counted: "
+             "Aggravated Bleeding's +2 crystals, Area modifiers (lower); the boss's Armour (upper)")
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM", "entry": HAEMO_ENTRY,
+                  "basis": basis,
+                  "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: each hit Consumes "
+                           f"the Bleeding into {HAEMO_PER_CONSUME:g} crystals around it. Without another Bleed +0; with "
+                           f"this build's +{dps:,.1f} DPS (all crystals on the boss: +{every:,.1f})")}]

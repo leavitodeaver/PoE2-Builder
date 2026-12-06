@@ -1,0 +1,98 @@
+# COV72 (5 Dec 2026; the coverage ranking's gem-stat "damage" slice, with COVU4's new template sources).
+# Each entry: a gem stat the audit ranked open (PoB never reads it), now read by a model by its value or by the behaviour
+# it switches on. Every reader below was read in the code on be290512 or later.
+
+- id: model-cov72-haemocrystals-crystals
+  title: "Haemocrystals' crystals from another skill's Consumed Bleeding (models.haemocrystals_model)"
+  kind: model
+  model: haemocrystals
+  stats: ["support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_damage", "chance_to_trigger_haemocrystals_%",
+          "support_haemocrystals_crystal_creation_radius", "active_skill_base_area_of_effect_radius",
+          "base_skill_effect_duration"]
+  skill: [Haemocrystals, TriggeredHaemocrystalsPlayer]
+  confidence: MEDIUM
+  notes: >-
+    The game's TriggeredHaemocrystalsPlayer set (26650308; PoB's copy carries the support's stats instead, so PoB gives the
+    crystals no damage): "Haemocrystals deal Damage equal to 8% of the highest expected remaining Damage of the Consumed
+    Bleeding", "explode after 1.5 seconds", radius 1 m, "randomly created within 2.5 metres of the Consumed Bleeding",
+    chance_to_trigger 100. Read: consumes a second 1 / (min(Bleed duration, 1 / hits) + the 1 s Consume immunity), the other
+    skill's Bleed back at once (an upper bound); 4 crystals a consume, ((1 m + the boss's hit radius) / 2.5 m)^2 of them
+    reaching the boss (uniform scatter; MEDIUM), each 8% x PoB's Best Bleed DPS x the Bleed's remaining time. Row: every
+    crystal on the boss. Moves builds whose main skill is supported by Haemocrystals and that Bleed the boss with another
+    skill (up from 0). Caveats checked: the support stops the main skill Bleeding (cannot_cause_bleeding), so the Bleed is
+    another skill's; Aggravated Bleeding's +2 crystals and Area modifiers not counted (lower); the boss's Armour against the
+    Physical crystal not applied (upper); the 20-crystal cap never binds (<= 1 consume a second x 4 x 1.5 s).
+  sources: ["TriggeredHaemocrystalsPlayer / SupportHaemocrystalsPlayer, GrantedEffectStatSets and triggered_haemocrystals.csd (build 26650308)"]
+  status: proposed
+
+- id: model-read-cov72-forge-hammer-recall-speed
+  title: "Forge Hammer's Recall set's 70% more attack speed, read by MECHB49's throw-and-recall loop (models.FORGE_RECALL_SPEED)"
+  kind: model
+  model: forge_hammer_loop
+  stats: ["supplementary_stat_container_attack_speed_+%_final"]
+  skill: [Forge Hammer]
+  confidence: MEDIUM
+  notes: >-
+    supplementary_stat_container_attack_speed_+%_final 70 on the game's ForgeHammerRecallPlayer set (26650308; PoB's skill
+    data has only the Impact and Fissures sets, so the audit saw the stat only through COVU4's stat-set source). The recall
+    is a use with no Impact (RESEARCH38 R38-6, HIGH) at 70% more attack speed: models.forge_hammer_loop_model takes a loop of
+    T + T / FORGE_RECALL_SPEED (1.7) seconds, T the throw's attack time (MECHB49; read in the code on be290512, models.py
+    "FORGE_HAMMER, FORGE_RECALL_SPEED = ... 1.7" and "loop = 1.0 / (throw + throw / FORGE_RECALL_SPEED)"). The game value
+    is the constant 70 at every level (one row in GrantedEffectStatSets, no per-level stat), so the constant reads it whole.
+  sources: ["ForgeHammerRecallPlayer, GrantedEffectStatSets (build 26650308); models.forge_hammer_loop_model (MECHB49)"]
+  status: proposed
+
+- id: gem-stat-cov72-concoction-mini-flask-never-ignites
+  title: "Explosive Concoction's Mini Flasks never Ignite: no effect on what's calculated (PoB computes no Mini Flask)"
+  kind: gem_stat
+  match: '^never_ignite$'
+  replace: []
+  stats: ["never_ignite"]
+  skill: [Explosive Concoction]
+  confidence: MEDIUM
+  notes: >-
+    never_ignite sits on the game's second Explosive Concoction set only (ExplosiveConcoctionSecondPlayer, 26650308: the
+    smaller flasks "thrown at nearby Ignited Enemies", radius 1.2 m, 4 of them); the thrown flask's own set carries
+    active_skill_ignite_chance_+%_final 100. PoB's skill data has the Flask set alone (other.lua ExplosiveConcoctionPlayer:
+    one statSet, label "Flask"), so nothing we score holds a Mini Flask whose Ignite this would remove: no effect now. When
+    the boss's own Mini Flask is modelled (BEAST8's open gap, f831287a: one Ignited enemy, one Mini Flask at it), it must
+    carry no Ignite: this entry says so for that model's author.
+  sources: ["ExplosiveConcoctionPlayer / ExplosiveConcoctionSecondPlayer, GrantedEffectStatSets (build 26650308); PoB other.lua"]
+  status: proposed
+
+# --- djinn Command stats, newly ranked by COVU4's family 1 (the djinns' skills are Minions.lua skills) ------------------
+- id: model-read-cov72-djinn-command-stages
+  title: "Kelari's Deception's sequence bonus and Kelari's Judgment's per-stage damage, read by MECH83's djinn_commands_model"
+  kind: model
+  model: djinn_commands
+  stats: ["djinn_damage_+%_final_per_teleport_in_sequence", "djinn_hand_slam_damage_+%_final_per_additional_stage"]
+  skill: [Kelari's Deception, Kelari's Judgment]
+  confidence: MEDIUM
+  notes: >-
+    Game 26650308 GrantedEffectStatSets: ExplosiveTeleportSandDjinn djinn_damage_+%_final_per_teleport_in_sequence 50 and
+    HandSlamSandDjinn djinn_hand_slam_damage_+%_final_per_additional_stage 125, constants (no per-level row). PoB maps
+    neither; models.djinn_commands_model reads both as constants: DECEPTION_PER 0.5 (1 + min(0.5 x chain, the 0.5.0b
+    Hotfix 2 cap 3.0)) and JUDGMENT_PER_STAGE 1.25 (one shockwave at the full 4 stages: x(1 + 1.25 x 3) = x4.75), read in
+    the code on be290512 (models.py "factor = 1 + JUDGMENT_PER_STAGE * (JUDGMENT_STAGES - 1)" and the Deception steps).
+    Only the djinns' own skills carry these stats (the audit saw them through COVU4's minion-skill source).
+  sources: ["ExplosiveTeleportSandDjinn / HandSlamSandDjinn, GrantedEffectStatSets (build 26650308); models.djinn_commands_model (MECH83)"]
+  status: proposed
+
+- id: gem-stat-cov72-judgment-slam-area
+  title: "Kelari's Judgment's slam area by stage: no effect on what's calculated (the slam lands on its target, the boss)"
+  kind: gem_stat
+  match: '^djinn_hand_slam_(area_of_effect_\+%_final_per_additional_stage|maximum_area_of_effect_\+%_final|minimum_area_of_effect_\+%_final)$'
+  replace: []
+  stats: ["djinn_hand_slam_area_of_effect_+%_final_per_additional_stage", "djinn_hand_slam_maximum_area_of_effect_+%_final",
+          "djinn_hand_slam_minimum_area_of_effect_+%_final"]
+  skill: [Kelari's Judgment]
+  confidence: MEDIUM
+  notes: >-
+    HandSlamSandDjinn (game 26650308): area +25% more a stage after the first, between -20% (minimum) and +20% (maximum)
+    final. They size the shockwave only; no damage stat. djinn_commands_model takes one shockwave at the full channel
+    landing on the commanded target, the boss (MECH83's reading), so a larger or smaller area changes only which adds it
+    also catches, which the single-boss score doesn't count. A boss too large for the slam's edge to matter, or a slam
+    that could miss the boss's centre, is not modelled (the shockwave is aimed at the boss: UNVERIFIED that every
+    channel length reaches it, the model's own reading).
+  sources: ["HandSlamSandDjinn, GrantedEffectStatSets (build 26650308)"]
+  status: proposed
