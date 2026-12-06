@@ -12,9 +12,10 @@
     OVERCOUNT of Ward income and Ward-paid presses, AUDIT60 A60-42, LOW, rare). When the two would spend more than the
     recovery, the recovery is split in proportion to what each would spend (models.life_sacrifice_budgets); either source
     alone, or both inside the recovery, reads as before. Proportional: neither has priority in the game (MEDIUM-LOW).
-    Other Life spenders (Life sacrificed on skill use, Dodge Roll sacrifices, Life costs) are charged to the sustain
-    floors, not to this budget: an OVERCOUNT lead where a build has them too (LOW, left open). Forbid this entry for the
-    old reading (each source the whole recovery).
+    The Life the build's skills sacrifice on use (build.sacrifice_life: Extraction, Sacrificial Offering, Guatelitzi's
+    Ablation) comes off the recovery first, for one Ward source as for two. Citaqualotl's Thesis / Demon Stitcher
+    sacrifices and Life costs are charged to the sustain floors only: an OVERCOUNT lead where a build has them too (LOW,
+    left open). Forbid this entry for the old reading (each source the whole recovery).
   sources: ["builder/search/models.py (LIFE_SPLIT_ENTRY, ward_sacrifice_spend, animus_exchange_spend, life_sacrifice_budgets)",
             "builder/search/assumptions.py (ward_life_split, _animus_inputs, animus_exchange_ward, _ward_income)"]
   status: proposed

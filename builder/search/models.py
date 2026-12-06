@@ -44428,9 +44428,11 @@ def primal_bounty_speed_mods(main: Skill | None, main_types: set[str], texts: li
 # so a build with one source, or with room for both, reads as before). Proportional split: neither source has priority in
 # the game (the player presses Animus Exchange on its cooldown and attacks meanwhile; MEDIUM-LOW, labelled). Caveats
 # checked (Life spenders read against the same recovery, by meaning: grep "sacrific" / "LifeCost" in assumptions.py):
-# Life sacrificed on skill use (GEM30's build.sacrifice_life), Dodge Roll sacrifices and Life costs are charged against
-# the sustain floors (LifeSacrificed), not against this Ward budget: they don't share it here (an OVERCOUNT lead where a
-# build has them too, LOW, left open and said).
+# Life sacrificed on skill use (GEM30's build.sacrifice_life: Extraction, Sacrificial Offering, Guatelitzi's Ablation;
+# set in Assumptions.models, which runs before every Ward reader) comes off the recovery first (forced: it is paid on
+# every use), for one Ward source as for two. Still not taken off (charged to the sustain floors only, an OVERCOUNT lead
+# where a build has them too, LOW, open): Citaqualotl's Thesis' Dodge Roll sacrifice and Demon Stitcher's per-cast
+# sacrifice (recovery.life_sacrifice_income, computed later, in life_mana_income) and skills' Life costs.
 LIFE_SPLIT_ENTRY = "model-mechc99-ward-life-split"
 
 

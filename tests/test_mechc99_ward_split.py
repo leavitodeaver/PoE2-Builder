@@ -87,3 +87,23 @@ def test_stun_bar_plan_fails_closed_for_a_real_build():
     plan = assumptions.stun_bar_plan(real, found, None)
     assert plan is not None and plan.how.startswith("no parry plan") and recovery.parry_chosen(plan) == (False, False)
     assert assumptions.stun_bar_plan(object(), found, None) is None  # a stand-in: the old reading
+
+
+def test_life_sacrificed_on_use_comes_off_the_ward_budget_first(monkeypatch):
+    feeds = {"attacks": 2.0, "life": 2000.0, "life_recovery": 500.0}
+    a = _assumptions(monkeypatch, None)  # the Attack sacrifice alone (800 Life/s wanted)
+    monkeypatch.setattr(_Build, "sacrifice_life", (300.0, "Extraction 0.5/s"), raising=False)
+    if True:
+        out, budget, how = a.ward_life_split([], [SAC], feeds)
+        assert out["life_recovery"] == pytest.approx(200.0) and budget is None
+        assert "300/s of it already sacrificed on skill use (Extraction 0.5/s)" in how
+        # both sources: the 200 left is split 1 : 4
+        b = _assumptions(monkeypatch, (LEVEL, 4.0, 2000.0, 500.0))
+        out, budget, how = b.ward_life_split([], [SAC], feeds)
+        assert out["life_recovery"] == pytest.approx(160.0) and budget == pytest.approx(40.0)
+        # Animus Exchange alone (200 Life/s wanted, 200 left): fits, unchanged
+        assert b.ward_life_split([], ["nothing"], feeds) == (feeds, None, "")
+        # Animus alone, more used on skills: its budget is what is left
+        monkeypatch.setattr(_Build, "sacrifice_life", (450.0, "Extraction"), raising=False)
+        out, budget, how = b.ward_life_split([], ["nothing"], feeds)
+        assert out is feeds and budget == pytest.approx(50.0)

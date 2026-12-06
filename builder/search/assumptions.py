@@ -12357,7 +12357,7 @@ class Assumptions:
         stuns, stuns_how = models.stun_rate(pools, melee) if kalguur is not None else (0.0, "")
         regen, pool = number(pools.get("WardRegenRecovery")), number(pools.get("Ward"))
         feeds = self.ward_feeds(texts, main, uses, mods, skills)  # (MECHB14: charms, Life flasks, Life sacrificed on Attack)
-        feeds, budget, split = self.ward_life_split(skills, texts, feeds)  # (MECHC99, A60-42: one Life budget for both)
+        feeds, budget, split = self.ward_life_split(skills, texts, feeds)  # (MECHC99, A60-42: one Life budget)
         income, parts, unread = models.ward_income(
             regen, pool, texts, kalguur=kalguur, stuns=stuns, stuns_how=stuns_how,
             kills=(number(kills[0]), number(kills[1])), on_block=number(pools.get("WardOnBlock")),
@@ -12366,7 +12366,9 @@ class Assumptions:
             **feeds)
         animus_ward, animus_how = self.animus_exchange_ward(skills, budget)  # (MECHC93: models.ANIMUS_EXCHANGE's note)
         if animus_ward > 0:
-            income, parts = income + animus_ward, parts + [animus_how] + ([split] if split else [])
+            income, parts = income + animus_ward, parts + [animus_how]
+        if split:
+            parts = parts + [split]
         runes_lost, runes_how = self.healing_runes_ward(pool, income)  # (MECHC94: recovery.HEALING_RUNES' note)
         if runes_lost > 0:
             income, parts = max(income - runes_lost, 0.0), parts + [runes_how]
@@ -12461,32 +12463,42 @@ class Assumptions:
         return recovery_mod.devour_life(value, *best)
 
     def ward_life_split(self, skills: list[dict], texts: list[str], feeds: dict) -> tuple[dict, float | None, str]:
-        """(MECHC99, AUDIT60 A60-42; models.LIFE_SPLIT_ENTRY's note) With both Animus Exchange and "Sacrifice ... when
-        you Attack" spending more Life a second than the build recovers, split the recovery between them in proportion
-        to what each would spend: (ward_feeds with the attack's share as its life_recovery, Animus Exchange's share or
-        None to read the whole recovery, the part's text). Either source alone, or both inside the recovery: unchanged."""
+        """(MECHC99, AUDIT60 A60-42; models.LIFE_SPLIT_ENTRY's note) The Life a second the build recovers, less the Life
+        its skills already sacrifice on use (GEM30's build.sacrifice_life, set by Assumptions.models before the Ward
+        readers run), is what Animus Exchange and "Sacrifice ... when you Attack" can spend; when they would spend more,
+        it is split between them in proportion to what each would spend. (ward_feeds with the attack's share as its
+        life_recovery, Animus Exchange's share or None to read the whole recovery, the part's text.) Nothing sacrificed
+        on use and the Ward sources inside the recovery: unchanged."""
+        unchanged = (feeds, None, "")
+        build = self.build
+        forbidden = set(getattr(getattr(getattr(build, "ctx", None), "request", None), "forbid_ledger_entries", None) or ())
+        if models.LIFE_SPLIT_ENTRY in forbidden:
+            return unchanged
         attacks, life = number(feeds.get("attacks")), number(feeds.get("life"))
-        if attacks <= 0 or life <= 0:
-            return feeds, None, ""
-        forbidden = set(getattr(getattr(getattr(self.build, "ctx", None), "request", None), "forbid_ledger_entries",
-                                None) or ())
-        if models.LIFE_SPLIT_ENTRY in forbidden or models.ANIMUS_ENTRY in forbidden:
-            return feeds, None, ""
-        found = self._animus_inputs(skills)
-        if found is None:
-            return feeds, None, ""
-        level, cooldown, _life, recovery = found
-        demands = {"animus": models.animus_exchange_spend(level, cooldown, life),
-                   "attack": models.ward_sacrifice_spend(texts, attacks, life)}
-        recovery = max(number(feeds.get("life_recovery", recovery)), 0.0)
-        if demands["animus"] <= 0 or demands["attack"] <= 0 or sum(demands.values()) <= recovery:
-            return feeds, None, ""
-        budgets = models.life_sacrifice_budgets(recovery, demands)
-        how = (f"one Life budget for both Life sacrifices (A60-42): Animus Exchange would take {demands['animus']:,.0f}/s "
-               f"and the Attack sacrifice {demands['attack']:,.0f}/s, but the build recovers {recovery:,.0f}/s: split "
-               f"{budgets['animus']:,.0f} / {budgets['attack']:,.0f} by what each would spend (MEDIUM-LOW; the whole "
-               f"recovery for each was the old reading, an OVERCOUNT)")
-        return {**feeds, "life_recovery": budgets["attack"]}, budgets["animus"], how
+        attack = models.ward_sacrifice_spend(texts, attacks, life) if attacks > 0 and life > 0 else 0.0
+        found = None if models.ANIMUS_ENTRY in forbidden else self._animus_inputs(skills)
+        animus = models.animus_exchange_spend(found[0], found[1], found[2]) if found is not None else 0.0
+        if attack <= 0 and animus <= 0:
+            return unchanged
+        recovery = max(number(feeds["life_recovery"]) if attack > 0 and "life_recovery" in feeds
+                       else number(found[3]) if found is not None else 0.0, 0.0)
+        used, used_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
+        used = max(number(used), 0.0)
+        left = max(recovery - used, 0.0)
+        demands = {k: v for k, v in (("animus", animus), ("attack", attack)) if v > 0}
+        if sum(demands.values()) <= left or len(demands) == 1 and used <= 0:
+            return unchanged  # (one source and nothing sacrificed on use: its own reader holds it to the recovery)
+        budgets = models.life_sacrifice_budgets(left, demands)
+        spends = " and ".join(f"{'Animus Exchange' if k == 'animus' else 'the Attack sacrifice'} would take {v:,.0f}/s"
+                              for k, v in demands.items())
+        how = (f"one Life budget for the Ward sources that sacrifice Life (A60-42): {spends}, but the build recovers "
+               f"{recovery:,.0f}/s" + (f", {used:,.0f}/s of it already sacrificed on skill use ({used_how})" if used > 0
+                                       else "")
+               + ": " + " / ".join(f"{budgets[k]:,.0f}" for k in demands) + " Life/s"
+               + (" split by what each would spend" if len(demands) > 1 else "")
+               + " (MEDIUM-LOW; the whole recovery for each was the old reading, an OVERCOUNT)")
+        out = {**feeds, "life_recovery": budgets["attack"]} if "attack" in budgets else feeds
+        return out, budgets.get("animus"), how
 
     def _animus_inputs(self, skills: list[dict]) -> tuple[dict, float, float, float] | None:
         """(MECHC93) Animus Exchange's (level stats, cooldown after the build's recovery, maximum Life, the Life the build
