@@ -56,21 +56,27 @@
   status: proposed
 
 - id: items-full-life-enemies-cannot-evade
-  title: Carved Cunning, enemies on Full Life can't Evade your Hits (counted 0, an UNDERCOUNT)
+  title: Carved Cunning, enemies on Full Life can't Evade your Hits (models.full_life_cannot_evade_more, COV73)
   kind: pob_gap
+  model: full_life_cannot_evade
   match: '^Enemies which are on Full Life cannot Evade your Hits$'
   replace: []
   confidence: theory
   notes: >-
     PoB has the flag (CannotBeEvaded, "your hits can't be evaded") and the enemy FullLife tag ("against enemies on full
     life", the play guide's conditionEnemyFullLife box), but doesn't parse the two together (parse probe POE2T2435:
-    "Your Hits can't be Evaded against Enemies on Full Life" and "... that are on Full Life" are left over whole), so the
-    line is recorded and counts 0: an UNDERCOUNT, LOW. A boss without Energy Shield leaves Full Life at the first hit
-    that reaches Life; a boss preset with Energy Shield (bosses.life_share_of_pool) stays on Full Life while its ES is
-    taken off, about ES / (Life + ES) of the fight (routed: a model for it). Moves only attacks, the hits a boss can
-    Evade. Source: the rune Carved Cunning (helmet).
+    "Your Hits can't be Evaded against Enemies on Full Life" and "... that are on Full Life" are left over whole), so PoB
+    adds nothing. (COV73) models.full_life_cannot_evade_more reads it: the boss is on Full Life while its Energy Shield is
+    stripped (MECH97's conditions.enemy_full_life_up, whose reader gate's text pattern matches this line), and there every
+    Hit lands, so the main skill's damage is x(1 + share x (1 / PoB's hit chance - 1)); x1 for spells, a 100% hit chance
+    or a boss with no shield (the opening hit only). MEDIUM. Gaps (labelled in the note): side Full DPS groups' attacks
+    (no per-group hit chance in the bridge's useRates rows), the shield stripped faster (second order). A main whose group
+    holds Heightened Accuracy II (the gem form, GEM69's reader) is counted once, there. Sources of the stat (checked: every
+    game 26650308 table row with cannot_miss_against_full_life_enemies: SoulCoreStats of Carved Cunning (helmet, level 60)
+    and the support's set SupportHeightenedAccuracyPlayerTwo; no Mods / passive / unique row; PoB ModRunes.lua 5558).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (your hits can't be evaded; against enemies on full life)",
-            "scratch/cov16/suite2435.log (parse probe)"]
+            "scratch/cov16/suite2435.log (parse probe)", "game 26650308 SoulCoreStats / SoulCores 171 (Carved Cunning)",
+            "builder/search/models.py (full_life_cannot_evade_more)"]
   test_in_game: "Against a full-life target, attack hits show no evasion misses until the first hit lands."
   status: proposed
 

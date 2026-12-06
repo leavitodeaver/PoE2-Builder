@@ -4634,6 +4634,21 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
     return models.haemocrystals_model(hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden)
 
 
+def full_life_cannot_evade(build: Build, main: str | None, line_texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(COV73, models.full_life_cannot_evade_more) the item line "Enemies which are on Full Life cannot Evade your Hits":
+    the main skill's damage x(1 + Full Life share x its misses), the share MECH97's conditions.enemy_full_life_up."""
+    if not main or not any(models.FULL_LIFE_EVADE_LINE.match(t.strip()) for t in line_texts):
+        return [], []
+    from builder.search.conditions import enemy_full_life_up
+
+    share, how = enemy_full_life_up(build)
+    chance = number(build.call("stats", fields=["HitChance"]).get("HitChance")) or 100.0
+    gem_form = any(g["enabled"] and any(x.get("name") == main for x in g.get("gems") or [])
+                   and any(x.get("name") == "Heightened Accuracy II" and x.get("enabled", True) for x in g.get("gems") or [])
+                   for g in build.groups())
+    return models.full_life_cannot_evade_more(line_texts, share, how, chance, main, gem_form)
+
+
 def voltaic_fulmination(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Eonyr's Thunder's Voltaic Fulmination (GEM26's models.voltaic_fulmination_model): in the
     first enabled group holding the explosion, its useRates row (AverageHit, cooldown), the boss preset's add kills
@@ -12017,6 +12032,8 @@ class Assumptions:
         frost_mods, frost_notes = self.frostflame(main, skills)  # (MECH-B: Frostflame Nova's ice while Ignited, MECHB13)
         hit_cut(self.build, frost_mods, main)  # (MECHB52: its ice's hits a second, when it is the main skill)
         mods, notes = mods + frost_mods, notes + frost_notes
+        evade_mods, evade_notes = full_life_cannot_evade(self.build, main.name if main else None, line_texts)  # (COV73)
+        mods, notes = mods + evade_mods, notes + evade_notes
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses

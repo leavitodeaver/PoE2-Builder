@@ -46607,3 +46607,41 @@ def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_rad
                   "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: each hit Consumes "
                            f"the Bleeding into {HAEMO_PER_CONSUME:g} crystals around it. Without another Bleed +0; with "
                            f"this build's +{dps:,.1f} DPS (all crystals on the boss: +{every:,.1f})")}]
+
+
+# "Enemies which are on Full Life cannot Evade your Hits" (COV73; GEM69's held note, the manager 5 Dec 18:11; ledger
+# items-full-life-enemies-cannot-evade, which recorded it 0: an UNDERCOUNT). The ITEM form of cannot_miss_against_full_
+# life_enemies reaches every Hit of yours, not one supported group (Heightened Accuracy II's gem form, GEM69's
+# full_life_always_hit_more). Its sources (checked: every 26650308 table row with the stat id 23116: SoulCoreStats row of
+# Soul Core 171 "Carved Cunning" (helmet, level 60; its Bonded line accuracy_rating_+% 30) and the support's stat set
+# SupportHeightenedAccuracyPlayerTwo; no Mods / PassiveSkills / unique row; PoB ModRunes.lua 5558 lists the rune and
+# ModParser leaves the line unparsed, parse probe POE2T2435). In PoE2 a Hit misses only by Evasion (accuracy vs evasion),
+# so "cannot Evade your Hits" = every Hit lands while the boss is on Full Life (MECH97's conditions.enemy_full_life_up:
+# its shield being stripped; its reader gate's text pattern matches this line). Over the fight the main skill's damage is
+# x(1 + share x (1 / hit chance - 1)) (hit chance PoB's for the main skill; 100% for spells and an accuracy-capped attack:
+# x1). Not counted (labelled gaps): side Full DPS groups' hits (no per-group hit chance in the bridge's useRates rows:
+# only a Culling skill's; an UNDERCOUNT for builds with side attacks), the shield stripped faster by the extra hits
+# (second order). A main skill whose group holds Heightened Accuracy II gets the gem form's reading instead (one count).
+FULL_LIFE_EVADE_LINE = re.compile(r"^Enemies which are on Full Life cannot Evade your Hits$", re.I)
+FULL_LIFE_EVADE_ENTRY = "items-full-life-enemies-cannot-evade"
+
+
+def full_life_cannot_evade_more(texts: list[str], share: float, how: str, hit_chance: float, main: str | None,
+                                gem_form: bool = False) -> tuple[list[dict], list[dict]]:
+    """(COV73, the note above) (mods, notes): a Damage MORE on the main skill of share x (1 / hit chance - 1) when an
+    item line says enemies on Full Life cannot Evade your Hits. `gem_form`: the main's group holds Heightened Accuracy II
+    (its own reader counts it: none here)."""
+    if not main or not any(FULL_LIFE_EVADE_LINE.match(t.strip()) for t in texts):
+        return [], []
+    label = "Enemies on Full Life cannot Evade your Hits*"
+    h = min(max(number(hit_chance) or 100.0, 0.0), 100.0) / 100.0
+    s = min(max(number(share), 0.0), 1.0)
+    if gem_form:
+        return [], [{"label": label, "value": "x1 here", "confidence": "MEDIUM", "entry": FULL_LIFE_EVADE_ENTRY,
+                     "basis": "the main skill's group holds Heightened Accuracy II, whose reader counts the same effect"}]
+    more = 100.0 * s * (1.0 / h - 1.0) if 0 < h < 1 and s > 0 else 0.0
+    basis = (f"the boss on Full Life {s:.2%} of the fight ({how}); {main} hits {h:.1%} of the time otherwise (PoB), every "
+             f"time there: x{1 + more / 100:.4f}. Gaps: side groups' attacks not counted (no per-group hit chance read)")
+    note = {"label": label, "value": f"x{1 + more / 100:.4f}", "confidence": "MEDIUM", "entry": FULL_LIFE_EVADE_ENTRY,
+            "basis": basis}
+    return ([raw_mod("Damage", "MORE", more, skill=main)] if more > 0 else []), [note]
