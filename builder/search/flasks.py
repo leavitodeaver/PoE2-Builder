@@ -1510,6 +1510,13 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
     if thrown(gain, pool):
         return 0.0, f"its charges are thrown by {gain.main_skill}"
     made = drink_charges(info, gain, pool)
+    if (own_kill := globals().get("local_kill_charges")) is not None and (own := own_kill(raw, gain)) > 0:
+        # (MECHC101, COV74's routed hook: an add-preset UNDERCOUNT) the item's OWN "N% Chance to gain a Charge when you
+        # kill an enemy" (COV-A's flasks.local_kill_charges, cov72-dev 76251ddc: read through globals(), so this tree
+        # without it reads as before), scaled like the item's other gains (its increased / more Charges gained)
+        charm = info.get("kind") == "Charm"
+        made += own * (gain.charm_gain_more if charm else 1.0) * (1 + ((gain.charm_gain_inc if charm else gain.flask_gain_inc)
+                                                                      + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
     uses, how = made / used, f"{made:.2f} charges/s / {used:g} per use"
     if (stock := stock_charges(info, gain)) > 0:  # (MECHC66: STOCK's note)
         how += f" (its {stock_uses(info, gain)} starting uses over the {gain.fight:,.0f} s fight in it: {stock:.3f}/s)"

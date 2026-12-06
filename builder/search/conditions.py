@@ -1012,8 +1012,30 @@ def _thaumaturgy_rate(kind: str, stats: dict) -> tuple[float, str]:
                   f"with them: {row:.0%}, {row / THAUMATURGY_SECONDS:.3f}/s)")
 
 
+# (MECHC101, COV74's routed hook: OVERCOUNTS) A line naming several kinds joined by "or" ("13% chance to gain a Power,
+# Frenzy, or Endurance Charge on kill"; "Gain a Frenzy, Endurance, or Power Charge once per second while you are
+# Stationary") gives ONE charge an event: each kind its share (COV-A's models.one_of_charge_share, uniform random,
+# MEDIUM); before, CHARGE_SOURCE read the whole chance for EACH kind (x3 the charges). And "Enemies Hitting you have N%
+# chance to gain ..." is the ENEMY's gain (models.enemy_gains_charge), not yours at your hits. The helpers are COV-A's
+# (cov72-dev 00a6d083): read through getattr, so this tree without them reads as before (the train carries both).
+
+
 def _charge_rate(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
-    """(charges per second, how) from one line, or None if it isn't a source of that charge."""
+    """(charges per second, how) from one line, or None if it isn't a source of that charge (COV74's share: above)."""
+    enemy = getattr(models, "enemy_gains_charge", None)
+    if enemy is not None and enemy(text):
+        return None
+    share_of = getattr(models, "one_of_charge_share", None)
+    share = share_of(text, kind) if share_of is not None else 1.0
+    got = _charge_rate_shared(text, kind, stats)
+    if got is None or share >= 1.0:
+        return got
+    return got[0] * share, (f"{got[1]}; x {share:.2f}: ONE charge of the kinds the line names, each kind its share "
+                            f"(uniform, MEDIUM; without the share: {got[0]:.3f}/s)")
+
+
+def _charge_rate_shared(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
+    """_charge_rate before the share of a line naming several kinds (MECHC101)."""
     if PERFECTED_ENDURANCE_TEXT.search(text):  # (MECHC65: PERFECTED_ENDURANCE's note)
         return perfected_endurance_rate(stats) if kind == "Endurance" else None
     if kind in THAUMATURGY_ATTR and THAUMATURGY.match(text.strip()):
@@ -1024,12 +1046,12 @@ def _charge_rate(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
         # gain lands only in the share of the fight spent away from it (dodge rolls as read; other presses not read:
         # LOW, the lower reading of a gain)
         away = min(max(number(stats.get("_rolling")), 0.0), 1.0)
-        got = _charge_rate(text, kind, {**stats, "_main_no_power": None, "Speed": 0.0, "CritChance": 0.0})
+        got = _charge_rate_shared(text, kind, {**stats, "_main_no_power": None, "Speed": 0.0, "CritChance": 0.0})
         if got is None:
             return None
         return got[0] * away, (f"{got[1]}; x {away:.0%} of the fight away from the main skill, which can't gain Power "
                                f"Charges while used ({stats['_main_no_power']}): its hits make none (without it: "
-                               f"{_charge_rate(text, kind, {**stats, '_main_no_power': None})[0]:.2f}/s)")
+                               f"{_charge_rate_shared(text, kind, {**stats, '_main_no_power': None})[0]:.2f}/s)")
     got = _charge_rate_uncapped(text, kind, stats)
     if got is not None and COMBAT_FRENZY_LINE.search(text) and (gap := number(stats.get("_combat_frenzy_every"))) > 0:
         if got[0] > 1 / gap:  # (MECHC57: COMBAT_FRENZY_LINE's note)

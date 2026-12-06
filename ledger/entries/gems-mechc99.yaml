@@ -77,7 +77,11 @@
     x1.143. The buff taken as used on its cooldown. Its +10% area and the Abyss Shade Walker's ground damage aren't read.
     WAITS HOOK: one line in BEAST's Assumptions.beast_on_boss (HOOKS.md). Forbid this entry to switch it off.
     Same commit, two beast auras left at 0 with their size: Siphons Flask Charges (MonsterFlaskRemovalAura1; its twin's
-    generate_x_charges_for_any_flask_per_minute -3 drains flask charges, and the boss holds no flask) and Prevents
+    generate_x_charges_for_any_flask_per_minute -3 drains flask charges, and the boss holds no flask; whom it hits:
+    the beast's ENEMIES, never its owner (checked: RESEARCH98 R98-8, research/tamed-beast-flask-drain-aura-target-r98.md,
+    MEDIUM-HIGH: its daemon skill's AddBuffToTargetVarieties row 73, buff 'Drought', targets [3, 5]; every ally aura
+    in that table uses [1, 2], every foe aura [3]; what 5 adds is UNVERIFIED, it only narrows the enemies; the
+    monster version's row 65 is the same), so no flask cost on the player (MECHC101)) and Prevents
     Recovery Above 50% (MonsterPreventRecoveryAura1; the boss's own recovery isn't in the DPS model) move no number;
     each helper's skill lists a 10.8 Lightning a second damage over time (its aura's radius and targets not in the
     catalog, UNVERIFIED): ~11 a second at most, not counted (under 0.01% of a boss build's DPS).
