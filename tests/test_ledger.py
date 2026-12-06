@@ -397,6 +397,10 @@ TWO_READERS = {
     ("lightning_damage_roll_always_min_or_max", "model-gem51-esh-prowess-lucky", "model-read-cov60-train151-readers"):
         "two readers: the bridge's Shock chance over the two rolls (MECH110 / MECH111, bridge.lua 726-756) and GEM51's "
         "hit-damage mean under Lucky Lightning (models.esh_lucky_model)",
+    ("refresh_ignite_duration_on_critical_strike_chance_%", "model-mech116-eternal-flame-iii",
+     "model-mech136-eternal-flame-refresh"):
+        "two readers (MECH141, after TRAIN 168): the Ignite's size and DPS uptime (MECH116, models.eternal_flame_refresh) "
+        "and the boss's Ignited share for 'against Ignited' lines (MECH136, conditions.refreshed_absent_factor)",
 }
 
 
