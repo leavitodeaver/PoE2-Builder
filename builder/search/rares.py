@@ -1143,6 +1143,30 @@ def masterwork_enabled() -> bool:
     return os.environ.get(SWITCH_MASTERWORK, "0") == "1"
 
 
+def upgrade_price(name: str, prices: dict[str, float]) -> tuple[float | None, int]:
+    """(SEARCHB23) The cheaper of the rune's market price and its next-lower tier's (that tier's own cheaper route,
+    recursively) plus one Masterwork Rune: (price, Masterwork Runes the route uses; 0 = bought as it is)."""
+    market = prices.get(name)
+    lower, masterwork = lower_tier(name), prices.get(MASTERWORK)
+    if lower is None or masterwork is None:
+        return market, 0
+    below, steps = upgrade_price(lower, prices)
+    if below is None or (market is not None and market <= below + masterwork):
+        return market, 0
+    return below + masterwork, steps + 1
+
+
+def upgrade_note(name: str, steps: int) -> str:
+    """How a rune priced through Masterwork upgrades is bought: the base tier and the Masterwork Runes."""
+    start = name
+    for _ in range(steps):
+        start = lower_tier(start) or start
+    article = "an" if start[:1] in "AEIOU" else "a"
+    return (f"Bought as {article} {start} and upgraded with {steps} {MASTERWORK}{'s' if steps > 1 else ''} (each placed into "
+            f"the socket holding the rune; cheaper than buying the {name}). UNVERIFIED that the upgrade reaches "
+            f"this tier (POE2_SEARCH_MASTERWORK)")
+
+
 def lower_tier(name: str) -> str | None:
     """The rune one tier below `name` in a TIERED_RUNES family ("Perfect Iron Rune" -> "Greater Iron Rune"), else None."""
     match = re.fullmatch(r"(Lesser |Greater |Perfect )?(\w+) Rune", name)
@@ -1185,16 +1209,8 @@ class RuneCatalog:
         return price if price is not None and price <= self.ctx.price_cap else None
 
     def market_or_upgrade(self, name: str) -> tuple[float | None, int]:
-        """(SEARCHB23, POE2_SEARCH_MASTERWORK=1) The cheaper of the rune's market price and its next-lower tier's (that
-        tier's own cheaper route, recursively) plus one Masterwork Rune: (price, Masterwork Runes the route uses)."""
-        market = self.prices.get(name)
-        lower, masterwork = lower_tier(name), self.prices.get(MASTERWORK)
-        if lower is None or masterwork is None:
-            return market, 0
-        below, steps = self.market_or_upgrade(lower)
-        if below is None or (market is not None and market <= below + masterwork):
-            return market, 0
-        return below + masterwork, steps + 1
+        """(SEARCHB23, POE2_SEARCH_MASTERWORK=1) upgrade_price on this catalog's prices."""
+        return upgrade_price(name, self.prices)
 
     def candidates(self, base: dict, unique: bool, raw: str | None = None, priced: bool = True) -> list[str]:
         """Augments for the item's sockets. `raw`, the item's text, carries a unique's socket rules (only_augment,

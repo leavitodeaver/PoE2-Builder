@@ -27,7 +27,7 @@ from types import SimpleNamespace
 from builder.data import GameData, rare_prices, unique_versions
 from builder.data.trade import TradeClient
 from builder.search.radius import TAG, variants_of
-from builder.search import anoints, granted_rolls, models
+from builder.search import anoints, granted_rolls, models, rares
 from builder.report import bonded
 from builder.search.rares import ANCIENT_CRAFTS, EFFECT, JEWEL_CRAFTS, MELANCHOLY_CRAFTS, RANGE, TIER_RULES, boosted, rare_rules_tier, conflicts, mod_lines, pool_tags, roll
 
@@ -357,6 +357,12 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
         base = bases.get(gear["base"]) or {"type": gear["type"], "name": gear["base"]}
         runes = [{"name": name, "price": augments.get(name), "confidence": "poe.ninja exchange"}
                  for name in gear.get("runes") or []]
+        if gear.get("masterwork_prices"):  # (SEARCHB23: the search priced these runes the Masterwork way: say how)
+            for rune in runes:
+                upgraded, steps = rares.upgrade_price(rune["name"], augments)
+                if steps:
+                    rune.update(price=upgraded, confidence="poe.ninja exchange (Masterwork upgrade)",
+                                route=rares.upgrade_note(rune["name"], steps))
         # (SEARCHC1) each augment's own lines and its Bonded lines, each marked active or "(inactive: no Bonded source)"
         # (bonded.py: the build's Wisdom of the Maji, a Fox Idol in the item); a filler the score didn't choose is the
         # player's to swap (Gear.socketed's quality-of-life fill)

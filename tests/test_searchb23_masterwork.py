@@ -48,3 +48,41 @@ def test_unpriced_top_tier_gets_a_route(monkeypatch):
     monkeypatch.setenv(rares.SWITCH_MASTERWORK, "1")
     prices = {"Greater Iron Rune": 0.5, "Masterwork Rune": 1.0}
     assert catalog(prices).market_or_upgrade("Perfect Iron Rune") == (pytest.approx(1.5), 1)
+
+
+def test_upgrade_note_names_the_base_tier_and_count():
+    assert rares.upgrade_note("Perfect Iron Rune", 1).startswith("Bought as a Greater Iron Rune and upgraded with 1 Masterwork Rune ")
+    assert "with 2 Masterwork Runes" in rares.upgrade_note("Perfect Iron Rune", 2)
+    assert rares.upgrade_note("Perfect Iron Rune", 2).startswith("Bought as an Iron Rune")
+
+
+def test_describe_marks_masterwork_priced_runes(monkeypatch):
+    from builder.search.context import ItemOption
+
+    option = ItemOption("x", "Austere Garb", "Body Armour", None, "Rarity: Normal\nAustere Garb", False, 0.0, "found", 1,
+                        runes=("Perfect Body Rune",))
+    monkeypatch.delenv(rares.SWITCH_MASTERWORK, raising=False)
+    assert "masterwork_prices" not in option.describe()
+    monkeypatch.setenv(rares.SWITCH_MASTERWORK, "1")
+    assert option.describe()["masterwork_prices"] is True
+    plain = ItemOption("x", "Austere Garb", "Body Armour", None, "Rarity: Normal\nAustere Garb", False, 0.0, "found", 1,
+                       runes=("Greater Rune of Alacrity",))
+    assert "masterwork_prices" not in plain.describe()  # (no tier chain)
+
+
+def test_the_shopping_list_says_a_rune_is_upgraded():
+    from builder.data import GameData
+    from builder.report.shopping import shopping_list
+
+    data = GameData()
+    gear = {"name": "Rare Body Armour", "base": "Austere Garb", "type": "Body Armour", "unique": False, "rare": True,
+            "price": 2.0, "confidence": "estimate", "affixes": [], "runes": ["Perfect Body Rune", "Perfect Desert Rune"]}
+    prices = {"augments": {"Perfect Body Rune": 2.59, "Greater Body Rune": 0.08, "Masterwork Rune": 1.11,
+                           "Perfect Desert Rune": 0.5, "Greater Desert Rune": 0.01}, "gems": {}, "league": "Test"}
+    plain = shopping_list({"request": {}, "gear": {"Body Armour": gear}}, data, prices, {}, variants=lambda name: None)
+    assert [r["price"] for r in plain["items"][0]["runes"]] == [2.59, 0.5] and "route" not in plain["items"][0]["runes"][0]
+    marked = {"request": {}, "gear": {"Body Armour": {**gear, "masterwork_prices": True}}}
+    body, desert = shopping_list(marked, data, prices, {}, variants=lambda name: None)["items"][0]["runes"]
+    assert body["price"] == pytest.approx(0.08 + 1.11) and "Greater Body Rune" in body["route"]
+    assert "Masterwork" in body["confidence"]
+    assert desert["price"] == 0.5 and "route" not in desert  # (the market is cheaper there)

@@ -884,7 +884,8 @@ function shoppingSection(shopping) {
       const runeLines = [...(rune.lines || []), ...(rune.bonded || []).map((b) => `Bonded: ${b.text || b.line}`)];
       const runeCell = el("td", {}, rune.name,
         runeLines.length ? el("div", { class: "note" }, runeLines.join(" · ")) : null,
-        rune.choice ? el("div", { class: "note" }, rune.choice) : null);
+        rune.choice ? el("div", { class: "note" }, rune.choice) : null,
+        rune.route ? el("div", { class: "note" }, rune.route) : null);  // (SEARCHB23: a Masterwork upgrade)
       rows.push(el("tr", { class: "socket" }, el("td", {}, "socket"), runeCell,
         el("td", { class: "num" }, formatPrice(rune.price)), el("td", {}, rune.price == null ? "unpriced" : rune.confidence),
         el("td", {}, shopping.ssf ? "–" : tradeButton(shopping, item, `rune:${rune.name}`))));

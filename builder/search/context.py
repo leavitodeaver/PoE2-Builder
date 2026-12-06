@@ -276,6 +276,10 @@ class ItemOption:
             described["craft_route"] = list(self.craft_route)
         if self.alloy:
             described[self.augment] = {"name": self.alloy, "dps_scale": round(self.alloy_scale, 4), "rows": list(self.alloy_report)}
+        from builder.search import rares as described_rares  # (rares imports this module)
+
+        if described_rares.masterwork_enabled() and any(described_rares.lower_tier(r) for r in self.runes):
+            described["masterwork_prices"] = True  # (SEARCHB23: runes were priced with Masterwork upgrades: the report says how)
         return described
 
 
