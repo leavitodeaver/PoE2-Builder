@@ -74,3 +74,46 @@ def test_an_imported_fen_toad_tick_is_taken_off():
     assert assumptions.Assumptions.untick_imported(me)
     assert sets == [{"index": 3, "fullDPS": False}]
     assert "on a Kill" in me.untick_notes[0]["basis"]
+
+
+def _fsets(**dps):
+    return [{"label": k.replace("_", " "), "DPS": v, "TotalDPS": v, "AverageDamage": v} for k, v in dps.items()]
+
+
+def test_branch_reach_geometry():
+    import math
+    # a nova starts at the boss
+    assert models.fissure_branch_reach("nova", 0.3, 2.0)[0] == 1.0
+    # a 0.4 m boss 2 m off: reach 1.4 m, asin(0.7) / 180 deg of the directions
+    share, how = models.fissure_branch_reach("line", 0.4, 2.0)
+    assert share == pytest.approx(math.degrees(math.asin(0.7)) / 180.0)
+    assert "A61-7" in how
+    # R93-8's seen angles only: (44.4 - 40) / 140
+    assert models.fissure_branch_reach("line", 0.4, 2.0, seen=True)[0] == pytest.approx(
+        (math.degrees(math.asin(0.7)) - 40.0) / 140.0)
+    # the support's -35% area narrows the branch: reach 0.4 + sqrt(0.65)
+    assert models.fissure_branch_reach("line", 0.4, 2.0, -35)[0] == pytest.approx(
+        math.degrees(math.asin((0.4 + math.sqrt(0.65)) / 2.0)) / 180.0)
+    # a boss as big as the distance stands on the start: every branch; no distance -> 2 m
+    assert models.fissure_branch_reach("slam", 1.0, None)[0] == 1.0
+    assert models.fissure_branch_reach("line", 0.4, None)[0] == share
+
+
+def test_volcanic_fissure_branches_per_fissure_at_reach(monkeypatch):
+    from builder.search.models import Skill
+    vf = Skill("Volcanic Fissure", 1, attack=True, melee=True)
+    level = {models.FISSURE_BASE_STAT: 1, "number_of_branching_fissures": 2}
+    upheaval = {models.FISSURE_EXTRA_STAT: 1}
+    reach = models.fissure_branch_reach("line", 0.4, 2.0)[0]
+    mods, notes = models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level, upheaval,
+                                             [], 0.4, distance=2.0)
+    # 2 Fissures (Upheaval I) + 2 branches from each at the reach share
+    assert mods[0]["value"] == pytest.approx(100 * (2 + 4 * reach - 1), abs=0.01)
+    basis = notes[0]["basis"]
+    assert "R95-18" in basis and "every branch at the boss" in basis and "one set of branches a use" in basis
+    monkeypatch.setattr(models, "FISSURE_BRANCHES", "start")
+    assert models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level, upheaval, [], 0.4,
+                                      distance=2.0)[0][0]["value"] == pytest.approx(100 * (2 + 4 - 1), abs=0.01)
+    monkeypatch.setattr(models, "FISSURE_BRANCHES", "use")
+    assert models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level, upheaval, [], 0.4,
+                                      distance=2.0)[0][0]["value"] == pytest.approx(100 * (2 + 2 * reach - 1), abs=0.01)

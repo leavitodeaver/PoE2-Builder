@@ -2943,6 +2943,14 @@ def totem_reach(build: Build, found: list[models.Skill], main: models.Skill | No
     return mods, out, ({summoner.name: k} if k > 0 else {})
 
 
+def fissure_distance(build: Build) -> float | None:
+    """(MECHB114, models.fissure_branch_reach) your distance from the boss centre in metres: PoB's enemyDistance (10 a
+    metre, the conditions' choice), None when unset (the model takes conditions.MELEE_DISTANCE's 2 m)."""
+    config = build.call("getConfig") or {}
+    config = config.get("input", config) if isinstance(config, dict) else {}
+    return models.number(config.get("enemyDistance")) / 10 or None
+
+
 def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill | None, rates: dict[str, dict],
                      stats: dict, texts: list[str] = ()) -> dict[str, tuple[float, str]]:
     """(MECHB109, models.TOTEM_BOSS_KILLS' note) {totem skill: (one of its totems' deaths a second to the boss's hits,
@@ -8230,7 +8238,8 @@ class Assumptions:
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.FISSURE_ENTRY))["sets"]
             got = next((x for x in build.call("activeSkills", levelStats=[main.name], supportStats=[
-                models.FISSURE_EXTRA_STAT])["skills"] if x["name"] == main.name and x.get("group") == group["index"]), {})
+                models.FISSURE_EXTRA_STAT, *models.FISSURE_BRANCH_STATS])["skills"]  # (MECHB114: the support's branches)
+                if x["name"] == main.name and x.get("group") == group["index"]), {})
             fis_mods, fis_notes = models.fissure_count_model(
                 main, main.stat_set, sets, got.get("levelStats") or {}, got.get("supportStats") or {},
                 [e["text"] for e in source_lines], bosses.hit_radius(stats)[0], det_split, forbidden,
@@ -8238,7 +8247,8 @@ class Assumptions:
                 cap=self.fissure_limit(main.name, [e["text"] for e in source_lines]),  # (GEM41: the build's Limit)
                 overgrown=self.fissure_overgrown(found, main, [e["text"] for e in source_lines],  # (MECHB65)
                                                  stat_stats),  # (MECHB69, A39-3: Nature's Archon too)
-                stay=models.fissure_vine_stay(stats, number(stats.get("Speed")), sets, main.name))  # (MECHB70)
+                stay=models.fissure_vine_stay(stats, number(stats.get("Speed")), sets, main.name),  # (MECHB70)
+                distance=fissure_distance(build))  # (MECHB114: the branches' reach, A61-7)
             hand_mods, hand_notes = hand_mods + fis_mods, hand_notes + fis_notes
             hit_cut(build, fis_mods, main.name)  # (MECHB57: the Fissures' hits a use, models.HIT_CUT_PER_USE)
         if main is not None and main.name in models.DELAYED_LANDING:  # (MECHB70, R65-8: the fall a moving boss leaves)

@@ -46,7 +46,11 @@
     the boss (R37-16's reading; a ranged slam). The entry is scoped to Starborn Onslaught, the case GEM69's 890fd1b7
     left open (its molten_branches covers Volcanic Fissure / Molten Crash for Aftershocks; this model reads all three
     for the travel hit). Builds it moves: Volcanic Fissure, Molten Crash, Starborn Onslaught mains and Branching
-    Fissures supports: UP.
+    Fissures supports: UP. MECHB114 (R95-18, A61-7): counted PER FISSURE (Upheaval's extras branch too; Starborn 3 x 2),
+    and for the line / slam layouts only the share whose start (under the player, enemyDistance from the boss centre)
+    lies within the boss's hit radius + the branch's half-width, else whose random direction crosses the boss
+    (models.fissure_branch_reach; rows: every start under the boss, R93-8's seen angles, per use); the supports' own
+    count / less damage / less area are now asked of the bridge by name.
   sources: ["builder/search/models.py (the FISSURE_BRANCH note, fissure_branches, fissure_count_model)"]
   status: proposed
 

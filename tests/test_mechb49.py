@@ -17,11 +17,11 @@ def test_starborn_onslaught_counts_its_ring_of_three_on_the_impact():
     mods, notes = models.fissure_count_model(star, "Impact", _sets(Impact=100.0, Star_Fall=50.0), level,
                                              {models.FISSURE_EXTRA_STAT: 1}, [], 0.4)
     stars = models.star_fall_hits(level, 0.0, 0.4)[0]  # (MECHB50: + the stars landed x the Star Fall's 50)
-    # the impact + 3 + Upheaval I's 1 + (MECHB113, R93-8) its 2 branches starting at the boss
-    assert mods[0]["value"] == pytest.approx(100 * (5 + 2 - 1) + stars * 50.0, abs=0.01)
+    # the impact + 3 + Upheaval I's 1 + (MECHB114, R95-18) 2 branches from EACH of the 4 Fissures, starting at the boss
+    assert mods[0]["value"] == pytest.approx(100 * (5 + 4 * 2 - 1) + stars * 50.0, abs=0.01)
     assert notes[0]["confidence"] == "MEDIUM-LOW" and "branching" in notes[0]["basis"]  # (the stars LOW)
     mods, _ = models.fissure_count_model(star, "Star Fall", _sets(Impact=100.0, Star_Fall=50.0), level, {}, [], 0.4)
-    assert mods[0]["value"] == pytest.approx(100 * ((6 * 100.0 + stars * 50.0) / 50.0 - 1), abs=0.01)
+    assert mods[0]["value"] == pytest.approx(100 * (((4 + 3 * 2) * 100.0 + stars * 50.0) / 50.0 - 1), abs=0.01)
 
 
 def test_molten_crash_adds_a_fissure_on_the_uses_its_rage_pays():
