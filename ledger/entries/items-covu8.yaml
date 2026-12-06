@@ -1,0 +1,29 @@
+# COVU8 (the affix / unique coverage lane after COVU7, 6 Dec 2026): COVU7's reopen of Zealous Inquisition's kill
+# explosion against the boss presets' adds.
+
+- id: model-covu8-zealous-explode-on-kill
+  title: "Zealous Inquisition: \"10% chance for Enemies you Kill to Explode, dealing 100% of their maximum Life as Physical Damage\" / \"Chance is doubled against Undead and Demons\": the boss preset's adds exploding on the boss (models.zealous_explode_model)"
+  kind: model
+  model: skill_models
+  stats: ["witchhunter_chance_to_explode_enemies_for_100%_of_life_as_physical"]
+  confidence: LOW
+  notes: >-
+    COVU8 (COVU7's REOPEN of COVP1's no-effect close, an undercount). PassiveSkills AscendancyMercenary2Notable7 is the
+    stat's one carrier (checked: Mods Stat1-6 and PassiveSkills Stats for stat 18875, game 26650308). PoB parses the
+    joined lines to ExplodeMod (ModCache 1459), read only by its own On Kill Monster Explosion skill, never scored here,
+    and the doubling line not at all (ModCache 6909): 0 before. Only the preset's killable adds explode (the boss's death
+    ends the fight): the King's Affliction Totems, Atziri's Royal Acolytes (bosses.Kills), at their kill rate, in reach of
+    the boss when they die within 2.2 m (PoB's EnemyExplode radius 22, LOW-MEDIUM) + its hit radius (bosses.Kills.near;
+    no placement data: 0). Each hit 100% of the add's Life less the boss's Armour against it and its Physical damage
+    reduction; the build's area / damage modifiers not read (lower). Doubling: Affliction Totem is MonsterCategory 2
+    (Construct), Royal Acolyte 5 (Humanoid) (MonsterVarieties, research58 export; the index read from the presets'
+    own rows; AUDIT22 A22-15 also has the acolyte Humanoid): neither preset's adds are Undead or Demons, so the third line
+    moves no current preset; an add of unknown category gets its doubled chance as a row only. Headline today 0 on both
+    presets (the King's totems: none recorded within 2.6 m; Atziri: no placement data); the play row "kill them beside the
+    boss" gives ~2.8 DPS (King) / ~72 DPS (Atziri).
+  sources: ["builder/search/models.py (ZEALOUS_LINE, ZEALOUS_DOUBLED, zealous_explode_model)",
+            "builder/search/assumptions.py (Assumptions.models, the COVU8 hook)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:1459, 6909",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (EnemyExplode, radius 22)",
+            "data/game-26650308/tables/PassiveSkills.json (AscendancyMercenary2Notable7)"]
+  status: proposed

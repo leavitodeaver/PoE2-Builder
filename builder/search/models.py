@@ -48464,3 +48464,88 @@ def hazard_shred_model(texts: list[str], stats: dict, main: Skill | None, rates:
                   f"(a Poisson clock; evenly spaced {upper:.0%}, the upper row). PoB's condition box is never set: 0 before"),
         "play": (f"Keep a Hazard skill under the boss: with it {lines} at {share:.0%}; without it 0"
                  if rate > 0 else "Add a Hazard skill (Spearfield, Caltrops, ...) to switch the lines on")}]
+
+
+# (COVU8, 6 Dec 2026; claims rule 5: a new function in my section; COVU7's REOPEN of COVP1's close, an UNDERCOUNT) The
+# Witchhunter's Zealous Inquisition (PassiveSkills AscendancyMercenary2Notable7, stat 18875
+# witchhunter_chance_to_explode_enemies_for_100%_of_life_as_physical, its only carrier: checked, every Mods Stat1-6 and
+# PassiveSkills Stats for the id, game 26650308): "10% chance for Enemies you Kill to Explode, dealing 100% of their
+# maximum Life as Physical Damage" / "Chance is doubled against Undead and Demons". PoB parses the joined first two lines
+# to ExplodeMod (ModCache 1459), which only its own "On Kill Monster Explosion" skill reads, never scored here; the third
+# line not at all (ModCache 6909 {}): 0 before. The boss dies once, at the end, so only the boss preset's killable adds
+# explode (bosses.Kills: the King's Affliction Totems, Atziri's Royal Acolytes; every add taken as killed by the build,
+# MECHD1). An explosion reaches the boss when the add dies within ZEALOUS_RADIUS + the boss's hit radius of its centre
+# (bosses.Kills.near, MECH-D's placement data from video; no data for a row: 0, said; CLAUDE.md, no source = 0).
+# ZEALOUS_RADIUS: PoB's EnemyExplode skill's radius 22 (2.2 m; Data/Skills/other.lua "On Kill Monster Explosion": PoB's
+# reading, not a game table: LOW-MEDIUM); the build's area modifiers not read (the lower reading). Each hit: 100% of the
+# add's Life (bosses.Kills.life) less the boss's Armour against that hit (PoB's armour / (armour + 10 x hit)) and its
+# Physical damage reduction; the build's damage modifiers not applied (UNVERIFIED whether they scale it: lower).
+# The doubling: each add's Monster Category (MonsterVarieties.MonsterCategory; the index read from the presets' own rows:
+# 1 Demon (Arbiter of Ash, Atziri, the King's second form), 2 Construct (Zarokh), 3 Undead (Olroth), 5 Humanoid (the
+# Raven, the King's first form), 4 Beast (wolf / monkey rows): checked research58's MonsterVarieties export):
+# VoodooKingDeathEffigy "Affliction Totem" 2 = Construct, VaalZealotSacrifice "Royal Acolyte" 5 = Humanoid (AUDIT22
+# A22-15 says Humanoid too). So neither preset's adds are Undead or Demons: the third line moves no current preset
+# (checked: as above; second source for the acolyte: AUDIT22 A22-15; the totem's category from the table only). An add
+# not in ZEALOUS_ADD_CATEGORY: its doubled chance a row (UNVERIFIED), never the headline. Not counted (labelled): the
+# King's second-form totems (bosses.KILL_ROWS, a row there), the maze cultists (bosses.EVENT_KILLS: far from the King).
+ZEALOUS_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance for Enemies you Kill to Explode, dealing (\d+(?:\.\d+)?)%"
+                          r"(?: of their maximum Life as Physical Damage)?$", re.I)
+ZEALOUS_DOUBLED = re.compile(r"^Chance is doubled against Undead and Demons$", re.I)
+ZEALOUS_ENTRY = "model-covu8-zealous-explode-on-kill"
+ZEALOUS_RADIUS = 2.2  # m (PoB's EnemyExplode radius 22; LOW-MEDIUM, above)
+ZEALOUS_DOUBLED_CATEGORIES = {"Undead", "Demon"}
+ZEALOUS_ADD_CATEGORY = {"Affliction Totem": "Construct", "Royal Acolyte": "Humanoid"}  # (MonsterVarieties, above)
+
+
+def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduction: float,
+                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(COVU8, above) (mods, notes): the boss preset's adds exploding on the boss when killed. `armour` the boss's
+    Armour (bosses.defence_vars), `phys_reduction` its Physical damage reduction in %."""
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts or [] if (m := ZEALOUS_LINE.match(str(t).strip()))]
+    if not found or ZEALOUS_ENTRY in forbidden:
+        return [], []
+    doubled = any(ZEALOUS_DOUBLED.match(str(t).strip()) for t in texts or [])
+    chance_pct = sum(c for c, _ in found)
+    pct = max(p for _, p in found)
+    preset = bosses.PRESETS.get(boss)
+    radius = bosses.hit_radius({"_boss": boss})[0] if preset is not None else 0.0
+    reach = ZEALOUS_RADIUS + radius
+    total, beside, extra, parts = 0.0, 0.0, 0.0, []
+    for k in (preset.kills if preset is not None else ()):
+        what = k.what.split(" (")[0]
+        rate = max(k.wave, 1) * k.share / k.every if k.every > 0 else 0.0
+        category = next((c for name, c in ZEALOUS_ADD_CATEGORY.items() if name in k.what), None)
+        times = 2 if doubled and category in ZEALOUS_DOUBLED_CATEGORIES else 1
+        chance = min(1.0, chance_pct * times / 100)
+        raw = pct / 100 * max(k.life, 0.0)
+        cut = armour / (armour + 10 * raw) if armour > 0 and raw > 0 else 0.0
+        hit = raw * (1 - cut) * (1 - min(max(phys_reduction, 0.0), 100.0) / 100)
+        inside = [s for m, s in k.near if m <= reach]
+        near = max(inside) if inside else 0.0
+        dps, every = rate * near * chance * hit, rate * chance * hit
+        total, beside = total + dps, beside + every
+        if doubled and category is None:
+            extra += rate * min(1.0, chance_pct * 2 / 100) * hit - every
+        where = (f"{near:.0%} die within {reach:.1f} m ({k.near_how})" if k.near else
+                 "no data on where they die relative to the boss: 0 in reach")
+        kind = (f"{category}{', doubled' if times > 1 else ', not Undead or Demon: not doubled' if doubled else ''}"
+                if category else "category UNVERIFIED" + (": doubled a row" if doubled else ""))
+        parts.append(f"{what}: {rate:.4f} killed/s, {where}; {kind}: {chance:.0%} x {raw:,.0f} Life less Armour "
+                     f"{cut:.0%} = {hit:,.0f} a hit -> {dps:,.1f} DPS (all beside the boss {every:,.1f})")
+    label = "Zealous Inquisition: the boss's adds exploding on it*"
+    if preset is None or not preset.kills:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": ZEALOUS_ENTRY,
+                     "basis": (f"no enemy dies in this fight but {boss}, and its own death ends the fight: nothing "
+                               "explodes on it (no killable adds in the preset; CLAUDE.md, no source = 0)"),
+                     "play": ""}]
+    note = {
+        "label": label, "value": f"{total:,.1f} DPS", "confidence": "LOW", "entry": ZEALOUS_ENTRY,
+        "basis": (f"PoB scores none of it (0 before). {chance_pct:g}% chance, {pct:g}% of the add's Life as Physical; "
+                  f"in reach of {boss} when the add dies within {ZEALOUS_RADIUS:g} m (PoB's EnemyExplode radius, LOW-"
+                  f"MEDIUM) + its {radius:g} m hit radius. {'; '.join(parts)}. Rows: every exploding add beside the "
+                  f"boss {beside:,.1f} DPS" + (f"; unknown-category adds doubled +{extra:,.1f}" if extra > 0 else "") +
+                  "; none in reach 0. Your area and damage modifiers on the explosion (UNVERIFIED) not read; the King's "
+                  "second-form totems (a kill row, UNVERIFIED) and the maze cultists (far from him) not counted"),
+        "play": (f"Kill the boss's adds right beside it so they explode on it: at the preset's placement {total:,.1f} "
+                 f"DPS, all beside it {beside:,.1f}, without it 0")}
+    return ([added_input("ZealousExplode", total)] if total > 0 else []), [note]

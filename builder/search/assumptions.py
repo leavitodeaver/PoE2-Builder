@@ -10167,6 +10167,13 @@ class Assumptions:
         hzshred_mods, hzshred_notes = models.hazard_shred_model([e["text"] for e in source_lines], stats, main, triggered,
                                                                 forbidden)  # (COVU6: Shredding Contraptions on the boss)
         mods, notes = mods + hzshred_mods, notes + hzshred_notes
+        if any(models.ZEALOUS_LINE.match(e["text"].strip()) for e in source_lines):  # (COVU8: Zealous Inquisition)
+            zi_boss = bosses.of(stats).name
+            zi_mods, zi_notes = models.zealous_explode_model(
+                [e["text"] for e in source_lines], zi_boss,
+                models.number(bosses.defence_vars(zi_boss)["enemyArmour"]),
+                models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
+            mods, notes = mods + zi_mods, notes + zi_notes
         reload_mods, reload_notes = ([], []) if main is not None and main.name == models.HAILSTORM_ROUNDS else (
             models.reloaded_recently_model([e["text"] for e in source_lines], stats))  # (MECHB31, MB-6; MECHB59: Hailstorm's row)
         mods, notes = mods + reload_mods, notes + reload_notes
