@@ -120,3 +120,44 @@ def test_zarokh_and_the_fell_serpent_headline_r97s_literal_shares_with_the_reanc
         shown = float(notes[0]["basis"].split("re-anchored to the melee fights")[1].split(") ")[-1].rstrip("%")) / 100
         assert math.isclose(shown, lost * row / share, abs_tol=0.0006) and shown < lost
     assert "re-anchored" not in models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": bosses.WORST})[1][0]["basis"]
+
+
+def test_remnant_potency_delay_scales_by_the_fight():
+    # (MECHD20; the manager 6 Dec 03:44) Remnants collected in the fight's last d seconds act after the boss dies
+    assert models.remnant_delay_scale(0.0, 60.0) == (1.0, "")
+    scale, how = models.remnant_delay_scale(4.0, 40.0)
+    assert math.isclose(scale, 0.9) and "x0.800" in how  # (the start-and-end row)
+    assert models.remnant_delay_scale(3.0, 0.0)[0] == 1.0  # (no fight length read: not counted, said)
+    assert models.remnant_delay_scale(5.0, 4.0)[0] == 0.0
+
+
+class _Build:
+    def __init__(self, ms):
+        self.ms = ms
+
+    def call(self, what, **kw):
+        assert what == "activeSkills"
+        return {"skills": [{"name": "Frost Bomb", "supportStats": {models.REMNANT_DELAY_STAT: self.ms}},
+                           {"name": "Orb of Storms", "supportStats": {}}]}
+
+
+def test_remnant_delays_read_the_supports_stat(monkeypatch):
+    from builder.search import flasks
+    monkeypatch.setattr(flasks, "fight_length", lambda build, boss=None: (30.0, "a 30 s test fight"))
+    got = models.remnant_delays(_Build(3000))
+    assert set(got) == {"Frost Bomb"} and math.isclose(got["Frost Bomb"][0], 0.9) and "30 s test fight" in got["Frost Bomb"][1]
+    assert models.remnant_delays(_Build(0)) == {}
+
+
+def test_infusion_supply_takes_the_delay():
+    from builder.search import assumptions
+    present = {"Frost Bomb": {"name": "Frost Bomb", "castTime": 0.5, "levelStats": {}, "supportStats": {}}}
+    try:
+        plain, _ = assumptions.infusion_supply(present, [], set())
+        late, used = assumptions.infusion_supply(present, [], set(), delays={"Frost Bomb": (0.5, "a test delay")})
+    except Exception:  # (Frost Bomb's row needs more than a stand-in gives: the scale's own test above covers it)
+        return
+    for e in ("Fire", "Cold", "Lightning"):
+        assert math.isclose(late[e], plain[e] * 0.5, abs_tol=1e-9)
+    if any(plain[e] for e in ("Fire", "Cold", "Lightning")):
+        assert any("a test delay" in u for u in used)

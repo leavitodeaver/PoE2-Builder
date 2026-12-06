@@ -1301,7 +1301,8 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
                     siphon: tuple[float, str] = (0.0, ""), bomb: tuple[float, str] = (0.0, ""),
                     orb: tuple[float, str] = (0.0, ""), far: bool = False,
                     verisium: tuple[float, str] = (0.0, ""),
-                    extraction: tuple[float, str] = (0.0, "")) -> tuple[dict[str, float], list[str]]:
+                    extraction: tuple[float, str] = (0.0, ""),
+                    delays: dict[str, tuple[float, str]] | None = None) -> tuple[dict[str, float], list[str]]:
     """Elemental Infusions per second by element ("Any": Verisium Infusions, usable as any element), and what makes them.
     `present`: the build's enabled skills by name; `lines`: its modifier lines; `ailments`: the resolver's active
     condition vars (which ailment Snap consumes), a set (each always up) or each var's share of the fight; `siphon`: Siphon Elements' Cold Remnants per second and how
@@ -1313,6 +1314,7 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
     made_by: dict[str, dict[str, float]] = {}  # (MECHC60: each source's own, for its additional-Remnant chance)
 
     def note(name: str, element: str, rate: float) -> None:
+        rate *= (delays or {}).get(name, (1.0, ""))[0]  # (MECHD20: models.remnant_delays, Remnant Potency's delay)
         made[element] = made.get(element, 0.0) + rate
         made_by.setdefault(name, {})[element] = made_by.get(name, {}).get(element, 0.0) + rate
 
@@ -1381,6 +1383,9 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
                         + (f" (its supports' {support - own:.0%})" if support - own > 0 else "")
                         + (f" (its quality's {own:.1%})" if own > 0 else "")
                         + (" (the generic line makes Infusion Remnants too: R59-9, MEDIUM-HIGH)" if general else ""))
+    for name in made_by:  # (MECHD20: Remnant Potency's delay, applied in note(); said once a source)
+        if (delays or {}).get(name, (1.0, ""))[0] < 1.0:
+            used.append(f"{name}: {delays[name][1]}")
     if any(EQUILIBRIUM.search(t) for t in texts):
         made = {EQUILIBRIUM_SHIFT[e]: r for e, r in made.items()}
         used.append("Elemental Equilibrium shifts each Remnant's element (Fire to Lightning, Lightning to Cold, Cold to Fire)")
@@ -11298,6 +11303,9 @@ class Assumptions:
                 if support > 0:
                     rate *= scale
                     condition = f"{condition}; its supports' +{support:.0%} additional Remnants"
+            if (delay := self.remnant_delay_of(name)) is not None:  # (MECHD20: Remnant Potency's delay)
+                rate *= delay[0]
+                condition = f"{condition}; {delay[1]}"
             supply += rate
             used.append(f"{name} {rate:.2f}/s ({condition})")
         if recovery_mod.RIP not in skip:  # (MECHC96: rip_kill_remnants' note; a support, so no REMNANT_SOURCES row)
@@ -11306,6 +11314,11 @@ class Assumptions:
                 supply += rip_rate
                 used.append(f"{recovery_mod.RIP} {rip_rate:.2f}/s ({rip_how})")
         return supply, used
+
+    def remnant_delay_of(self, name: str) -> tuple[float, str] | None:
+        """(MECHD20) (scale, how) of `name`'s Remnants for its supports' delay (models.remnant_delays), None without one."""
+        got = models.remnant_delays(self.build).get(name)
+        return got if got and got[0] < 1.0 else None
 
     def main_group_other_hits(self, skip: str) -> tuple[float, str]:
         """(MECHC45) (hits a second on the boss, how) of the main group's active skills other than `skip` (_skill_hits:
@@ -15127,7 +15140,8 @@ class Assumptions:
         orb = orb_remnants(build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
         supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
-                                       verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""))
+                                       verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
+                                       delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
         mods, notes = [], []
         for m in found:
             value, element, collected, seconds = float(m.group(1)), m.group(2).capitalize(), m.group(3).capitalize(), \
@@ -15168,7 +15182,8 @@ class Assumptions:
         orb = orb_remnants(build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
         supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
-                                       verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""))
+                                       verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
+                                       delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
         keep = infusion_keep(lines, getattr(build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
         if casts is not None:
             uses = max(0.0, float(casts))
@@ -18196,7 +18211,8 @@ class Assumptions:
         raw = build.call("activeSkills", levelStats=["Snap"])["skills"]  # (MECHC69: Snap's quality, SNAP_EXTRA_STAT)
         present = {s["name"]: s for s in raw if not s["disabled"]}
         supply, used = infusion_supply(present, texts, set(),
-                                       verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""))
+                                       verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
+                                       delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
         have = supply["Any"]
         if have <= 0:
             return 0.0, "the build makes no Verisium Infusion"

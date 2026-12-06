@@ -15252,7 +15252,8 @@ class Conditions:
                                extraction=(extraction_remnants(present, self._kills()[0], self._kills()[2],
                                                                extraction_shares(self.build, present))  # (A60-54)
                                            if any((s.get("supportStats") or {}).get(EXTRACTION_STAT) for s in present.values())
-                                           else (0.0, "")))
+                                           else (0.0, "")),
+                               delays=models.remnant_delays(self.build))  # (MECHD20: Remnant Potency's delay)
 
     def _open_weakness(self, texts: list[str]) -> tuple[float, str]:
         """(share of the fight's time the boss has an Open Weakness, how): open_weakness_share of PoB's Full DPS with
