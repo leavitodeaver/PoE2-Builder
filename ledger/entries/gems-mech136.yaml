@@ -175,10 +175,10 @@
   status: proposed
 
 - id: gem-mech136-warcry-knockback-wall-length
-  title: "Ancestral Cry's knockback and Glacial Bolt's wall length: no damage number moves against one boss (MECHB51's knockback ruling; geometry)"
+  title: "Ancestral Cry's knockback: no damage number moves against one boss (MECHB51's knockback ruling)"
   kind: gem_stat
-  skill: [Ancestral Cry, Glacial Bolt]
-  match: '^(warcries_knock_back_enemies|freezing_bolt_wall_maximum_length)$'
+  skill: [Ancestral Cry]  # (MECH142: Glacial Bolt's wall length left this entry: it decides the crystal count, WAITS RESEARCH)
+  match: '^(warcries_knock_back_enemies)$'
   replace: []
   confidence: MEDIUM
   notes: >-
@@ -188,11 +188,17 @@
     R42-26, MEDIUM-HIGH, the manager 08:07): pinnacle bosses are pushed 75% less far (MonsterUnique12), the base push is
     UNVERIFIED, no overcount is proven, so PoB's hits stay the headline; its LOW row is for a melee main knocking back on
     EVERY hit, which a Warcry's once-a-use push is not (a step back in after the cry, the same play). The Interrupt is the
-    boss's side (defence). freezing_bolt_wall_maximum_length (GlacialBoltWallPlayer 231, no text): the length of the
-    Ice Crystal walls; against one boss the walls' length moves nothing our models read (GEM36's Verglas reading counts
-    walls broken, one segment each; conditions' ground placement takes the walls at the target): geometry, as GEM30's
-    gem-gem30-no-effect-flags-and-geometry. (checked: each stat's GrantedEffectStatSets / Mods / PassiveSkills rows,
-    26650308; PoB lists both, maps neither)
+    boss's side (defence). (MECH142, re-checked by meaning, 5 Dec: no knockback reaches a damage number: checked every
+    Stats id holding knock with a damage / ailment / weakness / crit word and their GrantedEffectStatSets / Mods /
+    PassiveSkills rows, 26650308: aggravate_bleeding_on_attack_knockback_chance_% has no row; Punch Through's
+    apply_attack_projectile_weakness_%_per_1m_knockback sits on the support for Projectile Attacks (not a Warcry);
+    Knockback Wave fires on Stunned enemies, not on a knockback; Staggering Wounds / Whirling Assault knock back, they
+    read none; second source PoB's ModCache: its knockback lines are chances / distances only.)
+    (MECH142) freezing_bolt_wall_maximum_length LEFT this entry: the wall's length decides how many Ice Crystals a wall
+    holds, which GEM12's VRUUN_MAKERS reads ('at least 5 a wall', UNVERIFIED: no crystal count in the stats) and the
+    crystal-explosion readers (A61-5) will; 'moves nothing' was wrong by meaning. Kept at the lower reading (not zeroed),
+    claimed WAITS RESEARCH (crystals per metre of wall). (checked: each stat's GrantedEffectStatSets / Mods /
+    PassiveSkills rows, 26650308; PoB lists both, maps neither)
   sources: ["builder/search/models.py (knockback_note)", "builder/search/assumptions.py (Glacial Bolt walls, GEM36)",
             "ledger/entries/gems-gem30.yaml"]
   test_in_game: "Not needed."

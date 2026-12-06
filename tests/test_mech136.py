@@ -146,7 +146,8 @@ def test_timing_and_reach_stats_close_with_no_number():
                         ("tornado_pull_interval_ms", "Tornado"),
                         ("molten_blast_projectile_speed_as_%_of_attack_time", "Molten Blast"),
                         ("lightning_strike_maximum_action_distance_+_when_empowered", "Falling Thunder"),
-                        ("warcries_knock_back_enemies", "Ancestral Cry"), ("freezing_bolt_wall_maximum_length", "Glacial Bolt")):
+                        ("warcries_knock_back_enemies", "Ancestral Cry")):
+        # (MECH142: Glacial Bolt's wall length left its entry: it decides the crystal count, WAITS RESEARCH)
         # (MECH142: Primal Bounty's speed left this entry for model-mech142-primal-bounty-speed: test_mech142)
         entry = coverage.gem_stat_pattern_entry(stat, skill)
         assert entry is not None and entry.id in ("gem-mech136-timing-reach-no-number",
