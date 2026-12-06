@@ -19497,8 +19497,9 @@ class Assumptions:
             rate = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
             storm = {"hit": number((row or {}).get("AverageDamage")), "speed": number((row or {}).get("Speed")),
                      "cooldown": rate.get("cooldown"), "duration": rate.get("duration"), "element": element,
-                     "set": (row or {}).get("index")}
-        mods, notes, groups = models.tempest_caller_model(texts, stats, found, main, storm)
+                     "set": (row or {}).get("index"), "radius": number((row or {}).get("AreaOfEffectRadius")) / 10}
+        tc_stay = self.storm_stay(storm.get("radius"), storm.get("duration"))  # (MECHB116: the one rule)
+        mods, notes, groups = models.tempest_caller_model(texts, stats, found, main, storm, tc_stay)
         if granted is not None:  # (MECHB91: the storms' rate for MECH-A's bar readers, models.STORM_RATES_ATTR)
             rates = dict(getattr(build, models.STORM_RATES_ATTR, None) or {})
             crits = models.crits_per_second(stats) if main is not None and main.spell else 0.0
@@ -19508,9 +19509,17 @@ class Assumptions:
                     if groups and crits > 0 and speed > 0 else 0.0)
             rates[granted.group] = models.storm_rate_entry(
                 rate, number(storm.get("duration")) or models.STORM_DURATION,
-                notes[0]["basis"] if notes else "no storm counted")
+                notes[0]["basis"] if notes else "no storm counted", tc_stay[0])
             setattr(build, models.STORM_RATES_ATTR, rates)
         return mods, notes, {g: storm.get("set") for g in groups}
+
+    def storm_stay(self, radius: float | None, duration: float | None) -> tuple[float, float, str]:
+        """(MECHB116, models.storm_stay) the share of an Elemental Storm's life the boss stays in it, the every-move
+        row, how; against the request's boss and the build's hold of it (as moonbeam's reader)."""
+        from builder.search import bosses as storm_bosses
+        storm_boss = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
+                      or storm_bosses.DEFAULT, storm_bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}
+        return models.storm_stay(storm_boss, number(radius), number(duration))
 
     def hollow_resonance(self, texts: list[str], stats: dict, found: list[models.Skill], main: models.Skill | None
                          ) -> tuple[list[dict], list[dict], set[int]]:
@@ -19610,14 +19619,20 @@ class Assumptions:
                 feeders.append({"name": rname, "group": g["index"], "uses": uses, "crit": crit, "how": how,
                                 "types": set(skill_types_of(build.ctx, rname)), "weapons": row.get("weapons")})
         free = main_time_share(build, main, hits=False)
+        gm_stay = None
+        if skill_id == "ElementalStormPlayer":  # (MECHB116: the one rule, each storm at its radius and life)
+            gm_sets = build.call("setRates", index=own, active=position).get("sets") or []
+            gm_radius = max((number(x.get("AreaOfEffectRadius")) for x in gm_sets), default=0.0) / 10
+            gm_stay = self.storm_stay(gm_radius, own_row.get("duration"))
         got = models.granted_main_model(main, texts, feeders, free, own_row.get("cooldown"),
                                         number(build.call("stats", fields=["Str"]).get("Str")),
-                                        number(own_row.get("duration")), hand)
+                                        number(own_row.get("duration")), hand, gm_stay)
         if skill_id == "ElementalStormPlayer":  # (MECHB91: a storm main's rate for MECH-A's bar readers)
             rates = dict(getattr(build, models.STORM_RATES_ATTR, None) or {})
             note = (got[1][0] if got and got[1] else {})
             rates[own] = models.storm_rate_entry(number(note.get("value")), number(own_row.get("duration"))
-                                                 or models.STORM_DURATION, str(note.get("basis") or "no storm counted"))
+                                                 or models.STORM_DURATION, str(note.get("basis") or "no storm counted"),
+                                                 gm_stay[0] if gm_stay else 1.0)
             setattr(build, models.STORM_RATES_ATTR, rates)
         return got
 

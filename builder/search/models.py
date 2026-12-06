@@ -30574,12 +30574,33 @@ STORM_FIELDS = ("FireHitAverage", "ColdHitAverage", "LightningHitAverage")  # (P
 # main), each round; a group with no storm counted reads (0, 0, 0, why). Hits a second = storms up x 1 / 0.25 s (the
 # boss taken to stand in each storm all its duration, as the damage line: an OVERCOUNT where it walks out, MEDIUM).
 STORM_RATES_ATTR = "storm_rates"
+# (MECHB116; the one rule for a placed area, AUDIT60 A60-100 / AUDIT61 A61-6, MECHD9's survey row "Elemental Storm
+# (Tempest Caller) 5 s, ~2 m": x0.76 on the default boss; an OVERCOUNT) Each storm is "a stationary ... storm at a target
+# location" (ActiveSkills ElementalStorm): it stays where it was made while the boss moves. Each storm is made on the boss
+# (the crit that triggers it hit the boss, MEDIUM) and lives its Duration D (storms are not replaced: number_of_tornados_
+# allowed 50), so its hits reach the boss for bosses.stay_share(R, D) of its life, R its radius (PoB's set
+# AreaOfEffectRadius, the build's area lines in; ElementalStormPlayer's base 1.8 m without it). Rows: the boss standing
+# still (the old reading, x1), every move its mean length (moves="fixed"). Read for Tempest Caller's side storms
+# (tempest_caller_model), a storm main (granted_main_model) and the storms' hits for MECH-A's bars (storm_rate_entry).
+STORM_RADIUS = 1.8  # m (ElementalStormPlayer active_skill_base_area_of_effect_radius 18; PoB's radius read first)
 
 
-def storm_rate_entry(rate: float, duration: float, how: str) -> tuple[float, float, float, str]:
-    """(MECHB91) (storms a second, storms up at once, hits a second on the boss, how) for Build.storm_rates."""
+def storm_stay(boss: dict | None, radius: float, duration: float) -> tuple[float, float, str]:
+    """(MECHB116, above) (the share of a storm's `duration` s the boss stays in its `radius` m, the every-move-its-mean-
+    length row, how) for an Elemental Storm placed on the boss."""
+    radius = radius if radius > 0 else STORM_RADIUS
+    duration = duration if duration > 0 else STORM_DURATION
+    stay, how = bosses.stay_share(boss, radius, duration)
+    fixed = bosses.stay_share(boss, radius, duration, moves="fixed")[0]
+    return stay, fixed, how
+
+
+def storm_rate_entry(rate: float, duration: float, how: str, stay: float = 1.0) -> tuple[float, float, float, str]:
+    """(MECHB91) (storms a second, storms up at once, hits a second on the boss, how) for Build.storm_rates. `stay`
+    (MECHB116): the share of a storm's life the boss stays in it (storm_stay): its hits on the boss x that."""
     up = max(rate, 0.0) * max(duration, 0.0)
-    return max(rate, 0.0), up, up / STORM_INTERVAL, how
+    stay = min(max(stay, 0.0), 1.0)
+    return max(rate, 0.0), up, up * stay / STORM_INTERVAL, how
 
 
 def storm_element(stats: dict) -> str | None:
@@ -30589,10 +30610,11 @@ def storm_element(stats: dict) -> str | None:
     return kind if sums[kind] > 0 else None
 
 
-def tempest_caller_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, storm: dict
-                         ) -> tuple[list[dict], list[dict], set[int]]:
+def tempest_caller_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, storm: dict,
+                         stay: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict], set[int]]:
     """Tempest Caller's storms at the build's crit rate (comment above). `storm`: the storm group's PoB numbers,
-    {"hit", "cooldown", "duration", "element"}: (lines, notes, groups for Full DPS)."""
+    {"hit", "cooldown", "duration", "element"}: (lines, notes, groups for Full DPS). `stay` (MECHB116, storm_stay):
+    (the share of a storm's life the boss stays in it, the every-move row, how); None: the boss taken to stay (x1)."""
     if not any(TEMPEST_CALLER.search(t.strip()) for t in texts):
         return [], [], set()
     granted = next((s for s in skills if s.name == STORM_SKILL and s.group is not None
@@ -30613,15 +30635,18 @@ def tempest_caller_model(texts: list[str], stats: dict, skills: list[Skill], mai
     duration = number(storm.get("duration")) or STORM_DURATION
     rate = cooldown_trigger_rate(number(stats.get("Speed")), crits / number(stats.get("Speed")), cooldown)
     up = rate * duration
-    dps = number(storm.get("hit")) / STORM_INTERVAL * up
-    factor = up
+    there, there_fixed, there_how = stay if stay else (1.0, 1.0, "the boss taken to stay in each storm")
+    there = min(max(there, 0.0), 1.0)
+    dps = number(storm.get("hit")) / STORM_INTERVAL * up * there
+    factor = up * there
     note = {"label": label, "value": f"{dps:,.1f} DPS", "confidence": "MEDIUM",
             "basis": (f"{rate:.3f} storms a second (the main spell's {crits:.2f} crits a second and the {cooldown:.2f} s "
                       f"Cooldown: the next cast past the Cooldown, then the casts until one crits), each {duration:.2f} s: {up:.2f} up at once, each hitting "
                       f"every {STORM_INTERVAL:g} s for {number(storm.get('hit')):,.1f} ({element}, the main hit's highest "
                       f"element); PoB counts one storm always up (hit / 0.25 s) and the search left the group out of Full "
-                      f"DPS (0 before), so x{factor:.3f} on PoB's number. The boss taken to stay in each storm (an OVERCOUNT where it walks out); "
-                      "side spells' crits not counted"),
+                      f"DPS (0 before); each storm stays where it was made and the boss stays in it {there:.0%} of its life "
+                      f"({there_how}; MECHB116), so x{factor:.3f} on PoB's number. Rows: the boss standing still "
+                      f"x{up:.3f}; every move its mean length x{up * there_fixed:.3f}. Side spells' crits not counted"),
             "play": (f"Storms come from {main.name}'s crits on their own; cast at the boss so it stands in them. Without "
                      f"Tempest Caller +0; with it +{dps:,.1f} DPS")}
     mods = in_group([raw_mod("DPS", "MORE", 100 * (factor - 1), STORM_SKILL)], granted.group, {STORM_SKILL})
@@ -42116,10 +42141,12 @@ def granted_main_feed(skill_id: str, feeders: list[dict], strength: float = 0.0,
 
 def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict], free: float,
                        cooldown: float | None, strength: float = 0.0, duration: float = 0.0,
-                       hand: str | None = None) -> tuple[list[dict], list[dict]] | None:
+                       hand: str | None = None, stay: tuple[float, float, str] | None = None
+                       ) -> tuple[list[dict], list[dict]] | None:
     """(MECHB86, above) the main skill's trigger rate from the build's other skills (granted_main_feed's `feeders`)
     and the best free feeder pressed in the `free` share of the fight, or None when `main` isn't a granted skill this
-    model knows (or the build lacks its trigger line: the fallback stays). `cooldown` PoB's (None: the game's)."""
+    model knows (or the build lacks its trigger line: the fallback stays). `cooldown` PoB's (None: the game's).
+    `stay` (MECHB116, storm_stay): an Elemental Storm main's share of each storm's life the boss stays in it."""
     if main is None or main.skill_id not in GRANTED_MAINS:
         return None
     pattern, event, kind, base_cooldown = GRANTED_MAINS[main.skill_id]
@@ -42144,9 +42171,14 @@ def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict]
     storm = ""
     if main.skill_id == "ElementalStormPlayer":  # (PoB scores one storm always up: x the storms up at once)
         up = rate * (duration if duration > 0 else STORM_DURATION)
-        mods.append({**raw_mod("DPS", "MORE", 100 * (up - 1), main.name, tag=GRANTED_MAIN_ENTRY), "group": main.group})
+        there, there_fixed, there_how = stay if stay else (1.0, 1.0, "the boss taken to stay in each storm")
+        there = min(max(there, 0.0), 1.0)
+        mods.append({**raw_mod("DPS", "MORE", 100 * (up * there - 1), main.name, tag=GRANTED_MAIN_ENTRY),
+                     "group": main.group})
         storm = (f"; each storm lasts {duration if duration > 0 else STORM_DURATION:.2f} s, so {up:.2f} up at once on "
-                 "PoB's one storm always up (x that); its element is PoB's stat set's, not re-read from the triggering hit")
+                 f"PoB's one storm always up, x {there:.0%} of each storm's life the boss stays in it ({there_how}; "
+                 f"MECHB116): x{up * there:.3f} (rows: the boss standing still x{up:.3f}; every move its mean length "
+                 f"x{up * there_fixed:.3f}); its element is PoB's stat set's, not re-read from the triggering hit")
     parts = ", ".join(f"{f['name']} {f['events']:.2f}/s ({f['how']})" for f in counted) or "none"
     play = (f"Press {best['name']} in the time your other skills leave ({free:.0%} of the fight): it feeds {main.name}'s "
             f"trigger ({best['events'] * free:.2f} events a second; its own damage not added). Without it "

@@ -1,0 +1,16 @@
+# MECHB116 (6 Dec 2026): MECH-B. The one rule for placed areas (AUDIT60 A60-100 / AUDIT61 A61-6). Game 26650308.
+
+- id: model-mechb116-storm-stay
+  title: "Elemental Storm (Tempest Caller's side storms, a storm main, the storms' hits for the bars) reaches the boss only while it stays in each stationary storm: x bosses.stay_share(the storm's radius, its Duration) (an OVERCOUNT: every storm hit the boss all its life before)"
+  kind: model
+  model: storm_stay
+  stats: ["active_skill_base_area_of_effect_radius", "base_skill_effect_duration", "number_of_tornados_allowed"]
+  skill: ["Elemental Storm"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    ActiveSkills ElementalStorm: "Create a stationary Fire, Cold or Lightning storm at a target location for a
+    duration". Each storm made on the boss (the triggering crit hit it, MEDIUM), lives its Duration (not replaced: up to
+    50 storms), radius PoB's set AreaOfEffectRadius (base 1.8 m). MECHD9's survey row: x0.76 on the default boss. Rows:
+    the boss standing still (the old reading), every move its mean length. The boss's moves LOW (bosses.relocations).
+  sources: ["builder/search/models.py (STORM_RADIUS, storm_stay, storm_rate_entry, tempest_caller_model, granted_main_model)", "builder/search/assumptions.py (Assumptions.storm_stay, tempest_caller, granted_main)"]
+  status: proposed
