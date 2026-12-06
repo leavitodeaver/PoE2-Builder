@@ -7254,6 +7254,12 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + annihilation_mods, hand_notes + annihilation_notes
         build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates,
                                                     line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
+        if any(models.AMANAMU in names for names in supports.values()):  # (MECHD19: Amanamu's Tithe, R93-3)
+            tt_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                         or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
+                                             main.name if main is not None else ""))
+            tt_mods, tt_notes = models.amanamu_tithe_model(found, main, stats, supports, build.trigger_rates, tt_metres)
+            hand_mods, hand_notes = hand_mods + tt_mods, hand_notes + tt_notes
         # (MECHB9: the build's kills, enemies and own minions Killed (the ruling on A17-4), for on-Kill readers:
         # build.kills = (enemies/s, all/s, how); Heartbound Loop's damage taken at the minion-death rate: build.self_damage)
         build.kills = models.kill_rate(stats, *models.own_minion_kills(found, main, stats))  # (MECHB95: not the boss's)

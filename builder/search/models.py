@@ -23481,6 +23481,139 @@ def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: lis
         "play": ("Skewer a Skeleton next to the boss with each Offering Kulemak's Dominion supports, and recast it as "
                  f"its spike ends: your {main.name} then also hits around it.")}]
 
+
+# Amanamu's Tithe (MECHD19; RESEARCH93 R93-3, research/amanamus-tithe-abyssal-pool-r93.md: the pool MEDIUM, its weights
+# LOW). The support (SupportAmanamusTithePlayer, Persistent Minion skills only): "50% chance to gain an Abyssal Monster
+# Modifier for 20 seconds when a Minion from Supported Skills dies / Maximum 3 Abyssal Monster Modifiers gained this way"
+# (chance_%_to_gain_abyssal_modifier_on_minion_death 50, its only stat). PoB reads nothing of it (checked: SkillStatMap.lua
+# and Modules have no line for the stat; the vendored sup_str.lua lists it under constantStats only).
+# - Gains: 0.5 per death of a minion of a supported skill, from the BUILD's own deaths (minion_died_rate over the
+#   supported skills alone: Sacrifice, Minion Pact, Explosive Demise, the boss's hits, Offerings' impales; CLAUDE.md: no
+#   flat rate; none: 0 with its note). Temporary minions can't be supported (Persistent only), so they're never fed in.
+# - Held: at most 3, each 20 s. Headline: a gain at the cap is lost (Erlang's loss formula, exact for random gains at
+#   any duration); row: it replaces the oldest (E[min(3, gains in the last 20 s)]); which is right: UNVERIFIED.
+# - The pool: the 15 Abyssal mods with a player twin (AbyssMonsterModReplacement's 12 weighted + its 3 AbyssMods; the
+#   twins are in builder/data/beast_mods.json), equal draws, duplicates allowed (no data either way); row: the 12
+#   weighted only. Undying Will is worth 0 (0.4.0c; its twin's ignore_cannot_be_damaged_by_enemies 0).
+# - What a modifier is worth to you, read from the twins' daemons (beast_mods.json): a hit with a cooldown clock (the
+#   Crystalline Barrier's mines, 15 s, 218-327 Physical in 1.9 m, AMANAMU_MINES a trigger, R93-25's stand-in 1, row 3;
+#   taken to land on the boss, LOW); an aura ring about you (Soul Siphoner's 145.7 Physical a second in 2.4 m: only
+#   while you fight within it); Shade Walker's +20% Movement Speed for 3 s on its 6 s cooldown (AMANAMU_SHADE_UP of the
+#   time it is held, used on cooldown: LOW). The rest have no clock in the data (their object files' AI decides: Meteoric
+#   Demise, Eruption of Souls, Bubonic Trail, Kurgal's Last Gasp, the Geysers' and Shade Walker's grounds, Lithomantic
+#   Runes, Volatile Souls, Kulemak's Desecration) or no readable effect (Soul Eater: whom its souls' Attack Speed reaches
+#   and how long it holds: UNVERIFIED; Ulaman's Legion all 0; Amanamu's Void no stats): 0 each, with a note (CLAUDE.md:
+#   no source, no number). Each daemon's damage is its own (the twin's level row, not scaled by your modifiers, as the
+#   Tame Beast model reads them, LOW), after the boss's resistance; the boss's Armour against the Physical isn't applied
+#   (a small overcount, said). Moves: Persistent-minion builds that kill their own minions (DPS by tens a second; the
+#   Movement Speed line by a few %).
+AMANAMU = "Amanamu's Tithe"
+AMANAMU_STAT = "chance_%_to_gain_abyssal_modifier_on_minion_death"
+AMANAMU_CHANCE = 0.5
+AMANAMU_SECONDS = 20.0
+AMANAMU_MAX = 3
+AMANAMU_POOL = ("MonsterSoulEater1", "MonsterAbyssVolatileRocks1", "MonsterAbyssSiphonAura1", "MonsterAbyssImmuneAura1",
+                "MonsterAbyssFactionRunes", "MonsterAbyssMeteor", "MonsterAbyssApparitionBeamcaster",
+                "MonsterAbyssalCrystalMineWall1", "MonsterAbyssGeyserWalls1", "MonsterAbyssShadeWalker1",
+                "MonsterAbyssSoulcano1", "MonsterAbyssPustuleGround1",  # (the 12 weighted, 100 each)
+                "MonsterAbyssLastGasp1", "MonsterAbyssLightlessFaction1", "MonsterAbyssPitSplitting")  # (AbyssMods)
+AMANAMU_WEIGHTED = AMANAMU_POOL[:12]
+AMANAMU_MINES = 1  # mines a Crystalline Barrier trigger (R93-25: not in files or clips; stand-in 1, row 3; LOW)
+AMANAMU_SHADE = "MonsterAbyssShadeWalker1"
+AMANAMU_ENTRY = "model-mechd19-amanamus-tithe"
+
+
+def tithe_slots(gains: float, seconds: float = AMANAMU_SECONDS, cap: int = AMANAMU_MAX) -> tuple[float, float]:
+    """(modifiers held on average when a gain at the cap is lost (Erlang's loss formula), when it replaces the oldest
+    (E[min(cap, gains in the last `seconds`)])), at `gains` a second."""
+    a = max(gains, 0.0) * seconds
+    if a <= 0:
+        return 0.0, 0.0
+    terms = [a ** k / math.factorial(k) for k in range(cap + 1)]
+    lost = a * (1 - terms[-1] / sum(terms))
+    p = [math.exp(-a) * t for t in terms[:cap]]
+    kept = sum(k * pk for k, pk in enumerate(p)) + cap * (1 - sum(p))
+    return lost, kept
+
+
+def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAMU_MINES,
+                    catalog: dict | None = None) -> tuple[float, float, str]:
+    """(damage a second on the boss, Movement Speed % held, how) of one Abyssal modifier held by you (its player twin's
+    daemons, beast_mods.json; see above)."""
+    m = (catalog or beast_catalog())["mods"].get(mod_id) or {}
+    plate = m.get("plate") or mod_id
+    boss = bosses.of(stats)
+    after = lambda el: 1 - number(getattr(boss, el.lower(), 0)) / 100  # noqa: E731 (Physical: none; Armour not applied)
+    if mod_id == AMANAMU_SHADE:
+        buff = next((d for d in m.get("daemon") or [] if number((d.get("stats") or {}).get("base_movement_velocity_+%"))), {})
+        every, held = number(buff.get("cooldown")), number((buff.get("stats") or {}).get("base_skill_effect_duration")) / 1000
+        pct = number((buff.get("stats") or {}).get("base_movement_velocity_+%"))
+        up = min(1.0, held / every) if every > 0 else 0.0
+        return 0.0, pct * up, (f"{plate}: +{pct:g}% Movement Speed for {held:g} s every {every:g} s cooldown, used on "
+                               f"cooldown ({up:.0%} of the time, LOW: its trigger is the object file's); its blood "
+                               "ground has no clock in the data (0)")
+    clock = max((number(d.get("cooldown")) for d in m.get("daemon") or []), default=0.0)
+    dps, parts = 0.0, []
+    for d in m.get("daemon") or []:
+        if d.get("hit") and clock > 0:
+            hit = sum((lo + hi) / 2 * after(el) for el, (lo, hi) in d["hit"].items())
+            dps += hit * mines / clock
+            parts.append(f"{mines} x {hit:.0f} a hit every {clock:g} s (taken to land on the boss, LOW)")
+        elif d.get("dot") and number((d.get("geometry") or {}).get("origin")) == 3:  # (a ring about its owner: you)
+            radius = number(d["geometry"].get("radius"))
+            if metres <= radius + bosses.hit_radius(stats)[0]:
+                dot = sum(v * after(el) for el, v in d["dot"].items())
+                dps += dot
+                parts.append(f"{dot:.1f} a second in its {radius:g} m ring about you (you fight {metres:g} m away)")
+            else:
+                parts.append(f"its {radius:g} m ring about you misses the boss {metres:g} m away (0)")
+    if not parts:
+        parts.append("no clock or reach in the data (its object file decides), 0" if m.get("daemon") or m.get("stats")
+                     else "no readable effect, 0")
+    return dps, 0.0, f"{plate}: " + "; ".join(parts)
+
+
+def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, supports: dict[int, list[str]] | None,
+                        rates: dict[str, float] | None, metres: float, reading: str = "headline",
+                        catalog: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Amanamu's Tithe's Abyssal modifiers held by you at the supported minions' deaths (see above).
+    `reading`: "headline", "replace" (a gain at the cap replaces the oldest), "weighted" (the 12 weighted mods only),
+    "mines3" (3 mines a Crystalline Barrier trigger)."""
+    groups = {g for g, names in (supports or {}).items() if AMANAMU in names}
+    supported = [s for s in skills if s.group in groups and s.summon and s.summon.get("persistent")]
+    if not supported:
+        return [], []
+    label = "Amanamu's Tithe: Abyssal Monster Modifiers gained as your minions die*"
+    mine = [s for s in skills if not (s.summon or s.minion) or s in supported]
+    deaths, deaths_how = minion_died_rate(mine, main, stats, supports, 0.0, rates)
+    gains = AMANAMU_CHANCE * deaths
+    lost, kept = tithe_slots(gains)
+    held = kept if reading == "replace" else lost
+    pool = AMANAMU_WEIGHTED if reading == "weighted" else AMANAMU_POOL
+    mines = 3 if reading == "mines3" else AMANAMU_MINES
+    values = [tithe_mod_value(x, stats, metres, mines, catalog) for x in pool]
+    dps = held * sum(v[0] for v in values) / len(pool)
+    speed = held * sum(v[1] for v in values) / len(pool)
+    names = ", ".join(sorted({s.name for s in supported}))
+    if held <= 0:
+        return [], [{"label": label, "value": "0 held", "confidence": "MEDIUM", "entry": AMANAMU_ENTRY,
+                     "basis": f"no deaths of the supported minions ({names}): {deaths_how}", "play": ""}]
+    mods = []
+    if dps > 0:
+        mods.append(added_input("AmanamuTithe", dps))
+    if speed > 0:
+        mods.append(line("1% increased Movement Speed", speed))
+    return mods, [{
+        "label": label, "value": f"{held:.2f} held: +{dps:.1f} damage a second, +{speed:.2f}% Movement Speed",
+        "confidence": "LOW", "entry": AMANAMU_ENTRY,
+        "basis": (f"the supported minions ({names}) die {deaths:.3f} a second ({deaths_how}); {AMANAMU_CHANCE:.0%} a "
+                  f"death = {gains:.3f} gains a second, each held {AMANAMU_SECONDS:g} s, at most {AMANAMU_MAX}: "
+                  f"{lost:.2f} held (a gain at the cap lost; row 'replaces the oldest': {kept:.2f}). Each one of "
+                  f"{len(pool)} equal draws (RESEARCH93 R93-3; row: the 12 weighted): "
+                  + "; ".join(v[2] for v in values) + ". The daemons' damage is their own, not scaled by yours (LOW)"),
+        "play": (f"Keep killing your {names} (the build's own sources above): each death has a 50% chance to give you an "
+                 "Abyssal Monster Modifier for 20 s, up to 3.")}]
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 

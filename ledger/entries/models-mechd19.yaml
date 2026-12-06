@@ -1,0 +1,25 @@
+# Gem stats the models read, a model MECHD19 adds, or stats that move no number (MECHD19, 5 Dec 2026; the coverage
+# audit's gem-stat slices, the manager's 5 Dec brief). Kind `model` with `stats`: nothing is applied from here; the
+# coverage audit counts the listed stats of the listed skills as "fed to a custom model". Game files 26650308.
+
+- id: model-mechd19-amanamus-tithe
+  title: "Amanamu's Tithe: Abyssal Monster Modifiers gained as the supported minions die (their daemons' damage, Shade Walker's speed)"
+  kind: model
+  model: skill_models
+  stats: ["chance_%_to_gain_abyssal_modifier_on_minion_death"]
+  skill: ["Amanamu's Tithe"]
+  confidence: LOW
+  notes: "models.amanamu_tithe_model via Assumptions.models (after minion_died_rate). Gains 0.5 per death of a minion
+    of a supported (Persistent) skill, the deaths from the build's own sources (minion_died_rate over the supported
+    skills: Sacrifice, Minion Pact, Explosive Demise, the boss's hits, Offerings; none: 0 with its note; CLAUDE.md no
+    flat rate). At most 3 held, 20 s each: headline Erlang's loss formula (a gain at the cap lost), row replaces the
+    oldest. The pool (RESEARCH93 R93-3, MEDIUM; weights LOW): 15 Abyssal mods with player twins
+    (builder/data/beast_mods.json), equal draws, row the 12 weighted. Each twin's value from its daemons: Crystalline
+    Barrier's mines (15 s clock, 218-327 Physical, 1 a trigger: R93-25 stand-in, row 3; on the boss LOW), Soul
+    Siphoner's 145.7 Physical a second ring about you (2.4 m: only within it), Shade Walker's +20% Movement Speed 3 s
+    per 6 s (used on cooldown, LOW). The others have no clock or readable effect in the data (object-file AI; Undying
+    Will 0 since 0.4.0c; Ulaman's Legion all 0; Amanamu's Void none): 0 each, said. PoB reads nothing of the stat
+    (checked: SkillStatMap.lua / Modules, vendored PoB 0.23)."
+  sources: ["scratch/manager/research/amanamus-tithe-abyssal-pool-r93.md", "builder/search/models.py amanamu_tithe_model",
+            "builder/data/beast_mods.json", "scratch/manager/research/beast-storms-mines-shells-r94.md"]
+  status: proposed
