@@ -23428,28 +23428,87 @@ CRYSTAL_IMPALE_ENTRY = "model-gem70-crystalline-shards"
 CRYSTAL_WALLS = {"Glacial Bolt": (2, 8.0), "Frost Wall": (1, 7.0)}  # (walls a use, crystals a wall at base: R97-4, R48-7)
 CRYSTAL_WALL_LENGTH_STAT = "wall_maximum_length_+%"
 CRYSTAL_EXPLOSION_ENTRY = "model-gem74-ice-crystal-explosions"
+# (GEM75; AUDIT63 A63-16 (1), an OVERCOUNT) Only the crystals within an explosion's reach of the boss (its radius + his)
+# explode ON him. The segments stand ~0.8 m apart along the wall's line (R97-4 / R48-7: object_size 0.8 m; the art 0.76 m
+# Frost Wall, ~0.65 m Glacial Bolt at 85% scale, so 0.8 is the lower count), and a wall length modifier makes the wall
+# LONGER at the same spacing (R97-4: Ahn's Citadel lays it along a Fissure), so the extra crystals stand further off. A wall
+# placed on the boss (the walls spawn where the bolt lands, R97-4; Frost Wall is cast at the target) has 2 floor(reach /
+# 0.8) + 1 of its crystals in reach (headline: the boss at the line's middle; row: at its end, floor(reach / 0.8) + 1;
+# row: every crystal, GEM74's first reading). Glacial Bolt's two walls both taken through the boss (where they lie
+# relative to each other isn't in the files: UNVERIFIED, R97-4; the upper reading). Fortress I / II make the wall a CIRCLE
+# (wall_is_created_in_a_circle_instead, vendored PoB sup_int.lua 5015; R97-4): its crystals on a ring of circumference
+# length = crystals x 0.8 m, radius that / 2 pi, taken centred on the target (UNVERIFIED, MEDIUM-LOW): every crystal is in
+# reach when the ring's radius is within the reach, else the boss is taken at the ring (the line's count).
+CRYSTAL_SPACING = 0.8
+CRYSTAL_CIRCLE_STAT = "wall_is_created_in_a_circle_instead"
+# (GEM75; A63-16 (2), CLAUDE.md's no-flat-rate rule: an OVERCOUNT) The breaker's own rate: a crystal explodes only when a
+# break reaches it within its life. Whole-wall breakers (a Vruun's Aftermath Warcry, Embrace The Fall) at W uses a second
+# break every crystal standing, so a crystal is broken with chance 1 - e^(-W T) (T its life: Poisson in time, GEM20's
+# Frozen Locus reading); segment breakers (Gelid Palm ~4, Glacial Cascade / Fragmentation Rounds ~2, Freeze consumers 1)
+# break their segments a use each, at most what still stands: min(sum R_i x per break_i / the main's uses, the rest x
+# (1 - e^(-R T))). The main's own hits still break one a use (PoB's one, GEM74's floor: never below it). No breaker rate
+# given (a caller that doesn't read it): every use's crystals taken as broken (GEM74's reading, said in the note).
 
 
-def crystal_explosions_a_use(name: str, wall_pct: float, segments: float, whole: bool, stay: float = 1.0
-                             ) -> tuple[float, str]:
+def crystal_in_reach(per: float, reach: float | None, circle: bool = False, end: bool = False) -> tuple[float, str]:
+    """(GEM75, above) (a wall's crystals within `reach` m of the boss, how) for a wall of `per` crystals."""
+    if reach is None:
+        return per, "every crystal taken in reach (the reach not read)"
+    reach = max(number(reach), 0.0)
+    line = float((1 if end else 2) * math.floor(reach / CRYSTAL_SPACING) + 1)
+    if circle:
+        ring = per * CRYSTAL_SPACING / (2 * math.pi)
+        if ring <= reach:
+            return per, f"a ring of {ring:.2f} m radius round the boss, inside the {reach:.2f} m reach: all {per:.1f}"
+        return min(per, line), (f"a ring of {ring:.2f} m radius, wider than the {reach:.2f} m reach: the boss at the ring, "
+                                f"{min(per, line):g} in reach")
+    return min(per, line), (f"{min(per, line):g} of {per:.1f} within the {reach:.2f} m reach (0.8 m apart, the boss at "
+                            f"the line's {'end' if end else 'middle'})")
+
+
+def crystal_explosions_a_use(name: str, wall_pct: float, segments: float, whole: bool, stay: float = 1.0,
+                             reach: float | None = None, circle: bool = False,
+                             breakers: list[tuple[float, float, bool]] | None = None, uses: float = 0.0,
+                             seconds: float = 0.0, end: bool = False) -> tuple[float, str]:
     """(GEM74, above) (explosions on the boss a use, how) for Ice Crystal maker `name`: `wall_pct` its wall length %,
     `segments` a break takes (BREAK_SEGMENTS; 1 a single hit), `whole` a breaker taking the whole wall, `stay` the boss's
-    share of the crystals' time inside an explosion's reach (bosses.stay_share)."""
+    share of the crystals' time inside an explosion's reach (bosses.stay_share). (GEM75, A63-16) `reach` the explosion's
+    radius + the boss's (None: every crystal), `circle` a Fortress ring, `breakers` [(segments a break, uses a second,
+    whole)] the build's breakers at their own rates (None: not read), `uses` the main's uses a second, `seconds` the
+    crystals' life, `end` the row with the boss at a wall's end."""
     stay = min(max(number(stay), 0.0), 1.0)
     if name not in CRYSTAL_WALLS:
         return stay, f"one crystal a use (PoB's one) x {stay:.0%} the boss in its reach"
     walls, base = CRYSTAL_WALLS[name]
     per = base * max(0.0, 1.0 + number(wall_pct) / 100.0)
-    if whole:
-        broken = per * walls
+    near, near_how = crystal_in_reach(per, reach, circle, end)
+    standing = near * walls
+    if breakers is None:
+        if whole:
+            broken = standing
+        else:
+            seg = max(number(segments), 1.0)
+            broken = min(seg, near) * (walls if seg > 1 else 1)
+        rate_how = "the breakers' rates not read: every use's crystals taken as broken"
     else:
-        seg = max(number(segments), 1.0)
-        broken = min(seg, per) * (walls if seg > 1 else 1)
+        uses, seconds = max(number(uses), 0.0), max(number(seconds), 0.0)
+        live = [(max(number(s), 1.0), max(number(r), 0.0), bool(w)) for s, r, w in breakers if number(r) > 0]
+        whole_rate = sum(r for _, r, w in live if w)
+        part_rate = sum(r for _, r, w in live if not w)
+        caught = lambda rate: 1.0 - math.exp(-rate * seconds) if seconds > 0 else (1.0 if rate > 0 else 0.0)
+        by_whole = standing * caught(whole_rate)
+        left = standing - by_whole
+        by_part = 0.0
+        if part_rate > 0 and uses > 0:
+            per_use = sum(r * min(s, near) * (walls if s > 1 else 1) for s, r, w in live if not w) / uses
+            by_part = min(per_use, left * caught(part_rate))
+        broken = max(by_whole + by_part, 1.0)
+        rate_how = (f"breakers at their own rates: whole-wall {whole_rate:.2f} uses/s ({caught(whole_rate):.0%} of the "
+                    f"crystals broken within their {seconds:g} s), segment {part_rate:.2f} uses/s against the main's "
+                    f"{uses:.2f} a second: {by_whole:.2f} + {by_part:.2f}, at least the main's own one")
     return broken * stay, (f"{walls} wall(s) of ~{per:.1f} crystals a use (R97-4 / R48-7, wall length "
-                           f"{number(wall_pct):+g}%); the build's break takes "
-                           + ("every crystal" if whole else f"{min(max(number(segments), 1.0), per):g} a wall line"
-                              + (" on both walls" if walls > 1 and max(number(segments), 1.0) > 1 else ""))
-                           + f" (R49-4): {broken:.1f} explosions x {stay:.0%} the boss in their reach = {broken * stay:.2f}")
+                           f"{number(wall_pct):+g}%); in reach: {near_how}; {rate_how} (R49-4): {broken:.2f} explosions "
+                           f"x {stay:.0%} the boss in their reach = {broken * stay:.2f}")
 
 
 def crystal_explosion_model(main: Skill | None, scored: str | None, count: float, how: str,

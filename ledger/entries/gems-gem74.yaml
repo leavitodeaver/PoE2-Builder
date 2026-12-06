@@ -144,7 +144,15 @@
     Impale source (crystal_impale_sources: explosions a second = uses x this count; AUDIT61 A61-5's break-rate reading).
     Without a breaker PoB's one is kept (how the crystals break otherwise is UNVERIFIED; never zeroed). Midnight Zenith's
     crystals are MECHB55's model; Frozen Locus / Grim Pillars one a use.
+    GEM75 (AUDIT63 A63-16, two OVERCOUNTS fixed): only the crystals within the explosion's radius + the boss's of him
+    count (0.8 m apart along the line, a length support makes the wall longer, not denser: 2 floor(reach / 0.8) + 1 a
+    wall, the boss at its middle; rows: at its end, every crystal; a Fortress ring, wall_is_created_in_a_circle_instead,
+    all in reach when its radius is within the reach, centred on the target UNVERIFIED), and the breakers at their own
+    rates (Assumptions.crystal_breakers: whole-wall breakers catch 1 - e^(-W T) of the crystals, segment breakers their
+    segments a use x their uses / the main's, at most what still stands; the main's own one the floor).
   sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/glacial-bolt-wall-crystals-r97.md (R97-4)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/audit/AUDIT63.md (A63-16)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua 4986-5025 (Fortress I / II: the circle stat)",
             "builder/search/models.py (crystal_explosions_a_use, crystal_explosion_model)"]
   test_in_game: "Glacial Bolt next to a dummy, then a Vruun's Aftermath Warcry: count the explosions that hit the dummy."
   status: proposed

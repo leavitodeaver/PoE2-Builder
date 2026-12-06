@@ -6226,22 +6226,29 @@ def lamb_supported(build: Build) -> dict[str, bool]:
     return found
 
 
-def crystal_explosion_count(build: Build, name: str, index: int, spot: int) -> tuple[float, str]:
+def crystal_explosion_count(build: Build, name: str, index: int, spot: int,
+                            breakers: list[tuple[str, float, float, bool]] | None = None, end: bool = False
+                            ) -> tuple[float, str]:
     """(GEM74, models.crystal_explosions_a_use) Ice Crystal explosions on the boss a use of maker `name` (group `index`,
     its skill at `spot`): its wall length % (its supports' wall_maximum_length_+%), the build's breaker that takes the
     most (ICE_BREAKERS / BREAK_SEGMENTS; a Vruun's Aftermath Warcry or Embrace The Fall the whole wall; else 1), and the
-    boss's stay share in the explosion's reach (PoB's AreaOfEffectRadius of the explosion set) over the crystals' life."""
+    boss's stay share in the explosion's reach (PoB's AreaOfEffectRadius of the explosion set) over the crystals' life.
+    (GEM75, A63-16) Only the crystals within the explosion's radius + the boss's of him (a Fortress ring read from its
+    support stat), and `breakers` [(name, segments a break, uses a second, whole)] (Assumptions.crystal_breakers) at
+    their own rates against the main's uses (PoB's useRates speed); None: the rates not read (GEM74's reading)."""
     from builder.search import bosses
 
-    raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_WALL_LENGTH_STAT]) or {}).get("skills") or []
+    raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_WALL_LENGTH_STAT, models.CRYSTAL_CIRCLE_STAT]) or {}
+           ).get("skills") or []
     got = next((x for x in raw if x.get("name") == name and x.get("group") == index), {})
     wall_pct = number((got.get("supportStats") or {}).get(models.CRYSTAL_WALL_LENGTH_STAT))
+    circle = number((got.get("supportStats") or {}).get(models.CRYSTAL_CIRCLE_STAT)) > 0
     names = {x["name"] for g in build.groups() if g.get("enabled", True)
              for x in g.get("gems") or [] if x.get("enabled", True)}
-    breakers = sorted(n for n in names if n in models.ICE_BREAKERS)
+    breakers_named = sorted(n for n in names if n in models.ICE_BREAKERS)
     whole = models.ICE_WARCRY_SUPPORT in names or any(
-        models.BREAK_SEGMENTS.get(b, 1.0) >= models.WALL_SEGMENTS for b in breakers)
-    segments = max((models.BREAK_SEGMENTS.get(b, 1.0) for b in breakers), default=1.0)
+        models.BREAK_SEGMENTS.get(b, 1.0) >= models.WALL_SEGMENTS for b in breakers_named)
+    segments = max((models.BREAK_SEGMENTS.get(b, 1.0) for b in breakers_named), default=1.0)
     sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
     row = next((sets[k] for k in models.ICE_CRYSTAL_SETS.get(name, ()) if k in sets), {})
     radius = number(row.get("AreaOfEffectRadius")) / 10 or 2.0
@@ -6249,17 +6256,30 @@ def crystal_explosion_count(build: Build, name: str, index: int, spot: int) -> t
     boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     stay, stay_how = bosses.stay_share(boss, radius, seconds)
-    count, how = models.crystal_explosions_a_use(name, wall_pct, segments, whole, stay)
-    who = ((models.ICE_WARCRY_SUPPORT + " Warcries" if models.ICE_WARCRY_SUPPORT in names else "") + (
-        ", " if models.ICE_WARCRY_SUPPORT in names and breakers else "") + ", ".join(breakers)) or "the build's own hits (one)"
+    reach = radius + bosses.hit_radius(boss)[0]
+    rated, uses = None, 0.0
+    if breakers is not None:
+        rated = [(s, r, w) for _, s, r, w in breakers]
+        uses = number(next(iter(build.call("useRates", indices=[index])["rates"] or []), {}).get("speed"))
+    count, how = models.crystal_explosions_a_use(name, wall_pct, segments, whole, stay, reach, circle, rated, uses,
+                                                 seconds, end)
+    if breakers is not None:
+        who = ", ".join(f"{n} {r:.2f}/s" for n, _, r, _ in breakers) or "the build's own hits (one)"
+    else:
+        who = ((models.ICE_WARCRY_SUPPORT + " Warcries" if models.ICE_WARCRY_SUPPORT in names else "") + (
+            ", " if models.ICE_WARCRY_SUPPORT in names and breakers_named else "") + ", ".join(breakers_named)
+               ) or "the build's own hits (one)"
     return count, f"{how}; breaker: {who}; reach: {stay_how}"
 
 
-def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None) -> list[tuple[str, float, dict]]:
+def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None, breakers_of=None
+                           ) -> list[tuple[str, float, dict]]:
     """(GEM70, models.crystal_impale_row) impale_others sources for each enabled group whose Ice Crystal maker
     (models.ICE_CRYSTAL_SETS) holds Crystalline Shards (by its stats, activeSkills supportStats): its explosions a second
     (the main group's PoB use rate; a side group's as Assumptions' impale() reads one: PoB's trigger rate, else
-    conditions.skill_use_rate) x one explosion a use, each an Impaling hit of PoB's explosion-set AverageDamage."""
+    conditions.skill_use_rate) x one explosion a use, each an Impaling hit of PoB's explosion-set AverageDamage.
+    (GEM75, A63-16) `breakers_of(index, name)` (Assumptions.crystal_breakers) gives the breakers at their own rates; a
+    caller in Assumptions passes it (without it the rates aren't read: GEM74's reading)."""
     raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_IMPALE_STAT, models.CRYSTAL_COLD_IMPALE_STAT]) or {}
            ).get("skills") or []
     held = {}
@@ -6289,7 +6309,8 @@ def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None
         sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
         hit = next((number(sets[k].get("AverageDamage")) for k in models.ICE_CRYSTAL_SETS[name]
                     if k in sets and number(sets[k].get("AverageDamage")) > 0), 0.0)
-        count, _ = crystal_explosion_count(build, name, index, spot)  # (GEM74, A61-5: explosions on the boss a use)
+        count, _ = crystal_explosion_count(build, name, index, spot,  # (GEM74, A61-5: explosions on the boss a use)
+                                           breakers_of(index, name) if breakers_of is not None else None)
         got = models.crystal_impale_row(name, uses * count, hit, chance, number(row.get("LedgerImpaleEffect")) or 1.0, cold)
         if got is not None:
             out.append(got)
@@ -9315,7 +9336,8 @@ class Assumptions:
         if (main is not None and group and main.name in models.CRYSTAL_WALLS
                 and main.stat_set in models.ICE_CRYSTAL_SETS.get(main.name, ())):  # (GEM74, A61-5 / R97-4: crystals a use)
             spot = group.get("mainActiveSkill") or 1
-            count, count_how = crystal_explosion_count(build, main.name, group["index"], spot)
+            count, count_how = crystal_explosion_count(build, main.name, group["index"], spot,
+                                                       self.crystal_breakers(group["index"], main.name))
             ice_mods, ice_notes = models.crystal_explosion_model(main, main.stat_set, count, count_how, forbidden)
             hand_mods, hand_notes = hand_mods + ice_mods, hand_notes + ice_notes
             hit_cut(build, ice_mods, main.name)
@@ -18427,6 +18449,27 @@ class Assumptions:
             hit = max((number(x.get("AverageDamage")) for x in sets), default=0.0)
         how = "; ".join(f"{r.get('name')} {u:.2f} uses/s ({why})" for r, u, why in rows) or "no Frost Wall group"
         return uses, speed, how, life, hit
+
+    def crystal_breakers(self, main_index: int, main_skill: str) -> list[tuple[str, float, float, bool]]:
+        """(GEM75, A63-16; models.crystal_explosions_a_use) the build's Ice Crystal breakers at their own rates, as
+        locus_breaks finds them (_side_rows: ICE_BREAKERS groups and Vruun's Aftermath Warcry groups; Freeze consumers
+        from conditions.side_consumes, one segment each): [(name, segments a break, uses a second, whole wall)]. A group
+        with Vruun's Aftermath or Embrace The Fall breaks the whole wall; else its breaker's BREAK_SEGMENTS (1 unlisted)."""
+        on = lambda g: [x["name"] for x in g.get("gems") or [] if x.get("enabled", True)]
+        consumers = (conditions_mod.side_consumes(self.build, main_skill).get("Freeze") or (0.0, "", ""))
+        named = set(re.findall(r"(?:^|; )([^;(]+?) \(", consumers[1]))
+        gems = {g["index"]: on(g) for g in self.build.groups()}
+        rows = self._side_rows(main_index, lambda g: any(
+            n in models.ICE_BREAKERS and n not in named for n in on(g)) or models.ICE_WARCRY_SUPPORT in on(g))
+        out = []
+        if number(consumers[0]) > 0:
+            out.append(("Freeze consumers", 1.0, number(consumers[0]), False))
+        for brk_row, brk_uses, _ in rows:
+            brk_gems = gems.get(brk_row.get("index"), [])
+            brk_segs = max([models.BREAK_SEGMENTS.get(n, 1.0) for n in brk_gems if n in models.ICE_BREAKERS], default=1.0)
+            brk_whole = models.ICE_WARCRY_SUPPORT in brk_gems or brk_segs >= models.WALL_SEGMENTS
+            out.append((str(brk_row.get("name")), brk_segs, brk_uses, brk_whole))
+        return out
 
     def locus_breaks(self, main_index: int, main_skill: str) -> tuple[float, str]:
         """(the build's Ice Crystal breaker uses a second, how) for models.frozen_locus_model (GEM20): its groups with an
