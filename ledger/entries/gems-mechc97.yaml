@@ -57,7 +57,12 @@
     PoB map body), and the number it labels is mapped through the real stat (e.g. Pinnacle of Power's
     elemental_power_elemental_damage_+%_final_per_power_charge, other.lua 12728). No reader of ours reads any (checked:
     grep "_is_gem" over builder/ and engine/: only the coverage classifier). Second source: poe2db's gem pages show the
-    flags as quality wording only (not checked page by page: UNVERIFIED per page).
+    flags as quality wording only (not checked page by page: UNVERIFIED per page). Re-verified by meaning (MECHC100,
+    6 Dec; checked: every Stats row whose id ends "_is_gem", 50, game 26744644: each of the 41 found in the .csd
+    description blocks (all 588 files) sits in a block BESIDE its real stat, never alone, so it never makes a line of its
+    own; none is carried by a Mod (Stat1-6), a PassiveSkills row or GrantedEffectQualityStats (Stats / AltStats); they
+    appear only as GrantedEffectStatSets ImplicitStats (133) / IgnoredStats (1), i.e. constant flags on the gems; the
+    patch-notes archive has no hit for "quality_display|is_gem", which is not evidence of absence).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua"]
   test_in_game: "Not needed."
   status: proposed

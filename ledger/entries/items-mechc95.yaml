@@ -33,7 +33,12 @@
     time cost counted": boss_hits.red_flash_time_share, red_flash_avoid_seconds at the build's own roll time), so rolling
     through instead of out costs the same roll and saves no hit (MECHD10's note at red_flash_avoid_seconds); the other
     hits' dodge share is THE USER's 2 in 3 by movement (ON_YOU_DODGE), which the line doesn't change. Only the "tanks"
-    row (red-flash hits land in full) would differ: a row, not the headline. (poe2db not checked.)
+    row (red-flash hits land in full) would differ: a row, not the headline. (poe2db not checked.) Re-verified by
+    meaning for DPS (MECHC100, 6 Dec; checked: every Stats id, game 26744644, holding "dodge" with avoid / on_ / when
+    (22: roll-triggered effects such as Cast on Dodge's energy, caltrops, crossbow bolts, Guard on roll, which fire on the
+    ROLL, not on a hit it avoids, so this line moves none of them) and every id for an "on / when / after avoiding or
+    evading" payoff (none outside Heist): nothing pays off on a hit avoided by rolling, so no DPS line moves; the
+    defensive "tanks" row stays as said.)
   sources: ["builder/search/boss_hits.py (red_flash_time_share, red_flash_avoid_seconds, ON_YOU_DODGE)"]
   status: proposed
 
