@@ -59,3 +59,31 @@ def test_the_storms_hits_for_the_bars_read_the_stay():
 def test_the_storm_stay_switch_reads_the_old_reading(monkeypatch):
     monkeypatch.setattr(models, "STORM_STAY", False)
     assert models.storm_stay(BOSS, 1.8, 5.0)[:2] == (1.0, 1.0)
+
+
+def test_a_placed_skill_keeps_the_boss_for_the_stay_share_of_its_window():
+    # a side Thunderstorm pressed once per its 12 s: the boss stays in its 2.3 m for stay_share(2.3, 12)
+    factor, notes = models.placed_skill_model("Thunderstorm", 1 / 12, 12.0, 2.3, BOSS, "once per its duration")
+    want = bosses.stay_share(BOSS, 2.3, 12.0)[0]
+    assert factor == pytest.approx(want) and 0 < factor < 1
+    assert "standing still x1" in notes[0]["basis"] and "side skill" in notes[0]["label"]
+    # a main recast every 0.5 s: the window is 0.5 s, so it loses far less
+    main_factor, notes = models.placed_skill_model("Thunderstorm", 2.0, 12.0, 2.3, BOSS, "PoB's Speed", main=True)
+    assert main_factor == pytest.approx(bosses.stay_share(BOSS, 2.3, 0.5)[0]) and main_factor > factor
+    assert "the main skill" in notes[0]["label"]
+
+
+def test_a_placed_skill_reads_its_base_radius_and_duration_without_pob_s():
+    factor, _ = models.placed_skill_model("Solar Orb", 0.0, 0.0, 0.0, BOSS, "none")
+    assert factor == pytest.approx(bosses.stay_share(BOSS, 2.5, 10.0)[0])
+
+
+def test_the_tornado_row_says_it_may_follow_the_boss():
+    _, notes = models.placed_skill_model("Tornado", 0.125, 8.0, 3.0, BOSS, "x")
+    assert "follows the boss x1 (UNVERIFIED)" in notes[0]["basis"]
+
+
+def test_other_skills_and_the_switch_read_pob_s(monkeypatch):
+    assert models.placed_skill_model("Fireball", 1.0, 8.0, 3.0, BOSS, "x") == (1.0, [])
+    monkeypatch.setattr(models, "PLACED_STAY", False)
+    assert models.placed_skill_model("Tornado", 0.125, 8.0, 3.0, BOSS, "x") == (1.0, [])

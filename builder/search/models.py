@@ -30598,6 +30598,68 @@ def storm_stay(boss: dict | None, radius: float, duration: float) -> tuple[float
     return stay, fixed, how
 
 
+# (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; MECHD9's survey's "PoB only" list, scratch/mechd9/survey.md
+# in mech4: "Owner: MECH-B (skills / totems) for a new reader"; an OVERCOUNT) Skills whose damage comes from something
+# left where it was cast, which PoB scores as on the boss all its life, with no model of ours cutting it (checked: grep of
+# models.py / assumptions.py / conditions.py for each name near stay_share / still_there, 6 Dec: none for their damage;
+# conditions' LINGERING_HITS cuts a SIDE Thunderstorm's / Solar Orb's HITS ON THE BARS only, not their damage). Game
+# 26650308 (ActiveSkills / GrantedEffectStatSets): {name: (base radius m, base duration s, what, confidence)}:
+#   - Tornado (TornadoPlayer: radius 30, base_skill_effect_duration 8000, number_of_tornados_allowed 1): "Create a storm
+#     that sucks in enemies"; it carries tornado_movement_speed_+%_final -50, so it moves: whether it follows the boss is
+#     UNVERIFIED (MECHD21's one_rule.md: "a placed Tornado: UNVERIFIED whether it moves"): the lower reading (it stays)
+#     the headline, a row "it follows the boss" x1;
+#   - Thunderstorm (radius 23, 12000 ms, Limit 1 as conditions' LINGERING_HITS): "Conjure a thunderstorm ... in an area";
+#   - Solar Orb (radius 25, 10000 ms, solar_orb_base_maximum_number_of_orbs 1): "Create a fiery Orb that periodically
+#     releases fiery pulses";
+#   - Thrashing Vines (radius 25, 8000 ms, base_number_of_awakened_forests_allowed 1): "huge vines ... emerge randomly
+#     within the target area".
+# Each placed on the boss lives T = the shorter of its Duration (PoB's, the build's modifiers in) and the build's own
+# interval between uses (a player recasts it on the boss: MECHD9's reader rule, the manager 26 Nov 06:30; a main at its
+# PoB Speed, a side group at its use rate, conditions.skill_use_rate: its press choice, else once per its duration), and
+# the boss stays in it bosses.stay_share(R, T) of that, R its radius (PoB's AreaOfEffectRadius, else the base). Older
+# copies the boss walks back into aren't counted (the lower reading). Rows: the boss standing still x1 (PoB's), every
+# move its mean length. Not here (named): Vine Arrow (its arrow's impact and its vines' DoT share one score: a set-
+# aware reader is a GAP), Profane Ritual (on a Corpse, not at the boss: where corpses lie is UNVERIFIED), Flame Wall (a
+# wall in front of you: its burn's width UNVERIFIED), His Foul Emergence / Spear of Solaris / Hammer of the Gods (their
+# landing delays not read: a GAP for DELAYED_LANDING), Rain of Arrows (~0.1 s delays: small).
+PLACED_SKILLS: dict[str, tuple[float, float, str, str]] = {
+    "Tornado": (3.0, 8.0, "a Tornado left where it was cast (it moves: whether it follows the boss UNVERIFIED)",
+                "LOW-MEDIUM"),
+    "Thunderstorm": (2.3, 12.0, "a stationary thunderstorm over an area", "MEDIUM-LOW"),
+    "Solar Orb": (2.5, 10.0, "an Orb left where it was cast, pulsing", "MEDIUM-LOW"),
+    "Thrashing Vines": (2.5, 8.0, "vines emerging within the targeted area", "MEDIUM-LOW"),
+}
+PLACED_FOLLOWS = {"Tornado"}  # (a row: it follows the boss, x1; UNVERIFIED)
+PLACED_STAY = os.environ.get("POE2_PLACED_STAY", "1") != "0"  # (POE2_PLACED_STAY=0: PoB's reading, for probes)
+
+
+def placed_skill_model(name: str, uses: float, duration: float, radius: float, boss: dict | None, how: str,
+                       main: bool = False) -> tuple[float, list[dict]]:
+    """(MECHB116, above) (the factor on `name`'s damage, notes): `uses` a second (the build's), `duration` / `radius`
+    PoB's (0: the base), `boss` the request's boss for bosses.stay_share, `how` where the uses come from."""
+    if name not in PLACED_SKILLS or not PLACED_STAY:
+        return 1.0, []
+    base_r, base_d, what, conf = PLACED_SKILLS[name]
+    radius = radius if radius > 0 else base_r
+    duration = duration if duration > 0 else base_d
+    window = min(duration, 1.0 / uses) if uses > 0 else duration
+    stay, stay_how = bosses.stay_share(boss, radius, window)
+    fixed = bosses.stay_share(boss, radius, window, moves="fixed")[0]
+    stay = min(max(stay, 0.0), 1.0)
+    rows = f"Rows: the boss standing still x1 (PoB's); every move its mean length x{fixed:.3f}"
+    if name in PLACED_FOLLOWS:
+        rows += f"; the {name} follows the boss x1 (UNVERIFIED)"
+    note = {"label": f"{name}: the boss stays in it ({'the main skill' if main else 'a side skill in Full DPS'})*",
+            "value": f"x{stay:.3f}", "confidence": f"{conf} (the boss's moves LOW)",
+            "basis": (f"{what}: PoB scores it on the boss all its life. Each one is placed on the boss and lives "
+                      f"{window:.2f} s (the shorter of its {duration:.2f} s Duration and the {1.0 / uses if uses > 0 else 0:.2f} s "
+                      f"between your uses: {how}); its {radius:.2f} m area keeps the boss {stay_how} (MECHB116, the one "
+                      f"rule for a placed area): x{stay:.3f}. {rows}"),
+            "play": (f"Recast {name} on the boss when it walks out of it: the more often you recast it, the less it "
+                     "loses")}
+    return stay, [note]
+
+
 def storm_rate_entry(rate: float, duration: float, how: str, stay: float = 1.0) -> tuple[float, float, float, str]:
     """(MECHB91) (storms a second, storms up at once, hits a second on the boss, how) for Build.storm_rates. `stay`
     (MECHB116): the share of a storm's life the boss stays in it (storm_stay): its hits on the boss x that."""

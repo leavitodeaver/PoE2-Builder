@@ -14,3 +14,20 @@
     the boss standing still (the old reading), every move its mean length. The boss's moves LOW (bosses.relocations).
   sources: ["builder/search/models.py (STORM_RADIUS, storm_stay, storm_rate_entry, tempest_caller_model, granted_main_model)", "builder/search/assumptions.py (Assumptions.storm_stay, tempest_caller, granted_main)"]
   status: proposed
+
+- id: model-mechb116-placed-skills
+  title: "Tornado, Thunderstorm, Solar Orb and Thrashing Vines (PoB-only placed skills) reach the boss only while it stays in what was left where they were cast: x bosses.stay_share(radius, the shorter of the Duration and the interval between uses) on the main's DPS or a side group's Full DPS entry (an OVERCOUNT: PoB scores them on the boss all their life)"
+  kind: model
+  model: placed_skill_model
+  stats: ["base_skill_effect_duration", "active_skill_base_area_of_effect_radius", "number_of_tornados_allowed", "solar_orb_base_maximum_number_of_orbs", "base_number_of_awakened_forests_allowed", "tornado_movement_speed_+%_final"]
+  skill: ["Tornado", "Thunderstorm", "Solar Orb", "Thrashing Vines"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHD9's survey "PoB only" list (owner MECH-B for a new reader). Game 26650308 radii / durations: Tornado 3.0 m 8 s,
+    Thunderstorm 2.3 m 12 s, Solar Orb 2.5 m 10 s, Thrashing Vines 2.5 m 8 s; PoB's own radius / Duration read first.
+    Window T = min(Duration, 1 / uses) (MECHD9's reader rule); the main at PoB's Speed, a side group at
+    conditions.skill_use_rate. Rows: boss still x1, every move its mean length; Tornado: follows the boss x1 (UNVERIFIED,
+    it has tornado_movement_speed). Not here: Vine Arrow, Profane Ritual, Flame Wall, His Foul Emergence, Spear of Solaris,
+    Hammer of the Gods, Rain of Arrows (named GAPs). POE2_PLACED_STAY=0: PoB's reading.
+  sources: ["builder/search/models.py (PLACED_SKILLS, placed_skill_model)", "builder/search/assumptions.py (placed_skills, its call after voltaic_wall)"]
+  status: proposed

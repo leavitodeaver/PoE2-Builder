@@ -4659,6 +4659,50 @@ def voltaic_wall(build: Build, main: models.Skill | None, stats: dict) -> tuple[
     return [], notes
 
 
+def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(MECHB116, models.placed_skill_model) (mods, notes) for the skills in models.PLACED_SKILLS left where they were
+    cast: each enabled group holding one that the score counts (the main group; a group in Full DPS while the score
+    reads it), its uses a second (the main: PoB's Speed; a side group: conditions.skill_use_rate, its press choice
+    else once per its duration), Duration (useRates) and radius (setRates' AreaOfEffectRadius), the boss's stay. The
+    main skill: a DPS MORE (a hit cut, as voltaic_wall); a side group: its Full DPS entry's scale (entry_scales)."""
+    from builder.search import bosses
+    placed_boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+                   or bosses.DEFAULT, bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    full = bool(getattr(build.objective, "full", False))
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group else None
+    choices = models.press_choices(build)
+    placed_mods, placed_notes = [], []
+    for placed_group in build.groups():
+        if not placed_group["enabled"]:
+            continue
+        for n, sk in enumerate(placed_group.get("skills") or [], 1):
+            name = sk.get("name")
+            if name not in models.PLACED_SKILLS or sk.get("disabled"):
+                continue
+            own_main = main is not None and main.name == name and placed_group["index"] == main_index
+            if not own_main and not (placed_group.get("fullDPS") and full):
+                continue
+            prow = next(iter(build.call("useRates", indices=[placed_group["index"]], actives=[n])["rates"]), None) or {}
+            if own_main:
+                uses, how = models.number(stats.get("Speed")), "the main skill at PoB's Speed"
+            else:
+                uses, how, _ = conditions_mod.skill_use_rate({**prow, "repeats": 1}, choices)
+            psets = build.call("setRates", index=placed_group["index"], active=n).get("sets") or []
+            radius = max((models.number(x.get("AreaOfEffectRadius")) for x in psets), default=0.0) / 10
+            factor, notes = models.placed_skill_model(name, uses, models.number(prow.get("duration")), radius,
+                                                      placed_boss, how, main=own_main)
+            placed_notes += notes
+            if abs(factor - 1.0) <= 1e-9:
+                continue
+            if own_main:
+                placed_mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (factor - 1), name), factor))
+            else:
+                scales = build.objective.entry_scales
+                scales[name] = scales.get(name, 1.0) * factor
+    return placed_mods, placed_notes
+
+
 def _spark_count(build: Build, group: dict, position: int) -> tuple[float, float]:
     """The triggered Spark's (projectiles a trigger, their life in s) from setRates (PoB's ProjectileCount / Duration;
     0 when PoB gives none)."""
@@ -8771,6 +8815,9 @@ class Assumptions:
         wall_mods, wall_notes = voltaic_wall(build, main, stats)  # (GEM58: the wall Hits every 250 ms while the boss
         hand_mods, hand_notes = hand_mods + wall_mods, hand_notes + wall_notes  # stays in it; side: its entry scale)
         hit_cut(build, wall_mods, main.name if main is not None else None)
+        placed_mods, placed_notes = placed_skills(build, main, stats)  # (MECHB116: the one rule, PoB-only placed skills)
+        hand_mods, hand_notes = hand_mods + placed_mods, hand_notes + placed_notes
+        hit_cut(build, placed_mods, main.name if main is not None else None)
         hand_mods += [models.added_input("VoltaicBeams", beams)] if beams > 0 else []
         hand_notes += beam_notes
         shred, shred_notes = shred_fragments(build, main, self.cut_entries)  # (GEM26: on hits vs a Frozen boss; PoB's
