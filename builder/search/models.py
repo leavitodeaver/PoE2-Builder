@@ -42374,6 +42374,10 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
     for c in companions:
         for mod_id in list(c.get("mods") or [])[:BEAST_KEEP]:
             m = catalog["mods"].get(mod_id) or {}
+            if mod_id == MAGMA_BARRIER_MOD and (barrier := magma_barrier_body(m, c.get("level"))):  # (BEAST11)
+                out.append({**barrier, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
+                            "mid": c.get("mid"), "label": beast_mod_label(mod_id, catalog), "reach": c.get("reach"),
+                            "alive": c.get("alive", 1.0)})
             if m.get("kind") in ("ground", "burst"):
                 body = m["ground"] if m["kind"] == "ground" else {**m["burst"], "type": "burst"}
                 factor, scaled = beast_level_scale(body.get("growth"), c.get("level"))  # (BEAST11)
@@ -42513,6 +42517,9 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                    "the guides agree); row, the plain player row " + str(m.get("player_twin")) + ": "
                    + ", ".join(f"{k} {v:g}" for k, v in m["player_twin_stats"].items())
                    + " (the STOLEN copy's, Headhunter / Behead, by R90-3's reading)")
+    elif mod_id == MAGMA_BARRIER_MOD:  # (BEAST11: magma_barrier_model, an added source in the beast's own damage)
+        how.append(f"{m['basis']}: its explosions from the boss's hits on the beast are added outside PoB (models."
+                   "magma_barrier_model, LOW)")
     else:
         how.append(f"not read (object file): {m['basis']}; 0")
     return mods, how
@@ -47302,7 +47309,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
                       split: float = 0.5, routed: tuple[float, float] | None = None,
                       shield: tuple[float, float, float, float] | None = None, minion: bool = True,
-                      proximal: float = 0.0) -> tuple[float, str]:
+                      proximal: float = 0.0, on_rows=None) -> tuple[float, str]:
     """(one minion's deaths a second to the boss's hits, how) for minion skill `name` (see MINION_CATCH's note).
     `proximal` (MECHB115, PROXIMAL_MOD's note): metres beyond which the boss can't damage it (0: no such mod).
     `minion` (MECHB112, BOSS_MINION_PENALTY's note): the boss skills' damage against player minions applies (False for
@@ -47316,7 +47323,10 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     ranged minion at its attack range, MINION_PACK_ROWS' / MINION_AREA_ROWS' keys, or a row's flat share of uses;
     `player`: your distance from the boss in metres
     (None: not read); `split`: 1 / (N + 1), N your Reviving minions; `routed` (MECHB104, COMPANION_ROUTED): (the share of
-    the boss's uses that land on you, the damage each such use moves from you to this minion's Life)."""
+    the boss's uses that land on you, the damage each such use moves from you to this minion's Life).
+    `on_rows` (BEAST11, magma_barrier_model): called
+    once a preset with (preset, seconds between its uses, [(the chance a use lands on this minion, the hit it takes
+    after its defences)]): the same reach this function reads, nothing changed in its answer."""
     pool = number(life) + number((defence or {}).get("EnergyShield"))
     flat = catch if isinstance(catch, (int, float)) else None
     if shield is not None and pool > 0 and min(number(shield[0]), 1.0) > 0:  # (MECHB109: Bone Offering's shield)
@@ -47376,6 +47386,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         lethal, chip, reach, kinds, walk = 0.0, 0.0, 0.0, {}, {}
         big: dict[float, float] = {}  # (MECHB109: hits over Bone Offering's threshold while shielded)
         against = boss_minion_penalty(preset) if minion else {}  # (MECHB112: BOSS_MINION_PENALTY's note)
+        landed = []  # (BEAST11: on_rows)
         for row in rows:
             hit = sum(_minion_hit_taken(defence, kind, raw * boss_hits.part_factor(kind, origin))
                       for kind, (raw, origin) in row["hit"].items())
@@ -47396,6 +47407,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
             if _SHIELD_NOW[1] > 0 and hit > _SHIELD_NOW[1] and chance > 0:  # (its absorbed big hits, thinned below)
                 big[hit] = big.get(hit, 0.0) + chance
                 continue
+            landed.append((chance, hit))
             if chance > 0 and hit > 0:  # (rounded to 2% of the pool: the walk's size and cache)
                 size = 1.0 if hit >= pool else min(max(round(hit / pool * 50), 1) / 50, 0.98)
                 walk[size] = walk.get(size, 0.0) + chance
@@ -47439,6 +47451,8 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
             walk = joint
             routed_how = (f"; it also takes {number(routed[1]):,.0f} of your hit on the {land_you:.0%} of uses that land "
                           "on you (damage your build moves to it before you)")
+        if on_rows is not None:
+            on_rows(preset, every, landed)
         # (MECHB90: one minion's Life walked hit by hit, healed between; before: the one-hit kills plus the mean chip less
         # the regeneration over its pool, which counted overkill and never let a chipped minion die to a smaller hit)
         part = round(number(life) / pool, 3)
@@ -51551,3 +51565,84 @@ def herald_hinder_mods(stats: dict, quality_chance: float, texts: list[str],
                   "Hindered box: an UNDERCOUNT on add presets, routed)"),
         "play": ("Herald of Plague with quality: kill Poisoned adds beside the boss and the spread Hinders it. Without "
                  f"adds: 0; with this preset's: Hindered {up:.0%} of the fight.")}]
+
+
+
+# Magma Barrier on a tamed beast (BEAST11; RESEARCH96 R95-23 (e), research/tamed-beast-object-mods-player-twins-r96.md;
+# MECHD19 dropped its claim to BEAST; before, "not read (object file)": 0, an UNDERCOUNT). KeywordPopups MonsterMagmaBarrier1:
+# "Monster creates a 90% damage absorption barrier that explodes after taking a certain amount of damage, dealing Fire
+# Damage." The player twin's skill MonsterModMagmaBarrierPlayer (GrantedEffectStatSets 7230): quick_guard_damage_
+# absorbed_% 90, base_skill_effect_duration 1500, ignite_chance_+% 200, is_area_damage; six level rows by actor level
+# (1 / 20 / 40 / 65 / 72 / 80): quick_guard_damage_absorb_limit 40 / 350 / 700 / 1000 / 1500 / 2000 (interpolation 2:
+# linear between rows, as PoB's CalcTools reads one) and Fire 311-466 ... 10892-16338 (beast_level_scale's curve).
+# The trigger is build-decided (CLAUDE.md's second rule), never a flat rate: the barrier explodes when it has absorbed
+# its limit, and what it absorbs is the BOSS's hits on the beast. So: each boss use that lands on the beast
+# (minion_boss_kills' own reach: THE USER's "aims at you, areas catch", the beast's evade / block, its resistances and
+# Armour; on_rows) with 90% of the hit it takes >= the limit pops one barrier (one a hit: the barrier is re-made at once,
+# LOW, R96: when the game makes it is server-side, UNVERIFIED); smaller hits don't (the barrier's 1.5 s rarely spans two
+# boss uses; row: every landed hit's absorbed share adds up, the upper side). The explosion hits the boss when the beast
+# fights beside it (a melee beast, the headline; its radius isn't in the data, UNVERIFIED: a ranged beast's explosion
+# taken to miss, 0), Fire after the boss's resistance, outside PoB and unscaled by your modifiers (the helper monster's
+# own; its 200% Ignite chance: not read, the lower reading), x the beast's alive share. No boss hit reaches the beast: 0.
+MAGMA_BARRIER_MOD = "MonsterMagmaBarrier1"
+MAGMA_BARRIER_SKILL = "MonsterModMagmaBarrierPlayer"
+MAGMA_LIMIT_STAT = "quick_guard_damage_absorb_limit"
+MAGMA_ABSORB_STAT = "quick_guard_damage_absorbed_%"
+MAGMA_ENTRY = "model-beast11-magma-barrier"
+
+
+def magma_barrier_body(m: dict, level: float | None) -> dict | None:
+    """(BEAST11) {"type": "barrier", limit, absorbed, hit, level_how} for the catalog's Magma Barrier mod `m` at the
+    beast's actor `level` (the note above): the limit linear between the level rows, the hit grown by beast_level_scale
+    (level 1's without a level)."""
+    daemon = next((d for d in m.get("daemon") or () if d.get("skill") == MAGMA_BARRIER_SKILL), None)
+    if not daemon or not daemon.get("hit"):
+        return None
+    rows = sorted(daemon.get("levels") or [], key=lambda r: r["actor"])
+    at = float(level) if level and level > 0 else 1.0
+    limit = 0.0
+    if rows:
+        below = [r for r in rows if r["actor"] <= at] or rows[:1]
+        above = [r for r in rows if r["actor"] >= at] or rows[-1:]
+        lo, hi = below[-1], above[0]
+        a, b = number(lo["stats"].get(MAGMA_LIMIT_STAT)), number(hi["stats"].get(MAGMA_LIMIT_STAT))
+        limit = a if hi["actor"] == lo["actor"] else a + (b - a) * (at - lo["actor"]) / (hi["actor"] - lo["actor"])
+    factor, level_how = beast_level_scale(daemon.get("growth"), level)
+    return {"type": "barrier", "limit": limit, "absorbed": number(daemon["stats"].get(MAGMA_ABSORB_STAT)) / 100 or 0.9,
+            "hit": {el: [lo_ * factor, hi_ * factor] for el, (lo_, hi_) in daemon["hit"].items()},
+            "seconds": number(daemon["stats"].get("base_skill_effect_duration")) / 1000, "level_how": level_how}
+
+
+def magma_barrier_model(barrier: dict, presets: dict, resist: dict, melee: bool | None,
+                        alive: float = 1.0) -> tuple[float, str, float]:
+    """(DPS on the boss, how, the 'absorbed shares add up' row's DPS) for one beast's Magma Barrier (the note above).
+    `barrier`: magma_barrier_body's; `presets`: {preset: (seconds between its uses, [(chance a use lands on the beast,
+    the hit it takes)])} (minion_boss_kills' on_rows); `resist`: {element: the boss's resistance %}; `melee`: the beast
+    fights beside the boss (None: unread, taken as beside it)."""
+    limit, absorbed = number(barrier.get("limit")), number(barrier.get("absorbed")) or 0.9
+    boom = sum((lo + hi) / 2 * (1 - number(resist.get(el)) / 100) for el, (lo, hi) in (barrier.get("hit") or {}).items())
+    alive = min(max(number(alive), 0.0), 1.0)
+    if not presets or limit <= 0 or boom <= 0:
+        return 0.0, "Magma Barrier: no boss hit read on the beast (0)", 0.0
+    best = None
+    for preset, (every, landed) in sorted(presets.items()):
+        if every <= 0:
+            continue
+        pops = sum(chance for chance, hit in landed if hit * absorbed >= limit) / every
+        adds = sum(chance * min(1.0, hit * absorbed / limit) for chance, hit in landed) / every
+        reach = sum(chance for chance, _ in landed) / every
+        if best is None or pops < best[1]:  # (several presets: the lowest, the lower reading)
+            best = (preset, pops, adds, reach)
+    if best is None:
+        return 0.0, "Magma Barrier: no boss hit read on the beast (0)", 0.0
+    preset, pops, adds, reach = best
+    beside = melee is not False
+    dps = pops * boom * alive if beside else 0.0
+    row = adds * boom * alive if beside else 0.0
+    how = (f"Magma Barrier: {preset}'s uses land on the beast {reach:.3f} times a second (its reach, defences and "
+           f"resistances: minion_boss_kills'); {pops:.3f} a second take >= its {limit:,.0f} absorb limit at "
+           f"{absorbed:.0%} absorbed (one explosion a hit; the barrier re-made at once, LOW) x {boom:,.0f} Fire after "
+           f"the boss's resistance ({barrier.get('level_how') or 'level 1'}) x alive {alive:.0%} = {dps:,.1f} DPS"
+           + ("" if beside else " (a ranged beast: its explosion taken to miss the boss, 0; radius UNVERIFIED)")
+           + f"; row, every landed hit's absorbed share adding up: {row:,.1f}")
+    return dps, how, row

@@ -46,3 +46,21 @@ def test_a_tamed_companion_row_carries_its_level(engine):
     factor = models.beast_level_scale([0.1, 0.0175, 1], level)[0]
     print("BEAST11 scale at that level", factor)
     assert factor > 1
+
+
+def test_magma_barrier_explodes_from_real_boss_hits_on_a_level_read_beast(engine):
+    payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Raise Zombie"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    beast = build.set_group(gems=[{"name": "Tamed Companion", "level": 20}], fullDPS=True)["index"]
+    build.call("setMonster", index=beast, id=SILVERFIST)
+    a = search.assumptions
+    a.beast_near(beast, 1, "Tamed Companion")  # (reads the useRates row: defences, stance, level)
+    level = a.beast_level(beast)
+    body = models.magma_barrier_body(models.beast_catalog()["mods"][models.MAGMA_BARRIER_MOD], level)
+    dps, how = a.magma_barrier_dps(beast, {**body, "group": beast, "alive": 1.0})
+    print("BEAST11 magma", level, body["limit"], dps, how)
+    assert "land on the beast" in how or "no boss hit" in how
+    assert dps >= 0

@@ -35,3 +35,18 @@
     Barrier's absorb limits). Not grown here (not BEAST's code, routed): MECH-D's object readers (the Mana Siphon ring's
     145.7 Lightning a second is its level-1 value too).
   sources: ["builder/search/models.py (beast_level_scale, beast_grounds)", "builder/search/assumptions.py (beast_level, beast_alive_choices)", "tools/build_beast_mods.py (growth, levels)", "builder/data/beast_mods.json", "tests/test_beast11_coverage.py"]
+
+- id: model-beast11-magma-barrier
+  title: "Magma Barrier on a tamed beast: its explosions from the boss's hits on the beast (models.magma_barrier_model, an added source in the beast's own damage)"
+  kind: model
+  model: magma_barrier_model
+  stats: ["quick_guard_damage_absorb_limit", "quick_guard_damage_absorbed_%"]
+  skill: ["Tamed Companion"]
+  confidence: "LOW (the barrier re-made at once; the explosion reaching the boss from a melee beast)"
+  notes: >-
+    BEAST11 (RESEARCH96 R95-23 (e); before, 'not read (object file)': 0). The player twin MonsterModMagmaBarrierPlayer:
+    90% absorbed, 1.5 s, absorb limit by actor level 40..2000 (linear between rows), Fire 311-466 at 1 grown by
+    beast_level_scale (10892-16338 at 80). Rate from the build: the boss's uses that land on the beast (minion_boss_kills'
+    reach, on_rows) whose absorbed 90% meets the limit, one explosion a hit (row: absorbed shares add up); a melee beast
+    hits the boss (radius UNVERIFIED), a ranged one 0; x alive; after the boss's Fire resistance; Ignite chance not read.
+  sources: ["builder/search/models.py (magma_barrier_body, magma_barrier_model, minion_boss_kills on_rows)", "builder/search/assumptions.py (beast_damage_line, magma_barrier_dps)", "tests/test_beast11_coverage.py", "tests/test_beast11_engine.py"]

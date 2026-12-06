@@ -76,3 +76,43 @@ def test_beast_grounds_scaled_to_level():
     factor = models.beast_level_scale(one[0]["growth"], 80)[0]
     assert (lo80, hi80) == (pytest.approx(lo1 * factor), pytest.approx(hi1 * factor))
     assert "level 80" in at80[0]["level_how"] and "level-1" in one[0]["level_how"]
+
+
+# --- Magma Barrier (models.magma_barrier_body / magma_barrier_model) ---
+
+def test_magma_barrier_body_by_level():
+    m = models.beast_catalog()["mods"][models.MAGMA_BARRIER_MOD]
+    at80 = models.magma_barrier_body(m, 80)
+    assert at80["limit"] == pytest.approx(2000) and at80["absorbed"] == pytest.approx(0.9)
+    assert at80["hit"]["Fire"][0] == pytest.approx(10892, rel=0.01)
+    mid = models.magma_barrier_body(m, 76)
+    assert mid["limit"] == pytest.approx(1750)  # (linear between 72's 1500 and 80's 2000)
+    assert models.magma_barrier_body(m, None)["limit"] == pytest.approx(40)
+
+
+def test_magma_barrier_pops_only_on_big_enough_hits():
+    barrier = {"limit": 2000.0, "absorbed": 0.9, "hit": {"Fire": [10000.0, 14000.0]}, "level_how": "x"}
+    presets = {"Boss": (3.0, [(0.3, 5000.0), (0.2, 1000.0)])}
+    dps, how, row = models.magma_barrier_model(barrier, presets, {"Fire": 50.0}, True, 1.0)
+    assert dps == pytest.approx(0.3 / 3.0 * 6000.0)
+    assert row == pytest.approx((0.3 + 0.2 * 900 / 2000) / 3.0 * 6000.0)
+    assert "absorb limit" in how
+    assert models.magma_barrier_model(barrier, presets, {"Fire": 50.0}, False, 1.0)[0] == 0.0  # (a ranged beast)
+    assert models.magma_barrier_model(barrier, {}, {}, True)[0] == 0.0  # (no boss hit read: 0)
+
+
+def test_magma_barrier_in_beast_grounds_and_not_a_ground():
+    from builder.search import conditions
+
+    grounds = models.beast_grounds([{"mods": [models.MAGMA_BARRIER_MOD], "group": 3, "level": 80}])
+    assert [g["type"] for g in grounds] == ["barrier"]
+    assert conditions.beast_ground_damage({}, grounds)[0] == 0.0  # (its explosions: Assumptions.beast_damage_line)
+
+
+def test_minion_boss_kills_on_rows_leaves_its_answer():
+    seen = {}
+    args = ({"Armour": 1000, "FireResist": 30}, 5000.0, 0.0, None, "the beast", None)
+    plain = models.minion_boss_kills(*args)
+    hooked = models.minion_boss_kills(*args, on_rows=lambda p, gap, landed: seen.__setitem__(p, (gap, landed)))
+    assert hooked == plain and seen
+    assert all(gap > 0 and all(0 <= c <= 1 and h >= 0 for c, h in landed) for gap, landed in seen.values())

@@ -12357,6 +12357,8 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
     for g in grounds or ():
         mean = lambda hit: sum((lo + hi) / 2 * (1 - number(getattr(boss, el.lower(), 0)) / 100)  # noqa: E731
                                for el, (lo, hi) in (hit or {}).items())
+        if g.get("type") == "barrier":  # (BEAST11: Magma Barrier, from the boss's hits on the beast:
+            continue  # Assumptions.beast_damage_line, models.magma_barrier_model)
         if g.get("type") == "burst":
             every = number(g.get("every"))
             there, how = bosses.still_there(stats, number(g.get("radius")), number(g.get("delay")))

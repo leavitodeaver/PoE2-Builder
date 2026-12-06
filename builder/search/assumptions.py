@@ -21017,9 +21017,46 @@ class Assumptions:
         from builder.search import conditions
 
         dps, how = conditions.beast_ground_damage(self.beast_boss_stats(), [g for g in grounds if g.get("group") == index])
+        for g in grounds:  # (BEAST11: Magma Barrier's explosions from the boss's hits on the beast)
+            if g.get("group") == index and g.get("type") == "barrier":
+                boom, boom_how = self.magma_barrier_dps(index, g)
+                dps += boom
+                how = list(how) + [boom_how]
         if dps <= 0:
             return [], how
         return [{**models.added_input(f"Beast{index}", dps), "tag": models.BEAST_TAG}], how
+
+    def magma_barrier_dps(self, index: int, barrier: dict) -> tuple[float, str]:
+        """(BEAST11; models.magma_barrier_model) Group `index`'s beast's Magma Barrier explosions a second on the boss:
+        the boss's uses landing on it read by models.minion_boss_kills (its on_rows) from the useRates row beast_near
+        read (its defences, Life, stance), the scored boss, its Slows (enemySkillTime), your distance and the split of
+        its single-target uses over you and your Reviving minions (as minion_boss_kill_rates)."""
+        from builder.search import bosses
+
+        build = self.build
+        row = (getattr(self, "beast_rows_used", None) or {}).get(index) or {}
+        if not row:
+            return 0.0, "Magma Barrier: the beast's row wasn't read (0)"
+        name = self.beast_boss_stats()["_boss"] or bosses.DEFAULT
+        every = number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
+        slow = max(1.0, every / bosses.defence_hit_every(name)) if every > 0 else 1.0
+        config = build.call("getConfig") or {}
+        config = config.get("input", config) if isinstance(config, dict) else {}
+        player = number(config.get("enemyDistance")) / 10 or None
+        count = sum(number((e.get("summon") or {}).get("limit")) for e in build.call("activeSkills")["skills"]
+                    if not e.get("disabled") and (e.get("summon") or {}).get("persistent")
+                    and not number((e.get("summon") or {}).get("duration")))
+        split = round(1.0 / (1.0 + max(count, 1.0)), 4)
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        presets: dict = {}
+        models.minion_boss_kills(row.get("minionDefence") or {}, number(row.get("minionLife")) or 1.0, 0.0, place,
+                                 "the beast", name, slow, player=player, split=split,
+                                 on_rows=lambda preset, gap, landed: presets.__setitem__(preset, (gap, landed)))
+        boss = bosses.of(self.beast_boss_stats())
+        resist = {el: number(getattr(boss, el.lower(), 0)) for el in (barrier.get("hit") or {})}
+        melee = bool(row.get("minionMelee")) if row.get("minionRange") else None
+        dps, how, _ = models.magma_barrier_model(barrier, presets, resist, melee, barrier.get("alive", 1.0))
+        return dps, how
 
     def beast_on_boss(self, index: int, choice: dict | None = None) -> tuple[float, str]:
         """(BEAST5) models.beast_on_boss for group `index`'s beast: its reach (beast_near's) and speed (its species' x the
