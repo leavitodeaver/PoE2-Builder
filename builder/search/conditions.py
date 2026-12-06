@@ -6023,6 +6023,38 @@ DEBUFFS = {  # var: (the verb, the participle)
     "conditionEnemyDebilitated": ("debilitate", "debilitated"),
 }
 DEBUFF_DURATIONS = {"conditionEnemyDebilitated": 1.0}  # (each debuff's own default where its definition gives one)
+# (MECHC102; the manager 6 Dec 04:39 from BEAST11, an UNDERCOUNT) Herald of Plague's quality Hinders the boss when a
+# Poison spreads onto it (BEAST11's d749af4b: models.herald_hinder_share / HERALD_HINDER_STAT, a movement Slow on the
+# enemy), but nothing set the Hindered box from it, so "against Hindered Enemies" lines read only the line sources here.
+# Conditions._herald_hinder now adds that share to stats["_debuff_extra"]["conditionEnemyHindered"] (combined with the
+# box's other sources as independent, debuff_uptime), at the SAME rate BEAST11's Slow reads: the preset's add kills a
+# second x the main skill's Poison chance x the quality's chance, 4 s x the Hinder Duration lines (1 - e^(-rate x d));
+# a lone boss: 0 (no adds die, no spread). BEAST11's helpers are read through getattr: a tree without d749af4b reads
+# exactly as before, so the train must carry it with this hook for the box to move. Other Hinder sources: item / passive
+# / gem lines that Hinder ("Hinder on Hit" etc.) are the box's line sources already (_debuff_source); a skill's own
+# Hinder stat: HINDER_HIT_STATS' note.
+HERALD_HINDER_HOOK = True
+# (MECHC102) A skill's own Hinder on Hit: spells_chance_to_hinder_on_hit_% (PoB Data/Skills act_int BonestormPlayer's
+# quality, 0.25% a point; PoB maps it to nothing and sets no Hindered box) at each such spell's hits, _skill_blind's way
+# (4 s x the Hinder Duration lines, combined as independent). Other Hinder stats in PoB's skill data, NOT read into the
+# box yet (an UNDERCOUNT, named; their own models' owners decide): tame_beast_hinder_% (TameBeastPlayer, 30), tornado_hinder
+# (ElementalStormPlayer's tornadoes; MECH-D's Tornado Slow), shocking_rift_hinder_ms (TriggeredShockingRiftPlayer, 900).
+# (checked: grep -i "hinder" over PoB's Data/Skills, 5 files, the four stats above + Herald of Plague's quality; game-file
+# stat sets / Mods / tree NOT searched for skill-side Hinder stats this turn: the list may be incomplete (UNVERIFIED).)
+HINDER_HIT_STATS = ("spells_chance_to_hinder_on_hit_%",)
+
+
+def herald_hinder_box(share_of, quality: float, stats: dict, texts: list[str], kills: float) -> tuple[float, str] | None:
+    """(Hindered share, how) from BEAST11's herald_hinder_share at the build's numbers (HERALD_HINDER_HOOK's note); None
+    when no Hinder lands (a lone boss, no Poison chance)."""
+    chance = min(max(number(stats.get("PoisonChancePerHit")), 0.0), 100.0) / 100.0
+    scale = models.duration_scale(list(texts), "Hinder")
+    rate, up = share_of(kills, chance, quality, scale)
+    if up <= 0:
+        return None
+    return up, (f"Herald of Plague's quality: {quality:g}% chance to Hinder on each Poison spread onto the boss, "
+                f"{kills:.3f} add kills a second x {chance:.0%} Poison chance = {rate:.3f} Hinders a second, "
+                f"{getattr(models, 'HINDER_SECONDS', 4.0) * scale:g} s each: {up:.0%} (BEAST11's reading; a lone boss: 0)")
 # "Warcries Debilitate Enemies" (PoB: DebilitateChance 100): the trigger is the line's subject, before the verb
 WARCRIES_SUBJECT = re.compile(r"^\s*warcries\s+debilitate\b", re.I)
 # (MECH90) "against <ailment> Enemies" names the hits that apply it (Crippling Toxins' "25% chance for Attacks to Maim on
@@ -14481,6 +14513,53 @@ class Conditions:
                 parts.append(f"{where}: {chance:.0%} a hit, {hits:.2f} hits/s")
         return (events, parts) if events else None
 
+    def _skill_hinder(self, stats: dict, main_types: set[str], texts: list[str],
+                      side_rows: list[dict] | None = None) -> tuple[float, str] | None:
+        """(MECHC102: HINDER_HIT_STATS' note) (share of the fight the boss is Hindered by the build's spells whose own
+        stats Hinder on Hit, how), or None with none; _skill_blind's way (each skill at its own hits)."""
+        if not self.main_skill:
+            return None
+        main_index = self.build.call("groups").get("mainSocketGroup")
+        names = sorted({s["name"] for s in self.build.call("activeSkills")["skills"] if not s.get("disabled")})
+        raw = self.build.call("activeSkills", levelStats=names, supportStats=list(HINDER_HIT_STATS))["skills"]
+        found = []
+        for s in raw:
+            if s.get("disabled") or s.get("attack"):  # ("spells_...": a spell's hits only)
+                continue
+            own, sup = s.get("levelStats") or {}, s.get("supportStats") or {}
+            chance = sum(number(own.get(stat)) + number(sup.get(stat)) for stat in HINDER_HIT_STATS)
+            if chance > 0:
+                found.append((s["name"], s.get("group"), min(chance, 100.0) / 100.0))
+        if not found:
+            return None
+        duration = DEBUFF_DURATION * models.duration_scale(list(texts), "Hinder")
+        got = self._on_hit_events(found, stats, main_types, side_rows, main_index, attacks_only=False, extra={})
+        if not got:
+            return None
+        up = 1.0 - math.prod(periodic_absent(1.0 - miss, hits * duration) for miss, hits in got[0])
+        return up, (f"Hinder on Hit from the skills' own stats: {'; '.join(got[1])}; {duration:g} s each: {up:.0%} up "
+                    "(MECHC102: Bonestorm's quality, spells_chance_to_hinder_on_hit_%)")
+
+    def _herald_hinder(self, stats: dict, texts: list[str]) -> tuple[float, str] | None:
+        """(MECHC102: HERALD_HINDER_HOOK's note) (share of the fight the boss is Hindered by Herald of Plague's quality,
+        how), or None: no enabled Herald of Plague, or BEAST11's models.herald_hinder_share / HERALD_HINDER_STAT absent."""
+        share_of, stat = getattr(models, "herald_hinder_share", None), getattr(models, "HERALD_HINDER_STAT", None)
+        if share_of is None or stat is None:
+            return None
+        rows = [r for r in self.build.call("activeSkills", levelStats=[models.HERALD_OF_PLAGUE])["skills"]
+                if r.get("name") == models.HERALD_OF_PLAGUE and not r.get("disabled")]
+        quality = max((number((r.get("levelStats") or {}).get(stat)) for r in rows), default=0.0)
+        if quality <= 0:
+            return None
+        return herald_hinder_box(share_of, quality, stats, texts, self._boss_kills())
+
+    def _boss_kills(self) -> float:
+        """The request's boss preset's add kills a second (bosses.kill_stats' KILLS_STAT; a lone boss 0)."""
+        from builder.search import bosses
+
+        boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        return max(number(bosses.kill_stats(boss).get(bosses.KILLS_STAT)), 0.0)
+
     def _skill_blind(self, stats: dict, main_types: set[str], texts: list[str],
                      side_rows: list[dict] | None = None) -> tuple[float, str] | None:
         """(MECH109; BLIND_HIT_STATS' note) (share of the fight the boss is Blinded by the build's skills whose own stats
@@ -16863,6 +16942,14 @@ class Conditions:
             stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(got, spectre_maim)
         if blinded := self._skill_blind(stats, main_types, texts, stats["_side_rows"]):  # (MECH109: BLIND_HIT_STATS)
             stats["_debuff_extra"]["conditionEnemyBlinded"] = blinded
+        for hindered in (self._herald_hinder(stats, texts),  # (MECHC102: HERALD_HINDER_HOOK's note)
+                         self._skill_hinder(stats, main_types, texts, stats["_side_rows"])):
+            if not hindered:
+                continue
+            old = stats["_debuff_extra"].get("conditionEnemyHindered")
+            stats["_debuff_extra"]["conditionEnemyHindered"] = (
+                (1 - (1 - min(max(number(old[0]), 0.0), 1.0)) * (1 - hindered[0]), f"{old[1]}; {hindered[1]}")
+                if old else hindered)
         side = side_hits(own_rows, own_groups, hitters, groups_all.get("mainSocketGroup"), models.press_choices(self.build))
         stats["_side_hits"] = side if side[0] > 0 else None
         stats["_gem_line_texts"] = {line["text"] for line in lines if str(line.get("source") or "").startswith("gem:")}

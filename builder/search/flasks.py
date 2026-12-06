@@ -71,6 +71,9 @@ class Charges:
     boss_types: tuple[str, ...] = ()
     perfect_skills: int = 0
     perfect_main_rate: float = 0.0
+    # (MECHC101: self_curse_events' note) the curses the build lays on itself a second (new curses on you), and how
+    self_curses: float = 0.0
+    self_curses_how: str = ""
     main_skill: str = ""  # (a Concoction main skill spends the Mana Flask's charges: THROW_CHARGES, thrown)
     # Reverie (MECHC3): "Cannot use Life Flasks"; "Non-Unique Life Flasks apply their Effects constantly"; "% less Life
     # Flask Recovery" (summed). PoB parses none of them (ModCache leftover text)
@@ -206,6 +209,10 @@ class Charges:
         gain = cls.from_bridge(data, kills, boss, deflect_stops=stops)
         if OWN_OFF:  # (MECHC88: OWN_OFF's note) each switched-on charm's own trigger, read with its effect down
             gain = own_off_readings(build, gain, data, kills, boss, stops)
+        if (curses_on_you := getattr(build, "self_curses", None)) and _curse_num(curses_on_you[0]) > 0:
+            from dataclasses import replace  # (MECHC101: self_curse_events' note)
+
+            gain = replace(gain, self_curses=_curse_num(curses_on_you[0]), self_curses_how=str(curses_on_you[1]))
         if gain.bloom_rate > 0:  # (MECHC61: BLOOM_REMNANTS' note)
             gain = bloom_remnants(build, gain, texts if texts is not None else _texts(build))
         if gain.add_kills > 0:  # (MECHC62: CORPSE_CHARGES' note; a lone boss leaves no corpses: no bridge call)
@@ -542,6 +549,46 @@ def trigger_only(info: dict, raw: str) -> bool:
     return info.get("kind") == "Charm" or bool(NOT_MANUAL.search(raw or ""))
 
 
+# (MECHC101; the manager 6 Dec 04:25 from RAMP17: an UNDERCOUNT) "Used when you become Cursed" fires from the curses the
+# build lays on ITSELF, though no pinnacle boss curses you (R39-1): Soul Mantle's "Inflicts a random Curse on you when your
+# Totems die" (recovery.soul_mantle: one curse a totem death, of five; a death whose curse is already on you makes you
+# no NEWLY Cursed: deaths x e^(-deaths x 6 s / 5)) and your own curses reflected back to you ("Curses you inflict are
+# reflected back to you", Atziri's Allure: conditions.reflected_curse_mods): each such curse becomes new on you once a
+# recast, its share of the fight over its duration (models.CurseUse: share / duration; a refresh while it's still on you
+# is not counted: the lower reading, MEDIUM-LOW). Immune to Curses: none. Set by Assumptions.models on build.self_curses
+# (one block, before the first Charges.of), read here through Charges.of. What the Cleansing Charm's buff then does is
+# UNVERIFIED (not read here).
+def _curse_num(x) -> float:
+    """(MECHC101) float(x), 0.0 when unreadable."""
+    try:
+        return float(x or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def self_curse_events(reflected: list, deaths: float, immune: bool,
+                      seconds: float = 6.0, kinds: int = 5) -> tuple[float, str]:
+    """(new curses on you a second, how) from reflected CurseUse-like rows (name, share, duration) and Soul Mantle's
+    totem deaths a second (self_curse_events' note)."""
+    import math
+
+    if immune:
+        return 0.0, "immune to Curses"
+    rate, parts = 0.0, []
+    for row in reflected or []:
+        name, share, duration = (row.name, row.share, row.duration) if hasattr(row, "name") else row
+        if _curse_num(share) > 0 and _curse_num(duration) > 0:
+            each = _curse_num(share) / _curse_num(duration)
+            rate += each
+            parts.append(f"{name} reflected onto you once a recast, {each:.3f}/s")
+    if deaths > 0:
+        each = deaths * math.exp(-deaths * seconds / kinds)
+        rate += each
+        parts.append(f"Soul Mantle: a random curse at each of {deaths:.3f} totem deaths a second, {each:.3f}/s new "
+                     f"(one of {kinds}, {seconds:g} s each: a curse already on you isn't new)")
+    return rate, "; ".join(parts)
+
+
 def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
     """Events per second that can fire a charm's "Used when ..." trigger on a lone boss, and how; None when the text has no
     trigger this reads (its charges alone decide, as before)."""
@@ -559,6 +606,9 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
         if kind not in gain.boss_types:
             return 0.0, f"the boss deals no {kind} damage"
         return gain.boss_hits, f"the boss's hits that land, {gain.boss_hits:.2f}/s ({kind} among its damage)"
+    if "used when you become cursed" in text and gain.self_curses > 0:  # (MECHC101: self_curse_events' note)
+        return gain.self_curses, (f"the curses you lay on yourself, {gain.self_curses:.3f} new curses a second "
+                                  f"({gain.self_curses_how}); no pinnacle boss curses you (R39-1, HIGH)")
     if "used when you become cursed" in text:
         # (MECHC48, RESEARCH39 R39-1, HIGH on boss skills: none of the 13 presets' 53 monster rows' skills or mods curses
         # the player; Waystone "Players are periodically Cursed" and the Trial of Chaos mod: UNVERIFIED for pinnacle

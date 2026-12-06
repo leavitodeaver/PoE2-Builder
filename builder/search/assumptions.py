@@ -7077,6 +7077,17 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + sky_mods, hand_notes + sky_notes
         self.entry_cuts = {}  # (MECHB45: DPS taken off same-named Full DPS entries, models.entry_cut_scale)
         curses = curse_uses(build, stats, [e["text"] for e in source_lines])
+        # (MECHC101: flasks.self_curse_events' note) the curses you lay on yourself, for "Used when you become Cursed"
+        self_reflect = reflecting and any(conditions_mod.CURSE_REFLECT.match(t.strip()) for t in texts)
+        self_allure = ({str(c.get("name")) for c in (build.call("cursesInflicted") or {}).get("curses") or []
+                        if c.get("atziri")} if reflecting and not self_reflect else set())
+        # (MECHC102: Soul Mantle's totem deaths read HERE, before the first Charges.of below; added later in models(),
+        # the charm readers between saw only the reflected part, and this line reset it every pass)
+        soul_deaths = (totem_deaths(build, found, main, stats, texts)[0]
+                       if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts) else 0.0)
+        build.self_curses = flasks_mod.self_curse_events(
+            [c for c in curses if self_reflect or c.name in self_allure], soul_deaths,
+            any(recovery_mod.CURSE_IMMUNE.match(t.strip()) for t in texts))
         if curses or any(models.CURSED_UNSCALED.search(e["text"]) or p.search(e["text"])
                          for e in source_lines for p, _ in models.CURSED_LINES):
             curse_mods, curse_notes = models.curse_model(curses, found, main, source_lines)
