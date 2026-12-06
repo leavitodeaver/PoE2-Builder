@@ -156,3 +156,15 @@ def test_ward_efficiency_alt():
     assert mods == [models.line("1% increased Runic Ward Cost Efficiency", 30, skill="Transmutation Explosion")]
     assert len(notes) == 1
     assert models.ward_efficiency_alt([{"name": "Transmutation Explosion", "levelStats": {}}]) == ([], [])
+
+
+def test_mean_stages():
+    assert models.mean_stages(5, 1.38, 0.0) == 5.0
+    assert models.mean_stages(0, 1.38, 0.5) == 0.0
+    m = models.mean_stages(5, 1.0, 1.0)  # (r = 1: uniform on 0..5)
+    assert abs(m - 2.5) < 1e-9
+    assert 4.0 < models.mean_stages(5, 1.38, 0.3) < 5.0  # (gains well above losses: near the top)
+
+
+def test_arctic_armour_stage_armour_no_alt():
+    assert models.arctic_armour_stage_armour({}, 0.25, {}) == ([], [])

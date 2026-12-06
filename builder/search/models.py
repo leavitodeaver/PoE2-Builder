@@ -48257,3 +48257,51 @@ def ward_efficiency_alt(rows: list[dict]) -> tuple[list[dict], list[dict]]:
                       "basis": "Advanced Thaumaturgy: the skill's own base_ward_cost_efficiency_+% (PoB maps the skill stat "
                                "to nothing; given as its item line, WardCostEfficiency)", "confidence": "HIGH"})
     return mods, notes
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Arctic Armour's alternate quality
+# arctic_armour_armour_granted_+%_per_stage 1 a quality point (20% at 20; PoB act_int.lua ArcticArmourPlayer
+# altQualityStats, mapped to nothing; game AltStats), "Buff grants {0}% increased Armour per Stage" (skill_stat_descriptions
+# 11599). No reader before (MECHB55's note left armour per stage to MECH-C; none was written). The barrier "Gains a Stage
+# every {0} seconds, up to a maximum of {1} Stages" (new_new_arctic_armour descriptions; no stationary condition in the
+# text) and each Melee hit that lands on you removes one (the burst; MECHB55's rate, arctic_armour_model's inputs: the
+# boss's landed + Blocked melee hits, at most one per its cooldown). Stages held on the mean: a birth-death chain on
+# 0..M, gains g = 1 / interval (while below M), losses h = those hits (while above 0): P(k) ~ (g / h)^k, mean
+# sum k P(k) (MEDIUM: the gains are a clock, not random; h = 0: M all fight). Read: "N x mean% increased Armour" (PoB's
+# Armour INC). Without Advanced Thaumaturgy the stat is absent: nothing.
+ARCTIC_ARMOUR_ALT = "arctic_armour_armour_granted_+%_per_stage"
+
+
+def mean_stages(maximum: float, gain_rate: float, loss_rate: float) -> float:
+    """(COVU5, above) mean stages of a barrier gaining `gain_rate` a second up to `maximum`, losing `loss_rate`."""
+    top = int(max(0.0, maximum))
+    if top <= 0 or gain_rate <= 0:
+        return 0.0
+    if loss_rate <= 0:
+        return float(top)
+    r = gain_rate / loss_rate
+    weights = [r ** k for k in range(top + 1)]
+    return sum(k * w for k, w in enumerate(weights)) / sum(weights)
+
+
+def arctic_armour_stage_armour(stats: dict, cooldown: float, level_stats: dict) -> tuple[list[dict], list[dict]]:
+    """(COVU5, above) Arctic Armour's alternate-quality increased Armour per Stage at its mean stages; `stats` PoB's
+    THORNS_FIELDS with "_boss" (as arctic_armour_model), `cooldown` its useRates cooldown (s), `level_stats` its stats."""
+    per = number((level_stats or {}).get(ARCTIC_ARMOUR_ALT))
+    if not per:
+        return [], []
+    every = bosses.benefit_skill_time(stats)
+    landed = (boss_hits.land_share(stats) + boss_hits.block_share(stats)) / every if every > 0 else 0.0
+    share, share_how = boss_melee_share(boss_hits.boss_name(stats), gain=True)
+    top = number(level_stats.get(ARCTIC_STAGES_STAT)) or 5.0
+    interval = (number(level_stats.get(ARCTIC_GAIN_STAT)) or 725.0) / 1000
+    cooldown = cooldown if cooldown > 0 else ARCTIC_COOLDOWN
+    losses = min(landed * share, 1.0 / cooldown)
+    held = mean_stages(top, 1.0 / interval, losses)
+    value = per * held
+    return [line("1% increased Armour", value)], [{
+        "label": f"{ARCTIC_ARMOUR}: alternate quality Armour per Stage*", "value": f"{value:.1f}% increased Armour",
+        "confidence": "MEDIUM",
+        "basis": (f"Advanced Thaumaturgy: {per:g}% increased Armour per Stage (PoB reads none of it) x {held:.2f} Stages on "
+                  f"the mean: one gained every {interval:g} s up to {top:g}, one lost per melee hit landing "
+                  f"({losses:.3f} a second: {share:.0%} melee, {share_how}); with no melee hits {top:g} Stages")}]

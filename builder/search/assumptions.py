@@ -8830,6 +8830,16 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + cmdr_mods, hand_notes + cmdr_notes
         kfire_mods, kfire_notes = kaom_fire_quality(self, found, main, embodiment)  # (COVU5: Ancestral Cry's alt quality)
         hand_mods, hand_notes = hand_mods + kfire_mods, hand_notes + kfire_notes
+        aa_skill = next((s for s in found if s.name == models.ARCTIC_ARMOUR and s.group is not None), None)
+        if aa_skill is not None:  # (COVU5: Arctic Armour's alternate-quality Armour per Stage)
+            aa_level = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[models.ARCTIC_ARMOUR])
+                             ["skills"] if s.get("name") == models.ARCTIC_ARMOUR and s.get("levelStats")), {})
+            if aa_level.get(models.ARCTIC_ARMOUR_ALT):
+                aa_rate = next(iter(build.call("useRates", indices=[aa_skill.group])["rates"]), {})
+                aa_boss = getattr(getattr(build.ctx, "request", None), "boss", None)
+                aa_seen = {**build.call("stats", fields=models.THORNS_FIELDS), **({"_boss": aa_boss} if aa_boss else {})}
+                aa_mods, aa_notes = models.arctic_armour_stage_armour(aa_seen, number(aa_rate.get("cooldown")), aa_level)
+                hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
         if any(s.name == models.TRANSMUTATION_EXPLOSION for s in found):  # (COVU5: its alternate-quality Ward efficiency)
             wte_mods, wte_notes = models.ward_efficiency_alt(
                 build.call("activeSkills", levelStats=[models.TRANSMUTATION_EXPLOSION])["skills"])

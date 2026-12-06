@@ -148,3 +148,18 @@
   sources: ["builder/search/models.py (WARD_EFFICIENCY_STAT, ward_efficiency_alt)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:212",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua:2310"]
   status: proposed
+
+- id: model-covu5-arctic-armour-alt-quality-armour-per-stage
+  title: "Arctic Armour, alternate quality (Advanced Thaumaturgy) \"Buff grants N% increased Armour per Stage\" at its mean Stages (models.arctic_armour_stage_armour)"
+  kind: model
+  model: defence
+  stats: ["arctic_armour_armour_granted_+%_per_stage"]
+  skill: ["Arctic Armour"]
+  confidence: MEDIUM
+  notes: >-
+    COVU5 (coverage family 2). 1 a quality point (PoB altQualityStats, mapped to nothing; no reader before). Mean Stages
+    from a birth-death chain: a Stage every interval up to the maximum (its levelStats), one lost per boss melee hit
+    landing (MECHB55's burst inputs: landed + Blocked melee hits, at most one per cooldown). "N x mean% increased Armour".
+  sources: ["builder/search/models.py (ARCTIC_ARMOUR_ALT, mean_stages, arctic_armour_stage_armour)",
+            "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/new_new_arctic_armour.lua:29-46"]
+  status: proposed
