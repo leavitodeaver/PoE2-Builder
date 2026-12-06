@@ -231,6 +231,27 @@ def test_a_probe_on_a_held_server_waits_in_its_inbox_and_is_answered_there_after
     assert box["r"].via == "server F" and box["r"].code == 0 and "answered" in box["r"].output
 
 
+def test_a_probe_on_a_held_server_polls_every_few_seconds_and_fast_again_once_the_hold_lifts(held, tmp_path, monkeypatch):
+    """(PERF30) A Beastking measure is spoiled by CPU spikes: while every taking server is held, the client looks every HELD_POLL_SECONDS, not 0.5 s."""
+    looks = []
+    real = client.ps.servers
+    monkeypatch.setattr(client.ps, "servers", lambda *a, **k: looks.append(time.time()) or real(*a, **k))
+    worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert _wait(lambda: len(held.inbox()) == 1, 15)
+    time.sleep(1.0)
+    start = time.time()
+    time.sleep(2 * client.HELD_POLL_SECONDS + 0.5)
+    held_looks = [t for t in looks if start <= t]
+    assert 1 <= len(held_looks) <= 3, len(held_looks)  # (0.5 s polls would be ~21)
+    held.state = "accepting"  # the hold lifts: within one slow look the client is back to 0.5 s
+    lifted = time.time()
+    time.sleep(client.HELD_POLL_SECONDS + 2.0)
+    assert len([t for t in looks if t > lifted + client.HELD_POLL_SECONDS]) >= 3
+    held.claim_and_answer(held.inbox()[0])
+    worker.join(30)
+    assert box["r"].via == "server F" and box["r"].code == 0
+
+
 def test_a_server_that_starts_draining_during_the_hold_sends_the_probe_to_the_queue_once(held, tmp_path, capsys):
     worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
     assert _wait(lambda: len(held.inbox()) == 1, 15)

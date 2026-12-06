@@ -128,6 +128,15 @@ HOLD_GIVE_UP_SECONDS = 90 * 60  # above the longest hold seen in 7 days (67.6 mi
 # the run-twice guard is unchanged.
 STUCK_GIVE_UP_SECONDS = 10 * 60
 
+# (PERF30, 6 Dec) A HELD SERVER IS POLLED SLOWLY. While every server that would take this probe is held (a measuring window,
+# MEASURING.lock: the manager measured 6 Dec 01:43 that the probe clients used 0.44 CPU s in 10 s all through a Beastking
+# measure, polling the spool every 0.5 s), the client looks every HELD_POLL_SECONDS instead: nothing it could do changes
+# while the hold lasts (a held server claims nothing; a claimed probe is paused). It goes back to 0.5 s at the first poll
+# that finds the hold lifted, so a claim, an answer or a take-back is at most HELD_POLL_SECONDS later than before, and
+# only right at the end of a hold. GONE_SECONDS, the hold backstop and the run-twice guard are unchanged (all are times
+# since a first sighting, not poll counts; `not_taking` counts polls only while no server takes probes, never while held).
+HELD_POLL_SECONDS = 5.0
+
 
 def _taking(state: str) -> bool:
     """A server state in which a request left in its inbox will be claimed: accepting now, held (claimed in asked
@@ -324,7 +333,7 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
                     continue
                 _say(f"the probe server can't start it now ({why}): booking it normally")
                 return _booking(argv, job, minutes, what, gate, cwd)
-            time.sleep(0.5)
+            time.sleep(HELD_POLL_SECONDS if held else 0.5)  # (PERF30) a held server: a look every few seconds
             continue
         claimed = ps._read_json(spool / "claimed" / f"{rid}.json") or {}
         if claimed.get("claimed_by"):
@@ -350,7 +359,7 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
                 cancelled = True
                 _say("the probe is past the server's own stop and still running: cancelled it there; booking it normally "
                      "once the server confirms")
-        time.sleep(0.5)
+        time.sleep(HELD_POLL_SECONDS if mine and mine["state"].startswith("held") else 0.5)  # (PERF30) paused by a hold: slowly
     output = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
     if echo:
         sys.stdout.write(output[shown:])
