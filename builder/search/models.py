@@ -12736,6 +12736,52 @@ LONE_BOSS_WHY = {"Lightning Arrow": ("beams go to additional enemies near the ta
                                      "with adds within 6 m, min(3, adds) bolt Hits on the boss per Frenzy throw (R95-11)")}
 
 
+# (GEM74; RESEARCH97 R96-5, research/moving-storms-boss-r97.md) Advancing Storm and Morgana's Tempest: a supported Storm
+# appears at the user's feet and moves to the TARGET LOCATION (SupportAdvancingStormPlayer / SupportMorganasTempestPlayer,
+# game 26650308: storm_skills_spawn_at_initiator_location, self_targeted_storm_skills_target_a_location_instead, both
+# support_storm_base_movement_speed 25 = 2.5 m/s (the player's base_speed 37 = 3.7 m/s: MEDIUM); Morgana's adds
+# support_approaching_storms_movement_speed_+%_final 60). On a still boss it starts hitting once its area reaches him:
+# delay = max(0, d - storm radius - boss radius) / speed, which PoB ignores (it counts the whole Duration): a small
+# OVERCOUNT for a caster at range (~5-13% of a 6-12 s storm from 5 m), 0 at melee. Hits lost = delay / Duration.
+# MEDIUM (travel), MEDIUM-LOW (that it stops at the target: "move towards the target location"). No item / tree / rune
+# line changes a storm's travel speed (checked by RESEARCH97: every storm / tornado / twister speed stat over the stat
+# sets, per-level rows, Mods and PassiveSkills; poe2db's Tornado / Advancing Storm / Morgana's Tempest / Chayula's Will
+# pages; PoB reads none of these speeds), so the support's own stats set it.
+STORM_TRAVEL_SPEED_STAT = "support_storm_base_movement_speed"  # tenths of a metre a second
+STORM_TRAVEL_MORE_STAT = "support_approaching_storms_movement_speed_+%_final"
+STORM_TRAVEL_ENTRY = "model-gem74-storm-travel"
+STORM_TRAVEL_SUPPORTS = ("Advancing Storm", "Morgana's Tempest")  # (the support gems carrying the speed stat)
+
+
+def storm_travel_model(main: Skill | None, speed_units: float, more: float, duration: float, storm_radius: float,
+                       boss_radius: float, metres: float, where: str,
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a main Storm skill carried to its target by Advancing Storm / Morgana's Tempest: its hits on a
+    still boss cut by the travel time over its Duration (a DPS MORE, its whole factor a hit cut). Lengths in metres."""
+    if main is None or speed_units <= 0 or STORM_TRAVEL_ENTRY in forbidden or duration <= 0:
+        return [], []
+    speed = speed_units / 10 * (1 + more / 100)
+    if speed <= 0:
+        return [], []
+    gap = max(0.0, metres - storm_radius - boss_radius)
+    delay = gap / speed
+    if delay <= 0:  # (already touching the boss at its start: nothing lost, PoB's number)
+        return [], []
+    factor = max(0.0, duration - delay) / duration
+    melee_gap = max(0.0, 2.0 - storm_radius - boss_radius)
+    melee = max(0.0, duration - melee_gap / speed) / duration
+    mods = [with_hit_cut(m, factor) for m in set_mix_mods("DPS", factor, main.name, STORM_TRAVEL_ENTRY)]
+    return mods, [{
+        "label": f"{main.name}: the storm travels to the boss before it hits*", "value": f"x{factor:.3f}",
+        "confidence": "MEDIUM", "entry": STORM_TRAVEL_ENTRY,
+        "basis": (f"The support starts the storm at your feet and moves it to the target at {speed:.1f} m/s; from {metres:.1f} m "
+                  f"({where}) its {storm_radius:.1f} m area reaches a {boss_radius:.1f} m boss after {delay:.2f} s of its "
+                  f"{duration:.2f} s (PoB counts all of it). Rows: cast at melee range (2 m) x{melee:.3f}; no travel "
+                  f"(PoB) x1.000. Speed MEDIUM; that the storm stops at the target MEDIUM-LOW (RESEARCH97 R96-5)"),
+        "play": (f"{main.name} starts at your feet and travels to where you aim: cast it closer to the boss to lose less "
+                 f"({delay:.2f} s of each {duration:.1f} s storm lost from {metres:.1f} m).")}]
+
+
 def lone_boss_set_model(main: Skill | None, scored: str | None, sets: list[dict],
                         forbidden: set[str] = frozenset(), previous: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """A LONE_BOSS_SETS main skill scored on a part that only hits OTHER enemies: scaled to the part that hits the boss."""

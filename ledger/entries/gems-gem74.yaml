@@ -1,0 +1,127 @@
+# GEM74 (5-6 Dec 2026): RESEARCH97's answers to GEM72's R-c (moving storms, R96-5: a model) and R-b (animation-length
+# stats, R96-4: closed as read, no headline model needed).
+
+- id: model-gem74-storm-travel
+  title: "Advancing Storm / Morgana's Tempest: the storm starts at your feet and travels to the target; the hits it misses on the way are cut (a small OVERCOUNT in PoB, 0 at melee)*"
+  kind: model
+  model: storm_travel_model
+  stats: ["support_storm_base_movement_speed", "support_approaching_storms_movement_speed_+%_final",
+          "storm_skills_spawn_at_initiator_location"]
+  skill: [Advancing Storm, Morgana's Tempest]
+  confidence: MEDIUM
+  notes: >-
+    SupportAdvancingStormPlayer and SupportMorganasTempestPlayer (game 26650308) both carry
+    storm_skills_spawn_at_initiator_location, self_targeted_storm_skills_target_a_location_instead and
+    support_storm_base_movement_speed 25 (2.5 m/s: the player's base_speed 37 is 3.7 m/s, MEDIUM); Morgana's adds
+    support_approaching_storms_movement_speed_+%_final 60 (4.0 m/s). A supported Storm appears at the user and moves to
+    the target LOCATION (GemEffects, poe2db verbatim). On a still boss its area reaches him after
+    max(0, d - storm radius - boss radius) / speed, which PoB ignores (it counts the whole Duration): models.storm_travel_model
+    cuts the main skill's DPS by (Duration - delay) / Duration (a hit cut too), with d = PoB's enemyDistance (else the
+    main's natural distance), the storm radius PoB's AreaOfEffectRadius for the scored set (Morgana's -25% area in it)
+    and the scored boss's hit radius. R96-5's worked example: Firestorm from 5 m x0.90 (Advancing), x0.92 (Morgana's).
+    Rows: at melee range (2 m) and with no travel (PoB). That the storm stops at the target is MEDIUM-LOW ("move towards
+    the target location"). No item / tree / rune line changes a storm's travel speed (checked by RESEARCH97: every
+    storm / tornado / twister speed stat over the stat sets, per-level rows, Mods and PassiveSkills; poe2db's Tornado,
+    Advancing Storm, Morgana's Tempest and Chayula's Will pages; PoB reads none of these speeds). Side storms (not the
+    main skill) keep PoB's number (not modelled here, said so). self_targeted_storm_skills_target_a_location_instead is
+    MECHC93's 426c6a7d (mech3).
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/moving-storms-boss-r97.md (R96-5)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json (SupportAdvancingStormPlayer, SupportMorganasTempestPlayer)",
+            "builder/search/models.py (storm_travel_model)", "builder/search/assumptions.py (Assumptions.storm_travel)"]
+  test_in_game: "Firestorm with Advancing Storm cast at a dummy 5 m away: does the storm stop on the dummy, and do the first bolts land ~0.6 s after the cast?"
+  status: proposed
+
+- id: gem74-channel-animation-multiplier-read
+  title: "skill_animation_duration_multiplier_override: the channel animation spans N use times; the use rate PoB counts is unchanged (RESEARCH97 R96-4)"
+  kind: gem_stat
+  match: '^skill_animation_duration_multiplier_override$'
+  replace: []
+  stats: ["skill_animation_duration_multiplier_override"]
+  skill: [Bonestorm, Supercharged Slam, Raise Shield, Snipe, Runic Reprieve]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH97 (research/animation-length-stats-r97.md, answering GEM72's R-b): (1) skill_animation_duration_multiplier_override
+    N: the channel animation spans N x the use time (Bonestorm's 6 contacts = 6 spikes, Supercharged Slam's 3 stages,
+    Raise Shield 4 x 0.55 s, Runic Reprieve 6, Snipe's Perfect Timing at 1 x the use time, patch 0.2.0): the use rate PoB counts is
+    unchanged (and R30-2 (d)'s extra ~1 s is settled: none). (2) channel_skill_end_animation_duration_override_ms: the
+    release animation, already in the models that time it (Flameblast 0.6 s, Supercharged Slam 1 s, Temper Weapon
+    0.083 s; Runic Tempering's 83 ms, as Temper Weapon's); Raise Shield's 35 ms is negligible. (3) action_attack_or_cast_time_uses_animation_length: the use time
+    is the animation's length (R35-5); Black Powder Blitz's rate is its 4.5 s cooldown. (4) comet_fall_time_uses_animation_length:
+    His Foul Emergence's bite delay (a hit delay, not a rate). (5) animation_cancelling_lockout_time_+% (Rapid Assault
+    -60%): at most ~x1.15 if self-cancelled (UNVERIFIED): PoB kept. (6) vaulting_impact_short_animation_maximum_range
+    (< 4 m: the near variant, the same 0.935 s contact) and (7) leap_slam_animation_distance_threshold (< 3 m: the near
+    leap, hit 1.032 s vs 1.199 s far): at a 2 m stand the near variants, inside PoB's use time. PoB reads none of them;
+    no Mod or passive carries any (checked by RESEARCH97: PoB's stat maps; its used.py over the stat sets, per-level
+    rows, Mods and PassiveSkills; the patch notes). Optional LOW rows R97 names (Flameblast's end animation by cast
+    speed, Rapid Assault x1.15, His Foul Emergence's delay in a moving-boss check) are not taken: nothing is zeroed or
+    dropped, PoB's use time stands.
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/animation-length-stats-r97.md (R96-4)"]
+  test_in_game: "Not needed for the headline (R97's optional rows only)."
+  status: proposed
+
+- id: gem74-animation-length-stats-read
+  title: "Animation-length stats (end animation, use time = animation, Comet Fall timing, cancel lockout, Vaulting Impact's near range): no headline change at a 2 m stand (RESEARCH97 R96-4)"
+  kind: gem_stat
+  match: '^(channel_skill_end_animation_duration_override_ms|action_attack_or_cast_time_uses_animation_length|comet_fall_time_uses_animation_length|animation_cancelling_lockout_time_\+%|vaulting_impact_short_animation_maximum_range)$'
+  replace: []
+  stats: ["channel_skill_end_animation_duration_override_ms", "action_attack_or_cast_time_uses_animation_length",
+          "comet_fall_time_uses_animation_length", "animation_cancelling_lockout_time_+%",
+          "vaulting_impact_short_animation_maximum_range"]
+  skill: [Temper Weapon, Runic Tempering, Raise Shield, Black Powder Blitz, His Foul Emergence, Rapid Assault,
+          Vaulting Impact]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH97 (research/animation-length-stats-r97.md, answering GEM72's R-b): (1) skill_animation_duration_multiplier_override
+    N: the channel animation spans N x the use time (Bonestorm's 6 contacts = 6 spikes, Supercharged Slam's 3 stages,
+    Raise Shield 4 x 0.55 s, Snipe's Perfect Timing at 1 x the use time, patch 0.2.0): the use rate PoB counts is
+    unchanged (and R30-2 (d)'s extra ~1 s is settled: none). (2) channel_skill_end_animation_duration_override_ms: the
+    release animation, already in the models that time it (Flameblast 0.6 s, Supercharged Slam 1 s, Temper Weapon
+    0.083 s); Raise Shield's 35 ms is negligible. (3) action_attack_or_cast_time_uses_animation_length: the use time
+    is the animation's length (R35-5); Black Powder Blitz's rate is its 4.5 s cooldown. (4) comet_fall_time_uses_animation_length:
+    His Foul Emergence's bite delay (a hit delay, not a rate). (5) animation_cancelling_lockout_time_+% (Rapid Assault
+    -60%): at most ~x1.15 if self-cancelled (UNVERIFIED): PoB kept. (6) vaulting_impact_short_animation_maximum_range
+    (< 4 m: the near variant, the same 0.935 s contact) and (7) leap_slam_animation_distance_threshold (< 3 m: the near
+    leap, hit 1.032 s vs 1.199 s far): at a 2 m stand the near variants, inside PoB's use time. PoB reads none of them;
+    no Mod or passive carries any (checked by RESEARCH97: PoB's stat maps; its used.py over the stat sets, per-level
+    rows, Mods and PassiveSkills; the patch notes). Optional LOW rows R97 names (Flameblast's end animation by cast
+    speed, Rapid Assault x1.15, His Foul Emergence's delay in a moving-boss check) are not taken: nothing is zeroed or
+    dropped, PoB's use time stands. Flameblast's and Supercharged Slam's end animations are model-gem18-flameblast-stages / model-gem29-link-slam-end-animation; Leap Slam / Molten Crash's threshold is model-mechb51-leap-time; the multiplier is gem74-channel-animation-multiplier-read.
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/animation-length-stats-r97.md (R96-4)"]
+  test_in_game: "Not needed for the headline (R97's optional rows only)."
+  status: proposed
+
+- id: gem74-near-leap-twenty-metres-read
+  title: "Righteous Descent / Starborn Onslaught's leap_slam_animation_distance_threshold 20 m: always the near leap in practice (RESEARCH97 R96-4)"
+  kind: gem_stat
+  match: '^leap_slam_animation_distance_threshold$'
+  replace: []
+  stats: ["leap_slam_animation_distance_threshold"]
+  skill: [Righteous Descent, Starborn Onslaught]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH97 (research/animation-length-stats-r97.md row 7): under the threshold the near leap plays (hit_ground
+    1.032 s against the far leap's 1.199 s, leap_slam_base.atl); Righteous Descent and Starborn Onslaught carry 200
+    (20 m), so they always play the near leap in practice, inside the use time PoB counts. Leap Slam / Molten Crash's
+    3 m threshold is MECH-B's model-mechb51-leap-time.
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/animation-length-stats-r97.md (R96-4)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem74-storm-drift-still-boss-read
+  title: "Tornado's and Chayula's Will's storm movement speeds: on a still boss they don't change its hits (Tornado drifts ~0.4 m/s and covers him its whole 8 s; Chayula's Will chases and parks) (RESEARCH97 R96-5)"
+  kind: gem_stat
+  match: '^(tornado_movement_speed_\+%_final|archon_chayula_storm_movement_speed)$'
+  replace: []
+  stats: ["tornado_movement_speed_+%_final", "archon_chayula_storm_movement_speed"]
+  skill: [Tornado, Chayula's Will]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH97 (research/moving-storms-boss-r97.md): Tornado's object is a pathing monster at base speed 8 (0.8 m/s) x
+    (1 - 50%) = ~0.4 m/s: leaving its 3 m radius plus the boss's takes >= 8.5 s, past its 8 s duration, whichever way it
+    drifts (direction UNVERIFIED, it doesn't matter on a still boss): PoB's whole duration stands. Chayula's Will chases
+    its target and slows to 20% between 2.5 m and 1 m from it, inside its 2.8 m radius (R34-3, MEDIUM): on the boss its
+    whole 8 s. A moving boss is MECH-D's boss-movement reading (none of these seek him except Chayula's Will).
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/moving-storms-boss-r97.md (R96-5)"]
+  test_in_game: "Not needed for a still boss."
+  status: proposed
+

@@ -6493,6 +6493,35 @@ class Assumptions:
             return None
         return group["skills"][min(group["mainActiveSkill"], len(group["skills"])) - 1]["name"]
 
+    def storm_travel(self, main, group: dict, forbidden: set[str]) -> tuple[list[dict], list[dict]]:
+        """(GEM74, RESEARCH97 R96-5) models.storm_travel_model for the main skill when its supports carry the storm
+        travel speed (Advancing Storm, Morgana's Tempest): the scored set's Duration and AreaOfEffectRadius (PoB, the
+        support's area change in it), the scored boss's hit radius and the fight distance (PoB's enemyDistance, else the
+        main skill's natural distance, as mirror_returns)."""
+        from builder.search import bosses as bosses_mod
+        from builder.search.conditions import MELEE_DISTANCE, RANGED_DISTANCE
+
+        build = self.build
+        # (only a group holding one of the two support gems pays the bridge call; a support an item line grants to the
+        # skill isn't seen here: whether any line grants either is UNVERIFIED)
+        if not any(g.get("name") in models.STORM_TRAVEL_SUPPORTS for g in group.get("gems") or []):
+            return [], []
+        raw = build.call("activeSkills", supportStats=[models.STORM_TRAVEL_SPEED_STAT, models.STORM_TRAVEL_MORE_STAT])
+        mine = [s for s in raw.get("skills") or [] if s.get("name") == main.name and s.get("group") == group["index"]]
+        support = {k: number(v) for s in mine[:1] for k, v in (s.get("supportStats") or {}).items()}
+        speed = support.get(models.STORM_TRAVEL_SPEED_STAT, 0.0)
+        if speed <= 0:
+            return [], []
+        sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"] or [{}]
+        row = next((x for x in sets if x.get("label") == main.stat_set), sets[0])
+        seen = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses_mod.DEFAULT}
+        units = number(build.call("getConfig")["input"].get("enemyDistance"))
+        metres, where = ((units / 10, "the fight distance this build is calculated at") if units > 0 else
+                         (MELEE_DISTANCE if main.melee else RANGED_DISTANCE, "the main skill's natural distance"))
+        return models.storm_travel_model(
+            main, speed, support.get(models.STORM_TRAVEL_MORE_STAT, 0.0), number(row.get("Duration")),
+            number(row.get("AreaOfEffectRadius")) / 10, bosses_mod.hit_radius(seen)[0], metres, where, forbidden)
+
     def mirror_returns(self, found: list, main, back_mods: list[dict], mirror_more: float, mods: list[dict],
                        notes: list[dict]) -> tuple[list[dict], list[dict]]:
         """(MECHB69) models.mirror_return_model with the scored boss's hit radius, the fight distance (PoB's
@@ -9253,6 +9282,10 @@ class Assumptions:
                               without=models.clean_rows(models.LONE_BOSS_SETS[main.name][2]))["sets"]
             lone_mods, lone_notes = models.lone_boss_set_model(main, main.stat_set, sets, forbidden, previous=self.mods)
             hand_mods, hand_notes = hand_mods + lone_mods, hand_notes + lone_notes
+        if main is not None and group:  # (GEM74, R96-5: a Storm carried to its target by Advancing Storm / Morgana's)
+            travel_mods, travel_notes = self.storm_travel(main, group, forbidden)
+            hand_mods, hand_notes = hand_mods + travel_mods, hand_notes + travel_notes
+            hit_cut(build, travel_mods, main.name)  # (its whole factor is hits: fewer seconds on the boss)
         if main is not None and group and main.name in models.BOTH_PARTS_SETS:  # (GEM33: Shield Charge, R44-10)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.BOTH_PARTS_SETS[main.name][1]))["sets"]
