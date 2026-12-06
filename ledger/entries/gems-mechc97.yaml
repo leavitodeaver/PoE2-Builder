@@ -61,3 +61,38 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-read-mechc97-voltaic-mark-overload
+  title: "Voltaic Mark's active_skill_show_overload_range_from_voltaic_mark (the marked boss Electrocuted on a hit while Primed) is read by MECH100's models.electrocute_primed"
+  kind: gem_stat
+  model: models
+  match: '^active_skill_show_overload_range_from_voltaic_mark$'
+  replace: []
+  stats: ["active_skill_show_overload_range_from_voltaic_mark"]
+  skill: [Voltaic Mark]
+  confidence: MEDIUM
+  notes: >-
+    (MECHC97; the unclaimed list called it flavour by its name) MECH100's note above models.NEURAL_OVERLOAD: the stat is
+    Voltaic Mark's "Marked enemy becomes Electrocuted when Hit while Primed for Electrocution" (VoltaicMarkPlayer only);
+    PoB reads none of it (no statMap in Data/Skills, nothing in Modules); Conditions.evidence sets
+    stats["_electrocute_primed"] = "Voltaic Mark" while the Mark is on the boss, and primed_hit_refill Electrocutes the boss
+    on the first main-skill hit past 70% buildup. This entry only names the stat's reader.
+  sources: ["builder/search/models.py (the Electrocuting-a-Primed-boss note, NEURAL_OVERLOAD / VOLTAIC_MARK, electrocute_primed)"]
+  status: proposed
+
+- id: flavour-mechc97-show-overload-range
+  title: "Moment of Vulnerability's active_skill_show_overload_range: a display stat (its visages), not an Electrocute (no number moves)"
+  kind: gem_stat
+  match: '^active_skill_show_overload_range$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    (MECHC97) MECH100's check (models.py, the Electrocuting-a-Primed-boss note): Moment of Vulnerability "carries only the
+    display stat active_skill_show_overload_range (its visages, not an Electrocute)"; the only sources that Electrocute a
+    Primed enemy are Neural Overload's active_skill_can_overload and Voltaic Mark's stat (checked there: every Stats id
+    holding overload / primed, their stat sets, Mods and passives, game 26650308). No game text for it (stat descriptions
+    26744644: none), no PoB map (SkillStatMap / Data/Skills: none), no reader of ours. Second source: poe2db (not checked:
+    UNVERIFIED).
+  sources: ["builder/search/models.py (the Electrocuting-a-Primed-boss note)"]
+  test_in_game: "Not needed."
+  status: proposed
