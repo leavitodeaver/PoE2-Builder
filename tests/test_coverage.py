@@ -1267,9 +1267,11 @@ def test_train92_reads_and_play_rows():
         assert (found := play_row_entry(line)) is not None and found.id == entry, line
         assert pattern.match(line), line
     assert not models.item_read_by_models("Take 30% less Damage from Hits while Dodge Rolling", [])
-    for line in ("Cannot be Heavy Stunned while Sprinting", "Your speed is Unaffected by Slows while Sprinting",
-                 "50% increased Runic Ward Regeneration Rate while Sprinting"):
-        assert model_entry(line) is None and play_row_entry(line) is None, line
+    assert model_entry("Your speed is Unaffected by Slows while Sprinting") is None
+    assert play_row_entry("Your speed is Unaffected by Slows while Sprinting") is None
+    # (COVP2's dbf23aeb: these two have a play row now, recovery.sprint_row; checked in test_covp2)
+    for line in ("Cannot be Heavy Stunned while Sprinting", "50% increased Runic Ward Regeneration Rate while Sprinting"):
+        assert model_entry(line) is None and play_row_entry(line) is not None, line
 
 
 def test_warcry_power_stat_is_read_by_its_buff_tag():
@@ -1530,7 +1532,7 @@ def test_cov48_skills_whose_damage_another_set_or_a_model_gives():
     """COV48: the sweep scores a skill's first stat set; Frostflame Nova, Frozen Locus and Elemental Sundering deal theirs
     in another set, the totems in a second granted effect, Valako's Charge / Inevitable Agony through their models, Spirit
     Vessel through its socketed skills: each names the ledger entry (or bridge / model) that rates it, and each entry
-    exists. Summon Spectre and Tamed Companion stay open (the search picks no monster for them)."""
+    exists. Summon Spectre and Tamed Companion: closed by MECHB50's monster-choice model since COVP1's 14afa377."""
     from builder.ledger import coverage, entries
 
     ids = {e.id for e in entries()}
@@ -1541,7 +1543,8 @@ def test_cov48_skills_whose_damage_another_set_or_a_model_gives():
     assert coverage.MODELED_SKILLS["Shockwave Totem"] == "model:totem_count"
     assert coverage.MODELED_SKILLS["Spirit Vessel"] == "bridge:spirit-vessel"
     for name in ("Summon Spectre", "Tamed Companion"):
-        assert name not in coverage.MODELED_SKILLS and name not in coverage.NO_OWN_DAMAGE_SKILLS, name
+        assert coverage.MODELED_SKILLS[name] == "model-mechb50-monster-choice", name
+        assert coverage.MODELED_SKILLS[name] in ids and name not in coverage.NO_OWN_DAMAGE_SKILLS, name
 
 
 def test_cov47_volatility_passives_and_answered_call_are_model_read():
