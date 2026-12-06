@@ -12970,9 +12970,20 @@ class Assumptions:
             one = number(cloud.get("PoisonDPS")) / stacks
             clouds.append((name, one, rate * models.cloud_cover(models.gas_cloud_life(rate, limit, seconds))))  # (GEM48, R67-1)
         poison_limit = number(build.call("stats", fields=["PoisonStacksMax"]).get("PoisonStacksMax")) or 1.0
+        # (GEM75, the one rule: the plant stands still, its vines reach the boss only while he stays near it)
+        from builder.search import bosses as vine_bosses
+        vine_pos = next((i for i, k in enumerate(vine_group["skills"], start=1) if k["name"] == models.VINE_ARROW), 1)
+        vine_sets = build.call("setRates", index=vine_group["index"], active=vine_pos)["sets"] or []
+        vine_reach = number(next((x for x in vine_sets if x.get("label") == "Vines"), {}).get("AreaOfEffectRadius")) / 10
+        vine_reach = vine_reach if vine_reach > 0 else models.VINE_REACH
+        vine_boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or vine_bosses.DEFAULT,
+                     vine_bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+        vine_stay = vine_bosses.stay_share(vine_boss, vine_reach, plant_seconds)
+        vine_fixed = vine_bosses.stay_share(vine_boss, vine_reach, plant_seconds, moves="fixed")[0]
         return models.vine_plant_model(number(stats.get(models.VINE_STORED)), number(stats.get(models.VINE_LIMIT)) or 1.0,
                                        plants, plant_seconds, clouds, poison_limit=poison_limit,
-                                       forbidden=set(build.ctx.request.forbid_ledger_entries))
+                                       forbidden=set(build.ctx.request.forbid_ledger_entries),
+                                       stay=(vine_stay[0], vine_fixed, vine_stay[1]))
 
     def molten_aftershock(self, main: str | None, texts: list[str]) -> tuple[list[dict], list[dict]]:
         """(GEM68) Molten Fissure Aftershocks (models.molten_aftershock_model): each Molten Fissure maker's uses (its

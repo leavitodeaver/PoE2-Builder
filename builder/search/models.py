@@ -18072,10 +18072,16 @@ VINE_STORED = "poison_vine_arrow_vine_stored_poison_damage_+%_final"
 VINE_LIMIT = "number_of_vine_arrow_pod_allowed"
 VINE_ENTRY = "model-gem46-vine-arrow-poisoned-plant"
 VINE_CLOUDS = {"Gas Arrow": GAS_CLOUD_SECONDS, "Gas Grenade": GAS_GRENADE_CLOUD["Gas Grenade"][1]}
+# (GEM75; the ONE RULE, AUDIT60 A60-100 / AUDIT61 A61-6: an OVERCOUNT) The plant stands where it was dropped for its 8 s and
+# its vines reach 2.4 m (R63-2): they deal damage only while the boss stays within that (+ his own radius) of it, so the
+# added DPS goes x bosses.stay_share(the Vines set's AreaOfEffectRadius, else 2.4 m, the plant's duration). Rows: the boss
+# standing still (the reading before), every move its mean length.
+VINE_REACH = 2.4
 
 
 def vine_plant_model(stored: float, limit: float, plants: float, plant_seconds: float, clouds: list[tuple[str, float, float]],
-                     *, poison_limit: float = 1.0, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                     *, poison_limit: float = 1.0, forbidden: set[str] = frozenset(),
+                     stay: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """Vine Arrow's plant Poisoned by your clouds (see above). `stored` the stat (-50), `limit` the plant Limit, `plants`
     plants made a second, `plant_seconds` their duration; `clouds` [(skill, one Poison's DPS, clouds a second x a cloud's
     life)] for the build's cloud skills; `poison_limit` the build's Poison limit (the row)."""
@@ -18093,13 +18099,19 @@ def vine_plant_model(stored: float, limit: float, plants: float, plant_seconds: 
                      "play": "drop Vine Arrow in your Poison cloud at the boss: the Poisoned plant's vines deal "
                              f"{k:.0%} of the Poison's damage again"}]
     name, p, cover = max(live, key=lambda x: x[1] * x[2])
-    dps = k * p * n * cover
+    near, near_fixed, near_how = stay if stay is not None else (1.0, 1.0, "")
+    near, near_fixed = min(max(number(near), 0.0), 1.0), min(max(number(near_fixed), 0.0), 1.0)
+    still = k * p * n * cover
+    dps = still * near
     return [added_input("VinePlant", dps)], [{
         "label": label, "value": f"+{dps:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": VINE_ENTRY,
         "basis": (f"the vines deal {k:.0%} of the plant's Poison DPS again while it is Poisoned (RESEARCH63 R63-2, HIGH); "
                   f"{name}'s cloud Poisons it (MEDIUM-LOW: plants take only allied Poison, not hits): one Poison "
                   f"{p:,.0f} DPS (PoB's, the boss's Chaos resistance in), {n:.2f} plants by the boss (Limit {limit:g}), a "
-                  f"cloud over them {cover:.0%} of the fight. Rows: up to the Poison limit ({poison_limit:g}) on the plant "
+                  f"cloud over them {cover:.0%} of the fight"
+                  + (f"; the plants stay where dropped, the boss within the vines' reach {near_how}: x{near:.3f} "
+                     f"(the boss standing still +{still:,.0f}; every move its mean length +{still * near_fixed:,.0f})"
+                     if near < 1.0 else "") + f". Rows: up to the Poison limit ({poison_limit:g}) on the plant "
                   f"+{dps * max(poison_limit, 1.0):,.0f}; scaled again by the vines' modifiers (UNVERIFIED); a cap at the "
                   "visual maximum (UNVERIFIED)"),
         "play": f"drop Vine Arrow inside your {name} cloud at the boss and keep the cloud over it"}]

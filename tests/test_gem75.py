@@ -119,3 +119,14 @@ def test_magnetic_salvo_explosions_wait_at_the_arrow():
     # no arrows: nothing explodes, nothing to cut
     none = models.magnetic_salvo_model(ms, "Impact", sets, 0.5, 8, 0.0, 0.0, "none", stay_stats=boss)
     assert "standing still" not in (none[1][0]["basis"] if none[1] else "")
+
+
+# (GEM75, the one rule) Vine Arrow's plant stands where it was dropped: its vines reach the boss only while he stays near
+
+def test_vine_plant_vines_reach_only_while_the_boss_stays():
+    clouds = [("Gas Arrow", 100.0, 1.0)]
+    _, still = models.vine_plant_model(-50.0, 1.0, 0.5, 8.0, clouds)
+    mods, notes = models.vine_plant_model(-50.0, 1.0, 0.5, 8.0, clouds, stay=(0.6, 0.5, "60% of 8 s"))
+    assert models.added_total(mods) == pytest.approx(0.5 * 100.0 * 1.0 * 1.0 * 0.6)
+    assert "standing still +50" in notes[0]["basis"] and "+25" in notes[0]["basis"]
+    assert "standing still" not in still[0]["basis"]  # (no stay read: the reading before, unchanged)
