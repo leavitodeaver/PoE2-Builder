@@ -515,10 +515,18 @@
     support_sacrificial_lamb (no text): which of your minions a minion-targeting skill picks first; uses unchanged.
     do_not_apply_area_modifiers (Mana Tempest, no own text): the storm's radius ignores area modifiers; it is centred
     on you and you are taken to stay in it (the Mana Tempest model), so its size moves nothing.
+    (Re-verified by meaning, MECHC100 6 Dec; checked: GrantedEffectStatSets carrying it, game 26744644: ManaTempestPlayer,
+    DarkTempestPlayer (His Dark Horizon, granted by The Unborn Lich staff's variant UniqueKulemakHisDarkHorizon_1; its
+    description is tagged [DNT-UNUSED]; no PoB skill file, so it counts 0 in our numbers, assumptions.py's Unborn
+    Lich note: if it is ever modelled, its expanding Chilled Ground must ignore area modifiers), and four Kulemak
+    serpent-boss skills (monster side, no player area mods reach them). No Mod or passive carries it.)
     gathering_storm_perfect_aoe_limit (50, no text): read from its id as a cap on the Perfect dash's areas, one per
     enemy dashed through: one against one boss (MEDIUM-LOW: no text).
     ignores_proximity_shield: Proximity Shield is a monster modifier; no boss preset carries one (bosses.py).
     monster_no_life_es_scaling_from_rarity: a tamed beast's Life / ES isn't scaled by its rarity; PoB and we scale none.
+    (Re-verified MECHC100 6 Dec; checked: carriers SummonBeastPlayer and SoulCrystalPlayer ([DNT] Companion, 0 in our
+    numbers: assumptions.py's Soul Crystal note), no Mod / passive; grep 'rarity' over models.py / assumptions.py: no
+    minion or beast Life scaled by rarity.)
     tame_beast_hinder_% (30): Tame Beast Hinders the beast being captured; not used in a boss fight.
     tornado_pull_strength_% (12): the pull; tornado_ground_model already takes the Tornado as on the boss.
     zombie_base_decay_rate_permyriad (0): the zombies' base decay is 0, so its increase (25% final) multiplies 0.
