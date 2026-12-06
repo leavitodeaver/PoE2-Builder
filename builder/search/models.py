@@ -46639,6 +46639,43 @@ def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_rad
                            f"this build's +{dps:,.1f} DPS (all crystals on the boss: +{every:,.1f})")}]
 
 
+# A charge of ONE of several kinds (COV74; found re-reading COV12's uniques-charge-on-kill by meaning: an OVERCOUNT).
+# "N% chance to gain a Power, Frenzy, or Endurance Charge on kill" (stat power_frenzy_or_endurance_charge_on_kill_%: Mods
+# PowerFrenzyOrEnduranceChargeOnKillUnique__1 (10-15), UniqueMutatedVaalPowerFrenzyOrEnduranceChargeOnKill (15-30),
+# PowerFrenzyOrEnduranceChargeOnKillEssence1 (16); game 26650308) and "Gain a Frenzy, Endurance, or Power Charge once per
+# second while you are Stationary" (GainARandomChargePerSecondWhileStationaryUnique__1: the game's own id says RANDOM) give
+# ONE charge an event, of one of the kinds named. conditions.CHARGE_SOURCE matches such a line once for EACH kind it names,
+# so each kind got the whole chance (x3 the charges). Read: each named kind gets 1 / (the kinds named) of the events
+# (uniform random, MEDIUM: the Stationary mod's id says random; the kill line's text names no rule, read the same). A
+# list joined by "and" ("Steal Power, Frenzy, and Endurance Charges") gives every kind, untouched.
+CHARGE_KINDS = ("Power", "Frenzy", "Endurance")
+ONE_OF_CHARGES = re.compile(r"\b((?:(?:Power|Frenzy|Endurance),?\s+)+or\s+(?:Power|Frenzy|Endurance))\s+Charges?\b", re.I)
+
+
+def one_of_charge_share(text: str, kind: str) -> float:
+    """The share of a line's charge events that give `kind` (ONE_OF_CHARGES' note): 1 / the kinds named in a list
+    joined by "or" that names `kind`; 1.0 for any other line (a single kind, or a list joined by "and")."""
+    m = ONE_OF_CHARGES.search(text or "")
+    if not m:
+        return 1.0
+    named = {k for k in CHARGE_KINDS if re.search(rf"\b{k}\b", m.group(1), re.I)}
+    return 1.0 / len(named) if kind in named and len(named) > 1 else 1.0
+
+
+# "Enemies Hitting you have 10% chance to gain an Endurance, Frenzy or Power Charge" (COV74, the same re-read): the
+# ENEMY gains the charge. CHARGE_SOURCE matches its "chance to gain an ... Charge" and conditions._charge_rate read it as
+# YOUR gain at YOUR hits a second, for each kind (an OVERCOUNT). Not a gain of yours. Left as it was (not zeroed) where
+# the same line also says "Share Charges with you" (the PoB ModCache joins it so on one item: what the shared charges
+# give you is UNVERIFIED). Which items carry these three lines in 0.5 is UNVERIFIED (none in PoB's Uniques files; poe2db's
+# Modifiers / Unique_item / Essence pages show none, 6 Dec): the fix moves no build unless one does.
+ENEMY_GAINS_CHARGE = re.compile(r"^\s*Enemies\b[^.]*?\bhave\b[^.]*?\bchance to gain\b", re.I)
+
+
+def enemy_gains_charge(text: str) -> bool:
+    """True when the line's charge goes to the enemy, not to you (ENEMY_GAINS_CHARGE's note)."""
+    return bool(ENEMY_GAINS_CHARGE.search(text or "")) and not re.search(r"share charges with you", text or "", re.I)
+
+
 # "Enemies which are on Full Life cannot Evade your Hits" (COV73; GEM69's held note, the manager 5 Dec 18:11; ledger
 # items-full-life-enemies-cannot-evade, which recorded it 0: an UNDERCOUNT). The ITEM form of cannot_miss_against_full_
 # life_enemies reaches every Hit of yours, not one supported group (Heightened Accuracy II's gem form, GEM69's

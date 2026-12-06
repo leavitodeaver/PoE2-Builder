@@ -123,7 +123,7 @@
   kind: pob_gap
   match: '^(\(\d+-\d+\)|\d+)% Chance to gain a Charge when you kill an enemy$'
   replace: []
-  absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): not read: conditions._charge_rate needs the charge's kind (Power / Frenzy / Endurance) and this line names none (checked by a probe of the three kinds, COV12); an undercount there, routed to MECH-C"
+  absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate): not read, an UNDERCOUNT there. CORRECTED by COV74 (6 Dec, re-read by meaning): 'a Charge' here is the CHARM's own charge, not a Power / Frenzy / Endurance Charge as COV12 read it (checked: game 26650308 Mods UniqueFlaskChanceRechargeOnKill1 / 2, domain 2 (flasks and charms), stat local_%_chance_to_gain_flask_charge_on_kill (20-25), the affix forms FlaskChanceRechargeOnKill1-3 21-35; PoB Data/Uniques/flask.lua: Beira's Anguish (Dousing Charm) and Nascent Hope (Thawing Charm)). So it adds chance x the adds killed a second to that charm's charges (flasks.charges_per_second reads only the generic KILL_CHARGES_NORMAL per kill): its uses rise only where charges, not its trigger (becoming Ignited / Frozen), bound them. Routed to MECH-C (flasks.py); small"
   confidence: theory
   sources: ["https://poe2db.tw/us/Beiras_Anguish", "https://poe2db.tw/us/Nascent_Hope", "builder/search/conditions.py"]
   test_in_game: "None needed for a lone boss; on a map, charges rise on kills."

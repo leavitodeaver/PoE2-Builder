@@ -72,3 +72,32 @@ def test_the_haemocrystals_hook_reads_modsums_and_the_bosss_armour():
 def assumptions_radius(stats):
     from builder.search import bosses
     return bosses.hit_radius(stats)[0]
+
+
+def test_a_charge_of_one_of_several_kinds_gives_each_kind_its_share():
+    """(COV74) "a Power, Frenzy, or Endurance Charge" is ONE charge: each kind 1/3 of the events; "and" lists all."""
+    kill = "13% chance to gain a Power, Frenzy, or Endurance Charge on kill"
+    still = "Gain a Frenzy, Endurance, or Power Charge once per second while you are Stationary"
+    for kind in models.CHARGE_KINDS:
+        assert models.one_of_charge_share(kill, kind) == pytest.approx(1 / 3)
+        assert models.one_of_charge_share(still, kind) == pytest.approx(1 / 3)
+        assert models.one_of_charge_share("Steal Power, Frenzy, and Endurance Charges on Hit", kind) == 1.0
+    assert models.one_of_charge_share("Gain a Frenzy or Power Charge on Hit", "Frenzy") == 0.5
+    assert models.one_of_charge_share("Gain a Frenzy or Power Charge on Hit", "Endurance") == 1.0  # (not named)
+    assert models.one_of_charge_share("10% chance to gain an Endurance Charge on kill", "Endurance") == 1.0
+
+
+def test_an_enemys_charge_gain_is_not_yours():
+    assert models.enemy_gains_charge("Enemies Hitting you have 10% chance to gain an Endurance,  Frenzy or Power Charge")
+    assert not models.enemy_gains_charge("Nearby Allies and Enemies Share Charges with you Enemies Hitting you have 10% "
+                                         "chance to gain an Endurance,  Frenzy or Power Charge")
+    assert not models.enemy_gains_charge("13% chance to gain a Power, Frenzy, or Endurance Charge on kill")
+
+
+def test_the_charge_reader_still_overcounts_until_mech_c_takes_the_hook():
+    """Pins TODAY's conditions._charge_rate (MECH-C's): each kind reads the whole chance. When MECH-C takes the routed
+    hook (scratch/cov74/charge_hook.patch) this test flips to 1/3 (and the enemy line to None)."""
+    from builder.search import conditions
+    stats = {"_kills": (1.0, 1.0, "1 kill/s"), "Speed": 2.0}
+    got = conditions._charge_rate("13% chance to gain a Power, Frenzy, or Endurance Charge on kill", "Power", stats)
+    assert got is not None and got[0] in (pytest.approx(0.13), pytest.approx(0.13 / 3))
