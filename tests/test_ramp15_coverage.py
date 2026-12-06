@@ -168,8 +168,9 @@ def test_assumptions_reads_the_reaver_group(monkeypatch):
 
 @pytest.mark.parametrize("stat", ["reaver_enrage_base_life_%_degen_per_minute", "reaver_enrage_decay_rate_increase_+%_final"])
 def test_ramp15_batch2_covered(stat):
+    # (merged with MECHB113's b18c6ddb, its entry may be the one found first: either lane's closes it)
     got = coverage.stat_covered(coverage.stat_entries(), stat, "Enrage")
-    assert got is not None and "ramp15" in got[1], got
+    assert got is not None and ("ramp15" in got[1] or "mechb113" in got[1]), got
 
 
 # ---- the reconcile with MECHB113 (the manager, 5 Dec 20:07): deaths MECH-B's where its code is present ----

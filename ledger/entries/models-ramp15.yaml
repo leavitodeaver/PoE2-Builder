@@ -101,6 +101,12 @@
     recovery (a longer enraged life: a lower reading); the Reavers' increased attack speed is read from PoB's rate
     (Speed x 0.83 s - 1, no more multipliers). Hooks (other lanes'): Puppet Master's command_uses counts Enrage presses
     each 4 s without this cost; the Enrage deaths aren't a minion-death source for Cast on Minion Death.
+    RECONCILED (the manager, 5 Dec 20:07; 9c11ffdc) with MECHB113's b18c6ddb, which charges the Enrage deaths in
+    minion_boss_kill_rates at the build's Command rate: where that code is present (Assumptions.reaver_mechb
+    feature-detects models.reaver_enrage_seconds / reaver_enrage_rate), this model gives the Rage only, over the
+    Reavers' alive time (reaver_rage_alive: half a press interval unenraged, the 1 s cast, the enraged life), and the
+    press is the build's Command choice; without it, the whole cycle above. Checked on a trial merge (scratch/ramp15/mtest):
+    test_ramp15_coverage + test_mechb113 24 passed; slow Reavers x1.804 while alive (MECH-B path) vs x1.118 (own cycle).
   sources: ["builder/search/models.py (reaver_enraged_life, reaver_enrage_cycle, reaver_enrage_model)",
             "builder/search/assumptions.py (Assumptions.reaver_enrage)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (EnrageSkeletonReaverMinion)",
