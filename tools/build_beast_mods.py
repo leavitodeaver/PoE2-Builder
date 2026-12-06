@@ -196,8 +196,23 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
 
     geometry = {r["Id"]: r for r in _load(GEOMETRY)} if GEOMETRY.exists() else {}
     first_level: dict[int, dict] = {}
+    all_levels: dict[int, list[dict]] = {}  # (BEAST11, R96: the actor level picks the row: every row kept)
     for r in _load(GAME / "GrantedEffectStatSetsPerLevel.json"):
         first_level.setdefault(_int(r.get("StatSet")), r)
+        all_levels.setdefault(_int(r.get("StatSet")), []).append(r)
+
+    def resolved_damage(level: dict) -> tuple[dict, dict]:
+        """(hit {element: [min, max]}, dot {element: per second}) a level row's BaseResolvedValues resolve."""
+        resolved = dict(zip((stats[x]["Id"] for x in _v(level.get("FloatStats") or [])),
+                            _v(level.get("BaseResolvedValues") or [])))
+        hit: dict[str, list] = {}
+        dot: dict[str, float] = {}
+        for sid, v in resolved.items():
+            if (found := re.match(r"spell_(minimum|maximum)_base_(\w+)_damage$", sid)):
+                hit.setdefault(found.group(2).capitalize(), [0, 0])[found.group(1) == "maximum"] = v
+            elif (found := re.match(r"base_(\w+)_damage_to_deal_per_minute$", sid)):
+                dot[found.group(1).capitalize()] = round(v / 60, 2)
+        return hit, dot
 
     def daemon(path: str) -> list[dict]:
         """The helper monster's skills: id, cooldown s, constant stats; (BEAST3) its area (GeometryAttack: radius m,
@@ -219,16 +234,31 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                                                               if area.get("GroundEffect") is not None else -1)}
             set_id = _int(e.get("StatSet"))
             level = first_level.get(set_id if set_id is not None else -1) or {}
-            resolved = dict(zip((stats[x]["Id"] for x in _v(level.get("FloatStats") or [])),
-                                _v(level.get("BaseResolvedValues") or [])))
-            hit: dict[str, list] = {}
-            for sid, v in resolved.items():
-                if (found := re.match(r"spell_(minimum|maximum)_base_(\w+)_damage$", sid)):
-                    hit.setdefault(found.group(2).capitalize(), [0, 0])[found.group(1) == "maximum"] = v
-                elif (found := re.match(r"base_(\w+)_damage_to_deal_per_minute$", sid)):
-                    row.setdefault("dot", {})[found.group(1).capitalize()] = round(v / 60, 2)
+            hit, dot = resolved_damage(level)
+            # (BEAST11) the hit / DoT above resolve at the row's actor level (1 for every single-row set); the game (and
+            # PoB, CalcTools 185-193: an interpolation-3 stat = SkillDamageBaseEffectiveness x BaseEffectiveness x
+            # (1 + IncrementalEffectiveness x (L - 1)) x (1 + DamageIncrementalEffectiveness)^(L - 1) x its value) grows
+            # them with the actor's level L: kept for models.beast_level_scale
+            if (hit or dot) and s.get("IncrementalEffectiveness") is not None:
+                row["growth"] = [round(float(s.get("IncrementalEffectiveness") or 0), 6),
+                                 round(float(s.get("DamageIncrementalEffectiveness") or 0), 6),
+                                 _int(level.get("ActorLevel")) or 1]
+            if dot:
+                row["dot"] = dot
             if hit:
                 row["hit"] = hit
+            # (BEAST11, R96: "the actor level sets the level") every level row: its actor level, the damage it resolves
+            # and its additional stats (Magma Barrier's absorb limit), for models.beast_level_row
+            rows_all = sorted(all_levels.get(set_id if set_id is not None else -1) or [],
+                              key=lambda r: _int(r.get("ActorLevel")) or 0)
+            if len(rows_all) > 1:
+                row["levels"] = []
+                for r in rows_all:
+                    h, d = resolved_damage(r)
+                    extra = {stats[x]["Id"]: v for x, v in zip(_v(r.get("AdditionalStats") or []),
+                                                               _v(r.get("AdditionalStatsValues") or []))}
+                    row["levels"].append({"actor": _int(r.get("ActorLevel")) or 0, "hit": h, "dot": d,
+                                          "stats": extra})
             out.append(row)
         return out
 
@@ -249,6 +279,9 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                "trigger": "periodic" if every > 0 else "move", "skill": lays["skill"],
                "radius": (lays.get("geometry") or {}).get("radius") or None,
                "hit": lays.get("hit") or {}, "dot": lays.get("dot") or {}}
+        for key in ("levels", "growth"):  # (BEAST11: models.beast_level_scale, the beast's actor level)
+            if lays.get(key):
+                out[key] = lays[key]
         if mod_id in TRIGGER_CONFIDENCE:
             out["trigger_confidence"], out["trigger_why"] = TRIGGER_CONFIDENCE[mod_id]
         return out
@@ -265,12 +298,17 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
             shell = next((s for s in skills if s.get("hit") and not s.get("geometry")), None)
             impact = next((s for s in skills if s.get("geometry") and not s.get("hit")), None)
             if shell is not None and impact is not None:
-                boom = {**impact, "hit": shell["hit"], "skill": f"{shell['skill']} / {impact['skill']}"}
+                boom = {**impact, "hit": shell["hit"], "skill": f"{shell['skill']} / {impact['skill']}",
+                        "levels": shell.get("levels"), "growth": shell.get("growth")}
         if every <= 0 or boom is None:
             return None
         g = boom["geometry"]
-        return {"every": every, "skill": boom["skill"], "hit": boom["hit"], "radius": g["radius"], "delay": g["delay"],
-                "origin": g["origin"]}
+        out = {"every": every, "skill": boom["skill"], "hit": boom["hit"], "radius": g["radius"], "delay": g["delay"],
+               "origin": g["origin"]}
+        for key in ("levels", "growth"):  # (BEAST11: models.beast_level_scale, the beast's actor level)
+            if boom.get(key):
+                out[key] = boom[key]
+        return out
 
     def buff(row: dict) -> dict | None:
         t = _int(row.get("BuffTemplate"))

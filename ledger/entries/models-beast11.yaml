@@ -18,3 +18,20 @@
     'against Slowed Enemies' Poison duration taken back to the share (MECHD18's way). Not set: the Hindered box ('against
     Hindered Enemies' lines): an UNDERCOUNT on add presets, routed.
   sources: ["builder/search/models.py (herald_hinder_share, herald_hinder_mods)", "builder/search/assumptions.py (beside herald_of_plague_model)", "tests/test_beast11_coverage.py"]
+
+- id: model-beast11-beast-level
+  title: "The tamed beasts' helper monsters' hits and ground damage grown from their level-1 rows to the beast's level (models.beast_level_scale in models.beast_grounds: ~x35 at level 80)"
+  kind: model
+  model: beast_level_scale
+  stats: []
+  confidence: "MEDIUM (the curve: PoB CalcTools 185-193 and Magma Barrier's own six rows agree within 1%; the helper monster at the beast's level: R96)"
+  notes: >-
+    BEAST11 (an UNDERCOUNT since BEAST2 / BEAST3: every Beacon, storm, crag, mine, nova and ground's damage was its
+    level-1 row's, ~1/35 of a level-80 beast's). Every damaging daemon set in builder/data/beast_mods.json has one level
+    row at actor level 1 with interpolation 3 (checked: GrantedEffectStatSetsPerLevel), which the game and PoB grow by
+    (1 + IncrementalEffectiveness x (L - 1)) x (1 + DamageIncrementalEffectiveness)^(L - 1) (0.1 / 0.0175 on every one).
+    L: PoB's minion level for the Tamed Companion group (useRates minionLevel); none read: level 1 (said). The catalog
+    (tools/build_beast_mods.py) now keeps each daemon's growth and, where a set has several rows, every row (Magma
+    Barrier's absorb limits). Not grown here (not BEAST's code, routed): MECH-D's object readers (the Mana Siphon ring's
+    145.7 Lightning a second is its level-1 value too).
+  sources: ["builder/search/models.py (beast_level_scale, beast_grounds)", "builder/search/assumptions.py (beast_level, beast_alive_choices)", "tools/build_beast_mods.py (growth, levels)", "builder/data/beast_mods.json", "tests/test_beast11_coverage.py"]

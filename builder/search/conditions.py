@@ -12345,8 +12345,8 @@ def _beast_you_join(kind: str, got: tuple, stats: dict) -> tuple[object, str]:
 
 def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float, list[str]]:
     """(BEAST3; R82-8 "R80-3's 0 for Beacons was wrong") The damage a second the tamed beasts' helper monsters deal the
-    boss themselves, outside PoB and unscaled by your modifiers (the daemon's own: its level row's BaseResolvedValues,
-    the level they're resolved at UNVERIFIED, LOW): each periodic nova's hit (on the boss when its circle reaches it,
+    boss themselves, outside PoB and unscaled by your modifiers (the daemon's own: its level row's BaseResolvedValues
+    grown to the beast's level, BEAST11's models.beast_level_scale, MEDIUM): each periodic nova's hit (on the boss when its circle reaches it,
     as the ground), each ground's damage a second at its share (Heated's / the trails' Fire, Frosted's Cold: whether a
     Chilled Ground deals it is UNVERIFIED), each Beacon's explosion every its cooldown, the boss still inside its 2 m
     area when it lands 3.75 s later (bosses.still_there; it is placed at the target, origin 4: MEDIUM-LOW). Each x the
@@ -12363,8 +12363,9 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
             dps = mean(g.get("hit")) * there / every if every > 0 else 0.0
             dps *= min(max(number(g.get("alive", 1.0)), 0.0), 1.0)  # (BEAST6: a dead beast's Beacons don't fall)
             total += dps
-            parts.append(f"{g.get('beast')}'s {g.get('label')}: {dps:.1f} a second ({', '.join(f'{lo:g}-{hi:g} {el}' for el, (lo, hi) in g['hit'].items())} "
-                         f"every {every:g} s, after the boss's resistance; {how})")
+            parts.append(f"{g.get('beast')}'s {g.get('label')}: {dps:.1f} a second ({', '.join(f'{lo:,.0f}-{hi:,.0f} {el}' for el, (lo, hi) in g['hit'].items())} "
+                         f"every {every:g} s, after the boss's resistance; {how}"
+                         + (f"; {g['level_how']}" if g.get("level_how") else "") + ")")  # (BEAST11)
             continue
         reach, radius = g.get("reach"), number(g.get("radius")) or SHOCKED_GROUND_RADIUS
         if not models.beast_at_boss(reach, radius, size):
@@ -12377,7 +12378,8 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
         if hit + dot > 0:
             total += hit + dot
             parts.append(f"{g.get('beast')}'s {g.get('label')}: {hit + dot:.1f} a second (its nova's hit {hit:.1f}, its "
-                         f"ground's damage {dot:.1f} at its {share:.0%})")
+                         f"ground's damage {dot:.1f} at its {share:.0%}"
+                         + (f"; {g['level_how']}" if g.get("level_how") else "") + ")")  # (BEAST11)
     return total, parts
 
 

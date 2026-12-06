@@ -42341,6 +42341,29 @@ BEAST_REACH_ROWS = ("rows: the ground reaching the boss only when the boss's cen
                     "radius) {centre}; always reaching {always}")
 
 
+# (BEAST11; R96 "the actor level sets the level", 6 Dec 2026; an UNDERCOUNT before, ~x35 at level 80) The catalog's hits and
+# ground damage are each daemon skill's level row's BaseResolvedValues, and every such set but Magma Barrier's has ONE row,
+# at actor level 1 (checked: GrantedEffectStatSetsPerLevel of every daemon skill with damage in builder/data/
+# beast_mods.json: ActorLevel 1, StatInterpolations 3). An interpolation-3 stat grows with the actor's level L (PoB
+# CalcTools 185-193, the game's skill effectiveness: SkillDamageBaseEffectiveness x BaseEffectiveness x (1 +
+# IncrementalEffectiveness x (L - 1)) x (1 + DamageIncrementalEffectiveness)^(L - 1) x the row's value; every beast
+# daemon set: 0.1 / 0.0175). Second check: Magma Barrier's own six rows (actor 1 / 20 / 40 / 65 / 72 / 80: 311 / 1253 /
+# 2996 / 6981 / 8628 / 10892 minimum) follow the same curve within 1% (x35.0 at 80). The helper monster's level taken as
+# the beast's (R96, MEDIUM: "the actor level sets the level"); the beast's level is PoB's (useRates minionLevel, the
+# Tamed Companion gem's minion level). No level read: the level-1 values (the lower reading, said).
+def beast_level_scale(growth: "list | None", level: float | None) -> tuple[float, str]:
+    """(factor on the catalog's level-1 hit / DoT, how) for a daemon of `growth` [IncrementalEffectiveness,
+    DamageIncrementalEffectiveness, the row's actor level] at actor `level` (the note above)."""
+    if not growth or not level or level <= 0:
+        return 1.0, ("its level-1 values (no level read: the lower reading)" if growth else "")
+    inc, dinc, row = float(growth[0]), float(growth[1]), max(int(growth[2] or 1), 1)
+
+    def eff(at: float) -> float:
+        return (1 + inc * (at - 1)) * (1 + dinc) ** (at - 1)
+    factor = eff(float(level)) / eff(row)
+    return factor, f"x{factor:.2f} at the beast's level {level:g} (the game's skill effectiveness by actor level, MEDIUM)"
+
+
 def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[dict]:
     """(BEAST2; BEAST3: every ground type and the Beacons' bursts) The grounds and periodic bursts the companions' kept
     mods lay (conditions.beast_ground_share / beast_ground_damage read them from build.beast_grounds): each ground's
@@ -42353,7 +42376,11 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
             m = catalog["mods"].get(mod_id) or {}
             if m.get("kind") in ("ground", "burst"):
                 body = m["ground"] if m["kind"] == "ground" else {**m["burst"], "type": "burst"}
-                out.append({**body, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
+                factor, scaled = beast_level_scale(body.get("growth"), c.get("level"))  # (BEAST11)
+                if factor != 1.0:
+                    body = {**body, "hit": {el: [lo * factor, hi * factor] for el, (lo, hi) in (body.get("hit") or {}).items()},
+                            "dot": {el: v * factor for el, v in (body.get("dot") or {}).items()}}
+                out.append({**body, "level_how": scaled, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
                             "mid": c.get("mid"),
                             "label": beast_mod_label(mod_id, catalog), "reach": c.get("reach"),
                             "speed": number((catalog["monsters"].get(c.get("mid") or "") or {}).get("speed"))

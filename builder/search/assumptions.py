@@ -21038,8 +21038,15 @@ class Assumptions:
 
     def beast_alive_choices(self) -> list[dict]:
         """(BEAST6) The beast choices in group order, each with its alive share (models.beast_grounds / beast_breaks)."""
-        return [{**c, "alive": self.beast_alive(c.get("skill"), c.get("group", index))[0]}
+        return [{**c, "alive": self.beast_alive(c.get("skill"), c.get("group", index))[0],
+                 "level": self.beast_level(c.get("group", index))}  # (BEAST11: models.beast_level_scale)
                 for index, c in sorted(self.beast_choices.items())]
+
+    def beast_level(self, index: int | None) -> float | None:
+        """(BEAST11; models.beast_level_scale) Group `index`'s beast's level: PoB's minion level on the useRates row
+        beast_near read (None when none was read: its daemons' level-1 values, the lower reading)."""
+        row = (getattr(self, "beast_rows_used", None) or {}).get(index) or {}
+        return number(row.get("minionLevel")) or None
 
     def beast_break_taken(self, index: int, ids: Iterable[str]) -> list[dict]:
         """(BEAST3) The choice's proxy for a trial set's Armour Break (models.BEAST_BREAK_STAT): the share of the fight the
@@ -21086,6 +21093,7 @@ class Assumptions:
         now = list(getattr(build, "beast_grounds", None) or [])
         others = [c for c in self.beast_alive_choices() if c.get("group") != index]  # (BEAST6: with alive shares)
         mine = models.beast_grounds([{"mods": list(ids), "mid": mid, "group": index,
+                                      "level": self.beast_level(index),  # (BEAST11)
                                       "alive": self.beast_alive((self.beast_choices.get(index) or {}).get("skill"),
                                                                 index)[0],
                                       "reach": getattr(self, "beast_reaches", {}).get(index),

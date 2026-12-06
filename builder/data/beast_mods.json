@@ -197,6 +197,11 @@
      "dot": {
       "Fire": 16.18
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "CGEPlayerAbyssGeyserFire",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": -75,
@@ -357,6 +362,11 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Physical": [
        16,
@@ -454,6 +464,11 @@
       "origin": 4,
       "radius": 1.0
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Physical": [
        8,
@@ -508,6 +523,11 @@
      "dot": {
       "Physical": 9.72
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "CGEMonsterModShadeWalkerGround",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": 50,
@@ -555,6 +575,11 @@
       "origin": 3,
       "radius": 2.4
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "PlayerMonsterModAbyssManaSiphonerRing1",
      "stats": {}
     },
@@ -563,6 +588,11 @@
      "dot": {
       "Physical": 145.7
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "PlayerMonsterModAbyssManaSiphonerRing2",
      "stats": {}
     }
@@ -597,6 +627,11 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Physical": [
        14,
@@ -670,6 +705,11 @@
    "burst": {
     "delay": 0.099,
     "every": 15.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Physical": [
       218,
@@ -699,6 +739,11 @@
       "origin": 4,
       "radius": 1.9
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Physical": [
        218,
@@ -961,6 +1006,11 @@
    "burst": {
     "delay": 0.099,
     "every": 6.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Fire": [
       6,
@@ -974,6 +1024,11 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Fire": [
        6,
@@ -1062,6 +1117,11 @@
       "origin": 2,
       "radius": 1.8
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Fire": [
        186,
@@ -1084,6 +1144,11 @@
      "Fire": 64.75
     },
     "every": 10.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Fire": [
       186,
@@ -1141,6 +1206,11 @@
      "dot": {
       "Fire": 60.55
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "CGEArchnemesisPlayerFlameWalkerGround",
      "stats": {
       "active_skill_area_of_effect_radius_+%_final": 0,
@@ -1157,6 +1227,11 @@
      "Fire": 60.55
     },
     "every": 0.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {},
     "magnitude": null,
     "radius": null,
@@ -1294,6 +1369,11 @@
       "origin": 2,
       "radius": 1.8
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Cold": [
        186,
@@ -1316,6 +1396,11 @@
      "Cold": 203.97
     },
     "every": 10.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Cold": [
       186,
@@ -1463,6 +1548,11 @@
    "daemon": [
     {
      "cooldown": 0.6,
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Fire": [
        117,
@@ -1688,6 +1778,11 @@
    "burst": {
     "delay": 0.175,
     "every": 3.25,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Lightning": [
       170,
@@ -1707,6 +1802,11 @@
       "origin": 4,
       "radius": 1.0
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Lightning": [
        170,
@@ -1992,6 +2092,11 @@
    "burst": {
     "delay": 3.75,
     "every": 8.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Fire": [
       124,
@@ -2011,6 +2116,11 @@
       "origin": 4,
       "radius": 2.0
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Fire": [
        124,
@@ -2121,6 +2231,11 @@
      "dot": {
       "Lightning": 10.8
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "PlayerMonsterModFlaskRemovalAura1",
      "stats": {}
     }
@@ -2201,6 +2316,11 @@
    "burst": {
     "delay": 3.75,
     "every": 8.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Cold": [
       124,
@@ -2220,6 +2340,11 @@
       "origin": 4,
       "radius": 2.0
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Cold": [
        124,
@@ -2353,6 +2478,11 @@
       "origin": 3,
       "radius": 2.8
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "PlayerMonsterModHinderAura1",
      "stats": {}
     }
@@ -2824,6 +2954,11 @@
    "burst": {
     "delay": 3.75,
     "every": 8.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Lightning": [
       78,
@@ -2843,6 +2978,11 @@
       "origin": 4,
       "radius": 2.0
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Lightning": [
        78,
@@ -2910,6 +3050,248 @@
    "daemon": [
     {
      "cooldown": 2.0,
+     "levels": [
+      {
+       "actor": 1,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 3,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 6,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 10,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 14,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 18,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 22,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 26,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 31,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 36,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 41,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 46,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 52,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 58,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 64,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 70,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 76,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 83,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 90,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 97,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 105,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 112,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 120,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 128,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 136,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 145,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 154,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 163,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 172,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 181,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 191,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 201,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 211,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 221,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 232,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 242,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 253,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 265,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 276,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 288,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      }
+     ],
      "skill": "PlayerLightningCloneRetaliation",
      "stats": {
       "base_skill_effect_duration": 6000
@@ -2957,6 +3339,248 @@
    "daemon": [
     {
      "cooldown": 2.0,
+     "levels": [
+      {
+       "actor": 1,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 3,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 6,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 10,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 14,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 18,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 22,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 26,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 31,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 36,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 41,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 46,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 52,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 58,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 64,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 70,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 76,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 83,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 90,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 97,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 105,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 112,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 120,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 128,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 136,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 145,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 154,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 163,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 172,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 181,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 191,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 201,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 211,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 221,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 232,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 242,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 253,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 265,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 276,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      },
+      {
+       "actor": 288,
+       "dot": {},
+       "hit": {},
+       "stats": {}
+      }
+     ],
      "skill": "PlayerLightningCloneRetaliation",
      "stats": {
       "base_skill_effect_duration": 6000
@@ -3035,6 +3659,11 @@
    "burst": {
     "delay": 0.175,
     "every": 3.25,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Lightning": [
       170,
@@ -3054,6 +3683,11 @@
       "origin": 4,
       "radius": 1.0
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Lightning": [
        170,
@@ -3105,12 +3739,97 @@
    "daemon": [
     {
      "cooldown": 0.0,
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Fire": [
        18,
        27
       ]
      },
+     "levels": [
+      {
+       "actor": 1,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         18,
+         27
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 50
+       }
+      },
+      {
+       "actor": 20,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         72,
+         108
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 250
+       }
+      },
+      {
+       "actor": 40,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         172,
+         258
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 3000
+       }
+      },
+      {
+       "actor": 65,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         401,
+         602
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 15000
+       }
+      },
+      {
+       "actor": 72,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         496,
+         744
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 20000
+       }
+      },
+      {
+       "actor": 80,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         626,
+         939
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 25000
+       }
+      }
+     ],
      "skill": "MonsterModMagmaBarrier",
      "stats": {
       "base_skill_effect_duration": 1500,
@@ -3120,12 +3839,97 @@
     },
     {
      "cooldown": 0.0,
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Fire": [
        311,
        466
       ]
      },
+     "levels": [
+      {
+       "actor": 1,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         311,
+         466
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 40
+       }
+      },
+      {
+       "actor": 20,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         1253,
+         1880
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 350
+       }
+      },
+      {
+       "actor": 40,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         2996,
+         4494
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 700
+       }
+      },
+      {
+       "actor": 65,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         6981,
+         10472
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 1000
+       }
+      },
+      {
+       "actor": 72,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         8628,
+         12943
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 1500
+       }
+      },
+      {
+       "actor": 80,
+       "dot": {},
+       "hit": {
+        "Fire": [
+         10892,
+         16338
+        ]
+       },
+       "stats": {
+        "quick_guard_damage_absorb_limit": 2000
+       }
+      }
+     ],
      "skill": "MonsterModMagmaBarrierPlayer",
      "stats": {
       "base_skill_effect_duration": 1500,
@@ -3175,6 +3979,11 @@
      "dot": {
       "Lightning": 145.7
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "PlayerMonsterModManaSiphoner",
      "stats": {}
     }
@@ -3224,6 +4033,11 @@
      "dot": {
       "Lightning": 145.7
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "PlayerMonsterModManaSiphoner",
      "stats": {}
     },
@@ -3475,6 +4289,11 @@
      "dot": {
       "Lightning": 10.8
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "skill": "PlayerMonsterModPreventRecoveryAura",
      "stats": {}
     }
@@ -3773,6 +4592,11 @@
       "origin": 2,
       "radius": 1.8
      },
+     "growth": [
+      0.1,
+      0.0175,
+      1
+     ],
      "hit": {
       "Lightning": [
        117,
@@ -3794,6 +4618,11 @@
    "ground": {
     "dot": {},
     "every": 10.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
     "hit": {
      "Lightning": [
       117,
