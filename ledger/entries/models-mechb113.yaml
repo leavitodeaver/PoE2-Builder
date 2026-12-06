@@ -16,7 +16,7 @@
     RESEARCH76 R76-5). The tick stat sits on stat set 7939 alone (checked: every 26650308 GrantedEffectStatSets row's
     constant / implicit stats). PoB maps no tick and scores a minion on its first skill only (Winged Entropy), so the
     Command scored 0. Read: PoB's hit with Mad Flight chosen (bridge.minionSkillHit: AverageDamage, Cooldown, Duration),
-    floor(Duration / 0.12) hits a flight (41; 42 a row), all on the boss (MEDIUM; outside the mirrors 0, a row);
+    floor(Duration / 0.12) hits a flight (41; 42 a row), x the share of the 5 s the boss stays inside the placed 2.2 m area (bosses.stay_share: AUDIT61 A61-8, RESEARCH95 R95-16; a still boss all 5 s a row; outside the mirrors 0, a row);
     presses simulated over the real fight: the cooldown up AND 10 ravens in the flock (joins from the flock's interval
     with the boss in Presence + adds slain), from 0 (BANK1; carried-in a row); the flock's mean from the same
     simulation (raven_flock_model's `flight`); the 1 s Command cast as player time; a button press. Rows: 42 hits,
@@ -64,7 +64,7 @@
     entry). Read: the loss 1% x 1.2^t (compounding, MEDIUM-LOW; linear a row) net of the Reaver's regeneration and heals
     (counted from when the loss outpaces them: Life can't rise above full), so dead ~16.2 s after it is Enraged with
     none; Enraged at the next press after a revive (half the build's own press interval); with the boss's kills at rate
-    k its life (1 - e^(-k (d + T))) / k. Rows: linear ramp; each press restarting the ramp (UNVERIFIED); not Enraged
+    k its life (1 - e^(-k (d + T))) / k; each press RESTARTS the ramp (RESEARCH95 R95-17, LOW-MEDIUM: the headline). Rows: linear ramp; the ramp running on through presses; not Enraged
     (PoB's). GAP (an UNDERCOUNT, named): the Rage Enrage gives on hit (the Reavers' more Attack damage / speed by Rage).
     Builds it moves: Skeletal Reaver builds pressing Enrage: Reaver deaths UP (uptime DOWN), on-death readers UP.
   sources: ["builder/search/models.py (REAVER note, reaver_enrage_seconds, reaver_enrage_rate)",

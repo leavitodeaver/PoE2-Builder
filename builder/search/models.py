@@ -41232,8 +41232,12 @@ def mad_flight_presses(joins: float, cooldown: float, seconds: float, start: flo
     return presses, area / seconds
 
 
+MAD_FLIGHT_RADIUS = 2.2  # m (active_skill_base_area_of_effect_radius 22; R95-9: 2.2 m / 7 m)
+
+
 def mad_flight_model(hit: dict, player_dps: float, joins: float, seconds: float, seconds_how: str,
-                     carry_in: bool = False) -> tuple[float, list[dict], list[dict], dict]:
+                     carry_in: bool = False, stay: tuple[float, str] | None = None
+                     ) -> tuple[float, list[dict], list[dict], dict]:
     """(added DPS, mods, notes, flock) for Command: Mad Flight (the comment above). `hit`: bridge.minionSkillHit for
     MAD_FLIGHT; `player_dps`: the main skill's DPS a press's cast costs (0 when the flock is the main skill); `joins`:
     ravens joining a second; `seconds`: the real fight. `flock`: {"rate": presses a second, "mean": the flock's mean
@@ -41248,14 +41252,20 @@ def mad_flight_model(hit: dict, player_dps: float, joins: float, seconds: float,
     duration = number(hit.get("Duration")) or MAD_FLIGHT_DURATION
     per = int(math.floor(duration / MAD_FLIGHT_TICK + 1e-9))
 
-    def hits(times: list[float], each: int) -> float:  # (hits inside the fight)
-        return sum(min(each, int(math.floor(max(seconds - at, 0.0) / MAD_FLIGHT_TICK + 1e-9))) for at in times)
+    # (AUDIT61 A61-8, RESEARCH95 R95-16: the mirrors are placed; a moving boss is hit for the share of the 5 s it stays
+    # inside: bosses.stay_share, MECHB70's reader rule)
+    inside = min(max(number(stay[0]), 0.0), 1.0) if stay is not None else 1.0
+
+    def hits(times: list[float], each: int, share: float | None = None) -> float:  # (hits inside the fight and area)
+        return (inside if share is None else share) * sum(
+            min(each, int(math.floor(max(seconds - at, 0.0) / MAD_FLIGHT_TICK + 1e-9))) for at in times)
 
     start = RAVEN_CAP if carry_in else 0.0
     times, mean = mad_flight_presses(joins, cooldown, seconds, start)
     other, other_mean = mad_flight_presses(joins, cooldown, seconds, RAVEN_CAP - start)
     saved, saved_mean = mad_flight_presses(joins, cooldown, seconds, start, keep=RAVEN_CAP - RAVEN_COMMAND_COST)
     rate = len(times) / seconds
+    lost_rate = COMMAND_CAST * rate
     gross = hits(times, per) * average / seconds
     lost = player_dps * COMMAND_CAST * rate
     dps = max(gross - lost, 0.0)
@@ -41264,8 +41274,11 @@ def mad_flight_model(hit: dict, player_dps: float, joins: float, seconds: float,
     saved_dps = max(hits(saved, per) * average / seconds - player_dps * COMMAND_CAST * len(saved) / seconds, 0.0)
     every = seconds / len(times) if times else math.inf
     basis = (f"{per} Hits a flight (its {duration:g} s / one every {MAD_FLIGHT_TICK:g} s; the game's 550% base, 70% "
-             f"Physical to Chaos) of {average:,.0f} each (PoB's flock with Mad Flight chosen), all on the boss (it stands "
-             f"between the mirrors you aim at it: MEDIUM); {len(times)} presses in the real fight ({seconds_how}): each "
+             f"Physical to Chaos) of {average:,.0f} each (PoB's flock with Mad Flight chosen), on the boss "
+             + (f"x{inside:.2f}: {stay[1]} (AUDIT61 A61-8 / R95-16; a still boss all 5 s: a row "
+                f"{max(hits(times, per, 1.0) * average / seconds - lost_rate * player_dps, 0.0):,.1f})"
+                if stay is not None else "all 5 s (no boss movement read)")
+             + f"; {len(times)} presses in the real fight ({seconds_how}): each "
              f"when its {cooldown:.3g} s cooldown is up AND {RAVEN_COMMAND_COST:g} ravens are in the flock (ravens join "
              f"{joins:.3g} a second; from {'a full flock carried in' if carry_in else '0 at the start (BANK1)'}): one "
              f"every {every:.3g} s on average, hits past the fight's end dropped: {gross:,.1f} DPS, less {lost:,.1f} for "
@@ -42496,7 +42509,8 @@ def with_taken(defence: dict | None, factor: float) -> dict:
 # Enraged Reaver loses Life faster and faster until it dies, unless the boss kills it first. Read: the loss a second
 # 1% x 1.2^t of maximum Life t seconds after it is Enraged ("more" each second taken as compounding: MEDIUM-LOW, R-question
 # open; linear 1% x (1 + 0.2 t) a row), less its regeneration and heals (minion_boss_kill_rates' own), until the total
-# reaches its Life: T s. A revived Reaver is Enraged at the next press: on average half the press interval later (the
+# reaches its Life: T s. (MECHB113 turn 3, RESEARCH95 R95-17, LOW-MEDIUM) each Enrage press RESTARTS the ramp: the
+# headline runs it from 0 every press interval (a ramp running on is a row). A revived Reaver is Enraged at the next press: on average half the press interval later (the
 # build's own Command rate, command_every). Its life is then min(the boss's kill, d + T): with the boss's kills at rate k,
 # (1 - e^(-k (d + T))) / k (the boss's kills taken as random in time, as Last Gasp's form: MEDIUM-LOW; the two drains
 # on one Life pool taken apart, a small UNDERCOUNT of deaths). Rows: linear ramp; a press restarting the ramp
@@ -42511,7 +42525,7 @@ REAVER_DEGEN = 0.01  # a second, of maximum Life (reaver_enrage_base_life_%_dege
 REAVER_RAMP = 0.20  # (reaver_enrage_decay_rate_increase_+%_final 20)
 REAVER_CAP_SECONDS = 600.0
 MINION_ENRAGE_LINEAR = "Skeletal Reaver Enrage: its Life loss growing by 20% of the first second's each second (linear)"
-MINION_ENRAGE_RESET = "Skeletal Reaver Enrage: each press restarts its Life loss (UNVERIFIED)"
+MINION_ENRAGE_RESET = "Skeletal Reaver Enrage: a press does NOT restart its Life loss (the ramp runs on)"
 MINION_NO_ENRAGE = "Skeletal Reavers not Enraged (PoB's)"
 
 
@@ -42575,7 +42589,8 @@ def reaver_enrage_rate(rate: float, seconds: float, delay: float) -> float:
 
 def reaver_enrage_how(seconds: float, delay: float, rate: float, before: float, every: float) -> str:
     return (f"; Enraged (Command every {every:.2f} s; a revived one Enraged {delay:.2f} s later): it loses 1% of its Life "
-            f"a second, 20% more each second (compounding, MEDIUM-LOW), net of its regeneration: dead "
+            f"a second, 20% more each second (compounding, MEDIUM-LOW; each press restarting the ramp: RESEARCH95 R95-17, "
+            f"LOW-MEDIUM), net of its regeneration: dead "
             + (f"{seconds:.1f} s after it is Enraged" if seconds < math.inf else "never (its regeneration keeps up)")
             + f": {rate:.4f} deaths/s (was {before:.4f})")
 FONT_STACKED = "Font of Blood: every hit's Leech in full (no one-instance limit)"

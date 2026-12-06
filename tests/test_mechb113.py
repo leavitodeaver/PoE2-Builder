@@ -107,9 +107,17 @@ def test_reaver_enraged_reads_the_press_rate():
     reaver = Skill("Skeletal Reaver Minion", group=2, summon={"limit": 3, "duration": 0, "persistent": True})
     got = assumptions.reaver_enraged([reaver], ("Skeletal Reaver Minion", 2), 0.0)
     assert got[2] == pytest.approx(4.0) and got[1] == pytest.approx(2.0)
-    assert got[0] == pytest.approx(models.reaver_enrage_seconds(0.0))
+    assert got[0] == pytest.approx(models.reaver_enrage_seconds(0.0, reset=4.0))  # (R95-17: a press restarts it)
+    assert got[4] == pytest.approx(models.reaver_enrage_seconds(0.0))
     unpressed = Skill("Skeletal Reaver Minion", group=2, summon={"limit": 3, "duration": 0, "persistent": True,
                                                                  "pressRate": 0})
     assert assumptions.reaver_enraged([unpressed], ("Skeletal Reaver Minion", 2), 0.0) is None
     other = Skill("Skeletal Warrior Minion", group=1, summon={"limit": 3, "duration": 0, "persistent": True})
     assert assumptions.reaver_enraged([other], ("Skeletal Warrior Minion", 1), 0.0) is None
+
+
+def test_mad_flight_takes_the_boss_stay_share():
+    hit = {"AverageDamage": 1000.0, "Cooldown": 10.0, "Duration": 5.0}
+    full = models.mad_flight_model(hit, 0.0, 1000 / 1050, 60.0, "60 s")[0]
+    dps, _, notes, _ = models.mad_flight_model(hit, 0.0, 1000 / 1050, 60.0, "60 s", stay=(0.75, "moves"))
+    assert dps == pytest.approx(0.75 * full) and "A61-8" in notes[0]["basis"]

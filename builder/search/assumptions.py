@@ -2542,7 +2542,8 @@ def reaver_enraged(found: list[models.Skill], copy: tuple, regen_share: float
                    ) -> tuple[float, float, float, float, float] | None:
     """(MECHB113, models.REAVER's note) For a Skeletal Reaver copy whose Enrage the build presses (its Command rate,
     models.command_every): (seconds it lives on its own Life loss once Enraged, the mean delay to its Enrage after a
-    revive (half the press interval), the press interval, the linear-ramp row's seconds, the press-resets row's seconds);
+    revive (half the press interval), the press interval, the linear-ramp row's seconds, the no-restart row's seconds;
+    R95-17: each press restarts the ramp in the headline);
     None for any other copy or with Enrage not pressed. `regen_share`: its regeneration and heals a second / its Life."""
     if models.REAVER not in copy[0]:
         return None
@@ -2555,8 +2556,9 @@ def reaver_enraged(found: list[models.Skill], copy: tuple, regen_share: float
     every = models.command_every(skill, cooldown, cast)
     if every == math.inf or every <= 0:
         return None
-    return (models.reaver_enrage_seconds(regen_share), every / 2, every,
-            models.reaver_enrage_seconds(regen_share, "linear"), models.reaver_enrage_seconds(regen_share, reset=every))
+    # (RESEARCH95 R95-17: a re-press restarts the ramp, the headline; the ramp running on: MINION_ENRAGE_RESET's row)
+    return (models.reaver_enrage_seconds(regen_share, reset=every), every / 2, every,
+            models.reaver_enrage_seconds(regen_share, "linear", reset=every), models.reaver_enrage_seconds(regen_share))
 
 
 def cleric_immunity(build: Build, found: list[models.Skill], out: dict) -> dict:
@@ -3334,7 +3336,11 @@ def mad_flight(build: Build, main: models.Skill | None, joins: float, seconds: f
             hit = hit if isinstance(hit, dict) else {}  # (an empty Lua table reaches Python as a list)
             flock_main = main is not None and main.name == models.RAVEN_SKILL
             player = 0.0 if flock_main else per_second(build.call("stats", fields=HUNT_FIELDS))
-            dps, mods, notes, flight = models.mad_flight_model(hit, player, joins, seconds, seconds_how, carry)
+            from builder.search import bosses as flight_bosses
+            boss_stats = getattr(build, "stats", None) or None
+            stay = flight_bosses.stay_share(boss_stats, models.MAD_FLIGHT_RADIUS, number(hit.get("Duration"))
+                                            or models.MAD_FLIGHT_DURATION) if boss_stats else None  # (AUDIT61 A61-8)
+            dps, mods, notes, flight = models.mad_flight_model(hit, player, joins, seconds, seconds_how, carry, stay)
             dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))
             return dps, mods, notes, flight
     return 0.0, [], [], {}
