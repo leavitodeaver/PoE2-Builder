@@ -9387,13 +9387,15 @@ class Assumptions:
                        "a triggered skill" if fact.get("triggered") else "it summons Minions" if fact.get("minions")
                        else "disabled" if fact.get("disabled") else "")
                 socketed.append({"name": name, "totalDPS": row.get("totalDPS"), "speed": row.get("speed"),
-                                 "manaCost": row.get("manaCost"), "eligible": not why, "why": why})
+                                 "manaCost": row.get("manaCost"), "baseCost": row.get("baseManaCost"),  # (MECH140)
+                                 "eligible": not why, "why": why})
             cooldown = (by_active.get(meta_at) or {}).get("cooldown") if meta_at else None
             if not number(cooldown):
                 cooldown = (facts.get(models.ANIMUS_SPLINTERS) or {}).get("computedCooldown")
             added, notes_ = models.animus_splinters_model(
                 int(gem.get("level") or 1), number(gem.get("quality")), cooldown, socketed, number(income), spent, pool,
-                " (ward_paid's income)" if sustain.get("WardRecoveryPerSecond") is not None else "")
+                " (ward_paid's income)" if sustain.get("WardRecoveryPerSecond") is not None else "",
+                (by_active.get(meta_at) or {}).get("costMods") if meta_at else None)  # (MECH140, R93-16)
             total += added
             added_notes += notes_
         if total > 0:

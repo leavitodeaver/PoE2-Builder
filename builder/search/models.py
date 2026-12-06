@@ -20108,16 +20108,41 @@ def animus_cost_percent(level: int) -> float:
     return 200.0 - math.floor(2.5 * (level - 1))
 
 
+def animus_press_cost(cost_pct: float, quality: float, socketed: list[dict],
+                      meta_cost: dict | None = None) -> tuple[float, float, str]:
+    """(one press's Runic Ward, the socketed costs it starts from, how) (MECH140, RESEARCH93 R93-16, MEDIUM): `cost_pct`%
+    of the socketed skills' BASE costs (each one's baseCost: its level table's Mana cost x its supports' cost multiplier,
+    before the build's cost modifiers), then the META's own cost modifiers (`meta_cost`: bridge useRates' costMods for the
+    meta, {costInc, costMore, effInc, effMore}) with its quality's Cost Efficiency added to effInc (both INC). With no
+    baseCost (an older bridge): MECH138's reading, the paid costs / (1 + quality / 100)."""
+    efficiency = max(number(quality), 0.0)
+    if socketed and all(s.get("baseCost") is not None for s in socketed):
+        base = sum(max(number(s.get("baseCost")), 0.0) for s in socketed)
+        m = meta_cost or {}
+        inc, more = number(m.get("costInc")), number(m.get("costMore")) if m.get("costMore") is not None else 1.0
+        eff = (1 + (number(m.get("effInc")) + efficiency) / 100) * (
+            number(m.get("effMore")) if m.get("effMore") is not None else 1.0)
+        scale = max(1 + inc / 100, 0.0) * more / eff if eff > 0 else 0.0
+        return cost_pct / 100 * base * scale, base, (
+            f"{cost_pct:g}% x {base:,.0f} (the socketed skills' BASE costs: level cost x support multipliers) x "
+            f"{scale:.3f} (the meta's cost modifiers: {inc:+g}% cost, x{more:.3g} more, cost efficiency incl. "
+            f"{efficiency:g}% from quality; R93-16)")
+    paid = sum(max(number(s.get("manaCost")), 0.0) for s in socketed)
+    return cost_pct / 100 * paid / (1 + efficiency / 100), paid, (
+        f"{cost_pct:g}% x {paid:,.0f} (the socketed skills' PAID costs: the bridge gave no base cost) / "
+        f"{1 + efficiency / 100:.2f} (cost efficiency, quality)")
+
+
 def animus_splinters_model(level: int, quality: float, cooldown: float | None, socketed: list[dict], income: float,
-                           spent: float, pool: float, how: str = "") -> tuple[float, list[dict]]:
+                           spent: float, pool: float, how: str = "",
+                           meta_cost: dict | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for one Animus Splinters group (the note above). `socketed`: each active skill in its group but
-    the meta, {name, totalDPS, speed, manaCost, eligible (bool), why (str, when not eligible)}; `income` the build's Runic
-    Ward a second, `spent` the part other Ward users take, `pool` its maximum Ward; `how` where income came from."""
+    the meta, {name, totalDPS, speed, manaCost, baseCost, eligible (bool), why (str, when not eligible)}; `income` the
+    build's Runic Ward a second, `spent` the part other Ward users take, `pool` its maximum Ward; `how` where income came
+    from; `meta_cost` the meta's own cost modifiers (animus_press_cost, MECH140)."""
     label = "Animus Splinters: its copy uses a socketed skill once a press*"
     cost_pct = animus_cost_percent(level)
-    efficiency = max(number(quality), 0.0)
-    total_cost = sum(max(number(s.get("manaCost")), 0.0) for s in socketed)
-    ward = cost_pct / 100 * total_cost / (1 + efficiency / 100)
+    ward, total_cost, cost_how = animus_press_cost(cost_pct, quality, socketed, meta_cost)
     every = number(cooldown) if number(cooldown) > 0 else ANIMUS_COOLDOWN
     free = max(number(income) - max(number(spent), 0.0), 0.0)
     by_ward = free / ward if ward > 0 else math.inf
@@ -20135,12 +20160,13 @@ def animus_splinters_model(level: int, quality: float, cooldown: float | None, s
     rows = [f"several socketed skills, the copy's pick averaged: {presses * mean:,.0f} DPS" if len(uses) > 1 else "",
             (f"the opening Ward pool ({pool:,.0f}) pays {int(pool // ward)} press(es) at the start of the fight on top"
              if ward > 0 and pool >= ward else ""),
-            "the 'base cost' read before the build's cost modifiers: unread (the paid cost is used)",
+            ("the paid costs instead of the base ones: "
+             f"{animus_press_cost(cost_pct, quality, [{**s, 'baseCost': None} for s in socketed])[0]:,.0f} Ward a press"
+             if any(s.get("baseCost") is not None for s in socketed) else ""),
             "the copy's ailments (Ignite / Bleed / Poison from its hit) not counted: an undercount"]
     return added, [{"label": label, "value": f"+{added:,.0f} DPS", "confidence": "MEDIUM-LOW", "basis": (
         f"{presses:.3f} presses a second (bound by {bound}; Runic Ward {number(income):,.1f} a second{how}, "
-        f"{max(number(spent), 0.0):,.1f} spent by other Ward users); a press costs {cost_pct:g}% x {total_cost:,.0f} "
-        f"(the socketed skills' costs) / {1 + efficiency / 100:.2f} (cost efficiency, quality) = {ward:,.0f} Runic Ward; "
+        f"{max(number(spent), 0.0):,.1f} spent by other Ward users); a press costs {cost_how} = {ward:,.0f} Runic Ward; "
         f"the copy uses {name} once: {best:,.0f} damage a use (its TotalDPS / uses a second, hits only). PoB: 0 (the "
         "group is out of Full DPS, no copy code)" + (f". Not usable by the copy: {shut}" if shut else "")),
         "rows": [r for r in rows if r]}]

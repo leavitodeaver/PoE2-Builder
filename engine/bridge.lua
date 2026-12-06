@@ -6627,6 +6627,26 @@ function bridge.useRates(args)
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
+				-- (MECH140, R93-16: Animus Splinters' press costs its % of the socketed skills' BASE costs, then the meta's
+				-- own cost modifiers) the level table's Mana cost x the supports' SupportManaMultiplier (CalcOffence 2217-2245's
+				-- finalBaseCost before INC / MORE / efficiency), and this skill's Mana cost modifiers as CalcOffence 2310-2316
+				-- reads them: costInc (INC ManaCost, Cost), costMore (MORE ManaCost x Cost), effInc / effMore (ManaCostEfficiency,
+				-- CostEfficiency)
+				baseManaCost = (function()
+					local level = skill.activeEffect and skill.activeEffect.grantedEffectLevel
+					local mana = level and level.cost and level.cost.Mana
+					if not mana or not skill.skillModList then
+						return nil
+					end
+					local mult = math.floor(skill.skillModList:More(skill.skillCfg, "SupportManaMultiplier") * 10000) / 10000
+					return jsonNumber(mana / ((data.costs and data.costs.Mana and data.costs.Mana.Divisor) or 1) * mult)
+				end)(),
+				costMods = skill.skillModList and {
+					costInc = jsonNumber(skill.skillModList:Sum("INC", skill.skillCfg, "ManaCost", "Cost")),
+					costMore = jsonNumber(skill.skillModList:More(skill.skillCfg, "ManaCost") * skill.skillModList:More(skill.skillCfg, "Cost")),
+					effInc = jsonNumber(skill.skillModList:Sum("INC", skill.skillCfg, "ManaCostEfficiency", "CostEfficiency")),
+					effMore = jsonNumber(skill.skillModList:More(skill.skillCfg, "ManaCostEfficiency", "CostEfficiency")),
+				} or nil,
 				-- (MECHB64, models.mana_cap_row) its Mana a second used nonstop, PoB's ManaPerSecondCost (a channel's
 				-- per-second cost, GEM15's cast-speed override in it; else ManaCost x Speed)
 				manaPerSecond = type(output.ManaPerSecondCost) == "number" and jsonNumber(output.ManaPerSecondCost) or nil,

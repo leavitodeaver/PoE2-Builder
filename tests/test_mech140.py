@@ -109,3 +109,25 @@ def test_a_side_skill_reads_its_base_cast_time_and_a_triggered_one_keeps_pobs_ra
         mods, notes = models.thrashing_vines_model([skill], skill, {"Speed": 4.0})
         assert mods == [] and notes[0]["value"] == "PoB's rate"
     assert models.thrashing_vines_model([vines()], None, {}, {models.VINES_ENTRY}) == ([], [])
+
+
+# Animus Splinters' press cost from the socketed skills' BASE costs (R93-16)
+def test_the_animus_press_costs_its_percent_of_base_costs_times_the_metas_cost_modifiers():
+    slam = {"name": "Slam", "totalDPS": 1000.0, "speed": 1.0, "manaCost": 30.0, "baseCost": 20.0, "eligible": True}
+    # no cost modifiers on the meta, quality 20: 153% x 20 / 1.2
+    ward, base, how = models.animus_press_cost(153.0, 20.0, [slam], {"costInc": 0, "costMore": 1, "effInc": 0,
+                                                                      "effMore": 1})
+    assert base == 20.0 and ward == pytest.approx(1.53 * 20 / 1.2) and "BASE costs" in how
+    # the meta's own +50% cost and 30% cost efficiency (added to quality's, both INC)
+    ward, _, _ = models.animus_press_cost(153.0, 20.0, [slam], {"costInc": 50, "costMore": 1, "effInc": 30,
+                                                                 "effMore": 1})
+    assert ward == pytest.approx(1.53 * 20 * 1.5 / 1.5)
+    # an older bridge (no baseCost): MECH138's paid-cost reading
+    old = {**slam, "baseCost": None}
+    ward, paid, how = models.animus_press_cost(153.0, 20.0, [old])
+    assert paid == 30.0 and ward == pytest.approx(1.53 * 30 / 1.2) and "PAID" in how
+    # the model reads it and shows the paid reading as a row
+    added, notes = models.animus_splinters_model(20, 20, 8.0, [slam], income=1.0, spent=0.0, pool=0.0,
+                                                 meta_cost={"costInc": 0, "costMore": 1, "effInc": 0, "effMore": 1})
+    assert added == pytest.approx(min(1 / 8.0, 1.0 / (1.53 * 20 / 1.2)) * 1000.0)
+    assert any("paid costs instead" in r for r in notes[0]["rows"])

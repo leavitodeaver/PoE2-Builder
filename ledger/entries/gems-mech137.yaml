@@ -117,8 +117,9 @@
     Module or Class), and the 3 of 284 decoded NINJA1 sample builds that socket it keep the group out of Full DPS: 0
     before. Model: presses a second = min(1 / PoB's cooldown of the meta, (the build's Runic Ward income less what the
     Ward-cost skills and the Annihilation rune take) / one press's Ward); a press's Ward = level% x the socketed skills'
-    PoB ManaCost / (1 + quality efficiency) (UNVERIFIED readings: 'base cost' read as the paid cost; the quality's
-    efficiency taken to lower the press, else it does nothing: a row); added DPS = presses x the best usable socketed
+    BASE costs (MECH140, RESEARCH93 R93-16, MEDIUM: each one's level-table Mana cost x its supports' cost multiplier,
+    bridge useRates baseManaCost) x the meta's own cost modifiers (useRates costMods: INC / MORE cost, cost efficiency
+    with the quality's added; the paid-cost reading a row; an older bridge falls back to it); added DPS = presses x the best usable socketed
     skill's TotalDPS / its uses a second (hits only: the copy's ailments an undercount, said). Skills the copy can't use
     (models.ANIMUS_BARRED_TYPES; Supercharged Slam is Channelled) add nothing. A group the build puts in Full DPS or makes
     its main is left to PoB with an OVERCOUNT note (a GAP). The search doesn't propose the meta yet (models.OTHER_METAS).
