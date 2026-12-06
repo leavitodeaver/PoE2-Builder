@@ -117,3 +117,36 @@ def test_the_full_life_reader_takes_a_skill_name():
     mods, notes = assumptions.full_life_cannot_evade(Fake(), "Rake", [LINE])
     # group 1 hits 50%: x(1 + 0.5 x 1) = 50% more on Rake only; group 2 no hit chance read: 100%, x1; group 3 disabled
     assert [(m["name"], round(m["value"], 6), m["group"]) for m in mods] == [("Damage", 50.0, 1)]
+
+
+def test_a_concoction_throw_at_the_ignited_boss_sends_one_mini_flask_at_230_of_255():
+    """(RESEARCH95 R95-5b) one Mini Flask a throw at a lone Ignited boss; game sets 7613 / 7612 base multipliers."""
+    from builder.search import models
+    added, notes = models.mini_flask_model(1000.0, 0.8, "Explosive Concoction 80%")
+    assert abs(added - 1000.0 * 230 / 255 * 0.8) < 1e-9
+    assert notes[0]["entry"] == "gem-stat-cov72-concoction-mini-flask-never-ignites"
+    assert models.mini_flask_model(1000.0, 0.0, "none")[0] == 0.0
+    from builder.ledger import entries
+    assert any(e.id == models.MINI_FLASK_ENTRY for e in entries())
+
+
+def test_the_mini_flask_hook_reads_the_main_flask_and_the_ignite_share():
+    from builder.search import assumptions
+
+    class Fake:
+        objective = None
+
+        def main_group(self):
+            return {"index": 1}
+
+        def groups(self):
+            return [{"index": 1, "enabled": True}, {"index": 2, "enabled": True, "fullDPS": False}]
+
+        def call(self, name, **kw):
+            if name == "useRates":
+                assert kw["indices"] == [1]
+                return {"rates": [{"index": 1, "name": "Explosive Concoction", "stackPotential": {"Ignite": 1e9}}]}
+            return {"TotalDPS": 510.0}
+
+    added, notes, factor = assumptions.concoction_mini_flask(Fake())
+    assert abs(added - 460.0) < 1e-6 and abs(factor - 230 / 255) < 1e-9

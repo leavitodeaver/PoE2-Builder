@@ -54,9 +54,10 @@
     never_ignite sits on the game's second Explosive Concoction set only (ExplosiveConcoctionSecondPlayer, 26650308: the
     smaller flasks "thrown at nearby Ignited Enemies", radius 1.2 m, 4 of them); the thrown flask's own set carries
     active_skill_ignite_chance_+%_final 100. PoB's skill data has the Flask set alone (other.lua ExplosiveConcoctionPlayer:
-    one statSet, label "Flask"), so nothing we score holds a Mini Flask whose Ignite this would remove: no effect now. When
-    the boss's own Mini Flask is modelled (BEAST8's open gap, f831287a: one Ignited enemy, one Mini Flask at it), it must
-    carry no Ignite: this entry says so for that model's author.
+    one statSet, label "Flask"), so nothing PoB scores holds a Mini Flask whose Ignite this would remove. (COV73, the
+    re-check by meaning) The Mini Flask itself DOES hit the boss: one a throw while it is Ignited (RESEARCH95 R95-5b,
+    MEDIUM-HIGH); models.mini_flask_model now adds its hit (the main flask's at 230 / 255, the sets' base multipliers)
+    and, by this stat, no Ignite from it.
   sources: ["ExplosiveConcoctionPlayer / ExplosiveConcoctionSecondPlayer, GrantedEffectStatSets (build 26650308); PoB other.lua"]
   status: proposed
 

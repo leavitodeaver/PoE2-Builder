@@ -46657,3 +46657,35 @@ def full_life_cannot_evade_more(texts: list[str], share: float, how: str,
                       "is x(1 + that share x (1 / its hit chance - 1)) (PoB's hit chance per group, useRates). Gap: the "
                       "shield stripped a little faster by the extra hits (second order)")}
     return mods, [note]
+
+# Explosive Concoction's Mini Flask on the Ignited boss (COV73; the re-check of COV72's never_ignite no-effect close, which
+# stands for that stat, and of BEAST8's count close; RESEARCH95 R95-5b, MEDIUM-HIGH, research/explosive-concoction-mini-
+# flasks-r95.md). The skill: "Additional smaller flasks are thrown at nearby Ignited Enemies" (ActiveSkills 844); the
+# count stat "Throw additional Projectiles at up to {4} Ignited Enemies" (one Mini Flask an enemy), so a throw while the
+# lone boss is Ignited sends ONE Mini Flask at it. PoB's skill data has only the main flask's set (other.lua
+# ExplosiveConcoctionPlayer, one statSet), so the Mini Flask's hit scored 0: an UNDERCOUNT. Game 26650308: the Mini Flask
+# set ExplosiveConcoctionSecondPlayer (7613) has BaseMultiplier 23000 against the main flask's 25500 (7612), radius 1.2 m,
+# never_ignite; no damage stat of its own, read as the main flask's damage (the flask's weapon fire damage, the build's
+# modifiers, crits) at 230 / 255 of it (MEDIUM: a second set inherits the skill's damage; its Area modifiers don't matter
+# on one target). Added: the main flask's hit DPS (PoB TotalDPS) x 230 / 255 x the share of throws that find the boss
+# Ignited (models.ignite_share over the Full DPS groups: the flask's own Ignite and every other source's). No Ignite from
+# it (never_ignite), so no Ignite term. Rows: the Mini Flask misses the boss (+0); more projectiles add Mini Flasks per
+# enemy (UNVERIFIED, R95: headline no). Adds' Mini Flasks hit the boss only inside their 1.2 m blast: not counted (LOW).
+CONCOCTION = "Explosive Concoction"
+MINI_FLASK_SHARE = 230.0 / 255.0  # BaseMultiplier 23000 / 25500 (stat sets 7613 / 7612, game 26650308)
+MINI_FLASK_ENTRY = "gem-stat-cov72-concoction-mini-flask-never-ignites"
+
+
+def mini_flask_model(hit_dps: float, ignited: float, how: str) -> tuple[float, list[dict]]:
+    """(COV73, the note above) (added DPS, notes): the main Explosive Concoction's hit DPS `hit_dps` (PoB's TotalDPS),
+    `ignited` the share of throws that find the boss Ignited (`how` its parts)."""
+    s = min(max(number(ignited), 0.0), 1.0)
+    added = max(number(hit_dps), 0.0) * MINI_FLASK_SHARE * s
+    note = {"label": "Explosive Concoction: Mini Flask on the Ignited boss*", "value": f"+{added:,.1f} DPS",
+            "confidence": "MEDIUM", "entry": MINI_FLASK_ENTRY,
+            "basis": (f"one Mini Flask a throw while the boss is Ignited ({s:.0%} of throws: {how}); its hit is the main "
+                      f"flask's at 230 / 255 (the game's base multipliers) and never Ignites: {number(hit_dps):,.1f} x "
+                      f"{MINI_FLASK_SHARE:.3f} x {s:.2f}. PoB has no Mini Flask set (0 before). Rows: the Mini Flask "
+                      "misses the boss +0; extra projectiles add none (R95, headline)"),
+            "play": "Keep the boss Ignited (the flask's own Ignite does it): each throw then sends a Mini Flask at it"}
+    return added, [note]

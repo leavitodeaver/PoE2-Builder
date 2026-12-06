@@ -4634,6 +4634,21 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
     return models.haemocrystals_model(hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden)
 
 
+def concoction_mini_flask(build: Build) -> tuple[float, list[dict], float]:
+    """(COV73, models.mini_flask_model) the main Explosive Concoction's Mini Flask on the Ignited boss: (added DPS, notes,
+    its factor on PoB's TotalDPS); the boss's Ignite share over the Full DPS groups (models.ignite_share, press scales as
+    Frostflame's)."""
+    main_group = build.main_group()
+    groups = [g for g in build.groups() if g["enabled"] and (g.get("fullDPS") or (main_group is not None
+                                                                                 and g["index"] == main_group["index"]))]
+    rates = build.call("useRates", indices=sorted({g["index"] for g in groups}))["rates"] if groups else []
+    scales = getattr(build.objective, "press_scales", None) or {}
+    share, how = models.ignite_share(rates, scales)
+    hit = models.number(build.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
+    added, notes = models.mini_flask_model(hit, share, how)
+    return added, notes, models.MINI_FLASK_SHARE * min(max(share, 0.0), 1.0)
+
+
 def full_life_cannot_evade(build: Build, main: str | None, line_texts: list[str]) -> tuple[list[dict], list[dict]]:
     """(COV73, models.full_life_cannot_evade_more) the item line "Enemies which are on Full Life cannot Evade your Hits":
     each enabled group's damage x(1 + Full Life share x its misses), the share MECH97's conditions.enemy_full_life_up,
@@ -9589,6 +9604,12 @@ class Assumptions:
             hc_dps, hc_notes = haemocrystals_crystals(build, stats, forbidden)
             hand_mods += [models.added_input("Haemocrystals", hc_dps)] if hc_dps > 0 else []
             hand_notes += hc_notes
+        if main is not None and main.name == models.CONCOCTION:
+            # (COV73: Explosive Concoction's Mini Flask at the Ignited boss; PoB has no Mini Flask set: 0)
+            mf_dps, mf_notes, mf_factor = concoction_mini_flask(build)
+            hand_mods += ([models.added_input("MiniFlask", mf_dps, field="TotalDPS", factor=mf_factor)]
+                          if mf_dps > 0 else [])  # (a what-if's own TotalDPS scales it)
+            hand_notes += mf_notes
         if main is not None and any(models.PRESENCE_LOWEST.match(e["text"].strip()) for e in source_lines):
             low_mods, low_notes = models.presence_lowest_ignite(  # (MECH116, POBR1: PoB applies it to hits only)
                 [e["text"] for e in source_lines], build.call("enemyResists"),
