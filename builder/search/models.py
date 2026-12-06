@@ -31915,6 +31915,37 @@ def offering_skeletons(skills: list[Skill], texts: Iterable[str] | None) -> list
     return [k for k in skills if not (k.summon and any(k.name.startswith(n) for n in UMBRAL_SKELETONS))]
 
 
+# (MECHB114, the same research; an OVERCOUNT lead found doing R95-2) Umbral Well's Skeletal gems create NO minion ("you
+# would create instead grant you Umbral Souls": the line's own words, HIGH; PoB CalcPerform 1360 only gives the minion
+# DealNoDamage, and counts it in SummonedMinion / MinionPresenceCount BEFORE that check, 1353-1356). So every MECH-B
+# model reading the build's minion skills (minion_deaths and Cast on Minion Death, minion_alive_model, Minion Pact's
+# targets, Sacrifice, the Commands) counted living Skeletons that don't exist. umbral_gone takes them out of the
+# models' skill list (Assumptions.models' `found`, after Lifelong Friend), with a note. NOT done here (named): PoB's own
+# MinionPresenceCount / SummonedMinion multipliers still count them (a ledger / bridge change: lines "per minion in
+# your Presence" over-read on such a build). POE2_UMBRAL_GONE=0: the old reading.
+UMBRAL_GONE = os.environ.get("POE2_UMBRAL_GONE", "1") != "0"
+
+
+def umbral_gone(skills: list[Skill], texts: Iterable[str] | None,
+                main: Skill | None = None) -> tuple[list[Skill], list[dict]]:
+    """(MECHB114, above) (`skills` less the Skeletal gems' minions Umbral Well turns into Umbral Souls, notes); the
+    main skill's own copy is kept (PoB already scores it no damage; the models look it up)."""
+    if not UMBRAL_GONE or not umbral_well(list(texts or [])):
+        return list(skills), []
+    gone = [k for k in skills if k.summon and any(k.name.startswith(n) for n in UMBRAL_SKELETONS)
+            and not (main is not None and k.name == main.name and k.group == main.group)]
+    if not gone:
+        return list(skills), []
+    names = ", ".join(dict.fromkeys(k.name for k in gone))
+    return [k for k in skills if k not in gone], [{
+        "label": "Umbral Well: your Skeletal gems make Umbral Souls, not minions*", "value": names,
+        "confidence": "HIGH (the line's own words)",
+        "basis": (f"{names}: \"Skeletal Minions you would create instead grant you Umbral Souls\", so no such minion "
+                  "exists: not counted as a living minion (deaths, Cast on Minion Death, Minion Pact, Offerings, "
+                  "Commands); PoB gives their Umbral Soul buffs and still counts them in its own minion-count "
+                  "multipliers (not taken off here: named)")}]
+
+
 def offering_untargeted(skills: list[Skill], texts: Iterable[str] | None) -> str | None:
     """(MECHB114, above) why the build's Offerings have no target (Umbral Well with only the Skeletal gems' minions as
     Skeletons, no Bone Construct, no Culling-range line), else None."""

@@ -170,3 +170,18 @@ def test_hollow_shell_presses_take_the_players_time(monkeypatch):
     assert models.hollow_shell_time(0.0, main) == ([], [])
     monkeypatch.setattr(models, "HOLLOW_SHELL_TIME", False)
     assert models.hollow_shell_time(0.6, main) == ([], [])
+
+
+def test_umbral_well_makes_no_skeletal_minion(monkeypatch):
+    skel, reaver = _skel(), _skel("Skeletal Reaver", 2)
+    zombie = models.Skill("Raise Zombie", group=5, summon={"limit": 3, "duration": 0, "persistent": True})
+    spark = models.Skill("Spark", group=1)
+    found = [spark, skel, reaver, zombie]
+    assert models.umbral_gone(found, [])[0] == found
+    kept, notes = models.umbral_gone(found, WELL)
+    assert [k.name for k in kept] == ["Spark", "Raise Zombie"]
+    assert "Skeletal Warrior" in notes[0]["value"] and "Skeletal Reaver" in notes[0]["value"]
+    # the main skill's own copy stays
+    assert [k.name for k in models.umbral_gone(found, WELL, skel)[0]] == ["Spark", "Skeletal Warrior", "Raise Zombie"]
+    monkeypatch.setattr(models, "UMBRAL_GONE", False)
+    assert models.umbral_gone(found, WELL) == (found, [])

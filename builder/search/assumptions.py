@@ -5804,6 +5804,8 @@ class Assumptions:
         line_texts = [e["text"] for e in source_lines]
         found, lifelong_notes = models.lifelong_friend(found, line_texts, skills,  # (MECHB84: Lifelong Friend)
                                                        lifelong_rates(build, skills, line_texts))  # (MECHB87)
+        found, umbral_gone_notes = models.umbral_gone(found, line_texts, main)  # (MECHB114: Umbral Well makes no Skeleton)
+        lifelong_notes = lifelong_notes + umbral_gone_notes
         # (MECHB50: "Enemies killed by your Hits are destroyed": the adds the build kills leave no corpse)
         stats[models.KILLS_DESTROYED_STAT] = any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
