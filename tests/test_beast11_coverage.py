@@ -130,3 +130,12 @@ def test_volatile_plants_orb_on_the_boss_only_beside_it():
     dps, how = conditions.beast_ground_damage({}, near)
     assert dps > 0 and "every 5 s" in how[0]
     assert conditions.beast_ground_damage({}, far)[0] == 0.0
+
+
+def test_crystalline_barrier_twelve_mines_is_a_row_only():
+    from builder.search import conditions
+
+    grounds = models.beast_grounds([{"mods": ["MonsterAbyssalCrystalMineWall1"], "group": 1, "level": 80}])
+    dps, how = conditions.beast_ground_damage({}, grounds)
+    assert grounds[0]["count_row"][0] == 12 and dps > 0
+    assert f"{dps * 12:.1f} a second" in how[0]  # (the row; the headline stays one mine)

@@ -95,6 +95,9 @@ BURST_FAMILIES = ("MonsterModMinionBeacon",)
 # (UNVERIFIED: the placement is server-side), so the boss is reached only when the beast fights beside it.
 PLANT_ORBS = {"MonsterVolatilePlants1": "MonsterModPlantPlayerVolatile1",
               "MonsterVolatilePlants2": "MonsterModPlantPlayerVolatile2"}
+# (BEAST11; RESEARCH96 R95-23 (g)) a burst's count as a ROW beside the one-hit headline: Amanamu's Tithe's crystal wall,
+# GeometryTrigger 1351's first field 12 (the spectre version's 4; the fields are unnamed, LOW)
+BURST_COUNT_ROWS = {"MonsterAbyssalCrystalMineWall1": (12, "12 mines a wall (GeometryTrigger 1351's field, R96, LOW)")}
 PLANT_REACH = 1.0  # m round the plant (its -96% action distance: beside it; LOW)
 BURST_OBJECT_FAMILIES = ("MonsterModStormHerald", "MonsterModElementalWaller", "MonsterAbyssalCrystalMineWall",
                          "MonsterModFireMortar")
@@ -404,6 +407,8 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                      "by the beast, so on the boss only when the beast fights beside it (LOW: count and placement "
                      "server-side, UNVERIFIED)")
         elif set(entry["families"]) & set(BURST_OBJECT_FAMILIES) and (burst := burst_of(skills, shortest=True)):
+            if m["Id"] in BURST_COUNT_ROWS:  # (BEAST11: a row, conditions.beast_ground_damage)
+                burst["count_row"] = list(BURST_COUNT_ROWS[m["Id"]])
             kind, extra = "burst", {"burst": burst}  # (BEAST9: an object family's hit at the target, BURST_OBJECT_FAMILIES)
             basis = (f"its player twin's daemon ({obj}) places a hit ({burst['skill']}) every {burst['every']:g} s (its "
                      f"trigger skill's cooldown; the plate: \"{plate}\"), {'at the target' if burst['origin'] == 4 else 'on the beast'} "

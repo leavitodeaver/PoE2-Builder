@@ -12369,7 +12369,9 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
             total += dps
             parts.append(f"{g.get('beast')}'s {g.get('label')}: {dps:.1f} a second ({', '.join(f'{lo:,.0f}-{hi:,.0f} {el}' for el, (lo, hi) in g['hit'].items())} "
                          f"every {every:g} s, after the boss's resistance; {how}"
-                         + (f"; {g['level_how']}" if g.get("level_how") else "") + ")")  # (BEAST11)
+                         + (f"; {g['level_how']}" if g.get("level_how") else "")
+                         + (f"; row, {g['count_row'][1]}: {dps * number(g['count_row'][0]):.1f} a second"
+                            if g.get("count_row") else "") + ")")  # (BEAST11)
             continue
         reach, radius = g.get("reach"), number(g.get("radius")) or SHOCKED_GROUND_RADIUS
         if not models.beast_at_boss(reach, radius, size):
