@@ -17,7 +17,8 @@ def test_cov62_train155_readers_are_marked():
     assert models.FIRESTORM_GROW == 15.0
     assert models.DELAYED_LANDING == {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3,
                                       "Stormblast Bolts": 0.15,  # (MECH141, A60-100: the two falls joined)
-                                      "Conductive Runes": 0.3}  # (MECH142: the rune's detonate delay)
+                                      "Conductive Runes": 0.3,  # (MECH142: the rune's detonate delay)
+                                      "Artillery": 0.8, "Detonate Dead": 0.4}  # (MECH143: Siege Ballista's fall, the corpse's delay)
     assert models.demise_threshold(20) == models.EXPLOSIVE_DEMISE_THRESHOLD[19] and callable(models.savage_fury_model)
     assert models.ICE_SHARDS_LIMIT == 16.0 and callable(models.ice_shards_limit_mods)
     assert models.BODACH_LINE.match("The Bodach haunts your Presence")

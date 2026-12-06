@@ -116,3 +116,7 @@ def test_detonate_dead_explosion_waits_its_delay():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, "explosion_delay_ms", "Detonate Dead") == (
         "model", "model-mech143-detonate-dead-delay")
+
+
+def test_solar_orb_limit_is_one():
+    assert models.LINGER_STAY["Solar Orb"] == ("AreaOfEffectRadius", 1)

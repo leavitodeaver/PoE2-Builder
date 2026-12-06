@@ -24222,11 +24222,13 @@ LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
 # Not cut (named): Galvanic Field (its Orb is attached to the enemy, it moves with the boss), Ball Lightning / Elemental
 # Storm / Starfall (their own models), and Spear of Solaris, Storm Lance, Volcano as SIDE skills (which
 # radius bounds their stay is not settled: UNVERIFIED, an OVERCOUNT kept, routed). Rows: the boss standing still.
+# (MECH143; AUDIT64 A64-12) Solar Orb's Limit is 1 (SolarOrbPlayer solar_orb_base_maximum_number_of_orbs 1, PoB act_int.lua),
+# so its window is its Duration at most 1 / presses (before: its Duration, a cut too deep for a Solar Orb pressed faster).
 # (MECH143, the same commit series) Rain of Arrows too: its arrows fall within its 3.6 m area at the target
 # (RainOfArrowsPlayer active_skill_base_area_of_effect_radius 36; each arrow's impact the secondary 0.7 m), so its
 # AreaOfEffectRadius bounds the stay (no Limit read: its Duration the window; none read: no cut).
 LINGER_STAY = {"Thunderstorm": ("AreaOfEffectRadius", 1), "Firestorm": ("AreaOfEffectRadiusSecondary", 1),
-               "Icestorm": ("AreaOfEffectRadiusSecondary", 3), "Solar Orb": ("AreaOfEffectRadius", 0),
+               "Icestorm": ("AreaOfEffectRadiusSecondary", 3), "Solar Orb": ("AreaOfEffectRadius", 1),
                "Rain of Arrows": ("AreaOfEffectRadius", 0)}
 
 
