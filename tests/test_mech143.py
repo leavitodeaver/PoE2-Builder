@@ -60,3 +60,32 @@ def test_siege_ballista_bolts_land_after_their_fall():
     mods, notes = models.delayed_landing_model(models.Skill(name="Artillery"), BOSS, 1.8)
     still = models.bosses.still_there(BOSS, 1.8, 0.8)[0]
     assert still < 1 and mods[0]["value"] == pytest.approx(100 * (still - 1), abs=0.01)
+
+
+def _icestorm(**more):
+    # (as test_mechb94's: Hourglass' 10.032 s cooldown, Duration 6.006 s, HitTime 0.15 s)
+    return {"index": 6, "name": "Icestorm", "speed": 1 / 10.032, "cooldown": 10.032, "castTime": 0.8, "time": 0.15,
+            "duration": 6.006, "repeats": 1, **more}
+
+
+def test_a_pressed_side_storm_keeps_its_press_scale_and_reports_its_presses():
+    # (MECH143: the boss walking out cuts its Full DPS ENTRY (Assumptions.side_linger_stay), not press_scales, which
+    # readers take as its uses)
+    main = {"index": 1, "name": "Ice Nova", "speed": 1.2}
+    plain, _ = models.press_model([dict(main), _icestorm()], 1, {6})
+    scales, notes = models.press_model([dict(main), _icestorm()], 1, {6}, boss=BOSS)
+    assert scales["Icestorm"] == pytest.approx(plain["Icestorm"])
+    note = next(n for n in notes if n["label"].startswith("Icestorm"))
+    assert note["presses"] == pytest.approx(1 / 10.032, rel=1e-3)
+    assert note["label"].split(": pressed")[0] == "Icestorm"
+    ice = next(n for n in models.press_model([dict(main), {"index": 7, "name": "Ice Nova Two", "speed": 0.2}], 1,
+                                             {7})[1] if n["label"].startswith("Ice Nova Two"))
+    assert "presses" not in ice
+
+
+def test_linger_stay_window_and_untouched_rows():
+    stay, fixed, how = models.linger_stay(BOSS, 2.3, 12.0, 0.5, 1)  # (Limit 1 at 0.5 a second: 2 s a storm)
+    assert stay == pytest.approx(models.bosses.stay_share(BOSS, 2.3, 2.0)[0]) and fixed <= 1 and "2.00 s" in how
+    assert models.linger_stay(BOSS, 0.0, 12.0, 0.5, 1)[0] == 1.0
+    assert set(models.LINGER_STAY) == {"Thunderstorm", "Firestorm", "Icestorm", "Solar Orb"}
+    assert "Galvanic Field" not in models.LINGER_STAY

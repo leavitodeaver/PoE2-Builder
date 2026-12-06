@@ -7519,6 +7519,7 @@ class Assumptions:
                                                          [e["text"] for e in source_lines], bosses.hit_radius(stats)[0])
         hand_notes = hand_notes + self.crater_fissures(main, number(stats.get("Speed")))  # (MECHB49, R39-4)
         hand_notes = hand_notes + self.side_delayed_landing(main, stats)  # (MECHB70, R65-8: a side Comet's fall)
+        hand_notes = hand_notes + self.side_linger_stay(main, stats)  # (MECH143: a pressed side storm's boss walking out)
         if main is not None and group and main.name == models.FIRESTORM:  # (GEM16: its Infusions' bolts and bonuses)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             duration = number(build.call("stats", fields=["Duration"]).get("Duration"))
@@ -8964,6 +8965,7 @@ class Assumptions:
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight,
                                                                  asks)
+        build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"] for n in notes if "presses" in n}  # (MECH143)
         build.press_fight_moved = bool(fight and fight.get("moved"))  # (RAMP3: fight_ramp.steady_rows' press row)
         if not getattr(build, "press_fight_hold", False):  # (RAMP5: kept through the steady row's pass; fight_ramp.recent_fight)
             build.press_fight_ctx = fight  # (RAMP4, ruling 3: models.cooldown_skills_share / own_reload_share read it)
@@ -8977,6 +8979,8 @@ class Assumptions:
                 caps = self.press_caps(groups["groups"], pressed)
                 build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                          models.press_choices(build), near, walk, fight, asks)
+                build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"]  # (MECH143)
+                                        for n in notes if "presses" in n}
         self.ward_hold_presses()  # (MECHB104: the Ward plan's hold, kept through every press round)
         # (MECHB29, the manager 21:40: MECH-C's orb_remnants reads it) a pressed side Orb's Orbs a second, as press_model
         # scores it: each Orb ends at its maximum hits or its duration and is recast at once (models.orbs_per_second)
@@ -17232,6 +17236,44 @@ class Assumptions:
                 objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * scale
                 fall_notes[0]["label"] = f"{name} (side group {g.get('label') or g['index']}): " +                     fall_notes[0]["label"].split(": ", 1)[1]
                 notes += fall_notes
+        return notes
+
+    def side_linger_stay(self, main: models.Skill | None, stats: dict) -> list[dict]:
+        """(MECH143; models.LINGER_STAY's note) A Full DPS side group pressed beside the main skill holding a storm / orb
+        PoB scores on its hit timer: its Full DPS entry x the share of its life the boss stays inside it
+        (Objective.entry_scales, as side_delayed_landing's), its presses press_model's (build.linger_presses, a round
+        behind; none read yet: no cut), its radius and Duration its group's setRates. The main skill's is not cut here."""
+        build = self.build
+        objective = getattr(build, "objective", None)
+        presses = getattr(build, "linger_presses", None) or {}
+        if objective is None or not getattr(objective, "full", False) or not presses:
+            return []
+        off, notes, done = pob_disabled(build), [], set()
+        for g in build.groups():
+            if not g.get("enabled", True) or not g.get("fullDPS"):
+                continue
+            for n, x in enumerate(g.get("skills") or [], 1):
+                name = x["name"]
+                spec = models.LINGER_STAY.get(name)
+                if (spec is None or name in done or name not in presses or (g["index"], name) in off
+                        or (main is not None and main.name == name)):
+                    continue
+                done.add(name)
+                got = build.call("setRates", index=g["index"], active=n).get("sets") or []
+                ls_radius = max((number(s_.get(spec[0])) for s_ in got), default=0.0) / 10
+                ls_duration = max((number(s_.get("Duration")) for s_ in got), default=0.0)
+                ls_stay, ls_fixed, ls_how = models.linger_stay(stats, ls_radius, ls_duration, presses[name], spec[1])
+                if ls_stay >= 1.0 - 1e-9:
+                    continue
+                objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * ls_stay
+                notes.append({"label": f"{name} (side group {g.get('label') or g['index']}): the boss walking out of it*",
+                              "value": f"x{ls_stay:.3f}", "confidence": "LOW (the boss's moves)",
+                              "basis": (f"{name} stays where it was cast ({ls_radius:.2f} m, PoB's {spec[0]}), pressed "
+                                        f"{number(presses[name]):.3f} times a second (press_model's): the boss inside it "
+                                        f"{ls_how} (the READER RULE, as its ailment hits, conditions.lingering_hits): "
+                                        f"x{ls_stay:.3f}. Rows: the boss standing still x1 (PoB's); every move its mean "
+                                        f"length x{ls_fixed:.3f}"),
+                              "play": f"Recast {name} on the boss when it walks out of it."})
         return notes
 
     def side_forge_hammer(self, main: models.Skill | None, name: str, main_types: set[str], speed: float,

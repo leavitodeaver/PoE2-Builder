@@ -24209,6 +24209,33 @@ HIT_TIMER_SKILLS = frozenset({"Rain of Arrows", "Spear of Solaris", "Storm Lance
                               "Starfall"})
 LINGER_OWN_MODELS = frozenset({"Ball Lightning", "Elemental Storm", "Starfall"})
 LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
+# (MECH143; the one-rule sweep, an OVERCOUNT on a PRESSED side storm's damage) A side storm / orb press_model reads on its
+# hit timer stays where it was cast, but its share up (min(1, presses x Duration)) took the boss inside it all its life:
+# conditions.lingering_hits already cut the same side skill's AILMENT hits by bosses.stay_share over its radius and its
+# time a use (its Duration, at most Limit / presses), the READER RULE as Firestorm's main; its DAMAGE took none. Now the
+# same cut on its Full DPS entry (Objective.entry_scales, Assumptions.side_linger_stay, as side_delayed_landing's: NOT
+# on press_scales, which many readers take as its USES, and a walked-off boss doesn't change how often it is cast),
+# its presses press_model's (the note's "presses", a round behind), with the same radius keys (its group's setRates):
+# Thunderstorm's AreaOfEffectRadius, Firestorm's and Icestorm's
+# AreaOfEffectRadiusSecondary (the storm; their impact radius is the landing share PoB's DPS already scores at every
+# bolt: not read here, the higher reading), Solar Orb's AreaOfEffectRadius; Limits 1 / 1 / 3 / none (LINGERING_HITS').
+# Not cut (named): Galvanic Field (its Orb is attached to the enemy, it moves with the boss), Ball Lightning / Elemental
+# Storm / Starfall (their own models), and Rain of Arrows, Spear of Solaris, Storm Lance, Volcano as SIDE skills (which
+# radius bounds their stay is not settled: UNVERIFIED, an OVERCOUNT kept, routed). Rows: the boss standing still.
+LINGER_STAY = {"Thunderstorm": ("AreaOfEffectRadius", 1), "Firestorm": ("AreaOfEffectRadiusSecondary", 1),
+               "Icestorm": ("AreaOfEffectRadiusSecondary", 3), "Solar Orb": ("AreaOfEffectRadius", 0)}
+
+
+def linger_stay(boss: dict | None, radius: float, duration: float, presses: float, limit: int = 0
+                ) -> tuple[float, float, str]:
+    """(MECH143, LINGER_STAY's note) (the share of a pressed side storm's life the boss stays inside it, the fixed-move
+    row's, how): bosses.stay_share over its `radius` m and its time a use, its `duration` at most `limit` / `presses`."""
+    radius, duration, presses = number(radius), number(duration), number(presses)
+    if radius <= 0 or duration <= 0 or presses <= 0:
+        return 1.0, 1.0, ""
+    life = min(duration, limit / presses) if limit else duration
+    stay, how = bosses.stay_share(boss, radius, life)
+    return stay, bosses.stay_share(boss, radius, life, moves="fixed")[0], f"{life:.2f} s a use: {how}"
 
 
 def hit_timer_up(name: str, time: float, speed: float, duration: float, uses: float, main: bool = False
@@ -26426,6 +26453,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                 if entry != "Best Burning Ground DPS":
                     ailing.append(f"{ailment} x{share:.3f} ({potential:.2f} of its most stacks nonstop)")
         notes.append({
+            **({"presses": real} if linger is not None else {}),  # (MECH143: Assumptions.side_linger_stay reads it)
             "label": f"{rate['name']}: pressed beside the main skill*", "value": f"x{ratio:.3f}",
             "basis": f"PoB's Full DPS counts it used nonstop ({speed:.2f}/s); it's pressed {how}, {real:.2f} uses/s, "
                      f"each taking {action:.2f} s from the main skill"
