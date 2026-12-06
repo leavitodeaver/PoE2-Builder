@@ -1,0 +1,74 @@
+"""COV74: R95-4 on COV72's Haemocrystals model (engine-free; no PoB boot)."""
+import math
+
+import pytest
+
+from builder.search import models
+
+
+def test_haemocrystals_keep_their_old_reading_with_nothing_set():
+    """With no modifiers and no Armour the model is COV72's (test_cov72 pins the numbers)."""
+    dps, notes = models.haemocrystals_model(2.0, 5.0, 10000.0, 0.3)
+    consumes, each = 1 / 1.5, 0.08 * 10000.0 * 4.5
+    assert dps == pytest.approx(consumes * 4 * (1.3 / 2.5) ** 2 * each)
+
+
+def test_haemocrystals_scale_with_your_modifiers_and_area_and_lose_to_the_bosss_armour():
+    """(R95-4) generic Damage / Physical modifiers x the crystal's base; Area of Effect grows the 1 m radius
+    (sqrt of the area factor); each Physical hit loses A / (A + 10 x hit) to the boss's Armour, at most 75%."""
+    consumes, base = 1 / 1.5, 0.08 * 10000.0 * 4.5
+    dps, notes = models.haemocrystals_model(2.0, 5.0, 10000.0, 0.3, scale=2.0, area_inc=44.0, armour=5000.0)
+    radius = 1.0 * math.sqrt(1.44)
+    raw = base * 2.0
+    cut = 5000.0 / (5000.0 + 10 * raw)
+    assert dps == pytest.approx(consumes * 4 * ((radius + 0.3) / 2.5) ** 2 * raw * (1 - cut))
+    basis = notes[0]["basis"]
+    unarmoured = consumes * 4 * ((radius + 0.3) / 2.5) ** 2 * raw
+    assert f"without the boss's Armour +{unarmoured:,.1f} DPS" in basis
+    unscaled = consumes * 4 * (1.3 / 2.5) ** 2 * base * (1 - 5000.0 / (5000.0 + 10 * base))
+    assert f"unscaled by your modifiers (the 'equal to' read as fixed) +{unscaled:,.1f}" in basis
+    assert "R95-4" in basis
+
+
+def test_haemocrystals_armour_cut_is_capped_at_the_monster_cap():
+    dps, _ = models.haemocrystals_model(2.0, 5.0, 10.0, 2.0, armour=1e12)  # (every crystal reaches: reach 1)
+    assert dps == pytest.approx((1 / 1.5) * 4 * 0.08 * 10.0 * 4.5 * (1 - models.HAEMO_ARMOUR_CAP))
+    assert models.HAEMO_ARMOUR_CAP == 0.75
+
+
+def test_the_haemocrystals_hook_reads_modsums_and_the_bosss_armour():
+    """assumptions.haemocrystals_crystals passes PoB's unflagged Damage / Physical / Area sums and the config's Armour
+    (0 under a Full Break box; less a set Armour Break)."""
+    from builder.search import assumptions
+
+    class Fake:
+        def __init__(self, config):
+            self.config = config
+            self.stats = {"SkillDPS": [{"name": "Best Bleed DPS", "dps": 10000.0}]}
+
+        def call(self, name, **kw):
+            if name == "getConfig":
+                return {"input": self.config}
+            assert name == "stats"
+            return {"Speed": 2.0, "HitChance": 100.0, "BleedDuration": 5.0, "ModSum:INC:Damage": 60.0,
+                    "ModSum:INC:PhysicalDamage": 40.0, "ModSum:MORE:Damage": 0.0, "ModSum:MORE:PhysicalDamage": 10.0,
+                    "ModSum:INC:AreaOfEffect": 44.0, "ModSum:MORE:AreaOfEffect": 0.0}
+
+    got, _ = assumptions.haemocrystals_crystals(Fake({"enemyArmour": 5000.0}), {})
+    want, _ = models.haemocrystals_model(2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.0 * 1.1, area_inc=44.0,
+                                         armour=5000.0)
+    assert got == pytest.approx(want)
+    broken, _ = assumptions.haemocrystals_crystals(
+        Fake({"enemyArmour": 5000.0, "conditionEnemyArmourBroken": True}), {})
+    assert broken == pytest.approx(models.haemocrystals_model(
+        2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.2, area_inc=44.0, armour=0.0)[0])
+    part, _ = assumptions.haemocrystals_crystals(
+        Fake({"enemyArmour": 5000.0, "conditionEnemyArmourBroken": True, "multiplierArmourBreak": 2000}), {})
+    assert part == pytest.approx(models.haemocrystals_model(
+        2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.2, area_inc=44.0, armour=3000.0)[0])
+    assert broken > part > got
+
+
+def assumptions_radius(stats):
+    from builder.search import bosses
+    return bosses.hit_radius(stats)[0]

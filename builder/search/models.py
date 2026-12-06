@@ -46570,18 +46570,30 @@ def spite_leech_mods(main: Skill | None, lances: float, value: float,
 # boss). Not counted (labelled): the +2 crystals of an Aggravated Bleeding (lower), Area modifiers on the crystals' 1 m
 # (lower), the boss's Armour against the Physical crystal hit (upper), damage modifiers on the crystals (UNVERIFIED either
 # way: the text sets the damage from the Bleed). The 20-crystal cap never binds (at most 1 consume a second x 4 x 1.5 s).
+# (COV74, R95-4: both now counted: your generic Damage / Physical / Area of Effect modifiers scale the crystals, the
+# boss's Armour cuts each hit; the rows keep the unscaled and unarmoured readings.)
 HAEMOCRYSTALS = "Haemocrystals"
 HAEMO_PER_CONSUME = 4.0  # consume_bleed_to_create_X_haemocrystals
 HAEMO_PCT = 8.0  # support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_damage
 HAEMO_EXPLOSION_RADIUS = 1.0  # active_skill_base_area_of_effect_radius 10 (metres x 10)
 HAEMO_SCATTER_RADIUS = 2.5  # support_haemocrystals_crystal_creation_radius 25
 HAEMO_ENTRY = "model-cov72-haemocrystals-crystals"
+HAEMO_ARMOUR_CAP = 0.75  # (COV74) a monster's Physical damage reduction cap (PoB Data/Misc.lua monsterConstants
+# maximum_physical_damage_reduction_% 75; PoB CalcOffence 4315 caps the boss's Armour reduction there)
+# (COV74, R95-4, research/haemocrystals-scaling-armour-scatter-r95.md) the crystals are your own Physical Area Hit
+# (TriggeredHaemocrystalsPlayer types Damage / Area / Physical, neither Attack nor Spell): your generic Damage, Physical
+# Damage and Area modifiers scale them (MEDIUM) and the boss's Armour applies (MEDIUM-HIGH); COV72 had left both out.
 
 
 def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_radius: float,
-                        forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+                        forbidden: set[str] = frozenset(), *, scale: float = 1.0, area_inc: float = 0.0,
+                        area_more: float = 0.0, armour: float = 0.0, scale_how: str = "") -> tuple[float, list[dict]]:
     """(added DPS, notes) (the note above): `hits` the main skill's hits a second, `duration` the Bleed's (s),
-    `bleed_dps` another skill's Bleed PoB counts (Best Bleed DPS), `boss_radius` the boss's hit radius (m)."""
+    `bleed_dps` another skill's Bleed PoB counts (Best Bleed DPS), `boss_radius` the boss's hit radius (m).
+    (COV74, R95-4) `scale` the crystals' damage multiplier from your generic Damage / Physical Damage modifiers
+    (`scale_how` says which), `area_inc` / `area_more` your increased / more Area of Effect (%: the 1 m radius x
+    sqrt((1 + inc) x (1 + more))), `armour` the boss's Armour against each Physical crystal hit (A / (A + 10 x hit),
+    at most 75%: PoB's monster cap)."""
     if HAEMO_ENTRY in forbidden:
         return 0.0, []
     label = f"{HAEMOCRYSTALS}: crystals from the Consumed Bleeding*"
@@ -46592,16 +46604,34 @@ def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_rad
     last = min(duration, 1.0 / hits)
     consumes = 1.0 / (last + CONSUME_IMMUNE)
     remaining = max(duration - last, 0.0)
-    reach = min(1.0, ((HAEMO_EXPLOSION_RADIUS + max(boss_radius, 0.0)) / HAEMO_SCATTER_RADIUS) ** 2)
-    each = HAEMO_PCT / 100 * bleed_dps * remaining
+    area = max(1 + area_inc / 100, 0.0) * max(1 + area_more / 100, 0.0)
+    radius = HAEMO_EXPLOSION_RADIUS * math.sqrt(area)
+    reach = min(1.0, ((radius + max(boss_radius, 0.0)) / HAEMO_SCATTER_RADIUS) ** 2)
+    reach_base = min(1.0, ((HAEMO_EXPLOSION_RADIUS + max(boss_radius, 0.0)) / HAEMO_SCATTER_RADIUS) ** 2)
+    base_each = HAEMO_PCT / 100 * bleed_dps * remaining
+    raw = base_each * max(scale, 0.0)
+    cut = min(armour / (armour + 10 * raw), HAEMO_ARMOUR_CAP) if armour > 0 and raw > 0 else 0.0
+    each = raw * (1 - cut)
     dps = consumes * HAEMO_PER_CONSUME * reach * each
     every = consumes * HAEMO_PER_CONSUME * each
+    unarmoured = consumes * HAEMO_PER_CONSUME * reach * raw
+    unscaled_raw = base_each
+    unscaled_cut = (min(armour / (armour + 10 * unscaled_raw), HAEMO_ARMOUR_CAP)
+                    if armour > 0 and unscaled_raw > 0 else 0.0)
+    unscaled = consumes * HAEMO_PER_CONSUME * reach_base * unscaled_raw * (1 - unscaled_cut)
     basis = (f"{consumes:.2f} Consumes a second (the next hit {last:.2f} s after the Bleed lands, then the {CONSUME_IMMUNE:g} s "
              f"immunity; the other skill's Bleed back at once: an upper bound) x {HAEMO_PER_CONSUME:g} crystals x "
-             f"{reach:.0%} landing within reach of the boss ({HAEMO_EXPLOSION_RADIUS:g} m + its {boss_radius:.1f} m inside "
-             f"the {HAEMO_SCATTER_RADIUS:g} m scatter) x {HAEMO_PCT:g}% of the Bleed's remaining {bleed_dps:,.0f} x "
-             f"{remaining:.2f} s = {each:,.0f} each. Row: every crystal reaching the boss, +{every:,.1f} DPS. Not counted: "
-             "Aggravated Bleeding's +2 crystals, Area modifiers (lower); the boss's Armour (upper)")
+             f"{reach:.0%} landing within reach of the boss ({radius:.2f} m: the {HAEMO_EXPLOSION_RADIUS:g} m radius x your "
+             f"Area of Effect (+{area_inc:g}% increased, +{area_more:g}% more), + its {boss_radius:.1f} m, inside "
+             f"the {HAEMO_SCATTER_RADIUS:g} m scatter, uniform by area: R95-4, the lower reading) x {HAEMO_PCT:g}% of the "
+             f"Bleed's remaining {bleed_dps:,.0f} x {remaining:.2f} s = {base_each:,.0f}, x{scale:.2f} from your "
+             f"modifiers ({scale_how or 'none read'}; R95-4: generic Damage / Physical / Area Damage apply, Attack / "
+             f"Spell don't, MEDIUM) = {raw:,.0f}, less {cut:.0%} to the boss's {armour:,.0f} Armour (a Physical Hit: "
+             f"R95-4, MEDIUM-HIGH) = {each:,.0f} each. Rows: without the boss's Armour +{unarmoured:,.1f} DPS; the "
+             f"crystals unscaled by your modifiers (the 'equal to' read as fixed) +{unscaled:,.1f}; every crystal "
+             f"reaching the boss +{every:,.1f} DPS. Not counted: Aggravated Bleeding's +2 crystals; 'increased Area Damage' "
+             "and 'Damage with Hits' lines (flagged mods: only your unflagged Damage / Physical Damage modifiers are "
+             "read) (lower)")
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM", "entry": HAEMO_ENTRY,
                   "basis": basis,
                   "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: each hit Consumes "

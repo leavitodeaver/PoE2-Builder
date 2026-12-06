@@ -4626,12 +4626,30 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
     support stops the main one Bleeding) and the boss's hit radius."""
     from builder.search import bosses
 
-    got = build.call("stats", fields=["Speed", "HitChance", "BleedDuration"])
+    hc_sums = ["ModSum:INC:Damage", "ModSum:INC:PhysicalDamage", "ModSum:MORE:Damage", "ModSum:MORE:PhysicalDamage",
+               "ModSum:INC:AreaOfEffect", "ModSum:MORE:AreaOfEffect"]
+    got = build.call("stats", fields=["Speed", "HitChance", "BleedDuration"] + hc_sums)
     hits = models.number(got.get("Speed")) * (models.number(got.get("HitChance")) or 100.0) / 100.0
     bleed = max((models.number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
                  if e.get("name") == "Best Bleed DPS"), default=0.0)
     duration = models.number(got.get("BleedDuration")) or conditions_mod.AILMENT_DURATION["Bleed"]
-    return models.haemocrystals_model(hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden)
+    # (COV74, R95-4) the crystals are your own Physical Area Hit: your unflagged generic Damage / Physical Damage and
+    # Area of Effect modifiers (the bridge's ModSum: the committed build's player modDB, no skill config, so Attack /
+    # Spell / Area-flagged lines stay out; MORE summed, as one source reads) and the boss's Armour (PoB's config:
+    # the preset's enemyArmour, 0 while the Full Break box is set, less a set Armour Break)
+    hc_inc = models.number(got.get("ModSum:INC:Damage")) + models.number(got.get("ModSum:INC:PhysicalDamage"))
+    hc_more = models.number(got.get("ModSum:MORE:Damage")) + models.number(got.get("ModSum:MORE:PhysicalDamage"))
+    hc_scale = max(1 + hc_inc / 100, 0.0) * max(1 + hc_more / 100, 0.0)
+    hc_config = build.call("getConfig")["input"]
+    hc_armour = (models.number(hc_config.get("enemyArmour"))
+                 or models.number(bosses.defence_vars(bosses.of(stats).name)["enemyArmour"]))
+    if hc_config.get("conditionEnemyArmourBroken"):
+        hc_broken = models.number(hc_config.get("multiplierArmourBreak"))
+        hc_armour = max(hc_armour - hc_broken, 0.0) if hc_broken >= 1 else 0.0
+    return models.haemocrystals_model(
+        hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden, scale=hc_scale,
+        area_inc=models.number(got.get("ModSum:INC:AreaOfEffect")), area_more=models.number(got.get("ModSum:MORE:AreaOfEffect")),
+        armour=hc_armour, scale_how=f"+{hc_inc:g}% increased, +{hc_more:g}% more Damage / Physical Damage")
 
 
 def concoction_mini_flask(build: Build) -> tuple[float, list[dict], float]:
