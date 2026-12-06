@@ -9603,7 +9603,7 @@ class Assumptions:
         if main is not None and main.name == models.TOXIC_GROWTH:  # (JEWEL19, A62-30: its impacts a use on the boss)
             tg_hits, tg_notes = models.toxic_impacts_model(
                 main.name, main.stat_set, number(stats.get("AreaOfEffectRadius")) / 10, bosses.hit_radius(stats)[0],
-                bosses.HIT_RADIUS[bosses.LARGEST_RADIUS])
+                bosses.HIT_RADIUS[bosses.LARGEST_RADIUS], forbidden=forbidden)
             if tg_notes:
                 tg_mods = [models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (tg_hits - 1), main.name),
                                                     tg_hits)]
@@ -20056,7 +20056,8 @@ class Assumptions:
                                   if s.get("label") == models.TOXIC_IMPACT_SET), 0.0) / 10
                 tg_hits, tg_notes = models.toxic_impacts_model(x["name"], tg_set, tg_radius,
                                                                bosses.hit_radius(stats)[0],
-                                                               bosses.HIT_RADIUS[bosses.LARGEST_RADIUS])
+                                                               bosses.HIT_RADIUS[bosses.LARGEST_RADIUS],
+                                                               forbidden=set(build.ctx.request.forbid_ledger_entries))
                 if not tg_notes:
                     continue
                 objective.entry_scales[x["name"]] = number(objective.entry_scales.get(x["name"], 1.0)) * tg_hits

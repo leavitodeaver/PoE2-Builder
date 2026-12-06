@@ -39,3 +39,11 @@ def test_main_mod_is_a_hits_per_use_cut():
     k, _ = models.toxic_impacts_model("Toxic Growth", "Pustules", 0.8, 0.3)
     mod = models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), "Toxic Growth"), k)
     assert models.hits_per_use_of([mod], None, "Toxic Growth") == pytest.approx(k)
+
+
+def test_forbidding_the_entry_gives_pobs_one():
+    """A probe's "before" arm (forbid_ledger_entries) and the ledger id the note carries."""
+    assert models.toxic_impacts_model("Toxic Growth", "Pustules", 0.8, 0.3,
+                                      forbidden={models.TOXIC_IMPACTS_ENTRY}) == (1.0, [])
+    _, notes = models.toxic_impacts_model("Toxic Growth", "Pustules", 0.8, 0.3)
+    assert notes[0]["entry"] == models.TOXIC_IMPACTS_ENTRY == "model-jewel19-toxic-growth-impacts"

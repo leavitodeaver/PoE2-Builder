@@ -16722,6 +16722,7 @@ def pustules_reaching(n: float, boss_radius: float, area_mod: float) -> tuple[fl
 # Pustules set (its Explosion set is pustule_cap's / pustule_explosion_added's).
 TOXIC_IMPACT_RADIUS = 0.8  # m (ToxicGrowthPlayer's Pustules set, active_skill_base_area_of_effect_radius 8)
 TOXIC_GROWTH, TOXIC_IMPACT_SET = "Toxic Growth", "Pustules"
+TOXIC_IMPACTS_ENTRY = "model-jewel19-toxic-growth-impacts"  # (a probe's "before" arm forbids it: PoB's x1)
 
 
 def pustule_impacts(n: float, boss_radius: float, scale: float = 1.0) -> float:
@@ -16733,10 +16734,11 @@ def pustule_impacts(n: float, boss_radius: float, scale: float = 1.0) -> float:
 
 
 def toxic_impacts_model(name: str, stat_set: str | None, impact_radius: float, boss_radius: float,
-                        largest_radius: float | None = None, n: float = TOXIC_PUSTULES) -> tuple[float, list[dict]]:
+                        largest_radius: float | None = None, n: float = TOXIC_PUSTULES,
+                        forbidden: set[str] | None = None) -> tuple[float, list[dict]]:
     """(JEWEL19, above) (the impacts a use, notes) for a Toxic Growth group PoB scores at its Pustules set;
     `impact_radius` PoB's AreaOfEffectRadius for it in metres (0: the base 0.8 m). (1.0, []) otherwise."""
-    if name != TOXIC_GROWTH or stat_set != TOXIC_IMPACT_SET:
+    if name != TOXIC_GROWTH or stat_set != TOXIC_IMPACT_SET or TOXIC_IMPACTS_ENTRY in (forbidden or set()):
         return 1.0, []
     scale = impact_radius / TOXIC_IMPACT_RADIUS if impact_radius > 0 else 1.0
     k = pustule_impacts(n, boss_radius, scale)
@@ -16745,7 +16747,7 @@ def toxic_impacts_model(name: str, stat_set: str | None, impact_radius: float, b
     big = (f"; on a {largest_radius:g} m boss (the largest preset's) x{pustule_impacts(n, largest_radius, scale):.3f}"
            if largest_radius and largest_radius > boss_radius else "")
     return k, [{
-        "label": "Toxic Growth: its Pustules' impacts on the boss a use*", "value": f"x{k:.3f}",
+        "label": "Toxic Growth: its Pustules' impacts on the boss a use*", "value": f"x{k:.3f}", "entry": TOXIC_IMPACTS_ENTRY,
         "confidence": "LOW-MEDIUM (the landing model, R35-4; the boss's size MEDIUM)",
         "basis": (f"PoB counts one Pustule impact a use (number_of_projectiles_override 1); the use fires {n:g} Pustules "
                   f"over a {TOXIC_SPREAD * scale:.2f} m spread, each hitting in {TOXIC_IMPACT_RADIUS * scale:.2f} m: on "
