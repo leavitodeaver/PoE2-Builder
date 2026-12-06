@@ -23496,9 +23496,9 @@ def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: lis
 #   twins are in builder/data/beast_mods.json), equal draws, duplicates allowed (no data either way); row: the 12
 #   weighted only. Undying Will is worth 0 (0.4.0c; its twin's ignore_cannot_be_damaged_by_enemies 0).
 # - What a modifier is worth to you, read from the twins' daemons (beast_mods.json): a hit with a cooldown clock (the
-#   Crystalline Barrier's mines, 15 s, 218-327 Physical in 1.9 m, AMANAMU_MINES a trigger, R93-25's stand-in 1, row 3;
-#   taken to land on the boss, LOW); an aura ring about you (Soul Siphoner's 145.7 Physical a second in 2.4 m: only
-#   while you fight within it); Shade Walker's +20% Movement Speed for 3 s on its 6 s cooldown (AMANAMU_SHADE_UP of the
+#   Crystalline Barrier's mines, 15 s, 218-327 Physical in 1.9 m, AMANAMU_MINES a trigger, R93-25's stand-in 1, rows 3
+#   and R96's 12; taken to land on the boss, LOW); Soul Siphoner's two rings about you (145.7 Physical a second each,
+#   AMANAMU_RINGS: 2.2-3.2 m and 5.0-6.2 m; only while the boss touches a ring at your distance); Shade Walker's +20% Movement Speed for 3 s on its 6 s cooldown (AMANAMU_SHADE_UP of the
 #   time it is held, used on cooldown: LOW). The rest have no clock in the data (their object files' AI decides: Meteoric
 #   Demise, Eruption of Souls, Bubonic Trail, Kurgal's Last Gasp, the Geysers' and Shade Walker's grounds, Lithomantic
 #   Runes, Volatile Souls, Kulemak's Desecration) or no readable effect (Soul Eater: whom its souls' Attack Speed reaches
@@ -23518,7 +23518,15 @@ AMANAMU_POOL = ("MonsterSoulEater1", "MonsterAbyssVolatileRocks1", "MonsterAbyss
                 "MonsterAbyssSoulcano1", "MonsterAbyssPustuleGround1",  # (the 12 weighted, 100 each)
                 "MonsterAbyssLastGasp1", "MonsterAbyssLightlessFaction1", "MonsterAbyssPitSplitting")  # (AbyssMods)
 AMANAMU_WEIGHTED = AMANAMU_POOL[:12]
-AMANAMU_MINES = 1  # mines a Crystalline Barrier trigger (R93-25: not in files or clips; stand-in 1, row 3; LOW)
+AMANAMU_MINES = 1  # mines a Crystalline Barrier trigger (R93-25 stand-in 1; R96 (research/tamed-beast-object-mods-player-
+# twins-r96.md (g)): GeometryTrigger 1351 reads 12 mines in a ~3.8 m wall, LOW, so rows 3 and 12; how many of them reach a
+# 0.4 m boss isn't in the data: the headline keeps 1)
+# (MECHD19 fix, AUDIT / the manager 20:27 from RESEARCH96: an OVERCOUNT before, read as a 2.4 m disc) Soul Siphoner's two
+# Physical damage-over-time RINGS about its owner (you): AddBuffToTargetVarieties rows 80 / 81 (game 26650308, research96's
+# export; R96's column reading: Stat1Values the outer radius, _unnamed5 the inner, 0.1 m; targets [3] enemies); ring 2's
+# buff also carries skill_speed_+%_final_per_recent_skill_use_from_soul_siphoner (not read: its size per use UNVERIFIED).
+# The boss is hit while any part of it (its hit radius) lies in the ring.
+AMANAMU_RINGS = {"PlayerMonsterModAbyssManaSiphonerRing1": (2.2, 3.2), "PlayerMonsterModAbyssManaSiphonerRing2": (5.0, 6.2)}
 AMANAMU_SHADE = "MonsterAbyssShadeWalker1"
 AMANAMU_ENTRY = "model-mechd19-amanamus-tithe"
 
@@ -23559,14 +23567,16 @@ def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAM
             hit = sum((lo + hi) / 2 * after(el) for el, (lo, hi) in d["hit"].items())
             dps += hit * mines / clock
             parts.append(f"{mines} x {hit:.0f} a hit every {clock:g} s (taken to land on the boss, LOW)")
-        elif d.get("dot") and number((d.get("geometry") or {}).get("origin")) == 3:  # (a ring about its owner: you)
-            radius = number(d["geometry"].get("radius"))
-            if metres <= radius + bosses.hit_radius(stats)[0]:
+        elif d.get("dot") and d.get("skill") in AMANAMU_RINGS:  # (MECHD19 fix: a RING about its owner, you)
+            inner, outer = AMANAMU_RINGS[d["skill"]]
+            r = bosses.hit_radius(stats)[0]
+            if metres + r >= inner and metres - r <= outer:
                 dot = sum(v * after(el) for el, v in d["dot"].items())
                 dps += dot
-                parts.append(f"{dot:.1f} a second in its {radius:g} m ring about you (you fight {metres:g} m away)")
+                parts.append(f"{dot:.1f} a second in its {inner:g}-{outer:g} m ring about you (you fight {metres:g} m "
+                             f"away, the boss {r:g} m across its centre)")
             else:
-                parts.append(f"its {radius:g} m ring about you misses the boss {metres:g} m away (0)")
+                parts.append(f"its {inner:g}-{outer:g} m ring about you misses the boss {metres:g} m away (0)")
     if not parts:
         parts.append("no clock or reach in the data (its object file decides), 0" if m.get("daemon") or m.get("stats")
                      else "no readable effect, 0")
@@ -23578,7 +23588,7 @@ def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, su
                         catalog: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Amanamu's Tithe's Abyssal modifiers held by you at the supported minions' deaths (see above).
     `reading`: "headline", "replace" (a gain at the cap replaces the oldest), "weighted" (the 12 weighted mods only),
-    "mines3" (3 mines a Crystalline Barrier trigger)."""
+    "mines3" / "mines12" (3 / 12 mines a Crystalline Barrier trigger: R96's 12, LOW)."""
     groups = {g for g, names in (supports or {}).items() if AMANAMU in names}
     supported = [s for s in skills if s.group in groups and s.summon and s.summon.get("persistent")]
     if not supported:
@@ -23590,7 +23600,7 @@ def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, su
     lost, kept = tithe_slots(gains)
     held = kept if reading == "replace" else lost
     pool = AMANAMU_WEIGHTED if reading == "weighted" else AMANAMU_POOL
-    mines = 3 if reading == "mines3" else AMANAMU_MINES
+    mines = {"mines3": 3, "mines12": 12}.get(reading, AMANAMU_MINES)
     values = [tithe_mod_value(x, stats, metres, mines, catalog) for x in pool]
     dps = held * sum(v[0] for v in values) / len(pool)
     speed = held * sum(v[1] for v in values) / len(pool)

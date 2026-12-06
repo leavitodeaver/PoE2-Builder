@@ -22,8 +22,13 @@ def test_tithe_values_read_the_twins_daemons():
     dps, speed, how = models.tithe_mod_value("MonsterAbyssalCrystalMineWall1", {}, 10.0)
     assert math.isclose(dps, 272.5 / 15) and speed == 0 and "15 s" in how
     assert math.isclose(models.tithe_mod_value("MonsterAbyssalCrystalMineWall1", {}, 10.0, 3)[0], 3 * 272.5 / 15)
-    assert math.isclose(models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 1.5)[0], 145.7)
+    # (MECHD19 fix, R96: two rings about you, 2.2-3.2 m and 5.0-6.2 m; a melee player misses both)
+    assert models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 1.0)[0] == 0  # (the default boss 0.3 m across)
+    assert models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 4.0)[0] == 0  # (between the rings)
+    assert math.isclose(models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 2.7)[0], 145.7)
+    assert math.isclose(models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 5.6)[0], 145.7)
     assert models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 30.0)[0] == 0
+    assert math.isclose(models.tithe_mod_value("MonsterAbyssalCrystalMineWall1", {}, 10.0, 12)[0], 12 * 272.5 / 15)
     dps, speed, _ = models.tithe_mod_value(models.AMANAMU_SHADE, {}, 10.0)
     assert dps == 0 and math.isclose(speed, 10.0)  # +20% for 3 s of each 6 s
     for mod in ("MonsterAbyssMeteor", "MonsterAbyssImmuneAura1", "MonsterAbyssLightlessFaction1"):
