@@ -84,3 +84,39 @@ def test_ruzhans_trap_shows_the_swords_landing_hit_as_a_row_only():
     # a row_sets hit never counts as the use's own hit (no set 3 hit: nothing to score)
     dps, _, notes, _ = models.djinn_commands_model([(trap, {3: {}, 1: {"AverageHit": 1220.0}})], 0.0)
     assert dps == 0.0 and "PoB gave no hit" in notes[0]["basis"]
+
+
+class _Tree:
+    """A two-class tree: Witch (Lich / Abyssal Lich, one start node) and Ranger, a Lich notable Abyssal Lich swaps."""
+
+    def __init__(self, variants):
+        self.classes = {"Witch": ["Lich", "Abyssal Lich"], "Ranger": ["Deadeye"]}
+        self.tree = {"classes": [{"name": "Witch", "ascendancies": [{"name": "Lich", "startNode": 1},
+                                                                     {"name": "Abyssal Lich", "startNode": 1}]},
+                                 {"name": "Ranger", "ascendancies": [{"name": "Deadeye", "startNode": 2}]}],
+                     "nodes": [{"id": 10, "name": "Lich Notable", "type": "Notable", "ascendancy": "Lich",
+                                "variants": variants},
+                               {"id": 11, "name": "Plain", "type": "Notable", "variants": {}}]}
+
+
+def test_an_ascendancy_keyed_variant_is_that_ascendancys_alone():
+    from builder.request.constraints import ascendancy_class, passive_rules
+
+    data = _Tree({"Abyssal Lich": {"name": "Abyssal Notable", "stats": ["x"]}})
+    assert ascendancy_class(data, "Abyssal Lich") == "Witch" and ascendancy_class(data, "Nope") is None
+    rules = passive_rules(data)
+    assert rules["Lich Notable"]["ascendancies"] == ["Lich"]  # Abyssal Lich gets the other in its place
+    assert rules["Abyssal Notable"] == {"ascendancies": ["Abyssal Lich"], "classes": ["Witch"],
+                                        "note": "Abyssal Lich gets it in place of Lich Notable"}
+    assert "Abyssal Lich gets Abyssal Notable in its place" in rules["Lich Notable"]["note"]
+    # no variant: the group shares it, as before
+    assert passive_rules(_Tree({}))["Lich Notable"]["ascendancies"] == ["Abyssal Lich", "Lich"]
+
+
+def test_node_as_prefers_the_class_then_the_ascendancy_variant():
+    from builder.search.context import Context
+
+    node = {"name": "Base", "variants": {"Witch": {"name": "W"}, "Abyssal Lich": {"name": "A"}}}
+    assert Context.node_as(node, "Witch", "Abyssal Lich")["name"] == "W"  # PoB's PassiveSpec order: class first
+    assert Context.node_as(node, "Ranger", "Abyssal Lich")["name"] == "A"
+    assert Context.node_as(node, "Ranger", "Deadeye")["name"] == "Base"

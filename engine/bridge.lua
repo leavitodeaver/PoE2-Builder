@@ -9351,7 +9351,9 @@ function dumpers.tree()
 		local variants
 		if node.isSwitchable and node.options then
 			for className, option in pairs(node.options) do
-				if tree.classNameMap[className] then
+				-- (MECH141, JEWEL17's find) an ascendancy's own options too (Abyssal Lich's 13): PoB's PassiveSpec
+				-- (1518-1522) takes the class's option first, then the ascendancy's
+				if tree.classNameMap[className] or (tree.ascendNameMap and tree.ascendNameMap[className]) then
 					variants = variants or { }
 					variants[className] = { id = option.id, name = option.name, stats = plain(option.stats, 2), icon = option.icon }
 				end

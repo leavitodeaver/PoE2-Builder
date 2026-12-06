@@ -300,12 +300,21 @@ def passive_rules(data: GameData) -> dict[str, dict]:
         if node["type"] not in ("Keystone", "Notable") or not node["name"]:
             continue
         variants = node.get("variants") or {}
-        entries = [(node["name"], all_classes - set(variants) if variants else all_classes)]
-        entries += [(v["name"], {cls}) for cls, v in variants.items() if v.get("name")]
-        for name, classes in entries:
+        # (MECH141, JEWEL17's find) a variant keyed by an ASCENDANCY (Abyssal Lich's options on Lich's nodes; the tree
+        # dump keeps them since MECH141's bridge change): that ascendancy gets the variant, the rest of its group the
+        # base node; a class key works as before
+        by_asc = {key: v for key, v in variants.items() if key not in all_classes}
+        by_class = {key: v for key, v in variants.items() if key in all_classes}
+        home = groups.get(node["ascendancy"], {node["ascendancy"]}) if node.get("ascendancy") else None
+        entries = [(node["name"], all_classes - set(by_class) if by_class else all_classes,
+                    home - set(by_asc) if home is not None else None)]
+        entries += [(v["name"], {cls}, home) for cls, v in by_class.items() if v.get("name")]
+        entries += [(v["name"], {owner} if (owner := ascendancy_class(data, asc)) else all_classes, {asc})
+                    for asc, v in by_asc.items() if v.get("name")]
+        for name, classes, ascendancies in entries:
             seen = found.setdefault(name, {"ascendancies": set(), "outside": False, "classes": set(), "notes": []})
-            if node.get("ascendancy"):
-                seen["ascendancies"] |= groups.get(node["ascendancy"], {node["ascendancy"]})
+            if ascendancies is not None:
+                seen["ascendancies"] |= ascendancies
             else:
                 seen["outside"] = True
             seen["classes"] |= classes
@@ -321,6 +330,14 @@ def passive_rules(data: GameData) -> dict[str, dict]:
         if ascendancies is not None or classes is not None:
             rules[name] = {"ascendancies": ascendancies, "classes": classes, "note": "; ".join(dict.fromkeys(seen["notes"]))}
     return rules
+
+
+def ascendancy_class(data: GameData, ascendancy: str) -> str | None:
+    """The class an ascendancy belongs to (data.tree's classes), or None (MECH141)."""
+    for cls in data.tree["classes"]:
+        if any(asc["name"] == ascendancy for asc in cls["ascendancies"]):
+            return cls["name"]
+    return None
 
 
 @lru_cache(maxsize=4)
