@@ -117,3 +117,40 @@ def test_volcanic_fissure_branches_per_fissure_at_reach(monkeypatch):
     monkeypatch.setattr(models, "FISSURE_BRANCHES", "use")
     assert models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level, upheaval, [], 0.4,
                                       distance=2.0)[0][0]["value"] == pytest.approx(100 * (2 + 2 * reach - 1), abs=0.01)
+
+
+WELL = ["Skeletal Minions you would create instead grant you Umbral Souls for each Minion you would have created"]
+
+
+def _skel(name="Skeletal Warrior", limit=4):
+    return models.Skill(name, group=3, summon={"limit": limit, "duration": 0, "persistent": True, "skeleton": True})
+
+
+def test_umbral_well_leaves_offerings_no_target(monkeypatch):
+    pain = models.Skill("Pain Offering", group=1)
+    skel = _skel()
+    assert models.offering_untargeted([pain, skel], []) is None
+    why = models.offering_untargeted([pain, skel], WELL)
+    assert why and "R95-2" in why
+    # a Skeleton Spectre stays a target; Unearth's Bone Constructs and the Culling-range line keep PoB's Offering
+    spectre = models.Skill("Bind Spectre", group=4, summon={"limit": 1, "duration": 0, "persistent": True, "skeleton": True})
+    assert models.offering_untargeted([pain, skel, spectre], WELL) is None
+    assert models.offering_untargeted([pain, skel, models.Skill("Unearth", group=5)], WELL) is None
+    assert models.offering_untargeted([pain, skel], WELL + ["Your Offerings can target Enemies in Culling range"]) is None
+    monkeypatch.setattr(models, "UMBRAL_OFFERINGS", False)
+    assert models.offering_untargeted([pain, skel], WELL) is None
+
+
+def test_umbral_well_offering_casts_and_impales_none():
+    pain = models.Skill("Pain Offering", group=1)
+    skel = _skel()
+    assert models.offering_casts([pain, skel])[0] > 0
+    casts, how, _ = models.offering_casts([pain, skel], WELL)
+    assert casts == 0.0 and "Umbral" in how
+    assert [k.name for k in models.offering_skeletons([pain, skel], WELL)] == ["Pain Offering"]
+
+
+def test_spike_model_takes_an_untargeted_offering_off():
+    mods, notes = models.offering_spike_model({"Bone Offering": {"up": 0.0, "none": "no target (R95-2)", "rows": {}}})
+    assert mods[0]["name"] == "BuffEffect" and mods[0]["value"] == -100.0
+    assert notes[0]["value"] == "0%" and "R95-2" in notes[0]["basis"]

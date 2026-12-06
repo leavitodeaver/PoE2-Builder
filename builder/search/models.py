@@ -697,7 +697,7 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
     base = [replace(k, cooldown_recovery=(k.cooldown_recovery or 1.0) / prior) if k.summon and prior != 1.0 else k
             for k in skills]  # (the gains come outside the Archon: its own Command speed-up taken back out)
     commands, command_parts = command_uses(base) if on_command > 0 else (0.0, [])
-    offerings, offering_how, recast_row = offering_casts(skills) if on_offering > 0 else (0.0, "", 0.0)
+    offerings, offering_how, recast_row = offering_casts(skills, texts) if on_offering > 0 else (0.0, "", 0.0)
     rate = on_command / 100 * commands + on_offering / 100 * offerings
     parts = []
     if on_command > 0:
@@ -783,7 +783,7 @@ def undeath_limit_mix(count_at, limit: float, mix: tuple[float, float] | None) -
                    f"taken to stay out their duration)")
 
 
-def offering_casts(skills: list[Skill]) -> tuple[float, str, float]:
+def offering_casts(skills: list[Skill], texts: Iterable[str] | None = None) -> tuple[float, str, float]:
     """(MECHC55; RESEARCH49 R49-7, MEDIUM: each Offering cast creates an Offering, re-casts too) (Offerings created a
     second while the build feeds Archon of Undeath, how, the row's rate if re-casts didn't count): the build's Offering
     skills cast back to back (their PoB cast time), each needing an active Skeleton (KeywordPopups Offering: "Offering
@@ -794,11 +794,14 @@ def offering_casts(skills: list[Skill]) -> tuple[float, str, float]:
     if not offerings:
         return 0.0, "no Offering in the build", 0.0
     recast_row = sum(1 / OFFERING_SECONDS[n] for n in dict.fromkeys(k.name for k in offerings))
-    skeletons = [k for k in skills if k.summon and k.summon.get("persistent") and "Skelet" in k.name
+    skeletons = [k for k in offering_skeletons(skills, texts)  # (MECHB114: Umbral Well's Skeletal gems: no target)
+                 if k.summon and k.summon.get("persistent") and "Skelet" in k.name
                  and not number(k.summon.get("duration"))]
     count = sum(number(k.summon.get("limit")) for k in skeletons)
     if count <= 0:
-        return 0.0, "no Persistent Skeleton for an Offering to target: 0", recast_row
+        return 0.0, ("no Persistent Skeleton for an Offering to target: 0" + (
+            " (Umbral Well turns the Skeletal gems' minions into Umbral Souls: R95-2)" if umbral_well(list(texts or []))
+            else "")), recast_row
     revive, revive_how = revive_seconds(skeletons)
     cast = min((k.cast_time or 1.0) for k in offerings)
     supply = count / revive if revive > 0 else math.inf
@@ -31888,6 +31891,46 @@ def umbral_well(texts: list[str] | None) -> bool:
     return any(UMBRAL_WELL_LINE.search(str(t).strip()) for t in texts or [])
 
 
+# (MECHB114; RESEARCH95 R95-2, research\umbral-well-offering-target-r95.md, MEDIUM-HIGH; an OVERCOUNT) An Offering needs
+# an ACTIVE Skeleton Minion (KeywordPopups 314 "Offering Skills target an active Skeleton Minion"; an Umbral Soul is a
+# Buff, KeywordPopups 611). Umbral Well turns exactly the eight Skeletal gems' minions into Umbral Souls (KeywordPopups
+# 611's list; PoB CalcPerform 1360-1390 by variantId: UMBRAL_SKELETONS), so with only those an Offering has no target:
+# offering_casts, the Offering spikes (offering_spike_model: its Buff effect taken off, Bone Offering's too) and the
+# skeletons Offerings impale (minion_died_rate) and revive (forced_revives) count none of them. Still targets (kept):
+# Spectres of Skeleton monsters (MEDIUM: poe2wiki "will not grant Umbral Souls"), Unearth's Bone Constructs (LOW-MEDIUM,
+# UNVERIFIED as a target: the Offering is left as PoB scores it, said), and "Your Offerings can target Enemies in Culling
+# range" (Unwilling Offering: OFFERING_CULL_LINE; ~0 on a lone boss, the preset's adds: left as PoB scores it, said).
+# POE2_UMBRAL_OFFERINGS=0: the old reading (Skeletal gems still targets).
+UMBRAL_SKELETONS = frozenset({"Skeletal Warrior", "Skeletal Sniper", "Skeletal Cleric", "Skeletal Arsonist",
+                              "Skeletal Storm Mage", "Skeletal Frost Mage", "Skeletal Brute", "Skeletal Reaver"})
+UMBRAL_OFFERINGS = os.environ.get("POE2_UMBRAL_OFFERINGS", "1") != "0"
+OFFERING_CULL_LINE = re.compile(r"^Your Offerings can target Enemies in Culling range", re.I)
+BONE_CONSTRUCT_SKILL = "Unearth"
+
+
+def offering_skeletons(skills: list[Skill], texts: Iterable[str] | None) -> list[Skill]:
+    """(MECHB114, above) `skills` less the eight Skeletal gems' minions when the build holds Umbral Well."""
+    if not UMBRAL_OFFERINGS or not umbral_well(list(texts or [])):
+        return list(skills)
+    return [k for k in skills if not (k.summon and any(k.name.startswith(n) for n in UMBRAL_SKELETONS))]
+
+
+def offering_untargeted(skills: list[Skill], texts: Iterable[str] | None) -> str | None:
+    """(MECHB114, above) why the build's Offerings have no target (Umbral Well with only the Skeletal gems' minions as
+    Skeletons, no Bone Construct, no Culling-range line), else None."""
+    texts = [str(t).strip() for t in texts or []]
+    if not UMBRAL_OFFERINGS or not umbral_well(texts):
+        return None
+    if any(OFFERING_CULL_LINE.match(t) for t in texts) or any(k.name == BONE_CONSTRUCT_SKILL for k in skills):
+        return None
+    left = [k for k in offering_skeletons(skills, texts) if k.summon and is_skeleton(k)]
+    if left:
+        return None
+    return ("Umbral Well turns your Skeletal gems' minions into Umbral Souls (Buffs), and an Offering targets an active "
+            "Skeleton Minion: no target, so no Offering (RESEARCH95 R95-2, MEDIUM-HIGH; PoB applies it anyway). A Skeleton "
+            "Spectre, Unearth's Bone Constructs or 'Your Offerings can target Enemies in Culling range' would give one")
+
+
 def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | None,
                         durations: dict[str, float] | None = None, texts: list[str] | None = None
                         ) -> tuple[list[dict], list[dict]]:
@@ -32050,6 +32093,12 @@ def offering_spike_model(spikes: dict[str, dict]) -> tuple[list[dict], list[dict
     mods, notes = [], []
     for name, got in spikes.items():
         up = min(max(number(got.get("up")), 0.0), 1.0)
+        if got.get("none"):  # (MECHB114, R95-2: no target, so no spike, Bone Offering's included)
+            mods.append(raw_mod("BuffEffect", "MORE", -100.0, skill=name))
+            notes.append({"label": f"{name}: no Offering can be made*", "value": "0%", "basis": str(got["none"]),
+                          "play": f"{name} has nothing to target in this build: don't count on it",
+                          "entry": OFFERING_SPIKE_ENTRY, "confidence": "MEDIUM-HIGH"})
+            continue
         if name != BONE_OFFERING and up < 1:
             mods.append(raw_mod("BuffEffect", "MORE", -100 * (1 - up), skill=name))
         rows = got.get("rows") or {}
@@ -32724,7 +32773,8 @@ def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill 
 # give some too); a second Witchtoad area. Offerings and Sacrifice may share skeletons: the
 # sum isn't held to what the skeletons' revival allows together (a possible small overcount, labelled).
 def minion_died_rate(skills: list[Skill], main: Skill | None, stats: dict, supports: dict[int, list[str]] | None = None,
-                     toads: float = 0.0, rates: dict[str, float] | None = None) -> tuple[float, str]:
+                     toads: float = 0.0, rates: dict[str, float] | None = None,
+                     texts: Iterable[str] | None = None) -> tuple[float, str]:
     """Your minions dying per second ("when a Minion Dies": Killed, expired, despawned or replaced), and how. `toads`:
     toad_model's Witchtoads per second; `rates`: triggered skills' uses per second (build.trigger_rates)."""
     killed, how = minion_deaths(skills, main, stats)
@@ -32732,7 +32782,8 @@ def minion_died_rate(skills: list[Skill], main: Skill | None, stats: dict, suppo
     if toads > 0:
         total += toads
         parts.append(f"Witchtoads exploding {toads:.3f}/s (toad_model)")
-    skeletons = [s for s in skills if s.summon and s.summon.get("persistent") and "Skelet" in s.name
+    skeletons = [s for s in offering_skeletons(skills, texts)  # (MECHB114: Umbral Well's Skeletal gems: none to impale)
+                 if s.summon and s.summon.get("persistent") and "Skelet" in s.name
                  and not number(s.summon.get("duration"))]
     count = int(sum(number(s.summon.get("limit")) for s in skeletons))
     for offering in (s for s in skills if s.name in OFFERING_SECONDS):
@@ -33537,7 +33588,7 @@ def forced_revives(skills: list[Skill], texts: Iterable[str] = (), mana_uses: fl
         uses, _ = command_uses(skills)
         total += chance * uses
         parts.append(f"Replenishing Horde: {chance:.0%} of {uses:.2f} Command uses a second ({chance * uses:.2f}/s)")
-    if any(OFFERING_REVIVE.match(t) for t in texts):
+    if any(OFFERING_REVIVE.match(t) for t in texts) and offering_untargeted(skills, texts) is None:  # (MECHB114)
         offered = [n for n in dict.fromkeys(s.name for s in skills if s.name in OFFERING_SECONDS and s.group is not None)]
         rate = sum(1 / OFFERING_SECONDS[n] for n in offered)
         total += rate

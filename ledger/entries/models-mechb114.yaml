@@ -19,3 +19,24 @@
   sources: ["builder/search/models.py (SPLINTER_LIFE_STAT note, splinter_life_stages)",
             "builder/search/assumptions.py (totem_boss_kills)"]
   status: proposed
+
+- id: model-mechb114-umbral-offering-target
+  title: "Umbral Well leaves an Offering no target when the build's only Skeletons are the eight Skeletal gems' minions (they become Umbral Souls, Buffs): no Offering spike, no Offering casts, impales or Offering revives (PoB applies the Offering anyway: an OVERCOUNT)"
+  kind: model
+  model: offering_untargeted
+  stats: ["ascendancy_lich_skeletons_are_buffs_instead_of_minions"]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    RESEARCH95 R95-2 (research\umbral-well-offering-target-r95.md): KeywordPopups 314 "Offering Skills target an active
+    Skeleton Minion"; KeywordPopups 611 Umbral Souls are Buffs, one per Skeletal gem kind (Warrior, Sniper, Cleric,
+    Arsonist, Storm Mage, Frost Mage, Brute, Reaver; PoB CalcPerform 1360-1390 by variantId). Read from the line's
+    text (UMBRAL_WELL_LINE): models.offering_skeletons drops those eight from an Offering's targets (offering_casts,
+    minion_died_rate's impales); models.offering_untargeted (no other Skeleton minion, no Unearth, no "Your Offerings
+    can target Enemies in Culling range") takes Pain / Soul / Bone Offering's Buff effect off (offering_spike_model;
+    Bone Offering's shields on minions go too) and Offering revives (forced_revives). Kept as targets: Skeleton Spectres
+    (MEDIUM), Unearth's Bone Constructs (LOW-MEDIUM, UNVERIFIED: left as PoB scores it), the Culling-range line (left as
+    PoB scores it: ~0 on a lone boss). MECHB112's 44cdda36 did Danse Macabre / Lust for Sacrifice. POE2_UMBRAL_OFFERINGS=0:
+    the old reading. Builds it moves: Abyssal Lich Umbral Well builds with an Offering and only Skeletal gems: DOWN.
+  sources: ["builder/search/models.py (UMBRAL_SKELETONS note, offering_skeletons, offering_untargeted; offering_casts, minion_died_rate, forced_revives, offering_spike_model)",
+            "builder/search/assumptions.py (offering_spike_uptimes; models()'s minion_died_rate call)"]
+  status: proposed

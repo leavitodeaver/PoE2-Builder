@@ -2767,7 +2767,11 @@ def offering_spike_uptimes(build: Build, found: list[models.Skill], rows: dict, 
     durations = {r.get("name"): models.number(r.get("duration")) for r in
                  build.call("useRates", indices=sorted({s.group for s in offerings.values()}))["rates"]
                  if models.number(r.get("duration")) > 0}
-    stands = [(s.name, s.group) for s in found if s.summon and s.summon.get("persistent") and models.is_skeleton(s)
+    untargeted = models.offering_untargeted(found, texts)  # (MECHB114, R95-2: Umbral Well's Skeletal gems)
+    if untargeted:
+        return {name: {"up": 0.0, "none": untargeted, "rows": {}, "how": untargeted} for name in offerings}
+    stands = [(s.name, s.group) for s in models.offering_skeletons(found, texts) if s.summon
+              and s.summon.get("persistent") and models.is_skeleton(s)
               and not models.number(s.summon.get("duration"))] or [("a Skeleton", None)]
     bone_level = (bone_offering_stats(build, found) or ({}, 0.0))[0]
     out = {}
@@ -6744,7 +6748,8 @@ class Assumptions:
             found, curses, main, areas,  # (MECH143: its eruptions find the boss still in the column, the one rule)
             {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)})
         hand_mods, hand_notes = hand_mods + annihilation_mods, hand_notes + annihilation_notes
-        build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates)
+        build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates,
+                                                    line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
         # (MECHB9: the build's kills, enemies and own minions Killed (the ruling on A17-4), for on-Kill readers:
         # build.kills = (enemies/s, all/s, how); Heartbound Loop's damage taken at the minion-death rate: build.self_damage)
         build.kills = models.kill_rate(stats, *models.own_minion_kills(found, main, stats))  # (MECHB95: not the boss's)
