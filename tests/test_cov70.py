@@ -103,7 +103,7 @@ def test_seraphs_heart_lowers_each_hit_type_by_the_expected_90_percent_roll():
     assert all(m["type"] == "MORE" for m in mods) and notes
     assert models.seraphs_heart_model([], {"Fire": 75}) == ([], [])
     two, _ = models.seraphs_heart_model([20.0, 20.0], {"Fire": 0, "Cold": 0, "Lightning": 0, "Chaos": 0})
-    assert two[0]["value"] == pytest.approx((1 - 0.36 + 0.36 * 0.1 - 1) * 100, abs=0.01)  # (1 - 0.8^2)
+    assert two[0]["value"] == pytest.approx((1 - 0.4 + 0.4 * 0.1 - 1) * 100, abs=0.01)  # (one roll at 40%: R92-12)
 
 
 def test_his_grave_command_line_is_read_by_the_bound_undead_model():
@@ -119,6 +119,7 @@ def test_fulmination_hits_the_shocked_boss_only_from_adds_hit_again_after_a_shoc
     assert lone == 0 and "lone boss" in notes[0]["basis"]
     one_shot, _ = models.fulmination_model(1.0, 900.0, 1000.0, 50.0, 1.0, -71.0)
     assert one_shot == 0  # (one hit kills the add: no later hit on it while Shocked)
-    gain, _ = models.fulmination_model(0.5, 2500.0, 1000.0, 50.0, 0.4, -71.0)  # (3 hits an add: q = 1 - 0.5^2)
-    assert gain == pytest.approx(0.5 * 0.75 * 0.4 * 1000.0 * 0.29)
+    gain, notes = models.fulmination_model(0.5, 2500.0, 1000.0, 50.0, 0.4, -71.0)  # (3 hits an add: 0.5 + 0.75 later)
+    assert gain == pytest.approx(0.5 * 1.25 * 0.4 * 1000.0 * 0.29)  # (per use, R92-13 (COV72))
+    assert "once per add, +43.5 DPS" in notes[0]["basis"]  # (COV70's reading, now a row: 0.5 x 0.75 x 0.4 x 290)
     assert models.fulmination_model(0.5, 2500.0, 1000.0, 50.0, 0.4, -71.0, forbidden={models.FULMINATION_ENTRY}) == (0.0, [])

@@ -414,10 +414,12 @@ def landed_hits(read: dict, cadence: str = "use") -> tuple[float, str]:
 # actively Blocking" (ShieldBlockPlayer constant 50, every level; the same stat on the [DNT] Kinetic Bash crossbow skill,
 # not live). While the shield is raised the build's Light Stun Threshold is x1.5, so the Light Stuns of that share of the
 # fight are read at it: rate = (1 - r) x rate(T) + r x rate(1.5 T), r the raised share (Raise Shield taps a second x
-# RAISED_TAP_SECONDS, the build's own taps from models.raised_plan, a round behind; 0 without taps: no change). Not
-# counted (labelled): the hits Blocked while raised (every Blockable one) are still read as landing at PoB's passive
-# Block chance, so the raised window's Light Stuns stay an overcount there either way (whether a Blocked hit can Light
-# Stun you: UNVERIFIED). Resonating Shield's held channel carries no such stat (checked: the stat sits on
+# RAISED_TAP_SECONDS, the build's own taps from models.raised_plan, a round behind; 0 without taps: no change). (COV72,
+# RESEARCH92 R92-11, HIGH, the skill's text: a hit Blocked while the shield is raised does NOT Light Stun you; COV70 read
+# those hits at PoB's passive Block chance, an overcount.) In the raised window every Blockable hit is Blocked and none
+# Evaded ("You cannot Evade while your Shield is raised", MECHB85's reading in models.energy_gain), so only the hits that
+# can't be Blocked land there: the window is read with Block 100% and Evade 0% (boss_hits.land_share: the red-flash share
+# plus the evade-only share). Resonating Shield's held channel carries no such stat (checked: the stat sits on
 # ShieldBlockPlayer, HazardousHoldoutPlayer ([DNT]) and a Rogue Exile copy only, 26650308; no Mod or passive).
 RAISED_LIGHT_STUN_MORE = 0.5  # active_block_light_stun_threshold_+%_final 50
 
@@ -430,9 +432,11 @@ def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
     threshold = _num(read.get("StunThreshold"))
     if raised <= 0 or threshold <= 0 or rate <= 0:
         return rate, how
-    up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE)}, cadence)[0]
+    up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE), "EvadeChance": 0.0,
+                       "EffectiveBlockChance": 100.0}, cadence)[0]
     blended = (1 - raised) * rate + raised * up
-    return blended, how + (f"; the {raised:.0%} of the fight with Raise Shield raised at 50% more Light Stun Threshold "
+    return blended, how + (f"; the {raised:.0%} of the fight with Raise Shield raised: every Blockable hit Blocked, "
+                           f"which doesn't Light Stun (RESEARCH92 R92-11), the rest at 50% more Light Stun Threshold "
                            f"({up * 60:.1f} a minute there; {rate * 60:.1f} without)")
 
 

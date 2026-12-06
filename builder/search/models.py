@@ -19860,15 +19860,17 @@ def herald_of_ash_model(kills: float, hit: float, life: float, attack: bool, per
 # up to a maximum"; "Additional Hits deal {0}% less damage" (the stat, -90 at level 1 to -71 at 20 and -56 at 40, +0.25 a
 # quality point; never_shock: those hits don't Shock). PoB maps the stat nowhere, so the aura scored 0. Against one boss
 # the boss is never "another" Shocked enemy of its own first hit, so a lone boss gains nothing (0, said); with the
-# preset's killable adds (bosses.kill_stats: AddKillsPerSecond, AddLife) each add the main skill hits again after Shocking
-# it gives one extra hit on the boss when the boss is Shocked: rate = kills a second x q x (the boss's Shocked share),
-# q = 1 - (1 - c)^(n - 1), c the main skill's Shock chance a hit (PoB's ShockChancePerHit, against the boss: LOW for an
-# add's lower threshold, the lower reading), n = ceil(add Life / the main hit) hits an add takes (one hit that kills it
-# leaves no later hit: q 0); each extra hit the main hit x (1 - the stat's less). Added as its own source. LOW: the add
-# and the boss both in your Presence (no data on where adds stand), "the first time" read as once per add (not once per
-# Shock), the main skill's hit on the boss standing in for its hit on the add; only the main skill's hits read (another
-# skill's first hit on a Shocked add counts in game: a lower reading). "up to a maximum": the boss is the one other target
-# counted, so the maximum never binds here.
+# preset's killable adds (bosses.kill_stats: AddKillsPerSecond, AddLife) each use of the main skill that hits an add
+# already Shocked gives one extra hit on the boss when the boss is Shocked. (COV72, RESEARCH92 R92-13, LOW-MEDIUM: "the
+# first time" is per USE of the skill; COV70's once-per-add reading is now a row.) rate = kills a second x S x (the
+# boss's Shocked share), S = the sum over an add's later hits k = 2..n of 1 - (1 - c)^(k - 1) (the expected hits on it
+# after a Shock), c the main skill's Shock chance a hit (PoB's ShockChancePerHit, against the boss: LOW for an add's
+# lower threshold, the lower reading), n = ceil(add Life / the main hit) hits an add takes (one hit that kills it leaves
+# no later hit: 0); one use read as one hit on one add; each extra hit the main hit x (1 - the stat's less). Added as its
+# own source. LOW: the add and the boss both in your Presence (no data on where adds stand), the main skill's hit on the
+# boss standing in for its hit on the add; only the main skill's hits read (another skill's first hit on a Shocked add
+# counts in game: a lower reading). "up to a maximum" (8 enemies, R92-13 HIGH): the boss is the one other target counted,
+# so the maximum never binds here.
 FULMINATION = "Fulmination"
 FULMINATION_STAT = "skill_wrath_aura_shared_damage_+%_to_other_shocked_enemies_in_presence"
 FULMINATION_LESS = -71.0  # (level 20's value, used when PoB gives the level's none)
@@ -19888,17 +19890,20 @@ def fulmination_model(kills: float, life: float, hit: float, shock: float, shock
                                "killable adds (AddKillsPerSecond 0 here)"}]
     c = min(max(number(shock), 0.0), 100.0) / 100
     n = math.ceil(life / hit) if hit > 0 else 0
-    q = 1 - (1 - c) ** (n - 1) if n >= 2 else 0.0
+    q = 1 - (1 - c) ** (n - 1) if n >= 2 else 0.0  # (the once-per-add row: some later hit lands after a Shock)
+    later = sum(1 - (1 - c) ** (k - 1) for k in range(2, n + 1)) if n >= 2 else 0.0  # (per use, R92-13)
     up = min(max(number(shocked), 0.0), 1.0)
     each = max(hit, 0.0) * max(1 + number(less) / 100, 0.0)
-    rate = kills * q * up
+    rate = kills * later * up
     gain = rate * each
+    per_add = kills * q * up * each
     basis = (f"{kills:.3f} add kills a second ({life:,.0f} Life each, {n} hits of {hit:,.0f} to kill: "
-             + (f"a later hit lands after a Shock {q:.0%} of the time at {c:.0%} a hit" if n >= 2 else
+             + (f"{later:.2f} of its later hits land after a Shock at {c:.0%} a hit" if n >= 2 else
                 "one hit kills it, so no later hit on a Shocked add") +
              f") x the boss Shocked {up:.0%} = {rate:.3f} extra hits a second on the boss, each {each:,.0f} "
-             f"({number(less):g}% less). LOW: adds and boss both in your Presence, \"the first time\" once per add, "
-             "only the main skill's hits read (the lower reading)")
+             f"({number(less):g}% less). \"The first time\" per use of the skill (RESEARCH92 R92-13, LOW-MEDIUM); row: "
+             f"once per add, +{per_add:,.1f} DPS. LOW: adds and boss both in your Presence, only the main skill's hits "
+             "read (the lower reading)")
     return gain, [{"label": label, "value": f"+{gain:,.1f} DPS", "confidence": "LOW", "entry": FULMINATION_ENTRY,
                    "basis": basis,
                    "play": (f"Keep {FULMINATION} up and Shock the adds beside the Shocked boss: each add's next hit "
@@ -32509,7 +32514,8 @@ def concussive_runes_model(stuns: float, stun_how: str, groups: list[tuple]) -> 
 # into Full DPS at that rate (a side group; as the main skill its own rate). No Heavy Stun: 0, said (CLAUDE.md: no
 # source). Not counted: Heavy Stuns of the preset's adds (they Trigger a Smash too, but its area is centred on the
 # add, 1.6 m: reaching the boss UNVERIFIED; an undercount, said); a minion's Heavy Stun ("when YOU Heavy Stun": a
-# minion's hit is the minion's, the reading we take, UNVERIFIED). Its Armour Break rides conditions' other-group Break
+# minion's hit is the minion's, the reading we take: RESEARCH92 R92-10, MEDIUM; Cooldown 0.5 s, radius 1.6 m). Its
+# Armour Break rides conditions' other-group Break
 # (MECH89, its useRates row now 'triggered' at this rate).
 SMASH_SKILL = "Smash to Smithereens"
 SMASH_COOLDOWN = 0.5  # s, SmashToSmithereensPlayer's own (PoB's row first)
@@ -32542,7 +32548,7 @@ def smash_smithereens_model(stuns: float, stun_how: str, groups: list[tuple], ma
                                 f"at most one per {wait:.2f} s Cooldown{capped}: \"Triggers when you Heavy Stun an "
                                 "enemy\" (trigger_on_heavy_stun_% 100, SmashToSmithereensPlayer), centred on the "
                                 "stunned boss. PoB gives it no trigger (0 before). The adds' Heavy Stuns not counted "
-                                "(an undercount); a minion's Heavy Stun taken not to Trigger it (UNVERIFIED)"),
+                                "(an undercount); a minion's Heavy Stun does not Trigger it (RESEARCH92 R92-10, MEDIUM)"),
                       "play": (f"Heavy Stun the boss: each Heavy Stun Triggers Facebreaker's Smash to Smithereens on "
                                f"it. Without Heavy Stuns +0; with them {rate:.2f} Smashes a second")})
     return mods, notes, full
@@ -32556,8 +32562,8 @@ def smash_smithereens_model(stuns: float, stun_how: str, groups: list[tuple], ma
 # final resistance, capped; r at or above 90% changes nothing, taken as no worse). Applied to PoB as <Type>DamageTakenWhenHit
 # MORE (CalcDefence 2476-2480: hits only, so damage over time is untouched, as the text's "Enemy Hits"), so EHP, the
 # floors and every boss-hit reader see it. "all your Resistances" read as Fire, Cold, Lightning AND Chaos (PoE2's four;
-# MEDIUM: the text doesn't say "Elemental"). Two supported buffs: two independent 20% rolls, 1 - 0.8^2 (UNVERIFIED; one
-# support of a kind per buff). The expected value stands for a per-hit gamble: a one-shot check (the largest hit) is
+# MEDIUM: the text doesn't say "Elemental"). Two supported buffs: ONE roll at the summed chance, 40% (COV72: RESEARCH92
+# R92-12, MEDIUM; the old reading, two independent 20% rolls, 1 - 0.8^2, is a row). The expected value stands for a per-hit gamble: a one-shot check (the largest hit) is
 # better read without it (a row). No Seraph's Heart on an enabled Persistent Buff: no line.
 SERAPH_STAT = "support_seraphs_heart_enemy_hits_%_chance_to_treat_all_resistances_as_90%"
 SERAPH_RESIST = 90.0
@@ -32567,7 +32573,10 @@ SERAPH_TYPES = ("Fire", "Cold", "Lightning", "Chaos")
 def seraphs_heart_model(chances: list[float], resists: dict[str, float]) -> tuple[list[dict], list[dict]]:
     """(COV70, the note above) `chances` each supported buff's chance (0-100), `resists` {type: PoB's final resistance %}
     -> (<Type>DamageTakenWhenHit MORE mods, a note)."""
-    chance = 1.0 - math.prod(1.0 - min(max(number(c), 0.0), 100.0) / 100 for c in chances)
+    # (COV72, RESEARCH92 R92-12, MEDIUM: two supported buffs make ONE roll at the summed chance, 20% each -> 40%; the
+    # old reading, two independent rolls 1 - 0.8^2, is the row below)
+    chance = min(sum(min(max(number(c), 0.0), 100.0) for c in chances), 100.0) / 100
+    rolls = 1.0 - math.prod(1.0 - min(max(number(c), 0.0), 100.0) / 100 for c in chances)
     if chance <= 0:
         return [], []
     mods, parts = [], []
@@ -32586,7 +32595,9 @@ def seraphs_heart_model(chances: list[float], resists: dict[str, float]) -> tupl
                              "Buff: all fight), so a hit of each type is x(1 - c + c x 10% / (1 - your resistance)) on "
                              "average; Chaos counted (\"all your Resistances\", MEDIUM); hits only"),
                    "play": "Keep the supported Persistent Buff up. Row: the largest single hit reads no Seraph's Heart "
-                           "(an 80% chance it doesn't roll)"}]
+                           "(an 80% chance it doesn't roll)"
+                           + (f". Two or more supported buffs: one roll at their summed chance {chance:.0%} (RESEARCH92 "
+                              f"R92-12, MEDIUM); row: independent rolls, {rolls:.0%}" if len(chances) > 1 else "")}]
 
 
 # Feral Invocation (COV71; the coverage ranking's gem-stat "damage" slice: energy_generated_+%, feral_invocation_gain_1_

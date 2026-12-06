@@ -20,7 +20,7 @@
     (5 of NINJA1's 305 saved builds wear it; the Stonefist transform decides whether PoB makes the group) that Heavy
     Stun the boss; 0 where nothing Heavy Stuns it. Caveats checked: every Heavy Stun source heavy_stun_rate reads (the
     main skill, other groups, Thorns, Blood Loss, Dazed / Primed); the adds' Heavy Stuns are a labelled gap (the area is
-    centred on the add; an undercount); a minion's Heavy Stun taken not to Trigger it ("when you Heavy Stun", UNVERIFIED).
+    centred on the add; an undercount); a minion's Heavy Stun does not Trigger it ("when you Heavy Stun"; RESEARCH92 R92-10, MEDIUM).
     Only source (checked: Mods of ModType SmashToSmithereens = HandWrapsUniqueStunDamageIncrease1 only; the gem base's
     SkillGems row CraftingTypes [] / CraftingLevel 0; the stat on no other stat set / Mod / passive; patch notes 0.5.0 /
     0.5.2).

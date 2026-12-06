@@ -93,3 +93,39 @@ def test_new_source_rows_carry_their_weights_and_labels(report):
                                              if r.get("new_source") == "unique-missing")
     beast = [r for r in records if r.get("new_source") == "beast mod"]
     assert any(r["line"] == "Lightning Mirage" for r in beast)
+
+
+def test_raised_shield_hits_that_are_blocked_never_light_stun(monkeypatch):
+    """(RESEARCH92 R92-11, HIGH) the raised window is read with every Blockable hit Blocked and none Evaded."""
+    from builder.search import recovery
+
+    reads = []
+
+    def fake(read, cadence="use"):
+        reads.append(read)
+        return 300.0 / read["StunThreshold"], "fake"
+
+    monkeypatch.setattr(recovery, "_light_stuns", fake)
+    recovery._light_stuns_raised({"StunThreshold": 1000.0, "_raised_share": 0.5, "EvadeChance": 40.0,
+                                  "EffectiveBlockChance": 20.0})
+    raised = reads[-1]
+    assert raised["EffectiveBlockChance"] == 100.0 and raised["EvadeChance"] == 0.0
+    assert reads[0]["EffectiveBlockChance"] == 20.0  # (the open window keeps the passive Block chance)
+
+
+def test_raised_window_lands_only_hits_that_cant_be_blocked():
+    from builder.search import boss_hits
+
+    stats = {"EvadeChance": 0.0, "EffectiveBlockChance": 100.0}
+    u, e = boss_hits.shares(stats)
+    assert boss_hits.land_share(stats) == pytest.approx(u + e)
+
+
+def test_seraphs_heart_two_buffs_one_roll_and_fulmination_per_use():
+    from builder.search import models
+
+    two, notes = models.seraphs_heart_model([20.0, 20.0], {"Fire": 0, "Cold": 0, "Lightning": 0, "Chaos": 0})
+    assert two[0]["value"] == pytest.approx((0.6 + 0.4 * 0.1 - 1) * 100, abs=0.01)  # (R92-12: one roll at 40%)
+    assert "independent rolls, 36%" in notes[0]["play"]
+    gain, _ = models.fulmination_model(0.5, 4500.0, 1000.0, 100.0, 1.0, -71.0)  # (5 hits, Shocked from the first)
+    assert gain == pytest.approx(0.5 * 4 * 290.0)  # (R92-13: each later use on the Shocked add hits the boss once)
