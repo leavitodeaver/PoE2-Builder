@@ -149,3 +149,15 @@ def test_hailstorm_and_stormblast_falls_are_cut_like_comets():
         mods, notes = models.delayed_landing_model(main, stats, 1.0)
         still = models.bosses.still_there(stats, 1.0, 0.3)[0]
         assert (mods == []) == (still >= 1 - 1e-9)
+
+
+def test_a_shotgun_main_stands_point_blank_in_pobs_distance_too():
+    from builder.search import conditions
+
+    shotgun = {"_main_types": {"Attack", "Projectile"}, "_main_skill": "Fragmentation Rounds", "PresenceRadius": 30}
+    assert conditions._boss_distance([], shotgun)[0] == conditions.MELEE_DISTANCE * 10
+    assert "shotgun" in conditions._boss_distance([], shotgun)[1]
+    plain = {**shotgun, "_main_skill": "Lightning Arrow"}
+    assert conditions._boss_distance([], plain)[0] == conditions.RANGED_DISTANCE * 10
+    chosen = {**shotgun, "_distance_choice": (4.0, "the search's pick")}  # the search's own choice still wins
+    assert conditions._boss_distance([], chosen)[0] == 40.0

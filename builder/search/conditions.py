@@ -1910,6 +1910,12 @@ def _boss_distance(lines: list[str], stats: dict) -> tuple[float, str]:
     elif types & NEAR_TYPES:
         metres, why = MELEE_DISTANCE, ("minions or totems deal the main skill's damage at the boss (PoB reads the one "
                                        "distance for their Accuracy too), so you're assumed as close")
+    elif (skill := stats.get("_main_skill") or "") in models.SHOTGUN_SKILLS:
+        # (MECH141; GEM72's e1175c39 / HOOKS.md, R95-21: point-blank everywhere or nowhere) a shotgun main stands at
+        # natural_distance's close range, so PoB's enemyDistance (Accuracy, Presence, the boss's hits) and the
+        # fragment count read ONE distance; the search's own distance choice (above) still wins
+        metres, why = natural_distance(types, skill), (f"{skill} is a shotgun skill: you stand point-blank so every "
+                                                       "projectile of a use can reach the boss")
     else:
         metres, why = RANGED_DISTANCE, "assumed for a non-melee main skill (attacks lose Accuracy beyond 2 m)"
     reach, reach_how = stats.get("_nova_reach") or (None, "")
