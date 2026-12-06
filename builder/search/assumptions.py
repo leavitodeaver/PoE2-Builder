@@ -21070,8 +21070,32 @@ class Assumptions:
         """(BEAST6) models.beast_alive for a Tamed Companion skill (TRAIN 166, AUDIT55 A55-2 (c): in socket group `group`,
         its own copy's share, MECH-B's d9883d98 keys): the Reviving minions' alive share the last
         minion_alive_model gave it (Build.minion_alive, restored with the scoring state; one settle behind, as the
-        conditions' readings of the beast are)."""
-        return models.beast_alive(getattr(self.build, "minion_alive", None), skill, group)
+        conditions' readings of the beast are). (BEAST11) With Final Gasp kept: its ghost's seconds added after each
+        death (models.final_gasp_alive)."""
+        share, how = models.beast_alive(getattr(self.build, "minion_alive", None), skill, group)
+        gasp = self.final_gasp(group)
+        if gasp and share < 1.0:
+            share, gasp_how, _ = models.final_gasp_alive(share, gasp[1], gasp[0])
+            how += "; " + gasp_how
+        return share, how
+
+    def final_gasp(self, group: int | None) -> tuple[float, float] | None:
+        """(BEAST11; models.final_gasp_alive) (ghost seconds, revive seconds) when group `group`'s beast keeps Final Gasp,
+        else None. Revive: RESUMMON_SECONDS over the beast skill's revival speed (bridge activeSkills summon
+        reviveSpeed; revive_seconds' headline)."""
+        choice = (getattr(self, "beast_choices", None) or {}).get(group) or {}
+        if models.FINAL_GASP_MOD not in list(choice.get("mods") or [])[:models.BEAST_KEEP]:
+            return None
+        twin = (models.beast_catalog()["mods"].get(models.FINAL_GASP_MOD) or {}).get("twin_stats") or {}
+        ghost = number(twin.get(models.FINAL_GASP_STAT)) / 1000
+        speed = 1.0
+        try:
+            speed = next((number((e.get("summon") or {}).get("reviveSpeed")) or 1.0
+                          for e in self.build.call("activeSkills")["skills"] if e.get("group") == group
+                          and isinstance(e.get("summon"), dict)), 1.0)
+        except Exception:  # (a test double with no bridge)
+            pass
+        return ghost, models.RESUMMON_SECONDS / max(speed, 1e-6)
 
     def beast_alive_choices(self) -> list[dict]:
         """(BEAST6) The beast choices in group order, each with its alive share (models.beast_grounds / beast_breaks)."""
@@ -21436,6 +21460,13 @@ class Assumptions:
                                         c["group"], {c["skill"]})
             note["basis"] += f". Its own hits counted {where}"
             alive, alive_how = self.beast_alive(c.get("skill"), c.get("group"))  # (BEAST6)
+            # (BEAST11) Final Gasp: its ghost's hits too. PoB's (and MECH-B's alive line) score the beast's hits at
+            # minion_alive_model's share; x the ghost's added share over it (models.final_gasp_alive), on its group
+            plain = models.beast_alive(getattr(self.build, "minion_alive", None), c.get("skill"), c.get("group"))[0]
+            if plain > 0 and alive > plain + 1e-9 and c.get("group") is not None and c.get("skill"):
+                mods += models.in_group([{**models.line("Minions deal 1% more Damage", 100.0 * (alive / plain - 1.0),
+                                                        skill=c["skill"]), "tag": models.BEAST_TAG}],
+                                        c["group"], {c["skill"]})
             note["basis"] += (f". Time dead: {alive_how}; its hits through the alive note's line, its auras on others, "
                               "grounds, Beacons and Armour Break x it here (models.beast_alive)")
         slam_mods, slam_notes = self.bear_slam_lines()  # (BEAST10: the Wild Bear Spirit's Slam, models.bear_slam_model)

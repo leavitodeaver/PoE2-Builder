@@ -51646,3 +51646,35 @@ def magma_barrier_model(barrier: dict, presets: dict, resist: dict, melee: bool 
            + ("" if beside else " (a ranged beast: its explosion taken to miss the boss, 0; radius UNVERIFIED)")
            + f"; row, every landed hit's absorbed share adding up: {row:,.1f}")
     return dps, how, row
+
+
+
+# Final Gasp on a tamed beast (BEAST11; BEAST10's named model, coverage_claims 03:35). MonsterLastGasp1's player twin
+# carries retaliation_godmode_ghost_duration_ms 10000, cannot_be_dominated 1, corpse_cannot_be_destroyed 1 (its daemon
+# NemesisDaemonGodmodeGhostPreload: the effect is server-side). Read as: each time the beast dies it fights on as an
+# invulnerable ghost for 10 s before it lies dead (the plain reading of 'retaliation godmode ghost'; that the ghost
+# attacks at full damage is UNVERIFIED: a RESEARCH98 question; LOW). CLAUDE.md rule 5: an unverified "does nothing"
+# can't zero it, so it is counted with this label and a row 'the ghost doesn't attack': 0. The beast's alive share a =
+# T / (T + R) (T its mean time alive between deaths, R its revive seconds) becomes (T + G) / (T + G + R): the ghost's G
+# taken BEFORE the revive wait (the lower reading; row: the revive running during the ghost, (T + G) / (T + max(G, R)))
+# R: RESUMMON_SECONDS over the beast skill's revival speed (revive_seconds' headline). A beast never killed (a = 1): no
+# change.
+FINAL_GASP_MOD = "MonsterLastGasp1"
+FINAL_GASP_STAT = "retaliation_godmode_ghost_duration_ms"
+FINAL_GASP_ENTRY = "model-beast11-final-gasp"
+
+
+def final_gasp_alive(share: float, revive: float, ghost: float) -> tuple[float, str, float]:
+    """(the beast's fighting share with its Final Gasp ghost, how, the 'revive runs during the ghost' row) from its alive
+    share `share`, revive seconds `revive` and ghost seconds `ghost` (the note above)."""
+    share = min(max(number(share), 0.0), 1.0)
+    if share >= 1.0 or share <= 0.0 or revive <= 0 or ghost <= 0:
+        return share, ("Final Gasp: no death to follow (alive all fight)" if share >= 1.0 else
+                       "Final Gasp: no change read"), share
+    alive = share * revive / (1.0 - share)
+    after = (alive + ghost) / (alive + ghost + revive)
+    row = (alive + ghost) / (alive + max(ghost, revive))
+    return after, (f"Final Gasp: each death a {ghost:g} s invulnerable ghost before it lies dead (LOW: that the ghost "
+                   f"attacks is UNVERIFIED): {alive:.1f} s alive between deaths, {revive:.2g} s to revive: fighting "
+                   f"{share:.0%} -> {after:.0%} of the fight (rows: the revive running during the ghost {row:.0%}; the "
+                   f"ghost not attacking {share:.0%})"), row

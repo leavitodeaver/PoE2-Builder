@@ -139,3 +139,19 @@ def test_crystalline_barrier_twelve_mines_is_a_row_only():
     dps, how = conditions.beast_ground_damage({}, grounds)
     assert grounds[0]["count_row"][0] == 12 and dps > 0
     assert f"{dps * 12:.1f} a second" in how[0]  # (the row; the headline stays one mine)
+
+
+# --- Final Gasp (models.final_gasp_alive) ---
+
+def test_final_gasp_adds_the_ghost_after_each_death():
+    # alive 60% with a 7.5 s revive: 11.25 s alive between deaths; +10 s ghost -> 21.25 / 28.75
+    after, how, row = models.final_gasp_alive(0.6, 7.5, 10.0)
+    assert after == pytest.approx(21.25 / 28.75)
+    assert row == pytest.approx(21.25 / 21.25)  # (the revive running during a longer ghost: never down)
+    assert "UNVERIFIED" in how and "not attacking 60%" in how
+    assert models.final_gasp_alive(1.0, 7.5, 10.0)[0] == 1.0  # (never killed: no change)
+
+
+def test_final_gasp_in_the_catalog_is_ten_seconds():
+    twin = models.beast_catalog()["mods"][models.FINAL_GASP_MOD]["twin_stats"]
+    assert twin[models.FINAL_GASP_STAT] == 10000

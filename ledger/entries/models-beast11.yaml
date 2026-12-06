@@ -66,3 +66,18 @@
     resistance, x alive. The Abyss Flamewaller's Soulflame Geysers (Fire 16.18/s at level 1, 6 s) have no cooldown in the
     tables (GTPlayerAbyssGeyserWall Cooldown 0): no rate, 0 with a note (RESEARCH question).
   sources: ["tools/build_beast_mods.py (PLANT_ORBS, plant_orb)", "builder/data/beast_mods.json", "builder/search/conditions.py (beast_ground_damage near_beast)", "tests/test_beast11_coverage.py"]
+
+- id: model-beast11-final-gasp
+  title: "Final Gasp on a tamed beast: a 10 s invulnerable ghost after each death, fighting on (models.final_gasp_alive: its alive share, its grounds / auras and its hits)"
+  kind: model
+  model: final_gasp_alive
+  stats: ["retaliation_godmode_ghost_duration_ms"]
+  skill: ["Tamed Companion"]
+  confidence: "LOW (that the ghost attacks: UNVERIFIED, RESEARCH98; the ghost before the revive wait)"
+  notes: >-
+    BEAST11 (BEAST10's named model). The player twin's retaliation_godmode_ghost_duration_ms 10000 (daemon
+    NemesisDaemonGodmodeGhostPreload, server-side). Alive share a = T / (T + R) -> (T + 10) / (T + 10 + R), R = 7.5 s over
+    the beast skill's revival speed; rows: the revive running during the ghost, and the ghost not attacking (no change).
+    Applied in Assumptions.beast_alive (its grounds, Beacons, auras, Armour Break) and on its hits by a 'Minions deal more
+    Damage' line on its group (alive / plain). The mod choice's trial sets don't see the hits part (a lower reading).
+  sources: ["builder/search/models.py (final_gasp_alive)", "builder/search/assumptions.py (beast_alive, final_gasp, beast_mod_lines)", "tests/test_beast11_coverage.py"]
