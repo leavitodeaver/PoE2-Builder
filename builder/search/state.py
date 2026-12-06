@@ -156,6 +156,16 @@ def hooked_rescore_enabled() -> bool:
 # CLOSE_CALLS_TOP of the rest whose what-if lies within CLOSE_CALLS_LN of the current score (above or below: where the stale
 # models can flip a decision) get the same real trial (equip, re-apply the models, score, put back). Time-guarded like
 # the gem rescore (CLOSE_CALLS_SECONDS a call, CLOSE_CALLS_SHARE of a task's time so far, none after the hard stop)
+# (SEARCH65; SEARCHB22's find via the manager 6 Dec 03:26, POE2T12909 / 12910 rounds 3-4: after a settle, a what-if
+# re-equipping the item ALREADY in Flask 1 scored -0.02593 below the settled score, so the gear step couldn't see a change
+# worth under ~2.6% there) An item what-if a model reads gets a real trial (_rescore_model_items, _rescore_close_calls):
+# it re-applied the ASSUMPTIONS only (reassume = Assumptions.apply), not the conditions, the press sync or the uptime
+# weights the build was settled with (Search.settle), and afterwards put the old score back by hand, leaving PoB and the
+# models in that re-applied state: every later what-if read it against the settled score. Now a trial settles as the
+# build was settled (gem_settle = Search.settle, as the gem trials do), and after the trials the build is settled again
+# and, if its score moved, its snapshot from before the trials is restored (as _rescore_model_gems does). =0: the old
+# reassume path (still with the snapshot restore)
+ITEM_TRIAL_SETTLE = os.environ.get("POE2_SEARCH_ITEM_TRIAL_SETTLE", "1") != "0"
 CLOSE_CALLS_SWITCH = "POE2_SEARCH_CLOSE_CALLS"  # "1" on; OFF by default until its gate set
 CLOSE_CALLS_TOP = 2  # LOW, a search-effort setting (the manager: "the best 1-2 candidates")
 CLOSE_CALLS_LN = 1.0  # LOW, the same: the observed what-if gaps were 0.41-0.94 ln (POE2T7490)
@@ -249,6 +259,36 @@ def _carry_copy(value: Any) -> Any:
             return value
 
 
+
+def _trial_settle(build: Any) -> None:
+    """(SEARCH65, ITEM_TRIAL_SETTLE) An item trial's models and conditions read as the build's own settle reads them
+    (gem_settle = Search.settle); the assumptions alone (reassume) without one or with the switch off."""
+    settle = getattr(build, "gem_settle", None)
+    if ITEM_TRIAL_SETTLE and settle is not None:
+        settle()
+    else:
+        build.reassume()
+
+
+def _item_trial_snapshot(build: Any) -> dict | None:
+    """(SEARCH65) The build's snapshot before item trials, when it carries the search's scoring state to restore."""
+    return build.snapshot() if getattr(build, "snapshot_state", None) is not None else None
+
+
+def _after_item_trials(build: Any, before: tuple[float, dict], snap: dict | None) -> None:
+    """(SEARCH65) After item trials, the old items back: the build settled again (_trial_settle). With a snapshot, read
+    again, and if its score moved from before the trials (a settle that doesn't land where the build was) the snapshot
+    is restored, so every later what-if reads the settled state the build's score belongs to. Without one (a build with
+    no search state), its numbers from before are put back, as before."""
+    _trial_settle(build)
+    if snap is None:
+        build.score, build.stats = before
+        return
+    build.refresh()
+    if abs(build.score - before[0]) > EPSILON:
+        build.item_rescore_restores = getattr(build, "item_rescore_restores", 0) + 1
+        build.restore(snap)
+
 class Build:
     def __init__(self, engine: Any, ctx: Context, objective: Objective, report: Callable | None = None,
                  label: str = "") -> None:
@@ -308,6 +348,7 @@ class Build:
         self.gem_settle: Callable[[], Any] | None = None
         self.gem_rescored = 0
         self.gem_rescore_restores = 0
+        self.item_rescore_restores = 0  # (SEARCH65) item trials after which the build's snapshot was put back
         self.gem_rescore_log: list[dict] = []
         self.gem_rescore_seconds = 0.0  # the trials' time so far (GEM_RESCORE_SHARE)
         self.judge_seconds = 0.0  # (JUDGE) the judge's trials' time so far (JUDGE_SHARE)
@@ -798,6 +839,7 @@ class Build:
         best = sorted(close, key=lambda i: -scored[i][0])[:CLOSE_CALLS_TOP]
         current = self.call("equipped")["slots"]
         before = (self.score, dict(self.stats))
+        snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
         tried = 0
         try:
             for i in best:
@@ -808,7 +850,7 @@ class Build:
                 old = current.get(case["slot"])
                 self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
                 try:
-                    self.reassume()
+                    _trial_settle(self)  # (SEARCH65: as the build was settled, ITEM_TRIAL_SETTLE)
                     stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
                                                     **self.added_stats()})
                     scored[i] = (self.objective.score(stats), stats)
@@ -819,8 +861,7 @@ class Build:
                 self.close_rescored += 1
         finally:
             if tried:
-                self.reassume()
-                self.score, self.stats = before
+                _after_item_trials(self, before, snap)  # (SEARCH65: settled and, if moved, the snapshot back)
             self.close_seconds += clock.now() - started
         return scored
 
@@ -852,20 +893,26 @@ class Build:
         if not touched:
             return scored
         best = sorted(touched, key=lambda i: -scored[i][0])[:self.RESCORE_TOP]
-        before = (self.score, dict(self.stats), self.commits)
-        for n, i in enumerate(best):
-            case = cases[i]
-            old = current.get(case["slot"])
-            self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
-            self.reassume()
-            stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields), **self.added_stats()})
-            scored[i] = (self.objective.score(stats), stats)
-            # (PERF23: between two trials the old item goes back without a recalculation of its own: the next trial's
-            # equip is the very next engine call and recalculates the whole build; the last one recalculates as before)
-            self.call("equip", slot=case["slot"], raw=old, fields=[], **({"recalc": False} if n + 1 < len(best) else {}))
-            self.rescored += 1
-        self.reassume()
-        self.score, self.stats = before[0], before[1]
+        before = (self.score, dict(self.stats))
+        snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
+        try:
+            for n, i in enumerate(best):
+                case = cases[i]
+                old = current.get(case["slot"])
+                self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
+                try:
+                    _trial_settle(self)  # (SEARCH65: as the build was settled, ITEM_TRIAL_SETTLE)
+                    stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
+                                                    **self.added_stats()})
+                    scored[i] = (self.objective.score(stats), stats)
+                finally:
+                    # (PERF23: between two trials the old item goes back without a recalculation of its own: the next
+                    # trial's equip is the very next engine call and recalculates the whole build; the last one as before)
+                    self.call("equip", slot=case["slot"], raw=old, fields=[],
+                              **({"recalc": False} if n + 1 < len(best) else {}))
+                self.rescored += 1
+        finally:
+            _after_item_trials(self, before, snap)
         return scored
 
     # Commits -----------------------------------------------------------------------------------
