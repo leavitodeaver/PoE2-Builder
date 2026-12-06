@@ -50,7 +50,9 @@
     the user's no-source-means-0 rule), an undercount where corpses come faster than PoB's one a second (up to 2.2
     explosions/s at level 20). Rate from the build's own corpse supply (models.corpse_supply, its even share among the
     corpse users), models.kelari_beetles_share. Not counted (labelled): Command's 0.4 s cast, the beetle limit; a
-    non-main Kelari's is read against its 1 s cast, not its minion speed.
+    non-main Kelari's is read against its 1 s cast, not its minion speed. GEM71 (COV72's find, an UNDERCOUNT closed):
+    each explosion also carries Sandblast's active_skill_damage_+%_final_vs_unique_enemies 40 (game 26650308
+    CorpseBeetleExplode; PoB maps the stat to nothing), x1.4 against the Unique boss, folded into the same line.
   sources: ["data/game-26476662/files/data/statdescriptions/specific_skill_stat_descriptions/corpse_beetles.csd",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (CorpseBeetlesPlayer), minion.lua (CorpseBeetleExplode)",
             "scratch/gem10/probe_kelari.json (POE2T2066)"]

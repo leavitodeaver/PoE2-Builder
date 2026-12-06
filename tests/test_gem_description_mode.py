@@ -113,9 +113,9 @@ def _minion(mods: list[dict]) -> list[float]:
 
 @pytest.mark.parametrize("adds, speed, more", [
     (0.0, 1.0, -100.0),                 # a lone boss, no corpse source: no beetles
-    (0.25, 1.0, 100 * (2 * 0.25 - 1)),  # a corpse every 4 s: half PoB's one beetle a second
-    (5.0, 1.0, 100 * (2 / 0.9 - 1)),    # more corpses than it can consume: one per 0.9 s, 2.2 explosions/s
-    (0.25, 2.0, 100 * (0.5 / 2 - 1)),   # against PoB's faster minion Speed
+    (0.25, 1.0, 100 * (2 * 0.25 * 1.4 - 1)),  # a corpse every 4 s: half PoB's one beetle a second (x1.4 vs Unique)
+    (5.0, 1.0, 100 * (2 / 0.9 * 1.4 - 1)),    # more corpses than it can consume: one per 0.9 s, 2.2 explosions/s
+    (0.25, 2.0, 100 * (0.5 * 1.4 / 2 - 1)),   # against PoB's faster minion Speed
 ])
 def test_kelaris_beetles_follow_the_builds_corpses(adds, speed, more):
     kelari = Skill("Kelari's Malediction", 1, corpses=True, level_stats=KELARI)
@@ -129,7 +129,7 @@ def test_kelaris_beetles_share_the_corpses_with_another_user():
     kelari = Skill("Kelari's Malediction", 1, corpses=True, level_stats=KELARI)
     other = Skill("Detonate Dead", 2, spell=True, corpses=True)
     mods, _ = models.gem_stat_model([kelari, other], stats={models.ADD_KILLS_STAT: 0.5, "Minion.Speed": 1.0}, main=kelari)
-    assert _minion(mods) == [pytest.approx(100 * (2 * 0.25 - 1), rel=1e-2)]
+    assert _minion(mods) == [pytest.approx(100 * (2 * 0.25 * 1.4 - 1), rel=1e-2)]
 
 
 DESCENT_ENTRY = "model-gem10-righteous-descent-fragments"

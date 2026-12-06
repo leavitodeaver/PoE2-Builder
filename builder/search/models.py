@@ -7732,6 +7732,13 @@ def kill_reload_share(skill: Skill, stats: dict, main: Skill | None = None, prev
 # while they're commanded as they come).
 KELARI = "Kelari's Malediction"
 KELARI_INTERVAL, KELARI_PER_CORPSE = 0.9, 2.0  # (its level-20 900 ms; the mode's value, when the stats aren't read)
+# (GEM71, COV72's find: an UNDERCOUNT) Sandblast (CorpseBeetleExplode) carries active_skill_damage_+%_final_vs_unique_enemies
+# 40: "40% more Damage against Unique enemies" (game 26650308 GrantedEffectStatSets CorpseBeetleExplode's ConstantStats;
+# vendored PoB minion.lua the same). PoB maps the stat to nothing (checked: SkillStatMap.lua and Modules/*.lua hold no
+# such id; it appears only in Data/Skills and StatDescriptions), and the ledger's gem-more-damage-vs-unique entry is scoped
+# to High Velocity Rounds / Battershout, so nothing else counts it on the beetles. Every boss preset is Unique (bosses.py's
+# Unique rarity rows), so each explosion is x1.4 here, folded into the same "Minions deal more Damage" line.
+KELARI_SANDBLAST_VS_UNIQUE = 40.0  # CorpseBeetleExplode's active_skill_damage_+%_final_vs_unique_enemies
 
 
 def kelari_beetles_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
@@ -7750,14 +7757,16 @@ def kelari_beetles_share(skill: Skill, stats: dict, main: Skill | None = None, p
     rate_how = "PoB's minion Speed" if pob > 0 else "its Sandblast's 1 s cast (minion speed not read: not the main skill)"
     pob = pob if pob > 0 else 1.0
     beetles = per * corpses
-    more = (beetles / pob - 1.0) * 100
+    vs_unique = 1.0 + KELARI_SANDBLAST_VS_UNIQUE / 100
+    more = (beetles * vs_unique / pob - 1.0) * 100
     play = ("Feed Kelari's Malediction corpses: on a lone boss nothing leaves one, so it needs the build's own corpse "
             "source (Sacrifice's undead Reviving minions) or the boss's adds; Command the beetles as they come.")
     how = (f"{beetles:.3g} beetle explosions/s ({per:g} per corpse, {corpses:.3g} corpses/s: "
            + (f"its share of {supply:.3g}/s split among {sharers} corpse user{'s' if sharers != 1 else ''}, at most one "
               f"per {interval:g} s; {add_corpses_note(stats)}" if supply > 0 else
               f"no corpse source in the build or the boss preset; {add_corpses_note(stats)}")
-           + f") against PoB's {pob:.3g}/s ({rate_how})")
+           + f") against PoB's {pob:.3g}/s ({rate_how}); each x{vs_unique:g} by Sandblast's "
+           f"{KELARI_SANDBLAST_VS_UNIQUE:g}% more against Unique enemies (the boss), which PoB doesn't read")
     return more / per, (f"{more:+.3g}% Minion Damage on it: {how}"), (
         play + f" Without corpses: 0; with them: {per:g} beetles per corpse, up to {per / interval:.3g} explosions/s.")
 
