@@ -1,0 +1,43 @@
+# MECH143 (6 Dec 2026): the one-rule sweep (every delayed / placed hit reaches the boss only while it stays in reach), the MECH-A lane.
+- id: model-mech143-grenade-fuse
+  title: "A plain grenade bursts when its fuse ends, where the boss stood: x the chance the boss is still in its blast (models.grenade_fuse_model; an OVERCOUNT before)"
+  kind: model
+  model: grenade_fuse
+  stats: ["base_skill_detonation_time"]
+  skill: [Grenade, Explosive Grenade, Flash Grenade, Gas Grenade, Voltaic Grenade, Oil Grenade]
+  confidence: MEDIUM-LOW (the fuse HIGH, game data; the boss's moves LOW)
+  notes: >-
+    The tool's one rule for every delayed hit (AUDIT60 A60-100 / AUDIT61 A61-6), as Cluster Grenade's primary (GEM47)
+    and DELAYED_LANDING's falls. base_skill_detonation_time: Explosive 3.0 s (poe2db agrees; 2.5 before 0.2.0), Voltaic
+    2.5, Gas 2.0, the launcher's basic Grenade 1.5, Flash 0.85 (PoB act_str.lua / other.lua); each "unleashes ... when its
+    fuse expires". The fuse read is PoB's detonationTime (Short / Long Fuse and the Detonation Time lines in it). Oil
+    Grenade bursts on impacting an enemy (its text): no cut, a note. Set off early by Explosive Shot / Incendiary Shot /
+    Black Powder Blitz ("The explosion will cause any Grenades in its area of effect to also explode"; checked: every
+    PoB skill / support description naming Grenade; game Stats ids holding grenade: grenades_explode_on_impact and
+    grenade_only_detonate_from_detonators sit on no stat set, Mod or passive; skill_grenade_detonate_only_at_end_of_duration
+    on Long Fuse I / II only): at the build's rate of those (Assumptions.detonator_rate with names), the wait uniform,
+    capped at the fuse. Gas Grenade's cloud Explosion set not cut here (routed). Rows: the boss standing still, every move
+    its mean length, no early detonation.
+  sources: ["builder/search/models.py (GRENADE_FUSE_SETS, grenade_fuse_share, grenade_fuse_model)",
+            "builder/search/assumptions.py (after the GEM35 grenade block; detonator_rate's names)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua, other.lua (base_skill_detonation_time, descriptions)"]
+  test_in_game: "Explosive Grenade thrown at a boss that walks off within 3 s: does the blast miss it?"
+  status: proposed
+
+- id: model-mech143-artillery-fall
+  title: "Siege Ballista's Artillery bolts land 0.8 s after the totem fires: cut by the boss still under them (models.DELAYED_LANDING; an OVERCOUNT before)"
+  kind: model
+  model: delayed_landing
+  stats: ["siege_cascade_fall_time_ms"]
+  skill: [Artillery]
+  confidence: MEDIUM-LOW (the fall HIGH, game data; the boss's moves LOW)
+  notes: >-
+    SiegeBallistaProjectilePlayer ("Artillery", the ballista's clone; "fires bolts skyward, to explode a short time after
+    landing") siege_cascade_fall_time_ms 800 (game 26650308 and PoB act_str.lua; PoB maps it to nothing). GEM5's
+    model-gem5-artillery-totem had closed it as "a delay, not a rate": by the one rule for every delayed hit (AUDIT60
+    A60-100 / AUDIT61 A61-6, as Siege Cascade's 500 ms and MECH141's Hailstorm / Stormblast) the boss leaves the spot
+    first: x bosses.still_there(its radius, 0.8 s) through delayed_landing_model (main) and side_delayed_landing (a Full
+    DPS side group). x0.91 at 1.8 m on the default boss. Independent of totem_count_model's reach.
+  sources: ["builder/search/models.py (DELAYED_LANDING)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (SiegeBallistaProjectilePlayer)"]
+  test_in_game: "Not needed (the fall is in the data; the boss's moves are the preset's)."
+  status: proposed

@@ -12430,6 +12430,100 @@ def grenade_count_model(main: Skill | None, scored: str | None, sets: list[dict]
                  f"(about {head:.1f} here).")}]
 
 
+# (MECH143; the one rule for every delayed hit, AUDIT60 A60-100 / AUDIT61 A61-6, as Cluster Grenade's primary (GEM47) and
+# DELAYED_LANDING's falls: an OVERCOUNT before on every plain grenade) A grenade bursts when its fuse expires, where it
+# came to rest near the boss: "Fire a bouncing Grenade that unleashes a devastating fiery blast when its fuse expires"
+# (PoB act_str.lua ExplosiveGrenadePlayer; Flash / Voltaic (ShockGrenadePlayer) / Gas (ToxicGrenadePlayer) / the
+# launcher's basic Grenade (other.lua MeleeGrenadeLauncherPlayer) the same words). base_skill_detonation_time: Explosive
+# 3.0 s, Voltaic 2.5, Gas 2.0, the basic Grenade 1.5, Flash 0.85, Oil 1.6 (PoB's skill files; poe2db Explosive Grenade
+# "Detonation Time is 3 seconds", 0.2.0's 2.5 before), so the burst finds the boss with bosses.still_there(its blast, the
+# fuse): the fuse is PoB's detonationTime for the group (Short / Long Fuse and the build's Detonation Time lines in it).
+# Oil Grenade bursts "when the fuse expires or when it impacts an Enemy" (its own text): thrown at the boss it bursts on
+# it, so no cut (a grenade that misses the boss waits its fuse: not counted, the higher reading, labelled). Set off
+# early: Explosive Shot / Incendiary Shot ("The explosion will cause any Grenades in its area of effect to also explode")
+# and Black Powder Blitz's dodge-roll explosion (the same words); PoB act_str.lua's descriptions are the only ones naming
+# grenades (checked: every skill and support description in PoB's Data/Skills for "Grenade"; game 26650308 Stats ids
+# holding "grenade": grenades_explode_on_impact sits on no stat set, Mod or passive, grenade_only_detonate_from_detonators
+# on none; skill_grenade_detonate_only_at_end_of_duration on Long Fuse I / II only: those grenades wait the whole fuse).
+# With such a skill used at d a second (Assumptions.detonator_rate, those names only) the burst comes at the next
+# detonation or the fuse, whichever first: the wait uniform over [0, 1 / d] (DETONATED_STAY's convention), so the share
+# still there is d F x stay_share(R, F) + (1 - d F) x still_there(R, F) for d F < 1, else stay_share(R, 1 / d). Not
+# counted: Gas Grenade's cloud Explosion set (the cloud's own stay is gas_arrow_share's; its fuse before the cloud is
+# born: routed), a Mortar Cannon totem's lob (the same burst: the main skill's name, read the same), Payload's second
+# activation (its timing UNVERIFIED). Rows: the boss standing still (PoB's) and every move its mean length.
+GRENADE_FUSE_SETS = {"Grenade": ("Grenade",), "Explosive Grenade": ("Explosive Grenade",),
+                     "Flash Grenade": ("Flash Grenade",), "Gas Grenade": ("Impact",),
+                     "Voltaic Grenade": ("Voltaic Grenade",)}
+GRENADE_FUSE_BASE = {"Grenade": 1.5, "Explosive Grenade": 3.0, "Flash Grenade": 0.85, "Gas Grenade": 2.0,
+                     "Voltaic Grenade": 2.5, "Oil Grenade": 1.6}  # s (base_skill_detonation_time; used without PoB's)
+GRENADE_DETONATORS = ("Explosive Shot", "Incendiary Shot", "Black Powder Blitz")
+GRENADE_WAIT_ONLY = ("Long Fuse I", "Long Fuse II")  # (skill_grenade_detonate_only_at_end_of_duration)
+GRENADE_FUSE_ENTRY = "model-mech143-grenade-fuse"
+
+
+def grenade_fuse_share(stats: dict | None, radius: float, fuse: float, detonations: float = 0.0,
+                       moves: str = "exponential") -> tuple[float, str]:
+    """(the share of a grenade's bursts that still find the boss, how): see GRENADE_FUSE_SETS' note. `radius` its
+    blast (m), `fuse` its detonation time (s), `detonations` the build's grenade-detonating uses a second."""
+    if fuse <= 0 or radius <= 0:
+        return 1.0, "no fuse read"
+    late, late_how = bosses.still_there(stats, radius, fuse, moves=moves)
+    if detonations <= 0:
+        return late, late_how
+    if detonations * fuse >= 1.0:
+        share, how = bosses.stay_share(stats, radius, 1.0 / detonations, moves=moves)
+        return share, f"set off within {1.0 / detonations:.2f} s by the build's detonations: {how}"
+    early = detonations * fuse
+    soon = bosses.stay_share(stats, radius, fuse, moves=moves)[0]
+    share = early * soon + (1 - early) * late
+    return share, (f"{early:.0%} set off before the fuse by the build's detonations (the wait uniform), "
+                   f"{soon:.0%} of those still on the boss; the rest {late:.0%} ({late_how})")
+
+
+def grenade_fuse_model(main: Skill | None, scored: str | None, sets: list[dict], stats: dict, fuse: float = 0.0,
+                       detonations: float = 0.0, det_how: str = "", wait_only: bool = False,
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MECH143) A plain grenade's burst lands its fuse after the throw where the boss stood (see above): `sets` the
+    bridge's setRates for the main group (the scored set's AreaOfEffectRadius), `stats` the boss's (HELD_INPUT in them),
+    `fuse` PoB's detonationTime (0: the base), `detonations` / `det_how` the build's grenade detonators a second,
+    `wait_only` Long Fuse in the group (no early detonation)."""
+    if main is None or GRENADE_FUSE_ENTRY in forbidden:
+        return [], []
+    label = f"{main.name}: the boss still in the blast when the fuse ends*"
+    if main.name == "Oil Grenade":
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": GRENADE_FUSE_ENTRY,
+                     "basis": "Oil Grenade bursts when it impacts an enemy (its own text): thrown at the boss it bursts "
+                              "on it, no fuse to wait. Row: a grenade that misses it waits its "
+                              f"{GRENADE_FUSE_BASE['Oil Grenade']:g} s fuse (not counted)"}]
+    if main.name not in GRENADE_FUSE_SETS or scored not in GRENADE_FUSE_SETS[main.name]:
+        return [], []
+    row = next((x for x in sets if x.get("label") == scored), None) or {}
+    blast = number(row.get("AreaOfEffectRadius")) / 10
+    fuse = number(fuse) or GRENADE_FUSE_BASE[main.name]
+    if blast <= 0 or fuse <= 0:
+        return [], []
+    d = 0.0 if wait_only else max(number(detonations), 0.0)
+    share, how = grenade_fuse_share(stats, blast, fuse, d)
+    fixed = grenade_fuse_share(stats, blast, fuse, d, moves="fixed")[0]
+    if share >= 1.0 - 1e-9:
+        return [], []
+    rows = [f"the boss standing still x1 (PoB's)", f"every move its mean length x{fixed:.3f}"]
+    if d > 0:
+        rows.append(f"no early detonation x{grenade_fuse_share(stats, blast, fuse)[0]:.3f}")
+    det = (f"; {det_how}" if d > 0 and det_how else
+           "; Long Fuse in its group: it bursts only at the fuse's end" if wait_only and number(detonations) > 0 else
+           "; no grenade-detonating skill in the build (Explosive Shot, Incendiary Shot, Black Powder Blitz)")
+    return [with_per_use(raw_mod("DPS", "MORE", 100 * (share - 1), main.name, tag=GRENADE_FUSE_ENTRY), share)], [{
+        "label": label, "value": f"x{share:.3f}", "confidence": "MEDIUM-LOW (the fuse HIGH, game data; the boss's moves LOW)",
+        "entry": GRENADE_FUSE_ENTRY,
+        "basis": (f"{main.name} bursts when its {fuse:.2f} s fuse ends (PoB's Detonation Time), where it came to rest at "
+                  f"the boss; its {blast:.2f} m blast ({scored}, PoB's radius) finds the boss there with {how}{det} "
+                  f"(the tool's one rule for every delayed hit, as Cluster Grenade's): x{share:.3f}. Rows: "
+                  + "; ".join(rows)),
+        "play": (f"Throw {main.name} where the boss will stand when it bursts, cut its fuse (Short Fuse), or set it off "
+                 f"early with Explosive Shot / Incendiary Shot: here x{share:.2f} of its bursts land.")}]
+
+
 # The Verglas support (GEM35; RESEARCH47 R47-3, research/build-interactions-r47.md; an UNDERCOUNT for every Ice Crystal
 # build that takes it). Game 26650308: SupportVerglasPlayer's support_crystalshatter_buff_damage_%_gained_as_extra_cold_
 # per_2000_crystal_life 1 and support_crystalshatter_buff_duration 6000; gem_stat_descriptions.csd 38222: "Destroying an
@@ -34831,8 +34925,14 @@ FISSURE_SECONDS = 8.0  # s (EntanglePlayer's fissure duration; PoB's set Duratio
 # MECH-B), so a quality-20 gem is cut ~1.2% too much (the lower reading, labelled). (checked: rune_hazard_detonate_time_ms
 # sits only on ConductiveRunesPlayer, game 26650308 GrantedEffectStatSets / Mods / PassiveSkills; PoB maps it to
 # nothing.)
+# (MECH143; the one-rule sweep, an OVERCOUNT of ~9% on a Siege Ballista build: x0.91 at 1.8 m on the default boss) Siege Ballista's bolts: the totem's
+# damaging part is "Artillery" (PoB act_str.lua SiegeBallistaProjectilePlayer, hidden; "Deploy a Ballista Totem that
+# fires bolts skyward, to explode a short time after landing"), siege_cascade_fall_time_ms 800 (game 26650308 and PoB),
+# so it lands 0.8 s after the totem fires at the boss's spot, as Siege Cascade's 0.5 s: wired here at last (named
+# "not wired" above). Independent of the totem's own reach (totem_count_model: the totem in range of the boss). A
+# spectre's "Artillery" (PoB spectre.lua) is a minion's skill, not a main skill's name here (UNVERIFIED that it falls).
 DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3, "Stormblast Bolts": 0.15,
-                   "Conductive Runes": 0.3}
+                   "Conductive Runes": 0.3, "Artillery": 0.8}
 
 
 def delayed_landing_model(main: Skill | None, stats: dict, radius: float) -> tuple[list[dict], list[dict]]:

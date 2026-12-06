@@ -7601,6 +7601,16 @@ class Assumptions:
             gr_mods, gr_notes = models.grenade_count_model(main, main.stat_set, sets, stats, forbidden)
             hand_mods, hand_notes = hand_mods + gr_mods, hand_notes + gr_notes
             hit_cut(build, gr_mods, main.name)  # (GEM35: the bursts a throw, hit_cut_per_use)
+            # (MECH143: the burst lands its fuse after the throw, the one rule for every delayed hit)
+            fz_rate = (build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]
+            fz_det, fz_how = self.detonator_rate(group["index"], models.GRENADE_DETONATORS)
+            fz_wait = any(n.get("name") in models.GRENADE_WAIT_ONLY and n.get("enabled", True)
+                          for n in group.get("gems") or [])
+            fz_mods, fz_notes = models.grenade_fuse_model(
+                main, main.stat_set, sets, {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)},
+                number(fz_rate.get("detonationTime")), fz_det, fz_how, fz_wait, forbidden)
+            hand_mods, hand_notes = hand_mods + fz_mods, hand_notes + fz_notes
+            hit_cut(build, fz_mods, main.name)  # (MECH143: the bursts that still find the boss)
         vt_mods, vt_notes = models.valako_threshold_model(main, forbidden)  # (GEM35: from MECH100, LOW)
         hand_mods, hand_notes = hand_mods + vt_mods, hand_notes + vt_notes
         if main is not None and group and models.VERGLAS in supports.get(main.group, []):  # (GEM35: R47-3)
@@ -14427,7 +14437,7 @@ class Assumptions:
                        f"{number(flask.get('chargesMax')):g}) of {main}'s {speed:.2f}: {share:.1%} of its attacks deal "
                        "the added damage")
 
-    def detonator_rate(self, main_index: int) -> tuple[float, str]:
+    def detonator_rate(self, main_index: int, names: tuple[str, ...] | None = None) -> tuple[float, str]:
         """(uses a second, how) of the build's Detonator skills outside the main group (GEM17, models.detonated_set_model):
         each enabled group holding a gem of PoB's "Detonator" skill type (as conditions' Oil lighters). A group the press
         model rates (pressed in Full DPS): its useRates speed x its press share. Any other group (GEM21; MECHB38's lead,
@@ -14436,12 +14446,17 @@ class Assumptions:
         search's chosen press rate, else 0 (no source, labelled). A Detonator used from the other weapon set (bridge
         activeSkills swapSet, MECHB98: a swap-set grenade beside a bow; before, wrongWeapon read the main set's hands
         alone) is used from the weapon swap: the swap's time isn't taken off the main skill (a small OVERCOUNT, labelled;
-        the press model's)."""
+        the press model's). (MECH143) `names`: only groups holding one of those gems (models.GRENADE_DETONATORS: the
+        skills whose explosions set grenades off), Detonator-typed or not; None: every Detonator, as before."""
         build = self.build
         gems = build.ctx.gems
+
+        def sets_off(x: dict) -> bool:
+            if names is not None:
+                return any(n in str(x.get("name") or "") for n in names)
+            return conditions_mod.DETONATOR in ((gems.get(x["name"]) or {}).get("skillTypes") or ())
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index
-                   and any(conditions_mod.DETONATOR in ((gems.get(x["name"]) or {}).get("skillTypes") or ())
-                           for x in g.get("gems") or [] if x.get("enabled", True))]
+                   and any(sets_off(x) for x in g.get("gems") or [] if x.get("enabled", True))]
         if not indices:
             return 0.0, "no Detonator skill in the build"
         press = getattr(build.objective, "press_scales", None) or {}

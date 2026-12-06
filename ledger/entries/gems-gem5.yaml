@@ -7,7 +7,7 @@
   kind: model
   model: totems
   stats: ["skill_disabled_unless_cloned", "siege_cascade_is_artillery_ballista", "base_skill_is_totemified",
-          "siege_cascade_fall_time_ms", "siege_cascade_visual_fall_time_delay_%", "projectile_minimum_range",
+          "siege_cascade_visual_fall_time_delay_%", "projectile_minimum_range",
           "main_hand_base_maximum_attack_distance", "action_required_target_facing_angle_tolerance_degrees",
           "active_skill_ignores_crossbow_manager"]
   skill: [Artillery]
@@ -18,8 +18,9 @@
     totem-summoning skill, and models.totem_count_model (MECHB8) scales it by the totems up (the Totem Limit, shared),
     "all in reach of the boss (MEDIUM: the player places them at the boss)": that is the reading of
     projectile_minimum_range and main_hand_base_maximum_attack_distance (reach) and of
-    action_required_target_facing_angle_tolerance_degrees (aim). siege_cascade_fall_time_ms /
-    siege_cascade_visual_fall_time_delay_% delay each impact: no effect on sustained DPS (a delay, not a rate).
+    action_required_target_facing_angle_tolerance_degrees (aim). siege_cascade_visual_fall_time_delay_%
+    shapes the fall's visual: no effect on sustained DPS. (MECH143, 6 Dec: siege_cascade_fall_time_ms LEFT this entry
+    for model-mech143-artillery-fall: a delayed hit lands where the boss stood, the tool's one rule, AUDIT60 A60-100.)
     active_skill_ignores_crossbow_manager: PoB gives Artillery no CrossbowSkill type (its skillTypes in PoB's skill data:
     Attack, RangedAttack, Projectile, UsedByTotem ... no CrossbowSkill), so CalcOffence's crossbow block (1274: "if
     activeSkill.skillTypes[SkillType.CrossbowSkill]") applies no reload or bolt count to it, which is what the stat says.
