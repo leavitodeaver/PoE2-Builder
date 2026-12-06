@@ -23,3 +23,54 @@
             "https://poe2db.tw/us/Ancestral_Warrior_Totem (5 Dec 2026)"]
   test_in_game: "Not needed: three sources agree (game text, poe2db, patch 0.5.0)."
   status: proposed
+
+- id: gem72-cone-spread-angles-one-boss
+  title: "Cone and spread angles of areas, Ice Fragments and non-shotgun projectiles: one hit a use on a lone boss whatever the angle (they move no number in a boss fight; RESEARCH96 R95-21)"
+  kind: gem_stat
+  match: '^(ballistic_ice_chunk_cone_angle|burst_shot_cone_angle|minimum_per_projectile_spread_angle_degrees|total_projectile_spread_angle_override|bone_cone_angle|incinerate_cone_angle|charged_staff_cone_angle|dangerous_resolve_cone_angle|disengage_cone_angle|bear_fury_of_the_mountain_front_facing_cone_angle|rune_hazard_cone_angle|igneous_shield_explosion_angle_degrees)$'
+  replace: []
+  stats: ["ballistic_ice_chunk_cone_angle", "burst_shot_cone_angle", "minimum_per_projectile_spread_angle_degrees", "total_projectile_spread_angle_override", "bone_cone_angle", "incinerate_cone_angle", "charged_staff_cone_angle", "dangerous_resolve_cone_angle", "disengage_cone_angle", "bear_fury_of_the_mountain_front_facing_cone_angle", "rune_hazard_cone_angle", "igneous_shield_explosion_angle_degrees"]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH96 R95-21 (research/cone-spread-hits-one-boss-r96.md): an angle matters only where several projectiles of
+    one use can all hit one target (projectiles_can_shotgun: the Merging crossbow skills, counted by
+    models._shotgun_count at the build's distance, GEM72 b1). (1) AREA cones aimed at the boss (Incinerate 20, Unearth
+    40, Charged Staff 45, Disengage 68, Deadly Resolve 120, Bear Fury of the Mountain 120, Conductive Runes 80, Magma
+    Spray's igneous_shield_explosion_angle_degrees 157 / 70): one hit a use at any range up to the cone's length plus
+    the boss's radius; the angle decides only how many OTHER enemies are caught. (2) Ice Fragments
+    (ballistic_ice_chunk_cone_angle): at most one hit a use per enemy (KeywordPopups IceFragment; patch 0.4.0), the cone
+    decides only whether one fragment's area reaches the boss, which models' FRAGMENT_CONE already reads (R74-7).
+    (3) Fixed spreads that don't shotgun (Knife Flip / Ice Shot total_projectile_spread_angle_override 80 / 300, Glacial
+    Lance / Twister minimum_per_projectile_spread_angle_degrees 30 / 15): one projectile of the group hits each target
+    (KeywordPopups Projectile), the middle one aimed. (4) Incendiary Shot / Permafrost Bolts' burst_shot_cone_angle (220 /
+    40, the cone behind the final target): the headline takes it as not hitting the target the bolt hit (UNVERIFIED;
+    R95-21's row: the boss's body behind the impact is caught). Each found by stat index in game 26650308 (scratch
+    gem72 checks): only skill stat sets carry them (no Mods, PassiveSkills or SoulCoreStats row), so no build line
+    changes them; PoB reads none (grep over vendor Modules/*.lua, Data/SkillStatMap.lua, Data/ModCache.lua: 0 files).
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/cone-spread-hits-one-boss-r96.md (R95-21)"]
+  test_in_game: "Not needed on a lone boss (R95-21); the burst cone on the hit target is a named row."
+  status: proposed
+
+- id: gem72-knockback-distance-pinnacle
+  title: "Knockback distance, speed, limits and no-knockback flags on skills: a pinnacle is pushed ~0.25x an unstated small distance; they move no headline number (RESEARCH96 R95-20; the out-of-reach row stays)"
+  kind: gem_stat
+  match: '^(base_knockback_distance|generic_knockback_distance_limit|generic_knockback_\+%_final_at_max_distance|generic_knockback_\+%_final_at_min_distance|base_knockback_speed_\+%|whirling_slash_knockback_distance_\+%_final_per_stage|knockback_distance_\+%_final_vs_unique_enemies|leap_slam_always_knockback_within_range|cannot_knockback|repulsion_mark_cannot_knockback_special_object)$'
+  replace: []
+  stats: ["base_knockback_distance", "generic_knockback_distance_limit", "generic_knockback_+%_final_at_max_distance", "generic_knockback_+%_final_at_min_distance", "base_knockback_speed_+%", "whirling_slash_knockback_distance_+%_final_per_stage", "knockback_distance_+%_final_vs_unique_enemies", "leap_slam_always_knockback_within_range", "cannot_knockback", "repulsion_mark_cannot_knockback_special_object"]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH96 R95-20 (research/pinnacle-knockback-distance-r96.md, MEDIUM-HIGH for the push, LOW for the size): pinnacle
+    bosses ARE knocked back, at 75% less distance (MonsterUnique12 knockback_distance_+%_final_from_rarity -75; the
+    Aberration's no-move stance excepted); no source gives the distance's unit (~0.1-0.75 m a hit, LOW). A pushed boss
+    walks back or keeps attacking: the only number knockback moves is the 'pushed out of a melee skill's reach' row
+    (models.knockback_note, MECHB51 / R42-26, kept), and the Expected-Knockback readers that don't need the boss to move
+    (Punch Through: gem71-punch-through-easy-target, under 1% of one hit, labelled; Tempest Bell's area). So these
+    skill-side distance / speed / limit stats and the no-knockback flags (cannot_knockback on Glacial Cascade's last
+    spike and other hits; repulsion_mark_cannot_knockback_special_object; Leap Slam / Pounce's always-knockback within
+    range; Wind Serpent's Fury's +200% vs Unique) move no headline number. Each found by stat index in game 26650308:
+    only skill stat sets carry these ids (no Mods, PassiveSkills or SoulCoreStats row for any of them; the unique
+    weapon line CannotKnockBackUniqueOneHandMace5_ carries cannot_knockback as an ITEM stat, a unique template, not
+    this one); PoB reads none (grep over vendor Modules/*.lua, Data/SkillStatMap.lua, Data/ModCache.lua: 0 files).
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/pinnacle-knockback-distance-r96.md (R95-20)"]
+  test_in_game: "Optional (R95-20): a clip of a knockback skill on a pinnacle would size the push; it moves no DPS."
+  status: proposed
