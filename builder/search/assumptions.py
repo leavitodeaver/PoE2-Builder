@@ -6191,6 +6191,8 @@ def frostflame_freeze(build: Build) -> tuple[list[dict], list[dict]]:
     Assumptions.frostflame finds its groups). The Ignite: each such group's useRates IgniteDPS where it Ignites the boss
     (its Ignite stack potential x its press scale > 0, as models.ignite_share counts it), the strongest taken; the
     threshold: PoB's EnemyAilmentThreshold."""
+    if not callable(getattr(build, "groups", None)):  # (GEM72: a stand-in Build with no groups: no Frostflame group read)
+        return [], []
     main_group = build.main_group()
     main_index = main_group["index"] if main_group is not None else None
     groups = [g for g in build.groups() if g["enabled"] and (g.get("fullDPS") or g["index"] == main_index)]
@@ -6269,6 +6271,8 @@ def full_life_always_hit(build: Build) -> tuple[list[dict], list[dict]]:
     skills (that group alone) of the boss's Full Life share (conditions.enemy_full_life_up, MECH97's) x its misses."""
     from builder.search.conditions import enemy_full_life_up
 
+    if not callable(getattr(build, "groups", None)):  # (GEM72: a stand-in Build with no groups: none holds the support)
+        return [], []
     held = [g for g in build.groups() if g["enabled"]
             and any(x["name"] == models.FULL_LIFE_HIT_SUPPORT and x.get("enabled", True) for x in g.get("gems") or [])]
     if not held:
