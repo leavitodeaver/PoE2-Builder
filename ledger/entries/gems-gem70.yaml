@@ -128,3 +128,26 @@
   sources: ["game 26650308 Stats / Mods / GrantedEffectStatSets (scratch/gem70/where.py)", "vendor PoB src/Data/Skills"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: gem70-hourglass-show-average-pob
+  title: "Hourglass's displayed cooldown and the 'show average damage' flag: PoB applies both (the support's 10 s cooldown through its level data; showAverage), so nothing is left to model"
+  kind: gem_stat
+  match: '^(support_hourglass_display_cooldown_time_ms|base_skill_show_average_damage_instead_of_dps)$'
+  replace: []
+  stats: ["support_hourglass_display_cooldown_time_ms", "base_skill_show_average_damage_instead_of_dps"]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    support_hourglass_display_cooldown_time_ms ("Supported Skills have a Cooldown of {0} seconds", gem_stat_descriptions)
+    is the display of Hourglass's own cooldown, which the gem data carries as its level's cooldown (vendor PoB
+    Data/Skills/sup_int.lua Hourglass levels[1] cooldown = 10, storedUses = 1). PoB applies it to the supported skill:
+    SkillStatMap's entry for the stat says "handled around 700 of CalcActiveSkill, search for level.cooldown", and
+    CalcActiveSkill 761-762 adds a support level's cooldown as CooldownRecovery BASE (checked in the vendored source; the
+    supported skill's use rate then reads PoB's cooldown). base_skill_show_average_damage_instead_of_dps (Comet, Flicker
+    Strike, Spearfield, ...) is mapped by PoB (SkillStatMap 126: skill("showAverage", true); CalcOffence 544-545 / 1738):
+    PoB reports damage per use instead of DPS for those skills, and the bridge already publishes it (ShowAverage, SEARCH7;
+    engine/bridge.lua 2820 / 2939) so the search turns per-use damage into a rate. Both only on skill stat sets (game
+    26650308 by stat index, scratch/gem70/where.py). Not trusted blindly: the two code paths named above were read.
+  sources: ["vendor PoB src/Data/SkillStatMap.lua 126 / 590", "vendor PoB src/Modules/CalcActiveSkill.lua 761-762, 845-846",
+            "vendor PoB src/Modules/CalcOffence.lua 544-545", "engine/bridge.lua 2820-2939 (ShowAverage)"]
+  test_in_game: "Not needed."
+  status: proposed
