@@ -6,8 +6,8 @@
   title: "Trigger flags held by the models that give the triggered skill its rate (MECHB107; links, no number moves)"
   kind: model
   model: skill_models
-  stats: ["triggered_by_flame_pillar_support_%", "triggered_by_bone_shrapnel_support_%",
-          "triggered_by_support_hatching_elementals_%", "triggered_by_escape_shot_%", "triggered_by_lingering_illusion"]
+  stats: ["triggered_by_bone_shrapnel_support_%",
+          "triggered_by_escape_shot_%", "triggered_by_lingering_illusion"]
   confidence: MEDIUM
   notes: >-
     Each flag sits on its triggered skill only (checked: the coverage report's sources for each stat, 1-2 carriers each,
@@ -28,22 +28,6 @@
   sources: ["builder/search/models.py (FLAME_PILLAR, bone_shrapnel_model, skittering_stone_note, the Ice Fragments and
             Freezing Salvo comments)", "builder/search/assumptions.py (REMNANT_SOURCES, bone_shrapnel_model's call)",
             "data/game-26650308/tables/GrantedEffectStatSets.json"]
-  status: proposed
-
-- id: model-mechb107-voltaic-beam-flag
-  title: "Voltaic Barrier's beam flag on its unnamed triggered skill (MECHB107; GEM27's entry names the skill 'Voltaic Barrier', but the stat's carrier has a blank name)"
-  kind: model
-  model: voltaic_beams
-  stats: ["triggered_on_voltaic_barrier_boosted_projectile_collision"]
-  skill: [""]  # (the carrier's blank name in the data; GEM27's entry keeps [Voltaic Barrier])
-  confidence: MEDIUM-LOW
-  notes: >-
-    The stat's one carrier is VoltaicBarrierTriggeredChainLightningPlayer, whose skill name is blank in the data (checked:
-    the coverage report's sources for the stat: 1, that id), so GEM27's model-gem27-voltaic-barrier-beams entry (skill:
-    [Voltaic Barrier]) never matched it. The same model reads it: GEM27's voltaic beams (models.py, "Voltaic Barrier's
-    chaining beams": beams go to up to 3 other enemies within 2 m, none to the boss; RESEARCH36 R36-14). Limited here to the
-    blank name, so it doesn't overlap GEM27's entry (tests/test_ledger.py's two-readers guard).
-  sources: ["ledger/entries/gems-gem27.yaml", "builder/search/models.py (Voltaic Barrier's chaining beams)"]
   status: proposed
 
 - id: gem-mechb107-summons-totems-flag

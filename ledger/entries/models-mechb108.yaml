@@ -2,28 +2,6 @@
 # Coursing Current (MECHB6's lone-boss note + MECHB108's R60-8 origin row). Stat values from game 26650308
 # GrantedEffectStatSets (scratch/mechb107/statval.py); every use of each stat from scratch/mechb108/statuse.py.
 
-- id: model-mech112-static-shocks
-  title: "Static Shocks: its trigger flag, pulse delay and targets per pulse, read by MECH112's pulse model"
-  kind: model
-  model: static_shocks
-  stats: ["triggered_by_grounding_shocks_support_on_shock_%", "grounding_shocks_pulse_delay_ms",
-          "grounding_shocks_maximum_targets_per_aoe"]
-  confidence: MEDIUM
-  notes: >-
-    All three sit on TriggeredStaticShocksPlayer alone (checked: every 26650308 table's stat columns for the 6 stat ids
-    holding grounding_shock / static_shock, statuse.py: the support's grounding_shocks_chance_%_to_create_orb_on_shocking_
-    enemy 100 on SupportStaticShocksPlayer, the rest on the triggered skill; no Mods, passive or other stat set; PoB's
-    sup_int.lua lists them with no stat map; patch notes 0.5.0: "Static Shocks: Updated description to clarify that it
-    Triggers from Shocking Hits", nothing on its numbers). triggered_by_grounding_shocks_support_on_shock_% 100: the
-    trigger, which models.static_shocks_model gives its rate (one Static Shock attached at a time, re-attached by the next
-    Shock from the group's other skills: their hits a second x Shock chance, assumptions.static_shocks).
-    grounding_shocks_pulse_delay_ms 650: models.STATIC_SHOCKS_PULSE (pulses = floor(duration / 0.65 s)); no carrier
-    changes it (above). grounding_shocks_maximum_targets_per_aoe 6: each pulse hits at most 6 targets; on a lone boss
-    the boss is one of them, so it changes nothing there (adds pulsed nearby are not counted, the model's note).
-  sources: ["builder/search/models.py (STATIC_SHOCKS, static_shocks_model)", "builder/search/assumptions.py (static_shocks)",
-            "data/game-26650308/tables/GrantedEffectStatSets.json"]
-  status: proposed
-
 - id: model-mechb108-coursing-current
   title: "Coursing Current: its support's trigger on Shock and its triggered flag (0 on a lone boss; R60-8's LOW origin row)"
   kind: model
@@ -176,23 +154,6 @@
   sources: ["ledger/entries/gems-gem41.yaml", "ledger/entries/models-mechb80.yaml", "data/game-26650308/tables/GrantedEffectStatSets.json"]
   status: proposed
 
-- id: model-mechb84-lifelong-friend
-  title: '"Minions Revive N% faster if all your Minions are Companions" (Lifelong Friend; MECHB84 / MECHB87''s models.lifelong_friend)'
-  kind: pob_gap
-  model: lifelong_friend
-  match: '^Minions Revive (\d+(?:\.\d+)?)% faster if all your Minions are Companions$'
-  replace: []
-  confidence: MEDIUM
-  notes: >-
-    PoB's ModCache leaves the line unparsed (" Revive 35% faster if all your Minions are Companions "), so PoB never
-    applies it. models.lifelong_friend (the id its notes already name) reads it from the build's lines: every enabled
-    minion-making skill a Companion (the game's Companion / CreatesCompanion types), a Temporary non-Companion breaking it
-    only while out (exp(-mean out), MECHB87), then each minion skill's revival speed gains the % as increased, read by
-    revive_seconds -> minion_deaths / minion_alive_model. No ledger entry named it before, so the coverage audit showed
-    it open.
-  sources: [builder/search/models.py (LIFELONG_LINE, lifelong_friend), builder/search/assumptions.py (its call)]
-  status: proposed
-
 - id: model-read-mechb59-melee-projectiles
   title: '"Melee Attacks fire N additional Projectiles" (Stonefist-style Hand Wraps; MECHB59''s models.melee_projectiles_note: none on a lone boss in the headline, rows)'
   kind: pob_gap
@@ -210,22 +171,6 @@
     gains none (R68-3, MEDIUM); rows: every projectile hitting, and "fires N projectiles dealing its own hit" x2 (LOW).
     COV55 left it open as "a note only"; it is a researched reading with rows (CLAUDE.md: not zeroed by claim), so linked.
   sources: [builder/search/models.py (MELEE_PROJECTILES, melee_projectiles_note), builder/search/assumptions.py (its call)]
-  status: proposed
-
-- id: model-mechb108-reapers-invocation-cost
-  title: "Reaper's Invocation's support: a triggered spell's Energy cost (the Energy model's, as for every other meta gem)"
-  kind: model
-  model: energy
-  stats: ["generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time"]
-  skill: [SupportReapersInvocationPlayer]
-  confidence: datamined
-  notes: >-
-    SupportReapersInvocationPlayer carries generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time 10 (game
-    26650308), the same cost stat model-stats-energy-cost lists for the other meta supports; that entry's skill list
-    misses this support (its blank display name shows the id). models.energy_model prices each socketed spell 10 Energy
-    per 0.1 s of base cast time for Reaper's Invocation too (META_GEMS "Reaper's Invocation": 30 Energy per Power a melee
-    kill; the event limit's "melee kill" kind).
-  sources: ["ledger/entries/gem-stats-energy.yaml (model-stats-energy-cost)", "builder/search/models.py (META_GEMS, energy_model)"]
   status: proposed
 
 - id: model-mechb108-grim-feast-orb

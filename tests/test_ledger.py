@@ -401,6 +401,16 @@ TWO_READERS = {
      "model-mech136-eternal-flame-refresh"):
         "two readers (MECH141, after TRAIN 168): the Ignite's size and DPS uptime (MECH116, models.eternal_flame_refresh) "
         "and the boss's Ignited share for 'against Ignited' lines (MECH136, conditions.refreshed_absent_factor)",
+    # (MECHB114, the TRAIN 168 rebase: COV66's model-read entries on main and MECHB108's models on mechb110-c)
+    ("plague_burst_triggered_by_bursting_plague_death", "model-read-cov66-plague-burst", "model-mechb108-plague-burst"):
+        "two readers: the lone-boss zero (no other enemy dies near it, COV66's record) and MECHB108's Plague Burst model "
+        "(PLAGUE_BURST_ENTRY, the preset's adds)",
+    ("triggered_by_deadly_current_support", "model-read-cov66-coursing-current", "model-mechb108-coursing-current"):
+        "two readers: COURSING_CURRENT's no-second-Drenched-enemy zero (COV66's record) and MECHB108's R60-8 origin row "
+        "(COURSING_ORIGIN_ENTRY)",
+    ("support_%_chance_to_trigger_deadly_current_on_shock", "model-read-cov66-coursing-current",
+     "model-mechb108-coursing-current"):
+        "the same pair as triggered_by_deadly_current_support",
 }
 
 
