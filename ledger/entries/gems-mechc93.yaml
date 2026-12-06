@@ -215,7 +215,7 @@
 # Each moves none of the tool's numbers (a boss's DPS, EHP, recovery or speed) on the skills named; checked for each: the
 # stat's text in every game stat description file (26650308, data/game-26650308/files/data/statdescriptions, *.csd), every
 # reader in PoB's src outside its skill data (none unless said), our code (builder/, engine/: none unless said), and the
-# skills whose stat sets carry it (coverage.json). Second source: the stat's own id; poe2db not checked (said per entry).
+# skills whose stat sets carry it (coverage.json). Second source: the stat's own id; UNVERIFIED: poe2db not checked (said per entry).
 
 - id: gem-stat-mechc93-projectile-launch-height
   title: "A crossbow / bow shot's launch-height spread (projectiles_normal_distribution_height_*): visual"
@@ -229,7 +229,7 @@
     The mean and spread of the height the shot's projectiles fly at. No stat description shows them (checked: every
     *.csd of 26650308: none); PoB: no reader; our code: none. The hits a use (projectile count, spread on the boss) are
     PoB's ProjectileCount and the shotgun models' (MECHB45); a height spread changes none of them (MEDIUM: that height
-    plays no part in a hit is the stat's id and its lack of any text; poe2db not checked).
+    plays no part in a hit is the stat's id and its lack of any text; UNVERIFIED: poe2db not checked).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (the four skills' constant stats)"]
   status: proposed
 
@@ -245,7 +245,7 @@
     The time PvP damage scaling takes for these skills' damage over time / hits (the game scales damage dealt to other
     players by the skill's time). No stat description shows them (checked: every *.csd: none); PoB: no reader (it has no
     PvP calculation); our code: none. The tool scores a boss fight (a monster), where PvP scaling never applies
-    (MEDIUM-HIGH: from the ids; poe2db not checked).
+    (MEDIUM-HIGH: from the ids; UNVERIFIED: poe2db not checked).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (the skills' constant stats)"]
   status: proposed
 
@@ -264,7 +264,7 @@
     follows while you move; ice_fragment_auto_aim_roll_fudge (Frozen Spite's Ice Fragments): auto-aim tolerance after a
     dodge roll; active_skill_enable_movement_cancelling (Spiral Volley): the skill can be cancelled by moving. None has a
     stat description (checked: every *.csd: none); PoB: no reader; our code: none. Against one boss the target is the
-    boss; uses, hits and timing are PoB's and the models'. (poe2db not checked.)
+    boss; uses, hits and timing are PoB's and the models'. (UNVERIFIED: poe2db not checked.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's stats)"]
   status: proposed
 
@@ -279,23 +279,25 @@
   notes: >-
     The skill doesn't walk the player (or minion) around obstacles to reach its target. No stat description (checked:
     every *.csd: none); PoB: no reader; our code: none. The fight's distance is the boss model's (choose_distance), not a
-    path. The djinn copies are minion skills PoB doesn't score as ours (they stay as they are). (poe2db not checked.)
+    path. The djinn copies are minion skills PoB doesn't score as ours (they stay as they are). (UNVERIFIED: poe2db not checked.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's level stats)"]
   status: proposed
 
 - id: gem-stat-mechc93-command-markers
-  title: "Command markers and placement spread: interface only"
+  title: "Command markers: interface only (the placement spread is NOT closed here: AUDIT60 A60-13)"
   kind: gem_stat
-  match: '^(command_minion_marker_additional_time_ms|command_skill_no_command_marker|command_location_placement_variance)$'
+  match: '^(command_minion_marker_additional_time_ms|command_skill_no_command_marker)$'
   replace: []
-  stats: ["command_minion_marker_additional_time_ms", "command_skill_no_command_marker", "command_location_placement_variance"]
+  stats: ["command_minion_marker_additional_time_ms", "command_skill_no_command_marker"]
   skill: [Command]
   confidence: MEDIUM
   notes: >-
     How long a Command's ground marker shows, whether one is drawn, and a random spread of where Kelari's Malediction's
     beetles are sent around the target. No stat description (checked: every *.csd: none); PoB: no reader; our code: none.
-    The Commands' rates and hits are the minion / djinn models' (MECH104 and MECH-B's). The placement spread could move
-    a beetle off a small boss: not read, the boss taken as covered (MEDIUM; poe2db not checked).
+    The Commands' rates and hits are the minion / djinn models' (MECH104 and MECH-B's). (MECHC98, AUDIT60 A60-13)
+    command_location_placement_variance, the random spread of where Kelari's Malediction's beetles are sent, is taken OUT
+    of this entry and left OPEN: it could move a beetle off a small boss (an OVERCOUNT lead, LOW), so it isn't interface
+    only. (UNVERIFIED: poe2db not checked.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua and other.lua (the Command skills)"]
   status: proposed
 
@@ -323,7 +325,7 @@
   notes: >-
     Whether loading the ammo swaps the skill bar to the firing skill, and whether Crossbow Shot's ammo binds the default
     attack. No stat description (checked: every *.csd: none); PoB: no reader; our code: none. Reloads and bolts a second
-    are PoB's crossbow block (CalcOffence) and the ammo models (gems-active-batch8.yaml for Requiem). (poe2db not checked.)
+    are PoB's crossbow block (CalcOffence) and the ammo models (gems-active-batch8.yaml for Requiem). (UNVERIFIED: poe2db not checked.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (UnloadAmmoPlayer, CrossbowRequiemAmmoPlayer)"]
   status: proposed
 
@@ -338,7 +340,7 @@
   notes: >-
     fixed_projectile_height: the wave flies at a set height; terrain_arrow_attachment_chance_reduction_+%: fewer spent
     arrows stay stuck in the ground. No stat description (checked: every *.csd: none); PoB: no reader; our code: none.
-    (poe2db not checked.)
+    (UNVERIFIED: poe2db not checked.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's constant stats)"]
   status: proposed
 
@@ -406,7 +408,7 @@
     form requirement to fail (TriggeredDeadlyResolvePlayer, sup_str.lua 2216: a NonWeaponAttack with no weaponTypes;
     SupportFeralInvocationPlayer is a support part with none either; Misc.lua's "ignore_skill_weapon_restrictions" = 1
     is a character constant table PoB's calculations don't read). So PoB already scores them as usable: nothing to add.
-    No stat description (checked: every *.csd: none); our code: none. (poe2db not checked.)
+    No stat description (checked: every *.csd: none); our code: none. (UNVERIFIED: poe2db not checked.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (TriggeredDeadlyResolvePlayer)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (SupportFeralInvocationPlayer)"]
   status: proposed
@@ -464,7 +466,7 @@
 
 # Batch 4 (13:55-14:30; each row triaged by a read-only helper's search and checked by me against the code named).
 # The no-effect checks, for every stat: its text in every 26650308 *.csd (quoted, or none), PoB's src outside its skill
-# data (no reader), builder/ and engine/ (no reader unless said), the skills carrying it; poe2db not checked.
+# data (no reader), builder/ and engine/ (no reader unless said), the skills carrying it; UNVERIFIED: poe2db not checked.
 
 - id: gem-stat-mechc93-no-number-flags-b4
   title: "Flags and spacings that move no number in the boss fight (batch 4)"

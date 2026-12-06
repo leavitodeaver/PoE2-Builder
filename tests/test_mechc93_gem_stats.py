@@ -86,7 +86,6 @@ BATCH2 = [
     ("active_skill_enable_movement_cancelling", "Spiral Volley", "gem-stat-mechc93-aim-and-targeting"),
     ("skill_does_not_pathfind", "Align Fate", "gem-stat-mechc93-no-pathfind"),
     ("command_skill_no_command_marker", "Command", "gem-stat-mechc93-command-markers"),
-    ("command_location_placement_variance", "Command", "gem-stat-mechc93-command-markers"),
     ("command_minion_does_not_interrupt", "Command", "model-read-mechc93-djinn-one-command"),
     ("crossbow_ammo_skill_does_not_transition", "Compose Requiem", "gem-stat-mechc93-crossbow-ammo-ui"),
     ("fixed_projectile_height", "Elemental Expression", "gem-stat-mechc93-visual-projectiles"),
@@ -247,3 +246,8 @@ def test_runic_extraction_makes_verisium_infusions_from_kills_only():
 def test_the_real_stat_ids_are_closed(stat, skill, entry):
     status = "model" if entry.startswith("model-") else "ledger"
     assert coverage.stat_covered(coverage.stat_entries(), stat, skill) == (status, entry)
+
+
+def test_placement_spread_left_open():
+    """(MECHC98, AUDIT60 A60-13) Kelari's beetles' placement spread could move a beetle off a small boss: not closed."""
+    assert coverage.stat_covered(coverage.stat_entries(), "command_location_placement_variance", "Command") is None
