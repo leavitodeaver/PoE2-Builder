@@ -133,3 +133,12 @@ def test_toxic_linger_seconds():
             return {"skills": [{"name": "Toxic Domain", "levelStats": self.v}]}
     assert models.toxic_linger_seconds(B({models.TOXIC_LINGER_STAT: 2000})) == 2.0
     assert models.toxic_linger_seconds(B({})) == 0.0
+
+
+def test_own_random_charges():
+    lines = [{"source": "gem:Cull the Weak", "text": "If this Attack kills at least one enemy, it grants you a Frenzy Charge"},
+             {"source": "gem:Spark", "text": "x"}]
+    rows = [{"name": "Cull the Weak", "levelStats": {models.OWN_RANDOM_CHARGE_STAT: 20}}]
+    assert models.own_random_charges(rows, lines, {}) == {lines[0]["text"]: (0.0, 0.2)}
+    assert models.own_random_charges(rows, lines, {lines[0]["text"]: (0.3, 0.15)}) == {lines[0]["text"]: (0.3, 0.35)}
+    assert models.own_random_charges([{"name": "Cull the Weak", "levelStats": {}}], lines, {}) == {}
