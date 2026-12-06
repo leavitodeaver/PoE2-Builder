@@ -1,0 +1,20 @@
+# MECHC99 (5 Dec 2026): MECH-C's entries (AUDIT60 follow-ups).
+
+- id: model-mechc99-ward-life-split
+  title: "Animus Exchange and 'Sacrifice ... when you Attack' share one Life budget for Runic Ward (AUDIT60 A60-42)"
+  kind: model
+  model: recovery
+  skill: [Animus Exchange]
+  confidence: MEDIUM-LOW
+  notes: >-
+    (MECHC99; models.LIFE_SPLIT_ENTRY's note) Assumptions.ward_life_split: a build with both Ward sources that
+    sacrifice Life held EACH to the whole Life recovered a second, so together they could spend twice what comes back (an
+    OVERCOUNT of Ward income and Ward-paid presses, AUDIT60 A60-42, LOW, rare). When the two would spend more than the
+    recovery, the recovery is split in proportion to what each would spend (models.life_sacrifice_budgets); either source
+    alone, or both inside the recovery, reads as before. Proportional: neither has priority in the game (MEDIUM-LOW).
+    Other Life spenders (Life sacrificed on skill use, Dodge Roll sacrifices, Life costs) are charged to the sustain
+    floors, not to this budget: an OVERCOUNT lead where a build has them too (LOW, left open). Forbid this entry for the
+    old reading (each source the whole recovery).
+  sources: ["builder/search/models.py (LIFE_SPLIT_ENTRY, ward_sacrifice_spend, animus_exchange_spend, life_sacrifice_budgets)",
+            "builder/search/assumptions.py (ward_life_split, _animus_inputs, animus_exchange_ward, _ward_income)"]
+  status: proposed

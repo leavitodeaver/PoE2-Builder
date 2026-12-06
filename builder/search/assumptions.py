@@ -12351,15 +12351,16 @@ class Assumptions:
         stuns, stuns_how = models.stun_rate(pools, melee) if kalguur is not None else (0.0, "")
         regen, pool = number(pools.get("WardRegenRecovery")), number(pools.get("Ward"))
         feeds = self.ward_feeds(texts, main, uses, mods, skills)  # (MECHB14: charms, Life flasks, Life sacrificed on Attack)
+        feeds, budget, split = self.ward_life_split(skills, texts, feeds)  # (MECHC99, A60-42: one Life budget for both)
         income, parts, unread = models.ward_income(
             regen, pool, texts, kalguur=kalguur, stuns=stuns, stuns_how=stuns_how,
             kills=(number(kills[0]), number(kills[1])), on_block=number(pools.get("WardOnBlock")),
             block=number(pools.get("EffectiveBlockChance")), every=bosses.benefit_skill_time(pools),  # (a "when hit" benefit, MECHD4)
             rage_reaches=getattr(build, "rage_max_reaches", None),  # (MECHB48: MECHC47's reaches of Maximum Rage)
             **feeds)
-        animus_ward, animus_how = self.animus_exchange_ward(skills)  # (MECHC93: models.ANIMUS_EXCHANGE's note)
+        animus_ward, animus_how = self.animus_exchange_ward(skills, budget)  # (MECHC93: models.ANIMUS_EXCHANGE's note)
         if animus_ward > 0:
-            income, parts = income + animus_ward, parts + [animus_how]
+            income, parts = income + animus_ward, parts + [animus_how] + ([split] if split else [])
         runes_lost, runes_how = self.healing_runes_ward(pool, income)  # (MECHC94: recovery.HEALING_RUNES' note)
         if runes_lost > 0:
             income, parts = max(income - runes_lost, 0.0), parts + [runes_how]
@@ -12453,17 +12454,45 @@ class Assumptions:
                 best = (each, why + ("; LOW" if low else ""))
         return recovery_mod.devour_life(value, *best)
 
-    def animus_exchange_ward(self, skills: list[dict]) -> tuple[float, str]:
-        """(MECHC93, models.ANIMUS_EXCHANGE's note) Animus Exchange's Runic Ward a second: its level stats and cooldown
-        (activeSkills), maximum Life and the Life the build recovers a second (as ward_feeds reads it)."""
+    def ward_life_split(self, skills: list[dict], texts: list[str], feeds: dict) -> tuple[dict, float | None, str]:
+        """(MECHC99, AUDIT60 A60-42; models.LIFE_SPLIT_ENTRY's note) With both Animus Exchange and "Sacrifice ... when
+        you Attack" spending more Life a second than the build recovers, split the recovery between them in proportion
+        to what each would spend: (ward_feeds with the attack's share as its life_recovery, Animus Exchange's share or
+        None to read the whole recovery, the part's text). Either source alone, or both inside the recovery: unchanged."""
+        attacks, life = number(feeds.get("attacks")), number(feeds.get("life"))
+        if attacks <= 0 or life <= 0:
+            return feeds, None, ""
+        forbidden = set(getattr(getattr(getattr(self.build, "ctx", None), "request", None), "forbid_ledger_entries",
+                                None) or ())
+        if models.LIFE_SPLIT_ENTRY in forbidden or models.ANIMUS_ENTRY in forbidden:
+            return feeds, None, ""
+        found = self._animus_inputs(skills)
+        if found is None:
+            return feeds, None, ""
+        level, cooldown, _life, recovery = found
+        demands = {"animus": models.animus_exchange_spend(level, cooldown, life),
+                   "attack": models.ward_sacrifice_spend(texts, attacks, life)}
+        recovery = max(number(feeds.get("life_recovery", recovery)), 0.0)
+        if demands["animus"] <= 0 or demands["attack"] <= 0 or sum(demands.values()) <= recovery:
+            return feeds, None, ""
+        budgets = models.life_sacrifice_budgets(recovery, demands)
+        how = (f"one Life budget for both Life sacrifices (A60-42): Animus Exchange would take {demands['animus']:,.0f}/s "
+               f"and the Attack sacrifice {demands['attack']:,.0f}/s, but the build recovers {recovery:,.0f}/s: split "
+               f"{budgets['animus']:,.0f} / {budgets['attack']:,.0f} by what each would spend (MEDIUM-LOW; the whole "
+               f"recovery for each was the old reading, an OVERCOUNT)")
+        return {**feeds, "life_recovery": budgets["attack"]}, budgets["animus"], how
+
+    def _animus_inputs(self, skills: list[dict]) -> tuple[dict, float, float, float] | None:
+        """(MECHC93) Animus Exchange's (level stats, cooldown after the build's recovery, maximum Life, the Life the build
+        recovers a second as ward_feeds reads it), or None without the skill."""
         if not any(s.get("name") == models.ANIMUS_EXCHANGE and not s.get("disabled") for s in skills):
-            return 0.0, ""
+            return None
         build = self.build
         from builder.search import flasks
         found = [s for s in build.call("activeSkills", levelStats=[models.ANIMUS_EXCHANGE])["skills"]
                  if s.get("name") == models.ANIMUS_EXCHANGE and not s.get("disabled")]
         if not found:
-            return 0.0, ""
+            return None
         animus = found[0]
         cooldown = (number(animus.get("cooldown")) or models.ANIMUS_COOLDOWN) / (number(animus.get("cooldownRecovery")) or 1.0)
         stats = build.call("stats", fields=["Life", "LifeRegenRecovery", "LifeLeechRate", "LifeOnHitRate"])
@@ -12472,8 +12501,18 @@ class Assumptions:
                     + number(extra.get(flasks.RECOVERY_FIELDS["Life"]))
                     - flasks.pob_part_time_share(build, flasks.Charges.of(build))[0]
                     - resisted_leech(build).get("Life", 0.0))  # (ward_feeds' Life recovery, read the same way)
-        return models.animus_exchange_ward(animus.get("levelStats") or {}, cooldown, number(stats.get("Life")), recovery,
-                                           set(build.ctx.request.forbid_ledger_entries))
+        return dict(animus.get("levelStats") or {}), cooldown, number(stats.get("Life")), recovery
+
+    def animus_exchange_ward(self, skills: list[dict], budget: float | None = None) -> tuple[float, str]:
+        """(MECHC93, models.ANIMUS_EXCHANGE's note) Animus Exchange's Runic Ward a second: its level stats and cooldown
+        (activeSkills), maximum Life and the Life the build recovers a second (as ward_feeds reads it), or `budget`, its
+        share of that recovery when an Attack sacrifice shares it (MECHC99, ward_life_split)."""
+        found = self._animus_inputs(skills)
+        if found is None:
+            return 0.0, ""
+        level, cooldown, life, recovery = found
+        return models.animus_exchange_ward(level, cooldown, life, recovery if budget is None else budget,
+                                           set(self.build.ctx.request.forbid_ledger_entries))
 
     def ward_freed_time(self, uses: list, share: float, press_rows: dict, main: str | None, main_index: int | None,
                         scales: dict) -> list[dict]:

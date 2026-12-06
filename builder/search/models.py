@@ -34490,7 +34490,7 @@ def ward_income(regen: float, pool: float, texts: list[str], *, kalguur: dict | 
         parts.append(f"{charm:g} Ward a Charm use at {charm_uses:.3f} uses/s" + (f" ({charm_how})" if charm_how else ""))
     sacrifice = sum(float(m.group(1)) for t in texts if (m := WARD_SACRIFICE.search(t)))
     if sacrifice > 0 and attacks > 0 and life > 0:
-        spent = sacrifice / 100 * life * attacks
+        spent = ward_sacrifice_spend(texts, attacks, life)
         paid = min(spent, max(life_recovery, 0.0))
         income += paid / 2
         parts.append(f"half the Life sacrificed on Attack ({sacrifice:g}% of {life:,.0f} Life x {attacks:.2f} attacks/s = "
@@ -44206,8 +44206,8 @@ def perfection_model(main: Skill | None, supports: list[str], speed: float,
 # a Spell with a 4 s cooldown (1 stored use), cast 0.6 s. Read: used on its cooldown (the press model's own rate for a
 # cooldown skill, models.press_use_rate, which also charges its cast time to the main skill), each use sacrificing
 # min(the cap, your maximum Life); the Life it takes must come back, so a second it spends at most the Life the build
-# recovers (the same recovery ward_feeds reads for "Sacrifice ... when you attack"; a build with both shares it: not split,
-# said). Caveats checked (by meaning: every Stats id holding animus_exchange, game 26650308): the Energy Shield variant
+# recovers (the same recovery ward_feeds reads for "Sacrifice ... when you attack"; a build with both splits it:
+# life_sacrifice_budgets, MECHC99 for A60-42). Caveats checked (by meaning: every Stats id holding animus_exchange, game 26650308): the Energy Shield variant
 # (animus_exchange_spend_%_maximum_energy_shield, ..._gain_%_maximum_energy_shield_spent_as_ward,
 # animus_exchange_additional_%_spend_per_animus_exchange_stack) is in the stat description and the Stats table but on no
 # PoB skill set (a source for it UNVERIFIED: not read, said); cooldown recovery read from the skill (activeSkills
@@ -44419,6 +44419,44 @@ def primal_bounty_speed_mods(main: Skill | None, main_types: set[str], texts: li
                   "mod (Bow attacks) or Projectile Acceleration III; without one, only the speed moves. Without Primal "
                   f"Bounty: +0%; with it: +{value:.1f}%"),
         "play": f"Dodge as each Owl Feather comes so {main.name}'s next use is Empowered and flies faster."}]
+
+# One Life budget for the two Ward sources that sacrifice Life (AUDIT60 A60-42, an OVERCOUNT of Ward income and of
+# Ward-paid presses for a build with both): Animus Exchange (animus_exchange_ward) and "Sacrifice N% of maximum Life to
+# gain half that much Runic Ward when you Attack" (ward_income's sacrifice part) were each held to the WHOLE Life the
+# build recovers a second, so together they could spend up to twice what comes back. Now the recovered Life is split
+# between them in proportion to what each would spend unheld (each its own demand when the two fit inside the recovery,
+# so a build with one source, or with room for both, reads as before). Proportional split: neither source has priority in
+# the game (the player presses Animus Exchange on its cooldown and attacks meanwhile; MEDIUM-LOW, labelled). Caveats
+# checked (Life spenders read against the same recovery, by meaning: grep "sacrific" / "LifeCost" in assumptions.py):
+# Life sacrificed on skill use (GEM30's build.sacrifice_life), Dodge Roll sacrifices and Life costs are charged against
+# the sustain floors (LifeSacrificed), not against this Ward budget: they don't share it here (an OVERCOUNT lead where a
+# build has them too, LOW, left open and said).
+LIFE_SPLIT_ENTRY = "model-mechc99-ward-life-split"
+
+
+def ward_sacrifice_spend(texts: list[str], attacks: float, life: float) -> float:
+    """Life a second "Sacrifice N% of maximum Life ... when you Attack" would take unheld (ward_income's `spent`)."""
+    pct = sum(float(m.group(1)) for t in texts if (m := WARD_SACRIFICE.search(t)))
+    return pct / 100 * max(number(life), 0.0) * max(number(attacks), 0.0)
+
+
+def animus_exchange_spend(level_stats: dict, cooldown: float, life: float) -> float:
+    """Life a second Animus Exchange would take unheld (animus_exchange_ward's `spent`); 0 without its cap or Life."""
+    cap = number((level_stats or {}).get(ANIMUS_LIFE_STAT))
+    if cap <= 0 or number(life) <= 0:
+        return 0.0
+    return min(cap, number(life)) / (number(cooldown) or ANIMUS_COOLDOWN)
+
+
+def life_sacrifice_budgets(recovery: float, demands: dict[str, float]) -> dict[str, float]:
+    """(see LIFE_SPLIT_ENTRY's note) Each source's share of the Life recovered a second: recovery x its demand / all
+    demands. A source's budget is at least its demand whenever the demands fit inside the recovery (nothing held)."""
+    recovery = max(number(recovery), 0.0)
+    total = sum(max(number(d), 0.0) for d in demands.values())
+    if total <= 0:
+        return {k: recovery for k in demands}
+    return {k: recovery * max(number(d), 0.0) / total for k, d in demands.items()}
+
 
 # Shattering Spite's Life Leech at 10 lances (MECHC94; the coverage ranking's open shattering_spite_life_leech_%_with_#_lances,
 # an UNDERCOUNT of Life recovery). ShatteringSpitePlayer (PoB act_dex.lua): shattering_spite_life_leech_%_with_10_lances 10
