@@ -52,8 +52,10 @@ def test_volcanic_fissure_with_a_pressed_earthquake_adds_aftershocks(engine):
     added = models.added_total(mods)
     hit = build.call("stats", fields=["AverageDamage"])["AverageDamage"]
     assert added > 0 and notes[0]["entry"] == models.MOLTEN_ENTRY
-    # 1 slam a second x the Fissures under the boss (at most the Limit, 8) x one Fissure hit
-    assert added <= 8.0 * hit * 1.0001
+    # 1 slam a second x the Fissures under the boss (at most the Limit, 8 casts, each with Volcanic Fissure's 2 native
+    # branches under a melee boss: GEM71, R94-3's headline counts a cast's Fissure + branches as one Limit entry) x one
+    # Fissure hit
+    assert added <= 8.0 * 3.0 * hit * 1.0001
 
 
 def test_gelid_palms_ice_bursts_count_at_the_unarmed_hits_rate(engine):
