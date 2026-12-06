@@ -402,6 +402,29 @@ TWO_READERS = {
         "two readers (MECH141, after TRAIN 168): the Ignite's size and DPS uptime (MECH116, models.eternal_flame_refresh) "
         "and the boss's Ignited share for 'against Ignited' lines (MECH136, conditions.refreshed_absent_factor)",
     # (MECHB114, the TRAIN 168 rebase: COV66's model-read entries on main and MECHB108's models on mechb110-c)
+    # (MECHB117: MECHB116's one-rule stay cuts on mechb110-c read the same stats as the skill's older model, as a factor
+    # on top: the boss walking out of the area; neither entry wins over the other)
+    ("base_number_of_runic_aftershocks_allowed", "model-mechb116-kalguur-rune-stay", "model-mechb53-kalguur-rune"):
+        "two readers: MECHB53's rune Aftershocks count and MECHB116's boss-still-on-the-rune share on them",
+    ("bell_shockwave_cooldown_ms", "model-read-cov55-tempest-bell-constants", "model-mechb116-tempest-bell-stay"):
+        "two readers: COV55's Bell shockwave rate and MECHB116's boss-by-the-Bell stay over a shockwave's time",
+    ("rain_hit_delay_ms", "model-mechb116-hailstorm-rain-stay", "model-mechb51-hailstorm-rounds"):
+        "two readers: MECHB51's rain bolts a use and MECHB116's boss-in-the-rain stay over their delays",
+    ("solar_orb_base_maximum_number_of_orbs", "model-mechb116-placed-skills", "model-ramp13-named-limits"):
+        "two readers: RAMP13's Orb Limit and MECHB116's main Solar Orb stay over its window",
+    ("support_hardy_totems_trigger_splinter_explosion_on_death_chance_%", "model-mechb116-tawhoa-blast-stay",
+     "model-mechb40-tawhoa-vengeance"):
+        "two readers: MECHB40's blast on a totem's death and MECHB116's boss-still-in-reach share of those deaths",
+    ("unleash_static_field_number_of_pluses", "model-read-cov60-train151-readers", "model-mechb116-crash-lightning-stay"):
+        "two readers: the pulses counted (COV60's record) and MECHB116's boss-in-the-area stay over the 3 s",
+    ("unleash_static_field_time_till_final_strike_ms", "model-read-cov68-crash-lightning-final",
+     "model-mechb116-crash-lightning-stay"):
+        "two readers: the Final Strike's delay (COV68's record) and MECHB116's boss-still-there share at it",
+    ("volcano_fires_projectiles_every_x_ms", "model-read-cov57-volcano-sprays", "model-mechb116-volcano-sprays-stay"):
+        "two readers: COV57's sprays a second and MECHB116's sprays-that-land-on-the-boss share",
+    ("skill_hollow_shell_spent_ward_%_to_grant_as_guard", "model-mech137-hollow-shell-guard", "model-mechb111-minion-guard"):
+        "two readers (met at MECHB117's TRAIN 169 rebase): MECH137's no-player-Guard row and MECHB111's minions' Guard "
+        "from Hollow Shell (minion_guard_stats)",
     ("plague_burst_triggered_by_bursting_plague_death", "model-read-cov66-plague-burst", "model-mechb108-plague-burst"):
         "two readers: the lone-boss zero (no other enemy dies near it, COV66's record) and MECHB108's Plague Burst model "
         "(PLAGUE_BURST_ENTRY, the preset's adds)",

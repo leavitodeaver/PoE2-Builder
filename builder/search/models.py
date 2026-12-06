@@ -30670,6 +30670,10 @@ PLACED_SKILLS: dict[str, tuple[float, float, str, str]] = {
     "Thrashing Vines": (2.5, 8.0, "vines emerging within the targeted area", "MEDIUM-LOW"),
 }
 PLACED_FOLLOWS = {"Tornado"}  # (a row: it follows the boss, x1; UNVERIFIED)
+# (MECHB117, AUDIT64 A64-12 / A64-14, the manager 6 Dec 04:40: ONE PLACE PER SKILL) A SIDE Thunderstorm / Solar Orb is
+# cut on master (MECH143 35f59155c, models.linger_stay on its Full DPS entry): master's version wins, so placed_skills
+# cuts only their MAIN (master leaves the main's storm uncut). Tornado / Thrashing Vines: cut here, main and side.
+PLACED_MAIN_ONLY = {"Thunderstorm", "Solar Orb"}
 PLACED_STAY = os.environ.get("POE2_PLACED_STAY", "1") != "0"  # (POE2_PLACED_STAY=0: PoB's reading, for probes)
 
 

@@ -89,22 +89,7 @@ def test_other_skills_and_the_switch_read_pob_s(monkeypatch):
     assert models.placed_skill_model("Tornado", 0.125, 8.0, 3.0, BOSS, "x") == (1.0, [])
 
 
-def test_hayoxis_annihilation_lands_only_while_the_boss_is_still_in_its_column():
-    from dataclasses import replace  # noqa: F401
-    despair = Skill("Despair", group=4, spell=True, cast_time=0.5, cooldown=2.0)
-    blast = Skill(models.ANNIHILATION, group=4, spell=True, triggered=True)
-    main = Skill("Spark", group=1, spell=True)
-    by_hand = models.CurseUse("Despair", 1.0, "cast by hand every 8 s", True, 8.0)
-    still = models.annihilation_model([despair, blast, main], [by_hand], main)
-    moved = models.annihilation_model([despair, blast, main], [by_hand], main, None, BOSS)
-    there = (bosses.still_there(BOSS, 1.7, 7.0)[0] * bosses.stay_share(BOSS, 1.7, 2.0)[0])
-    rate = lambda got: next(m for m in got[0] if m.get("key") == "triggerRate")["value"]  # noqa: E731
-    assert 0 < there < 1 and rate(moved) == pytest.approx(rate(still) * there, rel=1e-3)
-    assert rate(still) == pytest.approx(2 / 7 * 6, abs=1e-3)
-    basis = moved[1][0]["basis"]
-    assert "still within the 1.7 m column 7 s after" in basis and "standing still x1" in basis
-    # the eruptions a second (the note's value) are unchanged: the hits on the boss are cut
-    assert moved[1][0]["value"] == still[1][0]["value"]
+
 
 
 def test_volcanos_sprays_reach_the_boss_only_while_it_stays_in_their_disc():

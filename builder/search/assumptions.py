@@ -4683,6 +4683,8 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
             own_main = main is not None and main.name == name and placed_group["index"] == main_index
             if not own_main and not (placed_group.get("fullDPS") and full):
                 continue
+            if not own_main and name in models.PLACED_MAIN_ONLY:  # (MECHB117: master's linger_stay cuts the side one)
+                continue
             prow = next(iter(build.call("useRates", indices=[placed_group["index"]], actives=[n])["rates"]), None) or {}
             if own_main:
                 uses, how = models.number(stats.get("Speed")), "the main skill at PoB's Speed"

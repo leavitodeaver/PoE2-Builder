@@ -32,18 +32,6 @@
   sources: ["builder/search/models.py (PLACED_SKILLS, placed_skill_model)", "builder/search/assumptions.py (placed_skills, its call after voltaic_wall)"]
   status: proposed
 
-- id: model-mechb116-annihilation-stay
-  title: "Hayoxi's Fulmination's Annihilation hits the boss only if it is still in the 1.7 m column 7 s after the Cursed Ground was laid under it and stays through its 2 s of hits: hits x still_there(1.7 m, 7 s) x stay_share(1.7 m, 2 s) (an OVERCOUNT: all 6 hits landed before; MECHD9's survey x0.43 on the default boss)"
-  kind: model
-  model: annihilation_model
-  stats: ["trigger_from_hayhoxis_binding_after_x_ms", "annihilation_hit_intervals", "annihilation_blast_duration_ms"]
-  skill: ["Hayoxi's Fulmination", "Annihilation"]
-  confidence: MEDIUM-LOW
-  notes: >-
-    The column at the area's centre (MEDIUM-LOW, no text places it elsewhere); the boss's moves LOW (bosses.relocations).
-    Rows: the boss standing still (the old reading), every move its mean length. The eruptions a second are unchanged.
-  sources: ["builder/search/models.py (ANNIHILATION_RADIUS, ANNIHILATION_SECONDS, annihilation_model)", "builder/search/assumptions.py (its call: stats as the boss)"]
-  status: proposed
 
 - id: model-mechb116-volcano-sprays-stay
   title: "Volcano's sprays reach the boss only while it stays within the spray's disc around the Volcano: the sprays x bosses.stay_share(the disc's reach, the Volcano's life) (an OVERCOUNT: the boss stood on the Volcano all its life; MECHD9's survey x0.72)"
