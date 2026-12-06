@@ -6454,6 +6454,10 @@ class Assumptions:
             stats = {**stats, "_minion_deaths": comd_deaths}
         if any(s.name == "Cast on Dodge" for s in found):  # (its Energy: the build's own roll distance; MECH-B, MECHB3)
             stats = {**stats, "_dodge_roll": models.dodge_roll([e["text"] for e in source_lines], stats)}
+            cod_texts = models.cast_on_dodge_roll_texts(  # (COVU5: its alternate quality's roll distance)
+                build.call("activeSkills", levelStats=[models.CAST_ON_DODGE])["skills"])
+            if cod_texts:
+                stats = {**stats, "_dodge_roll": models.dodge_roll([e["text"] for e in source_lines] + cod_texts, stats)}
         forbidden = set(build.ctx.request.forbid_ledger_entries)
         inputs = models.read_inputs(source_lines)
         # (MECH67) the boss's Power with the build's Power lines (models.boss_power), for the Energy / Glory / roar

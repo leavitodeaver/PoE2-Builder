@@ -177,3 +177,18 @@
     through the same model with PoB counting none of it (value x the channelling share).
   sources: ["builder/search/models.py (CHANNEL_STUN_ALT, own_channel_stun_texts, channelling_lines_model)"]
   status: proposed
+
+- id: model-covu5-cast-on-dodge-alt-quality-roll-distance
+  title: "Cast on Dodge, alternate quality (Advanced Thaumaturgy) \"Buff grants +N metres to Dodge Roll distance\" (models.cast_on_dodge_roll_texts)"
+  kind: model
+  model: dodge_roll
+  stats: ["cast_on_dodge_dodge_roll_distance_granted_+"]
+  skill: ["Cast on Dodge"]
+  confidence: MEDIUM
+  notes: >-
+    COVU5 (coverage family 2). 0.5 a quality point in tenths of a metre (+1 m at 20; divide_by_ten text). Given to
+    dodge_roll as a flat "+N metres to Dodge Roll distance" where Cast on Dodge's Energy reads the roll (MECHB3's
+    stats["_dodge_roll"]). Other dodge_roll readers don't get it (a small undercount there).
+  sources: ["builder/search/models.py (COD_ROLL_ALT, cast_on_dodge_roll_texts, dodge_roll)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua:2304"]
+  status: proposed

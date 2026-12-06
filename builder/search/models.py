@@ -48325,3 +48325,22 @@ def own_channel_stun_texts(rows: list[dict]) -> list[str]:
         if pct > 0 and not row.get("disabled"):
             out.append(f"{pct:g}% increased Stun Threshold while Channelling")
     return out
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Cast on Dodge's alternate quality
+# cast_on_dodge_dodge_roll_distance_granted_+ 0.5 a quality point in tenths of a metre (+1 m at 20: its text "Buff grants
+# {0:+d} metres to Dodge Roll distance" divides by ten; PoB act_int.lua MetaCastOnDodgePlayer altQualityStats, mapped to
+# nothing). The DODGE_DISTANCE note above said "isn't read: the builder sets no alternate qualities": not so with
+# Advanced Thaumaturgy. Its buff is up while the meta skill is (a Spirit-reserved meta), so the build's roll gets the
+# line as a flat "+N metres to Dodge Roll distance", read by dodge_roll like the items'. Applied where Cast on Dodge's own
+# Energy reads the roll (stats["_dodge_roll"], MECHB3); the other dodge_roll callers (time / orb standing) don't get it
+# (a small undercount of the roll there, labelled).
+CAST_ON_DODGE = "Cast on Dodge"
+COD_ROLL_ALT = "cast_on_dodge_dodge_roll_distance_granted_+"
+
+
+def cast_on_dodge_roll_texts(rows: list[dict]) -> list[str]:
+    """(COVU5, above) the roll-distance line Cast on Dodge's alternate quality grants (its levelStats), or []."""
+    tenths = max((number((r.get("levelStats") or {}).get(COD_ROLL_ALT)) for r in rows or []
+                  if r.get("name") == CAST_ON_DODGE and not r.get("disabled")), default=0.0)
+    return [f"+{tenths / 10:g} metres to Dodge Roll distance"] if tenths > 0 else []

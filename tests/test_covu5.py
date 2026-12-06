@@ -177,3 +177,12 @@ def test_own_channel_stun_texts():
     mods, notes = models.channelling_lines_model(texts, 0.4, False, "x")
     assert len(mods) == 1 and abs(mods[0]["value"] - 40) < 1e-9 and notes
     assert models.own_channel_stun_texts([{"name": "Resonating Shield", "levelStats": {}}]) == []
+
+
+def test_cast_on_dodge_roll_texts():
+    rows = [{"name": "Cast on Dodge", "levelStats": {models.COD_ROLL_ALT: 10}}]
+    texts = models.cast_on_dodge_roll_texts(rows)
+    assert texts == ["+1 metres to Dodge Roll distance"]
+    base = models.dodge_roll([], {})["base_metres"]
+    assert abs(models.dodge_roll(texts, {})["base_metres"] - base - 1.0) < 1e-9
+    assert models.cast_on_dodge_roll_texts([{"name": "Cast on Dodge", "levelStats": {}}]) == []
