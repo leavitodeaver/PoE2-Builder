@@ -16717,10 +16717,13 @@ def pustules_reaching(n: float, boss_radius: float, area_mod: float) -> tuple[fl
 # scale), held to at most PoB's one (the impacts a use never pass 1: an impact beyond the first isn't scored by PoB, and
 # the UPPER rows say so): 0.30 on the 0.3 m worst-case boss, 0.80 on the Fell Serpent (1.0 m), at the base area. Rows:
 # PoB's x1, labelled UPPER ("the player aims every use at the boss": R35-4's aim floor); RESEARCH98 R98-2 has the
-# question (if it finds every aimed use lands, the headline flips back to x1). Quality's 6th Pustule and extra-Pustule
+# question: ANSWERED (6 Dec 03:59, research/toxic-growth-landing-small-boss-r98.md, LOW-MEDIUM): no stat or source puts a
+# Pustule on the aim point: the landing headline stays; a ~3 m spread a row (TOXIC_TIGHT_SPREAD); AUDIT63 A63-20: the uncapped
+# count (more than one landing on a large boss) a row too. pustules_on_boss (the Detonation, pustule_cap) drops the same floor. Quality's 6th Pustule and extra-Pustule
 # lines aren't read (n = the base 5: an undercount of up to 6/5 at 20% quality, said). Read only where PoB scores the
 # Pustules set (its Explosion set is pustule_cap's / pustule_explosion_added's).
 TOXIC_IMPACT_RADIUS = 0.8  # m (ToxicGrowthPlayer's Pustules set, active_skill_base_area_of_effect_radius 8)
+TOXIC_TIGHT_SPREAD = 3.0  # m (RESEARCH98 R98-2: one clip's landings at ~2-3.5 m, LOW: a ROW, never the headline)
 TOXIC_GROWTH, TOXIC_IMPACT_SET = "Toxic Growth", "Pustules"
 TOXIC_IMPACTS_ENTRY = "model-jewel19-toxic-growth-impacts"  # (a probe's "before" arm forbids it: PoB's x1)
 
@@ -16746,6 +16749,17 @@ def toxic_impacts_model(name: str, stat_set: str | None, impact_radius: float, b
         return 1.0, []
     big = (f"; on a {largest_radius:g} m boss (the largest preset's) x{pustule_impacts(n, largest_radius, scale):.3f}"
            if largest_radius and largest_radius > boss_radius else "")
+    # (RESEARCH98 R98-2: one clip shows a ~3 m landing spread, LOW; AUDIT63 A63-20: both sides of the cap shown)
+    tight = TOXIC_TIGHT_SPREAD * scale
+    tight_k = number(n) * ((boss_radius + TOXIC_IMPACT_RADIUS * scale) / tight) ** 2
+    tight_big = (number(n) * ((largest_radius + TOXIC_IMPACT_RADIUS * scale) / tight) ** 2
+                 if largest_radius and largest_radius > boss_radius else None)
+    rows = (f". Row, a ~{tight:.1f} m spread (RESEARCH98 R98-2's one clip, LOW): x{min(1.0, tight_k):.3f}"
+            + (f" ({tight_k:.2f} landing, held to PoB's one)" if tight_k > 1 else "")
+            + (f"; on the {largest_radius:g} m boss {tight_big:.2f} impacts a use" if tight_big is not None else "")
+            + ". Row, MORE than one Pustule landing (AUDIT63 A63-20: the cap's other side, not counted: PoB scores one "
+              "impact a use and the tool holds it there): uncapped " + f"{number(n) * ((boss_radius + TOXIC_IMPACT_RADIUS * scale) / (TOXIC_SPREAD * scale)) ** 2:.2f}"
+            + (f" here, {tight_big:.2f} on the {largest_radius:g} m boss at the ~{tight:.1f} m spread" if tight_big is not None else ""))
     return k, [{
         "label": "Toxic Growth: its Pustules' impacts on the boss a use*", "value": f"x{k:.3f}", "entry": TOXIC_IMPACTS_ENTRY,
         "confidence": "LOW-MEDIUM (the landing model, R35-4; the boss's size MEDIUM)",
@@ -16754,8 +16768,8 @@ def toxic_impacts_model(name: str, stat_set: str | None, impact_radius: float, b
                   f"the boss's {boss_radius:g} m, {n:g} x (({boss_radius:g} + {TOXIC_IMPACT_RADIUS * scale:.2f}) / "
                   f"{TOXIC_SPREAD * scale:.2f})^2 = {k:.3f} impacts a use, held to at most PoB's one (the tool's one "
                   f"rule for every landed hit, the manager's A62-30 ruling){big}. UPPER row: x1, PoB's (\"the player "
-                  f"aims every use at the boss\": R35-4's aim floor; RESEARCH98 R98-2 asks if an aimed use always lands). "
-                  f"Quality's 6th Pustule not read (an undercount of up to x1.2, said)")}]
+                  f"aims every use at the boss\": R35-4's aim floor; RESEARCH98 R98-2: no stat or source puts a Pustule on the aim point, so not the headline). "
+                  f"Quality's 6th Pustule not read (an undercount of up to x1.2, said)" + rows)}]
 
 
 def accelerated_growth_model(parts: list[dict], share: float, share_parts: list[str],
@@ -37813,8 +37827,10 @@ TOXIC_SPREAD, TOXIC_BURST, TOXIC_STORED_BURST = 4.5, 0.8, 1.5  # metres
 
 
 def pustules_on_boss(n: float, radius: float, burst: float = TOXIC_BURST) -> float:
-    """Of n ground Pustules a cast, those whose burst reaches a boss of `radius` metres (see above)."""
-    return min(n, max(1.0, n * ((radius + burst) / TOXIC_SPREAD) ** 2))
+    """Of n ground Pustules a cast, those whose burst reaches a boss of `radius` metres (see above). (JEWEL19: the
+    manager's A62-30 ruling + RESEARCH98 R98-2, no Pustule is put on the aim point: no "one a fuse" floor; the landing
+    model alone, as every landed hit.)"""
+    return min(n, n * ((radius + burst) / TOXIC_SPREAD) ** 2)
 
 
 def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float = 0.0,
@@ -37880,7 +37896,11 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
                      f"full stored Poison's +{TOXIC_STORED_BURST:g} m burst "
                      f"{pustules_on_boss(limit, radius, TOXIC_BURST + TOXIC_STORED_BURST):.2f} a fuse (LOW: ground "
                      f"Pustules don't store the boss's Poisons, R26-79); every Pustule on the boss {limit:g} a fuse "
-                     f"(x{min(1.0, limit / fuse / speed):.3f}, the old reading, an upper bound). Not counted (undercount "
+                     f"(x{min(1.0, limit / fuse / speed):.3f}, the old reading, an upper bound); one a fuse (the aim "
+                     f"floor, dropped by the manager's A62-30 ruling: RESEARCH98 R98-2 finds no Pustule put on the aim "
+                     f"point) x{min(1.0, max(1.0, reach) / fuse / speed) * still:.3f}. Area modifiers on the spread and "
+                     f"the burst not read here (they scale both: Concentrated Area raises the share a little, R98-2). "
+                     f"Not counted (undercount "
                      "side): the Pustules' impacts beyond one. Boss arenas: taken to burst (RESEARCH35 R35-22, "
                      "MEDIUM-LOW: the May 2026 reports stop after 31 May, Maxroll's 0.5.5 guide uses it on bosses, no "
                      "patch line names a fix); row: if they still don't burst in boss arenas, 0 from the Pustules",

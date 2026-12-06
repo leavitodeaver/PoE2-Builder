@@ -3445,15 +3445,19 @@ def test_toxic_growth_bursts_at_most_its_pustule_limit_a_fuse():
     assert models.pustule_groups(found, "Toxic Growth") == [3]
     # (MECHB44, RESEARCH35 R35-4: of the Limit, those whose 0.8 m burst reaches the boss in the 4.5 m spread: 1 of 5 on
     # the 0.3 m default, so at most 1 / 15 a second, not 5 / 15: an OVERCOUNT fixed; every Pustule the old row)
-    assert models.pustules_on_boss(5, 0.3) == 1.0 and models.pustules_on_boss(5, 0.3, 2.3) == pytest.approx(5 * (2.6 / 4.5) ** 2)
+    # (JEWEL19, A62-30 + R98-2: no one-a-fuse floor; the landing model alone: 0.30 of 5 on the 0.3 m boss; the floor a row)
+    assert models.pustules_on_boss(5, 0.3) == pytest.approx(5 * (1.1 / 4.5) ** 2)
+    assert models.pustules_on_boss(5, 0.3, 2.3) == pytest.approx(5 * (2.6 / 4.5) ** 2)
     mods, notes = models.pustule_cap([{"speed": 1.5, "detonationTime": 15}], "Toxic Growth")
-    assert mods == [models.raw_mod("DPS", "MORE", 100 * (1 / 15 / 1.5 - 1), "Toxic Growth")]
-    assert notes[0]["value"] == "x0.044" and "Limit, base" in notes[0]["basis"] and "once every 15 s" in notes[0]["play"]
+    reach0 = 5 * (1.1 / 4.5) ** 2
+    assert mods == [models.raw_mod("DPS", "MORE", 100 * (reach0 / 15 / 1.5 - 1), "Toxic Growth")]
+    assert notes[0]["value"] == f"x{reach0 / 15 / 1.5:.3f}" and "Limit, base" in notes[0]["basis"]
+    assert "once every 15 s" in notes[0]["play"] and "aim floor" in notes[0]["basis"]
     assert "R35-4" in notes[0]["basis"] and "the old reading" in notes[0]["basis"]
     big = models.pustule_cap([{"speed": 1.5, "detonationTime": 15, "pustuleLimit": 7}], "Toxic Growth", radius=2.0)[0]
     reach = models.pustules_on_boss(7, 2.0)
     assert abs(big[0]["value"] - 100 * (reach / 15 / 1.5 - 1)) < 0.01 and reach > 1
-    assert models.pustule_cap([{"speed": 0.05, "detonationTime": 15}], "Toxic Growth") == ([], [])  # (under 1 / 15: as PoB)
+    assert models.pustule_cap([{"speed": 0.01, "detonationTime": 15}], "Toxic Growth") == ([], [])  # (under 0.30 / 15: as PoB)
 
 
 def test_pustule_stored_poison_is_scored_for_a_carried_pustule():

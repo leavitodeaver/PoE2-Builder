@@ -22,7 +22,8 @@ def test_toxic_growth_pustules_burst_on_the_boss_only_if_it_is_still_there():
     assert models.pustule_cap(rates, "Poison Spores", stats=boss)[1][0]["value"] == \
         models.pustule_cap(rates, "Poison Spores")[1][0]["value"]
     # slower than the fuse allows (PoB's rate stands) still takes the factor
-    slow_mods, slow = models.pustule_cap([{"speed": 0.05, "detonationTime": 15}], "Toxic Growth", stats=boss)
+    # (JEWEL19: with no one-a-fuse floor, 0.30 of 5 reach the 0.3 m boss, so "slower than the fuse allows" is under 0.02/s)
+    slow_mods, slow = models.pustule_cap([{"speed": 0.01, "detonationTime": 15}], "Toxic Growth", stats=boss)
     assert slow_mods and float(slow[0]["value"][1:]) == pytest.approx(still, abs=1e-3)
 
 

@@ -47,3 +47,23 @@ def test_forbidding_the_entry_gives_pobs_one():
                                       forbidden={models.TOXIC_IMPACTS_ENTRY}) == (1.0, [])
     _, notes = models.toxic_impacts_model("Toxic Growth", "Pustules", 0.8, 0.3)
     assert notes[0]["entry"] == models.TOXIC_IMPACTS_ENTRY == "model-jewel19-toxic-growth-impacts"
+
+
+def test_rows_tight_spread_and_uncapped_count():
+    """RESEARCH98 R98-2's ~3 m spread row (0.67 / 0.80 / 0.94 / 1.80 at 0.3 / 0.4 / 0.5 / 1.0 m) and AUDIT63 A63-20's
+    uncapped (more than one landing) row; the headline stays the 4.5 m landing, at most one."""
+    for r, want in ((0.3, 0.67), (0.4, 0.80), (0.5, 0.94), (1.0, 1.80)):
+        assert 5 * ((r + 0.8) / models.TOXIC_TIGHT_SPREAD) ** 2 == pytest.approx(want, abs=0.006)
+    k, notes = models.toxic_impacts_model("Toxic Growth", "Pustules", 0.8, 0.3, 1.0)
+    basis = notes[0]["basis"]
+    assert k == pytest.approx(5 * (1.1 / 4.5) ** 2)
+    assert "~3.0 m spread" in basis and "x0.672" in basis and "1.80 impacts a use" in basis
+    assert "MORE than one Pustule landing" in basis and "uncapped 0.30 here" in basis
+
+
+def test_detonation_has_no_one_a_fuse_floor():
+    """The Detonation (pustule_cap's reach) takes the same landing rule: no floor of one a fuse (A62-30, R98-2)."""
+    assert models.pustules_on_boss(5, 0.3) == pytest.approx(0.2988, abs=1e-3)
+    assert models.pustules_on_boss(5, 0.3) < 1.0
+    assert models.pustules_on_boss(5, 0.3, 2.3) == pytest.approx(5 * (2.6 / 4.5) ** 2)  # (R98-2's 1.67 at full size)
+    assert models.pustules_on_boss(5, 10.0) == 5.0

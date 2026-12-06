@@ -17,7 +17,13 @@
     AreaOfEffectRadius / 0.8 m), r the boss's hit radius (bosses.hit_radius): 0.30 on the 0.3 m worst case, 0.80 on the
     Fell Serpent. A DPS MORE tagged as hits a use (the ailment readers follow) on the main skill; a side Full DPS group's
     entry scaled (Assumptions.side_toxic_impacts). UPPER row: PoB's x1 ("the player aims every use at the boss", R35-4's
-    aim floor). RESEARCH98 R98-2 asks whether an aimed use always lands one: if yes, the headline flips back to x1.
+    aim floor). RESEARCH98 R98-2 ANSWERED (6 Dec 03:59, research/toxic-growth-landing-small-boss-r98.md, LOW-MEDIUM):
+    no stat or source puts a Pustule on the aim point, so the landing headline stays. Rows: a ~3 m spread (R98-2's one
+    clip, LOW: 0.67 / 0.80 / 0.94 / 1.80 at 0.3 / 0.4 / 0.5 / 1.0 m) and the uncapped count, more than one landing on a
+    large boss (AUDIT63 A63-20; PoB scores one impact a use, held there). The Detonation (models.pustules_on_boss in
+    pustule_cap, MECHB44's landing rule at the 0.8 m burst) drops the same one-a-fuse floor: 0.30 of the Limit's 5 a fuse
+    on the 0.3 m boss (was 1); the stored-Poison grown burst (2.3 m: 1.67 of 5) stays its LOW row (R26-79: ground
+    Pustules don't store the boss's Poisons); area modifiers on the Detonation not read (labelled).
     Accelerated Growth's pustules_reaching drops the same floor (one rule). Not read: Quality's 6th Pustule (an
     undercount of up to x1.2, said). Second source: patch notes 0.3.0 "Now a rain Skill", 0.5.0 "Now fires 5 Pustules"
     (grep_notes --history "Toxic Growth"). Replaces JEWEL15's no-effect-jewel15-toxic-growth-spread (fixed_projectile_spread
