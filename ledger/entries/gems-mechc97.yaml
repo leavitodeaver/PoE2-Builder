@@ -40,3 +40,24 @@
     the minions' boss deaths (Assumptions.minion_boss_kill_rates). This entry only names the stat's reader.
   sources: ["builder/search/models.py (CLERIC, CLERIC_HEAL and the note above them)"]
   status: proposed
+
+- id: flavour-mechc97-quality-display-is-gem
+  title: "The gems' '..._is_gem' quality display flags (37): they pick which text the quality line shows; the number is the real stat beside them (no number moves)"
+  kind: gem_stat
+  match: '^(quality_display_.+|quality_stat_.+)_is_gem$'
+  replace: []
+  confidence: HIGH
+  notes: >-
+    (MECHC97; the unclaimed flavour list, 5 Dec) Each is a flag (value 1 at every level) in a gem's own stat list beside
+    the stat it labels: e.g. TrinityPlayer's stats "trinity_damage_+%_final_to_grant_per_50_resonance",
+    "trinity_resonance_to_grant", "quality_display_trinity_is_gem" (levels {1, 5} ...), and the game's description block
+    takes it as a second argument to choose the gem-quality wording of the real stat's line (stat_descriptions 26744644:
+    e.g. quality_display_trinity_is_gem's block reads "{0}% more Elemental Damage per 30 Affinity"). PoB marks every one
+    of the 37 it lists "-- Display only" in the skill's statMap or SkillStatMap.lua 3182-3216 (checked: each template's
+    PoB map body), and the number it labels is mapped through the real stat (e.g. Pinnacle of Power's
+    elemental_power_elemental_damage_+%_final_per_power_charge, other.lua 12728). No reader of ours reads any (checked:
+    grep "_is_gem" over builder/ and engine/: only the coverage classifier). Second source: poe2db's gem pages show the
+    flags as quality wording only (not checked page by page: UNVERIFIED per page).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua"]
+  test_in_game: "Not needed."
+  status: proposed
