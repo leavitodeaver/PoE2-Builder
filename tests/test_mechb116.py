@@ -197,3 +197,13 @@ def test_doedres_toads_come_only_while_the_boss_stands_in_the_cursed_area():
     still = models.toad_model([despair, toad], [by_hand])
     walked = models.toad_model([despair, toad], [replace(by_hand, stay=0.6)])
     assert walked[3] == pytest.approx(still[3] * 0.6) and "the one rule" in walked[1][0]["basis"]
+
+
+def test_apocalypses_crash_lightning_loses_what_the_boss_walks_out_of():
+    p = bosses.stay_share(BOSS, 1.6, 3.0)[0]
+    f = bosses.still_there(BOSS, 1.6, 3.0)[0]
+    hits, row, words = models.crash_lightning_hits(100.0, 300.0, "Crash Lightning", BOSS)
+    assert hits == pytest.approx(3 * p + 3 * f) and row == pytest.approx(3 * p) and "the one rule" in words
+    hits, _, _ = models.crash_lightning_hits(100.0, 300.0, "Final Strike", BOSS)
+    assert hits == pytest.approx(f + p)
+    assert models.crash_lightning_hits(100.0, 300.0, "Crash Lightning")[0] == pytest.approx(6.0)

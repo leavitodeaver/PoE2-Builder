@@ -123,3 +123,16 @@
     standing still (the old reading).
   sources: ["builder/search/models.py (TAWHOA_RADIUS, tawhoa_blast_share, tawhoa_model)", "builder/search/assumptions.py (tawhoa_blast)"]
   status: proposed
+
+- id: model-mechb116-crash-lightning-stay
+  title: "Apocalypse's Crash Lightning stays where it was cast: its 3 pulses reach the boss for stay_share(1.6 m, 3 s), its Final Strike with still_there(1.6 m, 3 s) (an OVERCOUNT: all were on the boss; MECHD9's survey x0.71)"
+  kind: model
+  model: crash_lightning_hits
+  stats: ["unleash_static_field_number_of_pluses", "unleash_static_field_time_till_final_strike_ms"]
+  skill: ["Apocalypse", "Crash Lightning"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    Rows: the boss standing still (all, the old reading); the boss out before the Final Strike (the pulses only). Meteor's
+    fall and Hailstorm's bolt spread unchanged (named).
+  sources: ["builder/search/models.py (CRASH_RADIUS / CRASH_SECONDS, crash_lightning_hits, apocalypse_model)", "builder/search/assumptions.py (the Apocalypse call)"]
+  status: proposed

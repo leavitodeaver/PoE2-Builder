@@ -32581,32 +32581,47 @@ APOCALYPSE_DURATION = 12.0
 APOCALYPSE_INTERVAL = 0.75
 APOCALYPSE_FREQUENCY = "unleash_the_elements_trigger_frequency_+%"
 CRASH_PULSES, CRASH_FINAL = 3.0, "Final Strike"  # (unleash_static_field_number_of_pluses; the second set's label)
+# (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; MECHD9's survey "Crash Lightning 3 s" x0.71 on the default
+# boss; an OVERCOUNT) Crash Lightning's 1.6 m area stays where it was cast: its pulses over the 3 s reach the boss for
+# bosses.stay_share(1.6 m, 3 s) of them, its Final Strike with bosses.still_there(1.6 m, 3 s) (the headline now; the old
+# "all on the boss" the boss-still row). Meteor's fall (no fall-time stat read for the disaster) and Hailstorm's bolts'
+# landing stay as they were (named).
+CRASH_RADIUS, CRASH_SECONDS = 1.6, 3.0  # m, s (unleash_static_field_time_till_final_strike_ms 3000)
 
 
-def crash_lightning_hits(pulse: float, final: float, chosen: str) -> tuple[float, float, str]:
+def crash_lightning_hits(pulse: float, final: float, chosen: str, boss: dict | None = None
+                         ) -> tuple[float, float, str]:
     """(hits a Crash Lightning trigger in the calculated set's units, the same without the Final Strike (the row), the
-    words) from PoB's two sets' average hits (see above); (1, 1, "") when either is unread."""
+    words) from PoB's two sets' average hits (see above); (1, 1, "") when either is unread. `boss` (MECHB116): the boss
+    for its moves (the pulses x stay_share, the Final Strike x still_there); None: all on the boss."""
     if pulse <= 0 or final <= 0:
         return 1.0, 1.0, ""
+    p_k, f_k, moved = 1.0, 1.0, ""
+    if boss is not None:
+        p_k = bosses.stay_share(boss, CRASH_RADIUS, CRASH_SECONDS)[0]
+        f_k, f_how = bosses.still_there(boss, CRASH_RADIUS, CRASH_SECONDS)
+        moved = (f"; the area stays where it was cast: the pulses x{p_k:.3f} (the boss's stay over {CRASH_SECONDS:g} s), "
+                 f"the Final Strike x{f_k:.3f} ({f_how}) (MECHB116, the one rule; row: the boss standing still, all)")
     if chosen == CRASH_FINAL:
-        hits, row = 1 + CRASH_PULSES * pulse / final, CRASH_PULSES * pulse / final
+        hits, row = f_k + CRASH_PULSES * p_k * pulse / final, CRASH_PULSES * p_k * pulse / final
     else:
-        hits, row = CRASH_PULSES + final / pulse, CRASH_PULSES
+        hits, row = CRASH_PULSES * p_k + f_k * final / pulse, CRASH_PULSES * p_k
     return hits, row, (f"Crash Lightning: {CRASH_PULSES:g} pulses of {pulse:,.0f} and a Final Strike of {final:,.0f} a "
-                       f"trigger (PoB's two sets; {chosen or 'the pulses'} calculated: {hits:.2f} of its hits a trigger; "
-                       f"the boss out of the area before the Final Strike, a row: {row:.2f})")
+                       f"trigger (PoB's two sets; {chosen or 'the pulses'} calculated: {hits:.2f} of its hits a trigger"
+                       f"{moved}; the boss out of the area before the Final Strike, a row: {row:.2f})")
 
 
 def apocalypse_model(uses: float, basis: str, frequency: float = 0.0,
                      present: set[str] | frozenset[str] = frozenset(APOCALYPSE_SUBS),
-                     crash: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
+                     crash: tuple[float, float, str] | None = None, boss: dict | None = None
+                     ) -> tuple[list[dict], list[dict]]:
     """Trigger rates for Apocalypse's sub-skills from its uses per second (`uses`, glory_uses; `basis` says how) and its
-    trigger frequency increase in % (quality). `crash`: crash_lightning_hits' input (MECHB67)."""
+    trigger frequency increase in % (quality). `crash`: crash_lightning_hits' input (MECHB67); `boss` (MECHB116) its."""
     share = min(1.0, max(uses, 0.0) * APOCALYPSE_DURATION)
     per_second = (1 + frequency / 100) / APOCALYPSE_INTERVAL
     each = share * per_second / len(APOCALYPSE_SUBS)
     mods: list[dict] = []
-    crash_hits, _, crash_words = crash_lightning_hits(*(crash or (0.0, 0.0, "")))
+    crash_hits, _, crash_words = crash_lightning_hits(*(crash or (0.0, 0.0, "")), boss=boss)
     for name, hits in APOCALYPSE_SUBS.items():
         if name in present:
             mods += trigger_rate(name, each * (crash_hits if name == "Crash Lightning" else hits))

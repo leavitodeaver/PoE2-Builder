@@ -14141,7 +14141,10 @@ class Assumptions:
                 sets = {str(x.get("label")): x for x in got.get("sets") or []}
                 crash = (number((sets.get("Crash Lightning") or {}).get("AverageDamage")),
                          number((sets.get(models.CRASH_FINAL) or {}).get("AverageDamage")), str(got.get("chosen") or ""))
-        mods, notes = models.apocalypse_model(found[0], found[1], frequency, present, crash)
+        from builder.search import bosses as crash_bosses  # (MECHB116: the one rule, Crash Lightning's fixed area)
+        crash_boss = {"_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None) or crash_bosses.DEFAULT,
+                      crash_bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}
+        mods, notes = models.apocalypse_model(found[0], found[1], frequency, present, crash, crash_boss)
         # The disasters count through Full DPS (MECHB8's engine probe POE2T1012: they sit in Apocalypse's own group, the
         # granted skill's, which PoB leaves out of Full DPS, so their rates alone moved nothing)
         groups = {s["group"] for s in skills if s["name"] in present and not s["disabled"] and s.get("group")}
