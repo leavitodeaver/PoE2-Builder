@@ -9331,7 +9331,9 @@ class Assumptions:
             # (GEM75, the one rule: a main storm's bolts land over its disc and the boss walks out of it)
             ice_reach_mods, ice_reach_notes = models.icestorm_reach_model(
                 main, main.stat_set, sets, number(stats.get("Speed")), bosses.hit_radius(stats)[0],
-                {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)}, forbidden)
+                {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)}, forbidden,
+                self.stat_limit(main.name, models.ICESTORM_LIMIT_STAT, models.ICESTORM_STORMS,  # (GEM76, A64-18)
+                                [e["text"] for e in source_lines], main.group))
             hand_mods, hand_notes = hand_mods + ice_reach_mods, hand_notes + ice_reach_notes
             hit_cut(build, ice_reach_mods, main.name)
         if main is not None and group and main.name in models.LONE_BOSS_SETS:  # (GEM32: Lightning Arrow's beams, R44-11)

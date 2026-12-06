@@ -82,11 +82,33 @@ def test_icestorm_main_bolts_land_over_the_disc_and_the_boss_walks_out():
     assert mods and notes
     factor = mods[0][models.HIT_CUT_PER_USE]
     p = models.firestorm_landing(0.6, 2.2, 0.5)
-    landing = models.limited_landings(1 / 0.15, p, 0.15) / (1 / 0.15)
     stay = bosses.stay_share(still, 2.2, 3.0)[0]  # (life: min(6 s, 3 storms / 1 cast a second))
-    assert factor == pytest.approx(landing * stay, rel=1e-6)
+    # (GEM76, A64-18) 3 storms up (min(Limit 3, 6 s x 1 cast a second)), their bolts under one shared 0.15 s limit
+    landing = models.limited_landings(3 * stay / 0.15, p, 0.15) / (1 / 0.15)
+    assert factor == pytest.approx(landing, rel=1e-6)
     assert 1 + mods[0]["value"] / 100 == pytest.approx(factor, rel=1e-4)  # (raw_mod rounds)
-    assert "standing still" in notes[0]["basis"]
+    assert "standing still" in notes[0]["basis"] and "3.00 storms are up" in notes[0]["basis"]
+
+
+def test_icestorm_reach_counts_the_live_storms_a64_18():
+    # (GEM76, AUDIT64 A64-18: an UNDERCOUNT of GEM75's b2) Icestorm keeps up to its Limit of storms at once: a build
+    # casting once a second with a 6 s Duration has 3 up, not 1; one cast every 6 s has 1; the build's Limit is read
+    from builder.search import bosses
+    ice = models.Skill("Icestorm", group=1, spell=True)
+    still = {"_boss": bosses.DEFAULT, "_held": None}
+    p = models.firestorm_landing(0.6, 2.2, 0.5)
+    one = models.limited_landings(1 / 0.15, p, 0.15) / (1 / 0.15)
+    three = models.icestorm_reach_model(ice, "Storm", ice_sets(), 1.0, 0.5, still)[0][0][models.HIT_CUT_PER_USE]
+    lone = models.icestorm_reach_model(ice, "Storm", ice_sets(), 1 / 6, 0.5, still)[0][0][models.HIT_CUT_PER_USE]
+    stay_one = bosses.stay_share(still, 2.2, 6.0)[0]
+    assert lone == pytest.approx(one * stay_one, rel=1e-6)  # (one storm up: GEM75's reading)
+    assert three > 1.8 * one * bosses.stay_share(still, 2.2, 3.0)[0]  # (the example: x0.21 -> about x0.43)
+    assert 0.35 < three < 0.6
+    four = models.icestorm_reach_model(ice, "Storm", ice_sets(), 1.0, 0.5, still, limit=4)[0][0][models.HIT_CUT_PER_USE]
+    assert four > three  # (a "+1 to Limit" build keeps 4 up, each living 4 s)
+    # never above PoB's one storm at the shared limit
+    wide = models.icestorm_reach_model(ice, "Storm", ice_sets(), 3.0, 3.0, still)
+    assert not wide[0] or wide[0][0][models.HIT_CUT_PER_USE] <= 1.0
 
 
 def test_icestorm_reach_leaves_other_skills_and_unread_sets_alone():

@@ -14,7 +14,11 @@
     its life = Duration, at most its Limit 3 / casts a second), the same reading as a side Icestorm
     (conditions.lingering_hits, MECH127) and a main Firestorm (GEM50). Rows: the boss standing still (landing only);
     every move its mean length; every bolt hitting (PoB's). Thunderstorm / Solar Orb / Spear of Solaris mains have the
-    same gap in MECH-B's lingering_main_model (routed, not changed here).
+    same gap in MECH-B's lingering_main_model (routed, not changed here). GEM76 (AUDIT64 A64-18, an UNDERCOUNT of the
+    first version): up to its Limit of storms are up at once (icestorm_max_number_of_storms 3 + the build's Limit
+    sources, Assumptions.stat_limit): min(Limit, Duration x casts a second) storms drop bolts, each reaching the boss its
+    stay share of its life, under ONE shared 0.15 s per-target limit (R42-3 leans shared, LOW); rows: one storm counted,
+    each storm its own limit (UNVERIFIED).
   sources: ["builder/search/models.py (icestorm_reach_model, firestorm_landing, limited_landings)",
             "builder/search/conditions.py (LINGERING_HITS, lingering_hits: the side reading)",
             "C:/PROJECTS/PoE2 Builder/scratch/manager/audit/AUDIT63.md (A63-22: the one-rule cross-check)"]

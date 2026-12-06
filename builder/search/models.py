@@ -12335,10 +12335,12 @@ ICESTORM_REACH_ENTRY = "model-gem75-icestorm-main-reach"
 
 
 def icestorm_reach_model(main: Skill | None, scored: str | None, sets: list[dict], casts: float, boss: float,
-                         stay_stats: dict | None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                         stay_stats: dict | None, forbidden: set[str] = frozenset(),
+                         limit: float = ICESTORM_MOST) -> tuple[list[dict], list[dict]]:
     """(GEM75, above) a main Icestorm's bolts landing on the boss and the boss staying in the storm: `sets` its group's
     setRates (the Storm set's AreaOfEffectRadius = a bolt's impact, AreaOfEffectRadiusSecondary = the storm's, tenths of
-    a metre, and Duration), `casts` its casts a second (PoB's Speed), `boss` his hit radius in metres."""
+    a metre, and Duration), `casts` its casts a second (PoB's Speed), `boss` his hit radius in metres, `limit` the
+    build's storm Limit (GEM76, A64-18: icestorm_max_number_of_storms 3 + its Limit sources, Assumptions.stat_limit)."""
     if main is None or main.name != ICESTORM or scored not in ICESTORM_SETS or ICESTORM_REACH_ENTRY in forbidden:
         return [], []
     own = next((s for s in sets if s.get("label") == ICESTORM_SETS[0]), {})
@@ -12349,10 +12351,16 @@ def icestorm_reach_model(main: Skill | None, scored: str | None, sets: list[dict
     p = firestorm_landing(impact, storm, max(number(boss), 0.0))
     every = min(1 / ICESTORM_DELAY, 1 / ICESTORM_LIMIT)
     landing = limited_landings(1 / ICESTORM_DELAY, p, ICESTORM_LIMIT) / every
-    life = min(duration, ICESTORM_MOST / casts) if casts > 0 else duration
+    most = limit if limit > 0 else ICESTORM_MOST
+    life = min(duration, most / casts) if casts > 0 else duration
+    up = max(1.0, min(float(most), duration * casts)) if casts > 0 else 1.0  # (GEM76, A64-18: storms live at once)
     stay, stay_how = bosses.stay_share(stay_stats, storm, life)
     fixed = bosses.stay_share(stay_stats, storm, life, moves="fixed")[0]
-    factor = landing * stay
+
+    def storms_on(share: float) -> float:  # (GEM76) `up` storms' bolts, each storm reaching him `share` of its life,
+        return limited_landings(up * share / ICESTORM_DELAY, p, ICESTORM_LIMIT) / every  # under ONE shared limit
+    factor, still, moved = storms_on(stay), storms_on(1.0), storms_on(fixed)
+    own = up * landing * stay  # (the UNVERIFIED row: each storm its own 0.15 s limit, icestorm_overlap_note)
     if factor >= 1.0 - 1e-9:
         return [], []
     mods = [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), ICESTORM), factor)]  # (as Firestorm's)
@@ -12361,10 +12369,13 @@ def icestorm_reach_model(main: Skill | None, scored: str | None, sets: list[dict
         "confidence": "LOW-MEDIUM", "entry": ICESTORM_REACH_ENTRY,
         "basis": (f"PoB counts one bolt on the boss every {ICESTORM_LIMIT:g} s for the storm's life. The bolts land over "
                   f"its {storm:.2f} m disc with a {impact:.2f} m impact: {p:.0%} reach a {boss:.2f} m boss at the centre, "
-                  f"{landing:.0%} of PoB's hits under the {ICESTORM_LIMIT:g} s per-target limit (GEM50 / R57-7, LOW-MEDIUM); "
-                  f"the storm stays where cast, each lives {life:.2f} s (its {duration:.2f} s, at most {ICESTORM_MOST} / "
-                  f"{casts:.2f} casts a second), the boss inside {stay_how}: x{factor:.3f}. Rows: the boss standing "
-                  f"still x{landing:.3f}; every move its mean length x{landing * fixed:.3f}; every bolt hitting (PoB's) x1"),
+                  f"{landing:.0%} of one storm's hits on PoB's {ICESTORM_LIMIT:g} s per-target limit (GEM50 / R57-7, "
+                  f"LOW-MEDIUM); the storm stays where cast, each lives {life:.2f} s (its {duration:.2f} s, at most "
+                  f"{most:g} / {casts:.2f} casts a second), the boss inside {stay_how}; {up:.2f} storms are up at once "
+                  f"(min(the Limit {most:g}, Duration x casts a second): GEM76, A64-18), their bolts on him under one "
+                  f"shared {ICESTORM_LIMIT:g} s limit (R42-3 leans shared, LOW): x{factor:.3f}. Rows: the boss standing "
+                  f"still x{still:.3f}; every move its mean length x{moved:.3f}; one storm counted (GEM75's b2) "
+                  f"x{landing * stay:.3f}; each storm its own limit (UNVERIFIED) x{own:.3f}; every bolt hitting (PoB's) x1"),
         "play": (f"Cast Icestorm right on the boss and recast it when he moves out: the bolts fall over the whole "
                  f"{storm:.1f} m area, so a boss that leaves it takes none.")}]
 
