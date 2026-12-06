@@ -22,7 +22,7 @@
     created Recently" (4 s; ModCache 8844 unparsed) makes the first 4 s safe. Uptime (D - E + (1 - e^(-kE)) / k) / D,
     recast at its duration (an at-once recast on death not counted: the lower reading). Pain / Soul: Buff effect MORE
     x up; Bone: its shields' share x up in minion_boss_kill_rates; Lust for Sacrifice's share x each spike's up. GAPS
-    (said): generic Minion Life lines on the spike (UNVERIFIED that they reach it); whether Pain Offering's chosen
+    (said): minion Life from supports with the Offering and 'more' Life lines; whether Pain Offering's chosen
     Skeleton stands within 6 m of the minions it buffs (LOW). Builds it moves: Offering builds (Pain Offering minion
     DPS, Soul Offering spell DPS, Bone Offering minion deaths, Lust for Sacrifice): DOWN, by the spike's uptime.
   sources: ["builder/search/models.py (OFFERING_SPIKE_ENTRY's note, pob_minion_level, offering_spike_life, offering_uptime, offering_spike_model; lust_for_sacrifice_model's spikes)",
