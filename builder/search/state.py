@@ -114,6 +114,27 @@ def uptime_whatif_enabled() -> bool:
     return os.environ.get("POE2_UPTIME_WHATIF", "0") == "1"
 
 
+# (SEARCH66; scratch/SEARCH66/negscan.py over 109 gates, 979 tasks: steps that keep only gains ended tasks NEGATIVE where
+# a losing commit was taken back by hand (re-equip / re-add a group) after a settle had run in between: the settle then
+# runs from the trial's state and doesn't land where the build was. Jewels 15 tasks, -40.2 ln (2b75e); persistent 26
+# tasks, -7.4 ln; the ascendancy's own case is Tree.SWITCH_SNAPSHOT.) With this switch those take-backs restore a
+# snapshot taken before the commit. "0" turns it off (ON by default: a correctness fix).
+TAKEBACK_SWITCH = "POE2_SEARCH_SNAPSHOT_TAKEBACK"
+
+
+def snapshot_takebacks() -> bool:
+    """(SEARCH66) A losing commit is taken back by restoring a snapshot; read at call time (a gate arm sets it)."""
+    return os.environ.get(TAKEBACK_SWITCH, "1") != "0"
+
+
+def takeback_snapshot(build: Any) -> Any:
+    """(SEARCH66) The snapshot a take-back restores: with the switch on and a build that carries the search's scoring
+    state (Build.snapshot_state, as _item_trial_snapshot); None otherwise (the old hand-made take-back)."""
+    if snapshot_takebacks() and getattr(build, "snapshot_state", None) is not None:
+        return build.snapshot()
+    return None
+
+
 def judge_enabled() -> bool:
     """The switch, read at call time (a gate arm sets it per run)."""
     return os.environ.get(JUDGE_SWITCH, "0") == "1"

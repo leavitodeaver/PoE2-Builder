@@ -22,7 +22,7 @@ from builder import clock, preview, rules10
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit
 from builder.search.objective import main_dps
-from builder.search.state import EPSILON, SETTLE_NOISE, Build
+from builder.search.state import EPSILON, SETTLE_NOISE, Build, takeback_snapshot
 from builder.search.tree import GRANTED_METAS
 
 PERSISTENT_LABEL = "auto: persistent"
@@ -2044,6 +2044,7 @@ class Gems:
         before = build.score
         if best[1] == "swap":
             return self.commit_companion_swap(*best[2], before)
+        snap = takeback_snapshot(build)  # (SEARCH66: an exact take-back)
         if best[1] in ("add", "curse", "soul"):
             from builder.search import models
 
@@ -2057,6 +2058,9 @@ class Gems:
             # Blasphemy curse's what-if gained (-65.016 vs -65.212) before its gem-level cap was read, the rescore gave
             # exactly nothing, and the group stayed and took spare Spirit
             if build.worse(before) or build.score <= before + EPSILON:
+                if snap is not None:
+                    build.restore(snap)
+                    return False
                 build.remove_group(added["index"])
                 if self.resolve is not None:
                     self.resolve()
@@ -2067,6 +2071,9 @@ class Gems:
             if self.resolve is not None:
                 self.resolve()  # its what-if can't see a condition it was the source of go
             if build.worse(before):
+                if snap is not None:
+                    build.restore(snap)
+                    return False
                 build.set_group(gems=[{"name": g["name"], "level": g["level"], "quality": g["quality"]}
                                       for g in removed["gems"]], label=removed["label"])
                 if self.resolve is not None:
@@ -2167,6 +2174,9 @@ class Gems:
         held = self.blasphemy_held(groups)
         cap = self.ctx.request.max_buttons
         before = build.score
+        # (SEARCH66: each trial's remove + undo + resolve left the build where that settle landed, not where it was:
+        # negscan's curses step, 67 tasks NEGATIVE, -4.06 ln each on 2b75e; with a snapshot each trial ends restored)
+        snap = takeback_snapshot(build)
 
         def trial(gems: list[dict], fill: bool) -> tuple[float | None, list[dict]]:
             """Commit the group, fill its supports by what-if with fullDPS on (PoB counts a support's damage only
@@ -2191,6 +2201,9 @@ class Gems:
             if self.resolve is not None:
                 self.resolve()
             score = build.score if cap is None or len(self.buttons()) <= cap else None
+            if snap is not None:
+                build.restore(snap)
+                return score, gems
             build.remove_group(index)
             undo()
             if self.resolve is not None:
@@ -2227,6 +2240,9 @@ class Gems:
         if self.resolve is not None:
             self.resolve()
         if build.score <= before + EPSILON:  # (a resolve can move the score: keep it only if still better)
+            if snap is not None:
+                build.restore(snap)
+                return False
             build.remove_group(next(g for g in build.groups() if g["label"] == CURSE_LABEL)["index"])
             undo()
             if self.resolve is not None:

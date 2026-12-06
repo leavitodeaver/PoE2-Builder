@@ -49,7 +49,7 @@ from builder.search.rares import (CATALYST_QUALITY, CATALYSTS, CATALYSTS_PER_20,
                                   RESIST_CRAFTS, SCREEN_KEEP, Affix, magic_text, roll,
                                   AffixPools, active_lines, boosted, catalysed_text, catalyst_matches, mod_lines,
                                   rare_price, rare_text, socket_count, unique_text, with_runes)
-from builder.search.state import EPSILON, Build
+from builder.search.state import EPSILON, Build, takeback_snapshot
 from builder.search.tree import FULL_EVERY
 
 # (COV50) the fields objective.main_dps reads, player and minion, for the radius-transform row
@@ -619,9 +619,13 @@ class Jewels:
         if gear.adjusted(score, rare) <= gear.adjusted(build.score, current) + EPSILON:
             return False
         before = build.score
+        snap = takeback_snapshot(build)  # (SEARCH66: an exact take-back)
         build.equip(slot, rare)
         gear.settle()
         if build.worse(before):
+            if snap is not None:
+                build.restore(snap)
+                return False
             build.equip(slot, current)
             gear.settle()
             return False
@@ -1366,7 +1370,7 @@ class Jewels:
             return False
         # Taking out a jewel the tree holds nodes through drops those nodes (PoB prunes them): the
         # what-if still counted them, and only a reload brings them back
-        snap = build.snapshot() if self.holds(socket) else None
+        snap = build.snapshot() if self.holds(socket) else takeback_snapshot(build)  # (SEARCH66: an exact take-back)
         before = build.score
         build.equip(slot, best)
         self.gear.settle()
