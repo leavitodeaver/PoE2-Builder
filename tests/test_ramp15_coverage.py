@@ -208,3 +208,26 @@ def test_assumptions_feature_detects_mechb(monkeypatch):
     every, life = A.Assumptions.reaver_mechb(raw)
     assert every == pytest.approx(4.0) and life == 15.0  # (Enrage's 4 s cooldown, no chosen press rate)
     assert A.Assumptions.reaver_mechb({**raw, "summon": {"pressRate": 0}})[0] == float("inf")
+
+
+def test_mechb_life_is_read_with_the_press_restart(monkeypatch):
+    # (AUDIT61 A61-16: MECHB113's 0389ac1b restarts the Life-loss ramp each press; RAMP reads the same life)
+    from builder.search import assumptions as A
+
+    raw = {"name": "Skeletal Reaver Minion", "group": 2}
+    calls = []
+
+    def seconds(regen, mode="compound", reset=float("inf")):
+        calls.append(reset)
+        return 70.0 if reset < float("inf") else 16.2
+    monkeypatch.setattr(models, "reaver_enrage_seconds", seconds, raising=False)
+    monkeypatch.setattr(models, "reaver_enrage_rate", lambda r, s, d: r, raising=False)
+    every, life = A.Assumptions.reaver_mechb(raw)
+    assert calls == [pytest.approx(4.0)] and life == 70.0
+    # an older MECH-B signature without `reset`: its plain life
+    monkeypatch.setattr(models, "reaver_enrage_seconds", lambda regen, mode="compound": 16.2, raising=False)
+    assert A.Assumptions.reaver_mechb(raw)[1] == 16.2
+    # not pressed (press rate 0): no reset to pass, the plain life (unused: the model gives x1)
+    calls.clear()
+    monkeypatch.setattr(models, "reaver_enrage_seconds", seconds, raising=False)
+    assert A.Assumptions.reaver_mechb({**raw, "summon": {"pressRate": 0}}) == (float("inf"), 16.2)

@@ -10650,7 +10650,13 @@ class Assumptions:
             return None
         cooldown, cast = next(((c, t) for n, c, t in models.COMMANDS.get("Skeletal Reaver", []) if n == "Enrage"), (4.0, 1.0))
         every = models.command_every(models.Skill.of(raw), cooldown, cast)
-        return every, float(seconds(0.0))
+        # (AUDIT61 A61-16, MECHB113's 0389ac1b / R95-17: each press RESTARTS the Life-loss ramp, MECH-B's headline life
+        # reset=every: read the same life, so both lanes count one; an older signature without `reset`: its plain life)
+        try:
+            life = float(seconds(0.0, reset=every)) if math.isfinite(every) else float(seconds(0.0))
+        except TypeError:
+            life = float(seconds(0.0))
+        return every, life
 
     def reaver_enrage(self, skills: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
         """(RAMP15, models.reaver_enrage_model) Skeletal Reavers' Enrage as a play choice: the Reaver group's minions'
