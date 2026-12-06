@@ -68,15 +68,15 @@ def test_ledger_entries():
     entries = yaml.safe_load((ROOT / "ledger" / "entries" / "items-covu6.yaml").read_text(encoding="utf-8"))
     ids = {e["id"] for e in entries}
     assert ids == {"model-covu6-permafrost-cone-hazard", "model-covu6-hazard-shred", "unreachable-covu6-summon-companion-alt-quality",
-                   "model-covu6-ruzhan-trap-runes-tornado-ticks", "gem-stat-covu6-deception-clone-cast-speed",
+                   "gem-stat-covu6-deception-clone-cast-speed",
                    "gem-stat-covu6-geal-trigger-flag", "model-read-covu6-fireball-alt-quality-nova"}
     assert all(e["status"] in ("proposed", "pending_hook") and (e.get("stats") or e.get("match")) for e in entries)
 
 
-def test_ruzhan_trap_factor():
-    hits, how = models.ruzhan_trap_factor(0.3)
-    assert math.isclose(hits, 8 * (1.1 / 5) ** 2 * 4000 / 700) and "level-2 tick" in how and "0.00 if the runes" in how
-    big, how = models.ruzhan_trap_factor(1.5)  # (r + 0.8 >= 2 m: the clear-distance row keeps the hits)
-    assert math.isclose(big, 8 * (2.3 / 5) ** 2 * 4000 / 700) and f"{big:.2f} if the runes" in how
-    assert math.isclose(models.ruzhan_trap_factor(0.3, 2)[0], 8 * (1.1 / 5) ** 2 * 4000 / 510)
-    assert models.ruzhan_trap_factor(10.0)[0] == 8 * 4000 / 700  # (at most the 8 runes)
+def test_ruzhan_trap_reader_is_removed():
+    """(COVU7; AUDIT62 A62-16, the manager 5 Dec 23:32) Ruzhan's Trap's tornado hits are modelled by MECH-A's 39af37bf;
+    COVU6's ruzhan_trap_factor (aa8d6040 / f4b0b760) and its ledger entry are gone so the Trap isn't counted twice
+    (HOOKS.md line 24 struck). Merge-safe: checks COVU6's own names only."""
+    from builder.ledger import entries
+    assert not hasattr(models, "ruzhan_trap_factor") and not hasattr(models, "RUZHAN_TICK_MS")
+    assert not any(e.id.startswith("model-covu6-ruzhan") for e in entries())
