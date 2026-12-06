@@ -123,3 +123,57 @@ def test_half_width_rows_match_r96_table():
     # RESEARCH96's table at a 0.3 m boss, 2 m away: 0.131 / 0.225 / 0.356
     for w, want in ((0.5, 0.131), (1.0, 0.225), (1.5, 0.356)):
         assert models.fissure_branch_reach("line", 0.3, 2.0, half_width=w)[0] == pytest.approx(want, abs=0.001)
+
+
+# --- Proximal Tangibility (models.PROXIMAL_MOD; R96 (a)) ---
+from builder.search import bosses  # noqa: E402
+
+
+def test_ethereal_melee_beast_at_the_boss_is_still_hit():
+    melee = {"melee": True, "range": 10}  # 1 m from the boss: within 3 m
+    plain = models.minion_boss_kills({}, 5000.0, 0.0, melee, "Companion: Bear", bosses.DEFAULT, player=2.0)[0]
+    eth, how = models.minion_boss_kills({}, 5000.0, 0.0, melee, "Companion: Bear", bosses.DEFAULT, player=2.0,
+                                        proximal=models.PROXIMAL_METRES)
+    assert plain > 0 and eth == pytest.approx(plain) and "Ethereal" in how and "100%" in how
+
+
+def test_ethereal_ranged_beast_far_from_the_boss_never_dies_to_it():
+    ranged = {"melee": False, "range": 80}  # a ranged beast; you 9 m from the boss: its pack stays beyond 3 m
+    plain = models.minion_boss_kills({}, 5000.0, 0.0, ranged, "Companion: Bear", bosses.DEFAULT, player=9.0,
+                                     catch=models.MINION_CATCH_RANGE)[0]
+    eth, how = models.minion_boss_kills({}, 5000.0, 0.0, ranged, "Companion: Bear", bosses.DEFAULT, player=9.0,
+                                        catch=models.MINION_CATCH_RANGE, proximal=models.PROXIMAL_METRES)
+    assert plain > 0 and eth == 0.0 and "never damage it" in how
+
+
+def test_ethereal_switch_off(monkeypatch):
+    monkeypatch.setattr(models, "PROXIMAL_TANGIBILITY", False)
+    ranged = {"melee": False, "range": 80}
+    a = models.minion_boss_kills({}, 5000.0, 0.0, ranged, "Companion: Bear", bosses.DEFAULT, player=9.0,
+                                 catch=models.MINION_CATCH_RANGE)
+    b = models.minion_boss_kills({}, 5000.0, 0.0, ranged, "Companion: Bear", bosses.DEFAULT, player=9.0,
+                                 catch=models.MINION_CATCH_RANGE, proximal=models.PROXIMAL_METRES)
+    assert a == b
+
+
+def test_a_tamed_beasts_kept_ethereal_reaches_its_boss_deaths_with_a_row():
+    from builder.search.assumptions import Assumptions, minion_boss_kill_rates
+    from tests.test_mechb111 import _GuardBuild
+
+    class Far(_GuardBuild):  # a ranged minion copy, you 9 m from the boss: its pack mostly beyond 3 m of it
+        ROW = {**_GuardBuild.ROW, "minionMelee": False, "minionRange": 80.0}
+
+        def call(self, method, **kw):
+            if method == "getConfig":
+                return {"input": {"enemyDistance": 90}}
+            return super().call(method, **kw)
+    name = "Skeletal Warrior Minion"
+    found = [Skill(name, group=1, summon={"limit": 2, "duration": 0, "persistent": True})]
+    build = Far(arbiter=False)
+    rows = Assumptions(build).minion_rows(found)
+    plain = minion_boss_kill_rates(build, found, rows, None)[(name, 1)]
+    eth = minion_boss_kill_rates(build, found, rows, None, {1: {"mods": [models.PROXIMAL_MOD]}})[(name, 1)]
+    other = minion_boss_kill_rates(build, found, rows, None, {2: {"mods": [models.PROXIMAL_MOD]}})[(name, 1)]
+    assert plain[0] > 0 and eth[0] < plain[0] and other[0] == pytest.approx(plain[0])
+    assert eth[2][models.MINION_NO_PROXIMAL] == pytest.approx(plain[0]) and "Ethereal" in eth[1]
+    assert models.MINION_NO_PROXIMAL not in plain[2]

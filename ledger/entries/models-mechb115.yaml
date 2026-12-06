@@ -18,3 +18,23 @@
     Builds it moves: Rampage mains with attack speed (DOWN) or movement speed (UP).
   sources: ["builder/search/models.py (RAMPAGE note, rampage_slam_model)", "builder/search/assumptions.py (the bear stance call site)"]
   status: proposed
+
+- id: model-mechb115-proximal-tangibility
+  title: "A tamed beast with Proximal Tangibility (Ethereal) takes the boss's hits only while the boss stands within 3 m of it: its boss deaths read the share of its positions within 3 m (an OVERCOUNT of such a beast's deaths: every boss use could reach it before)"
+  kind: model
+  model: minion_boss_kills
+  stats: []
+  skill: ["Tame Beast"]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    RESEARCH96 (research\tamed-beast-object-mods-player-twins-r96.md (a)): KeywordPopups MonsterProximalTangibility1
+    "Monster cannot be damaged by enemies any further than 3 metres from them"; the player twin
+    PlayerMonsterProximalTangibility1 carries ignore_cannot_be_damaged_by_enemies 0 (no override). Read from
+    Assumptions.beast_choices' kept mods (models.PROXIMAL_MOD) into minion_boss_kill_rates: each boss use's share x the
+    share of the beast's positions within 3 m of the boss (area_catch, centre to centre LOW). Row: without it. Not
+    changed: the damage COMPANION_ROUTED moves from you to the Companion (UNVERIFIED whether a 3 m+ boss's hit can).
+    POE2_PROXIMAL_TANGIBILITY=0: the old reading. GAP (BEAST's): best_beast_mods doesn't weigh this mod by the alive
+    share it buys (the catalog's "object" kind scores 0 there). Builds it moves: Tamed Companion builds keeping Ethereal
+    with a beast that fights beyond 3 m of the boss: fewer deaths (UP).
+  sources: ["builder/search/models.py (PROXIMAL_MOD note, minion_boss_kills)", "builder/search/assumptions.py (minion_boss_kill_rates)"]
+  status: proposed

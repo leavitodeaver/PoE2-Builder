@@ -2422,14 +2422,15 @@ def boss_kills(*args, **kwargs) -> tuple[float, str]:
     return _BOSS_KILLS[key]
 
 
-def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, boss: str | None
-                           ) -> dict[str, tuple[float, str, dict]]:
+def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, boss: str | None,
+                           beasts: dict[int, dict] | None = None) -> dict[str, tuple[float, str, dict]]:
     """(MECHB87, MECHB88) {Reviving minion skill: (one of its minions' deaths a second to the boss's hits under THE
     USER's 'aims at you, areas catch', how, {row's flat share of uses (never / 1 / (N + 1) / half / every), or
     MINION_CATCH_RANGE (ranged minions at their attack range, MECHB89): that rate})}
     (models.minion_boss_kills) from each skill's cached useRates row (Assumptions.minion_rows: minionLife,
     minionLifeRegen, minionDefence, minionMelee / minionRange) and the boss's action time over its unslowed cadence
-    (PoB's enemySkillTime: the build's Slows on the boss). {} with no Reviving minion."""
+    (PoB's enemySkillTime: the build's Slows on the boss). {} with no Reviving minion. `beasts` (MECHB115): the tamed
+    beasts' kept mods by socket group (Assumptions.beast_choices), for Proximal Tangibility (models.PROXIMAL_MOD)."""
     # (MECHB94, MECHB93's measurement) each copy (skill, socket group) by its own row: same-named copies (PoB's shared
     # Companion / Spectre name) each with their own Life, defences, melee / ranged stance and regeneration (before, the
     # first copy's for all: a56658fa's seven Crag Leapers at 8,552 Life and RANGED for 7,331-46,400, six MELEE)
@@ -2482,6 +2483,9 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             shield = (shield[0] * min(max(models.number(spike_up.get("up")), 0.0), 1.0), *shield[1:])
         if shield is not None:  # (MECHB109: in the headline and every row but its own "without" row)
             rk["shield"] = shield
+        ethereal = copy[1] is not None and models.PROXIMAL_MOD in ((beasts or {}).get(copy[1]) or {}).get("mods", ())
+        if ethereal:  # (MECHB115: Proximal Tangibility on this tamed beast, the headline and every row but its own)
+            rk["proximal"] = models.PROXIMAL_METRES
         segs, guard_how = guards.get(copy, ([], ""))
         kill_with_guard = guarded_kills(boss_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
         iced, iced_how = ices.get(copy, (0.0, ""))
@@ -2512,6 +2516,9 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         if shield is not None:
             at[models.MINION_NO_SHIELD] = kill_with_guard(*args, player=player, split=split,
                                                      **({"routed": routed} if routed else {}))[0]
+        if ethereal:
+            at[models.MINION_NO_PROXIMAL] = kill_with_guard(*args, player=player, split=split,
+                                                            **{k: v for k, v in rk.items() if k != "proximal"})[0]
         if segs:
             at[models.MINION_NO_GUARD] = iced_kills(boss_kills, iced)(*args, player=player, split=split, **rk)[0]
         if iced > 0:
@@ -5793,7 +5800,8 @@ class Assumptions:
         # shields read it in minion_boss_kill_rates)
         build.offering_spikes = offering_spike_uptimes(build, found, rows, boss)
         build.hollow_guard_cast = 0.0  # (MECHB114: set by minion_guard_stats when Hollow Shell's Guard reaches a minion)
-        build.minion_boss_kills = minion_boss_kill_rates(build, found, rows, boss)
+        build.minion_boss_kills = minion_boss_kill_rates(build, found, rows, boss,
+                                                         getattr(self, "beast_choices", None))  # (MECHB115: Ethereal)
         build.side_pacts = side_pacts(build, found, main)  # (MECHB106, models.SIDE_PACT: Minion Pact on a side skill)
         # (MECHB12, A25-41: each curse's own duration, PoB's with the build's modifiers, for curse_uses)
         build.curse_durations = {s["name"]: s["curseDuration"] for s in skills if s.get("curseDuration")}

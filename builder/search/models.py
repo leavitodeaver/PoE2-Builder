@@ -42692,13 +42692,14 @@ BONE_OFFERING_THRESHOLD = "bone_offering_hit_threshold_%_of_maximum_life"
 _SHIELD_NOW = [1.0, 0.0, 0.0]  # (the walk's state while one shielded call runs: taken multiplier, threshold, seconds)
 
 
-def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed, shield, minion=True):
+def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed, shield, minion=True,
+                    proximal=0.0):
     """minion_boss_kills with Bone Offering's shield on (BONE_OFFERING's note): hits x shield[1], hits over shield[2]
     absorbed once a shield[3] s."""
     _SHIELD_NOW[:] = [max(number(shield[1]), 0.0), max(number(shield[2]), 0.0), max(number(shield[3]), 1e-6)]
     try:
         return minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                 minion=minion)
+                                 minion=minion, proximal=proximal)
     finally:
         _SHIELD_NOW[:] = [1.0, 0.0, 0.0]
 
@@ -43047,12 +43048,30 @@ def boss_minion_penalty(preset: str) -> dict[str, float]:
     return _BOSS_MINION_PENALTY.get(preset, {})
 
 
+# (MECHB115; RESEARCH96's tamed-beast object mods note (a), research	amed-beast-object-mods-player-twins-r96.md,
+# MEDIUM-HIGH; MECHD19's route via the manager 5 Dec 22:15; an OVERCOUNT of such a beast's deaths) Proximal Tangibility
+# (MonsterProximalTangibility1, mod name "Ethereal"): KeywordPopups MonsterProximalTangibility1 "Monster cannot be
+# damaged by enemies any further than 3 metres from them"; the player twin carries ignore_cannot_be_damaged_by_enemies
+# 0 (no override), so a tamed beast keeps it. Read: the boss's hits damage the beast only while the boss stands within
+# 3 m of it, the share of the beast's positions (minion_boss_kills' own: a melee one round the boss at its attack
+# range, a ranged one over its pack disc toward you) within PROXIMAL_METRES of the boss's centre (area_catch with a
+# 3 m circle at the boss; the 3 m taken centre to centre, LOW). Every boss use's share is multiplied by it. Not changed:
+# the damage your build ROUTES to a Companion's Life (COMPANION_ROUTED: "taken from your Damageable Companion's Life
+# before you"): whether a 3 m+ boss's hit on you can move to an Ethereal beast is UNVERIFIED, left as before (the
+# higher death reading). POE2_PROXIMAL_TANGIBILITY=0: the old reading.
+PROXIMAL_MOD = "MonsterProximalTangibility1"
+PROXIMAL_METRES = 3.0
+PROXIMAL_TANGIBILITY = os.environ.get("POE2_PROXIMAL_TANGIBILITY", "1") != "0"
+MINION_NO_PROXIMAL = "without Ethereal (Proximal Tangibility): the boss damages the beast from any distance (the old reading)"
+
+
 def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | None, name: str, boss: str | None,
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
                       split: float = 0.5, routed: tuple[float, float] | None = None,
-                      shield: tuple[float, float, float, float] | None = None, minion: bool = True
-                      ) -> tuple[float, str]:
+                      shield: tuple[float, float, float, float] | None = None, minion: bool = True,
+                      proximal: float = 0.0) -> tuple[float, str]:
     """(one minion's deaths a second to the boss's hits, how) for minion skill `name` (see MINION_CATCH's note).
+    `proximal` (MECHB115, PROXIMAL_MOD's note): metres beyond which the boss can't damage it (0: no such mod).
     `minion` (MECHB112, BOSS_MINION_PENALTY's note): the boss skills' damage against player minions applies (False for
     a totem).
     `shield` (MECHB109, BONE_OFFERING_SHIELD's note): (the share of the fight it is shielded, the multiplier on its hit
@@ -43070,9 +43089,9 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     if shield is not None and pool > 0 and min(number(shield[0]), 1.0) > 0:  # (MECHB109: Bone Offering's shield)
         up = min(number(shield[0]), 1.0)
         plain, plain_how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                             minion=minion)
+                                             minion=minion, proximal=proximal)
         guarded, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                     shield, minion)
+                                     shield, minion, proximal)
         rate = up * guarded + (1 - up) * plain
         return rate, (f"{plain_how}; shielded {up:.0%} of the fight by Bone Offering (hits x{number(shield[1]):.2f}, the "
                       f"first hit over {number(shield[2]):,.0f} a shield absorbed, a shield every {number(shield[3]):g} s): "
@@ -43093,6 +43112,15 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         pack = MINION_PACK[0]
         pack_off, pack_how = minion_pack_offset(name, apart)
     rng = min(rng, apart) if rng > 0 else 0.0
+    tangible, tangible_how = 1.0, ""  # (MECHB115: Proximal Tangibility, PROXIMAL_MOD's note)
+    if PROXIMAL_TANGIBILITY and number(proximal) > 0:
+        tangible = area_catch({"shape": "circle", "size_m": number(proximal)}, ranged, apart, rng, pack, pack_off, 0.0)
+        tangible_how = (f"; Ethereal (Proximal Tangibility): damaged only by a boss within {number(proximal):g} m, "
+                        f"{tangible:.0%} of its positions (RESEARCH96, MEDIUM-HIGH; centre to centre LOW)")
+        if tangible <= 0:
+            return 0.0, (f"{name}: Ethereal (Proximal Tangibility, 'cannot be damaged by enemies any further than "
+                         f"{number(proximal):g} metres from them'): it stands beyond {number(proximal):g} m of the boss, "
+                         f"so the boss's hits never damage it (RESEARCH96, MEDIUM-HIGH): 0 deaths")
     stand = (f"an even {pack:g} m disc centred {min(pack_off, apart):.2f} m from you toward the boss ({pack_how}; a "
              f"ranged minion closes in by type, RESEARCH83 R83-1, MEDIUM-LOW)" if ranged else
              f"round the boss at its {rng:g} m attack range (PoB's)" if rng > 0 else
@@ -43127,6 +43155,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                 share = split
             else:
                 share = covers.get(row["id"], mean)
+            share *= tangible  # (MECHB115: Ethereal, damaged only within 3 m)
             kinds[what] = kinds.get(what, 0) + 1
             reach += share
             chance = land * share / len(rows)
@@ -43190,7 +43219,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                         f"{chip / reach if reach else 0:,.0f} a reaching use; one use every {every:.2f} s x {reach_how}: "
                         f"{rate:.3f} deaths/s"
                         + (f" with {number(regen):,.0f} Life/s regained" if number(regen) > 0 else "")
-                        + routed_how
+                        + routed_how + tangible_how
                         + ("" if len(presets) == 1 else " (the worst case: the real preset with the most deaths)"))
     return max(best, 0.0), best_how
 
