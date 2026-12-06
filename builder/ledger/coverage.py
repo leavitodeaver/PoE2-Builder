@@ -2105,6 +2105,9 @@ AREAS = (
     ("H. Parsed into nothing a calculation reads", lambda g: g["category"].endswith("-noop")),
     ("I. Damaging skills that calculate 0 alone (item e)", lambda g: g["category"] == "skill-zero"),
     ("J. Timeless jewel passives", lambda g: g["category"].startswith("timeless")),
+    # (COV72: COVU4's new sources; minion / spectre skills, alternate quality and stat sets rank under D, options under B)
+    ("K. Tamed-beast / Bound Undead modifiers nothing reads", lambda g: g["category"] == "beast"),
+    ("L. Uniques the game lists that PoB lacks", lambda g: g["category"] == "unique-missing"),
 )
 
 

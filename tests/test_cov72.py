@@ -177,3 +177,12 @@ def test_djinn_command_stage_stats_are_read_by_the_djinn_model_at_their_game_val
     for stat in ("djinn_hand_slam_area_of_effect_+%_final_per_additional_stage",
                  "djinn_hand_slam_maximum_area_of_effect_+%_final", "djinn_hand_slam_minimum_area_of_effect_+%_final"):
         assert coverage.gem_stat_pattern_entry(stat, "Kelari's Judgment").id == "gem-stat-cov72-judgment-slam-area"
+
+
+def test_the_areas_markdown_lists_the_new_categories():
+    def row(category, template):
+        return {"score": 1.0, "category": category, "mechanic": "damage", "template": template, "sources": 1,
+                "examples": ["x"]}
+    text = coverage.areas_markdown({"ranking": [row("beast", "Lightning Mirage"), row("unique-missing", "PoB has no unique X")]})
+    assert "## K. Tamed-beast / Bound Undead modifiers nothing reads (1 open)" in text
+    assert "## L. Uniques the game lists that PoB lacks (1 open)" in text
