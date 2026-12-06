@@ -14007,6 +14007,16 @@ def rend_buff_model(main: Skill | None, scored: str | None, sets: list[dict], sh
 AILMENT_SETS = {"Snipe": "model-gem17-snipe-icy-blast-freeze", "Elemental Sundering": "model-gem17-elemental-sundering-ailments"}
 SUNDERING_SETS = {"Cold": "Freeze", "Fire": "Ignite", "Lightning": "Shock"}
 AILMENT_FLOOR = 0.01  # (a use with nothing to consume: 1% of PoB's set, see ailment_set_model)
+# (TIME9; AUDIT63 A63-18, an OVERCOUNT) The gate above ran only for the MAIN skill (Assumptions.models: `main.name in
+# AILMENT_SETS`; checked: every caller of ailment_set_model / AILMENT_SETS in builder/, f02921cb: that one call). A Snipe / Elemental Sundering in another Full DPS group (pressed beside the main) kept PoB's set alone:
+# MECHB104's damage_sets moves a side Sundering off its no-damage Pulse to its strongest explosion set (Cold), and nothing
+# asked whether the boss carries the Freeze it consumes. On 7504012345 (Deadeye, main Glacial Lance) the side Sundering
+# was paid 152,921 a second of the player's time with no ailment check and took 100% of the fight in the player-time
+# ledger. Now the same model runs for each side group whose calculated skill is one of them (in Full DPS, enabled; one
+# mod a skill name, MECHB87's note), so its Full DPS entry AND its useRates row (the ledger's pay) read the gated
+# damage. The uptimes are ailment_up_of's (after every consumer's cut, a round behind, as for the main). Its hit count
+# isn't cut (hit_cut is the main skill's). POE2_SIDE_AILMENT_SETS=0: the side group keeps PoB's set alone, as before.
+SIDE_AILMENT_SETS = os.environ.get("POE2_SIDE_AILMENT_SETS", "1") != "0"
 
 
 def ailment_set_model(main: Skill | None, scored: str | None, sets: list[dict], up: dict, how: str,
@@ -29565,7 +29575,8 @@ def item_read_by_models(raw: str, build_texts: list[str]) -> bool:
 # (checked: every ActiveSkills description holding "Consum" in game 26650308, 93 rows; Stats ids with can_only_be_used /
 # cannot_be_used / unusable / requires_..., 19, none a target-state gate): only Snap does nothing without one ("Consume
 # the elemental energy from a Frozen, Shocked or Ignited enemy"; it can also be cast on a Frostbolt). Elemental
-# Sundering ("The pulse itself deals no damage") is scored per ailment consumed already (ailment_set_model); the rest
+# Sundering ("The pulse itself deals no damage") is scored per ailment consumed already (ailment_set_model; as the main,
+# and since TIME9 as a side group too: SIDE_AILMENT_SETS); the rest
 # deal their own damage and Consume for extra (their models read the share), or Consume the player's own resource
 # (Charges, Glory, Jade, Energy: other models / MECH-C). Second source: patch notes 0.3.0 (Cold Snap reworked into Snap:
 # "It can now be used on any frozen, shocked or ignited enemy or on a Frostbolt"; no later Snap entry, which isn't proof

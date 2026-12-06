@@ -9585,6 +9585,8 @@ class Assumptions:
                                                              previous=self.mods)
             hand_mods, hand_notes = hand_mods + ail_mods, hand_notes + ail_notes
             hit_cut(build, ail_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
+        side_ail_mods, side_ail_notes = self.side_ailment_sets(found, main, forbidden)  # (TIME9: SIDE_AILMENT_SETS)
+        hand_mods, hand_notes = hand_mods + side_ail_mods, hand_notes + side_ail_notes
         det_split = None  # (MECHB48: the detonated share, for the Fissure count below)
         if main is not None and group and main.name in models.DETONATED_SETS:  # (GEM17: detonations need a Detonator)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
@@ -22472,6 +22474,39 @@ class Assumptions:
                     "POE2T4756); not counted: its damage at the build's real Block / kill rate (an UNDERCOUNT, a "
                     "model to come)")})
         return changed
+
+    def side_ailment_sets(self, found: list[models.Skill], main: models.Skill | None,
+                          forbidden: set[str]) -> tuple[list[dict], list[dict]]:
+        """(TIME9; models.SIDE_AILMENT_SETS' note) (mods, notes): ailment_set_model for each enabled Full DPS side group
+        whose calculated skill is a Snipe / Elemental Sundering (one a skill name; the main's own name is the main's)."""
+        if not models.SIDE_AILMENT_SETS:
+            return [], []
+        build = self.build
+        done = {main.name} if main is not None else set()
+        out_mods: list[dict] = []
+        out_notes: list[dict] = []
+        for side in build.groups():
+            if side.get("main") or not side.get("enabled") or not side.get("fullDPS"):
+                continue
+            listed = side.get("skills") or []
+            own = side.get("mainActiveSkill") or 1
+            if not 0 < own <= len(listed):
+                continue
+            name = listed[own - 1].get("name")
+            if name not in models.AILMENT_SETS or name in done:
+                continue
+            skill = next((s for s in found if s.group == side["index"] and s.name == name), None)
+            if skill is None:
+                continue
+            done.add(name)  # (one mod a skill name: PoB's entries carry no group, MECHB87's note)
+            sets = build.call("setRates", index=side["index"], active=own,
+                              without=models.clean_rows(models.AILMENT_SETS[name]))["sets"]
+            up, how = models.ailment_up_of(build)
+            mods, notes = models.ailment_set_model(skill, skill.stat_set, sets, up, how, forbidden, previous=self.mods)
+            out_mods += mods
+            out_notes += [{**n, "label": n["label"].replace(f"{name}:", f"{name} (pressed beside the main skill):", 1)}
+                          for n in notes]
+        return out_mods, out_notes
 
     def damage_sets(self) -> bool:
         """(MECHB104; TIME8's proposal, the manager's held note 5 Dec 03:13; models.SIDE_DAMAGE_SET) A side group whose
