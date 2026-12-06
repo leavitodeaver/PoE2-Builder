@@ -77,3 +77,24 @@ def test_lightning_spear_bolts_hit_only_other_enemies():
     _, la_notes = models.lone_boss_set_model(la, "Beam", [{"label": "Projectile", "TotalDPS": 87.13},
                                                           {"label": "Beam", "TotalDPS": 92.75}])
     assert "R44-11" in la_notes[0]["basis"]
+
+
+def test_molten_branches_take_the_shared_reach_share():
+    # (GEM73, A61-7: MECH-B's fissure_branch_reach share replaces the all-or-none `ranged` reading where given)
+    makers = [("Volcanic Fissure", 0.25, 1.0, 12.0, 8.0, 1000.0, 1.0)]  # (3 casts lie at once)
+    slams = [("Earthquake", 1.0)]
+    every, _ = models.molten_aftershock_model(makers, slams, branches={"Volcanic Fissure": (2.0, 0.6)})
+    part, notes = models.molten_aftershock_model(makers, slams, branches={"Volcanic Fissure": (2.0, 0.6)},
+                                                 reach={"Volcanic Fissure": (0.25, "a test reach")})
+    # 2 branches x 25% reach = 0.5 a Fissure: 3 x (1 + 0.5 x 0.6) x 1000
+    assert models.added_total(part) == pytest.approx(3.0 * 1.3 * 1000.0)
+    assert models.added_total(every) == pytest.approx(3.0 * 2.2 * 1000.0)  # (unchanged without `reach`)
+    assert "a test reach" in notes[0]["basis"]
+    none, notes = models.molten_aftershock_model(makers, slams, branches={"Volcanic Fissure": (2.0, 0.6)},
+                                                 reach={"Volcanic Fissure": (0.0, "none reach")}, ranged=False)
+    assert models.added_total(none) == pytest.approx(3.0 * 1000.0)
+    assert "no branch reaches the boss: none reach" in notes[0]["basis"]
+    # `reach` wins over `ranged` for its maker
+    full, _ = models.molten_aftershock_model(makers, slams, branches={"Volcanic Fissure": (2.0, 0.6)},
+                                             reach={"Volcanic Fissure": (1.0, "all")}, ranged=True)
+    assert models.added_total(full) == pytest.approx(3.0 * 2.2 * 1000.0)

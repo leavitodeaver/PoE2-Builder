@@ -12902,6 +12902,9 @@ class Assumptions:
         makers, slams, seen = [], [], set()
         maker_slams: set[str] = set()  # (GEM69, R93-9: a maker's Slam sets off the OTHER makers' Fissures)
         branches: dict[str, tuple[float, float]] = {}  # (GEM69, R93-8: branches a Fissure, their hit share)
+        # (GEM73: MECH-B's Branching Fissures area stat, where the code carries it: MECHB114's a70ccb08)
+        branch_area_stat = getattr(models, "FISSURE_BRANCH_AREA_STAT", None)
+        branch_area: dict[str, float] = {}
         for group in groups:
             for k in group["skills"]:
                 name = k["name"]
@@ -12912,9 +12915,12 @@ class Assumptions:
                 if name in models.MOLTEN_MAKERS:
                     rate, row, position = molten_uses(group, name)
                     got = main_row(build.call("activeSkills", levelStats=[name, models.BRANCH_STAT], supportStats=[
-                        models.FISSURE_EXTRA_STAT, models.BRANCH_STAT, models.BRANCH_DAMAGE_STAT])["skills"],
+                        models.FISSURE_EXTRA_STAT, models.BRANCH_STAT, models.BRANCH_DAMAGE_STAT]
+                        + ([branch_area_stat] if branch_area_stat else []))["skills"],
                         name, group["index"]) or {}
                     branches[name] = models.molten_branches(got.get("levelStats") or {}, got.get("supportStats") or {})
+                    if branch_area_stat:  # (GEM73: the branches' less area, for MECH-B's reach below)
+                        branch_area[name] = number((got.get("supportStats") or {}).get(branch_area_stat))
                     if "Slam" in types:
                         maker_slams.add(name)
                     count = models.molten_fissures_a_use(name, got.get("levelStats") or {}, got.get("supportStats") or {},
@@ -12938,8 +12944,18 @@ class Assumptions:
             return [], []
         metres, _ = self.fight_metres()
         ranged = metres > boss_radius + models.FISSURE_HALF_WIDTH  # (R93-8: the branches start under you)
+        # (GEM73, A61-7; the manager's GEM73 brief item 2) MECH-B's shared branch geometry, models.fissure_branch_reach
+        # (MECHB114's a70ccb08 on mech2, HELD with ae1c4dbd): a branch reaches the boss only where its start, under you,
+        # lies within the boss's hit radius + the branch's half-width, else at the share of random directions crossing
+        # it. Read where the function is on this code (a train that carries a70ccb08); without it, the all-or-none
+        # `ranged` reading above (R93-8's premise) stands.
+        branch_reach = getattr(models, "fissure_branch_reach", None)
+        reach = None
+        if branch_reach is not None:
+            reach = {maker: branch_reach(models.FISSURE_SETS.get(maker, ((), "line"))[1], boss_radius, metres,
+                                         branch_area.get(maker, 0.0)) for maker in branches}
         return models.molten_aftershock_model(makers, slams, set(build.ctx.request.forbid_ledger_entries),
-                                              maker_slams=maker_slams, branches=branches, ranged=ranged)
+                                              maker_slams=maker_slams, branches=branches, ranged=ranged, reach=reach)
 
     def harbinger(self, found: list[models.Skill], main: models.Skill | None, main_types, stats: dict,
                   forbidden: set[str]) -> tuple[list[dict], list[dict]]:

@@ -18157,12 +18157,15 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
                             slams: list[tuple[str, float]], forbidden: set[str] = frozenset(),
                             maker_slams: set[str] | frozenset = frozenset(),
                             branches: dict[str, tuple[float, float]] | None = None,
-                            ranged: bool = False) -> tuple[list[dict], list[dict]]:
+                            ranged: bool = False,
+                            reach: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
     """Molten Fissure Aftershocks (see above). `makers` [(skill, uses a second, Fissures a use at the boss, duration s,
     Limit, the Fissure's hit, the share of a lying Fissure the boss stands on)]; `slams` [(skill, Slam uses a second)]
     for the build's Slams that make no Molten Fissure (triggered and totem ones included, GEM69). (GEM69, R93-9)
     `maker_slams`: the makers whose uses are Slams: each sets off the OTHER makers' Fissures. (GEM69, R93-8) `branches`
-    {maker: (branches a Fissure, a branch's hit as a share of the Fissure's)}, counted under the boss unless `ranged`."""
+    {maker: (branches a Fissure, a branch's hit as a share of the Fissure's)}, counted under the boss unless `ranged`.
+    (GEM73, A61-7) `reach` {maker: (the share of its branches that reach the boss, how)}: MECH-B's shared geometry
+    (MECHB114's fissure_branch_reach); where given it replaces the all-or-none `ranged` reading for that maker."""
     label = "Molten Fissure Aftershocks*"
     if MOLTEN_ENTRY in forbidden or not makers:
         return [], []
@@ -18173,7 +18176,9 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
         others = slam_rate + sum(max(r, 0.0) for n, r, *_ in makers if n != name and n in maker_slams)
         each = min(others, 1.0 / MOLTEN_AFTERSHOCK_GAP)
         b, b_hit = branches.get(name, (0.0, 1.0))
-        b = 0.0 if ranged else max(b, 0.0)
+        got_reach = (reach or {}).get(name)
+        b = (max(b, 0.0) * min(max(number(got_reach[0]), 0.0), 1.0) if got_reach is not None
+             else 0.0 if ranged else max(b, 0.0))
         per = (1.0 + b * max(b_hit, 0.0)) / (1.0 + b)  # (a Fissure's mean hit over main + branches)
         live1, lies = molten_live(rate, count, seconds, limit)  # (R94-3's headline: a cast's Fissure + branches = 1 entry)
         live = live1 * (1.0 + b)
@@ -18184,8 +18189,10 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
         each_branch += each * live_b * min(max(stay, 0.0), 1.0) * max(hit, 0.0) * per
         live0, _ = molten_live(rate, count, seconds, limit)  # (the row: no branch under the boss)
         plain += each * live0 * min(max(stay, 0.0), 1.0) * max(hit, 0.0)
-        parts.append(f"{name}: {rate:.3g} uses/s x {count:.2f} Fissures" + (f" (+{b:g} branches each at x{b_hit:.2f} "
-                     f"their hit)" if b > 0 else "") + f" = {live:.2f} lying ({lies:.1f} s each, Limit {limit:g}, "
+        parts.append(f"{name}: {rate:.3g} uses/s x {count:.2f} Fissures" + (f" (+{b:.3g} branches each at x{b_hit:.2f} "
+                     f"their hit" + (f"; {got_reach[1]}" if got_reach is not None else "") + ")" if b > 0 else
+                     f" (no branch reaches the boss: {got_reach[1]})" if got_reach is not None and branches.get(name, (0.0,))[0] > 0
+                     else "") + f" = {live:.2f} lying ({lies:.1f} s each, Limit {limit:g}, "
                      f"{seconds:g} s), {under:.2f} under the boss ({stay:.0%}: it moves off older ones, LOW), each "
                      f"Aftershock {hit * per:,.0f}; Slams on them {others:.3g}/s ({each:.3g} Aftershocks a Fissure a "
                      "second)")
