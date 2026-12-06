@@ -131,3 +131,16 @@ def test_kalguurs_rune_erupts_on_the_boss_only_if_it_is_still_there():
     # PoB's radius read where given
     wide = models.kalguur_rune_model(slam, 0.1, 1.0, 4.0, 1, 0.5, boss=BOSS, radius=4.0)
     assert rate(wide) > rate(moved)
+
+
+def test_hailstorm_rounds_rain_reaches_the_boss_only_while_it_stays_in_it():
+    hail = Skill(models.HAILSTORM_ROUNDS, 1)
+    stats = {"Speed": 0.636, "ReloadTime": 0.3, "BoltCount": 55, "AreaOfEffectRadius": 10,
+             "AreaOfEffectRadiusSecondary": 40, "FiringRate": 0.636}
+    still, _ = models.hailstorm_rounds_model(hail, stats, (0.3, "a"), (1.5, "b"))
+    moved, notes = models.hailstorm_rounds_model(hail, stats, (0.3, "a"), (1.5, "b"), boss_moves=BOSS)
+    bolts = (1 / 0.3) / 0.636  # (bolts a use: made a second over the uses a second)
+    stay = bosses.stay_share(BOSS, 4.0, bolts * 0.1)[0]
+    f = lambda m: 1 + m[0]["value"] / 100  # noqa: E731
+    assert 0 < stay < 1 and f(moved) == pytest.approx(f(still) * stay, abs=2e-3)
+    assert "the one rule" in notes[0]["basis"] and "standing still x1" in notes[0]["basis"]

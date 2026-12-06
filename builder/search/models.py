@@ -38762,13 +38762,20 @@ def monster_runners_up(rates: list[dict], total_spirit: float, room: float, kind
 # this skill: its clip cycle isn't this skill's). A row counts them all fight.
 HAILSTORM_ROUNDS, HAILSTORM_ENTRY = "Hailstorm Rounds", "model-mechb51-hailstorm-rounds"
 HAILSTORM_BOLT_INTERVAL, HAILSTORM_HIT_DELAY = 0.1, 0.2  # s (patch 0.3.0; rain_hit_delay_ms 200)
+# (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; an OVERCOUNT) A use's rain falls round the targeted spot for
+# its volley's bolts x 0.1 s (bolts fired a second / the uses a second, PoB's FiringRate, else its Speed); the boss walks
+# out of the rain's circle meanwhile: the hits x bosses.stay_share(the rain's radius, that time) (the landing share keeps
+# the boss at the centre while inside: said). The 0.3 s fall of each bolt is MECH-A's DELAYED_LANDING entry (4151b8a3 on
+# master), a different delay. Rows: the boss standing still (the old reading), every move its mean length.
 
 
 def hailstorm_rounds_model(main: Skill | None, stats: dict, boss: tuple[float, str], boss_upper: tuple[float, str],
                            forbidden: set[str] = frozenset(), texts: list[str] = (),
                            reload_up: tuple[float, str] = (0.0, ""),
-                           refill: tuple[float, float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
-    """Hailstorm Rounds held to the bolts the build makes and the share that hits one boss (see above). `stats` the main
+                           refill: tuple[float, float, float, str] | None = None,
+                           boss_moves: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """Hailstorm Rounds held to the bolts the build makes and the share that hits one boss (see above). `boss_moves`
+    (MECHB116): the boss for bosses.stay_share over a rain's time; None: it stays. `stats` the main
     skill's PoB output (Speed, ReloadTime, BoltCount, AreaOfEffectRadius, AreaOfEffectRadiusSecondary); `boss` /
     `boss_upper` (hit radius in metres, how); `reload_up` (the share of the fight after one of the build's own reloads,
     how); (GEM39, R57-4) `refill` Emergency Reload's (seconds between uses, its Empower %, GEM10's one-clip more % for
@@ -38812,8 +38819,18 @@ def hailstorm_rounds_model(main: Skill | None, stats: dict, boss: tuple[float, s
              if extra > 0 else plain_bolts)
     powered = min(extra, bolts) / bolts if bolts > 0 else 0.0  # (the share of fired bolts Empowered: the refilled stock)
     lift = 1 + empower / 100 * powered
-    plain_factor = landing(plain_bolts, boss[0]) / speed
-    target = landing(bolts, boss[0])
+    h_stay, h_how = 1.0, ""
+    if boss_moves is not None and bolts > 0:  # (MECHB116: the boss walks out of a use's rain)
+        h_uses = number(stats.get("FiringRate")) or speed
+        h_time = bolts / h_uses * HAILSTORM_BOLT_INTERVAL if h_uses > 0 else 0.0
+        if h_time > 0:
+            h_stay, h_still = bosses.stay_share(boss_moves, rain, h_time)
+            h_fixed = bosses.stay_share(boss_moves, rain, h_time, moves="fixed")[0]
+            h_how = (f"; each use's rain falls {h_time:.2f} s ({bolts / h_uses:.1f} bolts x {HAILSTORM_BOLT_INTERVAL:g} s) "
+                     f"and the boss stays in its {rain:.2f} m {h_still} (MECHB116, the one rule): x{h_stay:.3f} "
+                     f"(rows: the boss standing still x1; every move its mean length x{h_fixed:.3f})")
+    plain_factor = landing(plain_bolts, boss[0]) * h_stay / speed
+    target = landing(bolts, boss[0]) * h_stay
     factor = target * lift / speed
     upper = landing(bolts, boss_upper[0]) * lift  # (GEM39: the rows carry the Empowered share too)
     uncapped = bolts * share(boss[0]) * lift
@@ -38835,7 +38852,7 @@ def hailstorm_rounds_model(main: Skill | None, stats: dict, boss: tuple[float, s
                   f"raining one every {HAILSTORM_BOLT_INTERVAL:g} s outward over {rain:.2f} m with a {impact:.2f} m "
                   f"impact; {share(boss[0]):.0%} land on the boss ({boss[1]}; spread evenly by area, LOW) and it is hit "
                   f"at most once every {HAILSTORM_HIT_DELAY:g} s, every other one (x{cap:g}, R41-4, HIGH): "
-                  f"{target:.3f} a second, x{factor:.3f} on PoB's. Rows: {boss_upper[1]}: {upper:.3f} a second, "
+                  f"{target:.3f} a second{h_how}, x{factor:.3f} on PoB's. Rows: {boss_upper[1]}: {upper:.3f} a second, "
                   f"x{upper / speed:.3f}; every landing a hit (no cap): x{uncapped / speed:.3f}"
                   + (f"; its passive loading counted as Reloaded Recently all fight (UNVERIFIED, leaning yes: R56-2), "
                      f"+{recent:.0%} not spent: x{with_recent / speed:.3f}" if recent > 0 else "")

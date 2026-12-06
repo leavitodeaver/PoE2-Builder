@@ -71,3 +71,16 @@
     standing still (the old reading), every move its mean length.
   sources: ["builder/search/models.py (KALGUUR_RUNE_RADIUS, kalguur_rune_model)", "builder/search/assumptions.py (Assumptions.kalguur_rune)"]
   status: proposed
+
+- id: model-mechb116-hailstorm-rain-stay
+  title: "Hailstorm Rounds' rain reaches the boss only while it stays in the rain's circle through a use's rain (its bolts x 0.1 s): the bolt hits x bosses.stay_share(the rain's radius, that time) (an OVERCOUNT: the boss stood at the rain's centre all of it)"
+  kind: model
+  model: hailstorm_rounds_model
+  stats: ["rain_hit_delay_ms"]
+  skill: ["Hailstorm Rounds"]
+  confidence: LOW
+  notes: >-
+    Bolts a use = bolts fired a second / PoB's FiringRate (else Speed). The bolt's 0.3 s fall is MECH-A's DELAYED_LANDING
+    (4151b8a3, master). Rows: boss still (the old reading), every move its mean length.
+  sources: ["builder/search/models.py (hailstorm_rounds_model's boss_moves)", "builder/search/assumptions.py (its call)"]
+  status: proposed

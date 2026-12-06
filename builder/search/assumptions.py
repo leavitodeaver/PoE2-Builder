@@ -7653,7 +7653,8 @@ class Assumptions:
             hail_mods, hail_notes = models.hailstorm_rounds_model(
                 main, hail_stats, bosses_mod.hit_radius(hail_stats), bosses_mod.hit_radius(hail_stats, "upper"), forbidden,
                 [e["text"] for e in source_lines], self.own_reload_share(found),  # (MECHB59: R56-2)
-                self.own_reload_refill(found, main, hail_stats))  # (GEM39: R57-4, the refilled stock)
+                self.own_reload_refill(found, main, hail_stats),  # (GEM39: R57-4, the refilled stock)
+                stats)  # (MECHB116: the boss walking out of a use's rain)
             hand_mods, hand_notes = hand_mods + hail_mods, hand_notes + hail_notes
             hit_cut(build, hail_mods, main.name)  # (MECHB53: its bolts landing, a hits-a-use cut: MECH99's split)
         if main is not None and main.name == models.TORNADO:  # (MECHB52: R42-10, its absorbed elemental grounds)
