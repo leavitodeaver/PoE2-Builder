@@ -35744,12 +35744,29 @@ DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3,
 # whose entry names aren't read here (routed, still open in gem-cov59).
 
 
-def delayed_landing_model(main: Skill | None, stats: dict, radius: float) -> tuple[list[dict], list[dict]]:
+# (MECHB115; AUDIT62 A62-28 via the manager 5 Dec 23:56, MECH142's c07a2cd1 routed "a fall= override" to MECH-B; an
+# UNDERCOUNT of ~1.2% on a quality-20 Conductive Runes) A delay the game keeps as a gem stat is read at the gem's
+# level and QUALITY where the bridge gives it (activeSkills levelStats: PoB's buildSkillInstanceStats, quality
+# included): Conductive Runes' rune_hazard_detonate_time_ms 300, quality -5 ms a % (PoB other.lua 3705 / 3769), so
+# 200 ms at 20%. The table's value stays the fallback (no stat read). Conductive Runes joins DELAYED_LANDING with
+# MECH-A's c07a2cd1 (on master); until then this reads nothing for it.
+DELAYED_LANDING_STAT = {"Conductive Runes": "rune_hazard_detonate_time_ms"}
+
+
+def delayed_landing_model(main: Skill | None, stats: dict, radius: float,
+                          level_stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(MECHB70, above) (mods, notes) for a main skill that lands `DELAYED_LANDING` s after its cast, on an area of
-    `radius` m (PoB's AreaOfEffectRadius / 10) at the boss."""
+    `radius` m (PoB's AreaOfEffectRadius / 10) at the boss. `level_stats` (MECHB115): its activeSkills levelStats, for
+    DELAYED_LANDING_STAT's delay at the gem's level and quality."""
     if main is None or main.name not in DELAYED_LANDING or radius <= 0:
         return [], []
     fall = DELAYED_LANDING[main.name]
+    stat = DELAYED_LANDING_STAT.get(main.name)
+    own = number((level_stats or {}).get(stat)) / 1000 if stat else 0.0
+    quality = ""
+    if own > 0:
+        quality = f" ({stat} {own * 1000:g} ms at its level and quality, the table's {fall:g} s otherwise)"
+        fall = own
     still, how = bosses.still_there(stats, radius, fall)
     fixed = bosses.still_there(stats, radius, fall, moves="fixed")[0]
     if still >= 1.0 - 1e-9:
@@ -35757,8 +35774,8 @@ def delayed_landing_model(main: Skill | None, stats: dict, radius: float) -> tup
     return [raw_mod("DPS", "MORE", 100 * (still - 1), main.name)], [{
         "label": f"{main.name}: the boss still under it when it lands*", "value": f"x{still:.3f}",
         "confidence": "MEDIUM-LOW (the fall HIGH, game data; the boss's moves LOW)",
-        "basis": (f"{main.name} lands {fall:g} s after the cast at the targeted spot (its hidden fall time: RESEARCH65 "
-                  f"R65-8, HIGH; PoB scores it as landing); its {radius:.2f} m area finds the boss there with {how} "
+        "basis": (f"{main.name} lands {fall:g} s after the cast at the targeted spot{quality} (its hidden fall time: "
+                  f"RESEARCH65 R65-8, HIGH; PoB scores it as landing); its {radius:.2f} m area finds the boss there with {how} "
                   f"(MECHD9's reader rule): x{still:.3f}. Rows: the boss standing still x1 (PoB's); every move its mean "
                   f"length x{fixed:.3f}")}]
 

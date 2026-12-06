@@ -188,3 +188,18 @@ def test_a_totem_both_destroyed_and_left_keeps_both_readings_in_its_note():
     rate, how = models.totem_deaths([shock], shock, rates, killed=killed, leave={"Shockwave Totem": 0.05})
     assert rate == pytest.approx(alone + 0.05)
     assert "until the boss's hits destroy it" in how and "walks out of reach" in how
+
+
+# --- Conductive Runes' detonation delay at its quality (DELAYED_LANDING_STAT; AUDIT62 A62-28) ---
+def test_delayed_landing_reads_the_gems_own_delay_at_its_quality(monkeypatch):
+    monkeypatch.setitem(models.DELAYED_LANDING, "Conductive Runes", 0.3)  # (MECH-A's c07a2cd1, on master)
+    runes = Skill("Conductive Runes", 1, spell=True)
+    boss = {"_boss": bosses.WORST}
+    base_mods, base = models.delayed_landing_model(runes, boss, 1.4)
+    q20_mods, q20 = models.delayed_landing_model(runes, boss, 1.4, {"rune_hazard_detonate_time_ms": 200})
+    assert "0.3 s after" in base[0]["basis"]
+    assert "0.2 s after" in q20[0]["basis"] and "200 ms at its level and quality" in q20[0]["basis"]
+    assert q20_mods[0]["value"] == pytest.approx(100 * (bosses.still_there(boss, 1.4, 0.2)[0] - 1), abs=1e-3)
+    assert q20_mods[0]["value"] > base_mods[0]["value"]  # (a shorter delay: less cut)
+    comet = Skill("Comet", 1, spell=True)  # (no such stat: its table value)
+    assert models.delayed_landing_model(comet, boss, 1.4, {"rune_hazard_detonate_time_ms": 200}) ==         models.delayed_landing_model(comet, boss, 1.4)

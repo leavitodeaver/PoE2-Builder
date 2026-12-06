@@ -8296,8 +8296,12 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + fis_mods, hand_notes + fis_notes
             hit_cut(build, fis_mods, main.name)  # (MECHB57: the Fissures' hits a use, models.HIT_CUT_PER_USE)
         if main is not None and main.name in models.DELAYED_LANDING:  # (MECHB70, R65-8: the fall a moving boss leaves)
+            fall_stats = (next((x for x in build.call("activeSkills", levelStats=[main.name])["skills"]
+                                if x["name"] == main.name and x.get("group") == group["index"]), {}).get("levelStats")
+                          if group and main.name in models.DELAYED_LANDING_STAT else None)  # (MECHB115: quality)
             fall_mods, fall_notes = models.delayed_landing_model(main, stats,
-                                                                 number(stats.get("AreaOfEffectRadius")) / 10)
+                                                                 number(stats.get("AreaOfEffectRadius")) / 10,
+                                                                 fall_stats)
             hand_mods, hand_notes = hand_mods + fall_mods, hand_notes + fall_notes
         if main is not None and main.name == models.EYE:  # (GEM19: its first hit a use, 900% more, never read by PoB)
             eye_stats = build.call("stats", fields=["AverageDamage", "Speed", "TotalDPS"])
@@ -17879,7 +17883,11 @@ class Assumptions:
                 done.add(name)
                 sets = build.call("setRates", index=g["index"], active=n).get("sets") or []
                 radius = max((number(s.get("AreaOfEffectRadius")) for s in sets), default=0.0) / 10
-                _, fall_notes = models.delayed_landing_model(models.Skill(name, g["index"], spell=True), stats, radius)
+                side_stats = (next((x for x in build.call("activeSkills", levelStats=[name])["skills"]
+                                    if x["name"] == name and x.get("group") == g["index"]), {}).get("levelStats")
+                              if name in models.DELAYED_LANDING_STAT else None)  # (MECHB115: quality)
+                _, fall_notes = models.delayed_landing_model(models.Skill(name, g["index"], spell=True), stats, radius,
+                                                             side_stats)
                 if not fall_notes:
                     continue
                 scale = float(fall_notes[0]["value"][1:])
