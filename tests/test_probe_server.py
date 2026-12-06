@@ -967,3 +967,49 @@ def test_a_late_heartbeat_is_logged_with_which_part_was_late(tmp_path, monkeypat
     server.serve(keeper=False)
     log = (spool / "server.log").read_text(encoding="utf-8")
     assert "heartbeat late:" in log and "the write took" in log and "replaced" in log
+
+
+def test_two_handovers_in_a_row_each_take_the_free_server_lock(tmp_path, queue_dir, monkeypatch):
+    """(PERF29, the manager 5 Dec 19:47) A server holds its lock for life: after one handover the standing server holds
+    server-beside.lock, and the next handover refused ("a server already holds server-beside.lock"). Now each handover's
+    new server takes whichever lock is free; a handover while the last one's old server still drains (both locks held) is
+    refused with nothing touched; after two handovers one server accepts and answers probes, with a keeper again."""
+    monkeypatch.setenv("POE2_PROBE_NO_BOOKING", "1")
+    spool = tmp_path / "spool"
+    env = {**os.environ, "PC_QUEUE_DIR": str(queue_dir), "POE2_PROBE_NO_BREAKAWAY": "1", "POE2_PROBE_HOLD_GRACE": "1"}
+    tool = [sys.executable, str(ROOT / "tools" / "probe_server.py")]
+    run = lambda *a: subprocess.run(tool + [*a, "--spool", str(spool)], env=env, capture_output=True, text=True,  # noqa: E731
+                                    timeout=180, stdin=subprocess.DEVNULL, creationflags=ps.NO_WINDOW)
+    accepting = lambda: [b["job"] for b in ps.servers(spool) if b.get("state") == "accepting"]  # noqa: E731
+    run("start")
+    try:
+        assert _wait(lambda: len(accepting()) == 1, 60)
+        first = accepting()[0]
+        assert ps.free_server_lock(spool) == "server-beside.lock"  # the keeper's server holds server.lock
+        slow = _in_thread(argv=[sys.executable, "-c", TICKER, "16"], job="POE2T0", minutes=2, cwd=tmp_path, spool=spool)
+        assert _wait(lambda: any(len(b.get("running") or []) == 1 for b in ps.servers(spool)), 30)
+        out = run("handover")
+        assert out.returncode == 0, out.stderr
+        second = next(b["job"] for b in ps.servers(spool) if b["job"] != first)
+        refused = run("handover")  # the first server still drains its probe: both locks are held
+        assert refused.returncode == 2 and "both server locks" in refused.stderr
+        assert sorted(b["job"] for b in ps.servers(spool) if b.get("state") != "gone") == sorted([first, second])
+        slow[0].join(120)
+        assert slow[1]["r"].via == f"server {first}" and slow[1]["r"].code == 0  # finished on the old server
+        assert _wait(lambda: not (spool / "STOP").exists(), 60) and _wait(lambda: accepting() == [second], 30)
+        assert ps.free_server_lock(spool) == "server.lock"  # the standing server now holds server-beside.lock
+        out = run("handover")  # the second handover in a row: refused before this fix
+        assert out.returncode == 0, out.stderr
+        assert _wait(lambda: not (spool / "STOP").exists(), 60)
+        third = accepting()
+        assert len(third) == 1 and third[0] not in (first, second)
+        answer = client.probe([sys.executable, "-c", "print('third')"], job="POE2T0", minutes=2, cwd=tmp_path, spool=spool)
+        assert answer.via == f"server {third[0]}" and "third" in answer.output
+        keeper = lambda: ps._read_json(spool / "keeper.json")  # noqa: E731
+        assert _wait(lambda: keeper() and ps._alive(int(keeper()["pid"])), 60)
+        assert ps.free_server_lock(spool) == "server-beside.lock"
+    finally:
+        run("stop")
+        assert _wait(lambda: not any(b.get("state") != "gone" for b in ps.servers(spool)), 90)
+        info = ps._read_json(spool / "keeper.json")
+        assert _wait(lambda: not info or not ps._alive(int(info["pid"])), 30)

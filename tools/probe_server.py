@@ -950,6 +950,21 @@ class Server:
         return 0
 
 
+SERVER_LOCKS = ("server.lock", "server-beside.lock")  # (PERF29) a handover's new server takes whichever one is free
+
+
+def free_server_lock(spool: Path) -> str | None:
+    """(PERF29, the manager 5 Dec 19:47) The server lock no running server holds, or None. A server holds its lock for
+    life, so after PERF27's first handover the standing server held server-beside.lock and the next handover (which
+    always wanted server-beside.lock) refused. The two locks now alternate: each handover's new server takes the free one."""
+    for name in SERVER_LOCKS:
+        holder = _OneOnly(spool / name)
+        if holder.take():
+            holder.handle.close()
+            return name
+    return None
+
+
 def handover(spool: Path, wait_seconds: float = 90.0) -> int:
     """(PERF27) Replace the running server with this folder's code WITHOUT a gap: start a new server beside it (its own
     lock), and once that one is ACCEPTING, write STOP "handover <new name>": the old server drains (its running probes
@@ -960,13 +975,13 @@ def handover(spool: Path, wait_seconds: float = 90.0) -> int:
     if not before:
         print("probe_server: no server is up: use `start`", file=sys.stderr)
         return 2
-    for name in ("server-beside.lock",):
-        holder = _OneOnly(spool / name)
-        if not holder.take():
-            print(f"probe_server: a server already holds {name} (a handover is under way?)", file=sys.stderr)
-            return 2
-        holder.handle.close()
-    _detached([sys.executable, str(Path(__file__).resolve()), "serve", "--spool", str(spool), "--beside"], spool / "server.out")
+    lock = free_server_lock(spool)
+    if lock is None:
+        print(f"probe_server: both server locks ({', '.join(SERVER_LOCKS)}) are held: a handover is under way (the old "
+              "server still drains); try again once it has ended", file=sys.stderr)
+        return 2
+    _detached([sys.executable, str(Path(__file__).resolve()), "serve", "--spool", str(spool), "--lock", lock],
+              spool / "server.out")
     end = _now() + wait_seconds
     new = None
     while _now() < end and new is None:
@@ -1024,6 +1039,7 @@ def main(argv: list[str]) -> int:
     serve.add_argument("--no-holds", action="store_true", help="(tests only) don't read the queue's holds")
     serve.add_argument("--no-keeper", action="store_true", help="(tests) don't start a keeper")
     serve.add_argument("--beside", action="store_true", help="(handover) a lock of its own, beside a draining old server")
+    serve.add_argument("--lock", choices=SERVER_LOCKS, default=None, help="(PERF29: handover) the server lock to take")
     for name in ("start", "keep", "stop", "status", "handover"):
         sub.add_parser(name).add_argument("--spool", default=str(SPOOL))
     jobs = sub.add_parser("jobs", help="(PERF27) how many runs at once (1-4): the running server follows it within seconds")
@@ -1033,7 +1049,7 @@ def main(argv: list[str]) -> int:
     spool = Path(args.spool)
     spool.mkdir(parents=True, exist_ok=True)
     if args.what == "serve":
-        only = _OneOnly(spool / ("server-beside.lock" if args.beside else "server.lock"))
+        only = _OneOnly(spool / (args.lock or ("server-beside.lock" if args.beside else "server.lock")))
         if not only.take():
             print("probe_server: a server is already up on this spool", file=sys.stderr)
             return 0
