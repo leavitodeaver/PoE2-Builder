@@ -4483,7 +4483,8 @@ def stun_bar_stats(build: Build, found: list[models.Skill], main: models.Skill |
 def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | None) -> models.ParryPlan | None:
     """(MECHC98, AUDIT60 A60-74) the build's parry plan as Conditions' resolver makes it (models.parry_plan with the
     Heavy Stun reads; consumes when the main skill consumes Parried), for recovery.stun_bar_of's chosen-option gate;
-    None with no Parry / Refutation or a stand-in build (then the old ungated reading)."""
+    None with no Parry / Refutation or a stand-in build (then the old ungated reading); a real build whose reads fail
+    gets a plan that chooses neither (MECHC99, A61-18)."""
     from builder.search import bosses, recovery
 
     if not any(s.name in models.PARRY_SKILLS for s in found):
@@ -4494,8 +4495,13 @@ def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | 
                  "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT, "_texts": texts}
         stun = recovery.parry_stun_of(build) if any(s.name == "Parry" for s in found) else (0.0, "")
         refute = recovery.refutation_stun_of(build) if any(s.name == "Refutation" for s in found) else (0.0, "")
-    except Exception:  # (a stand-in build in a unit test)
-        return None
+    except Exception as error:  # (a stand-in build in a unit test: the old ungated reading)
+        if not isinstance(build, Build):
+            return None
+        # (MECHC99, AUDIT61 A61-18) a REAL build whose plan can't be made: neither option taken as chosen (no fill;
+        # the ungated fill a row), the error said, so a failure can't silently restore A60-74's overcount
+        return models.ParryPlan(0.0, 0.0, f"no parry plan (its reads failed: {type(error).__name__}: {error}"[:200]
+                                + "): no parry counted")
     eats = main is not None and main.name in models.PARRY_CONSUMERS
     return models.parry_plan(found, stats, bool(main is not None and main.attack), eats, stun, refute, 0.0,
                              models.parried_keep(build, main.name) if eats else 0.0)

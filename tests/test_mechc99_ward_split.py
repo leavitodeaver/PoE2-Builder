@@ -74,3 +74,16 @@ def test_ward_life_split_only_when_both_overspend(monkeypatch):
         assert a.ward_life_split([], [SAC], feeds) == (feeds, None, "")
     finally:
         _Request.forbid_ledger_entries = ()
+
+
+# AUDIT61 A61-18: a REAL build whose parry plan can't be made chooses neither option (no Stun Bar fill), not the old
+# ungated reading; a stand-in build keeps the old reading.
+def test_stun_bar_plan_fails_closed_for_a_real_build():
+    from builder.search import assumptions, recovery
+    from builder.search.state import Build
+
+    found = [models.Skill.of({"name": "Parry", "group": 1})]
+    real = Build.__new__(Build)  # (no engine: every read fails)
+    plan = assumptions.stun_bar_plan(real, found, None)
+    assert plan is not None and plan.how.startswith("no parry plan") and recovery.parry_chosen(plan) == (False, False)
+    assert assumptions.stun_bar_plan(object(), found, None) is None  # a stand-in: the old reading
