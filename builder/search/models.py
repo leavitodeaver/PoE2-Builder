@@ -13008,14 +13008,22 @@ def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: 
 # to feed it, and doesn't press what loses): Enrage is pressed in the headline only where its cycle beats never
 # pressing; rows give both. Puppet Master (command_uses, MECH-B's) already counts Enrage presses each 4 s without this
 # cost: named as a hook in RAMP15's hand-back, not changed here.
-REAVER_SUMMON = "Skeletal Reaver Minion"
-REAVER_RAGE_ON_HIT, REAVER_SPEED_PER_RAGE, REAVER_RESUMMON, REAVER_ENRAGE_CAST = 2.0, 3.0, 12.0, 1.0
-REAVER_DEGEN, REAVER_DEGEN_MORE = 1.0, 0.20  # (% of Life a second, 60 a minute; 20% more each second)
-REAVER_ATTACK_TIME = 0.83  # (Minions.lua RaisedSkeletonReaver attackTime)
-REAVER_ENTRY = "model-ramp15-reaver-enrage"
+# RECONCILED (the manager, 5 Dec 20:07) with MECHB113's b18c6ddb (mechb110-c): the Reavers' deaths and revive downtime are
+# MECH-B's (minion_boss_kill_rates charges the Enrage deaths wherever the build presses Enrage at its Command rate,
+# command_every). Where that code is present (feature-detected: models.reaver_enrage_seconds / reaver_enrage_rate, by
+# Assumptions.reaver_enrage), this model gives the Rage only, over the Reavers' ALIVE time (reaver_rage_alive: half a
+# press interval unenraged after a revive, the 1 s cast, then MECH-B's enraged life), the press being the build's own
+# Command choice (the search's press rate; 0: no Rage, no deaths); without it, the whole cycle above (deaths, revive and
+# the choice its own), so the downtime is never counted twice.
+ENRAGE_SUMMON = "Skeletal Reaver Minion"
+ENRAGE_RAGE_ON_HIT, ENRAGE_SPEED_PER_RAGE, ENRAGE_RESUMMON, ENRAGE_CAST = 2.0, 3.0, 12.0, 1.0
+ENRAGE_DEGEN_PCT, ENRAGE_DEGEN_MORE = 1.0, 0.20  # (% of Life a second, 60 a minute; 20% more each second)
+ENRAGE_ATTACK_TIME = 0.83  # (Minions.lua RaisedSkeletonReaver attackTime)
+ENRAGE_ENTRY = "model-ramp15-reaver-enrage"
+ENRAGE_LIFE_CAP = 600.0  # (s: MECHB113's REAVER_CAP_SECONDS, an enraged life its regeneration keeps up with)
 
 
-def reaver_enraged_life(degen: float = REAVER_DEGEN, more: float = REAVER_DEGEN_MORE, linear: bool = False) -> float:
+def reaver_enraged_life(degen: float = ENRAGE_DEGEN_PCT, more: float = ENRAGE_DEGEN_MORE, linear: bool = False) -> float:
     """Seconds an enraged Reaver lives (its whole Life lost; no recovery read): compounding `more` a second (headline,
     continuous) or `more` added a second (the row)."""
     if degen <= 0:
@@ -13026,58 +13034,112 @@ def reaver_enraged_life(degen: float = REAVER_DEGEN, more: float = REAVER_DEGEN_
     return math.log(1 + 100 * k / degen) / k if k > 0 else 100 / degen
 
 
-def reaver_enrage_cycle(hits: float, inc: float, effect: float = 1.0, life: float | None = None,
-                        resummon: float = REAVER_RESUMMON, cap: float = RAGE_MAXIMUM, step: float = 0.01
-                        ) -> tuple[float, float]:
-    """(the Reavers' DPS over one Enrage cycle / PoB's never-enraged DPS, mean Rage while enraged) at `hits` a second
-    unenraged and `inc` increased attack speed (a fraction)."""
-    life = reaver_enraged_life() if life is None else life
-    if hits <= 0 or not math.isfinite(life):
-        return 1.0, 0.0
+def reaver_rage_area(hits: float, inc: float, effect: float, life: float, cap: float = RAGE_MAXIMUM,
+                     step: float = 0.01) -> tuple[float, float]:
+    """(the integral over `life` enraged seconds of the Reavers' DPS / their never-enraged DPS, mean Rage) from 0 Rage."""
     t, rage, wait, area, rage_area = 0.0, 0.0, 0.0, 0.0, 0.0
     while t < life:
-        speed = (1 + inc + REAVER_SPEED_PER_RAGE / 100 * rage * effect) / (1 + inc)
+        speed = (1 + inc + ENRAGE_SPEED_PER_RAGE / 100 * rage * effect) / (1 + inc)
+        if rage >= cap:  # (held at the cap from here: the rest in one step)
+            area += (1 + rage * effect / 100) * speed * (life - t)
+            rage_area += rage * (life - t)
+            break
         wait -= step
         if wait <= 0:  # (a gain on the next hit, at most one per 0.5 s)
-            rage = min(cap, rage + REAVER_RAGE_ON_HIT)
+            rage = min(cap, rage + ENRAGE_RAGE_ON_HIT)
             wait += max(1 / (hits * speed), RAGE_HIT_GAP)
         area += (1 + rage * effect / 100) * speed * step
         rage_area += rage * step
         t += step
-    return area / (REAVER_ENRAGE_CAST + life + resummon), rage_area / life
+    return area, (rage_area / life if life > 0 else 0.0)
+
+
+def reaver_enrage_cycle(hits: float, inc: float, effect: float = 1.0, life: float | None = None,
+                        resummon: float = ENRAGE_RESUMMON, cap: float = RAGE_MAXIMUM, step: float = 0.01
+                        ) -> tuple[float, float]:
+    """(the Reavers' DPS over one Enrage cycle / PoB's never-enraged DPS, mean Rage while enraged) at `hits` a second
+    unenraged and `inc` increased attack speed (a fraction): RAMP15's own cycle, its deaths and revive included."""
+    life = reaver_enraged_life() if life is None else life
+    if hits <= 0 or not math.isfinite(life):
+        return 1.0, 0.0
+    area, rage = reaver_rage_area(hits, inc, effect, life, cap, step)
+    return area / (ENRAGE_CAST + life + resummon), rage
+
+
+def reaver_rage_alive(hits: float, inc: float, effect: float, life: float, delay: float) -> tuple[float, float]:
+    """(RAMP15, reconciled with MECHB113) (the Reavers' DPS while ALIVE / PoB's never-enraged DPS, mean Rage): `delay` s
+    alive unenraged after a revive (half the press interval: MECHB113's reading), the 1 s Enrage cast (no attacks), then
+    `life` s enraged (capped at ENRAGE_LIFE_CAP); deaths and the revive are MECH-B's (minion_boss_kill_rates)."""
+    life = min(life, ENRAGE_LIFE_CAP)
+    if hits <= 0 or life <= 0:
+        return 1.0, 0.0
+    area, rage = reaver_rage_area(hits, inc, effect, life)
+    return (delay + area) / (delay + ENRAGE_CAST + life), rage
 
 
 def reaver_enrage_model(hits: float, inc: float, quality: float, group: int | None,
-                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Skeletal Reavers' Enrage as a play choice (see above); `hits` the Reavers' hits a second (PoB's,
-    unenraged), `inc` their increased attack speed (a fraction), `quality` their gem's (Rage effect)."""
-    if REAVER_ENTRY in forbidden or hits <= 0:
+                        forbidden: set[str] = frozenset(),
+                        mechb: tuple[float, float] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Skeletal Reavers' Enrage (see above); `hits` the Reavers' hits a second (PoB's, unenraged), `inc`
+    their increased attack speed (a fraction), `quality` their gem's (Rage effect). `mechb` (the manager 20:07, the
+    reconcile with MECHB113): (the build's Enrage press interval, models.command_every: inf when not pressed; the
+    enraged life MECH-B's reaver_enrage_seconds reads) where MECH-B's code charges the Enrage deaths in
+    minion_boss_kill_rates: then this model gives the Rage only, over the Reavers' ALIVE time (reaver_rage_alive), and
+    the press is the build's Command choice (the search's press rate); without it (None), RAMP15's own cycle and choice."""
+    if ENRAGE_ENTRY in forbidden or hits <= 0:
         return [], []
     effect = 1 + quality / 100
-    head, rage = reaver_enrage_cycle(hits, inc, effect)
-    lin, _ = reaver_enrage_cycle(hits, inc, effect, reaver_enraged_life(linear=True))
     life, life_lin = reaver_enraged_life(), reaver_enraged_life(linear=True)
+    head, rage = reaver_enrage_cycle(hits, inc, effect)
+    lin, _ = reaver_enrage_cycle(hits, inc, effect, life_lin)
+    rage_words = (f"enraged, a Reaver gains {ENRAGE_RAGE_ON_HIT:g} Rage a hit (one gain per {RAGE_HIT_GAP:g} s, "
+                  f"{RAGE_MAXIMUM:g} max: UNVERIFIED for a minion) at {hits:.2f} hits a second ({inc:.0%} increased "
+                  f"attack speed read from PoB's rate), each Rage 1% more Attack damage and {ENRAGE_SPEED_PER_RAGE:g}% "
+                  f"increased attack speed (x{effect:.2f} Rage effect from quality)")
+    label = "Skeletal Reavers' Enrage: Rage against a timed death*"
+    if mechb is not None:
+        every, mb_life = mechb
+        own = (f"RAMP15's own whole cycle (its {life:.1f} s life, {ENRAGE_RESUMMON:g} s revive): x{head:.3f}")
+        if not math.isfinite(every) or every <= 0:
+            return [], [{
+                "label": label, "value": "x1.000", "confidence": "MEDIUM-LOW", "entry": ENRAGE_ENTRY,
+                "basis": (f"the build doesn't Command Enrage (its press rate 0), so no Rage and no Enrage deaths "
+                          f"(MECH-B's minion_boss_kill_rates): x1. Row, pressed: {own}"),
+                "play": f"Enrage not pressed. Pressed, {own}"}]
+        delay = every / 2
+        alive, rage = reaver_rage_alive(hits, inc, effect, mb_life, delay)
+        mods = []
+        if abs(alive - 1) > 1e-6:
+            mods = in_group([line("Minions deal 1% more Attack Damage", 100 * (alive - 1), skill=ENRAGE_SUMMON,
+                                  tag=ENRAGE_ENTRY)], group, {ENRAGE_SUMMON})
+        shown = f"{mb_life:.1f} s" if mb_life < ENRAGE_LIFE_CAP else "never (its regeneration keeps up)"
+        return mods, [{
+            "label": label, "value": f"x{alive:.3f} while alive", "confidence": "MEDIUM-LOW", "entry": ENRAGE_ENTRY,
+            "basis": (f"{rage_words}, {rage:.1f} Rage on average while enraged. The build Commands Enrage every "
+                      f"{every:.2f} s: a revived Reaver attacks {delay:.2f} s unenraged, {ENRAGE_CAST:g} s casting it, "
+                      f"then lives {shown} enraged (MECH-B's reaver_enrage_seconds, net of its regeneration): x{alive:.3f} "
+                      "of PoB's DPS while alive. Its deaths and the revive are MECH-B's (minion_boss_kill_rates' "
+                      f"Reaver uptime), not counted here. Rows: never pressed (a press rate of 0): x1; {own}"),
+            "play": (f"Command Enrage: Rage while your Reavers live (x{alive:.3f} while alive; their deaths cost uptime: "
+                     "see the minion deaths row). Not pressed: x1")}]
     press = head > 1 + 1e-6
     mods = []
     if press:
-        mods = in_group([line("Minions deal 1% more Attack Damage", 100 * (head - 1), skill=REAVER_SUMMON,
-                              tag=REAVER_ENTRY)], group, {REAVER_SUMMON})
+        mods = in_group([line("Minions deal 1% more Attack Damage", 100 * (head - 1), skill=ENRAGE_SUMMON,
+                              tag=ENRAGE_ENTRY)], group, {ENRAGE_SUMMON})
     return mods, [{
-        "label": "Skeletal Reavers' Enrage: Rage against a timed death*", "value": f"x{max(head, 1.0):.3f}",
-        "confidence": "MEDIUM-LOW", "entry": REAVER_ENTRY,
-        "basis": (f"enraged, a Reaver gains {REAVER_RAGE_ON_HIT:g} Rage a hit (one gain per {RAGE_HIT_GAP:g} s, "
-                  f"{RAGE_MAXIMUM:g} max: UNVERIFIED for a minion) at {hits:.2f} hits a second ({inc:.0%} increased attack "
-                  f"speed read from PoB's rate), each Rage 1% more Attack damage and {REAVER_SPEED_PER_RAGE:g}% increased "
-                  f"attack speed (x{effect:.2f} Rage effect from quality), {rage:.1f} Rage on average; it loses 1% Life a "
-                  f"second, 20% more each second, dead in {life:.1f} s, then {REAVER_RESUMMON:g} s to revive and a "
-                  f"{REAVER_ENRAGE_CAST:g} s cast: x{head:.3f} of PoB's never-enraged DPS over the cycle. "
+        "label": label, "value": f"x{max(head, 1.0):.3f}",
+        "confidence": "MEDIUM-LOW", "entry": ENRAGE_ENTRY,
+        "basis": (f"{rage_words}, {rage:.1f} Rage on average; it loses 1% Life a "
+                  f"second, 20% more each second, dead in {life:.1f} s, then {ENRAGE_RESUMMON:g} s to revive and a "
+                  f"{ENRAGE_CAST:g} s cast: x{head:.3f} of PoB's never-enraged DPS over the cycle. "
                   + (f"Pressed (it pays). " if press else "Not pressed (it loses): x1. ")
                   + f"Rows: the Life loss growing linearly (dead in {life_lin:.1f} s): x{lin:.3f}; never pressed: x1. "
                   "The build's minion Life recovery isn't read (it would lengthen the enraged life)"),
         "play": (f"Command Enrage when your Reavers are up: they gain Rage until the Life loss kills them ({life:.0f} s), "
-                 f"then revive in {REAVER_RESUMMON:g} s. With it x{head:.3f}, without it x1" if press else
+                 f"then revive in {ENRAGE_RESUMMON:g} s. With it x{head:.3f}, without it x1" if press else
                  f"Don't Command Enrage: its Life loss kills the Reavers in {life:.0f} s and they're gone "
-                 f"{REAVER_RESUMMON:g} s, more than their Rage gives back (with it x{head:.3f})")}]
+                 f"{ENRAGE_RESUMMON:g} s, more than their Rage gives back (with it x{head:.3f})")}]
 
 
 # The hit cut on GEM's models (GEM33; the manager 16:00 / 18:15 from MECH99's hit-cut survey, MECHB52's helper): a model

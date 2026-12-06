@@ -95,7 +95,7 @@ def test_a_reaver_main_reaches_the_enrage_model(engine):
     a = Assumptions.__new__(Assumptions)
     a.build = B()
     names = [s.get("name") for s in engine.call("activeSkills")["skills"]]
-    assert models.REAVER_SUMMON in names, names
+    assert models.ENRAGE_SUMMON in names, names
     mods, notes = a.reaver_enrage()
     print("Reaver:", notes)
-    assert notes and notes[0]["entry"] == models.REAVER_ENTRY and "hits a second" in notes[0]["basis"]
+    assert notes and notes[0]["entry"] == models.ENRAGE_ENTRY and "hits a second" in notes[0]["basis"]

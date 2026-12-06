@@ -10637,13 +10637,28 @@ class Assumptions:
                                           else rates.get(s["group"], 0.0))
                 for s in raw}
 
+    @staticmethod
+    def reaver_mechb(raw: dict) -> tuple[float, float] | None:
+        """(RAMP15, the manager's reconcile of 5 Dec 20:07) Where MECH-B's Enrage-death code is present (MECHB113's
+        models.reaver_enrage_seconds / reaver_enrage_rate, charged in minion_boss_kill_rates), (the build's Enrage press
+        interval, models.command_every with MECH-B's COMMANDS cooldown and cast, inf when not pressed; the enraged life
+        reaver_enrage_seconds gives with no regeneration read: its regeneration share is minion_boss_kill_rates' own, not
+        kept, so this life is MECH-B's or shorter, a lower reading of the Rage); None without that code (RAMP15's own
+        cycle then counts the deaths)."""
+        seconds, rate = getattr(models, "reaver_enrage_seconds", None), getattr(models, "reaver_enrage_rate", None)
+        if not callable(seconds) or not callable(rate):
+            return None
+        cooldown, cast = next(((c, t) for n, c, t in models.COMMANDS.get("Skeletal Reaver", []) if n == "Enrage"), (4.0, 1.0))
+        every = models.command_every(models.Skill.of(raw), cooldown, cast)
+        return every, float(seconds(0.0))
+
     def reaver_enrage(self, skills: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
         """(RAMP15, models.reaver_enrage_model) Skeletal Reavers' Enrage as a play choice: the Reaver group's minions'
         hits a second (the main group's Minion.Speed x hit chance, another group's useRates minionSpeed), their
-        increased attack speed read from that rate (models.REAVER_ATTACK_TIME), the gem's quality (Rage effect)."""
+        increased attack speed read from that rate (models.ENRAGE_ATTACK_TIME), the gem's quality (Rage effect)."""
         build = self.build
         raw = [s for s in (skills if skills is not None else build.call("activeSkills")["skills"])
-               if isinstance(s, dict) and not s.get("disabled") and s.get("name") == models.REAVER_SUMMON and s.get("group") is not None]
+               if isinstance(s, dict) and not s.get("disabled") and s.get("name") == models.ENRAGE_SUMMON and s.get("group") is not None]
         if not raw:
             return [], []
         group_index = raw[0]["group"]
@@ -10656,13 +10671,14 @@ class Assumptions:
             rows = build.call("useRates", indices=[group_index])["rates"]
             speed, chance = (number(rows[0].get("minionSpeed")) if rows else 0.0), 1.0
         quality = next((number(gem.get("quality")) for grp in build.groups() if grp.get("index") == group_index
-                        for gem in grp.get("gems") or [] if gem.get("name") == models.REAVER_SUMMON), 0.0)
-        inc = max(0.0, speed * models.REAVER_ATTACK_TIME - 1)
+                        for gem in grp.get("gems") or [] if gem.get("name") == models.ENRAGE_SUMMON), 0.0)
+        inc = max(0.0, speed * models.ENRAGE_ATTACK_TIME - 1)
         try:
             forbidden = set(build.ctx.request.forbid_ledger_entries)
         except AttributeError:  # (a test double)
             forbidden = set()
-        return models.reaver_enrage_model(speed * min(chance, 1.0), inc, quality, group_index, forbidden)
+        return models.reaver_enrage_model(speed * min(chance, 1.0), inc, quality, group_index, forbidden,
+                                          self.reaver_mechb(raw[0]))
 
     def companion_rune_inputs(self, texts: list[str], main) -> tuple[float, str, float, list[tuple[str, float, int]],
                                                                     float | None]:

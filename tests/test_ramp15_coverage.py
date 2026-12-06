@@ -108,16 +108,16 @@ def test_ice_shard_duration_is_pobs_180_ms_on_its_only_skill():
 
 # ---- batch 2: Skeletal Reavers' Enrage (models.reaver_enrage_model) ----
 def test_the_reaver_constants_are_pobs():
-    assert models.REAVER_DEGEN * 60 == _pob_const("EnrageSkeletonReaverMinion", "reaver_enrage_base_life_%_degen_per_minute")
-    assert models.REAVER_DEGEN_MORE * 100 == _pob_const("EnrageSkeletonReaverMinion", "reaver_enrage_decay_rate_increase_+%_final")
-    assert models.REAVER_RAGE_ON_HIT == _pob_const("EnrageSkeletonReaverMinion", "gain_x_rage_on_attack_hit")
-    assert models.REAVER_RESUMMON * 1000 == _pob_const("SummonSkeletalReaversPlayer", "minion_base_resummon_time_ms")
-    assert models.REAVER_SPEED_PER_RAGE == _pob_const("SummonSkeletalReaversPlayer", "attack_speed_+%_per_rage")
+    assert models.ENRAGE_DEGEN_PCT * 60 == _pob_const("EnrageSkeletonReaverMinion", "reaver_enrage_base_life_%_degen_per_minute")
+    assert models.ENRAGE_DEGEN_MORE * 100 == _pob_const("EnrageSkeletonReaverMinion", "reaver_enrage_decay_rate_increase_+%_final")
+    assert models.ENRAGE_RAGE_ON_HIT == _pob_const("EnrageSkeletonReaverMinion", "gain_x_rage_on_attack_hit")
+    assert models.ENRAGE_RESUMMON * 1000 == _pob_const("SummonSkeletalReaversPlayer", "minion_base_resummon_time_ms")
+    assert models.ENRAGE_SPEED_PER_RAGE == _pob_const("SummonSkeletalReaversPlayer", "attack_speed_+%_per_rage")
     minions = pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Minions.lua").read_text(encoding="utf-8")
     reaver = minions[minions.find('minions["RaisedSkeletonReaver"]'):]
-    assert float(re.search(r"attackTime = ([\d.]+)", reaver).group(1)) == models.REAVER_ATTACK_TIME
+    assert float(re.search(r"attackTime = ([\d.]+)", reaver).group(1)) == models.ENRAGE_ATTACK_TIME
     skills = pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua").read_text(encoding="utf-8")
-    assert 'name = "Skeletal Reaver Minion"' in skills and models.REAVER_SUMMON == "Skeletal Reaver Minion"
+    assert 'name = "Skeletal Reaver Minion"' in skills and models.ENRAGE_SUMMON == "Skeletal Reaver Minion"
 
 
 def test_an_enraged_reaver_dies_once_its_growing_life_loss_takes_all_its_life():
@@ -134,10 +134,10 @@ def test_enrage_is_pressed_only_where_its_cycle_pays():
     fast, notes = models.reaver_enrage_model(4.0, 2.0, 20.0, 3)
     assert fast == [] and "Not pressed" in notes[0]["basis"] and notes[0]["value"] == "x1.000"
     assert models.reaver_enrage_model(0.0, 0.0, 0.0, 3) == ([], [])
-    assert models.reaver_enrage_model(1.2, 0.0, 0.0, 3, {models.REAVER_ENTRY}) == ([], [])
+    assert models.reaver_enrage_model(1.2, 0.0, 0.0, 3, {models.ENRAGE_ENTRY}) == ([], [])
 
 
-def test_assumptions_reads_the_reaver_group():
+def test_assumptions_reads_the_reaver_group(monkeypatch):
     from builder.search.assumptions import Assumptions
 
     class B:
@@ -156,15 +156,52 @@ def test_assumptions_reads_the_reaver_group():
         def groups(self):
             return [{"index": 2, "gems": [{"name": "Skeletal Reaver Minion", "quality": 0}]}]
 
+    if hasattr(models, "reaver_enrage_seconds"):  # (RAMP15's own path; the MECH-B path: the test below)
+        monkeypatch.delattr(models, "reaver_enrage_seconds")
     a = Assumptions.__new__(Assumptions)
     for main in (2, 1):
         a.build = B()
         a.build.main = main
         mods, notes = a.reaver_enrage()
-        assert mods and notes[0]["entry"] == models.REAVER_ENTRY, (main, notes)
+        assert mods and notes[0]["entry"] == models.ENRAGE_ENTRY, (main, notes)
 
 
 @pytest.mark.parametrize("stat", ["reaver_enrage_base_life_%_degen_per_minute", "reaver_enrage_decay_rate_increase_+%_final"])
 def test_ramp15_batch2_covered(stat):
     got = coverage.stat_covered(coverage.stat_entries(), stat, "Enrage")
     assert got is not None and "ramp15" in got[1], got
+
+
+# ---- the reconcile with MECHB113 (the manager, 5 Dec 20:07): deaths MECH-B's where its code is present ----
+def test_with_mechb_the_model_gives_the_rage_over_the_alive_time_only():
+    area, _ = models.reaver_rage_area(1.2, 0.0, 1.0, 16.0)
+    alive, _ = models.reaver_rage_alive(1.2, 0.0, 1.0, 16.0, 2.0)
+    assert alive == pytest.approx((2.0 + area) / (2.0 + models.ENRAGE_CAST + 16.0))
+    mods, notes = models.reaver_enrage_model(1.2, 0.0, 0.0, 3, mechb=(4.0, 16.0))
+    assert mods and mods[0]["scale"] == pytest.approx(100 * (alive - 1), abs=1e-3)
+    own, _ = models.reaver_enrage_cycle(1.2, 0.0, 1.0)
+    assert alive > own  # (no revive downtime in it: MECH-B's minion_boss_kill_rates charges that)
+    assert "MECH-B's" in notes[0]["basis"] and "not counted here" in notes[0]["basis"]
+    # the fast Reavers: their own cycle says don't press, but where the build presses, the Rage alone still pays
+    fast, notes = models.reaver_enrage_model(4.0, 2.0, 20.0, 3, mechb=(4.0, 16.0))
+    assert fast and fast[0]["scale"] > 0
+    none, notes = models.reaver_enrage_model(1.2, 0.0, 0.0, 3, mechb=(float("inf"), 16.0))
+    assert none == [] and notes[0]["value"] == "x1.000" and "press rate 0" in notes[0]["basis"]
+    # an enraged life the regeneration keeps up with (MECH-B's inf): capped, Rage held
+    held, _ = models.reaver_rage_alive(1.2, 0.0, 1.0, float("inf"), 2.0)
+    assert held == pytest.approx(models.reaver_rage_alive(1.2, 0.0, 1.0, models.ENRAGE_LIFE_CAP, 2.0)[0])
+
+
+def test_assumptions_feature_detects_mechb(monkeypatch):
+    from builder.search import assumptions as A
+
+    raw = {"name": "Skeletal Reaver Minion", "group": 2}
+    if hasattr(models, "reaver_enrage_seconds"):
+        monkeypatch.delattr(models, "reaver_enrage_seconds")
+    assert A.Assumptions.reaver_mechb(raw) is None  # (without MECH-B's code: RAMP15's own cycle)
+    monkeypatch.setattr(models, "reaver_enrage_seconds", lambda g, mode="compound", reset=float("inf"): 15.0,
+                        raising=False)
+    monkeypatch.setattr(models, "reaver_enrage_rate", lambda r, s, d: r, raising=False)
+    every, life = A.Assumptions.reaver_mechb(raw)
+    assert every == pytest.approx(4.0) and life == 15.0  # (Enrage's 4 s cooldown, no chosen press rate)
+    assert A.Assumptions.reaver_mechb({**raw, "summon": {"pressRate": 0}})[0] == float("inf")
