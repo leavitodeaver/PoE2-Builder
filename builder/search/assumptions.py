@@ -9748,6 +9748,12 @@ class Assumptions:
         if any(s.name == models.HERALD_OF_PLAGUE for s in found):  # (MECH110: its Poison spread from killed adds)
             hp_mods, hp_notes = models.herald_of_plague_model(found, stats, forbidden)
             hand_mods, hand_notes = hand_mods + hp_mods, hand_notes + hp_notes
+            # (BEAST11, A62-40: its quality's Hinder on the boss at the same spreads, models.herald_hinder_mods)
+            hh_chance = max((models.number((r.get("levelStats") or {}).get(models.HERALD_HINDER_STAT)) for r in build.call(
+                "activeSkills", levelStats=[models.HERALD_OF_PLAGUE])["skills"]
+                if r.get("name") == models.HERALD_OF_PLAGUE and not r.get("disabled")), default=0.0)
+            hh_mods, hh_notes = models.herald_hinder_mods(stats, hh_chance, [e["text"] for e in source_lines], forbidden)
+            hand_mods, hand_notes = hand_mods + hh_mods, hand_notes + hh_notes
         if any(s.name == models.HARBINGER for s in found):  # (GEM47, R65-6: its apparitions, PoB 0)
             hb_mods, hb_notes = self.harbinger(found, main, main_types, stats, forbidden)
             hand_mods, hand_notes = hand_mods + hb_mods, hand_notes + hb_notes

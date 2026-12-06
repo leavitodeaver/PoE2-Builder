@@ -93,8 +93,10 @@ def test_enemy_count_caps_and_the_zero_grenade_stat_are_covered():
 
 def test_other_target_stats_are_covered():
     covered = stat_entries()
-    for stat, skill in (("hinder_chance_%_on_spreading_poioson", "Herald of Plague"),
-                        ("lightning_spear_additional_number_to_split_when_charged", "Lightning Spear"),
+    # (BEAST11, AUDIT62 A62-40: Herald of Plague's Hinder moved to its own model entry)
+    assert stat_covered(covered, "hinder_chance_%_on_spreading_poioson", "Herald of Plague") == (
+        "model", "model-beast11-herald-plague-hinder")
+    for stat, skill in (("lightning_spear_additional_number_to_split_when_charged", "Lightning Spear"),
                         ("projectiles_can_split_from_terrain", "Lightning Spear"),
                         ("modifiers_to_number_of_projectiles_instead_apply_to_number_of_targets_projectile_pierces",
                          "Soaring Midnight")):

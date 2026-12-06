@@ -51449,3 +51449,78 @@ def acidic_burst_mods(factor: float, burst: float) -> list[dict]:
     if burst > 0:
         mods.append(added_input("AcidicBurst", burst))
     return mods
+
+
+# (BEAST11; AUDIT62 A62-40, the manager 03:38: BEAST10's 03:17 'RE-VERIFIED 0' for hinder_chance_%_on_spreading_poioson
+# held only on a lone boss) Herald of Plague's quality: "has a chance to also Hinder them" (ActiveSkills herald_of_plague,
+# 26650308; PoB act_dex.lua HeraldOfPlaguePlayer qualityStats hinder_chance_%_on_spreading_poioson 1 a quality point, no
+# base chance; PoB maps the stat nowhere: checked SkillStatMap / ModParser / ModCache, no "spreading_poioson"). Carriers:
+# the gem's quality only (checked: Stats id over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills of 26650308, and
+# PoB's Data/Skills: HeraldOfPlaguePlayer alone; second source poe2db: unreachable 6 Dec (the fetch proxy), UNVERIFIED).
+# The rate from the build (CLAUDE.md's second rule): Hinder lands on the boss each time a Poison spreads onto it, i.e. at
+# herald_of_plague_model's own reading: the preset's add kills a second (AddKillsPerSecond) x the main skill's Poison
+# chance a hit (the add Poisoned when it dies), each add taken to die beside the boss (that model's headline play; row: out
+# of reach, 0), x the quality's chance. A lone boss: no add dies, 0 (HIGH). Hinder (KeywordPopups Hinder): "Slows
+# movement speed by 30% unless otherwise specified ... a duration of 4 seconds" (x the "increased Hinder Duration" lines,
+# duration_scale); on the Unique boss a Slow is 50% less (as the Tornado's / MOVE_SLOWS': TORNADO_SLOW_UNIQUE when it is on
+# the base, else 0.5). Spreads taken as random in time: Hindered 1 - e^(-rate x duration) of the fight (the lower reading
+# against regular arrivals' min(1, rate x duration)). Entered as MECH-D's movement-only Slows are (8b79100a): an enemy
+# MovementSpeed INC of -15 x the share, which makes PoB's Slowed condition true (CalcPerform 847-856) for 'against Slowed
+# Enemies' lines (no boss hit moves: movement only); as Bitter Dead's rune (MECHD18) those on / off lines (poison41's
+# Poison duration, the one player line: POISON_VS_SLOWED) are taken back to the share. Not set: PoB's Hindered box (the
+# 'against Hindered Enemies' lines: 13 ModCache keys, e.g. "25% increased Damage with Hits against Hindered Enemies"):
+# an UNDERCOUNT on add presets, labelled (the box belongs to conditions' debuff_uptime; a hook would add this share as its
+# _debuff_extra, routed).
+HERALD_HINDER_STAT = "hinder_chance_%_on_spreading_poioson"
+HERALD_HINDER_ENTRY = "model-beast11-herald-plague-hinder"
+HINDER_SLOW = 30.0  # % movement speed (KeywordPopups Hinder)
+HINDER_SECONDS = 4.0  # s (KeywordPopups Hinder)
+HERALD_POISON_VS_SLOWED = re.compile(r"^(\d+(?:\.\d+)?)% increased Duration of Poisons you inflict against Slowed "
+                                     r"Enemies$", re.I)  # (MECHD18's POISON_VS_SLOWED, mech4; the same wording)
+
+
+def herald_hinder_share(kills: float, poison_chance: float, quality_chance: float,
+                        scale: float = 1.0) -> tuple[float, float]:
+    """(Hinders a second on the boss, Hindered share of the fight) from Herald of Plague's quality (the note above).
+    `kills`: add kills a second; `poison_chance`: 0-1, an add Poisoned when it dies; `quality_chance`: the stat, in %;
+    `scale`: the Hinder Duration lines (duration_scale)."""
+    rate = max(kills, 0.0) * min(max(poison_chance, 0.0), 1.0) * min(max(quality_chance, 0.0), 100.0) / 100.0
+    return rate, (1.0 - math.exp(-rate * HINDER_SECONDS * max(scale, 0.0)) if rate > 0 else 0.0)
+
+
+def herald_hinder_mods(stats: dict, quality_chance: float, texts: list[str],
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the boss Hindered (a movement Slow) by Herald of Plague's quality at its share (the note above)."""
+    if HERALD_HINDER_ENTRY in forbidden or quality_chance <= 0:
+        return [], []
+    kills = max(number(stats.get("AddKillsPerSecond")), 0.0)
+    chance = min(max(number(stats.get("PoisonChancePerHit")), 0.0), 100.0) / 100.0
+    scale = duration_scale(list(texts), "Hinder")
+    rate, up = herald_hinder_share(kills, chance, quality_chance, scale)
+    label = "Herald of Plague (quality): the boss Hindered when a Poison spreads onto it*"
+    basis = (f"{quality_chance:g}% chance to Hinder on each spread (the gem's quality): the preset's {kills:.3f} add kills "
+             f"a second x your main skill's {chance:.0%} Poison chance a hit (herald_of_plague_model's reading; each add "
+             f"taken to die beside the boss, its headline play) = {rate:.3f} Hinders a second, "
+             f"{HINDER_SECONDS * scale:g} s each (KeywordPopups Hinder x your Hinder Duration lines)")
+    if up <= 0:
+        return [], [{"label": label, "value": "0", "confidence": "HIGH" if kills <= 0 else "MEDIUM-LOW",
+                     "entry": HERALD_HINDER_ENTRY,
+                     "basis": basis + (": no enemy but the boss dies in this fight (AddKillsPerSecond 0), so no Poison "
+                                       "spreads onto it" if kills <= 0 else ": no Hinder lands"), "play": ""}]
+    unique = float(globals().get("TORNADO_SLOW_UNIQUE", 0.5))
+    slow = HINDER_SLOW * unique
+    mods = [raw_mod("MovementSpeed", "INC", -slow * up, tag="HeraldHinder", enemy=True)]
+    vs_slowed = sum(float(m.group(1)) for t in texts or () if (m := HERALD_POISON_VS_SLOWED.match(t.strip())))
+    weighted = ""
+    if vs_slowed > 0 and up < 1:
+        mods.append(raw_mod("EnemyPoisonDuration", "INC", -vs_slowed * (1 - up), tag="HeraldHinder"))
+        weighted = (f"; 'against Slowed Enemies' Poison duration (+{vs_slowed:g}%) taken at the {up:.0%}: "
+                    f"+{vs_slowed * up:.1f}% (row, Slowed all fight by another Slow: +{vs_slowed:g}%)")
+    return mods, [{
+        "label": label, "value": f"Hindered {up:.0%} of the fight", "confidence": "LOW", "entry": HERALD_HINDER_ENTRY,
+        "basis": (basis + f": Hindered {up:.0%} of the fight (random arrivals, the lower reading), {HINDER_SLOW:g}% "
+                  f"movement Slow, {slow:g}% on the Unique boss; it makes the boss Slowed for 'against Slowed Enemies' "
+                  f"lines (movement only: no boss hit moves){weighted}. Not read: 'against Hindered Enemies' lines (the "
+                  "Hindered box: an UNDERCOUNT on add presets, routed)"),
+        "play": ("Herald of Plague with quality: kill Poisoned adds beside the boss and the spread Hinders it. Without "
+                 f"adds: 0; with this preset's: Hindered {up:.0%} of the fight.")}]
