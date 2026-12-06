@@ -42261,6 +42261,45 @@ FONT_OF_BLOOD_RADIUS_STAT = "font_of_blood_radius"
 FONT_LEECH_CAP = 40000.0
 FONT_ENTRY = "model-mechb111-font-of-blood"
 MINION_NO_FONT = "without Font of Blood's Leech (PoB's)"
+# Skeletal Frost Mage's Command Ice Armour on your minions (MECHB112; coverage template rime_damage_taken_+%_final, COVU4's
+# minion-skill survey family 1; an UNDERCOUNT of minions alive: PoB maps no stat for it, checked: vendor src holds the stat
+# in Data/Skills/minion.lua's constant stats only, no SkillStatMap / ModParser line). The game (26650308, IceArmourSkeleton
+# MageMinion; apply_rimeshield.csd "Ice Armour grants {0}% reduced damage taken from [Hit|Hits]"; PoB's copy of the
+# description: "Command a Skeletal Frost Mage to target a location or Minion and apply Ice Armour to Minions in an area,
+# reducing damage taken from Hits, causing damage to enemies that Hit them, and counting as Frozen for other effects"):
+# rime_damage_taken_+%_final -40 (x0.6 on hits, the "_final" convention: MEDIUM), radius 40 (4 m), base_skill_effect_
+# duration 6000, cooldown 12 s (COMMANDS). Read: pressed on its cooldown over the Frost Mage's Command Cooldown Recovery
+# (command_every, as every Command here: Puppet Master's convention; a chosen press rate wins), up min(6 / every, 1) of
+# the fight (Duration modifiers on the minion not read: the lower reading); on the minions where the player targets it: the
+# side (melee round the boss / the ranged pack) holding the most of your Reviving minions (a 4 m area covers one side:
+# MEDIUM-LOW), each hit's every damage type x0.6 while up. Row MINION_NO_ICE (PoB's). GAPS (said): its retaliation Cold
+# damage to the boss when it hits an armoured minion (spell added Cold by level: a small UNDERCOUNT of damage) and
+# "counting as Frozen for other effects" (a Freeze reader on your own minions: none known here, UNVERIFIED).
+ICE_ARMOUR = ("Skeletal Frost Mage", "Ice Armour")
+ICE_ARMOUR_SECONDS = 6.0
+ICE_ARMOUR_TAKEN = 0.6
+MINION_NO_ICE = "without Skeletal Frost Mage's Ice Armour (PoB's)"
+_TAKEN_KINDS = ("Physical", "Fire", "Cold", "Lightning", "Chaos")
+
+
+def ice_armour_share(mage: Skill) -> tuple[float, str]:
+    """(MECHB112, the note above) (the share of the fight Ice Armour is up, how) from Skeletal Frost Mage skill `mage`."""
+    cooldown, cast = next(((c, t) for n, c, t in COMMANDS.get(ICE_ARMOUR[0], []) if n == ICE_ARMOUR[1]), (12.0, 1.0))
+    every = command_every(mage, cooldown, cast)
+    if every == math.inf or every <= 0:
+        return 0.0, "Ice Armour: not pressed (a chosen press rate of 0)"
+    share = min(ICE_ARMOUR_SECONDS / every, 1.0)
+    return share, (f"Ice Armour (Skeletal Frost Mage's Command, every {every:.2f} s, {ICE_ARMOUR_SECONDS:g} s): hits "
+                   f"x{ICE_ARMOUR_TAKEN:g} {share:.0%} of the fight")
+
+
+def with_taken(defence: dict | None, factor: float) -> dict:
+    """(MECHB112) a minion's useRates minionDefence with every damage type's taken multiplier x `factor`."""
+    out = dict(defence or {})
+    for kind in _TAKEN_KINDS:
+        base = number(out.get(f"{kind}Taken")) if out.get(f"{kind}Taken") is not None else 1.0
+        out[f"{kind}Taken"] = base * factor
+    return out
 FONT_STACKED = "Font of Blood: every hit's Leech in full (no one-instance limit)"
 
 

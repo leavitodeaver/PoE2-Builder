@@ -118,3 +118,38 @@ def test_boss_hits_on_minions_read_the_penalty_but_not_on_totems(monkeypatch):
     monkeypatch.setattr(models, "_BOSS_MINION_PENALTY", {})
     without = models.minion_boss_kills(*args)[0]
     assert with_it > without and totem == pytest.approx(without)
+
+
+# --- (MECHB112) Skeletal Frost Mage's Ice Armour on your minions (models.ICE_ARMOUR's note) ---
+
+def _mage(recovery=1.0, press=None):
+    summon = {"limit": 2, "duration": 0, "persistent": True}
+    if press is not None:
+        summon["pressRate"] = press
+    return Skill("Skeletal Frost Mage Minion", group=3, summon=summon, cooldown_recovery=recovery)
+
+
+def test_ice_armour_is_up_its_duration_over_its_cooldown():
+    assert models.ice_armour_share(_mage())[0] == pytest.approx(0.5)
+    assert models.ice_armour_share(_mage(recovery=2.0))[0] == pytest.approx(1.0)
+    assert models.ice_armour_share(_mage(press=0))[0] == 0.0
+    assert models.with_taken({"FireTaken": 0.5}, 0.6)["FireTaken"] == pytest.approx(0.3)
+    assert models.with_taken({}, 0.6)["PhysicalTaken"] == pytest.approx(0.6)
+
+
+def test_ice_armour_covers_the_side_with_most_minions_and_lowers_deaths():
+    from builder.search.assumptions import iced_kills, ice_armour_stats
+    warrior = Skill("Skeletal Warrior Minion", group=1, summon={"limit": 6, "duration": 0, "persistent": True})
+    mage = _mage()
+    rows = {("Skeletal Warrior Minion", 1): {"minionMelee": True, "minionRange": 12.0},
+            ("Skeletal Frost Mage Minion", 3): {"minionMelee": False, "minionRange": 60.0}}
+    got = ice_armour_stats([warrior, mage], [("Skeletal Warrior Minion", 1), ("Skeletal Frost Mage Minion", 3)], rows)
+    assert set(got) == {("Skeletal Warrior Minion", 1)} and got[("Skeletal Warrior Minion", 1)][0] == pytest.approx(0.5)
+    assert ice_armour_stats([warrior], [("Skeletal Warrior Minion", 1)], rows) == {}
+    args = ({}, 20000.0, 0.0, {"melee": True, "range": 12.0}, "Skeletal Warrior Minion", bosses.DEFAULT, 1.0, 1.0,
+            3.0, 0.0)
+    plain = models.minion_boss_kills(*args)[0]
+    iced = iced_kills(models.minion_boss_kills, 0.5)(*args)[0]
+    armoured = models.minion_boss_kills(models.with_taken({}, 0.6), *args[1:])[0]
+    assert iced == pytest.approx(0.5 * plain + 0.5 * armoured) and armoured <= plain
+    assert iced_kills(models.minion_boss_kills, 0.0) is models.minion_boss_kills

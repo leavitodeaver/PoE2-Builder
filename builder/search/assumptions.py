@@ -2460,6 +2460,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     gasp = last_gasp_stats(build, wanted)  # (MECHB109: Last Gasp / Tecrod's Revenge, models.LAST_GASP_STAT's note)
     guards = minion_guard_stats(build, found, wanted, rows, lives, player)  # (MECHB111: models.MINION_GUARD_ENTRY)
     fonts = font_leech_stats(build, wanted, rows, player)  # (MECHB111: models.FONT_ENTRY)
+    ices = ice_armour_stats(found, wanted, rows)  # (MECHB112: models.ICE_ARMOUR's note)
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -2483,9 +2484,13 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             rk["shield"] = shield
         segs, guard_how = guards.get(copy, ([], ""))
         kill_with_guard = guarded_kills(boss_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
+        iced, iced_how = ices.get(copy, (0.0, ""))
+        kill_with_guard = iced_kills(kill_with_guard, iced)  # (MECHB112: Ice Armour, the headline and every row)
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
         if segs:
             how += guard_how
+        if iced > 0:
+            how += iced_how
         if font > 0:
             how += f"; {font_how}"
         if heal > 0:
@@ -2508,7 +2513,9 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             at[models.MINION_NO_SHIELD] = kill_with_guard(*args, player=player, split=split,
                                                      **({"routed": routed} if routed else {}))[0]
         if segs:
-            at[models.MINION_NO_GUARD] = boss_kills(*args, player=player, split=split, **rk)[0]
+            at[models.MINION_NO_GUARD] = iced_kills(boss_kills, iced)(*args, player=player, split=split, **rk)[0]
+        if iced > 0:
+            at[models.MINION_NO_ICE] = guarded_kills(boss_kills, segs)(*args, player=player, split=split, **rk)[0]
         if font > 0:
             at[models.MINION_NO_FONT] = kill_with_guard(*args[:2], regens[copy] + heal, *args[3:], player=player,
                                                         split=split, **rk)[0]
@@ -2560,6 +2567,43 @@ def guarded_kills(kills, segments: list[tuple[float, float]]):
         return models.guarded_rate(rate, segments,
                                    lambda amount: kills(models.with_guard(defence, amount), *rest, **kw)[0]), how
     return guarded
+
+
+def iced_kills(kills, share: float):
+    """(MECHB112, models.ICE_ARMOUR's note) `kills` (boss_kills: defence first) weighted by the share of the fight Ice
+    Armour is up (hits x models.ICE_ARMOUR_TAKEN); `kills` itself with none."""
+    if share <= 0:
+        return kills
+
+    def iced(defence, *rest, **kw) -> tuple[float, str]:
+        rate, how = kills(defence, *rest, **kw)
+        armoured = kills(models.with_taken(defence, models.ICE_ARMOUR_TAKEN), *rest, **kw)[0]
+        return share * armoured + (1 - share) * rate, how
+    return iced
+
+
+def ice_armour_stats(found: list[models.Skill], wanted: list[tuple], rows: dict) -> dict[tuple, tuple[float, str]]:
+    """(MECHB112, models.ICE_ARMOUR's note) {minion copy: (Ice Armour's share of the fight, how)} for the copies on the
+    side (melee round the boss / the ranged pack) holding the most Reviving minions; {} without a Skeletal Frost Mage."""
+    mage = next((s for s in found if models.ICE_ARMOUR[0] in s.name and s.summon
+                 and models.number(s.summon.get("limit")) > 0 and s.group is not None), None)
+    if mage is None or not wanted:
+        return {}
+    share, how = models.ice_armour_share(mage)
+    if share <= 0:
+        return {}
+    limits = {(s.name, s.group): models.number((s.summon or {}).get("limit")) for s in found if s.summon}
+
+    def side(copy) -> bool:
+        spot = copy_row(rows, copy)
+        return bool(spot.get("minionMelee")) or not spot.get("minionRange")
+    counts = {True: 0.0, False: 0.0}
+    for copy in wanted:
+        counts[side(copy)] += limits.get(copy, 1.0) or 1.0
+    target = counts[True] >= counts[False]
+    where = "round the boss (the melee side)" if target else "in the ranged pack"
+    return {copy: (share, f"; {how}, cast {where}: the side with most of your minions (MEDIUM-LOW)")
+            for copy in wanted if side(copy) == target}
 
 
 def minion_guard_stats(build: Build, found: list[models.Skill], wanted: list[tuple], rows: dict, lives: dict,

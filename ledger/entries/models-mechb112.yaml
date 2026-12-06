@@ -51,3 +51,53 @@
   sources: ["builder/search/models.py (BOSS_MINION_PENALTY note, boss_minion_penalty, minion_boss_kills' minion)",
             "builder/data/boss_minion_penalty.json", "builder/search/assumptions.py (totem_boss_kills: minion=False)"]
   status: proposed
+
+- id: model-mechb112-ice-armour
+  title: "Skeletal Frost Mage's Command Ice Armour: your minions where it is cast take 40% less damage from the boss's hits while it lasts (6 s each 12 s cooldown over the Command's recovery) in minion_boss_kill_rates (PoB maps no stat for it)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["rime_damage_taken_+%_final"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (26650308): IceArmourSkeletonMageMinion constant stats rime_damage_taken_+%_final -40,
+    active_skill_base_area_of_effect_radius 40, base_skill_effect_duration 6000; cooldown 12 s; apply_rimeshield.csd
+    "Ice Armour grants {0}% reduced damage taken from [Hit|Hits]"; description "apply Ice Armour to Minions in an area,
+    reducing damage taken from Hits, causing damage to enemies that Hit them, and counting as Frozen for other effects".
+    The stat sits on that one stat set (checked: scratch/mechb110/evid.py; PoB vendor src only in Data/Skills/minion.lua
+    constant stats, no stat map). Read: pressed on its cooldown over the Frost Mage's Command recovery (command_every; a
+    chosen press rate wins), up min(6 / every, 1); cast on the side (melee round the boss / the ranged pack) holding most
+    of your Reviving minions; each boss hit's damage x0.6 while up (with_taken). Row "without Skeletal Frost Mage's Ice
+    Armour (PoB's)". GAPS: its retaliation Cold damage on the boss; "counting as Frozen" (no own-minion Freeze reader
+    known, UNVERIFIED). Builds it moves: Skeletal Frost Mage builds (more minions alive: minion damage, fewer on-death
+    events).
+  sources: ["builder/search/models.py (ICE_ARMOUR's note, ice_armour_share, with_taken, MINION_NO_ICE)",
+            "builder/search/assumptions.py (iced_kills, ice_armour_stats, called by minion_boss_kill_rates)"]
+  status: proposed
+
+- id: model-mechb112-cleric-heal-regen
+  title: "Skeletal Cleric's Heal Buff grants its Life Regeneration to a minion: read by MECHB90's cleric_heal in minion_boss_kill_rates (a ledger record of an existing reader)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["skeletal_cleric_grants_base_life_regeneration_rate_per_minute"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    HealSkeletonClericMinion's per-level stat (GrantedEffectStatSetsPerLevel, add_buff_to_target.csd "Life
+    Regeneration granted@{0}"; PoB maps it nowhere). Read since MECHB90 by models.cleric_heal / Assumptions.minion_heals
+    (the Cleric's level, its cast speed, R83-5's rows) into the boss-kill Life walk; this entry only records it for the
+    coverage ranking.
+  sources: ["builder/search/models.py (cleric_heal and its note, MECHB90 / MECHB92)"]
+  status: proposed
+
+- id: gem-stat-mechb112-minion-display-only
+  title: "Minion / skill stats that move no number: Fire Bomb's grenade aim height and a skill's description-text mode"
+  kind: gem_stat
+  match: '^(grenades_target_at_half_monster_height|skill_specific_stat_description_mode)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    grenades_target_at_half_monster_height (FireBombSkeletonMinion only; no text in any .csd) sets where the Skeletal
+    Arsonist's grenade is aimed on the target's body, not whether or how often it lands (its damage, area and rate are
+    other stats PoB and the models read). skill_specific_stat_description_mode: PoB SkillStatMap 3218 "Display Only";
+    it picks which description text a skill shows (e.g. briarpatch.csd's Thorny Ground line), the mechanic in that text
+    being other stats. (checked: scratch/mechb110/evid.py over every 26650308 table; PoB src.)
+  status: proposed
