@@ -1,0 +1,28 @@
+# RAMP16 (5 Dec 2026): re-verifying RAMP's own 'no effect' / 'flavour' closes by meaning (the manager 23:10). Each
+# entry's evidence is in its notes; tests/test_ramp16_coverage.py pins the constants and checks each is covered.
+
+- id: model-ramp16-cloud-growth
+  title: "A Gas Arrow / Gas Grenade cloud grows 20% area a second (to +80%) while the boss walks out of it: it stays inside longer (models.cloud_growth_stay; an UNDERCOUNT before: the landing radius only)"
+  kind: model
+  model: cloud_growth_stay
+  stats: ["active_skill_ground_effect_area_of_effect_+%_final_per_second",
+          "active_skill_ground_effect_area_of_effect_+%_final_per_second_max"]
+  skill: [Gas Arrow, Gas Grenade]
+  confidence: LOW
+  notes: >-
+    REOPENS RAMP12's f080b82c 'flavour on a lone boss' close: GEM47 / GEM48 (Assumptions.cloud_stay) make the boss walk
+    out of the cloud at its landing radius (bosses.stay_share / still_there: out-moves L x exp(-(R + r) / M)), and
+    models' CLOUD_STAY note named the growth "not read (the lower reading)". The game: "Gains {0}% more Radius per
+    second, up to a maximum of {1}%", 20 / 80 on GasArrowGasDegenPlayer and ToxicGrenadeCloudPlayer (PoB act_dex 3001,
+    act_str 6795: pinned by test_ramp16_coverage; PoB reads them nowhere). Read as AREA by the stat id (MECH114's
+    Creeping Chill precedent): R(t) = R0 x sqrt(1 + min(20 t, 80) / 100), R0 PoB's Poison Cloud AreaOfEffectRadius (the
+    build's Area modifiers in it). The stay shares integrate the falling out-move rate over the cloud's life; the
+    Poisons' leave rate is read at the second Poison (2.02 s: exact for the base 4 s cloud; the lower reading for
+    longer clouds). LOW with the walk-out model it rides on. Rows in the note: the landing-radius shares (before).
+    Not read: the text's "Radius" taken literally (x1.8 radius, a higher reading, UNVERIFIED); Encroaching Ground on
+    these clouds (whether a Poison Cloud is a 'Ground Surface': UNVERIFIED; COVE10's part:ground_area).
+  sources: ["builder/search/models.py (CLOUD_GROWTH, cloud_grown_radius, cloud_grown_still, cloud_grown_share, cloud_growth_stay)",
+            "builder/search/assumptions.py (Assumptions.cloud_stay: the hook line)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (GasArrowPlayer)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (ToxicGrenadePlayer)"]
+  test_in_game: "Not easily: a moving boss's time in a cloud."
+  status: proposed

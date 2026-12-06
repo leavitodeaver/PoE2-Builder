@@ -15154,6 +15154,75 @@ def cloud_applications(life: float, ends: float = 0.0, up: float = 0.0, leave: f
     return 1.0 + keep * sum(math.exp(-rate * k * step) for k in range(1, later + 1))
 
 
+# A cloud that GROWS while the boss walks out of it (RAMP16; reopens RAMP12's f080b82c "flavour on a lone boss" close of
+# active_skill_ground_effect_area_of_effect_+%_final_per_second / _max, an UNDERCOUNT since GEM47 / GEM48 made the boss
+# walk out of a Gas Arrow / Gas Grenade cloud at its landing radius (CLOUD_STAY's note: "the cloud's growth ... not read
+# (the lower reading)"). The game: "Gains {0}% more Radius per second, up to a maximum of {1}%" on the Poison Cloud sets
+# GasArrowGasDegenPlayer / ToxicGrenadeCloudPlayer / CorpseCloudPlayer, 20 / 80 (PoB act_dex 3001, act_str 6795,
+# act_int 5067; read nowhere in PoB: SkillStatMap, Modules, ModCache). Read as AREA (the stat id's "area_of_effect";
+# MECH114's Creeping Chill precedent, CREEPING_CHILL_MID_RADIUS): radius R0 x sqrt(1 + min(20 t, 80) / 100), so x1.34 from
+# 4 s. bosses.stay_share's out-move rate k = L x exp(-(R + r) / M) then falls as the cloud grows: the boss is still inside
+# at t with exp(-integral of k over [0, t]) (midpoint sums), its share of a window the mean of that. The Poisons' scalar
+# `leave` (cloud_applications) is taken from the first later Poison's moment (one step in: exact for a base 4 s cloud,
+# whose one later Poison comes at 2.02 s; for longer clouds the later Poisons keep that rate: the lower reading).
+# Decompose's cloud: decompose_model keeps the boss inside the whole life (no walk-out), so growth moves nothing there
+# yet (said in its ledger entry). Not read here: Encroaching Ground's growth on other grounds (conditions' ground_stay
+# GAP, MECH-A / COV's part:ground_area), and whether a Poison Cloud counts as a "Ground Surface" for it (UNVERIFIED).
+CLOUD_GROWTH = {GAS_ARROW: (20.0, 80.0), "Gas Grenade": (20.0, 80.0)}  # (% area a second, % at most: the sets above)
+CLOUD_GROWTH_STEPS = 48
+
+
+def cloud_grown_radius(radius: float, t: float, per_s: float, cap: float) -> float:
+    """A growing cloud's radius at `t` s (see above): radius x sqrt(1 + min(per_s x t, cap) / 100)."""
+    return max(radius, 0.0) * math.sqrt(1 + min(max(per_s, 0.0) * max(t, 0.0), max(cap, 0.0)) / 100)
+
+
+def cloud_grown_still(radius: float, t: float, per_s: float, cap: float, rate: float, metres: float,
+                      body: float) -> float:
+    """The chance the boss (out-moves `rate` a second, `metres` each, exponential; hit radius `body`) is still inside a
+    growing cloud `t` s after it landed on it: exp(-integral of rate x exp(-(R(s) + body) / metres))."""
+    if rate <= 0 or metres <= 0 or t <= 0:
+        return 1.0
+    n, total = CLOUD_GROWTH_STEPS, 0.0
+    for i in range(n):
+        s = (i + 0.5) * t / n
+        total += rate * math.exp(-(cloud_grown_radius(radius, s, per_s, cap) + body) / metres) * t / n
+    return math.exp(-total)
+
+
+def cloud_grown_share(radius: float, seconds: float, per_s: float, cap: float, rate: float, metres: float,
+                      body: float) -> float:
+    """The share of a `seconds` window the boss stays inside a growing cloud landed on it (the mean of cloud_grown_still)."""
+    if seconds <= 0:
+        return 1.0
+    n = CLOUD_GROWTH_STEPS
+    return sum(cloud_grown_still(radius, (i + 0.5) * seconds / n, per_s, cap, rate, metres, body) for i in range(n)) / n
+
+
+def cloud_growth_stay(skill: str | None, radius: float, life: float, alive: float, wait: float, boss: dict,
+                      before: tuple[float, float, float, str, float]) -> tuple[float, float, float, str, float]:
+    """(RAMP16; the hook in Assumptions.cloud_stay) its (in_alive, in_life, in_det, how, leave) for a growing cloud (see
+    above); `before` (the landing-radius reading) unchanged for a skill without growth or a boss that doesn't move."""
+    grow = CLOUD_GROWTH.get(skill or "")
+    rate, metres, _ = bosses.relocations(boss, gain=False)
+    if grow is None or rate <= 0 or metres <= 0:
+        return before
+    per_s, cap = grow
+    body = bosses.hit_radius(boss)[0]
+
+    def share(seconds: float, old: float) -> float:
+        return cloud_grown_share(radius, seconds, per_s, cap, rate, metres, body) if seconds > 0 else old
+
+    in_alive, in_life, in_det = share(alive, before[0]), share(life, before[1]), share(wait, before[2])
+    still = cloud_grown_still(radius, GAS_POISON_STEP, per_s, cap, rate, metres, body)
+    leave = -math.log(max(still, 1e-12)) / GAS_POISON_STEP
+    how = (f"{before[3]}; it GROWS {per_s:g}% area a second to +{cap:g}% ({radius:.1f} m -> "
+           f"{cloud_grown_radius(radius, cap / per_s, per_s, cap):.1f} m from {cap / per_s:g} s; RAMP16, LOW as the walk-out), "
+           f"so inside {in_life:.0%} of its life (at its landing radius {before[1]:.0%}) and still inside at its second "
+           f"Poison {still:.0%} (landing radius {math.exp(-before[4] * GAS_POISON_STEP):.0%})")
+    return in_alive, in_life, in_det, how, leave
+
+
 def cloud_cover(life: float, poison_seconds: float = GAS_POISON_EVERY) -> float:
     """Seconds one cloud keeps a target standing in it Poisoned (R67-1): `poison_seconds` (2.0 s at base) x its
     applications."""

@@ -46,7 +46,7 @@ BATCH2 = [
     ("wardbound_minion_maximum_number_of_casts", "Wardbound Minions", "model"),
     ("maximum_hatching_elementals_allowed", "Skittering Stone", "model"),
     ("support_hatching_elementals_hatch_after_X_deaths_in_radius", "Skittering Stone I", "model"),
-    ("active_skill_ground_effect_area_of_effect_+%_final_per_second", "Gas Arrow", "ledger"),
+    ("active_skill_ground_effect_area_of_effect_+%_final_per_second", "Decompose", "ledger"),  # (RAMP16: Gas Arrow / Gas Grenade now model-ramp16-cloud-growth)
     ("active_skill_ground_effect_area_of_effect_+%_final_per_second_max", "Decompose", "ledger"),
     ("windstorm_base_maximum_number_of_storms", "Whirlwind Lance", "ledger"),
 ]

@@ -216,27 +216,33 @@
   status: proposed
 
 - id: no-effect-ramp12-cloud-growth
-  title: "A Poison Cloud growing 20% more radius a second (to +80%) moves no boss number: the cloud models take the boss inside each cloud all its life"
+  title: "Decompose's Poison Cloud growing 20% area a second (to +80%) moves no number YET: decompose_model keeps the boss inside the cloud its whole life (Gas Arrow / Gas Grenade: RAMP16's model-ramp16-cloud-growth)"
   kind: gem_stat
   match: '^active_skill_ground_effect_area_of_effect_\+%_final_per_second(_max)?$'
   replace: []
   stats: ["active_skill_ground_effect_area_of_effect_+%_final_per_second",
           "active_skill_ground_effect_area_of_effect_+%_final_per_second_max"]
-  skill: [Decompose, Gas Arrow, Gas Grenade]
+  skill: [Decompose]
   confidence: MEDIUM-LOW
   notes: >-
-    The game: "Gains {0}% more Radius per second, up to a maximum of {1}%" (skill_stat_descriptions.csd; 20 / 80 on the
-    cloud sets: CorpseCloudPlayer, GasArrowGasDegenPlayer, ToxicGrenadeCloudPlayer; PoB act_dex / act_int / act_str
-    hold them, read nowhere: checked SkillStatMap, Modules, ModCache). The radius decides which enemies stand in the
-    cloud, not the damage an enemy inside takes. The cloud models put the boss inside every cloud for its whole life
-    (Gas Arrow lands where it is aimed, GEM20's gas_arrow note; Gas Grenade's cloud likewise, GEM35's detonated_set;
-    Decompose, MECHB66's decompose_model, PoB's own Poison a cloud), so growth widens an area that already holds the
-    boss. Gap (UNVERIFIED, named): a cloud made OFF the boss (a Decompose corpse a few metres away, a Grenade bounced
-    past) would take the boss in sooner as it grows; the models don't place clouds off the boss at all, so that share
-    isn't modelled either way. Creeping Chill's own growth IS read (conditions.CREEPING_CHILL_GROWTH) and isn't here.
-  sources: ["builder/search/models.py (gas cloud notes, decompose_model)", "builder/search/conditions.py (CREEPING_CHILL_GROWTH)",
+    (RAMP16, 5 Dec 23:2x: NARROWED to Decompose. RAMP12's close said every cloud model keeps the boss inside all its
+    life; since GEM47 / GEM48 the boss walks out of a Gas Arrow / Gas Grenade cloud at its landing radius, so growth
+    there is an UNDERCOUNT, now modelled: model-ramp16-cloud-growth.) The game: "Gains {0}% more Radius per second, up
+    to a maximum of {1}%" (20 / 80 on CorpseCloudPlayer, GasArrowGasDegenPlayer, ToxicGrenadeCloudPlayer; PoB act_int
+    5067 / act_dex 3001 / act_str 6795, read nowhere in PoB: SkillStatMap, Modules, ModCache). Decompose's cloud is
+    scored by MECHB66's decompose_model with no walk-out (the boss inside the whole life), so its growth moves no
+    number while that holds; if a walk-out is added there, models.cloud_growth_stay is the reader to call. (checked, by
+    meaning: game 26650308 Stats ids holding ground + area / cloud + radius / area; the growth pair's users in
+    GrantedEffectStatSets: DarkTempestChilledGroundPlayer, ToxicGrenadePlayer / ToxicGrenadeCloudPlayer,
+    FrozenLocusPlayer, GasArrowGasDegenPlayer, TriggeredGasCloudGasDegenPlayer, TriggeredCausticCloudPlayer,
+    TriggeredCreepingChillPlayer (read: conditions.CREEPING_CHILL_GROWTH), SupportEncroachingGroundPlayer (the support
+    form, COVE10's support-encroaching-ground-* entries: ground_stay's named GAP), CorpseCloudPlayer,
+    CorpsewadeCorpseCloudPlayer, the Skeleton Sniper's gas and a Rogue Exile's; no Mods / PassiveSkills row; PoB's
+    ModCache none.) The other carriers (Dark Tempest, Frozen Locus, the triggered Gas / Caustic Clouds, Corpsewade) are
+    open templates of their own, not closed here.
+  sources: ["builder/search/models.py (decompose_model, CLOUD_GROWTH, cloud_growth_stay)", "builder/search/conditions.py (CREEPING_CHILL_GROWTH)",
             "data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd"]
-  test_in_game: "Not needed for a boss standing in the cloud."
+  test_in_game: "Not needed while the boss stays in the cloud."
   status: proposed
 
 - id: no-effect-ramp12-whirlwind-limit

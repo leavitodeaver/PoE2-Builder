@@ -17124,6 +17124,8 @@ class Assumptions:
         in_det = bosses.stay_share(boss, radius, wait)[0] if wait > 0 else 1.0
         # (GEM48) the boss's moves out of the cloud a second, for each later Poison (models.cloud_applications)
         leave = -math.log(max(bosses.still_there(boss, radius, 1.0)[0], 1e-12))
+        in_alive, in_life, in_det, how, leave = models.cloud_growth_stay(  # (RAMP16: the cloud grows as the boss walks)
+            skill, radius, life, alive, wait, boss, (in_alive, in_life, in_det, how or life_how, leave))
         return in_alive, in_life, in_det, f"its {radius:.1f} m cloud: {how or life_how}", leave
 
     def cloud_born(self, main_index: int, skill: str, fuse: float, det_rate: float = 0.0) -> tuple[float, str]:
