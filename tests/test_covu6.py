@@ -62,7 +62,8 @@ def test_ledger_entries():
     entries = yaml.safe_load(Path("ledger/entries/items-covu6.yaml").read_text(encoding="utf-8"))
     ids = {e["id"] for e in entries}
     assert ids == {"model-covu6-permafrost-cone-hazard", "model-covu6-hazard-shred", "unreachable-covu6-summon-companion-alt-quality",
-                   "model-covu6-ruzhan-trap-runes-tornado-ticks"}
+                   "model-covu6-ruzhan-trap-runes-tornado-ticks", "gem-stat-covu6-deception-clone-cast-speed",
+                   "gem-stat-covu6-geal-trigger-flag"}
     assert all(e["status"] in ("proposed", "pending_hook") and (e.get("stats") or e.get("match")) for e in entries)
 
 

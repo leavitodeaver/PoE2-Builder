@@ -88,3 +88,40 @@
   sources: ["builder/search/models.py (RUZHAN_*, ruzhan_trap_factor)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua:1876-2010",
             "data/game-26650308/tables/GrantedEffectStatSets.json / GrantedEffectStatSetsPerLevel.json"]
   status: pending_hook
+
+- id: gem-stat-covu6-deception-clone-cast-speed
+  title: "Kelari's Deception's clone: explosive_teleport_clone_cast_speed_+%_final -50 (a hidden stat on the clone's set; the clone's explosion is timed by your next use)"
+  kind: gem_stat
+  match: '^explosive_teleport_clone_cast_speed_\+%_final$'
+  replace: []
+  skill: ["Kelari's Deception"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU6. Game 26650308 GrantedEffectStatSets ExplosiveTeleportCloneSandDjinn: explosive_teleport_clone_cast_speed_+%_final
+    -50, apply_X_stacks_of_critical_weakness_on_hit 2, display_statset_hide_usage_stats (the stat is on no other set:
+    checked GrantedEffectStatSets / PerLevel / Mods / PassiveSkills). No description text for it (checked: the game's
+    .csd files under data/game-26650308/files and PoB's Data/StatDescriptions: no line names it), so its meaning is
+    UNVERIFIED; read as the clone's own action speed. The clone's damage is its explosion, which your NEXT use of
+    Deception sets off (ActiveSkills djinn_explosive_teleport: "using it again while a clone from a previous use is still
+    alive causes that clone to explode"), and MECH83 / MECH104's chain (clone_explosions, deception_factor) times it from
+    your uses, so no number moves on that reading. Row (UNVERIFIED): if it slowed the explosion itself, a later blast in
+    the same chain, no DPS change at the chain's rate. RESEARCH question.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json (ExplosiveTeleportCloneSandDjinn)",
+            "builder/search/models.py (clone_explosions, deception_factor, MECH83 / MECH104)"]
+  status: proposed
+
+- id: gem-stat-covu6-geal-trigger-flag
+  title: "monster_skill_triggered_by_geal: a trigger flag (no value, no text) on Navira's Calming and two monster skills; Navira's Calming deals no damage"
+  kind: gem_stat
+  match: '^monster_skill_triggered_by_geal$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    COVU6. Carriers (checked: GrantedEffectStatSets ImplicitStats, game 26650308): PassiveTriggeredManaWaveWaterDjinn
+    (Navira's Calming), MMSVaalGuardOilTrapDeath, DeliriumTemporalAnomaly; an implicit flag with no value and no
+    description text (the game's .csd files, PoB's StatDescriptions). It says how the engine triggers the skill. Navira's
+    Calming is "When you Command Navira to use a Skill, she also emits a restorative wave that grants you ... increased
+    Mana Regeneration" (base_deal_no_damage; PoB minion.lua 1785): its effect is that buff's own stat, not this flag.
+    The row was ranked "damage" by its example skill's family; it moves no number itself.
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua:1785-1820"]
+  status: proposed
