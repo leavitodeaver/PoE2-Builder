@@ -1,0 +1,50 @@
+# COVU6 (the affix / unique coverage lane after COVU5, 5 Dec 2026): coverage family 4 (player stat sets PoB lacks) and a
+# Hazard condition PoB's config alone sets.
+
+- id: model-covu6-permafrost-cone-hazard
+  title: "Permafrost Bolts' Cone set is a Hazard (is_hazard): the build's Hazard Damage / rearm lines on the cone (models.cone_hazard_scale, cone_set_model)"
+  kind: model
+  model: skill_models
+  stats: ["is_hazard", "hazard_damage_+%", "hazard_rearm_%_chance"]
+  skill: ["Permafrost Bolts"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU6 (family 4). Game 26650308 GrantedEffectStatSets 203 PermafrostBoltsConePlayer: is_area_damage, is_hazard (no
+    stats of its own); the skill has no Hazard type (ActiveSkills permafrost_bolts; PoB act_str.lua skillTypes agree), and
+    PoB tags every Hazard line by that type (ModCache "N% increased Hazard Damage" / "Hazards have N% chance to rearm after
+    they are triggered": SkillType 203), so PoB gives Permafrost Bolts none (checked: the 33 Stats ids holding "hazard" and
+    their carriers in Mods / PassiveSkills / GrantedEffectStatSets: hazard_damage_+% on the tree's Hazard Damage nodes,
+    Widespread Coverage, Delayed Danger and the Hazardous jewel mods; hazard_rearm_%_chance on Efficient Contraptions,
+    Hazard Rearm Chance and the Rearm supports; poe2db Permafrost_Bolts, 5 Dec 2026: tags "AoE, Ammunition, Projectile,
+    Cold, Merging", no Hazard, and "is hazard [1]" among the hidden stats). Reading (MEDIUM-LOW; UNVERIFIED whether the game keys Hazard modifiers
+    on the set's is_hazard or the skill's type: RESEARCH question): the cone takes the build's Hazard Damage beside the
+    main's increased Damage (bridge.mainDamageInc, its Cold sum) and rearms at the build's chance (PoB's own reading of a
+    rearm, CalcOffence 1647-1649). Row: keyed on the skill type, x1 (COVU5's cone). Moves: Permafrost Bolts mains with
+    Hazard tree / jewel lines.
+  sources: ["builder/search/models.py (CONE_HAZARD_SKILLS, hazard_lines, cone_hazard_scale, cone_set_model)",
+            "engine/bridge.lua (bridge.mainDamageInc)", "data/game-26650308/tables/GrantedEffectStatSets.json (203)",
+            "data/game-26650308/tables/KeywordPopups.json (Hazard)", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:2550 / 8197",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua:1647-1649",
+            "scratch/manager/research/crossbow-shatter-cone-sets-r93.md (R93-13: is_hazard's role UNVERIFIED)"]
+  status: proposed
+
+- id: model-covu6-hazard-shred
+  title: "Shredding Contraptions: \"Enemies affected by your Hazards Recently have N% reduced Armour / Evasion Rating\" at the share of the fight the build's Hazards hit the boss (models.hazard_shred_model)"
+  kind: model
+  model: skill_models
+  stats: ["enemies_affected_by_your_hazards_recently_have_+%_armour", "enemies_affected_by_your_hazards_recently_have_+%_evasion_rating"]
+  confidence: MEDIUM
+  notes: >-
+    COVU6. PassiveSkills hazards2 Shredding Contraptions holds both stats (-25 each); no other carrier (checked: every
+    Stats id holding "hazard" in Mods / PassiveSkills / GrantedEffectStatSets, game 26650308; poe2db
+    Shredding_Contraptions, 5 Dec 2026: the same two lines, id hazards2, also anointable). PoB parses them onto the enemy under ActorCondition
+    AffectedByHazardRecently (ModCache 7290 / 7291), which only its config box conditionEnemyAffectedByHazardRecently sets
+    (ConfigOptions 1782-1783); nothing of ours set it, so every Hazard build with the notable scored 0 (an undercount).
+    Now: the build's Hazards on the boss a second (escalating_mayhem_model's reading: the main Hazard skill's uses x a
+    use's hazards on the boss x (1 + rearm), plus triggered Hazard skills), the share 1 - exp(-rate x 4 s) (Poisson,
+    MEDIUM; evenly spaced min(1, rate x 4) the upper row), given to PoB as the enemy's Armour / Evasion INC x that share
+    (raw enemy mods; the condition stays off, so no double count). No Hazard skill: 0, with a play row.
+  sources: ["builder/search/models.py (HAZARD_SHRED_LINE, hazard_rate_on_boss, hazard_shred_model)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:7290-7291", "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua:1782-1783",
+            "data/game-26650308/tables/PassiveSkills.json (hazards2)"]
+  status: proposed

@@ -8851,7 +8851,10 @@ class Assumptions:
                 hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
         if main is not None and main.name in models.CONE_SET_SKILLS:  # (COVU5, R93-13: the bolts' shattering cones)
             cone_r, cone_how = bosses.hit_radius(stats)
-            cone_mods, cone_notes = models.cone_set_model(main, cone_r, cone_how, forbidden)
+            cone_texts = [e["text"] for e in source_lines]  # (COVU6: a Hazard cone takes the build's Hazard lines)
+            cone_hazard = (models.cone_hazard_scale(main, cone_texts, build.call("mainDamageInc"))
+                           if main.name in models.CONE_HAZARD_SKILLS and any(models.hazard_lines(cone_texts)) else None)
+            cone_mods, cone_notes = models.cone_set_model(main, cone_r, cone_how, forbidden, cone_hazard)
             hand_mods, hand_notes = hand_mods + cone_mods, hand_notes + cone_notes
             hit_cut(build, cone_mods, main.name)  # (the cones a bolt, hit_cut_per_use, as Eye of Winter's shards)
         if any(s.name == models.TRANSMUTATION_EXPLOSION for s in found):  # (COVU5: its alternate-quality Ward efficiency)
@@ -10175,6 +10178,9 @@ class Assumptions:
         mayhem_mods, mayhem_notes = models.escalating_mayhem_model([e["text"] for e in source_lines], stats, main,
                                                                    triggered)  # (MECHB31, MB-10)
         mods, notes = mods + mayhem_mods, notes + mayhem_notes
+        hzshred_mods, hzshred_notes = models.hazard_shred_model([e["text"] for e in source_lines], stats, main, triggered,
+                                                                forbidden)  # (COVU6: Shredding Contraptions on the boss)
+        mods, notes = mods + hzshred_mods, notes + hzshred_notes
         reload_mods, reload_notes = ([], []) if main is not None and main.name == models.HAILSTORM_ROUNDS else (
             models.reloaded_recently_model([e["text"] for e in source_lines], stats))  # (MECHB31, MB-6; MECHB59: Hailstorm's row)
         mods, notes = mods + reload_mods, notes + reload_notes

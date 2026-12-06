@@ -4047,6 +4047,23 @@ function bridge.heartOfIce()
 	return { found = false }
 end
 
+-- (COVU6) The main skill's summed "increased Damage" as PoB applies it to its hit, split by damage type (Damage +
+-- <Type>Damage + ElementalDamage for the elements), for models.cone_hazard_scale: a Hazard Damage line PoB never gives a
+-- skill without the Hazard type (Permafrost Bolts, whose Cone set is_hazard) joins that sum on the cone part only.
+function bridge.mainDamageInc()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local skill = env and env.player and env.player.mainSkill
+	if not (skill and skill.skillModList) then
+		return { found = false }
+	end
+	local list, cfg = skill.skillModList, skill.skillCfg
+	return { found = true,
+		physical = jsonNumber(list:Sum("INC", cfg, "Damage", "PhysicalDamage")),
+		cold = jsonNumber(list:Sum("INC", cfg, "Damage", "ColdDamage", "ElementalDamage")),
+		fire = jsonNumber(list:Sum("INC", cfg, "Damage", "FireDamage", "ElementalDamage")),
+		lightning = jsonNumber(list:Sum("INC", cfg, "Damage", "LightningDamage", "ElementalDamage")) }
+end
+
 -- (MECH116, POBR1) The boss's Fire / Cold / Lightning resistances as PoB's calcResistForType reads them for a damage over
 -- time (CalcOffence 686-699: enemyDB's sums, the curses' and exposures' changes in, the config's max; no penetration),
 -- for models.presence_lowest_ignite: "Enemies in your Presence Resist Elemental Damage based on their Lowest Resistance",

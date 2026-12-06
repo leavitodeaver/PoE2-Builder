@@ -48362,20 +48362,137 @@ CONE_FULL_RADIUS = 2.0  # m: R93-13's "big boss (2-3 m) fills the cone"; a man-s
 
 
 def cone_set_model(main: Skill | None, radius: float, radius_how: str = "",
-                   forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(COVU5, above) the Cone set's hits on the boss as a DPS MORE on the main skill (one cone a bolt hit x the share)."""
+                   forbidden: set[str] = frozenset(),
+                   hazard: tuple[float, float, list[str]] | None = None) -> tuple[list[dict], list[dict]]:
+    """(COVU5, above) the Cone set's hits on the boss as a DPS MORE on the main skill (one cone a bolt hit x the share).
+    (COVU6) `hazard`: cone_hazard_scale's (factor on a Hazard cone's damage, its rearm chance %, rows)."""
     if main is None or main.name not in CONE_SET_SKILLS or CONE_SET_ENTRY in forbidden or main.triggered:
         return [], []
     cones = min(1.0, max(0.0, number(radius) / CONE_FULL_RADIUS))
     if cones <= 0:
         return [], []
     length, angle = CONE_SET_SKILLS[main.name]
-    return [with_per_use(raw_mod("DPS", "MORE", 100 * cones, main.name, tag=CONE_SET_ENTRY), 1 + cones)], [{
-        "label": f"{main.name}: its bolts' shattering cones on the boss*", "value": f"x{1 + cones:.2f}",
+    factor, rearm_pct, rows = hazard if hazard and hazard[2] else (1.0, 0.0, [])
+    part = cones * max(0.0, number(factor))
+    hazard_note = (f" (COVU6) A Hazard cone (is_hazard): x{factor:.3f} from the build's Hazard lines, MEDIUM-LOW: "
+                   + "; ".join(rows) + "." if rows else "")
+    per_use = 1 + cones * (1 + rearm_pct / 100)
+    return [with_per_use(raw_mod("DPS", "MORE", 100 * part, main.name, tag=CONE_SET_ENTRY), per_use)], [{
+        "label": f"{main.name}: its bolts' shattering cones on the boss*", "value": f"x{1 + part:.2f}",
         "confidence": "LOW", "entry": CONE_SET_ENTRY,
         "basis": (f"Bolts shatter on their final target, dealing the skill's damage as Area damage in a {length:g} m, "
                   f"{angle:g} degree cone behind it (game stat set {main.name} Cone, is_area_damage; PoB has no Cone set: "
                   f"RESEARCH93 R93-13, HIGH that it deals damage). On the bolt's own target UNVERIFIED: {cones:.2f} cones a "
                   f"bolt from the boss's {radius:g} m ({radius_how or 'hit radius'}; a big boss 1, a man-sized one 0.5, "
                   "LOW); taken at the bolt's hit (its Projectile modifiers kept, Area ones not: MEDIUM-LOW). Row: 0 cones "
-                  "on the bolt's own target (the strict 'behind' reading), x1")}]
+                  "on the bolt's own target (the strict 'behind' reading), x1" + hazard_note)}]
+
+
+# (COVU6, 5 Dec 2026; coverage family 4: the stat sets PoB lacks) Permafrost Bolts' Cone set is a HAZARD: game 26650308
+# GrantedEffectStatSets 203 PermafrostBoltsConePlayer holds is_area_damage AND is_hazard (KeywordPopups Hazard: "objects
+# created in the world ... destroyed when traversed by an enemy, dealing damage and/or applying some effect"); Incendiary
+# Shot's cone (191) has no is_hazard. The skill itself has NO Hazard type (ActiveSkills permafrost_bolts: Attack,
+# RangedAttack, Projectile, ProjectilesFromUser, Area, CrossbowSkill, ... Cold, no Hazard; PoB act_str.lua's skillTypes
+# agree), and PoB tags every Hazard line by that type (ModCache: "N% increased Hazard Damage", "Hazards have N% chance to
+# rearm after they are triggered" -> SkillType 203 Hazard; ModParser 1102 / 4723), so PoB never gives Permafrost Bolts any
+# Hazard line. Carriers (checked: the 33 Stats ids holding "hazard", their uses in Mods / PassiveSkills /
+# GrantedEffectStatSets, game 26650308): hazard_damage_+% (tree Hazard Damage 16 x13, Widespread Coverage, Delayed Danger;
+# jewels JewelHazardDamage / JewelRadiusHazardDamage), hazard_rearm_%_chance (tree hazards4 Efficient Contraptions 15,
+# hazards5 Hazard Rearm Chance 5; the Rearm supports' own stat, which needs a Hazard skill to link: not read here). The
+# reading (MEDIUM-LOW; UNVERIFIED whether the game keys Hazard modifiers on the set's is_hazard or the skill's type: a
+# research question): the cone, being a Hazard, takes the build's Hazard Damage beside the skill's own increased Damage
+# (bridge.mainDamageInc's Cold sum: Permafrost converts 80% to Cold) and rearms at the Hazard rearm chance (a rearmed cone
+# hits again: PoB's own reading of a rearm, CalcOffence 1647-1649, DPS x (1 + chance)). Row: Hazard lines key on the
+# skill's type, x1 on the cone (COVU5's number). Moves: Permafrost Bolts mains with Hazard tree / jewel lines.
+HAZARD_DAMAGE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Hazard Damage$", re.I)
+HAZARD_REARM_LINE = re.compile(r"^Hazards have (\d+(?:\.\d+)?)% chance to rearm after they are triggered$", re.I)
+CONE_HAZARD_SKILLS = {"Permafrost Bolts": "cold"}  # name: bridge.mainDamageInc's sum for its main damage type
+
+
+def hazard_lines(texts: list[str]) -> tuple[float, float]:
+    """(COVU6) (the build's summed % increased Hazard Damage, its Hazard rearm chance %, capped at 100) from its lines."""
+    inc = rearm = 0.0
+    for text in texts or []:
+        t = (text or "").strip()
+        if m := HAZARD_DAMAGE_LINE.match(t):
+            inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+        elif m := HAZARD_REARM_LINE.match(t):
+            rearm += float(m.group(1))
+    return inc, min(100.0, rearm)
+
+
+def cone_hazard_scale(main: Skill | None, texts: list[str], read: dict | None) -> tuple[float, float, list[str]]:
+    """(COVU6, above) (the factor on the main's Hazard cone's damage, the rearm chance %, rows) from the build's Hazard lines: (1 + rearm) x
+    (1 + skill inc + Hazard inc) / (1 + skill inc); 1.0 when the skill's cone isn't a Hazard or the build has no line."""
+    if main is None or main.name not in CONE_HAZARD_SKILLS:
+        return 1.0, 0.0, []
+    inc, rearm = hazard_lines(texts)
+    if inc == 0 and rearm == 0:
+        return 1.0, 0.0, []
+    skill_inc = number((read or {}).get(CONE_HAZARD_SKILLS[main.name])) / 100 if (read or {}).get("found") else 0.0
+    damage = max(0.0, 1 + skill_inc + inc / 100) / max(0.01, 1 + skill_inc)
+    factor = (1 + rearm / 100) * damage
+    rows = [f"{inc:+g}% Hazard Damage beside the skill's {100 * skill_inc:+.0f}% increased Damage: x{damage:.3f} on the "
+            f"cone" + ("" if (read or {}).get("found") else " (PoB's sum not read: taken as 0, an upper reading)"),
+            f"rearm {rearm:g}%: x{1 + rearm / 100:.2f} on the cone",
+            "Row (UNVERIFIED): if the game keys Hazard lines on the skill's Hazard type (Permafrost has none), x1"]
+    return factor, rearm, rows
+
+
+# (COVU6, 5 Dec 2026) "Enemies affected by your Hazards Recently have N% reduced Armour / Evasion Rating" (Shredding
+# Contraptions, PassiveSkills hazards2: enemies_affected_by_your_hazards_recently_have_+%_armour / _evasion_rating -25; no
+# other carrier: checked the Stats ids holding "hazard" in Mods / PassiveSkills / GrantedEffectStatSets, game 26650308;
+# poe2db Shredding_Contraptions the same two lines). PoB parses both onto the enemy under ActorCondition
+# AffectedByHazardRecently (ModCache 7290 / 7291), which ONLY its config box conditionEnemyAffectedByHazardRecently sets
+# (ConfigOptions 1782-1783; nothing of ours set it: an UNDERCOUNT, every Hazard build with the notable). The build's own
+# Hazards on the boss decide it: the same rate MECH-B's Escalating Mayhem reads (the main Hazard skill's uses x a use's
+# hazards on the boss x (1 + rearm), plus triggered Hazard skills' rates), and the share of the fight the boss was hit
+# by one in the past 4 s = 1 - exp(-rate x 4) (hits spread as a Poisson clock, MEDIUM; evenly spaced would give
+# min(1, rate x 4), the upper row). Given to PoB as the enemy's Armour / Evasion INC times that share (raw enemy mods,
+# never through the condition, so no double count). A Permafrost Bolts main counts its cones (is_hazard) one a use.
+HAZARD_SHRED_LINE = re.compile(r"^Enemies affected by your Hazards Recently have (\d+(?:\.\d+)?)% (reduced|increased) "
+                               r"(Armour|Evasion Rating)$", re.I)
+HAZARD_SHRED_ENTRY = "model-covu6-hazard-shred"
+
+
+def hazard_rate_on_boss(stats: dict, main: Skill | None, rates: dict[str, float]) -> tuple[float, list[str]]:
+    """(COVU6) (Hazards the boss sets off a second, parts): escalating_mayhem_model's count (MECHB31), read the same way."""
+    parts, rate = [], 0.0
+    if main is not None and main.name in HAZARD_SKILLS:
+        rearm = min(100.0, number(stats.get("HazardRearmChance"))) / 100
+        per_use, _ = hazards_on_boss(main, stats)
+        own = number(stats.get("Speed")) * (1 + rearm) * per_use
+        rate += own
+        parts.append(f"{main.name} {own:.2f}/s")
+    for name, value in sorted((rates or {}).items()):
+        if name in HAZARD_SKILLS and (main is None or name != main.name) and number(value) > 0:
+            rate += number(value)
+            parts.append(f"{name} {number(value):.2f}/s (triggered)")
+    return rate, parts
+
+
+def hazard_shred_model(texts: list[str], stats: dict, main: Skill | None, rates: dict[str, float],
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(COVU6, above) the boss's reduced Armour / Evasion while the build's Hazards keep hitting it."""
+    found: dict[str, float] = {}
+    for text in texts or []:
+        if m := HAZARD_SHRED_LINE.match((text or "").strip()):
+            sign = -1 if m.group(2).lower() == "reduced" else 1
+            key = "Armour" if m.group(3).lower() == "armour" else "Evasion"
+            found[key] = found.get(key, 0.0) + sign * float(m.group(1))
+    if not found or HAZARD_SHRED_ENTRY in forbidden:
+        return [], []
+    rate, parts = hazard_rate_on_boss(stats, main, rates)
+    share = 1 - math.exp(-rate * RECENTLY) if rate > 0 else 0.0
+    upper = min(1.0, rate * RECENTLY)
+    mods = [raw_mod(key, "INC", value * share, enemy=True, tag=HAZARD_SHRED_ENTRY)
+            for key, value in sorted(found.items()) if abs(value * share) > 1e-9]
+    lines = ", ".join(f"{v:+g}% {k}" for k, v in sorted(found.items()))
+    return mods, [{
+        "label": "Enemies affected by your Hazards Recently: the boss's share*", "value": round(share, 3),
+        "entry": HAZARD_SHRED_ENTRY, "confidence": "MEDIUM",
+        "basis": (f"{lines} on the boss while one of your Hazards hit it in the past {RECENTLY:g} s; Hazards on the boss "
+                  f"{rate:.2f}/s ({'; '.join(parts) or 'no Hazard skill in the build: 0'}), so {share:.0%} of the fight "
+                  f"(a Poisson clock; evenly spaced {upper:.0%}, the upper row). PoB's condition box is never set: 0 before"),
+        "play": (f"Keep a Hazard skill under the boss: with it {lines} at {share:.0%}; without it 0"
+                 if rate > 0 else "Add a Hazard skill (Spearfield, Caltrops, ...) to switch the lines on")}]
