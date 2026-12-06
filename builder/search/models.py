@@ -23660,10 +23660,13 @@ BEAST_OBJECT_ENTRY = "model-mechd19-beast-object-auras"
 
 def beast_object_lines(mod_id: str, group: int | None, player_near: bool, reach: "tuple[float, bool | None] | None",
                        size: float, alive: float = 1.0, roles: tuple[str, ...] = ("offence", "defence"),
-                       boss_stats: dict | None = None) -> tuple[list[dict], list[str]]:
+                       boss_stats: dict | None = None,
+                       level_scale: tuple[float, str] | None = None) -> tuple[list[dict], list[str]]:
     """(lines, how) of one kept object-file aura (BEAST_OBJECT_READERS; see above) on a tamed beast in socket group
     `group`: `player_near` you within 5 m of it (beast_near), `reach` its attack range (beast_at_boss), `size` the
-    boss's hit radius, `alive` its share alive."""
+    boss's hit radius, `alive` its share alive. `level_scale` (MECHD21, AUDIT63 A63-19's GAP): (x, how) growing the
+    Mana Siphon ring's level-1 damage to the beast's level (BEAST11's beast_level_scale, which the hook passes: PoB
+    CalcTools' growth, x35 at level 80); None: level-1 values (the lower reading, said)."""
     alive = min(max(number(alive), 0.0), 1.0)
     mods, how = [], []
     if mod_id in ("MonsterImmuneAura1", "MonsterImmuneAura2"):
@@ -23700,7 +23703,8 @@ def beast_object_lines(mod_id: str, group: int | None, player_near: bool, reach:
         boss = bosses.of(boss_stats)
         centre = (number(reach[0]) if reach else 0.0) + max(size, 0.0)
         hit = centre + size >= inner and centre - size <= outer
-        dps = dot * (1 - number(getattr(boss, "lightning", 0)) / 100) * alive if hit else 0.0
+        grow = max(number(level_scale[0]), 0.0) if level_scale is not None else 1.0  # (MECHD21, A63-19)
+        dps = dot * grow * (1 - number(getattr(boss, "lightning", 0)) / 100) * alive if hit else 0.0
         if "offence" in roles and dps > 0:
             mods.append({**added_input(f"BeastSiphon{group}", dps), "tag": BEAST_TAG})
         how.append(f"Mana Siphon: a ring {inner:g}-{outer:g} m from the beast doing {dot:g} Lightning a second to enemies "
@@ -23708,6 +23712,8 @@ def beast_object_lines(mod_id: str, group: int | None, player_near: bool, reach:
                    + (f"{dps:.1f} a second after {boss.name}'s resistance, x its alive share" if hit else
                       "the ring misses the boss (0; R96: a melee beast's ring is outside the boss)")
                    + (". Aura 2's extra circles under enemies: a row, not counted" if mod_id.endswith("2") else "")
+                   + (f"; grown to the beast's level x{grow:.3g} ({level_scale[1]})" if level_scale is not None else
+                      "; level-1 values: the beast's level not read (the lower reading; A63-19)")
                    + " (its own damage, unscaled by yours, LOW)")
     return mods, how
 

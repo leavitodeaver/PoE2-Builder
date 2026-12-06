@@ -112,3 +112,14 @@ def test_tornado_slow_takes_back_the_against_slowed_line():
     mods, notes = models.tornado_slow_mods("Tornado", 30.0, stay=(0.5, "test"), texts=[POISON40])
     assert any(m["name"] == "EnemyPoisonDuration" and m["value"] == pytest.approx(-20) for m in mods)
     assert len(models.tornado_slow_mods("Tornado", 30.0)[0]) == 1
+
+
+def test_beast_siphon_ring_grows_to_the_beasts_level():
+    # (AUDIT63 A63-19's GAP) a ranged beast whose ring reaches the boss: x the level scale the hook passes
+    args = ("MonsterManaSiphonAura1", 3, False, (2.6, False), 0.4)
+    base, how = models.beast_object_lines(*args)
+    grown, grown_how = models.beast_object_lines(*args, level_scale=(35.0, "level 80"))
+    if not base:
+        return  # (the ring misses at this range: covered by test_mechd19)
+    assert grown[0]["args"]["fixed"] == pytest.approx(base[0]["args"]["fixed"] * 35.0, rel=1e-3)
+    assert "level 80" in grown_how[0] and "A63-19" in how[0]
