@@ -1436,16 +1436,55 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
 EXTRACTION_STAT = "create_verisium_remmant_on_kill_enemy_%"
 
 
-def extraction_remnants(present: dict[str, dict], enemies: float, how: str) -> tuple[float, str]:
-    """(Verisium Infusion Remnants a second, how) from Runic Extraction (EXTRACTION_STAT's note): the best supported
-    skill's chance x the enemies killed a second."""
-    chance = max((number((s.get("supportStats") or {}).get(EXTRACTION_STAT)) / 100.0 for s in present.values()),
-                 default=0.0)
+# (MECHC98; AUDIT60 A60-54, the upper reading before) the killing blows the supported skills land are taken as spread by
+# damage (as MECHB74's Companion kills): each supported skill's share of the build's damage (its useRates row's full
+# damage, models.full_dps, over PoB's FullDPS; MEDIUM-LOW), the sum held to 1; "every add killed by the supported skill"
+# (the old headline) is a row. A build with no FullDPS (or a stand-in) keeps the old reading, said.
+
+
+def extraction_shares(build, present: dict[str, dict]) -> dict[str, float]:
+    """{supported skill: its share of the build's damage} for Runic Extraction's carriers (the note above); {} when it
+    can't be read."""
+    carriers = [s for s in present.values() if number((s.get("supportStats") or {}).get(EXTRACTION_STAT)) > 0
+                and s.get("group") is not None]
+    if not carriers:
+        return {}
+    try:
+        full = number(build.call("stats", fields=["FullDPS"]).get("FullDPS"))
+        rows = build.call("useRates", indices=sorted({s["group"] for s in carriers}))["rates"]
+    except Exception:  # (a stand-in build in a unit test)
+        return {}
+    if full <= 0:
+        return {}
+    out = {}
+    for s in carriers:
+        row = next((r for r in rows if r.get("index") == s["group"] and str(r.get("name") or "").startswith(s["name"])),
+                   None) or next((r for r in rows if r.get("index") == s["group"]), None)
+        out[s["name"]] = min(1.0, models.full_dps(row) / full)
+    return out
+
+
+def extraction_remnants(present: dict[str, dict], enemies: float, how: str,
+                        shares: dict[str, float] | None = None) -> tuple[float, str]:
+    """(Verisium Infusion Remnants a second, how) from Runic Extraction (EXTRACTION_STAT's note): each supported skill's
+    chance x the enemies killed a second x its share of the killing blows (`shares`, extraction_shares; None: every add
+    taken as its, the old upper reading)."""
+    chances = {name: number((s.get("supportStats") or {}).get(EXTRACTION_STAT)) / 100.0 for name, s in present.items()}
+    chances = {k: v for k, v in chances.items() if v > 0}
+    chance = max(chances.values(), default=0.0)
     enemies = max(number(enemies), 0.0)
     if chance <= 0 or enemies <= 0:
         return 0.0, ""
-    return chance * enemies, (f"{chance:.0%} a kill x {enemies:.3f} enemies killed/s ({how}; every add taken as killed by "
-                              "the supported skill, LOW; its Remnant collected, MEDIUM-LOW)")
+    upper = chance * enemies
+    if not shares:
+        return upper, (f"{chance:.0%} a kill x {enemies:.3f} enemies killed/s ({how}; every add taken as killed by "
+                       "the supported skill, LOW (its damage share not read); its Remnant collected, MEDIUM-LOW)")
+    total = min(1.0, sum(shares.get(k, 0.0) for k in chances))
+    rate = sum(v * shares.get(k, 0.0) for k, v in chances.items()) * enemies if total < 1.0 else upper
+    rate = min(rate, upper)
+    return rate, (f"{chance:.0%} a kill x {enemies:.3f} enemies killed/s ({how}) x the supported skill's "
+                  f"{total:.0%} of the build's damage (who lands the killing blow taken as spread by damage, MEDIUM-LOW; "
+                  f"its Remnant collected, MEDIUM-LOW); row, every add killed by it: {upper:.3f}/s")
 
 
 ADDITIONAL_REMNANT = re.compile(r"(\d+(?:\.\d+)?)% chance to create an additional Remnant", re.I)

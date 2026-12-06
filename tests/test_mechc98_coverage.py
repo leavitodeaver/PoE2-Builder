@@ -98,3 +98,23 @@ def test_rhythm_headline_low_with_rows_and_window_lines():
     assert "x0.50 of the plain one" in note["basis"] and "+100% window lines" in note["basis"]
     assert models.perfect_window_pct(["Skills have 80% longer Perfect Timing window during effect",
                                       "Skills have a 20% shorter Perfect Timing window"]) == 60.0
+
+
+# AUDIT60 A60-54: Runic Extraction's Verisium Remnants at the supported skill's share of the killing blows
+def test_extraction_at_the_supported_skills_damage_share():
+    from builder.search import assumptions as A
+
+    present = {"Lightning Arrow": {"name": "Lightning Arrow", "group": 2, "supportStats": {A.EXTRACTION_STAT: 35}},
+               "Other": {"name": "Other", "group": 3}}
+    upper, _ = A.extraction_remnants(present, 0.04, "adds")
+    rate, how = A.extraction_remnants(present, 0.04, "adds", {"Lightning Arrow": 0.25})
+    assert abs(upper - 0.014) < 1e-9 and abs(rate - 0.0035) < 1e-9
+    assert "25% of the build's damage" in how and "row, every add killed by it: 0.014/s" in how
+
+    class Fake:
+        def call(self, name, **kw):
+            if name == "stats":
+                return {"FullDPS": 1000.0}
+            return {"rates": [{"index": 2, "name": "Lightning Arrow", "combinedDPS": 400.0}]}
+
+    assert A.extraction_shares(Fake(), present) == {"Lightning Arrow": 0.4}

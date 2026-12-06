@@ -15015,7 +15015,7 @@ class Conditions:
         from builder.search.assumptions import (LIVING_BOMB, LIVING_BOMB_FIELDS, ORB_OF_STORMS, SIPHON, infusion_supply,
                                                 living_bomb_rate, orb_remnants, siphon_rates, still_far,
                                                 VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
-                                                extraction_remnants)
+                                                extraction_remnants, extraction_shares)
 
         raw = self.build.call("activeSkills", supportStats=[EXTRA_REMNANT_STAT, EXTRACTION_STAT],  # (MECHC93: Runic Extraction)
                               levelStats=["Snap"])["skills"]  # (MECHC60; MECHC69: Snap's quality)
@@ -15030,7 +15030,8 @@ class Conditions:
         return infusion_supply(present, [line["text"] for line in lines], self.found_uptimes, siphon, living, orb,
                                far=still_far(self.build.call("getConfig")),
                                verisium=verisium_infusions(self.build) if VERISIUM in present else (0.0, ""),
-                               extraction=(extraction_remnants(present, self._kills()[0], self._kills()[2])
+                               extraction=(extraction_remnants(present, self._kills()[0], self._kills()[2],
+                                                               extraction_shares(self.build, present))  # (A60-54)
                                            if any((s.get("supportStats") or {}).get(EXTRACTION_STAT) for s in present.values())
                                            else (0.0, "")))
 
