@@ -31952,11 +31952,23 @@ UMBRAL_GONE = os.environ.get("POE2_UMBRAL_GONE", "1") != "0"
 
 
 UMBRAL_COUNT_KEY = "umbralGone"  # (umbral_gone's note: the Skeletal gems' minions PoB still counts as present)
+# (MECHB115; MECHB114's own engine test FAILED in POE2T12736: PoB's "per Minion" line read 0 Skeletal Warriors (49.20
+# with or without them) while this correction took 2 off, 49.20 -> 40.89: a NEGATIVE minion count, an UNDERCOUNT) PoB
+# counts minions by LIMIT NAME, once each (CalcPerform 1351-1358), and all eight Skeletal gems share ONE limit name,
+# ActiveSkeletonLimit (Data/Minions.lua: RaisedSkeletonWarriors / Sniper / Brute / StormMage / FrostMage / Cleric /
+# Arsonist / Reaver, and no other minion; checked), so what PoB adds for them is its output ActiveSkeletonLimit (0 when
+# the gem's limit isn't mapped), not one per gem. The correction now takes exactly that value off (UMBRAL_LIMIT_FIELD,
+# read by the caller), never more. GAP (said): "per summoned skeleton" / "per skeleton you own" lines read the
+# ActiveSkeletonLimit stat itself (ModParser PerStat), not these multipliers: not corrected here.
+UMBRAL_LIMIT_FIELD = "ActiveSkeletonLimit"
 
 
-def umbral_presence_mods(notes: list[dict]) -> list[dict]:
-    """(MECHB114, above) PoB's minion-count multipliers less the Skeletal gems' minions umbral_gone's `notes` found."""
+def umbral_presence_mods(notes: list[dict], counted: float | None = None) -> list[dict]:
+    """(MECHB114, above) PoB's minion-count multipliers less the Skeletal gems' minions umbral_gone's `notes` found.
+    `counted` (MECHB115): PoB's own output ActiveSkeletonLimit, the most it added for them (None: the notes' count)."""
     count = sum(number(n.get(UMBRAL_COUNT_KEY)) for n in notes or [])
+    if count > 0 and counted is not None:
+        count = max(number(counted), 0.0)
     if count <= 0:
         return []
     return [raw_mod("Multiplier:MinionPresenceCount", "BASE", -count, condition="Combat"),

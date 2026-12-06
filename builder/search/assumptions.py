@@ -7747,7 +7747,9 @@ class Assumptions:
         # (MECHB114, AUDIT61 A61-11: Hollow Shell's presses for minion Guard take the player's time)
         shell_mods, shell_notes = models.hollow_shell_time(models.number(getattr(build, "hollow_guard_cast", 0.0)), main)
         hand_mods, hand_notes = hand_mods + shell_mods, hand_notes + shell_notes
-        hand_mods = hand_mods + models.umbral_presence_mods(umbral_gone_notes)  # (MECHB114: PoB's minion counts)
+        hand_mods = hand_mods + models.umbral_presence_mods(  # (MECHB114: PoB's minion counts; MECHB115: as PoB's)
+            umbral_gone_notes, number(build.call("stats", fields=[models.UMBRAL_LIMIT_FIELD]).get(models.UMBRAL_LIMIT_FIELD))
+            if umbral_gone_notes else None)
         hand_notes = hand_notes + models.last_tremor_notes(texts)  # (MECHB39: Unnamed Heartwood, a labelled no-change)
         hand_notes = hand_notes + models.minion_projectile_notes(texts)  # (MECHB39: no extra hit on a lone boss)
         alive_mods, alive_notes = models.minion_alive_model(found, main, stats)  # (MECHB40: minions the build kills

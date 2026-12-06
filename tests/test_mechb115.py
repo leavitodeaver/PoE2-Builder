@@ -203,3 +203,13 @@ def test_delayed_landing_reads_the_gems_own_delay_at_its_quality(monkeypatch):
     assert q20_mods[0]["value"] > base_mods[0]["value"]  # (a shorter delay: less cut)
     comet = Skill("Comet", 1, spell=True)  # (no such stat: its table value)
     assert models.delayed_landing_model(comet, boss, 1.4, {"rune_hazard_detonate_time_ms": 200}) ==         models.delayed_landing_model(comet, boss, 1.4)
+
+
+# --- Umbral Well: PoB's minion count taken off as PoB counted it (POE2T12736) ---
+def test_umbral_correction_never_takes_more_than_pob_counted():
+    notes = [{models.UMBRAL_COUNT_KEY: 2}]
+    assert models.umbral_presence_mods(notes, 0.0) == []  # (PoB counted none: nothing taken off)
+    mods = models.umbral_presence_mods(notes, 3.0)  # (PoB counts the shared ActiveSkeletonLimit once: 3)
+    assert [m["value"] for m in mods] == [-3.0, -3.0]
+    assert [m["value"] for m in models.umbral_presence_mods(notes)] == [-2.0, -2.0]  # (no count read: the notes')
+    assert models.umbral_presence_mods([], 3.0) == []

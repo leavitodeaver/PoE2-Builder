@@ -47,9 +47,12 @@ def test_umbral_presence_mods_take_the_skeletons_off_a_per_minion_line(engine):
     assert count > 0
     with_skel = build.call("setAssumptions", mods=[per_minion], fields=["AverageDamage"])["stats"]["AverageDamage"]
     notes = [{models.UMBRAL_COUNT_KEY: count}]
-    fixed = build.call("setAssumptions", mods=[per_minion, *models.umbral_presence_mods(notes)],
+    # (MECHB115: POE2T12736 read PoB counting 0 here, 49.20 with or without them, while the old correction took 2 off:
+    # 40.89. The correction now takes PoB's own ActiveSkeletonLimit off, never more.)
+    counted = models.number(build.call("stats", fields=[models.UMBRAL_LIMIT_FIELD]).get(models.UMBRAL_LIMIT_FIELD))
+    fixed = build.call("setAssumptions", mods=[per_minion, *models.umbral_presence_mods(notes, counted)],
                        fields=["AverageDamage"])["stats"]["AverageDamage"]
     print(f"MECHB114 per-Minion line: bare {bare:.2f}, line alone {alone:.2f}, + {count:g} Skeletal Warriors "
-          f"{with_skel:.2f}, corrected {fixed:.2f}")
-    assert with_skel > alone  # PoB counts the Skeletons for the line
-    assert fixed == pytest.approx(alone, rel=1e-6)  # the correction takes exactly them back off
+          f"{with_skel:.2f} (PoB's ActiveSkeletonLimit {counted:g}), corrected {fixed:.2f}")
+    assert with_skel >= alone  # PoB counts the Skeletons for the line where it counts them at all
+    assert fixed == pytest.approx(alone, rel=1e-6)  # the correction takes exactly PoB's count back off, never more
