@@ -830,9 +830,9 @@ MAXIMUM_QUALITY = re.compile(r"^\+(\d+)% to Maximum Quality$")
 # (SEARCHB20; the manager's 15:10 lead from COVP2, an UNDERCOUNT) A base whose implicit says "Catalysts can be applied to
 # this item" takes catalyst quality like a Ring / Amulet: Grasping Mail's four rows (PoB Bases/body.lua 3627-3680; the
 # only base implicit of its kind in PoB's bases: checked every base's implicit text for "Catalyst"). Behind
-# gear.SWITCH_CATALYST_BODY (OFF). An item holds one quality: on a catalysed body armour the catalyst quality is taken to
-# REPLACE its defence quality (the lower reading: catalysed_body_text writes Quality: 0; whether both apply is
-# UNVERIFIED: a row in the craft note).
+# gear.SWITCH_CATALYST_BODY (OFF). Both qualities apply (SEARCHB22; RESEARCH96 R96-2 (c), HIGH: the implicit's stat is
+# item_can_have_catalyst_quality_in_addition_to_base_quality), so the trial keeps the defence quality; catalysed_body_text
+# (Quality: 0) is the old lower reading, kept for that row's tests only.
 CATALYST_IMPLICIT = "Catalysts can be applied to this item"
 
 

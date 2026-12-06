@@ -104,3 +104,21 @@ def test_grasping_mail_catalyst_scales_its_ring_mod_on_real_pob(engine):
     print("PROBE grasping mail plain", got[0], "catalysed", got[1])
     assert 19 <= got[1]["Mana"] - got[0]["Mana"] <= 40  # (+20 base, x the build's increased Mana)
     assert got[1]["Armour"] < got[0]["Armour"]
+
+
+def test_grasping_mail_keeps_its_defence_quality_with_a_catalyst_on_real_pob(engine):
+    """(SEARCHB22; RESEARCH96 R96-2 (c), HIGH: both qualities apply) The trial's item text now keeps "Quality: 20" beside
+    the catalyst: PoB must give the catalyst's +20% on the ring Mana mod AND the defence quality's Armour, so the headline
+    isn't the old lower reading."""
+    row = json.loads(ET.read_text(encoding="utf-8"))["rows"][0]
+    engine.call("loadXml", xml=codes.decode(row["code"]))
+    head = ["Rarity: Rare", "Test Mail", "Grasping Mail", "Item Level: 82"]
+    tail = ["Implicits: 2", "Can roll Ring Modifiers", "Catalysts can be applied to this item"]
+    plain = "\n".join(head + ["Quality: 20"] + tail + ["+100 to maximum Mana"])
+    both = "\n".join(head + ["Quality: 20", "Catalyst: Neural", "CatalystQuality: 20"] + tail
+                     + ["{tags:mana}+100 to maximum Mana"])
+    got = engine.call("itemDeltas", cases=[{"slot": "Body Armour", "raw": plain}, {"slot": "Body Armour", "raw": both}],
+                      fields=["Mana", "Armour"])["results"]
+    print("PROBE grasping mail plain", got[0], "both qualities", got[1])
+    assert 19 <= got[1]["Mana"] - got[0]["Mana"] <= 40
+    assert got[1]["Armour"] == got[0]["Armour"]

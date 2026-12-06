@@ -36,7 +36,7 @@ from builder.search.flasks import (
 from builder.search.rares import (
     MAGIC_LIMIT, RUNE_KEEP, SCREEN_KEEP, Affix, AffixPools, RuneCatalog, magic_price, magic_text, rare_price, rare_text,
     NOT_IN_SEALED, exclusion_group, is_elemental_resistance, socket_count, unique_text, with_runes, FLUX_NAMES, fluxed,
-    ALDUR_RUNES, AldurConverter, aldur_weapon, CATALYSTS, CATALYST_TYPES, catalysable, catalysed_body_text, CATALYSTS_PER_20, CATALYST_QUALITY,
+    ALDUR_RUNES, AldurConverter, aldur_weapon, CATALYSTS, CATALYST_TYPES, catalysable, CATALYSTS_PER_20, CATALYST_QUALITY,
     catalyst_matches, catalysed_text, catalyst_quality, implicit_tags, aldur_implicit_row, mod_lines, roll,
     INHERENT_SKILL,
 )
@@ -318,7 +318,9 @@ def catalyst_enabled() -> bool:
 
 # (SEARCHB20) Catalyst quality on a non-jewellery base that allows it (rares.catalysable: Grasping Mail), OFF until
 # measured; "1" turns it on. The trial is the Ring / Amulet one without the Essence of the Breach route (poe2db: that
-# Essence works on Rings and Amulets), and the body armour's defence quality goes to 0 when catalysed (the lower reading).
+# Essence works on Rings and Amulets). The body armour keeps its defence quality beside the catalyst's (SEARCHB22; RESEARCH96
+# R96-2 (c), HIGH: the implicit is mod ItemCanHaveBaseAndCatalystQuality, stat item_can_have_catalyst_quality_in_addition_
+# to_base_quality; poe2db Grasping_Mail the same); SEARCHB20's Quality-0 reading (an UNDERCOUNT) is a row.
 SWITCH_CATALYST_BODY = "POE2_SEARCH_CATALYST_BODY"
 
 
@@ -1389,8 +1391,6 @@ class Gear:
         if not cases:
             return None
         texts = [catalysed_text(plain_text, chosen, tags, n, q, own) for n, _, q in cases]
-        if not jewellery:  # (SEARCHB20: one quality on the item: the defence quality goes, the lower reading)
-            texts = [catalysed_body_text(t) for t in texts]
         scored = self.deltas(slot, texts)
         plain = current - self.lam * rare_price(slot, chosen)
         # (ties go to the cheaper case: quality no line feels never wins on a tie)
@@ -1422,12 +1422,13 @@ class Gear:
                 rows += (f"Row, NOT counted: 75% with {BREACH_INFUSER} ({infuser:.3g} div each) while the Essence's line "
                          f"is still on; its step per use and its chance to corrupt the ring are UNVERIFIED",)
         if not jewellery:
-            rows += (f"Row (UNVERIFIED): its defence quality kept beside the catalyst's (scored with it off: the lower "
-                     f"reading)",)
+            rows += ("Both qualities apply (R96-2 (c), HIGH: item_can_have_catalyst_quality_in_addition_to_base_quality): "
+                     "its defence quality stays beside the catalyst's. Row (the old reading, lower): the defence quality "
+                     "lost when catalysed",)
         price = None if self.ctx.ssf else rare_price(slot, chosen) + cost
         final = catalysed_text(plain_text, chosen, tags, name, quality, own)
         return ItemOption(f"Rare {base['type']}", base["name"], base["type"], base.get("subType"),
-                          final if jewellery else catalysed_body_text(final), False, price,
+                          final, False, price,
                           "ssf" if self.ctx.ssf else "estimate (craft route: catalysts)", base_option.level, rare=True,
                           affixes=tuple(line for a in chosen for line in a.lines), craft_route=(note, *rows))
 
