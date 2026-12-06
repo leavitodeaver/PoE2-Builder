@@ -155,3 +155,17 @@ def test_final_gasp_adds_the_ghost_after_each_death():
 def test_final_gasp_in_the_catalog_is_ten_seconds():
     twin = models.beast_catalog()["mods"][models.FINAL_GASP_MOD]["twin_stats"]
     assert twin[models.FINAL_GASP_STAT] == 10000
+
+
+# --- Armoured / Evasive (models.beast_ratio_base) ---
+
+def test_armour_and_evasion_ratio_lines_at_the_beast_level():
+    lines, how = models.beast_mod_lines("MonsterExtraArmour1", "Companion: X", 4, level=80)
+    assert lines and lines[0]["name"] == "Armour"
+    assert lines[0]["value"] == pytest.approx(models.pob_monster_table("monsterArmourTable", 80))
+    assert lines[0]["group"] == 4 and "level 80" in how[0]
+    lines, how = models.beast_mod_lines("MonsterExtraEvasion1", "Companion: X", 4, level=80)
+    assert lines[0]["value"] == pytest.approx(models.pob_monster_table("monsterEvasionTable", 80))
+    assert models.pob_monster_table("monsterArmourTable", 80) == 4803  # (PoB Misc.lua's 80th entry)
+    lines, how = models.beast_mod_lines("MonsterExtraArmour1", "Companion: X", 4)  # (no level read: none)
+    assert lines == [] and "wasn't read" in how[0]

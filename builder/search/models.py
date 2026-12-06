@@ -41906,9 +41906,6 @@ BEAST_STAT_RAWS: dict[str, tuple[list[tuple[str, str, float]], str]] = {
 # Stats PoB has no line for (probe POE2T0050: the minion forms of these didn't parse), each a GAP: (what it misses, side).
 BEAST_GAPS: dict[str, tuple[str, str]] = {
     "chill_minimum_slow_%": ("Chill at least 10%: no minion form", "defence"),
-    "monster_additional_strength_ratio_%_for_armour": ("more Armour (a monster's Strength ratio): no line", "defence"),
-    "monster_additional_dexterity_ratio_%_for_evasion": ("more Evasion (a monster's Dexterity ratio): no line",
-                                                         "defence"),
     "monster_slow_potency_+%_final": ("50% less Slow on it: no minion line parses", "defence"),
     "base_self_critical_strike_multiplier_-%": ("80% less extra damage from Critical Hits: no minion line parses",
                                                 "defence"),
@@ -42398,7 +42395,7 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                     player_near: bool = False, catalog: dict | None = None,
                     roles: tuple[str, ...] = ("offence", "defence"),
                     reach: "tuple[float, bool | None] | None" = None, size: float = 0.0,
-                    alive: float = 1.0) -> tuple[list[dict], list[str]]:
+                    alive: float = 1.0, level: float | None = None) -> tuple[list[dict], list[str]]:
     """(the bridge lines for one kept mod on one companion, how each stat is read). `alive` (BEAST6, beast_alive): the
     share of the fight the beast is alive; its auras on others (you, the other groups' minions, the boss) x it. Every minion line is for ONE socket
     group (the bridge's BridgeGroup condition, models.in_group's reading), never a skill name: PoB gives every Tamed
@@ -42428,6 +42425,14 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                 how.append(f"{stat} {value:g}: its Armour Break joins the build's other Breaks (the Fully Broken box; "
                            "the choice reads it by a proxy, the boss's Armour lowered by the Fully Broken share it adds, "
                            "MEDIUM-LOW)")
+            elif stat in BEAST_RATIO_STATS:  # (BEAST11: the monster table's base at the beast's level)
+                name_, base, said = beast_ratio_base(stat, value, level)
+                if "defence" in roles and base > 0:
+                    raw = raw_mod(name_, "BASE", base, tag=BEAST_TAG, minion=True)
+                    if group is not None:
+                        raw["group"] = group
+                    mods.append(raw)
+                how.append(f"{stat} {value:g}: {said}")
             elif stat in BEAST_STAT_LINES:
                 text, per, role = BEAST_STAT_LINES[stat]
                 if role in roles:
@@ -42548,7 +42553,7 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
                 auras.add(mod_id)
             lines, how = beast_mod_lines(mod_id, c["skill"], c.get("group"), c.get("near"), c.get("player_near"),
                                          catalog, reach=c.get("reach"), size=number(c.get("size")),
-                                         alive=c.get("alive", 1.0))  # (BEAST6)
+                                         alive=c.get("alive", 1.0), level=c.get("level"))  # (BEAST6; BEAST11)
             own += lines
             rows.append(f"{beast_mod_label(mod_id, catalog)} [{m.get('kind', '?')}]: " + "; ".join(how))
         mods += own
@@ -51678,3 +51683,46 @@ def final_gasp_alive(share: float, revive: float, ghost: float) -> tuple[float, 
                    f"attacks is UNVERIFIED): {alive:.1f} s alive between deaths, {revive:.2g} s to revive: fighting "
                    f"{share:.0%} -> {after:.0%} of the fight (rows: the revive running during the ghost {row:.0%}; the "
                    f"ghost not attacking {share:.0%})"), row
+
+
+
+# The tamed beast's Armoured / Evasive mods (BEAST11; BEAST10's BEAST_GAPS split, MECHD19's note: they could raise the
+# beast's minionDefence, which minion_boss_kills reads). KeywordPopups MonsterExtraArmour1 "Monster gains extra [Armour]
+# based off of their [Strength]", MonsterExtraEvasion1 the same for Evasion / Dexterity; the twins' stats
+# monster_additional_strength_ratio_%_for_armour 100 / monster_additional_dexterity_ratio_%_for_evasion 100. A monster's
+# base Armour / Evasion is the level table x its type's ratio (PoB CalcPerform 1068-1071: data.monsterArmourTable /
+# monsterEvasionTable[level] x minionData.armour / evasion), so +100 ratio points = +the table's value at its level, as a
+# BASE Armour / Evasion on its group (read from PoB's Data/Misc.lua; the beast's level PoB's minionLevel; no level
+# read: none added, said). MEDIUM-LOW: 'ratio %' read as points on the type's ratio (the stat id; the keyword text). Its
+# effect: the beast's defences against the boss's hits (its alive share, minion_alive_model), not its damage.
+BEAST_RATIO_STATS = {"monster_additional_strength_ratio_%_for_armour": ("Armour", "monsterArmourTable"),
+                     "monster_additional_dexterity_ratio_%_for_evasion": ("Evasion", "monsterEvasionTable")}
+_MONSTER_TABLES: dict[str, list[float]] = {}
+
+
+def pob_monster_table(name: str, level: float | None) -> float:
+    """PoB's data.<name>[level] (vendor Data/Misc.lua; 0 when not read)."""
+    if name not in _MONSTER_TABLES:
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Misc.lua"
+        try:
+            m = re.search(rf"data\.{name} = \{{([^}}]*)\}}", path.read_text(encoding="utf-8", errors="replace"))
+            _MONSTER_TABLES[name] = [float(x) for x in re.findall(r"\d+", m.group(1))] if m else []
+        except OSError:
+            _MONSTER_TABLES[name] = []
+    table = _MONSTER_TABLES[name]
+    if not table or not level or level < 1:
+        return 0.0
+    return table[min(int(level), len(table)) - 1]
+
+
+def beast_ratio_base(stat: str, value: float, level: float | None) -> tuple[str, float, str]:
+    """(PoB stat name, BASE to add, how) for a BEAST_RATIO_STATS stat of `value` ratio points at the beast's `level`."""
+    name, table = BEAST_RATIO_STATS[stat]
+    at = pob_monster_table(table, level)
+    if at <= 0:
+        return name, 0.0, (f"+{value:g} points of its {name} ratio: its level wasn't read, none added (a defence line; "
+                           "the lower reading)")
+    base = at * value / 100.0
+    return name, base, (f"+{value:g} points of its {name} ratio = +{base:,.0f} base {name} at its level {level:g} "
+                        f"(PoB's {table}, CalcPerform 1069 / 1071; MEDIUM-LOW): its defences against the boss's hits")

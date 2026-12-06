@@ -81,3 +81,17 @@
     Applied in Assumptions.beast_alive (its grounds, Beacons, auras, Armour Break) and on its hits by a 'Minions deal more
     Damage' line on its group (alive / plain). The mod choice's trial sets don't see the hits part (a lower reading).
   sources: ["builder/search/models.py (final_gasp_alive)", "builder/search/assumptions.py (beast_alive, final_gasp, beast_mod_lines)", "tests/test_beast11_coverage.py"]
+
+- id: model-beast11-armour-evasion-ratio
+  title: "A tamed beast's Armoured / Evasive mods: +100 ratio points = + the monster table's Armour / Evasion at its level, a BASE line on its group (its defences against the boss's hits)"
+  kind: model
+  model: beast_ratio_base
+  stats: ["monster_additional_strength_ratio_%_for_armour", "monster_additional_dexterity_ratio_%_for_evasion"]
+  skill: ["Tamed Companion"]
+  confidence: "MEDIUM-LOW (ratio % read as points on the type's ratio: the stat id and the keyword text)"
+  notes: >-
+    BEAST11 (BEAST10's BEAST_GAPS split; MECHD19's note). PoB's base monster Armour / Evasion = data.monsterArmourTable /
+    monsterEvasionTable[level] x minionData.armour / evasion (CalcPerform 1068-1071), so +100 points adds the table's value
+    at the beast's level (PoB's minionLevel; none read: none added). Read from PoB's Data/Misc.lua at run time. Moves the
+    beast's alive share (minion_alive_model reads minionDefence), not its damage directly.
+  sources: ["builder/search/models.py (BEAST_RATIO_STATS, pob_monster_table, beast_ratio_base, beast_mod_lines level)", "tests/test_beast11_coverage.py"]
