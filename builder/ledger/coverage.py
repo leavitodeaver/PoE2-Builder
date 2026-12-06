@@ -1841,6 +1841,24 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
             "summary": summarize(records), "ranking": rank(records), "benchmark": benchmark(records)}
 
 
+# (COV72, batch 5) What each 'object' / 'reported' beast modifier does, read from its label and object file (builder/data/
+# beast_mods.json): objects that hit or burn the boss "damage"; auras and shields for you or your minions "defence" /
+# "recovery"; what changes only the beast's or minions' behaviour, or acts on enemies' own recovery and flasks (a boss has
+# none to lose: UNVERIFIED per mod), "behaviour". A label not listed is "unclassified" (never "damage" by default: batch 1
+# tagged every object "damage", over-weighting the auras).
+BEAST_MOD_MECHANIC = {
+    "Abyssal Crystal Mine Wall": "damage", "Detonate Corpses": "damage", "Elemental Waller": "damage",
+    "Fire Mortar": "damage", "Flame Beacon": "damage", "Flamewaller": "damage", "Lightning Mirage": "damage",
+    "Shocked Ground Trail": "damage", "Soul Eater": "damage", "Storm Herald": "damage", "Volatile Plants": "damage",
+    "Volatile Rocks": "damage", "Stronger Minions": "damage",
+    "Benevolent Guardian": "defence", "Proximal Tangibility": "defence", "Magma Barrier": "defence",
+    "Minions Take Life Instead": "defence", "Hinder Aura": "defence",
+    "Healing Aura": "recovery", "Mana Siphon Aura": "recovery",
+    "Revives Minions": "behaviour", "Shroud Walker": "behaviour", "Final Gasp": "behaviour",
+    "Prevent Recovery Aura": "behaviour", "Remove Flask Charge Aura": "behaviour",
+}
+
+
 def _ledger_texts() -> str:
     """Every ledger entry's raw fields as one text (to find an entry naming a beast mod or its twin)."""
     return chr(10).join(json.dumps(entry.raw, default=str) for entry in entries())
@@ -1865,7 +1883,7 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
                    if mod["kind"] == "object" else "players report it not working: kept at its data value, unread")
             add("beast", f"Beast {mod_id}", "beast mod", label, "ledger" if named else "none", named,
                 f"a tamed beast's / Bound Undead's modifier: {why}" + (f"; named by a ledger entry ({named})" if named else ""),
-                NEW_SOURCE_WEIGHT["beast mod"], mechanic="damage" if mod["kind"] == "object" else mechanic(label),
+                NEW_SOURCE_WEIGHT["beast mod"], mechanic=BEAST_MOD_MECHANIC.get(label, "unclassified"),
                 group=f"Beast:{mod_id}", new_source="beast mod")
     try:
         from builder.search.models import BEAST_GAPS

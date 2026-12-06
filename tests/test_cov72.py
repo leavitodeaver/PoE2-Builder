@@ -186,3 +186,13 @@ def test_the_areas_markdown_lists_the_new_categories():
     text = coverage.areas_markdown({"ranking": [row("beast", "Lightning Mirage"), row("unique-missing", "PoB has no unique X")]})
     assert "## K. Tamed-beast / Bound Undead modifiers nothing reads (1 open)" in text
     assert "## L. Uniques the game lists that PoB lacks (1 open)" in text
+
+
+def test_beast_object_mods_take_their_own_mechanic_not_damage_by_default():
+    assert coverage.BEAST_MOD_MECHANIC["Volatile Rocks"] == "damage"
+    assert coverage.BEAST_MOD_MECHANIC["Healing Aura"] == "recovery"
+    assert coverage.BEAST_MOD_MECHANIC["Benevolent Guardian"] == "defence"
+    import json
+    labels = {m.get("label") for m in json.loads((coverage.ROOT / "builder" / "data" / "beast_mods.json").read_text(
+        encoding="utf-8"))["mods"].values() if m.get("kind") in ("object", "reported")}
+    assert labels <= set(coverage.BEAST_MOD_MECHANIC)  # (every current label read; a new one shows "unclassified")
