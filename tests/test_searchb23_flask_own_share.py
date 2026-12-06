@@ -12,11 +12,22 @@ from builder.search.inner import FLASK_VAR
 ON_DPS, OFF_DPS, UP = 1000.0, 800.0, 0.5  # (the current flask: +25% DPS while up, half the fight)
 
 
+CLEAR = 50.0  # (the clear score: no uptime factor in it, as Objective.clear)
+
+
 class Objective:
     uptime_factor = 1.0
+    goal = "boss"
 
-    def value(self, stats):
+    def dps(self, stats):
         return stats["dps"] * self.uptime_factor
+
+    def clear(self, stats):
+        return {"score": CLEAR}
+
+    def value(self, stats):  # (objective.Objective.value / goal_value's rule)
+        from builder.search.objective import goal_value
+        return self.dps(stats) if self.goal == "boss" else goal_value(self.goal, self.dps(stats), CLEAR)
 
     def penalty(self, stats):
         return 0.0
@@ -25,9 +36,10 @@ class Objective:
         return math.log1p(self.value(stats)) - self.penalty(stats)
 
 
-def setup(groups=None):
+def setup(groups=None, goal="boss"):
     ratio = OFF_DPS / ON_DPS
     objective = Objective()
+    objective.goal = goal
     share = UP + (1.0 - UP) * ratio
     objective.uptime_factor = share * (groups or 1.0)  # (weigh_uptimes: this slot's share, the only part-time effect)
     current = SimpleNamespace(name="Cur Flask", raw="cur")
@@ -86,3 +98,28 @@ def test_switch_off_restores_the_old_reading(monkeypatch):
     gear, settled = setup()
     (cur, _), = gear.deltas("Flask 2", ["cur"])
     assert cur < settled - 0.05
+
+
+@pytest.mark.parametrize("goal", ["boss", "mapping", "balanced"])
+def test_every_goal_rescores_the_current_flask_at_the_settled_score(goal):
+    """AUDIT64 A64-5: only the damage term (what uptime_factor multiplies) loses the slot's share, per goal."""
+    from builder.search.objective import Goal
+
+    assert {Goal.BOSS, Goal.MAPPING, Goal.BALANCED} == {"boss", "mapping", "balanced"}
+    gear, settled = setup(goal=goal)
+    factor = gear.build.objective.uptime_factor
+    (cur, _), = gear.deltas("Flask 2", ["cur"])
+    assert cur == pytest.approx(settled, abs=1e-12)
+    assert gear.build.objective.uptime_factor == factor  # (put back)
+
+
+def test_mapping_candidates_carry_no_share_at_all():
+    gear, settled = setup(goal="mapping")
+    plain, = gear.deltas("Flask 2", ["plain"])
+    assert plain[0] == pytest.approx(math.log1p(CLEAR)) == pytest.approx(settled)  # (the clear score alone)
+
+
+def test_balanced_candidate_divides_only_its_dps():
+    gear, _ = setup(goal="balanced")
+    plain, = gear.deltas("Flask 2", ["plain"])
+    assert plain[0] == pytest.approx(math.log1p(math.sqrt(900.0 * CLEAR)))

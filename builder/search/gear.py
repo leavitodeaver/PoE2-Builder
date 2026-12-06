@@ -40,7 +40,7 @@ from builder.search.rares import (
     catalyst_matches, catalysed_text, catalyst_quality, implicit_tags, aldur_implicit_row, mod_lines, roll,
     INHERENT_SKILL,
 )
-from builder.search.objective import NO_DAMAGE_OFFSET, POINTS_OVER, deficit_shortfall
+from builder.search.objective import NO_DAMAGE_OFFSET, POINTS_OVER, Goal, deficit_shortfall, goal_value
 from builder.search.state import EPSILON, Build
 from builder.search.conditions import FULL_UPTIME, SWITCH_ON
 
@@ -827,16 +827,33 @@ class Gear:
         scored = self.build.item_deltas(cases + [{**cases[i], "active": False} for i in part])
         out = scored[:len(cases)]
         objective = self.build.objective
-        if own < 1.0:  # (SEARCHB23: the slot's own share out of every case, the part-time ones re-blended below)
-            for i, (_, stats) in enumerate(out):
-                value = max(objective.value(stats), 0.0) / own
-                out[i] = ((math.log1p(value) if value > 0.0 else -NO_DAMAGE_OFFSET) - objective.penalty(stats), stats)
-        for i, (_, off_stats) in zip(part, scored[len(cases):]):
-            _, stats = out[i]
-            up = shares[i]
-            value = (up * max(objective.value(stats), 0.0) + (1.0 - up) * max(objective.value(off_stats), 0.0)) / own
-            penalty = max(objective.penalty(stats), objective.penalty(off_stats))
-            out[i] = ((math.log1p(value) if value > 0.0 else -NO_DAMAGE_OFFSET) - penalty, stats)  # (Objective.score's rule)
+        # (SEARCHB23; AUDIT64 A64-5) the slot's own share comes out of the DAMAGE term only: the cases are scored with
+        # the objective's uptime_factor (which only objective.dps multiplies) divided by it, so each goal's value follows
+        # (BOSS: DPS; MAPPING: the clear score, untouched; BALANCED: sqrt(DPS x clear)). Before, the whole value was
+        # divided: a false gain of ~+0.12 / +0.06 log-score on MAPPING / BALANCED
+        # A part-time case blends the DAMAGE at its share (u x on + (1 - u) x off) and then takes the goal's value with
+        # the on state's clear score, as weigh_uptimes weighs the settled build (the factor is on DPS only); BOSS's value
+        # is its DPS, so that blend is the old one. (Before, the goal VALUE was blended: on BALANCED sqrt(DPS x clear)
+        # averaged, not the DPS inside it: the current item read under its settled score.)
+        factor = getattr(objective, "uptime_factor", 1.0)
+        goal = getattr(objective, "goal", Goal.BOSS)
+        try:
+            if own < 1.0:
+                objective.uptime_factor = factor / own
+                out = [(objective.score(stats), stats) for _, stats in out]
+            for i, (_, off_stats) in zip(part, scored[len(cases):]):
+                _, stats = out[i]
+                up = shares[i]
+                if goal == Goal.BOSS:
+                    value = up * max(objective.value(stats), 0.0) + (1.0 - up) * max(objective.value(off_stats), 0.0)
+                else:
+                    blended = up * max(objective.dps(stats), 0.0) + (1.0 - up) * max(objective.dps(off_stats), 0.0)
+                    value = goal_value(goal, blended, objective.clear(stats)["score"])
+                penalty = max(objective.penalty(stats), objective.penalty(off_stats))
+                out[i] = ((math.log1p(value) if value > 0.0 else -NO_DAMAGE_OFFSET) - penalty, stats)  # (Objective.score's rule)
+        finally:
+            if own < 1.0:
+                objective.uptime_factor = factor
         return out
 
     def own_share(self, slot: str) -> float:  # (FLASK_OWN_SHARE; =0: 1.0, the old double count)
