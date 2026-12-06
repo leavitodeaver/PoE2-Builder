@@ -34,7 +34,7 @@ BATCH1 = [
     ("gain_dangerous_resolve_stack_per_X_ms_channeling", "Deadly Resolve", "model-read-mechc93-deadly-resolve-stages"),
     ("minion_on_death_heal_nearby_minions_for_%_of_life_and_remove_ailments", "Deathmarch",
      "model-read-mechc93-deathmarch-heal"),
-    ("base_circle_of_power_mana_%_spend_per_upgrade", "Rite of Restoration", "model-read-mechc93-rite-mana-share"),
+    ("base_circle_of_power_mana_%_spend_per_upgrade", "Rite of Restoration", "model-mechc76-rite-of-restoration"),
 ]
 
 

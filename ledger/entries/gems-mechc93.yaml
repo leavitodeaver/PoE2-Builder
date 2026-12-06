@@ -211,19 +211,6 @@
   sources: ["builder/search/assumptions.py (Deathmarch's share)", "engine/bridge.lua (the stat list)"]
   status: proposed
 
-- id: model-read-mechc93-rite-mana-share
-  title: "Rite of Restoration gains a stage per 35% of maximum Mana spent in it: the Rite model's stage rate"
-  kind: model
-  model: recovery
-  stats: ["base_circle_of_power_mana_%_spend_per_upgrade"]
-  skill: [Rite of Restoration]
-  confidence: LOW
-  notes: >-
-    models.RITE_MANA_SHARE = 0.35 (MECHC76): stage k at k x max(1 s, Mana a stage / spend), averaged over the Sigil.
-    SacredGroundPlayer: base_circle_of_power_mana_%_spend_per_upgrade 35 (Sigil of Power's 50 is gems-gem53.yaml's).
-  sources: ["builder/search/models.py (RITE_* and rite_of_restoration)"]
-  status: proposed
-
 # Batch 2: stats that only steer aim, pathing, markers, the controls or how a projectile looks, or that act only in PvP.
 # Each moves none of the tool's numbers (a boss's DPS, EHP, recovery or speed) on the skills named; checked for each: the
 # stat's text in every game stat description file (26650308, data/game-26650308/files/data/statdescriptions, *.csd), every
