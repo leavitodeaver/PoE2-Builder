@@ -56,8 +56,9 @@ def test_cov60b_rows_left_open_stay_open():
     covered = coverage.stat_entries()
     # (COV62: permafrost_shard_limit left this list: MECHB69's ice_shards_limit_mods put it in the headline, marked in
     # items-cov62.yaml / test_cov62)
-    for stat, skill in (("unleash_static_field_time_till_final_strike_ms", "Crash Lightning"),
-                        ("wyvern_devour_empowered_flame_breath_rage_consumption_+%", "Flame Breath"),
+    # (TRAIN 169 merge, as COV69's ffcd6509: COV68's model-read-cov68-crash-lightning-final closed Crash Lightning's
+    # Final Strike delay)
+    for stat, skill in (("wyvern_devour_empowered_flame_breath_rage_consumption_+%", "Flame Breath"),
                         ("number_of_triskelion_cascades_for_next_skill", "Triskelion Cascade"),
                         ("number_of_poison_cloud_allowed", "Decompose")):
         assert coverage.stat_covered(covered, stat, skill) is None, stat

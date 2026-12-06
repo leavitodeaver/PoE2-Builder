@@ -80,8 +80,12 @@ def test_bonestorm_one_use_does_its_spike_and_its_explosion():
     assert "1.5 m" in models.multi_set_model("Rolling Slam", "Second Slam", slam)[1][0]["basis"]
 
 
-def test_a_bonestorm_feeder_crits_with_its_explosion_too():
-    """R59-4 for Cast on Critical (O4: Energy per Critical Hit): the explosion's own crit roll beside the spike's."""
+def test_a_bonestorm_feeder_crits_with_its_explosion_too(monkeypatch):
+    """R59-4 for Cast on Critical (O4: Energy per Critical Hit): the explosion's own crit roll beside the spike's.
+    (MECHB115) Pinned to k = 1, the live threshold and post-mitigation averages: its numbers predate MECHB107's k."""
+    monkeypatch.setattr(models, "META_ENERGY_K", "1")
+    monkeypatch.setattr(models, "META_ENERGY_BASE_THRESHOLD", False)
+    monkeypatch.setattr(models, "META_ENERGY_PREMIT", False)
     stats = {"EnemyAilmentThreshold": 1000.0, "_boss_power": (20.0, "")}
     spike = {"HitChance": 100.0, "CritChance": 50.0, "PhysicalCritAverage": 2000.0}
     blast = {"HitChance": 100.0, "CritChance": 20.0, "PhysicalCritAverage": 500.0}

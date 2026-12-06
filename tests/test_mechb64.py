@@ -40,8 +40,13 @@ def test_pierce_chain_or_fork_on_bonestorm_moves_its_explosion_off_the_struck_bo
     assert mods[0]["value"] == pytest.approx(50.0) and notes[0]["confidence"].startswith("MEDIUM (R60-1")
 
 
-def test_a_bonestorm_feeder_with_pierce_counts_its_own_hit_and_shows_the_explosion_as_a_row():
-    """R60-1 for Cast on Critical: "beside_off" (Pierce / Chain / Fork) adds no Energy; its reading is the row."""
+def test_a_bonestorm_feeder_with_pierce_counts_its_own_hit_and_shows_the_explosion_as_a_row(monkeypatch):
+    """R60-1 for Cast on Critical: "beside_off" (Pierce / Chain / Fork) adds no Energy; its reading is the row.
+    (TRAIN 169 merge, as MECHB115 pinned test_mechb63's twin) Pinned to k = 1, the live threshold and post-mitigation
+    averages: its numbers predate MECHB107's k."""
+    monkeypatch.setattr(models, "META_ENERGY_K", "1")
+    monkeypatch.setattr(models, "META_ENERGY_BASE_THRESHOLD", False)
+    monkeypatch.setattr(models, "META_ENERGY_PREMIT", False)
     stats = {"EnemyAilmentThreshold": 1000.0, "_boss_power": (20.0, "")}
     spike = {"HitChance": 100.0, "CritChance": 50.0, "PhysicalCritAverage": 2000.0}
     blast = {"HitChance": 100.0, "CritChance": 50.0, "PhysicalCritAverage": 500.0}

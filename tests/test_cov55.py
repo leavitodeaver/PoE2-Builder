@@ -33,8 +33,8 @@ def test_cov55_stats_are_read_and_scoped_to_their_skills():
             ("cooldown_recovery_modifiers_also_apply_to_repeat_interval", "Align Fate", "model-read-cov55-align-fate-recovery")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", entry_id), stat
     # (COV57: Hollow Focus's bell_hit_limit and Tempest Bell's ramp are read since TRAIN 140 (MECHB61): test_cov57)
-    for stat, skill in (("bell_shockwave_cooldown_ms", "Hollow Focus"),
-                        ("base_number_of_tempest_bells_allowed", "Tempest Bell")):
+    # (TRAIN 169 merge: Hollow Focus's bell_shockwave_cooldown_ms is marked by JEWEL16's batch 1 since)
+    for stat, skill in (("base_number_of_tempest_bells_allowed", "Tempest Bell"),):
         assert coverage.stat_covered(covered, stat, skill) is None, stat
     # (GEM42: COV55 left Ghost Dance's / Time of Need's open as "not checked for a reader here" (items-cov55.yaml's
     # header), not as a row-only reading; GEM41 checked them: recovery.ghost_dance_income and time_of_need_income divide

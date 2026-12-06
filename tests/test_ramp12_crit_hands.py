@@ -8,6 +8,15 @@ from builder.search import models
 BASE = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0, "EnemyAilmentThreshold": 10_000.0, "_boss_power": (20.0, "")}
 
 
+@pytest.fixture(autouse=True)
+def _old_energy_basis(monkeypatch):
+    """(MECHB114, after the TRAIN 168 rebase) these tests pin the HAND choice on the post-mitigation averages, k = 1
+    and the live threshold: MECHB107's k / pre-mitigation / base-threshold readings are test_mechb107_energy_k's."""
+    monkeypatch.setattr(models, "META_ENERGY_K", "1")
+    monkeypatch.setattr(models, "META_ENERGY_BASE_THRESHOLD", False)
+    monkeypatch.setattr(models, "META_ENERGY_PREMIT", False)
+
+
 def gain(stats):
     return models.energy_gain("Cast on Critical", stats, "Resonating Shield")
 

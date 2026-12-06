@@ -118,9 +118,9 @@ def test_cov65_train159_lines_are_marked_and_their_readers_match():
     pact = T159_LINES["model-read-cov65-pyromantic-pact-flame-rules"]
     assert models.PACT_RESET.match(pact[0]) and models.PACT_DECAY.match(pact[1])
     assert context.MAXIMUM_QUALITY_IS.match("Maximum Quality is 40%") and rares.MAX_QUALITY_RUNE.match("Maximum Quality is 40%")
-    # left open: the other two Guided Shrines (a labelled 0)
+    # the other two Guided Shrines: left open here (a labelled 0), modelled since by COVU1 (guided_tempest_freezing_model)
     for line in ("Grants effect of Guided Freezing Shrine", "Grants effect of Guided Tempest Shrine"):
-        assert model_entry(line) is None, line
+        assert model_entry(line).id == "model-covu1-guided-tempest-freezing-shrines", line
 
 
 def test_cov65_train159_stats_are_marked():

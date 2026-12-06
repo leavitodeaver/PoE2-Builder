@@ -27,9 +27,8 @@ def test_cov62_train155_readers_are_marked():
 
 def test_cov62_the_unread_stay_open():
     covered = coverage.stat_entries()
-    for stat, skill in (("comet_fall_time_ms", "Skyfall"), ("siege_cascade_fall_time_ms", "Hailstorm Rounds"),
-                        ("siege_cascade_fall_time_ms", "Stormblast Bolts"),
-                        ("crushing_blow_vs_ignited_and_fully_armour_broken", "Syzygy"),
+    for stat, skill in (("comet_fall_time_ms", "Skyfall"),  # (MECH136 / MECH141: Hailstorm / Stormblast's falls marked)
+                        # (MECH141: Syzygy's Crushing Blow is model-mech136-syzygy's since MECH136)
                         ("pillar_of_flame_creation_radius", "Flame Pillar"),
                         ("rip_support_life_remnant_creation_radius", "Rip")):
         assert coverage.stat_covered(covered, stat, skill) is None, (stat, skill)
