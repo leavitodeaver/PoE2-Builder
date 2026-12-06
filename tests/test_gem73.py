@@ -1,0 +1,62 @@
+"""GEM73: GEM72's display-flag list checked against our models (pure tests, no PoB engine)."""
+import pytest
+
+from builder.search import models
+from builder.search.models import Skill
+
+GAS = Skill("Gas Grenade", 1, attack=True)
+CLOUD = {"label": "Poison Cloud", "TotalDPS": 101.9, "PoisonDPS": 40.0, "PoisonStacksMax": 1, "PoisonStackPotential": 1}
+
+
+def sets(cloud=CLOUD):
+    return [{"label": "Impact", "TotalDPS": 18.6, "PoisonDPS": 0.0}, dict(cloud), {"label": "Explosion", "TotalDPS": 153.9}]
+
+
+def test_gas_grenade_plain_part_is_the_impact_not_the_clouds_fake_hit():
+    # (POE2T7224's numbers: Poison Cloud 101.9 as a Hit, Impact 18.6, Explosion 153.9)
+    mods, notes = models.detonated_set_model(GAS, "Impact", sets(), 0.4, 0.0, "no Detonator", share=0.0)
+    # (the Impact alone: x1, so no DPS line, not lifted to the cloud's 101.9)
+    assert all(abs(m["value"]) < 1e-6 for m in mods if m["name"] == "DPS")
+    assert "Impact" in notes[0]["set_shares"] and "Poison Cloud" not in notes[0]["set_shares"]
+    added = [m for m in mods if m["name"] == "Added" + models.GAS_GRENADE_CLOUD_INPUT]
+    assert len(added) == 1 and added[0]["value"] == pytest.approx(40.0 * 100)  # (one application, the whole fight)
+    assert "no Hit" in notes[0]["basis"] and "added beside it" in notes[0]["basis"]
+    name, one, held = notes[0]["poison_pool"]
+    assert name == "AddedGasGrenadeCloud" and one == pytest.approx(40.0) and held == pytest.approx(1.0)
+    assert models.poison_pool_label(name) == "Gas Grenade's cloud"
+
+
+def test_gas_grenade_cloud_poison_applications_and_time_share():
+    # three applications a cloud at a raised limit of 3: x3; half the fight used: x0.5
+    cloud = dict(CLOUD, PoisonStacksMax=3, PoisonStackPotential=1 / 3)
+    mods, _ = models.detonated_set_model(GAS, "Impact", sets(cloud), 0.4, 0.0, "", share=0.0, cloud=(3.0, 0.5))
+    added = next(m for m in mods if m["name"] == "Added" + models.GAS_GRENADE_CLOUD_INPUT)
+    assert added["value"] == pytest.approx(40.0 * 3 * 0.5 * 100)
+    # at the default limit of 1, more applications don't stack (R60-12)
+    mods, _ = models.detonated_set_model(GAS, "Impact", sets(), 0.4, 0.0, "", share=0.0, cloud=(3.0, 1.0))
+    added = next(m for m in mods if m["name"] == "Added" + models.GAS_GRENADE_CLOUD_INPUT)
+    assert added["value"] == pytest.approx(40.0 * 100)
+
+
+def test_gas_grenade_cloud_scored_is_brought_down_to_its_real_hits():
+    mods, notes = models.detonated_set_model(GAS, "Poison Cloud", sets(), 0.4, 0.0, "", share=0.5)
+    dps = next(m for m in mods if m["name"] == "DPS")
+    assert dps["value"] == pytest.approx(100 * ((18.6 + 153.9 * 0.5) / 101.9 - 1), abs=1e-3)
+    assert not [m for m in mods if m["name"].startswith("Added")]  # (its own Poison is PoB's, not added again)
+    assert notes[0]["poison_pool"][2] == 0.0
+
+
+def test_gas_grenade_explosion_scored_with_detonations():
+    mods, _ = models.detonated_set_model(GAS, "Explosion", sets(), 0.4, 0.0, "", share=0.5)
+    dps = next(m for m in mods if m["name"] == "DPS")
+    assert dps["value"] == pytest.approx(100 * ((18.6 + 153.9 * 0.5) / 153.9 - 1), abs=1e-3)
+
+
+def test_other_detonated_skills_unchanged():
+    # (Storm Lance has no no-hit plain set: its plain part is still the larger plain set)
+    lance = Skill("Storm Lance", 1, attack=True)
+    labels, det = models.DETONATED_SETS["Storm Lance"][0], models.DETONATED_SETS["Storm Lance"][1]
+    rows = [{"label": labels[0], "TotalDPS": 50.0}, {"label": det, "TotalDPS": 80.0}]
+    mods, notes = models.detonated_set_model(lance, labels[0], rows, 1.0, 0.0, "", share=0.0)
+    assert "poison_pool" not in notes[0]
+    assert not [m for m in mods if m["name"].startswith("Added")]

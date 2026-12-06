@@ -9369,13 +9369,15 @@ class Assumptions:
                 _, _, base_limit, base_seconds, _ = models.DETONATED_SETS[main.name]
                 det_limit, det_seconds = self.set_limit_and_duration(group, sets, models.LIMIT_SET[main.name],
                                                                      base_limit, base_seconds)
-            det_share = None
+            det_share, det_cloud = None, None
             if main.name in models.GAS_GRENADE_CLOUD:  # (GEM36, R48-5: an Ignited boss in the cloud sets it off too)
-                det_share, det_how, _ = self.gas_arrow_share(group["index"], main.stat_set,
+                det_share, det_how, det_poisons = self.gas_arrow_share(group["index"], main.stat_set,
                                                              cloud=(det_limit, det_seconds),
                                                              every_use=("Impact",), burning=True,
                                                              skill=main.name,
                                                              base_seconds=models.GAS_GRENADE_CLOUD[main.name][1])
+                # (GEM73, models.NO_HIT_PLAIN: the cloud's Poison applications and Gas Grenade's share of the fight)
+                det_cloud = (det_poisons, main_time_share(build, main))
             det_stay = None
             if main.name in models.DETONATED_STAY and det_rate > 0:  # (GEM47: MECHD9's reader rule, the boss moves off)
                 from builder.search import bosses
@@ -9408,7 +9410,7 @@ class Assumptions:
                                                              previous=self.mods, share=det_share,
                                                              limit=det_limit, seconds=det_seconds,
                                                              aftershock=slam_hits, stay=det_stay, lodged=det_lodged,
-                                                             per_use=det_per_use)
+                                                             per_use=det_per_use, cloud=det_cloud)
             hand_mods, hand_notes = hand_mods + det_mods, hand_notes + det_notes
             det_split = (models.detonated_share(main.name, number(stats.get("Speed")), det_rate, det_limit, det_seconds,
                                                 det_per_use)
@@ -10331,6 +10333,9 @@ class Assumptions:
                                    # (GEM21: Gas Arrow's cloud Poison beside its Arrow / Explosion set, gas_arrow_model)
                                    "Gas Arrow's cloud Poison": sum(number(m.get("value")) / 100 for m in hand_mods
                                                                    if m.get("name") == "AddedGasArrowCloud"),
+                                   # (GEM73: Gas Grenade's cloud Poison beside its Impact / Explosion, models.NO_HIT_PLAIN)
+                                   "Gas Grenade's cloud Poison": sum(number(m.get("value")) / 100 for m in hand_mods
+                                                                     if m.get("name") == "Added" + models.GAS_GRENADE_CLOUD_INPUT),
                                    # (BEAST6, the manager's item 2 of 2 Dec: the beasts' own novas, grounds and Beacons
                                    # (beast_damage_line) were in the score (LedgerAddedDPS) but not in this list)
                                    "Tamed beasts' novas, grounds and Beacons": sum(

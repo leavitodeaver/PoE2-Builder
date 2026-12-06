@@ -13683,6 +13683,24 @@ DETONATED_SETS = {
     "Forge Hammer": (("Impact",), "Fissures", 1, 12.0, "model-mechb48-forge-hammer-warcry-shatter"),
 }
 GAS_GRENADE_CLOUD = {"Gas Grenade": (6, 6.0)}  # (GEM36: its cloud limit / seconds, the Poison Cloud set's stats above)
+# (GEM73; GEM72's display-flag list, display_skill_poisons_without_hit; an OVERCOUNT) A plain set PoB scores as a Hit the
+# game never deals: Gas Grenade's "Poison Cloud" (ToxicGrenadeCloudPlayer, game 26650308: display_statset_no_hit_damage,
+# display_fake_attack_hit_poison, display_skill_poisons_without_hit; vendored PoB act_str.lua 6775-6814 gives it attack
+# baseFlags and baseMultiplier 1.5-x, so it is scored as a weapon Hit). GEM35's probe POE2T7224 (scratch/gem35/
+# probe7224.log): Poison Cloud 101.9 DPS of Hits against the Impact's 18.6, so the plain part (the larger of the two)
+# took the cloud's fake Hits: up to x5.5 on the plain part. KeywordPopups / the set's flags: the cloud's damage is its
+# Poison only (as Gas Arrow's cloud, GasArrowGasDegenPlayer, which gas_arrow_model and conditions.NO_HIT_STAT_SETS
+# already treat so). Now the plain part is the Impact; the cloud's Poison is added as gas_arrow_model does: the Poison
+# Cloud set's PoisonDPS (PoB's one a use) x cloud_poison_scale over the cloud's applications (Assumptions.gas_arrow_share:
+# landing, then every 2.02 s while it lives and the boss stays in it, R67-1) x Gas Grenade's share of the fight
+# (main_time_share), as an added source in the shared Poison limit (poison_pool, MECH115). Where PoB scores the Poison
+# Cloud set itself (a build that keeps it), the DPS line brings its Hits down to Impact + Explosion x share and its own
+# Poison takes the applications (AilmentMagnitude), as gas_arrow_model's. The other carriers of the flag: Gas Arrow
+# (done), the Skeletal Sniper's cloud (MECHB66's sniper_gas_arrow_model), Poisonburst Arrow's "Poison Burst" (GEM73's
+# probe POE2T12326 pending: not changed here) and monster sets (checked: GrantedEffectStatSets rows holding the stat's
+# index, game 26650308: 7, three of them RogueExile monster sets).
+NO_HIT_PLAIN = {"Gas Grenade": "Poison Cloud"}
+GAS_GRENADE_CLOUD_INPUT = "GasGrenadeCloud"  # (its added Poison: the bridge's LedgerAddedDPS name, Added<this>)
 # (GEM39, COV55's fixed-Limit list; probe POE2T7318, level 90) The table's limit / seconds above are the base stats; the
 # build's own come from PoB (Assumptions.set_limit_and_duration: the bridge's instanceLimit, the stat + "+N to Limit" /
 # Overabundance's base_limit_+, and useRates' duration, with Overabundance's less Skill Effect Duration and the build's
@@ -13869,7 +13887,8 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                         seconds: float | None = None, aftershock: float = 1.0,
                         stay: tuple[float, float, str] | None = None,
                         lodged: tuple[float, float, str] | None = None,
-                        per_use: float = 1.0) -> tuple[list[dict], list[dict]]:
+                        per_use: float = 1.0,
+                        cloud: tuple[float, float] | None = None) -> tuple[list[dict], list[dict]]:
     """(GEM48: `lodged`, Storm Lance's Lodged Spear plain set's share of its life the boss stays in its reach, the
     fixed-move row's, how: STORM_LANCE_REACH's note) (GEM47: `stay`, when given, (the headline share of the set-off parts that still find the boss, the fixed-move
     row's, how): bosses.stay_share over the parts' wait, DETONATED_STAY's note) (GEM36: `share`, when given, the share set off, in place of the Detonators-only detonated_share: Gas Grenade's
@@ -13877,7 +13896,8 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     bridge's setRates, `uses` the main skill's uses a second, `detonations` the build's Detonator uses a second,
     `per_spike` Earthshatter's "% more Damage with Hits for each Spike" (GEM20, spike_standing); `aftershock` (GEM40)
     the slam's hits a use from aftershock_model, whose DPS line sits on every set row: the set-off part is taken back
-    out of it (GEM40, the comment above DETONATED_TEXT)."""
+    out of it (GEM40, the comment above DETONATED_TEXT). (GEM73: `cloud`, Gas Grenade's (Poison applications a cloud,
+    its share of the fight): NO_HIT_PLAIN's note; None: one application, the whole fight.)"""
     if main is None or main.name not in DETONATED_SETS:
         return [], []
     plain_labels, det_label, _, _, entry = DETONATED_SETS[main.name]
@@ -13886,7 +13906,8 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     dps = unscale_own(sets, previous, entry)  # (GEM21: its own previous line out, for the note)
     if scored not in plain_labels + (det_label,) or dps.get(scored, 0.0) <= 0:
         return [], []
-    plain_label = max(plain_labels, key=lambda k: dps.get(k, 0.0))
+    no_hit = NO_HIT_PLAIN.get(main.name)  # (GEM73: a set PoB scores as Hits the game doesn't deal: never the plain part)
+    plain_label = max(tuple(k for k in plain_labels if k != no_hit) or plain_labels, key=lambda k: dps.get(k, 0.0))
     plain, det = dps.get(plain_label, 0.0), dps.get(det_label, 0.0)
     if plain <= 0:
         return [], []
@@ -13914,7 +13935,7 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
     _, by_note, by_play = DETONATED_BY.get(main.name, ("",) + DETONATED_TEXT.get(main.name, (
         "a Detonator skill hits the " + word, "a Detonator skill (Detonating Arrow, Explosive Spear, a grenade, ...)")))
-    return mods, [{
+    note = {
         "label": (f"{main.name}: its {det_label} needs another skill to "
                   + ("set it off*" if main.name in DETONATED_BY or main.name in DETONATED_TEXT else "Detonate it*")), "value": f"x{factor:.3f}",
         "confidence": "MEDIUM-LOW", "entry": entry,
@@ -13946,7 +13967,33 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                      f"{(plain + det * s):,.0f})" if per_spike > 0 else "")),
         "play": (f"Set off {main.name}'s {word} with {by_play} to get the {det_label}. Without one: "
                  f"{plain * (1.0 + per_spike / 100.0 * spike_standing(main.name, number(uses), 0.0, limit, seconds) if per_spike > 0 else plain):,.0f}; with "
-                 f"this build's: {total:,.0f}; every {word[:-1]}: {(plain + det_own) * spikes_more:,.0f}.")}]
+                 f"this build's: {total:,.0f}; every {word[:-1]}: {(plain + det_own) * spikes_more:,.0f}.")}
+    if no_hit:  # (GEM73: NO_HIT_PLAIN's note: the cloud's Hits out, its Poison in, as gas_arrow_model's)
+        cloud_set = next((x for x in sets if x.get("label") == no_hit), {})
+        applied, time_share = cloud if cloud is not None else (1.0, 1.0)
+        time_share = min(max(number(time_share), 0.0), 1.0)
+        scale = cloud_poison_scale(cloud_set, number(applied))  # (MECH109, R60-12: up to the Poison limit)
+        limit = number(cloud_set.get("PoisonStacksMax"))
+        stacks = min(number(cloud_set.get("PoisonStackPotential")) * limit, limit)
+        one = number(cloud_set.get("PoisonDPS")) / (stacks if stacks > 0 else 1.0)
+        added = number(cloud_set.get("PoisonDPS")) * scale * time_share if scored != no_hit else 0.0
+        if scored == no_hit and abs(scale - 1.0) > 1e-9:
+            mods.append(raw_mod("AilmentMagnitude", "MORE", 100 * (max(scale, 0.0) - 1), main.name))
+        if added > 0:
+            mods.append(added_input(GAS_GRENADE_CLOUD_INPUT, added))
+        note["poison_pool"] = (f"Added{GAS_GRENADE_CLOUD_INPUT}", one, added / one if one > 0 else 0.0)  # (MECH115)
+        note["poison_limit"] = limit
+        note["basis"] += (
+            f". Its {no_hit} set is a Hit only in PoB ({dps.get(no_hit, 0.0):,.0f} DPS as a Hit; the game: no Hit, its "
+            f"damage is its Poison, GEM73), so the plain part is the {plain_label}; "
+            + (f"the cloud's Poison, which the {scored} set doesn't hold: the {no_hit} set's "
+               f"{number(cloud_set.get('PoisonDPS')):,.1f} Poison DPS (PoB's one a use) x {scale:.2f} ({number(applied):.2f} "
+               f"applications a cloud, up to your Poison limit {limit or 1:g}; R60-12, R67-1)"
+               + (f" x {time_share:.0%} of the fight it's used" if time_share < 1 else "")
+               + f" = {added:,.1f}, added beside it" if added > 0 else
+               f"its Poison takes {scale:.2f} applications a cloud (R67-1, up to your Poison limit {limit or 1:g})"
+               if scored == no_hit else f"the {no_hit} set shows no Poison DPS here (none added)"))
+    return mods, [note]
 
 
 # Flameblast's stages and release rate (GEM18; an UNDERCOUNT of about x5 at base, an OVERCOUNT of the releases where the
@@ -20735,7 +20782,8 @@ def block_poison_model(texts: list[str], stats: dict, chaos_resist: float, own_p
 # max then undercounts; named only).
 POISON_POOL_ENTRY = "model-mech115-poison-limit-pool"
 POISON_POOL_NAMES = {"AddedGasArrowCloud": "Gas Arrow's cloud", "AddedBlockPoison": "Lycosidae's Block Poison",
-                     "AddedHeraldOfPlague": "Herald of Plague's spread", "AddedSniperGasArrow": "the Skeletal Sniper's cloud"}
+                     "AddedHeraldOfPlague": "Herald of Plague's spread", "AddedSniperGasArrow": "the Skeletal Sniper's cloud",
+                     "AddedGasGrenadeCloud": "Gas Grenade's cloud"}  # (GEM73: NO_HIT_PLAIN's note)
 POISON_POOL_MINIONS = {"AddedSniperGasArrow"}
 # (MECH115; MECHB71's find, probe POE2T9101: PoB's Full DPS keeps 3,090,274 of b11's 3,379,472 Poison sum, its "max"
 # dropping Chayula's Will's and Toxic Growth's) At a RAISED limit the N strongest act across sources, so where the
