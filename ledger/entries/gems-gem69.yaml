@@ -107,3 +107,32 @@
             "builder/search/assumptions.py (Assumptions.models' DETONATED_SETS block)"]
   test_in_game: "Not needed (the text is plain); a Q20 Rapid Assault then a Detonator: count the explosions."
   status: proposed
+
+- id: model-gem69-molten-branches
+  title: "Molten Fissure branches under a melee boss (each one more Fissure the Aftershocks hit), and every other Slam (another maker's, a totem's, a triggered one) setting the Fissures off (RESEARCH93 R93-8 / R93-9)"
+  kind: model
+  model: molten_aftershock_model
+  stats: ["number_of_branching_fissures", "branching_fissure_damage_+%_final"]
+  skill: [Volcanic Fissure, Molten Crash, Branching Fissures I, Branching Fissures II]
+  confidence: MEDIUM-LOW
+  notes: >-
+    GEM68's Molten Fissure Aftershock model (models.molten_aftershock_model / Assumptions.molten_aftershock), updated by
+    GEM69 from RESEARCH93. R93-8 (research/volcanic-fissure-branches-r93.md, LOW-MEDIUM): the branches leave the main
+    Fissure at the slam point, under the player (video; no stat holds position, angle or length), so a boss in melee
+    (the fight distance within its hit radius + the Fissure's 1 m half-width) stands on every branch's start: each branch
+    (number_of_branching_fissures: Volcanic Fissure 2, Molten Crash 2, Branching Fissures I / II 2 each, models.molten_
+    branches) is one more Fissure under it that the Aftershocks hit; at range they miss (the row "no branch under the
+    boss"). Branches count toward the Limit (UNVERIFIED: the lower reading); with a Branching Fissures support every
+    branch's hit is its branching_fissure_damage_+%_final (-40%: the lower reading), else the Fissure's own (UNVERIFIED).
+    R93-9 (research/molten-fissure-aftershock-triggers-r93.md, HIGH / MEDIUM): any Slam but another Molten Fissure sets
+    them off: another maker's Slam on a maker's Fissures (yes), the maker's own Slam on its own (no: "Using a different
+    Slam"), totem / allied Slams (yes, patch notes), triggered Slam-typed attacks (yes by the rule, MEDIUM; at PoB's
+    trigger rate). Not counted: the branches' own travel damage under a melee boss (MECH-B's fissure_count_model reads
+    them as 0 at the boss: routed), a totem's other totems (one totem's rate: the lower reading), generic Aftershock
+    chances on these hits (UNVERIFIED).
+  sources: ["builder/search/models.py (molten_aftershock_model, molten_branches, BRANCH_STAT)",
+            "builder/search/assumptions.py (Assumptions.molten_aftershock)",
+            "scratch/manager/research/volcanic-fissure-branches-r93.md",
+            "scratch/manager/research/molten-fissure-aftershock-triggers-r93.md"]
+  test_in_game: "Volcanic Fissure in melee then another Slam: count Aftershock numbers on the branches."
+  status: proposed

@@ -17834,15 +17834,25 @@ def harbinger_model(per_hit: float, hits: float, how: str,
 # the main skill at its Speed, side groups at the search's chosen presses; triggered and totem slams not counted: named)
 # hits them and each one Aftershocks, at most once per 0.2 s: min(slams a second, 5) x L Aftershocks a second, each the
 # Fissure's own hit (PoB's AverageDamage for the maker's Fissure set, the boss's resistances in). Added as its own damage
-# source (models.added_input, fixed at the resolve). Not counted (named): the Aftershock's ailments, a maker's own slam
-# on another maker's Fissures (read as "another Molten Fissure": the lower reading), branches (number_of_branching_
-# fissures: they leave the line away from the boss, R37-16, 0 at the boss), Aftershock-chance supports on these hits.
-# Rows: the boss standing still (stay 1); none (PoB's).
+# source (models.added_input, fixed at the resolve). Not counted (named): the Aftershock's ailments, Aftershock-chance
+# supports on these hits. (Until GEM69 also: a maker's own slam on another maker's Fissures, branches, triggered / totem
+# Slams: RESEARCH93 R93-8 / R93-9 settled them, see below.) Rows: the boss standing still (stay 1); none (PoB's).
 MOLTEN_MAKERS = {"Volcanic Fissure": ("volcanic_fissure_base_maximum_number_of_fissures", 8.0),
                  "Molten Crash": ("molten_crash_max_number_of_fissures", 8.0),
                  "Fury of the Mountain": ("fury_of_the_mountain_base_maximum_number_of_fissures", 12.0)}
 MOLTEN_AFTERSHOCK_GAP = 0.2  # s: "no more than once every 0.2 seconds" (KeywordPopups MoltenFissure)
 MOLTEN_ENTRY = "model-gem68-molten-fissure-aftershock"
+BRANCH_STAT = "number_of_branching_fissures"  # (GEM69, R93-8) Volcanic Fissure 2, Molten Crash 2, Branching Fissures 2
+BRANCH_DAMAGE_STAT = "branching_fissure_damage_+%_final"  # (Branching Fissures I / II: -40)
+
+
+def molten_branches(level_stats: dict, support_stats: dict) -> tuple[float, float]:
+    """(GEM69, R93-8) (branches a Molten Fissure makes, a branch's hit as a share of the Fissure's): the skill's own
+    number_of_branching_fissures plus its supports' (Branching Fissures), and the supports' branching_fissure_damage
+    _+%_final on every branch (the lower reading); without it the Fissure's own hit (UNVERIFIED)."""
+    count = number(level_stats.get(BRANCH_STAT)) + number(support_stats.get(BRANCH_STAT))
+    share = max(0.0, 1.0 + number(support_stats.get(BRANCH_DAMAGE_STAT)) / 100.0)
+    return max(count, 0.0), share
 
 
 def molten_fissures_a_use(name: str, level_stats: dict, support_stats: dict, texts: list[str],
@@ -17869,41 +17879,75 @@ def molten_live(rate: float, count: float, seconds: float, limit: float) -> tupl
     return made * lies, lies
 
 
+# (GEM69; RESEARCH93 R93-9, research/molten-fissure-aftershock-triggers-r93.md, HIGH / MEDIUM) What sets them off: "any
+# Slam except another Molten Fissure": another MAKER's Slam does (a Molten Crash slam on Volcanic Fissure's Fissures);
+# a maker's own Slam does not set off its OWN Fissures ("Using a different Slam", MEDIUM); totem and allied Slams do
+# (0.2.0f / 0.3.0 patch notes, HIGH); triggered Slam-typed attacks (Earthquake's quake, Volcanic Steps, Concussive
+# Runes ...) do by the rule (MEDIUM, untested). So per maker, the Slams on its Fissures are every Slam use of the build
+# but its own: the other makers' (when Slam-typed) at their uses, the other Slam skills at theirs, triggered ones at PoB's
+# trigger rate, a totem's at its group's rate (one totem: the lower reading). Generic "Aftershock" chances: not counted
+# (UNVERIFIED in R93-9). (GEM69; R93-8, research/volcanic-fissure-branches-r93.md, LOW-MEDIUM) Branches leave the main
+# Fissure at the slam point, under the player: a boss in melee (the fight distance within its hit radius + the Fissure's
+# half-width) stands on every branch's start, so each branch (number_of_branching_fissures: Volcanic Fissure 2, Molten
+# Crash 2, the Branching Fissures supports' 2) is one more Fissure under it; at range they miss (a row). Branches count
+# toward the Limit (UNVERIFIED: the lower reading, fewer lie at once); with a Branching Fissures support their hit is its
+# branching_fissure_damage_+%_final (-40%) on every branch (the lower reading), else the Fissure's own hit (UNVERIFIED).
 def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, float, float]],
-                            slams: list[tuple[str, float]], forbidden: set[str] = frozenset()
-                            ) -> tuple[list[dict], list[dict]]:
+                            slams: list[tuple[str, float]], forbidden: set[str] = frozenset(),
+                            maker_slams: set[str] | frozenset = frozenset(),
+                            branches: dict[str, tuple[float, float]] | None = None,
+                            ranged: bool = False) -> tuple[list[dict], list[dict]]:
     """Molten Fissure Aftershocks (see above). `makers` [(skill, uses a second, Fissures a use at the boss, duration s,
     Limit, the Fissure's hit, the share of a lying Fissure the boss stands on)]; `slams` [(skill, Slam uses a second)]
-    for the build's Slams that make no Molten Fissure."""
+    for the build's Slams that make no Molten Fissure (triggered and totem ones included, GEM69). (GEM69, R93-9)
+    `maker_slams`: the makers whose uses are Slams: each sets off the OTHER makers' Fissures. (GEM69, R93-8) `branches`
+    {maker: (branches a Fissure, a branch's hit as a share of the Fissure's)}, counted under the boss unless `ranged`."""
     label = "Molten Fissure Aftershocks*"
     if MOLTEN_ENTRY in forbidden or not makers:
         return [], []
+    branches = branches or {}
     slam_rate = sum(max(r, 0.0) for _, r in slams)
-    each = min(slam_rate, 1.0 / MOLTEN_AFTERSHOCK_GAP)
-    total, still, parts = 0.0, 0.0, []
+    total, still, plain, parts = 0.0, 0.0, 0.0, []
     for name, rate, count, seconds, limit, hit, stay in makers:
-        live, lies = molten_live(rate, count, seconds, limit)
+        others = slam_rate + sum(max(r, 0.0) for n, r, *_ in makers if n != name and n in maker_slams)
+        each = min(others, 1.0 / MOLTEN_AFTERSHOCK_GAP)
+        b, b_hit = branches.get(name, (0.0, 1.0))
+        b = 0.0 if ranged else max(b, 0.0)
+        per = (1.0 + b * max(b_hit, 0.0)) / (1.0 + b)  # (a Fissure's mean hit over main + branches)
+        live, lies = molten_live(rate, count * (1.0 + b), seconds, limit)
         under = live * min(max(stay, 0.0), 1.0)
-        total += each * under * max(hit, 0.0)
-        still += each * live * max(hit, 0.0)
-        parts.append(f"{name}: {rate:.3g} uses/s x {count:.2f} Fissures = {live:.2f} lying ({lies:.1f} s each, Limit "
-                     f"{limit:g}, {seconds:g} s), {under:.2f} under the boss ({stay:.0%}: it moves off older ones, "
-                     f"LOW), each Aftershock {hit:,.0f} (its Fissure's hit)")
-    play = ("Lay Molten Fissures at the boss, then Slam them with another Slam skill: every Fissure under it "
+        total += each * under * max(hit, 0.0) * per
+        still += each * live * max(hit, 0.0) * per
+        live0, _ = molten_live(rate, count, seconds, limit)  # (the row: no branch under the boss)
+        plain += each * live0 * min(max(stay, 0.0), 1.0) * max(hit, 0.0)
+        parts.append(f"{name}: {rate:.3g} uses/s x {count:.2f} Fissures" + (f" (+{b:g} branches each at x{b_hit:.2f} "
+                     f"their hit)" if b > 0 else "") + f" = {live:.2f} lying ({lies:.1f} s each, Limit {limit:g}, "
+                     f"{seconds:g} s), {under:.2f} under the boss ({stay:.0%}: it moves off older ones, LOW), each "
+                     f"Aftershock {hit * per:,.0f}; Slams on them {others:.3g}/s ({each:.3g} Aftershocks a Fissure a "
+                     "second)")
+    play = ("Lay Molten Fissures at the boss, then Slam them with another Slam skill (another maker's Slam, a totem's or "
+            "a triggered Slam counts; a maker's own doesn't set its own Fissures off): every Fissure under it "
             "Aftershocks for the Fissure's damage again.")
     if total <= 0:
-        why = ("no other Slam skill used (a maker's own Slam doesn't set its Fissures off; triggered and totem Slams "
-               "not read): no Aftershock" if slam_rate <= 0 else "no Molten Fissure lies at the boss (no uses chosen)")
+        why = ("no other Slam skill used (a maker's own Slam doesn't set its Fissures off): no Aftershock"
+               if slam_rate <= 0 and not (maker_slams & {m[0] for m in makers} and len(makers) > 1)
+               else "no Molten Fissure lies at the boss (no uses chosen)")
         return [], [{"label": label, "value": "0", "confidence": "MEDIUM-LOW", "entry": MOLTEN_ENTRY,
                      "basis": f"{why}. " + "; ".join(parts), "play": play}]
-    slam_how = ", ".join(f"{n} {r:.3g}/s" for n, r in slams if r > 0)
+    slam_how = ", ".join([f"{n} {r:.3g}/s" for n, r in slams if r > 0]
+                         + [f"{n} {r:.3g}/s (a maker: on the others' Fissures)" for n, r, *_ in makers
+                            if n in maker_slams and r > 0])
+    branch_row = (f"; no branch under the boss (a ranged fight, R93-8's row) +{plain:,.0f}" if plain != total and not ranged
+                  else "")
     return [added_input("MoltenAftershock", total)], [{
         "label": label, "value": f"+{total:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": MOLTEN_ENTRY,
         "basis": (f"PoB prices no Aftershock. A Slam other than a Molten Fissure hitting one makes it Aftershock, the "
                   f"Fissure's damage again, spreading to intersecting ones, each at most every 0.2 s (KeywordPopups "
-                  f"MoltenFissure): Slams {slam_how} ({each:.3g} Aftershocks a Fissure a second). " + "; ".join(parts)
-                  + f". Rows: the boss standing still +{still:,.0f}; none (PoB's) +0. Not counted: the Aftershocks' "
-                  "ailments, branches (R37-16: away from the boss), triggered / totem Slams"),
+                  f"MoltenFissure); any Slam but the maker's own sets them off, totem and triggered Slams too (R93-9): "
+                  f"Slams {slam_how}. " + "; ".join(parts)
+                  + f". Rows: the boss standing still +{still:,.0f}{branch_row}; none (PoB's) +0. Not counted: the "
+                  "Aftershocks' ailments, generic Aftershock chances on these hits (UNVERIFIED), a totem's other totems"
+                  + ("; branches (a ranged fight: they leave the slam point under you, R93-8)" if ranged else "")),
         "play": play}]
 
 

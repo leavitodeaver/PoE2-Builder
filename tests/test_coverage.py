@@ -91,12 +91,13 @@ def test_build_blind_spots_list_noops_and_unread_gem_stats():
     found = coverage.build_blind_spots(
         [{"source": "item:Gloves", "text": "10% reduced Trap Duration"},
          {"source": "item:Ring 1", "text": "+30 to maximum Life"}],
-        ["Mana Tempest", "Ember Fusillade", "Volcanic Fissure"])
+        ["Mana Tempest", "Ember Fusillade", "Volcanic Fissure", "Starborn Onslaught"])
     kinds = {(b["kind"], b["line"]) for b in found}
     assert ("no-op", "10% reduced Trap Duration") in kinds
     # (GEM67 settled Ember Fusillade's blazing_cluster_subsequent_targeting_radius as no effect on a lone boss
-    #  (ledger gems-gem67.yaml); an unread Volcanic Fissure stat stands in for "an unread gem stat is listed": its
-    #  branches (GEM68 closed its Fissure Limit with the Molten Fissure Aftershock model, gems-gem68.yaml)
+    #  (ledger gems-gem67.yaml); an unread stat stands in for "an unread gem stat is listed": Starborn Onslaught's
+    #  branches (GEM68 closed Volcanic Fissure's Fissure Limit, gems-gem68.yaml; GEM69 its branches under the Molten
+    #  Fissure Aftershock model, model-gem69-molten-branches; Starborn's Fissures aren't Molten: still unread)
     assert ("gem stat", "blazing_cluster_subsequent_targeting_radius") not in kinds
     assert ("gem stat", "volcanic_fissure_base_maximum_number_of_fissures") not in kinds
     assert ("gem stat", "number_of_branching_fissures") in kinds
@@ -1999,7 +2000,9 @@ def test_cov52_cov53_readers_are_model_read():
             ("wing_blast_chance_to_gain_power_charge_on_stun_%", "Wing Blast", "model-read-cov53-wing-blast-power")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", entry_id), stat
     # (MECH142: Opening Move's Daze is read since model-mech142-opening-move-daze: test_mech142 asserts it)
-    for stat, skill in (("number_of_branching_fissures", "Volcanic Fissure"),
+    assert coverage.stat_covered(covered, "number_of_branching_fissures", "Volcanic Fissure") == (
+        "model", "model-gem69-molten-branches")  # (GEM69: R93-8's branches under the Molten Fissure Aftershocks)
+    for stat, skill in (("number_of_branching_fissures", "Starborn Onslaught"),
                         # (COV58: Biting Frost II's consumed-Freeze Chill is read since TRAIN 148, MECH108's
                         # consume_chill_share: test_cov58b asserts it; COV71: Feral Invocation's store is read by
                         # feral_invocation_model, test_cov71 asserts it)

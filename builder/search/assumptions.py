@@ -12846,8 +12846,9 @@ class Assumptions:
             return ((number(scale) * number(row.get("speed")) if group.get("fullDPS") and scale is not None else 0.0),
                     row, position)
         makers, slams, seen = [], [], set()
+        maker_slams: set[str] = set()  # (GEM69, R93-9: a maker's Slam sets off the OTHER makers' Fissures)
+        branches: dict[str, tuple[float, float]] = {}  # (GEM69, R93-8: branches a Fissure, their hit share)
         for group in groups:
-            totem = any(k["name"] in models.TOTEM_METAS for k in group["skills"])
             for k in group["skills"]:
                 name = k["name"]
                 if (group["index"], name) in seen or k.get("disabled"):
@@ -12856,8 +12857,12 @@ class Assumptions:
                 types = set(skill_types_of(build.ctx, name))
                 if name in models.MOLTEN_MAKERS:
                     rate, row, position = molten_uses(group, name)
-                    got = main_row(build.call("activeSkills", levelStats=[name], supportStats=[
-                        models.FISSURE_EXTRA_STAT])["skills"], name, group["index"]) or {}
+                    got = main_row(build.call("activeSkills", levelStats=[name, models.BRANCH_STAT], supportStats=[
+                        models.FISSURE_EXTRA_STAT, models.BRANCH_STAT, models.BRANCH_DAMAGE_STAT])["skills"],
+                        name, group["index"]) or {}
+                    branches[name] = models.molten_branches(got.get("levelStats") or {}, got.get("supportStats") or {})
+                    if "Slam" in types:
+                        maker_slams.add(name)
                     count = models.molten_fissures_a_use(name, got.get("levelStats") or {}, got.get("supportStats") or {},
                                                          texts, boss_radius)
                     stat, base = models.MOLTEN_MAKERS[name]
@@ -12870,12 +12875,17 @@ class Assumptions:
                     _, lies = models.molten_live(rate, count, seconds, limit)
                     stay = bosses_mod.stay_share(boss_stats, models.FISSURE_HALF_WIDTH, lies)[0] if lies > 0 else 1.0
                     makers.append((name, rate, count, seconds, limit, hit, stay))
-                elif "Slam" in types and "Triggered" not in types and not totem:
-                    rate, _, _ = molten_uses(group, name)
+                elif "Slam" in types:  # (GEM69, R93-9: triggered and totem Slams set them off too)
+                    rate, row, _ = molten_uses(group, name)
+                    if row.get("triggered"):  # (PoB's trigger rate; MEDIUM, R93-9 (3) untested)
+                        rate = number(row.get("speed"))
                     slams.append((name, rate))
         if not makers:
             return [], []
-        return models.molten_aftershock_model(makers, slams, set(build.ctx.request.forbid_ledger_entries))
+        metres, _ = self.fight_metres()
+        ranged = metres > boss_radius + models.FISSURE_HALF_WIDTH  # (R93-8: the branches start under you)
+        return models.molten_aftershock_model(makers, slams, set(build.ctx.request.forbid_ledger_entries),
+                                              maker_slams=maker_slams, branches=branches, ranged=ranged)
 
     def harbinger(self, found: list[models.Skill], main: models.Skill | None, main_types, stats: dict,
                   forbidden: set[str]) -> tuple[list[dict], list[dict]]:

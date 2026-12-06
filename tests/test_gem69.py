@@ -58,3 +58,34 @@ def test_rapid_assaults_detonation_share_past_one_spear_a_use_raises_the_explosi
     f2 = [m for m in more if m["name"] == "DPS"][0]["value"]
     assert f2 > f1
     assert "more spearheads a use" in notes[0]["basis"]
+
+
+def test_molten_aftershocks_another_makers_slam_sets_off_the_other_makers_fissures():
+    # (R93-9) Volcanic Fissure 1 use/s x 1 Fissure (12 s, Limit 8: 8 lying); Molten Crash 0.5/s x 1 (8 s, Limit 8: 4)
+    makers = [("Volcanic Fissure", 1.0, 1.0, 12.0, 8.0, 1000.0, 1.0), ("Molten Crash", 0.5, 1.0, 8.0, 8.0, 500.0, 1.0)]
+    none, _ = models.molten_aftershock_model(makers, [])  # (no maker counted as a Slam: as before GEM69)
+    assert none == []
+    mods, notes = models.molten_aftershock_model(makers, [], maker_slams={"Volcanic Fissure", "Molten Crash"})
+    # VF's 8 Fissures x Molten Crash's 0.5 slams/s x 1000 + Molten Crash's 4 x VF's 1 slam/s x 500 = 4000 + 2000
+    assert models.added_total(mods) == pytest.approx(6000.0)
+    assert "on the others' Fissures" in notes[0]["basis"]
+
+
+def test_molten_aftershock_branches_count_under_a_melee_boss_only():
+    makers = [("Volcanic Fissure", 0.25, 1.0, 12.0, 8.0, 1000.0, 1.0)]  # (3 Fissures lie at once: 0.25 x 12)
+    plain, _ = models.molten_aftershock_model(makers, [("Earthquake", 1.0)])
+    branched, notes = models.molten_aftershock_model(makers, [("Earthquake", 1.0)],
+                                                     branches={"Volcanic Fissure": (2.0, 0.6)})
+    # 0.25 x 3 made a use x 12 s = 9 -> Limit 8 lying; mean hit (1 + 2 x 0.6) / 3 x 1000; 1 slam/s
+    assert models.added_total(plain) == pytest.approx(3.0 * 1000.0)
+    assert models.added_total(branched) == pytest.approx(8.0 * 1000.0 * 2.2 / 3.0)
+    assert "no branch under the boss" in notes[0]["basis"]
+    far, _ = models.molten_aftershock_model(makers, [("Earthquake", 1.0)], branches={"Volcanic Fissure": (2.0, 0.6)},
+                                            ranged=True)
+    assert models.added_total(far) == pytest.approx(3.0 * 1000.0)
+
+
+def test_molten_branches_read_the_skill_and_its_supports():
+    assert models.molten_branches({models.BRANCH_STAT: 2}, {}) == (2.0, 1.0)
+    assert models.molten_branches({models.BRANCH_STAT: 2}, {models.BRANCH_STAT: 2, models.BRANCH_DAMAGE_STAT: -40}) \
+        == (4.0, pytest.approx(0.6))

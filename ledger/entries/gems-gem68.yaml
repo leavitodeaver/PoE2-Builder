@@ -26,8 +26,8 @@
     description names none) and a lying non-Molten Fissure deals nothing after it travels (no KeywordPopups entry for a
     plain Fissure; checked: every KeywordPopups term holding "issure": MoltenFissure, ContainsAbyss, AbyssCrack), while a
     use makes 3 (+ the supports': under 8), so there the Limit moves nothing. Not counted (named in the note): the
-    Aftershocks' ailments, branches (R37-16: away from the boss), triggered / totem Slams, a maker's own Slam on another
-    maker's Fissures (read as "another Molten Fissure": the lower reading).
+    Aftershocks' ailments. (GEM69, RESEARCH93 R93-8 / R93-9: another maker's Slam, totem and triggered Slams now set
+    them off, a maker's own Slam still not its own; branches count under a melee boss: model-gem69-molten-branches.)
   sources: ["builder/search/models.py (molten_aftershock_model, molten_live, molten_fissures_a_use, MOLTEN_MAKERS)",
             "builder/search/assumptions.py (Assumptions.molten_aftershock)", "data/game-26650308/tables/KeywordPopups.json",
             "data/game-26650308/tables/ActiveSkills.json"]
