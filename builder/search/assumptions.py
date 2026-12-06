@@ -2521,11 +2521,42 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
                                                         split=split, **rk)[0]
             at[models.FONT_STACKED] = kill_with_guard(*args[:2], regens[copy] + heal + font_all, *args[3:],
                                                       player=player, split=split, **rk)[0]
+        enrage = reaver_enraged(found, copy, (regens[copy] + heal + font) / lives[copy] if lives[copy] > 0 else 0.0)
+        if enrage:  # (MECHB113: an Enraged Reaver's own Life loss, models.REAVER's note; the headline and every row)
+            e_seconds, e_delay, e_every, e_linear, e_reset = enrage
+            before = rate
+            rate = models.reaver_enrage_rate(before, e_seconds, e_delay)
+            how += models.reaver_enrage_how(e_seconds, e_delay, rate, before, e_every)
+            at = {c: models.reaver_enrage_rate(v, e_seconds, e_delay) for c, v in at.items()}
+            at[models.MINION_NO_ENRAGE] = before
+            at[models.MINION_ENRAGE_LINEAR] = models.reaver_enrage_rate(before, e_linear, e_delay)
+            at[models.MINION_ENRAGE_RESET] = models.reaver_enrage_rate(before, e_reset, e_delay)
         if copy in gasp:  # (MECHB109: each death Last Gasp's seconds later, in the headline and every row)
             rate, how = models.last_gasp_rate(rate, how, *gasp[copy])
             at = {c: models.last_gasp_rate(v, "", *gasp[copy])[0] for c, v in at.items()}
         out[copy] = (rate, how, at)
     return cleric_immunity(build, found, out)
+
+
+def reaver_enraged(found: list[models.Skill], copy: tuple, regen_share: float
+                   ) -> tuple[float, float, float, float, float] | None:
+    """(MECHB113, models.REAVER's note) For a Skeletal Reaver copy whose Enrage the build presses (its Command rate,
+    models.command_every): (seconds it lives on its own Life loss once Enraged, the mean delay to its Enrage after a
+    revive (half the press interval), the press interval, the linear-ramp row's seconds, the press-resets row's seconds);
+    None for any other copy or with Enrage not pressed. `regen_share`: its regeneration and heals a second / its Life."""
+    if models.REAVER not in copy[0]:
+        return None
+    skill = next((s for s in found if (s.name, s.group) == copy), None) or next(
+        (s for s in found if s.name == copy[0]), None)
+    if skill is None:
+        return None
+    cooldown, cast = next(((c, t) for n, c, t in models.COMMANDS.get(models.REAVER, []) if n == models.REAVER_ENRAGE[1]),
+                          (4.0, 1.0))
+    every = models.command_every(skill, cooldown, cast)
+    if every == math.inf or every <= 0:
+        return None
+    return (models.reaver_enrage_seconds(regen_share), every / 2, every,
+            models.reaver_enrage_seconds(regen_share, "linear"), models.reaver_enrage_seconds(regen_share, reset=every))
 
 
 def cleric_immunity(build: Build, found: list[models.Skill], out: dict) -> dict:

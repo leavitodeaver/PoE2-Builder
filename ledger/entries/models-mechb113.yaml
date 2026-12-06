@@ -49,3 +49,24 @@
     Fissures supports: UP.
   sources: ["builder/search/models.py (the FISSURE_BRANCH note, fissure_branches, fissure_count_model)"]
   status: proposed
+
+- id: model-mechb113-reaver-enrage-degen
+  title: "Skeletal Reaver's Enrage self-degen: an Enraged Reaver loses 1% of its Life a second, 20% more each second, until it dies (minion_boss_kill_rates; PoB maps neither stat: Reaver uptime was an OVERCOUNT wherever Enrage is pressed)"
+  kind: model
+  model: reaver_enrage_rate
+  stats: ["reaver_enrage_base_life_%_degen_per_minute", "reaver_enrage_decay_rate_increase_+%_final"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    EnrageSkeletonReaverMinion (game 26650308; PoB minion.lua the same): cooldown 4 s, infinite_skill_effect_duration,
+    reaver_enrage_base_life_%_degen_per_minute 60 ("Lose {0}% of maximum Life per second"),
+    reaver_enrage_decay_rate_increase_+%_final 20 ("{0}% more Life loss each second"), gain_x_rage_on_attack_hit 2. Both
+    degen stats on that set alone (checked: every GrantedEffectStatSets row, Mods Stat1-6; PoB SkillStatMap has no
+    entry). Read: the loss 1% x 1.2^t (compounding, MEDIUM-LOW; linear a row) net of the Reaver's regeneration and heals
+    (counted from when the loss outpaces them: Life can't rise above full), so dead ~16.2 s after it is Enraged with
+    none; Enraged at the next press after a revive (half the build's own press interval); with the boss's kills at rate
+    k its life (1 - e^(-k (d + T))) / k. Rows: linear ramp; each press restarting the ramp (UNVERIFIED); not Enraged
+    (PoB's). GAP (an UNDERCOUNT, named): the Rage Enrage gives on hit (the Reavers' more Attack damage / speed by Rage).
+    Builds it moves: Skeletal Reaver builds pressing Enrage: Reaver deaths UP (uptime DOWN), on-death readers UP.
+  sources: ["builder/search/models.py (REAVER note, reaver_enrage_seconds, reaver_enrage_rate)",
+            "builder/search/assumptions.py (reaver_enraged; minion_boss_kill_rates)"]
+  status: proposed

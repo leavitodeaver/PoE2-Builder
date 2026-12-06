@@ -83,3 +83,33 @@ def test_volcanic_fissure_branches_hit_a_melee_boss():
                                       {models.FISSURE_BASE_STAT: 1}, {}, [], 1.0) == ([], [])
     # the arc / spiral layouts have no branches
     assert models.fissure_branches("arc", {"number_of_branching_fissures": 2}, {}) == (0.0, 1.0)
+
+
+def test_enraged_reaver_dies_on_its_own_life_loss():
+    # 1% a second, 20% more each second (compounding): ln(1 + 0.2 / ... ) -> ~16.2 s; linear ~27.0 s
+    assert models.reaver_enrage_seconds(0.0) == pytest.approx(math.log(1 + math.log(1.2) / 0.01) / math.log(1.2), rel=1e-6)
+    assert models.reaver_enrage_seconds(0.0, "linear") == pytest.approx((-10 + math.sqrt(100 + 4000)) / 2, rel=1e-6)
+    # regeneration delays it (its Life can't rise above full first); a press restarting the ramp: much later or never
+    assert models.reaver_enrage_seconds(0.02) > models.reaver_enrage_seconds(0.0)
+    assert models.reaver_enrage_seconds(0.02, reset=4.0) == math.inf
+    assert models.reaver_enrage_seconds(0.0, reset=4.0) > 60
+    # the boss's kills and the Life loss together: more deaths than either alone
+    both = models.reaver_enrage_rate(0.01, 16.2, 2.0)
+    assert both > 0.01 and both > 1 / (16.2 + 2.0)
+    assert models.reaver_enrage_rate(0.0, 16.2, 2.0) == pytest.approx(1 / 18.2)
+    assert models.reaver_enrage_rate(0.01, math.inf, 2.0) == 0.01
+
+
+def test_reaver_enraged_reads_the_press_rate():
+    from builder.search import assumptions
+    from builder.search.models import Skill
+
+    reaver = Skill("Skeletal Reaver Minion", group=2, summon={"limit": 3, "duration": 0, "persistent": True})
+    got = assumptions.reaver_enraged([reaver], ("Skeletal Reaver Minion", 2), 0.0)
+    assert got[2] == pytest.approx(4.0) and got[1] == pytest.approx(2.0)
+    assert got[0] == pytest.approx(models.reaver_enrage_seconds(0.0))
+    unpressed = Skill("Skeletal Reaver Minion", group=2, summon={"limit": 3, "duration": 0, "persistent": True,
+                                                                 "pressRate": 0})
+    assert assumptions.reaver_enraged([unpressed], ("Skeletal Reaver Minion", 2), 0.0) is None
+    other = Skill("Skeletal Warrior Minion", group=1, summon={"limit": 3, "duration": 0, "persistent": True})
+    assert assumptions.reaver_enraged([other], ("Skeletal Warrior Minion", 1), 0.0) is None

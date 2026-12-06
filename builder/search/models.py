@@ -42482,6 +42482,101 @@ def with_taken(defence: dict | None, factor: float) -> dict:
         base = number(out.get(f"{kind}Taken")) if out.get(f"{kind}Taken") is not None else 1.0
         out[f"{kind}Taken"] = base * factor
     return out
+
+
+# Skeletal Reaver's Enrage self-degen (MECHB113; MECHC97's route via the manager 5 Dec 18:58, COV72 dropped the templates
+# reaver_enrage_base_life_%_degen_per_minute / reaver_enrage_decay_rate_increase_+%_final to MECH-B; an OVERCOUNT of
+# Reaver uptime wherever Enrage is pressed: COMMANDS presses it on cooldown for Puppet Master, but nothing read its cost).
+# The game (26650308; PoB minion.lua EnrageSkeletonReaverMinion, the same): cooldown 4 s, "Enrage all Skeletal Reavers,
+# causing them to lose life over time and gain Rage on hit"; reaver_enrage_base_life_%_degen_per_minute 60 ("Lose {0}% of
+# maximum Life per second": 1%), reaver_enrage_decay_rate_increase_+%_final 20 ("{0}% more Life loss each second"),
+# infinite_skill_effect_duration, gain_x_rage_on_attack_hit 2. Both degen stats sit on that set alone and PoB maps neither
+# (checked: every 26650308 GrantedEffectStatSets row's constant stats, Mods Stat1-6; PoB SkillStatMap: no entry). So an
+# Enraged Reaver loses Life faster and faster until it dies, unless the boss kills it first. Read: the loss a second
+# 1% x 1.2^t of maximum Life t seconds after it is Enraged ("more" each second taken as compounding: MEDIUM-LOW, R-question
+# open; linear 1% x (1 + 0.2 t) a row), less its regeneration and heals (minion_boss_kill_rates' own), until the total
+# reaches its Life: T s. A revived Reaver is Enraged at the next press: on average half the press interval later (the
+# build's own Command rate, command_every). Its life is then min(the boss's kill, d + T): with the boss's kills at rate k,
+# (1 - e^(-k (d + T))) / k (the boss's kills taken as random in time, as Last Gasp's form: MEDIUM-LOW; the two drains
+# on one Life pool taken apart, a small UNDERCOUNT of deaths). Rows: linear ramp; a press restarting the ramp
+# (UNVERIFIED: whether re-Enraging an Enraged Reaver resets it); not Enraged (PoB's). Builds it moves: Skeletal Reaver
+# builds that press Enrage (Puppet Master's Command uses, Archon of Undeath, every Command reader): Reaver deaths UP, so
+# their uptime DOWN; their on-death readers (Cast on Minion Death, Lust for Sacrifice...) UP. NOT counted (a GAP, an
+# UNDERCOUNT): the Rage Enrage gives on hit (2 a hit: the Reavers' "more Attack Damage and increased Attack speed based on
+# their Rage"; PoB gives a minion no Rage unless its config box is set).
+REAVER = "Skeletal Reaver"
+REAVER_ENRAGE = ("Skeletal Reaver", "Enrage")
+REAVER_DEGEN = 0.01  # a second, of maximum Life (reaver_enrage_base_life_%_degen_per_minute 60)
+REAVER_RAMP = 0.20  # (reaver_enrage_decay_rate_increase_+%_final 20)
+REAVER_CAP_SECONDS = 600.0
+MINION_ENRAGE_LINEAR = "Skeletal Reaver Enrage: its Life loss growing by 20% of the first second's each second (linear)"
+MINION_ENRAGE_RESET = "Skeletal Reaver Enrage: each press restarts its Life loss (UNVERIFIED)"
+MINION_NO_ENRAGE = "Skeletal Reavers not Enraged (PoB's)"
+
+
+def reaver_enrage_seconds(regen_share: float, mode: str = "compound", reset: float = math.inf) -> float:
+    """(MECHB113, above) Seconds an Enraged Reaver lives on its own Life loss: the loss a second (REAVER_DEGEN x 1.2^t, or
+    x (1 + 0.2 t) for `mode` "linear"), the ramp restarting every `reset` s, less `regen_share` of its Life a second,
+    until it has lost its whole Life; inf when it never does within REAVER_CAP_SECONDS."""
+    g = max(number(regen_share), 0.0)
+    k = math.log(1 + REAVER_RAMP)
+
+    def made(t: float) -> float:
+        return REAVER_DEGEN * ((math.exp(k * t) - 1) / k if mode == "compound" else t + REAVER_RAMP * t * t / 2)
+    # (its Life can't rise above full: the loss counts from when it first outpaces the regeneration)
+    if g <= REAVER_DEGEN:
+        start = 0.0
+    else:
+        start = math.log(g / REAVER_DEGEN) / k if mode == "compound" else (g / REAVER_DEGEN - 1) / REAVER_RAMP
+
+    def lost(t: float) -> float:  # (the net loss by t; within a press cycle for the reset row, LOW)
+        return max(0.0, made(t) - made(start) - g * (t - start)) if t > start else 0.0
+    if reset < math.inf:  # (each press restarts the ramp: the loss over one press interval, the cycle repeating)
+        cycle = lost(reset)
+        if cycle <= 0:
+            return math.inf
+        if lost(reset) >= 1.0:
+            hi = reset
+        else:
+            whole = math.floor(1.0 / cycle)
+            base, left = whole * reset, 1.0 - whole * cycle
+            if base >= REAVER_CAP_SECONDS:
+                return math.inf
+            if left <= 1e-12:
+                return base
+            lo, hi = 0.0, reset
+            for _ in range(60):
+                mid = (lo + hi) / 2
+                lo, hi = (mid, hi) if lost(mid) < left else (lo, mid)
+            return base + hi
+    else:
+        hi = 1.0
+        while lost(hi) < 1.0:
+            hi *= 2
+            if hi > REAVER_CAP_SECONDS * 2:
+                return math.inf
+    lo = 0.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if lost(mid) < 1.0 else (lo, mid)
+    return hi if hi <= REAVER_CAP_SECONDS else math.inf
+
+
+def reaver_enrage_rate(rate: float, seconds: float, delay: float) -> float:
+    """(MECHB113, above) One Reaver's deaths a second from minion_boss_kills' `rate` (the boss's kills) and its own Life
+    loss killing it `seconds` after it is Enraged, `delay` s after it revives."""
+    rate, life = max(number(rate), 0.0), max(number(delay), 0.0) + seconds
+    if life == math.inf:
+        return rate
+    lasts = (1.0 - math.exp(-rate * life)) / rate if rate > 0 else life
+    return 1.0 / lasts if lasts > 0 else rate
+
+
+def reaver_enrage_how(seconds: float, delay: float, rate: float, before: float, every: float) -> str:
+    return (f"; Enraged (Command every {every:.2f} s; a revived one Enraged {delay:.2f} s later): it loses 1% of its Life "
+            f"a second, 20% more each second (compounding, MEDIUM-LOW), net of its regeneration: dead "
+            + (f"{seconds:.1f} s after it is Enraged" if seconds < math.inf else "never (its regeneration keeps up)")
+            + f": {rate:.4f} deaths/s (was {before:.4f})")
 FONT_STACKED = "Font of Blood: every hit's Leech in full (no one-instance limit)"
 
 
