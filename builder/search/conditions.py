@@ -17361,7 +17361,10 @@ class Conditions:
                       if not n.get("support") and n.get("enabled", True)}
         stop_stats[bosses.BASH_STUN_INPUT] = models.bash_light_stuns(
             bash_names, stop_stats["_texts"], "Attack" in self.main_types,
-            _boss_distance(stop_stats["_texts"], stats)[0], bool(stats.get("Flag:CannotStun")))
+            _boss_distance(stop_stats["_texts"], stats)[0], bool(stats.get("Flag:CannotStun")),
+            # (MECHD21, AUDIT63 A63-18) Parry's sweep only when this round's parry_plan parries with Parry
+            ((self.parry_plan.parries, self.parry_plan.how) if self.parry_plan is not None
+             else (0.0, "no Parry plan this round")))
         self.stop_share = round(min(bosses.act_stops(stop_stats)[0], 1.0), 2)
         self.build.boss_held = bosses.held_share(stop_stats)
         # (MECHB88, R79-2) each stop's kind and share, for readers that need the held windows' lengths (assumptions.

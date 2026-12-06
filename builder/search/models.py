@@ -22885,10 +22885,13 @@ BASH_STUN_GRANT = re.compile(r"Grants Skill:[^.;]*\b(Raise Shield|Parry|Kinetic 
 
 
 def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance: float | None,
-                     cannot_stun: bool = False) -> tuple[float, str]:
+                     cannot_stun: bool = False, parried: tuple[float, str] | None = None) -> tuple[float, str]:
     """(Light Stuns of the boss a second from Shield Bash / Parry's sweep, how); (0, why) when none apply. `skill_names`:
     the build's enabled active skills; `texts`: its lines ("Grants Skill: ..." and Melee Strike Range); `distance` in
-    units (None: POWER_FALLBACK_DISTANCE). The notes above."""
+    units (None: POWER_FALLBACK_DISTANCE). `parried` (MECHD21, AUDIT63 A63-18): (successful Parries a second parry_plan
+    chose, how) from the caller's plan: Parry's sweep counts only when the plan parries (else 0, the lower reading: a
+    build whose plan doesn't pay to parry doesn't parry), at the plan's own rate; None (a caller without a plan): the
+    Attack-main gate alone, as before. The notes above."""
     names = {n for n in skill_names or () if n in BASH_STUN_SKILLS}
     names |= {m.group(1).title() for t in texts or () if (m := BASH_STUN_GRANT.search(str(t)))}
     if not names:
@@ -22899,7 +22902,9 @@ def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance:
     reach = shield_bash_reach(list(texts or ()))
     used, why = [], []
     for name in sorted(names):
-        if name == "Parry":
+        if name == "Parry" and parried is not None and attack_main and parried[0] <= 0:
+            why.append(f"Parry (parry_plan doesn't parry: {parried[1] or 'no plan'}; A63-18, the lower reading)")
+        elif name == "Parry":
             (used if attack_main else why).append(
                 "Parry" if attack_main else "Parry (the main skill isn't an Attack: it doesn't parry, as parry_plan)")
         elif far <= reach:
@@ -22909,6 +22914,12 @@ def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance:
     if not used:
         return 0.0, "no bash / sweep reaches the boss: " + "; ".join(why)
     rate = 1 / PARRY_EVERY
+    if used == ["Parry"] and parried is not None:  # (MECHD21, A63-18: Parry alone sweeps at the plan's own parries)
+        rate = min(rate, parried[0])
+        return rate, (f"Parry always Light Stuns: its sweep at parry_plan's {rate:.2f} parries a second ({parried[1]}; "
+                      f"at most one telegraphed boss hit every {PARRY_EVERY:g} s, the user's cadence, MEDIUM; "
+                      "always_light_stun, PoB reads none)" + (f"; not: {'; '.join(why)}" if why else "")
+                      + "; row: never parried, 0")
     return rate, (f"{' / '.join(used)} always Light Stuns: one telegraphed boss hit blocked / parried every "
                   f"{PARRY_EVERY:g} s (the user's cadence, MEDIUM), {rate:.2f} Light Stuns a second (always_light_stun, PoB "
                   "reads none)" + (f"; not: {'; '.join(why)}" if why else "") + "; row: never blocked / parried, 0")

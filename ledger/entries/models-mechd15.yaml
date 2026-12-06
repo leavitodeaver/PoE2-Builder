@@ -14,7 +14,8 @@
     part -> act_stops (the bridge's boss action speed: fewer boss uses, forced moves and hits) and held_share): one
     telegraphed boss hit blocked / parried every PARRY_EVERY 5 s (the user's cadence, MEDIUM), each bash / sweep a 0.5 s
     Light Stun x the build's Stun Duration lines. Raise Shield / Kinetic Bash need the boss within the bash's reach
-    (shield_bash_reach); Parry needs an Attack main skill (parry_plan's gate). Carriers (checked: the Stats ids holding
+    (shield_bash_reach); Parry needs an Attack main skill AND this round's parry_plan to parry (MECHD21, AUDIT63
+    A63-18: at the plan's own parries a second, else 0, the lower reading). Carriers (checked: the Stats ids holding
     light_stun over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills): ShieldBlockPlayer, ParryPlayer,
     HazardousHoldoutPlayer implicit; no Mod or passive. PoB reads none (no statMap) and has no boss stop."
   sources: ["builder/search/models.py bash_light_stuns", "builder/search/bosses.py _stop_parts, BASH_STUN_INPUT",
