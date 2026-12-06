@@ -173,35 +173,6 @@
   test_in_game: "Not needed."
   status: proposed
 
-- id: model-gem66-pustule-sooner-burst
-  title: "Poison Spores / Toxic Domain: stored Poison speeds the attached Pustule's fuse (an UNDERCOUNT of bursts before; the stored 'more' was taken over the whole 15 s)"
-  kind: model
-  model: pustule_cap
-  stats: ["toxic_pustule_duration_expires_1%_faster_per_x_stored_poison_damage_multiplied_by_sixty",
-          "toxic_pustule_burst_base_radius_+1_per_x_stored_poison", "toxic_pustule_max_additional_burst_base_radius_+"]
-  skill: [Poison Spores, Toxic Domain, Toxic Growth]
-  confidence: LOW
-  notes: >-
-    models.pustule_sooner_fuse / pustule_cap (GEM66). The expiry stat (no game text; TriggeredPoisonSporesExplosion,
-    ToxicDomainPustuleExplosion, ToxicGrowthPlayer, game 26650308) is 0.48 x the 1%-more stat at every gem level 15-40
-    (0.5 at 1-10; GrantedEffectStatSetsPerLevel), so the bridge's storedPoisonPerPercent gives it. Headline: 1% faster
-    per X = 0.48 x per stored (the value as it stands, MEDIUM-LOW: "multiplied by sixty" leaves the unit UNVERIFIED; rows
-    X / 60 and X x 60, and no speed-up, the reading before). Stored Poison grows at the build's Poison DPS P
-    (pustule_stored's reading, the boss's Poisons reaching its Pustule: R26-79, LOW-MEDIUM), so the fuse ends at T with
-    T + P T^2 / (200 X) = 15 s: a burst every T with P T stored (e.g. 50,000 Poison DPS at gem 20: 4.4 s, +229% more,
-    instead of 15 s and +300%). Toxic Growth's ground Pustules don't store the boss's Poison (R26-79): no speed-up.
-    The stored burst radius (+0.1 m per X, up to +1.5 m: "Stored Poison adds up to 1.5 metre to base explosion radius",
-    skill_stat_descriptions.csd) changes nothing on the boss an attached Pustule rides on (it bursts at its centre);
-    Toxic Growth's ground Pustules take the +1.5 m as pustule_cap's row (TOXIC_STORED_BURST). Not counted, OPEN:
-    pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet (12 x per a minute when Wet: ~+3% more, ~3%
-    sooner over a fuse; the build's Wet source not read).
-  sources: ["builder/search/models.py (pustule_sooner_fuse, PUSTULE_EXPIRY_PER_MORE, pustule_cap, pustule_stored)",
-            "engine/bridge.lua (useRates storedPoisonPerPercent)",
-            "data/game-26650308/tables/GrantedEffectStatSetsPerLevel.json (TriggeredPoisonSporesExplosion)",
-            "data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd"]
-  test_in_game: "Attach a Poison Spores Pustule to a training dummy and Poison it heavily: it should burst well before 15 s."
-  status: proposed
-
 - id: model-gem66-own-projectile-range
   title: "Firebolt / Fireball / Molten Blast's own projectile range caps the search's distance trial (Molten Blast 6 m)"
   kind: model

@@ -37009,73 +37009,8 @@ def pustules_on_boss(n: float, radius: float, burst: float = TOXIC_BURST) -> flo
     return min(n, max(1.0, n * ((radius + burst) / TOXIC_SPREAD) ** 2))
 
 
-# (GEM66; the coverage ranking's toxic_pustule_* templates) The attached Pustule's fuse runs faster as it stores Poison:
-# "expires 1% faster per x stored poison damage multiplied by sixty" (toxic_pustule_duration_expires_1%_faster_per_x_
-# stored_poison_damage_multiplied_by_sixty; no game text; on TriggeredPoisonSporesExplosion, ToxicDomainPustuleExplosion,
-# ToxicGrowthPlayer, game 26650308). Its value per gem level is 0.48 x the 1%-more stat's (0.5 at levels 1-10; checked
-# every level of GrantedEffectStatSetsPerLevel: 466 / 969 at 20, 2178 / 4540 at 40), so the bridge's
-# storedPoisonPerPercent gives it. Headline: the value read as it stands, X = 0.48 x per (MEDIUM-LOW: the same scale as
-# the more, as a pair of matched effects would be); "multiplied by sixty" makes the unit UNVERIFIED either way, so rows
-# take X / 60 and X x 60. With stored Poison growing at the build's Poison DPS P (pustule_stored's reading), the fuse runs
-# at 1 + P t / (100 X): it ends at T with T + P T^2 / (200 X) = F (the base 15 s fuse), so a Pustule bursts every T with
-# P T stored. Only Poison Spores' and Toxic Domain's Pustules (attached to the boss): Toxic Growth's ground Pustules don't
-# store the boss's Poison (R26-79). Overgrown Pustules growing "as though dealt" 12 x per a minute
-# (pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet, 12.0-12.5 x the 1%-more value at every level):
-# counted since GEM68 (pustule_overgrown_growth, ~+3% more and ~3% sooner on the Overgrown ones); the stored burst radius
-# (toxic_pustule_burst_base_radius_+1_per_x_stored_poison, up to +1.5 m, toxic_pustule_max_additional_burst_base_radius_+)
-# changes nothing on the boss its Pustule rides on (Toxic Growth's ground Pustules: pustule_cap's +1.5 m row).
-PUSTULE_EXPIRY_PER_MORE = 0.48
-
-
-def pustule_sooner_fuse(poison_dps: float, fuse: float, per: float, unit: float = 1.0) -> float:
-    """The attached Pustule's fuse with stored Poison speeding it (see above): T with T + P T^2 / (200 X) = fuse,
-    X = PUSTULE_EXPIRY_PER_MORE x per x unit. The fuse itself with no Poison or no stat."""
-    x = PUSTULE_EXPIRY_PER_MORE * per * unit
-    if poison_dps <= 0 or fuse <= 0 or x <= 0:
-        return fuse
-    a = poison_dps / (200.0 * x)
-    return (-1.0 + math.sqrt(1.0 + 4.0 * a * fuse)) / (2.0 * a)
-
-
-# (GEM68; the coverage ranking's pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet, 9.8) Toxic
-# Growth's Overgrown Pustules grow on their own: "[Plant|Overgrown] Pustules grow as though dealt {0} [Poison] damage per
-# second" (the stat's only text, per_minute_to_per_second; "when_wet" is the game's internal name for Overgrown, as
-# plant_skill_damage_+%_final_when_wet reads "More [Plant|Overgrown] damage"); on the three Pustule sets
-# (GrantedEffectStatSetsPerLevel: ToxicGrowthPlayer, TriggeredPoisonSporesPustule, ToxicDomainPustuleExplosion, 40 levels
-# each, 25 at gem level 1 to 54,450 at 40 a minute, 12.0-12.5 x the 1%-more amount; Mods 0; PoB reads it nowhere outside
-# Data/Skills; Toxic Growth, Toxic Domain and Poison Spores are all Plant skills, ActiveSkills 26650308). So an Overgrown
-# ground Pustule stores V = the value / 60 a second whatever the boss's Poisons do (they don't reach ground Pustules,
-# R26-79): over its fuse T it
-# stores V T, bursting 1% more per the 1%-more amount (pustule_stored's rule, held to its 300% max), and that storage
-# speeds its fuse as GEM66's (pustule_sooner_fuse, the headline reading of its unit). Taken on the share of the Pustules
-# Overgrown (overgrown_share: Thunderstorm over them, the "chance to Overgrow" lines, Nature's Archon; LOW where a storm
-# carries it), each Pustule one roll: bursts a second 1 / (o / T_o + (1 - o) / T) under the Limit, and a mean more
-# o x m. At gem level 20 about +3% more and a 3% shorter fuse on the Overgrown ones (MEDIUM-LOW: the more's per-stored
-# amount, the growth's unit and the fuse rule are each read as they stand).
-# Poison Spores' / Toxic Domain's attached Pustules (whose stored boss Poison is scored, MECHB34): the mean growth, the
-# share Overgrown x V, is added to the Poison they store (a mean over Overgrown and plain ones, LOW for the mix).
-PUSTULE_GROWTH_STAT = "pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet"
-
-
-def pustule_overgrown_growth(per: float, top: float, per_minute: float, share: float,
-                             fuse: float) -> tuple[float, float, str]:
-    """(mean percent more over the Pustules, their mean fuse, how) for Overgrown ground Pustules growing on their own
-    (see above); (0, fuse, "") with no growth, no Overgrown share or no 1%-more amount."""
-    grow = max(number(per_minute), 0.0) / 60.0
-    share = min(max(number(share), 0.0), 1.0)
-    if grow <= 0 or share <= 0 or per <= 0 or fuse <= 0:
-        return 0.0, fuse, ""
-    sooner = pustule_sooner_fuse(grow, fuse, per)
-    more = min(top or 300.0, grow * sooner / per)
-    mean_fuse = 1.0 / (share / sooner + (1.0 - share) / fuse)
-    return share * more, mean_fuse, (f"{share:.0%} of its Pustules Overgrown grow as though dealt {grow:,.1f} Poison a "
-                                     f"second: {grow * sooner:,.0f} stored over a {sooner:.2f} s fuse ({fuse:.2f} s "
-                                     f"without), +{more:.1f}% more each (1% per {per:,.0f})")
-
-
 def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float = 0.0,
-                radius: float = 0.3, stats: dict | None = None,
-                overgrown: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
+                radius: float = 0.3, stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The Pustule Explosion held to one a fuse (Poison Spores, Toxic Domain: one per enemy) or to its Limit a fuse
     (Toxic Growth) (see above). `rates`: bridge useRates for each group's `name` skill. `poison_dps`: PoB's PoisonDPS
     on the boss, for the stored-Poison harder burst (pustule_stored; scored for Poison Spores / Toxic Domain since MECHB34,
@@ -37086,37 +37021,8 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
         return [], []
     fuses = [number(r.get("detonationTime")) for r in rates if number(r.get("detonationTime")) > 0]
     fuse = min(fuses) if fuses else PUSTULE_FUSE
-    ground = name in PUSTULE_LIMIT
-    sooner_rows = ""
-    grow_more, grow_how = 0.0, ""
-    if ground and overgrown is not None:  # (GEM68: Overgrown ground Pustules growing on their own, see above)
-        pairs = [(number(r.get("storedPoisonPerPercent")), number(r.get("storedPoisonMaxMore"))) for r in rates
-                 if number(r.get("storedPoisonPerPercent")) > 0]
-        if pairs:
-            grow_more, fuse, grow_how = pustule_overgrown_growth(*min(pairs), overgrown[1], overgrown[0], fuse)
-            grow_how = f"{grow_how} ({overgrown[2]})" if grow_how else ""
-    if not ground and overgrown is not None and overgrown[0] > 0 and overgrown[1] > 0 and poison_dps >= 0:
-        # (GEM68) attached Pustules Overgrown grow on their own too: the mean growth added to what they store (the share
-        # Overgrown x the stat a second; a mean over the Overgrown and the plain ones: LOW for the mix)
-        extra = min(max(number(overgrown[0]), 0.0), 1.0) * number(overgrown[1]) / 60.0
-        grow_how = (f"{overgrown[0]:.0%} of its Pustules Overgrown grow as though dealt {number(overgrown[1]) / 60:,.1f} "
-                    f"Poison a second, +{extra:,.1f} stored a second on average ({overgrown[2]})")
-        poison_dps = poison_dps + extra
-    if not ground:  # (GEM66: stored Poison makes the attached Pustule expire sooner; see pustule_sooner_fuse)
-        per = min((number(r.get("storedPoisonPerPercent")) for r in rates if number(r.get("storedPoisonPerPercent")) > 0),
-                  default=0.0)
-        sooner = pustule_sooner_fuse(poison_dps, fuse, per)
-        if sooner < fuse:
-            sooner_rows = (f"; it bursts after {sooner:.2f} s, not {fuse:.1f} s: stored Poison speeds its fuse (1% faster per "
-                           f"{PUSTULE_EXPIRY_PER_MORE:g} x the 1%-more amount, the stat's value read as it stands: MEDIUM-LOW). "
-                           f"Rows: the value / 60 ({pustule_sooner_fuse(poison_dps, fuse, per, 1 / 60):.2f} s), x 60 "
-                           f"({pustule_sooner_fuse(poison_dps, fuse, per, 60.0):.2f} s), no speed-up ({fuse:.1f} s, the "
-                           "reading before)")
-            fuse = sooner
     stored_more, stored_how = pustule_stored(rates, poison_dps, fuse)
-    stored_how += sooner_rows
-    if not ground and grow_how:
-        stored_how += f"; {grow_how} (GEM68)"
+    ground = name in PUSTULE_LIMIT
     stored_mods: list[dict] = []
     if stored_more > 0 and not ground:  # (MECHB34, R26-79: scored; Toxic Growth's ground Pustules aren't carried)
         stored_mods = [line("1% more Damage", stored_more, skill=name)]
@@ -37126,7 +37032,8 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
                      "harder; the Poisons you inflict on the boss are taken to reach the Pustule attached to it (ASSUMED, "
                      "LOW-MEDIUM, RESEARCH26 R26-79: Toxic Domain's own text, its Pustules \"can be Poisoned\" and are "
                      "only ever on enemies; Poison Spores \"can also be Poisoned\"; patch 0.4.0's shared rule): "
-                     f"{stored_how}",
+                     f"{stored_how}. Its sooner burst isn't sized (the stat's units are UNVERIFIED): bursting sooner "
+                     "stores less per burst but bursts more often, not counted either way",
             "play": f"Poison the boss while its Pustule waits. Without it: x1; with it: the explosion x"
                     f"{1 + stored_more / 100:.2f}, sooner too",
             "confidence": "LOW-MEDIUM"}]
@@ -37148,21 +37055,10 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
         field = bosses.still_there(stats, TOXIC_SPREAD, fuse)[0]
         still_rows = (f"; rows: the boss standing still x{share:.3f}, every move its mean length x{share * fixed:.3f}, "
                       f"the boss moving within the {TOXIC_SPREAD:g} m Pustule field x{share * field:.3f}")
-    grown: list[dict] = []
-    if grow_more > 0:
-        stored_mods = stored_mods + [line("1% more Damage", grow_more, skill=name)]
-        grown = [{"label": f"{name}: Overgrown Pustules grow on their own*", "value": f"x{1 + grow_more / 100:.3f}",
-                  "basis": (f"{grow_how}: x{1 + grow_more / 100:.3f} on the bursts, their fuse {fuse:.2f} s on average "
-                            "(GEM68; MEDIUM-LOW: the stat's unit and its 1%-more amount read as they stand). Rows: none "
-                            "Overgrown x1"),
-                  "play": f"Keep {name}'s Pustules Overgrown (Thunderstorm over them): they burst harder and sooner",
-                  "confidence": "MEDIUM-LOW"}]
-        stored = grown + stored
     if share >= 1.0 and still >= 1.0:
         return stored_mods, stored
     share *= still
-    fuse_text = (f"{fuse:.2f} s fuse (stored Poison speeding it)" if sooner_rows else
-                 f"{fuse:.1f} s fuse{'' if fuses else ' (base; PoB gave no Detonation Time)'}")
+    fuse_text = f"{fuse:.1f} s fuse{'' if fuses else ' (base; PoB gave no Detonation Time)'}"
     if ground:
         return [raw_mod("DPS", "MORE", 100 * (share - 1), name)] + stored_mods, [{
             "label": f"{name}: at most its Pustule Limit bursts a fuse*", "value": f"x{share:.3f}",
@@ -37187,9 +37083,9 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
     return [raw_mod("DPS", "MORE", 100 * (share - 1), name)] + stored_mods, [{
         "label": f"{name}: one Pustule on the boss at a time*", "value": f"x{share:.3f}",
         "basis": f"PoB counts {speed:.2f} Pustule Explosions/s; the game allows one Pustule per enemy, bursting after its "
-                 f"{fuse_text}: {1 / fuse:.3f}/s" + (" (stored Poison speeding its fuse: GEM66, the stored-Poison note)"
-                                                    if sooner_rows else "") + ". Not "
-                 "counted (undercount side): Pustules on adds",
+                 f"{fuse_text}: {1 / fuse:.3f}/s. Not "
+                 "counted (undercount side): stored Poison making it burst sooner (its harder burst: the stored-Poison "
+                 "row), and Pustules on adds",
         "confidence": "MEDIUM (game files and poe2db agree on one Pustule and the 15 s fuse)"}] + stored
 
 

@@ -78,31 +78,3 @@
   sources: ["builder/search/models.py (tornado_copy_model's note)", "data/game-26650308/tables/GrantedEffectStatSets.json"]
   test_in_game: "Not needed: the boss stands in the Tornado."
   status: proposed
-
-- id: model-gem68-overgrown-pustules-grow
-  title: "Toxic Growth / Poison Spores / Toxic Domain: Overgrown Pustules grow as though dealt N Poison a second (harder, sooner bursts; PoB: none)"
-  kind: model
-  model: pustule_overgrown_growth
-  stats: ["pustules_grow_as_though_dealing_X_poison_damage_per_minute_when_wet"]
-  skill: [Toxic Growth, Poison Spores, Toxic Domain]
-  confidence: MEDIUM-LOW
-  notes: >-
-    models.pustule_overgrown_growth inside models.pustule_cap's ground branch, Assumptions.pustule_overgrown (GEM68).
-    The stat's only text: "[Plant|Overgrown] Pustules grow as though dealt {0} [Poison] damage per second"
-    (per_minute_to_per_second); "when_wet" is the game's internal word for Overgrown (plant_skill_damage_+%_final_when_wet
-    reads "More [Plant|Overgrown] damage"). On the three Pustule sets (GrantedEffectStatSetsPerLevel 26650308:
-    ToxicGrowthPlayer, TriggeredPoisonSporesPustule, ToxicDomainPustuleExplosion, 40 levels each; 25 at gem level 1 to
-    54,450 at 40 a minute, 12.0-12.5 x the 1%-more amount; Mods: none; PoB reads it nowhere outside Data/Skills); all
-    three skills are Plant skills (ActiveSkills), so Thunderstorm Overgrows their Pustules. Poison Spores' / Toxic
-    Domain's attached Pustules: the share Overgrown x value / 60 is added to the Poison they store (MECHB34's scored
-    stored-Poison burst and GEM66's sooner fuse; a mean over Overgrown and plain ones, LOW for the mix). An Overgrown
-    ground (Toxic Growth) Pustule stores value / 60 a second (the boss's Poisons
-    don't reach ground Pustules, R26-79), so over its fuse it bursts 1% more per the 1%-more amount (pustule_stored's
-    rule, 300% max) and its fuse runs sooner (GEM66's pustule_sooner_fuse); on the share Overgrown (overgrown_share:
-    Thunderstorm over them at its pressed / kept-up rate, the "chance to Overgrow" lines; Nature's Archon not combined:
-    the lower reading). About +3% more and a 3% shorter fuse at gem level 20 on the Overgrown ones; none Overgrown: x1.
-    GEM66 had sized it and left it open (its "Wet" reading is this Overgrown one).
-  sources: ["builder/search/models.py (pustule_overgrown_growth, PUSTULE_GROWTH_STAT, pustule_cap)",
-            "builder/search/assumptions.py (Assumptions.pustule_overgrown)"]
-  test_in_game: "Not needed: a few percent; the stat's text gives the rule."
-  status: proposed

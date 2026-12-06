@@ -11631,25 +11631,6 @@ class Assumptions:
                                       f"{' and '.join(supports)} (its support's Glory): {how}")
         return found
 
-    def pustule_overgrown(self, found: list["models.Skill"], group: int, name: str) -> tuple[float, float, str] | None:
-        """(GEM68, models.pustule_overgrown_growth) (the share of `name`'s Pustules Overgrown, its
-        pustules_grow_..._when_wet value a minute, how): models.overgrown_share over the build's Thunderstorm (at its
-        pressed / kept-up rate, as fissure_overgrown reads it) and "chance to Overgrow" lines; Nature's Archon not
-        combined here (the lower reading). None without the stat."""
-        build = self.build
-        row = main_row(build.call("activeSkills", levelStats=[name])["skills"], name, group) or {}
-        value = number((row.get("levelStats") or {}).get(models.PUSTULE_GROWTH_STAT))
-        if value <= 0:
-            return None
-        texts = [e["text"] for e in build.call("sourceLines")["lines"]]
-        storms = sorted({s.group for s in found if s.name in models.OVERGROW_SKILLS and s.group is not None})
-        press = getattr(build.objective, "press_scales", None) or {}
-        upkeep = getattr(build.objective, "upkeep_rates", None) or {}
-        groups = {r["index"]: {**r, "_press": press.get(r["name"]), "_upkeep": upkeep.get(r["name"])}
-                  for r in build.call("useRates", indices=storms)["rates"]} if storms else {}
-        share, parts, _ = models.overgrown_share(found, groups, texts)
-        return share, value, "; ".join(parts) or "nothing Overgrows them"
-
     def pustule_cap(self, found: list["models.Skill"]) -> tuple[list[dict], list[dict]]:
         """Poison Spores' Pustule Explosion at one a fuse on the boss (models.pustule_cap): PoB's rate for each group's
         Spores skill (useRates with that active skill), and its Detonation Time."""
@@ -11667,9 +11648,7 @@ class Assumptions:
             from builder.search import bosses  # (MECHB44, R35-4: the boss's hit radius for Toxic Growth's spread)
             boss = {"_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None)}
             radius = bosses.hit_radius(boss)[0]
-            grown = self.pustule_overgrown(found, indices[0], name)
-            more, why = models.pustule_cap(rates, name, poison, radius, boss,  # (MECHB70: the boss still there)
-                                           overgrown=grown)  # (GEM68: Overgrown Pustules grow on their own)
+            more, why = models.pustule_cap(rates, name, poison, radius, boss)  # (MECHB70: the boss still there)
             mods, notes = mods + more, notes + why
         # (MECHB71, b11: an UNDERCOUNT) a counted Toxic Growth group PoB calculates at its Pustules set: its Explosion
         # from setRates, held as above (models.pustule_explosion_added), added beside PoB
