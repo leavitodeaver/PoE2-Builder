@@ -1104,6 +1104,18 @@ LEGACY_GONE_GEMS = {
 }
 
 
+# (COV73) Granted skills (no gem of their own: gem-stat rows with no `gems`) that nothing grants any more, so their open
+# rows are "unreachable". Each with the evidence that no grantor exists, by the game tables and a second source.
+NO_GRANTOR_SKILLS = {
+    "TriggeredCurseZoneHazardExplosionPlayer": (
+        "Doedre's Dark Design has no grantor in 0.5 (checked, COV73: no GemEffects GrantedEffect / AdditionalGrantedEffects,"
+        " Mods, ItemInherentSkills or PassiveSkills row names GrantedEffects 479 in game 26650308; Doedre's Undoing now "
+        "grants ChaosFrogExplosionPlayer 'Dark Consequences', modelled as MECHB8's Witchtoads; patch 0.5.0: 'No longer "
+        "causes Cursed Ground created by Supported Skills to become Hazards', the newest of --history \"Doedre's "
+        "Undoing\"; RESEARCH93 R93-4, HIGH; PoB keeps the skill in sup_int.lua with no gem naming it)"),
+}
+
+
 NOT_OBTAINABLE = {
     # (COV49, the manager 16:18: RESEARCH37 R37-1, MEDIUM-HIGH, research/orb-of-sacrifice-blank-upgrades.md) the Orb of
     # Sacrifice "Corrupted Upgrade" mods with no item-class weight: the orb only upgrades a Corrupted Enchantment an
@@ -1815,6 +1827,11 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
             record["reason"] = (f"not league-obtainable: {', '.join(record['gems'])} "
                                 f"{'; '.join(dict.fromkeys(gone[g] for g in record['gems']))} (context.GONE_GEMS); "
                                 "was: " + record["reason"])
+    for record in records:  # (COV73) granted skills nothing grants any more (NO_GRANTOR_SKILLS' evidence)
+        if (record["status"] == "none" and record["category"] == "gem-stat" and not record.get("gems")
+                and (why := NO_GRANTOR_SKILLS.get(record.get("group") or ""))):
+            record["status"] = "unreachable"
+            record["reason"] = f"no player source: {why}; was: " + record["reason"]
     # Recovery lines no rate reads yet (recovery.EVENT_UNREAD, MECH-C's list; AUDIT27 A27-32, COV20): named as routed
     # undercounts, so no recovery line is dropped silently (the user's every-recovery-source rule)
     for record in records:

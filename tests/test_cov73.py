@@ -74,3 +74,9 @@ def test_the_item_line_is_fed_to_the_model_by_its_ledger_entry():
     from builder.ledger import model_entry
     entry = model_entry(LINE)
     assert entry is not None and entry.id == "items-full-life-enemies-cannot-evade"
+
+
+def test_doedres_dark_design_has_no_grantor_so_its_open_rows_are_unreachable():
+    """(RESEARCH93 R93-4, HIGH; checked again by COV73 in game 26650308's tables; patch 0.5.0)"""
+    assert "TriggeredCurseZoneHazardExplosionPlayer" in coverage.NO_GRANTOR_SKILLS
+    assert "0.5.0" in coverage.NO_GRANTOR_SKILLS["TriggeredCurseZoneHazardExplosionPlayer"]
