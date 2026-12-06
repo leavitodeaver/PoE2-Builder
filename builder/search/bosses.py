@@ -639,11 +639,14 @@ RELOCATE_AWAY: dict[str, tuple[float, float, float | None, str, str]] = {
                        "a fly-off of 8 m+, back on the player in ~5 s)"),
     "Olroth, Origin of the Fall": (0.20, 4.0, 3.0, "LOW-MEDIUM", "2 melee fights, ~25 moves: ~5 away (3-5 m), each "
                                    "dashed back in ~1-5 s"),
-    "Zarokh, the Temporal": (0.25, 5.0, 1.5, "LOW", "2 melee fights: ~10% (Shield Wall) to ~45% (a 15 s Monk read) away, "
-                             "4-7 m, the next blink back in ~1-2 s (R97-1's headline ~25%; row: AWAY_REANCHORED)"),
-    "Atziri, the Fell Serpent": (0.10, 3.5, 3.0, "LOW-MEDIUM", "1 melee fight, ~12 moves: ~1 own move of 3-4 m, back "
-                                 "on the player in ~3 s (R97-1's headline ~10%; row: AWAY_REANCHORED); her ~10 s scripted "
-                                 "ascension is off the floor for every build: not a melee cost"),
+    "Zarokh, the Temporal": (0.20, 5.0, 1.5, "LOW-MEDIUM", "4 melee fights: ~5% (Wolf Druid), ~10% (Shield Wall), ~25% "
+                             "(Titan), ~45% (a 15 s Monk window, the high outlier) away, 4-7 m, the next blink back in "
+                             "~1-2 s (RESEARCH98 R98-1's headline 0.15-0.20: its top taken, the higher charge; rows: "
+                             "AWAY_PRESET_ROWS)"),
+    "Atziri, the Fell Serpent": (0.15, 3.5, 3.0, "LOW-MEDIUM", "2 melee fights: ~10% (a Whirling Assault Monk) and ~20% "
+                                 "(Moonwolf: submerges and re-emerges a few metres off), 3-4 m, back on the player in ~3 s "
+                                 "(R98-1's headline ~0.15; rows: AWAY_PRESET_ROWS); her ~10 s scripted ascension is off "
+                                 "the floor for every build: not a melee cost"),
     "Vessel of Kulemak": (0.0, 8.0, None, "MEDIUM-LOW", "2 melee fights, ~9 moves: none away (its final's ~13 m teleport "
                           "went TO the player); row: Teleport Escape (+8 m, one 25 s timer with Teleport Slam) up to "
                           "half its own moves"),
@@ -663,17 +666,18 @@ RELOCATE_AWAY: dict[str, tuple[float, float, float | None, str, str]] = {
                    "headline share taken"),
 }
 AWAY_ROWS = {"Olroth-like": "Olroth, Origin of the Fall"}
-# (MECHD20; the manager 6 Dec 00:02, AUDIT62 A62-26: R97-1's literal shares are the HEADLINE, the re-anchoring a ROW
-# until RESEARCH confirms the windows were atypical) A labelled row per preset: (share, the argument). Both presets'
-# harm tallies (RELOCATE_VIDEO_HIGH, 40 a minute) come from windows the melee away counts may not share: Zarokh's 40 and
-# its 45% away from the same atypical 15 s Monk read (pooled melee: ~5.5 away in 56 s = ~5.9 a minute = 0.15 of 40);
-# the Fell Serpent's 40 from a caster's fight she circled (her melee fight: ~1 away in 41 s = ~1.5 a minute = 0.04 of 40).
-AWAY_REANCHORED: dict[str, tuple[float, str]] = {
-    "Zarokh, the Temporal": (0.15, "the melee fights' ~5.9 away moves a minute over the 40-a-minute harm tally, whose 40 "
-                             "and 45% share come from the same atypical 15 s window (MECHD20's reading, UNVERIFIED)"),
-    "Atziri, the Fell Serpent": (0.04, "her melee fight's ~1.5 away moves a minute over the 40-a-minute harm tally, taken "
-                                 "from a caster's fight she circled (MECHD20's reading, UNVERIFIED)"),
-}  # (R97-1's rows; 'every move away' and 'none' are shares)
+# (MECHD21; RESEARCH98 R98-1, research/boss-away-share-zarokh-fell-serpent-r98.md, LOW-MEDIUM: 4 Zarokh / 2 Fell
+# Serpent melee fights; before, MECHD20's AWAY_REANCHORED rows from A62-26) Labelled rows per preset: (share, the
+# argument). The player's own play moves the share (one who stands on the boss sees less), so the fights' extremes are rows.
+AWAY_PRESET_ROWS: dict[str, tuple[tuple[float, str], ...]] = {
+    "Zarokh, the Temporal": ((0.05, "a Wolf Druid standing on him (R98-1)"),
+                             (0.15, "MECHD20's re-anchored melee reading (the headline range's bottom)"),
+                             (0.25, "R97-1's literal share, a Titan stepping out of the orb lines (R98-1)"),
+                             (0.45, "the Monk's 15 s window, the high outlier (R97-1 / R98-1)")),
+    "Atziri, the Fell Serpent": ((0.04, "MECHD20's re-anchoring, below both fights seen: a low row at most (R98-1)"),
+                                 (0.10, "a Whirling Assault Monk sweeping through her (R97-1)"),
+                                 (0.20, "Moonwolf: she submerges and re-emerges a few metres off (R98-1)")),
+}
 
 
 def relocation_source(stats: dict | None = None, reading: str = "headline", gain: bool = True) -> str:
