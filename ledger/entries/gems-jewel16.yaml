@@ -122,3 +122,26 @@
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9914-9915", "data/game-26650308/tables/KeywordPopups.json (Power)"]
   test_in_game: "Sacrifice of Loyalty with 10 Skeletal Warriors out: does your damage read +5% (Power 1 each)?"
   status: proposed
+
+- id: model-jewel16-explosive-spear-lodged-limit
+  title: "Explosive Spear: a throw at its lodged-spear Limit removes the oldest unexploded, so Explosions come at most Limit / Detonation Time a second (an OVERCOUNT before for fast throwers: PoB scores one every throw)"
+  kind: model
+  model: explosive_spear_limit_model
+  stats: ["base_number_of_remote_spear_mines_allowed"]
+  skill: [Explosive Spear]
+  confidence: MEDIUM
+  notes: >-
+    "Limit N lodged Spears" (1 / 2 / 3 / 4 at gem level 1 / 8 / 16 / 24; patch 0.4.0 "+1 limit of lodged Spears every 8
+    Gem levels"; poe2db's level table the same), base_skill_detonation_time 2500 ("The Spear will explode at the end of
+    its Detonation Time or if Detonated", ActiveSkills explosive_spear). KeywordPopups Limit (26650308): "If a new effect is
+    created while at the maximum number of effects, the oldest effect will dissapear" (second source: poe2wiki's Limit
+    page, per a search excerpt 5 Dec 2026; poe2db's Explosive Spear page says nothing on it). So Explosions a second <=
+    Limit / Detonation Time: models.explosive_spear_limit_model, a DPS MORE x cap / PoB's throws on the Explosion set
+    (main skill), its hits a use the same share; the Limit the build's (Assumptions.stat_limit), the fuse with Short /
+    Long Fuse (KeywordPopups DetonationTime: duration modifiers don't apply). Rows: an exploding spear Detonating the other
+    lodged spears (it is a Detonator; UNVERIFIED): PoB's rate; other Detonators in the build: not counted (an undercount
+    there). Moves: Explosive Spear mains throwing faster than Limit / 2.5 s (1.2 a second at gem 20).
+  sources: ["builder/search/models.py (explosive_spear_limit_model, explosive_spear_fuse)", "data/game-26650308/tables/KeywordPopups.json (Limit, DetonationTime)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua:2280-2345", "https://www.poe2wiki.net/wiki/Limit"]
+  test_in_game: "Explosive Spear at gem 20 (Limit 3) thrown 4 times within 2 s at a dummy: do 3 or 4 spears explode?"
+  status: proposed

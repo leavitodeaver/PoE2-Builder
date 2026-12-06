@@ -50556,3 +50556,58 @@ def sacrifice_of_loyalty_model(texts: list[str], skills: list[Skill], main: Skil
             "play": (f"Keep your undead minions alive: +{value:g}% damage with them, +0% without"
                      if value > 0 else "No Persistent undead minions for Sacrifice of Loyalty: +0%")}
     return ([raw_mod("Damage", "MORE", value, tag="jewel16-sacrifice-of-loyalty")] if value > 0 else []), [note]
+
+
+# Explosive Spear's lodged-spear Limit (JEWEL16; the coverage row base_number_of_remote_spear_mines_allowed, an OVERCOUNT
+# for a fast thrower: PoB scores the Explosion set at the attack rate). The game: "Hurl a single payload Spear that ...
+# lodges in terrain where it lands. The Spear will explode at the end of its Detonation Time or if Detonated"
+# (ActiveSkills explosive_spear); "Limit N lodged Spears" (base_number_of_remote_spear_mines_allowed: 1 / 2 / 3 / 4 at gem
+# level 1 / 8 / 16 / 24, patch 0.4.0 "+1 limit of lodged Spears every 8 Gem levels"); base_skill_detonation_time 2500. The
+# game's own Limit rule (KeywordPopups Limit, 26650308): "If a new effect is created while at the maximum number of
+# effects, the oldest effect will dissapear" (second source: poe2wiki's Limit page says the same, per a search excerpt 5 Dec
+# 2026). So a throw at the limit removes the oldest lodged spear unexploded, and Explosions a second are at most
+# Limit / Detonation Time (KeywordPopups DetonationTime: "not affected by duration modifiers"; Short Fuse's
+# support_fast_forward_detonation_time_+%_final and Long Fuse's skill_detonation_time_+% are read, as fragment_fuse). The
+# Limit is the build's (Assumptions.stat_limit: the stat, supports' +Limit, Overabundance, "+N to Limit" lines). As a DPS
+# MORE x cap / PoB's rate on the Explosion set, its hits a use the same share. Rows (not the headline): an exploding spear
+# Detonates the other lodged spears (it is a Detonator skill; whether a lodged spear counts as an 'explosive' it sets off is
+# UNVERIFIED): PoB's rate, x1; the build's other Detonator skills setting spears off early (each frees a slot): not counted,
+# an UNDERCOUNT where the build has one. The Frenzy-Charged set (explodes at once, never lodges) is its own set.
+EXPLOSIVE_SPEAR = "Explosive Spear"
+EXPLOSIVE_SPEAR_SET = "Explosion"
+EXPLOSIVE_SPEAR_LIMIT_STAT = "base_number_of_remote_spear_mines_allowed"
+EXPLOSIVE_SPEAR_FUSE = 2.5  # s: base_skill_detonation_time 2500
+EXPLOSIVE_SPEAR_ENTRY = "model-jewel16-explosive-spear-lodged-limit"
+
+
+def explosive_spear_fuse(support_stats: dict | None) -> float:
+    """(JEWEL16) a lodged spear's Detonation Time: 2.5 s x Long Fuse's increase x Short Fuse's final."""
+    stats = support_stats or {}
+    return EXPLOSIVE_SPEAR_FUSE * max(0.0, 1 + number(stats.get(FRAGMENT_FUSE_INC)) / 100) * max(
+        0.0, 1 + number(stats.get(FRAGMENT_FUSE_FINAL)) / 100)
+
+
+def explosive_spear_limit_model(main: Skill | None, scored: str | None, speed: float, limit: float, fuse: float,
+                                forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(JEWEL16) Explosive Spear's Explosions held to Limit / Detonation Time a second (see above)."""
+    if (main is None or main.name != EXPLOSIVE_SPEAR or scored != EXPLOSIVE_SPEAR_SET or EXPLOSIVE_SPEAR_ENTRY in forbidden
+            or speed <= 0 or limit <= 0 or fuse <= 0):
+        return [], []
+    cap = limit / fuse
+    label = f"{main.name}: Explosions held by its lodged-spear Limit*"
+    if speed <= cap:
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": EXPLOSIVE_SPEAR_ENTRY,
+                     "basis": (f"{speed:.2f} throws a second, under the Limit's {limit:g} spears / {fuse:.2f} s = {cap:.2f} "
+                               "explosions a second: every spear explodes (PoB's rate)")}]
+    factor = cap / speed
+    mod = with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=EXPLOSIVE_SPEAR_ENTRY), factor)
+    return [mod], [{
+        "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": EXPLOSIVE_SPEAR_ENTRY,
+        "basis": (f"PoB scores an Explosion every throw ({speed:.2f} a second); a throw at the Limit of {limit:g} lodged "
+                  f"spears removes the oldest unexploded (KeywordPopups Limit: 'the oldest effect will dissapear'), and each "
+                  f"lodged spear explodes after its {fuse:.2f} s Detonation Time: at most {cap:.2f} explosions a second, "
+                  f"x{factor:.3f}. Rows: if an exploding spear Detonates the others lodged (UNVERIFIED), PoB's rate (x1); "
+                  "the build's other Detonators setting spears off early aren't counted (an undercount where it has one)"),
+        "play": (f"Throw {main.name} no faster than its Limit lets spears explode ({cap:.2f} a second: raise the Limit or "
+                 f"shorten the fuse with Short Fuse to use more of your {speed:.2f} throws), or set them off with a "
+                 "Detonator skill.")}]

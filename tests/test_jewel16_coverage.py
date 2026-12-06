@@ -123,3 +123,28 @@ def test_sacrifice_of_loyalty_line_is_the_models():
     from builder.ledger import model_entry
     got = model_entry("You deal 1% more Damage per 2 total Power of your Undead Minions")
     assert got is not None and got.raw["id"] == "model-jewel16-sacrifice-of-loyalty"
+
+
+def test_explosive_spear_explosions_held_by_the_lodged_limit():
+    from builder.search import models
+    main = models.Skill("Explosive Spear", 1, attack=True, stat_set="Explosion")
+    mods, notes = models.explosive_spear_limit_model(main, "Explosion", 2.0, 3, 2.5)
+    # (3 spears / 2.5 s = 1.2 explosions a second against 2.0 throws: x0.6)
+    assert len(mods) == 1 and abs(mods[0]["value"] - (-40.0)) < 1e-6
+    assert abs(mods[0][models.HIT_CUT_PER_USE] - 0.6) < 1e-9 and notes[0]["entry"] == models.EXPLOSIVE_SPEAR_ENTRY
+    slow, slow_notes = models.explosive_spear_limit_model(main, "Explosion", 1.0, 3, 2.5)
+    assert slow == [] and slow_notes[0]["value"] == "x1"
+    assert models.explosive_spear_limit_model(main, "Frenzy-Charged", 2.0, 3, 2.5) == ([], [])
+    assert models.explosive_spear_limit_model(main, "Explosion", 2.0, 3, 2.5, {models.EXPLOSIVE_SPEAR_ENTRY}) == ([], [])
+
+
+def test_explosive_spear_fuse_reads_short_and_long_fuse():
+    from builder.search import models
+    assert models.explosive_spear_fuse({}) == 2.5
+    assert abs(models.explosive_spear_fuse({models.FRAGMENT_FUSE_FINAL: -40}) - 1.5) < 1e-9
+    assert abs(models.explosive_spear_fuse({models.FRAGMENT_FUSE_INC: 50}) - 3.75) < 1e-9
+
+
+def test_explosive_spear_limit_stat_fed_to_the_model():
+    got = coverage.stat_covered(coverage.stat_entries(), "base_number_of_remote_spear_mines_allowed", "Explosive Spear")
+    assert got is not None and got[0] == "model" and got[1] == "model-jewel16-explosive-spear-lodged-limit", got

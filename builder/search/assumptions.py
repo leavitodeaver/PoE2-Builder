@@ -9385,6 +9385,16 @@ class Assumptions:
             jw15_gouge_mods, jw15_gouge_notes = models.cross_slash_gouges_model(main, main.stat_set, forbidden)
             hand_mods, hand_notes = hand_mods + jw15_gouge_mods, hand_notes + jw15_gouge_notes
             hit_cut(build, jw15_gouge_mods, main.name)  # (two hits a use for the hit readers, hit_cut_per_use)
+        if main is not None and main.name == models.EXPLOSIVE_SPEAR and main.stat_set == models.EXPLOSIVE_SPEAR_SET:
+            # (JEWEL16: a throw at the lodged-spear Limit removes the oldest unexploded: Limit / fuse explosions a second)
+            jw16_spear_support = next((x.get("supportStats") or {} for x in build.call("activeSkills", supportStats=[
+                models.FRAGMENT_FUSE_FINAL, models.FRAGMENT_FUSE_INC])["skills"] if x["name"] == main.name), {})
+            jw16_spear_mods, jw16_spear_notes = models.explosive_spear_limit_model(
+                main, main.stat_set, number(stats.get("Speed")),
+                self.stat_limit(main.name, models.EXPLOSIVE_SPEAR_LIMIT_STAT, 1.0, texts),
+                models.explosive_spear_fuse(jw16_spear_support), forbidden)
+            hand_mods, hand_notes = hand_mods + jw16_spear_mods, hand_notes + jw16_spear_notes
+            hit_cut(build, jw16_spear_mods, main.name)  # (an explosion for that share of throws)
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]
