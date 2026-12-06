@@ -57,6 +57,7 @@ def test_a_box_the_hold_down_turns_off_keeps_its_off_value():
     build = SimpleNamespace(set_config=lambda changes: None,
                             main_group=lambda: {"index": 1, "mainActiveSkill": 1, "skills": [{"name": "Spark"}]})
     conditions = SimpleNamespace(active={}, found_uptimes={}, build=build, off_values={})
+    conditions._rage_edge_hold = Conditions._rage_edge_hold.__get__(conditions)  # (TRAIN 168: MECH-C 408fd4e1's resolve calls it)
 
     def run():
         conditions.found_uptimes = {var: 0.03}
@@ -68,6 +69,7 @@ def test_a_box_the_hold_down_turns_off_keeps_its_off_value():
     assert var not in conditions.uptimes
 
     fresh = SimpleNamespace(active={}, found_uptimes={}, build=build, off_values={})
+    fresh._rage_edge_hold = Conditions._rage_edge_hold.__get__(fresh)  # (TRAIN 168: MECH-C 408fd4e1's resolve calls it)
 
     def bare():  # (no off value: the box goes, as before)
         fresh.found_uptimes = {var: 0.03}

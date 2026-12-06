@@ -72,6 +72,7 @@ def test_the_hold_down_holds_a_box_only_for_the_stat_set_it_went_on_with():
                             main_group=lambda: {"index": 1, "mainActiveSkill": 1,
                                                 "skills": [{"name": "Ice Nova", "statSet": groups["set"]}]})
     conditions = SimpleNamespace(active={}, found_uptimes={}, build=build)
+    conditions._rage_edge_hold = Conditions._rage_edge_hold.__get__(conditions)  # (TRAIN 168: MECH-C 408fd4e1's resolve calls it)
 
     def evidence(up):
         def run():
