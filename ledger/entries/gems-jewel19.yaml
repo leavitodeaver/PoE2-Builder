@@ -1,0 +1,31 @@
+# (JEWEL19, 6 Dec 2026) The manager's A62-30 ruling: Toxic Growth's Pustule impacts a use follow the landing model.
+
+- id: model-jewel19-toxic-growth-impacts
+  title: "Toxic Growth: its Pustules' impacts on the boss a use follow the landing model, at most PoB's one (an OVERCOUNT on small bosses: PoB counts one impact every use)"
+  kind: model
+  model: toxic_impacts_model
+  stats: ["fixed_projectile_spread"]
+  skill: [Toxic Growth]
+  confidence: LOW-MEDIUM
+  notes: >-
+    ToxicGrowthPlayer's Pustules set (act_dex.lua; game 26650308): base_number_of_projectiles 5 (+0.05 a quality),
+    projectiles_fire_at_ground, active_skill_base_secondary_area_of_effect_radius 45 (the 4.5 m rain spread),
+    active_skill_base_area_of_effect_radius 8 (each impact's 0.8 m), number_of_projectiles_override 1 (PoB scores one
+    impact a use). The manager's A62-30 ruling (6 Dec 03:36): the tool has ONE rule for every landed / delayed hit
+    (AUDIT60 A60-100 / AUDIT61 A61-6; MECH142 c07a2cd1), so the headline is the landing model (R35-4, landing uniform in
+    the circle): impacts a use = min(1, n x ((r + 0.8 s) / (4.5 s))^2), s the build's area scale on radius (PoB's
+    AreaOfEffectRadius / 0.8 m), r the boss's hit radius (bosses.hit_radius): 0.30 on the 0.3 m worst case, 0.80 on the
+    Fell Serpent. A DPS MORE tagged as hits a use (the ailment readers follow) on the main skill; a side Full DPS group's
+    entry scaled (Assumptions.side_toxic_impacts). UPPER row: PoB's x1 ("the player aims every use at the boss", R35-4's
+    aim floor). RESEARCH98 R98-2 asks whether an aimed use always lands one: if yes, the headline flips back to x1.
+    Accelerated Growth's pustules_reaching drops the same floor (one rule). Not read: Quality's 6th Pustule (an
+    undercount of up to x1.2, said). Second source: patch notes 0.3.0 "Now a rain Skill", 0.5.0 "Now fires 5 Pustules"
+    (grep_notes --history "Toxic Growth"). Replaces JEWEL15's no-effect-jewel15-toxic-growth-spread (fixed_projectile_spread
+    100: no stat text, checked every 26650308 .csd; the grenades' copies are grenade_count_model's, gems-gem35.yaml; read
+    as an angle the landing is wider, fewer impacts still). number_of_projectiles_override stays GEM41's entry (its
+    accelerated_growth use of the 5 Pustules).
+  sources: ["builder/search/models.py (toxic_impacts_model, pustule_impacts, pustules_reaching)",
+            "builder/search/assumptions.py (side_toxic_impacts; the main block after DELAYED_LANDING)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua:9554"]
+  test_in_game: "Toxic Growth aimed at a small boss: how many uses in ten show a Pustule impact damage number on it?"
+  status: proposed

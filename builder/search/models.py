@@ -16697,9 +16697,63 @@ def pustules_reaching(n: float, boss_radius: float, area_mod: float) -> tuple[fl
     """(Accelerated Growth explosions of a Toxic Growth use that reach the boss, how): see above."""
     n = max(number(n), 1.0)
     spread = TOXIC_SPREAD * math.sqrt(max(number(area_mod), 0.0)) or TOXIC_SPREAD
-    count = min(n, max(1.0, n * ((boss_radius + AG_BLAST_RADIUS) / spread) ** 2))
+    # (JEWEL19, the manager's A62-30 ruling: one rule for every landed hit, AUDIT60 A60-100 / AUDIT61 A61-6) no "one a use"
+    # floor in the headline: the landing model alone (the aim floor, R35-4, an upper row: accelerated_growth_model's)
+    count = min(n, n * ((boss_radius + AG_BLAST_RADIUS) / spread) ** 2)
+    floor = (f"; one a use (R35-4's aim floor: the player aims every use at the boss) an upper reading, not counted"
+             if count < 1.0 - 1e-9 else "")
     return count, (f"{count:.2f} of its {n:g} Pustules a use (a {spread:.2f} m landing spread, the boss's {boss_radius:g} m "
-                   f"radius + the 1.8 m explosion: RESEARCH35 R35-4, LOW-MEDIUM)")
+                   f"radius + the 1.8 m explosion: RESEARCH35 R35-4, LOW-MEDIUM{floor})")
+
+
+# (JEWEL19; the manager's A62-30 RULING, 6 Dec 03:36: an OVERCOUNT) Toxic Growth's own Pustule impacts on the boss. PoB
+# counts one impact a use (number_of_projectiles_override 1 on the Pustules set, act_dex.lua ToxicGrowthPlayer) while the
+# use fires base_number_of_projectiles 5 (+0.05 a quality) "at the ground" (projectiles_fire_at_ground) over the rain's
+# 4.5 m spread (active_skill_base_secondary_area_of_effect_radius 45), each impact hitting in its own 0.8 m
+# (active_skill_base_area_of_effect_radius 8). The tool's one rule for every landed / delayed hit (AUDIT60 A60-100,
+# AUDIT61 A61-6; MECH142 c07a2cd1 for Conductive Runes) puts the HEADLINE on the landing model, landing uniform in the
+# circle (R35-4's reading, LOW-MEDIUM): impacts a use on a boss of hit radius r = n x ((r + a) / R)^2, a the impact's
+# radius and R the spread (both scaled by the build's area modifiers: PoB's AreaOfEffectRadius / 0.8 m gives the
+# scale), held to at most PoB's one (the impacts a use never pass 1: an impact beyond the first isn't scored by PoB, and
+# the UPPER rows say so): 0.30 on the 0.3 m worst-case boss, 0.80 on the Fell Serpent (1.0 m), at the base area. Rows:
+# PoB's x1, labelled UPPER ("the player aims every use at the boss": R35-4's aim floor); RESEARCH98 R98-2 has the
+# question (if it finds every aimed use lands, the headline flips back to x1). Quality's 6th Pustule and extra-Pustule
+# lines aren't read (n = the base 5: an undercount of up to 6/5 at 20% quality, said). Read only where PoB scores the
+# Pustules set (its Explosion set is pustule_cap's / pustule_explosion_added's).
+TOXIC_IMPACT_RADIUS = 0.8  # m (ToxicGrowthPlayer's Pustules set, active_skill_base_area_of_effect_radius 8)
+TOXIC_GROWTH, TOXIC_IMPACT_SET = "Toxic Growth", "Pustules"
+
+
+def pustule_impacts(n: float, boss_radius: float, scale: float = 1.0) -> float:
+    """(JEWEL19, above) Expected Pustule impacts of one Toxic Growth use on a boss of `boss_radius` m: n x ((r + a) /
+    R)^2 with the impact's radius a and the spread R both x `scale` (the build's area scale on radius), at most 1."""
+    scale = number(scale) if number(scale) > 0 else 1.0
+    a, spread = TOXIC_IMPACT_RADIUS * scale, TOXIC_SPREAD * scale
+    return min(1.0, max(number(n), 0.0) * ((max(number(boss_radius), 0.0) + a) / spread) ** 2)
+
+
+def toxic_impacts_model(name: str, stat_set: str | None, impact_radius: float, boss_radius: float,
+                        largest_radius: float | None = None, n: float = TOXIC_PUSTULES) -> tuple[float, list[dict]]:
+    """(JEWEL19, above) (the impacts a use, notes) for a Toxic Growth group PoB scores at its Pustules set;
+    `impact_radius` PoB's AreaOfEffectRadius for it in metres (0: the base 0.8 m). (1.0, []) otherwise."""
+    if name != TOXIC_GROWTH or stat_set != TOXIC_IMPACT_SET:
+        return 1.0, []
+    scale = impact_radius / TOXIC_IMPACT_RADIUS if impact_radius > 0 else 1.0
+    k = pustule_impacts(n, boss_radius, scale)
+    if k >= 1.0 - 1e-9:
+        return 1.0, []
+    big = (f"; on a {largest_radius:g} m boss (the largest preset's) x{pustule_impacts(n, largest_radius, scale):.3f}"
+           if largest_radius and largest_radius > boss_radius else "")
+    return k, [{
+        "label": "Toxic Growth: its Pustules' impacts on the boss a use*", "value": f"x{k:.3f}",
+        "confidence": "LOW-MEDIUM (the landing model, R35-4; the boss's size MEDIUM)",
+        "basis": (f"PoB counts one Pustule impact a use (number_of_projectiles_override 1); the use fires {n:g} Pustules "
+                  f"over a {TOXIC_SPREAD * scale:.2f} m spread, each hitting in {TOXIC_IMPACT_RADIUS * scale:.2f} m: on "
+                  f"the boss's {boss_radius:g} m, {n:g} x (({boss_radius:g} + {TOXIC_IMPACT_RADIUS * scale:.2f}) / "
+                  f"{TOXIC_SPREAD * scale:.2f})^2 = {k:.3f} impacts a use, held to at most PoB's one (the tool's one "
+                  f"rule for every landed hit, the manager's A62-30 ruling){big}. UPPER row: x1, PoB's (\"the player "
+                  f"aims every use at the boss\": R35-4's aim floor; RESEARCH98 R98-2 asks if an aimed use always lands). "
+                  f"Quality's 6th Pustule not read (an undercount of up to x1.2, said)")}]
 
 
 def accelerated_growth_model(parts: list[dict], share: float, share_parts: list[str],

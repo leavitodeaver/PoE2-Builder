@@ -9313,6 +9313,7 @@ class Assumptions:
         hand_notes = hand_notes + self.crater_fissures(main, number(stats.get("Speed")))  # (MECHB49, R39-4)
         hand_notes = hand_notes + self.side_delayed_landing(main, stats)  # (MECHB70, R65-8: a side Comet's fall)
         hand_notes = hand_notes + self.side_linger_stay(main, stats)  # (MECH143: a pressed side storm's boss walking out)
+        hand_notes = hand_notes + self.side_toxic_impacts(skills, main, stats)  # (JEWEL19, A62-30: a side Toxic Growth)
         if main is not None and group and main.name == models.FIRESTORM:  # (GEM16: its Infusions' bolts and bonuses)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             duration = number(build.call("stats", fields=["Duration"]).get("Duration"))
@@ -9599,6 +9600,15 @@ class Assumptions:
                                                                  number(stats.get("AreaOfEffectRadius")) / 10,
                                                                  fall_stats)
             hand_mods, hand_notes = hand_mods + fall_mods, hand_notes + fall_notes
+        if main is not None and main.name == models.TOXIC_GROWTH:  # (JEWEL19, A62-30: its impacts a use on the boss)
+            tg_hits, tg_notes = models.toxic_impacts_model(
+                main.name, main.stat_set, number(stats.get("AreaOfEffectRadius")) / 10, bosses.hit_radius(stats)[0],
+                bosses.HIT_RADIUS[bosses.LARGEST_RADIUS])
+            if tg_notes:
+                tg_mods = [models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (tg_hits - 1), main.name),
+                                                    tg_hits)]
+                hand_mods, hand_notes = hand_mods + tg_mods, hand_notes + tg_notes
+                hit_cut(build, tg_mods, main.name)  # (its impacts a use: the hit readers, models.HIT_CUT_PER_USE)
         if main is not None and main.name == models.EYE:  # (GEM19: its first hit a use, 900% more, never read by PoB)
             eye_stats = build.call("stats", fields=["AverageDamage", "Speed", "TotalDPS"])
             eye_own = sum(number(m.get("value")) for m in self.mods or []
@@ -20017,6 +20027,43 @@ class Assumptions:
                                         f"x{ls_stay:.3f}. Rows: the boss standing still x1 (PoB's); every move its mean "
                                         f"length x{ls_fixed:.3f}"),
                               "play": f"Recast {name} on the boss when it walks out of it."})
+        return notes
+
+    def side_toxic_impacts(self, skills: list[dict], main: models.Skill | None, stats: dict) -> list[dict]:
+        """(JEWEL19; the manager's A62-30 ruling, models.toxic_impacts_model) A Full DPS group other than the main
+        skill's whose Toxic Growth PoB scores at its Pustules set: its Full DPS entry x the impacts a use on the boss
+        (Objective.entry_scales), the impact radius PoB's for that group (setRates' AreaOfEffectRadius)."""
+        from builder.search import bosses  # (as Assumptions' boss readers import it)
+
+        build = self.build
+        objective = getattr(build, "objective", None)
+        if objective is None or not getattr(objective, "full", False):
+            return []
+        off, notes = pob_disabled(build), []
+        for g in build.groups():
+            if not g.get("enabled", True) or not g.get("fullDPS"):
+                continue
+            for n, x in enumerate(g.get("skills") or [], 1):
+                if (x["name"] != models.TOXIC_GROWTH or (g["index"], x["name"]) in off
+                        or (main is not None and main.name == x["name"])):
+                    continue
+                info = next((s for s in skills if s["name"] == x["name"] and s.get("group") == g["index"]), None)
+                if info is None:
+                    continue
+                tg_set = models.Skill.of(info).stat_set
+                tg_sets = build.call("setRates", index=g["index"], active=n).get("sets") or []
+                tg_radius = next((number(s.get("AreaOfEffectRadius")) for s in tg_sets
+                                  if s.get("label") == models.TOXIC_IMPACT_SET), 0.0) / 10
+                tg_hits, tg_notes = models.toxic_impacts_model(x["name"], tg_set, tg_radius,
+                                                               bosses.hit_radius(stats)[0],
+                                                               bosses.HIT_RADIUS[bosses.LARGEST_RADIUS])
+                if not tg_notes:
+                    continue
+                objective.entry_scales[x["name"]] = number(objective.entry_scales.get(x["name"], 1.0)) * tg_hits
+                tg_notes[0]["label"] = (f"Toxic Growth (side group {g.get('label') or g['index']}): "
+                                        + tg_notes[0]["label"].split(": ", 1)[1])
+                notes += tg_notes
+                break
         return notes
 
     def side_forge_hammer(self, main: models.Skill | None, name: str, main_types: set[str], speed: float,

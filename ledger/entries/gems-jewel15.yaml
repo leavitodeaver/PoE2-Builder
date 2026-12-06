@@ -69,31 +69,8 @@
   test_in_game: "Oil Barrage at a boss 2 m away: does the spit hit it, or fly over it to land 4 m out?"
   status: proposed
 
-- id: no-effect-jewel15-toxic-growth-spread
-  title: "Toxic Growth: the spread of its five Pustules (PoB counts one impact a use, which stands)"
-  kind: gem_stat
-  match: '^fixed_projectile_spread$'
-  replace: []
-  stats: ["fixed_projectile_spread"]
-  skill: [Toxic Growth]
-  confidence: MEDIUM-LOW
-  notes: >-
-    fixed_projectile_spread 100 on ToxicGrowthPlayer's Pustules set (and its rogue exile copy); the grenades' copies are
-    read by models.grenade_count_model (gems-gem35.yaml). No stat text (checked, every 26650308 .csd). PoB counts one
-    Pustule impact a use (number_of_projectiles_override 1; the set fires base_number_of_projectiles 5). How many of the
-    5 land on the boss is the spread's question; GEM25's landing reading (models.pustules_reaching, R35-4: landing
-    uniform over the rain's 4.5 m, active_skill_base_secondary_area_of_effect_radius 45) gives, for the impacts' own
-    0.8 m areas (active_skill_base_area_of_effect_radius 8), 5 x ((r + 0.8) / 4.5)^2 impacts on a boss of hit radius r:
-    0.80 on the largest preset (the Fell Serpent, 1.0 m), 0.89 at its upper reading (1.1 m), so never above the one a use
-    PoB counts (the player aims a use at the boss). The spread read as an angle (as the grenades', degrees) gives a wider
-    landing, fewer still. So PoB's one impact a use stands; the Accelerated Growth explosions are pustules_reaching's.
-    (JEWEL18, second source) patch notes: 0.3.0 "Now a rain Skill", 0.5.0 "Now fires 5 Pustules" (grep_notes --history
-    "Toxic Growth"), as read. The one-a-use floor is R35-4's reading (the player aims a use at the boss), not data: at
-    the base spread the expected impacts on a 0.3 m boss are 5 x (1.1 / 4.5)^2 = 0.30 (LOW-MEDIUM landing model).
-  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua:9628", "builder/search/models.py (pustules_reaching, TOXIC_SPREAD)",
-            "builder/search/bosses.py (HIT_RADIUS, HIT_RADIUS_UPPER)"]
-  test_in_game: "Toxic Growth at a large boss: does more than one Pustule's impact hit it a use?"
-  status: proposed
+# (JEWEL19, 6 Dec) no-effect-jewel15-toxic-growth-spread REPLACED by gems-jewel19.yaml's model-jewel19-toxic-growth-impacts
+# (the manager's A62-30 ruling: the landing model is the headline, PoB's one impact a use an UPPER row).
 
 - id: model-jewel15-cross-slash-gouges
   title: "Cross Slash's two gouges both hit a boss at the centre of the cross (an UNDERCOUNT before: PoB scores one hit a use)"
