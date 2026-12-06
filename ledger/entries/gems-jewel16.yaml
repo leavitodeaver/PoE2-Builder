@@ -71,7 +71,11 @@
     0.43 / 25 s x 0.25^2 = 0.00108 triggers a second (one in ~930 s); Atziri's acolytes (1 a wave) can't make 3 with
     the boss; every other preset has no add with a known rate (no source: 0, said). So neither the rift's damage nor
     the boss's Shock it Consumes moves a number (conditions.CONSUME_STATS keeps them out, MECH69 / GEM4). The test pins
-    the bound under 1 / 600 s on every preset: a preset with closer or bigger waves fails it and reopens this.
+    the bound under 1 / 600 s on every preset: a preset with closer or bigger waves fails it and reopens this. (JEWEL18;
+    RESEARCH94 R93-30, research/electromagnetism-adds-shock-consume-r94.md; the manager 5 Dec 19:36 from COV73) Each
+    trigger also has a COST the model doesn't charge: it Consumes the boss's own Shock and gives it a 1 s Shock immunity;
+    a lone boss never triggers it, and at this bound (one trigger in ~930 s on the King) the cost moves nothing. If a
+    preset's waves ever raise the bound, charge that cost where it triggers.
   sources: ["builder/search/models.py (shocking_rift_trigger_bound)", "builder/search/bosses.py (Kills: wave, near)",
             "ledger/entries/gems-gem4.yaml", "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/gem_stat_descriptions.lua:32130-32140"]
   test_in_game: "Not needed against a lone boss; the King's totems: how close to the King do they stand?"
@@ -119,9 +123,13 @@
     page, per a search excerpt 5 Dec 2026; poe2db's Explosive Spear page says nothing on it). So Explosions a second <=
     Limit / Detonation Time: models.explosive_spear_limit_model, a DPS MORE x cap / PoB's throws on the Explosion set
     (main skill), its hits a use the same share; the Limit the build's (Assumptions.stat_limit), the fuse with Short /
-    Long Fuse (KeywordPopups DetonationTime: duration modifiers don't apply). Rows: an exploding spear Detonating the other
-    lodged spears (it is a Detonator; UNVERIFIED): PoB's rate; other Detonators in the build: not counted (an undercount
-    there). Moves: Explosive Spear mains throwing faster than Limit / 2.5 s (1.2 a second at gem 20).
+    Long Fuse (KeywordPopups DetonationTime: duration modifiers don't apply). (JEWEL17) Frenzy-Charged throws explode at
+    once and hold no slot (R93-10). (JEWEL18; RESEARCH94 R93-27, MEDIUM-LOW) Explosive Spear is a Detonator (ActiveSkills
+    types 240) and its spears explode "if Detonated": an explosion sets off the other lodged spears in its 2.8 m: timing,
+    not count, for the lodged fuses (the oldest still sets the pace), but each Frenzy-Charged throw sets off up to Limit
+    lodged spears at once, freeing their slots: lodged explosions at most cap + Frenzy throws x Limit (headline); row: no
+    chaining (cap alone). Other Detonators in the build: not counted (an undercount there). Moves: Explosive Spear mains
+    throwing faster than Limit / 2.5 s (1.2 a second at gem 20) with few Frenzy-Charged throws.
   sources: ["builder/search/models.py (explosive_spear_limit_model, explosive_spear_fuse)", "data/game-26650308/tables/KeywordPopups.json (Limit, DetonationTime)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua:2280-2345", "https://www.poe2wiki.net/wiki/Limit"]
   test_in_game: "Explosive Spear at gem 20 (Limit 3) thrown 4 times within 2 s at a dummy: do 3 or 4 spears explode?"

@@ -119,8 +119,13 @@ def test_spear_frenzy_throws_explode_and_hold_no_slot():
     mods1, notes1 = models.explosive_spear_limit_model(SPEAR, models.EXPLOSIVE_SPEAR_SET, 3.0, 3, 2.5, frenzy=1.0,
                                                        frenzy_how="test")
     assert abs(mods0[0]["value"] - 100 * (0.4 - 1)) < 1e-3
-    assert abs(mods1[0]["value"] - 100 * (2.2 / 3 - 1)) < 1e-3
-    assert "Frenzy-Charged" in notes1[0]["basis"]
+    # (JEWEL18, R93-27: each Frenzy-Charged throw also sets off up to 3 lodged spears: 1.2 + 1 x 3 >= the 2 lodging
+    # throws, so every spear explodes: x1; JEWEL17's x0.733 is the no-chaining row)
+    assert mods1 == [] and notes1[0]["value"] == "x1" and "no chaining, x0.733" in notes1[0]["basis"]
+    # 0.1 Frenzy throws/s: lodged 2.9, at most 1.2 + 0.1 x 3 = 1.5 explode, + 0.1: x0.533; no-chaining row x0.433
+    mods3, notes3 = models.explosive_spear_limit_model(SPEAR, models.EXPLOSIVE_SPEAR_SET, 3.0, 3, 2.5, frenzy=0.1)
+    assert abs(mods3[0]["value"] - 100 * (1.6 / 3 - 1)) < 1e-3
+    assert "Frenzy-Charged" in notes3[0]["basis"] and "no chaining x0.433" in notes3[0]["basis"]
     # enough Frenzy that the rest fit under the Limit: PoB's rate
     mods2, notes2 = models.explosive_spear_limit_model(SPEAR, models.EXPLOSIVE_SPEAR_SET, 3.0, 3, 2.5, frenzy=2.0)
     assert mods2 == [] and notes2[0]["value"] == "x1"

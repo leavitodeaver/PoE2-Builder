@@ -50604,7 +50604,21 @@ def explosive_spear_limit_model(main: Skill | None, scored: str | None, speed: f
                                f"{cap:.2f} explosions a second: every spear explodes (PoB's rate)"
                                + (f"; {frenzy:.2f} Frenzy-Charged throws a second explode at once ({frenzy_how})"
                                   if frenzy > 0 else ""))}]
-    factor = (cap + frenzy) / speed
+    # (JEWEL18; RESEARCH94 R93-27, research/explosive-spear-chain-detonation-r94.md, MEDIUM-LOW) Explosive Spear is a
+    # Detonator (ActiveSkills types Detonator 240) and its spears explode "if Detonated", so an explosion sets off the
+    # other lodged spears in its area (on a boss at melee they all lie within its 2.8 m): timing, not count, for the
+    # lodged spears' own fuses (the oldest still sets the pace: at most Limit / Detonation Time); but each Frenzy-Charged
+    # throw explodes AT ONCE and so sets off up to Limit lodged spears early, freeing their slots: lodged explosions a
+    # second at most cap + frenzy x Limit (the headline); row: no chaining (cap alone, JEWEL17's reading).
+    chained = min(lodged, cap + frenzy * limit)
+    factor = (chained + frenzy) / speed
+    plain = (cap + frenzy) / speed
+    if factor >= 1 - 1e-9:
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM-LOW", "entry": EXPLOSIVE_SPEAR_ENTRY,
+                     "basis": (f"{lodged:.2f} lodging throws a second over the Limit's {limit:g} spears / {fuse:.2f} s = "
+                               f"{cap:.2f} a second, but its {frenzy:.2f} Frenzy-Charged throws a second explode at once "
+                               f"and set off up to {limit:g} lodged spears each (R93-27: a Detonator; MEDIUM-LOW), so every "
+                               f"spear explodes (PoB's rate). Row: no chaining, x{plain:.3f} ({frenzy_how})")}]
     mod = with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=EXPLOSIVE_SPEAR_ENTRY), factor)
     return [mod], [{
         "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": EXPLOSIVE_SPEAR_ENTRY,
@@ -50612,10 +50626,12 @@ def explosive_spear_limit_model(main: Skill | None, scored: str | None, speed: f
                   f"spears removes the oldest unexploded (KeywordPopups Limit: 'the oldest effect will dissapear'), and each "
                   f"lodged spear explodes after its {fuse:.2f} s Detonation Time: at most {cap:.2f} explosions a second, "
                   f"x{factor:.3f}" + (f" (with {frenzy:.2f} Frenzy-Charged throws a second that explode at once and hold no "
-                                  f"slot, each counted as one Explosion: {frenzy_how}; row without them: "
-                                  f"x{cap / speed:.3f})" if frenzy > 0 else "") + ". Rows: if an exploding spear Detonates "
-                  "the others lodged (UNVERIFIED), PoB's rate (x1); "
-                  "the build's other Detonators setting spears off early aren't counted (an undercount where it has one)"),
+                                  f"slot, each counted as one Explosion, and each setting off up to {limit:g} lodged spears "
+                                  f"early (R93-27: Explosive Spear is a Detonator, MEDIUM-LOW): {frenzy_how}; rows: no "
+                                  f"chaining x{plain:.3f}, no Frenzy throws x{cap / speed:.3f})" if frenzy > 0 else "")
+                  + ". An exploding spear setting off the others lodged (R93-27) changes when they explode, not how many: "
+                  "the oldest's fuse still sets the pace. The build's other Detonators setting spears off early aren't "
+                  "counted (an undercount where it has one)"),
         "play": (f"Throw {main.name} no faster than its Limit lets spears explode ({cap:.2f} a second: raise the Limit or "
                  f"shorten the fuse with Short Fuse to use more of your {speed:.2f} throws), or set them off with a "
                  "Detonator skill.")}]
