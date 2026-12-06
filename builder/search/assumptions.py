@@ -10677,7 +10677,7 @@ class Assumptions:
             rows = build.call("useRates", indices=[group_index])["rates"]
             speed, chance = (number(rows[0].get("minionSpeed")) if rows else 0.0), 1.0
         quality = next((number(gem.get("quality")) for grp in build.groups() if grp.get("index") == group_index
-                        for gem in grp.get("gems") or [] if gem.get("name") == models.ENRAGE_SUMMON), 0.0)
+                        for gem in grp.get("gems") or [] if gem.get("name") in (models.ENRAGE_GEM, models.ENRAGE_SUMMON)), 0.0)
         inc = max(0.0, speed * models.ENRAGE_ATTACK_TIME - 1)
         try:
             forbidden = set(build.ctx.request.forbid_ledger_entries)

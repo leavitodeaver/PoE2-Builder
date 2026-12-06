@@ -13016,6 +13016,10 @@ def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: 
 # Command choice (the search's press rate; 0: no Rage, no deaths); without it, the whole cycle above (deaths, revive and
 # the choice its own), so the downtime is never counted twice.
 ENRAGE_SUMMON = "Skeletal Reaver Minion"
+# (RAMP16, POE2T10648) the GEM is "Skeletal Reaver" (PoB Gems.lua SkillGemSkeletalReaver: name; "Skeletal Reaver Minion"
+# is its base type and its active skill's name): the bridge names a group's gems by gemData.name, so the quality lookup
+# matched nothing on a real build (Rage effect x1.00 whatever the quality: an UNDERCOUNT up to x1.20 at 20%).
+ENRAGE_GEM = "Skeletal Reaver"
 ENRAGE_RAGE_ON_HIT, ENRAGE_SPEED_PER_RAGE, ENRAGE_RESUMMON, ENRAGE_CAST = 2.0, 3.0, 12.0, 1.0
 ENRAGE_DEGEN_PCT, ENRAGE_DEGEN_MORE = 1.0, 0.20  # (% of Life a second, 60 a minute; 20% more each second)
 ENRAGE_ATTACK_TIME = 0.83  # (Minions.lua RaisedSkeletonReaver attackTime)

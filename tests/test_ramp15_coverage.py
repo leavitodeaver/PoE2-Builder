@@ -168,6 +168,37 @@ def test_assumptions_reads_the_reaver_group(monkeypatch):
         assert mods and notes[0]["entry"] == models.ENRAGE_ENTRY, (main, notes)
 
 
+def test_the_reaver_quality_is_read_from_the_gem_name(monkeypatch):
+    # (RAMP16, POE2T10648: the bridge names a group's gems by the GEM's name, "Skeletal Reaver", not the skill's)
+    from builder.search.assumptions import Assumptions
+
+    seen = {}
+
+    class B:
+        main = 2
+
+        def call(self, what, **kw):
+            if what == "activeSkills":
+                return {"skills": [{"name": "Skeletal Reaver Minion", "group": 2}]}
+            if what == "stats":
+                return {"Minion.Speed": 1.2, "Minion.HitChance": 100.0}
+            return {}
+
+        def main_group(self):
+            return {"index": 2}
+
+        def groups(self):
+            return [{"index": 2, "gems": [{"name": models.ENRAGE_GEM, "quality": 20}]}]
+
+    monkeypatch.setattr(models, "reaver_enrage_model",
+                        lambda hits, inc, quality, *a, **k: seen.setdefault("quality", quality) and ([], []) or ([], []))
+    a = Assumptions.__new__(Assumptions)
+    a.build = B()
+    a.reaver_enrage()
+    assert seen["quality"] == 20
+    assert models.ENRAGE_GEM == "Skeletal Reaver"
+
+
 @pytest.mark.parametrize("stat", ["reaver_enrage_base_life_%_degen_per_minute", "reaver_enrage_decay_rate_increase_+%_final"])
 def test_ramp15_batch2_covered(stat):
     # (merged with MECHB113's b18c6ddb, its entry may be the one found first: either lane's closes it)

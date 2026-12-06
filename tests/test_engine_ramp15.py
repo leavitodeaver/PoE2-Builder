@@ -89,7 +89,7 @@ def test_a_reaver_main_reaches_the_enrage_model(engine):
 
     engine.call("newBuild")
     engine.call("setLevel", level=90)
-    engine.call("addSkillGroup", text="Skeletal Reaver Minion 20/20 1", main=True)
+    engine.call("addSkillGroup", text="Skeletal Reaver 20/20 1", main=True)  # (RAMP16, POE2T10648: the GEM's name)
 
     class B:
         def call(self, what, **kw):
@@ -109,3 +109,4 @@ def test_a_reaver_main_reaches_the_enrage_model(engine):
     mods, notes = a.reaver_enrage()
     print("Reaver:", notes)
     assert notes and notes[0]["entry"] == models.ENRAGE_ENTRY and "hits a second" in notes[0]["basis"]
+    assert "x1.20 Rage effect from quality" in notes[0]["basis"], notes  # (RAMP16: the gem's 20% quality reaches it)
