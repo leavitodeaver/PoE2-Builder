@@ -28634,13 +28634,20 @@ def channel_windup_model(main: Skill | None, speed: float, every: float, every_r
 # "travel a distance before each use" (COV-C's, usage).
 WARCRY_ECHO = {"WarcryEchoes": 2.0, "EchoAreaMorePercentPerEcho": 100.0, "WarcryEchoDelayMs": 1300.0}
 ECHOING_SUPPORTS = ("Echoing Cry",)
+# (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; MECHD9's survey "Echoing Cry 1.3 / 2.6 s" x0.80 on the default
+# boss; an OVERCOUNT) The k-th Echo lands at the first use's spot k x the delay later, its area (1 + k x 100%) of the
+# shout's, so a radius x sqrt(1 + k): it reaches the boss with bosses.still_there(that radius, k x the delay) (the
+# shout's radius PoB's AreaOfEffectRadius for the Warcry's group, passed in `radii`; none read: the Echoes taken to land,
+# said). Rows: the boss standing still (the old reading), every move its mean length.
 
 
 def warcry_echo_model(skills: list[Skill], supports: dict[int, list[str]], warcries: set[str],
-                      part_scale: Callable[[Skill, str], tuple[dict[str, float], list[dict]]] | None = None
+                      part_scale: Callable[[Skill, str], tuple[dict[str, float], list[dict]]] | None = None,
+                      boss: dict | None = None, radii: dict[str, float] | None = None
                       ) -> tuple[list[dict], list[dict]]:
     """Each Warcry supported by Echoing Cry deals its (penalised) hit 1 + Echoes times. `warcries`: the names of the
-    build's Warcry skills; `part_scale`: COV-E's support_part_scale when it exists."""
+    build's Warcry skills; `part_scale`: COV-E's support_part_scale when it exists. `boss` / `radii` (MECHB116): the
+    boss for its moves and each Warcry's area radius (m): the Echoes x still_there."""
     mods: list[dict] = []
     notes: list[dict] = []
     for skill in skills:
@@ -28651,14 +28658,28 @@ def warcry_echo_model(skills: list[Skill], supports: dict[int, list[str]], warcr
         scale, part_notes = part_scale(skill, "warcry_echo") if part_scale else ({}, [])
         echoes = scale.get("WarcryEchoes") or WARCRY_ECHO["WarcryEchoes"]
         delay = (scale.get("WarcryEchoDelayMs") or WARCRY_ECHO["WarcryEchoDelayMs"]) / 1000
-        mods.append(line("1% more Damage", 100 * echoes, skill=skill.name))
+        area_more = scale.get("EchoAreaMorePercentPerEcho") or WARCRY_ECHO["EchoAreaMorePercentPerEcho"]
+        radius = number((radii or {}).get(skill.name))
+        landed, how = echoes, ("is counted as hitting a boss that stays near it (MEDIUM, RESEARCH26 R26-42 / -44)")
+        if boss is not None and radius > 0:  # (MECHB116: the one rule, each Echo x still_there)
+            whole, part = int(echoes), echoes - int(echoes)
+            ks = list(range(1, whole + 1)) + ([whole + 1] if part > 0 else [])
+            weight = [1.0] * whole + ([part] if part > 0 else [])
+
+            def echo_sum(moves: str) -> float:
+                return sum(w * bosses.still_there(boss, radius * math.sqrt(1 + k * area_more / 100), k * delay,
+                                                  moves=moves)[0] for k, w in zip(ks, weight))
+            landed, fixed = echo_sum("exponential"), echo_sum("fixed")
+            how = (f"reaches the boss only if it is still in its area then ({radius:.2f} m, x sqrt(1 + {area_more:g}% a "
+                   f"repeat)): {landed:.2f} of the {echoes:g} Echoes land (MECHB116, the one rule; its moves LOW; rows: "
+                   f"the boss standing still {echoes:g}, every move its mean length {fixed:.2f})")
+        mods.append(line("1% more Damage", 100 * landed, skill=skill.name))
         notes += part_notes
-        notes.append({"label": f"{skill.name}: Echoing Cry's Echoes", "value": f"x{1 + echoes:g} hits",
+        notes.append({"label": f"{skill.name}: Echoing Cry's Echoes", "value": f"x{1 + landed:.3g} hits",
                       "basis": f"\"Supported Warcries Echo {echoes:g} times\", {delay:g} s apart, each with the support's 40% "
                                "less Damage (counted on the Warcry); PoB counts no Echo. Each Echo hits the first use's "
-                               "location again (KeywordPopups Cascadable, MEDIUM-HIGH) and is counted as hitting a boss that "
-                               f"stays near it (MEDIUM, RESEARCH26 R26-42 / -44). Without the Echoes: x1, "
-                               f"x{1 / (1 + echoes):.2f} on this number",
+                               f"location again (KeywordPopups Cascadable, MEDIUM-HIGH) and {how}. Without the Echoes: x1, "
+                               f"x{1 / (1 + landed):.2f} on this number",
                       "confidence": "MEDIUM"})
     return mods, notes
 

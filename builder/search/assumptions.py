@@ -7896,7 +7896,15 @@ class Assumptions:
                 hand_mods, hand_notes = hand_mods + mov_mods, hand_notes + mov_notes
         warcries ={s.name for s in found if "Warcry" in (skill_types_of(build.ctx, s.name))}  # (SEARCH40: skill_types)
         if warcries:  # (MECH-B: Echoing Cry's Echoes; COV-E's support_part_scale "warcry_echo")
-            echo_mods, echo_notes = models.warcry_echo_model(found, supports, warcries, models.support_part_scale)
+            echo_radii = {}  # (MECHB116: each Echoing Cry Warcry's area radius, for the one rule)
+            for echo_skill in found:
+                if echo_skill.name in warcries and echo_skill.group is not None and any(
+                        n in models.ECHOING_SUPPORTS for n in supports.get(echo_skill.group, [])):
+                    echo_sets = build.call("setRates", index=echo_skill.group).get("sets") or []
+                    echo_radii[echo_skill.name] = max((models.number(x.get("AreaOfEffectRadius")) for x in echo_sets),
+                                                      default=0.0) / 10
+            echo_mods, echo_notes = models.warcry_echo_model(found, supports, warcries, models.support_part_scale,
+                                                             stats, echo_radii)
             hand_mods, hand_notes = hand_mods + echo_mods, hand_notes + echo_notes
             echoed = [s for s in found if s.name in warcries and models.number(s.support_stats.get(models.ECHO_POWER_STAT)) < 0
                       and s.group is not None]

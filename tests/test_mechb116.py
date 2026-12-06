@@ -158,3 +158,14 @@ def test_tempest_bells_shockwaves_reach_the_boss_only_while_it_stays_by_the_bell
     assert 0 < stay < 1
     assert moved[0][0]["value"] == pytest.approx(still[0][0]["value"] * stay, rel=1e-3)
     assert "the one rule" in moved[1][0]["basis"]
+
+
+def test_echoing_crys_echoes_land_only_where_the_boss_still_is():
+    cry = Skill("Seismic Cry", group=2)
+    mods, notes = models.warcry_echo_model([cry], {2: ["Echoing Cry"]}, {"Seismic Cry"}, None, BOSS,
+                                           {"Seismic Cry": 3.0})
+    landed = (bosses.still_there(BOSS, 3.0 * math.sqrt(2), 1.3)[0] + bosses.still_there(BOSS, 3.0 * math.sqrt(3), 2.6)[0])
+    assert 0 < landed < 2 and mods[0]["scale"] == pytest.approx(100 * landed, abs=0.01)
+    assert "the one rule" in notes[0]["basis"] and "standing still 2" in notes[0]["basis"]
+    # no radius read: the old reading
+    assert models.warcry_echo_model([cry], {2: ["Echoing Cry"]}, {"Seismic Cry"}, None, BOSS, {})[0][0]["scale"] == 200
