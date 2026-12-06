@@ -6207,6 +6207,23 @@ def frostflame_freeze(build: Build) -> tuple[list[dict], list[dict]]:
     return models.frostflame_freeze_more(ignites, threshold)
 
 
+def lamb_supported(build: Build) -> dict[str, bool]:
+    """(GEM70, models.lamb_demise_targets) {summon skill: True for Sacrificial Lamb II (always Detonatable), False for
+    Lamb I} over the enabled groups, found by the support's stats (activeSkills supportStats: LAMB_ALWAYS_STAT, a flag
+    read as 1; LAMB_RADIUS_STAT, 60 on both), never by name. A skill in two groups is Lamb II's if either copy is."""
+    raw = (build.call("activeSkills", supportStats=[models.LAMB_ALWAYS_STAT, models.LAMB_RADIUS_STAT]) or {}
+           ).get("skills") or []
+    found: dict[str, bool] = {}
+    for s in raw:
+        stats = s.get("supportStats") or {}
+        if s.get("disabled") or not isinstance(stats, dict):
+            continue
+        always = number(stats.get(models.LAMB_ALWAYS_STAT)) > 0
+        if always or number(stats.get(models.LAMB_RADIUS_STAT)) > 0:
+            found[str(s.get("name"))] = found.get(str(s.get("name")), False) or always
+    return found
+
+
 def full_life_always_hit(build: Build) -> tuple[list[dict], list[dict]]:
     """(GEM69, models.full_life_always_hit_more) Each enabled group holding Heightened Accuracy II: a Damage MORE on its
     skills (that group alone) of the boss's Full Life share (conditions.enemy_full_life_up, MECH97's) x its misses."""

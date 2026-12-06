@@ -1,0 +1,36 @@
+# GEM70 (5 Dec 2026): gem stats PoB never reads by id, settled one by one (the coverage ranking's behaviour slice).
+
+- id: model-gem70-sacrificial-lamb
+  title: "Sacrificial Lamb I / II: the Arsonists' Explosive Demise may detonate a Lamb II minion at full Life (8% of its maximum Life as Fire), and takes Lamb-supported minions first (PoB: never read)"
+  kind: model
+  model: lamb_demise_targets
+  stats: ["sacrificial_lamb_minion_always_detonatable", "support_sacrificial_lamb_base_radius"]
+  skill: [Sacrificial Lamb I, Sacrificial Lamb II]
+  confidence: MEDIUM
+  notes: >-
+    models.lamb_demise_targets / assumptions.lamb_supported (GEM70; RESEARCH93 R93-2). SupportSacrificialLambPlayerTwo
+    (stat set 965; PoB sup_int.lua 7780-7800) carries support_sacrificial_lamb, sacrificial_lamb_minion_always_detonatable
+    and support_sacrificial_lamb_base_radius 60; Lamb I the same without the always-Detonatable flag. Texts
+    (gem_stat_descriptions): "Minions created by Supported Skills are always considered to be Detonatable"; "Your Skills
+    target Minions from Supported Skills within 6 metres if possible". PoB reads none of them (grep over vendor Modules:
+    no hit). Detonatable = a target for Skeletal Arsonist's Explosive Demise, which detonates an allied minion whose
+    CURRENT Life is at or below a threshold by the gem's level (1,096 at 20) for 300% Attack damage plus Fire equal to
+    8% of the minion's MAXIMUM Life (MECH-B's explosive_demise_model; R93-2 MEDIUM for the meaning). Explosive Demise is
+    the one skill that detonates a minion (checked by RESEARCH93 R93-2: every ActiveSkills description holding detonat /
+    explod / sacrific near minion / corpse, every stat set and Mod with a command_minion_* / minion-explosion /
+    sacrificial_lamb / detonat stat; command_minion_target_ally_below_x_life sits only on CommandSkeletalArsonistPlayer
+    and DestructiveLinkSkeletonBombadierMinion; poe2db's Detonator page: 'Detonatable' only on Lamb II). Model: a Lamb II
+    minion is eligible at any Life (so the headline detonates the build's biggest damageable Lamb II minion at full Life,
+    where MECH-B's pick needed max Life at or below the threshold); with Lamb I or II, an eligible supported minion is
+    taken before the others (the 6 m 'if possible' preference: the fodder kept near the aim, a play, MEDIUM). Rows in the
+    Explosive Demise note: without the Lamb (the old pick). Undamageable minions stay out (MinionsAreUndamagable, Brutus'
+    Brain): whether Lamb II overrides that rule is UNVERIFIED (R93-2 reads no). Moves builds with Skeletal Arsonists and a
+    Lamb-supported persistent minion. Wiring: one hook in MECH-B's Assumptions.explosive_demise (rule 5: routed, the
+    GEM70 hand-back). Not modelled (labelled): the preference for other minion-targeting skills (Minion Pact's "a nearby
+    Minion": MECH-B's pact_uses_per_kill already takes the most killable minion, which is the Lamb-supported fodder when
+    the build supports its low-Life minions; when not, the game's pick is the supported one: a GAP, MECH-B's function).
+  sources: ["builder/search/models.py (lamb_demise_targets, LAMB_*)", "builder/search/assumptions.py (lamb_supported)",
+            "vendor PoB src/Data/Skills/sup_int.lua (SupportSacrificialLambPlayer / PlayerTwo)",
+            "scratch/manager/research/sacrificial-lamb-detonatable-r93.md (R93-2)"]
+  test_in_game: "Skeletal Arsonist + a Lamb II-supported full-Life minion above the threshold: can Explosive Demise target it?"
+  status: proposed

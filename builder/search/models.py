@@ -13651,6 +13651,56 @@ def spearheads_a_use(level_stats: dict) -> float:
     return 1.0 + min(max(number(level_stats.get(RAPID_ASSAULT_SPEAR_STAT)), 0.0), 100.0) / 100.0
 
 
+# (GEM70; RESEARCH93 R93-2) Sacrificial Lamb I / II on a minion skill (SupportSacrificialLambPlayer / PlayerTwo, requires
+# CreatesMinion; game 26650308 stat sets 964 / 965, PoB sup_int.lua 7773-7797; PoB reads none of its stats):
+#  - sacrificial_lamb_minion_always_detonatable (Lamb II only): "Minions created by Supported Skills are always considered
+#    to be Detonatable". Detonatable = a target for Skeletal Arsonist's Explosive Demise ("Detonate an allied Minion whose
+#    current Life is below a threshold"; R93-2, MEDIUM for the meaning, HIGH for the texts): the support lifts the Life
+#    condition, so the Command may detonate a supported minion at FULL Life and its Fire part (8% of the minion's maximum
+#    Life) is at its largest. Explosive Demise is the one skill that detonates a minion (checked by RESEARCH93: every
+#    ActiveSkills text with detonat / explod / sacrific near minion / corpse, every command_minion_* / minion-explosion /
+#    sacrificial_lamb stat set and Mod; poe2db's Detonator page: 'Detonatable' only on Lamb II). Undamageable minions
+#    (MinionsAreUndamagable, Brutus' Brain) stay out: whether Lamb II overrides that rule is UNVERIFIED (R93-2 reads no),
+#    so the caller's unhittable filter stands and the note names it.
+#  - support_sacrificial_lamb_base_radius 60 (Lamb I and II): "Your Skills target Minions from Supported Skills within 6
+#    metres if possible": the Command picks a supported minion over the others when one is eligible (the player keeps
+#    the fodder within 6 m of the aim: a play, MEDIUM). The pick among several supported eligible minions: the one with
+#    the most Life (the caller's rule, R65-1 / R68-1: which one is UNVERIFIED; the weakest a row there).
+LAMB_ALWAYS_STAT = "sacrificial_lamb_minion_always_detonatable"
+LAMB_RADIUS_STAT = "support_sacrificial_lamb_base_radius"
+LAMB_ENTRY = "model-gem70-sacrificial-lamb"
+
+
+def lamb_demise_targets(others: list[tuple[str, float]], threshold: float, lamb: dict[str, bool]
+                        ) -> tuple[list[tuple[str, float]], list[tuple[str, float]], str]:
+    """(GEM70, R93-2) Explosive Demise's targets with Sacrificial Lamb: `others` the (minion, maximum Life) the Command
+    may reach (damageable), `threshold` its Life threshold, `lamb` minion name -> True when its skill holds Lamb II
+    (always Detonatable), False for Lamb I (preferred target only). Returns (eligible, bigger, note): Lamb II's minions
+    are eligible at any Life; when an eligible minion is Lamb-supported, the Command takes those first (eligible holds
+    only them); bigger: the minions still above the threshold."""
+    eligible = [(n, l) for n, l in others if l <= threshold or lamb.get(n) is True]
+    bigger = [(n, l) for n, l in others if l > threshold and lamb.get(n) is not True]
+    if not lamb:
+        return eligible, bigger, ""
+    lifted = [(n, l) for n, l in others if l > threshold and lamb.get(n) is True]
+    chosen = [(n, l) for n, l in eligible if n in lamb]
+    parts = []
+    if lifted:
+        parts.append("Sacrificial Lamb II makes " + ", ".join(f"{n} ({l:,.0f} Life)" for n, l in lifted)
+                     + f" Detonatable above the {threshold:,.0f} threshold (R93-2, MEDIUM); without it: not a target")
+    best = max(eligible, key=lambda x: x[1], default=("", 0.0))
+    if chosen and best[0] not in lamb:  # (the preference changes the pick: said, with the pick without it)
+        parts.append("Sacrificial Lamb's 'target Minions from Supported Skills within 6 metres if possible' picks "
+                     + ", ".join(n for n, _ in chosen) + " first (fodder kept near the aim: a play, MEDIUM); without "
+                     f"it: {best[0]} ({best[1]:,.0f} Life)")
+    if chosen:
+        eligible = chosen
+    else:
+        parts.append("Sacrificial Lamb is on " + ", ".join(sorted(lamb)) + ", but none of its minions is a target here "
+                     "(undamageable, temporary or no Life read; Lamb II overriding 'undamageable' is UNVERIFIED, read no)")
+    return eligible, bigger, ("; " + "; ".join(parts)) if parts else ""
+
+
 def detonated_share(skill: str, uses: float, detonations: float, limit: float | None = None,
                     seconds: float | None = None, per_use: float = 1.0) -> float:
     """The share of a DETONATED_SETS skill's spears another skill detonates (see above); (GEM38) `limit` / `seconds` the
