@@ -48137,3 +48137,19 @@ def eye_return_factor(rows: list[dict]) -> tuple[float, str]:
         return 1.0, ""
     return 1 + chance / 100, (f"; with Advanced Thaumaturgy the Eye Returns {chance:g}% of casts and flies back through "
                               f"the boss releasing shards: x{1 + chance / 100:g} shards (MEDIUM-LOW)")
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Powered by Verisium's alternate quality
+# additional_infusion_gain_chance_% 1 a quality point (20% at 20; PoB other.lua PoweredByVerisiumPlayer altQualityStats,
+# mapped to nothing), whose SKILL text is "{0}% chance to gain an additional Infusion" (skill_stat_descriptions.lua
+# 10895: one more Infusion a cast at that chance; the same stat's item / passive text, "... when collecting an Elemental
+# Infusion to gain an additional Elemental Infusion of the same type", is MECHC47's EXTRA_INFUSION and stays as it is).
+# Read: the Verisium Infusions a cast = the level stat's count + chance (one additional at most). Hook (routed, rule 5;
+# HOOKS.md): MECH-C's assumptions.verisium_infusions, after `count = ...`: count += models.verisium_alt_extra(level).
+VERISIUM_ALT_EXTRA = "additional_infusion_gain_chance_%"
+
+
+def verisium_alt_extra(level: dict) -> float:
+    """(COVU5, above) the further Verisium Infusions a Powered by Verisium cast grants on average (0-1) from its
+    levelStats (alternate-aware); 0 without Advanced Thaumaturgy."""
+    return min(1.0, max(0.0, number((level or {}).get(VERISIUM_ALT_EXTRA)) / 100))

@@ -54,3 +54,18 @@
   sources: ["builder/search/models.py (EYE_RETURN_STAT, eye_return_factor)", "builder/search/assumptions.py (the Eye of Winter block)",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/skill_stat_descriptions.lua:5118"]
   status: proposed
+
+# (pending_hook: waits the HOOKS.md line in MECH-C's assumptions.verisium_infusions)
+- id: model-covu5-verisium-alt-quality-extra-infusion
+  title: "Powered by Verisium, alternate quality (Advanced Thaumaturgy) \"N% chance to gain an additional Infusion\" (models.verisium_alt_extra)"
+  kind: model
+  model: infusions
+  stats: ["additional_infusion_gain_chance_%"]
+  skill: ["Powered by Verisium"]
+  confidence: MEDIUM
+  notes: >-
+    COVU5 (coverage family 2, claims rule 5). 1 a quality point (PoB other.lua altQualityStats, mapped to nothing); the
+    skill text "{0}% chance to gain an additional Infusion" (skill_stat_descriptions.lua 10895): one more Verisium
+    Infusion a cast at that chance, added to MECHC58's count (verisium_infusions). WAITS the hook (HOOKS.md).
+  sources: ["builder/search/models.py (VERISIUM_ALT_EXTRA, verisium_alt_extra)", "builder/search/assumptions.py (verisium_infusions, MECHC58)"]
+  status: pending_hook

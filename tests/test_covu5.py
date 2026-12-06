@@ -107,3 +107,9 @@ def test_eye_return_factor():
         two = models.eye_shards_model(main, {**base, "ProjectileCount": 45}, 1.0, 5.0, 1.0)[1][0]["label"]
         n1, n2 = (float(s.split("about ")[1].split(" ")[0]) for s in (one, two))
         assert abs(n2 / n1 - 1.5) < 0.1
+
+
+def test_verisium_alt_extra():
+    assert models.verisium_alt_extra({models.VERISIUM_ALT_EXTRA: 20}) == 0.2
+    assert models.verisium_alt_extra({}) == 0.0 and models.verisium_alt_extra(None) == 0.0
+    assert models.verisium_alt_extra({models.VERISIUM_ALT_EXTRA: 300}) == 1.0
