@@ -43,3 +43,21 @@
             "builder/search/assumptions.py (the Primal Bounty block, MECH142's lines)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-mech142-conductive-runes-delay
+  title: "Conductive Runes: a rune explodes 0.3 s after the boss sets it off, cut by the boss still in the 1.4 m explosion (models.DELAYED_LANDING)"
+  kind: model
+  model: delayed_landing
+  stats: ["rune_hazard_detonate_time_ms"]
+  skill: [Conductive Runes]
+  confidence: MEDIUM-LOW (the delay HIGH, game data; the boss's moves LOW)
+  notes: >-
+    ConductiveRunesPlayer rune_hazard_detonate_time_ms 300 (quality -5 ms a %: PoB other.lua 3705; PoB maps it to
+    nothing). MECH137 had closed it as a delay a use moving no number; by AUDIT60 A60-100 / AUDIT61 A61-6's one rule
+    for every delayed hit, a moving boss leaves the spot first: x bosses.still_there(1.4 m, 0.3 s) through
+    delayed_landing_model (main skill) and Assumptions.side_delayed_landing (a Full DPS side group). ~x0.96 on the default
+    boss (an OVERCOUNT of ~4% before). Quality's shorter delay not read yet (routed: a fall= override for MECH-B's
+    delayed_landing_model): a quality-20 gem is cut ~1.2% too much (the lower reading).
+  sources: ["builder/search/models.py (DELAYED_LANDING's note)", "vendor PoB Data/Skills/other.lua (ConductiveRunesPlayer)"]
+  test_in_game: "Not needed."
+  status: proposed

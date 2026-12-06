@@ -9,10 +9,8 @@ def test_batch1_stats_are_covered_for_their_skills():
             ("caltrops_only_spawn_laterally", "Caltrops", "model-mech137-caltrops-lateral"),
             ("skill_hollow_shell_spent_ward_%_to_grant_as_guard", "Hollow Shell", "model-mech137-hollow-shell-guard")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", entry)
-    rune = coverage.gem_stat_pattern_entry("rune_hazard_detonate_time_ms", "Conductive Runes")
-    assert rune is not None and rune.id == "gem-mech137-rune-detonate-delay" and not rune.replace
-    # its sibling (MECHC93's claim) is not swept in by this entry
-    assert coverage.gem_stat_pattern_entry("rune_hazard_arming_time_ms", "Conductive Runes") is not rune
+    # (MECH142: the detonate delay is model-read now, model-mech142-conductive-runes-delay: test_mech142)
+    assert coverage.gem_stat_pattern_entry("rune_hazard_detonate_time_ms", "Conductive Runes") is None
 
 
 def test_bursting_plague_and_conductive_readers_still_say_what_the_entries_lean_on():

@@ -15,7 +15,9 @@ def test_cov62_train155_readers_are_marked():
     from builder.search import models
     # (the readers each entry names)
     assert models.FIRESTORM_GROW == 15.0
-    assert models.DELAYED_LANDING == {"Comet": 0.55, "Siege Cascade": 0.5}
+    assert models.DELAYED_LANDING == {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3,
+                                      "Stormblast Bolts": 0.15,  # (MECH141, A60-100: the two falls joined)
+                                      "Conductive Runes": 0.3}  # (MECH142: the rune's detonate delay)
     assert models.demise_threshold(20) == models.EXPLOSIVE_DEMISE_THRESHOLD[19] and callable(models.savage_fury_model)
     assert models.ICE_SHARDS_LIMIT == 16.0 and callable(models.ice_shards_limit_mods)
     assert models.BODACH_LINE.match("The Bodach haunts your Presence")
@@ -27,7 +29,7 @@ def test_cov62_train155_readers_are_marked():
 
 def test_cov62_the_unread_stay_open():
     covered = coverage.stat_entries()
-    for stat, skill in (("comet_fall_time_ms", "Skyfall"),  # (MECH136 / MECH141: Hailstorm / Stormblast's falls marked)
+    for stat, skill in (("comet_fall_time_ms", "Skyfall"),  # (MECH141: Hailstorm / Stormblast's falls now read)
                         # (MECH141: Syzygy's Crushing Blow is model-mech136-syzygy's since MECH136)
                         ("pillar_of_flame_creation_radius", "Flame Pillar"),
                         ("rip_support_life_remnant_creation_radius", "Rip")):

@@ -34806,7 +34806,17 @@ FISSURE_SECONDS = 8.0  # s (EntanglePlayer's fissure duration; PoB's set Duratio
 # fall before it; both multiply with this cut (independent factors). The radius read is PoB's AreaOfEffectRadius (a
 # bolt's impact), as for the others. (checked: game 26650308 siege_cascade_fall_time_ms on 8 sets, player ones
 # SiegeCascade 500, Hailstorm 300, Stormblast 150, SiegeBallistaProjectile 800 (a totem's: not wired); no Mod / passive.)
-DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3, "Stormblast Bolts": 0.15}
+# (MECH142; re-checking MECH137's gem-mech137-rune-detonate-delay by meaning, an OVERCOUNT of ~2.5-4% on Conductive
+# Runes: the same one rule for every delayed hit) Conductive Runes: a rune the boss sets off explodes
+# rune_hazard_detonate_time_ms later (ConductiveRunesPlayer 300 ms; quality -5 ms a %: PoB other.lua 3705, so 200 ms at
+# 20%) in its 1.4 m explosion (ConductiveRunesExplosionPlayer, PoB's scored set and AreaOfEffectRadius), where the boss
+# stood: the boss is still in it with bosses.still_there, as the falls above. The base 0.3 s is the headline: quality's
+# shorter delay is NOT read here (delayed_landing_model takes the table's value; a fall= override for it is routed to
+# MECH-B), so a quality-20 gem is cut ~1.2% too much (the lower reading, labelled). (checked: rune_hazard_detonate_time_ms
+# sits only on ConductiveRunesPlayer, game 26650308 GrantedEffectStatSets / Mods / PassiveSkills; PoB maps it to
+# nothing.)
+DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3, "Stormblast Bolts": 0.15,
+                   "Conductive Runes": 0.3}
 
 
 def delayed_landing_model(main: Skill | None, stats: dict, radius: float) -> tuple[list[dict], list[dict]]:

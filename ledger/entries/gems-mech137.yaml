@@ -24,29 +24,9 @@
   test_in_game: "Not needed."
   status: proposed
 
-- id: gem-mech137-rune-detonate-delay
-  title: "Conductive Runes: a triggered rune explodes 0.3 s later (no damage number moves against one boss)"
-  kind: gem_stat
-  skill: [Conductive Runes]
-  match: '^rune_hazard_detonate_time_ms$'
-  replace: []
-  confidence: MEDIUM
-  notes: >-
-    ConductiveRunesPlayer rune_hazard_detonate_time_ms 300 (26650308 GrantedEffectStatSets; its description is the
-    quality line "{0:+d} second to activation time", conductive_runes statset_0.csd 243; PoB other.lua lists it, maps it
-    to nothing). Its sibling rune_hazard_arming_time_ms 400 is MECHC93's claim. A delay between the boss setting a rune
-    off and its explosion: one delay per rune, not a rate, so the runes a second on the boss (MECHB33's hazards_on_boss
-    count x the use rate) and each explosion's hit are unchanged, as GEM30's / MECH136's fall-time readings. Checked
-    against every model that could read it: hazards_on_boss (count a use: no time term), escalating_mayhem_model (hazards
-    set off in the past 4 s: the rate, unchanged by a constant 0.3 s lag), hazard_early_model (Conductive Runes'
-    Explosion set carries no hazard_damage_+%_final_for_first_500_ms stat, checked: ConductiveRunesExplosionPlayer's
-    constant stats, so the early penalty never applies to it), ailment uptime (the explosion's Electrocute buildup at the
-    same rate). LOW, labelled, not counted: a boss that steps out of the 1.4 m explosion in the 0.3 s after touching the
-    rune is missed (an overcount bound for a moving boss; the hazard model already takes the boss standing in the field).
-  sources: ["builder/search/models.py (hazards_on_boss, escalating_mayhem_model, hazard_early_model)",
-            "GrantedEffectStatSets ConductiveRunesPlayer / ConductiveRunesExplosionPlayer (build 26650308)"]
-  test_in_game: "Not needed."
-  status: proposed
+# (MECH142, re-checked by meaning) gem-mech137-rune-detonate-delay (rune_hazard_detonate_time_ms: 'no number')
+# was WRONG by the one rule for every delayed hit (AUDIT60 A60-100 / AUDIT61 A61-6): the rune's explosion lands
+# 0.3 s after the boss sets it off, cut by the boss still being there. Now model-mech142-conductive-runes-delay.
 
 - id: model-mech137-caltrops-lateral
   title: "Trail of Caltrops: caltrops scatter to the sides of the roll (GEM26's trail_of_caltrops_model's layout reading)"

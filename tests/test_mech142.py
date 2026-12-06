@@ -83,3 +83,17 @@ def test_primal_bounty_speed_template_is_model_read():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, "multishot_empowered_projectile_speed_+%", "Primal Bounty") == (
         "model", "model-mech142-primal-bounty-speed")
+
+
+def test_conductive_runes_explosion_is_a_delayed_hit():
+    from builder.ledger import coverage
+    from builder.search import models
+
+    assert models.DELAYED_LANDING["Conductive Runes"] == 0.3
+    stats = {"_boss": models.bosses.DEFAULT}
+    mods, notes = models.delayed_landing_model(models.Skill("Conductive Runes", 1), stats, 1.4)
+    still = models.bosses.still_there(stats, 1.4, 0.3)[0]
+    assert still < 1 and mods and mods[0]["value"] == pytest.approx(100 * (still - 1), abs=0.01)
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "rune_hazard_detonate_time_ms", "Conductive Runes") == (
+        "model", "model-mech142-conductive-runes-delay")
