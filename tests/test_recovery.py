@@ -2589,6 +2589,8 @@ def test_duality_olroths_resolve_and_decree_of_flight_grant_guard_at_the_builds_
     skill's uses; Olroth's Resolve grants the current Runic Ward as Guard for 10 s at the flask's uses; Decree of Flight
     grants 20% of the missing Energy Shield on each roll every 2 s, only while below full (half missing then), capped at
     200% of maximum Energy Shield. Hollow Shell grants Allies only (you aren't your own Ally): no row."""
+    from builder.search import assumptions as _assumptions  # (MECHC100: the rolls follow the fight's moves, defence_rolls)
+    monkeypatch.setattr(_assumptions, "fight_moves", lambda build, rolling=0.0: (0.5, {}, 0.0, "the preset's moves"))
     from types import SimpleNamespace
 
     from builder.search import assumptions, flasks, usage
@@ -2624,6 +2626,7 @@ def test_duality_olroths_resolve_and_decree_of_flight_grant_guard_at_the_builds_
     assert guard == 600 and up == pytest.approx(0.5) and "full, 600" in row["basis"]
     guard, up, row = found["Guard from Decree of Flight"]
     assert guard == pytest.approx(0.2 * 4000 / 2) and up == pytest.approx(0.6)  # (below full 60%; 2 s rolls x 4 s)
+    assert "30 rolls a minute" not in row["basis"] and "rolls a minute" in row["basis"]  # (MECHC100)
     assert "maximum Energy Shield" in row["basis"]  # (its cap; 2,000 Life would cap at 2,000 too, not reached)
     # (the current Ward with spends: each spend's deficit while it refills; spends outrunning the recovery: empty)
     now, how = recovery.ward_current(600.0, {"Skill": (1.0, 0.4, 100.0), "WardRecoveryPerSecond": 50.0})
@@ -2711,10 +2714,12 @@ def test_deflection_after_none_recently_is_a_row_at_its_share():
     assert recovery.deflect_rested_row(["Deflected no Hits Recently"], 1.0, 25.0, 40.0) is None
 
 
-def test_citaqualotls_thesis_sacrifices_life_for_guard_on_every_roll():
+def test_citaqualotls_thesis_sacrifices_life_for_guard_on_every_roll(monkeypatch):
     """MECHC41 (RESEARCH33 R33-1): "Sacrifice 10% of maximum Life to gain that much Guard when you Dodge Roll": 10% of
     maximum Life as Guard on every roll (one every 2 s), 4 s the headline (2 s / 10 s rows); the Life sacrificed is a
     NEGATIVE recovery field (LifeSacrificed) the sustain floors net off, not damage taken."""
+    from builder.search import assumptions as _assumptions  # (MECHC100: the rolls follow the fight's moves, defence_rolls; 0.5/s here)
+    monkeypatch.setattr(_assumptions, "fight_moves", lambda build, rolling=0.0: (0.5, {}, 0.0, "the preset's moves"))
     from types import SimpleNamespace
 
     from builder.search import assumptions

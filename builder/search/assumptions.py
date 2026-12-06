@@ -1578,6 +1578,22 @@ BREACH_WALK_TAG = "BreachWalk"
 BREACH_LIFE_STAT = "base_remnant_duration_ms"
 
 
+def defence_rolls(build, rolling: float = 0.0) -> tuple[float, str]:
+    """(MECHC100; THE USER's dodge ruling, 30 Nov 17:59, card "Split by purpose", replacing the 7 Nov flat "one roll every
+    2 s" for rolls that DODGE the boss) Dodge Rolls a second for a defensive "when you Dodge Roll" line (Citaqualotl's
+    Thesis, Decree of Flight): the fight's moves (fight_moves: the boss's forced moves + 2 in 3 of its other damaging uses
+    dodged, the preset's attack rate slowed by the build's Slows; the worst case the real preset with the fewest; the
+    build's own rolling where more), each move a roll (THE USER: a move out of an attack is a roll). Row: the old flat
+    roll every models.DODGE_EVERY s. Unreadable (a stand-in build): 0, said (no source, no flat guess)."""
+    try:
+        moves, _roll, _speed, how = fight_moves(build, rolling)
+    except Exception:
+        return 0.0, "the fight's moves can't be read: no roll counted (no source: 0)"
+    return max(number(moves), 0.0), (f"{number(moves) * 60:.1f} rolls a minute, one a move out of the boss's attacks "
+                                     f"({how}; THE USER's 30 Nov ruling); row, the old flat roll every "
+                                     f"{models.DODGE_EVERY:g} s: {60 / models.DODGE_EVERY:.0f} a minute")
+
+
 def fight_moves(build, rolling: float = 0.0) -> tuple[float, dict, float, str]:
     """(moves a second the fight makes you take, the build's dodge roll (models.dodge_roll), walking speed in m/s, how).
     The moves: the boss's forced moves (boss_hits.red_flash_rate) + its other damaging uses x ON_YOU_DODGE (dodged by
@@ -12509,7 +12525,7 @@ class Assumptions:
 
     def _other_sacrifice_spend(self, texts: list[str], main: str | None) -> tuple[float, str]:
         """(MECHC100) Life a second Citaqualotl's Thesis and Demon Stitcher sacrifice (recovery.life_sacrifice_spend,
-        read as life_mana_income charges them: a Dodge Roll every models.DODGE_EVERY s; the main skill's casts at its
+        read as life_mana_income charges them: the fight's Dodge Rolls, defence_rolls; the main skill's casts at its
         share of the fight when it is a Spell); nothing for a stand-in build or without the lines."""
         if not any(recovery_mod.CITAQUALOTL_GUARD.match(t.strip()) or recovery_mod.STITCHER_ES.match(t.strip())
                    for t in texts):
@@ -12523,7 +12539,9 @@ class Assumptions:
             casts = number(stats.get("Speed")) * main_time_share(build, SimpleNamespace(name=main)) if spell else 0.0
         except Exception:  # (stats that can't be read: nothing taken off, the reading before MECHC100)
             return 0.0, ""
-        return recovery_mod.life_sacrifice_spend(texts, number(stats.get("Life")), 1 / models.DODGE_EVERY, casts)
+        rolls = (defence_rolls(build, number(getattr(self, "rolling_now", 0.0)))[0]
+                 if any(recovery_mod.CITAQUALOTL_GUARD.match(t.strip()) for t in texts) else 0.0)
+        return recovery_mod.life_sacrifice_spend(texts, number(stats.get("Life")), rolls, casts)
 
     def _life_cost_spend(self) -> float:
         """(MECHC100, models.LIFE_COST_SPLIT's note) The Life a second the main skill pays as its cost (PoB's
@@ -12852,13 +12870,13 @@ class Assumptions:
                 f"back to Human form MEDIUM, animal to animal HIGH; without that loss: {shifts:.2f}/s); its Rage (3%) "
                 "in the Rage held (conditions.rage_held, MECHC44)", True, expiry))
         if m := next((m for t in stripped if (m := recovery.CITAQUALOTL_GUARD.match(t))), None):  # (MECHC41, R33-1)
-            rolls = 1 / models.DODGE_EVERY
+            rolls, rolls_how = defence_rolls(build, number(getattr(self, "rolling_now", 0.0)))  # (MECHC100)
             pct = sum(float(x.group(1)) for t in stripped if (x := recovery.CITAQUALOTL_GUARD.match(t)))
             rows = ", ".join(f"{s:g} s: up {min(1.0, rolls * s * expiry):.0%}" for s in recovery.CITAQUALOTL_ROWS)
             out.append(recovery.event_guard(
                 "Citaqualotl's Thesis (Dodge Roll)", pct / 100 * life, rolls, recovery.CITAQUALOTL_SECONDS, texts, guard_pool,
-                f"{pct:g}% of your {life:,.0f} maximum Life sacrificed on every roll (no cooldown; R33-1 HIGH), a roll "
-                f"every {models.DODGE_EVERY:g} s (the build relies on rolling; the user's default); its duration in no "
+                f"{pct:g}% of your {life:,.0f} maximum Life sacrificed on every roll (no cooldown; R33-1 HIGH), "
+                f"{rolls_how}; its duration in no "
                 f"source: {recovery.CITAQUALOTL_SECONDS:g} s as every comparable line (MEDIUM-LOW; {rows}); the Life "
                 "sacrificed counts as a cost in the sustain floors (LifeSacrificed), not as damage taken", True, expiry))
         if m := next((m for t in stripped if (m := recovery.COMBO_GUARD.match(t))), None):  # (MECHC41: Duality)
@@ -12917,10 +12935,10 @@ class Assumptions:
             pct = float(m.group(1))
             on_es = any(recovery.DECREE_CAP.match(t) for t in stripped)
             amount = pct / 100 * es / 2
+            decree_rolls, decree_how = defence_rolls(build, number(getattr(self, "rolling_now", 0.0)))  # (MECHC100)
             out.append(recovery.event_guard(
-                "Decree of Flight (Dodge Roll)", amount, 1 / models.DODGE_EVERY, float(m.group(2)), texts, guard_pool,
-                f"{pct:g}% of the Energy Shield missing at a roll, a roll every {models.DODGE_EVERY:g} s (the build relies "
-                f"on rolling; the user's default); below Full Energy Shield {below:.0%} of the fight ({full_how}), half "
+                "Decree of Flight (Dodge Roll)", amount, decree_rolls, float(m.group(2)), texts, guard_pool,
+                f"{pct:g}% of the Energy Shield missing at a roll, {decree_how}; below Full Energy Shield {below:.0%} of the fight ({full_how}), half "
                 f"your {es:,.0f} missing on average then (MEDIUM-LOW, R33-6: no source gives it; all of it: "
                 f"{pct / 100 * es:,.0f} Guard; on full: "
                 "none); the cap 200% of " + ("maximum Energy Shield (its own line)" if on_es else "maximum Life"),
@@ -13111,7 +13129,9 @@ class Assumptions:
                 guard_rows.append(row)
         recovery.regen_burst_income(income, texts, number(stats.get("LifeRegen")))  # (MECHC47: Igniferis)
         spell = main is not None and "Spell" in (skill_types_of(build.ctx, main))  # (SEARCH40: skill_types)
-        recovery.life_sacrifice_income(income, texts, number(stats.get("Life")), 1 / models.DODGE_EVERY,  # (MECHC41)
+        recovery.life_sacrifice_income(income, texts, number(stats.get("Life")),  # (MECHC41; MECHC100: defence_rolls)
+                                       defence_rolls(self.build, number(getattr(self, "rolling_now", 0.0)))[0]
+                                       if any(recovery.CITAQUALOTL_GUARD.match(t.strip()) for t in texts) else 0.0,
                                        number(stats.get("Speed")) * main_share if spell else 0.0,  # (MECHC47: Stitcher)
                                        f"{main}'s casts at its {main_share:.0%} share of the fight" if spell else
                                        f"{main or 'no main skill'} isn't a Spell")
