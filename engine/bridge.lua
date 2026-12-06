@@ -2965,6 +2965,22 @@ local function installArcticArmourBurst()
 	end
 end
 
+-- (MECH140; MECH139's claimed GAP, an UNDERCOUNT) base_lightning_damage_to_deal_per_minute: PoB's SkillStatMap maps the
+-- physical / fire / cold / chaos per-minute stats to SkillData <Type>Dot (div 60) but not the lightning one, though
+-- CalcOffence's DoT loop (6076-6125) reads skillData.LightningDot like the others. In PoB's data only The Ravenous Fang's
+-- Sulphur Gas (spectre.lua CGEArenaBeastBossSulpurGas, ArenaBeastBossMinion1_ / 2) carries it, beside an equal
+-- physical part PoB already scores, so its lightning half scored 0 (checked: grep of Data/Skills for the stat; game
+-- 26650308 GrantedEffectStatSetsPerLevel FloatStats holds it on 31 stat sets: monster-only skills and the tamed-beast
+-- PlayerMonsterMod* auras, none of them in PoB's data). Mapped as the cold one is, with the key LightningDot.
+function bridge.installLightningDotPerMinute()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	local cold = data and data.skillStatMap and data.skillStatMap.base_cold_damage_to_deal_per_minute
+	if cold and not data.skillStatMap.base_lightning_damage_to_deal_per_minute then
+		local entry = copyTable(cold)
+		entry[1].value.key = "LightningDot"
+		data.skillStatMap.base_lightning_damage_to_deal_per_minute = entry
+	end
+end
+
 -- The game's is_area_damage on a stat set (GEM2, 14 Nov 2026; an UNDERCOUNT): PoB maps no is_area_damage (checked: grep
 -- of SkillStatMap.lua and Modules/*.lua finds none) and gives a set ModFlag.Area only from its baseFlags.area
 -- (CalcActiveSkill 601; CalcOffence 581 sets skillFlags.area later from a radius, after the mod flags are built), so
@@ -3662,6 +3678,7 @@ local function installDerived()
 	installSkyfallMinion()
 	installCannotChill()
 	installArcticArmourBurst()
+	bridge.installLightningDotPerMinute()
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
