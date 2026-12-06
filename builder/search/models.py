@@ -41182,7 +41182,8 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
     return ([raw_mod("Multiplier:MistRavenCount", "BASE", round(mean, 3))] if mean > 0 else []), [note]
 
 
-# Command: Mad Flight's hits (MECHB113; COV72's route via the manager 5 Dec 19:03, coverage template
+# Command: Mad Flight's hits (Spiraling Conspiracy, granted by the unique staff The Raven's Flock, 0.5.0; live: game files
+# and poe2db /us/Mad_Flight, the manager 5 Dec 19:49) (MECHB113; COV72's route via the manager 5 Dec 19:03, coverage template
 # tangmazu_mad_flight_damage_tick_delay_ms; a DPS UNDERCOUNT: every build scored the flock's Command at 0, PoB scoring a
 # minion on its first skill only, the flock's Winged Entropy). The game (26650308): TangmazuMadFlightMinion (GrantedEffects
 # 8036: CastTime 1000; PerLevel: Cooldown 10000 ms, 1 stored use; StatSet 7939: BaseMultiplier 45000 = 550% (PoB's
@@ -41237,7 +41238,7 @@ def mad_flight_model(hit: dict, player_dps: float, joins: float, seconds: float,
     MAD_FLIGHT; `player_dps`: the main skill's DPS a press's cast costs (0 when the flock is the main skill); `joins`:
     ravens joining a second; `seconds`: the real fight. `flock`: {"rate": presses a second, "mean": the flock's mean
     ravens (the headline), "carried": the mean from a full flock carried in} for raven_flock_model ({} unpressed)."""
-    label = "Command: Mad Flight (the flock's Hits, added to the boss DPS)"
+    label = "Command: Mad Flight (Spiraling Conspiracy, The Raven's Flock): the flock's Hits, added to the boss DPS"
     average = number(hit.get("AverageDamage")) or number(hit.get("AverageHit"))
     if average <= 0 or seconds <= 0:
         why = "PoB gave no hit for the flock with Mad Flight chosen" if average <= 0 else "no fight length read"
@@ -41279,7 +41280,7 @@ def mad_flight_model(hit: dict, player_dps: float, joins: float, seconds: float,
         basis += "; a net loss, so not pressed (0)"
     note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "MEDIUM", "entry": MAD_FLIGHT_ENTRY,
             "uses": rate,
-            "play": (f"Command: Mad Flight each time its cooldown is up and the flock holds {RAVEN_COMMAND_COST:g} ravens "
+            "play": (f"Command: Mad Flight (Spiraling Conspiracy, from The Raven's Flock) each time its cooldown is up and the flock holds {RAVEN_COMMAND_COST:g} ravens "
                      f"(about every {every:.3g} s here), aimed so the boss stands between the mirrors: with it "
                      f"+{dps:,.1f} DPS; without it +0.")}
     if dps <= 0:
