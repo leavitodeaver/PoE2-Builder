@@ -18,6 +18,7 @@
     Nov: "assume you're trying to stand in them if you take the ability", 75%, inside / outside rows) or leyline_cycle's
     Ward cycle, whichever is lower; finding a line is inside the user's share, so the radius moves no number (as
     skill_leylines_density_per_myriad, MECHC93's 47f7611d). PoB: no reader (only Data/Skills/other.lua's stat list).
+    (JEWEL18) patch notes: grep_notes --history "Leylines" no hit (no hit is not proof).
   sources: ["builder/search/conditions.py (LEYLINE_UPTIME, leyline_cycle)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua:10137"]
   test_in_game: "Not needed."
   status: proposed
@@ -38,7 +39,8 @@
     (conditions' boss distance); the spikes' flight, explosion and Impale are scored by PoB and models.bonestorm_* /
     bonestorm_flight_moves on the boss, so where else the spikes could aim moves no number. If the boss stood beyond the
     rectangle the spikes would still be fired (a release fires every spike) toward it: no hit counted is gained or lost
-    by this stat. PoB: no reader.
+    by this stat. PoB: no reader. (JEWEL18, second source) patch notes: grep_notes --history "Bonestorm": only 0.2.0's
+    controller targeting fix, nothing on the rectangle (no hit is not proof).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua:1890", "builder/search/models.py (Bonestorm)"]
   test_in_game: "Release Bonestorm at a boss 6 m away: do the spikes still fly to it?"
   status: proposed
@@ -61,7 +63,8 @@
     where a spit lands, which for a spit that hits the boss is at the boss: conditions' lit-Oil-Ground reader (MECH82,
     conditions.py "Lit Oil Ground under the boss") already takes Oil Barrage's ground under the boss; the minimum
     distance would move it only for a spit that hits nothing (UNVERIFIED either way; the boss at the build's chosen
-    distance). PoB: no reader.
+    distance). PoB: no reader. (JEWEL18, second source) patch notes: grep_notes --history "Oil Barrage": no line on its
+    aim or distance (no hit is not proof).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua:14456", "builder/search/models.py (oil_barrage_volley_model)"]
   test_in_game: "Oil Barrage at a boss 2 m away: does the spit hit it, or fly over it to land 4 m out?"
   status: proposed
@@ -84,6 +87,9 @@
     0.80 on the largest preset (the Fell Serpent, 1.0 m), 0.89 at its upper reading (1.1 m), so never above the one a use
     PoB counts (the player aims a use at the boss). The spread read as an angle (as the grenades', degrees) gives a wider
     landing, fewer still. So PoB's one impact a use stands; the Accelerated Growth explosions are pustules_reaching's.
+    (JEWEL18, second source) patch notes: 0.3.0 "Now a rain Skill", 0.5.0 "Now fires 5 Pustules" (grep_notes --history
+    "Toxic Growth"), as read. The one-a-use floor is R35-4's reading (the player aims a use at the boss), not data: at
+    the base spread the expected impacts on a 0.3 m boss are 5 x (1.1 / 4.5)^2 = 0.30 (LOW-MEDIUM landing model).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua:9628", "builder/search/models.py (pustules_reaching, TOXIC_SPREAD)",
             "builder/search/bosses.py (HIT_RADIUS, HIT_RADIUS_UPPER)"]
   test_in_game: "Toxic Growth at a large boss: does more than one Pustule's impact hit it a use?"

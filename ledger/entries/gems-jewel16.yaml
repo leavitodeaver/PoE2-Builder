@@ -18,7 +18,7 @@
     Focus's hit limit (checked: every 26650308 table naming bell_hit_limit / bell_shockwave_cooldown_ms is Stats.json
     and the two skills' stat sets only, no Mod, passive or support carries either; PoB's only other bell_hit_limit line
     is Tempest Bell's quality, act_int.lua 21128; second source: PoB's own stat descriptions for hollow_focus print no
-    hit-limit line; poe2db not checked: UNVERIFIED there). The shockwave rate is
+    hit-limit line; (JEWEL18) patch notes: grep_notes --history "Hollow Focus" no hit, and "hollow|bells? ... hit|destroy" only Tempest Bell's own hit-limit changes (0.2.0, 0.3.0): no hit is not proof; poe2db not checked). The shockwave rate is
     gems-gem30's repeat_interval_model (one shockwave per bell, at most 1 / the repeat interval). Tempest Bell's own
     300 ms value is items-cov55's model link (BELL_WAVE_EVERY). Hollow Resonance's rings carry their own cooldown and
     not this stat. PoB: no reader.
