@@ -13133,6 +13133,32 @@ BANNER_MORE = re.compile(r"\+(\d+) to maximum number of placed banners", re.I)
 BANNER_UNLIMITED = re.compile(r"there is no limit on the number of banners you can place", re.I)
 
 
+# (MECHC101, the one-rule sweep, an OVERCOUNT before: AUDIT60 A60-100 / AUDIT61 A61-6) A placed banner is STATIONARY: its
+# buff reaches you only inside its area (active_skill_base_area_of_effect_radius 60: 6 m), and a melee main follows the
+# boss to hit it. So, for a main skill of type Melee, each banner's time counts only while the boss stays within the
+# banner's 6 m of where it was placed (bosses.stay_share over the banner's duration, the same reader the delayed / ground
+# hits use; the boss's relocations, less the build's hold on it); a banner abandoned early is re-placed at the next 200
+# Glory, so the share reads min(1, uses x duration x stay). A ranged main needn't follow the boss out (it keeps the boss
+# in range from the banner; the fight's dodges fit inside 6 m): no cut, said. Not read: the build's area modifiers on
+# the banner (a larger area: the lower reading, an undercount); a melee player who rolls back to the banner between hits
+# (lower).
+BANNER_METRES = 6.0
+
+
+def banner_stay(main_types, boss_stats: dict | None, duration: float) -> tuple[float, str]:
+    """(the share of a banner's time a melee main stays in its area, how): BANNER_METRES' note; 1 for a ranged main."""
+    if "Melee" not in set(main_types or ()):
+        return 1.0, "; you stay in its area (a ranged main needn't follow the boss out of it)"
+    try:
+        stay, how = bosses.stay_share(boss_stats, BANNER_METRES, duration)
+    except Exception as err:  # (unreadable: the old reading, said)
+        return 1.0, f"; the boss's moves not read ({type(err).__name__}): taken to stay in its area"
+    if stay >= 1.0:
+        return 1.0, f"; you stay in its area ({how})"
+    return stay, (f"; x {stay:.2f}: a melee main follows the boss out of its {BANNER_METRES:g} m area ({how}); row, "
+                  f"never leaving it: x1")
+
+
 def banner_limit(texts: list[str]) -> tuple[float, str]:
     """(banners you can have placed at once, how)."""
     if any(BANNER_UNLIMITED.search(t) for t in texts):
@@ -15010,10 +15036,12 @@ class Conditions:
         # weapon-granted Quarterstaff Strike has no gem entry) and the Combo builder's Strikes: the one reader every
         # Glory skill's readers share (glory_feed)
         stats.update(glory_feed(self.build, main, stats))
+        boss_of = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)}
         for name in banners:
             uses, how = models.glory_uses([name], stats, main, found, texts)
             duration = number((rates.get(where.get(name)) or {}).get("duration")) or BANNER_SECONDS
-            shares.append((min(1.0, uses * duration), f"{how}; it stands {duration:.1f} s"))
+            stay, stay_how = banner_stay(self.main_types, boss_of, duration)  # (MECHC101: BANNER_METRES' note)
+            shares.append((min(1.0, uses * duration * stay), f"{how}; it stands {duration:.1f} s" + stay_how))
         up, how = min(shares)
         limit, limit_how = banner_limit(texts)
         if len(banners) > limit:  # (MECHC27, K2-4: PoB's one BannerPlanted box puts every banner's buff on at once)

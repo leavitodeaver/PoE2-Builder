@@ -44489,6 +44489,16 @@ def life_sacrifice_budgets(recovery: float, demands: dict[str, float]) -> dict[s
 # doesn't see it (a lower reading for the choice; the final score does).
 BEAST_CORPSE_MOD = "MonsterCorpseExploder1"
 BEAST_CORPSE_ENTRY = "model-mechc99-beast-detonate-corpses"
+# (MECHC101, the one-rule sweep: AUDIT60 A60-100 / AUDIT61 A61-6; an OVERCOUNT lead before the hook lands) The corpse
+# lies where the add died, and the blast reaches the boss only if the boss stands within its radius of the corpse. The
+# adds come to you and die where you fight them, so a corpse lies at the build's fight distance from the boss's edge
+# (PoB's enemyDistance, the distance the build is calculated at): the boss is in the blast when that distance is within
+# the blast's radius, else none (a ranged build's adds die by it, away from the boss). The radius: the daemon skill's
+# stat set carries only active_skill_area_of_effect_radius_+%_final -20 (its base radius sits in its object file, not
+# exported: UNVERIFIED), so the player's Detonate Dead's 2.6 m (PoB act_int.lua DetonateDeadPlayer
+# active_skill_base_area_of_effect_radius 26) x 0.8 = 2.08 m is taken (LOW). Rows: every corpse beside the boss (the
+# old reading); none.
+BEAST_CORPSE_METRES = 2.6 * 0.8
 # Shroud Walker on a tamed beast (MECHC99; the open beast template "Shroud Walker", MonsterShroudWalker1 / 2 and the
 # Abyss Shade Walker: kind "object", read as 0). Its player twin's helper uses PlayerMonsterModShroudWalker(2): +20%
 # movement velocity (base_movement_velocity_+%) for 3 s (base_skill_effect_duration 3000) every 6 s (Shroud Walker 2:
@@ -44522,8 +44532,9 @@ def beast_mod_speed(mod_ids: list[str], forbidden: set[str] = frozenset(),
 
 def beast_corpse_dps(mod_ids: list[str], adds_per_second: float, add_life: float, fire_res: float,
                      alive: float = 1.0, forbidden: set[str] = frozenset(),
-                     catalog: dict | None = None) -> tuple[float, str]:
-    """(DPS on the boss, how) of a kept "Explodes Nearby Corpses" (see above); (0, "") without the mod."""
+                     catalog: dict | None = None, metres: float | None = None) -> tuple[float, str]:
+    """(DPS on the boss, how) of a kept "Explodes Nearby Corpses" (see above); (0, "") without the mod. `metres`: the
+    build's fight distance from the boss's edge (BEAST_CORPSE_METRES' note); None: every corpse beside the boss."""
     if BEAST_CORPSE_MOD not in list(mod_ids or [])[:BEAST_KEEP] or BEAST_CORPSE_ENTRY in forbidden:
         return 0.0, ""
     mod = (catalog or beast_catalog())["mods"].get(BEAST_CORPSE_MOD) or {}
@@ -44539,11 +44550,20 @@ def beast_corpse_dps(mod_ids: list[str], adds_per_second: float, add_life: float
     rate = min(1.0 / cooldown, adds)
     each = ((lo + hi) / 2 + pct / 100 * max(number(add_life), 0.0)) * (1 - number(fire_res) / 100)
     share = min(max(number(alive), 0.0), 1.0)
-    dps = rate * each * share
+    beside = rate * each * share
+    if metres is None:
+        reach, where = 1.0, ("the adds taken to die beside the boss (the fight distance not read); row: corpses away "
+                             "from it, 0")
+    else:
+        reach = 1.0 if max(number(metres), 0.0) <= BEAST_CORPSE_METRES else 0.0
+        where = (f"the adds die where you fight, {number(metres):g} m from the boss's edge: "
+                 + ("within" if reach else "outside") + f" the blast's ~{BEAST_CORPSE_METRES:.1f} m (Detonate Dead's "
+                 f"2.6 m less 20%, its own radius UNVERIFIED); rows: every corpse beside the boss {beside:,.1f}, none 0")
+    dps = beside * reach
     return dps, (f"Explodes Nearby Corpses: {rate:.3f} corpses/s (the boss's adds killed {adds:.3f}/s, at most one every "
                  f"{cooldown:g} s) x ({lo:g}-{hi:g} Fire + {pct:g}% of an add's {number(add_life):,.0f} Life) after the "
-                 f"boss's {number(fire_res):g}% Fire resistance x {share:.0%} alive = {dps:,.1f} a second (LOW: the adds "
-                 "taken to die beside the boss; row: corpses away from it, 0; the build's own corpse users not shared)")
+                 f"boss's {number(fire_res):g}% Fire resistance x {share:.0%} alive x {reach:g} = {dps:,.1f} a second "
+                 f"(LOW: {where}; the build's own corpse users not shared)")
 
 
 # Shattering Spite's Life Leech at 10 lances (MECHC94; the coverage ranking's open shattering_spite_life_leech_%_with_#_lances,

@@ -12572,12 +12572,21 @@ class Assumptions:
         dps, how = models.beast_corpse_dps(companion.get("mods") or [], number(kills.get(bosses.KILLS_STAT)),
                                            number(kills.get(bosses.ADD_LIFE_STAT)),
                                            number(getattr(bosses.of(stats), "fire", 0)),
-                                           number(companion.get("alive", 1.0)), forbidden)
+                                           number(companion.get("alive", 1.0)), forbidden,
+                                           metres=self._corpse_metres())  # (MECHC101: BEAST_CORPSE_METRES' note)
         if how and note is not None:
             note["basis"] = (note.get("basis") or "") + ". " + how
         if dps <= 0:
             return []
         return [{**models.added_input(f"BeastCorpses{companion.get('group')}", dps), "tag": models.BEAST_TAG}]
+
+    def _corpse_metres(self) -> float | None:
+        """(MECHC101) The build's fight distance from the boss's edge in metres (PoB's enemyDistance), None unread."""
+        try:
+            units = number(self.build.call("getConfig")["input"].get("enemyDistance"))
+        except Exception:
+            return None
+        return units / 10 if units > 0 else None
 
     def _animus_inputs(self, skills: list[dict]) -> tuple[dict, float, float, float] | None:
         """(MECHC93) Animus Exchange's (level stats, cooldown after the build's recovery, maximum Life, the Life the build
