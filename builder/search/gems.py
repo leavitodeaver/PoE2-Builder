@@ -2385,6 +2385,24 @@ class Gems:
             improved = improved or build.score > before + EPSILON
         return improved
 
+    def _quiet(self, action: Callable[[], None]) -> None:
+        """(SEARCH65; AUDIT62 A62-32) Run `action` (a put-back) with the build's progress report and its stop time held
+        off: a cancelled task's report raises Cancelled at every later evaluation and a passed stop_at raises OutOfTime,
+        so a put-back after either must not report. Both are restored after."""
+        build = self.build
+        saved = (getattr(build, "report", None), getattr(build, "stop_at", None))
+        try:
+            if hasattr(build, "report"):
+                build.report = None
+            if hasattr(build, "stop_at"):
+                build.stop_at = None
+            action()
+        finally:
+            if hasattr(build, "report"):
+                build.report = saved[0]
+            if hasattr(build, "stop_at"):
+                build.stop_at = saved[1]
+
     def _relevel_paid(self, group: dict, raise_: list[int], spare_floor: float) -> bool:
         """(GEM64, RELEVEL_ALL) Each skill gem of `group` (indices `raise_`) at the highest level the build can PAY for:
         usable_level's (character level, Str / Dex / Int) first; if that level brings a deficit in RELEVEL_PAY_LABELS
@@ -2446,48 +2464,57 @@ class Gems:
                 if self.resolve is not None:
                     self.resolve()
 
-            state, why = trial(top)
-            kept, low, high = (top if state == "paid" else None), have, top
-            whys = [f"level {top}: {state}{': ' + why if why else ''}"]
-            if state == "unpaid":
-                put_back()
-                high = top - 1
-                while low < high:  # the highest payable level in (have, top)
-                    mid = (low + high + 1) // 2
-                    state, why = trial(mid)
-                    whys.append(f"level {mid}: {state}{': ' + why if why else ''}")
-                    if state == "paid":
-                        kept, low = mid, mid
-                    else:
-                        put_back()
-                        high = mid - 1
-                        if state == "worse":
-                            break  # (paid but worse: lower levels are not tried further)
-                if kept is not None and kept != mid:
-                    new = [dict(g) for g in old]
-                    new[i]["level"] = kept
-                    build.set_group(index=index, gems=new)
-                    if self.resolve is not None:
-                        self.resolve()
-            elif state == "worse":
-                put_back()
-            boss = self._curse_boss_level()
-            if kept is not None and not cap_reaches(tried.get(kept, ("", "", None))[2], boss):
-                # (GEM65) a raise that still can't curse the boss lands nothing on it: not kept
-                put_back()
-                whys.append(f"level {kept} still can't curse the boss (level {boss}): not kept")
-                kept = None
-            note = {"group": index, "gem": name, "from": have, "usable": top, "kept": kept or have,
-                    "why": "; ".join(whys)}
-            row = self._curse_row(name, kept or have, top, tried)
-            if not row and (kept or have) < top:  # (GEM65; ruling 2) a gem left lower says what stopped it
-                state, why = next(((s[0], s[1]) for lv, s in sorted(tried.items())
-                                   if lv > (kept or have) and s[0] != "paid"), ("", ""))
-                row = (f"{name} at gem level {kept or have}, not {top}: level {(kept or have) + 1}+ "
-                       + ("can't be paid" if state == "unpaid" else "scores lower") + (f" ({why})" if why else ""))
-            if row:
-                note["row"] = row
-            self.relevel_notes.append(note)
+            try:
+                state, why = trial(top)
+                kept, low, high = (top if state == "paid" else None), have, top
+                whys = [f"level {top}: {state}{': ' + why if why else ''}"]
+                if state == "unpaid":
+                    put_back()
+                    high = top - 1
+                    while low < high:  # the highest payable level in (have, top)
+                        mid = (low + high + 1) // 2
+                        state, why = trial(mid)
+                        whys.append(f"level {mid}: {state}{': ' + why if why else ''}")
+                        if state == "paid":
+                            kept, low = mid, mid
+                        else:
+                            put_back()
+                            high = mid - 1
+                            if state == "worse":
+                                break  # (paid but worse: lower levels are not tried further)
+                    if kept is not None and kept != mid:
+                        new = [dict(g) for g in old]
+                        new[i]["level"] = kept
+                        build.set_group(index=index, gems=new)
+                        if self.resolve is not None:
+                            self.resolve()
+                elif state == "worse":
+                    put_back()
+                boss = self._curse_boss_level()
+                if kept is not None and not cap_reaches(tried.get(kept, ("", "", None))[2], boss):
+                    # (GEM65) a raise that still can't curse the boss lands nothing on it: not kept
+                    put_back()
+                    whys.append(f"level {kept} still can't curse the boss (level {boss}): not kept")
+                    kept = None
+                note = {"group": index, "gem": name, "from": have, "usable": top, "kept": kept or have,
+                        "why": "; ".join(whys)}
+                row = self._curse_row(name, kept or have, top, tried)
+                if not row and (kept or have) < top:  # (GEM65; ruling 2) a gem left lower says what stopped it
+                    state, why = next(((s[0], s[1]) for lv, s in sorted(tried.items())
+                                       if lv > (kept or have) and s[0] != "paid"), ("", ""))
+                    row = (f"{name} at gem level {kept or have}, not {top}: level {(kept or have) + 1}+ "
+                           + ("can't be paid" if state == "unpaid" else "scores lower") + (f" ({why})" if why else ""))
+                if row:
+                    note["row"] = row
+                self.relevel_notes.append(note)
+            except BaseException:
+                # (SEARCH65; AUDIT62 A62-32) a cancel (pool.Cancelled from Build.tick's report once the parent cancels,
+                # raised again at every later report) or a stop (OutOfTime) inside a trial would leave this gem at the
+                # TRIAL level, maybe unpaid or worse, and the build delivered with it: the group goes back to its
+                # levels before the pass with the report hook and the stop time held off (so set_group and resolve
+                # run in full), then the exception goes on
+                self._quiet(put_back)
+                raise
             if kept is not None:
                 improved = improved or build.score > before + EPSILON
         return improved

@@ -124,3 +124,58 @@ def test_the_relevel_notes_go_on_with_the_lines_state_so_the_delivered_build_kee
     gems.relevel_notes = [{"group": 1, "gem": "Despair", "kept": 13, "row": "Despair can't curse the boss"},
                           {"group": 1, "gem": "Essence Drain", "kept": 9, "row": "gone"}]
     assert gems.level_rows() == ["Despair can't curse the boss"]
+
+
+class _CancellingBuild(Build):
+    """(SEARCH65; AUDIT62 A62-32) Build.tick's behaviour: once the parent cancels, every evaluation that reports raises
+    pool.Cancelled AFTER PoB took the change (set_group commits, then ticks)."""
+
+    def __init__(self, cancel_at_level, **kw):
+        super().__init__(**kw)
+        self.report, self.stop_at, self.cancelled, self.cancel_at_level = (lambda payload: None), None, False, cancel_at_level
+
+    def set_group(self, index, gems):
+        super().set_group(index, gems)
+        if gems[0]["level"] == self.cancel_at_level:
+            self.cancelled = True
+        if self.cancelled and self.report is not None:
+            from builder.pob.pool import Cancelled
+            raise Cancelled()
+
+
+def test_a_cancel_inside_a_trial_puts_the_group_back_and_goes_on(monkeypatch):
+    import pytest
+
+    from builder.pob.pool import Cancelled
+
+    monkeypatch.setattr(inner, "RELEVEL_FINISH", True)
+    build = _CancellingBuild(cancel_at_level=20, level=3, paid_to=13)  # (the first trial, level 20, is cut)
+    gems = make(build, usable=20, on=False, monkeypatch=monkeypatch)
+    resolved = []
+    gems.resolve = lambda: resolved.append(build.group["gems"][0]["level"]) or (
+        build.report is not None and build.cancelled and (_ for _ in ()).throw(Cancelled()))
+    reporter = build.report
+    with pytest.raises(Cancelled):
+        inner.relevel_all(SimpleNamespace(gems=gems), "finish")
+    assert build.group["gems"][0]["level"] == 3  # (delivered at its level before the pass, not the trial's 20)
+    assert resolved[-1] == 3  # (the put-back resolved in full)
+    assert build.report is reporter and build.stop_at is None  # (the hook back for whatever comes next)
+
+
+def test_a_cancel_in_the_bisection_also_puts_the_group_back(monkeypatch):
+    import pytest
+
+    from builder.pob.pool import Cancelled
+
+    monkeypatch.setattr(inner, "RELEVEL_FINISH", True)
+    build = _CancellingBuild(cancel_at_level=15, level=3, paid_to=13)  # (20 unpaid, 11 paid, then the bisection's 15 is cut)
+    gems = make(build, usable=20, on=False, monkeypatch=monkeypatch)
+    with pytest.raises(Cancelled):
+        inner.relevel_all(SimpleNamespace(gems=gems), "finish")
+    assert build.group["gems"][0]["level"] == 3
+
+
+def test_the_gem_levels_row_carries_the_pass_time_whether_or_not_a_level_rose():
+    source = inspect.getsource(inner.finalize_task)
+    assert "f\"gem levels ({'raised' if raised else 'none raised'}; \"" in source
+    assert "s work, {time.perf_counter() - relevel_wall:.1f} s wall)" in source

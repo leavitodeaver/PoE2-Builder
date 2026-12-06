@@ -6092,10 +6092,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
     try:  # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill)
         if RELEVEL_FINISH or gems_module.RELEVEL_ALL:  # (both off: nothing runs, nothing weighed)
+            relevel_work, relevel_wall = clock.now(), time.perf_counter()
             search.weigh_uptimes()  # (the trials compare scores: the part-time effects weighed on the finished build)
-        if relevel_all(search, "finish"):
-            trace.append(["gem levels", round(build.score, 4)])
-    except Cancelled:
+            raised = relevel_all(search, "finish")
+            # (SEARCH65; the manager 6 Dec 00:13) the row whether or not a level rose, with the pass's own time (it has
+            # no deadline of its own): its cost shows in every finalize trace
+            trace.append([f"gem levels ({'raised' if raised else 'none raised'}; "
+                          f"{clock.now() - relevel_work:.1f} s work, {time.perf_counter() - relevel_wall:.1f} s wall)",
+                          round(build.score, 4)])
+    except Cancelled:  # (a trial cut mid-way puts its group back first: Gems._relevel_paid / Gems._quiet)
         pass
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
