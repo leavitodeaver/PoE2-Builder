@@ -31920,10 +31920,25 @@ def offering_skeletons(skills: list[Skill], texts: Iterable[str] | None) -> list
 # DealNoDamage, and counts it in SummonedMinion / MinionPresenceCount BEFORE that check, 1353-1356). So every MECH-B
 # model reading the build's minion skills (minion_deaths and Cast on Minion Death, minion_alive_model, Minion Pact's
 # targets, Sacrifice, the Commands) counted living Skeletons that don't exist. umbral_gone takes them out of the
-# models' skill list (Assumptions.models' `found`, after Lifelong Friend), with a note. NOT done here (named): PoB's own
-# MinionPresenceCount / SummonedMinion multipliers still count them (a ledger / bridge change: lines "per minion in
-# your Presence" over-read on such a build). POE2_UMBRAL_GONE=0: the old reading.
+# models' skill list (Assumptions.models' `found`, after Lifelong Friend), with a note; and umbral_presence_mods takes
+# their count back off PoB's Multiplier:MinionPresenceCount / SummonedMinion (Combat-conditioned as PoB's own), which
+# "for each Minion in your Presence" / "per Minion" lines read (ModCache: "5% increased Attack Damage for each Minion in
+# your Presence, up to a maximum of 80%", "7% / 8% increased Damage per Minion"). PoB adds each minion LIMIT once
+# (CalcPerform 1351-1358: minionCount by limit name); the eight Skeletal gems' limits are taken as distinct (one each).
+# POE2_UMBRAL_GONE=0: the old reading.
 UMBRAL_GONE = os.environ.get("POE2_UMBRAL_GONE", "1") != "0"
+
+
+UMBRAL_COUNT_KEY = "umbralGone"  # (umbral_gone's note: the Skeletal gems' minions PoB still counts as present)
+
+
+def umbral_presence_mods(notes: list[dict]) -> list[dict]:
+    """(MECHB114, above) PoB's minion-count multipliers less the Skeletal gems' minions umbral_gone's `notes` found."""
+    count = sum(number(n.get(UMBRAL_COUNT_KEY)) for n in notes or [])
+    if count <= 0:
+        return []
+    return [raw_mod("Multiplier:MinionPresenceCount", "BASE", -count, condition="Combat"),
+            raw_mod("Multiplier:SummonedMinion", "BASE", -count, condition="Combat")]
 
 
 def umbral_gone(skills: list[Skill], texts: Iterable[str] | None,
@@ -31937,7 +31952,8 @@ def umbral_gone(skills: list[Skill], texts: Iterable[str] | None,
     if not gone:
         return list(skills), []
     names = ", ".join(dict.fromkeys(k.name for k in gone))
-    return [k for k in skills if k not in gone], [{
+    count = sum(number(k.summon.get("limit")) for k in {k.name: k for k in gone}.values())
+    return [k for k in skills if k not in gone], [{UMBRAL_COUNT_KEY: count,
         "label": "Umbral Well: your Skeletal gems make Umbral Souls, not minions*", "value": names,
         "confidence": "HIGH (the line's own words)",
         "basis": (f"{names}: \"Skeletal Minions you would create instead grant you Umbral Souls\", so no such minion "

@@ -185,3 +185,13 @@ def test_umbral_well_makes_no_skeletal_minion(monkeypatch):
     assert [k.name for k in models.umbral_gone(found, WELL, skel)[0]] == ["Spark", "Skeletal Warrior", "Raise Zombie"]
     monkeypatch.setattr(models, "UMBRAL_GONE", False)
     assert models.umbral_gone(found, WELL) == (found, [])
+
+
+def test_umbral_well_takes_the_skeletons_off_pobs_minion_counts():
+    found = [_skel(), _skel("Skeletal Reaver", 2), _skel("Skeletal Reaver", 2)]
+    found[2] = models.Skill("Skeletal Reaver", group=6, summon={"limit": 2, "duration": 0, "persistent": True})
+    _, notes = models.umbral_gone(found, WELL)
+    mods = models.umbral_presence_mods(notes)
+    assert {m["name"] for m in mods} == {"Multiplier:MinionPresenceCount", "Multiplier:SummonedMinion"}
+    assert all(m["value"] == -6.0 for m in mods)  # 4 Warriors + 2 Reavers (one limit a kind)
+    assert models.umbral_presence_mods([]) == []
