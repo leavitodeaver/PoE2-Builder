@@ -5611,6 +5611,8 @@ class Assumptions:
         stat_mods = stat_mods + models.cry_stage_floor(stat_mods, forbidden)  # (GEM17: PoB's stages box reads 10)
         stat_notes = stat_notes + sacrifice_life(build, found, main, stats)[1]  # (GEM30: Life Sacrificed on use)
         rep_mods, rep_notes = models.repeat_interval_model(found, main, stats, build.call("getConfig")["input"], forbidden)
+        vines_mods, vines_notes = models.thrashing_vines_model(found, main, stats, forbidden)  # (MECH140, R93-6)
+        rep_mods, rep_notes = rep_mods + vines_mods, rep_notes + vines_notes
         bell_mods, bell_notes = self.hollow_focus_bells(found, main, stats)  # (MECHC54: BELL_EATERS' note)
         rep_mods, rep_notes = rep_mods + bell_mods, rep_notes + bell_notes
         alloy_mods, alloy_notes = models.hollow_focus_alloy_note(  # (MECHB60 / MECHB61, R57-15: the Alloy's +N Hits)

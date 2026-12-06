@@ -1,6 +1,10 @@
 """MECH140: a spectre's Temporal Chains (PoB gives it no Curse buff, so e3bdac04 puts its mods on the boss) acts only
 where PoB's curse-slot rule would let it: not beside your own Temporal Chains (one instance of a curse acts; PoB keeps
 yours) and not when the curses on the boss already fill every slot."""
+import math
+
+import pytest
+
 from builder.search import models
 
 RIBRATTLE = "Metadata/Monsters/PitifulFabrications/Canopy/PitifulFabrication02"
@@ -64,3 +68,44 @@ def test_the_slots_are_asked_only_when_a_spectre_carries_a_curse():
     models.spectre_stat_mods([harpooner], curse_slots=ask)
     assert asked == []
     assert models.spectre_stat_mods([ribrattle()], curse_slots=ask)[0] == [] and asked == [1]
+
+
+# Thrashing Vines (R93-6): its vines a second on one boss over PoB's one hit a cast
+def vines(triggered=False, by_totem=False, cast=1.0):
+    return models.Skill.of({"name": models.THRASHING_VINES, "group": 3, "spell": True, "castTime": cast,
+                            "triggered": triggered, "byTotem": by_totem})
+
+
+def test_the_random_vine_share_follows_the_bosses_size():
+    assert models.vines_random_share(1.0) == pytest.approx(4.5 * 3.0 / (math.pi * 16))  # (~0.27)
+    assert models.vines_random_share(0.0) == pytest.approx(2.5 / (math.pi * 16))
+    assert models.vines_random_share(10.0) == 1.0
+    assert models.vines_hits_per_second(2.0, 1.0) == pytest.approx(2.0)  # (all facing)
+    assert models.vines_hits_per_second(1.0, 1.0) == pytest.approx(1.0)
+    p = models.vines_random_share(1.0)
+    assert models.vines_hits_per_second(3.0, 1.0) == pytest.approx(2.0 + p)
+
+
+def test_a_self_cast_main_gets_its_vines_a_second():
+    skill = vines()
+    stats = {"Speed": 1.5}
+    mods, notes = models.thrashing_vines_model([skill], skill, stats)
+    radius = models.bosses.hit_radius(stats)[0]
+    hits = 2.0 + models.vines_random_share(radius) * 1.0  # (S = 1.5 / 0.5 = 3)
+    factor = hits / 1.5
+    assert len(mods) == 1 and mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * (factor - 1), abs=0.01)
+    assert mods[0]["hit_cut"] == pytest.approx(factor)
+    assert notes[0]["value"] == f"x{factor:.3f}" and len(notes[0]["rows"]) == 3
+    # the base cast speed: 2 vines a second, both facing: x2
+    mods, _ = models.thrashing_vines_model([skill], skill, {"Speed": 1.0})
+    assert mods[0]["value"] == pytest.approx(100.0)
+
+
+def test_a_side_skill_reads_its_base_cast_time_and_a_triggered_one_keeps_pobs_rate():
+    side = vines()
+    mods, notes = models.thrashing_vines_model([side], None, {"Speed": 7.0})
+    assert mods[0]["value"] == pytest.approx(100.0) and "side skill" in notes[0]["basis"]
+    for skill in (vines(triggered=True), vines(by_totem=True)):
+        mods, notes = models.thrashing_vines_model([skill], skill, {"Speed": 4.0})
+        assert mods == [] and notes[0]["value"] == "PoB's rate"
+    assert models.thrashing_vines_model([vines()], None, {}, {models.VINES_ENTRY}) == ([], [])

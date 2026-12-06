@@ -20369,6 +20369,85 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                       **({"rows": rows} if rows else {})})
     return mods, notes
 
+# Thrashing Vines' vines on one boss (MECH140; MECH137's claim awakened_forest_spawn_vines_per_X%_cast_time; RESEARCH93
+# R93-6, research/thrashing-vines-duration-boss-rate-r93.md). PoB scores one hit a cast (Speed x AverageHit), but a cast
+# places ONE vine growth area (Limit 1) that "grows for 8 second duration" (base_skill_effect_duration 8000) and spawns a
+# vine every "50% of this Skill's Cast Time" (awakened_forest_spawn_vines_per_X%_cast_time 50), so it is not a channel
+# (its types hold no Channel; GGG's reveal shows vines going on without new casts: MEDIUM) and one cast per 8 s keeps an
+# area going. Vines a second S = 1 / (0.50 x the cast time) = 2 x the casts a second PoB gives the self-cast skill (its
+# cast speed read live: UNVERIFIED). Against one boss: "Vines grow facing nearby targets, no more than once per 0.5
+# seconds for each target" (thrashing_vines_retarget_cooldown_ms 500), so at most 2 a second face it and hit (patch
+# 0.4.0: "more consistently target & hit the same enemy repeatedly"); the rest emerge at random in the 4 m area and hit a
+# boss of radius R with p = (2.5 + 2R)(1 + 2R) / (pi 4^2) (a 2.5 m x ~1 m vine crossing it; LOW). Hits a second
+# H = min(S, 2) + p max(0, S - 2); the skill's DPS x H / PoB's rate (a "DPS" MORE, its hit part H / rate: hit readers see
+# H hits a second). The boss inside the area: headline (the player aims it at the boss), a 50% row for a moving boss;
+# rows: only the facing vines, every vine hits. A triggered or totem Thrashing Vines keeps PoB's rate (each trigger
+# re-places the area: how its vines then run is UNVERIFIED), said. LOW overall.
+THRASHING_VINES = "Thrashing Vines"
+VINES_ENTRY = "model-mech140-thrashing-vines"
+VINES_SPACING = 0.50  # (the share of the cast time between vines: awakened_forest_spawn_vines_per_X%_cast_time 50)
+VINES_RETARGET = 0.5  # s (thrashing_vines_retarget_cooldown_ms 500: a facing vine per target at most this often)
+VINES_AREA, VINES_LENGTH, VINES_WIDTH = 4.0, 2.5, 1.0  # m (the growth area's radius; a vine's length; its width, R93-6)
+
+
+def vines_random_share(radius: float) -> float:
+    """The chance a randomly placed vine in the 4 m area crosses a boss of hit radius `radius` (R93-6's geometry, LOW)."""
+    r = max(number(radius), 0.0)
+    return min(1.0, (VINES_LENGTH + 2 * r) * (VINES_WIDTH + 2 * r) / (math.pi * VINES_AREA ** 2))
+
+
+def vines_hits_per_second(spawn: float, radius: float) -> float:
+    """Vines hitting one boss a second at `spawn` vines a second (see above)."""
+    facing = 1.0 / VINES_RETARGET
+    spawn = max(number(spawn), 0.0)
+    return min(spawn, facing) + vines_random_share(radius) * max(0.0, spawn - facing)
+
+
+def thrashing_vines_model(skills: list[Skill], main: Skill | None, stats: dict,
+                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for each Thrashing Vines skill: its vines a second on the boss over PoB's one hit a cast."""
+    if VINES_ENTRY in forbidden:
+        return [], []
+    radius, how = bosses.hit_radius(stats)
+    mods, notes, done = [], [], set()
+    for skill in skills:
+        if skill.name != THRASHING_VINES or skill.name in done:
+            continue
+        done.add(skill.name)
+        if skill.triggered or skill.by_totem:
+            notes.append({"label": f"{THRASHING_VINES}: vines a second (PoB counts one hit a use)*", "value": "PoB's rate",
+                          "confidence": "LOW", "entry": VINES_ENTRY,
+                          "basis": f"used {'by a trigger' if skill.triggered else 'by a totem'}: each use re-places the "
+                                   "Limit-1 vine area, and how its vines then run is UNVERIFIED (R93-6 read a self-cast "
+                                   "area), so PoB's one hit a use is kept"})
+            continue
+        own = main is not None and main is skill and number(stats.get("Speed")) > 0
+        rate = number(stats.get("Speed")) if own else (1 / skill.cast_time if skill.cast_time else 0.0)
+        if rate <= 0:
+            continue
+        spawn = rate / VINES_SPACING
+        hits = vines_hits_per_second(spawn, radius)
+        factor = hits / rate
+        facing = min(spawn, 1.0 / VINES_RETARGET)
+        mods.append(with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), skill.name, tag=VINES_ENTRY), factor))
+        notes.append({
+            "label": f"{THRASHING_VINES}: vines on the boss a second (PoB counts one hit a cast)*", "value": f"x{factor:.3f}",
+            "confidence": "LOW", "entry": VINES_ENTRY,
+            "basis": (f"a vine every {VINES_SPACING:.0%} of the cast time: {spawn:.2f} a second at "
+                      f"{'PoB' if own else 'the base cast time'}'s {rate:.2f} casts a second"
+                      f"{'' if own else ' (a side skill: its cast speed not read, the lower reading)'}; at most "
+                      f"{1 / VINES_RETARGET:g} a second face the boss and hit, the rest land at random in the "
+                      f"{VINES_AREA:g} m area and cross it {vines_random_share(radius):.0%} of the time ({how}): "
+                      f"{hits:.2f} hits a second (RESEARCH93 R93-6, LOW). One cast keeps the area 8 s, so the casts PoB "
+                      "times are not the hits. The boss inside the area (the cast aimed at it)"),
+            "rows": [f"the boss inside the area half the time: x{factor / 2:.3f}",
+                     f"only the facing vines hit: x{facing / rate:.3f}",
+                     f"every vine hits: x{spawn / rate:.3f} (a ceiling)"],
+            "play": (f"{THRASHING_VINES}: cast it on the boss once every 8 s (the area keeps spawning vines); more cast "
+                     "speed spawns them faster, but only 2 a second face one boss.")})
+    return mods, notes
+
+
 # Freeze buildup from ailment Magnitude (MECH94; the manager 14:20, RESEARCH36 R36-9, research/ailment-magnitude-vs-
 # freeze-electrocute-buildup.md, MEDIUM-HIGH: an OVERCOUNT). "N% increased Magnitude of Non-Damaging Ailments you inflict"
 # (the Thane Grannell rune, the Breaking Point notable, ...) raises Chill and Shock Magnitude; Freeze has no Magnitude

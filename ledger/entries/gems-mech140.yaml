@@ -25,3 +25,27 @@
             "data/game-26650308/tables/GrantedEffectStatSetsPerLevel.json"]
   test_in_game: "Tame The Ravenous Fang on its Sulphur Gas: the gas cloud deals lightning and physical damage over time."
   status: proposed
+
+- id: model-mech140-thrashing-vines
+  title: "Thrashing Vines: one cast keeps a vine area spawning for 8 s; vines on one boss a second (models.thrashing_vines_model)"
+  kind: model
+  model: thrashing_vines
+  stats: ["awakened_forest_spawn_vines_per_X%_cast_time", "thrashing_vines_retarget_cooldown_ms"]
+  skill: [Thrashing Vines]
+  confidence: LOW
+  notes: >-
+    MECH140 (MECH137's claim; RESEARCH93 R93-6, research/thrashing-vines-duration-boss-rate-r93.md). PoB maps neither
+    stat (checked: SkillStatMap.lua, act_str.lua ThrashingVinesPlayer's statMap, a grep of Modules/*.lua) and scores one
+    hit a cast at its Speed. The game: one Limit-1 vine growth area per cast, "grows for 8 second duration", a vine every
+    "50% of this Skill's Cast Time", "Vines grow facing nearby targets, no more than once per 0.5 seconds for each
+    target"; not a Channel (its types; GGG's reveal shows vines without new casts, MEDIUM). Vines a second S = 2 x PoB's
+    casts a second (self-cast; a side skill at its base cast time, the lower reading); hits on one boss
+    H = min(S, 2) + p (S - 2), p = (2.5 + 2R)(1 + 2R) / (16 pi) for the boss's hit radius R (bosses.hit_radius; LOW);
+    a "DPS" MORE of H / PoB's rate with that hit part. A triggered or totem Thrashing Vines keeps PoB's rate (UNVERIFIED
+    how a re-placed area runs). Rows: the boss inside half the time, only the facing vines, every vine. Second source:
+    poe2db (MECH137's read: the same texts).
+  sources: ["builder/search/models.py (THRASHING_VINES, thrashing_vines_model)", "builder/search/assumptions.py (the hook after repeat_interval_model)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (ThrashingVinesPlayer)",
+            "scratch/manager/research/thrashing-vines-duration-boss-rate-r93.md"]
+  test_in_game: "Cast Thrashing Vines once on a dummy and count the vine hits over 8 s (2 a second at base cast speed)."
+  status: proposed
