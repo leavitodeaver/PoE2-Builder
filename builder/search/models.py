@@ -21200,17 +21200,33 @@ def djinn_granted_command_uses(skills: list[Skill], texts: list[str]) -> tuple[f
 # aa8d6040 (ruzhan_trap_factor, off master) read the runes as ticking: superseded by this reading (R95-6).
 RUZHAN_RUNES, RUZHAN_SPREAD, RUZHAN_RUNE_RADIUS = 8, 5.0, 0.8  # runes a press; the sword's spread (m); a rune's area (m)
 RUZHAN_TORNADO, RUZHAN_TICK, RUZHAN_TICK_LEVEL2 = 4.0, 0.7, 0.51  # s: a tornado's life; its Hit interval (levels 1 / 2)
+# (MECH142; AUDIT62 A62-2, an OVERCOUNT for a moving boss) A tornado stays where its rune erupted (no travel stat), 1.2 m
+# (RUZHAN_TORNADO_RADIUS: R95-6's), for its 4 s: the boss walks out of it as out of any area placed on it (the tool's rule
+# for a moving boss, bosses.stay_share, as Mad Flight's), so its Hits a press x stay_share(1.2 m, 4 s). Rows: the boss
+# standing still (the old reading, x1); every move its mean length; and two-sided, the moving boss stepping on more of
+# the press's runes as it walks (not counted: the lower reading, UNVERIFIED how many lie on its path).
+RUZHAN_TORNADO_RADIUS = 1.2
 
 
-def ruzhan_trap_hits(radius: float) -> tuple[float, str, str]:
-    """(tornado Hits a press on the boss, how, rows) for Ruzhan's Trap on a boss of hit radius `radius` m (the note)."""
+def ruzhan_trap_hits(radius: float, boss: dict | None = None) -> tuple[float, str, str]:
+    """(tornado Hits a press on the boss, how, rows) for Ruzhan's Trap on a boss of hit radius `radius` m (the note);
+    `boss` the preset's stats for bosses.stay_share (None: the boss taken to stand still, the old reading)."""
     runes = RUZHAN_RUNES * min(1.0, ((max(radius, 0.0) + RUZHAN_RUNE_RADIUS) / RUZHAN_SPREAD) ** 2)
-    hits = runes * RUZHAN_TORNADO / RUZHAN_TICK
+    still = runes * RUZHAN_TORNADO / RUZHAN_TICK
+    stay, stay_how, fixed = 1.0, "", 1.0
+    if boss is not None:
+        stay, stay_how = bosses.stay_share(boss, RUZHAN_TORNADO_RADIUS, RUZHAN_TORNADO)
+        fixed = bosses.stay_share(boss, RUZHAN_TORNADO_RADIUS, RUZHAN_TORNADO, moves="fixed")[0]
+    hits = still * stay
     how = (f"{runes:.2f} of its {RUZHAN_RUNES} runes lie under the boss (spread evenly over {RUZHAN_SPREAD:g} m, each "
            f"{RUZHAN_RUNE_RADIUS:g} m; LOW-MEDIUM), each erupting into a tornado that Hits every {RUZHAN_TICK:g} s for "
-           f"{RUZHAN_TORNADO:g} s: {hits:.2f} tornado Hits a press (R95-6; a rune itself deals nothing)")
+           f"{RUZHAN_TORNADO:g} s: {still:.2f} tornado Hits a press (R95-6; a rune itself deals nothing)"
+           + (f", x{stay:.3f} the boss still in the {RUZHAN_TORNADO_RADIUS:g} m tornado ({stay_how}): {hits:.2f}"
+              if stay < 1 - 1e-9 else ""))
     rows = (f"; a tornado Hit every {RUZHAN_TICK_LEVEL2:g} s (level 2): x{RUZHAN_TICK / RUZHAN_TICK_LEVEL2:.2f}; Ruzhan "
-            "within 2 m of the boss (the throw's minimum range pushes the runes out): half the runes")
+            "within 2 m of the boss (the throw's minimum range pushes the runes out): half the runes"
+            + (f"; the boss standing still: x{1 / stay:.3f}; every move its mean length: x{fixed / stay:.3f}; a moving "
+               "boss stepping on more of the press's runes: not counted (more)" if stay < 1 - 1e-9 else ""))
     return hits, how, rows
 
 
@@ -21340,7 +21356,7 @@ def ruzhan_recent(main_speed: float) -> tuple[float, float, str]:
 
 def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: float, chilled: float = 0.0,
                          radius: tuple[float, str] = (0.3, "the worst-case 0.3 m"),
-                         recent: tuple[float, float, str] | None = None
+                         recent: tuple[float, float, str] | None = None, boss: dict | None = None
                          ) -> tuple[float, list[dict], list[dict], dict]:
     """(added DPS, mods, notes, presses {Command: (uses a second, how)}) for the djinn Commands. `rows`: each Command
     the build has with {stat set: the bridge's minionSkillHit with it}; `player_dps`: the main skill's DPS a press's
@@ -21408,7 +21424,7 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
             # the ground at your target: a row, kept in `more` so COVU6's hook (HOOKS.md: this return replaced by
             # ruzhan_trap_factor) prices the runes and still shows it)
             land = number(hits.get(1, {}).get("AverageDamage")) or number(hits.get(1, {}).get("AverageHit"))
-            factor, how, trap_rows = ruzhan_trap_hits(radius[0])  # (MECH141, R95-6: the tornadoes' Hits a press)
+            factor, how, trap_rows = ruzhan_trap_hits(radius[0], boss)  # (MECH141, R95-6; MECH142, A62-2: x stay)
             how += f" ({radius[1]})"
             more = (f"; the sword's own landing hit (stat set 1, aimed at the boss): {land:,.0f} a use, "
                     f"{land / max(cooldown, 0.1):,.1f} DPS more before the cast cost (a row, MECH141)" if land > 0 else

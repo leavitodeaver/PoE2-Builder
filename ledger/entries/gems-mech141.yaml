@@ -168,6 +168,9 @@
     The sword's own landing hit (set 1) is a row (the manager 19:34). COVU6's aa8d6040 / f4b0b760 (ruzhan_trap_factor,
     off master) read the runes as ticking: superseded (R95-6). PoB maps none of the four (checked: minion.lua
     FireRuneFireDjinn statMaps, SkillStatMap.lua).
+    (MECH142, AUDIT62 A62-2) The tornado stays where it erupted, 1.2 m, 4 s: its Hits a press x bosses.stay_share(1.2 m,
+    4 s) for the boss walking out (x0.769 on the default boss: an OVERCOUNT of ~23% before); rows the boss standing
+    still and every move its mean length; a moving boss stepping on more runes not counted (UNVERIFIED, lower).
   sources: ["builder/search/models.py (ruzhan_trap_hits, djinn_commands_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (1878-2000)",
             "scratch/manager/research/ruzhans-trap-rune-tornado-r95.md"]
   test_in_game: "Command Ruzhan's Trap onto a still boss: count tornado hits per press (1 rune ~6 hits expected)."

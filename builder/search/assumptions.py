@@ -3143,7 +3143,8 @@ def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list
     radius = bosses.hit_radius({"_boss": boss})  # (MECH84: Brutality's blades on the boss, RESEARCH29 R29-3)
     speed = 0.0 if minion_main else models.number((build.call("stats", fields=["Speed"]) or {}).get("Speed"))
     dps, mods, notes, presses = models.djinn_commands_model(rows, player, chilled, radius,
-                                                            models.ruzhan_recent(speed))  # (RAMP13)
+                                                            models.ruzhan_recent(speed),  # (RAMP13)
+                                                            boss={"_boss": boss})  # (MECH142, A62-2: Ruzhan's stay)
     fit = models.time_fit(mods, time_scales(build))  # (TIME2: held to the ledger's share, its presses with it)
     dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))
     presses = {n: (r * fit, how) for n, (r, how) in presses.items()} if fit < 1 else presses

@@ -97,3 +97,18 @@ def test_conductive_runes_explosion_is_a_delayed_hit():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, "rune_hazard_detonate_time_ms", "Conductive Runes") == (
         "model", "model-mech142-conductive-runes-delay")
+
+
+def test_ruzhans_trap_tornadoes_take_the_boss_walking_out():
+    from builder.search import models
+    boss = {"_boss": models.bosses.DEFAULT}
+    still, _, _ = models.ruzhan_trap_hits(1.0)
+    hits, how, rows = models.ruzhan_trap_hits(1.0, boss)
+    stay = models.bosses.stay_share(boss, models.RUZHAN_TORNADO_RADIUS, models.RUZHAN_TORNADO)[0]
+    assert hits == pytest.approx(still * stay)
+    if stay < 1:
+        assert "the boss standing still" in rows and "tornado" in how
+    trap = next(c for c in models.DJINN_COMMANDS if c.name == "Ruzhan's Trap")
+    tornado = {3: {"AverageHit": 500.0, "Cooldown": 8.0}}
+    dps, _, _, _ = models.djinn_commands_model([(trap, tornado)], 0.0, radius=(1.0, "a 1 m boss"), boss=boss)
+    assert dps == pytest.approx(500.0 * hits / 8.0, rel=1e-3)
