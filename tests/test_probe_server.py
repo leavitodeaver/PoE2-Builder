@@ -835,3 +835,124 @@ def test_a_handover_replaces_the_server_with_no_gap_and_loses_no_probe(tmp_path,
         assert _wait(lambda: not any(b.get("state") != "gone" for b in ps.servers(spool)), 90)
         info = ps._read_json(spool / "keeper.json")
         assert _wait(lambda: not info or not ps._alive(int(info["pid"])), 30)
+
+
+# ---- PERF29 (5 Dec): the heartbeat while readers hold its file; short probes keep a slot ----
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows' sharing rules")
+def test_a_heartbeat_is_written_in_place_while_a_reader_holds_its_file(tmp_path):
+    """os.replace onto a file a reader holds open is refused on Windows (the 'stuck' server at 96 % CPU: PERF29); the beat
+    is then written in place, padded so a shorter text never leaves old bytes that break the JSON."""
+    path = tmp_path / "servers" / "S.json"
+    assert ps._write_beat(path, {"job": "S", "beat": 1.0, "pad": "x" * 300}) == "replaced"
+    with open(path, "r", encoding="utf-8") as reader:  # a client mid-read (Python's open: no FILE_SHARE_DELETE)
+        with pytest.raises(OSError):
+            ps._write_json(path, {"job": "S", "beat": 2.0})  # the old way fails while the reader holds the file
+        assert ps._write_beat(path, {"job": "S", "beat": 3.0}) == "in place"
+        reader.seek(0)
+        assert json.loads(reader.read()) == {"job": "S", "beat": 3.0}  # padded with spaces: parses
+    assert ps._read_json(path) == {"job": "S", "beat": 3.0}
+    assert not list(path.parent.glob("*.tmp"))  # no temporary left behind
+    assert ps._write_beat(path, {"job": "S", "beat": 4.0}) == "replaced"  # free again: the atomic way
+    assert ps._read_json(path) == {"job": "S", "beat": 4.0}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows' sharing rules")
+def test_a_held_heartbeat_file_never_makes_the_server_look_stuck(tmp_path):
+    """Readers that keep the file open almost all the time (as ~80 polling clients do on a busy PC): every beat still
+    lands, so servers() never reads 'stuck' or 'unreadable'."""
+    import threading
+
+    spool = tmp_path / "spool"
+    server = ps.Server("held", spool, 1)
+    server.beat()
+    stop = threading.Event()
+
+    def hold():
+        while not stop.is_set():
+            with open(server.beat_path, "rb"):
+                time.sleep(0.2)  # held 0.2 s of every ~0.2 s
+    thread = threading.Thread(target=hold, daemon=True)
+    thread.start()
+    try:
+        for _ in range(5):
+            before = time.time()
+            server.beat()
+            beat = ps._read_json(server.beat_path)
+            assert beat and float(beat["beat"]) >= before
+    finally:
+        stop.set()
+        thread.join(5)
+    assert [b["state"] for b in ps.servers(spool)] == ["accepting"]
+
+
+def test_the_heartbeat_thread_survives_an_error_that_is_not_an_oserror(tmp_path):
+    spool = tmp_path / "spool"
+    server = ps.Server("survive", spool, 1, None, minutes=0.12)
+    calls = []
+    real = server._beat_once
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("dictionary changed size during iteration")
+        real()
+    server._beat_once = flaky
+    seen = []
+    watcher = __import__("threading").Thread(target=lambda: [seen.append(ps._read_json(server.beat_path)) or time.sleep(0.5)
+                                                             for _ in range(12)], daemon=True)
+    watcher.start()
+    server.serve(keeper=False)
+    watcher.join(10)
+    assert len(calls) >= 2 and any(seen)  # beat again after the error
+    assert "RuntimeError" in (spool / "server.log").read_text(encoding="utf-8")
+
+
+def test_the_long_run_rule_and_its_settings(tmp_path):
+    assert ps.long_rule(tmp_path, 4) == (30, 2)
+    assert ps.long_rule(tmp_path, 2) == (30, 1) and ps.long_rule(tmp_path, 3) == (30, 1) and ps.long_rule(tmp_path, 1) == (30, 1)
+    ps._write_json(tmp_path / "settings.json", {"jobs": 4, "long_minutes": 20, "long_at_once": 3})
+    assert ps.long_rule(tmp_path, 4) == (20, 3)
+    ps._write_json(tmp_path / "settings.json", {"long_at_once": 9})
+    assert ps.long_rule(tmp_path, 4) == (30, 4)  # never above the slots
+    ps._write_json(tmp_path / "settings.json", {"long_minutes": "x", "long_at_once": 0})
+    assert ps.long_rule(tmp_path, 4) == (30, 1)
+    assert ps.is_long({"minutes": 31}, 30) and not ps.is_long({"minutes": 30}, 30) and not ps.is_long({}, 30)
+
+
+def test_short_probes_keep_a_slot_while_long_runs_hold_the_others(tmp_path):
+    """With 2 long runs going at 4 slots, the oldest waiting LONG request keeps its place and a younger SHORT one is
+    claimed; once a long run ends, the long one is claimed first (asked order)."""
+    spool = tmp_path / "spool"
+    server = ps.Server("slots", spool, 4)
+
+    def ask(rid, minutes, asked):
+        ps._write_json(spool / "inbox" / f"{rid}.json", {"id": rid, "minutes": minutes, "asked": asked, "argv": [], "cwd": "."})
+    server._claim = server._claim_now  # (the 2 s look-again pause is tested below)
+    server.running = {f"L{i}": {"request": {"minutes": 90}} for i in range(2)}
+    ask("long-old", 90, 1.0)
+    ask("short-young", 10, 2.0)
+    ask("short-younger", 10, 3.0)
+    assert server._claim()["id"] == "short-young"
+    server.running["S1"] = {"request": {"minutes": 10}}
+    assert server._claim()["id"] == "short-younger"
+    assert server._claim() is None  # only the long one waits, and 2 long already run
+    del server.running["L0"]
+    assert server._claim()["id"] == "long-old"
+    # with no long run going, the asked order is today's exactly
+    server.running = {}
+    ask("a", 90, 5.0)
+    ask("b", 10, 6.0)
+    assert [server._claim()["id"], server._claim()["id"]] == ["a", "b"]
+
+
+def test_with_only_capped_long_requests_waiting_the_inbox_is_read_again_after_2_s(tmp_path):
+    spool = tmp_path / "spool"
+    server = ps.Server("look", spool, 2)
+    server.running = {"L": {"request": {"minutes": 90}}}
+    ps._write_json(spool / "inbox" / "long.json", {"id": "long", "minutes": 90, "asked": 1.0, "argv": [], "cwd": "."})
+    assert server._claim() is None and server.claim_after > ps._now()
+    ps._write_json(spool / "inbox" / "short.json", {"id": "short", "minutes": 5, "asked": 2.0, "argv": [], "cwd": "."})
+    assert server._claim() is None  # within the 2 s
+    server.claim_after = 0.0
+    assert server._claim()["id"] == "short"

@@ -94,6 +94,49 @@ def _write_json(path: Path, data: dict) -> None:
     os.replace(temporary, path)
 
 
+BEAT_REPLACE_TRIES = 5  # (PERF29) os.replace tries a beat (0.05 s apart) before it writes the file in place
+
+
+def _write_beat(path: Path, data: dict) -> str:
+    """(PERF29, 5 Dec) Write a heartbeat even while readers hold the file. Every waiting client reads every heartbeat
+    every 0.5 s (tools/probe.py -> servers()); Python's open() shares read / write but not DELETE, and os.replace onto a
+    file any reader holds open fails (WinError 5; a POSIX-semantics rename fails too, error 32: scratch/perf29/
+    posixrename.py). With 80 readers (8 x 10, scratch/perf29/beatrace.py, 5 Dec 18:24) 47 of 51 beats failed all their
+    tries, so the heartbeat went stale while the server worked: that is the 'stuck' server at 96 % CPU (a Below Normal
+    reader that opened the file is descheduled before it closes it, so holds get long exactly when the PC is busy).
+    So: os.replace first (atomic; a few quick tries); if every try is refused, the SAME file is overwritten in place
+    (readers share write), the text padded with trailing spaces (JSON allows them) to at least the file's old length so
+    it is never truncated: a reader sees the old text, the new text, or (mid-write) a text that doesn't parse, which
+    _read_beat already reads again (READ_TRIES). Returns 'replaced' or 'in place'; raises OSError if both fail."""
+    text = json.dumps(data, indent=1)
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(text, encoding="utf-8")
+        written = True
+    except OSError:
+        written = False
+    for attempt in range(BEAT_REPLACE_TRIES if written else 0):
+        try:
+            os.replace(temporary, path)
+            return "replaced"
+        except OSError:
+            if attempt < BEAT_REPLACE_TRIES - 1:
+                time.sleep(0.05)
+    if not path.exists():
+        raise OSError(f"the heartbeat {path} could not be written")
+    raw = text.encode("utf-8")
+    with open(path, "r+b") as out:  # (no truncation: a shorter text is padded)
+        old = out.seek(0, os.SEEK_END)
+        out.seek(0)
+        out.write(raw + b" " * max(0, old - len(raw)))
+    try:
+        temporary.unlink()
+    except OSError:
+        pass
+    return "in place"
+
+
 def _read_json(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -101,9 +144,12 @@ def _read_json(path: Path) -> dict | None:
         return None
 
 
+_LOG_LOCK = threading.Lock()  # (PERF29) two threads appending at once overwrote each other's line (Windows' append isn't atomic)
+
+
 def _log(spool: Path, text: str) -> None:
     try:
-        with open(spool / "server.log", "a", encoding="utf-8") as out:
+        with _LOG_LOCK, open(spool / "server.log", "a", encoding="utf-8") as out:
             out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{os.getpid()}] {text}\n")
     except OSError:
         pass
@@ -201,6 +247,36 @@ def jobs_setting(spool: Path, default: int = JOBS_AT_ONCE) -> int:
         return max(1, min(MAX_JOBS, int(data.get("jobs", default))))
     except (TypeError, ValueError):
         return default
+LONG_MINUTES = 30  # (PERF29) a request booked for more minutes than this is a LONG run (see long_rule)
+
+
+def long_rule(spool: Path, jobs: int) -> tuple[float, int]:
+    """(PERF29, 5 Dec) (long_minutes, long_at_once): at most `long_at_once` LONG runs (booked > long_minutes) run at once,
+    so short probes always keep the other slots. At 18:14 three of the 4 slots held runs booked 90 / 90 / 100 min (each
+    also paused ~18 min by a measuring window) while 81 short probes waited on ONE slot (53 of them requeued at 17:10).
+    Order stays the asked order: a long request that would pass the cap keeps its place and is claimed first when a long
+    run ends; a short one behind it may start meanwhile. Defaults 30 min and half the slots (2 of 4, 1 of 2 or 3, 1 of
+    1: a single slot reserves nothing); SPOOL/settings.json "long_minutes" / "long_at_once" change them live (bounded
+    1..jobs). Only WHEN a run starts changes, never how it runs: same command, folder, settings, limits and stops."""
+    data = _read_json(spool / "settings.json") or {}
+    try:
+        minutes = float(data.get("long_minutes", LONG_MINUTES))
+    except (TypeError, ValueError):
+        minutes = LONG_MINUTES
+    try:
+        at_once = int(data.get("long_at_once", max(1, jobs // 2)))
+    except (TypeError, ValueError):
+        at_once = max(1, jobs // 2)
+    return minutes, max(1, min(max(1, jobs), at_once))
+
+
+def is_long(request: dict, long_minutes: float) -> bool:
+    try:
+        return float(request.get("minutes", 12)) > long_minutes
+    except (TypeError, ValueError):
+        return False
+
+
 TEST_MINUTES_MAX = 10  # a test run the lane expects to take longer goes to the queue
 SERVER_SLOWDOWN = 1.6  # (the manager, 25 Nov) work on the server takes ~1.5x a booking's time (the 25 % CPU cap, two runs
 #   at once: PERF22's proof 5.5 vs 3.6 min). JEWEL4's 7.7-min set ran past its declared 10 minutes at 11:12 and was stopped
@@ -553,6 +629,7 @@ class Server:
         self.no_start: str | None = None  # why no probe starts now
         self.clear_since: float | None = None
         self.confined: dict = {}
+        self.claim_after = 0.0  # (PERF29) see _claim
         for folder in ("inbox", "claimed", "out", "servers", "cancel"):
             (spool / folder).mkdir(parents=True, exist_ok=True)
 
@@ -589,7 +666,7 @@ class Server:
 
     def beat(self) -> None:
         for attempt in range(3):  # (PERF23) a reader holding the file makes os.replace fail: try again, don't skip the beat
-            try:
+            try:  # (PERF29: _write_beat now writes in place when every replace is refused; this loop is the last guard)
                 return self._beat_once()
             except OSError:
                 if attempt == 2:
@@ -597,23 +674,39 @@ class Server:
                 time.sleep(0.1)
 
     def _beat_once(self) -> None:
-        _write_json(self.beat_path, {
+        _write_beat(self.beat_path, self._beat_data())
+
+    def _beat_data(self) -> dict:
+        running = list(self.running.items())  # (PERF29) a copy: the main loop adds / removes runs while this thread beats
+        return {
             "job": self.name, "pid": os.getpid(), "started": self.started, "beat": _now(), "state": self.state(),
             "stop_at": self.end_at, "jobs_at_once": self.jobs_at_once, "confined": self.confined,
             "waiting": len(list((self.spool / "inbox").glob("*.json"))),
             "running": [{"id": rid, "label": job["request"].get("label", ""), "since": job["since"], "pid": job["proc"].pid,
                          "minutes": job["minutes"], "held": bool(job["paused_at"]),
                          "paused_s": round(job["paused"] + ((_now() - job["paused_at"]) if job["paused_at"] else 0), 1)}
-                        for rid, job in self.running.items()],
-            "done": self.done})
+                        for rid, job in running],
+            "done": self.done}
 
     def _claim(self) -> dict | None:
+        if _now() < self.claim_after:  # (PERF29) only capped long requests waited at the last look: read the inbox again in 2 s
+            return None
+        request = self._claim_now()
+        if request is None and any((self.spool / "inbox").glob("*.json")):
+            self.claim_after = _now() + 2.0
+        return request
+
+    def _claim_now(self) -> dict | None:
         waiting = []
         for path in (self.spool / "inbox").glob("*.json"):
             request = _read_json(path)
             if request:
                 waiting.append((float(request.get("asked", 0)), path, request))
+        long_minutes, long_at_once = long_rule(self.spool, self.jobs_at_once)  # (PERF29) short probes keep a slot
+        long_full = sum(1 for job in self.running.values() if is_long(job["request"], long_minutes)) >= long_at_once
         for _, path, request in sorted(waiting, key=lambda row: row[0]):
+            if long_full and is_long(request, long_minutes):
+                continue  # (it keeps its place in the asked order)
             try:
                 os.replace(path, self.spool / "claimed" / path.name)  # atomic: one claimer gets it
             except OSError:
@@ -784,6 +877,7 @@ class Server:
                 code = job["proc"].returncode
             job["log"].close()
             del self.running[rid]
+            self.claim_after = 0.0  # (PERF29) a slot is free: look at the inbox at once
             self._finish(rid, job["request"], code, job["since"], error, job["peak_mb"])
 
     def serve(self, keeper: bool) -> int:
@@ -793,8 +887,9 @@ class Server:
             while not stop.is_set():
                 try:
                     self.beat()
-                except OSError:
-                    pass
+                except Exception as error:  # (PERF29) any error skips one beat; none may end the heartbeat thread
+                    if not isinstance(error, OSError):
+                        _log(self.spool, f"heartbeat: {error!r} (the beat goes on)")
                 stop.wait(BEAT_SECONDS)
 
         threading.Thread(target=beating, daemon=True).start()
