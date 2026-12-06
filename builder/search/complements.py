@@ -123,6 +123,14 @@ STATES: tuple[State, ...] = (
           build_stats=r"intimidat(?!e_have_stun)"),
     State("Critical Weakness", read_stats=r"per_critical_weakness|vs_critical_weakness",
           read_text=r"\bcritical weakness\b", build_stats=r"critical_weakness"),
+    # (SYNERGY6, TYPE_READS) "Warcries are skills which count enemy Power within their area and Empower your subsequent
+    # Melee Attacks"; "Empowered Skills do not have any inherent bonuses, but a number of stats and modifiers specifically
+    # apply to Empowered Skills" (KeywordPopups, game 26650308): the bonus is on the builder (Infernal Cry, the Empower
+    # support's lines, ...); a main reads it by its own lines or, as a melee attack, by TYPE_READS
+    State("Empowered", read_stats=r"when_empowered|if_empowered|support_empowered|combined_empowered",
+          read_text=r"\bempowered (?:attacks?|skills?)\b", build_types=frozenset({"Warcry"}),
+          build_stats=r"empowers_next_x|empowers_per_strike|empower_barrage",
+          not_stats=r"cannot_be_empowered_by_warcries"),
 )
 STATE_NAMES = tuple(s.name for s in STATES)
 FULL_FILL = 0.995  # (conditions.FULL_UPTIME: from 99.5% simply on: a builder adds nothing to a full state)
@@ -453,6 +461,12 @@ DOT_FIELDS = {"IgniteDPS": "Fire", "PoisonDPS": "Chaos", "BleedDPS": "Physical"}
 # PoB's main-skill output fields main_damage reads
 DAMAGE_FIELDS = ["TotalDPS", *(f"{t}HitAverage" for t in DAMAGE_TYPES), *(f"MainHand.{t}HitAverage" for t in DAMAGE_TYPES),
                  *DOT_FIELDS]
+# (SYNERGY6) a state any main of a kind gains from by its SKILL TYPES, unless one of its own stats says it can't:
+# {state: (the main's skill types all required, its blocking stat pattern)}. Warcries Empower subsequent MELEE Attacks
+# (KeywordPopups 'Warcry'); a main with cannot_be_empowered_by_warcries can't read it
+TYPE_READS: dict[str, tuple[frozenset, str]] = {
+    "Empowered": (frozenset({"Attack", "Melee"}), r"cannot_be_empowered_by_warcries"),
+}
 GENERIC_SHARE = 0.05  # (a damage type under this share of the main's DPS raises no generic read: ordering only, LOW)
 
 
@@ -490,4 +504,20 @@ def damage_reads(stats: dict) -> dict[str, str]:
         if share >= GENERIC_SHARE:
             kinds = "/".join(t for t in DAMAGE_TYPES if t in types and (damage[t][0] or (dots and damage[t][1])))
             out[state] = f"raises the main's {kinds} damage ({share:.0%} of its DPS; generic)"
+    return out
+
+
+def type_reads(gems: list[dict]) -> dict[str, str]:
+    """(SYNERGY6) {state: why} of the TYPE_READS the main skill (the group's first active gem, `gems[0]`) gains from by
+    its skill types, none of the group's stats blocking it."""
+    if not gems:
+        return {}
+    ids, types, _ = gem_profile(gems[0])
+    blocked = set()
+    for gem in gems:
+        blocked |= set(gem_profile(gem)[0])
+    out = {}
+    for state, (needed, block) in TYPE_READS.items():
+        if needed <= types and not _match(block, blocked):
+            out[state] = f"its {'/'.join(sorted(needed))} skill types (generic)"
     return out

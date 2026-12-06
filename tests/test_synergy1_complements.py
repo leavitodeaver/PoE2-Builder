@@ -1121,3 +1121,20 @@ def test_intimidate_and_critical_weakness_builders_by_stat():
     assert build("Intimidate", ["attacks_intimidate_on_hit_%"]) and build("Intimidate", ["nearby_enemies_are_intimidated"])
     assert not build("Intimidate", ["enemies_you_intimidate_have_stun_duration_on_self_+%"])
     assert build("Critical Weakness", ["apply_X_stacks_of_critical_weakness_on_hit"])
+
+
+def test_a_melee_attack_main_reads_empowerment_from_warcries(monkeypatch):
+    """(SYNERGY6; KeywordPopups 'Warcry': "Empower your subsequent Melee Attacks") complements.type_reads: a melee attack
+    main reads Empowered unless its group says it can't be empowered by Warcries; a spell doesn't. A Warcry builds it."""
+    from builder.search import complements
+
+    profiles = {"Slam": (frozenset(), frozenset({"Attack", "Melee", "Slam"}), ""),
+                "Bolt": (frozenset(), frozenset({"Spell", "Lightning"}), ""),
+                "Lone": (frozenset({"cannot_be_empowered_by_warcries"}), frozenset({"Support"}), ""),
+                "Cry": (frozenset({"warcry_empowers_next_x_melee_attacks"}), frozenset({"Warcry"}), "")}
+    monkeypatch.setattr(complements, "gem_profile", lambda gem: profiles[gem["name"]])
+    assert set(complements.type_reads([{"name": "Slam"}])) == {"Empowered"}
+    assert complements.type_reads([{"name": "Bolt"}]) == {}
+    assert complements.type_reads([{"name": "Slam"}, {"name": "Lone"}]) == {}
+    assert complements.type_reads([]) == {}
+    assert complements.builds({"name": "Cry"}, {"Empowered"})["Empowered"][0] == complements.EXPLICIT

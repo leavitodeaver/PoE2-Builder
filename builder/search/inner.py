@@ -2334,8 +2334,9 @@ class Search:
         known = self.ctx.any_gems
         main_gems = [known[g["name"]] for g in main["gems"] if g.get("enabled", True) and g["name"] in known]
         reads = complements.main_reads(main_gems, build._build_texts())
-        generic = (complements.damage_reads(build.call("stats", fields=complements.DAMAGE_FIELDS))
-                   if COMPLEMENT_GENERIC else {})  # (SYNERGY6: the states the main's damage gains from unnamed)
+        generic = ({**complements.damage_reads(build.call("stats", fields=complements.DAMAGE_FIELDS)),
+                    **complements.type_reads(main_gems)}
+                   if COMPLEMENT_GENERIC else {})  # (SYNERGY6: the states the main's damage / kind gains from unnamed)
         added = sorted(s for s in generic if s not in reads)  # (a state the main names stays the main's own)
         for state in added:
             reads[state] = generic[state]
