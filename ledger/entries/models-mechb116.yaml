@@ -44,3 +44,17 @@
     Rows: the boss standing still (the old reading), every move its mean length. The eruptions a second are unchanged.
   sources: ["builder/search/models.py (ANNIHILATION_RADIUS, ANNIHILATION_SECONDS, annihilation_model)", "builder/search/assumptions.py (its call: stats as the boss)"]
   status: proposed
+
+- id: model-mechb116-volcano-sprays-stay
+  title: "Volcano's sprays reach the boss only while it stays within the spray's disc around the Volcano: the sprays x bosses.stay_share(the disc's reach, the Volcano's life) (an OVERCOUNT: the boss stood on the Volcano all its life; MECHD9's survey x0.72)"
+  kind: model
+  model: volcano_channel_model
+  stats: ["volcano_fires_projectiles_every_x_ms", "base_skill_effect_duration"]
+  skill: [Volcano]
+  confidence: LOW
+  notes: >-
+    The eruption lands at release under the boss: not cut. The disc's reach is R57-5's 3 m x projectile speed
+    (UNVERIFIED). Rows: the boss standing still (the old reading), every move its mean length. An off-centre boss inside
+    the disc taking fewer hits is not read (the upper side, said).
+  sources: ["builder/search/models.py (volcano_channel_model's boss)", "builder/search/assumptions.py (its call: stats as the boss)"]
+  status: proposed

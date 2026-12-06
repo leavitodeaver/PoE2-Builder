@@ -105,3 +105,16 @@ def test_hayoxis_annihilation_lands_only_while_the_boss_is_still_in_its_column()
     assert "still within the 1.7 m column 7 s after" in basis and "standing still x1" in basis
     # the eruptions a second (the note's value) are unchanged: the hits on the boss are cut
     assert moved[1][0]["value"] == still[1][0]["value"]
+
+
+def test_volcanos_sprays_reach_the_boss_only_while_it_stays_in_their_disc():
+    sets = [{"label": "Eruption", "AverageDamage": 100.0}, {"label": "Projectiles", "AverageDamage": 20.0}]
+    main = Skill.of({"name": models.VOLCANO, "group": 1, "levelStats": {}, "cooldownRecovery": 1.0})
+    still = models.volcano_channel_model(main, "Eruption", sets, cast_rate=0.5)
+    moved = models.volcano_channel_model(main, "Eruption", sets, cast_rate=0.5, boss=BOSS)
+    stay = bosses.stay_share(BOSS, 3.0, 8.0)[0]  # (an eruption every 10 s: each Volcano lives its 8 s)
+    assert 0 < stay < 1
+    assert moved[0][2]["value"] == pytest.approx(still[0][2]["value"] * stay, abs=2e-3)
+    # the eruption's own parts are unchanged
+    assert moved[0][0]["value"] == still[0][0]["value"] and moved[0][1]["value"] == still[0][1]["value"]
+    assert "within its 3.00 m disc" in moved[1][0]["basis"] and "standing still x" in moved[1][0]["basis"]

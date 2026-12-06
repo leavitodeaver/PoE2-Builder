@@ -37284,6 +37284,12 @@ VOLCANO_STAGES, VOLCANO_MORE, VOLCANO_PROJECTILES = 4, 1.5, 4
 # - the Slam sprays' wider 0.8 m burst isn't used (the timed one's, lower); a second Volcano under "+1 to Limit" isn't.
 VOLCANO_SPRAY_EVERY, VOLCANO_SLAM_LIMIT, VOLCANO_SECONDS = 0.5, 10.0, 8.0
 VOLCANO_SPRAY_REACH, VOLCANO_SPRAY_COUNT, VOLCANO_SPRAY_RADIUS = 3.0, 5.0, 0.6  # m, projectiles, m (R57-5's base values)
+# (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; MECHD9's survey "Volcano 8 s, 3 m": x0.72 on the default
+# boss; an OVERCOUNT) The Volcano stays where it erupted (under the boss) and sprays for its life `up`; its sprays reach the
+# boss only while it stays within the spray's disc: x bosses.stay_share(the disc's reach, up) on the sprays (the
+# eruption itself lands at release, under the boss: not cut). Rows: the boss standing still (the old reading), every
+# move its mean length. The hits a spray keep R57-5's boss-at-the-centre geometry (an off-centre boss inside the disc
+# takes fewer: not read, the upper side of this cut, said).
 
 
 def volcano_spray_hits(sets: list[dict], boss_radius: float, speed_mod: float = 1.0) -> tuple[float, float, str]:
@@ -37301,7 +37307,7 @@ def volcano_spray_hits(sets: list[dict], boss_radius: float, speed_mod: float = 
 def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dict],
                           forbidden: set[str] = frozenset(), dodges: float = 0.0, cast_rate: float = 0.0,
                           slams: tuple[float, str] = (0.0, ""), lifetime: float = 0.0, boss_radius: float = 0.5,
-                          speed_mod: float = 1.0) -> tuple[list[dict], list[dict]]:
+                          speed_mod: float = 1.0, boss: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Volcano's eruption channelled to its best stage count against PoB's one hit a cast time (see above). `dodges` the
     dodge rolls a second the build makes anyway, `cast_rate` its casts a second (R42-25's row); `slams` (the build's
     Slams a second, which), `lifetime` the Volcano's duration (s; 0: its base 8 s) for the sprays (MECHB60; in the
@@ -37332,6 +37338,14 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
             per = projectile / (eruption * cast_rate)
             hits, n, hits_how = volcano_spray_hits(sets, boss_radius, speed_mod)
             spray_gain = (timed + slammed) * hits * per
+            if boss is not None:  # (MECHB116: the boss stays within the spray's disc for stay_share of its life)
+                v_reach = VOLCANO_SPRAY_REACH * (speed_mod if speed_mod > 0 else 1.0)
+                v_stay, v_how = bosses.stay_share(boss, v_reach, up)
+                v_fixed = bosses.stay_share(boss, v_reach, up, moves="fixed")[0]
+                rows += (f"; the sprays with the boss standing still x{factor + spray_gain:.3f}; every move its mean "
+                         f"length x{factor + spray_gain * v_fixed:.3f}")
+                spray_gain *= v_stay
+                hits_how += f"; the boss within its {v_reach:.2f} m disc {v_how} (MECHB116, the one rule)"
             spray_how = (f"; its sprays (\"Fires Projectiles every {VOLCANO_SPRAY_EVERY:g} seconds, or when Slammed\"): "
                          f"each Volcano lives {up:.2f} s (its {life:g} s, or until the next eruption's recast removes it: "
                          f"Limit 1, HIGH), {timed:.2f} timed sprays a second"
