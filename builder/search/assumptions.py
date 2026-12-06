@@ -7612,7 +7612,7 @@ class Assumptions:
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)
-        danse_mods, danse_notes = models.danse_macabre_model(found, supports, spikes)  # (MECH-B: Danse Macabre's second skeleton)
+        danse_mods, danse_notes = models.danse_macabre_model(found, supports, spikes, texts)  # (MECH-B: Danse Macabre's second skeleton)
         hand_mods, hand_notes = hand_mods + danse_mods, hand_notes + danse_notes
         lust_mods, lust_notes = models.lust_for_sacrifice_model(texts, found, supports, spikes,
                                                                getattr(build, "offering_spikes", None))  # (MECHB39: Lust for Sacrifice)

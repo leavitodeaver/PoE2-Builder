@@ -153,3 +153,19 @@ def test_ice_armour_covers_the_side_with_most_minions_and_lowers_deaths():
     armoured = models.minion_boss_kills(models.with_taken({}, 0.6), *args[1:])[0]
     assert iced == pytest.approx(0.5 * plain + 0.5 * armoured) and armoured <= plain
     assert iced_kills(models.minion_boss_kills, 0.0) is models.minion_boss_kills
+
+
+# --- (MECHB112) Umbral Well: no Skeleton stands (JEWEL17's OVERCOUNT) ---
+
+def test_umbral_well_leaves_danse_macabre_and_lust_for_sacrifice_no_skeletons():
+    well = ["Skeletal Minions you would create instead grant you Umbral Souls for each Minion you would have created"]
+    assert models.umbral_well(well) and not models.umbral_well([])
+    skel = Skill("Skeletal Warrior", group=3, summon={"limit": 4, "duration": 0, "persistent": True, "skeleton": True})
+    pain = Skill("Pain Offering", group=1)
+    supports = {1: [models.DANSE_MACABRE]}
+    assert models.danse_macabre_model([pain, skel], supports)[1][0]["value"] != "0%"
+    assert models.danse_macabre_model([pain, skel], supports, None, well)[1][0]["value"] == "0%"
+    line = ["50% increased Minion Damage while you have at least two different active Offerings"]
+    both = [pain, Skill("Soul Offering", group=2), skel]
+    assert models.lust_for_sacrifice_model(line, both, {})[1][0]["value"] == "+50%"
+    assert models.lust_for_sacrifice_model(line + well, both, {})[1][0]["value"] == "+0%"

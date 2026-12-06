@@ -31870,8 +31870,24 @@ def danse_share(every: float, skeletons: list[Skill], count: int, revive: float,
         f"{casts * every:g} s of every {cycle:.3g} s")
 
 
+# Umbral Well (MECHB112; JEWEL17's OVERCOUNT via the manager 5 Dec 18:54): the Abyssal Lich notable (PassiveSkills
+# AscendancyAltWitch1Notable2, stat ascendancy_lich_skeletons_are_buffs_instead_of_minions) "Skeletal Minions you would
+# create instead grant you Umbral Souls for each Minion you would have created": with it no Persistent Skeleton stands,
+# so Danse Macabre's second Skeleton and Lust for Sacrifice's Skeletons to skewer are none (PoB's ModParser 3196 flags
+# UmbralWell and CalcPerform 1360 only turns the Skeletons' damage off). Read from the line's text (UMBRAL_WELL_LINE).
+# GAP (UNVERIFIED, a research question): what an Offering targets with no Skeleton under Umbral Well (the keyword says
+# "target an active Skeleton"); the Offering itself is left as PoB scores it.
+UMBRAL_WELL_LINE = re.compile(r"^Skeletal Minions you would create instead grant you Umbral Souls", re.I)
+
+
+def umbral_well(texts: list[str] | None) -> bool:
+    """(MECHB112) whether the build's lines hold Umbral Well (no Skeleton minions stand)."""
+    return any(UMBRAL_WELL_LINE.search(str(t).strip()) for t in texts or [])
+
+
 def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | None,
-                        durations: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+                        durations: dict[str, float] | None = None, texts: list[str] | None = None
+                        ) -> tuple[list[dict], list[dict]]:
     """Danse Macabre's Offerings count only the share of the fight the build's skeletons let them keep up (see above)."""
     offerings = [s for s in skills if s.name in OFFERING_SECONDS and s.group is not None
                  and DANSE_MACABRE in (supports or {}).get(s.group, [])]
@@ -31879,6 +31895,8 @@ def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | No
         return [], []
     skeletons = [s for s in skills if s.summon and s.summon.get("persistent") and "Skelet" in s.name
                  and not number(s.summon.get("duration"))]
+    if umbral_well(texts):  # (MECHB112: Umbral Well, no Skeleton stands)
+        skeletons = []
     count = int(sum(number(s.summon.get("limit")) for s in skeletons))
     revive, how = revive_seconds(skeletons) if skeletons else (RESUMMON_SECONDS, "no skeletons")
     mods, notes = [], []
@@ -32069,6 +32087,8 @@ def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: di
     offerings = {s.name: s for s in skills if s.name in OFFERING_SECONDS and s.group is not None}
     skeletons = [s for s in skills if s.summon and s.summon.get("persistent") and is_skeleton(s)
                  and not number(s.summon.get("duration"))]
+    if umbral_well(texts):  # (MECHB112: Umbral Well, no Skeleton stands to skewer)
+        skeletons = []
     count = int(sum(number(s.summon.get("limit")) for s in skeletons))
     share, parts = 0.0, []
     if len(offerings) < 2:
