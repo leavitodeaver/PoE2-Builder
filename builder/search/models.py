@@ -44460,6 +44460,51 @@ def life_sacrifice_budgets(recovery: float, demands: dict[str, float]) -> dict[s
     return {k: recovery * max(number(d), 0.0) / total for k, d in demands.items()}
 
 
+# A tamed beast's / Bound Undead's "Explodes Nearby Corpses" (MECHC99; the coverage ranking's open beast template
+# "Detonate Corpses", MonsterCorpseExploder1, an UNDERCOUNT: the catalog's kind "object", read as 0). Its player twin's
+# helper (PlayerMonsterCorpseExploder1, object Metadata/Monsters/MonsterMods/Player/CorpseExploder) uses
+# PlayerMonsterDetonateDeadArchnemesis (game 26744644 GrantedEffectStatSets 5563): 117-175 Fire (its level row's
+# BaseResolvedValues; the level they're resolved at UNVERIFIED, as BEAST3's novas) plus corpse_explosion_monster_life_%
+# 8 (the monster's own copy: 1), a 0.6 s cooldown, an area (radius -20%). Rollable on a beast (spawn: default 1, magic
+# 0; monster level 16+). Read: each corpse explodes once, at most one every 0.6 s; corpses = the boss preset's adds killed
+# a second (bosses.kill_stats: the build's own fight, never a flat rate; a lone boss: 0, said), each worth 117-175 + 8% of
+# the add's Life (bosses.add_life), after the boss's Fire resistance, x the share of the fight the beast is alive
+# (beast_alive). The beast's own hit: outside PoB, unscaled by your modifiers (BEAST3's reading). Assumed, LOW: the adds
+# die beside the boss (they come to you while you fight it) and the boss stands in the corpse's blast (row: corpses away
+# from the boss, 0). Caveats checked: the build's own corpse users (Detonate Dead, Sacrifice, ...) take the same corpses
+# (not shared here: an OVERCOUNT lead where a build has both, LOW, said); your own minions' corpses not counted (whether
+# a player minion leaves a corpse it can explode: UNVERIFIED); the mod choice (Assumptions.choose_beast_mods' trials)
+# doesn't see it (a lower reading for the choice; the final score does).
+BEAST_CORPSE_MOD = "MonsterCorpseExploder1"
+BEAST_CORPSE_ENTRY = "model-mechc99-beast-detonate-corpses"
+
+
+def beast_corpse_dps(mod_ids: list[str], adds_per_second: float, add_life: float, fire_res: float,
+                     alive: float = 1.0, forbidden: set[str] = frozenset(),
+                     catalog: dict | None = None) -> tuple[float, str]:
+    """(DPS on the boss, how) of a kept "Explodes Nearby Corpses" (see above); (0, "") without the mod."""
+    if BEAST_CORPSE_MOD not in list(mod_ids or [])[:BEAST_KEEP] or BEAST_CORPSE_ENTRY in forbidden:
+        return 0.0, ""
+    mod = (catalog or beast_catalog())["mods"].get(BEAST_CORPSE_MOD) or {}
+    daemon = next((d for d in mod.get("daemon") or [] if d.get("hit")), None)
+    if daemon is None:
+        return 0.0, "Explodes Nearby Corpses: no explosion in the catalog: 0"
+    lo, hi = (daemon["hit"].get("Fire") or [0, 0])[:2]
+    pct = number((daemon.get("stats") or {}).get("corpse_explosion_monster_life_%"))
+    cooldown = number(daemon.get("cooldown")) or 0.6
+    adds = max(number(adds_per_second), 0.0)
+    if adds <= 0:
+        return 0.0, "Explodes Nearby Corpses: no add dies in this fight (a lone boss), so no corpse: 0"
+    rate = min(1.0 / cooldown, adds)
+    each = ((lo + hi) / 2 + pct / 100 * max(number(add_life), 0.0)) * (1 - number(fire_res) / 100)
+    share = min(max(number(alive), 0.0), 1.0)
+    dps = rate * each * share
+    return dps, (f"Explodes Nearby Corpses: {rate:.3f} corpses/s (the boss's adds killed {adds:.3f}/s, at most one every "
+                 f"{cooldown:g} s) x ({lo:g}-{hi:g} Fire + {pct:g}% of an add's {number(add_life):,.0f} Life) after the "
+                 f"boss's {number(fire_res):g}% Fire resistance x {share:.0%} alive = {dps:,.1f} a second (LOW: the adds "
+                 "taken to die beside the boss; row: corpses away from it, 0; the build's own corpse users not shared)")
+
+
 # Shattering Spite's Life Leech at 10 lances (MECHC94; the coverage ranking's open shattering_spite_life_leech_%_with_#_lances,
 # an UNDERCOUNT of Life recovery). ShatteringSpitePlayer (PoB act_dex.lua): shattering_spite_life_leech_%_with_10_lances 10
 # and the flag life_leech_also_recovers_based_on_elemental_damage_types; shattering_spite.csd: "Leech {0}% of Physical

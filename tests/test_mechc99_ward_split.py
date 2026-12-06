@@ -107,3 +107,37 @@ def test_life_sacrificed_on_use_comes_off_the_ward_budget_first(monkeypatch):
         monkeypatch.setattr(_Build, "sacrifice_life", (450.0, "Extraction"), raising=False)
         out, budget, how = b.ward_life_split([], ["nothing"], feeds)
         assert out is feeds and budget == pytest.approx(50.0)
+
+
+# MECHC99: a tamed beast's "Explodes Nearby Corpses" (MonsterCorpseExploder1) on the boss preset's adds' corpses
+def test_beast_corpse_explosions_follow_the_fights_adds():
+    mods = [models.BEAST_CORPSE_MOD]
+    dps, how = models.beast_corpse_dps(mods, 0.0222, 32956.0, 15.0)  # Atziri's adds
+    assert dps == pytest.approx(0.0222 * ((117 + 175) / 2 + 0.08 * 32956) * 0.85)
+    assert "LOW" in how and "8% of an add's" in how
+    # never faster than one every 0.6 s
+    fast, _ = models.beast_corpse_dps(mods, 10.0, 1000.0, 0.0)
+    assert fast == pytest.approx((146 + 80) / 0.6)
+    # a lone boss: no corpse, 0 (said); half alive: half
+    assert models.beast_corpse_dps(mods, 0.0, 1000.0, 0.0)[0] == 0.0
+    assert "lone boss" in models.beast_corpse_dps(mods, 0.0, 1000.0, 0.0)[1]
+    assert models.beast_corpse_dps(mods, 0.0222, 32956.0, 15.0, 0.5)[0] == pytest.approx(dps / 2)
+    # not kept, or forbidden: nothing
+    assert models.beast_corpse_dps(["MonsterFlameBeacons1"], 1.0, 1.0, 0.0) == (0.0, "")
+    assert models.beast_corpse_dps(mods, 1.0, 1.0, 0.0, forbidden={models.BEAST_CORPSE_ENTRY}) == (0.0, "")
+    # only the first four kept mods count
+    assert models.beast_corpse_dps(["a", "b", "c", "d", models.BEAST_CORPSE_MOD], 1.0, 1.0, 0.0) == (0.0, "")
+
+
+def test_beast_corpse_line_is_an_added_source(monkeypatch):
+    from builder.search import assumptions
+    a = _assumptions(monkeypatch, None)
+    monkeypatch.setattr(assumptions.Assumptions, "beast_boss_stats", lambda self: {"_boss": "Atziri, the Red Queen"})
+    note = {"basis": "kept mods"}
+    lines = a.beast_corpse_line({"mods": [models.BEAST_CORPSE_MOD], "group": 3, "alive": 1.0}, note)
+    assert len(lines) == 1 and lines[0]["tag"] == models.BEAST_TAG and lines[0]["name"] == "AddedBeastCorpses3"
+    assert models.added_total(lines) == pytest.approx(models.beast_corpse_dps(
+        [models.BEAST_CORPSE_MOD], 0.022222222222222223, 32956.0, 15.0)[0], abs=0.01)
+    assert "Explodes Nearby Corpses" in note["basis"]
+    monkeypatch.setattr(assumptions.Assumptions, "beast_boss_stats", lambda self: {"_boss": "Pinnacle (worst case)"})
+    assert a.beast_corpse_line({"mods": [models.BEAST_CORPSE_MOD], "group": 3}) == []

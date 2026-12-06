@@ -12500,6 +12500,28 @@ class Assumptions:
         out = {**feeds, "life_recovery": budgets["attack"]} if "attack" in budgets else feeds
         return out, budgets.get("animus"), how
 
+    def beast_corpse_line(self, companion: dict, note: dict | None = None) -> list[dict]:
+        """(MECHC99, models.BEAST_CORPSE_MOD's note) A Tamed Companion's kept "Explodes Nearby Corpses" as an added
+        source on the boss (models.added_input, BEAST_TAG): the boss preset's adds killed a second and their Life
+        (bosses.kill_stats), its Fire resistance, the beast's alive share (the companion dict's "alive", as
+        beast_mod_lines passes it). `note`: the beast's play-guide note, its basis extended with how. HOOK (HOOKS.md):
+        `mods += self.beast_corpse_line(c, note)` in beast_mod_lines' loop."""
+        from builder.search import bosses
+
+        stats = self.beast_boss_stats()
+        kills = bosses.kill_stats(stats["_boss"])
+        forbidden = set(getattr(getattr(getattr(self.build, "ctx", None), "request", None), "forbid_ledger_entries",
+                                None) or ())
+        dps, how = models.beast_corpse_dps(companion.get("mods") or [], number(kills.get(bosses.KILLS_STAT)),
+                                           number(kills.get(bosses.ADD_LIFE_STAT)),
+                                           number(getattr(bosses.of(stats), "fire", 0)),
+                                           number(companion.get("alive", 1.0)), forbidden)
+        if how and note is not None:
+            note["basis"] = (note.get("basis") or "") + ". " + how
+        if dps <= 0:
+            return []
+        return [{**models.added_input(f"BeastCorpses{companion.get('group')}", dps), "tag": models.BEAST_TAG}]
+
     def _animus_inputs(self, skills: list[dict]) -> tuple[dict, float, float, float] | None:
         """(MECHC93) Animus Exchange's (level stats, cooldown after the build's recovery, maximum Life, the Life the build
         recovers a second as ward_feeds reads it), or None without the skill."""

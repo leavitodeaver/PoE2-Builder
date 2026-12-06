@@ -19,3 +19,21 @@
   sources: ["builder/search/models.py (LIFE_SPLIT_ENTRY, ward_sacrifice_spend, animus_exchange_spend, life_sacrifice_budgets)",
             "builder/search/assumptions.py (ward_life_split, _animus_inputs, animus_exchange_ward, _ward_income)"]
   status: proposed
+
+- id: model-mechc99-beast-detonate-corpses
+  title: "A tamed beast's / Bound Undead's 'Explodes Nearby Corpses' (MonsterCorpseExploder1) on the boss preset's adds' corpses"
+  kind: model
+  model: models
+  skill: [Tamed Companion]
+  confidence: LOW
+  notes: >-
+    (MECHC99; models.BEAST_CORPSE_MOD's note) models.beast_corpse_dps / Assumptions.beast_corpse_line: the player twin's
+    PlayerMonsterDetonateDeadArchnemesis (117-175 Fire + 8% of the corpse's Life, 0.6 s cooldown; game 26744644) on
+    the boss preset's adds killed a second (bosses.kill_stats; a lone boss: 0) and their Life (bosses.add_life), after
+    the boss's Fire resistance, x the beast's alive share; outside PoB, unscaled by your modifiers. LOW: the adds taken to
+    die beside the boss (row: away from it, 0). The build's own corpse users aren't shared (an OVERCOUNT lead, LOW).
+    Sizes: Atziri ~53 a second, the King in the Mists ~9, the worst-case default 0. WAITS HOOK: one line in BEAST's
+    Assumptions.beast_mod_lines (HOOKS.md). The mod choice doesn't see it (a lower reading for the choice).
+  sources: ["builder/search/models.py (BEAST_CORPSE_MOD, BEAST_CORPSE_ENTRY, beast_corpse_dps)",
+            "builder/search/assumptions.py (beast_corpse_line)", "builder/data/beast_mods.json (MonsterCorpseExploder1)"]
+  status: proposed
