@@ -6399,6 +6399,19 @@ class Assumptions:
             mods, notes = mods + cry_mods, notes + cry_notes
         supports = {g["index"]: [x["name"] for x in g["gems"] if x["support"] and x.get("enabled", True)]
                     for g in build.groups()}
+        build.boss_cooldown_slow, pg_notes = None, []  # (MECHD19: Persistent Ground III, bosses.COOLDOWN_SLOW_INPUT)
+        pg_groups = {g for g, names in supports.items() if models.PG_SLOW_GEM in names}
+        if pg_groups:
+            pg_main = main is not None and main.group in pg_groups
+            pg_seconds = (persistent_ground(build, main.group, main.name, number(stats.get("Duration")))[0]
+                          if pg_main and number(stats.get("Duration")) > 0 else 0.0)
+            pg_side = sorted({s.name for s in found if s.group in pg_groups and s is not main})
+            build.boss_cooldown_slow, pg_notes = models.ground_cooldown_slow(
+                -30.0, number(stats.get("Speed")) if pg_main else 0.0, pg_seconds, main.name if pg_main else "",
+                pg_side)
+            if build.boss_cooldown_slow:
+                from builder.search import bosses as pg_bosses
+                stats = {**stats, pg_bosses.COOLDOWN_SLOW_INPUT: build.boss_cooldown_slow}
         self.harvest_deaths = None  # (MECHD17: Essence Harvest's Recoup; read by mechd_extra_income)
         if any(models.ESSENCE_HARVEST in names for names in supports.values()):
             self.harvest_deaths = (list(found), models.minion_deaths(found, main, stats), dict(supports))
@@ -7254,6 +7267,7 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + annihilation_mods, hand_notes + annihilation_notes
         build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates,
                                                     line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
+        hand_notes = hand_notes + pg_notes  # (MECHD19: Persistent Ground III's note, set above)
         if any(models.AMANAMU in names for names in supports.values()):  # (MECHD19: Amanamu's Tithe, R93-3)
             tt_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                          or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),

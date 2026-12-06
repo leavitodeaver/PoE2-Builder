@@ -60,3 +60,31 @@ def test_tithe_without_support_or_deaths():
 def test_mechd19_ledger_marks_its_stats():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, models.AMANAMU_STAT, models.AMANAMU) == ("model", models.AMANAMU_ENTRY)
+
+
+def test_persistent_ground_three_slows_the_boss_cooldown_moves():
+    from builder.search import bosses
+    slow, notes = models.ground_cooldown_slow(-30.0, 0.5, 4.0, "Gas Arrow", ["Spark"])
+    assert slow[0] == 0.3 and notes[0]["entry"] == models.PG_SLOW_ENTRY and "Spark" in notes[0]["basis"]
+    half, _ = models.ground_cooldown_slow(-30.0, 0.1, 5.0, "Gas Arrow")
+    assert abs(half[0] - 0.15) < 1e-12
+    assert models.ground_cooldown_slow(-30.0, 0.0, 5.0, "")[0] is None
+    base = {"_boss": "The Aberration"}
+    rate, metres, _ = bosses.relocations(base)
+    slowed, metres2, how = bosses.relocations({**base, bosses.COOLDOWN_SLOW_INPUT: slow})
+    assert rate > 0 and abs(slowed - rate * 0.7) < 1e-12 and metres2 == metres and "Persistent Ground III" in how
+    assert bosses.relocations({**base, bosses.COOLDOWN_SLOW_INPUT: slow}, "skills") == bosses.relocations(base, "skills")
+
+
+def test_held_boss_passes_the_cooldown_slow():
+    from types import SimpleNamespace
+
+    from builder.search import bosses
+    build = SimpleNamespace(boss_cooldown_slow=(0.3, "x"))
+    assert bosses.held_boss(build)[bosses.COOLDOWN_SLOW_INPUT] == (0.3, "x")
+    assert bosses.COOLDOWN_SLOW_INPUT not in bosses.held_boss(SimpleNamespace())
+
+
+def test_mechd19_persistent_ground_entry():
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, models.PG_SLOW_STAT, models.PG_SLOW_GEM) == ("model", models.PG_SLOW_ENTRY)

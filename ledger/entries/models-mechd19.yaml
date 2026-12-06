@@ -23,3 +23,24 @@
   sources: ["scratch/manager/research/amanamus-tithe-abyssal-pool-r93.md", "builder/search/models.py amanamu_tithe_model",
             "builder/data/beast_mods.json", "scratch/manager/research/beast-storms-mines-shells-r94.md"]
   status: proposed
+
+- id: model-mechd19-persistent-ground-slow
+  title: "Persistent Ground III: a boss in the supported skill's ground recovers its cooldowns 30% slower (its cooldown moves come less often)"
+  kind: model
+  model: skill_models
+  stats: ["ground_effects_apply_cooldown_speed_+%_final"]
+  skill: ["Persistent Ground III"]
+  confidence: LOW
+  notes: "models.ground_cooldown_slow via Assumptions.models (after the supports map) into stats[bosses.COOLDOWN_SLOW_INPUT]
+    and Build.boss_cooldown_slow (bosses.held_boss passes it); bosses.relocations multiplies the boss's tallied moves by
+    (1 - share x 0.3): the share of the fight it stands in the MAIN skill's ground (min(1, uses x the ground's seconds,
+    PoB's Duration with Persistent Ground's +50%), laid at the boss, LOW). Its moves (RELOCATE_SKILLS: dashes, leaps,
+    charges, teleports used off cooldown) are the boss model's cooldown-gated behaviour that moves a number (the stay /
+    chase / totem-range readers); the video tallies are taken to be those moves (LOW; row none slowed). Its hit cadence
+    is not moved: HIT_EVERY's model has the boss act back to back, freed time going to its filler (hits a second
+    unchanged; which way the skill mix moves damage taken: UNVERIFIED). A side skill's ground isn't traced (0, an
+    undercount, said). Stat: SupportPersistentGroundPlayerThree constantStats -30 (vendored sup_str.lua 5594-5595);
+    PoB maps it nowhere (checked: grep of src/Modules and SkillStatMap.lua)."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua 5560-5600", "builder/search/bosses.py cooldown_slow",
+            "builder/search/models.py ground_cooldown_slow"]
+  status: proposed

@@ -553,6 +553,10 @@ def relocations(stats: dict | None = None, reading: str = "headline", gain: bool
     rate, metres, how = _relocations(stats, reading, gain)
     if reading == "skills" or rate <= 0:
         return rate, metres, how
+    slow, slow_how = cooldown_slow(stats)  # (MECHD19: Persistent Ground III's slower Cooldown Recovery)
+    if slow > 0:
+        rate *= 1 - slow
+        how += f"; x{1 - slow:.3f}: {slow_how}"
     held, held_how = held_share(stats)
     if held <= 0:
         return rate, metres, how + (f"; {held_how}" if held_how else "")
@@ -839,6 +843,28 @@ def held_share(stats: dict | None) -> tuple[float, str]:
     return _joined(parts)
 
 
+# Persistent Ground III (MECHD19; GEM70's note to MECH-D, 5 Dec 19:10): "lowering the Cooldown Recovery Speed of affected
+# Enemies" (ground_effects_apply_cooldown_speed_+%_final -30 on SupportPersistentGroundPlayerThree, the vendored
+# sup_str.lua 5594-5595, beside ground_effect_duration_+% 50): an enemy standing in a Ground Surface of a supported skill
+# recovers its cooldowns 30% slower, so a skill gated by its cooldown comes 0.7x as often while it stands there. In
+# the boss model the cooldown-gated behaviour that moves a number is its RELOCATIONS (RELOCATE_SKILLS: dashes, leaps,
+# charges, teleports, each used off cooldown; the video tallies are taken to be those moves, LOW: walks aren't
+# cooldown-gated; row: none of them slowed), read by the stay / chase / totem-range readers. Its hit cadence is NOT
+# moved: HIT_EVERY's model has the boss act back to back, so time a cooldown skill frees goes to its filler (hits a
+# second unchanged; the mix of skills shifts, not split by size here: UNVERIFIED which way it moves damage taken).
+# stats[COOLDOWN_SLOW_INPUT] = (the share of its moves lost: the share of the fight the boss stands in such ground x
+# 0.3, how), set by Assumptions.models from models.ground_cooldown_slow; held_boss passes Build.boss_cooldown_slow.
+COOLDOWN_SLOW_INPUT = "_boss_cooldown_slow"
+
+
+def cooldown_slow(stats: dict | None) -> tuple[float, str]:
+    """(the share of the boss's cooldown-gated moves lost to slower Cooldown Recovery, how); (0, "") without one."""
+    given = (stats or {}).get(COOLDOWN_SLOW_INPUT)
+    if not given:
+        return 0.0, ""
+    return min(max(float(given[0]), 0.0), 1.0), str(given[1])
+
+
 def held_boss(build) -> dict:
     """(MECHD11) {"_boss": the request's boss (DEFAULT without one), HELD_INPUT: the build's hold (Build.boss_held, the
     conditions resolver's held_share, Time Freeze and the Stun Duration lines included)}: the boss stats a reader that
@@ -846,7 +872,9 @@ def held_boss(build) -> dict:
     resolved hold, the name alone (the tally as it is)."""
     name = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or DEFAULT
     held = getattr(build, "boss_held", None)
-    return {"_boss": name, HELD_INPUT: held} if held is not None else {"_boss": name}
+    out = {"_boss": name, HELD_INPUT: held} if held is not None else {"_boss": name}
+    slow = getattr(build, "boss_cooldown_slow", None)  # (MECHD19: Persistent Ground III)
+    return {**out, COOLDOWN_SLOW_INPUT: slow} if slow else out
 
 # The default boss: ONE INVENTED WORST-CASE PINNACLE (the user's decision, 12 Nov 2026, via the manager: "invent a
 # pinnacle boss that ... takes the highest stats of each and combines them (within reason), so builds return

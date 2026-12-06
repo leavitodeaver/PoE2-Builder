@@ -23614,6 +23614,40 @@ def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, su
         "play": (f"Keep killing your {names} (the build's own sources above): each death has a 50% chance to give you an "
                  "Abyssal Monster Modifier for 20 s, up to 3.")}]
 
+
+# Persistent Ground III's slower Cooldown Recovery on enemies in the ground (MECHD19; bosses.COOLDOWN_SLOW_INPUT's note):
+# the share of the boss's cooldown-gated moves lost = (the share of the fight it stands in a supported skill's Ground
+# Surface) x 30%. The ground share: the MAIN skill's grounds laid at the boss (LOW: the play), min(1, uses a second x the
+# ground's seconds: PoB's Duration with Persistent Ground's +50% where PoB's own doesn't hold it, persistent_ground);
+# several grounds overlap, so no more than 1. A side skill's ground isn't traced (0, an undercount, said). The boss
+# walking out of the ground isn't read here (the relocations it slows are what move it: a small overcount of the share).
+PG_SLOW_STAT = "ground_effects_apply_cooldown_speed_+%_final"
+PG_SLOW_GEM = "Persistent Ground III"
+PG_SLOW_ENTRY = "model-mechd19-persistent-ground-slow"
+
+
+def ground_cooldown_slow(pct: float, uses: float, seconds: float, main: str, side: list[str] | None = None
+                         ) -> tuple[tuple[float, str] | None, list[dict]]:
+    """((bosses.COOLDOWN_SLOW_INPUT's value) or None, notes) for a ground of `seconds` laid `uses` times a second by the
+    main skill `main` with `pct` (the stat, -30) on it; `side`: supported skills other than the main (not traced)."""
+    label = "Persistent Ground III: the boss in your ground recovers its cooldowns slower*"
+    side_how = (f"; {', '.join(side)}'s grounds (beside the main) not traced: 0, an undercount" if side else "")
+    if pct >= 0 or uses <= 0 or seconds <= 0:
+        why = ("no ground on the main skill" if not main else
+               f"{main}: no ground seconds or uses read ({uses:.2f}/s, {seconds:g} s)")
+        return None, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": PG_SLOW_ENTRY,
+                       "basis": why + side_how, "play": ""}]
+    share = min(1.0, uses * seconds)
+    slow = share * -pct / 100
+    how = (f"Persistent Ground III: the boss stands in {main}'s ground {share:.0%} of the fight ({uses:.2f} a second x "
+           f"{seconds:.3g} s, laid at the boss: LOW), recovering its cooldowns {-pct:g}% slower: {slow:.0%} fewer of its "
+           "cooldown moves (RELOCATE_SKILLS'; the tallied moves taken to be those, LOW; row: none slowed)")
+    return (slow, how), [{"label": label, "value": f"{slow:.0%} fewer boss moves", "confidence": "LOW",
+                          "entry": PG_SLOW_ENTRY,
+                          "basis": how + ". Its hits a second aren't moved (the boss acts back to back: freed time "
+                                   "goes to its filler, bosses.HIT_EVERY's note)" + side_how,
+                          "play": f"Keep the boss standing in {main}'s ground: its dashes and leaps come less often."}]
+
 AILMENT_BOSS =HEAVY_STUN_BOSS[0] / HEAVY_STUN_BOSS[1]  # the Arbiter of Ash's threshold over PoB's Pinnacle one (as stun)
 
 
