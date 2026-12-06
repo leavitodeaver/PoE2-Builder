@@ -434,6 +434,9 @@ TWO_READERS = {
     ("support_%_chance_to_trigger_deadly_current_on_shock", "model-read-cov66-coursing-current",
      "model-mechb108-coursing-current"):
         "the same pair as triggered_by_deadly_current_support",
+    ("stun_threshold_+%_while_channelling", "model-covu5-resonating-shield-alt-quality-stun", "model-mechb53-channelling-lines"):
+        "one model, two sources: MECHB53's channelling model reads the item / passive lines, COVU5 (c51d6bee) feeds it "
+        "Resonating Shield's own alternate-quality stat from levelStats (pob_on False): neither reads the other's source",
 }
 
 

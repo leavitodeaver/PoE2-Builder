@@ -61,5 +61,5 @@ def test_hazard_shred_model():
 def test_ledger_entries():
     entries = yaml.safe_load(Path("ledger/entries/items-covu6.yaml").read_text(encoding="utf-8"))
     ids = {e["id"] for e in entries}
-    assert ids == {"model-covu6-permafrost-cone-hazard", "model-covu6-hazard-shred"}
-    assert all(e["status"] == "proposed" and e["stats"] for e in entries)
+    assert ids == {"model-covu6-permafrost-cone-hazard", "model-covu6-hazard-shred", "unreachable-covu6-summon-companion-alt-quality"}
+    assert all(e["status"] == "proposed" and (e.get("stats") or e.get("match")) for e in entries)

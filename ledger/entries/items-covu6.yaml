@@ -48,3 +48,22 @@
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:7290-7291", "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua:1782-1783",
             "data/game-26650308/tables/PassiveSkills.json (hazards2)"]
   status: proposed
+
+- id: unreachable-covu6-summon-companion-alt-quality
+  title: "Summon Companion (SummonMercenaryCompanionPlayer)'s alternate quality \"companion_maximum_life_+%\": the gem isn't obtainable in 0.5 (RESEARCH94 R94-7)"
+  kind: gem_stat
+  match: '^companion_maximum_life_\+%$'
+  replace: []
+  skill: ["Summon Companion"]
+  confidence: MEDIUM
+  notes: >-
+    COVU6 (family 2's last). This entry covers the stat ON THE SUMMON COMPANION GEM ONLY, not companion Life from any
+    other source. The gem is not obtainable (RESEARCH94 R94-7, research/summon-companion-live-r94.md, MEDIUM; checked:
+    SkillGems 364 / BaseItemTypes 3935 "Summon Companion" has no uncut-gem tier (no CraftingTypes / CraftingLevel, R93-15's
+    test); our live.json (game 26650308) marks it "dead in files"; no ItemInherentSkills or passive grants it (GemEffects
+    365 referenced only by its own SkillGems row); PoB has no gem for it; second source poe2db Summon_Companion (version
+    tag 0.1.0) keeps unmarked deprecated pages, so it doesn't make it live; no patch line names it, which is not proof).
+    Nothing counted; re-check at the 1.0 patch (11 Dec).
+  sources: ["scratch/manager/research/summon-companion-live-r94.md (R94-7)", "data/game-26650308/tables SkillGems 364 / BaseItemTypes 3935",
+            "https://poe2db.tw/us/Summon_Companion"]
+  status: proposed
