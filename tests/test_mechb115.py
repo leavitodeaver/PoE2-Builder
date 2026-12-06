@@ -99,3 +99,27 @@ def test_rampage_left_alone_off_or_without_rate(monkeypatch):
     monkeypatch.setattr(models, "RAMPAGE_MOVE_SPEED", False)
     assert models.rampage_slam_model(main, {"speed": 1, "speedMod": 1.5}, 1.0) == ([], [])
 
+
+# --- Fissure branches: R93-8's side angles the headline (AUDIT61 A61-20), R96-6's rows ---
+def _fsets(**dps):
+    return [{"label": k.replace("_", " "), "TotalDPS": v, "Speed": 1.0} for k, v in dps.items()]
+
+
+def test_fissure_branches_headline_is_the_side_angles():
+    vf = Skill("Volcanic Fissure", 1, attack=True, melee=True)
+    level = {models.FISSURE_BASE_STAT: 1, "number_of_branching_fissures": 2}
+    upheaval = {models.FISSURE_EXTRA_STAT: 1}
+    seen = models.fissure_branch_reach("line", 0.4, 2.0, seen=True)[0]
+    mods, notes = models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level, upheaval,
+                                             [], 0.4, distance=2.0)
+    assert mods[0]["value"] == pytest.approx(100 * (2 + 4 * seen - 1), abs=0.01)
+    basis = notes[0]["basis"]
+    assert "LOW" in basis and "any direction (a70ccb08's reading" in basis
+    assert "0.5 m branch half-width" in basis and "1.5 m branch half-width" in basis
+    assert "anywhere along the main fissure" in basis and "UPPER" in basis
+
+
+def test_half_width_rows_match_r96_table():
+    # RESEARCH96's table at a 0.3 m boss, 2 m away: 0.131 / 0.225 / 0.356
+    for w, want in ((0.5, 0.131), (1.0, 0.225), (1.5, 0.356)):
+        assert models.fissure_branch_reach("line", 0.3, 2.0, half_width=w)[0] == pytest.approx(want, abs=0.001)

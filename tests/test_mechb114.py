@@ -100,6 +100,7 @@ def test_branch_reach_geometry():
 
 
 def test_volcanic_fissure_branches_per_fissure_at_reach(monkeypatch):
+    monkeypatch.setattr(models, "FISSURE_BRANCHES", "reach")  # (MECHB115: any direction is a row now)
     from builder.search.models import Skill
     vf = Skill("Volcanic Fissure", 1, attack=True, melee=True)
     level = {models.FISSURE_BASE_STAT: 1, "number_of_branching_fissures": 2}
@@ -116,7 +117,8 @@ def test_volcanic_fissure_branches_per_fissure_at_reach(monkeypatch):
                                       distance=2.0)[0][0]["value"] == pytest.approx(100 * (2 + 4 - 1), abs=0.01)
     monkeypatch.setattr(models, "FISSURE_BRANCHES", "use")
     assert models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level, upheaval, [], 0.4,
-                                      distance=2.0)[0][0]["value"] == pytest.approx(100 * (2 + 2 * reach - 1), abs=0.01)
+                                      distance=2.0)[0][0]["value"] == pytest.approx(
+        100 * (2 + 2 * models.fissure_branch_reach("line", 0.4, 2.0, seen=True)[0] - 1), abs=0.01)  # (MECHB115: seen)
 
 
 WELL = ["Skeletal Minions you would create instead grant you Umbral Souls for each Minion you would have created"]

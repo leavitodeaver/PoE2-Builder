@@ -36005,8 +36005,19 @@ FISSURE_BRANCH_STAT = "number_of_branching_fissures"
 FISSURE_BRANCH_DAMAGE_STAT = "branching_fissure_damage_+%_final"
 FISSURE_BRANCH_AREA_STAT = "branching_fissure_area_of_effect_+%_final"
 FISSURE_BRANCH_STATS = (FISSURE_BRANCH_STAT, FISSURE_BRANCH_DAMAGE_STAT, FISSURE_BRANCH_AREA_STAT)
-FISSURE_BRANCHES = (os.environ.get("POE2_FISSURE_BRANCHES", "reach").strip().lower() or "reach")
-FISSURE_SEEN_ANGLE = 40.0  # (degrees off the main line: the least R93-8 saw, the R93-8-angles row)
+# (MECHB115; AUDIT61 A61-20 and RESEARCH96 R96-6 via the manager 5 Dec 23:07 / 23:16, the brief's item 3) The HEADLINE
+# is now R93-8's SIDE ANGLES ("seen": a branch leaves 40+ deg off the line to the boss), lower than any direction and
+# matching both sources: patch 0.3.0 "Now creates two branches that emerge from either side of the main fissure" and
+# the one clip's angles (+132 / -163 deg; ~40-60 deg in another). LOW: no branch geometry in the game files (R96-6
+# checked every stat of VolcanicFissurePlayer / SupportBranchingFissuresPlayer(Two) and the GrantedEffects ids holding
+# "Fissure": no radius, width, angle, offset or length). Rows: any direction ("reach", a70ccb08's headline); the branch
+# half-width 0.5 / 1.5 m around the 1.0 m stand-in (any direction; R96-6's table, the most sensitive input); branches
+# starting ANYWHERE ALONG the main fissure (0.3.0's "either side of the main fissure"; the main fissure's length isn't
+# in the files, area-scaled: an UPPER row, between any direction and every start); every start ("start", ae1c4dbd's);
+# per use; none. POE2_FISSURE_BRANCHES: "seen" (headline), "reach", "start", "use".
+FISSURE_BRANCHES = (os.environ.get("POE2_FISSURE_BRANCHES", "seen").strip().lower() or "seen")
+FISSURE_SEEN_ANGLE = 40.0  # (degrees off the main line: the least R93-8 saw; the headline since MECHB115, A61-20)
+FISSURE_HALF_WIDTH_ROWS = (0.5, 1.5)  # m: R96-6's rows around FISSURE_HALF_WIDTH
 
 
 def fissure_branches(layout: str, level_stats: dict, support_stats: dict) -> tuple[float, float]:
@@ -36018,7 +36029,7 @@ def fissure_branches(layout: str, level_stats: dict, support_stats: dict) -> tup
 
 
 def fissure_branch_reach(layout: str, boss_radius: float, distance: float | None, area: float = 0.0,
-                         seen: bool = False) -> tuple[float, str]:
+                         seen: bool = False, half_width: float = FISSURE_HALF_WIDTH) -> tuple[float, str]:
     """(MECHB114, above; shared with GEM's molten_branches) (the share of branches that reach the boss, how): a nova's
     start at the boss (1); else a start under the player `distance` m from the boss centre (None: MELEE_DISTANCE 2 m),
     reaching it within boss_radius + the branch's half-width (`area`: the branches' less area, %), else the share of
@@ -36026,7 +36037,7 @@ def fissure_branch_reach(layout: str, boss_radius: float, distance: float | None
     if layout == "nova":
         return 1.0, "they start at the impact on the target: every branch at the boss (A61-7; R95-18 LOW-MEDIUM)"
     metres = number(distance) if distance and number(distance) > 0 else 2.0
-    half = FISSURE_HALF_WIDTH * math.sqrt(max(0.0, 1.0 + number(area) / 100.0))
+    half = half_width * math.sqrt(max(0.0, 1.0 + number(area) / 100.0))
     reach = max(number(boss_radius), 0.0) + half
     if metres <= reach:
         return 1.0, (f"their start under you, {metres:g} m from the boss centre, lies within its {boss_radius:g} m + "
@@ -36035,7 +36046,8 @@ def fissure_branch_reach(layout: str, boss_radius: float, distance: float | None
     share = max(0.0, angle - FISSURE_SEEN_ANGLE) / (180.0 - FISSURE_SEEN_ANGLE) if seen else angle / 180.0
     return share, (f"they start under you, {metres:g} m from the boss centre, outside its {boss_radius:g} m + the "
                    f"branch's {half:.2f} m; a branch leaving at a random angle crosses it within {angle:.1f} deg of the "
-                   f"line to it: {share:.0%} of them (" + ("R93-8's seen angles, all 40+ deg off the line"
+                   f"line to it: {share:.0%} of them (" + ("R93-8's seen angles, all 40+ deg off the line, and patch "
+                                                          "0.3.0's 'either side of the main fissure': LOW, AUDIT61 A61-20"
                                                           if seen else "directions uniform over the circle, LOW")
                    + "; A61-7)")
 
@@ -36074,10 +36086,13 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     per_fissure, branch_hit = fissure_branches(layout, level_stats, support_stats)  # (MECHB113, R93-8)
     # (MECHB114: R95-18 per Fissure, A61-7's reach; FISSURE_BRANCHES' rows)
     branch_area = number(support_stats.get(FISSURE_BRANCH_AREA_STAT))
-    reach, reach_how = fissure_branch_reach(layout, boss_radius, distance, branch_area)
-    seen_reach = fissure_branch_reach(layout, boss_radius, distance, branch_area, seen=True)[0]
+    any_reach, any_how = fissure_branch_reach(layout, boss_radius, distance, branch_area)
+    seen_reach, seen_how = fissure_branch_reach(layout, boss_radius, distance, branch_area, seen=True)
+    widths = [(w, fissure_branch_reach(layout, boss_radius, distance, branch_area, half_width=w)[0])
+              for w in FISSURE_HALF_WIDTH_ROWS]
     made = per_fissure * min(cap, base + extra + rage + chance)  # (each Fissure the use makes branches)
-    reading = FISSURE_BRANCHES if FISSURE_BRANCHES in ("reach", "start", "use") else "reach"
+    reading = FISSURE_BRANCHES if FISSURE_BRANCHES in ("seen", "reach", "start", "use") else "seen"
+    reach, reach_how = (any_reach, any_how) if reading == "reach" else (seen_reach, seen_how)
     branches = (per_fissure if reading == "use" else made) * (1.0 if reading == "start" else reach)
     branch_n = branches * branch_hit  # (the branches' hits on the boss, in Fissure hits)
     if (count * along + made <= 1.0 + 1e-9 and main.name not in FISSURE_BESIDE
@@ -36128,6 +36143,8 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     unbranched = scale(count * share * along)  # (MECHB113: R37-16's reading, no branch at the boss: a row)
     every_start = scale(count * share * along + made * branch_hit)  # (MECHB114: ae1c4dbd's reading, per Fissure)
     seen_rows = scale(count * share * along + made * seen_reach * branch_hit)
+    any_rows = scale(count * share * along + made * any_reach * branch_hit)  # (MECHB115: a70ccb08's headline, a row)
+    width_rows = [(w, scale(count * share * along + made * r * branch_hit)) for w, r in widths]
     per_use = scale(count * share * along + per_fissure * reach * branch_hit)
     if fissure > 0 and abs(factor - 1.0) < 1e-9:
         return [], []
@@ -36142,12 +36159,18 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
                    + (f", each at x{branch_hit:.2f} its Fissure's hit (Branching Fissures' less damage)"
                       if branch_hit != 1.0 else "")
                    + f"); {reach_how}: {branches:.2f} hit the boss as they travel"
-                   + {"reach": "", "start": " (POE2_FISSURE_BRANCHES=start: every start taken under the boss)",
+                   + {"seen": "", "reach": " (POE2_FISSURE_BRANCHES=reach: any direction)",
+                      "start": " (POE2_FISSURE_BRANCHES=start: every start taken under the boss)",
                       "use": " (POE2_FISSURE_BRANCHES=use: one set of branches a use)"}[reading]
                    if made > 0 else "")
-    branch_row = (f"; rows: no branch at the boss (R37-16's reading; a ranged slam): x{unbranched:.3f}; every branch "
+    branch_row = (f"; the branches LOW (no branch geometry in the game files: RESEARCH96 R96-6); rows: no branch at the "
+                  f"boss (R37-16's reading; a ranged slam): x{unbranched:.3f}; any direction (a70ccb08's reading, "
+                  f"{any_reach:.1%} reach): x{any_rows:.3f}; "
+                  + "; ".join(f"any direction at a {w:g} m branch half-width (R96-6): x{v:.3f}" for w, v in width_rows)
+                  + f"; branches starting anywhere along the main fissure (0.3.0: 'either side of the main fissure'; "
+                  f"its length isn't in the files: UPPER, between x{any_rows:.3f} and x{every_start:.3f}); every branch "
                   f"at the boss (ae1c4dbd's reading, a boss as big as the distance): x{every_start:.3f}; R93-8's seen "
-                  f"angles only: x{seen_rows:.3f}; one set of branches a use (the old reading): x{per_use:.3f}"
+                  f"angles (the headline): x{seen_rows:.3f}; one set of branches a use (the old reading): x{per_use:.3f}"
                   if made > 0 else "")
     parts = [f"{base:g} base"] + ([f"+{extra:g} from supports (Upheaval / Kaom's Madness)"] if extra else []) + (
         [f"+{rage:.2f} from its 10 Rage a use ({rage_how})"] if main.name in FISSURE_RAGE else []) + (
