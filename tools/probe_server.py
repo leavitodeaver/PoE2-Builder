@@ -248,6 +248,21 @@ def jobs_setting(spool: Path, default: int = JOBS_AT_ONCE) -> int:
         return max(1, min(MAX_JOBS, int(data.get("jobs", default))))
     except (TypeError, ValueError):
         return default
+
+
+# (5 Dec 2026, THE USER via the manager: "take off the time limits for now. you're essentially the only project running, so there's no
+# reason to cancel a poe2 run so another poe2 run can go instead") SPOOL/settings.json {"time_limit": false} (set with
+# `probe_server.py time-limit off`) turns off the stop at a run's own minutes (minutes x SERVER_SLOWDOWN), live. A run is then
+# published with NO_LIMIT_MINUTES as its minutes, so no client's own overdue cancel (tools/probe.py: minutes x SERVER_SLOWDOWN
+# + OVERDUE_SECONDS) fires either, whatever client version a lane runs. The memory stop and cancels are unchanged. Without the
+# setting (or with "time_limit": true) everything is as before.
+NO_LIMIT_MINUTES = 10 ** 6
+
+
+def time_limit_setting(spool: Path) -> bool:
+    """Does SPOOL/settings.json keep the stop at a run's own minutes? (True without a readable setting.)"""
+    data = _read_json(spool / "settings.json") or {}
+    return data.get("time_limit", True) is not False
 LONG_MINUTES = 30  # (PERF29) a request booked for more minutes than this is a LONG run (see long_rule)
 
 
@@ -623,6 +638,7 @@ class Server:
         self.end_at = self.started + minutes * 60 if minutes else None  # (tests: a server that ends by itself)
         self.running: dict[str, dict] = {}
         self.done = 0
+        self.timed = time_limit_setting(spool)  # (5 Dec: SPOOL/settings.json "time_limit"; read again at each reap)
         self.slot_set = f"probe-server-{name}"
         self.beat_path = spool / "servers" / f"{name}.json"
         self.holds = holds
@@ -684,7 +700,7 @@ class Server:
             "stop_at": self.end_at, "jobs_at_once": self.jobs_at_once, "confined": self.confined,
             "waiting": len(list((self.spool / "inbox").glob("*.json"))),
             "running": [{"id": rid, "label": job["request"].get("label", ""), "since": job["since"], "pid": job["proc"].pid,
-                         "minutes": job["minutes"], "held": bool(job["paused_at"]),
+                         "minutes": job["minutes"] if self.timed else NO_LIMIT_MINUTES, "held": bool(job["paused_at"]),
                          "paused_s": round(job["paused"] + ((_now() - job["paused_at"]) if job["paused_at"] else 0), 1)}
                         for rid, job in running],
             "done": self.done}
@@ -844,6 +860,7 @@ class Server:
         self.no_start = None if held or self.held else no_start
 
     def _reap(self) -> None:
+        timed = self.timed = time_limit_setting(self.spool)  # (5 Dec: no stop at a run's own minutes while it is off)
         for rid, job in list(self.running.items()):
             code = job["proc"].poll()
             error = ""
@@ -859,7 +876,7 @@ class Server:
                 elif job["peak_mb"] > MEMORY_STOP_MB:
                     error = (f"stopped: past {MEMORY_STOP_MB} MB ({job['peak_mb']:.0f} MB): too big for the server "
                              "(the client books it normally)")
-                elif ran > limit:
+                elif timed and ran > limit:
                     # (PERF26, 3 Dec) "stopped: past ..." for a probe too: every lane's client since 4008803d (25 Nov) books
                     # an error starting "stopped: past" normally. The old "stopped: the probe's own minutes ran out" matched
                     # no client's FALLBACK_ERRORS, so the client exited 1 and the work was lost (67 probes, 25 Nov - 3 Dec).
@@ -1045,6 +1062,9 @@ def main(argv: list[str]) -> int:
     jobs = sub.add_parser("jobs", help="(PERF27) how many runs at once (1-4): the running server follows it within seconds")
     jobs.add_argument("n", type=int, nargs="?")
     jobs.add_argument("--spool", default=str(SPOOL))
+    tl = sub.add_parser("time-limit", help="(5 Dec) on / off: stop a run at its own minutes; the running server follows within seconds")
+    tl.add_argument("state", choices=("on", "off"), nargs="?")
+    tl.add_argument("--spool", default=str(SPOOL))
     args = parser.parse_args(argv)
     spool = Path(args.spool)
     spool.mkdir(parents=True, exist_ok=True)
@@ -1074,6 +1094,14 @@ def main(argv: list[str]) -> int:
         return 0
     if args.what == "handover":
         return handover(spool)
+    if args.what == "time-limit":
+        if args.state is None:
+            print(f"probe_server: time limit: {'on' if time_limit_setting(spool) else 'off'} (settings.json)")
+            return 0
+        data = _read_json(spool / "settings.json") or {}
+        _write_json(spool / "settings.json", {**data, "time_limit": args.state == "on", "set": time.strftime("%Y-%m-%d %H:%M:%S")})
+        print(f"probe_server: time limit -> {args.state}; a running server with this code follows within seconds")
+        return 0
     if args.what == "jobs":
         if args.n is None:
             print(f"probe_server: runs at once: {jobs_setting(spool)} (settings.json; default {JOBS_AT_ONCE}, at most {MAX_JOBS})")

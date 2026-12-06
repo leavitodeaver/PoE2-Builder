@@ -378,6 +378,26 @@ def test_a_probe_past_its_minutes_is_stopped(server, queue_dir, tmp_path):
     assert "own minutes on the server" in (server / "server.log").read_text(encoding="utf-8")
 
 
+def test_with_the_time_limit_off_a_probe_past_its_minutes_finishes_on_the_server(server, queue_dir, tmp_path):
+    """(5 Dec 2026, THE USER: "take off the time limits for now") with SPOOL/settings.json {"time_limit": false} a probe past
+    its minutes x SERVER_SLOWDOWN is neither stopped by the server nor cancelled by its client (the server publishes
+    NO_LIMIT_MINUTES): it finishes on the server with its own answer."""
+    assert ps.main(["time-limit", "off", "--spool", str(server)]) == 0
+    assert ps.time_limit_setting(server) is False
+    result = client.probe([sys.executable, "-c", "import time; print('start', flush=True); time.sleep(12); print('done')"], job="POE2T0",
+                          minutes=0.05, cwd=tmp_path, spool=server)
+    assert not result.via.startswith("booking")  # answered by the server, never booked
+    assert result.code == 0 and "done" in result.output
+    assert "own minutes on the server" not in (server / "server.log").read_text(encoding="utf-8")
+    assert ps.main(["time-limit", "on", "--spool", str(server)]) == 0 and ps.time_limit_setting(server) is True
+
+
+def test_the_time_limit_is_on_without_a_setting(tmp_path):
+    assert ps.time_limit_setting(tmp_path) is True
+    ps._write_json(tmp_path / "settings.json", {"jobs": 4})
+    assert ps.time_limit_setting(tmp_path) is True
+
+
 def test_every_server_stop_that_books_normally_matches_the_clients_fallbacks():
     """(PERF26) each "the client books it normally" stop in the server's code starts with a FALLBACK_ERRORS prefix, and so
     does the old server's time stop (a new client beside the server deployed before PERF26)."""
