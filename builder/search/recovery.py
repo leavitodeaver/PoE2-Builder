@@ -4118,21 +4118,49 @@ def stun_bar_fill(stats: dict, *, parries: float = 0.0, parry_scale: float = PAR
         "without them: 0)" if fill > 0 else "")
 
 
-def stun_bar_of(build, found, main=None) -> tuple[float, str]:
-    """(the player's Stun Bar's average fill, how) for models.STUN_BAR_STAT, from the build's Parry / Refutation."""
+# (MECHC98; AUDIT60 A60-74, an OVERCOUNT: before, Parry's parries and Refutation's casts filled the bar whenever the
+# skill was in the build, though models.parry_plan (where parrying is CHOSEN and its time charged: the Parried box,
+# Swift Interruption's Recently, Frenzied Riposte) may not use it) only the plan's CHOSEN option fills the bar
+# (plan.how "Parry the boss ..." / "Refutation cast ..."); the unchosen fill is a row. The plan weighs the Parried
+# box's 50% more, not Retaliate's gain (an undercount where that would tip it, said).
+PARRY_CHOSEN, REFUTATION_CHOSEN = "Parry the boss", "Refutation cast"
+
+
+def parry_chosen(plan) -> tuple[bool, bool]:
+    """(Parry chosen, Refutation chosen) by a models.ParryPlan; (True, True) with no plan (an old caller)."""
+    if plan is None:
+        return True, True
+    how = str(getattr(plan, "how", "") or "")
+    return how.startswith(PARRY_CHOSEN), how.startswith(REFUTATION_CHOSEN)
+
+
+def stun_bar_of(build, found, main=None, plan=None) -> tuple[float, str]:
+    """(the player's Stun Bar's average fill, how) for models.STUN_BAR_STAT, from the build's Parry / Refutation;
+    `plan` the build's models.ParryPlan: only its chosen option counts (A60-74's note above), the other a row."""
+    fill, how = _stun_bar_of(build, found, main, *parry_chosen(plan))
+    if plan is None or fill > 0 and all(parry_chosen(plan)):
+        return fill, how
+    unchosen, _ = _stun_bar_of(build, found, main, True, True)
+    if unchosen > fill + 1e-9:
+        how += (f". Row: if you parried / cast Refutation anyway, {unchosen:.0%} (the parry plan doesn't use them: "
+                f"{str(getattr(plan, 'how', '') or 'no plan')[:160]})")
+    return fill, how
+
+
+def _stun_bar_of(build, found, main=None, parry_on: bool = True, refute_on: bool = True) -> tuple[float, str]:
     from builder.search import models
 
     names = {s.name: s for s in found}
     if main is not None and main.name in ACTIVE_BLOCK_CHANNELS:
         return 0.0, f"the main skill {main.name} channels all fight, so the supported attack isn't used while the bar fills"
     parries, parry_scale, stats = 0.0, PARRY_STUN_THRESHOLD, None
-    if "Parry" in names:
+    if "Parry" in names and parry_on:
         stats, support, texts = _heavy_stun_reads(build, "Parry")
         parry_scale, _ = heavy_stun_scale(texts, support, parry=True)
         stunned, _ = parry_heavy_stun(stats, parry_scale)
         parries = (1 - min(max(stunned, 0.0), 1.0)) / models.PARRY_EVERY
     period, scale = 0.0, 0.0
-    if (ref := names.get("Refutation")) is not None and _num(ref.cooldown) > 0:
+    if (ref := names.get("Refutation")) is not None and _num(ref.cooldown) > 0 and refute_on:
         ward = max(_num(build.call("stats", fields=["Ward"]).get("Ward")), 0.0)
         if ward > 0:
             if stats is None:
@@ -4140,7 +4168,8 @@ def stun_bar_of(build, found, main=None) -> tuple[float, str]:
             period = _num(ref.cooldown) / (ref.cooldown_recovery or 1.0) + REFUTATION_BUFF_SECONDS
             scale = REFUTATION_THRESHOLD * (1 + REFUTATION_PER_10_WARD * ward / 10)
     if stats is None:
-        return 0.0, "no action that fills your Stun Bar (Parry, Refutation)"
+        return 0.0, ("no action that fills your Stun Bar (Parry, Refutation)" if parry_on and refute_on else
+                     "the parry plan uses neither Parry nor Refutation, so nothing fills your Stun Bar")
     return stun_bar_fill(stats, parries=parries, parry_scale=parry_scale, refutation_period=period,
                          refutation_scale=scale)
 

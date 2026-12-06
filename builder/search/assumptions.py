@@ -4437,8 +4437,29 @@ def stun_bar_stats(build: Build, found: list[models.Skill], main: models.Skill |
 
     if not any(models.number(s.support_stats.get(stat)) for s in found for stat in models.STUN_BAR_READERS):
         return {}
-    fill, how = recovery.stun_bar_of(build, found, main)
+    fill, how = recovery.stun_bar_of(build, found, main, stun_bar_plan(build, found, main))
     return {models.STUN_BAR_STAT: fill, models.STUN_BAR_HOW: how}
+
+
+def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | None) -> models.ParryPlan | None:
+    """(MECHC98, AUDIT60 A60-74) the build's parry plan as Conditions' resolver makes it (models.parry_plan with the
+    Heavy Stun reads; consumes when the main skill consumes Parried), for recovery.stun_bar_of's chosen-option gate;
+    None with no Parry / Refutation or a stand-in build (then the old ungated reading)."""
+    from builder.search import bosses, recovery
+
+    if not any(s.name in models.PARRY_SKILLS for s in found):
+        return None
+    try:
+        texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        stats = {**build.call("stats", fields=["Speed", "HitChance", "Ward", "enemySkillTime"]),
+                 "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT, "_texts": texts}
+        stun = recovery.parry_stun_of(build) if any(s.name == "Parry" for s in found) else (0.0, "")
+        refute = recovery.refutation_stun_of(build) if any(s.name == "Refutation" for s in found) else (0.0, "")
+    except Exception:  # (a stand-in build in a unit test)
+        return None
+    eats = main is not None and main.name in models.PARRY_CONSUMERS
+    return models.parry_plan(found, stats, bool(main is not None and main.attack), eats, stun, refute, 0.0,
+                             models.parried_keep(build, main.name) if eats else 0.0)
 
 
 def main_time_share(build: Build, main: models.Skill | None, hits: bool = True) -> float:

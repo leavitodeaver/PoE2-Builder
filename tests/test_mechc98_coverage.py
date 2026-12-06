@@ -54,3 +54,33 @@ def test_momentum_reads_the_average():
     # Momentum's 2 m at the use's end: a 1 s use at x0.30 flat walks 3.7 x 0.3 = 1.11 m; the fall-off reaches more
     eff, _ = models.action_move_effective(SPELL, 1.0)
     assert abs((1 + eff / 100) - (0.3 * 0.5 + 0.65 * 0.4375 + 1 * 0.0625)) < 1e-3  # x0.497: 1.84 m, not 1.11
+
+
+# AUDIT60 A60-74: Retaliate's Stun Bar fills only from the parry plan's CHOSEN option (recovery.stun_bar_of)
+from builder.search import recovery as _recovery  # noqa: E402
+
+
+def _plan(how):
+    return models.ParryPlan(0.2 if how else 0.0, 0.15 if how else 0.0, how)
+
+
+def test_parry_chosen_reads_the_plans_option():
+    assert _recovery.parry_chosen(None) == (True, True)
+    assert _recovery.parry_chosen(_plan("Parry the boss's telegraphed hits ...")) == (True, False)
+    assert _recovery.parry_chosen(_plan("Refutation cast on its cooldown ...")) == (False, True)
+    assert _recovery.parry_chosen(_plan("Parry ...: x0.95 at best, not worth the time: not used")) == (False, False)
+
+
+def test_unchosen_parries_fill_nothing_and_show_a_row(monkeypatch):
+    seen = []
+
+    def fake(build, found, main, parry_on=True, refute_on=True):
+        seen.append((parry_on, refute_on))
+        return (0.3 if parry_on else 0.0), ("Parry: ..." if parry_on else "the parry plan uses neither")
+
+    monkeypatch.setattr(_recovery, "_stun_bar_of", fake)
+    assert _recovery.stun_bar_of(None, [], None) == (0.3, "Parry: ...")  # no plan: the old reading
+    fill, how = _recovery.stun_bar_of(None, [], None, _plan("Parry: x0.97 at best, not worth the time: not used"))
+    assert fill == 0.0 and "Row: if you parried" in how and "30%" in how
+    fill, how = _recovery.stun_bar_of(None, [], None, _plan("Parry the boss's telegraphed hits"))
+    assert fill == 0.3 and "Row" not in how
