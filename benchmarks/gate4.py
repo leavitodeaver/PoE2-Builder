@@ -656,7 +656,9 @@ def main() -> None:
         passed = judged["passed"]
         rare_check = legality.check_gear(result.get("gear"))
         rows.append({"name": name, "skeleton": result.get("label"), "dps": dps, **judged,
-                     "feasible": result.get("feasible"), "failing": failing, "request": request.model_dump(mode="json"), "code": result.get("code"),
+                     "feasible": result.get("feasible"), "failing": failing,
+                     # (SEARCH66: JEWEL15's 0372 read feasible False with no failing check; the run's reasons say why)
+                     "reasons": result.get("reasons"), "request": request.model_dump(mode="json"), "code": result.get("code"),
                      "play_guide": result.get("play_guide"), "evaluations": result.get("evaluations"),
                      "wall_seconds": result.get("wall_seconds"), "workers": result.get("workers"),
                      "checks": result.get("checks"), "reapply_drift": result.get("reapply_drift"),
