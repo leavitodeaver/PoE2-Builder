@@ -672,13 +672,47 @@
   },
   "MonsterAbyssVolatileRocks1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/LeagueAbyss/Player/VolatileRocks",
+   "basis": "its player twin's spawner (Metadata/Monsters/MonsterMods/LeagueAbyss/Player/VolatileRocks) makes one homing Volatile Crag at a time that explodes on top of its target (GSMonsterModAbyssVolatileRockExplodePlayer: 31-47 Fire at actor level 1, 2 m); the rate is server-side: HEADLINE one burst every 5.5 s with the beast beside the boss (RESEARCH94 R93-23: a 0.4 clip, gaps 7.0 / 4.0 s, LOW); rows 4 s, 7 s and 0 (pre-0.4 forum reports); the Abyssal crag's 4 s burning ground under it: a row (UNVERIFIED)",
    "buff": null,
+   "burst": {
+    "count": 1,
+    "delay": 0.0,
+    "every": 5.5,
+    "every_rows": [
+     [
+      4.0,
+      "a crag every 4 s (the clip's shorter gap)"
+     ],
+     [
+      7.0,
+      "every 7 s (its longer gap)"
+     ],
+     [
+      0.0,
+      "0 (GGG forum 3868463, Oct 2025: 'do nothing', pre-0.4)"
+     ]
+    ],
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
+    "hit": {
+     "Fire": [
+      31,
+      47
+     ]
+    },
+    "near_beast": true,
+    "origin": 2,
+    "radius": 2.0,
+    "skill": "GSMonsterModAbyssVolatileRockExplodePlayer"
+   },
    "daemon": [],
    "families": [
     "MonsterVolatileRocks"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Volatile Rocks",
    "level": [
     1,
@@ -5178,13 +5212,47 @@
   },
   "MonsterVolatileRocks1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/VolatileRocks",
+   "basis": "its player twin's spawner (Metadata/Monsters/MonsterMods/Player/VolatileRocks) makes one homing Volatile Crag at a time that explodes on top of its target (GSMonsterModVolatileRockExplodePlayer: 19-28 Fire at actor level 1, 2 m); the rate is server-side: HEADLINE one burst every 5.5 s with the beast beside the boss (RESEARCH94 R93-23: a 0.4 clip, gaps 7.0 / 4.0 s, LOW); rows 4 s, 7 s and 0 (pre-0.4 forum reports)",
    "buff": null,
+   "burst": {
+    "count": 1,
+    "delay": 0.0,
+    "every": 5.5,
+    "every_rows": [
+     [
+      4.0,
+      "a crag every 4 s (the clip's shorter gap)"
+     ],
+     [
+      7.0,
+      "every 7 s (its longer gap)"
+     ],
+     [
+      0.0,
+      "0 (GGG forum 3868463, Oct 2025: 'do nothing', pre-0.4)"
+     ]
+    ],
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
+    "hit": {
+     "Fire": [
+      19,
+      28
+     ]
+    },
+    "near_beast": true,
+    "origin": 2,
+    "radius": 2.0,
+    "skill": "GSMonsterModVolatileRockExplodePlayer"
+   },
    "daemon": [],
    "families": [
     "MonsterVolatileRocks"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Volatile Rocks",
    "level": [
     16,
@@ -5210,13 +5278,47 @@
   },
   "MonsterVolatileRocks2": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/VolatileRocks2____",
+   "basis": "its player twin's spawner (Metadata/Monsters/MonsterMods/Player/VolatileRocks2____) makes one homing Volatile Crag at a time that explodes on top of its target (GSMonsterModVolatileRockExplode2Player: 19-28 Fire at actor level 1, 2 m); the rate is server-side: HEADLINE one burst every 5.5 s with the beast beside the boss (RESEARCH94 R93-23: a 0.4 clip, gaps 7.0 / 4.0 s, LOW); rows 4 s, 7 s and 0 (pre-0.4 forum reports); Empowering: it also buffs YOU in its blast (forum, ~10-20%, LOW): a row",
    "buff": null,
+   "burst": {
+    "count": 1,
+    "delay": 0.0,
+    "every": 5.5,
+    "every_rows": [
+     [
+      4.0,
+      "a crag every 4 s (the clip's shorter gap)"
+     ],
+     [
+      7.0,
+      "every 7 s (its longer gap)"
+     ],
+     [
+      0.0,
+      "0 (GGG forum 3868463, Oct 2025: 'do nothing', pre-0.4)"
+     ]
+    ],
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
+    "hit": {
+     "Fire": [
+      19,
+      28
+     ]
+    },
+    "near_beast": true,
+    "origin": 2,
+    "radius": 2.0,
+    "skill": "GSMonsterModVolatileRockExplode2Player"
+   },
    "daemon": [],
    "families": [
     "MonsterVolatileRocks"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Volatile Rocks",
    "level": [
     45,

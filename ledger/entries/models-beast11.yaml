@@ -122,3 +122,19 @@
     Plants: burst count 2 (tools/build_beast_mods.py PLANT_ORB_COUNT), near_beast dropped (the orbs seek enemies).
     Geysers: no rate in the game files (server-driven): 0 with a note (CLAUDE.md 'no source = 0'); THE USER's question held.
   sources: ["tools/build_beast_mods.py", "builder/data/beast_mods.json", "builder/search/conditions.py (beast_ground_damage)", "builder/search/models.py (GEYSER_MOD, beast_mod_lines)", "tests/test_beast11_coverage.py"]
+
+- id: model-beast12-volatile-crag
+  title: "Volatile Crag (Volatile Rocks 1 / 2, Abyssal Volatile Souls) on a tamed beast: one burst on the boss every 5.5 s with the beast beside it (RESEARCH94 R93-23, LOW); rows 4 s, 7 s, 0 (was 'not read (object file)': 0, an UNDERCOUNT)"
+  kind: model
+  model: beast_ground_damage
+  stats: []
+  skill: ["Tamed Companion"]
+  confidence: "LOW (rate from one 0.4 clip, two gaps; the hit from the player GS skills, HIGH)"
+  notes: >-
+    BEAST12. The rate is server-side (.ais not in the client files); the manager's R93-23 line: crags burst on the boss
+    one at a time ~5.5 s apart at melee. Hit: GSMonsterModVolatileRockExplodePlayer / 2Player (19-28 Fire) /
+    GSMonsterModAbyssVolatileRockExplodePlayer (31-47 Fire) at actor level 1, grown to the beast's level
+    (models.beast_level_scale). Radius 2 m (LOW). Gate: the beast beside the boss (the lower reading; the spawner fires
+    with an enemy in range, UNVERIFIED). Abyssal burning ground and Empowering's player buff: rows in the basis text.
+    BEAST10's 'no rate, 0' (03:21) replaced: the clip is a source (CLAUDE.md: no source = 0 only where none exists).
+  sources: ["tools/build_beast_mods.py (ROCK_SKILLS, ROCK_EVERY, ROCK_ROWS)", "builder/data/beast_mods.json", "builder/search/conditions.py (beast_ground_damage every_rows, near_beast)", "research/beast-volatile-rocks-r94.md", "tests/test_beast11_coverage.py"]

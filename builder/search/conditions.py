@@ -12360,6 +12360,8 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
         if g.get("type") == "barrier":  # (BEAST11: Magma Barrier, from the boss's hits on the beast:
             continue  # Assumptions.beast_damage_line, models.magma_barrier_model)
         if g.get("type") == "burst":
+            if g.get("near_beast") and not models.beast_at_boss(g.get("reach"), number(g.get("radius")), size):
+                continue  # (BEAST12: Volatile Crag's spawner by the beast, the lower reading, R93-23)
             every = number(g.get("every"))
             there, how = bosses.still_there(stats, number(g.get("radius")), number(g.get("delay")))
             dps = mean(g.get("hit")) * there / every * (number(g.get("count")) or 1.0) if every > 0 else 0.0  # (BEAST11:
@@ -12370,7 +12372,9 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
                          f"every {every:g} s, after the boss's resistance; {how}"
                          + (f"; {g['level_how']}" if g.get("level_how") else "")
                          + (f"; row, {g['count_row'][1]}: {dps * number(g['count_row'][0]):.1f} a second"
-                            if g.get("count_row") else "") + ")")  # (BEAST11)
+                            if g.get("count_row") else "")
+                         + "".join(f"; row, {label}: {dps * every / number(sec) if number(sec) > 0 else 0.0:.1f} a second"
+                                   for sec, label in g.get("every_rows") or ()) + ")")  # (BEAST11; BEAST12 every_rows)
             continue
         reach, radius = g.get("reach"), number(g.get("radius")) or SHOCKED_GROUND_RADIUS
         if not models.beast_at_boss(reach, radius, size):

@@ -103,6 +103,19 @@ PLANT_REACH = 1.0  # m round the plant (its -96% action distance: beside it; LOW
 # enemies and explode beside them (the plant's spot only delays them), so the boss is reached wherever the beast stands;
 # plants vanish when the beast dies (its alive share)
 PLANT_ORB_COUNT = 2
+# (BEAST12; RESEARCH94 R93-23, beast-volatile-rocks-r94.md, the manager's R93-23 line) Volatile Crag: the player twin's
+# spawner (Player/VolatileRocks, NoAi, EnemyInRange) makes one homing rock monster at a time that explodes on top of its
+# target (its GS skill: spell_maximum_action_distance -90%). The rate is server-side (.ais not in the client files); a
+# 0.4 clip (FrostyFire10 NNgJbVcelKI, a melee companion) shows one crag at a time bursting on the boss 7.0 s / 4.0 s
+# apart: HEADLINE one burst every 5.5 s (LOW: 2 gaps, one fight), the beast beside the boss (the clip's; the spawner
+# fires with an enemy in range, UNVERIFIED: the lower reading); rows 4 s, 7 s and 0 (forum reports, pre-0.4).
+ROCK_SKILLS = {"MonsterVolatileRocks1": "GSMonsterModVolatileRockExplodePlayer",
+               "MonsterVolatileRocks2": "GSMonsterModVolatileRockExplode2Player",
+               "MonsterAbyssVolatileRocks1": "GSMonsterModAbyssVolatileRockExplodePlayer"}
+ROCK_EVERY = 5.5  # s (the clip's mean gap, LOW)
+ROCK_RADIUS = 2.0  # m (the clip's fireball, ~2-2.5 m, LOW)
+ROCK_ROWS = [[4.0, "a crag every 4 s (the clip's shorter gap)"], [7.0, "every 7 s (its longer gap)"],
+             [0.0, "0 (GGG forum 3868463, Oct 2025: 'do nothing', pre-0.4)"]]
 BURST_OBJECT_FAMILIES = ("MonsterModStormHerald", "MonsterModElementalWaller", "MonsterAbyssalCrystalMineWall",
                          "MonsterModFireMortar")
 
@@ -325,9 +338,11 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                 out[key] = boom[key]
         return out
 
-    def plant_orb(orb_id: str, skills: list[dict]) -> dict | None:
-        """(BEAST11) A Volatile Plants burst: the plant's orb (its GrantedEffect by id) every the daemon's cooldown."""
-        every = max((x["cooldown"] for x in skills), default=0.0)
+    def plant_orb(orb_id: str, skills: list[dict], every: float | None = None) -> dict | None:
+        """(BEAST11) A Volatile Plants burst: the plant's orb (its GrantedEffect by id) every the daemon's cooldown.
+        (BEAST12) `every`: a rate given (Volatile Crag's, ROCK_EVERY)."""
+        if every is None:
+            every = max((x["cooldown"] for x in skills), default=0.0)
         e = next((x for x in effects if x["Id"] == orb_id), None)
         if e is None or every <= 0:
             return None
@@ -402,6 +417,18 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                         + (f"; {ground['trigger_why']}, {ground['trigger_confidence']}" if ground.get("trigger_why")
                            else "") + ")"
                         if ground["trigger"] == "periodic" else f"as it moves (\"{text or plate}\")"))
+        elif m["Id"] in ROCK_SKILLS and (rock := plant_orb(ROCK_SKILLS[m["Id"]], skills, ROCK_EVERY)):
+            rock.update(radius=ROCK_RADIUS, count=1, near_beast=True, every_rows=ROCK_ROWS)
+            kind, extra = "burst", {"burst": rock}  # (BEAST12: R93-23)
+            basis = (f"its player twin's spawner ({obj}) makes one homing Volatile Crag at a time that explodes on top "
+                     f"of its target ({rock['skill']}: " + ", ".join(f"{lo:g}-{hi:g} {el}" for el, (lo, hi) in rock["hit"].items())
+                     + f" at actor level 1, {ROCK_RADIUS:g} m); the rate is server-side: HEADLINE one burst every "
+                     f"{ROCK_EVERY:g} s with the beast beside the boss (RESEARCH94 R93-23: a 0.4 clip, gaps 7.0 / 4.0 s, "
+                     "LOW); rows 4 s, 7 s and 0 (pre-0.4 forum reports)"
+                     + ("; the Abyssal crag's 4 s burning ground under it: a row (UNVERIFIED)"
+                        if "Abyss" in m["Id"] else "")
+                     + ("; Empowering: it also buffs YOU in its blast (forum, ~10-20%, LOW): a row"
+                        if m["Id"].endswith("2") else ""))
         elif m["Id"] in PLANT_ORBS and (orb := plant_orb(PLANT_ORBS[m["Id"]], skills)):
             kind, extra = "burst", {"burst": orb}  # (BEAST11: COVU6's spec)
             basis = (f"its player twin's daemon ({obj}) places a plant every {orb['every']:g} s (its GeometryTrigger's "

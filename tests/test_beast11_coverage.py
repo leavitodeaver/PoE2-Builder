@@ -244,3 +244,22 @@ def test_death_mods_say_where_they_are_read():
     for mod in (models.KURGAL_MOD, models.FINAL_GASP_MOD):
         lines, how = models.beast_mod_lines(mod, "Companion: X", 4, level=80)
         assert lines == [] and "beast_life" in how[0] and "not read" not in how[0]
+
+
+# --- Volatile Crag (BEAST12; RESEARCH94 R93-23): one burst every 5.5 s beside the boss, LOW; rows 4 s / 7 s / 0 ---
+
+def test_volatile_crag_bursts_beside_the_boss_every_five_and_a_half_seconds():
+    from builder.search import conditions
+
+    for mod in ("MonsterVolatileRocks1", "MonsterVolatileRocks2", "MonsterAbyssVolatileRocks1"):
+        assert models.beast_catalog()["mods"][mod]["kind"] == "burst"
+    near = models.beast_grounds([{"mods": ["MonsterVolatileRocks1"], "group": 2, "level": 80, "reach": (1.0, True)}])
+    far = models.beast_grounds([{"mods": ["MonsterVolatileRocks1"], "group": 2, "level": 80, "reach": (8.0, False)}])
+    assert near[0]["every"] == 5.5 and near[0]["count"] == 1 and near[0]["radius"] == 2.0
+    assert near[0]["hit"]["Fire"][0] == pytest.approx(19 * models.beast_level_scale([0.1, 0.0175, 1], 80)[0])
+    dps, how = conditions.beast_ground_damage({}, near)
+    assert dps > 0 and "every 5.5 s" in how[0]
+    assert f"{dps * 5.5 / 4.0:.1f} a second" in how[0] and "row, 0 (" in how[0]
+    assert conditions.beast_ground_damage({}, far)[0] == 0.0  # (the lower reading: the spawner by the beast)
+    abyss = models.beast_grounds([{"mods": ["MonsterAbyssVolatileRocks1"], "group": 2, "level": 80, "reach": (1.0, True)}])
+    assert abyss[0]["hit"]["Fire"][0] > near[0]["hit"]["Fire"][0]  # (31-47 vs 19-28 at level 1)
