@@ -56,3 +56,14 @@ def test_persistent_ground_three_note_on_a_gas_arrow_build(engine):
     note = next(n for n in search.assumptions.active if n["label"].startswith("Persistent Ground III"))
     print("PROBE", note, getattr(search.build, "boss_cooldown_slow", None))
     assert note["entry"] == models.PG_SLOW_ENTRY
+
+
+def test_an_oil_grenade_main_slows_the_boss(engine):
+    payload = make_payload(BuildRequest(main_skill="Oil Grenade", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Oil Grenade"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    search.settle_still()
+    note = next(n for n in search.assumptions.active if n["label"].startswith("Oil Grenade: the boss Slowed"))
+    print("PROBE", note)
+    assert note["value"] == "-20% movement speed"
