@@ -8169,6 +8169,10 @@ class Assumptions:
             ts_mods, ts_notes = models.tornado_slow_mods(ts_main, number(ts_row.get(models.TORNADO_SLOW_STAT)),
                                                          side=ts_main is None)
             hand_mods, hand_notes = hand_mods + ts_mods, hand_notes + ts_notes
+        if any(s.name in models.MOVE_SLOWS for s in found):  # (MECHD19, A60-267: movement Slows make the boss Slowed)
+            ms_mods, ms_notes = models.move_slow_mods(main.name if main is not None else None,
+                                                      [s.name for s in found if s.name in models.MOVE_SLOWS])
+            hand_mods, hand_notes = hand_mods + ms_mods, hand_notes + ms_notes
         catalysing_groups: set[int] = set()
         if any(s.name == models.CATALYSING_DISCHARGE and s.group is not None for s in found):
             # (GEM51: models.catalysing_discharge_model; the bridge gives it damage, so every copy gets a rate)

@@ -77,3 +77,25 @@
     beast's Life first while it lives (not modelled: a defence row, DPS first)."
   sources: ["builder/data/beast_mods.json"]
   status: proposed
+
+- id: model-mechd19-boss-movement-slows
+  title: "Movement-only Slows on the boss (Oil, Vine Arrow's flower, Whirling Slash / Whirlwind Lance's storm, Entangle) make it Slowed for 'against Slowed Enemies' lines, with that skill the main"
+  kind: model
+  model: skill_models
+  stats: ["skill_base_oil_movement_speed_+%_final_to_apply", "active_skill_base_slow_debuff_movement_speed_+%_final",
+          "entangle_base_movement_speed_+%_final_per_applied_stack"]
+  skill: ["Oil Barrage", "Oil Grenade", "Vine Arrow", "Whirling Slash", "Whirlwind Lance", "Entangle"]
+  confidence: LOW
+  notes: "AUDIT60 A60-267 (the manager 5 Dec 21:35): GEM72's b573a77d (gem72-boss-movement-slows) marked these
+    flavour because they slow only movement; a movement Slow still makes the boss Slowed (KeywordPopups Slow), as
+    MECHD18's Tornado reader already enters it. models.move_slow_mods via Assumptions.models (beside the Tornado's):
+    an enemy MovementSpeed INC of -(value x 50%: a Unique's less Slow), so PoB's own Slowed condition (CalcPerform
+    847-856) turns on the 'against Slowed Enemies' lines (poison41's Poison duration, the one player reader: the
+    Tornado entry's check). Values (constant, vendored PoB Data/Skills): Oil Barrage -20, Oil Grenade -40, Vine Arrow
+    -40, Whirling Slash / Whirlwind Lance -30, Entangle -15 a stack (one stack). Only with that skill the MAIN one (on
+    the boss all fight: LOW, the play; row 0); a side skill not counted (labelled). No boss hit moves (movement only;
+    GEM72's evidence). The 'boss is Slowed' readers now: Tornado (MECHD18), Bitter Dead (MECHD18, weighted by its
+    share), these."
+  sources: ["scratch/manager/audit/AUDIT60.md A60-267", "builder/search/models.py move_slow_mods",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 847-856"]
+  status: proposed

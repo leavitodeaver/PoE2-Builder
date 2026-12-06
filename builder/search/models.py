@@ -23350,6 +23350,49 @@ def tornado_slow_mods(main: str | None, value: float, side: bool = False) -> tup
     return [], []
 
 
+# The other movement-only Slows a skill puts on the boss (MECHD19; AUDIT60 A60-267, the manager 21:35: GEM72's b573a77d
+# marked them flavour, but a movement Slow still makes the boss Slowed, as the Tornado's does above). The stats (constant
+# on every level, vendored PoB Data/Skills): Oil Barrage skill_base_oil_movement_speed_+%_final_to_apply -20 (act_str
+# 14459), Oil Grenade -40 (14750); active_skill_base_slow_debuff_movement_speed_+%_final: Vine Arrow's flower -40
+# (act_dex 10336), Whirling Slash's / Whirlwind Lance's storm -30 (10684 / 10900); Entangle
+# entangle_base_movement_speed_+%_final_per_applied_stack -15 a stack (act_str 4748; one stack: the smallest). Movement
+# only (KeywordPopups Slow: a Slow naming a stat applies to it alone; GEM72's evidence), so no boss hit moves: the boss
+# counts as Slowed for 'against Slowed Enemies' lines (PoB's own Slowed check from a negative enemy MovementSpeed INC,
+# CalcPerform 847-856), the one player reader today being poison41 (the Tornado note's check). Entered as the Tornado's
+# is: an enemy MovementSpeed INC of -(value x 50%, the Unique's less Slow), only with that skill the MAIN one (it is then
+# on the boss all fight: LOW, the play: the oil / flower / storm laid where the boss stands); as a side skill not counted
+# (its time on the boss isn't traced: the lower reading, labelled), as the Tornado's.
+MOVE_SLOWS = {"Oil Barrage": (20.0, "its oil"), "Oil Grenade": (40.0, "its oil"),
+              "Vine Arrow": (40.0, "its flower's Slow"), "Whirling Slash": (30.0, "its storm"),
+              "Whirlwind Lance": (30.0, "its storm"), "Entangle": (15.0, "its vines (one stack)")}
+MOVE_SLOW_ENTRY = "model-mechd19-boss-movement-slows"
+
+
+def move_slow_mods(main: str | None, sides: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the MOVE_SLOWS skill that is the main one Slows the boss's movement, as PoB's enemy Slowed
+    condition (see above); `sides`: MOVE_SLOWS skills in the build beside the main (not counted, said)."""
+    mods, notes = [], []
+    if main in MOVE_SLOWS:
+        value, what = MOVE_SLOWS[main]
+        slow = value * TORNADO_SLOW_UNIQUE
+        mods.append(raw_mod("MovementSpeed", "INC", -slow, tag="MoveSlow", enemy=True))
+        notes.append({"label": f"{main}: the boss Slowed (movement)*", "value": f"-{slow:g}% movement speed",
+                      "confidence": "LOW", "entry": MOVE_SLOW_ENTRY,
+                      "basis": (f"{what} Slows enemies' Movement Speed by {value:g}% (the skill's own stat); on the "
+                                f"Unique boss {slow:g}% (Slow: 50% less on Unique), taken to be on it all fight with "
+                                f"{main} the main skill (LOW, the play; row 0). The boss counts as Slowed for 'against "
+                                "Slowed Enemies' lines (PoB's own Slowed check); no boss hit moves (movement only)"),
+                      "play": ""})
+    for name in sorted(set(sides or ()) - {main}):
+        if name in MOVE_SLOWS:
+            notes.append({"label": f"{name}: the boss Slowed (movement)*", "value": "not counted", "confidence": "LOW",
+                          "entry": MOVE_SLOW_ENTRY,
+                          "basis": (f"{MOVE_SLOWS[name][1]} Slows the boss's movement while it is in it; as a side "
+                                    "skill its time on the boss isn't traced, so 'against Slowed Enemies' lines don't "
+                                    "count it (the lower reading)"), "play": ""})
+    return mods, notes
+
+
 # Bitter Dead's rune Slows the boss (MECHD18). BitterDeadRuneAuraPlayer (the 'Rune' stat set: 10 s, 1.5 m, Cold damage
 # over time) carries bitter_dead_action_speed_+%_final_for_rune -20, which feeds the buff bitter_rune ("Slow Aura",
 # description "[Slow|Slowed].", a debuff: BuffCategory 2) whose stats are action_speed_+%_final_from_bitter_rune and

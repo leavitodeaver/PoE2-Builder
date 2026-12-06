@@ -100,3 +100,20 @@ def test_mechd19_beast_entries_name_their_mods():
     raw = {e.id: str(e.raw) for e in entries()}
     assert "MonsterAbyssImmuneAura1" in raw["model-mechd19-beast-undying-will-zero"]
     assert "MonsterMinionsTakeLifeInstead1" in raw["model-mechd19-beast-minions-take-life-reported"]
+
+
+def test_movement_slows_make_the_boss_slowed_with_their_skill_the_main():
+    mods, notes = models.move_slow_mods("Oil Grenade", ["Oil Grenade", "Vine Arrow"])
+    assert mods == [models.raw_mod("MovementSpeed", "INC", -20.0, tag="MoveSlow", enemy=True)]
+    assert notes[0]["entry"] == models.MOVE_SLOW_ENTRY and notes[1]["value"] == "not counted"
+    assert models.move_slow_mods("Entangle")[0][0]["value"] == -7.5
+    assert models.move_slow_mods("Spark", ["Whirling Slash"])[0] == []
+    assert models.move_slow_mods("Spark") == ([], [])
+
+
+def test_mechd19_movement_slow_entry():
+    covered = coverage.stat_entries()
+    for stat, skill in (("skill_base_oil_movement_speed_+%_final_to_apply", "Oil Grenade"),
+                        ("active_skill_base_slow_debuff_movement_speed_+%_final", "Vine Arrow"),
+                        ("entangle_base_movement_speed_+%_final_per_applied_stack", "Entangle")):
+        assert coverage.stat_covered(covered, stat, skill) == ("model", models.MOVE_SLOW_ENTRY)
