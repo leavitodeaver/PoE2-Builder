@@ -506,6 +506,16 @@ def either_slot_flasks(equipped: dict) -> bool:
                for slot, option in (equipped or {}).items())
 
 
+def flask_slot_pool(slot: str, raw: str | None) -> str | None:
+    """(SEARCHB22; MECHC96 routed gear.py's readers to SEARCH-B) The pool of the flask `raw` in `slot`: its BASE's through
+    MECHC96's flasks.slot_pool(slot, raw) (a43aa62d: with Waistgate's line a Mana flask may sit in Flask 1), the slot's own
+    pool where that isn't in the tree yet (the old answer, which is also every build's answer without the line)."""
+    try:
+        return slot_pool(slot, raw)
+    except TypeError:  # (flasks.slot_pool before a43aa62d takes the slot alone)
+        return slot_pool(slot)
+
+
 def either_slot_options(slot: str, pools: list[list]) -> list:
     """`slot`'s offer when either pool fits: its own pool's candidates first, then the other's, each item text once.
     `pools`: each flask slot's own candidates, in FLASK_SLOTS order."""
@@ -644,9 +654,9 @@ class Gear:
     def flask_rate(self, pool: str) -> tuple[float, float]:
         """(charges generated per second, maximum charges) of the equipped flask for this pool, for
         supports that consume its charges on use (builder/search/usage.py)."""
-        for slot, slot_pool_name in FLASK_SLOTS.items():
+        for slot in FLASK_SLOTS:  # (SEARCHB22: the flask's base pool, flask_slot_pool)
             option = self.build.equipped.get(slot)
-            if slot_pool_name == pool and option is not None:
+            if option is not None and flask_slot_pool(slot, option.raw) == pool:
                 info = self.flask_info([option.raw])[0]
                 return charges_per_second(info, self.charges, pool), float(info.get("chargesMax") or 0)
         return 0.0, 0.0
@@ -922,7 +932,7 @@ class Gear:
 
     def share(self, slot: str, info: dict, raw: str) -> float:
         """The item's effect's share of a boss fight (flasks.uptime: generated charges, Life / Mana filling up)."""
-        return uptime(info, self.charges, slot_pool(slot), raw)
+        return uptime(info, self.charges, flask_slot_pool(slot, raw), raw)  # (SEARCHB22: the base's pool)
 
     def counts(self, slot: str, info: dict, raw: str) -> bool:
         """Whether the slot is switched on: its effect is up at least FLASK_ON (7%) of a boss fight. Up from FLASK_WHOLE
@@ -973,13 +983,14 @@ class Gear:
         recovery in the sustain and recovery floors; Enduring Elixirs' Life case reads the build's flag, not the text)."""
         replace, raws = replace or {}, raws or {}
         totals = {field: 0.0 for field in RECOVERY_FIELDS.values()}
-        for slot, pool in FLASK_SLOTS.items():
+        for slot in FLASK_SLOTS:
             if slot in replace:
                 info, raw = replace[slot], raws.get(slot, "")
             else:
                 option = self.build.equipped.get(slot)
                 info = self.flask_info([option.raw])[0] if option else None
                 raw = option.raw if option else ""
+            pool = flask_slot_pool(slot, raw)  # (SEARCHB22: the flask's base pool; the slot's without MECHC96's reader)
             if info:
                 totals[RECOVERY_FIELDS[pool]] += recovery_per_second(info, self.charges, pool, raw)
         return totals
@@ -1012,7 +1023,7 @@ class Gear:
             option = self.build.equipped.get(slot)
             if option is None:
                 continue
-            info, pool = self.flask_info([option.raw])[0], slot_pool(slot)
+            info, pool = self.flask_info([option.raw])[0], flask_slot_pool(slot, option.raw)  # (SEARCHB22)
             share = uptime(info, self.charges, pool, option.raw)
             # (MECHC34 via the manager 22:08: the row reads the flask's text as its score does, Gear.recovery_stats)
             rows.append({"slot": slot, "name": option.name, "pool": pool, "uptime": share,

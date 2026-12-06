@@ -41,3 +41,34 @@ def test_gear_options_uses_both_pools_only_when_on(monkeypatch):
     assert [o.raw for o in gear.Gear.options(stub, "Flask 1")] == ["life", "mana"]
     assert [o.raw for o in gear.Gear.options(stub, "Flask 2")] == ["mana", "life"]
     assert [o.raw for o in gear.Gear.options(stub, "Helmet")] == ["hat"]
+
+
+LAVIANGA = "\n".join(["Rarity: Unique", "Lavianga's Spirits", "Ultimate Mana Flask", "Recovers 50% of Mana"])
+
+
+def test_flask_slot_pool_takes_the_base_when_mechc96s_reader_is_in(monkeypatch):
+    """(SEARCHB22) gear.flask_slot_pool: the slot's pool with the old one-argument flasks.slot_pool; the BASE's pool
+    through MECHC96's slot_pool(slot, raw) (a Mana flask in Flask 1 reads Mana)."""
+    monkeypatch.setattr(gear, "slot_pool", lambda slot: {"Flask 1": "Life", "Flask 2": "Mana"}.get(slot))
+    assert gear.flask_slot_pool("Flask 1", LAVIANGA) == "Life"  # (before a43aa62d: the old answer)
+    base = lambda slot, raw=None: ("Mana" if raw and "Mana Flask" in raw else {"Flask 1": "Life", "Flask 2": "Mana"}.get(slot))
+    monkeypatch.setattr(gear, "slot_pool", base)
+    assert gear.flask_slot_pool("Flask 1", LAVIANGA) == "Mana"
+    assert gear.flask_slot_pool("Flask 1", "") == "Life" and gear.flask_slot_pool("Flask 2", None) == "Mana"
+
+
+def test_flask_rate_and_recovery_read_a_mana_flask_in_flask_1(monkeypatch):
+    """(SEARCHB22) Gear.flask_rate('Mana') finds a Mana flask in Flask 1, and recovery_stats sums its recovery as Mana,
+    once the base pool is read (MECHC96's reader stubbed)."""
+    base = lambda slot, raw=None: ("Mana" if raw and "Mana Flask" in raw else {"Flask 1": "Life", "Flask 2": "Mana"}.get(slot))
+    monkeypatch.setattr(gear, "slot_pool", base)
+    seen = []
+    monkeypatch.setattr(gear, "charges_per_second", lambda info, charges, pool: seen.append(("rate", pool)) or 2.0)
+    monkeypatch.setattr(gear, "recovery_per_second",
+                        lambda info, charges, pool, raw: seen.append(("rec", pool)) or 10.0)
+    stub = SimpleNamespace(build=SimpleNamespace(equipped={"Flask 1": item(LAVIANGA), "Flask 2": None}), charges=None)
+    stub.flask_info = lambda raws: [{"chargesMax": 60} for _ in raws]
+    assert gear.Gear.flask_rate(stub, "Mana") == (2.0, 60.0)
+    assert gear.Gear.flask_rate(stub, "Life") == (0.0, 0.0)
+    totals = gear.Gear.recovery_stats(stub)
+    assert totals[gear.RECOVERY_FIELDS["Mana"]] == 10.0 and totals[gear.RECOVERY_FIELDS["Life"]] == 0.0
