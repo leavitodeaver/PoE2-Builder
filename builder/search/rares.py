@@ -14,6 +14,7 @@ much data it had. They always count against the budget.
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 from typing import Any
 from dataclasses import dataclass
@@ -1120,6 +1121,36 @@ NOT_IN_SEALED = frozenset({
     "Medved's Tending", "Katla's Gloom", "Aldur's Legacy"})
 SEALED_ITEM = re.compile(r"^(?:Corrupted|Sanctified)\s*$", re.M)
 
+# (SEARCHB23; the re-verify of "Upgrades a socketed Rune", SEARCHB20's no-effect mark) The Masterwork Rune: "Place into an
+# Augment Socket containing any tiered Rune to upgrade that Rune" (poe2db Masterwork_Rune, 6 Dec; stat
+# dummy_display_stat_rune_upgrade, SoulCores row 176, socketable in every equipment class, jewellery, uniques and sealed
+# items). The game's SoulCores.TierHigher chains 47 tiers over the 16 families below: Lesser -> plain -> Greater -> Perfect
+# (Tempered stops at Greater) (checked: every SoulCores row with a TierHigher, game 26650308; the only stat holding
+# "rune_upgrade" besides Rune Paint's mana cost is this display stat). The line moves no number itself (the upgraded rune
+# is its own line, read by PoB), but it is a cheaper ROUTE to a higher-tier rune: on the 6 Dec exchange snapshot every
+# Perfect rune costs 2.6-7.6 and a Greater rune + a Masterwork Rune ~1.12, so the search overprices Perfect runes
+# (a budget-bound build is denied them). UNVERIFIED: poe2db names no tier ("any tiered Rune"), and a working Greater ->
+# Perfect upgrade would leave that price gap to arbitrage, so the market hints it may not work (or may not be 1:1): OFF
+# by default (POE2_SEARCH_MASTERWORK=1 turns it on); a RESEARCH question.
+SWITCH_MASTERWORK = "POE2_SEARCH_MASTERWORK"
+MASTERWORK = "Masterwork Rune"
+TIERED_RUNES = frozenset({"Desert", "Glacial", "Storm", "Iron", "Body", "Mind", "Rebirth", "Inspiration", "Stone", "Vision",
+                          "Robust", "Adept", "Resolve", "Tempered", "Ward", "Charging"})
+RUNE_TIER_PREFIXES = ("Lesser ", "", "Greater ", "Perfect ")
+
+
+def masterwork_enabled() -> bool:
+    return os.environ.get(SWITCH_MASTERWORK, "0") == "1"
+
+
+def lower_tier(name: str) -> str | None:
+    """The rune one tier below `name` in a TIERED_RUNES family ("Perfect Iron Rune" -> "Greater Iron Rune"), else None."""
+    match = re.fullmatch(r"(Lesser |Greater |Perfect )?(\w+) Rune", name)
+    if not match or match.group(2) not in TIERED_RUNES:
+        return None
+    tier = RUNE_TIER_PREFIXES.index(match.group(1) or "")
+    return f"{RUNE_TIER_PREFIXES[tier - 1]}{match.group(2)} Rune" if tier else None
+
 
 class RuneCatalog:
     def __init__(self, ctx: Context, prices: dict[str, float]) -> None:
@@ -1150,8 +1181,20 @@ class RuneCatalog:
     def price(self, name: str) -> float | None:
         if self.ctx.ssf:
             return 0.0
-        price = self.prices.get(name)
+        price = self.market_or_upgrade(name)[0] if masterwork_enabled() else self.prices.get(name)
         return price if price is not None and price <= self.ctx.price_cap else None
+
+    def market_or_upgrade(self, name: str) -> tuple[float | None, int]:
+        """(SEARCHB23, POE2_SEARCH_MASTERWORK=1) The cheaper of the rune's market price and its next-lower tier's (that
+        tier's own cheaper route, recursively) plus one Masterwork Rune: (price, Masterwork Runes the route uses)."""
+        market = self.prices.get(name)
+        lower, masterwork = lower_tier(name), self.prices.get(MASTERWORK)
+        if lower is None or masterwork is None:
+            return market, 0
+        below, steps = self.market_or_upgrade(lower)
+        if below is None or (market is not None and market <= below + masterwork):
+            return market, 0
+        return below + masterwork, steps + 1
 
     def candidates(self, base: dict, unique: bool, raw: str | None = None, priced: bool = True) -> list[str]:
         """Augments for the item's sockets. `raw`, the item's text, carries a unique's socket rules (only_augment,
