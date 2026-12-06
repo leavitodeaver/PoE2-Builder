@@ -8849,6 +8849,11 @@ class Assumptions:
                 aa_seen = {**build.call("stats", fields=models.THORNS_FIELDS), **({"_boss": aa_boss} if aa_boss else {})}
                 aa_mods, aa_notes = models.arctic_armour_stage_armour(aa_seen, number(aa_rate.get("cooldown")), aa_level)
                 hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
+        if main is not None and main.name in models.CONE_SET_SKILLS:  # (COVU5, R93-13: the bolts' shattering cones)
+            cone_r, cone_how = bosses.hit_radius(stats)
+            cone_mods, cone_notes = models.cone_set_model(main, cone_r, cone_how, forbidden)
+            hand_mods, hand_notes = hand_mods + cone_mods, hand_notes + cone_notes
+            hit_cut(build, cone_mods, main.name)  # (the cones a bolt, hit_cut_per_use, as Eye of Winter's shards)
         if any(s.name == models.TRANSMUTATION_EXPLOSION for s in found):  # (COVU5: its alternate-quality Ward efficiency)
             wte_mods, wte_notes = models.ward_efficiency_alt(
                 build.call("activeSkills", levelStats=[models.TRANSMUTATION_EXPLOSION])["skills"])

@@ -48344,3 +48344,38 @@ def cast_on_dodge_roll_texts(rows: list[dict]) -> list[str]:
     tenths = max((number((r.get("levelStats") or {}).get(COD_ROLL_ALT)) for r in rows or []
                   if r.get("name") == CAST_ON_DODGE and not r.get("disabled")), default=0.0)
     return [f"+{tenths / 10:g} metres to Dodge Roll distance"] if tenths > 0 else []
+
+
+# (COVU5, 5 Dec 2026; coverage family 4, PLAYER STAT SETS PoB LACKS; RESEARCH93 R93-13, research/crossbow-shatter-cone-
+# sets-r93.md) Incendiary Shot's and Permafrost Bolts' "Cone" sets (IncendiaryShotConePlayer / PermafrostBoltsConePlayer,
+# game stat sets 191 / 203: is_area_damage, no stats of their own, so the skill's damage as Area damage): "Bolts shatter on
+# impact, dealing Damage in a {0} metre cone" behind their final target (1.9 m / 220 deg; 2.7 m / 40 deg). PoB's data
+# holds only the Projectile set (act_str.lua 11041 / 11314: one label), so it scores no cone: an UNDERCOUNT (HIGH that
+# the cones deal damage). On the bolt's own target UNVERIFIED (R93-13): headline, a cone a bolt on a big boss and half on
+# a man-sized one, read as min(1, hit radius / 2 m) cones a bolt hit (LOW: R93-13's two points, linear between them);
+# row 0 (the strict "behind" reading). The cone hit is taken as the bolt's (PoB's Projectile hit): the build's
+# Projectile-only damage lines count on it and its Area-only lines don't (MEDIUM-LOW, either way); its Ignite / Freeze
+# buildup isn't added (Permafrost's Freeze: an undercount). Moves: Incendiary Shot / Permafrost Bolts mains (Crossbow).
+CONE_SET_SKILLS = {"Incendiary Shot": (1.9, 220), "Permafrost Bolts": (2.7, 40)}
+CONE_SET_ENTRY = "model-covu5-crossbow-cone-sets"
+CONE_FULL_RADIUS = 2.0  # m: R93-13's "big boss (2-3 m) fills the cone"; a man-sized one (~1 m) half
+
+
+def cone_set_model(main: Skill | None, radius: float, radius_how: str = "",
+                   forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(COVU5, above) the Cone set's hits on the boss as a DPS MORE on the main skill (one cone a bolt hit x the share)."""
+    if main is None or main.name not in CONE_SET_SKILLS or CONE_SET_ENTRY in forbidden or main.triggered:
+        return [], []
+    cones = min(1.0, max(0.0, number(radius) / CONE_FULL_RADIUS))
+    if cones <= 0:
+        return [], []
+    length, angle = CONE_SET_SKILLS[main.name]
+    return [with_per_use(raw_mod("DPS", "MORE", 100 * cones, main.name, tag=CONE_SET_ENTRY), 1 + cones)], [{
+        "label": f"{main.name}: its bolts' shattering cones on the boss*", "value": f"x{1 + cones:.2f}",
+        "confidence": "LOW", "entry": CONE_SET_ENTRY,
+        "basis": (f"Bolts shatter on their final target, dealing the skill's damage as Area damage in a {length:g} m, "
+                  f"{angle:g} degree cone behind it (game stat set {main.name} Cone, is_area_damage; PoB has no Cone set: "
+                  f"RESEARCH93 R93-13, HIGH that it deals damage). On the bolt's own target UNVERIFIED: {cones:.2f} cones a "
+                  f"bolt from the boss's {radius:g} m ({radius_how or 'hit radius'}; a big boss 1, a man-sized one 0.5, "
+                  "LOW); taken at the bolt's hit (its Projectile modifiers kept, Area ones not: MEDIUM-LOW). Row: 0 cones "
+                  "on the bolt's own target (the strict 'behind' reading), x1")}]

@@ -186,3 +186,13 @@ def test_cast_on_dodge_roll_texts():
     base = models.dodge_roll([], {})["base_metres"]
     assert abs(models.dodge_roll(texts, {})["base_metres"] - base - 1.0) < 1e-9
     assert models.cast_on_dodge_roll_texts([{"name": "Cast on Dodge", "levelStats": {}}]) == []
+
+
+def test_cone_set_model():
+    main = models.Skill.of({"name": "Incendiary Shot", "group": 1})
+    mods, notes = models.cone_set_model(main, 3.0, "big")
+    assert mods[0]["value"] == 100.0 and mods[0][models.HIT_CUT_PER_USE] == 2.0 and "x2.00" == notes[0]["value"]
+    mods, _ = models.cone_set_model(main, 1.0, "man-sized")
+    assert mods[0]["value"] == 50.0
+    assert models.cone_set_model(models.Skill.of({"name": "Spark", "group": 1}), 3.0) == ([], [])
+    assert models.cone_set_model(main, 3.0, "", {models.CONE_SET_ENTRY}) == ([], [])

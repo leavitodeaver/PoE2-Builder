@@ -192,3 +192,20 @@
   sources: ["builder/search/models.py (COD_ROLL_ALT, cast_on_dodge_roll_texts, dodge_roll)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua:2304"]
   status: proposed
+
+- id: model-covu5-crossbow-cone-sets
+  title: "Incendiary Shot / Permafrost Bolts: the bolts' shattering Cone sets PoB lacks (models.cone_set_model; RESEARCH93 R93-13)"
+  kind: model
+  model: skill_models
+  stats: ["burst_shot_cone_angle"]
+  skill: ["Incendiary Shot", "Permafrost Bolts"]
+  confidence: LOW
+  notes: >-
+    COVU5 (coverage family 4). Game stat sets IncendiaryShotConePlayer / PermafrostBoltsConePlayer (is_area_damage, no
+    stats of their own): each bolt shatters on its final target into a cone (1.9 m / 220 deg; 2.7 m / 40 deg). PoB's
+    data has the Projectile set only. Headline min(1, boss hit radius / 2 m) cones a bolt hit at the bolt's damage
+    (R93-13: a big boss 1, a man-sized one 0.5; own-target hit UNVERIFIED); row 0. Projectile-vs-Area modifiers and the
+    cone's ailment buildup not separated (labelled).
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/crossbow-shatter-cone-sets-r93.md",
+            "builder/search/models.py (CONE_SET_SKILLS, cone_set_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua:11041"]
+  status: proposed
