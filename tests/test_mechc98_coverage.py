@@ -26,3 +26,31 @@ def test_ranged_boss_outside_the_bubble():
 def test_melee_boss_inside_the_bubble_gets_nothing():
     row = recovery.navira_embrace_row([LINE], 2000, 90, 1.5)
     assert row["value"].startswith("0:") and row["play"] == ""
+
+
+# The in-action movement penalty falling off (models.action_move_effective)
+from builder.search import models  # noqa: E402
+
+SPELL = {models.ACTION_MOVE_STAT: -70, models.ACTION_ACCEL_STAT: 160, models.ACTION_LOCKED_STAT: 50}
+
+
+def test_penalty_falls_off_after_the_locked_half():
+    eff, how = models.action_move_effective(SPELL, 2.0)  # a 0.5 s use: 0.25 s at x0.30, then 0.30 -> 0.70
+    assert abs(eff - (-60.0)) < 0.01 and "x0.400 on average" in how
+    eff, _ = models.action_move_effective(SPELL, 0.5)  # a 2 s use: x1 reached 0.4375 s after the lock
+    assert abs((1 + eff / 100) - (0.3 * 1 + 0.65 * 0.4375 + 1 * 0.5625) / 2) < 1e-3
+
+
+def test_rows_and_flat_cases():
+    assert models.action_move_effective(SPELL, 2.0, "flat")[0] == -70.0
+    eff, _ = models.action_move_effective(SPELL, 2.0, "of the penalised speed")
+    assert abs(eff - (-67.0)) < 0.01
+    assert models.action_move_effective({models.ACTION_MOVE_STAT: -70}, 2.0)[0] == -70.0  # no acceleration stat
+    assert models.action_move_effective(SPELL, 0.0)[0] == -70.0  # no uses
+    assert models.action_move_effective({}, 2.0)[0] == 0.0
+
+
+def test_momentum_reads_the_average():
+    # Momentum's 2 m at the use's end: a 1 s use at x0.30 flat walks 3.7 x 0.3 = 1.11 m; the fall-off reaches more
+    eff, _ = models.action_move_effective(SPELL, 1.0)
+    assert abs((1 + eff / 100) - (0.3 * 0.5 + 0.65 * 0.4375 + 1 * 0.0625)) < 1e-3  # x0.497: 1.84 m, not 1.11

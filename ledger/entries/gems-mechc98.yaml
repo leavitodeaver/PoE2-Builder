@@ -18,3 +18,22 @@
     gets a 0 row. Moves no DPS and no defence number.
   sources: ["builder/search/recovery.py (NAVIRA_LINE, NAVIRA_EMBRACE, navira_embrace_seconds, navira_embrace_row)", "builder/search/assumptions.py (life_mana_income's guard_rows)"]
   status: proposed
+
+- id: model-mechc98-action-move-falloff
+  title: "The in-action movement penalty falls off during a use (movement_speed_acceleration_+%_per_second_while_performing_action after movement_speed_while_performing_action_locked_duration_%): models.action_move_effective, the walk Volt and Momentum read"
+  kind: gem_stat
+  model: models
+  match: '^movement_speed_(acceleration_\+%_per_second_while_performing_action|while_performing_action_locked_duration_%)$'
+  replace: []
+  stats: ["movement_speed_acceleration_+%_per_second_while_performing_action", "movement_speed_while_performing_action_locked_duration_%"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    (MECHC98; the manager 19:26) ~270 player skill sets carry -70% (Commands -50%) movement while performing, +160% a
+    second acceleration and a 50% locked share; hidden stats, PoB maps neither; patch 0.3.0: the penalty "begins to
+    fall off slightly more quickly while using the skill". Headline: the multiplier climbs by 160% of base speed a second
+    after the locked half of each use, capped at no penalty; rows: by 160% of the penalised speed, and flat (PoB's).
+    models.action_move_effective gives the use's average as an effective final %, for GEM's volt_walk (Volt's walking
+    metres) and the Momentum block (2 m in a use): the two hook lines are in scratch/manager/HOOKS.md (rule 5). An
+    UNDERCOUNT before (flat -70%): e.g. a 0.5 s use walks x0.40 on average instead of x0.30.
+  sources: ["builder/search/models.py (ACTION_MOVE_STAT .. action_move_effective, before MECHC76's corrupted-gem block)"]
+  status: proposed

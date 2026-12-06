@@ -41441,6 +41441,66 @@ def ward_spend_added(texts: list[str], pool: float, income: float, others: float
                             "keeps up)")}]
 
 
+# The in-action movement penalty falling off during a use (MECHC98; the manager's 19:26 ruling on MECHC97's find; COV72's
+# ranked 'flavour' row movement_speed_acceleration_+%_per_second_while_performing_action: NOT flavour, an UNDERCOUNT of
+# the metres walked while acting in the Volt (volt_model's walk, Assumptions' volt_walk) and Momentum (momentum_model's
+# action_move) readers, which took movement_speed_+%_final_while_performing_action (e.g. -70) as flat for the whole use).
+# The game (26744644 GrantedEffectStatSets): ~270 player skill sets carry movement_speed_+%_final_while_performing_action
+# -70 (Command skills -50: patch 0.5.0), movement_speed_acceleration_+%_per_second_while_performing_action 160 and
+# movement_speed_while_performing_action_locked_duration_% 50 (a few 60; 14 sets carry no locked stat: 0 taken). Both
+# are hidden stats (no .csd text) and PoB maps neither (no SkillStatMap entry). Patch 0.3.0 (Skill Changes): "The movement
+# speed penalty inflicted by skills that can be used while moving now begins to fall off slightly more quickly while
+# using the skill" (the only patch line on it: grep_notes "accelerat" / "movement speed penalty"). (checked: Stats ids
+# holding "acceleration" with movement and "performing_action_locked": these two; Mods and PassiveSkills carry neither,
+# so no item / passive / support changes them; only skill stat sets do; second source: the 0.3.0 note.)
+# Reading (UNVERIFIED units, so rows either side): for the first `locked`% of a use the speed is the penalised p = 1 +
+# the final %; after it the multiplier climbs by accel% of base speed a second ("falls off", the headline: the 0.3.0
+# wording, a penalty that falls off) up to 1 (no penalty); row "of the penalised speed": by accel% x p a second; row
+# "flat": PoB's / the old reading. Each use starts the ramp again (a new action: MEDIUM-LOW), the use lasting 1 / the
+# skill's uses a second. Returned as the use's AVERAGE as an effective final % (the readers' own (1 + %/100) form), so
+# Momentum's 2 m at the use's end and Volt's metres a second read it unchanged. GAP: "reduced Movement Speed Penalty
+# from using Skills" lines aren't read here (as before). Moves: Volt carriers that walk while using the main skill (its
+# Voltaic Charge) and Momentum mains near the 2 m line (spells / bows at -70%: a 0.5 s use walks 0.40 x instead of 0.30 x).
+ACTION_MOVE_STAT = "movement_speed_+%_final_while_performing_action"
+ACTION_ACCEL_STAT = "movement_speed_acceleration_+%_per_second_while_performing_action"
+ACTION_LOCKED_STAT = "movement_speed_while_performing_action_locked_duration_%"
+ACTION_MOVE_ENTRY = "model-mechc98-action-move-falloff"
+ACTION_MOVE_READINGS = ("falls off", "of the penalised speed", "flat")
+
+
+def _action_move_mean(p: float, accel: float, start: float, seconds: float, scale: float) -> float:
+    """The mean of min(cap, max(0, p + accel x scale x (t - start))) over 0..seconds (t past start), else p."""
+    cap = max(p, 1.0) if accel >= 0 else p
+    floor = 0.0 if accel < 0 else p
+    rate = accel * scale
+    if seconds <= 0 or rate == 0 or start >= seconds:
+        return p
+    total, t, step = p * start, start, (seconds - start) / 400
+    for _ in range(400):  # (a closed form exists; 400 midpoints keep the cap / floor simple, exact to ~1e-6 here)
+        mid = t + step / 2
+        total += min(cap, max(floor if rate > 0 else 0.0, p + rate * (mid - start))) * step
+        t += step
+    return total / seconds
+
+
+def action_move_effective(level_stats: dict, uses_per_second: float, reading: str = "falls off") -> tuple[float, str]:
+    """(the use's average movement multiplier as an effective movement_speed_+%_final_while_performing_action, how) from a
+    skill's level stats (the three stats above) and its uses a second (see the note above). `reading` one of
+    ACTION_MOVE_READINGS. With no acceleration stat or no uses: the flat final % (PoB's reading)."""
+    flat = number((level_stats or {}).get(ACTION_MOVE_STAT))
+    accel = number((level_stats or {}).get(ACTION_ACCEL_STAT)) / 100
+    locked = number((level_stats or {}).get(ACTION_LOCKED_STAT)) / 100
+    p = max(0.0, 1 + flat / 100)
+    if reading == "flat" or accel == 0 or uses_per_second <= 0 or flat >= 0 <= accel:
+        return flat, f"{flat:+g}% while performing it (flat)"
+    seconds = 1.0 / uses_per_second
+    scale = p if reading == "of the penalised speed" else 1.0
+    mean = _action_move_mean(p, accel, locked * seconds, seconds, scale)
+    return (mean - 1) * 100, (f"{flat:+g}% for the first {locked:.0%} of its {seconds:.2f} s use, then the penalty falls "
+                              f"off at {accel:+.0%} {'of the penalised speed' if scale != 1.0 else 'of base speed'} a "
+                              f"second: x{mean:.3f} on average (x{p:.2f} flat; UNVERIFIED units, MEDIUM-LOW)")
+
+
 # (MECHC76; the coverage audit's open damage row 17.3, Zerphi's Genesis' current variant; an UNDERCOUNT for a build whose
 # skill gems are corrupted) "Skills from Corrupted Gems have (15-25)% increased Cost Efficiency during any Flask Effect":
 # PoB parses nothing of it (ModCache 9378-9380: nil). PoB does know a corrupted gem: CalcActiveSkill.lua 794-796 sets the
