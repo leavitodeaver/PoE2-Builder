@@ -96,3 +96,41 @@ BATCH3 = [("cannot_chain_to_previous_targets", "Coursing Current"),
 def test_ramp14_batch3_marked(stat, skill):
     got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
     assert got is not None and "ramp14" in got[1], got
+
+
+def _pob_const(skill: str, stat: str) -> float:
+    """A constant stat of a skill in PoB's skill data (Data/Skills/*.lua)."""
+    import pathlib
+    import re
+    for f in pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Skills").glob("*.lua"):
+        text = f.read_text(encoding="utf-8")
+        start = text.find(f'skills["{skill}"] = {{')
+        if start < 0:
+            continue
+        end = text.find('\nskills["', start + 10)
+        m = re.search(r'\{ "' + re.escape(stat) + r'", (-?\d+) \}', text[start:end if end > 0 else len(text)])
+        assert m, (skill, stat)
+        return float(m.group(1))
+    raise AssertionError(skill)
+
+
+def test_the_djinn_constants_match_pobs_skill_data():
+    assert models.KNIVES == _pob_const("KnifeThrowSandDjinn", "djinn_knife_throw_number_of_knives_created")
+    assert models.JUDGMENT_STAGES == _pob_const("HandSlamSandDjinn", "sand_djinn_hand_slam_maximum_number_of_stages")
+    assert models.BRAND_LIMIT == _pob_const("LivingBombFireDjinn", "living_bomb_base_number_of_bombs_allowed")
+    cw = "apply_X_stacks_of_critical_weakness_on_hit"
+    assert models.CW_KELARI == _pob_const("SummonSandDjinnPlayer", cw)
+    assert models.CW_CLONE == _pob_const("ExplosiveTeleportSandDjinn", cw)
+    assert models.CW_JUDGMENT == _pob_const("HandSlamSandDjinn", cw)
+    assert models.CW_BEETLE == _pob_const("CorpseBeetleExplode", cw)
+
+
+@pytest.mark.parametrize("stat, skill", [
+    ("djinn_knife_throw_number_of_knives_created", "Kelari's Brutality"),
+    ("sand_djinn_hand_slam_maximum_number_of_stages", "Kelari's Judgment"),
+    ("living_bomb_base_number_of_bombs_allowed", "Ruzhan's Brand"),
+    ("apply_X_stacks_of_critical_weakness_on_hit", "Kelari's Deception"),
+    ("apply_X_stacks_of_critical_weakness_on_hit", "Sandblast")])
+def test_ramp14_minion_batch_covered(stat, skill):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
+    assert got is not None and "ramp14" in got[1], got

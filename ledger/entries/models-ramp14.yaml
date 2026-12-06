@@ -147,3 +147,45 @@
             "builder/search/models.py (abyssal_apparition_model, APPARITION_LEVEL_REQ)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-read-ramp14-djinn-command-counts
+  title: "The djinn Commands' own counts (Brutality's 12 knives, Judgment's 4 stages, Brand's 3 bombs) as read by djinn_commands_model"
+  kind: model
+  model: djinn_commands_model
+  stats: ["djinn_knife_throw_number_of_knives_created", "sand_djinn_hand_slam_maximum_number_of_stages",
+          "living_bomb_base_number_of_bombs_allowed"]
+  skill: ["Kelari's Brutality", "Kelari's Judgment", "Ruzhan's Brand"]
+  confidence: MEDIUM
+  notes: >-
+    Minion-skill stats (COVU4's family 1: PoB's Minions.lua djinns). PoB's skill data (Data/Skills): KnifeThrowSandDjinn
+    djinn_knife_throw_number_of_knives_created 12, HandSlamSandDjinn sand_djinn_hand_slam_maximum_number_of_stages 4,
+    LivingBombFireDjinn living_bomb_base_number_of_bombs_allowed 3 (constants; the player's Living Bomb has 1). PoB reads
+    none (checked: grep over SkillStatMap.lua, Modules/*.lua: only the skill data). MECH83 / MECH84's djinn_commands_model
+    holds them as KNIVES (blades_on_boss: 12 x ((1 + r) / 3)^2 reach the boss), JUDGMENT_STAGES (x4.75 at full channel,
+    its 4 x 0.5 s channel charged) and BRAND_LIMIT (Brand's rate up to one a second over its 3 s detonation): each moves
+    the Commands' added DPS. test_ramp14_coverage pins each constant to PoB's skill data, so a game change shows. No
+    player source raises them (checked: the three ids over Mods / PassiveSkills / SoulCoreStats in 26650308: none).
+  sources: ["builder/search/models.py (DJINN_COMMANDS, KNIVES, JUDGMENT_STAGES, BRAND_LIMIT, blades_on_boss)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills (KnifeThrowSandDjinn, HandSlamSandDjinn, LivingBombFireDjinn)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-read-ramp14-djinn-critical-weakness-stacks
+  title: "Critical Weakness stacks on hit from Kelari's Commands and the Corpse Beetles, read by djinn_critical_weakness / critical_weakness_stacks"
+  kind: model
+  model: critical_weakness
+  stats: ["apply_X_stacks_of_critical_weakness_on_hit"]
+  skill: ["Kelari's Brutality", "Kelari's Deception", "Kelari's Judgment", "Sandblast"]
+  confidence: MEDIUM
+  notes: >-
+    PoB's skill data: SummonSandDjinnPlayer 1 (Kelari's hits), ExplosiveTeleportSandDjinn 2, HandSlamSandDjinn 4,
+    CorpseBeetleExplode (Kelari's Malediction's beetles' Sandblast) 1 (constants). KeywordPopups CriticalWeakness: +0.5%
+    Critical Hit Chance against the target a stack, up to 20, 4 s each. PoB reads the stat nowhere (its enemy box is
+    never set). MECH107's djinn_critical_weakness reads CW_KELARI 1, CW_CLONE 2, CW_JUDGMENT 4 at the Commands' press
+    rates (blades on the boss, clone explosions, one shockwave), CW_BEETLE 1 for the beetles, into
+    critical_weakness_stacks (min(20, stacks a second x 4 s)) as SelfCritChance on the boss. Kelari's Brutality takes
+    Kelari's own 1 (its skill carries no own value: the summon's). test_ramp14_coverage pins the constants to PoB's data.
+  sources: ["builder/search/models.py (CW_KELARI, CW_CLONE, CW_JUDGMENT, CW_BEETLE, djinn_critical_weakness)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills (SummonSandDjinnPlayer, ExplosiveTeleportSandDjinn, HandSlamSandDjinn, CorpseBeetleExplode)"]
+  test_in_game: "Not needed."
+  status: proposed
