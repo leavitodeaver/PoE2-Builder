@@ -9366,7 +9366,8 @@ class Assumptions:
         at the presses the meta's cooldown and the build's free Runic Ward allow, as an added source (LedgerAddedDPS).
         Runs after ward_paid / ward_spend_added (build.ward_sustain, build.ward_spend_need: the Ward they take)."""
         build = self.build
-        animus_groups = [g for g in build.groups() if g.get("enabled") is not False and any(
+        animus_all = build.groups() if callable(getattr(build, "groups", None)) else []  # (MECH141: a stub Build has none)
+        animus_groups = [g for g in animus_all if g.get("enabled") is not False and any(
             x.get("name") == models.ANIMUS_SPLINTERS and x.get("enabled", True) for x in g.get("gems") or [])]
         if not animus_groups:
             return [], []
@@ -10612,7 +10613,8 @@ class Assumptions:
         animus_mods, animus_notes = self.animus_splinters(skills, mods, main)  # (MECH138: models.ANIMUS_SPLINTERS)
         mods, notes = mods + animus_mods, notes + animus_notes
         spectre_mods, spectre_notes = models.spectre_stat_mods(  # (MECH139: models.SPECTRE_STATS, PoB reads none)
-            self.build.groups(), set(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
+            self.build.groups() if callable(getattr(self.build, "groups", None)) else [],  # (MECH141: stub Builds)
+            set(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
                                              "forbid_ledger_entries", None) or ()),
             curse_slots=lambda: self.build.call("cursesInflicted") or {})  # (MECH140: the curse-slot check)
         mods, notes = mods + spectre_mods, notes + spectre_notes
