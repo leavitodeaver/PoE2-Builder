@@ -169,3 +169,12 @@ def test_umbral_well_leaves_danse_macabre_and_lust_for_sacrifice_no_skeletons():
     both = [pain, Skill("Soul Offering", group=2), skel]
     assert models.lust_for_sacrifice_model(line, both, {})[1][0]["value"] == "+50%"
     assert models.lust_for_sacrifice_model(line + well, both, {})[1][0]["value"] == "+0%"
+
+
+def test_vivid_note_says_which_leaps_reach_the_boss():
+    main = Skill("Boneshatter", group=1, attack=True)
+    stampede = Skill(models.VIVID_STAMPEDE, group=2)
+    notes = models.vivid_stampede_model(main, stampede, [], 0.5, 1.0, distance=8.0, radius=0.5)[1]
+    got = notes[0]
+    assert got["reach"] == models.vivid_landings(8.0, 0.5) and len(got["reach"]) == got["landings"]
+    assert all(1 <= k <= 4 for k in got["reach"]) and got["reach"][0] > 1  # (at 8 m the first leap falls short)

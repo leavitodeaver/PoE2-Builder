@@ -39041,6 +39041,8 @@ def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list
         "label": f"{VIVID_STAMPEDE}: {head:.3f} Stags a second, {count} landings each on the boss*",
         "value": f"{head * count:.3f} hits/s", "confidence": "LOW", "entry": VIVID_ENTRY,
         "stags": head, "landings": count,  # (MECHB110: the trigger rate is Stags x the landings that reach, not x4)
+        "reach": list(hits),  # (MECHB112, MECH139's held note 18:27: WHICH leaps (1..4) reach the boss, for conditions'
+        # Mórrigan per-leap Shock; before, readers took the first N leaps)
         "basis": (f"Wisps from movement: {rolls:.3f} dodge rolls a second made anyway (the user's rate)"
                   + (f" + {forced:.3f} out of the boss's forced moves (one roll each, those the dodge rate doesn't "
                      f"already roll for, MECHB55)" if forced > 0 else "")
