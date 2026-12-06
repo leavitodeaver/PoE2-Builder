@@ -22,7 +22,7 @@ from builder import clock, preview, rules10
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit
 from builder.search.objective import main_dps
-from builder.search.state import EPSILON, SETTLE_NOISE, Build, takeback_snapshot
+from builder.search.state import EPSILON, SETTLE_NOISE, Build, snapshot_takebacks, takeback_snapshot
 from builder.search.tree import GRANTED_METAS
 
 PERSISTENT_LABEL = "auto: persistent"
@@ -2730,10 +2730,14 @@ class Gems:
 
         build = self.build
         gems = self.soul_crystal_gem() if label == models.SOUL_CRYSTAL_LABEL else self.persistent_gem(name)
+        snap = takeback_snapshot(build)  # (SEARCH66: the trial ends restored, not re-settled from its own state)
         added = build.set_group(gems=gems, label=label)
         if self.resolve is not None:
             self.resolve()
         score = build.score
+        if snap is not None:
+            build.restore(snap)
+            return score
         build.remove_group(added["index"])
         if self.resolve is not None:
             self.resolve()
@@ -2866,11 +2870,15 @@ class Gems:
                     best = (score, gems)
         if best is None:
             return False
+        snap = takeback_snapshot(build)  # (SEARCH66: an exact take-back)
         added = build.set_group(gems=best[1], label=META_LABEL, fullDPS=True)
         self.meta_shortlist = None  # a new group: its supports get a full sweep
         if self.resolve is not None:
             self.resolve()
         if build.worse(before):
+            if snap is not None:
+                build.restore(snap)
+                return False
             build.remove_group(added["index"])
             if self.resolve is not None:
                 self.resolve()
@@ -2919,7 +2927,7 @@ class Gems:
         self.apply_meta_main(group, best[1], best[2])
         if build.worse(before):
             build.restore(snap)
-            if self.resolve is not None:
+            if self.resolve is not None and not snapshot_takebacks():  # (SEARCH66: a restore is the state)
                 self.resolve()
             return False
         return build.score > before + EPSILON
@@ -2981,7 +2989,7 @@ class Gems:
             if triggered and rates and max(rates) >= META_MIN_RATE:
                 score = build.score
         build.restore(snap)
-        if self.resolve is not None:
+        if self.resolve is not None and not snapshot_takebacks():  # (SEARCH66: a restore is the state; no re-settle)
             self.resolve()
         return score
 
@@ -3222,12 +3230,16 @@ class Gems:
         """Score the meta group with one more spell for real, then put it back. None when the new spell isn't triggered at
         META_MIN_RATE or more (see trial_meta)."""
         build = self.build
+        snap = takeback_snapshot(build)  # (SEARCH66: the trial ends restored)
         self.set_meta_gems(group, names, at, spell)
         rates = [m["value"] for m in (self.assumptions.mods if self.assumptions is not None else [])
                  if m.get("kind") == "SkillData" and m.get("skill") == spell["name"] and m.get("key") == "triggerRate"]
         triggered = any(s["name"] == spell["name"] and s.get("group") == group["index"] and s.get("triggered")
                         for s in build.call("activeSkills")["skills"])
         score = build.score if triggered and rates and max(rates) >= META_MIN_RATE else None
+        if snap is not None:
+            build.restore(snap)
+            return score
         self.set_meta_gems(group, names)
         return score
 
@@ -3549,6 +3561,7 @@ class Gems:
     def trial_mark(self, place: dict, cap: int | None) -> float | None:
         """Score a Mark placement for real (commit, resolve, read, undo); None if its buttons go over the cap."""
         build = self.build
+        snap = takeback_snapshot(build)  # (SEARCH66: the trial ends restored, not re-settled from its own state)
         if "index" in place:
             old = next(g for g in build.groups() if g["index"] == place["index"])
             old_gems = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in old["gems"]]
@@ -3558,6 +3571,9 @@ class Gems:
         if self.resolve is not None:
             self.resolve()
         score = build.score if cap is None or len(self.buttons()) <= cap else None
+        if snap is not None:
+            build.restore(snap)
+            return score
         if "index" in place:
             build.set_group(index=place["index"], gems=old_gems)
         else:
@@ -3604,6 +3620,7 @@ class Gems:
         """Score a meta group for real: commit, resolve, read, undo. None when PoB doesn't let the meta trigger the spell
         (it would count the spell as cast by hand) or the Energy model gives it no triggers."""
         build = self.build
+        snap = takeback_snapshot(build)  # (SEARCH66: the trial ends restored, not re-settled from its own state)
         added = build.set_group(gems=gems, label=META_LABEL, fullDPS=True)
         if self.resolve is not None:
             self.resolve()
@@ -3614,6 +3631,9 @@ class Gems:
                  if m.get("kind") == "SkillData" and m.get("skill") == gems[1]["name"] and m.get("key") == "triggerRate"]
         triggered = triggered and bool(rates) and max(rates) >= META_MIN_RATE
         score = build.score if triggered else None
+        if snap is not None:
+            build.restore(snap)
+            return score
         build.remove_group(added["index"])
         if self.resolve is not None:
             self.resolve()
