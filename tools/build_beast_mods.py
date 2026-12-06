@@ -88,6 +88,14 @@ BURST_FAMILIES = ("MonsterModMinionBeacon",)
 # triggers share group 2: one barrage every 6 s (MEDIUM). One hit a trigger (how many storms / mines / shells a trigger
 # places is in the server-side .ais, not the client files: R93-25; the lower reading, UNVERIFIED). A family member with no cooldown in its daemon (Eruption
 # of Souls, Meteoric Demise) stays an object (no rate: 0).
+# (BEAST11; COVU6's spec, the manager 5 Dec 19:32) Volatile Plants: the daemon's GeometryTrigger places a plant every 5 s
+# (GTPlayerMonsterModVolatilePlants(2) Cooldown 5000); the plant's own skill is the orb (its GrantedEffect, not in the
+# daemon's list): Chaos, BaseEffectiveness 5.5 / 9, spell_maximum_action_distance_+% -96 (it fires only at an enemy
+# beside it). One orb a plant (the headline, LOW: the count isn't in the exported tables); the plant stands by the beast
+# (UNVERIFIED: the placement is server-side), so the boss is reached only when the beast fights beside it.
+PLANT_ORBS = {"MonsterVolatilePlants1": "MonsterModPlantPlayerVolatile1",
+              "MonsterVolatilePlants2": "MonsterModPlantPlayerVolatile2"}
+PLANT_REACH = 1.0  # m round the plant (its -96% action distance: beside it; LOW)
 BURST_OBJECT_FAMILIES = ("MonsterModStormHerald", "MonsterModElementalWaller", "MonsterAbyssalCrystalMineWall",
                          "MonsterModFireMortar")
 
@@ -310,6 +318,23 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                 out[key] = boom[key]
         return out
 
+    def plant_orb(orb_id: str, skills: list[dict]) -> dict | None:
+        """(BEAST11) A Volatile Plants burst: the plant's orb (its GrantedEffect by id) every the daemon's cooldown."""
+        every = max((x["cooldown"] for x in skills), default=0.0)
+        e = next((x for x in effects if x["Id"] == orb_id), None)
+        if e is None or every <= 0:
+            return None
+        s = sets[e["StatSet"]]
+        level = first_level.get(_int(e.get("StatSet")) or -1) or {}
+        hit, _ = resolved_damage(level)
+        if not hit:
+            return None
+        return {"every": every, "skill": orb_id, "hit": hit, "radius": PLANT_REACH, "delay": 0.0, "origin": 2,
+                "near_beast": True,
+                "growth": [round(float(s.get("IncrementalEffectiveness") or 0), 6),
+                           round(float(s.get("DamageIncrementalEffectiveness") or 0), 6),
+                           _int(level.get("ActorLevel")) or 1]}
+
     def buff(row: dict) -> dict | None:
         t = _int(row.get("BuffTemplate"))
         if t is None:
@@ -370,6 +395,14 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                         + (f"; {ground['trigger_why']}, {ground['trigger_confidence']}" if ground.get("trigger_why")
                            else "") + ")"
                         if ground["trigger"] == "periodic" else f"as it moves (\"{text or plate}\")"))
+        elif m["Id"] in PLANT_ORBS and (orb := plant_orb(PLANT_ORBS[m["Id"]], skills)):
+            kind, extra = "burst", {"burst": orb}  # (BEAST11: COVU6's spec)
+            basis = (f"its player twin's daemon ({obj}) places a plant every {orb['every']:g} s (its GeometryTrigger's "
+                     f"cooldown; the plate: \"{plate}\"); the plant fires one orb ({orb['skill']}: "
+                     + ", ".join(f"{lo:g}-{hi:g} {el}" for el, (lo, hi) in orb["hit"].items())
+                     + " at actor level 1) at an enemy beside it (-96% action distance): one orb a plant and the plant "
+                     "by the beast, so on the boss only when the beast fights beside it (LOW: count and placement "
+                     "server-side, UNVERIFIED)")
         elif set(entry["families"]) & set(BURST_OBJECT_FAMILIES) and (burst := burst_of(skills, shortest=True)):
             kind, extra = "burst", {"burst": burst}  # (BEAST9: an object family's hit at the target, BURST_OBJECT_FAMILIES)
             basis = (f"its player twin's daemon ({obj}) places a hit ({burst['skill']}) every {burst['every']:g} s (its "

@@ -116,3 +116,17 @@ def test_minion_boss_kills_on_rows_leaves_its_answer():
     hooked = models.minion_boss_kills(*args, on_rows=lambda p, gap, landed: seen.__setitem__(p, (gap, landed)))
     assert hooked == plain and seen
     assert all(gap > 0 and all(0 <= c <= 1 and h >= 0 for c, h in landed) for gap, landed in seen.values())
+
+
+# --- Volatile Plants (COVU6's spec): a plant every 5 s, one orb, by the beast ---
+
+def test_volatile_plants_orb_on_the_boss_only_beside_it():
+    from builder.search import conditions
+
+    near = models.beast_grounds([{"mods": ["MonsterVolatilePlants2"], "group": 2, "level": 80, "reach": (1.0, True)}])
+    far = models.beast_grounds([{"mods": ["MonsterVolatilePlants2"], "group": 2, "level": 80, "reach": (8.0, False)}])
+    assert near[0]["type"] == "burst" and near[0]["every"] == 5.0
+    assert near[0]["hit"]["Chaos"][0] == pytest.approx(28 * models.beast_level_scale([0.1, 0.0175, 1], 80)[0])
+    dps, how = conditions.beast_ground_damage({}, near)
+    assert dps > 0 and "every 5 s" in how[0]
+    assert conditions.beast_ground_damage({}, far)[0] == 0.0

@@ -42517,11 +42517,11 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                    "the guides agree); row, the plain player row " + str(m.get("player_twin")) + ": "
                    + ", ".join(f"{k} {v:g}" for k, v in m["player_twin_stats"].items())
                    + " (the STOLEN copy's, Headhunter / Behead, by R90-3's reading)")
-    elif mod_id == MAGMA_BARRIER_MOD:  # (BEAST11: magma_barrier_model, an added source in the beast's own damage)
+    elif kind == "object" and mod_id == MAGMA_BARRIER_MOD:  # (BEAST11: magma_barrier_model, the beast's own damage)
         how.append(f"{m['basis']}: its explosions from the boss's hits on the beast are added outside PoB (models."
                    "magma_barrier_model, LOW)")
-    else:
-        how.append(f"not read (object file): {m['basis']}; 0")
+    elif kind == "object":  # (BEAST11: was every kind but the auras' rows, so a stat / burst / ground mod's note also
+        how.append(f"not read (object file): {m['basis']}; 0")  # said "not read (object file)")
     return mods, how
 
 

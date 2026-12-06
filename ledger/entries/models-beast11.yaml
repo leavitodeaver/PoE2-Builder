@@ -50,3 +50,19 @@
     reach, on_rows) whose absorbed 90% meets the limit, one explosion a hit (row: absorbed shares add up); a melee beast
     hits the boss (radius UNVERIFIED), a ranged one 0; x alive; after the boss's Fire resistance; Ignite chance not read.
   sources: ["builder/search/models.py (magma_barrier_body, magma_barrier_model, minion_boss_kills on_rows)", "builder/search/assumptions.py (beast_damage_line, magma_barrier_dps)", "tests/test_beast11_coverage.py", "tests/test_beast11_engine.py"]
+
+- id: model-beast11-volatile-plants
+  title: "Volatile Plants (1 / 2) on a tamed beast: a plant every 5 s whose one orb hits the boss when the beast fights beside it (a burst in the beast's own damage)"
+  kind: model
+  model: beast_grounds
+  stats: []
+  skill: ["Tamed Companion"]
+  confidence: "LOW (one orb a plant; the plant by the beast: count and placement server-side, UNVERIFIED)"
+  notes: >-
+    BEAST11 (COVU6's spec, the manager 5 Dec 19:32; before 'not read (object file)': 0). GTPlayerMonsterModVolatilePlants(2)
+    Cooldown 5000; the plant's orb MonsterModPlantPlayerVolatile1 / 2: Chaos 17-26 / 28-42 at actor level 1 (BaseEffectiveness
+    5.5 / 9), grown to the beast's level (beast_level_scale: ~600-910 / 980-1470 at 80), -96% action distance: it reaches the
+    boss only when the beast's attack range is within 1 m + the boss's radius (beast_at_boss). After the boss's Chaos
+    resistance, x alive. The Abyss Flamewaller's Soulflame Geysers (Fire 16.18/s at level 1, 6 s) have no cooldown in the
+    tables (GTPlayerAbyssGeyserWall Cooldown 0): no rate, 0 with a note (RESEARCH question).
+  sources: ["tools/build_beast_mods.py (PLANT_ORBS, plant_orb)", "builder/data/beast_mods.json", "builder/search/conditions.py (beast_ground_damage near_beast)", "tests/test_beast11_coverage.py"]

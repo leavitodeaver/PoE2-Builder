@@ -21,8 +21,8 @@ def test_the_catalog_holds_the_91_keepable_mods_and_their_kinds():
     for m in cat["mods"].values():
         kinds[m["kind"]] = kinds.get(m["kind"], 0) + 1
         assert m["twin"] and m["affix"] in ("prefix", "suffix")
-    assert kinds == {"stat": 32, "ally_aura": 4, "object": 33, "reported": 6, "ground": 6, "enemy_aura": 1,
-                     "self_buff": 2, "burst": 7}  # (BEAST2; BEAST3: Frosted / Heated / the trails, the Beacons; BEAST9: 4 object hits)
+    assert kinds == {"stat": 32, "ally_aura": 4, "object": 31, "reported": 6, "ground": 6, "enemy_aura": 1,
+                     "self_buff": 2, "burst": 9}  # (BEAST2; BEAST3: Frosted / Heated / the trails, the Beacons; BEAST9: 4 object hits; BEAST11: Volatile Plants 1 / 2)
     assert {k for k, m in cat["mods"].items() if m["kind"] == "ally_aura"} == {
         "MonsterPhysicalDamageAura1", "MonsterIncreasedSpeedAura1", "MonsterEnergyShieldAura1", "MonsterResistanceAura1"}
     assert {m["id"] for m in cat["not_kept"]} == {"MonsterImmuneAuraMinion2", "MonsterAbyssLeechAura",
@@ -78,8 +78,10 @@ def test_a_stat_mod_is_a_line_for_its_own_group_and_an_object_file_mod_is_zero_w
     assert lines == [{"kind": "Line", "line": "Minions have 1% increased Critical Hit Chance", "scale": 300.0,
                       "tag": models.BEAST_TAG, "group": 7}]
     assert "skill" not in lines[0]
-    lines, how = models.beast_mod_lines("MonsterVolatilePlants1", "Companion: Quadrilla", 7)
-    assert lines == [] and "not read (object file)" in how[0]
+    lines, how = models.beast_mod_lines("MonsterFlamewaller1", "Companion: Quadrilla", 7)  # (BEAST11: Volatile Plants
+    assert lines == [] and "not read (object file)" in how[0]  # is a burst now)
+    assert not any("not read (object file)" in h for h in models.beast_mod_lines(
+        "MonsterCriticalStrikeChance1", "Companion: Quadrilla", 7)[1])  # (BEAST11: a stat mod's note never says so)
     lines, how = models.beast_mod_lines("MonsterStrongerMinions1", "Companion: Quadrilla", 7)
     assert lines == [] and "players report" in how[0] and "UNVERIFIED" in how[0]
     lines, how = models.beast_mod_lines("MonsterArmourPenetration1", "Companion: Quadrilla", 7)

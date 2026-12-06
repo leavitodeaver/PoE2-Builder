@@ -5050,8 +5050,27 @@
   },
   "MonsterVolatilePlants1": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/VolatilePlants",
+   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/VolatilePlants) places a plant every 5 s (its GeometryTrigger's cooldown; the plate: \"Volatile Plants\"); the plant fires one orb (MonsterModPlantPlayerVolatile1: 17-26 Chaos at actor level 1) at an enemy beside it (-96% action distance): one orb a plant and the plant by the beast, so on the boss only when the beast fights beside it (LOW: count and placement server-side, UNVERIFIED)",
    "buff": null,
+   "burst": {
+    "delay": 0.0,
+    "every": 5.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
+    "hit": {
+     "Chaos": [
+      17,
+      26
+     ]
+    },
+    "near_beast": true,
+    "origin": 2,
+    "radius": 1.0,
+    "skill": "MonsterModPlantPlayerVolatile1"
+   },
    "daemon": [
     {
      "cooldown": 5.0,
@@ -5067,7 +5086,7 @@
    "families": [
     "MonsterVolatilePlants"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Volatile Plants",
    "level": [
     1,
@@ -5093,8 +5112,27 @@
   },
   "MonsterVolatilePlants2": {
    "affix": "prefix",
-   "basis": "object file Metadata/Monsters/MonsterMods/Player/VolatilePlants2",
+   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/VolatilePlants2) places a plant every 5 s (its GeometryTrigger's cooldown; the plate: \"Empowering Volatile Plants\"); the plant fires one orb (MonsterModPlantPlayerVolatile2: 28-42 Chaos at actor level 1) at an enemy beside it (-96% action distance): one orb a plant and the plant by the beast, so on the boss only when the beast fights beside it (LOW: count and placement server-side, UNVERIFIED)",
    "buff": null,
+   "burst": {
+    "delay": 0.0,
+    "every": 5.0,
+    "growth": [
+     0.1,
+     0.0175,
+     1
+    ],
+    "hit": {
+     "Chaos": [
+      28,
+      42
+     ]
+    },
+    "near_beast": true,
+    "origin": 2,
+    "radius": 1.0,
+    "skill": "MonsterModPlantPlayerVolatile2"
+   },
    "daemon": [
     {
      "cooldown": 5.0,
@@ -5110,7 +5148,7 @@
    "families": [
     "MonsterVolatilePlants"
    ],
-   "kind": "object",
+   "kind": "burst",
    "label": "Volatile Plants",
    "level": [
     1,
