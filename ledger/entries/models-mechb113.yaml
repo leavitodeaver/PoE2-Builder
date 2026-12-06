@@ -1,0 +1,29 @@
+# MECHB113 (5 Dec 2026): MECH-B, Command: Mad Flight's Hits. Game 26650308 (GrantedEffects 8036 / 308, PerLevel,
+# StatSet 7939); PoB Data/Skills/minion.lua TangmazuMadFlightMinion, act_int.lua CommandMadFlightPlayer.
+
+- id: model-mechb113-mad-flight
+  title: "Command: Mad Flight's Hits (a Hit every 0.12 s for 5 s a press, 550% base) as an added source at the presses the flock's ravens and the 10 s cooldown allow (PoB scores the flock's first skill only: 0 before, an UNDERCOUNT)"
+  kind: model
+  model: mad_flight_model
+  stats: ["tangmazu_mad_flight_damage_tick_delay_ms", "display_commanded_skill_ravens_expended"]
+  confidence: MEDIUM
+  notes: >-
+    The game: TangmazuMadFlightMinion Cooldown 10000 ms, 1 stored use, CastTime 1000; StatSet 7939 BaseMultiplier
+    45000 (550%), base_skill_effect_duration 5000, tangmazu_mad_flight_damage_tick_delay_ms 120 ("Flock Hits every
+    {0} seconds", tangmazu_mad_flight.csd), 70% Physical to Chaos, is_area_damage; ActiveSkills "Command part of your
+    flock to leave and crash through a set of illusory mirrors, Attacking enemies in the area between the mirrors with
+    frequent Hits". The player's Command spends 10 ravens (command_skill_consumes_x_stacks_of_tangmazu_raven_to_use;
+    RESEARCH76 R76-5). The tick stat sits on stat set 7939 alone (checked: every 26650308 GrantedEffectStatSets row's
+    constant / implicit stats). PoB maps no tick and scores a minion on its first skill only (Winged Entropy), so the
+    Command scored 0. Read: PoB's hit with Mad Flight chosen (bridge.minionSkillHit: AverageDamage, Cooldown, Duration),
+    floor(Duration / 0.12) hits a flight (41; 42 a row), all on the boss (MEDIUM; outside the mirrors 0, a row);
+    presses simulated over the real fight: the cooldown up AND 10 ravens in the flock (joins from the flock's interval
+    with the boss in Presence + adds slain), from 0 (BANK1; carried-in a row); the flock's mean from the same
+    simulation (raven_flock_model's `flight`); the 1 s Command cast as player time; a button press. Rows: 42 hits,
+    carried-in, save to a full flock then press at 30, outside the mirrors, never pressed. NOT counted (named):
+    Puppet Master stacks from these presses; whether the minion's attack speed shortens the tick (UNVERIFIED, fixed).
+    Builds it moves: every Spiraling Conspiracy build: UP (a new added source), the flock's Winged Entropy a little
+    DOWN where ravens are spent.
+  sources: ["builder/search/models.py (MAD_FLIGHT note, mad_flight_presses, mad_flight_model; raven_flock_model's flight)",
+            "builder/search/assumptions.py (raven_flock, mad_flight; models()'s Command press)"]
+  status: proposed

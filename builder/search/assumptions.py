@@ -3238,17 +3238,19 @@ def eternal_hunt(build: Build, main: models.Skill | None) -> tuple[float, list[d
     return 0.0, [], []
 
 
-def raven_flock(build: Build) -> tuple[list[dict], list[dict]]:
+def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, list[dict], list[dict]]:
     """(MECHB83, A47-3; models.raven_flock_model) Spiraling Conspiracy's ravens at their mean over the real fight, in any
     enabled group (the multiplier is the player's: it reaches the flock wherever it is): its level's join interval, the
     boss in your Presence (conditions.boss_in_presence), the fight's seconds (flasks.fight_length), Command: Mad Flight's
-    presses (its press scale x its useRates speed; none pressed: 0), BANK1's carry-in switch (POE2_BANK_CARRY_IN)."""
+    presses (its press scale x its useRates speed; none pressed: 0), BANK1's carry-in switch (POE2_BANK_CARRY_IN).
+    (MECHB113) Gives (Mad Flight's added DPS, mods, notes): the Command's Hits (models.mad_flight_model) at presses the
+    flock's own joins allow, whose simulation gives the flock's mean."""
     raw = [s for s in build.call("activeSkills", levelStats=[models.RAVEN_SKILL])["skills"]
            if s["name"] == models.RAVEN_SKILL and not s.get("disabled")]
     level = next((s.get("levelStats") or {} for s in raw if s.get("levelStats")), {})
     interval = number(level.get(models.RAVEN_INTERVAL_STAT))
     if not raw or interval <= 0:
-        return [], []
+        return 0.0, [], []
     presence = conditions_mod.boss_in_presence(build, None)
     seconds, seconds_how = flasks_mod.fight_length(build)
     if seconds <= 0:  # (no Full / Combined DPS read without flasks: the boss's pool over the build's own scored DPS)
@@ -3274,10 +3276,37 @@ def raven_flock(build: Build) -> tuple[list[dict], list[dict]]:
     from builder.search import bosses as bosses_raven
     kills = number(bosses_raven.kill_stats(getattr(getattr(build.ctx, "request", None), "boss", None)
                                            or bosses_raven.DEFAULT).get(bosses_raven.KILLS_STAT))  # (MECHB109)
-    return models.raven_flock_model(interval, bool(presence.get("_boss_in_presence")),
-                                    presence.get("_boss_presence_how", ""), seconds, seconds_how, commands,
-                                    os.environ.get("POE2_BANK_CARRY_IN", "0") == "1", kills,
-                                    number(level.get(models.RAVEN_POWER_STAT)))
+    carry = os.environ.get("POE2_BANK_CARRY_IN", "0") == "1"
+    per_power = number(level.get(models.RAVEN_POWER_STAT))
+    inside = bool(presence.get("_boss_in_presence"))
+    joins = ((1000 / interval if inside else 0.0)
+             + (max(kills, 0.0) * models.ADD_POWER / per_power if per_power > 0 else 0.0))
+    flight_dps, flight_mods, flight_notes, flight = mad_flight(build, main, joins, seconds, seconds_how, carry)
+    mods, notes = models.raven_flock_model(interval, inside, presence.get("_boss_presence_how", ""), seconds,
+                                           seconds_how, commands, carry, kills, per_power, flight)
+    return flight_dps, mods + flight_mods, notes + flight_notes
+
+
+def mad_flight(build: Build, main: models.Skill | None, joins: float, seconds: float, seconds_how: str,
+               carry: bool) -> tuple[float, list[dict], list[dict], dict]:
+    """(MECHB113; models.mad_flight_model) Command: Mad Flight's Hits from the first enabled Spiraling Conspiracy:
+    the bridge's minionSkillHit with the flock's Mad Flight chosen; the player's DPS a press's cast costs, as
+    mist_raven's (0 when the flock is the main skill); presses from the flock's `joins`. Fit to the time ledger."""
+    for flock_group in build.groups():
+        if flock_group.get("enabled") is False:
+            continue
+        for n, flock_skill in enumerate(flock_group["skills"], 1):
+            if (flock_skill["name"] != models.RAVEN_SKILL
+                    or (flock_group["index"], flock_skill["name"]) in pob_disabled(build)):
+                continue
+            hit = build.call("minionSkillHit", index=flock_group["index"], active=n, skill=models.MAD_FLIGHT)
+            hit = hit if isinstance(hit, dict) else {}  # (an empty Lua table reaches Python as a list)
+            flock_main = main is not None and main.name == models.RAVEN_SKILL
+            player = 0.0 if flock_main else per_second(build.call("stats", fields=HUNT_FIELDS))
+            dps, mods, notes, flight = models.mad_flight_model(hit, player, joins, seconds, seconds_how, carry)
+            dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))
+            return dps, mods, notes, flight
+    return 0.0, [], [], {}
 
 
 def mist_raven(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
@@ -8483,8 +8512,12 @@ class Assumptions:
         hand_mods += (models.maelstrom_inputs(source_lines, pulse, side=side_spend[0], metres=metres,
                                               boss_radius=edge[0]) if pulse_notes else [])
         hunt, hunt_mods, hunt_notes = eternal_hunt(build, main)  # (MECHB20: the Azmerian Wolf's Command, an added source)
-        flock_mods, flock_notes = raven_flock(build)  # (MECHB83, A47-3: Spiraling Conspiracy's ravens)
-        hand_mods, hand_notes = hand_mods + flock_mods, hand_notes + flock_notes
+        flock_flight, flock_mods, flock_notes = raven_flock(build, main)  # (MECHB83, A47-3: Spiraling Conspiracy's ravens;
+        hand_mods, hand_notes = hand_mods + flock_mods, hand_notes + flock_notes  # MECHB113: its Mad Flight's Hits)
+        if flock_flight > 0:  # (a Command press: the button cap counts it, as the Mist Raven's)
+            presses = getattr(build, models.ITEM_PRESSES, None)
+            if isinstance(presses, dict):
+                presses["Command: Mad Flight"] = (flock_notes[-1]["uses"], flock_notes[-1]["play"])
         hand_mods, hand_notes = hand_mods + hunt_mods, hand_notes + hunt_notes
         raven, raven_mods, raven_notes = mist_raven(build, main)  # (MECHB44: the Mist Raven's Command, an added source)
         hand_mods, hand_notes = hand_mods + raven_mods, hand_notes + raven_notes

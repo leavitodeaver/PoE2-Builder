@@ -2190,7 +2190,7 @@ def puppet_master_model(skills: list[Skill], texts: list[str]) -> tuple[list[dic
     if uses <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{chance:g}% Surpassing Chance a Command, but no minion here has a Command this model "
-                              "maps (djinns, Mad Flight, Death From Above, Packleader, Corpse Beetle, a Companion's Command aren't mapped: "
+                              "maps (djinns, Mad Flight (its Hits: mad_flight_model), Death From Above, Packleader, Corpse Beetle, a Companion's Command aren't mapped: "
                               "a GAP): 0, not a flat guess"}]
     most = PUPPET_STACKS + _summed(PUPPET_MAX, texts)
     duration = PUPPET_SECONDS * max(0.0, 1 + _summed(PUPPET_DURATION, texts, True) / 100)
@@ -41109,10 +41109,11 @@ RAVEN_POWER_STAT = "tangmazu_raven_added_to_your_flock_every_x_power_of_enemies_
 
 def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds: float, seconds_how: str,
                       commands: float = 0.0, carry_in: bool = False, kills: float = 0.0,
-                      per_power: float = 0.0) -> tuple[list[dict], list[dict]]:
+                      per_power: float = 0.0, flight: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Spiraling Conspiracy's flock (the comment above): Multiplier:MistRavenCount at the mean ravens
     over the real fight. `commands`: Mad Flight presses a second; `kills` the boss's adds slain a second, `per_power`
-    the Power a raven takes (MECHB109, RAVEN_POWER_STAT)."""
+    the Power a raven takes (MECHB109, RAVEN_POWER_STAT). `flight` (MECHB113): mad_flight_model's flock, whose presses
+    and means (a simulation of the presses) replace `commands` and the linear means."""
     if interval_ms <= 0:
         return [], []
     slain = max(number(kills), 0.0) * ADD_POWER / number(per_power) if number(per_power) > 0 else 0.0
@@ -41121,6 +41122,11 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
     full = raven_mean(RAVEN_CAP, gain, RAVEN_CAP, seconds)
     fresh = raven_mean(0.0, gain, RAVEN_CAP, seconds)
     sustained = RAVEN_CAP if gain > 0 else 0.0
+    if flight:  # (MECHB113: the Mad Flight presses' own simulation)
+        commands = number(flight.get("rate"))
+        gain = joins - RAVEN_COMMAND_COST * commands
+        full, fresh = number(flight.get("carried")), number(flight.get("fresh"))
+        sustained = RAVEN_CAP - RAVEN_COMMAND_COST / 2 if gain > 1e-9 else RAVEN_COMMAND_COST / 2
     mean = full if carry_in else fresh
     label = "Spiraling Conspiracy: ravens in the flock over the fight*"
     basis = (f"a raven joins every {interval_ms / 1000:g} s while a Rare or Unique enemy is in your Presence ({inside_how})"
@@ -41140,6 +41146,114 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
                      f"ravens; with it {fresh:.1f} on average over this fight (a flock filled on the map's kills and "
                      f"carried in: {full:.1f})")}
     return ([raw_mod("Multiplier:MistRavenCount", "BASE", round(mean, 3))] if mean > 0 else []), [note]
+
+
+# Command: Mad Flight's hits (MECHB113; COV72's route via the manager 5 Dec 19:03, coverage template
+# tangmazu_mad_flight_damage_tick_delay_ms; a DPS UNDERCOUNT: every build scored the flock's Command at 0, PoB scoring a
+# minion on its first skill only, the flock's Winged Entropy). The game (26650308): TangmazuMadFlightMinion (GrantedEffects
+# 8036: CastTime 1000; PerLevel: Cooldown 10000 ms, 1 stored use; StatSet 7939: BaseMultiplier 45000 = 550% (PoB's
+# baseMultiplier 5.5), base_skill_effect_duration 5000, tangmazu_mad_flight_damage_tick_delay_ms 120 ("Flock Hits every
+# {0} seconds"), 70% Physical to Chaos, radius 22 / secondary 70 ("Mirror width" / "Length between mirrors"), is_area_damage;
+# ActiveSkills: "Command part of your flock to leave and crash through a set of illusory mirrors, Attacking enemies in the
+# area between the mirrors with frequent Hits"); the player's CommandMadFlightPlayer (CastTime 1000, skill_is_command,
+# base_deal_no_damage) spends 10 ravens (command_skill_consumes_x_stacks_of_tangmazu_raven_to_use; R76-5). The tick stat
+# sits on that set alone (checked: every 26650308 GrantedEffectStatSets row's constant / implicit stats). Counted, as an
+# added source: PoB's hit with Mad Flight chosen (bridge.minionSkillHit: the flock's AverageDamage, its Cooldown with the
+# minion's Cooldown Recovery, its Duration with the minion's duration lines), floor(Duration / 0.12 s) hits a flight (41 at
+# 5 s; the first at the start: 42, a row), every one on the boss (it stands between the mirrors you aim at it: MEDIUM;
+# outside them: 0, a row); presses (the build's own rate, no flat number): each time the cooldown is up AND 10 ravens are in
+# the flock, from the flock's own joins (raven_flock's interval x the boss in your Presence + the adds slain), simulated
+# over the real fight from BANK1's start (0 ravens; carried-in a row), hits past the fight's end dropped. The ravens it
+# spends leave the flock: the flock's mean over the fight (its Winged Entropy's 5% more a raven) is read from the same
+# simulation. The Command's 1 s cast is the player's time (COMMAND_CAST, as Mirror Breaker). Not counted (named): the
+# second play "save to a full flock, then press at 30" (a row: fewer presses early, more ravens for the flock's damage over
+# time), Puppet Master stacks from these presses (puppet_master_model's COMMANDS doesn't map Mad Flight: an undercount
+# where both are taken), whether the minion's attack speed shortens the 0.12 s tick (UNVERIFIED: taken as fixed).
+MAD_FLIGHT = "TangmazuMadFlightMinion"
+MAD_FLIGHT_COOLDOWN = 10.0  # s (GrantedEffectsPerLevel Cooldown 10000)
+MAD_FLIGHT_DURATION = 5.0  # s (base_skill_effect_duration 5000)
+MAD_FLIGHT_TICK = 0.12  # s (tangmazu_mad_flight_damage_tick_delay_ms 120)
+MAD_FLIGHT_ENTRY = "model-mechb113-mad-flight"
+
+
+def mad_flight_presses(joins: float, cooldown: float, seconds: float, start: float = 0.0, keep: float = 0.0,
+                       cap: float = RAVEN_CAP) -> tuple[list[float], float]:
+    """(press times, mean ravens) over `seconds`: ravens join at `joins` a second up to `cap` from `start`; a press needs
+    the cooldown up (`cooldown` s apart) and RAVEN_COMMAND_COST + `keep` ravens, and spends RAVEN_COMMAND_COST."""
+    if seconds <= 0:
+        return [], max(0.0, min(cap, start))
+    need = min(RAVEN_COMMAND_COST + max(keep, 0.0), cap)
+    t, ravens, ready, area, presses = 0.0, max(0.0, min(cap, start)), 0.0, 0.0, []
+    while t < seconds:
+        wait = 0.0 if ravens >= need - 1e-9 else ((need - ravens) / joins if joins > 0 else math.inf)
+        at = max(t + wait, ready)
+        span = min(at, seconds) - t
+        area += raven_mean(ravens, joins, cap, span) * span if span > 0 else 0.0
+        ravens = min(cap, ravens + joins * span) if span > 0 else ravens
+        if at >= seconds:
+            break
+        t, ravens, ready = at, ravens - RAVEN_COMMAND_COST, at + cooldown
+        presses.append(at)
+    return presses, area / seconds
+
+
+def mad_flight_model(hit: dict, player_dps: float, joins: float, seconds: float, seconds_how: str,
+                     carry_in: bool = False) -> tuple[float, list[dict], list[dict], dict]:
+    """(added DPS, mods, notes, flock) for Command: Mad Flight (the comment above). `hit`: bridge.minionSkillHit for
+    MAD_FLIGHT; `player_dps`: the main skill's DPS a press's cast costs (0 when the flock is the main skill); `joins`:
+    ravens joining a second; `seconds`: the real fight. `flock`: {"rate": presses a second, "mean": the flock's mean
+    ravens (the headline), "carried": the mean from a full flock carried in} for raven_flock_model ({} unpressed)."""
+    label = "Command: Mad Flight (the flock's Hits, added to the boss DPS)"
+    average = number(hit.get("AverageDamage")) or number(hit.get("AverageHit"))
+    if average <= 0 or seconds <= 0:
+        why = "PoB gave no hit for the flock with Mad Flight chosen" if average <= 0 else "no fight length read"
+        return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW", "entry": MAD_FLIGHT_ENTRY,
+                          "basis": f"{why}: not counted (0)"}], {}
+    cooldown = max(number(hit.get("Cooldown")) or MAD_FLIGHT_COOLDOWN, COMMAND_CAST)
+    duration = number(hit.get("Duration")) or MAD_FLIGHT_DURATION
+    per = int(math.floor(duration / MAD_FLIGHT_TICK + 1e-9))
+
+    def hits(times: list[float], each: int) -> float:  # (hits inside the fight)
+        return sum(min(each, int(math.floor(max(seconds - at, 0.0) / MAD_FLIGHT_TICK + 1e-9))) for at in times)
+
+    start = RAVEN_CAP if carry_in else 0.0
+    times, mean = mad_flight_presses(joins, cooldown, seconds, start)
+    other, other_mean = mad_flight_presses(joins, cooldown, seconds, RAVEN_CAP - start)
+    saved, saved_mean = mad_flight_presses(joins, cooldown, seconds, start, keep=RAVEN_CAP - RAVEN_COMMAND_COST)
+    rate = len(times) / seconds
+    gross = hits(times, per) * average / seconds
+    lost = player_dps * COMMAND_CAST * rate
+    dps = max(gross - lost, 0.0)
+    plus = max(hits(times, per + 1) * average / seconds - lost, 0.0)
+    other_dps = max(hits(other, per) * average / seconds - player_dps * COMMAND_CAST * len(other) / seconds, 0.0)
+    saved_dps = max(hits(saved, per) * average / seconds - player_dps * COMMAND_CAST * len(saved) / seconds, 0.0)
+    every = seconds / len(times) if times else math.inf
+    basis = (f"{per} Hits a flight (its {duration:g} s / one every {MAD_FLIGHT_TICK:g} s; the game's 550% base, 70% "
+             f"Physical to Chaos) of {average:,.0f} each (PoB's flock with Mad Flight chosen), all on the boss (it stands "
+             f"between the mirrors you aim at it: MEDIUM); {len(times)} presses in the real fight ({seconds_how}): each "
+             f"when its {cooldown:.3g} s cooldown is up AND {RAVEN_COMMAND_COST:g} ravens are in the flock (ravens join "
+             f"{joins:.3g} a second; from {'a full flock carried in' if carry_in else '0 at the start (BANK1)'}): one "
+             f"every {every:.3g} s on average, hits past the fight's end dropped: {gross:,.1f} DPS, less {lost:,.1f} for "
+             f"the Command's {COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS): {dps:,.1f} DPS. The ravens it "
+             f"spends leave the flock: its mean over the fight {mean:.1f} (the flock's 5% more damage over time a "
+             f"raven). Rows: {per + 1} Hits a flight (one at the start) {plus:,.1f}; "
+             f"{'from 0' if carry_in else 'a full flock carried in'} {other_dps:,.1f} ({len(other)} presses); save to a "
+             f"full flock, then press at {RAVEN_CAP:g} {saved_dps:,.1f} ({len(saved)} presses, the flock's mean "
+             f"{saved_mean:.1f}); the boss outside the mirrors 0; never pressed 0 (PoB). Not counted: Puppet Master "
+             "stacks from the presses; the minion's attack speed on the tick (UNVERIFIED: fixed)")
+    if gross - lost <= 0:
+        basis += "; a net loss, so not pressed (0)"
+    note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "MEDIUM", "entry": MAD_FLIGHT_ENTRY,
+            "uses": rate,
+            "play": (f"Command: Mad Flight each time its cooldown is up and the flock holds {RAVEN_COMMAND_COST:g} ravens "
+                     f"(about every {every:.3g} s here), aimed so the boss stands between the mirrors: with it "
+                     f"+{dps:,.1f} DPS; without it +0.")}
+    if dps <= 0:
+        return 0.0, [], [note], {}
+    flock = {"rate": rate, "mean": mean, "carried": other_mean if not carry_in else mean,
+             "fresh": mean if not carry_in else other_mean}
+    return dps, ([added_input("MadFlight", dps)] + deducted_time("Mad Flight's Command", COMMAND_CAST * rate,
+                                                                   player_dps > 0, gross)), [note], flock
 
 
 # (MECHB84; AUDIT49 A49-10, a labelled GAP) Skills whose game text acts when OTHER enemies die: objective.ON_DEATH takes their
