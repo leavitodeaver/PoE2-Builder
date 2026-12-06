@@ -20192,7 +20192,19 @@ SPECTRE_STUN_STAT = "hit_damage_stun_multiplier_+%"
 SPECTRE_PLAIN = {SPECTRE_BLEED_STAT: ("BleedChance", "BASE", "% chance to Bleed on Hit (PoB: 0, its Bleed DPS 0)"),
                  SPECTRE_FIRE_STAT: ("PhysicalDamageGainAsFire", "BASE", "% of Physical gained as extra Fire"),
                  SPECTRE_STUN_STAT: ("EnemyHeavyStunBuildup", "INC", "% increased Stun Buildup")}
-SPECTRE_STATS = (SPECTRE_POISON_STAT, SPECTRE_VOLL_STAT, SPECTRE_FAR_STAT, SPECTRE_MAIM_STAT, *SPECTRE_PLAIN)
+# (batch 5) A spectre's Temporal Chains (AzmeriFabricationTemporalChains: base_skill_debuff_action_speed_+%_final_to_inflict
+# -30, base_temporal_chains_other_buff_time_passed_+%_to_apply -38, "Curse makes other effects on targets expire {0}%
+# slower", temporal_chains.csd): spectre.lua gives that skill NO statMap, so PoB applies the curse (minionCurses, every
+# curse skill in the monster's list, all fight: gem-mech139-curse-apply-as-aura-pob) with an EMPTY mod list, while the
+# player's TemporalChainsPlayer maps both (act_int.lua 21711-21715: TemporalChainsActionSpeed INC, BuffExpireFaster MORE).
+# An UNDERCOUNT of every debuff's and damaging ailment's duration on the boss (BEAST3's BuffExpireFaster note: PoB's
+# calcBuffExpirationMult). Now both go ON THE ENEMY (raw_mod enemy) at the curse's value x the boss's Unique curse-effect
+# penalty (bosses.UNIQUE_CURSE_EFFECT, MECHD10's reading: halved, LOW), the strongest spectre's once (curses don't stack:
+# KeywordPopups Debuff), only where a skill's block has no statMap entry for the stat (no double with a PoB that maps it).
+SPECTRE_CURSE_ENEMY = {"base_temporal_chains_other_buff_time_passed_+%_to_apply": ("BuffExpireFaster", "MORE"),
+                       "base_skill_debuff_action_speed_+%_final_to_inflict": ("TemporalChainsActionSpeed", "INC")}
+SPECTRE_STATS = (SPECTRE_POISON_STAT, SPECTRE_VOLL_STAT, SPECTRE_FAR_STAT, SPECTRE_MAIM_STAT, *SPECTRE_PLAIN,
+                 *SPECTRE_CURSE_ENEMY)
 SPECTRE_ENTRY = "model-mech139-spectre-skill-stats"
 SPECTRE_FAR_RAMP = (1.0, 2.5)  # m: the full penalty at or under, none at or over (PoB's Far Shot ramp; UNVERIFIED)
 SPECTRE_VOLL_MEAN = 1.0 / 3.0  # (the row: a linear fall-off's area mean; UNVERIFIED)
@@ -20210,7 +20222,8 @@ def spectre_skill_stats(text: str | None = None) -> dict[str, dict[str, float]]:
     for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
         if sid in out:
             continue
-        got = {stat: float(v) for stat, v in re.findall(r'\{ "([^"]+)", (-?[\d.]+) \}', body) if stat in SPECTRE_STATS}
+        got = {stat: float(v) for stat, v in re.findall(r'\{ "([^"]+)", (-?[\d.]+) \}', body) if stat in SPECTRE_STATS
+               and f'["{stat}"]' not in body}  # (batch 5: a stat the block's statMap maps is PoB's)
         out[sid] = got
     return out
 
@@ -20262,8 +20275,24 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset()) -> 
         return [], []
     stats = spectre_skill_stats()
     mods, notes = [], []
+    lists = monster_skill_lists()
+    curse: dict[str, tuple[float, str]] = {}  # (batch 5) stat: (the strongest value, its source)
+    for index, gem, mid, _, _ in spectre_groups(groups):
+        for sid in lists[mid][0]:  # (a curse skill acts whichever skill is chosen: PoB's minionCurses)
+            for stat, v in (stats.get(sid) or {}).items():
+                if stat in SPECTRE_CURSE_ENEMY and v < 0 and v < curse.get(stat, (0.0, ""))[0]:
+                    curse[stat] = (v, f"{gem}'s {sid} (group {index})")
+    for stat, (v, where) in sorted(curse.items()):
+        name, kind = SPECTRE_CURSE_ENEMY[stat]
+        mods.append(raw_mod(name, kind, v * bosses.UNIQUE_CURSE_EFFECT, tag=SPECTRE_ENTRY, enemy=True))
+        notes.append({"label": f"{where}: {stat} on the boss*", "value": f"{v * bosses.UNIQUE_CURSE_EFFECT:+g}%",
+                      "confidence": "LOW", "entry": SPECTRE_ENTRY,
+                      "basis": f"the spectre's curse {v:g}% (PoB: its curse carries no mods, spectre.lua has no statMap "
+                               f"for it) x {bosses.UNIQUE_CURSE_EFFECT:g} (a Unique boss's curse-effect penalty, "
+                               "bosses.UNIQUE_CURSE_EFFECT, LOW) as PoB's own Temporal Chains maps it (MECH139)",
+                      "rows": [f"no Unique penalty: {v:+g}%"]})
     for index, gem, mid, sid, reach in spectre_groups(groups):
-        own = stats.get(sid) or {}
+        own = {k: v for k, v in (stats.get(sid) or {}).items() if k not in SPECTRE_CURSE_ENEMY}
         if not any(own.values()):
             continue
         parts, rows = [], []

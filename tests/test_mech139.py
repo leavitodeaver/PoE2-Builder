@@ -153,3 +153,26 @@ def test_batch_3_bleed_gain_as_fire_and_stun_buildup_go_on_the_minion():
         mods, notes = models.spectre_stat_mods([spectre_group(7, mid, at)])
         assert {**models.raw_mod(name, kind, value, tag=models.SPECTRE_ENTRY, minion=True), "group": 7} in mods, sid
         assert sid in notes[0]["label"]
+
+
+RIBRATTLE = "Metadata/Monsters/PitifulFabrications/Canopy/PitifulFabrication02"
+
+
+def test_a_spectres_temporal_chains_carries_its_expiry_and_slow_onto_the_boss():
+    stats = models.spectre_skill_stats()
+    assert stats["AzmeriFabricationTemporalChains"] == {
+        "base_skill_debuff_action_speed_+%_final_to_inflict": -30.0,
+        "base_temporal_chains_other_buff_time_passed_+%_to_apply": -38.0}
+    assert "AzmeriFabricationTemporalChains" in models.monster_skill_lists()[RIBRATTLE][0]
+    # whichever skill is chosen (a curse acts all fight), once for two such spectres (curses don't stack)
+    mods, notes = models.spectre_stat_mods([spectre_group(1, RIBRATTLE, 1), spectre_group(2, RIBRATTLE, 1)])
+    half = models.bosses.UNIQUE_CURSE_EFFECT
+    assert models.raw_mod("BuffExpireFaster", "MORE", -38 * half, tag=models.SPECTRE_ENTRY, enemy=True) in mods
+    assert models.raw_mod("TemporalChainsActionSpeed", "INC", -30 * half, tag=models.SPECTRE_ENTRY,
+                          enemy=True) in mods
+    assert len(mods) == 2 and all("no Unique penalty" in n["rows"][0] for n in notes)
+    # a stat the skill's own statMap maps is PoB's: not read
+    sample = ('skills["T"] = {\n\tstatMap = {\n\t\t["base_temporal_chains_other_buff_time_passed_+%_to_apply"] = {\n'
+              '\t\t},\n\t},\n\tconstantStats = {\n\t\t{ "base_temporal_chains_other_buff_time_passed_+%_to_apply", -25 },'
+              '\n\t},\n}\n')
+    assert models.spectre_skill_stats(sample) == {"T": {}}

@@ -8,7 +8,8 @@
   stats: ["chance_to_poison_on_hit_with_attacks_%", "voll_slam_damage_+%_final_at_centre",
           "monster_reverse_point_blank_damage_-%_at_minimum_range", "main_hand_local_maim_on_hit_%",
           "main_hand_local_chance_to_bleed_on_hit_%", "non_skill_base_physical_damage_%_to_gain_as_fire",
-          "hit_damage_stun_multiplier_+%"]
+          "hit_damage_stun_multiplier_+%", "base_temporal_chains_other_buff_time_passed_+%_to_apply",
+          "base_skill_debuff_action_speed_+%_final_to_inflict"]
   confidence: MEDIUM-LOW
   notes: >-
     PoB scores a Spectre's / Tamed Companion's chosen monster skill (srcInstance.skillMinionSkill, an index into the
@@ -33,7 +34,14 @@
     Extra Fire Damage") -> PhysicalDamageGainAsFire BASE; hit_damage_stun_multiplier_+% ("{0}% increased Stun Buildup";
     GAGoblinArenaBeastHeadbutt 100) -> EnemyHeavyStunBuildup INC (PoB's name for the text, ModParser 881), each on that
     group's minion; no *Player stat set carries any of the three (checked: GrantedEffectStatSets 26650308; the player's
-    Stun Buildup item lines are PoB-parsed text). Second source: poe2db not read (UNVERIFIED).
+    Stun Buildup item lines are PoB-parsed text). Batch 5: a spectre's Temporal Chains (AzmeriFabricationTemporalChains,
+    the Ribrattle's) has no statMap in spectre.lua, so PoB applies its curse with no mods; the player's TemporalChainsPlayer
+    maps base_temporal_chains_other_buff_time_passed_+%_to_apply to BuffExpireFaster MORE and
+    base_skill_debuff_action_speed_+%_final_to_inflict to TemporalChainsActionSpeed INC (act_int.lua 21711-21715). Now
+    both go on the enemy (-38 / -30 x the Unique curse-effect penalty 0.5, bosses.UNIQUE_CURSE_EFFECT, LOW; the
+    strongest spectre's once): every debuff and damaging ailment on the boss lasts longer (an UNDERCOUNT before). Only
+    stats a skill block's own statMap doesn't map are read (the player's Temporal Chains stays PoB's). Second source:
+    poe2db not read (UNVERIFIED).
   sources: ["builder/search/models.py (SPECTRE_STATS, spectre_stat_mods)",
             "builder/search/conditions.py (spectre_maim_share, Conditions._spectre_maim)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua",
@@ -108,6 +116,28 @@
     lone boss takes one Arc hit a cast either way in PoB's scoring). projectiles_travel_at_fixed_height (49 monster sets:
     GPSSunWorshipperMiniSun, ChaosGodOwlBossBallLightning, ...): the projectile's drawn height. Second source: poe2db (raw
     stats, UNVERIFIED).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-mech139-monster-skill-flags-batch5
+  title: "Monster-only skill stats with no number on a spectre's score: Spark's random duration, infinite effect duration, uninterruptible skills, a mortar's distance, the Skitterbot's no-slowdown, damage vs Tiki totems"
+  kind: gem_stat
+  match: '^(spark_random_duration_%|infinite_skill_effect_duration|skill_cannot_be_interrupted|mortar_projectile_distance_override|skill_ignore_moving_slowdown_on_shift_attack|damage_vs_tiki_totems_\+%)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    None of the six is on a *Player stat set (checked: GrantedEffectStatSets 26650308); PoB maps none (SkillStatMap.lua
+    keys, Modules / Classes grep). spark_random_duration_% (VaalZealotLightningSpark / SparkNova 44, the Powered Zealot's;
+    Scientist1Spark 50): each spark's lifetime varies; PoB scores a spectre's Spark as hits a cast, with no term for a
+    spark's lifetime, so no number moves (how long sparks roam near a boss is unmodelled either way: a GAP, not this
+    stat's). infinite_skill_effect_duration (37 monster sets: the Azmeri Fabrication curses, Enrage, boss grounds): PoB
+    already applies a spectre's curses and buffs all fight. skill_cannot_be_interrupted (132 monster sets): the monster's
+    own skill isn't stopped by stuns: its use rate in PoB is nonstop already. mortar_projectile_distance_override (9 monster
+    sets): where a mortar lands; the spectre aims at the boss. skill_ignore_moving_slowdown_on_shift_attack (4 Skitterbot
+    sets): its own movement. damage_vs_tiki_totems_+% (BetrayalLabMelee -85, GATwilightOfficerSmite 4000; Mods
+    IncreasedDamageVersusTikiTotems): damage against a Tiki totem only, no boss preset is one (checked: bosses.py).
+    Second source: poe2db (raw stats, UNVERIFIED).
   sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
   test_in_game: "Not needed."
   status: proposed
