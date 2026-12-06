@@ -1,0 +1,25 @@
+# Models MECHD20 adds (MECH-D, 6 Dec 2026). Kind `model`: nothing is applied from here; the models carry their own mods.
+
+- id: model-mechd20-melee-catch-up
+  title: "A melee main is out of reach after the boss's away moves: min(its own return, your walk / dodge-roll back), as less of the main's time"
+  kind: model
+  model: skill_models
+  confidence: LOW-MEDIUM
+  notes: "AUDIT62 A62-15 (an OVERCOUNT for melee mains against ranged ones) and RESEARCH97 R97-1
+    (research/boss-relocation-direction-melee-r97.md). models.melee_catch_up via Assumptions.models (after the movement
+    Slows): bosses.away_moves = the harm reading of the preset's video-tallied relocations (after the build's hold,
+    held_share, and Persistent Ground III's slower cooldowns) x RELOCATE_AWAY's share of moves ending away from a melee
+    player (Arbiter of Ash 0.10, the worst case's headline; Olroth 0.20; Zarokh 0.15 and the Fell Serpent 0.04 as the
+    melee fights' away moves a minute over the harm tally (R97-1 literally gives 0.25 / 0.10 of the 40-a-minute high
+    ends: 12.5% / 4.5% of a melee main's time, kept as the written reading); Kulemak 0 seen; Xesht 0.15, the Aberration
+    0.06; the King 0.30 lean; the Red Queen, the Raven, the Arbiter of Divinity and the Bodach the worst case's 0.10,
+    UNVERIFIED). Each away move costs min(the boss's own return (Arbiter 4 s, Olroth 3 s, Zarokh 1.5 s, the Fell
+    Serpent 3 s, the Aberration 4.5 s; none seen elsewhere), the close over its metres less 1 m of slack: the sooner of
+    walking at 3.7 m/s x MovementSpeedMod and chained dodge rolls (models.dodge_roll: the build's distance / speed lines
+    and movement speed)). A time line on the main (the player-time ledger's cut). Not charged: Travel mains (their next
+    use closes), Projectile / RangedAttack melee skills, minion / totem mains, triggered mains (a gap), scripted
+    off-floor phases (every build alike). Headline on the worst case ~1.6% at +25% movement speed (2.3% at base); rows
+    walking only, Olroth-like, every move away, none."
+  sources: ["scratch/manager/research/boss-relocation-direction-melee-r97.md", "scratch/manager/audit/AUDIT62.md A62-15",
+            "builder/search/bosses.py RELOCATE_AWAY / away_moves", "builder/search/models.py melee_catch_up"]
+  status: proposed

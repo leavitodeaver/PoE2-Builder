@@ -1,0 +1,88 @@
+"""MECHD20: a melee main's time out of reach after the boss's away moves (AUDIT62 A62-15, RESEARCH97 R97-1; pure)."""
+import math
+
+from builder.search import bosses, models
+from builder.search.usage import BASE_RUN
+
+STRIKE = {"Attack", "Melee", "Strike", "Area"}
+
+
+def _main(name="Rolling Slam"):
+    return models.Skill(name, 1, attack=True, melee=True)
+
+
+def test_away_moves_read_the_harm_tally_and_the_presets_share():
+    rate, metres, back, how, src = bosses.away_moves({"_boss": bosses.WORST})
+    assert src == "Arbiter of Ash"  # (the worst case's harm headline: the Arbiter's 12 a minute)
+    assert math.isclose(rate, 12.0 / 60 * 0.10) and metres == 7.0 and back == 4.0
+    assert "R97-1" in how
+    olroth = bosses.away_moves({"_boss": "Olroth, Origin of the Fall"})
+    assert math.isclose(olroth[0], 17.0 / 60 * 0.20)
+    assert bosses.away_moves({"_boss": "Vessel of Kulemak"})[0] == 0  # (none seen away; a row)
+    assert set(bosses.RELOCATE_AWAY) == set(bosses.REAL)
+
+
+def test_held_boss_moves_away_less():
+    free = bosses.away_moves({"_boss": "Arbiter of Ash"})[0]
+    held = bosses.away_moves({"_boss": "Arbiter of Ash", bosses.HELD_INPUT: (0.5, "a test hold")})[0]
+    assert math.isclose(held, free * 0.5)
+
+
+def test_close_seconds_pick_the_sooner_of_walking_and_rolling():
+    assert models.melee_close_seconds(0.0, 3.7, 4.6, 0.75)[0] == 0
+    walk = models.melee_close_seconds(6.0, 3.7, 0.0, 0.0)
+    assert math.isclose(walk[0], 6.0 / 3.7) and walk[1].startswith("walking")
+    roll = models.melee_close_seconds(6.0, 3.7, 4.6, 0.75)  # one roll + 1.4 m walked
+    assert math.isclose(roll[0], 0.75 + 1.4 / 3.7) and roll[1].startswith("dodge")
+    fast = models.melee_close_seconds(2.0, 10.0, 4.6, 0.75)  # fast walker: 0.2 s beats a 0.75 s roll
+    assert math.isclose(fast[0], 0.2)
+
+
+def test_melee_main_charged_on_the_worst_case():
+    stats = {"MovementSpeedMod": 1.25}
+    mods, notes = models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": bosses.WORST})
+    gap = 7.0 - models.MELEE_SLACK
+    roll = models.dodge_roll([], stats)
+    seconds = min(models.melee_close_seconds(gap, BASE_RUN * 1.25, roll["metres"], roll["seconds"])[0], 4.0)
+    lost = 12.0 / 60 * 0.10 * seconds
+    assert len(mods) == 1 and mods[0]["line"] == models.TIME_LINE and mods[0]["skill"] == "Rolling Slam"
+    assert math.isclose(mods[0]["scale"], round(-100 * lost, 4), abs_tol=1e-3)
+    assert mods[0][models.PLAYER_TIME_KEY] == models.MELEE_CATCH_KEY
+    assert 0.015 < lost < 0.032  # (R97-1's headline: ~1.6-3%)
+    assert models.time_cuts(mods, "Rolling Slam") == [(models.MELEE_CATCH_KEY, min(max(-mods[0]["scale"] / 100, 0), 1))]
+    basis = notes[0]["basis"]
+    assert "Olroth-like" in basis and "every move away" in basis and "walking only" in basis
+
+
+def test_faster_movement_charges_less():
+    slow = models.melee_catch_up(_main(), STRIKE, {"MovementSpeedMod": 1.0}, [], {"_boss": "Olroth, Origin of the Fall"})
+    fast = models.melee_catch_up(_main(), STRIKE, {"MovementSpeedMod": 1.6}, [], {"_boss": "Olroth, Origin of the Fall"})
+    assert fast[0][0]["scale"] > slow[0][0]["scale"]  # (a smaller cut: scales are negative)
+    longer = models.melee_catch_up(_main(), STRIKE, {"MovementSpeedMod": 1.0}, ["+1 metre to Dodge Roll distance"],
+                                   {"_boss": "Arbiter of Ash"})
+    plain = models.melee_catch_up(_main(), STRIKE, {"MovementSpeedMod": 1.0}, [], {"_boss": "Arbiter of Ash"})
+    assert longer[0][0]["scale"] > plain[0][0]["scale"]
+
+
+def test_the_boss_return_caps_the_time_out_of_reach():
+    # Zarokh blinks back in ~1.5 s: a slow walker loses at most that a move
+    mods, notes = models.melee_catch_up(_main(), STRIKE, {"MovementSpeedMod": 0.3}, [], {"_boss": "Zarokh, the Temporal"})
+    rate = bosses.away_moves({"_boss": "Zarokh, the Temporal"})[0]
+    assert math.isclose(-mods[0]["scale"] / 100, round(rate * 1.5, 6), rel_tol=1e-3)
+
+
+def test_not_charged():
+    stats = {"MovementSpeedMod": 1.0}
+    boss = {"_boss": bosses.WORST}
+    assert models.melee_catch_up(None, STRIKE, stats, [], boss) == ([], [])
+    assert models.melee_catch_up(_main(), {"Spell", "Projectile"}, stats, [], boss) == ([], [])  # (ranged)
+    trig = models.Skill("Rolling Slam", 1, melee=True, triggered=True)
+    assert models.melee_catch_up(trig, STRIKE, stats, [], boss) == ([], [])
+    totem = models.melee_catch_up(_main("Ancestral Warrior Totem"), STRIKE | {"SummonsTotem"}, stats, [], boss)
+    assert totem == ([], [])
+    for types in (STRIKE | {"Travel", "Slam"}, STRIKE | {"Projectile", "RangedAttack"}):
+        mods, notes = models.melee_catch_up(_main("Leap Slam"), types, stats, [], boss)
+        assert mods == [] and notes[0]["value"] == "x1"
+    mods, notes = models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": "Vessel of Kulemak"})
+    assert mods == [] and notes[0]["basis"].startswith("no away moves")
+    assert models.melee_catch_up(_main(), STRIKE, stats, [], boss, {models.MELEE_CATCH_ENTRY}) == ([], [])

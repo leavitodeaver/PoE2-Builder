@@ -23393,6 +23393,104 @@ def move_slow_mods(main: str | None, sides: list[str] | None = None) -> tuple[li
     return mods, notes
 
 
+# A MELEE main's time out of reach after the boss moves AWAY (MECHD20; AUDIT62 A62-15, RESEARCH97 R97-1, an OVERCOUNT
+# for melee mains against ranged ones: the tool charged these same moves to totems, beasts, clouds, grounds and Stampede's
+# run-up, never to the player's own melee reach). Per away move (bosses.away_moves: the harm reading of the preset's
+# video-tallied relocations, after the build's hold and Persistent Ground III's slow, x RELOCATE_AWAY's share for that
+# preset) the main is out of reach for min(the boss's own return, the player's close), the close being the faster of
+# walking (usage.BASE_RUN 3.7 m/s x PoB's MovementSpeedMod) and dodge-rolling toward it (dodge_roll: the build's own
+# roll, its distance lines and movement speed read; rolls chained, the remainder walked or rolled, whichever is sooner),
+# over the move's metres less MELEE_SLACK (1 m of reach slack, R97-1). Charged as a time line on the main skill ("1%
+# more Attack and Cast Speed" negative, the player-time ledger's cut A).
+# Caveats checked (by meaning: what closes the gap or keeps a melee player in reach): movement speed (PoB's
+# MovementSpeedMod: every source the build has); dodge roll distance / speed lines (dodge_roll's readers: Surefooted
+# Sigil, Rune of Acrobatics, Lioneye's Glare, Tactical Retreat, 'faster Dodge Roll'); the build's hold on the boss
+# (relocations' held_share: Freeze / Electrocute / Heavy Stun / Pin / Light Stun) and Persistent Ground III's slower
+# cooldowns (cooldown_slow); a Travel main (Leap Slam, Rampage, Shield Charge, Pounce, Vaulting Impact, Molten Crash,
+# Thunderous Leap, Gathering Storm: skill type Travel) closes the gap with its own next use: 0; a Projectile /
+# RangedAttack melee skill (Falling Thunder, Tempest Bell) reaches past a 3-8 m move: not charged; minion / totem mains
+# aren't the player's reach (totems and minions have their own readers). GAPS (labelled, not read): a side Travel skill
+# (Leap Slam beside a Strike main) or Blink / teleport used to close (the roll stands in: about as fast as a leap; LOW);
+# a large-area Slam's longer reach (the 1 m slack for every melee main: an overcount of the charge for big Slams; a row
+# isn't given); a triggered main fed by melee hits (its trigger skill stops too: not charged here); time out of reach
+# while the boss walks without relocating (the tallies count moves of 1 m+, walks included).
+MELEE_SLACK = 1.0  # metres of reach slack after an away move (RESEARCH97 R97-1, LOW-MEDIUM)
+MELEE_CATCH_ENTRY = "model-mechd20-melee-catch-up"
+MELEE_CATCH_KEY = "Catching up to the boss"
+MELEE_CATCH_FAR = frozenset({"Projectile", "RangedAttack"})
+MELEE_CATCH_NOT_YOURS = frozenset({"Minion", "CreatesMinion", "SummonsTotem", "UsedByTotem"})
+
+
+def melee_close_seconds(metres: float, walk: float, roll_metres: float, roll_seconds: float) -> tuple[float, str]:
+    """(seconds to close `metres` beyond reach, how): the sooner of walking at `walk` m/s and chained dodge rolls of
+    `roll_metres` in `roll_seconds` each, the last part walked or rolled, whichever is sooner."""
+    if metres <= 0:
+        return 0.0, "in reach"
+    walked = metres / walk if walk > 0 else math.inf
+    rolled = math.inf
+    if roll_metres > 0 and roll_seconds > 0:
+        full = math.floor(metres / roll_metres + 1e-9)
+        rest = metres - full * roll_metres
+        rolled = full * roll_seconds + (min(roll_seconds, rest / walk if walk > 0 else roll_seconds) if rest > 1e-9
+                                        else 0.0)
+    if rolled < walked:
+        return rolled, f"dodge-rolling ({roll_metres:.2f} m in {roll_seconds:.2f} s a roll) {rolled:.2f} s"
+    return walked, f"walking at {walk:.2f} m/s {walked:.2f} s"
+
+
+def melee_catch_up(main: "Skill | None", main_types: set[str], stats: dict, texts: list[str], boss: dict | None,
+                   forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the melee main's share of the fight out of reach after the boss's away moves (see above)."""
+    from builder.search.usage import BASE_RUN
+    if (main is None or getattr(main, "triggered", False) or MELEE_CATCH_ENTRY in forbidden
+            or "Melee" not in main_types or main_types & MELEE_CATCH_NOT_YOURS):
+        return [], []
+    label = "Catching up to a boss that moved away (melee)*"
+    if main_types & MELEE_CATCH_FAR:
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM-LOW", "entry": MELEE_CATCH_ENTRY,
+                     "basis": f"{main.name} reaches past the boss's 3-8 m away moves (a ranged melee skill): not charged",
+                     "play": ""}]
+    if "Travel" in main_types:
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM-LOW", "entry": MELEE_CATCH_ENTRY,
+                     "basis": (f"{main.name} travels to its target, so its next use closes the gap after the boss moves "
+                               "away (RESEARCH97 R97-1: a gap-closer pays nothing): not charged"), "play": ""}]
+    rate, metres, back, how, src = bosses.away_moves(boss)
+    all_rate = bosses.relocations(boss, "headline", gain=False)[0]
+    move = number(stats.get("MovementSpeedMod")) or 1.0
+    walk = BASE_RUN * move
+    roll = dodge_roll(texts, stats)
+    gap = max(0.0, metres - MELEE_SLACK)
+    close, close_how = melee_close_seconds(gap, walk, roll["metres"], roll["seconds"])
+    seconds = min(close, back) if back is not None else close
+    lost = min(rate * seconds, 0.95)
+    walked = min(gap / walk if walk > 0 else 0.0, back if back is not None else math.inf)
+    olroth = bosses.AWAY_ROWS["Olroth-like"]
+    o_share, o_metres, o_back, _, _ = bosses.RELOCATE_AWAY[olroth]
+    o_rate = bosses.relocations({**(boss or {}), "_boss": olroth}, "headline", gain=False)[0] * o_share
+    o_close = melee_close_seconds(max(0.0, o_metres - MELEE_SLACK), walk, roll["metres"], roll["seconds"])[0]
+    o_lost = min(o_rate * min(o_close, o_back), 0.95)
+    every = min(all_rate * seconds, 0.95)
+    back_how = f"the boss's own return in ~{back:g} s" if back is not None else "no return of its own seen"
+    rows = (f"rows: walking only (no rolls) {min(rate * walked, 0.95):.1%}; Olroth-like (its moves, 20% away) "
+            f"{o_lost:.1%}; every move away {every:.1%}; every move toward you or in place 0")
+    note = {"label": label, "value": f"-{lost:.1%} of the main's time", "confidence": "LOW-MEDIUM" if lost else "MEDIUM-LOW",
+            "entry": MELEE_CATCH_ENTRY,
+            "basis": (f"{rate * 60:.2f} away moves a minute ({how}), each ending ~{metres:g} m from you: {gap:.1f} m past "
+                      f"your {MELEE_SLACK:g} m of slack, closed by {close_how} at x{move:.2f} movement speed "
+                      f"({roll['basis']}), or {back_how}: {seconds:.2f} s out of reach each = {lost:.1%} of the fight "
+                      f"(AUDIT62 A62-15, RESEARCH97 R97-1); scripted off-floor phases cost every build alike (not "
+                      f"here); {rows}"),
+            "play": ((f"When the boss moves away, dodge-roll back to it rather than walk ({seconds:.2f} s out of reach "
+                      f"a move). Walking back: {min(rate * walked, 0.95):.1%} of the fight lost; rolling back: {lost:.1%}")
+                     if close_how.startswith("dodge") and seconds < walked else
+                     f"When the boss moves away, walk straight back to it ({seconds:.2f} s out of reach a move): "
+                     f"{lost:.1%} of the fight") if lost > 0 else ""}
+    if lost <= 0:
+        note["basis"] = f"no away moves read against {src} ({how}): 0; {rows}"
+        return [], [note]
+    return [{**line(TIME_LINE, -100 * lost, skill=main.name), PLAYER_TIME_KEY: MELEE_CATCH_KEY}], [note]
+
+
 # A tamed beast's object-file auras, read from RESEARCH96 R95-23 (research/tamed-beast-object-mods-player-twins-r96.md;
 # MECHD19, the manager 20:27: "Fix your readers against these (MECHD19: the Siphon ring and the defence auras)"). Before
 # this, models.beast_mod_lines scored each 'object' kind 0 ("not read"). Each on the PLAYER-owned twin (AddBuffToTarget-
