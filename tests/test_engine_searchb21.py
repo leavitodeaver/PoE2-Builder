@@ -38,10 +38,18 @@ def test_pob_applies_yoke_of_sufferings_joined_ailment_line(engine):
     row = json.loads(ET.read_text(encoding="utf-8"))["rows"][0]
     engine.call("loadXml", xml=codes.decode(row["code"]))
 
+    fields = ["TotalDPS", "CombinedDPS", "FullDPS"]
+    picked: list[str] = []
+
     def dps(lines: list[str], shocked: bool) -> float:
+        # (SEARCHB22, POE2T12906 / 12911: TotalDPS read 0 on this build, whose main is Explosive Transmutation: the
+        # first field the plain build fills is used for every case)
         engine.call("equip", slot="Amulet", raw="\n".join(YOKE + lines))
-        out = engine.call("setConfig", vars={"conditionEnemyShocked": shocked}, fields=["TotalDPS"])["stats"]
-        return float(out.get("TotalDPS") or 0)
+        out = engine.call("setConfig", vars={"conditionEnemyShocked": shocked}, fields=fields)["stats"]
+        print(lines[:1], shocked, {f: out.get(f) for f in fields})
+        if not picked:
+            picked.append(next((f for f in fields if float(out.get(f) or 0) > 0), "TotalDPS"))
+        return float(out.get(picked[0]) or 0)
 
     plain, plain_shocked = dps([], False), dps([], True)
     yoke, yoke_shocked = dps(LINES, False), dps(LINES, True)
