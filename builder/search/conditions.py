@@ -10521,6 +10521,11 @@ ENEMY_FULL_LIFE_VAR = "conditionEnemyFullLife"
 # game table row holding it, game 26650308: GrantedEffectStatSets WolfArcticHowlPlayer, WaveOfFrostPlayer,
 # ShatteringConcoctionPlayer only; has_freeze_cull_from_freezing_mark has no Mods / passive / skill row; poe2db NOT
 # checked). The model read Arctic Howl alone: Wave of Frost's and Shattering Concoction's were an UNDERCOUNT.
+# CORRECTION (MECH141, GEM71's 01659427): this list is NOT every Primed-Freeze source. The search was by has_freeze_cull
+# alone; Freezing Mark's live text "Marked enemy becomes Frozen when Hit while Primed for Freeze" (poe2db today) comes
+# from a display-stat form that search missed. Its reader is GEM71's models.freezing_mark_primed (HOOKS.md: one line in
+# _primed_freeze after this list's loop, applied once 01659427 is on this base); until then Freezing Mark's Primed
+# Freezes are an UNDERCOUNT.
 PRIMED_FREEZE_SKILLS = ("Arctic Howl", "Wave of Frost", "Shattering Concoction")
 FULL_LIFE_FIELDS = ["AverageHit", "MainHandAverageHit", "ChaosHitAverage", "MainHandChaosHitAverage",
                     "BleedChanceOnHit", "PoisonChanceOnHit", "Speed", "HitChance"]

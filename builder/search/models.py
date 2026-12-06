@@ -9295,7 +9295,8 @@ def ratha_model(skills: list[Skill], stats: dict, main: Skill | None, texts: lis
 # its Freezes a share P comes at a Primed use: P = 1 when the uses come at least once in the 70%-100% part of the refill,
 # else (1 - 0.7) x refill x uses a second (uses spread evenly, MEDIUM, as primed_refill); those go to the supported
 # Primed-Freeze skills by their share of the Primed uses; the other (1 - P) by the buildup share as before. Caveats
-# checked: what Freezes a Primed boss: PRIMED_FREEZE_SKILLS, complete (checked 26650308: has_freeze_cull is an
+# checked: what Freezes a Primed boss: PRIMED_FREEZE_SKILLS (NOT complete: Freezing Mark's display-stat form, GEM71's
+# 01659427, see conditions.PRIMED_FREEZE_SKILLS' correction, MECH141) (checked 26650308: has_freeze_cull is an
 # ImplicitStat of WaveOfFrostPlayer, WolfArcticHowlPlayer and ShatteringConcoctionPlayer only, across every stat column
 # of every table; has_freeze_cull_from_freezing_mark on no row (Freezing Mark's 0.4.0 rework); ActiveSkills texts with
 # Primed + Freeze add Moment of Vulnerability (a visage, no Freeze); patch notes 0.3.0 Wave of Frost / Shattering
