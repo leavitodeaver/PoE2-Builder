@@ -1413,11 +1413,22 @@ def pob_unique_names(src: Path = POB_SRC) -> frozenset[str]:
 
 
 def missing_uniques(tables: Path | None, known: frozenset[str]) -> list[str]:
-    """Names the game's unique stash lists (UniqueStashLayout -> Words) that PoB has no unique for."""
+    """Names the game's unique stash lists (UniqueStashLayout -> Words) that PoB has no unique for.
+
+    (COV73; RESEARCH94 R93-12, HIGH) Words.Text is the INTERNAL name and Words.Text2 the name a player sees (PoB and poe2db
+    use Text2): The Immortan = The Road Warrior, Husk of Dreams = Reverie, Brynabas = Byrnabas, Sekhema's Resolve Fire /
+    Cold / Lightning = Safrin's Resolve / Eshtera's Path / Zaida's Longevity, Splinter of Loratta = Splinter of Lorrata.
+    A unique counts as known when EITHER name is PoB's; a missing one is reported under its shown name."""
     if tables is None or not (tables / "UniqueStashLayout.json").exists():
         return []
     words = _table(tables, "Words")
-    return sorted({words[row["WordsKey"]]["Text"] for row in _table(tables, "UniqueStashLayout")} - known)
+    missing = set()
+    for row in _table(tables, "UniqueStashLayout"):
+        word = words[row["WordsKey"]]
+        names = {word.get("Text"), word.get("Text2")} - {None, ""}
+        if names and not names & known:
+            missing.add(word.get("Text2") or word["Text"])
+    return sorted(missing)
 
 
 def class_switch_options(src: Path = POB_SRC) -> list[tuple[str, str, str, str]]:
@@ -1898,7 +1909,7 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
     for name in missing_uniques(tables, known):
         add("unique-missing", name, "unique", f"PoB has no unique {name}", "none", None,
             "the game's UniqueStashLayout lists it; PoB's Data/Uniques has no such unique (its lines unknown); "
-            "obtainability UNVERIFIED (RESEARCH93 R93-12)", SOURCE_WEIGHT["unique"], mechanic="unclassified",
+            "obtainability UNVERIFIED (matched on Words.Text and Text2: RESEARCH94 R93-12)", SOURCE_WEIGHT["unique"], mechanic="unclassified",
             new_source="unique-missing")
     # 6. class-switch passive options: lines PoB's tree gives a switchable node per class (its ModCache parses them)
     cache = cached_templates()

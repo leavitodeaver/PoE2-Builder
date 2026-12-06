@@ -69,7 +69,7 @@ def test_the_audit_ranks_the_new_sources_and_keeps_the_old_figure_comparable(rep
     records = report["records"]
     new = [r for r in records if r.get("new_source")]
     assert {r["new_source"] for r in new} >= {"minion skill", "spectre skill", "alt quality", "beast mod", "stat set",
-                                             "unique-missing", "class-switch option"}
+                                             "class-switch option"}  # (COV73: the 7 'missing' uniques were renames)
     assert all(r["source_kind"] for r in new)
     old = [g for g in coverage.rank([r for r in records if not r.get("new_source")]) if g["mechanic"] != "flavour"]
     assert report["benchmark"]["like_for_like"]["open_templates_not_flavour"] == len(old)
@@ -89,8 +89,8 @@ def test_new_source_rows_carry_their_weights_and_labels(report):
     haemo = [r for r in records if r.get("new_source") == "stat set" and r["line"] == "chance_to_trigger_haemocrystals_%"]
     assert haemo and haemo[0]["status"] == "model"  # (open in batch 1; batch 3 closes it: model-cov72-haemocrystals-crystals)
     missing = {r["source"] for r in records if r.get("new_source") == "unique-missing"}
-    assert "The Immortan" in missing and all("UNVERIFIED" in r["reason"] for r in records
-                                             if r.get("new_source") == "unique-missing")
+    assert "The Immortan" not in missing and "Reverie" not in missing  # (COV73; R93-12: renames, matched on Text2)
+    assert all("UNVERIFIED" in r["reason"] for r in records if r.get("new_source") == "unique-missing")
     beast = [r for r in records if r.get("new_source") == "beast mod"]
     assert any(r["line"] == "Lightning Mirage" for r in beast)
 
