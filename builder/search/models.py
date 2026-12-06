@@ -50451,50 +50451,6 @@ def cross_slash_gouges_model(main: Skill | None, scored: str | None,
                  "centre: x1).")}]
 
 
-# Frostflame Nova's Volatile Ice: "{0}% more Freeze Buildup for each 1% of enemy's Ailment Threshold dealt by the affected
-# Ignite per second" (JEWEL16; the Volatile Ice set's active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_
-# target_ailment_threshold_being_dealt_by_ignite_per_second 1000 = 10%, frostflame_nova.csd; FrostflameNovaColdHitPlayer
-# alone carries it: checked, every 26650308 table naming it; PoB maps it nowhere (only Data/Skills/other.lua 7377 and the
-# description). An UNDERCOUNT of the ice's Freeze buildup: PoB's FreezeBuildupAvg leaves it out. The ice "latches onto
-# Ignited enemies, refreshing the duration of their active Ignite" (ActiveSkills frostflame_nova), so each of its hits
-# lands while that Ignite burns: the multiplier is 10% x (the Ignite's damage a second / the boss's Ailment Threshold, in %).
-# "The affected Ignite": the boss's Ignite, taken as the build's strongest (PoB's one-Ignite rule; the upper reading where
-# a weaker group's Ignite is the one on the boss), its damage PoB's IgniteDPS of that group (after the boss's resistance)
-# and the threshold PoB's EnemyAilmentThreshold. "N% more for each 1%" taken as one MORE of N x the count (additive across
-# the count, as PoB's own "more per" lines; the compounding reading (1.1^count) a row). As an EnemyFreezeBuildup MORE
-# tagged to Frostflame Nova, which PoB's buildup reads (CalcOffence.lua 5574), so the Freeze model (immobilise_period,
-# others_fill) takes it wherever the ice's buildup counts. 0 with no Ignite in the build (the ice never latches).
-FROSTFLAME_FREEZE_STAT = ("active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_"
-                          "being_dealt_by_ignite_per_second")
-FROSTFLAME_FREEZE_ENTRY = "model-jewel16-frostflame-freeze-from-ignite"
-
-
-def frostflame_freeze_model(permyriad: float, ignites: list[tuple[str, float]], threshold: float,
-                            forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(JEWEL16) Frostflame Nova's Volatile Ice: an EnemyFreezeBuildup MORE on the skill from the boss's Ignite (see
-    above). `ignites`: (group name, its IgniteDPS) for the build's igniting groups; `threshold` PoB's
-    EnemyAilmentThreshold."""
-    if FROSTFLAME_FREEZE_ENTRY in forbidden or permyriad <= 0 or threshold <= 0:
-        return [], []
-    lit = [(n, d) for n, d in ignites if d > 0]
-    label = "Frostflame Nova: more Freeze buildup from the Ignite its ice latches onto*"
-    if not lit:
-        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": FROSTFLAME_FREEZE_ENTRY,
-                     "basis": "no skill of the build Ignites the boss: the ice never latches, no bonus"}]
-    name, dps = max(lit, key=lambda x: x[1])
-    pct = 100 * dps / threshold
-    more = permyriad / 100 * pct  # (% more: 10% for each 1%)
-    compound = 100 * ((1 + permyriad / 10000) ** pct - 1)
-    return [raw_mod("EnemyFreezeBuildup", "MORE", more, FROSTFLAME, tag=FROSTFLAME_FREEZE_ENTRY)], [{
-        "label": label, "value": f"+{more:,.0f}%", "confidence": "MEDIUM-LOW", "entry": FROSTFLAME_FREEZE_ENTRY,
-        "basis": (f"the boss's Ignite from {name} deals {dps:,.0f} a second, {pct:.2f}% of its Ailment Threshold "
-                  f"({threshold:,.0f}, PoB's): {permyriad / 100:g}% more Freeze buildup for each 1% = +{more:,.0f}% on the "
-                  "ice's hits (the build's strongest Ignite taken as the one on the boss; 'more for each' read as one "
-                  f"MORE of the count; compounding per 1%: +{compound:,.0f}%, a row)"),
-        "play": (f"Keep the boss Ignited with {name} before Frostflame Nova: its ice Freezes faster the harder that "
-                 f"Ignite burns (+{more:,.0f}% buildup now; without an Ignite: no ice at all).")}]
-
-
 # Sacrifice of Loyalty (JEWEL16; the Abyssal Timeless keystone, builder/data/timeless.json abyss_keystone_2; coverage row
 # "You deal #% more Damage per # total Power of your Undead Minions", an UNDERCOUNT: PoB's ModCache reads the line as nil,
 # so 0 before). "You deal 1% more Damage per 2 total Power of your Undead Minions" (its companion line "Undead Minions have

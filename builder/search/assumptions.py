@@ -12781,9 +12781,6 @@ class Assumptions:
         mods, notes = mods + frostice_mods, notes + frostice_notes
         alwayshit_mods, alwayshit_notes = full_life_always_hit(self.build)  # (GEM69: Heightened Accuracy II on Full Life)
         mods, notes = mods + alwayshit_mods, notes + alwayshit_notes
-        ffz_mods, ffz_notes = frostflame_freeze(self.build, skills, set(  # (JEWEL16: the ice's Freeze from the Ignite)
-            getattr(getattr(getattr(self.build, "ctx", None), "request", None), "forbid_ledger_entries", None) or ()))
-        mods, notes = mods + ffz_mods, notes + ffz_notes
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses
@@ -22727,25 +22724,3 @@ def dex_requirement_sources(build: Build, gems: list[dict]) -> list[tuple[dict, 
             melee = slot.startswith("Weapon") and bool({option.type, option.sub_type} & models.MELEE_WEAPON_TYPES)
             out.append((req, melee, f"{option.name} ({slot})"))
     return out
-
-
-def frostflame_freeze(build, skills: list[dict] | None, forbidden: set[str]) -> tuple[list[dict], list[dict]]:
-    """(JEWEL16) models.frostflame_freeze_model for a build with Frostflame Nova in an enabled group: the enabled
-    igniting groups' IgniteDPS (bridge useRates, MECH74's field) against PoB's EnemyAilmentThreshold."""
-    if skills is None:
-        skills = build.call("activeSkills")["skills"]
-    if not any(s["name"] == models.FROSTFLAME and not s.get("disabled") for s in skills):
-        return [], []
-    # (every enabled group: a pressed side Frostflame's buildup reaches the Freeze model too, conditions' others_fill
-    # reading its useRates row, which PoB scores with this skill-tagged MORE; any enabled group's Ignite can be the one)
-    groups = [g for g in build.groups() if g["enabled"]]
-    if not any(s["name"] == models.FROSTFLAME for g in groups for s in g["skills"]):
-        return [], []
-    rates = build.call("useRates", indices=sorted({g["index"] for g in groups}))["rates"]
-    ignites = [(str(r.get("name")), models.number(r.get("IgniteDPS"))) for r in rates
-               if not str(r.get("name", "")).startswith(models.FROSTFLAME)]
-    levels = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[models.FROSTFLAME])["skills"]
-                   if x["name"] == models.FROSTFLAME), {})
-    threshold = models.number(build.call("stats", fields=["EnemyAilmentThreshold"]).get("EnemyAilmentThreshold"))
-    return models.frostflame_freeze_model(models.number(levels.get(models.FROSTFLAME_FREEZE_STAT)), ignites, threshold,
-                                          forbidden)

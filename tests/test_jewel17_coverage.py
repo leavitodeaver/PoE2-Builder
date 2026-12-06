@@ -124,3 +124,14 @@ def test_spear_frenzy_throws_explode_and_hold_no_slot():
     # enough Frenzy that the rest fit under the Limit: PoB's rate
     mods2, notes2 = models.explosive_spear_limit_model(SPEAR, models.EXPLOSIVE_SPEAR_SET, 3.0, 3, 2.5, frenzy=2.0)
     assert mods2 == [] and notes2[0]["value"] == "x1"
+
+
+def test_frostflame_freeze_from_ignite_is_modelled_once():
+    # (the manager 5 Dec 18:11: GEM69's 5fa71712 models it; JEWEL16's duplicate 5d3d2da6 is removed, never both)
+    import builder.search.assumptions as assumptions
+    from pathlib import Path
+    assert not hasattr(models, "frostflame_freeze_model") and not hasattr(models, "FROSTFLAME_FREEZE_ENTRY")
+    assert not hasattr(assumptions, "frostflame_freeze")
+    entries = Path(__file__).resolve().parents[1] / "ledger" / "entries"
+    assert not any("model-jewel16-frostflame-freeze-from-ignite" in p.read_text(encoding="utf-8")
+                   for p in entries.glob("*.yaml"))

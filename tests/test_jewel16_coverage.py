@@ -69,33 +69,6 @@ def test_shocking_rift_consume_stats_marked():
         assert got is not None and "jewel16" in got[1], got
 
 
-def test_frostflame_freeze_more_from_the_strongest_ignite():
-    from builder.search import models
-    mods, notes = models.frostflame_freeze_model(1000, [("Flame Wall", 5_000.0), ("Fireball", 20_000.0)], 100_000.0)
-    # (Fireball's 20,000 a second is 20% of the threshold: 10% more for each 1% = +200%)
-    assert len(mods) == 1 and mods[0]["name"] == "EnemyFreezeBuildup" and mods[0]["type"] == "MORE"
-    assert abs(mods[0]["value"] - 200.0) < 1e-6 and notes[0]["entry"] == models.FROSTFLAME_FREEZE_ENTRY
-    assert "Fireball" in notes[0]["basis"] and "compounding" in notes[0]["basis"]
-
-
-def test_frostflame_freeze_nothing_without_an_ignite_or_when_forbidden():
-    from builder.search import models
-    mods, notes = models.frostflame_freeze_model(1000, [("Frostbolt", 0.0)], 100_000.0)
-    assert mods == [] and notes and notes[0]["value"] == 0
-    assert models.frostflame_freeze_model(1000, [("Fireball", 1.0)], 1.0, {models.FROSTFLAME_FREEZE_ENTRY}) == ([], [])
-    assert models.frostflame_freeze_model(0, [("Fireball", 1.0)], 1.0) == ([], [])
-
-
-def test_frostflame_freeze_stat_fed_to_the_model():
-    got = coverage.stat_covered(coverage.stat_entries(), models_stat(), "Frostflame Nova")
-    assert got is not None and got[0] == "model" and got[1] == "model-jewel16-frostflame-freeze-from-ignite", got
-
-
-def models_stat():
-    from builder.search import models
-    return models.FROSTFLAME_FREEZE_STAT
-
-
 def _undead(limit, persistent=True, duration=0.0):
     from builder.search import models
     return models.Skill("Skeletal Warrior", 1, summon={"persistent": persistent, "undead": True, "limit": limit,
