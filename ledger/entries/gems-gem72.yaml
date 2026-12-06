@@ -94,3 +94,25 @@
   sources: ["game 26650308 GrantedEffectStatSets (scratch/gem71/where.txt)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: gem72-boss-movement-slows
+  title: "Movement-speed Slows a skill puts on the boss (Oil's, Whirling Slash / Whirlwind Lance's storm, Vine Arrow's flower, Entangle's per stack): the boss's walking speed moves no number in the tool"
+  kind: gem_stat
+  match: '^(skill_base_oil_movement_speed_\+%_final_to_apply|active_skill_base_slow_debuff_movement_speed_\+%_final|entangle_base_movement_speed_\+%_final_per_applied_stack)$'
+  replace: []
+  stats: ["skill_base_oil_movement_speed_+%_final_to_apply", "active_skill_base_slow_debuff_movement_speed_+%_final", "entangle_base_movement_speed_+%_final_per_applied_stack"]
+  confidence: MEDIUM
+  notes: >-
+    Each stat names MOVEMENT speed, and KeywordPopups Slow (game 26650308): "Slows can apply to a specific stat (such as
+    attack speed or movement speed); if a specific type of slow is not specified, it applies to everything", so these
+    slow only the boss's walking, not its attacks or casts (the boss-hit model's rate). No model reads the boss's
+    walking speed (checked: grep over builder/search models / conditions / bosses for enemy or boss movement-speed
+    readers: the boss's moves are bosses.relocations' repositions a minute from its preset (models.boss_moves), not its
+    speed; monster_slow_potency is a separate stat), and PoB reads none of the three (grep over vendor Modules/*.lua,
+    Data/SkillStatMap.lua, Data/ModCache.lua: 0 files). No build line changes them (by stat index, GEM71's where.txt:
+    Mods 0, PassiveSkills 0; skill stat sets only: Oil Grenade / Oil Barrage, Whirling Slash / Whirlwind Lance storms,
+    Vine Arrow's flower, Entangle's vine). An UNDERCOUNT only where a slower-walking boss would stay longer on a ground
+    the build lays; the ground readers' stay shares are labelled LOW and read no speed (named, not counted).
+  sources: ["game 26650308 KeywordPopups Slow", "builder/search/models.py boss_moves (bosses.relocations)"]
+  test_in_game: "Not needed."
+  status: proposed
