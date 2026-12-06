@@ -5625,6 +5625,24 @@ SACRED_UNITY = re.compile(r"^central projectile of owl feather-empowered skills 
 PRIMAL_BOUNTY = re.compile(r"^gain a primal owl feather every (\d+(?:\.\d+)?) seconds", re.I)
 OWL_FASTER = re.compile(r"^gain owl feathers (\d+(?:\.\d+)?)% faster$", re.I)
 SOARING_SECONDS, SOARING_LINGER = 6.0, 1.0
+# (MECHC100, the manager's one-rule sweep, an OVERCOUNT before: the trail is STATIONARY ground laid at your feet, but
+# you were held on it for all 6 s) Each move the fight makes you take (assumptions.fight_moves: the boss's forced
+# moves + 2 in 3 of its other attacks dodged, THE USER's rulings) takes you off the trail until the next empowered
+# shot lays a new one: time on a trail = the expected time to the next move, (1 - e^(-k x 6 s)) / k at k moves a
+# second (Poisson moves, MEDIUM-LOW), then the 1 s Linger. Conditions puts k on stats['_fight_moves'] (and
+# Assumptions for MECH-A's Full-Life damage), only for a build with the line; unread: the old 6 s, said.
+
+
+def _fight_moves_for(build, texts: list[str]) -> float:
+    """(MECHC100) The fight's moves a second (assumptions.fight_moves) for a build with Sacred Unity's line, else 0
+    (not read: nothing reads it then); 0 when it can't be read."""
+    if not any(SACRED_UNITY.match(str(t).strip()) for t in texts or ()):
+        return 0.0
+    try:
+        from builder.search.assumptions import fight_moves
+        return max(number(fight_moves(build, 0.0)[0]), 0.0)
+    except Exception:
+        return 0.0
 
 
 def sacred_unity_onslaught(lines: list[str], stats: dict) -> tuple[float, str] | None:
@@ -5640,10 +5658,17 @@ def sacred_unity_onslaught(lines: list[str], stats: dict) -> tuple[float, str] |
     feathers = (1 + faster / 100) / every
     uses = number(stats.get("Speed")) * _main_share(stats)
     rate = min(feathers, uses)
-    up = min(1.0, rate * (SOARING_SECONDS + SOARING_LINGER))
+    moves = max(number(stats.get("_fight_moves")), 0.0)  # (MECHC100, the one-rule sweep: SOARING_MOVES' note)
+    stand = (1 - math.exp(-moves * SOARING_SECONDS)) / moves if moves > 0 else SOARING_SECONDS
+    up = min(1.0, rate * (stand + SOARING_LINGER))
+    old = min(1.0, rate * (SOARING_SECONDS + SOARING_LINGER))
     return up, (f"Sacred Unity's Soaring Ground trail: an empowered Projectile use per Owl Feather, {rate:.3f}/s (a "
-                f"feather every {every / (1 + faster / 100):.2f} s, dodging as each comes), x {SOARING_SECONDS:g} s + "
-                f"{SOARING_LINGER:g} s Linger, standing on the trail you fire from (MEDIUM-LOW)")
+                f"feather every {every / (1 + faster / 100):.2f} s, dodging as each comes), x ("
+                + (f"{stand:.1f} s on the trail before the fight's next move takes you off it ({moves * 60:.1f} moves a "
+                   f"minute, assumptions.fight_moves), at most its {SOARING_SECONDS:g} s" if moves > 0 else
+                   f"its {SOARING_SECONDS:g} s (the fight's moves not read)")
+                + f" + {SOARING_LINGER:g} s Linger), standing on the trail you fire from (MEDIUM-LOW); row, never moved "
+                  f"off it: {old:.0%}")
 
 
 # Onslaught gained on a kill just before the arena (BANK1; AUDIT45 A45-39, the manager's A45-31 ruling: player buffs start
@@ -16288,6 +16313,7 @@ class Conditions:
                  "_weapon_types": [o.type for slot in ("Weapon 1", "Weapon 2")
                                    if (o := (getattr(self.build, "equipped", None) or {}).get(slot)) is not None],
                  "_stationary_off": self.stationary_off, "_rolling": self.rolling, "_moving": self.moving,
+                 "_fight_moves": _fight_moves_for(self.build, texts),  # (MECHC100: SOARING_MOVES' note)
                  "_curse_uses": curse_uses(self.build, stats, texts, (self.distance or (natural_distance(main_types, self.main_skill, self.nova_reach[0]), ""))[0])
                  if any("AppliesCurse" in types for types in gem_types.values())
                  or any(models.CURSE_ON_HIT.search(t) for t in texts) else []}

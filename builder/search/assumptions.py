@@ -9460,7 +9460,9 @@ class Assumptions:
                 models.critical_weakness_stacks(texts, found, stats, main, cw_metres, cries, malice, cw_hits, cw_side))
             hand_mods, hand_notes = hand_mods + cw_mods, hand_notes + cw_notes
         soar_mods, soar_notes = models.soaring_ground_mods(conditions_mod.sacred_unity_onslaught(  # (MECH98, MECHC49)
-            [e["text"] for e in source_lines], {**stats, "_main_types": main_types, "_main_share": main_time_share(build, main)}))
+            [e["text"] for e in source_lines], {**stats, "_main_types": main_types, "_main_share": main_time_share(build, main),
+                                                "_fight_moves": conditions_mod._fight_moves_for(  # (MECHC100)
+                                                    build, [e["text"] for e in source_lines])}))
         hand_mods, hand_notes = hand_mods + soar_mods, hand_notes + soar_notes
         if models.VARASHTA in main_gems:  # (MECH98, R41-10: Varashta's Blessing per different Command; PoB 0)
             held = getattr(build, models.ITEM_PRESSES, None)
