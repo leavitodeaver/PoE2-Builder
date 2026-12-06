@@ -118,3 +118,18 @@
     figure (a third on each kind). Its charges come from kills: 0 on a lone boss. WAITS the hook (HOOKS.md).
   sources: ["builder/search/models.py (OWN_RANDOM_CHARGE_STAT, own_random_charges)", "builder/search/conditions.py (CHARGE_PROFUSION, _profusion)"]
   status: pending_hook
+
+# (pending_hook: waits the HOOKS.md line in MECH-C's Assumptions.event_guards)
+- id: model-covu5-fortifying-cry-alt-quality-more-guard
+  title: "Fortifying Cry, alternate quality (Advanced Thaumaturgy) \"N% more Guard gained\" (models.fortify_guard_more)"
+  kind: model
+  model: recovery
+  stats: ["fortifying_cry_guard_gained_+%_final"]
+  skill: ["Fortifying Cry"]
+  confidence: HIGH
+  notes: >-
+    COVU5 (coverage family 2, claims rule 5). 1 a quality point (PoB altQualityStats, mapped to nothing); "{0}% more Guard
+    gained". x (1 + N / 100) on the cry's Guard in MECH-C's event_guards. WAITS the hook (HOOKS.md).
+  sources: ["builder/search/models.py (FORTIFY_ALT_MORE, fortify_guard_more)", "builder/search/assumptions.py (event_guards)",
+            "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/skill_stat_descriptions.lua:22191"]
+  status: pending_hook

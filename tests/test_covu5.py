@@ -142,3 +142,9 @@ def test_own_random_charges():
     assert models.own_random_charges(rows, lines, {}) == {lines[0]["text"]: (0.0, 0.2)}
     assert models.own_random_charges(rows, lines, {lines[0]["text"]: (0.3, 0.15)}) == {lines[0]["text"]: (0.3, 0.35)}
     assert models.own_random_charges([{"name": "Cull the Weak", "levelStats": {}}], lines, {}) == {}
+
+
+def test_fortify_guard_more():
+    assert models.fortify_guard_more([{"name": "Fortifying Cry", "levelStats": {models.FORTIFY_ALT_MORE: 20}}]) == 1.2
+    assert models.fortify_guard_more([{"name": "Fortifying Cry", "levelStats": {}}]) == 1.0
+    assert models.fortify_guard_more([]) == 1.0

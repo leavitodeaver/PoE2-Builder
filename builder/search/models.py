@@ -48216,3 +48216,20 @@ def own_random_charges(rows: list[dict], lines: list[dict], profusion: dict) -> 
                 one, rand = out.get(line["text"], (0.0, 0.0))
                 out[line["text"]] = (one, min(1.0, rand + chance))
     return out
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Fortifying Cry's alternate quality
+# fortifying_cry_guard_gained_+%_final 1 a quality point (20% at 20; PoB act_str.lua FortifyingCryPlayer altQualityStats,
+# mapped to nothing), "{0}% more Guard gained" (skill_stat_descriptions.lua 22191). MECH-C's event_guards computes the
+# cry's Guard from its levelStats (per 5 Power) and never read it. Read: x (1 + N / 100) on that amount, a "final" more
+# beside the build's increased Guard gained lines (recovery.GUARD_GAINED, applied in event_guard). Hook (routed, rule 5;
+# HOOKS.md): Assumptions.event_guards, after `amount = per * (power // recovery.FORTIFY_POWER_STEP)`:
+# amount *= models.fortify_guard_more(found).
+FORTIFY_ALT_MORE = "fortifying_cry_guard_gained_+%_final"
+
+
+def fortify_guard_more(rows: list[dict]) -> float:
+    """(COVU5, above) Fortifying Cry's alternate-quality factor on its Guard (1 without), from its activeSkills rows."""
+    pct = max((number((r.get("levelStats") or {}).get(FORTIFY_ALT_MORE)) for r in rows or []
+               if not r.get("disabled")), default=0.0)
+    return max(0.0, 1 + pct / 100)
