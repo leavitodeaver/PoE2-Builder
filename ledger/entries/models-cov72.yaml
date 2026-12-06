@@ -23,7 +23,7 @@
     another skill's; Aggravated Bleeding's +2 crystals not counted (lower); the 20-crystal cap never binds (<= 1 consume a
     second x 4 x 1.5 s). COV74 (R95-4, research/haemocrystals-scaling-armour-scatter-r95.md): the crystals are your own
     Physical Area Hit, so your unflagged generic Damage / Physical Damage modifiers scale each one (MEDIUM; PoB ModSum, the
-    committed build's player modDB; 'increased Area Damage' / 'Damage with Hits' are flagged and not read: lower), your Area
+    committed build's player modDB; PoB flags 'increased Area Damage' / 'Damage with Hits', so the build's own unconditional lines of those two are read from its source lines; conditional forms not read: lower), your Area
     of Effect grows the 1 m radius (sqrt of the area factor) and so the share reaching the boss, and the boss's Armour (PoB's
     config enemyArmour; 0 under the Full Break box) cuts each hit by A / (A + 10 x hit), at most 75% (PoB's monster cap)
     (MEDIUM-HIGH). Rows: without the Armour; unscaled (the 'equal to' read as fixed).

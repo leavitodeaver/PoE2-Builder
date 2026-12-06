@@ -4638,6 +4638,12 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
     # Spell / Area-flagged lines stay out; MORE summed, as one source reads) and the boss's Armour (PoB's config:
     # the preset's enemyArmour, 0 while the Full Break box is set, less a set Armour Break)
     hc_inc = models.number(got.get("ModSum:INC:Damage")) + models.number(got.get("ModSum:INC:PhysicalDamage"))
+    # (COV74, R95-4's two lines ModSum can't see: PoB flags them Area / Hit) the build's own UNCONDITIONAL "N% increased
+    # (reduced) Area Damage" and "... Damage with Hits" lines (models.haemo_flagged_inc); conditional ones stay unread
+    hc_texts = (build._build_texts() if callable(getattr(build, "_build_texts", None))
+                else [line["text"] for line in (build.call("sourceLines").get("lines") or [])])
+    hc_flagged, hc_flagged_how = models.haemo_flagged_inc(hc_texts)
+    hc_inc += hc_flagged
     hc_more = models.number(got.get("ModSum:MORE:Damage")) + models.number(got.get("ModSum:MORE:PhysicalDamage"))
     hc_scale = max(1 + hc_inc / 100, 0.0) * max(1 + hc_more / 100, 0.0)
     hc_config = build.call("getConfig")["input"]
@@ -4649,7 +4655,7 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
     return models.haemocrystals_model(
         hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden, scale=hc_scale,
         area_inc=models.number(got.get("ModSum:INC:AreaOfEffect")), area_more=models.number(got.get("ModSum:MORE:AreaOfEffect")),
-        armour=hc_armour, scale_how=f"+{hc_inc:g}% increased, +{hc_more:g}% more Damage / Physical Damage")
+        armour=hc_armour, scale_how=f"+{hc_inc:g}% increased ({hc_flagged_how}), +{hc_more:g}% more Damage / Physical Damage")
 
 
 def concoction_mini_flask(build: Build) -> tuple[float, list[dict], float]:

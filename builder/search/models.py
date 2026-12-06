@@ -46585,6 +46585,27 @@ HAEMO_ARMOUR_CAP = 0.75  # (COV74) a monster's Physical damage reduction cap (Po
 # Damage and Area modifiers scale them (MEDIUM) and the boss's Armour applies (MEDIUM-HIGH); COV72 had left both out.
 
 
+# (COV74) R95-4's "increased Area Damage" and "Damage with Hits" reach the crystals (an Area Hit), but PoB flags them
+# (ModFlag.Area / KeywordFlag.Hit), so the bridge's unflagged ModSum misses them: the build's own lines are read here,
+# the UNCONDITIONAL forms only ("N% increased / reduced Area Damage", "... Damage with Hits"; PoB ModCache's
+# "#% increased Area Damage" / "(#-#)% increased Area Damage"). Not read (labelled, lower): Attack / Spell Area Damage
+# (the crystals are neither), the conditional forms ("against Ignited Enemies", "per # Devotion").
+HAEMO_FLAGGED_LINE = re.compile(r"^\s*(\d+(?:\.\d+)?)% (increased|reduced) (Area Damage|Damage with Hits)\s*$", re.I)
+
+
+def haemo_flagged_inc(texts: list[str]) -> tuple[float, str]:
+    """(summed increased % from the build's unconditional Area Damage / Damage with Hits lines, how)."""
+    total, parts = 0.0, {}
+    for t in texts or []:
+        m = HAEMO_FLAGGED_LINE.match(t or "")
+        if m:
+            v = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+            total += v
+            parts[m.group(3)] = parts.get(m.group(3), 0.0) + v
+    how = ", ".join(f"{v:+g}% {k}" for k, v in parts.items()) or "no Area Damage / Damage with Hits lines"
+    return total, how
+
+
 def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_radius: float,
                         forbidden: set[str] = frozenset(), *, scale: float = 1.0, area_inc: float = 0.0,
                         area_more: float = 0.0, armour: float = 0.0, scale_how: str = "") -> tuple[float, list[dict]]:
@@ -46629,9 +46650,8 @@ def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_rad
              f"Spell don't, MEDIUM) = {raw:,.0f}, less {cut:.0%} to the boss's {armour:,.0f} Armour (a Physical Hit: "
              f"R95-4, MEDIUM-HIGH) = {each:,.0f} each. Rows: without the boss's Armour +{unarmoured:,.1f} DPS; the "
              f"crystals unscaled by your modifiers (the 'equal to' read as fixed) +{unscaled:,.1f}; every crystal "
-             f"reaching the boss +{every:,.1f} DPS. Not counted: Aggravated Bleeding's +2 crystals; 'increased Area Damage' "
-             "and 'Damage with Hits' lines (flagged mods: only your unflagged Damage / Physical Damage modifiers are "
-             "read) (lower)")
+             f"reaching the boss +{every:,.1f} DPS. Not counted: Aggravated Bleeding's +2 crystals; conditional 'Area "
+             "Damage' / 'Damage with Hits' lines (only the unconditional ones are read) (lower)")
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM", "entry": HAEMO_ENTRY,
                   "basis": basis,
                   "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: each hit Consumes "

@@ -49,23 +49,27 @@ def test_the_haemocrystals_hook_reads_modsums_and_the_bosss_armour():
         def call(self, name, **kw):
             if name == "getConfig":
                 return {"input": self.config}
+            if name == "sourceLines":
+                return {"lines": [{"text": "30% increased Area Damage"}, {"text": "20% increased Damage with Hits"},
+                                  {"text": "40% increased Attack Area Damage"},
+                                  {"text": "50% increased Damage with Hits against Ignited Enemies"}]}
             assert name == "stats"
             return {"Speed": 2.0, "HitChance": 100.0, "BleedDuration": 5.0, "ModSum:INC:Damage": 60.0,
                     "ModSum:INC:PhysicalDamage": 40.0, "ModSum:MORE:Damage": 0.0, "ModSum:MORE:PhysicalDamage": 10.0,
                     "ModSum:INC:AreaOfEffect": 44.0, "ModSum:MORE:AreaOfEffect": 0.0}
 
     got, _ = assumptions.haemocrystals_crystals(Fake({"enemyArmour": 5000.0}), {})
-    want, _ = models.haemocrystals_model(2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.0 * 1.1, area_inc=44.0,
+    want, _ = models.haemocrystals_model(2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.5 * 1.1, area_inc=44.0,
                                          armour=5000.0)
     assert got == pytest.approx(want)
     broken, _ = assumptions.haemocrystals_crystals(
         Fake({"enemyArmour": 5000.0, "conditionEnemyArmourBroken": True}), {})
     assert broken == pytest.approx(models.haemocrystals_model(
-        2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.2, area_inc=44.0, armour=0.0)[0])
+        2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.75, area_inc=44.0, armour=0.0)[0])
     part, _ = assumptions.haemocrystals_crystals(
         Fake({"enemyArmour": 5000.0, "conditionEnemyArmourBroken": True, "multiplierArmourBreak": 2000}), {})
     assert part == pytest.approx(models.haemocrystals_model(
-        2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.2, area_inc=44.0, armour=3000.0)[0])
+        2.0, 5.0, 10000.0, assumptions_radius({}), scale=2.75, area_inc=44.0, armour=3000.0)[0])
     assert broken > part > got
 
 
@@ -110,3 +114,14 @@ def test_a_charms_own_charge_on_kill_follows_the_adds_killed():
     assert flasks.local_kill_charges(raw, flasks.Charges(add_kills=0.4)) == pytest.approx(0.1)
     assert flasks.local_kill_charges(raw, flasks.Charges()) == 0.0  # (a lone boss: no kills)
     assert flasks.local_kill_charges("Dousing Charm\nUsed when you become Ignited", flasks.Charges(add_kills=1.0)) == 0.0
+
+
+def test_the_crystals_read_the_builds_unconditional_area_and_hit_damage_lines():
+    """(COV74) PoB flags 'Area Damage' / 'Damage with Hits', which the unflagged ModSum misses: the plain lines are read;
+    Attack / Spell Area Damage and conditional forms are not."""
+    total, how = models.haemo_flagged_inc(["30% increased Area Damage", "10% reduced Area Damage",
+                                           "20% increased Damage with Hits", "40% increased Attack Area Damage",
+                                           "50% increased Damage with Hits against Ignited Enemies", "12% increased Damage"])
+    assert total == pytest.approx(40.0)
+    assert "+20% Area Damage" in how and "+20% Damage with Hits" in how
+    assert models.haemo_flagged_inc([]) == (0.0, "no Area Damage / Damage with Hits lines")
