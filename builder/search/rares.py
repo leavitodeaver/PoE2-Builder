@@ -334,9 +334,27 @@ class AffixPools:
 IMPLICIT_POOL_TAGS = {"Can roll Ring Modifiers": ("ring", "genesis_tree_caster", "genesis_tree_minion")}
 
 
+# (SEARCHB23; RESEARCH99 R98-11, the manager 6 Dec 04:48: an OVERCOUNT) 135 game Mods rows spawn ONLY under these two tags
+# (game 26650308 Mods: positive SpawnWeight_Tags all genesis_tree_*; e.g. MinionDamage1-8 "belt 0, genesis_tree_minion 1,
+# default 0", MinionLifeRing1-6, ring Spell Damage): the Genesis Tree's caster / minion sets put them on the items it
+# births. PoB's base data gives EVERY ring and belt (44 bases) both tags, so the rare offer put those rows on dropped
+# rings / belts. Sources disagree, both written down: PoB's exporter (Export/Scripts/bases.lua, .it files with
+# inheritance) says rings / belts carry them; poe2db's resolved base tags say not (Ruby_Ring "Base.tag: default, ring",
+# Heavy_Belt "default, belt", fetched 6 Dec) and RESEARCH99 R98-11 says only tree-tagged items roll them; the game's
+# BaseItemTypes.Tags lists no base with them but lists only a base's own tags (UNVERIFIED for the inherited .it tags: not
+# in our extract). Taken: poe2db + R98-11 (MEDIUM): a base's own Genesis tags are dropped; an implicit that adds them
+# (Grasping Mail's "Can roll Ring Modifiers", game Mods ItemCanAlsoRollRingMods) keeps them. Genesis-birthed items aren't
+# offered (trade-only, scratch/SEARCHB23/genesis_crafted.md). POE2_SEARCH_GENESIS_BASE_TAGS=1 = PoB's reading.
+GENESIS_TREE_TAGS = frozenset({"genesis_tree_caster", "genesis_tree_minion"})
+SWITCH_GENESIS_BASE_TAGS = "POE2_SEARCH_GENESIS_BASE_TAGS"
+
+
 def pool_tags(base: dict) -> set[str]:
-    """The tags a base's affixes spawn by: its own, plus those an implicit adds (IMPLICIT_POOL_TAGS)."""
+    """The tags a base's affixes spawn by: its own (less the Genesis Tree's, GENESIS_TREE_TAGS), plus those an implicit
+    adds (IMPLICIT_POOL_TAGS)."""
     tags = set(base.get("tags") or [])
+    if os.environ.get(SWITCH_GENESIS_BASE_TAGS, "0") != "1":
+        tags -= GENESIS_TREE_TAGS
     for line in (base.get("implicit") or "").splitlines():
         tags.update(IMPLICIT_POOL_TAGS.get(line.strip(), ()))
     return tags

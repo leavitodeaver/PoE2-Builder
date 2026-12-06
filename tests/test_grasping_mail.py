@@ -46,3 +46,45 @@ def test_the_implicits_pool_tags_match_the_game_files():
     row = next(m for m in mods if m.get("Id") == "ItemCanAlsoRollRingMods")
     assert tuple(tags[i]["Id"] for i in row["Tags"]) == IMPLICIT_POOL_TAGS["Can roll Ring Modifiers"]
     assert [m["Id"] for m in mods if "CanAlsoRoll" in str(m.get("Id"))] == ["ItemCanAlsoRollRingMods"]
+
+
+GENESIS_TAGS = {"genesis_tree_caster", "genesis_tree_minion"}
+
+
+def genesis_only(mod: dict) -> bool:
+    positive = [k for k, v in zip(mod.get("weightKey") or [], mod.get("weightVal") or []) if v > 0]
+    return bool(positive) and set(positive) <= GENESIS_TAGS
+
+
+def test_no_plain_jewellery_base_is_offered_a_genesis_tree_only_mod():
+    """SEARCHB23 (RESEARCH99 R98-11, a possible OVERCOUNT): mods that spawn ONLY under genesis_tree_caster / _minion
+    (ring Spell Damage, ring / belt Minion Damage ...) roll on items the Genesis Tree births, never on a dropped ring,
+    amulet, belt or jewel: no base in the game's BaseItemTypes carries those tags (checked: 26650308 BaseItemTypes.Tags;
+    only Grasping Mail's implicit adds them, IMPLICIT_POOL_TAGS). The pool's first-matching-tag rule must keep them out."""
+    p = pools()
+    only = {m["id"] for m in p.mods if genesis_only(m)}
+    games = sorted(ROOT.glob("data/game-*/tables/Mods.json"))
+    if games:  # (the same family in the game files: 135 rows in 26650308)
+        tables = games[-1].parent
+        tags = {t["_index"]: t["Id"] for t in json.loads((tables / "Tags.json").read_text(encoding="utf-8"))}
+        game_only = {m["Id"] for m in json.loads((tables / "Mods.json").read_text(encoding="utf-8"))
+                     if (pos := [tags[t] for t, v in zip(m.get("SpawnWeight_Tags") or [], m.get("SpawnWeight_Values") or [])
+                                 if v > 0]) and set(pos) <= GENESIS_TAGS}
+        assert len(game_only) >= 100 and len(only) >= 0.8 * len(game_only)  # (PoB carries the family)
+        bases = json.loads((tables / "BaseItemTypes.json").read_text(encoding="utf-8"))
+        genesis_idx = {i for i, name in tags.items() if name in GENESIS_TAGS}
+        assert not any(set(b.get("Tags") or []) & genesis_idx for b in bases)  # (no base's OWN tags hold them)
+    assert only
+    for base in p.ctx.data.bases:
+        if base["type"] in ("Ring", "Amulet", "Belt", "Jewel") and not base.get("hidden"):
+            assert not GENESIS_TAGS & pool_tags(base), base["name"]
+            offered = {a.id for a in p.pool(base["name"])}
+            assert not offered & only, (base["name"], sorted(offered & only)[:5])
+    assert {a.id for a in p.pool("Grasping Mail")} & only  # (the one base whose implicit carries the tags)
+
+
+def test_pobs_reading_comes_back_with_the_switch(monkeypatch):
+    monkeypatch.setenv("POE2_SEARCH_GENESIS_BASE_TAGS", "1")
+    p = pools()
+    ring = p.ctx.bases_by_name["Ruby Ring"]
+    assert GENESIS_TAGS <= pool_tags(ring)  # (PoB's base data: every ring carries them)
