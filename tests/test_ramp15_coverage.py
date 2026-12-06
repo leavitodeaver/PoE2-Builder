@@ -104,3 +104,67 @@ def test_judgment_start_lock_never_binds_the_modelled_channel():
 
 def test_ice_shard_duration_is_pobs_180_ms_on_its_only_skill():
     assert _pob_const("FrostBoltSkeletonMageMinion", "projectile_maximum_duration_override_ms") == 180
+
+
+# ---- batch 2: Skeletal Reavers' Enrage (models.reaver_enrage_model) ----
+def test_the_reaver_constants_are_pobs():
+    assert models.REAVER_DEGEN * 60 == _pob_const("EnrageSkeletonReaverMinion", "reaver_enrage_base_life_%_degen_per_minute")
+    assert models.REAVER_DEGEN_MORE * 100 == _pob_const("EnrageSkeletonReaverMinion", "reaver_enrage_decay_rate_increase_+%_final")
+    assert models.REAVER_RAGE_ON_HIT == _pob_const("EnrageSkeletonReaverMinion", "gain_x_rage_on_attack_hit")
+    assert models.REAVER_RESUMMON * 1000 == _pob_const("SummonSkeletalReaversPlayer", "minion_base_resummon_time_ms")
+    assert models.REAVER_SPEED_PER_RAGE == _pob_const("SummonSkeletalReaversPlayer", "attack_speed_+%_per_rage")
+    minions = pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Minions.lua").read_text(encoding="utf-8")
+    reaver = minions[minions.find('minions["RaisedSkeletonReaver"]'):]
+    assert float(re.search(r"attackTime = ([\d.]+)", reaver).group(1)) == models.REAVER_ATTACK_TIME
+    skills = pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua").read_text(encoding="utf-8")
+    assert 'name = "Skeletal Reaver Minion"' in skills and models.REAVER_SUMMON == "Skeletal Reaver Minion"
+
+
+def test_an_enraged_reaver_dies_once_its_growing_life_loss_takes_all_its_life():
+    life = models.reaver_enraged_life()
+    assert life == pytest.approx(16.216, abs=1e-3)
+    assert (1.2 ** life - 1) / __import__("math").log(1.2) == pytest.approx(100)  # (1% a second, x1.2 each second)
+    lin = models.reaver_enraged_life(linear=True)
+    assert lin + 0.1 * lin * lin == pytest.approx(100)  # (1% x (1 + 0.2 t) a second)
+
+
+def test_enrage_is_pressed_only_where_its_cycle_pays():
+    slow, notes = models.reaver_enrage_model(1.2, 0.0, 0.0, 3)
+    assert slow and slow[0]["scale"] == pytest.approx(11.807, abs=0.05) and "Pressed" in notes[0]["basis"]
+    fast, notes = models.reaver_enrage_model(4.0, 2.0, 20.0, 3)
+    assert fast == [] and "Not pressed" in notes[0]["basis"] and notes[0]["value"] == "x1.000"
+    assert models.reaver_enrage_model(0.0, 0.0, 0.0, 3) == ([], [])
+    assert models.reaver_enrage_model(1.2, 0.0, 0.0, 3, {models.REAVER_ENTRY}) == ([], [])
+
+
+def test_assumptions_reads_the_reaver_group():
+    from builder.search.assumptions import Assumptions
+
+    class B:
+        def call(self, what, **kw):
+            if what == "activeSkills":
+                return {"skills": [{"name": "Skeletal Reaver Minion", "group": 2}]}
+            if what == "stats":
+                return {"Minion.Speed": 1.2, "Minion.HitChance": 100.0}
+            if what == "useRates":
+                return {"rates": [{"index": 2, "minionSpeed": 1.2}]}
+            return {}
+
+        def main_group(self):
+            return {"index": self.main}
+
+        def groups(self):
+            return [{"index": 2, "gems": [{"name": "Skeletal Reaver Minion", "quality": 0}]}]
+
+    a = Assumptions.__new__(Assumptions)
+    for main in (2, 1):
+        a.build = B()
+        a.build.main = main
+        mods, notes = a.reaver_enrage()
+        assert mods and notes[0]["entry"] == models.REAVER_ENTRY, (main, notes)
+
+
+@pytest.mark.parametrize("stat", ["reaver_enrage_base_life_%_degen_per_minute", "reaver_enrage_decay_rate_increase_+%_final"])
+def test_ramp15_batch2_covered(stat):
+    got = coverage.stat_covered(coverage.stat_entries(), stat, "Enrage")
+    assert got is not None and "ramp15" in got[1], got

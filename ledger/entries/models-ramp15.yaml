@@ -75,3 +75,35 @@
             "builder/search/models.py (JUDGMENT_STAGES, JUDGMENT_STAGE_SECONDS, djinn_commands_model)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-ramp15-reaver-enrage
+  title: "Skeletal Reavers' Enrage: Rage on hit (1% more Attack damage, 3% attack speed a Rage) against a Life loss that kills them in ~16 s and a 12 s revive, pressed only where the cycle pays (models.reaver_enrage_model)"
+  kind: model
+  model: reaver_enrage_model
+  stats: ["reaver_enrage_base_life_%_degen_per_minute", "reaver_enrage_decay_rate_increase_+%_final"]
+  skill: ["Enrage"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (PoB minion.lua EnrageSkeletonReaverMinion, the Reavers' Command: cooldown 4 s, cast 1 s):
+    reaver_enrage_base_life_%_degen_per_minute 60, reaver_enrage_decay_rate_increase_+%_final 20 ("Lose {0}% of maximum
+    Life per second / {1}% more Life loss each second", active_skill_gem_stat_descriptions.csd), gain_x_rage_on_attack_hit
+    2, infinite_skill_effect_duration. The summon (act_int.lua SummonSkeletalReaversPlayer): "Skeletal Reavers do more
+    Attack Damage and gain increased Attack speed based on their Rage", attack_speed_+%_per_rage 3, quality
+    minion_rage_effect_+% 1, minion_base_resummon_time_ms 12000. PoB reads neither Life-loss stat (checked: grep of
+    SkillStatMap.lua and Modules/*.lua; only the skill data and the .csd) and gives the Reavers 0 Rage (its Minion Rage
+    box is never set: MECHB61), so it scores them never enraged. Both stats sit on EnrageSkeletonReaverMinion alone
+    (checked: game 26650308 GrantedEffectStatSets; none in Mods / PassiveSkills / SoulCoreStats). The model: one cycle =
+    the 1 s cast, the enraged life (Rage from 0 by 2 a hit at the Reavers' PoB hit rate, one gain per 0.5 s, 30 max
+    (UNVERIFIED for a minion: R57-15), each Rage 1% more Attack damage and 3% increased attack speed, x(1 + quality %)),
+    then 12 s to revive; its DPS over PoB's never-enraged DPS. Life loss headline compounding (dead in 16.2 s), row linear
+    (27.0 s). A PLAY CHOICE: pressed only where the cycle beats never pressing (slow Reavers 1.2 hits/s, no increased
+    speed: x1.118; 4 hits/s, +200% speed, q20: x0.92, not pressed); rows give both. Not read: the build's minion Life
+    recovery (a longer enraged life: a lower reading); the Reavers' increased attack speed is read from PoB's rate
+    (Speed x 0.83 s - 1, no more multipliers). Hooks (other lanes'): Puppet Master's command_uses counts Enrage presses
+    each 4 s without this cost; the Enrage deaths aren't a minion-death source for Cast on Minion Death.
+  sources: ["builder/search/models.py (reaver_enraged_life, reaver_enrage_cycle, reaver_enrage_model)",
+            "builder/search/assumptions.py (Assumptions.reaver_enrage)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (EnrageSkeletonReaverMinion)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (SummonSkeletalReaversPlayer)"]
+  test_in_game: "Command Enrage and time the Reavers' death (headline 16 s; linear reading 27 s)."
+  status: proposed

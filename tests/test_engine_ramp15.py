@@ -71,3 +71,31 @@ def test_supporting_fire_main_reaches_the_volley_model(engine, monkeypatch):
     print("note:", notes)
     assert notes and "6 volleys 0.75 s apart" in notes[0]["basis"]
     assert b.objective.whole_scales[fr.USES_KEY] < 1.0
+
+
+def test_a_reaver_main_reaches_the_enrage_model(engine):
+    from builder.search import models
+    from builder.search.assumptions import Assumptions
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Skeletal Reaver Minion 20/20 1", main=True)
+
+    class B:
+        def call(self, what, **kw):
+            return engine.call(what, **kw)
+
+        def main_group(self):
+            result = engine.call("groups")
+            return result["groups"][result["mainSocketGroup"] - 1]
+
+        def groups(self):
+            return engine.call("groups")["groups"]
+
+    a = Assumptions.__new__(Assumptions)
+    a.build = B()
+    names = [s.get("name") for s in engine.call("activeSkills")["skills"]]
+    assert models.REAVER_SUMMON in names, names
+    mods, notes = a.reaver_enrage()
+    print("Reaver:", notes)
+    assert notes and notes[0]["entry"] == models.REAVER_ENTRY and "hits a second" in notes[0]["basis"]

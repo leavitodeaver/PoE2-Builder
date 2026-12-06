@@ -10637,6 +10637,33 @@ class Assumptions:
                                           else rates.get(s["group"], 0.0))
                 for s in raw}
 
+    def reaver_enrage(self, skills: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+        """(RAMP15, models.reaver_enrage_model) Skeletal Reavers' Enrage as a play choice: the Reaver group's minions'
+        hits a second (the main group's Minion.Speed x hit chance, another group's useRates minionSpeed), their
+        increased attack speed read from that rate (models.REAVER_ATTACK_TIME), the gem's quality (Rage effect)."""
+        build = self.build
+        raw = [s for s in (skills if skills is not None else build.call("activeSkills")["skills"])
+               if isinstance(s, dict) and not s.get("disabled") and s.get("name") == models.REAVER_SUMMON and s.get("group") is not None]
+        if not raw:
+            return [], []
+        group_index = raw[0]["group"]
+        index = (build.main_group() or {}).get("index")
+        if group_index == index:
+            own = build.call("stats", fields=["Minion.Speed", "Minion.HitChance"])
+            speed = number(own.get("Minion.Speed"))
+            chance = number(own.get("Minion.HitChance")) / 100 if own.get("Minion.HitChance") is not None else 1.0
+        else:
+            rows = build.call("useRates", indices=[group_index])["rates"]
+            speed, chance = (number(rows[0].get("minionSpeed")) if rows else 0.0), 1.0
+        quality = next((number(gem.get("quality")) for grp in build.groups() if grp.get("index") == group_index
+                        for gem in grp.get("gems") or [] if gem.get("name") == models.REAVER_SUMMON), 0.0)
+        inc = max(0.0, speed * models.REAVER_ATTACK_TIME - 1)
+        try:
+            forbidden = set(build.ctx.request.forbid_ledger_entries)
+        except AttributeError:  # (a test double)
+            forbidden = set()
+        return models.reaver_enrage_model(speed * min(chance, 1.0), inc, quality, group_index, forbidden)
+
     def companion_rune_inputs(self, texts: list[str], main) -> tuple[float, str, float, list[tuple[str, float, int]],
                                                                     float | None]:
         """(MECHB60, models.companion_runes_model) (the boss's Marked share, how, the share Companions already have
@@ -12636,6 +12663,8 @@ class Assumptions:
             rune_mods, rune_notes = models.companion_runes_model(texts, *self.companion_rune_inputs(texts, main),
                                                                  support_rage, self.companion_kills() if bond else None)
             mods, notes = mods + rune_mods, notes + rune_notes
+        reaver_mods, reaver_notes = self.reaver_enrage(skills)  # (RAMP15: Skeletal Reavers' Enrage, a play choice)
+        mods, notes = mods + reaver_mods, notes + reaver_notes
         self.full_guard_mods = []  # (MECHC38: Guard up all fight, set by life_mana_income: the manager's ruling (ii))
         self.leech_lift_mods = []  # (MECHC84: PoB's PoE1 per-hit Leech cap lifted, set by life_mana_income; R78-5)
         self.mechd_extra_income(main)  # (MECHD17: build.extra_income's Mana Drain / Feast of Flesh, read by life_mana_income)
