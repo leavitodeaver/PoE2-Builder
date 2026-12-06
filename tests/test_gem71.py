@@ -89,3 +89,44 @@ def test_heightened_accuracy_two_reads_the_main_hit_chance_when_the_row_lacks_it
         assert mods and abs(mods[0]["value"] - expected) < 1e-9
     mods, notes = assumptions.full_life_always_hit(_FakeBuild(stats_chance=80.0, main=False))
     assert mods == [] and "not read" in notes[0]["value"]
+
+
+CATHARSIS_RULE = {"stats": {"skill_conditional_requires_X_volatility": 20,
+                            "skill_detonate_random_volatility_amount_on_use": 1}}
+
+
+class _GroupsBuild:
+    def __init__(self, groups, main_index):
+        self._groups, self._main = groups, main_index
+
+    def call(self, method, **_):
+        return {"gems": {"Catharsis": CATHARSIS_RULE}} if method == "usageRules" else {}
+
+    def groups(self):
+        return self._groups
+
+    def main_group(self):
+        return next((g for g in self._groups if g["index"] == self._main), None)
+
+
+def _group(index, full=True):
+    return {"index": index, "enabled": True, "fullDPS": full, "label": f"g{index}",
+            "gems": [{"name": "Spark", "support": False}, {"name": "Catharsis", "support": True}]}
+
+
+def test_catharsis_is_a_volatility_requirement_allowed_on_the_main_group_only(monkeypatch):
+    from builder.search import usage as usage_mod
+    from builder.search.usage import Usage, requirements
+
+    assert [r.kind for r in requirements("Catharsis", CATHARSIS_RULE)] == ["volatility"]
+    monkeypatch.setattr(usage_mod, "_RULES", None)
+    monkeypatch.setattr(Usage, "talisman_blockers", lambda self, name: [])
+    monkeypatch.setattr(models, "catharsis_model", lambda *a, **k: ([], []), raising=False)
+    assert Usage(_GroupsBuild([_group(1)], 1), None).blockers("Catharsis") == []
+    side = Usage(_GroupsBuild([_group(1, full=True), _group(2)], 2), None).blockers("Catharsis")
+    assert side and "outside the main skill" in side[0]
+    assert Usage(_GroupsBuild([_group(1), _group(2, full=False)], 1), None).blockers("Catharsis") == []
+    monkeypatch.delattr(models, "catharsis_model")
+    monkeypatch.setattr(usage_mod, "_RULES", None)
+    barred = Usage(_GroupsBuild([_group(1)], 1), None).blockers("Catharsis")
+    assert barred and "nothing holds its uses" in barred[0]

@@ -153,8 +153,12 @@ Cannot be cast if already active" (the_stars_answer.csd; poe2db the same,
     what the build fires during the 30 s fill (another skill's damage then is left out: an undercount, labelled) and
     whether Skill Effect Duration lengthens the Requiem (UNVERIFIED; PoB reads no such line, so the base 12 s).
     Usage.play_note gives the play line (without the Requiem: none; with it: the share)
-- everything else (Glory a skill builds from its own hits, standing still, recent blocks, Volatility,
-  ...): never, since the skill wouldn't be used at the rate PoB calculates
+- Catharsis (GEM71 jointly with MECH140; Requirement kind "volatility"): skill_conditional_requires_X_volatility 20,
+  "Requires 20 Volatility on you to use" (R93-7). MECH140's models.catharsis_model holds the MAIN group's uses to the
+  build's Volatility gains (0 uses with no source), so Usage.volatility_blocker allows it there; it stays barred while
+  that model is absent from the code, and where a Full DPS group other than the main one holds it (no cap reaches it)
+- everything else (Glory a skill builds from its own hits, standing still, recent blocks, ...): never, since the skill
+  wouldn't be used at the rate PoB calculates
 
 Talismans (Usage.talisman_blockers; the manager's ruling, 12 Nov 2026). The game (KeywordPopups 'Talisman', poe2db's
 Talisman page quotes the same): "While you have a Talisman in your active weapon set you will Shapeshift into its
@@ -282,6 +286,7 @@ MANA_POOL = "mana_required_to_activate_skill"  # The Stars Answer: 10000
 WARD_SHARE = "rune_ward_requires_%_maximum_ward_to_perform"  # Runic Reprieve: 20
 FURY = "ailment_bearer_required_stacks_to_use"  # Unbound Avatar: 100 Unbound Fury
 ANGUISH = "rapidshot_requiem_base_buff_count_requirement"  # Compose Requiem: 100 anguish
+VOLATILITY = "skill_conditional_requires_X_volatility"  # (GEM71) Catharsis: 20 Volatility on you to use
 ANGUISH_PER_MINUTE = "rapidshot_requiem_number_of_stacks_per_minute"  # 200 a minute
 REQUIEM_MS = "rapidshot_requiem_active_duration_ms"  # 12000
 FIELDS = ["Speed", "LifePerSecondCost", "Mana", "Ward"]
@@ -352,6 +357,9 @@ def requirements(name: str, rule: dict) -> list[Requirement]:
             found.append(Requirement("anguish", f"{number(value):g} anguish, accumulated at {per_second:.2f} a second "
                                      f"({fill:.0f} s), for a {active:g} s Requiem: up {share[0]:.0%}-{share[1]:.0%} of "
                                      "the fight", number(value), share[0]))
+        elif stat == VOLATILITY:
+            found.append(Requirement("volatility", f"{number(value):g} Volatility on you to use (each use explodes a "
+                                     "random amount of it)", number(value)))
         elif REQUIRED.search(stat):
             found.append(Requirement("never", f"{stat.replace('_', ' ')} {number(value):g}", number(value)))
     if (rule.get("usageCondition") or rule.get("addsUsageCondition")) and not any(r.kind != "placed banner"
@@ -402,6 +410,10 @@ class Usage:
                 continue  # (the reserved banner is used at will, Unbound Avatar's buff isn't counted: module docstring)
             if need.kind == "anguish":
                 if reason := self.anguish_blocker(name):
+                    blocked.append(f"{name}: {need.label}, {reason}")
+                continue
+            if need.kind == "volatility":
+                if reason := self.volatility_blocker(name):
                     blocked.append(f"{name}: {need.label}, {reason}")
                 continue
             if need.kind == "combo":
@@ -484,6 +496,25 @@ class Usage:
         if uncapped := self.uncapped_groups(name):
             return (f"and its group {uncapped[0]} counts in Full DPS without a press cap (neither the main skill nor a "
                     "pressed skill: PoB would count the Requiem shot fired at will)")
+        return ""
+
+    def volatility_blocker(self, name: str) -> str:
+        """(GEM71, jointly with MECH140's models.catharsis_model) Why a Volatility-gated support (Catharsis) is barred, or
+        "": its main group's uses are held to the build's Volatility by catharsis_model (hooked in Assumptions for the
+        MAIN group only), so it is allowed there; barred while that model is absent from the code, and where an enabled
+        Full DPS group other than the main one holds it (no cap reaches a side group: PoB would count it at its full
+        rate, an OVERCOUNT; and the press hook knows no Volatility)."""
+        from builder.search import models
+
+        if not hasattr(models, "catharsis_model"):
+            return "and nothing holds its uses to the build's Volatility (PoB would count it at its full rate)"
+        main = self.build.main_group() if hasattr(self.build, "main_group") else None
+        side = [g.get("label") or next((x["name"] for x in g["gems"] if not x.get("support")), "?")
+                for g in self.combo_groups(name)
+                if g.get("fullDPS") and not (main is not None and g.get("index") == main.get("index"))]
+        if side:
+            return (f"and its group {side[0]} counts in Full DPS outside the main skill (only the main skill's uses are "
+                    "held to the build's Volatility: PoB would count it at its full rate)")
         return ""
 
     def uncapped_groups(self, name: str) -> list[str]:
