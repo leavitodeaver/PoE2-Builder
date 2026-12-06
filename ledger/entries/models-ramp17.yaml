@@ -5,7 +5,7 @@
   title: '"Remove a Curse when you use a Mana Flask" (Warding Potions) and "Remove a Curse after Channelling for N seconds" (Draiocht Cleansing) strip the curses the build puts on itself (Soul Mantle, reflected curses): models.self_curse_removal_rate / soul_mantle_removal / reflected_curse_removal'
   kind: pob_gap
   model: self_curse_removal_rate
-  match: '^Remove (a|\d+) Curses? (when you use a Mana Flask|after Channelling for \d+(?:\.\d+)? seconds?)$'
+  match: '^Remove (a Curse|\d+ Curses|Curses|all Curses) (when you use a Mana Flask|after Channelling for \d+(?:\.\d+)? seconds?)$'
   replace: []
   confidence: theory
   notes: >-
@@ -37,7 +37,9 @@
     once a duration: on you (1 - e^-mu D) / (mu D) of the time (a MORE on its effect on you and a cut of PoB's
     CurseOnSelf count); one re-applied without a cast (Blasphemy's aura, a cursed area, a trigger) comes straight back:
     kept whole (an undercount of the removal, named). Other removal sources (checked): the flask suffix "of Warding" ("Removes Curses on use", FlaskCurseImmunity1) has spawn weight 0 in the game and PoB (not rollable); FlaskCurseImmunityUnique___1 sits on no PoB unique; the Cleansing Charm ("Used when you become Cursed") is read by flasks.trigger_rate (0 today: no boss curses you; the self-curses here would trigger it: routed to MECH-C). Not read: which curse a removal takes (taken: any one of those on
-    you, equally).
+    you, equally). (AUDIT64 A64-11, RAMP17 6 Dec: each removal is SHARED over all the curses on you, Soul
+    Mantle's expected count and the reflected ones together (it was given in full to both: spent twice, an overcount of
+    the removal); 'Remove Curses' / 'all Curses' wording takes every curse on you a use.)
   sources: ["builder/search/models.py (CURSE_REMOVE_FLASK, CURSE_REMOVE_CHANNEL, self_curse_removal_rate, curse_on_you_share, soul_mantle_removal, reflected_curse_removal)",
             "builder/search/assumptions.py (Assumptions.self_curse_removal; the Soul Mantle and reflected-curse hook lines)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua (9300, 9301)"]

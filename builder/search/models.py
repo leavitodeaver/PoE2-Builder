@@ -50258,33 +50258,55 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
 # effect on you and a cut of PoB's CurseOnSelf count; a curse re-applied without a cast (an aura such as Blasphemy, a
 # cursed area, a trigger) comes straight back: kept whole (an undercount of the removal, named).
 SELF_CURSE_REMOVAL_ENTRY = "model-ramp17-self-curse-removal"
-CURSE_REMOVE_FLASK = re.compile(r"^Remove (a|\d+) Curses? when you use a Mana Flask$", re.I)
-CURSE_REMOVE_CHANNEL = re.compile(r"^Remove (a|\d+) Curses? after Channelling for (\d+(?:\.\d+)?) seconds?$", re.I)
+# (RAMP17, AUDIT64 A64-11: each removal was given in full to BOTH Soul Mantle's curses and the reflected ones, spent
+# twice: an OVERCOUNT of the removal) The lines read by meaning: "Remove a Curse" / "Remove N Curses" take that many of
+# the curses on you a use (shared over ALL of them: Soul Mantle's expected count + the reflected curses); "Remove Curses"
+# / "Remove all Curses" take every curse on you a use (each curse's own rate, unshared). The two readers each get the
+# other's count (soul_mantle_count; the reflected names).
+CURSE_REMOVE_FLASK = re.compile(r"^Remove (a Curse|\d+ Curses|Curses|all Curses) when you use a Mana Flask$", re.I)
+CURSE_REMOVE_CHANNEL = re.compile(
+    r"^Remove (a Curse|\d+ Curses|Curses|all Curses) after Channelling for (\d+(?:\.\d+)?) seconds?$", re.I)
 SOUL_MANTLE_KINDS = 5  # (recovery.SOUL_CURSES: five curses, equally likely)
 
 
+def _removal_count(words: str) -> float | None:
+    """Curses a removal takes: 1 for "a Curse", N for "N Curses", None (all of them) for "Curses" / "all Curses"."""
+    w = words.strip().lower()
+    if w == "a curse":
+        return 1.0
+    if w.split()[0].isdigit():
+        return float(w.split()[0])
+    return None
+
+
 def self_curse_removal_rate(texts: list[str], mana_uses: float, mana_how: str, channel_share: float,
-                            channel_how: str) -> tuple[float, str, float]:
-    """(removals a second, how, the lower reading's rate) from the build's curse-removal lines (the note above): the
-    flask lines at `mana_uses` a second, the channelling lines every N s of the `channel_share` of the fight channelled
-    (lower reading: none counted, the channel count unknown)."""
-    rate, lower, parts = 0.0, 0.0, []
+                            channel_how: str) -> tuple[float, str, float, float]:
+    """(curses removed a second, shared over the curses on you; how; the lower reading's rate; "remove all" events a
+    second, each taking every curse on you) from the build's curse-removal lines (the note above): the flask lines at
+    `mana_uses` a second, the channelling lines every N s of the `channel_share` of the fight channelled (lower
+    reading: none counted, the channel count unknown)."""
+    rate, lower, every, parts = 0.0, 0.0, 0.0, []
     for text in texts:
         t = text.strip()
         if m := CURSE_REMOVE_FLASK.match(t):
-            n = 1.0 if m.group(1).lower() == "a" else float(m.group(1))
-            add = n * max(0.0, number(mana_uses))
-            rate, lower = rate + add, lower + add
-            parts.append(f"{t}: {add:.3f}/s ({mana_how})")
+            events, why, low = max(0.0, number(mana_uses)), mana_how, True
         elif m := CURSE_REMOVE_CHANNEL.match(t):
-            n = 1.0 if m.group(1).lower() == "a" else float(m.group(1))
             secs = float(m.group(2))
             share = max(0.0, min(1.0, number(channel_share)))
-            add = n * share / secs if secs > 0 else 0.0
-            rate += add
-            parts.append(f"{t}: {add:.3f}/s (once every {secs:g} s of the {share:.0%} of the fight channelled"
-                         f"{'; ' + channel_how if channel_how else ''}; once a channel instead: not counted, a row)")
-    return rate, "; ".join(parts), lower
+            events, low = (share / secs if secs > 0 else 0.0), False
+            why = (f"once every {secs:g} s of the {share:.0%} of the fight channelled"
+                   f"{'; ' + channel_how if channel_how else ''}; once a channel instead: not counted, a row")
+        else:
+            continue
+        n = _removal_count(m.group(1))
+        if n is None:
+            every += events
+            parts.append(f"{t}: every curse on you {events:.3f}/s ({why})")
+            continue
+        rate += n * events
+        lower += n * events if low else 0.0
+        parts.append(f"{t}: {n * events:.3f} curses/s ({why})")
+    return rate, "; ".join(parts), lower, every
 
 
 def curse_on_you_share(arrivals: float, seconds: float, removals: float) -> float:
@@ -50296,51 +50318,76 @@ def curse_on_you_share(arrivals: float, seconds: float, removals: float) -> floa
     return lam / (lam + mu) * (1 - math.exp(-(lam + mu) * seconds))
 
 
-def soul_mantle_removal(texts: list[str], deaths: float, rate: float, how: str) -> tuple[list[str], list[dict]]:
-    """(extra lines for recovery.soul_mantle, rows): Soul Mantle's curses under the build's removals (the note above),
-    as a "Duration of Curses on you" line giving each curse its share on you. Nothing without a removal or a death."""
+def _soul_mantle_up(texts: list[str], deaths: float, rate: float, others: float, every: float):
+    """(up with the removals, up without, the curse seconds, the build's own duration %, its scale, arrivals a curse)."""
     from builder.search import recovery
 
-    if rate <= 0 or deaths <= 0:
-        return [], []
     own = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in texts if (m := recovery.CURSE_DURATION_ON_YOU.match(t.strip())))
     scale = max(1 + own / 100, 0.0)
     seconds = recovery.SOUL_CURSE_SECONDS * scale
     k = SOUL_MANTLE_KINDS
-    lam = deaths / k
-    if seconds <= 0:
-        return [], []
+    lam = deaths / k if deaths > 0 else 0.0
+    if seconds <= 0 or lam <= 0:
+        return 0.0, 0.0, seconds, own, scale, lam
     before = 1 - math.exp(-lam * seconds)
     up = before
-    for _ in range(8):  # (each removal takes one of the curses on you: mu = rate / the expected count on you)
-        mu = rate / (1 + (k - 1) * up)
+    for _ in range(8):  # (a shared removal takes one of the curses on you: this one, the other Soul ones, `others`)
+        mu = max(rate, 0.0) / (1 + (k - 1) * up + max(others, 0.0)) + max(every, 0.0)
         up = curse_on_you_share(lam, seconds, mu)
-    if up >= before - 1e-9:
+    return up, before, seconds, own, scale, lam
+
+
+def soul_mantle_count(texts: list[str], deaths: float, rate: float, others: float = 0.0, every: float = 0.0) -> float:
+    """Soul Mantle's expected curses on you under the removals (for the reflected curses' share of them); 0 without
+    the Soul Mantle line."""
+    from builder.search import recovery
+
+    if not any(recovery.SOUL_MANTLE.match(t.strip()) for t in texts):
+        return 0.0
+    return SOUL_MANTLE_KINDS * _soul_mantle_up(texts, deaths, rate, others, every)[0]
+
+
+def soul_mantle_removal(texts: list[str], deaths: float, rate: float, how: str, others: float = 0.0,
+                        every: float = 0.0) -> tuple[list[str], list[dict]]:
+    """(extra lines for recovery.soul_mantle, rows): Soul Mantle's curses under the build's removals (the note above),
+    as a "Duration of Curses on you" line giving each curse its share on you. `others`: the other curses on you sharing
+    the removals (the reflected ones); `every`: "remove all" events a second. Nothing without a removal or a death."""
+    from builder.search import recovery
+
+    if (rate <= 0 and every <= 0) or deaths <= 0:
         return [], []
+    up, before, seconds, own, scale, lam = _soul_mantle_up(texts, deaths, rate, others, every)
+    if seconds <= 0 or lam <= 0 or up >= before - 1e-9:
+        return [], []
+    k = SOUL_MANTLE_KINDS
     kept = -math.log(1 - up) / lam / recovery.SOUL_CURSE_SECONDS if up < 1 else scale  # its duration as a multiple of 6 s
     extra = 100 * (kept - 1) - own  # (soul_mantle adds the lines: 1 + (own + extra) / 100 = kept)
     text = f"{abs(extra):.4f}% {'reduced' if extra < 0 else 'increased'} Duration of Curses on you"
     return [text], [{
         "label": "Soul Mantle's curses removed from you*", "entry": SELF_CURSE_REMOVAL_ENTRY,
         "value": f"each of the 5 on you {up:.0%} of the fight (without the removals {before:.0%})",
-        "basis": (f"{rate:.3f} removals a second ({how}), each taking one of the curses on you ({1 + (k - 1) * up:.2f} "
-                  f"expected while one is): a curse arriving {lam:.3f}/s, {seconds:g} s each, is on you lambda / "
-                  "(lambda + mu) x (1 - e^-(lambda + mu) D) of the fight; fed to Soul Mantle's model as its curse "
-                  f"duration x{kept:.3f}. Without the removal lines: {before:.0%}"),
+        "basis": (f"{rate:.3f} curses removed a second, shared over the curses on you ({1 + (k - 1) * up:.2f} of Soul "
+                  f"Mantle's expected while one is, + {others:.2f} reflected)"
+                  + (f", and {every:.3f} 'remove all' a second" if every > 0 else "")
+                  + f" ({how}): a curse arriving {lam:.3f}/s, {seconds:g} s each, is on you lambda / (lambda + mu) x "
+                  f"(1 - e^-(lambda + mu) D) of the fight; fed to Soul Mantle's model as its curse duration x{kept:.3f}. "
+                  f"Without the removal lines: {before:.0%}"),
         "confidence": "MEDIUM-LOW (the removal's target and the channel reading UNVERIFIED)",
         "play": "use your mana flask / channel as often as the build allows: each use strips one curse"}]
 
 
-def reflected_curse_removal(names: list[str], uses: list, rate: float, how: str) -> tuple[list[dict], list[dict]]:
+def reflected_curse_removal(names: list[str], uses: list, rate: float, how: str, others: float = 0.0,
+                            every: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, rows) for your reflected curses (`names`, conditions.reflected_curse_mods') under the build's removals:
     a curse cast by hand (models.CurseUse `uses`, by name) returns once a duration and stays (1 - e^-mu D) / (mu D)
-    of the time on you; others come straight back (kept whole). A MORE on its effect on you and a cut of PoB's
+    of the time on you; others come straight back (kept whole). `others`: Soul Mantle's expected curses on you, which
+    share the removals; `every`: "remove all" events a second. A MORE on its effect on you and a cut of PoB's
     CurseOnSelf count (each reflected curse counts 1 there)."""
-    if rate <= 0 or not names:
+    if (rate <= 0 and every <= 0) or not names:
         return [], []
     by_name = {u.name: u for u in uses}
-    mu = rate / len(names)
+    mu = max(rate, 0.0) / (len(names) + max(others, 0.0)) + max(every, 0.0)
     mods, parts = [], []
     for name in names:
         use = by_name.get(name)
@@ -50360,9 +50407,11 @@ def reflected_curse_removal(names: list[str], uses: list, rate: float, how: str)
     return mods, [{
         "label": "Your reflected curses removed from you*", "entry": SELF_CURSE_REMOVAL_ENTRY,
         "value": "; ".join(parts),
-        "basis": (f"{rate:.3f} removals a second ({how}), shared over the {len(names)} reflected curse(s); a removed "
-                  "curse returns when you next curse the boss: (1 - e^-mu D) / (mu D) of the time on you, as a MORE "
-                  "on its effect on you and a cut of the curses-on-you count ('per Curse on you' lines). Without the "
-                  "removal lines: on you all the time"),
+        "basis": (f"{rate:.3f} curses removed a second ({how}), shared over the {len(names)} reflected curse(s)"
+                  + (f" and Soul Mantle's {others:.2f} expected" if others > 0 else "")
+                  + (f", and {every:.3f} 'remove all' a second" if every > 0 else "")
+                  + "; a removed curse returns when you next curse the boss: (1 - e^-mu D) / (mu D) of the time on "
+                  "you, as a MORE on its effect on you and a cut of the curses-on-you count ('per Curse on you' lines). "
+                  "Without the removal lines: on you all the time"),
         "confidence": "MEDIUM-LOW (the removal's target and the channel reading UNVERIFIED)",
         "play": "curse the boss, then strip the copy on you with a mana flask / a channel until you recast it"}]

@@ -7688,13 +7688,20 @@ class Assumptions:
                             gem_of(build.ctx, cursed_name).get("description") or ""):
                         curse_note["basis"] = str(curse_note.get("basis") or "") + invert
             hand_mods, hand_notes = hand_mods + curse_mods, hand_notes + curse_notes
+        self.r17_reflected = 0  # (RAMP17, A64-11: the reflected curses on you, sharing the removals with Soul Mantle's)
         if reflected_how:  # (RAMP17: your reflected curses stripped by the build's curse removals, cast by hand)
-            r17_rate, r17_how = self.self_curse_removal(texts)
-            if r17_rate > 0:
-                r17_every = any(conditions_mod.CURSE_REFLECT.match(t.strip()) for t in texts)
+            r17_rate, r17_how, r17_all = self.self_curse_removal(texts)
+            if r17_rate > 0 or r17_all > 0:
+                r17_line = any(conditions_mod.CURSE_REFLECT.match(t.strip()) for t in texts)
                 r17_names = [str(c.get("name")) for c in (build.call("cursesInflicted") or {}).get("curses") or []
-                             if (r17_every or c.get("atziri")) and c.get("name") and c.get("skillId")]
-                r17_mods, r17_rows = models.reflected_curse_removal(r17_names, curses, r17_rate, r17_how)
+                             if (r17_line or c.get("atziri")) and c.get("name") and c.get("skillId")]
+                self.r17_reflected = len(r17_names)
+                r17_soul = 0.0
+                if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts):  # (Soul Mantle's share of them)
+                    r17_deaths, _ = totem_deaths(build, found, main, stats, texts)
+                    r17_soul = models.soul_mantle_count(texts, r17_deaths, r17_rate, len(r17_names), r17_all)
+                r17_mods, r17_rows = models.reflected_curse_removal(r17_names, curses, r17_rate, r17_how, r17_soul,
+                                                                    r17_all)
                 hand_mods, hand_notes = hand_mods + r17_mods, hand_notes + r17_rows
         # (MECH-B, MECHB8: Doedre's Undoing's Witchtoads at their curse area's share; "when a Minion Dies" rate for the
         # conditions' readers: build.minion_died, (per second, how))
@@ -9748,8 +9755,9 @@ class Assumptions:
             # before, the main skill's totems alone at PoB's main-skill TotemDuration)
             deaths, deaths_how = totem_deaths(build, found, main, stats, texts)
             # (RAMP17: the build's curse removals shorten each curse's time on you, through the duration it reads)
-            r17_rate, r17_how = self.self_curse_removal(texts)
-            r17_lines, r17_rows = models.soul_mantle_removal(texts, deaths, r17_rate, r17_how)
+            r17_rate, r17_how, r17_all = self.self_curse_removal(texts)
+            r17_lines, r17_rows = models.soul_mantle_removal(texts, deaths, r17_rate, r17_how,
+                                                             getattr(self, "r17_reflected", 0), r17_all)
             hand_notes = hand_notes + r17_rows
             soul_mods, self.soul_mantle_part_time, soul_rows = recovery_mod.soul_mantle(
                 texts + r17_lines, deaths, deaths_how,
@@ -15148,15 +15156,16 @@ class Assumptions:
             else:
                 income.parts.append(f"{how}: 0, {option.name}'s charges allow no use against the boss")
 
-    def self_curse_removal(self, texts: list[str]) -> tuple[float, str]:
+    def self_curse_removal(self, texts: list[str]) -> tuple[float, str, float]:
         """(RAMP17, models.self_curse_removal_rate) (curse removals from you a second, how): the build's "Remove a Curse
         when you use a Mana Flask" lines at its mana flask's own use rate (flasks.uses_per_second, as es_flask_income),
-        its "Remove a Curse after Channelling for N seconds" lines at its channelling share; (0, "") without either."""
+        its "Remove a Curse after Channelling for N seconds" lines at its channelling share; the third: "remove all"
+        events a second (AUDIT64 A64-11: the lines read by meaning); (0, "", 0) without either."""
         lines = [t.strip() for t in texts]
         has_flask = any(models.CURSE_REMOVE_FLASK.match(t) for t in lines)
         has_channel = any(models.CURSE_REMOVE_CHANNEL.match(t) for t in lines)
         if not (has_flask or has_channel):
-            return 0.0, ""
+            return 0.0, "", 0.0
         build = self.build
         r17_uses, r17_how = 0.0, "no Mana flask equipped"
         if has_flask:
@@ -15169,8 +15178,8 @@ class Assumptions:
                                                                    r17_flask.raw, "Mana")
                     r17_how = f"{r17_flask.name}: {r17_how}"
         r17_share, r17_channel_how = getattr(build, "channelling_share", None) or (0.0, "")
-        rate, how, _ = models.self_curse_removal_rate(lines, r17_uses, r17_how, r17_share, r17_channel_how)
-        return rate, how
+        rate, how, _, every = models.self_curse_removal_rate(lines, r17_uses, r17_how, r17_share, r17_channel_how)
+        return rate, how, every
 
     def es_flask_income(self, income, texts: list[str], lowered: list[str]) -> float:
         """(MECHC23; AUDIT33 A33-1, an UNDERCOUNT for Energy Shield builds) Energy Shield from the Life flask under "Life

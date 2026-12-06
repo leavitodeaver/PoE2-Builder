@@ -33,11 +33,19 @@ def test_pobs_tree_holds_the_lines_and_leaves_them_unparsed():
 
 def test_the_removal_rate_comes_from_the_build():
     assert models.self_curse_removal_rate([], 0.3, "", 1.0, "")[0] == 0.0
-    rate, how, lower = models.self_curse_removal_rate([FLASK], 0.3, "flask", 0.0, "")
-    assert rate == pytest.approx(0.3) and lower == pytest.approx(0.3) and "flask" in how
-    rate, how, lower = models.self_curse_removal_rate([CHANNEL], 0.0, "", 0.5, "ch")
+    rate, how, lower, every = models.self_curse_removal_rate([FLASK], 0.3, "flask", 0.0, "")
+    assert rate == pytest.approx(0.3) and lower == pytest.approx(0.3) and every == 0.0 and "flask" in how
+    rate, how, lower, every = models.self_curse_removal_rate([CHANNEL], 0.0, "", 0.5, "ch")
     assert rate == pytest.approx(0.25) and lower == 0.0  # (once every 2 s of half the fight; once a channel: a row)
     assert models.self_curse_removal_rate([FLASK, CHANNEL], 0.0, "no flask", 0.0, "")[0] == 0.0  # no source: 0
+
+
+def test_the_lines_read_by_meaning():
+    """(A64-11) "a Curse" takes one, "N Curses" N, "Curses" / "all Curses" every curse on you a use."""
+    assert models.self_curse_removal_rate(["Remove 2 Curses when you use a Mana Flask"], 0.3, "", 0, "")[0] ==         pytest.approx(0.6)
+    for text in ("Remove Curses when you use a Mana Flask", "Remove all Curses when you use a Mana Flask"):
+        rate, _, _, every = models.self_curse_removal_rate([text], 0.3, "", 0, "")
+        assert rate == 0.0 and every == pytest.approx(0.3)
 
 
 def test_the_share_on_you():
@@ -141,3 +149,22 @@ def test_a_standing_rod_loses_the_bursts_a_moving_boss_walks_away_from():
     assert models.added_total(mods) == pytest.approx(still * share)
     assert "the boss standing still" in notes[0]["basis"]
     assert models.rod_stay(boss, 2.0, 0.0, 0.0) == (1.0, "", 1.0)
+
+
+def test_one_removal_is_shared_between_soul_mantle_and_reflected_curses():
+    """(AUDIT64 A64-11) each removal takes ONE curse of all those on you: with reflected curses beside Soul Mantle's,
+    each reader's curses lose less than alone (before: each got the removals in full, spent twice)."""
+    deaths, rate = 1.0, 0.2
+    alone = recovery.soul_mantle([SOUL] + models.soul_mantle_removal([SOUL], deaths, rate, "f")[0], deaths, "t")[1]
+    shared = recovery.soul_mantle([SOUL] + models.soul_mantle_removal([SOUL], deaths, rate, "f", 2)[0], deaths, "t")[1]
+    plain = recovery.soul_mantle([SOUL], deaths, "t")[1]
+    assert alone < shared < plain
+    uses = [models.CurseUse("Enfeeble", 1.0, "", by_hand=True, duration=8.0)]
+    solo = models.reflected_curse_removal(["Enfeeble"], uses, 0.5, "f")[0][0]["value"]
+    soul = models.soul_mantle_count([SOUL], deaths, rate, 1)
+    assert 0 < soul < 5
+    beside = models.reflected_curse_removal(["Enfeeble"], uses, 0.5, "f", soul)[0][0]["value"]
+    assert solo < beside < 0  # (a smaller cut when the removals are shared)
+    mu = 0.5 / (1 + soul)
+    assert beside == pytest.approx(((1 - math.exp(-mu * 8)) / (mu * 8) - 1) * 100, abs=1e-3)
+    assert models.soul_mantle_count(["other"], deaths, rate) == 0.0
