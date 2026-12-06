@@ -62,3 +62,22 @@
   sources: ["builder/data/beast_mods.json (MonsterAbyssPustuleGround1, MonsterAbyssFactionRunes, MonsterAbyssalCrystalMineWall1)",
             "builder/search/models.py (beast_mod_lines' object kind, beast_pool_ids)"]
   status: proposed
+
+- id: model-mechc99-beast-shroud-walker
+  title: "Shroud Walker on a tamed beast: its periodic +20% movement speeds the beast's catch-up to the boss (models.beast_mod_speed)"
+  kind: model
+  model: models
+  skill: [Tamed Companion]
+  confidence: MEDIUM-LOW
+  notes: >-
+    (MECHC99; models.BEAST_SPEED_STAT's note) PlayerMonsterModShroudWalker / ShroudWalker2 (the catalog's daemon rows):
+    +20% movement velocity for 3 s every 6 s / 4 s. beast_on_boss's catch-up lag uses the mean of 1 / speed: x1.091 /
+    x1.143. The buff taken as used on its cooldown. Its +10% area and the Abyss Shade Walker's ground damage aren't read.
+    WAITS HOOK: one line in BEAST's Assumptions.beast_on_boss (HOOKS.md). Forbid this entry to switch it off.
+    Same commit, two beast auras left at 0 with their size: Siphons Flask Charges (MonsterFlaskRemovalAura1; its twin's
+    generate_x_charges_for_any_flask_per_minute -3 drains flask charges, and the boss holds no flask) and Prevents
+    Recovery Above 50% (MonsterPreventRecoveryAura1; the boss's own recovery isn't in the DPS model) move no number;
+    each helper's skill lists a 10.8 Lightning a second damage over time (its aura's radius and targets not in the
+    catalog, UNVERIFIED): ~11 a second at most, not counted (under 0.01% of a boss build's DPS).
+  sources: ["builder/search/models.py (BEAST_SPEED_STAT, BEAST_SPEED_ENTRY, beast_mod_speed)", "builder/data/beast_mods.json"]
+  status: proposed

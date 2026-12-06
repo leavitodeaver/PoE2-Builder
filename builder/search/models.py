@@ -44477,6 +44477,35 @@ def life_sacrifice_budgets(recovery: float, demands: dict[str, float]) -> dict[s
 # doesn't see it (a lower reading for the choice; the final score does).
 BEAST_CORPSE_MOD = "MonsterCorpseExploder1"
 BEAST_CORPSE_ENTRY = "model-mechc99-beast-detonate-corpses"
+# Shroud Walker on a tamed beast (MECHC99; the open beast template "Shroud Walker", MonsterShroudWalker1 / 2 and the
+# Abyss Shade Walker: kind "object", read as 0). Its player twin's helper uses PlayerMonsterModShroudWalker(2): +20%
+# movement velocity (base_movement_velocity_+%) for 3 s (base_skill_effect_duration 3000) every 6 s (Shroud Walker 2:
+# every 4 s), read from the catalog's daemon rows, so any such row counts. The beast's catch-up after the boss moves
+# (beast_on_boss: lag = metres / speed) starts at a random time against the buff's cycle, so its mean lag uses the mean
+# of 1 / speed: speed x 1 / (s / (1 + v) + (1 - s)), s = min(duration / cooldown, 1) (MEDIUM-LOW: the buff taken as
+# used on its cooldown whether or not the beast is moving). Its +10% area and the Shade Walker's ground aren't read.
+BEAST_SPEED_STAT, BEAST_SPEED_ENTRY = "base_movement_velocity_+%", "model-mechc99-beast-shroud-walker"
+
+
+def beast_mod_speed(mod_ids: list[str], forbidden: set[str] = frozenset(),
+                    catalog: dict | None = None) -> tuple[float, str]:
+    """(the beast's mean movement multiplier for catching up, how) from its kept mods' periodic speed buffs (above)."""
+    if BEAST_SPEED_ENTRY in forbidden:
+        return 1.0, ""
+    catalog = catalog or beast_catalog()
+    inv, how = 1.0, []
+    for mod_id in list(mod_ids or [])[:BEAST_KEEP]:
+        for d in (catalog["mods"].get(mod_id) or {}).get("daemon") or []:
+            v = number((d.get("stats") or {}).get(BEAST_SPEED_STAT)) / 100
+            seconds, every = number((d.get("stats") or {}).get("base_skill_effect_duration")) / 1000, number(d.get("cooldown"))
+            if v <= 0 or seconds <= 0 or every <= 0:
+                continue
+            s = min(seconds / every, 1.0)
+            inv *= s / (1 + v) + (1 - s)
+            how.append(f"{beast_mod_label(mod_id, catalog)}: +{v:.0%} movement for {seconds:g} s every {every:g} s")
+    if not how:
+        return 1.0, ""
+    return 1.0 / inv, ("; ".join(how) + f": x{1 / inv:.3f} catching up (the mean of 1 / speed; MEDIUM-LOW)")
 
 
 def beast_corpse_dps(mod_ids: list[str], adds_per_second: float, add_life: float, fire_res: float,

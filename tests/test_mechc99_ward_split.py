@@ -141,3 +141,14 @@ def test_beast_corpse_line_is_an_added_source(monkeypatch):
     assert "Explodes Nearby Corpses" in note["basis"]
     monkeypatch.setattr(assumptions.Assumptions, "beast_boss_stats", lambda self: {"_boss": "Pinnacle (worst case)"})
     assert a.beast_corpse_line({"mods": [models.BEAST_CORPSE_MOD], "group": 3}) == []
+
+
+# MECHC99: Shroud Walker's periodic +20% movement on a tamed beast speeds its catch-up (mean of 1 / speed)
+def test_shroud_walker_speeds_the_beasts_catch_up():
+    one, how = models.beast_mod_speed(["MonsterShroudWalker1"])
+    assert one == pytest.approx(1 / (0.5 / 1.2 + 0.5)) and "every 6 s" in how  # x1.091
+    two, _ = models.beast_mod_speed(["MonsterShroudWalker2"])
+    assert two == pytest.approx(1 / (0.75 / 1.2 + 0.25))  # x1.143
+    assert models.beast_mod_speed(["MonsterCorpseExploder1"]) == (1.0, "")
+    assert models.beast_mod_speed(["MonsterShroudWalker1"], {models.BEAST_SPEED_ENTRY}) == (1.0, "")
+    assert models.beast_mod_speed(["a", "b", "c", "d", "MonsterShroudWalker1"]) == (1.0, "")  # a fifth isn't kept
