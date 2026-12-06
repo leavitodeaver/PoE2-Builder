@@ -1050,3 +1050,62 @@ def test_finalize_takes_the_finish_steps_time():
     import inspect
 
     assert inspect.signature(inner.finalize_task).parameters["complement"].default == 0.0
+
+
+def test_a_mains_damage_types_raise_the_generic_reads():
+    """(SYNERGY6) complements.damage_reads: Shock raises every type (hits and damage over time), Exposure Fire / Cold /
+    Lightning (hits and Ignite), Withered Chaos (hits and Poison), Fully Broken Armour Physical HITS only; a type under
+    GENERIC_SHARE of the main's DPS raises none; no damage, no reads."""
+    from builder.search import complements
+
+    slam = {"TotalDPS": 1000.0, "PhysicalHitAverage": 80.0, "FireHitAverage": 20.0, "IgniteDPS": 500.0}
+    got = complements.damage_reads(slam)
+    assert set(got) == {"Shock", "Exposure", "Armour Break"}
+    assert "Physical" in got["Armour Break"] and "53%" in got["Armour Break"]  # (800 of 1,500)
+    assert "47%" in got["Exposure"]  # (Fire hits 200 + Ignite 500)
+    bleed = complements.damage_reads({"BleedDPS": 100.0})
+    assert set(bleed) == {"Shock"}  # (armour never reduces a Bleed: no Fully Broken Armour read)
+    chaos_tint = {"TotalDPS": 1000.0, "ColdHitAverage": 98.0, "ChaosHitAverage": 2.0}
+    assert "Withered" not in complements.damage_reads(chaos_tint)  # (2% of its DPS: under GENERIC_SHARE)
+    assert "Withered" in complements.damage_reads({"PoisonDPS": 50.0})
+    assert complements.damage_reads({}) == {} and complements.damage_reads({"TotalDPS": "nan"}) == {}
+    # (the main hand's hit when the skill's own field is empty: an attack)
+    assert "Armour Break" in complements.damage_reads({"TotalDPS": 10.0, "MainHand.PhysicalHitAverage": 5.0})
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_the_generic_reads_join_the_ranking_after_the_mains_own(monkeypatch, on):
+    """(SYNERGY6, POE2_SEARCH_COMPLEMENT_GENERIC) With the switch on, complement_candidates reads the main's damage from
+    PoB and adds the generic states it gains from to the states ranked, never to the main's own ('core') states; a state
+    the main names stays its own; off, nothing changes and PoB's damage isn't read."""
+    monkeypatch.setattr(inner, "COMPLEMENT_GENERIC", on)
+    seen = {}
+    gems = {"Boneshatter": {"name": "Boneshatter"}}
+    monkeypatch.setattr(inner.complements, "main_reads", lambda main_gems, texts=(): {"Heavy Stun": "its stats"})
+    monkeypatch.setattr(inner.complements, "filled", lambda build: {})
+
+    def relevance(pool, reads, full):
+        seen["reads"] = dict(reads)
+        return [SimpleNamespace(name="Stormcaller")]
+
+    def model_order(relevant, own, core, limit):
+        seen["core"] = set(core)
+        return relevant
+
+    monkeypatch.setattr(inner.complements, "relevance", relevance)
+    monkeypatch.setattr(inner.complements, "model_order", model_order)
+
+    def call(name, fields=()):
+        assert on, "PoB's damage read with the switch off"
+        return {"TotalDPS": 100.0, "PhysicalHitAverage": 10.0}
+
+    build = SimpleNamespace(main_group=lambda: {"gems": [{"name": "Boneshatter"}]}, _build_texts=lambda: [], call=call)
+    fake = _fake(build=build, ctx=SimpleNamespace(any_gems=gems), _side_pool=lambda: ({"Stormcaller": {}}, []),
+                 _own_full_dps=lambda names: {}, _read_ranked=lambda rel, own, d, rows, st: [r.name for r in rel])
+    assert inner.Search.complement_candidates(fake, float("inf")) == ["Stormcaller"]
+    assert seen["core"] == {"Heavy Stun"}
+    if on:
+        assert set(seen["reads"]) == {"Heavy Stun", "Shock", "Armour Break"}
+        assert fake.complement_reads["generic"] == ["Armour Break", "Shock"]
+    else:
+        assert set(seen["reads"]) == {"Heavy Stun"}

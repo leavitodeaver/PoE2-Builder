@@ -406,6 +406,12 @@ SETUP_CHAIN = os.environ.get("POE2_SEARCH_SETUP_CHAIN", "0") == "1"
 # The per-round step stays behind its own switches (COMPLEMENTS / SETUP_PAYOFF / SETUP_CHAIN, OFF). OFF:
 # POE2_SEARCH_COMPLEMENTS_AT_FINISH=1 turns it on
 COMPLEMENTS_AT_FINISH = os.environ.get("POE2_SEARCH_COMPLEMENTS_AT_FINISH", "0") == "1"
+# (SYNERGY6; THE USER's synergy priority via the manager 5 Dec 18:19) GENERIC READS: the complement ranking also offers
+# the builders of Shock, Exposure, Withered and Fully Broken Armour where the main's OWN damage types gain from them
+# (complements.GENERIC_READS / damage_reads: the game's definitions, PoB's per-type output), though the main names none
+# of them; ranked after the main's own states. OFF: POE2_SEARCH_COMPLEMENT_GENERIC=1 (a gate measures it beside the
+# finish-only step)
+COMPLEMENT_GENERIC = os.environ.get("POE2_SEARCH_COMPLEMENT_GENERIC", "0") == "1"
 CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
@@ -2328,8 +2334,14 @@ class Search:
         known = self.ctx.any_gems
         main_gems = [known[g["name"]] for g in main["gems"] if g.get("enabled", True) and g["name"] in known]
         reads = complements.main_reads(main_gems, build._build_texts())
+        generic = (complements.damage_reads(build.call("stats", fields=complements.DAMAGE_FIELDS))
+                   if COMPLEMENT_GENERIC else {})  # (SYNERGY6: the states the main's damage gains from unnamed)
+        added = sorted(s for s in generic if s not in reads)  # (a state the main names stays the main's own)
+        for state in added:
+            reads[state] = generic[state]
         full = complements.filled(build)
-        self.complement_reads = {"reads": reads, "full": {s: v for s, v in full.items() if s in reads}}
+        self.complement_reads = {"reads": reads, "full": {s: v for s, v in full.items() if s in reads},
+                                 "generic": added}
         relevant = [r for r in complements.relevance(pool, reads, full) if r.name not in skip]
         if not relevant:
             return []

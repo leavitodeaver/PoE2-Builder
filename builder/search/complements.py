@@ -417,3 +417,66 @@ def set2_keep(score: float, before: float, dps: float, before_dps: float, epsilo
     if rise < SET2_KEEP_BAR - 1e-9:  # (a float's rounding at exactly +3.0% is kept)
         return False, f"not kept (under THE USER's +{SET2_KEEP_BAR:.0%} bar: {size})"
     return True, f"kept ({size})"
+
+
+# (SYNERGY6; THE USER's synergy priority, the manager 5 Dec 18:19: "find MORE complements that feed a main") GENERIC
+# READS: a few states raise the damage the boss takes from ANY main of the right damage type, so a main gains from them
+# without naming them (main_reads finds only the states a main's stats, text or the build's lines name: a Fire main
+# never names Exposure, a Physical slam never names Fully Broken Armour). By the game's definitions (KeywordPopups, game
+# 26650308): Shock "causes targets to take 20% increased damage" (every type, hits and damage over time); Exposure
+# "lowers the affected enemy's Total Elemental Resistances" (Fire / Cold / Lightning, hits and their ailments); Withered
+# "applies 5% increased Chaos damage Taken, and can be inflicted up to 10 times" (Chaos, hits and Poison); Fully Broken
+# Armour: "not benefitting from Armour ... take 20% increased Physical damage from Hits" (Physical HITS only: armour
+# never reduces damage over time). {state: (damage types, damage over time counts)}. Ordering only (relevance /
+# model_order, after the main's own states): OUR models score each trial, so a state they don't price simply reads no
+# gain, and a main that inverts resistances (Rakiata's Flow, PoB's HitsInvertEleResChance: Exposure costs it damage,
+# models.py GEM48's note) gets its Exposure trial priced as a loss, never kept.
+GENERIC_READS: dict[str, tuple[frozenset, bool]] = {
+    "Shock": (frozenset({"Physical", "Fire", "Cold", "Lightning", "Chaos"}), True),
+    "Exposure": (frozenset({"Fire", "Cold", "Lightning"}), True),
+    "Withered": (frozenset({"Chaos"}), True),
+    "Armour Break": (frozenset({"Physical"}), False),
+}
+DAMAGE_TYPES = ("Physical", "Fire", "Cold", "Lightning", "Chaos")
+DOT_FIELDS = {"IgniteDPS": "Fire", "PoisonDPS": "Chaos", "BleedDPS": "Physical"}  # (PoB's ailment DPS, by damage type)
+# PoB's main-skill output fields main_damage reads
+DAMAGE_FIELDS = ["TotalDPS", *(f"{t}HitAverage" for t in DAMAGE_TYPES), *(f"MainHand.{t}HitAverage" for t in DAMAGE_TYPES),
+                 *DOT_FIELDS]
+GENERIC_SHARE = 0.05  # (a damage type under this share of the main's DPS raises no generic read: ordering only, LOW)
+
+
+def _num(value) -> float:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return out if out == out and out > 0 else 0.0
+
+
+def main_damage(stats: dict) -> dict[str, tuple[float, float]]:
+    """{damage type: (its hits' DPS, its damage-over-time DPS)} of the main skill from PoB's output `stats`
+    (DAMAGE_FIELDS): TotalDPS split by each type's share of the average hit (the main hand's when the skill's own field
+    is empty), plus Ignite / Poison / Bleed DPS by their type."""
+    hits = {t: _num(stats.get(f"{t}HitAverage")) or _num(stats.get(f"MainHand.{t}HitAverage")) for t in DAMAGE_TYPES}
+    total_hit = sum(hits.values())
+    hit_dps = _num(stats.get("TotalDPS"))
+    out = {t: (hit_dps * hits[t] / total_hit if total_hit else 0.0, 0.0) for t in DAMAGE_TYPES}
+    for field_, t in DOT_FIELDS.items():
+        out[t] = (out[t][0], out[t][1] + _num(stats.get(field_)))
+    return out
+
+
+def damage_reads(stats: dict) -> dict[str, str]:
+    """{state: why} of the GENERIC_READS the main's damage gains from: a state whose damage types hold at least
+    GENERIC_SHARE of the main's DPS (hits, and damage over time where the state raises it)."""
+    damage = main_damage(stats)
+    total = sum(h + d for h, d in damage.values())
+    if total <= 0:
+        return {}
+    out = {}
+    for state, (types, dots) in GENERIC_READS.items():
+        share = sum(damage[t][0] + (damage[t][1] if dots else 0.0) for t in types) / total
+        if share >= GENERIC_SHARE:
+            kinds = "/".join(t for t in DAMAGE_TYPES if t in types and (damage[t][0] or (dots and damage[t][1])))
+            out[state] = f"raises the main's {kinds} damage ({share:.0%} of its DPS; generic)"
+    return out
