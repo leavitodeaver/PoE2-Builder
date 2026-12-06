@@ -1843,6 +1843,16 @@ def kaom_fire_quality(assume, found: list, main, embodiment: tuple[float, str]) 
     return models.kaom_fire_more(kmore, kup, khow, main.name)
 
 
+def curse_alt_delays(build: Build, delays: dict) -> dict:
+    """(COVU5; models.CURSE_ALT_DELAY's note) `delays` (PoB's curse activation delays) with each curse gem's alternate
+    quality "N% faster Curse Activation" applied, when the build has Advanced Thaumaturgy."""
+    if not delays or not any(n in models.CURSE_ALT_DELAY for n in delays):
+        return delays
+    alt = any(flasks_mod.ALT_QUALITY_LINE.match((e.get("text") or "").strip()) for e in build.call("sourceLines")["lines"])
+    factors = models.curse_alt_delay_factors(build.groups(), alt)
+    return {n: number(d) * factors.get(n, 1.0) if n in factors else d for n, d in delays.items()}
+
+
 def curse_level_caps(skills: list[dict]) -> dict[str, float]:
     """(MECH100) {curse: its level cap} from the bridge's activeSkills levelStats (models.CURSE_LEVEL_STAT; 0 = none, gem
     level 18+). A curse used twice keeps the higher reach (0 if either instance has no cap)."""
@@ -6374,6 +6384,7 @@ class Assumptions:
         build.curse_durations = {s["name"]: s["curseDuration"] for s in skills if s.get("curseDuration")}
         # (MECH86: each curse's activation delay, PoB's with the build's modifiers, for curse_uses / hexblast_model)
         build.curse_delays = {s["name"]: s["curseDelay"] for s in skills if s.get("curseDelay") is not None}
+        build.curse_delays = curse_alt_delays(build, build.curse_delays)  # (COVU5: curse gems' alternate quality)
         # (MECH96, R38-2: each curse's own area radius, PoB's with the build's area modifiers, for a Blasphemy aura's reach)
         build.curse_radii = {s["name"]: s["curseRadius"] for s in skills if s.get("curseRadius") is not None}
         # (MECH100: each curse gem's level cap at its level, 0 from level 18; the boss's level, for models.curse_uses)

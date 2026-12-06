@@ -62,3 +62,32 @@ def test_kaom_fire_entry_matches():
     assert found is None or found.id == "model-covu5-ancestral-cry-alt-quality-fire-more"
     from builder.ledger import entries
     assert any(e.id == "model-covu5-ancestral-cry-alt-quality-fire-more" for e in entries())
+
+
+def test_curse_alt_delay_factors():
+    groups = [{"gems": [{"name": "Temporal Chains", "quality": 20}, {"name": "Spark", "quality": 20}]},
+              {"enabled": False, "gems": [{"name": "Elemental Weakness", "quality": 20}]},
+              {"gems": [{"name": "Elemental Weakness", "quality": 10}, {"name": "Elemental Weakness", "quality": 20, "enabled": False}]}]
+    assert models.curse_alt_delay_factors(groups, True) == {"Temporal Chains": 0.5, "Elemental Weakness": 0.75}
+    assert models.curse_alt_delay_factors(groups, False) == {}
+    assert models.curse_alt_delay_factors([{"gems": [{"name": "Temporal Chains", "quality": 50}]}], True) == {"Temporal Chains": 0.0}
+
+
+class _CurseBuild:
+    def __init__(self, lines, groups):
+        self._lines, self._groups = lines, groups
+
+    def call(self, what, **kw):
+        assert what == "sourceLines"
+        return {"lines": [{"text": t} for t in self._lines]}
+
+    def groups(self):
+        return self._groups
+
+
+def test_curse_alt_delays_reader():
+    groups = [{"gems": [{"name": "Temporal Chains", "quality": 20}]}]
+    b = _CurseBuild(["Gem Quality grants Socketed Skills an additional effect"], groups)
+    assert assumptions.curse_alt_delays(b, {"Temporal Chains": 1.5, "Despair": 1.5}) == {"Temporal Chains": 0.75, "Despair": 1.5}
+    assert assumptions.curse_alt_delays(_CurseBuild([], groups), {"Temporal Chains": 1.5}) == {"Temporal Chains": 1.5}
+    assert assumptions.curse_alt_delays(b, {"Despair": 1.5}) == {"Despair": 1.5}

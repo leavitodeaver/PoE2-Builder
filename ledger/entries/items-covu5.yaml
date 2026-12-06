@@ -20,3 +20,21 @@
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/skill_stat_descriptions.lua:23105",
             "https://poe2db.tw/us/Ancestral_Cry (5 Dec 2026)"]
   status: proposed
+
+- id: model-covu5-curse-alt-quality-faster-activation
+  title: "Curse gems, alternate quality (Advanced Thaumaturgy) \"N% faster Curse Activation\" (models.curse_alt_delay_factors, assumptions.curse_alt_delays)"
+  kind: model
+  model: curses
+  stats: ["curse_delay_+%"]
+  skill: ["Elemental Weakness", "Temporal Chains", "Flammability", "Hypothermia", "Conductivity"]
+  confidence: MEDIUM
+  notes: >-
+    COVU5 (coverage family 2). curse_delay_+% -2.5 a quality point on the five curses' AltStats (game 26650308; PoB
+    act_int.lua 5955 / 21660 for the two it has). PoB's SkillStatMap has no entry for the skill stat, so the bridge's
+    curseDelay missed it. Applied to build.curse_delays (MECH86's per-curse delay for curse_uses / hexblast_model) as
+    x (1 - 2.5 x quality / 100), with Advanced Thaumaturgy only. MEDIUM: multiplied with PoB's figure, where the game sums
+    it with the build's other Curse Activation lines.
+  sources: ["builder/search/models.py (CURSE_ALT_DELAY, curse_alt_delay_factors)", "builder/search/assumptions.py (curse_alt_delays)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua:5955", "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua:2765-2771",
+            "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/stat_descriptions.lua:129578"]
+  status: proposed

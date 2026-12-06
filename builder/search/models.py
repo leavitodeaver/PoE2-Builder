@@ -48078,3 +48078,35 @@ def kaom_fire_more(more: float, embodied: float, how: str, main: str) -> tuple[l
             [{"label": "Ancestral Cry's alternate quality: more Fire damage while embodying Kaom*", "value": f"{value:.2f}%",
               "basis": f"Advanced Thaumaturgy: \"Grants {more:g}% more Fire damage\" (the embodiment buff's; PoB reads "
                        f"none of it) x the embodied share {up:.0%} ({how}) on the mean", "confidence": "MEDIUM"}])
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) The curse gems' alternate quality curse_delay_+% -2.5 a
+# quality point ("{0}% faster Curse Activation", stat_descriptions.lua 129578; -50% delay at 20). In the game files on
+# Flammability, Hypothermia, Conductivity, Elemental Weakness and Temporal Chains (checked: every GrantedEffectQualityStats
+# row's Stats / AltStats for each curse_delay / curse_activation stat id: these five AltStats rows only, none a normal
+# quality; second source PoB act_int.lua 5955 / 21660 for the two gems PoB's data has: its data has no Flammability /
+# Hypothermia / Conductivity gem, so builds made in PoB hold only those two). PoB maps curse_delay_+% as a SKILL stat to
+# nothing (SkillStatMap has base_curse_delay_+% and curse_delay_duration_ms only), so the bridge's curseDelay (MECH86,
+# build.curse_delays) misses it. Read: with Advanced Thaumaturgy (flasks.ALT_QUALITY_LINE among the build's lines) each
+# such enabled curse gem's delay x max(0, 1 - 2.5 x quality / 100). MEDIUM: the game sums it with the build's other
+# increased / reduced Curse Activation lines (one "+%" family), here it multiplies PoB's figure: with other faster
+# lines the delay read is a little longer than the game's (a small undercount of the gain), exact without them.
+CURSE_ALT_DELAY = {"Flammability": -2.5, "Hypothermia": -2.5, "Conductivity": -2.5, "Elemental Weakness": -2.5,
+                   "Temporal Chains": -2.5}  # curse_delay_+% a quality point (AltStatValuesPermille -2500)
+
+
+def curse_alt_delay_factors(groups: list[dict], alt_quality: bool) -> dict[str, float]:
+    """(COVU5, above) {curse: its activation delay's factor from its alternate quality} for enabled gems with quality in
+    enabled groups (the lowest factor where a curse is socketed twice); {} without Advanced Thaumaturgy."""
+    out: dict[str, float] = {}
+    if not alt_quality:
+        return out
+    for group in groups or []:
+        if group.get("enabled") is False:
+            continue
+        for gem in group.get("gems") or []:
+            name, quality = gem.get("name"), number(gem.get("quality"))
+            if name in CURSE_ALT_DELAY and gem.get("enabled", True) and quality > 0:
+                factor = max(0.0, 1 + CURSE_ALT_DELAY[name] * quality / 100)
+                out[name] = min(factor, out.get(name, 1.0))
+    return out
