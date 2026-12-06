@@ -56,7 +56,9 @@ def test_lightning_rod_and_arrow_give_the_rod_model_its_inputs(engine):
                                                                     for n in g.get("gems") or []))
     rate = engine.call("useRates", indices=[side["index"]], actives=[1])["rates"][0]
     print("Lightning Rod rate:", rate)
-    assert rate["instanceLimit"] == 10 and abs(rate["duration"] - 20) < 1e-6, rate
+    # (RAMP15, POE2T10646: real PoB's row has no "duration" for Lightning Rod; rod_bursts falls back to models.ROD_LIFE)
+    assert rate["instanceLimit"] == 10 and abs((models.number(rate.get("duration")) or models.ROD_LIFE) - 20) < 1e-6, rate
+    assert models.ROD_LIFE == 20
     assert models.number(rate.get("AverageHit") or rate.get("MainHand.AverageHit")) > 0, rate
 
 

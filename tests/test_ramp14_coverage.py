@@ -2,6 +2,8 @@
 skills, and each model moves its number. Engine-free (the bridge half: test_engine_ramp14.py)."""
 import pytest
 
+_TREE = __import__("pathlib").Path(__file__).resolve().parents[1]  # (the test's own tree: a probe server runs from its own folder)
+
 from builder.ledger import coverage
 from builder.search import models
 
@@ -102,7 +104,7 @@ def _pob_const(skill: str, stat: str) -> float:
     """A constant stat of a skill in PoB's skill data (Data/Skills/*.lua)."""
     import pathlib
     import re
-    for f in pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Skills").glob("*.lua"):
+    for f in (_TREE / "vendor/PathOfBuilding-PoE2/src/Data/Skills").glob("*.lua"):
         text = f.read_text(encoding="utf-8")
         start = text.find(f'skills["{skill}"] = {{')
         if start < 0:

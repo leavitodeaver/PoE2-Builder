@@ -5,6 +5,8 @@ import re
 
 import pytest
 
+_TREE = __import__("pathlib").Path(__file__).resolve().parents[1]  # (the test's own tree: a probe server runs from its own folder)
+
 from builder.ledger import coverage
 from builder.search import fight_ramp as fr
 from builder.search import models
@@ -12,7 +14,7 @@ from builder.search import models
 
 def _pob_const(skill: str, stat: str) -> float:
     """A constant stat of a skill in PoB's skill data (Data/Skills/*.lua)."""
-    for f in pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Skills").glob("*.lua"):
+    for f in (_TREE / "vendor/PathOfBuilding-PoE2/src/Data/Skills").glob("*.lua"):
         text = f.read_text(encoding="utf-8")
         start = text.find(f'skills["{skill}"] = {{')
         if start < 0:
@@ -38,7 +40,7 @@ def test_the_volley_constants_are_pobs():
     assert count == _pob_const("DeathFromAboveDaemonMinion", "death_from_above_number_of_volleys")
     assert delay * 1000 == _pob_const("DeathFromAboveDaemonMinion", "death_from_above_volley_delay_ms")
     assert blast * 1000 == _pob_const("DeathFromAboveDaemonMinion", "explosion_delay_ms")
-    minions = pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Minions.lua").read_text(encoding="utf-8")
+    minions = (_TREE / "vendor/PathOfBuilding-PoE2/src/Data/Minions.lua").read_text(encoding="utf-8")
     tact = minions[minions.find('minions["TacticianMinion"]'):]
     skills = tact[tact.find("skillList"):tact.find("}", tact.find("skillList"))]
     assert re.findall(r'"(\w+)"', skills) == ["DeathFromAboveDaemonMinion"]  # (its only skill)
@@ -113,10 +115,10 @@ def test_the_reaver_constants_are_pobs():
     assert models.ENRAGE_RAGE_ON_HIT == _pob_const("EnrageSkeletonReaverMinion", "gain_x_rage_on_attack_hit")
     assert models.ENRAGE_RESUMMON * 1000 == _pob_const("SummonSkeletalReaversPlayer", "minion_base_resummon_time_ms")
     assert models.ENRAGE_SPEED_PER_RAGE == _pob_const("SummonSkeletalReaversPlayer", "attack_speed_+%_per_rage")
-    minions = pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Minions.lua").read_text(encoding="utf-8")
+    minions = (_TREE / "vendor/PathOfBuilding-PoE2/src/Data/Minions.lua").read_text(encoding="utf-8")
     reaver = minions[minions.find('minions["RaisedSkeletonReaver"]'):]
     assert float(re.search(r"attackTime = ([\d.]+)", reaver).group(1)) == models.ENRAGE_ATTACK_TIME
-    skills = pathlib.Path("vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua").read_text(encoding="utf-8")
+    skills = (_TREE / "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua").read_text(encoding="utf-8")
     assert 'name = "Skeletal Reaver Minion"' in skills and models.ENRAGE_SUMMON == "Skeletal Reaver Minion"
 
 
