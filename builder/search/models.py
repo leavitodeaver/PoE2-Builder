@@ -50704,6 +50704,7 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
     revive, revive_how = revive_seconds(persistent) if persistent else (RESUMMON_SECONDS, "no Skeletons")
     mods, notes = [], []
     for offering in {s.name: s for s in offerings}.values():
+        rows: list[str] = []
         every = number((durations or {}).get(offering.name)) or OFFERING_SECONDS[offering.name]
         if temporary and not umbral:
             share, why = 1.0, (f"temporary Skeletons ({', '.join(dict.fromkeys(s.name for s in temporary))}) taken as targets "
@@ -50714,6 +50715,12 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
             why = (f"{count} Persistent Skeleton{'s' if count != 1 else ''} "
                    f"({', '.join(dict.fromkeys(s.name for s in persistent))}), one skewered a cast every {every:.3g} s, "
                    f"reviving {revive:.3g} s after the last ({revive_how}): up {count * every:g} s of every {cycle:.3g} s")
+            # (JEWEL18) the row on the skills' own revive base (revive_seconds' other row: reviveBase / reviveSpeed)
+            own = (sum(number(s.summon.get("limit")) * (number(s.summon.get("reviveBase")) or RESUMMON_SECONDS)
+                       / (number(s.summon.get("reviveSpeed")) or 1.0) for s in persistent) / count)
+            own_share = count * every / max(count * every, (count - 1) * every + own)
+            if abs(own_share - share) > 1e-9:
+                rows.append(f"{offering.name}: with the skills' own {own:.3g} s revive, up {own_share:.0%}")
         else:
             share = 0.0
             why = ("Umbral Well: your Skeletal minions are never created (they grant Umbral Souls instead), so no Skeleton "
@@ -50723,6 +50730,11 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
             share = 1 - (1 - share) * (1 - add)
             why += f"; Unwilling Offering: enemies in Culling range too: {add_how}"
         if share >= 1 - 1e-9:
+            if rows:  # (JEWEL18: PoB's x1 stands on the headline revive; the slower row said)
+                notes.append({"label": f"{offering.name}: share of the fight it has a Skeleton to skewer*", "value": "100%",
+                              "entry": OFFERING_TARGET_ENTRY, "confidence": "MEDIUM",
+                              "basis": (f"an Offering targets an active Skeleton (KeywordPopups Offering); {why}: always "
+                                        f"one to skewer (PoB's x1). Row: {'; '.join(rows)}"), "play": ""})
             continue
         mods += [raw_mod("Damage", "MORE", -100 * (1 - share), skill=offering.name, tag=OFFERING_TARGET_ENTRY),
                  raw_mod("BuffEffect", "MORE", -100 * (1 - share), skill=offering.name, tag=OFFERING_TARGET_ENTRY)]
@@ -50730,7 +50742,8 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
             "label": f"{offering.name}: share of the fight it has a Skeleton to skewer*", "value": f"{share:.0%}",
             "entry": OFFERING_TARGET_ENTRY, "confidence": "MEDIUM" if not unwilling else "LOW",
             "basis": (f"an Offering targets an active Skeleton (KeywordPopups Offering) and PoB applies its buff with none; "
-                      f"{why}. Counted as less damage and Buff effect on the Offering. Row: PoB's (always up, x1)"),
+                      f"{why}. Counted as less damage and Buff effect on the Offering. Row: PoB's (always up, x1)"
+                      + (f"; {'; '.join(rows)}" if rows else "")),
             "play": (f"Keep Skeletons for {offering.name} to skewer (more Persistent Skeletons keep it up between "
                      "revives)" + ("; with Unwilling Offering, an add in Culling range also serves" if unwilling else ""))})
     return mods, notes

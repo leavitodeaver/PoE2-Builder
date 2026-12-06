@@ -46,3 +46,14 @@ def test_the_hook_passes_the_soul_crystal_groups():
     src = inspect.getsource(assumptions.Assumptions.models)
     assert "sacrifice_of_loyalty_model(texts, found, main, stats, loyal_bound)" in src
     assert "models.soul_crystal_groups(build.groups())" in src
+
+
+def test_offering_full_on_the_headline_revive_shows_the_own_base_row():
+    # (POE2T0385's build: one Skeletal Cleric, its own reviveBase 12 s; Pain Offering 9.075 s) the 7.5 s headline revive
+    # beats the spike: PoB's x1 stands, with a row for the skills' own 12 s base: 9.075 / 12 = 76%
+    cleric = models.Skill("Skeletal Cleric Minion", 9, summon={"persistent": True, "limit": 1, "duration": 0,
+                                                               "reviveBase": 12, "reviveSpeed": 1, "skeleton": True})
+    mods, notes = models.offering_target_model([models.Skill("Pain Offering", 6), cleric], {6: []}, [],
+                                               {"Pain Offering": 9.075})
+    assert mods == [] and notes and notes[0]["value"] == "100%"
+    assert "own 12 s revive, up 76%" in notes[0]["basis"]

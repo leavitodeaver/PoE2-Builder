@@ -40,7 +40,10 @@
     never set (checked: grep unwillingOfferingPower in builder/ and engine/: none). In a pinnacle fight the culled targets
     are the preset's adds (Normal: Power 1, KeywordPopups "an average monster has a Power of 1 ... Normal 1"; bosses.Kills
     takes them Normal); culling the boss (Power 20) ends the fight. So at most +1% Buff effect on the Offerings made from
-    adds (model-jewel17-offering-needs-a-target's add share): under 1%, labelled, not counted.
+    adds (model-jewel17-offering-needs-a-target's add share): under 1%, labelled, not counted. (JEWEL18; RESEARCH94
+    R93-26) a monster's base Power is 0.5 to 3 (no table gives each one's): at the top of that range +3% on those
+    Offerings only, still x the add share (LOW); a Magic or Rare add (x2 / x5) would be more, but the presets' adds
+    are Normal (bosses.Kills).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:3203", "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua:233-235"]
   test_in_game: "n/a (read by hand)."
   status: proposed
