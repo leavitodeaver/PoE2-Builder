@@ -7198,8 +7198,7 @@ def her_declaration(groups: list[dict], gems: dict, texts: list[str], stats: dic
 # Concussive Spells on a Spell main skill ("Daze on Critically Hitting enemies with Physical damage": its crits while it
 # deals Physical damage). Each as the debuffs' 1 - (1 - chance)^(events x duration), combined as independent, 8 s x the
 # "Daze Duration" lines (Seeing Stars). A main skill with cannot_daze (Vaulting Impact's sets) applies none.
-# Not counted (0, labelled, an UNDERCOUNT): Opening Move (only on a boss at full Life, the fight's opening hit; 8 s of
-# the fight), Dazing Blocks (raised-shield blocks aren't rated here), Thorns' and a Tower Shield's Shield Bash Daze
+# Not counted (0, labelled, an UNDERCOUNT): Dazing Blocks (raised-shield blocks aren't rated here), Thorns' and a Tower Shield's Shield Bash Daze
 # (0.2.0 notes), other skills' hits. Daze Magnitude isn't read (UNVERIFIED that it scales the 50%; the buildup bonus is
 # the stun model's, MECH-D). The boss can be Dazed: cannot_be_dazed has no Mod, passive or stat-set user (checked:
 # Stats ids holding daze / dazing / dazed, 49, and every Mods / PassiveSkills / GrantedEffectStatSets user of each,
@@ -7212,6 +7211,29 @@ def her_declaration(groups: list[dict], gems: dict, texts: list[str], stats: dic
 # Impact", newest entry 0.5.1, a controller fix): Vaulting Impact "escalates Daze ... until the Daze Expires", no
 # consume). Dazing Cry and Break Posture aren't in PoB's gem data either (same grep), so they aren't sources here.
 DAZE_SECONDS = 8.0
+# Opening Move (MECH142; MECH70 counted it 0, MECHC93's routed template daze_on_hit_vs_enemies_at_full_life). Its gem text
+# (PoB sup_str.lua SupportOpeningMovePlayer, game 26650308's gem description the same): "Hits with Supported Skills
+# against enemies on full life will Daze" (Travel skills that Hit). The boss is on Full Life (its Life full) before your
+# first hit, and while you strip its Energy Shield (MECH97's window: stats["_enemy_full_life"], enemy_full_life_window,
+# 0 for a boss with no shield). Every supported hit in that window Dazes it again, and the last Daze lasts its duration
+# after the window: Dazed (window x T + duration) of a T s fight (T = the boss's pool / the build's DPS, as
+# flasks.fight_length reads the fight), capped at all of it. Its supported skill is taken to open the fight and to hit
+# in the window (the player plays to feed it, CLAUDE.md; the play guide says "open with it"): a side skill used less
+# often than once in the window still opens the fight (the duration alone). Not counted (the lower reading, UNVERIFIED):
+# a boss healed back to full Life between its Life bars or phases. MEDIUM-LOW (the window's own reading is MECH97's).
+DAZE_FULL_LIFE_STAT = "daze_on_hit_vs_enemies_at_full_life"
+
+
+def opening_move_dazed(window: float, fight_seconds: float, duration: float) -> tuple[float, str]:
+    """(share of the fight the boss is Dazed by Opening Move, how): `window` the share of the fight's time the boss is
+    on Full Life (MECH97), `fight_seconds` the fight's length, `duration` the Daze's seconds (see the note above)."""
+    window, fight, duration = min(max(window, 0.0), 1.0), max(fight_seconds, 0.0), max(duration, 0.0)
+    if fight <= 0 or duration <= 0:
+        return 0.0, "no fight length read: 0"
+    up = min(1.0, window + duration / fight)
+    return up, (f"the boss on Full Life {window:.0%} of a {fight:.0f} s fight"
+                + (" (no Energy Shield: before your first hit only)" if window <= 0 else "")
+                + f", then {duration:g} s more of the last Daze: {up:.0%}")
 DAZE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to (?:inflict )?daze(?: enemies)? (?:on hit|with hits)(.*)|dazes on hit)$",
                        re.I)
 DAZE_SKILL_STATS = ("base_chance_to_daze_%", "cannot_daze", "spell_daze_on_critical_hit_dealing_physical_damage",
@@ -7309,8 +7331,8 @@ def _daze_others(lines: list[str], stats: dict) -> list[tuple[str, tuple[float, 
     group's use rate, one hit on the boss per use (MEDIUM: a use that hits more than once is an UNDERCOUNT, one that
     misses the boss an OVERCOUNT), with the global Daze lines (_daze_source with that skill's types: a weapon's own line
     only for an Attack) and its own base_chance_to_daze_% (its level / quality stats and supports: Wind Blast, Siphoning
-    Strike's quality). A skill with cannot_daze applies none; Concussive Spells and Opening Move on another skill aren't
-    counted (0, an UNDERCOUNT: its crits aren't rated here; one opening hit)."""
+    Strike's quality). A skill with cannot_daze applies none; Concussive Spells on another skill isn't counted (0, an
+    UNDERCOUNT: its crits aren't rated here). Opening Move on another skill is _dazed's (MECH142, opening_move_dazed)."""
     found = []
     for other in stats.get("_daze_others") or []:
         if other.get("cannot") or number(other.get("uses")) <= 0:
@@ -7340,13 +7362,16 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         found.append(("Concussive Spells: Daze on spell crits with Physical damage",
                       (1.0, models.crits_per_second(stats) if physical and spell else 0.0,
                        "crits with Physical damage" if physical else "crits, and it deals no Physical damage")))
-    if own.get("opening"):
-        found.append(("Opening Move: Daze on hits against a boss at full Life",
-                      (0.0, 0.0, "only the fight's opening hit, not counted (an UNDERCOUNT, 8 s of the fight)")))
     others = _daze_others(lines, stats)
-    if not found and not others:
-        return 0.0, ""
     duration = DAZE_SECONDS * models.duration_scale(lines, "Daze")
+    # (MECH142) Opening Move on the main skill (its hits) or on a side skill the build uses (opening_move_dazed's note)
+    openers = ([stats.get("_main_skill") or "the main skill"] if own.get("opening") and models.hits_per_second(stats) > 0
+               else []) + [o["name"] for o in stats.get("_daze_others") or []
+                           if o.get("opening") and not o.get("cannot") and number(o.get("uses")) > 0]
+    opening = (opening_move_dazed(number((stats.get("_enemy_full_life") or (0.0,))[0]),
+                                  number(stats.get("_daze_fight_seconds")), duration) if openers else (0.0, ""))
+    if not found and not others and opening[0] <= 0:
+        return 0.0, ""
     if own.get("cannot"):
         if not others:
             return False, ("Dazed 0% of the fight: the main skill can't Daze (cannot_daze), and no other skill of the "
@@ -7354,6 +7379,9 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         found = []  # (the main skill's hits apply none; the other skills' still Daze the boss)
     found = found + others
     down, how = 1.0, []
+    if opening[0] > 0:
+        down *= 1 - opening[0]
+        how.append(f"Opening Move on {', '.join(openers)}: {opening[1]}")
     for text, (chance, events, what) in found:
         n = events * duration
         up = (1 - (1 - min(chance, 1.0)) ** n if chance < 1 else min(1.0, n)) if events > 0 else 0.0
@@ -14915,6 +14943,15 @@ class Conditions:
                        + (f" x {1 + more:g} (the {more:.0%} more a ledger stand-in counts)" if stand_in else "")
                        + f", {off:,.0f} outside, so {share:.0%} of the fight's time")
 
+    def _daze_fight_seconds(self) -> float:
+        """(MECH142) The fight's seconds for Opening Move's Daze (opening_move_dazed): the request boss's pool (boss_pool)
+        over the DPS PoB reads now (probe_dps), as flasks.fight_length's pool / DPS; 0 with no DPS read."""
+        from builder.search import bosses
+
+        boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        dps = probe_dps(self.build.call("stats", fields=PROBE_DPS_FIELDS))
+        return boss_pool(bosses.of({"_boss": boss}).name) / dps if dps > 0 else 0.0
+
     def _full_life_readers(self, texts: list[str], gems) -> bool:
         """(MECH97) the build has a line or a support that PoB reads under the boss's Full Life (ENEMY_FULL_LIFE_*)."""
         if any(ENEMY_FULL_LIFE_TEXT.search(t) for t in texts):
@@ -16521,7 +16558,7 @@ class Conditions:
         got = dazing.get(self.main_skill) or {}
         stats["_daze"] = {"chance": got.get("base_chance_to_daze_%", 0.0), "cannot": bool(got.get("cannot_daze")),
                           "concussive": bool(got.get("spell_daze_on_critical_hit_dealing_physical_damage")),
-                          "opening": bool(got.get("daze_on_hit_vs_enemies_at_full_life"))}
+                          "opening": bool(got.get(DAZE_FULL_LIFE_STAT))}
         stats["_daze_weapon_lines"] = {line["text"] for line in lines if line["source"].startswith("item:Weapon")}
         group_rows: dict = {}
         uses = self._group_uses(groups_now, hitters, group_rows) if hitters else {}
@@ -16744,8 +16781,10 @@ class Conditions:
         stats["_daze_others"] = [
             {"name": name, "types": sorted(every[name].get("skillTypes") or []),
              "uses": uses.get(name, self._chosen_use(name)), "chance": d.get("base_chance_to_daze_%", 0.0),
-             "cannot": bool(d.get("cannot_daze"))}
+             "cannot": bool(d.get("cannot_daze")), "opening": bool(d.get(DAZE_FULL_LIFE_STAT))}
             for name, d in sorted(dazing.items()) if name in hitters]
+        if any(d.get(DAZE_FULL_LIFE_STAT) for d in dazing.values()):  # (MECH142: Opening Move's fight length)
+            stats["_daze_fight_seconds"] = self._daze_fight_seconds()
         # (MECH74: Vaulting Impact's Broken Stance, for _dazed's second pass: its hits on the boss a second, the main
         # skill's hits that gain it, its hit limit at the gem's level and quality)
         stance = next((s for s in raw["skills"] if s["name"] == models.STANCE_SKILL and not s.get("disabled")), None)

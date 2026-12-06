@@ -1,0 +1,23 @@
+# MECH142 (5 Dec 2026): templates the MECH-A lane closed from the whole coverage ranking (coverage_claims.md).
+
+- id: model-mech142-opening-move-daze
+  title: "Opening Move: Daze on Hits against a boss on Full Life (conditions.opening_move_dazed, read in the Dazed box)"
+  kind: model
+  model: dazed
+  stats: ["daze_on_hit_vs_enemies_at_full_life"]
+  skill: [Opening Move]
+  confidence: MEDIUM-LOW
+  notes: >-
+    SupportOpeningMovePlayer's flag ("Hits with Supported Skills against enemies on full life will Daze": PoB sup_str.lua
+    5318, unmapped; game 26650308 the same stat set). Before, MECH70's Daze model listed it at 0 ("the fight's opening
+    hit only", an UNDERCOUNT; MECHC93 routed the template to MECH-A). Now: the boss is on Full Life before your first hit
+    and while you strip its Energy Shield (MECH97's window, conditions.enemy_full_life_window); every supported hit in it
+    Dazes, and the last Daze lasts its duration (8 s x the build's Daze Duration lines) after: Dazed (window x T +
+    duration) / T of a T s fight (the boss's pool / the build's DPS, Conditions._daze_fight_seconds), on the main skill
+    or a side skill the build uses (the player opens with it). Feeds every 'against Dazed' line and the Stun model's
+    Dazed buildup through the Dazed box. A boss healed to full Life between its Life bars not counted (UNVERIFIED, the
+    lower reading). NINJA1 sample builds with Opening Move: not counted here.
+  sources: ["builder/search/conditions.py (DAZE_FULL_LIFE_STAT, opening_move_dazed, _dazed, Conditions._daze_fight_seconds)",
+            "vendor/PathOfBuilding-PoE2-v0.23.1/src/Data/Skills/sup_str.lua (SupportOpeningMovePlayer)"]
+  test_in_game: "Not needed."
+  status: proposed
