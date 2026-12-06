@@ -63,7 +63,7 @@ def test_ledger_entries():
     ids = {e["id"] for e in entries}
     assert ids == {"model-covu6-permafrost-cone-hazard", "model-covu6-hazard-shred", "unreachable-covu6-summon-companion-alt-quality",
                    "model-covu6-ruzhan-trap-runes-tornado-ticks", "gem-stat-covu6-deception-clone-cast-speed",
-                   "gem-stat-covu6-geal-trigger-flag"}
+                   "gem-stat-covu6-geal-trigger-flag", "model-read-covu6-fireball-alt-quality-nova"}
     assert all(e["status"] in ("proposed", "pending_hook") and (e.get("stats") or e.get("match")) for e in entries)
 
 

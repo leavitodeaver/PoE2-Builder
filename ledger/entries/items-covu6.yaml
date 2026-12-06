@@ -125,3 +125,20 @@
     The row was ranked "damage" by its example skill's family; it moves no number itself.
   sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua:1785-1820"]
   status: proposed
+
+- id: model-read-covu6-fireball-alt-quality-nova
+  title: "Fireball, alternate quality (Advanced Thaumaturgy) \"N% chance to fire 8 additional Projectiles in a circle\": MECHB51's Wildshards nova reading (0 on a lone boss in the headline, a row)"
+  kind: model
+  model: skill_models
+  stats: ["spell_skill_%_chance_to_fire_8_additional_projectiles_in_nova"]
+  skill: ["Fireball"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU6 (family 2's last open row). 0.5 a quality point (PoB act_int.lua 7385-7386 altQualityStats; 10% at 20; PoB maps
+    the stat nowhere, as for Wildshards: MECHB51 checked sup_int.lua). The same nova as Wildshards I / II's stat: 8 extra
+    projectiles fired radially, which miss a lone boss (R32-2 (3), forum 3841032 since 0.3.0b, MEDIUM-LOW; MECHB51's
+    wildshards_note and the cultivated chance line read it the same): 0 in the headline. Row: one of the 8 hitting the
+    boss a nova = +0.10 x (1 / Fireball's projectiles) of a cast's projectile hits at quality 20 (an undercount at most).
+    Only with Advanced Thaumaturgy (the one live grant of alternate quality: COVU5's checked list).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua:7385-7386", "builder/search/models.py (WILDSHARDS_NOVAS, wildshards_note: MECHB51)"]
+  status: proposed
