@@ -20474,6 +20474,95 @@ def thrashing_vines_model(skills: list[Skill], main: Skill | None, stats: dict,
     return mods, notes
 
 
+# Catharsis (MECH140; MECH137's claims skill_conditional_requires_X_volatility 20 and
+# skill_detonate_random_volatility_amount_on_use; RESEARCH93 R93-7, research/catharsis-random-volatility-r93.md). The
+# support: "Supported Skill requires 20 Volatility on you to use" (a Conditional support: blocked outright below 20,
+# HIGH) and "Using Supported Skills will explode a random amount of Volatility on you" (no bounds in any file: uniform
+# over 1..V, LOW; row all V). PoB maps neither (checked: sup_int.lua SupportCatharsisPlayer has no statMap entry for
+# them, SkillStatMap.lua, Modules/*.lua), so it scores the supported skill used at its full rate with no Volatility at
+# all: an OVERCOUNT where the build can't keep 20 Volatility. Each use spends on average (V + 1) / 2, 10.5 at the 20
+# gate (used as soon as it opens; holding more spends more a use, so this is the most uses a second), and Volatility
+# comes only from the build's own sources (volatility_model's: Inner Turmoil's Elemental Ailments on Hit and Volatility
+# on Critical Hit, with the supported skill's own hits feeding it; Volatility on Kill at build.kills; Unstable Bond at
+# your minions' deaths; when Stunned), at most one gain per 0.1 s (10 a second). So the supported MAIN skill's uses a
+# second u solve u = min(PoB's rate, min(10, u x its own gain a use + the other gains) / 10.5): with no source u = 0
+# (it can't be used: CLAUDE.md, no flat rate). A "DPS" MORE of u / PoB's rate (its hit part). Not counted (an
+# UNDERCOUNT, said): each explosion's Volatile Power (1% of Damage as Chaos per Volatility exploded, 10 s) and its 100
+# Physical damage a Volatility to you; volatility_model's stop-and-explode cycle, if it also plays, cuts the same uses
+# again (UNVERIFIED interplay, the lower reading). A side skill with Catharsis: not capped, said (its own rate unread).
+CATHARSIS = "Catharsis"
+CATHARSIS_ENTRY = "model-mech140-catharsis"
+CATHARSIS_GATE = 20.0  # (skill_conditional_requires_X_volatility)
+
+
+def catharsis_uses(rate: float, own_gain: float, other_gain: float, spend: float) -> float:
+    """Uses a second of a Catharsis-supported skill (see above): u = min(rate, min(10, u own_gain + other_gain) /
+    spend), the largest fixed point at or under PoB's `rate` (iterated down from it)."""
+    rate, own_gain, other_gain = max(number(rate), 0.0), max(number(own_gain), 0.0), max(number(other_gain), 0.0)
+    if spend <= 0 or rate <= 0:
+        return rate
+    u = rate
+    for _ in range(500):
+        nxt = min(rate, min(1 / VOLATILITY_EVERY, u * own_gain + other_gain) / spend)
+        if abs(nxt - u) < 1e-9:
+            break
+        u = nxt
+    return u
+
+
+def catharsis_model(texts: list[str], stats: dict, main: str | None, support_crit: float = 0.0,
+                    kills: tuple | None = None, deaths: tuple | None = None,
+                    forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a Catharsis-supported main skill (see above). `stats`: VOLATILITY_STATS (with "_main_share" and
+    "_stunned_volatility" as volatility_model reads them); `support_crit` the Volatility support's chance (%)."""
+    if CATHARSIS_ENTRY in forbidden or not main:
+        return [], []
+    stats = at_main_share(stats)
+    rate = number(stats.get("Speed"))
+    if rate <= 0:
+        return [], []
+    hit = min(max(number(stats.get("HitChance")) if stats.get("HitChance") is not None else 100.0, 0.0), 100.0) / 100
+    inner = any(INNER_TURMOIL.match(t.strip()) for t in texts)
+    on_crit = min(100.0, max(0.0, support_crit) + sum(float(m.group(1)) for t in texts
+                                                      if (m := VOLATILITY_ON_CRIT.match(t.strip())))) / 100
+    chances = [min(max(number(stats.get(k)), 0.0), 100.0) / 100 for k in ("IgniteChancePerHit", "ShockChancePerHit")]
+    chill = 1.0 if number(stats.get("ColdHitAverage")) > 0 or number(stats.get("ColdCritAverage")) > 0 else min(
+        max(number(stats.get("ChillChanceOnHit")), 0.0), 100.0) / 100
+    ailment = (1 - math.prod(1 - c for c in (*chances, chill))) if inner else 0.0
+    crit = min(max(number(stats.get("CritChance")), 0.0), 100.0) / 100
+    own = hit * (1 - (1 - ailment) * (1 - crit * on_crit))  # (Volatility a use from its own hit)
+    kill_chance = min(100.0, sum(float(m.group(1)) for t in texts if (m := VOLATILITY_ON_KILL.match(t.strip())))) / 100
+    killed = max(number(kills[1]), 0.0) if kills and len(kills) >= 3 else 0.0
+    bond_each = sum(float(m.group(1)) for t in texts if (m := UNSTABLE_BOND.match(t.strip())))
+    bond = bond_each * (max(number(deaths[0]), 0.0) if deaths and len(deaths) >= 2 else 0.0)
+    stunned = max(number((stats.get("_stunned_volatility") or (0.0, ""))[0]), 0.0)
+    other = kill_chance * killed + bond + stunned
+    spend = (CATHARSIS_GATE + 1) / 2
+    uses = catharsis_uses(rate, own, other, spend)
+    upper = catharsis_uses(rate, own, other, CATHARSIS_GATE)  # (the row: all of the 20 explode a use)
+    factor = uses / rate
+    parts = [f"{own:.3f} a use from its own hits (Inner Turmoil's ailments {ailment:.0%}, Volatility on Crit "
+             f"{crit * on_crit:.0%}, x {hit:.0%} hit chance)" if own > 0 else "none from its own hits",
+             f"{other:.3f} a second from kills / minion deaths / Stuns" if other > 0 else "none from other sources"]
+    label = f"{CATHARSIS}: {main} needs 20 Volatility a use*"
+    if factor >= 1 - 1e-9:
+        return [], [{"label": label, "value": "x1 (PoB's rate holds)", "confidence": "LOW", "entry": CATHARSIS_ENTRY,
+                     "basis": (f"Volatility gained ({'; '.join(parts)}) keeps up with {rate:.2f} uses a second at "
+                               f"{spend:g} spent a use (R93-7). Volatile Power from these explosions not counted (an "
+                               "undercount)")}]
+    mods = [with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main, tag=CATHARSIS_ENTRY), factor)]
+    return mods, [{"label": label, "value": f"x{factor:.3f}", "confidence": "LOW", "entry": CATHARSIS_ENTRY,
+                   "basis": (f"usable only at 20 Volatility, each use exploding a random amount (uniform 1..V: {spend:g} "
+                             f"a use at the gate, LOW; R93-7). Volatility gained: {'; '.join(parts)}; at most 10 a "
+                             f"second. So {uses:.3f} uses a second of PoB's {rate:.2f}"
+                             + ("" if uses > 0 else ": the build has no Volatility source, so it can't be used (PoB "
+                                "scored it at full)") + ". Volatile Power from these explosions not counted (an "
+                             "undercount)"),
+                   "rows": [f"every use explodes all 20: x{upper / rate:.3f}"],
+                   "play": (f"{CATHARSIS}: {main} only works at 20+ Volatility; feed Volatility (Inner Turmoil, "
+                            "Volatility on Critical Hit, on Kill) to use it more often.")}]
+
+
 # Freeze buildup from ailment Magnitude (MECH94; the manager 14:20, RESEARCH36 R36-9, research/ailment-magnitude-vs-
 # freeze-electrocute-buildup.md, MEDIUM-HIGH: an OVERCOUNT). "N% increased Magnitude of Non-Damaging Ailments you inflict"
 # (the Thane Grannell rune, the Breaking Point notable, ...) raises Chill and Shock Magnitude; Freeze has no Magnitude

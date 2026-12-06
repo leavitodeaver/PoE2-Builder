@@ -49,3 +49,27 @@
             "scratch/manager/research/thrashing-vines-duration-boss-rate-r93.md"]
   test_in_game: "Cast Thrashing Vines once on a dummy and count the vine hits over 8 s (2 a second at base cast speed)."
   status: proposed
+
+- id: model-mech140-catharsis
+  title: "Catharsis: the supported main skill needs 20 Volatility a use and each use explodes a random amount (models.catharsis_model)"
+  kind: model
+  model: catharsis
+  stats: ["skill_conditional_requires_X_volatility", "skill_detonate_random_volatility_amount_on_use"]
+  skill: [Catharsis]
+  confidence: LOW
+  notes: >-
+    MECH140 (MECH137's claims; RESEARCH93 R93-7, research/catharsis-random-volatility-r93.md). PoB maps neither stat
+    (checked: sup_int.lua SupportCatharsisPlayer, SkillStatMap.lua, Modules/*.lua) and scores the supported skill at its
+    full rate with no Volatility. The game: "Supported Skill requires 20 Volatility on you to use" (Conditional: blocked
+    below 20, HIGH); "Using Supported Skills will explode a random amount of Volatility on you" (no bounds anywhere:
+    uniform 1..V read, LOW, 10.5 a use at the gate; row all 20). Uses a second u = min(PoB's rate, min(10, u x the
+    skill's own Volatility a use + the build's other gains) / 10.5), from the build's own sources as volatility_model
+    reads them (Inner Turmoil, Volatility on Critical Hit, on Kill at build.kills, Unstable Bond at minion deaths, when
+    Stunned); no source: 0 (it can't be used: an OVERCOUNT before). A "DPS" MORE of u / rate on the main. Not counted
+    (an undercount, said): the explosions' Volatile Power and their damage to you; a side skill with Catharsis.
+    Second source: poe2db / Mobalytics / Game8 (R93-7) give the 20 gate.
+  sources: ["builder/search/models.py (CATHARSIS, catharsis_model)", "builder/search/assumptions.py (the hook before volatility_model)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportCatharsisPlayer)",
+            "scratch/manager/research/catharsis-random-volatility-r93.md"]
+  test_in_game: "Socket Catharsis with a skill and no Volatility source: the skill can't be used."
+  status: proposed

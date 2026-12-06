@@ -131,3 +131,26 @@ def test_the_animus_press_costs_its_percent_of_base_costs_times_the_metas_cost_m
                                                  meta_cost={"costInc": 0, "costMore": 1, "effInc": 0, "effMore": 1})
     assert added == pytest.approx(min(1 / 8.0, 1.0 / (1.53 * 20 / 1.2)) * 1000.0)
     assert any("paid costs instead" in r for r in notes[0]["rows"])
+
+
+# Catharsis (R93-7): the supported main skill needs 20 Volatility a use
+def test_catharsis_uses_solve_the_fixed_point():
+    assert models.catharsis_uses(2.0, 0.0, 0.0, 10.5) == 0.0  # (no source: can't be used)
+    assert models.catharsis_uses(2.0, 0.0, 5.25, 10.5) == pytest.approx(0.5)  # (other gains only)
+    assert models.catharsis_uses(2.0, 1.0, 5.25, 10.5) == pytest.approx(5.25 / 9.5)  # (u = (u + 5.25) / 10.5)
+    assert models.catharsis_uses(0.4, 1.0, 5.25, 10.5) == pytest.approx(0.4)  # (PoB's rate binds)
+    assert models.catharsis_uses(50.0, 1.0, 100.0, 10.5) == pytest.approx(10 / 10.5)  # (10 gains a second at most)
+
+
+def test_catharsis_with_no_volatility_source_zeroes_the_main_and_a_kill_source_caps_it():
+    stats = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0, "IgniteChancePerHit": 50.0}
+    mods, notes = models.catharsis_model([], stats, "Spark")
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(-100.0) and mods[0]["hit_cut"] == 0.0
+    assert "can't be used" in notes[0]["basis"]
+    # Inner Turmoil: 1 - (1 - 0.5)(1 - 0)(1 - 0) = 0.5 Volatility a use, + 10% on Kill at 3 kills a second
+    texts = ["Gain 1 Volatility on inflicting an Elemental Ailment", "10% chance to gain Volatility on Kill"]
+    mods, notes = models.catharsis_model(texts, stats, "Spark", kills=(1.0, 3.0, "adds"))
+    u = models.catharsis_uses(2.0, 0.5, 0.3, 10.5)
+    assert u == pytest.approx(0.3 / 10.0) and mods[0]["hit_cut"] == pytest.approx(u / 2.0, abs=1e-6)
+    assert "every use explodes all 20" in notes[0]["rows"][0]
+    assert models.catharsis_model(texts, stats, "Spark", forbidden={models.CATHARSIS_ENTRY}) == ([], [])

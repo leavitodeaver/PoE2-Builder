@@ -8323,6 +8323,22 @@ class Assumptions:
             turmoil_texts, getattr(build, "freeze_rate", None))
         hand_mods, hand_notes = hand_mods + moon_mods, hand_notes + moon_notes
         volatility_crit =volatility_support(build, main)  # (MECH91: the Volatility support's chance on crit)
+        if models.CATHARSIS in main_gems and main is not None:  # (MECH140, R93-7: Catharsis' 20-Volatility gate)
+            cath_stats = build.call("stats", fields=models.VOLATILITY_STATS)
+            if getattr(build, "objective", None) is not None:
+                cath_stats["_main_share"] = main_time_share(build, main)
+            if any(models.VOLATILITY_STUNNED.match(t.strip()) for t in turmoil_texts):
+                from builder.search import flasks
+
+                cath_gain = flasks.Charges.of(build)
+                cath_stats["_stunned_volatility"] = models.volatility_when_stunned(turmoil_texts, cath_gain.stuns,
+                                                                                    cath_gain.stuns_how)
+            cath_mods, cath_notes = models.catharsis_model(
+                turmoil_texts, cath_stats, main.name, volatility_crit, getattr(build, "kills", None),
+                models.minion_deaths(found, main, stats) if any(models.UNSTABLE_BOND.match(t.strip())
+                                                                for t in turmoil_texts) else None,
+                set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + cath_mods, hand_notes + cath_notes
         if volatility_crit > 0 or any(models.INNER_TURMOIL.match(t.strip())
                                       or models.VOLATILITY_ON_CRIT.match(t.strip())
                                       or models.VOLATILITY_ON_KILL.match(t.strip())  # (MECH92)
