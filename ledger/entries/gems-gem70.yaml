@@ -34,3 +34,35 @@
             "scratch/manager/research/sacrificial-lamb-detonatable-r93.md (R93-2)"]
   test_in_game: "Skeletal Arsonist + a Lamb II-supported full-Life minion above the threshold: can Explosive Demise target it?"
   status: proposed
+
+- id: model-gem70-crystalline-shards
+  title: "Crystalline Shards: each Ice Crystal explosion of the supported maker Impales the boss (its Cold hit stored at 30%), Extracted by the build's Attack hits (PoB: never read, and PoB scores no Impale at all)"
+  kind: model
+  model: crystal_impale_row
+  stats: ["ice_crystal_explosion_impale_chance_%", "ice_crystal_explosion_cold_damage_can_impale"]
+  skill: [Crystalline Shards]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.crystal_impale_row / ICE_CRYSTAL_SETS, assumptions.crystal_impale_sources (GEM70). SupportCrystallineShardsPlayer
+    (requires IceCrystal; PoB sup_int.lua 2700-2730) carries ice_crystal_explosion_impale_chance_% 100 ("Ice Crystals
+    created by Supported Skills have {0}% chance to Impale"; the gem: "Damaging Explosions caused by Ice Crystals from
+    Supported Skills will Impale Enemies") and ice_crystal_explosion_cold_damage_can_impale (no text; read from its id: the
+    explosion's Cold damage counts toward the stored Impale, MEDIUM-LOW). Carried by that support alone (checked: both stat
+    ids in game 26650308 GrantedEffectStatSets / PerLevel, Mods Stat1-6, PassiveSkills, SoulCoreStats; PoB src grep: only
+    sup_int.lua and the stat descriptions; poe2db not checked: UNVERIFIED there). PoB never reads either, and scores no
+    Impale (CalcOffence forces ImpaleChance 0: MECH76's impale_model). Model: each explosion of a supported maker
+    (IceCrystal skills with an is_ice_crystal_explosion set: Frost Wall, Frozen Locus, Glacial Bolt's Wall, Grim Pillars,
+    Midnight Zenith; pinned by tests/test_gem70.py against the vendored data) is one Impaling hit on the boss at the
+    support's chance, storing 30% x the group's Impale effect (bridge LedgerImpaleEffect) x PoB's AverageDamage for the
+    explosion set (after the boss's Cold resistance: the lower reading; Impale stores the pre-mitigation hit). Explosions a
+    second: the maker's uses a second (the main group's PoB rate; a side group's trigger rate or conditions.skill_use_rate)
+    x one explosion a use (PoB's own count: the lower reading; a wall's several crystals and crystals never broken are
+    not counted: MEDIUM-LOW). These Impales join MECH-A's impale_others sources and are Extracted by the build's Attack
+    hits, strongest first (no Attack: none Extracted, 0). Wiring: one hook in MECH-A's Assumptions impale() (claims rule
+    5: routed): `others += crystal_impale_sources(build, choices)` after its useRates loop. Moves builds with an Ice
+    Crystal maker supported by Crystalline Shards and an Attack that Extracts (Glacial Bolt crossbow builds above all).
+  sources: ["builder/search/models.py (crystal_impale_row, ICE_CRYSTAL_SETS, CRYSTAL_IMPALE_*)",
+            "builder/search/assumptions.py (crystal_impale_sources)",
+            "vendor PoB src/Data/Skills/sup_int.lua (SupportCrystallineShardsPlayer)", "game 26650308 KeywordPopups Impale"]
+  test_in_game: "Glacial Bolt + Crystalline Shards, then a crossbow attack: does the bolt hit after a wall explosion deal more Physical damage?"
+  status: proposed

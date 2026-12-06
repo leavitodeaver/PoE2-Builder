@@ -6224,6 +6224,46 @@ def lamb_supported(build: Build) -> dict[str, bool]:
     return found
 
 
+def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None) -> list[tuple[str, float, dict]]:
+    """(GEM70, models.crystal_impale_row) impale_others sources for each enabled group whose Ice Crystal maker
+    (models.ICE_CRYSTAL_SETS) holds Crystalline Shards (by its stats, activeSkills supportStats): its explosions a second
+    (the main group's PoB use rate; a side group's as Assumptions' impale() reads one: PoB's trigger rate, else
+    conditions.skill_use_rate) x one explosion a use, each an Impaling hit of PoB's explosion-set AverageDamage."""
+    raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_IMPALE_STAT, models.CRYSTAL_COLD_IMPALE_STAT]) or {}
+           ).get("skills") or []
+    held = {}
+    for s in raw:
+        stats = s.get("supportStats") or {}
+        if (s.get("disabled") or not isinstance(stats, dict) or s.get("name") not in models.ICE_CRYSTAL_SETS
+                or number(stats.get(models.CRYSTAL_IMPALE_STAT)) <= 0):
+            continue
+        held[(s.get("name"), s.get("group"))] = (number(stats.get(models.CRYSTAL_IMPALE_STAT)),
+                                                 number(stats.get(models.CRYSTAL_COLD_IMPALE_STAT)) > 0)
+    if not held:
+        return []
+    main_index = (build.main_group() or {}).get("index")
+    groups = {g["index"]: g for g in build.groups() if g.get("enabled") is not False}
+    rows = {r.get("index"): r for r in build.call("useRates", indices=sorted(
+        {g for _, g in held if g in groups}))["rates"]} if any(g in groups for _, g in held) else {}
+    out = []
+    for (name, index), (chance, cold) in held.items():
+        group, row = groups.get(index), rows.get(index) or {}
+        spot = next((n for n, x in enumerate((group or {}).get("skills") or [], 1) if x.get("name") == name), None)
+        if group is None or spot is None:
+            continue
+        if index == main_index or row.get("triggered"):
+            uses = number(row.get("speed"))
+        else:
+            uses = conditions_mod.skill_use_rate(row, choices)[0]
+        sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
+        hit = next((number(sets[k].get("AverageDamage")) for k in models.ICE_CRYSTAL_SETS[name]
+                    if k in sets and number(sets[k].get("AverageDamage")) > 0), 0.0)
+        got = models.crystal_impale_row(name, uses, hit, chance, number(row.get("LedgerImpaleEffect")) or 1.0, cold)
+        if got is not None:
+            out.append(got)
+    return out
+
+
 def full_life_always_hit(build: Build) -> tuple[list[dict], list[dict]]:
     """(GEM69, models.full_life_always_hit_more) Each enabled group holding Heightened Accuracy II: a Damage MORE on its
     skills (that group alone) of the boss's Full Life share (conditions.enemy_full_life_up, MECH97's) x its misses."""

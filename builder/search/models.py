@@ -23107,6 +23107,44 @@ def impale_model(row: dict) -> tuple[float, str]:
                  "stack builds; Armour taken at the hit's own ratio: MEDIUM)")
 
 
+# (GEM70) Crystalline Shards (SupportCrystallineShardsPlayer; requires IceCrystal; game 26650308, PoB sup_int.lua
+# 2700-2730; PoB reads neither stat): ice_crystal_explosion_impale_chance_% 100 ("Ice Crystals created by Supported Skills
+# have {0}% chance to Impale"; the gem's description: "Damaging Explosions caused by Ice Crystals from Supported Skills
+# will Impale Enemies") and ice_crystal_explosion_cold_damage_can_impale (no text of its own; read from its id: the
+# explosion's Cold damage counts toward the Impale it stores, as an Impale otherwise stores 30% of the Physical part
+# only: KeywordPopups Impale; MEDIUM-LOW). Carried by that one support (checked: the two stat ids in game 26650308
+# GrantedEffectStatSets / PerLevel, Mods Stat1-6, PassiveSkills, SoulCoreStats: only SupportCrystallineShardsPlayer's
+# set; PoB src grep: only sup_int.lua and the stat descriptions; poe2db not checked: UNVERIFIED there). The makers it can
+# support are the skills typed IceCrystal; their Ice Crystal explosion sets (is_ice_crystal_explosion, PoB data):
+# ICE_CRYSTAL_SETS (pinned by tests/test_gem70.py against the vendored data). Model: each explosion is an Impaling hit
+# on the boss at the support's chance, storing 30% x the build's Impale effect (the group's LedgerImpaleEffect) x the
+# explosion's hit (PoB's AverageDamage for the set: after the boss's Cold resistance, the lower reading, as Impale
+# stores the pre-mitigation hit); explosions a second = the maker's uses a second (the main skill's PoB rate, a side
+# group's skill_use_rate) x ONE explosion a use (PoB scores one explosion a use: the lower reading; a wall's several
+# crystals, or crystals the boss never breaks, are not counted either way: MEDIUM-LOW). Those Impales are Extracted by
+# the build's Attack hits through impale_others (strongest first, shared with every other Impale source). Spells and
+# Attacks alike: an explosion Impales, only Attack hits Extract (KeywordPopups).
+CRYSTAL_IMPALE_STAT = "ice_crystal_explosion_impale_chance_%"
+CRYSTAL_COLD_IMPALE_STAT = "ice_crystal_explosion_cold_damage_can_impale"
+ICE_CRYSTAL_SETS = {"Frost Wall": ("Frost Wall", "Lightning-Infused"), "Frozen Locus": ("Explosion",),
+                    "Glacial Bolt": ("Wall",), "Grim Pillars": ("Explosion",), "Midnight Zenith": ("Crystal",)}
+CRYSTAL_IMPALE_ENTRY = "model-gem70-crystalline-shards"
+
+
+def crystal_impale_row(skill: str, explosions: float, hit: float, chance: float, effect: float, cold: bool
+                       ) -> tuple[str, float, dict] | None:
+    """(GEM70) One Crystalline Shards maker as an impale_others source: (name, explosions a second, a row impale_parts
+    reads: one Impaling hit an explosion at `chance` %, storing 30% x `effect` x `hit`). None when nothing is stored
+    (no explosion, no hit, no chance, or the Cold part can't Impale: Frost Wall's explosions are Cold)."""
+    if explosions <= 0 or hit <= 0 or chance <= 0 or not cold:
+        return None
+    row = {"TotalDPS": explosions * hit, "AverageHit": hit, "CritChance": 0.0, "PhysicalHitAverage": hit,
+           "PhysicalCritAverage": hit, "LedgerImpaleChance": min(chance, 100.0), "LedgerImpaleChanceCrit": min(chance, 100.0),
+           "LedgerImpaleCount": 1.0, "LedgerImpaleEffect": effect if effect > 0 else 1.0, "LedgerImpaleExtract": 0.0,
+           "speed": explosions}
+    return f"{skill}'s Ice Crystal explosions (Crystalline Shards)", explosions, row
+
+
 def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) -> tuple[float, str]:
     """(DPS beyond impale_model's, how): every group's Impales (`others`: (name, uses a second, useRates row); the main
     skill's from main_row at its own rate) Extracted by every Attack group's hits, strongest Impales first, less the
