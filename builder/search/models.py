@@ -48549,3 +48549,107 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
         "play": (f"Kill the boss's adds right beside it so they explode on it: at the preset's placement {total:,.1f} "
                  f"DPS, all beside it {beside:,.1f}, without it 0")}
     return ([added_input("ZealousExplode", total)] if total > 0 else []), [note]
+
+
+# (COVU8, 6 Dec 2026; claims rule 5: a new function in my section; COVU7's NOTE on head_hunt_%_life_to_remove_on_self_stab,
+# an UNDERCOUNT) The Huntress Ritualist's As the Whispers Demand (AscendancyHuntress3Notable7: "Grants Skill: Ritual
+# Sacrifice", head_hunt_without_a_corpse 1; PoB's node 30233, the skill at level 1). Ritual Sacrifice (ActiveSkills
+# ritual_sacrifice): "Sacrifice the Corpse of a Rare Monster to grant you its Modifiers for a duration, or gain a single
+# random Modifier at the cost of your own life force" (head_hunt_%_life_to_remove_on_self_stab 20). On a pinnacle boss no
+# Rare corpse lies (the presets' adds are Normal: bosses.Kills), so the self-stab is the play; PoB scores no buff from it
+# (CORPSE_OPTIONAL's note): 0 before.
+# THE POOL (UNVERIFIED which pool the self-stab draws): the monster modifiers that roll on an ordinary Rare, each with a
+# PlayerMonster twin (beast_catalog(): BEAST1's generated catalog; the mods whose spawn weights give "default" > 0: 67),
+# every one equally likely (R79-3 (a): all weights 0 or 1, HIGH for monsters; for the self-stab UNVERIFIED). Row: all 91
+# keepable mods. Each mod's effect on the PLAYER is its twin's stats read as the player's own lines (WHISPERS_STATS, PoB
+# names checked in ModCache: DamageGainAs<X> BASE, CritChance / Accuracy / Speed / PhysicalDamage INC, EnemyIgnite /
+# ShockChance BASE). The expected value is the pool's LINEAR average: each line at its value / N (a mean of lines, not of
+# DPS: close for small shares; MEDIUM-LOW). Kinds "ally_aura" (Speed Aura 20%, Physical Damage Aura 40%) count only in a
+# row: whether the holder's own monster aura buffs the holder is UNVERIFIED. Not counted (labelled, lower): "all damage
+# can Ignite / Shock" flags (a flag can't be averaged), Armour Break (Shattering), every object / ground / burst / self_buff
+# mod (no stats to read: 0 in the mean, still in N), every defence.
+# THE UPTIME (no flat rate): one self-stab before the fight (its 5 s cast and 20% Life paid outside it), lasting the
+# skill's own duration (PoB's row for it, the build's duration modifiers in), over the build's own fight length (the boss
+# pool / Full DPS): min(1, duration / fight). Row: re-stab in the fight for full uptime, at its cast time per duration.
+WHISPERS_SOURCE = "passive:As the Whispers Demand"
+WHISPERS_GRANT = "Grants Skill: Ritual Sacrifice"
+WHISPERS_ENTRY = "model-covu8-whispers-random-modifier"
+WHISPERS_SKILL = "Ritual Sacrifice"
+WHISPERS_STATS: dict[str, tuple[str, str, float]] = {  # twin stat -> (PoB name, type, per unit)
+    "non_skill_base_all_damage_%_to_gain_as_fire": ("DamageGainAsFire", "BASE", 1.0),
+    "non_skill_base_all_damage_%_to_gain_as_cold": ("DamageGainAsCold", "BASE", 1.0),
+    "non_skill_base_all_damage_%_to_gain_as_lightning": ("DamageGainAsLightning", "BASE", 1.0),
+    "non_skill_base_all_damage_%_to_gain_as_chaos": ("DamageGainAsChaos", "BASE", 1.0),
+    "critical_strike_chance_+%": ("CritChance", "INC", 1.0),
+    "accuracy_rating_+%": ("Accuracy", "INC", 1.0),
+    "attack_and_cast_speed_+%": ("Speed", "INC", 1.0),
+    "physical_damage_+%": ("PhysicalDamage", "INC", 1.0),
+    "always_ignite": ("EnemyIgniteChance", "BASE", 100.0),
+    "always_shock": ("EnemyShockChance", "BASE", 100.0),
+}
+
+
+def whispers_pool(catalog: dict | None = None, every: bool = False) -> list[str]:
+    """(COVU8) The self-stab's pool (above): the catalog's mods rolling on an ordinary Rare ("default" weight > 0), or
+    `every` keepable mod."""
+    mods = (catalog or beast_catalog())["mods"]
+    return sorted(k for k, m in mods.items()
+                  if every or any(t == "default" and number(w) > 0 for t, w in m.get("spawn") or []))
+
+
+def whispers_average(pool: list[str], kinds: set[str], catalog: dict | None = None) -> dict[tuple[str, str], float]:
+    """(COVU8) {(PoB name, type): the pool's mean value} over `pool`, reading the twin stats of mods of `kinds`."""
+    mods = (catalog or beast_catalog())["mods"]
+    total: dict[tuple[str, str], float] = {}
+    for mod_id in pool:
+        m = mods.get(mod_id) or {}
+        if m.get("kind") not in kinds:
+            continue
+        for stat, value in (m.get("twin_stats") or {}).items():
+            if stat in WHISPERS_STATS:
+                name, kind, per = WHISPERS_STATS[stat]
+                v = number(value[1] if isinstance(value, list) else value) * per
+                total[(name, kind)] = total.get((name, kind), 0.0) + v
+    n = len(pool)
+    return {key: v / n for key, v in total.items()} if n else {}
+
+
+def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fight: float | None,
+                            catalog: dict | None = None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(COVU8, above) (mods, notes) for As the Whispers Demand's self-stab. `lines` the build's sourceLines; `duration`
+    Ritual Sacrifice's buff duration in s (PoB's row), `cast` its cast time, `fight` the build's fight length in s (None:
+    not known, full uptime said)."""
+    if WHISPERS_ENTRY in forbidden or not any(
+            str(e.get("source")) == WHISPERS_SOURCE and str(e.get("text", "")).strip() == WHISPERS_GRANT for e in lines):
+        return [], []
+    catalog = catalog or beast_catalog()
+    pool, every = whispers_pool(catalog), whispers_pool(catalog, every=True)
+    mean = whispers_average(pool, {"stat"}, catalog)
+    aura = whispers_average(pool, {"stat", "ally_aura"}, catalog)
+    wide = whispers_average(every, {"stat"}, catalog)
+    duration = max(number(duration), 0.0)
+    if duration <= 0:
+        uptime, up_how = 0.0, "Ritual Sacrifice has no duration in PoB's row: 0"
+    elif fight is None or fight <= 0:
+        uptime, up_how = 1.0, f"one self-stab before the fight lasts {duration:g} s (the fight's length not known: all of it)"
+    else:
+        uptime = min(1.0, duration / fight)
+        up_how = f"one self-stab before the fight lasts {duration:g} s of the build's {fight:,.0f} s fight: {uptime:.0%}"
+
+    def show(values: dict) -> str:
+        return ", ".join(f"{name} {kind} {v * uptime:+.2f}" for (name, kind), v in sorted(values.items())) or "none"
+    mods = [raw_mod(name, kind, v * uptime, tag=WHISPERS_ENTRY) for (name, kind), v in sorted(mean.items())
+            if abs(v * uptime) > 1e-9]
+    restab = f"{cast / duration:.1%} of the fight casting it" if duration > 0 and cast > 0 else "its cast time unknown"
+    return mods, [{
+        "label": "As the Whispers Demand: Ritual Sacrifice's random Modifier (expected)*", "value": show(mean),
+        "entry": WHISPERS_ENTRY, "confidence": "LOW",
+        "basis": (f"PoB scores no buff from the self-stab (0 before). No Rare corpse on a pinnacle boss, so the self-stab "
+                  f"(20% of your Life) gives one random monster Modifier; the pool (UNVERIFIED which): the {len(pool)} that "
+                  f"roll on an ordinary Rare, each equally likely, their player twins' stats averaged line by line (a "
+                  f"linear mean, MEDIUM-LOW) x the uptime ({up_how}). Rows: the holder's own monster auras too "
+                  f"(UNVERIFIED) {show(aura)}; the pool all {len(every)} keepable mods {show(wide)}; re-stab in the fight "
+                  f"for full uptime at {restab}. Not counted (lower): the 'all damage can Ignite / Shock' flags, Armour "
+                  "Break, object / ground / burst mods, every defence"),
+        "play": (f"Self-stab with Ritual Sacrifice just before the boss (it costs 20% of Life, {cast:g} s): with it the "
+                 f"expected {show(mean)}; without it 0")}]

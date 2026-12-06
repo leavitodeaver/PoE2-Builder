@@ -68,3 +68,35 @@ def test_doubled_on_demon_add(monkeypatch):
 def test_ledger_entry_present():
     text = (ROOT / "ledger" / "entries" / "items-covu8.yaml").read_text(encoding="utf-8")
     assert f"id: {models.ZEALOUS_ENTRY}" in text
+
+
+WHISPERS = [{"source": "passive:As the Whispers Demand", "text": "Grants Skill: Ritual Sacrifice"}]
+
+
+def test_whispers_needs_the_node():
+    assert models.whispers_modifier_model([{"source": "passive:X", "text": "Grants Skill: Ritual Sacrifice"}],
+                                          82, 5, 60) == ([], [])
+
+
+def test_whispers_pool_and_mean():
+    pool = models.whispers_pool()
+    assert len(pool) == 67 and len(models.whispers_pool(every=True)) == 91
+    mean = models.whispers_average(pool, {"stat"})
+    # four "gain 40% as extra" mods, one Increased Speed (30%), one +300% crit chance, over 67
+    assert mean[("DamageGainAsFire", "BASE")] == pytest.approx(40 / 67)
+    assert mean[("Speed", "INC")] == pytest.approx(30 / 67)
+    assert mean[("CritChance", "INC")] == pytest.approx(300 / 67)
+    assert ("PhysicalDamage", "INC") not in mean  # the aura: a row only
+
+
+@pytest.mark.parametrize("duration,fight,uptime", [(82, 60, 1.0), (82, 164, 0.5), (0, 60, 0.0)])
+def test_whispers_uptime_from_the_build(duration, fight, uptime):
+    mods, notes = models.whispers_modifier_model(WHISPERS, duration, 5, fight)
+    speed = sum(m["value"] for m in mods if m["name"] == "Speed")
+    assert speed == pytest.approx(round(30 / 67 * uptime, 5), abs=1e-4)
+    assert notes[0]["entry"] == models.WHISPERS_ENTRY and "without it 0" in notes[0]["play"]
+
+
+def test_whispers_ledger_entry():
+    text = (ROOT / "ledger" / "entries" / "items-covu8.yaml").read_text(encoding="utf-8")
+    assert f"id: {models.WHISPERS_ENTRY}" in text

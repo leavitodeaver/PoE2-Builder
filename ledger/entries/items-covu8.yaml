@@ -27,3 +27,25 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (EnemyExplode, radius 22)",
             "data/game-26650308/tables/PassiveSkills.json (AscendancyMercenary2Notable7)"]
   status: proposed
+
+- id: model-covu8-whispers-random-modifier
+  title: "As the Whispers Demand: Ritual Sacrifice's self-stab buys one random monster Modifier, valued as the pool's expected value over the build's own uptime (models.whispers_modifier_model)"
+  kind: model
+  model: skill_models
+  stats: ["head_hunt_without_a_corpse", "head_hunt_%_life_to_remove_on_self_stab"]
+  skill: ["Ritual Sacrifice"]
+  confidence: LOW
+  notes: >-
+    COVU8 (COVU7's NOTE: an undercount). AscendancyHuntress3Notable7 grants Ritual Sacrifice (level 1) and lets it be used
+    without a corpse: "gain a single random Modifier at the cost of your own life force" (20% of Life). No Rare corpse on
+    a pinnacle boss (the presets' adds are Normal), so the self-stab is the play; PoB scores no buff from it. Pool
+    (UNVERIFIED which the self-stab draws): BEAST1's catalog mods rolling on an ordinary Rare (67), equally likely (R79-3);
+    each mod's PlayerMonster twin stats as the player's lines (DamageGainAs<X>, CritChance, Accuracy, Speed,
+    PhysicalDamage, Ignite / Shock chance), averaged line by line (MEDIUM-LOW). Uptime: one stab before the fight, the
+    skill's own duration over the build's fight length (no flat rate). Rows: own auras (UNVERIFIED), all 91 mods, re-stab
+    in the fight. Not counted (lower): the all-damage-can flags, Armour Break, object / ground / burst mods, defences.
+  sources: ["builder/search/models.py (WHISPERS_STATS, whispers_pool, whispers_average, whispers_modifier_model)",
+            "builder/data/beast_mods.json (BEAST1's catalog)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (RitualSacrificePlayer)",
+            "data/game-26650308/tables/ActiveSkills.json (ritual_sacrifice)"]
+  status: proposed

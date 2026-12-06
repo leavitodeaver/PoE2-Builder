@@ -10174,6 +10174,16 @@ class Assumptions:
                 models.number(bosses.defence_vars(zi_boss)["enemyArmour"]),
                 models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
             mods, notes = mods + zi_mods, notes + zi_notes
+        if any(str(e.get("source")) == models.WHISPERS_SOURCE for e in source_lines):  # (COVU8: the self-stab's Modifier)
+            wd_skill = next((s for s in found if s.name == models.WHISPERS_SKILL and s.group is not None), None)
+            wd_row = (next((r for r in build.call("useRates", indices=[wd_skill.group])["rates"]
+                            if r.get("name") == models.WHISPERS_SKILL), {}) if wd_skill is not None else {})
+            wd_full = models.number(stats.get("FullDPS"))
+            wd_fight = conditions_mod.boss_pool(bosses.of(stats).name) / wd_full if wd_full > 0 else None
+            wd_mods, wd_notes = models.whispers_modifier_model(
+                source_lines, models.number(wd_row.get("duration")), models.number(wd_row.get("castTime")) or 5.0,
+                wd_fight, forbidden=forbidden)
+            mods, notes = mods + wd_mods, notes + wd_notes
         reload_mods, reload_notes = ([], []) if main is not None and main.name == models.HAILSTORM_ROUNDS else (
             models.reloaded_recently_model([e["text"] for e in source_lines], stats))  # (MECHB31, MB-6; MECHB59: Hailstorm's row)
         mods, notes = mods + reload_mods, notes + reload_notes
