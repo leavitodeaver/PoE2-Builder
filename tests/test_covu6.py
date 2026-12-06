@@ -6,6 +6,8 @@ import yaml
 
 from builder.search import models
 
+ROOT = Path(__file__).resolve().parents[1]  # (COVU7: absolute; PobEngine() in a run's engine test moves the working folder)
+
 PERMAFROST = models.Skill.of({"name": "Permafrost Bolts", "group": 1})
 HAZ = ["32% increased Hazard Damage", "16% increased Hazard Damage", "Hazards have 15% chance to rearm after they are triggered",
        "Hazards have 5% chance to rearm after they are triggered", "10% reduced Hazard Damage", "20% increased Hazard Duration"]
@@ -59,7 +61,7 @@ def test_hazard_shred_model():
 
 
 def test_ledger_entries():
-    entries = yaml.safe_load(Path("ledger/entries/items-covu6.yaml").read_text(encoding="utf-8"))
+    entries = yaml.safe_load((ROOT / "ledger" / "entries" / "items-covu6.yaml").read_text(encoding="utf-8"))
     ids = {e["id"] for e in entries}
     assert ids == {"model-covu6-permafrost-cone-hazard", "model-covu6-hazard-shred", "unreachable-covu6-summon-companion-alt-quality",
                    "model-covu6-ruzhan-trap-runes-tornado-ticks", "gem-stat-covu6-deception-clone-cast-speed",
