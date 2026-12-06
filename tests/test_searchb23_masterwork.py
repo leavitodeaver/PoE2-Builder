@@ -86,3 +86,17 @@ def test_the_shopping_list_says_a_rune_is_upgraded():
     assert body["price"] == pytest.approx(0.08 + 1.11) and "Greater Body Rune" in body["route"]
     assert "Masterwork" in body["confidence"]
     assert desert["price"] == 0.5 and "route" not in desert  # (the market is cheaper there)
+
+
+def test_r98_10_exceptions_have_no_route_and_one_tier_per_masterwork(monkeypatch):
+    """RESEARCH98 R98-10: one tier per Masterwork (used up); no next tier for five Greater runes."""
+    monkeypatch.setenv(rares.SWITCH_MASTERWORK, "1")
+    for name in ("Greater Rune of Leadership", "Greater Rune of Tithing", "Greater Rune of Alacrity",
+                 "Greater Rune of Nobility", "Greater Tempered Rune"):
+        prices = {name: 0.01, "Masterwork Rune": 0.5}
+        perfect = name.replace("Greater ", "Perfect ")
+        assert lower_tier(perfect) is None and rares.upgrade_price(perfect, prices) == (None, 0)
+    assert lower_tier("Greater Tempered Rune") == "Tempered Rune"  # (its own chain below still works)
+    prices = {"Lesser Storm Rune": 0.01, "Masterwork Rune": 0.1}
+    assert rares.upgrade_price("Perfect Storm Rune", prices) == (pytest.approx(0.31), 3)  # (Lesser -> Perfect: three)
+    assert rares.upgrade_note("Perfect Storm Rune", 3).startswith("Bought as a Lesser Storm Rune and upgraded with 3 ")

@@ -1129,14 +1129,17 @@ SEALED_ITEM = re.compile(r"^(?:Corrupted|Sanctified)\s*$", re.M)
 # "rune_upgrade" besides Rune Paint's mana cost is this display stat). The line moves no number itself (the upgraded rune
 # is its own line, read by PoB), but it is a cheaper ROUTE to a higher-tier rune: on the 6 Dec exchange snapshot every
 # Perfect rune costs 2.6-7.6 and a Greater rune + a Masterwork Rune ~1.12, so the search overprices Perfect runes
-# (a budget-bound build is denied them). UNVERIFIED: poe2db names no tier ("any tiered Rune"), and a working Greater ->
-# Perfect upgrade would leave that price gap to arbitrage, so the market hints it may not work (or may not be 1:1): OFF
-# by default (POE2_SEARCH_MASTERWORK=1 turns it on); a RESEARCH question.
+# (a budget-bound build is denied them). RESEARCH98 R98-10 (research/masterwork-rune-upgrade-r98.md, 6 Dec): a Masterwork
+# Rune upgrades a socketed rune by EXACTLY ONE tier along its one next-tier link (MEDIUM-HIGH) and is used up (MEDIUM), so
+# Lesser -> Perfect takes three; Greater -> Perfect works for 15 of 20 Greater runes: Greater Rune of Leadership / Tithing
+# / Alacrity / Nobility (not in TIERED_RUNES: no chain) and Greater Tempered Rune (TOP_TIER) have no next tier. OFF by
+# default (POE2_SEARCH_MASTERWORK=1 turns it on) until its probe.
 SWITCH_MASTERWORK = "POE2_SEARCH_MASTERWORK"
 MASTERWORK = "Masterwork Rune"
 TIERED_RUNES = frozenset({"Desert", "Glacial", "Storm", "Iron", "Body", "Mind", "Rebirth", "Inspiration", "Stone", "Vision",
                           "Robust", "Adept", "Resolve", "Tempered", "Ward", "Charging"})
 RUNE_TIER_PREFIXES = ("Lesser ", "", "Greater ", "Perfect ")
+TOP_TIER = {"Tempered": 2}  # (R98-10: a family whose chain stops below Perfect: its highest tier's index)
 
 
 def masterwork_enabled() -> bool:
@@ -1173,6 +1176,8 @@ def lower_tier(name: str) -> str | None:
     if not match or match.group(2) not in TIERED_RUNES:
         return None
     tier = RUNE_TIER_PREFIXES.index(match.group(1) or "")
+    if tier > TOP_TIER.get(match.group(2), len(RUNE_TIER_PREFIXES) - 1):
+        return None  # (no such tier: nothing upgrades into it)
     return f"{RUNE_TIER_PREFIXES[tier - 1]}{match.group(2)} Rune" if tier else None
 
 
