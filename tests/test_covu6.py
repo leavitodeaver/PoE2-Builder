@@ -61,5 +61,15 @@ def test_hazard_shred_model():
 def test_ledger_entries():
     entries = yaml.safe_load(Path("ledger/entries/items-covu6.yaml").read_text(encoding="utf-8"))
     ids = {e["id"] for e in entries}
-    assert ids == {"model-covu6-permafrost-cone-hazard", "model-covu6-hazard-shred", "unreachable-covu6-summon-companion-alt-quality"}
-    assert all(e["status"] == "proposed" and (e.get("stats") or e.get("match")) for e in entries)
+    assert ids == {"model-covu6-permafrost-cone-hazard", "model-covu6-hazard-shred", "unreachable-covu6-summon-companion-alt-quality",
+                   "model-covu6-ruzhan-trap-runes-tornado-ticks"}
+    assert all(e["status"] in ("proposed", "pending_hook") and (e.get("stats") or e.get("match")) for e in entries)
+
+
+def test_ruzhan_trap_factor():
+    hits, how = models.ruzhan_trap_factor(0.3)
+    assert math.isclose(hits, 8 * (1.1 / 5) ** 2 * 4000 / 700) and "level-2 tick" in how and "0.00 if the runes" in how
+    big, how = models.ruzhan_trap_factor(1.5)  # (r + 0.8 >= 2 m: the clear-distance row keeps the hits)
+    assert math.isclose(big, 8 * (2.3 / 5) ** 2 * 4000 / 700) and f"{big:.2f} if the runes" in how
+    assert math.isclose(models.ruzhan_trap_factor(0.3, 2)[0], 8 * (1.1 / 5) ** 2 * 4000 / 510)
+    assert models.ruzhan_trap_factor(10.0)[0] == 8 * 4000 / 700  # (at most the 8 runes)

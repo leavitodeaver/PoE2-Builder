@@ -48496,3 +48496,50 @@ def hazard_shred_model(texts: list[str], stats: dict, main: Skill | None, rates:
                   f"(a Poisson clock; evenly spaced {upper:.0%}, the upper row). PoB's condition box is never set: 0 before"),
         "play": (f"Keep a Hazard skill under the boss: with it {lines} at {share:.0%}; without it 0"
                  if rate > 0 else "Add a Hazard skill (Spearfield, Caltrops, ...) to switch the lines on")}]
+
+
+# (COVU6, 5 Dec 2026; coverage: fire_djinn_flame_rune_tick_rate_ms, djinn_fire_rune_minimum_target_distance) Ruzhan's
+# Trap (the Barya of Ruzhan Command FireRuneFireDjinn). MECH83's djinn_commands_model scores it 0 ("its runes erupt only
+# when an enemy steps on one; a boss standing still at the target isn't taken to walk onto them"). The game files say
+# more (game 26650308 GrantedEffectStatSets FireRuneFireDjinn / FireRuneHazardFireDjinn / FireRuneTornadoFireDjinn; PoB
+# minion.lua 1876-2010, sets Projectile / Rune / Tornado; ActiveSkills djinn_fire_rune: "hurl his greatsword, spreading
+# hazardous runes on the ground where it lands. If an enemy steps on a rune, it erupts in a fiery tornado"):
+#   - the sword lands at the target (projectiles_fire_at_ground) and spreads fire_djinn_number_of_flame_runes_placed 8
+#     runes over its 5 m area (active_skill_base_area_of_effect_radius 50 on the Projectile set; the spread's shape
+#     isn't in the files: evenly over the circle, MEDIUM-LOW);
+#   - a rune is a HAZARD (is_hazard; radius 0.8 m, 6 s): an enemy touching it sets it off. MECHB33's reading for every
+#     other Hazard skill (Spearfield, Conductive Runes: hazards_on_boss) counts those under the boss's footprint as set
+#     off at once; the same here, so the runes the boss sets off a use = 8 x ((r + 0.8) / 5)^2 (r the scored boss's hit
+#     radius, bosses.hit_radius), at most 8;
+#   - each makes a tornado (FireRuneTornadoFireDjinn: 1.2 m, 4 s, +400% Ignite chance) that hits every
+#     fire_djinn_flame_rune_tick_rate_ms (GrantedEffectStatSetsPerLevel: 700 ms at the skill's level 1, 510 at level 2;
+#     PoB lists the stat and reads it nowhere): 4 / 0.7 = 5.7 hits on a boss standing in it (the tornado taken to stay
+#     put, UNVERIFIED);
+#   - djinn_fire_rune_minimum_target_distance 20 (2 m): its meaning isn't in any description (UNVERIFIED): the headline
+#     reads it as the throw's minimum range; ROW: runes kept 2 m clear of the target, so a boss of r + 0.8 < 2 m sets none
+#     off standing still (0, MECH83's number).
+# So the Trap's tornado hits a use = runes set off x ticks (MECH83's `each` is one tornado hit, PoB's set 3). The boss
+# walking into more runes later isn't counted (a lower bound). Moves: Disciple of Varashta builds with Barya of Ruzhan
+# and the Trap notable. WAITS a one-line hook in MECH83's FireRuneFireDjinn branch (HOOKS.md).
+RUZHAN_RUNES, RUZHAN_SPREAD, RUZHAN_RUNE_REACH = 8.0, 5.0, 0.8  # runes a use; m: their spread; m: a rune's radius
+RUZHAN_TORNADO_SECONDS = 4.0
+RUZHAN_TICK_MS = {1: 700.0, 2: 510.0}  # fire_djinn_flame_rune_tick_rate_ms by the skill's level
+RUZHAN_CLEAR = 2.0  # m: djinn_fire_rune_minimum_target_distance 20, the row's reading
+
+
+def ruzhan_trap_factor(radius: float, level: int = 1) -> tuple[float, str]:
+    """(COVU6, above) (tornado hits on the boss a use of Ruzhan's Trap, how) for a boss of hit radius `radius` m."""
+    tick = RUZHAN_TICK_MS.get(level, RUZHAN_TICK_MS[max(RUZHAN_TICK_MS)] if level > 1 else RUZHAN_TICK_MS[1])
+    ticks = RUZHAN_TORNADO_SECONDS * 1000 / tick
+    reach = max(0.0, number(radius)) + RUZHAN_RUNE_REACH
+    runes = min(RUZHAN_RUNES, RUZHAN_RUNES * (reach / RUZHAN_SPREAD) ** 2)
+    hits = runes * ticks
+    fast = runes * RUZHAN_TORNADO_SECONDS * 1000 / RUZHAN_TICK_MS[2]
+    clear = 0.0 if reach < RUZHAN_CLEAR else hits
+    return hits, (f"its {RUZHAN_RUNES:g} runes (Hazards, 0.8 m) spread over the sword's {RUZHAN_SPREAD:g} m at the target: "
+                  f"{runes:.2f} under the boss's footprint ({number(radius):g} m) go off at once, as MECHB33 reads every "
+                  f"Hazard skill; each a tornado hitting every {tick:g} ms for {RUZHAN_TORNADO_SECONDS:g} s: "
+                  f"{hits:.2f} tornado hits a use (MEDIUM-LOW; COVU6). Rows: {fast:.2f} at the level-2 tick "
+                  f"({RUZHAN_TICK_MS[2]:g} ms); {clear:.2f} if the runes keep {RUZHAN_CLEAR:g} m clear of the target "
+                  "(djinn_fire_rune_minimum_target_distance read that way, UNVERIFIED); the boss walking onto more "
+                  "isn't counted")

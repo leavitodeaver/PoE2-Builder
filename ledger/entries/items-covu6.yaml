@@ -67,3 +67,24 @@
   sources: ["scratch/manager/research/summon-companion-live-r94.md (R94-7)", "data/game-26650308/tables SkillGems 364 / BaseItemTypes 3935",
             "https://poe2db.tw/us/Summon_Companion"]
   status: proposed
+
+# (pending_hook: waits the HOOKS.md line in MECH83's djinn_commands_model, its FireRuneFireDjinn branch)
+- id: model-covu6-ruzhan-trap-runes-tornado-ticks
+  title: "Ruzhan's Trap: its Hazard runes under the boss's footprint and each tornado's ticks (models.ruzhan_trap_factor; MECH83 scored 0)"
+  kind: model
+  model: skill_models
+  stats: ["fire_djinn_flame_rune_tick_rate_ms", "djinn_fire_rune_minimum_target_distance"]
+  skill: ["Ruzhan's Trap"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU6. Game 26650308 GrantedEffectStatSets FireRuneFireDjinn (sword landing at the target, 8 runes, 5 m area,
+    djinn_fire_rune_minimum_target_distance 20), FireRuneHazardFireDjinn (is_hazard, 0.8 m, 6 s) and
+    FireRuneTornadoFireDjinn (1.2 m, 4 s); fire_djinn_flame_rune_tick_rate_ms 700 / 510 at levels 1 / 2
+    (GrantedEffectStatSetsPerLevel 33059 / 33060; PoB lists it, reads it nowhere). MECH83 scored the Trap 0 (a still boss
+    steps on no rune); MECHB33 counts every other Hazard skill's hazards under the boss's footprint as set off at once, so
+    the same here: 8 x ((r + 0.8) / 5)^2 runes a use, each a tornado of 4 s / 0.7 s = 5.7 hits (the tornado staying put,
+    UNVERIFIED). Rows: the level-2 tick; 0 if the minimum target distance keeps runes 2 m clear of the target (its
+    meaning UNVERIFIED: a RESEARCH question). WAITS the hook (HOOKS.md).
+  sources: ["builder/search/models.py (RUZHAN_*, ruzhan_trap_factor)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua:1876-2010",
+            "data/game-26650308/tables/GrantedEffectStatSets.json / GrantedEffectStatSetsPerLevel.json"]
+  status: pending_hook
