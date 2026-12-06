@@ -19848,7 +19848,17 @@ class Assumptions:
     # ticks them (inner.py skips item-granted groups); an import's tick is taken off unless a model of ours chose the group
     # (extra_groups). Bloodbarrier's Corrupted Blood at the build's Block rate is not counted (an UNDERCOUNT, labelled:
     # a block-rate model to come); on-kill explosions of the preset's adds not counted either (labelled).
-    UNTICK_SKILLS = ("Bloodbarrier", "On Kill Monster Explosion")
+    # (MECHB114; the manager 5 Dec 20:20, RESEARCH96 R96-1) Murkshaft's Bursting Fen Toad: "25% chance to Trigger this
+    # Skill on Kill" (trigger_toad_spawn_chance_%), so 0 on a lone boss (only the preset's adds dying near the boss feed
+    # it: SEARCHB22's models.fen_toad_model, which counts it where it is on the base); PoB scores a ticked one at its
+    # castTime 1 all fight (an OVERCOUNT on an import that ticks it, UNVERIFIED in size).
+    UNTICK_SKILLS = ("Bloodbarrier", "On Kill Monster Explosion", "Bursting Fen Toad")
+    UNTICK_WHY = {
+        "Bursting Fen Toad": ("an imported build had Bursting Fen Toad in Full DPS, which PoB counts as cast once a second "
+                              "all fight; the toad comes only on a Kill (25% chance, RESEARCH96 R96-1), so 0 on a lone "
+                              "boss; its toads from the preset's adds dying near the boss are the fen toad model's, where "
+                              "present (not counted here)"),
+    }
 
     def untick_imported(self) -> bool:
         """Take an import's Full DPS tick off the groups above (True if any changed); notes in self.untick_notes."""
@@ -19864,10 +19874,11 @@ class Assumptions:
             changed = True
             self.untick_notes.append({
                 "label": f"{hit}: the build's own Full DPS tick taken off*", "value": 0, "confidence": "MEDIUM",
-                "basis": (f"an imported build had {hit} in Full DPS, which PoB counts all fight (RESEARCH40 R40-13: "
-                          "Bloodbarrier's Corrupted Blood on Block added 630 DPS to a 38.5 DPS build in probe "
-                          "POE2T4756); not counted: its damage at the build's real Block / kill rate (an UNDERCOUNT, a "
-                          "model to come)")})
+                "basis": self.UNTICK_WHY.get(hit) or (
+                    f"an imported build had {hit} in Full DPS, which PoB counts all fight (RESEARCH40 R40-13: "
+                    "Bloodbarrier's Corrupted Blood on Block added 630 DPS to a 38.5 DPS build in probe "
+                    "POE2T4756); not counted: its damage at the build's real Block / kill rate (an UNDERCOUNT, a "
+                    "model to come)")})
         return changed
 
     def damage_sets(self) -> bool:

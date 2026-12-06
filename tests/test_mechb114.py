@@ -54,3 +54,23 @@ def test_totem_boss_kills_weights_the_splinters_life(monkeypatch):
     monkeypatch.setattr(models, "TOTEM_SPLINTER_LIFE", False)
     assert assumptions.totem_boss_kills(Build(), [totem], None, {"Shockwave Totem": {"totemLife": 1000.0}},
                                         {"_boss": "x"})["Shockwave Totem"][0] == pytest.approx(1.0)
+
+
+def test_an_imported_fen_toad_tick_is_taken_off():
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+    sets = []
+
+    class Build:
+        def groups(self):
+            return [{"index": 3, "fullDPS": True, "label": "", "skills": [{"name": "Bursting Fen Toad"}]},
+                    {"index": 4, "fullDPS": True, "label": "", "skills": [{"name": "Lightning Arrow"}]}]
+
+        def set_group(self, **kw):
+            sets.append(kw)
+    me = SimpleNamespace(build=Build(), extra_groups=set(), UNTICK_SKILLS=assumptions.Assumptions.UNTICK_SKILLS,
+                         UNTICK_WHY=assumptions.Assumptions.UNTICK_WHY)
+    assert assumptions.Assumptions.untick_imported(me)
+    assert sets == [{"index": 3, "fullDPS": False}]
+    assert "on a Kill" in me.untick_notes[0]["basis"]
