@@ -80,3 +80,38 @@ def test_doedres_dark_design_has_no_grantor_so_its_open_rows_are_unreachable():
     """(RESEARCH93 R93-4, HIGH; checked again by COV73 in game 26650308's tables; patch 0.5.0)"""
     assert "TriggeredCurseZoneHazardExplosionPlayer" in coverage.NO_GRANTOR_SKILLS
     assert "0.5.0" in coverage.NO_GRANTOR_SKILLS["TriggeredCurseZoneHazardExplosionPlayer"]
+
+
+def test_the_full_life_hook_takes_wanteds_own_names():
+    """(COV73 fix; TRAIN169 / POE2T13219 / 12812) the hook sits in Assumptions.wanted(), where `main` is the main skill's
+    NAME (main_skill()) and the build's lines are `texts`: db8088ee read `main.name` and `line_texts` there."""
+    import ast
+    import inspect
+    import textwrap
+
+    from builder.search.assumptions import Assumptions
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(Assumptions.wanted)))
+    assigned = {t.id for node in ast.walk(tree) if isinstance(node, ast.Assign) for t in node.targets
+                if isinstance(t, ast.Name)}
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+             and getattr(node.func, "id", None) == "full_life_cannot_evade"]
+    assert len(calls) == 1
+    args = [a.id for a in calls[0].args[1:] if isinstance(a, ast.Name)]
+    assert args == ["main", "texts"] and {"main", "texts"} <= assigned
+
+
+def test_the_full_life_reader_takes_a_skill_name():
+    from builder.search import assumptions
+
+    class Fake:
+        enemy_full_life_up = (0.5, "test")
+
+        def call(self, name, **_kw):
+            return {"HitChance": 50.0}
+
+        def groups(self):
+            return []
+
+    mods, notes = assumptions.full_life_cannot_evade(Fake(), "Rake", [LINE])
+    assert [(m["name"], round(m["value"], 6)) for m in mods] == [("Damage", 50.0)]

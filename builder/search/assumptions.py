@@ -12032,7 +12032,7 @@ class Assumptions:
         frost_mods, frost_notes = self.frostflame(main, skills)  # (MECH-B: Frostflame Nova's ice while Ignited, MECHB13)
         hit_cut(self.build, frost_mods, main)  # (MECHB52: its ice's hits a second, when it is the main skill)
         mods, notes = mods + frost_mods, notes + frost_notes
-        evade_mods, evade_notes = full_life_cannot_evade(self.build, main.name if main else None, line_texts)  # (COV73)
+        evade_mods, evade_notes = full_life_cannot_evade(self.build, main, texts)  # (COV73: main is the skill name here)
         mods, notes = mods + evade_mods, notes + evade_notes
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
