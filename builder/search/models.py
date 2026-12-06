@@ -44122,10 +44122,31 @@ def perfect_releases(main: Skill | None) -> bool:
     return main.name in PERFECT_SETS and main.stat_set in PERFECT_SETS[main.name][0]
 
 
+# (MECHC98; AUDIT60 A60-35, a raised headline on a play assumption) Tasalio's Rhythm's 5 stacks (and Perfection's) rest on
+# a player who NEVER misses a Perfect Timing: one miss clears every stack, and Rhythm's window is 30% shorter a stack, so
+# at 5 stacks it is 0.7^5 = 17% of the window (x2 by the gem's own perfect_timing_window_ms_+% 100; longer with "Skills
+# have a N% longer Perfect Timing window" lines: UniquePerfectTimingWindow1's helmet 100-150%, and the flask's "during
+# effect" 80-120%, read whole when present, its uptime not read: the upper reading). How often a player misses that
+# window is game-decided and has no data: the headline keeps the play strategy (5 stacks, never misses) labelled LOW,
+# with rows at 4 / 3 / 0 held stacks; the miss rate is a question named for the manager (CLAUDE.md's flat-rate rule).
+# (checked: Stats ids holding perfect_timing, game 26744644: perfect_timing_window_ms_+% on UniquePerfectTimingWindow1;
+# local_flask_grant_perfect_timing_window_+%_during_flask_effect on UniquePerfectTimingWindowDuringFlaskEffect1; no
+# PassiveSkills row; PoB Uniques helmet.lua 288 / flask.lua 35.)
+PERFECT_WINDOW = re.compile(r"^Skills have (?:a )?(\d+(?:\.\d+)?)% (longer|shorter) Perfect Timing window"
+                            r"(?: during effect)?$", re.I)
+TASALIO_WINDOW_LESS, TASALIO_OWN_WINDOW = 0.30, 100.0  # a stack; the gem's own perfect_timing_window_ms_+%
+
+
+def perfect_window_pct(texts: list[str]) -> float:
+    """The build's "Skills have a N% longer / shorter Perfect Timing window" lines, summed (see above)."""
+    return sum(float(m.group(1)) * (1 if m.group(2).lower() == "longer" else -1)
+               for t in texts or () if (m := PERFECT_WINDOW.match(str(t).strip())))
+
+
 def perfection_model(main: Skill | None, supports: list[str], speed: float,
-                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                     forbidden: set[str] = frozenset(), texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """Perfection's and Tasalio's Rhythm's stacks on the main skill's group (see above); `speed` the main skill's uses a
-    second. Returns (mods, notes)."""
+    second; `texts` the build's lines (the Perfect Timing window lines, A60-35). Returns (mods, notes)."""
     have = [s for s in (PERFECTION, TASALIO) if s in (supports or [])]
     if main is None or not have or PERFECTION_ENTRY in forbidden:
         return [], []
@@ -44142,23 +44163,35 @@ def perfection_model(main: Skill | None, supports: list[str], speed: float,
         refreshed = float(PERFECTION_STACKS) if speed * PERFECTION_SECONDS >= 1 else own
         mods.append(raw_mod("Damage", "MORE", PERFECTION_MORE * own, tag=PERFECTION_ENTRY))
         notes.append({"label": f"Perfection: {own:.2f} stacks from {main.name}'s perfect releases*",
-                      "value": f"{PERFECTION_MORE * own:.1f}% more Damage (all your damage)", "confidence": "MEDIUM",
+                      "value": f"{PERFECTION_MORE * own:.1f}% more Damage (all your damage)",
+                      "confidence": "LOW (a player who never misses a Perfect Timing; the miss rate has no data)",
                       "entry": PERFECTION_ENTRY,
                       "basis": (f"{speed:.2f} perfect releases a second x {PERFECTION_SECONDS:g} s a stack, at most "
                                 f"{PERFECTION_STACKS} (KeywordPopups PerfectionBuff), each stack its own 10 s (UNVERIFIED, "
                                 f"the lower reading); row, a new stack refreshing the others: {refreshed:.0f} stacks, "
-                                f"{PERFECTION_MORE * refreshed:.0f}% more; without it 0"),
+                                f"{PERFECTION_MORE * refreshed:.0f}% more; any missed Perfect Timing clears them (the "
+                                "headline: never missed, LOW; rows: " + ", ".join(
+                                    f"{k:g} held: {PERFECTION_MORE * k:g}% more" for k in (2, 1, 0) if k < own)
+                                + "); without it 0"),
                       "play": f"Release {main.name} with Perfect Timing every use: a miss clears every Perfection stack."})
     if TASALIO in have:
         more = TASALIO_MORE * TASALIO_STACKS
+        lines = perfect_window_pct(texts or [])
+        window = (1 + (TASALIO_OWN_WINDOW + lines) / 100) * (1 - TASALIO_WINDOW_LESS) ** TASALIO_STACKS
         mods.append(raw_mod("Damage", "MORE", more, main.name, tag=PERFECTION_ENTRY))
         notes.append({"label": f"{main.name}: Tasalio's Rhythm at {TASALIO_STACKS} stacks*",
-                      "value": f"{more:.0f}% more Damage", "confidence": "MEDIUM",
+                      "value": f"{more:.0f}% more Damage",
+                      "confidence": "LOW (a player who never misses a 5-stack window; the miss rate has no data)",
                       "entry": PERFECTION_ENTRY,
                       "basis": (f"{TASALIO_MORE:g}% more a stack, up to {TASALIO_STACKS}, kept while every release is "
                                 "Perfectly Timed (gem_stat_descriptions.csd); the first 5 releases' ramp not counted (a "
-                                "small OVERCOUNT); its window 30% shorter a stack (a harder play, not a number); without "
-                                "it 0"),
+                                f"small OVERCOUNT). At {TASALIO_STACKS} stacks the window is x{window:.2f} of the plain "
+                                f"one (30% shorter a stack: x{(1 - TASALIO_WINDOW_LESS) ** TASALIO_STACKS:.2f}; x"
+                                f"{1 + (TASALIO_OWN_WINDOW + lines) / 100:.2f} from the gem's own +100%"
+                                + (f" and the build's {lines:+g}% window lines" if lines else "") + "), and one miss "
+                                "clears all five: the headline is the never-miss play (LOW; how often a player misses "
+                                "is game-decided, no data: a question for the manager). Rows: 4 held x1.40, 3 held "
+                                "x1.30, 0 held x1.00 (a player who can't hold the window); without it 0"),
                       "play": (f"Release {main.name} with Perfect Timing every use: each stack shortens the window by 30%, "
                                "and one miss clears all five.")})
     return mods, notes

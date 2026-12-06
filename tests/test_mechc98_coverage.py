@@ -84,3 +84,17 @@ def test_unchosen_parries_fill_nothing_and_show_a_row(monkeypatch):
     assert fill == 0.0 and "Row: if you parried" in how and "30%" in how
     fill, how = _recovery.stun_bar_of(None, [], None, _plan("Parry the boss's telegraphed hits"))
     assert fill == 0.3 and "Row" not in how
+
+
+# AUDIT60 A60-35: Perfection / Tasalio's Rhythm never-miss headline labelled LOW, with rows and the window lines
+def test_rhythm_headline_low_with_rows_and_window_lines():
+    main = models.Skill.of({"name": "Snipe", "group": 1})
+    mods, notes = models.perfection_model(main, [models.TASALIO], 1.0, texts=[
+        "Skills have a 100% longer Perfect Timing window"])
+    assert mods[0]["value"] == 50.0
+    note = notes[0]
+    assert note["confidence"].startswith("LOW")
+    assert "4 held x1.40, 3 held x1.30, 0 held x1.00" in note["basis"]
+    assert "x0.50 of the plain one" in note["basis"] and "+100% window lines" in note["basis"]
+    assert models.perfect_window_pct(["Skills have 80% longer Perfect Timing window during effect",
+                                      "Skills have a 20% shorter Perfect Timing window"]) == 60.0

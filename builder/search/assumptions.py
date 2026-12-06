@@ -7889,7 +7889,8 @@ class Assumptions:
         if main is not None and main.group is not None and any(  # (MECHC93: models.PERFECTION's note)
                 g in supports.get(main.group, []) for g in (models.PERFECTION, models.TASALIO)):
             perfection_mods, perfection_notes = models.perfection_model(
-                main, supports.get(main.group, []), number(build.call("stats", fields=["Speed"]).get("Speed")), forbidden)
+                main, supports.get(main.group, []), number(build.call("stats", fields=["Speed"]).get("Speed")), forbidden,
+                [e["text"] for e in source_lines])  # (MECHC98, A60-35: the Perfect Timing window lines)
             hand_mods, hand_notes = hand_mods + perfection_mods, hand_notes + perfection_notes
         if main is not None and main.attack and main.group is not None and models.SPECTRAL_VOLLEY in supports.get(
                 main.group, []):  # (MECHB51: R41-15, its volleys every 3 s)
