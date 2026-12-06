@@ -75,3 +75,23 @@ def test_the_bears_slam_is_scored_with_it_chosen(built):
     assert slam.get("Cooldown") == pytest.approx(models.BEAR_SLAM_COOLDOWN, rel=0.05), slam
     dps, mods, notes = models.bear_slam_model(slam, models.number(slam.get("baseDPS")), True)
     assert dps > 0 and models.added_total(mods) == pytest.approx(dps, abs=0.01), notes
+
+
+def test_acidic_concoction_reads_a_poisoning_main_skill(engine):
+    """(BEAST10, R93-19) The fields Assumptions.acidic_burst_lines reads exist on a Poisoning main skill (PoB's
+    PoisonChance, PoisonStacksMax, PoisonDuration, PoisonDPS) and the model runs on them."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Poisonous Concoction 20/0 1", main=True)
+    engine.call("addSkillGroup", text="Acidic Concoction 20/0 1")
+    names = {s["name"] for s in engine.call("activeSkills")["skills"]}
+    assert models.ACIDIC_CONCOCTION in names, names
+    stats = engine.call("stats", fields=["PoisonDPS", "PoisonStacksMax", "PoisonDuration", "Speed", "HitChance",
+                                         "PoisonChance"])
+    print(stats)
+    assert stats.get("PoisonChance", 0) > 0 and stats.get("PoisonDPS", 0) > 0 and stats.get("PoisonDuration", 0) > 0
+    assert stats.get("PoisonStacksMax", 0) >= 1, stats
+    h = stats["Speed"] * min(stats.get("HitChance") or 100, 100) / 100 * min(stats["PoisonChance"], 100) / 100
+    factor, burst, note = models.acidic_burst_model(0.5, h, stats["PoisonStacksMax"], stats["PoisonDuration"],
+                                                    stats["PoisonDPS"])
+    assert 0 < factor <= 1 and burst >= 0 and note["entry"] == models.ACIDIC_ENTRY, note
