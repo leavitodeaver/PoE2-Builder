@@ -210,7 +210,10 @@ def test_dodge_rolled_mana_efficiency_line_is_handed_to_pob_in_its_wording():
 
     import yaml
 
-    entries = yaml.safe_load(open("ledger/entries/items-mechc94.yaml", encoding="utf-8"))
+    from pathlib import Path
+
+    entries = yaml.safe_load(open(Path(__file__).resolve().parents[1] / "ledger/entries/items-mechc94.yaml",
+                                  encoding="utf-8"))  # (MECHC98: the probe server runs from another folder)
     entry = next(e for e in entries if e["id"] == "items-mechc94-mana-cost-efficiency-if-dodge-rolled")
     line = "12% increased Mana Cost Efficiency if you have Dodge Rolled Recently"
     m = re.match(entry["match"], line)
