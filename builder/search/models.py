@@ -1137,8 +1137,9 @@ DODGE_ROLL_SECONDS = 0.75  # DodgeRollPlayer's cast time, 750 ms (game files); m
 # out, a Sanctum relic.) Distance scales with movement speed, in the same 0.75 s (MEDIUM: RESEARCH26 R26-44 (b),
 # poe2wiki and Mobalytics, 0.5.4e fits; RESEARCH 18w had community sources only). "X% faster
 # Dodge Roll" (dodge_roll_speed_+%, one unique) shortens the roll's 0.75 s (assumed: time / (1 + X%), LOW); it doesn't
-# change the distance. Cast on Dodge's alternate quality (cast_on_dodge_dodge_roll_distance_granted_+, +0.05 m a quality)
-# isn't read: the builder sets no alternate qualities.
+# change the distance. Cast on Dodge's alternate quality (cast_on_dodge_dodge_roll_distance_granted_+, +0.05 m a quality):
+# the builder now sets alternate qualities, and Cast on Dodge's Energy reads it (COVU5's 95ad4500; MECHB112 corrects this
+# note, 5 Dec); the roll distance here doesn't read it yet (a GAP, said).
 DODGE_DISTANCE = re.compile(r"^([+-]?\d+(?:\.\d+)?) metres? to Dodge Roll distance(?: (.+))?$", re.I)
 DODGE_SPEED = re.compile(r"^(\d+(?:\.\d+)?)% (faster|slower) Dodge Roll$", re.I)
 FEWER_TO_BE_SURROUNDED = re.compile(r"^Require (\d+) fewer enemies to be Surrounded$", re.I)
@@ -28051,7 +28052,9 @@ def raised_model(skills: list[Skill], texts: list[str], metres: float, main: Ski
 #     projectile pierces each target once (checked: KeywordPopups Pierce "pass through a target while still damaging
 #     them" and Chain "Enemies cannot be targeted more than once"; poe2wiki via the FIX_QUEUE research: copies can't hit
 #     a previous target).
-#   Stats with no user in the current game files (checked: the same four tables plus GrantedEffectQualityStats):
+#   Stats with no user in the current game files (checked: the same four tables plus GrantedEffectQualityStats' main
+#   columns; CORRECTED 5 Dec, COVU5's 1fffe5dd via the manager: projectile_return_%_chance HAS a user in that table's
+#   AltStats column, Eye of Winter's alternate quality (its returning Eye), read by COVU5; the others stand):
 #   attack_projectiles_return, arrows_that_pierce_also_return, arrows_from_third_firing_point_return,
 #   projectile_return_%_chance, ice_spear_and_ball_lightning_projectiles_return, support_return_projectile_damage_+%_final,
 #   active_skill_returning_projectile_damage_+%_final. Spectral Throw and Venom Gyre return in their ActiveSkills
@@ -42195,9 +42198,9 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
 # Allies (KeywordPopups 130): "... Minions ... You do not count as your own Ally"; "Your maximum amount of Guard is equal
 # to 200% of your maximum Life" (Guard's popup: held to twice the MINION's Life here). Sources searched (every 26650308
 # stat id holding "guard"; ActiveSkills descriptions naming Guard; scratch/mechb110/evid.py: PoB maps neither stat below):
-# two name ALLIES and are read here; the self-Guard ones are MECH-C's (recovery.py). NOT read, a GAP (UNVERIFIED who they
-# reach): Fortifying Cry's "Grants {0} Guard for every 5 enemy Power" (fortifying_cry.csd: no target named) and the
-# ActiveSkills row steelskin_ally (an ally Steelskin; its owner not found). RESEARCH question (MECHB111's report).
+# two name ALLIES and are read here; the self-Guard ones are MECH-C's (recovery.py). Not minions' (RESEARCH94 R93-20, 5
+# Dec): Fortifying Cry's "Grants {0} Guard for every 5 enemy Power" goes to YOU only, and the ActiveSkills row
+# steelskin_ally is an orphan row (no skill uses it).
 # - ARBITER'S REACH (support ArbitersReachWardPlayer, lineage; internal "mothers_ward"; supports Persistent Buff skills,
 #   30 Spirit): "Allies in your Presence gain Guard equal to 10% of your maximum Life for {0} seconds, every 6 seconds
 #   while a Supported Skill is active" (gem_stat_descriptions.csd; {0} = 4000 ms, ArbitersReachPlayer's constant stat;
@@ -42274,8 +42277,10 @@ def guarded_rate(plain: float, segments: list[tuple[float, float]], kills) -> fl
 # "drop the totems directly on what you want to kill"; MEDIUM-LOW): a minion is in the Font when where minion_boss_
 # kills stands it is within the Font's radius of the boss (melee minions at their attack range; ranged ones apart less
 # their pack offset). Leech taken as Life regained a second before each boss use (minion_boss_kills' regen; removed at
-# full Life, as regeneration is). Font of MANA (allies_in_font_of_mana_radius_leech_%_of_my_physical_damage_as_mana): a
-# minion's Mana; whether any minion number reads it is UNVERIFIED (not modelled: a GAP, said).
+# full Life, as regeneration is). (MECHB112, RESEARCH94 R93-22, the 0.5.0 note, HIGH: "the highest-rate instance runs;
+# the others' timers keep running; nothing is banked": the headline's one instance a second, others lost, is that rule.)
+# Font of MANA (allies_in_font_of_mana_radius_leech_%_of_my_physical_damage_as_mana): a minion's Mana moves nothing
+# (RESEARCH94 R93-21: minion skills have no cost): no effect (ledger gem-stat-mechb112-font-of-mana).
 FONT_OF_BLOOD_STAT = "allies_in_font_of_blood_radius_leech_%_of_my_physical_damage_as_life"
 FONT_OF_BLOOD_RADIUS_STAT = "font_of_blood_radius"
 FONT_LEECH_CAP = 40000.0

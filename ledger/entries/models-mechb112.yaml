@@ -101,3 +101,15 @@
     it picks which description text a skill shows (e.g. briarpatch.csd's Thorny Ground line), the mechanic in that text
     being other stats. (checked: scratch/mechb110/evid.py over every 26650308 table; PoB src.)
   status: proposed
+
+- id: gem-stat-mechb112-font-of-mana
+  title: "Font of Mana: allies in it Leech Mana, which moves nothing for a minion (minion skills have no cost)"
+  kind: gem_stat
+  match: '^allies_in_font_of_mana_radius_leech_%_of_my_physical_damage_as_mana$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH94 R93-21 (5 Dec): minion skills carry no cost, so a minion's Mana moves no number; "Allies" excludes you
+    (KeywordPopups Allies). The stat sits on the Font of Mana support's stat set only (scratch/mechb110/evid.py); PoB
+    maps nothing for it. Font of Blood's Life Leech is modelled (model-mechb111-font-of-blood).
+  status: proposed
