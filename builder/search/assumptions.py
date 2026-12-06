@@ -10590,7 +10590,8 @@ class Assumptions:
         mods, notes = mods + animus_mods, notes + animus_notes
         spectre_mods, spectre_notes = models.spectre_stat_mods(  # (MECH139: models.SPECTRE_STATS, PoB reads none)
             self.build.groups(), set(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
-                                             "forbid_ledger_entries", None) or ()))
+                                             "forbid_ledger_entries", None) or ()),
+            curse_slots=lambda: self.build.call("cursesInflicted") or {})  # (MECH140: the curse-slot check)
         mods, notes = mods + spectre_mods, notes + spectre_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes

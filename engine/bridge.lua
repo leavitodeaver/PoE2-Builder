@@ -10021,7 +10021,19 @@ function bridge.cursesInflicted()
 			end
 		end
 	end
-	return { curses = out }
+	-- (MECH140) every curse (not a Mark) in the slots, player or not, and the curse limit: a spectre's curse PoB gives no
+	-- Curse buff (its Temporal Chains: spectre.lua maps none of its stats) acts only if no curse of its name holds a slot
+	-- and a slot is still free (CalcPerform 3031-3070: a minion curse's priority is its base + 100, under any player
+	-- curse's, so a full set keeps it out).
+	local names, used = { }, 0
+	for _, slot in ipairs(env.curseSlots or { }) do
+		if not slot.isMark and slot.name then
+			used = used + 1
+			names[#names + 1] = slot.name
+		end
+	end
+	local limit = env.player.output and env.player.output.EnemyCurseLimit
+	return { curses = out, slotNames = names, slotsUsed = used, curseLimit = limit and jsonNumber(limit) or nil }
 end
 
 -- (MECH123; RESEARCH73 R73-7) A curse skill's effect on the boss, for a curse PoB gives no Curse buff (Repulsion: other.lua

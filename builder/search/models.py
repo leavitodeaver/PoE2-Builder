@@ -20229,6 +20229,38 @@ def spectre_skill_stats(text: str | None = None) -> dict[str, dict[str, float]]:
 
 
 @functools.lru_cache(maxsize=4)
+def spectre_skill_names(text: str | None = None) -> dict[str, str]:
+    """{PoB spectre skill id: its name} from Data/Skills/spectre.lua (or a test's `text`); the first block wins."""
+    if text is None:
+        from builder import POB_DIR
+
+        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+    out: dict[str, str] = {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        name = re.search(r'^\tname = "([^"]*)"', body, re.M)
+        out.setdefault(sid, name.group(1) if name else "")
+    return out
+
+
+def spectre_curse_blocked(name: str, slots: dict | None) -> str:
+    """Why a spectre's curse `name` (one PoB gives no Curse buff, so it sits in no curse slot) can't act on the boss,
+    from bridge.cursesInflicted's `slots` (slotNames / slotsUsed / curseLimit), or "" if it acts (MECH140). PoB's
+    slot rule (CalcPerform 3031-3070): a curse of the same name keeps its slot (curses don't stack: one instance acts;
+    a minion curse's priority, base + 100, never beats a player curse's), and a full set of curses keeps a minion
+    curse out. No `slots` (an older bridge): only a player curse of that name in `curses` blocks it."""
+    if not slots:
+        return ""
+    taken = [str(n) for n in slots.get("slotNames") or []] or [str(c.get("name")) for c in slots.get("curses") or []]
+    if name in taken:
+        return f"your own {name} holds the curse slot (one {name} acts on the boss: PoB keeps yours)"
+    limit, used = slots.get("curseLimit"), slots.get("slotsUsed")
+    if limit is not None and used is not None and number(used) >= number(limit):
+        return (f"the curses on the boss fill all {number(limit):g} curse slot(s) (PoB's slot rule keeps a minion's "
+                "curse out)")
+    return ""
+
+
+@functools.lru_cache(maxsize=4)
 def monster_skill_lists(text: str | None = None) -> dict[str, tuple[list[str], float]]:
     """{monster id: (its skillList, its attackRange in metres)} from Data/Spectres.lua (or a test's `text`)."""
     if text is None:
@@ -20269,21 +20301,33 @@ def spectre_far_factor(metres: float) -> float:
     return 1.0 if metres <= near else 0.0 if metres >= far else (far - metres) / (far - near)
 
 
-def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods on each group's minion, notes) for the chosen monster skills' SPECTRE_STATS (see the note above)."""
+def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
+                      curse_slots=None) -> tuple[list[dict], list[dict]]:
+    """(mods on each group's minion, notes) for the chosen monster skills' SPECTRE_STATS (see the note above).
+    `curse_slots`: bridge.cursesInflicted's answer, or a callable giving it (asked only when a spectre carries a
+    curse): a spectre's curse acts only where spectre_curse_blocked says nothing (MECH140)."""
     if SPECTRE_ENTRY in forbidden:
         return [], []
     stats = spectre_skill_stats()
     mods, notes = [], []
     lists = monster_skill_lists()
-    curse: dict[str, tuple[float, str]] = {}  # (batch 5) stat: (the strongest value, its source)
+    curse: dict[str, tuple[float, str, str]] = {}  # (batch 5) stat: (the strongest value, its source, curse name)
     for index, gem, mid, _, _ in spectre_groups(groups):
         for sid in lists[mid][0]:  # (a curse skill acts whichever skill is chosen: PoB's minionCurses)
             for stat, v in (stats.get(sid) or {}).items():
-                if stat in SPECTRE_CURSE_ENEMY and v < 0 and v < curse.get(stat, (0.0, ""))[0]:
-                    curse[stat] = (v, f"{gem}'s {sid} (group {index})")
-    for stat, (v, where) in sorted(curse.items()):
+                if stat in SPECTRE_CURSE_ENEMY and v < 0 and v < curse.get(stat, (0.0, "", ""))[0]:
+                    curse[stat] = (v, f"{gem}'s {sid} (group {index})", spectre_skill_names().get(sid) or sid)
+    slots = curse_slots() if curse and callable(curse_slots) else curse_slots
+    for stat, (v, where, curse_name) in sorted(curse.items()):
         name, kind = SPECTRE_CURSE_ENEMY[stat]
+        if why := spectre_curse_blocked(curse_name, slots):  # (MECH140: e3bdac04's GAP, an OVERCOUNT beside yours)
+            notes.append({"label": f"{where}: {stat} on the boss*", "value": "0 (not applied)",
+                          "confidence": "MEDIUM-LOW", "entry": SPECTRE_ENTRY,
+                          "basis": f"{why}; the spectre's {v:g}% would act only in its place (MECH140; which instance "
+                                   "acts in the game when two of one curse meet: UNVERIFIED, PoB's slot rule used)",
+                          "rows": [f"if the spectre's {curse_name} acted instead: {v * bosses.UNIQUE_CURSE_EFFECT:+g}% "
+                                   "(in place of yours)"]})
+            continue
         mods.append(raw_mod(name, kind, v * bosses.UNIQUE_CURSE_EFFECT, tag=SPECTRE_ENTRY, enemy=True))
         notes.append({"label": f"{where}: {stat} on the boss*", "value": f"{v * bosses.UNIQUE_CURSE_EFFECT:+g}%",
                       "confidence": "LOW", "entry": SPECTRE_ENTRY,
