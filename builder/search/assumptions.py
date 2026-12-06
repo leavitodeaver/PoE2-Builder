@@ -8178,12 +8178,16 @@ class Assumptions:
             ts_name = ts_main or next(s.name for s in found if s.name in (models.TORNADO, models.CHAYULAS_WILL))
             ts_row = (main_row(build.call("activeSkills", levelStats=[ts_name])["skills"], ts_name,
                                main.group if ts_main else None) or {}).get("levelStats") or {}
-            ts_mods, ts_notes = models.tornado_slow_mods(ts_main, number(ts_row.get(models.TORNADO_SLOW_STAT)),
-                                                         side=ts_main is None)
+            ts_mods, ts_notes = models.tornado_slow_mods(  # (MECHD21: the one rule; Chayula's Will chases its target)
+                ts_main, number(ts_row.get(models.TORNADO_SLOW_STAT)), side=ts_main is None,
+                stay=models.main_area_stay(stats) if ts_main == models.TORNADO else None, texts=line_texts)
             hand_mods, hand_notes = hand_mods + ts_mods, hand_notes + ts_notes
         if any(s.name in models.MOVE_SLOWS for s in found):  # (MECHD19, A60-267: movement Slows make the boss Slowed)
             ms_mods, ms_notes = models.move_slow_mods(main.name if main is not None else None,
-                                                      [s.name for s in found if s.name in models.MOVE_SLOWS])
+                                                      [s.name for s in found if s.name in models.MOVE_SLOWS],
+                                                      # (MECHD21: the one rule, models.slowed_take_back's note)
+                                                      models.main_area_stay(stats) if main is not None
+                                                      and main.name in models.MOVE_SLOWS else None, line_texts)
             hand_mods, hand_notes = hand_mods + ms_mods, hand_notes + ms_notes
         if main is not None:  # (MECHD20, A62-15 / R97-1: a melee main out of reach after the boss's away moves)
             from builder.search import bosses as mc_bosses

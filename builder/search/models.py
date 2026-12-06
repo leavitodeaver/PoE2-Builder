@@ -23340,19 +23340,23 @@ TORNADO_SLOW_UNIQUE = 0.5  # KeywordPopups Slow: 50% less effect on Unique monst
 TORNADO_SLOW_ENTRY = "model-mechd18-tornado-slow"
 
 
-def tornado_slow_mods(main: str | None, value: float, side: bool = False) -> tuple[list[dict], list[dict]]:
+def tornado_slow_mods(main: str | None, value: float, side: bool = False, stay: tuple[float, str] | None = None,
+                      texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the Tornado's / Chayula's Will's movement Slow on the boss as PoB's enemy Slowed condition (see
     above). `main`: the main skill's name; `value`: its tornado_slow_%_at_max_range; `side`: a Tornado is in the build but
     isn't the main skill."""
     label = "Tornado: the boss Slowed (movement)*"
     if main in (TORNADO, CHAYULAS_WILL) and value > 0:
         slow = value * TORNADO_SLOW_UNIQUE
-        return [raw_mod("MovementSpeed", "INC", -slow, tag="TornadoSlow", enemy=True)], [{
+        back, back_how = slowed_take_back(texts, stay[0], "TornadoSlow") if stay is not None else ([], "")
+        if stay is not None and stay[0] < 1:  # (MECHD21: the one rule, slowed_take_back's note)
+            back_how = f"; the boss in it {stay[0]:.0%} of the fight ({stay[1]})" + back_how
+        return [raw_mod("MovementSpeed", "INC", -slow, tag="TornadoSlow", enemy=True)] + back, [{
             "label": label, "value": f"-{slow:g}% movement speed", "confidence": "MEDIUM", "entry": TORNADO_SLOW_ENTRY,
             "basis": (f"{main} Slows enemies in its area: {value:g}% less Movement Speed at its edge, more closer in "
                       f"(RESEARCH92 R92-4); on the Unique boss {slow:g}% at least (Slow: 50% less on Unique). The boss "
                       "counts as Slowed for 'against Slowed Enemies' lines (PoB's own Slowed check); no damage or "
-                      "boss hit moves otherwise"), "play": ""}]
+                      "boss hit moves otherwise" + back_how), "play": ""}]
     if side and value > 0:
         return [], [{"label": label, "value": "not counted", "confidence": "LOW", "entry": TORNADO_SLOW_ENTRY,
                      "basis": (f"a Tornado Slows the boss's movement ({value:g}% at its edge) while the boss is in it; "
@@ -23379,20 +23383,55 @@ MOVE_SLOWS = {"Oil Barrage": (20.0, "its oil"), "Oil Grenade": (40.0, "its oil")
 MOVE_SLOW_ENTRY = "model-mechd19-boss-movement-slows"
 
 
-def move_slow_mods(main: str | None, sides: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+# (MECHD21, the one rule: AUDIT60 A60-100 / A61-6) a MAIN skill's Slow area (oil, flower, storm, the Tornado) stands
+# where it was laid; the boss walks out of it between casts. Each cast lays a new one where the boss stands, so the share
+# of the fight the boss is in one = bosses.stay_share(the area's radius, the gap between casts: min(its duration,
+# 1 / casts a second)), worked out by the caller (Assumptions.models: PoB's AreaOfEffectRadius, Duration and Speed of the
+# main). PoB's Slowed condition is on or off, so as Bitter Dead's rune (POISON_VS_SLOWED's note) the one 'against Slowed
+# Enemies' line is taken back to that share: an EnemyPoisonDuration INC of -N x (1 - share) (the lower reading: another
+# Slow keeping the boss Slowed all fight makes it an undercount, the row PoB's +N).
+def main_area_stay(stats: dict) -> tuple[float, str] | None:
+    """(the boss's share in the main skill's laid area, how) from PoB's AreaOfEffectRadius (0.1 m), Duration and Speed
+    in `stats` (the boss there too): the gap between casts min(Duration, 1 / Speed); None when neither is read."""
+    radius, seconds, speed = (number(stats.get(k)) for k in ("AreaOfEffectRadius", "Duration", "Speed"))
+    gap = min(seconds, 1.0 / speed) if seconds > 0 and speed > 0 else (1.0 / speed if speed > 0 else seconds)
+    if gap <= 0:
+        return None
+    share, how = bosses.stay_share(stats, radius / 10, gap)
+    return share, f"a new one laid at the boss every {gap:.2g} s: {how}"
+
+
+def slowed_take_back(texts: list[str] | None, share: float, tag: str) -> tuple[list[dict], str]:
+    """(mods, how): the POISON_VS_SLOWED lines taken back to `share` of the fight (see above)."""
+    vs_slowed = sum(float(m.group(1)) for t in texts or () if (m := POISON_VS_SLOWED.match(t.strip())))
+    if vs_slowed <= 0 or share >= 1.0:
+        return [], ""
+    share = max(0.0, share)
+    return [raw_mod("EnemyPoisonDuration", "INC", -vs_slowed * (1 - share), tag=tag)], (
+        f"; 'against Slowed Enemies' Poison duration (+{vs_slowed:g}%) taken at the boss's {share:.0%} in the area: "
+        f"+{vs_slowed * share:.1f}% (row, the boss still or Slowed by another Slow all fight: +{vs_slowed:g}%)")
+
+
+def move_slow_mods(main: str | None, sides: list[str] | None = None, stay: tuple[float, str] | None = None,
+                   texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the MOVE_SLOWS skill that is the main one Slows the boss's movement, as PoB's enemy Slowed
-    condition (see above); `sides`: MOVE_SLOWS skills in the build beside the main (not counted, said)."""
+    condition (see above); `sides`: MOVE_SLOWS skills in the build beside the main (not counted, said). `stay` / `texts`
+    (MECHD21): the boss's share in the laid area and the build's lines (slowed_take_back's note); None: all fight."""
     mods, notes = [], []
     if main in MOVE_SLOWS:
         value, what = MOVE_SLOWS[main]
         slow = value * TORNADO_SLOW_UNIQUE
         mods.append(raw_mod("MovementSpeed", "INC", -slow, tag="MoveSlow", enemy=True))
+        back, back_how = slowed_take_back(texts, stay[0], "MoveSlow") if stay is not None else ([], "")
+        mods += back
+        stay_how = f"; the boss in it {stay[0]:.0%} of the fight ({stay[1]})" if stay is not None and stay[0] < 1 else ""
         notes.append({"label": f"{main}: the boss Slowed (movement)*", "value": f"-{slow:g}% movement speed",
                       "confidence": "LOW", "entry": MOVE_SLOW_ENTRY,
                       "basis": (f"{what} Slows enemies' Movement Speed by {value:g}% (the skill's own stat); on the "
                                 f"Unique boss {slow:g}% (Slow: 50% less on Unique), taken to be on it all fight with "
                                 f"{main} the main skill (LOW, the play; row 0). The boss counts as Slowed for 'against "
-                                "Slowed Enemies' lines (PoB's own Slowed check); no boss hit moves (movement only)"),
+                                "Slowed Enemies' lines (PoB's own Slowed check); no boss hit moves (movement only)"
+                                + stay_how + back_how),
                       "play": ""})
     for name in sorted(set(sides or ()) - {main}):
         if name in MOVE_SLOWS:

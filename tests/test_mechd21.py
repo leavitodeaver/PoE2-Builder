@@ -87,3 +87,28 @@ def test_kulemak_hook_passes_the_boss_and_radius():
     src = inspect.getsource(assumptions)
     at = src.index("kd_mods, kd_notes = models.kulemak_dominion_model(")
     assert 'stats.get("AreaOfEffectRadius")' in src[at:at + 300]
+
+
+POISON40 = "40% increased Duration of Poisons you inflict against Slowed Enemies"
+
+
+def test_main_area_stay_reads_the_gap_between_casts():
+    from builder.search import bosses
+    fast = models.main_area_stay({"_boss": bosses.WORST, "AreaOfEffectRadius": 20, "Duration": 4, "Speed": 2.0})
+    slow = models.main_area_stay({"_boss": bosses.WORST, "AreaOfEffectRadius": 20, "Duration": 4, "Speed": 0.2})
+    assert 0 < slow[0] < fast[0] <= 1 and "every 0.5 s" in fast[1]
+    assert models.main_area_stay({"_boss": bosses.WORST}) is None
+
+
+def test_move_slow_takes_back_the_against_slowed_line():
+    mods, notes = models.move_slow_mods("Oil Grenade", [], (0.8, "test stay"), [POISON40])
+    back = [m for m in mods if m["name"] == "EnemyPoisonDuration"]
+    assert back and back[0]["value"] == pytest.approx(-40 * 0.2) and "test stay" in notes[0]["basis"]
+    assert [m for m in models.move_slow_mods("Oil Grenade", [], None, [POISON40])[0]
+            if m["name"] == "EnemyPoisonDuration"] == []
+
+
+def test_tornado_slow_takes_back_the_against_slowed_line():
+    mods, notes = models.tornado_slow_mods("Tornado", 30.0, stay=(0.5, "test"), texts=[POISON40])
+    assert any(m["name"] == "EnemyPoisonDuration" and m["value"] == pytest.approx(-20) for m in mods)
+    assert len(models.tornado_slow_mods("Tornado", 30.0)[0]) == 1
