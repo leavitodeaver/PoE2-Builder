@@ -46,6 +46,6 @@ def test_the_item_form_reads_pobs_main_skill_hit_chance_and_the_full_life_share(
     mods, notes = assumptions.full_life_cannot_evade(build, "Boneshatter", [LINE])
     want = 100.0 * 0.25 * (100.0 / chance - 1.0)
     got = sum(m["value"] for m in mods)
-    assert got == pytest.approx(want, abs=1e-9)
+    assert got == pytest.approx(want, abs=1e-4)  # (raw_mod keeps 4 decimals: 7.4675 for 7.46753, POE2T12813)
     assert notes and notes[0]["entry"] == "items-full-life-enemies-cannot-evade"
     assert assumptions.full_life_cannot_evade(build, "Boneshatter", ["other line"]) == ([], [])
