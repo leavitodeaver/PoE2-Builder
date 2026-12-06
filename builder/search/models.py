@@ -35757,6 +35757,31 @@ def fissure_vine_stay(stats: dict | None, uses: float, sets: list[dict], name: s
                                                   else f"its {life:g} s") + f"), {how}")
 
 
+# (MECHB113; GEM69 / RESEARCH93 R93-8 via the manager 5 Dec 18:11, an UNDERCOUNT: R37-16 read the branches as 0 at the
+# boss) Branching Fissures: number_of_branching_fissures 2 on VolcanicFissurePlayer, MoltenCrashPlayer and
+# StarbornOnslaughtPlayer, +2 from SupportBranchingFissuresPlayer / PlayerTwo with branching_fissure_damage_+%_final -40 /
+# -30 and branching_fissure_area_of_effect_+%_final -35 (checked: every 26650308 GrantedEffectStatSets row's constant
+# stats and Mods Stat1-6: no item / passive mod carries them; PoB maps none: no statMap for them in act_str / sup_str /
+# other.lua or SkillStatMap). R93-8 (video, LOW-MEDIUM): the branches leave from the slam point, just in front of the
+# player, at random angles; a boss in melee stands on every branch's start, so each branch's travel hit reaches it once.
+# Counted for the line / slam layouts (the melee headline these layouts already take) and Starborn Onslaught's ring (it
+# lands on the target: the branches start at the boss, UNVERIFIED beyond R93-8's Volcanic Fissure clip), per USE (with
+# Upheaval's extra Fissures, whether each Fissure branches is UNVERIFIED: the lower reading), each at the Fissure's hit x
+# the supports' branch "less damage"; rows: no branch at the boss (R37-16's reading, a ranged slam). Not for Fury of the
+# Mountain's arc or Forge Hammer's spiral (no branch stat on them). GEM69's molten_branches counts the same branches as
+# lying Molten Fissures for Aftershocks (a different hit, not counted twice).
+FISSURE_BRANCH_STAT = "number_of_branching_fissures"
+FISSURE_BRANCH_DAMAGE_STAT = "branching_fissure_damage_+%_final"
+
+
+def fissure_branches(layout: str, level_stats: dict, support_stats: dict) -> tuple[float, float]:
+    """(MECHB113, above) (branches a use at a melee boss, a branch's hit as a share of its Fissure's)."""
+    if layout not in ("line", "slam", "nova"):
+        return 0.0, 1.0
+    count = number(level_stats.get(FISSURE_BRANCH_STAT)) + number(support_stats.get(FISSURE_BRANCH_STAT))
+    return max(count, 0.0), max(0.0, 1.0 + number(support_stats.get(FISSURE_BRANCH_DAMAGE_STAT)) / 100.0)
+
+
 def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict], level_stats: dict,
                         support_stats: dict, texts: list[str], boss_radius: float,
                         det_share: float | None = None, forbidden: set[str] = frozenset(),
@@ -35786,7 +35811,10 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     own_hit = FISSURE_OWN_HIT.get(main.name, 0.0)
     count = min(cap, base + extra + rage + chance) + own_hit
     along, along_rows, along_what = FISSURE_ALONG.get(main.name, (1.0, (), ""))
-    if count * along <= 1.0 + 1e-9 and main.name not in FISSURE_BESIDE and main.name not in FISSURE_VINES:
+    branches, branch_hit = fissure_branches(layout, level_stats, support_stats)  # (MECHB113, R93-8)
+    branch_n = branches * branch_hit  # (the branches' hits on the boss, in Fissure hits)
+    if (count * along + branches <= 1.0 + 1e-9 and main.name not in FISSURE_BESIDE
+            and main.name not in FISSURE_VINES):
         return [], []
     share = fissure_arc_share(boss_radius, FISSURE_MELEE_METRES) if layout == "arc" else 1.0
     row_share = fissure_arc_share(boss_radius, FISSURE_ROW_METRES) if layout == "arc" else None
@@ -35829,15 +35857,23 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
         if beside is not None:  # (the use's other set + n Fissures, over the one set PoB scored)
             return (beside + n * fissure) / total
         return 1.0 + fissure / total * (n - 1.0)
-    factor, one = scale(count * share * along), scale(base * along)
+    factor, one = scale(count * share * along + branch_n), scale(base * along)
+    unbranched = scale(count * share * along)  # (MECHB113: R37-16's reading, no branch at the boss: a row)
     if fissure > 0 and abs(factor - 1.0) < 1e-9:
         return [], []
     # (MECHB57, the brief's item 1, an UNDERCOUNT for the hit readers: each Fissure at the boss is a hit, so a use lands
     # `hits` against PoB's one: the Fissures, plus the use's other set's hit beside them (Molten Crash's slam) and the
     # stars that land (Starborn Onslaught); models.HIT_CUT_PER_USE, the skill used as often. Not counted as hits (the
     # lower reading): Entangle's vines (hits a second, not a use) and a detonated set's set-off part.)
-    hits = (count * share * along + (1.0 if main.name in FISSURE_BESIDE else 0.0)
+    hits = (count * share * along + branches + (1.0 if main.name in FISSURE_BESIDE else 0.0)
             + (stars[0] if stars is not None else 0.0))
+    branch_text = (f"; +{branches:g} branching Fissures a use (number_of_branching_fissures: the skill's + its supports'"
+                   + (f", each at x{branch_hit:.2f} its Fissure's hit (Branching Fissures' less damage)"
+                      if branch_hit != 1.0 else "")
+                   + "): they leave from the slam point, under a boss in melee, so each hits it once as it travels "
+                   f"(RESEARCH93 R93-8, LOW-MEDIUM; per use, not per Fissure: the lower reading)" if branches > 0 else "")
+    branch_row = (f"; no branch at the boss (R37-16's reading; a ranged slam): x{unbranched:.3f}" if branches > 0
+                  else "")
     parts = [f"{base:g} base"] + ([f"+{extra:g} from supports (Upheaval / Kaom's Madness)"] if extra else []) + (
         [f"+{rage:.2f} from its 10 Rage a use ({rage_how})"] if main.name in FISSURE_RAGE else []) + (
         [f"+{chance:.0%} chance of one more ({' + '.join(f'{x:g}%' for x in lines + ([own] if own else []))}"
@@ -35857,7 +35893,7 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
                                f"set off), so nothing changes")}]
     if layout == "nova":  # (it lands on its target: no range row)
         if stars is not None:  # (MECHB50: the Star Fall beside the Impact set; PoB scores one of the two)
-            def with_stars(n_star: float, n: float = count * share) -> float:
+            def with_stars(n_star: float, n: float = count * share + branch_n) -> float:
                 return (n_star * star_dps + n * fissure) / total
             star_part = (f"; and its Star Fall: {stars[3]}: {stars[0]:.2f} land spread evenly over the ring's area "
                          f"(the ring fixed, R40-16), at {star_dps:,.1f} DPS each (the Star Fall set; LOW, the "
@@ -35872,10 +35908,10 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
                      + (f" + {stars[0]:.2f} stars" if stars is not None else ""), "value": f"x{factor:.3f}",
             "confidence": "MEDIUM" if stars is None else "MEDIUM-LOW", "entry": FISSURE_ENTRY,
             "basis": (f"PoB counts one Fissure a use. The game makes {count:.2f}: {'; '.join(parts)}; {how}"
-                      + star_part
+                      + branch_text + star_part + branch_row
                       + (f" (the impact's hit and {count - own_hit:.2f} Fissures; without the impact's own hit, "
                          f"x{scale((count - own_hit) * share):.3f})" if own_hit else "")
-                      + ". Not counted: the branching Fissures (2 from each, outward: 0 at the boss, R37-16 LOW)")}]
+                      + ".")}]
     rows = "".join(f"; with a base of {b:g} a use (RESEARCH39 R39-7, LOW: not settled), "
                    f"x{scale(min(cap, b + extra + rage + chance) * share * along):.3f}"
                    for b in FISSURE_BASE_ROWS.get(main.name, ()))
@@ -35889,7 +35925,7 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     return [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=FISSURE_ENTRY), hits)], [{
         "label": f"{main.name}: {count:.2f} Fissures a use at the boss*", "value": f"x{factor:.3f}",
         "confidence": "MEDIUM-LOW", "entry": FISSURE_ENTRY,
-        "basis": (f"PoB counts one Fissure a use. The game makes {count:.2f}: {'; '.join(parts)}; {how}. "
+        "basis": (f"PoB counts one Fissure a use. The game makes {count:.2f}: {'; '.join(parts)}; {how}{branch_text}. "
                   + (f"The Fissures are {fissure / total:.0%} of the {scored} DPS scored" if beside is None else
                      (f"Its vines: {vine_rate:.3g} vine hits a second at most on one boss (3 attached "
                       f"to each enemy, 1 s each, one hit on attaching: RESEARCH42 R42-8, MEDIUM / LOW-MEDIUM"
@@ -35907,10 +35943,8 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
                       if main.name in FISSURE_VINES else
                       f"One use makes its {FISSURE_BESIDE[main.name][0]} set ({beside:,.1f} DPS) and its Fissures "
                       f"({fissure:,.1f} DPS each), PoB scoring the {scored} set alone ({total:,.1f}; an UNDERCOUNT)"))
-                  + f": x{factor:.3f}{rows}. Not "
-                  "counted: the end spikes, vines and shockwaves of the extra Fissures (R37-16: beyond the boss, LOW)" + (
-                      "; the branching Fissures (2 from each, outward: 0 at the boss, R37-16 LOW)"
-                      if number(level_stats.get("number_of_branching_fissures")) else "")),
+                  + f": x{factor:.3f}{rows}{branch_row}. Not "
+                  "counted: the end spikes, vines and shockwaves of the extra Fissures (R37-16: beyond the boss, LOW)"),
         "play": (f"Use {main.name} in melee range, facing the boss, so every Fissure runs through it. At range only "
                  f"the one aimed at it hits: x{one:.3f} instead of x{factor:.3f}.")}]
 

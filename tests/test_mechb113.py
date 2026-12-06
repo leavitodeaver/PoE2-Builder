@@ -2,6 +2,8 @@
 Pure: no PoB engine."""
 import math
 
+import pytest
+
 from builder.search import models
 
 
@@ -57,3 +59,27 @@ def test_flock_mean_reads_the_presses():
     plain = models.raven_flock_model(1050, True, "in", 120.0, "120 s")[0]
     assert mods[0]["value"] == round(flock["mean"], 3) < plain[0]["value"]
     assert "Mad Flight press" in notes[0]["basis"]
+
+
+def _fsets(**dps):
+    return [{"label": k.replace("_", " "), "DPS": v, "TotalDPS": v, "AverageDamage": v} for k, v in dps.items()]
+
+
+def test_volcanic_fissure_branches_hit_a_melee_boss():
+    from builder.search.models import Skill
+
+    vf = Skill("Volcanic Fissure", 1, attack=True, melee=True)
+    level = {models.FISSURE_BASE_STAT: 1, "number_of_branching_fissures": 2}
+    mods, notes = models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level, {}, [], 1.0)
+    assert mods[0]["value"] == pytest.approx(200.0, abs=0.01)  # 1 Fissure + 2 branches: x3
+    assert "R93-8" in notes[0]["basis"] and "no branch at the boss" in notes[0]["basis"]
+    # Branching Fissures I: +2 branches at 40% less damage
+    mods, _ = models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level,
+                                         {"number_of_branching_fissures": 2, "branching_fissure_damage_+%_final": -40},
+                                         [], 1.0)
+    assert mods[0]["value"] == pytest.approx(100 * (1 + 4 * 0.6 - 1), abs=0.01)
+    # no branch stat: unchanged (one Fissure: no model)
+    assert models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0),
+                                      {models.FISSURE_BASE_STAT: 1}, {}, [], 1.0) == ([], [])
+    # the arc / spiral layouts have no branches
+    assert models.fissure_branches("arc", {"number_of_branching_fissures": 2}, {}) == (0.0, 1.0)

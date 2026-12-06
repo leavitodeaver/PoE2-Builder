@@ -27,3 +27,25 @@
   sources: ["builder/search/models.py (MAD_FLIGHT note, mad_flight_presses, mad_flight_model; raven_flock_model's flight)",
             "builder/search/assumptions.py (raven_flock, mad_flight; models()'s Command press)"]
   status: proposed
+
+- id: model-mechb113-fissure-branches
+  title: "Branching Fissures' travel hits on a melee boss: each branch (number_of_branching_fissures: the skill's 2 + Branching Fissures' 2) starts at the slam point under the boss and hits it once (fissure_count_model; R37-16 read them as 0 at the boss: an UNDERCOUNT)"
+  kind: model
+  model: fissure_count_model
+  skill: ["Starborn Onslaught"]
+  stats: ["number_of_branching_fissures"]
+  confidence: LOW-MEDIUM
+  notes: >-
+    RESEARCH93 R93-8 (video, LOW-MEDIUM): the branches leave the main Fissure at the slam point just in front of the
+    player, at random angles; a boss in melee stands on every branch's start. The stat: number_of_branching_fissures 2
+    on VolcanicFissurePlayer, MoltenCrashPlayer, StarbornOnslaughtPlayer, +2 on SupportBranchingFissuresPlayer /
+    PlayerTwo (branching_fissure_damage_+%_final -40 / -30) (checked: every 26650308 GrantedEffectStatSets row and Mods
+    Stat1-6; PoB maps none). Counted per use for the line / slam layouts and Starborn Onslaught's ring (landing on the
+    target: its branches start at the boss, UNVERIFIED beyond R93-8's Volcanic Fissure clip), each at the Fissure's hit
+    x the supports' less damage on every branch (the lower reading); hits for the per-hit readers. Rows: no branch at
+    the boss (R37-16's reading; a ranged slam). The entry is scoped to Starborn Onslaught, the case GEM69's 890fd1b7
+    left open (its molten_branches covers Volcanic Fissure / Molten Crash for Aftershocks; this model reads all three
+    for the travel hit). Builds it moves: Volcanic Fissure, Molten Crash, Starborn Onslaught mains and Branching
+    Fissures supports: UP.
+  sources: ["builder/search/models.py (the FISSURE_BRANCH note, fissure_branches, fissure_count_model)"]
+  status: proposed
