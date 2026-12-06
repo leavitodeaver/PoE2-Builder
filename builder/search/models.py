@@ -51622,9 +51622,29 @@ def magma_barrier_body(m: dict, level: float | None) -> dict | None:
             "seconds": number(daemon["stats"].get("base_skill_effect_duration")) / 1000, "level_how": level_how}
 
 
+# (BEAST11; AUDIT63 A63-27 + the manager's ruling 6 Dec 04:20 / 04:25, RESEARCH98 R98-12, research/tamed-beast-magma-
+# barrier-reform-r98.md, LOW) The barrier must RE-FORM before it can explode again, and how fast is server-side
+# (UNVERIFIED; data bounds: no cooldown, a 1.0 s cast, a 1.5 s duration of unknown role, a rate-limited helper). So:
+# explosions a second = min(D x 0.9 / limit, 1 / (fill + re-form)), D the boss damage the beast takes a second, fill =
+# limit / (0.9 D). HEADLINE re-form 2.5 s (the cast + the 1.5 s read as a wait: the LOWER reading, the tool's rule for an
+# open reading); ROWS: 1.0 s (recast at once, the upper reading) and the monster version's 25,000 absorb limit (~12x
+# fewer). No boss hit on the beast: 0. (Replaces 082e41c0's 'one explosion a qualifying hit, re-made at once'.)
+MAGMA_REFORM = 2.5  # s, headline (the lower reading)
+MAGMA_REFORM_FAST = 1.0  # s, row (recast at once)
+MAGMA_MONSTER_LIMIT = 25000.0  # the monster version's absorb limit (R98-12's row)
+
+
+def magma_explosions(damage: float, limit: float, absorbed: float, reform: float) -> float:
+    """Explosions a second from `damage` the beast takes a second (the ruling above)."""
+    if damage <= 0 or limit <= 0 or absorbed <= 0:
+        return 0.0
+    fill = limit / (absorbed * damage)
+    return min(absorbed * damage / limit, 1.0 / (fill + max(reform, 0.0)))
+
+
 def magma_barrier_model(barrier: dict, presets: dict, resist: dict, melee: bool | None,
                         alive: float = 1.0) -> tuple[float, str, float]:
-    """(DPS on the boss, how, the 'absorbed shares add up' row's DPS) for one beast's Magma Barrier (the note above).
+    """(DPS on the boss, how, the 're-formed at once' row's DPS) for one beast's Magma Barrier (the notes above).
     `barrier`: magma_barrier_body's; `presets`: {preset: (seconds between its uses, [(chance a use lands on the beast,
     the hit it takes)])} (minion_boss_kills' on_rows); `resist`: {element: the boss's resistance %}; `melee`: the beast
     fights beside the boss (None: unread, taken as beside it)."""
@@ -51637,23 +51657,26 @@ def magma_barrier_model(barrier: dict, presets: dict, resist: dict, melee: bool 
     for preset, (every, landed) in sorted(presets.items()):
         if every <= 0:
             continue
-        pops = sum(chance for chance, hit in landed if hit * absorbed >= limit) / every
-        adds = sum(chance * min(1.0, hit * absorbed / limit) for chance, hit in landed) / every
-        reach = sum(chance for chance, _ in landed) / every
-        if best is None or pops < best[1]:  # (several presets: the lowest, the lower reading)
-            best = (preset, pops, adds, reach)
+        damage = sum(chance * hit for chance, hit in landed) / every
+        if best is None or damage < best[1]:  # (several presets: the lowest, the lower reading)
+            best = (preset, damage)
     if best is None:
         return 0.0, "Magma Barrier: no boss hit read on the beast (0)", 0.0
-    preset, pops, adds, reach = best
+    preset, damage = best
     beside = melee is not False
-    dps = pops * boom * alive if beside else 0.0
-    row = adds * boom * alive if beside else 0.0
-    how = (f"Magma Barrier: {preset}'s uses land on the beast {reach:.3f} times a second (its reach, defences and "
-           f"resistances: minion_boss_kills'); {pops:.3f} a second take >= its {limit:,.0f} absorb limit at "
-           f"{absorbed:.0%} absorbed (one explosion a hit; the barrier re-made at once, LOW) x {boom:,.0f} Fire after "
-           f"the boss's resistance ({barrier.get('level_how') or 'level 1'}) x alive {alive:.0%} = {dps:,.1f} DPS"
+    scale = boom * alive if beside else 0.0
+    pops = magma_explosions(damage, limit, absorbed, MAGMA_REFORM)
+    fast = magma_explosions(damage, limit, absorbed, MAGMA_REFORM_FAST)
+    monster = magma_explosions(damage, MAGMA_MONSTER_LIMIT, absorbed, MAGMA_REFORM)
+    dps, row = pops * scale, fast * scale
+    how = (f"Magma Barrier: the beast takes {damage:,.0f} of {preset}'s damage a second (its uses that land on it, after "
+           f"its defences: minion_boss_kills' reach); {absorbed:.0%} absorbed fills its {limit:,.0f} limit, then it "
+           f"re-forms in {MAGMA_REFORM:g} s (server-side, UNVERIFIED: the lower reading, R98-12): {pops:.3f} explosions "
+           f"a second x {boom:,.0f} Fire after the boss's resistance ({barrier.get('level_how') or 'level 1'}) x alive "
+           f"{alive:.0%} = {dps:,.1f} DPS"
            + ("" if beside else " (a ranged beast: its explosion taken to miss the boss, 0; radius UNVERIFIED)")
-           + f"; row, every landed hit's absorbed share adding up: {row:,.1f}")
+           + f"; rows: re-formed in {MAGMA_REFORM_FAST:g} s {row:,.1f}; the monster version's {MAGMA_MONSTER_LIMIT:,.0f} "
+           f"limit {monster * scale:,.1f}; the boss not hitting the beast 0")
     return dps, how, row
 
 

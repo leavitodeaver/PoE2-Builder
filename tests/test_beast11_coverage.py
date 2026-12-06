@@ -90,13 +90,17 @@ def test_magma_barrier_body_by_level():
     assert models.magma_barrier_body(m, None)["limit"] == pytest.approx(40)
 
 
-def test_magma_barrier_pops_only_on_big_enough_hits():
+def test_magma_barrier_explodes_at_fill_plus_reform():
+    """(A63-27 / R98-12 ruling) min(D x 0.9 / limit, 1 / (fill + 2.5 s)); rows 1.0 s and the 25,000 limit."""
     barrier = {"limit": 2000.0, "absorbed": 0.9, "hit": {"Fire": [10000.0, 14000.0]}, "level_how": "x"}
     presets = {"Boss": (3.0, [(0.3, 5000.0), (0.2, 1000.0)])}
+    damage = (0.3 * 5000 + 0.2 * 1000) / 3.0
+    fill = 2000 / (0.9 * damage)
     dps, how, row = models.magma_barrier_model(barrier, presets, {"Fire": 50.0}, True, 1.0)
-    assert dps == pytest.approx(0.3 / 3.0 * 6000.0)
-    assert row == pytest.approx((0.3 + 0.2 * 900 / 2000) / 3.0 * 6000.0)
-    assert "absorb limit" in how
+    assert dps == pytest.approx(1 / (fill + 2.5) * 6000.0)
+    assert row == pytest.approx(1 / (fill + 1.0) * 6000.0) and row > dps
+    assert "25,000" in how and "UNVERIFIED" in how
+    assert models.magma_explosions(0.0, 2000, 0.9, 2.5) == 0.0
     assert models.magma_barrier_model(barrier, presets, {"Fire": 50.0}, False, 1.0)[0] == 0.0  # (a ranged beast)
     assert models.magma_barrier_model(barrier, {}, {}, True)[0] == 0.0  # (no boss hit read: 0)
 
