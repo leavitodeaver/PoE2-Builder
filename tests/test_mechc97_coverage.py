@@ -130,3 +130,26 @@ def test_meditate_level_values():
     more, cd = recovery.meditate_level_values(40)
     assert more == pytest.approx(180.0) and cd == pytest.approx(3.6)
     assert models.apparition_level(90) == 20 and models.apparition_level(85) == 19
+
+
+# --- Cull the Weak's alternate quality (conditions.own_random_charges) ---
+
+def test_own_random_charges():
+    lines = [{"source": "gem:Cull the Weak", "text": "If this Attack kills at least one enemy, it grants you a Frenzy Charge"},
+             {"source": "gem:Spark", "text": "x"}]
+    rows = [{"name": "Cull the Weak", "levelStats": {conditions.OWN_RANDOM_CHARGE_STAT: 20}}]
+    assert conditions.own_random_charges(rows, lines, {}) == {lines[0]["text"]: (0.0, 0.2)}
+    assert conditions.own_random_charges(rows, lines, {lines[0]["text"]: (0.3, 0.15)}) == {lines[0]["text"]: (0.3, 0.35)}
+    assert conditions.own_random_charges([{"name": "Cull the Weak", "levelStats": {}}], lines, {}) == {}
+    assert conditions.own_random_charges([{"name": "Spark", "levelStats": {conditions.OWN_RANDOM_CHARGE_STAT: 20}}],
+                                         lines, {}) == {}
+
+
+# --- Sorcery Ward: a depleted barrier's timer runs from depletion (RESEARCH94 R2) ---
+
+def test_aegis_depleted_timer_from_depletion():
+    # hits every 1 s, delay 6.1 s, barrier 3,000 vs 1,000 hits: 3 hits deplete it at t=2; it refills at 8.1 (hits at
+    # 3..8 don't restart the timer), the next hit at 9: a 9 s cycle absorbing 3,000 of 9,000
+    assert recovery.aegis_absorbed_share(3000, 6.1, 1.0, 1000, "even") == pytest.approx(3000 / 9000)
+    # a timer restarted by every hit would never refill under 1 s hits (the share would fall toward 0 over a fight)
+    assert recovery.aegis_absorbed_share(3000, 6.1, 1.0, 1000, "random") > 0.2

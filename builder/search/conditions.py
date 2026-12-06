@@ -2064,6 +2064,33 @@ def _extra_charges(lines: list[str], kind: str) -> tuple[float, float, list[str]
 # random Charge when you gain a Charge" (EXTRA_RANDOM_CHARGE). _charges_held counted a third of each on the gaining kind
 # (_extra_charges, the stats["_profusion"] bonus) and lost the other two thirds; now each kind also takes a third of the
 # random extras the OTHER kinds' gains roll (each kind equally likely, MEDIUM). Resonance isn't followed for these.
+# (MECHC97; COV72's route, COVU5's 6f522742 reading done in MECH-C's own function instead of its HOOKS.md line) Cull the
+# Weak's alternate quality chance_to_gain_1_more_random_charge_% (1 a quality point, 20% at 20; game
+# GrantedEffectQualityStats AltStats: CullTheWeakPlayer its only alternate user, COVU5's check; Charge Profusion II holds
+# the same stat as a support stat, CHARGE_PROFUSION): the skill's OWN charge lines (sourceLines "gem:Cull the Weak") get
+# that chance of a random extra charge a gain, read as Charge Profusion II's (_extra_charges a third on the gaining kind,
+# random_from_others the rest). Its charges come from kills: 0 on a lone boss (the preset's adds only).
+OWN_RANDOM_CHARGE_STAT = "chance_to_gain_1_more_random_charge_%"
+OWN_RANDOM_CHARGE_SKILLS = ("Cull the Weak",)
+
+
+def own_random_charges(rows: list[dict], lines: list[dict], profusion: dict) -> dict:
+    """`profusion` (description line -> (chance of one more, of a random one)) with each OWN_RANDOM_CHARGE_SKILLS
+    skill's own random-charge chance (its levelStats) added to its gem lines' random figure."""
+    out = dict(profusion or {})
+    for row in rows or []:
+        if row.get("disabled") or row.get("name") not in OWN_RANDOM_CHARGE_SKILLS:
+            continue
+        chance = min(1.0, max(0.0, number((row.get("levelStats") or {}).get(OWN_RANDOM_CHARGE_STAT)) / 100))
+        if chance <= 0:
+            continue
+        for line in lines or []:
+            if line.get("source") == f"gem:{row.get('name')}":
+                one, rand = out.get(line["text"], (0.0, 0.0))
+                out[line["text"]] = (one, min(1.0, rand + chance))
+    return out
+
+
 def random_from_others(lines: list[str], kind: str, stats: dict) -> tuple[float, str]:
     """(charges of `kind` a second from the other kinds' random extras, how); see the note above."""
     profusion = stats.get("_profusion") or {}
@@ -16271,6 +16298,9 @@ class Conditions:
                     name = line["source"][4:] if line["source"].startswith("gem:") else None
                     if name in names and "GeneratesCharges" in gem_types.get(name, ()):
                         profusion[line["text"]] = more
+        if any(n in gem_types for n in OWN_RANDOM_CHARGE_SKILLS):  # (MECHC97: OWN_RANDOM_CHARGE_STAT's note)
+            profusion = own_random_charges(self.build.call("activeSkills", levelStats=[OWN_RANDOM_CHARGE_STAT])["skills"],
+                                           lines, profusion)
         if profusion:
             stats["_profusion"] = profusion
         # (MECHC69: the on-field fight, charge_lapse) (MECHC80: for EVERY preset, an OVERCOUNT before: MECHC69 set it only

@@ -96,3 +96,18 @@
   sources: ["builder/search/models.py (the Electrocuting-a-Primed-boss note)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-mechc97-cull-the-weak-own-random-charge
+  title: "Cull the Weak's alternate quality \"N% chance to gain an additional random Charge\" on its own charge gains (conditions.own_random_charges, in MECH-C's Charge Profusion block)"
+  kind: model
+  model: conditions
+  stats: []  # (the stat's entry is supports-read.yaml's Charge Profusion II read; this extends it to the skill's own quality)
+  skill: [Cull the Weak]
+  confidence: MEDIUM
+  notes: >-
+    (MECHC97; COV72's route; COVU5's 6f522742 reading, done in MECH-C's own function in place of its HOOKS.md line)
+    chance_to_gain_1_more_random_charge_% (1 a quality point; CullTheWeakPlayer's AltStats) is added to the random figure of
+    the skill's own gem lines in stats["_profusion"], so _extra_charges / random_from_others read it as Charge Profusion
+    II's. Cull the Weak's charges come from kills: 0 on a lone boss (the preset's adds only).
+  sources: ["builder/search/conditions.py (OWN_RANDOM_CHARGE_STAT, own_random_charges, the profusion block in Conditions.evidence)"]
+  status: proposed
