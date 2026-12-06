@@ -52125,16 +52125,19 @@ def ailment_explode_model(texts: list[str], stats: dict, near: tuple[float, floa
 # block_poison_model; the play: raise your shield into them), one Corrupted Blood debuff a Block for N s, up to 10 on the
 # boss (KeywordPopups CorruptedBlood) + Anaemia's extra (anaemia_cap), stacking as cry_stacks counts Twisted Pact's (the
 # headline: a new one refreshes all, MEDIUM-LOW, RESEARCH26 R26-15; each on its own timer a row), each M% of your maximum
-# Life a second less the boss's Physical damage reduction (the lower reading). Not read (rows / gaps): the build's own
-# Physical / damage-over-time modifiers on it (UNVERIFIED whether they apply: lower), adds' hits blocked, and the shared
-# 10-debuff limit with Twisted Pact's warcry stacks on one boss (a build with both: named in the note).
+# Life a second, scaled by the build's own Physical / damage-over-time modifiers and not its Bleeding ones (SEARCHB22;
+# RESEARCH93 R93-18, MEDIUM-LOW: the mod's stat is a BASE damage, KeywordPopups CorruptedBlood excludes Bleeding stats
+# only): bridge.bloodbarrierScale's sums on PoB's BloodbarrierPlayer (increased / more Damage and Physical Damage, the
+# DoT multipliers, the boss's Physical DoT taken), the unscaled stated value a row; without that skill in PoB, the
+# stated value less the boss's Physical damage reduction (the lower reading, said). Not read (gaps): adds' hits blocked,
+# and the shared 10-debuff limit with Twisted Pact's warcry stacks on one boss (a build with both: named in the note).
 BLOODBARRIER = re.compile(r"^Inflict Corrupted Blood for (\(\d+-\d+\)|\d+(?:\.\d+)?) seconds on Block, dealing "
                           r"(\(\d+-\d+\)|\d+(?:\.\d+)?)% of(?: your maximum Life as Physical damage per second)?$", re.I)
 BLOODBARRIER_ENTRY = "model-searchb21-bloodbarrier-corrupted-blood"
 
 
 def bloodbarrier_model(texts: list[str], blocks: float, life: float, phys_reduction: float, fight: float | None,
-                       cap: float = 10.0, cap_how: str = "") -> tuple[list[dict], list[dict]]:
+                       cap: float = 10.0, cap_how: str = "", scale: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Bloodbarrier's Corrupted Blood on the boss at your Blocks a second (see above)."""
     found = [m for t in texts if (m := BLOODBARRIER.match(str(t).strip()))]
     if not found:
@@ -52142,7 +52145,20 @@ def bloodbarrier_model(texts: list[str], blocks: float, life: float, phys_reduct
     seconds = max(_upper_roll(m.group(1)) for m in found)
     pct = max(_upper_roll(m.group(2)) for m in found)
     label = "Bloodbarrier: Corrupted Blood on the boss from your Blocks*"
-    one = pct / 100 * max(life, 0.0) * (1 - min(max(phys_reduction, 0.0), 100.0) / 100)
+    stated = pct / 100 * max(life, 0.0)
+    if scale and scale.get("found"):  # (SEARCHB22, R93-18: your Physical / damage-over-time modifiers, PoB's own sums)
+        factor = ((1 + number(scale.get("inc")) / 100) * (number(scale.get("more")) if scale.get("more") is not None
+                  else 1.0) * (1 + number(scale.get("mult")) / 100))
+        taken = number(scale.get("eff")) if scale.get("eff") is not None else 1.0
+        how = (f"x{factor:.3f} from your Physical / damage-over-time modifiers ({number(scale.get('inc')):g}% "
+               f"increased, x{number(scale.get('more')) if scale.get('more') is not None else 1.0:.3f} more, "
+               f"+{number(scale.get('mult')):g}% DoT multiplier; not Bleeding ones: R93-18, MEDIUM-LOW; unscaled "
+               f"{stated * taken:,.1f} a row) and x{taken:.3f} the boss's Physical damage-over-time taken")
+    else:
+        factor, taken = 1.0, 1 - min(max(phys_reduction, 0.0), 100.0) / 100
+        how = (f"less the boss's {phys_reduction:g}% Physical reduction; your Physical / damage-over-time modifiers "
+               f"not read (PoB holds no Bloodbarrier skill to read them from: the lower reading)")
+    one = stated * factor * taken
     if blocks <= 0 or one <= 0:
         why = "you Block none of the boss's hits (no Block chance, or no blockable hits)" if blocks <= 0 else "no Life"
         return [], [{"label": label, "value": "0 DPS", "confidence": "MEDIUM-LOW", "entry": BLOODBARRIER_ENTRY,
@@ -52155,8 +52171,7 @@ def bloodbarrier_model(texts: list[str], blocks: float, life: float, phys_reduct
                   f"boss's blockable hits at its benefit cadence x your Block chance), one Corrupted Blood a Block for "
                   f"{seconds:g} s, up to {cap:g} on the boss{(' (' + cap_how + ')') if cap_how else ''}: {refresh:.2f} on "
                   f"average (a new one refreshing all, MEDIUM-LOW; each on its own timer {own:.2f}: {own * one:,.1f} DPS), "
-                  f"each {pct:g}% of your {life:,.0f} maximum Life a second less the boss's {phys_reduction:g}% Physical "
-                  f"reduction = {one:,.1f}. Your Physical / damage-over-time modifiers on it not read (UNVERIFIED, the "
-                  f"lower reading); Twisted Pact's warcry stacks share the same limit (not split here)"),
+                  f"each {pct:g}% of your {life:,.0f} maximum Life a second {how} = {one:,.1f}. Twisted Pact's "
+                  f"warcry stacks share the same limit (not split here)"),
         "play": (f"Raise your shield into the boss's hits: each Block adds a Corrupted Blood (without blocks 0; at "
                  f"{blocks:.2f} a second {dps:,.1f} DPS)")}]

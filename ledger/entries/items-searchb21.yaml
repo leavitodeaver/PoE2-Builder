@@ -79,11 +79,14 @@
     (Assumptions.untick_imported, MECHB50: "a block-rate model to come"). models.bloodbarrier_model: Blocks a second
     (boss_hits.block_share / bosses.benefit_skill_time, as Lycosidae's), one Corrupted Blood a Block for N s, up to 10
     (KeywordPopups CorruptedBlood) + Anaemia (anaemia_cap), refresh-all stacking (cry_stacks, RESEARCH26 R26-15,
-    MEDIUM-LOW; own timers a row), each M% of maximum Life a second less the boss's Physical reduction. Not read: the
-    build's damage modifiers on it (UNVERIFIED, lower), adds' hits blocked, the 10-debuff limit shared with Twisted Pact.
+    MEDIUM-LOW; own timers a row), each M% of maximum Life a second scaled by the build's Physical / damage-over-time
+    modifiers, not Bleeding ones (SEARCHB22, RESEARCH93 R93-18, MEDIUM-LOW: bridge.bloodbarrierScale reads PoB's sums
+    on its BloodbarrierPlayer skill and the boss's Physical DoT taken; unscaled a row). Not read: adds' hits blocked,
+    the 10-debuff limit shared with Twisted Pact.
     Carrier: Mods UniqueApplyCorruptedBloodOnBlock1 alone (checked: every extracted table's stat-id columns for the four
     unique_blood_barrier_* stats, game 26650308: Mods row 4416 and its ModType row only).
   sources: ["builder/search/models.py (BLOODBARRIER, bloodbarrier_model)", "builder/search/assumptions.py (untick_imported)",
-            "data/game-26650308/tables Mods row 4416, KeywordPopups CorruptedBlood"]
+            "data/game-26650308/tables Mods row 4416, KeywordPopups CorruptedBlood",
+            "engine/bridge.lua (bridge.bloodbarrierScale)", "scratch/manager/research/bloodbarrier-corrupted-blood-scaling-r93.md"]
   test_in_game: "Block a boss's hits with Bloodbarrier and count the Corrupted Blood debuffs on it."
   status: proposed

@@ -9011,7 +9011,7 @@ class Assumptions:
             bb_mods, bb_notes = models.bloodbarrier_model(
                 texts, bb_blocks, number(stats.get("Life")),
                 number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), bb_fight,
-                models.CRY_MAX + bb_extra, bb_how)
+                models.CRY_MAX + bb_extra, bb_how, build.call("bloodbarrierScale"))  # (SEARCHB22, R93-18)
             hand_mods, hand_notes = hand_mods + bb_mods, hand_notes + bb_notes
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]

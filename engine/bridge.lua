@@ -10290,6 +10290,55 @@ function bridge.weaponWard()
 	return out
 end
 
+-- (SEARCHB22, RESEARCH93 R93-18) Bloodbarrier's Corrupted Blood scales by your Physical / damage-over-time modifiers, not
+-- Bleeding ones (its stat is a BASE damage; KeywordPopups CorruptedBlood: "not affected by any stats related to Bleeding").
+-- PoB grants it as the extra skill BloodbarrierPlayer (Physical + DamageOverTime) but works out its damage only when the
+-- skill is in Full DPS, which the search never ticks. So: the same sums CalcOffence's generic DoT section takes for its
+-- Physical part (dotCfg from the skill's own skillCfg, Hit / Attack / Spell / Area / Projectile flags off as there; inc,
+-- more, DotMultiplier + PhysicalDotMultiplier) and the boss's Physical DoT taken multiplier (PhysicalDamageReduction and
+-- the damage-taken sums), for models.bloodbarrier_model. found = false without the skill.
+function bridge.bloodbarrierScale()
+	local bit = require("bit")
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not (env and env.player) then
+		return { found = false }
+	end
+	for _, skill in ipairs(env.player.activeSkillList or { }) do
+		local effect = skill.activeEffect and skill.activeEffect.grantedEffect
+		if effect and effect.id == "BloodbarrierPlayer" and skill.skillModList and skill.skillCfg then
+			local cfg, mods, data_ = skill.skillCfg, skill.skillModList, skill.skillData or { }
+			local flags = bit.bor(ModFlag.Dot, cfg.flags or 0)
+			for _, pair in ipairs({ { ModFlag.Hit, data_.dotIsHit }, { ModFlag.Area, data_.dotIsArea },
+				{ ModFlag.Projectile, data_.dotIsProjectile }, { ModFlag.Spell, data_.dotIsSpell },
+				{ ModFlag.Attack, data_.dotIsAttack } }) do
+				if not pair[2] then
+					flags = bit.band(flags, bit.bnot(pair[1]))
+				end
+			end
+			local dotCfg = { skillName = cfg.skillName, skillPart = cfg.skillPart, skillTypes = cfg.skillTypes,
+				slotName = cfg.slotName, flags = flags,
+				keywordFlags = bit.bor(bit.band(cfg.keywordFlags or 0, bit.bnot(KeywordFlag.Hit)), KeywordFlag.PhysicalDot) }
+			local enemy = env.enemyDB
+			local eff = 1
+			if enemy then
+				local resist = math.max(0, math.min(enemy:Sum("BASE", nil, "PhysicalDamageReduction"),
+					data.misc.EnemyPhysicalDamageReductionCap))
+				local takenInc = enemy:Sum("INC", dotCfg, "DamageTaken", "DamageTakenOverTime", "PhysicalDamageTaken",
+					"PhysicalDamageTakenOverTime")
+				local takenMore = enemy:More(dotCfg, "DamageTaken", "DamageTakenOverTime", "PhysicalDamageTaken",
+					"PhysicalDamageTakenOverTime")
+				eff = (1 - resist / 100) * (1 + takenInc / 100) * takenMore
+			end
+			local mult = mods:Override(dotCfg, "DotMultiplier") or (mods:Sum("BASE", dotCfg, "DotMultiplier")
+				+ mods:Sum("BASE", dotCfg, "PhysicalDotMultiplier"))
+			return { found = true, inc = jsonNumber(mods:Sum("INC", dotCfg, "Damage", "PhysicalDamage")),
+				more = jsonNumber(mods:More(dotCfg, "Damage", "PhysicalDamage")), mult = jsonNumber(mult),
+				eff = jsonNumber(eff) }
+		end
+	end
+	return { found = false }
+end
+
 function bridge_dispatch(method, jsonArgs)
 	local fn = bridge[method]
 	if not fn then

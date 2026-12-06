@@ -70,3 +70,33 @@ def test_pob_applies_waveshapers_joined_mana_regen_to_recharge_line(engine):
     plain, wave = recharge([]), recharge(WAVE_LINES)
     print("Energy Shield recharge without the lines", plain, "with", wave)
     assert plain > 0 and wave > plain * 1.2
+
+
+BLOODBARRIER = ["Rarity: Unique", "Bloodbarrier", "Iron Buckler", "Implicits: 1", "Grants Skill: Parry",
+                "10% increased Block chance", "+15% to Chaos Resistance",
+                "Inflict Corrupted Blood for 5 seconds on Block, dealing 50% of",
+                "your maximum Life as Physical damage per second"]
+
+
+def test_bridge_reads_bloodbarriers_physical_dot_scaling(engine):
+    """(SEARCHB22, R93-18) bridge.bloodbarrierScale finds PoB's BloodbarrierPlayer with the shield on and reads its
+    Physical damage-over-time sums: a '40% increased Physical Damage' amulet line raises inc by 40, and a
+    Bleeding line ('40% increased Magnitude of Bleeding you inflict') moves nothing."""
+    row = json.loads(ET.read_text(encoding="utf-8"))["rows"][0]
+    engine.call("loadXml", xml=codes.decode(row["code"]))
+    engine.call("equip", slot="Weapon 2", raw="\n".join(BLOODBARRIER))
+    engine.call("equip", slot="Amulet", raw="\n".join(YOKE[:4] + ["+35 to maximum Life"]))
+    base = engine.call("bloodbarrierScale")
+    print("without", base)
+    if not base.get("found"):
+        pytest.fail("PoB holds no BloodbarrierPlayer with the buckler in the off hand (the wand build of test_engine_cost_whatif)")
+    engine.call("equip", slot="Amulet", raw="\n".join(YOKE[:4] + ["+35 to maximum Life",
+                                                                   "40% increased Physical Damage"]))
+    phys = engine.call("bloodbarrierScale")
+    engine.call("equip", slot="Amulet", raw="\n".join(YOKE[:4] + ["+35 to maximum Life",
+                                                                   "40% increased Magnitude of Bleeding you inflict"]))
+    bleed = engine.call("bloodbarrierScale")
+    print("phys", phys, "bleed", bleed)
+    assert phys["inc"] == pytest.approx(base["inc"] + 40)
+    assert bleed["inc"] == pytest.approx(base["inc"]) and bleed["more"] == pytest.approx(base["more"])
+    assert 0 < base["eff"] <= 1.5

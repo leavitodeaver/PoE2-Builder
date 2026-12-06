@@ -203,3 +203,19 @@ def test_bloodbarrier_line_is_model_read_and_keeps_its_join():
     entry = model_entry(line)
     assert entry is not None and entry.id == "model-searchb21-bloodbarrier-corrupted-blood"
     assert translate(line)[0].id == "uniques-bloodbarrier-corrupted-blood"  # (the join stays)
+
+
+def test_bloodbarrier_scales_by_physical_dot_modifiers_r93_18():
+    """(SEARCHB22, R93-18) With PoB's sums for the Bloodbarrier skill: 100% increased, x1.2 more, +10% DoT multiplier,
+    the boss taking x0.9 -> each stack 2,500 x 2 x 1.2 x 1.1 x 0.9; the boss's config reduction is then not applied a
+    second time. Without the skill in PoB (found false): the old lower reading, said."""
+    lines = ["Inflict Corrupted Blood for 5 seconds on Block, dealing 50% of",
+             "your maximum Life as Physical damage per second"]
+    plain, _ = models.bloodbarrier_model(lines, 0.5, 5_000.0, 0.0, 600.0)
+    scale = {"found": True, "inc": 100.0, "more": 1.2, "mult": 10.0, "eff": 0.9}
+    scaled, notes = models.bloodbarrier_model(lines, 0.5, 5_000.0, 50.0, 600.0, scale=scale)
+    assert scaled[0]["value"] == pytest.approx(plain[0]["value"] * 2 * 1.2 * 1.1 * 0.9)
+    assert "not Bleeding ones" in notes[0]["basis"] and "R93-18" in notes[0]["basis"]
+    missing, notes2 = models.bloodbarrier_model(lines, 0.5, 5_000.0, 50.0, 600.0, scale={"found": False})
+    assert missing[0]["value"] == pytest.approx(plain[0]["value"] / 2)
+    assert "not read" in notes2[0]["basis"]
