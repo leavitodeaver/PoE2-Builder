@@ -195,3 +195,20 @@ def test_umbral_well_takes_the_skeletons_off_pobs_minion_counts():
     assert {m["name"] for m in mods} == {"Multiplier:MinionPresenceCount", "Multiplier:SummonedMinion"}
     assert all(m["value"] == -6.0 for m in mods)  # 4 Warriors + 2 Reavers (one limit a kind)
     assert models.umbral_presence_mods([]) == []
+
+
+def test_mad_flight_presses_feed_the_command_readers():
+    extra = {models.MAD_FLIGHT_COMMAND: 0.08}
+    assert models.command_uses([], extra)[0] == pytest.approx(0.08)
+    assert "Mad Flight" in models.command_uses([], extra)[1][0]
+    assert models.command_uses([], None) == (0.0, [])
+    puppet = ["20% Surpassing chance to gain a Puppet Master stack whenever you use a Command Skill"]
+    assert models.puppet_master_model([], puppet)[0] == []
+    mods, notes = models.puppet_master_model([], puppet, extra)
+    assert mods and "Mad Flight" in notes[0]["basis"]
+    belt = ["10% increased Minion Damage per different Command Skill used in the past 15 seconds"]
+    mods, notes = models.different_commands_model([], belt, extra)
+    assert notes[0]["value"] == "+10%"  # (one press every 12.5 s: every 15 s window holds one)
+    horde = ["25% Chance to revive a random Permanent Minion whenever you use a Command Skill"]
+    assert models.forced_revives([], horde, 0.0, None, extra)[0] == pytest.approx(0.25 * 0.08)
+    assert models.forced_revives([], horde, 0.0, None)[0] == 0.0

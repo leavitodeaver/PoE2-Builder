@@ -3300,6 +3300,13 @@ def eternal_hunt(build: Build, main: models.Skill | None) -> tuple[float, list[d
     return 0.0, [], []
 
 
+def command_extras(build: Build) -> dict[str, float]:
+    """(MECHB114, models.command_uses' `extra`) {Command: presses a second} of the Commands pressed at a modelled rate:
+    Mad Flight's (raven_flock's build.mad_flight_rate, the last computed: a round behind where read before it)."""
+    rate = number(getattr(build, "mad_flight_rate", 0.0))
+    return {models.MAD_FLIGHT_COMMAND: rate} if rate > 0 else {}
+
+
 def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, list[dict], list[dict]]:
     """(MECHB83, A47-3; models.raven_flock_model) Spiraling Conspiracy's ravens at their mean over the real fight, in any
     enabled group (the multiplier is the player's: it reaches the flock wherever it is): its level's join interval, the
@@ -3311,6 +3318,7 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
            if s["name"] == models.RAVEN_SKILL and not s.get("disabled")]
     level = next((s.get("levelStats") or {} for s in raw if s.get("levelStats")), {})
     interval = number(level.get(models.RAVEN_INTERVAL_STAT))
+    build.mad_flight_rate = 0.0  # (MECHB114: set below when Mad Flight is pressed)
     if not raw or interval <= 0:
         return 0.0, [], []
     presence = conditions_mod.boss_in_presence(build, None)
@@ -3344,6 +3352,7 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
     joins = ((1000 / interval if inside else 0.0)
              + (max(kills, 0.0) * models.ADD_POWER / per_power if per_power > 0 else 0.0))
     flight_dps, flight_mods, flight_notes, flight = mad_flight(build, main, joins, seconds, seconds_how, carry)
+    build.mad_flight_rate = number((flight or {}).get("rate")) if flight_dps > 0 else 0.0  # (MECHB114: command_uses)
     mods, notes = models.raven_flock_model(interval, inside, presence.get("_boss_presence_how", ""), seconds,
                                            seconds_how, commands, carry, kills, per_power, flight)
     return flight_dps, mods + flight_mods, notes + flight_notes
@@ -5812,7 +5821,8 @@ class Assumptions:
         # (MECHB40: the build's forced revives, for minion_deaths' revival cap and minion_alive_model)
         forced = models.forced_revives(found, line_texts, mana_flask_uses(build) if any(
             models.MANA_FLASK_REVIVE.match(t.strip()) for t in line_texts) else 0.0,
-            self.eternal_march(found, stats, main))  # (MECHB41: Eternal March's Runic Ward revives)
+            self.eternal_march(found, stats, main),  # (MECHB41: Eternal March's Runic Ward revives)
+            command_extras(build))  # (MECHB114: Mad Flight's presses for Replenishing Horde, a round behind)
         stats = {**stats, "_minion_lives": build.minion_lives, "_minion_regens": build.minion_regens,
                  "_curse_durations": build.curse_durations,
                  "_curse_delays": build.curse_delays, "_curse_radii": build.curse_radii,
@@ -5895,7 +5905,8 @@ class Assumptions:
                 found, texts, {k: inputs.total(k) for k in models.ARCHON_TIMING}, inputs.total("ArchonEffect"),
                 inputs.has("ArchonNoRecovery"), (stats.get("_buff_expiry") or (1.0, ""))[0],
                 (sum(o[0] for o in others), "; ".join(o[1] for o in others)),
-                getattr(self, "undeath_command", 1.0))
+                getattr(self, "undeath_command", 1.0),
+                command_extra=command_extras(build))  # (MECHB114: Mad Flight's presses, a round behind)
             self.undeath_command = next((n.get(models.UNDEATH_COMMAND_STAT) for n in und_notes
                                          if n.get(models.UNDEATH_COMMAND_STAT)), 1.0)
             self.undeath_limit = next((n.get(models.UNDEATH_LIMIT_STAT) for n in und_notes
@@ -8800,10 +8811,12 @@ class Assumptions:
         hand_notes += spirit_notes
         for note in spirit_notes:  # (PoB's own one-spirit entry, where its group is in Full DPS, out)
             build.objective.entry_scales.update(note.get("full_dps") or {})
-        puppet_mods, puppet_notes = models.puppet_master_model(found, [e["text"] for e in source_lines])  # (MECHB30)
+        puppet_mods, puppet_notes = models.puppet_master_model(found, [e["text"] for e in source_lines],  # (MECHB30)
+                                                               command_extras(build))  # (MECHB114: Mad Flight)
         hand_mods, hand_notes = hand_mods + puppet_mods, hand_notes + puppet_notes
         # (MECHB39: the Genesis Tree belt's Minion Damage per different Command used in the past 15 s)
-        command_mods, command_notes = models.different_commands_model(found, [e["text"] for e in source_lines])
+        command_mods, command_notes = models.different_commands_model(found, [e["text"] for e in source_lines],
+                                                                      command_extras(build))  # (MECHB114)
         hand_mods, hand_notes = hand_mods + command_mods, hand_notes + command_notes
         barrage_mods, barrage_notes = barrage(build, main, found)  # (MECHB30: PoB's +2% for one empowered attack a cooldown)
         hand_mods, hand_notes = hand_mods + barrage_mods, hand_notes + barrage_notes

@@ -682,8 +682,9 @@ def archon_race(own: float, others: float) -> float:
 def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | None = None, effect: float = 0.0,
                             no_recovery: bool = False, expiry: float = 1.0,
                             others: tuple[float, str] = (0.0, ""),
-                            command_prior: float = 1.0) -> tuple[list[dict], list[dict]]:
-    """(MECHC55) (mods, notes) for Archon of Undeath (see above). `x`: ArchonDuration / ArchonRecovery totals (%);
+                            command_prior: float = 1.0,
+                            command_extra: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+    """(MECHC55) (mods, notes) for Archon of Undeath (see above). `command_extra` (MECHB114): command_uses' `extra`. `x`: ArchonDuration / ArchonRecovery totals (%);
     `effect`: ArchonEffect (%); `others`: (gains a second of the other Archon kinds the build has, how);
     `command_prior`: the Command Cooldown Recovery factor this model's last mods gave PoB (UNDEATH_COMMAND_STAT's note),
     taken back out of the Commands' rate for the gains. The note carries UNDEATH_COMMAND_STAT: the factor of these mods."""
@@ -696,7 +697,7 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
     prior = max(number(command_prior), 1.0)
     base = [replace(k, cooldown_recovery=(k.cooldown_recovery or 1.0) / prior) if k.summon and prior != 1.0 else k
             for k in skills]  # (the gains come outside the Archon: its own Command speed-up taken back out)
-    commands, command_parts = command_uses(base) if on_command > 0 else (0.0, [])
+    commands, command_parts = command_uses(base, command_extra) if on_command > 0 else (0.0, [])
     offerings, offering_how, recast_row = offering_casts(skills, texts) if on_offering > 0 else (0.0, "", 0.0)
     rate = on_command / 100 * commands + on_offering / 100 * offerings
     parts = []
@@ -1992,9 +1993,20 @@ PUPPET_DURATION = re.compile(r"(\d+(?:\.\d+)?)% (increased|reduced) duration of 
 PUPPET_EFFECT = re.compile(r"(\d+(?:\.\d+)?)% (increased|reduced) effect of puppet master", re.I)
 
 
-def command_uses(skills: list[Skill]) -> tuple[float, list[str]]:
-    """(Command uses a second with every Command of the build's minions pressed on its cooldown, the parts)."""
+# (MECHB114; MECHB113's named GAP: "Puppet Master doesn't count Mad Flight presses (COMMANDS lacks it)", an UNDERCOUNT)
+# Command: Mad Flight (CommandMadFlightPlayer, skill_is_command) is pressed at the rate MECHB113's event simulation
+# finds (models.mad_flight_presses: its 10 s cooldown AND 10 ravens in the flock), not on a cooldown alone, so it isn't a
+# COMMANDS row: its rate comes in as `extra` ({Command: presses a second}, Assumptions' build.mad_flight_rate, the
+# asked rate) to command_uses (Puppet Master, Archon of Undeath (a round behind), Replenishing Horde (a round behind))
+# and different_commands_model.
+def command_uses(skills: list[Skill], extra: dict[str, float] | None = None) -> tuple[float, list[str]]:
+    """(Command uses a second with every Command of the build's minions pressed on its cooldown, the parts); `extra`:
+    {Command: presses a second} for Commands pressed at a modelled rate (MECHB114: Mad Flight)."""
     total, parts, seen = 0.0, [], set()
+    for name, rate in (extra or {}).items():
+        if number(rate) > 0:
+            total += number(rate)
+            parts.append(f"{name} every {1 / number(rate):.3g} s (its model's presses)")
     for skill in skills:
         if not skill.summon or not number(skill.summon.get("limit")):
             continue
@@ -2144,12 +2156,20 @@ def lord_squall_model(texts: list[str], skills: list[Skill], main: Skill | None,
     return mods, [note]
 
 
-def different_commands_model(skills: list[Skill], texts: list[str]) -> tuple[list[dict], list[dict]]:
-    """The minions' damage per different Command used in the past 15 s, at the build's own Commands (see above)."""
+def different_commands_model(skills: list[Skill], texts: list[str],
+                             extra: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+    """The minions' damage per different Command used in the past 15 s, at the build's own Commands (see above);
+    `extra` as command_uses' (MECHB114: Mad Flight's presses)."""
     pct = sum(float(m.group(1)) for t in texts if (m := DIFFERENT_COMMANDS.search(t.strip())))
     if pct <= 0:
         return [], []
     count, parts, seen = 0.0, [], set()
+    for name, rate in (extra or {}).items():
+        if number(rate) > 0:
+            share = min(1.0, COMMAND_WINDOW * number(rate))
+            count += share
+            parts.append(f"{name} every {1 / number(rate):.3g} s (its model's presses)"
+                         + (f" ({share:.0%} of windows)" if share < 1 else ""))
     for skill in skills:
         if not skill.summon or not number(skill.summon.get("limit")):
             continue
@@ -2183,12 +2203,14 @@ def _summed(pattern: re.Pattern, texts: list[str], signed: bool = False) -> floa
     return total
 
 
-def puppet_master_model(skills: list[Skill], texts: list[str]) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for Puppet Master: the minions' Skill Speed at the stacks the build's Commands keep up."""
+def puppet_master_model(skills: list[Skill], texts: list[str],
+                        extra: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Puppet Master: the minions' Skill Speed at the stacks the build's Commands keep up; `extra` as
+    command_uses' (MECHB114: Mad Flight's presses)."""
     chance = _summed(PUPPET_CHANCE, texts)
     if chance <= 0:
         return [], []
-    uses, parts = command_uses(skills)
+    uses, parts = command_uses(skills, extra)
     label = "Puppet Master (stacks from your Commands)"
     if uses <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
@@ -33616,7 +33638,8 @@ def cleric_excess(skills: list[Skill], reviving: list[Skill], deaths: float) -> 
 
 
 def forced_revives(skills: list[Skill], texts: Iterable[str] = (), mana_uses: float = 0.0,
-                   eternal: tuple[float, str] | None = None) -> tuple[float, list[str]]:
+                   eternal: tuple[float, str] | None = None,
+                   command_extra: dict[str, float] | None = None) -> tuple[float, list[str]]:
     """(fallen minions brought back a second by the build's own forced revives, the parts) (see above). `eternal`:
     Eternal March's (revives a second, how), eternal_march_revives."""
     texts = [t.strip() for t in texts]
@@ -33632,7 +33655,7 @@ def forced_revives(skills: list[Skill], texts: Iterable[str] = (), mana_uses: fl
                      f"({rate:.2f}/s)")
     chance = sum(float(m.group(1)) for t in texts if (m := REPLENISHING.match(t))) / 100
     if chance > 0:
-        uses, _ = command_uses(skills)
+        uses, _ = command_uses(skills, command_extra)  # (MECHB114: Mad Flight's presses too)
         total += chance * uses
         parts.append(f"Replenishing Horde: {chance:.0%} of {uses:.2f} Command uses a second ({chance * uses:.2f}/s)")
     if any(OFFERING_REVIVE.match(t) for t in texts) and offering_untargeted(skills, texts) is None:  # (MECHB114)
@@ -41401,6 +41424,7 @@ MAD_FLIGHT_COOLDOWN = 10.0  # s (GrantedEffectsPerLevel Cooldown 10000)
 MAD_FLIGHT_DURATION = 5.0  # s (base_skill_effect_duration 5000)
 MAD_FLIGHT_TICK = 0.12  # s (tangmazu_mad_flight_damage_tick_delay_ms 120)
 MAD_FLIGHT_ENTRY = "model-mechb113-mad-flight"
+MAD_FLIGHT_COMMAND = "Command: Mad Flight"  # (MECHB114: its name in command_uses' parts)
 
 
 def mad_flight_presses(joins: float, cooldown: float, seconds: float, start: float = 0.0, keep: float = 0.0,
