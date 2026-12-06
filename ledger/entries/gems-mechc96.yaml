@@ -57,3 +57,82 @@
   sources: ["builder/search/assumptions.py (REPRIEVE_LIFE, ward_damaged_share, the Reprieve block in models)",
             "C:/PROJECTS/PoE2 Builder/scratch/manager/research/runic-reprieve-life-side-r92.md"]
   status: proposed
+
+# MECHC96 (5 Dec, COVU4 family 1 via the manager 17:46): monster-skill avoidance flags on the player's Spectres' /
+# minions' skills (COVU4's scratch\covu4\minion_stats.json). Not read by any player-side number: see each note.
+
+- id: no-effect-mechc96-base-skill-can-be-blocked
+  title: "base_skill_can_be_blocked on a Spectre / minion skill: whether its hit can be Blocked by its target: no number moves against the boss presets"
+  kind: gem_stat
+  match: '^base_skill_can_be_blocked$'
+  replace: []
+  stats: ["base_skill_can_be_blocked"]
+  confidence: MEDIUM
+  notes: >-
+    A monster skill's flag about how ITS TARGET may avoid the hit; on the player's Spectres / minions (Bind Spectre,
+    the sources COVU4 counts) the target is the boss. Our boss presets give the boss no Block chance (checked:
+    builder/search/bosses.py's presets and fields hold no BlockChance; nothing sets PoB's enemyBlockChance, CalcOffence
+    2818-2824), and Dodge Roll is the player's action (KeywordPopups Block / the game's Dodge Roll; whether any pinnacle
+    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then), and boss Evasion against
+    minions is PoB's accuracy roll, which the evade flag would bypass (a monster's evasion vs a Spectre: not modelled,
+    LOW: the '...or_evaded_or_blocked' variant is left OPEN for that). On the BOSS's own skills the same flags are read by boss_hits' red-flash / unblockable shares (MECH-D's).
+    PoB maps none of them (checked: SkillStatMap / Modules). poe2db not checked.
+  sources: ["builder/search/bosses.py", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (enemyBlockChance)"]
+  status: proposed
+
+- id: no-effect-mechc96-base-cannot-be-blocked
+  title: "base_cannot_be_blocked on a Spectre / minion skill: whether its hit cannot be Blocked by its target: no number moves against the boss presets"
+  kind: gem_stat
+  match: '^base_cannot_be_blocked$'
+  replace: []
+  stats: ["base_cannot_be_blocked"]
+  confidence: MEDIUM
+  notes: >-
+    A monster skill's flag about how ITS TARGET may avoid the hit; on the player's Spectres / minions (Bind Spectre,
+    the sources COVU4 counts) the target is the boss. Our boss presets give the boss no Block chance (checked:
+    builder/search/bosses.py's presets and fields hold no BlockChance; nothing sets PoB's enemyBlockChance, CalcOffence
+    2818-2824), and Dodge Roll is the player's action (KeywordPopups Block / the game's Dodge Roll; whether any pinnacle
+    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then), and boss Evasion against
+    minions is PoB's accuracy roll, which the evade flag would bypass (a monster's evasion vs a Spectre: not modelled,
+    LOW: the '...or_evaded_or_blocked' variant is left OPEN for that). On the BOSS's own skills the same flags are read by boss_hits' red-flash / unblockable shares (MECH-D's).
+    PoB maps none of them (checked: SkillStatMap / Modules). poe2db not checked.
+  sources: ["builder/search/bosses.py", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (enemyBlockChance)"]
+  status: proposed
+
+- id: no-effect-mechc96-base-skill-can-be-avoided-by-dodge-roll
+  title: "base_skill_can_be_avoided_by_dodge_roll on a Spectre / minion skill: whether its hit can be avoided by its target's Dodge Roll: no number moves against the boss presets"
+  kind: gem_stat
+  match: '^base_skill_can_be_avoided_by_dodge_roll$'
+  replace: []
+  stats: ["base_skill_can_be_avoided_by_dodge_roll"]
+  confidence: MEDIUM
+  notes: >-
+    A monster skill's flag about how ITS TARGET may avoid the hit; on the player's Spectres / minions (Bind Spectre,
+    the sources COVU4 counts) the target is the boss. Our boss presets give the boss no Block chance (checked:
+    builder/search/bosses.py's presets and fields hold no BlockChance; nothing sets PoB's enemyBlockChance, CalcOffence
+    2818-2824), and Dodge Roll is the player's action (KeywordPopups Block / the game's Dodge Roll; whether any pinnacle
+    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then), and boss Evasion against
+    minions is PoB's accuracy roll, which the evade flag would bypass (a monster's evasion vs a Spectre: not modelled,
+    LOW: the '...or_evaded_or_blocked' variant is left OPEN for that). On the BOSS's own skills the same flags are read by boss_hits' red-flash / unblockable shares (MECH-D's).
+    PoB maps none of them (checked: SkillStatMap / Modules). poe2db not checked.
+  sources: ["builder/search/bosses.py", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (enemyBlockChance)"]
+  status: proposed
+
+- id: no-effect-mechc96-base-skill-cannot-be-avoided-by-dodge-roll-or-blocked
+  title: "base_skill_cannot_be_avoided_by_dodge_roll_or_blocked on a Spectre / minion skill: whether its hit cannot be dodge-rolled or Blocked by its target: no number moves against the boss presets"
+  kind: gem_stat
+  match: '^base_skill_cannot_be_avoided_by_dodge_roll_or_blocked$'
+  replace: []
+  stats: ["base_skill_cannot_be_avoided_by_dodge_roll_or_blocked"]
+  confidence: MEDIUM
+  notes: >-
+    A monster skill's flag about how ITS TARGET may avoid the hit; on the player's Spectres / minions (Bind Spectre,
+    the sources COVU4 counts) the target is the boss. Our boss presets give the boss no Block chance (checked:
+    builder/search/bosses.py's presets and fields hold no BlockChance; nothing sets PoB's enemyBlockChance, CalcOffence
+    2818-2824), and Dodge Roll is the player's action (KeywordPopups Block / the game's Dodge Roll; whether any pinnacle
+    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then), and boss Evasion against
+    minions is PoB's accuracy roll, which the evade flag would bypass (a monster's evasion vs a Spectre: not modelled,
+    LOW: the '...or_evaded_or_blocked' variant is left OPEN for that). On the BOSS's own skills the same flags are read by boss_hits' red-flash / unblockable shares (MECH-D's).
+    PoB maps none of them (checked: SkillStatMap / Modules). poe2db not checked.
+  sources: ["builder/search/bosses.py", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (enemyBlockChance)"]
+  status: proposed
