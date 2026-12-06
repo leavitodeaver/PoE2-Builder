@@ -203,6 +203,13 @@ def _score(entry: Any) -> float:
 
 
 
+def _finalize_clock() -> bool:
+    """(SEARCH65) inner.FINALIZE_CLOCK, read where the UNSETTLED note says whether the fresh score ran."""
+    from builder.search import inner
+
+    return bool(getattr(inner, "FINALIZE_CLOCK", False))
+
+
 def floors_at_full_uptime(checks: list[dict], penalties: list, stats: dict, floor_deltas: list[dict]) -> None:
     """The request's floors count an effect only at full uptime (the user's rule): finalize's facts are read with every
     part-time effect on (conditions, flasks, ledger shares), so each floor is checked on the worst of those stats and the
@@ -852,8 +859,11 @@ class Run:
             if unsettled.get("flagged"):  # (SEARCH32: a model feeding on its own last output; inner.reapply_drift)
                 self.notes.append(
                     f"UNSETTLED: the delivered DPS ({unsettled['delivered']:,.0f}) moves when the same build is settled "
-                    f"again ({', '.join(f'{d:,.0f}' for d in unsettled['after'])}) or when its code is scored from "
-                    f"scratch ({unsettled['fresh'] or 0:,.0f}): a model reads its own last output or state the search "
+                    f"again ({', '.join(f'{d:,.0f}' for d in unsettled['after'])})"
+                    + (f" or when its code is scored from scratch ({unsettled['fresh'] or 0:,.0f})"
+                       if unsettled.get("fresh") is not None or not _finalize_clock() else
+                       " (its code not scored from scratch: POE2_SEARCH_FINALIZE_CLOCK, the fresh score only when asked)")
+                    + ": a model reads its own last output or state the search "
                     "carried, so this number depends on how the build was reached; treat it as uncertain")
             return self.result(final, problems)
 

@@ -681,7 +681,8 @@ def main() -> None:
                  f"{', '.join(fair['legal']['broken'])} raw); " if (fair.get("legal") or {}).get("dps") else "")
               + ("all floors met" if result.get("feasible") else "short: " + ", ".join(failing))
               + ("; UNSETTLED: re-settled " + ", ".join(f"{d:,.0f}" for d in result["reapply_drift"]["after"])
-                 + f", scored fresh {result['reapply_drift'].get('fresh') or 0:,.0f}"
+                 + (f", scored fresh {result['reapply_drift'].get('fresh') or 0:,.0f}"
+                    if result["reapply_drift"].get("fresh") is not None else ", not scored fresh (SEARCH65's FINALIZE_CLOCK)")
                  if (result.get("reapply_drift") or {}).get("flagged") else "")
               + "".join(f"; OPEN SOCKETS: {o['skill']} {o['open']} ({' / '.join(o['reasons'])[:160]})"
                         for o in result.get("open_sockets") or [] if o["kind"] != "side")

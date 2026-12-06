@@ -587,6 +587,36 @@ IDLE_STEPS = ("persistent", "condition sources", "meta gems")
 IDLE_AFTER = 1
 IDLE_RETRY = 3
 FINALIZE_SWEEP_MIN = 20.0  # finalize's polish sweeps supports on Full DPS first when it has this long (finalize_task)
+# (SEARCH65; the manager 5 Dec 20:26, SEARCH64's wall-time evidence: finalize took 552-1,285 s of wall against a ~60 s
+# plan, 25-38% of each gate) POE2_SEARCH_FINALIZE_CLOCK=1 (OFF until a gate set) puts finalize's unbudgeted tail on its
+# own clock: (1) the open-socket fill (Gems.fill_open) gets FINALIZE_FILL_SHARE of finalize's own seconds, carved out of
+# the polish's, instead of min(gems.FILL_SECONDS, FILL_FINALIZE_RATIO x seconds) past them (90 s on a 600 s gate's 60 s);
+# (2) reapply_drift's fresh score (fresh_score: a second whole load and scoring of the exported code) runs only when
+# asked (POE2_SEARCH_REAPPLY_FRESH=1); the two re-settles stay and still flag. A step that ends inside its window gives
+# the same build as OFF (finalize_windows / reapply_fresh_on; tests/test_search65_finalize_clock.py). The share is a time
+# budget, not a game number (LOW); the gates' timed traces (inner.TimedTrace) set it
+FINALIZE_CLOCK = os.environ.get("POE2_SEARCH_FINALIZE_CLOCK", "0") == "1"
+FINALIZE_FILL_SHARE = min(0.9, max(0.0, float(os.environ.get("POE2_SEARCH_FINALIZE_FILL_SHARE", "0.25") or 0.25)))
+REAPPLY_FRESH = os.environ.get("POE2_SEARCH_REAPPLY_FRESH", "") == "1"
+
+
+def finalize_windows(seconds: float, fill_cap: float, on: bool | None = None) -> tuple[float, float]:
+    """(SEARCH65) (the polish's seconds, the open-socket fill's seconds) for a finalize of `seconds`. OFF: the polish
+    has all of them and the fill min(`fill_cap`, FILL_FINALIZE_RATIO x seconds) past them (as before); ON
+    (FINALIZE_CLOCK): the fill's FINALIZE_FILL_SHARE comes out of the polish's, so the two together keep finalize's
+    own time."""
+    on = FINALIZE_CLOCK if on is None else on
+    if not on:
+        return seconds, min(fill_cap, FILL_FINALIZE_RATIO * seconds)
+    fill = FINALIZE_FILL_SHARE * max(0.0, seconds)
+    return max(0.0, seconds - fill), fill
+
+
+def reapply_fresh_on(on: bool | None = None) -> bool:
+    """(SEARCH65) reapply_drift's fresh score runs: always with FINALIZE_CLOCK off (as before); with it on only when
+    asked (POE2_SEARCH_REAPPLY_FRESH=1)."""
+    on = FINALIZE_CLOCK if on is None else on
+    return not on or REAPPLY_FRESH
 # How far past its deadline a search may run before its build stops it at the next evaluation (Build.stop_at): a share
 # of the task's time, at least STOP_GRACE_MIN seconds, so a step that watches the deadline itself finishes normally
 STOP_GRACE_SHARE = 0.01
@@ -5928,7 +5958,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     use_cpu_clock(payload, engine)
     started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
-    deadline = clock.now() + seconds
+    polish_seconds, fill_seconds = finalize_windows(seconds, gems_module.FILL_SECONDS)  # (SEARCH65: FINALIZE_CLOCK)
+    deadline = clock.now() + polish_seconds
     search = Search(engine, report, payload, skeleton, 1, full=True)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
@@ -6024,8 +6055,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # left (the manager's 06:58: "up to about 90 s extra" for the main group's fill), at most 1.5 x finalize's own time (a
     # short run's finalize stays short: a 600 s gate's is 60 s, so 90); what it can't try is said in the result
     try:
-        if search.step("open sockets", search.gems.fill_open,
-                       clock.now() + min(gems_module.FILL_SECONDS, FILL_FINALIZE_RATIO * seconds)):
+        if search.step("open sockets", search.gems.fill_open, clock.now() + fill_seconds):  # (SEARCH65: finalize_windows)
             trace.append(["open sockets", round(build.score, 4)])
     except Cancelled:
         pass
@@ -6199,8 +6229,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # 18,722, its row "Boss at 2 m (at 5 m instead)")
     result["reload_restored_config"] = restore_config(build, config_before)
     # Last, after everything above has read the build: the same state applied again (SEARCH32, the manager's 09:35 ruling)
-    result["reapply_drift"] = reapply_drift(search, lambda: fresh_score(engine, payload, skeleton, codes.decode(code),
-                                                                        heartbeat(report, build)))
+    # (SEARCH65: with FINALIZE_CLOCK on, the fresh score only when asked: reapply_fresh_on)
+    result["reapply_drift"] = reapply_drift(search, (lambda: fresh_score(engine, payload, skeleton, codes.decode(code),
+                                                                         heartbeat(report, build)))
+                                            if reapply_fresh_on() else None)
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
     result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)
     return result
