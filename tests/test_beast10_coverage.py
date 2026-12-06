@@ -200,3 +200,54 @@ def test_bear_and_wolf_stats_are_covered():
                  "base_life_leech_from_any_attack_damage_permyriad"):
         assert stat_covered(covered, stat, "Slam") == ("model", "model-beast10-bear-slam")
     assert stat_covered(covered, "suppress_weapon_surges", "Leap Slam")[1] == "gem-stat-beast10-wolf-leap-no-surges"
+
+
+def test_acidic_burst_at_a_limit_of_one_pays_and_both_readings_agree():
+    # (R93-19) limit 1: Consuming "all" is Consuming the strongest, so headline and row agree
+    factor, burst, note = models.acidic_burst_model(0.5, 3.0, 1, 2.0, 1000.0)
+    assert factor == pytest.approx(1 / 2 * (3 * (1 / 3) ** 2 / 2 + (1 - 1 / 3)) / 1)  # (every 2 s: 1 s immune, ramp 1/3 s)
+    assert burst == pytest.approx(1.5 * 1000 * (2 - 1 / 6) / 2)
+    assert "Row (only the strongest Consumed): one in 1, Poison x0.417" in note["basis"] and note["entry"] == models.ACIDIC_ENTRY
+    assert "every 2.00 s" in note["play"] and note["confidence"] == "LOW"
+
+
+def test_acidic_burst_on_a_stacking_build_is_never_thrown_at_the_boss():
+    factor, burst, note = models.acidic_burst_model(0.5, 3.0, 8, 2.0, 6000.0)
+    assert (factor, burst) == (1.0, 0.0) and "Don't throw Acidic Concoction" in note["play"]
+    assert "Row (only the strongest Consumed): one in 1" in note["basis"]  # (the row would throw: named)
+
+
+def test_acidic_burst_nothing_without_throws_or_poison():
+    assert models.acidic_burst_model(0.0, 3.0, 1, 2.0, 1000.0)[:2] == (1.0, 0.0)
+    assert models.acidic_burst_model(0.5, 0.0, 1, 2.0, 1000.0)[:2] == (1.0, 0.0)
+    assert models.acidic_burst_mods(1.0, 0.0) == []
+    mods = models.acidic_burst_mods(0.5, 100.0)
+    assert mods[0]["value"] == pytest.approx(-50.0) and "Poison" in str(mods[0]) and models.added_total(mods) == pytest.approx(100.0)
+
+
+def test_acidic_burst_lines_reads_the_main_skill_and_takes_its_last_factor_out():
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    class B:
+        def call(self, name, **kw):
+            if name == "activeSkills":
+                return {"skills": [{"name": "Acidic Concoction"}, {"name": "Poisonburst Arrow"}]}
+            return {"PoisonDPS": 500.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0, "Speed": 3.0, "HitChance": 100.0,
+                    "PoisonChance": 100.0}
+
+    me = SimpleNamespace(build=B(), main_skill=lambda: "Poisonburst Arrow", throw_rate=lambda n: (0.5, "flask"),
+                         acidic_factor=0.5)
+    mods, notes = Assumptions.acidic_burst_lines(me)
+    assert me.acidic_factor == pytest.approx(0.4167, abs=1e-3) and "1,000 DPS each" in notes[0]["basis"]  # (500 / 0.5)
+    me.main_skill = lambda: "Acidic Concoction"
+    assert Assumptions.acidic_burst_lines(me) == ([], []) and me.acidic_factor == 1.0
+
+
+def test_acidic_and_elemental_waller():
+    covered = stat_entries()
+    stat = "poison_concoction_poison_burst_physical_damage_equal_to_%_of_strongest_active_poison"
+    assert stat_covered(covered, stat, "Acidic Concoction") == ("model", "model-beast10-acidic-burst")
+    burst = models.beast_catalog()["mods"]["MonsterElementalWaller1"]["burst"]
+    assert burst["every"] == 3.25  # (R94 R93-25: the storm's own clock)

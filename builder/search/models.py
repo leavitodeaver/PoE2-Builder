@@ -51348,3 +51348,104 @@ def bear_slam_model(slam: dict, maul_dps: float, counted: bool, alive: float = 1
             "play": (f"Keep the bear at the boss: its Slam adds +{dps:,.1f} DPS (every {every:.3g} s); without it +0."
                      if dps > 0 else "")}
     return dps, ([added_input("BearSlam", dps)] if dps > 0 else []), [note]
+
+
+# (BEAST10; template poison_concoction_poison_burst_physical_damage_equal_to_%_of_strongest_active_poison 150, RESEARCH93
+# R93-19, research/acidic-concoction-consume-poison-r93.md) Acidic Concoction (AcidicConcoctionPlayer, a Pathfinder
+# tree skill) throws a flask (5 Mana Flask charges, flask_throw_base_charges_used) that cannot Poison but Consumes Poison
+# on Hit for an Acidic Burst: "Enemies lose Life equal to 150% of the expected remaining Damage of the Consumed Poison"
+# (the STRONGEST one's, HIGH: the stat id, patch 0.3.0). PoB's "Acidic Burst" set scores a weapon-based Attack hit
+# instead (other.lua set 2 holds no map for the 150% stat): not this. Read here on the boss's Poisons from the main
+# skill (its own PoB pool: PoisonDPS over min(PoisonStacksMax, applications x PoisonDuration) Poisons acting):
+# - HEADLINE (R93-19, MEDIUM-LOW from the area stat's id "..._per_active_poison_consumed"): every Poison is Consumed;
+# - then the boss is immune to Poison for 1 s (KeywordPopups Consume, HIGH): no Poison lands;
+# - the stacks rebuild at the main skill's applications a second (Speed x hit chance x Poison chance), up to the limit;
+# - the burst: 1.5 x the strongest's remaining damage, its newest Poison's (D - 1 / (2h)) s left (the mean age of the
+#   newest of h a second; LOW-MEDIUM), as Physical life loss (no hit: no Armour, no Poison);
+# - ROW (strongest only Consumed): the rest keep acting; the 1 s immunity still costs the applications it blocks.
+# The cadence is the build's: the Mana Flask's throws a second (Assumptions.throw_rate: its charge generation) at most;
+# the search throws every k-th time (k = 1..ACIDIC_MAX_SKIP) or never, whichever gives the most (a player throws it to
+# gain, CLAUDE.md "play strategy"): the factor on Poison DPS and the burst as an added source. Not read (named): the side
+# groups' own Poisons (the main skill's pool only: the shared pool's other members also end, an OVERCOUNT of the
+# rebuild where they are big), Acidic Concoction as the MAIN skill (it cannot Poison: the Poisons are other groups', a
+# GAP, 0), the flask hit's own damage (PoB's, where its group is counted). Moves Acidic Concoction builds with a
+# Poisoning main skill.
+ACIDIC_CONCOCTION = "Acidic Concoction"
+ACIDIC_BURST_SHARE = 1.5  # (poison_concoction_poison_burst_physical_damage_equal_to_%_of_strongest_active_poison 150)
+ACIDIC_IMMUNE = 1.0  # s (KeywordPopups Consume: "immune to that Debuff for 1 seconds")
+ACIDIC_MAX_SKIP = 20
+ACIDIC_ENTRY = "model-beast10-acidic-burst"
+
+
+def _acidic_cycle(period: float, h: float, limit: float, duration: float, all_consumed: bool = True) -> tuple[float, float]:
+    """(Poison acting-seconds a cycle per one Poison's DPS, the strongest's remaining seconds at the throw) for a throw
+    every `period` s (see above)."""
+    steady = min(limit, h * duration)
+    if h <= 0 or duration <= 0 or steady <= 0:
+        return 0.0, 0.0
+    if not all_consumed:  # (ROW: only the strongest ends; at the limit a new Poison replaces an old one, so no Poison
+        # waits beyond it: the Consumed one's slot stays empty for the 1 s immunity and until the next application
+        # (1 / (2h) on average), and the others expiring within the immunity (a share 1 s / D) are not renewed till
+        # it ends (half of it on average))
+        left = max(duration - 1.0 / (2 * h), 0.0)  # (the newest Poison: half a gap old)
+        lost = ACIDIC_IMMUNE + 1.0 / (2 * h) + max(steady - 1.0, 0.0) * ACIDIC_IMMUNE * ACIDIC_IMMUNE / (2 * duration)
+        return max(steady * period - min(lost, steady * period), 0.0), (left if period > ACIDIC_IMMUNE else 0.0)
+    live = max(period - ACIDIC_IMMUNE, 0.0)
+    ramp = steady / h
+    acting = h * live * live / 2 if live <= ramp else h * ramp * ramp / 2 + steady * (live - ramp)
+    left = max(duration - min(live, 1.0 / h) / 2, 0.0) if live > 0 else 0.0  # (the newest Poison: half a gap old)
+    return acting, left
+
+
+def acidic_burst_model(throws: float, h: float, limit: float, duration: float, poison_dps: float,
+                       throws_how: str = "") -> tuple[float, float, dict]:
+    """(the factor on the main skill's Poison DPS, the bursts' added DPS, note) for Acidic Concoction (above) at the best
+    cadence. `throws`: its throws a second at most; `h`: the main skill's Poison applications a second; `limit`: Poisons
+    acting at once (PoisonStacksMax); `duration`: PoisonDuration; `poison_dps`: PoB's main-skill Poison DPS."""
+    steady = min(max(limit, 0.0), h * duration) if h > 0 else 0.0
+    if throws <= 0 or poison_dps <= 0 or steady <= 0:
+        why = ("no throws (no Mana Flask charge generation)" if throws <= 0 else "the main skill lays no Poison")
+        return 1.0, 0.0, {"label": "Acidic Concoction's Acidic Burst", "value": "x1.000", "confidence": "LOW",
+                          "entry": ACIDIC_ENTRY, "basis": f"{why}: nothing to Consume, 0", "play": ""}
+    one = poison_dps / steady
+
+    def best(all_consumed: bool) -> tuple[float, float, int]:
+        found = (1.0, 0.0, 0)  # (never throw: PoB's own Poison)
+        for k in range(1, ACIDIC_MAX_SKIP + 1):
+            period = k / throws
+            acting, left = _acidic_cycle(period, h, limit, duration, all_consumed)
+            factor = acting / (period * steady)
+            burst = ACIDIC_BURST_SHARE * one * left / period
+            if poison_dps * factor + burst > poison_dps * found[0] + found[1] + 1e-9:
+                found = (factor, burst, k)
+        return found
+
+    factor, burst, k = best(True)
+    row_f, row_b, row_k = best(False)
+    every = f"every {k / throws:.2f} s (one in {k} of the {throws:.2f} throws a second the flask allows)" if k else "never"
+    gain = poison_dps * (factor - 1) + burst
+    basis = (f"the main skill's Poisons: {steady:.2f} acting (limit {limit:g}, {h:.2f} a second x {duration:.2f} s), "
+             f"{one:,.0f} DPS each ({poison_dps:,.0f} in all); each throw Consumes ALL of them (R93-19, MEDIUM-LOW) for "
+             f"{ACIDIC_BURST_SHARE:.0%} of the strongest's remaining damage (its newest, {duration:.2f} s less half a "
+             f"gap), then 1 s of Poison immunity (KeywordPopups Consume, HIGH) while the stacks rebuild. Best cadence: "
+             f"{every}: Poison x{factor:.3f}, bursts +{burst:,.1f} DPS, net {gain:+,.1f} DPS"
+             + (f"; throws: {throws_how}" if throws_how else "")
+             + f". Row (only the strongest Consumed): {'never' if not row_k else f'one in {row_k}'}, Poison "
+             f"x{row_f:.3f}, bursts +{row_b:,.1f} DPS. Not read: the other groups' Poisons it also ends")
+    play = (f"Throw Acidic Concoction {every} (Poison x{factor:.3f}, +{burst:,.1f} DPS of bursts): net {gain:+,.1f} DPS; "
+            "throwing it at every chance instead Consumes the Poisons before they pay" if k else
+            "Don't throw Acidic Concoction at the boss: each burst Consumes your Poisons and blocks new ones for 1 s, "
+            "a net loss at this build's Poison rate")
+    return factor, burst, {"label": "Acidic Concoction's Acidic Burst (Consumes the boss's Poisons)",
+                           "value": f"x{factor:.3f}, +{burst:,.1f}", "confidence": "LOW", "entry": ACIDIC_ENTRY,
+                           "basis": basis, "play": play}
+
+
+def acidic_burst_mods(factor: float, burst: float) -> list[dict]:
+    """The model's lines: every Poison's damage x factor (a Poison-keyword MORE), the bursts as an added source."""
+    mods = []
+    if abs(factor - 1.0) > 1e-9:
+        mods.append(raw_mod("Damage", "MORE", 100.0 * (factor - 1.0), keywords=["Poison"]))
+    if burst > 0:
+        mods.append(added_input("AcidicBurst", burst))
+    return mods

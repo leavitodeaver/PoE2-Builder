@@ -104,3 +104,25 @@
     its leap is a Melee Attack (not a Projectile one that would spend them), so the stat keeps a minion's skill from
     touching them and changes no number. Second source: UNVERIFIED (poe2db not read for this hidden stat).
   status: proposed
+
+- id: model-beast10-acidic-burst
+  title: "Acidic Concoction's Acidic Burst: Consumes the boss's Poisons for 150% of the strongest one's remaining damage, then 1 s of Poison immunity, at the cadence that pays best (models.acidic_burst_model)"
+  kind: model
+  model: acidic_burst_model
+  stats: ["poison_concoction_poison_burst_physical_damage_equal_to_%_of_strongest_active_poison"]
+  skill: ["Acidic Concoction"]
+  confidence: LOW (all Consumed MEDIUM-LOW, R93-19; the newest Poison half a gap old)
+  notes: >-
+    BEAST10, at RESEARCH93 R93-19 (research/acidic-concoction-consume-poison-r93.md; the manager 18:04). The damage is
+    the STRONGEST Poison's (HIGH: the stat id, patch 0.3.0); all Poisons Consumed (MEDIUM-LOW: the area stat's id
+    "..._per_active_poison_consumed"); then immune to Poison 1 s (KeywordPopups Consume, HIGH). PoB's "Acidic Burst" set
+    (other.lua AcidicConcoctionPlayer set 2) scores a weapon-based Attack hit with no map for the 150% stat. Model: the
+    main skill's Poisons (PoB's PoisonDPS over min(PoisonStacksMax, applications x PoisonDuration) acting; applications
+    = Speed x hit chance x PoisonChance), a throw every k-th time the Mana Flask's charges allow (Assumptions.throw_rate;
+    k = 1..20, or never: the best, a play strategy): all stacks end, 1 s of immunity, the stacks rebuild at the
+    applications a second; the burst 1.5 x one Poison's DPS x its newest Poison's remaining time (D less half a gap). A
+    Poison-keyword Damage MORE on every Poison x the cycle's acting share, and the bursts as an added source. Row: only
+    the strongest Consumed. Stays at x1 (never thrown) where Consuming costs more than it pays (a stacking build). Not
+    read (named): the other groups' Poisons it also ends; Acidic Concoction as the MAIN skill (a GAP, 0).
+  sources: ["builder/search/models.py (acidic_burst_model, acidic_burst_mods)", "builder/search/assumptions.py (acidic_burst_lines in BEAST1's beast_mod_lines)", "tests/test_beast10_coverage.py"]
+  status: proposed

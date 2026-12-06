@@ -97,7 +97,7 @@ def test_object_beast_mods_that_hit_the_boss_are_bursts():
     from builder.search import bosses, conditions
     mods = json.loads((Path(models.__file__).parents[1] / "data" / "beast_mods.json").read_text(encoding="utf-8"))["mods"]
     want = {"MonsterLightningStorms1": (3.25, {"Lightning": [170, 510]}, 1.0),
-            "MonsterElementalWaller1": (10.0, {"Lightning": [170, 510]}, 1.0),
+            "MonsterElementalWaller1": (3.25, {"Lightning": [170, 510]}, 1.0),  # (BEAST10, R94 R93-25: its storm's own clock)
             "MonsterAbyssalCrystalMineWall1": (15.0, {"Physical": [218, 327]}, 1.9),
             "MonsterBombardier1": (6.0, {"Fire": [6, 9]}, 1.2)}
     for mid, (every, hit, radius) in want.items():

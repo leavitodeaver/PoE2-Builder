@@ -82,10 +82,11 @@ BURST_FAMILIES = ("MonsterModMinionBeacon",)
 # Elemental Waller's storm part (the same two skills; its Glacial Prison / Flamewaller parts hold no hit), the Crystalline
 # Barrier's mines (GTPlayerMonsterModAbyssalCrystalMines 15 s -> GSPlayerMonsterModAbyssCrystalMine, 1.9 m) and
 # Bombardier's shells (GTPlayerMonsterModBombardment* 6 s -> MPSPlayerMonsterModBombardier's hit landing in
-# GSPlayerMonsterModBombardierProjImpact's 1.2 m). Elemental Waller: burst_of's longest trigger cooldown (10 s, its
-# Glacial Prison / Flamewaller triggers) rather than the storm's own 3.25 s: the lower reading, whether its hazards share
-# one clock UNVERIFIED. One hit a trigger (how many storms / mines / shells a trigger places is
-# not in the tables we export: the lower reading, UNVERIFIED). A family member with no cooldown in its daemon (Eruption
+# GSPlayerMonsterModBombardierProjImpact's 1.2 m). Elemental Waller: (BEAST10, RESEARCH94 R93-25, MEDIUM) the storm on
+# its OWN 3.25 s clock (its GT storm is CooldownGroup 2; Glacial Prison / Flamewaller share group 3's 10 s and hold no
+# hit), read as burst_of's shortest cooldown (was BEAST9's longest, 10 s, the lower reading). Bombardier's three barrage
+# triggers share group 2: one barrage every 6 s (MEDIUM). One hit a trigger (how many storms / mines / shells a trigger
+# places is in the server-side .ais, not the client files: R93-25; the lower reading, UNVERIFIED). A family member with no cooldown in its daemon (Eruption
 # of Souls, Meteoric Demise) stays an object (no rate: 0).
 BURST_OBJECT_FAMILIES = ("MonsterModStormHerald", "MonsterModElementalWaller", "MonsterAbyssalCrystalMineWall",
                          "MonsterModFireMortar")
@@ -252,10 +253,13 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
             out["trigger_confidence"], out["trigger_why"] = TRIGGER_CONFIDENCE[mod_id]
         return out
 
-    def burst_of(skills: list[dict]) -> dict | None:
+    def burst_of(skills: list[dict], shortest: bool = False) -> dict | None:
         """(BEAST3) A daemon that places a delayed explosion off its own cooldown (the Beacons): every (s), radius,
-        delay, origin and the hit."""
-        every = max((s["cooldown"] for s in skills), default=0.0)
+        delay, origin and the hit. (BEAST10, R94 R93-25) `shortest`: the hit's own trigger clock, the shortest
+        cooldown (an object family's hazards sit on separate cooldown groups: Elemental Waller's storm 3.25 s, group 2;
+        its walls 10 s, group 3)."""
+        clocks = [s["cooldown"] for s in skills if s["cooldown"] > 0]
+        every = (min if shortest else max)(clocks, default=0.0)
         boom = next((s for s in skills if s.get("hit") and s.get("geometry")), None)
         if boom is None:  # (BEAST9: Bombardier: a projectile's hit, landing in an impact skill's area with no hit)
             shell = next((s for s in skills if s.get("hit") and not s.get("geometry")), None)
@@ -328,7 +332,7 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                         + (f"; {ground['trigger_why']}, {ground['trigger_confidence']}" if ground.get("trigger_why")
                            else "") + ")"
                         if ground["trigger"] == "periodic" else f"as it moves (\"{text or plate}\")"))
-        elif set(entry["families"]) & set(BURST_OBJECT_FAMILIES) and (burst := burst_of(skills)):
+        elif set(entry["families"]) & set(BURST_OBJECT_FAMILIES) and (burst := burst_of(skills, shortest=True)):
             kind, extra = "burst", {"burst": burst}  # (BEAST9: an object family's hit at the target, BURST_OBJECT_FAMILIES)
             basis = (f"its player twin's daemon ({obj}) places a hit ({burst['skill']}) every {burst['every']:g} s (its "
                      f"trigger skill's cooldown; the plate: \"{plate}\"), {'at the target' if burst['origin'] == 4 else 'on the beast'} "

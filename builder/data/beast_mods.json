@@ -1683,11 +1683,11 @@
   },
   "MonsterElementalWaller1": {
    "affix": "prefix",
-   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/ElementalWaller1) places a hit (GSPlayerMonsterModLightningStorm) every 10 s (its trigger skill's cooldown; the plate: \"Conjures Elemental Hazards\"), at the target (GeometryAttack origin 4, R82-2's decode, MEDIUM), landing 0.175 s later in 1 m: 170-510 Lightning; one hit a trigger (how many it places isn't in the exported tables: the lower reading, UNVERIFIED)",
+   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/ElementalWaller1) places a hit (GSPlayerMonsterModLightningStorm) every 3.25 s (its trigger skill's cooldown; the plate: \"Conjures Elemental Hazards\"), at the target (GeometryAttack origin 4, R82-2's decode, MEDIUM), landing 0.175 s later in 1 m: 170-510 Lightning; one hit a trigger (how many it places isn't in the exported tables: the lower reading, UNVERIFIED)",
    "buff": null,
    "burst": {
     "delay": 0.175,
-    "every": 10.0,
+    "every": 3.25,
     "hit": {
      "Lightning": [
       170,

@@ -21388,7 +21388,38 @@ class Assumptions:
             note["basis"] += (f". Time dead: {alive_how}; its hits through the alive note's line, its auras on others, "
                               "grounds, Beacons and Armour Break x it here (models.beast_alive)")
         slam_mods, slam_notes = self.bear_slam_lines()  # (BEAST10: the Wild Bear Spirit's Slam, models.bear_slam_model)
-        return mods + slam_mods, notes + slam_notes
+        acid_mods, acid_notes = self.acidic_burst_lines()  # (BEAST10: Acidic Concoction's burst, models.acidic_burst_model)
+        return mods + slam_mods + acid_mods, notes + slam_notes + acid_notes
+
+    def acidic_burst_lines(self) -> tuple[list[dict], list[dict]]:
+        """(BEAST10; models.acidic_burst_model, R93-19) An enabled Acidic Concoction beside a Poisoning main skill: its
+        throws a second from the Mana Flask's charges (throw_rate), the main skill's Poisons from PoB (PoisonDPS,
+        PoisonStacksMax, PoisonDuration, its applications: Speed x hit chance x PoisonChance). Acidic Concoction
+        as the main skill: not read (it cannot Poison; a GAP named in the model's note)."""
+        build = self.build
+        try:
+            skills = build.call("activeSkills")["skills"]
+        except Exception:  # (a test double with no bridge)
+            return [], []
+        main = self.main_skill() if any(s.get("name") == models.ACIDIC_CONCOCTION and not s.get("disabled")
+                                         for s in skills) else None
+        if main in (None, models.ACIDIC_CONCOCTION):
+            self.acidic_factor = 1.0  # (none of its factor is in the next round's numbers)
+            return [], []
+        stats = build.call("stats", fields=["PoisonDPS", "PoisonStacksMax", "PoisonDuration", "Speed", "HitChance",
+                                            "PoisonChance", "PoisonChanceOnHit"])  # (PoB's main: PoisonChance, CalcSections 1091)
+        chance = number(stats.get("PoisonChanceOnHit")) or number(stats.get("PoisonChance"))
+        h = (number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+             * min(chance, 100.0) / 100)
+        throws, how = self.throw_rate(models.ACIDIC_CONCOCTION)
+        # (PoB's PoisonDPS carries this model's own last factor, set in the round before: taken back out, so it never
+        # compounds; the factor is never 0: never throwing, x1, is always among the cadences)
+        last = getattr(self, "acidic_factor", 1.0) or 1.0
+        factor, burst, note = models.acidic_burst_model(
+            throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
+            number(stats.get("PoisonDPS")) / last, how)
+        self.acidic_factor = factor
+        return models.acidic_burst_mods(factor, burst), [note]
 
     def bear_slam_lines(self) -> tuple[list[dict], list[dict]]:
         """(BEAST10; models.bear_slam_model) Wild Protector's bear's Slam, PoB scoring its Maul only: the bridge's
