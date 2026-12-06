@@ -49,8 +49,10 @@
   model: skill_models
   stats: ["bitter_dead_action_speed_+%_final_for_rune"]
   skill: [Bitter Dead]
-  confidence: MEDIUM-LOW
-  notes: "models.bitter_rune_slow_mods via Assumptions.bitter_rune_slow (wanted(), beside navira_calming): an enemy
+  confidence: HIGH
+  notes: "(MECHD19, the manager 5 Dec 16:53: RESEARCH92 R92-14, HIGH: the rune is a 20% action Slow (10% on a Unique),
+    1.5 m, 10 s, as modelled; the entry's confidence is that reading's. The share of the fight it holds stays the
+    play's, LOW, as the note's value says.) models.bitter_rune_slow_mods via Assumptions.bitter_rune_slow (wanted(), beside navira_calming): an enemy
     ActionSpeed INC of -20 x the rune's share of the fight, which the bridge's installBossSlow multiplies with the other
     Slows and the boss's potency (Unique 50% less), and which switches on PoB's Slowed condition. The buff bitter_rune
     ('Slow Aura', '[Slow|Slowed].', a debuff; stats action_speed_+%_final_from_bitter_rune, base_cold_damage_taken_per_minute;
