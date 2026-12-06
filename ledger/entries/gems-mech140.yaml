@@ -94,3 +94,32 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (2769-2770)"]
   test_in_game: "A Mighty Silverfist companion's Pillar Slam always hits a high-Evasion boss."
   status: proposed
+
+- id: gem-mech140-projectile-spawn-flags
+  title: "Projectile spawn-geometry flags with no number on a score: where a projectile starts and faces, targets between you and its start, gravity of a lob, one projectile override"
+  kind: gem_stat
+  match: '^(projectile_uses_contact_position|maintain_projectile_direction_when_using_contact_position|check_for_targets_between_initiator_and_projectile_source|projectile_uses_contact_direction|projectiles_not_offset|distribute_projectiles_over_contact_points|projectile_ballistic_gravity_override|number_of_projectiles_override)$'
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECH140 (COVU4's spectre-majority rows; MECH139 left them for a player-skill check). None has description text
+    (checked: game 26650308 files and PoB's StatDescriptions: no entry) and PoB reads none (checked: SkillStatMap.lua,
+    Modules/*.lua, ModParser). Player carriers (game 26650308 GrantedEffectStatSets / PerLevel): contact position 65
+    sets (Arc, Fireball, Escape Shot, Bonestorm, Frost Darts' family, grenades ...), contact direction 49, targets
+    between initiator and source 42, keep direction 8, not offset 6 (Volcano, Caltrops, Runeforged Blades' blades,
+    Cluster Grenade's minis, the Bombardier beast mod), distribute over contact points 1 (MPSShrineColdPlayer), gravity
+    override 1 (the Bombardier mod), projectile override 1 (Toxic Growth). They set where a projectile starts (the hand
+    or weapon's contact point, offsets in a volley), which way it leaves, that a target standing between you and that
+    start is still hit, and a lob's arc: all within about a metre of you, aimed at the boss. No score reads a
+    projectile's start: PoB has no positions, and the models that do place projectiles (Frost Darts' chunks and Escape
+    Shot's fragments read the contact point already: models.py FROST_DARTS / Salvo's fragments notes; Toxic Growth's
+    Pustule count is models.TOXIC_PUSTULES, its override 1 being PoB's one impact) take the player's or the hit's
+    position at metre scale. number_of_projectiles_override is 1 on every carrier (8 spectre.lua blocks, Toxic Growth;
+    the one Mod ReflectNumberOfProjectilesOverride_ is a monster-domain mod): PoB's hit DPS counts one impact on the
+    boss anyway (ProjectileCount enters DPS only through Barrage's repeats, CalcOffence 1125). The game meaning of each
+    flag is read from its name (UNVERIFIED); a model that one day places projectiles at sub-metre scale should read
+    them. Second source: poe2db (raw stats only, UNVERIFIED).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "data/game-26650308/tables/GrantedEffectStatSetsPerLevel.json",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (1125)"]
+  test_in_game: "Not needed."
+  status: proposed
