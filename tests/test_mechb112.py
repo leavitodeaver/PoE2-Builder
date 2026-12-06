@@ -1,0 +1,100 @@
+"""MECHB112: Offering spikes the boss's areas kill (models.OFFERING_SPIKE_ENTRY). Pure: no PoB engine."""
+import math
+
+import pytest
+
+from builder.search import bosses, models
+from builder.search.models import Skill
+
+
+def test_spike_life_is_its_share_of_the_monster_life_at_its_minion_level():
+    assert models.pob_minion_level(20) == 40 and models.pob_minion_level(99) == 80 and models.pob_minion_level(0) == 0
+    life, how = models.offering_spike_life("Pain Offering", 20, [])
+    assert life == pytest.approx(0.18 * models.pob_monster_life(40)) and "18%" in how
+    bone, _ = models.offering_spike_life("Bone Offering", 20, ["Offerings have 30% increased Maximum Life",
+                                                               "Offerings have 15% reduced Maximum Life"])
+    assert bone == pytest.approx(0.35 * models.pob_monster_life(40) * 1.15)
+
+
+def test_uptime_from_a_death_rate_over_the_exposed_part_of_the_duration():
+    assert models.offering_uptime(0.0, 6.0) == 1.0
+    k = 0.5
+    assert models.offering_uptime(k, 6.0) == pytest.approx((1 - math.exp(-3.0)) / 3.0)
+    # (Utmost Offering: undamageable its first 4 s, exposed 2 s)
+    assert models.offering_uptime(k, 6.0, 4.0) == pytest.approx((4 + (1 - math.exp(-1.0)) / k) / 6)
+    assert models.offering_uptime(k, 4.0, 4.0) == 1.0
+
+
+def test_areas_only_kill_a_spike_less_than_every_boss_use():
+    life = 1000.0
+    place = {"melee": True, "range": 12.0}
+    areas, _ = models.minion_boss_kills({}, life, 0.0, place, "Skeletal Warrior Minion", bosses.DEFAULT, 1.0, None,
+                                        3.0, 0.0)
+    every, _ = models.minion_boss_kills({}, life, 0.0, place, "Skeletal Warrior Minion", bosses.DEFAULT, 1.0, 1.0,
+                                        3.0, 0.0)
+    assert 0 <= areas <= every and every > 0
+
+
+def test_the_model_cuts_pain_and_soul_buff_effect_and_leaves_bone_to_the_shields():
+    spikes = {"Pain Offering": {"up": 0.6, "how": "x", "rows": {models.OFFERING_EVERY: 0.3, models.OFFERING_NEVER: 1.0},
+                                "skeleton": "your Skeletal Sniper"},
+              "Bone Offering": {"up": 0.5, "how": "y", "rows": {}}}
+    mods, notes = models.offering_spike_model(spikes)
+    assert len(mods) == 1 and mods[0]["value"] == pytest.approx(-40.0)
+    assert "60%" == notes[0]["value"] and "30% up" in notes[0]["play"] and "Skeletal Sniper" in notes[0]["play"]
+    assert notes[1]["value"] == "50%" and "shields" in notes[1]["basis"]
+    assert models.offering_spike_model({"Soul Offering": {"up": 1.0, "rows": {}}})[0] == []
+
+
+def test_lust_for_sacrifice_reads_the_spikes_uptime():
+    skel = Skill("Skeletal Warrior", group=3, summon={"limit": 4, "duration": 0, "persistent": True, "skeleton": True})
+    skills = [Skill("Pain Offering", group=1), Skill("Soul Offering", group=2), skel]
+    line = ["50% increased Minion Damage while you have at least two different active Offerings"]
+    full = models.lust_for_sacrifice_model(line, skills, {})
+    cut = models.lust_for_sacrifice_model(line, skills, {}, None, {"Pain Offering": {"up": 0.5},
+                                                                     "Soul Offering": {"up": 0.8}})
+    assert full[1][0]["value"] == "+50%" and cut[1][0]["value"] == "+20%"
+
+
+class _SpikeBuild:
+    """a fake bridge: a Pain Offering (gem 20) and melee Skeletal Warriors."""
+    ROW = {"minionLife": 2000.0, "minionLifeRegen": 0.0, "minionDefence": {}, "minionMelee": True, "minionRange": 12.0}
+
+    def __init__(self, lines=()):
+        self.lines = list(lines)
+
+    def groups(self):
+        return [{"index": 1, "enabled": True, "gems": [{"name": "Skeletal Warrior", "level": 20, "quality": 0}],
+                 "skills": [{"name": "Skeletal Warrior Minion"}]}]
+
+    def call(self, method, **kw):
+        if method == "sourceLines":
+            return {"lines": [{"text": t} for t in self.lines]}
+        if method == "getConfig":
+            return {"input": {"enemyDistance": 30}}
+        if method == "stats":
+            return {"enemySkillTime": 0.0}
+        if method == "groups":
+            return {"groups": [{"index": 2, "gems": [{"name": "Pain Offering", "level": 20}]}]}
+        if method == "activeSkills":
+            return {"skills": [{"name": "Skeletal Warrior Minion", "group": 1}]}
+        assert method == "useRates", method
+        if "actives" not in kw:
+            return {"rates": [{"name": "Pain Offering", "duration": 6.0}]}
+        return {"rates": [{"index": i, "active": a, **self.ROW} for i, a in zip(kw["indices"], kw["actives"])]}
+
+
+def test_spike_uptimes_from_the_build_with_utmost_offering():
+    from builder.search.assumptions import Assumptions, offering_spike_uptimes
+    found = [Skill("Skeletal Warrior Minion", group=1, summon={"limit": 4, "duration": 0, "persistent": True,
+                                                               "skeleton": True}),
+             Skill("Pain Offering", group=2)]
+    build = _SpikeBuild()
+    out = offering_spike_uptimes(build, found, Assumptions(build).minion_rows(found), None)
+    got = out["Pain Offering"]
+    assert 0 < got["rows"][models.OFFERING_EVERY] <= got["up"] <= 1.0
+    assert got["rows"][models.OFFERING_NEVER] == 1.0 and "Skeletal Warrior Minion" in got["skeleton"]
+    safe = _SpikeBuild(["Offerings cannot be damaged if they have been created Recently"])
+    got_safe = offering_spike_uptimes(safe, found, Assumptions(safe).minion_rows(found), None)["Pain Offering"]
+    assert got_safe["up"] >= got["up"] and "Utmost Offering" in got_safe["how"]
+    assert offering_spike_uptimes(build, found[:1], {}, None) == {}

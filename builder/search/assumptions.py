@@ -2476,6 +2476,9 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         routed = routed_at.get(copy)
         rk = {"routed": routed} if routed else {}  # (MECHB104: in the headline and every row)
         shield = models.bone_offering_shield(shield_from[0], lives[copy], shield_from[1]) if shield_from else None
+        spike_up = (getattr(build, "offering_spikes", None) or {}).get(models.BONE_OFFERING)
+        if shield is not None and spike_up:  # (MECHB112: the shields go when the boss kills Bone Offering's spike)
+            shield = (shield[0] * min(max(models.number(spike_up.get("up")), 0.0), 1.0), *shield[1:])
         if shield is not None:  # (MECHB109: in the headline and every row but its own "without" row)
             rk["shield"] = shield
         segs, guard_how = guards.get(copy, ([], ""))
@@ -2663,6 +2666,57 @@ def bone_offering_stats(build: Build, found: list[models.Skill]) -> tuple[dict, 
     lasts = next((models.number(r.get("duration")) for r in rows if r.get("name") == models.BONE_OFFERING
                   and models.number(r.get("duration")) > 0), 0.0) or models.OFFERING_SECONDS[models.BONE_OFFERING]
     return level, lasts
+
+
+def offering_spike_uptimes(build: Build, found: list[models.Skill], rows: dict, boss: str | None
+                           ) -> dict[str, dict]:
+    """(MECHB112, models.OFFERING_SPIKE_ENTRY's note) {Offering: {"up": the share of its duration its spike stands,
+    "how", "rows": {row: up}, "skeleton": the Skeleton copy it is cast on}} for each enabled Pain / Soul / Bone Offering;
+    the spike's deaths are models.minion_boss_kills on the Skeleton copy with the fewest (the player's pick), areas only."""
+    offerings = {s.name: s for s in found if s.name in models.OFFERING_SPIKE_LIFE and s.group is not None}
+    if not offerings:
+        return {}
+    from builder.search import bosses
+    preset = boss or bosses.DEFAULT
+    texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+    safe = models.RECENTLY_SECONDS if any(models.OFFERING_SAFE_LINE.search(t.strip()) for t in texts) else 0.0
+    every = models.number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
+    slowed = max(1.0, every / bosses.defence_hit_every(preset)) if every > 0 else 1.0
+    config = build.call("getConfig") or {}
+    config = config.get("input", config) if isinstance(config, dict) else {}
+    apart = models.number(config.get("enemyDistance")) / 10 or None
+    levels = {g.get("index"): {gem.get("name"): models.number(gem.get("level")) for gem in g.get("gems") or []}
+              for g in build.call("groups")["groups"]}
+    durations = {r.get("name"): models.number(r.get("duration")) for r in
+                 build.call("useRates", indices=sorted({s.group for s in offerings.values()}))["rates"]
+                 if models.number(r.get("duration")) > 0}
+    stands = [(s.name, s.group) for s in found if s.summon and s.summon.get("persistent") and models.is_skeleton(s)
+              and not models.number(s.summon.get("duration"))] or [("a Skeleton", None)]
+    bone_level = (bone_offering_stats(build, found) or ({}, 0.0))[0]
+    out = {}
+    for name, skill in offerings.items():
+        life, life_how = models.offering_spike_life(name, int(levels.get(skill.group, {}).get(name) or 1), texts)
+        lasts = durations.get(name) or models.OFFERING_SECONDS[name]
+        shield = (models.bone_offering_shield(bone_level, life, lasts) if name == models.BONE_OFFERING else None)
+        kw = {"shield": shield} if shield else {}
+        picks = []
+        for stand in stands:
+            spot = copy_row(rows, stand) if stand[1] is not None else {}
+            place = {"melee": spot.get("minionMelee"), "range": spot.get("minionRange")} if spot.get("minionRange") \
+                else None
+            rate, how = models.minion_boss_kills({}, life, 0.0, place, stand[0], preset, slowed, None, apart, 0.0, **kw)
+            picks.append((rate, how, stand, place))
+        rate, how, stand, place = min(picks, key=lambda p: p[0])
+        up = models.offering_uptime(rate, lasts, safe)
+        every_rate = models.minion_boss_kills({}, life, 0.0, place, stand[0], preset, slowed, 1.0, apart, 0.0, **kw)[0]
+        out[name] = {"up": up, "rate": rate, "skeleton": f"your {stand[0]}" if stand[1] is not None else stand[0],
+                     "rows": {models.OFFERING_EVERY: models.offering_uptime(every_rate, lasts, safe),
+                              models.OFFERING_NEVER: 1.0},
+                     "how": (f"its spike: {life_how}; on your {stand[0]} (the Skeleton whose place it dies least at, "
+                             f"of {len(stands)}); out of the boss's aimed hits, its areas only: {how}; "
+                             f"{lasts:g} s a spike" + (f", undamageable its first {safe:g} s (Utmost Offering)"
+                                                         if safe else "") + f": up {up:.0%} of it")}
+    return out
 
 
 def companion_routed(build: Build, wanted: list[tuple], boss: str | None = None) -> dict[tuple, tuple[float, float]]:
@@ -5587,6 +5641,9 @@ class Assumptions:
         build.minion_regens = minion_regens(build, found, rows, build.minion_lives)  # (MECHB82: regeneration between
         # Minion Pact's uses)
         # (MECHB87, MECH124's (1): the boss's hits killing your Reviving minions, models.MINION_CATCH's note)
+        # (MECHB112: each Offering spike's share of its duration standing, models.OFFERING_SPIKE_ENTRY; Bone Offering's
+        # shields read it in minion_boss_kill_rates)
+        build.offering_spikes = offering_spike_uptimes(build, found, rows, boss)
         build.minion_boss_kills = minion_boss_kill_rates(build, found, rows, boss)
         build.side_pacts = side_pacts(build, found, main)  # (MECHB106, models.SIDE_PACT: Minion Pact on a side skill)
         # (MECHB12, A25-41: each curse's own duration, PoB's with the build's modifiers, for curse_uses)
@@ -7513,9 +7570,12 @@ class Assumptions:
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)
         danse_mods, danse_notes = models.danse_macabre_model(found, supports, spikes)  # (MECH-B: Danse Macabre's second skeleton)
         hand_mods, hand_notes = hand_mods + danse_mods, hand_notes + danse_notes
-        lust_mods, lust_notes = models.lust_for_sacrifice_model(texts, found, supports, spikes)  # (MECHB39: Lust for Sacrifice)
+        lust_mods, lust_notes = models.lust_for_sacrifice_model(texts, found, supports, spikes,
+                                                               getattr(build, "offering_spikes", None))  # (MECHB39: Lust for Sacrifice)
         hand_mods, hand_notes = hand_mods + lust_mods, hand_notes + lust_notes
-        hand_notes = hand_notes + models.offering_placement_notes(found)  # (MECHB35: R26-38, labelled by placement)
+        # (MECHB112: the boss's areas kill Offering spikes, models.OFFERING_SPIKE_ENTRY; replaces MECHB35's labels)
+        spike_mods, spike_notes = models.offering_spike_model(getattr(build, "offering_spikes", None) or {})
+        hand_mods, hand_notes = hand_mods + spike_mods, hand_notes + spike_notes
         hand_notes = hand_notes + models.last_tremor_notes(texts)  # (MECHB39: Unnamed Heartwood, a labelled no-change)
         hand_notes = hand_notes + models.minion_projectile_notes(texts)  # (MECHB39: no extra hit on a lone boss)
         alive_mods, alive_notes = models.minion_alive_model(found, main, stats)  # (MECHB40: minions the build kills

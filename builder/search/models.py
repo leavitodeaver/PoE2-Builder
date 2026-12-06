@@ -31930,6 +31930,116 @@ def offering_placement_notes(skills: list[Skill]) -> list[dict]:
     return notes
 
 
+# Offering spikes the boss kills (MECHB112; the manager's ruling 5 Dec 17:51 via MECHB111: "no flat placement: a player
+# who takes Pain Offering plays to keep the spike alive, so the HEADLINE places it out of the boss's aimed hits (a
+# play-guide line saying so) and counts the boss preset's AREA hits that would catch it by their own areas / frequency;
+# rows 'every boss hit reaches it' and 'never hit'; spike Life 18% / 35% of monster Life (RESEARCH11)"). An OVERCOUNT
+# before: PoB (and offering_placement_notes) kept every spike up its whole duration. The game (26650308): ActiveSkills
+# pain_offering / soul_offering "The bone spike is itself a [Minion]. If it dies, the effect ends immediately", bone_
+# offering "The bone spike is itself a Minion, and shields itself. If it dies, shields on your other Minions disappear";
+# KeywordPopups Offering "Offering Skills target an active Skeleton [Minion] to create an Offering Spike ... their
+# [Buff|Buffs] are lost if they die". Read:
+# - WHERE: the spike is made ON a Skeleton (the keyword), so it stands where that Skeleton stands; the player picks the
+#   Skeleton (a play choice): the build's Skeleton copy whose place gives the spike the FEWEST deaths (each copy's own
+#   useRates place, minion_boss_kills' stance by type). Pain Offering buffs Minions within its 6 m (PainOfferingPlayer
+#   radius 60): that its chosen Skeleton stands within 6 m of the minions it buffs is not checked (LOW: a ranged Skeleton
+#   far from melee minions would buff fewer; said). Soul / Bone Offering carry no radius stat (SoulOfferingPlayer /
+#   BoneOfferingPlayer: duration, limit, movement stats only).
+# - WHICH HITS: out of the boss's aimed hits (single-target and projectile rows reach it never: minion_boss_kills'
+#   `split` 0), the preset's AREA rows by their own areas at the spike's place (area_catch, the boss's cadence, its
+#   Slows): minion_boss_kills with no defences (RESEARCH11: 0% resistances, construct, immobile; no evasion, block or
+#   Armour read). Rows: every boss use reaches it (catch 1); never hit (PoB's).
+# - LIFE: OFFERING_SPIKE_LIFE x PoB's monster Life (pob_monster_life) at the spike's level, PoB's minionLevelTable at the
+#   Offering gem's level (2 x the gem level: R58-7's MinionGemLevelScaling; RESEARCH11 left an Offering's own level
+#   unread: MEDIUM; its base level: +levels from items not read, the lower Life: LOW); "Offerings have N%
+#   increased / reduced Maximum Life" (offering_life_+%: passives Offering Life x2 (corpses1 / 3 / 9 / 15 / 16 / 20),
+#   jewels JewelOfferingLife / JewelRadiusOfferingLife) read; generic Minion Life lines NOT read (UNVERIFIED that they
+#   reach a spike; a GAP: more Life would lower the deaths: an OVERCOUNT of deaths at most, small next to pinnacle hits).
+#   Bone Offering's spike "shields itself": its own first hit over its threshold absorbed (bone_offering_shield at the
+#   spike's Life, minion_boss_kills' `shield`).
+# - Utmost Offering (corpses21, offerings_cannot_be_damaged_if_created_recently): "Offerings cannot be damaged if they
+#   have been created Recently" (KeywordPopups Recently: "the past 4 seconds"): no death in its first 4 s.
+# - UPTIME: deaths at k a second over the exposed part E of its duration D (D less the safe 4 s with Utmost Offering),
+#   each spike recast at its duration (the lower reading: an at-once recast on death needs a fresh Skeleton and a cast,
+#   not counted): up = (D - E + (1 - e^(-kE)) / k) / D. Pain / Soul Offering: Buff effect x up (less, on the skill, as
+#   danse_macabre_model); Bone Offering: its shields' share up on your minions (minion_boss_kill_rates).
+# (checked, CLAUDE.md: every 26650308 Stats id holding "offering": the sources above read; offering_area_of_effect_+%
+#   (corpses13 / 14: the buff's reach, not the spike's), offerings_only_buff_you (Unwilling Offering: whom it buffs, not
+#   where the spike stands), recoup_life_..._dealt_to_your_offerings (a Soul Core: yours, not the spike's), revive_
+#   random_persistent_minion_on_offering_expiration (a revive, MECH-B's on-expiry reader), offerings_also_buff_you (a
+#   monster skill's) move no spike death. PoB parses neither line: ModCache 8844-8850 leave "Offerings have N% ...
+#   Maximum Life" and Utmost Offering's line whole as unparsed text (nil), so nothing here is counted twice.)
+OFFERING_SPIKE_LIFE = {"Pain Offering": 0.18, "Soul Offering": 0.18, "Bone Offering": 0.35}
+OFFERING_SPIKE_ENTRY = "model-mechb112-offering-spike-deaths"
+OFFERING_LIFE_LINE = re.compile(r"^Offerings have (\d+(?:\.\d+)?)% (increased|reduced) Maximum Life", re.I)
+OFFERING_SAFE_LINE = re.compile(r"^Offerings cannot be damaged if they have been created Recently$", re.I)
+RECENTLY_SECONDS = 4.0
+OFFERING_EVERY = "every boss use reaches the spike"
+OFFERING_NEVER = "the spike never hit (PoB's)"
+_MINION_LEVEL: list[float] = []
+
+
+def pob_minion_level(gem_level: int) -> float:
+    """PoB's minion level for a minion gem at `gem_level` (data.minionLevelTable, vendor PoB Data/Misc.lua; 0 unread)."""
+    if not _MINION_LEVEL:
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Misc.lua"
+        try:
+            m = re.search(r"data\.minionLevelTable = \{([^}]*)\}", path.read_text(encoding="utf-8", errors="replace"))
+            _MINION_LEVEL.extend(float(x) for x in re.findall(r"\d+", m.group(1))) if m else None
+        except OSError:
+            pass
+    if not _MINION_LEVEL or gem_level < 1:
+        return 0.0
+    return _MINION_LEVEL[min(int(gem_level), len(_MINION_LEVEL)) - 1]
+
+
+def offering_spike_life(name: str, gem_level: int, texts: list[str]) -> tuple[float, str]:
+    """(MECHB112, the note above) (the spike's Life, how) for Offering `name` at its gem level, with the build's
+    "Offerings have N% increased / reduced Maximum Life" lines."""
+    level = pob_minion_level(gem_level)
+    base = OFFERING_SPIKE_LIFE.get(name, 0.0) * pob_monster_life(int(level)) if level else 0.0
+    inc = sum((1 if m.group(2).lower() == "increased" else -1) * float(m.group(1))
+              for t in texts if (m := OFFERING_LIFE_LINE.search(t.strip())))
+    life = max(base * (1 + inc / 100), 0.0)
+    return life, (f"{OFFERING_SPIKE_LIFE.get(name, 0):.0%} of a level-{level:g} monster's Life (RESEARCH11; gem level "
+                  f"{gem_level})" + (f", {inc:+g}% Offering Life" if inc else "") + f": {life:,.0f}")
+
+
+def offering_uptime(rate: float, duration: float, safe: float = 0.0) -> float:
+    """(MECHB112) the share of a spike's `duration` it stands, dying at `rate` a second after its first `safe` s."""
+    if duration <= 0:
+        return 1.0
+    exposed = max(duration - max(safe, 0.0), 0.0)
+    if rate <= 0 or exposed <= 0:
+        return 1.0
+    return min((duration - exposed + (1 - math.exp(-rate * exposed)) / rate) / duration, 1.0)
+
+
+def offering_spike_model(spikes: dict[str, dict]) -> tuple[list[dict], list[dict]]:
+    """(MECHB112) (mods, notes) from Assumptions.offering_spike_uptimes' {Offering: {"up", "how", "rows": {row: up},
+    "skeleton"}}: Pain / Soul Offering's Buff effect x its uptime; Bone Offering's is read in minion_boss_kill_rates."""
+    mods, notes = [], []
+    for name, got in spikes.items():
+        up = min(max(number(got.get("up")), 0.0), 1.0)
+        if name != BONE_OFFERING and up < 1:
+            mods.append(raw_mod("BuffEffect", "MORE", -100 * (1 - up), skill=name))
+        rows = got.get("rows") or {}
+        where = got.get("skeleton") or "a Skeleton"
+        notes.append({"label": f"{name}: the share of its duration the spike stands against the boss*",
+                      "value": f"{up:.0%}",
+                      "basis": (f"the spike is a Minion and its effect ends if it dies (game text); {got.get('how', '')}. "
+                                + ("Counted as less Buff effect on it. " if name != BONE_OFFERING else
+                                   "Counted as its shields' share on your minions. ")
+                                + "; ".join(f"{k}: {number(v):.0%}" for k, v in rows.items())
+                                + " (MECHB112, the manager's ruling 5 Dec 17:51; MEDIUM-LOW)"),
+                      "play": (f"Cast {name} on {where} out of the boss's aimed attacks (not between you and the boss): "
+                               f"only the boss's areas that reach it there kill it (without the placement: "
+                               f"{number(rows.get(OFFERING_EVERY, up)):.0%} up; with it: {up:.0%})"),
+                      "entry": OFFERING_SPIKE_ENTRY, "confidence": "MEDIUM-LOW"})
+    return mods, notes
+
+
 # Lust for Sacrifice (MECHB39; the coverage ranking's section B, an UNDERCOUNT: 0 before). The notable's "50% increased
 # Minion Damage while you have at least two different active Offerings" (PassiveSkills corpses17, stat
 # minion_damage_+%_while_you_have_at_least_two_different_active_offerings): PoB's ModCache 4596 reads it as a MinionModifier
@@ -31950,7 +32060,8 @@ LUST_FOR_SACRIFICE = re.compile(
 
 
 def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: dict[int, list[str]] | None,
-                             durations: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+                             durations: dict[str, float] | None = None, spikes: dict[str, dict] | None = None
+                             ) -> tuple[list[dict], list[dict]]:
     """Lust for Sacrifice's Minion Damage at the share of the fight two different Offerings are up (see above)."""
     pct = sum(float(m.group(1)) for t in texts if (m := LUST_FOR_SACRIFICE.search(t.strip())))
     if pct <= 0:
@@ -31975,6 +32086,11 @@ def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: di
                                            count, revive, how)
                 share *= own
                 parts.append(f"{name} with Danse Macabre up {own:.0%} ({own_why})")
+            stood = (spikes or {}).get(name)
+            if stood and number(stood.get("up")) < 1:  # (MECHB112: its spike killed early by the boss's areas)
+                share *= max(number(stood.get("up")), 0.0)
+                parts.append(f"{name}'s spike standing {number(stood.get('up')):.0%} of its duration (the boss's areas, "
+                             "OFFERING_SPIKE_ENTRY)")
         why = (f"{', '.join(offerings)} kept up as PoB keeps each (recast as it ends), {count} Persistent Skeletons to "
                "skewer" + (f"; {'; '.join(parts)} (taken as independent, MEDIUM-LOW)" if parts else ""))
     gain = pct * share
@@ -31982,7 +32098,7 @@ def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: di
             "confidence": "MEDIUM" if share in (0.0, 1.0) else "MEDIUM-LOW",
             "basis": (f"{pct:g}% increased Minion Damage while two different Offerings are active, up {share:.0%} of the "
                       f"fight: {why}. PoB reads the line with leftover text and never applies it (0 before). Not "
-                      "counted: the boss killing a spike early (LOW), Offerings sharing Skeletons beyond each one's own "
+                      "counted: Offerings sharing Skeletons beyond each one's own "
                       "share (a possible small overcount), Blood Offering as one of the two (UNVERIFIED)"),
             "play": (f"Keep two different Offerings up: without them +0%; with them +{gain:.0f}% Minion Damage"
                      if gain > 0 else "Lust for Sacrifice needs two different Offerings up and Skeletons to skewer: +0%")}
