@@ -58,3 +58,28 @@ def test_storm_travel_reads_the_support_and_the_distance(search, support, more):
         assert search.assumptions.storm_travel(skill, build.main_group(), set()) == ([], [])
     finally:
         build.call("setGroup", index=main["index"], gems=old, main=True)
+
+
+def test_crystal_explosion_count_reads_the_wall_breaker_and_reach(search):
+    # (GEM74, A61-5 / R97-4) a Glacial Bolt group: one crystal broken by the build's own hits, ~8 on both walls with Gelid
+    # Palm (4 a wall line), times the boss's stay in reach
+    from builder.search.assumptions import crystal_explosion_count
+
+    build = search.build
+    bolt = build.call("setGroup", gems=[{"name": "Glacial Bolt", "level": 19}])
+    try:
+        index = bolt["group"]["index"]
+        spot = next(n for n, x in enumerate(next(g for g in build.groups() if g["index"] == index)["skills"], 1)
+                    if x["name"] == "Glacial Bolt")
+        one, how = crystal_explosion_count(build, "Glacial Bolt", index, spot)
+        print(one, how)
+        assert 0 < one <= 1.0
+        palm = build.call("setGroup", gems=[{"name": "Gelid Palm"}])
+        try:
+            more, how = crystal_explosion_count(build, "Glacial Bolt", index, spot)
+            print(more, how)
+            assert more == pytest.approx(8 * one, rel=0.05) and "Gelid Palm" in how
+        finally:
+            build.call("removeGroup", index=palm["group"]["index"])
+    finally:
+        build.call("removeGroup", index=bolt["group"]["index"])

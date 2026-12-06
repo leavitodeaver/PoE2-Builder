@@ -23413,6 +23413,62 @@ ICE_CRYSTAL_SETS = {"Frost Wall": ("Frost Wall", "Lightning-Infused"), "Frozen L
 CRYSTAL_IMPALE_ENTRY = "model-gem70-crystalline-shards"
 
 
+# (GEM74; AUDIT61 A61-5, RESEARCH97 R97-4 research/glacial-bolt-wall-crystals-r97.md, RESEARCH49 R49-4) Ice Crystal
+# explosions on the boss a use. PoB scores an Ice Crystal maker's explosion set (is_ice_crystal_explosion) ONCE a use.
+# The game: a use stands crystals on the ground (Glacial Bolt two walls of ~8, rows 7 / 10 a wall; Frost Wall ~7 at
+# 5.6 m, R48-7; both scaled by the build's wall_maximum_length_+%: Wall Fortress +100, Ahn's Citadel +65, checked by
+# RESEARCH97: only those supports carry it), and each crystal broken explodes. A break takes only the segments in the
+# breaker's area (R49-4 / BREAK_SEGMENTS: a single-target hit 1, Glacial Cascade's spike / Fragmentation Rounds ~2, Gelid
+# Palm ~4, a Vruun's Aftermath Warcry or Embrace The Fall the whole wall), on one wall line for a 1-segment break and on
+# both of Glacial Bolt's for a wider one (R97-4: a 1.8 m area ~5, both walls ~10). The crystals stand where they were
+# made, so each explosion reaches the boss only while he stays in its reach: x bosses.stay_share over the crystals'
+# duration. Frozen Locus, Grim Pillars and Midnight Zenith: one crystal a use (PoB's one). Without a breaker in the
+# build the main skill's own hits break one (PoB's one kept: how crystals break otherwise is UNVERIFIED, never zeroed).
+# LOW-MEDIUM (counts), MEDIUM-LOW (the break shares).
+CRYSTAL_WALLS = {"Glacial Bolt": (2, 8.0), "Frost Wall": (1, 7.0)}  # (walls a use, crystals a wall at base: R97-4, R48-7)
+CRYSTAL_WALL_LENGTH_STAT = "wall_maximum_length_+%"
+CRYSTAL_EXPLOSION_ENTRY = "model-gem74-ice-crystal-explosions"
+
+
+def crystal_explosions_a_use(name: str, wall_pct: float, segments: float, whole: bool, stay: float = 1.0
+                             ) -> tuple[float, str]:
+    """(GEM74, above) (explosions on the boss a use, how) for Ice Crystal maker `name`: `wall_pct` its wall length %,
+    `segments` a break takes (BREAK_SEGMENTS; 1 a single hit), `whole` a breaker taking the whole wall, `stay` the boss's
+    share of the crystals' time inside an explosion's reach (bosses.stay_share)."""
+    stay = min(max(number(stay), 0.0), 1.0)
+    if name not in CRYSTAL_WALLS:
+        return stay, f"one crystal a use (PoB's one) x {stay:.0%} the boss in its reach"
+    walls, base = CRYSTAL_WALLS[name]
+    per = base * max(0.0, 1.0 + number(wall_pct) / 100.0)
+    if whole:
+        broken = per * walls
+    else:
+        seg = max(number(segments), 1.0)
+        broken = min(seg, per) * (walls if seg > 1 else 1)
+    return broken * stay, (f"{walls} wall(s) of ~{per:.1f} crystals a use (R97-4 / R48-7, wall length "
+                           f"{number(wall_pct):+g}%); the build's break takes "
+                           + ("every crystal" if whole else f"{min(max(number(segments), 1.0), per):g} a wall line"
+                              + (" on both walls" if walls > 1 and max(number(segments), 1.0) > 1 else ""))
+                           + f" (R49-4): {broken:.1f} explosions x {stay:.0%} the boss in their reach = {broken * stay:.2f}")
+
+
+def crystal_explosion_model(main: Skill | None, scored: str | None, count: float, how: str,
+                            forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(GEM74) A main Ice Crystal maker scored on its explosion set (ICE_CRYSTAL_SETS): PoB's one explosion a use x
+    `count` explosions on the boss a use (crystal_explosions_a_use), a DPS MORE whose whole factor is hits."""
+    # (the two wall makers only: Midnight Zenith's crystals are MECHB55's midnight_zenith_model, Frozen Locus and Grim
+    # Pillars make one crystal a use, PoB's one)
+    if (main is None or main.name not in CRYSTAL_WALLS or scored not in ICE_CRYSTAL_SETS.get(main.name, ())
+            or CRYSTAL_EXPLOSION_ENTRY in forbidden or count < 0):
+        return [], []
+    mods = [with_hit_cut(m, count) for m in set_mix_mods("DPS", count, main.name, CRYSTAL_EXPLOSION_ENTRY)]
+    return mods, [{"label": f"{main.name}: Ice Crystal explosions on the boss a use*", "value": f"x{count:.2f}",
+                   "confidence": "MEDIUM-LOW", "entry": CRYSTAL_EXPLOSION_ENTRY,
+                   "basis": f"PoB scores the {scored} explosion once a use; {how}. Row: PoB's one x1.00",
+                   "play": (f"Break {main.name}'s crystals next to the boss: each one breaks into its own explosion "
+                            f"({count:.2f} on him a use here).")}]
+
+
 def crystal_impale_row(skill: str, explosions: float, hit: float, chance: float, effect: float, cold: bool
                        ) -> tuple[str, float, dict] | None:
     """(GEM70) One Crystalline Shards maker as an impale_others source: (name, explosions a second, a row impale_parts

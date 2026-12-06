@@ -125,3 +125,26 @@
   test_in_game: "Not needed for a still boss."
   status: proposed
 
+
+- id: model-gem74-ice-crystal-explosions
+  title: "Ice Crystal explosions on the boss a use: a wall of crystals breaks into several explosions (PoB scores one), by the build's breaker, its wall length and the boss's stay in their reach*"
+  kind: model
+  model: crystal_explosion_model
+  stats: ["is_ice_crystal_explosion"]
+  skill: [Frost Wall, Glacial Bolt]
+  confidence: MEDIUM-LOW
+  notes: >-
+    PoB scores an Ice Crystal maker's explosion set (is_ice_crystal_explosion) once a use. RESEARCH97 R97-4
+    (research/glacial-bolt-wall-crystals-r97.md): a Glacial Bolt wall holds ~8 crystals, two walls a bolt (rows 7 / 10
+    a wall); Frost Wall ~7 at 5.6 m (R48-7); both x (1 + wall_maximum_length_+%: Wall Fortress 100, Ahn's Citadel 65).
+    A break takes only the segments in the breaker's area (R49-4, models.BREAK_SEGMENTS; a Vruun's Aftermath Warcry or
+    Embrace The Fall the whole wall; else the build's own hits one). Crystals stand where made: x bosses.stay_share in
+    the explosion's reach over their duration. models.crystal_explosions_a_use / Assumptions' crystal_explosion_count
+    feed a main wall maker scored on its explosion set (a DPS MORE, its factor a hit cut) and the Crystalline Shards
+    Impale source (crystal_impale_sources: explosions a second = uses x this count; AUDIT61 A61-5's break-rate reading).
+    Without a breaker PoB's one is kept (how the crystals break otherwise is UNVERIFIED; never zeroed). Midnight Zenith's
+    crystals are MECHB55's model; Frozen Locus / Grim Pillars one a use.
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/glacial-bolt-wall-crystals-r97.md (R97-4)",
+            "builder/search/models.py (crystal_explosions_a_use, crystal_explosion_model)"]
+  test_in_game: "Glacial Bolt next to a dummy, then a Vruun's Aftermath Warcry: count the explosions that hit the dummy."
+  status: proposed

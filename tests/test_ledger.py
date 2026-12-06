@@ -390,6 +390,9 @@ def test_cov41_item_lines_translate_to_lines_pob_parses():
 # Stats two active ledger entries may both claim (overlapping skills), each pair reviewed: two different readers of one
 # stat, not one reader written twice. Add a pair here only with its reason.
 TWO_READERS = {
+    ("is_ice_crystal_explosion", "model-stats-ice-crystal-type", "model-gem74-ice-crystal-explosions"):
+        "two readers: the bridge's Ice Crystal type for the early-hazard lines (gems-models-read-gem1) and GEM74's "
+        "explosions on the boss a use (models.crystal_explosion_model)",
     ("is_area_damage", "gem-active-pob-area-flag", "model-stats-is-area-damage"):
         "PoB's own Area flag from baseFlags for the listed skills; the bridge's model for sets PoB lacks it on",
     ("bear_slam_spend_X_rage_for_stronger_slam", "model-gem17-furious-slam-rage", "model-gem1-jagged-ground"):

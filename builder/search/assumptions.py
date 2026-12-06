@@ -6226,6 +6226,35 @@ def lamb_supported(build: Build) -> dict[str, bool]:
     return found
 
 
+def crystal_explosion_count(build: Build, name: str, index: int, spot: int) -> tuple[float, str]:
+    """(GEM74, models.crystal_explosions_a_use) Ice Crystal explosions on the boss a use of maker `name` (group `index`,
+    its skill at `spot`): its wall length % (its supports' wall_maximum_length_+%), the build's breaker that takes the
+    most (ICE_BREAKERS / BREAK_SEGMENTS; a Vruun's Aftermath Warcry or Embrace The Fall the whole wall; else 1), and the
+    boss's stay share in the explosion's reach (PoB's AreaOfEffectRadius of the explosion set) over the crystals' life."""
+    from builder.search import bosses
+
+    raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_WALL_LENGTH_STAT]) or {}).get("skills") or []
+    got = next((x for x in raw if x.get("name") == name and x.get("group") == index), {})
+    wall_pct = number((got.get("supportStats") or {}).get(models.CRYSTAL_WALL_LENGTH_STAT))
+    names = {x["name"] for g in build.groups() if g.get("enabled", True)
+             for x in g.get("gems") or [] if x.get("enabled", True)}
+    breakers = sorted(n for n in names if n in models.ICE_BREAKERS)
+    whole = models.ICE_WARCRY_SUPPORT in names or any(
+        models.BREAK_SEGMENTS.get(b, 1.0) >= models.WALL_SEGMENTS for b in breakers)
+    segments = max((models.BREAK_SEGMENTS.get(b, 1.0) for b in breakers), default=1.0)
+    sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
+    row = next((sets[k] for k in models.ICE_CRYSTAL_SETS.get(name, ()) if k in sets), {})
+    radius = number(row.get("AreaOfEffectRadius")) / 10 or 2.0
+    seconds = number(row.get("Duration")) or models.FROST_WALL_SECONDS
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    stay, stay_how = bosses.stay_share(boss, radius, seconds)
+    count, how = models.crystal_explosions_a_use(name, wall_pct, segments, whole, stay)
+    who = ((models.ICE_WARCRY_SUPPORT + " Warcries" if models.ICE_WARCRY_SUPPORT in names else "") + (
+        ", " if models.ICE_WARCRY_SUPPORT in names and breakers else "") + ", ".join(breakers)) or "the build's own hits (one)"
+    return count, f"{how}; breaker: {who}; reach: {stay_how}"
+
+
 def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None) -> list[tuple[str, float, dict]]:
     """(GEM70, models.crystal_impale_row) impale_others sources for each enabled group whose Ice Crystal maker
     (models.ICE_CRYSTAL_SETS) holds Crystalline Shards (by its stats, activeSkills supportStats): its explosions a second
@@ -6260,7 +6289,8 @@ def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None
         sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
         hit = next((number(sets[k].get("AverageDamage")) for k in models.ICE_CRYSTAL_SETS[name]
                     if k in sets and number(sets[k].get("AverageDamage")) > 0), 0.0)
-        got = models.crystal_impale_row(name, uses, hit, chance, number(row.get("LedgerImpaleEffect")) or 1.0, cold)
+        count, _ = crystal_explosion_count(build, name, index, spot)  # (GEM74, A61-5: explosions on the boss a use)
+        got = models.crystal_impale_row(name, uses * count, hit, chance, number(row.get("LedgerImpaleEffect")) or 1.0, cold)
         if got is not None:
             out.append(got)
     return out
@@ -9282,6 +9312,13 @@ class Assumptions:
                               without=models.clean_rows(models.LONE_BOSS_SETS[main.name][2]))["sets"]
             lone_mods, lone_notes = models.lone_boss_set_model(main, main.stat_set, sets, forbidden, previous=self.mods)
             hand_mods, hand_notes = hand_mods + lone_mods, hand_notes + lone_notes
+        if (main is not None and group and main.name in models.CRYSTAL_WALLS
+                and main.stat_set in models.ICE_CRYSTAL_SETS.get(main.name, ())):  # (GEM74, A61-5 / R97-4: crystals a use)
+            spot = group.get("mainActiveSkill") or 1
+            count, count_how = crystal_explosion_count(build, main.name, group["index"], spot)
+            ice_mods, ice_notes = models.crystal_explosion_model(main, main.stat_set, count, count_how, forbidden)
+            hand_mods, hand_notes = hand_mods + ice_mods, hand_notes + ice_notes
+            hit_cut(build, ice_mods, main.name)
         if main is not None and group:  # (GEM74, R96-5: a Storm carried to its target by Advancing Storm / Morgana's)
             travel_mods, travel_notes = self.storm_travel(main, group, forbidden)
             hand_mods, hand_notes = hand_mods + travel_mods, hand_notes + travel_notes

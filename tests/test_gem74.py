@@ -51,3 +51,31 @@ def test_molten_branches_ask_the_shared_reach_for_the_seen_side_angles():
     source = inspect.getsource(Assumptions.molten_aftershock)
     call = source[source.index("branch_reach(models.FISSURE_SETS"):]
     assert "seen=True" in call[:call.index("for maker in branches")]
+
+
+# (GEM74, A61-5 / R97-4) Ice Crystal explosions on the boss a use
+def test_glacial_bolt_crystals_by_breaker_and_wall_length():
+    whole, how = models.crystal_explosions_a_use("Glacial Bolt", 0.0, 1.0, True)
+    assert whole == pytest.approx(16.0) and "R97-4" in how  # (two walls of ~8: a Warcry takes all)
+    assert models.crystal_explosions_a_use("Glacial Bolt", 0.0, 1.0, False)[0] == pytest.approx(1.0)  # (a single hit)
+    assert models.crystal_explosions_a_use("Glacial Bolt", 0.0, 4.0, False)[0] == pytest.approx(8.0)  # (Gelid Palm ~4 x 2)
+    assert models.crystal_explosions_a_use("Glacial Bolt", 100.0, 1.0, True)[0] == pytest.approx(32.0)  # (Wall Fortress)
+    assert models.crystal_explosions_a_use("Frost Wall", 65.0, 1.0, True)[0] == pytest.approx(7.0 * 1.65)  # (Ahn's Citadel)
+    assert models.crystal_explosions_a_use("Frost Wall", 0.0, 2.0, False, stay=0.5)[0] == pytest.approx(1.0)
+
+
+def test_one_crystal_makers_keep_pobs_one_times_the_reach():
+    assert models.crystal_explosions_a_use("Frozen Locus", 0.0, 7.0, True, stay=0.8)[0] == pytest.approx(0.8)
+
+
+def test_crystal_explosion_model_scales_only_a_wall_maker_scored_on_its_explosion():
+    wall = models.Skill("Frost Wall", group=1, spell=True)
+    mods, notes = models.crystal_explosion_model(wall, "Frost Wall", 7.0, "test")
+    assert notes[0]["value"] == "x7.00" and all(m.get("hit_cut") == pytest.approx(7.0) for m in mods)
+    assert models.crystal_explosion_model(wall, "Lightning-Infused", 7.0, "t")[1]  # (its other explosion set too)
+    bolt = models.Skill("Glacial Bolt", group=1, attack=True)
+    assert models.crystal_explosion_model(bolt, "Projectile", 16.0, "t") == ([], [])  # (the bolt set: no change)
+    zenith = models.Skill("Midnight Zenith", group=1)
+    assert models.crystal_explosion_model(zenith, "Crystal", 5.0, "t") == ([], [])  # (MECHB55's model)
+    assert models.crystal_explosion_model(wall, "Frost Wall", 7.0, "t",
+                                          forbidden={models.CRYSTAL_EXPLOSION_ENTRY}) == ([], [])
