@@ -1,0 +1,78 @@
+"""MECHB115: Stampede's use time by movement speed after its 0.5 s start (models.stampede_use_time, stampede_runup;
+RESEARCH97 R96-3)."""
+import pytest
+
+from builder.search import models
+
+SETS = [{"label": "Slam", "TotalDPS": 100.0, "Speed": 2.0, "AreaOfEffectRadius": 32},
+        {"label": "Footsteps", "TotalDPS": 400.0, "Speed": 2.0, "AreaOfEffectRadius": 12},
+        {"label": "Explosion", "TotalDPS": 200.0, "Speed": 2.0, "AreaOfEffectRadius": 12,
+         "AreaOfEffectRadiusSecondary": 32}]
+
+
+@pytest.fixture(autouse=True)
+def _on(monkeypatch):
+    monkeypatch.setattr(models, "STAMPEDE_RUNUP", True)
+    monkeypatch.setattr(models, "STAMPEDE_USE_TIME", True)
+
+
+def _time(mods):
+    return sum(m["value"] for m in mods if m["name"] == "TotalAttackTime")
+
+
+def _more(mods):
+    return 1 + sum(m["value"] for m in mods if m["name"] == "DPS") / 100
+
+
+def test_use_time_formula():
+    # +50% attack speed (PoB 1 / 1.5 s), no movement speed: 0.5 / 1.5 + 0.54 = 0.873 s, not PoB's 0.667 s
+    assert models.stampede_use_time(1 / 1.5, 1.0, 0.0) == pytest.approx(0.5 / 1.5 + 0.54)
+    # +30% movement speed at base attack speed, a 1.4 m charge
+    assert models.stampede_use_time(1.0, 1.3, 1.4) == pytest.approx(0.5 + (0.2 + 0.54) / 1.3)
+    assert models.stampede_use_time(1.0, 1.3, 0.0, start_by_move=True) == pytest.approx((0.5 + 0.54) / 1.3)
+    assert models.stampede_use_time(1.0, 1.0, 0.0, slam=1.25) == pytest.approx(1.75)
+
+
+def test_attack_speed_stacking_no_longer_counts_whole():
+    """Speed 2.0 (x2 attack speed): PoB 0.5 s a use; the game 0.25 + 0.54 s (Slam alone) or with the run-up."""
+    fast = [dict(s, Speed=8.0) for s in SETS]  # x8 attack speed: PoB 0.125 s; game 0.0625 + 0.54
+    mods, notes = models.multi_set_model("Stampede", "Slam", fast, 1.0, False)
+    game_alone = 0.5 / 8 + 0.54
+    run = 1.2
+    game_run = 0.5 / 8 + run / 7.0 + 0.54 + run / 3.7
+    more = 1 + run / models.STAMPEDE_STEP * 6
+    take = more / game_run > 1 / game_alone
+    assert take
+    assert _time(mods) == pytest.approx(game_run - 0.125, rel=1e-4)
+    assert _more(mods) == pytest.approx(more, rel=1e-4)
+    assert "movement speed" in notes[0]["basis"] and "UNVERIFIED" in notes[0]["basis"]
+    assert "attack speed only its 0.5 s start" in notes[0]["play"]
+
+
+def test_slam_alone_negative_time_on_a_movement_speed_build():
+    """Base attack speed (PoB 1.0 s), +50% movement speed, no extra sets: the use is shorter than PoB's."""
+    slam_only = [{"label": "Slam", "TotalDPS": 100.0, "Speed": 1.0, "AreaOfEffectRadius": 32}]
+    mods, notes = models.multi_set_model("Stampede", "Slam", slam_only, 1.5, False)
+    # footsteps / explosions read PoB's base radii but deal 0 here, so the run-up only costs: the Slam alone
+    assert "Slam alone" in notes[0]["label"]
+    assert _time(mods) == pytest.approx(0.5 + 0.54 / 1.5 - 1.0, rel=1e-4)
+    assert _time(mods) < 0
+    assert all(m.get("tag") == models.STAMPEDE_RUNUP_TAG for m in mods if m["name"] == "TotalAttackTime")
+
+
+def test_rows_name_the_old_reading_and_the_unverified_start():
+    _, notes = models.multi_set_model("Stampede", "Slam", SETS, 1.0, False)
+    basis = notes[0]["basis"]
+    assert "start timed by movement speed too" in basis and "whole 1.25 s end animation" in basis
+    assert "MECHB104's reading" in basis
+
+
+def test_switch_off_is_mechb104(monkeypatch):
+    monkeypatch.setattr(models, "STAMPEDE_USE_TIME", False)
+    mods, _ = models.multi_set_model("Stampede", "Slam", SETS, 1.0, False)
+    assert _time(mods) == pytest.approx(1.2 / 7.0 + 1.2 / 3.7, rel=1e-3)
+
+
+def test_hollow_form_free_runup_unchanged():
+    old = models.stampede_model("Slam", SETS, {s["label"]: s["TotalDPS"] for s in SETS})
+    assert models.multi_set_model("Stampede", "Slam", SETS, 1.0, True) == old and _time(old[0]) == 0

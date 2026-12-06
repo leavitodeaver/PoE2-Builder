@@ -1,7 +1,13 @@
-"""MECHB104: Stampede's run-up time (models.STAMPEDE_RUNUP, stampede_runup; TIME8's check on 5f4e2f03ca)."""
+"""MECHB104: Stampede's run-up time (models.STAMPEDE_RUNUP, stampede_runup; TIME8's check on 5f4e2f03ca). Pinned to
+PoB's use time (STAMPEDE_USE_TIME off); MECHB115's game use time: tests/test_mechb115.py."""
 import pytest
 
 from builder.search import models
+
+
+@pytest.fixture(autouse=True)
+def _pob_use_time(monkeypatch):
+    monkeypatch.setattr(models, "STAMPEDE_USE_TIME", False)
 
 SETS = [{"label": "Slam", "TotalDPS": 100.0, "Speed": 2.0, "AreaOfEffectRadius": 32},
         {"label": "Footsteps", "TotalDPS": 400.0, "Speed": 2.0, "AreaOfEffectRadius": 12},
