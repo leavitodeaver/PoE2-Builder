@@ -44,3 +44,36 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua 5560-5600", "builder/search/bosses.py cooldown_slow",
             "builder/search/models.py ground_cooldown_slow"]
   status: proposed
+
+- id: model-mechd19-beast-undying-will-zero
+  title: "A tamed beast's Undying Will (MonsterAbyssImmuneAura1 -> PlayerMonsterAbyssImmuneAura1): worth 0, its immunity disabled on Tamed Beasts"
+  kind: model
+  model: skill_models
+  stats: ["ignore_cannot_be_damaged_by_enemies"]
+  confidence: MEDIUM-HIGH
+  notes: "The player twin PlayerMonsterAbyssImmuneAura1 sets ignore_cannot_be_damaged_by_enemies 0 (the monster's own row
+    1; builder/data/beast_mods.json), its daemon PlayerMonsterModAbyssImmuneAura has an empty stat set. Patch notes
+    (checked: grep_notes.py 'Undying Will|immunity aura', newest first): 0.4.0c 'Fixed a bug where Amanamu's Tithe
+    Lineage Support could grant players an immunity aura'; 0.3.0b Hotfix 3 'Temporarily disabled the Undying Will Abyss
+    modifiers from functioning on Tamed Beasts'; no later line re-enables it (no hit is not proof of absence: a silent
+    change is possible, UNVERIFIED). So the beast (and the player through Amanamu's Tithe, model-mechd19-amanamus-tithe)
+    gains nothing from it: 0, no line. RESEARCH93 R93-3 reads the same."
+  sources: ["builder/data/beast_mods.json", "scratch/manager/research/amanamus-tithe-abyssal-pool-r93.md",
+            "scratch/manager/research/patchnotes 0.3.0b Hotfix 3, 0.4.0c"]
+  status: proposed
+
+- id: model-mechd19-beast-minions-take-life-reported
+  title: "A tamed beast's 'Damage Taken From Minions First' (MonsterMinionsTakeLifeInstead1): reported not working on a companion: headline 0, row named"
+  kind: model
+  model: skill_models
+  stats: ["damage_removed_from_pack_minions_before_life_or_es_%"]
+  confidence: LOW
+  notes: "Its twin PlayerMonsterMinionsTakeLifeInstead1 carries damage_removed_from_pack_minions_before_life_or_es_% 50
+    (50% of the damage its pack takes removed from its minions first). The catalog's 'reported' kind: players report it
+    does nothing on a companion (GGG forum threads 3868463, Oct 2025, and 3757352, Apr 2025; user reports, UNVERIFIED;
+    no patch line either way: grep_notes.py 'minions take damage|damage taken from minions first'). Whom the 'pack' means
+    for a player-owned beast (you? its own minions, which a beast has none of?) is in no file (UNVERIFIED). Headline 0
+    (no line: the reports and no pack of its own); row, if it worked on you: 50% of your damage taken removed from the
+    beast's Life first while it lives (not modelled: a defence row, DPS first)."
+  sources: ["builder/data/beast_mods.json"]
+  status: proposed

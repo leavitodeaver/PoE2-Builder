@@ -88,3 +88,10 @@ def test_held_boss_passes_the_cooldown_slow():
 def test_mechd19_persistent_ground_entry():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, models.PG_SLOW_STAT, models.PG_SLOW_GEM) == ("model", models.PG_SLOW_ENTRY)
+
+
+def test_mechd19_beast_entries_name_their_mods():
+    from builder.ledger import entries
+    raw = {e.id: str(e.raw) for e in entries()}
+    assert "MonsterAbyssImmuneAura1" in raw["model-mechd19-beast-undying-will-zero"]
+    assert "MonsterMinionsTakeLifeInstead1" in raw["model-mechd19-beast-minions-take-life-reported"]
