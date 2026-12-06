@@ -37047,7 +37047,8 @@ def bear_stance_model(main: Skill | None, speed: float, forbidden: set[str] = fr
 # base / m: the slam's time becomes base / movement). Rows: PoB's attack speed reading (x1); the stride reading, 2 slams
 # a ~0.6 s loop x movement speed (the loop's length is in the binary .ast, ~0.55-0.7 s judged by its footsteps:
 # UNVERIFIED); a quarter of the slams on the boss (straight passes at 5.5 m/s: R97's row; how many reach a lone boss is
-# UNVERIFIED, the headline keeps PoB's all, not zeroed). Not changed: PoB's Speed itself (a DPS "more", so readers of
+# UNVERIFIED, the headline keeps PoB's all, not zeroed; R97-3 (the manager 5 Dec 23:56, MEDIUM-LOW): the bear STAYS on
+# the boss (a 0.4 Uber Arbiter clip), so every slam is the headline and the play guide says to steer it into the boss). Not changed: PoB's Speed itself (a DPS "more", so readers of
 # PoB's Speed, e.g. ailment build-up a hit, keep its attack-timed rate: a named GAP), the channel's start / end time.
 # POE2_RAMPAGE_MOVE_SPEED=0: PoB's reading.
 RAMPAGE = "Rampage"
@@ -37081,9 +37082,12 @@ def rampage_slam_model(main: Skill | None, rate: dict | None, movement: float,
         "basis": (f"Rampage's slams come with its run, and its run speed 'is affected by movement speed modifiers instead "
                   f"of Attack speed modifiers' (the gem; patch 0.4.0d; RESEARCH97 R96-3). PoB slams at {speed:.3f}/s "
                   f"with the build's attack speed x{m:.3f}; here at PoB's base rate x the build's movement speed "
-                  f"x{move:.3f}: x{more:.3f}. All slams taken on the boss, as PoB (the bear pressed against it; "
-                  f"UNVERIFIED). Rows: {'; '.join(rows)}"),
-        "play": "Movement speed, not attack speed, speeds Rampage's slams: x" + f"{more:.3f} here"}]
+                  f"x{move:.3f}: x{more:.3f}. All slams taken on the boss, as PoB: the bear stays on it (RESEARCH97 R97-3, "
+                  f"MEDIUM-LOW: a 0.4 Uber Arbiter clip, 16 frames within ~2 m; its push can't move a boss; since 0.4.0c "
+                  f"the run no longer stops on a hit; the run can be steered). Rows: {'; '.join(rows)}"),
+        "play": ("Steer Rampage into the boss and hold it there (the bear keeps slamming while pressed against it; "
+                 f"running straight past it lands ~{RAMPAGE_PASS_SHARE:.0%} of the slams: x{more * RAMPAGE_PASS_SHARE:.3f}). "
+                 f"Movement speed, not attack speed, speeds its slams: x{more:.3f} here")}]
 
 
 # A perfect-release stat set chosen (MECHB50; PLANS6 kw-perfect-timing.md item 1, a small OVERCOUNT unlabelled before):

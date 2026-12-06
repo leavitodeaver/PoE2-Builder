@@ -89,7 +89,7 @@ def test_rampage_slams_by_movement_speed_not_attack_speed():
     assert 1 + more["value"] / 100 == pytest.approx(1.2 / 1.5, rel=1e-4)
     assert more.get("tag") == models.RAMPAGE_ENTRY
     assert "movement speed" in notes[0]["basis"] and "UNVERIFIED" in notes[0]["basis"]
-    assert "25%" in notes[0]["basis"]
+    assert "25%" in notes[0]["basis"] and "R97-3" in notes[0]["basis"] and "Steer Rampage into the boss" in notes[0]["play"]
 
 
 def test_rampage_left_alone_off_or_without_rate(monkeypatch):
