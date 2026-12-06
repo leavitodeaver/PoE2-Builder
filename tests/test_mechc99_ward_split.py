@@ -152,3 +152,32 @@ def test_shroud_walker_speeds_the_beasts_catch_up():
     assert models.beast_mod_speed(["MonsterCorpseExploder1"]) == (1.0, "")
     assert models.beast_mod_speed(["MonsterShroudWalker1"], {models.BEAST_SPEED_ENTRY}) == (1.0, "")
     assert models.beast_mod_speed(["a", "b", "c", "d", "MonsterShroudWalker1"]) == (1.0, "")  # a fifth isn't kept
+
+
+# MECHC100: the main skill's Life cost a second (PoB's LifePerSecondCost) comes off the Ward Life budget too
+def test_life_costs_come_off_the_ward_budget(monkeypatch):
+    feeds = {"attacks": 2.0, "life": 2000.0, "life_recovery": 500.0}
+    a = _assumptions(monkeypatch, None)  # the Attack sacrifice alone (800 Life/s wanted)
+    calls = []
+
+    def call(kind, fields=()):
+        calls.append(kind)
+        return {"LifePerSecondCost": 100.0}
+
+    monkeypatch.setattr(_Build, "call", staticmethod(call), raising=False)
+    monkeypatch.setattr(_Build, "sacrifice_life", (300.0, "Extraction 0.5/s"), raising=False)
+    out, budget, how = a.ward_life_split([], [SAC], feeds)
+    assert out["life_recovery"] == pytest.approx(100.0) and budget is None  # 500 - 300 - 100
+    assert "100/s of it paid as the main skill's Life cost" in how and calls == ["stats"]
+    # costs alone (nothing sacrificed on use) still hold the one source to what is left
+    monkeypatch.setattr(_Build, "sacrifice_life", (0.0, ""), raising=False)
+    out, budget, how = a.ward_life_split([], [SAC], feeds)
+    assert out["life_recovery"] == pytest.approx(400.0) and "300/s" not in how
+    # costs larger than the recovery: nothing left for the Ward source
+    monkeypatch.setattr(_Build, "call", staticmethod(lambda kind, fields=(): {"LifePerSecondCost": 900.0}), raising=False)
+    assert a.ward_life_split([], [SAC], feeds)[0]["life_recovery"] == pytest.approx(0.0)
+    # stats that can't be read: nothing taken off (the old reading)
+    def broken(kind, fields=()):
+        raise RuntimeError("no engine")
+    monkeypatch.setattr(_Build, "call", staticmethod(broken), raising=False)
+    assert a.ward_life_split([], [SAC], feeds) == (feeds, None, "")

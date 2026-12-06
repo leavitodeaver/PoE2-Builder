@@ -44434,6 +44434,14 @@ def primal_bounty_speed_mods(main: Skill | None, main_types: set[str], texts: li
 # where a build has them too, LOW, open): Citaqualotl's Thesis' Dodge Roll sacrifice and Demon Stitcher's per-cast
 # sacrifice (recovery.life_sacrifice_income, computed later, in life_mana_income) and skills' Life costs.
 LIFE_SPLIT_ENTRY = "model-mechc99-ward-life-split"
+# (MECHC100, MECHC99's open lead above, an OVERCOUNT of Ward income for a build that pays Life costs, LOW) The main
+# skill's Life cost a second (PoB's LifePerSecondCost, the stat the sustain floors already charge: Assumptions' Life
+# refill, MECHC16) now comes off the recovery too, after the Life sacrificed on use, for one Ward source as for two.
+# Caveats checked (Life-cost sources, by meaning: grep "LifeCost" / "life cost" in models.py / assumptions.py and PoB's
+# cost path): Blood Magic, Life-cost supports and corrupted gems' Mana-to-Life costs all reach PoB's LifeCost and so
+# LifePerSecondCost for the main skill; read. Side groups' Life costs (a curse or warcry under Blood Magic): not in that
+# stat, NOT taken off (a labelled gap, LOW). Citaqualotl's / Demon Stitcher's sacrifices: still not taken off (above).
+LIFE_COST_SPLIT = "Life costs off the Ward Life budget (MECHC100)"
 
 
 def ward_sacrifice_spend(texts: list[str], attacks: float, life: float) -> float:

@@ -12484,21 +12484,36 @@ class Assumptions:
                        else number(found[3]) if found is not None else 0.0, 0.0)
         used, used_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
         used = max(number(used), 0.0)
-        left = max(recovery - used, 0.0)
+        costs = self._life_cost_spend()  # (MECHC100: Life paid as skill costs, LIFE_COST_SPLIT's note)
+        left = max(recovery - used - costs, 0.0)
         demands = {k: v for k, v in (("animus", animus), ("attack", attack)) if v > 0}
-        if sum(demands.values()) <= left or len(demands) == 1 and used <= 0:
-            return unchanged  # (one source and nothing sacrificed on use: its own reader holds it to the recovery)
+        if sum(demands.values()) <= left or len(demands) == 1 and used + costs <= 0:
+            return unchanged  # (one source, nothing sacrificed or paid on use: its own reader holds it to the recovery)
         budgets = models.life_sacrifice_budgets(left, demands)
         spends = " and ".join(f"{'Animus Exchange' if k == 'animus' else 'the Attack sacrifice'} would take {v:,.0f}/s"
                               for k, v in demands.items())
         how = (f"one Life budget for the Ward sources that sacrifice Life (A60-42): {spends}, but the build recovers "
                f"{recovery:,.0f}/s" + (f", {used:,.0f}/s of it already sacrificed on skill use ({used_how})" if used > 0
                                        else "")
+               + (f", {costs:,.0f}/s of it paid as the main skill's Life cost (PoB's LifePerSecondCost; side skills' "
+                  "Life costs not read, LOW)" if costs > 0 else "")
                + ": " + " / ".join(f"{budgets[k]:,.0f}" for k in demands) + " Life/s"
                + (" split by what each would spend" if len(demands) > 1 else "")
                + " (MEDIUM-LOW; the whole recovery for each was the old reading, an OVERCOUNT)")
         out = {**feeds, "life_recovery": budgets["attack"]} if "attack" in budgets else feeds
         return out, budgets.get("animus"), how
+
+    def _life_cost_spend(self) -> float:
+        """(MECHC100, models.LIFE_COST_SPLIT's note) The Life a second the main skill pays as its cost (PoB's
+        LifePerSecondCost: Blood Magic, Life-cost supports, Mana costs converted to Life all reach it); 0 for a stand-in
+        build or when PoB gives none."""
+        call = getattr(self.build, "call", None)
+        if call is None:
+            return 0.0
+        try:
+            return max(number(call("stats", fields=["LifePerSecondCost"]).get("LifePerSecondCost")), 0.0)
+        except Exception:  # (a build whose stats can't be read: nothing taken off, the reading before MECHC100)
+            return 0.0
 
     def beast_corpse_line(self, companion: dict, note: dict | None = None) -> list[dict]:
         """(MECHC99, models.BEAST_CORPSE_MOD's note) A Tamed Companion's kept "Explodes Nearby Corpses" as an added
