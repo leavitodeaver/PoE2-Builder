@@ -4636,17 +4636,25 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
 
 def full_life_cannot_evade(build: Build, main: str | None, line_texts: list[str]) -> tuple[list[dict], list[dict]]:
     """(COV73, models.full_life_cannot_evade_more) the item line "Enemies which are on Full Life cannot Evade your Hits":
-    the main skill's damage x(1 + Full Life share x its misses), the share MECH97's conditions.enemy_full_life_up."""
-    if not main or not any(models.FULL_LIFE_EVADE_LINE.match(t.strip()) for t in line_texts):
+    each enabled group's damage x(1 + Full Life share x its misses), the share MECH97's conditions.enemy_full_life_up,
+    the hit chance PoB's per group (useRates). `main` kept for the call site (wanted()'s main skill name)."""
+    if not any(models.FULL_LIFE_EVADE_LINE.match(t.strip()) for t in line_texts):
         return [], []
     from builder.search.conditions import enemy_full_life_up
 
     share, how = enemy_full_life_up(build)
-    chance = number(build.call("stats", fields=["HitChance"]).get("HitChance")) or 100.0
-    gem_form = any(g["enabled"] and any(x.get("name") == main for x in g.get("gems") or [])
-                   and any(x.get("name") == "Heightened Accuracy II" and x.get("enabled", True) for x in g.get("gems") or [])
-                   for g in build.groups())
-    return models.full_life_cannot_evade_more(line_texts, share, how, chance, main, gem_form)
+    held = [g for g in build.groups() if g["enabled"]
+            and any(not x.get("support") and x.get("enabled", True) for x in g.get("gems") or [])]
+    if not held:
+        return [], []
+    rows = {r.get("index"): r for r in build.call("useRates", indices=[g["index"] for g in held])["rates"]}
+    groups = []
+    for g in held:
+        gems = g.get("gems") or []
+        skills = [x["name"] for x in gems if not x.get("support") and x.get("enabled", True)]
+        gem_form = any(x.get("name") == "Heightened Accuracy II" and x.get("enabled", True) for x in gems)
+        groups.append((g["index"], skills, number((rows.get(g["index"]) or {}).get("HitChance")) or 100.0, gem_form))
+    return models.full_life_cannot_evade_more(line_texts, share, how, groups)
 
 
 def voltaic_fulmination(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:

@@ -68,10 +68,10 @@
     "Your Hits can't be Evaded against Enemies on Full Life" and "... that are on Full Life" are left over whole), so PoB
     adds nothing. (COV73) models.full_life_cannot_evade_more reads it: the boss is on Full Life while its Energy Shield is
     stripped (MECH97's conditions.enemy_full_life_up, whose reader gate's text pattern matches this line), and there every
-    Hit lands, so the main skill's damage is x(1 + share x (1 / PoB's hit chance - 1)); x1 for spells, a 100% hit chance
-    or a boss with no shield (the opening hit only). MEDIUM. Gaps (labelled in the note): side Full DPS groups' attacks
-    (no per-group hit chance in the bridge's useRates rows), the shield stripped faster (second order). A main whose group
-    holds Heightened Accuracy II (the gem form, GEM69's reader) is counted once, there. Sources of the stat (checked: every
+    Hit lands, so each enabled group's damage is x(1 + share x (1 / its hit chance - 1)) (PoB's hit chance per group,
+    the bridge's useRates rows); x1 for spells, a 100% hit chance or a boss with no shield (the opening hit only).
+    MEDIUM. Gap (labelled in the note): the shield stripped faster by the extra hits (second order). A group holding
+    Heightened Accuracy II (the gem form, GEM69's reader) is counted once, there. Sources of the stat (checked: every
     game 26650308 table row with cannot_miss_against_full_life_enemies: SoulCoreStats of Carved Cunning (helmet, level 60)
     and the support's set SupportHeightenedAccuracyPlayerTwo; no Mods / passive / unique row; PoB ModRunes.lua 5558).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (your hits can't be evaded; against enemies on full life)",

@@ -54,20 +54,18 @@ def test_pacify_headline_keeps_a_windows_remainder_and_names_both_rows():
 LINE = "Enemies which are on Full Life cannot Evade your Hits"
 
 
-def test_the_item_form_of_always_hit_on_full_life_raises_the_main_skills_damage_by_its_misses():
+def test_the_item_form_of_always_hit_on_full_life_raises_each_groups_damage_by_its_misses():
     from builder.search import models
-    mods, notes = models.full_life_cannot_evade_more([LINE], 0.25, "shield 25%", 80.0, "Rake")
-    # 25% of the fight every hit lands instead of 80%: x(1 + 0.25 x (1 / 0.8 - 1)) = x1.0625
-    assert [(m["name"], m["type"], round(m["value"], 6)) for m in mods] == [("Damage", "MORE", 6.25)]
+    groups = [(1, ["Rake"], 80.0, False), (2, ["Spark"], 100.0, False), (3, ["Shred"], 50.0, True)]
+    mods, notes = models.full_life_cannot_evade_more([LINE], 0.25, "shield 25%", groups)
+    # 25% of the fight every hit lands instead of 80%: x(1 + 0.25 x (1 / 0.8 - 1)) = x1.0625; a spell x1; the gem form
+    # (Heightened Accuracy II in group 3) counted by its own reader
+    assert [(m["name"], m["type"], round(m["value"], 4), m.get("group")) for m in mods] == [("Damage", "MORE", 6.25, 1)]
     assert notes[0]["entry"] == "items-full-life-enemies-cannot-evade" and "x1.0625" in notes[0]["value"]
-    # spells / a capped attack (100%), no shield (share 0), no line, no main: nothing
-    assert models.full_life_cannot_evade_more([LINE], 0.25, "", 100.0, "Spark")[0] == []
-    assert models.full_life_cannot_evade_more([LINE], 0.0, "", 80.0, "Rake")[0] == []
-    assert models.full_life_cannot_evade_more(["other"], 0.25, "", 80.0, "Rake") == ([], [])
-    assert models.full_life_cannot_evade_more([LINE], 0.25, "", 80.0, None) == ([], [])
-    # the gem form (Heightened Accuracy II on the main) is counted by its own reader: once
-    mods, notes = models.full_life_cannot_evade_more([LINE], 0.25, "", 80.0, "Rake", gem_form=True)
-    assert mods == [] and "Heightened Accuracy II" in notes[0]["basis"]
+    assert "Heightened Accuracy II" in notes[0]["value"]
+    assert models.full_life_cannot_evade_more([LINE], 0.0, "", groups)[0] == []
+    assert models.full_life_cannot_evade_more(["other"], 0.25, "", groups) == ([], [])
+    assert models.full_life_cannot_evade_more([LINE], 0.25, "", []) == ([], [])
 
 
 def test_the_item_line_is_fed_to_the_model_by_its_ledger_entry():
@@ -108,10 +106,14 @@ def test_the_full_life_reader_takes_a_skill_name():
         enemy_full_life_up = (0.5, "test")
 
         def call(self, name, **_kw):
-            return {"HitChance": 50.0}
+            assert name == "useRates"
+            return {"rates": [{"index": 1, "HitChance": 50.0}, {"index": 2}]}
 
         def groups(self):
-            return []
+            return [{"index": 1, "enabled": True, "gems": [{"name": "Rake"}, {"name": "Bleed III", "support": True}]},
+                    {"index": 2, "enabled": True, "gems": [{"name": "Spark"}]},
+                    {"index": 3, "enabled": False, "gems": [{"name": "Shred"}]}]
 
     mods, notes = assumptions.full_life_cannot_evade(Fake(), "Rake", [LINE])
-    assert [(m["name"], round(m["value"], 6)) for m in mods] == [("Damage", 50.0)]
+    # group 1 hits 50%: x(1 + 0.5 x 1) = 50% more on Rake only; group 2 no hit chance read: 100%, x1; group 3 disabled
+    assert [(m["name"], round(m["value"], 6), m["group"]) for m in mods] == [("Damage", 50.0, 1)]

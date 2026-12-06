@@ -46619,29 +46619,41 @@ def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_rad
 # so "cannot Evade your Hits" = every Hit lands while the boss is on Full Life (MECH97's conditions.enemy_full_life_up:
 # its shield being stripped; its reader gate's text pattern matches this line). Over the fight the main skill's damage is
 # x(1 + share x (1 / hit chance - 1)) (hit chance PoB's for the main skill; 100% for spells and an accuracy-capped attack:
-# x1). Not counted (labelled gaps): side Full DPS groups' hits (no per-group hit chance in the bridge's useRates rows:
-# only a Culling skill's; an UNDERCOUNT for builds with side attacks), the shield stripped faster by the extra hits
-# (second order). A main skill whose group holds Heightened Accuracy II gets the gem form's reading instead (one count).
+# x1), for EVERY enabled group (its own hit chance from the bridge's useRates rows, which copy PoB's HitChance per group:
+# bridge.lua's useRates field list; COV73's first note said they don't: WRONG, GEM71 caught it). Not counted: the shield
+# stripped faster by the extra hits (second order). A group holding Heightened Accuracy II gets the gem form's reading
+# instead (one count).
 FULL_LIFE_EVADE_LINE = re.compile(r"^Enemies which are on Full Life cannot Evade your Hits$", re.I)
 FULL_LIFE_EVADE_ENTRY = "items-full-life-enemies-cannot-evade"
 
 
-def full_life_cannot_evade_more(texts: list[str], share: float, how: str, hit_chance: float, main: str | None,
-                                gem_form: bool = False) -> tuple[list[dict], list[dict]]:
-    """(COV73, the note above) (mods, notes): a Damage MORE on the main skill of share x (1 / hit chance - 1) when an
-    item line says enemies on Full Life cannot Evade your Hits. `gem_form`: the main's group holds Heightened Accuracy II
-    (its own reader counts it: none here)."""
-    if not main or not any(FULL_LIFE_EVADE_LINE.match(t.strip()) for t in texts):
+def full_life_cannot_evade_more(texts: list[str], share: float, how: str,
+                                groups: list[tuple[int | None, list[str], float, bool]]) -> tuple[list[dict], list[dict]]:
+    """(COV73, the note above) (mods, notes): when an item line says enemies on Full Life cannot Evade your Hits, a Damage
+    MORE of share x (1 / hit chance - 1) on each enabled group's skills (scoped to that group). `groups`: [(group index,
+    its active skills, PoB's hit chance for it, gem_form)]; gem_form: the group holds Heightened Accuracy II, whose own
+    reader counts it (none here)."""
+    if not groups or not any(FULL_LIFE_EVADE_LINE.match(t.strip()) for t in texts):
         return [], []
     label = "Enemies on Full Life cannot Evade your Hits*"
-    h = min(max(number(hit_chance) or 100.0, 0.0), 100.0) / 100.0
     s = min(max(number(share), 0.0), 1.0)
-    if gem_form:
-        return [], [{"label": label, "value": "x1 here", "confidence": "MEDIUM", "entry": FULL_LIFE_EVADE_ENTRY,
-                     "basis": "the main skill's group holds Heightened Accuracy II, whose reader counts the same effect"}]
-    more = 100.0 * s * (1.0 / h - 1.0) if 0 < h < 1 and s > 0 else 0.0
-    basis = (f"the boss on Full Life {s:.2%} of the fight ({how}); {main} hits {h:.1%} of the time otherwise (PoB), every "
-             f"time there: x{1 + more / 100:.4f}. Gaps: side groups' attacks not counted (no per-group hit chance read)")
-    note = {"label": label, "value": f"x{1 + more / 100:.4f}", "confidence": "MEDIUM", "entry": FULL_LIFE_EVADE_ENTRY,
-            "basis": basis}
-    return ([raw_mod("Damage", "MORE", more, skill=main)] if more > 0 else []), [note]
+    mods, parts = [], []
+    for index, skills, chance, gem_form in groups:
+        names = ", ".join(skills) or "its skill"
+        if gem_form:
+            parts.append(f"{names}: Heightened Accuracy II's reader counts it")
+            continue
+        h = min(max(number(chance) or 100.0, 0.0), 100.0) / 100.0
+        more = 100.0 * s * (1.0 / h - 1.0) if 0 < h < 1 and s > 0 else 0.0
+        parts.append(f"{names} at {h:.1%} hit chance: x{1 + more / 100:.4f}")
+        if more > 0:
+            for name in skills:
+                mod = raw_mod("Damage", "MORE", more, skill=name)
+                if index is not None:
+                    mod["group"] = index
+                mods.append(mod)
+    note = {"label": label, "value": "; ".join(parts), "confidence": "MEDIUM", "entry": FULL_LIFE_EVADE_ENTRY,
+            "basis": (f"the boss on Full Life {s:.2%} of the fight ({how}); there every Hit lands, so each group's damage "
+                      "is x(1 + that share x (1 / its hit chance - 1)) (PoB's hit chance per group, useRates). Gap: the "
+                      "shield stripped a little faster by the extra hits (second order)")}
+    return mods, [note]
