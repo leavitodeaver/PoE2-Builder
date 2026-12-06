@@ -91,3 +91,23 @@
     nowhere. (checked: every 26650308 GrantedEffectStatSets row's constant / implicit stats, GrantedEffectStatSetsPerLevel,
     Mods Stat1-6, PassiveSkills; PoB src SkillStatMap / Modules / StatDescriptions; poe2db not checked.)
   status: proposed
+
+- id: gem-stat-mechb113-no-damage-flags
+  title: "\"Deals no damage\" flags and a display flag: base_deal_no_damage (READ by the bridge: such a set is skipped in Full DPS), base_deal_no_damage_over_time and display_skill_deals_secondary_damage (no number)"
+  kind: gem_stat
+  match: '^(base_deal_no_damage|base_deal_no_damage_over_time|display_skill_deals_secondary_damage)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    base_deal_no_damage (518 stat sets in 26650308: curses, marks, auras, Commands, buffs, spawn sets): the game deals
+    no damage from that set; PoB maps no such stat, and the BRIDGE reads it (engine/bridge.lua noDamageSets ~5073-5084
+    and ~5649: a set carrying it is skipped in Full DPS and never chosen; SEARCH35's fc0f9efa, COV53's note in
+    coverage.py). base_deal_no_damage_over_time (10 sets: MirageArcherSpawnPlayer, MirageDeadeyeSpawnPlayer,
+    MetaFeralInvocationPlayer, MetaRemnantsOfKalguurPlayer and 6 monster skills): every player-side carrier is a spawn or
+    meta set with no damage stats of its own, so there is no damage over time for it to stop (the Mirage's and the
+    invoked skills' damage come from their own sets). display_skill_deals_secondary_damage (8 sets: Combust, Seismic Cry,
+    Plague Bearer's nova, Arctic Howl, Midnight Star's crystals, Runic Tempering, Harbinger of Madness): a display flag
+    (the display_ prefix: the tooltip's "deals secondary damage" tag); the damage itself is the sets' own stats.
+    (checked: every 26650308 GrantedEffectStatSets row's constant / implicit stats, Mods Stat1-6, PassiveSkills: no
+    Mod or passive carries any of the three; PoB src SkillStatMap / Modules: none mapped; poe2db not checked.)
+  status: proposed
