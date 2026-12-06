@@ -2456,3 +2456,28 @@ def damage_flasks_of(search) -> list[dict]:
                                         any(ALT_QUALITY_LINE.match(text.strip()) for text in lines))
     return damage_flasks(slots, texts, getattr(gear, "charges", None), measured,
                          getattr(build.objective, "added_parts", {}) or {}, types)
+
+
+# (COV74, a NEW function in COV-A's own section; the hook into uses_per_second is ROUTED to MECH-C) A flask's or charm's
+# OWN "N% Chance to gain a Charge when you kill an enemy" (stat local_%_chance_to_gain_flask_charge_on_kill: Mods
+# UniqueFlaskChanceRechargeOnKill1 / 2 (20-25: Beira's Anguish, Nascent Hope, PoB Data/Uniques/flask.lua) and the affixes
+# FlaskChanceRechargeOnKill1-3 (21-35), Mods domain 2; game 26650308). PoB leaves it unparsed (ModCache: leftover "a
+# Charge"), and charges_per_second reads only KILL_CHARGES_NORMAL per kill. 'A Charge' is the item's own charge (COV12 read
+# it as a Power / Frenzy / Endurance one: corrected in ledger uniques-charge-on-kill). Kills are the boss preset's adds
+# the build kills (gain.add_kills, models.kill_rate); Devour's corpses (corpse_kills) are not kills: not counted. A lone
+# boss gives none (its death ends the fight).
+LOCAL_KILL_CHARGE = re.compile(r"^\s*(\d+(?:\.\d+)?)% chance to gain a charge when you kill an enemy\s*$", re.I | re.M)
+
+
+def local_kill_charges(raw: str, gain: Charges) -> float:
+    """The item's own charges a second from its "N% Chance to gain a Charge when you kill an enemy" lines (summed),
+    before "increased Flask / Charm Charges gained": N% x the adds killed a second."""
+    chance = sum(float(m.group(1)) for m in LOCAL_KILL_CHARGE.finditer(raw or ""))
+    return min(chance, 100.0) / 100 * max(number_or_zero(gain.add_kills), 0.0) if chance > 0 else 0.0
+
+
+def number_or_zero(x) -> float:
+    try:
+        return float(x or 0.0)
+    except (TypeError, ValueError):
+        return 0.0

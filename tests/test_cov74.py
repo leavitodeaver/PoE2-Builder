@@ -101,3 +101,12 @@ def test_the_charge_reader_still_overcounts_until_mech_c_takes_the_hook():
     stats = {"_kills": (1.0, 1.0, "1 kill/s"), "Speed": 2.0}
     got = conditions._charge_rate("13% chance to gain a Power, Frenzy, or Endurance Charge on kill", "Power", stats)
     assert got is not None and got[0] in (pytest.approx(0.13), pytest.approx(0.13 / 3))
+
+
+def test_a_charms_own_charge_on_kill_follows_the_adds_killed():
+    from builder.search import flasks
+
+    raw = "Beira's Anguish\nDousing Charm\nUsed when you become Ignited\n25% Chance to gain a Charge when you kill an enemy"
+    assert flasks.local_kill_charges(raw, flasks.Charges(add_kills=0.4)) == pytest.approx(0.1)
+    assert flasks.local_kill_charges(raw, flasks.Charges()) == 0.0  # (a lone boss: no kills)
+    assert flasks.local_kill_charges("Dousing Charm\nUsed when you become Ignited", flasks.Charges(add_kills=1.0)) == 0.0
