@@ -7190,6 +7190,13 @@ def seal_echo_share(skill: Skill, stats: dict, main: Skill | None = None, prev: 
 # each enemy once per group of Fragments created" (the newest hit in the archive's --history "Ice Fragment"); its stat
 # set's projectiles_can_shotgun says otherwise, written down both ways (ledger gems-shotgun-gem2.yaml).
 # On the main skill only (its ProjectileCount is the one PoB reports); another group's copy: PoB's one fragment, said.
+# (GEM72, 5 Dec 2026: RESEARCH96 R95-21, research\cone-spread-hits-one-boss-r96.md) The fragments that reach the boss
+# are counted at the build's OWN fight distance (shotgun_distance: PoB's enemyDistance, the same distance its Accuracy,
+# Presence and boss-hit readers use), never at a fixed 2 m while the rest of the build stood at 5 m: an OVERCOUNT of
+# x2-5 before for a build PoB scored at the 5 m ranged stand (Fragmentation Rounds 0.33-0.53 of its 10 land at 5 m,
+# Permafrost Bolts / Galvanic Shards 0.19-0.32, at a 0.3-0.5 m boss). Close range for a shotgun main is a play the
+# build takes everywhere or nowhere: conditions.natural_distance already stands it at 2 m; conditions._boss_distance
+# (MECH-A's, which sets PoB's enemyDistance) still puts it at 5 m: the one-line hook is routed (GEM72's hand-back).
 SHOTGUN_PLAY = ("Stand point-blank against the boss when you fire, so all of a bolt's fragments land together and Merge "
                 "into one hit")
 
@@ -7201,33 +7208,52 @@ def _shotgun_count(skill: Skill, stats: dict, main: Skill | None) -> tuple[float
     count = number(stats.get("ProjectileCount"))
     if count <= 0:
         return 0.0, "PoB reports no projectile count for it: PoB's one fragment stands"
+    metres, where = shotgun_distance(stats, skill)  # (GEM72, R95-21: the build's own distance, not a fixed 2 m)
     if nova_on(main):  # (GEM29: Nova Projectiles' circle)
-        from builder.search.conditions import MELEE_DISTANCE  # (conditions imports models)
-
         radius = bosses.hit_radius(stats)[0]
-        hits = nova_circle_hits(count, radius, MELEE_DISTANCE)
-        unaimed = nova_unaimed_hits(count, radius, MELEE_DISTANCE)
+        hits = nova_circle_hits(count, radius, metres)
+        unaimed = nova_unaimed_hits(count, radius, metres)
         return hits, (f"Nova Projectiles fires the {count:g} fragments round a circle with one aimed (RESEARCH31 R31-11 "
-                      f"(b), MEDIUM-LOW): {hits:g} reach a boss {radius:g} m in radius at point-blank ({MELEE_DISTANCE:g} "
-                      f"m), not all {count:g} (an OVERCOUNT before; rows: {unaimed:.2f} if the circle ignores the aim "
+                      f"(b), MEDIUM-LOW): {hits:g} reach a boss {radius:g} m in radius from {metres:g} m ({where}), "
+                      f"not all {count:g} (an OVERCOUNT before; rows: {unaimed:.2f} if the circle ignores the aim "
                       f"(R39-12, N x 2 asin(r / d) / 360 degrees); all {count:g} if the circle doesn't apply, "
                       "UNVERIFIED)")
     sd = SHOTGUN_SPREAD_SD.get(skill.name)
     if sd:  # (GEM66: the fragments' spread, an OVERCOUNT before: every fragment was taken to hit)
-        from builder.search.conditions import MELEE_DISTANCE
+        from builder.search.conditions import MELEE_DISTANCE, RANGED_DISTANCE  # (conditions imports models)
 
         radius = bosses.hit_radius(stats)[0]
         upper = bosses.hit_radius(stats, "upper")[0]
-        share = shotgun_spread_share(sd, radius, MELEE_DISTANCE)
+        share = shotgun_spread_share(sd, radius, metres)
         hits = count * share
+        rows = "; ".join(f"{count * shotgun_spread_share(sd, radius, d):.2f} from {d:g} m ({label})"
+                         for d, label in ((SHOTGUN_CLOSE, "point-blank, in its body"), (MELEE_DISTANCE, "close range"),
+                                          (RANGED_DISTANCE, "the ranged stand")) if abs(d - metres) > 1e-9)
         return hits, (f"{count:g} fragments a use, spread round the aim (projectiles_normal_distribution_spread_standard_"
                       f"deviation {sd:g}, read as degrees: MEDIUM-LOW, the unit isn't stated): {hits:.2f} reach a boss "
-                      f"{radius:g} m in radius at point-blank ({MELEE_DISTANCE:g} m; {100 * share:.0f}%), all assumed to "
-                      f"land together and Merge into one hit (LOW). Rows: {count * shotgun_spread_share(sd, upper, MELEE_DISTANCE):.2f} "
-                      f"at the boss's upper size ({upper:g} m); {count * shotgun_spread_share(sd, radius, SHOTGUN_CLOSE):.2f} "
-                      f"from {SHOTGUN_CLOSE:g} m; all {count:g} if every fragment lands (the reading before); "
+                      f"{radius:g} m in radius from {metres:g} m ({where}; {100 * share:.0f}%; RESEARCH96 R95-21: "
+                      f"erf(asin(r / d) / (sd sqrt 2))), all assumed to land together and Merge into one hit (LOW). "
+                      f"Rows: {rows}; {count * shotgun_spread_share(sd, upper, metres):.2f} at the boss's upper size "
+                      f"({upper:g} m); all {count:g} if every fragment lands (the reading before GEM66); "
                       "Without it: x1, PoB's one fragment")
     return count, ""
+
+
+def shotgun_distance(stats: dict, skill: Skill | None = None) -> tuple[float, str]:
+    """(GEM72, R95-21 / RESEARCH96) The distance in metres the build fights the boss at, as its other readers take it: PoB's
+    enemyDistance (`_config`, set by conditions' enemyDistance from the search's choice or the main skill's stand), else
+    the search's choice (`_distance_choice`), else conditions.natural_distance for the main skill (close range for a
+    shotgun main). Never a distance of its own: the fragments and the build's Accuracy, Presence and boss hits read one."""
+    from builder.search.conditions import natural_distance  # (conditions imports models)
+
+    units = number((stats.get("_config") or {}).get("enemyDistance"))
+    if units > 0:
+        return units / 10, "the boss distance this build is calculated at, PoB's enemyDistance"
+    chosen = stats.get("_distance_choice")
+    if chosen:
+        return float(chosen[0]), f"the search's chosen distance: {chosen[1]}"
+    metres = natural_distance(stats.get("_main_types") or set(), skill.name if skill else "")
+    return metres, "the main skill's natural stand (no distance set)"
 
 
 # (GEM66; the coverage ranking's projectile_distance_variance / projectiles_normal_distribution_spread_standard_deviation)
@@ -7277,8 +7303,9 @@ def shotgun_fragment_count_share(skill: Skill, stats: dict, main: Skill | None =
     count, why = _shotgun_count(skill, stats, main)
     if count <= 0:  # (one fragment at least hits: its own 30%)
         return 1.0, f"x 1 fragment ({why.split(':')[0]})", SHOTGUN_PLAY + "."
-    return count, (f"x {count:g} fragments in the one Merged hit at point-blank (LOW, as the fragments' damage). Without "
-                   f"it: x1 (one fragment)"), SHOTGUN_PLAY + "."
+    metres = shotgun_distance(stats, skill)[0]  # (GEM72: the build's own distance, as _shotgun_count)
+    return count, (f"x {count:g} fragments in the one Merged hit from {metres:g} m (LOW, as the fragments' damage). "
+                   f"Without it: x1 (one fragment)"), SHOTGUN_PLAY + "."
 
 
 # `share: vruun_combo` (GEM7, 14 Nov 2026; GEM6's design): Vruun's Inevitability, "Supported Skills gain Combo when you
@@ -7480,7 +7507,7 @@ def vruun_combo_share(skill: Skill, stats: dict, main: Skill | None = None, prev
                                               > 0.05 else "") + ".")
 
 
-CONFIG_SHARES = {"near_boss"}  # (share functions that read PoB's config: gem_stat_model passes `_config`)
+CONFIG_SHARES = {"near_boss", "shotgun_fragments", "shotgun_fragment_count"}  # (share functions that read PoB's config: gem_stat_model passes `_config`; GEM72: the shotgun fragments at the build's distance)
 
 SKILLS_SHARES = {"revived_recently", "corpse_consumed", "corpses_per_use", "vruun_combo", "kelari_beetles",
                  "cooldown_skills"}  # (read the build's skills: `_skills`)
