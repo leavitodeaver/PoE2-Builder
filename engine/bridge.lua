@@ -5749,7 +5749,9 @@ local function describeGroup(index, group)
 			part = effect.srcInstance and effect.srcInstance.skillPart,
 			-- (MECHB51, Spectre step 3: Assumptions.choose_monsters) the granted effect's id and a Spectre / Tamed
 			-- Companion gem's chosen monster
-			id = effect.grantedEffect.id, minion = effect.srcInstance and effect.srcInstance.skillMinion or nil }
+			id = effect.grantedEffect.id, minion = effect.srcInstance and effect.srcInstance.skillMinion or nil,
+			-- (MECH139: models.spectre_groups) the monster's chosen skill, an index into its skillList (nil: the first)
+			minionSkill = effect.srcInstance and effect.srcInstance.skillMinionSkill or nil }
 	end
 	return {
 		-- (SEARCH49; MECHB78's POE2T0608, NINJA1 438a23fe01) a group saved without a label has none in PoB (nil): every

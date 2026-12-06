@@ -74,3 +74,66 @@ def test_a_stags_shocked_ground_counts_stags_from_the_note():
     # the new note: 0.125 landings/s at 2 a Stag = 0.0625 Stags, the same ground as the old 0.25 at 4
     new, how = c.shocked_ground({**stats, "Speed": 0.125, "_vivid": NEW_NOTE}, [])
     assert new == pytest.approx(old) and "2 landings counted" in how
+
+
+# ---- spectre / Tamed Companion skill stats PoB reads none of (models.SPECTRE_STATS' note) ----
+HARPOONER = "Metadata/Monsters/KelpDreg/KelpDregCrossbowSniper"
+CRAB = "Metadata/Monsters/QuillCrab/QuillCrab"
+SERPENT = "Metadata/Monsters/SerpentClanMonster/SerpentClan1"
+HYENA = "Metadata/Monsters/HyenaMonster/HyenaCentaurSpear"
+
+
+def spectre_group(index, mid, skill=None, gem="SummonSpectrePlayer", enabled=True):
+    entry = {"id": gem, "name": "Summon Spectre", "minion": mid}
+    if skill is not None:
+        entry["minionSkill"] = skill
+    return {"index": index, "enabled": enabled, "skills": [entry]}
+
+
+def test_spectre_stats_are_read_from_pobs_spectre_skills():
+    stats = models.spectre_skill_stats()
+    assert stats["MASKelpDregCrossbow"] == {models.SPECTRE_POISON_STAT: 20.0}
+    assert stats["MPWKelpDregPuncture"] == {models.SPECTRE_POISON_STAT: 100.0}
+    assert stats["QuillCrabSpikeBurst"][models.SPECTRE_FAR_STAT] == 20.0
+    assert stats["HyenaCentaurMeleeStab"][models.SPECTRE_MAIM_STAT] == 30.0
+    skills, reach = models.monster_skill_lists()[HARPOONER]
+    assert skills == ["MASKelpDregCrossbow", "MPWKelpDregPuncture"] and reach == pytest.approx(5.5)
+    sample = 'skills["X"] = {\n\tconstantStats = {\n\t\t{ "voll_slam_damage_+%_final_at_centre", 40 },\n\t},\n}\n'
+    assert models.spectre_skill_stats(sample) == {"X": {models.SPECTRE_VOLL_STAT: 40.0}}
+
+
+def test_the_chosen_skill_decides_and_unset_is_the_first():
+    groups = [spectre_group(1, HARPOONER), spectre_group(2, HARPOONER, 2), spectre_group(3, HARPOONER, 2, enabled=False),
+              spectre_group(4, HARPOONER, 2, gem="SomethingElse"), spectre_group(5, "no such monster", 1)]
+    got = models.spectre_groups(groups)
+    assert [(g[0], g[3]) for g in got] == [(1, "MASKelpDregCrossbow"), (2, "MPWKelpDregPuncture")]
+
+
+def test_a_spectres_poison_chance_and_slam_centre_go_on_its_groups_minion():
+    mods, notes = models.spectre_stat_mods([spectre_group(2, HARPOONER, 2), spectre_group(3, SERPENT, 2)])
+    poison = [m for m in mods if m["name"] == "PoisonChance"]
+    assert poison == [{**models.raw_mod("PoisonChance", "BASE", 100.0, tag=models.SPECTRE_ENTRY, minion=True),
+                       "group": 2}]
+    slam = [m for m in mods if m["name"] == "Damage"]
+    assert len(slam) == 1 and slam[0]["value"] == 50.0 and slam[0]["group"] == 3 and slam[0]["minion"]
+    assert any("area mean" in r for n in notes for r in n.get("rows", []))
+    assert models.spectre_stat_mods([spectre_group(2, HARPOONER, 2)], {models.SPECTRE_ENTRY}) == ([], [])
+
+
+def test_reverse_point_blank_follows_the_far_shot_ramp_at_the_monsters_attack_range():
+    assert models.spectre_far_factor(0.5) == 1.0 and models.spectre_far_factor(3.0) == 0.0
+    assert models.spectre_far_factor(1.75) == pytest.approx(0.5)
+    mods, notes = models.spectre_stat_mods([spectre_group(1, CRAB, 2)])
+    assert mods == [] and "0.0% less at its 4 m attack range" in notes[0]["basis"]  # (the crab fights from 4 m)
+    assert notes[0]["rows"] == ["beside the boss: 20% less"]
+
+
+def test_a_spectres_own_maim_sets_the_maimed_share():
+    spectres = models.spectre_groups([spectre_group(4, HYENA, 1)])
+    rows = {(4, "minions"): {"speed": 1.0, "HitChance": 100.0}}
+    up, how = c.spectre_maim_share(spectres, rows)
+    assert up == pytest.approx(1 - c.periodic_absent(0.3, 4.0)) and "30% a hit" in how
+    assert c.spectre_maim_share(spectres, {})[0] == 0.0  # (no side minion row: no hits)
+    assert c.spectre_maim_share(models.spectre_groups([spectre_group(4, HARPOONER, 1)]), rows) is None
+    both = c.combine_maim((0.5, "support"), (0.5, "spectre"))
+    assert both[0] == pytest.approx(0.75) and c.combine_maim(None, (0.2, "x")) == (0.2, "x")

@@ -10588,6 +10588,10 @@ class Assumptions:
         mods, notes = mods + spend_mods, notes + spend_notes
         animus_mods, animus_notes = self.animus_splinters(skills, mods, main)  # (MECH138: models.ANIMUS_SPLINTERS)
         mods, notes = mods + animus_mods, notes + animus_notes
+        spectre_mods, spectre_notes = models.spectre_stat_mods(  # (MECH139: models.SPECTRE_STATS, PoB reads none)
+            self.build.groups(), set(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
+                                             "forbid_ledger_entries", None) or ()))
+        mods, notes = mods + spectre_mods, notes + spectre_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes
         if any(s.get("name") == models.PLAGUE_BEARER and not s.get("disabled") for s in skills):

@@ -5829,6 +5829,36 @@ DEBUFF_DURATION = 4.0
 # bridge.activeSkills lists env.player.activeSkillList only). Maim from item / passive lines isn't read here (whether PoB
 # sets the box from any of them: UNVERIFIED, not probed).
 MAIM_STAT = "maim_on_hit_%"
+
+
+def spectre_maim_share(spectres: list[tuple], minion_rows: dict) -> tuple[float, str] | None:
+    """(MECH139) (Maimed share, how) from models.spectre_groups' `spectres` and side_minion_rows' rows (see
+    Conditions._spectre_maim)."""
+    stats = models.spectre_skill_stats()
+    absent, parts = 1.0, []
+    for index, gem, _, sid, _ in spectres:
+        chance = min(max(number((stats.get(sid) or {}).get(models.SPECTRE_MAIM_STAT)), 0.0), 100.0) / 100.0
+        row = (minion_rows or {}).get((index, "minions"))
+        if chance <= 0:
+            continue
+        hits = number((row or {}).get("speed")) * min(number((row or {}).get("HitChance")) or 100.0, 100.0) / 100.0
+        if hits <= 0:
+            parts.append(f"{gem}'s {sid}: {chance:.0%} a hit, no side minion hits read (0)")
+            continue
+        absent *= periodic_absent(chance, hits * DEBUFF_DURATION)
+        parts.append(f"{gem}'s {sid}: {chance:.0%} a hit, {hits:.2f} hits/s")
+    if not parts:
+        return None
+    up = 1.0 - absent
+    return up, (f"your monsters' own Maim (MECH139): {'; '.join(parts)}; {DEBUFF_DURATION:g} s each: {up:.0%} up "
+                "(PoB reads none of the monster stat; its Maimed enemy takes -15% Evasion, CalcSetup 71)")
+
+
+def combine_maim(got: tuple[float, str] | None, more: tuple[float, str]) -> tuple[float, str]:
+    """Two independent Maim sources' (share, how) together."""
+    if not got:
+        return more
+    return 1.0 - (1.0 - got[0]) * (1.0 - more[0]), f"{got[1]}; {more[1]}"
 DEBUFFS = {  # var: (the verb, the participle)
     "conditionEnemyBlinded": ("blind", "blinded"),
     "conditionEnemyMaimed": ("maim", "maimed"),
@@ -14206,6 +14236,14 @@ class Conditions:
         return up, (f"the Maim support: {'; '.join(parts)}; {duration:g} s each: {up:.0%} up (MECH105 / MECH106; PoB's "
                     "Maimed enemy takes -15% Evasion, CalcSetup 71)")
 
+    def _spectre_maim(self, minion_rows: dict) -> tuple[float, str] | None:
+        """(MECH139; models.SPECTRE_STATS' note) (share of the fight the boss is Maimed by the build's Spectres' / Tamed
+        Companions' chosen skills that Maim on Hit (main_hand_local_maim_on_hit_%), how), or None: each at its group's
+        minion hits (side_minion_rows: count x PoB's minion Speed x hit chance), 4 s a Maim (KeywordPopups Maim; the
+        player's Maim-duration lines aren't the minion's), every hit's roll independent. A spectre in the MAIN group isn't
+        a side minion row: not read (a GAP, named)."""
+        return spectre_maim_share(models.spectre_groups(self.build.groups()), minion_rows)
+
     def _on_hit_events(self, found: list[tuple[str, object, float]], stats: dict, main_types: set[str],
                        side_rows: list[dict] | None, main_index, attacks_only: bool,
                        extra: dict[str, tuple[float, str]] | None = None) -> tuple[list, list] | None:
@@ -16557,6 +16595,9 @@ class Conditions:
         # (MECH105 / MECH106: the Maim support on the main skill and on the side Attacks, MAIM_STAT's note)
         if maimed := self._support_maim(stats, main_types, texts, stats["_side_rows"]):
             stats["_debuff_extra"]["conditionEnemyMaimed"] = maimed
+        if spectre_maim := self._spectre_maim(minion_rows):  # (MECH139: a monster skill's own Maim, models.SPECTRE_STATS)
+            got = stats["_debuff_extra"].get("conditionEnemyMaimed")
+            stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(got, spectre_maim)
         if blinded := self._skill_blind(stats, main_types, texts, stats["_side_rows"]):  # (MECH109: BLIND_HIT_STATS)
             stats["_debuff_extra"]["conditionEnemyBlinded"] = blinded
         side = side_hits(own_rows, own_groups, hitters, groups_all.get("mainSocketGroup"), models.press_choices(self.build))

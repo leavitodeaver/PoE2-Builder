@@ -20146,6 +20146,137 @@ def animus_splinters_model(level: int, quality: float, cooldown: float | None, s
         "rows": [r for r in rows if r]}]
 
 
+
+# Spectre / Tamed Companion skill stats PoB reads none of (MECH139; MECH138's claims from COVU4's minion_stats.json, the
+# family-1 spectre stats). PoB scores a Spectre's or Tamed Companion's chosen monster skill (bridge setMonster, srcInstance
+# .skillMinionSkill: an index into the monster's skillList, Data/Spectres.lua) from Data/Skills/spectre.lua, whose
+# statMaps have no entry for these constantStats (checked: Data/SkillStatMap.lua keys, Modules/*.lua and Classes/*.lua
+# grep for each id, PoB v0.4 vendored; the stats sit only in spectre.lua's constantStats), so each moved nothing:
+# - chance_to_poison_on_hit_with_attacks_% ("{0}% chance to Poison on Hit with Attacks", stat_descriptions.csd; game:
+#   MASKelpDregCrossbow 20, MPWKelpDregPuncture 100 (the Searot Harpooner), MAASViperNapuatziStepThrust 20 (no PoB
+#   monster lists it): the spectre's Poison DPS was 0 (an UNDERCOUNT): PoisonChance BASE on that group's minion.
+# - voll_slam_damage_+%_final_at_centre (259 monster stat sets, values 0-80; no .csd text): the slam deals that much
+#   more at its centre. HEADLINE the full bonus: the monster aims its slam at the boss you fight, a large target whose
+#   centre the slam's centre sits on (MEDIUM-LOW); ROW the area mean, a third of it (a bonus falling linearly to 0 at
+#   the edge, area-weighted: UNVERIFIED shape). Damage MORE on that group's minion.
+# - monster_reverse_point_blank_damage_-%_at_minimum_range (QuillCrab* 20; monster mods MonsterFarShot*): up to that
+#   much LESS damage at minimum range. Its fall-off is in no file: PoB's own Far Shot penalty ramp (CalcOffence 1446,
+#   DistanceRamp {10, -0.2}, {25, 0}: full at <= 1 m, none from 2.5 m, UNVERIFIED as the game's) at the monster's own
+#   attack range (Spectres.lua attackRange / 10 m: the crab fights from where it can attack, MEDIUM-LOW): 4-5 m for every
+#   Quill Crab, so 0 in the headline; ROW the crab beside the boss (the full penalty).
+# - main_hand_local_maim_on_hit_% (HyenaCentaurSpearThrow / SpearThrowCliff / MeleeStab 30): the monster's hits Maim
+#   (KeywordPopups Maim: 15% reduced Evasion, 4 s): read by conditions.Conditions._spectre_maim at the group's minion
+#   hits (side_minion_rows), into the Maimed box beside the Maim support's (conditions.MAIM_STAT's note).
+# - curse_apply_as_aura (AzmeriFabricationDespair / Enfeeble / TemporalChains, infinite duration, area +100%): PoB already
+#   applies a minion's curse skills to the enemy, every one in the monster's skill list, all fight (CalcPerform 2611-2770,
+#   minionCurses): the aura reading is PoB's (the boss inside the spectre's doubled curse area while it fights beside it,
+#   MEDIUM): nothing here.
+# Which skill: the group's chosen one (bridge groups' minionSkill; unset: the first, as PoB's CalcActiveSkill). Gaps: the
+# monster CHOOSER (Assumptions.choose_monsters, MECH-B's) rates monsters by PoB's DPS before these mods, so it still
+# undervalues a Searot Harpooner (labelled; ROUTED: its rating could add spectre_stat_mods' gain per candidate).
+SPECTRE_POISON_STAT = "chance_to_poison_on_hit_with_attacks_%"
+SPECTRE_VOLL_STAT = "voll_slam_damage_+%_final_at_centre"
+SPECTRE_FAR_STAT = "monster_reverse_point_blank_damage_-%_at_minimum_range"
+SPECTRE_MAIM_STAT = "main_hand_local_maim_on_hit_%"
+SPECTRE_STATS = (SPECTRE_POISON_STAT, SPECTRE_VOLL_STAT, SPECTRE_FAR_STAT, SPECTRE_MAIM_STAT)
+SPECTRE_ENTRY = "model-mech139-spectre-skill-stats"
+SPECTRE_FAR_RAMP = (1.0, 2.5)  # m: the full penalty at or under, none at or over (PoB's Far Shot ramp; UNVERIFIED)
+SPECTRE_VOLL_MEAN = 1.0 / 3.0  # (the row: a linear fall-off's area mean; UNVERIFIED)
+
+
+@functools.lru_cache(maxsize=4)
+def spectre_skill_stats(text: str | None = None) -> dict[str, dict[str, float]]:
+    """{PoB spectre skill id: {stat: value}} for SPECTRE_STATS, from Data/Skills/spectre.lua's constantStats (or a
+    test's `text`); the first block of an id wins."""
+    if text is None:
+        from builder import POB_DIR
+
+        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+    out: dict[str, dict[str, float]] = {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        if sid in out:
+            continue
+        got = {stat: float(v) for stat, v in re.findall(r'\{ "([^"]+)", (-?[\d.]+) \}', body) if stat in SPECTRE_STATS}
+        out[sid] = got
+    return out
+
+
+@functools.lru_cache(maxsize=4)
+def monster_skill_lists(text: str | None = None) -> dict[str, tuple[list[str], float]]:
+    """{monster id: (its skillList, its attackRange in metres)} from Data/Spectres.lua (or a test's `text`)."""
+    if text is None:
+        from builder import POB_DIR
+
+        text = (POB_DIR / "src" / "Data" / "Spectres.lua").read_text(encoding="utf-8")
+    out = {}
+    for mid, body in re.findall(r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        block = re.search(r"\bskillList = \{(.*?)\}", body, re.S)
+        reach = re.search(r"\battackRange = ([\d.]+)", body)
+        out[mid] = (re.findall(r'"([^"]+)"', block.group(1)) if block else [],
+                    float(reach.group(1)) / 10.0 if reach else 0.0)
+    return out
+
+
+def spectre_groups(groups: list[dict]) -> list[tuple[int, str, str, str, float]]:
+    """[(group index, gem name, monster id, its chosen skill id, its attack range m)] for each enabled group's Spectre /
+    Tamed Companion gem with a monster (MONSTER_GEM_KINDS; the skill: bridge groups' minionSkill, else the first)."""
+    out = []
+    lists = monster_skill_lists()
+    for g in groups or []:
+        if g.get("enabled") is False:
+            continue
+        for s in g.get("skills") or []:
+            mid = s.get("minion")
+            if s.get("id") not in MONSTER_GEM_KINDS or not mid or mid not in lists:
+                continue
+            skills, reach = lists[mid]
+            at = int(number(s.get("minionSkill")) or 1)
+            if 1 <= at <= len(skills):
+                out.append((g["index"], s.get("name") or "", mid, skills[at - 1], reach))
+    return out
+
+
+def spectre_far_factor(metres: float) -> float:
+    """The share of monster_reverse_point_blank's penalty at `metres` (SPECTRE_FAR_RAMP, linear between)."""
+    near, far = SPECTRE_FAR_RAMP
+    return 1.0 if metres <= near else 0.0 if metres >= far else (far - metres) / (far - near)
+
+
+def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods on each group's minion, notes) for the chosen monster skills' SPECTRE_STATS (see the note above)."""
+    if SPECTRE_ENTRY in forbidden:
+        return [], []
+    stats = spectre_skill_stats()
+    mods, notes = [], []
+    for index, gem, mid, sid, reach in spectre_groups(groups):
+        own = stats.get(sid) or {}
+        if not any(own.values()):
+            continue
+        parts, rows = [], []
+        if (v := own.get(SPECTRE_POISON_STAT, 0.0)) > 0:
+            mods.append({**raw_mod("PoisonChance", "BASE", min(v, 100.0), tag=SPECTRE_ENTRY, minion=True), "group": index})
+            parts.append(f"{v:g}% chance to Poison on Hit with Attacks (PoB: 0, its Poison DPS 0)")
+        if (v := own.get(SPECTRE_VOLL_STAT, 0.0)) > 0:
+            mods.append({**raw_mod("Damage", "MORE", v, tag=SPECTRE_ENTRY, minion=True), "group": index})
+            parts.append(f"{v:g}% more damage at its slam's centre, the boss there (MEDIUM-LOW)")
+            rows.append(f"the slam's area mean: {v * SPECTRE_VOLL_MEAN:.1f}% more (UNVERIFIED fall-off)")
+        if (v := own.get(SPECTRE_FAR_STAT, 0.0)) > 0:
+            cut = v * spectre_far_factor(reach)
+            if cut > 0:
+                mods.append({**raw_mod("Damage", "MORE", -cut, tag=SPECTRE_ENTRY, minion=True), "group": index})
+            parts.append(f"up to {v:g}% less damage at minimum range: {cut:.1f}% less at its {reach:g} m attack range "
+                         f"(PoB's Far Shot ramp, full at {SPECTRE_FAR_RAMP[0]:g} m, none from {SPECTRE_FAR_RAMP[1]:g} m: "
+                         "UNVERIFIED as the game's)")
+            rows.append(f"beside the boss: {v:g}% less")
+        if (v := own.get(SPECTRE_MAIM_STAT, 0.0)) > 0:
+            parts.append(f"{v:g}% chance to Maim on Hit (the boss's Maimed box: conditions' spectre Maim)")
+        notes.append({"label": f"{gem}: {sid}'s own stats PoB doesn't read*", "value": f"group {index}",
+                      "confidence": "MEDIUM-LOW", "entry": SPECTRE_ENTRY,
+                      "basis": f"{mid}'s chosen skill {sid}: " + "; ".join(parts) + " (MECH139; PoB maps none of these "
+                               "spectre stats). The monster chooser rates monsters without them (a GAP)",
+                      **({"rows": rows} if rows else {})})
+    return mods, notes
+
 # Freeze buildup from ailment Magnitude (MECH94; the manager 14:20, RESEARCH36 R36-9, research/ailment-magnitude-vs-
 # freeze-electrocute-buildup.md, MEDIUM-HIGH: an OVERCOUNT). "N% increased Magnitude of Non-Damaging Ailments you inflict"
 # (the Thane Grannell rune, the Breaking Point notable, ...) raises Chill and Shock Magnitude; Freeze has no Magnitude

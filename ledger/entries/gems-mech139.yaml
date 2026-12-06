@@ -1,0 +1,54 @@
+# MECH139 (5 Dec 2026): spectre / Tamed Companion skills' own stats PoB reads none of (MECH138's claims from COVU4's
+# minion_stats.json; the manager's brief: DPS first). One model, models.spectre_stat_mods (+ conditions' spectre Maim).
+
+- id: model-mech139-spectre-skill-stats
+  title: "Spectre / Tamed Companion skill stats PoB reads none of: Poison chance, the slam's centre, reverse point blank, Maim on Hit (models.spectre_stat_mods; conditions.spectre_maim_share)"
+  kind: model
+  model: spectre_skill_stats
+  stats: ["chance_to_poison_on_hit_with_attacks_%", "voll_slam_damage_+%_final_at_centre",
+          "monster_reverse_point_blank_damage_-%_at_minimum_range", "main_hand_local_maim_on_hit_%"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    PoB scores a Spectre's / Tamed Companion's chosen monster skill (srcInstance.skillMinionSkill, an index into the
+    monster's Data/Spectres.lua skillList) from Data/Skills/spectre.lua, whose statMaps hold none of these four
+    constantStats (checked: Data/SkillStatMap.lua keys, a grep of every Modules/*.lua and Classes/*.lua for each id; the
+    ids appear only in spectre.lua's constantStats and the stat descriptions), so each moved no number. Game 26650308:
+    chance_to_poison_on_hit_with_attacks_% ("{0}% chance to Poison on Hit with Attacks", stat_descriptions.csd) on
+    MASKelpDregCrossbow 20 / MPWKelpDregPuncture 100 (the Searot Harpooner) and MAASViperNapuatziStepThrust 20 (no PoB
+    monster lists it) -> PoisonChance BASE on that group's minion (its Poison DPS was 0: an UNDERCOUNT);
+    voll_slam_damage_+%_final_at_centre (259 monster stat sets, 0-80; no description) -> Damage MORE the full value on
+    that group's minion (the monster aims its slam at the boss, MEDIUM-LOW), the area mean a third of it a row (an
+    UNVERIFIED linear fall-off); monster_reverse_point_blank_damage_-%_at_minimum_range (QuillCrab* 20; monster mods
+    MonsterFarShot*) -> Damage MORE minus the value x PoB's own Far Shot penalty ramp (CalcOffence 1446: full at <= 1 m,
+    none from 2.5 m; UNVERIFIED as the game's) at the monster's attackRange (4-5 m for every Quill Crab: 0 in the
+    headline, the full cut a row 'beside the boss'); main_hand_local_maim_on_hit_% (HyenaCentaurSpearThrow / Cliff /
+    MeleeStab 30) -> the boss's Maimed box (KeywordPopups Maim: 15% reduced Evasion, 4 s) at the group's side minion hits,
+    combined with the Maim support's (conditions.Conditions._spectre_maim). The chosen skill comes from the bridge's
+    groups (minionSkill; unset: the first, as PoB). GAPS: the monster chooser (Assumptions.choose_monsters) rates
+    candidates by PoB's DPS before these mods (it undervalues a Searot Harpooner); a spectre in the MAIN group gets no
+    Maim row. Second source: poe2db not read (UNVERIFIED).
+  sources: ["builder/search/models.py (SPECTRE_STATS, spectre_stat_mods)",
+            "builder/search/conditions.py (spectre_maim_share, Conditions._spectre_maim)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua",
+            "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Summon a Searot Harpooner spectre on its Puncture: the boss shows Poison stacks from it."
+  status: proposed
+
+- id: gem-mech139-curse-apply-as-aura-pob
+  title: "A spectre's curse 'applied as an aura' (Azmeri Fabrication curses): PoB already applies it all fight"
+  kind: gem_stat
+  match: '^curse_apply_as_aura$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    curse_apply_as_aura (gem_stat_descriptions.csd: "Socketed Curse Skills apply in an Aura around you") sits on
+    Blasphemy (BlasphemyPlayer / SupportBlasphemyPlayer: MECH96's Blasphemy reach rule, conditions.curse_uses) and on the
+    monster curses AzmeriFabricationDespair / Enfeeble / TemporalChains (infinite duration, area +100%) and
+    EnfeebleRogueExileWitch2 / BlasphemyRogueExileWitch2. For a spectre holding them, PoB already applies every curse
+    skill in the monster's skill list to the enemy for the whole fight (CalcPerform 2611-2770: each minion skill's
+    buffList, type Curse, into minionCurses), which is the aura reading while the boss stands in the spectre's doubled
+    curse area as it fights beside it (MEDIUM): nothing more to count here. (An OVERCOUNT only while the boss is out of
+    that area: not modelled, said.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
+  test_in_game: "Not needed."
+  status: proposed
