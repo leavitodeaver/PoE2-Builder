@@ -169,3 +169,11 @@ def test_armour_and_evasion_ratio_lines_at_the_beast_level():
     assert models.pob_monster_table("monsterArmourTable", 80) == 4803  # (PoB Misc.lua's 80th entry)
     lines, how = models.beast_mod_lines("MonsterExtraArmour1", "Companion: X", 4)  # (no level read: none)
     assert lines == [] and "wasn't read" in how[0]
+
+
+def test_object_readers_hook_calls_mechd19s_reader_when_it_exists(monkeypatch):
+    seen = []
+    monkeypatch.setattr(models, "BEAST_OBJECT_READERS", ("MonsterHinderAura1",), raising=False)
+    monkeypatch.setattr(models, "beast_object_lines", lambda *a: (seen.append(a) or ([], ["read"])), raising=False)
+    assert models.beast_mod_lines("MonsterHinderAura1", "Companion: X", 5) == ([], ["read"])
+    assert seen and seen[0][0] == "MonsterHinderAura1" and seen[0][1] == 5

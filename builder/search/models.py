@@ -42522,6 +42522,10 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                    "the guides agree); row, the plain player row " + str(m.get("player_twin")) + ": "
                    + ", ".join(f"{k} {v:g}" for k, v in m["player_twin_stats"].items())
                    + " (the STOLEN copy's, Headhunter / Behead, by R90-3's reading)")
+    elif kind == "object" and mod_id in globals().get("BEAST_OBJECT_READERS", ()):
+        # (BEAST11: MECHD19's HOOKS.md line for c7842669's beast_object_lines (mech4), written to read it when it merges;
+        # until then nothing is defined and these mods fall to 'not read (object file)' below)
+        return globals()["beast_object_lines"](mod_id, group, player_near, reach, size, alive, roles)
     elif kind == "object" and mod_id == MAGMA_BARRIER_MOD:  # (BEAST11: magma_barrier_model, the beast's own damage)
         how.append(f"{m['basis']}: its explosions from the boss's hits on the beast are added outside PoB (models."
                    "magma_barrier_model, LOW)")
