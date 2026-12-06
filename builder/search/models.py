@@ -23696,6 +23696,11 @@ BITTER_RUNE_STAT = "bitter_dead_action_speed_+%_final_for_rune"
 BITTER_CORPSES_STAT = "volatile_dead_base_number_of_corpses_to_consume"
 BITTER_RUNE_SECONDS = 10.0  # BitterDeadRuneAuraPlayer base_skill_effect_duration 10000
 BITTER_RUNE_ENTRY = "model-mechd18-bitter-dead-rune-slow"
+# (MECHD21, the one rule: AUDIT60 A60-100 / A61-6) the rune stays where its core exploded; the boss walks out of it. Its
+# radius: BitterDeadRuneAuraPlayer's constant active_skill_base_area_of_effect_radius 15 (1.5 m; game 26650308
+# GrantedEffectStatSets row 694: duration 10000, the Slow -20, radius 15; PoB has no row for the rune). The rune's share
+# x bosses.stay_share over each rune's window (recast as one runs out: min(10 s, 1 / runes a second)); row: the boss still.
+BITTER_RUNE_RADIUS = 1.5
 
 
 # (MECHD18, the manager 16:50: weight it, never leave a known overcount) PoB's Slowed condition is on or off, so while the
@@ -23707,7 +23712,8 @@ POISON_VS_SLOWED = re.compile(r"^(\d+(?:\.\d+)?)% increased Duration of Poisons 
 
 
 def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,
-                          corpse_note: str = "", texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+                          corpse_note: str = "", texts: list[str] | None = None,
+                          boss_stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Bitter Dead's rune Slow on the boss at its share of the fight (the note above). `value`: the
     stat (-20); `per_use`: Corpses a cast transforms; `uses`: casts a second; `corpses`: Corpses a second the fight
     has; `users`: the build's corpse skills sharing them."""
@@ -23716,11 +23722,18 @@ def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: s
     share = corpses / max(users, 1)
     runes = min(uses * max(per_use, 1.0), share)
     up = min(1.0, runes * BITTER_RUNE_SECONDS)
+    stay_how = "the boss in it, LOW"
+    if up > 0 and boss_stats is not None:  # (MECHD21: the one rule, BITTER_RUNE_RADIUS' note; `boss_stats`: the boss's)
+        rune_window = min(BITTER_RUNE_SECONDS, 1.0 / runes)
+        rune_stay, rune_stay_how = bosses.stay_share(boss_stats, BITTER_RUNE_RADIUS, rune_window)
+        if rune_stay < 1.0:
+            stay_how = f"the boss inside {rune_stay:.0%}: {rune_stay_how}; row the boss still: {up:.0%}"
+            up *= rune_stay
     label = "Bitter Dead's rune Slows the boss*"
     basis = (f"Bitter Dead's runes Slow enemies in them {-value:g}% ({BITTER_RUNE_SECONDS:g} s each, one per Corpse "
              f"transformed): {uses:.3f} casts a second ({uses_how}) x up to {per_use:g} Corpses, its share of "
              f"{corpses:.3f} Corpses a second over {max(users, 1)} corpse skill(s){' (' + corpse_note + ')' if corpse_note else ''}"
-             f" = {runes:.3f} runes a second: up {up:.0%} of the fight (recast as one runs out; the boss in it, LOW)")
+             f" = {runes:.3f} runes a second: up {up:.0%} of the fight (recast as one runs out; {stay_how})")
     if up <= 0:
         return [], [{"label": label, "value": "0", "confidence": "MEDIUM-LOW", "entry": BITTER_RUNE_ENTRY,
                      "basis": basis + ": no Corpse or no cast, no rune", "play": ""}]

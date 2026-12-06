@@ -51,3 +51,19 @@ def test_the_assumptions_hook_passes_the_stay():
     src = inspect.getsource(assumptions)
     at = src.index("build.boss_cooldown_slow, pg_notes = models.ground_cooldown_slow(")
     assert "pg_stay)" in src[at:at + 300] and "conditions_mod.ground_stay(" in src[at - 700:at]
+
+
+def test_bitter_dead_rune_slow_takes_the_bosss_stay():
+    from builder.search import bosses
+    plain = models.bitter_rune_slow_mods(-20, 3, 0.05, "x", 0.04, 2)
+    moved = models.bitter_rune_slow_mods(-20, 3, 0.05, "x", 0.04, 2, boss_stats={"_boss": bosses.WORST})
+    up_plain, up_moved = plain[0][0]["value"] / -20, moved[0][0]["value"] / -20
+    assert 0 < up_moved < up_plain and "row the boss still" in moved[1][0]["basis"]
+    assert models.BITTER_RUNE_RADIUS == 1.5
+
+
+def test_bitter_dead_hook_passes_the_boss():
+    import inspect
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions.Assumptions.bitter_rune_slow)
+    assert "bosses_mod.held_boss(build)" in src
