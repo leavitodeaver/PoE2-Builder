@@ -15454,6 +15454,12 @@ MAGNETIC_SALVO_ENTRY = "model-gem20-magnetic-salvo-lingering-arrows"
 LINGERING_ARROWS = {"Lightning Rod": 1, "Shockchain Arrow": 1}  # (arrows left a use; HIGH / MEDIUM)
 LINGERING_ARROWS_ROW = {"Stormcaller Arrow": 1, "Stormblast Bolts": 3}  # (MEDIUM-LOW: the row)
 MAGNETIC_SALVO_MISSILES = 8  # (MagneticSalvoPlayer base_number_of_projectiles)
+# (GEM75; the ONE RULE, AUDIT60 A60-100 / AUDIT61 A61-6: an OVERCOUNT) The arrows lodge where the boss stood when they
+# were shot, and a missile explodes there when the next Salvo comes, up to 1 / Salvo's uses a second later (uniform in
+# that wait): the explosion reaches the boss only if he is still within its radius (+ his own) of the arrow, x
+# bosses.stay_share(the Explosion set's AreaOfEffectRadius, 1 / uses) (its mean over a uniform wait, models 13063's
+# reading for detonated spikes). Arrows waiting longer (more arrows than missiles) not counted apart (e = 1 there).
+# Rows: the boss standing still (x1, the reading before), every move its mean length.
 
 
 def salvo_share(uses: float, missiles: float, arrows: float) -> float:
@@ -15465,7 +15471,8 @@ def salvo_share(uses: float, missiles: float, arrows: float) -> float:
 
 def magnetic_salvo_model(main: Skill | None, scored: str | None, sets: list[dict], uses: float, missiles: float,
                          arrows: float, row_arrows: float, how: str, feeder_speed: float = 0.0,
-                         forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                         forbidden: set[str] = frozenset(), stay_stats: dict | None = None
+                         ) -> tuple[list[dict], list[dict]]:
     """Magnetic Salvo's missiles exploding at the share the build's lingering arrows allow (see above): `arrows` the
     headline makers' arrows a second, `row_arrows` the MEDIUM-LOW ones' (the row), `feeder_speed` the fastest headline
     maker's uses a second if pressed all the time (for the note's feeding check)."""
@@ -15480,18 +15487,25 @@ def magnetic_salvo_model(main: Skill | None, scored: str | None, sets: list[dict
     e = salvo_share(uses, missiles, arrows)
     e_row = salvo_share(uses, missiles, arrows + row_arrows)
     count = max(missiles, 1.0)  # (MECHB38: each exploding missile is its own hit; PoB's set is one missile)
-    total = impact * (1 - e) + blast * e * count
+    # (GEM75, the one rule) the explosion at the arrow, where the boss was up to 1 / uses s before
+    stay, fixed, stay_how = 1.0, 1.0, ""
+    radius = number(next((x for x in sets if x.get("label") == "Explosion"), {}).get("AreaOfEffectRadius")) / 10
+    if stay_stats is not None and uses > 0 and radius > 0 and e > 0:
+        stay, stay_how = bosses.stay_share(stay_stats, radius, 1.0 / uses)
+        fixed = bosses.stay_share(stay_stats, radius, 1.0 / uses, moves="fixed")[0]
+    still_total = impact * (1 - e) + blast * e * count
+    total = impact * (1 - e) + blast * e * count * stay
     factor = total / dps[scored]
     steer = scored == "Explosion" and e <= 0
     if steer:
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the Impact set)
     factor = max(factor, AILMENT_FLOOR)
     mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, None)  # (GEM62: Armour as though)
-    with_row = impact * (1 - e_row) + blast * e_row * count
+    with_row = impact * (1 - e_row) + blast * e_row * count * stay
     # (feeding on purpose, CLAUDE.md: a second spent on the arrow maker instead of Salvo gives feeder_speed arrows, each
     # worth one missile's Explosion, blast / uses, less its share of the one counted impact, impact / (uses x missiles),
     # against the Salvo's impact DPS that second loses; the maker's own hit not added; while e < 1)
-    feed_gain = (feeder_speed * (blast - impact / count) / uses if uses > 0 and e < 1 else 0.0)
+    feed_gain = (feeder_speed * (blast * stay - impact / count) / uses if uses > 0 and e < 1 else 0.0)
     feed = ("" if feeder_speed <= 0 else
             f"; firing the arrow maker more to feed it: each second on it gains {feed_gain:,.0f} of Salvo damage and "
             f"costs {impact:,.0f}, so " + ("worth it, but the press model sets the maker's rate (not chosen here: an "
@@ -15508,7 +15522,11 @@ def magnetic_salvo_model(main: Skill | None, scored: str | None, sets: list[dict
                   f"uses x {missiles:g} missiles ({how}): {e:.1%} explode, each its own hit on the boss (PoB's set is one "
                   f"missile), so Impact x {1 - e:.1%} + Explosion x {e * count:.2f} = {total:,.0f} DPS (the missiles "
                   f"with no arrow keep PoB's one impact at their share: UNVERIFIED how many reach the boss); with Stormcaller Arrow / Stormblast Bolts counted too (MEDIUM-LOW): "
-                  f"{e_row:.1%}, {with_row:,.0f}" + feed
+                  f"{e_row:.1%}, {with_row:,.0f}"
+                  + (f"; each explosion is at its arrow, where the boss stood up to {1 / uses:.2f} s before (the next "
+                     f"Salvo): x{stay:.3f} on them, the boss within the {radius:.1f} m blast ({stay_how}); rows: the "
+                     f"boss standing still {still_total:,.0f}, every move its mean length "
+                     f"{impact * (1 - e) + blast * e * count * fixed:,.0f}" if stay < 1.0 else "") + feed
                   + ("; with none, the Explosion set is kept 10% under the Impact so the search keeps it" if steer
                      else "")),
         "play": (f"Magnetic Salvo's missiles explode only at arrows your other Lightning Attacks leave in the ground: "

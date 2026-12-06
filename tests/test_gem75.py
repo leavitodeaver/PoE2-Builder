@@ -99,3 +99,23 @@ def test_icestorm_reach_leaves_other_skills_and_unread_sets_alone():
     mods, _ = models.icestorm_reach_model(ice, "Storm", ice_sets(), 1.0, 3.0, still)
     stay = bosses.stay_share(still, 2.2, 3.0)[0]
     assert (mods[0][models.HIT_CUT_PER_USE] if mods else 1.0) == pytest.approx(stay, rel=1e-6)
+
+
+# (GEM75, the one rule) Magnetic Salvo's explosions are at arrows lodged where the boss stood up to one Salvo before
+
+def test_magnetic_salvo_explosions_wait_at_the_arrow():
+    from builder.search import bosses
+    ms = models.Skill("Magnetic Salvo", group=1)
+    sets = [{"label": "Impact", "TotalDPS": 100.0}, {"label": "Explosion", "TotalDPS": 150.0, "AreaOfEffectRadius": 20}]
+    still_mods, still_notes = models.magnetic_salvo_model(ms, "Explosion", sets, 0.5, 8, 2.0, 0.0, "Lightning Rod")
+    boss = {"_boss": bosses.DEFAULT, "_held": None}
+    mods, notes = models.magnetic_salvo_model(ms, "Explosion", sets, 0.5, 8, 2.0, 0.0, "Lightning Rod", stay_stats=boss)
+    stay = bosses.stay_share(boss, 2.0, 2.0)[0]
+    e = models.salvo_share(0.5, 8, 2.0)
+    want = (100 * (1 - e) + 150 * e * 8 * stay) / 150
+    assert float(notes[0]["value"][1:]) == pytest.approx(want, abs=1e-3)
+    assert float(still_notes[0]["value"][1:]) == pytest.approx((100 * (1 - e) + 150 * e * 8) / 150, abs=1e-3)
+    assert stay < 1 and "standing still" in notes[0]["basis"]
+    # no arrows: nothing explodes, nothing to cut
+    none = models.magnetic_salvo_model(ms, "Impact", sets, 0.5, 8, 0.0, 0.0, "none", stay_stats=boss)
+    assert "standing still" not in (none[1][0]["basis"] if none[1] else "")

@@ -9706,7 +9706,8 @@ class Assumptions:
                 or models.MAGNETIC_SALVO_MISSILES
             ms_mods, ms_notes = models.magnetic_salvo_model(main, main.stat_set, sets, number(stats.get("Speed")),
                                                             missiles, arrows, row_arrows, arrows_how, feeder,
-                                                            forbidden)
+                                                            forbidden,  # (GEM75: the one rule, the arrows lie still)
+                                                            {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)})
             hand_mods, hand_notes = hand_mods + ms_mods, hand_notes + ms_notes
         build.consume_gains = consume_gains
         self.soul_mantle_part_time = 0.0
