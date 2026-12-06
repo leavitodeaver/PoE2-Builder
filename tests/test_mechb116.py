@@ -118,3 +118,16 @@ def test_volcanos_sprays_reach_the_boss_only_while_it_stays_in_their_disc():
     # the eruption's own parts are unchanged
     assert moved[0][0]["value"] == still[0][0]["value"] and moved[0][1]["value"] == still[0][1]["value"]
     assert "within its 3.00 m disc" in moved[1][0]["basis"] and "standing still x" in moved[1][0]["basis"]
+
+
+def test_kalguurs_rune_erupts_on_the_boss_only_if_it_is_still_there():
+    slam = Skill("Boneshatter", 1)
+    still = models.kalguur_rune_model(slam, 0.1, 1.0, 4.0, 1, 0.5)
+    moved = models.kalguur_rune_model(slam, 0.1, 1.0, 4.0, 1, 0.5, boss=BOSS)
+    there = bosses.still_there(BOSS, 2.4, 4.0)[0]
+    rate = lambda got: next(m for m in got[0] if m.get("key") == "triggerRate")["value"]  # noqa: E731
+    assert 0 < there < 1 and rate(moved) == pytest.approx(rate(still) * there, abs=1e-3)
+    assert "standing still" in moved[1][0]["basis"] and "taken still" in still[1][0]["basis"]
+    # PoB's radius read where given
+    wide = models.kalguur_rune_model(slam, 0.1, 1.0, 4.0, 1, 0.5, boss=BOSS, radius=4.0)
+    assert rate(wide) > rate(moved)

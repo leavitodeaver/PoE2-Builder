@@ -15905,9 +15905,14 @@ class Assumptions:
         stats = build.call("stats", fields=["Speed", "HitChance"])
         hits = (number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
                 * main_time_share(build, models.Skill(name=main)))
+        from builder.search import bosses as rune_bosses  # (MECHB116: the rune erupts where it was made)
+        rune_boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or rune_bosses.DEFAULT,
+                     rune_bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+        rune_sets = build.call("setRates", index=spot[0], active=spot[1]).get("sets") or []
+        rune_radius = max((number(x.get("AreaOfEffectRadius")) for x in rune_sets), default=0.0) / 10
         return models.kalguur_rune_model(models.Skill(name=main), boosted, hits, number(row.get("duration")),
                                          number(level.get(models.KALGUUR_LIMIT_STAT)), number(row.get("cooldown")),
-                                         set(build.ctx.request.forbid_ledger_entries))
+                                         set(build.ctx.request.forbid_ledger_entries), rune_boss, rune_radius)
 
     def kalguur_empowered(self, boost_mods: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
         """(MECHB53) Fist of Kalguur's boosted share (kalguur_boost's gain / its 20%) as Empowered uses of the main Slam:

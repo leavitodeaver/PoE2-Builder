@@ -39945,12 +39945,19 @@ def charged_shockwave_model(main: Skill | None, staff_main: bool, uses: float, s
 KALGUUR_RUNE = "Fist of Kalguur"
 KALGUUR_RUNE_ENTRY = "model-mechb53-kalguur-rune"
 KALGUUR_LIMIT_STAT = "base_number_of_runic_aftershocks_allowed"
+# (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; MECHD9's survey "Kalguur rune (4 s)" x0.67 on the default
+# boss; an OVERCOUNT) The rune stays where the Slam first hit the boss and erupts its Duration later in 2.4 m: the
+# Aftershock lands with bosses.still_there(2.4 m (PoB's radius where given), the rune's Duration). Rows: the boss
+# standing still (the old reading), every move its mean length.
+KALGUUR_RUNE_RADIUS = 2.4  # m (TriggeredFistOfKalguurPlayer's 24)
 
 
 def kalguur_rune_model(main: Skill | None, boosted: float, hits: float, duration: float, limit: float,
-                       cooldown: float, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                       cooldown: float, forbidden: set[str] = frozenset(), boss: dict | None = None,
+                       radius: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Fist of Kalguur's Aftershocks a second (see above): `boosted` the boosted share of `main`'s uses,
-    `hits` its hitting uses a second at its share of the fight, the rune's `duration`, `limit` and `cooldown`."""
+    `hits` its hitting uses a second at its share of the fight, the rune's `duration`, `limit` and `cooldown`. `boss`
+    (MECHB116): the boss for its moves (still_there at `radius` m, else 2.4); None: taken still in it."""
     if KALGUUR_RUNE_ENTRY in forbidden or main is None or boosted <= 0:
         return [], []
     duration = number(duration) or 4.0
@@ -39963,7 +39970,15 @@ def kalguur_rune_model(main: Skill | None, boosted: float, hits: float, duration
         rate = min(rate, 1 / cooldown)
     blocked = min([made, limit / duration] + ([1 / cooldown] if cooldown > 0 else []))
     even = made if made <= limit / duration else 0.0
-    return trigger_rate(KALGUUR_RUNE, rate), [{
+    k_there, k_how = 1.0, "The boss taken still within its 2.4 m (LOW-MEDIUM)"
+    if boss is not None:  # (MECHB116: the one rule)
+        k_radius = radius if radius > 0 else KALGUUR_RUNE_RADIUS
+        k_there, k_still = bosses.still_there(boss, k_radius, duration)
+        k_fixed = bosses.still_there(boss, k_radius, duration, moves="fixed")[0]
+        k_how = (f"It erupts where it was made: {k_still} (MECHB116, the one rule): x{k_there:.3f} on the boss, "
+                 f"{rate * k_there:.3f} a second (rows: the boss standing still {rate:.3f}; every move its mean length "
+                 f"{rate * k_fixed:.3f})")
+    return trigger_rate(KALGUUR_RUNE, rate * k_there), [{
         "label": f"Fist of Kalguur: its runes' Aftershock after {main.name}'s boosted hits*", "value": f"{rate:.3g} a second",
         "confidence": "LOW", "entry": KALGUUR_RUNE_ENTRY,
         "basis": (f"PoB makes the Aftershock but never triggers it. A rune a boosted hit: {min(1.0, boosted):.0%} of "
@@ -39972,7 +39987,7 @@ def kalguur_rune_model(main: Skill | None, boosted: float, hits: float, duration
                   f"within its {duration:g} s ({survive:.0%}, boosted hits taken as random)"
                   + (f", its {cooldown:g} s cooldown" if cooldown > 0 else "") + f": {rate:.3f} a second. Rows: no new "
                   f"rune while the limit is full, {blocked:.3f}; evenly spaced boosted hits, {even:.3f}. Whether a "
-                  "replaced rune erupts is UNVERIFIED (counted not to). The boss taken still within its 2.4 m (LOW-MEDIUM)"),
+                  f"replaced rune erupts is UNVERIFIED (counted not to). {k_how}"),
         "play": f"Fist of Kalguur: a boosted {main.name} hit leaves a rune that erupts {duration:g} s later; keep the boss in it."}]
 
 

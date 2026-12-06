@@ -58,3 +58,16 @@
     the disc taking fewer hits is not read (the upper side, said).
   sources: ["builder/search/models.py (volcano_channel_model's boss)", "builder/search/assumptions.py (its call: stats as the boss)"]
   status: proposed
+
+- id: model-mechb116-kalguur-rune-stay
+  title: "Fist of Kalguur's rune erupts on the boss only if it is still within 2.4 m of where the Slam made it, its Duration later: the Aftershocks x bosses.still_there(2.4 m, the rune's Duration) (an OVERCOUNT: the boss was taken still in it; MECHD9's survey x0.67)"
+  kind: model
+  model: kalguur_rune_model
+  stats: ["base_number_of_runic_aftershocks_allowed", "base_skill_effect_duration"]
+  skill: ["Fist of Kalguur"]
+  confidence: LOW
+  notes: >-
+    PoB's radius for the Aftershock where setRates gives it, else 2.4 m; the rune's Duration PoB's. Rows: the boss
+    standing still (the old reading), every move its mean length.
+  sources: ["builder/search/models.py (KALGUUR_RUNE_RADIUS, kalguur_rune_model)", "builder/search/assumptions.py (Assumptions.kalguur_rune)"]
+  status: proposed
