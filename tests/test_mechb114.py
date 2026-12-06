@@ -12,3 +12,45 @@ def test_premit_reads_the_offhand_of_a_shield_attack(monkeypatch):
     typed, premit = models.premit_averages(stats)
     assert premit
     assert typed["Physical"] == pytest.approx((2_500.0, 6_000.0))
+
+
+def test_splinter_life_stages_read_the_life_stat_and_time():
+    support = {models.TOTEM_SPLINTER_STAT: 2, models.SPLINTER_ACTIONS_STAT: 1, models.SPLINTER_SPEED_STAT: -10,
+               models.SPLINTER_DAMAGE_STAT: -20, models.SPLINTER_LIFE_STAT: -20}
+    stages = models.splinter_life_stages(support)
+    assert [m for m, _ in stages] == pytest.approx([1.0, 0.8, 0.64])
+    span = [1.0, 2 / 0.9, 4 / 0.81]
+    assert [s for _, s in stages] == pytest.approx([t / sum(span) for t in span])
+
+
+def test_splinter_life_falls_back_to_the_damage_stat_and_none_without_the_support():
+    stages = models.splinter_life_stages({models.TOTEM_SPLINTER_STAT: 2, models.SPLINTER_DAMAGE_STAT: -15,
+                                          models.SPLINTER_SPEED_STAT: -7})
+    assert [m for m, _ in stages] == pytest.approx([1.0, 0.85, 0.85 ** 2])
+    assert models.splinter_life_stages({}) == []
+
+
+def test_totem_boss_kills_weights_the_splinters_life(monkeypatch):
+    from builder.search import assumptions
+    seen = []
+
+    def fake(defence, life, *a, **k):
+        seen.append(life)
+        return 1000.0 / life, "how"
+    monkeypatch.setattr(assumptions, "boss_kills", fake)
+
+    class Build:
+        ctx = None
+        def call(self, what, **kw):
+            return {"input": {}} if what == "getConfig" else {}
+    totem = models.Skill.of({"name": "Shockwave Totem", "group": 1, "totemLimit": 1,
+                             "supportStats": {models.TOTEM_SPLINTER_STAT: 2, models.SPLINTER_LIFE_STAT: -20,
+                                              models.SPLINTER_SPEED_STAT: -10, models.SPLINTER_ACTIONS_STAT: 1}})
+    out = assumptions.totem_boss_kills(Build(), [totem], None, {"Shockwave Totem": {"totemLife": 1000.0}}, {"_boss": "x"})
+    rate, how = out["Shockwave Totem"]
+    stages = models.splinter_life_stages(totem.support_stats)
+    assert rate == pytest.approx(sum(sh * 1000.0 / (1000.0 * m) for m, sh in stages))
+    assert rate > 1.0 and "Splinter Totem" in how
+    monkeypatch.setattr(models, "TOTEM_SPLINTER_LIFE", False)
+    assert assumptions.totem_boss_kills(Build(), [totem], None, {"Shockwave Totem": {"totemLife": 1000.0}},
+                                        {"_boss": "x"})["Shockwave Totem"][0] == pytest.approx(1.0)

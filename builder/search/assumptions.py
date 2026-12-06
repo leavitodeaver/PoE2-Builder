@@ -2987,6 +2987,16 @@ def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill
         catch = None if melee else models.TOTEM_NEAR_YOU
         rate, how = boss_kills(defence, life, 0.0, place, skill_name, name, slow, catch=catch, player=player,
                                split=split, minion=False)  # (MECHB112: a totem, not a minion)
+        # (MECHB114, models.SPLINTER_LIFE_STAT's note) Splinter Totem: each stage's smaller Life, weighted by its time
+        stages = next((models.splinter_life_stages(s.support_stats) for s in [*group, *([skill] if skill else [])]
+                       if models.number(s.support_stats.get(models.TOTEM_SPLINTER_STAT)) > 0), [])
+        if stages and models.TOTEM_SPLINTER_LIFE:
+            whole = rate
+            rate = sum(share * boss_kills(defence, life * more, 0.0, place, skill_name, name, slow, catch=catch,
+                                          player=player, split=split, minion=False)[0] for more, share in stages)
+            how = (f"{how}; Splinter Totem: its splinters' Life x" + " / x".join(f"{m:.2f}" for m, _ in stages)
+                   + " (" + " / ".join(f"{sh:.0%}" for _, sh in stages) + f" of the time): {rate:.4f} a second "
+                   f"(every splinter at the placed totem's Life, PoB's: {whole:.4f})")
         where = ("a Melee totem round the boss at its reach" if melee else
                  "placed beside you (a 3 m disc round you, MEDIUM-LOW)")
         out[skill_name] = (rate, f"{life:,.0f} Life{life_how}, {where}, " + ("its main-skill defences" if main_totem else

@@ -32988,6 +32988,37 @@ def splinter_factor(times: float, actions: float, damage: float, speed: float, a
            f"actions, then placed again ({place_time:.2f} s); PoB counts one full totem acting every {action_time:.2f} s. "
            f"Its splinters acting at once: x{high:.3f}; one after another: x{low:.3f}")
     return low, high, how
+# Splinter Totem's smaller Life a splinter (MECHB114; GEM70's lead via the manager 5 Dec 19:10, after MECHB109's
+# TOTEM_BOSS_KILLS: an OVERCOUNT of the splinters' toughness: every splinter was read at the placed totem's full Life).
+# The game: GrantedEffectStatSets SupportSplinteringTotemPlayer (1147) / ...PlayerTwo (1148) carry
+# support_splinter_totem_maximum_life_+%_final_each_splinter -20 / -15, equal to each gem's own
+# support_splinter_totem_damage_+%_final_each_splinter (-20 / -15) (checked: both rows' ConstantStats, build 26650308;
+# the in-play stat maximum_life_+%_final_from_support_splinter_totem and totem_has_been_splintered_X_times read by
+# nothing in PoB: TotemLife stays the placed totem's). So stage k's totems have TotemLife x (1 + life%)^k. The boss's
+# kills of one totem are the time-weighted mean of each stage's rate (minion_boss_kills at that stage's Life), each
+# stage's time splinter_factor's counted (lower, one after another) reading: 2^k totems x actions / (1 + speed%)^k.
+# The life stat is read where the bridge gives it, else the damage stat's value (equal in both gems' data).
+# GAPS (said): the splinters' -20% / -15% area each splinter (support_splinter_totem_area_of_effect_+%_final_each_
+# splinter) isn't read (whether a smaller splinter's area still reaches the boss: UNVERIFIED); a splinter cycle is a
+# few seconds, but totem_deaths still exposes a totem over its whole totem duration (a small overcount of re-placings).
+SPLINTER_LIFE_STAT = "support_splinter_totem_maximum_life_+%_final_each_splinter"
+TOTEM_SPLINTER_LIFE = os.environ.get("POE2_TOTEM_SPLINTER_LIFE", "1") != "0"  # (0: every splinter at full Life)
+
+
+def splinter_life_stages(support: dict) -> list[tuple[float, float]]:
+    """(MECHB114, the note above) [(stage k's Life multiplier, its share of a cycle's time)] for a group carrying
+    Splinter Totem (`support`: its support stats); [] without it."""
+    times = int(number(support.get(TOTEM_SPLINTER_STAT)))
+    if times <= 0:
+        return []
+    actions = number(support.get(SPLINTER_ACTIONS_STAT)) or 1.0
+    speed = number(support.get(SPLINTER_SPEED_STAT)) or -10.0
+    life = number(support.get(SPLINTER_LIFE_STAT)) or number(support.get(SPLINTER_DAMAGE_STAT)) or -20.0
+    span = [SPLINTER_PER ** k * actions / (1 + speed / 100) ** k for k in range(times + 1)]
+    total = sum(span)
+    return [((1 + life / 100) ** k, t / total) for k, t in enumerate(span)]
+
+
 TOTEM_OWN_MODEL = {"Spell Totem", "Ancestral Warrior Totem"}
 
 

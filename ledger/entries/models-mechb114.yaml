@@ -1,0 +1,21 @@
+# MECHB114 (5 Dec 2026): MECH-B. Game 26650308 (GrantedEffectStatSets 1147 / 1148).
+
+- id: model-mechb114-splinter-totem-life
+  title: "Splinter Totem's splinters have 20% / 15% less Life each splinter: the boss's kills of a splintering totem read each stage's smaller Life (MECHB109's totem_boss_kills read every splinter at the placed totem's full Life: an OVERCOUNT of their toughness)"
+  kind: model
+  model: splinter_life_stages
+  stats: ["support_splinter_totem_maximum_life_+%_final_each_splinter"]
+  skill: ["Splinter Totem I", "Splinter Totem II"]
+  confidence: MEDIUM
+  notes: >-
+    The game: SupportSplinteringTotemPlayer / ...PlayerTwo ConstantStats support_splinter_totem_maximum_life_+%_final_each_splinter
+    -20 / -15 (each equal to the gem's own damage-per-splinter stat). PoB reads it nowhere (TotemLife stays the placed
+    totem's). Read: stage k's Life = TotemLife x (1 + life%)^k; one totem's boss-kill rate = the time-weighted mean of
+    each stage's minion_boss_kills rate, each stage's time splinter_factor's counted reading (2^k totems x actions /
+    (1 + speed%)^k: R26-76's two-a-splinter, ASSUMED LOW-MEDIUM). The life stat is read where the bridge gives it, else the
+    damage stat's value (equal in both gems' data). POE2_TOTEM_SPLINTER_LIFE=0: every splinter at full Life. GAPS: the
+    per-splinter less area isn't read; totem_deaths exposes a totem over its whole duration, not the few-second cycle.
+    Builds it moves: Splinter Totem builds whose totems the boss can kill: more re-placings (DOWN, small).
+  sources: ["builder/search/models.py (SPLINTER_LIFE_STAT note, splinter_life_stages)",
+            "builder/search/assumptions.py (totem_boss_kills)"]
+  status: proposed
