@@ -76,10 +76,12 @@ def test_molten_aftershock_branches_count_under_a_melee_boss_only():
     plain, _ = models.molten_aftershock_model(makers, [("Earthquake", 1.0)])
     branched, notes = models.molten_aftershock_model(makers, [("Earthquake", 1.0)],
                                                      branches={"Volcanic Fissure": (2.0, 0.6)})
-    # 0.25 x 3 made a use x 12 s = 9 -> Limit 8 lying; mean hit (1 + 2 x 0.6) / 3 x 1000; 1 slam/s
+    # (GEM71, R94-3's headline) a cast's Fissure + its 2 branches = ONE Limit entry: 3 casts lying (under Limit 8), 9
+    # Fissures; mean hit (1 + 2 x 0.6) / 3 x 1000; 1 slam/s. The row (each branch an entry): 9 -> Limit 8 lying.
     assert models.added_total(plain) == pytest.approx(3.0 * 1000.0)
-    assert models.added_total(branched) == pytest.approx(8.0 * 1000.0 * 2.2 / 3.0)
+    assert models.added_total(branched) == pytest.approx(9.0 * 1000.0 * 2.2 / 3.0)
     assert "no branch under the boss" in notes[0]["basis"]
+    assert f"each branch a Limit entry (R94-3's row, UNVERIFIED; the headline counts a cast's Fissure and its branches "            f"as one) +{8.0 * 1000.0 * 2.2 / 3.0:,.0f}" in notes[0]["basis"]
     far, _ = models.molten_aftershock_model(makers, [("Earthquake", 1.0)], branches={"Volcanic Fissure": (2.0, 0.6)},
                                             ranged=True)
     assert models.added_total(far) == pytest.approx(3.0 * 1000.0)

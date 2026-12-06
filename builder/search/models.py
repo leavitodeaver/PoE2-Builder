@@ -10616,8 +10616,8 @@ def whirlwind_stage_model(main: Skill | None, sets: list[dict], forbidden: set[s
 # duration D with no recast, then n = min(cap, k x projectiles) Embers fire, the i-th at (1 + 5% x (i - 1)). The model
 # takes the k that gives the most damage a second (the play: cast to the cap, then let them fly):
 #   n x (1 + m (n - 1) / 2) / (k / Speed + D), against PoB's Speed x 1 Ember,
-# as DPS "more" / "less" on Ember Fusillade. LOW parts: the Embers' 100 ms between launches not counted as time (the next
-# Fusillade's casts taken to start while they fly); D = PoB's Duration for the skill (its modifiers), else 1.3 s; every
+# as DPS "more" / "less" on Ember Fusillade. LOW parts (GEM71: the Embers' 100 ms between launches now counted as time,
+# R95-1, see EMBER_LAUNCH_GAP); D = PoB's Duration for the skill (its modifiers), else 1.3 s; every
 # Ember hits the lone boss ("Multiple Embers ... attempt to target different enemies": one enemy); the Lightning
 # Infusion's beams (another stat set) not changed. The other skills a player could use during the wait aren't counted.
 EMBER_SKILL = "Ember Fusillade"
@@ -10643,6 +10643,20 @@ MODEL_FIELDS.extend(f for f in ("Devotion",) if f not in MODEL_FIELDS)  # (MECH9
 # skill -> (entry, the defaults used when the gem's own aren't read: wait s, more % per previous, cap)
 EMBER_SKILLS = {EMBER_SKILL: (EMBER_ENTRY, EMBER_DURATION, EMBER_MORE, EMBER_CAP),
                 "His Scattering Calamity": ("model-gem13-scattering-calamity-fusillade", 0.7, 10.0, 8)}
+# (GEM71; RESEARCH95 R95-1, research/ember-fusillade-recast-mid-sequence-r95.md, MEDIUM: an OVERCOUNT closed) A recast
+# STOPS the launch sequence (the unfired Embers are kept with their timer reset, not lost: patch 0.3.0b's Wildshards fix,
+# forum 3634115, a 0.4 clip), so a full Fusillade of n needs (n - 1) launch gaps with no recast after the wait: the cycle
+# is k / Speed + D + (n - 1) x the gap. The gap: blazing_cluster_delay_between_projectiles_ms 100 on EmberFusilladePlayer
+# (game 26650308; its +%_final_per_fired_projectile modifier has no player carrier, R95-1 checked Mods, PassiveSkills
+# and every stat set). His Scattering Calamity's sets carry no launch-gap stat (checked: GrantedEffectStatSets constant /
+# implicit and GrantedEffectStatSetsPerLevel, 26650308, by stat index): 0 for it (UNVERIFIED that it launches at once).
+# Row (the note): the old reading (the next casts overlapping the launches), the upper bound.
+EMBER_LAUNCH_GAP = {EMBER_SKILL: 0.1}  # s between launches (blazing_cluster_delay_between_projectiles_ms 100)
+
+
+def ember_cycle(casts: int, speed: float, wait: float, n: int, gap: float) -> float:
+    """(GEM71, R95-1) one Fusillade's seconds: `casts` at `speed`, the `wait`, then the n Embers' (n - 1) launch gaps."""
+    return casts / speed + wait + max(n - 1, 0) * gap
 
 
 def ember_fusillades_a_second(main: Skill | None, stats: dict) -> tuple[float, str]:
@@ -10656,14 +10670,16 @@ def ember_fusillades_a_second(main: Skill | None, stats: dict) -> tuple[float, s
     more = number(main.level_stats.get(EMBER_MORE_STAT)) or base_more
     wait = number(stats.get("Duration")) or base_wait
     each = max(1, int(number(stats.get("ProjectileCount")) or 1))
+    gap = EMBER_LAUNCH_GAP.get(main.name, 0.0)
     best = None
     for casts in range(1, -(-cap // each) + 1):
         n = min(cap, casts * each)
-        rate = n * (1 + more / 100 * (n - 1) / 2) / (casts / speed + wait)
+        rate = n * (1 + more / 100 * (n - 1) / 2) / ember_cycle(casts, speed, wait, n, gap)
         if best is None or rate > best[0]:
-            best = (rate, casts)
-    per = 1.0 / (best[1] / speed + wait)
-    return per, f"{best[1]} casts at {speed:.2f}/s then {wait:.2f} s: {per:.2f} Fusillades/s, one Infusion each"
+            best = (rate, casts, n)
+    per = 1.0 / ember_cycle(best[1], speed, wait, best[2], gap)
+    return per, (f"{best[1]} casts at {speed:.2f}/s then {wait:.2f} s + {max(best[2] - 1, 0) * gap:.2f} s of launches: "
+                 f"{per:.2f} Fusillades/s, one Infusion each")
 
 
 def ember_fusillade_model(main: Skill | None, stats: dict,
@@ -10680,24 +10696,36 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
     more = number(main.level_stats.get(EMBER_MORE_STAT)) or base_more
     wait = number(stats.get("Duration")) or base_wait
     each = max(1, int(number(stats.get("ProjectileCount")) or 1))
-    best = None
+    gap = EMBER_LAUNCH_GAP.get(main.name, 0.0)
+    best = old = None
     for casts in range(1, -(-cap // each) + 1):
         n = min(cap, casts * each)
-        rate = n * (1 + more / 100 * (n - 1) / 2) / (casts / speed + wait)
+        burst = n * (1 + more / 100 * (n - 1) / 2)
+        rate = burst / ember_cycle(casts, speed, wait, n, gap)
         if best is None or rate > best[0]:
             best = (rate, casts, n)
+        overlap = burst / ember_cycle(casts, speed, wait, n, 0.0)  # (the old reading's best: launches overlap casts)
+        old = overlap if old is None else max(old, overlap)
     rate, casts, n = best
     factor = rate / speed
+    launch = max(n - 1, 0) * gap
     note = {"label": f"{skill}: {unit}s fire as a Fusillade after you stop casting*", "value": f"x{factor:.3f}",
             "confidence": "LOW", "entry": entry,
             "basis": (f"{casts} casts at {speed:.2f}/s ({each} {unit}{'s' if each > 1 else ''} a cast, cap {cap}) then "
                       f"{wait:.2f} s with no recast: {n} {unit}s, each {more:g}% more than the one before (x"
                       f"{1 + more / 100 * (n - 1) / 2:.3f} on average), {rate:.2f} {unit}s' worth a second against PoB's "
-                      f"{speed:.2f} (one {unit} a cast, fired at once). LOW: the {unit}s' launch spacing not counted as "
-                      f"time; every {unit} hits the lone boss"),
-            "play": (f"Cast {skill} {casts} times, then stop for {wait:.1f} s so the Fusillade fires (recasting "
-                     f"resets the wait). Casting without pause: no {unit}s fire; this rhythm: x{factor:.3f} of PoB's number.")}
-    hits = n / (casts / speed + wait) / speed  # (the Embers a second over PoB's one a cast)
+                      f"{speed:.2f} (one {unit} a cast, fired at once)"
+                      + (f"; the {n} launches take {launch:.2f} s more with no recast ({gap * 1000:g} ms apart: a recast "
+                         f"stops the sequence, RESEARCH95 R95-1, MEDIUM). Row: launches overlapping the next casts (the "
+                         f"old reading, the upper bound) x{old / speed:.3f}" if launch > 0 else
+                         f"; no launch gap in its data (UNVERIFIED that its {unit}s launch at once)")
+                      + f". LOW: every {unit} hits the lone boss"),
+            "play": (f"Cast {skill} {casts} times, then stop for {wait:.1f} s"
+                     + (f" and {launch:.1f} s more while all {n} launch (a recast stops them; other skills are fine)"
+                        if launch > 0 else "")
+                     + f" so the Fusillade fires (recasting resets the wait). Casting without pause: no {unit}s fire; "
+                     f"this rhythm: x{factor:.3f} of PoB's number.")}
+    hits = n / ember_cycle(casts, speed, wait, n, gap) / speed  # (the Embers a second over PoB's one a cast)
     return hit_and_damage_mods(skill, factor, hits, n / casts), [note]  # (each Ember's more: hit and Ignite)
 
 
@@ -17948,9 +17976,13 @@ def molten_live(rate: float, count: float, seconds: float, limit: float) -> tupl
 # (UNVERIFIED in R93-9). (GEM69; R93-8, research/volcanic-fissure-branches-r93.md, LOW-MEDIUM) Branches leave the main
 # Fissure at the slam point, under the player: a boss in melee (the fight distance within its hit radius + the Fissure's
 # half-width) stands on every branch's start, so each branch (number_of_branching_fissures: Volcanic Fissure 2, Molten
-# Crash 2, the Branching Fissures supports' 2) is one more Fissure under it; at range they miss (a row). Branches count
-# toward the Limit (UNVERIFIED: the lower reading, fewer lie at once); with a Branching Fissures support their hit is its
-# branching_fissure_damage_+%_final (-40%) on every branch (the lower reading), else the Fissure's own hit (UNVERIFIED).
+# Crash 2, the Branching Fissures supports' 2) is one more Fissure under it; at range they miss (a row). The Limit
+# (GEM71, RESEARCH94 R94-3, research/molten-fissure-branches-limit-damage-r94.md; UNVERIFIED either way): the HEADLINE
+# reads a cast's Fissure WITH its branches as one Limit entry ("a branching Molten Fissure", one effect); the ROW counts
+# each branch toward the Limit (GEM69's reading: fewer lie at once). A branch's hit: a native one deals the Fissure's
+# full damage (R94-3 (b), MEDIUM: no stat lowers it); with a Branching Fissures support its branching_fissure_damage_+%_
+# final (-40%) covers every branch, the native two included (R94-3, MEDIUM-LOW; named row: only the support's extra
+# branches take it, not computed).
 def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, float, float]],
                             slams: list[tuple[str, float]], forbidden: set[str] = frozenset(),
                             maker_slams: set[str] | frozenset = frozenset(),
@@ -17966,17 +17998,20 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
         return [], []
     branches = branches or {}
     slam_rate = sum(max(r, 0.0) for _, r in slams)
-    total, still, plain, parts = 0.0, 0.0, 0.0, []
+    total, still, plain, each_branch, parts = 0.0, 0.0, 0.0, 0.0, []
     for name, rate, count, seconds, limit, hit, stay in makers:
         others = slam_rate + sum(max(r, 0.0) for n, r, *_ in makers if n != name and n in maker_slams)
         each = min(others, 1.0 / MOLTEN_AFTERSHOCK_GAP)
         b, b_hit = branches.get(name, (0.0, 1.0))
         b = 0.0 if ranged else max(b, 0.0)
         per = (1.0 + b * max(b_hit, 0.0)) / (1.0 + b)  # (a Fissure's mean hit over main + branches)
-        live, lies = molten_live(rate, count * (1.0 + b), seconds, limit)
+        live1, lies = molten_live(rate, count, seconds, limit)  # (R94-3's headline: a cast's Fissure + branches = 1 entry)
+        live = live1 * (1.0 + b)
         under = live * min(max(stay, 0.0), 1.0)
         total += each * under * max(hit, 0.0) * per
         still += each * live * max(hit, 0.0) * per
+        live_b, _ = molten_live(rate, count * (1.0 + b), seconds, limit)  # (the row: each branch is a Limit entry)
+        each_branch += each * live_b * min(max(stay, 0.0), 1.0) * max(hit, 0.0) * per
         live0, _ = molten_live(rate, count, seconds, limit)  # (the row: no branch under the boss)
         plain += each * live0 * min(max(stay, 0.0), 1.0) * max(hit, 0.0)
         parts.append(f"{name}: {rate:.3g} uses/s x {count:.2f} Fissures" + (f" (+{b:g} branches each at x{b_hit:.2f} "
@@ -17998,6 +18033,9 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
                             if n in maker_slams and r > 0])
     branch_row = (f"; no branch under the boss (a ranged fight, R93-8's row) +{plain:,.0f}" if plain != total and not ranged
                   else "")
+    if each_branch != total:
+        branch_row += (f"; each branch a Limit entry (R94-3's row, UNVERIFIED; the headline counts a cast's Fissure and "
+                       f"its branches as one) +{each_branch:,.0f}")
     return [added_input("MoltenAftershock", total)], [{
         "label": label, "value": f"+{total:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": MOLTEN_ENTRY,
         "basis": (f"PoB prices no Aftershock. A Slam other than a Molten Fissure hitting one makes it Aftershock, the "
@@ -18018,8 +18056,12 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
 # 1000 permyriad = 10%). The ice "latches onto Ignited enemies, refreshing the duration of their active Ignite ... until
 # the Ignite expires" (ActiveSkills frostflame_nova), so every ice hit lands on a burning boss and its Ignite is the
 # "affected Ignite". Model: the boss's Ignite = the strongest IgniteDPS among the build's groups that Ignite it (PoB's
-# per-Ignite DPS on the boss; MEDIUM-LOW: whether a weaker Ignite from another skill can be the one the ice latches
-# onto is UNVERIFIED, and the strongest is the upper reading, the one a player keeps on the boss); its share of PoB's
+# per-Ignite DPS on the boss; MEDIUM: RESEARCH94 R94-1 (research/frostflame-nova-latched-ignite-r94.md): only ONE of
+# your Ignites is active on an enemy (number_of_additional_ignites_allowed has no carrier in 0.5, checked by R94 over
+# every Mod / PassiveSkills / stat set; PoB's Full DPS also keeps only the best Ignite, Calcs.lua 163 mode "max"), and
+# the ice BLOCKS new Ignites until the latched one expires, so the latched Ignite is whichever burns when the Nova is
+# cast: the play strategy casts it right after the strongest lands (the headline); a weaker one latched first holds the
+# Freeze bonus at that Ignite's DPS for its refreshed duration (the row in the note); its share of PoB's
 # EnemyAilmentThreshold a second, x10% "more" per 1%, as an EnemyFreezeBuildup MORE on Frostflame Nova (SkillName), so
 # every Freeze reader (models.buildup_rate for the main skill, conditions.buildup_others for a side group) takes PoB's
 # Freeze buildup with it. Only the ice deals Cold hits (the Wave set: base_deal_no_damage), so a skill-wide tag moves
@@ -18050,13 +18092,18 @@ def frostflame_freeze_more(ignites: list[tuple[str, float]], threshold: float,
     more = per * share
     others = [f"{n} {d:,.0f}/s" for n, d in burning if (n, d) != (name, dps)]
     return [raw_mod("EnemyFreezeBuildup", "MORE", more, skill=FROSTFLAME)], [{
-        "label": label, "value": f"{more:.1f}% more", "confidence": "MEDIUM-LOW", "entry": FROSTFLAME_FREEZE_ENTRY,
+        "label": label, "value": f"{more:.1f}% more", "confidence": "MEDIUM", "entry": FROSTFLAME_FREEZE_ENTRY,
         "basis": (f"{per:g}% more Freeze Buildup for each 1% of the enemy's Ailment Threshold dealt by the affected Ignite "
                   f"per second (FrostflameNovaPlayer's Volatile Ice; PoB never reads it): the boss's Ignite from {name} "
                   f"deals {dps:,.0f} a second = {share:.2f}% of its Ailment Threshold {threshold:,.0f} (PoB's)"
-                  + (f"; the build's other Ignites ({', '.join(others)}) are weaker: the strongest is taken (the one a "
-                     "player keeps on the boss; UNVERIFIED which Ignite the ice latches onto)" if others else "")
-                  + ". Moves the ice's Freeze buildup wherever the build reads the boss's Freeze")}]
+                  + (f"; the build's other Ignites ({', '.join(others)}) are weaker: only one of your Ignites burns on "
+                     "the boss and the ice blocks new ones until it expires (RESEARCH94 R94-1), so the play is to cast "
+                     "the Nova right after the strongest lands (taken here); row: a weaker one latched first holds the "
+                     f"bonus at {per * 100.0 * min(d for _, d in burning) / threshold:.1f}% for its refreshed duration"
+                     if others else "")
+                  + ". Moves the ice's Freeze buildup wherever the build reads the boss's Freeze"),
+        "play": ("Cast Frostflame Nova right after your strongest Ignite lands on the boss: the ice latches onto the "
+                 "Ignite burning then and blocks new Ignites until it expires.")}]
 
 
 # Heightened Accuracy II: "Supported Skills Always Hit Enemies on full Life" (GEM69; an UNDERCOUNT for a supported skill

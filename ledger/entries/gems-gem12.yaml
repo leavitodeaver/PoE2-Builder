@@ -89,7 +89,7 @@
     Ember fired in sequence". models.ember_fusillade_model: k casts (ProjectileCount Embers each, up to the cap), the
     Ember duration (PoB's Duration, base 1.3 s) with no recast, then n Embers at 1 + 5% x (i - 1); the best k; against
     PoB's Speed x 1: an OVERCOUNT for fast casters with one Ember a cast (Speed 2.5: x0.92; 5: x0.74), a gain with
-    extra projectiles. LOW: launch spacing (100 ms) not counted as time; every Ember hits the lone boss; Lightning
+    extra projectiles. GEM71 (RESEARCH95 R95-1, MEDIUM): a recast stops the launches, so the (n - 1) x 100 ms launch spacing is counted as time with no recast (row: the old overlap). LOW: every Ember hits the lone boss; Lightning
     Infusion beams unchanged; other skills during the wait not counted.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (EmberFusilladePlayer)",
             "data/game-26476662/files/data/statdescriptions/skill_stat_descriptions.csd (ember_fusillade_damage_+%_final_per_ember_fired)",

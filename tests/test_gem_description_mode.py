@@ -468,7 +468,7 @@ def test_ember_fusillade_fires_as_a_fusillade_after_the_casts_not_one_ember_a_ca
     ember = Skill("Ember Fusillade", 1, spell=True,
                   level_stats={models.EMBER_CAP_STAT: 10, models.EMBER_MORE_STAT: 5})
     stats = {"Speed": 2.5, "Duration": 1.3, "ProjectileCount": 1}
-    best = 10 * (1 + 0.05 * 9 / 2) / (10 / 2.5 + 1.3)  # ten casts, then the wait
+    best = 10 * (1 + 0.05 * 9 / 2) / (10 / 2.5 + 1.3 + 9 * 0.1)  # ten casts, the wait, then 9 launch gaps (R95-1)
     mods, notes = models.ember_fusillade_model(ember, stats)
     assert _more_product(mods) == pytest.approx(best / 2.5, abs=1e-4)  # an overcount cut (GEM33: Damage x DPS MORE)
     assert notes[0]["entry"] == models.EMBER_ENTRY and "10 casts" in notes[0]["basis"]
@@ -2051,7 +2051,7 @@ def test_gem_models_carry_their_hit_cut():
     ember = Skill("Ember Fusillade", 1, spell=True, level_stats={models.EMBER_CAP_STAT: 10, models.EMBER_MORE_STAT: 5})
     em, _ = models.ember_fusillade_model(ember, {"Speed": 2.5, "Duration": 1.3, "ProjectileCount": 1})
     dps = next(m for m in em if m["name"] == "DPS")
-    assert dps[models.HIT_CUT_PER_USE] == pytest.approx(1.0) and dps["hit_cut"] == pytest.approx(10 / (10 / 2.5 + 1.3) / 2.5)
+    assert dps[models.HIT_CUT_PER_USE] == pytest.approx(1.0) and dps["hit_cut"] == pytest.approx(10 / (10 / 2.5 + 1.3 + 0.9) / 2.5)
 
 
 def _more_product(mods):

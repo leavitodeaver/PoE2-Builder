@@ -1,0 +1,29 @@
+# GEM71 (5 Dec 2026): gem stats PoB never reads by id, settled one by one (the coverage ranking's behaviour slice).
+
+- id: gem71-punch-through-easy-target
+  title: "Punch Through: Easy Target of 3% per metre of Expected Knockback on the next Projectile Attack Hit (about 0.75% increased damage on one hit per Knockback against a pinnacle boss: counted as moving no number, a labelled LOW assumption)"
+  kind: gem_stat
+  match: '^apply_attack_projectile_weakness_%_per_1m_knockback$'
+  replace: []
+  stats: ["apply_attack_projectile_weakness_%_per_1m_knockback"]
+  skill: [Punch Through]
+  confidence: LOW
+  notes: >-
+    SupportPunchThroughPlayer (vendor PoB sup_dex.lua 4454; game 26650308): apply_attack_projectile_weakness_%_per_1m_
+    knockback 3, "Supported Skills apply Easy Target on Knockback. Easy Target applied this way has a magnitude of 3% per
+    metre of Expected Knockback Distance"; KeywordPopups EasyTargetDebuff: the next Projectile Attack Hit against the
+    target deals increased Damage, and the debuff is consumed. PoB reads the stat nowhere (grep over vendor
+    Modules/*.lua and Data/SkillStatMap.lua: only sup_dex.lua carries it). RESEARCH94 R93-28 (research/punch-through-
+    base-knockback-r94.md): the base Expected Knockback distance of a hit is NOT in the client data (checked by R94:
+    every knockback stat, the exported object files, the csd texts), and a Unique boss takes 75% less (MonsterUnique12
+    knockback_distance_+%_final_from_rarity -75, read as inside "Expected"). The manager's ruling (5 Dec 18:54, held note
+    to GEM70): assume 1 m (LOW), its effect negligible, close the row labelled. So: 3% x 1 m x 0.25 = 0.75% INCREASED
+    damage (added to the hit's other increased, so less than 0.75% more) on at most one Projectile Attack Hit per
+    Knockback of the supported Melee skill, and only in a build that has both. Rows: 0.5 m (0.375%), 3 m (2.25%). Not
+    modelled (labelled, an UNDERCOUNT under 1% of one projectile hit per Knockback); a clip measure of a normal monster's
+    knockback would firm up the 1 m (RESEARCH94: low value).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua 4436-4460 (SupportPunchThroughPlayer)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/punch-through-base-knockback-r94.md (R93-28)",
+            "the manager, 5 Dec 18:54 (held_inbox GEM70.txt): 1 m LOW, close labelled"]
+  test_in_game: "Not worth it (RESEARCH94): a Knockback-then-projectile hit on a pinnacle differs by under 1%."
+  status: proposed

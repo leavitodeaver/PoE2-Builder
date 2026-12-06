@@ -122,8 +122,10 @@
     (the fight distance within its hit radius + the Fissure's 1 m half-width) stands on every branch's start: each branch
     (number_of_branching_fissures: Volcanic Fissure 2, Molten Crash 2, Branching Fissures I / II 2 each, models.molten_
     branches) is one more Fissure under it that the Aftershocks hit; at range they miss (the row "no branch under the
-    boss"). Branches count toward the Limit (UNVERIFIED: the lower reading); with a Branching Fissures support every
-    branch's hit is its branching_fissure_damage_+%_final (-40%: the lower reading), else the Fissure's own (UNVERIFIED).
+    boss"). The Limit (GEM71, RESEARCH94 R94-3, UNVERIFIED either way): the headline reads a cast's Fissure and its
+    branches as ONE Limit entry ("a branching Molten Fissure"); row: each branch counts (GEM69's former reading). With
+    a Branching Fissures support every branch's hit is its branching_fissure_damage_+%_final (-40%; R94-3: its "less"
+    covers the native branches too, MEDIUM-LOW), else the Fissure's own full hit (R94-3 (b), MEDIUM).
     R93-9 (research/molten-fissure-aftershock-triggers-r93.md, HIGH / MEDIUM): any Slam but another Molten Fissure sets
     them off: another maker's Slam on a maker's Fissures (yes), the maker's own Slam on its own (no: "Using a different
     Slam"), totem / allied Slams (yes, patch notes), triggered Slam-typed attacks (yes by the rule, MEDIUM; at PoB's
