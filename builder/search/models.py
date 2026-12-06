@@ -12320,6 +12320,55 @@ def icestorm_model(main: Skill | None, scored: str | None, sets: list[dict], cas
                  f"plain storm ({storm:,.0f}); with this build's Chill / Freeze: {total:,.0f}.")}]
 
 
+# (GEM75; the ONE RULE, AUDIT60 A60-100 / AUDIT61 A61-6: an OVERCOUNT) A MAIN Icestorm's bolts on the boss. PoB scores
+# its storm on its hit timer, one hit every 0.15 s (rain_hit_delay_ms, HIT_TIMER_SKILLS), as if every bolt hit the boss
+# and the boss never left the storm; MECHB94's lingering_main_model cuts the time a storm is UP, not where the boss is.
+# The game: "Conjure a hail of icy bolts over the targeted area": the bolts land over the storm's disc (one every 0.15 s,
+# fire_storm_fireball_delay_ms), so a bolt hits a boss at the centre with firestorm_landing's share (GEM50 / R57-7, even
+# landing, LOW-MEDIUM) under the 0.15 s per-target limit (limited_landings), and the storm stays where it was cast, so
+# its hits go x bosses.stay_share(the storm's radius, its life) (the READER RULE, as Firestorm's main, GEM50, and every
+# side storm, conditions.lingering_hits: the life = its Duration, at most its Limit 3 / its casts a second, the newest
+# storm replacing the oldest). The same reading as a side Icestorm (MECH127), now on the main too (conditions' "a storm
+# MAIN" gap, for Icestorm). Rows: the boss standing still (bolts landing only), every bolt on a still boss (PoB's).
+ICESTORM_DELAY, ICESTORM_MOST = 0.15, 3  # (s between bolts; its Limit of storms)
+ICESTORM_REACH_ENTRY = "model-gem75-icestorm-main-reach"
+
+
+def icestorm_reach_model(main: Skill | None, scored: str | None, sets: list[dict], casts: float, boss: float,
+                         stay_stats: dict | None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(GEM75, above) a main Icestorm's bolts landing on the boss and the boss staying in the storm: `sets` its group's
+    setRates (the Storm set's AreaOfEffectRadius = a bolt's impact, AreaOfEffectRadiusSecondary = the storm's, tenths of
+    a metre, and Duration), `casts` its casts a second (PoB's Speed), `boss` his hit radius in metres."""
+    if main is None or main.name != ICESTORM or scored not in ICESTORM_SETS or ICESTORM_REACH_ENTRY in forbidden:
+        return [], []
+    own = next((s for s in sets if s.get("label") == ICESTORM_SETS[0]), {})
+    impact, storm = number(own.get("AreaOfEffectRadius")) / 10, number(own.get("AreaOfEffectRadiusSecondary")) / 10
+    duration = number(own.get("Duration"))
+    if impact <= 0 or storm <= 0 or duration <= 0:
+        return [], []
+    p = firestorm_landing(impact, storm, max(number(boss), 0.0))
+    every = min(1 / ICESTORM_DELAY, 1 / ICESTORM_LIMIT)
+    landing = limited_landings(1 / ICESTORM_DELAY, p, ICESTORM_LIMIT) / every
+    life = min(duration, ICESTORM_MOST / casts) if casts > 0 else duration
+    stay, stay_how = bosses.stay_share(stay_stats, storm, life)
+    fixed = bosses.stay_share(stay_stats, storm, life, moves="fixed")[0]
+    factor = landing * stay
+    if factor >= 1.0 - 1e-9:
+        return [], []
+    mods = [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), ICESTORM), factor)]  # (as Firestorm's)
+    return mods, [{
+        "label": "Icestorm: its bolts on the boss, and the boss in the storm*", "value": f"x{factor:.3f}",
+        "confidence": "LOW-MEDIUM", "entry": ICESTORM_REACH_ENTRY,
+        "basis": (f"PoB counts one bolt on the boss every {ICESTORM_LIMIT:g} s for the storm's life. The bolts land over "
+                  f"its {storm:.2f} m disc with a {impact:.2f} m impact: {p:.0%} reach a {boss:.2f} m boss at the centre, "
+                  f"{landing:.0%} of PoB's hits under the {ICESTORM_LIMIT:g} s per-target limit (GEM50 / R57-7, LOW-MEDIUM); "
+                  f"the storm stays where cast, each lives {life:.2f} s (its {duration:.2f} s, at most {ICESTORM_MOST} / "
+                  f"{casts:.2f} casts a second), the boss inside {stay_how}: x{factor:.3f}. Rows: the boss standing "
+                  f"still x{landing:.3f}; every move its mean length x{landing * fixed:.3f}; every bolt hitting (PoB's) x1"),
+        "play": (f"Cast Icestorm right on the boss and recast it when he moves out: the bolts fall over the whole "
+                 f"{storm:.1f} m area, so a boss that leaves it takes none.")}]
+
+
 # Stat sets used only while a resource is there (GEM17; OVERCOUNTS where the build lacks it). PoB scores each set alone and
 # reads no gate, so the search keeps the stronger one (probe POE2T2184, level-90 searches):
 # - Furious Slam's "Enraged" (FuriousSlamEnragedPlayer, larger shockwaves and Jagged Ground): "Can spend [Rage] to create

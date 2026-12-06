@@ -65,3 +65,37 @@ def test_no_breaker_keeps_pobs_one_and_the_stay_cut():
 def test_one_crystal_makers_are_unchanged():
     assert models.crystal_explosions_a_use("Frozen Locus", 0.0, 7.0, True, stay=0.8, reach=1.0,
                                            breakers=[(7.0, 1.0, True)], uses=1.0, seconds=8.0)[0] == pytest.approx(0.8)
+
+
+# (GEM75, the one rule) a main Icestorm's bolts land over its disc and the boss walks out of the storm
+
+def ice_sets(impact: float = 6.0, storm: float = 22.0, duration: float = 6.0) -> list[dict]:
+    return [{"label": "Storm", "TotalDPS": 100.0, "AreaOfEffectRadius": impact, "AreaOfEffectRadiusSecondary": storm,
+             "Duration": duration}, {"label": "Improved Bolt", "TotalDPS": 300.0}]
+
+
+def test_icestorm_main_bolts_land_over_the_disc_and_the_boss_walks_out():
+    from builder.search import bosses
+    ice = models.Skill("Icestorm", group=1, spell=True)
+    still = {"_boss": bosses.DEFAULT, "_held": None}
+    mods, notes = models.icestorm_reach_model(ice, "Storm", ice_sets(), 1.0, 0.5, still)
+    assert mods and notes
+    factor = mods[0][models.HIT_CUT_PER_USE]
+    p = models.firestorm_landing(0.6, 2.2, 0.5)
+    landing = models.limited_landings(1 / 0.15, p, 0.15) / (1 / 0.15)
+    stay = bosses.stay_share(still, 2.2, 3.0)[0]  # (life: min(6 s, 3 storms / 1 cast a second))
+    assert factor == pytest.approx(landing * stay, rel=1e-6)
+    assert 1 + mods[0]["value"] / 100 == pytest.approx(factor, rel=1e-4)  # (raw_mod rounds)
+    assert "standing still" in notes[0]["basis"]
+
+
+def test_icestorm_reach_leaves_other_skills_and_unread_sets_alone():
+    ice = models.Skill("Icestorm", group=1, spell=True)
+    assert models.icestorm_reach_model(models.Skill("Firestorm", group=1), "Storm", ice_sets(), 1.0, 0.5, {}) == ([], [])
+    assert models.icestorm_reach_model(ice, "Storm", [{"label": "Storm"}], 1.0, 0.5, {}) == ([], [])
+    # a boss as wide as the storm: every bolt lands; the cut left is the boss walking out only
+    from builder.search import bosses
+    still = {"_boss": bosses.DEFAULT, "_held": None}
+    mods, _ = models.icestorm_reach_model(ice, "Storm", ice_sets(), 1.0, 3.0, still)
+    stay = bosses.stay_share(still, 2.2, 3.0)[0]
+    assert (mods[0][models.HIT_CUT_PER_USE] if mods else 1.0) == pytest.approx(stay, rel=1e-6)

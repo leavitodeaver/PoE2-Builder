@@ -1,0 +1,22 @@
+- id: model-gem75-icestorm-main-reach
+  title: "A main Icestorm's bolts on the boss: they land over the storm's disc, and the boss walks out of the storm (PoB counts every bolt on him all its life)*"
+  kind: model
+  model: icestorm_reach_model
+  stats: ["rain_hit_delay_ms", "fire_storm_fireball_delay_ms"]
+  skill: [Icestorm]
+  confidence: LOW-MEDIUM
+  notes: >-
+    The one rule (AUDIT60 A60-100 / AUDIT61 A61-6) on a MAIN Icestorm. PoB scores it on its hit timer, one hit every
+    0.15 s (HIT_TIMER_SKILLS; CalcOffence HitSpeed = 1 / HitTime), every bolt on the boss for as long as the storm is up
+    (MECHB94's lingering_main_model cuts only the time it is up). The game conjures the bolts over the targeted area, so
+    a bolt reaches a boss at the centre with firestorm_landing's share (GEM50 / R57-7, even landing, LOW-MEDIUM) under the
+    0.15 s per-target limit (limited_landings), and the storm stays where cast: x bosses.stay_share(the storm's radius,
+    its life = Duration, at most its Limit 3 / casts a second), the same reading as a side Icestorm
+    (conditions.lingering_hits, MECH127) and a main Firestorm (GEM50). Rows: the boss standing still (landing only);
+    every move its mean length; every bolt hitting (PoB's). Thunderstorm / Solar Orb / Spear of Solaris mains have the
+    same gap in MECH-B's lingering_main_model (routed, not changed here).
+  sources: ["builder/search/models.py (icestorm_reach_model, firestorm_landing, limited_landings)",
+            "builder/search/conditions.py (LINGERING_HITS, lingering_hits: the side reading)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/audit/AUDIT63.md (A63-22: the one-rule cross-check)"]
+  test_in_game: "Icestorm on a moving boss: count the bolts that hit him in its 6 s against PoB's 40."
+  status: proposed

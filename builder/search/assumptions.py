@@ -9328,6 +9328,12 @@ class Assumptions:
                 + (f"a Chill to consume on {ready:.0%} of casts ({ready_how}); " if ready_how and chilled > 0 else "")
                 + f"Frozen {frozen:.0%}: {up_how}", forbidden)
             hand_mods, hand_notes = hand_mods + ice_mods, hand_notes + ice_notes
+            # (GEM75, the one rule: a main storm's bolts land over its disc and the boss walks out of it)
+            ice_reach_mods, ice_reach_notes = models.icestorm_reach_model(
+                main, main.stat_set, sets, number(stats.get("Speed")), bosses.hit_radius(stats)[0],
+                {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)}, forbidden)
+            hand_mods, hand_notes = hand_mods + ice_reach_mods, hand_notes + ice_reach_notes
+            hit_cut(build, ice_reach_mods, main.name)
         if main is not None and group and main.name in models.LONE_BOSS_SETS:  # (GEM32: Lightning Arrow's beams, R44-11)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.LONE_BOSS_SETS[main.name][2]))["sets"]
