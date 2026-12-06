@@ -100,3 +100,28 @@ def test_bridge_reads_bloodbarriers_physical_dot_scaling(engine):
     assert phys["inc"] == pytest.approx(base["inc"] + 40)
     assert bleed["inc"] == pytest.approx(base["inc"]) and bleed["more"] == pytest.approx(base["more"])
     assert 0 < base["eff"] <= 1.5
+
+
+MURKSHAFT = ["Rarity: Unique", "Murkshaft", "Toxic Quiver", "Implicits: 1", "Grants Skill: Level 20 Bursting Fen Toad",
+             "25% chance to Poison on Hit with Attacks", "Adds 8 to 15 Physical Damage to Attacks"]
+
+
+def test_pob_gives_bursting_fen_toad_a_hit_and_its_trigger_chance(engine):
+    """(SEARCHB22) models.fen_toad_model's inputs on real PoB: with a bow and Murkshaft, PoB makes a Bursting Fen Toad
+    group whose useRates row has a hit (AverageHit, or per hand) and whose level stats carry the 25% chance."""
+    row = json.loads(ET.read_text(encoding="utf-8"))["rows"][0]
+    engine.call("loadXml", xml=codes.decode(row["code"]))
+    engine.call("equip", slot="Weapon 1", raw="\n".join(["Rarity: Normal", "Crude Bow"]))
+    engine.call("equip", slot="Weapon 2", raw="\n".join(MURKSHAFT))
+    groups = [g for g in engine.call("groups")["groups"] if any(
+        (n.get("name") if isinstance(n, dict) else n) == "Bursting Fen Toad" for n in [*(g.get("gems") or []),
+                                                                                     *(g.get("skills") or [])])]
+    print("toad groups", groups)
+    assert groups
+    rate = engine.call("useRates", indices=[groups[0]["index"]])["rates"][0]
+    hit = float(rate.get("AverageHit") or rate.get("MainHand.AverageHit") or 0)
+    level = next(r.get("levelStats") or {} for r in engine.call("activeSkills", levelStats=["Bursting Fen Toad"])["skills"]
+                 if r.get("name") == "Bursting Fen Toad")
+    print("rate", rate, "level", level)
+    assert hit > 0
+    assert float(level.get("trigger_toad_spawn_chance_%", 0)) == 25

@@ -52175,3 +52175,58 @@ def bloodbarrier_model(texts: list[str], blocks: float, life: float, phys_reduct
                   f"warcry stacks share the same limit (not split here)"),
         "play": (f"Raise your shield into the boss's hits: each Block adds a Corrupted Blood (without blocks 0; at "
                  f"{blocks:.2f} a second {dps:,.1f} DPS)")}]
+
+
+# (SEARCHB22, coverage; stale claim of MECHB108's, RECLAIMED) Murkshaft's "Grants Skill: Level N Bursting Fen Toad"
+# (Mods UniqueTriggerPoisonToadOnKill: local_display_triggers_level_x_toad_on_kill), whose skill ExplodingPoisonToadPlayer
+# carries trigger_toad_spawn_chance_% 25 (+0.5 a quality) as a constant stat: "N% chance to Trigger this Skill on Kill"
+# (exploding_poison_toad.csd); the toad "jumps around briefly, then explodes ... dealing Attack damage in an area and
+# inflicting Poison" (its description). Carriers of the stat: that skill's stat set alone (checked: Stats ids holding
+# 'toad' (7: Doedre's cursed-ground toads, a cosmetic flask's toads and the two above), GrantedEffectStatSets' and Mods'
+# stat columns, game 26650308; PoB other.lua's skill reads the stat as data only; patch notes: no hit for "Fen Toad" /
+# "Murkshaft", which is NOT evidence of absence). PoB never reads the chance (0 before: the search never puts an
+# item-granted group in Full DPS). Here: the boss dies once, so only the preset's adds trigger it (models.kill_rate's
+# enemies a second), those dying within the toad's explosion radius (PoB's AreaOfEffectRadius for the group) + the boss's
+# hit radius reaching it (bosses.adds_near; where the toad jumps before it explodes: UNVERIFIED, LOW), each a toad at the
+# chance, each toad one hit of PoB's AverageHit for its group (PoB's own calculation of the skill with the build's
+# modifiers). Not read (gaps, the lower reading): the toad's Poison on the boss (a row would need its duration from the
+# group's own Poison; named in the note), and a build whose group is in PoB's Full DPS already (an import's tick: then 0
+# here, said, as PoB counts it at its own rate).
+FEN_TOAD = "Bursting Fen Toad"
+FEN_TOAD_CHANCE_STAT = "trigger_toad_spawn_chance_%"
+FEN_TOAD_ENTRY = "model-searchb22-bursting-fen-toad-on-kill"
+
+
+def fen_toad_model(rate: dict | None, chance: float, kills: tuple[float, float, str], near: tuple[float, float, str],
+                   ticked: bool = False) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Bursting Fen Toad triggered on the boss's adds' deaths (see above). `rate`: the toad group's useRates
+    row (AverageHit, or MainHand.AverageHit); `chance` in %; `kills`: kill_rate(stats); `near`: bosses.adds_near(boss,
+    toad radius); `ticked`: the group is in PoB's Full DPS already."""
+    if rate is None:
+        return [], []
+    label = f"{FEN_TOAD}: triggered on the boss's adds' deaths*"
+    hit = number(rate.get("AverageHit")) or number(rate.get("MainHand.AverageHit"))
+    enemies, _, kills_how = kills
+    close, share, near_how = near
+    p = min(max(chance, 0.0), 100.0) / 100
+    if ticked:
+        return [], [{"label": label, "value": "0 DPS (PoB counts it)", "confidence": "LOW", "entry": FEN_TOAD_ENTRY,
+                     "basis": "the build's own Full DPS tick holds the toad's group, so PoB counts it at its own rate; "
+                              "not added again here", "play": ""}]
+    if enemies <= 0 or close <= 0 or p <= 0 or hit <= 0:
+        why = ("nothing dies in this fight but the boss (" + kills_how + ")" if enemies <= 0 else
+               "none of the adds die within its reach of the boss" if close <= 0 else
+               "no trigger chance" if p <= 0 else "PoB gives the toad no hit")
+        return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": FEN_TOAD_ENTRY,
+                     "basis": f"{why}: no toad explodes on the boss", "play": ""}]
+    toads = close * p
+    dps = toads * hit
+    return [added_input("FenToad", dps)], [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": FEN_TOAD_ENTRY,
+        "basis": (f"PoB never reads the trigger. {enemies:.3f} adds killed a second ({kills_how}), {close:.3f}/s of them "
+                  f"within reach of the boss ({share:.0%}; {near_how}; where the toad jumps before exploding UNVERIFIED, "
+                  f"LOW) x {chance:g}% chance = {toads:.3f} toads/s, each one hit of {hit:,.0f} (PoB's average hit for "
+                  f"the toad's group). Rows: every toad reaching the boss {enemies * p * hit:,.1f} DPS; none 0. Its "
+                  f"Poison on the boss not counted (the lower reading)"),
+        "play": (f"Kill the boss's adds beside it with Murkshaft equipped: each death has a {chance:g}% chance to drop "
+                 f"an exploding toad (without adds 0; at your reading {dps:,.1f} DPS)")}]

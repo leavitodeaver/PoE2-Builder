@@ -9013,6 +9013,21 @@ class Assumptions:
                 number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), bb_fight,
                 models.CRY_MAX + bb_extra, bb_how, build.call("bloodbarrierScale"))  # (SEARCHB22, R93-18)
             hand_mods, hand_notes = hand_mods + bb_mods, hand_notes + bb_notes
+        ft_groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and any(
+            (n.get("name") if isinstance(n, dict) else n) == models.FEN_TOAD
+            for n in [*(g.get("gems") or []), *(g.get("skills") or [])])]
+        if ft_groups:  # (SEARCHB22: Murkshaft's Bursting Fen Toad on the adds' deaths)
+            from builder.search import bosses as ft_bosses
+
+            ft_rate = next(iter(build.call("useRates", indices=[ft_groups[0]["index"]])["rates"]), {})
+            ft_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[models.FEN_TOAD])
+                             ["skills"] if r.get("name") == models.FEN_TOAD and r.get("levelStats")), {})
+            ft_boss = ft_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or ft_bosses.DEFAULT})
+            ft_reach = (number(ft_rate.get("AreaOfEffectRadius")) / 10 or 2.5) + ft_bosses.hit_radius({"_boss": ft_boss.name})[0]
+            ft_mods, ft_notes = models.fen_toad_model(
+                ft_rate, number(ft_level.get(models.FEN_TOAD_CHANCE_STAT, 25.0)), models.kill_rate(stats),
+                ft_bosses.adds_near(ft_boss.name, ft_reach), bool(ft_groups[0].get("fullDPS")))
+            hand_mods, hand_notes = hand_mods + ft_mods, hand_notes + ft_notes
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)

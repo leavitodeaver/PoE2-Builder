@@ -219,3 +219,27 @@ def test_bloodbarrier_scales_by_physical_dot_modifiers_r93_18():
     missing, notes2 = models.bloodbarrier_model(lines, 0.5, 5_000.0, 50.0, 600.0, scale={"found": False})
     assert missing[0]["value"] == pytest.approx(plain[0]["value"] / 2)
     assert "not read" in notes2[0]["basis"]
+
+
+def test_fen_toad_on_the_adds_deaths():
+    """(SEARCHB22) models.fen_toad_model: 0.4 adds killed/s, 0.3/s of them in reach, 25% -> 0.075 toads/s x 2,000 a hit =
+    150 DPS; a lone boss 0, said; an import's ticked group left to PoB."""
+    rate = {"AverageHit": 2_000.0}
+    mods, notes = models.fen_toad_model(rate, 25.0, (0.4, 0.4, "preset"), (0.3, 0.75, "near"))
+    assert mods[0]["name"] == "AddedFenToad" and models.added_total(mods) == pytest.approx(150.0)
+    assert notes[0]["value"] == "150.0 DPS" and "Poison" in notes[0]["basis"]
+    none, why = models.fen_toad_model(rate, 25.0, (0.0, 0.0, "a lone boss"), (0.0, 0.0, "near"))
+    assert none == [] and "nothing dies" in why[0]["basis"]
+    ticked, said = models.fen_toad_model(rate, 25.0, (0.4, 0.4, "preset"), (0.3, 0.75, "near"), ticked=True)
+    assert ticked == [] and "PoB counts it" in said[0]["value"]
+    hand = models.fen_toad_model({"MainHand.AverageHit": 1_000.0}, 25.0, (0.4, 0.4, "p"), (0.4, 1.0, "n"))[0]
+    assert models.added_total(hand) == pytest.approx(100.0)
+    assert models.fen_toad_model(None, 25.0, (0.4, 0.4, "p"), (0.4, 1.0, "n")) == ([], [])
+
+
+def test_fen_toad_stat_is_model_read():
+    from builder.ledger import entries
+
+    found = [e for e in entries() if e.id == models.FEN_TOAD_ENTRY]
+    assert len(found) == 1 and found[0].kind == "model"
+    assert models.FEN_TOAD_CHANCE_STAT in (getattr(found[0], "stats", None) or found[0].raw.get("stats", []))

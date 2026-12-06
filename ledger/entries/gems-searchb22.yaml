@@ -1,0 +1,19 @@
+- id: model-searchb22-bursting-fen-toad-on-kill
+  title: "Bursting Fen Toad (Murkshaft): its 25% chance to Trigger on Kill at the boss preset's add kills beside the boss (models.fen_toad_model; 0 before)"
+  kind: model
+  model: fen_toad_model
+  stats: ["trigger_toad_spawn_chance_%"]
+  skill: [Bursting Fen Toad]
+  confidence: LOW
+  notes: >-
+    models.fen_toad_model (SEARCHB22, a stale claim of MECHB108's reclaimed), hooked in Assumptions.models after the
+    Bloodbarrier hook: toads a second = the preset's add kills (kill_rate) within the toad's radius (PoB's
+    AreaOfEffectRadius) + the boss's hit radius (bosses.adds_near) x the chance (the skill's level stat, 25 + 0.5 a
+    quality); each toad one PoB AverageHit of its group. Not read: its Poison (lower); a group already in PoB's Full DPS
+    (an import's tick) is left to PoB, said. Carriers: ExplodingPoisonToadPlayer's constant stats alone (checked:
+    Stats ids holding 'toad', GrantedEffectStatSets and Mods stat columns, game 26650308; Mods UniqueTriggerPoisonToadOnKill
+    grants the skill); patch notes: no hit (not evidence of absence).
+  sources: ["builder/search/models.py (FEN_TOAD, fen_toad_model)", "builder/search/assumptions.py (ft_* hook)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/exploding_poison_toad.csd"]
+  test_in_game: "Kill adds beside a boss with Murkshaft and count the toads that reach it."
+  status: proposed
