@@ -39,3 +39,15 @@ def test_rows_name_melee_and_pob():
     _, notes = models.storm_travel_model(storm("Thunderstorm"), 25, 0, 12.0, 2.3, 0.5, 5.0, "test")
     assert "melee range (2 m) x1.000" in notes[0]["basis"] and "(PoB) x1.000" in notes[0]["basis"]
     assert notes[0]["value"] == "x0.927"  # R96-5: Thunderstorm 0.88 s of 12 s = 7%
+
+
+def test_molten_branches_ask_the_shared_reach_for_the_seen_side_angles():
+    # (GEM74, AUDIT62 A62-10) Assumptions.molten_aftershock passes seen=True to MECH-B's fissure_branch_reach, the
+    # reading MECHB115 (a1029da0) made its headline: the molten branches and the fissure branches agree
+    import inspect
+
+    from builder.search.assumptions import Assumptions
+
+    source = inspect.getsource(Assumptions.molten_aftershock)
+    call = source[source.index("branch_reach(models.FISSURE_SETS"):]
+    assert "seen=True" in call[:call.index("for maker in branches")]

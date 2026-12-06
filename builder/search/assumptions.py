@@ -12985,8 +12985,11 @@ class Assumptions:
         branch_reach = getattr(models, "fissure_branch_reach", None)
         reach = None
         if branch_reach is not None:
+            # (GEM74, AUDIT62 A62-10) the reading MECH-B's headline takes (MECHB115 a1029da0, AUDIT61 A61-20): only R93-8's
+            # seen side angles (a branch leaves 40+ deg off the main line; patch 0.3.0 "either side of the main
+            # fissure"), so the molten branches and the fissure branches agree
             reach = {maker: branch_reach(models.FISSURE_SETS.get(maker, ((), "line"))[1], boss_radius, metres,
-                                         branch_area.get(maker, 0.0)) for maker in branches}
+                                         branch_area.get(maker, 0.0), seen=True) for maker in branches}
         return models.molten_aftershock_model(makers, slams, set(build.ctx.request.forbid_ledger_entries),
                                               maker_slams=maker_slams, branches=branches, ranged=ranged, reach=reach)
 
