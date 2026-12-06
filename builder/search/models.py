@@ -12719,7 +12719,21 @@ def strongest_ailment_model(main: Skill | None, sets: list[dict], shares: dict[s
 # lone boss the use's damage is the arrow's hit: an Arrow-scored set stays, a Beam-scored one is scaled to the Projectile
 # set's (setRates), a "Damage" MORE (damage per hit; the hits a second are the same). Rows (UNVERIFIED): a beam chaining
 # back from an add, an arrow hitting a wall beside the boss. The main skill only.
-LONE_BOSS_SETS = {"Lightning Arrow": ("Projectile", "Beam", "model-gem32-lightning-arrow-beams")}
+LONE_BOSS_SETS = {"Lightning Arrow": ("Projectile", "Beam", "model-gem32-lightning-arrow-beams"),
+                  "Lightning Spear": ("Spear", "Lightning Bolts", "model-gem73-lightning-spear-bolts")}
+# (GEM73; GEM72's display-flag list, lightning_burst_display) Lightning Spear (ActiveSkills lightning_spear, game
+# 26650308): "When it hits an enemy it bursts, firing secondary lightning bolt Projectiles at multiple OTHER enemies
+# within a large area around it"; RESEARCH95 R95-11 (research/lightning-spear-split-copies-lone-boss-r95.md, data HIGH,
+# answer MEDIUM): on a lone boss the bolts and the Frenzy split copies add 0, the spear's own hit is the use's damage
+# (BEAST8's ledger gem-stat-beast8-other-targets-only closes the split stats on the same reading). PoB scores the
+# "Lightning Bolts" set (LightningSpearSecondaryProjectilePlayer, act_dex.lua 4642) alone as a Hit on the boss, so a
+# Bolts-scored use is scaled to the Spear set's, as Lightning Arrow's beams. Rows (UNVERIFIED, R95-11 (4)): with adds
+# within 6 m of the boss, min(3, adds) bolt Hits on it per Frenzy throw.
+LONE_BOSS_WHY = {"Lightning Arrow": ("beams go to additional enemies near the target (RESEARCH44 R44-11, MEDIUM)",
+                                     "a beam chaining back from an add; an arrow hitting a wall beside the boss"),
+                 "Lightning Spear": ("bolts fire at \"multiple other enemies\" around the struck one (ActiveSkills "
+                                     "lightning_spear; RESEARCH95 R95-11, MEDIUM)",
+                                     "with adds within 6 m, min(3, adds) bolt Hits on the boss per Frenzy throw (R95-11)")}
 
 
 def lone_boss_set_model(main: Skill | None, scored: str | None, sets: list[dict],
@@ -12735,14 +12749,14 @@ def lone_boss_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     if hit <= 0 or other <= 0:
         return [], []
     factor = hit / other
+    why = LONE_BOSS_WHY.get(main.name, ("other parts go to other enemies", "none"))
     return set_mix_mods("Damage", factor, main.name, entry), [{
         "label": f"{main.name}: its {other_label} part hits only other enemies*", "value": f"x{factor:.3f}",
         "confidence": "MEDIUM", "entry": entry,
-        "basis": (f"PoB scored the {other_label} set ({other:,.0f} DPS); its beams go to additional enemies near the target "
-                  f"(RESEARCH44 R44-11, MEDIUM), none to the struck boss, so a lone boss takes the {hit_label} hit: "
-                  f"{hit:,.0f}. Rows (UNVERIFIED): a beam chaining back from an add; an arrow hitting a wall beside the boss"),
-        "play": (f"Against a lone boss {main.name}'s beams find no other target: its arrow's hit is what counts "
-                 f"({hit:,.0f}; PoB's {other_label} {other:,.0f}).")}]
+        "basis": (f"PoB scored the {other_label} set ({other:,.0f} DPS); its {why[0]}, none to the struck boss, so a "
+                  f"lone boss takes the {hit_label} hit: {hit:,.0f}. Rows (UNVERIFIED): {why[1]}"),
+        "play": (f"Against a lone boss {main.name}'s {other_label} find no other target: its {hit_label.lower()}'s hit "
+                 f"is what counts ({hit:,.0f}; PoB's {other_label} {other:,.0f}).")}]
 
 
 # The hit cut on GEM's models (GEM33; the manager 16:00 / 18:15 from MECH99's hit-cut survey, MECHB52's helper): a model

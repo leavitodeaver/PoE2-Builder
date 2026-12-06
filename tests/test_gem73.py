@@ -60,3 +60,20 @@ def test_other_detonated_skills_unchanged():
     mods, notes = models.detonated_set_model(lance, labels[0], rows, 1.0, 0.0, "", share=0.0)
     assert "poison_pool" not in notes[0]
     assert not [m for m in mods if m["name"].startswith("Added")]
+
+
+def test_lightning_spear_bolts_hit_only_other_enemies():
+    # (GEM73, R95-11: the bolts fire at OTHER enemies; on a lone boss the spear's hit is the use's damage)
+    sets = [{"label": "Spear", "TotalDPS": 100.0}, {"label": "Lightning Bolts", "TotalDPS": 160.0}]
+    ls = Skill("Lightning Spear", 1, attack=True)
+    mods, notes = models.lone_boss_set_model(ls, "Lightning Bolts", sets)
+    assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(100 * (100.0 / 160.0 - 1), abs=0.01)
+    assert notes[0]["entry"] == "model-gem73-lightning-spear-bolts"
+    assert "other enemies" in notes[0]["basis"] and "R95-11" in notes[0]["basis"]
+    assert models.lone_boss_set_model(ls, "Spear", sets) == ([], [])
+    assert models.lone_boss_set_model(ls, "Lightning Bolts", sets, {"model-gem73-lightning-spear-bolts"}) == ([], [])
+    # (Lightning Arrow's wording kept)
+    la = Skill("Lightning Arrow", 1, attack=True)
+    _, la_notes = models.lone_boss_set_model(la, "Beam", [{"label": "Projectile", "TotalDPS": 87.13},
+                                                          {"label": "Beam", "TotalDPS": 92.75}])
+    assert "R44-11" in la_notes[0]["basis"]

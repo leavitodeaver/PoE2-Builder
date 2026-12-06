@@ -1,0 +1,198 @@
+# GEM73 (5 Dec 2026): GEM72's display-flag list (its turn-1 part 5 item 7), each checked against how our scoring treats
+# the skill (damage type, ailment path, timing). A wrong treatment is fixed (GEM73 b1, b2); a right one is closed here,
+# naming the model that reads the behaviour the flag displays.
+
+- id: model-gem73-gas-grenade-no-hit-cloud
+  title: "Gas Grenade's Poison Cloud deals no Hit: the plain part is the Impact, the cloud's Poison added (an OVERCOUNT up to x5.5 on the plain part before)*"
+  kind: model
+  model: detonated_set_model
+  stats: ["display_skill_poisons_without_hit"]
+  skill: [Gas Grenade]
+  confidence: MEDIUM
+  notes: >-
+    ToxicGrenadeCloudPlayer (game 26650308) carries display_statset_no_hit_damage, display_fake_attack_hit_poison and
+    display_skill_poisons_without_hit: the cloud's damage is its Poison, no Hit. Vendored PoB (act_str.lua 6775-6814)
+    gives the set attack baseFlags and baseMultiplier 1.5+, so it scores a weapon Hit: GEM35's probe POE2T7224 Poison
+    Cloud 101.9 DPS vs the Impact's 18.6, and detonated_set_model took the larger plain set. Now (models.NO_HIT_PLAIN)
+    the plain part is the Impact and the cloud set's PoisonDPS x its applications a cloud (gas_arrow_share, R67-1) x
+    the share of the fight is added in the shared Poison limit, as Gas Arrow's cloud.
+  sources: ["builder/search/models.py (NO_HIT_PLAIN, detonated_set_model)", "scratch/gem35/probe7224.log",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua 6775-6814"]
+  test_in_game: "Gas Grenade on a lone dummy with no Detonator or Ignite: does the cloud show any Hit damage numbers?"
+  status: proposed
+
+- id: model-gem73-gas-arrow-no-hit-cloud-read
+  title: "Gas Arrow's Poison Cloud deals no Hit: read already (the cloud set never the main set; its Poison added beside the arrow)"
+  kind: model
+  model: gas_arrow_model
+  stats: ["display_skill_poisons_without_hit"]
+  skill: [Gas Arrow]
+  confidence: MEDIUM
+  notes: >-
+    conditions.NO_HIT_STAT_SETS (MECH79, probe POE2T3128: PoB scored the cloud 93.5 of Hits) keeps the Poison Cloud set
+    from being the main set, and models.gas_arrow_model (GEM20 / GEM21, R30-5, R67-1, R60-12) counts the arrow's hit,
+    the Explosion at the share set off and the cloud's Poison beside them. Checked by GEM73 against the flag: right.
+  sources: ["builder/search/conditions.py (NO_HIT_STAT_SETS)", "builder/search/models.py (gas_arrow_model)"]
+  test_in_game: "Not needed beyond the existing Gas Arrow entries."
+  status: proposed
+
+- id: model-gem73-lightning-spear-bolts
+  title: "Lightning Spear's Lightning Bolts fire at OTHER enemies: a lone boss takes the spear's hit (a Bolts-scored use scaled to the Spear set)*"
+  kind: model
+  model: lone_boss_set_model
+  stats: ["lightning_burst_display"]
+  skill: [Lightning Spear]
+  confidence: MEDIUM
+  notes: >-
+    ActiveSkills lightning_spear (game 26650308): "When it hits an enemy it bursts, firing secondary lightning bolt
+    Projectiles at multiple other enemies within a large area around it"; lightning_burst_display "Spear cannot Pierce,
+    Fork, Chain or Return / Modifiers to the number of Projectiles fired only affect the maximum number of lightning bolt
+    Projectiles" (lightning_burst_statset_0). RESEARCH95 R95-11 (data HIGH, answer MEDIUM): on a lone boss the bolts and
+    the Frenzy split copies add 0. PoB scores the Lightning Bolts set (LightningSpearSecondaryProjectilePlayer) alone as
+    a Hit on the boss; models.LONE_BOSS_SETS now scales a Bolts-scored use to the Spear set's DPS (a Damage MORE), as
+    Lightning Arrow's beams (GEM32). Extra projectiles add bolts, not spears: nothing of ours multiplies the spear by
+    ProjectileCount (BEAST8's gem-stat-beast8-other-targets-only, same reading). Row (UNVERIFIED): with adds within 6 m,
+    min(3, adds) bolt Hits on the boss per Frenzy throw.
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/lightning-spear-split-copies-lone-boss-r95.md (R95-11)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua 4496-4700"]
+  test_in_game: "Lightning Spear on a lone dummy: does any bolt hit the struck dummy?"
+  status: proposed
+
+- id: model-gem73-runic-tempering-thorns-read
+  title: "Runic Tempering's backlash deals Thorns damage: read already (runic_tempering_model: PoB's Thorns hit per backlash)"
+  kind: model
+  model: runic_tempering_model
+  stats: ["display_skill_deals_thorns_damage"]
+  skill: [Runic Tempering]
+  confidence: MEDIUM
+  notes: >-
+    The flag says the skill deals your Thorns damage. models.runic_tempering_model (MECHB44) prices each backlash at
+    thorns_hit of PoB's Thorns group (the build's Thorns damage), one per plated hit, at most one per 0.4 s. Quill Burst's
+    copy is model-gem5-quill-burst-thorns (0 on a lone boss). Checked by GEM73: right.
+  sources: ["builder/search/models.py (runic_tempering_model, thorns_model)"]
+  test_in_game: "Not needed (the skill's own text)."
+  status: proposed
+
+- id: model-gem73-ferocious-roar-socketed-warcry-read
+  title: "Ferocious Roar with a socketed Warcry triggers it instead of its own effects: read already (no Roar Rage, no Roar Armour Break then)"
+  kind: model
+  model: roar
+  stats: ["display_bear_warcry"]
+  confidence: MEDIUM
+  notes: >-
+    SupportFerociousRoarPlayer: "Triggers Socketed Warcry instead of Ferocious Roar's effects" (meta_gem_stat_descriptions);
+    FerociousRoarMetaPlayer's description says the same. models.roar returns whether a Warcry shares the roar's group;
+    conditions.roar_evidence (its Armour Break) and conditions._roar_rage (its Rage) return none then, and the Empower
+    comes from the triggered Warcry (assumptions' Murderous Intent / Empower reader, MECH66); one Warcried-Recently count
+    a press (R33-4). Checked by GEM73: right.
+  sources: ["builder/search/models.py (roar)", "builder/search/conditions.py (roar_evidence, _roar_rage)"]
+  test_in_game: "Not needed (the game text)."
+  status: proposed
+
+- id: model-gem73-sigil-stage-gap-read
+  title: "Sigil of Power / Rite of Restoration: at least 1 s between Stages: read already (the stage step is max(1 s, Mana a stage / spend))"
+  kind: model
+  model: sigil_stages
+  stats: ["display_sigil_of_power_stage_gain_delay"]
+  skill: [Sigil of Power, Rite of Restoration]
+  confidence: MEDIUM
+  notes: >-
+    "Minimum 1 second between gaining Stages" (skill_stat_descriptions; circle_of_power_minimum_time_between_stage_
+    increases_ms 1000). conditions.SIGIL_GAP 1.0 bounds the step in conditions.sigil_stages and fight_ramp's
+    sigil_fight_stages / walk-in rows; models' Rite of Restoration model uses RITE_GAP the same way (MECHC76). Checked by
+    GEM73: right.
+  sources: ["builder/search/conditions.py (SIGIL_GAP, sigil_stages)", "builder/search/fight_ramp.py (sigil_fight_stages)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-gem73-unbound-avatar-fury-read
+  title: "Unbound Avatar: Fury from Elemental Ailments inflicted with Hits, 100 maximum, none while Unbound, and its 80% more ailment chance: read already"
+  kind: model
+  model: unbound_uptime
+  stats: ["display_ailment_bearer_charge_interval", "display_max_ailment_bearer_charges",
+          "unbound_ailment_elemental_ailment_chance_+%_final"]
+  skill: [Unbound Avatar]
+  confidence: MEDIUM
+  notes: >-
+    models.unbound_uptime counts Fury from the main skill's Hits' ailments (1 for Ignite / Shock / Chill, 6 for Freeze /
+    Electrocute, KeywordPopups UnboundFury), 100 to use (UNBOUND_FURY), none while Unbound (the bar fills with the buff
+    down), and models.unbound_model hands PoB the buff's 80% more chance to inflict Elemental Ailments
+    (UNBOUND_CHANCE_MORE, the stat unbound_ailment_elemental_ailment_chance_+%_final) under Condition:Unbound (MECHC10).
+    Checked by GEM73: right.
+  sources: ["builder/search/models.py (unbound_model, unbound_uptime, UNBOUND_BUFF)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-gem73-oil-barrage-attack-time-read
+  title: "Oil Barrage's attack time +350%: read already (3 hits in 4.5 PoB attack times)"
+  kind: model
+  model: oil_barrage_volley_model
+  stats: ["display_attack_time_+%"]
+  skill: [Oil Barrage]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.OIL_GROUP / oil_barrage_volley_model (MECHB46): the plain use is the 350% wind-up and the group of 3, the
+    tooltip's attack time +350%, so (N + 1.5) attack times for N hits (rows: extra projectiles free; the channel end
+    spent). Checked by GEM73: the flag's timing is the model's.
+  sources: ["builder/search/models.py (OIL_GROUP, oil_barrage_volley_model)", "ledger/entries/models-mechb46.yaml"]
+  test_in_game: "Already listed on MECHB46's entry."
+  status: proposed
+
+- id: model-gem73-frozen-locus-charged-staff-read
+  title: "Frozen Locus is ignored by Charged Staff: read already (assumptions.CHARGED_STAFF_IGNORED)"
+  kind: model
+  model: charged_staff
+  stats: ["active_skill_is_ignored_by_charged_staff"]
+  skill: [Frozen Locus]
+  confidence: MEDIUM
+  notes: >-
+    Assumptions.charged_staff reads the stat by id on the main skill (assumptions.CHARGED_STAFF_IGNORED, MECHC51 /
+    MECHB51's guard; by name too), so a Frozen Locus main gets nothing from Charged Staff's buff (PoB's mod ignores the
+    flag). Checked by GEM73: right.
+  sources: ["builder/search/assumptions.py (CHARGED_STAFF_IGNORED)", "ledger/entries/models-mechb51.yaml"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-gem73-alignment-angle-read
+  title: "Alignment's 40 degree match allowance: read already (alignment_match_share)"
+  kind: model
+  model: alignment_match_share
+  stats: ["called_shot_angle_allowance_degs"]
+  skill: [Alignment I, Alignment II, Alignment III]
+  confidence: MEDIUM
+  notes: >-
+    models (~6248, alignment_match_share) reads called_shot_angle_allowance_degs: against one boss each matched attack
+    moves the direction off the boss, so the share of attacks that match follows the allowance. Checked by GEM73: right.
+  sources: ["builder/search/models.py (alignment_match_share)", "ledger/entries/supports-translated.yaml"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-gem73-cluster-grenade-angle-read
+  title: "Cluster Grenade's mini grenade angle variance: read already (the minis land over a disc at a uniform angle)"
+  kind: model
+  model: cluster_grenade_model
+  stats: ["projectile_angle_variance"]
+  skill: [Cluster Grenade]
+  confidence: LOW-MEDIUM
+  notes: >-
+    models.cluster_grenade_model (GEM33; RESEARCH44 R44-9, RESEARCH45 R45-1) lands the 18 minis over a filled disc at a
+    uniform angle (CLUSTER_NEAR..CLUSTER_FAR x A from the burst point), so the variance is inside that reading. The
+    stat's other player carrier, the Risen Arbalest's Multi Shot (RisenArbalestMultiShot, a minion's), is MECH-B's
+    minion topic: not closed here.
+  sources: ["builder/search/models.py (CLUSTER_* constants, cluster_grenade_model)"]
+  test_in_game: "Not needed beyond R45-1's."
+  status: proposed
+
+- id: model-gem73-twister-bounce-read
+  title: "Twister's wall-bounce angle: read already (recovery.twister_hits' bounce headline)"
+  kind: model
+  model: twister_hits
+  stats: ["twister_bounce_check_angle"]
+  skill: [Twister]
+  confidence: MEDIUM-LOW
+  notes: >-
+    recovery.twister_hits takes the twisters bouncing around a roam space near the boss (THE USER's observation, the
+    headline) with an open-arena row of 1 pass; the bounce angle is inside that reading. Checked by GEM73: right.
+  sources: ["builder/search/recovery.py (twister_hits)"]
+  test_in_game: "Not needed."
+  status: proposed
