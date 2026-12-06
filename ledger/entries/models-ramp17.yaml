@@ -1,0 +1,45 @@
+# RAMP17 (6 Dec 2026): re-verifying MARKED closes by meaning (the manager's overnight re-verify list, COVP section
+# top-down). Each entry's evidence is in its notes; tests/test_ramp17_coverage.py pins it.
+
+- id: model-ramp17-self-curse-removal
+  title: '"Remove a Curse when you use a Mana Flask" (Warding Potions) and "Remove a Curse after Channelling for N seconds" (Draiocht Cleansing) strip the curses the build puts on itself (Soul Mantle, reflected curses): models.self_curse_removal_rate / soul_mantle_removal / reflected_curse_removal'
+  kind: pob_gap
+  model: self_curse_removal_rate
+  match: '^Remove (a|\d+) Curses? (when you use a Mana Flask|after Channelling for \d+(?:\.\d+)? seconds?)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    REOPENS COVP1's d492bdd5 no-effect-covp1-curse-removal (branch covp1: at the merge that entry goes; it matches the
+    same two lines). Its evidence, "no boss preset curses you" (RESEARCH39 R39-1, HIGH; the King in the Mists' Hex is a
+    debuff, not a Curse: RESEARCH65 R65-19), still holds for the BOSS; but the tool itself puts curses on the PLAYER:
+    Soul Mantle's random curses when your totems die (MECHC38, recovery.soul_mantle) and your curses reflected back to
+    you (MECH84, conditions.reflected_curse_mods: Shackles of the Wretched, the hand-wraps line, Atziri's Allure), and
+    neither read these lines (COVP1's own note still called the reflection unmodelled). So a build with both kept each
+    curse on itself all fight: an OVERCOUNT of the harm (Enfeeble's less damage, Temporal Chains' slow: DPS) and an
+    UNDERCOUNT-or-OVERCOUNT of "N% increased Damage per Curse on you" (Warding Fetish, PoB's Multiplier:CurseOnSelf).
+    (checked, by meaning: game 26650308 Stats ids holding curse + self / you / remove / cursed and their every use in
+    Mods / PassiveSkills / GrantedEffectStatSets / SoulCoreStats: remove_curse_on_mana_flask_use on mana_flasks13
+    (Warding Potions) only; remove_x_curses_after_channelling_for_2_seconds on channelling18 (Draiocht Cleansing) only;
+    local_flask_remove_curses_on_use is a flask's own effect (FlaskCurseImmunity1 / Unique), not these lines;
+    guardian_*_remove_curses*: no carrier. Self-curse sources: curses_reflected_to_self (UniqueReflectCurseToSelf1,
+    HandWrapsUniqueReflectCurseToSelf1, SupportAtzirisAllurePlayer), randomly_cursed_when_totems_die_curse_level
+    (Soul Mantle's two Mods), randomly_curse_self_on_skill_use (Overabundance III: in the game's SkillGems / SupportGems,
+    not in PoB 0.23.1's data nor builder/data/tool_gems.json: not reachable in a build today),
+    chance_to_curse_self_with_punishment_on_kill_% (a corrupted jewel: a kill effect, no adds), you_are_cursed_with_* /
+    self_cursed_with_level_x_vulnerability: no carrier in 0.5. PoB: ModCache 9300 / 9301 leave both lines unparsed;
+    second source: PoB's TreeData 0_5 holds both notables with these words.)
+    Model: removals a second from the build's own sources (no flat rate): the flask line at the Mana flask's own use
+    rate (flasks.uses_per_second, as es_flask_income reads it; no Mana flask: 0); the channelling line once every N s of
+    the build's channelling share (a player who takes it re-channels to feed it; once a channel, the lower reading, is
+    named, UNVERIFIED which the game does). A removal takes one curse of those on you. Soul Mantle (random arrivals,
+    its own reading): on you lambda / (lambda + mu) x (1 - e^-(lambda + mu) D), fed to soul_mantle as the "Duration of
+    Curses on you" giving that share (an input it already reads, claims rule 5). A reflected curse cast by hand returns
+    once a duration: on you (1 - e^-mu D) / (mu D) of the time (a MORE on its effect on you and a cut of PoB's
+    CurseOnSelf count); one re-applied without a cast (Blasphemy's aura, a cursed area, a trigger) comes straight back:
+    kept whole (an undercount of the removal, named). Not read: which curse a removal takes (taken: any one of those on
+    you, equally).
+  sources: ["builder/search/models.py (CURSE_REMOVE_FLASK, CURSE_REMOVE_CHANNEL, self_curse_removal_rate, curse_on_you_share, soul_mantle_removal, reflected_curse_removal)",
+            "builder/search/assumptions.py (Assumptions.self_curse_removal; the Soul Mantle and reflected-curse hook lines)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua (9300, 9301)"]
+  test_in_game: "Soul Mantle + Warding Potions: the curse count on you with and without mana flask use."
+  status: proposed

@@ -1,0 +1,104 @@
+"""RAMP17 (re-verifying COVP1's curse-removal 'no effect' close by meaning): removing a Curse from yourself strips the
+curses the build puts on itself (Soul Mantle, reflected curses): models.self_curse_removal_rate / soul_mantle_removal /
+reflected_curse_removal. Engine-free."""
+import json
+import math
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from builder.ledger import model_entry
+from builder.search import models, recovery
+
+_TREE = Path(__file__).resolve().parents[1]
+FLASK = "Remove a Curse when you use a Mana Flask"
+CHANNEL = "Remove a Curse after Channelling for 2 seconds"
+SOUL = "Inflicts a random Curse on you when your Totems die"
+
+
+@pytest.mark.parametrize("text", [FLASK, CHANNEL])
+def test_the_lines_feed_the_model(text):
+    entry = model_entry(text)
+    assert entry is not None and entry.id == models.SELF_CURSE_REMOVAL_ENTRY
+
+
+def test_pobs_tree_holds_the_lines_and_leaves_them_unparsed():
+    tree = (_TREE / "vendor/PathOfBuilding-PoE2/src/TreeData/0_5/tree.lua").read_text(encoding="utf-8")
+    cache = (_TREE / "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua").read_text(encoding="utf-8")
+    for text in (FLASK, CHANNEL):
+        assert f'"{text}"' in tree
+        assert f'c["{text}"]={{nil,' in cache
+
+
+def test_the_removal_rate_comes_from_the_build():
+    assert models.self_curse_removal_rate([], 0.3, "", 1.0, "")[0] == 0.0
+    rate, how, lower = models.self_curse_removal_rate([FLASK], 0.3, "flask", 0.0, "")
+    assert rate == pytest.approx(0.3) and lower == pytest.approx(0.3) and "flask" in how
+    rate, how, lower = models.self_curse_removal_rate([CHANNEL], 0.0, "", 0.5, "ch")
+    assert rate == pytest.approx(0.25) and lower == 0.0  # (once every 2 s of half the fight; once a channel: a row)
+    assert models.self_curse_removal_rate([FLASK, CHANNEL], 0.0, "no flask", 0.0, "")[0] == 0.0  # no source: 0
+
+
+def test_the_share_on_you():
+    lam, d = 0.2, 6.0
+    assert models.curse_on_you_share(lam, d, 0.0) == pytest.approx(1 - math.exp(-lam * d))
+    shares = [models.curse_on_you_share(lam, d, mu) for mu in (0.0, 0.1, 0.5, 2.0)]
+    assert shares == sorted(shares, reverse=True) and shares[-1] > 0
+
+
+def test_soul_mantle_reads_the_shorter_duration():
+    deaths, rate = 1.0, 0.2
+    assert models.soul_mantle_removal([SOUL], deaths, 0.0, "") == ([], [])
+    assert models.soul_mantle_removal([SOUL], 0.0, rate, "") == ([], [])
+    before = recovery.soul_mantle([SOUL], deaths, "test")[1]
+    extra, rows = models.soul_mantle_removal([SOUL], deaths, rate, "flask")
+    after = recovery.soul_mantle([SOUL] + extra, deaths, "test")[1]
+    lam, up = deaths / 5, before
+    for _ in range(8):
+        up = models.curse_on_you_share(lam, 6.0, rate / (1 + 4 * up))
+    assert after == pytest.approx(up, rel=1e-4) and after < before
+    assert rows and rows[0]["entry"] == models.SELF_CURSE_REMOVAL_ENTRY
+
+
+def test_soul_mantle_with_the_builds_own_duration_line():
+    own = "50% reduced Duration of Curses on you"
+    extra, _ = models.soul_mantle_removal([SOUL, own], 1.0, 0.2, "flask")
+    after = recovery.soul_mantle([SOUL, own] + extra, 1.0, "test")[1]
+    up = 1 - math.exp(-0.2 * 3.0)
+    for _ in range(8):
+        up = models.curse_on_you_share(0.2, 3.0, 0.2 / (1 + 4 * up))
+    assert after == pytest.approx(up, rel=1e-4)
+
+
+def test_a_reflected_curse_cast_by_hand_returns_once_a_duration():
+    uses = [models.CurseUse("Enfeeble", 1.0, "", by_hand=True, duration=8.0),
+            models.CurseUse("Despair", 1.0, "", by_hand=False, duration=8.0)]
+    mods, rows = models.reflected_curse_removal(["Enfeeble", "Despair"], uses, 0.5, "flask")
+    mu = 0.5 / 2
+    kept = (1 - math.exp(-mu * 8.0)) / (mu * 8.0)
+    more = [m for m in mods if m["name"] == "CurseEffectOnSelf"]
+    count = [m for m in mods if m["name"] == "Multiplier:CurseOnSelf"]
+    assert len(more) == 1 and more[0]["value"] == pytest.approx((kept - 1) * 100, abs=1e-3)
+    assert len(count) == 1 and count[0]["value"] == pytest.approx(kept - 1, abs=1e-3)
+    assert "Despair: kept whole" in rows[0]["value"]
+    assert models.reflected_curse_removal(["Enfeeble"], uses, 0.0, "") == ([], [])
+
+
+def _stat_carriers(stat: str) -> list[str]:
+    tables = _TREE / "data/game-26650308/tables"
+    if not tables.exists():
+        pytest.skip("no game tables")
+    load = lambda n: json.loads((tables / f"{n}.json").read_text(encoding="utf-8"))
+    index = next(r["_index"] for r in load("Stats") if r["Id"] == stat)
+    out = [p["Id"] for p in load("PassiveSkills") if index in (p.get("Stats") or [])]
+    out += [m["Id"] for m in load("Mods") if index in [m.get(f"Stat{i}") for i in range(1, 7)]]
+    out += [g["Id"] for g in load("GrantedEffectStatSets")
+            if any(index in (g.get(k) or []) for k in ("ImplicitStats", "ConstantStats"))]
+    return out
+
+
+@pytest.mark.parametrize("stat, carriers", [("remove_curse_on_mana_flask_use", ["mana_flasks13"]),
+                                             ("remove_x_curses_after_channelling_for_2_seconds", ["channelling18"])])
+def test_the_removal_stats_carriers(stat, carriers):
+    assert _stat_carriers(stat) == carriers  # (the (checked: ...) tag's search, by stat)
