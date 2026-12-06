@@ -118,3 +118,41 @@ def test_extraction_at_the_supported_skills_damage_share():
             return {"rates": [{"index": 2, "name": "Lightning Arrow", "combinedDPS": 400.0}]}
 
     assert A.extraction_shares(Fake(), present) == {"Lightning Arrow": 0.4}
+
+
+# SEARCH65's route: the play guide's re-scoring what-ifs behind POE2_PLAY_GUIDE_WHATIFS (default on)
+def test_play_guide_whatifs_switch(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import fight_ramp, play_guide
+
+    calls = []
+
+    class Build:
+        stats = {}
+        objective = SimpleNamespace(dps=lambda stats: 1000.0, life_factor=1.0)
+
+        def call(self, name, **kw):
+            return {"input": {}, "groups": []}
+
+        def set_config(self, values):
+            calls.append(("set_config", values))
+
+    search = SimpleNamespace(build=Build(), conditions=SimpleNamespace(active={"conditionMoving": {"value": True}}),
+                             assumptions=SimpleNamespace(apply=lambda: calls.append("apply")), uptime_rows=[],
+                             usage=None)
+    for name in play_guide.TRIAL_ROWS[:-1]:
+        monkeypatch.setattr(play_guide, name, lambda *a, _n=name, **k: calls.append(_n) or ([] if _n == "bank_rows" else None))
+    monkeypatch.setattr(fight_ramp, "steady_rows", lambda *a, **k: calls.append("steady_rows") or [])
+    for name in ("boss_moving_row", "heavy_stunned_row", "consecrated_row"):
+        monkeypatch.setattr(play_guide, name, lambda *a, **k: None)
+    for name in ("kept_flask_rows", "curse_zone_rows", "time_rows"):
+        monkeypatch.setattr(play_guide, name, lambda *a, **k: [])
+
+    monkeypatch.setenv(play_guide.WHATIFS_SWITCH, "0")
+    rows = play_guide.guide(search)
+    assert calls == [] and rows[-1]["label"] == "(what-if rows skipped)"
+    monkeypatch.delenv(play_guide.WHATIFS_SWITCH)
+    rows = play_guide.guide(search)
+    assert any(isinstance(c, tuple) and c[0] == "set_config" for c in calls) and "steady_rows" in calls and "bank_rows" in calls
+    assert all(r["label"] != "(what-if rows skipped)" for r in rows)

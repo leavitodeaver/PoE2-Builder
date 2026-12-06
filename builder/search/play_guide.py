@@ -23,6 +23,24 @@ from builder.search.objective import number
 
 PLAYER, BUILD, FIGHT = "player", "build", "fight"
 MIN_CHANGE = 0.005  # a row only when the condition moves the DPS by at least 0.5%
+# (MECHC98; SEARCH65's route 5 Dec 20:33: finalize takes 25-38% of each gate's wall, and the guide's what-ifs, each a
+# switch + a re-score (+ a settle), are part of it) POE2_PLAY_GUIDE_WHATIFS=0 skips every row that re-scores the build
+# (the per-condition trials and the trial rows: seething_pause, alignment_row, sigil_row, raised_row, orb_near_row,
+# curse_lapse_row, bank_rows, last_stand_row, fight_ramp.steady_rows) and keeps the rows read from what the search
+# already holds (uptime rows, usage notes, the boss-moving / Heavy Stun / Consecrated / kept-flask / curse-zone / time
+# rows). Default 1: today's guide, the same code path. Every trial puts the build back (the restore check row says so
+# when it doesn't), so skipping them changes no other part of the result; a gate that doesn't print the guide (gate4
+# stores it only) can set 0. The skipped rows are named in one row so a reader knows.
+WHATIFS_SWITCH = "POE2_PLAY_GUIDE_WHATIFS"
+TRIAL_ROWS = ("seething_pause", "alignment_row", "sigil_row", "raised_row", "orb_near_row", "curse_lapse_row",
+              "last_stand_row", "bank_rows", "steady_rows")
+
+
+def whatifs_on() -> bool:
+    """Whether the guide runs its re-scoring what-ifs (WHATIFS_SWITCH; on unless set to 0)."""
+    import os
+
+    return os.environ.get(WHATIFS_SWITCH, "1").strip() not in ("0", "false", "off")
 
 # var -> (kind, what the player does / what the fight does). Conditions not listed are build-applied.
 KINDS: dict[str, tuple[str, str]] = {
@@ -84,16 +102,17 @@ def guide(search: Any) -> list[dict]:
     if base <= 0:
         build.objective.life_factor = factor
         return []
+    whatifs = whatifs_on()  # (MECHC98: WHATIFS_SWITCH's note)
     trials: list[tuple[str, str, str, object, object, bool]] = []  # var, label, kind, trial value, restore value, counted
     weighed = {row["var"] for row in getattr(search, "uptime_rows", [])}  # (their row below: Parried)
-    for var, info in active.items():
+    for var, info in (active.items() if whatifs else ()):
         k = kind(var)
         if k == BUILD or var in weighed:
             continue
         trial = _other_distance(info["value"]) if var == "enemyDistance" else False
         trials.append((var, labels.get(var, var), k, trial, info["value"], True))
     config = build.call("getConfig")["input"]
-    for var, (label, k, _) in OFF_OPTIONS.items():
+    for var, (label, k, _) in (OFF_OPTIONS.items() if whatifs else ()):
         if config.get(var) in (None, False, 0):
             trials.append((var, label, k, True, False, False))
     rows = []
@@ -182,32 +201,39 @@ def guide(search: Any) -> list[dict]:
                 rows.append({"var": f"usage:{name}", "label": f"{name}: how the build feeds it", "kind": PLAYER,
                              "counted": True, "play": note, "dps_with": headline, "dps_without": headline,
                              "change": 0.0, "confidence": "modelled"})
-    if row := seething_pause(search, headline):
+    if whatifs and (row := seething_pause(search, headline)):
         rows.append(row)
-    if row := alignment_row(search, headline):
+    if whatifs and (row := alignment_row(search, headline)):
         rows.append(row)
-    if row := sigil_row(search, headline):
+    if whatifs and (row := sigil_row(search, headline)):
         rows.append(row)
     from builder.search import fight_ramp  # (RAMP1: the real fight's steady row, on loan from MECH-C)
-    rows += fight_ramp.steady_rows(search, headline)
+    if whatifs:
+        rows += fight_ramp.steady_rows(search, headline)
     if row := boss_moving_row(search, headline):
         rows.append(row)
-    if row := raised_row(search, headline):
+    if whatifs and (row := raised_row(search, headline)):
         rows.append(row)
     if row := heavy_stunned_row(search, headline):
         rows.append(row)
     if row := consecrated_row(search, headline):
         rows.append(row)
-    if row := orb_near_row(search, headline):
+    if whatifs and (row := orb_near_row(search, headline)):
         rows.append(row)
-    if row := curse_lapse_row(search, headline):
+    if whatifs and (row := curse_lapse_row(search, headline)):
         rows.append(row)
-    if row := last_stand_row(search, headline):
+    if whatifs and (row := last_stand_row(search, headline)):
         rows.append(row)
     rows += kept_flask_rows(search, headline)
     rows += curse_zone_rows(search, headline)
-    rows += bank_rows(search, headline)
+    if whatifs:
+        rows += bank_rows(search, headline)
     rows += time_rows(search, headline)
+    if not whatifs:
+        rows.append({"var": "", "label": "(what-if rows skipped)", "kind": BUILD, "counted": False, "play": "",
+                     "dps_with": headline, "dps_without": headline, "change": 0.0,
+                     "confidence": (f"{WHATIFS_SWITCH}=0: the per-condition trials and the rows that re-score the build "
+                                    f"({', '.join(TRIAL_ROWS)}) weren't run")})
     after, base = build.objective.dps(build.stats), headline
     if abs(after - base) > 1e-6 * base:  # the switches must leave the build as it was; say so if they didn't
         rows.append({"var": "", "label": "(restore check)", "kind": BUILD, "counted": False, "play": "",
